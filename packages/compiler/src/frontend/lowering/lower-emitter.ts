@@ -1184,7 +1184,7 @@ function lowerDynamicEmitterCall(
       // Node's emit('error') with no 'error' listener: an Error argument
       // throws as itself; anything else throws ERR_UNHANDLED_ERROR,
       // "Unhandled error. (<inspect(er)>)" — without Node's `context`
-      // property (SEMANTICS.md S147).
+      // property (SEMANTICS.md S148).
       const message: IrExpr = {
         kind: "strConcat",
         left: {

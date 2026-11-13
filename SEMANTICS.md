@@ -11594,7 +11594,7 @@ rule (the real path, as Node's CJS loader names the module).
 through a symlinked directory with `import.meta` and `__dirname`; the
 resolve and CommonJS refusals).
 
-## S147 — The unhandled-'error' throw of a dynamic-mode emitter carries no `context` property *(wasm and wasm-native)*
+## S148 — The unhandled-'error' throw of a dynamic-mode emitter carries no `context` property *(wasm and wasm-native)*
 
 Node's `emit('error', er)` with no 'error' listener throws `er` itself
 when it is an Error; otherwise it throws `ERR_UNHANDLED_ERROR`
