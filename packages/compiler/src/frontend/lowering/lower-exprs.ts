@@ -16,7 +16,7 @@ import type { Lowerer } from "./lowerer.js";
 import { orderNoteLiteral, orderNoteSpread, orderNoteWrite, orderedPresence, orderedShape, spreadSnapshotEntry, spreadSnapshots, type SpreadPart } from "./record-order.js";
 import type { ModuleTdz } from "./module-tdz.js";
 import { ARRAYBUFFER_T, BOOL, CAUGHT, DYN, DYN_HANDLE_KINDS, accessorSlotProp, isInternalField, isNodeClassShape, shapeFieldCopy, F64, IrExpr, IrFunction, IrJsOp, IrLocal, IrRecordShape, IrStmt, IrType, JSVAL, NULL_T, REF_TRUTHY_KINDS, REGEX, RUNTIME_ERROR_CLASSES, SEARCH_PARAMS_T, STRING, SrcLoc, UNDEFINED_T, VOID, arrayOf, canAdaptDynFuncTo, canBoxFuncIntoDyn, canDynCheckTo, funcOf, isJsonSafeType, isUnitType, jsOpResultKind, shapeHasAccessorSlots, typeEquals, typeKey, unionFuncSetArmsOk } from "../../ir/nodes.js";
-import { viewableClass } from "./class-views.js";
+import { lowerConstructorName, viewableClass } from "./class-views.js";
 import { cjsClassExprWholeExportOf, cjsExportAssignmentOf, cjsExportDiscardReason, isCjsExportTableLiteral, isCjsJsFile, isJsSourceFile, isModuleExportsAccess, isNodeEsmFile, locOf } from "../program.js";
 import { ARRAY_METHODS, builtinFenceHintOf, builtinModuleConstExprOf, builtinModulesArrayLit, builtinModuleFnOf, CompoundOp, ISLAND_SURFACE, isChildSurfaceMember, MAP_METHODS, NARROW_FIRST, SET_METHODS, STR_METHODS, UNSUPPORTED_EXPR, sideEffectFreeOptionValue, stdlibGlobalNameOf } from "./surfaces.js";
 import { UNSUPPORTED, blockedBindingUseDiag, recordShapeMismatchDiag, requiresDynamicPackageDiag, unsupportedDiag } from "../../diagnostics/diagnostic.js";
@@ -615,6 +615,15 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
     if (ts.isPropertyAccessExpression(expr)) {
       const op = lowerObjectPrototypeRead(L, expr);
       if (op !== null) return op;
+    }
+    // `x.constructor.name` over a typed program-class instance: the run-time
+    // class's name (class-views.ts).
+    if (
+      ts.isPropertyAccessExpression(expr) && !expr.questionDotToken && expr.name.text === "name" &&
+      ts.isPropertyAccessExpression(expr.expression) && !expr.expression.questionDotToken && expr.expression.name.text === "constructor"
+    ) {
+      const cn = lowerConstructorName(L, expr.expression.expression, loc);
+      if (cn !== null) return cn;
     }
     if (ts.isDeleteExpression(expr)) {
       const del = lowerObjModelDelete(L, expr);
@@ -9940,13 +9949,24 @@ export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
           left.type.kind === "union"
         ) {
           const def = L.unions.get(left.type.unionId);
-          const rest = def ? def.arms.filter((a) => !isUnitType(a)) : [];
+          // A boolean arm only `c && X` forms contribute (moment's
+          // relativeTime chain, `(c && [x]) || (c2 && [y]) || d`) holds
+          // only `false`: `c && X` yields c only when c is falsy, and X is
+          // no boolean. It is falsy like a unit arm, so the default
+          // replaces it and it never reaches the result. Proved from the
+          // syntax alone: a value merely TYPED `false` (narrowing can be
+          // wrong: a flag a call flipped) keeps the bool arm and refuses.
+          const hasBool = def?.arms.some((a) => a.kind === "bool") === true;
+          const falseArm = hasBool && boolArmOnlyFalse(L, expr.left);
+          const rest = def ? def.arms.filter((a) => !isUnitType(a) && !(falseArm && a.kind === "bool")) : [];
           const funcArmDefault =
             rest[0]?.kind === "func" && (target === null || target.kind === "func");
           if (rest.length === 1 && ((target !== null && typeEquals(target, rest[0]!)) || funcArmDefault)) {
             L.requireTruthyUnion(left.type.unionId, expr);
             const dflt = L.lowerExprExpecting(expr.right, rest[0]!);
-            return { kind: "orDefault", left, right: dflt, type: rest[0]!, loc };
+            return falseArm
+              ? { kind: "orDefault", left, right: dflt, falseArm: true, type: rest[0]!, loc }
+              : { kind: "orDefault", left, right: dflt, type: rest[0]!, loc };
           }
         }
         // One world: where the checker typed the whole expression `any` (a
@@ -11434,6 +11454,13 @@ export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
         type: BOOL,
         loc,
       };
+    }
+    // A program's own Error subclass on a dynamic value: an error's encoding
+    // answers through its error's class (the vtable's interval); any other
+    // value is no instance.
+    if ((left.type.kind === "dyn" || left.type.kind === "jsval") && L.sharedDynamic && target.decl !== null && (() => { for (let b = target.base; b; b = b.base) if (b.builtinError) return true; return false; })()) {
+      const d: IrExpr = left.type.kind === "dyn" ? left : { kind: "dynFromJsval", value: left, type: DYN, loc } as IrExpr;
+      return { kind: "libCall", fn: "dyn.errInstanceofClass", args: [d, { kind: "strLit", value: target.def.name, type: STRING, loc }], type: BOOL, loc };
     }
     // A dynamic value against a program class: is it a view of an instance
     // of that class (class-views.ts)? Everything else is no instance.
@@ -13790,4 +13817,26 @@ function realSourcePath(file: string): string {
   } catch {
     return file;
   }
+}
+
+/** Does every value `e` can produce that is a boolean equal `false`,
+ * proved from the syntax: `c && X` yields `c` only when it is falsy (a
+ * boolean `c` is then `false`) and otherwise X's values; `A || B` yields
+ * A only when truthy (so A must yield no `true`) and otherwise B's
+ * values; `t ? A : B` either branch's. Any other expression must be of no
+ * boolean type at all: a value merely TYPED `false` is not proof, since
+ * narrowing can be wrong (a flag a call flipped). Used by the `u || d`
+ * orDefault's `falseArm`. */
+function boolArmOnlyFalse(L: Lowerer, e: ts.Expression): boolean {
+  let x = e;
+  while (ts.isParenthesizedExpression(x)) x = x.expression;
+  if (ts.isBinaryExpression(x)) {
+    const k = x.operatorToken.kind;
+    if (k === ts.SyntaxKind.AmpersandAmpersandToken) return boolArmOnlyFalse(L, x.right);
+    if (k === ts.SyntaxKind.BarBarToken) return boolArmOnlyFalse(L, x.left) && boolArmOnlyFalse(L, x.right);
+  }
+  if (ts.isConditionalExpression(x)) return boolArmOnlyFalse(L, x.whenTrue) && boolArmOnlyFalse(L, x.whenFalse);
+  const t = L.typeOf(x);
+  const parts = t.isUnionType() ? t.getTypes() : [t];
+  return !parts.some((p) => (p.flags & (ts.TypeFlags.Boolean | ts.TypeFlags.BooleanLiteral | ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0);
 }

@@ -911,6 +911,30 @@ export interface IrWasmLib {
   initialize: boolean;
 }
 
+/** tsinter:memory (docs/design/wasm-library-mode.md §3.2): the functions
+ * of its `mem` object and their IR signatures (hostCall module
+ * "tsinter:memory"). */
+export const WASMLIB_MEMORY_FNS: ReadonlyMap<string, { params: IrType[]; result: IrType }> = new Map([
+  ["scratch", { params: [F64], result: F64 }],
+  ["alloc", { params: [F64], result: F64 }],
+  ["free", { params: [F64], result: VOID }],
+  ["u8", { params: [F64], result: F64 }],
+  ["i32", { params: [F64], result: F64 }],
+  ["u32", { params: [F64], result: F64 }],
+  ["f32", { params: [F64], result: F64 }],
+  ["f64", { params: [F64], result: F64 }],
+  ["setU8", { params: [F64, F64], result: VOID }],
+  ["setI32", { params: [F64, F64], result: VOID }],
+  ["setU32", { params: [F64, F64], result: VOID }],
+  ["setF32", { params: [F64, F64], result: VOID }],
+  ["setF64", { params: [F64, F64], result: VOID }],
+  ["utf8", { params: [F64, F64], result: STRING }],
+  ["copyU8", { params: [F64, F64], result: BYTES_U8 }],
+  ["copyI32", { params: [F64, F64], result: { kind: "bytes", elem: "i32" } }],
+  ["copyU32", { params: [F64, F64], result: { kind: "bytes", elem: "u32" } }],
+  ["copyF32", { params: [F64, F64], result: { kind: "bytes", elem: "f32" } }],
+]);
+
 /** The IR type a library class's TS value has; null where the tier has no
  * such value (list<f64>: no Float64Array representation yet). */
 export function wasmLibClassType(cls: IrWasmLibClass): IrType | null {
@@ -3745,6 +3769,15 @@ export type IrLibFn =
    * answer). args are the borrowed dyn and the SCR_ERR_* kind literal.
    * Never throws. */
   | "dyn.errInstanceof"
+  /** `x instanceof C` for a program's own Error subclass C on a dyn value
+   * (WasmGC lanes): a value that came from an error (its encoding's link)
+   * is one when its class sits inside C's preorder interval. args are the
+   * dyn and C's IR class name as a string literal. Never throws. */
+  | "dyn.errInstanceofClass"
+  /** `Error.captureStackTrace(e)` over a typed error (WasmGC lanes): a
+   * `stack` a dynamic write gave its encoding reads as undefined again.
+   * Never throws. */
+  | "error.stackReset"
   /** Object.keys/values/entries over a CHECKED-DYNAMIC receiver
    * (scr_json.c): the runtime walks the dyn node's own members in JS
    * own-key order (array-index keys ascending first, then insertion
@@ -4798,7 +4831,10 @@ export type IrExpr =
    * the checker built by DROPPING them. The helper consumes its argument
    * (the ordinary call convention), so the truthy side must not also
    * release the left. */
-  | { kind: "orDefault"; left: IrExpr; right: IrExpr; retag?: string; type: IrType; loc: SrcLoc }
+  /** `falseArm`: the left union's bool arm is proved (syntactically, by the
+   * frontend) to hold only `false`, so it is falsy like a unit arm and the
+   * node's type is the one other arm. */
+  | { kind: "orDefault"; left: IrExpr; right: IrExpr; retag?: string; falseArm?: true; type: IrType; loc: SrcLoc }
   /** Optional chaining `a?.b` / `a?.m(...)` / `f?.()` / `a?.[i]` — the
    * `nullish` test inverted: `receiver` is a unit-armed union with exactly
    * ONE non-unit arm, evaluated exactly once; when its runtime tag is a
