@@ -3738,7 +3738,16 @@ is then Node's.
 - two different SHAPES' records are unaffected by each other, but a record built by a CHECKED CONVERSION
   from a dynamic value (`JSON.parse(s) as T`, a JavaScript value entering a typed slot, the `structuredClone`
   round trip) takes the declared order whatever the source's key order (`JSON.parse('{"b":1,"a":2}') as {
-  a?: number; b: number }` answers `[ 'a', 'b' ]`, Node `[ 'b', 'a' ]`);
+  a?: number; b: number }` answers `[ 'a', 'b' ]`, Node `[ 'b', 'a' ]`). A JSON module's default import
+  whose document has no static representation (an array of differently-keyed objects, which TypeScript
+  types as a union of records) reaches this rule too: on the wasm and wasm-native lanes the binding is the
+  dynamic value `JSON.parse` makes of the document — every key in the document's order, one object every
+  importer shares, read as `any` (an array literal of such bindings, `[a0, a1]`, is one dynamic array) — so
+  `doc as T` or `[a0, a1] as T[]` used in place or bound to a `const` is that value itself (S128), and a
+  document that is then copied into typed storage (paperclip's `APP_DEFINITIONS.filter(…)` bound to a typed
+  `const`) takes T's declared key order there, as any checked conversion does (pc-json; tested by
+  `packages/compiler/test/wasm-top10-paperclip-json-docs.test.ts`; other lanes keep the SC2011 refusal; a
+  document bakes as a static record, as before, only when no module casts it to another type);
 - index-signature records: GH #227 (S031's amendment) retires S031's declared-then-overflow order on these
   lanes — a hybrid's keys answer in Node's order, a late declared optional key included (`{ xx?: number;
   b: number; [k: string]: number | undefined }` with `o.xx = 4` after `{ b: 2 }` answers `b, xx`), and a

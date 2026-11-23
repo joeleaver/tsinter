@@ -13,7 +13,7 @@ import { isJsSourceFileName, isRelativeSpecifier } from "../shared.js";
 import { canonicalBuiltinModule, cjsExportAssignmentOf, cjsExportDiscardReason, isCjsJsFile, isJsSourceFile, isRequireStatement, locOf, makeCycleAdmission, orderedImportsOf, resolveImport, resolveNpmImport } from "../program.js";
 import type { CycleEdge } from "../program.js";
 import { invalidJsonModuleDiag, npmEmbedFailedDiag, requiresDynamicImportDiag, unsupportedDiag } from "../../diagnostics/diagnostic.js";
-import { BOOL, DYN, IrClassDef, IrExpr, IrFunction, IrGlobal, IrRecordShape, IrStmt, IrType, IrUnionDef, JSVAL, RUNTIME_ERROR_CLASSES, STRING, SrcLoc, VOID, arrayOf, canConvertToDyn, isUnitType } from "../../ir/nodes.js";
+import { BOOL, DYN, IrClassDef, IrExpr, IrFunction, IrGlobal, IrRecordShape, IrStmt, IrType, IrUnionDef, JSVAL, RUNTIME_ERROR_CLASSES, STRING, SrcLoc, VOID, arrayOf, canConvertToDyn, isUnitType, typeEquals } from "../../ir/nodes.js";
 import { INSTANTIATION_WRITES } from "./module-tdz.js";
 import { ENTRY_NAME, PoisonError, boundIdentifiersOf, dynFallbackType, dynUndefinedExpr, importCallHandleType, lexThisEntry, newFnCtx, uncheckedOverloadHandleCall } from "./lowerer.js";
 import { dynArmDecl, dynArmGlobalDecl, registerSpecGlobal, specGlobalTarget } from "./dyn-arm.js";
@@ -557,6 +557,61 @@ export interface FileParts {
     visit(sf);
   }
 
+  /** The cast targets every module applies to references of JSON
+   * default-import bindings, per document (its aliased symbol): `d as T`
+   * gives T, an element of a cast array literal (`[d, other] as T[]`) gives
+   * T's element type, parentheses aside; null where the target maps to no
+   * type (or the array literal's cast is not to an array). One walk per
+   * Lowerer: every importer shares the document's one global, so the
+   * answer covers them all. */
+  const jsonCastTargetsMemo = new WeakMap<Lowerer, Map<ts.Symbol, (IrType | null)[]>>();
+  function jsonCastTargets(L: Lowerer, parts: FileParts[]): Map<ts.Symbol, (IrType | null)[]> {
+    const memo = jsonCastTargetsMemo.get(L);
+    if (memo !== undefined) return memo;
+    const out = new Map<ts.Symbol, (IrType | null)[]>();
+    jsonCastTargetsMemo.set(L, out);
+    const names = new Set<string>();
+    for (const fp of parts) {
+      for (const st of fp.sf.statements) {
+        if (!ts.isImportDeclaration(st) || st.importClause?.name === undefined || !ts.isStringLiteral(st.moduleSpecifier)) continue;
+        if (st.moduleSpecifier.text.endsWith(".json")) names.add(st.importClause.name.text);
+      }
+    }
+    if (names.size === 0) return out;
+    const visit = (n: ts.Node): void => {
+      if (ts.isIdentifier(n)) {
+        if (!names.has(n.text) || ts.isImportClause(n.parent)) return;
+        let up: ts.Node = n.parent;
+        while (ts.isParenthesizedExpression(up)) up = up.parent;
+        let elem = false;
+        if (ts.isArrayLiteralExpression(up)) {
+          elem = true;
+          up = up.parent;
+          while (ts.isParenthesizedExpression(up)) up = up.parent;
+        }
+        if (!ts.isAsExpression(up) && !ts.isTypeAssertion(up)) return;
+        const a = L.checker.getSymbolAtLocation(n);
+        if (a === undefined || (a.flags & ts.SymbolFlags.Alias) === 0) return;
+        const doc = L.checker.getAliasedSymbol(a);
+        const target = L.mapTypeOf(L.checker.getTypeFromTypeNode(up.type));
+        const want = target === null ? null : elem ? (target.kind === "array" ? target.elem : null) : target;
+        let list = out.get(doc);
+        if (list === undefined) out.set(doc, (list = []));
+        list.push(want);
+        return;
+      }
+      ts.forEachChild(n, visit);
+    };
+    for (const fp of parts) visit(fp.sf);
+    return out;
+  }
+
+  /** Is the JSON document `doc` cast somewhere to a type other than its own
+   * static type `own`? */
+  function jsonCastElsewhere(L: Lowerer, parts: FileParts[], doc: ts.Symbol, own: IrType): boolean {
+    return (jsonCastTargets(L, parts).get(doc) ?? []).some((want) => want === null || !typeEquals(want, own));
+  }
+
 /** JSON module default imports (`import pkg from "../package.json"`):
    * the document is DATA known at build time, so the binding bakes into a
    * record global — the checker's structural type for the module (thanks
@@ -601,10 +656,32 @@ export interface FileParts {
         if (!jsonSf || !jsonSf.fileName.endsWith(".json")) continue;
         try {
           const tsType = L.typeOf(clause.name);
-          const mapped = L.mapTypeOf(tsType);
-          if (!mapped || !L.comptimeBakeable(mapped)) {
+          const staticType = L.mapTypeOf(tsType);
+          // A document with no static representation (an array of
+          // differently-keyed objects types as a union of records; a null
+          // field; ...) is, on the WasmGC lanes' one dynamic world, the
+          // dynamic value JSON.parse makes of its text — what Node's JSON
+          // module evaluates to: every key, in the document's order, one
+          // object shared by every importer (the run-once loader below).
+          // Its uses follow the dynamic value's rules (S128, S041).
+          // A bakeable document the program casts to ANOTHER type (`a0 as T`,
+          // or an element of `[a0, a1] as T[]` — paperclip's generated
+          // app-definition list mixes single-shape documents with the rest)
+          // would be a typed copy of the baked record where Node shares the
+          // one object: it is the dynamic value too.
+          const unbakeable = !staticType || !L.comptimeBakeable(staticType);
+          const asDynamic = L.sharedDynamic && !L.engine && (unbakeable || jsonCastElsewhere(L, parts, target, staticType!));
+          if (!asDynamic && unbakeable) {
             L.badType(clause.name, tsType);
           }
+          const mapped: IrType = asDynamic ? JSVAL : staticType!;
+          // The binding IS that dynamic value, whatever structural type the
+          // checker spelled for the document: like a `const` typed `any`,
+          // every expression rooted at it answers `any` to the lowering
+          // (Lowerer.typeOf), so `doc as T` takes the dynamic value's rules
+          // (S128: a contained slot is the value itself, every key kept)
+          // and never a typed width copy of the checker's document type.
+          if (asDynamic) L.dynJsonImportSyms.add(nameSym);
           // tsgo tolerates JSON shapes strict JSON.parse rejects (a leading
           // `//` comment — importAttributes11), so no SC0001 guarantees a
           // clean document: a failing parse gates at the import statement
@@ -622,7 +699,11 @@ export interface FileParts {
           }
           let loader = L.jsonLoaderOf.get(target);
           if (loader === undefined) {
-            const value = L.comptimeValueToIr(parsed, mapped, "$", clause.name);
+            // (Held as the island type, `jsval` — what a binding typed `any`
+            // holds on these lanes; dyn and jsval are one representation.)
+            const value: IrExpr = asDynamic
+              ? { kind: "jsMarshal", value: { kind: "libCall", fn: "json.parse", args: [{ kind: "strLit", value: JSON.stringify(parsed), type: STRING, loc: locOf(stmt) }], type: DYN, loc: locOf(stmt) }, type: JSVAL, loc: locOf(stmt) }
+              : L.comptimeValueToIr(parsed, mapped, "$", clause.name);
             const n = L.globalsList.length;
             let g = L.globalsBySymbol.get(target);
             if (!g) {

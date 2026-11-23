@@ -1799,6 +1799,37 @@ export class Lowerer {
   readonly dynArmExitNodes = new WeakMap<object, string>();
   /** Bindings and parameters holding the dynamic arm. */
   readonly dynArmSyms = new Set<ts.Symbol>();
+  /** pc-json (lower-modules.ts collectJsonImports): JSON default-import
+   * bindings (their import ALIAS symbols) holding the dynamic value of a
+   * document with no static representation. Like a `const` typed `any`,
+   * every expression rooted at one answers `any` (typeOf), whatever
+   * structural type the checker spelled for the document. */
+  readonly dynJsonImportSyms = new Set<ts.Symbol>();
+  /** Is `node` the binding itself or a member/element read or call off it
+   * — or an array literal of nothing else (`[a0, a1]`, the element list of
+   * paperclip's `[a0, …] as AppDefinition[]`: one dynamic array of the
+   * shared documents, so the cast takes the dynamic value's rules as a
+   * whole instead of copying each document into the element type)? */
+  dynJsonRooted(node: ts.Node): boolean {
+    if (ts.isArrayLiteralExpression(node)) {
+      return node.elements.length > 0 && node.elements.every((el) => !ts.isSpreadElement(el) && !ts.isOmittedExpression(el) && this.dynJsonRooted(el));
+    }
+    let n: ts.Node = node;
+    for (;;) {
+      if (ts.isParenthesizedExpression(n) || ts.isNonNullExpression(n) || ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) n = n.expression;
+      else if (ts.isCallExpression(n)) n = n.expression;
+      else break;
+    }
+    if (!ts.isIdentifier(n)) return false;
+    const p = n.parent;
+    if (p !== undefined && ts.isPropertyAccessExpression(p) && p.name === n) return false;
+    if (p !== undefined && (ts.isImportClause(p) || ts.isPropertyAssignment(p) && p.name === n)) return false;
+    let named = false;
+    for (const s of this.dynJsonImportSyms) if (s.name === n.text) { named = true; break; }
+    if (!named) return false;
+    const s = p !== undefined && ts.isShorthandPropertyAssignment(p) ? this.checker.getShorthandAssignmentValueSymbol(p) : this.checker.getSymbolAtLocation(n);
+    return s !== undefined && this.dynJsonImportSyms.has(s);
+  }
   /** JavaScript `let` locals widened to the union their assignments hold
    * (lower-stmts.ts jsLetAssignedUnion), by local id. */
   readonly jsWidenedLets = new Set<string>();
@@ -4072,6 +4103,7 @@ export class Lowerer {
       const t = es5TypeOf(this, this.es5, node);
       if (t !== null) return t;
     }
+    if (this.dynJsonImportSyms.size > 0 && this.dynJsonRooted(node)) return this.checker.getAnyType();
     // Unit U2a (dyn-arm.ts): an expression rooted at a dynamic-arm value
     // is that dynamic value, whatever type the checker spelled — `any`.
     if (this.dynArmActive) {
