@@ -188,7 +188,8 @@ import {
   type DynHandleDeps,
 } from "./dyn.js";
 import { InspectBuilder } from "./inspect.js";
-import { armIcStats, clearIcStats, emitIcStatsReport, icStatsOn } from "./ic-stats.js";
+import { armIcStats, clearIcStats, countArgVec, emitIcStatsReport, icStatsOn } from "./ic-stats.js";
+import { CallIc, callCacheableName, DIRECT_MAX } from "./ic-call.js";
 import { icCacheableKey, ReadIc, type IcLocals } from "./ic-read.js";
 import { WriteIc } from "./ic-write.js";
 import { LitShape, litShapeable } from "./lit-shape.js";
@@ -21618,6 +21619,7 @@ class Assembler {
 
   private readonly dynFnSigIds = new Map<string, number>();
   private readonly dynFnThunks = new Map<string, number>();
+  private readonly dynFnDirects = new Map<string, { type: number; thunk: number } | null>();
   private readonly dynFnBoxes = new Map<string, number>();
   private readonly dynFnAdapters = new Map<string, { fn: number; env: number }>();
 
@@ -21656,16 +21658,42 @@ class Assembler {
     return idx;
   }
 
+  /** U8e: the per-signature DIRECT thunk (ic-call.ts): the call thunk
+   * above with its arguments in locals 1..N instead of a vector, for a
+   * signature with no rest list and at most DIRECT_MAX parameters; null
+   * for any other. */
+  private dynFnDirect(t: IrType & { kind: "func" }, loc: SrcLoc | undefined): { type: number; thunk: number } | null {
+    if (t.rest === true || t.params.length > DIRECT_MAX) return null;
+    const key = typeKey(t);
+    const hit = this.dynFnDirects.get(key);
+    if (hit !== undefined) return hit;
+    const pair = this.closSigFor(t, loc, true, true);
+    if (pair === null) return null;
+    const n = t.params.length;
+    const made = { type: this.callIc().directT(n), thunk: this.mb.declareFunc(this.callIc().directSig(n), `%w.dyn.fnDirect:${key}`) };
+    this.dynFnDirects.set(key, made);
+    const w = this.newWalker(1 + n);
+    if (!this.emitDynFnThunkBody(w, t, pair, loc, true)) {
+      this.dynFnDirects.set(key, null);
+      return this.walkerDead(made.thunk);
+    }
+    this.mb.setBody(made.thunk, w.locals, w.c.bytes());
+    return made;
+  }
+
+  /** A call thunk's body. `direct` (U8e): argument i is local 1 + i, all
+   * of them present (dynFnDirect), instead of the vector in local 1. */
   private emitDynFnThunkBody(
     w: WalkerCtx,
     t: IrType & { kind: "func" },
     pair: { clos: number; fn: number },
     loc: SrcLoc | undefined,
+    direct = false,
   ): boolean {
     const c = w.c;
     const dyn = this.dyn;
     const dynRef = dyn.dynRef();
-    const n = this.wlocal(w, I32);
+    const n = direct ? -1 : this.wlocal(w, I32);
     const ad = this.wlocal(w, dynRef);
     const cl = this.wlocal(w, { kind: "ref", nullable: true, typeIndex: pair.clos });
     // JS ARITY lives in this loop: an argument the caller did not supply
@@ -21675,8 +21703,10 @@ class Assembler {
     // length, exactly C's (args, argc) pair; arguments past the declared
     // list are read below, when t.rest === true, into the trailing rest
     // vector — never simply dropped.
-    dyn.arrLen(c, (x) => x.localGet(1));
-    c.localSet(n);
+    if (!direct) {
+      dyn.arrLen(c, (x) => x.localGet(1));
+      c.localSet(n);
+    }
     const slots: number[] = [];
     // The ISLAND-REST form (restAbi "jsval", unit A1) spells its rest
     // array as the LAST declared parameter: the leading list is one
@@ -21689,14 +21719,18 @@ class Assembler {
       if (val === null) return false;
       const slot = this.wlocal(w, val);
       slots.push(slot);
-      c.i32Const(i);
-      c.localGet(n);
-      c.i32LtU();
-      c.ifResult(dynRef);
-      dyn.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(i));
-      c.else_();
-      c.globalGet(dyn.undefinedGlobal());
-      c.end();
+      if (direct) {
+        c.localGet(1 + i);
+      } else {
+        c.i32Const(i);
+        c.localGet(n);
+        c.i32LtU();
+        c.ifResult(dynRef);
+        dyn.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(i));
+        c.else_();
+        c.globalGet(dyn.undefinedGlobal());
+        c.end();
+      }
       c.localSet(ad);
       if (p.kind === "dyn" || p.kind === "jsval") {
         // An `unknown`/`any` parameter takes the argument as it stands —
@@ -21713,6 +21747,27 @@ class Assembler {
       }
       const check = this.dynCheckHelper(p, loc);
       if (check === null) return false;
+      if (direct && p.kind === "f64") {
+        // U8e: a number argument unboxes here; only another kind needs the
+        // check, and the path it reports with (a box per argument).
+        c.localGet(ad);
+        c.structGet(dyn.dynT(), DYN_KIND);
+        c.i32Const(DK.NUM);
+        c.i32Eq();
+        c.ifResult(F64);
+        c.localGet(ad);
+        c.structGet(dyn.dynT(), DYN_NUM);
+        c.else_();
+        c.localGet(ad);
+        dyn.pushPathIndex(c, (x) => x.refNull(dyn.pathT()), (x) => x.i32Const(i));
+        c.call(check);
+        c.localSet(slot);
+        this.emitWalkerPending(c, dynRef);
+        c.localGet(slot);
+        c.end();
+        c.localSet(slot);
+        continue;
+      }
       c.localGet(ad);
       // C's `ScrDynPath pp = { NULL, NULL, i }` — a root ARRAY step, so
       // a failing argument reports at `$[i]`.
@@ -21727,6 +21782,7 @@ class Assembler {
     // keep a live reference to) and boxed as the ONE trailing slot
     // closSigFor's opt-in arm appended to the padded signature.
     if (t.rest === true) {
+      if (direct) throw new Error("emitter bug: a direct thunk for a rest signature");
       const restVec = this.wlocal(w, dyn.arrRef());
       dyn.pushNewArr(c);
       c.localSet(restVec);
@@ -21816,6 +21872,8 @@ class Assembler {
     const thunk = this.dynFnThunk(t, loc);
     if (thunk === null) return this.walkerDead(idx);
     this.mb.declareFuncRef(thunk);
+    const direct = this.dynFnDirect(t, loc);
+    if (direct !== null) this.mb.declareFuncRef(direct.thunk);
     const c = new Code();
     this.dyn.boxFn(
       c,
@@ -21830,6 +21888,7 @@ class Assembler {
       (x) => x.localGet(4),
       (x) => x.localGet(2),
       (x) => x.localGet(3),
+      direct === null ? undefined : { type: direct.type, push: (x) => x.refFunc(direct.thunk) },
     );
     this.mb.setBody(idx, [], c.bytes());
     return idx;
@@ -32941,8 +33000,52 @@ class Assembler {
           this.emitPendingCheck();
         } else this.walkExpr(e.callee);
         code.localSet(d);
-        code.f64Const(0);
-        code.call(this.vecs.newLen(this.dynVecInfo()));
+        // A plain call runs with `this` undefined (thisReaders' doc).
+        const bracket = recvT >= 0 || this.thisReaders.size > 0;
+        const pushThis = (c: Code): void => {
+          if (recvT >= 0) c.localGet(recvT);
+          else c.globalGet(this.dyn.undefinedGlobal());
+        };
+        if (spreadWhat.size === 0 && e.args.length <= DIRECT_MAX) {
+          // U8e: the callee's direct entry (ic-call.ts emitDirect), after
+          // every argument is evaluated, as callFn is called after them;
+          // anything else is the same vector and callFn as below.
+          const locals = e.args.map((arg) => {
+            this.walkExpr(arg);
+            const l = this.acquireScratch(dynRef);
+            code.localSet(l);
+            return l;
+          });
+          code.blockResult(dynRef); // $done
+          code.block(); // $slow
+          this.callIc().emitDirect(code, d, locals, bracket ? pushThis : null, this.scratchLocals(), 0);
+          code.br(1);
+          code.end(); // $slow
+          this.newArgVec(code);
+          code.localSet(a);
+          for (const l of locals) {
+            code.localGet(a);
+            code.localGet(l);
+            code.call(this.dyn.arrPush());
+          }
+          if (bracket) {
+            pushThis(code);
+            code.call(this.dyn.thisPush());
+          }
+          code.localGet(d);
+          code.localGet(a);
+          this.pushStrLitInto(code, e.calleeName);
+          code.call(this.dyn.callFn());
+          if (bracket) code.call(this.dyn.thisPop());
+          code.end(); // $done
+          for (let i = locals.length - 1; i >= 0; i--) this.releaseScratch(dynRef, locals[i]!);
+          if (recvT >= 0) this.releaseScratch(dynRef, recvT);
+          this.releaseScratch(arrRef, a);
+          this.releaseScratch(dynRef, d);
+          this.emitPendingCheck();
+          return;
+        }
+        this.newArgVec(code);
         code.localSet(a);
         e.args.forEach((arg, i) => {
           const what = spreadWhat.get(i);
@@ -32980,11 +33083,10 @@ class Assembler {
           code.call(this.dyn.spreadPush());
           this.emitPendingCheck();
         });
-        // A plain call runs with `this` undefined (thisReaders' doc).
-        const bracket = recvT >= 0 || this.thisReaders.size > 0;
-        if (recvT >= 0) code.localGet(recvT);
-        else if (bracket) code.globalGet(this.dyn.undefinedGlobal());
-        if (bracket) code.call(this.dyn.thisPush());
+        if (bracket) {
+          pushThis(code);
+          code.call(this.dyn.thisPush());
+        }
         code.localGet(d);
         code.localGet(a);
         this.pushStrLitInto(code, e.calleeName);
@@ -33024,14 +33126,22 @@ class Assembler {
         const dynRef = this.dyn.dynRef();
         const arrRef = this.dyn.arrRef();
         const d = this.acquireScratch(dynRef);
-        const a = this.acquireScratch(arrRef);
         this.walkExpr(e.recv);
         code.localSet(d);
+        // U8e: the call cache (ic-call.ts), whose lookup makes the nullish
+        // test; a reaction name keeps its promise arm below.
+        if (!reaction && callCacheableName(e.method)) {
+          this.emitCachedCall(e.args, e.method, e.calleeName, d);
+          this.releaseScratch(dynRef, d);
+          this.emitPendingCheck();
+          return;
+        }
         code.localGet(d);
         code.call(this.dyn.nullishRecv(e.method.replace(/^%/, "")));
         this.emitPendingCheck();
-        code.f64Const(0);
-        code.call(this.vecs.newLen(this.dynVecInfo()));
+        const m = reaction ? this.emitMethodLookup(e.method, d, false) : -1;
+        const a = this.acquireScratch(arrRef);
+        this.newArgVec(code);
         code.localSet(a);
         for (const arg of e.args) {
           code.localGet(a);
@@ -33053,8 +33163,12 @@ class Assembler {
         code.localGet(d);
         code.localGet(a);
         this.pushStrLitInto(code, e.calleeName);
-        code.call(this.dyn.invoke(e.method));
-        if (reaction) this.close();
+        if (m >= 0) {
+          code.localGet(m);
+          code.call(this.callIc().invokeFound(e.method));
+          this.close();
+          this.releaseScratch(dynRef, m);
+        } else code.call(this.dyn.invoke(e.method));
         this.releaseScratch(arrRef, a);
         this.releaseScratch(dynRef, d);
         this.emitPendingCheck();
@@ -35939,8 +36053,7 @@ class Assembler {
               code.else_();
               {
                 const argsVec0 = this.acquireScratch(this.dyn.arrRef());
-                code.f64Const(0);
-                code.call(this.vecs.newLen(this.dynVecInfo()));
+                this.newArgVec(code);
                 code.localSet(argsVec0);
                 code.localGet(recv);
                 code.localGet(argsVec0);
@@ -36052,8 +36165,7 @@ class Assembler {
                 }
                 code.localSet(vecOfStr);
                 const outArr = this.acquireScratch(this.dyn.arrRef());
-                code.f64Const(0);
-                code.call(this.vecs.newLen(this.dynVecInfo()));
+                this.newArgVec(code);
                 code.localSet(outArr);
                 const i = this.acquireScratch(I32);
                 code.i32Const(0);
@@ -36108,8 +36220,7 @@ class Assembler {
                 // through it here reuses its EXISTING throwNotFn tail
                 // rather than duplicating that message-building logic.
                 const argsVec0 = this.acquireScratch(this.dyn.arrRef());
-                code.f64Const(0);
-                code.call(this.vecs.newLen(this.dynVecInfo()));
+                this.newArgVec(code);
                 code.localSet(argsVec0);
                 code.localGet(recv);
                 code.localGet(argsVec0);
@@ -36137,9 +36248,9 @@ class Assembler {
             if (PROMISE_REACTION_METHODS.has(name) && !this.isImportSpineThen(e)) {
               this.markDynPromGate();
               const dynRef = this.dyn.dynRef();
+              const memberR = this.emitMethodLookup(name, recv, false);
               const argsVecR = this.acquireScratch(this.dyn.arrRef());
-              code.f64Const(0);
-              code.call(this.vecs.newLen(this.dynVecInfo()));
+              this.newArgVec(code);
               code.localSet(argsVecR);
               for (let i = 1; i < e.args.length; i++) {
                 code.localGet(argsVecR);
@@ -36159,10 +36270,12 @@ class Assembler {
               code.localGet(recv);
               code.localGet(argsVecR);
               this.pushStrLit(what);
-              code.call(this.dyn.invoke(name));
+              code.localGet(memberR);
+              code.call(this.callIc().invokeFound(name));
               code.end();
               this.emitPendingCheck();
               this.releaseScratch(this.dyn.arrRef(), argsVecR);
+              this.releaseScratch(dynRef, memberR);
               this.releaseScratch(dynRef, recv);
               return;
             }
@@ -36236,8 +36349,7 @@ class Assembler {
               code.else_();
               {
                 const argsVecT = this.acquireScratch(this.dyn.arrRef());
-                code.f64Const(0);
-                code.call(this.vecs.newLen(this.dynVecInfo()));
+                this.newArgVec(code);
                 code.localSet(argsVecT);
                 for (let i = 1; i < e.args.length; i++) {
                   code.localGet(argsVecT);
@@ -36255,9 +36367,15 @@ class Assembler {
               this.releaseScratch(this.dyn.dynRef(), recv);
               return;
             }
+            // U8e: the call cache (ic-call.ts).
+            if (callCacheableName(name)) {
+              this.emitCachedCall(e.args.slice(1), name, what, recv);
+              this.emitPendingCheck();
+              this.releaseScratch(this.dyn.dynRef(), recv);
+              return;
+            }
             const argsVec = this.acquireScratch(this.dyn.arrRef());
-            code.f64Const(0);
-            code.call(this.vecs.newLen(this.dynVecInfo()));
+            this.newArgVec(code);
             code.localSet(argsVec);
             for (let i = 1; i < e.args.length; i++) {
               code.localGet(argsVec);
@@ -36357,8 +36475,7 @@ class Assembler {
             const fn = this.acquireScratch(this.dyn.dynRef());
             code.localSet(fn);
             const argsVec = this.acquireScratch(this.dyn.arrRef());
-            code.f64Const(0);
-            code.call(this.vecs.newLen(this.dynVecInfo()));
+            this.newArgVec(code);
             code.localSet(argsVec);
             for (let i = 1; i < e.args.length; i++) {
               code.localGet(argsVec);
@@ -36539,9 +36656,12 @@ class Assembler {
             this.walkExpr(e.args[0]!);
             const fn = this.acquireScratch(this.dyn.dynRef());
             code.localSet(fn);
+            // The method form's member is looked up before the arguments.
+            const spreadM = e.args.length === 5 ? e.args[3]! : undefined;
+            const spreadName = spreadM?.kind === "jsMarshal" && spreadM.value.kind === "strLit" ? spreadM.value.value : undefined;
+            const spreadMember = spreadName !== undefined && callCacheableName(spreadName) ? this.emitMethodLookup(spreadName, fn, false) : -1;
             const argsVec = this.acquireScratch(this.dyn.arrRef());
-            code.f64Const(0);
-            code.call(this.vecs.newLen(this.dynVecInfo()));
+            this.newArgVec(code);
             code.localSet(argsVec);
             for (const a of pre.args) {
               code.localGet(argsVec);
@@ -36587,7 +36707,11 @@ class Assembler {
               code.localGet(fn);
               code.localGet(argsVec);
               this.pushStrLit(what.value.value);
-              code.call(this.dyn.invoke(m.value.value));
+              if (spreadMember >= 0) {
+                code.localGet(spreadMember);
+                code.call(this.callIc().invokeFound(m.value.value));
+                this.releaseScratch(this.dyn.dynRef(), spreadMember);
+              } else code.call(this.dyn.invoke(m.value.value));
               this.emitPendingCheck();
               this.releaseScratch(this.dyn.dynRef(), src);
               this.releaseScratch(this.dyn.dynRef(), fn);
@@ -42648,9 +42772,83 @@ class Assembler {
 
   /** U8b: the cached read `recv.key` (ic-read.ts), the receiver box on the
    * stack; leaves keyGet's answer (the caller owns the pending check). */
+  /** A dynamic call site's fresh, empty argument vector, left on the stack
+   * (counted as arg-vecs in the stats mode, ic-stats.ts). */
+  private newArgVec(code: Code): void {
+    code.f64Const(0);
+    code.call(this.vecs.newLen(this.dynVecInfo()));
+    countArgVec(code);
+  }
+
   private emitIcGet(code: Code, key: string, optional: boolean, locals: IcLocals): void {
+    this.theReadIc().emitGet(code, key, optional, locals);
+  }
+
+  private theReadIc(): ReadIc {
     this.readIc ??= new ReadIc(this.dyn, { pushStrLit: (c, v) => this.pushStrLitInto(c, v) });
-    this.readIc.emitGet(code, key, optional, locals);
+    return this.readIc;
+  }
+
+  private callIcInst: CallIc | null = null;
+
+  /** U8e: the method-call cache and the direct entries (ic-call.ts). */
+  private callIc(): CallIc {
+    this.callIcInst ??= new CallIc(this.dyn, this.theReadIc());
+    return this.callIcInst;
+  }
+
+  /** U8e: the member lookup of a method call by a literal name, before
+   * its arguments (ic-call.ts emitLookup), into a scratch local the caller
+   * releases. */
+  private emitMethodLookup(name: string, recv: number, cached: boolean): number {
+    const code = this.fn.code;
+    const m = this.acquireScratch(this.dyn.dynRef());
+    this.callIc().emitLookup(code, name, recv, cached ? this.scratchLocals() : null);
+    code.localSet(m);
+    this.emitPendingCheck();
+    return m;
+  }
+
+  /** U8e: `recv.name(...args)` through the call cache (`jsOp callMethod`,
+   * `dynInvoke`), the receiver box in local `recv`: the lookup, then the
+   * arguments into locals, then the member's direct entry, or an argument
+   * vector and invokeFound. Leaves the call's answer (the caller owns the
+   * pending check). */
+  private emitCachedCall(args: IrExpr[], name: string, what: string, recv: number): void {
+    const code = this.fn.code;
+    const dynRef = this.dyn.dynRef();
+    const member = this.emitMethodLookup(name, recv, args.length <= DIRECT_MAX);
+    const locals: number[] = [];
+    for (const arg of args) {
+      this.walkExpr(arg);
+      const a = this.acquireScratch(dynRef);
+      code.localSet(a);
+      locals.push(a);
+    }
+    this.callIc().emitCall(code, {
+      recv,
+      member,
+      args: locals,
+      ls: this.scratchLocals(),
+      slow: (c) => {
+        const vec = this.acquireScratch(this.dyn.arrRef());
+        this.newArgVec(c);
+        c.localSet(vec);
+        for (const a of locals) {
+          c.localGet(vec);
+          c.localGet(a);
+          c.call(this.dyn.arrPush());
+        }
+        c.localGet(recv);
+        c.localGet(vec);
+        this.pushStrLitInto(c, what);
+        c.localGet(member);
+        c.call(this.callIc().invokeFound(name));
+        this.releaseScratch(this.dyn.arrRef(), vec);
+      },
+    });
+    for (let i = locals.length - 1; i >= 0; i--) this.releaseScratch(dynRef, locals[i]!);
+    this.releaseScratch(dynRef, member);
   }
 
   private writeIc: WriteIc | null = null;
@@ -43484,6 +43682,13 @@ class Assembler {
       code.localTee(recv);
       if (read.key.kind === "strLit" && read.key.value === "constructor") {
         code.call(this.ctorGetHelper(this.ctorKeepsUndefined(read.loc), false, read.loc, true));
+        this.emitPendingCheck();
+        return;
+      }
+      if (read.key.kind === "strLit" && icCacheableKey(read.key.value)) {
+        // U8e: a method's member read takes the read cache, as the same
+        // read outside a call does (dynKeyGet's own arm).
+        this.emitIcGet(code, read.key.value, false, this.scratchLocals());
         this.emitPendingCheck();
         return;
       }

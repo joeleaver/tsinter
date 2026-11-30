@@ -3199,7 +3199,14 @@ export class DynBuilder {
   /** `$dynFn` — the FUNC payload. Keyed by MEANING like `$dyn` itself:
    * a later `ref.cast` has to be able to name this struct alone. */
   fnT(): number {
-    this.fnType ??= this.mb.openStructType("dyn:fn", [
+    this.fnType ??= this.mb.openStructType("dyn:fn", this.fnFields());
+    return this.fnType;
+  }
+
+  /** `$dynFn`'s fields (FN_CLOS .. FN_PROTO), which its subtypes repeat
+   * first (U8e ic-call.ts `$dynFnDirect<N>`). */
+  fnFields(): FieldType[] {
+    return [
       { storage: { kind: "ref", nullable: true, typeIndex: EQ_HEAP }, mutable: false },
       { storage: { kind: "ref", nullable: true, typeIndex: this.thunkSig() }, mutable: false },
       { storage: I32, mutable: false },
@@ -3207,8 +3214,7 @@ export class DynBuilder {
       { storage: I32, mutable: false },
       { storage: this.deps.strRef(), mutable: false },
       { storage: I32, mutable: false },
-    ]);
-    return this.fnType;
+    ];
   }
 
   fnRef(): ValType {
@@ -3230,16 +3236,6 @@ export class DynBuilder {
     c.refCast(this.fnT());
   }
 
-  /** Build the whole FUNC box from its five operands —
-   * `scr_dyn_new_func`. The CLOSURE the caller pushes must be the boxed
-   * value's OWN closure (the interned per-function global, or the
-   * capturing env's `struct.new`), never the calling ABI's dead
-   * `ref.null` argument: FN_CLOS is `eq`, `ref.eq(null, null)` is TRUE,
-   * and two functions boxed with a null closure would answer `f === g`
-   * true. C is immune because a ScrClosure is always a real pointer; here
-   * the discipline is the caller's. `pushName` pushes NULL for an
-   * anonymous value — never the empty string, which keyGet's `name` arm
-   * substitutes at READ time (C's `d->v.fn.name ? : ""`). */
   /** In a keyGet over the FUNC box in local 0: a call-time fence stub
    * with no visible definition (FN_PROTO_STUB) stops by name rather than
    * answer its stand-in `what`. */
@@ -3254,6 +3250,18 @@ export class DynBuilder {
     c.end();
   }
 
+  /** Build the whole FUNC box from its five operands —
+   * `scr_dyn_new_func`. The CLOSURE the caller pushes must be the boxed
+   * value's OWN closure (the interned per-function global, or the
+   * capturing env's `struct.new`), never the calling ABI's dead
+   * `ref.null` argument: FN_CLOS is `eq`, `ref.eq(null, null)` is TRUE,
+   * and two functions boxed with a null closure would answer `f === g`
+   * true. C is immune because a ScrClosure is always a real pointer; here
+   * the discipline is the caller's. `pushName` pushes NULL for an
+   * anonymous value — never the empty string, which keyGet's `name` arm
+   * substitutes at READ time (C's `d->v.fn.name ? : ""`). `direct`
+   * (U8e, ic-call.ts) makes the box a `$dynFnDirect<N>` carrying that
+   * direct thunk. */
   boxFn(
     c: Code,
     pushClos: (c: Code) => void,
@@ -3263,6 +3271,7 @@ export class DynBuilder {
     arity: number | ((c: Code) => void),
     pushSrc?: (c: Code) => void,
     pushProto?: (c: Code) => void,
+    direct?: { type: number; push: (c: Code) => void },
   ): void {
     this.boxFunc(c, (x) => {
       pushClos(x);
@@ -3275,7 +3284,14 @@ export class DynBuilder {
       else x.refNull(this.deps.strType());
       if (pushProto !== undefined) pushProto(x);
       else x.i32Const(0);
-      x.structNew(this.fnT());
+      // U8e: a box with a direct entry is the `$dynFnDirect<N>` subtype,
+      // its direct thunk after the `$dynFn` fields (ic-call.ts).
+      if (direct !== undefined) {
+        direct.push(x);
+        x.structNew(direct.type);
+      } else {
+        x.structNew(this.fnT());
+      }
     });
   }
 
@@ -13091,6 +13107,12 @@ export class DynBuilder {
    * (keyGet/hasOwn/objWalk) calls THIS, never `fnPropsEnsure`, and pays
    * nothing beyond the scan on the fast (no-defineProps-ever-called)
    * path. */
+  /** Does Object.prototype answer a call by this name (invoke's
+   * objProtoCall)? */
+  inheritsFromObjectProto(name: string): boolean {
+    return DynBuilder.OBJPROTO_METHODS.has(name);
+  }
+
   /** `%w.dyn.fnOwnGet(fn, name)` → a FUNC dyn's own property (enumerable
    * table first, then the hidden one — keyGet's order), or null when it
    * has none: unlike keyGet, an own property holding undefined answers

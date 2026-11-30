@@ -16,6 +16,7 @@
  *   tsinter-stats: set-misses <n>
  *   tsinter-stats: lit-hits <n>
  *   tsinter-stats: proto-bumps <n>
+ *   tsinter-stats: arg-vecs <n>
  *
  *   - dyn-allocs counts every `$dyn` box the program allocated: each
  *     `struct.new` of the box type (dyn.ts dynT), wherever it is emitted,
@@ -36,10 +37,13 @@
  *     final shape (lit-shape.ts).
  *   - proto-bumps counts the moves of the prototype epoch (proto-ic.ts):
  *     key-structure changes of objects that are prototypes.
+ *   - arg-vecs counts the argument vectors the dynamic call family builds
+ *     at its call sites (emitter.ts: `jsOp` callMethod, callFn and
+ *     construct): a method call the call cache dispatches directly
+ *     (ic-call.ts) builds none.
  *
  * Every counter's global is made when the module starts (the Assembler's
- * constructor), so a counter reads 0 in a module that never reaches it.
- * Later U8 sub-units add their counters (argument vectors, ...) here. */
+ * constructor), so a counter reads 0 in a module that never reaches it. */
 import type { Code } from "./code.js";
 import { I64, type ModuleBuilder } from "./module.js";
 
@@ -50,7 +54,7 @@ export function icStatsOn(): boolean {
 }
 
 /** The counters, in report order. */
-const COUNTERS = ["dyn-allocs", "ic-hits", "ic-misses", "shapes", "ic-megas", "set-hits", "set-misses", "lit-hits", "proto-bumps"] as const;
+const COUNTERS = ["dyn-allocs", "ic-hits", "ic-misses", "shapes", "ic-megas", "set-hits", "set-misses", "lit-hits", "proto-bumps", "arg-vecs"] as const;
 type Counter = (typeof COUNTERS)[number];
 
 /** The module being built's counter globals, and the `$dyn` type index
@@ -131,6 +135,11 @@ export function countLitHit(c: Code): void {
 /** proto-ic.ts: a move of the prototype epoch. */
 export function countProtoBump(c: Code): void {
   bump(c, "proto-bumps");
+}
+
+/** emitter.ts: an argument vector a dynamic call site builds. */
+export function countArgVec(c: Code): void {
+  bump(c, "arg-vecs");
 }
 
 /** shapes.ts: a shape made. */

@@ -1,4 +1,4 @@
-/* U8b + U8c: the polymorphic inline cache at a dynamic property read
+/* U8b-U8e: the polymorphic inline cache at a dynamic property read
  * (docs/design/u8-dynamic-speed.md §4).
  *
  * A read whose key is a compile-time literal (`p.a`, `p["a"]`, and the typed
@@ -42,6 +42,13 @@
  * prototype (shapes.ts roots) and every object on the chain is marked, so
  * the way holds while the epoch stands; a stale way misses and is
  * re-proved in place, at most IC_PROTO_REFRESHES times per site.
+ *
+ * U8e, call sites (ic-call.ts): emitProbe is the same lookup for a method
+ * call. It answers the member a way names, or branches out to the call's
+ * uncached path; its miss runs the call cache's pure probe in place of the
+ * miss helper (no getter runs, no answer), and fills a way as a read miss
+ * does. A non-object, a view and a dictionary-mode receiver branch out
+ * without counting a miss.
  *
  * Not cached: names the prototype fence tables model and `constructor`
  * (emitter.ts emitDynGetProp keeps them on their helpers), `__proto__`, and
@@ -104,8 +111,9 @@ export class ReadIc {
 
   /** The way the miss helper offers: the shape (null when it offers
    * none), the entry index (-1 for a chain way) and, for a chain way, its
-   * `$protoWay`. */
-  private fillS(): number {
+   * `$protoWay`. The call cache's probe (ic-call.ts) offers through the
+   * same three globals. */
+  fillS(): number {
     this.fillSG ??= this.k.mb.addGlobal(this.d.shapes.shapeRef(), true, (w) => {
       w.u8(0xd0); // ref.null $shape
       w.sleb(this.d.shapes.shapeT());
@@ -113,7 +121,7 @@ export class ReadIc {
     return this.fillSG;
   }
 
-  private fillI(): number {
+  fillI(): number {
     this.fillIG ??= this.k.mb.addGlobal(I32, true, (w) => {
       w.u8(0x41); // i32.const 0
       w.sleb(0);
@@ -121,7 +129,7 @@ export class ReadIc {
     return this.fillIG;
   }
 
-  private fillW(): number {
+  fillW(): number {
     this.fillWG ??= this.nullWayGlobal();
     return this.fillWG;
   }
@@ -138,26 +146,55 @@ export class ReadIc {
    * value (null with an error pending, as keyGet does; the caller owns the
    * pending check). The site's scratch locals come from `ls`. */
   emitGet(c: Code, key: string, optional: boolean, ls: IcLocals): void {
-    const dynRef = this.d.dynRef();
-    const objRef = this.d.objRef();
-    const shRef = this.d.shapes.shapeRef();
-    const proto = this.d.protoIc.live && protoKeyOk(key);
-    const r = ls.get(dynRef);
-    const p = ls.get(objRef);
-    const sh = ls.get(shRef);
-    const I = proto ? ls.get(I32) : -1;
-    const PW = proto ? ls.get(this.d.protoIc.wayRef()) : -1;
-    this.emitSite(c, key, optional, { r, p, sh, I, PW }, proto);
-    if (proto) {
-      ls.put?.(this.d.protoIc.wayRef(), PW);
-      ls.put?.(I32, I);
-    }
-    ls.put?.(shRef, sh);
-    ls.put?.(objRef, p);
-    ls.put?.(dynRef, r);
+    const l = this.takeLocals(key, ls);
+    this.emitSite(c, key, optional, l, this.chainKey(key), null);
+    this.putLocals(ls, l);
   }
 
-  private emitSite(c: Code, key: string, optional: boolean, l: SiteLocals, proto: boolean): void {
+  /** U8e: the call cache's lookup of `recv.key` (ic-call.ts), the receiver
+   * box on the stack. A hit leaves the member's box, exactly as a read hit
+   * does. A miss runs no code of the program: while the site may fill, it
+   * calls the side-effect-free `probe` (which offers a way through fillS,
+   * fillI and fillW, or nothing), fills or refreshes the way it offers,
+   * and then branches `slowDepth` labels out of the block this leaves its
+   * box in, where the caller runs the uncached call. */
+  emitProbe(c: Code, key: string, ls: IcLocals, probe: number, slowDepth: number): void {
+    const l = this.takeLocals(key, ls);
+    this.emitSite(c, key, false, l, this.chainKey(key), { fn: probe, slowDepth });
+    this.putLocals(ls, l);
+  }
+
+  /** May this key's site carry chain ways (U8d)? A call site's probe must
+   * then be the chain form (ic-call.ts). */
+  chainKey(key: string): boolean {
+    return this.d.protoIc.live && protoKeyOk(key);
+  }
+
+  /** A site's scratch locals, taken from `ls` (I and PW only for a
+   * chain-capable site, -1 otherwise). */
+  private takeLocals(key: string, ls: IcLocals): SiteLocals {
+    const proto = this.chainKey(key);
+    return {
+      r: ls.get(this.d.dynRef()),
+      p: ls.get(this.d.objRef()),
+      sh: ls.get(this.d.shapes.shapeRef()),
+      I: proto ? ls.get(I32) : -1,
+      PW: proto ? ls.get(this.d.protoIc.wayRef()) : -1,
+    };
+  }
+
+  /** Gives a site's scratch locals back, in the reverse order. */
+  private putLocals(ls: IcLocals, l: SiteLocals): void {
+    if (l.PW >= 0) ls.put?.(this.d.protoIc.wayRef(), l.PW);
+    if (l.I >= 0) ls.put?.(I32, l.I);
+    ls.put?.(this.d.shapes.shapeRef(), l.sh);
+    ls.put?.(this.d.objRef(), l.p);
+    ls.put?.(this.d.dynRef(), l.r);
+  }
+
+  /** One site. `probe` null: a read, whose miss answers through the miss
+   * helper or keyGet. Otherwise a call cache's lookup (emitProbe). */
+  private emitSite(c: Code, key: string, optional: boolean, l: SiteLocals, proto: boolean, probe: { fn: number; slowDepth: number } | null): void {
     const site = newIcSite(this.d);
     const pw = proto ? Array.from({ length: IC_WAYS }, () => this.nullWayGlobal()) : [];
     const rf = proto ? this.i32Global() : -1;
@@ -171,11 +208,15 @@ export class ReadIc {
       c.i32Const(0);
       c.localSet(l.I);
     }
+    // A receiver no way can hold: a read takes the miss helper; a call
+    // site has nothing to probe, so it goes straight to its slow call
+    // (past $miss and $out), counting no miss.
+    const noWay = probe === null ? 0 : 1 + probe.slowDepth;
     c.localGet(l.r);
     c.structGet(dynT, DYN_KIND);
     c.i32Const(DK.OBJ);
     c.i32Ne();
-    c.brIf(0);
+    c.brIf(noWay);
     if (this.d.viewsLive) {
       // An OBJ box's payload is a `$dynObj` unless it is a view (dyn.ts
       // objPayload); a view reads through the miss helper.
@@ -183,14 +224,21 @@ export class ReadIc {
       c.structGet(dynT, DYN_REF);
       c.refTest(objT);
       c.i32Eqz();
-      c.brIf(0);
+      c.brIf(noWay);
     }
     c.localGet(l.r);
     c.structGet(dynT, DYN_REF);
     c.refCast(objT);
     c.localTee(l.p);
     c.structGet(objT, this.d.objShapeField());
-    c.localSet(l.sh);
+    if (probe !== null) {
+      // a dictionary-mode receiver (no shape)
+      c.localTee(l.sh);
+      c.refIsNull();
+      c.brIf(noWay);
+    } else {
+      c.localSet(l.sh);
+    }
     if (this.check) {
       c.localGet(l.r);
       c.localGet(l.p);
@@ -236,11 +284,19 @@ export class ReadIc {
       c.i32Eqz();
       c.i32And();
     }
-    c.ifResult(this.d.dynRef());
-    c.localGet(l.r);
-    this.deps.pushStrLit(c, key);
-    c.i32Const(optional ? 1 : 0);
-    c.call(this.missFn(proto));
+    if (probe === null) {
+      c.ifResult(this.d.dynRef());
+      c.localGet(l.r);
+      this.deps.pushStrLit(c, key);
+      c.i32Const(optional ? 1 : 0);
+      c.call(this.missFn(proto));
+    } else {
+      // the probe counts no miss: the site counts each one, filling or not
+      c.ifVoid();
+      c.localGet(l.r);
+      this.deps.pushStrLit(c, key);
+      c.call(probe.fn);
+    }
     const setWay = (x: Code, k: number): void => {
       x.globalGet(this.fillS());
       x.globalSet(site.s[k]!);
@@ -282,13 +338,19 @@ export class ReadIc {
       fillOffered();
       c.end();
     }
-    c.else_();
-    countIcMiss(c);
-    c.localGet(l.r);
-    this.deps.pushStrLit(c, key);
-    c.i32Const(optional ? 1 : 0);
-    c.call(this.d.keyGet());
-    c.end();
+    if (probe === null) {
+      c.else_();
+      countIcMiss(c);
+      c.localGet(l.r);
+      this.deps.pushStrLit(c, key);
+      c.i32Const(optional ? 1 : 0);
+      c.call(this.d.keyGet());
+      c.end();
+    } else {
+      c.end();
+      countIcMiss(c);
+      c.br(probe.slowDepth);
+    }
     c.end();
   }
 

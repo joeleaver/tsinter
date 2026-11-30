@@ -41,6 +41,8 @@ export interface U8Row {
   /** The program is JavaScript (main.js): untyped literals and containers
    * that a TypeScript program cannot hand to dynamic code. */
   js?: boolean;
+  /** Built with --dynamic (the island), as a `// @dynamic` program is. */
+  dynamic?: boolean;
   /** The `$dyn` boxes one round allocates (SCRIPTC_WASM_IC_STATS=1). */
   perRound?: Expect;
   /** Per-round expectations for the other counters. */
@@ -50,7 +52,7 @@ export interface U8Row {
 }
 
 /** The counters an instrumented build reports (ic-stats.ts). */
-export type Counter = "dyn-allocs" | "ic-hits" | "ic-misses" | "shapes" | "ic-megas" | "set-hits" | "set-misses" | "lit-hits" | "proto-bumps";
+export type Counter = "dyn-allocs" | "ic-hits" | "ic-misses" | "shapes" | "ic-megas" | "set-hits" | "set-misses" | "lit-hits" | "proto-bumps" | "arg-vecs";
 
 /** Exactly this many, or at least one ("some"), or at most `max`. */
 export type Expect = number | "some" | { max: number };
@@ -109,7 +111,7 @@ async function build(dir: string, row: U8Row, lane: Lane, rounds: number, flavou
   }
   let res: Awaited<ReturnType<typeof compile>>;
   try {
-    res = await compile(entry, { outPath: join(sub, lane === "wasm" ? "p.wasm" : "program"), outDir: sub, backend: lane });
+    res = await compile(entry, { outPath: join(sub, lane === "wasm" ? "p.wasm" : "program"), outDir: sub, backend: lane, dynamic: row.dynamic === true });
   } finally {
     for (const [k, v] of Object.entries(prev)) {
       if (v === undefined) delete process.env[k];

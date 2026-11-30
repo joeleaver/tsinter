@@ -5,7 +5,7 @@
 // tests/bench/programs holds the 5,000-round forms with the prefix "u8-"
 // (regenerate with `node tests/bench/u8/gen.mjs 5000 tests/bench/programs u8-`);
 // tests/bench/u8/bench.mjs generates its own 5,000- and 0-round forms. The
-// JavaScript probes (e5, e5own) are run by bench.mjs; scripts/bench-lanes.mjs
+// JavaScript probes (e5, e5c, e5own) are run by bench.mjs; scripts/bench-lanes.mjs
 // runs the .ts programs only.
 import { mkdirSync, writeFileSync } from "node:fs";
 
@@ -132,6 +132,12 @@ const PJ = {
     "U8 e5: an ES5 constructor's instances, 4 prototype-method reads per record",
     `${es5}
 for (let r = 0; r < ${R}; r++) for (let i = 0; i < n; i++) { const p = xs[i]; if (p.f !== undefined) s++; if (p.g !== undefined) s++; if (p.h !== undefined) s++; if (p.k !== undefined) s++; }
+console.log(s);`,
+  ],
+  e5c: [
+    "U8 e5c: the e5 loop calling the 4 prototype methods instead of reading them (U8e)",
+    `${es5}
+for (let r = 0; r < ${R}; r++) for (let i = 0; i < n; i++) { const p = xs[i]; s += p.f() + p.g() + p.h() + p.k(); }
 console.log(s);`,
   ],
   e5own: [

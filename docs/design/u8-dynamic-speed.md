@@ -271,6 +271,72 @@ box-intern.ts, ic-check.ts):
   number slots in entries, a layout change outside this design.
 - Code size: +0.26% over 125 sampled corpus programs (13 changed, the largest +3.9%).
 
+**As built in U8e** (ic-call.ts, ic-read.ts `emitProbe`, emitter.ts call arms and
+`emitDynFnThunkBody`, ic-stats.ts `arg-vecs`). Where it
+differs from the plan above:
+- **Three call forms, not one.** A method call reaches the backend as `jsOp callMethod`,
+  as `dynInvoke` (TypeScript `any`) or as `dynCall` of a member read (ES5 JavaScript,
+  including e5c). The first two find the member through the read ways (own, polymorphic
+  and prototype). `dynCall` already has its callee in hand, so its member read became a
+  cached read and the call only tests the callee. The direct call therefore covers every
+  spread-free `dynCall` of up to four arguments, plain calls of dynamic functions too.
+- **A struct subtype instead of a funcref cast.** A box with a direct entry is a
+  `$dynFnDirect<N>` (the `$dynFn` fields, then a thunk typed `(clos, a0..aN-1) -> dyn`).
+  wasm2c cannot cast to a function type, and a subtype per arity makes the arity match and
+  the "has an entry" test one `ref.test`; no kind test is needed, since only FUNC boxes
+  hold a `$dynFn`. Functions with a rest list (the front end gives `arguments` users one)
+  or more than four parameters, builtins and bound functions stay plain `$dynFn`.
+- **`this` stays on the ambient stack.** The plan's `recv` parameter would need a second
+  body per function; the site pushes and pops `this` around the call, as callFn's callers
+  do.
+- **Evaluation order is now Node's.** Before U8e, `callMethod` and `dynInvoke` looked the
+  member up inside `invoke`, after the arguments, so an argument that replaced, deleted or
+  repaired the method changed the call in flight, and a getter ran late. Both now look up
+  first (`emitLookup`: the ways, else `%w.dyn.callee`, which runs a getter once and throws
+  for a nullish receiver), then evaluate the arguments, then call what was found. This
+  holds for any argument count, the promise-reaction names on non-promises and the spread
+  form (rows B19-B23 and B25-B27). `invoke` still answers where `callee` says
+  null, in the old order: class views, receivers with no member slots (arrays, strings),
+  the builtin methods of a Map, WeakMap, WeakSet, URL or RegExp, `constructor`, and a
+  member absent before the arguments, except that on a shaped receiver a name
+  Object.prototype does not answer is `undefined` from the start.
+- **Number parameters unbox in place.** The vector thunk builds a path node per argument
+  before its check; the direct thunk tests for NUM inline and builds the path only when
+  that fails. A number call allocates no path nodes.
+- **What a hit still does** (the emitted loop of `m`): the way compares and one entry
+  load; one `ref.test` and one `ref.cast` on the callee; a `thisPush` and `thisPop` call;
+  a `call_ref` to the thunk and one inside it; a NUM test per parameter; three `$dyn`
+  boxes (two arguments, one result), which the plan's boxed entries fix at one per value;
+  and the pending-error checks after the lookup, inside the thunk and after the call.
+
+Numbers (nico-top, Node v24, 2026-11-30; main is 667ec31e; 20M operations, each figure the
+median of 5 runs; base and branch alternate in one slot, three blocks; the load average was
+1.3-5.7, and rose during block 1 and stayed up for block 2's base, so those are loaded):
+
+| probe | lane | main, blocks 1 / 2 / 3 (ms) | U8e, blocks 1 / 2 / 3 (ms) |
+|---|---|---|---|
+| m | wasm | 1407 / 1708 / 1325 | 807 / 669 / 675 |
+| m | native | 2200 / 2225 / 1883 | 805 / 711 / 703 |
+| m1 | wasm | 191 / 216 / 171 | 195 / 176 / 177 |
+| m1 | native | 46 / 46 / 39 | 44 / 40 / 39 |
+| e5c | wasm | 1353 / 1771 / 1337 | 832 / 692 / 658 |
+| e5c | native | 1451 / 1807 / 1444 | 851 / 890 / 791 |
+| e5 | wasm | 263 / 338 / 266 | 306 / 297 / 255 |
+| e5 | native | 237 / 290 / 241 | 283 / 270 / 237 |
+| b2 | wasm | 116 / 136 / 114 | 132 / 139 / 118 |
+| b2 | native | 67 / 75 / 67 | 78 / 80 / 67 |
+
+- **m misses its 3x target.** m is 4.1x / 3.8x / 3.8x m1 in the three blocks, about half
+  main's time but not 3x.
+- **What costs the time** (variants with one cost removed, 9 interleaved runs, load 0.8;
+  whole-process medians, m 698 and m1 202): the `this` push and pop, 95 ms; the callee's
+  `ref.test`, nothing measurable. The profile shows 106 ms of garbage collection (2,290
+  scavenges), 49 in `from:f64` (the boxes) and 65 in the direct thunk; the rest is in the
+  loop itself, with the calls inlined into it. Without the `this` bracket m would still
+  miss. Reaching 3x needs unboxed arguments and results as well, which is not U8e.
+- **Vectors.** Rows A01-A04 and A06 count no argument vector per call.
+- **Size.** Every 9th corpus program (101 that build): 4,581,286 to 4,625,567 bytes of wasm, +1.0%.
+
 ## 5. Prototype writes (risk 6)
 
 Own-property hits depend only on the receiver's shape. What depends on the prototype
