@@ -27,7 +27,7 @@
  * goes to dictionary mode, a frozen receiver, arguments that
  * throw before the call; and the order of the member read (before any
  * argument): arguments that replace, add, delete or repair the method,
- * getters, nullish receivers (B19-B23).
+ * getters, nullish receivers (B19-B23), a function's getter (B29).
  * Every row also runs shape-checked (u8-rows.ts): each cache hit re-proves
  * its member against the uncached read (ic-check.ts). */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -384,6 +384,14 @@ for (let r = 0; r < __R__ * 2; r++) {
   try { const x: any = re.nope(1); out.push(String(x)); } catch (e) { out.push((e as Error).message); }
 }
 console.log(out.join(" "));` },
+  { id: "U8e-B29 a getter on a function runs before the arguments, through a JavaScript method call", js: true,
+    src: `function arg(n) { console.log("arg"); return n; }
+function go(o) { return o.m(arg(1)); }
+function many(o) { return o.m(1, 2, 3, 4, arg(5)); }
+const f = function () { return 0; };
+Object.defineProperty(f, "m", { configurable: true, get() { console.log("get"); return function (a) { return a + 1; }; } });
+const p = { m: function (a) { return a + 10; } };
+for (let r = 0; r < __R__ * 2; r++) { console.log(go(f), go(p), go(f), many(f)); }` },
 ], { shapeCheck: true });
 
 // A typed parameter refuses another kind of argument by its path (Node has

@@ -289,17 +289,38 @@ differs from the plan above:
 - **`this` stays on the ambient stack.** The plan's `recv` parameter would need a second
   body per function; the site pushes and pops `this` around the call, as callFn's callers
   do.
-- **Evaluation order is now Node's.** Before U8e, `callMethod` and `dynInvoke` looked the
-  member up inside `invoke`, after the arguments, so an argument that replaced, deleted or
+- **Evaluation order is now Node's, with exceptions.** Before U8e, `callMethod` and
+  `dynInvoke` looked the member up inside `invoke`, after the arguments, so an argument that replaced, deleted or
   repaired the method changed the call in flight, and a getter ran late. Both now look up
   first (`emitLookup`: the ways, else `%w.dyn.callee`, which runs a getter once and throws
-  for a nullish receiver), then evaluate the arguments, then call what was found. This
-  holds for any argument count, the promise-reaction names on non-promises and the spread
-  form (rows B19-B23 and B25-B27). `invoke` still answers where `callee` says
-  null, in the old order: class views, receivers with no member slots (arrays, strings),
-  the builtin methods of a Map, WeakMap, WeakSet, URL or RegExp, `constructor`, and a
-  member absent before the arguments, except that on a shaped receiver a name
-  Object.prototype does not answer is `undefined` from the start.
+  for a nullish receiver), then evaluate the arguments, then call what was found, for
+  any argument count, the promise-reaction names on non-promises and the spread form (rows
+  B19-B23, B25-B27 and B29). It holds for a method the receiver already has when the lookup
+  runs (own or inherited; on a plain object, dictionary mode included, an Error, a function,
+  a Map, a WeakMap or a WeakSet) and, on a shaped plain object, for a method it lacks.
+  Where `callee` answers null, `invoke` still looks up *after* the arguments, so an argument
+  that installs the member changes the call in flight. No diagnostic says so. Each case
+  below was run against Node on 9e1472cd and differed. Run on main too, with the same wrong
+  answer: the class field and getter and the shadowed Map builtin.
+  - **A class instance** (a view): an instance field holding a function that the argument
+    replaces; a class getter also runs after the arguments instead of before.
+  - **The name `constructor`**, on any receiver, an own one included: it takes no lookup.
+  - **A name Object.prototype answers** (`hasOwnProperty`, `toString`) that the receiver does
+    not hold: on plain objects, shaped or not, Errors, functions, WeakMaps and WeakSets.
+  - **A builtin method the argument shadows** on a Map, WeakMap or WeakSet, which is the
+    "member absent" case again, as builtins are not members: on a Map without an own `get`,
+    `m.get((m.get = function () { return "late"; }, "a"))` answers `late` where Node calls
+    the builtin. An own `get` the Map already holds, which the argument replaces, is called
+    as it was before the arguments, as in Node (row B27).
+  - **A method the argument adds** to a dictionary-mode object, an Error, a function, a
+    WeakMap or a WeakSet, where Node throws "not a function".
+
+  Also null, but not observable this way because the assignment refuses loudly first:
+  arrays, Dates, Sets, RegExps, URLs, and class methods. `dynCall` is not affected by any of this: it reads its member before its
+  arguments (ES5 JavaScript takes that form for most names, so there a method added to a
+  Map, an Error or a function, or a field of a class instance, is in Node's order).
+  A getter on a **function** works in the `dynCall` form (row B29); the `dynInvoke` form
+  refuses it (SC1090), as on main, but before the argument runs instead of after.
 - **Number parameters unbox in place.** The vector thunk builds a path node per argument
   before its check; the direct thunk tests for NUM inline and builds the path only when
   that fails. A number call allocates no path nodes.
@@ -311,7 +332,8 @@ differs from the plan above:
 
 Numbers (nico-top, Node v24, 2026-11-30; main is 667ec31e; 20M operations, each figure the
 median of 5 runs; base and branch alternate in one slot, three blocks; the load average was
-1.3-5.7, and rose during block 1 and stayed up for block 2's base, so those are loaded):
+1.3-5.7: 1.6 and 2.9 at the start of block 1's base and branch halves, 5.4 and 5.7 in
+block 2, 3.7 and 1.8 in block 3, so blocks 1 and 2 and block 3's base are loaded):
 
 | probe | lane | main, blocks 1 / 2 / 3 (ms) | U8e, blocks 1 / 2 / 3 (ms) |
 |---|---|---|---|
@@ -326,8 +348,8 @@ median of 5 runs; base and branch alternate in one slot, three blocks; the load 
 | b2 | wasm | 116 / 136 / 114 | 132 / 139 / 118 |
 | b2 | native | 67 / 75 / 67 | 78 / 80 / 67 |
 
-- **m misses its 3x target.** m is 4.1x / 3.8x / 3.8x m1 in the three blocks, about half
-  main's time but not 3x.
+- **m misses its 3x target** (accepted at about 3.8x; tracked as GH #282). m is
+  4.1x / 3.8x / 3.8x m1 in the three blocks, about half main's time but not 3x.
 - **What costs the time** (variants with one cost removed, 9 interleaved runs, load 0.8;
   whole-process medians, m 698 and m1 202): the `this` push and pop, 95 ms; the callee's
   `ref.test`, nothing measurable. The profile shows 106 ms of garbage collection (2,290

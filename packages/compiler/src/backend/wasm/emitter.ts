@@ -36242,7 +36242,7 @@ class Assembler {
             // Any other receiver takes the generic dispatch unchanged (an
             // object's own callable `then` is called; anything else is
             // Node's "... is not a function"). Evaluation order is the
-            // receiver, the arguments, then the dispatch. The import
+            // receiver, the member (U8e), the arguments, then the call. The import
             // spine's `then` is NOT taken here: it keeps thenRx below
             // (isImportSpineThen; board #181 owns its timing).
             if (PROMISE_REACTION_METHODS.has(name) && !this.isImportSpineThen(e)) {
@@ -42770,8 +42770,6 @@ class Assembler {
 
   private readIc: ReadIc | null = null;
 
-  /** U8b: the cached read `recv.key` (ic-read.ts), the receiver box on the
-   * stack; leaves keyGet's answer (the caller owns the pending check). */
   /** A dynamic call site's fresh, empty argument vector, left on the stack
    * (counted as arg-vecs in the stats mode, ic-stats.ts). */
   private newArgVec(code: Code): void {
@@ -42780,6 +42778,8 @@ class Assembler {
     countArgVec(code);
   }
 
+  /** U8b: the cached read `recv.key` (ic-read.ts), the receiver box on the
+   * stack; leaves keyGet's answer (the caller owns the pending check). */
   private emitIcGet(code: Code, key: string, optional: boolean, locals: IcLocals): void {
     this.theReadIc().emitGet(code, key, optional, locals);
   }

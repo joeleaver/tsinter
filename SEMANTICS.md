@@ -4165,10 +4165,24 @@ Three shapes still differ:
   prints 7, this tier `undefined`). On a checked-dynamic receiver spread
   arguments on a literal-key call keep the stored-member path `o.m(...xs)`
   takes as well.
-- **The spread method form reads the member AFTER the arguments**: Node
+- **The spread method form can read the member AFTER the arguments**: Node
   reads `o.m` first, then evaluates the arguments and the spread. The two
   orders differ only when reading the member has an effect the arguments
-  observe (a getter, a proxy) or an argument replaces the member.
+  observe (a getter, a proxy) or an argument adds, replaces or deletes the
+  member.
+  - On the c and llvm lanes it always does.
+  - On the wasm and wasm-native lanes (unit U8e) the member is read first,
+    except where the read before the arguments finds no member, or cannot
+    look: the method is then looked up after them. Those cases are the name
+    `constructor`; a name Object.prototype answers (`hasOwnProperty`,
+    `toString`) that the receiver does not hold; a builtin method of a
+    WeakMap or WeakSet that the receiver does not hold itself; and a method
+    an argument adds to a function, a WeakMap or a WeakSet.
+    The non-spread method calls have the same exceptions and some more
+    (class instances among them; docs/design/u8-dynamic-speed.md, "As built
+    in U8e"). In all of them an argument that installs the member changes
+    the call in flight, silently. Wasm-tier rows: U8e-B25 in
+    `packages/compiler/test/wasm-u8e-calls.test.ts`.
 - **On the c and llvm lanes `this` never binds for a function stored on
   an island object**: `o.m(1)`, `o["m"](1)` and both spread forms call
   the member with `this` undefined (a member reading `this.v` with `v` = 7

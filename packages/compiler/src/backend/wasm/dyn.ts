@@ -13102,11 +13102,6 @@ export class DynBuilder {
     return this.fnPropsHeadGlobal;
   }
 
-  /** %w.dyn.fnPropsFind(clos) -> $fnProps? — the scan alone, no build:
-   * `fnPropsEnsure` is the ONLY writer, so every ordinary READ site
-   * (keyGet/hasOwn/objWalk) calls THIS, never `fnPropsEnsure`, and pays
-   * nothing beyond the scan on the fast (no-defineProps-ever-called)
-   * path. */
   /** Does Object.prototype answer a call by this name (invoke's
    * objProtoCall)? */
   inheritsFromObjectProto(name: string): boolean {
@@ -13152,6 +13147,11 @@ export class DynBuilder {
     });
   }
 
+  /** %w.dyn.fnPropsFind(clos) -> $fnProps? — the scan alone, no build:
+   * `fnPropsEnsure` is the ONLY writer, so every ordinary READ site
+   * (keyGet/hasOwn/objWalk) calls THIS, never `fnPropsEnsure`, and pays
+   * nothing beyond the scan on the fast (no-defineProps-ever-called)
+   * path. */
   fnPropsFind(): number {
     return this.cached(
       "fnPropsFind",
