@@ -5523,7 +5523,7 @@ export function lowerNew(L: Lowerer, expr: ts.NewExpression): IrExpr {
                 kind: "ternary",
                 cond: { kind: "dynTest", test: "regex", value: ref(), type: BOOL, loc },
                 then: fencedValue(L, { kind: "strLit", value: "", type: STRING, loc }, "SC2020",
-                  `new RegExp copying a RegExp held in a dynamic value is not supported yet (SEMANTICS.md S151) [SC2020 at ${loc.file}:${ts.getLineAndCharacterOfPosition(expr.getSourceFile(), expr.getStart()).line + 1}]`, loc),
+                  `new RegExp copying a RegExp held in a dynamic value is not supported yet (SEMANTICS.md S151) [SC2020 at ${L.sitePath(loc.file)}:${ts.getLineAndCharacterOfPosition(expr.getSourceFile(), expr.getStart()).line + 1}]`, loc),
                 else_: {
                   kind: "ternary",
                   cond: { kind: "dynTest", test: "undefined", value: ref(), type: BOOL, loc },
@@ -5592,7 +5592,7 @@ export function lowerNew(L: Lowerer, expr: ts.NewExpression): IrExpr {
         const line = ts.getLineAndCharacterOfPosition(expr.getSourceFile(), expr.getStart()).line + 1;
         const stmts: IrStmt[] = (expr.arguments ?? []).map((a) => ({ kind: "exprStmt", expr: L.lowerExpr(a), loc: locOf(a) }) as IrStmt);
         const fenced = fencedValue(L, { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc }, "SC1090",
-          `${what}; SEMANTICS.md S149) is not supported yet [SC1090 at ${loc.file}:${line}]`, loc);
+          `${what}; SEMANTICS.md S149) is not supported yet [SC1090 at ${L.sitePath(loc.file)}:${line}]`, loc);
         return stmts.length === 0 ? fenced : { kind: "seqExpr", stmts, result: fenced, type: JSVAL, loc };
       }
       if (symbol && symbol.name === "Date" && L.isStdlibSymbol(symbol)) {

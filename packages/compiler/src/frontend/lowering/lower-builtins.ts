@@ -354,7 +354,7 @@ import { BOOL, BYTES_U8, CHILD_T, CHILDSTREAM_T, DYN, F64, FSWATCHER_T, PROCSTRE
       }
       if (text === null) {
         L.noLowering(
-          `createRequire's require of '${spec}' (no file at ${abs})`,
+          `createRequire's require of '${spec}' (no file at ${L.sitePath(abs)})`,
           call,
           "the required document resolves at build time — check the path against the requiring file",
         );

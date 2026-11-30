@@ -137,6 +137,7 @@ import { absentArg, admitFunctionValue, cleanFuncAdaptable, surplusParamsAbsent 
 import { lowerRecordFieldCall, lowerObjectMethodCall, withInstanceDepth } from "./lower-calls.js";
 import { fenceCrossBlockNsRef, moduleNsSourceFileOf, nsPathPrefix } from "./lower-namespaces.js";
 import { fenceNodeClassCrossing, nodeClassCrossingLabel } from "./node-class-fence.js";
+import { fenceSitePath } from "../../diagnostics/site-path.js";
 
 /** Entry function name. '%' cannot appear in a TS identifier, so a user
  * function can never collide with it (mangling is injective per prefix). */
@@ -900,7 +901,7 @@ function fspReachOnlyStop(L: Lowerer, call: ts.CallExpression, bi: { module: str
       ? { kind: "intrinsic", name: "promise.resolve", args: [{ kind: "strLit", value: "", type: STRING, loc }], type: promT, loc }
       : { kind: "intrinsic", name: "promise.resolve", args: [{ kind: "arrayLit", elems: [], type: inner, loc } as IrExpr], type: promT, loc };
   const fenced = fencedValue(L, placeholder, "SC1090",
-    `fs/promises ${shape} (no lowering yet; SEMANTICS.md S074) is not supported yet [SC1090 at ${loc.file}:${line}]`, loc);
+    `fs/promises ${shape} (no lowering yet; SEMANTICS.md S074) is not supported yet [SC1090 at ${L.sitePath(loc.file)}:${line}]`, loc);
   return stmts.length === 0 ? fenced : { kind: "seqExpr", stmts, result: fenced, type: promT, loc };
 }
 
@@ -933,7 +934,7 @@ export function ladderFenceExpr(L: Lowerer, surface: string, node: ts.Node, hint
   const pos = ts.getLineAndCharacterOfPosition(sf, loc.start);
   return {
     kind: "strLit",
-    value: `${d.message} [${d.code} at ${loc.file}:${pos.line + 1}]`,
+    value: `${d.message} [${d.code} at ${L.sitePath(loc.file)}:${pos.line + 1}]`,
     type: STRING,
     loc,
   };
@@ -1962,6 +1963,13 @@ export class Lowerer {
   fnStack: FnCtx[] = [];
   readonly liftedFns: IrFunction[] = [];
   lambdaCounter = 0;
+
+  /** The name a runtime fence's message gives `file`: relative to the
+   * entry's directory, so the module's bytes do not depend on where the
+   * project sits (diagnostics/site-path.ts, GH #223). */
+  sitePath(file: string): string {
+    return fenceSitePath(file, this.entry.fileName);
+  }
 
   /** Statement lists currently mid-lowering, innermost last: the forward-
    * capture machinery (predeclareForwardCapture) needs to know which later
@@ -4820,7 +4828,7 @@ export class Lowerer {
         if (sf !== undefined) {
           const line = ts.getLineAndCharacterOfPosition(sf, rec.loc.start).line + 1;
           const tag = ` [${rec.code}]`;
-          const at = ` [${rec.code} at ${rec.loc.file}:${line}]`;
+          const at = ` [${rec.code} at ${this.sitePath(rec.loc.file)}:${line}]`;
           (rec as { message: string }).message = rec.message.endsWith(tag) ? rec.message.slice(0, -tag.length) + at : rec.message + at;
         }
         return;

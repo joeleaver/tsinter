@@ -27,10 +27,11 @@
  * Pure node:fs plus the typescript5 JSONC reader (the same reader the
  * loader uses); no AST, checker or enum objects cross this module. */
 
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { createRequire, builtinModules } from "node:module";
 import { dirname, join, resolve as presolve } from "node:path";
 import ts5 from "typescript5";
+import { realpathSafe } from "../real-path.js";
 import { NODE_IMPORT_CONDITIONS, NODE_REQUIRE_CONDITIONS, nodeConditionLeaf } from "./node-conditions.js";
 
 const isProject = (p: string): boolean => !p.split("\\").join("/").includes("/node_modules/");
@@ -206,23 +207,6 @@ export function distToSrc(p: string): string | null {
     }
   }
   return null;
-}
-
-/** realpath of a path that may not exist: the nearest existing ancestor's
- * realpath + the rest (the loader's realpathSafe). */
-export function realpathSafe(p: string): string {
-  let head = p;
-  let tail = "";
-  for (;;) {
-    try {
-      return realpathSync(head) + tail;
-    } catch {
-      const up = dirname(head);
-      if (up === head) return p;
-      tail = head.slice(up.length) + tail;
-      head = up;
-    }
-  }
 }
 
 /* ── plain Node resolution of a bare specifier (the outcome only) ───────── */

@@ -19,6 +19,7 @@ import { promisify } from "node:util";
 import { afterAll, describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
+import { rowPaths } from "./row-paths.js";
 
 const run = promisify(execFile);
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-unit-u-"));
@@ -417,7 +418,7 @@ describe("unit U: the hole and sort fences are loud and named", () => {
     const res = await compile(file, { outPath: join(scratch, `${id}.wasm`), outDir: scratch, backend: "wasm" });
     if (!res.ok) throw new Error(`${id} refused: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
     const r = await runWasmToTrap(res.binaryPath);
-    return { stdout: String(r.stdout), stderr: String(r.stderr).split(file).join("<F>") };
+    return { stdout: String(r.stdout), stderr: rowPaths(String(r.stderr), file, "<F>") };
   };
   const HOLES = (what: string, line: number): string =>
     `tsinter: unsupported: ${what} over an array that may hold holes (a write past an array's end leaves undefined where Node keeps a hole, ` +

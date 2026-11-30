@@ -3115,7 +3115,7 @@ function lowerCallInner(L: Lowerer, expr: ts.CallExpression): IrExpr {
         const line = ts.getLineAndCharacterOfPosition(expr.getSourceFile(), expr.getStart()).line + 1;
         const stmts: IrStmt[] = expr.arguments.map((a) => ({ kind: "exprStmt", expr: L.lowerExpr(a), loc: locOf(a) }) as IrStmt);
         const fenced = fencedValue(L, { kind: "strLit", value: "", type: STRING, loc }, "SC1090",
-          `import.meta.resolve(specifier) (a module resolution at run time, which a compiled program does not carry; SEMANTICS.md S139) is not supported yet [SC1090 at ${loc.file}:${line}]`, loc);
+          `import.meta.resolve(specifier) (a module resolution at run time, which a compiled program does not carry; SEMANTICS.md S139) is not supported yet [SC1090 at ${L.sitePath(loc.file)}:${line}]`, loc);
         return stmts.length === 0 ? fenced : { kind: "seqExpr", stmts, result: fenced, type: STRING, loc };
       }
     }
@@ -7258,7 +7258,7 @@ function lowerLambdaInner(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpres
           {
             kind: "runtimeFence",
             code: first.code,
-            message: `${first.message} [${first.code} at ${first.loc.file}:${pos.line + 1}]`,
+            message: `${first.message} [${first.code} at ${L.sitePath(first.loc.file)}:${pos.line + 1}]`,
             loc,
           },
         ],
@@ -9607,7 +9607,7 @@ export function lowerFunction(L: Lowerer, decl: ts.FunctionDeclaration): IrFunct
             {
               kind: "runtimeFence",
               code: first.code,
-              message: `${first.message} [${first.code} at ${first.loc.file}:${pos.line + 1}]`,
+              message: `${first.message} [${first.code} at ${L.sitePath(first.loc.file)}:${pos.line + 1}]`,
               loc,
             },
           ],

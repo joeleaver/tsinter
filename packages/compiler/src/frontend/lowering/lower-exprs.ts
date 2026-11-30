@@ -1368,7 +1368,7 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
           if (getterName === null && (defKey === undefined || !evaluatedOnce(defKey))) {
             const vloc = locOf(valueNode);
             return fencedValue(L, { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc: vloc } as IrExpr, "SC1090",
-              `a function value defined inside a function body or a loop crossing into dynamic code (each evaluation is a new function object in Node; this build's stand-in would be one shared object) is not supported yet [SC1090 at ${vloc.file}:${ts.getLineAndCharacterOfPosition(valueNode.getSourceFile(), valueNode.getStart()).line + 1}]`, vloc);
+              `a function value defined inside a function body or a loop crossing into dynamic code (each evaluation is a new function object in Node; this build's stand-in would be one shared object) is not supported yet [SC1090 at ${L.sitePath(vloc.file)}:${ts.getLineAndCharacterOfPosition(valueNode.getSourceFile(), valueNode.getStart()).line + 1}]`, vloc);
           }
           const reused = defKey === undefined ? undefined : stubByDefinition(L).get(defKey);
           const fnName = reused ?? `%fn${L.lambdaCounter++}_islfence`;
@@ -1383,7 +1383,7 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
               {
                 kind: "runtimeFence",
                 code: first.code,
-                message: `${first.message} [${first.code} at ${first.loc.file}:${pos.line + 1}]`,
+                message: `${first.message} [${first.code} at ${L.sitePath(first.loc.file)}:${pos.line + 1}]`,
                 loc: locOf(valueNode),
               },
             ],
@@ -4829,7 +4829,7 @@ function plusNaNMessage(L: Lowerer, loc: SrcLoc): string {
   const line = sf !== undefined ? ts.getLineAndCharacterOfPosition(sf, loc.start).line + 1 : 0;
   return (
     "'+' of a string-typed value holding undefined and a non-string (Node answers the number NaN, which this string-typed result cannot hold — SEMANTICS.md S119) " +
-    `[SC1090 at ${loc.file}:${line}]`
+    `[SC1090 at ${L.sitePath(loc.file)}:${line}]`
   );
 }
 
@@ -6824,7 +6824,7 @@ function jsLiteralBuildsDynamic(L: Lowerer, lit: ts.ObjectLiteralExpression): bo
             {
               kind: "runtimeFence",
               code: first.code,
-              message: `${first.message} [${first.code} at ${first.loc.file}:${pos.line + 1}]`,
+              message: `${first.message} [${first.code} at ${L.sitePath(first.loc.file)}:${pos.line + 1}]`,
               loc: locOf(prop),
             },
           ],
@@ -6904,7 +6904,7 @@ function jsLiteralBuildsDynamic(L: Lowerer, lit: ts.ObjectLiteralExpression): bo
             L.program.getSourceFile(first.loc.file) ?? expr.getSourceFile(),
             first.loc.start,
           );
-          const message = `${first.message} [${first.code} at ${first.loc.file}:${pos.line + 1}]`;
+          const message = `${first.message} [${first.code} at ${L.sitePath(first.loc.file)}:${pos.line + 1}]`;
           // A value that is no function (a RegExp, a Map, a record or class
           // instance with no view, GH #234): a stand-in function box would
           // answer typeof/instanceof wrongly, so the literal stops by name

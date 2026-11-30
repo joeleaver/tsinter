@@ -54,6 +54,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { compile } from "../src/index.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
+import { rowPaths } from "./row-paths.js";
 
 let scratch: string;
 beforeAll(async () => {
@@ -100,7 +101,7 @@ async function runRowTrap(id: string, src: string, ext: string): Promise<{ stdou
   const res = await compile(entry, { outPath: join(dir, `${id}.wasm`), outDir: dir, backend: "wasm", dynamic: isDynamic(src) });
   if (!res.ok) throw new Error(`${id} refused: ${res.diagnostics.map((d) => d.message).join(" | ")}`);
   const run = await runWasmToTrap(res.binaryPath);
-  return { stdout: String(run.stdout), stderr: String(run.stderr).split(entry).join("<ROW>") };
+  return { stdout: String(run.stdout), stderr: rowPaths(String(run.stderr), entry) };
 }
 
 async function refuseRow(id: string, src: string, ext: string): Promise<{ diagnostics: string[]; survey: string[] }> {

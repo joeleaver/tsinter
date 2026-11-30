@@ -14,6 +14,7 @@ import { promisify } from "node:util";
 import { afterAll, describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
+import { rowPaths } from "./row-paths.js";
 
 const run = promisify(execFile);
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-review-repros-"));
@@ -34,7 +35,7 @@ async function wasmRun(id: string, file: string, trap: boolean, dynamic = false)
   const res = await compile(file, { outPath: join(scratch, `${id}.wasm`), outDir: scratch, backend: "wasm", dynamic });
   if (!res.ok) throw new Error(`${id} refused: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
   const r = await (trap ? runWasmToTrap : runWasm)(res.binaryPath);
-  return { stdout: String(r.stdout), stderr: String(r.stderr).split(file).join("<ROW>"), exitCode: trap ? 1 : r.exitCode };
+  return { stdout: String(r.stdout), stderr: rowPaths(String(r.stderr), file), exitCode: trap ? 1 : r.exitCode };
 }
 
 async function nativeRun(id: string, file: string, dynamic = false): Promise<Out> {
@@ -45,10 +46,10 @@ async function nativeRun(id: string, file: string, dynamic = false): Promise<Out
     const p = run(res.binaryPath, [], { encoding: "utf8" });
     p.child.stdin?.end();
     const r = await p;
-    return { stdout: r.stdout, stderr: r.stderr.split(file).join("<ROW>"), exitCode: 0 };
+    return { stdout: r.stdout, stderr: rowPaths(r.stderr, file), exitCode: 0 };
   } catch (e) {
     const err = e as { stdout: string; stderr: string; code: number };
-    return { stdout: err.stdout, stderr: err.stderr.split(file).join("<ROW>"), exitCode: err.code };
+    return { stdout: err.stdout, stderr: rowPaths(err.stderr, file), exitCode: err.code };
   }
 }
 

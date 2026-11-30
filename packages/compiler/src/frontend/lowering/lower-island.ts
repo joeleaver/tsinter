@@ -134,11 +134,11 @@ import { regexCrossingChecked } from "./lower-regex.js";
     const def = fnDefinitionOf(L, node);
     if (def === undefined) {
       return fencedValue(L, { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc } as IrExpr, "SC1090",
-        `a function value whose definition this build cannot see crossing into dynamic code (its identity, name and length could not match Node) is not supported yet [SC1090 at ${loc.file}:${ts.getLineAndCharacterOfPosition(node.getSourceFile(), node.getStart()).line + 1}]`, loc);
+        `a function value whose definition this build cannot see crossing into dynamic code (its identity, name and length could not match Node) is not supported yet [SC1090 at ${L.sitePath(loc.file)}:${ts.getLineAndCharacterOfPosition(node.getSourceFile(), node.getStart()).line + 1}]`, loc);
     }
     if (!evaluatedOnce(def)) {
       return fencedValue(L, { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc } as IrExpr, "SC1090",
-        `a function value defined inside a function body or a loop crossing into dynamic code (each evaluation is a new function object in Node; this build's stand-in would be one shared object) is not supported yet [SC1090 at ${loc.file}:${ts.getLineAndCharacterOfPosition(node.getSourceFile(), node.getStart()).line + 1}]`, loc);
+        `a function value defined inside a function body or a loop crossing into dynamic code (each evaluation is a new function object in Node; this build's stand-in would be one shared object) is not supported yet [SC1090 at ${L.sitePath(loc.file)}:${ts.getLineAndCharacterOfPosition(node.getSourceFile(), node.getStart()).line + 1}]`, loc);
     }
     const reused = stubByDefinition(L).get(def);
     const fnName = reused ?? `%fn${L.lambdaCounter++}_islfence`;
@@ -153,7 +153,7 @@ import { regexCrossingChecked } from "./lower-regex.js";
         {
           kind: "runtimeFence",
           code: first.code,
-          message: `${first.message} [${first.code} at ${first.loc.file}:${pos.line + 1}]`,
+          message: `${first.message} [${first.code} at ${L.sitePath(first.loc.file)}:${pos.line + 1}]`,
           loc,
         },
       ],

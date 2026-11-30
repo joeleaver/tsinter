@@ -23,6 +23,7 @@ import { analyze, compile } from "../src/index.js";
 import { emitWasmModule } from "../src/backend/wasm/emitter.js";
 import { VOID, type IrModule, type SrcLoc } from "../src/ir/nodes.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
+import { rowPaths } from "./row-paths.js";
 
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-survey-ice-107-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -319,7 +320,7 @@ console.log("before");
 console.log(sum());
 `,
     },
-    fence: { stdout: "before\n", stderr: /^tsinter: unsupported: assignment to 'table' \(not a writable local or module global\) is not supported yet \[SC1090 at <ROW>[^\]]*index\.js:4\]\n$/ },
+    fence: { stdout: "before\n", stderr: /^tsinter: unsupported: assignment to 'table' \(not a writable local or module global\) is not supported yet \[SC1090 at node_modules\/lazytop\/index\.js:4\]\n$/ },
   },
   {
     // mkdirp, rollup-plugin-node-resolve: \`er ? rej(er) : res(v)\` — a
@@ -387,7 +388,7 @@ exports.summary = function () {
 console.log(summary());
 `,
     },
-    fence: { stdout: "", stderr: /^tsinter: unsupported: Object\.fromEntries over a 'unknown' value where the checker typed '\[string, string\]\[\]' \(the pairs did not lower to a static array\) is not supported yet \[SC1090 at <ROW>[^\]]*index\.js:3\]\n$/ },
+    fence: { stdout: "", stderr: /^tsinter: unsupported: Object\.fromEntries over a 'unknown' value where the checker typed '\[string, string\]\[\]' \(the pairs did not lower to a static array\) is not supported yet \[SC1090 at node_modules\/rulepack\/index\.js:3\]\n$/ },
   },
   {
     // eslint-plugin-promise, webpack: a JSDoc @type on a setter, method or
@@ -586,7 +587,7 @@ console.log("before");
 console.log(outer());
 `,
     },
-    fence: { stdout: "before\n", stderr: /^tsinter: unsupported: a function declaration \('get', returning 'number'\) reassigned to a function returning 'string' is not supported yet \[SC1090 at <ROW>[^\]]*index\.js:\d+\]\n$/ },
+    fence: { stdout: "before\n", stderr: /^tsinter: unsupported: a function declaration \('get', returning 'number'\) reassigned to a function returning 'string' is not supported yet \[SC1090 at node_modules\/relazy\/index\.js:\d+\]\n$/ },
   },
 ];
 
@@ -605,7 +606,7 @@ describe("GH #107 survey ICE repros (wasm lane)", () => {
     if (row.fence) {
       const r = await runWasmToTrap(res.binaryPath);
       expect(String(r.stdout)).toBe(row.fence.stdout);
-      const stderr = String(r.stderr).split(entry).join("<ROW>").split(dirname(entry) + "/").join("<ROW>");
+      const stderr = rowPaths(String(r.stderr), entry);
       expect(stderr, stderr).toMatch(row.fence.stderr);
       return;
     }

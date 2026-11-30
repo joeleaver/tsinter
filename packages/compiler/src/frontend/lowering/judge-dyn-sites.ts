@@ -375,7 +375,7 @@ export function judgeDynSites(base: WidthCx): void {
       // file:line, as every other deferred fence names its site
       const sf = cx.L.program.getSourceFile(s.loc.file);
       const line = sf !== undefined ? `:${ts.getLineAndCharacterOfPosition(sf, s.loc.start).line + 1}` : "";
-      Object.assign(node, fencedValue(cx.L, orig as unknown as IrExpr, diag.code, `${diag.message} [${diag.code} at ${s.loc.file}${line}]`, s.loc));
+      Object.assign(node, fencedValue(cx.L, orig as unknown as IrExpr, diag.code, `${diag.message} [${diag.code} at ${cx.L.sitePath(s.loc.file)}${line}]`, s.loc));
       if (!reportedDyn.has(at)) cx.L.runtimeFences.push(diag);
       reportedDyn.add(at);
       continue;

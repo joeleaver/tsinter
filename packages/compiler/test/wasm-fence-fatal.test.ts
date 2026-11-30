@@ -20,6 +20,7 @@ import { promisify } from "node:util";
 import { afterAll, describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
 import { runWasmToTrap } from "./wasm-host.js";
+import { rowPaths } from "./row-paths.js";
 
 const run = promisify(execFile);
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-gh86-"));
@@ -45,16 +46,16 @@ async function runOn(lane: Lane, id: string, file: string): Promise<Out> {
     // this package's host surfaces a trap as a rejection (runWasmToTrap
     // asserts it): the wasm tier's exit 1 (abi.ts)
     const r = await runWasmToTrap(res.binaryPath);
-    return { stdout: String(r.stdout), stderr: String(r.stderr).split(file).join("<ROW>"), exitCode: 1 };
+    return { stdout: String(r.stdout), stderr: rowPaths(String(r.stderr), file), exitCode: 1 };
   }
   try {
     const p = run(res.binaryPath, [], { encoding: "utf8" });
     p.child.stdin?.end();
     const r = await p;
-    return { stdout: r.stdout, stderr: r.stderr.split(file).join("<ROW>"), exitCode: 0 };
+    return { stdout: r.stdout, stderr: rowPaths(r.stderr, file), exitCode: 0 };
   } catch (e) {
     const err = e as { stdout: string; stderr: string; code: number };
-    return { stdout: err.stdout, stderr: err.stderr.split(file).join("<ROW>"), exitCode: err.code };
+    return { stdout: err.stdout, stderr: rowPaths(err.stderr, file), exitCode: err.code };
   }
 }
 

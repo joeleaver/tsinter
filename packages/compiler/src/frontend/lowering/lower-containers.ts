@@ -8395,7 +8395,7 @@ function bufferReceivedHelper(L: Lowerer, loc: SrcLoc): string {
       const stop = (what: string): IrStmt => ({
         kind: "runtimeFence",
         code: "SC1090",
-        message: `Object.fromEntries with ${what} (SEMANTICS.md S149) is not supported yet [SC1090 at ${loc.file}:${line}]`,
+        message: `Object.fromEntries with ${what} (SEMANTICS.md S149) is not supported yet [SC1090 at ${L.sitePath(loc.file)}:${line}]`,
         loc,
       } as IrStmt);
       // An entry is an object: typeof "object" and not null, or a function.

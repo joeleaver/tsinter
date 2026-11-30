@@ -87,6 +87,7 @@ import {
 } from "../../ir/nodes.js";
 import { computeMayThrow, presentLocals, provenPresent } from "../emission/may-throw.js";
 import { directCallees } from "../wasm2c.js";
+import { fenceSitePath } from "../../diagnostics/site-path.js";
 import { buildClassGraph, type LlClassMeta, type LlVtSlot } from "../llvm/classes.js";
 import {
   CI_POST,
@@ -2189,9 +2190,11 @@ function rejectionHandledReachable(mod: WModule): boolean {
   return found;
 }
 
-/** The program's source texts while a module is emitted (emitWasmModule's
- * `sourceTexts`): what a backend-built fence reads its line from. */
-let fenceSourceTexts: ReadonlyMap<string, string> | null = null;
+/** While a module is emitted: the program's source texts
+ * (emitWasmModule's `sourceTexts`), what a backend-built fence reads its
+ * line from, and the entry file (the IR module's `sourceFile`), what the
+ * fence's file name is relative to (diagnostics/site-path.ts, GH #223). */
+let fenceSites: { texts: ReadonlyMap<string, string>; entry: string } | null = null;
 
 export function emitWasmModule(mod: IrModule, sourceTexts?: ReadonlyMap<string, string>): Uint8Array {
   // The resumable lowering shares the sink: a function it declines names
@@ -2200,13 +2203,13 @@ export function emitWasmModule(mod: IrModule, sourceTexts?: ReadonlyMap<string, 
   const refuse: Refuse = (kind, loc) => {
     throw new WasmUnsupportedError(kind, loc);
   };
-  fenceSourceTexts = sourceTexts ?? null;
+  fenceSites = sourceTexts === undefined ? null : { texts: sourceTexts, entry: mod.sourceFile };
   try {
     const asm = new Assembler(inlineArrayCallbacks(lowerResumableFunctions(mod, refuse)), refuse);
     asm.run();
     return asm.finish();
   } finally {
-    fenceSourceTexts = null;
+    fenceSites = null;
     setTrapHook(null);
     clearIcStats();
     setCanonNaNFunc(null);
@@ -42381,12 +42384,13 @@ class Assembler {
    * frontend's source texts (emitWasmModule's `sourceTexts`); "" without
    * them. */
   private fenceSiteTag(loc: SrcLoc | undefined): string {
-    if (loc === undefined) return "";
-    const text = fenceSourceTexts?.get(loc.file);
+    const sites = fenceSites;
+    if (loc === undefined || sites === null) return "";
+    const text = sites.texts.get(loc.file);
     if (text === undefined) return "";
     let line = 1;
     for (let i = 0; i < loc.start && i < text.length; i++) if (text.charCodeAt(i) === 10) line++;
-    return ` at ${loc.file}:${line}`;
+    return ` at ${fenceSitePath(loc.file, sites.entry)}:${line}`;
   }
 
   /** A user error class's constructor `length`: its declared parameter

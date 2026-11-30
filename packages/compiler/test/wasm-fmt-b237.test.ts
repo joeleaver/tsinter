@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { compile } from "../src/index.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
+import { rowPaths } from "./row-paths.js";
 
 let scratch: string;
 beforeAll(async () => {
@@ -45,7 +46,7 @@ async function runRowTrap(name: string, src: string): Promise<{ stdout: string; 
   const res = await compile(entry, { outPath: join(scratch, `${name}.wasm`), outDir: scratch, backend: "wasm" });
   if (!res.ok) throw new Error(`${name} refused: ${res.diagnostics[0]?.message}`);
   const { stdout, stderr } = await runWasmToTrap(res.binaryPath);
-  return { stdout: String(stdout), stderr: String(stderr).split(entry).join("<ROW>") };
+  return { stdout: String(stdout), stderr: rowPaths(String(stderr), entry) };
 }
 
 const J = 'function j(s: string): string { return [s].join(""); }';

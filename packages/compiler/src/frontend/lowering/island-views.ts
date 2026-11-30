@@ -1149,7 +1149,7 @@ export function islandViewPass(L: Lowerer, functions: IrFunction[]): void {
         const diag = s115Diag(loc, exitRefusal(L, node["type"] as IrType));
         if (!reported.has(key)) L.runtimeFences.push(diag);
         reported.add(key);
-        return fencedValue(L, node as unknown as IrExpr, diag.code, `${diag.message} [${diag.code} at ${loc.file}]`, loc) as unknown as Record<string, unknown>;
+        return fencedValue(L, node as unknown as IrExpr, diag.code, `${diag.message} [${diag.code} at ${L.sitePath(loc.file)}]`, loc) as unknown as Record<string, unknown>;
       }
       if (!reported.has(key)) {
         reported.add(key);

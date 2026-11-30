@@ -319,7 +319,7 @@ export function stubExprFence(L: Lowerer, expr: ts.Expression, err: unknown, dia
     returnType: t,
     locals: [],
     captures: [],
-    body: [{ kind: "runtimeFence", code: first.code, message: `${first.message} [${first.code} at ${first.loc.file}:${line}]`, loc }],
+    body: [{ kind: "runtimeFence", code: first.code, message: `${first.message} [${first.code} at ${L.sitePath(first.loc.file)}:${line}]`, loc }],
     loc,
   });
   return { kind: "call", callee: name, args: [], type: t, loc };

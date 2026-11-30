@@ -10602,7 +10602,7 @@ describe("module forms rows", () => {
         const r = await runWasm(res.binaryPath);
         expect({ stdout: r.stdout.toString("utf8"), stderr: r.stderr.toString("utf8").split(dir).join("<D>"), exitCode: r.exitCode }).toEqual({
           stdout: "",
-          stderr: `tsinter: unsupported: a read of '${name}' (${what}, read by code of an import cycle) before its module ran — Node reads undefined there, which no typed slot holds (SEMANTICS.md S124) [SC1016 at <D>/b.ts:3]\n`,
+          stderr: `tsinter: unsupported: a read of '${name}' (${what}, read by code of an import cycle) before its module ran — Node reads undefined there, which no typed slot holds (SEMANTICS.md S124) [SC1016 at b.ts:3]\n`,
           exitCode: 1,
         });
       } finally {
@@ -10672,7 +10672,7 @@ describe("module forms rows", () => {
       // properties of undefined (reading 'version').
       expect({ stdout: r.stdout.toString("utf8"), stderr: r.stderr.toString("utf8").split(dir).join("<D>"), exitCode: r.exitCode }).toEqual({
         stdout: "b\n",
-        stderr: "tsinter: unsupported: a read of 'c' (a JSON module's default, imported into an import cycle) before the JSON module evaluated — Node reads undefined there, which no typed slot holds (SEMANTICS.md S124) [SC1016 at <D>/a.ts:4]\n",
+        stderr: "tsinter: unsupported: a read of 'c' (a JSON module's default, imported into an import cycle) before the JSON module evaluated — Node reads undefined there, which no typed slot holds (SEMANTICS.md S124) [SC1016 at a.ts:4]\n",
         exitCode: 1,
       });
     } finally {
@@ -10697,7 +10697,7 @@ describe("module forms rows", () => {
       // Node v24.18.1 throws reading 'toUpperCase' of undefined.
       expect({ stdout: r.stdout.toString("utf8"), stderr: r.stderr.toString("utf8").split(dir).join("<D>"), exitCode: r.exitCode }).toEqual({
         stdout: "",
-        stderr: "tsinter: unsupported: a read of 'K' (a var binding, read by code of an import cycle) before its module ran — Node reads undefined there, which no typed slot holds (SEMANTICS.md S124) [SC1016 at <D>/util.ts:2]\n",
+        stderr: "tsinter: unsupported: a read of 'K' (a var binding, read by code of an import cycle) before its module ran — Node reads undefined there, which no typed slot holds (SEMANTICS.md S124) [SC1016 at util.ts:2]\n",
         exitCode: 1,
       });
     } finally {

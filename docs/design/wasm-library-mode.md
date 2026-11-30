@@ -459,6 +459,38 @@ library mode (one compare on f32/f64 stores into byte-addressable storage). This
 is registered as an S-entry. wasmtime's `cranelift_nan_canonicalization` setting
 would do it host-side, but V8 has no equivalent, so it has to be in-module.
 
+### 4.5 Reproducible builds (GH #223)
+
+The module's bytes are a function of the sources alone: the same project
+compiles to the same module (and the same contract, and on wasm-native the same
+C) in any directory, whatever the process compiled before it and in whatever
+order. A location leaked in through the runtime-fence message
+(`<message> [SC#### at <file>:<line>]`, GH #86), which is a string constant in
+the module and carried the absolute source path. Fence messages now name the
+file relative to the entry file's directory, with `/` separators
+(`diagnostics/site-path.ts`): `main.ts:5`, `lib/holes.ts:4`. Both paths are
+resolved through symlinks first, as Node resolves a module's own path. A file
+outside the entry's directory is named with `..`, so the bytes depend on where
+it lies relative to the entry (a package linked in from elsewhere), but not on
+where the two together sit. The same goes
+for a diagnostic whose own text names a file and that a fence can carry
+(createRequire's missing document). Compile-time
+diagnostics keep the path as the program names it, since they are never stored
+in the module.
+
+The guarantee stops where Node itself shows the program its own location: a
+program that reads `import.meta.url`, `__filename` or `__dirname`, whose Node
+behavior is a load error that prints a path, or that prints a failing
+`node:test` section's position, carries the absolute path because Node prints it
+(the oracle rule). So does one that prints a
+`require` failure's stack (`Require stack: - /abs/main.ts`). A sweep over all
+1,140 corpus programs, each compiled in `tests/corpus` and again, in reverse
+order, in a copy in a longer and deeper directory, found 1,129 identical, 3
+refused and 8 that differ, all of that kind: 1612 and 1629 (`__filename`,
+`require.main.filename`), 2595 (a call on `__filename`), 2195 and 2631 (require
+stacks), 2122, 2123 and 2912 (load errors). The row is
+`packages/compiler/test/wasm-deterministic-emit.test.ts`.
+
 ## 5. Randomness, clocks, entropy
 
 - **`Math.random` reads the replicated stream (#169).** In library mode,

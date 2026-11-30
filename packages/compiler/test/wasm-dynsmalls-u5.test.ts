@@ -53,6 +53,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { compile } from "../src/index.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
+import { rowPaths } from "./row-paths.js";
 
 let scratch: string;
 beforeAll(async () => {
@@ -92,7 +93,7 @@ async function runRow(id: string, src: string, ext: string): Promise<{ stdout: s
   const { entry, res } = await build(id, src, ext);
   if (!res.ok) throw new Error(`${id} refused: ${res.diagnostics.map((d) => d.message).join(" | ")}`);
   const run = await runWasm(res.binaryPath);
-  return { stdout: String(run.stdout).split(entry).join("<ROW>"), stderr: String(run.stderr), exitCode: run.exitCode };
+  return { stdout: rowPaths(String(run.stdout), entry), stderr: String(run.stderr), exitCode: run.exitCode };
 }
 
 /** A row expecting an uncaught trap: runWasmToTrap asserts the trap and
@@ -101,7 +102,7 @@ async function runRowTrap(id: string, src: string, ext: string): Promise<{ stdou
   const { entry, res } = await build(id, src, ext);
   if (!res.ok) throw new Error(`${id} refused: ${res.diagnostics.map((d) => d.message).join(" | ")}`);
   const run = await runWasmToTrap(res.binaryPath);
-  return { stdout: String(run.stdout), stderr: String(run.stderr).split(entry).join("<ROW>") };
+  return { stdout: String(run.stdout), stderr: rowPaths(String(run.stderr), entry) };
 }
 
 async function refuseRow(id: string, src: string, ext: string): Promise<{ diagnostics: string[]; survey: string[] }> {
@@ -123,7 +124,7 @@ async function runRowDirTrap(id: string, files: Record<string, string>): Promise
   if (!res.ok) throw new Error(`${id} refused: ${res.diagnostics.map((d) => d.message).join(" | ")}`);
   const run = await runWasmToTrap(res.binaryPath);
   let stderr = String(run.stderr);
-  for (const name of Object.keys(files)) stderr = stderr.split(join(dir, name)).join("<ROW>");
+  for (const name of Object.keys(files)) stderr = rowPaths(stderr, join(dir, name), "<ROW>", join(dir, "main.ts"));
   return { stdout: String(run.stdout), stderr };
 }
 

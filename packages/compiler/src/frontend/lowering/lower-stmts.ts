@@ -238,7 +238,7 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
                   d ? L.program.getSourceFile(loc.file) ?? sf! : sf!,
                   loc.start,
                 );
-                return `${loc.file}:${pos.line + 1}`;
+                return `${L.sitePath(loc.file)}:${pos.line + 1}`;
               };
               out.push({
                 kind: "runtimeFence",
