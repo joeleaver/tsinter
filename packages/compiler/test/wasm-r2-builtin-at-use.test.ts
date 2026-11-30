@@ -420,7 +420,7 @@ async function check(row: Row, backend: "wasm" | "wasm-native"): Promise<void> {
     expect(got.exitCode).toBe(1);
     expect(got.stdout).toBe(row.fence.stdout);
     expect(node.stdout.startsWith(got.stdout)).toBe(true);
-    const line = got.stderr.split("\n")[0]!.split(dir + "/").join("");
+    const line = got.stderr.split("\n")[0]!;
     expect(line.startsWith(`tsinter: unsupported: ${row.fence.module}`), line).toBe(true);
     expect(line.endsWith(` is not supported yet [SC1010 at ${row.fence.at}]`), line).toBe(true);
     return;

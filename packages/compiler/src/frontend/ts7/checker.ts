@@ -44,7 +44,12 @@ import type {
   TypeReference,
 } from "typescript/unstable/sync";
 import { walkPreorder } from "./ast.js";
+import type { SiteNamer } from "../../diagnostics/site-path.js";
 import { SignatureKind, SymbolFlags, SyntaxKind, TypeFlags } from "./enums.js";
+
+/** typeToString's default flags (AllowUniqueESSymbolType,
+ * UseAliasDefinedOutsideCurrentScope) and NoTruncation. */
+const FULL_TYPE_TEXT = (1 << 20) | (1 << 14) | 1;
 
 /** Array-overload chunk size: large enough that per-request overhead
  * vanishes, small enough to keep any single JSON-RPC payload modest. */
@@ -697,6 +702,20 @@ export class CheckerFacade {
     }
     return this.raw.typeToString(type, enclosingDeclaration, flags);
   }
+
+  /** The type's text for a message: `typeToString`, except that modules are
+   * named by `siteNamer` instead of by absolute path (GH #223). A message can
+   * end up in the compiled module, so code that words one uses this; code
+   * that compares type text uses `typeToString`. */
+  typeText(type: Type): string {
+    const text = this.typeToString(type);
+    return this.siteNamer === null
+      ? text
+      : this.siteNamer.typeText(text, () => this.raw.typeToString(type, undefined, FULL_TYPE_TEXT));
+  }
+
+  /** How `typeText` names files; the lowering sets it for its entry. */
+  siteNamer: SiteNamer | null = null;
 
   getTypeOfSymbolAtLocation(symbol: Ts7Symbol, location: Node): Type {
     // Two-key query with one census call site: no memo, straight through.

@@ -354,7 +354,7 @@ import { BOOL, BYTES_U8, CHILD_T, CHILDSTREAM_T, DYN, F64, FSWATCHER_T, PROCSTRE
       }
       if (text === null) {
         L.noLowering(
-          `createRequire's require of '${spec}' (no file at ${L.sitePath(abs)})`,
+          `createRequire's require of '${spec}' (no file at ${L.documentPath(spec, abs)})`,
           call,
           "the required document resolves at build time — check the path against the requiring file",
         );
@@ -362,7 +362,7 @@ import { BOOL, BYTES_U8, CHILD_T, CHILDSTREAM_T, DYN, F64, FSWATCHER_T, PROCSTRE
       try {
         JSON.parse(text);
       } catch (e) {
-        L.pushDiag(invalidJsonModuleDiag(abs, e instanceof Error ? e.message : String(e), loc));
+        L.pushDiag(invalidJsonModuleDiag(L.documentPath(spec, abs), e instanceof Error ? e.message : String(e), loc));
         throw new PoisonError();
       }
       return {
@@ -1669,7 +1669,7 @@ function optionMember(p: ts.ObjectLiteralElementLike): { name: string; value: ts
       const dataIr = L.mapTypeOf(L.typeOf(expr.arguments[0]!));
       if (!(dataIr?.kind === "bytes" && dataIr.elem === "u8")) {
         L.noLowering(
-          `${bi.member} of '${dataIr ? L.fmt(dataIr) : L.checker.typeToString(L.typeOf(expr.arguments[0]!))}' data`,
+          `${bi.member} of '${dataIr ? L.fmt(dataIr) : L.checker.typeText(L.typeOf(expr.arguments[0]!))}' data`,
           expr.arguments[0]!,
           `zlib works on Buffers: ${bi.member}(Buffer.from(s, "utf8"))`,
         );
@@ -4314,7 +4314,7 @@ function optionMember(p: ts.ObjectLiteralElementLike): { name: string; value: ts
       return { kind: "libCall", fn: "crypto.hashDigestStr", args: [alg, data, enc], type: STRING, loc };
     }
     L.noLowering(
-      `Hash.update of '${dataIr ? L.fmt(dataIr) : L.checker.typeToString(L.typeOf(dataNode))}' values`,
+      `Hash.update of '${dataIr ? L.fmt(dataIr) : L.checker.typeText(L.typeOf(dataNode))}' values`,
       dataNode,
       "string and Buffer/Uint8Array inputs are the lowered update forms",
     );
@@ -4560,7 +4560,7 @@ function optionMember(p: ts.ObjectLiteralElementLike): { name: string; value: ts
       return { kind: "ternary", cond: isUndef, then: absent, else_: present, type: absent.type, loc };
     }
     L.noLowering(
-      `${what} with a '${L.checker.typeToString(L.typeOf(baseNode))}' base`,
+      `${what} with a '${L.checker.typeText(L.typeOf(baseNode))}' base`,
       baseNode,
       "a string or URL base is the lowered form (narrow a union to one of them first)",
     );
@@ -4772,7 +4772,7 @@ function optionMember(p: ts.ObjectLiteralElementLike): { name: string; value: ts
       L.unsupported(
         "SC1090",
         args[1]!,
-        `URLSearchParams.${name} with a '${L.checker.typeToString(L.typeOf(args[1]!))}' value argument (pass a string, or narrow '| undefined' unions to the two call forms first)`,
+        `URLSearchParams.${name} with a '${L.checker.typeText(L.typeOf(args[1]!))}' value argument (pass a string, or narrow '| undefined' unions to the two call forms first)`,
       );
     };
     if (name === "get" && args.length === 1) {
@@ -5047,7 +5047,7 @@ function visiblySharedInt32Array(L: Lowerer, node: ts.Expression): boolean {
     const arrIr = L.mapTypeOf(L.typeOf(arrNode));
     if (!(arrIr?.kind === "bytes" && arrIr.elem === "i32")) {
       L.noLowering(
-        `Atomics.wait over '${L.checker.typeToString(L.typeOf(arrNode))}' values`,
+        `Atomics.wait over '${L.checker.typeText(L.typeOf(arrNode))}' values`,
         arrNode,
         "an Int32Array is the supported waitable array",
       );
@@ -8111,7 +8111,7 @@ const NUMBER_CONSTANTS: Record<string, number | undefined> = {
       const f = L.lowerExpr(fNode);
       if (f.type.kind !== "func" || f.type.params.length !== 0) {
         L.noLowering(
-          `Promise.try over a callback of type '${L.checker.typeToString(L.typeOf(fNode))}'`,
+          `Promise.try over a callback of type '${L.checker.typeText(L.typeOf(fNode))}'`,
           fNode,
           "a zero-parameter function is the supported form",
         );

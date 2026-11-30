@@ -3,11 +3,17 @@
  *
  * A file can appear two ways: by its absolute path (Node's own messages,
  * compile diagnostics) and, in a runtime fence's `[SC#### at <file>:<line>]`,
- * by its path relative to the entry's directory (diagnostics/site-path.ts,
- * GH #223). `rowPaths` replaces both with `label`. */
-import { fenceSitePath } from "../src/diagnostics/site-path.js";
+ * by the name diagnostics/site-path.ts gives it (GH #223). `rowPaths`
+ * replaces both with `label`, each only in its own place: an absolute path in
+ * a fence's site stays as it is, so a row that meets one fails. The name is
+ * worked out here, not by site-path.ts, so the rows check that file too. */
+import { dirname, relative } from "node:path";
 
 export function rowPaths(text: string, file: string, label = "<ROW>", entry: string = file): string {
-  const site = fenceSitePath(file, entry);
-  return text.split(file).join(label).split(` at ${site}:`).join(` at ${label}:`).split(` at ${site}]`).join(` at ${label}]`);
+  const site = relative(dirname(entry), file);
+  const literal = file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return text
+    .split(` at ${site}:`).join(` at ${label}:`)
+    .split(` at ${site}]`).join(` at ${label}]`)
+    .replace(new RegExp(`(\\[SC\\d+ at )?${literal}`, "g"), (all, tag?: string) => (tag === undefined ? label : all));
 }

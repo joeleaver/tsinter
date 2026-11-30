@@ -4507,7 +4507,7 @@ function armHasUnionHome(arm: IrType, siblingCount: number): boolean {
  * later "no lowering" claim about them would be false. */
 export function describeComponentBlocker(widened: ts.Type, ctx: TypeMapperCtx): string | null {
   const { checker } = ctx;
-  const text = (t: ts.Type): string => checker.typeToString(t);
+  const text = (t: ts.Type): string => checker.typeText(t);
 
   // Stdlib container references (provenance, not the name — a user's own
   // `interface Map` is a record shape and keeps the record stories).
@@ -4678,7 +4678,7 @@ export function describeRecordMemberBlocker(widened: ts.Type, ctx: TypeMapperCtx
     let pt = mapType(fieldTs, ctx);
     if (pt?.kind === "void" && isUnitOnlyTsType(fieldTs)) pt = unitOnlyUnion(ctx.unions);
     if (!pt || pt.kind === "void") {
-      return `the record shape is supported, but its member '${p.name}' has type '${checker.typeToString(fieldTs)}', which does not compile`;
+      return `the record shape is supported, but its member '${p.name}' has type '${checker.typeText(fieldTs)}', which does not compile`;
     }
   }
   return null;

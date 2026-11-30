@@ -5816,7 +5816,7 @@ export function lowerNew(L: Lowerer, expr: ts.NewExpression): IrExpr {
           L.unsupported(
             "SC1090",
             expr,
-            `Map keys of type '${L.checker.typeToString(targs[0])}' ` +
+            `Map keys of type '${L.checker.typeText(targs[0])}' ` +
               `(a Map key may be any value but void or a generator)`,
           );
         }
@@ -5824,7 +5824,7 @@ export function lowerNew(L: Lowerer, expr: ts.NewExpression): IrExpr {
           L.unsupported(
             "SC1090",
             expr,
-            `Map values of type '${L.checker.typeToString(targs[1])}' ` +
+            `Map values of type '${L.checker.typeText(targs[1])}' ` +
               `(Map values must be number, string, boolean, records, class instances, ` +
               `arrays, promises, functions, Maps, Sets, or unions of those — not 'unknown' or 'any')`,
           );
@@ -6030,7 +6030,7 @@ export function lowerNew(L: Lowerer, expr: ts.NewExpression): IrExpr {
           L.unsupported(
             "SC1090",
             expr,
-            `Set elements of type '${L.checker.typeToString(targs[0])}' ` +
+            `Set elements of type '${L.checker.typeText(targs[0])}' ` +
               `(a Set element may be any value but void or a generator)`,
           );
         }

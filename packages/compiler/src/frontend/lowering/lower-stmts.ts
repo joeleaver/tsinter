@@ -1440,8 +1440,8 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
         "SC1031",
         decl.name,
         ts.isArrayBindingPattern(decl.name)
-          ? `array destructuring of non-array values (the source is '${L.checker.typeToString(L.typeOf(decl.initializer))}'-typed)`
-          : `object destructuring of non-record values (the source is '${L.checker.typeToString(L.typeOf(decl.initializer))}'-typed)`,
+          ? `array destructuring of non-array values (the source is '${L.checker.typeText(L.typeOf(decl.initializer))}'-typed)`
+          : `object destructuring of non-record values (the source is '${L.checker.typeText(L.typeOf(decl.initializer))}'-typed)`,
       );
     }
     // PRIMITIVE and unit sources (`let { toString } = 1`, `const [c] =
@@ -5686,7 +5686,7 @@ function isEsModuleStamp(expr: ts.Expression): boolean {
             L.unsupported(
               "SC1090",
               expr.left,
-              `writing the abstract property '${expr.left.name.text}' through a '${L.checker.typeToString(L.typeOf(expr.left.expression))}'-typed receiver (abstract property declarations are erased at runtime, so no shared slot exists — type the receiver as the concrete class, or declare an abstract accessor pair instead)`,
+              `writing the abstract property '${expr.left.name.text}' through a '${L.checker.typeText(L.typeOf(expr.left.expression))}'-typed receiver (abstract property declarations are erased at runtime, so no shared slot exists — type the receiver as the concrete class, or declare an abstract accessor pair instead)`,
             );
           }
           // Dot WRITE to an undeclared key of an index-signature shape:
@@ -6280,8 +6280,8 @@ function isEsModuleStamp(expr: ts.Expression): boolean {
             "SC1031",
             blame,
             ts.isArrayLiteralExpression(target)
-              ? `array destructuring assignment from non-array values (the source is '${L.checker.typeToString(L.typeOf(rhs))}'-typed)`
-              : `destructuring assignment from non-record values (the source is '${L.checker.typeToString(L.typeOf(rhs))}'-typed)`,
+              ? `array destructuring assignment from non-array values (the source is '${L.checker.typeText(L.typeOf(rhs))}'-typed)`
+              : `destructuring assignment from non-record values (the source is '${L.checker.typeText(L.typeOf(rhs))}'-typed)`,
           );
         }
       }
@@ -8870,7 +8870,7 @@ function isEsModuleStamp(expr: ts.Expression): boolean {
     L.unsupported(
       "SC1052",
       stmt.expression,
-      `for-in over '${L.checker.typeToString(L.typeOf(stmt.expression))}' receivers (records, index-signature shapes, arrays, and globalThis enumerate)`,
+      `for-in over '${L.checker.typeText(L.typeOf(stmt.expression))}' receivers (records, index-signature shapes, arrays, and globalThis enumerate)`,
     );
   }
 

@@ -10587,7 +10587,9 @@ could swallow it and run on with output Node never prints, exit 0 — the
 real-app trial's chess.js PGN path did exactly that. Since GH #86 reaching
 any of them ENDS the program: stdout is settled, one line
 `tsinter: unsupported: <message> [<code> at <file>:<line>]` goes to stderr
-(`<file>` is relative to the entry file's directory, so the module's bytes
+(`<file>` is relative to the entry file's directory, or
+`<package name>/<path>` for a file of another package, and a captured message
+names files the same way, so the module's bytes
 do not depend on where the project sits, GH #223;
 a fence inside a shared runtime helper carries its code but no single
 place), and the process exits with status 1. No `catch`, `finally`,

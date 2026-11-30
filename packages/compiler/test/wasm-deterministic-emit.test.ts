@@ -106,6 +106,35 @@ exports.f = function () { return m.v; };`,
   "lib/t.mjs": `export const v = await Promise.resolve(3);`,
 };
 
+/** A JavaScript module whose statement asks createRequire for a document. */
+const requires = (spec: string, files: Record<string, string> = {}): Record<string, string> => ({
+  "main.mjs": `import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);
+function doc() { return require(${JSON.stringify(spec)}); }
+console.log("start");
+if (process.argv.length > 99) doc();`,
+  ...files,
+});
+// A captured message names files in its own text, not only at its site: a
+// document that is not JSON, and one asked for by an absolute path (the
+// program's own text, so it stands as written).
+PROGRAMS["jsonTrailingComma"] = requires("./bad.json", { "bad.json": `{ "a": 1, }` });
+PROGRAMS["jsonComment"] = requires("./bad.json", { "bad.json": `{ "a": 1 } // c` });
+PROGRAMS["jsonEmpty"] = requires("./bad.json", { "bad.json": "" });
+PROGRAMS["absoluteSpecifier"] = requires("/nope/doc.json");
+// The checker prints a module's type with the module's absolute path, and
+// cuts a long text at a length that counts it.
+const typeTextBody = `import * as z from "./y.mjs";
+export function fill() { return Buffer.alloc(3, z); }
+export function wide() { return Buffer.alloc(3, { a: z, b: z, cccccccccccccccccccc: z, d: z, e: z, f: 1, g: "two", h: z }); }`;
+PROGRAMS["typeText"] = {
+  "main.mjs": `import { fill, wide } from "./lib/t.mjs";
+console.log("start");
+if (process.argv.length > 99) { fill(); wide(); }`,
+  "lib/t.mjs": typeTextBody,
+  "lib/y.mjs": `export const q = 1;`,
+};
+
 /** The library-mode rows (tests/library-wasm) compiled here as well. */
 const LIB_ROWS = ["game-coin", "game-forest"];
 const libRowsDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "tests", "library-wasm");
@@ -175,7 +204,7 @@ describe("GH #223: deterministic output", () => {
   }, 300_000);
 
   test("wasm-native lane: same translated C in any directory, any order", async () => {
-    const names = ["lambdas", "dynamic", "modules"];
+    const names = Object.keys(PROGRAMS).filter((n) => !["classes", "generators", "async"].includes(n));
     const [a, b] = await twoPasses("native", names, buildNative);
     for (const n of names) expect(b[n], n).toEqual(a[n]);
   }, 600_000);
@@ -185,6 +214,87 @@ describe("GH #223: deterministic output", () => {
     for (const r of LIB_ROWS) {
       expect(Object.keys(a[r]!).length, r).toBeGreaterThan(0);
       expect(b[r], r).toEqual(a[r]);
+    }
+  }, 300_000);
+
+  test("library mode: a captured message's own text", async () => {
+    const build = async (dir: string): Promise<Record<string, string>> => {
+      const entry = writeProgram(dir, {
+        "main.ts": `import { fill, wide } from "./lib/t.mjs";\nexport function run(n: number): number { if (n > 99) { fill(); wide(); } return n; }`,
+        "lib/t.mjs": typeTextBody,
+        "lib/y.mjs": `export const q = 1;`,
+      });
+      const out = join(dir, "out");
+      const res = await compile(entry, { backend: "wasm", outPath: join(out, "m.wasm"), outDir: out, library: {} });
+      if (!res.ok) throw new Error(res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | "));
+      expect(readFileSync(join(out, "m.wasm")).includes(Buffer.from(`typeof import("lib/y")`, "utf16le"))).toBe(true);
+      return outputs(out, ["m.wasm"]);
+    };
+    expect(await build(join(scratch, "libtext-much-longer", "deeper", "still"))).toEqual(await build(join(scratch, "libtext")));
+  }, 120_000);
+
+  // A package is named by its name, so how it got here does not show: copied
+  // into node_modules, or linked from anywhere (--provenance-sources compiles
+  // one from a cache under the user's home).
+  test("a package compiles to the same bytes wherever it is installed or linked from", async () => {
+    const pk = {
+      "package.json": `{ "name": "pk", "version": "1.0.0", "main": "./i.js", "types": "./i.d.ts" }`,
+      "i.d.ts": `export declare function run(): number;`,
+      "i.js": `exports.run = function () { const m = require("./t.mjs"); return m.v; };`,
+      "t.mjs": `export const v = await Promise.resolve(3);`,
+    };
+    for (const backend of ["wasm", "wasm-native"] as const) {
+      const built: string[] = [];
+      for (const [k, store] of ["app/node_modules/pk", "store/pk", "a/b/c/store/pk-1.0.0"].entries()) {
+        const root = join(scratch, `linked-${backend}-${k}`);
+        writeProgram(join(root, store), pk);
+        const entry = writeProgram(join(root, "app"), {
+          "package.json": `{ "name": "app", "dependencies": { "pk": "1.0.0" } }`,
+          "main.mjs": `import { run } from "pk";\nconsole.log("b", run());`,
+        });
+        if (k > 0) {
+          mkdirSync(join(root, "app", "node_modules"));
+          symlinkSync(join(root, store), join(root, "app", "node_modules", "pk"), "dir");
+        }
+        const res = await compile(entry, { outPath: join(root, "p.wasm"), outDir: root, backend, npmStatic: ["pk"] });
+        if (!res.ok) throw new Error(res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | "));
+        built.push(readFileSync(backend === "wasm" ? res.binaryPath! : res.cPath).toString("hex"));
+      }
+      expect(built[1], backend).toBe(built[0]);
+      expect(built[2], backend).toBe(built[0]);
+    }
+  }, 300_000);
+
+  // A refusal over a type can have its site at the type's declaration, in the
+  // checker's own library files, wherever tsinter is installed and on
+  // whichever platform.
+  test("a site in the checker's library files is named by the package", async () => {
+    const n = 30;
+    const at = (k: number): string => `N${k % n}`;
+    const nodes = Array.from({ length: n }, (_, i) =>
+      `export interface N${i} { kind: "n${i}"; left: ${at(i + 1)} | ${at(i + 2)} | null; right: Array<${at(i + 3)} | ${at(i + 5)}>; meta: { start: number; inner: ${at(i + 7)} | ${at(i + 11)} | null } }`);
+    const dir = join(scratch, "lib-site");
+    const entry = writeProgram(dir, {
+      "ty.ts": `${nodes.join("\n")}\nexport type Node = ${Array.from({ length: n }, (_, i) => `N${i}`).join(" | ")};`,
+      "main.mjs": `/** @typedef {import("./ty.ts").Node} Node */
+console.log("start");
+function f() { console.log((/** @type {Array<Node>} */ ([])).map((x) => x.kind)); }
+if (process.argv.length > 99) f();`,
+    });
+    const before = process.env.TSINTER_RECURSIVE_GROUPS;
+    process.env.TSINTER_RECURSIVE_GROUPS = "off";
+    try {
+      for (const backend of ["wasm", "wasm-native"] as const) {
+        const res = await compile(entry, { outPath: join(dir, "p.wasm"), outDir: dir, backend });
+        if (!res.ok) throw new Error(res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | "));
+        // the module, or the executable the translated C was built into
+        const bytes = readFileSync(res.binaryPath!);
+        expect(bytes.includes(Buffer.from("[SC1090 at typescript/lib/lib.es5.d.ts:", "utf16le")), backend).toBe(true);
+        expect(bytes.includes(Buffer.from("@typescript/typescript-", "utf16le")), backend).toBe(false);
+      }
+    } finally {
+      if (before === undefined) delete process.env.TSINTER_RECURSIVE_GROUPS;
+      else process.env.TSINTER_RECURSIVE_GROUPS = before;
     }
   }, 300_000);
 
@@ -210,7 +320,12 @@ describe("GH #223: deterministic output", () => {
     const dir = join(scratch, "linked", "real");
     writeProgram(dir, {
       "package.json": `{ "dependencies": { "pk": "1.0.0" } }`,
-      "main.mjs": `import { run } from "pk";\nconsole.log("b", run());`,
+      "main.mjs": `import { createRequire } from "node:module";
+import { run } from "pk";
+const require = createRequire(import.meta.url);
+function doc() { return require("./nope.json"); }
+console.log("b", run());
+if (process.argv.length > 99) doc();`,
       "node_modules/pk/package.json": `{ "name": "pk", "version": "1.0.0", "main": "./i.js", "types": "./i.d.ts" }`,
       "node_modules/pk/i.d.ts": `export declare function run(): number;`,
       "node_modules/pk/i.js": `exports.run = function () { const m = require("./t.mjs"); return m.v; };`,
@@ -224,8 +339,8 @@ describe("GH #223: deterministic output", () => {
       if (!res.ok) throw new Error(res.diagnostics.map((x) => `${x.code} ${x.message}`).join(" | "));
       bytes.push(readFileSync(res.binaryPath!));
     }
-    expect(bytes[0]!.includes(Buffer.from("[SC1090 at node_modules/pk/i.js:1]", "utf16le"))
-      || bytes[0]!.includes(Buffer.from("[SC1090 at node_modules/pk/i.js:1]", "latin1"))).toBe(true);
+    expect(bytes[0]!.includes(Buffer.from("[SC1090 at pk/i.js:1]", "utf16le"))
+      || bytes[0]!.includes(Buffer.from("[SC1090 at pk/i.js:1]", "latin1"))).toBe(true);
     expect(bytes[1]!.equals(bytes[0]!)).toBe(true);
   }, 120_000);
 

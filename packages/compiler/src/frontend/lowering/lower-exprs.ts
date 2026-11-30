@@ -3267,13 +3267,13 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
         L.unsupported(
           "SC1090",
           expr,
-          `reading the abstract property '${expr.name.text}' through a '${L.checker.typeToString(L.typeOf(expr.expression))}'-typed receiver (abstract property declarations are erased at runtime, so no shared slot exists — type the receiver as the concrete class, or declare an abstract getter instead)`,
+          `reading the abstract property '${expr.name.text}' through a '${L.checker.typeText(L.typeOf(expr.expression))}'-typed receiver (abstract property declarations are erased at runtime, so no shared slot exists — type the receiver as the concrete class, or declare an abstract getter instead)`,
         );
       }
       L.unsupported(
         "SC1090",
         expr,
-        `reading '${expr.name.text}' from a value of type '${L.checker.typeToString(L.typeOf(expr.expression))}'`,
+        `reading '${expr.name.text}' from a value of type '${L.checker.typeText(L.typeOf(expr.expression))}'`,
       );
     }
 
@@ -7636,7 +7636,7 @@ function lowerObjectLiteralCore(L: Lowerer, expr: ts.ObjectLiteralExpression): I
       L.pushDiag(
         recordShapeMismatchDiag(
           L.fmt(type),
-          own ? L.fmt(own) : L.checker.typeToString(L.typeOf(expr)),
+          own ? L.fmt(own) : L.checker.typeText(L.typeOf(expr)),
           locOf(node),
           own?.kind === "record"
             ? (L.describeRecordWidthBlocker(own.shapeId, type.shapeId) ?? undefined)
@@ -7973,7 +7973,7 @@ function lowerObjectLiteralCore(L: Lowerer, expr: ts.ObjectLiteralExpression): I
           L.unsupported(
             "SC1090",
             prop,
-            `object spread of '${srcType ? L.fmt(srcType) : L.checker.typeToString(L.typeOf(srcNode))}' sources (only known record shapes spread — ${NARROW_FIRST})`,
+            `object spread of '${srcType ? L.fmt(srcType) : L.checker.typeText(L.typeOf(srcNode))}' sources (only known record shapes spread — ${NARROW_FIRST})`,
           );
         }
         if (srcLowered && !pureReemittable(srcLowered)) {
@@ -12509,7 +12509,7 @@ export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
             L.unsupported(
               "SC1090",
               expr,
-              `'instanceof Uint8Array' on a '${L.checker.typeToString(leftTs)}' value (a DataView shares the Uint8Array representation, so the answer has no static test — narrow with ArrayBuffer.isView or a typed parameter first)`,
+              `'instanceof Uint8Array' on a '${L.checker.typeText(leftTs)}' value (a DataView shares the Uint8Array representation, so the answer has no static test — narrow with ArrayBuffer.isView or a typed parameter first)`,
             );
           }
           if (relevant(leftIr)) {
@@ -14011,7 +14011,7 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
       L.unsupported(
         "SC1090",
         expr,
-        `reading '${expr.name.text}' through a receiver the checker types '${L.checker.typeToString(L.typeOf(expr.expression))}' but whose value is '${L.fmt(value.type)}' (a JSDoc @type cast has no lowering — the value keeps its own type)`,
+        `reading '${expr.name.text}' through a receiver the checker types '${L.checker.typeText(L.typeOf(expr.expression))}' but whose value is '${L.fmt(value.type)}' (a JSDoc @type cast has no lowering — the value keeps its own type)`,
       );
     }
     const def = L.unions.get(value.type.unionId);
@@ -14860,7 +14860,7 @@ export function undefWriteGuard(L: Lowerer, write: IrStmt): IrStmt {
       L.unsupported(
         "SC1090",
         reasonNode,
-        `Promise.reject reasons of type '${L.checker.typeToString(L.typeOf(reasonNode))}' ` +
+        `Promise.reject reasons of type '${L.checker.typeText(L.typeOf(reasonNode))}' ` +
           "(rejection payloads share the thrown-Error representation: pass an Error instance)",
       );
     }

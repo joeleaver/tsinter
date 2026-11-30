@@ -833,7 +833,7 @@ export interface GenericInstance {
     L.unsupported(
       "SC1090",
       blame,
-      `results that are themselves generic functions ('${L.checker.typeToString(t)}' keeps its type parameters — no call-site instantiation pins them, and the returned value would need the producing call's frame; restructure to one generic function taking all arguments)`,
+      `results that are themselves generic functions ('${L.checker.typeText(t)}' keeps its type parameters — no call-site instantiation pins them, and the returned value would need the producing call's frame; restructure to one generic function taking all arguments)`,
     );
   }
 
@@ -2911,7 +2911,7 @@ function ffiDeclarationDiagnostic(
     if (mapped === null || !typeEquals(mapped, expected)) {
       return ffiSignatureDiag(
         binding.name,
-        `parameter ${i + 1} maps to '${mapped === null ? L.checker.typeToString(paramType) : L.fmt(mapped)}', ` +
+        `parameter ${i + 1} maps to '${mapped === null ? L.checker.typeText(paramType) : L.fmt(mapped)}', ` +
           `which does not fit manifest class '${binding.params[i]}'`,
         loc,
       );
@@ -2933,7 +2933,7 @@ function ffiDeclarationDiagnostic(
   if (declaredReturn === null || !typeEquals(declaredReturn, expectedReturn)) {
     return ffiSignatureDiag(
       binding.name,
-      `the return maps to '${declaredReturn === null ? L.checker.typeToString(returnType) : L.fmt(declaredReturn)}', ` +
+      `the return maps to '${declaredReturn === null ? L.checker.typeText(returnType) : L.fmt(declaredReturn)}', ` +
         `which does not fit manifest class '${binding.returns}'`,
       loc,
     );
@@ -8664,7 +8664,7 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
     const argNode = call.arguments[0]!;
     if (L.mapTypeOf(L.typeOf(argNode))?.kind !== "f64") {
       L.noLowering(
-        `Intl.NumberFormat("en-US").format over a '${L.checker.typeToString(L.typeOf(argNode))}'`,
+        `Intl.NumberFormat("en-US").format over a '${L.checker.typeText(L.typeOf(argNode))}'`,
         argNode,
         "a number argument is the lowered form (bigint and numeric-string inputs have no representation)",
       );
@@ -10601,7 +10601,7 @@ export function lowerFunction(L: Lowerer, decl: ts.FunctionDeclaration): IrFunct
         L.unsupported(
           "SC1090",
           call,
-          `calls of the generic method '${name}' through this receiver (the interface declaration is signature-only and generic methods dispatch statically, so the receiver's runtime class must be provable — bind the receiver to a const initialized with its 'new' expression, e.g. 'const r: ${L.checker.typeToString(recvT)} = new C(...)')`,
+          `calls of the generic method '${name}' through this receiver (the interface declaration is signature-only and generic methods dispatch statically, so the receiver's runtime class must be provable — bind the receiver to a const initialized with its 'new' expression, e.g. 'const r: ${L.checker.typeText(recvT)} = new C(...)')`,
         );
       }
       L.unsupported(

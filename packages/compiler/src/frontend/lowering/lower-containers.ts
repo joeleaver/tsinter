@@ -972,7 +972,7 @@ function lowerOptionalDefaultArg(
     if (receiver.type.kind !== "record") return null;
     if (name === "slice" && !pureReemittable(receiver)) {
       L.noLowering(
-        `${L.checker.typeToString(L.typeOf(access.expression))}.${name}`,
+        `${L.checker.typeText(L.typeOf(access.expression))}.${name}`,
         call,
         "tuple receivers snapshot per position, so only effect-free receivers lower — bind the tuple to a const first",
       );
@@ -1027,7 +1027,7 @@ function lowerOptionalDefaultArg(
     // the tuple (tupleArrayParamReadOnly); otherwise refused by name.
     if (arity >= 3 && !tupleArrayParamReadOnly(L, argNode)) {
       L.noLowering(
-        `${L.checker.typeToString(L.typeOf(access.expression))}.map with a callback that takes the array`,
+        `${L.checker.typeText(L.typeOf(access.expression))}.map with a callback that takes the array`,
         argNode,
         "declare (value, index) only and read the tuple by name",
       );
@@ -4275,7 +4275,7 @@ const MAP_ITER_METHODS = new Set(["keys", "values", "entries"]);
     const items = L.lowerExpr(call.arguments[0]!);
     if (items.type.kind !== "array") {
       L.noLowering(
-        `${what} over an iterable of type '${L.checker.typeToString(L.typeOf(call.arguments[0]!))}'`,
+        `${what} over an iterable of type '${L.checker.typeText(L.typeOf(call.arguments[0]!))}'`,
         call.arguments[0]!,
         "arrays are the supported items form — spread other iterables first: [...items]",
       );
@@ -5046,7 +5046,7 @@ const ITER_TERMINALS = new Set(["toArray", "forEach", "reduce", "some", "every",
     const other = L.lowerExpr(argNode);
     if (other.type.kind !== "set") {
       L.noLowering(
-        `Set.prototype.${name} over a set-like argument of type '${L.checker.typeToString(L.typeOf(argNode))}'`,
+        `Set.prototype.${name} over a set-like argument of type '${L.checker.typeText(L.typeOf(argNode))}'`,
         argNode,
         "only a real Set lowers (the argument's has/size must be the builtins) — build one first: new Set(...)",
       );
@@ -6605,7 +6605,7 @@ function arrayBufferView(L: Lowerer, args: readonly ts.Expression[], what: strin
   const loc = locOf(args[0]!);
   const refuse = (node: ts.Expression, label: string): never =>
     L.noLowering(
-      `${what} over an ArrayBuffer with a ${label} of type '${L.checker.typeToString(L.typeOf(node))}'`,
+      `${what} over an ArrayBuffer with a ${label} of type '${L.checker.typeText(L.typeOf(node))}'`,
       node,
       `the ${label} must be a number (or omitted)`,
     );
@@ -6676,7 +6676,7 @@ function dataViewNewOf(L: Lowerer, receiver: IrExpr, rest: readonly ts.Expressio
   };
   const refuse = (node: ts.Expression, label: string): never =>
     L.noLowering(
-      `new DataView with a ${label} of type '${L.checker.typeToString(L.typeOf(node))}'`,
+      `new DataView with a ${label} of type '${L.checker.typeText(L.typeOf(node))}'`,
       node,
       `the ${label} must be a number (or omitted)`,
     );
@@ -6768,7 +6768,7 @@ function dataViewNewOf(L: Lowerer, receiver: IrExpr, rest: readonly ts.Expressio
     const srcIr = L.mapTypeOf(L.typeOf(bufNode.expression));
     if (srcIr?.kind !== "bytes" || !L.isStdlibMember(bufNode)) {
       L.noLowering(
-        `new DataView over '.buffer' of a '${L.checker.typeToString(L.typeOf(bufNode.expression))}'`,
+        `new DataView over '.buffer' of a '${L.checker.typeText(L.typeOf(bufNode.expression))}'`,
         bufNode,
         hint,
       );
@@ -7328,7 +7328,7 @@ function lowerBufferInstanceMethod(L: Lowerer, call: ts.CallExpression,
       needle = L.lowerExpr(args[0]!);
     } else {
       L.noLowering(
-        `.${name} of '${L.checker.typeToString(L.typeOf(args[0]!))}' values`,
+        `.${name} of '${L.checker.typeText(L.typeOf(args[0]!))}' values`,
         args[0]!,
         "string, number, and Buffer/Uint8Array needles search (narrow unions first)",
       );
@@ -7558,7 +7558,7 @@ const DV_SETTERS: Record<string, { method: IrBytesIntrinsicMethod; le: boolean }
           how = { method: "fill" };
         } else {
           L.noLowering(
-            `Buffer.alloc with a '${L.checker.typeToString(L.typeOf(args[1]!))}' fill`,
+            `Buffer.alloc with a '${L.checker.typeText(L.typeOf(args[1]!))}' fill`,
             args[1]!,
             "number, string, and Buffer/Uint8Array fills are the lowered shapes",
           );

@@ -1462,7 +1462,7 @@ export const BUILTIN_MODULE_FENCE_HINTS: Record<string, Record<string, string | 
     };
     const container =
       globalPathOf(recv) ??
-      L.checker.typeToString(L.checker.getBaseTypeOfLiteralType(L.typeOf(recv)));
+      L.checker.typeText(L.checker.getBaseTypeOfLiteralType(L.typeOf(recv)));
     let hint: string | undefined;
     const recvIr = L.mapTypeOf(L.typeOf(recv));
     if (recvIr?.kind === "promise" && (member === "then" || member === "catch" || member === "finally")) {

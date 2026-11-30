@@ -19,6 +19,7 @@ import { dtsCallResult, dtsPropertyRead, getterRecordIntoDynamic } from "./lower
 import { isDtsMirrorPath, npmStaticPackageOfPath } from "../npm-static.js";
 import { buildErrorViews, classFuncBox, classLiftIn, flushUnviewableClasses, finishConstructorNames, noteErrorViewEdges, fencedValue, classUnionExitHelper, classUnview, classViewOf, viewableClass } from "./class-views.js";
 import { builtinBoxPosition, collectEs5, es5TypeOf, type Es5Info } from "./lower-objmodel.js";
+import { isAbsolute } from "node:path";
 import type { ScrDiagnostic } from "../../diagnostics/diagnostic.js";
 import {
   anyOpRequiresDynamicDiag,
@@ -137,7 +138,7 @@ import { absentArg, admitFunctionValue, cleanFuncAdaptable, surplusParamsAbsent 
 import { lowerRecordFieldCall, lowerObjectMethodCall, withInstanceDepth } from "./lower-calls.js";
 import { fenceCrossBlockNsRef, moduleNsSourceFileOf, nsPathPrefix } from "./lower-namespaces.js";
 import { fenceNodeClassCrossing, nodeClassCrossingLabel } from "./node-class-fence.js";
-import { fenceSitePath } from "../../diagnostics/site-path.js";
+import { SiteNamer } from "../../diagnostics/site-path.js";
 
 /** Entry function name. '%' cannot appear in a TS identifier, so a user
  * function can never collide with it (mangling is injective per prefix). */
@@ -1964,11 +1965,18 @@ export class Lowerer {
   readonly liftedFns: IrFunction[] = [];
   lambdaCounter = 0;
 
-  /** The name a runtime fence's message gives `file`: relative to the
-   * entry's directory, so the module's bytes do not depend on where the
-   * project sits (diagnostics/site-path.ts, GH #223). */
+  private readonly siteNamer: SiteNamer;
+
+  /** The name a fence's message gives `file`, the same wherever the project
+   * sits (diagnostics/site-path.ts, GH #223). */
   sitePath(file: string): string {
-    return fenceSitePath(file, this.entry.fileName);
+    return this.siteNamer.file(file);
+  }
+
+  /** The name a message gives a document a program asks for as `spec`: an
+   * absolute specifier is the program's own text and stands as written. */
+  documentPath(spec: string, file: string): string {
+    return isAbsolute(spec) ? spec : this.sitePath(file);
   }
 
   /** Statement lists currently mid-lowering, innermost last: the forward-
@@ -2126,6 +2134,8 @@ export class Lowerer {
     this.exactSites = mode.exactSites ?? new Set();
     this.armFailures = mode.armFailures ?? new Map();
     this.checker = program.getTypeChecker();
+    this.siteNamer = new SiteNamer(entry.fileName);
+    this.checker.siteNamer = this.siteNamer;
     this.typeCtx = {
       checker: this.checker,
       shapes: this.shapes,
@@ -3687,7 +3697,7 @@ export class Lowerer {
     // applies to node-typed values.
     const typeSym = widened.getAliasSymbol() ?? widened.getSymbol();
     if (this.nodeTypesOnlySymbol(typeSym)) {
-      const d = noLoweringDiag(this.checker.typeToString(type), locOf(node), undefined, true);
+      const d = noLoweringDiag(this.checker.typeText(type), locOf(node), undefined, true);
       // R2 (S129): a type a stub builtin declares — its values only come
       // out of a stub touch, so the refusal defers with the touch.
       this.pushDiag(stubDiagFor(this, typeSym, node, d) ?? d);
@@ -3703,7 +3713,7 @@ export class Lowerer {
       (ISLAND_AMBIENT_TYPES as readonly string[]).includes(typeSym.name) &&
       this.isStdlibSymbol(typeSym)
     ) {
-      this.pushDiag(requiresDynamicApiDiag(`a value of type '${typeSym.name}'`, locOf(node)));
+      this.pushDiag(requiresDynamicApiDiag(`a value of type '${this.siteNamer.typeText(typeSym.name, () => typeSym.name)}'`, locOf(node)));
       throw new PoisonError();
     }
     // ENUM OBJECTS (`typeof e` — a numeric enum's type carries the
@@ -3750,7 +3760,7 @@ export class Lowerer {
             this.isStdlibFile(d.getSourceFile()),
         )
       ) {
-        this.pushDiag(noLoweringDiag(this.checker.typeToString(type), locOf(node)));
+        this.pushDiag(noLoweringDiag(this.checker.typeText(type), locOf(node)));
         throw new PoisonError();
       }
       // The MEASURED island probe, same mechanism as the general dynamic
@@ -3763,10 +3773,10 @@ export class Lowerer {
         !(widened.flags & ts.TypeFlags.Any) &&
         this.mapTypeAt(widened, node, { ...this.typeCtx, dynamic: true, engine: true }) !== null
       ) {
-        this.pushDiag(requiresDynamicTypeDiag(this.checker.typeToString(type), locOf(node)));
+        this.pushDiag(requiresDynamicTypeDiag(this.checker.typeText(type), locOf(node)));
         throw new PoisonError();
       }
-      this.pushDiag(indexSignatureTypeDiag(this.checker.typeToString(type), locOf(node)));
+      this.pushDiag(indexSignatureTypeDiag(this.checker.typeText(type), locOf(node)));
       throw new PoisonError();
     }
     // Package-declared types in a STATIC build: name the package, not the
@@ -3795,7 +3805,7 @@ export class Lowerer {
           this.checker.getCallSignatures(p).some((s) => (s.typeParameters?.length ?? 0) > 0),
         )
       ) {
-        this.pushDiag(genericSignatureTypeDiag(this.checker.typeToString(type), locOf(node)));
+        this.pushDiag(genericSignatureTypeDiag(this.checker.typeText(type), locOf(node)));
         throw new PoisonError();
       }
     }
@@ -3816,7 +3826,7 @@ export class Lowerer {
       !(widened.flags & ts.TypeFlags.Any) &&
       this.mapTypeAt(widened, node, { ...this.typeCtx, dynamic: true, engine: true }) !== null
     ) {
-      this.pushDiag(requiresDynamicTypeDiag(this.checker.typeToString(type), locOf(node)));
+      this.pushDiag(requiresDynamicTypeDiag(this.checker.typeText(type), locOf(node)));
       throw new PoisonError();
     }
     // STANDARD-LIBRARY nominal provenance, decided once: interface/class
@@ -3836,7 +3846,7 @@ export class Lowerer {
     // generic overload set keeps the monomorphization story: a value of a
     // multi-signature type has no single compiled signature to hold.
     if (!stdlibNominal && this.checker.getCallSignatures(widened).length > 1) {
-      this.pushDiag(overloadedSignatureTypeDiag(this.checker.typeToString(type), locOf(node)));
+      this.pushDiag(overloadedSignatureTypeDiag(this.checker.typeText(type), locOf(node)));
       throw new PoisonError();
     }
     // INTERSECTIONS that resolved to no lowering (SC2008). The ones that
@@ -3844,7 +3854,7 @@ export class Lowerer {
     // record path, callable hybrids map to '%call' records, and pinned
     // mixin instantiations resolve by chain structure.
     if (widened.isIntersectionType()) {
-      this.pushDiag(intersectionTypeDiag(this.checker.typeToString(type), locOf(node)));
+      this.pushDiag(intersectionTypeDiag(this.checker.typeText(type), locOf(node)));
       throw new PoisonError();
     }
     // SUPPORTED shapes over a component outside its slot (SC2009): the
@@ -3857,7 +3867,7 @@ export class Lowerer {
     {
       const detail = describeComponentBlocker(widened, this.typeCtx);
       if (detail !== null) {
-        this.pushDiag(componentTypeDiag(this.checker.typeToString(type), detail, locOf(node)));
+        this.pushDiag(componentTypeDiag(this.checker.typeText(type), detail, locOf(node)));
         throw new PoisonError();
       }
     }
@@ -3886,7 +3896,7 @@ export class Lowerer {
         DisplayNames: intlHint,
       };
       this.pushDiag(
-        noLoweringDiag(this.checker.typeToString(type), locOf(node), typeHints[stdlibOwnSym?.name ?? ""]),
+        noLoweringDiag(this.checker.typeText(type), locOf(node), typeHints[stdlibOwnSym?.name ?? ""]),
       );
       throw new PoisonError();
     }
@@ -3895,11 +3905,11 @@ export class Lowerer {
     {
       const detail = describeRecordMemberBlocker(widened, this.typeCtx);
       if (detail !== null) {
-        this.pushDiag(componentTypeDiag(this.checker.typeToString(type), detail, locOf(node)));
+        this.pushDiag(componentTypeDiag(this.checker.typeText(type), detail, locOf(node)));
         throw new PoisonError();
       }
     }
-    this.pushDiag(unsupportedTypeDiag(this.checker.typeToString(type), locOf(node)));
+    this.pushDiag(unsupportedTypeDiag(this.checker.typeText(type), locOf(node)));
     throw new PoisonError();
   }
 
@@ -4208,7 +4218,7 @@ export class Lowerer {
         const sym = t.getSymbol();
         const decl = sym === undefined ? undefined : this.checker.declarationsOf(sym)[0];
         at = decl ?? null;
-        where = `the type ${sym === undefined || sym.name.startsWith("__") ? this.checker.typeToString(t).slice(0, 80) : `'${sym.name}'`}`;
+        where = `the type ${sym === undefined || sym.name.startsWith("__") ? this.checker.typeText(t).slice(0, 80) : `'${sym.name}'`}`;
       }
       at ??= this.program.getSourceFiles().find((sf) => !sf.isDeclarationFile) ?? null;
       const feature =

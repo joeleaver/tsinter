@@ -87,7 +87,7 @@ import {
 } from "../../ir/nodes.js";
 import { computeMayThrow, presentLocals, provenPresent } from "../emission/may-throw.js";
 import { directCallees } from "../wasm2c.js";
-import { fenceSitePath } from "../../diagnostics/site-path.js";
+import { SiteNamer } from "../../diagnostics/site-path.js";
 import { buildClassGraph, type LlClassMeta, type LlVtSlot } from "../llvm/classes.js";
 import {
   CI_POST,
@@ -2192,9 +2192,8 @@ function rejectionHandledReachable(mod: WModule): boolean {
 
 /** While a module is emitted: the program's source texts
  * (emitWasmModule's `sourceTexts`), what a backend-built fence reads its
- * line from, and the entry file (the IR module's `sourceFile`), what the
- * fence's file name is relative to (diagnostics/site-path.ts, GH #223). */
-let fenceSites: { texts: ReadonlyMap<string, string>; entry: string } | null = null;
+ * line from, and how it names files (diagnostics/site-path.ts, GH #223). */
+let fenceSites: { texts: ReadonlyMap<string, string>; namer: SiteNamer } | null = null;
 
 export function emitWasmModule(mod: IrModule, sourceTexts?: ReadonlyMap<string, string>): Uint8Array {
   // The resumable lowering shares the sink: a function it declines names
@@ -2203,7 +2202,7 @@ export function emitWasmModule(mod: IrModule, sourceTexts?: ReadonlyMap<string, 
   const refuse: Refuse = (kind, loc) => {
     throw new WasmUnsupportedError(kind, loc);
   };
-  fenceSites = sourceTexts === undefined ? null : { texts: sourceTexts, entry: mod.sourceFile };
+  fenceSites = sourceTexts === undefined ? null : { texts: sourceTexts, namer: new SiteNamer(mod.sourceFile) };
   try {
     const asm = new Assembler(inlineArrayCallbacks(lowerResumableFunctions(mod, refuse)), refuse);
     asm.run();
@@ -42390,7 +42389,7 @@ class Assembler {
     if (text === undefined) return "";
     let line = 1;
     for (let i = 0; i < loc.start && i < text.length; i++) if (text.charCodeAt(i) === 10) line++;
-    return ` at ${fenceSitePath(loc.file, sites.entry)}:${line}`;
+    return ` at ${sites.namer.file(loc.file)}:${line}`;
   }
 
   /** A user error class's constructor `length`: its declared parameter

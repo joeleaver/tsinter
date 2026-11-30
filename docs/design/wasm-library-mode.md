@@ -466,17 +466,31 @@ compiles to the same module (and the same contract, and on wasm-native the same
 C) in any directory, whatever the process compiled before it and in whatever
 order. A location leaked in through the runtime-fence message
 (`<message> [SC#### at <file>:<line>]`, GH #86), which is a string constant in
-the module and carried the absolute source path. Fence messages now name the
-file relative to the entry file's directory, with `/` separators
-(`diagnostics/site-path.ts`): `main.ts:5`, `lib/holes.ts:4`. Both paths are
-resolved through symlinks first, as Node resolves a module's own path. A file
-outside the entry's directory is named with `..`, so the bytes depend on where
-it lies relative to the entry (a package linked in from elsewhere), but not on
-where the two together sit. The same goes
-for a diagnostic whose own text names a file and that a fence can carry
-(createRequire's missing document). Compile-time
-diagnostics keep the path as the program names it, since they are never stored
-in the module.
+the module and carried the absolute source path. A fence now names a file this
+way (`diagnostics/site-path.ts`), after resolving symlinks as Node resolves a
+module's own path:
+
+- a file of another package than the entry's (its nearest `package.json` with a
+  `name` is a different one) by that package's name and the path inside it:
+  `left-pad/index.js:3`. So the bytes do not depend on where the package is
+  installed, linked from or cached. The checker's own library files are named
+  the same way (`typescript/lib/lib.es5.d.ts:1323`), without the platform their
+  package is for.
+- every other file relative to the entry file's directory, with `/` separators:
+  `main.ts:5`, `lib/holes.ts:4`, `../shared/a.ts:2`.
+
+The names are for a person to read, not keys: two installed versions of one
+package share theirs. A file outside the entry's directory that belongs to no
+other package is named with `..`, so the bytes depend on where it lies relative
+to the entry, but not on where the two together sit.
+
+A fence also stores the whole text of the compile diagnostic it captures, so a
+message that names a file (createRequire's missing or invalid JSON document) or
+prints a type (the checker writes a module's type as
+`typeof import("<absolute path>")`) goes through the same naming. Comparing and
+keying on type text is unchanged. What the program itself wrote stands as
+written, an absolute `require` specifier included. A diagnostic that stops the
+build keeps the path as the program names it: there is no module to store it in.
 
 The guarantee stops where Node itself shows the program its own location: a
 program that reads `import.meta.url`, `__filename` or `__dirname`, whose Node
