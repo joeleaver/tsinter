@@ -219,7 +219,8 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
               L.diags.push(...captured); // ICEs stay compile errors
             } else {
               const first = captured[0];
-              L.runtimeFences.record("statement", ...captured);
+              if (first !== undefined) L.runtimeFences.record("statement", ...captured);
+              else L.runtimeFences.recordUnexplained("statement", stmt, "a construct with no static lowering");
               // The thrown message carries the fence's own position (the
               // statement's line when the capture was empty) — a run-phase
               // failure must name its blocker as precisely as a compile

@@ -426,9 +426,10 @@ export interface LowerResult {
    * consts in fetched source modules — off the build, on the report. */
   provenanceElided?: ScrDiagnostic[];
   /** Coverage only (LowerOptions.coverage): the unreached remainder,
-   * lowered in a throwaway pass, and the rejections no counted statement
-   * answers for (fence-accounting.ts) — neither can ever fail a build. */
-  unreached?: { diagnostics: ScrDiagnostic[]; stats: LowerStats };
+   * lowered in a throwaway pass, and (`uncounted`, a part of the same list)
+   * the rejections no counted statement answers for (fence-accounting.ts),
+   * in reached code or not — neither can ever fail a build. */
+  unreached?: { diagnostics: ScrDiagnostic[]; uncounted: ScrDiagnostic[]; stats: LowerStats };
   /** --dynamic only: every Node builtin the embedded npm graph imports,
    * shimmed or not — the coverage report's island honesty. */
   npmBuiltins?: NpmBuiltinUse[];
@@ -698,7 +699,7 @@ export function lowerToIr(
     [emit.runtimeFences, remainder.runtimeFences],
     [...result.diagnostics, ...rem.diagnostics],
   );
-  return { ...result, unreached: { diagnostics: [...rem.diagnostics, ...uncounted], stats: rem.stats } };
+  return { ...result, unreached: { diagnostics: [...rem.diagnostics, ...uncounted], uncounted, stats: rem.stats } };
 }
 
 /** The island-handle type a `import(...)` initializer gives a binding

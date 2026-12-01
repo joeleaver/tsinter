@@ -117,6 +117,7 @@ import { regexCrossingChecked } from "./lower-regex.js";
       return null;
     }
     const captured = L.diags.splice(diagsBefore);
+    L.runtimeFences.discardNode(node);
     L.runtimeFences.record("rejected", ...captured);
     const first = captured[0]!;
     const pos = ts.getLineAndCharacterOfPosition(

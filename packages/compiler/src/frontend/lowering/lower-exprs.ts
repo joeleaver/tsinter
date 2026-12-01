@@ -6898,6 +6898,7 @@ function jsLiteralBuildsDynamic(L: Lowerer, lit: ts.ObjectLiteralExpression): bo
             throw err;
           }
           const captured = L.diags.splice(convDiagsBefore);
+          L.runtimeFences.discardNode(valueExpr);
           L.runtimeFences.record("rejected", ...captured);
           const first = captured[0]!;
           const pos = ts.getLineAndCharacterOfPosition(
@@ -7020,7 +7021,8 @@ function fenceClosureProbe(
       L.diags.push(...captured);
       throw e;
     }
-    L.runtimeFences.record("rejected", ...captured);
+    if (captured.length > 0) L.runtimeFences.record("rejected", ...captured);
+    else if (L.diagSink === null) L.runtimeFences.recordUnexplained("rejected", inner, "a function body with no static lowering");
     const first = captured[0];
     const loc = locOf(node);
     const params = fieldType.params.map((t, i) => ({ localId: `p.${i}`, name: `p${i}`, type: t }));
