@@ -95,7 +95,7 @@ export function setNpmStaticPackages(packages: Iterable<string>): void {
  *   - a MIRROR of its declaration tree is served under
  *     `<types root>/__tsinter_dts__/…` (same bytes, read through the fs
  *     shadow), with tsconfig "paths" sending the package's bare specifier
- *     (and each subpath the program's source graph names, program.ts
+ *     (and each subpath the program's source graph names, program/dts-views.ts
  *     registerDtsSubpathViews) to the mirrored types entry. The mirror sits inside the real types
  *     root, so the nearest package.json, the node_modules walk-up of the
  *     declarations' own bare imports, and their relative edges all answer
@@ -329,7 +329,7 @@ export type NpmStaticWrapperSubstitution = WrapperSubstitution;
  *      cjsDefault`) has no static lowering while the CJS side engages the
  *      CJS lexer link check and export-identity analysis. What the
  *      wrapper does NOT serve (a default it doesn't export, a namespace,
- *      a name outside its list) is checked at the import site (program.ts
+ *      a name outside its list) is checked at the import site (program/import-targets.ts
  *      npmStaticWrapperOffence7, and the CJS link check for a wrapper name
  *      the CJS lexer cannot see) and makes the package an offender — never
  *      a silent different entry. Returned so resolve.ts can mark answers

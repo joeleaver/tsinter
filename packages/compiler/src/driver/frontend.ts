@@ -21,9 +21,9 @@ import { diagKey, sc0001Keys, packagesNamedByDiag } from "./npm-attribution.js";
  * Load → preflight → lowering all ride the ONE tsgo program (program.ts +
  * lowering/ over the ts7 adapter) — the native TypeScript compiler is the
  * only frontend since the phase-4 flip retired the 5.9.3 pipeline
- * (typescript@5.9.3 survives solely as the sanctioned islands: npm.ts's
- * parse scan and lower-comptime's transpileModule). Everything after
- * lowering is IR-world, so analyze() and compile() consume this one
+ * (typescript@5.9.3 survives solely as the sanctioned islands:
+ * npm/module-specifiers.ts's parse scan and lower-comptime's
+ * transpileModule). Everything after lowering is IR-world, so analyze() and compile() consume this one
  * Frontend shape. */
 interface Frontend {
   preflight: ScrDiagnostic[];
