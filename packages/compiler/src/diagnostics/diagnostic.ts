@@ -16,12 +16,12 @@
  *   SC3xxx  backend coverage: the program is compilable (the C backend
  *            builds it) but the selected alternate backend's tier does not
  *            include some IR construct yet (SC3001 — the LLVM backend's
- *            refusal, minted in index.ts from LlvmUnsupportedError);
+ *            refusal, minted in driver/backend-refusals.ts from LlvmUnsupportedError);
  *            SC3002 — the WasmGC backend's island engine artifact
  *            (vendor/quickjs-ng-wasm/engine.wasm) failed its sha256 or
  *            shape check (engine.ts EngineFormatError): an installation
  *            fault, not a program one; SC3003 — a bigint on the legacy
- *            C/LLVM lanes (index.ts legacyBigintRefusal: only the WasmGC
+ *            C/LLVM lanes (driver/backend-refusals.ts legacyBigintRefusal: only the WasmGC
  *            lanes represent BigInt)
  *   SC4xxx  library-mode/profile refusals (the library-emission mode): profile
  *            malformed (SC4001), export unresolved (SC4002), unmappable
@@ -383,7 +383,7 @@ export function checkerPanicDiag(detail: string, loc: SrcLoc): ScrDiagnostic {
 }
 
 /** The entry file is not a source of the program the checker builds for
- * it (program.ts EntryLoadError): a file that does not exist, or a
+ * it (program/load-result.ts EntryLoadError): a file that does not exist, or a
  * declaration file inside node_modules — a library's type surface, which
  * tsgo never takes as a program source. A gate, never a thrown error. */
 export function entryLoadDiag(entryPath: string, exists: boolean): ScrDiagnostic {

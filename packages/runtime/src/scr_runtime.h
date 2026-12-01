@@ -4175,7 +4175,7 @@ void scr_island_modules(const ScrIslandModule *mods, size_t nmods,
 /* The inflater for compressed embedded module text (raw DEFLATE, exact
  * inflated size known from the table row). The emitted main installs
  * scr_zlib.c's scr_zlib_inflate_exact exactly when some module compressed
- * at build time — index.ts links scr_zlib.c and the vendored zlib on the same predicate,
+ * at build time — the compiler driver links scr_zlib.c and the vendored zlib on the same predicate,
  * so compression-free builds keep their link line and the island keeps no
  * zlib reference of its own. */
 void scr_island_set_inflate(bool (*inflate)(const unsigned char *src, size_t src_len,
