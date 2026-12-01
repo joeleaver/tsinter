@@ -10651,6 +10651,18 @@ own error path where Node runs on:
   bare trap. An exhaustive `switch` over such a discriminant is no fence:
   the function completes with `undefined`, as Node's does (the slot's
   undefined, S119), in functions, methods and getters alike;
+- a class instance narrowed (`x instanceof D`) to a subclass it is no
+  longer an instance of (GH #171): `a value narrowed or asserted
+  to class 'D' is an instance of another class`, code SC1100, where Node
+  reads on (`undefined`, or a sibling's member of the same name). TypeScript
+  keeps a narrowing across a call that assigns the variable (a use that only
+  passes the value on, into a slot the un-narrowed value fits, is no check).
+  The run-time class decides, never the layout: a sibling class
+  with the same fields used to be read as the named one (a silently wrong
+  answer), and one with other fields was a bare trap. The slot's undefined
+  still rides through (S119). For the same reason a union's members of one
+  layout (two classes, or two records, with the same field types) are told
+  apart by the tag when one is narrowed to;
 - S033's `Cannot add property '<k>' to a fixed-shape object`;
 - S016's non-index member on a dynamic array (or any other receiver the
   dyn tree cannot store a member on) — `Cannot create property '<k>' on

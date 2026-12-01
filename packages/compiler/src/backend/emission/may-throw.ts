@@ -110,10 +110,11 @@ export function computeMayThrow(mod: IrModule): { fns: Set<string>; indirect: bo
       // undefined test throws Node's catchable TypeError.
       if (typeof rec["undefRecv"] === "string") f.throws = true;
       if (undefSlots) {
-        // S119 (a): a member read, an index read or a method call tests its
+        // S119 (a): a member read (a union's shared field too), an index read or a method call tests its
         // receiver (provenPresent) and throws Node's TypeError.
         const recv =
           (rec["kind"] === "recordGet" && rec["spreadCopy"] !== true) || rec["kind"] === "fieldGet" ? rec["obj"]
+            : rec["kind"] === "unionDisc" ? rec["value"]
             : rec["kind"] === "arrayGet" ? rec["arr"]
               : rec["kind"] === "virtualCall" ? (rec["args"] as unknown[])[0]
                 : rec["kind"] === "call" && fnByName.get(rec["callee"] as string)?.params[0]?.localId === "this.0" && !(rec["callee"] as string).endsWith(".constructor") ? (rec["args"] as unknown[])[0]

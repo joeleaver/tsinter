@@ -473,6 +473,7 @@ export class UnionBuilder {
     toKey: string,
     toTag: (armType: IrType) => number,
     mapTypeSoft: (t: IrType) => ValType,
+    refine: (tTag: number) => number | null,
   ): number {
     return this.cached(`retag:${fromKey}->${toKey}`, () => {
       const idx = this.mb.declareFunc(
@@ -502,6 +503,8 @@ export class UnionBuilder {
         c.refCast(fromStruct);
         c.structGet(fromStruct, PAYLOAD);
         c.structNew(toStruct);
+        const refined = refine(tTag);
+        if (refined !== null) c.call(refined);
       }, () => {
         // Unit U (SEMANTICS.md S119): a union with no undefined arm holding
         // undefined re-tags as undefined: the target's arm, or its reserved

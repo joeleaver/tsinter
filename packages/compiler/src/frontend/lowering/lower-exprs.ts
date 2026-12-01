@@ -27,6 +27,7 @@ import { PoisonError, THIS_BINDING, boxFactsOf, dynUndefinedExpr, esDefinedFuncN
 import { isDynArmSite } from "./dyn-arm.js";
 import { armCast, armRetCast } from "./dyn-arm-rooted.js";
 import { noteDynArmExit } from "./dyn-arm-exits.js";
+import { classReceiverType, classUnionInstanceOf, classUnionMember, lowerClassReceiver, narrowToClassArm } from "./lower-class-unions.js";
 import { armBag, bagPart } from "./dyn-arm-bag.js";
 import { IndexMergeContributor, lowerIndexMergeHelper, lowerNpmStaticSafeIndexRead, strCharsCall, tupleAsArray } from "./lower-containers.js";
 import { tupleCastToArray, tupleUnderArrayType } from "./tuple-array-casts.js";
@@ -3692,7 +3693,7 @@ function parenIsWriteReceiver(paren: ts.Expression): boolean {
       return expr;
     }
     const tag = L.armTag(expr.type.unionId, narrowed);
-    if (tag < 0) return expr;
+    if (tag < 0) return (narrowed.kind === "object" ? narrowToClassArm(L, expr, narrowed.className) : null) ?? expr;
     return {
       kind: "unionNarrow",
       unionId: expr.type.unionId,
@@ -12696,6 +12697,10 @@ export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
     // && flags instanceof Option` on its string-flags instance.
     const primFalse = declaresHasInstance(target) ? null : primitiveInstanceofFalse(left, loc);
     if (primFalse !== null) return primFalse;
+    // A union with class arms: the tags (and one ancestor arm's run-time
+    // test) answer (GH #171).
+    const overUnion = declaresHasInstance(target) ? null : classUnionInstanceOf(L, left, target, loc);
+    if (overUnion !== null) return overUnion;
     if (left.type.kind !== "object") {
       L.unsupported(
         "SC1090",
@@ -14088,6 +14093,9 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
     const key: IrExpr = { kind: "strLit", value: field, type: STRING, loc: locOf(expr.name) };
     const keyed = lowerUnionKeyedRead(L, expr, value.type.unionId, value, key, field);
     if (keyed) return keyed;
+    // Class arms, or a union the checker narrowed part of the way (GH #171).
+    const member = classUnionMember(L, expr, value);
+    if (member) return member;
     // A JavaScript read through a value that is ONE class or record, or
     // null/undefined (`this.parent.name` on a `Command | null` field —
     // nothing in JS narrows it first): Node's TypeError on the unit arms,
@@ -14250,7 +14258,7 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
    * fieldSet/recordSet/accessor-call (minus value/kind) or null. */
   export function fieldTarget(L: Lowerer, access: ts.PropertyAccessExpression): FieldTarget | null {
     if (L.chainBlocked(access)) return null;
-    const receiverIr = L.mapTypeOf(L.typeOf(access.expression));
+    const receiverIr = classReceiverType(L, L.mapTypeOf(L.typeOf(access.expression)));
     if (receiverIr?.kind === "object") {
       const info = L.classes.get(receiverIr.className);
       if (!info) {
@@ -14261,7 +14269,7 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
       }
       const fieldType = info.fields.get(access.name.text);
       if (fieldType) {
-        const obj = L.lowerExpr(access.expression);
+        const obj = lowerClassReceiver(L, access.expression, receiverIr);
         return { container: "class", obj, className: receiverIr.className, field: access.name.text, fieldType };
       }
       // Accessor property: either half declared anywhere on the chain
@@ -14270,7 +14278,7 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
       const getF = L.findMethodOn(info, `get:${access.name.text}`);
       const setF = L.findMethodOn(info, `set:${access.name.text}`);
       if (getF || setF) {
-        const obj = L.lowerExpr(access.expression);
+        const obj = lowerClassReceiver(L, access.expression, receiverIr);
         return {
           container: "accessor",
           obj,

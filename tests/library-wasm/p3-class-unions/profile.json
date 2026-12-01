@@ -1,0 +1,59 @@
+{
+  "profile_format": 2,
+  "emission": "wasm",
+  "exports": {
+    "add": {
+      "params": [
+        [
+          "kind",
+          "u32"
+        ]
+      ]
+    },
+    "step": {
+      "params": [
+        [
+          "t",
+          "u64"
+        ]
+      ],
+      "result": "string"
+    },
+    "read": {
+      "params": [
+        [
+          "at",
+          "u32"
+        ]
+      ]
+    }
+  },
+  "imports": {
+    "pw": {
+      "log": {
+        "params": [
+          [
+            "msg",
+            "string"
+          ]
+        ]
+      },
+      "report": {
+        "params": [
+          [
+            "code",
+            "u32"
+          ],
+          [
+            "text",
+            "string"
+          ]
+        ]
+      }
+    }
+  },
+  "report": {
+    "module": "pw",
+    "name": "report"
+  }
+}

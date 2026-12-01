@@ -131,6 +131,7 @@ import { insertModuleTdzChecks } from "./module-tdz-guards.js";
 import { markStubDiag, stubDiagFor, type StubIndex } from "./stub-builtins.js";
 import { paramPatternGuards, lowerStmts, noteBlockedBindings, isBlockedBinding, lowerScopedBlock, predeclareForwardCapture, predeclareForwardFnDecl, predeclareForwardVar, rejectJumpCrossingFinally, lowerStmt, lowerVarStatement, lowerDestructuringDecl, lowerDestructuringAssignParts, lowerBindingPattern, lowerJsvalBindingPattern, checkBindingElement, bindPatternTarget, lowerVarDeclList, lowerVarDecl, lowerSwitch, lowerTry, lowerExprStatement, lowerForOf, lowerForStatement } from "./lower-stmts.js";
 import { hybridWritePass, orderNoteCopy, orderedFieldStmts, orderedShape } from "./record-order.js";
+import { classUnionToBase, classUnionsOn, nearestClassArm, unnarrowed } from "./lower-class-unions.js";
 import { asDynOperand, bindOnce, captureAssignValue, takeHeldProbe, isMatchSliceType, FieldTarget, droppableStatic, lowerDynObjectLiteral, lowerExpr, maybeNarrow, lowerUnitComparison, lowerNullishCoalesce, lowerOptionalChain, finishOptionalChain, lowerCondition, ensureBool, requireTruthyUnion, eqComparableUnion, lowerIntrinsicProperty, lowerArrayLiteral, lowerObjectLiteral, lowerShorthandValue, rejectThisInObjectMethod, lowerElementAccess, lowerElementWrite, lowerRecordKeyRead, ensureString, lowerTemplate, lowerAsExpression, lowerPrefixUnary, lowerBinary, lowerCaughtTypeofTest, caughtRead, caughtLocalOf, caughtToString, lowerInstanceOf, lowerRegexLiteral, lowerFieldRead, lowerUnionProperty, fieldTarget, fieldGetExpr, fieldSetStmt, lowerFieldCompound, uniqueSymbolKeyOf, foldedStringKeyOf } from "./lower-exprs.js";
 import type { ExpandoMember } from "./lower-expando.js";
 import { absentArg, admitFunctionValue, cleanFuncAdaptable, surplusParamsAbsent } from "./fn-value-arity.js";
@@ -5164,6 +5165,9 @@ export class Lowerer {
     // S125 A4: a declared function crossing into a dynamic slot boxes its
     // boxed instance (dynboxClosure).
     const expr = (expected.kind === "dyn" || expected.kind === "jsval") && expr0.kind === "closure" ? dynboxClosure(this, expr0) : expr0;
+    // GH #171: a narrowing the slot widens again.
+    const wide = unnarrowed(this, expr, expected);
+    if (wide !== null) return this.coerceToExpected(wide, expected);
     // `await Promise.all([p, q])` / `await Promise.allSettled([p, q])` over
     // a uniform literal: the combinator builds a fresh ARRAY of the one
     // element type (lowerPromiseStaticCall), where the checker types the
@@ -7424,6 +7428,14 @@ export class Lowerer {
     // (divergence 35's stance), unlike the identity-preserving plain
     // re-wrap.
     const toT: IrType = { kind: "union", unionId: toId };
+    // A class arm with no arm of its own in the destination widens into its
+    // nearest ancestor's (GH #171), the same object.
+    const ancestors = new Map<number, number>();
+    from.arms.forEach((arm, i) => {
+      if (!classUnionsOn(this) || arm.kind !== "object" || this.armTag(toId, arm) >= 0 || (trappable?.has(i) ?? false)) return;
+      const up = nearestClassArm(this, toId, arm.className);
+      if (up >= 0) ancestors.set(i, up);
+    });
     const lifts = new Map<number, WidthLift & { how: "liftWrap" }>();
     from.arms.forEach((arm, i) => {
       if (this.armTag(toId, arm) >= 0 || isUnitType(arm) || (trappable?.has(i) ?? false)) return;
@@ -7433,12 +7445,12 @@ export class Lowerer {
     // `trappable` extends the unit-arm rule to arms the CHECKER proved
     // away at the coercion site (narrowedRetagHelper): those may trap too.
     const ok = from.arms.every(
-      (arm, i) => this.armTag(toId, arm) >= 0 || isUnitType(arm) || (trappable?.has(i) ?? false) || lifts.has(i),
+      (arm, i) => this.armTag(toId, arm) >= 0 || isUnitType(arm) || (trappable?.has(i) ?? false) || lifts.has(i) || ancestors.has(i),
     );
     if (!ok) return null;
     const mapping = from.arms.map((arm, i) => {
       const identity = this.armTag(toId, arm);
-      return identity >= 0 ? identity : (lifts.get(i)?.tag ?? -1);
+      return identity >= 0 ? identity : (lifts.get(i)?.tag ?? ancestors.get(i) ?? -1);
     });
     const stranded = mapping.flatMap((t, i) => (t < 0 ? [i] : []));
     // Lifts are a pure function of the (from, to) pair, so the historic
@@ -7479,6 +7491,8 @@ export class Lowerer {
         // payload pointer.
         const wrapped: IrExpr = lift
           ? this.applyWidthLift(lift, value, toT, loc)
+          : ancestors.has(i)
+          ? { kind: "unionWrap", unionId: toId, tag, value: { kind: "upcast", value, type: to.arms[tag]!, loc }, type: toT, loc }
           : { kind: "unionWrap", unionId: toId, tag, value, type: toT, loc };
         then = [{ kind: "return", value: wrapped, loc }];
       }
@@ -7529,6 +7543,17 @@ export class Lowerer {
     const body: IrStmt[] = [];
     from.arms.forEach((arm, i) => {
       if (i === tag) return; // the fall-through extraction below
+      // A descendant class's arm is the target's value too (GH #171).
+      if (classUnionsOn(this) && arm.kind === "object" && target.kind === "object" && this.isSubclassOf(arm.className, target.className)) {
+        body.push({
+          kind: "if",
+          cond: { kind: "unionIsTag", unionId: fromId, tag: i, negated: false, value: u, type: BOOL, loc },
+          then: [{ kind: "return", value: { kind: "upcast", value: { kind: "unionNarrow", unionId: fromId, tag: i, value: u, type: arm, loc }, type: target, loc }, loc }],
+          else_: null,
+          loc,
+        });
+        return;
+      }
       // Unit U (SEMANTICS.md S119): the plain slot holds undefined on the
       // WasmGC lanes, so `x!` / `x as T` let it ride, as Node does; only
       // the next step that needs a value throws Node's TypeError.
@@ -8295,6 +8320,10 @@ export class Lowerer {
 
   coerceInto(node: ts.Node, expr: IrExpr, expected: IrType): IrExpr {
     let e = this.coerceToExpected(expr, expected);
+    // Class arms that all descend from the slot's class (GH #171).
+    if (e === expr && expr.type.kind === "union" && expected.kind === "object") {
+      e = classUnionToBase(this, node, expr, expected) ?? e;
+    }
     // Unit H (SEMANTICS.md S115): an island value leaving into typed
     // storage is a COPY — allowed only when the value is FRESH (built right
     // here, held by nothing else); everything else refuses by name.
