@@ -1,6 +1,6 @@
 # Holes in dynamic arrays (GH #214, #260)
 
-Status: design note, 2026-11-30, against main `0e4e8b97`. Design only; waits for Joe's answers (§7).
+Status: design note, 2026-11-30, against main `0e4e8b97`. Design only; Joe accepted all four recommendations (§7) on 2026-11-30. Building waits until PR 289 (U0) and P3 land.
 Lanes: `wasm` and `wasm-native`. c and llvm keep S016 as written until N4.
 Each claim is marked **RUN** (a program was run on nico), **READ** (from source) or **UNTESTED**.
 The site table is [dynamic-array-holes-audit.md](./dynamic-array-holes-audit.md), all READ.
