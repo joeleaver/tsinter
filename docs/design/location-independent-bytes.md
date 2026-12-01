@@ -109,6 +109,16 @@ root>/*": ["/@app/~/*"]}` makes it the one module (RUN). Other absolute specifie
   do this); a lone symlinked file; a relative import out of a *declared* root. Numbering them would make bytes depend on
   discovery order. Decision 3.
 
+### 4.3a Open: checker numbers that change from run to run
+Found by U0's sweep after this design was accepted. Printed type text spells a symbol-keyed property `__@iterator@N`, and
+N changes between compiles of the same files in the same place. RUN on main, 60 compiles of `npm/cases/jsval-iterate`:
+N was 1 (36 times), 6 (19), 4 (3), 2 (2). There the text is in a refusal's message. The same text captured in a fence would
+be in the module (READ: route (c); no module has been seen to differ). Canonical names do not fix it, the two-root runs
+compiled each program once per root and could miss it, and **the guarantee in §2 does not hold until it is fixed.**
+U2 must settle it before it merges: first find whether tsgo can assign N in a fixed order (UNTESTED: one checker,
+single-threaded); if not, print such a type from its data. Editing the printed text is not an option, for §4.5's reason.
+§6 gains a row: a captured fence with this text, compiled many times in fresh processes.
+
 ### 4.4 What was checked
 | Claim | Evidence |
 |---|---|
