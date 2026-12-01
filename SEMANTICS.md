@@ -10651,6 +10651,39 @@ own error path where Node runs on:
   bare trap. An exhaustive `switch` over such a discriminant is no fence:
   the function completes with `undefined`, as Node's does (the slot's
   undefined, S119), in functions, methods and getters alike;
+- a union of two or more classes (GH #171), in a program that uses a
+  construct #171 added (below): a value the checker narrowed to one class
+  while another function, a callback or a later turn replaced it, where the
+  program then uses it AS the narrowed class. A read of any field (one the
+  classes share included), a method call, a comparison (`h === null` too),
+  a truth or `typeof` test, a re-test, a copy into a variable, array,
+  record or argument: each ends the program with the line above (`a value
+  narrowed to one member of a union holds another member`), or, where the
+  narrowed class has no arm of its own (`Base | Other` past `instanceof
+  Derived`), with `a value narrowed or asserted to class '<C>' is an
+  instance of another class`, code SC1100. Node reads on: the old class's
+  own fields are `undefined`, everything both classes have is right, and a
+  replacement by `null` makes a member read a catchable TypeError. This
+  tier never reads another class's field that sits at the same offset. The
+  check is the use's, not the write's: a program that replaces the value
+  and tests it again outside the narrowed region runs as in Node.
+  That includes the narrowing a declaration makes: `let x: A | B = new A()`
+  replaced inside a called function and then passed on by the code that
+  declared it stops (`let x = first()`, declared as the union, does not).
+  Passed into a union that lacks the value's arm, it ends with `a '<C>'
+  value is not representable in the target union`; so does `q.concat([x])`
+  for a narrowed `x` and an array `q` of the union, though nothing replaced
+  `x` (the fresh array has the narrowed class's type).
+  The constructs: `instanceof` over such a union, a shared or literal
+  field (`v.kind`) or accessor read through it, a call or write through a
+  common ancestor, its widening into a base class, its pass into a union
+  that lacks an arm the checker ruled out. **The check is per program:** once reachable code
+  holds one of them, every narrowing of a class union in the program is
+  checked, so adding the first such test can turn another function's
+  assignment-narrowed, replaced value (`x = new A(); put(); [x]`) from
+  running on to stopping. A program without one is compiled exactly as
+  before, and unions with at most one class, records and plain class slots
+  are never checked this way, in any program;
 - S033's `Cannot add property '<k>' to a fixed-shape object`;
 - S016's non-index member on a dynamic array (or any other receiver the
   dyn tree cannot store a member on) — `Cannot create property '<k>' on
@@ -10697,7 +10730,9 @@ line. The boundary checks: tests/harness/dyncheck.test.ts and island.test.ts
 the island exits, c), wasm-any-array-shared.test.ts's H-VERR rows (S115,
 wasm and c), wasm-adopt.test.ts's TY rows, wasm-fieldincdec.test.ts and
 wasm-review-repros.test.ts's a1/a2 rows (the undefined these checks now
-let through, against Node).
+let through, against Node). The class-union checks:
+`packages/compiler/test/wasm-gh171-class-unions.test.ts` and
+`wasm-gh171-flows.test.ts`, corpus program 2965.
 
 ## S123 — An object spread's keys take the shape's order, not the first contributor's *(every lane)*
 

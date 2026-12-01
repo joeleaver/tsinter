@@ -2,6 +2,7 @@
  * argument completion (optional/default/rest, explicit-undefined ≡ omission),
  * function/lambda lowering and signature collection, and monomorphizing
  * generic instantiation (bounded by MAX_GENERIC_DEPTH and MAX_GENERIC_FN_INSTANCES). */
+import { classUnionReceiver, lowerClassReceiver } from "./lower-class-unions.js";
 import { returnWidens } from "./big-widen.js";
 import { lowerFileHandleMethodCall } from "./lower-filehandle.js";
 import * as ts from "../ts7/adapter.js";
@@ -4792,6 +4793,10 @@ function lowerCallInner(L: Lowerer, expr: ts.CallExpression): IrExpr {
           );
         }
       }
+      // GH #171: a class union calls what its common ancestor declares.
+      const ancestor = classUnionReceiver(L, expr.expression);
+      const onAncestor = ancestor === null ? null : lowerObjectMethodCall(L, expr, expr.expression, ancestor);
+      if (onAncestor) return onAncestor;
       L.unsupported("SC1090", expr, `method calls like '${expr.expression.getText()}'`);
     }
 
@@ -10633,9 +10638,9 @@ export function lowerFunction(L: Lowerer, decl: ts.FunctionDeclaration): IrFunct
    * receivers — stays a direct `call` of the nearest declaration, exactly
    * as before inheritance existed. */
   export function lowerObjectMethodCall(L: Lowerer, call: ts.CallExpression,
-    access: ts.PropertyAccessExpression,): IrExpr | null {
+    access: ts.PropertyAccessExpression,
+    receiverIr: IrType | null = L.mapTypeOf(L.typeOf(access.expression)),): IrExpr | null {
     if (L.chainBlocked(access, call)) return null;
-    const receiverIr = L.mapTypeOf(L.typeOf(access.expression));
     if (receiverIr?.kind !== "object") return null;
     const info = L.classes.get(receiverIr.className);
     if (!info) L.flushDeferredClass(receiverIr.className);
@@ -10760,7 +10765,7 @@ export function lowerFunction(L: Lowerer, decl: ts.FunctionDeclaration): IrFunct
       // The one builtin method: Error.prototype.toString, a runtime
       // implementation called directly (overriding it is fenced, so no
       // dispatch can ever be needed). Receiver BORROWED by the libCall.
-      const receiver = L.lowerExpr(access.expression);
+      const receiver = lowerClassReceiver(L, access.expression, receiverIr);
       return {
         kind: "libCall",
         fn: "error.toString",
@@ -10784,7 +10789,7 @@ export function lowerFunction(L: Lowerer, decl: ts.FunctionDeclaration): IrFunct
     }
     if (L.overrideBelow(info, method)) L.noteVirtualEdge(info, method);
     else L.noteEdge(`%${found.declarer.def.name}.${method}`);
-    const receiver = L.lowerExpr(access.expression);
+    const receiver = lowerClassReceiver(L, access.expression, receiverIr);
     const args = L.completeArgs(call.arguments, found.sig.params, locOf(call), call);
     if (L.overrideBelow(info, method)) {
       return reconcileOverloadReturn(L, call, {

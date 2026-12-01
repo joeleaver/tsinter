@@ -27,6 +27,8 @@ import { PoisonError, THIS_BINDING, boxFactsOf, dynUndefinedExpr, esDefinedFuncN
 import { isDynArmSite } from "./dyn-arm.js";
 import { armCast, armRetCast } from "./dyn-arm-rooted.js";
 import { noteDynArmExit } from "./dyn-arm-exits.js";
+import { foldedOver } from "../../ir/class-unions.js";
+import { classUnionInstanceOf, classUnionMember, classUnionReceiver, lowerClassReceiver } from "./lower-class-unions.js";
 import { armBag, bagPart } from "./dyn-arm-bag.js";
 import { IndexMergeContributor, lowerIndexMergeHelper, lowerNpmStaticSafeIndexRead, strCharsCall, tupleAsArray } from "./lower-containers.js";
 import { tupleCastToArray, tupleUnderArrayType } from "./tuple-array-casts.js";
@@ -3797,7 +3799,7 @@ function parenIsWriteReceiver(paren: ts.Expression): boolean {
    * true`. */
   function foldKeepingOperand(L: Lowerer, other: IrExpr, answer: boolean, loc: SrcLoc): IrExpr | null {
     const lit: IrExpr = { kind: "boolLit", value: answer, type: BOOL, loc };
-    if (droppableStatic(other)) return lit;
+    if (droppableStatic(other)) return foldedOver(lit, other, (id) => L.unions.get(id)?.arms);
     let evalOnce: IrExpr | null = null;
     const k = other.type.kind;
     if (k === "bool") evalOnce = other;
@@ -12693,6 +12695,10 @@ export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
     // && flags instanceof Option` on its string-flags instance.
     const primFalse = declaresHasInstance(target) ? null : primitiveInstanceofFalse(left, loc);
     if (primFalse !== null) return primFalse;
+    // GH #171: a class union's tags (and one ancestor arm's run-time test)
+    // answer.
+    const overUnion = declaresHasInstance(target) ? null : classUnionInstanceOf(L, left, target, loc);
+    if (overUnion !== null) return overUnion;
     if (left.type.kind !== "object") {
       L.unsupported(
         "SC1090",
@@ -14103,6 +14109,9 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
         if (only.a.kind === "record") return { kind: "recordGet", obj: narrowed, shapeId: only.a.shapeId, field, type: ft, loc };
       }
     }
+    // GH #171: class arms, or a union the checker narrowed part of the way.
+    const member = classUnionMember(L, expr, value);
+    if (member) return member;
     L.unsupported(
       "SC1090",
       expr,
@@ -14241,13 +14250,26 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
     return { kind: "unionKeyGet", unionId, key, value: recv, type, loc: locOf(expr) };
   }
 
+/** Is the access assigned, or read and assigned (`+=`, `++`)? */
+function isWriteTarget(access: ts.PropertyAccessExpression): boolean {
+  const p = access.parent;
+  if (ts.isBinaryExpression(p)) {
+    const op = p.operatorToken.kind;
+    return p.left === access && op >= ts.SyntaxKind.FirstAssignment && op <= ts.SyntaxKind.LastAssignment;
+  }
+  return (ts.isPrefixUnaryExpression(p) || ts.isPostfixUnaryExpression(p)) && (p.operator === ts.SyntaxKind.PlusPlusToken || p.operator === ts.SyntaxKind.MinusMinusToken);
+}
+
 /** Recognizes `obj.field` as an assignable field target: receiver is a
    * known class instance OR a record, and the member is a field or (class
    * receivers) a declared accessor property. Returns the pieces of a
    * fieldSet/recordSet/accessor-call (minus value/kind) or null. */
   export function fieldTarget(L: Lowerer, access: ts.PropertyAccessExpression): FieldTarget | null {
     if (L.chainBlocked(access)) return null;
-    const receiverIr = L.mapTypeOf(L.typeOf(access.expression));
+    const mappedIr = L.mapTypeOf(L.typeOf(access.expression));
+    // GH #171: a write through a union of classes is their common ancestor's
+    // (a read asks lowerUnionProperty, every arm by its tag).
+    const receiverIr = (mappedIr?.kind === "union" && isWriteTarget(access) ? classUnionReceiver(L, access) : null) ?? mappedIr;
     if (receiverIr?.kind === "object") {
       const info = L.classes.get(receiverIr.className);
       if (!info) {
@@ -14258,7 +14280,7 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
       }
       const fieldType = info.fields.get(access.name.text);
       if (fieldType) {
-        const obj = L.lowerExpr(access.expression);
+        const obj = lowerClassReceiver(L, access.expression, receiverIr);
         return { container: "class", obj, className: receiverIr.className, field: access.name.text, fieldType };
       }
       // Accessor property: either half declared anywhere on the chain
@@ -14267,7 +14289,7 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
       const getF = L.findMethodOn(info, `get:${access.name.text}`);
       const setF = L.findMethodOn(info, `set:${access.name.text}`);
       if (getF || setF) {
-        const obj = L.lowerExpr(access.expression);
+        const obj = lowerClassReceiver(L, access.expression, receiverIr);
         return {
           container: "accessor",
           obj,
