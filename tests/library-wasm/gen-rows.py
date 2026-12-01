@@ -940,8 +940,8 @@ export function read(at: number): void {
  profile(["log","report"], {"add": {"params": [["kind","u32"]]}, "step": {"params": [["t","u64"]], "result": "string"}, "read": {"params": [["at","u32"]]}}))
 
 row("p3-callbacks", {"pw.d.ts": dts(["log","note_f64","report"]), "main.ts": '''// GH #167: the host calls function values the program registered, through
-// ids it handed out: closures, methods, replaced, removed, unknown, throwing
-// inside, registering and calling another while running, and a promise
+// ids it handed out: closures, an arrow calling a method, replaced, removed,
+// unknown, throwing inside, held in a Map instead of an array, registering and calling another while running, and a promise
 // reaction that settles in the same call's drain.
 import * as pw from "pw";
 
@@ -988,6 +988,21 @@ export function replace(id: number): void {
   slots[id] = (x) => (was ? was(x) : 0) + 1;
 }
 export function remove(id: number): void { slots[id] = null; }
+
+const systems = new Map<number, () => void>();
+let ticks = 0;
+export function install(id: number): void {
+  systems.set(id, () => { ticks += id; if (ticks > 20) systems.delete(id); pw.note_f64(ticks); });
+}
+export function runSystem(id: number): boolean {
+  const f = systems.get(id);
+  if (f) f();
+  return f !== undefined;
+}
+export function runSystems(): number {
+  for (const f of systems.values()) f();
+  return systems.size;
+}
 export function sum(): number { return counter.total; }
 '''}, "".join(f"call setup u32:{k} -> u32\n" for k in range(7))
      + "repeat 3 call u32:0 f64:4 -> f64\nrepeat 3 call u32:1 f64:4 -> f64\nrepeat 3 call u32:2 f64:1.5 -> f64\ncall sum -> f64\n"
@@ -995,5 +1010,7 @@ export function sum(): number { return counter.total; }
      + "call call u32:6 f64:3 -> f64\ncall call u32:7 f64:5 -> f64\n"
      + "call replace u32:0\ncall call u32:0 f64:4 -> f64\ncall replace u32:0\ncall call u32:0 f64:4 -> f64\n"
      + "call remove u32:1\ncall call u32:1 f64:4 -> f64\ncall call u32:4 f64:1 -> f64\ncall replace u32:1\ncall call u32:1 f64:4 -> f64\n"
-     + "call call u32:99 f64:4 -> f64\n",
- profile(["log","note_f64","report"], {"setup": {"params": [["kind","u32"]], "result": "u32"}, "call": {"params": [["id","u32"],["x","f64"]], "result": "f64"}, "replace": {"params": [["id","u32"]]}, "remove": {"params": [["id","u32"]]}, "sum": {"params": [], "result": "f64"}}))
+     + "call call u32:99 f64:4 -> f64\n"
+     + "call runSystem u32:1 -> bool\ncall install u32:1\ncall install u32:7\ncall runSystem u32:1 -> bool\ncall runSystem u32:7 -> bool\n"
+     + "call runSystems -> u32\ncall runSystems -> u32\ncall runSystem u32:7 -> bool\ncall install u32:7\ncall runSystems -> u32\n",
+ profile(["log","note_f64","report"], {"install": {"params": [["id","u32"]]}, "runSystem": {"params": [["id","u32"]], "result": "bool"}, "runSystems": {"params": [], "result": "u32"}, "setup": {"params": [["kind","u32"]], "result": "u32"}, "call": {"params": [["id","u32"],["x","f64"]], "result": "f64"}, "replace": {"params": [["id","u32"]]}, "remove": {"params": [["id","u32"]]}, "sum": {"params": [], "result": "f64"}}))

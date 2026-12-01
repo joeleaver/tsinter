@@ -3,6 +3,7 @@
  * function/lambda lowering and signature collection, and monomorphizing
  * generic instantiation (bounded by MAX_GENERIC_DEPTH and MAX_GENERIC_FN_INSTANCES). */
 import { classReceiverType, lowerClassReceiver } from "./lower-class-unions.js";
+import { unnarrowedMethod } from "./lower-unnarrowed.js";
 import { returnWidens } from "./big-widen.js";
 import { lowerFileHandleMethodCall } from "./lower-filehandle.js";
 import * as ts from "../ts7/adapter.js";
@@ -10631,9 +10632,9 @@ export function lowerFunction(L: Lowerer, decl: ts.FunctionDeclaration): IrFunct
     const mappedIr = L.mapTypeOf(L.typeOf(access.expression));
     const receiverIr = classReceiverType(L, mappedIr);
     if (receiverIr?.kind !== "object") return null;
-    const info = L.classes.get(receiverIr.className);
+    let info = L.classes.get(receiverIr.className);
     if (!info) L.flushDeferredClass(receiverIr.className);
-    const found = info ? L.findMethodOn(info, access.name.text) : null;
+    let found = info ? L.findMethodOn(info, access.name.text) : null;
     // A union of classes calls what their common ancestor declares (GH #171).
     if (mappedIr !== receiverIr && !found) return null;
     // The stream surface: API-named calls on stream-rooted receivers
@@ -10778,10 +10779,15 @@ export function lowerFunction(L: Lowerer, decl: ts.FunctionDeclaration): IrFunct
         `calls of the abstract method '${method}' with no concrete implementation below the receiver's static class`,
       );
     }
+    const narrowed = lowerClassReceiver(L, access.expression, receiverIr);
+    const args = L.completeArgs(call.arguments, found.sig.params, locOf(call), call);
+    // A method the un-narrowed receiver has needs no narrowing (GH #171).
+    const wide = unnarrowedMethod(L, narrowed, method, found.sig, args, locOf(call));
+    if (wide?.kind === "arms") return reconcileOverloadReturn(L, call, wide.call);
+    const receiver = wide?.receiver ?? narrowed;
+    if (wide) ({ info, found } = wide);
     if (L.overrideBelow(info, method)) L.noteVirtualEdge(info, method);
     else L.noteEdge(`%${found.declarer.def.name}.${method}`);
-    const receiver = lowerClassReceiver(L, access.expression, receiverIr);
-    const args = L.completeArgs(call.arguments, found.sig.params, locOf(call), call);
     if (L.overrideBelow(info, method)) {
       return reconcileOverloadReturn(L, call, {
         kind: "virtualCall",

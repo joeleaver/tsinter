@@ -24,3 +24,13 @@ call call u32:4 f64:1 -> f64
 call replace u32:1
 call call u32:1 f64:4 -> f64
 call call u32:99 f64:4 -> f64
+call runSystem u32:1 -> bool
+call install u32:1
+call install u32:7
+call runSystem u32:1 -> bool
+call runSystem u32:7 -> bool
+call runSystems -> u32
+call runSystems -> u32
+call runSystem u32:7 -> bool
+call install u32:7
+call runSystems -> u32

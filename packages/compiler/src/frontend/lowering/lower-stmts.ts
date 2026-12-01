@@ -2,6 +2,7 @@
  * declarations including destructuring patterns, scoped blocks, control
  * flow (if/while/for/for-of/do, switch, try/catch, jumps with the
  * finally-crossing fence), and blocked-binding poisoning. */
+import { bindPatternSource, bindUnnarrowed, unnarrowedBinding, unnarrowedSlot, unnarrowedTarget } from "./lower-unnarrowed.js";
 import { wideIndex } from "./big-widen.js";
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
@@ -280,10 +281,10 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
  * of one (`f(...)`); null for anything else (the caller keeps the fence). */
 /** Unit U (SEMANTICS.md S119): `isUndef(read)` → V8's destructuring
  * TypeError `msg`, or a named fence where its text is not known here. */
-function undefDestrCheck(read: IrExpr, msg: string | null, loc: SrcLoc): IrStmt {
+function undefDestrCheck(read: IrExpr, msg: string | null, loc: SrcLoc, cond: IrExpr = { kind: "isUndef", operand: read, type: BOOL, loc }): IrStmt {
   return {
     kind: "if",
-    cond: { kind: "isUndef", operand: read, type: BOOL, loc },
+    cond,
     then: [msg !== null
       ? { kind: "throw", value: { kind: "libCall", fn: "error.new", args: [{ kind: "strLit", value: msg, type: STRING, loc }], type: { kind: "object", className: "%TypeError" }, loc }, loc }
       : { kind: "runtimeFence", code: "SC1031", message: "destructuring a value holding undefined (Node throws a catchable TypeError naming the source, which this tier does not spell here — SEMANTICS.md S119 (a))", loc }],
@@ -1616,13 +1617,28 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
         };
       }
     }
-    const tmp = L.declareHiddenLocal("%destr", init.type);
-    out.push({ kind: "varDecl", localId: tmp.id, init, loc });
+    // An object pattern's members read the un-narrowed source where it has
+    // them (GH #171), like dotted reads.
+    let tmpRef!: IrExpr;
+    const source = bindPatternSource(L, decl.name, init, (value) => {
+      const tmp = L.declareHiddenLocal("%destr", value.type);
+      out.push({ kind: "varDecl", localId: tmp.id, init: value, loc });
+      return (tmpRef = { kind: "varRef", localId: tmp.id, type: value.type, loc });
+    });
     // Unit U (SEMANTICS.md S119): a record or class slot holding undefined
     // throws V8's destructuring text; a source V8's text does not spell
     // here meets a named fence, never the member read's text.
     if (ts.isObjectBindingPattern(decl.name) && (init.type.kind === "record" || init.type.kind === "object") && mayHoldSlotUndef(L, init)) {
-      out.push(undefDestrCheck({ kind: "varRef", localId: tmp.id, type: init.type, loc }, destructureNullishMessage(decl, "undefined"), loc));
+      out.push(undefDestrCheck(tmpRef, destructureNullishMessage(decl, "undefined"), loc));
+    }
+    // The un-narrowed source's null and undefined arms, likewise.
+    if (ts.isObjectBindingPattern(decl.name) && tmpRef.type.kind === "union" && init.type.kind !== "union") {
+      const { unionId } = tmpRef.type;
+      L.unions.get(unionId)?.arms.forEach((arm, tag) => {
+        if (!isUnitType(arm)) return;
+        const is: IrExpr = { kind: "unionIsTag", unionId, tag, negated: false, value: tmpRef, type: BOOL, loc };
+        out.push(undefDestrCheck(tmpRef, destructureNullishMessage(decl, arm.kind === "nullT" ? "null" : "undefined"), loc, is));
+      });
     }
     // V8's destructuring TypeError spells STATIC sources: an identifier
     // source reads "<name> is not iterable", an identifier-callee call
@@ -1638,7 +1654,7 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
         : undefined;
     L.lowerBindingPattern(
       decl.name as ts.ArrayBindingPattern | ts.ObjectBindingPattern,
-      () => ({ kind: "varRef", localId: tmp.id, type: init.type, loc }),
+      () => ({ ...source }),
       init.type,
       isLet,
       out,
@@ -2142,19 +2158,19 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
           let value: IrExpr;
           if (fieldType !== undefined) {
             value = L.fieldGetExpr(
-              { container: "class", obj: srcRef(), className: srcType.className, field: propName, fieldType },
+              unnarrowedTarget(L, { container: "class", obj: srcRef(), className: srcType.className, field: propName, fieldType }, el),
               loc,
               el,
             );
           } else if (getF || setF) {
             value = L.fieldGetExpr(
-              {
+              unnarrowedTarget(L, {
                 container: "accessor",
                 obj: srcRef(),
                 className: srcType.className,
                 field: propName,
                 fieldType: getF ? getF.sig.ret : setF!.sig.params[0]!.type,
-              },
+              }, el),
               loc,
               el,
             );
@@ -2332,14 +2348,11 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
         );
       }
       const loc = locOf(el);
-      let value: IrExpr = {
-        kind: "recordGet",
-        obj: srcRef(),
-        shapeId: srcType.shapeId,
-        field: propName,
-        type: fieldType,
+      let value = L.fieldGetExpr(
+        unnarrowedTarget(L, { container: "record", obj: srcRef(), shapeId: srcType.shapeId, field: propName, fieldType }, el),
         loc,
-      };
+        el,
+      );
       // `{ tld = "localhost" }`: the element default applies exactly when
       // the field holds the undefined arm — the same undefined test and
       // narrow/retag as a defaulted parameter's prologue (declareParams).
@@ -3359,7 +3372,7 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
           const mapped = L.mapTypeOf(L.typeOf(name));
           return mapped === null || (L.dynamic && jsvalFlavoredType(mapped));
         })();
-      const type = dynStays ? DYN : L.irTypeOf(name);
+      const type = dynStays ? DYN : unnarrowedBinding(L, value.type, L.irTypeOf(name));
       if (type.kind === "void") L.badType(name, L.typeOf(name));
       const coerced = L.coerceInto(name, value, type);
       const local = L.declareLocal(name, name.text, type, isLet);
@@ -4038,6 +4051,9 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
         jsWidened = true;
       }
     }
+    // A binding the checker types as a narrowing it read: the slot holds
+    // what the narrowed value can be (GH #171).
+    if (!jsWidened) type = unnarrowedSlot(L, decl, type);
     // Slot coercion: `const r: A | B = bValue;` wraps implicitly; width
     // subtyping (`const p: {a: number} = wider;`) is rejected, not coerced.
     init = L.coerceInto(decl.initializer, init, type);
@@ -4939,10 +4955,11 @@ function bindAssignTargetParts(L: Lowerer, expr: ts.BinaryExpression): { stmts: 
   const nodes: ts.Node[] = [];
   const loc = locOf(expr);
   for (const p of toBind) {
-    const v = L.lowerExpr(p);
-    const t = L.declareHiddenLocal("%asg.part", v.type);
-    stmts.push({ kind: "varDecl", localId: t.id, init: v, loc });
-    boundTargetParts.set(p, { kind: "varRef", localId: t.id, type: v.type, loc: v.loc });
+    boundTargetParts.set(p, bindUnnarrowed(L, L.lowerExpr(p), (v) => {
+      const t = L.declareHiddenLocal("%asg.part", v.type);
+      stmts.push({ kind: "varDecl", localId: t.id, init: v, loc });
+      return { kind: "varRef", localId: t.id, type: v.type, loc: v.loc };
+    }));
     nodes.push(p);
   }
   return { stmts, nodes };

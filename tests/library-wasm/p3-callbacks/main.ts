@@ -1,6 +1,6 @@
 // GH #167: the host calls function values the program registered, through
-// ids it handed out: closures, methods, replaced, removed, unknown, throwing
-// inside, registering and calling another while running, and a promise
+// ids it handed out: closures, an arrow calling a method, replaced, removed,
+// unknown, throwing inside, held in a Map instead of an array, registering and calling another while running, and a promise
 // reaction that settles in the same call's drain.
 import * as pw from "pw";
 
@@ -47,4 +47,19 @@ export function replace(id: number): void {
   slots[id] = (x) => (was ? was(x) : 0) + 1;
 }
 export function remove(id: number): void { slots[id] = null; }
+
+const systems = new Map<number, () => void>();
+let ticks = 0;
+export function install(id: number): void {
+  systems.set(id, () => { ticks += id; if (ticks > 20) systems.delete(id); pw.note_f64(ticks); });
+}
+export function runSystem(id: number): boolean {
+  const f = systems.get(id);
+  if (f) f();
+  return f !== undefined;
+}
+export function runSystems(): number {
+  for (const f of systems.values()) f();
+  return systems.size;
+}
 export function sum(): number { return counter.total; }

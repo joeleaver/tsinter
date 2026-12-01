@@ -317,7 +317,8 @@ import {
 import { SymBuilder } from "./symbols.js";
 import { BigBuilder } from "./bigint.js";
 import { UnionBuilder, type UnionArmRep } from "./unions.js";
-import { UnionClasses, armStructAmbiguous, emitInInterval } from "./union-classes.js";
+import { UnionClasses, emitInInterval } from "./union-classes.js";
+import { armStructAmbiguous } from "../../ir/union-arms.js";
 import { UNDEF_BOOL, UNDEF_F64_BITS, UNDEF_UNION_TAG } from "./undef.js";
 import { Code, ENGINE_MEMORY, addZeroTailType, resetZeroTailTypes, setCanonNaNFunc, setCharsType, setTrapHook } from "./code.js";
 import { EngineFormatError, fencedGlobalIn, loadEngine, type EngineImage } from "./engine.js";
@@ -22498,6 +22499,34 @@ class Assembler {
     this.releaseScratch(t, v);
   }
 
+  /** Is the token of the view in local `d` an instance of `type`'s class?
+   * The run-time class decides (a class in no hierarchy has only its own
+   * view signature): the token's struct type alone would take an instance
+   * of another class with the same fields. */
+  private emitViewOfClass(d: number, struct: number, type: IrType): void {
+    const code = this.fn.code;
+    const info = type.kind === "object" ? this.classes.info(type.className, undefined, true) : null;
+    this.dyn.viewField(code, (c) => c.localGet(d), VIEW_TOKEN);
+    code.refTest(struct);
+    if (info === null) return;
+    if (!info.meta.hierarchy) {
+      this.dyn.viewField(code, (c) => c.localGet(d), VIEW_SIG);
+      code.i32Const(this.viewSigId(typeKey(type)));
+      code.i32Eq();
+      code.i32And();
+      return;
+    }
+    const pre = this.acquireScratch(I32);
+    this.openIfResult(I32);
+    this.dyn.viewField(code, (c) => c.localGet(d), VIEW_TOKEN);
+    code.refCast(struct);
+    emitInInterval(code, this.classes.ci(), info, info, pre);
+    code.else_();
+    code.i32Const(0);
+    this.close();
+    this.releaseScratch(I32, pre);
+  }
+
   /** One field's struct slot, with the field's DECLARED type gated. That
    * gate is load-bearing: a field the tier cannot represent still OCCUPIES
    * a slot (the soft map's placeholder — classes.ts's header), and this
@@ -37152,10 +37181,8 @@ class Assembler {
         this.dyn.isView(code, (c) => c.localGet(d));
         this.openIfResult(I32);
         if (e.classTest === true) {
-          // A class-instance view: its token is the instance, so the test
-          // is the instance's struct type (subclass structs are subtypes).
-          this.dyn.viewField(code, (c) => c.localGet(d), VIEW_TOKEN);
-          code.refTest(vt.typeIndex);
+          // A class-instance view: its token is the instance.
+          this.emitViewOfClass(d, vt.typeIndex, e.type);
         } else {
           this.dyn.viewField(code, (c) => c.localGet(d), VIEW_SIG);
           code.i32Const(this.viewSigId(e.typeKey));
@@ -37206,7 +37233,7 @@ class Assembler {
 
       case "jsViewOfClass": {
         // A class-instance view (class-views.ts) whose instance is a
-        // `className` (subclasses included): the token's struct type.
+        // `className` (subclasses included).
         const vt = this.mapType({ kind: "object", className: e.className }, e.loc);
         if (vt === null || vt.kind !== "ref") {
           this.refuse(`expr:${e.kind}`, e.loc);
@@ -37219,8 +37246,7 @@ class Assembler {
         code.localSet(d);
         this.dyn.isView(code, (c) => c.localGet(d));
         this.openIfResult(I32);
-        this.dyn.viewField(code, (c) => c.localGet(d), VIEW_TOKEN);
-        code.refTest(vt.typeIndex);
+        this.emitViewOfClass(d, vt.typeIndex, { kind: "object", className: e.className });
         code.else_();
         code.i32Const(0);
         this.close();

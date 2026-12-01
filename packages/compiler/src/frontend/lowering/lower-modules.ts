@@ -5,6 +5,7 @@
 import { isBuiltin } from "node:module";
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
+import { unnarrowedSlot } from "./lower-unnarrowed.js";
 import { onlyStubTouches } from "./stub-builtins.js";
 import { dirname as dirnamePath, resolve as resolvePath } from "node:path";
 import { NpmGraphBuilder, packageNameOfPath, probeNodeImportRefusal, probeNodeRequireRefusal } from "../npm.js";
@@ -1746,6 +1747,7 @@ export function collectGlobals(L: Lowerer, sf: ts.SourceFile, topStmts: ts.State
               const initT = L.mapTypeOf(L.typeOf(decl.initializer!));
               if (initT?.kind === "object") type = initT;
             }
+            if (ts.isIdentifier(decl.name) && nameNode === decl.name) type = unnarrowedSlot(L, decl, type);
             // A file-scope PATTERN over an ISLAND-bound source (`export
             // let { toString } = 1;` — the engine reads the wrapper's
             // prototype member): the bound value follows the island

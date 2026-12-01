@@ -16,7 +16,7 @@ import type { ClassInfo } from "./lower-classes.js";
 import type { Lowerer } from "./lowerer.js";
 
 /** Arm kinds whose values are no class's instances. */
-const PRIMITIVE_ARMS = new Set<IrType["kind"]>(["undefinedT", "nullT", "string", "f64", "bool", "bigint", "symbol"]);
+export const PRIMITIVE_ARMS = new Set<IrType["kind"]>(["undefinedT", "nullT", "string", "f64", "bool", "bigint", "symbol"]);
 
 /** Arm kinds whose values are the builtins' own objects: no instances of a
  * program class that extends nothing but program classes. */
@@ -46,7 +46,7 @@ function overOnce(L: Lowerer, value: IrExpr, f: (read: IrExpr) => IrExpr | null)
  * static type names it, so there the constructs keep their refusals. */
 export const classUnionsOn = (L: Lowerer): boolean => L.undefSlots === true;
 
-const isOrBelow = (L: Lowerer, sub: string, sup: string): boolean => sub === sup || L.isSubclassOf(sub, sup);
+export const isOrBelow = (L: Lowerer, sub: string, sup: string): boolean => sub === sup || L.isSubclassOf(sub, sup);
 
 /** The arm holding instances of `className`: its own arm, else the nearest
  * ancestor's; -1 when the union has neither. */
@@ -202,7 +202,7 @@ export function classUnionMember(L: Lowerer, expr: ts.PropertyAccessExpression, 
 
 /** The type holding every answer: the one type, else their union where the
  * IR has one; null otherwise. */
-function joinOf(L: Lowerer, types: IrType[]): IrType | null {
+export function joinOf(L: Lowerer, types: IrType[]): IrType | null {
   const byKey = new Map<string, IrType>();
   for (const t of types) {
     for (const arm of t.kind === "union" ? (L.unions.get(t.unionId)?.arms ?? [t]) : [t]) byKey.set(typeKey(arm), arm);
@@ -229,7 +229,15 @@ export function classUnionToBase(L: Lowerer, node: ts.Node, value: IrExpr, targe
   const site = L.mapTypeOf(L.typeOf(node));
   const live = site?.kind === "union" ? (L.unions.get(site.unionId)?.arms ?? []) : site ? [site] : [];
   const ok = live.length > 0 && live.every((t) => t.kind === "object" && isOrBelow(L, t.className, target.className));
-  return ok ? overOnce(L, value, (u) => {
+  return ok ? armsToBase(L, value, target, below) : null;
+}
+
+/** The arms `below` of the union `value`, widened to `target`. */
+export function armsToBase(L: Lowerer, value: IrExpr, target: IrType & { kind: "object" }, below: readonly number[]): IrExpr | null {
+  if (value.type.kind !== "union") return null;
+  const unionId = value.type.unionId;
+  const def = L.unions.get(unionId)!;
+  return overOnce(L, value, (u) => {
     const widen = (tag: number): IrExpr => {
       const arm = def.arms[tag]!;
       const payload: IrExpr = { kind: "unionNarrow", unionId, tag, value: u, type: arm, loc: value.loc };
@@ -246,7 +254,7 @@ export function classUnionToBase(L: Lowerer, node: ts.Node, value: IrExpr, targe
       }),
       widen(below[below.length - 1]!),
     );
-  }) : null;
+  });
 }
 
 /** The receiver type a member access goes through: `t` itself, except a
@@ -271,28 +279,4 @@ export function lowerClassReceiver(L: Lowerer, node: ts.Expression, receiver: Ir
   const value = L.lowerExpr(node);
   if (value.type.kind !== "union") return value;
   return classUnionToBase(L, node, value, receiver) ?? L.unsupported("SC1090", node, `member access through '${L.fmt(value.type)}'`);
-}
-
-/** A narrowing that the slot then widens again (`let s: A | B = new A();
- * f(); g(s)`, where tsc still calls `s` an A and `g` takes `A | B`): the
- * value the narrowing read, with no check that could stop where Node only
- * passes the value on. Null where the slot does not hold everything the
- * un-narrowed value can be. */
-export function unnarrowed(L: Lowerer, expr: IrExpr, expected: IrType): IrExpr | null {
-  if (!classUnionsOn(L)) return null;
-  if (expr.kind === "downcast" && expr.type.kind === "object") {
-    const from = expr.value.type;
-    const viaInner = unnarrowed(L, expr.value, expected);
-    if (viaInner !== null) return viaInner;
-    if (from.kind !== "object") return null;
-    if (expected.kind === "object" && isOrBelow(L, from.className, expected.className)) {
-      return typeEquals(from, expected) ? expr.value : { kind: "upcast", value: expr.value, type: expected, loc: expr.loc };
-    }
-    return expected.kind === "union" && nearestClassArm(L, expected.unionId, from.className) >= 0 ? expr.value : null;
-  }
-  if (expr.kind !== "unionNarrow" || (expr.type.kind !== "object" && expr.type.kind !== "record")) return null;
-  if (expected.kind !== "union") return null;
-  if (expr.unionId === expected.unionId) return expr.value;
-  const helper = L.unionRetagHelper(expr.unionId, expected.unionId, expr.loc);
-  return helper === null ? null : { kind: "call", callee: helper, args: [expr.value], type: expected, loc: expr.loc };
 }

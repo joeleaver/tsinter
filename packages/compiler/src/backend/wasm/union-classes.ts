@@ -14,7 +14,7 @@
  * classes pays nothing. The run-time class is read off the vt's preorder
  * interval: emitted struct types compare by layout, so a cast would take a
  * sibling class with the same fields for the arm's own. */
-import { isUnitType, type IrType } from "../../ir/nodes.js";
+import type { IrType } from "../../ir/nodes.js";
 import { CI_PRE, CLASS_VT, type ClassInfo } from "./classes.js";
 import { Code } from "./code.js";
 import { I32, type ModuleBuilder, type ValType } from "./module.js";
@@ -156,14 +156,4 @@ export class UnionClasses {
       this.mb.setBody(idx, [], c.bytes());
     });
   }
-}
-
-/** Can arm `tag`'s struct be another arm's too? Structs compare by layout,
- * so a class (or record) arm's cast may take a sibling with the same
- * fields: only the tag tells them apart. Scalars and strings cannot. */
-export function armStructAmbiguous(arms: readonly IrType[], tag: number): boolean {
-  const own = arms[tag]!;
-  const scalar = (t: IrType): boolean => isUnitType(t) || t.kind === "f64" || t.kind === "bool" || t.kind === "string" || t.kind === "bigint";
-  if (scalar(own)) return false;
-  return arms.some((t, i) => i !== tag && !scalar(t));
 }

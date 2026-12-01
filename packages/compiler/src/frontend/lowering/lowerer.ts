@@ -131,7 +131,8 @@ import { insertModuleTdzChecks } from "./module-tdz-guards.js";
 import { markStubDiag, stubDiagFor, type StubIndex } from "./stub-builtins.js";
 import { paramPatternGuards, lowerStmts, noteBlockedBindings, isBlockedBinding, lowerScopedBlock, predeclareForwardCapture, predeclareForwardFnDecl, predeclareForwardVar, rejectJumpCrossingFinally, lowerStmt, lowerVarStatement, lowerDestructuringDecl, lowerDestructuringAssignParts, lowerBindingPattern, lowerJsvalBindingPattern, checkBindingElement, bindPatternTarget, lowerVarDeclList, lowerVarDecl, lowerSwitch, lowerTry, lowerExprStatement, lowerForOf, lowerForStatement } from "./lower-stmts.js";
 import { hybridWritePass, orderNoteCopy, orderedFieldStmts, orderedShape } from "./record-order.js";
-import { classUnionToBase, classUnionsOn, nearestClassArm, unnarrowed } from "./lower-class-unions.js";
+import { classUnionToBase, classUnionsOn, nearestClassArm } from "./lower-class-unions.js";
+import { operatorOperand, unnarrowedInto } from "./lower-unnarrowed.js";
 import { asDynOperand, bindOnce, captureAssignValue, takeHeldProbe, isMatchSliceType, FieldTarget, droppableStatic, lowerDynObjectLiteral, lowerExpr, maybeNarrow, lowerUnitComparison, lowerNullishCoalesce, lowerOptionalChain, finishOptionalChain, lowerCondition, ensureBool, requireTruthyUnion, eqComparableUnion, lowerIntrinsicProperty, lowerArrayLiteral, lowerObjectLiteral, lowerShorthandValue, rejectThisInObjectMethod, lowerElementAccess, lowerElementWrite, lowerRecordKeyRead, ensureString, lowerTemplate, lowerAsExpression, lowerPrefixUnary, lowerBinary, lowerCaughtTypeofTest, caughtRead, caughtLocalOf, caughtToString, lowerInstanceOf, lowerRegexLiteral, lowerFieldRead, lowerUnionProperty, fieldTarget, fieldGetExpr, fieldSetStmt, lowerFieldCompound, uniqueSymbolKeyOf, foldedStringKeyOf } from "./lower-exprs.js";
 import type { ExpandoMember } from "./lower-expando.js";
 import { absentArg, admitFunctionValue, cleanFuncAdaptable, surplusParamsAbsent } from "./fn-value-arity.js";
@@ -5166,7 +5167,7 @@ export class Lowerer {
     // boxed instance (dynboxClosure).
     const expr = (expected.kind === "dyn" || expected.kind === "jsval") && expr0.kind === "closure" ? dynboxClosure(this, expr0) : expr0;
     // GH #171: a narrowing the slot widens again.
-    const wide = unnarrowed(this, expr, expected);
+    const wide = unnarrowedInto(this, expr, expected);
     if (wide !== null) return this.coerceToExpected(wide, expected);
     // `await Promise.all([p, q])` / `await Promise.allSettled([p, q])` over
     // a uniform literal: the combinator builds a fresh ARRAY of the one
@@ -10131,9 +10132,11 @@ export class Lowerer {
 
   private lowerExprUntagged(expr: ts.Expression): IrExpr {
     if (ts.isIdentifier(expr)) this.fenceComputedExportWholeUse(expr);
-    const e = ts.isPropertyAccessExpression(expr)
+    const e0 = ts.isPropertyAccessExpression(expr)
       ? dtsPropertyRead(this, expr, this.computedExportExpando(expr) ?? lowerExpr(this, expr))
       : lowerExpr(this, expr);
+    // GH #171: an operator that asks nothing of the narrowing.
+    const e = operatorOperand(this, expr, e0);
     // Unit U2a (dyn-arm.ts): an operator over a dynamic-arm operand lowers
     // to the dynamic operation (a jsval) where TypeScript types its result
     // primitive (`"n=" + v.a` is a string, `v.a < 1` a boolean, `-v.a` a

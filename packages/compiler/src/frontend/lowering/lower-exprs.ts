@@ -28,6 +28,7 @@ import { isDynArmSite } from "./dyn-arm.js";
 import { armCast, armRetCast } from "./dyn-arm-rooted.js";
 import { noteDynArmExit } from "./dyn-arm-exits.js";
 import { classReceiverType, classUnionInstanceOf, classUnionMember, lowerClassReceiver, narrowToClassArm } from "./lower-class-unions.js";
+import { bindUnnarrowed, unionArmsGet, unionArmsSet, unnarrowedNullish, unnarrowedTarget } from "./lower-unnarrowed.js";
 import { armBag, bagPart } from "./dyn-arm-bag.js";
 import { IndexMergeContributor, lowerIndexMergeHelper, lowerNpmStaticSafeIndexRead, strCharsCall, tupleAsArray } from "./lower-containers.js";
 import { tupleCastToArray, tupleUnderArrayType } from "./tuple-array-casts.js";
@@ -67,6 +68,10 @@ export type FieldTarget =
   // noUncheckedIndexedAccess in fieldGetExpr).
   | { container: "recordOvf"; obj: IrExpr; shapeId: string; field: string; fieldType: IrType }
   | { container: "accessor"; obj: IrExpr; className: string; field: string; fieldType: IrType }
+  // A member every object arm of a union has, read or written on whichever
+  // arm the value is (lower-unnarrowed.ts). `narrow` is the same member
+  // through the narrowing, for a site with no union form.
+  | { container: "unionArms"; obj: IrExpr; unionId: string; field: string; fieldType: IrType; narrow: FieldTarget }
   // A RECORD accessor property (an object-literal `get x()`/`set x(v)` —
   // the shape carries %get:/%set: closure slots): reads call the getter
   // closure, writes the setter; fieldType is the property's one value type
@@ -5450,16 +5455,22 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
       // short-circuits to the result slot's own undefined. The receiver
       // evaluates once, into a hidden local the member lowering reads.
       if (mayHoldSlotUndef(L, receiver) && !L.chainRecvByNode.has(recvNode)) {
-        const t = L.declareHiddenLocal("%chain", receiver.type);
-        const read: IrExpr = { kind: "varRef", localId: t.id, type: receiver.type, loc: receiver.loc };
+        // The un-narrowed receiver is what is bound: the test asks nothing
+        // of a narrowing, and the member asks on its own.
+        let bound!: IrExpr & { kind: "varRef" };
+        let init!: IrExpr;
+        const read = bindUnnarrowed(L, receiver, (wide) => {
+          init = wide;
+          return (bound = { kind: "varRef", localId: L.declareHiddenLocal("%chain", wide.type).id, type: wide.type, loc: wide.loc });
+        });
         L.chainRecvByNode.set(recvNode, read);
         try {
           const body = L.lowerExpr(expr);
           if (body.type.kind !== "void" && body.type.kind !== "dyn" && body.type.kind !== "jsval" && !isUnitType(body.type)) {
             return {
               kind: "seqExpr",
-              stmts: [{ kind: "varDecl", localId: t.id, init: receiver, loc }],
-              result: { kind: "ternary", cond: isUndefExpr(read, false, loc), then: { kind: "slotUndef", type: body.type, loc }, else_: body, type: body.type, loc },
+              stmts: [{ kind: "varDecl", localId: bound.localId, init, loc }],
+              result: { kind: "ternary", cond: unnarrowedNullish(L, bound, loc), then: { kind: "slotUndef", type: body.type, loc }, else_: body, type: body.type, loc },
               type: body.type,
               loc,
             };
@@ -9193,15 +9204,8 @@ function lowerObjectLiteralCore(L: Lowerer, expr: ts.ObjectLiteralExpression): I
     if (litKey !== null) {
       const field = shape.fields.find((f) => f.name === litKey);
       if (field) {
-        const get: IrExpr = {
-          kind: "recordGet",
-          obj,
-          shapeId,
-          field: field.name,
-          type: field.type,
-          loc,
-        };
-        return L.maybeNarrow(get, expr);
+        const target = unnarrowedTarget(L, { container: "record", obj, shapeId, field: field.name, fieldType: field.type }, expr);
+        return L.maybeNarrow(L.fieldGetExpr(target, loc, expr), expr);
       }
     }
     let key =
@@ -10532,9 +10536,11 @@ export function lowerPrefixUnary(L: Lowerer, expr: ts.PrefixUnaryExpression): Ir
         (ts.isPropertyAccessExpression(expr.operand) || ts.isElementAccessExpression(expr.operand)) &&
         !expr.operand.questionDotToken
       ) {
-        const target = ts.isPropertyAccessExpression(expr.operand)
+        const anyTarget = ts.isPropertyAccessExpression(expr.operand)
           ? L.fieldTarget(expr.operand)
           : symbolFieldTarget(L, expr.operand);
+        // No `++` over a union's arms: the narrowed one, checked.
+        const target = anyTarget?.container === "unionArms" ? anyTarget.narrow : anyTarget;
         if (
           target?.container === "class" &&
           !RUNTIME_ERROR_CLASSES.has(target.className) &&
@@ -14257,6 +14263,12 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
    * receivers) a declared accessor property. Returns the pieces of a
    * fieldSet/recordSet/accessor-call (minus value/kind) or null. */
   export function fieldTarget(L: Lowerer, access: ts.PropertyAccessExpression): FieldTarget | null {
+    const target = narrowedFieldTarget(L, access);
+    return target && unnarrowedTarget(L, target, access);
+  }
+
+/** The target as the checker types the receiver here. */
+function narrowedFieldTarget(L: Lowerer, access: ts.PropertyAccessExpression): FieldTarget | null {
     if (L.chainBlocked(access)) return null;
     const receiverIr = classReceiverType(L, L.mapTypeOf(L.typeOf(access.expression)));
     if (receiverIr?.kind === "object") {
@@ -14452,6 +14464,7 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
    * tsc-clean (the property types as the setter's param), but Node yields
    * undefined, which these property types cannot represent. */
   export function fieldGetExpr(L: Lowerer, target: FieldTarget, loc: SrcLoc, blame: ts.Node): IrExpr {
+    if (target.container === "unionArms") return unionArmsGet(L, target, loc, blame);
     // A record-shaped CHECKER target whose receiver VALUE lives in the checked-dynamic tree
     // (a JS file-scope object-literal global): the checked-dynamic keyed
     // read — dynKeyGet (a missing key answers the dyn undefined, exactly
@@ -14546,6 +14559,7 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
    * call). A write to a getter-only property never gets here in a clean
    * program (tsc's TS2540 is the fence); the rejection is the backstop. */
   export function fieldSetStmt(L: Lowerer, target: FieldTarget, value: IrExpr, loc: SrcLoc, blame: ts.Node): IrStmt {
+    if (target.container === "unionArms") return unionArmsSet(L, target, value, loc, blame);
     // A record-shaped CHECKER target whose receiver VALUE lives in the checked-dynamic tree:
     // the checked-dynamic keyed write — dyn.keySet (later writes win,
     // insertion order; Node's TypeErrors on non-object receivers), the

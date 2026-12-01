@@ -10655,8 +10655,31 @@ own error path where Node runs on:
   longer an instance of (GH #171): `a value narrowed or asserted
   to class 'D' is an instance of another class`, code SC1100, where Node
   reads on (`undefined`, or a sibling's member of the same name). TypeScript
-  keeps a narrowing across a call that assigns the variable (a use that only
-  passes the value on, into a slot the un-narrowed value fits, is no check).
+  keeps a narrowing across a call or an `await` that assigns the variable.
+  This check, and the one a narrowed union member gets (the item above), is
+  made where the narrowed type is needed and nowhere else: a use that the
+  un-narrowed (declared) type supports reads the un-narrowed value and
+  answers as Node does, for classes, unions of classes and unions of
+  records alike. Those uses are `instanceof`, a discriminant's `===`/`!==`/
+  `switch`, `typeof`, truthiness, `===`/`!==`, `in` with a literal key on
+  records without optional members, reading or writing a member every
+  member of the declared type has at one type (a method at one signature,
+  dispatched on the run-time class; a null or undefined value throws Node's
+  TypeError), `?.`, object destructuring of such members, `console.log`
+  and `JSON.stringify` where the declared type has a form for them, and
+  passing the value into an annotated or `unknown` slot or parameter that
+  holds the declared type. `const c = x` takes the declared type, so `c`'s
+  uses follow the same rule. What still stops, where Node runs on: a member
+  only the narrowed type has, or one whose type or signature differs per
+  member of the union (an operator on such a read is fine where the types
+  form a union here); a slot, parameter or return annotated with the
+  narrowed type; object spread and rest, and `in` where a member may be
+  absent; a value kept by `||`, `&&`, `??` or a conditional, an un-annotated
+  array or object literal's element, an inferred return type and an inferred
+  type argument (each takes the checker's narrowed type); `x.n++` and
+  `x.n += v` as a value over a union of classes or records; a class or
+  record in a template or `String()`; and `console.log` of a class that has
+  subclasses (where the un-narrowed type has no form).
   The run-time class decides, never the layout: a sibling class
   with the same fields used to be read as the named one (a silently wrong
   answer), and one with other fields was a bare trap. The slot's undefined
