@@ -6,9 +6,6 @@ import { ARG_MUTATOR, BUILDER, closedRecordArms, DYN_IDENTITY, DYN_MUTATING, DYN
 import type { Mode, Site, WidthCx } from "./width-cx.js";
 import { atReturn, binding, bkey, consumedAt, dynUseAt, escape, exposedParts, forwardFrom, hasRef, holderAt, noteDynWrite, noteWrite, ownUseAt, refsOf, rootOf, transparentCallee, typedOwnUseAt, useOf } from "./width-uses.js";
 
-/** The crossings of a value into a dynamic type. */
-const DYN_LIFT = new Set(["dynFrom", "dynFromJsval", "jsMarshal"]);
-
 /** Visits `n`; `mode` says where a VALUE found directly here sits in
  * its nearest kinded parent: a transparent position ("t"), a read-only
  * observer's operand ("r"), or anything else ("w" — an observer that
@@ -272,10 +269,7 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
 function collectRecordRest(cx: WidthCx, r: Record<string, unknown>): void {
   const from = cx.L.recordRests.get(r);
   if (from === undefined) return;
-  // Past its crossings into the binding's dynamic type, inside out.
-  let i = cx.stack.length - 1;
-  while (i > 0 && DYN_LIFT.has(cx.stack[i]![0]["kind"] as string)) i -= 1;
-  const [up, key] = cx.stack[i] ?? [null, ""];
+  const [up, key] = cx.stack[cx.stack.length - 1] ?? [null, ""];
   cx.recordRests.push({ from, dest: destOf(cx, up, key, r) });
 }
 

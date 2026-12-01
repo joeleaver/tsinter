@@ -47,6 +47,9 @@ const ROWS: Row[] = [
   stops("rest-of-rest-assign-any", `${REST}let s: string, q: any; ({ s, ...q } = r); console.log(s, q);`),
   stops("rest-of-rest-assign-member", `${REST}let s: string; const h: { q: { t: string } } = { q: { t: "" } }; ({ s, ...h.q } = r); console.log(h.q.t);\nconsole.log(h);`),
   stops("rest-of-copy-emptied", `${CLASSES}const { n, t, ...r } = mk();\nconst z: { s: string } = r; const { s, ...q } = z; console.log(s, q);`),
+  stops("rest-of-copy-param", `${REST}const f = ({ s, ...q }: { s: string }) => q; console.log(f(r));`),
+  stops("rest-of-copy-array", `${REST}const a: { s: string }[] = [r]; for (const { s, ...q } of a) console.log(q);`),
+  stops("rest-of-copy-field", `${REST}const h: { v: { s: string } } = { v: r }; const { v: { s, ...q } } = h; console.log(q);`),
   // The rest's result through other values.
   stops("returned", `${CLASSES}function f(b: B) { const { n, ...r } = b; return r; } console.log(f(new B())); console.log(f(mk()));`, FRONT),
   stops("returned-keys", `${CLASSES}function f(b: B) { const { n, ...r } = b; return r; } console.log(Object.keys(f(new B())).length); console.log(Object.keys(f(mk())));`, "2\n"),
@@ -120,6 +123,7 @@ const ROWS: Row[] = [
   stops("C-indexOf", `${REST}console.log([r].indexOf(r));`),
   stops("C-promise", `${REST}(async () => { const v = await Promise.resolve(r); console.log(v.s); })();`),
   stops("C-spread-read", `${REST}const q = { ...r, z: 1 }; console.log(q.z);`),
+  stops("C-rest-any-unused", `${REST}let s: string, q: any; ({ s, ...q } = r); console.log(s);`),
   stops("C-same-type", `${CLASSES}function f(b: B) { const { n, ...r } = b; return r; } console.log(f(mk()).s); const o = { s: "q", t: "t" }; console.log(o);`),
 ];
 

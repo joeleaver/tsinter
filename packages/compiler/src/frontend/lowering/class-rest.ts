@@ -186,7 +186,7 @@ function copiesOf(cx: WidthCx, t: IrType): { types: IrType[]; shows: boolean } {
   for (const s of cx.sites) pairsOf(cx, s.callee, pairs);
   const own = closedFields(cx.L, t);
   const types = new Map<string, IrType>([[tkey(t), t]]);
-  let shows = own === null;
+  let shows = false;
   for (const at of types.values()) {
     for (const p of pairs.values()) {
       if (tkey(p.from) !== tkey(at) || types.has(tkey(p.to))) continue;
@@ -205,7 +205,7 @@ function copiesOf(cx: WidthCx, t: IrType): { types: IrType[]; shows: boolean } {
  * JavaScript too, so writes and identity cannot tell. */
 function observed(cx: WidthCx, t: IrType, loc: SrcLoc, dest: Site["dest"]): boolean {
   const byType = (x: IrType): boolean =>
-    cx.reachNoSpec.has(tkey(x)) || cx.foldedKeys.has(tkey(x)) || cx.recordRests.some((e) => tkey(e.from) === tkey(x) && seen(cx, e.dest));
+    cx.reachNoSpec.has(tkey(x)) || cx.recordRests.some((e) => tkey(e.from) === tkey(x) && seen(cx, e.dest));
   const db = destBinding(cx, { callee: "%class.rest", arg: undefined, loc, where: "", top: 0, dest });
   if (db !== null) {
     if (!cx.foldedKeys.has(tkey(t)) && db.uses.every((u) => u === "read")) return false;
@@ -218,7 +218,7 @@ function observed(cx: WidthCx, t: IrType, loc: SrcLoc, dest: Site["dest"]): bool
 function seen(cx: WidthCx, dest: Site["dest"]): boolean {
   if (dest === null) return true;
   const b = cx.bindings.get(dest.key);
-  return b !== undefined && (b.captured || b.uses.length > 0);
+  return b !== undefined && b.uses.length > 0;
 }
 
 /** GH #307: every rest of a class instance whose missing keys the program

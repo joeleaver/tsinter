@@ -11089,7 +11089,8 @@ keep the key: narrow the source first (`if (b instanceof D)`), or
 destructure it as `any`. Known cost: the judgement counts a use it cannot
 see through, so a widened instance stops although no run could tell where
 the rest goes into `[r].indexOf(r)` or `Promise.resolve(r)`, where it is
-spread and only another key of the result is read, and where it leaves its
+spread and only another key of the result is read, where its own rest is
+assigned to an `any` that is never used, and where it leaves its
 function and some other value of its type is printed.
 **Tested by:** `packages/compiler/test/wasm-gh307-class-rest.test.ts` (both
 lanes); `tests/corpus/2966-class-rest.ts`.
