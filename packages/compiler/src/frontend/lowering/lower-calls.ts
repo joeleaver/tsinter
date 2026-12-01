@@ -1617,7 +1617,7 @@ export function genericFnOf(L: Lowerer, ident: ts.Identifier): GenericFnInfo | n
         const captured = L.diags.splice(diagsBefore);
         const ice = captured.filter((d) => d.code === "SC9001");
         if (ice.length > 0) L.diags.push(...ice);
-        L.runtimeFences.push(...captured.filter((d) => d.code !== "SC9001"));
+        L.runtimeFences.record("rejected", ...captured.filter((d) => d.code !== "SC9001"));
         const first = captured.find((d) => d.code !== "SC9001");
         const mutable = st as unknown as Record<string, unknown>;
         delete mutable["value"];
@@ -7232,7 +7232,7 @@ function lowerLambdaInner(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpres
         throw e;
       }
       const captured = L.diags.splice(diagsBefore);
-      L.runtimeFences.push(...captured);
+      L.runtimeFences.record("rejected", ...captured);
       const first = captured[0]!;
       const pos = ts.getLineAndCharacterOfPosition(
         L.program.getSourceFile(first.loc.file) ?? node.getSourceFile(),
@@ -9583,7 +9583,7 @@ export function lowerFunction(L: Lowerer, decl: ts.FunctionDeclaration): IrFunct
         !L.diags.slice(diagsBefore).some((d) => d.code === "SC9001")
       ) {
         const captured = L.diags.splice(diagsBefore);
-        L.runtimeFences.push(...captured);
+        L.runtimeFences.record("rejected", ...captured);
         // An ABI type naming a class that never REGISTERED (the sentence-
         // walker idiom's path type — the #private fence) is fine to emit:
         // callers CAN lower calls to this symbol (a same-typed param

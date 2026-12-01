@@ -307,7 +307,7 @@ export function stubExprFence(L: Lowerer, expr: ts.Expression, err: unknown, dia
   L.diags.splice(mapBefore);
   if (t === null) return null;
   L.diags.splice(diagsBefore);
-  L.runtimeFences.push(...captured);
+  L.runtimeFences.record("rejected", ...captured);
   const first = captured[0]!;
   const sf = L.program.getSourceFile(first.loc.file) ?? expr.getSourceFile();
   const line = ts.getLineAndCharacterOfPosition(sf, first.loc.start).line + 1;

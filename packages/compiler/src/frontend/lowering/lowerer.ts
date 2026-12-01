@@ -20,6 +20,7 @@ import { isDtsMirrorPath, npmStaticPackageOfPath } from "../npm-static.js";
 import { buildErrorViews, classFuncBox, classLiftIn, flushUnviewableClasses, finishConstructorNames, noteErrorViewEdges, fencedValue, classUnionExitHelper, classUnview, classViewOf, viewableClass } from "./class-views.js";
 import { builtinBoxPosition, collectEs5, es5TypeOf, type Es5Info } from "./lower-objmodel.js";
 import type { ScrDiagnostic } from "../../diagnostics/diagnostic.js";
+import { FenceLedger } from "./fence-accounting.js";
 import {
   anyOpRequiresDynamicDiag,
   blockedBindingUseDiag,
@@ -341,6 +342,9 @@ export interface LowerStats {
   /** Statements the lowerer attempted (nested statements count individually;
    * statements inside a poisoned construct were never reached and don't). */
   statementsTotal: number;
+  /** Statements with no static lowering, whole or in part: one that lowered
+   * around a rejected construct deferred to a runtime fence (an object
+   * member, a lambda body) counts here (fence-accounting.ts). */
   statementsFailed: number;
   /** Statements that LOWERED but contain island constructs (jsOp/jsExit —
    * package calls, island-backed lib members): they compile, but their
@@ -422,7 +426,8 @@ export interface LowerResult {
    * consts in fetched source modules — off the build, on the report. */
   provenanceElided?: ScrDiagnostic[];
   /** Coverage only (LowerOptions.coverage): the unreached remainder,
-   * lowered in a throwaway pass — blockers in it can never fail a build. */
+   * lowered in a throwaway pass, and the rejections no counted statement
+   * answers for (fence-accounting.ts) — neither can ever fail a build. */
   unreached?: { diagnostics: ScrDiagnostic[]; stats: LowerStats };
   /** --dynamic only: every Node builtin the embedded npm graph imports,
    * shimmed or not — the coverage report's island honesty. */
@@ -689,7 +694,11 @@ export function lowerToIr(
     armFailures,
   });
   const rem = remainder.run();
-  return { ...result, unreached: { diagnostics: rem.diagnostics, stats: rem.stats } };
+  const uncounted = FenceLedger.uncountedRejections(
+    [emit.runtimeFences, remainder.runtimeFences],
+    [...result.diagnostics, ...rem.diagnostics],
+  );
+  return { ...result, unreached: { diagnostics: [...rem.diagnostics, ...uncounted], stats: rem.stats } };
 }
 
 /** The island-handle type a `import(...)` initializer gives a binding
@@ -928,7 +937,7 @@ export function nodeThrowExpr(kind: 0 | 1 | 2, code: string, message: string, ty
 export function ladderFenceExpr(L: Lowerer, surface: string, node: ts.Node, hint?: string): IrExpr {
   const loc = locOf(node);
   const d = noLoweringDiag(surface, loc, hint);
-  L.runtimeFences.push(d);
+  L.runtimeFences.record("ladder", d);
   const sf = node.getSourceFile();
   const pos = ts.getLineAndCharacterOfPosition(sf, loc.start);
   return {
@@ -2061,7 +2070,7 @@ export class Lowerer {
   /** Diagnostics converted into runtimeFence statements (JS sources —
    * see lowerStmts): off the build, preserved here so coverage reporting
    * can still name every deferred fence. */
-  readonly runtimeFences: ScrDiagnostic[] = [];
+  readonly runtimeFences = new FenceLedger(this);
   /** GH #109 (SEMANTICS.md S125): types whose keys a lowering answered
    * statically without referencing the value (a folded `in`) — key
    * observers the width-copy pass cannot see in the IR. */
@@ -3136,7 +3145,7 @@ export class Lowerer {
       return {
         module: null,
         diagnostics: this.diags,
-        runtimeFences: this.runtimeFences,
+        runtimeFences: this.runtimeFences.all(),
         stats: this.stats,
         ...(this.statsByFile.size > 0 ? { statsByFile: this.statsByFile } : {}),
         ...(this.provenanceElided.length > 0 ? { provenanceElided: this.provenanceElided } : {}),
@@ -3252,7 +3261,7 @@ export class Lowerer {
     return {
       module,
       diagnostics: this.diags,
-      runtimeFences: this.runtimeFences,
+      runtimeFences: this.runtimeFences.all(),
       stats: this.stats,
       ...(this.statsByFile.size > 0 ? { statsByFile: this.statsByFile } : {}),
       ...(this.provenanceElided.length > 0 ? { provenanceElided: this.provenanceElided } : {}),

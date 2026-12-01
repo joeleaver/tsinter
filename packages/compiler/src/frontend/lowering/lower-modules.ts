@@ -909,13 +909,13 @@ function deferJsCollectionDiags(L: Lowerer, sf: ts.SourceFile, diagsBefore: numb
     // of stub-builtin touches (a module-level `const s =
     // getHeapStatistics()` whose global's type a stub declares) defers
     // like a JS one — the statement re-fails at init into its fence.
-    if (onlyStubTouches(L, L.diags.slice(diagsBefore))) L.runtimeFences.push(...L.diags.splice(diagsBefore));
+    if (onlyStubTouches(L, L.diags.slice(diagsBefore))) L.runtimeFences.record("collection", ...L.diags.splice(diagsBefore));
     return;
   }
   const captured = L.diags.splice(diagsBefore);
   const ice = captured.filter((d) => d.code === "SC9001");
   if (ice.length > 0) L.diags.push(...ice);
-  L.runtimeFences.push(...captured.filter((d) => d.code !== "SC9001"));
+  L.runtimeFences.record("collection", ...captured.filter((d) => d.code !== "SC9001"));
 }
 
 /** A scalar-literal expression a single-value `module.exports =` can carry

@@ -26,7 +26,10 @@ export interface CoverageInput {
   runtimeFences?: ScrDiagnostic[];
   /** The unreached remainder: bodies nothing on the entry path reaches,
    * lowered in a throwaway analysis pass. Its blockers cannot fail a
-   * build — the report shows them as a secondary, dimmed group. */
+   * build — the report shows them as a secondary, dimmed group. Its
+   * diagnostics also hold the rejections no counted statement answers for
+   * (lowering/fence-accounting.ts); one that is a runtime fence too is the
+   * same object in both lists and shows in the fences' group only. */
   unreached?: { stats: LowerStats; diagnostics: ScrDiagnostic[] };
   /** --dynamic only: every Node builtin the embedded npm graph imports —
    * what the island must provide for this program (unshimmed ones also
@@ -307,7 +310,7 @@ export function renderCoverage(input: CoverageInput, opts: { color?: boolean; so
   // Blockers split by what a flag can fix: sites that RUN under --dynamic
   // (the embedded engine) versus constructs with no lowering at all.
   const blockers = groupBlockers(input.diagnostics);
-  const unreachedBlockers = groupBlockers(unreachedDiags);
+  const unreachedBlockers = groupBlockers(unreachedDiags.filter((d) => !fences.includes(d)));
   const dynamic = blockers.filter((b) => DYNAMIC_CAPABLE.has(b.code));
   const rejected = blockers.filter((b) => !DYNAMIC_CAPABLE.has(b.code));
   const widest = Math.max(...[...blockers, ...unreachedBlockers].map((b) => b.what.length));
