@@ -63,7 +63,7 @@ export interface CcOptions {
    * defines SCR_DYNAMIC, and links the cached libqjs.a. Off = the static
    * default, byte-identical to builds predating the flag. */
   dynamic?: boolean;
-  /** The program contains a regex construct (index.ts detects it on the
+  /** The program contains a regex construct (the driver detects it on the
    * IR): compiles scr_regex.c and links the vendored libregexp — as cached
    * standalone objects in static builds, from the engine archive under
    * --dynamic (one libregexp per binary; its host hooks want the island's
@@ -71,10 +71,10 @@ export interface CcOptions {
    * historical one, so regex-free binaries cannot change by a byte. */
   regex?: boolean;
   /** The program uses one of the copying/typed-array bridge intrinsics
-   * implemented in scr_copying.c (index.ts detects them on the IR).
+   * implemented in scr_copying.c (the driver detects them on the IR).
    * Off keeps that optional TU out of unrelated binaries. */
   copying?: boolean;
-  /** The embedded npm graph references fetch (index.ts detects it on the
+  /** The embedded npm graph references fetch (the driver detects it on the
    * IR): compiles the NATIVE fetch bridge (scr_fetch.c over scr_net +
    * scr_tls + scr_http's client parser + zlib — the socket units join
    * the link implicitly, no libcurl anywhere), which builds for every
@@ -85,27 +85,27 @@ export interface CcOptions {
    * stub on linux cross targets — ensureCurlStub), kept compilable for
    * one release as the flip's reference. */
   fetch?: boolean;
-  /** The embedded npm graph imports node:http or node:https (index.ts
+  /** The embedded npm graph imports node:http or node:https (the driver
    * detects it on the IR): compiles the island's http/https client
    * bridge (scr_net_island.c) and implies the socket units into the
    * link, exactly like fetch. The emitted main calls
    * scr_net_island_install on the same predicate (native-fetch builds
    * also register it from scr_fetch_install). */
   netIsland?: boolean;
-  /** The program uses zlib (index.ts detects zlib.* libCalls on the IR):
+  /** The program uses zlib (the driver detects zlib.* libCalls on the IR):
    * compiles scr_zlib.c — the regex/curl gating precedent, so zlib-free
    * binaries keep their exact link line — and links the vendored zlib
    * Node itself bundles (ensureZlibObjects, per flavor and target; no
    * system libz on any target), so deflate's bytes are Node's. */
   zlib?: boolean;
-  /** The program calls one of Math's twenty transcendentals (index.ts
+  /** The program calls one of Math's twenty transcendentals (the driver
    * detects the math.<fn> libCalls on the IR, moduleUsesIeee754): links
    * the object compiled from V8's ieee754.cc (ensureIeee754Object).
    * --dynamic builds link it whatever the IR says -- scr_island.c points
    * the engine's Math at the same functions. Off = Math-free: the link
    * line is exactly the historical one. */
   ieee754?: boolean;
-  /** The program uses node:assert (index.ts detects assert.* libCalls on
+  /** The program uses node:assert (the driver detects assert.* libCalls on
    * the IR): compiles scr_assert.c — the zlib gating precedent, so
    * assert-free binaries keep their exact size class. scr_regex.c calls
    * the assert throw/inspect helpers (assert.match lives there) and
@@ -113,16 +113,16 @@ export interface CcOptions {
    * lives there), so the regex and symbol switches also pull this
    * file. */
   assert?: boolean;
-  /** The program uses util.inspect/format (index.ts detects insp.*
+  /** The program uses util.inspect/format (the driver detects insp.*
    * libCalls on the IR): compiles scr_inspect.c — the assert gating
    * precedent, so inspect-free binaries keep their exact size class. */
   inspect?: boolean;
-  /** The program dispatches prototype methods on dyn receivers (index.ts
+  /** The program dispatches prototype methods on dyn receivers (the driver
    * detects dynInvoke nodes / dyn.defineProps libCalls on the IR):
    * compiles scr_dyn_invoke.c — the assert gating precedent, so
    * dispatch-free binaries keep their exact size class. */
   dynInvoke?: boolean;
-  /** The program uses the diagnostics_channel surface (index.ts detects
+  /** The program uses the diagnostics_channel surface (the driver detects
    * dc.* libCalls on the IR): compiles scr_dc.c — pure data structure
    * over the checked-dynamic tree (no loop hooks, no install), cross-compiles everywhere.
    * Channel-free binaries keep their exact size class. */

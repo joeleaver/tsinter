@@ -98,7 +98,7 @@ function inTypePosition7(node: ts.Node): boolean {
  * with, shared with the module-TDZ analysis (module-tdz.ts): `inert(e)`
  * holds when evaluating `e` can run no user code; `inertClass(c)` names
  * the first class element whose definition-time evaluation could. */
-function makeInertPredicates7(program: ts.Program): {
+export function makeInertPredicates7(program: ts.Program): {
   inert: (e: ts.Expression) => boolean;
   inertClass: (c: ts.ClassLikeDeclaration) => ts.Node | null;
 } {
@@ -263,7 +263,7 @@ function makeInertPredicates7(program: ts.Program): {
   return { inert, inertClass };
 }
 
-function nonInertTopLevel7(program: ts.Program, sf: ts.SourceFile): ts.Node | null {
+export function nonInertTopLevel7(program: ts.Program, sf: ts.SourceFile): ts.Node | null {
   const { inert, inertClass } = makeInertPredicates7(program);
   for (const stmt of sf.statements) {
     if (

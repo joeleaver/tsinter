@@ -31,7 +31,7 @@ const TS5_ISLANDS = [
 
 const ts5Fence = {
   group: ["typescript5", "typescript5/*"],
-  message: "typescript5 (the 5.9.3 island alias) is only for the parser islands (npm/, cjs-lexer.ts, lower-comptime.ts, ts7/world-check.ts) — everything else is the 7.0.2 world; the worlds never mix",
+  message: "typescript5 (the 5.9.3 island alias) is only for the parser islands (npm/host.ts, npm/module-specifiers.ts, cjs-lexer.ts, lower-comptime.ts, ts7/world-check.ts) — everything else is the 7.0.2 world; the worlds never mix",
 };
 const frontendFence = {
   group: ["**/frontend/*", "**/frontend/**"],

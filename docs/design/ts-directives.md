@@ -23,7 +23,7 @@ both are clean under their own `tsc --noEmit` and failed here only because of a 
      declaration. It is the outermost node starting at the first token after the directive's line.
    - What it does: any TypeScript error whose start lies inside that statement is dropped from the gate.
    - Everything else keeps TypeScript's own one-line reach: `if`, loops, blocks, functions, classes, modules.
-   - Where it lives: `frontend/ts-directives.ts`, used by `program.ts` `errorsOf`.
+   - Where it lives: `frontend/ts-directives.ts`, used by `program/checker-errors.ts` `errorsOf`.
    - Why: where an error lands inside a multi-line statement moved between versions. TypeScript 4.9 reports
      a mismatched `return cond ? a : b` at the `return`. TypeScript 7 reports it at the offending branch, two
      lines down, beyond the directive's single-line reach. Vue's `src/platforms/web/runtime/directives/show.ts`
