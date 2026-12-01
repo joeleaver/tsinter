@@ -1,0 +1,387 @@
+# Narrowed variables whose value may have changed
+
+Status: **design, waiting for Joe.** Nothing here is built. Measured on main `b1d36816`, wasm-native,
+against Node 24.18.1. Paths are under `packages/compiler/src`.
+
+## 1. Summary
+
+TypeScript keeps a narrowing across things that can replace the value:
+
+```ts
+let h: B | null = new D();
+if (h instanceof D) { clr(); console.log(h === null); }   // clr() sets h to null; tsc still says D
+```
+
+Node reads what the variable holds now. tsinter trusts the type. Sometimes it is right anyway (the value
+happens to fit), sometimes it stops, traps, or answers wrongly. P3 unit 1 (`45290f21`) checked every narrowed
+read and kept a list of uses exempt from the check; two reviews found uses the list missed, because the
+narrowed type also reaches **inference, slots and folded tests**, which no list of uses covers.
+
+Recommendation: **find the reads that can be stale, and ask TypeScript again as if those reads were not
+narrowed.**
+
+1. A conservative analysis marks the narrowed reads whose value may have been replaced since the narrowing.
+   Every other read compiles to exactly today's bytes.
+2. Marked reads are given their *declared* type by the checker itself, so the slots, literals, `||`,
+   generics, inferred returns, re-tests and folds that follow are all computed from the declared type.
+3. Where the code cannot compile that way (`h.a`, with `a` only on `D`), the read keeps its narrowing and
+   gets an exact run-time check. TypeScript decides which uses those are; nobody keeps a list.
+
+Simulated over 10,450 generated programs with main's own compiler, step 2 alone turned 2,441 of the 2,783
+named stops and 498 of the 526 traps into Node's answer, and made **no** right answer wrong. 125 right
+programs did not compile that way: they are what step 3 and unit N4 are for. In 1,190 real files only 26
+reads of 105,500 would be marked.
+
+## 2. Measured: main today
+
+Generated programs: 31 kinds of variable × about 90 uses × four places: a local (captured), a module global,
+`this.s`, and a local narrowed by assignment. The writer between the narrowing and the use is a call.
+
+| right | wrong, silently | named stop | trap / SC9001 | refused | crash | tsc rejects |
+|---|---|---|---|---|---|---|
+| 3,563 | **484** | 2,783 | 526 | 2,935 | 36 | 123 |
+
+Most refusals have nothing to do with staleness (`instanceof` on a declared union, class-class unions until
+P3, printing a class that has subclasses). Of the 484 wrong, 322 are a separate bug, #300 (`instanceof` on
+`unknown`), which the `unk/any cls` column shows. The rest are this document's subject, plus #304 and #307.
+
+By kind and use: `r` right, **w** wrong, `s` named stop, `t` trap, `x` refused, `c` compiler crash.
+*sub* = `B` narrowed to subclass `D`, replaced by a class of the same layout, or another; *X|null* = class,
+number, string, array, record; *C|scalar* = class with number, string, array, function; *rec* = record union.
+
+| use | sub same | sub other | sub\|null | X\|null | X\|undef | num\|str | C\|scalar | arr arms | rec same | rec other | lit/bool/enum | unk/any cls | unk/any num |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| inherited/shared member, write, ++ | 11r 5x | 22t 10x | 28x 4c | 45s 11x | 11r 5x | 4s | 28x 4c | 5s | 11r 4**w** 1x | 15s 1x | 4r | 24r 2x 6c | 2r 6**w** |
+| own member | 4**w** | 8t | 6x 2c | 12s | 4r | 4s | 12x 4c | 5s | 4**w** | 4s | 8r | 6r 2c | 6r 2**w** |
+| method, getter | 8**w** | 16t | 12x 4c | 20s | 8r | 4s | 12x 4c | 1s | - | - | 4r | 14r 2c | 2r 6**w** |
+| operators | - | - | - | 16s | 8r | 12s | - | - | - | - | 4r | - | 16r |
+| re-test | 20r | 40t | 40x | 60**w** 48s | 32r | 20s | 48x | 25s | 20r | 20s | 55r | 36**w** 4c | 40r |
+| === null/undefined | 8r | 16t | 4r 12x | 48s | 16r | 8s | 8r 24x | 10s | 8r | 8s | 32r | 16r | 16r |
+| typeof, if, !, &&, or, ??, ?: | 28r 12x | 56t 24x | 14r 66x | 220s 20x | 72r 8x | 36s 4x | 28r 132x | 50s | 36r 4x | 36s 4x | 140r 20x | 80r | 80r |
+| === value, indexOf | 4r 4x | 8t 8x | 2r 14x | 32s 24x | 12r 8x | 8s 4x | 4r 28x | 5s 5x | 4r 4x | 4s 4x | 48r | 16r | 24r |
+| print, JSON, keys, spread, rest, in, destr | 4r 16**w** 31x | 40t 62x | 2r 100x | 163s 71x | 39r 31x | 19s | 2r 202x | 39s 5x | 11r 35**w** 5x | 46s 5x | 76r | 62r 16s 24x | 38r |
+| copy, argument, return | 88r 8x | 24r 152t 16x | 27r 5s 160x | 72r 472s 24x | 176r 8x | 12r 80s 4x | 42r 16s 294x | 14r 100s 6x | 92r 4x | 12r 80s 4x | 344r 16x | 48r 136**w** 8x | 136r 48s 8x |
+| into literal, ?:, or, generic | 87r 12x | 22r 152t 24x | 26r 2s 170x | 66r 528s | 198r | 11r 88s | 50r 1**w** 8s 337x | 14r 110s | 99r | 11r 88s | 396r | 16r 166**w** 16x | 106r 76s 16x |
+
+What it says:
+
+- **B1**: `!== null` re-tests are folded: wrong for every `X | null` (#292).
+- **Same-layout values pass silently.** Overridden method, getter, own field, print, `Object.assign`, rest:
+  wrong for same-layout subclasses. `in` with optional members, object spread, rest, keys, JSON, print:
+  wrong for same-layout records (#301). A keyed read by a narrowed literal is folded (#302).
+- **Another layout traps**, with no name (`illegal cast`): 526.
+- **M1–M3 are where main is right and P3 stopped**: copies, arguments, returns, literals, `||`, `?:`,
+  generics for *sub same*, *C|scalar*, *rec same* and *X|undef*, and the retests of them.
+- For `X | null`, `num|str` and other-layout records main is already a stop for nearly every use, including
+  ones that need nothing from the narrowing (`const c = h`). Those are programs Node runs.
+
+**The writer does not matter.** 2,928 programs with the writer as an `await`, getter, setter, callback,
+argument, loop back edge and `yield`: each gives the call's exact counts (109 right / 29 wrong / 108 stop /
+27 trap). So do a parameter default and a `for…of` iterator. `new` is the same per program; a tagged template
+and an implicit `toString` are refused today. A write in the *same function* through an alias (`o = this;
+o.s = null`) needs no call at all and is equally wrong (#303).
+
+**How common it is** (a prototype of §5.1 with symbol-keyed writers and a name-based call graph):
+
+| code | files | reads | narrowed | after any call | may really be replaced |
+|---|---|---|---|---|---|
+| part of tsinter's compiler | 26 | 22,936 | 1,463 | 789 | 13 |
+| corpus | 884 | 52,479 | 986 | 275 | 2 |
+| braynard-racing | 88 | 14,228 | 70 | 26 | 3 |
+| 3dimenshift-pw | 165 | 14,921 | 79 | 32 | 5 |
+| playweft examples | 27 | 983 | 12 | 5 | 3 |
+| **total** | 1,190 | 105,549 | 2,610 | 1,127 | **26**, in 15 files |
+
+The prototype is not sound (it is not default-deny), so the real count will be higher; the order of magnitude
+is the point. The third-to-last column is what P3 unit 1 would have checked.
+
+Not yet measured: the same programs where the writer could replace the value and does not (two sweeps of 5,378,
+queued on nico).
+
+Simulation of step 2 (the same programs, with the variable's narrowing removed before the use):
+
+| main today | → right | → wrong | → stop | → trap | → refused | → tsc rejects |
+|---|---|---|---|---|---|---|
+| right 3,563 | 3,438 | 0 | 1 | 0 | 38 | 86 |
+| stop 2,783 | 2,441 | 0 | 40 | 0 | 138 | 164 |
+| trap 526 | 498 | 4 (#307) | 0 | 0 | 16 | 8 |
+| wrong 484 | 110 | 327 (322 #300, 4 #307, 1 #304) | 0 | 0 | 32 | 15 |
+| refused 2,935 | 307 | 0 | 0 | 0 | 2,400 | 228 |
+| crash 36 | 5 | 0 | 0 | 0 | 4 still crash | 27 |
+
+The one right → stop is `x!` on a value now `null`: in the overlay the stale read loses its `!` (§5.2).
+`→ tsc rejects` is code that really needs the narrowing: it keeps it, and is checked (§5.3). Of the 86 that
+are right today, 34 read a member through `unknown`/`any` narrowed to a class, 39 use an `undefined` value
+where S119 already gives Node's result, and 13 an `unknown` narrowed to number, whose read is already
+validated. `→ refused` is a gap in the lowering of the *declared* type (§6, N4).
+
+## 3. Where main trusts the narrowing
+
+**Reads.** `maybeNarrow` (`frontend/lowering/lower-exprs.ts:3595`): class to subclass `downcast` (:3646);
+union to arm `unionNarrow` (:3659, :3682, :3694–3702); dynamic scalars `dynCheck` (:3606–3631, already
+validated). Called for locals (:1957–1960), fields (~:3005), elements (~:9096, ~:9223). There are 68 sites in
+that file and about 120 in some 20 files.
+
+**What the check does.** `backend/wasm/emitter.ts:26138`, `unionNarrow`: `ref.test` on the arm's struct, so
+same-layout arms pass; `undefined` passes (S119); anything else is the SC1100 stop (GH #126).
+`emitter.ts:33406–33446`, `downcast`: a bare `ref.cast`: same layout passes, other layout traps. The exact
+class-id test that `instanceof` uses is at :33679; union boxes already carry a tag (`backend/wasm/unions.ts`).
+
+**Folded tests.** `lowerUnitComparison` (lower-exprs.ts:3718; constant ~:3745, `foldKeepingOperand`
+:3785–3816, #292); `lowerLooseNullCompare` (~:3855–3890); union truthiness (:5645–5649); `typeof`
+(:11908–11911, :12053); `instanceof` (:12541, :12590, :12713); `in` (:12837); the literal key of a keyed read
+(`recordKeyTypeLiteralText`, ~:9273, #302). :3765 already carries one exception for a value that can change.
+
+**Calls.** A method is devirtualized by the receiver's *static* class (`lower-calls.ts:10629–10642`), so a
+stale `D` calls `D`'s method on a sibling of `D`.
+
+**Slots and inference.** The large one. About 768 `typeOf(` calls in lowering (chokepoint `lowerer.ts:3945`)
+ask the checker for the type of an *enclosing* expression: the slot of `const c = h`, the element type of
+`[h]`, the type of `h || d`, the `T` of `id(h)`, an inferred return type. By then the narrowing is baked into
+a type that no longer mentions `h`. `coerceToExpected` (about 15 files) then converts to that type.
+
+This is why a check at the consumer cannot be completed by listing consumers: **the consumer's own type is
+already wrong.** Every one of these goes through one facade, `frontend/ts7/checker.ts` (752 lines): all
+`getTypeAtLocation` and symbol queries. Lowering does not read `symbol.declarations` around it.
+
+## 4. Approaches
+
+"Keeps" = every program main answers right stays right. "Fixes" = no silent wrong answer left.
+
+| | keeps | fixes | what stops | run-time cost | inference, bytes | testable without a list |
+|---|---|---|---|---|---|---|
+| A. check every narrowed read, exempt uses listed (P3 unit 1) | no: M1–M3 | no: folds (B1) | ordinary code: `const c = h`, `[h]`, `h === null` | a test on all 2,610 reads, also in hot loops | wrong slots stay; bytes change everywhere | no |
+| B. declared representation; convert at each use | only with every one of ~120 sites right | no: inference is still the checker's, folds need separate work | code needing the old type | a conversion per use, also where nothing changed | a second, hand-written inference; bytes change everywhere | no: sites are the list |
+| C. split the statement per possible arm | yes | yes, for what it covers | nothing | a dispatch per statement | code size multiplies; a `const` inside has one slot per copy | partly |
+| D. check at the write (write refuses to break a live narrowing) | no: stops at the write even if nothing later needs the old type | yes | the *write*, far from the cause: most natural code | every write pays, live narrowings registered at run time | none | yes |
+| E. declared slots for everything (erase classes) | yes | yes | code needing the old type | a cast per member access on `this.x`, in every hot loop | bytes change everywhere | yes |
+| F. refuse stale reads at compile time | no | yes | 100% of it, natural or not | none | none | yes |
+| G. patch the type checker to drop narrowings at calls | yes, except uses needing it | yes | as H | none | fork of tsgo, carried for ever | yes |
+| **H. analysis + ask the checker again + check the residual** | **yes** (§2, gated) | **yes** (gated) | only code that needs the old type, when the value did change | none on fresh reads; §5.5 | fresh: identical bytes | **yes** (§7) |
+
+**Why not the single ideas.**
+
+- *Declared representation alone (B, E).* Right in spirit: the variable is stored by its declared type and
+  narrowing is only a view. But applied to every read it pays everywhere for what 26 reads in 105,500 need,
+  and unless the checker is re-asked, `const c = h` still gets slot `D`. H is this idea, restricted to the
+  reads that need it, and with the checker, not our code, doing the typing.
+- *Invalidation alone.* Knowing that a read is stale says nothing about what to do. "Check" is A again, with
+  the same breakage on fewer reads; "refuse" is F.
+- *Checking at the re-read alone (A, or every re-read validated once after a writer).* It cannot be right for
+  `h === null`, `typeof h`, `[h]`, `h || d`: these need no old type, so *any* stop there is a regression and
+  *any* fold is a wrong answer.
+- *Checking at the write (D).* Attractive for speed, but `state = next` inside a callback would stop in
+  programs whose narrowed code never reads `state` again. Not knowing the future, it must over-stop.
+- *C* is right for small unions and exists for dynamic objects (U2b). It remains a possible optimization of
+  the residual; it cannot be the base because code size multiplies and types flow out of the statement.
+- *G* gives the same typing as H without the rewriting trick. Rejected for the fork of a Go compiler we take
+  as a pinned binary, and because it applies at every call, not only where a writer exists.
+
+## 5. Recommended design
+
+### 5.1 The invalidation analysis
+
+A forward may-analysis over each function body, in evaluation order, with joins for branches, loops (to a
+fixed point), labels, `try`/`catch`/`finally` and `switch`. State: for each reference TypeScript can narrow
+(a root and a path: `x`, `this.s`, `o.a.s`, `a[0]`, `o[k]`), one bit, *may have been replaced since its last
+read or assignment*. Roots and every prefix count: replacing `o` sets `o.a.s`; so does changing `k` for `o[k]`.
+
+- A direct assignment or a read of the reference **clears** its bit. That is sound because a narrowing comes
+  from a read of the reference or an assignment to it: if nothing could have replaced it since, the narrowing
+  is true of the value. Clearing happens when the read is *evaluated*, so `isD(x)` (predicate that writes
+  `x`), `x === f()`, `switch (x) { case f(): }` and `x instanceof C` with a `Symbol.hasInstance` end **set**.
+- **Writers** are keyed by variable symbol, and for members by property *name*, whatever the object: an alias
+  `o.s = v` in the same function sets `this.s` (#303). Element and dynamic writes, `Object.assign`,
+  `delete`, array mutators and anything through `any` set every path whose last step they could be.
+- **Calls** set whatever any reachable function may write. Call graph: whole program, by symbol for direct
+  calls, by method name for methods, every escaping function value for a call through a value; `await`,
+  `yield` and calls into host or library code that may call back set everything an escaped function writes.
+- **Implicit calls** are calls: getters, setters, iterators (including `return()`), `toString`, `valueOf`,
+  `Symbol.toPrimitive`, `Symbol.hasInstance`, `toJSON`, default parameters, tagged templates, `new`, field
+  initializers, static blocks, `using`.
+- **Default deny**: the pass lists node kinds it *understands*; any other kind sets every bit. A new syntax or
+  a forgotten one costs a check, never a wrong answer. The same for a symbol it cannot resolve.
+
+Three references are stale at **every** read, because a read proves nothing about the next one: an
+accessor (its getter may return something else each time, also right after an assignment through a setter);
+a reference narrowed through an aliased condition (`const ok = o.s !== null; … if (ok) o.s`, which TypeScript
+allows on `readonly` members, when anything writes that member name outside its constructor); and a reference
+whose root is dynamic and could be a `Proxy`.
+
+M4 falls out: a `var` or a forward-captured `const` is a captured variable like any other, its writers are
+its initializer and assignments, and *not yet initialized* is not staleness (the TDZ check is separate).
+TypeScript already drops narrowings inside a closure for variables assigned after it, and member chains.
+
+### 5.2 Asking the checker again
+
+Nothing more happens for a program with no stale read, which is nearly all of them. Otherwise a second,
+in-memory version of each affected file is made where each stale narrowed read `x` is written
+
+```ts
+((x = x as any), x)
+```
+
+and type-checked. It is never compiled. Assigning `any` is the operation by which TypeScript itself forgets a
+narrowing: the read has its declared type, what follows is not narrowed, and a later `instanceof`, `=== null`,
+discriminant test or `switch` narrows again. Probed on tsgo for locals, parameters, `var`, loops, `this.s`,
+`o.x`, `a?.b.c`, `a[0]`, tuples, `o[k]`, `unknown`, `any`, literals and booleans
+(`overlay-probe/t.ts`); a read-only target gives error 2540 inside the inserted text, which is ignored.
+
+Lowering still walks the **original** tree. `CheckerFacade` translates a node to its counterpart (same shape,
+shifted positions) and answers from the second program only, so no type is ever mixed between the two, and
+positions, stack traces, `fn.toString()` and names are the original's. `x!` on a stale read loses its `!`
+in the overlay; shorthand `{ x }` becomes `{ x: … }`; JS files use `/** @type {any} */(x)`; a compound
+assignment's target (`x += 1`) is not rewritten, and is residual.
+
+**What then needs the narrowing.** If the overlay has an error the original did not (outside the inserted
+text), or lowering refuses or fences something it did not before, the stale read behind it is **put back** to
+its narrowed form: the read in the failing expression; else the initializer of the binding that expression
+names; else every stale read of that variable in the function; else of the program. Repeat. Each round puts at
+least one read back, so it ends; if everything is put back, the result is main's typing with checks.
+**Soundness never depends on this step**: whatever is put back is checked. A bad choice of what to put back
+costs a stop, and the generator's gate (§7) finds it.
+
+Errors that mean only "fewer paths are impossible now" (2366, 7027, 7030) are ignored.
+
+Probed hazards, and what is done:
+
+- The inserted assignment counts as an assignment, so a *closure* in the same function that kept a narrowing
+  can lose it (`overlay-probe/t2.ts`: error 18047 at `x.a` in an arrow, caused by an insertion after it).
+  Wider is sound. A new error at a read that was *not* rewritten puts back that variable's reads.
+- A `let` with no type (`let e; e = 1`) becomes `any` instead of `number` (t2.ts). Such variables are never
+  rewritten: their type *is* their assignments. Stale reads of them are checked.
+- Order of checker queries affects type ids. The overlay is checked in one fixed order, and only its program
+  is asked, so builds stay deterministic (#223).
+
+### 5.3 The checked residual
+
+A stale read that keeps its narrowing carries `checked: true` on its `unionNarrow` or `downcast`. It is the
+only place a run-time check is added:
+
+- exact: the tag for a union, the class id for a class. Not the layout;
+- `null`/`undefined` where a member is read: Node's own `TypeError: Cannot read properties of null (reading
+  'a')` (`assertedRecvGuardFor` exists), catchable as in Node; `undefined` elsewhere keeps S119;
+- a **member access asks only for what the member needs**: the class declaring it, or the arms that have it at
+  the same type. So `x.n`, inherited from `B`, is right whichever subclass `x` became;
+- a method call through a checked receiver dispatches virtually from the declaring class, not `D` (fixes the
+  overridden-method answers);
+- no test of a checked value is folded by the narrowed type;
+- anything else is the named S122 stop, saying the variable, the type the code assumed and the line.
+
+After a check the value has been proved, so later reads are fresh until the next writer: `this.s.a` twice in
+a loop body is one check.
+
+### 5.4 The reviews' findings
+
+| finding | under this design |
+|---|---|
+| **B1**, #292 | `h` is stale after `clr()`; the second program types it `B \| null`; nothing to fold |
+| **M1** `B \| number/string/null/array/function` then `typeof`, `if`, `!`, `===`, passing on | typed as declared; ordinary union operations, 0 stops |
+| **M2** unions of arrays | the same; the copy/literal/pass-on uses have the declared slot |
+| **M3** `\|\|`, `&&`, `??`, `?:`, literals, inferred returns, type arguments | all inferred by TypeScript from the declared type: no list to complete. Gaps that lowering refuses are N4's |
+| **M4** `var`, forward-captured `const` | §5.1 |
+| **M5** SEMANTICS.md | S122's text (~10637–10653) says a wrong arm comes only from lying dynamic values; that is false today (a call does it). N0 corrects it *before* anything else lands; N3 rewrites it to §5.3 |
+| wrong on main: overrides, getters, spread, `in`, rest, JSON, keys | typed as declared, or checked exactly |
+| class unions (`p3-split`): `let x: A \| B = new A(); sw(); [x]` right by luck, `x.a` wrong | the two reads are the same IR node, so no emitter check can tell them apart. Here `[x]` is retyped and `x.a` checked |
+
+### 5.5 Cost
+
+**Run time.** Fresh reads: none, byte-identical. Stale and retyped: the declared representation, which a
+union already has (a tag test where code re-tests), and no more stops. Stale and checked: a union's check
+exists today (`ref.test` becomes a tag compare); a class's `ref.cast` gains a class-id compare, a load and a
+range test. For the hot loop of a game script, `this.x` of a declared class is not narrowed and costs
+nothing; `while (this.target) { this.step(); this.target.hp -= 1; }` with a `step()` that writes `target`
+gets one check per iteration. If nothing writes `target`, nothing.
+
+**Build time.** The analysis is linear in the source. A program with a stale read is type-checked again, once
+per round; rounds re-check only edited files' semantics but tsgo rebuilds the program. Expect the check time
+(the cheap part of a build) to double for those programs. The numbers are N3's to report.
+
+## 6. Units
+
+Each is one agent's work, reviewed alone, landing in this order.
+
+| unit | what | proof |
+|---|---|---|
+| **N0** | generator, runner and main's results as a checked-in table; S122's text made true (M5). No product change | the table reproduces from a clean checkout |
+| **N1** | the analysis in its own module; an **assert mode** that checks every narrowed read it calls fresh. Behaviour unchanged with the mode off | in assert mode over corpus and generator with every writer kind, no check fires; bytes identical when off |
+| **N2** | checked `unionNarrow`/`downcast`: exact test, member-directed check, virtual dispatch, no folds, Node's TypeError, named stop. Reached only by tests and the assert mode until N3 | per-node pins, both lanes; a break of each property turns a pin red |
+| **N3** | the overlay and the facade's translation, behind an internal flag; put-back by checker errors | unit pins for the node translation (every node kind); bytes identical on programs with no stale read; generator under the flag: nothing right becomes wrong or trap |
+| **N4** | put-back by lowering refusals, and the lowering gaps (below) | generator under the flag: right → anything else is **0** |
+| **N5** | on by default; S122 and S115 entries; docs; corpus programs for #292, #301, #302, #303 and the review's B1, M1–M4 programs | all gates of §7; census unchanged; hot-loop benchmark unchanged |
+
+If N4 is too large for one agent it splits into N4a (put-back) and N4b (gaps), with no shared files. The gaps
+are 38 right programs: `&&`/`||` of a union outside a condition, compound write and `++` and destructuring
+on a record union's shared member, JSON of `number | undefined`. They are ordinary missing lowerings that
+written-out unions hit as well.
+
+N2 must not be reachable before N3: on its own it is P3 unit 1 again.
+
+**Order against other work.**
+
+- *Class unions* (`p3-split`) **first**, alone, as decided. They need nothing from here; if they keep main's
+  layout-lucky reads, N2 replaces the test by the mark. Until N5, `x.a` on a replaced class union is whatever
+  that unit decides, and its S122 note should say so.
+- *#223 U1* **before N3**: both touch how the checker's program is made. U2 and U3 can come after, but their
+  canonical type text must be computed on the overlay's answers; N3 pins a build with a stale read in their
+  determinism sweep. N0–N2 do not wait.
+- *#214*: independent, any order.
+- *P4–P6*: N0–N5 before P4 if silent wrong answers come first; nothing technical forces it. **P6 (hot
+  reload)** must count the second check in its rebuild time, and must treat the overlay as derived state: an
+  edit in one file can make a read in another stale (a new writer), so P6's unchanged-file shortcut has to
+  key on the analysis' result, not only on the file's text.
+- *#300, #304, #307, #305, #306* are separate bugs, fixed separately. **#307 must land
+  before N5**: four programs (object rest of a base-typed class) trap today and would become silent wrong
+  answers through it. #300 should, so the `unknown` columns measure this design and not that bug.
+
+## 7. Testing by generation
+
+1. **Cross product**: kinds × places × writers × uses, Node as the oracle. Gate: right → anything else is 0;
+   wrong = 0 except the named separate bugs; trap = 0; a stop only where put-back was needed.
+2. **Uses generated from the syntax tree**: every (parent node kind, child slot) where TypeScript allows an
+   expression, taken from the parser's own node tables. A slot with no generated program fails the test. New
+   syntax shows up as a failure rather than as a missing use. The hand-written uses stay as named pins.
+3. **Writers the same way**: every node kind that can run code must appear as a writer, or be on the
+   analysis' understood-and-harmless list.
+4. **Assert mode** (N1) over the corpus, the generator and the top-10 repositories' workloads: a fired check
+   is a hole in the analysis, found without anyone having thought of the case.
+5. **No-replacement sweep**: the same programs, where the writer *could* replace the value and does not.
+   Everything right on main must be right. This is what natural code does nearly always.
+6. **Random programs** with nested control flow, several references, aliases and exceptions, against Node.
+7. **Byte equality** over the corpus for every program with no stale read.
+8. **Put-back audit**: the list of residual reads per generated program is checked in. A change that moves a
+   read from retyped to checked shows up in review.
+
+## 8. Decisions for Joe
+
+1. **The code needs the old type and the value has changed** (`if (h instanceof D) { swap(); h.a }`, `h` is
+   now another class without `a`). Node gives `undefined`. *Options*: stop by name at that line, or make the
+   read dynamic and give `undefined`. **Recommend: stop by name**, as S122 does for a lying cast, with
+   Node's own catchable TypeError when the value is now `null` or `undefined`. It is a program bug in
+   practice, and the stop names it. (Code that only passes `h` on, compares it or re-tests it is right.)
+2. **Is it acceptable that a right program may ever become a stop?** A few programs are right today only
+   because two classes have the same layout. **Recommend: no exceptions**: the gate is zero, paid for by
+   the member-directed check and N4.
+3. **Builds of affected programs type-check twice.** 15 of 1,190 measured files. Everyone else pays the
+   analysis only. **Recommend: yes.** The alternative is hand-written inference in our compiler.
+4. **Writes we cannot see precisely** (through `any`, computed keys, host callbacks) count as writing
+   everything they could reach. Programs that use them get some extra checks, never wrong answers.
+   **Recommend: yes.**
+5. **Close the 38 lowering gaps as part of this** (N4) rather than leave them refused. Without it, 38
+   generated shapes that run today would be refused or need a check. **Recommend: yes.**
+6. **When.** After class unions and #223 U1, before P4: silent wrong answers before new features, and P6 can
+   then be designed knowing about the second check. **Recommend: that order**; N0–N2 can start now.
+7. **Tell the author?** A build note, off by default, listing the reads that carry a check ("`h` may have been
+   replaced by `swap()` on line 12"). Useful for game scripts in hot loops. **Recommend: yes, under the
+   existing coverage report, not as a warning.**
+
+## 9. Evidence
+
+In the session notes, `narrowing-design/`: `gen.py` (programs), `run.mts` (runner), `tab.py`, `cmp.py`,
+`matrix.py` (tables), `freq.mts` (real-code count), `overlay-probe/`, all program files and outputs, and
+`issues.txt`. Filed while measuring: #300, #301, #302, #303, #304, #305, #306, #307. N0 moves the generator
+and runner into the repository.
+
+Not proved: the analysis of §5.1 exists only as the unsound counting prototype; node translation is designed,
+not built; the put-back loop is simulated only as "everything reset" (§2), so the number of stops that remain
+after it is an estimate: at most the `→ tsc rejects` and `→ refused` columns.
