@@ -28,6 +28,7 @@
  * class (subclasses included) unwraps; anything else stops by name. */
 import type { Lowerer } from "./lowerer.js";
 import * as ts from "../ts7/adapter.js";
+import { viewReceiver } from "./view-receiver.js";
 import { isUndefExpr } from "./lower-exprs.js";
 import { emitterRooted } from "./lower-emitter.js";
 import { EMITTER_API_MEMBERS, findGenericMethodOn, type ClassInfo } from "./lower-classes.js";
@@ -69,7 +70,7 @@ export function classViewOf(L: Lowerer, e: IrExpr, loc: SrcLoc): IrExpr {
 
 /** The dynamic value `v` leaving into the class slot `t` (exactly the
  * instance a view of it holds, subclasses included). */
-export function classUnview(L: Lowerer, v: IrExpr, t: IrType & { kind: "object" }, loc: SrcLoc): IrExpr {
+export function classUnview(L: Lowerer, v: IrExpr, t: IrType & { kind: "object" }, loc: SrcLoc): IrExpr & { kind: "jsUnview" } {
   const name = t.className.replace(/^%m\d+\./, "").replace(/^%/, "");
   return { kind: "jsUnview", value: v, typeKey: typeKey(t), what: `a '${name}' slot (it holds only '${name}' instances)`, classTest: true, type: t, loc };
 }
@@ -601,14 +602,15 @@ function boundMethodFn(L: Lowerer, factory: string, info: ClassInfo, name: strin
       // GH #191's error views keep the captured instance: their dynamic
       // value is the error encoding, never a class view, and a method
       // read as a value stops by name before any call (errv `kind` 5).
-      const t = x().type as IrType & { kind: "object" };
-      const label = t.className.replace(/^%m\d+\./, "").replace(/^%/, "");
+      const viewT = x().type as IrType & { kind: "object" };
+      const { type: t, within } = receiverFromThis && found !== null ? viewReceiver(L, info, name) : { type: viewT, within: undefined };
+      const label = viewT.className.replace(/^%m\d+\./, "").replace(/^%/, "");
       const th = (): IrExpr => ({ kind: "varRef", localId: "th.0", type: JSVAL, loc });
       if (!receiverFromThis) body.push({ kind: "varDecl", localId: "r.0", init: x(), loc });
       else body.push({ kind: "varDecl", localId: "th.0", init: { kind: "jsMarshal", value: { kind: "libCall", fn: "dyn.this", args: [], type: DYN, loc }, type: JSVAL, loc } as IrExpr, loc });
       if (receiverFromThis) body.push({
         kind: "if",
-        cond: { kind: "unary", op: "!", operand: { kind: "jsViewOfClass", value: th(), className: t.className, type: BOOL, loc }, type: BOOL, loc },
+        cond: { kind: "unary", op: "!", operand: { kind: "jsViewOfClass", value: th(), className: t.className, ...(within !== undefined ? { within } : {}), type: BOOL, loc }, type: BOOL, loc },
         then: [
           fence(`calling the method '${name}' of a '${label}' instance shared with dynamic code with a 'this' that is no '${label}' instance (a method read off the instance and called detached, or through .call/.apply with another value) is not supported yet (SEMANTICS.md S115)`, loc),
           { kind: "return", value: undef(loc), loc },
@@ -616,7 +618,7 @@ function boundMethodFn(L: Lowerer, factory: string, info: ClassInfo, name: strin
         else_: null,
         loc,
       });
-      if (receiverFromThis) body.push({ kind: "varDecl", localId: "r.0", init: classUnview(L, th(), t, loc), loc });
+      if (receiverFromThis) body.push({ kind: "varDecl", localId: "r.0", init: { ...classUnview(L, th(), t, loc), ...(within !== undefined ? { within } : {}) }, loc });
       // Through `this`, the call runs THIS factory's method body — the
       // declarer the view's own class looks up (Node's `G.prototype.a`),
       // never a virtual dispatch on the receiver: `g.a.call(h)` with h a

@@ -9830,9 +9830,13 @@ leaving into typed storage follows (d)). So:
   and `o.m === p.m` hold; amended 2026-11-17). It takes its receiver from
   the call's own `this` — the view
   for `o.m(x)`, another instance's view for `o.m.call(other, x)` — and a
-  call whose `this` is no instance of the class (a detached `const f =
-  o.m; f(x)`, where Node runs the method with `this` undefined) stops by
-  name, as does a method with a rest parameter called through it (GH
+  call whose `this` is no instance of the class that declares the method (a
+  detached `const f = o.m; f(x)`, where Node runs the method with `this`
+  undefined) stops by name. The run-time class decides, not the layout
+  (GH #171: a same-layout sibling used to be read as the class); a sibling
+  of its layout still runs a method whose body uses `this` only for fields
+  a common ancestor declares. A method with a rest parameter called through
+  it stops by name too (GH
   #186); (v) printing the view
   (`console.log`, `util.inspect`, an assertion message) ends the program
   by name — `printing a 'C' instance shared with dynamic code is not

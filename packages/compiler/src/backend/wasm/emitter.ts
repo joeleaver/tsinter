@@ -37182,7 +37182,7 @@ class Assembler {
         this.openIfResult(I32);
         if (e.classTest === true) {
           // A class-instance view: its token is the instance.
-          this.emitViewOfClass(d, vt.typeIndex, e.type);
+          this.emitViewOfClass(d, vt.typeIndex, e.within === undefined ? e.type : { kind: "object", className: e.within });
         } else {
           this.dyn.viewField(code, (c) => c.localGet(d), VIEW_SIG);
           code.i32Const(this.viewSigId(e.typeKey));
@@ -37246,7 +37246,7 @@ class Assembler {
         code.localSet(d);
         this.dyn.isView(code, (c) => c.localGet(d));
         this.openIfResult(I32);
-        this.emitViewOfClass(d, vt.typeIndex, { kind: "object", className: e.className });
+        this.emitViewOfClass(d, vt.typeIndex, { kind: "object", className: e.within ?? e.className });
         code.else_();
         code.i32Const(0);
         this.close();

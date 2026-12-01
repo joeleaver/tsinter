@@ -200,6 +200,34 @@ const d: any = new D();
 console.log(x.a.call(d), x.a.call(x), x.run(), d.a.call(x));`,
   },
   {
+    id: "CV-CALL-06 an inherited method runs on any instance of the class that declares it",
+    src: `class B { n = "B"; a(): string { return "B.a/" + this.b(); } b(): string { return this.n; } }
+class C extends B { n = "C"; x = 1; b(): string { return "C.b"; } }
+class D extends B { n = "D"; y = ["y"]; b(): string { return "D.b/" + this.y[0]; } }
+const x: any = new C(); const d: any = new D();
+console.log(x.a.call(d), x.a.call(x), d.a.call(x));`,
+  },
+  {
+    id: "CV-CALL-07 a method over an own field, called with a same-layout sibling, stops by name (Node reads undefined)",
+    src: `abstract class B { n = "B"; abstract a(): string; }
+class C extends B { x = "cx"; a(): string { return "C.a/" + this.x; } }
+class D extends B { y = "dy"; a(): string { return "D.a/" + this.y; } }
+const x: any = new C(); const d: any = new D();
+console.log(x.a.call(x));
+console.log(x.a.call(d));`,
+    fence: { text: /with a 'this' that is no 'C' instance/, stdout: "C.a/cx\n" },
+  },
+  {
+    id: "CV-CALL-08 a method that calls another, called with a same-layout sibling, stops by name (Node calls the sibling's)",
+    src: `abstract class B { n = "B"; abstract a(): string; abstract b(): string; }
+class C extends B { a(): string { return "C.a/" + this.b(); } b(): string { return "C.b"; } }
+class D extends B { a(): string { return "D.a"; } b(): string { return "D.b"; } }
+const x: any = new C(); const d: any = new D();
+console.log(x.a.call(x));
+console.log(x.a.call(d));`,
+    fence: { text: /with a 'this' that is no 'C' instance/, stdout: "C.a/C.b\n" },
+  },
+  {
     id: "CV-CALL-03 a method read off a view and called detached stops by name (Node runs it with this undefined; GH #186)",
     src: `class G {
   n = 3;

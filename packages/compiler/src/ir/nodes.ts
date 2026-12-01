@@ -5978,11 +5978,16 @@ export type IrExpr =
       /** A CLASS slot (type is object:C): the view's token must be an
        * instance of C or a subclass (a class-instance view, class-views.ts),
        * not a view of exactly typeKey. */
-      classTest?: true }
+      classTest?: true;
+      /** With classTest: as jsViewOfClass's. */
+      within?: string }
   /** Is the dynamic value a class-instance VIEW whose instance is a
    * `className` (subclasses included)? `type` is bool; never throws. The
    * dynamic side of `v instanceof C` for a program class C (class-views.ts). */
-  | { kind: "jsViewOfClass"; value: IrExpr; className: string; type: IrType; loc: SrcLoc }
+  | { kind: "jsViewOfClass"; value: IrExpr; className: string;
+      /** An ancestor of `className` whose instances of other classes pass
+       * too, where their layout extends `className`'s (view-receiver.ts). */
+      within?: string; type: IrType; loc: SrcLoc }
   /** Unit U2b (docs/design/dynamic-values.md §4.3 step 2): does the island
    * value `value` fit the typed composite `target` EXACTLY — every record
    * holding exactly its type's keys, in the order the typed record lists
