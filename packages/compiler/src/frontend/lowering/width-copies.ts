@@ -63,10 +63,13 @@
  *                         asking dyn-alias-classes.ts (the unification),
  *                         dyn-copy-fresh.ts (ownership) and
  *                         dyn-copy-written.ts (writes and lifetimes).
+ *   class-rest.ts         GH #307's judgement of the object rests over a
+ *                         class instance a subclass may widen.
  *
  * width-copy-tables.ts holds the fixed helper and node-kind tables. */
 import type { IrFunction } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
+import { hasWidenedRest, judgeClassRests } from "./class-rest.js";
 import { judgeDynSites } from "./judge-dyn-sites.js";
 import { judgeWidthSites } from "./judge-width-sites.js";
 import { collectUses } from "./width-collect.js";
@@ -81,7 +84,8 @@ export { isCopyHelper } from "./width-copy-tables.js";
 export function widthCopyPass(L: Lowerer, functions: IrFunction[]): void {
   const byName = new Map<string, IrFunction>();
   for (const f of functions) byName.set(f.name, f);
-  if (![...byName.keys()].some(isCopyHelper) && !functions.some((f) => hasDynCrossing(f.body))) return;
+  if (![...byName.keys()].some(isCopyHelper) && !functions.some((f) => hasDynCrossing(f.body)) &&
+    !hasWidenedRest(L, functions)) return;
 
   const cx = newWidthCx(L, functions, byName);
   collectUses(cx);
@@ -91,4 +95,5 @@ export function widthCopyPass(L: Lowerer, functions: IrFunction[]): void {
   collectValueFns(cx);
   judgeWidthSites(cx);
   judgeDynSites(cx);
+  judgeClassRests(cx);
 }

@@ -1,0 +1,91 @@
+/* A row of a GH #171 suite: one program that, on a WasmGC lane, equals Node
+ * (spawned at test time), stops at the named fence after printing Node's
+ * prefix, or refuses the build. */
+import { execFile, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { afterAll, expect } from "vitest";
+import { compile } from "../src/index.js";
+import { runWasm, runWasmToTrap } from "./wasm-host.js";
+
+const run = promisify(execFile);
+const scratch = mkdtempSync(join(tmpdir(), "tsinter-rows-"));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+interface Out {
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+}
+
+export interface Row {
+  id: string;
+  /** The entry's source (written as main.ts unless `entry` names another). */
+  src: string;
+  entry?: string;
+  /** Ends at a run-time fence whose message matches, after printing
+   * exactly `stdout` (a prefix of Node's). */
+  fence?: { text: RegExp; stdout: string };
+  /** The build stops with a diagnostic matching this. */
+  refuses?: RegExp;
+}
+
+function write(row: Row, backend: string): string {
+  const dir = join(scratch, `${row.id.split(" ")[0]}-${backend}`);
+  mkdirSync(dir, { recursive: true });
+  const entry = join(dir, row.entry ?? "main.ts");
+  writeFileSync(entry, row.src + "\n");
+  return entry;
+}
+
+function nodeRun(file: string): Out {
+  const r = spawnSync(process.execPath, ["--experimental-transform-types", "--disable-warning=ExperimentalWarning", file], { encoding: "utf8", input: "" });
+  return { stdout: r.stdout, stderr: r.stderr, exitCode: r.status ?? -1 };
+}
+
+async function nativeRun(path: string): Promise<Out> {
+  try {
+    const p = run(path, [], { encoding: "utf8" });
+    p.child.stdin?.end();
+    const r = await p;
+    return { stdout: r.stdout, stderr: r.stderr, exitCode: 0 };
+  } catch (e) {
+    const err = e as { stdout: string; stderr: string; code: number };
+    return { stdout: err.stdout, stderr: err.stderr, exitCode: err.code };
+  }
+}
+
+export async function check(row: Row, backend: "wasm" | "wasm-native"): Promise<void> {
+  const entry = write(row, backend);
+  const dir = join(entry, "..");
+  const res = await compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend });
+  if (row.refuses !== undefined) {
+    expect(res.ok).toBe(false);
+    expect(res.ok ? "" : res.diagnostics.map((d) => d.code).join(" ")).toMatch(row.refuses);
+    return;
+  }
+  if (!res.ok) throw new Error(`${row.id} refused on ${backend}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
+  const node = nodeRun(entry);
+  expect(node.exitCode).toBe(0);
+  if (row.fence !== undefined) {
+    const got: Out = backend === "wasm"
+      ? await runWasmToTrap(res.binaryPath!).then((r) => ({ stdout: String(r.stdout), stderr: String(r.stderr), exitCode: 1 }))
+      : await nativeRun(res.binaryPath!);
+    expect(got.exitCode).toBe(1);
+    expect(got.stdout).toBe(row.fence.stdout);
+    expect(node.stdout.startsWith(got.stdout)).toBe(true);
+    expect(got.stderr.split("\n")[0]).toMatch(/^tsinter: unsupported: /);
+    expect(got.stderr.split("\n")[0]).toMatch(row.fence.text);
+    return;
+  }
+  const got: Out = backend === "wasm"
+    ? await runWasm(res.binaryPath!).then(
+        (r) => ({ stdout: String(r.stdout), stderr: String(r.stderr), exitCode: r.exitCode }),
+        // A trap is the tier's exit-1 channel: compare what it printed.
+        () => runWasmToTrap(res.binaryPath!).then((r) => ({ stdout: String(r.stdout), stderr: String(r.stderr), exitCode: 1 })),
+      )
+    : await nativeRun(res.binaryPath!);
+  expect(got, row.id).toEqual(node);
+}

@@ -6,6 +6,9 @@ import { ARG_MUTATOR, BUILDER, closedRecordArms, DYN_IDENTITY, DYN_MUTATING, DYN
 import type { Mode, Site, WidthCx } from "./width-cx.js";
 import { atReturn, binding, bkey, consumedAt, dynUseAt, escape, exposedParts, forwardFrom, hasRef, holderAt, noteDynWrite, noteWrite, ownUseAt, refsOf, rootOf, transparentCallee, typedOwnUseAt, useOf } from "./width-uses.js";
 
+/** The crossings of a value into a dynamic type. */
+const DYN_LIFT = new Set(["dynFrom", "dynFromJsval", "jsMarshal"]);
+
 /** Visits `n`; `mode` says where a VALUE found directly here sits in
  * its nearest kinded parent: a transparent position ("t"), a read-only
  * observer's operand ("r"), or anything else ("w" — an observer that
@@ -27,6 +30,7 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
     }
     return;
   }
+  if (cx.L.classRestNoted) collectRecordRest(cx, r);
   const t = r["type"] as IrType | undefined;
   // A composite VALUE in a non-transparent position escapes.
   if (mode !== "t" && t !== undefined && r["loc"] !== undefined && isComposite(t) && k !== "slotUndef") {
@@ -223,6 +227,9 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
     case "numLit":
       kids = ["tupleOf"];
       break;
+    case "recordLit":
+      if (cx.L.classRests.has(r)) cx.classRests.push({ lit: n as IrExpr & { kind: "recordLit" }, dest: destOf(cx, parent, pkey, r) });
+      break;
     case "arrIntrinsic": {
       const m = r["method"] as string;
       const recv = r["receiver"] as IrExpr;
@@ -259,6 +266,17 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
     visit(cx, r[key], kids.includes(key) ? "t" : rest, r, key);
     cx.stack.pop();
   }
+}
+
+/** GH #307: a record's rest (noteRecordRest) and where it lands. */
+function collectRecordRest(cx: WidthCx, r: Record<string, unknown>): void {
+  const from = cx.L.recordRests.get(r);
+  if (from === undefined) return;
+  // Past its crossings into the binding's dynamic type, inside out.
+  let i = cx.stack.length - 1;
+  while (i > 0 && DYN_LIFT.has(cx.stack[i]![0]["kind"] as string)) i -= 1;
+  const [up, key] = cx.stack[i] ?? [null, ""];
+  cx.recordRests.push({ from, dest: destOf(cx, up, key, r) });
 }
 
 /** Dynamic crossings and dynamic writes at node `r` (S125 (c)). */
