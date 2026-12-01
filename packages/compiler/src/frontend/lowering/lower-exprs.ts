@@ -1351,7 +1351,7 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
             throw err;
           }
           const captured = L.diags.splice(diagsBefore);
-          L.runtimeFences.push(...captured);
+          L.runtimeFences.record("rejected", ...captured);
           const first = captured[0]!;
           const pos = ts.getLineAndCharacterOfPosition(
             L.program.getSourceFile(first.loc.file) ?? expr.getSourceFile(),
@@ -6807,7 +6807,7 @@ function jsLiteralBuildsDynamic(L: Lowerer, lit: ts.ObjectLiteralExpression): bo
           throw err;
         }
         const captured = L.diags.splice(propDiagsBefore);
-        L.runtimeFences.push(...captured);
+        L.runtimeFences.record("rejected", ...captured);
         const first = captured[0]!;
         const pos = ts.getLineAndCharacterOfPosition(
           L.program.getSourceFile(first.loc.file) ?? expr.getSourceFile(),
@@ -6898,7 +6898,8 @@ function jsLiteralBuildsDynamic(L: Lowerer, lit: ts.ObjectLiteralExpression): bo
             throw err;
           }
           const captured = L.diags.splice(convDiagsBefore);
-          L.runtimeFences.push(...captured);
+          L.runtimeFences.discardNode(valueExpr);
+          L.runtimeFences.record("rejected", ...captured);
           const first = captured[0]!;
           const pos = ts.getLineAndCharacterOfPosition(
             L.program.getSourceFile(first.loc.file) ?? expr.getSourceFile(),
@@ -7020,7 +7021,8 @@ function fenceClosureProbe(
       L.diags.push(...captured);
       throw e;
     }
-    L.runtimeFences.push(...captured);
+    if (captured.length > 0) L.runtimeFences.record("rejected", ...captured);
+    else if (L.diagSink === null) L.runtimeFences.recordUnexplained("rejected", inner, "a function body with no static lowering");
     const first = captured[0];
     const loc = locOf(node);
     const params = fieldType.params.map((t, i) => ({ localId: `p.${i}`, name: `p${i}`, type: t }));
@@ -8290,7 +8292,7 @@ function lowerObjectLiteralCore(L: Lowerer, expr: ts.ObjectLiteralExpression): I
         ) {
           throw err;
         }
-        L.runtimeFences.push(...L.diags.splice(propDiagsBefore));
+        L.runtimeFences.record("rejected", ...L.diags.splice(propDiagsBefore));
         droppedNames.add(name);
         continue;
       }
@@ -12208,12 +12210,12 @@ export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
     const fencesBefore = L.runtimeFences.length;
     try {
       const ir = L.lowerExpr(node);
-      lastProbeFences = L.runtimeFences.slice(fencesBefore);
+      lastProbeFences = L.runtimeFences.since(fencesBefore);
       return ir;
     } catch (e) {
       if (e instanceof PoisonError) {
         const diags = sink.splice(before);
-        heldProbes.set(node, { ir: null, diags, fences: L.runtimeFences.slice(fencesBefore), ctx: L.ctx, owner });
+        heldProbes.set(node, { ir: null, diags, fences: L.runtimeFences.since(fencesBefore), ctx: L.ctx, owner });
         return null;
       }
       throw e;
@@ -12231,12 +12233,7 @@ export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
     const h = heldProbes.get(node);
     if (h === undefined || h.owner !== owner) return;
     heldProbes.delete(node);
-    if (h.fences.length > 0) {
-      const drop = new Set(h.fences);
-      const kept = L.runtimeFences.filter((f) => !drop.has(f));
-      L.runtimeFences.length = 0;
-      L.runtimeFences.push(...kept);
-    }
+    if (h.fences.length > 0) L.runtimeFences.remove(h.fences);
   }
 
   /** Lowerer.lowerExpr's first step: a held probe of this node, lowered in

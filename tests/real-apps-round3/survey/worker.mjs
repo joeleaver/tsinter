@@ -7,13 +7,11 @@
 // Two load-time hooks adjust the compiler's dist in memory. The repo is not changed:
 //  1. node:vm is replaced with a stub that throws. `comptime(fn)` is an ambient global that the compiler
 //     evaluates in node:vm during lowering, and surveyed code is never to be executed.
-//  2. analyze() is told to lower as the WasmGC lanes do (undefSlots, hostFetch, sharedDynamic, targetPlatform
-//     host), the options compile() sets for backend wasm/wasm-native. Without sharedDynamic (added 2026-11-11)
-//     the sweep lowered any/unknown in the pre-U1 checked-dynamic world and never saw U1/U2.
-//     Stock analyze() lowers for the C/LLVM lanes, whose refusal set differs from the wasm lanes'.
-//  3. Stratum "repogate" only: checker errors no longer stop analyze() at preflight, so entries that a
+//  2. Stratum "repogate" only: checker errors no longer stop analyze() at preflight, so entries that a
 //     missing dependency or ambient .d.ts stopped still get lowered. Types are degraded there, so
 //     those sites are kept apart (kind G in collate.py) and crashes there are not counted as compiler bugs.
+// analyze() gets backend "wasm": its default lowers for the C/LLVM lanes, whose refusal set differs from
+// the wasm lanes'.
 import { registerHooks } from "node:module";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -26,7 +24,6 @@ const DIST = join(REPO, "packages/compiler/dist/index.js");
 const PAST_GATE = process.argv[2] === "repogate";
 const FENCE_SET = 'new Set(["SC1010", "SC1012", "SC1013", "SC1014", "SC1015"])';
 const VM_STUB = "data:text/javascript,const no=()=>{throw new Error('survey: compile-time evaluation disabled')};export default{Script:no,createContext:no,runInContext:no,runInNewContext:no,runInThisContext:no,compileFunction:no,isContext:no};";
-const ANALYZE_LOWER = "coverage: true,\n            targetPlatform: buildTargetPlatform(),";
 registerHooks({
   resolve(spec, ctx, next) {
     if ((spec === "node:vm" || spec === "vm") && ctx.parentURL?.includes("/packages/compiler/dist/")) return { url: VM_STUB, shortCircuit: true };
@@ -34,17 +31,10 @@ registerHooks({
   },
   load(url, ctx, next) {
     const r = next(url, ctx);
-    if (url.endsWith("packages/compiler/dist/index.js")) {
-      const s = String(r.source);
-      if (!s.includes(ANALYZE_LOWER)) throw new Error("analyze() lowering options moved; update the worker hook");
-      let patched = s.replace(ANALYZE_LOWER, 'coverage: true, hostFetch: true, undefSlots: true, sharedDynamic: true, targetPlatform: "host",');
-      if (PAST_GATE) {
-        if (!patched.includes(FENCE_SET)) throw new Error("analyze() preflight gate moved; update the worker hook");
-        patched = patched.replace(FENCE_SET, 'new Set(["SC1010", "SC1012", "SC1013", "SC1014", "SC1015", "SC0001", "SC0002"])');
-      }
-      return { ...r, source: patched };
-    }
-    return r;
+    if (!PAST_GATE || !url.endsWith("packages/compiler/dist/index.js")) return r;
+    const s = String(r.source);
+    if (!s.includes(FENCE_SET)) throw new Error("analyze() preflight gate moved; update the worker hook");
+    return { ...r, source: s.replace(FENCE_SET, 'new Set(["SC1010", "SC1012", "SC1013", "SC1014", "SC1015", "SC0001", "SC0002"])') };
   },
 });
 
@@ -137,12 +127,14 @@ function analyzeEntry(e) {
   if (e.text !== undefined) writeFileSync(e.wrapper, e.text);
   const npmStatic = e.npmStatic?.length ? e.npmStatic : undefined;
   try {
-    const { coverage: c } = analyze(e.wrapper, npmStatic ? { npmStatic } : {});
+    const { coverage: c } = analyze(e.wrapper, { backend: "wasm", ...(npmStatic ? { npmStatic } : {}) });
     r.preflightFailed = !!c.preflightFailed;
     r.stats = c.stats;
     r.unreachedStats = c.unreached?.stats;
     r.npm = c.npmStatic?.filter((s) => s.status !== "static").map((s) => ({ p: s.package, st: s.status, d: String(s.detail ?? "").slice(0, 300) }));
-    const lists = [["D", c.diagnostics ?? []], ["F", c.runtimeFences ?? []], ["U", c.unreached?.diagnostics ?? []]];
+    // A rejection that is a runtime fence can be in the unreached list too (the same object): one site, its F.
+    const fences = new Set(c.runtimeFences ?? []);
+    const lists = [["D", c.diagnostics ?? []], ["F", [...fences]], ["U", (c.unreached?.diagnostics ?? []).filter((d) => !fences.has(d))]];
     r.sites = [];
     for (const [kind, list] of lists) for (const d of list) if (r.sites.length < SITE_CAP) r.sites.push(site(kind, d));
     r.sitesTotal = lists.reduce((a, [, l]) => a + l.length, 0);

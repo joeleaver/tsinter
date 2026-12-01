@@ -26,8 +26,12 @@ export interface CoverageInput {
   runtimeFences?: ScrDiagnostic[];
   /** The unreached remainder: bodies nothing on the entry path reaches,
    * lowered in a throwaway analysis pass. Its blockers cannot fail a
-   * build — the report shows them as a secondary, dimmed group. */
-  unreached?: { stats: LowerStats; diagnostics: ScrDiagnostic[] };
+   * build — the report shows them as a secondary, dimmed group. Its
+   * diagnostics also hold, and `uncounted` lists, the rejections no counted
+   * statement answers for (lowering/fence-accounting.ts), in reached code
+   * or not. One that is a runtime fence too is the same object in both
+   * lists and shows in the fences' group only; the others have their own. */
+  unreached?: { stats: LowerStats; diagnostics: ScrDiagnostic[]; uncounted?: ScrDiagnostic[] };
   /** --dynamic only: every Node builtin the embedded npm graph imports —
    * what the island must provide for this program (unshimmed ones also
    * appear as SC2030 blockers, EXCEPT lazily-reached ones, which embed
@@ -307,10 +311,12 @@ export function renderCoverage(input: CoverageInput, opts: { color?: boolean; so
   // Blockers split by what a flag can fix: sites that RUN under --dynamic
   // (the embedded engine) versus constructs with no lowering at all.
   const blockers = groupBlockers(input.diagnostics);
-  const unreachedBlockers = groupBlockers(unreachedDiags);
+  const uncounted = un?.uncounted ?? [];
+  const uncountedBlockers = groupBlockers(uncounted.filter((d) => !fences.includes(d)));
+  const unreachedBlockers = groupBlockers(unreachedDiags.filter((d) => !uncounted.includes(d)));
   const dynamic = blockers.filter((b) => DYNAMIC_CAPABLE.has(b.code));
   const rejected = blockers.filter((b) => !DYNAMIC_CAPABLE.has(b.code));
-  const widest = Math.max(...[...blockers, ...unreachedBlockers].map((b) => b.what.length));
+  const widest = Math.max(...[...blockers, ...unreachedBlockers, ...uncountedBlockers].map((b) => b.what.length));
   const renderGroup = (group: Blocker[], dim = false) => {
     for (const b of group) {
       const what = b.what.padEnd(widest);
@@ -337,6 +343,12 @@ export function renderCoverage(input: CoverageInput, opts: { color?: boolean; so
     if (rejected.length > 0) out.push("");
     out.push(`  ${c(DIM, "in unreached code")}   ${c(DIM, "(never lowered — cannot fail a build)")}`);
     renderGroup(unreachedBlockers, true);
+  }
+  // Ledger entries: each stops the run where it is reached, if ever.
+  if (uncountedBlockers.length > 0) {
+    if (rejected.length > 0 || unreachedBlockers.length > 0) out.push("");
+    out.push(`  ${c(DIM, "in no failed statement")}   ${c(DIM, "(counted nowhere above — cannot fail a build)")}`);
+    renderGroup(uncountedBlockers, true);
   }
   return out.join("\n");
 }

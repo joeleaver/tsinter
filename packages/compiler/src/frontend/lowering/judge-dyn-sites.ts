@@ -376,7 +376,7 @@ export function judgeDynSites(base: WidthCx): void {
       const sf = cx.L.program.getSourceFile(s.loc.file);
       const line = sf !== undefined ? `:${ts.getLineAndCharacterOfPosition(sf, s.loc.start).line + 1}` : "";
       Object.assign(node, fencedValue(cx.L, orig as unknown as IrExpr, diag.code, `${diag.message} [${diag.code} at ${s.loc.file}${line}]`, s.loc));
-      if (!reportedDyn.has(at)) cx.L.runtimeFences.push(diag);
+      if (!reportedDyn.has(at)) cx.L.runtimeFences.record("pass", diag);
       reportedDyn.add(at);
       continue;
     }

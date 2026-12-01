@@ -150,10 +150,8 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
             continue;
           }
         }
-        if (!L.suppressStats) {
-          L.stats.statementsTotal++;
-          if (sf !== undefined) L.bumpFileStat(sf.fileName, "total");
-        }
+        const counted = L.runtimeFences.begin(stmt, !L.suppressStats);
+        let outcome: "failed" | "island" | "static" = "static";
         const diagsBefore = L.diags.length;
         try {
           const lowered = lowerSpecDecl(L, stmt, stmts, i) ?? L.lowerStmt(stmt);
@@ -175,10 +173,7 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
           // but carries island constructs compiles DYNAMICALLY — its work
           // runs in the embedded engine, and the report says so instead of
           // counting it as static.
-          if (!L.suppressStats && lowered && stmtUsesIsland(lowered)) {
-            L.stats.statementsIsland++;
-            if (sf !== undefined) L.bumpFileStat(sf.fileName, "island");
-          }
+          if (lowered && stmtUsesIsland(lowered)) outcome = "island";
           // A JS statement that lowered CLEAN can still have flushed
           // DEFERRED collection diagnostics (a symbol lookup on an alias
           // resolves through flushDeferred — informational here, not a
@@ -189,7 +184,7 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
             const flushed = L.diags.splice(diagsBefore);
             const ice = flushed.filter((d) => d.code === "SC9001");
             L.diags.push(...ice);
-            L.runtimeFences.push(...flushed.filter((d) => d.code !== "SC9001"));
+            L.runtimeFences.record("collection", ...flushed.filter((d) => d.code !== "SC9001"));
           }
         } catch (e) {
           // A Go panic inside tsgo, surfaced by the sync channel as a
@@ -202,10 +197,7 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
           } else if (!(e instanceof PoisonError)) {
             throw e;
           }
-          if (!L.suppressStats) {
-            L.stats.statementsFailed++;
-            if (sf !== undefined) L.bumpFileStat(sf.fileName, "failed");
-          }
+          outcome = "failed";
           L.noteBlockedBindings(stmt);
           // The runtime-fence conversion (JS sources, direct diagnostics
           // only — a capture wrapper in force means collection owns the
@@ -227,7 +219,8 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
               L.diags.push(...captured); // ICEs stay compile errors
             } else {
               const first = captured[0];
-              L.runtimeFences.push(...captured);
+              if (first !== undefined) L.runtimeFences.record("statement", ...captured);
+              else L.runtimeFences.recordUnexplained("statement", stmt, "a construct with no static lowering");
               // The thrown message carries the fence's own position (the
               // statement's line when the capture was empty) — a run-phase
               // failure must name its blocker as precisely as a compile
@@ -250,6 +243,8 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
               });
             }
           }
+        } finally {
+          L.runtimeFences.finish(counted, outcome);
         }
       }
     } finally {

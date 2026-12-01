@@ -1147,7 +1147,7 @@ export function islandViewPass(L: Lowerer, functions: IrFunction[]): void {
       // class with a `number[]` field must not stop the build.
       if (npmStaticPackageOfPath(loc.file) !== null || /^%cview\.\d+\.set$/.test(curFn)) {
         const diag = s115Diag(loc, exitRefusal(L, node["type"] as IrType));
-        if (!reported.has(key)) L.runtimeFences.push(diag);
+        if (!reported.has(key)) L.runtimeFences.record("pass", diag);
         reported.add(key);
         return fencedValue(L, node as unknown as IrExpr, diag.code, `${diag.message} [${diag.code} at ${loc.file}]`, loc) as unknown as Record<string, unknown>;
       }

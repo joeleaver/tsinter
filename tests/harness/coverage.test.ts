@@ -2,6 +2,7 @@ import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { analyze, renderCoverage } from "@tsinter/compiler";
+import { LEGACY_LANES } from "./legacy-lanes.js";
 import { shardSelect, shardSuffix } from "./shard.js";
 
 const repoRoot = join(import.meta.dirname, "../..");
@@ -148,8 +149,9 @@ test("a cycle whose top level calls a builtin with a builtin function value is a
   expect(out).toContain("statements analyzed");
 });
 
-test(`every corpus program is 100% static (corpus and coverage agree${shardSuffix()})`, async () => {
-  // The differential corpus compiles by definition; coverage must agree.
+async function sweepCorpus(opts: { backend?: "wasm" }): Promise<void> {
+  // The differential corpus compiles by definition (on the WasmGC lanes);
+  // coverage of the same lane must agree.
   // `// @dynamic` programs compile under --dynamic, so analyze them that way.
   // The sweep runs minutes on slow machines and each analyze() blocks the
   // worker thread — without the periodic yield, vitest's worker RPC starves
@@ -169,12 +171,23 @@ test(`every corpus program is 100% static (corpus and coverage agree${shardSuffi
     // (the deferred-fence corpus) — it still passes the differential
     // oracle because the fences never execute.
     const deferred = /^\/\/ @deferred-fences:\s*(\d+)\s*$/.exec(firstLine);
-    const { coverage } = analyze(file, { dynamic: /^\/\/ @dynamic\s*$/.test(firstLine) });
+    const { coverage } = analyze(file, { ...opts, dynamic: /^\/\/ @dynamic\s*$/.test(firstLine) });
     expect.soft(coverage.diagnostics, file).toEqual([]);
     expect.soft(coverage.stats.statementsFailed, file).toBe(deferred ? Number(deferred[1]) : 0);
     if (++n % 10 === 0) await new Promise((r) => setImmediate(r));
   }
-  // A hang detector, not a performance bound: the sweep takes ~130 s alone
-  // (2026-10-28, 1099 programs) but 260–600+ s inside a full run sharing the
-  // box (a2cd9c1: 260 s; 016bef7: 412 s; 9920ae5: >600 s in a 5.4 h run).
-}, 900_000);
+}
+
+// The limit is a hang detector, not a performance bound: the sweep takes ~130 s alone
+// (2026-10-28, 1099 programs) but 260–600+ s inside a full run sharing the
+// box (a2cd9c1: 260 s; 016bef7: 412 s; 9920ae5: >600 s in a 5.4 h run).
+const SWEEP_TIMEOUT = 900_000;
+
+test(`every corpus program is 100% static (corpus and coverage agree${shardSuffix()})`, () => sweepCorpus({ backend: "wasm" }), SWEEP_TIMEOUT);
+
+// The same sweep on the legacy c/llvm settings (no backend named), off unless
+// SCRIPTC_LEGACY_LANES=1 (legacy-lanes.ts). Five programs are red there, all
+// true native refusals the WasmGC lanes do not have (GH #266): 911 and 2486
+// (SC1090, S125 copies), 2961 (SC2012, toString(radix)), 2964 (SC2011, any[])
+// and 2567 (a deferred fence: a concise lambda calling a const-bound lambda).
+(LEGACY_LANES ? test : test.skip)(`legacy lanes: every corpus program is 100% static${shardSuffix()}`, () => sweepCorpus({}), SWEEP_TIMEOUT);

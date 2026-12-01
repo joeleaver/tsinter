@@ -2809,8 +2809,8 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
         continue;
       }
       const f = item.f;
-      L.stats.statementsTotal++;
-      L.bumpFileStat(locOf(f.initializer).file, "total");
+      const counted = L.runtimeFences.begin(f.initializer, true);
+      let outcome: "failed" | "static" = "static";
       try {
         // `this` in a static field initializer names the CLASS (like a
         // static block's), with arrows transparent and this-binding
@@ -2835,8 +2835,9 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
         out.push({ kind: "assign", localId: f.globalId, value, loc: locOf(f.initializer) });
       } catch (e) {
         if (!(e instanceof PoisonError)) throw e;
-        L.stats.statementsFailed++;
-        L.bumpFileStat(locOf(f.initializer).file, "failed");
+        outcome = "failed";
+      } finally {
+        L.runtimeFences.finish(counted, outcome);
       }
     }
     return out;
@@ -4738,8 +4739,8 @@ function classInitsEmptyLiteral(cls: ts.Node, name: string): boolean {
     const thisType: IrType = { kind: "object", className: info.def.name };
     for (const f of info.fieldOrder) {
       if (!f.initializer) continue;
-      L.stats.statementsTotal++;
-      L.bumpFileStat(locOf(f.initializer).file, "total");
+      const counted = L.runtimeFences.begin(f.initializer, true);
+      let outcome: "failed" | "static" = "static";
       try {
         const value = L.lowerExprExpecting(f.initializer, f.type);
         out.push({
@@ -4752,8 +4753,9 @@ function classInitsEmptyLiteral(cls: ts.Node, name: string): boolean {
         });
       } catch (e) {
         if (!(e instanceof PoisonError)) throw e;
-        L.stats.statementsFailed++;
-        L.bumpFileStat(locOf(f.initializer).file, "failed");
+        outcome = "failed";
+      } finally {
+        L.runtimeFences.finish(counted, outcome);
       }
     }
     return out;
@@ -4827,10 +4829,8 @@ function classInitsEmptyLiteral(cls: ts.Node, name: string): boolean {
         out.push(...L.lowerStmts([stmt]));
         continue;
       }
-      if (!L.suppressStats) {
-        L.stats.statementsTotal++;
-        L.bumpFileStat(locOf(stmt).file, "total");
-      }
+      const counted = L.runtimeFences.begin(stmt, !L.suppressStats);
+      let outcome: "failed" | "static" = "static";
       try {
         if (superSeen) L.unsupported("SC1090", stmt, "multiple super() calls");
         superSeen = true;
@@ -4863,10 +4863,9 @@ function classInitsEmptyLiteral(cls: ts.Node, name: string): boolean {
         for (const op of trailing) out.push(L.lowerExprStatement(op));
       } catch (e) {
         if (!(e instanceof PoisonError)) throw e;
-        if (!L.suppressStats) {
-          L.stats.statementsFailed++;
-          L.bumpFileStat(locOf(stmt).file, "failed");
-        }
+        outcome = "failed";
+      } finally {
+        L.runtimeFences.finish(counted, outcome);
       }
     }
     if (!superSeen) {

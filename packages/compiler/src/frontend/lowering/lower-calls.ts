@@ -1617,7 +1617,8 @@ export function genericFnOf(L: Lowerer, ident: ts.Identifier): GenericFnInfo | n
         const captured = L.diags.splice(diagsBefore);
         const ice = captured.filter((d) => d.code === "SC9001");
         if (ice.length > 0) L.diags.push(...ice);
-        L.runtimeFences.push(...captured.filter((d) => d.code !== "SC9001"));
+        if (captured.length > 0) L.runtimeFences.record("rejected", ...captured.filter((d) => d.code !== "SC9001"));
+        else if (L.diagSink === null) L.runtimeFences.recordUnexplained("rejected", e.node ?? decl, "a return value with no lowering onto its settled return type");
         const first = captured.find((d) => d.code !== "SC9001");
         const mutable = st as unknown as Record<string, unknown>;
         delete mutable["value"];
@@ -2149,11 +2150,14 @@ export function genericFnOf(L: Lowerer, ident: ts.Identifier): GenericFnInfo | n
     // form) skips the function like lowerFunction's rule — calls then meet
     // the pinned signature over a missing body, which the linker never
     // sees because the poison also fenced the call statement.
+    const fencesBefore = L.runtimeFences.length;
     try {
       const fn = L.lowerGenericInstance(info, inst);
       L.implicitFns.push(fn);
+      L.runtimeFences.keepSince(fencesBefore);
     } catch (e) {
       if (!(e instanceof PoisonError)) throw e;
+      L.runtimeFences.discardNode(info.decl, fencesBefore);
       inst.implicitState = "failed";
       throw e;
     }
@@ -7117,6 +7121,7 @@ function lowerLambdaInner(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpres
       fnCtx.generator = { yieldT: funcType.ret.yieldT, nextT: funcType.ret.nextT };
     }
     const diagsBefore = L.diags.length;
+    const fencesBefore = L.runtimeFences.length;
     L.fnStack.push(fnCtx);
     try {
       const { params, prologue } = L.declareParams(node.parameters, shapes);
@@ -7232,7 +7237,8 @@ function lowerLambdaInner(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpres
         throw e;
       }
       const captured = L.diags.splice(diagsBefore);
-      L.runtimeFences.push(...captured);
+      L.runtimeFences.discardNode(node, fencesBefore);
+      L.runtimeFences.record("rejected", ...captured);
       const first = captured[0]!;
       const pos = ts.getLineAndCharacterOfPosition(
         L.program.getSourceFile(first.loc.file) ?? node.getSourceFile(),
@@ -9533,6 +9539,7 @@ export function lowerFunction(L: Lowerer, decl: ts.FunctionDeclaration): IrFunct
     ctx.isAsync = sig.isAsync === true;
     if (sig.generator !== undefined) ctx.generator = sig.generator;
     const diagsBefore = L.diags.length;
+    const fencesBefore = L.runtimeFences.length;
     L.fnStack.push(ctx);
     try {
       const { params, prologue } = L.declareParams(decl.parameters, sig.params);
@@ -9583,7 +9590,8 @@ export function lowerFunction(L: Lowerer, decl: ts.FunctionDeclaration): IrFunct
         !L.diags.slice(diagsBefore).some((d) => d.code === "SC9001")
       ) {
         const captured = L.diags.splice(diagsBefore);
-        L.runtimeFences.push(...captured);
+        L.runtimeFences.discardNode(decl, fencesBefore);
+        L.runtimeFences.record("rejected", ...captured);
         // An ABI type naming a class that never REGISTERED (the sentence-
         // walker idiom's path type — the #private fence) is fine to emit:
         // callers CAN lower calls to this symbol (a same-typed param

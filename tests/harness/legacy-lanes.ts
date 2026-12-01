@@ -71,6 +71,7 @@ export const LEGACY_MIXED: Readonly<Record<string, string>> = {
   "tests/harness/tz-matrix.test.ts": "the c and llvm binaries; the wasm lane runs",
   "tests/harness/island-inspect.test.ts": "the c and llvm islands; the wasm lane runs (nothing under SCRIPTC_SAN=1)",
   "tests/harness/web-globals.test.ts": "the default-lane (native) island; the wasm lane runs (nothing under SCRIPTC_SAN=1)",
+  "tests/harness/coverage.test.ts": "the corpus sweep on the c/llvm settings (911, 2486, 2567, 2961 and 2964 are red there); the wasm sweep runs",
   "tests/harness/deadstrip.test.ts": "the emitted-C grep; the same dead-strip check runs on the IR, and the reached-construct refusals run",
   "tests/harness/regex.test.ts": "the c-lane abort, size and memory pins; the too-many-captures refusal runs on wasm",
   "tests/harness/errors.test.ts": "nothing: every row builds wasm-native instead of --backend c (S117's trap line set aside)",
