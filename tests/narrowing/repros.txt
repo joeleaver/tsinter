@@ -1,0 +1,260 @@
+//// B1-module
+class B { n = 1; }
+let h: B | null = new B(); const clr = (): void => { h = null; };
+if (h !== null) { clr(); console.log(h === null); }
+//// B1-local
+class B { n = 1; }
+function f(): void { let h: B | null = new B(); const clr = (): void => { h = null; }; if (h !== null) { clr(); console.log(h === null); } }
+f();
+//// B1-instanceof
+class B { n = 1; } class D extends B { d = 1; }
+let h: B | null = new D(); const clr = (): void => { h = null; };
+if (h instanceof D) { clr(); console.log(h === null); }
+//// round2-any-method-call
+class A { n = 1; }
+class D extends A { d = 20; static make(): number { return 0; } make(): number { return this.d; } }
+class E extends A { e = 30; }
+const o: any = new D(), e: any = new E(); console.log(o.make(), o.make.call(e));
+//// B1-n1-class-null-eq
+class A { n = 1; } let h: A | null = new A(); const clr = (): void => { h = null; };
+if (h) { clr(); console.log(h === null); }
+//// B1-n2-class-null-truthy
+class A { n = 1; } let h: A | null = new A(); const clr = (): void => { h = null; };
+if (h) { clr(); if (h) console.log("y"); else console.log("n"); }
+//// B1-n3-string-null-eq
+let h: string | null = "a"; const clr = (): void => { h = null; };
+if (h !== null) { clr(); console.log(h === null, h !== null); }
+//// B1-n4-this-null-eq
+class A { n = 1; } class M { h: A | null = new A(); clr(): void { this.h = null; } go(): void { if (this.h) { this.clr(); console.log(this.h === null); if (this.h !== null) console.log("bad"); } } } new M().go();
+//// B1-n5-this-undef
+class A { n = 1; } class M { h: A | undefined = new A(); clr(): void { this.h = undefined; } go(): void { if (this.h) { this.clr(); console.log(this.h === undefined, !this.h); } } } new M().go();
+//// B1-n6-rec-null
+type R = { n: number }; let h: R | null = { n: 1 }; const clr = (): void => { h = null; };
+if (h) { clr(); console.log(h === null); }
+//// B1-n7-base-null-to-derived
+class B { n = 1; } class D extends B { d = 1; } let h: B | null = new D(); const clr = (): void => { h = null; };
+if (h instanceof D) { clr(); console.log(h === null); if (h === null) console.log("null"); }
+//// B1-n8-union-null
+class A { n = 1; } class B { n = 2; } let h: A | B | null = new A() as A | B | null; const clr = (): void => { h = null; };
+if (h instanceof A) { clr(); console.log(h === null); } if (h !== null) { console.log("x"); }
+//// B1-n9-union-null-narrowed-nonnull-only
+class A { k = "a" as const; n = 1; } class B { k = "b" as const; n = 2; } let h: A | B | null = new A() as A | B | null; const clr = (): void => { h = null; };
+if (h !== null) { clr(); console.log(h === null, !h); }
+//// B1-n10-copy-of-stale-null
+class A { n = 1; } let h: A | null = new A(); const clr = (): void => { h = null; };
+if (h) { clr(); const c = h; console.log(c === null); }
+//// B1-n11-equal-other
+class A { n = 1; } let h: A | null = new A(); const o: A | null = h; const clr = (): void => { h = null; };
+if (h) { clr(); console.log(h === o, typeof h); }
+//// B1-n12-rec-rec-null
+type R = { k: "a"; n: number; a: number } | { k: "b"; n: number; b: number } | null; let h: R = { k: "a", n: 1, a: 1 } as R; const clr = (): void => { h = null; };
+if (h && h.k === "a") { clr(); console.log(h === null, !h); if (h !== null) console.log("bad"); try { console.log(h.n); } catch (e) { console.log((e as Error).message); } }
+//// M1-typeof
+class B { n = 1; } class D extends B { d = 1; }
+let h: B | number = new D(); const clr = (): void => { h = 5; };
+if (h instanceof D) { clr(); console.log(typeof h); }
+//// M2-E1-arr-arms
+class A { a = 1; } class B { b = 2; }
+let x: A[] | B[] = [new A()]; const put = () => { x = [new B(), new B()]; };
+put(); console.log(x.length);
+//// M2-E2-arr-arms-eq
+class A { a = 1; } class B { b = 2; }
+let x: A[] | B[] = [new A()]; const y: A[] | B[] = x; const put = () => { x = [new B(), new B()]; };
+put(); console.log(x === y, !x);
+//// M2-E3-number-string-arrays
+let x: number[] | string[] = [1]; const put = () => { x = ["a", "b"]; };
+put(); console.log(x.length);
+//// M2-E4-map-arms
+class A { a = 1; } class B { b = 2; }
+let x: Map<string, A> | Map<string, B> = new Map<string, A>(); const put = () => { x = new Map<string, B>([["q", new B()]]); };
+put(); console.log(x.size);
+//// M2-E5-set-arms
+class A { a = 1; } class B { b = 2; }
+let x: Set<A> | Set<B> = new Set<A>(); const put = () => { x = new Set<B>([new B()]); };
+put(); console.log(x.size);
+//// M2-E6-fn-arms
+let x: (() => number) | (() => string) = () => 1; const put = () => { x = () => "s"; };
+put(); console.log(typeof x, !x);
+//// M2-E7-tuple-arms
+let x: [number, number] | [string, string] = [1, 2]; const put = () => { x = ["a", "b"]; };
+put(); console.log(x.length);
+//// M2-E8-rec-or-arr
+type R = { n: number }; let x: R | R[] = { n: 1 }; const put = () => { x = [{ n: 2 }]; };
+if (!Array.isArray(x)) { put(); console.log(Array.isArray(x)); }
+//// M2-E9-promise-arms
+class A { a = 1; } class B { b = 2; }
+let x: Promise<A> | Promise<B> = Promise.resolve(new A()); const put = () => { x = Promise.resolve(new B()); };
+put(); void x.then(() => console.log("ok"));
+//// M2-E11-arr-of-rec-arms
+type R = { n: number, a: number }; type Q = { n: number, b: number }; let x: R[] | Q[] = [{ n: 1, a: 1 }]; const put = () => { x = [{ n: 2, b: 2 }]; };
+put(); for (const v of x) console.log(v.n); console.log(x[0]!.n, x.length);
+//// M2-E12-generic-class-arms
+class G<T> { v: T; constructor(v: T) { this.v = v; } size(): number { return 1; } }
+let x: G<number> | G<string> = new G<number>(1); const put = () => { x = new G<string>("s"); };
+put(); console.log(x.size(), x.v);
+//// M2-E13-generic-class-arms-same-layout
+class P { p = 1; } class Q { q = 2; }
+class G<T> { v: T; n = 3; constructor(v: T) { this.v = v; } size(): number { return this.n; } }
+let x: G<P> | G<Q> = new G<P>(new P()); const put = () => { x = new G<Q>(new Q()); };
+put(); console.log(x.size(), x.n);
+//// M2-E14-date-regex-arms
+let x: Date | RegExp = new Date(0); const put = () => { x = /a/; }; put(); console.log(x instanceof RegExp);
+//// M3-array-literal
+type S = { k: "a"; n: number } | { k: "b"; n: number; m: string };
+class G { s: S = { k: "a", n: 1 }; next(): void { this.s = { k: "b", n: 2, m: "x" }; }
+ run(): void { if (this.s.k === "a") { this.next(); const hist = [this.s]; console.log(hist.length); } } }
+new G().run();
+//// M4-z1-global-var-init
+class P { p = 0; } class A extends P { n = 1; } class B extends P { z = 2; }
+let x: P = new A(); const put = (): void => { x = new B(); };
+if (!(x instanceof A)) throw new Error("no"); put(); var v = x; const c = x; let l = x; const f = (): number => v.p + c.p + l.p; console.log(v.p, c.p, l.p, f(), v === c);
+//// M4-z2-fn-top-var
+class P { p = 0; } class A extends P { n = 1; } class B extends P { z = 2; }
+let x: P = new A(); const put = (): void => { x = new B(); };
+function go(): void { if (!(x instanceof A)) return; put(); var c = x; console.log(c.p, c === x); } go();
+//// M4-z3-fn-top-const-closure-before
+class P { p = 0; } class A extends P { n = 1; } class B extends P { z = 2; }
+class G { s: P = new A(); put(): void { this.s = new B(); } go(): () => number { if (!(this.s instanceof A)) return () => -1; const report = (): number => cur.p; this.put(); const cur = this.s; return report; } }
+console.log(new G().go()());
+//// M3-z4-record-field-let-then-push-history
+type S = { t: "idle"; since: number } | { t: "run"; speed: number };
+class G { s: S = { t: "idle", since: 0 }; hist: { from: string; to: S }[] = []; go(n: S): void { this.s = n; }
+ tick(): void { if (this.s.t === "idle") { this.go({ t: "run", speed: 1 }); this.hist.push({ from: "idle", to: this.s }); } console.log(this.hist.length, this.hist[0]!.to.t); } }
+new G().tick();
+//// M3-z5-emit-payload-obj-inferred-generic
+type S = { t: "idle"; since: number } | { t: "run"; speed: number };
+class Bus<T> { l: T[] = []; emit(v: T): void { this.l.push(v); } } const bus = new Bus<{ s: S }>(); let s: S = { t: "idle", since: 0 }; const go = (): void => { s = { t: "run", speed: 2 }; };
+if (s.t === "idle") { go(); bus.emit({ s }); } console.log(bus.l[0]!.s.t);
+//// M3-z6-loadable-pattern
+type L = { st: "loading"; n: number } | { st: "done"; v: number };
+class St { l: L = { st: "loading", n: 0 }; async load(): Promise<void> { if (this.l.st === "loading") { await this.fetch(); const r = this.l && this.l.st; console.log(r); return; } } async fetch(): Promise<void> { this.l = { st: "done", v: 1 }; } }
+void new St().load();
+//// M3-z7-return-promise-resolve
+type L = { st: "loading"; n: number } | { st: "done"; v: number };
+class St { l: L = { st: "loading", n: 0 }; load(): Promise<L> { if (this.l.st === "loading") { this.fetch(); return Promise.resolve(this.l); } return Promise.resolve(this.l); } fetch(): void { this.l = { st: "done", v: 1 }; } }
+void new St().load().then((l) => console.log(l.st));
+//// M4-Lsub-fwd-capture
+class B0 { n = 1; l: number[] = []; m(): string { return "b"; } get g(): number { return this.n; } set g(v: number) { this.n = v; } id<Q>(q: Q): Q { return q; } }
+class D1 extends B0 { a = 11; override m(): string { return "m1"; } }
+class D2 extends B0 { b = 22; override m(): string { return "m2"; } }
+let x: B0 = new D1(); const put = (): void => { x = new D2(); x.n = 2; };
+const y: B0 = new D1(); const z: B0 = ((): B0 => new D2())(); function id<Q>(v: Q): Q { return v; }
+type TT = B0;
+function go(): void { if (x instanceof D1) { const f = (): number => c.n; const c = x; console.log(f()); } }
+go();
+//// M4-Lsub-fwd-fn
+class B0 { n = 1; l: number[] = []; m(): string { return "b"; } get g(): number { return this.n; } set g(v: number) { this.n = v; } id<Q>(q: Q): Q { return q; } }
+class D1 extends B0 { a = 11; override m(): string { return "m1"; } }
+class D2 extends B0 { b = 22; override m(): string { return "m2"; } }
+let x: B0 = new D1(); const put = (): void => { x = new D2(); x.n = 2; };
+const y: B0 = new D1(); const z: B0 = ((): B0 => new D2())(); function id<Q>(v: Q): Q { return v; }
+type TT = B0;
+function go(): void { if (x instanceof D1) { function f(): number { return c.n; } let c = x; console.log(f()); c.n = 9; console.log(f(), x.n); } }
+go();
+//// M4-Lsub-var-hoist
+class B0 { n = 1; l: number[] = []; m(): string { return "b"; } get g(): number { return this.n; } set g(v: number) { this.n = v; } id<Q>(q: Q): Q { return q; } }
+class D1 extends B0 { a = 11; override m(): string { return "m1"; } }
+class D2 extends B0 { b = 22; override m(): string { return "m2"; } }
+let x: B0 = new D1(); const put = (): void => { x = new D2(); x.n = 2; };
+const y: B0 = new D1(); const z: B0 = ((): B0 => new D2())(); function id<Q>(v: Q): Q { return v; }
+type TT = B0;
+function go(): void { if (x instanceof D1) { var c = x; console.log(c.n); } }
+go();
+//// M4-Lcls-fwd-capture
+class D1 { readonly k = "a" as const; n = 1; a = 11; l: number[] = []; m(): string { return "m1"; } get g(): number { return this.n; } }
+class D2 { readonly k = "b" as const; n = 2; b = 22; l: number[] = []; m(): string { return "m2"; } get g(): number { return -this.n; } }
+let x: D1 | D2 = new D1() as D1 | D2; const put = (): void => { x = new D2(); };
+const y: D1 | D2 = new D1(); const z: D1 | D2 = ((): D1 | D2 => new D2())(); function id<Q>(v: Q): Q { return v; }
+type TT = D1 | D2;
+function go(): void { if (x instanceof D1) { const f = (): number => c.n; const c = x; console.log(f()); } }
+go();
+//// M4-Lcls-fwd-fn
+class D1 { readonly k = "a" as const; n = 1; a = 11; l: number[] = []; m(): string { return "m1"; } get g(): number { return this.n; } }
+class D2 { readonly k = "b" as const; n = 2; b = 22; l: number[] = []; m(): string { return "m2"; } get g(): number { return -this.n; } }
+let x: D1 | D2 = new D1() as D1 | D2; const put = (): void => { x = new D2(); };
+const y: D1 | D2 = new D1(); const z: D1 | D2 = ((): D1 | D2 => new D2())(); function id<Q>(v: Q): Q { return v; }
+type TT = D1 | D2;
+function go(): void { if (x instanceof D1) { function f(): number { return c.n; } let c = x; console.log(f()); c.n = 9; console.log(f(), x.n); } }
+go();
+//// M4-Lcls-var-hoist
+class D1 { readonly k = "a" as const; n = 1; a = 11; l: number[] = []; m(): string { return "m1"; } get g(): number { return this.n; } }
+class D2 { readonly k = "b" as const; n = 2; b = 22; l: number[] = []; m(): string { return "m2"; } get g(): number { return -this.n; } }
+let x: D1 | D2 = new D1() as D1 | D2; const put = (): void => { x = new D2(); };
+const y: D1 | D2 = new D1(); const z: D1 | D2 = ((): D1 | D2 => new D2())(); function id<Q>(v: Q): Q { return v; }
+type TT = D1 | D2;
+function go(): void { if (x instanceof D1) { var c = x; console.log(c.n); } }
+go();
+//// M1-z11-same-type-narrow-by-assign-rec
+type R = { k: "a"; n: number; a: number } | { k: "b"; n: number; b: number };
+class I { r: R = { k: "a", n: 1, a: 1 }; swap(): void { this.r = { k: "b", n: 2, b: 2 }; } go(): void { this.r = { k: "a", n: 1, a: 1 }; this.swap(); console.log(this.r.n); console.log([this.r].length); const out = { r: this.r, ok: true }; console.log(out.ok); } }
+new I().go();
+//// round1-a
+class Base { n = 1; } class D1 extends Base { d = 1; } class D2 extends Base { d = 2; }
+let x: Base = new D1(); function put() { x = new D2(); }
+if (x instanceof D1) { put(); if (x instanceof D1) console.log("still"); else console.log("gone"); }
+//// round1-b
+class Base { n = 1; } class D1 extends Base { d = 1; } class D2 extends Base { d = 2; }
+let x: Base = new D1(); function put() { x = new D2(); }
+if (x instanceof D1) { put(); console.log(x.n); }
+//// round1-c
+type R = {k:"a";x:number;s:number} | {k:"b";x:number;t:number};
+class C { r: R = {k:"a",x:1,s:1}; put() { this.r = {k:"b",x:2,t:2}; }
+ go() { if (this.r.k === "a") { this.put(); console.log(this.r.x); if (this.r.k !== "a") console.log("moved"); } } }
+new C().go();
+//// gh292
+class B { n = 1; }
+let h: B | null = new B(); const clr = (): void => { h = null; };
+if (h !== null) { clr(); console.log(h === null); }
+//// gh300
+class D1 { a = 11; } class D2 { b = 22; }
+const mk = (): unknown => new D2(); const u = mk();
+console.log(u instanceof D1, u instanceof D2);
+//// gh301-1
+class B { n = 1; m(): string { return "B"; } }
+class D1 extends B { a = 1; override m(): string { return "D1"; } }
+class D2 extends B { b = 2; override m(): string { return "D2"; } }
+let x: B = new D1(); const put = (): void => { x = new D2(); };
+function go(): void { if (x instanceof D1) { put(); console.log(x.m()); } }
+go();
+//// gh301-2
+type R = { k: "a"; n: number; a: number } | { k: "b"; n: number; b: number };
+let r: R = { k: "a", n: 1, a: 11 }; const put = (): void => { r = { k: "b", n: 2, b: 22 }; };
+function go(): void { if (r.k === "a") { put(); console.log(JSON.stringify(r)); } }
+go();
+//// gh301-3
+class B { n = 1; } class D1 extends B { a = 1; } class D2 extends B { b = "x"; }
+let x: B = new D1(); const put = (): void => { x = new D2(); };
+function go(): void { if (x instanceof D1) { put(); console.log(x.n); } }
+go();
+//// gh302
+const t = { a: 1, b: 2 }; let s: "a" | "b" = "a"; const next = (): void => { s = "b"; };
+function go(): void { if (s === "a") { next(); console.log(t[s]); } }
+go();
+//// gh303
+class A { n = 1; }
+class W { s: A | null = new A(); go(): void { const o = this; if (this.s !== null) { o.s = null; console.log(this.s === null); } } }
+new W().go();
+//// gh304
+const f = (): number => 7;
+try { throw f; } catch (e) { console.log(typeof e); }
+//// gh305-1
+class B { n = 1; } class D extends B { d = 2; }
+let x: B | number = new D(); if (x instanceof D) console.log(x.d);
+//// gh305-2
+class B { n = 1; } class D extends B { d = 2; }
+class W { x: any = new D(); go(): void { if (this.x instanceof D) console.log(this.x.n); } }
+new W().go();
+//// gh306
+let x: unknown = 5; const put = (): void => { x = "pq"; };
+function go(): void { if (typeof x === "number") { put(); console.log(x.toString()); } } go();
+//// gh307
+class B { n = 1; s = "bs"; } class D extends B { d = 2; }
+const mk = (): B => new D(); const x = mk(); const { n, ...r } = x; console.log(n, r);
+//// gh292-captured-local
+class B { n = 1; }
+function f(): void { let h: B | null = new B(); const clr = (): void => { h = null; }; if (h !== null) { clr(); console.log(h === null); } }
+f();
+//// gh292-instanceof
+class B { n = 1; } class D extends B { d = 2; }
+let h: B | null = new D(); const clr = (): void => { h = null; };
+if (h instanceof D) { clr(); console.log(h === null); }

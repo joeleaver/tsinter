@@ -1,0 +1,156 @@
+/* The narrowing sweep (tests/narrowing, docs/design/narrowing-after-calls.md §7) inside the normal suite: the generator
+ * accounts for every syntax node, the tables hold exactly its programs, a small subset gives the table's results, and
+ * the runner reports every kind of failure. The whole sweep runs on demand: `pnpm narrowing check`. */
+import { join } from "node:path";
+import { describe, expect, test } from "vitest";
+import { classifyRefusal } from "../narrowing/classify.js";
+import type { Program } from "../narrowing/cross.js";
+import { judgeAll } from "../narrowing/pool.js";
+import { SLOT_USES, SLOTS_WITHOUT_USES } from "../narrowing/slots.js";
+import { SWEEP_NAMES, digest, programsOf } from "../narrowing/sweeps.js";
+import { kindsIn, slotsOfX, syntaxTables } from "../narrowing/syntax-tables.js";
+import { compare, parseTable, readTable, type Table } from "../narrowing/table.js";
+import { HARMLESS_NODES, WRITER_NODES } from "../narrowing/writer-nodes.js";
+
+const WORKERS = Number(process.env["SCRIPTC_TEST_WORKERS"] ?? "") || 4;
+
+describe("narrowing: the generator accounts for the whole syntax", () => {
+  const tables = syntaxTables();
+
+  test("the parser's tables were read", () => {
+    expect(tables.kinds.length).toBeGreaterThan(150);
+    expect(tables.slots).toContain("BinaryExpression.left");
+    expect(tables.slots).toContain("CallExpression.arguments");
+  });
+
+  test("every slot that can hold an expression has a use, or a reason it has none", () => {
+    const listed = [...Object.keys(SLOT_USES), ...Object.keys(SLOTS_WITHOUT_USES)];
+    expect(listed.sort()).toEqual([...tables.slots].sort());
+  });
+
+  test("every use fills the slot it is listed under", () => {
+    for (const [slot, uses] of Object.entries(SLOT_USES)) {
+      for (const use of uses) {
+        const code = use.replace(/\b(COM|OWN)\b/g, "x.n").replace(/\bMETH\b/g, "x.m()");
+        expect([...slotsOfX(code)], use).toContain(slot);
+      }
+    }
+  });
+
+  test("every node kind has a writer, or a reason it runs nothing", () => {
+    const listed = [...Object.keys(WRITER_NODES), ...Object.keys(HARMLESS_NODES)];
+    expect(listed.sort()).toEqual([...tables.kinds].sort());
+  });
+
+  test("every writer contains the node kind it is listed under", () => {
+    for (const [kind, writers] of Object.entries(WRITER_NODES)) {
+      for (const w of writers) expect([...kindsIn((w.decl ?? "") + w.code)], w.code).toContain(kind);
+    }
+  });
+});
+
+describe("narrowing: the tables", () => {
+  test.each(SWEEP_NAMES)("%s holds exactly the generator's programs", (sweep) => {
+    const rows = [...readTable(sweep)].map(([name, row]) => `${name} ${row.digest}`);
+    expect(rows).toEqual([...programsOf(sweep).values()].map((p) => `${p.name} ${digest(p.source)}`));
+  });
+});
+
+describe("narrowing: a subset gives the table's results", () => {
+  test.each(SWEEP_NAMES)("%s", async (sweep) => {
+    const all = [...programsOf(sweep)];
+    const every = sweep === "repros" ? 1 : 1000;
+    const programs = new Map(all.filter((_, i) => i % every === 0));
+    const compiler = join(import.meta.dirname, "../../packages/compiler/src/index.ts");
+    const verdicts = await judgeAll([...programs.values()], { compiler, workers: WORKERS });
+    expect(compare(readTable(sweep), programs, verdicts, false)).toEqual([]);
+  });
+});
+
+describe("narrowing: the runner can fail", () => {
+  const compiler = join(import.meta.dirname, "../narrowing/fakes/compiler.mjs");
+  const EXPECTED: Record<string, string> = {
+    right: "right",
+    "wrong-output": "wrong",
+    "no-output": "wrong",
+    "more-output": "wrong",
+    "wrong-exit": "wrong",
+    "wrong-stderr": "wrong",
+    stop: "stop",
+    "stop-after-wrong-output": "wrong",
+    "stop-exit-0": "wrong",
+    trap: "trap",
+    uncaught: "wrong",
+    killed: "trap",
+    hangs: "timeout",
+    "oracle-hangs": "oracle-timeout",
+    "no-oracle": "no-oracle",
+    "type-error": "rejected",
+    refuses: "refused",
+    "internal-error": "crash",
+    "no-diagnostic": "crash",
+    throws: "crash",
+    exits: "crash",
+    dies: "crash",
+    loops: "timeout",
+    "no-binary": "trap",
+  };
+  const body: Record<string, string> = {
+    "oracle-hangs": "setInterval(() => {}, 1000);",
+    "no-oracle": "@((c: any) => c) class Q {}",
+  };
+  const programs: Program[] = Object.keys(EXPECTED).map((name) => ({
+    name,
+    source: `// ${name}\n${body[name] ?? 'console.log("ok");'}\n`,
+  }));
+
+  test("every failure is told apart, none is right, and the other programs still get their verdicts", async () => {
+    const verdicts = await judgeAll(programs, { compiler, workers: WORKERS, limitMs: 20_000, runLimitMs: 5_000 });
+    expect(Object.fromEntries([...verdicts].map(([n, v]) => [n, v.class]).sort())).toEqual(
+      Object.fromEntries(Object.entries(EXPECTED).sort()),
+    );
+  });
+
+  test("a compiler that cannot be loaded fails the run", async () => {
+    await expect(judgeAll(programs.slice(0, 2), { compiler: "/nowhere.mjs", workers: 1 })).rejects.toThrow(/did not start/);
+  });
+
+  test("a type error outranks an internal error, which outranks a refusal", () => {
+    const d = (code: string) => ({ code, message: "m" });
+    expect(classifyRefusal([d("SC1090"), d("SC9001")]).class).toBe("crash");
+    expect(classifyRefusal([d("SC9001"), d("SC0001")]).class).toBe("rejected");
+  });
+});
+
+describe("narrowing: the comparison can fail", () => {
+  const p: Program = { name: "p", source: "1" };
+  const programs = new Map([["p", p]]);
+  const row = (cls: string, hash = digest(p.source)): Table => parseTable(`p\t${cls}\t${hash}\n`);
+  const diff = (table: Table, cls: "right" | "wrong" | "stop" | "refused" | "timeout" | "crash", whole = true) =>
+    compare(table, programs, new Map([["p", { class: cls, detail: "" }]]), whole).map((d) => [d.from, d.to, d.regression]);
+
+  test("the same result is no difference", () => {
+    expect(diff(row("right"), "right")).toEqual([]);
+    expect(diff(row("wrong"), "wrong")).toEqual([]);
+  });
+  test("right becoming anything else is a regression", () => {
+    for (const cls of ["wrong", "stop", "refused", "crash", "timeout"] as const) {
+      expect(diff(row("right"), cls)).toEqual([["right", cls, true]]);
+    }
+  });
+  test("anything becoming wrong is a regression; an improvement is a difference", () => {
+    expect(diff(row("stop"), "wrong")).toEqual([["stop", "wrong", true]]);
+    expect(diff(row("wrong"), "right")).toEqual([["wrong", "right", false]]);
+    expect(diff(row("stop"), "refused")).toEqual([["stop", "refused", false]]);
+  });
+  test("a changed program, a missing row, a missing program and a missing result are regressions", () => {
+    expect(diff(row("right", "00000000"), "right")).toEqual([["right (other text)", "right", true]]);
+    expect(diff(new Map(), "right")).toEqual([["(no row)", "right", true]]);
+    expect(diff(parseTable(`p\tright\t${digest("1")}\nq\tright\t00000000\n`), "right")).toEqual([["right", "(no program)", true]]);
+    expect(compare(row("right"), programs, new Map(), true)).toMatchObject([{ to: "(not run)", regression: true }]);
+  });
+  test("a table row that is no row, or twice there, is an error", () => {
+    expect(() => parseTable("p\tfine\t00000000\n")).toThrow(/not a table row/);
+    expect(() => parseTable("p\tright\t0\np\tright\t0\n")).toThrow(/two rows/);
+  });
+});

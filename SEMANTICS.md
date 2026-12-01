@@ -10647,8 +10647,22 @@ own error path where Node runs on:
   discriminant or shape lied, `JSON.parse('{"kind":"c","n":1}') as U`, then
   an `if (u.kind === "a") … else u.s` whose else branch reads it as the
   other member): `a value narrowed to one member of a union holds another
-  member`, code SC1100, where Node reads on (`undefined`). It used to be a
-  bare trap. An exhaustive `switch` over such a discriminant is no fence:
+  member`, code SC1100, where Node reads on (`undefined`). A value that
+  REPLACED the one the test looked at stops the same way, with no lie
+  anywhere: a call that assigns the variable (`if (x !== null) { put();
+  console.log(x); }`), a field written by an awaited method or through an
+  alias. The stop comes where the read needs the member's own
+  representation, whether or not Node's answer would have needed it: Node
+  prints the new value for that read, answers a field both members have,
+  gives `undefined` for a field only the old one has, and throws a
+  catchable TypeError for a field of `null`, which this stop is not. It is
+  not every replaced value that stops: two members of the same layout are
+  read through each other (`x.a` prints `b`'s number where Node gives
+  `undefined`), a test the checker decided is folded (`h === null` is
+  `false` after a call cleared `h`), and a class narrowed by `instanceof`
+  with no union traps bare (`illegal cast`). Those are bugs, not decisions:
+  docs/design/narrowing-after-calls.md, measured by tests/narrowing. It
+  used to be a bare trap. An exhaustive `switch` over such a discriminant is no fence:
   the function completes with `undefined`, as Node's does (the slot's
   undefined, S119), in functions, methods and getters alike;
 - S033's `Cannot add property '<k>' to a fixed-shape object`;

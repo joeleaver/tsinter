@@ -13,6 +13,7 @@
     "test:sandbox:image": "node scripts/sandbox-image.mjs",
     "test:watch": "vitest",
     "lint": "eslint packages/compiler/src packages/cli/src",
+    "narrowing": "tsx tests/narrowing/main.mts",
     "manifest": "tsx scripts/surface-manifest.mjs",
     "tsinter": "tsx packages/cli/src/main.ts"
   },

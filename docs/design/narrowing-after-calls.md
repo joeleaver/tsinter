@@ -312,7 +312,8 @@ per round; rounds re-check only edited files' semantics but tsgo rebuilds the pr
 
 ## 6. Units
 
-Each is one agent's work, reviewed alone, landing in this order.
+Each is one agent's work, reviewed alone, landing in this order. N0 and N1 change no program's behaviour. After
+N1 the results go to Joe, and N2 and everything after it are built only then (§8).
 
 | unit | what | proof |
 |---|---|---|
@@ -338,7 +339,7 @@ N2 must not be reachable before N3: on its own it is P3 unit 1 again.
   that unit decides, and its S122 note should say so.
 - *#223 U1* **before N3**: both touch how the checker's program is made. U2 and U3 can come after, but their
   canonical type text must be computed on the overlay's answers; N3 pins a build with a stale read in their
-  determinism sweep. N0–N2 do not wait.
+  determinism sweep. N0–N2 do not wait for it; N2 waits for Joe's checkpoint after N1 (§8).
 - *#214*: independent, any order.
 - *P4–P6*: N0–N5 before P4 if silent wrong answers come first; nothing technical forces it. **P6 (hot
   reload)** must count the second check in its rebuild time, and must treat the overlay as derived state: an
@@ -368,6 +369,10 @@ N2 must not be reachable before N3: on its own it is P3 unit 1 again.
 
 ## 8. Decisions for Joe
 
+**Decided 2026-12-01: Joe approved all seven as recommended**, with one checkpoint, which the lead proposed:
+after N1 the results (N0's table, N1's assert-mode run) go to Joe before N2, or anything else that changes what
+a program does, is built.
+
 1. **The code needs the old type and the value has changed** (`if (h instanceof D) { swap(); h.a }`, `h` is
    now another class without `a`). Node gives `undefined`. *Options*: stop by name at that line, or make the
    read dynamic and give `undefined`. **Recommend: stop by name**, as S122 does for a lying cast, with
@@ -384,7 +389,8 @@ N2 must not be reachable before N3: on its own it is P3 unit 1 again.
 5. **Close the lowering gaps as part of this** (N4) rather than leave them refused. Without it, 38
    generated shapes that run today would be refused or need a check. **Recommend: yes.**
 6. **When.** After class unions and #223 U1, before P4: silent wrong answers before new features, and P6 can
-   then be designed knowing about the second check. **Recommend: that order**; N0–N2 can start now.
+   then be designed knowing about the second check. **Recommend: that order**; N0 and N1 can start now, N2 only
+   after the checkpoint below.
 7. **Tell the author?** A build note, off by default, listing the reads that carry a check ("`h` may have been
    replaced by `swap()` on line 12"). Useful for game scripts in hot loops. **Recommend: yes, under the
    existing coverage report, not as a warning.**
@@ -393,8 +399,9 @@ N2 must not be reachable before N3: on its own it is P3 unit 1 again.
 
 In the session notes, `narrowing-design/`: `gen.py` (programs), `run.mts` (runner), `tab.py`, `cmp.py`,
 `matrix.py` (tables), `freq.mts` (real-code count), `overlay-probe/`, all program files and outputs, and
-`issues.txt`. Filed while measuring: #300, #301, #302, #303, #304, #305, #306, #307. N0 moves the generator
-and runner into the repository.
+`issues.txt`. Filed while measuring: #300, #301, #302, #303, #304, #305, #306, #307. The generator
+and runner are in the repository since N0: `tests/narrowing/` (its README says how to run them and what differs
+from the prototype's counts).
 
 Not proved: the analysis of §5.1 exists only as the unsound counting prototype; node translation is designed,
 not built; the put-back loop is simulated only as "everything reset" (§2), so the number of stops that remain
