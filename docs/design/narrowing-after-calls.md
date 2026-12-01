@@ -28,8 +28,9 @@ narrowed.**
    gets an exact run-time check. TypeScript decides which uses those are; nobody keeps a list.
 
 Simulated over 10,450 generated programs with main's own compiler, step 2 alone turned 2,441 of the 2,783
-named stops and 498 of the 526 traps into Node's answer, and made **no** right answer wrong. 125 right
-programs did not compile that way: they are what step 3 and unit N4 are for. In 1,190 real files only 26
+named stops and 498 of the 526 traps into Node's answer, and made **no** right answer wrong when the value was replaced. 125 right
+programs did not compile that way: they are what step 3 and unit N4 are for. When the value was *not* replaced, 6 right
+programs went wrong, all through #307, which must be fixed first (§2). In 1,190 real files only 26
 reads of 105,500 would be marked.
 
 ## 2. Measured: main today
@@ -95,9 +96,6 @@ o.s = null`) needs no call at all and is equally wrong (#303).
 The prototype is not sound (it is not default-deny), so the real count will be higher; the order of magnitude
 is the point. The third-to-last column is what P3 unit 1 would have checked.
 
-Not yet measured: the same programs where the writer could replace the value and does not (two sweeps of 5,378,
-queued on nico).
-
 Simulation of step 2 (the same programs, with the variable's narrowing removed before the use):
 
 | main today | → right | → wrong | → stop | → trap | → refused | → tsc rejects |
@@ -114,6 +112,21 @@ The one right → stop is `x!` on a value now `null`: in the overlay the stale r
 are right today, 34 read a member through `unknown`/`any` narrowed to a class, 39 use an `undefined` value
 where S119 already gives Node's result, and 13 an `unknown` narrowed to number, whose read is already
 validated. `→ refused` is a gap in the lowering of the *declared* type (§6, N4).
+
+**The natural case: the writer could replace the value and does not.** The same programs with a writer that
+leaves the value alone (5,378; `this.s` and assigned locals). Main: 3,827 right, 0 wrong, 8 stops (printing a
+class through `unknown`), 1,331 refused, 176 tsc rejects, 36 crashes. With every stale read retyped and *nothing* put back,
+of the 3,827 right:
+
+| → right | → tsc rejects | → refused | → wrong |
+|---|---|---|---|
+| 3,564 | 141 | 116 | **6**, all #307 (object rest of a base-typed class) |
+
+So put-back is not a detail: those 257 (`s.length` and `for…of` on `X | string`, `h.method()` on `B | null`,
+arithmetic on `number | null`, `Map`/`Set` of `unknown`, printing a base class) are ordinary code where the
+value is still the old type. Put back, the check passes and they give main's answer. This was not run end to
+end: it is N4's gate. The 6 are not caught by put-back at all, because nothing refuses: **#307 is a hard
+prerequisite**. Retyping moves a value to a declared-type lowering, so a bug there becomes reachable.
 
 ## 3. Where main trusts the narrowing
 
@@ -311,7 +324,8 @@ Each is one agent's work, reviewed alone, landing in this order.
 | **N5** | on by default; S122 and S115 entries; docs; corpus programs for #292, #301, #302, #303 and the review's B1, M1–M4 programs | all gates of §7; census unchanged; hot-loop benchmark unchanged |
 
 If N4 is too large for one agent it splits into N4a (put-back) and N4b (gaps), with no shared files. The gaps
-are 38 right programs: `&&`/`||` of a union outside a condition, compound write and `++` and destructuring
+are 38 right programs of the replaced sweep, and 116 of the natural one (where put-back already saves them):
+`&&`/`||` of a union outside a condition, compound write and `++` and destructuring
 on a record union's shared member, JSON of `number | undefined`. They are ordinary missing lowerings that
 written-out unions hit as well.
 
@@ -331,8 +345,8 @@ N2 must not be reachable before N3: on its own it is P3 unit 1 again.
   edit in one file can make a read in another stale (a new writer), so P6's unchanged-file shortcut has to
   key on the analysis' result, not only on the file's text.
 - *#300, #304, #307, #305, #306* are separate bugs, fixed separately. **#307 must land
-  before N5**: four programs (object rest of a base-typed class) trap today and would become silent wrong
-  answers through it. #300 should, so the `unknown` columns measure this design and not that bug.
+  before N5**: object rest of a base-typed class is right today when the value is unchanged, or a trap, and
+  would become a silent wrong answer (§2: 6 and 4 programs). #300 should, so the `unknown` columns measure this design and not that bug.
 
 ## 7. Testing by generation
 
@@ -367,7 +381,7 @@ N2 must not be reachable before N3: on its own it is P3 unit 1 again.
 4. **Writes we cannot see precisely** (through `any`, computed keys, host callbacks) count as writing
    everything they could reach. Programs that use them get some extra checks, never wrong answers.
    **Recommend: yes.**
-5. **Close the 38 lowering gaps as part of this** (N4) rather than leave them refused. Without it, 38
+5. **Close the lowering gaps as part of this** (N4) rather than leave them refused. Without it, 38
    generated shapes that run today would be refused or need a check. **Recommend: yes.**
 6. **When.** After class unions and #223 U1, before P4: silent wrong answers before new features, and P6 can
    then be designed knowing about the second check. **Recommend: that order**; N0–N2 can start now.
