@@ -6,18 +6,21 @@ import tseslint from "typescript-eslint";
  * not interchangeable, so a stray cross-import is a correctness bug, not
  * a style problem. */
 const TS5_ISLANDS = [
-  "packages/compiler/src/frontend/npm.ts",
+  "packages/compiler/src/frontend/npm/host.ts",
+  "packages/compiler/src/frontend/npm/module-specifiers.ts",
   "packages/compiler/src/frontend/cjs-lexer.ts",
   "packages/compiler/src/frontend/lowering/lower-comptime.ts",
   "packages/compiler/src/frontend/ts7/world-check.ts",
   // The provenance prescan parses files BEFORE any program world exists
   // (the bare-import walk that decides what to fetch) — a parser island
-  // exactly like npm.ts's specifier scan.
+  // exactly like npm/module-specifiers.ts's specifier scan.
   "packages/compiler/src/frontend/provenance.ts",
   // The bundler-emitted-CJS export rewrite runs inside the fs shadow,
   // BEFORE the 7.0.2 program reads the file — a text→text parser island
   // beside cjs-lexer.ts (only strings cross its boundary).
   "packages/compiler/src/frontend/npm-static-rewrite.ts",
+  "packages/compiler/src/frontend/npm-static-rewrite/cjs-shapes.ts",
+  "packages/compiler/src/frontend/npm-static-rewrite/to-esm-interop.ts",
   // Dev-runner resolution (SEMANTICS.md S130): tsconfig JSONC read with
   // the same 5.9.3 reader the oracle's loader uses (strings only), and the
   // source-graph scan that runs BEFORE the 7.0.2 program exists (the
@@ -28,7 +31,7 @@ const TS5_ISLANDS = [
 
 const ts5Fence = {
   group: ["typescript5", "typescript5/*"],
-  message: "typescript5 (the 5.9.3 island alias) is only for the parser islands (npm.ts, cjs-lexer.ts, lower-comptime.ts, ts7/world-check.ts) — everything else is the 7.0.2 world; the worlds never mix",
+  message: "typescript5 (the 5.9.3 island alias) is only for the parser islands (npm/host.ts, npm/module-specifiers.ts, cjs-lexer.ts, lower-comptime.ts, ts7/world-check.ts) — everything else is the 7.0.2 world; the worlds never mix",
 };
 const frontendFence = {
   group: ["**/frontend/*", "**/frontend/**"],

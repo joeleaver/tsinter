@@ -110,7 +110,7 @@ export function nodeLoadsAsCjs(file: string): boolean {
  * when it says so, null when no scope is found or the scope names neither
  * (syntax detection then decides an ambiguous file), "invalid" when the
  * nearest package.json does not parse. Board #281: the program's own
- * .js/.ts files classify through this too (program.ts isNodeEsmFile). */
+ * .js/.ts files classify through this too (program/module-forms.ts isNodeEsmFile). */
 export function nodePackageTypeOf(file: string): "module" | "commonjs" | "invalid" | null {
   for (let dir = dirname(resolvePath(file)); ; ) {
     // Node checks the boundary BEFORE probing the directory's package.json.

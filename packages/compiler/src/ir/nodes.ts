@@ -7009,7 +7009,7 @@ export function moduleEmbedsBuiltin(mod: IrModule, builtin: string): boolean {
 export const NPM_COMPRESS_MIN = 1024;
 
 /** True when the emitted npm tables will carry compressed module text —
- * the SAME candidate test emit-island.ts compresses by, so index.ts's
+ * the SAME candidate test emit-island.ts compresses by, so driver/compile.ts's
  * zlib link switch and emitter.ts's inflater installation stay in
  * lockstep with the emission (a candidate whose deflate happens not to
  * shrink stays plain; the installed inflater is then just unused). */

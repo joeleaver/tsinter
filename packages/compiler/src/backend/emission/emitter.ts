@@ -865,7 +865,7 @@ export class CEmitter {
       // still boots lazily, on the first island entry. Compressed module
       // text (emit-island.ts stores big sources as raw DEFLATE) needs the
       // inflater installed first — scr_zlib.c joins the link on the same
-      // moduleEmbedsCompressedNpm predicate (index.ts's zlib switch), so
+      // moduleEmbedsCompressedNpm predicate (the driver's zlib switch), so
       // compression-free dynamic builds keep their exact link line.
       ...(embedded && embedded.modules.length > 0
         ? [

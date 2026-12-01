@@ -14,7 +14,7 @@
  * which increments 5, 6 and 10 already emit.
  *
  * WHERE IT IS ALLOWED TO RUN. compile() validates the module ONCE and then
- * hands it to emitWasmModule (index.ts), so this pass is POST-validation:
+ * hands it to emitWasmModule (driver/compile.ts), so this pass is POST-validation:
  * it may produce shapes the frontend never would, and no validator sees
  * them. That is the whole reason the design works, and it is also the
  * reason the pass lives HERE — under the backend that consumes it — rather
