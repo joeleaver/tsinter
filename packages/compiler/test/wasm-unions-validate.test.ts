@@ -68,7 +68,8 @@ test("unions.ts: retag re-tags every FROM arm into its TO position, tag AND payl
   const toTag = (t: IrType): number => toArms.findIndex((a) => a.kind === t.kind);
   const mapTypeSoft = (t: IrType): ValType => (t.kind === "f64" ? F64 : I32);
 
-  const retagIdx = unions.retag("from-key", fromArms, "to-key", toTag, mapTypeSoft);
+  // No class arms, so no arm is refined (the test below covers refining).
+  const retagIdx = unions.retag("from-key", fromArms, "to-key", toTag, mapTypeSoft, () => null);
   const fromF64Struct = unions.armStruct("from-key", 0, F64);
   const fromBoolStruct = unions.armStruct("from-key", 1, I32);
   const toF64Struct = unions.armStruct("to-key", 0, F64);
@@ -145,4 +146,91 @@ test("unions.ts: retag re-tags every FROM arm into its TO position, tag AND payl
   // not a corrupted payload, but pinning both leaves no gap.
   expect((instance.exports["test_f64_payload"] as () => number)()).toBe(3.5);
   expect((instance.exports["test_bool_payload"] as () => number)()).toBe(1);
+});
+
+test("unions.ts: retag calls the TO arm's refine on the new box, and only for the arm that has one", async () => {
+  const mb = new ModuleBuilder();
+  const strRef: ValType = { kind: "ref", nullable: true, typeIndex: mb.arrayType("i16", true) };
+  const unused = (): never => {
+    throw new Error("not used by retag");
+  };
+  const unions = new UnionBuilder(mb, { strEq: unused, f64ToStr: unused, bytesToStrUtf8: unused, strRef: () => strRef, lit: unused });
+
+  // FROM [f64, bool, undefined] to TO [bool, f64, undefined, f64 over 10]:
+  // the positions differ, so a refine looked up by the FROM tag is caught.
+  // The refiner moves an f64 box over 10 from tag 1 to tag 3, as a class
+  // arm's moves a descendant's instance (union-classes.ts).
+  const fromArms: IrType[] = [F64_T, BOOL_T, UNDEFINED_T];
+  const toArms: IrType[] = [BOOL_T, F64_T, UNDEFINED_T];
+  const BIG = 3;
+  const toF64 = unions.armStruct("to-key", 1, F64);
+  const toBig = unions.armStruct("to-key", BIG, F64);
+  const refiner = mb.declareFunc(mb.funcType([unions.baseRef()], [unions.baseRef()]), "refine");
+  const rc = new Code();
+  rc.localGet(0);
+  rc.refCast(toF64);
+  rc.structGet(toF64, 1);
+  rc.f64Const(10);
+  rc.f64Gt();
+  rc.ifVoid();
+  rc.i32Const(BIG);
+  rc.localGet(0);
+  rc.refCast(toF64);
+  rc.structGet(toF64, 1);
+  rc.structNew(toBig);
+  rc.return_();
+  rc.end();
+  rc.localGet(0);
+  mb.setBody(refiner, [], rc.bytes());
+
+  const asked: number[] = [];
+  const retagIdx = unions.retag(
+    "from-key",
+    fromArms,
+    "to-key",
+    (t) => toArms.findIndex((a) => a.kind === t.kind),
+    (t) => (t.kind === "f64" ? F64 : I32),
+    (tTag) => {
+      asked.push(tTag);
+      return tTag === 1 ? refiner : null;
+    },
+  );
+  expect(asked).toEqual([1, 0]); // the two payload arms, by TO tag
+
+  const read = (name: string, push: (c: Code) => void, result: ValType, struct: number | null): void => {
+    const idx = mb.declareFunc(mb.funcType([], [result]), name);
+    const c = new Code();
+    push(c);
+    c.call(retagIdx);
+    if (struct !== null) c.refCast(struct);
+    c.structGet(struct ?? unions.base(), struct === null ? 0 : 1);
+    mb.setBody(idx, [], c.bytes());
+    mb.exportFunc(name, idx);
+  };
+  const f64Box = (v: number) => (c: Code): void => {
+    c.i32Const(0);
+    c.f64Const(v);
+    c.structNew(unions.armStruct("from-key", 0, F64));
+  };
+  const trueBox = (c: Code): void => {
+    c.i32Const(1);
+    c.i32Const(1);
+    c.structNew(unions.armStruct("from-key", 1, I32));
+  };
+  read("small_tag", f64Box(3.5), I32, null);
+  read("small_payload", f64Box(3.5), F64, toF64);
+  read("big_tag", f64Box(11.5), I32, null);
+  read("big_payload", f64Box(11.5), F64, toBig);
+  read("bool_tag", trueBox, I32, null);
+  read("bool_payload", trueBox, I32, unions.armStruct("to-key", 0, I32));
+  read("undef_tag", (c) => c.globalGet(unions.unitGlobal(2)), I32, null);
+
+  const bytes = mb.emit();
+  expect(WebAssembly.validate(bytes)).toBe(true);
+  const { instance } = await WebAssembly.instantiate(bytes, {});
+  const got = (name: string): number => (instance.exports[name] as () => number)();
+  expect([got("small_tag"), got("small_payload")]).toEqual([1, 3.5]);
+  expect([got("big_tag"), got("big_payload")]).toEqual([BIG, 11.5]);
+  expect([got("bool_tag"), got("bool_payload")]).toEqual([0, 1]);
+  expect(got("undef_tag")).toBe(2);
 });

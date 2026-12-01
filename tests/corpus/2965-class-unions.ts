@@ -1,3 +1,4 @@
+// @transform-types
 // GH #171: narrowing a union of class instances, by instanceof and by a
 // literal discriminant field.
 
