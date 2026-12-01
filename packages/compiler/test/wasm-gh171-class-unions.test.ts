@@ -287,6 +287,102 @@ if (x instanceof P) { console.log(x.n); console.log(q.concat([x]).length); }`,
     fence: { text: /a 'P\[\]' value is not representable in the target union/, stdout: "1\n" },
   },
   {
+    id: "GH171-70 a stale narrowed class union compared with null in a ternary condition",
+    src: `class A { x = 1; n = "n"; }
+class B { x = 2; n = "m"; b = 1; }
+type U = A | B | null | undefined;
+const start = (): U => null;
+let h = start();
+function put(v: U): void { h = v; }
+put(new A());
+if (h instanceof A) { put(null); console.log(h === null ? "T" : "F"); }`,
+    fence: { text: MEMBER, stdout: "" },
+  },
+  {
+    id: "GH171-71 the same comparison in a ternary used as a statement",
+    src: `class A { x = 1; n = "n"; }
+class B { x = 2; n = "m"; b = 1; }
+type U = A | B | null | undefined;
+const start = (): U => null;
+let h = start();
+function put(v: U): void { h = v; }
+put(new A());
+if (h instanceof A) { put(null); h === null ? console.log("T") : console.log("F"); }`,
+    fence: { text: MEMBER, stdout: "" },
+  },
+  {
+    id: "GH171-72 the same comparison, !==, in a ternary inside a closure called at once",
+    src: `class A { x = 1; n = "n"; }
+class B { x = 2; n = "m"; b = 1; }
+type U = A | B | null | undefined;
+const start = (): U => null;
+let h = start();
+function put(v: U): void { h = v; }
+put(new A());
+if (h instanceof A) { put(null); const t = ((): number => (h !== null ? 1 : 2))(); console.log(t); }`,
+    fence: { text: MEMBER, stdout: "" },
+  },
+  {
+    id: "GH171-73 the same comparison in a ternary inside a while condition",
+    src: `class A { x = 1; n = "n"; }
+class B { x = 2; n = "m"; b = 1; }
+type U = A | B | null | undefined;
+const start = (): U => null;
+let h = start();
+function put(v: U): void { h = v; }
+put(new A());
+let i = 0;
+if (h instanceof A) { put(null); while ((h === null ? 3 : 1) > i) i++; console.log(i); }`,
+    fence: { text: MEMBER, stdout: "" },
+  },
+  {
+    id: "GH171-74 a ternary on a narrowed class union that kept its class equals Node",
+    src: `class A { x = 1; n = "n"; }
+class B { x = 2; n = "m"; b = 1; }
+type U = A | B | null | undefined;
+const start = (): U => null;
+let h = start();
+function put(v: U): void { h = v; }
+put(new A());
+if (h instanceof A) { console.log(h === null ? "T" : "F", h !== null ? h.x : 0); h === null ? console.log("T") : console.log("F"); }`,
+  },
+  {
+    id: "GH171-75 a generic bounded by a class union writes the common ancestor's field of the one class it was called with",
+    src: `class Base { id = 1; get twice(): number { return this.id * 2; } set twice(v: number) { this.id = v / 2; } }
+class D extends Base { z = 1; }
+class S extends Base { w = 2; }
+function upd<T extends D | S>(v: T): T { v.id = 50; v.id++; v.twice = 8; return v; }
+console.log(upd(new D()).id, upd(new S()).twice);`,
+  },
+  {
+    id: "GH171-76 a race whose winner holds a descendant of a class arm, into a union that lists the descendant",
+    src: `class Base { id = 1; }
+class D extends Base { z = 7; }
+async function one(): Promise<Base | string> { const b: Base = new D(); return b; }
+async function two(): Promise<Base | D | string> { await new Promise((r) => setTimeout(r, 10)); return "s"; }
+void Promise.race([one(), two()]).then((v) => { if (v instanceof D) console.log("D", v.z); else console.log("not D"); });`,
+  },
+  {
+    id: "GH171-77 a keyed read of a record whose index signature is a class union, at a declared field of the base class",
+    src: `class Base { n = 1; }
+class Leaf extends Base { l = 3; }
+class Other { o = 7; }
+const b: Base = new Leaf();
+type R = { a: Base; [k: string]: Base | Leaf | Other };
+const r: R = { a: b, c: new Other() };
+for (const k of ["a", "c"]) { const v = r[k]!; console.log(v instanceof Leaf ? "leaf" : v instanceof Base ? "base" : "other"); }`,
+  },
+  {
+    id: "GH171-78 a keyed read of two fields of one class, into a union that lists its descendant",
+    src: `class Base { n = 1; }
+class Leaf extends Base { l = 3; }
+class Other { o = 7; }
+const b: Base = new Leaf();
+const r = { a: b, b: new Base() };
+const get = (k: string): Base | Leaf | Other => r[k as "a" | "b"];
+console.log(["a", "b"].map((k) => { const v = get(k); return v instanceof Leaf ? "leaf" : v instanceof Base ? "base" : "other"; }).join());`,
+  },
+  {
     id: "GH171-11 a class with [Symbol.hasInstance] keeps its refusal",
     src: `class A { x = 1; static [Symbol.hasInstance](v: unknown): boolean { return true; } }
 class B { y = 1; }

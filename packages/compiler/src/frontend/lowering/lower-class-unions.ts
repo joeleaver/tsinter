@@ -345,8 +345,17 @@ export function classUnionReceiver(L: Lowerer, access: ts.PropertyAccessExpressi
 }
 
 /** `node`, a member access's receiver the checker types as `receiver`, at
- * that class; as lowered where that is no class union. */
+ * that class: a class union's arms widened or narrowed, a descendant's
+ * instance widened; as lowered otherwise. */
 export function lowerClassReceiver(L: Lowerer, node: ts.Expression, receiver: IrType & { kind: "object" }): IrExpr {
   const value = L.lowerExpr(node);
-  return classUnionAt(L, node, value, receiver.className) ?? value;
+  const at = classUnionAt(L, node, value, receiver.className);
+  if (at !== null) return at;
+  // One class of a union already (a generic bounded by it, instantiated):
+  // a write or call through the union's common ancestor goes to that
+  // ancestor's slot.
+  const t = value.type;
+  return t.kind === "object" && t.className !== receiver.className && L.isSubclassOf(t.className, receiver.className)
+    ? { kind: "upcast", value, type: receiver, loc: value.loc }
+    : value;
 }

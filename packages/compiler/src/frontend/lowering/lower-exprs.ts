@@ -27,7 +27,7 @@ import { PoisonError, THIS_BINDING, boxFactsOf, dynUndefinedExpr, esDefinedFuncN
 import { isDynArmSite } from "./dyn-arm.js";
 import { armCast, armRetCast } from "./dyn-arm-rooted.js";
 import { noteDynArmExit } from "./dyn-arm-exits.js";
-import { foldedOver } from "../../ir/class-unions.js";
+import { chosenBy, foldedOver } from "../../ir/class-unions.js";
 import { classUnionInstanceOf, classUnionMember, classUnionReceiver, lowerClassReceiver } from "./lower-class-unions.js";
 import { armBag, bagPart } from "./dyn-arm-bag.js";
 import { IndexMergeContributor, lowerIndexMergeHelper, lowerNpmStaticSafeIndexRead, strCharsCall, tupleAsArray } from "./lower-containers.js";
@@ -3383,7 +3383,9 @@ function parenIsWriteReceiver(paren: ts.Expression): boolean {
       // literals) sit untaken in compiled JS. A boolLit carries no
       // effects, so dropping the condition read loses nothing.
       if (cond.kind === "boolLit") {
-        return L.lowerExpr(cond.value ? expr.whenTrue : expr.whenFalse);
+        // A comparison folded over a class union still runs first where the
+        // program checks its class unions (ir/class-unions.ts).
+        return chosenBy(cond, L.lowerExpr(cond.value ? expr.whenTrue : expr.whenFalse));
       }
       const ctxTs = L.checker.getContextualType(expr);
       const ctxMapped = ctxTs ? L.mapTypeOf(ctxTs) : null;

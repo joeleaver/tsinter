@@ -10673,7 +10673,12 @@ own error path where Node runs on:
   Passed into a union that lacks the value's arm, it ends with `a '<C>'
   value is not representable in the target union`; so does `q.concat([x])`
   for a narrowed `x` and an array `q` of the union, though nothing replaced
-  `x` (the fresh array has the narrowed class's type).
+  `x` (the fresh array has the narrowed class's type). An array of one
+  class concatenated into an array of a union that lists it stops the same
+  way with nothing narrowed, as on main (GH #317).
+  An `instanceof` on a value the checker had already narrowed to one class
+  by an assignment (`K.s = new A(); if (K.s instanceof A)`) is no such
+  construct: a replacement there answers as on main (GH #292).
   The constructs: `instanceof` over such a union, a shared or literal
   field (`v.kind`) or accessor read through it, a call or write through a
   common ancestor, its widening into a base class, its pass into a union

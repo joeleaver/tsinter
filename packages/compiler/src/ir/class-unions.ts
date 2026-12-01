@@ -57,9 +57,36 @@ export function foldedOver<T extends IrExpr>(lit: T, operand: IrExpr, arms: (uni
   return narrowed(operand) ? { ...lit, [FOLDED]: operand } : lit;
 }
 
+/** The key for a condition such a constant was, where the lowering kept
+ * only the arm it chose (`h === null ? a : b` is `b`): the program has to
+ * evaluate it first. */
+const CHOSEN: unique symbol = Symbol("classUnionChosenArm");
+type Chosen = { [CHOSEN]?: IrExpr };
+
+/** `node`, the arm (an expression, or a block of statements) chosen by
+ * `cond`; marked to evaluate `cond` first where it is a constant folded over
+ * a class union (foldedOver). */
+export function chosenBy<T extends object>(cond: IrExpr, node: T): T {
+  return cond.kind === "boolLit" && (cond as Folded)[FOLDED] !== undefined ? { ...node, [CHOSEN]: cond } : node;
+}
+
 /** Puts the evaluation back in front of every such constant, in place. */
 export function evaluateFolded(v: unknown): void {
   if (v === null || typeof v !== "object") return;
+  const c = v as Chosen & { kind?: string; body?: unknown[]; loc?: unknown; type?: unknown };
+  const cond = c[CHOSEN];
+  if (cond !== undefined) {
+    delete c[CHOSEN];
+    const first = { kind: "exprStmt", expr: cond, loc: cond.loc };
+    if (c.kind === "block") {
+      c.body = [first, ...c.body!];
+    } else {
+      const arm = { ...c };
+      for (const k of Object.keys(c)) delete (c as Record<string, unknown>)[k];
+      delete (c as Folded)[FOLDED];
+      Object.assign(c, { kind: "seqExpr", stmts: [first], result: arm, type: arm.type, loc: arm.loc });
+    }
+  }
   const n = v as Folded;
   const operand = n[FOLDED];
   if (operand !== undefined && n.kind === "boolLit") {

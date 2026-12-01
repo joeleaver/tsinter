@@ -735,7 +735,7 @@ Playweft sample games plus focused programs for each section above.
 | gap | status | what it blocks |
 |---|---|---|
 | **#170** iterable classes: generator `[Symbol.iterator]`, `Iterator<T>` returns, destructuring in a `for-of` header over a user iterable | open, refusal gap | `for (const o of objects)` and `for (const [coin, player] of contacts)`, the core shape of Playweft's system API |
-| **#171** narrowing class-instance unions (`instanceof`, literal discriminant field) | **built** (row `p3-class-unions`; corpus 2965; the lost-narrowing fences are S122). Method calls, field writes and `?.` on a still-unnarrowed union of classes with no common ancestor remain refusals | the overloaded `get(f: Field)` / `get(f: Vec3Field)` API shape |
+| **#171** narrowing class-instance unions (`instanceof`, literal discriminant field) | **built** (row `p3-class-unions`; corpus 2965; the lost-narrowing fences are S122). Method calls and field writes on a still-unnarrowed union of classes with no common ancestor remain refusals, as do `?.` on any class union (`D | S | null` too) and method calls through a generic bounded by one | the overloaded `get(f: Field)` / `get(f: Vec3Field)` API shape |
 | **Map/Set values holding functions** | **built** (probe w1 met SC2009, "'(dt: number) => void' values have no Map slot yet"; since then functions are Map values and keys and Set elements; row `p3-callbacks`) | a `Map<number, System>` closure registry, the natural form of "dispatch to closures by integer id". |
 | `export function` and ambient imports | #166, #167 | everything; this design is the fix |
 
