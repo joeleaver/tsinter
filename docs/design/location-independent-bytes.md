@@ -1,6 +1,6 @@
 # Location-independent bytes (#223): design
 
-Status: design only, for Joe to read before anything is built. It replaces the mechanism of `pw/u223-deterministic-emit`
+Status: accepted by Joe on 2026-11-30, every recommendation in §9 included; U0 (the split) comes first, then U1. It replaces the mechanism of `pw/u223-deterministic-emit`
 (01a197fa, 7283e3a1). **RUN** = executed for this design; **READ** = concluded from code or declarations; **UNTESTED** =
 neither. Line numbers are 7283e3a1's where the reviews gave them, otherwise main's.
 
@@ -23,7 +23,7 @@ location; the entry, profile, flags and `TSINTER_*` variables; the tsinter versi
 **Not an input:** the root's path, length or characters; the names of folders above it; a `name` in a package.json above it;
 an ancestor called `node_modules`; the route to a package outside it; symlinks on the way to the root.
 
-**Excluded, for Joe to accept (§9):**
+**Excluded (accepted, §9):**
 1. Programs that compile in their own location because Node shows it: `__filename`/`__dirname` (lower-exprs.ts:1737, 2002),
    `import.meta.url/filename/dirname` (2612–2629), `require.main.filename`, a `createRequire` base (lower-builtins.ts:223),
    Node's import and JSON-attribute errors (program.ts:2556, 2846, 2855, 2903), require stacks and `ERR_MODULE_NOT_FOUND`
@@ -200,6 +200,8 @@ npm.ts 1,520…): decision 5.
 | Compile result lists what depends on location; library mode may refuse an unnameable file | new API field and named diagnostic. No run-time difference, no entry |
 
 ## 9. Decisions for Joe
+**All six decided 2026-11-30: the recommendation, each time.**
+
 1. **Compile under canonical names?** A game built on your laptop, a colleague's and CI is the same file, so hashes, caches
    and replays agree. The price is a real refactor (U1) first. *Recommend yes.*
 2. **Where is a project's root?** Automatic needs nothing from anyone, but adding an import of `../shared/x.ts` moves the
