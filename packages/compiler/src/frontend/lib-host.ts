@@ -3,8 +3,8 @@
  * functions the lowering resolved, with their classes.
  *
  * One build sets the state (setLibHost) for the duration of its frontend
- * run; index.ts clears it in a finally. Outside library mode it is null and
- * nothing here runs (the provenance-registry precedent).
+ * run; driver/compile-wasm-library.ts clears it in a finally. Outside library
+ * mode it is null and nothing here runs (the provenance-registry precedent).
  *
  * Host modules:
  *   - with a profile: exactly the profile's `imports` keys;

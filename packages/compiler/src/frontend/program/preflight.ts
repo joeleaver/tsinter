@@ -1,0 +1,114 @@
+/* Preflight: the tsc gate, the import/export form fences, CommonJS require
+ * discipline and the module evaluation order, in that order. */
+
+import { hasSuppression, suppressedWriteSites } from "../ts-directives.js";
+import { type ScrDiagnostic, unsupportedDiag } from "../../diagnostics/diagnostic.js";
+import { dirname } from "node:path";
+import * as ts from "../ts7/adapter.js";
+import { isNodeModulesPath } from "../resolve.js";
+import { npmStaticPackageOfPath } from "../npm-static.js";
+import { ambientDtsPath } from "../shared.js";
+import type { LoadResult, StartupCrash } from "./load-result.js";
+import { loadProgram7 } from "./load-program.js";
+import { starConflictUses, declaredOnlyExportUses } from "./export-uses.js";
+import { locOf7 } from "./module-forms.js";
+import { clearImportEdgeMemo } from "./import-edge-memo.js";
+import { cjsNamedImportLinkCheck } from "./cjs-link-check.js";
+import { makeCheckerErrors } from "./checker-errors.js";
+import { registerWorkspaceImports } from "./workspace-registration.js";
+import { runTscGate, refuseTypeShapingSites } from "./tsc-gate.js";
+import { collectModuleEdges } from "./module-edges.js";
+import { evaluationOrder, resolutionCrash } from "./evaluation-order.js";
+
+/** tsc diagnostics (syntax + types), the supported-import fence, and the
+ * module evaluation order: fills load.moduleOrder (the SourceFiles
+ * themselves — the lowering consumes them directly) and returns the
+ * preflight diagnostics. The lowerer runs only on programs that pass. */
+export function checkPreflight(load: LoadResult): ScrDiagnostic[] {
+  const { diags, moduleOrder, startupCrash } = preflight7(load);
+  load.moduleOrder = moduleOrder;
+  load.startupCrash = startupCrash;
+  return [...diags, ...declaredOnlyExportUses(load), ...starConflictUses(load)];
+}
+
+/** The whole TS7-lane lifecycle for one entry: spawn (or share) a tsgo
+ * host, build the lowering-world program, run the ported preflight, and
+ * dispose EVERYTHING before returning — the CLI process must exit promptly,
+ * so no snapshot or tsgo child outlives the call. */
+export function checkPreflightTs7(
+  entryPath: string,
+  sharedHost?: ts.Ts7Host,
+): { diags: ScrDiagnostic[]; moduleOrder: string[] } {
+  const host = sharedHost ?? new ts.Ts7Host({ cwd: dirname(entryPath) });
+  try {
+    const load = loadProgram7(host, entryPath);
+    try {
+      const { diags, moduleOrder } = preflight7(load);
+      return { diags, moduleOrder: moduleOrder.map((sf) => sf.fileName) };
+    } finally {
+      load.disposeAll();
+    }
+  } finally {
+    if (!sharedHost) host.close();
+    clearImportEdgeMemo();
+  }
+}
+
+function preflight7(load: LoadResult): {
+  diags: ScrDiagnostic[];
+  moduleOrder: ts.SourceFile[];
+  startupCrash: StartupCrash | null;
+} {
+  const { program, entry } = load;
+  const diags: ScrDiagnostic[] = [...load.configDiags];
+  registerWorkspaceImports(program);
+
+  const checkerErrors = makeCheckerErrors(entry);
+  const { islandJsFile } = checkerErrors;
+  const shapingSites = runTscGate(load, checkerErrors, diags);
+
+  const ambient = ambientDtsPath();
+  // node_modules JS that no --npm-static opt-in claims is NOT program
+  // source even when maxNodeModuleJsDepth pulled it into the checker's
+  // program (see checker-errors.ts nodeModulesJsSuppressed): its execution home is the
+  // island, so preflight's statement walks skip it — no import fences, no
+  // module edges, no statement counts from files the lowering never lowers.
+  const userFiles = program
+    .getSourceFiles()
+    .filter(
+      (sf) =>
+        sf.fileName !== ambient &&
+        !sf.isDeclarationFile &&
+        !sf.fileName.endsWith(".json") &&
+        (!isNodeModulesPath(sf.fileName) || npmStaticPackageOfPath(sf.fileName) !== null) &&
+        // Workspace-linked shipped JS (see islandJsFile): its execution
+        // home is the island exactly like node_modules JS, so no import
+        // fences, no module edges, no statement counts from it. Its .ts
+        // files (a workspace package imported bare AND reached relatively)
+        // stay program source — only the island-bound JS steps out.
+        !islandJsFile(sf.fileName),
+    );
+
+  // docs/design/ts-directives.md: in a file whose TypeScript errors a
+  // directive can suppress, the writes Node rejects that a suppressed
+  // error would otherwise let through (a const binding, a read-only value)
+  // refuse by name at the site.
+  {
+    const holeChecker = program.getTypeChecker();
+    for (const sf of userFiles) {
+      if (!hasSuppression(sf)) continue;
+      for (const site of suppressedWriteSites(sf, holeChecker)) {
+        diags.push(unsupportedDiag("SC1090", locOf7(site.node), site.feature));
+      }
+    }
+  }
+
+  const moduleEdges = collectModuleEdges(program, userFiles, diags);
+  const order = evaluationOrder(program, entry, moduleEdges, diags);
+  refuseTypeShapingSites(load, checkerErrors, shapingSites, order, diags);
+  const resolveCrash = resolutionCrash(entry, moduleEdges, diags);
+
+  const linkCrash = resolveCrash !== null ? null : cjsNamedImportLinkCheck(program, entry, order, diags);
+
+  return { diags, moduleOrder: order, startupCrash: resolveCrash ?? linkCrash };
+}

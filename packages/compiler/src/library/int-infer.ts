@@ -64,7 +64,7 @@
  * unbounded counter may leave ±(2^53 − 1)) rather than a spurious
  * NaN complaint. External calls of the same slots are the wrapper's
  * business (inbound integer parameters range-check at the marshalled
- * edge — index.ts assembles the host-contract trap). Undeclared function
+ * edge — driver/library-section.ts assembles the host-contract trap). Undeclared function
  * boundaries stay TOP — the obligations are the contract; the strategy
  * is free.
  *
