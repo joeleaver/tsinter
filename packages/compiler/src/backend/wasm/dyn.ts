@@ -142,6 +142,7 @@ import { Shapes } from "./shapes.js";
 import { ProtoIc } from "./proto-ic.js";
 import type { ArraySort } from "./sort.js";
 import { emitArrInvoke } from "./dyn-arr-invoke.js";
+import { VEC_LEN, dynBufType, emitArrGet, emitArrHas, emitArrMove, emitArrOwn, emitArrSet, emitBufCopyOwn, emitBufOwn, type OwnReason } from "./dyn-array.js";
 import { emitFlatCast } from "./strings.js";
 import { RE_F_DYN_BOX, RE_F_LAST_INDEX } from "./regex-value.js";
 import { F64, I32, ModuleBuilder, type FieldType, type ValType } from "./module.js";
@@ -294,12 +295,6 @@ const BUILTIN_OBJ_NAMES: readonly [number, string][] = [
 /** `eq`'s s33 encoding — the payload slot's heap type. Every GC object is
  * a subtype, and unlike `any` it admits `ref.eq` (see the header). */
 const EQ_HEAP = -0x13;
-
-/** arrays.ts's vector field indices, repeated here because the ARR
- * payload reads them directly (its loops carry their own bounds, so the
- * checked vec helpers would be dead work). */
-export const VEC_LEN = 0;
-const VEC_BUF = 1;
 
 /** `$dynBytes`'s field indices. `isBuffer` is the flag C carries beside
  * the kind (the header's rule: flags never become kind ids) — mirrors
@@ -825,28 +820,30 @@ export class DynBuilder {
     c.structGet(this.deps.arrVec().struct, VEC_LEN);
   }
 
-  /** Element `i` — the UNCHECKED read, C's `d->v.arr.items[i]`. Walker
-   * loops carry the bound themselves, so the vec helper's index check
-   * would be dead work (and its trap the wrong answer). */
-  arrAt(c: Code, pushVec: (c: Code) => void, pushIndex: (c: Code) => void): void {
-    const v = this.deps.arrVec();
-    pushVec(c);
-    c.structGet(v.struct, VEC_BUF);
-    pushIndex(c);
-    c.arrayGet(v.bufType);
+  /** Element `i` as a JS value (a hole reads as `undefined`). The four
+   * element accessors are dyn-array.ts's (GH #214). */
+  arrGet(c: Code, pushVec: (c: Code) => void, pushIndex: (c: Code) => void): void {
+    emitArrGet(this, c, pushVec, pushIndex);
   }
 
-  /** Element `i` = a value — the UNCHECKED write, C's
-   * `d->v.arr.items[i] = ...`. The vector is pushed FRESH by the caller
-   * (a preceding pad loop may have grown and REPLACED the buffer, so the
-   * buffer read has to happen after it, not before). */
+  /** Element `i`'s slot, null when it is a hole; the caller tests presence. */
+  arrHas(c: Code, pushVec: (c: Code) => void, pushIndex: (c: Code) => void): void {
+    emitArrHas(this, c, pushVec, pushIndex);
+  }
+
+  /** Element `i`'s slot for a copy into another vector's slot, hole kept. */
+  arrMove(c: Code, pushVec: (c: Code) => void, pushIndex: (c: Code) => void): void {
+    emitArrMove(this, c, pushVec, pushIndex);
+  }
+
+  /** Element `i` of an internal vector that cannot hold a hole, and why. */
+  arrOwn(c: Code, pushVec: (c: Code) => void, pushIndex: (c: Code) => void, why: OwnReason): void {
+    emitArrOwn(this, c, pushVec, pushIndex, why);
+  }
+
+  /** Element `i` = a value, unchecked (dyn-array.ts emitArrSet). */
   arrSet(c: Code, pushVec: (c: Code) => void, pushIndex: (c: Code) => void, pushValue: (c: Code) => void): void {
-    const v = this.deps.arrVec();
-    pushVec(c);
-    c.structGet(v.struct, VEC_BUF);
-    pushIndex(c);
-    pushValue(c);
-    c.arraySet(v.bufType);
+    emitArrSet(this, c, pushVec, pushIndex, pushValue);
   }
 
   /** A fresh empty dyn VECTOR — `scr_dyn_new_arr`'s payload. */
@@ -1444,7 +1441,7 @@ export class DynBuilder {
       c.f64Lt();
       c.i32And();
       c.ifResult(this.dynRef());
-      this.arrAt(c, (x) => x.localGet(A), (x) => {
+      this.arrGet(c, (x) => x.localGet(A), (x) => {
         x.localGet(1);
         x.i32TruncF64S();
       });
@@ -1543,18 +1540,18 @@ export class DynBuilder {
       c.localGet(N);
       c.i32GeS();
       c.brIf(1);
-      this.arrAt(c, (x) => x.localGet(V), (x) => x.localGet(I));
+      this.arrOwn(c, (x) => x.localGet(V), (x) => x.localGet(I), "pair");
       c.localSet(K);
       this.arrPayload(c, (x) => x.localGet(K));
       c.localSet(P);
-      this.arrAt(c, (x) => x.localGet(P), (x) => x.i32Const(0));
+      this.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(0), "pair");
       c.localSet(K);
       c.localGet(TB);
       c.localGet(K);
       c.call(t.mapFn("get"));
       c.localSet(BV);
       c.ifVoid();
-      this.arrAt(c, (x) => x.localGet(P), (x) => x.i32Const(1));
+      this.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(1), "pair");
       c.localGet(BV);
       c.call(this.deepEqDyn());
       c.i32Eqz();
@@ -3408,7 +3405,7 @@ export class DynBuilder {
           c.ifResult(dynRef);
           c.globalGet(this.undefinedGlobal());
           c.else_();
-          this.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(0));
+          this.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(0), "arg");
           c.end();
           c.localSet(ARG0);
           c.localGet(RECV);
@@ -3633,7 +3630,7 @@ export class DynBuilder {
     // re-declared: types intern BY SHAPE (module.ts), so a second
     // declaration of `(array (mut (ref null $dyn)))` would collide with
     // this one anyway — asking for it by name is just honest about that.
-    return this.deps.arrVec().bufType;
+    return dynBufType(this);
   }
 
   private thisStackBuf(): number {
@@ -3691,7 +3688,7 @@ export class DynBuilder {
       c.globalGet(this.thisStackBuf());
       c.i32Const(0);
       c.localGet(N);
-      c.arrayCopy(bufT, bufT);
+      emitBufCopyOwn(this, c);
       c.localGet(NB);
       c.globalSet(this.thisStackBuf());
       c.end();
@@ -3728,7 +3725,6 @@ export class DynBuilder {
    * names). */
   thisGet(): number {
     return this.cached("thisGet", [], [this.dynRef()], (idx) => {
-      const bufT = this.thisStackBufType();
       const c = new Code();
       c.globalGet(this.thisStackLen());
       c.i32Eqz();
@@ -3740,7 +3736,7 @@ export class DynBuilder {
       c.globalGet(this.thisStackLen());
       c.i32Const(1);
       c.i32Sub();
-      c.arrayGet(bufT);
+      emitBufOwn(this, c, "internal");
       c.refAsNonNull();
       c.end();
       this.mb.setBody(idx, [], c.bytes());
@@ -4324,7 +4320,7 @@ export class DynBuilder {
       c.localGet(N);
       c.i32GeU();
       c.brIf(1);
-      this.arrAt(c, (x) => x.localGet(KS), (x) => x.localGet(I));
+      this.arrOwn(c, (x) => x.localGet(KS), (x) => x.localGet(I), "keys");
       c.structGet(this.dynT(), DYN_REF);
       emitFlatCast(c, this.deps.strType());
       c.localSet(KX);
@@ -4556,7 +4552,7 @@ export class DynBuilder {
       c.brIf(1);
       c.localGet(0);
       c.localGet(I);
-      this.arrAt(c, (x) => x.localGet(1), (x) => x.localGet(I));
+      this.arrMove(c, (x) => x.localGet(1), (x) => x.localGet(I));
       c.call(this.viewSetI());
       c.globalGet(this.deps.excKind());
       c.ifVoid();
@@ -4609,7 +4605,7 @@ export class DynBuilder {
       c.localGet(0);
       c.localGet(I);
       c.call(this.viewGetI());
-      this.arrAt(c, (x) => x.localGet(1), (x) => x.localGet(I));
+      this.arrHas(c, (x) => x.localGet(1), (x) => x.localGet(I));
       c.call(this.strictEq());
       c.i32Eqz();
       c.ifVoid();
@@ -4697,7 +4693,7 @@ export class DynBuilder {
       c.refNull(dynT);
       c.return_();
       c.end();
-      this.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(0));
+      this.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(0), "arg");
       c.localSet(CB);
       c.localGet(0);
       c.call(this.viewLen());
@@ -4866,7 +4862,7 @@ export class DynBuilder {
       c.localGet(0);
       c.localGet(0);
       c.call(this.viewLen());
-      this.arrAt(c, (x) => x.localGet(1), (x) => x.localGet(I));
+      this.arrOwn(c, (x) => x.localGet(1), (x) => x.localGet(I), "arg");
       c.call(this.viewSetI());
       c.globalGet(this.deps.excKind());
       c.ifVoid();
@@ -5054,13 +5050,13 @@ export class DynBuilder {
         c.localGet(N);
         c.i32GeU();
         c.brIf(1);
-        this.arrAt(c, (x) => x.localGet(PAIRS), (x) => x.localGet(I));
+        this.arrOwn(c, (x) => x.localGet(PAIRS), (x) => x.localGet(I), "pair");
         c.localSet(P);
         c.localGet(0);
-        this.arrAt(c, (x) => this.arrPayload(x, (y) => y.localGet(P)), (x) => x.i32Const(0));
+        this.arrOwn(c, (x) => this.arrPayload(x, (y) => y.localGet(P)), (x) => x.i32Const(0), "pair");
         c.structGet(dynT, DYN_REF);
         emitFlatCast(c, this.deps.strType());
-        this.arrAt(c, (x) => this.arrPayload(x, (y) => y.localGet(P)), (x) => x.i32Const(1));
+        this.arrOwn(c, (x) => this.arrPayload(x, (y) => y.localGet(P)), (x) => x.i32Const(1), "pair");
         c.call(this.keySet());
         c.globalGet(this.deps.excKind());
         c.ifVoid();
@@ -5144,7 +5140,7 @@ export class DynBuilder {
         c.localGet(ARGC);
         c.i32LtU();
         c.ifResult(this.dynRef());
-        this.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(i));
+        this.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(i), "arg");
         c.else_();
         c.globalGet(this.undefinedGlobal());
         c.end();
@@ -5302,7 +5298,7 @@ export class DynBuilder {
           c.refNull(this.dynT());
           c.return_();
           c.end();
-          this.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(0));
+          this.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(0), "arg");
           c.localSet(CB);
           // The walk holds the table still (no compaction while it runs,
           // Node's ordered list with tombstones: entries a callback adds,
@@ -6188,8 +6184,8 @@ export class DynBuilder {
       c.localGet(AN);
       c.i32GeS();
       c.brIf(1);
-      this.arrAt(c, (x) => x.localGet(ARRA), (x) => x.localGet(AI));
-      this.arrAt(c, (x) => x.localGet(ARRB), (x) => x.localGet(AI));
+      this.arrHas(c, (x) => x.localGet(ARRA), (x) => x.localGet(AI));
+      this.arrHas(c, (x) => x.localGet(ARRB), (x) => x.localGet(AI));
       c.call(this.deepEqDyn());
       c.i32Eqz();
       c.ifVoid();
@@ -6622,7 +6618,7 @@ export class DynBuilder {
         c.call(concat);
         c.localSet(OUT);
         c.end();
-        this.arrAt(c, (x) => x.localGet(A), (x) => x.localGet(I));
+        this.arrGet(c, (x) => x.localGet(A), (x) => x.localGet(I));
         c.localTee(E);
         c.structGet(dynT, DYN_KIND);
         // K is the OUTER dispatch's local, reused for the element kind.
@@ -7021,7 +7017,7 @@ export class DynBuilder {
       c.localGet(N);
       c.i32GeU();
       c.brIf(1);
-      this.arrAt(c, (x) => x.localGet(S), (x) => x.localGet(I));
+      this.arrOwn(c, (x) => x.localGet(S), (x) => x.localGet(I), "internal");
       c.structGet(this.dynT(), DYN_REF);
       c.localGet(0);
       c.structGet(this.dynT(), DYN_REF);
@@ -7356,7 +7352,7 @@ export class DynBuilder {
         c.call(concat);
         c.localSet(OUT);
         c.end();
-        this.arrAt(c, (x) => x.localGet(A), (x) => x.localGet(I));
+        this.arrGet(c, (x) => x.localGet(A), (x) => x.localGet(I));
         c.localTee(E);
         c.structGet(dynT, DYN_KIND);
         c.localSet(K);
@@ -8498,7 +8494,7 @@ export class DynBuilder {
           this.arrLen(c, (x) => this.arrPayload(x, (y) => y.localGet(0)));
           c.i32LtU();
           c.ifVoid();
-          this.arrAt(
+          this.arrGet(
             c,
             (x) => this.arrPayload(x, (y) => y.localGet(0)),
             (x) => x.localGet(IDX),
@@ -9600,7 +9596,7 @@ export class DynBuilder {
         c.i32GeS();
         c.i32And();
         c.ifVoid();
-        this.arrAt(c, (x) => this.arrPayload(x, (y) => y.localGet(0)), (x) => x.localGet(IDX));
+        this.arrHas(c, (x) => this.arrPayload(x, (y) => y.localGet(0)), (x) => x.localGet(IDX));
         c.localTee(E);
         c.refIsNull();
         c.ifVoid();
@@ -10324,7 +10320,7 @@ export class DynBuilder {
       c.localGet(N);
       c.i32GeU();
       c.brIf(1);
-      this.arrAt(c, (x) => x.localGet(A), (x) => x.localGet(I));
+      this.arrOwn(c, (x) => x.localGet(A), (x) => x.localGet(I), "keys");
       c.structGet(this.dynT(), DYN_REF);
       emitFlatCast(c, this.deps.strType());
       c.localTee(K);
@@ -10980,7 +10976,7 @@ export class DynBuilder {
             x.f64ConvertI32U();
             x.call(this.deps.f64ToStr());
           },
-          (x) => this.arrAt(x, (y) => y.localGet(A), (y) => y.localGet(I)),
+          (x) => this.arrHas(x, (y) => y.localGet(A), (y) => y.localGet(I)),
         );
         c.localGet(I);
         c.i32Const(1);
@@ -11290,7 +11286,7 @@ export class DynBuilder {
           c.brIf(1);
           c.localGet(E);
           c.structGet(entryT, ENTRY_KEY);
-          this.arrAt(c, (x) => this.arrPayload(x, (y) => y.localGet(EX)), (x) => x.localGet(XJ));
+          this.arrOwn(c, (x) => this.arrPayload(x, (y) => y.localGet(EX)), (x) => x.localGet(XJ), "keys");
           c.structGet(dynT, DYN_REF);
           emitFlatCast(c, this.deps.strType());
           c.call(this.deps.strEq());
@@ -11428,24 +11424,27 @@ export class DynBuilder {
         c.localGet(N);
         c.i32GeU();
         c.brIf(1);
-        this.arrAt(
+        this.arrOwn(
           c,
           (x) => this.arrPayload(x, (y) => y.localGet(PAIRS)),
           (x) => x.localGet(I),
+          "pair",
         );
         c.localSet(P);
         c.localGet(O);
-        this.arrAt(
+        this.arrOwn(
           c,
           (x) => this.arrPayload(x, (y) => y.localGet(P)),
           (x) => x.i32Const(0),
+          "pair",
         );
         c.structGet(dynT, DYN_REF);
         emitFlatCast(c, this.deps.strType());
-        this.arrAt(
+        this.arrOwn(
           c,
           (x) => this.arrPayload(x, (y) => y.localGet(P)),
           (x) => x.i32Const(1),
+          "pair",
         );
         c.call(this.objPutW()); // GH #137: through to an error
         c.localGet(I);
@@ -11756,7 +11755,7 @@ export class DynBuilder {
     c.localGet(N);
     c.i32LtU();
     c.ifResult(this.dynRef());
-    this.arrAt(c, (x) => x.localGet(A), (x) => x.localGet(I));
+    this.arrGet(c, (x) => x.localGet(A), (x) => x.localGet(I));
     c.else_();
     c.globalGet(this.undefinedGlobal());
     c.end();
@@ -12031,7 +12030,7 @@ export class DynBuilder {
         c.i32GeU();
         c.brIf(1);
         c.localGet(0);
-        this.arrAt(c, (x) => x.localGet(A), (x) => x.localGet(I));
+        this.arrGet(c, (x) => x.localGet(A), (x) => x.localGet(I));
         c.localTee(E);
         c.refIsNull();
         c.ifResult(this.dynRef());
@@ -12213,7 +12212,7 @@ export class DynBuilder {
       c.i32GeU();
       c.brIf(1);
       c.localGet(0);
-      this.arrAt(c, (x) => x.localGet(A), (x) => x.localGet(I));
+      this.arrOwn(c, (x) => x.localGet(A), (x) => x.localGet(I), "arg");
       c.call(this.assign());
       c.refIsNull();
       c.ifVoid();
@@ -12748,7 +12747,7 @@ export class DynBuilder {
           c.localGet(KN);
           c.i32GeU();
           c.brIf(1);
-          this.arrAt(c, (x) => x.localGet(KA), (x) => x.localGet(KI));
+          this.arrOwn(c, (x) => x.localGet(KA), (x) => x.localGet(KI), "keys");
           c.structGet(this.dynT(), DYN_REF);
           emitFlatCast(c, this.deps.strType());
           c.localSet(KK);
@@ -13388,15 +13387,15 @@ export class DynBuilder {
       c.localGet(N);
       c.i32GeU();
       c.brIf(1);
-      this.arrAt(c, (x) => x.localGet(DVEC), (x) => x.localGet(I));
+      this.arrOwn(c, (x) => x.localGet(DVEC), (x) => x.localGet(I), "pair");
       c.localSet(PAIR);
       this.arrPayload(c, (x) => x.localGet(PAIR));
       c.localSet(PP);
-      this.arrAt(c, (x) => x.localGet(PP), (x) => x.i32Const(0));
+      this.arrOwn(c, (x) => x.localGet(PP), (x) => x.i32Const(0), "pair");
       c.structGet(dynT, DYN_REF);
       emitFlatCast(c, this.deps.strType());
       c.localSet(KEY);
-      this.arrAt(c, (x) => x.localGet(PP), (x) => x.i32Const(1));
+      this.arrOwn(c, (x) => x.localGet(PP), (x) => x.i32Const(1), "pair");
       c.localTee(DV);
       c.structGet(dynT, DYN_KIND);
       c.localSet(DVK);
@@ -13745,7 +13744,7 @@ export class DynBuilder {
       c.ifResult(this.dynRef());
       c.globalGet(this.undefinedGlobal());
       c.else_();
-      this.arrAt(c, (x) => x.localGet(0), (x) => x.i32Const(0));
+      this.arrOwn(c, (x) => x.localGet(0), (x) => x.i32Const(0), "arg");
       c.end();
       c.localTee(CB);
       c.structGet(this.dynT(), DYN_KIND);
@@ -13850,7 +13849,7 @@ export class DynBuilder {
         c.localGet(2);
         c.return_();
         c.end();
-        this.arrAt(c, (x) => x.localGet(0), (x) => x.localGet(1));
+        this.arrOwn(c, (x) => x.localGet(0), (x) => x.localGet(1), "arg");
         c.localSet(A);
         c.localGet(A);
         c.structGet(this.dynT(), DYN_KIND);
@@ -14119,7 +14118,7 @@ export class DynBuilder {
           c.localGet(ARGC);
           c.i32LtU();
           c.ifResult(this.dynRef());
-          this.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(i));
+          this.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(i), "arg");
           c.else_();
           c.globalGet(this.undefinedGlobal());
           c.end();
@@ -14194,7 +14193,7 @@ export class DynBuilder {
             });
             c.return_();
             c.end();
-            this.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(0));
+            this.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(0), "arg");
             c.localSet(E);
             c.localGet(E);
             c.structGet(dynT, DYN_KIND);
@@ -14808,7 +14807,7 @@ export class DynBuilder {
               () => c.localGet(ARGC),
               () => {
                 c.localGet(OUT);
-                this.arrAt(c, (x) => x.localGet(1), (x) => x.localGet(I));
+                this.arrOwn(c, (x) => x.localGet(1), (x) => x.localGet(I), "arg");
                 c.call(this.arrPush());
               },
             );
@@ -14997,12 +14996,12 @@ export class DynBuilder {
               c.i32Const(2);
               c.i32GeU();
               c.ifVoid();
-              this.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(0));
+              this.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(0), "arg");
               c.localTee(M);
               c.structGet(dynT, DYN_KIND);
               c.i32Const(DK.STR);
               c.i32Eq();
-              this.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(1));
+              this.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(1), "arg");
               c.structGet(dynT, DYN_KIND);
               c.i32Const(DK.STR);
               c.i32Eq();
@@ -15013,7 +15012,7 @@ export class DynBuilder {
                 x.localGet(M);
                 x.structGet(dynT, DYN_REF);
                 emitFlatCast(x, this.deps.strType());
-                this.arrAt(x, (y) => y.localGet(1), (y) => y.i32Const(1));
+                this.arrOwn(x, (y) => y.localGet(1), (y) => y.i32Const(1), "arg");
                 x.structGet(dynT, DYN_REF);
                 emitFlatCast(x, this.deps.strType());
                 x.call(this.strReplaceHelper(method === "replaceAll"));
@@ -15031,7 +15030,7 @@ export class DynBuilder {
             c.i32Const(1);
             c.i32GeU();
             c.ifVoid();
-            this.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(0));
+            this.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(0), "arg");
             c.localTee(M);
             c.structGet(dynT, DYN_KIND);
             c.i32Const(DK.STR);

@@ -253,3 +253,13 @@ FE producers/consumers of array<jsval>: lower-builtins.ts 7914, 7967; lower-expr
 - Whether `thisStack` can be pushed a null in practice (needs an apply-aliased null).
 - dynCheck element behaviour for inner dyn/jsval beyond the identity.
 - arrays.ts join / search instantiation for [vd]; typed-array sources.
+
+## 11. The five `?` rows, settled in H0
+
+H0 gave every site an accessor (dyn-array.ts: arrGet G, arrHas H, arrMove C, arrOwn I with a reason). The five rows above marked `?` were settled as follows; line numbers are the audit's.
+
+- dyn.ts 6179, 6180, deepEqDyn ARR elements: **H, arrHas.** Node's strict AND loose `deepEqual` both tell `[,1]` from `[undefined,1]` (design §3.1's oracle; the loose note in the row is wrong), so the walk needs the slot itself, presence first. H1 compares presence before values.
+- arrays.ts:190-212, hasUndef [vd]: **H, the "has" read** (`emitVecRead(..., "has")`). It asks whether a slot holds undefined OR is a hole, so it must see the null slot, not a mapped value. Missing the DK.UNDEF box stays a separate gap (§6), not a holes question.
+- emitter 27692, the `dyn.arrAt` IR read (producers FE lower-containers, lower-inspect, lower-stmts' Map/iterator-pack walks): **G, arrGet.** The element becomes a local's value. Most producers are iterator packs (I, no hole), but one route reads a user array, and arrGet is exact for both: on a vector with no hole it is the raw read. The IR name stays `dyn.arrAt` (shared with the LLVM backend).
+- emitter 37179, arrHasUndef [vd]: **H**, through hasUndef above (one helper, one decision).
+- emitter 41847, the [vd] sort classify function: **H.** It receives the work buffer's slot as the sort driver moved it (class C), so it sees the hole. H1 classes a null as 2 (hole) for `vec(dyn)`, as dyn-arr-sort.ts sortClass already does, so `any[]` and dynamic sorts agree.

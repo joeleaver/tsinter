@@ -3,7 +3,7 @@
  * `%w.dyn.invoke:<method>` (dyn.ts invokeRaw) that change the receiver's
  * own vector in place. Moved out of dyn.ts unchanged (GH #214 H0a); the
  * frame they emit into is dyn-arr-invoke.ts's. */
-import { VEC_LEN } from "./dyn.js";
+import { VEC_LEN } from "./dyn-array.js";
 import type { ArrInvokeFrame } from "./dyn-arr-invoke.js";
 
 /** invoke's ARR arm for `push`. */
@@ -15,7 +15,7 @@ export function emitPush(f: ArrInvokeFrame): void {
     () => c.localGet(ARGC),
     () => {
       c.localGet(A);
-      b.arrAt(c, (x) => x.localGet(1), (x) => x.localGet(I));
+      b.arrOwn(c, (x) => x.localGet(1), (x) => x.localGet(I), "arg");
       c.call(b.arrPush());
     },
   );
@@ -27,7 +27,7 @@ export function emitPush(f: ArrInvokeFrame): void {
 
 /** invoke's ARR arm for `pop`, `shift`. */
 export function emitPopShift(f: ArrInvokeFrame): void {
-  const { b, c, method, vecT, A, N, I, E, J, forLoop, elemAt } = f;
+  const { b, c, method, vecT, A, N, I, E, J, forLoop, elemGet } = f;
   c.localGet(N);
   c.i32Eqz();
   c.ifVoid();
@@ -39,12 +39,12 @@ export function emitPopShift(f: ArrInvokeFrame): void {
     c.i32Const(1);
     c.i32Sub();
     c.localSet(I);
-    elemAt(I);
+    elemGet(I);
     c.localSet(E);
   } else {
     c.i32Const(0);
     c.localSet(I);
-    elemAt(I);
+    elemGet(I);
     c.localSet(E);
     // The close-up. `array.copy` would say the same thing
     // in one instruction, but only over the raw buffers,
@@ -66,7 +66,7 @@ export function emitPopShift(f: ArrInvokeFrame): void {
             x.i32Const(1);
             x.i32Add();
             x.localSet(J);
-            b.arrAt(x, (y) => y.localGet(A), (y) => y.localGet(J));
+            b.arrMove(x, (y) => y.localGet(A), (y) => y.localGet(J));
           },
         );
       },
@@ -94,7 +94,7 @@ export function emitUnshift(f: ArrInvokeFrame): void {
     () => c.localGet(ARGC),
     () => {
       c.localGet(A);
-      b.arrAt(c, (x) => x.localGet(1), (x) => x.localGet(I));
+      b.arrOwn(c, (x) => x.localGet(1), (x) => x.localGet(I), "arg");
       c.call(b.arrPush());
     },
   );
@@ -117,7 +117,7 @@ export function emitUnshift(f: ArrInvokeFrame): void {
     c,
     (x) => x.localGet(A),
     (x) => x.localGet(J),
-    (x) => b.arrAt(x, (y) => y.localGet(A), (y) => y.localGet(I)),
+    (x) => b.arrMove(x, (y) => y.localGet(A), (y) => y.localGet(I)),
   );
   c.br(0);
   c.end();
@@ -131,7 +131,7 @@ export function emitUnshift(f: ArrInvokeFrame): void {
         c,
         (x) => x.localGet(A),
         (x) => x.localGet(I),
-        (x) => b.arrAt(x, (y) => y.localGet(1), (y) => y.localGet(I)),
+        (x) => b.arrOwn(x, (y) => y.localGet(1), (y) => y.localGet(I), "arg"),
       );
     },
   );
@@ -143,7 +143,7 @@ export function emitUnshift(f: ArrInvokeFrame): void {
 
 /** invoke's ARR arm for `reverse`. */
 export function emitReverse(f: ArrInvokeFrame): void {
-  const { b, c, A, N, I, E, J, forLoop, elemAt } = f;
+  const { b, c, A, N, I, E, J, forLoop, elemMove } = f;
   c.i32Const(0);
   c.localSet(I);
   forLoop(
@@ -159,13 +159,13 @@ export function emitReverse(f: ArrInvokeFrame): void {
       c.localGet(I);
       c.i32Sub();
       c.localSet(J);
-      elemAt(I);
+      elemMove(I);
       c.localSet(E);
       b.arrSet(
         c,
         (x) => x.localGet(A),
         (x) => x.localGet(I),
-        (x) => b.arrAt(x, (y) => y.localGet(A), (y) => y.localGet(J)),
+        (x) => b.arrMove(x, (y) => y.localGet(A), (y) => y.localGet(J)),
       );
       b.arrSet(
         c,
@@ -181,7 +181,7 @@ export function emitReverse(f: ArrInvokeFrame): void {
 
 /** invoke's ARR arm for `splice`. */
 export function emitSplice(f: ArrInvokeFrame): void {
-  const { b, c, vecT, A, N, I, ARGC, OUT, F0, F1, J, B, A2, bailIfPending, forLoop, elemAt } = f;
+  const { b, c, vecT, A, N, I, ARGC, OUT, F0, F1, J, B, A2, bailIfPending, forLoop, elemMove } = f;
   // start (relative), then deleteCount: absent with no
   // start → 0, absent with a start → len - start, else
   // clamp(ToIntegerOrInfinity(dc), 0, len - start).
@@ -253,7 +253,7 @@ export function emitSplice(f: ArrInvokeFrame): void {
     },
     () => {
       c.localGet(OUT);
-      elemAt(I);
+      elemMove(I);
       c.call(b.arrPush());
     },
   );
@@ -267,7 +267,7 @@ export function emitSplice(f: ArrInvokeFrame): void {
     () => c.localGet(N),
     () => {
       c.localGet(A2);
-      elemAt(I);
+      elemMove(I);
       c.call(b.arrPush());
     },
   );
@@ -280,7 +280,7 @@ export function emitSplice(f: ArrInvokeFrame): void {
     () => c.localGet(ARGC),
     () => {
       c.localGet(A);
-      b.arrAt(c, (x) => x.localGet(1), (x) => x.localGet(I));
+      b.arrOwn(c, (x) => x.localGet(1), (x) => x.localGet(I), "arg");
       c.call(b.arrPush());
     },
   );
@@ -290,7 +290,7 @@ export function emitSplice(f: ArrInvokeFrame): void {
     () => b.arrLen(c, (x) => x.localGet(A2)),
     () => {
       c.localGet(A);
-      b.arrAt(c, (x) => x.localGet(A2), (x) => x.localGet(I));
+      b.arrMove(c, (x) => x.localGet(A2), (x) => x.localGet(I));
       c.call(b.arrPush());
     },
   );

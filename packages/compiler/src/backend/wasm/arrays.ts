@@ -29,6 +29,7 @@ import { F64, I32, ModuleBuilder, type FieldType, type StorageType, type ValType
 import { emitFlat } from "./strings.js";
 import { MAX_STRING_LENGTH } from "./ropes.js";
 import { UNDEF_BOOL, UNDEF_F64_BITS } from "./undef.js";
+import { emitVecCopy, emitVecRead, type DynElemHooks } from "./dyn-array.js";
 
 export interface VecDeps {
   /** %w.strEq's index (content equality for string elements). */
@@ -79,6 +80,9 @@ export interface VecDeps {
   /** Object keys (docs/design/object-keys.md): vectors carry the
    * identity-hash slot (VEC_IDH). */
   idSlot?: boolean;
+  /** GH #214: a dyn-slot vector's element reads and value-making copies,
+   * by accessor class (dyn-array.ts); absent, every read is raw. */
+  dynElems?: DynElemHooks;
 }
 
 /** How elements compare (===/SameValueZero) and format (join). */
@@ -158,8 +162,7 @@ export class VecBuilder {
   /** buf[i] with the storage-appropriate get, plus the absent-slot trap
    * for ref elements. Expects (buf, i) on the stack. */
   emitElemRead(c: Code, v: VecInfo): void {
-    if (v.storage === "i8" || v.storage === "i16") c.arrayGetU(v.bufType);
-    else c.arrayGet(v.bufType);
+    emitVecRead(c, v, this.deps.dynElems, "get");
     // Unit U: an absent ref slot IS the element's undefined (null) — except
     // in a union-element vector, whose undefined is an interned instance
     // (the emitter's arrayGet maps null to it; other readers stay loud).
@@ -208,8 +211,7 @@ export class VecBuilder {
       c.localGet(V);
       c.structGet(v.struct, BUF);
       c.localGet(I);
-      if (v.storage === "i8" || v.storage === "i16") c.arrayGetU(v.bufType);
-      else c.arrayGet(v.bufType);
+      emitVecRead(c, v, this.deps.dynElems, "has");
       if (v.elemKind === "f64") {
         c.i64ReinterpretF64();
         c.i64Const(UNDEF_F64_BITS);
@@ -858,7 +860,7 @@ export class VecBuilder {
       c.structGet(v.struct, BUF);
       c.i32Const(0);
       c.localGet(N);
-      c.arrayCopy(v.bufType, v.bufType);
+      emitVecCopy(c, v, this.deps.dynElems, "fill");
       c.localGet(V);
       c.localGet(L);
       c.localGet(N);
@@ -1006,8 +1008,7 @@ export class VecBuilder {
       c.localGet(I);
       // Raw element read: an absent slot must not trap a SEARCH — it is
       // simply unequal to any needle (the needle itself is never null).
-      if (v.storage === "i8" || v.storage === "i16") c.arrayGetU(v.bufType);
-      else c.arrayGet(v.bufType);
+      emitVecRead(c, v, this.deps.dynElems, includes ? "get" : "has");
       c.localSet(E);
       this.emitElemEq(c, v, E, NEEDLE, includes);
       c.ifVoid();
@@ -1535,8 +1536,7 @@ export class VecBuilder {
       c.i32Sub();
       c.localGet(I);
       c.i32Sub();
-      if (v.storage === "i8" || v.storage === "i16") c.arrayGetU(v.bufType);
-      else c.arrayGet(v.bufType);
+      emitVecRead(c, v, this.deps.dynElems, "get");
       c.arraySet(v.bufType);
       c.localGet(I);
       c.i32Const(1);
@@ -1640,7 +1640,7 @@ export class VecBuilder {
       c.structGet(v.struct, BUF);
       c.i32Const(0);
       c.localGet(A);
-      c.arrayCopy(v.bufType, v.bufType);
+      emitVecCopy(c, v, this.deps.dynElems, "fill");
       // NB[A, A+IL) = ITEMS.buf[0, IL)
       c.localGet(NB);
       c.localGet(A);
@@ -1648,7 +1648,7 @@ export class VecBuilder {
       c.structGet(v.struct, BUF);
       c.i32Const(0);
       c.localGet(IL);
-      c.arrayCopy(v.bufType, v.bufType);
+      emitVecCopy(c, v, this.deps.dynElems, "fill");
       // NB[A+IL, NL) = V.buf[A+N, L)
       c.localGet(NB);
       c.localGet(A);
@@ -1664,7 +1664,7 @@ export class VecBuilder {
       c.localGet(N);
       c.i32Add();
       c.i32Sub();
-      c.arrayCopy(v.bufType, v.bufType);
+      emitVecCopy(c, v, this.deps.dynElems, "fill");
       c.localGet(NL);
       c.localGet(NB);
       c.refAsNonNull();
@@ -1757,7 +1757,7 @@ export class VecBuilder {
       c.structGet(v.struct, BUF);
       c.i32Const(0);
       c.localGet(L);
-      c.arrayCopy(v.bufType, v.bufType);
+      emitVecCopy(c, v, this.deps.dynElems, "fill");
       c.localGet(NB);
       c.localGet(ACTUAL);
       c.localGet(VAL);

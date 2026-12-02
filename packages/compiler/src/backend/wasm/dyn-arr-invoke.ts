@@ -55,10 +55,15 @@ export interface ArrInvokeBase {
 /** The frame every ARR arm emits into: the base plus the two element
  * readers the arms share. */
 export interface ArrInvokeFrame extends ArrInvokeBase {
-  /** `A[i]` for a loop cursor — the vector struct is re-read every step,
-   * so a `push` from inside a callback that REPLACED the buffer is picked
-   * up (JS iterates the live array, and so does this). */
-  readonly elemAt: (cursor: number) => void;
+  /** `A[i]` for a loop cursor, one reader per accessor class (dyn-array.ts):
+   * `elemGet` the element as a value (a hole reads `undefined`), `elemHas`
+   * the slot for a presence test, `elemMove` the slot for a copy into
+   * another vector that keeps holes. The vector struct is re-read every
+   * step, so a `push` from inside a callback that REPLACED the buffer is
+   * picked up (JS iterates the live array, and so does this). */
+  readonly elemGet: (cursor: number) => void;
+  readonly elemHas: (cursor: number) => void;
+  readonly elemMove: (cursor: number) => void;
   /** The live length, C's `recv->v.arr.len` read fresh. */
   readonly liveLen: () => void;
 }
@@ -68,13 +73,13 @@ export interface ArrInvokeFrame extends ArrInvokeBase {
 export function emitArrInvoke(base: ArrInvokeBase): void {
   const { b, c, A } = base;
   base.loadArr();
-  const elemAt = (cursor: number): void => {
-    b.arrAt(c, (x) => x.localGet(A), (x) => x.localGet(cursor));
-  };
+  const elemGet = (cursor: number): void => b.arrGet(c, (x) => x.localGet(A), (x) => x.localGet(cursor));
+  const elemHas = (cursor: number): void => b.arrHas(c, (x) => x.localGet(A), (x) => x.localGet(cursor));
+  const elemMove = (cursor: number): void => b.arrMove(c, (x) => x.localGet(A), (x) => x.localGet(cursor));
   const liveLen = (): void => {
     b.arrLen(c, (x) => x.localGet(A));
   };
-  const f: ArrInvokeFrame = { ...base, elemAt, liveLen };
+  const f: ArrInvokeFrame = { ...base, elemGet, elemHas, elemMove, liveLen };
   switch (base.method) {
     case "push":
       emitPush(f);

@@ -278,7 +278,7 @@ moves emitter sites, so land P3 first too. Neither is needed by this work. READ 
 
 ## 8. Not established
 
-The audit's 5 undecided rows; that no null reaches dyn code today through `any[]` (two routes refuse at
+The audit's 5 undecided rows were settled in H0 (audit §11); that no null reaches dyn code today through `any[]` (two routes refuse at
 build and the sort route matches Node, RUN; the rest were not tried); memory and time at the cap; the cost
 of H1's skip logic and of `apply`'s copy; that the library boundary never carries a dynamic vector; writes to
 `Array.prototype`; that check mode catches every escape. Typed-array kinds (`Uint8Array` and so on) have no holes in JS.

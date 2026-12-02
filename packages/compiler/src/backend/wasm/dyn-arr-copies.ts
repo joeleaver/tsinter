@@ -12,7 +12,7 @@ import { F64, I32 } from "./module.js";
 
 /** invoke's ARR arm for `slice`. */
 export function emitSlice(f: ArrInvokeFrame): void {
-  const { b, c, N, I, OUT, F0, F1, J, bailIfPending, forLoop, elemAt } = f;
+  const { b, c, N, I, OUT, F0, F1, J, bailIfPending, forLoop, elemMove } = f;
   c.localGet(1);
   c.i32Const(0);
   c.f64Const(0);
@@ -51,7 +51,7 @@ export function emitSlice(f: ArrInvokeFrame): void {
     () => c.localGet(J),
     () => {
       c.localGet(OUT);
-      elemAt(I);
+      elemMove(I);
       c.call(b.arrPush());
     },
   );
@@ -137,7 +137,7 @@ export function emitFlat(f: ArrInvokeFrame): void {
 
 /** invoke's ARR arm for `at`. */
 export function emitAt(f: ArrInvokeFrame): void {
-  const { b, c, N, I, F0, bailIfPending, elemAt } = f;
+  const { b, c, N, I, F0, bailIfPending, elemGet } = f;
   c.localGet(1);
   c.i32Const(0);
   c.f64Const(0);
@@ -172,12 +172,12 @@ export function emitAt(f: ArrInvokeFrame): void {
   c.localGet(F0);
   c.i32TruncF64S();
   c.localSet(I);
-  elemAt(I);
+  elemGet(I);
 }
 
 /** invoke's ARR arm for `concat`. */
 export function emitConcat(f: ArrInvokeFrame): void {
-  const { b, c, dynT, N, I, ARGC, OUT, E, J, A2, forLoop, elemAt } = f;
+  const { b, c, dynT, N, I, ARGC, OUT, E, J, A2, forLoop, elemMove } = f;
   b.pushNewArr(c);
   c.localSet(OUT);
   c.i32Const(0);
@@ -186,7 +186,7 @@ export function emitConcat(f: ArrInvokeFrame): void {
     () => c.localGet(N),
     () => {
       c.localGet(OUT);
-      elemAt(I);
+      elemMove(I);
       c.call(b.arrPush());
     },
   );
@@ -195,7 +195,7 @@ export function emitConcat(f: ArrInvokeFrame): void {
   forLoop(
     () => c.localGet(ARGC),
     () => {
-      b.arrAt(c, (x) => x.localGet(1), (x) => x.localGet(I));
+      b.arrOwn(c, (x) => x.localGet(1), (x) => x.localGet(I), "arg");
       c.localTee(E);
       c.structGet(dynT, DYN_KIND);
       c.i32Const(DK.ARR);
@@ -214,7 +214,7 @@ export function emitConcat(f: ArrInvokeFrame): void {
       c.i32GeU();
       c.brIf(1);
       c.localGet(OUT);
-      b.arrAt(c, (x) => x.localGet(A2), (x) => x.localGet(J));
+      b.arrMove(c, (x) => x.localGet(A2), (x) => x.localGet(J));
       c.call(b.arrPush());
       c.localGet(J);
       c.i32Const(1);
@@ -235,7 +235,7 @@ export function emitConcat(f: ArrInvokeFrame): void {
 
 /** invoke's ARR arm for `toReversed`. */
 export function emitToReversed(f: ArrInvokeFrame): void {
-  const { b, c, N, I, OUT, J, forLoop, elemAt } = f;
+  const { b, c, N, I, OUT, J, forLoop, elemGet } = f;
   b.pushNewArr(c);
   c.localSet(OUT);
   c.i32Const(0);
@@ -250,7 +250,7 @@ export function emitToReversed(f: ArrInvokeFrame): void {
       c.i32Sub();
       c.localSet(J);
       c.localGet(OUT);
-      elemAt(J);
+      elemGet(J);
       c.call(b.arrPush());
     },
   );
@@ -259,7 +259,7 @@ export function emitToReversed(f: ArrInvokeFrame): void {
 
 /** invoke's ARR arm for `with`. */
 export function emitWith(f: ArrInvokeFrame): void {
-  const { b, c, dynT, concat, N, I, OUT, MSG, F0, J, argAt, bailIfPending, forLoop, elemAt } = f;
+  const { b, c, dynT, concat, N, I, OUT, MSG, F0, J, argAt, bailIfPending, forLoop, elemGet } = f;
   const k = b.arrKit();
   c.localGet(1);
   c.i32Const(0);
@@ -317,7 +317,7 @@ export function emitWith(f: ArrInvokeFrame): void {
       c.ifResult(b.dynRef());
       argAt(1);
       c.else_();
-      elemAt(I);
+      elemGet(I);
       c.end();
       c.call(b.arrPush());
     },
@@ -366,7 +366,7 @@ export function flatInto(b: DynBuilder): number {
     b.arrLen(c, (x) => x.localGet(SRC));
     c.i32GeU();
     c.brIf(1);
-    b.arrAt(c, (x) => x.localGet(SRC), (x) => x.localGet(I));
+    b.arrHas(c, (x) => x.localGet(SRC), (x) => x.localGet(I));
     c.localTee(E);
     c.refIsNull();
     c.i32Eqz();

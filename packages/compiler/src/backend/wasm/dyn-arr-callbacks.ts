@@ -18,7 +18,10 @@ import type { ArrInvokeFrame } from "./dyn-arr-invoke.js";
  * whole of its activation.
  */
 export function emitCallbackWalk(f: ArrInvokeFrame): void {
-  const { b, c, method, dynT, N, I, OUT, E, R, CB, J, B, A2, forLoop, elemAt, liveLen } = f;
+  const { b, c, method, dynT, N, I, OUT, E, R, CB, J, B, A2, forLoop, elemGet, elemHas, liveLen } = f;
+  // find/findIndex visit every index, a hole as `undefined` (G); the rest
+  // skip a hole (H, the caller's presence test from H1).
+  const walkElem = method === "find" || method === "findIndex" ? elemGet : elemHas;
   c.localGet(1);
   c.call(b.cbGate());
   c.i32Eqz();
@@ -26,7 +29,7 @@ export function emitCallbackWalk(f: ArrInvokeFrame): void {
   c.refNull(dynT);
   c.return_();
   c.end();
-  b.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(0));
+  b.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(0), "arg");
   c.localSet(CB);
   const collects = method === "map" || method === "filter" || method === "flatMap";
   if (collects) {
@@ -104,7 +107,7 @@ export function emitCallbackWalk(f: ArrInvokeFrame): void {
       c.i32GeU();
       c.brIf(1);
       c.localGet(OUT);
-      b.arrAt(c, (x) => x.localGet(A2), (x) => x.localGet(J));
+      b.arrHas(c, (x) => x.localGet(A2), (x) => x.localGet(J));
       c.call(b.arrPush());
       c.localGet(J);
       c.i32Const(1);
@@ -157,7 +160,7 @@ export function emitCallbackWalk(f: ArrInvokeFrame): void {
       liveLen();
       c.i32LtU();
       c.ifVoid();
-      elemAt(I);
+      walkElem(I);
       c.localSet(E);
       c.localGet(CB);
       c.localGet(E);
@@ -183,7 +186,7 @@ export function emitCallbackWalk(f: ArrInvokeFrame): void {
 
 /** invoke's ARR arm for `reduce`, `reduceRight`. */
 export function emitReduce(f: ArrInvokeFrame): void {
-  const { b, c, method, dynT, N, I, ARGC, R, CB, A2, argAt, elemAt, liveLen } = f;
+  const { b, c, method, dynT, N, I, ARGC, R, CB, A2, argAt, elemHas, liveLen } = f;
   const k = b.arrKit();
   const right = method === "reduceRight";
   c.localGet(1);
@@ -193,7 +196,7 @@ export function emitReduce(f: ArrInvokeFrame): void {
   c.refNull(dynT);
   c.return_();
   c.end();
-  b.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(0));
+  b.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(0), "arg");
   c.localSet(CB);
   if (right) {
     c.localGet(N);
@@ -217,7 +220,7 @@ export function emitReduce(f: ArrInvokeFrame): void {
   c.refNull(dynT);
   c.return_();
   c.end();
-  elemAt(I);
+  elemHas(I);
   c.localSet(R);
   c.localGet(I);
   c.i32Const(right ? -1 : 1);
@@ -248,7 +251,7 @@ export function emitReduce(f: ArrInvokeFrame): void {
   c.localGet(R);
   c.call(b.arrPush());
   c.localGet(A2);
-  elemAt(I);
+  elemHas(I);
   c.call(b.arrPush());
   c.localGet(A2);
   b.boxNum(c, (x) => {
@@ -282,7 +285,7 @@ export function emitReduce(f: ArrInvokeFrame): void {
 
 /** invoke's ARR arm for `findLast`, `findLastIndex`. */
 export function emitFindLast(f: ArrInvokeFrame): void {
-  const { b, c, method, dynT, N, I, E, R, CB, elemAt, liveLen } = f;
+  const { b, c, method, dynT, N, I, E, R, CB, elemGet, liveLen } = f;
   c.localGet(1);
   c.call(b.cbGate());
   c.i32Eqz();
@@ -290,7 +293,7 @@ export function emitFindLast(f: ArrInvokeFrame): void {
   c.refNull(dynT);
   c.return_();
   c.end();
-  b.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(0));
+  b.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(0), "arg");
   c.localSet(CB);
   c.localGet(N);
   c.i32Const(1);
@@ -308,7 +311,7 @@ export function emitFindLast(f: ArrInvokeFrame): void {
   liveLen();
   c.i32LtU();
   c.ifResult(b.dynRef());
-  elemAt(I);
+  elemGet(I);
   c.else_();
   c.globalGet(b.undefinedGlobal());
   c.end();

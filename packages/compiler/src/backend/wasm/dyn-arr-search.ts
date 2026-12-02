@@ -9,7 +9,10 @@ import { I32 } from "./module.js";
 
 /** invoke's ARR arm for `indexOf`, `lastIndexOf`, `includes`. */
 export function emitIndexSearch(f: ArrInvokeFrame): void {
-  const { b, c, method, N, I, CB, F0, argAt, bailIfPending, forLoop, elemAt } = f;
+  const { b, c, method, N, I, CB, F0, argAt, bailIfPending, forLoop, elemGet, elemHas } = f;
+  // includes compares a hole as `undefined` (G); indexOf and lastIndexOf
+  // skip it (H).
+  const searchElem = method === "includes" ? elemGet : elemHas;
   argAt(0);
   c.localSet(CB);
   // Argument 1 is the fromIndex, and ARRAY's rule for it is
@@ -93,7 +96,7 @@ export function emitIndexSearch(f: ArrInvokeFrame): void {
     c.i32Const(1);
     c.i32Sub();
     c.localSet(I);
-    elemAt(I);
+    elemHas(I);
     c.localGet(CB);
     c.call(b.strictEq());
     c.ifVoid();
@@ -125,7 +128,7 @@ export function emitIndexSearch(f: ArrInvokeFrame): void {
   forLoop(
     () => c.localGet(N),
     () => {
-      elemAt(I);
+      searchElem(I);
       c.localGet(CB);
       // `includes` matches NaN where the other two do not:
       // SameValueZero against strict equality, JS's own
@@ -149,7 +152,7 @@ export function emitIndexSearch(f: ArrInvokeFrame): void {
 
 /** invoke's ARR arm for `toString`, `join`. */
 export function emitJoin(f: ArrInvokeFrame): void {
-  const { b, c, method, dynT, concat, N, I, ARGC, E, MSG, S, M, B, R2S, bailIfPending, forLoop, elemAt } = f;
+  const { b, c, method, dynT, concat, N, I, ARGC, E, MSG, S, M, B, R2S, bailIfPending, forLoop, elemGet } = f;
   const k = b.arrKit();
   // Array.prototype.toString is join() with no separator
   // argument (unit H — the island array's own toString).
@@ -164,7 +167,7 @@ export function emitJoin(f: ArrInvokeFrame): void {
   c.localSet(S);
   c.localGet(ARGC);
   c.ifVoid();
-  b.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(0));
+  b.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(0), "arg");
   c.localTee(M);
   c.structGet(dynT, DYN_KIND);
   c.i32Const(DK.UNDEF);
@@ -202,7 +205,7 @@ export function emitJoin(f: ArrInvokeFrame): void {
       // A null or undefined ELEMENT contributes nothing —
       // Array.prototype.join's own rule, and toStr's array
       // arm says the same thing one level down.
-      elemAt(I);
+      elemGet(I);
       c.localTee(E);
       c.structGet(dynT, DYN_KIND);
       c.localSet(B);

@@ -724,12 +724,12 @@ export class FetchBuilder {
               $.put(VALUES, $.anew(STRARR, $.l(N)));
               $.for(I, $.i(0), $.l(N), () => {
                 $.put(PAIR, $.raw((c) => {
-                  dyn.arrAt(c, (x) => x.localGet(E), (x) => x.localGet(I));
+                  dyn.arrOwn(c, (x) => x.localGet(E), (x) => x.localGet(I), "pair");
                   c.structGet(dyn.dynT(), DYN_REF);
                   c.refCast(this.dynArrVecType());
                 }));
-                $.aset(STRARR, $.l(NAMES), $.l(I), this.strOf($, $.raw((c) => dyn.arrAt(c, (x) => x.localGet(PAIR), (x) => x.i32Const(0)))));
-                $.aset(STRARR, $.l(VALUES), $.l(I), $.call(dyn.toStr(), $.raw((c) => dyn.arrAt(c, (x) => x.localGet(PAIR), (x) => x.i32Const(1)))));
+                $.aset(STRARR, $.l(NAMES), $.l(I), this.strOf($, $.raw((c) => dyn.arrOwn(c, (x) => x.localGet(PAIR), (x) => x.i32Const(0), "pair"))));
+                $.aset(STRARR, $.l(VALUES), $.l(I), $.call(dyn.toStr(), $.raw((c) => dyn.arrOwn(c, (x) => x.localGet(PAIR), (x) => x.i32Const(1), "pair"))));
               });
             },
           );
@@ -1386,7 +1386,7 @@ export class FetchBuilder {
     const dyn = this.dyn;
     return this.fn("arg", [dyn.arrRef(), I32], [this.dynRef], (f, $) => {
       $.if($.geU($.l(1), $.raw((c) => dyn.arrLen(c, (x) => x.localGet(0)))), () => $.ret(this.undef($)));
-      $.do($.raw((c) => dyn.arrAt(c, (x) => x.localGet(0), (x) => x.localGet(1))));
+      $.do($.raw((c) => dyn.arrOwn(c, (x) => x.localGet(0), (x) => x.localGet(1), "arg")));
     });
   }
 

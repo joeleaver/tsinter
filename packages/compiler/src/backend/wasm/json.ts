@@ -5199,7 +5199,7 @@ export class JsonBuilder {
         c.globalSet(this.jbToJsonKey());
         c.i32Const(0);
         c.globalSet(this.jbSkipToJson());
-        dyn.arrAt(c, (x) => x.localGet(V), (x) => x.localGet(I));
+        dyn.arrGet(c, (x) => x.localGet(V), (x) => x.localGet(I));
         c.call(idx);
         c.localSet(PRESENT);
         // The cell first: a 0 from a walk that THREW is an unwind, not an
@@ -5483,13 +5483,13 @@ export class JsonBuilder {
         c.localGet(N);
         c.i32GeU();
         c.brIf(1);
-        dyn.arrAt(c, (x) => x.localGet(V), (x) => x.localGet(I));
+        dyn.arrOwn(c, (x) => x.localGet(V), (x) => x.localGet(I), "pair");
         c.localSet(E);
         dyn.arrPayload(c, (x) => x.localGet(E));
         c.localSet(P);
         // An absent MEMBER drops with its key, so the kind decides before
         // anything is written — no probe buffer needed (see the header).
-        dyn.arrAt(c, (x) => x.localGet(P), (x) => x.i32Const(1));
+        dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(1), "pair");
         c.structGet(dynT, DYN_KIND);
         c.localSet(MK);
         c.localGet(MK);
@@ -5505,7 +5505,7 @@ export class JsonBuilder {
           c.localGet(ISERR);
           c.ifResult(I32);
           for (const [i, key] of ["%error", "name", "message", "stack"].entries()) {
-            dyn.arrAt(c, (x) => x.localGet(P), (x) => x.i32Const(0));
+            dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(0), "pair");
             c.structGet(dynT, DYN_REF);
             emitFlatCast(c, strT);
             this.deps.lit(c, key);
@@ -5535,25 +5535,25 @@ export class JsonBuilder {
         c.end();
         c.i32Const(0);
         c.localSet(FIRST);
-        dyn.arrAt(c, (x) => x.localGet(P), (x) => x.i32Const(0));
+        dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(0), "pair");
         c.structGet(dynT, DYN_REF);
         emitFlatCast(c, strT);
         c.call(this.jbPutStr());
         c.i32Const(0x3a); // ':'
         c.call(this.jbPutc());
         // The edge, for the circular message's `property 'x'` line.
-        dyn.arrAt(c, (x) => x.localGet(P), (x) => x.i32Const(0));
+        dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(0), "pair");
         c.structGet(dynT, DYN_REF);
         emitFlatCast(c, strT);
         c.call(this.jbEdgeProp());
         // SB8: the member's key is its OWN name.
-        dyn.arrAt(c, (x) => x.localGet(P), (x) => x.i32Const(0));
+        dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(0), "pair");
         c.structGet(dynT, DYN_REF);
         emitFlatCast(c, strT);
         c.globalSet(this.jbToJsonKey());
         c.i32Const(0);
         c.globalSet(this.jbSkipToJson());
-        dyn.arrAt(c, (x) => x.localGet(P), (x) => x.i32Const(1));
+        dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(1), "pair");
         c.call(idx);
         c.drop(); // present: the kind test above already established it
         c.globalGet(this.deps.excKind());

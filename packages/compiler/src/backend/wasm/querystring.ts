@@ -454,7 +454,8 @@ export class QsBuilder {
       const O = f.local(W.ubRef);
       const KB = f.local(W.ubRef);
       const arrLen = (d: X): X => $.raw((c) => dyn.arrLen(c, () => dyn.arrPayload(c, () => d())));
-      const arrAt = (d: X, i: X): X => $.raw((c) => dyn.arrAt(c, () => dyn.arrPayload(c, () => d()), () => i()));
+      const pairAt = (d: X, i: X): X => $.raw((c) => dyn.arrOwn(c, () => dyn.arrPayload(c, () => d()), () => i(), "pair"));
+      const elemAt = (d: X, i: X): X => $.raw((c) => dyn.arrGet(c, () => dyn.arrPayload(c, () => d()), () => i()));
       const fail = (): void => $.ret($.nul(this.S));
       const appendStr = (s: X): void => $.run(W.ubAppendFn(), $.l(O), s, $.i(0), $.alen(s));
       const field = (val: X): void => {
@@ -477,20 +478,20 @@ export class QsBuilder {
       $.put(O, W.ubNew($));
       $.put(N, arrLen($.l(ENTS)));
       $.for(I, $.i(0), $.l(N), () => {
-        $.put(PAIR, arrAt($.l(ENTS), $.l(I)));
+        $.put(PAIR, pairAt($.l(ENTS), $.l(I)));
         // ks = convert(k, encode) + eq
         $.put(KB, W.ubNew($));
-        $.if($.not($.call(this.encodeIntoFn(), $.l(KB), $.flatCast(this.S, $.get(dynT, DYN_REF, arrAt($.l(PAIR), $.i(0)))))), fail);
+        $.if($.not($.call(this.encodeIntoFn(), $.l(KB), $.flatCast(this.S, $.get(dynT, DYN_REF, pairAt($.l(PAIR), $.i(0)))))), fail);
         $.run(W.ubAppendFn(), $.l(KB), $.l(EQ), $.i(0), $.alen($.l(EQ)));
         $.put(KS, $.call(W.ubToStrFn(), $.l(KB)));
-        $.put(V, arrAt($.l(PAIR), $.i(1)));
+        $.put(V, pairAt($.l(PAIR), $.i(1)));
         $.if($.eq($.get(dynT, DYN_KIND, $.l(V)), $.i(DK.ARR)), () => {
           $.put(VN, arrLen($.l(V)));
           $.if($.gt($.l(VN), $.i(0)), () => {
             $.if(W.ubLen($, $.l(O)), () => appendStr($.l(SEP)));
             $.for(J, $.i(0), $.l(VN), () => {
               $.if($.l(J), () => appendStr($.l(SEP)));
-              field(arrAt($.l(V), $.l(J)));
+              field(elemAt($.l(V), $.l(J)));
             });
           });
         }, () => {

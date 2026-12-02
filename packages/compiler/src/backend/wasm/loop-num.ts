@@ -439,7 +439,7 @@ export class LoopNum {
     code.i32LtU();
     open();
     if (value === null) {
-      dyn.arrAt(code, vec, (c) => c.localGet(u));
+      dyn.arrGet(code, vec, (c) => c.localGet(u));
       code.localTee(r);
       code.refIsNull();
       code.ifResult(dynRef);
