@@ -139,7 +139,10 @@ export function noteRecordRest(L: Lowerer, rest: IrExpr, from: IrType, lit?: IrE
 
 /** The subclasses of the rest's static class that have a key the rest would
  * copy, their own or inherited, with the first one: an instance has such a
- * key exactly when it is an instance of one of them. */
+ * key exactly when it is an instance of one of them. A `declare` field
+ * counts too: the key exists once anything writes it, and a write through
+ * dynamic code is not one this pass can rule out (S125's GH #307 amendment
+ * lists the unassigned case as a cost). */
 function wideningSubclasses(L: Lowerer, rest: ClassRest): { info: ClassInfo; key: string }[] {
   const base = L.classes.get(rest.className);
   if (!base) return [];
@@ -199,8 +202,9 @@ function copiesOf(cx: WidthCx, t: IrType): { types: IrType[]; shows: boolean } {
 }
 
 /** Could the program see a key the rest record of type `t` lacks? No, when
- * its own binding is only read; otherwise by any use reaching the type, as GH #148's spreads are judged (every use outside a plain read, a
- * store or a pass to the program's own functions counts as one), or a later rest of
+ * its own binding is only read; otherwise by any use reaching the type, as
+ * GH #148's spreads are judged (every use outside a plain read, a store or
+ * a pass to the program's own functions counts as one), or a later rest of
  * the record whose result is used at all. The rest record is fresh in
  * JavaScript too, so writes and identity cannot tell. */
 function observed(cx: WidthCx, t: IrType, loc: SrcLoc, dest: Site["dest"]): boolean {
@@ -231,13 +235,17 @@ export function judgeClassRests(cx: WidthCx): void {
     if (subs.length === 0 || !observed(cx, lit.type, lit.loc, dest)) continue;
     const base = cx.L.classes.get(rest.className)!;
     const nameOf = (c: ClassInfo): string => c.def.jsName ?? c.def.name;
+    // A class expression with no name (a mixin's result) is said by its base.
+    const anInstanceOf = (c: ClassInfo): string => nameOf(c) !== ""
+      ? `a '${nameOf(c)}'`
+      : `an instance of an anonymous class extending '${c.base ? nameOf(c.base) : nameOf(base)}'`;
     const no: IrExpr = { kind: "boolLit", value: false, type: BOOL, loc: lit.loc };
     const guard = subs.reduceRight<IrExpr>((else_, { info, key }) => ({
       kind: "ternary",
       cond: { kind: "instanceOf", value: rest.src, className: info.def.name, type: BOOL, loc: lit.loc },
       then: fencedValue(
         cx.L, no, "SC1090",
-        `an object rest of a '${nameOf(base)}' that is a '${nameOf(info)}' is not supported: Node copies its field '${key}' too, which the rest's type '${cx.L.fmt(lit.type)}' has no slot for, and the program could see it (SEMANTICS.md S125; narrow the source with instanceof, or destructure it as 'any') [SC1090 at an object rest of a class instance]`,
+        `an object rest of a '${nameOf(base)}' that is ${anInstanceOf(info)} is not supported: Node copies its field '${key}' too when the instance has it, which the rest's type '${cx.L.fmt(lit.type)}' has no slot for, and the program could see it (SEMANTICS.md S125; narrow the source with instanceof, or destructure it as 'any') [SC1090 at an object rest of a class instance]`,
         lit.loc,
       ),
       else_,

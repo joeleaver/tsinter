@@ -16,7 +16,7 @@ const REST = `${CLASSES}const { n, ...r } = mk();
 const stops = (id: string, src: string, stdout = "", key = "d", sub = "D"): Row => ({
   id,
   src: `${src}\nexport {};`,
-  fence: { text: new RegExp(`an object rest of a 'B' that is a '${sub}' is not supported: Node copies its field '${key}' too, .* \\[SC1090 at an object rest of a class instance\\]`), stdout },
+  fence: { text: new RegExp(`an object rest of a 'B' that is a '${sub}' is not supported: Node copies its field '${key}' too when the instance has it, .* \\[SC1090 at an object rest of a class instance\\]`), stdout },
 });
 /** Equals Node. */
 const runs = (id: string, src: string): Row => ({ id, src: `${src}\nexport {};` });
@@ -87,6 +87,12 @@ const ROWS: Row[] = [
   stops("ctor-param", `class B { n = 1; s = "bs"; } class D extends B { constructor(public d: number) { super(); } } const { n, ...r } = ((): B => new D(2))(); console.log(r);`),
   stops("abstract", `abstract class B { n = 1; s = "bs"; } class D extends B { d = 2; } const f = (b: B) => { const { n, ...r } = b; console.log(r); }; f(new D());`),
   stops("generic-class", `class B<T> { n = 1; constructor(public s: T) {} } class D extends B<string> { d = 2; } function f(b: B<string>) { const { n, ...r } = b; console.log(r); } f(new B("a")); f(new D("x"));`, `{ s: 'a' }\n`),
+  {
+    id: "mixin",
+    src: `${CLASSES}type Ctor<T> = new (...a: any[]) => T; function M<T extends Ctor<B>>(C: T) { return class extends C { m = 9; }; } const X = M(B); const { n, ...r } = ((): B => new X())(); console.log(r);\nexport {};`,
+    fence: { text: /an object rest of a 'B' that is an instance of an anonymous class extending '\w+' is not supported: Node copies its field 'm' too/, stdout: "" },
+  },
+  stops("declare-assigned", `${CLASSES}class E extends B { declare e: number; constructor() { super(); this.e = 3; } } const { n, ...r } = ((): B => new E())(); console.log(r);`, "", "e", "E"),
   { id: "emptied-by-base", src: "class B { n = 1; } class D extends B { d = 2; } const mk = (): B => new D(); const { n, ...r } = mk(); console.log(r);\nexport {};", refuses: /SC1031/ },
 
   // Exact: the instance owns no more than the static class.
@@ -124,6 +130,8 @@ const ROWS: Row[] = [
   stops("C-promise", `${REST}(async () => { const v = await Promise.resolve(r); console.log(v.s); })();`),
   stops("C-spread-read", `${REST}const q = { ...r, z: 1 }; console.log(q.z);`),
   stops("C-rest-any-unused", `${REST}let s: string, q: any; ({ s, ...q } = r); console.log(s);`),
+  stops("C-let-reassigned", `${CLASSES}let { n, ...r } = mk(); r = { s: "x", t: "y" }; console.log(r);`),
+  stops("C-declare-unassigned", `${CLASSES}class E extends B { declare e: number; } const { n, ...r } = ((): B => new E())(); console.log(r);`, "", "e", "E"),
   stops("C-same-type", `${CLASSES}function f(b: B) { const { n, ...r } = b; return r; } console.log(f(mk()).s); const o = { s: "q", t: "t" }; console.log(o);`),
 ];
 

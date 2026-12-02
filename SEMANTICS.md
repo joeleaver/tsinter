@@ -11073,7 +11073,8 @@ that adds a field (`b: B` holding a `D extends B { d = 2 }`) has a key with
 no slot in that record, and until #307 the rest DROPPED it silently. Now,
 where the program could see the missing key, such an instance stops at the
 rest, at run time and by name ("an object rest of a 'B' that is a 'D' is
-not supported: Node copies its field 'd' too, …"); the stop comes after
+not supported: Node copies its field 'd' too when the instance has it,
+…"); the stop comes after
 the source is evaluated and cannot be caught. Every other instance gets
 Node's answer: one of `B` itself, of a subclass that only adds methods,
 accessors or `#private` fields, only redeclares fields, or adds none the
@@ -11090,8 +11091,14 @@ destructure it as `any`. Known cost: the judgement counts a use it cannot
 see through, so a widened instance stops although no run could tell where
 the rest goes into `[r].indexOf(r)` or `Promise.resolve(r)`, where it is
 spread and only another key of the result is read, where its own rest is
-assigned to an `any` that is never used, and where it leaves its
-function and some other value of its type is printed.
+assigned to an `any` that is never used, where the rest's binding is a
+`let` later reassigned before it is printed (`r = { s: "x" }`), where it
+leaves its function and some other value of its type is printed, and where
+the subclass's field is a `declare` one (`declare d: number`) that nothing
+assigns: Node then has no `d` key, but a write the compiler cannot see
+(through `any`, `Object.assign`) would add one, so the field counts as
+added. A mixin's anonymous class is named in the stop by its base ("…
+that is an instance of an anonymous class extending 'B' …").
 **Tested by:** `packages/compiler/test/wasm-gh307-class-rest.test.ts` (both
 lanes); `tests/corpus/2966-class-rest.ts`.
 
