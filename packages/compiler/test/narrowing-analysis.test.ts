@@ -408,4 +408,62 @@ function f() { const h = w.bind(null); if (g instanceof A) { h(); chk(g); } }`),
       ).toEqual(["stale"]);
     });
   });
+
+  // A store's static type rules a function out only for a primitive or a
+  // class type with a private member: a function passes for any other
+  // object type, structurally or through Object.assign.
+  describe("a function stored where the type is not callable", () => {
+    const pre = `
+let g: A | B = new A();
+function w() { g = new B(); }
+interface Named { name: string }`;
+    test("passed as a structural type, then tested or cast", () => {
+      expect(
+        verdicts(`${pre}
+const q: { m: Named } = { m: { name: "" } };
+function put(v: Named) { q.m = v; }
+put(w);
+function f() { if (g instanceof A) { if (typeof q.m === "function") q.m(); chk(g); } }
+function f2() { if (g instanceof A) { (q.m as unknown as () => void)(); chk(g); } }
+function f3() { if (g instanceof A) { (q as unknown as { m(): void }).m(); chk(g); } }`),
+      ).toEqual(["stale", "stale", "stale"]);
+    });
+
+    test("built by Object.assign", () => {
+      expect(
+        verdicts(`${pre}
+const x: { tag: number } = Object.assign(() => w(), { tag: 1 });
+const q = { m: x };
+function f() { if (g instanceof A) { (q as unknown as { m(): void }).m(); chk(g); } }`),
+      ).toEqual(["stale"]);
+    });
+
+    test("a class with a private member holds no function", () => {
+      expect(
+        verdicts(`${pre}
+class Box { #v = 1; get v(): number { return this.#v; } }
+class M { m(): void {} }
+const q = { m: new Box() };
+function f(o: M) { if (g instanceof A) { o.m(); chk(g); } }
+f(new M());
+chk(q);`),
+      ).toEqual(["proven", "proven"]);
+    });
+  });
+
+  describe("a library function called through a value", () => {
+    const pre = `
+let g: A | B = new A();
+function w() { g = new B(); }
+const al = { length: 1, get 0() { w(); return 1; } };`;
+    test("on the program's object as its receiver", () => {
+      expect(
+        verdicts(`${pre}
+function f() { if (g instanceof A) { Array.prototype.includes.call(al, 1); chk(g); } }
+function f2() { if (g instanceof A) { [].indexOf.call(al, 1); chk(g); } }
+const inc = Array.prototype.includes;
+function f3() { if (g instanceof A) { inc.call(al, 1); chk(g); } }`),
+      ).toEqual(["stale", "stale", "stale"]);
+    });
+  });
 });

@@ -357,7 +357,7 @@ export class ProgramIndex {
 
   private returnsFunction(fn: ts.GetAccessorDeclaration): boolean {
     const sig = this.cx.checker.getSignatureFromDeclaration(fn);
-    return sig === undefined || this.cx.mayBeFunctionType(this.cx.checker.getReturnTypeOfSignature(sig));
+    return sig === undefined || this.cx.mayHoldFunctionType(this.cx.checker.getReturnTypeOfSignature(sig));
   }
 
   private functionOfDecl(d: ts.VariableDeclaration): Unit | undefined {
@@ -401,7 +401,7 @@ export class ProgramIndex {
   private store(name: string | null, how: Stored, target?: ts.Node): void {
     if (how === "none") return;
     if (how === "unseen") {
-      if (target === undefined || this.mayBeFunction(target)) this.loose(name);
+      if (target === undefined || this.mayHoldFunction(target)) this.loose(name);
       return;
     }
     const v = skipOuter(how.value);
@@ -423,7 +423,7 @@ export class ProgramIndex {
         return;
       }
     }
-    if (this.mayBeFunction(v)) this.loose(name);
+    if (this.mayHoldFunction(v)) this.loose(name);
   }
 
   /** The value a name always holds (a function declaration, a `const`
@@ -432,7 +432,7 @@ export class ProgramIndex {
     const s = this.cx.symbolAt(binding);
     const u = s === undefined ? undefined : this.functionOf(s);
     if (u !== undefined) push(this.methods, name, u);
-    else if (this.mayBeFunction(binding)) this.loose(name);
+    else if (this.mayHoldFunction(binding)) this.loose(name);
   }
 
   storeFunction(name: string, u: Unit): void {
@@ -456,7 +456,7 @@ export class ProgramIndex {
     }
     const u = this.functionOf(s);
     if (u !== undefined) push(this.methods, name, u);
-    else if ((s.flags & ts.SymbolFlags.ValueModule) === 0 && cx.mayBeFunctionType(cx.checker.getTypeOfSymbol(s))) this.loose(name);
+    else if ((s.flags & ts.SymbolFlags.ValueModule) === 0 && cx.mayHoldFunctionType(cx.checker.getTypeOfSymbol(s))) this.loose(name);
   }
 
   /** A name holds something the sweep cannot resolve. */
@@ -493,7 +493,7 @@ export class ProgramIndex {
     if (!ts.isConstructorDeclaration(p.parent) || !ts.isIdentifier(p.name)) return;
     const property = ts.ModifierFlags.Public | ts.ModifierFlags.Private | ts.ModifierFlags.Protected | ts.ModifierFlags.Readonly | ts.ModifierFlags.Override;
     if ((ts.getCombinedModifierFlags(p) & property) === 0) return;
-    if (this.mayBeFunction(p)) this.looseNames.add(p.name.text);
+    if (this.mayHoldFunction(p)) this.looseNames.add(p.name.text);
   }
 
   /** Record a write's target: reassigned variables, member names written
@@ -559,6 +559,12 @@ export class ProgramIndex {
   /** May a value of this expression's type be a function? */
   mayBeFunction(e: ts.Node): boolean {
     return this.cx.mayBeFunctionType(this.cx.checker.getTypeAtLocation(e));
+  }
+
+  /** May a value stored from this expression hold a function (any object
+   * type may: Cx.mayHoldFunctionType)? Every store under a name asks this. */
+  mayHoldFunction(e: ts.Node): boolean {
+    return this.cx.mayHoldFunctionType(this.cx.checker.getTypeAtLocation(e));
   }
 }
 

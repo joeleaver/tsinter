@@ -173,6 +173,38 @@ export class Cx {
     return this.checker.getPropertiesOfType(t).length === 0 && this.checker.getIndexInfosOfType(t).length === 0;
   }
 
+  /** May a value stored with this type hold a function at run time? Wider
+   * than mayBeFunctionType: structural typing lets a function stand for
+   * any object type whose members it has (`{ name: string }`), and
+   * `Object.assign(fn, o)` for any object type at all, so a store's static
+   * type rules a function out only when it is a primitive, or a class
+   * type with a private member (which only the class' own instances
+   * satisfy without a cast) whose class is not a Function. */
+  mayHoldFunctionType(t: ts.Type, depth = 0): boolean {
+    if (depth > 8) return true;
+    if (t.isUnionType()) return t.getTypes().some((u) => this.mayHoldFunctionType(u, depth + 1));
+    if (t.isIntersectionType()) return t.getTypes().every((u) => this.mayHoldFunctionType(u, depth + 1));
+    if (this.primitiveType(t)) return false;
+    if ((t.flags & ts.TypeFlags.Object) === 0) return true;
+    return !this.nominalNonFunction(t);
+  }
+
+  /** A class type with a private or protected member, `#private` among
+   * them, that no function can be an instance of. */
+  private nominalNonFunction(t: ts.Type): boolean {
+    if (this.checker.getCallSignatures(t).length > 0 || this.checker.getConstructSignatures(t).length > 0) return false;
+    // A class that extends Function: its instances are functions.
+    const apply = this.checker.getPropertyOfType(t, "apply");
+    if (apply !== undefined && this.isLibrary(apply)) return false;
+    return this.checker.getPropertiesOfType(t).some((p) =>
+      this.declarations(p).some(
+        (d) =>
+          ((ts.isPropertyDeclaration(d) || ts.isMethodDeclaration(d) || ts.isGetAccessorDeclaration(d) || ts.isSetAccessorDeclaration(d)) && ts.isPrivateIdentifier(d.name)) ||
+          (ts.getCombinedModifierFlags(d) & (ts.ModifierFlags.Private | ts.ModifierFlags.Protected)) !== 0,
+      ),
+    );
+  }
+
   /** `any` or `unknown`: a value of no known shape (it may be a Proxy). */
   dynamicType(t: ts.Type): boolean {
     return (t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0;

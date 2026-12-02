@@ -94,6 +94,13 @@ export class Calls {
       }
     }
     const s = ts.isIdentifier(c) ? this.cx.symbolAt(c) : ts.isPropertyAccessExpression(c) ? this.cx.symbolAt(c.name) : undefined;
+    // A library function called through a value (`Array.prototype.includes
+    // .call(o, x)`) runs on whatever receiver and arguments it is given:
+    // the program's getters, conversions and callbacks among them.
+    if (s !== undefined && this.cx.isLibrary(s)) {
+      e.targets.push(ALL);
+      return;
+    }
     const u = s === undefined ? undefined : this.ix.functionOf(s);
     if (u !== undefined) {
       // A generator's body runs when it is iterated, not when it is called.

@@ -57,6 +57,8 @@ const TOKENS = new Set<ts.SyntaxKind>([
 export function isTypeLevel(n: ts.Node): boolean {
   if (ts.isTypeNode(n) && !ts.isExpressionWithTypeArguments(n)) return true;
   if (ts.isTypeParameterDeclaration(n) || ts.isModifier(n)) return true;
+  // A type-only declaration evaluates nothing: none of its members runs.
+  if (ts.isInterfaceDeclaration(n) || ts.isTypeAliasDeclaration(n)) return true;
   return TOKENS.has(n.kind);
 }
 
