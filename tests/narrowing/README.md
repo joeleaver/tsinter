@@ -7,10 +7,11 @@ run, and compared with Node's output; what came of it is one word in a checked-i
 
 ## Running it
 
-It needs a build (`pnpm -r build`): the build stamps the digest of the sources it was made from into
-`packages/compiler/dist/source-digest` (`scripts/source-digest.mjs`), and a sweep refuses a build whose stamp is not
-that of the sources in the checkout. The whole sweep is for the heavy machine. A run's log names the sources it was
-built from, and `record` takes only a log of the built compiler of the sources checked out.
+It needs a build (`pnpm -r build`). The compiler's build (`scripts/compiler-build.mjs`) records how it ended, the
+digest of what tsc read and the digest of what it left in `packages/compiler/dist`; a sweep refuses dist unless the
+last build finished without errors, from the sources checked out, and dist is still what it left. The whole sweep is
+for the heavy machine. A run's log names the sources it was built from, and `record` takes only a log of the built
+compiler of the sources checked out.
 
     pnpm narrowing gate              # the one command a later unit must pass: nothing right becomes anything else
     pnpm narrowing check             # any difference from the tables fails

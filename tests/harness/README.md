@@ -36,4 +36,4 @@ Escape hatches: `SCRIPTC_NO_CACHE=1` bypasses every cache in both directions (no
 
 `pnpm test:cache-identity` (optionally `--san`) is the acceptance artifact: it runs the full suite uncached, cache-populating, and cached, then diffs every test's name/status/failure output between the cached and uncached passes and exits nonzero on any drift.
 
-`pnpm build` is incremental (tsbuildinfo under `node_modules/.cache/scriptc-tsc/`); `pnpm build:fresh` is the clean-build escape.
+`pnpm build` is incremental (tsbuildinfo under `node_modules/.cache/scriptc-tsc/`). The compiler's build (`scripts/compiler-build.mjs`) records beside it how the build ended and what it left in `packages/compiler/dist`, and builds from nothing when dist is not what the last finished build left (after an interrupted build, or outputs replaced by hand); `pnpm build:fresh` is the clean-build escape.
