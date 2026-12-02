@@ -149,15 +149,14 @@ test("a cycle whose top level calls a builtin with a builtin function value is a
   expect(out).toContain("statements analyzed");
 });
 
-async function sweepCorpus(opts: { backend?: "wasm" }): Promise<void> {
+function sweepCorpus(opts: { backend?: "wasm" }): void {
   // The differential corpus compiles by definition (on the WasmGC lanes);
   // coverage of the same lane must agree.
   // `// @dynamic` programs compile under --dynamic, so analyze them that way.
-  // The sweep runs minutes on slow machines and each analyze() blocks the
-  // worker thread — without the periodic yield, vitest's worker RPC starves
-  // ("Timeout calling onTaskUpdate") even while every check passes, and the
-  // default per-test timeout is far too small for a whole-corpus analysis.
-  let n = 0;
+  // The sweep is one synchronous span of minutes on slow machines (each
+  // analyze() blocks the worker); vitest >= 4 tolerates that (GH #281,
+  // tests/harness/vitest-long-sync.test.ts), but the default per-test timeout
+  // is far too small for a whole-corpus analysis, hence SWEEP_TIMEOUT below.
   const flatEntries = shardSelect(
     ["ts", "js", "mjs", "cjs"].flatMap((ext) =>
       globSync(join(repoRoot, `tests/corpus/*.${ext}`)),
@@ -174,7 +173,6 @@ async function sweepCorpus(opts: { backend?: "wasm" }): Promise<void> {
     const { coverage } = analyze(file, { ...opts, dynamic: /^\/\/ @dynamic\s*$/.test(firstLine) });
     expect.soft(coverage.diagnostics, file).toEqual([]);
     expect.soft(coverage.stats.statementsFailed, file).toBe(deferred ? Number(deferred[1]) : 0);
-    if (++n % 10 === 0) await new Promise((r) => setImmediate(r));
   }
 }
 
