@@ -4,19 +4,23 @@
  *
  * The build runs TypeScript's incremental compiler in this process, through its public API (what `tsc -p` does),
  * with one difference: TypeScript reads every file through a reader that reads it from disk once and then gives the
- * same text every time it is asked again. So each file tsc compiles has exactly one text in the build, and the build
- * knows what it is.
+ * same text every time it is asked again. So each file tsc reads has exactly one text in the build, and the build
+ * knows what it is. (tsc's own state, dist and the build info, is read afresh: it is output, not input.)
  *
- * The record (beside tsc's build info, never in dist, so it is not published) holds three things:
- *   - how the build ended: "ok" (no errors, and the inputs on disk after the build are the text tsc read), "failed"
- *     (tsc reported errors; it still emitted, since the config has no noEmitOnError) or "edited" (no errors, but the
- *     inputs on disk after the build differ from the text tsc read);
- *   - the digest of tsc's inputs AS TSC READ THEM: every file it compiles, the tsconfig files, the package.json files
- *     that decide each file's module format (each a file's path and the text tsc was given for it), and the version
- *     of the TypeScript that ran;
+ * The record (beside tsc's build info, never in dist, so it is not published) holds four things:
+ *   - how the build ended: "ok" (no errors, and every file tsc read is on disk now as tsc read it), "failed" (tsc
+ *     reported errors; it still emitted, since the config has no noEmitOnError) or "edited" (no errors, but some file
+ *     on disk after the build differs from the text tsc read);
+ *   - the files tsc read: every source of the program (the compiler's own, files it imports such as JSON, the
+ *     dependencies' type declarations, TypeScript's lib files), the tsconfig files, and the package.json files it read
+ *     (which decide each file's module format and how imports resolve), with the package.json nearest above each
+ *     source whether or not tsc read it;
+ *   - the digest of those files AS TSC READ THEM (each path, and its text or that it was not there), and of the
+ *     version of the TypeScript that ran;
  *   - the digest of everything in dist, taken after the build.
- * dist is the built compiler of these sources exactly when the record says "ok", its input digest is that of the
- * inputs now (read the way TypeScript reads them), and its dist digest is that of dist now.
+ * dist is the built compiler of these sources exactly when the record says "ok", every file tsc would start from now
+ * (the tsconfig's files, the tsconfig files, the nearest package.json files) is among the files it read, the digest
+ * of those files now (read the way TypeScript reads them) is the recorded one, and dist's digest is the recorded one.
  *
  * Why that is right whatever came before:
  *   - The record is removed before the build starts and written (temp file + rename) only after it finishes. A build
@@ -29,22 +33,29 @@
  *     (tsc compiles the old text). Either way the record names the text dist was built from, so an edit made during a
  *     build and reverted before it ends (a stash and pop, a checkout and back) leaves a record of the edited text,
  *     which the sources no longer match. A build whose sources changed under it also ends "edited" and exits non-zero.
+ *   - A source added since the build (a new file under src, a new package.json) is not among the files it read, so
+ *     the build is refused; one removed, or one tsc found missing and that is there now, changes the digest.
  *   - Contents, not file times: a touched source, a branch switch or a stash/pop that restores the same text leaves a
  *     right build right, and a build of other text is refused whatever its times.
  *
- * Incremental tsc trusts its build info to describe dist, and does not re-emit an output it believes current. That
- * trust holds only for a dist tsc itself left: so a build first checks that dist is the one the record describes
- * (after an ok, failed or edited build that ran to its end), and otherwise removes dist and the build info, and tsc
- * builds everything from nothing. Without that, a build after an interrupted one, or after dist was replaced, could
- * re-emit nothing and then stamp outputs it never wrote.
+ * dist is what a build from nothing would leave. Incremental tsc trusts its build info to describe dist, and does not
+ * re-emit an output it believes current. That trust holds only for a dist tsc itself left: so a build first checks
+ * that dist is the one the record describes (after an ok, failed or edited build that ran to its end), and otherwise
+ * removes dist and the build info, and tsc builds everything from nothing. Without that, a build after an interrupted
+ * one, or after dist was replaced, could re-emit nothing and then stamp outputs it never wrote. Incremental tsc also
+ * never removes an output: one whose source was deleted, or that the config no longer asks for, stays. So after tsc
+ * emits, a build that finds in dist a file that is not an output of a source of the program (as TypeScript names its
+ * outputs) builds again from nothing; if dist still holds such a file then, the build fails loudly and records
+ * nothing, since its idea of the outputs is wrong.
  *
- * What it cannot see: two builds of one checkout at once. The JS tsc emits under isolatedModules depends only on each
- * file's text, the config and the TypeScript version, all in the digest; dependencies' type declarations can change
- * whether the build type-checks, not what it emits, and are not in the digest. */
+ * What it cannot see: two builds of one checkout at once; and a file appearing where tsc only asked whether a file
+ * exists (module resolution probes many paths that way, under node_modules above all), when that would change what
+ * an import resolves to without changing any file tsc read. Installing or removing a dependency so is not seen; the
+ * dependency's files that were read are in the digest, so changing them is. */
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The checkout this script is in. */
@@ -84,26 +95,31 @@ const typescriptOf = (root) => createRequire(join(root, PACKAGE, "package.json")
 
 /** A TypeScript System that reads each file from disk once: every later read of that file, and every later question
  * whether it exists, gets the first answer. `texts` maps each absolute path read to the text it was given (undefined
- * for a file that was not there). */
+ * for a file that was not there). Paths passed to `afresh` (a file, or a directory and all under it) are read from
+ * disk every time and are not in `texts`: tsc's own outputs and build info. */
 function readingOnce(ts, dir) {
   const texts = new Map();
   const exists = new Map();
+  const fresh = [];
+  const isFresh = (key) => fresh.some((f) => key === f || key.startsWith(f + sep));
   const system = {
     ...ts.sys,
     getCurrentDirectory: () => dir,
     readFile(path, encoding) {
       const key = resolve(dir, path);
+      if (isFresh(key)) return ts.sys.readFile(key, encoding);
       if (!texts.has(key)) texts.set(key, ts.sys.readFile(key, encoding));
       return texts.get(key);
     },
     fileExists(path) {
       const key = resolve(dir, path);
+      if (isFresh(key)) return ts.sys.fileExists(key);
       if (texts.has(key)) return texts.get(key) !== undefined;
       if (!exists.has(key)) exists.set(key, ts.sys.fileExists(key));
       return exists.get(key);
     },
   };
-  return { system, texts };
+  return { system, texts, afresh: (...paths) => fresh.push(...paths.map((p) => resolve(p))) };
 }
 
 /** What the compiler's tsconfig says, read through `system`. */
@@ -146,16 +162,19 @@ function packageScopes(fileNames, system) {
   return [...new Set(fileNames.map((f) => scopeOf(dirname(f))).filter((s) => s !== null))];
 }
 
-/** The digest of what tsc reads to build dist, each file as `p.system` reads it: see the comment at the top. A file
- * that is not there counts as absent. */
-function inputsDigest(root, p) {
-  const files = [...new Set([...p.fileNames, ...p.configs, ...packageScopes(p.fileNames, p.system)].map((f) => resolve(f)))]
-    .map((path) => ({ path, name: relative(root, path) }))
-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  const hash = createHash("sha256").update(`tsc ${p.ts.version}\n`);
-  for (const { path, name } of files) {
-    const text = p.system.readFile(path);
-    if (text !== undefined) hash.update(`${name}\0`).update(text).update("\0");
+/** The files any build of `p` starts from, relative to root: the tsconfig's files, the tsconfig files, and the
+ * package.json nearest above each source. */
+const startingFiles = (root, p) =>
+  [...p.fileNames, ...p.configs, ...packageScopes(p.fileNames, p.system)].map((f) => relative(root, resolve(f)));
+
+/** The digest of `files` (paths relative to root), each as `system` reads it, and of the TypeScript version: see the
+ * comment at the top. A file that is not there counts as absent, which differs from any text, the empty one too. */
+function filesDigest(root, ts, system, files) {
+  const hash = createHash("sha256").update(`tsc ${ts.version}\n`);
+  for (const name of [...files].sort()) {
+    const text = system.readFile(resolve(root, name));
+    hash.update(`${name}\0`).update(text === undefined ? "absent\0" : `${Buffer.byteLength(text)}\0`);
+    if (text !== undefined) hash.update(text);
   }
   return hash.digest("hex");
 }
@@ -166,6 +185,15 @@ const onDisk = (root) => {
   return project(root, ts, ts.sys);
 };
 
+/** Why the files a build read (`files`, with their digest `inputs`) are not the sources on disk now, or null. */
+function sourcesChanged(root, p, files, inputs) {
+  const read = new Set(files);
+  const unread = startingFiles(root, p).filter((f) => !read.has(f));
+  if (unread.length > 0) return `it did not read ${unread[0]}${unread.length > 1 ? ` and ${unread.length - 1} more` : ""}`;
+  const here = filesDigest(root, p.ts, p.ts.sys, files);
+  return inputs === here ? null : `${inputs.slice(0, 16)}, these are ${here.slice(0, 16)}`;
+}
+
 const distDigest = (root, p) => digestOf(root, [relative(root, p.outDir)]);
 
 /** The record of the last build that ran to its end, or why there is none to trust. */
@@ -173,7 +201,8 @@ function readRecord(p) {
   if (!existsSync(p.record)) return { missing: true };
   try {
     const r = JSON.parse(readFileSync(p.record, "utf8"));
-    if (ENDINGS.includes(r.ended) && typeof r.inputs === "string" && typeof r.dist === "string") return { record: r };
+    const files = Array.isArray(r.files) && r.files.every((f) => typeof f === "string");
+    if (ENDINGS.includes(r.ended) && files && typeof r.inputs === "string" && typeof r.dist === "string") return { record: r };
   } catch {
     // An unreadable record is treated like a corrupt one below.
   }
@@ -201,32 +230,32 @@ export function builtCompiler(root = ROOT) {
   if (record.ended === "failed") return `the last build of ${PACKAGE} failed: fix it and ${REBUILD}`;
   if (record.ended === "edited") return `${PACKAGE}'s sources changed while it was being built: ${REBUILD}`;
   if (record.dist !== distDigest(root, p)) return `${relative(root, p.outDir)} changed after it was built: ${REBUILD}`;
-  const here = inputsDigest(root, p);
-  if (record.inputs !== here) return `${relative(root, p.outDir)} was built from other sources (${record.inputs.slice(0, 16)}, these are ${here.slice(0, 16)}): ${REBUILD}`;
+  const changed = sourcesChanged(root, p, record.files, record.inputs);
+  if (changed !== null) return `${relative(root, p.outDir)} was built from other sources (${changed}): ${REBUILD}`;
   return null;
 }
 
 /** Compiles `p` as `tsc -p` does (performIncrementalCompilation: the same diagnostics, in the same order, and the same
- * emit), reporting diagnostics on stdout. Returns whether tsc reported errors and whether it emitted. */
+ * emit), reporting diagnostics on stdout. Returns whether tsc reported errors, whether it emitted, and the program. */
 function compile(p) {
   const { ts, system, parsed } = p;
   const host = ts.createIncrementalCompilerHost(parsed.options, system);
   host.jsDocParsingMode = ts.JSDocParsingMode.ParseForTypeErrors;
-  const program = ts.createIncrementalProgram({
+  const builder = ts.createIncrementalProgram({
     rootNames: parsed.fileNames,
     options: parsed.options,
     configFileParsingDiagnostics: ts.getConfigFileParsingDiagnostics(parsed),
     projectReferences: parsed.projectReferences,
     host,
   });
-  const diagnostics = [...program.getConfigFileParsingDiagnostics()];
+  const diagnostics = [...builder.getConfigFileParsingDiagnostics()];
   const fromConfig = diagnostics.length;
-  diagnostics.push(...program.getSyntacticDiagnostics());
+  diagnostics.push(...builder.getSyntacticDiagnostics());
   if (diagnostics.length === fromConfig) {
-    diagnostics.push(...program.getOptionsDiagnostics(), ...program.getGlobalDiagnostics());
-    if (diagnostics.length === fromConfig) diagnostics.push(...program.getSemanticDiagnostics());
+    diagnostics.push(...builder.getOptionsDiagnostics(), ...builder.getGlobalDiagnostics());
+    if (diagnostics.length === fromConfig) diagnostics.push(...builder.getSemanticDiagnostics());
   }
-  const emitted = program.emit();
+  const emitted = builder.emit();
   diagnostics.push(...emitted.diagnostics);
   const all = ts.sortAndDeduplicateDiagnostics(diagnostics);
   const pretty = parsed.options.pretty ?? system.writeOutputIsTTY?.() ?? false;
@@ -234,31 +263,60 @@ function compile(p) {
   for (const d of all) system.write(pretty ? ts.formatDiagnosticsWithColorAndContext([d], format) : ts.formatDiagnostic(d, format));
   const errors = all.filter((d) => d.category === ts.DiagnosticCategory.Error).length;
   if (pretty && errors > 0) system.write(`${system.newLine}Found ${errors} error${errors === 1 ? "" : "s"}.${system.newLine}`);
-  return { errors: errors > 0, emitted: !emitted.emitSkipped };
+  return { errors: errors > 0, emitted: !emitted.emitSkipped, program: builder.getProgram() };
+}
+
+/** The files in dist that are not outputs of a source of `program`, as TypeScript names each source's outputs. */
+function strays(p, program) {
+  const { ts } = p;
+  const sources = program
+    .getSourceFiles()
+    .filter((sf) => !sf.isDeclarationFile && !program.isSourceFileDefaultLibrary(sf) && !program.isSourceFileFromExternalLibrary(sf))
+    .map((sf) => sf.fileName);
+  const line = { ...p.parsed, fileNames: [...new Set([...p.parsed.fileNames, ...sources])] };
+  const ignoreCase = !p.system.useCaseSensitiveFileNames;
+  const outputs = new Set(sources.flatMap((f) => ts.getOutputFileNames(line, f, ignoreCase)).map((f) => resolve(f)));
+  return filesUnder(p.outDir).filter((f) => !outputs.has(resolve(f)) && resolve(f) !== resolve(p.buildInfo));
+}
+
+/** Removes dist and the build info, so that tsc builds everything from nothing. */
+function startOver(p) {
+  rmSync(p.outDir, { recursive: true, force: true });
+  rmSync(p.buildInfo, { force: true });
 }
 
 /** Builds the compiler and records how the build ended; returns the exit status for the build. */
 export function build(root = ROOT) {
   const ts = typescriptOf(root);
-  const { system, texts } = readingOnce(ts, join(root, PACKAGE));
+  const { system, texts, afresh } = readingOnce(ts, join(root, PACKAGE));
   const p = project(root, ts, system);
+  afresh(p.outDir, p.buildInfo, p.record);
   const { record } = readRecord(p);
-  if (record === undefined || record.dist !== distDigest(root, p)) {
-    // dist is not the one tsc last left, so its build info cannot be trusted to say what is current: build from nothing.
-    rmSync(p.outDir, { recursive: true, force: true });
-    rmSync(p.buildInfo, { force: true });
-  }
+  // dist is not the one tsc last left, so its build info cannot be trusted to say what is current: build from nothing.
+  let fromNothing = record === undefined || record.dist !== distDigest(root, p);
+  if (fromNothing) startOver(p);
   rmSync(p.record, { force: true });
-  const { errors, emitted } = compile(p);
+  let run = compile(p);
+  if (!run.errors && !fromNothing && strays(p, run.program).length > 0) {
+    // Incremental tsc left outputs no source makes now (a deleted source's, say): build from nothing.
+    startOver(p);
+    fromNothing = true;
+    run = compile(p);
+  }
+  const left = run.errors ? [] : strays(p, run.program);
+  if (left.length > 0) {
+    throw new Error(`a build from nothing left files in dist that are not outputs of a source: ${left.map((f) => relative(root, f)).join(", ")}`);
+  }
   // tsc gets every source's text through `system`; one it read some other way would not be the text the record names.
-  const unread = p.fileNames.filter((f) => !texts.has(resolve(f)));
-  if (unread.length > 0) throw new Error(`TypeScript read ${unread.map((f) => relative(root, f)).join(", ")} other than through the build`);
-  const read = inputsDigest(root, p);
-  const ended = errors ? "failed" : read === inputsDigest(root, onDisk(root)) ? "ok" : "edited";
-  writeRecord(p, { ended, inputs: read, dist: distDigest(root, p) });
+  const unread = run.program.getSourceFiles().filter((sf) => !texts.has(resolve(sf.fileName)));
+  if (unread.length > 0) throw new Error(`TypeScript read ${unread.map((sf) => relative(root, sf.fileName)).join(", ")} other than through the build`);
+  const files = [...new Set([...startingFiles(root, p), ...[...texts.keys()].map((f) => relative(root, f))])].sort();
+  const inputs = filesDigest(root, ts, system, files);
+  const ended = run.errors ? "failed" : sourcesChanged(root, onDisk(root), files, inputs) === null ? "ok" : "edited";
+  writeRecord(p, { ended, files, inputs, dist: distDigest(root, p) });
   if (ended === "edited") console.error(`${PACKAGE}: sources changed during the build; build again before measuring it`);
   if (ended === "ok") return EXIT.ok;
-  return ended === "failed" && emitted ? EXIT.failed : EXIT.notBuilt;
+  return ended === "failed" && run.emitted ? EXIT.failed : EXIT.notBuilt;
 }
 
 /** Whether this file is the script node was asked to run, however the path to it was spelled (a symlink, `..`). */
