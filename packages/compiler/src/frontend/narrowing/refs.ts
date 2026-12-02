@@ -41,7 +41,10 @@ export function memberName(e: ts.PropertyAccessExpression | ts.ElementAccessExpr
 }
 
 /** The member symbol a member access reads, `o.m` and `o["m"]` alike;
- * undefined when the key is not spelled or the type has no such member. */
+ * undefined when the key is not spelled or the type has no such member.
+ * Callers treat undefined as "not known to be the library's": an
+ * unspelled key (a const, a symbol) is covered by their own fallbacks
+ * (an extracting read, a call of any escaped function). */
 export function memberSymbol(cx: Cx, e: ts.PropertyAccessExpression | ts.ElementAccessExpression): ts.Symbol | undefined {
   if (ts.isPropertyAccessExpression(e)) return cx.symbolAt(e.name);
   const name = literalKey(e.argumentExpression);

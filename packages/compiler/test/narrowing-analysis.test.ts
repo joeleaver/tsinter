@@ -487,4 +487,14 @@ function f() { if (g instanceof A) { const t = o.m; chk(g); } }`),
       ).toEqual(["stale", "gave up: `defineProperty` with accessors or keys the program does not spell"]);
     });
   });
+
+  test("a conditional expression is followed, not given up", () => {
+    expect(
+      verdicts(`
+let g: A | B = new A();
+function w() { g = new B(); return 1; }
+function f(c: boolean) { if (g instanceof A) { const t = c ? 1 : 2; chk(g); } }
+function h(c: boolean) { if (g instanceof A) { const t = c ? w() : 2; chk(g); } }`),
+    ).toEqual(["proven", "stale"]);
+  });
 });

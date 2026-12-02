@@ -51,6 +51,8 @@ export function understood(n: ts.Node): boolean {
 
 const TOKENS = new Set<ts.SyntaxKind>([
   K.QuestionToken, K.ExclamationToken, K.AsteriskToken, K.DotDotDotToken, K.EqualsGreaterThanToken, K.QuestionDotToken,
+  // A conditional expression's `:` (the expression itself is what runs).
+  K.ColonToken,
 ]);
 
 /** Type annotations, modifiers, heritage keywords: nothing runs. */
