@@ -7,9 +7,10 @@ run, and compared with Node's output; what came of it is one word in a checked-i
 
 ## Running it
 
-It needs a build (`pnpm -r build`): a sweep refuses one older than `packages/compiler/src`. The whole sweep is for the
-heavy machine. A run's log names the sources it was built from, and `record` takes only a log of the built compiler of
-the sources checked out.
+It needs a build (`pnpm -r build`): the build stamps the digest of the sources it was made from into
+`packages/compiler/dist/source-digest` (`scripts/source-digest.mjs`), and a sweep refuses a build whose stamp is not
+that of the sources in the checkout. The whole sweep is for the heavy machine. A run's log names the sources it was
+built from, and `record` takes only a log of the built compiler of the sources checked out.
 
     pnpm narrowing gate              # the one command a later unit must pass: nothing right becomes anything else
     pnpm narrowing check             # any difference from the tables fails
@@ -38,7 +39,7 @@ result, so a machine short of memory shows as regressions: use fewer processes t
 
 | class | |
 |---|---|
-| right | Node's stdout, exit code and stderr; when Node ends by an uncaught error, what it wrote first and the same error by name and message (`Uncaught TypeError: …`) |
+| right | Node's stdout, exit code and stderr; when Node ends by an uncaught error, what it wrote first and the same error by name and message (`Uncaught TypeError: …`) or the same thrown value (`Uncaught 5`) |
 | wrong | ran and differs without a word, an uncaught error Node does not throw included |
 | stop | ended by name (`tsinter: unsupported: … [SC####…]`, exit 1) after printing only what Node printed first |
 | trap | a wasm trap or a signal |

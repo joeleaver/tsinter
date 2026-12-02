@@ -3,7 +3,7 @@
  * the runner reports every kind of failure. The whole sweep runs on demand: `pnpm narrowing check`. */
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { classifyRefusal } from "../narrowing/classify.js";
+import { classifyRefusal, uncaughtOfNode } from "../narrowing/classify.js";
 import type { Program } from "../narrowing/cross.js";
 import { judgeAll } from "../narrowing/pool.js";
 import { SLOT_USES, SLOTS_WITHOUT_USES } from "../narrowing/slots.js";
@@ -87,6 +87,11 @@ describe("narrowing: the runner can fail", () => {
     "throws-other-error": "wrong",
     "throws-other-message": "wrong",
     "throws-silently": "wrong",
+    "throws-after-stderr": "right",
+    "throws-dropping-stderr": "wrong",
+    "throws-value": "right",
+    "exits-silently": "right",
+    "exits-saying-syntax-error": "right",
     "stop-no-code": "wrong",
     "stop-mid-line": "wrong",
     "runtime-syntax-error": "wrong",
@@ -113,6 +118,12 @@ describe("narrowing: the runner can fail", () => {
     "stop-mid-line": 'console.log("12");',
     mute: "",
     "runtime-syntax-error": 'JSON.parse("{");',
+    "throws-value": 'console.error("w"); throw 5;',
+    "exits-silently": 'console.log("ok"); process.exit(1);',
+    "exits-saying-syntax-error": 'console.error("SyntaxError: x"); process.exit(1);',
+    ...Object.fromEntries(
+      ["throws-after-stderr", "throws-dropping-stderr"].map((n) => [n, 'console.error("w"); console.log("ok"); throw new TypeError("x");']),
+    ),
     ...Object.fromEntries(
       ["throws-right", "throws-stop", "throws-trap", "throws-other-error", "throws-other-message", "throws-silently"].map((n) => [
         n,
@@ -143,6 +154,27 @@ describe("narrowing: the runner can fail", () => {
     expect(classifyRefusal([d("SC1090"), d("TS2322")]).class).toBe("rejected");
     expect(classifyRefusal([d("SC1090")]).class).toBe("refused");
     expect(classifyRefusal([d("")]).class).toBe("crash");
+  });
+});
+
+describe("narrowing: Node's report of an uncaught error", () => {
+  // Node 24's stderr, as it ends a program; `undefined:1` is how other versions place text JSON.parse read.
+  const end = "\n\nNode.js v24.18.1\n";
+  test.each([
+    ["an Error", 'w\n/p/a.ts:2\nthrow new TypeError("x");\n^\n\nTypeError: x\n    at Object.<anonymous> (/p/a.ts:2:7)' + end, "w\n", "TypeError: x"],
+    ["a value", "w\n\n/p/a.ts:2\nthrow 5;\n^\n5\n(Use `node --trace-uncaught ...` to show where the exception was thrown)" + end, "w\n", "5"],
+    ["a value after a partial line", "w\n/p/a.ts:2\nthrow 5;\n^\n5\n(Use `node --trace-uncaught ...` to show where the exception was thrown)" + end, "w", "5"],
+    ["an object", "\n/p/a.ts:1\nthrow {a:1};\n^\n{ a: 1 }" + end, "", "{ a: 1 }"],
+    ["JSON.parse's error", "w\n<anonymous_script>:1\n{\n\nSyntaxError: m\n    at JSON.parse (<anonymous>)\n    at Object.<anonymous> (/p/a.ts:2:6)" + end, "w\n", "SyntaxError: m"],
+    ["JSON.parse's error, placed at undefined", "undefined:1\n{\n ^\n\nSyntaxError: m\n    at JSON.parse (<anonymous>)" + end, "", "SyntaxError: m"],
+  ])("%s", (_, stderr, before, error) => {
+    expect(uncaughtOfNode(stderr)).toEqual({ before, error });
+  });
+
+  test("a process that exits by itself is none", () => {
+    expect(uncaughtOfNode("SyntaxError: x\n")).toBeNull();
+    // A value with no blank line of Node's before it.
+    expect(uncaughtOfNode("/p/a.ts:1\nx\n^\nnot a report" + end)).toBeNull();
   });
 });
 

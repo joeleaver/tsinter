@@ -53,19 +53,26 @@ export function classifyRefusal(diagnostics: readonly Diagnostic[]): Verdict {
   return { class: typeError !== undefined ? "rejected" : "refused", detail: oneLine(`${d.code} ${d.message}`) };
 }
 
-/** Node's report of an uncaught error: what the program wrote to stderr before it, and the error's `Name: message`.
- * Null when Node's stderr is not one. */
+/** Node's report of an uncaught error: what the program wrote to stderr before it, and the error as this build names it
+ * (`Name: message`, or the thrown value). Null when Node's stderr is not one. */
 export function uncaughtOfNode(stderr: string): { before: string; error: string } | null {
   if (!/\n\nNode\.js v[\d.]+\n$/.test(stderr)) return null;
-  // `<file>:<line>`, the source line, the caret, a blank line, then the error up to its stack.
-  const at = stderr.search(/^(?:file:\/\/)?\/\S+:\d+\n/m);
+  // Where it was thrown: `<file>:<line>` (`<anonymous_script>:1` or `undefined:1` for text JSON.parse read), then the
+  // source line and, when Node knows the column, a caret.
+  const at = stderr.search(/^(?:(?:file:\/\/)?\/\S+|<anonymous_script>|undefined):\d+$/m);
   if (at < 0) return null;
-  const block = stderr.slice(at);
-  const start = block.indexOf("\n\n");
-  if (start < 0) return null;
-  const rest = block.slice(start + 2);
-  const end = rest.search(/\n {4}at |\n\nNode\.js v|\n\(Use `node --trace-uncaught/);
-  return { before: stderr.slice(0, at), error: rest.slice(0, end) };
+  const lines = stderr.slice(at).split("\n");
+  let i = 2;
+  if (/^ *\^+ *$/.test(lines[i] ?? "")) i++;
+  let before = stderr.slice(0, at);
+  // An Error follows a blank line. Any other value follows at once, and Node starts the report with a blank line of
+  // its own.
+  if (lines[i] === "") i++;
+  else if (before.endsWith("\n")) before = before.slice(0, -1);
+  else return null;
+  const rest = lines.slice(i).join("\n");
+  const end = rest.search(/\n {4}at |\n\(Use `node --trace-uncaught|\n\nNode\.js v/);
+  return { before, error: rest.slice(0, end) };
 }
 
 /** A program that ended by an uncaught error: Node's, said as this build says it. */

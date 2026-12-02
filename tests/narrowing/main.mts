@@ -20,7 +20,7 @@ const HELP = `pnpm narrowing <command> [--sweep name,…] [--filter regexp] [--c
   record <log>  write the tables from the output of a whole run or check
   list          print each table's counts
   show <name>   print a program
-Sweeps: ${SWEEP_NAMES.join(", ")}. Needs a build (pnpm -r build) no older than its sources.`;
+Sweeps: ${SWEEP_NAMES.join(", ")}. Needs a build (pnpm -r build) of these sources.`;
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
