@@ -66,7 +66,9 @@
  *            return reached at run time, SC9003 a narrowing assert mode's
  *            run-time stop (CompileOptions.narrowingAssert: a read the
  *            narrowing analysis proved fresh holds another member — the
- *            analysis is wrong)
+ *            analysis missed a write, or the narrowing never held: a type
+ *            predicate or assertion that lied, a dynamic value with
+ *            another discriminant)
  */
 import type { SrcLoc } from "../ir/nodes.js";
 

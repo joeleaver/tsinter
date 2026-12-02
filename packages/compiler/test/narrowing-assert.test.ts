@@ -80,7 +80,10 @@ test("an ordinary program runs as without the mode, and the build counts its rea
   expect(plain.stderr).toContain("[SC1100 at ");
 });
 
-test("the mode off leaves the module byte for byte as it was", async () => {
+// The option given as false builds what leaving it out builds. (That the
+// mode off emits main's bytes is shown against main's compiler, over the
+// corpus: tests/narrowing/digests.mts.)
+test("the option false builds what no option builds", async () => {
   const a = await build("bytes", ORDINARY, false);
   const b = await compile(join(scratch, "bytes.ts"), { outPath: join(scratch, "bytes-plain.wasm"), outDir: join(scratch, "bytes-plain"), backend: "wasm" });
   if (!a.ok || !b.ok) throw new Error("refused");
@@ -90,6 +93,8 @@ test("the mode off leaves the module byte for byte as it was", async () => {
 // A type predicate that lies narrows a read the analysis rightly calls
 // fresh (nothing ran between the test and the read) to what the value is
 // not: the check is exact and stops by name, where main misreads or traps.
+// (So SC9003 means "the narrowing was false", not only "the analysis
+// missed a write": the N1 report tells the two apart program by program.)
 test("a checked downcast that is wrong stops with SC9003", async () => {
   const src = `
 class P { p = 1; }
@@ -105,7 +110,7 @@ show(new P());
   const out = await run(r.binaryPath);
   expect(out.trapped).toBe(true);
   expect(out.stdout).toBe("before\n");
-  expect(out.stderr).toMatch(/^tsinter: unsupported: narrowing assert: a read the narrowing analysis proved fresh is not class 'C' \[SC9003 at .*downcast\.ts:5\]\n$/);
+  expect(out.stderr).toMatch(/^tsinter: unsupported: narrowing assert: a read the narrowing analysis proved fresh is not class 'C' \(a write the analysis missed, or a narrowing that never held\) \[SC9003 at .*downcast\.ts:5\]\n$/);
 });
 
 test("a checked union narrowing that is wrong stops with SC9003", async () => {
@@ -122,7 +127,7 @@ show({ k: "b", s: "q" });
   const out = await run(r.binaryPath);
   expect(out.trapped).toBe(true);
   expect(out.stdout).toBe("before\n");
-  expect(out.stderr).toMatch(/^tsinter: unsupported: narrowing assert: a read the narrowing analysis proved fresh is not member \d+ of its union \[SC9003 at .*union\.ts:4\]\n$/);
+  expect(out.stderr).toMatch(/^tsinter: unsupported: narrowing assert: a read the narrowing analysis proved fresh is not member \d+ of its union \(a write the analysis missed, or a narrowing that never held\) \[SC9003 at .*union\.ts:4\]\n$/);
 });
 
 test("a stale read is not checked", async () => {

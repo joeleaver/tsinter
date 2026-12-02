@@ -80,16 +80,22 @@ export class Flow {
     roots: readonly ts.Node[],
   ) {
     const cx = reads.cx;
-    for (const root of roots) {
+    const sweep = (root: ts.Node): void => {
       ts.walkPreorder(root, (n) => {
-        if (n !== root && isNested(n)) return "skip";
+        if (n !== root && isNested(n)) {
+          // An object literal's method: its computed name runs here.
+          const name = (n as { name?: ts.Node }).name;
+          if (name !== undefined && ts.isComputedPropertyName(name) && ts.isObjectLiteralExpression(n.parent)) sweep(name);
+          return "skip";
+        }
         if (ts.isIdentifier(n) || ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n) || n.kind === ts.SyntaxKind.ThisKeyword) {
           const r = refOf(cx, n);
           if (r !== null) this.keyOf(r);
         }
         return undefined;
       });
-    }
+    };
+    for (const root of roots) sweep(root);
     for (let i = 0; i < this.keys.length; i++) {
       const k = this.keys[i]!.key;
       const d: number[] = [];

@@ -19,7 +19,8 @@ const HELP = `pnpm narrowing <command> [--sweep name,…] [--filter regexp] [--c
   run           print the results, without comparing
   record <log>  write the tables from the output of a whole run or check
   assert        build in narrowing assert mode (unit N1) and run: exit 1 if any check fires (a read the analysis
-                proved fresh was not); prints what each program checked, never compares or records
+                proved fresh was not what it was narrowed to: a write the analysis
+                missed, or a narrowing that never held); prints what each program checked, never compares or records
   list          print each table's counts
   show <name>   print a program
 Sweeps: ${SWEEP_NAMES.join(", ")}. Needs a build (pnpm -r build) of these sources.`;

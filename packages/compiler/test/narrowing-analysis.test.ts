@@ -251,4 +251,60 @@ console.log("before");
 if (isC(v)) chk(v);`),
     ).toEqual(["proven"]);
   });
+
+  // A member call reaches the program's methods by name; a property holds
+  // whatever function reached it, so the call may run any escaped one.
+  test("a call through an array element may run an escaped function", () => {
+    expect(
+      verdicts(`
+let g: A | B = new A();
+const fs: (() => void)[] = [() => { g = new B(); }];
+function f() { if (g instanceof A) { fs[0]!(); chk(g); } }`),
+    ).toEqual(["stale"]);
+  });
+
+  test("a call through a tuple element, and through a local's array", () => {
+    expect(
+      verdicts(`
+let g: A | B = new A();
+const t: [() => void] = [() => { g = new B(); }];
+function f() { if (g instanceof A) { t[0](); chk(g); } }
+function h(x: A | B) { const w = () => { x = new B(); }; const ws = [w]; if (x instanceof A) { ws[0]!(); chk(x); } }`),
+    ).toEqual(["stale", "stale"]);
+  });
+
+  test("a call through a parameter property or a field", () => {
+    expect(
+      verdicts(`
+let g: A | B = new A();
+class H { constructor(public cb: () => void) {} }
+const h = new H(() => { g = new B(); });
+const w = () => { g = new B(); };
+class K { cb = w; }
+const k = new K();
+function f() { if (g instanceof A) { h.cb(); chk(g); } }
+function f2() { if (g instanceof A) { k.cb(); chk(g); } }`),
+    ).toEqual(["stale", "stale"]);
+  });
+
+  test("a call of a method declaration runs only the methods of that name", () => {
+    expect(
+      verdicts(`
+let g: A | B = new A();
+const fs: (() => void)[] = [() => { g = new B(); }];
+class M { m(): number { return 1; } }
+function f(o: M) { if (g instanceof A) { o.m(); chk(g); } }`),
+    ).toEqual(["proven"]);
+  });
+
+  test("an object literal's computed method name is part of its unit", () => {
+    expect(
+      verdicts(`
+function f(x: A | B) {
+  const it = { [Symbol.iterator]() { return [1][Symbol.iterator](); } };
+  if (x instanceof A) chk(x);
+  return it;
+}`),
+    ).toEqual(["proven"]);
+  });
 });

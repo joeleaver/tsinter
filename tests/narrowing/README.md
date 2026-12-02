@@ -27,7 +27,9 @@ compiler of the sources checked out.
 (`packages/compiler/src/frontend/narrowing`) runs, and every narrowed read it proves fresh is checked at run time, a
 read that holds another member stopping with SC9003. It prints one `ASSERT` line per program (its class, then
 `checked/after-stale/stale/validated` reads, then the SC9003 stop or `-`) and a summary per sweep; it never compares
-with or writes the tables, whose classes are of builds without the mode.
+with or writes the tables, whose classes are of builds without the mode. A check that fires means the read was not
+what the checker narrowed it to: either a write the analysis missed, or a narrowing that never held (a type predicate
+or assertion that lies, a value of another shape from untyped code). Which one it is takes reading the program.
 
 `gate` fails on a row that was right and is not, on one that became wrong, a trap, a crash or a timeout, and on a
 program or row that is missing, new or of other text. A row that got better, or became a named stop from anything

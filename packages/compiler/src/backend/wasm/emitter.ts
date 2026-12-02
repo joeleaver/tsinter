@@ -22515,12 +22515,14 @@ class Assembler {
   /** Narrowing assert mode (CompileOptions.narrowingAssert, unit N1 of
    * docs/design/narrowing-after-calls.md): a read the narrowing analysis
    * proved fresh holds something other than what the checker narrowed it
-   * to, so the analysis is wrong — an internal error, SC9003, never a
-   * program's behavior. */
+   * to — the analysis missed a write, or the narrowing never held (a type
+   * predicate or assertion that lied, a dynamic value carrying another
+   * discriminant). A testing mode's stop, SC9003, never a program's
+   * behavior. */
   private emitNarrowingAssertFatal(code: Code, what: string, at: string): void {
     this.emitFenceFatal(
       code,
-      (c) => this.pushStrLitInto(c, `narrowing assert: a read the narrowing analysis proved fresh is not ${what}`),
+      (c) => this.pushStrLitInto(c, `narrowing assert: a read the narrowing analysis proved fresh is not ${what} (a write the analysis missed, or a narrowing that never held)`),
       `SC9003${at}`,
     );
   }

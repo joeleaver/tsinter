@@ -2,9 +2,10 @@
  * docs/design/narrowing-after-calls.md): every narrowing bridge maybeNarrow
  * builds over a read the narrowing analysis (frontend/narrowing) proves
  * fresh is marked `assertFresh`, and the WasmGC emitter checks it exactly
- * at run time (SC9003 when it is wrong). One instance per lowering pass;
- * the build reports the emit pass's counts. Off, nothing here runs and
- * the lowering is main's. */
+ * at run time: SC9003 when the read is not what the checker narrowed it
+ * to (a write the analysis missed, or a narrowing that never held). One
+ * instance per lowering pass; the build reports the emit pass's counts.
+ * Off, nothing here runs and the lowering is main's. */
 import type * as ts from "../ts7/adapter.js";
 import type { IrExpr } from "../../ir/nodes.js";
 import type { NarrowingFacts, Verdict } from "../narrowing/index.js";

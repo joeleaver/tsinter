@@ -5446,8 +5446,9 @@ export type IrExpr =
       /** Narrowing assert mode (CompileOptions.narrowingAssert, design
        * narrowing-after-calls.md unit N1): the narrowing analysis proved
        * this read fresh, so the WasmGC emitter checks the run-time class
-       * exactly and an instance of another class stops with SC9003 (the
-       * analysis was wrong). Never set outside assert mode. */
+       * exactly and an instance of another class stops with SC9003 (a write
+       * the analysis missed, or a narrowing that never held). Never set
+       * outside assert mode. */
       assertFresh?: true; loc: SrcLoc }
   /** `x instanceof C` where x's static class and C are both in extends-
    * hierarchies: an O(1) preorder-interval check against the vtable the

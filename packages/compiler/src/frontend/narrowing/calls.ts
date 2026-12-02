@@ -244,8 +244,12 @@ export class Calls {
   /** `o.m(…)`: the program's methods named m, the library's method, or both. */
   private methodCall(callee: ts.PropertyAccessExpression | ts.ElementAccessExpression, args: ts.Expression[], e: Effect): void {
     const name = memberName(callee);
-    const s = ts.isPropertyAccessExpression(callee) ? this.cx.symbolAt(callee.name) : undefined;
     const recvType = this.cx.checker.getTypeAtLocation(callee.expression);
+    const s = ts.isPropertyAccessExpression(callee)
+      ? this.cx.symbolAt(callee.name)
+      : name === null
+        ? undefined
+        : this.cx.checker.getPropertyOfType(recvType, name);
     if (this.cx.dynamicType(recvType)) {
       e.targets.push(ALL);
       return;
@@ -261,7 +265,15 @@ export class Calls {
     const decls = s === undefined ? [] : this.cx.declarations(s);
     const lib = decls.some((d) => d.getSourceFile().isDeclarationFile);
     const user = decls.length === 0 || decls.some((d) => !d.getSourceFile().isDeclarationFile);
-    if (user) e.targets.push(name === null ? { kind: "anyMethod" } : { kind: "method", name });
+    if (user) {
+      e.targets.push(name === null ? { kind: "anyMethod" } : { kind: "method", name });
+      // Only a method declaration holds the program's function of that
+      // name (a store over it is recorded by name). A property — a field, a
+      // parameter property, an interface's member, an array or tuple
+      // element, an index signature — holds whatever reached it, through
+      // any path the program or the library took: any escaped function.
+      if (decls.length === 0 || !decls.every((d) => ts.isMethodDeclaration(d))) e.targets.push(ESCAPED);
+    }
     if (!lib) return;
     if (name === null) {
       e.targets.push(ALL);
