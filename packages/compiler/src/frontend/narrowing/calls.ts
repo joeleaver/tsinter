@@ -267,11 +267,14 @@ export class Calls {
     const user = decls.length === 0 || decls.some((d) => !d.getSourceFile().isDeclarationFile);
     if (user) {
       e.targets.push(name === null ? { kind: "anyMethod" } : { kind: "method", name });
-      // Only a method declaration holds the program's function of that
-      // name (a store over it is recorded by name). A property — a field, a
-      // parameter property, an interface's member, an array or tuple
-      // element, an index signature — holds whatever reached it, through
-      // any path the program or the library took: any escaped function.
+      // The program's functions stored under this name are its methods of
+      // that name, plus any escaped one when a store the analysis could not
+      // follow put a function there (looseNames: a field's or parameter
+      // property's value, `o.m = f`). A member that is not a method
+      // declaration — an interface's member, an array or tuple element, an
+      // index signature — may also hold a function stored through a path
+      // that spells no name (`[w]`, `o[k] = w`, a library copy): any
+      // escaped function.
       if (decls.length === 0 || !decls.every((d) => ts.isMethodDeclaration(d))) e.targets.push(ESCAPED);
     }
     if (!lib) return;

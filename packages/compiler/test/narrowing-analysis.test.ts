@@ -297,6 +297,27 @@ function f(o: M) { if (g instanceof A) { o.m(); chk(g); } }`),
     ).toEqual(["proven"]);
   });
 
+  // A method declaration on the static type does not bound what the object
+  // holds: a subclass's field, or a structurally typed object's field or
+  // parameter property, may hold any function under the method's name.
+  test("a field or parameter property under a method's name", () => {
+    const pre = `
+let g: A | B = new A();
+const w = () => { g = new B(); };
+class M { m(): void {} }
+function f(o: M) { if (g instanceof A) { o.m(); chk(g); } }`;
+    expect(verdicts(`${pre}\nclass S extends M { m = w; }\nf(new S());`)).toEqual(["stale"]);
+    expect(verdicts(`${pre}\nclass P { constructor(public m: () => void) {} }\nf(new P(w));`)).toEqual(["stale"]);
+    expect(verdicts(`${pre}\nclass P { m = w; }\nf(new P());`)).toEqual(["stale"]);
+    expect(
+      verdicts(`
+let g: A | B = new A();
+const w = () => { g = new B(); };
+class T { m(): void {} run() { if (g instanceof A) { this.m(); chk(g); } } }
+class U extends T { m = w; }`),
+    ).toEqual(["stale"]);
+  });
+
   test("an object literal's computed method name is part of its unit", () => {
     expect(
       verdicts(`

@@ -137,6 +137,14 @@ export class ProgramIndex {
       this.store((n.name as ts.Identifier).text, n.name as ts.Identifier);
       return;
     }
+    if (ts.isPropertyDeclaration(n)) {
+      this.fieldStore(n);
+      return;
+    }
+    if (ts.isParameter(n)) {
+      this.parameterPropertyStore(n);
+      return;
+    }
     if (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) {
       this.memberUse(n, methodValueReads);
       return;
@@ -318,6 +326,28 @@ export class ProgramIndex {
     if (!this.mayBeFunction(v)) return;
     if (name === null) this.dynamicFunctionStores = true;
     else this.looseNames.add(name);
+  }
+
+  /** A class field's initializer is stored under the field's name when the
+   * object is built (a function expression there is declared by
+   * declareFunction): a field may hold a function under the name of a
+   * method another class declares (`class S extends M { m = w; }`). */
+  private fieldStore(n: ts.PropertyDeclaration): void {
+    if (n.initializer === undefined) return;
+    const v = skipOuter(n.initializer);
+    if (ts.isFunctionExpression(v) || ts.isArrowFunction(v) || !this.mayBeFunction(v)) return;
+    const name = this.staticName(n.name);
+    if (name === null) this.dynamicFunctionStores = true;
+    else if (name !== undefined) this.looseNames.add(name);
+  }
+
+  /** A parameter property (`constructor(public m: () => void)`) stores its
+   * argument under its name: whatever function the caller passed. */
+  private parameterPropertyStore(p: ts.ParameterDeclaration): void {
+    if (!ts.isConstructorDeclaration(p.parent) || !ts.isIdentifier(p.name)) return;
+    const property = ts.ModifierFlags.Public | ts.ModifierFlags.Private | ts.ModifierFlags.Protected | ts.ModifierFlags.Readonly | ts.ModifierFlags.Override;
+    if ((ts.getCombinedModifierFlags(p) & property) === 0) return;
+    if (this.mayBeFunction(p)) this.looseNames.add(p.name.text);
   }
 
   /** `o.m` / `o[k]`: a method read as a value, or a write of a member. */
