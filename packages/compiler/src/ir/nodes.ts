@@ -898,6 +898,12 @@ export interface IrModule {
    * an empty array and a missing record key with the slot's undefined
    * instead of trapping). Set for the WasmGC lanes only. */
   undefSlots?: true;
+  /** GH #171 (SEMANTICS.md S122): lowered with every narrowing the emitter
+   * checks (class-unions.ts checksNarrowing) kept, never dropped by a fold
+   * (LowererMode.classUnionChecks). Set on a program that
+   * holds a class-union construct, the only kind whose class unions the
+   * emitter checks. */
+  classUnionChecks?: true;
   /** Unit U1a: the program took the one dynamic world (a TypeScript program
    * on the WasmGC lanes — `any`/`unknown`/`object` are one island value);
    * absent when it kept the checked-dynamic world (a program with a
@@ -1637,7 +1643,11 @@ export type IrStmt =
    * TypeScript sources produce it only as the tsc-unreachable fallthrough
    * trap (appendImplicitUndefinedReturn's SC9002) — their construct fences
    * stay compile errors. */
-  | { kind: "runtimeFence"; code: string; message: string; loc: SrcLoc }
+  | { kind: "runtimeFence"; code: string; message: string;
+      /** What runs instead in a program that uses class unions (GH #171,
+       * class-unions.ts): there a box sits under its most derived arm, so a
+       * value this fence ruled out by its static type may be the slot's. */
+      underClassUnions?: IrStmt[]; loc: SrcLoc }
   /** Rethrow of a catch binding (`throw e` where e is the binding):
    * re-raises the SAVED exception exactly — kind and payload preserved,
    * payload retained (the binding stays live until its scope exits).
@@ -5429,7 +5439,10 @@ export type IrExpr =
    * narrowing has already proven the dynamic class (an `instanceof` guard)
    * — the same trust-the-checker contract as unionNarrow: no runtime check,
    * a pointer reinterpret with ownership transferring like upcast. */
-  | { kind: "downcast"; value: IrExpr; type: IrType; loc: SrcLoc }
+  | { kind: "downcast"; value: IrExpr; type: IrType;
+      /** A class union's arm taken as a descendant (GH #171): the run-time
+       * class is checked, and an instance of another class stops by name. */
+      classUnion?: true; loc: SrcLoc }
   /** `x instanceof C` where x's static class and C are both in extends-
    * hierarchies: an O(1) preorder-interval check against the vtable the
    * value carries (`C.pre <= vt(x)->pre <= C.post`). Statically-decided
@@ -5774,7 +5787,9 @@ export type IrExpr =
    * — SOUNDNESS RESTS ON tsc's control-flow narrowing (the frontend emits
    * this only where the checker has already narrowed the expression to that
    * arm; see docs/ir.md). Refcounted payloads come out retained (+1). */
-  | { kind: "unionNarrow"; unionId: string; tag: number; value: IrExpr; type: IrType; loc: SrcLoc }
+  | { kind: "unionNarrow"; unionId: string; tag: number; value: IrExpr; type: IrType;
+      /** Only GH #171 builds this node (class-unions.ts usesClassUnions). */
+      classUnion?: true; loc: SrcLoc }
   /** Discriminant read `r.kind` on a union receiver: every arm is a
    * record/class possessing field `field` with the SAME primitive IR type
    * (f64|string|bool — `type`). Backends switch on the runtime tag and read
@@ -5815,6 +5830,8 @@ export type IrExpr =
       negated: boolean;
       value: IrExpr;
       type: IrType;
+      /** Only GH #171 builds this node (class-unions.ts usesClassUnions). */
+      classUnion?: true;
       loc: SrcLoc;
     }
   /** `===`/`!==` between two values of the SAME union: JS-exact strict

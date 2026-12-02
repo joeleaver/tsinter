@@ -135,22 +135,19 @@ const entries = pickEntries();
 const host = new Ts7Host();
 afterAll(() => host.close());
 
-/* Entries run in CHUNKS of an async test each, with an event-loop yield
- * between entries: each entry is a fully synchronous blocking tsgo
- * round-trip, and hundreds of back-to-back synchronous tests starve the
- * vitest worker's RPC loop (the full sweep reproducibly died with
- * "[vitest-worker]: Timeout calling onTaskUpdate" — all tests green, exit
- * code 1). The chunking is cosmetic only: every assertion still names its
- * entry. */
+/* Entries run in CHUNKS of one test each, so the report stays a readable
+ * size and no single test carries the whole sweep against testTimeout. Each
+ * entry is a synchronous blocking tsgo round-trip; a chunk holding the worker
+ * for minutes is fine under vitest >= 4 (GH #281). Every assertion still
+ * names its entry. */
 const CHUNK = 20;
 const chunks: string[][] = [];
 for (let i = 0; i < entries.length; i += CHUNK) chunks.push(entries.slice(i, i + CHUNK));
 
 if (UPDATE) {
-  test("re-record baselines from the current native frontend", async () => {
+  test("re-record baselines from the current native frontend", () => {
     const record: Record<string, BaselineEntry> = {};
     for (const entry of allEntries()) {
-      await new Promise((r) => setImmediate(r));
       record[rel(entry)] = nativeAnswer(host, entry);
     }
     writeFileSync(baselinePath, JSON.stringify({ entries: record }, null, 1) + "\n");
@@ -159,9 +156,8 @@ if (UPDATE) {
   describe(`preflight/order canary vs recorded 5.9.3 baselines (${entries.length} entries${FULL ? ", full sweep" : ""})`, () => {
     test.for(chunks.map((c) => [`${c[0]!.slice(repoRoot.length + 1)} … +${c.length - 1}`, c] as const))(
       "%s",
-      async ([, chunk]) => {
+      ([, chunk]) => {
         for (const entry of chunk) {
-          await new Promise((r) => setImmediate(r)); // keep the worker RPC alive
           const name = entry.slice(repoRoot.length + 1);
           const recorded = baseline.entries[rel(entry)];
           expect(

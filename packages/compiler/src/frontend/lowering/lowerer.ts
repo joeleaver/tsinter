@@ -99,6 +99,7 @@ import {
   withUndefinedArm as withUndefinedArmCanonical,
 } from "../types.js";
 import { exitIsConsumedCopy, exitIsFresh, judgedExit, fnReturnsFresh, fnReturnsFreshArray, exitIsOwnView, isTemplateStrings, exitRefusal, carriesAccessors, isTypedComposite, islandViewPass, s115Diag, unviewWhat, viewOf } from "./island-views.js";
+import type { ClassRest } from "./class-rest.js";
 import { widthCopyPass } from "./width-copies.js";
 import { bigWidenTypeOf, programHoldsBigint } from "./big-widen.js";
 import { collectDynArmSyms, dynArmDecl, dynArmLet, dynArmKey, dynArmResultType } from "./dyn-arm.js";
@@ -131,8 +132,10 @@ import { analyzeModuleTdz } from "./module-tdz-analysis.js";
 import { insertModuleTdzChecks } from "./module-tdz-guards.js";
 import { markStubDiag, stubDiagFor, type StubIndex } from "./stub-builtins.js";
 import { paramPatternGuards, lowerStmts, noteBlockedBindings, isBlockedBinding, lowerScopedBlock, predeclareForwardCapture, predeclareForwardFnDecl, predeclareForwardVar, rejectJumpCrossingFinally, lowerStmt, lowerVarStatement, lowerDestructuringDecl, lowerDestructuringAssignParts, lowerBindingPattern, lowerJsvalBindingPattern, checkBindingElement, bindPatternTarget, lowerVarDeclList, lowerVarDecl, lowerSwitch, lowerTry, lowerExprStatement, lowerForOf, lowerForStatement } from "./lower-stmts.js";
+import { classUnionInto, nearestClassArm } from "./lower-class-unions.js";
+import { usesClassUnions } from "../../ir/class-unions.js";
 import { hybridWritePass, orderNoteCopy, orderedFieldStmts, orderedShape } from "./record-order.js";
-import { asDynOperand, bindOnce, captureAssignValue, takeHeldProbe, isMatchSliceType, FieldTarget, droppableStatic, lowerDynObjectLiteral, lowerExpr, maybeNarrow, lowerUnitComparison, lowerNullishCoalesce, lowerOptionalChain, finishOptionalChain, lowerCondition, ensureBool, requireTruthyUnion, eqComparableUnion, lowerIntrinsicProperty, lowerArrayLiteral, lowerObjectLiteral, lowerShorthandValue, rejectThisInObjectMethod, lowerElementAccess, lowerElementWrite, lowerRecordKeyRead, ensureString, lowerTemplate, lowerAsExpression, lowerPrefixUnary, lowerBinary, lowerCaughtTypeofTest, caughtRead, caughtLocalOf, caughtToString, lowerInstanceOf, lowerRegexLiteral, lowerFieldRead, lowerUnionProperty, fieldTarget, fieldGetExpr, fieldSetStmt, lowerFieldCompound, uniqueSymbolKeyOf, foldedStringKeyOf } from "./lower-exprs.js";
+import { withCheckedNarrowings, asDynOperand, bindOnce, captureAssignValue, takeHeldProbe, isMatchSliceType, FieldTarget, droppableStatic, lowerDynObjectLiteral, lowerExpr, maybeNarrow, lowerUnitComparison, lowerNullishCoalesce, lowerOptionalChain, finishOptionalChain, lowerCondition, ensureBool, requireTruthyUnion, eqComparableUnion, lowerIntrinsicProperty, lowerArrayLiteral, lowerObjectLiteral, lowerShorthandValue, rejectThisInObjectMethod, lowerElementAccess, lowerElementWrite, lowerRecordKeyRead, ensureString, lowerTemplate, lowerAsExpression, lowerPrefixUnary, lowerBinary, lowerCaughtTypeofTest, caughtRead, caughtLocalOf, caughtToString, lowerInstanceOf, lowerRegexLiteral, lowerFieldRead, lowerUnionProperty, fieldTarget, fieldGetExpr, fieldSetStmt, lowerFieldCompound, uniqueSymbolKeyOf, foldedStringKeyOf } from "./lower-exprs.js";
 import type { ExpandoMember } from "./lower-expando.js";
 import { absentArg, admitFunctionValue, cleanFuncAdaptable, surplusParamsAbsent } from "./fn-value-arity.js";
 import { lowerRecordFieldCall, lowerObjectMethodCall, withInstanceDepth } from "./lower-calls.js";
@@ -536,6 +539,15 @@ export interface LowererMode {
   /** Unit S125-J, M0: the failed share attempts by site, one map for every
    * arm round of a build (arm-failures.ts). */
   armFailures?: ArmFailures;
+  /** GH #171 (SEMANTICS.md S122): every narrowing the emitter checks (of a
+   * class union, ir/class-unions.ts checksNarrowing) is a check that can
+   * stop the program, so no fold drops one (lower-exprs.ts,
+   * checkedNarrowings); every other narrowing stays the pure read it is on
+   * main.
+   * lowerToIr sets it for a program whose lowering without it met a class-
+   * union construct: one main refused, whose class unions the emitter
+   * checks. */
+  classUnionChecks?: boolean;
 }
 
 /** Build lowering runs in two passes over the same ts.Program:
@@ -642,9 +654,17 @@ export function lowerToIr(
   let reachable = (ffiImports.length === 0 ? validation : discovery()).discover(reachRoots);
   const armFailures: ArmFailures = new Map();
   const pass: ArmPassFn = (dynArmSites, noSpec, exactSites) => {
+    // GH #171 (SEMANTICS.md S122): a program is lowered as main lowered it
+    // first. Only if that lowering met a class-union construct (a program
+    // main refused) does it lower again with every class-union narrowing a
+    // check no fold drops (ordinary unions' narrowings stay pure): whether
+    // the emitter checks class unions is known only from the lowered
+    // program, and every fold already happened in it.
+    let classUnionChecks = false;
     for (;;) {
       const l = new Lowerer(program, entry, moduleOrder, dynamic, {
         reachable,
+        classUnionChecks,
         targetPlatform,
         hostFetch,
         undefSlots,
@@ -670,6 +690,14 @@ export function lowerToIr(
         reachable = discovery().discover(reachRoots);
         continue;
       }
+      // The emitter's test (usesClassUnions) over every function, which
+      // holds the reachable ones it asks about: a program it checks is
+      // always one lowered for it.
+      const lowered = r.module;
+      if (!classUnionChecks && undefSlots && lowered !== null && usesClassUnions(lowered, () => new Set(lowered.functions.map((f) => f.name)))) {
+        classUnionChecks = true;
+        continue;
+      }
       // A pass that took either arm must also validate: an IR mismatch it
       // made falls back like a refusal.
       const took = dynArmSites.size > 0 || l.specKeys.size > 0 || noSpec.size > 0 || exactSites.size > 0;
@@ -683,6 +711,7 @@ export function lowerToIr(
     reachable,
     remainder: true,
     alreadyFlushed: emit.flushedSymbols,
+    classUnionChecks: emit.classUnionChecks,
     targetPlatform,
     hostFetch,
     undefSlots,
@@ -1783,6 +1812,13 @@ export class Lowerer {
   /** The judged copies at contained slots S125 (c) accepted (a further
    * pass tries them on the dynamic arm, falling back if it fails). */
   readonly dynArmSoft = new Set<string>();
+  /** GH #307: the record literal of each object rest over a class instance
+   * → its source (class-rest.ts), and whether there is any. */
+  readonly classRests = new WeakMap<object, ClassRest>();
+  classRestNoted = false;
+  /** GH #307: an object rest of a RECORD whose IR shows no whole-value use of
+   * its source (class-rest.ts noteRecordRest) → that record's type. */
+  readonly recordRests = new WeakMap<object, IrType>();
   /** A judged exit's IR node → the key of its contained slot. */
   readonly dynArmExitNodes = new WeakMap<object, string>();
   /** Bindings and parameters holding the dynamic arm. */
@@ -2033,6 +2069,9 @@ export class Lowerer {
   readonly hostFetch: boolean;
   /** LowererMode.undefSlots: typed slots carry undefined (wasm lanes). */
   readonly undefSlots: boolean;
+  /** LowererMode.classUnionChecks: class-union narrowings are checks,
+   * never dropped. */
+  readonly classUnionChecks: boolean;
   /** LowererMode.sharedDynamic: one dynamic world (wasm lanes) — `any`,
    * `unknown`, `object` and JS residue are the shared island value. */
   readonly sharedDynamic: boolean;
@@ -2119,6 +2158,7 @@ export class Lowerer {
     this.targetPlatform = mode.targetPlatform ?? process.platform;
     this.hostFetch = mode.hostFetch ?? false;
     this.undefSlots = mode.undefSlots ?? false;
+    this.classUnionChecks = mode.classUnionChecks ?? false;
     this.startupCrash = mode.startupCrash ?? null;
     this.ffiImports = mode.ffiImports ?? [];
     this.ffiImportsByName = new Map(this.ffiImports.map((entry) => [entry.name, entry]));
@@ -3001,6 +3041,10 @@ export class Lowerer {
   }
 
   run(): LowerResult {
+    return withCheckedNarrowings(this.classUnionChecks ? (id) => this.unions.get(id)?.arms : null, () => this.lowerProgram());
+  }
+
+  private lowerProgram(): LowerResult {
     const parts = this.splitFiles();
     this.collectProgram(parts);
     // Decorated classes analyze AFTER the whole collection pass: a
@@ -3255,6 +3299,7 @@ export class Lowerer {
             entry: ENTRY_NAME,
             ...(this.ffiImports.length > 0 ? { ffiImports: [...this.ffiImports] } : {}),
             ...(this.undefSlots ? { undefSlots: true as const } : {}),
+            ...(this.classUnionChecks ? { classUnionChecks: true as const } : {}),
             ...(this.sharedDynamic ? { sharedDynamic: true as const } : {}),
             ...(this.es5 !== null && this.es5.tsCtors.size > 0 ? { objModel: true as const } : {}),
             ...(errViews !== null ? { errViews } : {}),
@@ -7419,7 +7464,9 @@ export class Lowerer {
     return { kind: "call", callee: name, args: isUnitType(src) ? [] : [expr], type: expected, loc };
   }
 
-  unionRetagHelper(fromId: string, toId: string, loc: SrcLoc, trappable?: ReadonlySet<number>): string | null {
+  /** `classes` (GH #171, classUnionInto): a class arm with no arm of its own
+   * in the destination widens into its nearest ancestor's, the same object. */
+  unionRetagHelper(fromId: string, toId: string, loc: SrcLoc, trappable?: ReadonlySet<number>, classes = false): string | null {
     const from = this.unions.get(fromId);
     const to = this.unions.get(toId);
     if (!from || !to) return null;
@@ -7442,18 +7489,19 @@ export class Lowerer {
     });
     // `trappable` extends the unit-arm rule to arms the CHECKER proved
     // away at the coercion site (narrowedRetagHelper): those may trap too.
+    const up = (arm: IrType): number => (arm.kind === "object" ? nearestClassArm(this, toId, arm.className) : -1);
     const ok = from.arms.every(
-      (arm, i) => this.armTag(toId, arm) >= 0 || isUnitType(arm) || (trappable?.has(i) ?? false) || lifts.has(i),
+      (arm, i) => this.armTag(toId, arm) >= 0 || isUnitType(arm) || (trappable?.has(i) ?? false) || lifts.has(i) || (classes && up(arm) >= 0),
     );
     if (!ok) return null;
     const mapping = from.arms.map((arm, i) => {
       const identity = this.armTag(toId, arm);
-      return identity >= 0 ? identity : (lifts.get(i)?.tag ?? -1);
+      return identity >= 0 ? identity : (lifts.get(i)?.tag ?? (classes ? up(arm) : -1));
     });
     const stranded = mapping.flatMap((t, i) => (t < 0 ? [i] : []));
     // Lifts are a pure function of the (from, to) pair, so the historic
     // key stays sound for them; stranded arms depend on the SITE.
-    const key = `${fromId}:${toId}:${stranded.join(".")}`;
+    const key = `${fromId}:${toId}:${stranded.join(".")}${classes ? ":classes" : ""}`;
     const existing = this.retagHelpers.get(key);
     if (existing) return existing;
     const name = `%union.retag.${this.retagHelpers.size}`;
@@ -7473,15 +7521,23 @@ export class Lowerer {
         const what = isUnitType(arm)
           ? (arm.kind === "undefinedT" ? "undefined" : "null")
           : `a '${this.fmt(arm)}' value`;
+        // A class arm the checker ruled out, boxed there as the most derived
+        // one its value has, though the value reached here as an ancestor.
+        const at = arm.kind === "object" ? up(arm) : -1;
+        const widened: IrStmt[] | null = at < 0 ? null : [{
+          kind: "return",
+          value: { kind: "unionWrap", unionId: toId, tag: at, value: { kind: "upcast", value: { kind: "unionNarrow", unionId: fromId, tag: i, value: u, type: arm, loc }, type: to.arms[at]!, loc }, type: toT, loc },
+          loc,
+        }];
         then = [
           // GH #86 review (SEMANTICS.md S122): a check Node never makes — it
           // ends the program; the helper is shared, so no single line.
-          { kind: "runtimeFence", code: "SC1090", message: `${what} is not representable in the target union (a value narrowed or asserted past it still held it) [SC1090 at a narrowed value's conversion]`, loc },
+          { kind: "runtimeFence", code: "SC1090", message: `${what} is not representable in the target union (a value narrowed or asserted past it still held it) [SC1090 at a narrowed value's conversion]`, ...(widened ? { underClassUnions: widened } : {}), loc },
         ];
       } else {
         const value: IrExpr = isUnitType(arm)
           ? { kind: "unitLit", unit: arm.kind === "undefinedT" ? "undefined" : "null", type: arm, loc }
-          : { kind: "unionNarrow", unionId: fromId, tag: i, value: u, type: arm, loc };
+          : { kind: "unionNarrow", unionId: fromId, tag: i, value: u, type: arm, ...(classes ? { classUnion: true as const } : {}), loc };
         const lift = lifts.get(i);
         // Width-lifted arm: the narrowed payload reshapes into the
         // destination arm and wraps (applyWidthLift — planned above, so
@@ -7489,6 +7545,8 @@ export class Lowerer {
         // payload pointer.
         const wrapped: IrExpr = lift
           ? this.applyWidthLift(lift, value, toT, loc)
+          : !typeEquals(arm, to.arms[tag]!)
+          ? { kind: "unionWrap", unionId: toId, tag, value: { kind: "upcast", value, type: to.arms[tag]!, loc }, type: toT, loc }
           : { kind: "unionWrap", unionId: toId, tag, value, type: toT, loc };
         then = [{ kind: "return", value: wrapped, loc }];
       }
@@ -7555,13 +7613,21 @@ export class Lowerer {
       const what = isUnitType(arm)
         ? (arm.kind === "undefinedT" ? "undefined" : "null")
         : `a '${this.fmt(arm)}' value`;
+      // A descendant's arm holds the target's values too, where boxes sit
+      // under their most derived arm (GH #171).
+      const below = arm.kind === "object" && target.kind === "object" && this.isSubclassOf(arm.className, target.className);
+      const widened: IrStmt[] | null = !below ? null : [{
+        kind: "return",
+        value: { kind: "upcast", value: { kind: "unionNarrow", unionId: fromId, tag: i, value: u, type: arm, loc }, type: target, loc },
+        loc,
+      }];
       body.push({
         kind: "if",
         cond: { kind: "unionIsTag", unionId: fromId, tag: i, negated: false, value: u, type: BOOL, loc },
         then: [
           // GH #86 review (SEMANTICS.md S122): a check Node never makes — it
           // ends the program; the helper is shared, so no single line.
-          { kind: "runtimeFence", code: "SC1090", message: mismatch !== undefined ? mismatch(what) : `${what} is not representable in the target union (a value narrowed or asserted past it still held it) [SC1090 at a narrowed value's conversion]`, loc },
+          { kind: "runtimeFence", code: "SC1090", message: mismatch !== undefined ? mismatch(what) : `${what} is not representable in the target union (a value narrowed or asserted past it still held it) [SC1090 at a narrowed value's conversion]`, ...(widened ? { underClassUnions: widened } : {}), loc },
         ],
         else_: null,
         loc,
@@ -8414,6 +8480,8 @@ export class Lowerer {
       }
       return e;
     }
+    // GH #171: what is left to refuse may be a class union.
+    e = classUnionInto(this, node, e, expected) ?? e;
     this.requireExactShape(node, e.type, expected);
     return e;
   }

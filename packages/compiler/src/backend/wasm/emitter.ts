@@ -317,6 +317,8 @@ import {
 import { SymBuilder } from "./symbols.js";
 import { BigBuilder } from "./bigint.js";
 import { UnionBuilder, type UnionArmRep } from "./unions.js";
+import { UnionClasses, emitInInterval } from "./union-classes.js";
+import { checksNarrowing, isClassUnion, usesClassUnions } from "../../ir/class-unions.js";
 import { UNDEF_BOOL, UNDEF_F64_BITS, UNDEF_UNION_TAG } from "./undef.js";
 import { Code, ENGINE_MEMORY, addZeroTailType, resetZeroTailTypes, setCanonNaNFunc, setCharsType, setTrapHook } from "./code.js";
 import { EngineFormatError, fencedGlobalIn, loadEngine, type EngineImage } from "./engine.js";
@@ -3221,6 +3223,10 @@ class Assembler {
   /** Unit U (SEMANTICS.md S119): the module was lowered with undefSlots —
    * every typed slot can hold its kind's undefined. */
   private readonly undefSlots: boolean;
+
+  /** GH #171 (ir/class-unions.ts): the program uses a construct only class
+   * unions have, so their boxes are refined and their narrowings checked. */
+  private readonly classUnions: boolean;
   /** Object keys (docs/design/object-keys.md): the module has an
    * identity-keyed container, so records, vectors, user class instances,
    * dynamic objects and maps carry the identity-hash slot. */
@@ -3552,6 +3558,12 @@ class Assembler {
     this.ropes = new Ropes(this.mb, this.strType, () => this.concatHelper(), () => this.strTooLongHelper(), this.strViewsLive);
     this.nodesLive = this.strViewsLive || hasStrConcat(mod);
     this.undefSlots = (mod as { undefSlots?: true }).undefSlots === true;
+    this.classUnions = this.undefSlots && usesClassUnions(asIrModule(mod), () => reachableFunctionNames(mod));
+    // A check of a class union is sound only where no fold dropped a
+    // narrowing it stands behind (lowerToIr, LowererMode.classUnionChecks).
+    if (this.classUnions && (mod as { classUnionChecks?: true }).classUnionChecks !== true) {
+      throw new Error("internal: a module using class unions was lowered without classUnionChecks");
+    }
     resetZeroTailTypes();
     this.idKeys = moduleHasIdentityKeys(mod);
     this.undefMarksLive = this.undefSlots && moduleCanLackKey(mod as unknown as { functions: unknown });
@@ -5103,6 +5115,15 @@ class Assembler {
       this.emitUnwind();
     }
     this.close();
+  }
+
+  /** Throws `Cannot read properties of undefined (reading '<member>')`. */
+  private emitUndefReadThrow(member: string): void {
+    const code = this.fn.code;
+    code.call(this.undefThunk(`Cannot read properties of undefined (reading '${member}')`, (c, text) =>
+      this.emitSetCellError(c, "%TypeError", "TypeError", (x) => this.pushStrLitInto(x, text), null),
+    ));
+    this.emitUnwind();
   }
 
   private readonly undefThunks = new Map<string, number>();
@@ -9145,7 +9166,7 @@ class Assembler {
       }
       c.i32Const(tag);
       pushRaw();
-      c.structNew(st);
+      this.emitArmBox(c, t.unionId, def.arms, tag, st);
       return;
     }
     throw new Error(`emitter bug: keyed read cannot surface ${typeKey(vt)} as ${typeKey(t)}`);
@@ -9611,7 +9632,7 @@ class Assembler {
     if (vt.kind === "union") {
       const fromArms = this.unionDef(vt.unionId).arms;
       const toTag = (t: IrType): number => vArms.findIndex((a) => typeEquals(a, t));
-      const helper = this.unions.retag(vt.unionId, fromArms, genKey, toTag, (t) => this.mapTypeSoft(t));
+      const helper = this.unions.retag(vt.unionId, fromArms, genKey, toTag, (t) => this.mapTypeSoft(t), (tTag) => this.unionClasses.refine(genKey, vArms, tTag));
       this.walkExpr(v);
       code.call(helper);
       return;
@@ -9643,7 +9664,7 @@ class Assembler {
         code.else_();
         code.i32Const(tag);
         code.localGet(x);
-        code.structNew(st);
+        this.emitArmBox(code, genKey, vArms, tag, st);
         this.close();
         this.releaseScratch(mt, x);
         return;
@@ -9651,6 +9672,7 @@ class Assembler {
     }
     code.i32Const(tag);
     this.walkExpr(v);
+    // V always has undefined, so a class operand boxed above.
     code.structNew(st);
   }
 
@@ -12491,6 +12513,25 @@ class Assembler {
    * helper genuinely needs stay in the census with honest names. */
 
   private unionsField: UnionBuilder | null = null;
+
+  private unionClassesField: UnionClasses | null = null;
+
+  private get unionClasses(): UnionClasses {
+    this.unionClassesField ??= new UnionClasses(this.mb, this.classUnions, () => this.classes.ci(), {
+      unions: () => this.unions,
+      classInfo: (name) => this.classes.info(name, undefined, true),
+      softType: (t) => this.mapTypeSoft(t),
+    });
+    return this.unionClassesField;
+  }
+
+  /** (tag, payload) on the stack to the union's box: the arm struct, under
+   * the most derived class arm the payload belongs to (union-classes.ts). */
+  private emitArmBox(c: Code, key: string, arms: readonly IrType[], tag: number, struct: number): void {
+    c.structNew(struct);
+    const refine = this.unionClasses.refine(key, arms, tag);
+    if (refine !== null) c.call(refine);
+  }
 
   private get unions(): UnionBuilder {
     this.unionsField ??= new UnionBuilder(this.mb, {
@@ -22437,6 +22478,37 @@ class Assembler {
     return this.classes.info(className, loc, false);
   }
 
+  /** The class instance on the stack as `to`: the run-time class decides,
+   * never the layout (a sibling with the same fields would pass a cast),
+   * and an instance of another class stops by name (SEMANTICS.md S122).
+   * The slot's undefined passes through (S119). */
+  private emitCheckedDowncast(from: ClassInfo, to: ClassInfo, toName: string, loc: SrcLoc | undefined): void {
+    const code = this.fn.code;
+    const t: ValType = { kind: "ref", nullable: true, typeIndex: from.struct };
+    const v = this.acquireScratch(t);
+    const pre = this.acquireScratch(I32);
+    code.localTee(v);
+    code.refIsNull();
+    code.i32Eqz();
+    this.openIf();
+    code.localGet(v);
+    emitInInterval(code, this.classes.ci(), from, to, pre);
+    code.i32Eqz();
+    this.openIf();
+    const at = this.fenceSiteTag(loc);
+    this.emitFenceFatal(
+      code,
+      (c) => this.pushStrLitInto(c, `a value narrowed or asserted to class '${toName}' is an instance of another class (a write the checker did not track, such as one inside a called function, replaced it, or the assertion was false — SEMANTICS.md S122)`),
+      `SC1100${at}`,
+    );
+    this.close();
+    this.close();
+    code.localGet(v);
+    code.refCastNull(to.struct);
+    this.releaseScratch(I32, pre);
+    this.releaseScratch(t, v);
+  }
+
   /** One field's struct slot, with the field's DECLARED type gated. That
    * gate is load-bearing: a field the tier cannot represent still OCCUPIES
    * a slot (the soft map's placeholder — classes.ts's header), and this
@@ -23804,6 +23876,10 @@ class Assembler {
       }
 
       case "runtimeFence":
+        if (this.classUnions && s.underClassUnions !== undefined) {
+          for (const st of s.underClassUnions as WStmt[]) this.walkStmt(st);
+          return;
+        }
         // SC9002 is the checker-proved-unreachable fallthrough trap
         // (appendImplicitUndefinedReturn): wasm's own `unreachable` IS
         // that trap — reached only if the checker's proof is wrong, and
@@ -26124,13 +26200,14 @@ class Assembler {
           code.else_();
           code.i32Const(e.tag);
           code.localGet(v);
-          code.structNew(st);
+          this.emitArmBox(code, e.unionId, this.unionDef(e.unionId).arms, e.tag, st);
           this.close();
           this.releaseScratch(pv, v);
           return;
         }
         code.i32Const(e.tag);
         this.walkValue(e.value);
+        // A class operand here is a `new`: exactly its own arm already.
         code.structNew(st);
         return;
       }
@@ -26152,8 +26229,19 @@ class Assembler {
           const vt = this.mapTypeSoft(e.type);
           const u = this.acquireScratch(this.unions.baseRef());
           this.walkExpr(e.value);
+          const arms = this.unionDef(e.unionId).arms;
+          const widen = this.unionClasses.widen(e.unionId, arms, e.tag);
+          if (widen !== null) code.call(widen);
           code.localTee(u);
-          code.refTest(st);
+          if (this.classUnions && checksNarrowing(e, () => arms)) {
+            // The cast below compares layouts, and a write the checker did
+            // not track can leave an arm of the same one: the tag decides.
+            code.structGet(this.unions.base(), 0);
+            code.i32Const(e.tag);
+            code.i32Eq();
+          } else {
+            code.refTest(st);
+          }
           this.openIfResult(vt);
           code.localGet(u);
           code.refCast(st);
@@ -26219,11 +26307,22 @@ class Assembler {
           code.unreachable();
           return;
         }
+        const overClasses = this.classUnions && isClassUnion(def.arms);
         const plan: { struct: number; rec: number; field: number }[] = [];
         for (let i = 0; i < def.arms.length; i++) {
           const armT = def.arms[i]!;
+          if (overClasses && armT.kind === "object") {
+            const at = this.classField(armT.className, e.field, e.loc);
+            const st = this.unionArmStruct(e.unionId, i, e.loc);
+            if (at === null || st === null) {
+              code.unreachable();
+              return;
+            }
+            plan.push({ struct: st, rec: at.info.struct, field: at.index });
+            continue;
+          }
           if (armT.kind !== "record") {
-            // Class (object) arms wait on class objects.
+            // A class arm beside no other class waits on class objects.
             this.refuse(`unionDisc:arm:${armT.kind}`, e.loc);
             code.unreachable();
             return;
@@ -26246,7 +26345,8 @@ class Assembler {
         code.structGet(this.unions.base(), 0);
         code.localSet(t);
         // Nested if-chain over tags; the innermost else is the
-        // corrupted-tag trap (loud, like the C backend's default case).
+        // corrupted-tag trap (loud, like the C backend's default case). Over
+        // classes it is the slot's undefined (S119): Node's TypeError.
         for (const [i, p] of plan.entries()) {
           code.localGet(t);
           code.i32Const(i);
@@ -26258,7 +26358,8 @@ class Assembler {
           code.structGet(p.rec, p.field);
           code.else_();
         }
-        code.unreachable();
+        if (overClasses && !this.recvProven(e.value as WExpr)) this.emitUndefReadThrow(e.field);
+        else code.unreachable();
         for (let i = 0; i < plan.length; i++) this.close();
         this.releaseScratch(I32, t);
         this.releaseScratch(this.unions.baseRef(), u);
@@ -26382,7 +26483,7 @@ class Assembler {
             code.refCast(p.struct);
             code.structGet(p.struct, 1);
             code.structGet(p.rec, p.field);
-            if (p.wrap !== null) code.structNew(p.wrap.struct);
+            if (p.wrap !== null) this.emitArmBox(code, resultUnionId!, this.unionDef(resultUnionId!).arms, p.wrap.tag, p.wrap.struct);
           } else {
             code.localGet(u);
             code.refCast(p.struct);
@@ -33443,7 +33544,8 @@ class Assembler {
           return;
         }
         this.walkExpr(e.value);
-        if (e.kind === "downcast") code.refCast(toInfo.struct);
+        if (e.kind === "downcast" && !checksNarrowing(e, (id) => this.unionDef(id).arms)) code.refCast(toInfo.struct);
+        else if (e.kind === "downcast") this.emitCheckedDowncast(fromInfo, toInfo, to.className, e.loc);
         return;
       }
 
@@ -54639,7 +54741,7 @@ class Assembler {
     } else if (from.kind === "union") {
       const plan = this.raceRetagPlan(from.unionId, to.unionId, loc);
       if (plan === null) return null;
-      adapt = (c, src) => this.emitRaceRetag(c, src, plan);
+      adapt = (c, src) => this.emitRaceRetag(c, src, to.unionId, plan);
     } else {
       const tag = this.unionArmTag(to.unionId, from);
       if (tag < 0) {
@@ -54658,7 +54760,7 @@ class Assembler {
             c.unreachable();
             return;
           }
-          c.structNew(arm);
+          this.emitArmBox(c, to.unionId, this.unionDef(to.unionId).arms, tag, arm);
         };
       }
     }
@@ -54750,6 +54852,7 @@ class Assembler {
   private emitRaceRetag(
     c: Code,
     src: number,
+    toId: string,
     plan: { tag: number; outTag: number; inArm: number | null; outArm: number | null }[],
   ): void {
     const baseRef = this.unions.baseRef();
@@ -54774,7 +54877,7 @@ class Assembler {
         read();
         c.refCast(arm.inArm);
         c.structGet(arm.inArm, 1);
-        c.structNew(arm.outArm);
+        this.emitArmBox(c, toId, this.unionDef(toId).arms, arm.outTag, arm.outArm);
       }
       c.else_();
     }

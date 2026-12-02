@@ -10668,6 +10668,62 @@ own error path where Node runs on:
   used to be a bare trap. An exhaustive `switch` over such a discriminant is no fence:
   the function completes with `undefined`, as Node's does (the slot's
   undefined, S119), in functions, methods and getters alike;
+- a union of two or more classes (GH #171), in a program that uses a
+  construct #171 added (below): a value the checker narrowed to one class
+  while another function, a callback or a later turn replaced it, where the
+  program then uses it AS the narrowed class. A read of any field (one the
+  classes share included), a method call, a comparison (`h === null` too),
+  a truth or `typeof` test, a re-test, a copy into a variable, array,
+  record or argument: each ends the program with the line above (`a value
+  narrowed to one member of a union holds another member`), or, where the
+  narrowed class has no arm of its own (`Base | Other` past `instanceof
+  Derived`), with `a value narrowed or asserted to class '<C>' is an
+  instance of another class`, code SC1100. Node reads on: the old class's
+  own fields are `undefined`, everything both classes have is right, and a
+  replacement by `null` makes a member read a catchable TypeError. This
+  tier never reads another class's field that sits at the same offset, and
+  never answers from the narrowed type alone: where the type decides an
+  answer without the value (`h === null` is false for an `h` narrowed to a
+  class), the narrowing still runs first and stops the program, whatever
+  holds the answer (a condition of `?:`, `if`, a loop, `&&`, `||`, `!`, a
+  `switch`, a comma or a template, nested to any depth). Such a program is
+  lowered a second time with exactly the narrowings this tier checks kept
+  in front of the constant they decide, as a call's effects are: a
+  narrowing of a union listing two or more classes to one of its members,
+  and a class union's member taken as one of its descendants. A `?:` whose
+  condition is so decided runs the narrowing and then only the arm it
+  chose, so `typeof (h === null ? "s" : 1)` is `"number"` as in Node.
+  Every other narrowing (of a union of no two classes: a nullable record,
+  `string | number`, a discriminated union of records) is not checked and
+  stays the read the checker proved, so ordinary union code answers and
+  refuses exactly as in a program without class unions, wherever a class
+  union sits in the program (another module, an `if` that never runs).
+  `undefined` written into the slot is tested at run time instead and
+  answers as in Node (S119). The
+  check is the use's, not the write's: a program that replaces the value
+  and tests it again outside the narrowed region runs as in Node.
+  That includes the narrowing a declaration makes: `let x: A | B = new A()`
+  replaced inside a called function and then passed on by the code that
+  declared it stops (`let x = first()`, declared as the union, does not).
+  Passed into a union that lacks the value's arm, it ends with `a '<C>'
+  value is not representable in the target union`; so does `q.concat([x])`
+  for a narrowed `x` and an array `q` of the union, though nothing replaced
+  `x` (the fresh array has the narrowed class's type). An array of one
+  class concatenated into an array of a union that lists it stops the same
+  way with nothing narrowed, as on main (GH #317).
+  An `instanceof` on a value the checker had already narrowed to one class
+  by an assignment (`K.s = new A(); if (K.s instanceof A)`) is no such
+  construct: a replacement there answers as on main (GH #292).
+  The constructs: `instanceof` over such a union, a shared or literal
+  field (`v.kind`) or accessor read through it, a call or write through a
+  common ancestor, its widening into a base class, its pass into a union
+  that lacks an arm the checker ruled out. **The check is per program:** once reachable code
+  holds one of them, every narrowing of a class union in the program is
+  checked, so adding the first such test can turn another function's
+  assignment-narrowed, replaced value (`x = new A(); put(); [x]`) from
+  running on to stopping. A program without one is compiled exactly as
+  before, and unions with at most one class, records and plain class slots
+  are never checked this way, in any program;
 - S033's `Cannot add property '<k>' to a fixed-shape object`;
 - S016's non-index member on a dynamic array (or any other receiver the
   dyn tree cannot store a member on) — `Cannot create property '<k>' on
@@ -10714,7 +10770,9 @@ line. The boundary checks: tests/harness/dyncheck.test.ts and island.test.ts
 the island exits, c), wasm-any-array-shared.test.ts's H-VERR rows (S115,
 wasm and c), wasm-adopt.test.ts's TY rows, wasm-fieldincdec.test.ts and
 wasm-review-repros.test.ts's a1/a2 rows (the undefined these checks now
-let through, against Node).
+let through, against Node). The class-union checks:
+`packages/compiler/test/wasm-gh171-class-unions.test.ts` and
+`wasm-gh171-flows.test.ts`, corpus program 2965.
 
 ## S123 — An object spread's keys take the shape's order, not the first contributor's *(every lane)*
 
@@ -11080,6 +11138,44 @@ spread bound to an unannotated local first (`const r = { ...o }; return
 r` through a JSDoc record result) is S115's width-tolerant copy, not this
 judgment. **Tested by:**
 `packages/compiler/test/wasm-gh148-spread-width.test.ts`.
+
+*GH #307 amendment (every lane; tested on wasm and wasm-native).* An object
+rest of a class instance (`const { n, ...r } = b`, in a declaration, a
+parameter, a `for…of`, a nested pattern or an assignment) is in Node a fresh
+object with every own enumerable property the pattern does not take, and
+here a fresh record of the STATIC class's fields. An instance of a subclass
+that adds a field (`b: B` holding a `D extends B { d = 2 }`) has a key with
+no slot in that record, and until #307 the rest DROPPED it silently. Now,
+where the program could see the missing key, such an instance stops at the
+rest, at run time and by name ("an object rest of a 'B' that is a 'D' is
+not supported: Node copies its field 'd' too when the instance has it,
+…"); the stop comes after
+the source is evaluated and cannot be caught. Every other instance gets
+Node's answer: one of `B` itself, of a subclass that only adds methods,
+accessors or `#private` fields, only redeclares fields, or adds none the
+pattern leaves. "Could see" is judged by the rest's binding first: one
+that only reads fields, or is unused, is exact. Any other binding, and a
+rest with none, is judged by its record TYPE and the types it is
+width-copied to, as GH #148's spreads of a dynamic value are: the instance
+stops if a printer, JSON, a key listing, a crossing into `any` or
+`unknown`, a used object rest or another whole-value use reaches a value
+of one of them, or if a copy's type has a slot the rest lacks. Writes to
+the rest and its identity are exact (it is fresh in Node too). The ways to
+keep the key: narrow the source first (`if (b instanceof D)`), or
+destructure it as `any`. Known cost: the judgement counts a use it cannot
+see through, so a widened instance stops although no run could tell where
+the rest goes into `[r].indexOf(r)` or `Promise.resolve(r)`, where it is
+spread and only another key of the result is read, where its own rest is
+assigned to an `any` that is never used, where the rest's binding is a
+`let` later reassigned before it is printed (`r = { s: "x" }`), where it
+leaves its function and some other value of its type is printed, and where
+the subclass's field is a `declare` one (`declare d: number`) that nothing
+assigns: Node then has no `d` key, but a write the compiler cannot see
+(through `any`, `Object.assign`) would add one, so the field counts as
+added. A mixin's anonymous class is named in the stop by its base ("…
+that is an instance of an anonymous class extending 'B' …").
+**Tested by:** `packages/compiler/test/wasm-gh307-class-rest.test.ts` (both
+lanes); `tests/corpus/2966-class-rest.ts`.
 
 *Unit U2 amendment (wasm and wasm-native).* A copy (c) refuses at a
 CONTAINED slot — a `const`/`let` binding, a cast used in place, a typed

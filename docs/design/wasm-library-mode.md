@@ -735,8 +735,8 @@ Playweft sample games plus focused programs for each section above.
 | gap | status | what it blocks |
 |---|---|---|
 | **#170** iterable classes: generator `[Symbol.iterator]`, `Iterator<T>` returns, destructuring in a `for-of` header over a user iterable | open, refusal gap | `for (const o of objects)` and `for (const [coin, player] of contacts)`, the core shape of Playweft's system API |
-| **#171** narrowing class-instance unions (`instanceof`, literal discriminant field) | open, refusal gap | the overloaded `get(f: Field)` / `get(f: Vec3Field)` API shape |
-| **Map/Set values holding functions** (SC2009: "'(dt: number) => void' values have no Map slot yet") | **found by probe w1; no issue yet** | a `Map<number, System>` closure registry, the natural form of "dispatch to closures by integer id". Arrays of closures work today, which is what the probe used. |
+| **#171** narrowing class-instance unions (`instanceof`, literal discriminant field) | **built** (row `p3-class-unions`; corpus 2965; the lost-narrowing fences are S122). Method calls and field writes on a still-unnarrowed union of classes with no common ancestor remain refusals, as do `?.` on any class union (`D | S | null` too) and method calls through a generic bounded by one | the overloaded `get(f: Field)` / `get(f: Vec3Field)` API shape |
+| **Map/Set values holding functions** | **built** (probe w1 met SC2009, "'(dt: number) => void' values have no Map slot yet"; since then functions are Map values and keys and Set elements; row `p3-callbacks`) | a `Map<number, System>` closure registry, the natural form of "dispatch to closures by integer id". |
 | `export function` and ambient imports | #166, #167 | everything; this design is the fix |
 
 Playweft's list of needs (classes, closures, tuples, Map/Set, discriminated
@@ -949,7 +949,7 @@ MemoryMax=16G -p MemorySwapMax=0`, with `compile()` from this worktree's
 
 - **w1:** a 53-line game sample (classes, Map of entities, closures registered
   as systems, a discriminated union, an async spawner awaiting a tick-driven
-  `wait`, `toFixed`). With `Map<number, (dt) => void>` it refuses SC2009; with
+  `wait`, `toFixed`). With `Map<number, (dt) => void>` it refused SC2009 (it compiles since); with
   an array of closures it compiles to 55 KB, importing only `tsinter.write`.
 - **w2:** that module validates, AOT-compiles (0.12 s) and runs `_start` and
   `_status` on wasmtime 45 with `-W gc=y,function-references=y,exceptions=y`

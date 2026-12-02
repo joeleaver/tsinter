@@ -27,6 +27,7 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
     }
     return;
   }
+  if (cx.L.classRestNoted) collectRecordRest(cx, r);
   const t = r["type"] as IrType | undefined;
   // A composite VALUE in a non-transparent position escapes.
   if (mode !== "t" && t !== undefined && r["loc"] !== undefined && isComposite(t) && k !== "slotUndef") {
@@ -223,6 +224,9 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
     case "numLit":
       kids = ["tupleOf"];
       break;
+    case "recordLit":
+      if (cx.L.classRests.has(r)) cx.classRests.push({ lit: n as IrExpr & { kind: "recordLit" }, dest: destOf(cx, parent, pkey, r) });
+      break;
     case "arrIntrinsic": {
       const m = r["method"] as string;
       const recv = r["receiver"] as IrExpr;
@@ -259,6 +263,14 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
     visit(cx, r[key], kids.includes(key) ? "t" : rest, r, key);
     cx.stack.pop();
   }
+}
+
+/** GH #307: a record's rest (noteRecordRest) and where it lands. */
+function collectRecordRest(cx: WidthCx, r: Record<string, unknown>): void {
+  const from = cx.L.recordRests.get(r);
+  if (from === undefined) return;
+  const [up, key] = cx.stack[cx.stack.length - 1] ?? [null, ""];
+  cx.recordRests.push({ from, dest: destOf(cx, up, key, r) });
 }
 
 /** Dynamic crossings and dynamic writes at node `r` (S125 (c)). */

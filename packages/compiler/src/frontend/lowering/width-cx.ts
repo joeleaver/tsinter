@@ -118,6 +118,12 @@ export interface WidthCx {
    * source) checked into a declared record shape that may lack some of
    * their keys — the record keeps only its own fields. */
   readonly spreadExits: { t: IrType; arms: IrType[]; loc: SrcLoc; dest: Site["dest"] }[];
+  /** GH #307: the rests of a record noteRecordRest marked: the record's
+   * type, and where the result lands. */
+  readonly recordRests: { from: IrType; dest: Site["dest"] }[];
+  /** GH #307: the rests of class instances (class-rest.ts), and where each
+   * lands. */
+  readonly classRests: { lit: IrExpr & { kind: "recordLit" }; dest: Site["dest"] }[];
   /** Writes to dynamic values: where, and the receiver when one is known. */
   readonly dynWrites: { fn: string; top: number; recv: IrExpr | null; anc: unknown[]; method?: string; key?: string }[];
   /** The program compares dynamic values by identity somewhere. */
@@ -241,6 +247,8 @@ export function newWidthCx(L: Lowerer, functions: IrFunction[], byName: Map<stri
     escapedKeys: new Set<string>(),
     dynSites: [],
     spreadExits: [],
+    classRests: [],
+    recordRests: [],
     dynWrites: [],
     dynIdentity: false,
     islandEntered: new Set<string>(),

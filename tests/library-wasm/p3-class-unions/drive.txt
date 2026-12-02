@@ -1,0 +1,14 @@
+call add u32:0
+call add u32:1
+call add u32:2
+call add u32:3
+call step u64:0 -> string
+call step u64:1 -> string
+call step u64:1 -> string
+call step u64:2 -> string
+call step u64:3 -> string
+call step u64:3 -> string
+call step u64:0 -> string
+call step u64:5 -> string
+call read u32:2
+call read u32:0
