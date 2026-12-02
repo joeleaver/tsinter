@@ -41,12 +41,19 @@ export default defineConfig({
     // the box with lane compiles, a legitimately compile-heavy corpus
     // entry can starve past 120s (1751 timed out twice on 2026-07-20 while
     // passing in 3s isolated and uncached).
+    //
+    // A test may also hold its worker's event loop for over a minute: the
+    // frontend drives tsgo through TypeScript 7's synchronous API (blocking
+    // pipe reads), and many rows run Node or clang through spawnSync. That
+    // needs vitest >= 4. Vitest 3.2 gave every worker-to-main RPC a fixed 60s
+    // timer, and it fired as soon as a long synchronous span ended, ahead of
+    // the reply already waiting: "Timeout calling onTaskUpdate" on runs where
+    // every test passed (GH #281). Vitest 4.0 removed that timer (upstream
+    // PR 8297, issue 8164).
     testTimeout: 300_000,
     hookTimeout: 300_000,
     env: { SCRIPTC_CACHE_DIR: cacheDir },
-    ...(workers !== undefined && workers !== ""
-      ? { maxWorkers: Number(workers), minWorkers: 1 }
-      : {}),
+    ...(workers !== undefined && workers !== "" ? { maxWorkers: Number(workers) } : {}),
     globalSetup: ["./tests/harness/suite-lock.mjs"],
   },
 });
