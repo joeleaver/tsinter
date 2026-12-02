@@ -81,6 +81,18 @@ describe("narrowing: the runner can fail", () => {
     "stop-exit-0": "wrong",
     trap: "trap",
     uncaught: "wrong",
+    "throws-right": "right",
+    "throws-stop": "stop",
+    "throws-trap": "trap",
+    "throws-other-error": "wrong",
+    "throws-other-message": "wrong",
+    "throws-silently": "wrong",
+    "stop-no-code": "wrong",
+    "stop-mid-line": "wrong",
+    "runtime-syntax-error": "wrong",
+    "type-error-and-internal": "crash",
+    "no-code": "crash",
+    mute: "mute",
     killed: "trap",
     hangs: "timeout",
     "oracle-hangs": "oracle-timeout",
@@ -93,11 +105,20 @@ describe("narrowing: the runner can fail", () => {
     exits: "crash",
     dies: "crash",
     loops: "timeout",
-    "no-binary": "trap",
+    "no-binary": "crash",
   };
   const body: Record<string, string> = {
     "oracle-hangs": "setInterval(() => {}, 1000);",
     "no-oracle": "@((c: any) => c) class Q {}",
+    "stop-mid-line": 'console.log("12");',
+    mute: "",
+    "runtime-syntax-error": 'JSON.parse("{");',
+    ...Object.fromEntries(
+      ["throws-right", "throws-stop", "throws-trap", "throws-other-error", "throws-other-message", "throws-silently"].map((n) => [
+        n,
+        'console.log("ok"); throw new TypeError("x");',
+      ]),
+    ),
   };
   const programs: Program[] = Object.keys(EXPECTED).map((name) => ({
     name,
@@ -115,10 +136,13 @@ describe("narrowing: the runner can fail", () => {
     await expect(judgeAll(programs.slice(0, 2), { compiler: "/nowhere.mjs", workers: 1 })).rejects.toThrow(/did not start/);
   });
 
-  test("a type error outranks an internal error, which outranks a refusal", () => {
+  test("an internal error outranks a type error, which outranks a refusal", () => {
     const d = (code: string) => ({ code, message: "m" });
     expect(classifyRefusal([d("SC1090"), d("SC9001")]).class).toBe("crash");
-    expect(classifyRefusal([d("SC9001"), d("SC0001")]).class).toBe("rejected");
+    expect(classifyRefusal([d("SC0001"), d("SC9001")]).class).toBe("crash");
+    expect(classifyRefusal([d("SC1090"), d("TS2322")]).class).toBe("rejected");
+    expect(classifyRefusal([d("SC1090")]).class).toBe("refused");
+    expect(classifyRefusal([d("")]).class).toBe("crash");
   });
 });
 

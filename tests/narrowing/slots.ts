@@ -66,7 +66,7 @@ export const SLOT_USES: Readonly<Record<string, readonly string[]>> = {
   "ExpressionWithTypeArguments.expression": ["class Q extends (x as any) {} console.log(typeof Q);", "const f = x<number>; console.log(typeof f);"],
   "ExportAssignment.expression": ["export default x;"],
   "ForInStatement.initializer": ["for (x in { q: 1 }) console.log(SH(x));"],
-  "ForInStatement.expression": ["for (const k in x as object) console.log(k);"],
+  "ForInStatement.expression": ["for (const k in x as object) console.log(k); console.log('in');"],
   "ForOfStatement.initializer": ["for (x of [keep]) console.log(SH(x));"],
   "ForOfStatement.expression": ["for (const e of x) console.log(e);"],
   "CaseClause.expression": ["switch (keep as unknown) { case x: console.log('same'); break; default: console.log('other'); }"],

@@ -14,6 +14,16 @@ const RUNS = {
   "stop-exit-0": 'console.error("tsinter: unsupported: x [SC1090]");',
   trap: 'console.error("RuntimeError: illegal cast"); process.exit(1);',
   uncaught: 'console.error("Uncaught TypeError: x"); console.error("RuntimeError: unreachable"); process.exit(1);',
+  "throws-right": 'console.log("ok"); console.error("Uncaught TypeError: x"); console.error("RuntimeError: unreachable"); process.exit(1);',
+  "throws-stop": 'console.log("ok"); console.error("tsinter: unsupported: x [SC1100 at main.ts:2]"); console.error("RuntimeError: unreachable"); process.exit(1);',
+  "throws-trap": 'console.log("ok"); console.error("RuntimeError: illegal cast"); process.exit(1);',
+  "throws-other-error": 'console.log("ok"); console.error("Uncaught RangeError: x"); console.error("RuntimeError: unreachable"); process.exit(1);',
+  "throws-other-message": 'console.log("ok"); console.error("Uncaught TypeError: y"); console.error("RuntimeError: unreachable"); process.exit(1);',
+  "throws-silently": 'console.log("ok"); process.exit(1);',
+  "stop-no-code": 'console.error("tsinter: unsupported: x"); process.exit(1);',
+  "stop-mid-line": 'console.log("1"); console.error("tsinter: unsupported: x [SC1090]"); process.exit(1);',
+  "runtime-syntax-error": 'console.error("Uncaught SyntaxError: x"); console.error("RuntimeError: unreachable"); process.exit(1);',
+  mute: "",
   killed: 'process.kill(process.pid, "SIGSEGV"); setInterval(() => {}, 1000);',
   hangs: "setInterval(() => {}, 1000);",
   "oracle-hangs": 'console.log("ok");',
@@ -25,6 +35,8 @@ export async function compile(entry, options) {
   if (name === "type-error") return { ok: false, diagnostics: [{ code: "SC1090", message: "x" }, { code: "SC0001", message: "x" }] };
   if (name === "refuses") return { ok: false, diagnostics: [{ code: "SC1090", message: "x" }] };
   if (name === "internal-error") return { ok: false, diagnostics: [{ code: "SC9001", message: "x" }] };
+  if (name === "type-error-and-internal") return { ok: false, diagnostics: [{ code: "SC0001", message: "x" }, { code: "SC9001", message: "x" }] };
+  if (name === "no-code") return { ok: false, diagnostics: [{ code: "", message: "x" }] };
   if (name === "no-diagnostic") return { ok: false, diagnostics: [] };
   if (name === "throws") throw new Error("the compiler threw");
   if (name === "exits") process.exit(0);

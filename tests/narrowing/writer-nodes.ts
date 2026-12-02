@@ -54,7 +54,7 @@ export const WRITER_NODES: Readonly<Record<string, readonly Writer[]>> = {
   Parameter: [{ code: "dflt();", decl: "const dflt = (v: number = put2()): number => v;\n" }],
   ComputedPropertyName: [{ code: "void { [key]: 1 };", decl: "const key: any = { toString(): string { put(); return 'q'; } };\n" }],
   YieldExpression: [{ code: "const gen = (function* (): Generator<number, void> { yield 1; put(); })(); gen.next(); gen.next();" }],
-  AwaitExpression: [{ code: "await later();", decl: "const later = async (): Promise<void> => { await null; put(); };\n", top: true }],
+  AwaitExpression: [{ code: "await later(); export {};", decl: "const later = async (): Promise<void> => { await null; put(); };\n", top: true }],
   ClassDeclaration: [{ code: "class St { static f = put2(); } void St;" }],
   ClassExpression: [{ code: "void class { static f = put2(); };" }],
   ClassStaticBlockDeclaration: [{ code: "class Sb { static { put(); } } void Sb;" }],

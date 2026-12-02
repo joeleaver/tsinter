@@ -138,7 +138,9 @@ export function randomProgram(seed: number): Program {
     `if (${first.kind.test.replaceAll("{x}", first.text)}) {\n${block(3, [first])}}\n` + block(3, []);
   const source =
     `${decls}let tick = 0;\nconst log = (v: unknown): void => console.log(String(v));\n` +
-    `class W { ${fields}\ngo(): void {\n${body}try {\n${main}} catch (e) { log('threw ' + (e as Error).message); }\n} }\n` +
+    `class W { ${fields}\ngo(): void {\n${body}try {\n${main}} catch (e) { log('threw ' + (e as Error).message); }\n` +
+    // What each variable holds at the end, so every program prints and the writes' last values are compared too.
+    `${refs.map((r, i) => `log(S${i}(${r.text}));`).join(" ")}\n} }\n` +
     `const w: W = new W();\n${writers}w.go();\nw.go();\n`;
   return { name: `random|${String(seed).padStart(4, "0")}`, source };
 }

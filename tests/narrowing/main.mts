@@ -7,6 +7,7 @@ const { BUILT_COMPILER, judgeAll } = (await import("./pool.js")) as typeof impor
 const { SWEEP_NAMES, digest, programsOf } = (await import("./sweeps.js")) as typeof import("./sweeps.js");
 const { compare, readTable, tally, writeTable } = (await import("./table.js")) as typeof import("./table.js");
 const { CLASSES, UNRECORDABLE } = (await import("./classify.js")) as typeof import("./classify.js");
+const { sourceDigest, staleBuild } = (await import("./build.js")) as typeof import("./build.js");
 type Sweep = import("./sweeps.js").Sweep;
 type Verdict = import("./classify.js").Verdict;
 type Class = import("./classify.js").Class;
@@ -19,7 +20,7 @@ const HELP = `pnpm narrowing <command> [--sweep name,…] [--filter regexp] [--c
   record <log>  write the tables from the output of a whole run or check
   list          print each table's counts
   show <name>   print a program
-Sweeps: ${SWEEP_NAMES.join(", ")}. Needs a build (pnpm -r build).`;
+Sweeps: ${SWEEP_NAMES.join(", ")}. Needs a build (pnpm -r build) no older than its sources.`;
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
@@ -37,6 +38,13 @@ if (unknown !== undefined) fail(`no sweep is named ${unknown}\n${HELP}`);
 
 async function sweep(compareTables: boolean, failOnAny: boolean): Promise<number> {
   const started = Date.now();
+  const compiler = values.compiler ?? BUILT_COMPILER;
+  if (compiler === BUILT_COMPILER) {
+    const stale = staleBuild();
+    if (stale !== null) fail(stale);
+  }
+  // `record` takes only a log of the built compiler of these sources.
+  console.log(`COMPILER ${compiler === BUILT_COMPILER ? `built ${sourceDigest()}` : `other ${compiler}`}`);
   let failures = 0;
   let total = 0;
   for (const name of sweeps) {
@@ -46,7 +54,7 @@ async function sweep(compareTables: boolean, failOnAny: boolean): Promise<number
     if (programs.size === 0) continue;
     const from = Date.now();
     const verdicts = await judgeAll([...programs.values()], {
-      compiler: values.compiler ?? BUILT_COMPILER,
+      compiler,
       onVerdict: (p, v) => console.log(["ROW", name, p.name, v.class, digest(p.source), v.detail].join("\t")),
     });
     total += verdicts.size;
@@ -69,8 +77,10 @@ async function sweep(compareTables: boolean, failOnAny: boolean): Promise<number
 function record(log: string): void {
   const results = new Map<string, Map<string, { verdict: Verdict; digest: string }>>();
   let ended = false;
+  let compiler: string | null = null;
   for (const line of readFileSync(log, "utf8").split("\n")) {
     if (/^END \d+ programs/.test(line)) ended = true;
+    if (line.startsWith("COMPILER ")) compiler = line.slice("COMPILER ".length);
     if (!line.startsWith("ROW\t")) continue;
     const [, name, program, cls, hash, detail = ""] = line.split("\t") as [string, string, string, string, string, string?];
     if (!CLASSES.includes(cls as Class)) fail(`not a result: ${line}`);
@@ -79,6 +89,8 @@ function record(log: string): void {
     results.set(name, rows.set(program, { verdict: { class: cls as Class, detail }, digest: hash }));
   }
   if (!ended) fail(`${log} has no END line: the run did not finish`);
+  const here = `built ${sourceDigest()}`;
+  if (compiler !== here) fail(`${log} is the results of ${compiler ?? "an unnamed compiler"}, not of the built compiler of these sources (${here})`);
   for (const name of sweeps) {
     const rows = results.get(name);
     if (rows === undefined) fail(`${log} has no results for ${name}`);

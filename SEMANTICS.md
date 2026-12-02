@@ -10660,7 +10660,10 @@ own error path where Node runs on:
   read through each other (`x.a` prints `b`'s number where Node gives
   `undefined`), a test the checker decided is folded (`h === null` is
   `false` after a call cleared `h`), and a class narrowed by `instanceof`
-  with no union traps bare (`illegal cast`). Those are bugs, not decisions:
+  with no union, now holding a subclass of another layout, traps bare
+  (`illegal cast`), while one of the same layout is read as the old class
+  (`x.a` reads the new one's field, `x.m()` runs the old class's override,
+  where Node gives `undefined` and the new one's). Those are bugs, not decisions:
   docs/design/narrowing-after-calls.md, measured by tests/narrowing. It
   used to be a bare trap. An exhaustive `switch` over such a discriminant is no fence:
   the function completes with `undefined`, as Node's does (the slot's

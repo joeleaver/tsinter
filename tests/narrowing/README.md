@@ -7,7 +7,9 @@ run, and compared with Node's output; what came of it is one word in a checked-i
 
 ## Running it
 
-It needs a build (`pnpm -r build`), and the whole sweep is for the heavy machine.
+It needs a build (`pnpm -r build`): a sweep refuses one older than `packages/compiler/src`. The whole sweep is for the
+heavy machine. A run's log names the sources it was built from, and `record` takes only a log of the built compiler of
+the sources checked out.
 
     pnpm narrowing gate              # the one command a later unit must pass: nothing right becomes anything else
     pnpm narrowing check             # any difference from the tables fails
@@ -27,7 +29,7 @@ but right, is printed (`CHANGED`) and allowed; `check` fails on those too.
 | | what | time on nico |
 |---|---|---|
 | normal suite | `tests/harness/narrowing.test.ts`: every repro and every 1000th program of each other sweep (built from source), the syntax accounting, the tables holding exactly the generator's programs, and the runner's failures (about half the time) | 78 s |
-| on demand | `pnpm narrowing gate`: all 26,980 programs | 2,464 s with 12 processes (1,024 s of it `replaced`) |
+| on demand | `pnpm narrowing gate`: all 26,980 programs | 2,464 s with 12 processes, 3,195 s with 10 (about 45% of it `replaced`) |
 
 `SCRIPTC_NARROWING_WORKERS` sets the number of processes; without it, one per core. A process that dies is a `crash`
 result, so a machine short of memory shows as regressions: use fewer processes there.
@@ -36,14 +38,15 @@ result, so a machine short of memory shows as regressions: use fewer processes t
 
 | class | |
 |---|---|
-| right | Node's stdout and exit code, and its stderr when it exits 0 |
+| right | Node's stdout, exit code and stderr; when Node ends by an uncaught error, what it wrote first and the same error by name and message (`Uncaught TypeError: …`) |
 | wrong | ran and differs without a word, an uncaught error Node does not throw included |
-| stop | ended by name (`tsinter: unsupported …`, exit 1) after printing nothing Node does not print first |
+| stop | ended by name (`tsinter: unsupported: … [SC####…]`, exit 1) after printing only what Node printed first |
 | trap | a wasm trap or a signal |
 | refused | the compiler refuses the program by name |
-| crash | SC9001, an exception in the compiler, or its process died |
+| crash | SC9001 (whatever else the build said), a diagnostic with no code, an exception in the compiler, its process died, or its executable did not start |
 | rejected | does not type-check |
-| no-oracle | Node cannot run it, so there is nothing to compare with |
+| no-oracle | Node's type stripping cannot take it, so there is nothing to compare with (a SyntaxError the program throws is not this) |
+| mute | Node printed nothing and exited 0, so nothing can be compared: never recorded, the program must print |
 | timeout, oracle-timeout | ours or Node did not finish; tried once more, then reported. Never recorded |
 
 `right` is only ever a positive match: nothing that failed to run, and nothing unrecognised, can be it. A crashed
@@ -66,12 +69,33 @@ belong to the units that write it. `slots.ts` and `writer-nodes.ts` read the tab
 uses: a node kind or slot that TypeScript adds fails `tests/harness/narrowing.test.ts` until it is given programs or
 named as one that needs none.
 
+**What never runs on main.** 27 of the 60 writer forms and 14 of the 105 slot uses build no program on main, so they
+measure nothing yet:
+
+- refused, a lowering main lacks (they measure once it lands): class declarations and expressions inside functions
+  (`ClassDeclaration`, `ClassExpression`, `ClassStaticBlockDeclaration`, `HeritageClause`, `ExpressionWithTypeArguments`,
+  `Decorator`, `TemplateExpression`, and the slots `Decorator.expression`, `ExpressionWithTypeArguments.expression:1`);
+  `new Proxy` (`ForInStatement`, `DeleteExpression`, `ElementAccessExpression:2`, `BinaryExpression:6`); computed and
+  `any` keys (`BinaryExpression:5`, `ComputedPropertyName`, `ForOfStatement:2`); constructing what is not a declared
+  class (`Constructor`, `PropertyDeclaration`); spreading a generator (`SpreadElement:1`, `:2`), destructuring one
+  (`ArrayBindingPattern`); accessor spread (`SpreadAssignment`); enum members computed at run time (`EnumDeclaration`,
+  `EnumMember`); `==` (`BinaryExpression:3`); `Function.prototype.call` (`CallExpression:4`); a tag that is not a
+  top-level function (`TaggedTemplateExpression`); and the slots `BinaryExpression.left:9`, `:10` (`&&=`, `||=`),
+  `PrefixUnaryExpression.operand:3`, `BinaryExpression.left:11` (`instanceof` of a class not declared);
+- rejected by the type checker in every place the generator puts them: `using` (`VariableDeclarationList`: the
+  product's lib has no `Disposable`), and the slots `ExportAssignment.expression` and `QualifiedName.left` (module-level
+  syntax, in a function), `DeleteExpression.expression:2` (`delete` of a name), `EnumMember.initializer` and
+  `PropertyDeclaration.initializer:1`, `:2` (the variable is not in scope there), `ExpressionWithTypeArguments.expression:2`
+  and `SpreadElement.expression:2` (type errors for most kinds; the two programs that type-check are refused).
+
+Every program prints: one that Node runs to exit 0 without a word is `mute`, which no table may hold.
+
 A table (`tables/<sweep>.tsv`) has one row per program: its name, class, and a digest of its text, so a changed
 generator cannot pass for the programs that were measured.
 
 ## Main's results
 
-Recorded 2026-12-01 on `b1d36816`; `pnpm narrowing list` prints them.
+Recorded 2026-12-01 on `28808995`; `pnpm narrowing list` prints them.
 
 | sweep | programs | right | wrong | stop | trap | refused | crash | rejected |
 |---|---|---|---|---|---|---|---|---|
@@ -80,7 +104,7 @@ Recorded 2026-12-01 on `b1d36816`; `pnpm narrowing list` prints them.
 | natural | 5,378 | 3,827 | | 8 | | 1,331 | 36 | 176 |
 | writers | 4,880 | 1,224 | 324 | 1,240 | 306 | 1,586 | | 200 |
 | slots | 2,452 | 729 | 50 | 529 | 121 | 610 | | 413 |
-| writer-nodes | 2,508 | 528 | 28 | 451 | 159 | 1,276 | | 66 |
+| writer-nodes | 2,508 | 537 | 28 | 464 | 159 | 1,276 | | 44 |
 | random | 1,000 | 805 | 63 | 98 | 34 | | | |
 
 The design counts 10,450 replaced programs: the prototype measured four uses (`arith`, `eq-lit`, `key`, `key-lit`: 250

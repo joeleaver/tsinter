@@ -47,7 +47,7 @@ export interface Difference {
 }
 
 /** Results nothing may become: each is worse than any other class. */
-const BAD: ReadonlySet<Class> = new Set<Class>(["wrong", "trap", "crash", "no-oracle", "timeout", "oracle-timeout"]);
+const BAD: ReadonlySet<Class> = new Set<Class>(["wrong", "trap", "crash", "no-oracle", "timeout", "oracle-timeout", "mute"]);
 
 /** How the verdicts differ from the table, over the programs given and the table's other rows (`whole`). */
 export function compare(
