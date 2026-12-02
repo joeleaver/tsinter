@@ -3614,12 +3614,14 @@ function parenIsWriteReceiver(paren: ts.Expression): boolean {
         narrowed &&
         (narrowed.kind === "f64" || narrowed.kind === "bool" || narrowed.kind === "string")
       ) {
+        L.narrowingAssert?.noteValidated(node);
         return { kind: "dynCheck", value: expr, type: narrowed, loc: expr.loc };
       }
       // An `instanceof Uint8Array` narrow: the checked-dynamic tree's bytes kind, extracted
       // with the same validated copy the checked cast uses (a Buffer that
       // crossed in rides the kind too — it IS a Uint8Array in Node).
       if (narrowed?.kind === "bytes" && narrowed.elem === "u8") {
+        L.narrowingAssert?.noteValidated(node);
         return { kind: "dynCheck", value: expr, type: narrowed, loc: expr.loc };
       }
       // An `instanceof Error` narrow: the checked-dynamic tree's error encoding rebuilds a
@@ -3627,6 +3629,7 @@ function parenIsWriteReceiver(paren: ts.Expression): boolean {
       // the unknown boundary's stance; SEMANTICS.md 67), validated like
       // every dyn extraction.
       if (narrowed?.kind === "object" && narrowed.className === "%Error") {
+        L.narrowingAssert?.noteValidated(node);
         return { kind: "dynCheck", value: expr, type: narrowed, loc: expr.loc };
       }
       return expr;
@@ -3637,6 +3640,7 @@ function parenIsWriteReceiver(paren: ts.Expression): boolean {
     if (expr.type.kind === "jsval" && L.sharedDynamic) {
       const narrowed = L.mapTypeOf(L.typeOf(node));
       if (narrowed?.kind === "object" && narrowed.className === "%Error") {
+        L.narrowingAssert?.noteValidated(node);
         return { kind: "dynCheck", value: asDynOperand(expr), type: narrowed, loc: expr.loc };
       }
       return expr;
@@ -3652,7 +3656,7 @@ function parenIsWriteReceiver(paren: ts.Expression): boolean {
         narrowed.className !== expr.type.className &&
         L.isSubclassOf(narrowed.className, expr.type.className)
       ) {
-        return { kind: "downcast", value: expr, type: narrowed, loc: expr.loc };
+        return checkFresh(L, node, { kind: "downcast", value: expr, type: narrowed, loc: expr.loc });
       }
       return expr;
     }
@@ -3688,7 +3692,7 @@ function parenIsWriteReceiver(paren: ts.Expression): boolean {
         const arrayTags = def ? def.arms.flatMap((a, i) => (a.kind === "array" ? [i] : [])) : [];
         if (arrayTags.length === 1) {
           const arm = def!.arms[arrayTags[0]!]!;
-          return { kind: "unionNarrow", unionId: expr.type.unionId, tag: arrayTags[0]!, value: expr, type: arm, loc: expr.loc };
+          return checkFresh(L, node, { kind: "unionNarrow", unionId: expr.type.unionId, tag: arrayTags[0]!, value: expr, type: arm, loc: expr.loc });
         }
       }
     }
@@ -3702,15 +3706,21 @@ function parenIsWriteReceiver(paren: ts.Expression): boolean {
     }
     const tag = L.armTag(expr.type.unionId, narrowed);
     if (tag < 0) return expr;
-    return {
+    return checkFresh(L, node, {
       kind: "unionNarrow",
       unionId: expr.type.unionId,
       tag,
       value: expr,
       type: narrowed,
       loc: expr.loc,
-    };
+    });
   }
+
+/** Narrowing assert mode (narrowing-assert.ts): the bridge, marked for a
+ * run-time check when the analysis proves its read fresh; off, as built. */
+function checkFresh(L: Lowerer, node: ts.Node, e: Extract<IrExpr, { kind: "downcast" | "unionNarrow" }>): IrExpr {
+  return L.narrowingAssert === null ? e : L.narrowingAssert.mark(node, e);
+}
 
 /** `v === undefined` / `v !== null` — the narrowing tests for unit-armed
    * unions. A union operand compared with a unit literal lowers to a
@@ -4976,6 +4986,9 @@ export function pureReemittable(e: IrExpr): boolean {
     // other narrowing (an ordinary union's) stays the pure read it is on
     // main, so ordinary code beside a class union lowers as main lowers it.
     if (e.kind === "unionNarrow" || e.kind === "downcast") {
+      // Narrowing assert mode: a checked read is the check, kept like
+      // GH #171's (assert mode only — the mark is never set otherwise).
+      if (e.assertFresh === true) return false;
       return !(checkedNarrowings !== null && checksNarrowing(e, checkedNarrowings)) && pureReemittable(e.value);
     }
     return false;

@@ -23,6 +23,24 @@ export const UNRECORDABLE: ReadonlySet<Class> = new Set<Class>(["timeout", "orac
 export interface Verdict {
   class: Class;
   detail: string;
+  /** `pnpm narrowing assert` only: what narrowing assert mode checked (unit N1), when the program built. */
+  assert?: AssertResult;
+}
+
+/** One program's build and run in narrowing assert mode (CompileOptions.narrowingAssert). */
+export interface AssertResult {
+  /** narrowed reads the analysis proved fresh: each checked at run time */
+  checked: number;
+  /** narrowed reads not checked: after a stale read, or stale */
+  afterStale: number;
+  stale: number;
+  /** validated scalar extractions, checked already (not by this mode) */
+  validated: number;
+  /** why the analysis gave the program up, or null; and how many of its units it could not follow */
+  gaveUp: string | null;
+  unitsGivenUp: number;
+  /** the SC9003 stop a check made, or null: a read the analysis proved fresh was not */
+  fired: string | null;
 }
 
 export interface Run {

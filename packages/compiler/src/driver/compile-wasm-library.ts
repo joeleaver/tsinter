@@ -83,6 +83,7 @@ export async function compileWasmLibrary(entryPath: string, opts: CompileOptions
           undefSlots: true,
           sharedDynamic: true,
           libRoots: exportNames,
+          ...(opts.narrowingAssert === true ? { narrowingAssert: true } : {}),
         });
       } catch (e) {
         if (!isCheckerPanic(e)) throw e;
@@ -225,7 +226,14 @@ export async function compileWasmLibrary(entryPath: string, opts: CompileOptions
   // The boundary as the host sees it, beside the module (a host's tests
   // can assert it: which exports are constant, every class, the limits).
   await writeFile(wasmPath.replace(/\.wasm$/, "") + ".lib.json", JSON.stringify({ format: 1, ...contract }, null, 2) + "\n");
-  return { ok: true, binaryPath: wasmPath, cPath: wasmPath, backend: "wasm", library: contract };
+  return {
+    ok: true,
+    binaryPath: wasmPath,
+    cPath: wasmPath,
+    backend: "wasm",
+    library: contract,
+    ...(lowered.narrowingAssert !== undefined ? { narrowingAssert: lowered.narrowingAssert } : {}),
+  };
 }
 
 function wasmLibDefaultClass(t: IrType): IrWasmLibClass | null {

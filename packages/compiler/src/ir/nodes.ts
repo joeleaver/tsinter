@@ -5442,7 +5442,13 @@ export type IrExpr =
   | { kind: "downcast"; value: IrExpr; type: IrType;
       /** A class union's arm taken as a descendant (GH #171): the run-time
        * class is checked, and an instance of another class stops by name. */
-      classUnion?: true; loc: SrcLoc }
+      classUnion?: true;
+      /** Narrowing assert mode (CompileOptions.narrowingAssert, design
+       * narrowing-after-calls.md unit N1): the narrowing analysis proved
+       * this read fresh, so the WasmGC emitter checks the run-time class
+       * exactly and an instance of another class stops with SC9003 (the
+       * analysis was wrong). Never set outside assert mode. */
+      assertFresh?: true; loc: SrcLoc }
   /** `x instanceof C` where x's static class and C are both in extends-
    * hierarchies: an O(1) preorder-interval check against the vtable the
    * value carries (`C.pre <= vt(x)->pre <= C.post`). Statically-decided
@@ -5789,7 +5795,11 @@ export type IrExpr =
    * arm; see docs/ir.md). Refcounted payloads come out retained (+1). */
   | { kind: "unionNarrow"; unionId: string; tag: number; value: IrExpr; type: IrType;
       /** Only GH #171 builds this node (class-unions.ts usesClassUnions). */
-      classUnion?: true; loc: SrcLoc }
+      classUnion?: true;
+      /** Narrowing assert mode (as on `downcast`): the emitter compares the
+       * tag exactly and another member stops with SC9003; the slot's
+       * undefined passes as S119 has it. */
+      assertFresh?: true; loc: SrcLoc }
   /** Discriminant read `r.kind` on a union receiver: every arm is a
    * record/class possessing field `field` with the SAME primitive IR type
    * (f64|string|bool — `type`). Backends switch on the runtime tag and read

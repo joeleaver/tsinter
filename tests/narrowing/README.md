@@ -21,6 +21,13 @@ compiler of the sources checked out.
     pnpm narrowing record run.log    # … whose tables are then written from that log, never by hand
     pnpm narrowing list              # the tables' counts
     pnpm narrowing show <name>       # one program's text
+    pnpm narrowing assert            # narrowing assert mode (unit N1): exit 1 if a check fires
+
+`assert` builds every program with `CompileOptions.narrowingAssert`: the narrowing analysis
+(`packages/compiler/src/frontend/narrowing`) runs, and every narrowed read it proves fresh is checked at run time, a
+read that holds another member stopping with SC9003. It prints one `ASSERT` line per program (its class, then
+`checked/after-stale/stale/validated` reads, then the SC9003 stop or `-`) and a summary per sweep; it never compares
+with or writes the tables, whose classes are of builds without the mode.
 
 `gate` fails on a row that was right and is not, on one that became wrong, a trap, a crash or a timeout, and on a
 program or row that is missing, new or of other text. A row that got better, or became a named stop from anything

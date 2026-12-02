@@ -18,6 +18,8 @@ const HELP = `pnpm narrowing <command> [--sweep name,…] [--filter regexp] [--c
                 a trap, a crash or a timeout, or a program or row is missing, new or changed
   run           print the results, without comparing
   record <log>  write the tables from the output of a whole run or check
+  assert        build in narrowing assert mode (unit N1) and run: exit 1 if any check fires (a read the analysis
+                proved fresh was not); prints what each program checked, never compares or records
   list          print each table's counts
   show <name>   print a program
 Sweeps: ${SWEEP_NAMES.join(", ")}. Needs a build (pnpm -r build) of these sources.`;
@@ -104,6 +106,53 @@ function record(log: string): void {
   }
 }
 
+/** `assert`: every program built in narrowing assert mode; one ASSERT line each, a summary per sweep. */
+async function assertSweep(): Promise<number> {
+  const started = Date.now();
+  const compiler = values.compiler ?? BUILT_COMPILER;
+  if (compiler === BUILT_COMPILER) {
+    const stale = staleBuild();
+    if (stale !== null) fail(stale);
+  }
+  console.log(`COMPILER ${compiler === BUILT_COMPILER ? `built ${sourceDigest()}` : `other ${compiler}`}`);
+  const sum = { programs: 0, built: 0, checked: 0, afterStale: 0, stale: 0, validated: 0, gaveUp: 0, unitsGivenUp: 0, fired: 0 };
+  for (const name of sweeps) {
+    const all = programsOf(name);
+    const filter = values.filter === undefined ? null : new RegExp(values.filter);
+    const programs = filter === null ? all : new Map([...all].filter(([n]) => filter.test(n)));
+    if (programs.size === 0) continue;
+    const from = Date.now();
+    const here = { programs: 0, built: 0, checked: 0, afterStale: 0, stale: 0, validated: 0, gaveUp: 0, unitsGivenUp: 0, fired: 0 };
+    await judgeAll([...programs.values()], {
+      compiler,
+      assert: true,
+      onVerdict: (p, v) => {
+        here.programs++;
+        const a = v.assert;
+        if (a !== undefined) {
+          here.built++;
+          here.checked += a.checked;
+          here.afterStale += a.afterStale;
+          here.stale += a.stale;
+          here.validated += a.validated;
+          here.unitsGivenUp += a.unitsGivenUp;
+          if (a.gaveUp !== null) here.gaveUp++;
+          if (a.fired !== null) here.fired++;
+        }
+        const counts = a === undefined ? "-" : `${a.checked}/${a.afterStale}/${a.stale}/${a.validated}${a.gaveUp !== null ? ` gave-up(${a.gaveUp})` : ""}${a.unitsGivenUp > 0 ? ` units-given-up(${a.unitsGivenUp})` : ""}`;
+        console.log(["ASSERT", name, p.name, v.class, counts, a?.fired ?? "-"].join("\t"));
+      },
+    });
+    const line = (s: typeof sum): string =>
+      `${s.programs} programs, ${s.built} built: ${s.checked} reads checked, ${s.fired} fired; not checked ${s.afterStale} after-stale, ${s.stale} stale; ${s.validated} validated; ${s.gaveUp} programs given up, ${s.unitsGivenUp} units given up`;
+    console.log(`SWEEP ${name} ${line(here)} (${Math.round((Date.now() - from) / 1000)} s)`);
+    for (const k of Object.keys(sum) as (keyof typeof sum)[]) sum[k] += here[k];
+  }
+  if (sum.programs === 0) fail("no program matches");
+  console.log(`END ${sum.programs} programs, ${sum.built} built: ${sum.checked} reads checked, ${sum.fired} fired, ${Math.round((Date.now() - started) / 1000)} s`);
+  return sum.fired === 0 ? 0 : 1;
+}
+
 switch (command) {
   case "check":
     process.exitCode = await sweep(true, true);
@@ -116,6 +165,9 @@ switch (command) {
     break;
   case "record":
     record(argument ?? fail(HELP));
+    break;
+  case "assert":
+    process.exitCode = await assertSweep();
     break;
   case "list":
     for (const s of sweeps) console.log(`${s}: ${tally([...readTable(s).values()].map((r) => r.class))}`);
