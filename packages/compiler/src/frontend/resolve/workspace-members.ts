@@ -46,8 +46,9 @@ function expandWorkspacePattern(root: string, pattern: string): string[] {
     for (const dir of dirs) {
       if (seg === "*") {
         let entries: string[];
+        const world = currentWorld();
         try {
-          entries = currentWorld().readDir(dir);
+          entries = world.readDir(dir);
         } catch {
           continue;
         }

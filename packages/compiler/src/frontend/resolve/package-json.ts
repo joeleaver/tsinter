@@ -27,8 +27,9 @@ export function pkgJsonOf(dir: string): PkgJson | null {
     const path = join(dir, "package.json");
     let parsed: PkgJson | null = null;
     if (currentWorld().exists(path)) {
+      const world = currentWorld();
       try {
-        parsed = JSON.parse(currentWorld().readText(path)) as PkgJson;
+        parsed = JSON.parse(world.readText(path)) as PkgJson;
       } catch {
         parsed = null;
       }
@@ -104,8 +105,9 @@ export function projectPkgJsonShadow(path: string): string | undefined {
   if (!norm.endsWith("/package.json") || isNodeModulesPath(norm)) return undefined;
   if (npmStaticPackageOfPath(norm) !== null) return undefined;
   let text: string;
+  const world = currentWorld();
   try {
-    text = currentWorld().readText(path);
+    text = world.readText(path);
   } catch {
     return undefined;
   }

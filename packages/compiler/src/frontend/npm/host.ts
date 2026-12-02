@@ -13,8 +13,9 @@ export interface Host {
 
 export const realHost: Host = {
   readFile: (path) => {
+    const world = currentWorld();
     try {
-      return currentWorld().readText(path);
+      return world.readText(path);
     } catch {
       return null;
     }

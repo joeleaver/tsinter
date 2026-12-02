@@ -116,8 +116,9 @@ export function nodePackageTypeOf(file: string): "module" | "commonjs" | "invali
     // Node checks the boundary BEFORE probing the directory's package.json.
     if (dir.endsWith("/node_modules") || dir.endsWith("\\node_modules")) return null;
     let text: string | null = null;
+    const world = currentWorld();
     try {
-      text = currentWorld().readText(join(dir, "package.json"));
+      text = world.readText(join(dir, "package.json"));
     } catch {
       text = null;
     }
@@ -142,8 +143,9 @@ export function nodePackageTypeOf(file: string): "module" | "commonjs" | "invali
  * nodeLoadsAsCjs). */
 function nodeSyntaxDetectsCjs(file: string): boolean {
   let src: string;
+  const world = currentWorld();
   try {
-    src = currentWorld().readText(file);
+    src = world.readText(file);
   } catch {
     return false;
   }
@@ -263,8 +265,9 @@ export function reduceConditionTargets(pkg: Record<string, unknown>, opts: Reduc
       nodeLoadsAsCjs(resolvePath(dir, req))
     ) {
       let source: string | null = null;
+      const world = currentWorld();
       try {
-        source = currentWorld().readText(resolvePath(dir, imp));
+        source = world.readText(resolvePath(dir, imp));
       } catch {
         source = null;
       }

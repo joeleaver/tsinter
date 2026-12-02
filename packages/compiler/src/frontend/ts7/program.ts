@@ -344,8 +344,9 @@ export const sys = {
     return currentWorld().isFile(path);
   },
   readFile(path: string): string | undefined {
+    const world = currentWorld();
     try {
-      return currentWorld().readText(path);
+      return world.readText(path);
     } catch {
       return undefined;
     }

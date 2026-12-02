@@ -4,8 +4,10 @@
  * - The world is the frontend's one way to the file system, and the
  *   frontend's file-keyed caches live on it: a compile never sees what an
  *   earlier or a concurrent compile learned.
+ * - Each compile reads its project anew: a tsconfig or package.json changed
+ *   between two compiles in one process changes what the second one builds.
  * - Two different projects compiled in one process, one after the other and
- *   interleaved, each give the bytes they give alone.
+ *   started together, each give the bytes they give alone.
  * - The same source compiled again in the same place gives the same bytes,
  *   lambdas included (GH #223's report). */
 
@@ -151,8 +153,25 @@ function project(tag: string, value: number): string {
   });
 }
 
+describe("each compile is a fresh world", () => {
+  test("a tsconfig paths target and a package's exports changed between two compiles are both followed", async () => {
+    const root = project("alpha", 2);
+    mkdirSync(join(root, "src/beta"), { recursive: true });
+    writeFileSync(join(root, "src/beta/y.ts"), 'export const tag = "beta";\n');
+    writeFileSync(join(root, "node_modules/dep/other.js"), "export const value = 5;\n");
+    writeFileSync(join(root, "node_modules/dep/other.d.ts"), "export declare const value: number;\n");
+    await build(join(root, "main.ts"), join(root, "1.wasm"));
+    expect(await stdoutOf(join(root, "1.wasm"))).toBe("alpha 2,4\n");
+
+    writeFileSync(join(root, "tsconfig.json"), JSON.stringify({ compilerOptions: { strict: true, baseUrl: ".", paths: { "@lib/*": ["src/beta/*"] } } }));
+    writeFileSync(join(root, "node_modules/dep/package.json"), JSON.stringify({ name: "dep", version: "5.0.0", type: "module", exports: "./other.js" }));
+    await build(join(root, "main.ts"), join(root, "2.wasm"));
+    expect(await stdoutOf(join(root, "2.wasm"))).toBe("beta 5,10\n");
+  }, 240_000);
+});
+
 describe("two different projects in one process (design §6.3)", () => {
-  test("each compiles to its own program, alone, one after the other, and interleaved", async () => {
+  test("each compiles to its own program, alone, one after the other, and started together", async () => {
     const a = project("alpha", 2);
     const b = project("beta", 3);
     const soloA = await build(join(a, "main.ts"), join(a, "solo.wasm"));

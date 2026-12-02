@@ -199,7 +199,9 @@ edits; `L.sitePath`, `L.documentPath`; the old wasm-differential change (§6.2 r
   U2's). Moved caches: dev-resolve's four, package-options, npm-static's three file-keyed ones, resolve's
   package.json and workspace members, the import-edge memo, dev-graph's uses, shared.ts's workspace dirs.
   Left for later: tsgo still reads files itself where our callbacks answer `undefined` (U2 answers them
-  from the world when names stop being real paths); `provenance-registry` stays process state set by the
+  from the world when names stop being real paths); dev-resolve's package-named tsconfig `extends`
+  goes through Node's `createRequire`, which probes the disk itself (U2, with name resolution);
+  `provenance-registry` stays process state set by the
   CLI (U3, with `/@source`); npm-static's per-load decision state (opt-ins, offenders, views) stays
   module state, reset per load. Location still changes bytes after U1, as designed.
 - **U2, canonical names.** `/@app`, `/@tsinter`, `/@lib`; the root rule; `hostPath`, `display`, boundary diagnostics;

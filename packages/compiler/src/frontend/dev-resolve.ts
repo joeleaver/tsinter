@@ -24,8 +24,12 @@
  * (moduleResolution "bundler" probing, `lodash/merge`) is an npm import:
  * this module answers null for it and the npm machinery keeps it.
  *
- * Pure node:fs plus the typescript5 JSONC reader (the same reader the
- * loader uses); no AST, checker or enum objects cross this module. */
+ * Files are read through the compile's source world (world/), plus the
+ * typescript5 JSONC reader (the same reader the loader uses); no AST,
+ * checker or enum objects cross this module. One read still bypasses the
+ * world: a package-named tsconfig `extends` is resolved with Node's own
+ * createRequire, which probes the disk itself (left for U2, which owns
+ * name resolution; docs/design/location-independent-bytes.md §8). */
 
 import { createRequire, builtinModules } from "node:module";
 import { dirname, join, resolve as presolve } from "node:path";
@@ -194,8 +198,9 @@ export function realpathSafe(p: string): string {
   let head = p;
   let tail = "";
   for (;;) {
+    const world = currentWorld();
     try {
-      return currentWorld().realpath(head) + tail;
+      return world.realpath(head) + tail;
     } catch {
       const up = dirname(head);
       if (up === head) return p;
@@ -213,8 +218,9 @@ function pkgJsonAt(dir: string): Record<string, unknown> | null {
   let doc: Record<string, unknown> | null = null;
   const p = join(dir, "package.json");
   if (currentWorld().exists(p)) {
+    const world = currentWorld();
     try {
-      const v: unknown = JSON.parse(currentWorld().readText(p));
+      const v: unknown = JSON.parse(world.readText(p));
       doc = v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
     } catch {
       doc = null;

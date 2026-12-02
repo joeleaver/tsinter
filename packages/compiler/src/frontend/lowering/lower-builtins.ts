@@ -347,8 +347,9 @@ import { currentWorld } from "../world/source-world.js";
         ? spec
         : resolve(dirname(cr.baseFile.fileName), spec);
       let text: string | null = null;
+      const world = currentWorld();
       try {
-        text = currentWorld().readText(abs);
+        text = world.readText(abs);
       } catch {
         /* the fence below speaks */
       }

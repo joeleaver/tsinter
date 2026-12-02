@@ -69,8 +69,9 @@ export function nonModuleImportTarget7(fromFile: string, spec: string): string |
   const path = resolve(dirname(resolve(fromFile)), bare);
   const ext = extname(path);
   const isFile = (p: string): boolean => {
+    const world = currentWorld();
     try {
-      return currentWorld().isFile(p);
+      return world.isFile(p);
     } catch {
       return false;
     }

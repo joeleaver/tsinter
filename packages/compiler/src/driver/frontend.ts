@@ -90,22 +90,18 @@ export function runFrontend(
   });
 }
 
-/** `fe` with each method running inside `world`. */
+/** `fe` with every function-valued member running inside `world`, so a
+ * member added to Frontend later is entered too, never called outside the
+ * compile's world. Plain data members are copied as they are. */
 function enteredFrontend(world: SourceWorld, fe: Frontend): Frontend {
-  const inside =
-    <A extends unknown[], R>(fn: (...args: A) => R) =>
-    (...args: A): R =>
-      world.run(() => fn(...args));
-  return {
-    ...fe,
-    entryText: inside(fe.entryText),
-    entryExports: inside(fe.entryExports),
-    entryConstantExports: inside(fe.entryConstantExports),
-    entryContract: inside(fe.entryContract),
-    sourceTexts: inside(fe.sourceTexts),
-    lower: inside(fe.lower),
-    dispose: inside(fe.dispose),
-  };
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(fe)) {
+    out[key] =
+      typeof value === "function"
+        ? (...args: unknown[]): unknown => world.run(() => (value as (...a: unknown[]) => unknown).apply(fe, args))
+        : value;
+  }
+  return out as unknown as Frontend;
 }
 
 /** `wasmGc`: the build targets the WasmGC lanes, where no island engine

@@ -15181,8 +15181,9 @@ function arraySpreadSpelling(e: ts.Expression): string {
 /** A source file's real path (symlinks resolved), as Node's module loader
  * names the module; the path as given when it cannot be resolved. */
 function realSourcePath(file: string): string {
+  const world = currentWorld();
   try {
-    return currentWorld().realpath(file);
+    return world.realpath(file);
   } catch {
     return file;
   }

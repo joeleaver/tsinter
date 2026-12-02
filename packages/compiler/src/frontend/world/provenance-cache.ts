@@ -5,13 +5,22 @@
  * then reads them. */
 
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { isDirectory } from "../resolve/fs-probe.js";
 
 const execFileAsync = promisify(execFile);
+
+/** Is the cached tree there? The cache is the tool's own directory, not a
+ * compile's source, so it is asked of the disk directly, not of a world. */
+async function cachedTree(dir: string): Promise<boolean> {
+  try {
+    return (await stat(dir)).isDirectory();
+  } catch {
+    return false;
+  }
+}
 
 function cacheRoot(): string {
   return process.env["SCRIPTC_PROVENANCE_CACHE"] ?? join(homedir(), ".cache", "scriptc", "provenance");
@@ -21,7 +30,7 @@ function cacheRoot(): string {
  * codeload (github repos only in the prototype). Returns the tree root. */
 export async function fetchSourceTree(repo: string, commit: string): Promise<string> {
   const dest = join(cacheRoot(), commit);
-  if (isDirectory(dest)) return dest;
+  if (await cachedTree(dest)) return dest;
   const m = /github\.com\/([^/]+)\/([^/@#]+)/.exec(repo);
   if (m === null) throw new Error(`source repository is not a github URL (${repo})`);
   const url = `https://codeload.github.com/${m[1]}/${m[2]}/tar.gz/${commit}`;
@@ -40,7 +49,7 @@ export async function fetchSourceTree(repo: string, commit: string): Promise<str
       await rename(extractDir, dest);
     } catch {
       // A parallel compile won the rename — its tree is the same content.
-      if (!isDirectory(dest)) throw new Error("source cache rename failed");
+      if (!(await cachedTree(dest))) throw new Error("source cache rename failed");
     }
   } finally {
     await rm(tmp, { recursive: true, force: true });

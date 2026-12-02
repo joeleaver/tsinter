@@ -12,26 +12,28 @@ import { currentWorld } from "../world/source-world.js";
 function resolveCjsBase(base: string): string | null {
   const candidates = [base, `${base}.js`, `${base}.cjs`];
   for (const c of candidates) {
+    const world = currentWorld();
     try {
-      if (currentWorld().isFile(c) && /\.(js|cjs)$/.test(c)) return c;
+      if (world.isFile(c) && /\.(js|cjs)$/.test(c)) return c;
     } catch {
       /* keep probing */
     }
   }
+  const world = currentWorld();
   try {
-    if (currentWorld().isDirectory(base)) {
+    if (world.isDirectory(base)) {
       const pkgPath = resolvePath(base, "package.json");
-      if (currentWorld().exists(pkgPath)) {
-        const main = (JSON.parse(currentWorld().readText(pkgPath)) as { main?: unknown }).main;
+      if (world.exists(pkgPath)) {
+        const main = (JSON.parse(world.readText(pkgPath)) as { main?: unknown }).main;
         if (typeof main === "string") {
           const m = resolvePath(base, main);
           for (const c of [m, `${m}.js`, `${m}.cjs`, resolvePath(m, "index.js")]) {
-            if (currentWorld().isFile(c) && /\.(js|cjs)$/.test(c)) return c;
+            if (world.isFile(c) && /\.(js|cjs)$/.test(c)) return c;
           }
         }
       }
       const idx = resolvePath(base, "index.js");
-      if (currentWorld().exists(idx)) return idx;
+      if (world.exists(idx)) return idx;
     }
   } catch {
     /* unresolved */
@@ -59,13 +61,14 @@ function resolveBareRequireCjs(fromFile: string, spec: string): string | null {
   const subpath = subparts.length > 0 ? `./${subparts.join("/")}` : ".";
   for (let dir = dirname(fromFile); ; ) {
     const pkgDir = join(dir, "node_modules", name);
+    const world = currentWorld();
     try {
-      if (currentWorld().isDirectory(pkgDir)) {
+      if (world.isDirectory(pkgDir)) {
         const pkgPath = join(pkgDir, "package.json");
         let exports: unknown;
         try {
-          exports = currentWorld().exists(pkgPath)
-            ? (JSON.parse(currentWorld().readText(pkgPath)) as { exports?: unknown }).exports
+          exports = world.exists(pkgPath)
+            ? (JSON.parse(world.readText(pkgPath)) as { exports?: unknown }).exports
             : undefined;
         } catch {
           return null;
@@ -109,8 +112,9 @@ export function requireTargetEsModuleStamped(fromFile: string, spec: string, dep
     for (let dir = dirname(file); ; ) {
       const pkgPath = join(dir, "package.json");
       if (currentWorld().exists(pkgPath)) {
+        const world = currentWorld();
         try {
-          if ((JSON.parse(currentWorld().readText(pkgPath)) as { type?: unknown }).type === "module") return true;
+          if ((JSON.parse(world.readText(pkgPath)) as { type?: unknown }).type === "module") return true;
         } catch {
           /* unreadable — treat as CJS */
         }
@@ -122,8 +126,9 @@ export function requireTargetEsModuleStamped(fromFile: string, spec: string, dep
     }
   }
   let src: string;
+  const world = currentWorld();
   try {
-    src = currentWorld().readText(file);
+    src = world.readText(file);
   } catch {
     return false;
   }
@@ -142,10 +147,11 @@ export function requireTargetEsModuleStamped(fromFile: string, spec: string, dep
  * its recursive lexer-visible names (relative edges only — exactly what
  * the emitted member entries must enumerate). */
 export function starTargetNames(file: string): Set<string> {
+  const world = currentWorld();
   try {
     return cjsLexerVisibleNames(
       file,
-      (f) => currentWorld().readText(f),
+      (f) => world.readText(f),
       (from, spec) => resolveRelativeCjs(from, spec),
     );
   } catch {

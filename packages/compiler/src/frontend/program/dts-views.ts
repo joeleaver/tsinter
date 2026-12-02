@@ -150,8 +150,9 @@ export function registerDtsViewsFromDeclarations(bareSites: ReadonlyMap<string, 
   const specsOf = (file: string): Set<string> => {
     const out = new Set<string>();
     let text: string;
+    const world = currentWorld();
     try {
-      text = currentWorld().readText(file);
+      text = world.readText(file);
     } catch {
       return out;
     }

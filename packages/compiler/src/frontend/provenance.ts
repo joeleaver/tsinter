@@ -44,8 +44,9 @@ const NODE_BUILTINS = new Set(builtinModules);
 const MAX_PACKAGES = 16;
 
 function readJson(path: string): Record<string, unknown> | null {
+  const world = currentWorld();
   try {
-    return JSON.parse(currentWorld().readText(path)) as Record<string, unknown>;
+    return JSON.parse(world.readText(path)) as Record<string, unknown>;
   } catch {
     return null;
   }
@@ -105,8 +106,9 @@ function bareImportsOf(roots: readonly string[]): string[] {
     if (seenFiles.has(file)) continue;
     seenFiles.add(file);
     let text: string;
+    const world = currentWorld();
     try {
-      text = currentWorld().readText(file);
+      text = world.readText(file);
     } catch {
       continue;
     }
@@ -217,8 +219,9 @@ function locatePackageDir(tree: string, name: string): string | null {
     if (depth > 0 && nameOf(dir) === name) return dir;
     if (depth >= 3) continue;
     let entries: string[];
+    const world = currentWorld();
     try {
-      entries = currentWorld().subdirectories(dir);
+      entries = world.subdirectories(dir);
     } catch {
       continue;
     }

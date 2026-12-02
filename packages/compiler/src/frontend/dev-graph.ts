@@ -20,7 +20,7 @@
  * the wrong module, which is never a silent outcome here.
  *
  * The scan parses with typescript5 (createSourceFile, no checker), memoized
- * per path and mtime across loads. */
+ * per path on the compile's source world (world/world-cache.ts). */
 
 import ts5 from "typescript5";
 import { devResolve } from "./dev-resolve.js";
@@ -57,8 +57,9 @@ function specifierUsesOf(file: string): SpecUse[] {
   const hit = usesCache.get(file);
   if (hit !== undefined) return hit;
   let text: string;
+  const world = currentWorld();
   try {
-    text = currentWorld().readText(file);
+    text = world.readText(file);
   } catch {
     return [];
   }

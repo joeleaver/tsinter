@@ -258,8 +258,9 @@ const realpathProbed = new WorldSet<string>();
 function registerWorkspaceRealpath(pkg: string, nmDir: string): void {
   if (realpathProbed.has(nmDir)) return;
   realpathProbed.add(nmDir);
+  const world = currentWorld();
   try {
-    const real = currentWorld().realpath(nmDir).split("\\").join("/");
+    const real = world.realpath(nmDir).split("\\").join("/");
     if (real !== nmDir && !real.includes("/node_modules/")) registerWorkspacePackage(pkg, real);
   } catch {
     /* dangling symlink / missing dir — nothing to register */
@@ -392,8 +393,9 @@ function packageIsUntyped(path: string): boolean {
   const hit = untypedPkgCache.get(pkgDir);
   if (hit !== undefined) return hit;
   let untyped = true;
+  const world = currentWorld();
   try {
-    const pkg = JSON.parse(currentWorld().readText(`${pkgDir}/package.json`)) as Record<string, unknown>;
+    const pkg = JSON.parse(world.readText(`${pkgDir}/package.json`)) as Record<string, unknown>;
     if (pkg["types"] !== undefined || pkg["typings"] !== undefined) untyped = false;
     if (untyped && typeof pkg["exports"] === "object" && pkg["exports"] !== null) {
       // a "types" condition anywhere inside exports is a claim too
@@ -445,8 +447,9 @@ export function npmStaticFsShadow(): NpmStaticFsShadow | null {
       const mirror = dtsMirrorTargetOf(path);
       if (mirror !== null) {
         if (!mirrorServes(mirror.real)) return undefined;
+        const world = currentWorld();
         try {
-          return currentWorld().readText(mirror.real);
+          return world.readText(mirror.real);
         } catch {
           return undefined;
         }
@@ -475,8 +478,9 @@ export function npmStaticFsShadow(): NpmStaticFsShadow | null {
       }
       if (target.viaTypes) return undefined;
       if (path.endsWith("/package.json") || path.endsWith("\\package.json")) {
+        const world = currentWorld();
         try {
-          return npmStaticTransformPkgJsonText(currentWorld().readText(path), dirname(path));
+          return npmStaticTransformPkgJsonText(world.readText(path), dirname(path));
         } catch {
           return undefined;
         }
@@ -494,8 +498,9 @@ export function npmStaticFsShadow(): NpmStaticFsShadow | null {
         const hit = rewriteCache.get(path);
         if (hit !== undefined) return hit ?? undefined;
         let rewritten: string | null = null;
+        const world = currentWorld();
         try {
-          const answer = rewriteBundlerCjsExports(currentWorld().readText(path), path);
+          const answer = rewriteBundlerCjsExports(world.readText(path), path);
           if (answer !== null && typeof answer === "object") {
             reportNpmStaticOffender(target.pkg, answer.degrade);
           } else {
@@ -529,10 +534,11 @@ export function npmStaticFsShadow(): NpmStaticFsShadow | null {
     getAccessibleEntries: (path) => {
       const mirror = dtsMirrorTargetOf(path);
       if (mirror === null) return undefined;
+      const world = currentWorld();
       try {
         const files: string[] = [];
         const directories: string[] = [];
-        for (const e of currentWorld().readDirEntries(mirror.real)) {
+        for (const e of world.readDirEntries(mirror.real)) {
           if (e.isDirectory()) {
             if (e.name !== "node_modules") directories.push(e.name);
           } else if (mirrorServes(e.name)) files.push(e.name);
@@ -668,8 +674,9 @@ export function npmStaticIneligibleReason(
   }
   if (jsEntry === null) return "no runtime JS entry resolves";
   let source: string;
+  const world = currentWorld();
   try {
-    source = currentWorld().readText(jsEntry);
+    source = world.readText(jsEntry);
   } catch {
     return `its runtime entry ${jsEntry} cannot be read`;
   }
