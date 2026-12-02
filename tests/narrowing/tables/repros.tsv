@@ -9,7 +9,7 @@ repro|B1-n4-this-null-eq	wrong	0ed85ad5
 repro|B1-n5-this-undef	right	5d0e72fa
 repro|B1-n6-rec-null	wrong	ed514b37
 repro|B1-n7-base-null-to-derived	right	7712ad76
-repro|B1-n8-union-null	refused	083dbb7b
+repro|B1-n8-union-null	stop	083dbb7b
 repro|B1-n9-union-null-narrowed-nonnull-only	right	3f702bf3
 repro|B1-n10-copy-of-stale-null	stop	addfc9d5
 repro|B1-n11-equal-other	stop	db781b04
@@ -39,9 +39,9 @@ repro|M3-z7-return-promise-resolve	refused	02437ca3
 repro|M4-Lsub-fwd-capture	right	28524261
 repro|M4-Lsub-fwd-fn	refused	ee742d6f
 repro|M4-Lsub-var-hoist	right	b58ff47f
-repro|M4-Lcls-fwd-capture	refused	e61e7db0
+repro|M4-Lcls-fwd-capture	right	e61e7db0
 repro|M4-Lcls-fwd-fn	refused	3ab223c4
-repro|M4-Lcls-var-hoist	refused	9618e9af
+repro|M4-Lcls-var-hoist	right	9618e9af
 repro|M1-z11-same-type-narrow-by-assign-rec	right	3b2baf76
 repro|round1-a	right	d98045fe
 repro|round1-b	right	70637cc8
@@ -57,6 +57,6 @@ repro|gh304	wrong	160f4f46
 repro|gh305-1	crash	69daba66
 repro|gh305-2	crash	15d0dbd2
 repro|gh306	wrong	5fe186e8
-repro|gh307	wrong	53d8ff7d
+repro|gh307	stop	53d8ff7d
 repro|gh292-captured-local	wrong	6ea90951
 repro|gh292-instanceof	right	744f251b
