@@ -13,7 +13,7 @@
  *
  * TWO-WORLD DISCIPLINE. typescript@7.0.2 is the REAL "typescript"
  * dependency; typescript@5.9.3 stays installed under the "typescript5"
- * alias for the parser/transpile islands only (npm.ts's module edge scan
+ * alias for the parser/transpile islands only (npm/module-specifiers.ts's module edge scan
  * over node_modules JS — 7.0.2 ships no client-side parser — cjs-lexer.ts's
  * merve-port lex over CJS source text, and lower-comptime's
  * transpileModule). Nothing may hand a 5.9.3 node, type, symbol, or enum
@@ -32,7 +32,7 @@
  *
  * Census coverage not present here, by design (the survey's MISSING list):
  *   - ts.createSourceFile / ts.preProcessFile — no client-side parser in 7;
- *     the npm.ts edge scan keeps 5.9.3 (island).
+ *     the npm/module-specifiers.ts edge scan keeps 5.9.3 (island).
  *   - ts.transpileModule — lower-comptime keeps 5.9.3 (island).
  *   - ts.resolveModuleName / ts.resolveTypeReferenceDirective — resolution
  *     helpers stay 5.9.3-hosted for now (they take ts.sys-shaped hosts and

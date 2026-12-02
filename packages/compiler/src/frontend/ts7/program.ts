@@ -15,9 +15,9 @@
  * 387 cold). createProgram() takes an optional shared host — the default
  * spawns a private one that dispose() closes. */
 
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { API } from "typescript/unstable/sync";
+import { currentWorld } from "../world/source-world.js";
 import type {
   CompilerOptions,
   Diagnostic,
@@ -337,25 +337,22 @@ export function findConfigFile(
   }
 }
 
-/** The ts.sys subset the census uses (program.ts, npm.ts — 8 call sites),
- * over node:fs. 7.0.2 ships no ts.sys; the compiler runs on Node, so these
- * are the direct implementations. */
+/** The ts.sys subset the frontend uses (7.0.2 ships no ts.sys), answered
+ * by the compile's source world (world/source-world.ts). */
 export const sys = {
   fileExists(path: string): boolean {
-    return existsSync(path) && statSync(path).isFile();
+    return currentWorld().isFile(path);
   },
   readFile(path: string): string | undefined {
+    const world = currentWorld();
     try {
-      return readFileSync(path, "utf8");
+      return world.readText(path);
     } catch {
       return undefined;
     }
   },
-  writeFile(path: string, data: string): void {
-    writeFileSync(path, data);
-  },
   directoryExists(path: string): boolean {
-    return existsSync(path) && statSync(path).isDirectory();
+    return currentWorld().isDirectory(path);
   },
   getCurrentDirectory(): string {
     return process.cwd();

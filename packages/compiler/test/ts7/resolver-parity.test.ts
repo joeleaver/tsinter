@@ -13,7 +13,6 @@ import { dirname, join } from "node:path";
 import ts5 from "typescript5";
 import { expect, test } from "vitest";
 import {
-  clearResolveCaches,
   projectDtsRuntimeSibling,
   projectPkgJsonShadow,
   resolveBareModule,
@@ -22,10 +21,17 @@ import {
   resolveTypeDirective,
 } from "../../src/frontend/resolve.js";
 import { isRelativeSpecifier } from "../../src/frontend/shared.js";
+import { withSourceWorld } from "../../src/frontend/world/source-world.js";
 import { options5 } from "./harness.js";
 
 const repoRoot = join(import.meta.dirname, "../../../..");
 const OPTS = options5();
+
+/** A test whose body runs in one fresh source world (the frontend's file
+ * reads and caches; src/frontend/world/source-world.ts). */
+function worldTest(name: string, fn: () => void): void {
+  test(name, () => withSourceWorld(fn));
+}
 
 /** ts5.sys with the tsgo host's project-scope package.json shadow. */
 const shadowedSys: ts5.ModuleResolutionHost = {
@@ -94,8 +100,7 @@ function specifiersOf(file: string): string[] {
   return [...out];
 }
 
-test("relative and bare specifiers across the whole test tree resolve identically", () => {
-  clearResolveCaches();
+worldTest("relative and bare specifiers across the whole test tree resolve identically", () => {
   const files = sweepFiles();
   expect(files.length).toBeGreaterThan(500);
   let relative = 0;
@@ -170,7 +175,7 @@ test("relative and bare specifiers across the whole test tree resolve identicall
   expect(bare).toBeGreaterThan(20);
 });
 
-test("synthetic edge shapes: extension substitution, directories, exports maps, @types", () => {
+worldTest("synthetic edge shapes: extension substitution, directories, exports maps, @types", () => {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-resolve-parity-"));
   const write = (rel: string, text = "export const x = 1;\n"): void => {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
@@ -253,7 +258,6 @@ test("synthetic edge shapes: extension substitution, directories, exports maps, 
     "nested/sub", "nested/jsub", "nested/none",
   ];
   const failures: string[] = [];
-  clearResolveCaches();
   for (const spec of specs) {
     const reference = ts5.resolveModuleName(spec, from, OPTS, ts5.sys).resolvedModule ?? null;
     if (spec.startsWith("./")) {
@@ -275,11 +279,10 @@ test("synthetic edge shapes: extension substitution, directories, exports maps, 
     }
   }
   rmSync(dir, { recursive: true, force: true });
-  clearResolveCaches();
   expect(failures, failures.join("\n")).toEqual([]);
 });
 
-test("synthetic project imports: the imports field and self-name exports", () => {
+worldTest("synthetic project imports: the imports field and self-name exports", () => {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-resolve-projimp-"));
   const write = (rel: string, text = "export const x = 1;\n"): void => {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
@@ -328,7 +331,6 @@ test("synthetic project imports: the imports field and self-name exports", () =>
     "pkg", "pkg/cjs", "pkg/sub/foo.js", "pkg/srcmap/foo.ts", "pkg/nope", "other",
   ];
   const failures: string[] = [];
-  clearResolveCaches();
   for (const from of froms) {
     for (const spec of specs) {
       const reference = ts5.resolveModuleName(spec, from, OPTS, ts5.sys).resolvedModule ?? null;
@@ -339,11 +341,10 @@ test("synthetic project imports: the imports field and self-name exports", () =>
     }
   }
   rmSync(dir, { recursive: true, force: true });
-  clearResolveCaches();
   expect(failures, failures.join("\n")).toEqual([]);
 });
 
-test("the 'node' type directive resolves identically from every fixture anchor", () => {
+worldTest("the 'node' type directive resolves identically from every fixture anchor", () => {
   const anchors = [
     join(repoRoot, "tests/fixtures/node-types/argv-env.ts"),
     join(repoRoot, "tests/corpus/001-hello.ts"),

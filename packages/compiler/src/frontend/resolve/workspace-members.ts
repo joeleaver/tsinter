@@ -1,9 +1,10 @@
 /* A monorepo's workspace members, and their cache. */
 
-import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isDirectory, realpathOr } from "./fs-probe.js";
 import { type PkgJson, pkgJsonOf } from "./package-json.js";
+import { currentWorld } from "../world/source-world.js";
+import { WorldMap } from "../world/world-cache.js";
 
 /* ── workspace member declarations ───────────────────────────────────────
  *
@@ -45,8 +46,9 @@ function expandWorkspacePattern(root: string, pattern: string): string[] {
     for (const dir of dirs) {
       if (seg === "*") {
         let entries: string[];
+        const world = currentWorld();
         try {
-          entries = readdirSync(dir);
+          entries = world.readDir(dir);
         } catch {
           continue;
         }
@@ -67,8 +69,8 @@ function expandWorkspacePattern(root: string, pattern: string): string[] {
 
 /** Declared workspace members by package NAME under a workspaces-bearing
  * root — each glob-matched directory whose package.json carries a name.
- * Cached per root (one compile's view; clearResolveCaches resets). */
-export const workspaceMembersCache = new Map<string, Map<string, string>>();
+ * Cached per root, on the compile's source world. */
+const workspaceMembersCache = new WorldMap<string, Map<string, string>>();
 
 function workspaceMembersOf(root: string, patterns: string[]): Map<string, string> {
   let members = workspaceMembersCache.get(root);

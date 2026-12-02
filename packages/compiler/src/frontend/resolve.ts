@@ -24,4 +24,3 @@ export {
   resolveTypeDirective,
 } from "./resolve/bare-packages.js";
 export { isNodeModulesPath } from "./resolve/paths.js";
-export { clearResolveCaches } from "./resolve/caches.js";

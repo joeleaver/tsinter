@@ -146,7 +146,8 @@ export function createMemory(fence) {
     },
   };
   /** The result buffer of an export returning a pointer class: the
-   * module's free/alloc at the end of the call (index.ts runLibrary). */
+   * module's free/alloc at the end of the call (the wasm emitter's
+   * runLibrary, backend/wasm/emitter.ts). */
   const results = new Map();
   const putResult = (name, bytes) => {
     cursor = stageBase;

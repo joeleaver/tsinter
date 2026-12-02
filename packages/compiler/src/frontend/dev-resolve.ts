@@ -24,32 +24,22 @@
  * (moduleResolution "bundler" probing, `lodash/merge`) is an npm import:
  * this module answers null for it and the npm machinery keeps it.
  *
- * Pure node:fs plus the typescript5 JSONC reader (the same reader the
- * loader uses); no AST, checker or enum objects cross this module. */
+ * Files are read through the compile's source world (world/), plus the
+ * typescript5 JSONC reader (the same reader the loader uses); no AST,
+ * checker or enum objects cross this module. One read still bypasses the
+ * world: a package-named tsconfig `extends` is resolved with Node's own
+ * createRequire, which probes the disk itself (left for U2, which owns
+ * name resolution; docs/design/location-independent-bytes.md §8). */
 
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createRequire, builtinModules } from "node:module";
 import { dirname, join, resolve as presolve } from "node:path";
 import ts5 from "typescript5";
 import { NODE_IMPORT_CONDITIONS, NODE_REQUIRE_CONDITIONS, nodeConditionLeaf } from "./node-conditions.js";
+import { currentWorld } from "./world/source-world.js";
+import { WorldMap } from "./world/world-cache.js";
+import { isDirectory, isFile } from "./resolve/fs-probe.js";
 
 const isProject = (p: string): boolean => !p.split("\\").join("/").includes("/node_modules/");
-
-function isFile(p: string): boolean {
-  try {
-    return statSync(p).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function isDirectory(p: string): boolean {
-  try {
-    return statSync(p).isDirectory();
-  } catch {
-    return false;
-  }
-}
 
 /* ── tsconfig (JSONC, extends) — the loader's loadCfg/nearestCfg ──────── */
 
@@ -64,20 +54,14 @@ export interface DevTsconfig {
   file: string;
 }
 
-const cfgCache = new Map<string, DevTsconfig>();
-const nearestCache = new Map<string, DevTsconfig | null>();
-const pkgCache = new Map<string, Record<string, unknown> | null>();
-
-/** Resets every cache (per program load — fixtures change under tests). */
-export function clearDevResolveCaches(): void {
-  cfgCache.clear();
-  nearestCache.clear();
-  pkgCache.clear();
-  answerCache.clear();
-}
+/* Every answer here is a function of the files alone, so the caches live
+ * for one compile, on its source world (world/world-cache.ts). */
+const cfgCache = new WorldMap<string, DevTsconfig>();
+const nearestCache = new WorldMap<string, DevTsconfig | null>();
+const pkgCache = new WorldMap<string, Record<string, unknown> | null>();
 
 function readJsonc(p: string): Record<string, unknown> {
-  const text = readFileSync(p, "utf8");
+  const text = currentWorld().readText(p);
   const r = ts5.parseConfigFileTextToJson(p, text);
   return (r.config as Record<string, unknown> | undefined) ?? {};
 }
@@ -214,8 +198,9 @@ export function realpathSafe(p: string): string {
   let head = p;
   let tail = "";
   for (;;) {
+    const world = currentWorld();
     try {
-      return realpathSync(head) + tail;
+      return world.realpath(head) + tail;
     } catch {
       const up = dirname(head);
       if (up === head) return p;
@@ -232,9 +217,10 @@ function pkgJsonAt(dir: string): Record<string, unknown> | null {
   if (cached !== undefined) return cached;
   let doc: Record<string, unknown> | null = null;
   const p = join(dir, "package.json");
-  if (existsSync(p)) {
+  if (currentWorld().exists(p)) {
+    const world = currentWorld();
     try {
-      const v: unknown = JSON.parse(readFileSync(p, "utf8"));
+      const v: unknown = JSON.parse(world.readText(p));
       doc = v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
     } catch {
       doc = null;
@@ -411,7 +397,7 @@ export interface DevResolution {
   rule: "paths" | "workspace-source";
 }
 
-const answerCache = new Map<string, DevResolution | null>();
+const answerCache = new WorldMap<string, DevResolution | null>();
 
 /** The dev-runner answer for a BARE specifier (or "#" import) from
  * `fromFile`, or null when plain Node's own resolution answers (it wins),

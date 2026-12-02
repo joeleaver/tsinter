@@ -2,7 +2,6 @@
  * builtins, and the targets Node cannot load. */
 
 import { builtinModules } from "node:module";
-import { existsSync, statSync } from "node:fs";
 import { dirname, extname, resolve } from "node:path";
 import * as ts from "../ts7/adapter.js";
 import { isNodeModulesPath, resolveBareModule, resolveProjectImport, resolveRelativeModule } from "../resolve.js";
@@ -11,6 +10,7 @@ import { isNpmStaticPackage, npmStaticActive, reportNpmStaticOffender } from "..
 import { provenanceEntryFor } from "../provenance-registry.js";
 import { isJsSourceFileName, isRelativeSpecifier, registerWorkspacePackage } from "../shared.js";
 import { erasedTypeOnlyImport, erasedTypeOnlyReexport } from "./module-forms.js";
+import { currentWorld } from "../world/source-world.js";
 
 /* ── import attributes (Node's validateAttributes) ────────────────────────
  * Node validates every static import request's attributes when it loads
@@ -69,8 +69,9 @@ export function nonModuleImportTarget7(fromFile: string, spec: string): string |
   const path = resolve(dirname(resolve(fromFile)), bare);
   const ext = extname(path);
   const isFile = (p: string): boolean => {
+    const world = currentWorld();
     try {
-      return existsSync(p) && statSync(p).isFile();
+      return world.isFile(p);
     } catch {
       return false;
     }

@@ -6,6 +6,7 @@
  * their spelling across the phase-4 flip that retired the 5.9.3 lane. */
 
 import { createRequire, isBuiltin } from "node:module";
+import { WorldMap } from "./world/world-cache.js";
 
 const require = createRequire(import.meta.url);
 
@@ -206,7 +207,7 @@ export function unsupportedModuleFeatureOf(spec: string): string {
  * this registry: real package directory → package name, filled by the
  * resolver as workspace links are discovered and reset per load. */
 
-const workspacePackageDirs = new Map<string, string>();
+const workspacePackageDirs = new WorldMap<string, string>();
 
 export function registerWorkspacePackage(name: string, realDir: string): void {
   workspacePackageDirs.set(realDir.split("\\").join("/"), name);

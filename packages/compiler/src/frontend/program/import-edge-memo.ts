@@ -1,6 +1,7 @@
 /* The import-edge memo: each file's specifiers, for one compile. */
 
 import * as ts from "../ts7/adapter.js";
+import { WorldMap } from "../world/world-cache.js";
 
 /** A file's import-edge specifiers (import/export declarations, dynamic
  * import("literal"), require("literal")), in source order, memoized by file
@@ -9,7 +10,7 @@ import * as ts from "../ts7/adapter.js";
  * program over the same files; the full-AST walk ran again every time
  * (minutes on a large project), though a file's edges are a function of its
  * text alone. */
-const importEdgeMemo = new Map<string, { text: string; specs: readonly string[] }>();
+const importEdgeMemo = new WorldMap<string, { text: string; specs: readonly string[] }>();
 
 export function importEdgeSpecs(sf: ts.SourceFile): readonly string[] {
   const hit = importEdgeMemo.get(sf.fileName);
@@ -38,8 +39,9 @@ export function importEdgeSpecs(sf: ts.SourceFile): readonly string[] {
   return specs;
 }
 
-/** Drops the import-edge memo (a compile's start: it holds every file's
- * text, so it lives one compile, not the process). */
+/** Drops the import-edge memo once a compile's loads are over: it holds
+ * every file's text. (It lives on the compile's source world, so a new
+ * compile starts without it either way.) */
 export function clearImportEdgeMemo(): void {
   importEdgeMemo.clear();
 }
