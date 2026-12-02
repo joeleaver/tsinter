@@ -28,44 +28,24 @@
  * — those packages skip the network entirely (harness fixtures ride
  * this); unlisted packages still take the live pipeline. */
 
-import { execFile } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
-import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { builtinModules } from "node:module";
-import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { promisify } from "node:util";
 import ts from "typescript5";
 import { resolveExports } from "./npm.js";
 import { resolveRelativeModule } from "./resolve.js";
 import type { ProvenancePackageSource, ProvenanceSources } from "./provenance-registry.js";
-
-const execFileAsync = promisify(execFile);
+import { currentWorld, withSourceWorld } from "./world/source-world.js";
+import { isDirectory, isFile } from "./resolve/fs-probe.js";
+import { fetchSourceTree } from "./world/provenance-cache.js";
 
 const NODE_BUILTINS = new Set(builtinModules);
 
 /** Hard cap on packages one compile will source-map (prototype guard). */
 const MAX_PACKAGES = 16;
 
-function isFile(path: string): boolean {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function isDirectory(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 function readJson(path: string): Record<string, unknown> | null {
   try {
-    return JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+    return JSON.parse(currentWorld().readText(path)) as Record<string, unknown>;
   } catch {
     return null;
   }
@@ -126,7 +106,7 @@ function bareImportsOf(roots: readonly string[]): string[] {
     seenFiles.add(file);
     let text: string;
     try {
-      text = readFileSync(file, "utf8");
+      text = currentWorld().readText(file);
     } catch {
       continue;
     }
@@ -210,43 +190,6 @@ async function fetchAttestation(name: string, version: string): Promise<Attested
   throw new Error("attestation set carries no SLSA provenance predicate");
 }
 
-/* ── source fetch (content-addressed by the attested commit) ──────────── */
-
-function cacheRoot(): string {
-  return process.env["SCRIPTC_PROVENANCE_CACHE"] ?? join(homedir(), ".cache", "scriptc", "provenance");
-}
-
-/** The cached source tree for an attested commit, fetching it once from
- * codeload (github repos only in the prototype). Returns the tree root. */
-async function fetchSourceTree(repo: string, commit: string): Promise<string> {
-  const dest = join(cacheRoot(), commit);
-  if (isDirectory(dest)) return dest;
-  const m = /github\.com\/([^/]+)\/([^/@#]+)/.exec(repo);
-  if (m === null) throw new Error(`source repository is not a github URL (${repo})`);
-  const url = `https://codeload.github.com/${m[1]}/${m[2]}/tar.gz/${commit}`;
-  const res = await fetch(url, { signal: AbortSignal.timeout(120_000) });
-  if (!res.ok) throw new Error(`source fetch failed (HTTP ${res.status} for ${url})`);
-  const bytes = Buffer.from(await res.arrayBuffer());
-  await mkdir(cacheRoot(), { recursive: true });
-  const tmp = await mkdtemp(join(tmpdir(), "scriptc-provenance-"));
-  try {
-    const tarball = join(tmp, "src.tgz");
-    await writeFile(tarball, bytes);
-    const extractDir = join(tmp, "tree");
-    await mkdir(extractDir);
-    await execFileAsync("tar", ["-xzf", tarball, "-C", extractDir, "--strip-components=1"]);
-    try {
-      await rename(extractDir, dest);
-    } catch {
-      // A parallel compile won the rename — its tree is the same content.
-      if (!isDirectory(dest)) throw new Error("source cache rename failed");
-    }
-  } finally {
-    await rm(tmp, { recursive: true, force: true });
-  }
-  return dest;
-}
-
 /* ── package dir + source-entry mapping ────────────────────────────────── */
 
 /** The directory inside `tree` whose package.json names `name`: the root,
@@ -275,7 +218,7 @@ function locatePackageDir(tree: string, name: string): string | null {
     if (depth >= 3) continue;
     let entries: string[];
     try {
-      entries = ts.sys.getDirectories(dir);
+      entries = currentWorld().subdirectories(dir);
     } catch {
       continue;
     }
@@ -366,8 +309,13 @@ function readManifest(): Map<string, ManifestEntry> {
 /** Resolves provenance sources for everything the entry's module graph
  * imports (one transitive round per newly-mapped tree: source imports of
  * OTHER packages try the pipeline too). Never throws for a package
- * failure — those become notes and the package keeps its island path. */
-export async function resolveProvenanceSources(entryPath: string): Promise<ProvenanceSources> {
+ * failure — those become notes and the package keeps its island path.
+ * It runs before the compile, in a source world of its own. */
+export function resolveProvenanceSources(entryPath: string): Promise<ProvenanceSources> {
+  return withSourceWorld(() => resolveProvenanceSourcesInWorld(entryPath));
+}
+
+async function resolveProvenanceSourcesInWorld(entryPath: string): Promise<ProvenanceSources> {
   const entry = resolve(entryPath);
   const manifest = readManifest();
   const packages: ProvenancePackageSource[] = [];

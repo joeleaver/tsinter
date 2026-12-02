@@ -21,7 +21,8 @@
  * workspace registries. */
 
 import { dirname, resolve } from "node:path";
-import { existsSync, statSync } from "node:fs";
+import { currentWorld } from "./world/source-world.js";
+import { WorldMap } from "./world/world-cache.js";
 
 /** The adopted knobs, raw (`strict` and its family unresolved), plus the
  * package's type surface under SURFACE_LIB / SURFACE_TYPES (sorted arrays;
@@ -114,7 +115,7 @@ export function typeShapingDiffers(a: AdoptedOptions, b: AdoptedOptions): boolea
 /* ── per-load state ───────────────────────────────────────────────────── */
 
 let adoptedOf: (configFile: string) => AdoptedOptions = () => ({});
-const nearestCache = new Map<string, string | null>();
+const nearestCache = new WorldMap<string, string | null>();
 
 /** Installs this load's tsconfig reader (the host's parser plus the
  * ADOPTED subset); clears every cache. */
@@ -141,7 +142,7 @@ function nearestFrom(dir: string): string | null {
   if (cached !== undefined) return cached;
   const candidate = resolve(dir, "tsconfig.json");
   let answer: string | null;
-  if (existsSync(candidate) && statSync(candidate).isFile()) answer = candidate;
+  if (currentWorld().isFile(candidate)) answer = candidate;
   else {
     const up = dirname(dir);
     answer = up === dir ? null : nearestFrom(up);

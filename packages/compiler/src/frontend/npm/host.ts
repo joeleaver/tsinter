@@ -1,7 +1,7 @@
-/* The npm runtime graph's view of the file system. */
+/* The npm runtime graph's view of the file system: the compile's source
+ * world (world/source-world.ts). */
 
-import { readFileSync, realpathSync } from "node:fs";
-import ts from "typescript5";
+import { currentWorld } from "../world/source-world.js";
 
 export interface Host {
   readFile: (path: string) => string | null;
@@ -14,18 +14,12 @@ export interface Host {
 export const realHost: Host = {
   readFile: (path) => {
     try {
-      return readFileSync(path, "utf8");
+      return currentWorld().readText(path);
     } catch {
       return null;
     }
   },
-  isFile: (path) => ts.sys.fileExists(path),
-  isDirectory: (path) => ts.sys.directoryExists(path),
-  realpath: (path) => {
-    try {
-      return realpathSync(path);
-    } catch {
-      return path;
-    }
-  },
+  isFile: (path) => currentWorld().isFile(path),
+  isDirectory: (path) => currentWorld().isDirectory(path),
+  realpath: (path) => currentWorld().realpathOr(path),
 };

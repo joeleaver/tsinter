@@ -8913,7 +8913,7 @@ test("increment 21 stage B gate 3: the frontend fixture pin — enginePatternSpe
       ].join("\n"),
     );
     // The wasm lane only writes the IR file on a SUCCESSFUL wasm build
-    // (index.ts's own `emitIr` gate sits after `emitWasmModule` succeeds);
+    // (driver/compile.ts's own `emitIr` gate sits after `emitWasmModule` succeeds);
     // this pattern's rest clause refuses on wasm today (fnEval:objectRest,
     // gate 3's own scoped-out surface), so the pin uses the DEFAULT
     // backend (native, LLVM-or-C fallback) instead — the FRONTEND lowering

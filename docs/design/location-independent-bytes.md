@@ -192,6 +192,16 @@ edits; `L.sitePath`, `L.documentPath`; the old wasm-differential change (§6.2 r
 ## 8. Units and what users see
 - **U1, the world, no behavior change.** Move ~13 frontend files' fs use and the caches behind it, with names equal to real
   paths. Gate: every corpus module byte-equal to main, plus the two-projects row. ~600–900 lines, mostly moved.
+  *Built 2026-12-02:* `frontend/world/` (`source-world.ts`: the world, entered per compile through
+  AsyncLocalStorage by `driver/frontend.ts`, whose Frontend re-enters it for the lowering; `world-cache.ts`:
+  `WorldMap`/`WorldSet`; `provenance-cache.ts`: the fetched-tree cache). Every frontend node:fs use moved
+  there, and the §6.4 lint ban on node:fs outside `world/` landed with it (the `process.cwd()` part stays
+  U2's). Moved caches: dev-resolve's four, package-options, npm-static's three file-keyed ones, resolve's
+  package.json and workspace members, the import-edge memo, dev-graph's uses, shared.ts's workspace dirs.
+  Left for later: tsgo still reads files itself where our callbacks answer `undefined` (U2 answers them
+  from the world when names stop being real paths); `provenance-registry` stays process state set by the
+  CLI (U3, with `/@source`); npm-static's per-load decision state (opt-ins, offenders, views) stays
+  module state, reset per load. Location still changes bytes after U1, as designed.
 - **U2, canonical names.** `/@app`, `/@tsinter`, `/@lib`; the root rule; `hostPath`, `display`, boundary diagnostics;
   tripwire, census compare, lint. ~500–700 lines + ~400 of tests.
 - **U3, outside the root.** `/@pkg`, `/@link`, `/@source`, the profile's `root`, unnameable files. ~300 + tests. Until U3 a

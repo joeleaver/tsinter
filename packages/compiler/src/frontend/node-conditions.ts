@@ -15,8 +15,8 @@
  * Node's own answers, so a resolver that matches "import" for import
  * syntax and "require" for require syntax lands on Node's file. */
 
-import { readFileSync } from "node:fs";
 import { dirname, join, resolve as resolvePath } from "node:path";
+import { currentWorld } from "./world/source-world.js";
 
 /** Node v24's default condition sets (no --conditions flags): "node",
  * the syntax condition, "module-sync" (require(esm) is unflagged),
@@ -117,7 +117,7 @@ export function nodePackageTypeOf(file: string): "module" | "commonjs" | "invali
     if (dir.endsWith("/node_modules") || dir.endsWith("\\node_modules")) return null;
     let text: string | null = null;
     try {
-      text = readFileSync(join(dir, "package.json"), "utf8");
+      text = currentWorld().readText(join(dir, "package.json"));
     } catch {
       text = null;
     }
@@ -143,7 +143,7 @@ export function nodePackageTypeOf(file: string): "module" | "commonjs" | "invali
 function nodeSyntaxDetectsCjs(file: string): boolean {
   let src: string;
   try {
-    src = readFileSync(file, "utf8");
+    src = currentWorld().readText(file);
   } catch {
     return false;
   }
@@ -264,7 +264,7 @@ export function reduceConditionTargets(pkg: Record<string, unknown>, opts: Reduc
     ) {
       let source: string | null = null;
       try {
-        source = readFileSync(resolvePath(dir, imp), "utf8");
+        source = currentWorld().readText(resolvePath(dir, imp));
       } catch {
         source = null;
       }

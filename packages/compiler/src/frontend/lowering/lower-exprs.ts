@@ -13,7 +13,6 @@ import type { ScrDiagnostic } from "../../diagnostics/diagnostic.js";
 import { builtinBoxOperand, isDynClassDecl, isGlobalBox, lowerBuiltinBox, lowerBuiltinBoxCall, lowerDynClass, lowerCodegenSite, lowerHasOwnPropertyCall, lowerEs5Ref, lowerObjModelDelete, lowerObjModelInstanceof, lowerObjModelNew, lowerObjectPrototypeRead, guardDynKeyLoc, symbolKeyOf } from "./lower-objmodel.js";
 import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
-import { realpathSync } from "node:fs";
 
 import type { Lowerer } from "./lowerer.js";
 import { orderNoteKeyedWrite, orderNoteLiteral, orderNoteSpread, orderNoteWrite, orderedPresence, orderedShape, forgetSpreadSnapshots, spreadSnapshotEntry, spreadSnapshots, type SpreadPart } from "./record-order.js";
@@ -54,6 +53,7 @@ import { lowerStreamProperty, lowerStreamStateProperty, streamSidesOf } from "./
 import { dtsAwaitedResult } from "./lower-dts.js";
 import { fenceNodeClassKeyWalk } from "./node-class-fence.js";
 import { isTypedErrorNode, typedErrorAsDyn } from "./typed-error-dyn.js";
+import { currentWorld } from "../world/source-world.js";
 
 /** An assignable `obj.field` target — a class field, a record field, or a
  * class ACCESSOR property (reads become getter calls, writes setter calls;
@@ -15182,7 +15182,7 @@ function arraySpreadSpelling(e: ts.Expression): string {
  * names the module; the path as given when it cannot be resolved. */
 function realSourcePath(file: string): string {
   try {
-    return realpathSync(file);
+    return currentWorld().realpath(file);
   } catch {
     return file;
   }

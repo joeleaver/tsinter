@@ -1,10 +1,10 @@
 /* The files a bundle's require() calls load, and the facts the rewrite reads
  * from them. */
 
-import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { cjsLexedExportsOf, cjsLexerVisibleNames } from "../cjs-lexer.js";
 import { resolveExports } from "../npm.js";
+import { currentWorld } from "../world/source-world.js";
 
 /** Node's file-first CJS probes over an ABSOLUTE base (the dist-tree
  * subset: exact, .js/.cjs, /index.js, package.json "main" for
@@ -13,25 +13,25 @@ function resolveCjsBase(base: string): string | null {
   const candidates = [base, `${base}.js`, `${base}.cjs`];
   for (const c of candidates) {
     try {
-      if (existsSync(c) && statSync(c).isFile() && /\.(js|cjs)$/.test(c)) return c;
+      if (currentWorld().isFile(c) && /\.(js|cjs)$/.test(c)) return c;
     } catch {
       /* keep probing */
     }
   }
   try {
-    if (existsSync(base) && statSync(base).isDirectory()) {
+    if (currentWorld().isDirectory(base)) {
       const pkgPath = resolvePath(base, "package.json");
-      if (existsSync(pkgPath)) {
-        const main = (JSON.parse(readFileSync(pkgPath, "utf8")) as { main?: unknown }).main;
+      if (currentWorld().exists(pkgPath)) {
+        const main = (JSON.parse(currentWorld().readText(pkgPath)) as { main?: unknown }).main;
         if (typeof main === "string") {
           const m = resolvePath(base, main);
           for (const c of [m, `${m}.js`, `${m}.cjs`, resolvePath(m, "index.js")]) {
-            if (existsSync(c) && statSync(c).isFile() && /\.(js|cjs)$/.test(c)) return c;
+            if (currentWorld().isFile(c) && /\.(js|cjs)$/.test(c)) return c;
           }
         }
       }
       const idx = resolvePath(base, "index.js");
-      if (existsSync(idx)) return idx;
+      if (currentWorld().exists(idx)) return idx;
     }
   } catch {
     /* unresolved */
@@ -60,12 +60,12 @@ function resolveBareRequireCjs(fromFile: string, spec: string): string | null {
   for (let dir = dirname(fromFile); ; ) {
     const pkgDir = join(dir, "node_modules", name);
     try {
-      if (existsSync(pkgDir) && statSync(pkgDir).isDirectory()) {
+      if (currentWorld().isDirectory(pkgDir)) {
         const pkgPath = join(pkgDir, "package.json");
         let exports: unknown;
         try {
-          exports = existsSync(pkgPath)
-            ? (JSON.parse(readFileSync(pkgPath, "utf8")) as { exports?: unknown }).exports
+          exports = currentWorld().exists(pkgPath)
+            ? (JSON.parse(currentWorld().readText(pkgPath)) as { exports?: unknown }).exports
             : undefined;
         } catch {
           return null;
@@ -108,9 +108,9 @@ export function requireTargetEsModuleStamped(fromFile: string, spec: string, dep
     // the nearest package.json "type" decides the .js format
     for (let dir = dirname(file); ; ) {
       const pkgPath = join(dir, "package.json");
-      if (existsSync(pkgPath)) {
+      if (currentWorld().exists(pkgPath)) {
         try {
-          if ((JSON.parse(readFileSync(pkgPath, "utf8")) as { type?: unknown }).type === "module") return true;
+          if ((JSON.parse(currentWorld().readText(pkgPath)) as { type?: unknown }).type === "module") return true;
         } catch {
           /* unreadable — treat as CJS */
         }
@@ -123,7 +123,7 @@ export function requireTargetEsModuleStamped(fromFile: string, spec: string, dep
   }
   let src: string;
   try {
-    src = readFileSync(file, "utf8");
+    src = currentWorld().readText(file);
   } catch {
     return false;
   }
@@ -145,7 +145,7 @@ export function starTargetNames(file: string): Set<string> {
   try {
     return cjsLexerVisibleNames(
       file,
-      (f) => readFileSync(f, "utf8"),
+      (f) => currentWorld().readText(f),
       (from, spec) => resolveRelativeCjs(from, spec),
     );
   } catch {

@@ -453,7 +453,7 @@ export interface LowerOptions {
    * builds deliberately gave up. */
   coverage?: boolean;
   /** The platform the build TARGETS ("win32" under a windows cross triple,
-   * the host platform otherwise — see buildTargetPlatform in index.ts).
+   * the host platform otherwise — see buildTargetPlatform in driver/target-platform.ts).
    * The whole program compiles for one platform, so the platform-keyed
    * surfaces are compile-time constants: on win32 the bare path module
    * binds path.win32 (Node on Windows IS path.win32) and path.sep /
