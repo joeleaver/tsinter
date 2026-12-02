@@ -7,8 +7,9 @@ import * as ts from "../ts7/adapter.js";
 import type { Calls } from "./calls.js";
 import { isUsing, skipOuter } from "./context.js";
 import { ALL, type Effect, emptyEffect, TO_PRIMITIVE } from "./effect.js";
-import { isAssignmentOperator, isUpdate, type ProgramIndex, propertyNameText } from "./program.js";
+import type { ProgramIndex } from "./program.js";
 import { literalKey, variableOf } from "./refs.js";
+import { isAssignmentOperator, isLogicalAssignment, isUpdate, propertyNameText } from "./syntax.js";
 
 const K = ts.SyntaxKind;
 
@@ -327,10 +328,6 @@ function assignedOf(el: ts.Expression): ts.Expression {
   const t = skipOuter(el);
   if (ts.isBinaryExpression(t) && t.operatorToken.kind === K.EqualsToken) return t.left;
   return el;
-}
-
-function isLogicalAssignment(op: ts.SyntaxKind): boolean {
-  return op === K.AmpersandAmpersandEqualsToken || op === K.BarBarEqualsToken || op === K.QuestionQuestionEqualsToken;
 }
 
 /** A member access that is only written (`o.s = v`, `delete o.s`, a

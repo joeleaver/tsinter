@@ -6,7 +6,7 @@ import * as ts from "../ts7/adapter.js";
 import { skipOuter } from "./context.js";
 import { TO_PRIMITIVE } from "./effect.js";
 import { Flow, GiveUp } from "./flow.js";
-import { isAssignmentOperator, isUpdate } from "./program.js";
+import { isAssignmentOperator, isUpdate } from "./syntax.js";
 
 const K = ts.SyntaxKind;
 /** Deeper than this, the unit is given up (the walk is recursive). */

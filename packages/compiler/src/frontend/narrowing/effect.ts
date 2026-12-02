@@ -7,9 +7,12 @@ import type { Unit } from "./units.js";
 export type Target =
   /** One function, constructor or class evaluation. */
   | { readonly kind: "unit"; readonly unit: Unit }
-  /** Every function that may be stored under this property name: methods,
-   * object-literal and class-field functions named so, and any function
-   * value when the program stores one under a name it does not spell. */
+  /** Every function of the program that may be stored under this property
+   * name: methods and functions stored under it (program.ts), computed-name
+   * methods, and any escaped function where a store the analysis cannot
+   * follow may have put one there (a loose name, a key the program does not
+   * spell, an array element). The library's functions under the name are
+   * separate targets (calls.ts). */
   | { readonly kind: "method"; readonly name: string }
   /** Every method, under any name (a computed or dynamic key). */
   | { readonly kind: "anyMethod" }

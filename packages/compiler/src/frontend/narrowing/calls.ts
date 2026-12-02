@@ -2,101 +2,25 @@
  * symbol, a method by name, any escaped function through a value, and the
  * library's code, which runs the program's code only through what it is
  * given. The library is described by a table of what its functions do with
- * their arguments; anything not in it may call back everything. */
+ * their arguments (library.ts); anything not in it may call back
+ * everything.
+ *
+ * A member call `o.m()` runs whatever function stands behind m in the
+ * object o is at run time. Static types are trusted (a lying cast is a
+ * run-time fence), but they are structural: a value of type M is any object
+ * with M's members, the program's or the library's. So, for each part of
+ * o's type: a primitive's m is its wrapper's method; an object's m is any
+ * function the program stored under the name m (the `method` target:
+ * program.ts records those stores, and the names a store it cannot follow
+ * may have filled), or any library function under m on a library object
+ * that may be a value of that part (library-types.ts). An `any` receiver,
+ * or a key the program does not spell, may run anything. */
 import * as ts from "../ts7/adapter.js";
 import { type Cx, isClassLike, skipOuter } from "./context.js";
 import { ALL, ESCAPED, type Effect, TO_PRIMITIVE } from "./effect.js";
 import type { ProgramIndex } from "./program.js";
+import { type Behavior, construction, namespaceFunction, primitiveMethod, SAFE_ITERABLES, staticFunction } from "./library.js";
 import { memberName } from "./refs.js";
-
-/** What a library function does beyond returning a value:
- * - `convert`: converts non-primitive arguments (ToPrimitive);
- * - `cb`: calls its function arguments now;
- * - `iterate`: iterates its first argument;
- * - `elements`: writes the receiver array's elements or `length`;
- * - `size`: changes the receiver collection's `size`;
- * - `lastIndex`: writes a RegExp's `lastIndex`;
- * - `getters`: reads every property of its object arguments;
- * - `members`: writes members of any name of its first argument;
- * - `toJSON`: calls `toJSON` methods;
- * - `then`: reads `then` of its argument;
- * - `cause`: reads `cause` of its second argument;
- * - `escape`: calls the receiver function through a value;
- * - `all`: anything. */
-type Behavior =
-  | "convert" | "cb" | "iterate" | "elements" | "size" | "lastIndex" | "getters" | "members" | "toJSON" | "then"
-  | "cause" | "escape" | "all";
-
-const T: Behavior[] = ["convert"];
-const NONE: Behavior[] = [];
-const CB: Behavior[] = ["cb"];
-
-/** Methods of arrays, by name. */
-const ARRAY: Record<string, Behavior[]> = {
-  at: NONE, entries: NONE, flat: NONE, includes: NONE, indexOf: NONE, keys: NONE, lastIndexOf: NONE,
-  slice: NONE, toReversed: NONE, toSpliced: NONE, values: NONE, with: NONE,
-  every: CB, filter: CB, find: CB, findIndex: CB, findLast: CB, findLastIndex: CB,
-  flatMap: CB, forEach: CB, map: CB, reduce: CB, reduceRight: CB, some: CB,
-  join: T, toString: T, toSorted: ["cb", "convert"],
-  concat: ["getters"],
-  copyWithin: ["elements"], fill: ["elements"], pop: ["elements"], push: ["elements"], reverse: ["elements"],
-  shift: ["elements"], splice: ["elements"], unshift: ["elements"], sort: ["elements", "cb", "convert"],
-};
-const MAP: Record<string, Behavior[]> = {
-  get: NONE, has: NONE, keys: NONE, values: NONE, entries: NONE, forEach: CB,
-  set: ["size"], delete: ["size"], clear: ["size"], add: ["size"],
-};
-const REGEXP: Record<string, Behavior[]> = { test: ["lastIndex", "convert"], exec: ["lastIndex", "convert"], toString: NONE };
-const STRING: Record<string, Behavior[]> = {
-  replace: ["cb", "lastIndex", "convert"], replaceAll: ["cb", "lastIndex", "convert"], match: ["lastIndex", "convert"],
-  matchAll: ["lastIndex", "convert"], search: ["lastIndex", "convert"], split: ["lastIndex", "convert"],
-};
-const FUNCTION: Record<string, Behavior[]> = { call: ["escape"], apply: ["escape"], bind: NONE, toString: NONE };
-
-/** Functions of the library's namespace objects and free functions, by
- * `Owner.name` (free functions by name alone). */
-const STATIC: Record<string, Behavior[]> = {
-  "Array.isArray": NONE, "Array.of": NONE, "Array.from": ["iterate", "cb"],
-  "Object.keys": NONE, "Object.getOwnPropertyNames": NONE, "Object.freeze": NONE, "Object.isFrozen": NONE,
-  "Object.seal": NONE, "Object.isSealed": NONE, "Object.preventExtensions": NONE, "Object.is": NONE,
-  "Object.create": NONE, "Object.getPrototypeOf": NONE, "Object.hasOwn": ["convert"],
-  "Object.values": ["getters"], "Object.entries": ["getters"], "Object.fromEntries": ["iterate"],
-  "Object.assign": ["getters", "members"], "Object.setPrototypeOf": ["members"],
-  "JSON.parse": ["convert", "cb"], "JSON.stringify": ["getters", "toJSON", "convert", "cb"],
-  "Promise.resolve": ["then"], "Promise.reject": NONE,
-  "Number.isInteger": NONE, "Number.isFinite": NONE, "Number.isNaN": NONE, "Number.isSafeInteger": NONE,
-  "Number.parseFloat": T, "Number.parseInt": T, "String.fromCharCode": T, "String.fromCodePoint": T, "String.raw": T,
-  "Symbol.for": T, "Symbol.keyFor": NONE, "Date.now": NONE, "Date.UTC": T, "Date.parse": T,
-  "BigInt.asIntN": T, "BigInt.asUintN": T,
-  "performance.now": NONE, "process.exit": T, "process.hrtime": NONE, "process.cwd": NONE, "process.uptime": NONE,
-  "process.memoryUsage": NONE,
-  "process.stdout.write": T, "process.stderr.write": T,
-  parseInt: T, parseFloat: T, isNaN: T, isFinite: T, Number: T, String: T, Boolean: NONE, BigInt: T, Symbol: T,
-  encodeURIComponent: T, decodeURIComponent: T, encodeURI: T, decodeURI: T, escape: T, unescape: T,
-  atob: T, btoa: T, structuredClone: ["getters"], fetch: T,
-};
-/** Every function of these namespaces converts its arguments and nothing more. */
-const CONVERTING_NAMESPACES = new Set(["Math", "console"]);
-
-/** Library classes `new` may construct, by what the constructor does. */
-const NEW: Record<string, Behavior[]> = {
-  Map: ["iterate"], Set: ["iterate"], WeakMap: ["iterate"], WeakSet: ["iterate"], Array: NONE, Object: NONE,
-  Date: T, RegExp: T, URL: T, URLSearchParams: T, Promise: CB, WeakRef: NONE, ArrayBuffer: T, DataView: NONE,
-  Error: ["convert", "cause"], TypeError: ["convert", "cause"], RangeError: ["convert", "cause"],
-  SyntaxError: ["convert", "cause"], ReferenceError: ["convert", "cause"], EvalError: ["convert", "cause"],
-  URIError: ["convert", "cause"], AggregateError: ["iterate", "convert", "cause"],
-  TextEncoder: NONE, TextDecoder: T, AbortController: NONE,
-  Int8Array: ["iterate"], Uint8Array: ["iterate"], Uint8ClampedArray: ["iterate"], Int16Array: ["iterate"],
-  Uint16Array: ["iterate"], Int32Array: ["iterate"], Uint32Array: ["iterate"], Float32Array: ["iterate"],
-  Float64Array: ["iterate"], BigInt64Array: ["iterate"], BigUint64Array: ["iterate"],
-};
-
-/** Library classes whose iteration runs only the library's code. */
-const SAFE_ITERABLES = new Set([
-  "Map", "Set", "ReadonlyMap", "ReadonlySet", "MapIterator", "SetIterator", "ArrayIterator", "StringIterator",
-  "RegExpStringIterator", "Int8Array", "Uint8Array", "Uint8ClampedArray", "Int16Array", "Uint16Array", "Int32Array",
-  "Uint32Array", "Float32Array", "Float64Array", "BigInt64Array", "BigUint64Array", "String",
-]);
 
 export class Calls {
   constructor(private readonly ix: ProgramIndex) {}
@@ -145,7 +69,7 @@ export class Calls {
     if (ts.isIdentifier(callee)) {
       const s = this.cx.symbolAt(callee);
       if (s !== undefined && this.cx.isLibrary(s)) {
-        this.library(STATIC[s.name], null, args, e);
+        this.library(staticFunction(s.name), null, args, e);
         return;
       }
       this.callValue(callee, e);
@@ -206,7 +130,7 @@ export class Calls {
     const c = skipOuter(classExpr);
     const s = ts.isIdentifier(c) ? this.cx.symbolAt(c) : ts.isPropertyAccessExpression(c) ? this.cx.symbolAt(c.name) : undefined;
     if (s !== undefined && this.cx.isLibrary(s)) {
-      this.library(NEW[s.name], null, args, e);
+      this.library(construction(s.name), null, args, e);
       return;
     }
     const cls = s === undefined ? undefined : this.classOf(s);
@@ -241,77 +165,81 @@ export class Calls {
     return undefined;
   }
 
-  /** `o.m(…)`: the program's methods named m, the library's method, or both. */
+  /** `o.m(…)`: what may stand behind m on o (see the file's comment). */
   private methodCall(callee: ts.PropertyAccessExpression | ts.ElementAccessExpression, args: ts.Expression[], e: Effect): void {
+    const cx = this.cx;
     const name = memberName(callee);
-    const recvType = this.cx.checker.getTypeAtLocation(callee.expression);
-    const s = ts.isPropertyAccessExpression(callee)
-      ? this.cx.symbolAt(callee.name)
-      : name === null
-        ? undefined
-        : this.cx.checker.getPropertyOfType(recvType, name);
-    if (this.cx.dynamicType(recvType)) {
+    const recv = skipOuter(callee.expression);
+    const recvType = cx.checker.getTypeAtLocation(callee.expression);
+    if (cx.dynamicType(recvType)) {
       e.targets.push(ALL);
       return;
     }
     // A namespace import's function: the function itself.
-    if (ts.isPropertyAccessExpression(callee) && s !== undefined && ts.isIdentifier(callee.expression)) {
-      const owner = this.cx.symbolAt(callee.expression);
-      if (owner !== undefined && (owner.flags & ts.SymbolFlags.ValueModule) !== 0 && !this.cx.isLibrary(owner)) {
+    if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(recv)) {
+      const owner = cx.symbolAt(recv);
+      if (owner !== undefined && (owner.flags & ts.SymbolFlags.ValueModule) !== 0 && !cx.isLibrary(owner)) {
         this.callValue(callee, e);
         return;
       }
     }
-    const decls = s === undefined ? [] : this.cx.declarations(s);
-    const lib = decls.some((d) => d.getSourceFile().isDeclarationFile);
-    const user = decls.length === 0 || decls.some((d) => !d.getSourceFile().isDeclarationFile);
-    if (user) {
-      e.targets.push(name === null ? { kind: "anyMethod" } : { kind: "method", name });
-      // The program's functions stored under this name are its methods of
-      // that name, plus any escaped one when a store the analysis could not
-      // follow put a function there (looseNames: a field's or parameter
-      // property's value, `o.m = f`). A member that is not a method
-      // declaration — an interface's member, an array or tuple element, an
-      // index signature — may also hold a function stored through a path
-      // that spells no name (`[w]`, `o[k] = w`, a library copy): any
-      // escaped function.
-      if (decls.length === 0 || !decls.every((d) => ts.isMethodDeclaration(d))) e.targets.push(ESCAPED);
-    }
-    if (!lib) return;
-    if (name === null) {
-      e.targets.push(ALL);
-      return;
-    }
-    this.library(this.libraryMethod(callee, recvType, name), callee.expression, args, e);
-  }
-
-  /** The table entry for a library method: by its receiver's library
-   * class, or `Owner.name` for a namespace object's function. */
-  private libraryMethod(callee: ts.PropertyAccessExpression | ts.ElementAccessExpression, recv: ts.Type, name: string): Behavior[] | undefined {
-    const owner = ownerPath(skipOuter(callee.expression));
-    if (owner !== null) {
-      const rootSym = this.cx.symbolAt(rootOf(skipOuter(callee.expression)));
-      if (rootSym !== undefined && this.cx.isLibrary(rootSym)) {
-        if (CONVERTING_NAMESPACES.has(owner)) return owner === "console" ? ["convert", "getters"] : T;
-        const entry = STATIC[`${owner}.${name}`];
-        if (entry !== undefined) return entry;
+    // One of the library's own objects, by the path the program spells
+    // (`Math.max`, `process.stdout.write`): the program never writes them.
+    const path = this.libraryPath(recv);
+    if (path !== null && name !== null) {
+      const entry = namespaceFunction(path, name);
+      if (entry !== undefined) {
+        this.library(entry, callee.expression, args, e);
+        return;
       }
     }
-    if (this.cx.primitiveType(recv)) {
-      if ((recv.flags & (ts.TypeFlags.StringLike)) !== 0) return STRING[name] ?? T;
-      return T;
+    const parts = recvType.isUnionType() ? recvType.getTypes() : [recvType];
+    if (name === null) {
+      // Any function stored under any name; any library function, unless
+      // the receiver is an array, a tuple or a string and the key a number
+      // (an element: a value the program stored) or a symbol (the library's
+      // native iterator; a program subclass's override is a method).
+      e.targets.push({ kind: "anyMethod" });
+      const key = cx.checker.getTypeAtLocation((callee as ts.ElementAccessExpression).argumentExpression);
+      const keyKinds = ts.TypeFlags.NumberLike | ts.TypeFlags.ESSymbolLike;
+      const native = (key.flags & keyKinds) !== 0 && parts.every((p) => this.indexedValue(p));
+      if (!native) e.targets.push(ALL);
+      return;
     }
-    if (this.ix.builtinSubclass) return undefined;
-    const cls = this.cx.libraryClassName(recv);
-    if (cls === "Array" || cls === "ReadonlyArray") return ARRAY[name];
-    if (cls === "Map" || cls === "Set" || cls === "WeakMap" || cls === "WeakSet" || cls === "ReadonlyMap" || cls === "ReadonlySet") return MAP[name];
-    if (cls === "RegExp") return REGEXP[name];
-    if (cls === "Date") return T;
-    if (cls === "Promise") return name === "then" || name === "catch" || name === "finally" ? NONE : undefined;
-    if (cls === "Function" || cls === "CallableFunction" || cls === "NewableFunction" || this.cx.checker.getCallSignatures(recv).length > 0) {
-      return FUNCTION[name];
+    const behaviors = new Set<Behavior[] | undefined>();
+    let objects = false;
+    let escaped = false;
+    for (const p of parts) {
+      if ((p.flags & NULLISH) !== 0) continue;
+      if (cx.primitiveType(p)) {
+        behaviors.add(primitiveMethod((p.flags & ts.TypeFlags.StringLike) !== 0, name));
+        continue;
+      }
+      objects = true;
+      const answer = this.ix.library.member(name, p);
+      for (const b of answer.behaviors) behaviors.add(b);
+      escaped ||= answer.escaped;
     }
-    return undefined;
+    if (objects) e.targets.push({ kind: "method", name });
+    if (escaped) e.targets.push(ESCAPED);
+    for (const b of behaviors) this.library(b, callee.expression, args, e);
+  }
+
+  /** An array, a tuple or a string: indexed by number, its elements are
+   * values (the `method` target of an index name reaches them). */
+  private indexedValue(t: ts.Type): boolean {
+    if ((t.flags & NULLISH) !== 0) return true;
+    if ((t.flags & ts.TypeFlags.StringLike) !== 0) return true;
+    return this.cx.checker.isArrayType(t) || this.cx.checker.isTupleType(t);
+  }
+
+  /** `Math`, `process.stdout`: the dotted path of a receiver that is one of
+   * the library's own objects, reached through the library's names. */
+  private libraryPath(e: ts.Node): string | null {
+    const path = ownerPath(e);
+    if (path === null) return null;
+    const root = this.cx.symbolAt(rootOf(e));
+    return root !== undefined && this.cx.isLibrary(root) && (root.flags & (ts.SymbolFlags.Variable | ts.SymbolFlags.ValueModule)) !== 0 ? path : null;
   }
 
   /** Apply a library function's behavior; undefined (not in the table,
@@ -387,6 +315,8 @@ function ownerPath(e: ts.Node): string | null {
   }
   return null;
 }
+
+const NULLISH = ts.TypeFlags.Null | ts.TypeFlags.Undefined | ts.TypeFlags.Void | ts.TypeFlags.Never;
 
 function rootOf(e: ts.Node): ts.Node {
   while (ts.isPropertyAccessExpression(e)) e = skipOuter(e.expression);

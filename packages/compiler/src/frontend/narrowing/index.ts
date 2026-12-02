@@ -41,7 +41,7 @@ export function analyzeNarrowing(checker: ts.TypeChecker, files: readonly ts.Sou
   const code = files.filter((f) => !f.isDeclarationFile);
   const cx = new Cx(checker, code);
   const units = new Units(code);
-  const ix = new ProgramIndex(cx, units);
+  const ix = new ProgramIndex(cx, units, files.filter((f) => f.isDeclarationFile));
   if (ix.giveUp !== null) return stale(ix.giveUp);
   const calls = new Calls(ix);
   const local = new Local(ix, calls);

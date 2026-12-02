@@ -2,12 +2,43 @@
  * §5.1 "Calls" and "Implicit calls"): the functions stored under each
  * property name, the accessors by name, which function values escape, and
  * the constructs that make the analysis give up on the whole program
- * (`with`, `eval`, `Function`, `Proxy`, accessors defined by reflection,
- * writes to the library's own objects). One preorder sweep of every file. */
+ * (`with`, `eval`, `Function`, `Proxy`, `Reflect`, accessors defined by
+ * reflection, writes to the library's own objects). One preorder sweep of
+ * every file.
+ *
+ * Stores by name. A member call `o.m()` runs whatever function is stored
+ * under m in some object (calls.ts). The program puts a function there in
+ * one of these ways, and each is recorded here:
+ * - a function written in place under the name (a method, `m: () => …`,
+ *   `m = function …` in a field, `o.m = () => …`), or a function the name
+ *   `m` always holds (`{ m }`, `o.m ??= w`, `export { w as m }`): `methods`;
+ * - any other value that may be a function, stored under a name it spells
+ *   (`o.m = f`, a field, a parameter property, `for (o.m of fs)`, a getter
+ *   named m returning a function, a `var` or export holding a function):
+ *   the name is loose — any escaped function may be there. A store whose
+ *   value the sweep does not see (destructuring, `for…of`) is judged by the
+ *   type of the member written;
+ * - under a key the program does not spell (`o[k] = f`, `{ [k]: f }`,
+ *   `Object.fromEntries`, a JSON reviver): every name is loose
+ *   (`dynamicFunctionStores`); array elements always are (calls.ts);
+ * - by the language: a script's globals, a module's exports (exposure.ts);
+ * - by the library: its own objects' functions, and those the program
+ *   copies into its objects (spread, `Object.assign`, a prototype, a base
+ *   class: `LibraryTypes.force`); library-types.ts.
+ * Whatever reaches a store as a value escaped where it was read (an
+ * identifier used as a value, a method read as a value), or is a library
+ * function (`libraryFunctionValues`). Reflection that could store under a
+ * name unseen (`Reflect`, `defineProperty` with accessors) gives up. */
 import * as ts from "../ts7/adapter.js";
-import { type Cx, isAwaitUsing, isClassLike, isCodeFunction, scopeOf, skipOuter } from "./context.js";
-import { nameOf } from "./local.js";
+import { type Cx, isClassLike, isCodeFunction, scopeOf, skipOuter } from "./context.js";
+import { exposeModuleExports, exposeScriptGlobals } from "./exposure.js";
+import { LibraryTypes } from "./library-types.js";
+import { LibraryUses, MODULE_OBJECTS } from "./library-uses.js";
 import { literalKey, refOf, variableOf } from "./refs.js";
+import {
+  climb, hasTopLevelAwait, isAmbient, isAssignmentOperator, isCalleePosition, isDeclarationName, isLogicalAssignment,
+  isPropertyName, isReceiver, isUpdate, isValueUse, propertyNameText,
+} from "./syntax.js";
 import type { Unit, Units } from "./units.js";
 
 /** Library classes whose subclassing changes what the library's own array
@@ -20,17 +51,14 @@ const SPECIES_CLASSES = new Set([
 
 /** Library globals whose use hides code or accessors from the analysis. */
 const GIVE_UP_GLOBALS = new Set(["eval", "Function", "Proxy", "Reflect"]);
-/** Library functions that define accessors, or read a property's accessor
- * function out of its object. */
-const REFLECTIVE = new Set([
-  "defineProperty", "defineProperties", "getOwnPropertyDescriptor", "getOwnPropertyDescriptors",
-  "__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__", "create",
-]);
-/** Library functions that hand a function stored in an object back as a
- * value, without naming it: a call through that value reaches any function. */
-const EXTRACTING = new Set(["values", "entries", "fromEntries", "getPrototypeOf"]);
+/** How a write stores: the value written, a value the sweep does not see
+ * (judged by the target's type), or no function at all (`+=`, `++`,
+ * `delete`, a `for…in` key). */
+type Stored = { readonly value: ts.Expression } | "unseen" | "none";
 
 export class ProgramIndex {
+  /** The library's objects and what their functions do. */
+  readonly library: LibraryTypes;
   /** Getters and setters by name; those with a computed name that may be a
    * string are under every name. */
   readonly getters = new Map<string, Unit[]>();
@@ -70,6 +98,8 @@ export class ProgramIndex {
   /** A module may be evaluated while the program runs (`import()`,
    * `require`): a file's top level counts as resumable. */
   dynamicModules = false;
+  /** A module's namespace object may be a value somewhere (exposure.ts). */
+  namespacesEscape = false;
   /** Variables written anywhere other than their declaration (or declared
    * with `var`). */
   readonly reassigned = new Set<number>();
@@ -80,10 +110,14 @@ export class ProgramIndex {
    * however long after (design §5.1, the aliased-condition reference). */
   readonly aliasedKeys = new Set<string>();
 
+  private readonly uses = new LibraryUses(this);
+
   constructor(
     readonly cx: Cx,
     readonly units: Units,
+    declarationFiles: readonly ts.SourceFile[],
   ) {
+    this.library = new LibraryTypes(cx, declarationFiles, this);
     const methodValueReads = new Set<string>();
     for (const sf of cx.files) {
       ts.walkPreorder(sf, (n) => {
@@ -95,6 +129,12 @@ export class ProgramIndex {
       });
       if (this.giveUp !== null) return;
     }
+    if (this.dynamicModules) this.library.forceModules();
+    for (const sf of cx.files) {
+      if (!ts.isExternalModule(sf)) exposeScriptGlobals(this, sf);
+      else if (this.namespacesEscape || this.dynamicModules) exposeModuleExports(this, sf);
+    }
+    this.uses.settle();
     // A method read as a value (`const f = o.m`) escapes.
     for (const name of methodValueReads) for (const u of this.methods.get(name) ?? []) u.escaped = true;
     if (this.extracting) for (const u of units.all) if (u.kind === "function") u.escaped = true;
@@ -115,6 +155,15 @@ export class ProgramIndex {
       case ts.SyntaxKind.ImportEqualsDeclaration:
         if (ts.isExternalModuleReference((n as ts.ImportEqualsDeclaration).moduleReference)) this.dynamicModules = true;
         return;
+      case ts.SyntaxKind.NamespaceExport:
+        // `export * as ns from "m"`: m's namespace object, as a member.
+        this.namespacesEscape = true;
+        this.library.forceModules();
+        return;
+      case ts.SyntaxKind.ThisKeyword:
+        // CommonJS: a module's top-level `this` is its exports object.
+        if (ts.isExternalModule(n.getSourceFile()) && ts.isSourceFile(thisScope(n))) this.namespacesEscape = true;
+        return;
     }
     if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword) this.dynamicModules = true;
     if (ts.isIdentifier(n)) {
@@ -130,11 +179,17 @@ export class ProgramIndex {
       return;
     }
     if (ts.isPropertyAssignment(n)) {
-      this.store(propertyNameText(n.name as ts.PropertyName), n.initializer);
+      const name = propertyNameText(n.name as ts.PropertyName);
+      if (name === "__proto__" && !ts.isComputedPropertyName(n.name)) this.uses.copiesFrom(n.initializer);
+      else this.store(name, { value: n.initializer });
       return;
     }
     if (ts.isShorthandPropertyAssignment(n)) {
-      this.store((n.name as ts.Identifier).text, n.name as ts.Identifier);
+      if (ts.isIdentifier(n.name)) this.storeBinding(n.name.text, n.name);
+      return;
+    }
+    if (ts.isSpreadAssignment(n)) {
+      this.uses.copiesFrom(n.expression);
       return;
     }
     if (ts.isPropertyDeclaration(n)) {
@@ -145,16 +200,26 @@ export class ProgramIndex {
       this.parameterPropertyStore(n);
       return;
     }
+    if (ts.isExportSpecifier(n)) {
+      const s = this.cx.symbolAt(n.propertyName ?? n.name);
+      if (s !== undefined && isProgramModule(this.cx, s)) this.namespacesEscape = true;
+      return;
+    }
     if (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) {
-      this.memberUse(n, methodValueReads);
+      this.uses.memberUse(n, methodValueReads);
       return;
     }
     if (ts.isBindingElement(n) && ts.isObjectBindingPattern(n.parent)) {
       // `const { m } = o` reads o.m as a value.
       const key: ts.Node | undefined = n.propertyName ?? n.name;
       const name = key !== undefined && (ts.isIdentifier(key) || ts.isStringLiteral(key) || ts.isNumericLiteral(key)) ? key.text : null;
-      if (n.dotDotDotToken !== undefined || name === null) this.extracting = true;
-      else methodValueReads.add(name);
+      if (n.dotDotDotToken !== undefined || name === null) {
+        this.extracting = true;
+        this.libraryFunctionValues = true;
+      } else {
+        methodValueReads.add(name);
+        this.uses.valueRead(name, this.cx.checker.getTypeAtLocation(n.parent));
+      }
       return;
     }
     if (ts.isVariableDeclarationList(n)) {
@@ -167,26 +232,25 @@ export class ProgramIndex {
       return;
     }
     if (ts.isBinaryExpression(n) && isAssignmentOperator(n.operatorToken.kind)) {
-      this.assignmentTarget(n.left, n.operatorToken.kind === ts.SyntaxKind.EqualsToken ? n.right : null, n);
+      const op = n.operatorToken.kind;
+      this.assignmentTarget(n.left, op === ts.SyntaxKind.EqualsToken || isLogicalAssignment(op) ? { value: n.right } : "none", n);
       return;
     }
     if ((ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) && isUpdate(n.operator)) {
-      this.assignmentTarget(n.operand, null, n);
+      this.assignmentTarget(n.operand, "none", n);
       return;
     }
     if (ts.isForInStatement(n) || ts.isForOfStatement(n)) {
-      if (!ts.isVariableDeclarationList(n.initializer)) this.assignmentTarget(n.initializer, null, n);
+      if (!ts.isVariableDeclarationList(n.initializer)) this.assignmentTarget(n.initializer, ts.isForOfStatement(n) ? "unseen" : "none", n);
       return;
     }
     if (ts.isDeleteExpression(n)) {
-      this.assignmentTarget(n.expression, null, n);
-      return;
+      this.assignmentTarget(n.expression, "none", n);
     }
-    if (ts.isAwaitExpression(n) || (ts.isForOfStatement(n) && n.awaitModifier !== undefined)) return;
   }
 
-  /** A name: give-up globals, `arguments`, a library function or a
-   * program function used as a value. */
+  /** A name: give-up globals, `arguments`, module objects, a library
+   * function or a program function used as a value. */
   private identifier(id: ts.Identifier): void {
     const cx = this.cx;
     if (isDeclarationName(id)) return;
@@ -197,6 +261,13 @@ export class ProgramIndex {
       return;
     }
     const s = cx.symbolAt(id);
+    if (s === undefined || cx.isLibrary(s)) {
+      if (MODULE_OBJECTS.has(id.text) && !isPropertyName(id)) {
+        // Any module's namespace object, the program's or the library's.
+        this.namespacesEscape = true;
+        this.library.forceModules();
+      }
+    }
     if (s === undefined) return;
     if (cx.isLibrary(s)) {
       if (GIVE_UP_GLOBALS.has(s.name) && (s.name !== "eval" || !isPropertyName(id))) {
@@ -204,12 +275,24 @@ export class ProgramIndex {
         return;
       }
       if (isValueUse(id) && (s.flags & (ts.SymbolFlags.Function | ts.SymbolFlags.Method)) !== 0) this.libraryFunctionValues = true;
+      // A library module's namespace object (an import) as a value.
+      if ((s.flags & ts.SymbolFlags.ValueModule) !== 0 && isValueUse(id)) this.library.forceSymbol(s);
       return;
     }
-    if (!isValueUse(id)) return;
-    if (ts.isShorthandPropertyAssignment(id.parent)) return; // store() covers it
+    if (isProgramModule(cx, s) && !isPropertyName(id)) {
+      // A namespace import anywhere but `ns.x` hands its exports on.
+      const { node, parent } = climb(id);
+      if (!(ts.isPropertyAccessExpression(parent) && parent.expression === node) && !ts.isTypeOfExpression(parent)) this.namespacesEscape = true;
+    }
     const u = this.functionOf(s);
-    if (u !== undefined) u.escaped = true;
+    if (u === undefined) return;
+    if (isValueUse(id)) {
+      // `{ m }` is a store under m: storeBinding records it.
+      if (!ts.isShorthandPropertyAssignment(id.parent)) u.escaped = true;
+    } else if (isReceiver(id) && !isCalleeOfCallOrApply(id)) {
+      // `w.bind(t)` and the like hand the function on inside a library value.
+      u.escaped = true;
+    }
   }
 
   /** The unit a symbol always names: a function declaration, or a `const`
@@ -235,12 +318,14 @@ export class ProgramIndex {
     const u = this.units.ofFunction(fn);
     if (u === undefined) return;
     if (ts.isGetAccessorDeclaration(fn) || ts.isSetAccessorDeclaration(fn)) {
-      const table = ts.isGetAccessorDeclaration(fn) ? this.getters : this.setters;
+      const getter = ts.isGetAccessorDeclaration(fn);
       const name = this.staticName(fn.name);
       if (name === undefined) {
-        if (ts.isGetAccessorDeclaration(fn)) this.symbolGetters.push(u);
-      } else if (name === null) (ts.isGetAccessorDeclaration(fn) ? this.anyNameGetters : this.anyNameSetters).push(u);
-      else push(table, name, u);
+        if (getter) this.symbolGetters.push(u);
+      } else if (name === null) (getter ? this.anyNameGetters : this.anyNameSetters).push(u);
+      else push(getter ? this.getters : this.setters, name, u);
+      // A getter stores what it returns under its name, at every read.
+      if (getter && name !== undefined && this.returnsFunction(fn)) this.loose(name);
       return;
     }
     if (ts.isMethodDeclaration(fn)) {
@@ -255,25 +340,24 @@ export class ProgramIndex {
       const { node: outer, parent } = climb(fn);
       if ((ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression === outer) return;
       if (ts.isVariableDeclaration(parent) && parent.initializer === outer && this.functionOfDecl(parent) === u) return;
-      if (ts.isPropertyAssignment(parent) && parent.initializer === outer) return; // store()
+      if (ts.isPropertyAssignment(parent) && parent.initializer === outer && propertyNameText(parent.name) !== "__proto__") return; // store()
       if (ts.isPropertyDeclaration(parent) && parent.initializer === outer) {
         const name = this.staticName(parent.name);
         if (name === null || name === undefined) this.computedMethods.push(u);
         else push(this.methods, name, u);
         return;
       }
-      if (ts.isBinaryExpression(parent) && parent.right === outer && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      if (ts.isBinaryExpression(parent) && parent.right === outer && storesRight(parent.operatorToken.kind)) {
         const t = skipOuter(parent.left);
-        if (ts.isPropertyAccessExpression(t) || ts.isElementAccessExpression(t)) {
-          const name = ts.isPropertyAccessExpression(t) ? t.name.text : literalKey(t.argumentExpression);
-          if (name !== null) {
-            push(this.methods, name, u);
-            return;
-          }
-        }
+        if (ts.isPropertyAccessExpression(t) || ts.isElementAccessExpression(t)) return; // store()
       }
       u.escaped = true;
     }
+  }
+
+  private returnsFunction(fn: ts.GetAccessorDeclaration): boolean {
+    const sig = this.cx.checker.getSignatureFromDeclaration(fn);
+    return sig === undefined || this.cx.mayBeFunctionType(this.cx.checker.getReturnTypeOfSignature(sig));
   }
 
   private functionOfDecl(d: ts.VariableDeclaration): Unit | undefined {
@@ -289,6 +373,9 @@ export class ProgramIndex {
         const s = ts.isIdentifier(e) || ts.isPropertyAccessExpression(e) ? this.cx.symbolAt(ts.isIdentifier(e) ? e : e.name) : undefined;
         if (s === undefined) this.builtinSubclass = true;
         else if (this.cx.isLibrary(s) && SPECIES_CLASSES.has(s.name)) this.builtinSubclass = true;
+        // The library's members are the subclass's and its statics', under
+        // their names, whatever the subclass is passed as.
+        if (s === undefined || this.cx.isLibrary(s)) this.uses.copiesFrom(t.expression, true);
       }
     }
     // A class value used other than through `new`/`extends`/static calls
@@ -310,20 +397,80 @@ export class ProgramIndex {
     return propertyNameText(name);
   }
 
-  /** A value stored under a property name in an object literal. */
-  private store(name: string | null, value: ts.Expression): void {
-    const v = skipOuter(value);
+  /** A store under a name (null: a key the program does not spell). */
+  private store(name: string | null, how: Stored, target?: ts.Node): void {
+    if (how === "none") return;
+    if (how === "unseen") {
+      if (target === undefined || this.mayBeFunction(target)) this.loose(name);
+      return;
+    }
+    const v = skipOuter(how.value);
     if (ts.isFunctionExpression(v) || ts.isArrowFunction(v)) {
       const u = this.units.ofFunction(v);
-      if (u !== undefined) {
-        if (name === null) {
-          this.computedMethods.push(u);
-          u.escaped = true;
-        } else push(this.methods, name, u);
+      if (u === undefined) return;
+      if (name !== null) push(this.methods, name, u);
+      else {
+        this.computedMethods.push(u);
+        u.escaped = true;
       }
       return;
     }
-    if (!this.mayBeFunction(v)) return;
+    if (name !== null && ts.isIdentifier(v)) {
+      const s = this.cx.symbolAt(v);
+      const u = s === undefined ? undefined : this.functionOf(s);
+      if (u !== undefined) {
+        push(this.methods, name, u);
+        return;
+      }
+    }
+    if (this.mayBeFunction(v)) this.loose(name);
+  }
+
+  /** The value a name always holds (a function declaration, a `const`
+   * function) stored under `name`, or else whatever the binding holds. */
+  storeBinding(name: string, binding: ts.Identifier): void {
+    const s = this.cx.symbolAt(binding);
+    const u = s === undefined ? undefined : this.functionOf(s);
+    if (u !== undefined) push(this.methods, name, u);
+    else if (this.mayBeFunction(binding)) this.loose(name);
+  }
+
+  storeFunction(name: string, u: Unit): void {
+    push(this.methods, name, u);
+  }
+
+  storeValue(name: string, value: ts.Expression): void {
+    this.store(name, { value });
+  }
+
+  /** Whatever a symbol holds, stored under `name` (an export specifier). */
+  storeSymbol(name: string, s: ts.Symbol): void {
+    const cx = this.cx;
+    if (cx.isLibrary(s)) {
+      if ((s.flags & ts.SymbolFlags.ValueModule) !== 0) this.library.forceSymbol(s);
+      else if (cx.mayBeFunctionType(cx.checker.getTypeOfSymbol(s))) {
+        this.libraryFunctionValues = true;
+        this.loose(name);
+      }
+      return;
+    }
+    const u = this.functionOf(s);
+    if (u !== undefined) push(this.methods, name, u);
+    else if ((s.flags & ts.SymbolFlags.ValueModule) === 0 && cx.mayBeFunctionType(cx.checker.getTypeOfSymbol(s))) this.loose(name);
+  }
+
+  /** A name holds something the sweep cannot resolve. */
+  storeUnknown(name: string): void {
+    this.libraryFunctionValues = true;
+    this.loose(name);
+  }
+
+  /** `export * from` a library module: its functions under its names. */
+  libraryModuleReexported(m: ts.Symbol | undefined): void {
+    this.library.forceSymbol(m);
+  }
+
+  private loose(name: string | null): void {
     if (name === null) this.dynamicFunctionStores = true;
     else this.looseNames.add(name);
   }
@@ -335,10 +482,9 @@ export class ProgramIndex {
   private fieldStore(n: ts.PropertyDeclaration): void {
     if (n.initializer === undefined) return;
     const v = skipOuter(n.initializer);
-    if (ts.isFunctionExpression(v) || ts.isArrowFunction(v) || !this.mayBeFunction(v)) return;
+    if (ts.isFunctionExpression(v) || ts.isArrowFunction(v)) return;
     const name = this.staticName(n.name);
-    if (name === null) this.dynamicFunctionStores = true;
-    else if (name !== undefined) this.looseNames.add(name);
+    if (name !== undefined) this.store(name, { value: n.initializer });
   }
 
   /** A parameter property (`constructor(public m: () => void)`) stores its
@@ -350,114 +496,43 @@ export class ProgramIndex {
     if (this.mayBeFunction(p)) this.looseNames.add(p.name.text);
   }
 
-  /** `o.m` / `o[k]`: a method read as a value, or a write of a member. */
-  private memberUse(n: ts.PropertyAccessExpression | ts.ElementAccessExpression, methodValueReads: Set<string>): void {
-    const name = ts.isPropertyAccessExpression(n) ? n.name.text : literalKey(n.argumentExpression);
-    // Writes to the library's own objects (`Array.prototype.x = …`).
-    if (isWriteTarget(n)) {
-      const root = rootIdentifier(n.expression);
-      if (root !== null) {
-        const s = this.cx.symbolAt(root);
-        if (s !== undefined && this.cx.isLibrary(s) && (s.flags & (ts.SymbolFlags.Variable | ts.SymbolFlags.Function | ts.SymbolFlags.Class)) !== 0) {
-          if (!(ts.isIdentifier(root) && (root.text === "module" || root.text === "exports"))) {
-            this.giveUp = `a write to the library's \`${root.text}\``;
-            return;
-          }
-        }
-      }
-      return;
-    }
-    if (isCalleePosition(n)) {
-      if (name !== null && REFLECTIVE.has(name) && this.isLibraryMember(n)) this.reflective(n);
-      if (name !== null && EXTRACTING.has(name) && this.isLibraryMember(n)) this.extracting = true;
-      return;
-    }
-    if (name !== null && (REFLECTIVE.has(name) || EXTRACTING.has(name)) && this.isLibraryMember(n)) {
-      // The reflective function itself as a value: anything may call it.
-      this.giveUp = `the library's \`${name}\` used as a value`;
-      return;
-    }
-    if (ts.isPropertyAccessExpression(n) && this.isLibraryMember(n)) {
-      const s = this.cx.symbolAt(n.name);
-      if (s !== undefined && (s.flags & (ts.SymbolFlags.Method | ts.SymbolFlags.Function)) !== 0 && isValueUse(n)) {
-        this.libraryFunctionValues = true;
-      }
-      return;
-    }
-    if (!this.mayBeFunction(n)) return;
-    if (name !== null) methodValueReads.add(name);
-    else this.extracting = true;
-  }
-
-  private isLibraryMember(n: ts.PropertyAccessExpression | ts.ElementAccessExpression): boolean {
-    if (!ts.isPropertyAccessExpression(n)) return false;
-    const s = this.cx.symbolAt(n.name);
-    return s !== undefined && this.cx.isLibrary(s);
-  }
-
-  /** `Object.defineProperty(o, "k", { value })` writes a member; with `get`
-   * or `set`, or a key or descriptor the program does not spell, it defines
-   * accessors the analysis cannot name. */
-  private reflective(callee: ts.PropertyAccessExpression | ts.ElementAccessExpression): void {
-    const { parent: call } = climb(callee);
-    const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : "";
-    if (name === "defineProperty" && ts.isCallExpression(call) && call.arguments.length >= 3) {
-      const key = literalKey(call.arguments[1]!);
-      const desc = skipOuter(call.arguments[2]!);
-      if (key !== null && ts.isObjectLiteralExpression(desc)) {
-        const plain = desc.properties.every(
-          (p) => (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) && ts.isIdentifier(p.name) && !["get", "set"].includes(p.name.text),
-        );
-        if (plain) {
-          this.writtenOutsideCtor.add(key);
-          const value = desc.properties.find((p) => {
-            const pn = nameOf(p);
-            return pn !== undefined && ts.isIdentifier(pn) && pn.text === "value";
-          });
-          if (value !== undefined && ts.isPropertyAssignment(value)) this.store(key, value.initializer);
-          return;
-        }
-      }
-    }
-    if (name === "create" && ts.isCallExpression(call) && call.arguments.length < 2) return; // Object.create(proto)
-    this.giveUp = `\`${name}\` with accessors or keys the program does not spell`;
-  }
-
   /** Record a write's target: reassigned variables, member names written
    * outside constructors, dynamic member writes, function values stored. */
-  private assignmentTarget(target: ts.Node, value: ts.Expression | null, at: ts.Node): void {
+  private assignmentTarget(target: ts.Node, how: Stored, at: ts.Node): void {
     const t = skipOuter(target);
     if (ts.isIdentifier(t)) {
+      const s = this.cx.symbolAt(t);
+      if (s !== undefined && this.cx.isLibrary(s) && !MODULE_OBJECTS.has(t.text)) {
+        this.giveUp = `a write to the library's \`${t.text}\``;
+        return;
+      }
+      // A sloppy write to an undeclared name stores on the global object.
+      if (s === undefined) this.store(t.text, how, t);
       const v = variableOf(this.cx, t);
       if (v !== null) this.reassigned.add(v);
       return;
     }
     if (ts.isPropertyAccessExpression(t) || ts.isElementAccessExpression(t)) {
       const name = ts.isPropertyAccessExpression(t) ? t.name.text : literalKey(t.argumentExpression);
-      if (name === null) {
-        this.dynamicMemberWrites = true;
-        if (value !== null && this.mayBeFunction(value)) this.dynamicFunctionStores = true;
-        return;
+      if (name === null) this.dynamicMemberWrites = true;
+      else {
+        if (name === "constructor") this.builtinSubclass = true;
+        const u = this.units.of(at);
+        if (u === undefined || u.kind !== "construct") this.writtenOutsideCtor.add(name);
       }
-      if (name === "constructor") this.builtinSubclass = true;
-      const u = this.units.of(at);
-      if (u === undefined || u.kind !== "construct") this.writtenOutsideCtor.add(name);
-      if (value !== null) {
-        const v = skipOuter(value);
-        if (!ts.isFunctionExpression(v) && !ts.isArrowFunction(v) && this.mayBeFunction(v)) this.looseNames.add(name);
-      }
+      this.store(name, how, t);
       return;
     }
     if (ts.isObjectLiteralExpression(t) || ts.isArrayLiteralExpression(t)) {
+      // Destructuring: each target gets a value the sweep does not see.
+      const inner: Stored = how === "none" ? "none" : "unseen";
       for (const el of ts.isObjectLiteralExpression(t) ? t.properties : t.elements) {
-        if (ts.isPropertyAssignment(el)) this.assignmentTarget(el.initializer, null, at);
-        else if (ts.isShorthandPropertyAssignment(el)) this.assignmentTarget(el.name, null, at);
-        else if (ts.isSpreadAssignment(el) || ts.isSpreadElement(el)) this.assignmentTarget(el.expression, null, at);
-        else if (ts.isBinaryExpression(el) && el.operatorToken.kind === ts.SyntaxKind.EqualsToken) this.assignmentTarget(el.left, null, at);
-        else this.assignmentTarget(el, null, at);
+        if (ts.isPropertyAssignment(el)) this.assignmentTarget(el.initializer, inner, at);
+        else if (ts.isShorthandPropertyAssignment(el)) this.assignmentTarget(el.name, inner, at);
+        else if (ts.isSpreadAssignment(el) || ts.isSpreadElement(el)) this.assignmentTarget(el.expression, inner, at);
+        else if (ts.isBinaryExpression(el) && el.operatorToken.kind === ts.SyntaxKind.EqualsToken) this.assignmentTarget(el.left, inner, at);
+        else this.assignmentTarget(el, inner, at);
       }
-      // Destructured values may be functions stored under other names.
-      this.dynamicFunctionStores = true;
     }
   }
 
@@ -483,24 +558,8 @@ export class ProgramIndex {
 
   /** May a value of this expression's type be a function? */
   mayBeFunction(e: ts.Node): boolean {
-    return mayBeFunctionType(this.cx, this.cx.checker.getTypeAtLocation(e), 0);
+    return this.cx.mayBeFunctionType(this.cx.checker.getTypeAtLocation(e));
   }
-}
-
-function mayBeFunctionType(cx: Cx, t: ts.Type, depth: number): boolean {
-  if (depth > 8) return true;
-  if ((t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.TypeParameter | ts.TypeFlags.NonPrimitive)) !== 0) return true;
-  if ((t.flags & ts.TypeFlags.UnionOrIntersection) !== 0) {
-    return (t as ts.UnionOrIntersectionType).getTypes().some((u) => mayBeFunctionType(cx, u, depth + 1));
-  }
-  if (cx.primitiveType(t)) return false;
-  if ((t.flags & ts.TypeFlags.Object) === 0) return true;
-  if (cx.checker.getCallSignatures(t).length > 0 || cx.checker.getConstructSignatures(t).length > 0) return true;
-  const s = t.getSymbol();
-  // `Function`, `Object`, `{}`: anything.
-  if (s !== undefined && cx.isLibrary(s) && (s.name === "Function" || s.name === "Object" || s.name === "CallableFunction")) return true;
-  // `{}` holds anything but null and undefined.
-  return cx.checker.getPropertiesOfType(t).length === 0 && cx.checker.getIndexInfosOfType(t).length === 0;
 }
 
 function push<K, V>(m: Map<K, V[]>, k: K, v: V): void {
@@ -509,107 +568,27 @@ function push<K, V>(m: Map<K, V[]>, k: K, v: V): void {
   else a.push(v);
 }
 
-export function propertyNameText(name: ts.PropertyName): string | null {
-  if (ts.isIdentifier(name) || ts.isPrivateIdentifier(name) || ts.isStringLiteral(name) || ts.isNoSubstitutionTemplateLiteral(name)) return name.text;
-  if (ts.isNumericLiteral(name)) return String(Number(name.text));
-  if (ts.isComputedPropertyName(name)) return literalKey(name.expression);
-  return null;
+/** Operators whose result is the right side's value, stored in the target. */
+function storesRight(op: ts.SyntaxKind): boolean {
+  return op === ts.SyntaxKind.EqualsToken || isLogicalAssignment(op);
 }
 
-/** The expression's position once parentheses and type assertions around
- * it are left: the outermost wrapper and its parent. */
-export function climb(n: ts.Node): { node: ts.Node; parent: ts.Node } {
-  let child = n;
+/** A module of the program (a namespace import, a re-exported namespace). */
+function isProgramModule(cx: Cx, s: ts.Symbol): boolean {
+  return (s.flags & ts.SymbolFlags.ValueModule) !== 0 && !cx.isLibrary(s);
+}
+
+/** `w.call(…)` / `w.apply(…)`: a direct call of w, not a hand-off. */
+function isCalleeOfCallOrApply(id: ts.Identifier): boolean {
+  const { node, parent } = climb(id);
+  if (!ts.isPropertyAccessExpression(parent) || parent.expression !== node) return false;
+  return (parent.name.text === "call" || parent.name.text === "apply") && isCalleePosition(parent);
+}
+
+/** What `this` is bound by: the nearest non-arrow function, class, or the
+ * file. */
+function thisScope(n: ts.Node): ts.Node {
   let p = n.parent;
-  while (
-    p !== undefined &&
-    (ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isSatisfiesExpression(p) || ts.isNonNullExpression(p) || ts.isTypeAssertion(p))
-  ) {
-    child = p;
-    p = p.parent;
-  }
-  return { node: child, parent: p };
+  while (p !== undefined && !ts.isSourceFile(p) && !isClassLike(p) && !(isCodeFunction(p) && !ts.isArrowFunction(p))) p = p.parent;
+  return p ?? n.getSourceFile();
 }
-
-export function isCalleePosition(n: ts.Node): boolean {
-  const { node, parent } = climb(n);
-  return (
-    ((ts.isCallExpression(parent) || ts.isNewExpression(parent)) && parent.expression === node) ||
-    (ts.isTaggedTemplateExpression(parent) && parent.tag === node)
-  );
-}
-
-/** Is the node's value used as a value (not called, not a receiver, not a
- * `typeof` operand, not a declaration)? */
-function isValueUse(n: ts.Node): boolean {
-  const { node, parent } = climb(n);
-  if (isCalleePosition(n)) return false;
-  if ((ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) && parent.expression === node) return false;
-  if (ts.isTypeOfExpression(parent)) return false;
-  if (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword && parent.right === node) return false;
-  if (ts.isExpressionWithTypeArguments(parent) || ts.isHeritageClause(parent)) return false;
-  if (ts.isExportSpecifier(parent)) return false;
-  return true;
-}
-
-function isWriteTarget(n: ts.Node): boolean {
-  const { node, parent } = climb(n);
-  if (ts.isBinaryExpression(parent) && isAssignmentOperator(parent.operatorToken.kind) && parent.left === node) return true;
-  if ((ts.isPrefixUnaryExpression(parent) || ts.isPostfixUnaryExpression(parent)) && isUpdate(parent.operator)) return true;
-  if (ts.isDeleteExpression(parent)) return true;
-  return false;
-}
-
-function rootIdentifier(e: ts.Node): ts.Identifier | null {
-  let n = skipOuter(e);
-  while (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) n = skipOuter(n.expression);
-  return ts.isIdentifier(n) ? n : null;
-}
-
-function isDeclarationName(id: ts.Identifier): boolean {
-  const p = id.parent;
-  if (p === undefined) return true;
-  if ((p as { name?: ts.Node }).name === id) {
-    // `{ x }` names a property and reads x.
-    return !ts.isShorthandPropertyAssignment(p);
-  }
-  if (ts.isBindingElement(p) && p.propertyName === id) return true;
-  if (ts.isImportSpecifier(p) || ts.isExportSpecifier(p) || ts.isImportClause(p) || ts.isNamespaceImport(p)) return true;
-  if (ts.isLabeledStatement(p) || ts.isBreakOrContinueStatement(p)) return true;
-  if (ts.isQualifiedName(p)) return true;
-  return false;
-}
-
-function isPropertyName(id: ts.Identifier): boolean {
-  return ts.isPropertyAccessExpression(id.parent) && id.parent.name === id;
-}
-
-function isAmbient(n: ts.Node): boolean {
-  return (ts.getCombinedModifierFlags(n) & ts.ModifierFlags.Ambient) !== 0;
-}
-
-function hasTopLevelAwait(sf: ts.SourceFile): boolean {
-  let found = false;
-  ts.walkPreorder(sf, (n) => {
-    if (isCodeFunction(n) || isClassLike(n)) return "skip";
-    if (ts.isAwaitExpression(n) || (ts.isForOfStatement(n) && n.awaitModifier !== undefined)) {
-      found = true;
-      return "stop";
-    }
-    if (ts.isVariableDeclarationList(n) && isAwaitUsing(n)) {
-      found = true;
-      return "stop";
-    }
-    return undefined;
-  });
-  return found;
-}
-
-export function isAssignmentOperator(k: ts.SyntaxKind): boolean {
-  return k >= ts.SyntaxKind.FirstAssignment && k <= ts.SyntaxKind.LastAssignment;
-}
-
-export function isUpdate(op: ts.SyntaxKind): boolean {
-  return op === ts.SyntaxKind.PlusPlusToken || op === ts.SyntaxKind.MinusMinusToken;
-}
-

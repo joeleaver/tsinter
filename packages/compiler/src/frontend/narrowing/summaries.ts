@@ -9,6 +9,7 @@ import { isClassLike, isCodeFunction } from "./context.js";
 import type { Effect, Target } from "./effect.js";
 import { isTypeLevel, type Local, understood } from "./local.js";
 import type { ProgramIndex } from "./program.js";
+import { isIndexName } from "./syntax.js";
 import { type Unit, unitRoots } from "./units.js";
 
 /** What running some code may write. */
@@ -146,7 +147,9 @@ export class Summaries {
       case "method":
         units(ix.methods.get(t.name));
         units(ix.computedMethods);
-        if (ix.looseNames.has(t.name) || ix.dynamicFunctionStores) escaped();
+        // A loose name, a key the program does not spell, or an element
+        // (stored by position: `[w]`, `push(w)`) may hold any escaped one.
+        if (ix.looseNames.has(t.name) || ix.dynamicFunctionStores || isIndexName(t.name)) escaped();
         break;
       case "anyMethod":
         for (const us of ix.methods.values()) units(us);
@@ -175,6 +178,10 @@ export class Summaries {
         units(ix.methods.get("valueOf"));
         units(ix.computedMethods);
         units(ix.symbolGetters);
+        // The library's own conversions read members through their getters:
+        // Error's `name` and `message`, RegExp's `source` and `flags`.
+        for (const g of ["name", "message", "source", "flags"]) units(ix.getters.get(g));
+        units(ix.anyNameGetters);
         if (ix.looseNames.has("toString") || ix.looseNames.has("valueOf") || ix.dynamicFunctionStores) escaped();
         break;
       case "all":

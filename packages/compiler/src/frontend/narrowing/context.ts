@@ -156,6 +156,23 @@ export class Cx {
     return false;
   }
 
+  /** May a value of this type be a function? */
+  mayBeFunctionType(t: ts.Type, depth = 0): boolean {
+    if (depth > 8) return true;
+    if ((t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.TypeParameter | ts.TypeFlags.NonPrimitive)) !== 0) return true;
+    if ((t.flags & ts.TypeFlags.UnionOrIntersection) !== 0) {
+      return (t as ts.UnionOrIntersectionType).getTypes().some((u) => this.mayBeFunctionType(u, depth + 1));
+    }
+    if (this.primitiveType(t)) return false;
+    if ((t.flags & ts.TypeFlags.Object) === 0) return true;
+    if (this.checker.getCallSignatures(t).length > 0 || this.checker.getConstructSignatures(t).length > 0) return true;
+    const s = t.getSymbol();
+    // `Function`, `Object`, `{}`: anything.
+    if (s !== undefined && this.isLibrary(s) && (s.name === "Function" || s.name === "Object" || s.name === "CallableFunction")) return true;
+    // `{}` holds anything but null and undefined.
+    return this.checker.getPropertiesOfType(t).length === 0 && this.checker.getIndexInfosOfType(t).length === 0;
+  }
+
   /** `any` or `unknown`: a value of no known shape (it may be a Proxy). */
   dynamicType(t: ts.Type): boolean {
     return (t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0;

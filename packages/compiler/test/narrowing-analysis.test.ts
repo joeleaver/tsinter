@@ -328,4 +328,84 @@ function f(x: A | B) {
 }`),
     ).toEqual(["proven"]);
   });
+  // What may stand behind m at `o.m()` (calls.ts, program.ts): every way a
+  // function gets under the name m, the program's or the library's.
+  describe("what a member call may run", () => {
+    const pre = `
+let g: A | B = new A();
+function w() { g = new B(); }
+class M { m(): void {} }
+function f(o: M) { if (g instanceof A) { o.m(); chk(g); } }`;
+
+    test("a plain method call on a program class stays proven", () => {
+      expect(verdicts(`${pre}\nf(new M());`)).toEqual(["proven"]);
+    });
+
+    test("a getter under the name returns a function", () => {
+      expect(verdicts(`${pre}\nclass P { get m() { return w; } }\nf(new P());`)).toEqual(["stale"]);
+      expect(verdicts(`${pre}\nfunction pick(): () => void { return w; }\nclass P { get m(): () => void { return pick(); } }\nf(new P());`)).toEqual(["stale"]);
+    });
+
+    test("a store whose value the sweep does not see as a function", () => {
+      const q = `const q: { m: () => void } = { m() {} };`;
+      expect(verdicts(`${pre}\n${q}\nq.m ||= w;\nf(q);`)).toEqual(["stale"]);
+      expect(verdicts(`${pre}\n${q}\nq.m ??= w;\nf(q);`)).toEqual(["stale"]);
+      expect(verdicts(`${pre}\n${q}\nfor (q.m of [w]) {}\nf(q);`)).toEqual(["stale"]);
+      expect(verdicts(`${pre}\n${q}\n({ m: q.m } = { m: w });\nf(q);`)).toEqual(["stale"]);
+    });
+
+    test("a shorthand property of a function declaration", () => {
+      expect(verdicts(`${pre}\nfunction m() { w(); }\nf({ m });`)).toEqual(["stale"]);
+    });
+
+    test("the global object holds a script's functions", () => {
+      expect(verdicts(`${pre}\nfunction m() { w(); }\nf(globalThis);`)).toEqual(["stale"]);
+    });
+
+    test("a module's namespace object holds its exports", () => {
+      // The file's own top level is given up (an import clause is not walked
+      // yet): only f's read counts here.
+      expect(verdicts(`import * as self from "./main";\n${pre}\nexport function m() { w(); }\nf(self);`)[0]).toBe("stale");
+    });
+
+    test("a library object where a program class is expected", () => {
+      const each = `
+let g: A | B = new A();
+function w() { g = new B(); }
+class M { forEach(_cb: () => void): void {} }
+function f(o: M) { if (g instanceof A) { o.forEach(w); chk(g); } }`;
+      expect(verdicts(`${each}\nf([1]);`)).toEqual(["stale"]);
+      expect(verdicts(`${each}\nf(new Map<number, number>());`)).toEqual(["stale"]);
+      expect(
+        verdicts(`
+let g: A | B = new A();
+function w() { g = new B(); }
+class M { toString(): string { return ""; } }
+function f(o: M) { if (g instanceof A) { o.toString(); chk(g); } }
+class E extends Error { override get message(): string { w(); return ""; } }
+f(new E());`),
+      ).toEqual(["stale"]);
+      expect(
+        verdicts(`
+let g: A | B = new A();
+function w() { g = new B(); }
+class M { call(_t: unknown): void {} }
+function f(o: M) { if (g instanceof A) { o.call(null); chk(g); } }
+f(w);`),
+      ).toEqual(["stale"]);
+    });
+
+    test("an object built from entries", () => {
+      expect(verdicts(`${pre}\nf(Object.fromEntries([["m", w]]) as unknown as M);`)).toEqual(["stale"]);
+    });
+
+    test("a function bound through the library escapes", () => {
+      expect(
+        verdicts(`
+let g: A | B = new A();
+function w() { g = new B(); }
+function f() { const h = w.bind(null); if (g instanceof A) { h(); chk(g); } }`),
+      ).toEqual(["stale"]);
+    });
+  });
 });
