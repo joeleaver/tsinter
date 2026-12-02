@@ -17,7 +17,7 @@
  * accepts the derived arms' values. */
 import * as ts from "../ts7/adapter.js";
 import { isClassUnion } from "../../ir/class-unions.js";
-import { BOOL, isUnitType, typeEquals, typeKey, unionFuncSetArmsOk, type IrExpr, type IrType, type SrcLoc } from "../../ir/nodes.js";
+import { BOOL, isUnitType, typeEquals, typeKey, unionFuncSetArmsOk, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { pureReemittable } from "./lower-exprs.js";
 import type { ClassInfo } from "./lower-classes.js";
@@ -358,4 +358,34 @@ export function lowerClassReceiver(L: Lowerer, node: ts.Expression, receiver: Ir
   return t.kind === "object" && t.className !== receiver.className && L.isSubclassOf(t.className, receiver.className)
     ? { kind: "upcast", value, type: receiver, loc: value.loc }
     : value;
+}
+
+/** A condition whose answer the lowering decided while keeping operands it
+ * must still evaluate: where class unions are checked, a fold keeps a
+ * class-union narrowing in front of its constant (`toBool(g) && false` for
+ * `g === null` with `g` narrowed to a class; lower-exprs.ts
+ * foldKeepingOperand, pureReemittable), and a ternary built over such a
+ * condition is in turn a seqExpr yielding the constant. The answer, with
+ * the statements that evaluate what was kept, in order; null for any other
+ * condition. A ternary over one evaluates them and then only the arm the
+ * answer chose, as it lowers only that arm over a plain constant: its
+ * value is the arm's, so `typeof (g === null ? "s" : 1)` is "number" once
+ * the narrowing has run (SEMANTICS.md S122). */
+export function decidedKeeping(cond: IrExpr): { value: boolean; effects: IrStmt[] } | null {
+  if (cond.kind === "boolLit") return { value: cond.value, effects: [] };
+  if (cond.kind === "unary" && cond.op === "!") {
+    const inner = decidedKeeping(cond.operand);
+    return inner === null ? null : { value: !inner.value, effects: inner.effects };
+  }
+  if (cond.kind === "seqExpr") {
+    const inner = decidedKeeping(cond.result);
+    return inner === null ? null : { value: inner.value, effects: [...cond.stmts, ...inner.effects] };
+  }
+  // `x && false` is false and `x || true` true whatever `x` is, once `x`
+  // has run. Only a plain constant on the right: one that keeps effects of
+  // its own runs only for some `x`.
+  if (cond.kind === "logical" && cond.right.kind === "boolLit" && cond.right.value === (cond.op === "||")) {
+    return { value: cond.right.value, effects: [{ kind: "exprStmt", expr: cond.left, loc: cond.loc }] };
+  }
+  return null;
 }

@@ -10670,9 +10670,19 @@ own error path where Node runs on:
   class), the narrowing still runs first and stops the program, whatever
   holds the answer (a condition of `?:`, `if`, a loop, `&&`, `||`, `!`, a
   `switch`, a comma or a template, nested to any depth). Such a program is
-  lowered a second time with every narrowing kept in front of the constant
-  it decides, as a call's effects are; `undefined` written into the slot is
-  tested at run time instead and answers as in Node (S119). The
+  lowered a second time with exactly the narrowings this tier checks kept
+  in front of the constant they decide, as a call's effects are: a
+  narrowing of a union listing two or more classes to one of its members,
+  and a class union's member taken as one of its descendants. A `?:` whose
+  condition is so decided runs the narrowing and then only the arm it
+  chose, so `typeof (h === null ? "s" : 1)` is `"number"` as in Node.
+  Every other narrowing (of a union of no two classes: a nullable record,
+  `string | number`, a discriminated union of records) is not checked and
+  stays the read the checker proved, so ordinary union code answers and
+  refuses exactly as in a program without class unions, wherever a class
+  union sits in the program (another module, an `if` that never runs).
+  `undefined` written into the slot is tested at run time instead and
+  answers as in Node (S119). The
   check is the use's, not the write's: a program that replaces the value
   and tests it again outside the narrowed region runs as in Node.
   That includes the narrowing a declaration makes: `let x: A | B = new A()`

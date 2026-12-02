@@ -898,8 +898,9 @@ export interface IrModule {
    * an empty array and a missing record key with the slot's undefined
    * instead of trapping). Set for the WasmGC lanes only. */
   undefSlots?: true;
-  /** GH #171 (SEMANTICS.md S122): lowered with every narrowing a check no
-   * fold dropped (LowererMode.classUnionChecks). Set on a program that
+  /** GH #171 (SEMANTICS.md S122): lowered with every narrowing the emitter
+   * checks (class-unions.ts checksNarrowing) kept, never dropped by a fold
+   * (LowererMode.classUnionChecks). Set on a program that
    * holds a class-union construct, the only kind whose class unions the
    * emitter checks. */
   classUnionChecks?: true;

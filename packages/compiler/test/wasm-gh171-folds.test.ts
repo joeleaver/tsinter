@@ -7,6 +7,11 @@
  * alone equals Node. Every shape is a row on both lanes, nested to depth
  * three; the constructs are wasm-gh171-class-unions.test.ts.
  *
+ * Only a class union's narrowings are kept so: ordinary union code beside a
+ * class union (one that runs, or one in an `if` that never runs) folds as
+ * on main and equals Node (the O rows), and a condition mixing the two keeps
+ * only the class union's (the M rows).
+ *
  * Every row equals Node (spawned at test time), or stops at the named fence
  * after printing Node's prefix, on both lanes. */
 import { describe, test } from "vitest";
@@ -31,9 +36,9 @@ const program = (body: string, stale: boolean): string =>
   `${HEAD}\nif (h instanceof A && g instanceof A) { ${stale ? "putg(null); " : ""}${body} }`;
 
 /** What the program with `g` replaced does: stops after printing this
- * prefix of Node's output, equals Node ("node": a test this tier makes at
- * run time), or (the program with `g` kept too) refuses the build. */
-type Stale = string | RegExp;
+ * prefix of Node's output, or equals Node ("node": a test this tier makes
+ * at run time). The program with `g` kept always equals Node. */
+type Stale = string;
 
 /** [name, body, what the program with `g` replaced does]. */
 const SHAPES: [name: string, body: string, stale: Stale][] = [
@@ -42,8 +47,8 @@ const SHAPES: [name: string, body: string, stale: Stale][] = [
   ["a nested ternary initializing a const", `const r = h === null ? 0 : g === null ? 1 : 2; console.log(r);`, ""],
   ["a nested ternary as an if condition", `if (h === null ? false : g === null ? true : false) console.log("T"); else console.log("F");`, ""],
   ["a ternary as the condition of a ternary", `console.log((g === null ? true : false) ? "T" : "F");`, ""],
-  // A ternary of two types is a union typeof does not take yet.
-  ["typeof of a ternary over the comparison", `console.log(typeof (g === null ? "s" : 1));`, /SC1090/],
+  // The narrowing runs, then only the chosen arm: its typeof is static.
+  ["typeof of a ternary over the comparison", `console.log(typeof (g === null ? "s" : 1));`, ""],
   ["a ternary statement", `g === null ? console.log("T") : console.log("F");`, ""],
   ["an if condition", `if (g === null) console.log("T"); else console.log("F");`, ""],
   ["a while condition", `let i = 0; while (g === null) { if (++i > 2) break; } console.log(i);`, ""],
@@ -134,13 +139,72 @@ if (h instanceof A) { console.log(h === null ? "T" : "F", h !== null ? h.x : 0);
   },
 ];
 
-const ROWS: Row[] = [...FIRST, ...SHAPES.flatMap(([name, body, stale], i): Row[] => {
+/** A class union only some narrowings are checked for: the program's
+ * class union, used where it runs or in an `if` that never runs. */
+const CLASS_UNION_RUN = `class A { x = 1; }
+class B { y = 2; }
+const pick = (n: number): A | B => (n > 0 ? new A() : new B());
+const cu = pick(Number(process.argv.length));
+console.log(cu instanceof A ? "A" : "B");`;
+const CLASS_UNION_DEAD = `class A { x = 1; }
+class B { y = 2; }
+if (process.argv.length < 0) { const cu: A | B = process.argv.length > 5 ? new A() : new B(); console.log(cu instanceof A ? "A" : "B"); }`;
+
+/** Ordinary union code: each narrowing is of a union of no classes, which
+ * the emitter never checks, so it stays the pure read main makes and the
+ * folds over it (and the re-reads behind them) are main's, beside a class
+ * union or not (SEMANTICS.md S122). [name, program]. */
+const ORDINARY: [name: string, src: string][] = [
+  ["== null on a union field read through a narrowed record", `interface R { v: number | null | undefined }
+function f(o: R | null) { if (o) { return o.v == null ? "nullish" : "val"; } return "none"; }
+console.log(f({ v: 1 }), f({ v: null }), f({ v: undefined }), f(null));`],
+  ["object spread of an optional field of a narrowed record", `interface R { a: number }
+interface H { r?: R }
+function f(h: H | null) { if (h) { const c = { ...h.r }; return JSON.stringify(c); } return "none"; }
+console.log(f({ r: { a: 1 } }), f({}), f(null));`],
+  ["switch on a union field of a narrowed record", `interface R { v: number | string }
+function f(o: R | undefined) { if (o) { switch (o.v) { case 1: return "one"; case "s": return "ess"; default: return "other"; } } return "none"; }
+console.log(f({ v: 1 }), f({ v: "s" }), f({ v: 3 }), f(undefined));`],
+  ["a statically decided typeof of a union field of a narrowed record", `interface R { v: number | string }
+function f(o: R | null) { if (o) { return typeof o.v === "symbol" ? "sym" : "nosym"; } return "none"; }
+console.log(f({ v: 1 }), f(null));`],
+];
+
+const ORDINARY_ROWS: Row[] = ORDINARY.flatMap(([name, src], i): Row[] => {
   const n = String(i + 1).padStart(2, "0");
-  const refuses = stale instanceof RegExp ? { refuses: stale } : {};
-  const fence = typeof stale === "string" && stale !== "node" ? { fence: { text: MEMBER, stdout: stale } } : {};
   return [
-    { id: `GH171-F${n}s ${name}, the value replaced`, src: program(body, true), ...refuses, ...fence },
-    { id: `GH171-F${n}k ${name}, the value kept`, src: program(body, false), ...refuses },
+    { id: `GH171-O${n}r ${name}, beside a class union that runs, equals Node`, src: `${CLASS_UNION_RUN}\n${src}` },
+    { id: `GH171-O${n}d ${name}, beside a class union in an if that never runs, equals Node`, src: `${CLASS_UNION_DEAD}\n${src}` },
+  ];
+});
+
+/** A class-union narrowing and an ordinary union's in one condition: the
+ * ordinary one folds as on main, the class-union one still runs. */
+const mixed = (cond: string, stale: boolean): string => `${HEAD}
+interface R { v: number | string }
+const o: R | null = Number(process.argv.length) > 0 ? { v: 1 } : null;
+if (h instanceof A && g instanceof A && o) { ${stale ? "putg(null); " : ""}console.log(${cond} ? "T" : "F"); }`;
+
+const MIXED: [name: string, cond: string][] = [
+  ["the class union's comparison first", `g === null || typeof o.v === "symbol"`],
+  ["the ordinary union's typeof first", `typeof o.v === "symbol" || g === null`],
+  ["both under typeof of a ternary", `typeof (g === null ? "s" : o.v) === "string"`],
+];
+
+const MIXED_ROWS: Row[] = MIXED.flatMap(([name, cond], i): Row[] => {
+  const n = String(i + 1).padStart(2, "0");
+  return [
+    { id: `GH171-M${n}s ${name}, the class union replaced`, src: mixed(cond, true), fence: { text: MEMBER, stdout: "" } },
+    { id: `GH171-M${n}k ${name}, the class union kept, equals Node`, src: mixed(cond, false) },
+  ];
+});
+
+const ROWS: Row[] = [...FIRST, ...ORDINARY_ROWS, ...MIXED_ROWS, ...SHAPES.flatMap(([name, body, stale], i): Row[] => {
+  const n = String(i + 1).padStart(2, "0");
+  const fence = stale !== "node" ? { fence: { text: MEMBER, stdout: stale } } : {};
+  return [
+    { id: `GH171-F${n}s ${name}, the value replaced`, src: program(body, true), ...fence },
+    { id: `GH171-F${n}k ${name}, the value kept`, src: program(body, false) },
   ];
 })];
 

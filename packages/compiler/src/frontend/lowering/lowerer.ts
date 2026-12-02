@@ -538,8 +538,11 @@ export interface LowererMode {
   /** Unit S125-J, M0: the failed share attempts by site, one map for every
    * arm round of a build (arm-failures.ts). */
   armFailures?: ArmFailures;
-  /** GH #171 (SEMANTICS.md S122): every narrowing is a check that can stop
-   * the program, so no fold drops one (lower-exprs.ts, checkedNarrowings).
+  /** GH #171 (SEMANTICS.md S122): every narrowing the emitter checks (of a
+   * class union, ir/class-unions.ts checksNarrowing) is a check that can
+   * stop the program, so no fold drops one (lower-exprs.ts,
+   * checkedNarrowings); every other narrowing stays the pure read it is on
+   * main.
    * lowerToIr sets it for a program whose lowering without it met a class-
    * union construct: one main refused, whose class unions the emitter
    * checks. */
@@ -652,9 +655,10 @@ export function lowerToIr(
   const pass: ArmPassFn = (dynArmSites, noSpec, exactSites) => {
     // GH #171 (SEMANTICS.md S122): a program is lowered as main lowered it
     // first. Only if that lowering met a class-union construct (a program
-    // main refused) does it lower again with every narrowing a check no
-    // fold drops: whether the emitter checks class unions is known only
-    // from the lowered program, and every fold already happened in it.
+    // main refused) does it lower again with every class-union narrowing a
+    // check no fold drops (ordinary unions' narrowings stay pure): whether
+    // the emitter checks class unions is known only from the lowered
+    // program, and every fold already happened in it.
     let classUnionChecks = false;
     for (;;) {
       const l = new Lowerer(program, entry, moduleOrder, dynamic, {
@@ -2057,7 +2061,8 @@ export class Lowerer {
   readonly hostFetch: boolean;
   /** LowererMode.undefSlots: typed slots carry undefined (wasm lanes). */
   readonly undefSlots: boolean;
-  /** LowererMode.classUnionChecks: narrowings are checks, never dropped. */
+  /** LowererMode.classUnionChecks: class-union narrowings are checks,
+   * never dropped. */
   readonly classUnionChecks: boolean;
   /** LowererMode.sharedDynamic: one dynamic world (wasm lanes) — `any`,
    * `unknown`, `object` and JS residue are the shared island value. */
@@ -3028,7 +3033,7 @@ export class Lowerer {
   }
 
   run(): LowerResult {
-    return withCheckedNarrowings(this.classUnionChecks, () => this.lowerProgram());
+    return withCheckedNarrowings(this.classUnionChecks ? (id) => this.unions.get(id)?.arms : null, () => this.lowerProgram());
   }
 
   private lowerProgram(): LowerResult {

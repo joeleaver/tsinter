@@ -318,7 +318,7 @@ import { SymBuilder } from "./symbols.js";
 import { BigBuilder } from "./bigint.js";
 import { UnionBuilder, type UnionArmRep } from "./unions.js";
 import { UnionClasses, emitInInterval } from "./union-classes.js";
-import { isClassUnion, usesClassUnions } from "../../ir/class-unions.js";
+import { checksNarrowing, isClassUnion, usesClassUnions } from "../../ir/class-unions.js";
 import { UNDEF_BOOL, UNDEF_F64_BITS, UNDEF_UNION_TAG } from "./undef.js";
 import { Code, ENGINE_MEMORY, addZeroTailType, resetZeroTailTypes, setCanonNaNFunc, setCharsType, setTrapHook } from "./code.js";
 import { EngineFormatError, fencedGlobalIn, loadEngine, type EngineImage } from "./engine.js";
@@ -26233,7 +26233,7 @@ class Assembler {
           const widen = this.unionClasses.widen(e.unionId, arms, e.tag);
           if (widen !== null) code.call(widen);
           code.localTee(u);
-          if (this.classUnions && isClassUnion(arms)) {
+          if (this.classUnions && checksNarrowing(e, () => arms)) {
             // The cast below compares layouts, and a write the checker did
             // not track can leave an arm of the same one: the tag decides.
             code.structGet(this.unions.base(), 0);
@@ -33544,7 +33544,7 @@ class Assembler {
           return;
         }
         this.walkExpr(e.value);
-        if (e.kind === "downcast" && e.classUnion !== true) code.refCast(toInfo.struct);
+        if (e.kind === "downcast" && !checksNarrowing(e, (id) => this.unionDef(id).arms)) code.refCast(toInfo.struct);
         else if (e.kind === "downcast") this.emitCheckedDowncast(fromInfo, toInfo, to.className, e.loc);
         return;
       }

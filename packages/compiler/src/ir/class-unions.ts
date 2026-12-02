@@ -1,10 +1,28 @@
 /* Unions of class instances (GH #171; SEMANTICS.md S122). */
-import type { IrType } from "./nodes.js";
+import type { IrExpr, IrType } from "./nodes.js";
 
 /** Does the union list two or more classes? Everything GH #171 adds is for
  * these; a union with one class arm is no class union. */
 export function isClassUnion(arms: readonly IrType[] | undefined): boolean {
   return (arms?.filter((a) => a.kind === "object").length ?? 0) >= 2;
+}
+
+/** A narrowing node: what tsc's control flow proved, taken as read. */
+export type Narrowing = Extract<IrExpr, { kind: "unionNarrow" | "downcast" }>;
+
+/** Does the emitter check this narrowing where it checks class unions
+ * (SEMANTICS.md S122)? A narrowing of a class union to one of its arms
+ * compares the box's tag, and a class union's arm taken as a descendant
+ * (`downcast` marked `classUnion`) compares the run-time class; either
+ * stops the program by name when a write the checker did not track
+ * replaced the value. No other narrowing is checked: an ordinary union's
+ * is the trust-the-checker read main always made. The one answer for both
+ * the emitter (which checks) and the lowering (which therefore never folds
+ * such a narrowing away, lower-exprs.ts pureReemittable), so the two agree.
+ * `armsOf` gives a union's arms by id. */
+export function checksNarrowing(e: Narrowing, armsOf: (unionId: string) => readonly IrType[] | undefined): boolean {
+  if (e.kind === "downcast") return e.classUnion === true;
+  return isClassUnion(armsOf(e.unionId));
 }
 
 interface Scanned {

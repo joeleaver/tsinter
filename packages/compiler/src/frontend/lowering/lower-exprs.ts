@@ -27,7 +27,8 @@ import { PoisonError, THIS_BINDING, boxFactsOf, dynUndefinedExpr, esDefinedFuncN
 import { isDynArmSite } from "./dyn-arm.js";
 import { armCast, armRetCast } from "./dyn-arm-rooted.js";
 import { noteDynArmExit } from "./dyn-arm-exits.js";
-import { classUnionInstanceOf, classUnionMember, classUnionReceiver, lowerClassReceiver } from "./lower-class-unions.js";
+import { checksNarrowing } from "../../ir/class-unions.js";
+import { classUnionInstanceOf, classUnionMember, classUnionReceiver, decidedKeeping, lowerClassReceiver } from "./lower-class-unions.js";
 import { armBag, bagPart } from "./dyn-arm-bag.js";
 import { IndexMergeContributor, lowerIndexMergeHelper, lowerNpmStaticSafeIndexRead, strCharsCall, tupleAsArray } from "./lower-containers.js";
 import { tupleCastToArray, tupleUnderArrayType } from "./tuple-array-casts.js";
@@ -3384,6 +3385,13 @@ function parenIsWriteReceiver(paren: ts.Expression): boolean {
       if (cond.kind === "boolLit") {
         return L.lowerExpr(cond.value ? expr.whenTrue : expr.whenFalse);
       }
+      // A condition decided but for a class-union narrowing it keeps
+      // (SEMANTICS.md S122): the narrowing runs, then only the chosen arm.
+      const decided = L.classUnionChecks ? decidedKeeping(cond) : null;
+      if (decided !== null) {
+        const arm = L.lowerExpr(decided.value ? expr.whenTrue : expr.whenFalse);
+        return { kind: "seqExpr", stmts: decided.effects, result: arm, type: arm.type, loc: locOf(expr) };
+      }
       const ctxTs = L.checker.getContextualType(expr);
       const ctxMapped = ctxTs ? L.mapTypeOf(ctxTs) : null;
       // Array-literal arms build directly as the slot's array type when
@@ -4930,19 +4938,19 @@ export function isUndefExpr(e: IrExpr, negated: boolean, loc: SrcLoc): IrExpr {
   return negated ? { kind: "unary", op: "!", operand: test, type: BOOL, loc } : test;
 }
 
-/** Is every narrowing an operation that can stop the program, here? Set
- * for the run of a Lowerer in LowererMode.classUnionChecks (by
- * withCheckedNarrowings): a program whose class unions are checked (GH #171,
- * SEMANTICS.md S122), where a write the checker did not track can leave a
- * narrowed binding holding another member, and only evaluating the
- * narrowing finds out. Off, a narrowing is the trust-the-checker read main
- * always made. */
-let checkedNarrowings = false;
+/** Where narrowings are checked, a union's arms by id: set for the run of
+ * a Lowerer in LowererMode.classUnionChecks (by withCheckedNarrowings), a
+ * program whose class unions the emitter checks (GH #171, SEMANTICS.md
+ * S122). There a write the checker did not track can leave a narrowed
+ * class-union binding holding another member, and only evaluating its
+ * narrowing finds out. Null, every narrowing is the trust-the-checker read
+ * main always made. */
+let checkedNarrowings: ((unionId: string) => readonly IrType[] | undefined) | null = null;
 
-/** `f()` with checkedNarrowings set to `on`, restored after. */
-export function withCheckedNarrowings<T>(on: boolean, f: () => T): T {
+/** `f()` with checkedNarrowings set to `armsOf`, restored after. */
+export function withCheckedNarrowings<T>(armsOf: ((unionId: string) => readonly IrType[] | undefined) | null, f: () => T): T {
   const outer = checkedNarrowings;
-  checkedNarrowings = on;
+  checkedNarrowings = armsOf;
   try {
     return f();
   } finally {
@@ -4959,12 +4967,17 @@ export function pureReemittable(e: IrExpr): boolean {
     // The trust-the-checker narrowing bridges over a pure read: extraction
     // and downcast are reads too (the +1 on ref payloads is RC bookkeeping,
     // not an observable effect — each emission owns its own copy). Where
-    // narrowings are checked, a narrowing IS the check: an answer its type
+    // class unions are checked, a narrowing the emitter checks (the one
+    // predicate both ask, checksNarrowing) IS the check: an answer its type
     // decides (`h === null` is false for an `h` narrowed to a class) is
     // right only once it has run. So no fold drops it: each keeps it in
     // front of its constant, as it keeps a call's effects, and a constant
-    // that could stand for a stale narrowing never reaches a fold.
-    if (e.kind === "unionNarrow" || e.kind === "downcast") return !checkedNarrowings && pureReemittable(e.value);
+    // that could stand for a stale narrowing never reaches a fold. Every
+    // other narrowing (an ordinary union's) stays the pure read it is on
+    // main, so ordinary code beside a class union lowers as main lowers it.
+    if (e.kind === "unionNarrow" || e.kind === "downcast") {
+      return !(checkedNarrowings !== null && checksNarrowing(e, checkedNarrowings)) && pureReemittable(e.value);
+    }
     return false;
   }
 
