@@ -5,6 +5,7 @@
 import { wideIndex } from "./big-widen.js";
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
+import { classInstanceRestValue, noteRecordRest } from "./class-rest.js";
 import { orderNoteCopy, orderNoteDelete, orderedShape } from "./record-order.js";
 import { lowerForOfGenerator, lowerYieldStarStatement } from "./lower-generators.js";
 import { BOOL, BYTES_U8, CAUGHT, DYN, F64, IrExpr, IrGlobal, IrJsOp, IrLocal, IrStmt, IrType, JSVAL, STRING, SrcLoc, UNDEFINED_T, VOID, arrayOf, isUnitType, shapeFieldCopy, shapeHasAccessorSlots, typeEquals, typeKey } from "../../ir/nodes.js";
@@ -23,7 +24,7 @@ import { expandoWritableTarget, lowerExpandoAssignStmt } from "./lower-expando.j
 import { ForOfIterProjection, lowerForOfArrayIter, lowerForOfMap, lowerForOfSearchParams, lowerForOfSet, objectIterOverIndexShape, strCharsCall } from "./lower-containers.js";
 import { bindingContextualGenericFnNodeOf, bindingGenericFnAliasInfoOf, bindingGenericFnInfoOf, bindingGenericFnNodeOf, bindingRestFnInfoOf, bindingRestFnNodeOf, deadUnmappableBinding, implicitLocalFnInfoOf, implicitLocalFnNodeOf, nullishExprUnitOf, nullishGenericBindingUnitOf, recordForInLiveHelper, recordKeysArrayCall } from "./lower-calls.js";
 import { isMixinFnBinding, mixinResultBindingClassOf } from "./lower-mixins.js";
-import type { ClassInfo, ClassIteratorInfo } from "./lower-classes.js";
+import type { ClassIteratorInfo } from "./lower-classes.js";
 import { genericIfaceBindingKeepsClass } from "./lower-classes.js";
 import { lowerStreamUnderscoreAssign, streamClassAliasDecl, streamSidesOf } from "./lower-stream.js";
 import { lowerHttpResPropertyAssignment, lowerServerCloseOverrideAssignment } from "./lower-server.js";
@@ -2889,7 +2890,8 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
         type: { kind: "record", shapeId: L.shapes.intern(rem.map((f) => shapeFieldCopy(f))) },
         loc,
       };
-      return L.coerceInto(el, packed, DYN);
+      const rest = L.coerceInto(el, packed, DYN);
+      return noteRecordRest(L, rest, srcType);
     }
     if (restT?.kind !== "record") {
       L.unsupported(
@@ -2916,94 +2918,6 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
     // GH #132: the rest object takes the source's remaining keys in the
     // source's own order.
     return orderNoteCopy(L, { kind: "recordLit", fields, type: restT, loc }, restT.shapeId, srcRef(), srcType.shapeId, loc);
-  }
-
-/** The fresh record for `{ a, ...rest }` over a CLASS-INSTANCE source:
-   * JS's CopyDataProperties copies the OWN ENUMERABLE properties — the
-   * instance FIELDS, base chain included, in property-creation order
-   * (base constructors assign theirs first) — and never the prototype
-   * members (methods and accessors stay behind; the checker's rest type
-   * excludes them too, so the two sides agree). The packed record must
-   * agree with the checker's rest type field-for-field — a non-public
-   * field IS copied by JS but the rest type cannot name it (silent
-   * divergence; fence) — and key-for-key in ORDER: the packed shape's
-   * JSON/Object.keys order is first-seen global metadata, and a checker
-   * rest type that reorders (own-before-inherited) would make the
-   * enumeration surfaces diverge from Node, so it fences instead of
-   * silently reordering. Runtime-provided chains (Error/EventEmitter/
-   * stream roots) carry runtime-internal state no record copy can
-   * reproduce — fenced. ES-#private fields are own but non-enumerable:
-   * JS skips them and so does the packing. */
-  function classInstanceRestValue(L: Lowerer, blame: ts.Node,
-    srcRef: () => IrExpr,
-    srcType: IrType & { kind: "object" },
-    info: ClassInfo,
-    consumed: Set<string>,
-    restT: IrType | null,): IrExpr {
-    const loc = locOf(blame);
-    for (let c: ClassInfo | null = info; c; c = c.base) {
-      if (c.builtinError || c.builtinEmitter || c.builtinStream) {
-        L.unsupported(
-          "SC1031",
-          blame,
-          "rest bindings over runtime-provided class instances (Error/EventEmitter/stream internals have no record form)",
-        );
-      }
-    }
-    if (restT?.kind !== "record") {
-      L.unsupported(
-        "SC1031",
-        blame,
-        restT
-          ? `rest bindings packing the remaining properties as '${L.fmt(restT)}' (only plain record types pack)`
-          : "rest bindings whose packed type has no static mapping (only plain record types pack)",
-      );
-    }
-    const restShape = L.shapes.get(restT.shapeId);
-    if (!restShape) throw new Error(`lowerer bug: rest binding over unknown shape ${restT.shapeId}`);
-    if (restShape.indexValue || restShape.tuple) {
-      L.unsupported("SC1031", blame, "rest bindings over index-signature shapes (the undeclared entries would need overflow packing)");
-    }
-    const remaining = info.def.fields.filter(
-      (f) => !f.name.startsWith("#") && !f.name.startsWith("%") && !consumed.has(f.name),
-    );
-    for (const f of remaining) {
-      if (!restShape.fields.some((rf) => rf.name === f.name)) {
-        L.unsupported(
-          "SC1031",
-          blame,
-          `rest bindings over instances of '${info.def.jsName ?? info.def.name}' (JS copies the non-public field '${f.name}' into the rest object, which the rest type cannot name)`,
-        );
-      }
-    }
-    for (const rf of restShape.fields) {
-      if (!remaining.some((f) => f.name === rf.name)) {
-        L.unsupported(
-          "SC1031",
-          blame,
-          `the rest field '${rf.name}' is not an instance field of '${info.def.jsName ?? info.def.name}'`,
-        );
-      }
-    }
-    const emitOrder = restShape.declaredOrder ?? restShape.fields.map((f) => f.name);
-    if (emitOrder.length !== remaining.length || emitOrder.some((n, i) => n !== remaining[i]!.name)) {
-      L.unsupported(
-        "SC1031",
-        blame,
-        "rest bindings over class instances whose packed key order cannot match Node's (Object.keys/JSON.stringify would enumerate the copied fields in a different order)",
-      );
-    }
-    const fields = remaining.map((f) => {
-      const fieldType = info.fields.get(f.name) ?? f.type;
-      const read = L.fieldGetExpr(
-        { container: "class", obj: srcRef(), className: srcType.className, field: f.name, fieldType },
-        loc,
-        blame,
-      );
-      const restFT = restShape.fields.find((rf) => rf.name === f.name)!.type;
-      return { name: f.name, value: L.coerceInto(blame, read, restFT) };
-    });
-    return { kind: "recordLit", fields, type: restT, loc };
   }
 
 /** The fences the island's element-wise object path shares: no rest
@@ -6629,7 +6543,7 @@ function isEsModuleStamp(expr: ts.Expression): boolean {
         if (!ts.isIdentifier(restTo)) {
           // `({ a, ...box.rest } = src)` — the rest packs identically and
           // lands through the property/element write machinery.
-          lowerAssignTargetInto(L, out, restTo, prop, null, () => packed);
+          lowerAssignTargetInto(L, out, restTo, prop, null, (t) => noteRecordRest(L, t === null ? packed : L.coerceInto(prop, packed, t), srcType, packed));
           continue;
         }
         const targetBinding = L.resolveWritable(restTo);
@@ -6639,7 +6553,7 @@ function isEsModuleStamp(expr: ts.Expression): boolean {
         out.push({
           kind: "assign",
           localId: targetBinding.id,
-          value: L.coerceInto(prop, packed, targetBinding.type),
+          value: noteRecordRest(L, L.coerceInto(prop, packed, targetBinding.type), srcType, packed),
           loc: locOf(prop),
         });
         continue;

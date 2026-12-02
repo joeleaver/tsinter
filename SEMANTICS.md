@@ -11122,6 +11122,44 @@ r` through a JSDoc record result) is S115's width-tolerant copy, not this
 judgment. **Tested by:**
 `packages/compiler/test/wasm-gh148-spread-width.test.ts`.
 
+*GH #307 amendment (every lane; tested on wasm and wasm-native).* An object
+rest of a class instance (`const { n, ...r } = b`, in a declaration, a
+parameter, a `for…of`, a nested pattern or an assignment) is in Node a fresh
+object with every own enumerable property the pattern does not take, and
+here a fresh record of the STATIC class's fields. An instance of a subclass
+that adds a field (`b: B` holding a `D extends B { d = 2 }`) has a key with
+no slot in that record, and until #307 the rest DROPPED it silently. Now,
+where the program could see the missing key, such an instance stops at the
+rest, at run time and by name ("an object rest of a 'B' that is a 'D' is
+not supported: Node copies its field 'd' too when the instance has it,
+…"); the stop comes after
+the source is evaluated and cannot be caught. Every other instance gets
+Node's answer: one of `B` itself, of a subclass that only adds methods,
+accessors or `#private` fields, only redeclares fields, or adds none the
+pattern leaves. "Could see" is judged by the rest's binding first: one
+that only reads fields, or is unused, is exact. Any other binding, and a
+rest with none, is judged by its record TYPE and the types it is
+width-copied to, as GH #148's spreads of a dynamic value are: the instance
+stops if a printer, JSON, a key listing, a crossing into `any` or
+`unknown`, a used object rest or another whole-value use reaches a value
+of one of them, or if a copy's type has a slot the rest lacks. Writes to
+the rest and its identity are exact (it is fresh in Node too). The ways to
+keep the key: narrow the source first (`if (b instanceof D)`), or
+destructure it as `any`. Known cost: the judgement counts a use it cannot
+see through, so a widened instance stops although no run could tell where
+the rest goes into `[r].indexOf(r)` or `Promise.resolve(r)`, where it is
+spread and only another key of the result is read, where its own rest is
+assigned to an `any` that is never used, where the rest's binding is a
+`let` later reassigned before it is printed (`r = { s: "x" }`), where it
+leaves its function and some other value of its type is printed, and where
+the subclass's field is a `declare` one (`declare d: number`) that nothing
+assigns: Node then has no `d` key, but a write the compiler cannot see
+(through `any`, `Object.assign`) would add one, so the field counts as
+added. A mixin's anonymous class is named in the stop by its base ("…
+that is an instance of an anonymous class extending 'B' …").
+**Tested by:** `packages/compiler/test/wasm-gh307-class-rest.test.ts` (both
+lanes); `tests/corpus/2966-class-rest.ts`.
+
 *Unit U2 amendment (wasm and wasm-native).* A copy (c) refuses at a
 CONTAINED slot — a `const`/`let` binding, a cast used in place, a typed
 parameter of a function literal handed to dynamic code, or a parameter of

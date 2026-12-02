@@ -1033,6 +1033,7 @@ const CLAIM_FLOOR: string[] = [
   "2961-regex-script-emoji-props.ts",
   "2964-regex-any-subject.ts",
   "2965-class-unions.ts",
+  "2966-class-rest.ts",
   "300-if-else.ts",
   "301-while.ts",
   "302-for.ts",

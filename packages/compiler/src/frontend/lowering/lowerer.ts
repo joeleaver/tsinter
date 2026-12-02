@@ -99,6 +99,7 @@ import {
   withUndefinedArm as withUndefinedArmCanonical,
 } from "../types.js";
 import { exitIsConsumedCopy, exitIsFresh, judgedExit, fnReturnsFresh, fnReturnsFreshArray, exitIsOwnView, isTemplateStrings, exitRefusal, carriesAccessors, isTypedComposite, islandViewPass, s115Diag, unviewWhat, viewOf } from "./island-views.js";
+import type { ClassRest } from "./class-rest.js";
 import { widthCopyPass } from "./width-copies.js";
 import { bigWidenTypeOf, programHoldsBigint } from "./big-widen.js";
 import { collectDynArmSyms, dynArmDecl, dynArmLet, dynArmKey, dynArmResultType } from "./dyn-arm.js";
@@ -1811,6 +1812,13 @@ export class Lowerer {
   /** The judged copies at contained slots S125 (c) accepted (a further
    * pass tries them on the dynamic arm, falling back if it fails). */
   readonly dynArmSoft = new Set<string>();
+  /** GH #307: the record literal of each object rest over a class instance
+   * → its source (class-rest.ts), and whether there is any. */
+  readonly classRests = new WeakMap<object, ClassRest>();
+  classRestNoted = false;
+  /** GH #307: an object rest of a RECORD whose IR shows no whole-value use of
+   * its source (class-rest.ts noteRecordRest) → that record's type. */
+  readonly recordRests = new WeakMap<object, IrType>();
   /** A judged exit's IR node → the key of its contained slot. */
   readonly dynArmExitNodes = new WeakMap<object, string>();
   /** Bindings and parameters holding the dynamic arm. */

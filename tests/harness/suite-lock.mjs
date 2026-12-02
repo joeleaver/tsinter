@@ -1,8 +1,8 @@
 /* Advisory single-flight lock for FULL suite runs (`vitest run` with no file
  * filters and no -t). Concurrent full suites — typically parallel agents —
- * oversubscribe the CPU and produce a known flake class (vitest worker RPC
- * timeouts, event-loop timing failures), so later runs queue behind the first
- * with a visible waiting message instead of thrashing.
+ * oversubscribe the CPU, stretching compile-heavy rows toward their
+ * timeouts and producing event-loop timing flakes, so later runs queue behind
+ * the first with a visible waiting message instead of thrashing.
  *
  * Deliberately simple and advisory: a pidfile in the OS temp dir, no daemon.
  * Stale locks (dead pid, unreadable record) are stolen; a waiter gives up
@@ -28,7 +28,7 @@ const POLL_MS = 2000;
 // open to today's behavior), never blocks a filtered run.
 const VALUE_FLAGS = new Set([
   "-t", "--testNamePattern", "--reporter", "--outputFile", "--config",
-  "--root", "--dir", "--project", "--pool", "--maxWorkers", "--minWorkers",
+  "--root", "--dir", "--project", "--pool", "--maxWorkers",
   "--exclude", "--shard", "--retry", "--bail", "--testTimeout", "--hookTimeout",
   "--environment", "--outputFile.json",
 ]);
