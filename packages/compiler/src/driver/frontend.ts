@@ -1,6 +1,5 @@
 /* The frontend pipeline every entry point runs, with the --npm-static reloads. */
 
-import { existsSync } from "node:fs";
 import { entryLoadDiag, type ScrDiagnostic } from "../diagnostics/diagnostic.js";
 import { entryConstantExports, entryFunctionExports, type EntryExportInfo } from "../frontend/lib-exports.js";
 import { entryContractFacts, type ContractFacts } from "../frontend/lib-contract.js";
@@ -14,6 +13,7 @@ import {
 import { EntryLoadError, checkPreflight, clearImportEdgeMemo, loadProgram } from "../frontend/program.js";
 import { lowerToIr, type LowerOptions, type LowerResult } from "../frontend/lowering/lowerer.js";
 import type { NpmStaticStatus } from "../coverage/report.js";
+import { SourceWorld } from "../frontend/world/source-world.js";
 import { detectAutoPackages, byEvaluationOrder } from "./auto-packages.js";
 import { diagKey, sc0001Keys, packagesNamedByDiag } from "./npm-attribution.js";
 
@@ -62,22 +62,46 @@ interface Frontend {
 /** runFrontend, with an entry the checker's program does not contain
  * answered as the SC0005 gate instead of a thrown error. */
 export function frontendOrGate(entryPath: string, npmStatic?: readonly string[] | "auto" | "lib", wasmGc = false): Frontend | ScrDiagnostic {
+  const world = new SourceWorld();
   try {
-    return runFrontend(entryPath, npmStatic, wasmGc);
+    return runFrontend(entryPath, npmStatic, wasmGc, world);
   } catch (e) {
     if (!(e instanceof EntryLoadError)) throw e;
-    return entryLoadDiag(entryPath, existsSync(entryPath));
+    return entryLoadDiag(entryPath, world.exists(entryPath));
   }
 }
 
-export function runFrontend(entryPath: string, npmStatic?: readonly string[] | "auto" | "lib", wasmGc = false): Frontend {
-  clearImportEdgeMemo();
-  try {
-    return runFrontendLoads(entryPath, npmStatic, wasmGc);
-  } finally {
-    // The reloads are over: the memo's file texts need not outlive them.
-    clearImportEdgeMemo();
+/** One compile's frontend, in its own source world (frontend/world/): the
+ * loads run inside it, and every method of the returned Frontend enters it
+ * again, so the lowering reads the same world the loads did. */
+export function runFrontend(
+  entryPath: string,
+  npmStatic?: readonly string[] | "auto" | "lib",
+  wasmGc = false,
+  world: SourceWorld = new SourceWorld(),
+): Frontend {
+  return world.run(() => {
+    try {
+      return enteredFrontend(world, runFrontendLoads(entryPath, npmStatic, wasmGc));
+    } finally {
+      // The reloads are over: the memo's file texts need not outlive them.
+      clearImportEdgeMemo();
+    }
+  });
+}
+
+/** `fe` with every function-valued member running inside `world`, so a
+ * member added to Frontend later is entered too, never called outside the
+ * compile's world. Plain data members are copied as they are. */
+function enteredFrontend(world: SourceWorld, fe: Frontend): Frontend {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(fe)) {
+    out[key] =
+      typeof value === "function"
+        ? (...args: unknown[]): unknown => world.run(() => (value as (...a: unknown[]) => unknown).apply(fe, args))
+        : value;
   }
+  return out as unknown as Frontend;
 }
 
 /** `wasmGc`: the build targets the WasmGC lanes, where no island engine

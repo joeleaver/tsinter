@@ -11,7 +11,6 @@ import {
   resolveBareModule,
   setProjectRealm,
 } from "../resolve.js";
-import { clearDevResolveCaches } from "../dev-resolve.js";
 import {
   adoptedOptionsFor,
   CHECK_ONLY_RELAXED,
@@ -276,9 +275,6 @@ export function loadProgram(
   // Non-opted workspace packages register lazily as preflight's own
   // resolver discovers their import edges.
   clearWorkspacePackages();
-  // Dev-runner resolution reads tsconfig and package.json files: one
-  // load's view (fixtures change between loads in long-lived processes).
-  clearDevResolveCaches();
   for (const pkg of opts?.npmStatic ?? []) {
     const probe = resolveBareModule(entryPath, pkg);
     if (probe?.workspaceDir !== undefined) registerWorkspacePackage(probe.packageName, probe.workspaceDir);

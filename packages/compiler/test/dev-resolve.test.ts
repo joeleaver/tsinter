@@ -13,9 +13,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
-import { clearDevResolveCaches, devResolve } from "../src/frontend/dev-resolve.js";
-import { scanDevGraph } from "../src/frontend/dev-graph.js";
+import { devResolve as devResolveRaw } from "../src/frontend/dev-resolve.js";
+import { scanDevGraph as scanDevGraphRaw } from "../src/frontend/dev-graph.js";
+import { inSourceWorld } from "./source-world.js";
 import { runWasm } from "./wasm-host.js";
+
+const devResolve = inSourceWorld(devResolveRaw);
+const scanDevGraph = inSourceWorld(scanDevGraphRaw);
 
 const LOADER = join(dirname(fileURLToPath(import.meta.url)), "../../../tests/real-apps-top10/harness/node-src-loader.mjs");
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-dev-resolve-"));
@@ -32,7 +36,6 @@ function tree(name: string, files: Record<string, string>): string {
     if (content.startsWith("->")) symlinkSync(content.slice(2), p, "dir");
     else writeFileSync(p, content);
   }
-  clearDevResolveCaches();
   return root;
 }
 

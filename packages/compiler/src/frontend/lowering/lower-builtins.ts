@@ -4,7 +4,6 @@
  * process.env access, and console.log detection. */
 import { isBigIntStatsType, lowerBigIntStatsProperty, lowerPlainStatsNumber, lowerStatCall } from "./lower-bigint.js";
 import { lowerFspOpenCall } from "./lower-filehandle.js";
-import { readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { dirname, resolve } from "node:path";
 import * as ts from "../ts7/adapter.js";
@@ -37,6 +36,7 @@ import { timerStyleCallback } from "./lower-calls.js";
 import { checkedFileMode, exitCodeMessage, fspCheckedFileMode } from "./lower-containers.js";
 import { registerHttpClientFnBinding } from "./lower-server.js";
 import { BOOL, BYTES_U8, CHILD_T, CHILDSTREAM_T, DYN, F64, FSWATCHER_T, PROCSTREAM_T, IrExpr, IrFunction, IrLibFn, IrLocal, IrStmt, IrType, JSVAL, NULL_T, SEARCH_PARAMS_T, SPAWNRES_T, STRING, SrcLoc, UNDEFINED_T, VOID, arrayOf, canBoxFuncIntoDyn, canConvertToDyn, funcOf, isUnitType, typeEquals, typeKey } from "../../ir/nodes.js";
+import { currentWorld } from "../world/source-world.js";
 
 
 
@@ -347,8 +347,9 @@ import { BOOL, BYTES_U8, CHILD_T, CHILDSTREAM_T, DYN, F64, FSWATCHER_T, PROCSTRE
         ? spec
         : resolve(dirname(cr.baseFile.fileName), spec);
       let text: string | null = null;
+      const world = currentWorld();
       try {
-        text = readFileSync(abs, "utf8");
+        text = world.readText(abs);
       } catch {
         /* the fence below speaks */
       }

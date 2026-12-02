@@ -28,6 +28,7 @@ import { afterAll, describe, expect, test } from "vitest";
 import * as ts from "../../packages/compiler/src/frontend/ts7/adapter.js";
 import { ambientDtsPath, ir, ISLAND_SURFACE, MATH_CONSTANTS, overridesDtsPath, STATIC_MATH_FNS, type IslandFnEntry } from "@tsinter/compiler";
 import { loadProgram } from "../../packages/compiler/src/frontend/program.js";
+import { SourceWorld } from "../../packages/compiler/src/frontend/world/source-world.js";
 
 function placeholder(t: ir.IrType): string {
   if (ir.typeEquals(t, ir.F64)) return "__num";
@@ -91,9 +92,12 @@ writeFileSync(
     ...propProbes.map((p, i) => `const __prop${i} = ${p.expr};`),
   ].join("\n"),
 );
-const load = loadProgram(probePath);
+// A compile's frontend runs in a source world (frontend/world/); this probe
+// load is its own.
+const world = new SourceWorld();
+const load = world.run(() => loadProgram(probePath));
 const { program, entry: sf } = load;
-afterAll(() => load.dispose());
+afterAll(() => world.run(() => load.dispose()));
 const checker = program.getTypeChecker();
 const ambient = ambientDtsPath();
 const overrides = overridesDtsPath();

@@ -1,27 +1,15 @@
-/* The resolver's file-system probes. */
+/* The resolver's file-system probes, answered by the compile's source world. */
 
-import { realpathSync, statSync } from "node:fs";
+import { currentWorld } from "../world/source-world.js";
 
 export function isFile(path: string): boolean {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
+  return currentWorld().isFile(path);
 }
 
 export function isDirectory(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
+  return currentWorld().isDirectory(path);
 }
 
 export function realpathOr(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    return path;
-  }
+  return currentWorld().realpathOr(path);
 }

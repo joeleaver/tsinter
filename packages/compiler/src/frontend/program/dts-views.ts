@@ -1,7 +1,6 @@
 /* The declaration views of --npm-static packages (npm-static.ts): which shipped
  * .d.ts a load registers for each opted-in package and subpath. */
 
-import { readFileSync } from "node:fs";
 import { packagePrefixOf, resolveBareModule } from "../resolve.js";
 import {
   dtsMirrorPathOf,
@@ -11,6 +10,7 @@ import {
   setNpmStaticDtsViewRefusal,
 } from "../npm-static.js";
 import { isJsSourceFileName } from "../shared.js";
+import { currentWorld } from "../world/source-world.js";
 
 /** Registers an opted-in package's declared-surface view (npm-static.ts,
  * SEMANTICS.md S133) when the ordinary types-first resolution of its bare
@@ -150,8 +150,9 @@ export function registerDtsViewsFromDeclarations(bareSites: ReadonlyMap<string, 
   const specsOf = (file: string): Set<string> => {
     const out = new Set<string>();
     let text: string;
+    const world = currentWorld();
     try {
-      text = readFileSync(file, "utf8");
+      text = world.readText(file);
     } catch {
       return out;
     }
