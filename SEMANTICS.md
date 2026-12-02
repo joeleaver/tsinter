@@ -10664,7 +10664,15 @@ own error path where Node runs on:
   instance of another class`, code SC1100. Node reads on: the old class's
   own fields are `undefined`, everything both classes have is right, and a
   replacement by `null` makes a member read a catchable TypeError. This
-  tier never reads another class's field that sits at the same offset. The
+  tier never reads another class's field that sits at the same offset, and
+  never answers from the narrowed type alone: where the type decides an
+  answer without the value (`h === null` is false for an `h` narrowed to a
+  class), the narrowing still runs first and stops the program, whatever
+  holds the answer (a condition of `?:`, `if`, a loop, `&&`, `||`, `!`, a
+  `switch`, a comma or a template, nested to any depth). Such a program is
+  lowered a second time with every narrowing kept in front of the constant
+  it decides, as a call's effects are; `undefined` written into the slot is
+  tested at run time instead and answers as in Node (S119). The
   check is the use's, not the write's: a program that replaces the value
   and tests it again outside the narrowed region runs as in Node.
   That includes the narrowing a declaration makes: `let x: A | B = new A()`

@@ -5,7 +5,8 @@
  * program by name (SEMANTICS.md S122), and never reads the other class's
  * field that happens to sit at the same offset. The ways a narrowed value is
  * used, and the programs that compiled before #171, are in
- * wasm-gh171-flows.test.ts.
+ * wasm-gh171-flows.test.ts; the answers its narrowed type decides (`h ===
+ * null` in a condition) in wasm-gh171-folds.test.ts.
  *
  * Every row equals Node (spawned at test time), stops at the named fence
  * after printing Node's prefix, or refuses the build, on both lanes. */
@@ -285,66 +286,6 @@ const q: (P | R)[] = [first()];
 const x = first();
 if (x instanceof P) { console.log(x.n); console.log(q.concat([x]).length); }`,
     fence: { text: /a 'P\[\]' value is not representable in the target union/, stdout: "1\n" },
-  },
-  {
-    id: "GH171-70 a stale narrowed class union compared with null in a ternary condition",
-    src: `class A { x = 1; n = "n"; }
-class B { x = 2; n = "m"; b = 1; }
-type U = A | B | null | undefined;
-const start = (): U => null;
-let h = start();
-function put(v: U): void { h = v; }
-put(new A());
-if (h instanceof A) { put(null); console.log(h === null ? "T" : "F"); }`,
-    fence: { text: MEMBER, stdout: "" },
-  },
-  {
-    id: "GH171-71 the same comparison in a ternary used as a statement",
-    src: `class A { x = 1; n = "n"; }
-class B { x = 2; n = "m"; b = 1; }
-type U = A | B | null | undefined;
-const start = (): U => null;
-let h = start();
-function put(v: U): void { h = v; }
-put(new A());
-if (h instanceof A) { put(null); h === null ? console.log("T") : console.log("F"); }`,
-    fence: { text: MEMBER, stdout: "" },
-  },
-  {
-    id: "GH171-72 the same comparison, !==, in a ternary inside a closure called at once",
-    src: `class A { x = 1; n = "n"; }
-class B { x = 2; n = "m"; b = 1; }
-type U = A | B | null | undefined;
-const start = (): U => null;
-let h = start();
-function put(v: U): void { h = v; }
-put(new A());
-if (h instanceof A) { put(null); const t = ((): number => (h !== null ? 1 : 2))(); console.log(t); }`,
-    fence: { text: MEMBER, stdout: "" },
-  },
-  {
-    id: "GH171-73 the same comparison in a ternary inside a while condition",
-    src: `class A { x = 1; n = "n"; }
-class B { x = 2; n = "m"; b = 1; }
-type U = A | B | null | undefined;
-const start = (): U => null;
-let h = start();
-function put(v: U): void { h = v; }
-put(new A());
-let i = 0;
-if (h instanceof A) { put(null); while ((h === null ? 3 : 1) > i) i++; console.log(i); }`,
-    fence: { text: MEMBER, stdout: "" },
-  },
-  {
-    id: "GH171-74 a ternary on a narrowed class union that kept its class equals Node",
-    src: `class A { x = 1; n = "n"; }
-class B { x = 2; n = "m"; b = 1; }
-type U = A | B | null | undefined;
-const start = (): U => null;
-let h = start();
-function put(v: U): void { h = v; }
-put(new A());
-if (h instanceof A) { console.log(h === null ? "T" : "F", h !== null ? h.x : 0); h === null ? console.log("T") : console.log("F"); }`,
   },
   {
     id: "GH171-75 a generic bounded by a class union writes the common ancestor's field of the one class it was called with",

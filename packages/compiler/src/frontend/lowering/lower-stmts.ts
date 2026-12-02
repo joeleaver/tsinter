@@ -40,7 +40,6 @@ import { canonicalBuiltinModule, isRelativeSpecifier, stubBuiltinModuleOf } from
 import { probeNodeRequireRefusal } from "../npm.js";
 import { lowerExecCompanionDecl, lowerRegexLastIndexIncDec, lowerRegexLastIndexWrite } from "./lower-regex.js";
 import { lowerTypedErrorExpandoWrite } from "./typed-error-dyn.js";
-import { chosenBy } from "../../ir/class-unions.js";
 
 /** `const X = /* @__PURE__ *\/ makeX()` at a module's top level: every
  * declarator initialized by a call (or `new`) carrying the bundler PURE
@@ -5242,7 +5241,7 @@ function isEsModuleStamp(expr: ts.Expression): boolean {
     }
     const cond = L.lowerCondition(expr.condition);
     const arm = (e: ts.Expression): IrStmt[] => [lowerExprStatement(L, e)];
-    if (cond.kind === "boolLit") return chosenBy<IrStmt>(cond, { kind: "block", body: arm(cond.value ? expr.whenTrue : expr.whenFalse), loc: locOf(expr) });
+    if (cond.kind === "boolLit") return { kind: "block", body: arm(cond.value ? expr.whenTrue : expr.whenFalse), loc: locOf(expr) };
     return { kind: "if", cond, then: arm(expr.whenTrue), else_: arm(expr.whenFalse), loc: locOf(expr) };
   }
 

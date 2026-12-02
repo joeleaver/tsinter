@@ -318,7 +318,7 @@ import { SymBuilder } from "./symbols.js";
 import { BigBuilder } from "./bigint.js";
 import { UnionBuilder, type UnionArmRep } from "./unions.js";
 import { UnionClasses, emitInInterval } from "./union-classes.js";
-import { evaluateFolded, isClassUnion, usesClassUnions } from "../../ir/class-unions.js";
+import { isClassUnion, usesClassUnions } from "../../ir/class-unions.js";
 import { UNDEF_BOOL, UNDEF_F64_BITS, UNDEF_UNION_TAG } from "./undef.js";
 import { Code, ENGINE_MEMORY, addZeroTailType, resetZeroTailTypes, setCanonNaNFunc, setCharsType, setTrapHook } from "./code.js";
 import { EngineFormatError, fencedGlobalIn, loadEngine, type EngineImage } from "./engine.js";
@@ -3559,7 +3559,11 @@ class Assembler {
     this.nodesLive = this.strViewsLive || hasStrConcat(mod);
     this.undefSlots = (mod as { undefSlots?: true }).undefSlots === true;
     this.classUnions = this.undefSlots && usesClassUnions(asIrModule(mod), () => reachableFunctionNames(mod));
-    if (this.classUnions) evaluateFolded(mod.functions);
+    // A check of a class union is sound only where no fold dropped a
+    // narrowing it stands behind (lowerToIr, LowererMode.classUnionChecks).
+    if (this.classUnions && (mod as { classUnionChecks?: true }).classUnionChecks !== true) {
+      throw new Error("internal: a module using class unions was lowered without classUnionChecks");
+    }
     resetZeroTailTypes();
     this.idKeys = moduleHasIdentityKeys(mod);
     this.undefMarksLive = this.undefSlots && moduleCanLackKey(mod as unknown as { functions: unknown });

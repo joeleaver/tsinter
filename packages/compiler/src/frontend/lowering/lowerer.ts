@@ -132,8 +132,9 @@ import { insertModuleTdzChecks } from "./module-tdz-guards.js";
 import { markStubDiag, stubDiagFor, type StubIndex } from "./stub-builtins.js";
 import { paramPatternGuards, lowerStmts, noteBlockedBindings, isBlockedBinding, lowerScopedBlock, predeclareForwardCapture, predeclareForwardFnDecl, predeclareForwardVar, rejectJumpCrossingFinally, lowerStmt, lowerVarStatement, lowerDestructuringDecl, lowerDestructuringAssignParts, lowerBindingPattern, lowerJsvalBindingPattern, checkBindingElement, bindPatternTarget, lowerVarDeclList, lowerVarDecl, lowerSwitch, lowerTry, lowerExprStatement, lowerForOf, lowerForStatement } from "./lower-stmts.js";
 import { classUnionInto, nearestClassArm } from "./lower-class-unions.js";
+import { usesClassUnions } from "../../ir/class-unions.js";
 import { hybridWritePass, orderNoteCopy, orderedFieldStmts, orderedShape } from "./record-order.js";
-import { asDynOperand, bindOnce, captureAssignValue, takeHeldProbe, isMatchSliceType, FieldTarget, droppableStatic, lowerDynObjectLiteral, lowerExpr, maybeNarrow, lowerUnitComparison, lowerNullishCoalesce, lowerOptionalChain, finishOptionalChain, lowerCondition, ensureBool, requireTruthyUnion, eqComparableUnion, lowerIntrinsicProperty, lowerArrayLiteral, lowerObjectLiteral, lowerShorthandValue, rejectThisInObjectMethod, lowerElementAccess, lowerElementWrite, lowerRecordKeyRead, ensureString, lowerTemplate, lowerAsExpression, lowerPrefixUnary, lowerBinary, lowerCaughtTypeofTest, caughtRead, caughtLocalOf, caughtToString, lowerInstanceOf, lowerRegexLiteral, lowerFieldRead, lowerUnionProperty, fieldTarget, fieldGetExpr, fieldSetStmt, lowerFieldCompound, uniqueSymbolKeyOf, foldedStringKeyOf } from "./lower-exprs.js";
+import { withCheckedNarrowings, asDynOperand, bindOnce, captureAssignValue, takeHeldProbe, isMatchSliceType, FieldTarget, droppableStatic, lowerDynObjectLiteral, lowerExpr, maybeNarrow, lowerUnitComparison, lowerNullishCoalesce, lowerOptionalChain, finishOptionalChain, lowerCondition, ensureBool, requireTruthyUnion, eqComparableUnion, lowerIntrinsicProperty, lowerArrayLiteral, lowerObjectLiteral, lowerShorthandValue, rejectThisInObjectMethod, lowerElementAccess, lowerElementWrite, lowerRecordKeyRead, ensureString, lowerTemplate, lowerAsExpression, lowerPrefixUnary, lowerBinary, lowerCaughtTypeofTest, caughtRead, caughtLocalOf, caughtToString, lowerInstanceOf, lowerRegexLiteral, lowerFieldRead, lowerUnionProperty, fieldTarget, fieldGetExpr, fieldSetStmt, lowerFieldCompound, uniqueSymbolKeyOf, foldedStringKeyOf } from "./lower-exprs.js";
 import type { ExpandoMember } from "./lower-expando.js";
 import { absentArg, admitFunctionValue, cleanFuncAdaptable, surplusParamsAbsent } from "./fn-value-arity.js";
 import { lowerRecordFieldCall, lowerObjectMethodCall, withInstanceDepth } from "./lower-calls.js";
@@ -537,6 +538,12 @@ export interface LowererMode {
   /** Unit S125-J, M0: the failed share attempts by site, one map for every
    * arm round of a build (arm-failures.ts). */
   armFailures?: ArmFailures;
+  /** GH #171 (SEMANTICS.md S122): every narrowing is a check that can stop
+   * the program, so no fold drops one (lower-exprs.ts, checkedNarrowings).
+   * lowerToIr sets it for a program whose lowering without it met a class-
+   * union construct: one main refused, whose class unions the emitter
+   * checks. */
+  classUnionChecks?: boolean;
 }
 
 /** Build lowering runs in two passes over the same ts.Program:
@@ -643,9 +650,16 @@ export function lowerToIr(
   let reachable = (ffiImports.length === 0 ? validation : discovery()).discover(reachRoots);
   const armFailures: ArmFailures = new Map();
   const pass: ArmPassFn = (dynArmSites, noSpec, exactSites) => {
+    // GH #171 (SEMANTICS.md S122): a program is lowered as main lowered it
+    // first. Only if that lowering met a class-union construct (a program
+    // main refused) does it lower again with every narrowing a check no
+    // fold drops: whether the emitter checks class unions is known only
+    // from the lowered program, and every fold already happened in it.
+    let classUnionChecks = false;
     for (;;) {
       const l = new Lowerer(program, entry, moduleOrder, dynamic, {
         reachable,
+        classUnionChecks,
         targetPlatform,
         hostFetch,
         undefSlots,
@@ -671,6 +685,14 @@ export function lowerToIr(
         reachable = discovery().discover(reachRoots);
         continue;
       }
+      // The emitter's test (usesClassUnions) over every function, which
+      // holds the reachable ones it asks about: a program it checks is
+      // always one lowered for it.
+      const lowered = r.module;
+      if (!classUnionChecks && undefSlots && lowered !== null && usesClassUnions(lowered, () => new Set(lowered.functions.map((f) => f.name)))) {
+        classUnionChecks = true;
+        continue;
+      }
       // A pass that took either arm must also validate: an IR mismatch it
       // made falls back like a refusal.
       const took = dynArmSites.size > 0 || l.specKeys.size > 0 || noSpec.size > 0 || exactSites.size > 0;
@@ -684,6 +706,7 @@ export function lowerToIr(
     reachable,
     remainder: true,
     alreadyFlushed: emit.flushedSymbols,
+    classUnionChecks: emit.classUnionChecks,
     targetPlatform,
     hostFetch,
     undefSlots,
@@ -2034,6 +2057,8 @@ export class Lowerer {
   readonly hostFetch: boolean;
   /** LowererMode.undefSlots: typed slots carry undefined (wasm lanes). */
   readonly undefSlots: boolean;
+  /** LowererMode.classUnionChecks: narrowings are checks, never dropped. */
+  readonly classUnionChecks: boolean;
   /** LowererMode.sharedDynamic: one dynamic world (wasm lanes) — `any`,
    * `unknown`, `object` and JS residue are the shared island value. */
   readonly sharedDynamic: boolean;
@@ -2120,6 +2145,7 @@ export class Lowerer {
     this.targetPlatform = mode.targetPlatform ?? process.platform;
     this.hostFetch = mode.hostFetch ?? false;
     this.undefSlots = mode.undefSlots ?? false;
+    this.classUnionChecks = mode.classUnionChecks ?? false;
     this.startupCrash = mode.startupCrash ?? null;
     this.ffiImports = mode.ffiImports ?? [];
     this.ffiImportsByName = new Map(this.ffiImports.map((entry) => [entry.name, entry]));
@@ -3002,6 +3028,10 @@ export class Lowerer {
   }
 
   run(): LowerResult {
+    return withCheckedNarrowings(this.classUnionChecks, () => this.lowerProgram());
+  }
+
+  private lowerProgram(): LowerResult {
     const parts = this.splitFiles();
     this.collectProgram(parts);
     // Decorated classes analyze AFTER the whole collection pass: a
@@ -3256,6 +3286,7 @@ export class Lowerer {
             entry: ENTRY_NAME,
             ...(this.ffiImports.length > 0 ? { ffiImports: [...this.ffiImports] } : {}),
             ...(this.undefSlots ? { undefSlots: true as const } : {}),
+            ...(this.classUnionChecks ? { classUnionChecks: true as const } : {}),
             ...(this.sharedDynamic ? { sharedDynamic: true as const } : {}),
             ...(this.es5 !== null && this.es5.tsCtors.size > 0 ? { objModel: true as const } : {}),
             ...(errViews !== null ? { errViews } : {}),

@@ -898,6 +898,11 @@ export interface IrModule {
    * an empty array and a missing record key with the slot's undefined
    * instead of trapping). Set for the WasmGC lanes only. */
   undefSlots?: true;
+  /** GH #171 (SEMANTICS.md S122): lowered with every narrowing a check no
+   * fold dropped (LowererMode.classUnionChecks). Set on a program that
+   * holds a class-union construct, the only kind whose class unions the
+   * emitter checks. */
+  classUnionChecks?: true;
   /** Unit U1a: the program took the one dynamic world (a TypeScript program
    * on the WasmGC lanes — `any`/`unknown`/`object` are one island value);
    * absent when it kept the checked-dynamic world (a program with a

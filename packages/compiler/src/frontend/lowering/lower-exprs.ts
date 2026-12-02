@@ -27,7 +27,6 @@ import { PoisonError, THIS_BINDING, boxFactsOf, dynUndefinedExpr, esDefinedFuncN
 import { isDynArmSite } from "./dyn-arm.js";
 import { armCast, armRetCast } from "./dyn-arm-rooted.js";
 import { noteDynArmExit } from "./dyn-arm-exits.js";
-import { chosenBy, foldedOver } from "../../ir/class-unions.js";
 import { classUnionInstanceOf, classUnionMember, classUnionReceiver, lowerClassReceiver } from "./lower-class-unions.js";
 import { armBag, bagPart } from "./dyn-arm-bag.js";
 import { IndexMergeContributor, lowerIndexMergeHelper, lowerNpmStaticSafeIndexRead, strCharsCall, tupleAsArray } from "./lower-containers.js";
@@ -3383,9 +3382,7 @@ function parenIsWriteReceiver(paren: ts.Expression): boolean {
       // literals) sit untaken in compiled JS. A boolLit carries no
       // effects, so dropping the condition read loses nothing.
       if (cond.kind === "boolLit") {
-        // A comparison folded over a class union still runs first where the
-        // program checks its class unions (ir/class-unions.ts).
-        return chosenBy(cond, L.lowerExpr(cond.value ? expr.whenTrue : expr.whenFalse));
+        return L.lowerExpr(cond.value ? expr.whenTrue : expr.whenFalse);
       }
       const ctxTs = L.checker.getContextualType(expr);
       const ctxMapped = ctxTs ? L.mapTypeOf(ctxTs) : null;
@@ -3801,7 +3798,7 @@ function parenIsWriteReceiver(paren: ts.Expression): boolean {
    * true`. */
   function foldKeepingOperand(L: Lowerer, other: IrExpr, answer: boolean, loc: SrcLoc): IrExpr | null {
     const lit: IrExpr = { kind: "boolLit", value: answer, type: BOOL, loc };
-    if (droppableStatic(other)) return foldedOver(lit, other, (id) => L.unions.get(id)?.arms);
+    if (droppableStatic(other)) return lit;
     let evalOnce: IrExpr | null = null;
     const k = other.type.kind;
     if (k === "bool") evalOnce = other;
@@ -4933,13 +4930,41 @@ export function isUndefExpr(e: IrExpr, negated: boolean, loc: SrcLoc): IrExpr {
   return negated ? { kind: "unary", op: "!", operand: test, type: BOOL, loc } : test;
 }
 
+/** Is every narrowing an operation that can stop the program, here? Set
+ * for the run of a Lowerer in LowererMode.classUnionChecks (by
+ * withCheckedNarrowings): a program whose class unions are checked (GH #171,
+ * SEMANTICS.md S122), where a write the checker did not track can leave a
+ * narrowed binding holding another member, and only evaluating the
+ * narrowing finds out. Off, a narrowing is the trust-the-checker read main
+ * always made. */
+let checkedNarrowings = false;
+
+/** `f()` with checkedNarrowings set to `on`, restored after. */
+export function withCheckedNarrowings<T>(on: boolean, f: () => T): T {
+  const outer = checkedNarrowings;
+  checkedNarrowings = on;
+  try {
+    return f();
+  } finally {
+    checkedNarrowings = outer;
+  }
+}
+
+/** Can `e` be evaluated again, or not at all, with nothing observable
+ * changed? What every fold asks of an operand it drops (the leaves of
+ * droppableStatic), and every rewrite of a value it reads twice. */
 export function pureReemittable(e: IrExpr): boolean {
     if (e.kind === "varRef") return true;
     if (e.kind === "recordGet" || e.kind === "fieldGet") return pureReemittable(e.obj);
     // The trust-the-checker narrowing bridges over a pure read: extraction
     // and downcast are reads too (the +1 on ref payloads is RC bookkeeping,
-    // not an observable effect — each emission owns its own copy).
-    if (e.kind === "unionNarrow" || e.kind === "downcast") return pureReemittable(e.value);
+    // not an observable effect — each emission owns its own copy). Where
+    // narrowings are checked, a narrowing IS the check: an answer its type
+    // decides (`h === null` is false for an `h` narrowed to a class) is
+    // right only once it has run. So no fold drops it: each keeps it in
+    // front of its constant, as it keeps a call's effects, and a constant
+    // that could stand for a stale narrowing never reaches a fold.
+    if (e.kind === "unionNarrow" || e.kind === "downcast") return !checkedNarrowings && pureReemittable(e.value);
     return false;
   }
 
