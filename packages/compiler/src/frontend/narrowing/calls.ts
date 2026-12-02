@@ -20,7 +20,7 @@ import { type Cx, isClassLike, skipOuter } from "./context.js";
 import { ALL, ESCAPED, type Effect, TO_PRIMITIVE } from "./effect.js";
 import type { ProgramIndex } from "./program.js";
 import { type Behavior, construction, namespaceFunction, primitiveMethod, SAFE_ITERABLES, staticFunction } from "./library.js";
-import { memberName } from "./refs.js";
+import { memberName, memberSymbol } from "./refs.js";
 
 export class Calls {
   constructor(private readonly ix: ProgramIndex) {}
@@ -93,7 +93,7 @@ export class Calls {
         return;
       }
     }
-    const s = ts.isIdentifier(c) ? this.cx.symbolAt(c) : ts.isPropertyAccessExpression(c) ? this.cx.symbolAt(c.name) : undefined;
+    const s = ts.isIdentifier(c) ? this.cx.symbolAt(c) : ts.isPropertyAccessExpression(c) || ts.isElementAccessExpression(c) ? memberSymbol(this.cx, c) : undefined;
     // A library function called through a value (`Array.prototype.includes
     // .call(o, x)`) runs on whatever receiver and arguments it is given:
     // the program's getters, conversions and callbacks among them.

@@ -14,8 +14,8 @@ import * as ts from "../ts7/adapter.js";
 import { type Cx, skipOuter } from "./context.js";
 import { nameOf } from "./local.js";
 import type { ProgramIndex } from "./program.js";
-import { literalKey } from "./refs.js";
-import { climb, isCalleePosition, isValueUse, isWriteTarget, rootIdentifier } from "./syntax.js";
+import { literalKey, memberName, memberSymbol } from "./refs.js";
+import { climb, isCalleePosition, isReceiver, isValueUse, isWriteTarget, rootIdentifier } from "./syntax.js";
 
 /** Library functions that define accessors, or read a property's accessor
  * function out of its object. */
@@ -83,9 +83,14 @@ export class LibraryUses {
       return;
     }
     if (name === "mainModule") ix.namespacesEscape = true;
-    if (ts.isPropertyAccessExpression(n) && this.isLibraryMember(n)) {
-      const s = this.cx.symbolAt(n.name);
-      if (s !== undefined && (s.flags & (ts.SymbolFlags.Method | ts.SymbolFlags.Function)) !== 0 && isValueUse(n)) ix.libraryFunctionValues = true;
+    if (this.isLibraryMember(n)) {
+      const s = memberSymbol(this.cx, n);
+      // A library function as a value, or as the receiver of a member
+      // (`f.bind(o)`, `f["call"]`) other than a direct `f.call(…)` /
+      // `f.apply(…)` (Calls.callValue resolves those at the call): library
+      // code may later run on the program's objects.
+      const fn = s !== undefined && (s.flags & (ts.SymbolFlags.Method | ts.SymbolFlags.Function)) !== 0;
+      if (fn && (isValueUse(n) || (isReceiver(n) && !directCallOrApply(n)))) ix.libraryFunctionValues = true;
       // A namespace object read off another (`events.EventEmitter`).
       if (s !== undefined && (s.flags & ts.SymbolFlags.ValueModule) !== 0 && isValueUse(n)) ix.library.forceSymbol(s);
       return;
@@ -136,8 +141,8 @@ export class LibraryUses {
       };
       if (args.some(libraryArg)) ix.libraryFunctionValues = true;
     }
-    const owner = ts.isPropertyAccessExpression(callee) ? skipOuter(callee.expression) : null;
-    const of = owner !== null && ts.isIdentifier(owner) ? owner.text : null;
+    const owner = skipOuter(callee.expression);
+    const of = ts.isIdentifier(owner) ? owner.text : null;
     // Keys from data, values the program's: `Object.fromEntries`, a reviver.
     if ((of === "Object" && name === "fromEntries") || (of === "JSON" && name === "parse" && args.length > 1)) ix.dynamicFunctionStores = true;
     if (of === "Object" && name === "assign") for (const a of args.slice(1)) this.copiesFrom(a);
@@ -146,8 +151,7 @@ export class LibraryUses {
   }
 
   private isLibraryMember(n: ts.PropertyAccessExpression | ts.ElementAccessExpression): boolean {
-    if (!ts.isPropertyAccessExpression(n)) return false;
-    const s = this.cx.symbolAt(n.name);
+    const s = memberSymbol(this.cx, n);
     return s !== undefined && this.cx.isLibrary(s);
   }
 
@@ -157,7 +161,7 @@ export class LibraryUses {
   private reflective(callee: ts.PropertyAccessExpression | ts.ElementAccessExpression): void {
     const ix = this.ix;
     const { parent: call } = climb(callee);
-    const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : "";
+    const name = memberName(callee) ?? "";
     if (name === "defineProperty" && ts.isCallExpression(call) && call.arguments.length >= 3) {
       const key = literalKey(call.arguments[1]!);
       const desc = skipOuter(call.arguments[2]!);
@@ -190,4 +194,12 @@ function isLibraryValueType(cx: Cx, t: ts.Type): boolean {
     const s = p.getSymbol();
     return s !== undefined && cx.isLibrary(s);
   });
+}
+
+/** `f.call(…)` / `f.apply(…)` / `f["call"](…)`: n is f, called at once. */
+function directCallOrApply(n: ts.Node): boolean {
+  const { parent } = climb(n);
+  if (!ts.isPropertyAccessExpression(parent) && !ts.isElementAccessExpression(parent)) return false;
+  const name = memberName(parent);
+  return (name === "call" || name === "apply") && isCalleePosition(parent);
 }

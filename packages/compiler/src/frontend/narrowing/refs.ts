@@ -40,6 +40,16 @@ export function memberName(e: ts.PropertyAccessExpression | ts.ElementAccessExpr
   return literalKey(e.argumentExpression);
 }
 
+/** The member symbol a member access reads, `o.m` and `o["m"]` alike;
+ * undefined when the key is not spelled or the type has no such member. */
+export function memberSymbol(cx: Cx, e: ts.PropertyAccessExpression | ts.ElementAccessExpression): ts.Symbol | undefined {
+  if (ts.isPropertyAccessExpression(e)) return cx.symbolAt(e.name);
+  const name = literalKey(e.argumentExpression);
+  if (name === null) return undefined;
+  // getPropertyOfType looks through to the apparent type: `"s"["at"]` is String's.
+  return cx.checker.getPropertyOfType(cx.checker.getTypeAtLocation(e.expression), name);
+}
+
 /** The variable a name is, when it is one (not a property, type or label). */
 export function variableOf(cx: Cx, id: ts.Identifier): number | null {
   const s = cx.symbolAt(id);

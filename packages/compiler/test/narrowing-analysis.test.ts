@@ -438,16 +438,14 @@ function f() { if (g instanceof A) { (q as unknown as { m(): void }).m(); chk(g)
       ).toEqual(["stale"]);
     });
 
-    test("a class with a private member holds no function", () => {
+    test("a class with a private member, built by a base that returns a function", () => {
       expect(
         verdicts(`${pre}
-class Box { #v = 1; get v(): number { return this.#v; } }
-class M { m(): void {} }
-const q = { m: new Box() };
-function f(o: M) { if (g instanceof A) { o.m(); chk(g); } }
-f(new M());
-chk(q);`),
-      ).toEqual(["proven", "proven"]);
+class Base { constructor() { return Object.assign(() => w(), {}); } }
+class P extends Base { #x = 1; }
+const q = { m: new P() };
+function f() { if (g instanceof A) { (q.m as unknown as () => void)(); chk(g); } }`),
+      ).toEqual(["stale"]);
     });
   });
 
@@ -464,6 +462,29 @@ function f2() { if (g instanceof A) { [].indexOf.call(al, 1); chk(g); } }
 const inc = Array.prototype.includes;
 function f3() { if (g instanceof A) { inc.call(al, 1); chk(g); } }`),
       ).toEqual(["stale", "stale", "stale"]);
+    });
+
+    // Each case alone: one that reads a library function as a value would
+    // make every call through a value reach anything.
+    test("read by element access", () => {
+      expect(verdicts(`${pre}\nfunction f() { if (g instanceof A) { Array.prototype["includes"].call(al, 1); chk(g); } }`)).toEqual(["stale"]);
+      expect(verdicts(`${pre}\nconst at = "s"["at"];\nfunction f() { if (g instanceof A) { at.call(al, 0); chk(g); } }`)).toEqual(["stale"]);
+      expect(verdicts(`${pre}\nconst inc = Array.prototype["includes"];\nfunction f() { if (g instanceof A) { inc.call(al, 1); chk(g); } }`)).toEqual(["stale"]);
+    });
+
+    test("bound to the program's object", () => {
+      expect(verdicts(`${pre}\nconst b = Array.prototype.includes.bind(al);\nfunction f() { if (g instanceof A) { b(1); chk(g); } }`)).toEqual(["stale"]);
+    });
+
+    test("a reflective call by element access", () => {
+      expect(
+        verdicts(`
+let g: A | B = new A();
+function w() { g = new B(); }
+const o: { m?: number } = {};
+Object["defineProperty"](o, "m", { get() { w(); return 1; } });
+function f() { if (g instanceof A) { const t = o.m; chk(g); } }`),
+      ).toEqual(["stale", "gave up: `defineProperty` with accessors or keys the program does not spell"]);
     });
   });
 });

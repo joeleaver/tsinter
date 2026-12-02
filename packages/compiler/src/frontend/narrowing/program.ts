@@ -448,7 +448,7 @@ export class ProgramIndex {
     const cx = this.cx;
     if (cx.isLibrary(s)) {
       if ((s.flags & ts.SymbolFlags.ValueModule) !== 0) this.library.forceSymbol(s);
-      else if (cx.mayBeFunctionType(cx.checker.getTypeOfSymbol(s))) {
+      else if (cx.mayHoldFunctionType(cx.checker.getTypeOfSymbol(s))) {
         this.libraryFunctionValues = true;
         this.loose(name);
       }
