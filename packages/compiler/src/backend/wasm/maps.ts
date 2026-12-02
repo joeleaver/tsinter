@@ -1777,8 +1777,8 @@ export class MapBuilder {
   /** %w.map.addAll — (map, srcVec) -> (). `new Set(values)`: add() every
    * element of one borrowed T[] in order — duplicates collapse (first
    * insertion position wins, SameValueZero), matching a plain source-
-   * order loop of `set(map, elem, 0)` calls. `vecStruct`/`vecBufType` are
-   * the seed array's OWN vector type (arrays.ts's VecInfo shape, threaded
+   * order loop of `set(map, elem, 0)` calls. `vecStruct` is
+   * the seed array's OWN vector struct (arrays.ts's VecInfo shape, threaded
    * in by the caller rather than imported as a full VecInfo — maps.ts
    * stays decoupled from arrays.ts's BUILDER the way it stays decoupled
    * from IrType, but the vec struct's (LEN, BUF) FIELD LAYOUT is imported
@@ -1790,13 +1790,14 @@ export class MapBuilder {
    * the same map-key with a DIFFERENT vec type must not share one cached
    * function — nothing distinguishes them today (a Set's seed element
    * kind always equals its own key kind), but the cache must not rely on
-   * that staying true. The seed's element kind being exactly the map's
-   * own key kind is also why no bool/i8-packed case exists here the way
-   * arrays.ts's general element-kind switch needs one — a plain
-   * `arrayGet` always reads the right storage, and a str-kind element
-   * gets the same defensive `refAsNonNull` arrays.ts's own
-   * `emitElemRead` uses for ref-typed reads. */
-  addAll(m: MapInfo, vecStruct: number, vecBufType: number): number {
+   * that staying true. The element read itself is the caller's
+   * `readElem`, (buf, i) on the stack: arrays.ts's `emitVecRead` with class
+   * "get" (GH #214), which reads packed storage unsigned (a boolean[]
+   * seed) and an `any[]` seed's dyn slots through the dyn-array accessors,
+   * where H1 maps a hole to `undefined` — `new Set([, 1])` holds
+   * `undefined`. A str-kind element gets the same defensive `refAsNonNull`
+   * arrays.ts's own `emitElemRead` uses for ref-typed reads. */
+  addAll(m: MapInfo, vecStruct: number, readElem: (c: Code) => void): number {
     return this.cached(`${m.key}:addAll:${vecStruct}`, () => {
       const vecRefT: ValType = { kind: "ref", nullable: true, typeIndex: vecStruct };
       const idx = this.mb.declareFunc(this.mb.funcType([this.mapRef(m), vecRefT], []), `%w.map.addAll:${m.key}`);
@@ -1823,8 +1824,7 @@ export class MapBuilder {
       c.localGet(SRC);
       c.structGet(vecStruct, BUF);
       c.localGet(I);
-      if (m.keyKind === "custom" && m.keyVal.kind === "i32") c.arrayGetU(vecBufType); // a boolean[] seed packs i8
-      else c.arrayGet(vecBufType);
+      readElem(c);
       // (unit U, SEMANTICS.md S119: an undefined string element is a key)
       if (this.isRefKeyKind(m.keyKind, m) && m.keyKind !== "str" && m.keyKind !== "custom") c.refAsNonNull();
       // A string[] seed holds string VALUES; the key store is flat.

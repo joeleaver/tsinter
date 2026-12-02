@@ -263,3 +263,9 @@ H0 gave every site an accessor (dyn-array.ts: arrGet G, arrHas H, arrMove C, arr
 - emitter 27692, the `dyn.arrAt` IR read (producers FE lower-containers, lower-inspect, lower-stmts' Map/iterator-pack walks): **G, arrGet.** The element becomes a local's value. Most producers are iterator packs (I, no hole), but one route reads a user array, and arrGet is exact for both: on a vector with no hole it is the raw read. The IR name stays `dyn.arrAt` (shared with the LLVM backend).
 - emitter 37179, arrHasUndef [vd]: **H**, through hasUndef above (one helper, one decision).
 - emitter 41847, the [vd] sort classify function: **H.** It receives the work buffer's slot as the sort driver moved it (class C), so it sees the hole. H1 classes a null as 2 (hole) for `vec(dyn)`, as dyn-arr-sort.ts sortClass already does, so `any[]` and dynamic sorts agree.
+
+Found in H0's review, classed in the H0 follow-up commit:
+
+- maps.ts `addAll` (`new Set(seed)`, emitter's Set-with-seed lowering): **G.** A seed `any[]`'s slot becomes a Set key, so a hole must read as `undefined` (`new Set([, 1])` holds `undefined`). The read is the caller's `emitVecRead(..., "get")`, so it moves with arrays.ts's other "get" reads in H1.
+- dc.ts's own `(ref null $dyn)` lists (a channel's subscribers, a store's transforms, an async frame's values) and box-intern.ts's number-box table: **I.** They share the dyn buffer's wasm type but are never a dyn array's payload; the access scan lists them by name and count (wasm-dyn-array-access.test.ts `ALLOWED`).
+- tls.ts / dgram.ts (`dynArrX`): the ARR payload is read by a direct cast, as before H0. With live views on, a VIEW passed as a tls `ca`/`cert`/`key`/`crl` array or a dgram buffer list fails that cast (a trap, not a named refusal), before and after H0. The fix, unboxing through `arrPayload` (a view's snapshot, read once, not per element), is a behaviour change outside H0's no-change contract; it is left for a unit of its own.

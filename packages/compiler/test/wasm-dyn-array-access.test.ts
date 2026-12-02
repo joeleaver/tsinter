@@ -33,34 +33,93 @@ const HANDLES = [
   // the dep tls.ts and dgram.ts read raw before GH #214 H0
   "dynArrVec",
 ];
-const mentionsHandle = (text: string): boolean => HANDLES.some((h) => new RegExp(`\\b${h}\\(`).test(text));
+/** A buffer type REBUILT from the slot type (`mb.arrayType(..dynRef()..)`):
+ * the module builder canonicalizes it to the same wasm type as the dyn
+ * vector's buffer, so a read through it is a read of that type. */
+const REBUILT = /\barrayType\([^;\n]*\bdynRef\(/;
+
+/** Raw reads of a buffer type a rebuilt or handle-named type reaches that
+ * are NOT dyn vector slots: each builder's own internal storage over
+ * `(ref null $dyn)` (class I, docs/design/dynamic-array-holes-audit.md).
+ * Exact counts: a new raw read there fails until it is classed here or
+ * routed through an accessor, and a stale entry fails too. */
+const ALLOWED: { file: string; op: string; n: number; why: string }[] = [
+  { file: "dc.ts", op: "arrayGet(bufT)", n: 2, why: "unsubscribe/publish: a channel's subscriber list (functions, never null)" },
+  { file: "dc.ts", op: "arrayCopy(bufT)", n: 2, why: "bindStore/alsEnterWith: copy-on-write of a transform or frame value list" },
+  { file: "dc.ts", op: "arrayGet(this.dynBufT())", n: 2, why: "runStores/als getStore: a frame's value list, read at an index found present" },
+  { file: "box-intern.ts", op: "arrayGet(t)", n: 1, why: "the number-box intern table: nullable by design, tested with ref.is_null" },
+];
 
 /** Strip line and block comments, so prose that names a handle is not a
  * read (string contents stay: no handle is ever a string). */
 const code = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " ")).replace(/\/\/[^\n]*/g, "");
 
+/** The first argument of the call whose `(` is at `open`: the text up to
+ * the first top-level `,` or the closing `)`, across lines. */
+function firstArg(text: string, open: number): string {
+  let depth = 0;
+  for (let i = open + 1; i < text.length; i++) {
+    const ch = text[i]!;
+    if (ch === "(" || ch === "[" || ch === "{") depth++;
+    else if (ch === ")" || ch === "]" || ch === "}") {
+      if (depth === 0) return text.slice(open + 1, i).trim();
+      depth--;
+    } else if (ch === "," && depth === 0) return text.slice(open + 1, i).trim();
+  }
+  return text.slice(open + 1).trim();
+}
+
 /** Every raw slot read or run copy whose type operand is a dyn vector
- * handle, directly or through a local bound to one earlier in the file (a
- * later binding of the same name to something else ends it). Reading the
+ * handle or a rebuilt dyn buffer type — directly, through a method of the
+ * file that returns one, or through a local bound to one earlier in the
+ * file (`const v = ...`, `const { bufType } = ...`; a later binding of the
+ * same name to something else ends it). Calls may span lines. Reading the
  * vector's buffer FIELD is not a slot read: the generic `emitElemRead`
- * after it is hooked (arrays.ts). */
+ * after it is hooked (arrays.ts). Each hit is `file:line: op(operand)`. */
 function rawDynAccesses(file: string, text: string): string[] {
+  const t = code(text);
+  const lineOf = (at: number): number => t.slice(0, at).split("\n").length;
+  const methods = new Set<string>();
+  for (const m of t.matchAll(/\b(\w+)\(\)(?::[^{;]*)?\{([^{}]*)\}/g)) {
+    if (/\breturn\b|\?\?=/.test(m[2]!) && (REBUILT.test(m[2]!) || HANDLES.some((h) => new RegExp(`\\b${h}\\(`).test(m[2]!)))) methods.add(m[1]!);
+  }
+  const names = [...HANDLES, ...methods];
+  const mentionsHandle = (s: string): boolean => REBUILT.test(s) || names.some((h) => new RegExp(`\\b${h}\\(`).test(s));
+  type Ev = { at: number; bind?: { names: string[]; handle: boolean }; op?: string; arg?: string };
+  const evs: Ev[] = [];
+  for (const m of t.matchAll(/\b(?:const|let)\s+(\{[^}]*\}|\w+)\s*=\s*([^;]*)/g)) {
+    const lhs = m[1]!;
+    const bound = lhs.startsWith("{")
+      ? lhs.slice(1, -1).split(",").map((p) => p.split(":").pop()!.trim()).filter((p) => p !== "")
+      : [lhs];
+    evs.push({ at: m.index, bind: { names: bound, handle: mentionsHandle(m[2]!) } });
+  }
+  for (const m of t.matchAll(/\b(arrayGet|arrayGetU|arrayCopy|aget|acopy)\(/g)) {
+    evs.push({ at: m.index, op: m[1]!, arg: firstArg(t, m.index + m[0].length - 1) });
+  }
+  evs.sort((a, b) => a.at - b.at);
   const bound = new Set<string>();
-  const named = (operand: string): boolean =>
-    mentionsHandle(operand) || [...bound].some((b) => new RegExp(`^\\s*${b}\\b`).test(operand));
   const hits: string[] = [];
-  code(text)
-    .split("\n")
-    .forEach((l, i) => {
-      const m = /\b(?:const|let)\s+(\w+)\s*=\s*(.*)$/.exec(l);
-      if (m !== null) {
-        if (mentionsHandle(m[2]!)) bound.add(m[1]!);
-        else bound.delete(m[1]!);
+  for (const e of evs) {
+    if (e.bind !== undefined) {
+      for (const n of e.bind.names) {
+        if (e.bind.handle) bound.add(n);
+        else bound.delete(n);
       }
-      const ops = [...l.matchAll(/\b(?:arrayGet|arrayGetU|arrayCopy|aget|acopy)\(([^,]*)/g)].map((x) => x[1]!);
-      if (ops.some(named)) hits.push(`${file}:${i + 1}: ${l.trim()}`);
-    });
+    } else if (mentionsHandle(e.arg!) || [...bound].some((b) => new RegExp(`^${b}\\b`).test(e.arg!))) {
+      hits.push(`${file}:${lineOf(e.at)}: ${e.op}(${e.arg!.replace(/\s+/g, "")})`);
+    }
+  }
   return hits;
+}
+
+/** Every raw `op(firstOperand)` in a file, sorted: the complete list of
+ * raw element reads and run copies, whatever names the type. */
+function rawOps(text: string): string[] {
+  const t = code(text);
+  return [...t.matchAll(/\.(arrayGet|arrayGetU|arrayCopy)\(/g)]
+    .map((m) => `${m[1]}(${firstArg(t, m.index + m[0].length - 1).replace(/\s+/g, "")})`)
+    .sort();
 }
 
 describe("dyn-array access (GH #214)", () => {
@@ -72,7 +131,12 @@ describe("dyn-array access (GH #214)", () => {
 
   test("no raw read or copy of the dyn vector's buffer outside dyn-array.ts", () => {
     const hits = files.filter((f) => f !== HOME).flatMap((f) => rawDynAccesses(f, src.get(f)!));
-    expect(hits).toEqual([]);
+    const left = hits.filter((h) => !ALLOWED.some((a) => h.startsWith(`${a.file}:`) && h.endsWith(`: ${a.op}`)));
+    expect(left).toEqual([]);
+    for (const a of ALLOWED) {
+      const n = hits.filter((h) => h.startsWith(`${a.file}:`) && h.endsWith(`: ${a.op}`)).length;
+      expect(n, `${a.file} ${a.op} (${a.why})`).toBe(a.n);
+    }
   });
 
   test("the scan catches a raw read when there is one", () => {
@@ -87,8 +151,20 @@ describe("dyn-array access (GH #214)", () => {
       "$.put(E, $.aget(vec.bufType, $.get(vec.struct, 1, $.l(V)), $.l(I)));",
       "const w = this.strVecInfo();",
       "c.arrayGet(w.bufType);",
+      "const { bufType } = this.deps.arrVec();",
+      "c.arrayGet(",
+      "  bufType,",
+      ");",
+      "private ownT(): number {",
+      "  return this.mb.arrayType(this.dyn.dynRef(), true);",
+      "}",
+      "c.arrayCopy(this.ownT(), this.ownT());",
+      "const t = this.mb.arrayType(this.d.dynRef(), true);",
+      "c.arrayGetU(t);",
+      "const t = this.strVecInfo().bufType;",
+      "c.arrayGet(t);",
     ].join("\n");
-    expect(rawDynAccesses("probe.ts", probe).map((h) => h.split(":")[1])).toEqual(["3", "4", "6"]);
+    expect(rawDynAccesses("probe.ts", probe).map((h) => h.split(":")[1])).toEqual(["3", "4", "6", "10", "16", "18"]);
   });
 
   test("the old raw accessor and the buffer field index are gone", () => {
@@ -101,20 +177,27 @@ describe("dyn-array access (GH #214)", () => {
   test("arrays.ts reads a dyn-slot vector's elements through its hooks", () => {
     const text = code(src.get("arrays.ts")!);
     const count = (re: RegExp): number => (text.match(re) ?? []).length;
-    // The one raw element read left is flatBuf's, over string[] only.
-    expect(count(/\bc\.arrayGet\(v\.bufType\)/g)).toBe(1);
-    // Raw run copies keep holes (class C: growth, pushSpread's growth,
-    // slice, splice); every value-making copy goes through emitVecCopy.
-    expect(count(/\bc\.arrayCopy\(v\.bufType, v\.bufType\)/g)).toBe(6);
+    // EVERY raw element read and run copy in the file, whatever names the
+    // type: flatBuf's read and fromFlatBuf's copy are over string[] only;
+    // partsType and strType are string buffers; the other six v.bufType
+    // copies keep holes (class C: growth, growGap, pushSpread's growth,
+    // slice, splice twice). Value-making copies and the element reads a
+    // hole changes go through emitVecCopy / emitVecRead.
+    expect(rawOps(src.get("arrays.ts")!)).toEqual([
+      "arrayCopy(strType)",
+      "arrayCopy(strType)",
+      ...Array<string>(7).fill("arrayCopy(v.bufType)"),
+      "arrayGet(partsType)",
+      "arrayGet(v.bufType)",
+    ].sort());
     expect(count(/\bemitVecCopy\(c, v, this\.deps\.dynElems, "fill"\)/g)).toBe(5);
     expect(count(/\bemitVecRead\(c, v, this\.deps\.dynElems,/g)).toBe(4);
   });
 
   test("sort.ts only moves elements between buffers (class C)", () => {
-    const text = code(src.get("sort.ts")!);
     // TimSort's work-buffer copies keep holes; the dyn instance classifies
-    // a hole itself (dyn-arr-sort.ts sortClass). No element is read raw.
-    expect((text.match(/\bc\.arrayGet\(v\.bufType\)/g) ?? []).length).toBe(0);
-    expect((text.match(/\bc\.arrayCopy\(v\.bufType, v\.bufType\)/g) ?? []).length).toBe(4);
+    // a hole itself (dyn-arr-sort.ts sortClass). The one read is of the
+    // i32 index array, not an element.
+    expect(rawOps(src.get("sort.ts")!)).toEqual([...Array<string>(4).fill("arrayCopy(v.bufType)"), "arrayGet(cc.ia)"]);
   });
 });

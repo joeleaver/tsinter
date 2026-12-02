@@ -47,8 +47,16 @@
  * violation stops the program by name: the accessor and the compiler source
  * line that emitted the read. A stored value is covered by the read that
  * produced it: values reach a store only through these accessors or a call
- * result (null there means pending). Off, it emits nothing. */
-import type { DynBuilder } from "./dyn.js";
+ * result (null there means pending). Off, it emits nothing.
+ *
+ * Before H1 no program reaches a null slot below `len`: every producer of
+ * one refuses by name first (an `any[]` index write or `length` grown past
+ * the end, SC1090; `new Array(n)`, SC2020; `Array.from({ length })`,
+ * SC2011) and dynamic code pads gaps with `undefined`. So the check is
+ * silent on today's programs, and its stop is witnessed by a direct build
+ * (wasm-dyn-array-check-stop.test.ts). Once H1 lifts those refusals, a
+ * "get" read of a hole that was not mapped stops here by name. */
+import { DYN_REF, type DynBuilder } from "./dyn.js";
 import { Code } from "./code.js";
 import type { VecInfo } from "./arrays.js";
 import type { A, X } from "./asm.js";
@@ -232,7 +240,9 @@ export function dynElemHooks(b: () => DynBuilder): DynElemHooks {
     owns: (v) => v.key === "dyn" || v.key === "vec(dyn)",
     read: (c, v, cls) => {
       c.arrayGet(v.bufType);
-      if (cls === "get" && holeCheckOn()) emitCheck(b(), c, `vec ${v.key} get`);
+      // As emitArrGet and emitArrOwn: a value read ("get") and an internal
+      // read ("own", which has no "nullable" reason here) are checked.
+      if ((cls === "get" || cls === "own") && holeCheckOn()) emitCheck(b(), c, `vec ${v.key} ${cls}`);
     },
     copy: (c, v) => {
       c.arrayCopy(v.bufType, v.bufType);
@@ -260,8 +270,16 @@ export function emitVecCopy(c: Code, v: VecInfo, hooks: DynElemHooks | undefined
 
 /** A dyn array value's length and elements in asm.ts's `$` form, for the
  * builders that see dynamic values only through their deps (tls.ts,
- * dgram.ts): both unbox through `arrPayload` (a live view included) and
- * read through the accessors, never the vector's fields. */
+ * dgram.ts): the length field and the accessors, never the buffer.
+ *
+ * The payload is the ARR value's vector by a DIRECT cast of its ref field,
+ * exactly the unbox these builders emitted before H0 (the same bytes), and
+ * not `arrPayload`: under live views that calls `arrOf()`, which
+ * snapshots a view's array — a new array per call, here per element, and a
+ * behaviour change H0 does not make. The cast is O(1) per use. A live view
+ * reaching these options (tls ca/cert/key/crl, a dgram buffer list) fails
+ * the cast as it did before H0; that is recorded in the audit (§11), not
+ * changed here. */
 export interface DynArrX {
   /** The length of the ARR value `d` pushes, as an i32. */
   len($: A, d: X): X;
@@ -271,8 +289,13 @@ export interface DynArrX {
 
 /** The `$`-form reads over builder `b`. */
 export function dynArrX(b: DynBuilder): DynArrX {
+  const vecOf = (c: Code, d: X): void => {
+    d();
+    c.structGet(b.dynT(), DYN_REF);
+    c.refCast(b.arrKit().deps.arrVec().struct);
+  };
   return {
-    len: ($, d) => $.raw((c) => b.arrLen(c, () => b.arrPayload(c, () => d()))),
-    get: ($, d, i) => $.raw((c) => b.arrGet(c, () => b.arrPayload(c, () => d()), () => i())),
+    len: ($, d) => $.raw((c) => b.arrLen(c, () => vecOf(c, d))),
+    get: ($, d, i) => $.raw((c) => b.arrGet(c, () => vecOf(c, d), () => i())),
   };
 }

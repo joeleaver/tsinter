@@ -187,7 +187,7 @@ import {
   BUILTIN_OBJ_PROTO,
   type DynHandleDeps,
 } from "./dyn.js";
-import { dynArrX, dynElemHooks } from "./dyn-array.js";
+import { dynArrX, dynElemHooks, emitVecRead } from "./dyn-array.js";
 import { InspectBuilder } from "./inspect.js";
 import { armIcStats, clearIcStats, countArgVec, emitIcStatsReport, icStatsOn } from "./ic-stats.js";
 import { CallIc, callCacheableName, DIRECT_MAX } from "./ic-call.js";
@@ -25763,7 +25763,7 @@ class Assembler {
         code.localSet(mp);
         code.localGet(mp);
         this.walkExpr(e.seed);
-        code.call(this.maps.addAll(info, vecInfo.struct, vecInfo.bufType));
+        code.call(this.maps.addAll(info, vecInfo.struct, (c) => emitVecRead(c, vecInfo, dynElemHooks(() => this.dyn), "get")));
         code.localGet(mp);
         this.releaseScratch(mapRef, mp);
         return;

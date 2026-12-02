@@ -6,7 +6,9 @@
  * ways: no null slot escapes through an `arrGet` or a checked `arrOwn`
  * (the check stops the program by name if one does), and the check build
  * really is instrumented (its bytes differ from the plain build's).
- * Rows run on the wasm lane; the first also on wasm-native. */
+ * Rows run on the wasm lane; the first also on wasm-native. That the check
+ * STOPS on a null slot is wasm-dyn-array-check-stop.test.ts's (no program
+ * reaches one before H1). */
 import { execFile, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -144,10 +146,10 @@ describe("dyn-array check mode (GH #214 H0)", () => {
       test(`${row.id} [${lane}]`, async () => {
         const plain = await build(row, lane, false);
         const checked = await build(row, lane, true);
+        expect(checked.bytes.equals(plain.bytes), "the check build is instrumented").toBe(false);
         const node = nodeRun(plain.entry);
         expect(plain.got).toEqual(node);
         expect(checked.got).toEqual(node);
-        expect(checked.bytes.equals(plain.bytes), "the check build is instrumented").toBe(false);
       }, 120_000);
     }
   }
