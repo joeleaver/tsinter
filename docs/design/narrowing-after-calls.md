@@ -389,6 +389,13 @@ With the switch off nothing here runs, and the build is main's, byte for byte.
   bridge to check: the representation is the same, so nothing stops if it was replaced. Destructuring a
   widened union (`const { k } = x` where `x` is now the union) refuses SC1031 until union destructuring is
   built.
+- **Measured** (`pnpm narrowing gate --overlay` on 2026-12-03, all 26,980 programs, against the tables
+  recorded without the switch): right → wrong 0, right → trap 0, right → crash or timeout 0. 195 right
+  programs are LOST, all by name: 162 refused (SC1090 union operations, string conversions, SC1031
+  destructuring, …) and 33 stopped (an optional chain kept checked, among others). Those are N4's. Gained:
+  stop → right 4,903, trap → right 1,009, refused → right 636, wrong → right 329, crash → right 8. Every
+  trap is gone (1,147 to 0), and wrong falls from 941 to 425. Right goes from 10,938 to 17,628. The sweep
+  took 2,969 s, against 2,486 s without the switch.
 - **Pins.** `test/narrowing-overlay.test.ts` (translation of every node kind in TS and JS, positions, the
   chain, rounds, put-back, each derived type) and `test/wasm-narrowing-overlay.test.ts` (rows on both lanes,
   bytes on a program with no stale read).
