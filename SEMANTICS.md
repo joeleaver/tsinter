@@ -1367,15 +1367,20 @@ Calling a checked-dynamic value that is not a function throws Node's
 catchable TypeError, and the name in it is a compile-time string the
 lowering threads through: the identifier's text for a bare identifier,
 `getText()` for a property or element access, and the literal word
-"value" for every other callee shape. V8 instead re-renders the callee
-from its own AST, so the two part company in three places. `(g)(1)` says
-"g is not a function" in Node and "value is not a function" here (any
-parenthesized callee); `o . a . b (1)` says "o.a.b" there and
-"o . a . b" here (raw source keeps the spaces); and a callee with no referenceable spelling at all,
-such as `(c ? g : g)(1)`,
-says "(intermediate value)(intermediate value)(intermediate value)"
-there and "value" here. The shapes that AGREE are the common ones: a
-bare identifier, a dotted chain, a computed access with a variable key
+"value" for every other callee shape. Parentheses and TypeScript's
+wrappers around the callee (`as`, `satisfies`, `!`, `<T>`) are stripped
+first, as V8 strips parentheses, so `(g)(1)` and `(g as any)(1)` say
+"g is not a function" as in Node; the same holds for `new` and a tagged
+template's tag (`v8CallSpelling`, since unit N3; it said "value" for any
+parenthesized callee before). V8 instead re-renders the callee from its
+own AST, so the two part company in two places: `o . a . b (1)` says
+"o.a.b" there and "o . a . b" here (raw source keeps the spaces, as does
+a wrapper inside a member chain: `((x as any).m)()` says "(x as any).m");
+and a callee with no referenceable spelling at all, such as
+`(c ? g : g)(1)`, says "(intermediate value)(intermediate
+value)(intermediate value)" there and "value" here. The shapes that
+AGREE are the common ones: a bare identifier, a parenthesized or wrapped
+one, a dotted chain, a computed access with a variable key
 (`o[k]`), an element index (`o.arr[0]`), and — since board #243 made a
 literal-key callee a method call — a callee ending in a literal key
 (`o["f"]()` says "o.f" and `o["list"][0]()` says "o.list[0]", V8's
@@ -1384,7 +1389,7 @@ before). A literal-key call with SPREAD arguments (`o["f"](...xs)`) keeps
 the stored-member path and its source spelling `o["f"]`. Argument EVALUATION order
 is unaffected and exact — arguments run, in source order, before the
 callability test, so their side effects appear in Node's order on every
-lane. An `as`-CAST callee never reaches this message at all: `(g as F)(1)`
+lane. A callee CAST to a function type never reaches this message at all: `(g as F)(1)`
 validates `g` against `F` first and raises S009's "expected function at
 $, got number" instead, which is a different divergence with a different
 rationale.
@@ -10668,7 +10673,17 @@ own error path where Node runs on:
   (`x.a` reads the new one's field, `x.m()` runs the old class's override,
   where Node gives `undefined` and the new one's). Those are bugs, not decisions:
   docs/design/narrowing-after-calls.md, measured by tests/narrowing. It
-  used to be a bare trap. An exhaustive `switch` over such a discriminant is no fence:
+  used to be a bare trap. Under the internal switch
+  `CompileOptions.narrowingOverlay` (unit N3 of that design; no CLI flag
+  yet), a read the checker allows at the declared type is lowered at it,
+  so the replaced value is read as Node reads it, and so is everything
+  typed from that read (a copy, a tag taken out, a generic's or a
+  callback's type). A read whose use needs the narrowed type (an argument
+  of the narrowed class, a member only that type has) keeps it and is
+  checked: a replacement it cannot read stops with `'x' was narrowed to
+  'D1', and a write the checker did not track (such as one inside a called
+  function) replaced it with a value this use cannot read as 'D1'`, code
+  SC1100, where Node reads on. An exhaustive `switch` over such a discriminant is no fence:
   the function completes with `undefined`, as Node's does (the slot's
   undefined, S119), in functions, methods and getters alike;
 - a union of two or more classes (GH #171), in a program that uses a

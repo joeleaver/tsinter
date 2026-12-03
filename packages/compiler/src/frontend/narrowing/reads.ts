@@ -72,19 +72,7 @@ export class Reads {
    * read it does not narrow proves the reference's value is whatever it is
    * from here on: a later narrowing comes from a later test. */
   unnarrowed(node: ts.Node): boolean {
-    const n = skipParens(node);
-    const checker = this.cx.checker;
-    const at = checker.getTypeAtLocation(n);
-    let declared: ts.Type | undefined;
-    if (ts.isIdentifier(n)) {
-      const s = this.cx.symbolAt(n);
-      declared = s === undefined ? undefined : checker.getTypeOfSymbol(s);
-    } else if (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) {
-      const name = ts.isPropertyAccessExpression(n) ? n.name.text : literalKey(n.argumentExpression);
-      const prop = name === null ? undefined : checker.getPropertyOfType(checker.getTypeAtLocation(n.expression), name);
-      declared = prop === undefined ? undefined : checker.getTypeOfSymbol(prop);
-    }
-    return declared !== undefined && declared === at;
+    return isUnnarrowed(this.cx, node);
   }
 
   /** What a function's entry knows of a reference: nothing narrows it yet
@@ -103,6 +91,24 @@ export class Reads {
     }
     return 0;
   }
+}
+
+/** Does TypeScript give this read (parentheses looked through) its
+ * declared type: the variable's, parameter's or property's? */
+export function isUnnarrowed(cx: Cx, node: ts.Node): boolean {
+  const n = skipParens(node);
+  const checker = cx.checker;
+  const at = checker.getTypeAtLocation(n);
+  let declared: ts.Type | undefined;
+  if (ts.isIdentifier(n)) {
+    const s = cx.symbolAt(n);
+    declared = s === undefined ? undefined : checker.getTypeOfSymbol(s);
+  } else if (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) {
+    const name = ts.isPropertyAccessExpression(n) ? n.name.text : literalKey(n.argumentExpression);
+    const prop = name === null ? undefined : checker.getPropertyOfType(checker.getTypeAtLocation(n.expression), name);
+    declared = prop === undefined ? undefined : checker.getTypeOfSymbol(prop);
+  }
+  return declared !== undefined && declared === at;
 }
 
 export function skipParens(n: ts.Node): ts.Node {

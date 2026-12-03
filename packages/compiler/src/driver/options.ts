@@ -3,6 +3,7 @@
 import type { ScrDiagnostic } from "../diagnostics/diagnostic.js";
 import type { CoverageInput } from "../coverage/report.js";
 import type { NarrowingAssertStats } from "../frontend/lowering/narrowing-assert.js";
+import type { OverlayStats } from "../frontend/overlay/index.js";
 
 export interface CompileOptions {
   /** Output executable path. Default: <outDir>/<stem>. */
@@ -72,6 +73,17 @@ export interface CompileOptions {
    * on `c`/`llvm` (or no backend) it is SC3001, by name. Off, nothing
    * about the build changes. */
   narrowingAssert?: boolean;
+  /** The narrowing overlay (docs/design/narrowing-after-calls.md, unit
+   * N3), an internal switch until N4 turns it on: the checker is asked
+   * again with every stale narrowed read widened to its declared type, so
+   * nothing derived from such a read (a copy, an inferred declaration, a
+   * generic instantiation, a callback parameter, a closure) keeps the
+   * stale narrowing. A read the checker needs narrowed is put back, and is
+   * checked at run time (the checked residual, SC1100). The result counts
+   * what the overlay did (`narrowingOverlay`). The WasmGC lanes only: on
+   * `c`/`llvm` it is SC3001, by name. A program with no stale narrowed
+   * read builds byte for byte as with the switch off. */
+  narrowingOverlay?: boolean;
 }
 
 /** A library-mode build's boundary, as the host sees it (classes in the
@@ -98,7 +110,9 @@ export type CompileResult =
    * is also how `--no-keep-c` knows there is nothing to delete. */
   | { ok: true; binaryPath: string; cPath: string; irPath?: string; backend: "c" | "llvm" | "wasm" | "wasm-native"; llvmRefusal?: string; library?: WasmLibContract;
       /** CompileOptions.narrowingAssert only: what assert mode checked. */
-      narrowingAssert?: NarrowingAssertStats }
+      narrowingAssert?: NarrowingAssertStats;
+      /** CompileOptions.narrowingOverlay only: what the overlay widened. */
+      narrowingOverlay?: OverlayStats }
   /** `wasmSurvey` rides a wasm tier refusal only: EVERY distinct construct
    * the program needs from that backend, not just the first one the
    * refusal names. The diagnostic answers "does it compile?"; the survey

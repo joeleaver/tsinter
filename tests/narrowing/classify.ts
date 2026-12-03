@@ -95,8 +95,12 @@ export function uncaughtOfNode(stderr: string): { before: string; error: string 
   return { before, error: rest.slice(0, end) };
 }
 
-/** A program that ended by an uncaught error: Node's, said as this build says it. */
-const uncaughtOfOurs = (before: string, error: string): string => `${before}Uncaught ${error}\nRuntimeError: unreachable\n`;
+/** A program that ended by an uncaught error: Node's, said as this build says it. A module whose top-level await
+ * rejects reports it as an unhandled rejection instead (SEMANTICS.md S010), the same error by name and message. */
+const uncaughtOfOurs = (before: string, error: string): readonly string[] => [
+  `${before}Uncaught ${error}\nRuntimeError: unreachable\n`,
+  `${before}Unhandled promise rejection: ${error}\nRuntimeError: unreachable\n`,
+];
 
 /** The syntax Node's type stripping does not take: Node cannot be the oracle. A SyntaxError the program throws
  * while running (`JSON.parse`) is no such thing: it has a frame of the program's own file. */
@@ -124,7 +128,7 @@ export function classifyRun(node: Run, ours: Run): Verdict {
   // Node's stderr must be ours: whole when Node exits 0 or exits by itself, and when it ends by an uncaught error,
   // what the program wrote first and the same error by name and message. Stops and traps are never that.
   const thrown = node.status === 0 ? null : uncaughtOfNode(node.stderr);
-  const sameStderr = thrown === null ? ours.stderr === node.stderr : ours.stderr === uncaughtOfOurs(thrown.before, thrown.error);
+  const sameStderr = thrown === null ? ours.stderr === node.stderr : uncaughtOfOurs(thrown.before, thrown.error).includes(ours.stderr);
   if (ours.status === node.status && ours.stdout === node.stdout && sameStderr) return { class: "right", detail: "" };
   // A stop is named: the message and its SC code, after printing nothing Node does not print first.
   const named = /^tsinter: unsupported: .*\[SC\d{4}\b/m.test(ours.stderr);

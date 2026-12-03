@@ -9,7 +9,7 @@ import type { Lowerer } from "./lowerer.js";
 import { isIntlDtfNew, lowerIntlDtfNew } from "./lower-intl-dtf.js";
 import { lowerWeakRefNew } from "./lower-weakref.js";
 import { BOOL, DYN, F64, bytesOf, IrClassDef, IrExpr, IrFunction, IrLocal, IrParam, IrStmt, IrType, JSVAL, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, STRING, SrcLoc, UNDEFINED_T, URL_T, VOID, arrayOf, isSupportedMapKey, isUnitType, typeEquals } from "../../ir/nodes.js";
-import { MAX_GENERIC_INSTANCES, appendImplicitUndefinedReturn, blockBodyOf, genericCallInstance, implicitAnyParamSymbolsOf, implicitCallInstance, implicitMonoFile, omittedArgFor, type GenericFnInfo, type ParamShape } from "./lower-calls.js";
+import { MAX_GENERIC_INSTANCES, appendImplicitUndefinedReturn, blockBodyOf, genericCallInstance, implicitAnyParamSymbolsOf, implicitCallInstance, implicitMonoFile, omittedArgFor, v8CallSpelling, type GenericFnInfo, type ParamShape } from "./lower-calls.js";
 import { isGenericCallableMemberType, typeKey } from "../types.js";
 import { cjsClassExprWholeExportOf, isCjsJsFile, isJsSourceFile, isModuleExportsAccess, isNodeTypesPath, locOf } from "../program.js";
 import { npmStaticPackageOfPath } from "../npm-static.js";
@@ -5292,7 +5292,9 @@ export function lowerNew(L: Lowerer, expr: ts.NewExpression): IrExpr {
     if (!builtinErrorCallee && L.isIslandExpr(expr.expression) && !(L.sharedDynamic && !L.engine && isJsSourceFile(expr.getSourceFile()))) {
       const callee = L.lowerExpr(expr.expression);
       const args = (expr.arguments ?? []).map((a) => L.jsvalIn(L.lowerExpr(a), a));
-      return { kind: "jsOp", op: "construct", args: [callee, ...args], type: JSVAL, loc };
+      // "<x> is not a constructor" names the callee as V8 does.
+      const spelling = v8CallSpelling(expr.expression);
+      return { kind: "jsOp", op: "construct", args: [callee, ...args], type: JSVAL, loc, ...(spelling !== undefined ? { spelling } : {}) };
     }
     // `new events.EventEmitter()` — the namespace-member (and CJS
     // `require('events').EventEmitter`) construction form: the property's
