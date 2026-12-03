@@ -979,13 +979,10 @@ test("P-THEN-01 island Promise.all over a thenable object element meets settle's
   expect(stderr).toContain("resolving a promise with a non-promise thenable is not supported yet");
 });
 
-test("P-FLAT-03 an island growth write past the length (Node leaves holes) refuses by name (S110 (f))", async () => {
-  // Node: 2 [0,9] — the slots between are holes there, skipped by flat.
-  // The dense vector would pad with undefined (silently "4 [0,null,null,9]");
-  // since unit H the island write past the length throws by name instead.
-  const { stdout, stderr } = await runRowTrap("P-FLAT-03", "// @dynamic\n// flat over a growth write's padding (S016: undefined where Node has holes)\n'use strict';\n/** @returns {any} */\nfunction grow() {\n  return [[0]];\n}\nconst g = grow();\ng[3] = [9];\nconsole.log(`${g.flat().length} ${JSON.stringify(g.flat())}`);", "js");
-  expect(stdout).toBe("");
-  expect(stderr).toContain("writing an island array at index 3 past its length (the holes Node leaves) is not supported yet on the wasm lane");
+test("P-FLAT-03 flat skips the holes an island growth write leaves, as in Node (GH #214 H2)", async () => {
+  // Node: 2 [0,9] — the slots between are holes, skipped by flat.
+  const r = await runRow("P-FLAT-03", "// @dynamic\n// flat over the holes a growth write leaves\n'use strict';\n/** @returns {any} */\nfunction grow() {\n  return [[0]];\n}\nconst g = grow();\ng[3] = [9];\nconsole.log(`${g.flat().length} ${JSON.stringify(g.flat())}`);", "js");
+  expect(r.stdout).toBe("2 [0,9]\n");
 });
 
 test("P-FLAT-04 flat stops at 1000 nested levels with V8's RangeError, catchably, even deep in a call chain (S043 unit-P amendment)", async () => {

@@ -4,15 +4,33 @@
  * without changing them. Moved out of dyn.ts unchanged (GH #214 H0a); the
  * frame they emit into is dyn-arr-invoke.ts's. */
 import { DK, DYN_KIND } from "./dyn.js";
+import { arrGetLive } from "./dyn-array.js";
 import type { ArrInvokeFrame } from "./dyn-arr-invoke.js";
 import { I32 } from "./module.js";
 
 /** invoke's ARR arm for `indexOf`, `lastIndexOf`, `includes`. */
 export function emitIndexSearch(f: ArrInvokeFrame): void {
-  const { b, c, method, N, I, CB, F0, argAt, bailIfPending, forLoop, elemGet, elemHas } = f;
+  const { b, c, method, N, I, E, CB, F0, argAt, bailIfPending, forLoop, elemGet, elemHas } = f;
   // includes compares a hole as `undefined` (G); indexOf and lastIndexOf
-  // skip it (H).
-  const searchElem = method === "includes" ? elemGet : elemHas;
+  // skip it (H: HasProperty false, so never a match).
+  const searchElem = (cursor: number): void => {
+    if (method === "includes") {
+      elemGet(cursor);
+      c.localGet(CB);
+      c.call(b.svZero());
+      return;
+    }
+    elemHas(cursor);
+    c.localTee(E);
+    c.refIsNull();
+    c.ifResult(I32);
+    c.i32Const(0);
+    c.else_();
+    c.localGet(E);
+    c.localGet(CB);
+    c.call(b.strictEq());
+    c.end();
+  };
   argAt(0);
   c.localSet(CB);
   // Argument 1 is the fromIndex, and ARRAY's rule for it is
@@ -96,9 +114,7 @@ export function emitIndexSearch(f: ArrInvokeFrame): void {
     c.i32Const(1);
     c.i32Sub();
     c.localSet(I);
-    elemHas(I);
-    c.localGet(CB);
-    c.call(b.strictEq());
+    searchElem(I);
     c.ifVoid();
     b.boxNum(c, (x) => {
       x.localGet(I);
@@ -128,12 +144,10 @@ export function emitIndexSearch(f: ArrInvokeFrame): void {
   forLoop(
     () => c.localGet(N),
     () => {
-      searchElem(I);
-      c.localGet(CB);
       // `includes` matches NaN where the other two do not:
       // SameValueZero against strict equality, JS's own
       // split (`svZero`).
-      c.call(method === "includes" ? b.svZero() : b.strictEq());
+      searchElem(I);
       c.ifVoid();
       if (method === "includes") b.boxBool(c, (x) => x.i32Const(1));
       else {
@@ -152,7 +166,7 @@ export function emitIndexSearch(f: ArrInvokeFrame): void {
 
 /** invoke's ARR arm for `toString`, `join`. */
 export function emitJoin(f: ArrInvokeFrame): void {
-  const { b, c, method, dynT, concat, N, I, ARGC, E, MSG, S, M, B, R2S, bailIfPending, forLoop, elemGet } = f;
+  const { b, c, method, dynT, concat, A, N, I, ARGC, E, MSG, S, M, B, R2S, bailIfPending, forLoop } = f;
   const k = b.arrKit();
   // Array.prototype.toString is join() with no separator
   // argument (unit H — the island array's own toString).
@@ -204,8 +218,12 @@ export function emitJoin(f: ArrInvokeFrame): void {
       c.end();
       // A null or undefined ELEMENT contributes nothing —
       // Array.prototype.join's own rule, and toStr's array
-      // arm says the same thing one level down.
-      elemGet(I);
+      // arm says the same thing one level down. Get(O, k) of
+      // the LIVE array: a hole, or an index an element's
+      // conversion shrank the array past, is undefined (§3.2).
+      c.localGet(A);
+      c.localGet(I);
+      c.call(arrGetLive(b));
       c.localTee(E);
       c.structGet(dynT, DYN_KIND);
       c.localSet(B);

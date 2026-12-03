@@ -3,9 +3,14 @@
  * findLast and findLastIndex — the arms of `%w.dyn.invoke:<method>`
  * (dyn.ts invokeRaw) that call user code per element. Moved out of dyn.ts
  * unchanged (GH #214 H0a); the frame they emit into is
- * dyn-arr-invoke.ts's. */
+ * dyn-arr-invoke.ts's. Holes (GH #214 H1, design §3.1): find, findIndex,
+ * findLast and findLastIndex visit every index, a hole as `undefined`;
+ * the rest skip a hole (HasProperty false), map leaving the hole in its
+ * output, reduce seeding from the first PRESENT element. */
 import { DK, DYN_KIND } from "./dyn.js";
+import { arrGetLive, emitArrPresent } from "./dyn-array.js";
 import type { ArrInvokeFrame } from "./dyn-arr-invoke.js";
+import { I32 } from "./module.js";
 
 /** invoke's ARR arm for `forEach`, `map`, `filter`, `some`, `every`, `find`, `findIndex`, `flatMap`:
  * `flatMap` is UNREACHABLE today: the frontend's dispatch
@@ -18,10 +23,11 @@ import type { ArrInvokeFrame } from "./dyn-arr-invoke.js";
  * whole of its activation.
  */
 export function emitCallbackWalk(f: ArrInvokeFrame): void {
-  const { b, c, method, dynT, N, I, OUT, E, R, CB, J, B, A2, forLoop, elemGet, elemHas, liveLen } = f;
-  // find/findIndex visit every index, a hole as `undefined` (G); the rest
-  // skip a hole (H, the caller's presence test from H1).
-  const walkElem = method === "find" || method === "findIndex" ? elemGet : elemHas;
+  const { b, c, method, dynT, A, N, I, OUT, E, R, CB, J, B, A2, forLoop, elemHas, liveLen } = f;
+  // find/findIndex visit every index below the captured length, a hole or
+  // an index the array has shrunk past as `undefined` (Get, G); the rest
+  // skip both (HasProperty false, H).
+  const visitsAll = method === "find" || method === "findIndex";
   c.localGet(1);
   c.call(b.cbGate());
   c.i32Eqz();
@@ -37,25 +43,14 @@ export function emitCallbackWalk(f: ArrInvokeFrame): void {
     c.localSet(OUT);
   }
   if (method === "map") {
-    // map binds `len` for its RESULT too (the spec builds
-    // the output array at exactly that length before the
-    // first step), so the output is pre-filled here and the
-    // loop WRITES rather than appends. A step the shrink
-    // guard below skips therefore leaves its slot at THE
-    // undefined immortal, where Node leaves a HOLE: length,
-    // `join`'s empty rendering and an indexed read all
-    // agree, and only ENUMERATION parts company — the
-    // padded-slot difference SEMANTICS.md S016 registers.
-    c.i32Const(0);
-    c.localSet(I);
-    forLoop(
-      () => c.localGet(N),
-      () => {
-        c.localGet(OUT);
-        c.globalGet(b.undefinedGlobal());
-        c.call(b.arrPush());
-      },
-    );
+    // map binds `len` for its RESULT too (ArraySpeciesCreate(O, len)
+    // before the first step), so the output starts as `len` holes and
+    // the loop WRITES rather than appends: a hole of the source stays a
+    // hole of the output (design §3.1, "map keeps").
+    c.localGet(N);
+    c.f64ConvertI32U();
+    c.call(b.arrKit().deps.arrNewLen());
+    c.localSet(OUT);
   }
   c.i32Const(0);
   c.localSet(I);
@@ -106,9 +101,16 @@ export function emitCallbackWalk(f: ArrInvokeFrame): void {
       b.arrLen(c, (x) => x.localGet(A2));
       c.i32GeU();
       c.brIf(1);
-      c.localGet(OUT);
+      // FlattenIntoArray skips the result's holes (HasProperty).
       b.arrHas(c, (x) => x.localGet(A2), (x) => x.localGet(J));
+      c.localTee(E);
+      c.refIsNull();
+      c.i32Eqz();
+      c.ifVoid();
+      c.localGet(OUT);
+      c.localGet(E);
       c.call(b.arrPush());
+      c.end();
       c.localGet(J);
       c.i32Const(1);
       c.i32Add();
@@ -153,27 +155,45 @@ export function emitCallbackWalk(f: ArrInvokeFrame): void {
     c.return_();
     c.end();
   };
+  /** One visited step over E: the callback, then its answer. */
+  const step = (): void => {
+    c.localGet(CB);
+    c.localGet(E);
+    c.localGet(I);
+    c.localGet(0);
+    c.call(b.callCb());
+    c.localTee(R);
+    c.refIsNull();
+    c.ifVoid();
+    c.refNull(dynT);
+    c.return_();
+    c.end();
+    consume();
+  };
   forLoop(
     () => c.localGet(N),
     () => {
+      if (visitsAll) {
+        c.localGet(A);
+        c.localGet(I);
+        c.call(arrGetLive(b));
+        c.localSet(E);
+        step();
+        return;
+      }
       c.localGet(I);
       liveLen();
       c.i32LtU();
       c.ifVoid();
-      walkElem(I);
-      c.localSet(E);
-      c.localGet(CB);
-      c.localGet(E);
-      c.localGet(I);
-      c.localGet(0);
-      c.call(b.callCb());
-      c.localTee(R);
+      elemHas(I);
+      c.localTee(E);
       c.refIsNull();
+      c.i32Eqz();
       c.ifVoid();
-      c.refNull(dynT);
-      c.return_();
+      step();
       c.end();
-      consume();
+      // An index the array has shrunk past: `map`'s output slot stays the
+      // hole it was made as (arrNewLen), as Node leaves it (GH #214 H2).
       c.end();
     },
   );
@@ -186,7 +206,7 @@ export function emitCallbackWalk(f: ArrInvokeFrame): void {
 
 /** invoke's ARR arm for `reduce`, `reduceRight`. */
 export function emitReduce(f: ArrInvokeFrame): void {
-  const { b, c, method, dynT, N, I, ARGC, R, CB, A2, argAt, elemHas, liveLen } = f;
+  const { b, c, method, dynT, A, N, I, ARGC, R, CB, A2, argAt, elemGet, elemHas, liveLen } = f;
   const k = b.arrKit();
   const right = method === "reduceRight";
   c.localGet(1);
@@ -213,15 +233,35 @@ export function emitReduce(f: ArrInvokeFrame): void {
   argAt(1);
   c.localSet(R);
   c.else_();
-  c.localGet(N);
-  c.i32Eqz();
+  // The seed is the first PRESENT element in the walk's direction; none
+  // (an empty array, or only holes) is the TypeError.
+  c.block();
+  c.loop();
+  c.localGet(I);
+  if (right) {
+    c.i32Const(0);
+    c.i32LtS();
+  } else {
+    c.localGet(N);
+    c.i32GeU();
+  }
   c.ifVoid();
   k.deps.throwTypeError(c, (x) => k.deps.lit(x, "Reduce of empty array with no initial value"));
   c.refNull(dynT);
   c.return_();
   c.end();
   elemHas(I);
-  c.localSet(R);
+  c.localTee(R);
+  c.refIsNull();
+  c.i32Eqz();
+  c.brIf(1);
+  c.localGet(I);
+  c.i32Const(right ? -1 : 1);
+  c.i32Add();
+  c.localSet(I);
+  c.br(0);
+  c.end();
+  c.end();
   c.localGet(I);
   c.i32Const(right ? -1 : 1);
   c.i32Add();
@@ -239,11 +279,16 @@ export function emitReduce(f: ArrInvokeFrame): void {
     c.i32GeU();
   }
   c.brIf(1);
-  // An index the array has since shrunk past is absent
+  // An index the array has since shrunk past, or a hole, is absent
   // (HasProperty false) and skipped, as the spec skips it.
   c.localGet(I);
   liveLen();
   c.i32LtU();
+  c.ifResult(I32);
+  emitArrPresent(b, c, (x) => x.localGet(A), (x) => x.localGet(I));
+  c.else_();
+  c.i32Const(0);
+  c.end();
   c.ifVoid();
   b.pushNewArr(c);
   c.localSet(A2);
@@ -251,7 +296,7 @@ export function emitReduce(f: ArrInvokeFrame): void {
   c.localGet(R);
   c.call(b.arrPush());
   c.localGet(A2);
-  elemHas(I);
+  elemGet(I);
   c.call(b.arrPush());
   c.localGet(A2);
   b.boxNum(c, (x) => {

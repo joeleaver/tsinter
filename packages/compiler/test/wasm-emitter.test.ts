@@ -1990,12 +1990,9 @@ test("dyn keyed write: V8's refusal texts on every receiver that has no slot", a
   );
 });
 
-test("S016: dyn array index writes PAD where Node leaves holes", async () => {
-  // The exact half and the divergent half in one program. Exact: length,
-  // in-place replacement, and every read — all match Node. Divergent: the
-  // padded slots are real own members here and holes there, which only
-  // the ENUMERATION and PRESENCE surfaces can see. Node's answers for the
-  // second and third lines are "0|3" and "false false true / false true".
+test("S016 (GH #214 H2): dyn array index writes past the end leave holes, as in Node", async () => {
+  // Length, in-place replacement, every read and the key listing all
+  // match Node: the skipped slots are holes, not own members.
   const res = await buildWasm(
     "dyn-keyset-arr.js",
     [
@@ -2024,14 +2021,10 @@ test("S016: dyn array index writes PAD where Node leaves holes", async () => {
       "o['b'] = 3;",
       "o[7] = true;",
       "console.log(s(o.a) + ' ' + s(o.b) + ' ' + s(o['7']));",
-      // The divergence itself: Node keys are ["0","3"], and both the
-      // presence tests answer false for the hole.
+      // The holes: Node's keys are ["0","3"].
       "const h = JSON.parse('[1]');",
       "h[3] = 9;",
       "console.log(j(Object.keys(h)));",
-      // (the presence tests over a padded index fence since the GH #86
-      // review — the row below)
-      // ... while length and the reads stay Node-exact.
       "console.log(s(h.length) + ' ' + s(h[1]) + ' ' + s(h[3]));",
       "",
     ].join("\n"),
@@ -2043,63 +2036,51 @@ test("S016: dyn array index writes PAD where Node leaves holes", async () => {
       "zero 2 undefined undefined five 6",
       "3 undefined 9",
       "1 3 ?",
-      "0|1|2|3", // Node: 0|3
-      "4 undefined 9", // Node agrees exactly
+      "0|3",
+      "4 undefined 9",
       "",
     ].join("\n"),
   );
 });
 
-test("S016 (GH #86 review): `in` / Object.hasOwn over a padded index end the program at a named fence (Node: false); the written index answers", async () => {
-  await expectFenceRow(
+test("S016 (GH #214 H2): `in` / Object.hasOwn over a hole answer false, as in Node; the written index answers", async () => {
+  const res = await buildWasm(
     "dyn-keyset-arr-in.js",
     [
       "'use strict';",
       "const h = JSON.parse('[1]');",
       "h[3] = 9;",
       "console.log(String('3' in h) + ' ' + String(Object.hasOwn(h, '3')) + ' ' + String('0' in h));",
-      "try { console.log(String('1' in h)); } catch (e) { console.log('caught'); }",
-      "",
-    ].join("\n"),
-    false,
-    "true true true\n",
-    "'in' or Object.hasOwn over an array index that may be a hole (a write past an array's end leaves undefined where Node keeps a hole — SEMANTICS.md S119)",
-  );
-});
-
-test("S016: Object.assign onto a non-object target drops the copy SILENTLY", async () => {
-  // The one keyed-write arm that does not announce itself. Node writes
-  // `k` through onto the array and lists it in Object.keys (["0","1","k"]
-  // there); here the source is walked and dropped with no throw. The
-  // returned target is the same value on both.
-  const res = await buildWasm(
-    "dyn-assign-nonobj.js",
-    [
-      "'use strict';",
-      "function j(u) {",
-      "  const n = typeof u.length === 'number' ? u.length : 0;",
-      "  let out = '';",
-      "  for (let i = 0; i < n; i = i + 1) { out = out + (i > 0 ? '|' : '') + String(u[i]); }",
-      "  return out;",
-      "}",
-      "const arrTarget = JSON.parse('[1,2]');",
-      "const r = Object.assign(arrTarget, JSON.parse('{\"k\":7}'));",
-      "console.log(String(arrTarget.k) + ' ' + String(r === arrTarget) + ' ' + j(Object.keys(arrTarget)));",
-      // An OBJECT target is exact, so the boundary is visible in place.
-      "const objTarget = JSON.parse('{\"a\":9}');",
-      "Object.assign(objTarget, JSON.parse('{\"a\":1,\"b\":2}'));",
-      "console.log(j(Object.keys(objTarget)) + ' ' + String(objTarget.a) + String(objTarget.b));",
+      "console.log(String('1' in h) + ' ' + String(Object.hasOwn(h, '2')));",
       "",
     ].join("\n"),
   );
   if (!res.ok) throw new Error(`refused: ${res.diagnostics[0]?.message}`);
   const { stdout } = await runWasm(res.binaryPath);
-  expect(stdout.toString("utf8")).toBe(
+  expect(stdout.toString("utf8")).toBe("true true true\nfalse false\n");
+});
+
+test("S016 (GH #214 H2): Object.assign onto an array writes index keys through; a non-index key ends the program by name", async () => {
+  // Node writes `k` onto the array as an expando; the array has no
+  // property table here, so that key stops at the non-index fence. The
+  // index keys before it landed, and an OBJECT target is exact.
+  await expectFenceRow(
+    "dyn-assign-nonobj.js",
     [
-      "undefined true 0|1", // Node: "7 true 0|1|k"
-      "a|b 12", // Node agrees exactly
+      "'use strict';",
+      "const objTarget = JSON.parse('{\"a\":9}');",
+      "Object.assign(objTarget, JSON.parse('{\"a\":1,\"b\":2}'));",
+      "console.log(Object.keys(objTarget).join('|') + ' ' + String(objTarget.a) + String(objTarget.b));",
+      "const arrTarget = JSON.parse('[1,2]');",
+      "const r = Object.assign(arrTarget, JSON.parse('{\"3\":4}'));",
+      "console.log(String(r === arrTarget) + ' ' + Object.keys(arrTarget).join('|') + ' ' + String(arrTarget.length));",
+      "Object.assign(arrTarget, JSON.parse('{\"k\":7}'));",
+      "console.log('after');",
       "",
     ].join("\n"),
+    false,
+    "a|b 12\ntrue 0|1|3 4\n",
+    "Cannot create property 'k' on array (the checked-dynamic tree has no member slot for it — SEMANTICS.md S016) [SC1090]",
   );
 });
 
@@ -2876,15 +2857,12 @@ test("dyn invoke: fromIndex, and the SameValueZero `includes` alone uses", async
   );
 });
 
-test("S016: `map` binds the length for its OUTPUT, so a shrink leaves a slot", async () => {
+test("S016 (GH #214 H2): `map` binds the length for its OUTPUT, so a shrink leaves holes, as in Node", async () => {
   // The spec builds map's result at the length it captured before the
   // first step, so a callback that shrinks the receiver skips steps and
-  // the output keeps their slots. Node leaves HOLES there and this tier
-  // has none, so the slots hold `undefined` — length, `join`, `at` and
-  // an indexed read all agree with Node, and only `Object.keys` parts
-  // company. That is S016's padded-slot divergence by a second route.
-  // The other collectors are dense in Node too, so theirs just end
-  // shorter; `forEach` simply stops early.
+  // the output keeps holes there: length, `join`, `at`, an indexed read
+  // and `Object.keys` all agree with Node. The other collectors are dense
+  // in Node too, so theirs just end shorter; `forEach` simply stops early.
   const res = await buildWasm(
     "dyn-invoke-shrink.ts",
     [
@@ -2909,9 +2887,7 @@ test("S016: `map` binds the length for its OUTPUT, so a shrink leaves a slot", a
   const { stdout } = await runWasm(res.binaryPath);
   expect(stdout.toString("utf8")).toBe(
     [
-      // S016 — Node answers keys [0,1]; every other field on this line is
-      // Node's own, the empty join fields included.
-      "map len 4 join [2,4,,] at2 undefined idx2 undefined keys [0,1,2,3]",
+      "map len 4 join [2,4,,] at2 undefined idx2 undefined keys [0,1]",
       "filter len 3 join [1,2,3]",
       "forEach 0:1 1:3 2:4 len 3",
       "",

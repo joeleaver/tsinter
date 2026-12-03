@@ -181,7 +181,7 @@ export class WriteIc {
 
   /** keySet, or its sloppy-mode form. */
   private setter(sloppy: boolean): number {
-    return sloppy ? this.d.sloppySet("keySet") : this.d.keySet();
+    return sloppy ? this.d.sloppySet() : this.d.keySet();
   }
 
   /** The write `recv.key = value` (sloppy-mode code's when `sloppy`) with

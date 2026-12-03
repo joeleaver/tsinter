@@ -140,7 +140,7 @@ r.push(null);
 console.log(r, h(false), h(true)[2]);`,
   },
   {
-    id: "GH204-09 a write past the end leaves a hole: reads and length as Node, and printing it stops by name (S119 (b), as a typed array's printing does)",
+    id: "GH204-09 a write past the end leaves a hole: reads, length and printing as Node (GH #214 H2)",
     entry: "main.js",
     src: `function h(c) {
   var a = ["a"];
@@ -148,9 +148,8 @@ console.log(r, h(false), h(true)[2]);`,
   return a;
 }
 var r = h(true);
-console.log(r.length, r[1], r[2], r.join("-"));
+console.log(r.length, r[1], r[2], r.join("-"), 1 in r, Object.keys(r));
 console.log(r);`,
-    fence: "printing (util.inspect) over an array that may hold holes",
   },
   {
     id: "GH204-06 arrays whose writes fit keep their element type",

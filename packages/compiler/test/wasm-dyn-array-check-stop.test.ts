@@ -1,24 +1,24 @@
-/* GH #214 H0: the witness that the dyn-array check mode STOPS by name
+/* GH #214: the witness that the dyn-array check mode STOPS by name
  * (dyn-array.ts, SCRIPTC_WASM_HOLE_CHECK=1). wasm-dyn-array-check.test.ts
  * shows the check build matches Node; it cannot show the check firing,
- * because before H1 no program reaches a null slot below `len`: every
- * producer of one refuses by name first (an index write or a `length`
- * grown past the end is SC1090 at run time, `new Array(n)` SC2020,
- * `Array.from({ length })` SC2011, `[1, , 3]` SC1090), and dynamic code
- * pads gaps with `undefined` values. So, as wasm-bytes-validate.test.ts
- * does for branches no lowering reaches, this file builds DynBuilder
- * directly against ModuleBuilder and hands `arrGet` a vector whose slots
- * are null (array.new_default).
+ * because no program builds an internal vector (a call's arguments, a key
+ * list) with a null slot: apply copies the user's vector through `arrGet`.
+ * So, as wasm-bytes-validate.test.ts does for branches no lowering reaches,
+ * this file builds DynBuilder directly against ModuleBuilder and hands the
+ * accessors a vector whose slots are null (array.new_default).
  *
- * The rig gives DynBuilder only the deps an `arrGet` read and its check
- * reach; any other dep throws when touched, so a change that makes the
- * read need more fails here loudly instead of reading a stand-in. The
- * fence keeps its message in a global and traps, so the stop's NAME is
- * read back. */
+ * Two accessors, two answers (H1): `arrOwn("arg")` over a null slot is the
+ * stop; `arrGet` over the same slot is a hole read, `undefined`, with no
+ * check code at all.
+ *
+ * The rig gives DynBuilder only the deps these reads and the check reach;
+ * any other dep throws when touched, so a change that makes a read need
+ * more fails here loudly instead of reading a stand-in. The fence keeps its
+ * message in a global and traps, so the stop's NAME is read back. */
 import { afterEach, describe, expect, test } from "vitest";
 import { VecBuilder } from "../src/backend/wasm/arrays.js";
 import { Code } from "../src/backend/wasm/code.js";
-import { emitArrGet } from "../src/backend/wasm/dyn-array.js";
+import { emitArrGet, emitArrOwn } from "../src/backend/wasm/dyn-array.js";
 import { DynBuilder, type DynDeps } from "../src/backend/wasm/dyn.js";
 import { I32, ModuleBuilder, type ValType } from "../src/backend/wasm/module.js";
 
@@ -31,9 +31,12 @@ afterEach(() => {
 
 interface Built {
   /** read(pending): sets the pending-exception kind, reads slot 0 of a
-   * two-slot vector of null slots through `arrGet`, returns 1 when the
-   * read came back null. */
+   * two-slot vector of null slots through `arrOwn("arg")`, returns 1 when
+   * the read came back null. */
   read: (pending: number) => number;
+  /** get(): reads the same slot through `arrGet`; 1 when the result is
+   * the undefined box. */
+  get: () => number;
   /** The fence's message, once it fired. */
   message: () => string;
 }
@@ -91,25 +94,31 @@ async function build(on: boolean): Promise<{ bytes: Uint8Array; built: Built }> 
   const dyn = new DynBuilder(mb, deps);
 
   const vec = dynVecInfo();
+  /** A two-slot vector whose slots are null. */
+  const pushNullVec = (x: Code): void => {
+    x.i32Const(2);
+    x.i32Const(2);
+    x.arrayNewDefault(vec.bufType);
+    x.structNew(vec.struct);
+  };
   const readFn = mb.declareFunc(mb.funcType([I32], [I32]), "read");
   {
     const c = new Code();
     c.localGet(0);
     c.globalSet(excKindG);
-    emitArrGet(
-      dyn,
-      c,
-      (x) => {
-        x.i32Const(2);
-        x.i32Const(2);
-        x.arrayNewDefault(vec.bufType);
-        x.structNew(vec.struct);
-      },
-      (x) => x.i32Const(0),
-    );
+    emitArrOwn(dyn, c, pushNullVec, (x) => x.i32Const(0), "arg");
     c.refIsNull();
     mb.setBody(readFn, [], c.bytes());
     mb.exportFunc("read", readFn);
+  }
+  const getFn = mb.declareFunc(mb.funcType([], [I32]), "get");
+  {
+    const c = new Code();
+    emitArrGet(dyn, c, pushNullVec, (x) => x.i32Const(0));
+    c.globalGet(dyn.undefinedGlobal());
+    c.refEq();
+    mb.setBody(getFn, [], c.bytes());
+    mb.exportFunc("get", getFn);
   }
   const lenFn = mb.declareFunc(mb.funcType([], [I32]), "msgLen");
   {
@@ -138,16 +147,23 @@ async function build(on: boolean): Promise<{ bytes: Uint8Array; built: Built }> 
     for (let i = 0; i < n; i++) s += String.fromCharCode(x["msgAt"]!(i));
     return s;
   };
-  return { bytes, built: { read: (p) => x["read"]!(p), message } };
+  return { bytes, built: { read: (p) => x["read"]!(p), get: () => x["get"]!(), message } };
 }
 
-describe("dyn-array check mode stops by name (GH #214 H0)", () => {
-  test("a null slot read through arrGet stops, naming the accessor and the emitting line", async () => {
+describe("dyn-array check mode stops by name (GH #214)", () => {
+  test("a null slot read through arrOwn(arg) stops, naming the accessor and the emitting line", async () => {
     const { built } = await build(true);
     expect(() => built.read(0)).toThrow(WebAssembly.RuntimeError);
     expect(built.message()).toMatch(
-      /^dyn-array check \(SCRIPTC_WASM_HOLE_CHECK\): a null slot escaped through arrGet at wasm-dyn-array-check-stop\.test\.ts:\d+$/,
+      /^dyn-array check \(SCRIPTC_WASM_HOLE_CHECK\): a null slot escaped through arrOwn\(arg\) at wasm-dyn-array-check-stop\.test\.ts:\d+$/,
     );
+  });
+
+  test("the same slot through arrGet is a hole: undefined, no stop, in both modes", async () => {
+    const on = await build(true);
+    const off = await build(false);
+    expect(on.built.get()).toBe(1);
+    expect(off.built.get()).toBe(1);
   });
 
   test("a null result with an exception pending is the calling convention's marker, not a stop", async () => {

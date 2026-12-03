@@ -886,8 +886,8 @@ named fence, where Node finds the inherited member and visits the key.
 Keys that were not deleted are visited as before.)*
 (`Object.hasOwn` is own-only by
 definition, so it agrees with Node wherever the member genuinely exists,
-string receivers included; it parts company only where S016's padding
-invents members Node left as holes.) The named forms that DO work are
+string receivers included; on the c and llvm lanes it parts company
+where S016's padding invents members Node left as holes.) The named forms that DO work are
 the ones the runtime models directly: `length` on arrays and strings,
 canonical index reads, and prototype METHOD CALLS, which dispatch on the
 receiver's kind rather than reading a member (S023's surface). On the wasm
@@ -1173,35 +1173,17 @@ ordinary assignment. The four OTHER consequences below (object/array
 padding, non-index array writes, string receivers) are UNCHANGED —
 board #98 touched the FUNC receiver only.
 
-**Padded slots are OWN PROPERTIES, where Node leaves HOLES.** Growing a
-dyn array by index fills the gap with real `undefined` members instead of
-a sparse region: after `a[3] = 9` on `JSON.parse('[1]')`, both answer
-`length === 4` and both read `a[1]` as `undefined`, but `Object.keys`
-answers `["0","1","2","3"]` here and `["0","3"]` in Node, and `'1' in a`
-and `Object.hasOwn(a, '1')` answer `true` here and `false` there. Values
-and entries follow keys. This is the SILENT one — nothing throws, the
-program simply enumerates members Node never created.
-
-*GH #86 review amendment (wasm and wasm-native lanes): `'1' in a` and
-`Object.hasOwn(a, '1')` over such an index are no longer silent — a padding
-write sets the module's "a hole was made" flag (S119), and `in`/`hasOwn`
-over an index holding `undefined` once that flag is set ends the program at
-a named fence (S122), as S119 (b)'s observers do; an unpadded index answers
-exactly. `Object.keys`, values and entries stay as this paragraph says. The
-c and llvm lanes keep the silent answer.* *GH #204 amendment (wasm and
-wasm-native): printing such an array (`console.log`, `util.inspect`) is no
-longer silent either — an element holding `undefined` once that flag is set
-ends the program at the same named fence as a typed array's printing (S119
-(b)), where it used to print `undefined` and Node prints `<1 empty item>`.*
-
-The index write is not the only route to a padded slot. `map` binds its
-output to the length it captured before the first step (the spec's own
-shape), so a callback that SHRINKS the receiver leaves the steps it
-skipped holding `undefined` where Node leaves holes: `a.map(cb)` on
-`JSON.parse('[1,2,3,4]')` with a `cb` that pops twice answers
-`length === 4`, `join` `"2,4,,"` and `r[2]` `undefined` on both, and
-parts company only at `Object.keys` — `["0","1","2","3"]` here,
-`["0","1"]` in Node. Same storage fact, same silence.
+**RETIRED (GH #214 H2, wasm and wasm-native, TypeScript and JavaScript
+alike) — padded slots, and the `map` route to them.** A write past a
+dynamic array's end, a growing `length`, `delete a[i]` and `map` over an
+array its callback shrinks now leave real HOLES, as Node does: the vector
+stores a hole as a null slot (docs/design/dynamic-array-holes.md), and
+every reader answers as Node does — `Object.keys(a)` is `["0","3"]` after
+`a[3] = 9` on `JSON.parse('[1]')`, `'1' in a` is false, printing shows
+`<2 empty items>`. The GH #86 and #204 amendments (the `in`/hasOwn and
+printing fences over a padded index) went with it. The c and llvm lanes
+keep the padding as this paragraph used to describe until N4. What stays:
+the non-index keys below, and the dense limit (S152).
 
 **A non-index key ends the program where Node writes** (GH #86 review,
 S122: on the wasm and wasm-native lanes it is a fence — `tsinter:
@@ -1248,33 +1230,49 @@ what those two answer when read (a SEPARATE, unrelated divergence: a
 compile-time approximation of the DEFINED name/arity, not about
 property storage), unaffected by this retirement.
 
-**`Object.assign` onto a non-object target copies NOTHING, silently.**
-`Object.assign(arrTarget, {k: 7})` writes `k` through in Node and lists
-it in `Object.keys`; here nothing is copied, no throw and no message. The loudness claim above is about the `d[k] = v` spelling
+**`Object.assign` onto a non-object target copies NOTHING, silently** —
+*except onto an array, since GH #214 H2 (wasm and wasm-native): each of
+the source's own enumerable members is written through the keyed write
+above, so index keys land as elements (past the end leaving holes),
+`length` truncates or grows, and any other key ends the program at the
+non-index fence above, where Node adds the property. Each member is
+read and then written before the next key is looked at, as Node does (a
+getter on the source sees the earlier writes; a key a getter deleted is
+skipped), and any number of sources copy left to right, `null` and
+`undefined` ones skipped (GH #214 H2 review).* Onto a string,
+number or boolean target nothing is copied, no throw and no message.
+`Object.assign(arrTarget, {k: 7})` on the c and llvm lanes still copies
+nothing. The loudness claim above is about the `d[k] = v` spelling
 alone — this arm is the one place a keyed write disappears without a
 word.
 
 **Index bands.** The canonical-index parse accepts `[0, 2147483639]` (its
-overflow guard's ceiling). Inside that band a large index attempts a
-DENSE allocation of everything below it and dies UNCATCHABLY: the wasm
-lane traps "requested new array is too large" with no output at all, the
-C lane aborts with "scriptc: out of memory" and SIGABRT, and Node
-succeeds instantly with a sparse array. The exact index where this begins
-is allocator-dependent, not a fixed constant; `a[1000000] = 7` still
-allocates and matches Node on `length` and the reads (its million padded
-keys are paragraph one's divergence, not this one's). Above the band, `[2147483640, 4294967294]` — real
-array indices to Node — take the "Cannot create property" throw instead,
-as does anything at or past 2^32-1, which Node treats as an ordinary
-named property and writes.
+overflow guard's ceiling). On the wasm and wasm-native lanes a write that
+leaves holes may grow an array to at most 2^26 elements; past that it ends
+the program by name (S152, GH #214 H2), where it used to trap "requested
+new array is too large" with no output. Every other growth past 2^26 —
+appending at the end, push, unshift, splice, concat, a spread append —
+ends the program by name too (S152, GH #214 H2 review), where it used to
+trap without a message. On the c and llvm lanes a large index attempts a DENSE
+allocation of everything below it and aborts with "scriptc: out of
+memory" and SIGABRT, where Node succeeds instantly with a sparse array.
+Above the band, `[2147483640, 4294967294]` — real array indices to Node
+— are not indices here; they, anything at or past 2^32-1 (which Node
+treats as an ordinary named property and writes), and every other key
+that is not a canonical index (`-1`, `"1.5"`, `"03"`, a name) are the
+non-index keys above: on the wasm and wasm-native lanes the write ends
+the program at that fence (`Cannot create property '<k>' on array (the
+checked-dynamic tree has no member slot for it — SEMANTICS.md S016)`,
+exit 1, nothing catches it); on the c and llvm lanes it is the catchable
+"Cannot create property" throw.
 
-**Rationale:** inherited from the C runtime's dyn tree. Holes, an expando
-map and a sparse representation are all the same missing feature: a
-second storage plane per array that `Object.keys`, the enumeration walks,
-JSON and the inspect surface would each have to merge with the dense
-indices, with its own key-order question. That is a feature, not a fix.
-The uncatchable band is the S008 shape — an allocation the tier cannot
-serve is a trap, not a diagnosable error — and it is reachable only by
-programs that would have built a two-billion-element array on purpose.
+**Rationale:** inherited from the C runtime's dyn tree. An expando map
+and a sparse representation are the same missing feature: a second
+storage plane per array that `Object.keys`, the enumeration walks, JSON
+and the inspect surface would each have to merge with the dense indices,
+with its own key-order question. That is a feature, not a fix. Holes no
+longer need it on the WasmGC lanes (GH #214 H2: a hole is a null slot of
+the one dense vector).
 **Tested by:** the wasm emitter unit tests — one pinning the refusal text
 for every receiver kind (each verified against real Node, which agrees on
 all of them but the array), one pinning the index writes, their padding,
@@ -1285,36 +1283,15 @@ exercises the index writes (`2601-dyn-keyed-write-ops.js`) still refuses
 on the wasm lane for an unrelated reason — it prints its dyn values, and
 the inspect surface has not landed.
 
-**Amendment (unit H): ISLAND arrays no longer pad on the wasm lane.**
-Since `any[]` became the island array (S014's unit-H amendment), the
-padding would have answered silently for every `any[]` growth write; an
-island write past the length (jsOp setIdx) now throws a named Error
-instead (S110 (f)). The checked-dynamic (`unknown`) keyed write described
-above keeps its padding.
-
-**Amendment (unit U1a, wasm and wasm-native, TypeScript programs): island
-writes keep the unit-H fence.** In a TypeScript program (one with no
-JavaScript source: no .js/.cjs/.mjs file and, under `--dynamic`, no npm package —
-U1a's language split), `any`, `unknown` and `object` are one island value,
-and an index write past an array's length through any of them ends the
-program at S110 (f)'s named fence (S122, `tsinter: unsupported: writing an
-island array at index <k> past its length (the holes Node leaves) is not
-supported yet on the wasm lane [SC1090]`, exit 1), where this entry's
-checked-dynamic write used to pad: padding would answer every later
-observer (`forEach`, `filter`, `reduce`, `some`, `indexOf`, `map`, `sort`,
-`Object.values/entries`, printing) differently from Node's holes,
-silently. Programs with a JavaScript source keep this entry's padding as
-written until U1b. **Tested by:**
-`packages/compiler/test/wasm-u1-shared-dynamic.test.ts` (U1-PAD-01).
-
-**Amendment (unit U1b, wasm and wasm-native — Joe's ruling): JavaScript
-sources keep the padding.** A JavaScript source's index write past the end
-of a dynamic array pads as this entry's body describes (parity with the JS
-lane before U1b), while TypeScript sources keep U1a's S110 (f) fence. The
-padding is a KNOWN SILENT divergence for every hole observer (`forEach`,
-`filter`, `Object.keys`, `in`, printing, ...): the padded slots are real
-own members here and holes in Node. It is to be replaced by real holes in
-unit U3. **Tested by:** the wasm emitter's S016 row.
+**Amendments (unit H, U1a, U1b) RETIRED by GH #214 H2.** Unit H fenced
+an island (`any[]`) write past the length, U1a extended that fence to
+every TypeScript program, and U1b kept the padding for JavaScript sources.
+Both languages now leave holes (the retirement above); the
+`writing an island array at index <k> past its length` and `growing a
+dynamic array's length past its elements` fences are gone. **Tested by:**
+`packages/compiler/test/wasm-u1-shared-dynamic.test.ts` (U1-PAD-01, now a
+Node row), the wasm emitter's S016 row, and
+`packages/compiler/test/wasm-dyn-array-holes-matrix.test.ts`.
 
 **Amendment (symbol keys, step A — wasm and wasm-native): the reserved
 symbol-key prefix.** A dynamic object stores a symbol-keyed property under
@@ -1954,8 +1931,8 @@ receiver throws "Cannot read properties of undefined (reading 'm')" —
 and throws it at the MEMBER GET, before an argument is evaluated, so
 `nul.push(sideEffect())` runs nothing before it. The implemented Array,
 String-slice and Function apply/call semantics are Node's own up to the
-divergences registered elsewhere: `map`'s padded output slots (S016),
-and, on the c and llvm lanes, `sort`'s comparison sequence, its
+divergences registered elsewhere: on the c and llvm lanes, `map`'s
+padded output slots (S016), `sort`'s comparison sequence, its
 mutating-comparator case and its comparator-result coercion (S024).
 
 **Rationale:** mostly inherited — the C runtime fences the first three
@@ -4375,11 +4352,11 @@ differences remain, measured against Node v24.18.1:
   a call chain 3000 frames deep (measured); the cap
   keeps the recursion inside the wasm stack, which would otherwise
   overflow into an uncatchable host error.
-- **Padded slots are present.** A slot S016's growth write padded
-  (`a[3] = x` on a shorter array) reads as `undefined` and `flat` keeps
-  it, where Node's hole is skipped (`g = [[0]]; g[3] = [9]; g.flat()` is
-  `[0, 9]` there, `[0, undefined, undefined, 9]` here) — S016's
-  enumeration divergence, reached through one more walker.
+- **Padded slots are present** — *retired on the wasm and wasm-native
+  lanes by GH #214 H2: a write past the end leaves holes and `flat`
+  skips them, as Node does (`g = [[0]]; g[3] = [9]; g.flat()` is
+  `[0, 9]`).* On the c and llvm lanes a slot S016's growth write padded
+  reads as `undefined` and `flat` keeps it.
 Island `Promise.all(x)` is modeled over the island's spread iteration
 (arrays element-wise, strings by code point): each element through
 PromiseResolve, Node's turn count, input order, the first rejection
@@ -7831,9 +7808,9 @@ JavaScript literal spreading a typed error into a binding the checker types as a
 { ...e }`) stops by name (S125's copy fence, or the record-shape fence when the binding is later
 reassigned). A stamped `code` (a Node internal or system error's) is
 still hidden from these listings, where Node lists it. A `Map` source stops by name (`Object.assign` from a typed `Map` has no lowering), and so
-does `Object.assign` with more than one source onto either array (`Object.assign onto a
-non-plain-object target is not supported yet`), where Node throws on the first key the sources hold
-(and returns the array when they hold none). A strings array a tag returns
+did `Object.assign` with more than one source onto either array until GH #214 H2's review; now
+the sources copy left to right as with one (Node's TypeError on the first key they hold, the array
+answered when they hold none). A strings array a tag returns
 into a typed `string[]` slot is S125 (c)'s crossing: a `const`/`let` binding written through takes
 the dynamic arm and holds the frozen array itself (the write throws, the element is unchanged), and a
 field or element written through is the copy S125 (c) refuses by name. `Object.isFrozen`/`isSealed`
@@ -7924,10 +7901,12 @@ array) (S081-11, strict `.cjs`).
 
 Writing `.length` directly — Node's Arguments object accepts the write as an ordinary own-property
 assignment with no truncating/padding side effect on the actual indexed values (no throw); this tier
-treats `arguments` as the dense array it is here (S110 (f), unit H): a shorter length TRUNCATES it,
-a longer one throws the catchable `Error: growing a dynamic array's length past its elements (the
-holes Node leaves) is not supported yet on the wasm lane` (S081-12, strict `.cjs`; before unit H the
-TypeError `"Cannot create property 'length' on array"`).
+treats `arguments` as the dense array it is here: a shorter length TRUNCATES it, a longer one grows it
+with holes (GH #214 H2; before it, S110 (f)'s named fence, and before unit H the TypeError `"Cannot
+create property 'length' on array"`). Growing agrees with Node on every observer but printing:
+`arguments.length`, `3 in arguments` (false), `Object.keys(arguments)` and `arguments[3]` answer alike
+(S081-12, strict `.cjs`, re-run against Node v24.18.1); printing shows the array's `<3 empty items>`
+where Node shows the Arguments object, the divergence this entry already registers.
 
 **LOUD REFUSALS** (not divergences, and not compile-time refusals either — each of these four constructs
 COMPILES on every lane and fails at RUN TIME with a named, deferred diagnostic, `"Uncaught Error: ...
@@ -9493,22 +9472,16 @@ the rest — are retired with that model (follow-up unit H).
   function prints `[Function (anonymous)]` where Node names it — the
   island crossing does not carry function names, a wasm-lane gap that
   predates this unit).
-- **(f) Island arrays on the wasm lane.** The vector is dense (S016):
-  a write past an island array's length — where Node leaves holes —
-  throws a catchable `Error: writing an island array at index <k> past
-  its length (the holes Node leaves) is not supported yet on the wasm
-  lane`, and growing its `length` throws `Error: growing a dynamic
-  array's length past its elements (the holes Node leaves) is not
-  supported yet on the wasm lane` (shrinking it truncates, as in Node;
-  the native engine has holes and answers as Node; the checked-dynamic
-  `unknown` index write keeps S016's padding). *(Unit U1a: in a
-  TypeScript program on the wasm lanes `unknown` and `object` are island
-  values too, so their index writes past the length meet this fence as
-  well — S016's U1a amendment; the fence ends the program, S122.)*
-  *(Unit U1b, Joe's ruling: in a JavaScript source the same write keeps
-  S016's padding instead — parity with the JS lane before U1b — a known
-  silent divergence for every hole observer until unit U3 brings real
-  holes; S016's U1b amendment. TypeScript sources keep this fence.)* Index arguments of the
+- **(f) Island arrays on the wasm lane.** *Past-end writes, `length`
+  growth and `delete` RETIRED for dynamic arrays by GH #214 H2: they leave
+  holes as Node does (S016's retirement), up to S152's dense limit; the
+  `writing an island array at index <k> past its length` and `growing a
+  dynamic array's length past its elements` fences are gone.* An array
+  shared from typed code as a view (S115) keeps its own refusals: a gap
+  write or `length` growth through a view, and `delete` of a view's
+  element (`'delete' of an element of an array shared from typed code
+  (the hole Node leaves; typed storage has none — SEMANTICS.md S115) is
+  not supported yet`), stop by name. Index arguments of the
   Array methods run ToNumber for strings, booleans and null; an object
   index (ToPrimitive) is a named `non-number index arguments on a dynamic
   receiver` TypeError. `keys`, `values`, `entries`, `toSpliced`,
@@ -9519,7 +9492,8 @@ the rest — are retired with that model (follow-up unit H).
   (S024).
 
 **Tested by:** `packages/compiler/test/wasm-any-array-shared.test.ts` —
-H-B2, H-S2 and H-S2b ((f), wasm and c), H-S3, H-S110c (wasm and c),
+H-B2, H-S2 and H-S2b ((f), wasm and c), the "delete through a view"
+stop in `wasm-dyn-array-holes-matrix.test.ts` ((f), wasm and wasm-native), H-S3, H-S110c (wasm and c),
 H-INSPECT-01, H-VIEW-INSPECT ((e) for views); `tests/harness/dyncheck.test.ts`
 ((e)); the `wasm-emitter.test.ts` jsExit pin ((d)). Measured against Node
 v24.18.1.
@@ -9684,7 +9658,9 @@ leaving into typed storage follows (d)). So:
     a 'T[]' shared from typed code would leave holes, ...`), growing
     `length` (`Error: Growing the length of ...`); shrinking `length`,
     `pop`, `shift`, `splice` and the like work; deleting the last element
-    truncates, any other element delete throws;
+    truncates, any other element delete throws (on the wasm and
+    wasm-native lanes every element `delete` through a view stops by
+    name, S110 (f));
   - a tuple's length is fixed: any write changing it throws `Error: a
     '[...]' shared from typed code is a tuple: its length is fixed`;
   - a slot of a union type takes what the validated exit takes, and
@@ -10400,10 +10376,21 @@ n above 2^24 (16777216) stops the program by name ("new Array(n) with n above
 16777216", SC1090, S122): every hole is allocated here, where V8 keeps a large
 array sparse. A `map` whose callback removed elements of its own array
 (`pop`, `shift`, `splice`) leaves a hole in the result at every index it
-then skipped, as Node does (GH #119) — made the same way. Since the GH #86 review the same holds for `in`/`Object.hasOwn` over an
-index of a typed array after it crossed into a dynamic value (`[1, , 3]`
-passed to an untyped JavaScript function): the element's `undefined` there
-may be a hole, so the answer fences once the program has made one.
+then skipped, as Node does (GH #119) — made the same way. The flag is
+raised by TYPED writers only: since GH #214 H2 a dynamic array keeps real
+holes (S016), so a program whose only holes are dynamic never fences on an
+explicit `undefined`. Once a typed hole exists, an element of a typed
+array that crossed into a dynamic value (`[1, , 3]` passed to an untyped
+JavaScript function) holds an `undefined` that may be that hole, and the
+dynamic array cannot tell: every dynamic reader that tests an element's
+presence — `in`, `Object.hasOwn`, `Object.keys`/`values`/`entries`,
+for-in, spread into an object, `forEach`, `map`, `filter`, `some`,
+`every`, `reduce`, `flat`, `indexOf`, deep equality, printing — stops by
+name on an element holding `undefined` (`observing a dynamic array element
+that holds undefined once the program has made a hole in a typed array
+...`, S122; GH #214 design decision 3). This also stops a correct program
+that holds a real `undefined` in any dynamic array once it has made a
+typed hole anywhere: the cost of a typed array having no hole mark.
 
 (c) **`sort` moves a hole as `undefined`.** Node's sort leaves holes after
 the undefineds it moves to the end; here both are the element's undefined at
@@ -13254,11 +13241,60 @@ function values a `() => number` or `(message: string) => void` slot holds
   differ). A required undefined-armed field of a shape a checked conversion
   builds reads as S091 (c) has every key surface read it. An array's index
   is an own key too, so a hole is not an `undefined` element (`[, 1]` and
-  `[undefined, 1]` differ); this tier stores a hole as the element's
-  `undefined` (S119), so once the program has made a hole, a strict deep
-  comparison of an array holding `undefined` stops the program at S119's
-  named fence, as S119 (b)'s other hole observers do.
+  `[undefined, 1]` differ). A dynamic array keeps its holes and compares
+  them as Node does (GH #214); a TYPED array stores a hole as the element's
+  `undefined` (S119), so once the program has made a typed hole, a strict
+  deep comparison of an array holding `undefined` stops the program at
+  S119's named fence, as S119 (b)'s other hole observers do.
 
 **Tested by:** SB-20..SB-32 in `packages/compiler/test/wasm-stdlib-batch.test.ts`
 and SB-33..SB-48 in `packages/compiler/test/wasm-stdlib-batch-builtins.test.ts`
 (wasm and wasm-native, against Node).
+
+## S152 — A dynamic array holds at most 2^26 elements; any growth past that stops by name *(wasm and wasm-native)*
+
+A dynamic array is one vector, and since GH #214 H2 a write past its end, or
+a `length` assignment that grows it, leaves real holes (S016's retirement):
+the gap is allocated, one null slot per hole. Node keeps such an array
+sparse (a dictionary of the elements that exist), so its cost does not grow
+with the gap; this build's does. Up to a length of 2^26 (67,108,864) the
+array grows and every observer answers as Node does. A write that would make
+it longer — `a[i] = v` with `i >= 2^26` on an index below S016's index band,
+or `a.length = n` with `n > 2^26` — ends the program with the named fence
+(S122) `a write that grows a dynamic array past 67108864 elements while
+leaving holes (Node keeps a sparse array; this build allocates every hole —
+SEMANTICS.md S152) is not supported`, where Node runs on. Before H2 a
+write at index 16,777,217 ran (padding with `undefined`) and one at
+2,147,483,639 trapped uncatchably ("requested new array is too large");
+nothing between was tried. Now every such write past the limit stops.
+
+The same limit bounds every other way a dynamic array (or an `any[]`,
+which shares its storage) grows (GH #214 H2 review): appending at the
+end, `push`, `unshift`, `splice`, `concat` and a spread append. Its
+storage is never allocated past 2^26 slots (the growth doubles the
+capacity, capped at the limit), and a growth that needs more ends the
+program with `growing a dynamic array past 67108864 elements (this
+build's limit on an array's storage — SEMANTICS.md S152) is not
+supported`, where Node runs on (`a[2 ** 26 - 1] = 2; a.push(3)` answers
+67108865 there). Before, the doubling allocated 2^27 slots at the
+limit and trapped without a message ("requested new array is too large"
+on wasm-native). The two stops name the same limit; the far-write one
+says why holes reach it sooner than Node does.
+
+Why 2^26: measured on nico-top (design note `docs/design/dynamic-array-holes.md`
+§3.3; `a[n-1] = 1` on a one-element array, then a walk over every hole):
+at 2^26 the wasm lane takes 1.5 s and 632 MB peak RSS (about 8 bytes a
+slot over its host), wasm-native 0.35 s with the never-written slots not
+resident (8 bytes a slot once filled), Node 1.7 s and 64 MB. A larger limit
+would put the wasm lane past 1 GB. S119's 2^24 limit for typed `new Array(n)`
+was not reused: lengths between 2^24 and 2^26 ran before H2 and still run.
+
+Typed arrays are unaffected (they store a hole as the element's `undefined`,
+S119). Lifting this means a sparse representation for far writes (design
+note §3.3), not a larger dense limit.
+
+**Tested by:** "far write past the dense limit", "length growth past the
+dense limit" and "push past the dense limit" in the "H2 named stops" block
+of `packages/compiler/test/wasm-dyn-array-holes-matrix.test.ts` (wasm and
+wasm-native; the push row fills the array to exactly 2^26 first); the
+far-write run at exactly 2^26 is the design note's measurement.

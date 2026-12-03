@@ -2,8 +2,10 @@
  * shift, unshift, reverse, splice and fill — the arms of
  * `%w.dyn.invoke:<method>` (dyn.ts invokeRaw) that change the receiver's
  * own vector in place. Moved out of dyn.ts unchanged (GH #214 H0a); the
- * frame they emit into is dyn-arr-invoke.ts's. */
-import { VEC_LEN } from "./dyn-array.js";
+ * frame they emit into is dyn-arr-invoke.ts's. Every slot a shrink
+ * vacates is nulled (`arrTruncate`, GH #214 H1, design §2 rule 4); the
+ * slides move slots, so a hole moves as a hole. */
+import { arrTruncate } from "./dyn-array.js";
 import type { ArrInvokeFrame } from "./dyn-arr-invoke.js";
 
 /** invoke's ARR arm for `push`. */
@@ -27,7 +29,7 @@ export function emitPush(f: ArrInvokeFrame): void {
 
 /** invoke's ARR arm for `pop`, `shift`. */
 export function emitPopShift(f: ArrInvokeFrame): void {
-  const { b, c, method, vecT, A, N, I, E, J, forLoop, elemGet } = f;
+  const { b, c, method, A, N, I, E, J, forLoop, elemGet } = f;
   c.localGet(N);
   c.i32Eqz();
   c.ifVoid();
@@ -76,7 +78,7 @@ export function emitPopShift(f: ArrInvokeFrame): void {
   c.localGet(N);
   c.i32Const(1);
   c.i32Sub();
-  c.structSet(vecT, VEC_LEN);
+  c.call(arrTruncate(b));
   c.localGet(E);
 }
 
@@ -181,7 +183,7 @@ export function emitReverse(f: ArrInvokeFrame): void {
 
 /** invoke's ARR arm for `splice`. */
 export function emitSplice(f: ArrInvokeFrame): void {
-  const { b, c, vecT, A, N, I, ARGC, OUT, F0, F1, J, B, A2, bailIfPending, forLoop, elemMove } = f;
+  const { b, c, A, N, I, ARGC, OUT, F0, F1, J, B, A2, bailIfPending, forLoop, elemMove } = f;
   // start (relative), then deleteCount: absent with no
   // start → 0, absent with a start → len - start, else
   // clamp(ToIntegerOrInfinity(dc), 0, len - start).
@@ -271,9 +273,11 @@ export function emitSplice(f: ArrInvokeFrame): void {
       c.call(b.arrPush());
     },
   );
+  // Truncated to the start, the vacated slots nulled: whatever the
+  // rebuild does not refill is a hole-free tail, never a stale value.
   c.localGet(A);
   c.localGet(B);
-  c.structSet(vecT, VEC_LEN);
+  c.call(arrTruncate(b));
   c.i32Const(2);
   c.localSet(I);
   forLoop(

@@ -1356,7 +1356,7 @@ console.log(has(0, arr), has("length", arr));
 try { console.log(has(1, arr)); } catch (e) { console.log("caught"); }`,
     fence: {
       stdout: "true true\n",
-      stderr: "tsinter: unsupported: 'in' or Object.hasOwn over an array index that may be a hole (a write past an array's end leaves undefined where Node keeps a hole — SEMANTICS.md S119) [SC1090]\n",
+      stderr: "tsinter: unsupported: observing a dynamic array element that holds undefined once the program has made a hole in a typed array (the undefined may be a hole Node keeps, which a dynamic array cannot tell apart once copied — SEMANTICS.md S119) [SC1090]\n",
     },
   },
   {

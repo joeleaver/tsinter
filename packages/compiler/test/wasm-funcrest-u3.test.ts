@@ -332,25 +332,23 @@ test("S081-11-concat value: same, through setTimeout", async () => {
   expect(out.trimEnd()).toBe("2");
 });
 
-// S081-12: writing arguments.length on this tier meets the named
-// "growing a dynamic array's length" fence; Node's Arguments object accepts
-// the write with no throw. Since GH #86 (SEMANTICS.md S122) the fence ENDS
-// the program — the row's own catch never runs.
-test("S081-12-lengthwrite direct: arguments.length = 5 is a named fence that ends the program (Node accepts it silently)", async () => {
-  const { stdout, stderr } = await runRowTrap(
+// S081-12: writing arguments.length. Node's Arguments object takes it as an
+// ordinary own property; this tier's arguments is a real array whose
+// `length` grows with holes (GH #214 H2) — and every observer here agrees
+// with Node: the new length, no element 3, the keys, the read.
+test("S081-12-lengthwrite direct: arguments.length = 5 grows the array with holes; length, `in`, keys and reads answer as Node", async () => {
+  const out = await runRow(
     "s081_12d",
-    "'use strict';\nfunction f() {\n  try { arguments.length = 5; console.log('no throw'); }\n  catch (e) { console.log('caught', e instanceof TypeError, e.message); }\n}\nf(1, 'two');",
+    "'use strict';\nfunction f() {\n  try { arguments.length = 5; console.log('no throw', arguments.length, 3 in arguments, Object.keys(arguments), arguments[3]); }\n  catch (e) { console.log('caught', e instanceof TypeError, e.message); }\n}\nf(1, 'two');",
   );
-  expect(stdout).toBe("");
-  expect(stderr).toBe("tsinter: unsupported: growing a dynamic array's length past its elements (the holes Node leaves) is not supported yet on the wasm lane [SC1090]\n");
+  expect(out).toBe("no throw 5 false [ '0', '1' ] undefined\n");
 });
 test("S081-12-lengthwrite value: same, through setTimeout", async () => {
-  const { stdout, stderr } = await runRowTrap(
+  const out = await runRow(
     "s081_12v",
-    "'use strict';\nsetTimeout(function () {\n  try { arguments.length = 5; console.log('no throw'); }\n  catch (e) { console.log('caught', e instanceof TypeError, e.message); }\n}, 0, 1, 'two');",
+    "'use strict';\nsetTimeout(function () {\n  try { arguments.length = 5; console.log('no throw', arguments.length, 3 in arguments, Object.keys(arguments), arguments[3]); }\n  catch (e) { console.log('caught', e instanceof TypeError, e.message); }\n}, 0, 1, 'two');",
   );
-  expect(stdout).toBe("");
-  expect(stderr).toBe("tsinter: unsupported: growing a dynamic array's length past its elements (the holes Node leaves) is not supported yet on the wasm lane [SC1090]\n");
+  expect(out).toBe("no throw 5 false [ '0', '1' ] undefined\n");
 });
 
 // ============================================================

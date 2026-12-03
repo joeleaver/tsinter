@@ -321,6 +321,7 @@ import { UnionBuilder, type UnionArmRep } from "./unions.js";
 import { UnionClasses, emitInInterval } from "./union-classes.js";
 import { checksNarrowing, isClassUnion, usesClassUnions } from "../../ir/class-unions.js";
 import { UNDEF_BOOL, UNDEF_F64_BITS, UNDEF_UNION_TAG } from "./undef.js";
+import { emitSortClassify } from "./sort-classify.js";
 import { Code, ENGINE_MEMORY, addZeroTailType, resetZeroTailTypes, setCanonNaNFunc, setCharsType, setTrapHook } from "./code.js";
 import { EngineFormatError, fencedGlobalIn, loadEngine, type EngineImage } from "./engine.js";
 import { buildF64ToStr } from "./numfmt.js";
@@ -25564,11 +25565,11 @@ class Assembler {
         // wasm default — a null ref for a union element — where JS reads
         // `undefined` from a mapper-less `Array.from<T | undefined>({
         // length })`. A union element with an undefined arm is filled with
-        // that arm's interned unit instance, so every read is the value
-        // Node reads. Every other element kind is left exactly as before.
+        // that arm's interned unit instance, and an `any[]` with the undefined
+        // box (a null dyn slot is a hole, GH #214), so every read is Node's.
         const elem = e.type.elem;
         const undefTag = elem.kind === "union" ? this.undefinedArmTag(elem.unionId) : -1;
-        if (undefTag >= 0) {
+        if (undefTag >= 0 || dynElemHooks(() => this.dyn).owns(info)) {
           const vref = this.vecs.vecRef(info);
           const v = this.acquireScratch(vref);
           const i = this.acquireScratch(I32);
@@ -25585,7 +25586,8 @@ class Assembler {
           code.localGet(v);
           code.structGet(info.struct, BUF);
           code.localGet(i);
-          code.globalGet(this.unions.unitGlobal(undefTag));
+          if (undefTag >= 0) code.globalGet(this.unions.unitGlobal(undefTag));
+          else this.vecs.emitUndef(code, info);
           code.arraySet(info.bufType);
           code.localGet(i);
           code.i32Const(1);
@@ -27388,7 +27390,7 @@ class Assembler {
             code.localGet(d);
             code.localGet(k);
             code.localGet(v);
-            code.call((e as { sloppy?: boolean }).sloppy === true ? this.dyn.sloppySet("keySet") : this.dyn.keySet());
+            code.call((e as { sloppy?: boolean }).sloppy === true ? this.dyn.sloppySet() : this.dyn.keySet());
             this.emitPendingCheck();
             this.releaseScratch(errRef, er);
             this.releaseScratch(dynRef, v);
@@ -27407,7 +27409,7 @@ class Assembler {
           this.walkExpr(e.args[1]!);
           this.guardDynKeyTop(e.args[1]!);
           this.walkExpr(e.args[2]!);
-          code.call((e as { sloppy?: boolean }).sloppy === true ? this.dyn.sloppySet("keySet") : this.dyn.keySet());
+          code.call((e as { sloppy?: boolean }).sloppy === true ? this.dyn.sloppySet() : this.dyn.keySet());
           this.emitPendingCheck();
           return;
         }
@@ -35545,7 +35547,7 @@ class Assembler {
             this.walkExpr(e.args[0]!);
             this.pushStrLit(e.name);
             this.walkExpr(e.args[1]!);
-            code.call((e as { sloppy?: boolean }).sloppy === true ? this.dyn.sloppySet("keySet") : this.dyn.keySet());
+            code.call((e as { sloppy?: boolean }).sloppy === true ? this.dyn.sloppySet() : this.dyn.keySet());
             this.emitPendingCheck();
             return;
           }
@@ -35579,7 +35581,7 @@ class Assembler {
             this.walkExpr(e.args[0]!);
             this.emitJsvalIndexKeyString(e.args[1]!);
             this.walkExpr(e.args[2]!);
-            code.call(sloppyWrite ? this.dyn.sloppySet("islandSetIdx") : this.dyn.islandSetIdx());
+            code.call(sloppyWrite ? this.dyn.sloppySet() : this.dyn.keySet());
             this.emitPendingCheck();
             return;
           }
@@ -39178,10 +39180,13 @@ class Assembler {
       // arm actually unifies: without it, array<jsval>'s default key
       // would be `vec(jsval)` (vecKeyFor's own default arm, `t.kind`);
       // WITH it, array<jsval> keys as `vec(dyn)` — the EXACT SAME key
-      // `array<dyn>` (a plain `unknown[]`) already uses. The real and
-      // only effect is sharing ONE helper-function family between
-      // array<jsval> and array<dyn>, not between array<jsval> and dyn's
-      // own internal ARR payload.
+      // `array<dyn>` uses. No TS local has either type: an `any[]` or
+      // `unknown[]` local lowers to a dyn value (types.ts mapType). A
+      // static array<jsval> is only the RESULT of `.map`/`.flatMap` with
+      // an any-returning callback over a typed array, and every use of it
+      // is refused today (SC1090; GH #214 audit §10). The real effect is
+      // sharing ONE helper-function family between array<jsval> and
+      // array<dyn>, not between array<jsval> and dyn's own ARR payload.
       case "jsval":
         return "dyn";
       default:
@@ -41589,7 +41594,8 @@ class Assembler {
           code.localGet(len);
           code.i32Eqz();
           this.openIfResult(info.elemVal);
-          this.emitSlotUndef(rt.elem, e.loc);
+          if (dynElemHooks(() => this.dyn).owns(info)) this.vecs.emitUndef(code, info); // the box: null is a hole
+          else this.emitSlotUndef(rt.elem, e.loc);
           code.else_();
           const es = this.acquireScratch(info.elemVal);
           code.localGet(vec);
@@ -41777,7 +41783,9 @@ class Assembler {
     if (e.method === "typedSort") {
       code.call(this.arraySort.vecTypedSort(inst, info, f !== undefined));
     } else {
-      code.call(this.arraySort.vecSort(inst, info, undef, undef));
+      // A dyn slot's hole is null, apart from its undefined (GH #214 H1).
+      const hole = dynElemHooks(() => this.dyn).owns(info) ? (c: Code): void => c.refNull(this.dyn.dynT()) : undef;
+      code.call(this.arraySort.vecSort(inst, info, undef, hole));
     }
     code.drop();
     this.emitPendingCheck();
@@ -41887,9 +41895,9 @@ class Assembler {
   private readonly sortInstances = new Map<string, SortInstance>();
   private readonly sortClassifiers = new Map<string, number>();
 
-  /** %w.sort.classify:<elem>(x) → 0 an element, 1 its kind's undefined. A hole IS its
-   * kind's undefined on this tier (S119), and sorts where Node's hole would: past the
-   * elements, which only the hole fence's observers could tell from undefined. */
+  /** %w.sort.classify:<elem>(x) → 0 an element, 1 its kind's undefined, 2 a hole
+   * (sort-classify.ts): typed slots sort a hole where undefined sorts (S119),
+   * `any[]`'s dyn slots past the undefineds, as Node does (GH #214). */
   private sortClassify(rt: IrType & { kind: "array" }, info: VecInfo): number {
     const unionUndefTag = rt.elem.kind === "union" ? this.undefinedArmTag(rt.elem.unionId) : -1;
     const key = `${info.key}:${unionUndefTag}`;
@@ -41899,43 +41907,8 @@ class Assembler {
     const idx = this.mb.declareFunc(this.mb.funcType([elem], [I32]), `%w.sort.classify:${key}`);
     this.sortClassifiers.set(key, idx);
     const c = new Code();
-    c.localGet(0);
-    if (info.elemKind === "f64") {
-      c.i64ReinterpretF64();
-      c.i64Const(UNDEF_F64_BITS);
-      c.i64Eq();
-    } else if (info.elemKind === "bool") {
-      c.i32Const(UNDEF_BOOL);
-      c.i32Eq();
-    } else if (rt.elem.kind === "union") {
-      if (elem.kind !== "ref") throw new Error("union vector element is not a ref");
-      c.refIsNull();
-      c.ifResult(I32);
-      c.i32Const(1);
-      c.else_();
-      c.localGet(0);
-      c.structGet(elem.typeIndex, 0);
-      c.i32Const(UNDEF_UNION_TAG);
-      c.i32Eq();
-      c.localGet(0);
-      c.structGet(elem.typeIndex, 0);
-      c.i32Const(unionUndefTag);
-      c.i32Eq();
-      c.i32Or();
-      c.end();
-    } else if (rt.elem.kind === "dyn") {
-      c.refIsNull();
-      c.ifResult(I32);
-      c.i32Const(1);
-      c.else_();
-      c.localGet(0);
-      c.structGet(this.dyn.dynT(), DYN_KIND);
-      c.i32Const(DK.UNDEF);
-      c.i32Eq();
-      c.end();
-    } else {
-      c.refIsNull();
-    }
+    const dynT = dynElemHooks(() => this.dyn).owns(info) ? this.dyn.dynT() : null;
+    emitSortClassify(c, { info, union: rt.elem.kind === "union", unionUndefTag, dynT });
     this.mb.setBody(idx, [], c.bytes());
     return idx;
   }

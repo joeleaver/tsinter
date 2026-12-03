@@ -503,14 +503,14 @@ test("H-S3 string, boolean and null index arguments run ToNumber on the island a
   expect(r.stdout).toBe("[ 3 ] 1,2,4,5\n1,0,0,4,5\n1,9,3,4,5\n2,3 2 2\n2,3,4,5 1,2,3,4,5\n");
 });
 
-test("H-S2 a write past an island array's length (Node leaves holes) refuses by name on wasm; the native engine has holes", async () => {
+test("H-S2 a write past an island array's length leaves holes, as in Node (GH #214 H2)", async () => {
+  const src = "// @dynamic\nconst xs: any[] = [1, 2];\nxs[4] = 5;\nconsole.log(xs.length, 2 in xs, Object.keys(xs).join());\n";
   const entry = join(scratch, "H-S2.ts");
-  await writeFile(entry, "// @dynamic\nconst xs: any[] = [1, 2];\nxs[4] = 5;\nconsole.log(xs.length);\n");
+  await writeFile(entry, src);
   const res = await compile(entry, { outPath: join(scratch, "H-S2.wasm"), outDir: scratch, backend: "wasm", dynamic: true });
   if (!res.ok) throw new Error("H-S2 refused");
-  const { runWasmToTrap } = await import("./wasm-host.js");
-  const t = await runWasmToTrap(res.binaryPath);
-  expect(String(t.stderr)).toContain("writing an island array at index 4 past its length (the holes Node leaves) is not supported yet on the wasm lane");
+  const t = await runWasm(res.binaryPath);
+  expect(String(t.stdout)).toBe("5 false 0,1,4\n");
   if (LEGACY_LANES) {
     const c = await runC("H-S2c", "// @dynamic\nconst xs: any[] = [1, 2];\nxs[4] = 5;\nconsole.log(xs.length);");
     expect(c.stdout).toBe("5\n");
@@ -523,14 +523,13 @@ test("H-S110c Array.prototype errors on an island array spell V8's texts on the 
   if (LEGACY_LANES) expect((await runC("H-S110c-c", "// @dynamic\nconst xs: any[] = [3, 1];\ntry { ([] as any[]).reduce((a: any) => a); } catch (e) { console.log((e as Error).name, (e as Error).message); }\ntry { ([] as any[]).reduceRight((a: any) => a); } catch (e) { console.log((e as Error).name, (e as Error).message); }\ntry { xs.with(\"7\" as any, 1); } catch (e) { console.log((e as Error).name, (e as Error).message); }\ntry { xs.toSorted(1 as any); } catch (e) { console.log((e as Error).name, (e as Error).message); }\ntry { xs.sort({} as any); } catch (e) { console.log((e as Error).name, (e as Error).message); }\nconsole.log(xs.reduce((a: any, b: any) => a + b), xs.with(-1, 9).join(\",\"), xs.toSorted().join(\",\"));")).stdout).toBe(want);
 });
 
-test("H-S2b shrinking an island array's length truncates on wasm; growing it refuses by name (S110 (f)) — the fence ends the program (GH #86, S122)", async () => {
+test("H-S2b shrinking an island array's length truncates; growing it again leaves holes, never the old values (GH #214 H2)", async () => {
   const entry = join(scratch, "H-S2b.ts");
-  await writeFile(entry, "// @dynamic\nconst a: any[] = [1, 2, 3];\na.length = 1;\nconsole.log(a.length, JSON.stringify(a));\ntry { a.length = 3; } catch (e) { console.log((e as Error).message); }\n");
+  await writeFile(entry, "// @dynamic\nconst a: any[] = [1, 2, 3];\na.length = 1;\nconsole.log(a.length, JSON.stringify(a));\na.length = 3;\nconsole.log(a.length, JSON.stringify(a), 1 in a);\n");
   const res = await compile(entry, { outPath: join(scratch, "H-S2b.wasm"), outDir: scratch, backend: "wasm", dynamic: true });
   if (!res.ok) throw new Error(`H-S2b refused: ${res.diagnostics.map((d) => d.message).join(" | ")}`);
-  const r = await runWasmToTrap(res.binaryPath);
-  expect(String(r.stdout)).toBe("1 [1]\n");
-  expect(String(r.stderr)).toBe("tsinter: unsupported: growing a dynamic array's length past its elements (the holes Node leaves) is not supported yet on the wasm lane [SC1090]\n");
+  const r = await runWasm(res.binaryPath);
+  expect(String(r.stdout)).toBe("1 [1]\n3 [1,null,null] false\n");
 });
 
 test("H-CORPUS-2788 the typed-views corpus program", async () => {
