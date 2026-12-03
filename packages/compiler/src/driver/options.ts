@@ -2,6 +2,7 @@
 
 import type { ScrDiagnostic } from "../diagnostics/diagnostic.js";
 import type { CoverageInput } from "../coverage/report.js";
+import type { NarrowingAssertStats } from "../frontend/lowering/narrowing-assert.js";
 
 export interface CompileOptions {
   /** Output executable path. Default: <outDir>/<stem>. */
@@ -60,6 +61,17 @@ export interface CompileOptions {
    * modules instead of running a program. The profile (format 2) is
    * optional; without one, number crosses as f64 and bigint as s64. */
   library?: { profilePath?: string };
+  /** Narrowing assert mode (docs/design/narrowing-after-calls.md, unit
+   * N1), a testing switch: the narrowing analysis runs, and every narrowed
+   * read is checked at run time. One it proves fresh that holds another
+   * member stops with SC9003 (a write the analysis missed, or a narrowing
+   * that never held: a lying type predicate or assertion, a dynamic value
+   * with another discriminant); one it calls stale, with SC9004 (the
+   * replacement it warned of). The result
+   * counts what was checked (`narrowingAssert`). The WasmGC lanes only:
+   * on `c`/`llvm` (or no backend) it is SC3001, by name. Off, nothing
+   * about the build changes. */
+  narrowingAssert?: boolean;
 }
 
 /** A library-mode build's boundary, as the host sees it (classes in the
@@ -84,7 +96,9 @@ export type CompileResult =
    * Under the wasm backend the module IS the artifact: `binaryPath` and
    * `cPath` name the same .wasm file (no separate TU, no link step), which
    * is also how `--no-keep-c` knows there is nothing to delete. */
-  | { ok: true; binaryPath: string; cPath: string; irPath?: string; backend: "c" | "llvm" | "wasm" | "wasm-native"; llvmRefusal?: string; library?: WasmLibContract }
+  | { ok: true; binaryPath: string; cPath: string; irPath?: string; backend: "c" | "llvm" | "wasm" | "wasm-native"; llvmRefusal?: string; library?: WasmLibContract;
+      /** CompileOptions.narrowingAssert only: what assert mode checked. */
+      narrowingAssert?: NarrowingAssertStats }
   /** `wasmSurvey` rides a wasm tier refusal only: EVERY distinct construct
    * the program needs from that backend, not just the first one the
    * refusal names. The diagnostic answers "does it compile?"; the survey
