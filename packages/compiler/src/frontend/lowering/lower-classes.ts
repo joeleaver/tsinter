@@ -4537,13 +4537,29 @@ function classInitsEmptyLiteral(cls: ts.Node, name: string): boolean {
    * see collectClassShape). */
   export function lowerClassMethodMember(L: Lowerer, info: ClassInfo,
     fnLike: ts.MethodDeclaration | ts.AccessorDeclaration,): IrFunction | null {
-    return withInstanceBindings(L, info, () => lowerClassMethodMemberInner(L, info, fnLike));
+    return withInstanceBindings(L, info, () => lowerClassMethodMemberInner(L, info, fnLike, null));
+  }
+
+  /** The same method body once more as `fnName`, with `this` typed as the
+   * ancestor `thisClass` (this-uses.ts: a body that uses only members the
+   * ancestor declares, run on a `this` of another class under it). Its
+   * statements were counted with the method's own lowering. */
+  export function lowerClassMethodBodyAs(L: Lowerer, info: ClassInfo,
+    fnLike: ts.MethodDeclaration, thisClass: ClassInfo, fnName: string): IrFunction | null {
+    const prevSuppress = L.suppressStats;
+    L.suppressStats = true;
+    try {
+      return withInstanceBindings(L, info, () => lowerClassMethodMemberInner(L, info, fnLike, { thisClass, fnName }));
+    } finally {
+      L.suppressStats = prevSuppress;
+    }
   }
 
   function lowerClassMethodMemberInner(L: Lowerer, info: ClassInfo,
-    fnLike: ts.MethodDeclaration | ts.AccessorDeclaration,): IrFunction | null {
+    fnLike: ts.MethodDeclaration | ts.AccessorDeclaration,
+    as: { thisClass: ClassInfo; fnName: string } | null): IrFunction | null {
     const className = info.def.name;
-    const thisType: IrType = { kind: "object", className };
+    const thisType: IrType = { kind: "object", className: as?.thisClass.def.name ?? className };
     const memberName = ts.isMethodDeclaration(fnLike) ? classMemberNameOf(L, fnLike.name) : ts.isIdentifier(fnLike.name) || ts.isPrivateIdentifier(fnLike.name) ? fnLike.name.text : null;
     if (memberName === null) return null;
     const mName = ts.isMethodDeclaration(fnLike)
@@ -4594,7 +4610,7 @@ function classInitsEmptyLiteral(cls: ts.Node, name: string): boolean {
       // discriminant) — the plain functions' completion, for methods too.
       if (genCh === null) appendImplicitUndefinedReturn(L, body, bodyReturn, locOf(fnLike));
       const fn: IrFunction = {
-        name: `%${className}.${mName}`,
+        name: as?.fnName ?? `%${className}.${mName}`,
         params,
         returnType: bodyReturn,
         locals: L.ctx.locals,

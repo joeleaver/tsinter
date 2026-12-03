@@ -17,7 +17,9 @@ import { isJsSourceFileName, isRelativeSpecifier } from "../shared.js";
 import * as ts from "../ts7/adapter.js";
 import { dtsCallResult, dtsPropertyRead, getterRecordIntoDynamic } from "./lower-dts.js";
 import { isDtsMirrorPath, npmStaticPackageOfPath } from "../npm-static.js";
-import { buildErrorViews, classFuncBox, classLiftIn, flushUnviewableClasses, finishConstructorNames, noteErrorViewEdges, fencedValue, classUnionExitHelper, classUnview, classViewOf, viewableClass } from "./class-views.js";
+import { thisAsTypeOf, type ThisAs } from "./this-uses.js";
+import { buildErrorViews, noteErrorViewEdges } from "./class-error-views.js";
+import { classFuncBox, classLiftIn, flushUnviewableClasses, finishConstructorNames, fencedValue, classUnionExitHelper, classUnview, classViewOf, viewableClass } from "./class-views.js";
 import { builtinBoxPosition, collectEs5, es5TypeOf, type Es5Info } from "./lower-objmodel.js";
 import type { ScrDiagnostic } from "../../diagnostics/diagnostic.js";
 import { FenceLedger } from "./fence-accounting.js";
@@ -2151,6 +2153,10 @@ export class Lowerer {
   /** Non-null redirects pushDiag into a capture buffer (the deferred
    * collection wrapper). */
   diagSink: ScrDiagnostic[] | null = null;
+  /** Non-null while a method body lowers once more against an ancestor of
+   * its class (this-uses.ts, GH #300): the method, and the ancestor's
+   * instance type its own `this` reads as. */
+  thisAs: ThisAs | null = null;
   /** Diagnostics converted into runtimeFence statements (JS sources —
    * see lowerStmts): off the build, preserved here so coverage reporting
    * can still name every deferred fence. */
@@ -4037,6 +4043,10 @@ export class Lowerer {
   }
 
   typeOf(node: ts.Node): ts.Type {
+    if (this.thisAs !== null) {
+      const t = thisAsTypeOf(this.thisAs, node);
+      if (t !== null) return t;
+    }
     // The checked residual (unit N2, narrowing-checked.ts): a member use of
     // a checked class narrowing is the class the member needs.
     if (this.narrowingAssert !== null) {
