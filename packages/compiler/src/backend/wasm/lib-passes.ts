@@ -262,7 +262,19 @@ function branchLabels(code: Uint8Array, x: Insn): number[] | null {
  * reads and writes of the global. A call to a function that never touches
  * the budget (no charge, no call, no access) needs neither. The count is
  * therefore exactly the one the global alone would keep, wherever it can be
- * observed. */
+ * observed.
+ *
+ * The stop is out of line: the body is wrapped as
+ *
+ *   block $stop (block $body (result <the function's results>) <body> end;
+ *   return) end; call fail(funcIndex); unreachable
+ *
+ * and a charge leaves through `br_if $stop`. The call to `fail` is then on
+ * no loop's path, so no value a loop carries is live across a call: a
+ * compiler that spills such values around calls (Cranelift: wasmtime keeps
+ * no float register across a call) keeps them in registers. A branch the
+ * body had to its own outermost label now reaches `$body`, whose end
+ * returns the same values. */
 export function meterBudget(mb: ModuleBuilder, plan: BudgetPlan): BudgetStats {
   const stats: BudgetStats = { functions: 0, entries: 0, loops: 0, bulk: 0 };
   const base = mb.importCount;
@@ -284,7 +296,8 @@ export function meterBudget(mb: ModuleBuilder, plan: BudgetPlan): BudgetStats {
     const insns = decoded[i];
     if (decl.body === null || !insns || idx === plan.fail || plan.unmetered.has(idx)) continue;
     const params = mb.funcTypeParams(decl.typeIndex);
-    if (params === null) continue;
+    const results = mb.funcTypeResults(decl.typeIndex);
+    if (params === null || results === null) continue;
     const code = decl.body.code;
     const charged = insns.some((x) => CALL_OPS.has(x.op)) && !plan.noEntryCharge.has(idx);
     const bulk = insns.some(isBulk);
@@ -303,23 +316,28 @@ export function meterBudget(mb: ModuleBuilder, plan: BudgetPlan): BudgetStats {
       c.localSet(fuelLocal);
     };
     /** fuel (k pushed as an i64 by `amount`) taken from the local; below
-     * zero → the stop. */
-    const charge = (amount: () => void): void => {
+     * zero → the stop. `open`: the body's blocks open at this point
+     * (`$body` is label `open`, `$stop` label `open + 1`). */
+    const charge = (open: number, amount: () => void): void => {
       c.localGet(fuelLocal);
       amount();
       c.i64Sub();
       c.localTee(fuelLocal);
       c.i64Const(0n);
       c.i64LtS();
-      c.ifVoid();
-      c.i32Const(idx);
-      c.call(plan.fail);
-      c.end();
+      c.brIf(open + 1);
     };
     const one = (): void => c.i64Const(1n);
+    c.block();
+    if (results.length === 0) c.block();
+    else {
+      // a type-index block type: any number of results, of any value type
+      c.w.u8(0x02);
+      c.w.sleb(mb.funcType([], [...results]));
+    }
     reload();
     if (charged) {
-      charge(one);
+      charge(0, one);
       stats.entries++;
     }
     let from = 0;
@@ -335,7 +353,7 @@ export function meterBudget(mb: ModuleBuilder, plan: BudgetPlan): BudgetStats {
       if (isBulk(x)) {
         copyTo(x.start);
         c.localTee(countLocal);
-        charge(() => {
+        charge(depth, () => {
           c.localGet(countLocal);
           c.i32Const(BULK_SHIFT);
           c.i32ShrU();
@@ -344,7 +362,8 @@ export function meterBudget(mb: ModuleBuilder, plan: BudgetPlan): BudgetStats {
         stats.bulk++;
       } else if (x.op === 0x03) {
         copyTo(x.end);
-        charge(one);
+        // inside the loop just opened
+        charge(depth + 1, one);
         stats.loops++;
       } else if (CALL_OPS.has(x.op)) {
         // a direct call to a function that never touches the budget needs
@@ -379,6 +398,14 @@ export function meterBudget(mb: ModuleBuilder, plan: BudgetPlan): BudgetStats {
     // falling off the end (a body's closing `end` is written by
     // ModuleBuilder.emit, after these bytes)
     writeBack();
+    c.end();
+    c.return_();
+    c.end();
+    c.i32Const(idx);
+    c.call(plan.fail);
+    // the stop never returns (it has reported, and it traps); the raw
+    // opcode, since Code.unreachable() would report a second time
+    c.w.u8(0x00);
     decl.body = { locals: [...decl.body.locals, I64, ...(bulk ? [I32] : [])], code: c.bytes() };
     stats.functions++;
   }

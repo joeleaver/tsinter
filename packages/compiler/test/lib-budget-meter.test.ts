@@ -39,6 +39,7 @@ interface Exports {
   probe(n: number): void;
   own(n: number): void;
   seen(): bigint;
+  valued(n: number): number;
 }
 
 interface Built {
@@ -188,13 +189,30 @@ function build(): Built {
     c.globalSet(seenG);
   });
   const seen = fn("seen", mb.funcType([], [I64]), [], (c) => c.globalGet(seenG));
+  // a function with a result, left by a branch that carries it (the meter
+  // wraps the body in a block of the function's results)
+  const valued = fn("valued", mb.funcType([I32], [I32]), [], (c) => {
+    c.loop();
+    c.i32Const(7);
+    c.localGet(0);
+    c.i32Eqz();
+    c.brIf(1);
+    c.drop();
+    c.localGet(0);
+    c.i32Const(1);
+    c.i32Sub();
+    c.localSet(0);
+    c.br(0);
+    c.end();
+    c.i32Const(-1);
+  });
   const set = fn("set", mb.funcType([I64], []), [], (c) => {
     c.localGet(0);
     c.globalSet(fuel);
   });
   const left = fn("left", mb.funcType([], [I64]), [], (c) => c.globalGet(fuel));
   const who = fn("who", mb.funcType([], [I32]), [], (c) => c.globalGet(whoG));
-  for (const [name, i] of Object.entries({ spin, outer, leaf, wrapper, bulk, copy, plain, set, left, who, nest, early, ret, refill, probe, own, seen })) mb.exportFunc(name, i);
+  for (const [name, i] of Object.entries({ spin, outer, leaf, wrapper, bulk, copy, plain, set, left, who, nest, early, ret, refill, probe, own, seen, valued })) mb.exportFunc(name, i);
   const stats = meterBudget(mb, {
     fuel,
     fail,
@@ -223,10 +241,11 @@ function cost(ex: Exports, f: () => void): bigint {
 
 test("the meter rewrites what it should and counts its charges", () => {
   const { stats } = build();
-  // spin, outer, wrapper, bulk, copy, nest, early, ret, refill, probe, own
+  // spin, outer, wrapper, bulk, copy, nest, early, ret, refill, probe, own,
+  // valued
   // (leaf: no call, loop or bulk; plain and the controls unmetered; fail is
   // the stop)
-  expect(stats).toEqual({ functions: 11, entries: 3, loops: 11, bulk: 4 });
+  expect(stats).toEqual({ functions: 12, entries: 3, loops: 12, bulk: 4 });
 });
 
 test("a loop costs one unit per iteration", async () => {
@@ -294,6 +313,10 @@ test("the cached budget is exact wherever it can be seen", async () => {
   ex.set(1_000_000n);
   ex.own(12);
   expect(ex.seen()).toBe(1_000_000n - 12n);
+  // a result carried out by a branch to the function's label
+  let got = 0;
+  expect(cost(ex, () => void (got = ex.valued(6)))).toBe(7n);
+  expect(got).toBe(7);
   // running out after a call into a charging function stops exactly
   ex.set(1n + 2n * 5n);
   ex.nest(2);

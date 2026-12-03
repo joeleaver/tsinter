@@ -396,6 +396,12 @@ export class ModuleBuilder {
     return t !== undefined && t.kind === "func" ? t.params : null;
   }
 
+  /** A function type's results (null for a struct or array type). */
+  funcTypeResults(typeIndex: number): readonly ValType[] | null {
+    const t = this.types[typeIndex];
+    return t !== undefined && t.kind === "func" ? t.results : null;
+  }
+
   setBody(funcIndex: number, locals: ValType[], code: Uint8Array): void {
     const decl = this.funcs[funcIndex - this.imports.length];
     if (decl === undefined) throw new Error(`setBody on undeclared function index ${funcIndex}`);
