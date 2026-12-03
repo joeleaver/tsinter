@@ -439,14 +439,7 @@ export class LoopNum {
     code.i32LtU();
     open();
     if (value === null) {
-      dyn.arrGet(code, vec, (c) => c.localGet(u));
-      code.localTee(r);
-      code.refIsNull();
-      code.ifResult(dynRef);
-      code.globalGet(dyn.undefinedGlobal());
-      code.else_();
-      code.localGet(r);
-      code.end();
+      dyn.arrGet(code, vec, (c) => c.localGet(u)); // a hole reads as undefined
     } else {
       dyn.arrSet(code, vec, (c) => c.localGet(u), (c) => c.localGet(v));
     }

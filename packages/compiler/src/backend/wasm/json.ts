@@ -81,6 +81,7 @@
 import { Code } from "./code.js";
 import { emitFlatCast } from "./strings.js";
 import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF, type DynBuilder } from "./dyn.js";
+import { emitArrGetLive } from "./dyn-array.js";
 import { F64, I32, I64, ModuleBuilder, type ValType } from "./module.js";
 
 /** C's SCR_JSON_MAX_DEPTH. SEMANTICS.md S013. */
@@ -5199,7 +5200,9 @@ export class JsonBuilder {
         c.globalSet(this.jbToJsonKey());
         c.i32Const(0);
         c.globalSet(this.jbSkipToJson());
-        dyn.arrGet(c, (x) => x.localGet(V), (x) => x.localGet(I));
+        // Get(value, I) of the LIVE array (a toJSON or replacer may shrink
+        // it): a hole, or an index past the shrink, is undefined -> "null".
+        emitArrGetLive(dyn, c, (x) => x.localGet(V), (x) => x.localGet(I));
         c.call(idx);
         c.localSet(PRESENT);
         // The cell first: a 0 from a walk that THREW is an unwind, not an

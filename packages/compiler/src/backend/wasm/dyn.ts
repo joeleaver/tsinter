@@ -142,7 +142,7 @@ import { Shapes } from "./shapes.js";
 import { ProtoIc } from "./proto-ic.js";
 import type { ArraySort } from "./sort.js";
 import { emitArrInvoke } from "./dyn-arr-invoke.js";
-import { VEC_LEN, dynBufType, emitArrGet, emitArrHas, emitArrMove, emitArrOwn, emitArrSet, emitBufCopyOwn, emitBufOwn, type OwnReason } from "./dyn-array.js";
+import { VEC_LEN, arrTruncate, arrValues, deepEqSlots, dynBufType, emitArrGet, emitArrGetLive, emitArrHas, emitArrMove, emitArrOwn, emitArrPresent, emitArrSet, emitBufCopyOwn, emitBufOwn, type OwnReason } from "./dyn-array.js";
 import { emitFlatCast } from "./strings.js";
 import { RE_F_DYN_BOX, RE_F_LAST_INDEX } from "./regex-value.js";
 import { F64, I32, ModuleBuilder, type FieldType, type ValType } from "./module.js";
@@ -6186,7 +6186,7 @@ export class DynBuilder {
       c.brIf(1);
       this.arrHas(c, (x) => x.localGet(ARRA), (x) => x.localGet(AI));
       this.arrHas(c, (x) => x.localGet(ARRB), (x) => x.localGet(AI));
-      c.call(this.deepEqDyn());
+      c.call(deepEqSlots(this));
       c.i32Eqz();
       c.ifVoid();
       c.call(deqLeave);
@@ -7352,7 +7352,7 @@ export class DynBuilder {
         c.call(concat);
         c.localSet(OUT);
         c.end();
-        this.arrGet(c, (x) => x.localGet(A), (x) => x.localGet(I));
+        emitArrGetLive(this, c, (x) => x.localGet(A), (x) => x.localGet(I)); // §3.2: a conversion may shrink it
         c.localTee(E);
         c.structGet(dynT, DYN_KIND);
         c.localSet(K);
@@ -9202,7 +9202,7 @@ export class DynBuilder {
       c.localGet(A);
       c.localGet(LF);
       c.i32TruncF64U();
-      c.structSet(this.deps.arrVec().struct, VEC_LEN);
+      c.call(arrTruncate(this)); // the vacated slots nulled (GH #214 H1)
       c.return_();
       c.end();
       c.end();
@@ -10966,18 +10966,14 @@ export class DynBuilder {
         c.localGet(N);
         c.i32GeU();
         c.brIf(1);
-        this.walkPush(
-          c,
-          MODE,
-          OUT,
-          PAIR,
-          (x) => {
-            x.localGet(I);
-            x.f64ConvertI32U();
-            x.call(this.deps.f64ToStr());
-          },
-          (x) => this.arrHas(x, (y) => y.localGet(A), (y) => y.localGet(I)),
-        );
+        emitArrPresent(this, c, (x) => x.localGet(A), (x) => x.localGet(I)); // a hole is no own key
+        c.ifVoid();
+        this.walkPush(c, MODE, OUT, PAIR, (x) => {
+          x.localGet(I);
+          x.f64ConvertI32U();
+          x.call(this.deps.f64ToStr());
+        }, (x) => this.arrGet(x, (y) => y.localGet(A), (y) => y.localGet(I)));
+        c.end();
         c.localGet(I);
         c.i32Const(1);
         c.i32Add();
@@ -12006,8 +12002,7 @@ export class DynBuilder {
       const S = 8;
       const CP = 9;
       const AT = 10;
-      const E = 11;
-      const BR = 12;
+      const BR = 11;
       const push = this.deps.arrPush();
       this.emitIterSrc(c, 1);
       c.localGet(1);
@@ -12030,14 +12025,7 @@ export class DynBuilder {
         c.i32GeU();
         c.brIf(1);
         c.localGet(0);
-        this.arrGet(c, (x) => x.localGet(A), (x) => x.localGet(I));
-        c.localTee(E);
-        c.refIsNull();
-        c.ifResult(this.dynRef());
-        c.globalGet(this.undefinedGlobal());
-        c.else_();
-        c.localGet(E);
-        c.end();
+        this.arrGet(c, (x) => x.localGet(A), (x) => x.localGet(I)); // a hole spreads as undefined
         c.call(push);
         c.localGet(I);
         c.i32Const(1);
@@ -12151,7 +12139,7 @@ export class DynBuilder {
       c.unreachable();
       this.mb.setBody(
         idx,
-        [I32, this.arrRef(), I32, I32, this.deps.strRef(), this.deps.strRef(), I32, this.dynRef(), this.deps.bytesRefU8()],
+        [I32, this.arrRef(), I32, I32, this.deps.strRef(), this.deps.strRef(), I32, this.deps.bytesRefU8()],
         c.bytes(),
       );
     });
@@ -14783,12 +14771,13 @@ export class DynBuilder {
               c.refNull(dynT);
               c.return_();
               c.end();
-              // The array's own payload IS the argument vector — no copy,
-              // exactly C's `list->v.arr.items, list->v.arr.len`.
+              // CreateListFromArrayLike: a COPY of the values, a hole as
+              // undefined (GH #214 H1, design §2 rule 3; dyn-array.ts arrValues).
               argAt(0);
               c.call(this.thisPush());
               c.localGet(0);
               this.arrPayload(c, (x) => x.localGet(M));
+              c.call(arrValues(this));
               c.localGet(2);
               c.call(this.callFn());
               c.localSet(R);

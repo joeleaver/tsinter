@@ -24,6 +24,7 @@
 import type { DynBuilder } from "./dyn.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF, ENTRY_KEY, ENTRY_VALUE, FN_CLOS, FN_NAME, FN_PROTO, FN_SIG, FN_SRC, OBJ_ENTRIES, OBJ_LEN, OBJ_PROTO, OBJ_PROTO_NULL } from "./dyn.js";
 import { Code } from "./code.js";
+import { emitArrPresent, emitDeleteElement } from "./dyn-array.js";
 import { FN_PROTO_GENERATOR, FN_PROTO_STUB } from "../../ir/nodes.js";
 import { emitFlatCast } from "./strings.js";
 import { F64, I32, type ValType } from "./module.js";
@@ -2116,12 +2117,17 @@ export class ObjModel {
           c.localGet(IX);
           this.d.arrLen(c, (x) => this.d.arrPayload(x, (y) => y.localGet(0)));
           c.i32LtU();
+          c.ifResult(I32); // a hole has no descriptor (design §3.1, gOPD)
+          emitArrPresent(this.d, c, (x) => this.d.arrPayload(x, (y) => y.localGet(0)), (x) => x.localGet(IX));
+          c.else_();
+          c.i32Const(0);
+          c.end();
           c.ifVoid();
           this.d.pushNewObj(c, false);
           c.localSet(TMP);
           c.localGet(TMP);
           this.lit(c, "value");
-          this.d.arrHas(c, (x) => this.d.arrPayload(x, (y) => y.localGet(0)), (x) => x.localGet(IX));
+          this.d.arrGet(c, (x) => this.d.arrPayload(x, (y) => y.localGet(0)), (x) => x.localGet(IX));
           c.call(this.d.objAppend());
           for (const k of ["writable", "enumerable", "configurable"]) {
             c.localGet(TMP);
@@ -2599,7 +2605,7 @@ export class ObjModel {
           this.d.arrLen(c, (x) => this.d.arrPayload(x, (y) => y.localGet(0)));
           c.i32LtU();
           c.ifVoid();
-          this.k.deps.fence(c, (x) => this.lit(x, "'delete' of an array element (the hole Node leaves) is not supported yet"));
+          emitDeleteElement(this.d, c, (x) => x.localGet(0), (x) => x.localGet(IX), (x, msg) => this.k.deps.fence(x, (y) => this.lit(y, msg)));
           c.end();
           c.end();
           c.localGet(1);

@@ -172,6 +172,11 @@ export class VecBuilder {
   /** Unit U: pushes the element kind's undefined (f64: the signaling-NaN
    * pattern; bool: 2; ref: null — a union vector's caller maps it). */
   emitUndef(c: Code, v: VecInfo): void {
+    // A dyn slot's undefined is the undefined box: a null slot is a hole.
+    if (this.deps.dynElems?.owns(v) === true) {
+      this.deps.dynElems.undef(c);
+      return;
+    }
     if (v.key === "vec(union)" && this.deps.unionUndefGlobal !== undefined) {
       c.globalGet(this.deps.unionUndefGlobal());
       return;

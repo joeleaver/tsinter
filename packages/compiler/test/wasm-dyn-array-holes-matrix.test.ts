@@ -1,0 +1,359 @@
+/* GH #214 H1: the holes MATRIX (docs/design/dynamic-array-holes.md §6).
+ * Every way this unit has of making a hole in a dynamic array, times every
+ * observer of §3.1, each cell against Node at test time, on both lanes.
+ *
+ * No writer makes a hole before H2, so the holes come from the test-only
+ * hook (dyn-array.ts, `emitDeleteElement`): built with
+ * SCRIPTC_WASM_TEST_HOLES=1, `delete a[i]` of an in-range element writes
+ * the hole Node leaves. The source is plain TypeScript, so Node runs the
+ * same program. Without the variable the delete is the named refusal it
+ * always was (the "hook fenced" row below).
+ *
+ * One program per observer runs it over every SHAPE (a fresh array each),
+ * printing a marker line before each; a cell is one shape's slice of the
+ * output. Operations that stay refused on a dynamic array are FENCE cells:
+ * they assert the refusal's text, not Node's answer. The NODE ROWS at the
+ * end need no hook: they are H1's fixes that a program could already see
+ * (apply's copy, live-length walks, the `any[]` producers). */
+import { execFile, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { afterAll, describe, expect, test } from "vitest";
+import { compile } from "../src/index.js";
+import { runWasm, runWasmToTrap } from "./wasm-host.js";
+
+const run = promisify(execFile);
+const HOOK = "SCRIPTC_WASM_TEST_HOLES";
+const scratch = mkdtempSync(join(tmpdir(), "tsinter-h1-holes-"));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+interface Out {
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+}
+type Lane = "wasm" | "wasm-native";
+const LANES: Lane[] = ["wasm", "wasm-native"];
+
+function nodeRun(file: string): Out {
+  const r = spawnSync(process.execPath, ["--experimental-transform-types", "--disable-warning=ExperimentalWarning", file], { encoding: "utf8", input: "" });
+  return { stdout: r.stdout, stderr: r.stderr, exitCode: r.status ?? -1 };
+}
+
+async function laneRun(lane: Lane, path: string): Promise<Out> {
+  if (lane === "wasm") {
+    try {
+      const r = await runWasm(path);
+      return { stdout: String(r.stdout), stderr: String(r.stderr), exitCode: r.exitCode };
+    } catch (e) {
+      if (!(e instanceof WebAssembly.RuntimeError)) throw e;
+      // A trap is the tier's exit-1 channel (a named fence, S122): the
+      // output that preceded it, exit 1, as the native lane reports it.
+      const r = await runWasmToTrap(path);
+      return { stdout: String(r.stdout), stderr: String(r.stderr), exitCode: 1 };
+    }
+  }
+  try {
+    const p = run(path, [], { encoding: "utf8" });
+    p.child.stdin?.end();
+    const r = await p;
+    return { stdout: r.stdout, stderr: r.stderr, exitCode: 0 };
+  } catch (e) {
+    const err = e as { stdout: string; stderr: string; code: number };
+    return { stdout: err.stdout, stderr: err.stderr, exitCode: err.code };
+  }
+}
+
+/** A compile refusal, or the program's run. */
+type Built = { refused: string } | { got: Out };
+
+/** Compiles `src` (as `id`) on `lane` with the hook on or off and runs it. */
+async function buildRun(id: string, src: string, lane: Lane, hook: boolean): Promise<{ built: Built; entry: string }> {
+  const dir = join(scratch, `${id}-${lane}-${hook ? "hook" : "plain"}`);
+  mkdirSync(dir, { recursive: true });
+  const entry = join(dir, "main.ts");
+  writeFileSync(entry, src + "\n");
+  const prev = process.env[HOOK];
+  if (hook) process.env[HOOK] = "1";
+  else delete process.env[HOOK];
+  let res: Awaited<ReturnType<typeof compile>>;
+  try {
+    res = await compile(entry, { outPath: join(dir, lane === "wasm" ? "p.wasm" : "program"), outDir: dir, backend: lane });
+  } finally {
+    if (prev === undefined) delete process.env[HOOK];
+    else process.env[HOOK] = prev;
+  }
+  if (!res.ok) return { built: { refused: res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ") }, entry };
+  return { built: { got: await laneRun(lane, res.binaryPath) }, entry };
+}
+
+/* ---- the shapes: every way of making a hole --------------------------- */
+
+/** Each shape builds a fresh array into `a`; `delete` is the hook. */
+const SHAPES: Record<string, string> = {
+  // §3.1's mk(): a run of two holes between present elements
+  mid: `a = JSON.parse("[1, 2, 3, 4]"); delete a[1]; delete a[2];`,
+  single: `a = JSON.parse('[1, "two", 3]'); delete a[1];`,
+  lead: `a = JSON.parse("[1, 2, 3]"); delete a[0];`,
+  tail: `a = JSON.parse("[1, 2, 3]"); delete a[2];`,
+  all: `a = JSON.parse("[1, 2]"); delete a[0]; delete a[1];`,
+  // a hole next to an explicit undefined: they must stay told apart
+  undef: `a = JSON.parse("[1, 0, 3, 4]"); a[1] = undefined; delete a[2];`,
+  objs: `a = JSON.parse('[{"k": 1}, [2], {"k": 3}, "s"]'); delete a[1];`,
+  // the index from a variable, through an alias
+  alias: `a = JSON.parse("[5, 6, 7, 8, 9]"); const b: any = a; for (let i = 1; i < 5; i += 2) delete b[i];`,
+  // holes carried by a hole-keeping copy (slice), not made in place
+  copied: `const s: any = JSON.parse("[1, 2, 3, 4]"); delete s[2]; a = s.slice();`,
+  nested: `a = JSON.parse("[[1, 2, 3], 4, 5]"); delete a[0][1]; delete a[1];`,
+  // printing's grid and its 100-entry limit, counted in entries
+  long: `a = JSON.parse("[" + Array.from({ length: 30 }, (_, i) => i).join(",") + "]"); for (const i of [2, 3, 4, 10, 20, 29]) delete a[i];`,
+  gappy: `a = JSON.parse("[" + Array.from({ length: 250 }, (_, i) => i).join(",") + "]"); for (let i = 1; i < 200; i += 2) delete a[i];`,
+  wide: `a = JSON.parse("[" + Array.from({ length: 160 }, (_, i) => i).join(",") + "]"); for (let i = 1; i < 151; i++) delete a[i];`,
+};
+
+/* ---- the observers: §3.1, one per cell column ------------------------- */
+
+/** Each observer reads `a` (fresh per shape) and prints. `L()` is a fresh
+ * empty dynamic array. */
+const OBSERVERS: Record<string, string> = {
+  "index reads": `console.log(a[0], a[1], a[2], a[a.length - 1], a.length);`,
+  at: `console.log(a.at(0), a.at(1), a.at(-1), a.at(-2));`,
+  "for-of": `const v = L(); for (const x of a) v.push(x); console.log(v);`,
+  "for index": `const v = L(); for (let i = 0; i < a.length; i++) v.push(a[i]); console.log(v);`,
+  forEach: `const v = L(); console.log(a.forEach((x: any, i: number) => { v.push(i); }), v);`,
+  map: `const v = L(); const r = a.map((x: any, i: number) => { v.push(i); return typeof x; }); console.log(v, r, r.length, 1 in r);`,
+  filter: `const v = L(); console.log(a.filter((x: any, i: number) => { v.push(i); return true; }), v);`,
+  some: `const v = L(); console.log(a.some((x: any, i: number) => { v.push(i); return x === undefined; }), v);`,
+  every: `const v = L(); console.log(a.every((x: any, i: number) => { v.push(i); return x !== undefined; }), v);`,
+  find: `const v = L(); console.log(a.find((x: any, i: number) => { v.push(i); return false; }), v, a.find((x: any) => x === undefined));`,
+  findIndex: `const v = L(); console.log(a.findIndex((x: any, i: number) => { v.push(i); return false; }), v, a.findIndex((x: any) => x === undefined));`,
+  findLast: `const v = L(); console.log(a.findLast((x: any, i: number) => { v.push(i); return false; }), v);`,
+  findLastIndex: `const v = L(); console.log(a.findLastIndex((x: any, i: number) => { v.push(i); return x === undefined; }), v);`,
+  flatMap: `const v = L(); console.log(a.flatMap((x: any, i: number) => { v.push(i); return [i, typeof x]; }), v);`,
+  // the callback's RESULT is the holey array: flattening skips its holes
+  "flatMap holey result": `const one: any = JSON.parse("[1, 2]"); const f: any = one.flatMap((x: any) => a); console.log(f, f.length, 1 in f);`,
+  reduce: `const v = L(); console.log(a.reduce((s: any, x: any, i: number) => { v.push(i); return s + "," + x; }), v);`,
+  "reduce init": `console.log(a.reduce((s: any, x: any, i: number) => s + "," + i, "s"));`,
+  reduceRight: `const v = L(); console.log(a.reduceRight((s: any, x: any, i: number) => { v.push(i); return s + "," + x; }), v);`,
+  "reduceRight init": `console.log(a.reduceRight((s: any, x: any, i: number) => s + "," + i, "s"));`,
+  search: `console.log(a.indexOf(undefined), a.lastIndexOf(undefined), a.includes(undefined), a.indexOf(undefined, -2), a.includes(undefined, 1));`,
+  "search present": `console.log(a.indexOf(a[0]), a.lastIndexOf(a[a.length - 1]), a.includes(a[0]), a.indexOf(4), a.lastIndexOf(1));`,
+  "Object.keys": `console.log(Object.keys(a), Object.values(a), Object.entries(a));`,
+  "for-in": `const v = L(); for (const k in a) v.push(k); console.log(v);`,
+  "object spread": `console.log({ ...a });`,
+  assign: `console.log(Object.assign({}, a));`,
+  gOPN: `console.log(Object.getOwnPropertyNames(a));`,
+  "in and hasOwn": `console.log(0 in a, 1 in a, 2 in a, Object.hasOwn(a, 1), a.hasOwnProperty(2), Object.hasOwn(a, a.length - 1));`,
+  gOPD: `console.log(Object.getOwnPropertyDescriptor(a, 0), Object.getOwnPropertyDescriptor(a, 1), Object.getOwnPropertyDescriptor(a, 2));`,
+  inspect: `console.log(a, [a], { a });`,
+  "util.inspect": `console.log(util.inspect(a), util.inspect({ k: [a] }, { depth: 0 }), util.format("%j|%s", a, a));`,
+  // deep equality: a hole is not an undefined element (a.toReversed()
+  // twice is a's elements with every hole filled)
+  deepStrictEqual: `const u: any = a.toReversed().toReversed();
+    try { assert.deepStrictEqual(a, u); console.log("filled: equal"); } catch (e: any) { console.log(e.message); }`,
+  "deepStrictEqual copies": `try { assert.deepStrictEqual(a, a.slice()); assert.deepStrictEqual(a, structuredClone(a)); console.log("copies: equal"); } catch (e: any) { console.log(e.message); }`,
+  notDeepStrictEqual: `const u: any = a.toReversed().toReversed();
+    try { assert.notDeepStrictEqual(a, u); console.log("filled: differ"); } catch (e: any) { console.log(e.message); }`,
+  slice: `console.log(a.slice(), a.slice(1), a.slice(-2));`,
+  splice: `console.log(a.splice(1, 1), a);`,
+  "splice insert": `console.log(a.splice(1, 0, "i", "j"), a);`,
+  "splice rest": `console.log(a.splice(1), a);`,
+  concat: `console.log(a.concat(a), L().concat(0, a, 9));`,
+  reverse: `console.log(a.reverse());`,
+  shift: `console.log(a.shift(), a);`,
+  unshift: `console.log(a.unshift(0), a);`,
+  pop: `console.log(a.pop(), a.length, a, a.pop(), a);`,
+  push: `console.log(a.push(5), a);`,
+  fill: `console.log(a.fill(7, 1, 2));`,
+  "length shrink": `a.length = 1; console.log(a, a.length, 1 in a); a.length = 0; console.log(a);`,
+  flat: `const w = L(); w.push(a); console.log(a.flat(), w.flat(2));`,
+  sort: `console.log(a.sort(), a.length);`,
+  "sort cmp": `console.log(a.sort((x: any, y: any) => (String(x) < String(y) ? -1 : 1)));`,
+  toSorted: `console.log(a.toSorted(), a);`,
+  toReversed: `console.log(a.toReversed(), a);`,
+  with: `console.log(a.with(0, 9), a);`,
+  spread: `console.log([...a], [0, ...a, 9]);`,
+  destructuring: `const [x = "d", y = "d", ...r] = a; console.log(x, y, r);`,
+  apply: `const f: any = function (...r: any[]) { return r; }; const r = f.apply(null, a); console.log(r, 1 in r, r.length);`,
+  "apply mutating": `const f: any = function (...r: any[]) { a.length = 0; return r; }; console.log(f.apply(null, a), a);`,
+  // the same vector through a static any[] (an alias, not a copy)
+  "any[] alias": `const t: any[] = a; const v = L(); t.forEach((x: any, i: number) => { v.push(i); });
+    console.log(v, t.map((x: any) => typeof x), t.indexOf(undefined), t.includes(undefined), t.filter((x: any) => true), t.some((x: any) => x === undefined));
+    console.log(t.reduce((s: any, x: any) => s + "," + x, ""), t.join("-"), t, t.length, t[1], 1 in t);
+    const w: any[] = L(); for (const x of t) w.push(x); console.log(w, [...t], JSON.stringify(t));`,
+  "any[] alias sort": `const t: any[] = a; t.sort(); console.log(t, t.length);`,
+  join: `console.log(a.join(), a.join("-"), String(a), a + "", \`\${a}\`);`,
+  JSON: `console.log(JSON.stringify(a), JSON.stringify({ a }), JSON.stringify(a, null, 1));`,
+  structuredClone: `const b = structuredClone(a); console.log(b, 1 in b, b.length);`,
+};
+
+/** Operations that stay refused on a dynamic array (design §6): the cell
+ * asserts the refusal names itself (a run-time fence, S122). Loose deep
+ * equality (`assert.deepEqual`) has no lowering at all (SC2020), so its
+ * column is the strict one's. */
+const FENCES: Record<string, { src: string; text: string }> = {
+  "keys()": { src: `console.log([...a.keys()]);`, text: "'Array.prototype.keys' on a dynamic value is not supported yet" },
+  "values()": { src: `console.log([...a.values()]);`, text: "'Array.prototype.values' on a dynamic value is not supported yet" },
+  "entries()": { src: `console.log([...a.entries()]);`, text: "'Array.prototype.entries' on a dynamic value is not supported yet" },
+  // Array.from of an existing array is not lowered on wasm at all (dyn or any[]): a compile refusal, so no hole reaches it.
+  "Array.from(array)": { src: `const t: any[] = a; console.log(Array.from(t));`, text: "the wasm backend does not support this construct yet (expr:jsOp)" },
+  toSpliced: { src: `console.log(a.toSpliced(0, 1));`, text: "'Array.prototype.toSpliced' on a dynamic value is not supported yet" },
+  copyWithin: { src: `console.log(a.copyWithin(0, 2));`, text: "'Array.prototype.copyWithin' on a dynamic value is not supported yet" },
+  freeze: { src: `Object.freeze(a); console.log(a);`, text: "Object.freeze/seal/preventExtensions of a dynamic array or function is not supported yet" },
+  defineProperty: { src: `Object.defineProperty(a, 5, { value: 1 }); console.log(a);`, text: "Object.defineProperty on an array is not supported yet" },
+};
+
+const PRELUDE = `import * as assert from "node:assert";
+import * as util from "node:util";
+function L(): any { return JSON.parse("[]"); }
+function mk(s: string): any {
+  let a: any = undefined;
+${Object.entries(SHAPES)
+  .map(([k, v]) => `  if (s === ${JSON.stringify(k)}) { ${v} }`)
+  .join("\n")}
+  return a;
+}`;
+
+const MARK = "@@shape ";
+
+/** The program for one observer: every shape in turn. */
+function program(body: string): string {
+  return `${PRELUDE}
+for (const s of ${JSON.stringify(Object.keys(SHAPES))}) {
+  console.log(${JSON.stringify(MARK)} + s);
+  const a: any = mk(s);
+  try {
+    ${body}
+  } catch (e: any) {
+    console.log("threw " + e.name + ": " + e.message);
+  }
+}`;
+}
+
+/** stdout split into each shape's slice. */
+function cells(stdout: string): Map<string, string> {
+  const out = new Map<string, string>();
+  let cur = "";
+  for (const line of stdout.split("\n")) {
+    if (line.startsWith(MARK)) {
+      cur = line.slice(MARK.length);
+      out.set(cur, "");
+    } else if (cur !== "") out.set(cur, out.get(cur)! + line + "\n");
+  }
+  return out;
+}
+
+const slug = (s: string): string => s.replace(/[^A-Za-z0-9]+/g, "-");
+const memo = new Map<string, Promise<{ node: Out; got: Out }>>();
+
+/** One observer's program on `lane`, built once, with Node's run. */
+function observed(name: string, body: string, lane: Lane): Promise<{ node: Out; got: Out }> {
+  const key = `${name}|${lane}`;
+  let p = memo.get(key);
+  if (p === undefined) {
+    p = (async () => {
+      const { built, entry } = await buildRun(`obs-${slug(name)}`, program(body), lane, true);
+      if ("refused" in built) throw new Error(`${name} refused on ${lane}: ${built.refused}`);
+      return { node: nodeRun(entry), got: built.got };
+    })();
+    memo.set(key, p);
+  }
+  return p;
+}
+
+describe("dynamic-array holes matrix (GH #214 H1)", () => {
+  for (const lane of LANES) {
+    for (const [obs, body] of Object.entries(OBSERVERS)) {
+      describe(`${obs} [${lane}]`, () => {
+        test("the program ends as Node's does", async () => {
+          const { node, got } = await observed(obs, body, lane);
+          expect(got.stderr).toBe(node.stderr);
+          expect(got.exitCode).toBe(node.exitCode);
+        }, 300_000);
+        for (const shape of Object.keys(SHAPES)) {
+          test(`× ${shape}`, async () => {
+            const { node, got } = await observed(obs, body, lane);
+            expect(cells(got.stdout).get(shape)).toBe(cells(node.stdout).get(shape));
+          }, 300_000);
+        }
+      });
+    }
+    for (const [op, f] of Object.entries(FENCES)) {
+      test(`fence: ${op} on a dynamic array refuses by name [${lane}]`, async () => {
+        const src = `${PRELUDE}\nconst a: any = mk("mid");\n${f.src}`;
+        const { built } = await buildRun(`fence-${slug(op)}`, src, lane, true);
+        const said = "refused" in built ? built.refused : built.got.stderr;
+        if (!("refused" in built)) expect(built.got.exitCode).not.toBe(0);
+        expect(said).toContain(f.text);
+      }, 300_000);
+    }
+    test(`hook fenced: without ${HOOK}, delete of an element is the named refusal [${lane}]`, async () => {
+      const src = `const a: any = JSON.parse("[1, 2, 3]");\ndelete a[1];\nconsole.log(a);`;
+      const { built } = await buildRun("hook-off", src, lane, false);
+      if ("refused" in built) throw new Error(`refused at compile time: ${built.refused}`);
+      expect(built.got.exitCode).not.toBe(0);
+      expect(built.got.stdout).toBe("");
+      expect(built.got.stderr).toContain("'delete' of an array element (the hole Node leaves) is not supported yet");
+    }, 300_000);
+  }
+});
+
+/* ---- Node rows: H1's fixes a program could see without holes ---------- */
+
+const NODE_ROWS: Record<string, string> = {
+  // apply copies the argument vector (design rule 3): the callee's
+  // arguments are not the array it was applied over
+  "apply: the callee changes the array it was applied over": `const a: any = JSON.parse("[1, 2, 3]");
+const f: any = function (...r: any[]) { a.push(4); a[0] = 9; return r; };
+const r = f.apply(null, a);
+console.log(r, a, r === a);
+const g: any = function (x: any, y: any) { a.length = 0; return [x, y]; };
+console.log(g.apply(null, a), a.length);`,
+  // §3.2: join and JSON read the length once and each element live
+  "join: a toString that shrinks the array": `const a: any = JSON.parse("[1, 0, 3, 4]");
+a[1] = { toString() { a.length = 1; return "o"; } };
+console.log(a.join("-"), a.length);`,
+  "JSON: a toJSON that shrinks the array": `const a: any = JSON.parse("[1, 0, 3, 4]");
+a[1] = { toJSON() { a.length = 1; return "o"; } };
+console.log(JSON.stringify(a), a.length);`,
+  "find: a callback that shrinks the array": `const a: any = JSON.parse("[1, 2, 3, 4]");
+const seen: any = JSON.parse("[]");
+console.log(a.findLast((x: any, i: number) => { seen.push(i, x); if (i === 3) a.length = 1; return false; }), seen);
+const b: any = JSON.parse("[1, 2, 3]");
+console.log(b.find((x: any, i: number) => { if (i === 0) b.pop(); return x === undefined; }), b);`,
+  "forEach and reduce: a callback that shrinks the array": `const a: any = JSON.parse("[1, 2, 3, 4]");
+const seen: any = JSON.parse("[]");
+a.forEach((x: any, i: number) => { seen.push(i); if (i === 0) a.length = 2; });
+const r: any = JSON.parse("[1, 2, 3]");
+console.log(seen, r.reduce((s: any, x: any, i: number, arr: any) => { arr.pop(); return s + x; }));`,
+  "for-of: a body that shrinks the array": `const a: any = JSON.parse("[1, 2, 3, 4]");
+for (const x of a) { console.log(x); if (x === 1) a.splice(1, 2); }
+console.log(a);`,
+  "vacated slots: pop, shift, splice, length, then push": `const a: any = JSON.parse("[1, 2, 3, 4, 5]");
+a.pop(); a.shift(); a.splice(1, 1); a.length = 1;
+a.push("p");
+console.log(a, a.length, 1 in a, 3 in a);`,
+  // the any[] producers that wrote null for undefined (design §4)
+  "any[] sort with undefined": `const a: any[] = [3, undefined, 1, "b", undefined, 2];
+a.sort();
+console.log(a, a.length, 5 in a);
+const b: any[] = [3, undefined, 1];
+b.sort((x: any, y: any) => x - y);
+console.log(b, 2 in b, b.toSorted());`,
+  "any[] pop of an empty array": `const a: any[] = [];
+console.log(a.pop(), a.length);`,
+};
+
+describe("H1 Node rows (GH #214)", () => {
+  for (const lane of LANES) {
+    for (const [id, src] of Object.entries(NODE_ROWS)) {
+      test(`${id} [${lane}]`, async () => {
+        const { built, entry } = await buildRun(`row-${slug(id)}`, src, lane, false);
+        if ("refused" in built) throw new Error(`${id} refused on ${lane}: ${built.refused}`);
+        expect(built.got).toEqual(nodeRun(entry));
+      }, 300_000);
+    }
+  }
+});
