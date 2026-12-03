@@ -1,0 +1,16 @@
+left 25000
+work -> 49995000
+work -> 49995000
+left 9223372036854775807
+work -> 499999500000
+work -> 49995000
+work -> 49995000
+sum -> 500199480000
+left ?
+report 6 "tsinter: work: budget exhausted in work"
+work trapped
+error "tsinter: work: budget exhausted in work"
+left 0
+report 4 "tsinter: sum: the instance stopped at an earlier failure"
+sum trapped
+error "tsinter: sum: the instance stopped at an earlier failure"

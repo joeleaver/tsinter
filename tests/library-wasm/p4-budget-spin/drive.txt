@@ -1,0 +1,6 @@
+call ok
+budget 100000
+left
+call spin
+call ok
+left

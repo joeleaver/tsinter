@@ -941,6 +941,10 @@ export interface IrWasmLib {
   alloc: string | null;
   /** SEMANTICS.md S142. */
   maxDepth: number;
+  /** SEMANTICS.md S153: the execution budget is compiled in (the profile's
+   * `budget`; off by default, and then the module is byte-identical to a
+   * build without the feature). */
+  budget: boolean;
   /** A profile-less build exports an empty `_initialize` (the WASI
    * reactor name) that only runs module evaluation. */
   initialize: boolean;

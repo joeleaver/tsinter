@@ -1,0 +1,9 @@
+note_f64 1
+left 100000
+report 6 "tsinter: spin: budget exhausted in spin"
+spin trapped
+error "tsinter: spin: budget exhausted in spin"
+report 4 "tsinter: ok: the instance stopped at an earlier failure"
+ok trapped
+error "tsinter: ok: the instance stopped at an earlier failure"
+left 0

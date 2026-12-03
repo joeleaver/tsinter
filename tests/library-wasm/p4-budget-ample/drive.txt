@@ -1,0 +1,7 @@
+budget 1000000000
+call run f64:500
+left
+call run f64:2000
+budget -1
+call run f64:10
+left

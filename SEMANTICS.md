@@ -13436,3 +13436,44 @@ wasm-native; the push row fills the array to exactly 2^26 first); the
 far-write run at exactly 2^26 is the design note's measurement. The constructors' stops: "new Array(n) past the dense limit" and
 "Array.from({ length }) past the dense limit" in
 `packages/compiler/test/wasm-dyn-array-holes-h3.test.ts`.
+
+## S153 — Library mode: an opt-in execution budget stops a runaway script, uncatchably and at the same point on every engine *(wasm, library mode)*
+
+A profile may turn on a budget (`"budget": true`, profile format 2; off by
+default, and a module built without it is byte-identical to one from before
+the feature). The module then keeps a count of what it may still run, a
+mutable i64, and two more exports control it: `tsinter_set_budget(n: s64)`
+sets it (a negative `n` means unlimited; it starts unlimited) and
+`tsinter_budget_left(): s64` reads it (0 once the instance has stopped). An
+export call does not reset it: a host that wants a budget per call sets it
+before each call, and one that wants a budget per tick sets it once per tick.
+
+One unit is charged at every loop iteration (every `loop` header the module
+runs, including the runtime's own loops: sorting, JSON, the regex engine,
+string building, map rehashing, ...), at every entry of a function that
+makes calls (functions, closures, constructors, getters, generator and
+async resumes; a function that calls nothing runs a bounded number of
+instructions and is not charged), and one per 64 elements or bytes of a bulk
+copy, fill or allocation. The count is the module's own, so V8 and wasmtime
+stop at the same instruction with the same report. When it would go below
+zero the instance stops through S140's path with code 6 and the text
+"tsinter: <export>: budget exhausted", followed by " in <function>" when the
+charge was in a function the program declared by name (not in a function
+expression or the runtime). Reporting any failure (this one, an uncaught
+exception, a fence, the depth limit) runs unmetered.
+
+**The divergences:** Node has no such limit: a program Node runs forever
+stops here. The stop is a trap, not an exception, so no `try`/`catch` or
+`finally` in the script runs or catches it (a catchable stop would let
+`while (true) { try { spin() } catch {} }` run forever). The units are the
+module's, not time: the same source compiled by a different tsinter version
+can cost a different number of units, so a host calibrates its budget
+against the build it ships. With a budget it never exhausts, a program's
+output is exactly Node's.
+**Tested by:** tests/harness/wasm-library.test.ts rows `p4-budget-spin`,
+`p4-budget-point`, `p4-budget-catch`, `p4-budget-calls`, `p4-budget-sort`,
+`p4-budget-json` and `p4-budget-regex` (expected outputs; the stop point and
+budget left are compared exactly between V8 and wasmtime), `p4-budget-ample`
+and `p4-budget-coin` (Node's output with the budget on, and again from the
+module built without it); the meter's arithmetic in
+`packages/compiler/test/lib-budget-meter.test.ts`.

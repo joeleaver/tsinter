@@ -1,6 +1,7 @@
-# Generates the p1-*, p2-* and p3-* rows of tests/library-wasm (lesson 21: rows from a spec,
+# Generates the p1-* to p4-* rows of tests/library-wasm (lesson 21: rows from a spec,
 # never hand-typed). Run from the repo root: python3 tests/library-wasm/gen-rows.py tests/library-wasm
-# The game-* rows are hand-written sample games and are not touched here.
+# The game-* rows are hand-written sample games and are not touched here
+# (p4-budget-coin copies game-coin).
 import json, os, sys
 root = sys.argv[1]
 TSCONFIG = {"compilerOptions": {"strict": True, "target": "es2022", "module": "nodenext", "allowImportingTsExtensions": True, "noEmit": True}, "include": ["*.ts"]}
@@ -13,6 +14,7 @@ PW_ALL = {
  "give_f64": ([["k","u32"]], "f64"), "give_f32": ([["k","u32"]], "f32"), "give_s32": ([["k","u32"]], "s32"), "give_u32": ([["k","u32"]], "u32"),
  "give_s64": ([["k","u32"]], "s64"), "give_u64": ([["k","u32"]], "u64"), "give_bool": ([["k","u32"]], "bool"),
  "report": ([["code","u32"],["text","string"]], None), "log": ([["msg","string"]], None),
+ "tally": ([["x","f64"]], None),
 }
 TS = {"f64":"number","f32":"number","s32":"number","u32":"number","s64":"bigint","u64":"bigint","bool":"boolean","string":"string"}
 def dts(names):
@@ -1014,3 +1016,203 @@ export function sum(): number { return counter.total; }
      + "call runSystem u32:1 -> bool\ncall install u32:1\ncall install u32:7\ncall runSystem u32:1 -> bool\ncall runSystem u32:7 -> bool\n"
      + "call runSystems -> u32\ncall runSystems -> u32\ncall runSystem u32:7 -> bool\ncall install u32:7\ncall runSystems -> u32\n",
  profile(["log","note_f64","report"], {"install": {"params": [["id","u32"]]}, "runSystem": {"params": [["id","u32"]], "result": "bool"}, "runSystems": {"params": [], "result": "u32"}, "setup": {"params": [["kind","u32"]], "result": "u32"}, "call": {"params": [["id","u32"],["x","f64"]], "result": "f64"}, "replace": {"params": [["id","u32"]]}, "remove": {"params": [["id","u32"]]}, "sum": {"params": [], "result": "f64"}}))
+
+# ── P4: the execution budget (SEMANTICS.md S153, design §4.1, GH #172) ───
+# A stop's text and the budget left are the module's: V8 and wasmtime must
+# print the same; where the number depends on the code's shape the expected
+# output has `?` (the harness masks it and compares the engines exactly).
+B = lambda names, ex: profile(names + ["report"], ex, extra={"budget": True})
+STOPPED = lambda name: f'report 4 "tsinter: {name}: the instance stopped at an earlier failure"\n{name} trapped\nerror "tsinter: {name}: the instance stopped at an earlier failure"\n'
+def stop(ex, where=None):
+    t = f"tsinter: {ex}: budget exhausted" + (f" in {where}" if where else "")
+    return f'report 6 "{t}"\n{ex} trapped\nerror "{t}"\n'
+
+row("p4-budget-spin", {"pw.d.ts": dts(["note_f64","report"]), "main.ts": '''// SEMANTICS.md S153: `while (true) {}` stops when the budget runs out, with
+// code 6, and the instance is stopped for good (S140).
+import * as pw from "pw";
+
+export function ok(): void { pw.note_f64(1); }
+export function spin(): void {
+  while (true) {}
+}
+'''}, "call ok\nbudget 100000\nleft\ncall spin\ncall ok\nleft\n",
+ B(["note_f64"], {"ok": {"params": []}, "spin": {"params": []}}),
+ expect="note_f64 1\nleft 100000\n" + stop("spin", "spin") + STOPPED("ok") + "left 0\n")
+
+row("p4-budget-point", {"pw.d.ts": dts(["tally","report"]), "main.ts": '''// SEMANTICS.md S153: the stop's point is the module's, not the engine's: the
+// last value the loop reported is the same on V8 and wasmtime.
+import * as pw from "pw";
+
+export function count(): void {
+  let i = 0;
+  let j = 0;
+  while (true) {
+    i++;
+    if (++j === 3) {
+      j = 0;
+      pw.tally(i);
+    }
+  }
+}
+'''}, "budget 250000\ncall count\ndump\n",
+ B(["tally"], {"count": {"params": []}}),
+ expect=stop("count", "count") + "entities 0\ncomponents \ntally ?\n")
+
+row("p4-budget-catch", {"pw.d.ts": dts(["note_f64","report"]), "main.ts": '''// SEMANTICS.md S153: a budget stop is a trap, not an exception: a catch-all
+// loop around the spinning call still stops (its catch runs only for the
+// script's own throws).
+import * as pw from "pw";
+
+function boom(): void { throw new Error("boom"); }
+function spin(): void {
+  while (true) {}
+}
+
+export function run(): void {
+  let k = 0;
+  while (true) {
+    try {
+      if (k++ < 3) boom();
+      else spin();
+    } catch {
+      pw.note_f64(k);
+    } finally {
+      pw.note_f64(-k);
+    }
+  }
+}
+'''}, "budget 100000\ncall run\n",
+ B(["note_f64"], {"run": {"params": []}}),
+ expect="".join(f"note_f64 {k}\nnote_f64 -{k}\n" for k in (1, 2, 3)) + stop("run", "spin"))
+
+row("p4-budget-calls", {"pw.d.ts": dts(["note_f64","report"]), "main.ts": '''// SEMANTICS.md S153: the budget is the host's to set; an export call does
+// not reset it. work(10000) costs a little over 10000 units (one per
+// iteration), so 25000 is
+// two calls' worth: set once, the third call stops; set again before each
+// call, every call finishes. A negative budget is unlimited.
+import * as pw from "pw";
+
+let total = 0;
+export function work(n: number): number {
+  let s = 0;
+  for (let i = 0; i < n; i++) s += i;
+  total += s;
+  return s;
+}
+export function sum(): number { return total; }
+'''}, "budget 25000\nleft\ncall work f64:10000 -> f64\nbudget 25000\ncall work f64:10000 -> f64\nbudget -1\nleft\ncall work f64:1000000 -> f64\nbudget 25000\ncall work f64:10000 -> f64\ncall work f64:10000 -> f64\ncall sum -> f64\nleft\ncall work f64:10000 -> f64\nleft\ncall sum -> f64\n",
+ B(["note_f64"], {"work": {"params": [["n","f64"]], "result": "f64"}, "sum": {"params": [], "result": "f64"}}),
+ expect="left 25000\nwork -> 49995000\nwork -> 49995000\nleft 9223372036854775807\nwork -> 499999500000\nwork -> 49995000\nwork -> 49995000\nsum -> 500199480000\nleft ?\n" + stop("work", "work") + "left 0\n" + STOPPED("sum"))
+
+row("p4-budget-sort", {"pw.d.ts": dts(["tally","report"]), "main.ts": '''// SEMANTICS.md S153: the runtime's own loops are charged in proportion to
+// their work: a sort stops inside the sort, at the same comparison on V8 and
+// wasmtime.
+import * as pw from "pw";
+
+const xs: number[] = [];
+export function build(n: number): void {
+  for (let i = 0; i < n; i++) xs.push((i * 7919) % 100003);
+}
+export function sortIt(): void {
+  let compared = 0;
+  xs.sort((a, b) => {
+    compared++;
+    pw.tally(compared);
+    return a - b;
+  });
+  pw.tally(-1);
+}
+'''}, "call build f64:100000\nbudget 500000\ncall sortIt\ndump\n",
+ B(["tally"], {"build": {"params": [["n","f64"]]}, "sortIt": {"params": []}}),
+ expect=stop("sortIt") + "entities 0\ncomponents \ntally ?\n")
+
+row("p4-budget-json", {"pw.d.ts": dts(["note_f64","report"]), "main.ts": '''// SEMANTICS.md S153: JSON.parse of a big text is charged as it goes: with a
+// small budget it stops inside the parse.
+import * as pw from "pw";
+
+let text = "";
+export function build(n: number): void {
+  const rows: { id: number; name: string; tags: string[] }[] = [];
+  for (let i = 0; i < n; i++) rows.push({ id: i, name: "row " + i, tags: ["a", "b" + (i % 10)] });
+  text = JSON.stringify(rows);
+  pw.note_f64(text.length);
+}
+export function parse(): void {
+  const v = JSON.parse(text) as unknown[];
+  pw.note_f64(v.length);
+}
+'''}, "call build f64:20000\ncall parse\nbudget 20000\ncall parse\n",
+ B(["note_f64"], {"build": {"params": [["n","f64"]]}, "parse": {"params": []}}),
+ expect="note_f64 977781\nnote_f64 20000\n" + stop("parse"))
+
+row("p4-budget-regex", {"pw.d.ts": dts(["note_f64","report"]), "main.ts": '''// SEMANTICS.md S153: catastrophic backtracking stops: the regex engine's
+// steps are charged.
+import * as pw from "pw";
+
+export function test(n: number): void {
+  pw.note_f64(/^(a+)+$/.test("a".repeat(n) + "b") ? 1 : 0);
+}
+'''}, "call test f64:8\nbudget 1000000\ncall test f64:40\n",
+ B(["note_f64"], {"test": {"params": [["n","f64"]]}}),
+ expect="note_f64 0\n" + stop("test"))
+
+row("p4-budget-ample", {"pw.d.ts": dts(["log","report"]), "main.ts": '''// SEMANTICS.md S153: with budget to spare the module prints exactly what
+// Node prints, and what the module built without the budget prints (the
+// harness builds both): closures, methods, getters, generators, async
+// bodies, sorts, JSON, regexes and maps all run as they do in Node.
+import * as pw from "pw";
+
+class Acc {
+  readonly items: number[] = [];
+  add(x: number): this { this.items.push(x); return this; }
+  get total(): number { return this.items.reduce((a, b) => a + b, 0); }
+}
+
+function* pairsOf(xs: readonly number[]): Generator<[number, number]> {
+  for (let i = 0; i + 1 < xs.length; i += 2) yield [xs[i]!, xs[i + 1]!];
+}
+
+function* naturals(): Generator<number> {
+  let i = 0;
+  while (true) yield i++;
+}
+
+async function later(x: number): Promise<number> {
+  await null;
+  return x * 2;
+}
+
+export function run(n: number): void {
+  const acc = new Acc();
+  for (const x of naturals()) {
+    if (x >= n) break;
+    acc.add((x * 37) % 101);
+  }
+  pw.log(`total ${acc.total}`);
+  let pairs = 0;
+  for (const p of pairsOf(acc.items)) pairs += p[0] * p[1];
+  pw.log(`pairs ${pairs}`);
+  const diffs: number[] = [];
+  for (const p of pairsOf(acc.items)) diffs.push(p[0] - p[1]);
+  const sorted = diffs.sort((a, b) => b - a);
+  pw.log(`sorted ${sorted.slice(0, 5).join(",")}`);
+  const m = new Map<string, number>();
+  for (let i = 0; i < n; i++) m.set("k" + (i % 50), (m.get("k" + (i % 50)) ?? 0) + i);
+  pw.log(`map ${m.size} ${m.get("k7")}`);
+  const json = JSON.stringify({ sorted: sorted.slice(0, 20), size: m.size });
+  pw.log(`json ${json.length} ${(JSON.parse(json) as { size: number }).size}`);
+  pw.log(`regex ${"a1b22c333".replace(/\\d+/g, (d) => `[${d.length}]`)}`);
+  void later(n).then((v) => pw.log(`later ${v}`));
+}
+'''}, "budget 1000000000\ncall run f64:500\nleft\ncall run f64:2000\nbudget -1\ncall run f64:10\nleft\n",
+ B(["log"], {"run": {"params": [["n","f64"]]}}))
+
+# The sample game with a profile, under a budget with plenty to spare:
+# Node's output, and the harness's unbudgeted build's. Copied from game-coin
+# (hand-written) so the two cannot drift.
+GAME = os.path.join(root, "game-coin")
+GAME_PROFILE = json.load(open(os.path.join(GAME, "profile.json")))
+GAME_PROFILE["budget"] = True
+row("p4-budget-coin", {f: open(os.path.join(GAME, f)).read() for f in sorted(os.listdir(GAME)) if f.endswith(".ts")},
+ "budget 100000000000\n" + "".join(l + "\n" for l in open(os.path.join(GAME, "drive.txt")).read().splitlines() if not l.startswith("#")) + "left\n",
+ GAME_PROFILE, comment="game-coin with the budget on (SEMANTICS.md S153)")

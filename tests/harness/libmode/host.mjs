@@ -91,6 +91,7 @@ export function createHost(out, mem) {
   let nextCursor = 0;
   let rand = RAND_SEED;
   const names = [];
+  let tally = null;
   const find = (id) => ents.find((e) => e.id === id);
   const enc = new TextEncoder();
   const give = (cls) => (k) => GIVE[cls][k % GIVE[cls].length];
@@ -136,6 +137,11 @@ export function createHost(out, mem) {
       z = BigInt.asUintN(64, (z ^ (z >> 30n)) * 0xbf58476d1ce4e5b9n);
       z = BigInt.asUintN(64, (z ^ (z >> 27n)) * 0x94d049bb133111ebn);
       return z ^ (z >> 31n);
+    } },
+    // The last value only, shown by `dump`: a progress mark whose count of
+    // calls must not show (a budget stop's point, SEMANTICS.md S153).
+    tally: { params: ["f64"], result: null, fn: (x) => {
+      tally = Number(x);
     } },
     note_f64: note("note_f64"),
     note_f32: note("note_f32"),
@@ -191,6 +197,7 @@ export function createHost(out, mem) {
       out(`  ${e.id} kind ${e.kind}` + keys.map((k) => ` ${k}=${render("f32", e.fields.get(k))}`).join(""));
     }
     out(`components ${names.map((n) => JSON.stringify(n)).join(" ")}`);
+    if (tally !== null) out(`tally ${render("f64", tally)}`);
   };
   return { table, dump };
 }

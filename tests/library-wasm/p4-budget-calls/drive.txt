@@ -1,0 +1,16 @@
+budget 25000
+left
+call work f64:10000 -> f64
+budget 25000
+call work f64:10000 -> f64
+budget -1
+left
+call work f64:1000000 -> f64
+budget 25000
+call work f64:10000 -> f64
+call work f64:10000 -> f64
+call sum -> f64
+left
+call work f64:10000 -> f64
+left
+call sum -> f64

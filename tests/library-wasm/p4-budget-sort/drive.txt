@@ -1,0 +1,4 @@
+call build f64:100000
+budget 500000
+call sortIt
+dump
