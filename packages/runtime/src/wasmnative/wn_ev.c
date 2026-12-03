@@ -1,9 +1,9 @@
 /* The native runner's event core (native-runner phase N1): abi.ts's
- * `evPoll` queue, the host's wait between `_loop` calls, and three of the
- * event sources — `sigCall` (signal subscriptions), `watchCall` (fs.watch
- * over inotify) and `stdinCall` (fd 0's reads). The child, net, TLS and
- * fetch units (wn_cp.c, wn_net.c, wn_tls.c, wn_fetch.c) queue their events
- * here and register their descriptors with the same poller.
+ * `evPoll` queue, the host's wait between `_loop` calls, and two of the
+ * event sources — `sigCall` (signal subscriptions) and `stdinCall` (fd 0's
+ * reads). The watch, child, net, TLS and fetch units (wn_watch.c, wn_cp.c,
+ * wn_net.c, wn_tls.c, wn_fetch.c) queue their events here and register
+ * their descriptors with the same poller.
  *
  * THE LOOP. wn_main.c runs abi.ts's host side of the event-module contract
  * on a REAL clock: `due = _loop(now)`; while due >= 0 the host waits —
@@ -18,10 +18,8 @@
  * module answered +Infinity with nothing open) is the runner's loud error.
  *
  * Every Node behaviour stays in the module; what is here is libuv's level
- * — uv_signal_start/stop, uv_fs_event_start/stop (libuv's inotify mask and
- * its event mapping, transcribed), uv_read_start/stop on fd 0. */
+ * — uv_signal_start/stop, uv_read_start/stop on fd 0. */
 #define _GNU_SOURCE
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
@@ -32,7 +30,6 @@
 #include <string.h>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
-#include <sys/inotify.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -275,7 +272,6 @@ int32_t host_evPoll(int32_t ptr, int32_t cap) {
 /* ── the poller ───────────────────────────────────────────────────────── */
 static int ep = -1;
 static int sig_pipe[2];
-static int ino_fd;
 static int n_live; /* registered descriptors and holds: what can end a wait */
 static int n_always;
 
@@ -292,13 +288,19 @@ void wn_io_init(WnIo *io, int fd, WnIoFn cb, void *ctx) {
   io->ctx = ctx;
 }
 
-/* the host's own descriptors (the signal pipe, inotify, the post queue)
+/* the host's own descriptors (the post queue, the signal pipe, inotify)
  * never hold a wait open by themselves */
 static WnIo *internal_ios[4];
+static int n_internal;
 static int is_internal(WnIo *io) {
-  for (int i = 0; i < 4; i++)
+  for (int i = 0; i < n_internal; i++)
     if (internal_ios[i] == io) return 1;
   return 0;
+}
+void wn_io_internal(WnIo *io) {
+  if (is_internal(io)) return;
+  if (n_internal == (int)(sizeof internal_ios / sizeof internal_ios[0])) wn_host_fail("more internal descriptors than the event core has room for");
+  internal_ios[n_internal++] = io;
 }
 
 /* libuv's watcher queue: a descriptor's new interest reaches epoll at the
@@ -406,7 +408,7 @@ static void post_init(void) {
   post_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
   if (post_fd < 0) wn_host_fail("cannot create the host's wake descriptor");
   wn_io_init(&post_io, post_fd, post_ready, NULL);
-  internal_ios[0] = &post_io;
+  wn_io_internal(&post_io);
   wn_io_want(&post_io, EPOLLIN);
 }
 void wn_ev_post(void (*fn)(void *), void *ctx) {
@@ -438,36 +440,19 @@ void wn_ev_init(void) {
 }
 int wn_reserve_fd = -1; /* the net unit's EMFILE reserve (wn_net.c) */
 
-/* WN_FD_AUDIT: the descriptors open at the program's normal end, beyond
- * 0-2 and the host's own (the poller, the wake descriptor, the signal
- * pipe, inotify), and what is still registered — on stderr, one line */
-void wn_ev_audit(void) {
-  int extra = 0;
-  char names[1024];
-  size_t at = 0;
-  DIR *d = opendir("/proc/self/fd");
-  if (d) {
-    struct dirent *e;
-    int dfd = dirfd(d);
-    while ((e = readdir(d)) != NULL) {
-      if (e->d_name[0] == '.') continue;
-      int fd = atoi(e->d_name);
-      if (fd <= 2 || fd == wn_reserve_fd || fd == dfd || fd == ep || fd == post_fd || fd == sig_pipe[0] || fd == sig_pipe[1] || fd == ino_fd) continue;
-      extra++;
-      /* each counted descriptor by what it is: a failing audit names it */
-      char link[64], target[256];
-      snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
-      ssize_t t = readlink(link, target, sizeof target - 1);
-      target[t < 0 ? 0 : t] = '\0';
-      int w = snprintf(names + at, sizeof names - at, "wn-audit: fd %d -> %s\n", fd, t < 0 ? "?" : target);
-      if (w > 0) at = at + (size_t)w < sizeof names ? at + (size_t)w : sizeof names - 1;
-    }
-    closedir(d);
-  }
-  char line[160];
-  int n = snprintf(line, sizeof line, "wn-audit: fds %d live %d queued %d\n", extra, n_live, q_head != NULL);
-  (void)!write(2, line, (size_t)n);
-  (void)!write(2, names, at);
+/* the audit's view (wn_audit.c): a descriptor the host keeps for itself
+ * to the end — the poller, the internal ones and the signal pipe's write
+ * end, the net unit's EMFILE reserve — and what is still registered */
+int wn_ev_own_fd(int fd) {
+  if (fd < 0) return 0;
+  if (fd == ep || fd == sig_pipe[1] || fd == wn_reserve_fd) return 1;
+  for (int i = 0; i < n_internal; i++)
+    if (internal_ios[i]->fd == fd) return 1;
+  return 0;
+}
+void wn_ev_audit_counts(int *live, int *queued) {
+  *live = n_live;
+  *queued = q_head != NULL;
 }
 
 /* ── the wait ─────────────────────────────────────────────────────────── */
@@ -543,7 +528,7 @@ static void sig_init(void) {
   if (pipe2(sig_pipe, O_CLOEXEC | O_NONBLOCK) != 0) wn_host_fail("cannot create the signal pipe");
   wn_io_init(&sig_io, sig_pipe[0], sig_ready, NULL);
   sig_io.last = 1;
-  internal_ios[1] = &sig_io;
+  wn_io_internal(&sig_io);
   wn_io_want(&sig_io, EPOLLIN);
 }
 static int is_sig_rec(const WnEv *e, void *ctx) { return e->source == WN_SRC_SIG && e->handle == (uint32_t)(uintptr_t)ctx; }
@@ -580,102 +565,6 @@ int32_t host_sigCall(int32_t op, int32_t x) {
     return 0;
   }
   wn_host_fail("sigCall: an op outside the contract");
-}
-
-/* ── fs.watch (abi.ts watchCall; libuv's inotify backend) ─────────────── */
-static int ino_fd = -1;
-static WnIo ino_io;
-typedef struct {
-  int wd;
-  int live;
-  char *path; /* as the program gave it (libuv's w->path) */
-} Watch;
-static Watch *watches;
-static int n_watches;
-
-static const char *base_r(const char *p) {
-  const char *s = strrchr(p, '/');
-  return s ? s + 1 : p;
-}
-static void ino_ready(WnIo *io, uint32_t evs) {
-  (void)evs;
-  char buf[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
-  for (;;) {
-    ssize_t size = read(io->fd, buf, sizeof buf);
-    if (size < 0) {
-      if (errno == EINTR) continue;
-      break;
-    }
-    if (size == 0) break;
-    for (char *p = buf; p < buf + size;) {
-      const struct inotify_event *e = (const struct inotify_event *)(void *)p;
-      p += sizeof *e + e->len;
-      int32_t events = 0;
-      if (e->mask & (IN_ATTRIB | IN_MODIFY)) events |= 2; /* UV_CHANGE */
-      if (e->mask & ~(uint32_t)(IN_ATTRIB | IN_MODIFY)) events |= 1; /* UV_RENAME */
-      for (int h = 0; h < n_watches; h++) {
-        if (!watches[h].live || watches[h].wd != e->wd) continue;
-        const char *name = e->len ? e->name : base_r(watches[h].path);
-        size_t nl = strlen(name);
-        size_t units = wn_utf8_to_16((const uint8_t *)name, nl, NULL);
-        uint16_t *u = malloc(units * 2 + 2);
-        if (!u) abort();
-        wn_utf8_to_16((const uint8_t *)name, nl, u);
-        wn_ev_push(wn_ev_new(WN_SRC_WATCH, (uint32_t)h + 1, 1, events, 0, u, (uint32_t)units * 2));
-        free(u);
-      }
-    }
-  }
-}
-static int is_watch_rec(const WnEv *e, void *ctx) { return e->source == WN_SRC_WATCH && e->handle == (uint32_t)(uintptr_t)ctx; }
-
-int32_t host_watchCall(int32_t op, int32_t ptr, int32_t len, int32_t h) {
-  if (op == 1) {
-    size_t n;
-    char *path = wn_utf16_to_8((uint32_t)ptr, (uint32_t)len, &n);
-    if (strlen(path) != n) wn_host_fail("a watch path holding U+0000 reached the host (the module must reject it, as Node does)");
-    if (ino_fd < 0) {
-      ino_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
-      if (ino_fd < 0) {
-        int e = errno;
-        free(path);
-        return wn_fs_err(e);
-      }
-      wn_io_init(&ino_io, ino_fd, ino_ready, NULL);
-      internal_ios[2] = &ino_io;
-      wn_io_want(&ino_io, EPOLLIN);
-    }
-    uint32_t mask = IN_ATTRIB | IN_CREATE | IN_MODIFY | IN_DELETE | IN_DELETE_SELF | IN_MOVE_SELF | IN_MOVED_FROM | IN_MOVED_TO;
-    int wd = inotify_add_watch(ino_fd, path, mask);
-    if (wd < 0) {
-      int e = errno;
-      free(path);
-      return wn_fs_err(e);
-    }
-    watches = realloc(watches, sizeof *watches * (size_t)(n_watches + 1));
-    if (!watches) abort();
-    watches[n_watches].wd = wd;
-    watches[n_watches].live = 1;
-    watches[n_watches].path = path;
-    n_watches++;
-    wn_ev_hold(1);
-    return n_watches;
-  }
-  if (op == 2) {
-    if (h < 1 || h > n_watches || !watches[h - 1].live) wn_host_fail("watchCall: STOP of a handle that is not a watch");
-    Watch *w = &watches[h - 1];
-    w->live = 0;
-    int others = 0;
-    for (int i = 0; i < n_watches; i++)
-      if (watches[i].live && watches[i].wd == w->wd) others = 1;
-    if (!others) inotify_rm_watch(ino_fd, w->wd);
-    free(w->path);
-    w->path = NULL;
-    wn_ev_purge(is_watch_rec, (void *)(uintptr_t)h);
-    wn_ev_hold(-1);
-    return 0;
-  }
-  wn_host_fail("watchCall: an op outside the contract");
 }
 
 /* ── stdin (abi.ts stdinCall; uv_read_start / uv_read_stop on fd 0) ───── */

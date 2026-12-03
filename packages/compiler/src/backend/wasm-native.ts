@@ -11,7 +11,7 @@
  *
  * The runner's host provides the imports listed in NATIVE_HOST_IMPORTS, with
  * exactly these signatures — since phase N1 every import of abi.ts,
- * the event sources included (wn_ev.c, wn_cp.c, wn_net.c, wn_tls.c,
+ * the event sources included (wn_ev.c, wn_watch.c, wn_cp.c, wn_net.c, wn_tls.c,
  * wn_fetch.c). A module importing anything else refuses to build on this
  * lane, naming the import: a LinkError's moment, moved to build time, never
  * a stub that fails late. The TLS and fetch units link only into a module
@@ -75,7 +75,7 @@ export const NATIVE_HOST_IMPORTS: ReadonlyMap<string, HostImportSig> = new Map([
   [IMPORT_RANDOM, sig(["i32", "i32"], [])],
   [IMPORT_SLEEP, sig(["f64"], [])],
   [IMPORT_TZ_CALL, sig(["i32", "f64", "i32", "i32"], ["f64"])],
-  // N1: the event sources (wn_ev.c, wn_cp.c)
+  // N1: the event sources (wn_ev.c, wn_watch.c, wn_cp.c)
   [IMPORT_EV_POLL, sig(["i32", "i32"], ["i32"])],
   [IMPORT_CP_CALL, sig(["i32", "i32", "i32", "i32", "i32"], ["i32"])],
   [IMPORT_SIG_CALL, sig(["i32", "i32"], ["i32"])],
@@ -116,7 +116,7 @@ export function wasmNativeRuntimeDir(): string {
 }
 
 /** The runner's C units, compiled once per flavor into objects. */
-const RUNNER_SOURCES = ["wn_gc.c", "wn_host.c", "wn_main.c", "wn_ev.c", "wn_cp.c", "wn_net.c", "wn_tls.c", "wn_fetch.c", "wn_trust.c", "wn_x509.c"];
+const RUNNER_SOURCES = ["wn_gc.c", "wn_host.c", "wn_main.c", "wn_ev.c", "wn_watch.c", "wn_audit.c", "wn_cp.c", "wn_net.c", "wn_tls.c", "wn_fetch.c", "wn_trust.c", "wn_x509.c"];
 /** The OS libraries the runner links after every object. */
 function osLinkArgs(): string[] {
   return ["-lpthread", "-lm"];
