@@ -105,7 +105,7 @@ export function refuseLabeledExitFromClassIterable(L: Lowerer, stmt: ts.ForOfSta
   L.unsupported(
     "SC1090",
     jump,
-    `a labeled ${kw} leaving a for-of over a class iterable (the iterator close on that exit is not lowered, so its return() or finally would not run — SEMANTICS.md S040; use an unlabeled break, or one labeled with this loop)`,
+    `a labeled ${kw} leaving a for-of over a class iterable (the iterator close on that exit is not lowered, so its return() or finally would not run — SEMANTICS.md S040; restructure without a labeled jump out of this loop)`,
   );
 }
 
