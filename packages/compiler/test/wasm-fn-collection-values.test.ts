@@ -114,6 +114,24 @@ for (const f of once) { f(); once.delete(f); }
 console.log(once.size, reg.size);`,
     },
   },
+  {
+    id: "FNC-06 closures from one factory are distinct Set elements and Map keys; adding to a Set while iterating visits the addition",
+    files: {
+      "main.ts": `function adder(k: number): (n: number) => number { return (n) => n + k; }
+const a1 = adder(1);
+const a2 = adder(2);
+const s = new Set<(n: number) => number>([a1, a2, a1]);
+console.log(s.size, s.has(a1), s.has(a2), s.has(adder(1)));
+const names = new Map<(n: number) => number, string>([[a1, "one"], [a2, "two"]]);
+console.log(names.get(a1), names.get(a2), names.get(adder(2)));
+let added = false;
+for (const f of s) {
+  console.log(f(10));
+  if (!added) { added = true; s.add(adder(100)); }
+}
+console.log(s.size);`,
+    },
+  },
 ];
 
 describe("function values in Map and Set (wasm lane vs Node)", () => {
