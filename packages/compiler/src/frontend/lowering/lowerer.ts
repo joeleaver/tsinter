@@ -21,8 +21,6 @@ import { buildErrorViews, classFuncBox, classLiftIn, flushUnviewableClasses, fin
 import { builtinBoxPosition, collectEs5, es5TypeOf, type Es5Info } from "./lower-objmodel.js";
 import type { ScrDiagnostic } from "../../diagnostics/diagnostic.js";
 import { FenceLedger } from "./fence-accounting.js";
-import { NarrowingAssert, type NarrowingAssertStats } from "./narrowing-assert.js";
-import { analyzeNarrowing, type NarrowingFacts } from "../narrowing/index.js";
 import {
   anyOpRequiresDynamicDiag,
   blockedBindingUseDiag,
@@ -442,8 +440,6 @@ export interface LowerResult {
    * import() edges — the build embeds Node's call-time error as a runtime
    * trap; the coverage report lists them beside the builtins. */
   npmLazyTraps?: NpmLazyTrap[];
-  /** LowerOptions.narrowingAssert only: what the emit pass checked. */
-  narrowingAssert?: NarrowingAssertStats;
 }
 
 export interface LowerOptions {
@@ -502,11 +498,6 @@ export interface LowerOptions {
    * imports; without this option ambient declarations keep Node's ordinary
    * ReferenceError behavior. */
   ffiImports?: readonly IrFfiImport[];
-  /** Narrowing assert mode (CompileOptions.narrowingAssert, the WasmGC
-   * lanes only): the narrowing analysis runs once, and the emit pass marks
-   * every narrowing bridge over a read it proves fresh for a run-time
-   * check (narrowing-assert.ts). Off, the analysis never runs. */
-  narrowingAssert?: boolean;
 }
 
 /** The Lowerer's pass configuration (see lowerToIr). */
@@ -557,9 +548,6 @@ export interface LowererMode {
    * union construct: one main refused, whose class unions the emitter
    * checks. */
   classUnionChecks?: boolean;
-  /** LowerOptions.narrowingAssert: the analysis' facts, for the emit
-   * passes only (discovery's IR is discarded). */
-  narrowingFacts?: NarrowingFacts | null;
 }
 
 /** Build lowering runs in two passes over the same ts.Program:
@@ -640,7 +628,6 @@ export function lowerToIr(
     });
   }
   const ffiImports = options.ffiImports ?? [];
-  const narrowingFacts = options.narrowingAssert === true ? analyzeNarrowing(program.getTypeChecker(), program.getSourceFiles()) : null;
   const validation = new Lowerer(program, entry, moduleOrder, dynamic, {
     targetPlatform,
     hostFetch,
@@ -678,7 +665,6 @@ export function lowerToIr(
       const l = new Lowerer(program, entry, moduleOrder, dynamic, {
         reachable,
         classUnionChecks,
-        narrowingFacts,
         targetPlatform,
         hostFetch,
         undefSlots,
@@ -2086,8 +2072,6 @@ export class Lowerer {
   /** LowererMode.classUnionChecks: class-union narrowings are checks,
    * never dropped. */
   readonly classUnionChecks: boolean;
-  /** LowererMode.narrowingFacts: assert mode's marks and counts, or null. */
-  readonly narrowingAssert: NarrowingAssert | null;
   /** LowererMode.sharedDynamic: one dynamic world (wasm lanes) — `any`,
    * `unknown`, `object` and JS residue are the shared island value. */
   readonly sharedDynamic: boolean;
@@ -2175,7 +2159,6 @@ export class Lowerer {
     this.hostFetch = mode.hostFetch ?? false;
     this.undefSlots = mode.undefSlots ?? false;
     this.classUnionChecks = mode.classUnionChecks ?? false;
-    this.narrowingAssert = mode.narrowingFacts ? new NarrowingAssert(mode.narrowingFacts) : null;
     this.startupCrash = mode.startupCrash ?? null;
     this.ffiImports = mode.ffiImports ?? [];
     this.ffiImportsByName = new Map(this.ffiImports.map((entry) => [entry.name, entry]));
@@ -3058,8 +3041,7 @@ export class Lowerer {
   }
 
   run(): LowerResult {
-    const r = withCheckedNarrowings(this.classUnionChecks ? (id) => this.unions.get(id)?.arms : null, () => this.lowerProgram());
-    return this.narrowingAssert === null ? r : { ...r, narrowingAssert: this.narrowingAssert.stats() };
+    return withCheckedNarrowings(this.classUnionChecks ? (id) => this.unions.get(id)?.arms : null, () => this.lowerProgram());
   }
 
   private lowerProgram(): LowerResult {

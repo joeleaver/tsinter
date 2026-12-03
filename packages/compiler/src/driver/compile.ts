@@ -62,15 +62,6 @@ import { compileWasmLibrary } from "./compile-wasm-library.js";
 
 /** The whole pipeline: load → preflight → lower → validate → emit C → clang. */
 export async function compile(entryPath: string, opts: CompileOptions): Promise<CompileResult> {
-  const wasmLane = opts.backend === "wasm" || opts.backend === "wasm-native" || opts.library !== undefined;
-  if (opts.narrowingAssert === true && !wasmLane) {
-    // Only the WasmGC emitter builds the checks (backend/wasm/emitter.ts).
-    return {
-      ok: false,
-      diagnostics: [{ code: "SC3001", message: "narrowing assert mode runs on the WasmGC lanes only (pin --backend wasm or wasm-native) (narrowing-assert:lane)", loc: { file: entryPath, start: 0, end: 0 } }],
-      sourceTexts: new Map(),
-    };
-  }
   if (opts.library !== undefined) return compileWasmLibrary(entryPath, opts, opts.library);
   let ffi: FfiProfile | null = null;
   if (opts.ffiProfilePath !== undefined) {
@@ -116,7 +107,6 @@ export async function compile(entryPath: string, opts: CompileOptions): Promise<
         // shared island value; the native lanes keep the checked-dynamic
         // world (SEMANTICS.md S014/S015/S016/S042, c/llvm only).
         ...(opts.backend === "wasm" || opts.backend === "wasm-native" ? { sharedDynamic: true } : {}),
-        ...(opts.narrowingAssert === true ? { narrowingAssert: true } : {}),
         ...(ffi !== null ? { ffiImports: ffi.functions } : {}),
       });
     } catch (e) {
@@ -236,7 +226,6 @@ export async function compile(entryPath: string, opts: CompileOptions): Promise<
         cPath: nativeC,
         backend: "wasm-native",
         ...(wasmIrPath !== undefined ? { irPath: wasmIrPath } : {}),
-        ...(lowered.narrowingAssert !== undefined ? { narrowingAssert: lowered.narrowingAssert } : {}),
       };
     }
     return {
@@ -246,7 +235,6 @@ export async function compile(entryPath: string, opts: CompileOptions): Promise<
       cPath: wasmPath,
       backend: "wasm",
       ...(wasmIrPath !== undefined ? { irPath: wasmIrPath } : {}),
-      ...(lowered.narrowingAssert !== undefined ? { narrowingAssert: lowered.narrowingAssert } : {}),
     };
   }
 

@@ -6729,32 +6729,17 @@ async function runWasm(modulePath: string, opts?: { stdin?: Buffer }): Promise<R
   return { stdout: Buffer.concat(chunks[1]), stderr: Buffer.concat(chunks[2]), exitCode: 0 };
 }
 
-/* Narrowing assert mode (docs/design/narrowing-after-calls.md, unit N1):
- * SCRIPTC_NARROWING_ASSERT=1 builds every program with
- * CompileOptions.narrowingAssert, so a read the narrowing analysis proved
- * fresh that is not stops with SC9003, one it called stale with SC9004, and
- * the program's row fails; with
- * SCRIPTC_NARROWING_ASSERT_LOG set, each build's counts are appended there
- * as one JSON line. Off (the default), nothing here changes. */
-const narrowingAssert = process.env["SCRIPTC_NARROWING_ASSERT"] === "1";
-const narrowingAssertLog = process.env["SCRIPTC_NARROWING_ASSERT_LOG"];
-
 async function build(file: string) {
   const hash = createHash("sha256");
   for (const f of programInputs(file)) hash.update(f).update(readFileSync(f));
-  const key = hash.update("wasm").update(wantsDynamic(file) ? "dyn" : "").update(narrowingAssert ? "assert" : "").digest("hex").slice(0, 16);
+  const key = hash.update("wasm").update(wantsDynamic(file) ? "dyn" : "").digest("hex").slice(0, 16);
   const outDir = join(cacheDir, key);
-  const res = await compile(file, {
+  return compile(file, {
     outPath: join(outDir, "program.wasm"),
     outDir,
     dynamic: wantsDynamic(file),
     backend: "wasm",
-    ...(narrowingAssert ? { narrowingAssert: true } : {}),
   });
-  if (narrowingAssertLog !== undefined && res.ok && res.narrowingAssert !== undefined) {
-    appendFileSync(narrowingAssertLog, `${JSON.stringify({ program: file.slice(corpusDir.length + 1), ...res.narrowingAssert })}\n`);
-  }
-  return res;
 }
 
 // The two ledgers, summarized after the run: what the tier claims, the

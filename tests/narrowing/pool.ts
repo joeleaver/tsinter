@@ -19,8 +19,6 @@ export interface PoolOptions {
   /** how long each run may take */
   runLimitMs?: number;
   onVerdict?(program: Program, verdict: Verdict): void;
-  /** build in narrowing assert mode (unit N1): each verdict carries what it checked */
-  assert?: boolean;
 }
 
 /** A process is replaced after this many programs: the compiler keeps memory across builds. */
@@ -64,7 +62,7 @@ export async function judgeAll(programs: readonly Program[], options: PoolOption
   const start = (dir: string): Promise<ChildProcess> =>
     new Promise((resolve, reject) => {
       // Its own process group, so stopping it also stops what it runs (clang, the program, Node).
-      const child = fork(join(import.meta.dirname, "worker.mts"), [compiler, dir, String(runLimitMs), options.assert === true ? "assert" : "plain"], {
+      const child = fork(join(import.meta.dirname, "worker.mts"), [compiler, dir, String(runLimitMs)], {
         execArgv: ["--import", "tsx"],
         stdio: ["ignore", "ignore", "inherit", "ipc"],
         detached: true,

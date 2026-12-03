@@ -85,7 +85,6 @@ import {
   moduleUsesSymbol,
   type IrWasmLib,
   type IrWasmLibClass,
-  type NarrowingAssertMark,
 } from "../../ir/nodes.js";
 import { computeMayThrow, presentLocals, provenPresent } from "../emission/may-throw.js";
 import { directCallees } from "../wasm2c.js";
@@ -22481,7 +22480,7 @@ class Assembler {
    * never the layout (a sibling with the same fields would pass a cast),
    * and an instance of another class stops by name (SEMANTICS.md S122).
    * The slot's undefined passes through (S119). */
-  private emitCheckedDowncast(from: ClassInfo, to: ClassInfo, toName: string, loc: SrcLoc | undefined, narrowingAssert?: NarrowingAssertMark): void {
+  private emitCheckedDowncast(from: ClassInfo, to: ClassInfo, toName: string, loc: SrcLoc | undefined): void {
     const code = this.fn.code;
     const t: ValType = { kind: "ref", nullable: true, typeIndex: from.struct };
     const v = this.acquireScratch(t);
@@ -22495,36 +22494,17 @@ class Assembler {
     code.i32Eqz();
     this.openIf();
     const at = this.fenceSiteTag(loc);
-    if (narrowingAssert !== undefined) this.emitNarrowingAssertFatal(code, narrowingAssert, `class '${toName}'`, at);
-    else {
-      this.emitFenceFatal(
-        code,
-        (c) => this.pushStrLitInto(c, `a value narrowed or asserted to class '${toName}' is an instance of another class (a write the checker did not track, such as one inside a called function, replaced it, or the assertion was false — SEMANTICS.md S122)`),
-        `SC1100${at}`,
-      );
-    }
+    this.emitFenceFatal(
+      code,
+      (c) => this.pushStrLitInto(c, `a value narrowed or asserted to class '${toName}' is an instance of another class (a write the checker did not track, such as one inside a called function, replaced it, or the assertion was false — SEMANTICS.md S122)`),
+      `SC1100${at}`,
+    );
     this.close();
     this.close();
     code.localGet(v);
     code.refCastNull(to.struct);
     this.releaseScratch(I32, pre);
     this.releaseScratch(t, v);
-  }
-
-  /** Narrowing assert mode (CompileOptions.narrowingAssert, unit N1 of
-   * docs/design/narrowing-after-calls.md): a narrowed read holds something
-   * other than what the checker narrowed it to. Proven fresh by the
-   * narrowing analysis (SC9003): the analysis missed a write, or the
-   * narrowing never held (a type predicate or assertion that lied, a
-   * dynamic value carrying another discriminant). Called stale (SC9004):
-   * the replacement the analysis warned of. A testing mode's stop, never a
-   * program's behavior. */
-  private emitNarrowingAssertFatal(code: Code, mark: NarrowingAssertMark, what: string, at: string): void {
-    const message =
-      mark === "fresh"
-        ? `narrowing assert: a read the narrowing analysis proved fresh is not ${what} (a write the analysis missed, or a narrowing that never held)`
-        : `narrowing assert: a read the narrowing analysis called stale is not ${what} (replaced, as the analysis warned)`;
-    this.emitFenceFatal(code, (c) => this.pushStrLitInto(c, message), `${mark === "fresh" ? "SC9003" : "SC9004"}${at}`);
   }
 
   /** One field's struct slot, with the field's DECLARED type gated. That
@@ -26252,7 +26232,7 @@ class Assembler {
           const widen = this.unionClasses.widen(e.unionId, arms, e.tag);
           if (widen !== null) code.call(widen);
           code.localTee(u);
-          if (e.narrowingAssert !== undefined || (this.classUnions && checksNarrowing(e, () => arms))) {
+          if (this.classUnions && checksNarrowing(e, () => arms)) {
             // The cast below compares layouts, and a write the checker did
             // not track can leave an arm of the same one: the tag decides.
             code.structGet(this.unions.base(), 0);
@@ -26276,14 +26256,11 @@ class Assembler {
           // "a"` narrowing the else branch to the other arm). Node reads on
           // regardless; this tier stops by name, never a bare trap.
           const at = this.fenceSiteTag(e.loc);
-          if (e.narrowingAssert !== undefined) this.emitNarrowingAssertFatal(code, e.narrowingAssert, `member ${e.tag} of its union`, at);
-          else {
-            this.emitFenceFatal(
-              code,
-              (c) => this.pushStrLitInto(c, "a value narrowed to one member of a union holds another member (the member the type checker narrowed to is not the one the value holds: a dynamic value checked into the union carried a discriminant or shape its static type does not admit, or a write the checker did not track, such as one inside a called function, replaced it — SEMANTICS.md S122)"),
-              `SC1100${at}`,
-            );
-          }
+          this.emitFenceFatal(
+            code,
+            (c) => this.pushStrLitInto(c, "a value narrowed to one member of a union holds another member (the member the type checker narrowed to is not the one the value holds: a dynamic value checked into the union carried a discriminant or shape its static type does not admit, or a write the checker did not track, such as one inside a called function, replaced it — SEMANTICS.md S122)"),
+            `SC1100${at}`,
+          );
           this.close();
           this.emitSlotUndef(e.type, e.loc);
           this.close();
@@ -26291,20 +26268,6 @@ class Assembler {
           return;
         }
         this.walkExpr(e.value);
-        if (e.narrowingAssert !== undefined) {
-          // Without undefined slots (no WasmGC build lowers so today), the
-          // same exact tag test, with nothing to pass through.
-          const u = this.acquireScratch(this.unions.baseRef());
-          code.localTee(u);
-          code.structGet(this.unions.base(), 0);
-          code.i32Const(e.tag);
-          code.i32Ne();
-          this.openIf();
-          this.emitNarrowingAssertFatal(code, e.narrowingAssert, `member ${e.tag} of its union`, this.fenceSiteTag(e.loc));
-          this.close();
-          code.localGet(u);
-          this.releaseScratch(this.unions.baseRef(), u);
-        }
         code.refCast(st);
         code.structGet(st, 1);
         return;
@@ -33556,8 +33519,7 @@ class Assembler {
           return;
         }
         this.walkExpr(e.value);
-        if (e.kind === "downcast" && e.narrowingAssert !== undefined) this.emitCheckedDowncast(fromInfo, toInfo, to.className, e.loc, e.narrowingAssert);
-        else if (e.kind === "downcast" && !checksNarrowing(e, (id) => this.unionDef(id).arms)) code.refCast(toInfo.struct);
+        if (e.kind === "downcast" && !checksNarrowing(e, (id) => this.unionDef(id).arms)) code.refCast(toInfo.struct);
         else if (e.kind === "downcast") this.emitCheckedDowncast(fromInfo, toInfo, to.className, e.loc);
         return;
       }
