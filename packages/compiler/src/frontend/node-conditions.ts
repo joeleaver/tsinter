@@ -15,8 +15,8 @@
  * Node's own answers, so a resolver that matches "import" for import
  * syntax and "require" for require syntax lands on Node's file. */
 
-import { readFileSync } from "node:fs";
 import { dirname, join, resolve as resolvePath } from "node:path";
+import { currentWorld } from "./world/source-world.js";
 
 /** Node v24's default condition sets (no --conditions flags): "node",
  * the syntax condition, "module-sync" (require(esm) is unflagged),
@@ -116,8 +116,9 @@ export function nodePackageTypeOf(file: string): "module" | "commonjs" | "invali
     // Node checks the boundary BEFORE probing the directory's package.json.
     if (dir.endsWith("/node_modules") || dir.endsWith("\\node_modules")) return null;
     let text: string | null = null;
+    const world = currentWorld();
     try {
-      text = readFileSync(join(dir, "package.json"), "utf8");
+      text = world.readText(join(dir, "package.json"));
     } catch {
       text = null;
     }
@@ -142,8 +143,9 @@ export function nodePackageTypeOf(file: string): "module" | "commonjs" | "invali
  * nodeLoadsAsCjs). */
 function nodeSyntaxDetectsCjs(file: string): boolean {
   let src: string;
+  const world = currentWorld();
   try {
-    src = readFileSync(file, "utf8");
+    src = world.readText(file);
   } catch {
     return false;
   }
@@ -263,8 +265,9 @@ export function reduceConditionTargets(pkg: Record<string, unknown>, opts: Reduc
       nodeLoadsAsCjs(resolvePath(dir, req))
     ) {
       let source: string | null = null;
+      const world = currentWorld();
       try {
-        source = readFileSync(resolvePath(dir, imp), "utf8");
+        source = world.readText(resolvePath(dir, imp));
       } catch {
         source = null;
       }

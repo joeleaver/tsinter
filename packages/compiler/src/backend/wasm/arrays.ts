@@ -29,6 +29,8 @@ import { F64, I32, ModuleBuilder, type FieldType, type StorageType, type ValType
 import { emitFlat } from "./strings.js";
 import { MAX_STRING_LENGTH } from "./ropes.js";
 import { UNDEF_BOOL, UNDEF_F64_BITS } from "./undef.js";
+import { emitVecCopy, emitVecRead, type DynElemHooks } from "./dyn-array.js";
+import { emitCapClamp, emitDoubledCap, emitGrowNeedCheck, type VecGrowLimit } from "./vec-grow.js";
 
 export interface VecDeps {
   /** %w.strEq's index (content equality for string elements). */
@@ -79,6 +81,9 @@ export interface VecDeps {
   /** Object keys (docs/design/object-keys.md): vectors carry the
    * identity-hash slot (VEC_IDH). */
   idSlot?: boolean;
+  /** GH #214: a dyn-slot vector's element reads and value-making copies,
+   * by accessor class (dyn-array.ts); absent, every read is raw. */
+  dynElems?: DynElemHooks;
 }
 
 /** How elements compare (===/SameValueZero) and format (join). */
@@ -158,8 +163,7 @@ export class VecBuilder {
   /** buf[i] with the storage-appropriate get, plus the absent-slot trap
    * for ref elements. Expects (buf, i) on the stack. */
   emitElemRead(c: Code, v: VecInfo): void {
-    if (v.storage === "i8" || v.storage === "i16") c.arrayGetU(v.bufType);
-    else c.arrayGet(v.bufType);
+    emitVecRead(c, v, this.deps.dynElems, "get");
     // Unit U: an absent ref slot IS the element's undefined (null) — except
     // in a union-element vector, whose undefined is an interned instance
     // (the emitter's arrayGet maps null to it; other readers stay loud).
@@ -169,6 +173,11 @@ export class VecBuilder {
   /** Unit U: pushes the element kind's undefined (f64: the signaling-NaN
    * pattern; bool: 2; ref: null — a union vector's caller maps it). */
   emitUndef(c: Code, v: VecInfo): void {
+    // A dyn slot's undefined is the undefined box: a null slot is a hole.
+    if (this.deps.dynElems?.owns(v) === true) {
+      this.deps.dynElems.undef(c);
+      return;
+    }
     if (v.key === "vec(union)" && this.deps.unionUndefGlobal !== undefined) {
       c.globalGet(this.deps.unionUndefGlobal());
       return;
@@ -208,8 +217,7 @@ export class VecBuilder {
       c.localGet(V);
       c.structGet(v.struct, BUF);
       c.localGet(I);
-      if (v.storage === "i8" || v.storage === "i16") c.arrayGetU(v.bufType);
-      else c.arrayGet(v.bufType);
+      emitVecRead(c, v, this.deps.dynElems, "has");
       if (v.elemKind === "f64") {
         c.i64ReinterpretF64();
         c.i64Const(UNDEF_F64_BITS);
@@ -361,14 +369,11 @@ export class VecBuilder {
     c.ifVoid();
     {
       // ncap = (cap * 2) | 4 — doubles, and lifts the cap-0 empty case
-      // to 4; L == len ≤ cap keeps the slot inside the new buffer.
-      c.localGet(V);
-      c.structGet(v.struct, BUF);
-      c.arrayLen();
-      c.i32Const(1);
-      c.i32Shl();
-      c.i32Const(4);
-      c.i32Or();
+      // to 4; L == len ≤ cap keeps the slot inside the new buffer. A dyn
+      // vector stops past its limit and caps the doubling (vec-grow.ts).
+      const lim = this.growLimit(v);
+      emitGrowNeedCheck(c, lim, (x) => { x.localGet(L); x.i32Const(1); x.i32Add(); });
+      emitCapClamp(c, lim, (x) => emitDoubledCap(x, (y) => { y.localGet(V); y.structGet(v.struct, BUF); y.arrayLen(); }));
       c.arrayNewDefault(v.bufType);
       c.localSet(NB);
       c.localGet(NB);
@@ -385,6 +390,11 @@ export class VecBuilder {
       c.structSet(v.struct, BUF);
     }
     c.end();
+  }
+
+  /** A dyn-slot vector's length limit (vec-grow.ts); none for others. */
+  private growLimit(v: VecInfo): VecGrowLimit | undefined {
+    return this.deps.dynElems?.owns(v) === true ? this.deps.dynElems.growLimit : undefined;
   }
 
   private nullableBuf(v: VecInfo): ValType {
@@ -678,28 +688,27 @@ export class VecBuilder {
       const I = 1;
       const NB = 2;
       const J = 3;
-      // capacity for slot I: grow to max(2 * cap | 4, I + 1)
+      // capacity for slot I: grow to max(2 * cap | 4, I + 1), within a
+      // dyn vector's limit (vec-grow.ts)
       c.localGet(I);
       c.localGet(V);
       c.structGet(v.struct, BUF);
       c.arrayLen();
       c.i32GeS();
       c.ifVoid();
-      c.localGet(V);
-      c.structGet(v.struct, BUF);
-      c.arrayLen();
-      c.i32Const(1);
-      c.i32Shl();
-      c.i32Const(4);
-      c.i32Or();
-      c.localTee(J);
-      c.localGet(I);
-      c.i32Const(1);
-      c.i32Add();
-      c.localGet(J);
-      c.localGet(I);
-      c.i32GtS();
-      c.select();
+      const lim = this.growLimit(v);
+      emitGrowNeedCheck(c, lim, (x) => { x.localGet(I); x.i32Const(1); x.i32Add(); });
+      emitCapClamp(c, lim, (x) => {
+        emitDoubledCap(x, (y) => { y.localGet(V); y.structGet(v.struct, BUF); y.arrayLen(); });
+        x.localTee(J);
+        x.localGet(I);
+        x.i32Const(1);
+        x.i32Add();
+        x.localGet(J);
+        x.localGet(I);
+        x.i32GtS();
+        x.select();
+      });
       c.arrayNewDefault(v.bufType);
       c.localSet(NB);
       c.localGet(NB);
@@ -810,29 +819,20 @@ export class VecBuilder {
       c.i32GtS();
       c.ifVoid();
       {
-        // ncap = max(2*cap | 4, L + N)
-        c.localGet(V);
-        c.structGet(v.struct, BUF);
-        c.arrayLen();
-        c.i32Const(1);
-        c.i32Shl();
-        c.i32Const(4);
-        c.i32Or();
-        c.localSet(N); // borrow N briefly — restored below
-        c.localGet(L);
-        c.localGet(S);
-        c.structGet(v.struct, LEN);
-        c.i32Add();
-        c.localGet(N);
-        c.i32GtS();
-        c.ifResult(I32);
-        c.localGet(L);
-        c.localGet(S);
-        c.structGet(v.struct, LEN);
-        c.i32Add();
-        c.else_();
-        c.localGet(N);
-        c.end();
+        // ncap = max(2*cap | 4, L + N), within a dyn vector's limit
+        // (vec-grow.ts)
+        const lim = this.growLimit(v);
+        const need = (x: Code): void => { x.localGet(L); x.localGet(N); x.i32Add(); };
+        const doubled = (x: Code): void => emitDoubledCap(x, (y) => { y.localGet(V); y.structGet(v.struct, BUF); y.arrayLen(); });
+        emitGrowNeedCheck(c, lim, need);
+        emitCapClamp(c, lim, (x) => {
+          need(x);
+          doubled(x);
+          need(x);
+          doubled(x);
+          x.i32GtS();
+          x.select();
+        });
         c.arrayNewDefault(v.bufType);
         c.localSet(NB);
         c.localGet(NB);
@@ -846,9 +846,6 @@ export class VecBuilder {
         c.localGet(NB);
         c.refAsNonNull();
         c.structSet(v.struct, BUF);
-        c.localGet(S);
-        c.structGet(v.struct, LEN);
-        c.localSet(N); // restore
       }
       c.end();
       c.localGet(V);
@@ -858,7 +855,7 @@ export class VecBuilder {
       c.structGet(v.struct, BUF);
       c.i32Const(0);
       c.localGet(N);
-      c.arrayCopy(v.bufType, v.bufType);
+      emitVecCopy(c, v, this.deps.dynElems, "fill");
       c.localGet(V);
       c.localGet(L);
       c.localGet(N);
@@ -1006,8 +1003,7 @@ export class VecBuilder {
       c.localGet(I);
       // Raw element read: an absent slot must not trap a SEARCH — it is
       // simply unequal to any needle (the needle itself is never null).
-      if (v.storage === "i8" || v.storage === "i16") c.arrayGetU(v.bufType);
-      else c.arrayGet(v.bufType);
+      emitVecRead(c, v, this.deps.dynElems, includes ? "get" : "has");
       c.localSet(E);
       this.emitElemEq(c, v, E, NEEDLE, includes);
       c.ifVoid();
@@ -1535,8 +1531,7 @@ export class VecBuilder {
       c.i32Sub();
       c.localGet(I);
       c.i32Sub();
-      if (v.storage === "i8" || v.storage === "i16") c.arrayGetU(v.bufType);
-      else c.arrayGet(v.bufType);
+      emitVecRead(c, v, this.deps.dynElems, "get");
       c.arraySet(v.bufType);
       c.localGet(I);
       c.i32Const(1);
@@ -1630,6 +1625,10 @@ export class VecBuilder {
       c.localGet(IL);
       c.i32Add();
       c.localSet(NL);
+      // S152: inserted items can take a dynamic element vector past the
+      // dense limit; stop by name before allocating (no-op for typed
+      // element kinds, whose growLimit is undefined)
+      emitGrowNeedCheck(c, this.growLimit(v), (x) => x.localGet(NL));
       c.localGet(NL);
       c.arrayNewDefault(v.bufType);
       c.localSet(NB);
@@ -1640,7 +1639,7 @@ export class VecBuilder {
       c.structGet(v.struct, BUF);
       c.i32Const(0);
       c.localGet(A);
-      c.arrayCopy(v.bufType, v.bufType);
+      emitVecCopy(c, v, this.deps.dynElems, "fill");
       // NB[A, A+IL) = ITEMS.buf[0, IL)
       c.localGet(NB);
       c.localGet(A);
@@ -1648,7 +1647,7 @@ export class VecBuilder {
       c.structGet(v.struct, BUF);
       c.i32Const(0);
       c.localGet(IL);
-      c.arrayCopy(v.bufType, v.bufType);
+      emitVecCopy(c, v, this.deps.dynElems, "fill");
       // NB[A+IL, NL) = V.buf[A+N, L)
       c.localGet(NB);
       c.localGet(A);
@@ -1664,7 +1663,7 @@ export class VecBuilder {
       c.localGet(N);
       c.i32Add();
       c.i32Sub();
-      c.arrayCopy(v.bufType, v.bufType);
+      emitVecCopy(c, v, this.deps.dynElems, "fill");
       c.localGet(NL);
       c.localGet(NB);
       c.refAsNonNull();
@@ -1757,7 +1756,7 @@ export class VecBuilder {
       c.structGet(v.struct, BUF);
       c.i32Const(0);
       c.localGet(L);
-      c.arrayCopy(v.bufType, v.bufType);
+      emitVecCopy(c, v, this.deps.dynElems, "fill");
       c.localGet(NB);
       c.localGet(ACTUAL);
       c.localGet(VAL);

@@ -20,12 +20,13 @@
  * the wrong module, which is never a silent outcome here.
  *
  * The scan parses with typescript5 (createSourceFile, no checker), memoized
- * per path and mtime across loads. */
+ * per path on the compile's source world (world/world-cache.ts). */
 
-import { readFileSync, statSync } from "node:fs";
 import ts5 from "typescript5";
 import { devResolve } from "./dev-resolve.js";
 import { isNodeModulesPath, resolveProjectImport, resolveRelativeModule } from "./resolve.js";
+import { currentWorld } from "./world/source-world.js";
+import { WorldMap } from "./world/world-cache.js";
 
 interface SpecUse {
   spec: string;
@@ -38,7 +39,9 @@ interface SpecUse {
   typeOnly: boolean;
 }
 
-const usesCache = new Map<string, { key: string; uses: SpecUse[] }>();
+/** Each file's specifier uses, scanned once per compile (the world's view
+ * of a file does not change while a compile runs). */
+const usesCache = new WorldMap<string, SpecUse[]>();
 
 function scriptKindOf(file: string): ts5.ScriptKind {
   if (/\.(tsx)$/.test(file)) return ts5.ScriptKind.TSX;
@@ -51,18 +54,12 @@ function scriptKindOf(file: string): ts5.ScriptKind {
  * only ones too — the checker resolves them), `import x = require()`,
  * import() and require() calls with a literal, and `import("x")` types. */
 function specifierUsesOf(file: string): SpecUse[] {
-  let key: string;
-  try {
-    const st = statSync(file);
-    key = `${st.mtimeMs}:${st.size}`;
-  } catch {
-    return [];
-  }
   const hit = usesCache.get(file);
-  if (hit !== undefined && hit.key === key) return hit.uses;
+  if (hit !== undefined) return hit;
   let text: string;
+  const world = currentWorld();
   try {
-    text = readFileSync(file, "utf8");
+    text = world.readText(file);
   } catch {
     return [];
   }
@@ -103,7 +100,7 @@ function specifierUsesOf(file: string): SpecUse[] {
     });
     for (let k = kids.length - 1; k >= 0; k--) stack.push(kids[k]!);
   }
-  usesCache.set(file, { key, uses });
+  usesCache.set(file, uses);
   return uses;
 }
 

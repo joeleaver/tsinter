@@ -1,10 +1,11 @@
 /* The resolver's package.json reads and their cache. */
 
-import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { npmStaticPackageOfPath, npmStaticTransformPkgJson } from "../npm-static.js";
 import { hasConditionTargets, projectPkgJsonShadowText, reduceConditionTargets } from "../node-conditions.js";
 import { isNodeModulesPath } from "./paths.js";
+import { currentWorld } from "../world/source-world.js";
+import { WorldMap } from "../world/world-cache.js";
 
 export interface PkgJson {
   name?: string;
@@ -18,16 +19,17 @@ export interface PkgJson {
   workspaces?: unknown;
 }
 
-export const pkgJsonCache = new Map<string, PkgJson | null>();
+const pkgJsonCache = new WorldMap<string, PkgJson | null>();
 
 export function pkgJsonOf(dir: string): PkgJson | null {
   let cached = pkgJsonCache.get(dir);
   if (cached === undefined) {
     const path = join(dir, "package.json");
     let parsed: PkgJson | null = null;
-    if (existsSync(path)) {
+    if (currentWorld().exists(path)) {
+      const world = currentWorld();
       try {
-        parsed = JSON.parse(readFileSync(path, "utf8")) as PkgJson;
+        parsed = JSON.parse(world.readText(path)) as PkgJson;
       } catch {
         parsed = null;
       }
@@ -103,8 +105,9 @@ export function projectPkgJsonShadow(path: string): string | undefined {
   if (!norm.endsWith("/package.json") || isNodeModulesPath(norm)) return undefined;
   if (npmStaticPackageOfPath(norm) !== null) return undefined;
   let text: string;
+  const world = currentWorld();
   try {
-    text = readFileSync(path, "utf8");
+    text = world.readText(path);
   } catch {
     return undefined;
   }

@@ -24,6 +24,7 @@
 import type { DynBuilder } from "./dyn.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF, ENTRY_KEY, ENTRY_VALUE, FN_CLOS, FN_NAME, FN_PROTO, FN_SIG, FN_SRC, OBJ_ENTRIES, OBJ_LEN, OBJ_PROTO, OBJ_PROTO_NULL } from "./dyn.js";
 import { Code } from "./code.js";
+import { emitArrPresent, emitDeleteElement } from "./dyn-array.js";
 import { FN_PROTO_GENERATOR, FN_PROTO_STUB } from "../../ir/nodes.js";
 import { emitFlatCast } from "./strings.js";
 import { F64, I32, type ValType } from "./module.js";
@@ -1940,7 +1941,7 @@ export class ObjModel {
         c.localSet(DS);
         const nKeys = (x: Code): void => this.d.arrLen(x, (y) => this.d.arrPayload(y, (z) => z.localGet(KEYS)));
         this.forI(c, I, nKeys, () => {
-          this.d.arrAt(c, (x) => this.d.arrPayload(x, (y) => y.localGet(KEYS)), (x) => x.localGet(I));
+          this.d.arrOwn(c, (x) => this.d.arrPayload(x, (y) => y.localGet(KEYS)), (x) => x.localGet(I), "keys");
           c.localSet(KB);
           c.localGet(1);
           c.localGet(KB);
@@ -1961,10 +1962,10 @@ export class ObjModel {
         // pass 2: define
         this.forI(c, I, nKeys, () => {
           c.localGet(0);
-          this.d.arrAt(c, (x) => this.d.arrPayload(x, (y) => y.localGet(KEYS)), (x) => x.localGet(I));
+          this.d.arrOwn(c, (x) => this.d.arrPayload(x, (y) => y.localGet(KEYS)), (x) => x.localGet(I), "keys");
           c.structGet(dynT, DYN_REF);
           emitFlatCast(c, this.k.deps.strType());
-          this.d.arrAt(c, (x) => x.localGet(DS), (x) => x.localGet(I));
+          this.d.arrOwn(c, (x) => x.localGet(DS), (x) => x.localGet(I), "built");
           c.call(this.defineFromDesc());
           c.i32Eqz();
           c.ifVoid();
@@ -2116,12 +2117,17 @@ export class ObjModel {
           c.localGet(IX);
           this.d.arrLen(c, (x) => this.d.arrPayload(x, (y) => y.localGet(0)));
           c.i32LtU();
+          c.ifResult(I32); // a hole has no descriptor (design §3.1, gOPD)
+          emitArrPresent(this.d, c, (x) => this.d.arrPayload(x, (y) => y.localGet(0)), (x) => x.localGet(IX));
+          c.else_();
+          c.i32Const(0);
+          c.end();
           c.ifVoid();
           this.d.pushNewObj(c, false);
           c.localSet(TMP);
           c.localGet(TMP);
           this.lit(c, "value");
-          this.d.arrAt(c, (x) => this.d.arrPayload(x, (y) => y.localGet(0)), (x) => x.localGet(IX));
+          this.d.arrGet(c, (x) => this.d.arrPayload(x, (y) => y.localGet(0)), (x) => x.localGet(IX));
           c.call(this.d.objAppend());
           for (const k of ["writable", "enumerable", "configurable"]) {
             c.localGet(TMP);
@@ -2392,7 +2398,7 @@ export class ObjModel {
           c.localSet(R);
           this.forI(c, I, (x) => this.d.arrLen(x, (y) => this.d.arrPayload(y, (z) => z.localGet(R))), () => {
             c.localGet(A);
-            this.d.arrAt(c, (x) => this.d.arrPayload(x, (y) => y.localGet(R)), (x) => x.localGet(I));
+            this.d.arrOwn(c, (x) => this.d.arrPayload(x, (y) => y.localGet(R)), (x) => x.localGet(I), "keys");
             c.call(this.k.deps.arrPush());
           });
           c.end();
@@ -2469,7 +2475,7 @@ export class ObjModel {
         this.d.pushNewObj(c, false);
         c.localSet(OUT);
         this.forI(c, I, (x) => this.d.arrLen(x, (y) => this.d.arrPayload(y, (z) => z.localGet(NAMES))), () => {
-          this.d.arrAt(c, (x) => this.d.arrPayload(x, (y) => y.localGet(NAMES)), (x) => x.localGet(I));
+          this.d.arrOwn(c, (x) => this.d.arrPayload(x, (y) => y.localGet(NAMES)), (x) => x.localGet(I), "keys");
           c.localSet(KB);
           c.localGet(0);
           c.localGet(KB);
@@ -2599,7 +2605,7 @@ export class ObjModel {
           this.d.arrLen(c, (x) => this.d.arrPayload(x, (y) => y.localGet(0)));
           c.i32LtU();
           c.ifVoid();
-          this.k.deps.fence(c, (x) => this.lit(x, "'delete' of an array element (the hole Node leaves) is not supported yet"));
+          emitDeleteElement(this.d, c, (x) => x.localGet(0), (x) => x.localGet(IX), (x, msg) => this.k.deps.fence(x, (y) => this.lit(y, msg)));
           c.end();
           c.end();
           c.localGet(1);
@@ -2992,7 +2998,7 @@ export class ObjModel {
         c.return_();
         c.end();
         this.forI(c, I, (x) => this.d.arrLen(x, (y) => this.d.arrPayload(y, (z) => z.localGet(KEYS))), () => {
-          this.d.arrAt(c, (x) => this.d.arrPayload(x, (y) => y.localGet(KEYS)), (x) => x.localGet(I));
+          this.d.arrOwn(c, (x) => this.d.arrPayload(x, (y) => y.localGet(KEYS)), (x) => x.localGet(I), "keys");
           c.localSet(KB);
           c.localGet(SEEN);
           c.localGet(KB);
@@ -3752,7 +3758,7 @@ export class ObjModel {
       for (const src of [0, 1]) {
         this.forI(c, I, (x) => this.d.arrLen(x, (y) => y.localGet(src)), () => {
           c.localGet(V);
-          this.d.arrAt(c, (x) => x.localGet(src), (x) => x.localGet(I));
+          this.d.arrOwn(c, (x) => x.localGet(src), (x) => x.localGet(I), "arg");
           c.call(this.k.deps.arrPush());
         });
       }
@@ -3791,12 +3797,12 @@ export class ObjModel {
       c.localSet(V);
       this.forI(c, I, (x) => this.d.arrLen(x, (y) => { y.localGet(BC); y.structGet(B, 2); }), () => {
         c.localGet(V);
-        this.d.arrAt(c, (x) => { x.localGet(BC); x.structGet(B, 2); }, (x) => x.localGet(I));
+        this.d.arrOwn(c, (x) => { x.localGet(BC); x.structGet(B, 2); }, (x) => x.localGet(I), "bound");
         c.call(this.k.deps.arrPush());
       });
       this.forI(c, I, (x) => this.d.arrLen(x, (y) => y.localGet(1)), () => {
         c.localGet(V);
-        this.d.arrAt(c, (x) => x.localGet(1), (x) => x.localGet(I));
+        this.d.arrOwn(c, (x) => x.localGet(1), (x) => x.localGet(I), "arg");
         c.call(this.k.deps.arrPush());
       });
       c.localGet(BC);

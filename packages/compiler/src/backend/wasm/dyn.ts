@@ -140,8 +140,12 @@ import { TplFrozen } from "./tpl-frozen.js";
 import { ErrOwnKeys } from "./err-own.js";
 import { Shapes } from "./shapes.js";
 import { ProtoIc } from "./proto-ic.js";
-import { emitNumberCompareDefault, type ArraySort, type SortInstance } from "./sort.js";
+import type { ArraySort } from "./sort.js";
+import { emitArrInvoke } from "./dyn-arr-invoke.js";
+import { VEC_LEN, arrGrow, arrTruncate, arrValues, deepEqSlots, dynBufType, emitArrGet, emitArrGetLive, emitArrHas, emitArrMove, emitArrOwn, emitArrPresent, emitArrSet, emitArrSlot, emitBufCopyOwn, emitBufOwn, type OwnReason } from "./dyn-array.js";
 import { emitFlatCast } from "./strings.js";
+import { assignArr, assignFrame, emitAssignByKeySet } from "./dyn-arr-assign.js";
+import { emitObjMemberWalk, ownEnumWalkLocalTypes, ownEnumWalkLocalsAt } from "./dyn-assign-walk.js";
 import { RE_F_DYN_BOX, RE_F_LAST_INDEX } from "./regex-value.js";
 import { F64, I32, ModuleBuilder, type FieldType, type ValType } from "./module.js";
 
@@ -293,12 +297,6 @@ const BUILTIN_OBJ_NAMES: readonly [number, string][] = [
 /** `eq`'s s33 encoding — the payload slot's heap type. Every GC object is
  * a subtype, and unlike `any` it admits `ref.eq` (see the header). */
 const EQ_HEAP = -0x13;
-
-/** arrays.ts's vector field indices, repeated here because the ARR
- * payload reads them directly (its loops carry their own bounds, so the
- * checked vec helpers would be dead work). */
-const VEC_LEN = 0;
-const VEC_BUF = 1;
 
 /** `$dynBytes`'s field indices. `isBuffer` is the flag C carries beside
  * the kind (the header's rule: flags never become kind ids) — mirrors
@@ -461,8 +459,9 @@ export interface DynDeps {
   /** Unit U (SEMANTICS.md S119 (b)): the module's "a hole was made" i32
    * global, when the module was lowered with undefSlots — an array that
    * crossed in from typed storage holds the element's `undefined` where
-   * Node may keep a hole, so `in`/Object.hasOwn over such an index fences
-   * once the program has made one. */
+   * Node may keep a hole, so a presence read of such an element stops by
+   * name once the program has made one (dyn-array.ts typedGapGuard). Only
+   * typed writers raise it. */
   holesMade?: () => number;
   /** The exception cell's kind global — 0 when nothing is pending. The
    * invoke helpers test it after a sub-helper that may have thrown, which
@@ -704,6 +703,17 @@ export class DynBuilder {
     };
   }
 
+  /** The builder internals the dynamic-array method modules
+   * (dyn-arr-*.ts) emit with. */
+  arrKit() {
+    return {
+      mb: this.mb,
+      deps: this.deps,
+      cached: (name: string, params: ValType[], results: ValType[], build: (idx: number) => void): number => this.cached(name, params, results, build),
+      arm: (c: Code, kindLocal: number, kinds: number[], body: () => void): void => this.arm(c, kindLocal, kinds, body),
+    };
+  }
+
   /** %w.dyn.toPropertyKey(v) → the property key string (a string as
    * itself, anything else through the catchable ToString), or null with
    * the error pending. */
@@ -813,28 +823,30 @@ export class DynBuilder {
     c.structGet(this.deps.arrVec().struct, VEC_LEN);
   }
 
-  /** Element `i` — the UNCHECKED read, C's `d->v.arr.items[i]`. Walker
-   * loops carry the bound themselves, so the vec helper's index check
-   * would be dead work (and its trap the wrong answer). */
-  arrAt(c: Code, pushVec: (c: Code) => void, pushIndex: (c: Code) => void): void {
-    const v = this.deps.arrVec();
-    pushVec(c);
-    c.structGet(v.struct, VEC_BUF);
-    pushIndex(c);
-    c.arrayGet(v.bufType);
+  /** Element `i` as a JS value (a hole reads as `undefined`). The four
+   * element accessors are dyn-array.ts's (GH #214). */
+  arrGet(c: Code, pushVec: (c: Code) => void, pushIndex: (c: Code) => void): void {
+    emitArrGet(this, c, pushVec, pushIndex);
   }
 
-  /** Element `i` = a value — the UNCHECKED write, C's
-   * `d->v.arr.items[i] = ...`. The vector is pushed FRESH by the caller
-   * (a preceding pad loop may have grown and REPLACED the buffer, so the
-   * buffer read has to happen after it, not before). */
+  /** Element `i`'s slot, null when it is a hole; the caller tests presence. */
+  arrHas(c: Code, pushVec: (c: Code) => void, pushIndex: (c: Code) => void): void {
+    emitArrHas(this, c, pushVec, pushIndex);
+  }
+
+  /** Element `i`'s slot for a copy into another vector's slot, hole kept. */
+  arrMove(c: Code, pushVec: (c: Code) => void, pushIndex: (c: Code) => void): void {
+    emitArrMove(this, c, pushVec, pushIndex);
+  }
+
+  /** Element `i` of an internal vector that cannot hold a hole, and why. */
+  arrOwn(c: Code, pushVec: (c: Code) => void, pushIndex: (c: Code) => void, why: OwnReason): void {
+    emitArrOwn(this, c, pushVec, pushIndex, why);
+  }
+
+  /** Element `i` = a value, unchecked (dyn-array.ts emitArrSet). */
   arrSet(c: Code, pushVec: (c: Code) => void, pushIndex: (c: Code) => void, pushValue: (c: Code) => void): void {
-    const v = this.deps.arrVec();
-    pushVec(c);
-    c.structGet(v.struct, VEC_BUF);
-    pushIndex(c);
-    pushValue(c);
-    c.arraySet(v.bufType);
+    emitArrSet(this, c, pushVec, pushIndex, pushValue);
   }
 
   /** A fresh empty dyn VECTOR — `scr_dyn_new_arr`'s payload. */
@@ -1432,7 +1444,7 @@ export class DynBuilder {
       c.f64Lt();
       c.i32And();
       c.ifResult(this.dynRef());
-      this.arrAt(c, (x) => x.localGet(A), (x) => {
+      this.arrGet(c, (x) => x.localGet(A), (x) => {
         x.localGet(1);
         x.i32TruncF64S();
       });
@@ -1531,18 +1543,18 @@ export class DynBuilder {
       c.localGet(N);
       c.i32GeS();
       c.brIf(1);
-      this.arrAt(c, (x) => x.localGet(V), (x) => x.localGet(I));
+      this.arrOwn(c, (x) => x.localGet(V), (x) => x.localGet(I), "pair");
       c.localSet(K);
       this.arrPayload(c, (x) => x.localGet(K));
       c.localSet(P);
-      this.arrAt(c, (x) => x.localGet(P), (x) => x.i32Const(0));
+      this.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(0), "pair");
       c.localSet(K);
       c.localGet(TB);
       c.localGet(K);
       c.call(t.mapFn("get"));
       c.localSet(BV);
       c.ifVoid();
-      this.arrAt(c, (x) => x.localGet(P), (x) => x.i32Const(1));
+      this.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(1), "pair");
       c.localGet(BV);
       c.call(this.deepEqDyn());
       c.i32Eqz();
@@ -3396,7 +3408,7 @@ export class DynBuilder {
           c.ifResult(dynRef);
           c.globalGet(this.undefinedGlobal());
           c.else_();
-          this.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(0));
+          this.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(0), "arg");
           c.end();
           c.localSet(ARG0);
           c.localGet(RECV);
@@ -3621,7 +3633,7 @@ export class DynBuilder {
     // re-declared: types intern BY SHAPE (module.ts), so a second
     // declaration of `(array (mut (ref null $dyn)))` would collide with
     // this one anyway — asking for it by name is just honest about that.
-    return this.deps.arrVec().bufType;
+    return dynBufType(this);
   }
 
   private thisStackBuf(): number {
@@ -3679,7 +3691,7 @@ export class DynBuilder {
       c.globalGet(this.thisStackBuf());
       c.i32Const(0);
       c.localGet(N);
-      c.arrayCopy(bufT, bufT);
+      emitBufCopyOwn(this, c);
       c.localGet(NB);
       c.globalSet(this.thisStackBuf());
       c.end();
@@ -3716,7 +3728,6 @@ export class DynBuilder {
    * names). */
   thisGet(): number {
     return this.cached("thisGet", [], [this.dynRef()], (idx) => {
-      const bufT = this.thisStackBufType();
       const c = new Code();
       c.globalGet(this.thisStackLen());
       c.i32Eqz();
@@ -3728,7 +3739,7 @@ export class DynBuilder {
       c.globalGet(this.thisStackLen());
       c.i32Const(1);
       c.i32Sub();
-      c.arrayGet(bufT);
+      emitBufOwn(this, c, "internal");
       c.refAsNonNull();
       c.end();
       this.mb.setBody(idx, [], c.bytes());
@@ -3903,8 +3914,8 @@ export class DynBuilder {
    * composites as their own views) — reading a snapshot taken at the read
    * is reading the value. The WRITERS are taught explicitly, because a
    * write into a snapshot would be lost: keyed reads and writes, index
-   * writes and `length` go straight to the accessors (keyGet/keySet/
-   * islandSetIdx); the mutating Array methods run over a snapshot and
+   * writes and `length` go straight to the accessors (keyGet/keySet);
+   * the mutating Array methods run over a snapshot and
    * write it back; Object.assign writes member by member; strict
    * equality compares the TOKENS (two views of one static value are one
    * JS value). Every other reader that casts the ref slot to a vector or
@@ -4312,7 +4323,7 @@ export class DynBuilder {
       c.localGet(N);
       c.i32GeU();
       c.brIf(1);
-      this.arrAt(c, (x) => x.localGet(KS), (x) => x.localGet(I));
+      this.arrOwn(c, (x) => x.localGet(KS), (x) => x.localGet(I), "keys");
       c.structGet(this.dynT(), DYN_REF);
       emitFlatCast(c, this.deps.strType());
       c.localSet(KX);
@@ -4544,7 +4555,7 @@ export class DynBuilder {
       c.brIf(1);
       c.localGet(0);
       c.localGet(I);
-      this.arrAt(c, (x) => x.localGet(1), (x) => x.localGet(I));
+      this.arrMove(c, (x) => x.localGet(1), (x) => x.localGet(I));
       c.call(this.viewSetI());
       c.globalGet(this.deps.excKind());
       c.ifVoid();
@@ -4597,7 +4608,7 @@ export class DynBuilder {
       c.localGet(0);
       c.localGet(I);
       c.call(this.viewGetI());
-      this.arrAt(c, (x) => x.localGet(1), (x) => x.localGet(I));
+      emitArrSlot(this, c, (x) => x.localGet(1), (x) => x.localGet(I));
       c.call(this.strictEq());
       c.i32Eqz();
       c.ifVoid();
@@ -4685,7 +4696,7 @@ export class DynBuilder {
       c.refNull(dynT);
       c.return_();
       c.end();
-      this.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(0));
+      this.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(0), "arg");
       c.localSet(CB);
       c.localGet(0);
       c.call(this.viewLen());
@@ -4854,7 +4865,7 @@ export class DynBuilder {
       c.localGet(0);
       c.localGet(0);
       c.call(this.viewLen());
-      this.arrAt(c, (x) => x.localGet(1), (x) => x.localGet(I));
+      this.arrOwn(c, (x) => x.localGet(1), (x) => x.localGet(I), "arg");
       c.call(this.viewSetI());
       c.globalGet(this.deps.excKind());
       c.ifVoid();
@@ -4933,23 +4944,6 @@ export class DynBuilder {
     });
   }
 
-  islandSetIdx(): number {
-    if (!this.viewsLive) return this.islandSetIdxRaw();
-    return this.viewFront(
-      "islandSetIdxV",
-      [this.dynRef(), this.deps.strRef(), this.dynRef()],
-      [],
-      [],
-      () => this.islandSetIdxRaw(),
-      (c) => {
-        c.localGet(0);
-        c.localGet(1);
-        c.localGet(2);
-        c.call(this.viewKeySet());
-      },
-    );
-  }
-
   /** Strict equality where views are live: two views are one JS value
    * exactly when they show one static value (the TOKEN); a view never
    * equals anything else. */
@@ -4996,75 +4990,8 @@ export class DynBuilder {
    * accessors' checks), the source's own enumerable entries in order. */
   assign(): number {
     if (!this.viewsLive) return this.assignRaw();
-    const PAIRS = 2;
-    const N = 3;
-    const I = 4;
-    const P = 5;
-    return this.viewFront(
-      "assignV",
-      [this.dynRef(), this.dynRef()],
-      [this.dynRef()],
-      [this.arrRef(), I32, I32, this.dynRef()],
-      () => this.assignRaw(),
-      (c) => {
-        const dynT = this.dynT();
-        c.localGet(1);
-        c.structGet(dynT, DYN_KIND);
-        c.i32Const(DK.UNDEF);
-        c.i32Eq();
-        c.localGet(1);
-        c.structGet(dynT, DYN_KIND);
-        c.i32Const(DK.NULL);
-        c.i32Eq();
-        c.i32Or();
-        c.ifVoid();
-        c.localGet(0);
-        c.return_();
-        c.end();
-        c.localGet(1);
-        c.i32Const(this.symLive ? 10 : 2); // entries, symbol keys too (CopyDataProperties)
-        c.call(this.objWalkUser());
-        c.localTee(P);
-        c.refIsNull();
-        c.ifVoid();
-        c.refNull(dynT);
-        c.return_();
-        c.end();
-        this.arrPayload(c, (x) => x.localGet(P));
-        c.localTee(PAIRS);
-        c.structGet(this.deps.arrVec().struct, VEC_LEN);
-        c.localSet(N);
-        c.i32Const(0);
-        c.localSet(I);
-        c.block();
-        c.loop();
-        c.localGet(I);
-        c.localGet(N);
-        c.i32GeU();
-        c.brIf(1);
-        this.arrAt(c, (x) => x.localGet(PAIRS), (x) => x.localGet(I));
-        c.localSet(P);
-        c.localGet(0);
-        this.arrAt(c, (x) => this.arrPayload(x, (y) => y.localGet(P)), (x) => x.i32Const(0));
-        c.structGet(dynT, DYN_REF);
-        emitFlatCast(c, this.deps.strType());
-        this.arrAt(c, (x) => this.arrPayload(x, (y) => y.localGet(P)), (x) => x.i32Const(1));
-        c.call(this.keySet());
-        c.globalGet(this.deps.excKind());
-        c.ifVoid();
-        c.refNull(dynT);
-        c.return_();
-        c.end();
-        c.localGet(I);
-        c.i32Const(1);
-        c.i32Add();
-        c.localSet(I);
-        c.br(0);
-        c.end();
-        c.end();
-        c.localGet(0);
-      },
-    );
+    const { types, L } = assignFrame(this);
+    return this.viewFront("assignV", [this.dynRef(), this.dynRef()], [this.dynRef()], types, () => this.assignRaw(), (c) => emitAssignByKeySet(this, c, L));
   }
 
   defineProps(): number {
@@ -5132,7 +5059,7 @@ export class DynBuilder {
         c.localGet(ARGC);
         c.i32LtU();
         c.ifResult(this.dynRef());
-        this.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(i));
+        this.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(i), "arg");
         c.else_();
         c.globalGet(this.undefinedGlobal());
         c.end();
@@ -5290,7 +5217,7 @@ export class DynBuilder {
           c.refNull(this.dynT());
           c.return_();
           c.end();
-          this.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(0));
+          this.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(0), "arg");
           c.localSet(CB);
           // The walk holds the table still (no compaction while it runs,
           // Node's ordered list with tombstones: entries a callback adds,
@@ -6176,9 +6103,9 @@ export class DynBuilder {
       c.localGet(AN);
       c.i32GeS();
       c.brIf(1);
-      this.arrAt(c, (x) => x.localGet(ARRA), (x) => x.localGet(AI));
-      this.arrAt(c, (x) => x.localGet(ARRB), (x) => x.localGet(AI));
-      c.call(this.deepEqDyn());
+      this.arrHas(c, (x) => x.localGet(ARRA), (x) => x.localGet(AI));
+      this.arrHas(c, (x) => x.localGet(ARRB), (x) => x.localGet(AI));
+      c.call(deepEqSlots(this));
       c.i32Eqz();
       c.ifVoid();
       c.call(deqLeave);
@@ -6610,7 +6537,7 @@ export class DynBuilder {
         c.call(concat);
         c.localSet(OUT);
         c.end();
-        this.arrAt(c, (x) => x.localGet(A), (x) => x.localGet(I));
+        this.arrGet(c, (x) => x.localGet(A), (x) => x.localGet(I));
         c.localTee(E);
         c.structGet(dynT, DYN_KIND);
         // K is the OUTER dispatch's local, reused for the element kind.
@@ -7009,7 +6936,7 @@ export class DynBuilder {
       c.localGet(N);
       c.i32GeU();
       c.brIf(1);
-      this.arrAt(c, (x) => x.localGet(S), (x) => x.localGet(I));
+      this.arrOwn(c, (x) => x.localGet(S), (x) => x.localGet(I), "internal");
       c.structGet(this.dynT(), DYN_REF);
       c.localGet(0);
       c.structGet(this.dynT(), DYN_REF);
@@ -7344,7 +7271,7 @@ export class DynBuilder {
         c.call(concat);
         c.localSet(OUT);
         c.end();
-        this.arrAt(c, (x) => x.localGet(A), (x) => x.localGet(I));
+        emitArrGetLive(this, c, (x) => x.localGet(A), (x) => x.localGet(I)); // §3.2: a conversion may shrink it
         c.localTee(E);
         c.structGet(dynT, DYN_KIND);
         c.localSet(K);
@@ -8486,7 +8413,7 @@ export class DynBuilder {
           this.arrLen(c, (x) => this.arrPayload(x, (y) => y.localGet(0)));
           c.i32LtU();
           c.ifVoid();
-          this.arrAt(
+          this.arrGet(
             c,
             (x) => this.arrPayload(x, (y) => y.localGet(0)),
             (x) => x.localGet(IDX),
@@ -8958,8 +8885,9 @@ export class DynBuilder {
 
   /** %w.dyn.keySet(d, k, v) — `d[k] = v`, `scr_dyn_key_set` ported. OBJ
    * writes through objPut (later duplicates win, the surviving entry
-   * keeps its original key); an ARR takes CANONICAL INDEX writes, holes
-   * padding with undefined exactly like JS length growth. Every other
+   * keeps its original key); an ARR takes CANONICAL INDEX writes, a write
+   * past the end leaving holes as JS does (arrGrow, up to its limit,
+   * SEMANTICS.md S152), and `length`. Every other
    * receiver THROWS Node's catchable TypeError — the nullish
    * "Cannot set properties of undefined (setting 'k')" and, for the rest,
    * strict mode's "Cannot create property 'k' on number '5'" (the
@@ -8968,52 +8896,8 @@ export class DynBuilder {
    * SEMANTICS.md S016: a NON-INDEX key on a dyn array throws where Node
    * adds an expando (the ARR payload is a bare vector with no property
    * table beside it), and an index at or past 2^31 — where canonIdx bails
-   * — throws where Node grows the array. C would instead push undefined
-   * two billion times, so the throw is the same disagreement arriving in
-   * finite time. Every OTHER receiver's refusal is Node's own text. */
-  /** %w.dyn.islandSetIdx(recv, key, value) — an ISLAND write `o[k] = v`
-   * (jsOp setIdx): keySet, except that an ARR receiver written at an index
-   * PAST its length throws a named Error. The engine leaves holes there
-   * (`length` grows, the skipped slots are absent: forEach, indexOf,
-   * filter, join and inspect all see them), and this tier's dense vector
-   * would pad with undefined instead (S016) — silently different; since
-   * `any[]` became the island array (unit H) that write is refused here
-   * rather than answered (SEMANTICS.md S110 (f)). The checked-dynamic
-   * (`unknown`) write keeps S016's padding. */
-  private islandSetIdxRaw(): number {
-    return this.cached("islandSetIdx", [this.dynRef(), this.deps.strRef(), this.dynRef()], [], (idx) => {
-      const c = new Code();
-      const I = 3;
-      this.tplWriteGuard(c);
-      c.localGet(0);
-      c.structGet(this.dynT(), DYN_KIND);
-      c.i32Const(DK.ARR);
-      c.i32Eq();
-      c.ifVoid();
-      c.localGet(1);
-      c.call(this.canonIdx());
-      c.localTee(I);
-      this.arrLen(c, (x) => this.arrPayload(x, (y) => y.localGet(0)));
-      c.i32GtS();
-      c.ifVoid();
-      this.deps.fence(c, (x) => {
-        this.deps.lit(x, "writing an island array at index ");
-        x.localGet(1);
-        x.call(this.deps.concat());
-        this.deps.lit(x, " past its length (the holes Node leaves) is not supported yet on the wasm lane");
-        x.call(this.deps.concat());
-      });
-      c.return_();
-      c.end();
-      c.end();
-      c.localGet(0);
-      c.localGet(1);
-      c.localGet(2);
-      c.call(this.keySet());
-      this.mb.setBody(idx, [I32], c.bytes());
-    });
-  }
-
+   * — throws where Node grows the array. Every OTHER receiver's refusal
+   * is Node's own text. */
   private keySetRaw(): number {
     return this.cached("keySet", [this.dynRef(), this.deps.strRef(), this.dynRef()], [], (idx) => {
       const dynT = this.dynT();
@@ -9123,30 +9007,27 @@ export class DynBuilder {
       c.ifVoid();
       this.arrPayload(c, (x) => x.localGet(0));
       c.localSet(A);
-      // Pad to the index: C's `while (len <= idx) push(undefined)`. A gap
-      // padded here is a hole in Node (S016) — mark the module's "a hole
-      // was made" flag so `in`/Object.hasOwn over such an index fence
-      // instead of answering true (GH #86 review).
-      if (this.deps.holesMade !== undefined) {
-        c.localGet(IDX);
-        this.arrLen(c, (x) => x.localGet(A));
-        c.i32GtU();
-        c.ifVoid();
-        c.i32Const(1);
-        c.globalSet(this.deps.holesMade());
-        c.end();
-      }
-      c.block();
-      c.loop();
-      this.arrLen(c, (x) => x.localGet(A));
+      // Past the end: the length grows to the index and the skipped slots
+      // are holes, as in Node (arrGrow, GH #214 H2); at the end, an append.
       c.localGet(IDX);
+      this.arrLen(c, (x) => x.localGet(A));
       c.i32GtU();
-      c.brIf(1);
+      c.ifVoid();
       c.localGet(A);
-      c.globalGet(this.undefinedGlobal());
-      c.call(this.deps.arrPush());
-      c.br(0);
+      c.localGet(IDX);
+      c.f64ConvertI32U();
+      c.f64Const(1);
+      c.f64Add();
+      c.call(arrGrow(this));
       c.end();
+      c.localGet(IDX);
+      this.arrLen(c, (x) => x.localGet(A));
+      c.i32Eq();
+      c.ifVoid();
+      c.localGet(A);
+      c.localGet(2);
+      c.call(this.deps.arrPush());
+      c.return_();
       c.end();
       this.arrSet(
         c,
@@ -9156,9 +9037,8 @@ export class DynBuilder {
       );
       c.return_();
       c.end();
-      // Unit H: `length` truncates (Node's own answer); growing it would
-      // leave the holes the dense vector cannot hold, so it refuses by
-      // name, like an index write past the end (S110 (f)).
+      // `length` truncates, the vacated slots nulled, or grows, the new
+      // slots holes (GH #214 H2) — Node's own answers both ways.
       this.pushIsLength(c, (x) => x.localGet(1));
       c.ifVoid();
       c.localGet(2);
@@ -9187,14 +9067,15 @@ export class DynBuilder {
       c.f64ConvertI32U();
       c.f64Gt();
       c.ifVoid();
-      this.deps.fence(c, (x) =>
-        this.deps.lit(x, "growing a dynamic array's length past its elements (the holes Node leaves) is not supported yet on the wasm lane"));
+      c.localGet(A);
+      c.localGet(LF);
+      c.call(arrGrow(this));
       c.return_();
       c.end();
       c.localGet(A);
       c.localGet(LF);
       c.i32TruncF64U();
-      c.structSet(this.deps.arrVec().struct, VEC_LEN);
+      c.call(arrTruncate(this)); // the vacated slots nulled (GH #214 H1)
       c.return_();
       c.end();
       c.end();
@@ -9484,7 +9365,6 @@ export class DynBuilder {
       const IDX = 3;
       const FP = 4;
       const R = 5;
-      const E = 6;
       c.localGet(0);
       c.structGet(dynT, DYN_KIND);
       c.localSet(K);
@@ -9572,12 +9452,9 @@ export class DynBuilder {
         c.i32Const(0);
         c.end();
         c.end();
-        // GH #86 review: an in-range index of an ARRAY whose slot is a hole
-        // answers false, as HasProperty does — a null slot is the tree's own
-        // hole (flatInto's rule); an element's `undefined` that crossed in
-        // from typed storage may be a hole Node keeps, which the tree
-        // cannot tell from an explicit undefined once the program has made
-        // a hole — that one fences (SEMANTICS.md S119 (b)).
+        // An in-range index of an ARRAY whose slot is a hole answers false,
+        // as HasProperty does (a slot holding a typed array's `undefined`
+        // once the program made a typed hole stops in arrHas, S119 (b)).
         c.localTee(R);
         c.localGet(K);
         c.i32Const(DK.ARR);
@@ -9588,25 +9465,11 @@ export class DynBuilder {
         c.i32GeS();
         c.i32And();
         c.ifVoid();
-        this.arrAt(c, (x) => this.arrPayload(x, (y) => y.localGet(0)), (x) => x.localGet(IDX));
-        c.localTee(E);
+        this.arrHas(c, (x) => this.arrPayload(x, (y) => y.localGet(0)), (x) => x.localGet(IDX));
         c.refIsNull();
         c.ifVoid();
         c.i32Const(0);
         c.localSet(R);
-        c.else_();
-        if (this.deps.holesMade !== undefined) {
-          c.localGet(E);
-          c.structGet(dynT, DYN_KIND);
-          c.i32Const(DK.UNDEF);
-          c.i32Eq();
-          c.globalGet(this.deps.holesMade());
-          c.i32And();
-          c.ifVoid();
-          this.deps.fence(c, (x) =>
-            this.deps.lit(x, "'in' or Object.hasOwn over an array index that may be a hole (a write past an array's end leaves undefined where Node keeps a hole — SEMANTICS.md S119)"));
-          c.end();
-        }
         c.end();
         c.end();
         c.localGet(R);
@@ -9715,17 +9578,17 @@ export class DynBuilder {
       c.i32Const(0);
       this.mb.setBody(
         idx,
-        [I32 /* K=2 */, I32 /* IDX=3 */, { kind: "ref", nullable: true, typeIndex: this.fnPropsT() } /* FP=4 */, I32 /* R=5 */, this.dynRef() /* E=6 */],
+        [I32 /* K=2 */, I32 /* IDX=3 */, { kind: "ref", nullable: true, typeIndex: this.fnPropsT() } /* FP=4 */, I32 /* R=5 */],
         c.bytes(),
       );
     });
   }
 
   /** A write in sloppy code (GH #86 review): a string, number or boolean
-   * receiver ignores it, as JS does; everything else writes as `base`
-   * (keySet or islandSetIdx) does — undefined and null still throw. */
-  sloppySet(base: "keySet" | "islandSetIdx"): number {
-    return this.cached(`sloppy:${base}`, [this.dynRef(), this.deps.strRef(), this.dynRef()], [], (idx) => {
+   * receiver ignores it, as JS does; everything else writes as keySet
+   * does — undefined and null still throw. */
+  sloppySet(): number {
+    return this.cached("sloppy:keySet", [this.dynRef(), this.deps.strRef(), this.dynRef()], [], (idx) => {
       const c = new Code();
       const K = 3;
       c.localGet(0);
@@ -9752,7 +9615,7 @@ export class DynBuilder {
       c.localGet(0);
       c.localGet(1);
       c.localGet(2);
-      c.call(base === "keySet" ? this.keySet() : this.islandSetIdx());
+      c.call(this.keySet());
       if (this.objModelLive) {
         c.i32Const(0);
         c.globalSet(this.om.sloppyGlobal());
@@ -10312,7 +10175,7 @@ export class DynBuilder {
       c.localGet(N);
       c.i32GeU();
       c.brIf(1);
-      this.arrAt(c, (x) => x.localGet(A), (x) => x.localGet(I));
+      this.arrOwn(c, (x) => x.localGet(A), (x) => x.localGet(I), "keys");
       c.structGet(this.dynT(), DYN_REF);
       emitFlatCast(c, this.deps.strType());
       c.localTee(K);
@@ -10958,18 +10821,14 @@ export class DynBuilder {
         c.localGet(N);
         c.i32GeU();
         c.brIf(1);
-        this.walkPush(
-          c,
-          MODE,
-          OUT,
-          PAIR,
-          (x) => {
-            x.localGet(I);
-            x.f64ConvertI32U();
-            x.call(this.deps.f64ToStr());
-          },
-          (x) => this.arrAt(x, (y) => y.localGet(A), (y) => y.localGet(I)),
-        );
+        emitArrPresent(this, c, (x) => x.localGet(A), (x) => x.localGet(I)); // a hole is no own key
+        c.ifVoid();
+        this.walkPush(c, MODE, OUT, PAIR, (x) => {
+          x.localGet(I);
+          x.f64ConvertI32U();
+          x.call(this.deps.f64ToStr());
+        }, (x) => this.arrGet(x, (y) => y.localGet(A), (y) => y.localGet(I)));
+        c.end();
         c.localGet(I);
         c.i32Const(1);
         c.i32Add();
@@ -11183,6 +11042,16 @@ export class DynBuilder {
         c.return_();
         c.end();
       }
+      if (!except) {
+        // GH #214 H2: onto an array, member by member through keySet
+        // (index keys write through, past the end leaving holes; any other
+        // key stops by name, S016).
+        this.arm(c, K, [DK.ARR], () => {
+          c.localGet(0);
+          c.localGet(1);
+          c.call(assignArr(this));
+        });
+      }
       c.localGet(K);
       c.i32Const(DK.OBJ);
       c.i32Ne();
@@ -11203,6 +11072,8 @@ export class DynBuilder {
       // every other local.
       const XJ = 2 + B + 7 + (dx !== undefined ? 3 : 0) + (this.accessorsLive ? 2 : 0);
       const XM = XJ + 1;
+      // (accessors live) the member walk's locals, after every other local.
+      const WALK = this.accessorsLive ? ownEnumWalkLocalsAt(XJ + (except ? 2 : 0)) : undefined;
       if (dx !== undefined) {
         dx.isDomex(c, 0, ER);
         c.localSet(DX);
@@ -11227,7 +11098,6 @@ export class DynBuilder {
       }
       this.arm(c, K, [DK.OBJ], () => {
         const objT = this.objT();
-        const entries = this.entriesArrayType();
         const entryT = this.entryT();
         // GH #193: an error's encoding copies as its user view (no marker,
         // no name/message/code entries — Node copies none of them).
@@ -11236,164 +11106,145 @@ export class DynBuilder {
           x.call(this.errUserView());
         });
         c.localSet(1);
-        this.objPayload(c, (x) => x.localGet(1));
-        c.structGet(objT, OBJ_LEN);
-        c.localSet(N);
-        c.i32Const(0);
-        c.localSet(I);
-        c.block();
-        c.loop();
-        c.localGet(I);
-        c.localGet(N);
-        c.i32GeU();
-        c.brIf(1);
-        this.objPayload(c, (x) => x.localGet(1));
-        c.structGet(objT, OBJ_ENTRIES);
-        c.localGet(I);
-        c.arrayGet(entries);
-        c.localSet(E);
-        // (except) the entry's body; an excluded key branches past it.
-        c.block();
-        if (except && this.symLive) {
-          // An own symbol-keyed member: Node's rest copies it after the
-          // string keys; this copy does not model that order — a named
-          // stop rather than a dropped member.
-          c.localGet(E);
-          c.structGet(entryT, ENTRY_KEY);
-          c.call(this.reservedKey());
-          c.ifVoid();
-          this.deps.fence(c, (x) => this.deps.lit(x, "an object rest element over a dynamic value with symbol-keyed members is not supported yet"));
-          c.refNull(dynT);
-          c.return_();
-          c.end();
-        }
-        if (except) {
-          c.i32Const(0);
-          c.localSet(XJ);
+        // GH #214 H2 review: member by member, each read then written
+        // before the next key is looked at (dyn-assign-walk.ts).
+        emitObjMemberWalk(this, c, 1, { n: N, i: I, e: E }, WALK, (x) => x.refNull(dynT), () => {
+          // (except) the entry's body; an excluded key branches past it.
           c.block();
-          c.loop();
-          c.localGet(XJ);
-          c.localGet(XM);
-          c.i32GeU();
-          c.brIf(1);
-          c.localGet(E);
-          c.structGet(entryT, ENTRY_KEY);
-          this.arrAt(c, (x) => this.arrPayload(x, (y) => y.localGet(EX)), (x) => x.localGet(XJ));
-          c.structGet(dynT, DYN_REF);
-          emitFlatCast(c, this.deps.strType());
-          c.call(this.deps.strEq());
-          c.brIf(2);
-          c.localGet(XJ);
-          c.i32Const(1);
-          c.i32Add();
-          c.localSet(XJ);
-          c.br(0);
+          if (except && this.symLive) {
+            // An own symbol-keyed member: Node's rest copies it after the
+            // string keys; this copy does not model that order — a named
+            // stop rather than a dropped member.
+            c.localGet(E);
+            c.structGet(entryT, ENTRY_KEY);
+            c.call(this.reservedKey());
+            c.ifVoid();
+            this.deps.fence(c, (x) => this.deps.lit(x, "an object rest element over a dynamic value with symbol-keyed members is not supported yet"));
+            c.refNull(dynT);
+            c.return_();
+            c.end();
+          }
+          if (except) {
+            c.i32Const(0);
+            c.localSet(XJ);
+            c.block();
+            c.loop();
+            c.localGet(XJ);
+            c.localGet(XM);
+            c.i32GeU();
+            c.brIf(1);
+            c.localGet(E);
+            c.structGet(entryT, ENTRY_KEY);
+            this.arrOwn(c, (x) => this.arrPayload(x, (y) => y.localGet(EX)), (x) => x.localGet(XJ), "keys");
+            c.structGet(dynT, DYN_REF);
+            emitFlatCast(c, this.deps.strType());
+            c.call(this.deps.strEq());
+            c.brIf(2);
+            c.localGet(XJ);
+            c.i32Const(1);
+            c.i32Add();
+            c.localSet(XJ);
+            c.br(0);
+            c.end();
+            c.end();
+          }
+          if (dx !== undefined) {
+            // Only an OBJ source can carry a non-index key; the index-keyed
+            // sources below never spell a getter-only member.
+            c.localGet(DX);
+            c.ifVoid();
+            c.localGet(E);
+            c.structGet(entryT, ENTRY_KEY);
+            c.localSet(KS);
+            dx.refuseKey(c, KS);
+            c.end();
+          }
+          if (this.objModelLive) {
+            // Units U3 + U4: the source's getter answers; the write is the
+            // target's [[Set]] (a setter runs, a read-only or getter-only
+            // property throws, as Object.assign does in Node).
+            c.localGet(E);
+            c.structGet(entryT, ENTRY_VALUE);
+            c.localSet(SV);
+            this.resolveCellInto(c, 1, SV, (x) => x.refNull(dynT));
+            c.localGet(0);
+            c.localGet(E);
+            c.structGet(entryT, ENTRY_KEY);
+            c.localGet(SV);
+            c.call(this.om.set());
+            c.globalGet(this.deps.excKind());
+            c.ifVoid();
+            c.refNull(dynT);
+            c.return_();
+            c.end();
+          } else if (this.accessorsLive) {
+            // Unit A2: a getter on the TARGET is not overwritten (Node's
+            // Object.assign throws over a getter-only member; a literal's
+            // spread would redefine it) — refused by name; a getter on the
+            // SOURCE copies its answer (`this` = the source).
+            c.localGet(O);
+            c.localGet(E);
+            c.structGet(entryT, ENTRY_KEY);
+            c.call(this.objGetRaw());
+            c.localTee(TV);
+            c.refIsNull();
+            c.i32Eqz();
+            c.ifVoid();
+            c.localGet(TV);
+            this.isAccessorCell(c);
+            c.ifVoid();
+            // GH #86 review: Object.assign's Set throws over a getter-only
+            // member in Node too — V8's TypeError, the receiver rendered
+            // "#<Object>" for a plain-prototype target; any other target
+            // (a null or linked prototype, which V8 renders otherwise) stays
+            // the fence.
+            c.localGet(O);
+            c.structGet(objT, OBJ_PROTO);
+            c.i32Const(OBJ_PROTO_PLAIN);
+            c.i32Eq();
+            c.ifVoid();
+            this.deps.throwTypeError(c, (x) => {
+              this.deps.lit(x, "Cannot set property ");
+              x.localGet(E);
+              x.structGet(entryT, ENTRY_KEY);
+              x.call(this.deps.concat());
+              this.deps.lit(x, " of #<Object> which has only a getter");
+              x.call(this.deps.concat());
+            });
+            c.refNull(dynT);
+            c.return_();
+            c.end();
+            this.deps.fence(c, (x) => {
+              this.deps.lit(x, "copying onto the getter-only property '");
+              x.localGet(E);
+              x.structGet(entryT, ENTRY_KEY);
+              x.call(this.deps.concat());
+              this.deps.lit(x, "' of an island object is not supported yet");
+              x.call(this.deps.concat());
+            });
+            c.refNull(dynT);
+            c.return_();
+            c.end();
+            c.end();
+            c.localGet(E);
+            c.structGet(entryT, ENTRY_VALUE);
+            c.localSet(SV);
+            this.resolveCellInto(c, 1, SV, (x) => x.refNull(dynT));
+            c.localGet(O);
+            c.localGet(E);
+            c.structGet(entryT, ENTRY_KEY);
+            c.localGet(SV);
+            c.call(this.objPutW()); // GH #137: through to an error
+          } else {
+            c.localGet(O);
+            c.localGet(E);
+            c.structGet(entryT, ENTRY_KEY);
+            c.localGet(E);
+            c.structGet(entryT, ENTRY_VALUE);
+            c.call(this.objPutW()); // GH #137: through to an error
+          }
           c.end();
-          c.end();
-        }
-        if (dx !== undefined) {
-          // Only an OBJ source can carry a non-index key; the index-keyed
-          // sources below never spell a getter-only member.
-          c.localGet(DX);
-          c.ifVoid();
-          c.localGet(E);
-          c.structGet(entryT, ENTRY_KEY);
-          c.localSet(KS);
-          dx.refuseKey(c, KS);
-          c.end();
-        }
-        if (this.objModelLive) {
-          // Units U3 + U4: the source's getter answers; the write is the
-          // target's [[Set]] (a setter runs, a read-only or getter-only
-          // property throws, as Object.assign does in Node).
-          c.localGet(E);
-          c.structGet(entryT, ENTRY_VALUE);
-          c.localSet(SV);
-          this.resolveCellInto(c, 1, SV, (x) => x.refNull(dynT));
-          c.localGet(0);
-          c.localGet(E);
-          c.structGet(entryT, ENTRY_KEY);
-          c.localGet(SV);
-          c.call(this.om.set());
-          c.globalGet(this.deps.excKind());
-          c.ifVoid();
-          c.refNull(dynT);
-          c.return_();
-          c.end();
-        } else if (this.accessorsLive) {
-          // Unit A2: a getter on the TARGET is not overwritten (Node's
-          // Object.assign throws over a getter-only member; a literal's
-          // spread would redefine it) — refused by name; a getter on the
-          // SOURCE copies its answer (`this` = the source).
-          c.localGet(O);
-          c.localGet(E);
-          c.structGet(entryT, ENTRY_KEY);
-          c.call(this.objGetRaw());
-          c.localTee(TV);
-          c.refIsNull();
-          c.i32Eqz();
-          c.ifVoid();
-          c.localGet(TV);
-          this.isAccessorCell(c);
-          c.ifVoid();
-          // GH #86 review: Object.assign's Set throws over a getter-only
-          // member in Node too — V8's TypeError, the receiver rendered
-          // "#<Object>" for a plain-prototype target; any other target
-          // (a null or linked prototype, which V8 renders otherwise) stays
-          // the fence.
-          c.localGet(O);
-          c.structGet(objT, OBJ_PROTO);
-          c.i32Const(OBJ_PROTO_PLAIN);
-          c.i32Eq();
-          c.ifVoid();
-          this.deps.throwTypeError(c, (x) => {
-            this.deps.lit(x, "Cannot set property ");
-            x.localGet(E);
-            x.structGet(entryT, ENTRY_KEY);
-            x.call(this.deps.concat());
-            this.deps.lit(x, " of #<Object> which has only a getter");
-            x.call(this.deps.concat());
-          });
-          c.refNull(dynT);
-          c.return_();
-          c.end();
-          this.deps.fence(c, (x) => {
-            this.deps.lit(x, "copying onto the getter-only property '");
-            x.localGet(E);
-            x.structGet(entryT, ENTRY_KEY);
-            x.call(this.deps.concat());
-            this.deps.lit(x, "' of an island object is not supported yet");
-            x.call(this.deps.concat());
-          });
-          c.refNull(dynT);
-          c.return_();
-          c.end();
-          c.end();
-          c.localGet(E);
-          c.structGet(entryT, ENTRY_VALUE);
-          c.localSet(SV);
-          this.resolveCellInto(c, 1, SV, (x) => x.refNull(dynT));
-          c.localGet(O);
-          c.localGet(E);
-          c.structGet(entryT, ENTRY_KEY);
-          c.localGet(SV);
-          c.call(this.objPutW()); // GH #137: through to an error
-        } else {
-          c.localGet(O);
-          c.localGet(E);
-          c.structGet(entryT, ENTRY_KEY);
-          c.localGet(E);
-          c.structGet(entryT, ENTRY_VALUE);
-          c.call(this.objPutW()); // GH #137: through to an error
-        }
-        c.end();
-        c.localGet(I);
-        c.i32Const(1);
-        c.i32Add();
-        c.localSet(I);
-        c.br(0);
-        c.end();
-        c.end();
+        });
         c.localGet(0);
       });
       // The index-keyed sources go through their own ENTRIES walk, which
@@ -11416,24 +11267,27 @@ export class DynBuilder {
         c.localGet(N);
         c.i32GeU();
         c.brIf(1);
-        this.arrAt(
+        this.arrOwn(
           c,
           (x) => this.arrPayload(x, (y) => y.localGet(PAIRS)),
           (x) => x.localGet(I),
+          "pair",
         );
         c.localSet(P);
         c.localGet(O);
-        this.arrAt(
+        this.arrOwn(
           c,
           (x) => this.arrPayload(x, (y) => y.localGet(P)),
           (x) => x.i32Const(0),
+          "pair",
         );
         c.structGet(dynT, DYN_REF);
         emitFlatCast(c, this.deps.strType());
-        this.arrAt(
+        this.arrOwn(
           c,
           (x) => this.arrPayload(x, (y) => y.localGet(P)),
           (x) => x.i32Const(1),
+          "pair",
         );
         c.call(this.objPutW()); // GH #137: through to an error
         c.localGet(I);
@@ -11464,6 +11318,7 @@ export class DynBuilder {
               { kind: "ref", nullable: true, typeIndex: this.deps.errT() },
               ...(this.accessorsLive ? [this.dynRef(), this.dynRef()] : []),
               ...(except ? [I32, I32] : []),
+              ...(this.accessorsLive ? ownEnumWalkLocalTypes(this) : []),
             ]
           : [
               I32,
@@ -11475,6 +11330,7 @@ export class DynBuilder {
               this.dynRef(),
               ...(this.accessorsLive ? [this.dynRef(), this.dynRef()] : []),
               ...(except ? [I32, I32] : []),
+              ...(this.accessorsLive ? ownEnumWalkLocalTypes(this) : []),
             ],
         c.bytes(),
       );
@@ -11744,7 +11600,7 @@ export class DynBuilder {
     c.localGet(N);
     c.i32LtU();
     c.ifResult(this.dynRef());
-    this.arrAt(c, (x) => x.localGet(A), (x) => x.localGet(I));
+    this.arrGet(c, (x) => x.localGet(A), (x) => x.localGet(I));
     c.else_();
     c.globalGet(this.undefinedGlobal());
     c.end();
@@ -11995,8 +11851,7 @@ export class DynBuilder {
       const S = 8;
       const CP = 9;
       const AT = 10;
-      const E = 11;
-      const BR = 12;
+      const BR = 11;
       const push = this.deps.arrPush();
       this.emitIterSrc(c, 1);
       c.localGet(1);
@@ -12019,14 +11874,7 @@ export class DynBuilder {
         c.i32GeU();
         c.brIf(1);
         c.localGet(0);
-        this.arrAt(c, (x) => x.localGet(A), (x) => x.localGet(I));
-        c.localTee(E);
-        c.refIsNull();
-        c.ifResult(this.dynRef());
-        c.globalGet(this.undefinedGlobal());
-        c.else_();
-        c.localGet(E);
-        c.end();
+        this.arrGet(c, (x) => x.localGet(A), (x) => x.localGet(I)); // a hole spreads as undefined
         c.call(push);
         c.localGet(I);
         c.i32Const(1);
@@ -12140,7 +11988,7 @@ export class DynBuilder {
       c.unreachable();
       this.mb.setBody(
         idx,
-        [I32, this.arrRef(), I32, I32, this.deps.strRef(), this.deps.strRef(), I32, this.dynRef(), this.deps.bytesRefU8()],
+        [I32, this.arrRef(), I32, I32, this.deps.strRef(), this.deps.strRef(), I32, this.deps.bytesRefU8()],
         c.bytes(),
       );
     });
@@ -12150,13 +11998,13 @@ export class DynBuilder {
    * over the already-flattened source pack (INC-27 U5; C's
    * scr_dyn_assign_all): a nullish TARGET throws ToObject's TypeError
    * before any source is looked at, then each source copies through
-   * `assign` left to right, and the TARGET itself answers (identity).
-   * Any target that is not a plain object — an array, a scalar, bytes, a
-   * function — refuses by name: `assign` would leave an array untouched
-   * and answer a scalar unwrapped where Node copies onto the array and
-   * wraps the scalar (board #193 keeps that answer for the two-argument
-   * form). The libCall is may-throw, so the refusal is a catchable Error
-   * at its site. Null with the error in the cell. */
+   * `assign` left to right, and the TARGET itself answers (identity). A
+   * plain object or an array (GH #214 H2 review: `assign`'s ARR arm,
+   * nullish sources skipped) is a target; any other — a scalar, bytes, a
+   * function — refuses by name: `assign` would answer a scalar unwrapped
+   * where Node wraps it (board #193 keeps that answer for the
+   * two-argument form). The libCall is may-throw, so the refusal is a
+   * catchable Error at its site. Null with the error in the cell. */
   assignAll(): number {
     return this.cached("assignAll", [this.dynRef(), this.dynRef()], [this.dynRef()], (idx) => {
       const dynT = this.dynT();
@@ -12182,9 +12030,13 @@ export class DynBuilder {
       c.localGet(K);
       c.i32Const(DK.OBJ);
       c.i32Ne();
+      c.localGet(K);
+      c.i32Const(DK.ARR);
+      c.i32Ne();
+      c.i32And();
       c.ifVoid();
       this.deps.fence(c, (x) =>
-        this.deps.lit(x, "Object.assign onto a non-plain-object target is not supported yet"));
+        this.deps.lit(x, "Object.assign onto a target that is neither a plain object nor an array is not supported yet"));
       c.refNull(dynT);
       c.return_();
       c.end();
@@ -12201,7 +12053,7 @@ export class DynBuilder {
       c.i32GeU();
       c.brIf(1);
       c.localGet(0);
-      this.arrAt(c, (x) => x.localGet(A), (x) => x.localGet(I));
+      this.arrOwn(c, (x) => x.localGet(A), (x) => x.localGet(I), "arg");
       c.call(this.assign());
       c.refIsNull();
       c.ifVoid();
@@ -12736,7 +12588,7 @@ export class DynBuilder {
           c.localGet(KN);
           c.i32GeU();
           c.brIf(1);
-          this.arrAt(c, (x) => x.localGet(KA), (x) => x.localGet(KI));
+          this.arrOwn(c, (x) => x.localGet(KA), (x) => x.localGet(KI), "keys");
           c.structGet(this.dynT(), DYN_REF);
           emitFlatCast(c, this.deps.strType());
           c.localSet(KK);
@@ -13376,15 +13228,15 @@ export class DynBuilder {
       c.localGet(N);
       c.i32GeU();
       c.brIf(1);
-      this.arrAt(c, (x) => x.localGet(DVEC), (x) => x.localGet(I));
+      this.arrOwn(c, (x) => x.localGet(DVEC), (x) => x.localGet(I), "pair");
       c.localSet(PAIR);
       this.arrPayload(c, (x) => x.localGet(PAIR));
       c.localSet(PP);
-      this.arrAt(c, (x) => x.localGet(PP), (x) => x.i32Const(0));
+      this.arrOwn(c, (x) => x.localGet(PP), (x) => x.i32Const(0), "pair");
       c.structGet(dynT, DYN_REF);
       emitFlatCast(c, this.deps.strType());
       c.localSet(KEY);
-      this.arrAt(c, (x) => x.localGet(PP), (x) => x.i32Const(1));
+      this.arrOwn(c, (x) => x.localGet(PP), (x) => x.i32Const(1), "pair");
       c.localTee(DV);
       c.structGet(dynT, DYN_KIND);
       c.localSet(DVK);
@@ -13612,100 +13464,6 @@ export class DynBuilder {
     "copyWithin", "keys", "values", "entries", "toSpliced", "toLocaleString",
   ]);
 
-  /** How deep `flat`'s FlattenIntoArray recursion goes before it throws
-   * the RangeError V8's own stack overflow throws there (SEMANTICS.md
-   * S043's unit-P amendment). Node v24.18.1 overflows between 8000 and
-   * 9000 levels, depending on the stack already in use; this tier stops
-   * at a fixed depth the wasm stack always has room for. */
-  static readonly FLAT_MAX_NEST = 1000;
-
-  /** %w.dyn.flatInto(out, src, depth, nest) — ECMA-262's
-   * FlattenIntoArray over a dyn vector: every element of `src` in order
-   * onto `out`, an element that is itself an ARR flattened one level
-   * deeper while `depth` (already ToIntegerOrInfinity'd, >= 0, possibly
-   * +Infinity) is above 0. A null slot is a hole (HasProperty false) and
-   * is skipped; the source length is read once and an index the array
-   * has since shrunk past is skipped (the live vector is re-read each
-   * step, as JS reads the live array). Past FLAT_MAX_NEST nested levels —
-   * a cyclic array under `flat(Infinity)` among them — it leaves V8's
-   * own "Maximum call stack size exceeded" RangeError in the cell; the
-   * caller checks. Only DK.ARR flattens (IsArray): typed arrays, strings,
-   * objects with a length push whole, as in JS. */
-  flatInto(): number {
-    return this.cached("flatInto", [this.arrRef(), this.arrRef(), F64, I32], [], (idx) => {
-      const dynT = this.dynT();
-      const c = new Code();
-      const OUT = 0, SRC = 1, DEPTH = 2, NEST = 3;
-      const N = 4, I = 5, E = 6;
-      this.arrLen(c, (x) => x.localGet(SRC));
-      c.localSet(N);
-      c.i32Const(0);
-      c.localSet(I);
-      c.block();
-      c.loop();
-      c.localGet(I);
-      c.localGet(N);
-      c.i32GeU();
-      c.brIf(1);
-      // Shrunk past: HasProperty is false from here on.
-      c.localGet(I);
-      this.arrLen(c, (x) => x.localGet(SRC));
-      c.i32GeU();
-      c.brIf(1);
-      this.arrAt(c, (x) => x.localGet(SRC), (x) => x.localGet(I));
-      c.localTee(E);
-      c.refIsNull();
-      c.i32Eqz();
-      c.ifVoid();
-      c.localGet(DEPTH);
-      c.f64Const(0);
-      c.f64Gt();
-      c.ifResult(I32);
-      c.localGet(E);
-      c.structGet(dynT, DYN_KIND);
-      c.i32Const(DK.ARR);
-      c.i32Eq();
-      c.else_();
-      c.i32Const(0);
-      c.end();
-      c.ifVoid();
-      c.localGet(NEST);
-      c.i32Const(DynBuilder.FLAT_MAX_NEST);
-      c.i32GeU();
-      c.ifVoid();
-      this.deps.throwError(c, "%RangeError", "RangeError", (x) => this.deps.lit(x, "Maximum call stack size exceeded"));
-      c.return_();
-      c.end();
-      c.localGet(OUT);
-      this.arrPayload(c, (x) => x.localGet(E));
-      c.localGet(DEPTH);
-      c.f64Const(1);
-      c.f64Sub();
-      c.localGet(NEST);
-      c.i32Const(1);
-      c.i32Add();
-      c.call(idx);
-      c.globalGet(this.deps.excKind());
-      c.ifVoid();
-      c.return_();
-      c.end();
-      c.else_();
-      c.localGet(OUT);
-      c.localGet(E);
-      c.call(this.arrPush());
-      c.end();
-      c.end();
-      c.localGet(I);
-      c.i32Const(1);
-      c.i32Add();
-      c.localSet(I);
-      c.br(0);
-      c.end();
-      c.end();
-      this.mb.setBody(idx, [I32, I32, this.dynRef()], c.bytes());
-    });
-  }
-
   /** String.prototype's legacy HTML methods (Annex B): a STR receiver
    * takes the loud named fence, never the is-not-a-function tail. Every
    * other kind (an OBJ owning the member — picocolors' `pc.bold`) takes
@@ -13827,7 +13585,7 @@ export class DynBuilder {
       c.ifResult(this.dynRef());
       c.globalGet(this.undefinedGlobal());
       c.else_();
-      this.arrAt(c, (x) => x.localGet(0), (x) => x.i32Const(0));
+      this.arrOwn(c, (x) => x.localGet(0), (x) => x.i32Const(0), "arg");
       c.end();
       c.localTee(CB);
       c.structGet(this.dynT(), DYN_KIND);
@@ -13932,7 +13690,7 @@ export class DynBuilder {
         c.localGet(2);
         c.return_();
         c.end();
-        this.arrAt(c, (x) => x.localGet(0), (x) => x.localGet(1));
+        this.arrOwn(c, (x) => x.localGet(0), (x) => x.localGet(1), "arg");
         c.localSet(A);
         c.localGet(A);
         c.structGet(this.dynT(), DYN_KIND);
@@ -14118,144 +13876,6 @@ export class DynBuilder {
     );
   }
 
-  /** %w.dyn.sortCmp(cmp, x, y) → f64: one comparison of `Array.prototype.sort`
-   * over elements the sort's pre-processing already rid of undefined. With a
-   * comparator its answer is ToNumber's (NaN reads as 0 in the sort; a throw leaves
-   * the exception pending, which the sort tests). A null `cmp` takes
-   * SortCompareDefault: two numbers through their spellings, anything else as the
-   * ToString images ordered by UTF-16 code unit. */
-  sortCmp(): number {
-    return this.cached("sortCmp", [this.dynRef(), this.dynRef(), this.dynRef()], [F64], (idx) => {
-      const dynT = this.dynT();
-      const c = new Code();
-      const V = 3;
-      const R = 4;
-      const FX = 5;
-      const FY = 6;
-      const XI = 7;
-      const YI = 8;
-      const SX = 9;
-      const SY = 10;
-      c.localGet(0);
-      c.refIsNull();
-      c.i32Eqz();
-      c.ifVoid();
-      this.pushNewArr(c);
-      c.localSet(V);
-      c.localGet(V);
-      c.localGet(1);
-      c.call(this.arrPush());
-      c.localGet(V);
-      c.localGet(2);
-      c.call(this.arrPush());
-      c.localGet(0);
-      c.localGet(V);
-      this.deps.lit(c, "comparefn");
-      c.call(this.callFn());
-      c.localTee(R);
-      c.refIsNull();
-      c.ifVoid();
-      c.f64Const(0);
-      c.return_();
-      c.end();
-      c.localGet(R);
-      c.call(this.deps.jsToNumber());
-      c.return_();
-      c.end();
-      const isNum = (l: number): void => {
-        c.localGet(l);
-        c.structGet(dynT, DYN_KIND);
-        c.i32Const(DK.NUM);
-        c.i32Eq();
-      };
-      isNum(1);
-      isNum(2);
-      c.i32And();
-      c.ifVoid();
-      c.localGet(1);
-      c.structGet(dynT, DYN_NUM);
-      c.localSet(FX);
-      c.localGet(2);
-      c.structGet(dynT, DYN_NUM);
-      c.localSet(FY);
-      emitNumberCompareDefault(c, FX, FY, XI, YI, this.deps.arraySort().smiCompare(), () => this.deps.f64ToStr(), () => this.deps.strCmpU16());
-      c.return_();
-      c.end();
-      // GH #134: each element's own conversion (x first, as V8's
-      // SortCompareDefault); a member's throw answers 0 with the
-      // exception pending, which the sort tests.
-      c.localGet(1);
-      c.call(this.toStrUser());
-      c.localTee(SX);
-      c.refIsNull();
-      c.ifVoid();
-      c.f64Const(0);
-      c.return_();
-      c.end();
-      c.localGet(2);
-      c.call(this.toStrUser());
-      c.localTee(SY);
-      c.refIsNull();
-      c.ifVoid();
-      c.f64Const(0);
-      c.return_();
-      c.end();
-      c.localGet(SX);
-      c.localGet(SY);
-      c.call(this.deps.strCmpU16());
-      c.f64ConvertI32S();
-      this.mb.setBody(idx, [this.arrRef(), this.dynRef(), F64, F64, I32, I32, this.deps.strRef(), this.deps.strRef()], c.bytes());
-    });
-  }
-
-  /** %w.dyn.sortClass(d) → 0 an element, 1 undefined, 2 a hole (a null slot). */
-  private sortClass(): number {
-    return this.cached("sortClass", [this.dynRef()], [I32], (idx) => {
-      const c = new Code();
-      c.localGet(0);
-      c.refIsNull();
-      c.ifResult(I32);
-      c.i32Const(2);
-      c.else_();
-      c.localGet(0);
-      c.structGet(this.dynT(), DYN_KIND);
-      c.i32Const(DK.UNDEF);
-      c.i32Eq();
-      c.end();
-      this.mb.setBody(idx, [], c.bytes());
-    });
-  }
-
-  private sortInstance(): SortInstance {
-    const v = this.deps.arrVec();
-    return {
-      key: "dyn",
-      elem: this.dynRef(),
-      arrayType: v.bufType,
-      packed: false,
-      ctx: this.dynRef(),
-      compare: this.sortCmp(),
-      classify: this.sortClass(),
-    };
-  }
-
-  /** %w.sort.dyn.vecSort(vec, cmp) → i32 ok: V8's TimSort over the dyn vector
-   * (sort.ts). Answers 0 with the exception pending when a comparator threw. */
-  sortArr(): number {
-    return this.deps.arraySort().vecSort(
-      this.sortInstance(),
-      this.deps.arrVec(),
-      (c) => c.globalGet(this.undefinedGlobal()),
-      (c) => c.refNull(this.dynT()),
-    );
-  }
-
-  /** %w.sort.dyn.vecToSorted(vec, cmp) → the sorted copy, null when a comparator
-   * threw. */
-  toSortedArr(): number {
-    return this.deps.arraySort().vecToSorted(this.sortInstance(), this.deps.arrVec(), (c) => c.globalGet(this.undefinedGlobal()));
-  }
-
   /** %w.dyn.nullishRecv:&lt;method&gt;(recv) — the TypeError a NULLISH
    * receiver earns, with the member name folded in at COMPILE time (the
    * helper is per-name, like `invoke` below). Throws and returns; the
@@ -14339,7 +13959,7 @@ export class DynBuilder {
           c.localGet(ARGC);
           c.i32LtU();
           c.ifResult(this.dynRef());
-          this.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(i));
+          this.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(i), "arg");
           c.else_();
           c.globalGet(this.undefinedGlobal());
           c.end();
@@ -14414,7 +14034,7 @@ export class DynBuilder {
             });
             c.return_();
             c.end();
-            this.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(0));
+            this.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(0), "arg");
             c.localSet(E);
             c.localGet(E);
             c.structGet(dynT, DYN_KIND);
@@ -15004,12 +14624,13 @@ export class DynBuilder {
               c.refNull(dynT);
               c.return_();
               c.end();
-              // The array's own payload IS the argument vector — no copy,
-              // exactly C's `list->v.arr.items, list->v.arr.len`.
+              // CreateListFromArrayLike: a COPY of the values, a hole as
+              // undefined (GH #214 H1, design §2 rule 3; dyn-array.ts arrValues).
               argAt(0);
               c.call(this.thisPush());
               c.localGet(0);
               this.arrPayload(c, (x) => x.localGet(M));
+              c.call(arrValues(this));
               c.localGet(2);
               c.call(this.callFn());
               c.localSet(R);
@@ -15028,7 +14649,7 @@ export class DynBuilder {
               () => c.localGet(ARGC),
               () => {
                 c.localGet(OUT);
-                this.arrAt(c, (x) => x.localGet(1), (x) => x.localGet(I));
+                this.arrOwn(c, (x) => x.localGet(1), (x) => x.localGet(I), "arg");
                 c.call(this.arrPush());
               },
             );
@@ -15053,1320 +14674,13 @@ export class DynBuilder {
         }
 
         if (DynBuilder.ARR_METHODS.has(method)) {
-          this.arm(c, K, [DK.ARR], () => {
-            loadArr();
-            /** `A[i]` for a loop cursor — the vector struct is re-read
-             * every step, so a `push` from inside a callback that
-             * REPLACED the buffer is picked up (JS iterates the live
-             * array, and so does this). */
-            const elemAt = (cursor: number): void => {
-              this.arrAt(c, (x) => x.localGet(A), (x) => x.localGet(cursor));
-            };
-            /** The live length, C's `recv->v.arr.len` read fresh. */
-            const liveLen = (): void => {
-              this.arrLen(c, (x) => x.localGet(A));
-            };
-            switch (method) {
-              case "push": {
-                c.i32Const(0);
-                c.localSet(I);
-                forLoop(
-                  () => c.localGet(ARGC),
-                  () => {
-                    c.localGet(A);
-                    this.arrAt(c, (x) => x.localGet(1), (x) => x.localGet(I));
-                    c.call(this.arrPush());
-                  },
-                );
-                this.boxNum(c, (x) => {
-                  this.arrLen(x, (y) => y.localGet(A));
-                  x.f64ConvertI32U();
-                });
-                return;
-              }
-              case "pop":
-              case "shift": {
-                c.localGet(N);
-                c.i32Eqz();
-                c.ifVoid();
-                c.globalGet(this.undefinedGlobal());
-                c.return_();
-                c.end();
-                if (method === "pop") {
-                  c.localGet(N);
-                  c.i32Const(1);
-                  c.i32Sub();
-                  c.localSet(I);
-                  elemAt(I);
-                  c.localSet(E);
-                } else {
-                  c.i32Const(0);
-                  c.localSet(I);
-                  elemAt(I);
-                  c.localSet(E);
-                  // The close-up. `array.copy` would say the same thing
-                  // in one instruction, but only over the raw buffers,
-                  // and the loop keeps every access going through the
-                  // one accessor pair the rest of this file uses.
-                  forLoop(
-                    () => {
-                      c.localGet(N);
-                      c.i32Const(1);
-                      c.i32Sub();
-                    },
-                    () => {
-                      this.arrSet(
-                        c,
-                        (x) => x.localGet(A),
-                        (x) => x.localGet(I),
-                        (x) => {
-                          x.localGet(I);
-                          x.i32Const(1);
-                          x.i32Add();
-                          x.localSet(J);
-                          this.arrAt(x, (y) => y.localGet(A), (y) => y.localGet(J));
-                        },
-                      );
-                    },
-                  );
-                }
-                c.localGet(A);
-                c.localGet(N);
-                c.i32Const(1);
-                c.i32Sub();
-                c.structSet(vecT, VEC_LEN);
-                c.localGet(E);
-                return;
-              }
-              case "unshift": {
-                // Grow first (the push path reallocates and takes the
-                // capacity question with it), then rotate the old block
-                // up and drop the new arguments into the front. The
-                // rotation runs BACKWARD so it never reads a slot it has
-                // already overwritten.
-                c.i32Const(0);
-                c.localSet(I);
-                forLoop(
-                  () => c.localGet(ARGC),
-                  () => {
-                    c.localGet(A);
-                    this.arrAt(c, (x) => x.localGet(1), (x) => x.localGet(I));
-                    c.call(this.arrPush());
-                  },
-                );
-                c.localGet(N);
-                c.localSet(I);
-                c.block();
-                c.loop();
-                c.localGet(I);
-                c.i32Eqz();
-                c.brIf(1);
-                c.localGet(I);
-                c.i32Const(1);
-                c.i32Sub();
-                c.localSet(I);
-                c.localGet(I);
-                c.localGet(ARGC);
-                c.i32Add();
-                c.localSet(J);
-                this.arrSet(
-                  c,
-                  (x) => x.localGet(A),
-                  (x) => x.localGet(J),
-                  (x) => this.arrAt(x, (y) => y.localGet(A), (y) => y.localGet(I)),
-                );
-                c.br(0);
-                c.end();
-                c.end();
-                c.i32Const(0);
-                c.localSet(I);
-                forLoop(
-                  () => c.localGet(ARGC),
-                  () => {
-                    this.arrSet(
-                      c,
-                      (x) => x.localGet(A),
-                      (x) => x.localGet(I),
-                      (x) => this.arrAt(x, (y) => y.localGet(1), (y) => y.localGet(I)),
-                    );
-                  },
-                );
-                this.boxNum(c, (x) => {
-                  this.arrLen(x, (y) => y.localGet(A));
-                  x.f64ConvertI32U();
-                });
-                return;
-              }
-              case "slice": {
-                c.localGet(1);
-                c.i32Const(0);
-                c.f64Const(0);
-                c.f64Const(0);
-                c.f64Const(0);
-                c.localGet(2);
-                c.call(this.idxArg());
-                c.localSet(F0);
-                bailIfPending();
-                // The END defaults to `len` and spells its undefined
-                // case AS that default ("if end is undefined, let
-                // relativeEnd be len"), so absent and undefined answer
-                // the same thing here.
-                c.localGet(1);
-                c.i32Const(1);
-                c.localGet(N);
-                c.f64ConvertI32U();
-                c.localGet(N);
-                c.f64ConvertI32U();
-                c.f64Const(0);
-                c.localGet(2);
-                c.call(this.idxArg());
-                c.localSet(F1);
-                bailIfPending();
-                c.localGet(F0);
-                c.localGet(N);
-                c.call(this.relIdx());
-                c.localSet(I);
-                c.localGet(F1);
-                c.localGet(N);
-                c.call(this.relIdx());
-                c.localSet(J);
-                this.pushNewArr(c);
-                c.localSet(OUT);
-                forLoop(
-                  () => c.localGet(J),
-                  () => {
-                    c.localGet(OUT);
-                    elemAt(I);
-                    c.call(this.arrPush());
-                  },
-                );
-                this.boxArr(c, (x) => x.localGet(OUT));
-                return;
-              }
-              case "flat": {
-                // Array.prototype.flat(depth): depthNum is 1 when depth is
-                // undefined (absent or passed), else ToIntegerOrInfinity
-                // (ToNumber, NaN to 0, truncate; ±Infinity kept), and a
-                // negative depth flattens nothing (FlattenIntoArray only
-                // descends while depth > 0). A fresh array, always.
-                // An object depth would need ToPrimitive (valueOf/toString),
-                // which %w.jsToNumber does not run: a loud fence, idxArg's
-                // own text shape, never a silent NaN-to-0.
-                argAt(0);
-                c.localTee(M);
-                c.structGet(dynT, DYN_KIND);
-                c.localSet(B);
-                c.localGet(B);
-                c.i32Const(DK.NUM);
-                c.i32Ne();
-                c.localGet(B);
-                c.i32Const(DK.STR);
-                c.i32Ne();
-                c.i32And();
-                c.localGet(B);
-                c.i32Const(DK.BOOL);
-                c.i32Ne();
-                c.i32And();
-                c.localGet(B);
-                c.i32Const(DK.NULL);
-                c.i32Ne();
-                c.i32And();
-                c.localGet(B);
-                c.i32Const(DK.UNDEF);
-                c.i32Ne();
-                c.i32And();
-                c.ifVoid();
-                c.localGet(2);
-                this.deps.lit(c, ": non-primitive depth arguments on a dynamic receiver are not supported yet");
-                c.call(concat);
-                c.localSet(MSG);
-                this.deps.fence(c, (x) => x.localGet(MSG));
-                c.refNull(dynT);
-                c.return_();
-                c.end();
-                c.localGet(M);
-                c.structGet(dynT, DYN_KIND);
-                c.i32Const(DK.UNDEF);
-                c.i32Eq();
-                c.ifResult(F64);
-                c.f64Const(1);
-                c.else_();
-                c.localGet(M);
-                c.call(this.deps.jsToNumber());
-                c.localSet(F0);
-                c.localGet(F0);
-                c.localGet(F0);
-                c.f64Ne();
-                c.ifResult(F64);
-                c.f64Const(0);
-                c.else_();
-                c.localGet(F0);
-                c.f64Trunc();
-                c.end();
-                c.end();
-                c.localSet(F0);
-                bailIfPending();
-                this.pushNewArr(c);
-                c.localSet(OUT);
-                c.localGet(OUT);
-                c.localGet(A);
-                c.localGet(F0);
-                c.i32Const(0);
-                c.call(this.flatInto());
-                bailIfPending();
-                this.boxArr(c, (x) => x.localGet(OUT));
-                return;
-              }
-              case "at": {
-                c.localGet(1);
-                c.i32Const(0);
-                c.f64Const(0);
-                c.f64Const(0);
-                c.f64Const(0);
-                c.localGet(2);
-                c.call(this.idxArg());
-                c.localSet(F0);
-                bailIfPending();
-                c.localGet(F0);
-                c.f64Const(0);
-                c.f64Lt();
-                c.ifVoid();
-                c.localGet(N);
-                c.f64ConvertI32U();
-                c.localGet(F0);
-                c.f64Add();
-                c.localSet(F0);
-                c.end();
-                c.localGet(F0);
-                c.f64Const(0);
-                c.f64Lt();
-                c.localGet(F0);
-                c.localGet(N);
-                c.f64ConvertI32U();
-                c.f64Ge();
-                c.i32Or();
-                c.ifVoid();
-                c.globalGet(this.undefinedGlobal());
-                c.return_();
-                c.end();
-                c.localGet(F0);
-                c.i32TruncF64S();
-                c.localSet(I);
-                elemAt(I);
-                return;
-              }
-              case "indexOf":
-              case "lastIndexOf":
-              case "includes": {
-                argAt(0);
-                c.localSet(CB);
-                // Argument 1 is the fromIndex, and ARRAY's rule for it is
-                // the RELATIVE one: a negative counts from the end,
-                // ToIntegerOrInfinity sends NaN to 0. (The String arms
-                // below clamp instead — see `strLastIdx`.) The C runtime
-                // ignores this argument on both receivers, which is a
-                // gap rather than a stance and is tracked as one — the
-                // lanes therefore differ here, S023's closing note.
-                // `indexOf` and
-                // `includes` scan up from it, so `relIdx` says the whole
-                // thing: its clamp at `len` leaves the loop with nothing
-                // to do, which is the spec's `n >= len` answer.
-                //
-                // `lastIndexOf` needs its own normalization rather than
-                // `relIdx`, because it defaults to the LAST index and its
-                // negative does not clamp at zero: a start that lands
-                // below zero scans nothing at all, where `relIdx` would
-                // helpfully move it to 0 and find a match JS does not
-                // ([1,2,3].lastIndexOf(1, -5) is -1, not 0).
-                if (method === "lastIndexOf") {
-                  // The ONE index argument whose spec branches on
-                  // PRESENCE rather than on the value: absent takes
-                  // len - 1, but an explicit `undefined` is present and
-                  // ToIntegerOrInfinity's it to 0, which searches index
-                  // 0 alone. Hence the two different defaults — see
-                  // `idxArg`.
-                  c.localGet(1);
-                  c.i32Const(1);
-                  c.localGet(N);
-                  c.f64ConvertI32U();
-                  c.f64Const(1);
-                  c.f64Sub();
-                  c.f64Const(0);
-                  c.f64Const(0);
-                  c.localGet(2);
-                  c.call(this.idxArg());
-                  c.localSet(F0);
-                  bailIfPending();
-                  c.localGet(F0);
-                  c.f64Const(0);
-                  c.f64Lt();
-                  c.ifVoid();
-                  c.localGet(N);
-                  c.f64ConvertI32U();
-                  c.localGet(F0);
-                  c.f64Add();
-                  c.localSet(F0);
-                  c.end();
-                  // I is the countdown's EXCLUSIVE top, so the scan runs
-                  // over min(start, len - 1) down to 0 — or over nothing,
-                  // for a start still negative after the shift.
-                  c.localGet(F0);
-                  c.f64Const(0);
-                  c.f64Lt();
-                  c.ifResult(I32);
-                  c.i32Const(0);
-                  c.else_();
-                  c.localGet(F0);
-                  c.localGet(N);
-                  c.f64ConvertI32U();
-                  c.f64Const(1);
-                  c.f64Sub();
-                  c.f64Gt();
-                  c.ifResult(I32);
-                  c.localGet(N);
-                  c.else_();
-                  c.localGet(F0);
-                  c.i32TruncF64S();
-                  c.i32Const(1);
-                  c.i32Add();
-                  c.end();
-                  c.end();
-                  c.localSet(I);
-                  c.block();
-                  c.loop();
-                  c.localGet(I);
-                  c.i32Eqz();
-                  c.brIf(1);
-                  c.localGet(I);
-                  c.i32Const(1);
-                  c.i32Sub();
-                  c.localSet(I);
-                  elemAt(I);
-                  c.localGet(CB);
-                  c.call(this.strictEq());
-                  c.ifVoid();
-                  this.boxNum(c, (x) => {
-                    x.localGet(I);
-                    x.f64ConvertI32U();
-                  });
-                  c.return_();
-                  c.end();
-                  c.br(0);
-                  c.end();
-                  c.end();
-                  this.boxNum(c, (x) => x.f64Const(-1));
-                  return;
-                }
-                c.localGet(1);
-                c.i32Const(1);
-                c.f64Const(0);
-                c.f64Const(0);
-                c.f64Const(0);
-                c.localGet(2);
-                c.call(this.idxArg());
-                c.localSet(F0);
-                bailIfPending();
-                c.localGet(F0);
-                c.localGet(N);
-                c.call(this.relIdx());
-                c.localSet(I);
-                forLoop(
-                  () => c.localGet(N),
-                  () => {
-                    elemAt(I);
-                    c.localGet(CB);
-                    // `includes` matches NaN where the other two do not:
-                    // SameValueZero against strict equality, JS's own
-                    // split (`svZero`).
-                    c.call(method === "includes" ? this.svZero() : this.strictEq());
-                    c.ifVoid();
-                    if (method === "includes") this.boxBool(c, (x) => x.i32Const(1));
-                    else {
-                      this.boxNum(c, (x) => {
-                        x.localGet(I);
-                        x.f64ConvertI32U();
-                      });
-                    }
-                    c.return_();
-                    c.end();
-                  },
-                );
-                if (method === "includes") this.boxBool(c, (x) => x.i32Const(0));
-                else this.boxNum(c, (x) => x.f64Const(-1));
-                return;
-              }
-              case "toString":
-              case "join": {
-                // Array.prototype.toString is join() with no separator
-                // argument (unit H — the island array's own toString).
-                if (method === "toString") {
-                  c.i32Const(0);
-                  c.localSet(ARGC);
-                }
-                // The separator: an explicit non-undefined argument's
-                // TEXT, "," otherwise. Nested rather than `i32.and` —
-                // the kind read below indexes the vector.
-                this.deps.lit(c, ",");
-                c.localSet(S);
-                c.localGet(ARGC);
-                c.ifVoid();
-                this.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(0));
-                c.localTee(M);
-                c.structGet(dynT, DYN_KIND);
-                c.i32Const(DK.UNDEF);
-                c.i32Ne();
-                c.ifVoid();
-                c.localGet(M);
-                c.call(this.toStrUser());
-                c.localSet(S);
-                bailIfPending();
-                c.end();
-                c.end();
-                this.deps.lit(c, "");
-                c.localSet(MSG);
-                // V8's join-stack cycle guard (GH #134 review): a join of
-                // an array already being joined answers "".
-                c.localGet(0);
-                c.call(this.joinEnter());
-                c.i32Eqz();
-                c.ifVoid();
-                this.boxStr(c, (x) => x.localGet(MSG));
-                c.return_();
-                c.end();
-                c.i32Const(0);
-                c.localSet(I);
-                forLoop(
-                  () => c.localGet(N),
-                  () => {
-                    c.localGet(I);
-                    c.ifVoid();
-                    c.localGet(MSG);
-                    c.localGet(S);
-                    c.call(concat);
-                    c.localSet(MSG);
-                    c.end();
-                    // A null or undefined ELEMENT contributes nothing —
-                    // Array.prototype.join's own rule, and toStr's array
-                    // arm says the same thing one level down.
-                    elemAt(I);
-                    c.localTee(E);
-                    c.structGet(dynT, DYN_KIND);
-                    c.localSet(B);
-                    c.localGet(B);
-                    c.i32Const(DK.UNDEF);
-                    c.i32Eq();
-                    c.localGet(B);
-                    c.i32Const(DK.NULL);
-                    c.i32Eq();
-                    c.i32Or();
-                    c.i32Eqz();
-                    c.ifVoid();
-                    // GH #134: the element's own conversion (a toString /
-                    // valueOf member is called; its throw propagates).
-                    c.localGet(E);
-                    c.call(this.toStrUser());
-                    c.localSet(R2S);
-                    c.globalGet(this.deps.excKind());
-                    c.ifVoid();
-                    c.call(this.joinLeave());
-                    c.refNull(dynT);
-                    c.return_();
-                    c.end();
-                    c.localGet(MSG);
-                    c.localGet(R2S);
-                    c.call(concat);
-                    c.localSet(MSG);
-                    c.end();
-                  },
-                );
-                c.call(this.joinLeave());
-                this.boxStr(c, (x) => x.localGet(MSG));
-                return;
-              }
-              case "concat": {
-                this.pushNewArr(c);
-                c.localSet(OUT);
-                c.i32Const(0);
-                c.localSet(I);
-                forLoop(
-                  () => c.localGet(N),
-                  () => {
-                    c.localGet(OUT);
-                    elemAt(I);
-                    c.call(this.arrPush());
-                  },
-                );
-                c.i32Const(0);
-                c.localSet(I);
-                forLoop(
-                  () => c.localGet(ARGC),
-                  () => {
-                    this.arrAt(c, (x) => x.localGet(1), (x) => x.localGet(I));
-                    c.localTee(E);
-                    c.structGet(dynT, DYN_KIND);
-                    c.i32Const(DK.ARR);
-                    c.i32Eq();
-                    c.ifVoid();
-                    // An ARRAY argument spills its elements — one level,
-                    // JS's own concat depth.
-                    this.arrPayload(c, (x) => x.localGet(E));
-                    c.localSet(A2);
-                    c.i32Const(0);
-                    c.localSet(J);
-                    c.block();
-                    c.loop();
-                    c.localGet(J);
-                    this.arrLen(c, (x) => x.localGet(A2));
-                    c.i32GeU();
-                    c.brIf(1);
-                    c.localGet(OUT);
-                    this.arrAt(c, (x) => x.localGet(A2), (x) => x.localGet(J));
-                    c.call(this.arrPush());
-                    c.localGet(J);
-                    c.i32Const(1);
-                    c.i32Add();
-                    c.localSet(J);
-                    c.br(0);
-                    c.end();
-                    c.end();
-                    c.else_();
-                    c.localGet(OUT);
-                    c.localGet(E);
-                    c.call(this.arrPush());
-                    c.end();
-                  },
-                );
-                this.boxArr(c, (x) => x.localGet(OUT));
-                return;
-              }
-              case "reverse": {
-                c.i32Const(0);
-                c.localSet(I);
-                forLoop(
-                  () => {
-                    c.localGet(N);
-                    c.i32Const(1);
-                    c.i32ShrU();
-                  },
-                  () => {
-                    c.localGet(N);
-                    c.i32Const(1);
-                    c.i32Sub();
-                    c.localGet(I);
-                    c.i32Sub();
-                    c.localSet(J);
-                    elemAt(I);
-                    c.localSet(E);
-                    this.arrSet(
-                      c,
-                      (x) => x.localGet(A),
-                      (x) => x.localGet(I),
-                      (x) => this.arrAt(x, (y) => y.localGet(A), (y) => y.localGet(J)),
-                    );
-                    this.arrSet(
-                      c,
-                      (x) => x.localGet(A),
-                      (x) => x.localGet(J),
-                      (x) => x.localGet(E),
-                    );
-                  },
-                );
-                // Reverse answers the RECEIVER, by identity.
-                c.localGet(0);
-                return;
-              }
-              case "sort": {
-                argAt(0);
-                c.localTee(CB);
-                c.structGet(dynT, DYN_KIND);
-                c.localSet(B);
-                c.localGet(B);
-                c.i32Const(DK.UNDEF);
-                c.i32Ne();
-                c.localGet(B);
-                c.i32Const(DK.FUNC);
-                c.i32Ne();
-                c.i32And();
-                c.ifVoid();
-                // V8 folds the whole received VALUE in here — unlike the
-                // callback gate above, which names its type. The image is
-                // NOT `String(v)`: building a message must not run user
-                // code, so an object renders "#<Object>" and an array
-                // "[object Array]" (`v8Str`, measured against Node).
-                this.deps.lit(c, "The comparison function must be either a function or undefined: ");
-                c.localGet(CB);
-                c.call(this.v8Str());
-                c.call(concat);
-                c.localSet(MSG);
-                this.deps.throwTypeError(c, (x) => x.localGet(MSG));
-                c.refNull(dynT);
-                c.return_();
-                c.end();
-                c.localGet(N);
-                c.i32Const(1);
-                c.i32GtU();
-                c.ifVoid();
-                c.localGet(A);
-                c.localGet(B);
-                c.i32Const(DK.FUNC);
-                c.i32Eq();
-                c.ifResult(this.dynRef());
-                c.localGet(CB);
-                c.else_();
-                c.refNull(dynT);
-                c.end();
-                c.call(this.sortArr());
-                c.i32Eqz();
-                c.ifVoid();
-                c.refNull(dynT);
-                c.return_();
-                c.end();
-                c.end();
-                c.localGet(0);
-                return;
-              }
-              case "forEach":
-              case "map":
-              case "filter":
-              case "some":
-              case "every":
-              case "find":
-              case "findIndex":
-              // `flatMap` is UNREACHABLE today: the frontend's dispatch
-              // allowlist does not carry the name, so no `dynInvoke` node
-              // ever asks for this helper. The arm stays filled anyway,
-              // on the S019 ERR_-arm precedent and the sequencing rule
-              // this file runs on — an arm transcribed before its
-              // producer exists is one that lands RIGHT when the producer
-              // does. Adding the name to DYN_DISPATCH_METHODS is the
-              // whole of its activation.
-              case "flatMap": {
-                c.localGet(1);
-                c.call(this.cbGate());
-                c.i32Eqz();
-                c.ifVoid();
-                c.refNull(dynT);
-                c.return_();
-                c.end();
-                this.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(0));
-                c.localSet(CB);
-                const collects = method === "map" || method === "filter" || method === "flatMap";
-                if (collects) {
-                  this.pushNewArr(c);
-                  c.localSet(OUT);
-                }
-                if (method === "map") {
-                  // map binds `len` for its RESULT too (the spec builds
-                  // the output array at exactly that length before the
-                  // first step), so the output is pre-filled here and the
-                  // loop WRITES rather than appends. A step the shrink
-                  // guard below skips therefore leaves its slot at THE
-                  // undefined immortal, where Node leaves a HOLE: length,
-                  // `join`'s empty rendering and an indexed read all
-                  // agree, and only ENUMERATION parts company — the
-                  // padded-slot difference SEMANTICS.md S016 registers.
-                  c.i32Const(0);
-                  c.localSet(I);
-                  forLoop(
-                    () => c.localGet(N),
-                    () => {
-                      c.localGet(OUT);
-                      c.globalGet(this.undefinedGlobal());
-                      c.call(this.arrPush());
-                    },
-                  );
-                }
-                c.i32Const(0);
-                c.localSet(I);
-                // THE LENGTH IS CAPTURED ONCE — every method here reads
-                // it before the first step and never again, so elements
-                // the callback APPENDS are not visited. That is the
-                // spec's shape (`len` is bound before the Repeat) and
-                // Node's behavior, verified; the C runtime re-reads the
-                // length as its limit and does visit them, which is a
-                // bug this lane does not inherit. The elements
-                // themselves stay live: each step re-reads `A[i]`, so an
-                // in-place write IS seen, and an index the array has
-                // since SHRUNK past is SKIPPED rather than called for —
-                // JS skips it too (HasProperty is false there), and a
-                // dense vector has nothing to read. `map`'s OUTPUT keeps
-                // the captured length across that skip; the other
-                // collectors are dense in Node too, so theirs simply
-                // ends up shorter.
-                /** What one surviving step does with the callback's
-                 * answer, once the shrink guard and the throw check are
-                 * behind it. */
-                const consume = (): void => {
-                  if (method === "map") {
-                    // Into the slot this step OWNS — the output was
-                    // pre-sized above, so a skipped step leaves a gap
-                    // rather than closing it up.
-                    this.arrSet(
-                      c,
-                      (x) => x.localGet(OUT),
-                      (x) => x.localGet(I),
-                      (x) => x.localGet(R),
-                    );
-                    return;
-                  }
-                  if (method === "flatMap") {
-                    c.localGet(R);
-                    c.structGet(dynT, DYN_KIND);
-                    c.i32Const(DK.ARR);
-                    c.i32Eq();
-                    c.ifVoid();
-                    this.arrPayload(c, (x) => x.localGet(R));
-                    c.localSet(A2);
-                    c.i32Const(0);
-                    c.localSet(J);
-                    c.block();
-                    c.loop();
-                    c.localGet(J);
-                    this.arrLen(c, (x) => x.localGet(A2));
-                    c.i32GeU();
-                    c.brIf(1);
-                    c.localGet(OUT);
-                    this.arrAt(c, (x) => x.localGet(A2), (x) => x.localGet(J));
-                    c.call(this.arrPush());
-                    c.localGet(J);
-                    c.i32Const(1);
-                    c.i32Add();
-                    c.localSet(J);
-                    c.br(0);
-                    c.end();
-                    c.end();
-                    c.else_();
-                    // A non-array result stays whole — JS keeps it.
-                    c.localGet(OUT);
-                    c.localGet(R);
-                    c.call(this.arrPush());
-                    c.end();
-                    return;
-                  }
-                  c.localGet(R);
-                  c.call(this.truthy());
-                  c.localSet(B);
-                  if (method === "filter") {
-                    c.localGet(B);
-                    c.ifVoid();
-                    c.localGet(OUT);
-                    c.localGet(E);
-                    c.call(this.arrPush());
-                    c.end();
-                    return;
-                  }
-                  if (method === "forEach") return;
-                  // The four that ANSWER from inside the loop.
-                  c.localGet(B);
-                  if (method === "every") c.i32Eqz();
-                  c.ifVoid();
-                  if (method === "some") this.boxBool(c, (x) => x.i32Const(1));
-                  else if (method === "every") this.boxBool(c, (x) => x.i32Const(0));
-                  else if (method === "find") c.localGet(E);
-                  else {
-                    this.boxNum(c, (x) => {
-                      x.localGet(I);
-                      x.f64ConvertI32U();
-                    });
-                  }
-                  c.return_();
-                  c.end();
-                };
-                forLoop(
-                  () => c.localGet(N),
-                  () => {
-                    c.localGet(I);
-                    liveLen();
-                    c.i32LtU();
-                    c.ifVoid();
-                    elemAt(I);
-                    c.localSet(E);
-                    c.localGet(CB);
-                    c.localGet(E);
-                    c.localGet(I);
-                    c.localGet(0);
-                    c.call(this.callCb());
-                    c.localTee(R);
-                    c.refIsNull();
-                    c.ifVoid();
-                    c.refNull(dynT);
-                    c.return_();
-                    c.end();
-                    consume();
-                    c.end();
-                  },
-                );
-                if (collects) this.boxArr(c, (x) => x.localGet(OUT));
-                else if (method === "some") this.boxBool(c, (x) => x.i32Const(0));
-                else if (method === "every") this.boxBool(c, (x) => x.i32Const(1));
-                else if (method === "findIndex") this.boxNum(c, (x) => x.f64Const(-1));
-                else c.globalGet(this.undefinedGlobal()); // forEach, find
-                return;
-              }
-              // ── unit H: `any[]` IS the island array, so the methods a
-              // static any[] answered through its own intrinsics now run
-              // here — each arm is ECMA-262's algorithm over the dense
-              // vector (elements read live, the length captured where the
-              // spec captures it), Node-measured texts.
-              case "reduce":
-              case "reduceRight": {
-                const right = method === "reduceRight";
-                c.localGet(1);
-                c.call(this.cbGate());
-                c.i32Eqz();
-                c.ifVoid();
-                c.refNull(dynT);
-                c.return_();
-                c.end();
-                this.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(0));
-                c.localSet(CB);
-                if (right) {
-                  c.localGet(N);
-                  c.i32Const(1);
-                  c.i32Sub();
-                } else {
-                  c.i32Const(0);
-                }
-                c.localSet(I);
-                c.localGet(ARGC);
-                c.i32Const(2);
-                c.i32GeU();
-                c.ifVoid();
-                argAt(1);
-                c.localSet(R);
-                c.else_();
-                c.localGet(N);
-                c.i32Eqz();
-                c.ifVoid();
-                this.deps.throwTypeError(c, (x) => this.deps.lit(x, "Reduce of empty array with no initial value"));
-                c.refNull(dynT);
-                c.return_();
-                c.end();
-                elemAt(I);
-                c.localSet(R);
-                c.localGet(I);
-                c.i32Const(right ? -1 : 1);
-                c.i32Add();
-                c.localSet(I);
-                c.end();
-                c.block();
-                c.loop();
-                // Forward: k < len (the captured length); backward: k >= 0.
-                c.localGet(I);
-                if (right) {
-                  c.i32Const(0);
-                  c.i32LtS();
-                } else {
-                  c.localGet(N);
-                  c.i32GeU();
-                }
-                c.brIf(1);
-                // An index the array has since shrunk past is absent
-                // (HasProperty false) and skipped, as the spec skips it.
-                c.localGet(I);
-                liveLen();
-                c.i32LtU();
-                c.ifVoid();
-                this.pushNewArr(c);
-                c.localSet(A2);
-                c.localGet(A2);
-                c.localGet(R);
-                c.call(this.arrPush());
-                c.localGet(A2);
-                elemAt(I);
-                c.call(this.arrPush());
-                c.localGet(A2);
-                this.boxNum(c, (x) => {
-                  x.localGet(I);
-                  x.f64ConvertI32U();
-                });
-                c.call(this.arrPush());
-                c.localGet(A2);
-                c.localGet(0);
-                c.call(this.arrPush());
-                c.localGet(CB);
-                c.localGet(A2);
-                this.deps.lit(c, "callback");
-                c.call(this.callFn());
-                c.localTee(R);
-                c.refIsNull();
-                c.ifVoid();
-                c.refNull(dynT);
-                c.return_();
-                c.end();
-                c.end();
-                c.localGet(I);
-                c.i32Const(right ? -1 : 1);
-                c.i32Add();
-                c.localSet(I);
-                c.br(0);
-                c.end();
-                c.end();
-                c.localGet(R);
-                return;
-              }
-              case "findLast":
-              case "findLastIndex": {
-                c.localGet(1);
-                c.call(this.cbGate());
-                c.i32Eqz();
-                c.ifVoid();
-                c.refNull(dynT);
-                c.return_();
-                c.end();
-                this.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(0));
-                c.localSet(CB);
-                c.localGet(N);
-                c.i32Const(1);
-                c.i32Sub();
-                c.localSet(I);
-                c.block();
-                c.loop();
-                c.localGet(I);
-                c.i32Const(0);
-                c.i32LtS();
-                c.brIf(1);
-                // Get(O, k) for every k — an index past a shrink reads
-                // undefined (findLast does not skip absent indices).
-                c.localGet(I);
-                liveLen();
-                c.i32LtU();
-                c.ifResult(this.dynRef());
-                elemAt(I);
-                c.else_();
-                c.globalGet(this.undefinedGlobal());
-                c.end();
-                c.localSet(E);
-                c.localGet(CB);
-                c.localGet(E);
-                c.localGet(I);
-                c.localGet(0);
-                c.call(this.callCb());
-                c.localTee(R);
-                c.refIsNull();
-                c.ifVoid();
-                c.refNull(dynT);
-                c.return_();
-                c.end();
-                c.localGet(R);
-                c.call(this.truthy());
-                c.ifVoid();
-                if (method === "findLast") {
-                  c.localGet(E);
-                } else {
-                  this.boxNum(c, (x) => {
-                    x.localGet(I);
-                    x.f64ConvertI32U();
-                  });
-                }
-                c.return_();
-                c.end();
-                c.localGet(I);
-                c.i32Const(1);
-                c.i32Sub();
-                c.localSet(I);
-                c.br(0);
-                c.end();
-                c.end();
-                if (method === "findLast") c.globalGet(this.undefinedGlobal());
-                else this.boxNum(c, (x) => x.f64Const(-1));
-                return;
-              }
-              case "toReversed": {
-                this.pushNewArr(c);
-                c.localSet(OUT);
-                c.i32Const(0);
-                c.localSet(I);
-                forLoop(
-                  () => c.localGet(N),
-                  () => {
-                    c.localGet(N);
-                    c.i32Const(1);
-                    c.i32Sub();
-                    c.localGet(I);
-                    c.i32Sub();
-                    c.localSet(J);
-                    c.localGet(OUT);
-                    elemAt(J);
-                    c.call(this.arrPush());
-                  },
-                );
-                this.boxArr(c, (x) => x.localGet(OUT));
-                return;
-              }
-              case "toSorted": {
-                argAt(0);
-                c.localTee(CB);
-                c.structGet(dynT, DYN_KIND);
-                c.localSet(B);
-                c.localGet(B);
-                c.i32Const(DK.UNDEF);
-                c.i32Ne();
-                c.localGet(B);
-                c.i32Const(DK.FUNC);
-                c.i32Ne();
-                c.i32And();
-                c.ifVoid();
-                this.deps.lit(c, "The comparison function must be either a function or undefined: ");
-                c.localGet(CB);
-                c.call(this.v8Str());
-                c.call(concat);
-                c.localSet(MSG);
-                this.deps.throwTypeError(c, (x) => x.localGet(MSG));
-                c.refNull(dynT);
-                c.return_();
-                c.end();
-                c.localGet(A);
-                c.localGet(B);
-                c.i32Const(DK.FUNC);
-                c.i32Eq();
-                c.ifResult(this.dynRef());
-                c.localGet(CB);
-                c.else_();
-                c.refNull(dynT);
-                c.end();
-                c.call(this.toSortedArr());
-                c.localTee(OUT);
-                c.refIsNull();
-                c.ifVoid();
-                c.refNull(dynT);
-                c.return_();
-                c.end();
-                this.boxArr(c, (x) => x.localGet(OUT));
-                return;
-              }
-              case "with": {
-                c.localGet(1);
-                c.i32Const(0);
-                c.f64Const(0);
-                c.f64Const(0);
-                c.f64Const(0);
-                c.localGet(2);
-                c.call(this.idxArg());
-                c.localSet(F0);
-                bailIfPending();
-                // actualIndex = rel >= 0 ? rel : len + rel; out of
-                // [0, len) is V8's RangeError over the argument's text.
-                c.localGet(F0);
-                c.f64Const(0);
-                c.f64Lt();
-                c.ifVoid();
-                c.localGet(F0);
-                c.localGet(N);
-                c.f64ConvertI32U();
-                c.f64Add();
-                c.localSet(F0);
-                c.end();
-                c.localGet(F0);
-                c.f64Const(0);
-                c.f64Lt();
-                c.localGet(F0);
-                c.localGet(N);
-                c.f64ConvertI32U();
-                c.f64Ge();
-                c.i32Or();
-                c.ifVoid();
-                this.deps.lit(c, "Invalid index : ");
-                argAt(0);
-                c.call(this.toStr());
-                c.call(concat);
-                c.localSet(MSG);
-                this.deps.throwError(c, "%RangeError", "RangeError", (x) => x.localGet(MSG));
-                c.refNull(dynT);
-                c.return_();
-                c.end();
-                c.localGet(F0);
-                c.i32TruncF64S();
-                c.localSet(J);
-                this.pushNewArr(c);
-                c.localSet(OUT);
-                c.i32Const(0);
-                c.localSet(I);
-                forLoop(
-                  () => c.localGet(N),
-                  () => {
-                    c.localGet(OUT);
-                    c.localGet(I);
-                    c.localGet(J);
-                    c.i32Eq();
-                    c.ifResult(this.dynRef());
-                    argAt(1);
-                    c.else_();
-                    elemAt(I);
-                    c.end();
-                    c.call(this.arrPush());
-                  },
-                );
-                this.boxArr(c, (x) => x.localGet(OUT));
-                return;
-              }
-              case "splice": {
-                // start (relative), then deleteCount: absent with no
-                // start → 0, absent with a start → len - start, else
-                // clamp(ToIntegerOrInfinity(dc), 0, len - start).
-                c.localGet(1);
-                c.i32Const(0);
-                c.f64Const(0);
-                c.f64Const(0);
-                c.f64Const(0);
-                c.localGet(2);
-                c.call(this.idxArg());
-                c.localSet(F0);
-                bailIfPending();
-                c.localGet(F0);
-                c.localGet(N);
-                c.call(this.relIdx());
-                c.localSet(B);
-                c.localGet(ARGC);
-                c.i32Eqz();
-                c.ifVoid();
-                c.i32Const(0);
-                c.localSet(J);
-                c.else_();
-                c.localGet(N);
-                c.localGet(B);
-                c.i32Sub();
-                c.localSet(J);
-                c.localGet(ARGC);
-                c.i32Const(2);
-                c.i32GeU();
-                c.ifVoid();
-                c.localGet(1);
-                c.i32Const(1);
-                c.f64Const(0);
-                c.f64Const(0);
-                c.f64Const(0);
-                c.localGet(2);
-                c.call(this.idxArg());
-                c.localSet(F1);
-                bailIfPending();
-                c.localGet(F1);
-                c.f64Const(0);
-                c.f64Lt();
-                c.ifVoid();
-                c.f64Const(0);
-                c.localSet(F1);
-                c.end();
-                c.localGet(F1);
-                c.localGet(J);
-                c.f64ConvertI32U();
-                c.f64Lt();
-                c.ifVoid();
-                c.localGet(F1);
-                c.i32TruncF64U();
-                c.localSet(J);
-                c.end();
-                c.end();
-                c.end();
-                // The removed run, then the tail, then the rebuild:
-                // truncate to start, the new items, the tail back on.
-                this.pushNewArr(c);
-                c.localSet(OUT);
-                c.localGet(B);
-                c.localSet(I);
-                forLoop(
-                  () => {
-                    c.localGet(B);
-                    c.localGet(J);
-                    c.i32Add();
-                  },
-                  () => {
-                    c.localGet(OUT);
-                    elemAt(I);
-                    c.call(this.arrPush());
-                  },
-                );
-                this.pushNewArr(c);
-                c.localSet(A2);
-                c.localGet(B);
-                c.localGet(J);
-                c.i32Add();
-                c.localSet(I);
-                forLoop(
-                  () => c.localGet(N),
-                  () => {
-                    c.localGet(A2);
-                    elemAt(I);
-                    c.call(this.arrPush());
-                  },
-                );
-                c.localGet(A);
-                c.localGet(B);
-                c.structSet(vecT, VEC_LEN);
-                c.i32Const(2);
-                c.localSet(I);
-                forLoop(
-                  () => c.localGet(ARGC),
-                  () => {
-                    c.localGet(A);
-                    this.arrAt(c, (x) => x.localGet(1), (x) => x.localGet(I));
-                    c.call(this.arrPush());
-                  },
-                );
-                c.i32Const(0);
-                c.localSet(I);
-                forLoop(
-                  () => this.arrLen(c, (x) => x.localGet(A2)),
-                  () => {
-                    c.localGet(A);
-                    this.arrAt(c, (x) => x.localGet(A2), (x) => x.localGet(I));
-                    c.call(this.arrPush());
-                  },
-                );
-                this.boxArr(c, (x) => x.localGet(OUT));
-                return;
-              }
-              case "fill": {
-                c.localGet(1);
-                c.i32Const(1);
-                c.f64Const(0);
-                c.f64Const(0);
-                c.f64Const(0);
-                c.localGet(2);
-                c.call(this.idxArg());
-                c.localSet(F0);
-                bailIfPending();
-                c.localGet(1);
-                c.i32Const(2);
-                c.localGet(N);
-                c.f64ConvertI32U();
-                c.localGet(N);
-                c.f64ConvertI32U();
-                c.f64Const(0);
-                c.localGet(2);
-                c.call(this.idxArg());
-                c.localSet(F1);
-                bailIfPending();
-                c.localGet(F0);
-                c.localGet(N);
-                c.call(this.relIdx());
-                c.localSet(I);
-                c.localGet(F1);
-                c.localGet(N);
-                c.call(this.relIdx());
-                c.localSet(J);
-                argAt(0);
-                c.localSet(E);
-                forLoop(
-                  () => c.localGet(J),
-                  () => {
-                    this.arrSet(
-                      c,
-                      (x) => x.localGet(A),
-                      (x) => x.localGet(I),
-                      (x) => x.localGet(E),
-                    );
-                  },
-                );
-                c.localGet(0);
-                return;
-              }
-              default:
-                // ARR_METHODS and this switch are one list; a name in the
-                // set with no arm is an emitter bug, not a runtime one.
-                throw new Error(`wasm emitter bug: no ARR arm for dyn invoke '${method}'`);
-            }
-          });
+          this.arm(c, K, [DK.ARR], () =>
+            emitArrInvoke({
+              b: this, c, method, dynT, vecT, concat,
+              A, N, I, ARGC, OUT, E, R, CB, MSG, S, F0, F1, M, J, B, A2, R2S,
+              argAt, bailIfPending, forLoop, loadArr,
+            }),
+          );
         }
 
         if (DynBuilder.ARR_UNSUPPORTED.has(method)) {
@@ -16524,12 +14838,12 @@ export class DynBuilder {
               c.i32Const(2);
               c.i32GeU();
               c.ifVoid();
-              this.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(0));
+              this.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(0), "arg");
               c.localTee(M);
               c.structGet(dynT, DYN_KIND);
               c.i32Const(DK.STR);
               c.i32Eq();
-              this.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(1));
+              this.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(1), "arg");
               c.structGet(dynT, DYN_KIND);
               c.i32Const(DK.STR);
               c.i32Eq();
@@ -16540,7 +14854,7 @@ export class DynBuilder {
                 x.localGet(M);
                 x.structGet(dynT, DYN_REF);
                 emitFlatCast(x, this.deps.strType());
-                this.arrAt(x, (y) => y.localGet(1), (y) => y.i32Const(1));
+                this.arrOwn(x, (y) => y.localGet(1), (y) => y.i32Const(1), "arg");
                 x.structGet(dynT, DYN_REF);
                 emitFlatCast(x, this.deps.strType());
                 x.call(this.strReplaceHelper(method === "replaceAll"));
@@ -16558,7 +14872,7 @@ export class DynBuilder {
             c.i32Const(1);
             c.i32GeU();
             c.ifVoid();
-            this.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(0));
+            this.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(0), "arg");
             c.localTee(M);
             c.structGet(dynT, DYN_KIND);
             c.i32Const(DK.STR);

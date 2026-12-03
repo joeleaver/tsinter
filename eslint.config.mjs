@@ -6,7 +6,6 @@ import tseslint from "typescript-eslint";
  * not interchangeable, so a stray cross-import is a correctness bug, not
  * a style problem. */
 const TS5_ISLANDS = [
-  "packages/compiler/src/frontend/npm/host.ts",
   "packages/compiler/src/frontend/npm/module-specifiers.ts",
   "packages/compiler/src/frontend/cjs-lexer.ts",
   "packages/compiler/src/frontend/lowering/lower-comptime.ts",
@@ -31,7 +30,15 @@ const TS5_ISLANDS = [
 
 const ts5Fence = {
   group: ["typescript5", "typescript5/*"],
-  message: "typescript5 (the 5.9.3 island alias) is only for the parser islands (npm/host.ts, npm/module-specifiers.ts, cjs-lexer.ts, lower-comptime.ts, ts7/world-check.ts) — everything else is the 7.0.2 world; the worlds never mix",
+  // The message names every island from the list itself, so it can't go stale.
+  message: `typescript5 (the 5.9.3 island alias) is only for the parser islands (${TS5_ISLANDS.map((f) => f.replace("packages/compiler/src/frontend/", "")).join(", ")}) — everything else is the 7.0.2 world; the worlds never mix`,
+};
+/* The source world (frontend/world/, docs/design/location-independent-bytes.md
+ * §4.1) is the frontend's only way to the file system: a read anywhere else
+ * would bypass the compile's world and its names. */
+const fsFence = {
+  group: ["fs", "fs/*", "node:fs", "node:fs/*"],
+  message: "frontend code reads files through its compile's source world (frontend/world/source-world.ts: currentWorld()), never node:fs directly",
 };
 const frontendFence = {
   group: ["**/frontend/*", "**/frontend/**"],
@@ -58,13 +65,19 @@ export default tseslint.config(
     files: ["packages/compiler/src/frontend/**"],
     ignores: TS5_ISLANDS,
     rules: {
-      "no-restricted-imports": ["error", { patterns: [backendFence, ts5Fence] }],
+      "no-restricted-imports": ["error", { patterns: [backendFence, ts5Fence, fsFence] }],
     },
   },
   {
     files: TS5_ISLANDS,
     rules: {
-      "no-restricted-imports": ["error", { patterns: [backendFence] }],
+      "no-restricted-imports": ["error", { patterns: [backendFence, fsFence] }],
+    },
+  },
+  {
+    files: ["packages/compiler/src/frontend/world/**"],
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [backendFence, ts5Fence] }],
     },
   },
   {

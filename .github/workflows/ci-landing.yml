@@ -1,0 +1,107 @@
+# Tier 2 of 3: every landing (AGENTS.md "How work lands" has the table).
+#
+# The full suite on Linux, the primary platform, the same `vitest run` that
+# nico's gate.sh runs as its f-full stage, on the same toolchain
+# (scripts/cloud-setup.sh). It runs on every push to `develop`, and on every
+# PR into `main` (the hotfix path, which skips develop). Its "Landing tier"
+# check is what main's branch protection requires: promotion can only
+# fast-forward main to a commit this workflow passed on.
+#
+# This tier lives in its own workflow file on purpose: a job skipped by an
+# `if:` still reports a check run (conclusion "skipped"), and branch
+# protection counts "skipped" as passing. Were this a conditional job in a
+# shared workflow, every PR head would carry a skipped "Landing tier" check
+# and could be pushed to main without the suite ever running on it.
+name: Landing
+
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [main]
+  # On demand, on any ref: e.g. to find which merge turned develop red.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer landing supersedes a running one: while merges come in quickly,
+# each run covers several. Kept per event so an on-demand run and a push run
+# never cancel each other.
+concurrency:
+  group: landing-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SCRIPTC_TEST_WORKERS: "4"
+  # Every verdict from a live compile, as gate.sh's f-full stage runs it.
+  SCRIPTC_NO_CACHE: "1"
+  # The harnesses that split their cases by SCRIPTC_TEST_SHARD
+  # (tests/harness/shard.ts). They must never also go through vitest's
+  # --shard: a file lands in exactly one --shard slice, so it would run only
+  # that slice's third of its cases and silently drop the rest.
+  # tests/harness/ci-shard-list.test.ts keeps this list complete.
+  CASE_SHARDED: "tests/harness/coverage.test.ts tests/harness/differential.test.ts tests/harness/llvm-differential.test.ts tests/harness/npm.test.ts tests/harness/server.test.ts tests/harness/vercel-e2e.test.ts tests/harness/wasm-differential.test.ts tests/harness/wasmnative-differential.test.ts"
+
+jobs:
+  suite:
+    name: full suite (linux, ${{ matrix.shard }}/3)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/linux-toolchain
+      - name: Tests (file-sharded, case-sharded files excluded)
+        run: |
+          excludes=()
+          read -ra files <<< "$CASE_SHARDED"
+          for f in "${files[@]}"; do excludes+=("--exclude=$f"); done
+          pnpm exec vitest run --shard=${{ matrix.shard }}/3 "${excludes[@]}"
+      # Runs even when the step above failed, so one red never hides the
+      # other half's verdict. (Legacy-only files in the list are excluded by
+      # vitest.config.ts unless SCRIPTC_LEGACY_LANES=1.)
+      - name: Tests (case-sharded, slice ${{ matrix.shard }}/3)
+        if: success() || failure()
+        env:
+          SCRIPTC_TEST_SHARD: ${{ matrix.shard }}/3
+        run: |
+          read -ra files <<< "$CASE_SHARDED"
+          pnpm exec vitest run "${files[@]}"
+
+  # The PR tier's host-clang regression again, on the landed commit: two PRs
+  # that each pass it can still break it together. (The suite above builds
+  # with the pinned clang 21; this one uses the runner's own clang/glibc.)
+  linux_host_clang:
+    name: test (linux host clang/glibc)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Host clang static-build regression
+        run: >-
+          pnpm test packages/compiler/test/cc-driver.test.ts
+          --testNamePattern "host-native clang static build"
+
+  landing:
+    name: Landing tier
+    needs: [suite, linux_host_clang]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Full Linux suite and host clang green
+        run: |
+          test "${{ needs.suite.result }}" = success
+          test "${{ needs.linux_host_clang.result }}" = success

@@ -1,0 +1,63 @@
+name: Linux toolchain
+description: >-
+  The toolchain nico-top's gate runs on, reproduced on a GitHub Ubuntu runner
+  through scripts/cloud-setup.sh (Node v24.18.1 as the oracle, pnpm 10, and
+  optionally clang 21.1.8 and wasmtime 47, all checksum-pinned there), then
+  `pnpm install --frozen-lockfile` and `pnpm build`. Later steps get the tools
+  on PATH. One script for both places, so a Linux verdict on GitHub and one on
+  nico come from the same Node and the same clang.
+inputs:
+  compilers:
+    description: >-
+      "true" (default) also installs clang 21 and wasmtime 47: the wasm-native
+      lane compiles C with clang, and the library harness runs a wasmtime
+      column. "false" for jobs that only lint and type-check.
+    required: false
+    default: "true"
+runs:
+  using: composite
+  steps:
+    # The pinned downloads (LLVM is the big one) are cached per script
+    # version; cloud-setup.sh skips every step whose result is already there.
+    # The key carries `compilers` so a lint-only job never saves a cache
+    # without clang under the key the test jobs restore.
+    - name: Cache the pinned toolchain
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/tsinter-tools
+        key: tsinter-tools-${{ runner.os }}-${{ runner.arch }}-compilers-${{ inputs.compilers }}-${{ hashFiles('scripts/cloud-setup.sh') }}
+
+    # cloud-setup.sh installs `time` with a bare apt-get, which needs root;
+    # the runner user has sudo. wasmnative-host-rows' TLS back-pressure row
+    # measures max RSS with /usr/bin/time.
+    - name: Ensure /usr/bin/time
+      shell: bash
+      run: |
+        if [ ! -x /usr/bin/time ]; then
+          sudo apt-get update -q
+          sudo apt-get install -y -q time
+        fi
+
+    - name: Toolchain, install and build (scripts/cloud-setup.sh)
+      shell: bash
+      env:
+        TSINTER_TOOLS: ${{ runner.temp }}/tsinter-tools
+        SKIP_CLANG: ${{ inputs.compilers == 'true' && '0' || '1' }}
+        SKIP_WASMTIME: ${{ inputs.compilers == 'true' && '0' || '1' }}
+      run: bash scripts/cloud-setup.sh
+
+    # env.sh (written by cloud-setup.sh) prefixes PATH with the tool dirs.
+    # Read that prefix back, with a sentinel standing in for the inherited
+    # PATH, and hand each dir to GITHUB_PATH last first: the runner prepends
+    # each line in turn, so this reproduces env.sh's order.
+    - name: Put the toolchain on PATH for later steps
+      shell: bash
+      run: |
+        full=$(env -i PATH=@INHERITED@ /bin/bash -c 'source "$1" && printf %s "$PATH"' _ "$RUNNER_TEMP/tsinter-tools/env.sh")
+        prefix=${full%:@INHERITED@}
+        if [ "$prefix" = "$full" ]; then
+          echo "env.sh did not prefix PATH as expected: $full" >&2
+          exit 1
+        fi
+        printf '%s\n' "$prefix" | tr ':' '\n' | tac >> "$GITHUB_PATH"
+        echo "COREPACK_ENABLE_DOWNLOAD_PROMPT=0" >> "$GITHUB_ENV"

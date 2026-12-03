@@ -1128,18 +1128,21 @@ test("R77 ASSIGN: plain sources only", async () => {
 
 // R78: one row per target (GH #86: the fence ends the program, SEMANTICS.md
 // S122, so only the first target of a combined row would ever be reached).
-for (const [id, target, nodeSays] of [
-  ["R78a", "[1]", "object:[1]"],
-  ["R78b", "() => 0", "function:undefined"],
-  ["R78c", "new Uint8Array(1)", 'object:{"0":0,"a":1}'],
+// GH #214 H2 review: an array target copies through the keyed write, so
+// its non-index key `a` stops at S016's fence; the others refuse by name.
+const NOT_A_TARGET = "tsinter: unsupported: Object.assign onto a target that is neither a plain object nor an array is not supported yet [SC1090]\n";
+for (const [id, target, nodeSays, stop] of [
+  ["R78a", "[1]", "object:[1]", "tsinter: unsupported: Cannot create property 'a' on array (the checked-dynamic tree has no member slot for it — SEMANTICS.md S016) [SC1090]\n"],
+  ["R78b", "() => 0", "function:undefined", NOT_A_TARGET],
+  ["R78c", "new Uint8Array(1)", 'object:{"0":0,"a":1}', NOT_A_TARGET],
 ] as const) {
-  test(`${id} ASSIGN: a ${target} target refuses by name`, async () => {
+  test(`${id} ASSIGN: a ${target} target stops by name`, async () => {
     const src = `'use strict';\nfunction t(x) { try { const r = Object.assign(x, ...[{ a: 1 }]); return typeof r + ":" + JSON.stringify(r); } catch (e) { return e.message; } }\nconsole.log("before");\nconsole.log(t(${target}));\n`;
-    // This tier's answer (a named refusal; the two-argument form keeps board #193's answer); Node prints "before\n<nodeSays>\n".
+    // This tier's answer (a named stop); Node prints "before\n<nodeSays>\n".
     void nodeSays;
     const { stdout, stderr } = await runRowTrap(id, src, "cjs");
     expect(stdout).toBe("before\n");
-    expect(stderr).toBe("tsinter: unsupported: Object.assign onto a non-plain-object target is not supported yet [SC1090]\n");
+    expect(stderr).toBe(stop);
   });
 }
 
@@ -1151,19 +1154,19 @@ test("R79 ASSIGN: a null-prototype object as target and as source", async () => 
   expect(exitCode).toBe(0);
 });
 
-test("A01 ASSIGN: an array target of the spread form refuses by name", async () => {
+test("A01 ASSIGN: an array target of the spread form copies (GH #214 H2 review); a scalar target refuses by name", async () => {
   const src = "'use strict';\nconst arrT = JSON.parse(\"[1,2]\");\nconst r = Object.assign(arrT, ...JSON.parse('[{\"0\":9}]'));\nconsole.log(JSON.stringify(r), JSON.stringify(arrT));\nfunction probe(t) { try { return typeof Object.assign(t, ...[{ a: 1 }]); } catch (e) { return e.message; } }\nconsole.log(probe(5), probe(\"s\"), probe(true));\n";
-  // This tier's answer (a named refusal; the two-argument form keeps board #193's answer); Node prints "[9,2] [9,2]\nobject object object\n" and exits 0.
+  // This tier's answer (the array copies as Node; a scalar target refuses by name); Node prints "[9,2] [9,2]\nobject object object\n" and exits 0.
   const { stdout, stderr } = await runRowTrap("A01", src, "cjs");
-  expect(stdout).toBe("");
-  expect(stderr).toBe("tsinter: unsupported: Object.assign onto a non-plain-object target is not supported yet [SC1090]\n");
+  expect(stdout).toBe("[9,2] [9,2]\n");
+  expect(stderr).toBe(NOT_A_TARGET);
 });
 
-test("A02 ASSIGN: control, board #193: the two-argument form on array and scalar targets", async () => {
+test("A02 ASSIGN: control: the two-argument form on array (GH #214 H2: copies as Node) and scalar (board #193) targets", async () => {
   const src = "'use strict';\nconst arrT = JSON.parse(\"[1,2]\");\nconst r = Object.assign(arrT, JSON.parse('{\"0\":9}'));\nconsole.log(JSON.stringify(r), JSON.stringify(arrT));\nfunction probe(t) { return typeof Object.assign(t, JSON.parse('{\"a\":1}')); }\nconsole.log(probe(5), probe(\"s\"), probe(true));\n";
-  // This tier's answer (board #193); Node prints "[9,2] [9,2]\nobject object object\n".
+  // This tier's answer (the array as Node since GH #214 H2; the scalars board #193's); Node prints "[9,2] [9,2]\nobject object object\n".
   const { stdout, stderr, exitCode } = await runRow("A02", src, "cjs");
-  expect(stdout).toBe("[1,2] [1,2]\nnumber string boolean\n");
+  expect(stdout).toBe("[9,2] [9,2]\nnumber string boolean\n");
   expect(stderr).toBe("");
   expect(exitCode).toBe(0);
 });

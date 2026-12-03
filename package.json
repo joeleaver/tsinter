@@ -13,6 +13,7 @@
     "test:sandbox:image": "node scripts/sandbox-image.mjs",
     "test:watch": "vitest",
     "lint": "eslint packages/compiler/src packages/cli/src",
+    "typecheck": "node packages/compiler/node_modules/typescript5/bin/tsc -p packages/compiler/tsconfig.json --noEmit && node node_modules/typescript/bin/tsc -p packages/cli/tsconfig.json --noEmit",
     "narrowing": "tsx tests/narrowing/main.mts",
     "manifest": "tsx scripts/surface-manifest.mjs",
     "tsinter": "tsx packages/cli/src/main.ts"

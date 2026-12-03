@@ -57,11 +57,13 @@
  * the state, so a flagless compile after a flagged one sees a clean
  * slate. */
 
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import { reduceConditionTargets, type WrapperSubstitution } from "./node-conditions.js";
 import { rewriteBundlerCjsExports } from "./npm-static-rewrite.js";
 import { npmPackageNameOf, registerWorkspacePackage, workspacePackageOfPath } from "./shared.js";
+import { currentWorld } from "./world/source-world.js";
+import { WorldMap, WorldSet } from "./world/world-cache.js";
+import { isDirectory, isFile } from "./resolve/fs-probe.js";
 
 let activePackages: ReadonlySet<string> = new Set();
 
@@ -72,7 +74,7 @@ const offenders = new Map<string, string>();
 
 /** Per-load cache of the bundler-CJS export rewrite (npm-static-rewrite.ts):
  * the host probes the same file many times, and the rewrite parses. */
-const rewriteCache = new Map<string, string | null>();
+const rewriteCache = new WorldMap<string, string | null>();
 
 export function setNpmStaticPackages(packages: Iterable<string>): void {
   activePackages = new Set(packages);
@@ -251,13 +253,14 @@ function mangledTypesName(name: string): string {
 
 /** See shadowTargetOf: realpaths an opted-in package's node_modules dir
  * once per load and registers workspace-symlinked installs. */
-const realpathProbed = new Set<string>();
+const realpathProbed = new WorldSet<string>();
 
 function registerWorkspaceRealpath(pkg: string, nmDir: string): void {
   if (realpathProbed.has(nmDir)) return;
   realpathProbed.add(nmDir);
+  const world = currentWorld();
   try {
-    const real = realpathSync(nmDir).split("\\").join("/");
+    const real = world.realpath(nmDir).split("\\").join("/");
     if (real !== nmDir && !real.includes("/node_modules/")) registerWorkspacePackage(pkg, real);
   } catch {
     /* dangling symlink / missing dir — nothing to register */
@@ -360,22 +363,6 @@ export function npmStaticTransformPkgJsonText(text: string, pkgDir?: string): st
   return JSON.stringify(doc);
 }
 
-function isFileSync(path: string): boolean {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function isDirSync(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 /** True for declaration-file names (the claims the opted-in resolution
  * must not see). */
 function isDeclarationFileName(path: string): boolean {
@@ -391,7 +378,7 @@ function isNodeModulesPathNorm(path: string): boolean {
  * twin along the walk-up — the packages whose flagless import surface is
  * `any` (see the any-surface stub in the fs shadow). Cached per package
  * directory for the load's lifetime. */
-const untypedPkgCache = new Map<string, boolean>();
+const untypedPkgCache = new WorldMap<string, boolean>();
 
 function packageIsUntyped(path: string): boolean {
   const norm = path.split("\\").join("/");
@@ -406,8 +393,9 @@ function packageIsUntyped(path: string): boolean {
   const hit = untypedPkgCache.get(pkgDir);
   if (hit !== undefined) return hit;
   let untyped = true;
+  const world = currentWorld();
   try {
-    const pkg = JSON.parse(readFileSync(`${pkgDir}/package.json`, "utf8")) as Record<string, unknown>;
+    const pkg = JSON.parse(world.readText(`${pkgDir}/package.json`)) as Record<string, unknown>;
     if (pkg["types"] !== undefined || pkg["typings"] !== undefined) untyped = false;
     if (untyped && typeof pkg["exports"] === "object" && pkg["exports"] !== null) {
       // a "types" condition anywhere inside exports is a claim too
@@ -416,13 +404,13 @@ function packageIsUntyped(path: string): boolean {
   } catch {
     /* no package.json — keep probing */
   }
-  if (untyped && existsSync(`${pkgDir}/index.d.ts`)) untyped = false;
+  if (untyped && currentWorld().exists(`${pkgDir}/index.d.ts`)) untyped = false;
   if (untyped) {
     // the @types twin, hoisted anywhere up the realm chain
     const mangled = mangledTypesName(dirName);
     for (let dir = dirname(pkgDir); ; ) {
       const parent = dirname(dir);
-      if (existsSync(`${dir}/node_modules/@types/${mangled}/package.json`) || existsSync(`${dir}/@types/${mangled}/package.json`)) {
+      if (currentWorld().exists(`${dir}/node_modules/@types/${mangled}/package.json`) || currentWorld().exists(`${dir}/@types/${mangled}/package.json`)) {
         untyped = false;
         break;
       }
@@ -459,8 +447,9 @@ export function npmStaticFsShadow(): NpmStaticFsShadow | null {
       const mirror = dtsMirrorTargetOf(path);
       if (mirror !== null) {
         if (!mirrorServes(mirror.real)) return undefined;
+        const world = currentWorld();
         try {
-          return readFileSync(mirror.real, "utf8");
+          return world.readText(mirror.real);
         } catch {
           return undefined;
         }
@@ -480,7 +469,7 @@ export function npmStaticFsShadow(): NpmStaticFsShadow | null {
         if (
           (path.endsWith(".js") || path.endsWith(".cjs")) &&
           isNodeModulesPathNorm(path) &&
-          !existsSync(path.replace(/\.(js|cjs)$/, ".d.ts")) && // a sibling .d.ts types this very file
+          !currentWorld().exists(path.replace(/\.(js|cjs)$/, ".d.ts")) && // a sibling .d.ts types this very file
           packageIsUntyped(path)
         ) {
           return "module.exports = (() => { let u; return u; })();\n";
@@ -489,8 +478,9 @@ export function npmStaticFsShadow(): NpmStaticFsShadow | null {
       }
       if (target.viaTypes) return undefined;
       if (path.endsWith("/package.json") || path.endsWith("\\package.json")) {
+        const world = currentWorld();
         try {
-          return npmStaticTransformPkgJsonText(readFileSync(path, "utf8"), dirname(path));
+          return npmStaticTransformPkgJsonText(world.readText(path), dirname(path));
         } catch {
           return undefined;
         }
@@ -508,8 +498,9 @@ export function npmStaticFsShadow(): NpmStaticFsShadow | null {
         const hit = rewriteCache.get(path);
         if (hit !== undefined) return hit ?? undefined;
         let rewritten: string | null = null;
+        const world = currentWorld();
         try {
-          const answer = rewriteBundlerCjsExports(readFileSync(path, "utf8"), path);
+          const answer = rewriteBundlerCjsExports(world.readText(path), path);
           if (answer !== null && typeof answer === "object") {
             reportNpmStaticOffender(target.pkg, answer.degrade);
           } else {
@@ -525,7 +516,7 @@ export function npmStaticFsShadow(): NpmStaticFsShadow | null {
     },
     hideFile: (path) => {
       const mirror = dtsMirrorTargetOf(path);
-      if (mirror !== null) return !mirrorServes(mirror.real) || !isFileSync(mirror.real);
+      if (mirror !== null) return !mirrorServes(mirror.real) || !isFile(mirror.real);
       const target = shadowTargetOf(path);
       if (!target) return false;
       if (target.viaTypes) return true; // the @types twin hides whole
@@ -534,19 +525,20 @@ export function npmStaticFsShadow(): NpmStaticFsShadow | null {
     fileExists: (path) => {
       const mirror = dtsMirrorTargetOf(path);
       if (mirror === null) return undefined;
-      return mirrorServes(mirror.real) && isFileSync(mirror.real);
+      return mirrorServes(mirror.real) && isFile(mirror.real);
     },
     directoryExists: (path) => {
       const mirror = dtsMirrorTargetOf(path);
-      return mirror === null ? undefined : isDirSync(mirror.real);
+      return mirror === null ? undefined : isDirectory(mirror.real);
     },
     getAccessibleEntries: (path) => {
       const mirror = dtsMirrorTargetOf(path);
       if (mirror === null) return undefined;
+      const world = currentWorld();
       try {
         const files: string[] = [];
         const directories: string[] = [];
-        for (const e of readdirSync(mirror.real, { withFileTypes: true })) {
+        for (const e of world.readDirEntries(mirror.real)) {
           if (e.isDirectory()) {
             if (e.name !== "node_modules") directories.push(e.name);
           } else if (mirrorServes(e.name)) files.push(e.name);
@@ -682,8 +674,9 @@ export function npmStaticIneligibleReason(
   }
   if (jsEntry === null) return "no runtime JS entry resolves";
   let source: string;
+  const world = currentWorld();
   try {
-    source = readFileSync(jsEntry, "utf8");
+    source = world.readText(jsEntry);
   } catch {
     return `its runtime entry ${jsEntry} cannot be read`;
   }

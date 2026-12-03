@@ -325,7 +325,7 @@ export class ErrOwnKeys {
     const d = this.d;
     const deps = this.k.deps;
     const key = (x: Code): void => {
-      d.arrAt(x, (y) => y.localGet(P), (y) => y.i32Const(0));
+      d.arrOwn(x, (y) => y.localGet(P), (y) => y.i32Const(0), "pair");
       x.structGet(d.dynT(), DYN_REF);
       emitFlatCast(x, deps.strType());
     };

@@ -393,7 +393,7 @@ export class LoopNum {
         code.call(dyn.keyGet());
       } else {
         code.localGet(v);
-        code.call(dyn.islandSetIdx());
+        code.call(dyn.keySet());
       }
       this.deps.emitPendingCheck();
     };
@@ -439,14 +439,7 @@ export class LoopNum {
     code.i32LtU();
     open();
     if (value === null) {
-      dyn.arrAt(code, vec, (c) => c.localGet(u));
-      code.localTee(r);
-      code.refIsNull();
-      code.ifResult(dynRef);
-      code.globalGet(dyn.undefinedGlobal());
-      code.else_();
-      code.localGet(r);
-      code.end();
+      dyn.arrGet(code, vec, (c) => c.localGet(u)); // a hole reads as undefined
     } else {
       dyn.arrSet(code, vec, (c) => c.localGet(u), (c) => c.localGet(v));
     }

@@ -114,6 +114,7 @@
  * the whole exposure. (scr_inspect.c:142-143 attributes the difference to
  * NFC alone; fixing the C is not this increment's business.) */
 import { Code } from "./code.js";
+import { emitArrItems, emitCfItem, emitNumAt, type ArrItemsDeps } from "./inspect-arr-items.js";
 import { ERR_MSG_UNSURE, ERR_OWN_NAME } from "../../ir/nodes.js";
 import { emitFlatCast } from "./strings.js";
 import {
@@ -242,12 +243,6 @@ export interface InspectDeps {
    * the text already carries its code) and traps — nothing catches it.
    * Code emitted after it is dead. */
   fence: (c: Code, pushMessage: (c: Code) => void, code?: string) => void;
-  /** S119 (b): the module's "a hole was made" flag (i32 global), when the
-   * module stores holes as undefined. Printing a dynamic array element
-   * holding undefined once it is set ends the program by name, as the
-   * typed arrays' printing does: the element may be a hole Node prints
-   * as `<1 empty item>`. */
-  holesMade?: () => number;
   /** The exception cell's kind global — 0 when nothing is pending. Every
    * recursive step of the walker tests it, so a fence deep in a tree
    * unwinds instead of rendering the rest into a string nobody reads. */
@@ -1903,6 +1898,24 @@ export class InspectBuilder {
     });
   }
 
+  /** What inspect-arr-items.ts builds an array's items with. */
+  private arrItemsDeps(): ArrItemsDeps {
+    return {
+      dyn: this.deps.dyn(),
+      cached: (n, p, r, b) => this.cached(n, p, r, b),
+      setBody: (i, l, b) => this.mb.setBody(i, l, b),
+      strRef: this.deps.strRef(),
+      lenGlobal: this.len(),
+      ibPuts: this.ibPuts(),
+      ibPutc: this.ibPutc(),
+      ibTake: this.ibTake(),
+      f64ToStr: this.deps.f64ToStr(),
+      lit: (c, t) => this.deps.lit(c, t),
+      entry: this.entry(),
+      moreItems: this.moreItems(),
+    };
+  }
+
   /** `%w.insp.moreItems(remaining)` — remainingText's tail entry. */
   moreItems(): number {
     return this.cached("moreItems", [F64], [this.deps.strRef()], (idx) => {
@@ -3411,14 +3424,14 @@ export class InspectBuilder {
         c.localGet(N);
         c.i32GeS();
         c.brIf(1);
-        dyn.arrAt(c, (x) => x.localGet(V), (x) => x.localGet(I));
+        dyn.arrOwn(c, (x) => x.localGet(V), (x) => x.localGet(I), "pair");
         dyn.arrPayload(c, (x) => x);
         c.localSet(P);
-        dyn.arrAt(c, (x) => x.localGet(P), (x) => x.i32Const(0));
+        dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(0), "pair");
         c.structGet(dynT, DYN_REF);
         emitFlatCast(c, strT);
         c.localSet(KS);
-        dyn.arrAt(c, (x) => x.localGet(P), (x) => x.i32Const(1));
+        dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(1), "pair");
         c.localSet(VAL);
         keyIs("%error");
         keyIs("name");
@@ -3485,14 +3498,14 @@ export class InspectBuilder {
       c.localGet(N);
       c.i32GeS();
       c.brIf(1);
-      dyn.arrAt(c, (x) => x.localGet(V), (x) => x.localGet(I));
+      dyn.arrOwn(c, (x) => x.localGet(V), (x) => x.localGet(I), "pair");
       dyn.arrPayload(c, (x) => x);
       c.localSet(P);
-      dyn.arrAt(c, (x) => x.localGet(P), (x) => x.i32Const(0));
+      dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(0), "pair");
       c.structGet(dynT, DYN_REF);
       emitFlatCast(c, strT);
       c.localSet(KS);
-      dyn.arrAt(c, (x) => x.localGet(P), (x) => x.i32Const(1));
+      dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(1), "pair");
       c.localSet(VAL);
       const valIsStr = (): void => {
         c.localGet(VAL);
@@ -4039,6 +4052,8 @@ export class InspectBuilder {
       const CN = 24; // units U3 + U4: the prototype chain's constructor name (null: none / Object)
       const MK2 = 25; // units U3 + U4: the region mark the class prefix renders in
       const OID = 26; // the circular identity: the payload, or a VIEW's token
+      const OC = 27; // ARR: the output entries pushed (inspect-arr-items.ts)
+      const J = 28; // ARR: the end of a run of holes
       /** OID := the composite's circular identity. A VIEW's payload is a
        * fresh snapshot per read, so its identity is the static value it
        * views (the token two views of one value share, and what the typed
@@ -4342,16 +4357,16 @@ export class InspectBuilder {
         c.localGet(N);
         c.i32GeS();
         c.brIf(1);
-        dyn.arrAt(c, (x) => x.localGet(V), (x) => x.localGet(I));
+        dyn.arrOwn(c, (x) => x.localGet(V), (x) => x.localGet(I), "pair");
         c.localSet(E);
         dyn.arrPayload(c, (x) => x.localGet(E));
         c.localSet(P);
-        dyn.arrAt(c, (x) => x.localGet(P), (x) => x.i32Const(0));
+        dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(0), "pair");
         c.structGet(dynT, DYN_REF);
         emitFlatCast(c, strT);
         c.call(this.key());
         c.localSet(KS);
-        dyn.arrAt(c, (x) => x.localGet(P), (x) => x.i32Const(1));
+        dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(1), "pair");
         deeper();
         c.localGet(DEPTH);
         c.call(idx);
@@ -4466,79 +4481,21 @@ export class InspectBuilder {
         c.call(this.begin());
         c.localGet(OID);
         c.call(this.seenPush());
-        // shown = min(n, 100)
-        c.localGet(N);
-        c.i32Const(MAX_ARRAY_LENGTH);
-        c.i32LtS();
-        c.ifResult(I32);
-        c.localGet(N);
-        c.else_();
-        c.i32Const(MAX_ARRAY_LENGTH);
-        c.end();
-        c.localSet(SHOWN);
-        c.i32Const(0);
-        c.localSet(I);
-        c.block();
-        c.loop();
-        c.localGet(I);
-        c.localGet(SHOWN);
-        c.i32GeS();
-        c.brIf(1);
-        dyn.arrAt(c, (x) => x.localGet(V), (x) => x.localGet(I));
-        c.localSet(E);
-        if (this.deps.holesMade !== undefined) {
+        // The items, holes as Node prints them (inspect-arr-items.ts).
+        emitArrItems(this.arrItemsDeps(), { c, V, N, I, SHOWN, E, OC, J, renderPresent: () => {
           c.localGet(E);
-          c.structGet(dynT, DYN_KIND);
-          c.i32Const(DK.UNDEF);
-          c.i32Eq();
-          c.globalGet(this.deps.holesMade());
-          c.i32And();
-          c.ifVoid();
-          this.deps.fence(c, (x) =>
-            this.deps.lit(x, "printing (util.inspect) over an array that may hold holes (a write past an array's end leaves undefined where Node keeps a hole, and printing (util.inspect) tells them apart — SEMANTICS.md S119)"));
-          c.end();
-        }
-        c.localGet(E);
-        deeper();
-        c.localGet(DEPTH);
-        c.call(idx);
-        c.localSet(VS);
-        bailIfPending();
-        // The element's rendering is a FINISHED string by the time entry
-        // takes it — no region of ours is open across the recursion, which
-        // is what keeps the buffer's LIFO argument trivial here.
-        c.localGet(VS);
-        c.localGet(E);
-        c.structGet(dynT, DYN_KIND);
-        c.i32Const(DK.NUM);
-        c.i32Eq();
-        c.call(this.entry());
-        c.localGet(I);
-        c.i32Const(1);
-        c.i32Add();
-        c.localSet(I);
-        c.br(0);
-        c.end();
-        c.end();
-        c.localGet(N);
+          deeper();
+          c.localGet(DEPTH);
+          c.call(idx);
+          c.localTee(VS);
+          bailIfPending();
+        } });
+        // Node's groupArrayElements leaves the last entry out of the grid when
+        // the output outgrew maxArrayLength.
+        c.localGet(OC);
         c.i32Const(MAX_ARRAY_LENGTH);
         c.i32GtS();
         c.localSet(MORE);
-        c.localGet(MORE);
-        c.ifVoid();
-        c.localGet(N);
-        c.i32Const(MAX_ARRAY_LENGTH);
-        c.i32Sub();
-        c.f64ConvertI32S();
-        c.call(this.moreItems());
-        // The grid order flag follows the FIRST DROPPED element, C's
-        // `items[100]->kind` (Node reads `output[outputLength]`).
-        dyn.arrAt(c, (x) => x.localGet(V), (x) => x.i32Const(MAX_ARRAY_LENGTH));
-        c.structGet(dynT, DYN_KIND);
-        c.i32Const(DK.NUM);
-        c.i32Eq();
-        c.call(this.entry());
-        c.end();
         if (this.deps.showHidden === true) {
           // %o: the hidden `[length]: N` entry, last. Node's grid code
           // then reads it as one more output slot: the padStart order
@@ -4558,21 +4515,11 @@ export class InspectBuilder {
           c.call(this.ibPuts());
           c.localGet(MARK);
           c.call(this.ibTake());
-          c.localGet(N);
-          c.i32Const(MAX_ARRAY_LENGTH + 1);
-          c.i32GtU();
-          c.ifResult(I32);
-          dyn.arrAt(c, (x) => x.localGet(V), (x) => x.i32Const(MAX_ARRAY_LENGTH + 1));
-          c.structGet(dynT, DYN_KIND);
-          c.i32Const(DK.NUM);
-          c.i32Eq();
-          c.else_();
-          c.i32Const(0);
-          c.end();
+          emitNumAt(this.arrItemsDeps(), { c, V, N }, OC); // value[its output position]
           c.call(this.entry());
-          c.localGet(N);
+          c.localGet(OC);
           c.i32Const(MAX_ARRAY_LENGTH);
-          c.i32GeU();
+          c.i32GeU(); // OC entries before it: the output now has OC + 1
           c.localSet(MORE);
           c.end();
         }
@@ -4847,17 +4794,17 @@ export class InspectBuilder {
           c.call(this.entry());
           c.br(2);
           c.end();
-          dyn.arrAt(c, (x) => x.localGet(V), (x) => x.localGet(I));
+          dyn.arrOwn(c, (x) => x.localGet(V), (x) => x.localGet(I), "pair");
           c.localSet(E);
           dyn.arrPayload(c, (x) => x.localGet(E));
           c.localSet(P);
-          dyn.arrAt(c, (x) => x.localGet(P), (x) => x.i32Const(0));
+          dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(0), "pair");
           deeper();
           c.localGet(DEPTH);
           c.call(idx);
           c.localSet(KS);
           bailIfPending();
-          dyn.arrAt(c, (x) => x.localGet(P), (x) => x.i32Const(1));
+          dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(1), "pair");
           deeper();
           c.localGet(DEPTH);
           c.call(idx);
@@ -4906,7 +4853,7 @@ export class InspectBuilder {
         c.localGet(N);
         c.i32GeS();
         c.brIf(1);
-        dyn.arrAt(c, (x) => x.localGet(V), (x) => x.localGet(I));
+        dyn.arrOwn(c, (x) => x.localGet(V), (x) => x.localGet(I), "pair");
         c.localSet(E);
         dyn.arrPayload(c, (x) => x.localGet(E));
         c.localSet(P);
@@ -4914,7 +4861,7 @@ export class InspectBuilder {
         // before the entry's region opens — C's order (it computes `val`
         // before initializing the entry buffer), and the one that keeps
         // this walker out of the nested-open-region case entirely.
-        dyn.arrAt(c, (x) => x.localGet(P), (x) => x.i32Const(0));
+        dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(0), "pair");
         c.structGet(dynT, DYN_REF);
         emitFlatCast(c, strT);
         if (dyn.symLive) {
@@ -4932,7 +4879,7 @@ export class InspectBuilder {
           c.call(this.key());
         }
         c.localSet(KS);
-        dyn.arrAt(c, (x) => x.localGet(P), (x) => x.i32Const(1));
+        dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(1), "pair");
         deeper();
         c.localGet(DEPTH);
         c.call(idx);
@@ -5154,7 +5101,7 @@ export class InspectBuilder {
         [
           I32, I32, dyn.arrRef(), dyn.objRef(), I32, I32, I32, I32, I32, F64,
           dyn.dynRef(), dyn.arrRef(), strRef, strRef, strRef, dyn.dynRef(), strRef,
-          this.deps.bytesRefU8(), strRef, EQ_REF, strRef, strRef, I32, EQ_REF,
+          this.deps.bytesRefU8(), strRef, EQ_REF, strRef, strRef, I32, EQ_REF, I32, I32,
         ],
         c.bytes(),
       );
@@ -5327,6 +5274,7 @@ export class InspectBuilder {
       const FSJ = 33;
       const FSIDX = 34;
       const FSTMP = 35;
+      const AJ = 36; // the ARR arm's hole-run end (GH #214 H1)
       const c = new Code();
       const putLit = (s: string): void => {
         this.deps.lit(c, s);
@@ -5526,17 +5474,17 @@ export class InspectBuilder {
       c.brIf(1);
       this.pushMark(c);
       c.localSet(FMARK);
-      dyn.arrAt(c, (x) => x.localGet(FVEC), (x) => x.localGet(FI));
+      dyn.arrOwn(c, (x) => x.localGet(FVEC), (x) => x.localGet(FI), "pair");
       c.localSet(FPAIR);
       dyn.arrPayload(c, (x) => x.localGet(FPAIR));
       c.localSet(FPP);
-      dyn.arrAt(c, (x) => x.localGet(FPP), (x) => x.i32Const(0));
+      dyn.arrOwn(c, (x) => x.localGet(FPP), (x) => x.i32Const(0), "pair");
       c.structGet(dynT, DYN_REF);
       emitFlatCast(c, this.deps.strType());
       c.call(this.key());
       c.call(this.ibPuts());
       putLit(": ");
-      dyn.arrAt(c, (x) => x.localGet(FPP), (x) => x.i32Const(1));
+      dyn.arrOwn(c, (x) => x.localGet(FPP), (x) => x.i32Const(1), "pair");
       c.localGet(INDENT);
       c.i32Const(2);
       c.i32Add();
@@ -5833,14 +5781,16 @@ export class InspectBuilder {
         c.i32Const(2);
         c.i32Add();
       });
-      dyn.arrAt(c, (x) => x.localGet(AVEC), (x) => x.localGet(AI));
-      c.localGet(INDENT);
-      c.i32Const(2);
-      c.i32Add();
-      c.localGet(RT);
-      c.i32Const(1);
-      c.i32Add();
-      c.call(this.cfValue());
+      emitCfItem(this.arrItemsDeps(), { c, V: AVEC, N: ALEN, I: AI, J: AJ }, () => {
+        dyn.arrHas(c, (x) => x.localGet(AVEC), (x) => x.localGet(AI));
+        c.localGet(INDENT);
+        c.i32Const(2);
+        c.i32Add();
+        c.localGet(RT);
+        c.i32Const(1);
+        c.i32Add();
+        c.call(this.cfValue());
+      });
       c.localGet(AI);
       c.i32Const(1);
       c.i32Add();
@@ -6104,7 +6054,7 @@ export class InspectBuilder {
           entriesRefT, I32, dyn.entryRef(), I32, strArrRefT, I32, I32, strRefT,
           // P4 SITE D — the FUNC arm's own locals (FNM..FSTMP, 23-35).
           strRefT, EQ_REF, dyn.dynRef(), dyn.arrRef(), I32, I32, dyn.dynRef(), dyn.arrRef(), I32, strArrRefT, I32,
-          I32, strRefT,
+          I32, strRefT, I32,
         ],
         c.bytes(),
       );

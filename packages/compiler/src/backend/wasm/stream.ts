@@ -98,6 +98,7 @@ import { emitFlat, emitFlatCast } from "./strings.js";
 import { F64, I32, ModuleBuilder, type FieldType, type ValType } from "./module.js";
 import { LEN, BUF } from "./arrays.js";
 import { DK, DYN_KIND, DYN_REF } from "./dyn.js";
+import type { OwnReason } from "./dyn-array.js";
 
 const EQ_HEAP = -0x13;
 const EQ_REF: ValType = { kind: "ref", nullable: true, typeIndex: EQ_HEAP };
@@ -848,6 +849,8 @@ export interface StreamDeps {
   dynArrRef: () => ValType;
   dynArrBufType: () => number;
   dynArrStructType: () => number;
+  /** dyn.ts's arrOwn: element `i` of an internal dyn vector (dyn-array.ts). */
+  dynArrOwn: (c: Code, pushVec: (c: Code) => void, pushIndex: (c: Code) => void, why: OwnReason) => void;
   /** dyn.ts's boxBytes — boxes a raw bytes ref into a dyn BYTES value for
    * the 'data' event's one-element tuple. */
   boxBytes: (c: Code, pushPayload: (c: Code) => void) => void;
@@ -4298,10 +4301,7 @@ export class StreamBuilder {
       c.localGet(CLOS);
       c.refCast(this.pipeClosT());
       c.localSet(CL);
-      c.localGet(ARGS);
-      c.structGet(this.deps.dynArrStructType(), BUF);
-      c.i32Const(0);
-      c.arrayGet(this.deps.dynArrBufType());
+      this.deps.dynArrOwn(c, (x) => x.localGet(ARGS), (x) => x.i32Const(0), "arg");
       c.localSet(CHUNK);
       c.localGet(CHUNK);
       c.call(this.chunkDynToBytesCore());

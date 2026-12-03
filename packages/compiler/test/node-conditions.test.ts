@@ -12,10 +12,14 @@ import {
   NODE_IMPORT_CONDITIONS,
   NODE_REQUIRE_CONDITIONS,
   nodeConditionLeaf,
-  nodeLoadsAsCjs,
-  reduceConditionTargets,
+  nodeLoadsAsCjs as nodeLoadsAsCjsRaw,
+  reduceConditionTargets as reduceConditionTargetsRaw,
   wrapperShapeOf,
 } from "../src/frontend/node-conditions.js";
+import { inSourceWorld } from "./source-world.js";
+
+const nodeLoadsAsCjs = inSourceWorld(nodeLoadsAsCjsRaw);
+const reduceConditionTargets = inSourceWorld(reduceConditionTargetsRaw);
 
 describe("nodeConditionLeaf (probed on Node v24.18.1)", () => {
   const rows: [string, unknown, string | null, string | null][] = [
