@@ -8,6 +8,7 @@ import type { Lowerer } from "./lowerer.js";
 import { classInstanceRestValue, noteRecordRest } from "./class-rest.js";
 import { orderNoteCopy, orderNoteDelete, orderedShape } from "./record-order.js";
 import { lowerForOfGenerator, lowerYieldStarStatement } from "./lower-generators.js";
+import { classGenIteratorOf, classGenIteratorOpenCall, iteratorMethodReturn, protocolForOfHead } from "./lower-iterables.js";
 import { BOOL, BYTES_U8, CAUGHT, DYN, F64, IrExpr, IrGlobal, IrJsOp, IrLocal, IrStmt, IrType, JSVAL, STRING, SrcLoc, UNDEFINED_T, VOID, arrayOf, isUnitType, shapeFieldCopy, shapeHasAccessorSlots, typeEquals, typeKey } from "../../ir/nodes.js";
 import { PoisonError, boundIdentifiersOf, dynFallbackType, jsMixedObjectUnion, dynUndefinedExpr, importCallHandleType, neverResidueTsBinding, neverTaintedJsType, stmtUsesIsland, uncheckedOverloadHandleCall } from "./lowerer.js";
 import { bindArmName, dynArmKey } from "./dyn-arm.js";
@@ -276,7 +277,7 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
  * of one (`f(...)`); null for anything else (the caller keeps the fence). */
 /** Unit U (SEMANTICS.md S119): `isUndef(read)` → V8's destructuring
  * TypeError `msg`, or a named fence where its text is not known here. */
-function undefDestrCheck(read: IrExpr, msg: string | null, loc: SrcLoc): IrStmt {
+export function undefDestrCheck(read: IrExpr, msg: string | null, loc: SrcLoc): IrStmt {
   return {
     kind: "if",
     cond: { kind: "isUndef", operand: read, type: BOOL, loc },
@@ -356,7 +357,7 @@ function destructureNullishMessage(decl: ts.VariableDeclaration, unit: "undefine
 }
 
 /** The text for an object pattern over a nullish source V8 spells `src`. */
-function destructurePatternMessage(pat: ts.ObjectBindingPattern, src: string, unit: "undefined" | "null"): string | null {
+export function destructurePatternMessage(pat: ts.ObjectBindingPattern, src: string, unit: "undefined" | "null"): string | null {
   const first = pat.elements[0];
   if (first === undefined || first.dotDotDotToken !== undefined) return `Cannot destructure '${src}' as it is ${unit}.`;
   const keyNode = first.propertyName ?? first.name;
@@ -926,6 +927,11 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
       let value: IrExpr | null = null;
       if (stmt.expression) {
         noteNeverReturn(L, stmt);
+        // `[Symbol.iterator]() { return this.items.values(); }` declared
+        // IterableIterator<T>: the array iterator as a generator (see
+        // lower-iterables' header for why that is exact there only).
+        const itRet = iteratorMethodReturn(L, stmt.expression);
+        if (itRet) return { kind: "return", value: itRet, loc: locOf(stmt) };
         return L.lowerReturnStmt(stmt.expression, locOf(stmt));
       } else if (L.ctx.returnType.kind === "union") {
         value = L.wrappedUndefined(L.ctx.returnType, locOf(stmt));
@@ -2216,6 +2222,40 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
           );
         }
         let value: IrExpr = { kind: "strIntrinsic", method: "length", receiver: srcRef(), args: [], type: F64, loc };
+        if (el.initializer) value = applyBindingDefault(L, el, value);
+        L.bindPatternTarget(el.name, value, isLet, out);
+      }
+      return;
+    }
+    // An ARRAY source under an OBJECT pattern (`const { length } = arr`):
+    // `length` is an own data property, read once at the destructure (the
+    // arrIntrinsic — exact, renames and dead defaults included, the string
+    // rule above). Index keys read holes/out-of-range slots as undefined,
+    // methods detach from their receiver, and rest copies every index —
+    // each a named fence.
+    if (srcType.kind === "array") {
+      for (const el of pattern.elements) {
+        if (el.name === undefined) continue;
+        if (el.dotDotDotToken) {
+          L.unsupported("SC1031", el, "rest bindings over array sources under an object pattern (JS copies every index — use [...arr])");
+        }
+        const prop = el.propertyName ?? el.name;
+        const propName = ts.isIdentifier(prop) || ts.isComputedPropertyName(prop) || ts.isStringLiteralLike(prop) || ts.isNumericLiteral(prop)
+          ? patternKeyNameOf(L, prop as ts.PropertyName)
+          : null;
+        if (propName === null) {
+          L.unsupported("SC1031", el, "destructuring with computed keys that do not fold to one property name");
+        }
+        if (propName !== "length") {
+          L.unsupported(
+            "SC1031",
+            el,
+            /^(0|[1-9][0-9]*)$/.test(propName)
+              ? `destructuring the index '${propName}' of an array under an object pattern (a missing slot reads undefined — use an array pattern: const [a] = arr)`
+              : `destructuring the member '${propName}' of an array ('length' is the one member an object pattern lowers — a method detaches from its receiver)`,
+          );
+        }
+        let value: IrExpr = { kind: "arrIntrinsic", method: "length", receiver: srcRef(), args: [], type: F64, loc: locOf(el) };
         if (el.initializer) value = applyBindingDefault(L, el, value);
         L.bindPatternTarget(el.name, value, isLet, out);
       }
@@ -7398,7 +7438,12 @@ function isEsModuleStamp(expr: ts.Expression): boolean {
         // drive the same protocol with ordinary method calls.
         const cit = L.classIteratorOf(iterable.type);
         if (cit) return lowerForOfClassIterator(L, stmt, iterable, cit, labels);
-        // A declared [Symbol.iterator] whose shape classIteratorOf refused
+        // A [Symbol.iterator]() answering a GENERATOR (a generator method,
+        // or one declared IterableIterator<T>/Generator<T>): GetIterator is
+        // the method call, then the generator protocol drives the loop.
+        const cgi = classGenIteratorOf(L, iterable.type);
+        if (cgi) return lowerForOfGenerator(L, stmt, classGenIteratorOpenCall(L, cgi, iterable, locOf(stmt.expression)), labels);
+        // A declared [Symbol.iterator] whose shape neither recognizer took
         // (an `any`-typed iterator or result, a declared return()/throw()):
         // name the protocol, not the class.
         const info = L.classes.get(iterable.type.className);
@@ -7406,7 +7451,7 @@ function isEsModuleStamp(expr: ts.Expression): boolean {
           L.unsupported(
             "SC1090",
             stmt.expression,
-            `for-of over this [Symbol.iterator] shape (the method must take no parameters and return an object whose zero-parameter next() returns a { value, done? } record with a boolean done; iterator classes declaring return()/throw() stay out — IteratorClose has no lowering)`,
+            `for-of over this [Symbol.iterator] shape (the method must take no parameters and either answer a generator — write it as *[Symbol.iterator]() or declare it IterableIterator<T> — or return an object whose zero-parameter next() returns a { value, done? } record with a boolean done; iterator classes declaring return()/throw() stay out — IteratorClose has no lowering)`,
           );
         }
       }
@@ -7995,32 +8040,6 @@ function isEsModuleStamp(expr: ts.Expression): boolean {
   function lowerForOfClassIterator(L: Lowerer, stmt: ts.ForOfStatement, iterable: IrExpr,
     cit: ClassIteratorInfo,
     labels?: string[],): IrStmt {
-    let exprTarget: { id: string; type: IrType } | null = null;
-    let exprTargetNode: ts.Identifier | null = null;
-    if (!ts.isVariableDeclarationList(stmt.initializer)) {
-      // `for (v of new MyStringIterator)` over a PRE-DECLARED identifier:
-      // assign the existing binding per pass (the string head's rule).
-      let target: ts.Node = stmt.initializer;
-      while (ts.isParenthesizedExpression(target)) target = target.expression;
-      if (ts.isIdentifier(target)) {
-        exprTarget = L.resolveWritable(target);
-        exprTargetNode = target;
-      }
-      if (!exprTarget) {
-        L.unsupported(
-          "SC1090",
-          stmt.initializer,
-          "for-of over a pre-declared variable (declare the loop variable in the loop: for (const x of ...))",
-        );
-      }
-    }
-    const list = ts.isVariableDeclarationList(stmt.initializer) ? stmt.initializer : null;
-    if (list && (list.flags & ts.NodeFlags.Using) !== 0) {
-      L.unsupported("SC1090", list, "'using' declarations (dispose-at-scope-exit semantics)");
-    }
-    const isLet = list !== null && (list.flags & ts.NodeFlags.Let) !== 0;
-    const decl = list ? list.declarations[0]! : null;
-    if (decl && !ts.isIdentifier(decl.name)) L.unsupported("SC1031", decl.name);
     const loc = locOf(stmt);
     L.scopes.push(new Map());
     try {
@@ -8030,12 +8049,9 @@ function isEsModuleStamp(expr: ts.Expression): boolean {
       const recvRef: IrExpr = { kind: "varRef", localId: recv.id, type: iterable.type, loc };
       const itRef = (): IrExpr => ({ kind: "varRef", localId: it.id, type: cit.iterT, loc });
       const rRef = (): IrExpr => ({ kind: "varRef", localId: r.id, type: cit.resultT, loc });
-      const varTarget = exprTarget ?? (decl ? forOfVarTarget(L, decl) : null);
-      const x = varTarget
-        ? L.declareHiddenLocal("%vof", cit.valueT)
-        : L.declareLocal(decl!.name as ts.Identifier, (decl!.name as ts.Identifier).text, cit.valueT, isLet);
-      const xRef: IrExpr = { kind: "varRef", localId: x.id, type: cit.valueT, loc };
-      const blame: ts.Node = decl?.name ?? exprTargetNode ?? stmt.initializer;
+      // The head (loop variable, var/pre-declared target, or destructuring
+      // pattern) binds from each step's value — the generator path's rule.
+      const { valueLocal: x, binds } = protocolForOfHead(L, stmt, cit.valueT);
       const head: IrStmt[] = [
         { kind: "varDecl", localId: r.id, init: L.classIteratorNextCall(cit, itRef(), loc), loc },
         ...(cit.hasDone
@@ -8055,9 +8071,7 @@ function isEsModuleStamp(expr: ts.Expression): boolean {
           init: { kind: "recordGet", obj: rRef(), shapeId: cit.resultT.shapeId, field: "value", type: cit.valueT, loc },
           loc,
         },
-        ...(varTarget
-          ? [{ kind: "assign", localId: varTarget.id, value: L.coerceInto(blame, xRef, varTarget.type), loc } satisfies IrStmt]
-          : []),
+        ...binds,
       ];
       const body = L.inCtl("loop", () => L.lowerScopedBlock(stmt.statement), labels);
       return {

@@ -3585,6 +3585,27 @@ program abandoning a for-of-over-generator all three ways (`break`,
 closing behavior directly. No corpus program can pin the gap itself, per
 the previous paragraph.
 
+**Widened by #170 (generator-backed class iterables).** Two new entry
+points now reach `lowerForOfGenerator`, so they share this stance exactly
+and add no new divergence: a `for-of` over an instance whose class declares
+`*[Symbol.iterator]()`, and one over an instance whose `[Symbol.iterator]()`
+is declared `IterableIterator<T>` and returns an array's own `values()`.
+The same desugar also binds destructuring loop heads now
+(`for (const [k, v] of gen())`). A head whose destructuring throws is an
+abrupt completion of the body in the spec, so Node closes the iterator.
+Here it does not close, because it is the same `throw` row as above. An
+array-pattern head over a tuple element cannot throw, and an object
+pattern's undefined check only fires on an `undefined` element, which a
+generator yielding records cannot produce. Neither can reach this row
+today. Because the close is unobservable unless the generator suspends
+inside a `try` with a `finally` (or a `catch` the close never enters), the
+playweft shape `*[Symbol.iterator]() { yield* this.list; }` matches Node
+byte for byte under every abandonment. **Tested by:** the same
+`wasm-statemachine.test.ts` pin (the desugar is shared), and corpus
+`2969-iterable-class-generator.ts` (exhaustion, `break`, `continue`,
+re-iteration, and a `return` out of a loop over a generator with no
+`finally`).
+
 ## S041 — Structurally-identical record shapes share ONE own-key render order — first construction site wins, module-wide *(pre-existing, all three lanes; first registered here because generators are the first feature whose INTENT a collision can silently defeat)*
 
 `declaredOrder` (`IrRecordShape`, `ShapeRegistry.intern`'s 4th argument,

@@ -9085,7 +9085,7 @@ export class Lowerer {
   /* ── the class graph (single inheritance) ─────────────────────────── */
 
   findMethodOn(info: ClassInfo | null,
-    name: string,): { declarer: ClassInfo; sig: { params: ParamShape[]; ret: IrType; abstract?: true; async?: true } } | null {
+    name: string,): { declarer: ClassInfo; sig: NonNullable<ReturnType<ClassInfo["methods"]["get"]>> } | null {
     return findMethodOn(this, info, name);
   }
 

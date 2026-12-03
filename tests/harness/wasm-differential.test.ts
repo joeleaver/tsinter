@@ -3732,6 +3732,9 @@ const TIER_FLOOR: string[] = [
   "2966-class-rest.ts",
   "2967-instanceof-dynamic-same-layout.ts",
   "2968-instanceof-dynamic-subclasses.ts",
+  "2969-iterable-class-generator.ts",
+  "2970-iterable-class-values.ts",
+  "2971-forof-destructuring-heads.ts",
 ];
 
 interface RunResult {

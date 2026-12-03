@@ -4,5 +4,5 @@ scriptc coverage tests/coverage-fixtures/mixed.ts
   compile statically    11  (84%)
 
   blockers:
-      ×1  object destructuring of non-record values (the source is array-typed)  SC1031
-      ×1  loose equality (== and !=)                                             SC1040
+      ×1  destructuring the index '0' of an array under an object pattern (a missing slot reads undefined — use an array pattern: const [a] = arr)  SC1031
+      ×1  loose equality (== and !=)                                                                                                                SC1040

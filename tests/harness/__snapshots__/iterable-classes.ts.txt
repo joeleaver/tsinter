@@ -1,0 +1,108 @@
+iterable-classes.ts:9:24 - error SC1090: [Symbol.iterator]() declared Iterator<T> (a bare { next } protocol object has no lowering — make it a generator method (*[Symbol.iterator]() { yield* ... }), declare it IterableIterator<T> returning an array's values(), or return an instance of a class with a next() method) is not supported yet
+
+   8 |   constructor(readonly list: number[]) {}
+   9 |   [Symbol.iterator](): Iterator<number> {
+     |                        ^~~~~~~~~~~~~~~~
+  10 |     let i = 0;
+
+iterable-classes.ts:15:13 - error SC1090: constructing through a class value whose class has no lowering (the class declaration itself was rejected — see its own diagnostic) is not supported yet
+
+  14 | }
+  15 | console.log(new ProtocolBag([1]).list.length);
+     |             ^~~~~~~~~~~~~~~~~~~~
+  16 | 
+
+iterable-classes.ts:20:3 - error SC1090: [Symbol.iterator]() with an inferred 'ArrayIterator<number>' return (annotate it — make it a generator method (*[Symbol.iterator]() { yield* ... }), declare it IterableIterator<T> returning an array's values(), or return an instance of a class with a next() method) is not supported yet
+
+  19 |   constructor(readonly list: number[]) {}
+  20 |   [Symbol.iterator]() {
+     |   ^~~~~~~~~~~~~~~~~
+  21 |     return this.list.values();
+
+iterable-classes.ts:24:13 - error SC1090: constructing through a class value whose class has no lowering (the class declaration itself was rejected — see its own diagnostic) is not supported yet
+
+  23 | }
+  24 | console.log(new InferredBag([1]).list.length);
+     |             ^~~~~~~~~~~~~~~~~~~~
+  25 | 
+
+iterable-classes.ts:31:12 - error SC1090: returning a 'number[]' array's values() as a 'Generator<number | string, void, unknown>' iterator (the element type must be the iterator's own — declare the method's result over 'number') is not supported yet
+
+  30 |   [Symbol.iterator](): IterableIterator<number | string> {
+  31 |     return this.list.values();
+     |            ^~~~~~~~~~~~~~~~~~
+  32 |   }
+
+iterable-classes.ts:39:3 - error SC1071: public generator methods other than *[Symbol.iterator]() (a #private generator method compiles, and so does *[Symbol.iterator]() — or declare a module-level function* and call it from the method) is not supported yet
+
+  38 |   constructor(readonly list: number[]) {}
+  39 |   *items(): Generator<number> {
+     |   ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  40 |     yield* this.list;
+
+iterable-classes.ts:43:13 - error SC1090: constructing through a class value whose class has no lowering (the class declaration itself was rejected — see its own diagnostic) is not supported yet
+
+  42 | }
+  43 | console.log(new Named([1]).list.length);
+     |             ^~~~~~~~~~~~~~
+  44 | 
+
+iterable-classes.ts:52:13 - error SC1071: overriding the generator method '[Symbol.iterator]' (generator methods dispatch statically — a virtual slot has no gen-spawn story) is not supported yet
+
+  51 | class Derived extends Base {
+  52 |   override *[Symbol.iterator](): Generator<number> {
+     |             ^~~~~~~~~~~~~~~~~
+  53 |     yield 2;
+
+iterable-classes.ts:56:13 - error SC1090: constructing through a class value whose class has no lowering (the class declaration itself was rejected — see its own diagnostic) is not supported yet
+
+  55 | }
+  56 | console.log(new Derived() instanceof Base);
+     |             ^~~~~~~~~~~~~
+  57 | 
+
+iterable-classes.ts:60:9 - error SC1031: destructuring the index '0' of an array under an object pattern (a missing slot reads undefined — use an array pattern: const [a] = arr) is not supported yet
+
+  59 | const arr = [1, 2, 3];
+  60 | const { 0: first } = arr;
+     |         ^~~~~~~~
+  61 | const { map } = arr;
+
+iterable-classes.ts:61:9 - error SC2005: values of type '<U>(callbackfn: (value: number, index: number, array: number[]) => U, thisArg?: any) => U[]' cannot be compiled: the signature keeps its type parameters, and a compiled function is always one concrete signature (generic functions monomorphize per pinned signature — declarations, methods, and never-reassigned bindings holding a generic arrow/function expression, an alias of a registered generic function, or a function initializer under a generic-signature annotation)
+
+  60 | const { 0: first } = arr;
+  61 | const { map } = arr;
+     |         ^~~
+  62 | const { ...rest } = arr;
+
+  hint: annotate the destination with a concrete signature (e.g. '(x: number) => number'), instantiate explicitly ('f<number>'), or call the generic function directly
+
+iterable-classes.ts:61:9 - error SC1031: destructuring the member 'map' of an array ('length' is the one member an object pattern lowers — a method detaches from its receiver) is not supported yet
+
+  60 | const { 0: first } = arr;
+  61 | const { map } = arr;
+     |         ^~~
+  62 | const { ...rest } = arr;
+
+iterable-classes.ts:62:9 - error SC1031: rest bindings over array sources under an object pattern (JS copies every index — use [...arr]) is not supported yet
+
+  61 | const { map } = arr;
+  62 | const { ...rest } = arr;
+     |         ^~~~~~~
+  63 | console.log(first, map, rest);
+
+iterable-classes.ts:62:12 - error SC2001: values of type '{ [n: number]: number; length: number; toString(): string; toLocaleString(): string; toLocaleString(locales: string | string[], options?: (NumberFormatOptions & DateTimeFormatOptions) | undefined): string; ... 37 more ...; with(index: number, value: number): number[]; }' cannot be compiled yet (supported: number, string, boolean, arrays, Maps, Sets, RegExp, functions, classes, records, unions of those, and 'unknown')
+
+  61 | const { map } = arr;
+  62 | const { ...rest } = arr;
+     |            ^~~~
+  63 | console.log(first, map, rest);
+
+iterable-classes.ts:63:20 - error SC2004: uses of 'map' inherit the blocker on its declaration
+
+  62 | const { ...rest } = arr;
+  63 | console.log(first, map, rest);
+     |                    ^~~
+  64 | 
+
+  hint: the declaration of 'map' did not compile — fix the diagnostic reported there and these sites clear with it
