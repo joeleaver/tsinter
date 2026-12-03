@@ -443,6 +443,8 @@ int wn_reserve_fd = -1; /* the net unit's EMFILE reserve (wn_net.c) */
  * pipe, inotify), and what is still registered — on stderr, one line */
 void wn_ev_audit(void) {
   int extra = 0;
+  char names[1024];
+  size_t at = 0;
   DIR *d = opendir("/proc/self/fd");
   if (d) {
     struct dirent *e;
@@ -452,12 +454,20 @@ void wn_ev_audit(void) {
       int fd = atoi(e->d_name);
       if (fd <= 2 || fd == wn_reserve_fd || fd == dfd || fd == ep || fd == post_fd || fd == sig_pipe[0] || fd == sig_pipe[1] || fd == ino_fd) continue;
       extra++;
+      /* each counted descriptor by what it is: a failing audit names it */
+      char link[64], target[256];
+      snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
+      ssize_t t = readlink(link, target, sizeof target - 1);
+      target[t < 0 ? 0 : t] = '\0';
+      int w = snprintf(names + at, sizeof names - at, "wn-audit: fd %d -> %s\n", fd, t < 0 ? "?" : target);
+      if (w > 0) at = at + (size_t)w < sizeof names ? at + (size_t)w : sizeof names - 1;
     }
     closedir(d);
   }
   char line[160];
   int n = snprintf(line, sizeof line, "wn-audit: fds %d live %d queued %d\n", extra, n_live, q_head != NULL);
   (void)!write(2, line, (size_t)n);
+  (void)!write(2, names, at);
 }
 
 /* ── the wait ─────────────────────────────────────────────────────────── */
