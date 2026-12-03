@@ -118,6 +118,8 @@ describe("N3 narrowing overlay: no stale narrowed read", () => {
       const r = await compile(entry, { outPath: out, outDir: dir, backend: "wasm", narrowingOverlay });
       if (!r.ok) throw new Error(r.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | "));
       if (narrowingOverlay) expect(r.narrowingOverlay).toMatchObject({ stale: 0, rounds: 0 });
+      // Assert mode's counts are assert mode's only.
+      expect(r.narrowingAssert).toBeUndefined();
       return readFileSync(r.binaryPath);
     };
     expect((await build(true)).equals(await build(false))).toBe(true);

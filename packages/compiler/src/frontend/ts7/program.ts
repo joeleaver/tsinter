@@ -189,10 +189,19 @@ export class Ts7Host {
     if (this.closed) throw new Error("Ts7Host is closed");
     const paths = [...texts.keys()].map((p) => resolve(p));
     for (const [p, text] of texts) this.addVirtualFile(resolve(p), text);
-    const changed = [...new Set([...this.pendingRestore.splice(0), ...paths])].sort();
-    const snapshot = this.api.updateSnapshot({ openProjects: [base.configPath], fileChanges: { changed } });
+    const changed = [...new Set([...this.pendingRestore, ...paths])].sort();
+    let snapshot: Snapshot;
+    try {
+      snapshot = this.api.updateSnapshot({ openProjects: [base.configPath], fileChanges: { changed } });
+    } catch (e) {
+      // No snapshot took the texts: stop serving them, and report them
+      // changed with the next one, as if they had been served.
+      for (const p of paths) this.virtualFiles.delete(tsgoPath(p));
+      this.pendingRestore.splice(0, this.pendingRestore.length, ...changed);
+      throw e;
+    }
+    this.pendingRestore.splice(0, this.pendingRestore.length, ...paths);
     this.releaseHeld();
-    this.pendingRestore.push(...paths);
     const project = snapshot.getProject(base.configPath);
     if (!project) {
       this.releaseOverlay(paths, snapshot);
@@ -238,11 +247,13 @@ export class Ts7Host {
       configPath,
       JSON.stringify({ compilerOptions: serializeOptions(options), files: roots, include: [] }),
     );
-    const restore = this.pendingRestore.splice(0);
+    const restore = [...this.pendingRestore];
     const snapshot = this.api.updateSnapshot({
       openProjects: [configPath],
       ...(restore.length > 0 ? { fileChanges: { changed: restore } } : {}),
     });
+    // Reported changed now; kept for the next snapshot had this one thrown.
+    this.pendingRestore.length = 0;
     this.releaseHeld();
     const project = snapshot.getProject(configPath);
     if (!project) {

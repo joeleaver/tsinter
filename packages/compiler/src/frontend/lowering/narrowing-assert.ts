@@ -60,6 +60,11 @@ export class NarrowingAssert implements CheckedReads {
     private readonly marks = true,
   ) {}
 
+  /** Assert mode's instance: its bridges carry the verdict. */
+  get marksBridges(): boolean {
+    return this.marks;
+  }
+
   /** A read the analysis did not prove fresh: N2's checked residual. With
    * the overlay alone (no marks), only a reference read TypeScript narrows
    * is one: a bridge of anything else (`a.value as number`) is main's. */

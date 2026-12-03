@@ -210,7 +210,7 @@ export class OverlayChecker extends CheckerFacade {
 
 /** The CheckerFacade methods OverlayChecker translates (a node in or out)
  * and those it passes through: together, every public method. The pin
- * (test/narrowing-overlay-translate.test.ts) checks this list against the
+ * (test/narrowing-overlay.test.ts) checks this list against the
  * facade, so a new method cannot slip through untranslated. */
 export const TRANSLATED_METHODS: readonly string[] = [
   "rawDeclarationsOf", "declarationsOf", "valueDeclarationOf", "liveFunctionDeclarationFor", "allFunctionDeclarationsOf",

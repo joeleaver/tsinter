@@ -3087,7 +3087,10 @@ export class Lowerer {
 
   run(): LowerResult {
     const r = withCheckedNarrowings(this.classUnionChecks ? (id) => this.unions.get(id)?.arms : null, () => this.lowerProgram());
-    return this.narrowingAssert === null ? r : { ...r, narrowingAssert: this.narrowingAssert.stats() };
+    // Assert mode's counts (the instance that marks); the overlay alone
+    // reports its own (LowerResult.narrowingOverlay).
+    const na = this.narrowingAssert;
+    return na === null || !na.marksBridges ? r : { ...r, narrowingAssert: na.stats() };
   }
 
   private lowerProgram(): LowerResult {

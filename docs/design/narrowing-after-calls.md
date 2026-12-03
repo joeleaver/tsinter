@@ -368,8 +368,8 @@ With the switch off nothing here runs, and the build is main's, byte for byte.
   another widened read, which is copied with it. These stay checked.
 - **Node translation.** `NodeTranslation` pairs every node of a changed file with its counterpart by
   walking both trees; a widened read pairs with the copy of its chain, and the inserted prefix pairs with
-  nothing (asking for it throws). An unchanged file is the same file. A shape mismatch puts back the reads
-  under it. `OverlayChecker` implements every public `CheckerFacade` method on translated nodes; the pins
+  nothing (asking for it throws). An unchanged file pairs with itself, or, when the client serves it as
+  another object, by the same walk, done when first asked. A shape mismatch puts back the reads under it. `OverlayChecker` implements every public `CheckerFacade` method on translated nodes; the pins
   classify the facade's methods so a new one fails until it is placed.
 - **Put-back** is by the checker's errors only (not by lowering's refusals): a new error, outside the
   ignored codes, maps to the original by position (the comma's error sits one past the inserted paren). It

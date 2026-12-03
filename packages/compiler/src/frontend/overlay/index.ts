@@ -84,34 +84,47 @@ export function buildOverlay(program: ts.Program, facts: NarrowingFacts): { over
     const overlays = rewriteAll(widened);
     const q = program.overlay(new Map([...overlays].map(([path, fo]) => [path, fo.text])));
     stats.rounds++;
-    const nodes = new NodeTranslation([...overlays.values()], (p) => program.getSourceFile(p), (p) => q.getSourceFile(p));
+    // q is disposed on every way out of the round but the one that holds
+    // it, a throw included (a tsgo panic in its diagnostics).
+    let held = false;
     try {
-      nodes.pairAll();
-    } catch (e) {
-      if (!(e instanceof ShapeMismatch)) throw e;
-      q.dispose();
-      const back = readsUnder(e.at, widened);
-      // A mismatch above every widened read of its file: none of them can
-      // be placed, so the file keeps all its narrowings.
-      for (const r of back.length > 0 ? back : readsInFile(e.at.getSourceFile(), widened)) putBack(r);
-      continue;
+      const nodes = new NodeTranslation([...overlays.values()], (p) => program.getSourceFile(p), (p) => q.getSourceFile(p));
+      try {
+        nodes.pairAll();
+      } catch (e) {
+        if (!(e instanceof ShapeMismatch)) throw e;
+        const back = readsUnder(e.at, widened);
+        // A mismatch above every widened read of its file: none of them can
+        // be placed, so the file keeps all its narrowings.
+        for (const r of back.length > 0 ? back : readsInFile(e.at.getSourceFile(), widened)) putBack(r);
+        continue;
+      }
+      const errors = newErrors(program, q, overlays, baseline);
+      if (errors.length === 0) {
+        current = { q, overlays, nodes };
+        held = true;
+        break;
+      }
+      for (const site of errors) for (const r of putBackFor(site, widened, checker)) putBack(r);
+    } finally {
+      if (!held) q.dispose();
     }
-    const errors = newErrors(program, q, overlays, baseline);
-    if (errors.length === 0) {
-      current = { q, overlays, nodes };
-      break;
-    }
-    q.dispose();
-    for (const site of errors) for (const r of putBackFor(site, widened, checker)) putBack(r);
   }
   stats.widened = widened.size;
   if (current === null) return { overlay: null, stats };
 
   const { q, nodes } = current;
-  const translated = program.withChecker(new OverlayChecker(q.getTypeChecker(), nodes));
-  // The declared-surface bridge (npm-static) maps symbols: the lowering's
-  // are the overlay's now.
-  installDtsBridge(translated);
+  let translated: ts.Program;
+  try {
+    translated = program.withChecker(new OverlayChecker(q.getTypeChecker(), nodes));
+    // The declared-surface bridge (npm-static) maps symbols: the lowering's
+    // are the overlay's now.
+    installDtsBridge(translated);
+  } catch (e) {
+    q.dispose();
+    installDtsBridge(program);
+    throw e;
+  }
   return {
     stats,
     overlay: {
