@@ -1625,6 +1625,10 @@ export class VecBuilder {
       c.localGet(IL);
       c.i32Add();
       c.localSet(NL);
+      // S152: inserted items can take a dynamic element vector past the
+      // dense limit; stop by name before allocating (no-op for typed
+      // element kinds, whose growLimit is undefined)
+      emitGrowNeedCheck(c, this.growLimit(v), (x) => x.localGet(NL));
       c.localGet(NL);
       c.arrayNewDefault(v.bufType);
       c.localSet(NB);
