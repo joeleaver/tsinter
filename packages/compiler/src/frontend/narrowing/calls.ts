@@ -66,6 +66,11 @@ export class Calls {
       this.callValue(callee, e);
       return;
     }
+    if (ts.isFunctionExpression(callee) || ts.isArrowFunction(callee)) {
+      // Called where it is written (`(() => put())()`): that unit runs.
+      this.callValue(callee, e);
+      return;
+    }
     if (ts.isIdentifier(callee)) {
       const s = this.cx.symbolAt(callee);
       if (s !== undefined && this.cx.isLibrary(s)) {

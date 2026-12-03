@@ -488,6 +488,19 @@ function f() { if (g instanceof A) { const t = o.m; chk(g); } }`),
     });
   });
 
+  test("a function called where it is written runs its calls", () => {
+    expect(
+      verdicts(`
+function outer() {
+  let x: A | null = new A();
+  const put = () => { x = null; };
+  function go() { if (x !== null) { (() => put())(); chk(x); } }
+  function no() { if (x !== null) { (function () { return 1; })(); chk(x); } }
+  go(); no();
+}`),
+    ).toEqual(["stale", "proven"]);
+  });
+
   test("a conditional expression is followed, not given up", () => {
     expect(
       verdicts(`
