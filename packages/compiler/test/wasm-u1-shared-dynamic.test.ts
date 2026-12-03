@@ -248,13 +248,13 @@ console.log(typeof a[k[1]!]);`,
   },
   // ── S016 ─────────────────────────────────────────────────────────────
   {
-    id: "U1-PAD-01 an index write past the end is a named fence (S110 (f))",
+    id: "U1-PAD-01 an index write past the end leaves holes, as in Node (S016, GH #214 H2)",
     src: `const a: any = JSON.parse("[1]");
 a[1] = 2;
 console.log(a.length);
 a[3] = 9;
-console.log(a.length, a[1], a[3]);`,
-    fence: { text: /writing an island array at index 3 past its length \(the holes Node leaves\) is not supported yet on the wasm lane/, stdout: "2\n" },
+console.log(a.length, a[1], a[2], a[3], 2 in a, Object.keys(a));
+console.log(a);`,
   },
   // ── the U1a ports, each against Node ────────────────────────────────
   {

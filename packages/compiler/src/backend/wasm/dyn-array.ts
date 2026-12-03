@@ -57,17 +57,24 @@
  * (wasm-dyn-array-check-stop.test.ts witnesses both: the mapping, and an
  * `arrOwn` stop on a vector built with null slots).
  *
- * THE TEST-ONLY HOLE HOOK: SCRIPTC_WASM_TEST_HOLES=1 (compile time, test
- * rigs only) makes `delete a[i]` of an in-range element of a dynamic array
- * write a hole — the null slot H2's writers will make — so the H1 matrix
- * (packages/compiler/test/wasm-dyn-array-holes-matrix.test.ts) can observe
- * holes before H2 exists. Off (always, outside those rigs) the delete
- * stays the named refusal it was; see `emitDeleteElement`. */
-import { DYN_REF, type DynBuilder } from "./dyn.js";
+ * THE WRITERS that make a hole (GH #214 H2): a write past the end and a
+ * growing `length =` (`arrGrow`: the new slots are holes, up to
+ * `DENSE_GROW_LIMIT`), `delete a[i]` (`emitDeleteElement`), and `map`'s
+ * output step for an index its callback shrank the array past
+ * (dyn-arr-callbacks.ts). Growth relies on rule 4: every slot at or past
+ * the length is already null (`arrTruncate`, a fresh buffer's default).
+ *
+ * THE TYPED GAP (SEMANTICS.md S119 (b), design decision 3): an element
+ * copied in from typed storage holds `undefined` where the typed array may
+ * have had a hole, which no dynamic reader can tell apart. Once the program
+ * has made a typed hole (the module's holes flag), a presence read
+ * (`arrHas`, `arrPresent`) of a slot holding `undefined` stops by name
+ * (`typedGapGuard`); dynamic writers never raise that flag. */
+import { DK, DYN_KIND, DYN_REF, type DynBuilder } from "./dyn.js";
 import { Code } from "./code.js";
 import type { VecInfo } from "./arrays.js";
 import type { A, X } from "./asm.js";
-import { I32 } from "./module.js";
+import { F64, I32 } from "./module.js";
 
 /** The vector's length field, shared with the struct-level code in dyn.ts
  * (length reads, truncation). */
@@ -174,7 +181,7 @@ export function emitArrGet(b: DynBuilder, c: Code, pushVec: Push, pushIndex: Pus
 /** i32: is element `i` present (not a hole)? For the H rows that only test
  * presence (`in`, getOwnPropertyDescriptor, Object.keys' walk). */
 export function emitArrPresent(b: DynBuilder, c: Code, pushVec: Push, pushIndex: Push): void {
-  rawRead(b.arrKit(), c, pushVec, pushIndex);
+  emitArrHas(b, c, pushVec, pushIndex);
   c.refIsNull();
   c.i32Eqz();
 }
@@ -308,10 +315,52 @@ export function arrValues(b: DynBuilder): number {
   });
 }
 
-/** Element `i`'s slot, null when it is a hole: the caller tests presence. */
+/** Element `i`'s slot, null when it is a hole: the caller tests presence.
+ * In a module that can make typed holes, a slot holding `undefined` passes
+ * the typed-gap guard first (header). */
 export function emitArrHas(b: DynBuilder, c: Code, pushVec: Push, pushIndex: Push): void {
   rawRead(b.arrKit(), c, pushVec, pushIndex);
+  if (b.arrKit().deps.holesMade !== undefined) c.call(typedGapGuard(b));
 }
+
+/** Element `i`'s slot, null when it is a hole, for a runtime-internal
+ * comparison that observes nothing of the program's array (viewSame's
+ * snapshot check): no typed-gap guard. */
+export function emitArrSlot(b: DynBuilder, c: Code, pushVec: Push, pushIndex: Push): void {
+  rawRead(b.arrKit(), c, pushVec, pushIndex);
+}
+
+/** `%w.dyn.typedGapGuard(slot) → slot` (header, "the typed gap"): stops by
+ * name when the slot holds `undefined` and the program has made a typed
+ * hole; a hole (null) or any other value passes through. */
+function typedGapGuard(b: DynBuilder): number {
+  const k = b.arrKit();
+  const holesMade = k.deps.holesMade!;
+  return k.cached("typedGapGuard", [b.dynRef()], [b.dynRef()], (idx) => {
+    const c = new Code();
+    c.globalGet(holesMade());
+    c.ifVoid();
+    c.localGet(0);
+    c.refIsNull();
+    c.i32Eqz();
+    c.ifVoid();
+    c.localGet(0);
+    c.structGet(b.dynT(), DYN_KIND);
+    c.i32Const(DK.UNDEF);
+    c.i32Eq();
+    c.ifVoid();
+    k.deps.fence(c, (x) => k.deps.lit(x, TYPED_GAP_STOP));
+    c.end();
+    c.end();
+    c.end();
+    c.localGet(0);
+    k.mb.setBody(idx, [], c.bytes());
+  });
+}
+
+/** The typed-gap guard's stop (SEMANTICS.md S119 (b)). */
+export const TYPED_GAP_STOP =
+  "observing a dynamic array element that holds undefined once the program has made a hole in a typed array (the undefined may be a hole Node keeps, which a dynamic array cannot tell apart once copied — SEMANTICS.md S119)";
 
 /** Element `i`'s slot for a copy into another vector's slot, hole kept. */
 export function emitArrMove(b: DynBuilder, c: Code, pushVec: Push, pushIndex: Push): void {
@@ -520,32 +569,96 @@ export function dynArrX(b: DynBuilder): DynArrX {
   };
 }
 
-/** Is the test-only hole hook on for this build? SCRIPTC_WASM_TEST_HOLES=1
- * in the compiler's environment: set only by the H1 matrix's rig
- * (wasm-dyn-array-holes-matrix.test.ts), never by a build of a real
- * program. */
-export function testHolesOn(): boolean {
-  return process.env["SCRIPTC_WASM_TEST_HOLES"] === "1";
-}
-
 /** `delete a[i]` of an in-range element of the ARR value `pushDyn` pushes
- * (objmodel.ts's delete, its ARR arm; `pushIndex` the canonical index).
- * Until H2 builds the delete, this is the named refusal `fence` emits —
- * always, outside the test-only hook. With the hook on (header), the slot
- * becomes a hole, exactly H2's delete of an element, and the caller
- * answers `true`; a view (a typed array shared as a dynamic value) still
- * refuses, since its snapshot payload would swallow the write. */
+ * (objmodel.ts's delete, its ARR arm; `pushIndex` the canonical index):
+ * the slot becomes a hole, as in Node, and the caller answers `true`. A
+ * view (a typed array shared as a dynamic value, S115) refuses by name
+ * through `fence`: its typed storage has no hole to write, and the
+ * snapshot payload would swallow the write. */
 export function emitDeleteElement(b: DynBuilder, c: Code, pushDyn: Push, pushIndex: Push, fence: (c: Code, msg: string) => void): void {
-  const refusal = "'delete' of an array element (the hole Node leaves) is not supported yet";
-  if (!testHolesOn()) {
-    fence(c, refusal);
-    return;
-  }
   if (b.viewsLive) {
     b.isView(c, pushDyn);
     c.ifVoid();
-    fence(c, `${refusal} (the test hole hook does not write through a typed view)`);
+    fence(c, "'delete' of an element of an array shared from typed code (the hole Node leaves; typed storage has none — SEMANTICS.md S115) is not supported yet");
     c.end();
   }
   emitArrSet(b, c, (x) => b.arrPayload(x, pushDyn), pushIndex, (x) => x.refNull(b.dynT()));
+}
+
+/** The largest length a write that leaves holes may grow a dynamic array
+ * to (SEMANTICS.md S152, design §3.3): the gap is allocated densely, one
+ * slot per hole, so a far write stops by name above this instead of
+ * failing the allocation. Measured on both lanes in the design note. */
+export const DENSE_GROW_LIMIT = 2 ** 26;
+
+/** `arrGrow`'s stop above the limit (SEMANTICS.md S152). */
+export const DENSE_GROW_STOP =
+  `a write that grows a dynamic array past ${DENSE_GROW_LIMIT} elements while leaving holes (Node keeps a sparse array; this build allocates every hole — SEMANTICS.md S152) is not supported`;
+
+/** `%w.dyn.arrGrow(vec, n f64)`: the length becomes `n`, which is past the
+ * current length, and every new slot is a hole — a write past the end
+ * (the caller then stores slot n - 1) or a growing `length =`. Above
+ * `DENSE_GROW_LIMIT` it stops by name. The new slots need no store: a
+ * fresh buffer is null by default, and every slot at or past the length
+ * of the old one was nulled when the length last fell (`arrTruncate`,
+ * design rule 4). Capacity grows to max(2 * capacity | 4, n), the vec
+ * helpers' rule. */
+export function arrGrow(b: DynBuilder): number {
+  const k = b.arrKit();
+  return k.cached("arrGrow", [b.arrRef(), F64], [], (idx) => {
+    const v = k.deps.arrVec();
+    const c = new Code();
+    const VEC = 0;
+    const NF = 1;
+    const N = 2;
+    const CAP = 3;
+    const NB = 4;
+    c.localGet(NF);
+    c.f64Const(DENSE_GROW_LIMIT);
+    c.f64Gt();
+    c.ifVoid();
+    k.deps.fence(c, (x) => k.deps.lit(x, DENSE_GROW_STOP));
+    c.return_();
+    c.end();
+    c.localGet(NF);
+    c.i32TruncF64U();
+    c.localSet(N);
+    c.localGet(N);
+    c.localGet(VEC);
+    c.structGet(v.struct, VEC_BUF);
+    c.arrayLen();
+    c.i32GtU();
+    c.ifVoid();
+    c.localGet(VEC);
+    c.structGet(v.struct, VEC_BUF);
+    c.arrayLen();
+    c.i32Const(1);
+    c.i32Shl();
+    c.i32Const(4);
+    c.i32Or();
+    c.localTee(CAP);
+    c.localGet(N);
+    c.localGet(CAP);
+    c.localGet(N);
+    c.i32GtU();
+    c.select();
+    c.arrayNewDefault(v.bufType);
+    c.localSet(NB);
+    c.localGet(NB);
+    c.i32Const(0);
+    c.localGet(VEC);
+    c.structGet(v.struct, VEC_BUF);
+    c.i32Const(0);
+    b.arrLen(c, (x) => x.localGet(VEC));
+    c.arrayCopy(v.bufType, v.bufType);
+    c.localGet(VEC);
+    c.localGet(NB);
+    c.refAsNonNull();
+    c.structSet(v.struct, VEC_BUF);
+    c.end();
+    c.localGet(VEC);
+    c.localGet(N);
+    c.structSet(v.struct, VEC_LEN);
+    k.mb.setBody(idx, [I32, I32, { kind: "ref", nullable: true, typeIndex: v.bufType }], c.bytes());
+  });
 }

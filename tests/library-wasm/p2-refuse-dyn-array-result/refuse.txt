@@ -1,0 +1,1 @@
+SC4003 the result is 'jsval', which has no class

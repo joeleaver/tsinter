@@ -1,20 +1,19 @@
-/* GH #214 H1: the holes MATRIX (docs/design/dynamic-array-holes.md §6).
- * Every way this unit has of making a hole in a dynamic array, times every
- * observer of §3.1, each cell against Node at test time, on both lanes.
+/* GH #214 H1 + H2: the holes MATRIX (docs/design/dynamic-array-holes.md
+ * §6). Every way a program has of making a hole in a dynamic array, times
+ * every observer of §3.1, each cell against Node at test time, on both
+ * lanes.
  *
- * No writer makes a hole before H2, so the holes come from the test-only
- * hook (dyn-array.ts, `emitDeleteElement`): built with
- * SCRIPTC_WASM_TEST_HOLES=1, `delete a[i]` of an in-range element writes
- * the hole Node leaves. The source is plain TypeScript, so Node runs the
- * same program. Without the variable the delete is the named refusal it
- * always was (the "hook fenced" row below).
+ * The holes come from the real writers (H2): `delete a[i]`, a write past
+ * the end, a growing `length`, `map` over an array its callback shrinks,
+ * and `Object.assign` of index keys. The source is plain TypeScript, so
+ * Node runs the same program.
  *
  * One program per observer runs it over every SHAPE (a fresh array each),
  * printing a marker line before each; a cell is one shape's slice of the
  * output. Operations that stay refused on a dynamic array are FENCE cells:
  * they assert the refusal's text, not Node's answer. The NODE ROWS at the
- * end need no hook: they are H1's fixes that a program could already see
- * (apply's copy, live-length walks, the `any[]` producers). */
+ * end are fixes a program can see in one line each (apply's copy,
+ * live-length walks, the `any[]` producers, the writers' edges). */
 import { execFile, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,7 +24,6 @@ import { compile } from "../src/index.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
 
 const run = promisify(execFile);
-const HOOK = "SCRIPTC_WASM_TEST_HOLES";
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-h1-holes-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
@@ -69,29 +67,20 @@ async function laneRun(lane: Lane, path: string): Promise<Out> {
 /** A compile refusal, or the program's run. */
 type Built = { refused: string } | { got: Out };
 
-/** Compiles `src` (as `id`) on `lane` with the hook on or off and runs it. */
-async function buildRun(id: string, src: string, lane: Lane, hook: boolean): Promise<{ built: Built; entry: string }> {
-  const dir = join(scratch, `${id}-${lane}-${hook ? "hook" : "plain"}`);
+/** Compiles `src` (as `id`) on `lane` and runs it. */
+async function buildRun(id: string, src: string, lane: Lane): Promise<{ built: Built; entry: string }> {
+  const dir = join(scratch, `${id}-${lane}`);
   mkdirSync(dir, { recursive: true });
   const entry = join(dir, "main.ts");
   writeFileSync(entry, src + "\n");
-  const prev = process.env[HOOK];
-  if (hook) process.env[HOOK] = "1";
-  else delete process.env[HOOK];
-  let res: Awaited<ReturnType<typeof compile>>;
-  try {
-    res = await compile(entry, { outPath: join(dir, lane === "wasm" ? "p.wasm" : "program"), outDir: dir, backend: lane });
-  } finally {
-    if (prev === undefined) delete process.env[HOOK];
-    else process.env[HOOK] = prev;
-  }
+  const res = await compile(entry, { outPath: join(dir, lane === "wasm" ? "p.wasm" : "program"), outDir: dir, backend: lane });
   if (!res.ok) return { built: { refused: res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ") }, entry };
   return { built: { got: await laneRun(lane, res.binaryPath) }, entry };
 }
 
 /* ---- the shapes: every way of making a hole --------------------------- */
 
-/** Each shape builds a fresh array into `a`; `delete` is the hook. */
+/** Each shape builds a fresh array into `a`. */
 const SHAPES: Record<string, string> = {
   // §3.1's mk(): a run of two holes between present elements
   mid: `a = JSON.parse("[1, 2, 3, 4]"); delete a[1]; delete a[2];`,
@@ -111,6 +100,19 @@ const SHAPES: Record<string, string> = {
   long: `a = JSON.parse("[" + Array.from({ length: 30 }, (_, i) => i).join(",") + "]"); for (const i of [2, 3, 4, 10, 20, 29]) delete a[i];`,
   gappy: `a = JSON.parse("[" + Array.from({ length: 250 }, (_, i) => i).join(",") + "]"); for (let i = 1; i < 200; i += 2) delete a[i];`,
   wide: `a = JSON.parse("[" + Array.from({ length: 160 }, (_, i) => i).join(",") + "]"); for (let i = 1; i < 151; i++) delete a[i];`,
+  // the writers of H2: §3.1's mk() itself, a write past the end
+  past: `a = JSON.parse("[1]"); a[3] = 4;`,
+  far: `a = JSON.parse('["x"]'); a[180] = "y";`,
+  // past the end through a static any[] and unknown[] (TypeScript's routes)
+  "any[]": `const t: any[] = [1, 2]; t[5] = 6; a = t;`,
+  "unknown[]": `const u: unknown[] = [1]; u[2] = "z"; a = u;`,
+  grow: `a = JSON.parse("[1, 2]"); a.length = 5;`,
+  // truncation nulls what it vacates, so growing again exposes holes,
+  // never the old values (design rule 4)
+  regrow: `a = JSON.parse("[1, 2, 3, 4]"); a.length = 1; a.length = 4;`,
+  "pop regrow": `a = JSON.parse("[1, 2, 3, 4]"); a.pop(); a.pop(); a[3] = 9;`,
+  "map shrink": `const s: any = JSON.parse("[1, 2, 3, 4]"); a = s.map((x: any, i: number) => { if (i === 0) s.length = 2; return x * 2; });`,
+  assign: `a = Object.assign(JSON.parse("[1]"), { 3: 4 });`,
 };
 
 /* ---- the observers: §3.1, one per cell column ------------------------- */
@@ -187,6 +189,11 @@ const OBSERVERS: Record<string, string> = {
   join: `console.log(a.join(), a.join("-"), String(a), a + "", \`\${a}\`);`,
   JSON: `console.log(JSON.stringify(a), JSON.stringify({ a }), JSON.stringify(a, null, 1));`,
   structuredClone: `const b = structuredClone(a); console.log(b, 1 in b, b.length);`,
+  // a TYPED callback parameter over the dynamic array (map keeps the holes
+  // of the numeric projection)
+  "typed callback": `const n: any = a.map((x: any) => (typeof x === "number" ? x : 0)); const v = L();
+    n.forEach((x: number, i: number) => { v.push(i + ":" + (x + 1)); });
+    console.log(v, n.filter((x: number) => x > 0), n.some((x: number) => x > 100), n.findIndex((x: number) => x === undefined));`,
 };
 
 /** Operations that stay refused on a dynamic array (design §6): the cell
@@ -254,7 +261,7 @@ function observed(name: string, body: string, lane: Lane): Promise<{ node: Out; 
   let p = memo.get(key);
   if (p === undefined) {
     p = (async () => {
-      const { built, entry } = await buildRun(`obs-${slug(name)}`, program(body), lane, true);
+      const { built, entry } = await buildRun(`obs-${slug(name)}`, program(body), lane);
       if ("refused" in built) throw new Error(`${name} refused on ${lane}: ${built.refused}`);
       return { node: nodeRun(entry), got: built.got };
     })();
@@ -263,7 +270,7 @@ function observed(name: string, body: string, lane: Lane): Promise<{ node: Out; 
   return p;
 }
 
-describe("dynamic-array holes matrix (GH #214 H1)", () => {
+describe("dynamic-array holes matrix (GH #214 H1, H2)", () => {
   for (const lane of LANES) {
     for (const [obs, body] of Object.entries(OBSERVERS)) {
       describe(`${obs} [${lane}]`, () => {
@@ -283,20 +290,12 @@ describe("dynamic-array holes matrix (GH #214 H1)", () => {
     for (const [op, f] of Object.entries(FENCES)) {
       test(`fence: ${op} on a dynamic array refuses by name [${lane}]`, async () => {
         const src = `${PRELUDE}\nconst a: any = mk("mid");\n${f.src}`;
-        const { built } = await buildRun(`fence-${slug(op)}`, src, lane, true);
+        const { built } = await buildRun(`fence-${slug(op)}`, src, lane);
         const said = "refused" in built ? built.refused : built.got.stderr;
         if (!("refused" in built)) expect(built.got.exitCode).not.toBe(0);
         expect(said).toContain(f.text);
       }, 300_000);
     }
-    test(`hook fenced: without ${HOOK}, delete of an element is the named refusal [${lane}]`, async () => {
-      const src = `const a: any = JSON.parse("[1, 2, 3]");\ndelete a[1];\nconsole.log(a);`;
-      const { built } = await buildRun("hook-off", src, lane, false);
-      if ("refused" in built) throw new Error(`refused at compile time: ${built.refused}`);
-      expect(built.got.exitCode).not.toBe(0);
-      expect(built.got.stdout).toBe("");
-      expect(built.got.stderr).toContain("'delete' of an array element (the hole Node leaves) is not supported yet");
-    }, 300_000);
   }
 });
 
@@ -344,15 +343,82 @@ b.sort((x: any, y: any) => x - y);
 console.log(b, 2 in b, b.toSorted());`,
   "any[] pop of an empty array": `const a: any[] = [];
 console.log(a.pop(), a.length);`,
+  // H2: Object.assign onto an array target writes its index keys through
+  "Object.assign onto an array": `console.log(Object.assign(JSON.parse("[]"), JSON.parse("[1, 2]")), Object.assign(JSON.parse("[]"), JSON.parse("[1, 2]")).length);
+const n: any = JSON.parse("[9]");
+console.log(Object.assign(n, JSON.parse("[1, 2]")), n.length);
+const z: any = Object.assign(JSON.parse("[1]"), { 3: 4, length: 6 });
+console.log(z, z.length, 2 in z);
+const t: any[] = [9];
+console.log(Object.assign(t, [1, 2]), Object.assign(JSON.parse("[1, 2, 3]"), { length: 1 }));`,
+  // H2: map whose callback shrinks its array leaves holes past the cut
+  "map shrink": `const a: any = JSON.parse("[1, 2, 3, 4]");
+const r = a.map((x: any, i: number) => { if (i === 0) a.length = 2; return x; });
+console.log(r, 3 in r, r.length, Object.keys(r));`,
+  // H2: growth edges — a write at the end appends (no hole), a growing
+  // length then a write inside it, delete past the end is a no-op
+  "writer edges": `const a: any = JSON.parse("[1]");
+a[1] = 2; a.length = 3; a[2] = 3; console.log(a, Object.keys(a));
+console.log(delete a[10], a.length, delete a[0], a, a.length);
+a.length = 0; a[2] = "c"; console.log(a, a.length, 0 in a);`,
 };
 
-describe("H1 Node rows (GH #214)", () => {
+describe("H1 and H2 Node rows (GH #214)", () => {
   for (const lane of LANES) {
     for (const [id, src] of Object.entries(NODE_ROWS)) {
       test(`${id} [${lane}]`, async () => {
-        const { built, entry } = await buildRun(`row-${slug(id)}`, src, lane, false);
+        const { built, entry } = await buildRun(`row-${slug(id)}`, src, lane);
         if ("refused" in built) throw new Error(`${id} refused on ${lane}: ${built.refused}`);
         expect(built.got).toEqual(nodeRun(entry));
+      }, 300_000);
+    }
+  }
+});
+
+/* ---- H2's named stops: where the writers still refuse ---------------- */
+
+const STOPS: Record<string, { src: string; stdout: string; text: string }> = {
+  // S152: a write leaving holes past the dense limit (2^26 elements)
+  "far write past the dense limit": {
+    src: `const a: any = JSON.parse("[1]");\nconsole.log("before");\na[67108864] = 1;\nconsole.log(a.length);`,
+    stdout: "before\n",
+    text: "a write that grows a dynamic array past 67108864 elements while leaving holes (Node keeps a sparse array; this build allocates every hole — SEMANTICS.md S152) is not supported",
+  },
+  "length growth past the dense limit": {
+    src: `const a: any = JSON.parse("[1]");\nconsole.log("before");\na.length = 67108865;\nconsole.log(a.length);`,
+    stdout: "before\n",
+    text: "a write that grows a dynamic array past 67108864 elements while leaving holes",
+  },
+  // S016: an array has no property table, so a non-index key stops
+  "Object.assign of a non-index key onto an array": {
+    src: `const a: any = JSON.parse("[1]");\nconsole.log("before");\nObject.assign(a, { 2: 3, nope: 1 });\nconsole.log(a);`,
+    stdout: "before\n",
+    text: "Cannot create property 'nope' on array",
+  },
+  // S110 (f), S115: a view of typed storage has no holes to leave
+  "delete through a view": {
+    src: `const t: number[] = [1, 2, 3];\nconst v: any = t;\nconsole.log("before");\ndelete v[1];\nconsole.log(t);`,
+    stdout: "before\n",
+    text: "'delete' of an element of an array shared from typed code (the hole Node leaves; typed storage has none — SEMANTICS.md S115) is not supported yet",
+  },
+  // S119 (b), design decision 3: once a typed array had a hole, an
+  // undefined element of a dynamic array may be that hole copied in
+  "typed hole, then a dynamic undefined": {
+    src: `const n: number[] = [];\nn[2] = 1;\nconsole.log(n.length);\nconst j: any = JSON.parse("[1]");\nj.push(undefined);\nconsole.log(Object.keys(j));`,
+    stdout: "3\n",
+    text: "observing a dynamic array element that holds undefined once the program has made a hole in a typed array",
+  },
+};
+
+describe("H2 named stops (GH #214)", () => {
+  for (const lane of LANES) {
+    for (const [id, f] of Object.entries(STOPS)) {
+      test(`${id} [${lane}]`, async () => {
+        const { built } = await buildRun(`stop-${slug(id)}`, f.src, lane);
+        if ("refused" in built) throw new Error(`${id} refused on ${lane}: ${built.refused}`);
+        expect(built.got.stdout).toBe(f.stdout);
+        expect(built.got.exitCode).toBe(1);
+        expect(built.got.stderr).toContain(f.text);
       }, 300_000);
     }
   }

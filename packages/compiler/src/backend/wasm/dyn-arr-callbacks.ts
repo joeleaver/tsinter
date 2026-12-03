@@ -192,18 +192,8 @@ export function emitCallbackWalk(f: ArrInvokeFrame): void {
       c.ifVoid();
       step();
       c.end();
-      if (method === "map") {
-        c.else_();
-        // An index the array has shrunk past: Node leaves a hole in the
-        // output; this tier still writes `undefined` there until H2
-        // retires the padded-slot divergence (SEMANTICS.md S016).
-        b.arrSet(
-          c,
-          (x) => x.localGet(OUT),
-          (x) => x.localGet(I),
-          (x) => x.globalGet(b.undefinedGlobal()),
-        );
-      }
+      // An index the array has shrunk past: `map`'s output slot stays the
+      // hole it was made as (arrNewLen), as Node leaves it (GH #214 H2).
       c.end();
     },
   );

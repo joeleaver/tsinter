@@ -185,11 +185,25 @@ on lines H1 rewrites, and are fixed there with Node rows.
 
 Today, JS, both lanes, RUN: index 1,000,000 and 16,777,217 work; 2,147,483,639 traps with "requested new
 array is too large" (S016's uncatchable band); 4,294,967,294 stops by name. TypeScript fences 1,000,000 (RUN); the others are UNTESTED there.
-A slot is 4 bytes under V8 with pointer compression and 8 on wasm-native (wasm2c.ts 684), READ: 2^26 is 256 MB and
-512 MB, plus the old buffer while growing. UNTESTED.
-Proposal: dense up to 2^26, a named fence above it (S122), replacing the trap. S119's 2^24 limit for
-`new Array(n)` cannot be reused: 16,777,217 runs today and would become a refusal. 2^26 can refuse a program that runs today as well: nothing
-between 16,777,217 and 2,147,483,639 was run. H2 measures time and memory on both lanes before setting the limit.
+A slot is 4 bytes under V8 with pointer compression and 8 on wasm-native (wasm2c.ts 684), READ.
+**Decided in H2: dense up to 2^26 elements, a named fence above it (S152, S122), replacing the trap.**
+S119's 2^24 limit for `new Array(n)` was not reused: 16,777,217 ran before H2 and would have become a refusal.
+
+H2 measured it on nico-top (RUN, 3 runs each, the medians): `const a: any = JSON.parse("[1]"); a[n - 1] = 1;`
+then `a.length`, `a.indexOf(2)` (a walk over every hole) and `5 in a`; all three lanes print the same.
+`/usr/bin/time` wall time and peak RSS of the whole process:
+
+| n | wasm (V8 host) | wasm-native | Node v24 |
+|---|---|---|---|
+| 2^24 | 0.85 s, 240 MB | 0.09 s, 3 MB | 0.49 s, 64 MB |
+| 2^25 | 1.05 s, 371 MB | 0.17 s, 3 MB | 0.84 s, 64 MB |
+| 2^26 | 1.47 s, 632 MB | 0.35 s, 3 MB | 1.68 s, 64 MB |
+
+The wasm lane's RSS grows about 8 bytes per slot (130 MB per 2^24 slots) over its host's ~110 MB start.
+wasm-native's buffer is zero pages the walk only reads, so it is never resident: a program that fills the
+slots pays 8 bytes each there (512 MB at 2^26). Node keeps a sparse (dictionary) array. At 2^26 both lanes
+stay within Node's time; 2^27 would put the wasm lane past 1 GB, so 2^26 stays. Programs between 2^26 and
+2,147,483,639 that ran (or trapped) before H2 now stop by name.
 
 ### 3.4 Other cases
 
@@ -211,7 +225,7 @@ between 16,777,217 and 2,147,483,639 was run. H2 measures time and memory on bot
 | `any[]` | the same vector, nothing to convert; its helpers already write null for a gap under `undefSlots` (READ). Once null means hole, those that mean `undefined` (the static sort's write-back, emitter.ts 41677 and 41847; `Array.from({length})`'s `arrayNewLen`) would turn values into holes silently, so H1 fixes them before any reader changes |
 | JSON | stringify writes `null`; parse makes no holes (revivers are refused) |
 | structuredClone | holes kept |
-| library host boundary | lists cross as typed values (READ, wasm-library-mode.md), so no dynamic vector crosses; UNTESTED, H2 gets a row |
+| library host boundary | lists cross as typed values (READ, wasm-library-mode.md), so no dynamic vector crosses: an `unknown[]` parameter and an `any[]` result holding a hole both refuse at build with SC4003 (RUN, H2: `tests/library-wasm/p2-refuse-dyn-array-param`, `-result`) |
 | spawn/TLS/dgram option lists | read through `arrGet` |
 
 ## 5. Register changes
@@ -279,8 +293,8 @@ moves emitter sites, so land P3 first too. Neither is needed by this work. READ 
 ## 8. Not established
 
 The audit's 5 undecided rows were settled in H0 (audit §11); that no null reaches dyn code today through `any[]` (two routes refuse at
-build and the sort route matches Node, RUN; the rest were not tried); memory and time at the cap; the cost
-of H1's skip logic and of `apply`'s copy; that the library boundary never carries a dynamic vector; writes to
+build and the sort route matches Node, RUN; the rest were not tried); the cost
+of H1's skip logic and of `apply`'s copy; writes to
 `Array.prototype`; that check mode catches every escape. Typed-array kinds (`Uint8Array` and so on) have no holes in JS.
 
 Evidence (programs, logs, throwaway patch): master session's notes folder, `gh260-evidence/`; raw oracle in §3.1.

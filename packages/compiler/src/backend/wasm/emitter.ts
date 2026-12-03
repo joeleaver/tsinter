@@ -27390,7 +27390,7 @@ class Assembler {
             code.localGet(d);
             code.localGet(k);
             code.localGet(v);
-            code.call((e as { sloppy?: boolean }).sloppy === true ? this.dyn.sloppySet("keySet") : this.dyn.keySet());
+            code.call((e as { sloppy?: boolean }).sloppy === true ? this.dyn.sloppySet() : this.dyn.keySet());
             this.emitPendingCheck();
             this.releaseScratch(errRef, er);
             this.releaseScratch(dynRef, v);
@@ -27409,7 +27409,7 @@ class Assembler {
           this.walkExpr(e.args[1]!);
           this.guardDynKeyTop(e.args[1]!);
           this.walkExpr(e.args[2]!);
-          code.call((e as { sloppy?: boolean }).sloppy === true ? this.dyn.sloppySet("keySet") : this.dyn.keySet());
+          code.call((e as { sloppy?: boolean }).sloppy === true ? this.dyn.sloppySet() : this.dyn.keySet());
           this.emitPendingCheck();
           return;
         }
@@ -35547,7 +35547,7 @@ class Assembler {
             this.walkExpr(e.args[0]!);
             this.pushStrLit(e.name);
             this.walkExpr(e.args[1]!);
-            code.call((e as { sloppy?: boolean }).sloppy === true ? this.dyn.sloppySet("keySet") : this.dyn.keySet());
+            code.call((e as { sloppy?: boolean }).sloppy === true ? this.dyn.sloppySet() : this.dyn.keySet());
             this.emitPendingCheck();
             return;
           }
@@ -35581,7 +35581,7 @@ class Assembler {
             this.walkExpr(e.args[0]!);
             this.emitJsvalIndexKeyString(e.args[1]!);
             this.walkExpr(e.args[2]!);
-            code.call(sloppyWrite ? this.dyn.sloppySet("islandSetIdx") : this.dyn.islandSetIdx());
+            code.call(sloppyWrite ? this.dyn.sloppySet() : this.dyn.keySet());
             this.emitPendingCheck();
             return;
           }

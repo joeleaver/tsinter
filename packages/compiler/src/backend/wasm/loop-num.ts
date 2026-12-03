@@ -393,7 +393,7 @@ export class LoopNum {
         code.call(dyn.keyGet());
       } else {
         code.localGet(v);
-        code.call(dyn.islandSetIdx());
+        code.call(dyn.keySet());
       }
       this.deps.emitPendingCheck();
     };

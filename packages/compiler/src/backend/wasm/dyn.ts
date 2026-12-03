@@ -142,8 +142,9 @@ import { Shapes } from "./shapes.js";
 import { ProtoIc } from "./proto-ic.js";
 import type { ArraySort } from "./sort.js";
 import { emitArrInvoke } from "./dyn-arr-invoke.js";
-import { VEC_LEN, arrTruncate, arrValues, deepEqSlots, dynBufType, emitArrGet, emitArrGetLive, emitArrHas, emitArrMove, emitArrOwn, emitArrPresent, emitArrSet, emitBufCopyOwn, emitBufOwn, type OwnReason } from "./dyn-array.js";
+import { VEC_LEN, arrGrow, arrTruncate, arrValues, deepEqSlots, dynBufType, emitArrGet, emitArrGetLive, emitArrHas, emitArrMove, emitArrOwn, emitArrPresent, emitArrSet, emitArrSlot, emitBufCopyOwn, emitBufOwn, type OwnReason } from "./dyn-array.js";
 import { emitFlatCast } from "./strings.js";
+import { assignArr, emitAssignByKeySet } from "./dyn-arr-assign.js";
 import { RE_F_DYN_BOX, RE_F_LAST_INDEX } from "./regex-value.js";
 import { F64, I32, ModuleBuilder, type FieldType, type ValType } from "./module.js";
 
@@ -457,8 +458,9 @@ export interface DynDeps {
   /** Unit U (SEMANTICS.md S119 (b)): the module's "a hole was made" i32
    * global, when the module was lowered with undefSlots — an array that
    * crossed in from typed storage holds the element's `undefined` where
-   * Node may keep a hole, so `in`/Object.hasOwn over such an index fences
-   * once the program has made one. */
+   * Node may keep a hole, so a presence read of such an element stops by
+   * name once the program has made one (dyn-array.ts typedGapGuard). Only
+   * typed writers raise it. */
   holesMade?: () => number;
   /** The exception cell's kind global — 0 when nothing is pending. The
    * invoke helpers test it after a sub-helper that may have thrown, which
@@ -3911,8 +3913,8 @@ export class DynBuilder {
    * composites as their own views) — reading a snapshot taken at the read
    * is reading the value. The WRITERS are taught explicitly, because a
    * write into a snapshot would be lost: keyed reads and writes, index
-   * writes and `length` go straight to the accessors (keyGet/keySet/
-   * islandSetIdx); the mutating Array methods run over a snapshot and
+   * writes and `length` go straight to the accessors (keyGet/keySet);
+   * the mutating Array methods run over a snapshot and
    * write it back; Object.assign writes member by member; strict
    * equality compares the TOKENS (two views of one static value are one
    * JS value). Every other reader that casts the ref slot to a vector or
@@ -4605,7 +4607,7 @@ export class DynBuilder {
       c.localGet(0);
       c.localGet(I);
       c.call(this.viewGetI());
-      this.arrHas(c, (x) => x.localGet(1), (x) => x.localGet(I));
+      emitArrSlot(this, c, (x) => x.localGet(1), (x) => x.localGet(I));
       c.call(this.strictEq());
       c.i32Eqz();
       c.ifVoid();
@@ -4941,23 +4943,6 @@ export class DynBuilder {
     });
   }
 
-  islandSetIdx(): number {
-    if (!this.viewsLive) return this.islandSetIdxRaw();
-    return this.viewFront(
-      "islandSetIdxV",
-      [this.dynRef(), this.deps.strRef(), this.dynRef()],
-      [],
-      [],
-      () => this.islandSetIdxRaw(),
-      (c) => {
-        c.localGet(0);
-        c.localGet(1);
-        c.localGet(2);
-        c.call(this.viewKeySet());
-      },
-    );
-  }
-
   /** Strict equality where views are live: two views are one JS value
    * exactly when they show one static value (the TOKEN); a view never
    * equals anything else. */
@@ -5014,64 +4999,7 @@ export class DynBuilder {
       [this.dynRef()],
       [this.arrRef(), I32, I32, this.dynRef()],
       () => this.assignRaw(),
-      (c) => {
-        const dynT = this.dynT();
-        c.localGet(1);
-        c.structGet(dynT, DYN_KIND);
-        c.i32Const(DK.UNDEF);
-        c.i32Eq();
-        c.localGet(1);
-        c.structGet(dynT, DYN_KIND);
-        c.i32Const(DK.NULL);
-        c.i32Eq();
-        c.i32Or();
-        c.ifVoid();
-        c.localGet(0);
-        c.return_();
-        c.end();
-        c.localGet(1);
-        c.i32Const(this.symLive ? 10 : 2); // entries, symbol keys too (CopyDataProperties)
-        c.call(this.objWalkUser());
-        c.localTee(P);
-        c.refIsNull();
-        c.ifVoid();
-        c.refNull(dynT);
-        c.return_();
-        c.end();
-        this.arrPayload(c, (x) => x.localGet(P));
-        c.localTee(PAIRS);
-        c.structGet(this.deps.arrVec().struct, VEC_LEN);
-        c.localSet(N);
-        c.i32Const(0);
-        c.localSet(I);
-        c.block();
-        c.loop();
-        c.localGet(I);
-        c.localGet(N);
-        c.i32GeU();
-        c.brIf(1);
-        this.arrOwn(c, (x) => x.localGet(PAIRS), (x) => x.localGet(I), "pair");
-        c.localSet(P);
-        c.localGet(0);
-        this.arrOwn(c, (x) => this.arrPayload(x, (y) => y.localGet(P)), (x) => x.i32Const(0), "pair");
-        c.structGet(dynT, DYN_REF);
-        emitFlatCast(c, this.deps.strType());
-        this.arrOwn(c, (x) => this.arrPayload(x, (y) => y.localGet(P)), (x) => x.i32Const(1), "pair");
-        c.call(this.keySet());
-        c.globalGet(this.deps.excKind());
-        c.ifVoid();
-        c.refNull(dynT);
-        c.return_();
-        c.end();
-        c.localGet(I);
-        c.i32Const(1);
-        c.i32Add();
-        c.localSet(I);
-        c.br(0);
-        c.end();
-        c.end();
-        c.localGet(0);
-      },
+      (c) => emitAssignByKeySet(this, c, { pairs: PAIRS, n: N, i: I, p: P }),
     );
   }
 
@@ -8966,8 +8894,9 @@ export class DynBuilder {
 
   /** %w.dyn.keySet(d, k, v) — `d[k] = v`, `scr_dyn_key_set` ported. OBJ
    * writes through objPut (later duplicates win, the surviving entry
-   * keeps its original key); an ARR takes CANONICAL INDEX writes, holes
-   * padding with undefined exactly like JS length growth. Every other
+   * keeps its original key); an ARR takes CANONICAL INDEX writes, a write
+   * past the end leaving holes as JS does (arrGrow, up to its limit,
+   * SEMANTICS.md S152), and `length`. Every other
    * receiver THROWS Node's catchable TypeError — the nullish
    * "Cannot set properties of undefined (setting 'k')" and, for the rest,
    * strict mode's "Cannot create property 'k' on number '5'" (the
@@ -8976,52 +8905,8 @@ export class DynBuilder {
    * SEMANTICS.md S016: a NON-INDEX key on a dyn array throws where Node
    * adds an expando (the ARR payload is a bare vector with no property
    * table beside it), and an index at or past 2^31 — where canonIdx bails
-   * — throws where Node grows the array. C would instead push undefined
-   * two billion times, so the throw is the same disagreement arriving in
-   * finite time. Every OTHER receiver's refusal is Node's own text. */
-  /** %w.dyn.islandSetIdx(recv, key, value) — an ISLAND write `o[k] = v`
-   * (jsOp setIdx): keySet, except that an ARR receiver written at an index
-   * PAST its length throws a named Error. The engine leaves holes there
-   * (`length` grows, the skipped slots are absent: forEach, indexOf,
-   * filter, join and inspect all see them), and this tier's dense vector
-   * would pad with undefined instead (S016) — silently different; since
-   * `any[]` became the island array (unit H) that write is refused here
-   * rather than answered (SEMANTICS.md S110 (f)). The checked-dynamic
-   * (`unknown`) write keeps S016's padding. */
-  private islandSetIdxRaw(): number {
-    return this.cached("islandSetIdx", [this.dynRef(), this.deps.strRef(), this.dynRef()], [], (idx) => {
-      const c = new Code();
-      const I = 3;
-      this.tplWriteGuard(c);
-      c.localGet(0);
-      c.structGet(this.dynT(), DYN_KIND);
-      c.i32Const(DK.ARR);
-      c.i32Eq();
-      c.ifVoid();
-      c.localGet(1);
-      c.call(this.canonIdx());
-      c.localTee(I);
-      this.arrLen(c, (x) => this.arrPayload(x, (y) => y.localGet(0)));
-      c.i32GtS();
-      c.ifVoid();
-      this.deps.fence(c, (x) => {
-        this.deps.lit(x, "writing an island array at index ");
-        x.localGet(1);
-        x.call(this.deps.concat());
-        this.deps.lit(x, " past its length (the holes Node leaves) is not supported yet on the wasm lane");
-        x.call(this.deps.concat());
-      });
-      c.return_();
-      c.end();
-      c.end();
-      c.localGet(0);
-      c.localGet(1);
-      c.localGet(2);
-      c.call(this.keySet());
-      this.mb.setBody(idx, [I32], c.bytes());
-    });
-  }
-
+   * — throws where Node grows the array. Every OTHER receiver's refusal
+   * is Node's own text. */
   private keySetRaw(): number {
     return this.cached("keySet", [this.dynRef(), this.deps.strRef(), this.dynRef()], [], (idx) => {
       const dynT = this.dynT();
@@ -9131,30 +9016,27 @@ export class DynBuilder {
       c.ifVoid();
       this.arrPayload(c, (x) => x.localGet(0));
       c.localSet(A);
-      // Pad to the index: C's `while (len <= idx) push(undefined)`. A gap
-      // padded here is a hole in Node (S016) — mark the module's "a hole
-      // was made" flag so `in`/Object.hasOwn over such an index fence
-      // instead of answering true (GH #86 review).
-      if (this.deps.holesMade !== undefined) {
-        c.localGet(IDX);
-        this.arrLen(c, (x) => x.localGet(A));
-        c.i32GtU();
-        c.ifVoid();
-        c.i32Const(1);
-        c.globalSet(this.deps.holesMade());
-        c.end();
-      }
-      c.block();
-      c.loop();
-      this.arrLen(c, (x) => x.localGet(A));
+      // Past the end: the length grows to the index and the skipped slots
+      // are holes, as in Node (arrGrow, GH #214 H2); at the end, an append.
       c.localGet(IDX);
+      this.arrLen(c, (x) => x.localGet(A));
       c.i32GtU();
-      c.brIf(1);
+      c.ifVoid();
       c.localGet(A);
-      c.globalGet(this.undefinedGlobal());
-      c.call(this.deps.arrPush());
-      c.br(0);
+      c.localGet(IDX);
+      c.f64ConvertI32U();
+      c.f64Const(1);
+      c.f64Add();
+      c.call(arrGrow(this));
       c.end();
+      c.localGet(IDX);
+      this.arrLen(c, (x) => x.localGet(A));
+      c.i32Eq();
+      c.ifVoid();
+      c.localGet(A);
+      c.localGet(2);
+      c.call(this.deps.arrPush());
+      c.return_();
       c.end();
       this.arrSet(
         c,
@@ -9164,9 +9046,8 @@ export class DynBuilder {
       );
       c.return_();
       c.end();
-      // Unit H: `length` truncates (Node's own answer); growing it would
-      // leave the holes the dense vector cannot hold, so it refuses by
-      // name, like an index write past the end (S110 (f)).
+      // `length` truncates, the vacated slots nulled, or grows, the new
+      // slots holes (GH #214 H2) — Node's own answers both ways.
       this.pushIsLength(c, (x) => x.localGet(1));
       c.ifVoid();
       c.localGet(2);
@@ -9195,8 +9076,9 @@ export class DynBuilder {
       c.f64ConvertI32U();
       c.f64Gt();
       c.ifVoid();
-      this.deps.fence(c, (x) =>
-        this.deps.lit(x, "growing a dynamic array's length past its elements (the holes Node leaves) is not supported yet on the wasm lane"));
+      c.localGet(A);
+      c.localGet(LF);
+      c.call(arrGrow(this));
       c.return_();
       c.end();
       c.localGet(A);
@@ -9492,7 +9374,6 @@ export class DynBuilder {
       const IDX = 3;
       const FP = 4;
       const R = 5;
-      const E = 6;
       c.localGet(0);
       c.structGet(dynT, DYN_KIND);
       c.localSet(K);
@@ -9580,12 +9461,9 @@ export class DynBuilder {
         c.i32Const(0);
         c.end();
         c.end();
-        // GH #86 review: an in-range index of an ARRAY whose slot is a hole
-        // answers false, as HasProperty does — a null slot is the tree's own
-        // hole (flatInto's rule); an element's `undefined` that crossed in
-        // from typed storage may be a hole Node keeps, which the tree
-        // cannot tell from an explicit undefined once the program has made
-        // a hole — that one fences (SEMANTICS.md S119 (b)).
+        // An in-range index of an ARRAY whose slot is a hole answers false,
+        // as HasProperty does (a slot holding a typed array's `undefined`
+        // once the program made a typed hole stops in arrHas, S119 (b)).
         c.localTee(R);
         c.localGet(K);
         c.i32Const(DK.ARR);
@@ -9597,24 +9475,10 @@ export class DynBuilder {
         c.i32And();
         c.ifVoid();
         this.arrHas(c, (x) => this.arrPayload(x, (y) => y.localGet(0)), (x) => x.localGet(IDX));
-        c.localTee(E);
         c.refIsNull();
         c.ifVoid();
         c.i32Const(0);
         c.localSet(R);
-        c.else_();
-        if (this.deps.holesMade !== undefined) {
-          c.localGet(E);
-          c.structGet(dynT, DYN_KIND);
-          c.i32Const(DK.UNDEF);
-          c.i32Eq();
-          c.globalGet(this.deps.holesMade());
-          c.i32And();
-          c.ifVoid();
-          this.deps.fence(c, (x) =>
-            this.deps.lit(x, "'in' or Object.hasOwn over an array index that may be a hole (a write past an array's end leaves undefined where Node keeps a hole — SEMANTICS.md S119)"));
-          c.end();
-        }
         c.end();
         c.end();
         c.localGet(R);
@@ -9723,17 +9587,17 @@ export class DynBuilder {
       c.i32Const(0);
       this.mb.setBody(
         idx,
-        [I32 /* K=2 */, I32 /* IDX=3 */, { kind: "ref", nullable: true, typeIndex: this.fnPropsT() } /* FP=4 */, I32 /* R=5 */, this.dynRef() /* E=6 */],
+        [I32 /* K=2 */, I32 /* IDX=3 */, { kind: "ref", nullable: true, typeIndex: this.fnPropsT() } /* FP=4 */, I32 /* R=5 */],
         c.bytes(),
       );
     });
   }
 
   /** A write in sloppy code (GH #86 review): a string, number or boolean
-   * receiver ignores it, as JS does; everything else writes as `base`
-   * (keySet or islandSetIdx) does — undefined and null still throw. */
-  sloppySet(base: "keySet" | "islandSetIdx"): number {
-    return this.cached(`sloppy:${base}`, [this.dynRef(), this.deps.strRef(), this.dynRef()], [], (idx) => {
+   * receiver ignores it, as JS does; everything else writes as keySet
+   * does — undefined and null still throw. */
+  sloppySet(): number {
+    return this.cached("sloppy:keySet", [this.dynRef(), this.deps.strRef(), this.dynRef()], [], (idx) => {
       const c = new Code();
       const K = 3;
       c.localGet(0);
@@ -9760,7 +9624,7 @@ export class DynBuilder {
       c.localGet(0);
       c.localGet(1);
       c.localGet(2);
-      c.call(base === "keySet" ? this.keySet() : this.islandSetIdx());
+      c.call(this.keySet());
       if (this.objModelLive) {
         c.i32Const(0);
         c.globalSet(this.om.sloppyGlobal());
@@ -11186,6 +11050,16 @@ export class DynBuilder {
         c.call(this.tpl.assignOnto());
         c.return_();
         c.end();
+      }
+      if (!except) {
+        // GH #214 H2: onto an array, member by member through keySet
+        // (index keys write through, past the end leaving holes; any other
+        // key stops by name, S016).
+        this.arm(c, K, [DK.ARR], () => {
+          c.localGet(0);
+          c.localGet(1);
+          c.call(assignArr(this));
+        });
       }
       c.localGet(K);
       c.i32Const(DK.OBJ);

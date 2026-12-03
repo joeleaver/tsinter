@@ -110,8 +110,10 @@ test("I06 the corpus program", async () => {
 });
 
 // GH #86 review: the answers the tree cannot give are fences, never false.
+// Since GH #214 H2 only a TYPED hole is one (S119 (b)): a dynamic array
+// keeps its own holes.
 const HOLE_FENCE =
-  "tsinter: unsupported: 'in' or Object.hasOwn over an array index that may be a hole (a write past an array's end leaves undefined where Node keeps a hole — SEMANTICS.md S119) [SC1090]\n";
+  "tsinter: unsupported: observing a dynamic array element that holds undefined once the program has made a hole in a typed array (the undefined may be a hole Node keeps, which a dynamic array cannot tell apart once copied — SEMANTICS.md S119) [SC1090]\n";
 
 test("I07 an elided element crossing into a dynamic value may be a hole: `in` over it fences (Node: false)", async () => {
   const src = HAS + 'const arr = [1, , 3];\nconsole.log(has(0, arr), has("length", arr));\ntry { console.log(has(1, arr)); } catch (e) { console.log("caught"); }\n';
@@ -120,11 +122,11 @@ test("I07 an elided element crossing into a dynamic value may be a hole: `in` ov
   expect(r.stderr).toBe(HOLE_FENCE);
 });
 
-test("I08 a dynamic array padded past its end (S016) answers the written index, and fences over a padded one (Node: false)", async () => {
+test("I08 a write past a dynamic array's end leaves holes: `in` answers the written index true and a hole false, as in Node (GH #214 H2)", async () => {
   const src = HAS + 'const a = JSON.parse("[1]");\nconsole.log(has(0, a), has(1, a));\na[3] = 9;\nconsole.log(a.length, has(3, a));\nconsole.log(has(1, a));\n';
-  const r = await run("I08", src, true);
-  expect(r.stdout).toBe("true false\n4 true\n");
-  expect(r.stderr).toBe(HOLE_FENCE);
+  const r = await run("I08", src);
+  expect(r.stdout).toBe("true false\n4 true\nfalse\n");
+  expect(r.stderr).toBe("");
 });
 
 test("I09 an unpadded dynamic array answers every index as Node does", async () => {
@@ -143,11 +145,11 @@ test("I10 `prototype` on a function: a box built from a known function answers; 
   expect(r.stderr).toBe(PROTO_FENCE);
 });
 
-test("I11 the compile-time-key fold answers the same: a padded index fences, a function's name/length answer, `prototype` answers for a known function", async () => {
+test("I11 the compile-time-key fold answers the same: a hole answers false, a function's name/length answer, `prototype` answers for a known function", async () => {
   const pad = 'const a = JSON.parse("[1]");\na[3] = 9;\nconsole.log("3" in a, "0" in a);\nconsole.log("1" in a);\n';
-  const r = await run("I11a", pad, true);
-  expect(r.stdout).toBe("true true\n");
-  expect(r.stderr).toBe(HOLE_FENCE);
+  const r = await run("I11a", pad);
+  expect(r.stdout).toBe("true true\nfalse\n");
+  expect(r.stderr).toBe("");
   const fn = 'function probe(o) {\n  console.log("name" in o, "length" in o, "y" in o);\n  console.log("prototype" in o);\n}\nprobe(function fn(a) {});\nprobe((a) => a);\n';
   const r2 = await run("I11b", fn);
   expect(r2.stdout).toBe("true true false\ntrue\ntrue true false\nfalse\n");
