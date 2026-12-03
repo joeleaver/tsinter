@@ -6057,6 +6057,48 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/2961-regex-script-emoji-props.ts": {
+   "order": [
+    "<repo>/tests/corpus/2961-regex-script-emoji-props.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2964-regex-any-subject.ts": {
+   "order": [
+    "<repo>/tests/corpus/2964-regex-any-subject.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2965-class-unions.ts": {
+   "order": [
+    "<repo>/tests/corpus/2965-class-unions.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2966-class-rest.ts": {
+   "order": [
+    "<repo>/tests/corpus/2966-class-rest.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2969-iterable-class-generator.ts": {
+   "order": [
+    "<repo>/tests/corpus/2969-iterable-class-generator.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2970-iterable-class-values.ts": {
+   "order": [
+    "<repo>/tests/corpus/2970-iterable-class-values.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2971-forof-destructuring-heads.ts": {
+   "order": [
+    "<repo>/tests/corpus/2971-forof-destructuring-heads.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/300-if-else.ts": {
    "order": [
     "<repo>/tests/corpus/300-if-else.ts"
@@ -7635,6 +7677,12 @@
   "<repo>/tests/diagnostics/island.ts": {
    "order": [
     "<repo>/tests/diagnostics/island.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/diagnostics/iterable-classes.ts": {
+   "order": [
+    "<repo>/tests/diagnostics/iterable-classes.ts"
    ],
    "diags": []
   },
