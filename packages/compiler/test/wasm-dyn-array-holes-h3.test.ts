@@ -57,6 +57,26 @@ for (const v of vs) {
     console.log(e.name, e.message);
   }
 }`,
+  // A static type with a number arm is decided by the run-time value, as
+  // the spec does: a number is the length, anything else the one element.
+  "new Array(x) and Array(x) of a type with a number arm": `function opt(n?: number): any[] { return new Array(n); }
+function orU(n: number | undefined): any[] { return new Array(n); }
+function orN(n: number | null): unknown[] { return Array(n); }
+function orS(n: number | string): any[] { return new Array(n); }
+function orB(n: number | boolean): unknown[] { return Array(n); }
+enum E { A = 2, B = "b" }
+function en(e: E): any[] { return new Array(e); }
+function gen<T>(x: T): any[] { return new Array(x); }
+const made = [opt(2), opt(), opt(undefined), orU(3), orU(undefined), orN(2), orN(null), orS(2), orS("2"),
+  orB(2), orB(true), en(E.A), en(E.B), gen(2), gen("s")];
+for (const a of made) console.log(a, a.length, 0 in a, Object.keys(a));
+for (const n of [-1, 1.5]) {
+  try {
+    console.log(orU(n));
+  } catch (e: any) {
+    console.log(e.name, e.message);
+  }
+}`,
   "new Array(n): lengths that are not array lengths": `for (const n of [-1, 1.5, NaN, Infinity, -Infinity, 2 ** 32, -0, 4]) {
   try {
     const a: unknown[] = new Array(n);
@@ -72,6 +92,13 @@ for (const v of vs) {
 const d: any = JSON.parse("2");
 const u: unknown[] = Array.from({ length: d });
 console.log(u, u.length, 1 in u);
+const s: any = JSON.parse('"2"');
+const fs: any[] = Array.from({ length: s });
+console.log(fs, fs.length, 1 in fs);
+for (const v of JSON.parse('["x", null, true, "1e1", [2], "-3", " 3 ", {}]')) {
+  const b: unknown[] = Array.from({ length: v });
+  console.log(JSON.stringify(v), b.length);
+}
 for (const n of [2 ** 32, Infinity]) {
   try {
     const b: any[] = Array.from({ length: n });
@@ -91,6 +118,8 @@ console.log(a, c, f, mk(2), mk("x"), mk(), mk(1, 2));
 a[1] = 5;
 console.log(a, Object.keys(a), a.map((x) => x + 1), f.map((x) => typeof x));
 try { mk(-1); } catch (e) { console.log(e.name, e.message); }`,
+  "Array.from({ length }) of a non-number in JavaScript: ToNumber": `function fl(s) { return Array.from({ length: s }); }
+console.log(fl("2"), fl(2), fl("x").length, fl(true), fl(null).length);`,
   "an elision among dynamic elements in JavaScript": `function g(x) { return [x, , x]; }
 const r = g("s");
 console.log(g(1), r, r.length, 1 in r, Object.keys(r));`,

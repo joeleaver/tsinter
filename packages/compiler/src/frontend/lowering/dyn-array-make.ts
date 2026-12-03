@@ -16,7 +16,10 @@
  *                       every new slot a hole, and stops by name above the
  *                       dense limit (SEMANTICS.md S152).
  *   new Array(x)        any other single argument: the one-element array
- *                       [x]. A dynamic argument is told apart at run time.
+ *                       [x]. An argument that may hold a number but is not
+ *                       one statically (a dynamic value, `number |
+ *                       undefined`, an optional parameter) is told apart
+ *                       at run time, as the spec does.
  *   new Array(a, b...)  the elements, like a literal.
  *   Array.from({ length: n })
  *                       ToLength(n) undefined ELEMENTS, not holes (Array.from
@@ -66,14 +69,14 @@ export function lowerDynArrayNew(L: Lowerer, site: ts.NewExpression | ts.CallExp
     const v = L.lowerExpr(arg);
     if (v.type.kind === "f64") {
       made = withLength(L, { kind: "dynFrom", value: v, type: DYN, loc: locOf(arg) }, loc);
-    } else if (v.type.kind === "dyn" || v.type.kind === "jsval") {
+    } else if (mayHoldNumber(L, v.type)) {
       // Told apart at run time: a number is the length, anything else
       // the one element.
       const d = L.declareHiddenLocal("%newarr", DYN);
       const ref: IrExpr = { kind: "varRef", localId: d.id, type: DYN, loc };
       made = {
         kind: "seqExpr",
-        stmts: [{ kind: "varDecl", localId: d.id, init: L.coerceToExpected(v, DYN), loc }],
+        stmts: [{ kind: "varDecl", localId: d.id, init: elementOf(L, arg, v), loc }],
         result: {
           kind: "ternary",
           cond: { kind: "dynTest", test: "number", value: ref, type: BOOL, loc },
@@ -95,16 +98,21 @@ export function lowerDynArrayNew(L: Lowerer, site: ts.NewExpression | ts.CallExp
 }
 
 /** Mapper-less `Array.from({ length: n })` into the dynamic array `target`
- * names: `n` is the lowered length (a number, or a dynamic value
- * converted by ToNumber). ToLength clamps a negative or NaN length to 0 and
- * truncates a fraction; a length past 2^32 - 1 is V8's `RangeError:
+ * names: `n` is the length as lowered with no expectation (the caller does
+ * not force it to a number), so a value that is not statically a number
+ * (an `any` holding "2", a JavaScript string) is converted by ToNumber, as
+ * the spec's ToLength does; null when it cannot be a dynamic value (the
+ * caller's fence names it). ToLength clamps a negative or NaN length to 0
+ * and truncates a fraction; a length past 2^32 - 1 is V8's `RangeError:
  * Invalid array length` (the array is created with it). Each slot is then
  * `undefined`, never a hole. */
 export function lowerDynArrayFromLength(L: Lowerer, n: IrExpr, target: IrType, loc: SrcLoc): IrExpr | null {
-  let num: IrExpr;
-  if (n.type.kind === "f64") num = n;
-  else if (n.type.kind === "dyn" || n.type.kind === "jsval") num = { kind: "libCall", fn: "dyn.toNumber", args: [L.coerceToExpected(n, DYN)], type: F64, loc };
-  else return null;
+  let num: IrExpr = n;
+  if (n.type.kind !== "f64") {
+    const d = L.coerceToExpected(n, DYN);
+    if (d.type.kind !== "dyn") return null;
+    num = { kind: "libCall", fn: "dyn.toNumber", args: [d], type: F64, loc };
+  }
   const x = L.declareHiddenLocal("%fromlen", F64);
   const xr: IrExpr = { kind: "varRef", localId: x.id, type: F64, loc };
   const len: IrExpr = {
@@ -127,6 +135,29 @@ export function lowerDynArrayFromLength(L: Lowerer, n: IrExpr, target: IrType, l
     },
   ];
   return L.coerceToExpected({ kind: "seqExpr", stmts, result: ar, type: DYN, loc }, target);
+}
+
+/** Can a value of the lowered type `t` be a number at run time without
+ * being statically one (f64)? A dynamic value, a caught exception, or a
+ * union with a number arm (`number | undefined`, an optional `n?: number`,
+ * `number | string`, a numeric enum mixed with strings): the ARGUMENT of
+ * `new Array(x)` is then the length or the one element by its run-time
+ * value. Every other kind provably is not a number. */
+function mayHoldNumber(L: Lowerer, t: IrType, seen: Set<string> = new Set()): boolean {
+  switch (t.kind) {
+    case "f64":
+    case "dyn":
+    case "jsval":
+    case "caught":
+      return true;
+    case "union": {
+      if (seen.has(t.unionId)) return false;
+      seen.add(t.unionId);
+      return (L.unions.get(t.unionId)?.arms ?? []).some((a) => mayHoldNumber(L, a, seen));
+    }
+    default:
+      return false;
+  }
 }
 
 /** A fresh empty dynamic array whose `length` is then set to the dyn
