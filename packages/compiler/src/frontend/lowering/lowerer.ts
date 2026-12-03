@@ -22,6 +22,7 @@ import { builtinBoxPosition, collectEs5, es5TypeOf, type Es5Info } from "./lower
 import type { ScrDiagnostic } from "../../diagnostics/diagnostic.js";
 import { FenceLedger } from "./fence-accounting.js";
 import { NarrowingAssert, type NarrowingAssertStats } from "./narrowing-assert.js";
+import { memberClassType, perArmMember } from "./narrowing-checked.js";
 import { analyzeNarrowing, type NarrowingFacts } from "../narrowing/index.js";
 import {
   anyOpRequiresDynamicDiag,
@@ -4006,6 +4007,12 @@ export class Lowerer {
   }
 
   typeOf(node: ts.Node): ts.Type {
+    // The checked residual (unit N2, narrowing-checked.ts): a member use of
+    // a checked class narrowing is the class the member needs.
+    if (this.narrowingAssert !== null) {
+      const need = memberClassType(this, this.narrowingAssert, node);
+      if (need !== null) return need;
+    }
     // Units U3 + U4: Error / Object / globalThis taken as values are
     // dynamic values.
     if (ts.isIdentifier(node) && (node.text === "Error" || node.text === "Object" || node.text === "globalThis" || node.text === "global" || this.stdlibGlobalAliases.size > 0) && builtinBoxPosition(this, node) !== null) {
@@ -10197,6 +10204,13 @@ export class Lowerer {
   }
 
   private lowerExprUntagged(expr: ts.Expression): IrExpr {
+    // The checked residual's member read or call through a union narrowing
+    // that other arms answer too (unit N2, narrowing-checked.ts).
+    if (this.narrowingAssert !== null) {
+      const na = this.narrowingAssert;
+      const perArm = perArmMember(this, na, expr, (n) => na.withoutNarrowing(n, () => this.lowerExpr(n)));
+      if (perArm !== null) return perArm;
+    }
     if (ts.isIdentifier(expr)) this.fenceComputedExportWholeUse(expr);
     const e = ts.isPropertyAccessExpression(expr)
       ? dtsPropertyRead(this, expr, this.computedExportExpando(expr) ?? lowerExpr(this, expr))

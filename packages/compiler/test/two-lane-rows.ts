@@ -30,6 +30,8 @@ export interface Row {
   fence?: { text: RegExp; stdout: string };
   /** The build stops with a diagnostic matching this. */
   refuses?: RegExp;
+  /** Built in narrowing assert mode (CompileOptions.narrowingAssert). */
+  narrowingAssert?: true;
 }
 
 function write(row: Row, backend: string): string {
@@ -60,7 +62,7 @@ async function nativeRun(path: string): Promise<Out> {
 export async function check(row: Row, backend: "wasm" | "wasm-native"): Promise<void> {
   const entry = write(row, backend);
   const dir = join(entry, "..");
-  const res = await compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend });
+  const res = await compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend, narrowingAssert: row.narrowingAssert });
   if (row.refuses !== undefined) {
     expect(res.ok).toBe(false);
     expect(res.ok ? "" : res.diagnostics.map((d) => d.code).join(" ")).toMatch(row.refuses);

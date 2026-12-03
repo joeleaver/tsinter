@@ -8,25 +8,32 @@
  * analysis warned of). So a run tells the two apart, and a wrong value a
  * stale read let through never reaches a later, rightly proven read as an
  * SC9003. One instance per lowering pass; the build reports the emit
- * pass's counts. Off, nothing here runs and the lowering is main's. */
+ * pass's counts. Off, nothing here runs and the lowering is main's.
+ *
+ * The reads the analysis does not prove fresh are also the checked
+ * residual of unit N2 (narrowing-checked.ts): their uses ask only for what
+ * they need, and their stop names the reference. Until N3 this mode is the
+ * only way a build reaches it. */
 import type * as ts from "../ts7/adapter.js";
 import type { IrExpr, NarrowingAssertMark } from "../../ir/nodes.js";
 import type { NarrowingFacts, Verdict } from "../narrowing/index.js";
+import type { CheckedReads } from "./narrowing-checked.js";
 
 /** What assert mode saw, counted by source read (a generic body lowered
  * per instance counts once). */
 export interface NarrowingAssertStats {
   /** Narrowed reads (downcast / unionNarrow bridges) the analysis proved
-   * fresh: SC9003 checks them. Every narrowed read is checked wherever it
+   * fresh: SC9003 checks them exactly. Every narrowed read is checked wherever it
    * is emitted; the mode lowers as main does, so a fold main makes from a
    * narrowed type (`h === null` false for an `h` narrowed to a class) drops
    * the read, and its check, as main drops the read. */
   checked: number;
   /** Narrowed reads after a stale read of the same reference (fresh only
-   * once N3 re-asks the checker): SC9004 checks them. */
+   * once N3 re-asks the checker): checked as N2's residual, stopping with
+   * SC9004. */
   afterStale: number;
-  /** Narrowed reads something may have replaced since: SC9004 checks
-   * them. */
+  /** Narrowed reads something may have replaced since: checked as N2's
+   * residual, stopping with SC9004. */
   stale: number;
   /** Validated scalar extractions (dynCheck): checked already, not by
    * this mode. */
@@ -39,11 +46,32 @@ export interface NarrowingAssertStats {
 
 type Narrowing = Extract<IrExpr, { kind: "downcast" | "unionNarrow" }>;
 
-export class NarrowingAssert {
+export class NarrowingAssert implements CheckedReads {
   private readonly verdicts = new Map<ts.Node, Verdict>();
   private readonly validated = new Set<ts.Node>();
+  private readonly raw = new Set<ts.Node>();
 
   constructor(private readonly facts: NarrowingFacts) {}
+
+  /** A read the analysis did not prove fresh: N2's checked residual. */
+  isChecked(node: ts.Node): boolean {
+    return this.facts.verdictOf(node) !== "proven";
+  }
+
+  /** `f()`, lowering the read at `node` without its narrowing (maybeNarrow
+   * asks isRaw): narrowing-checked.ts perArmMember reads every arm. */
+  withoutNarrowing<T>(node: ts.Node, f: () => T): T {
+    this.raw.add(node);
+    try {
+      return f();
+    } finally {
+      this.raw.delete(node);
+    }
+  }
+
+  isRaw(node: ts.Node): boolean {
+    return this.raw.size > 0 && this.raw.has(node);
+  }
 
   /** The bridge `e` over the read at `node`, marked with the analysis'
    * verdict on the read. */

@@ -14,6 +14,8 @@
  *   turns into compile errors, not silent misbehavior.
  */
 
+import type { CheckedNarrowing } from "./checked-narrowing.js";
+
 /** Byte-offset span in the original source file. */
 export interface SrcLoc {
   file: string;
@@ -4874,6 +4876,8 @@ export type IrStrCmpOp = "<" | "<=" | ">" | ">=";
  * SC9004, the stop it warned of). */
 export type NarrowingAssertMark = "fresh" | "stale";
 
+export type { CheckedNarrowing } from "./checked-narrowing.js";
+
 export type IrExpr =
   /** `spelling` (ask 4's representability input) is the author's SOURCE
    * spelling of a decimal integer literal, present exactly when that
@@ -5456,7 +5460,13 @@ export type IrExpr =
        * a write the analysis missed, or a narrowing that never held), with
        * SC9004 where it called it stale ("stale": as it warned). Never set
        * outside assert mode. */
-      narrowingAssert?: NarrowingAssertMark; loc: SrcLoc }
+      narrowingAssert?: NarrowingAssertMark;
+      /** The checked residual (narrowing-after-calls.md unit N2, §5.3;
+       * ir/checked-narrowing.ts): the read may have been replaced since its
+       * narrowing and its use needs `type`. The emitter checks the run-time
+       * class exactly, and an instance of another class stops naming the
+       * reference and the type assumed. */
+      checked?: CheckedNarrowing; loc: SrcLoc }
   /** `x instanceof C` where x's static class and C are both in extends-
    * hierarchies: an O(1) preorder-interval check against the vtable the
    * value carries (`C.pre <= vt(x)->pre <= C.post`). Statically-decided
@@ -5810,7 +5820,11 @@ export type IrExpr =
       /** Narrowing assert mode (as on `downcast`): the emitter compares the
        * tag exactly and another member stops with SC9003 or SC9004; the
        * slot's undefined passes as S119 has it. */
-      narrowingAssert?: NarrowingAssertMark; loc: SrcLoc }
+      narrowingAssert?: NarrowingAssertMark;
+      /** The checked residual (as on `downcast`): the emitter compares the
+       * tag exactly, the slot's undefined passes (S119), and another member
+       * stops naming the reference and the member assumed. */
+      checked?: CheckedNarrowing; loc: SrcLoc }
   /** Discriminant read `r.kind` on a union receiver: every arm is a
    * record/class possessing field `field` with the SAME primitive IR type
    * (f64|string|bool — `type`). Backends switch on the runtime tag and read

@@ -140,7 +140,7 @@ export function classUnionInstanceOf(L: Lowerer, left: IrExpr, target: ClassInfo
 }
 
 /** One member read on a class instance or a record: field or accessor. */
-function memberRead(L: Lowerer, obj: IrExpr, expr: ts.PropertyAccessExpression, loc: SrcLoc): IrExpr | null {
+export function memberRead(L: Lowerer, obj: IrExpr, expr: ts.PropertyAccessExpression, loc: SrcLoc): IrExpr | null {
   const field = expr.name.text;
   if (obj.type.kind === "object") {
     const className = obj.type.className;

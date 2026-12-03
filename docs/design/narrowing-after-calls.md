@@ -309,6 +309,35 @@ only place a run-time check is added:
 After a check the value has been proved, so later reads are fresh until the next writer: `this.s.a` twice in
 a loop body is one check.
 
+#### N2 as built
+
+- **Which reads.** Until N3, the reads assert mode does not prove (stale and after-stale) are the checked
+  ones (`NarrowingAssert.isChecked`). They stop with the mode's SC9004; a checked bridge without the mode's
+  mark stops with SC1100, which is what N3 builds. Proven reads keep N1's SC9003 check unchanged. With the
+  mode off nothing here runs, and the build is main's, byte for byte.
+- **The node.** `downcast` and `unionNarrow` carry `checked: { ref, assumed }` (`ir/checked-narrowing.ts`,
+  which both halves read for the stop's text). The emitter tests the class id interval or the tag, as the
+  class-union check does. `pureReemittable` answers false for a checked bridge, so every fold keeps it in front
+  of its constant: `x === null` on a replaced `x` stops rather than answering `false`.
+- **Member-directed, classes.** `Lowerer.typeOf` answers the root-most class that has the member at the same
+  type (`memberClassType`). When that is the declared class or above it, there is no bridge at all: the read
+  is an upcast. A method call then dispatches virtually from that class, through `lowerObjectMethodCall` as
+  for any receiver of that type.
+- **Member-directed, unions.** A member read or method call on a checked union read, where two or more arms
+  have the member at the same type, reads it per arm (`perArmMember`): the value goes into a hidden local
+  once, then a tag chain over the arms, the arguments evaluated once before it. Record fields, class fields,
+  getters and class methods are covered; a primitive's or array's member takes the exact test.
+- **TypeError.** A member read or call (not a write) on a checked read goes through `assertedRecvGuardFor`
+  first, so null and undefined throw Node's catchable `TypeError`.
+- **Limits, left for N3.** Each checked read is checked. The "one check per writer" above needs the analysis
+  to treat a checked read as revalidating, which is N3's overlay. A write to a member through a checked
+  union read (`x.a = 1`) takes the exact test, with no TypeError for null; through a class read it goes to the
+  class the member needs, like a read. A member only the narrowed type has
+  (`x.a` when `x` became a `D2`) stops by name where Node reads `undefined` or another class's field: that is
+  N5's S122/S115 registration.
+- **Pins.** `packages/compiler/test/wasm-narrowing-checked.test.ts`, both lanes, one row per property. Each
+  property was mutated once to confirm its rows turn red.
+
 ### 5.4 The reviews' findings
 
 | finding | under this design |
