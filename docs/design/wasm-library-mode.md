@@ -267,7 +267,7 @@ body or a microtask in its drain, a fence (S122: a tsinter limit or a failed
 check), and an exhausted budget or depth limit (§4).
 
 The proposed behaviour is the same for all three. Format the report as Node
-would ("Uncaught TypeError: ..." or "tsinter: budget exhausted in pw_run"), pass
+would ("Uncaught TypeError: ..." or "tsinter: pw_run: budget exhausted in tick"), pass
 it to the profile's `report` import as `(code: i32, ptr, len)`, set the
 **poisoned** global, and trap (`unreachable`). Every later export call,
 including init, traps at once with code "poisoned". The legacy design had the
@@ -385,56 +385,187 @@ cap, since the host calls them through `instance.exports`.
 
 ### 4.1 The runaway guard (#172)
 
-**Where it counts.** One unit is charged at:
+**As built (P4, SEMANTICS.md S153).** Opt-in per profile: `"budget": true`.
+Without it nothing below is emitted and the module is byte-identical to a
+build without the feature. With it the module has a mutable `i64` global, the
+budget left, which starts unlimited (2^63 − 1).
 
-- every loop back-edge (`while`, `for`, `for-of`, `do`, and the generated loops
-  of `for-in` and spread);
-- every function entry, including closures, constructors, getters, and
-  state-machine resumes, so an async task resumed by a drain is charged too.
+**Where it counts.** The meter is a rewrite of every finished function body
+(`backend/wasm/lib-passes.ts` `meterBudget`), run once after the module is
+complete, so it sees the program's code and every runtime helper alike. One
+unit is charged:
 
-Built-ins compiled into the module charge in proportion to their work: `sort`
-per comparison, `JSON.parse` and `stringify` per 64 bytes, regex per
-backtracking step, string building per 64 code units, array copies and spreads
-per 64 elements. Most of these already contain loops that the back-edge rule
-covers automatically, because they are compiled TS or emitted wasm. The
-explicit charges are for the emitted runtime helpers that loop in raw wasm, so
-"automatic" needs an audit list in P4.
+- at every `loop` header: the loop's entry and each back-edge, so every
+  iteration of every loop the module runs, whether the program wrote it
+  (`while`, `for`, `for-of`, `do`, the generated loops of `for-in` and spread)
+  or the runtime did (§4.1.1);
+- at the entry of every function that makes a call: functions, closures,
+  constructors, getters and setters, generator and async resumes. A function
+  that calls nothing (a leaf) is not charged at entry: it runs a bounded number
+  of instructions between its own loop charges, so charging it would cost time
+  and bound nothing. Every unbounded execution passes a loop header or enters
+  a function that calls (recursion needs a call), so a budget of n bounds any
+  export call;
+- before every bulk instruction, `len >>> 6` (one unit per 64 elements or
+  bytes): `array.new`, `array.new_default`, `array.new_data`,
+  `array.new_elem`, `array.fill`, `array.copy`, `array.init_data`,
+  `array.init_elem`, `memory.init`, `memory.copy`, `memory.fill`.
 
-**Why the count is deterministic.** It counts the module's own wasm control flow,
-and the bytes are identical on every engine. No engine optimisation can change
-how many times a back-edge executes. GC timing has no effect on the count.
+A function that charges keeps the budget in a local while it runs, so a
+charge is `local.get; i64.const k; i64.sub; local.tee; i64.const 0; i64.lt_s;
+br_if $stop`: in a call-free loop, a register decrement and a predictable
+branch. The stop is out of line: the meter wraps the body as `block $stop
+(block $body (result <results>) <body> end; return) end; i32.const <function
+index>; call $budgetFail; unreachable`, so the call is on no loop's path and
+no value a loop carries is live across it (a branch the body had to its own
+outermost label reaches `$body`, whose end returns the same values). The local is loaded from the
+global at entry and written back wherever anything else could see the
+global: before every call that can read or charge it (reloaded after one
+that returns), before `return`, a branch out of the function or falling off
+its end, before a trap, and around the function's own reads and writes of
+the global. A direct call to a function that never touches the budget (no
+charge, no call, no access) needs neither. The count is therefore exactly
+the one a global alone would keep, at every point where the host, an import
+or the stop can observe it; `packages/compiler/test/lib-budget-meter.test.ts`
+pins each of those points. The export wrappers are not charged at entry (they first record which export
+is running, for the report); the stop itself, the reporting path, the
+host-control exports (the error buffer, the result buffers, constant
+exports, the budget's own setter and getter) are never metered, and the
+inbound-buffer `alloc` export runs with the budget suspended (saved, set to
+unlimited, restored), since what it costs is the host's choice, not the
+script's.
 
-**Code shape.** The counter is a mutable `i64` global, `$fuel`. Each check is
-`global.get; i64.const k; i64.sub; global.tee; i64.const 0; i64.lt_s; if →
-call $outOfFuel`. In loops whose body makes no call, the counter is cached in a
-local and written back at exits and before calls (probe w4's "local" variant).
-A straight-line run between checks can be batched into one charge of `k`. That
-keeps the count exact, because no other check can happen in between.
+The design sketched the local as an optional refinement for call-free loops
+(probe w4's "local" variant). P4 built both it and the out-of-line stop
+after the first measurement, where wasmtime's tight-loop worst case cost
++237% (V8's +1%). The local alone changed nothing there (+242%): the
+machine code showed the cost was the in-loop `call $budgetFail`, around
+which Cranelift spilled every float the loop carried (no float register
+survives a call in its ABI), so each iteration stored and reloaded them. With
+the call moved out of the loop they stay in registers; what wasmtime still loses there is below (§10 w9).
 
-**Control.** The host sets the budget per call. The recommended way is a profile
-`budget.source`: either an export `pw_set_budget(n: u64)` that the host calls
-before each export, or an import the module reads at every export entry. Unset
-means unlimited.
+**Why the count is deterministic.** It counts the module's own wasm control
+flow, and the bytes are identical on every engine. No engine optimisation can
+change how many times a loop header executes, and GC timing has no effect on
+the count. The rows compare the stop's text and point (a host-visible tally
+and the budget left) between V8 and wasmtime exactly.
 
-**Running out.** It goes through §2.5's path with code "budget": report, poison,
-trap. It is **not catchable**. A catchable stop is a sandbox escape, because
-`while(true){ try { spin() } catch {} }` never stops. Every engine stops at the
-same check, so two peers report the same system and tick.
+**Control: an export setter, not an import.** The host calls
+`tsinter_set_budget(n: s64)` (negative: unlimited) whenever it chooses and
+reads `tsinter_budget_left(): s64` (0 once the instance has stopped). An
+export call does not reset the budget. Chosen over an import the module reads
+at every export entry because:
 
-**Cost, measured (probe w4).** On a worst-case tight f64 loop of 2×10⁸
-iterations with no calls, V8 is +43% with the global counter and +22% with the
-local-cached counter. With one call per iteration, the cost is within noise
-(382 ms vs 381 ms). On wasmtime 45 the differences are inside the run's noise,
-since the numbers include its compile time. Real game code is dominated by GC
-loads, calls and host imports, so the expected cost is **2–8%** (**guess**). P4
-measures it on Playweft's 94 systems. It is opt-in per profile, so a trusted
-build pays nothing.
+- it costs nothing per export call: an import would be a host call on every
+  entry, including the thousands of tiny `pw_run` calls a tick makes;
+- the host picks the granularity. Playweft's host today gives a tick a
+  deadline (wasmtime epochs, `pw-host` `ticker.rs`) and its DESIGN.md wants
+  in-module budgets for lockstep: one `set` per tick is that, one `set` per
+  call is a per-call budget, and an import would force per-call;
+- the host can read what is left, which is how it calibrates a budget against
+  the build it ships (units are the module's, not time, and change with the
+  compiler version);
+- the closed import world (§2.6) is unchanged: a budget-on module imports
+  exactly what the profile names, like a budget-off one.
+
+The export names are fixed and reserved when the budget is on, like
+`tsinter_error_ptr`; the contract (`--library` JSON) lists them under
+`budget: { set, left }`.
+
+**Running out.** It goes through §2.5's path with code 6: the text
+`tsinter: <export>: budget exhausted`, plus ` in <function>` when the charge
+fired in a function the program declared by name (not in a function
+expression or a runtime helper; the check site passes its function index, so
+no stack walk), into the error buffer, then the report import, poison, trap.
+It is **not catchable**: a trap is not an exception (this tier emits no wasm
+exception handling), so neither the script's `catch` nor its `finally` runs.
+A catchable stop would be a sandbox escape, because
+`while(true){ try { spin() } catch {} }` would never stop. Reporting any
+failure runs unmetered, so a stop never stops again inside its own report.
+Every engine stops at the same check, so two peers report the same system and
+tick.
+
+**Cost, measured (P4, §10 w9).** On nico-top, one process at a time, nine
+interleaved runs of each module, median [min–max], budget off vs on (the
+same compiler, the profile key alone differing; outputs identical in every
+run):
+
+| case | engine | off | on | cost |
+|---|---|---|---|---|
+| coin sample, 70,000 `pw_run` calls | V8 | 392.8 ms [370.4–410.9] | 399.1 ms [385.8–437.8] | +1.6% |
+| | wasmtime | 907.3 ms [892.4–943.0] | 910.2 ms [895.5–945.9] | +0.3% |
+| forest sample, 21,000 `pw_run` calls | V8 | 73.5 ms [71.6–77.9] | 76.7 ms [72.8–79.0] | +4.3% |
+| | wasmtime | 83.9 ms [81.7–91.7] | 84.2 ms [83.8–85.0] | +0.3% |
+| worst case: 2×10⁸ iterations of a call-free f64 loop | V8 | 605.6 ms | 597.4 ms | −1.4% |
+| | wasmtime | 174.5 ms | 424.3 ms | +143% |
+| 2×10⁸ iterations calling a small function | V8 | 1244.5 ms | 1154.7 ms | −7.2% |
+| | wasmtime | 586.0 ms | 628.9 ms | +7.3% |
+
+Module size grows by 34% (coin, 68,218 → 91,630 bytes), 27% (forest,
+31,724 → 40,209) and 53% (the tight-loop module, 2,984 → 4,556): a charge
+per loop and per calling function, plus the local's write-back and reload
+around calls. On the game samples the budget costs a few percent at most,
+within run-to-run spread on wasmtime. The remaining worst case is
+Cranelift's: in the budgeted tight loop it keeps the loop's bound in a stack
+slot and stores it back every iteration (a store-to-load chain the unbudgeted
+loop does not have). That is Cranelift's register allocation, which the
+three shapes P4 measured (w9) did not get around. V8 runs
+both loops at the same speed. A host whose scripts spend their time in
+call-free float loops on wasmtime should expect up to about 2.4× there.
+
+#### 4.1.1 Audit: the runtime's loops
+
+The brief for P4 asked for a list of the emitted runtime helpers that loop in
+raw wasm, each made to charge in proportion to its work. Because the meter
+rewrites finished bodies rather than instrumenting the emitter's TS-level
+loops, there is nothing to add per helper: every `loop` in every helper is
+charged per iteration, and every bulk instruction per 64 elements. The
+helpers that loop in raw wasm, by file under `backend/wasm/` (count of
+`Code.loop()` sites in the emitter source, 2026-12-03; 583 sites in 56
+files in all):
+
+| files | sites | what loops |
+|---|---|---|
+| `emitter.ts` | 110 | string building, `for-in` key walks, spread and rest copies, number parsing, `fmod` (JS `%` on numbers: musl's shift-subtract, one iteration per bit of exponent difference), the microtask drain |
+| `dyn.ts`, `dyn-*.ts` (8 files) | 61 | the dynamic value's walks, copies, checks and array callbacks |
+| `inspect.ts`, `inspect-arr-items.ts` | 58 | `util.inspect` and console formatting |
+| `path.ts`, `uri.ts`, `casing.ts` | 59 | path, URI and case-mapping scans |
+| `json.ts` | 45 | `JSON.parse` (per character) and `JSON.stringify` (per member and per escaped code unit) |
+| `events.ts`, `promises.ts`, `timers.ts`, `nexttick.ts` | 32 | listener lists, promise reaction queues, timer queues |
+| `typedarrays.ts` | 30 | typed-array copies, fills and searches |
+| `strings.ts`, `strdec.ts`, `numfmt.ts`, `ropes.ts` | 27 | string search, split, replace and padding; number formatting; rope flattening |
+| `objmodel.ts`, `proto-ic.ts`, `ic-*.ts`, `shapes.ts`, `symbols.ts`, `bigint.ts`, `date.ts`, `asm.ts` | 21 | prototype and shape walks, BigInt arithmetic, date math |
+| `maps.ts` | 16 | Map and Set hashing, probing and rehash |
+| `regex-interpreter.ts`, `regex-compiler.ts`, `regex-value.ts` | 14 | the backtracking regex engine (one charge per step of its dispatch loop) and its compiler |
+| `sort.ts`, `arrays.ts` | 8 | the sort drivers and `indexOf`-style searches |
+| Node-module files (`fs`, `net`, `http`, `childproc`, `childasync`, `stream`, `process`, `zlib`, `tls-x509`, `fetch`, ...; 15 files) | 102 | unreachable in library mode (the closed import world refuses `node:*`, §2.6), charged all the same |
+
+Compiled TS rather than hand-emitted wasm: `Array.prototype.sort` and the
+typed-array sort are V8's TimSort and merge sort, compiled from
+`timsort-src.ts` by the C-subset compiler; their loops are charged like any
+other: one unit per iteration of the sort's own loops, plus one per
+comparator call when the comparator itself makes calls.
+
+The rows prove the charging on the three the brief named: a 100,000-element
+sort with a comparator, `JSON.parse` of a 977,781-character text, and
+`/^(a+)+$/` against 40 `a`s and a `b` all stop with a small budget, at the
+same point on V8 and wasmtime (`p4-budget-sort`, `-json`, `-regex`).
+
+What the meter does not count: work inside host imports (the host's own
+cost, under the host's own limits), the engine's GC work beyond the
+allocation sizes the bulk charge sees (a `struct.new` is a constant-size
+allocation; its collection cost is the engine's), and `memory.grow` (bounded
+by `tsinter:memory`'s 1 GiB limit, S147).
 
 ### 4.2 Not catchable, but reported precisely
 
-The report names the export, the counter's remaining value, and (with the name
-section kept) the function where the check fired. The latter needs no stack
-walk: the check site passes its function index as a constant.
+The report names the export and, when the check fired in a function the
+program declared by name, that function: the check site passes its function
+index as a constant, so no stack walk and no name section are needed (the
+stop maps the index to the name). A check inside a function expression or a
+runtime helper names the export only. The remaining value is not in the text
+(it is below zero at a stop); the host reads `tsinter_budget_left()`, which
+says 0 once the instance has stopped.
 
 ### 4.3 A deterministic stack depth
 
@@ -755,7 +886,7 @@ ordinary refusal-gap issues fixed on the main lane, not library-mode work.
 | **P1** | Profile v2 (`emission: "wasm"`) and its loader; scalar exports and imports (§2.1–2.3); init and module evaluation; drain per export; poison and report; the closed import world (§2.6); `rand_u64` (§5); the depth counter (§4.3); S-entries for each divergence; SC4024–SC40xx | P0 | 1 |
 | **P2** | Pointer classes, the scratch arena and persistent heap, `tsinter:memory` and its Node shim, the result-buffer exports, the arity check (§3) | P1 | 0.5–1 |
 | **P3** | #170, #171, Map/Set function values, and the rest of the Playweft census | P0 (can run in parallel with P1/P2) | 1–2 |
-| **P4** | The budget counter (§4.1), built-in charging audit, perf on 94 systems | P1 | 0.5–1 |
+| **P4** | The budget counter (§4.1), built-in charging audit, perf on the game samples (no set of "94 systems" exists; §10 w9) | P1 | 0.5–1 |
 | **P5** | Snapshot and restore (§6, option a): measure first, then build | P1, P2 | 1–1.5 |
 | **P6** | Compile-time hot spots, then the warm server (§7) | – | 1 |
 
@@ -846,8 +977,12 @@ Where this differs from §2, this section wins.
   `tsinter_error_len`, readable after the trap), then the report import with
   `prefix + text` and no trailing newline (Playweft: `"E Uncaught TypeError:
   msg"`), codes 1 uncaught or unhandled rejection, 2 fence, 3 depth, 4 a
-  call after the stop. Code 5 (init order) is retired with the first-call
-  rule.
+  call after the stop, 6 budget (P4, S153). Code 5 (init order) is retired
+  with the first-call rule.
+- **Budget** (P4, S153): `"budget": true` in the profile adds the exports
+  `tsinter_set_budget(n: s64)` and `tsinter_budget_left(): s64` (reserved
+  names; the contract lists them under `budget`). Off by default, and a
+  module without it is byte-identical to one built before P4 (§4.1).
 - **Depth** (S142): `max_depth` defaults to 2,000 (§10 w6), and the contract
   **requires wasmtime `max_wasm_stack` ≥ 1 MiB** of every host.
 - **NaN** (S146): every NaN whose bits are observable (the boundary, typed
@@ -987,3 +1122,27 @@ MemoryMax=16G -p MemorySwapMax=0`, with `compile()` from this worktree's
   at one page throughout. No growth: the copying collector keeps up, and the
   scratch arena does not creep. (A first measurement showed growth; it was
   the harness host leaking query cursors, fixed in host.mjs/host.c.)
+- **w9 (P4, 2026-12-03):** the budget's cost. No set of "94 systems" exists
+  (not in Playweft, the issues or this doc's history; the figure came from
+  this doc's first draft), and Playweft's own examples cannot be compiled by
+  tsinter today (no bridge and stdlib pipeline), so the measurement uses the
+  spike's typed ports of them, `game-coin` (70,000 `pw_run` calls) and
+  `game-forest` (21,000), and a two-export worst-case module (a call-free f64
+  loop and a loop calling a one-line function, 2×10⁸ iterations each). Node
+  24.18.1 and the harness's wasmtime 47 C host on nico-top, one process at a
+  time, nine interleaved runs, median, budget off vs on. Three meter shapes:
+
+  | shape | coin V8 / wt | forest V8 / wt | f64 loop V8 / wt | calls V8 / wt | coin size |
+  |---|---|---|---|---|---|
+  | charge on the global, `if (...) call $stop` inline | +0.1% / +1.3% | +1.8% / +3.5% | +0.8% / +237% | +6.7% / +67% | +24% |
+  | the same on a local copy of the budget | +4.6% / +1.9% | +4.4% / +1.8% | +1.3% / +242% | +1.2% / +73% | +36% |
+  | local copy, `br_if $stop` to an out-of-line call (built) | +1.6% / +0.3% | +4.3% / +0.3% | −1.4% / +143% | −7.2% / +7.3% | +34% |
+
+  The game samples' differences are within run-to-run spread (min–max ranges
+  overlap in every V8 row). The wasmtime f64 loop is where the shapes
+  differ, and the machine code (`wasmtime compile`, objdump) explains each:
+  with the call inline, Cranelift spills every float the loop carries around
+  it, so each iteration stores and reloads them; out of line, the floats
+  stay in registers, but the loop's bound is still stored to its stack slot
+  every iteration, a store-to-load chain the unbudgeted loop lacks. Outputs
+  were identical on and off in every run.
