@@ -1,0 +1,5 @@
+# a leaf-comparator sort of 100,000 stops at 4M units, inside the runtime's sort
+call build f64:100000
+budget 4000000
+call sortIt
+left
