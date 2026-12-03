@@ -6081,6 +6081,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/2967-instanceof-dynamic-same-layout.ts": {
+   "order": [
+    "<repo>/tests/corpus/2967-instanceof-dynamic-same-layout.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2968-instanceof-dynamic-subclasses.ts": {
+   "order": [
+    "<repo>/tests/corpus/2968-instanceof-dynamic-subclasses.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2969-iterable-class-generator.ts": {
    "order": [
     "<repo>/tests/corpus/2969-iterable-class-generator.ts"
@@ -6096,6 +6108,12 @@
   "<repo>/tests/corpus/2971-forof-destructuring-heads.ts": {
    "order": [
     "<repo>/tests/corpus/2971-forof-destructuring-heads.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2972-iterable-class-iterator-objects.ts": {
+   "order": [
+    "<repo>/tests/corpus/2972-iterable-class-iterator-objects.ts"
    ],
    "diags": []
   },
