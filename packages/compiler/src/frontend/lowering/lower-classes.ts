@@ -17,6 +17,7 @@ import { nodeThrowExpr, PoisonError, dynFallbackType, jsMixedObjectUnion, dynUnd
 import { bufEncoding, lowerMapSeedArrayNew } from "./lower-containers.js";
 import { pureReemittable, undefinedAsAbsent } from "./lower-exprs.js";
 import { lowerNewArrayLength, lowerSetFromIterable } from "./lower-stdlib-members.js";
+import { dynArrayTarget, lowerDynArrayNew } from "./dyn-array-make.js";
 import { lowerSearchParamsNew, lowerUrlBaseArgs } from "./lower-builtins.js";
 import { fencedValue } from "./class-views.js";
 import { requiresDynamicPackageDiag, unsupportedDiag } from "../../diagnostics/diagnostic.js";
@@ -5710,6 +5711,13 @@ export function lowerNew(L: Lowerer, expr: ts.NewExpression): IrExpr {
         const args = expr.arguments ?? [];
         if (args.some(ts.isSpreadElement)) {
           L.noLowering("new Array with spread arguments", expr, "write the array literal: [...xs]");
+        }
+        // GH #214 H3: into a dynamic array (`any[]`, `unknown[]`, an untyped
+        // JavaScript binding), every form is the spec's, holes and all.
+        const dynTarget = dynArrayTarget(L, expr);
+        if (dynTarget !== null) {
+          const made = lowerDynArrayNew(L, expr, dynTarget);
+          if (made) return made;
         }
         if (args.length === 1 && L.mapTypeOf(L.typeOf(args[0]!))?.kind === "f64") {
           // Step 2B: on the WasmGC lanes the holes are the element's

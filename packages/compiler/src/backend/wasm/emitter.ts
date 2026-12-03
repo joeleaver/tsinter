@@ -188,6 +188,7 @@ import {
   type DynHandleDeps,
 } from "./dyn.js";
 import { dynArrX, dynElemHooks, emitVecRead } from "./dyn-array.js";
+import { emitDynArrLit } from "./dyn-arr-lit.js";
 import { InspectBuilder } from "./inspect.js";
 import { armIcStats, clearIcStats, countArgVec, emitIcStatsReport, icStatsOn } from "./ic-stats.js";
 import { CallIc, callCacheableName, DIRECT_MAX } from "./ic-call.js";
@@ -33001,15 +33002,7 @@ class Assembler {
        * conversion, only construction. Neither throws. */
       case "dynArrLit": {
         const a = this.acquireScratch(this.dyn.arrRef());
-        code.f64Const(0);
-        code.call(this.vecs.newLen(this.dynVecInfo()));
-        code.localSet(a);
-        for (const el of e.elems) {
-          code.localGet(a);
-          this.walkExpr(el);
-          code.call(this.dyn.arrPush());
-        }
-        this.dyn.boxArr(code, (c) => c.localGet(a));
+        emitDynArrLit(this.dyn, code, this.vecs.newLen(this.dynVecInfo()), a, e.elems, e.holes, (el) => this.walkExpr(el));
         this.releaseScratch(this.dyn.arrRef(), a);
         return;
       }
@@ -35657,15 +35650,7 @@ class Assembler {
           case "arrLit": {
             // Args are the elements, already jsvals. Never throws.
             const a = this.acquireScratch(this.dyn.arrRef());
-            code.f64Const(0);
-            code.call(this.vecs.newLen(this.dynVecInfo()));
-            code.localSet(a);
-            for (const el of e.args) {
-              code.localGet(a);
-              this.walkExpr(el);
-              code.call(this.dyn.arrPush());
-            }
-            this.dyn.boxArr(code, (c) => c.localGet(a));
+            emitDynArrLit(this.dyn, code, this.vecs.newLen(this.dynVecInfo()), a, e.args, e.holes, (el) => this.walkExpr(el));
             this.releaseScratch(this.dyn.arrRef(), a);
             return;
           }

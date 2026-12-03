@@ -17,6 +17,7 @@ import { DYN_DISPATCH_METHODS, carriesFields, castsParam, islandPrimitiveExit, p
 import { typeKey } from "../types.js";
 import { concatAll, dynFilterHelper, dynFlatMapHelper, dynRecvThrows, throwTypeError } from "./lower-dyn-walks.js";
 import { dynUndefinedExpr, isPrimitiveArgType, own, WidthLift, withEsFnName } from "./lowerer.js";
+import { dynArrayTarget, lowerDynArrayFromLength } from "./dyn-array-make.js";
 
 /** Lower an expression whose checker type is statically `undefined`/`void`.
  * Optional builtin arguments use this before their ordinary expected-type
@@ -3394,6 +3395,11 @@ export function lowerTypedArrayFromCall(L: Lowerer, call: ts.CallExpression, acc
     if (args.length === 1 && ts.isObjectLiteralExpression(args[0]!) && args[0]!.properties.length === 1) {
       const n = lowerLengthProp(L, args[0]!.properties[0]!);
       if (n) {
+        // GH #214 H3: into a dynamic array, `undefined` elements (never
+        // holes — Array.from writes every index), as Node makes them.
+        const dynTarget = dynArrayTarget(L, call);
+        const made = dynTarget !== null ? lowerDynArrayFromLength(L, n, dynTarget, loc) : null;
+        if (made) return made;
         if (n.type.kind !== "f64") L.badType(args[0]!, L.typeOf(args[0]!));
         const arrT = L.mapTypeOf(L.typeOf(call));
         if (arrT?.kind !== "array") L.badType(call, L.typeOf(call));

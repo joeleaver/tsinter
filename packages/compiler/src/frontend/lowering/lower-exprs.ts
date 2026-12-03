@@ -28,6 +28,7 @@ import { armCast, armRetCast } from "./dyn-arm-rooted.js";
 import { noteDynArmExit } from "./dyn-arm-exits.js";
 import { checksNarrowing } from "../../ir/class-unions.js";
 import { classUnionInstanceOf, classUnionMember, classUnionReceiver, decidedKeeping, lowerClassReceiver } from "./lower-class-unions.js";
+import { islandHoleStep, islandLitElems, lowerDynArrLit } from "./dyn-array-make.js";
 import { armBag, bagPart } from "./dyn-arm-bag.js";
 import { IndexMergeContributor, lowerIndexMergeHelper, lowerNpmStaticSafeIndexRead, strCharsCall, tupleAsArray } from "./lower-containers.js";
 import { tupleCastToArray, tupleUnderArrayType } from "./tuple-array-casts.js";
@@ -1657,7 +1658,7 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
           init: {
             kind: "jsOp",
             op: "arrLit",
-            args: expr.elements.slice(0, firstSpread).map((el) => L.jsvalIn(L.lowerExpr(el), el)),
+            ...islandLitElems(L, expr.elements.slice(0, firstSpread)),
             type: JSVAL,
             loc,
           },
@@ -1703,8 +1704,12 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
               loc,
             });
           } else {
-            if (ts.isOmittedExpression(el)) {
-              L.unsupported("SC1090", el, "holes after a spread element in an 'any'-typed array literal");
+            if (ts.isOmittedExpression(el) && L.undefSlots) {
+              // A hole after a spread (GH #214 H3): the length steps past
+              // it, as the literal's evaluation does (the next element, or
+              // nothing, then lands after it).
+              stmts.push(islandHoleStep(accRef(), loc));
+              continue;
             }
             const v = L.jsvalIn(L.lowerExpr(el), el);
             stmts.push({
@@ -1716,8 +1721,7 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
         }
         return { kind: "seqExpr", stmts, result: accRef(), type: JSVAL, loc };
       }
-      const args = expr.elements.map((el) => L.jsvalIn(L.lowerExpr(el), el));
-      return { kind: "jsOp", op: "arrLit", args, type: JSVAL, loc };
+      return { kind: "jsOp", op: "arrLit", ...islandLitElems(L, expr.elements), type: JSVAL, loc };
     }
     if (ts.isTypeOfExpression(expr)) {
       // `typeof queueMicrotask` / `typeof DOMException` on a STDLIB global
@@ -6289,23 +6293,7 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
       // `unknown[]` annotation or a collapsed `(string | object)[]` maps
       // to DYN wholesale now (mapType's dyn-element array rule), so the
       // literal IS the dyn array.
-      if (isJsSourceFile(expr.getSourceFile()) || mapped?.kind === "dyn") {
-        const elems = expr.elements.map((el): IrExpr => {
-          if (ts.isSpreadElement(el)) {
-            L.unsupported("SC1090", el, "spread elements in a dynamic (unknown[]) array literal");
-          }
-          const v = L.coerceToExpected(L.lowerExpr(el), DYN);
-          if (v.type.kind !== "dyn") {
-            L.unsupported(
-              "SC1101",
-              el,
-              `holding '${L.fmt(v.type)}' values in a dynamic (unknown[]) array literal`,
-            );
-          }
-          return v;
-        });
-        return { kind: "dynArrLit", elems, type: DYN, loc };
-      }
+      if (isJsSourceFile(expr.getSourceFile()) || mapped?.kind === "dyn") return lowerDynArrLit(L, expr);
       L.badType(expr, tsType);
     }
     const type = mapped as IrType & { kind: "array" };
