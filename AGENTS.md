@@ -63,7 +63,8 @@ Releases are maintainer-run; see [RELEASING.md](./RELEASING.md).
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push to `main` and on pull requests: the sharded test lanes on macOS (plain and sanitizer), a Linux host-clang regression and Windows path regressions, all joined by `All lanes green`. A run takes about 20–40 minutes. `release.yml` also runs on pushes to `main`.
+`.github/workflows/ci.yml` runs on every push to `main` and on pull requests. It has sharded test lanes on macOS (plain and sanitizer, including a coverage sweep), a Linux host-clang regression, and Windows path regressions, all joined by `All lanes green`. A run takes about 20–40 minutes. (`release.yml` runs only on the upstream scriptc repo; here every job is skipped.)
 
-- **How work lands:** usually straight to `main`, with no PR. The author runs the full test suite (the commands above) once on the final head before pushing; CI then confirms it.
+- **How work lands:** mostly straight to `main`, with no PR. Before pushing, the author runs the tests (the commands above) once, on the final head. The Windows and host-clang lanes only run in CI, so read their result after the push.
+- If `main` is already red, don't count a red run as your own failure without checking: compare the failing tests with `main`'s last run.
 - Global rules: `~/.claude/rules/git-autonomy.md`, `batched-ci.md`.
