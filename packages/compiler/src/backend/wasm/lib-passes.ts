@@ -14,7 +14,7 @@
  * engine optimises. */
 import { Code } from "./code.js";
 import type { ModuleBuilder } from "./module.js";
-import { I32 } from "./valtypes.js";
+import { I32, I64 } from "./valtypes.js";
 import { readBlockType, Reader, skipImmediates } from "../wasm-decode.js";
 
 /** Library mode (SEMANTICS.md S142): every defined function that can
@@ -171,6 +171,8 @@ const BULK_MEM = new Set([0x08, 0x0a, 0x0b]);
 /** `call`, `call_indirect`, `return_call`, `return_call_indirect`,
  * `call_ref`, `return_call_ref`. */
 const CALL_OPS = new Set([0x10, 0x11, 0x12, 0x13, 0x14, 0x15]);
+/** The tail calls: they leave the function, so nothing runs after them. */
+const TAIL_CALLS = new Set([0x12, 0x13, 0x15]);
 /** One unit per this many elements (or bytes) of a bulk instruction. */
 export const BULK_SHIFT = 6;
 
@@ -203,6 +205,38 @@ function decodeBody(code: Uint8Array): Insn[] {
   return out;
 }
 
+const isBulk = (x: Insn): boolean => (x.op === 0xfb && BULK_GC.has(x.sub)) || (x.op === 0xfc && BULK_MEM.has(x.sub));
+
+/** The first immediate (a u32: a label, a function or a global index). */
+function imm(code: Uint8Array, x: Insn): number {
+  const r = new Reader(code);
+  r.pos = x.start + 1;
+  return r.uleb();
+}
+
+/** The labels a branch instruction can take (relative depths), or null
+ * for an instruction that does not branch. */
+function branchLabels(code: Uint8Array, x: Insn): number[] | null {
+  switch (x.op) {
+    case 0x0c: // br
+    case 0x0d: // br_if
+    case 0xd5: // br_on_null
+    case 0xd6: // br_on_non_null
+      return [imm(code, x)];
+    case 0x0e: {
+      // br_table
+      const r = new Reader(code);
+      r.pos = x.start + 1;
+      const n = r.uleb();
+      const out: number[] = [];
+      for (let i = 0; i <= n; i++) out.push(r.uleb());
+      return out;
+    }
+    default:
+      return null;
+  }
+}
+
 /** SEMANTICS.md S153: inserts the budget's charges into every defined
  * function's body. One unit is charged
  *
@@ -216,28 +250,65 @@ function decodeBody(code: Uint8Array): Insn[] {
  *
  * A charge of k: fuel -= k; fuel < 0 → `fail(funcIndex)`. Every unbounded
  * execution passes a loop header or enters a non-leaf function (recursion
- * needs a call), so a budget of n bounds any export call. */
+ * needs a call), so a budget of n bounds any export call.
+ *
+ * A function that charges keeps the budget in a local while it runs (design
+ * §4.1: a loop's charge is then a register decrement, not a load and a
+ * store of the global): it loads the global at entry, and writes the local
+ * back wherever anything else could see the global: before every call that
+ * can read or charge it (and reloads it after one that returns), before
+ * the function returns (`return`, falling off its end, a branch to its outermost
+ * label), before a trap (`unreachable`), and around the function's own
+ * reads and writes of the global. A call to a function that never touches
+ * the budget (no charge, no call, no access) needs neither. The count is
+ * therefore exactly the one the global alone would keep, wherever it can be
+ * observed. */
 export function meterBudget(mb: ModuleBuilder, plan: BudgetPlan): BudgetStats {
   const stats: BudgetStats = { functions: 0, entries: 0, loops: 0, bulk: 0 };
   const base = mb.importCount;
   const funcs = mb.definedFuncs();
+  const decoded = funcs.map((d) => (d.body === null ? null : decodeBody(d.body.code)));
+  const touchesFuel = (code: Uint8Array, x: Insn): boolean => (x.op === 0x23 || x.op === 0x24) && imm(code, x) === plan.fuel;
+  // Functions that never touch the budget: no call, no loop, no bulk
+  // instruction, no access to the global (calls to them need no write-back).
+  const fuelFree = new Set<number>();
+  funcs.forEach((d, i) => {
+    const insns = decoded[i];
+    if (d.body === null || !insns) return;
+    const code = d.body.code;
+    if (!insns.some((x) => CALL_OPS.has(x.op) || x.op === 0x03 || isBulk(x) || touchesFuel(code, x))) fuelFree.add(base + i);
+  });
   for (let i = 0; i < funcs.length; i++) {
     const idx = base + i;
     const decl = funcs[i]!;
-    if (decl.body === null || idx === plan.fail || plan.unmetered.has(idx)) continue;
+    const insns = decoded[i];
+    if (decl.body === null || !insns || idx === plan.fail || plan.unmetered.has(idx)) continue;
     const params = mb.funcTypeParams(decl.typeIndex);
     if (params === null) continue;
     const code = decl.body.code;
-    const insns = decodeBody(code);
     const charged = insns.some((x) => CALL_OPS.has(x.op)) && !plan.noEntryCharge.has(idx);
-    const bulk = insns.some((x) => (x.op === 0xfb && BULK_GC.has(x.sub)) || (x.op === 0xfc && BULK_MEM.has(x.sub)));
+    const bulk = insns.some(isBulk);
     if (!charged && !bulk && !insns.some((x) => x.op === 0x03)) continue;
-    // the bulk charge's count local, after the parameters and locals
-    const countLocal = params.length + decl.body.locals.length;
+    // the cached budget, then the bulk charge's count, after the
+    // parameters and locals
+    const fuelLocal = params.length + decl.body.locals.length;
+    const countLocal = fuelLocal + 1;
     const c = new Code();
-    const check = (): void => {
+    const writeBack = (): void => {
+      c.localGet(fuelLocal);
       c.globalSet(plan.fuel);
+    };
+    const reload = (): void => {
       c.globalGet(plan.fuel);
+      c.localSet(fuelLocal);
+    };
+    /** fuel (k pushed as an i64 by `amount`) taken from the local; below
+     * zero → the stop. */
+    const charge = (amount: () => void): void => {
+      c.localGet(fuelLocal);
+      amount();
+      c.i64Sub();
+      c.localTee(fuelLocal);
       c.i64Const(0n);
       c.i64LtS();
       c.ifVoid();
@@ -245,40 +316,70 @@ export function meterBudget(mb: ModuleBuilder, plan: BudgetPlan): BudgetStats {
       c.call(plan.fail);
       c.end();
     };
-    const chargeOne = (): void => {
-      c.globalGet(plan.fuel);
-      c.i64Const(1n);
-      c.i64Sub();
-      check();
-    };
+    const one = (): void => c.i64Const(1n);
+    reload();
     if (charged) {
-      chargeOne();
+      charge(one);
       stats.entries++;
     }
     let from = 0;
-    for (const x of insns) {
-      const isBulk = (x.op === 0xfb && BULK_GC.has(x.sub)) || (x.op === 0xfc && BULK_MEM.has(x.sub));
-      if (isBulk) {
-        c.w.raw(code.subarray(from, x.start));
-        from = x.start;
+    const copyTo = (at: number): void => {
+      c.w.raw(code.subarray(from, at));
+      from = at;
+    };
+    // open structured blocks inside the function (a branch to label
+    // `depth` leaves the function)
+    let depth = 0;
+    for (let k = 0; k < insns.length; k++) {
+      const x = insns[k]!;
+      if (isBulk(x)) {
+        copyTo(x.start);
         c.localTee(countLocal);
-        c.globalGet(plan.fuel);
-        c.localGet(countLocal);
-        c.i32Const(BULK_SHIFT);
-        c.i32ShrU();
-        c.i64ExtendI32U();
-        c.i64Sub();
-        check();
+        charge(() => {
+          c.localGet(countLocal);
+          c.i32Const(BULK_SHIFT);
+          c.i32ShrU();
+          c.i64ExtendI32U();
+        });
         stats.bulk++;
       } else if (x.op === 0x03) {
-        c.w.raw(code.subarray(from, x.end));
-        from = x.end;
-        chargeOne();
+        copyTo(x.end);
+        charge(one);
         stats.loops++;
+      } else if (CALL_OPS.has(x.op)) {
+        // a direct call to a function that never touches the budget needs
+        // neither the write-back nor the reload
+        if (x.op !== 0x10 || !fuelFree.has(imm(code, x))) {
+          copyTo(x.start);
+          writeBack();
+          if (!TAIL_CALLS.has(x.op)) {
+            copyTo(x.end);
+            reload();
+          }
+        }
+      } else if (x.op === 0x24 && imm(code, x) === plan.fuel) {
+        // the function's own write (a failure unmetering): the local follows it
+        copyTo(x.end);
+        reload();
+      } else if (x.op === 0x0f || x.op === 0x00 || (x.op === 0x23 && imm(code, x) === plan.fuel)) {
+        // return, a trap, the function's own read
+        copyTo(x.start);
+        writeBack();
+      } else {
+        const labels = branchLabels(code, x);
+        if (labels !== null && labels.includes(depth)) {
+          copyTo(x.start);
+          writeBack();
+        }
       }
+      if (x.op === 0x02 || x.op === 0x03 || x.op === 0x04) depth++;
+      else if (x.op === 0x0b) depth--;
     }
-    c.w.raw(code.subarray(from));
-    decl.body = { locals: bulk ? [...decl.body.locals, I32] : decl.body.locals, code: c.bytes() };
+    copyTo(code.length);
+    // falling off the end (a body's closing `end` is written by
+    // ModuleBuilder.emit, after these bytes)
+    writeBack();
+    decl.body = { locals: [...decl.body.locals, I64, ...(bulk ? [I32] : [])], code: c.bytes() };
     stats.functions++;
   }
   return stats;
