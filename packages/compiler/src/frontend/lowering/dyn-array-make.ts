@@ -35,6 +35,7 @@ import { isJsSourceFile, locOf } from "../program.js";
 import { BOOL, DYN, F64, JSVAL, STRING, VOID } from "../../ir/nodes.js";
 import type { IrExpr, IrStmt, IrType, SrcLoc } from "../../ir/nodes.js";
 import { litHolesOf } from "../../ir/lit-holes.js";
+import { dynToNumber } from "./dyn-to-number.js";
 
 /** The dynamic representation `expr` (a `new Array`/`Array()`/`Array.from`
  * site) builds into, or null when it builds a typed array (or the lane
@@ -99,19 +100,20 @@ export function lowerDynArrayNew(L: Lowerer, site: ts.NewExpression | ts.CallExp
 
 /** Mapper-less `Array.from({ length: n })` into the dynamic array `target`
  * names: `n` is the length as lowered with no expectation (the caller does
- * not force it to a number), so a value that is not statically a number
- * (an `any` holding "2", a JavaScript string) is converted by ToNumber, as
- * the spec's ToLength does; null when it cannot be a dynamic value (the
- * caller's fence names it). ToLength clamps a negative or NaN length to 0
+ * not force it to a number) from the `length` property `prop`, so a value
+ * that is not statically a number (an `any` holding "2", a JavaScript
+ * string) is converted by ToNumber, as the spec's ToLength does — the real
+ * ToNumber (dyn-to-number.ts: a BigInt is V8's TypeError), not Number()'s;
+ * null when it cannot be a dynamic value (the caller's fence names it). ToLength clamps a negative or NaN length to 0
  * and truncates a fraction; a length past 2^32 - 1 is V8's `RangeError:
  * Invalid array length` (the array is created with it). Each slot is then
  * `undefined`, never a hole. */
-export function lowerDynArrayFromLength(L: Lowerer, n: IrExpr, target: IrType, loc: SrcLoc): IrExpr | null {
+export function lowerDynArrayFromLength(L: Lowerer, n: IrExpr, prop: ts.Node, target: IrType, loc: SrcLoc): IrExpr | null {
   let num: IrExpr = n;
   if (n.type.kind !== "f64") {
     const d = L.coerceToExpected(n, DYN);
     if (d.type.kind !== "dyn") return null;
-    num = { kind: "libCall", fn: "dyn.toNumber", args: [d], type: F64, loc };
+    num = dynToNumber(L, d, prop, loc);
   }
   const x = L.declareHiddenLocal("%fromlen", F64);
   const xr: IrExpr = { kind: "varRef", localId: x.id, type: F64, loc };
@@ -143,7 +145,7 @@ export function lowerDynArrayFromLength(L: Lowerer, n: IrExpr, target: IrType, l
  * `number | string`, a numeric enum mixed with strings): the ARGUMENT of
  * `new Array(x)` is then the length or the one element by its run-time
  * value. Every other kind provably is not a number. */
-function mayHoldNumber(L: Lowerer, t: IrType, seen: Set<string> = new Set()): boolean {
+export function mayHoldNumber(L: Lowerer, t: IrType, seen: Set<string> = new Set()): boolean {
   switch (t.kind) {
     case "f64":
     case "dyn":

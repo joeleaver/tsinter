@@ -16,7 +16,8 @@ import { npmStaticPackageOfPath } from "../npm-static.js";
 import { nodeThrowExpr, PoisonError, dynFallbackType, jsMixedObjectUnion, dynUndefinedExpr, newFnCtx, own, withEsFnName } from "./lowerer.js";
 import { bufEncoding, lowerMapSeedArrayNew } from "./lower-containers.js";
 import { pureReemittable, undefinedAsAbsent } from "./lower-exprs.js";
-import { lowerNewArrayLength, lowerSetFromIterable } from "./lower-stdlib-members.js";
+import { lowerSetFromIterable } from "./lower-stdlib-members.js";
+import { lowerTypedNewArray } from "./typed-new-array.js";
 import { dynArrayTarget, lowerDynArrayNew } from "./dyn-array-make.js";
 import { lowerSearchParamsNew, lowerUrlBaseArgs } from "./lower-builtins.js";
 import { fencedValue } from "./class-views.js";
@@ -5719,36 +5720,9 @@ export function lowerNew(L: Lowerer, expr: ts.NewExpression): IrExpr {
           const made = lowerDynArrayNew(L, expr, dynTarget);
           if (made) return made;
         }
-        if (args.length === 1 && L.mapTypeOf(L.typeOf(args[0]!))?.kind === "f64") {
-          // Step 2B: on the WasmGC lanes the holes are the element's
-          // undefined, the gap representation (lower-stdlib-members.ts).
-          let lenT = L.mapTypeOf(L.typeOf(expr));
-          if (lenT?.kind !== "array") {
-            const ctx = L.checker.getContextualType(expr);
-            const ctxMapped = ctx ? L.mapTypeOf(ctx) : null;
-            if (ctxMapped?.kind === "array") lenT = ctxMapped;
-          }
-          if (lenT?.kind === "array") {
-            const holes = lowerNewArrayLength(L, args[0]!, lenT, loc);
-            if (holes) return holes;
-          }
-          L.noLowering(
-            "new Array(count)",
-            expr,
-            "the one-number form allocates HOLES (reads answer undefined, which the element type cannot carry) — build and push, or use the elements form: new Array(a, b)",
-          );
-        }
-        let t = L.mapTypeOf(L.typeOf(expr));
-        // JS's `new Array()` types any[]; the contextual type carries the
-        // annotation when one exists (the new Map() stance).
-        if (t?.kind !== "array") {
-          const ctx = L.checker.getContextualType(expr);
-          const ctxMapped = ctx ? L.mapTypeOf(ctx) : null;
-          if (ctxMapped?.kind === "array") t = ctxMapped;
-        }
-        if (t?.kind !== "array") L.badType(expr, L.typeOf(expr));
-        const elems = args.map((a) => L.lowerExprExpecting(a, t.elem));
-        return { kind: "arrayLit", elems, type: t, loc };
+        // Typed targets: S119's holes for a number, the elements otherwise
+        // (typed-new-array.ts).
+        return lowerTypedNewArray(L, expr, loc);
       }
       if (symbol?.name === "Map" && L.isStdlibSymbol(symbol)) {
         const seedArg = (expr.arguments?.length ?? 0) === 1 ? expr.arguments![0]! : null;

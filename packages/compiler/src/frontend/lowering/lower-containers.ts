@@ -3398,7 +3398,7 @@ export function lowerTypedArrayFromCall(L: Lowerer, call: ts.CallExpression, acc
       const dynTarget = dynArrayTarget(L, call);
       const n = lowerLengthProp(L, args[0]!.properties[0]!, dynTarget === null ? F64 : undefined);
       if (n) {
-        const made = dynTarget !== null ? lowerDynArrayFromLength(L, n, dynTarget, loc) : null;
+        const made = dynTarget !== null ? lowerDynArrayFromLength(L, n, args[0]!.properties[0]!, dynTarget, loc) : null;
         if (made) return made;
         if (n.type.kind !== "f64") L.badType(args[0]!, L.typeOf(args[0]!));
         const arrT = L.mapTypeOf(L.typeOf(call));

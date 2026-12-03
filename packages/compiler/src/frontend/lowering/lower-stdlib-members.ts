@@ -938,15 +938,14 @@ export function recordHasOwnIndexHelper(L: Lowerer, shapeId: string, loc: SrcLoc
 /** The largest `new Array(n)` this tier builds (2^24 holes). */
 const NEW_ARRAY_HOLES_MAX = 16777216;
 
-/** `new Array(n)` on the WasmGC lanes: n must be a valid array length
- * (`n === n >>> 0`, else V8's `RangeError: Invalid array length`); the n
- * slots are HOLES, which these lanes hold as the element's undefined — the
- * representation a gap past an array's end already has, so every observer
- * that tells a hole from undefined stops by name (SEMANTICS.md S119). */
-export function lowerNewArrayLength(L: Lowerer, lenNode: ts.Expression, arrT: IrType & { kind: "array" }, loc: SrcLoc): IrExpr | null {
-  if (!L.undefSlots) return null;
-  const n = L.lowerExpr(lenNode);
-  if (n.type.kind !== "f64") return null;
+/** `new Array(n)` on the WasmGC lanes, `n` the lowered (f64) length: n
+ * must be a valid array length (`n === n >>> 0`, else V8's `RangeError:
+ * Invalid array length`); the n slots are HOLES, which these lanes hold as
+ * the element's undefined — the representation a gap past an array's end
+ * already has, so every observer that tells a hole from undefined stops by
+ * name (SEMANTICS.md S119). Null on a lane without undefined slots. */
+export function lowerNewArrayLength(L: Lowerer, n: IrExpr, arrT: IrType & { kind: "array" }, loc: SrcLoc): IrExpr | null {
+  if (!L.undefSlots || n.type.kind !== "f64") return null;
   const helper = internHelper(
     L,
     `arr.ofLength:${typeKey(arrT)}`,

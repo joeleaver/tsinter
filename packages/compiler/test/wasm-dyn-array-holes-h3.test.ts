@@ -107,6 +107,34 @@ for (const n of [2 ** 32, Infinity]) {
     console.log(e.name, e.message);
   }
 }`,
+  // ToLength's ToNumber, not Number(): a BigInt length is V8's TypeError
+  // (Number(2n) would be 2), a Symbol one too.
+  "Array.from({ length }) of a bigint: ToNumber's TypeError": `function fl(s: any): any {
+  try { return Array.from({ length: s }).length; } catch (e: any) { return e.name + ": " + e.message; }
+}
+console.log(fl(2n), fl(JSON.parse("3")), fl(BigInt(0)));`,
+  "Array.from({ length }) of a symbol: ToNumber's TypeError": `function fl(s: any): any {
+  try { return Array.from({ length: s }).length; } catch (e: any) { return e.name + ": " + e.message; }
+}
+console.log(fl(Symbol("q")), fl(2));`,
+  // A TYPED target (S119's holes) takes the same run-time decision: a
+  // number is the length, anything else the one element. (Printing the
+  // holes is S119's stop, below.)
+  "typed new Array(x) of a type with a number arm": `function orU(n: number | undefined): (number | undefined)[] { return new Array(n); }
+function opt(n?: number): (number | undefined)[] { return new Array(n); }
+function orS(n: number | string): (number | string)[] { return new Array(n); }
+function num(n: number | undefined): number[] { return new Array(n); }
+function anyN(n: any): number[] { return new Array(n); }
+for (const a of [orU(2), orU(undefined), opt(3), opt()]) console.log(a.length, a[0], String(a[a.length - 1]));
+for (const a of [orS(2), orS("2")]) console.log(a.length, a[0], String(a[a.length - 1]));
+for (const a of [num(2), num(undefined), anyN(2), anyN(JSON.parse("1"))]) console.log(a.length, a[0], String(a[a.length - 1]));
+for (const n of [-1, 1.5]) {
+  try {
+    console.log(orU(n).length);
+  } catch (e: any) {
+    console.log(e.name, e.message);
+  }
+}`,
 };
 
 const JS_ROWS: Record<string, string> = {
@@ -120,6 +148,10 @@ console.log(a, Object.keys(a), a.map((x) => x + 1), f.map((x) => typeof x));
 try { mk(-1); } catch (e) { console.log(e.name, e.message); }`,
   "Array.from({ length }) of a non-number in JavaScript: ToNumber": `function fl(s) { return Array.from({ length: s }); }
 console.log(fl("2"), fl(2), fl("x").length, fl(true), fl(null).length);`,
+  "Array.from({ length }) of a bigint or a symbol in JavaScript: ToNumber's TypeError": `function fl(s) {
+  try { return Array.from({ length: s }).length; } catch (e) { return e.name + ": " + e.message; }
+}
+console.log(fl(2n), fl(Symbol("q")), fl("2"));`,
   "an elision among dynamic elements in JavaScript": `function g(x) { return [x, , x]; }
 const r = g("s");
 console.log(g(1), r, r.length, 1 in r, Object.keys(r));`,
@@ -164,6 +196,14 @@ const STOPS: Record<string, { src: string; js?: true; stdout: string; text: stri
     stdout: "3\n",
     text: "printing (util.inspect) over an array that may hold holes",
   },
+  // The brief's scenario: Node prints \`[ <2 empty items> ]\`; a typed
+  // array's holes are S119's, whose printing stops by name, the same as
+  // for new Array(2) with a plain number.
+  "typed new Array(x) of a number-arm union keeps S119's print stop": {
+    src: `function orU(n: number | undefined): (number | undefined)[] { return new Array(n); }\nconsole.log("before");\nconsole.log(orU(2));`,
+    stdout: "before\n",
+    text: "printing (util.inspect) over an array that may hold holes",
+  },
 };
 
 describe("H3 named stops (GH #214)", () => {
@@ -175,6 +215,37 @@ describe("H3 named stops (GH #214)", () => {
         expect(built.got.stdout).toBe(f.stdout);
         expect(built.got.exitCode).toBe(1);
         expect(built.got.stderr).toContain(f.text);
+      }, 300_000);
+    }
+  }
+});
+
+/* ---- where a typed target refuses at compile time --------------------- */
+
+const REFUSALS: Record<string, { src: string; js?: true; text: string }> = {
+  // The one element of a non-number (a string) cannot be a number[]
+  // element: refused by name, never a [2]. (TypeScript rejects this program
+  // itself; with JSDoc types in JavaScript the site builds its own
+  // `(number | string)[]`, whose copy into `number[]` is S125's stop.)
+  "typed new Array(x) whose one element the element type cannot hold": {
+    src: `/** @param {number | string} n @returns {number[]} */\nfunction orS(n) { return new Array(n); }\nconsole.log(orS(2).length);`,
+    js: true,
+    text: "SC1090 a '(number | string)[]' value where 'number[]' is expected",
+  },
+  // The call form into a typed array keeps its refusal.
+  "typed Array(x) of a number-arm union": {
+    src: `function orU(n: number | undefined): (number | undefined)[] { return Array(n); }\nconsole.log(orU(2).length);`,
+    text: "SC2020",
+  },
+};
+
+describe("H3 typed-target refusals (GH #214)", () => {
+  for (const lane of LANES) {
+    for (const [id, f] of Object.entries(REFUSALS)) {
+      test(`${id} [${lane}]`, async () => {
+        const { built } = await buildRun(scratch, `refuse-${slug(id)}`, f.src, lane, f.js === true);
+        if (!("refused" in built)) throw new Error(`${id} compiled on ${lane}: ${JSON.stringify(built.got)}`);
+        expect(built.refused).toContain(f.text);
       }, 300_000);
     }
   }
