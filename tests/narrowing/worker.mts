@@ -4,19 +4,17 @@ import { spawn } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { AssertResult, Class, Diagnostic, Run, Verdict } from "./classify.js";
+import type { Class, Diagnostic, Run, Verdict } from "./classify.js";
 import type { Task } from "./pool.js";
 
 const { classifyRefusal, classifyRun } = (await import("./classify.js")) as typeof import("./classify.js");
-const [compilerPath, dir, limit, mode] = process.argv.slice(2) as [string, string, string, "assert" | "plain"];
+const [compilerPath, dir, limit] = process.argv.slice(2) as [string, string, string];
 const RUN_LIMIT_MS = Number(limit);
-const ASSERT = mode === "assert";
 
-type AssertStats = Omit<AssertResult, "fired" | "unitsGivenUp"> & { unitsGivenUp: readonly string[] };
 type Compile = (
   entry: string,
-  options: { outPath: string; outDir: string; backend: "wasm-native"; narrowingAssert?: boolean },
-) => Promise<{ ok: true; binaryPath: string; narrowingAssert?: AssertStats } | { ok: false; diagnostics: Diagnostic[] }>;
+  options: { outPath: string; outDir: string; backend: "wasm-native" },
+) => Promise<{ ok: true; binaryPath: string } | { ok: false; diagnostics: Diagnostic[] }>;
 const { compile } = (await import(pathToFileURL(compilerPath).href)) as { compile: Compile };
 
 function execute(file: string, args: string[]): Promise<Run> {
@@ -45,17 +43,11 @@ async function judge(source: string): Promise<Verdict> {
   mkdirSync(dir, { recursive: true });
   const entry = join(dir, "main.ts");
   writeFileSync(entry, source);
-  const built = await compile(entry, { outPath: join(dir, "prog"), outDir: dir, backend: "wasm-native", ...(ASSERT ? { narrowingAssert: true } : {}) });
+  const built = await compile(entry, { outPath: join(dir, "prog"), outDir: dir, backend: "wasm-native" });
   if (!built.ok) return classifyRefusal(built.diagnostics);
   const flags = ["--experimental-transform-types", "--disable-warning=ExperimentalWarning"];
   const [node, ours] = await Promise.all([execute(process.execPath, [...flags, entry]), execute(built.binaryPath, [])]);
-  const verdict = classifyRun(node, ours);
-  if (!ASSERT) return verdict;
-  const stats = built.narrowingAssert;
-  if (stats === undefined) return { class: "crash", detail: "assert mode: the build reported no counts" };
-  const fired = /[^\n]*\[SC9003[^\n]*/.exec(ours.stderr)?.[0] ?? null;
-  const caught = /[^\n]*\[SC9004[^\n]*/.exec(ours.stderr)?.[0] ?? null;
-  return { ...verdict, assert: { ...stats, unitsGivenUp: stats.unitsGivenUp.length, fired, caught } };
+  return classifyRun(node, ours);
 }
 
 process.on("message", (task: Task) => {

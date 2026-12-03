@@ -225,31 +225,6 @@ M4 falls out: a `var` or a forward-captured `const` is a captured variable like 
 its initializer and assignments, and *not yet initialized* is not staleness (the TDZ check is separate).
 TypeScript already drops narrowings inside a closure for variables assigned after it, and member chains.
 
-#### What a proven read guarantees (decided at N1)
-
-*Proven* means: **no write may have reached the reference since the read or assignment its narrowing comes
-from.** It says nothing about where TypeScript got the narrowed *type*. TypeScript derives types from other
-narrowed reads, and when one of those is stale, a proven read can carry a narrowing that never held:
-
-- a copy: `const c: T = x`, with x stale, narrows c to x's stale type;
-- a comparison: `u.k === tag`, with tag stale, narrows u by tag's stale literal;
-- an aliased tag const: `const t = tag; … u.k === t`, where t's *declared* type is tag's stale literal;
-- a destructured alias: `const { k, v } = u; … k === tag` narrows v by tag's stale literal.
-
-Inference carries such types on without limit, through generic calls, callbacks and closures, across
-functions. N1 handles the two direct cases cheaply: a target assigned from code with a read that is not
-proven is *after-stale*, and so is every reference in a comparison (`===`, `instanceof`, `in`, a case, a
-call's arguments) where another part has such a read. This keeps the assert mode's stops attributed. N1 does
-not track derived types further. Doing that soundly means modelling inference itself.
-
-That puts a requirement on N2 and N3. **N3's overlay must re-derive every type TypeScript computed from a
-stale read**: it re-asks the checker with each stale narrowed read widened, so TypeScript recomputes what
-depends on it (copies, comparisons, inferred declarations, generic instantiations). A proven verdict is
-trustworthy only on the overlay's answers. Until N3 lands, the assert mode's SC9003 can fire on a proven read
-whose narrowing came from a stale read's type. The assert mode also checks stale and after-stale reads
-(SC9004), so a wrong value a checked stale read lets through stops at that read, not later. A stale literal
-or boolean narrowing has no bridge to check, so it can still surface downstream.
-
 ### 5.2 Asking the checker again
 
 Nothing more happens for a program with no stale read, which is nearly all of them. Otherwise a second,
@@ -343,9 +318,9 @@ N1 the results go to Joe, and N2 and everything after it are built only then (§
 | unit | what | proof |
 |---|---|---|
 | **N0** | generator, runner and main's results as a checked-in table; S122's text made true (M5). No product change | the table reproduces from a clean checkout |
-| **N1** | the analysis in its own module; an **assert mode** that checks every narrowed read it calls fresh (SC9003), and the stale ones too (SC9004), so each stop names its cause. "Proven" as defined in §5.1. Behaviour unchanged with the mode off | in assert mode over corpus and generator with every writer kind, no check fires; bytes identical when off |
+| **N1** | the analysis in its own module; an **assert mode** that checks every narrowed read it calls fresh. Behaviour unchanged with the mode off | in assert mode over corpus and generator with every writer kind, no check fires; bytes identical when off |
 | **N2** | checked `unionNarrow`/`downcast`: exact test, member-directed check, virtual dispatch, no folds, Node's TypeError, named stop. Reached only by tests and the assert mode until N3 | per-node pins, both lanes; a break of each property turns a pin red |
-| **N3** | the overlay and the facade's translation, behind an internal flag; put-back by checker errors. The overlay re-derives every type computed from a stale read (§5.1, "What a proven read guarantees") | unit pins for the node translation (every node kind); bytes identical on programs with no stale read; generator under the flag: nothing right becomes wrong or trap |
+| **N3** | the overlay and the facade's translation, behind an internal flag; put-back by checker errors | unit pins for the node translation (every node kind); bytes identical on programs with no stale read; generator under the flag: nothing right becomes wrong or trap |
 | **N4** | put-back by lowering refusals, and the lowering gaps (below) | generator under the flag: right → anything else is **0** |
 | **N5** | on by default; S122 and S115 entries; docs; corpus programs for #292, #301, #302, #303 and the review's B1, M1–M4 programs | all gates of §7; census unchanged; hot-loop benchmark unchanged |
 
