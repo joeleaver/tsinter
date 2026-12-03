@@ -90,9 +90,10 @@ Work lands on `develop`; `main` only ever receives tested commits from it.
   re-running them at the merges in between (on nico with `nico.sh`, or with the
   Landing workflow dispatched on a branch at a merge). They revert that merge
   at once: `git revert -m 1 <merge>` on a branch from `develop`, opened as a
-  PR and merged as soon as its `PR tier` is green (the revert needs no review).
-  They send the failure to the PR's author, who fixes it in a new PR. Nobody fixes forward on a red
-  `develop` while others keep merging on top of it.
+  PR and merged as soon as its `PR tier` is green. The revert is not held for
+  review or for a landing run. They send the failure to the PR's author, who
+  fixes it in a new PR. Nobody fixes forward on a red `develop` while others
+  keep merging on top of it.
 - **An urgent fix for what's live** also goes through `develop` and
   promotion. If `develop` can't be promoted in time, open a PR into `main`
   (it runs the PR and landing tiers itself), merge it when green, then merge
