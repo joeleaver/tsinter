@@ -1,0 +1,135 @@
+# Tier 3 of 3: per release (AGENTS.md "How work lands" has the table).
+#
+# The other platforms: the macOS plain and sanitizer shards (arm64, the
+# clang/libc the number-formatting oracles were first verified against) and
+# the Windows CLI smoke. They run on every promotion (a push to main), nightly
+# on the default branch, and on demand; release.yml publishes only a main
+# commit this workflow passed on. A PR that edits this tier's own files runs
+# it too, so a change to it is exercised before it lands.
+name: Release checks
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/ci-release.yml
+
+permissions:
+  contents: read
+
+# Never cancelled: each promotion's verdict is the one release.yml reads.
+concurrency:
+  group: release-checks-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Same list and same reason as ci-landing.yml; tests/harness/ci-shard-list.test.ts
+  # keeps both complete.
+  CASE_SHARDED: "tests/harness/coverage.test.ts tests/harness/differential.test.ts tests/harness/llvm-differential.test.ts tests/harness/npm.test.ts tests/harness/server.test.ts tests/harness/vercel-e2e.test.ts tests/harness/wasm-differential.test.ts tests/harness/wasmnative-differential.test.ts"
+
+jobs:
+  macos:
+    name: test (macos ${{ matrix.flavor }}, ${{ matrix.shard }}/3)
+    runs-on: macos-15
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [plain, san]
+        shard: [1, 2, 3]
+    env:
+      # Capped workers: each worker fans out clang and Node child processes,
+      # so a worker per core oversubscribes the shared runner and stretches
+      # compile-heavy rows toward their timeouts.
+      SCRIPTC_TEST_WORKERS: "4"
+      # san = ASan + RC audit over the same suite; anything but "1" is plain.
+      SCRIPTC_SAN: ${{ matrix.flavor == 'san' && '1' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # Two invocations because the shard axes must not mix: a file lands in
+      # exactly ONE --shard slice, so a case-sharded file behind --shard would
+      # run only one of its three case slices. Files split by --shard here
+      # (SCRIPTC_TEST_SHARD unset); cases split by env in the next step.
+      - name: Tests (file-sharded, case-sharded files excluded)
+        run: |
+          excludes=()
+          read -ra files <<< "$CASE_SHARDED"
+          for f in "${files[@]}"; do excludes+=("--exclude=$f"); done
+          pnpm test --shard=${{ matrix.shard }}/3 "${excludes[@]}"
+      # Runs even when the step above failed, so one red never hides the
+      # other half's verdict.
+      - name: Tests (case-sharded, slice ${{ matrix.shard }}/3)
+        if: success() || failure()
+        env:
+          SCRIPTC_TEST_SHARD: ${{ matrix.shard }}/3
+        run: |
+          read -ra files <<< "$CASE_SHARDED"
+          pnpm test "${files[@]}"
+
+  # Exercises the supported Windows GNU target and the built CLI end to end:
+  # TS7 must open its synthetic project, ambient files must resolve across
+  # slash styles, and the default executable must use the .exe suffix.
+  windows_cli:
+    name: test (windows CLI smoke)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      SCRIPTC_NO_CACHE: "1"
+      SCRIPTC_CC: zigcc
+      SCRIPTC_TARGET: x86_64-windows-gnu
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vercel-labs/setup-zig@v1
+        with:
+          version: 0.16.0
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Windows path regressions
+        run: pnpm exec vitest run packages/compiler/test/ts7/program.test.ts packages/cli/test/paths.test.ts
+      - name: Windows Sandbox path regression
+        run: >-
+          pnpm exec vitest run tests/harness/worktree-files.test.ts
+          --testNamePattern "workspace reset keeps Linux Sandbox paths POSIX"
+      - name: Windows scriptc run smoke
+        shell: pwsh
+        run: |
+          zig version
+          $output = & node packages/cli/dist/main.js run tests/corpus/001-hello.ts --backend c
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+          $actual = ($output -join "`n").Trim()
+          if ($actual -ne "hello world") {
+            throw "unexpected scriptc output: $actual"
+          }
+
+  release:
+    name: Release tier
+    needs: [macos, windows_cli]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every release lane green
+        run: |
+          test "${{ needs.macos.result }}" = success
+          test "${{ needs.windows_cli.result }}" = success

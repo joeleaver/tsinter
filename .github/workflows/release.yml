@@ -1,9 +1,19 @@
 name: Release
 
+# A release ships only a main commit the release tier passed on (AGENTS.md
+# "How work lands"). Promotion pushes main; "Release checks"
+# (ci-release.yml) runs on that commit; this workflow starts when that run
+# completes and goes on only if it succeeded. Like every workflow_run
+# workflow, GitHub runs this file as it is on the default branch (develop),
+# with GITHUB_SHA at that branch's tip, so every job below checks out and
+# tags the released commit, never GITHUB_SHA.
 on:
-  push:
-    branches:
-      - main
+  workflow_run:
+    workflows: [Release checks]
+    types: [completed]
+    branches: [main]
+  # Re-running a release by hand: only from main, and only for a commit the
+  # release tier already passed on (checked below).
   workflow_dispatch:
 
 concurrency: ${{ github.workflow }}-${{ github.ref }}
@@ -13,17 +23,47 @@ jobs:
     name: Check for new version
     # The private mirror carries this file too; only the public repo
     # publishes (the trusted publisher is pinned to it).
-    if: github.repository == 'vercel-labs/scriptc'
+    if: >-
+      github.repository == 'vercel-labs/scriptc' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.conclusion == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
+      actions: read
     outputs:
       should_release: ${{ steps.check.outputs.should_release }}
       version: ${{ steps.check.outputs.version }}
+      sha: ${{ steps.sha.outputs.sha }}
     steps:
+      - name: The commit to release
+        id: sha
+        run: echo "sha=${{ github.event.workflow_run.head_sha || github.sha }}" >> "$GITHUB_OUTPUT"
+
+      # The workflow_run path already knows: it only starts on a successful
+      # push run. A dispatch has to look the verdict up.
+      - name: Require the release tier green on that commit
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.sha.outputs.sha }}
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "Dispatch this workflow from main, not $GITHUB_REF" >&2
+            exit 1
+          fi
+          passed=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci-release.yml --commit "$SHA" --status success --json databaseId --jq length)
+          if [ "$passed" -eq 0 ]; then
+            echo "Release checks have not passed on $SHA; run them (ci-release.yml) first" >&2
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.sha.outputs.sha }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -62,6 +102,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.check-release.outputs.sha }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -158,6 +200,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.check-release.outputs.sha }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -200,7 +244,7 @@ jobs:
           else
             echo "Creating release $TAG..."
             gh release create "$TAG" \
-              --target "$GITHUB_SHA" \
+              --target "${{ needs.check-release.outputs.sha }}" \
               --title "$TAG" \
               --notes-file /tmp/release-notes.md
           fi

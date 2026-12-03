@@ -1,0 +1,132 @@
+# Tier 1 of 3: every pull request (AGENTS.md "How work lands" has the table).
+#
+# Fast, because a PR merges into `develop` on this tier alone: lint, the type
+# check, the wasm census, the test files the PR itself adds or changes, and the
+# host-clang regression. The full Linux suite runs once per landing
+# (ci-landing.yml); macOS and Windows run per release (ci-release.yml).
+name: PR checks
+
+on:
+  pull_request:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+# A new push to the PR supersedes the run on its previous head.
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  # Each worker fans out clang and Node child processes; one worker per core
+  # oversubscribes a 4-core runner (tests/harness/README.md).
+  SCRIPTC_TEST_WORKERS: "4"
+
+jobs:
+  static:
+    name: lint + tsc
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/linux-toolchain
+        with:
+          compilers: "false"
+      - run: pnpm lint
+      - run: pnpm typecheck
+      # The landing and release tiers' case-sharded file lists stay complete.
+      - run: pnpm exec vitest run tests/harness/ci-shard-list.test.ts
+
+  # The census: every corpus program on the wasm lane, refusals histogrammed
+  # into the work queue (SCRIPTC_WASM_REFUSALS=1 prints the per-reason lists).
+  # Split by case over three jobs (tests/harness/shard.ts); the union runs
+  # every program once.
+  census:
+    name: wasm census (slice ${{ matrix.shard }}/3)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      SCRIPTC_WASM_REFUSALS: "1"
+      SCRIPTC_TEST_SHARD: ${{ matrix.shard }}/3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/linux-toolchain
+      - run: pnpm exec vitest run tests/harness/wasm-differential.test.ts
+
+  # The PR's own rows: every vitest file the PR adds or modifies, whole.
+  # The checkout is the PR's merge commit, so its first parent is the base
+  # tip and the diff between them is exactly what the PR changes.
+  changed:
+    name: the PR's own test files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: List the test files this PR adds or modifies
+        run: |
+          git diff --name-only --diff-filter=AMR HEAD^1 HEAD \
+            | { grep -E '^(tests/harness/|packages/[^/]+/(src|test)/).*\.test\.ts$' || true; } \
+            | { grep -vxF tests/harness/wasm-differential.test.ts || true; } \
+            > "$RUNNER_TEMP/changed-tests.txt"
+          echo "Test files this PR adds or modifies (the census job runs wasm-differential):"
+          cat "$RUNNER_TEMP/changed-tests.txt"
+      - uses: ./.github/actions/linux-toolchain
+      # --passWithNoTests: a legacy-only file (tests/harness/legacy-lanes.ts)
+      # is excluded by vitest.config.ts, so a PR touching only those has no
+      # file left to run here — by the project's rule, not by accident.
+      - name: Run them
+        run: |
+          if [ ! -s "$RUNNER_TEMP/changed-tests.txt" ]; then
+            echo "This PR changes no test file."
+            exit 0
+          fi
+          xargs -a "$RUNNER_TEMP/changed-tests.txt" pnpm exec vitest run --passWithNoTests
+
+  # A real host-clang/glibc build, not the zig cross-target lane: catches
+  # Linux feature-test macro omissions at compile time and separate-libm
+  # omissions/order errors at link time. Uses the runner's own clang on
+  # purpose (not the pinned clang 21 of the other jobs).
+  linux_host_clang:
+    name: test (linux host clang/glibc)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # The verdict must come from a live clang invocation, never a cached
+      # binary copied from a previous build.
+      SCRIPTC_NO_CACHE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Host clang static-build regression
+        run: >-
+          pnpm test packages/compiler/test/cc-driver.test.ts
+          --testNamePattern "host-native clang static build"
+
+  # The one check a PR needs green to merge into develop.
+  pr:
+    name: PR tier
+    needs: [static, census, changed, linux_host_clang]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every PR check green
+        run: |
+          test "${{ needs.static.result }}" = success
+          test "${{ needs.census.result }}" = success
+          test "${{ needs.changed.result }}" = success
+          test "${{ needs.linux_host_clang.result }}" = success
