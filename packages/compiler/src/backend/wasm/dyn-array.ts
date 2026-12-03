@@ -75,6 +75,7 @@ import { Code } from "./code.js";
 import type { VecInfo } from "./arrays.js";
 import type { A, X } from "./asm.js";
 import { F64, I32 } from "./module.js";
+import { emitCapClamp, emitDoubledCap, type VecGrowLimit } from "./vec-grow.js";
 
 /** The vector's length field, shared with the struct-level code in dyn.ts
  * (length reads, truncation). */
@@ -433,6 +434,8 @@ export interface DynElemHooks {
   /** Pushes the element's `undefined`: the undefined box, never a null
    * slot (which is a hole). */
   undef(c: Code): void;
+  /** The length limit of a dyn-slot vector's growth (S152, vec-grow.ts). */
+  growLimit: VecGrowLimit;
 }
 
 /** `%w.dyn.holeToUndef(d) → d`: a slot as a value (a hole, null, reads as
@@ -516,6 +519,7 @@ export function dynElemHooks(b: () => DynBuilder): DynElemHooks {
       else c.arrayCopy(v.bufType, v.bufType);
     },
     undef: (c) => c.globalGet(b().undefinedGlobal()),
+    growLimit: denseLimit(b),
   };
 }
 
@@ -595,6 +599,24 @@ export const DENSE_GROW_LIMIT = 2 ** 26;
 export const DENSE_GROW_STOP =
   `a write that grows a dynamic array past ${DENSE_GROW_LIMIT} elements while leaving holes (Node keeps a sparse array; this build allocates every hole — SEMANTICS.md S152) is not supported`;
 
+/** The stop of every OTHER growth past the limit — push, unshift, splice,
+ * concat and spread appends, an append at the end (SEMANTICS.md S152): no
+ * dynamic array's storage is allocated past it on either lane. */
+export const DENSE_LIMIT_STOP =
+  `growing a dynamic array past ${DENSE_GROW_LIMIT} elements (this build's limit on an array's storage — SEMANTICS.md S152) is not supported`;
+
+/** The limit as the vector helpers take it (vec-grow.ts), over the
+ * builder `b()` gives, resolved only when a growth is emitted. */
+function denseLimit(b: () => DynBuilder): VecGrowLimit {
+  return {
+    max: DENSE_GROW_LIMIT,
+    stop: (c) => {
+      const deps = b().arrKit().deps;
+      deps.fence(c, (x) => deps.lit(x, DENSE_LIMIT_STOP));
+    },
+  };
+}
+
 /** `%w.dyn.arrGrow(vec, n f64)`: the length becomes `n`, which is past the
  * current length, and every new slot is a hole — a write past the end
  * (the caller then stores slot n - 1) or a growing `length =`. Above
@@ -602,7 +624,7 @@ export const DENSE_GROW_STOP =
  * fresh buffer is null by default, and every slot at or past the length
  * of the old one was nulled when the length last fell (`arrTruncate`,
  * design rule 4). Capacity grows to max(2 * capacity | 4, n), the vec
- * helpers' rule. */
+ * helpers' rule, capped at the limit (vec-grow.ts). */
 export function arrGrow(b: DynBuilder): number {
   const k = b.arrKit();
   return k.cached("arrGrow", [b.arrRef(), F64], [], (idx) => {
@@ -629,19 +651,19 @@ export function arrGrow(b: DynBuilder): number {
     c.arrayLen();
     c.i32GtU();
     c.ifVoid();
-    c.localGet(VEC);
-    c.structGet(v.struct, VEC_BUF);
-    c.arrayLen();
-    c.i32Const(1);
-    c.i32Shl();
-    c.i32Const(4);
-    c.i32Or();
-    c.localTee(CAP);
-    c.localGet(N);
-    c.localGet(CAP);
-    c.localGet(N);
-    c.i32GtU();
-    c.select();
+    emitCapClamp(c, denseLimit(() => b), (x) => {
+      emitDoubledCap(x, (y) => {
+        y.localGet(VEC);
+        y.structGet(v.struct, VEC_BUF);
+        y.arrayLen();
+      });
+      x.localTee(CAP);
+      x.localGet(N);
+      x.localGet(CAP);
+      x.localGet(N);
+      x.i32GtU();
+      x.select();
+    });
     c.arrayNewDefault(v.bufType);
     c.localSet(NB);
     c.localGet(NB);

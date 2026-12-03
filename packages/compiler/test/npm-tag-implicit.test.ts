@@ -518,6 +518,19 @@ const ROWS: Row[] = [
     ].join("\n") },
   },
   {
+    id: "TAG-36 Object.assign onto a frozen strings array from several sources (GH #214 H2 review): empty and nullish ones copy nothing and the array answers; one with a key throws Node's TypeError",
+    npmStatic: ["tg"],
+    files: { ...TG, "main.ts": [
+      `import { ret } from "tg";`,
+      `const a = ret\`e\${1}f\` as any;`,
+      `const n: any = JSON.parse("null");`,
+      `const u: any = JSON.parse("[]")[0];`,
+      `console.log(Object.assign(a, JSON.parse("{}"), n, u, JSON.parse("{}")) === a);`,
+      `try { Object.assign(a, JSON.parse("{}"), JSON.parse('{"z": 1}')); console.log("ok"); } catch (e) { console.log((e as Error).message); }`,
+      `console.log(a.join(), a.length, Object.keys(a).join());`,
+    ].join("\n") },
+  },
+  {
     id: "TAG-35 Object.assign onto the frozen arrays from an Error source (Error, TypeError, a RangeError, a subclass, a caught SyntaxError) copies nothing; one with an own enumerable field (an expando, a subclass's field, a subclass's own name) throws Node's TypeError naming it",
     npmStatic: ["tg"],
     files: { ...TG, "main.ts": [
@@ -582,7 +595,6 @@ describe("implicit-any JavaScript tags: the frozen arrays' unmodeled object-mode
     ["TAG-20 a switch over an element (a switch on a JavaScript dynamic value)", "switch (strings[5]) { case undefined: return \"u\"; default: return \"x\"; }", /switch statements on 'unknown' values/],
     ["TAG-19 arithmetic over an element (a JavaScript dynamic operand of `+ 1` is checked to a number)", "return String(strings[1] + 1);", /expected number/],
     ["TAG-34 Object.assign from a Map onto the array (a typed Map source has no Object.assign lowering)", "return String(Object.assign(strings, new Map([[\"k\", 1]])) === strings);", /'Object\.assign' is part of the standard library types but has no scriptc lowering yet/],
-    ["TAG-36 Object.assign onto the array from two sources", "return String(Object.assign(strings, {}, {}) === strings);", /Object\.assign onto a non-plain-object target is not supported yet/],
   ] as const)("%s", async ([, body, re]) => {
     const dir = writeProject({
       ...TG,

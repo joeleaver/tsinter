@@ -144,7 +144,8 @@ import type { ArraySort } from "./sort.js";
 import { emitArrInvoke } from "./dyn-arr-invoke.js";
 import { VEC_LEN, arrGrow, arrTruncate, arrValues, deepEqSlots, dynBufType, emitArrGet, emitArrGetLive, emitArrHas, emitArrMove, emitArrOwn, emitArrPresent, emitArrSet, emitArrSlot, emitBufCopyOwn, emitBufOwn, type OwnReason } from "./dyn-array.js";
 import { emitFlatCast } from "./strings.js";
-import { assignArr, emitAssignByKeySet } from "./dyn-arr-assign.js";
+import { assignArr, assignFrame, emitAssignByKeySet } from "./dyn-arr-assign.js";
+import { emitObjMemberWalk, ownEnumWalkLocalTypes, ownEnumWalkLocalsAt } from "./dyn-assign-walk.js";
 import { RE_F_DYN_BOX, RE_F_LAST_INDEX } from "./regex-value.js";
 import { F64, I32, ModuleBuilder, type FieldType, type ValType } from "./module.js";
 
@@ -4989,18 +4990,8 @@ export class DynBuilder {
    * accessors' checks), the source's own enumerable entries in order. */
   assign(): number {
     if (!this.viewsLive) return this.assignRaw();
-    const PAIRS = 2;
-    const N = 3;
-    const I = 4;
-    const P = 5;
-    return this.viewFront(
-      "assignV",
-      [this.dynRef(), this.dynRef()],
-      [this.dynRef()],
-      [this.arrRef(), I32, I32, this.dynRef()],
-      () => this.assignRaw(),
-      (c) => emitAssignByKeySet(this, c, { pairs: PAIRS, n: N, i: I, p: P }),
-    );
+    const { types, L } = assignFrame(this);
+    return this.viewFront("assignV", [this.dynRef(), this.dynRef()], [this.dynRef()], types, () => this.assignRaw(), (c) => emitAssignByKeySet(this, c, L));
   }
 
   defineProps(): number {
@@ -11081,6 +11072,8 @@ export class DynBuilder {
       // every other local.
       const XJ = 2 + B + 7 + (dx !== undefined ? 3 : 0) + (this.accessorsLive ? 2 : 0);
       const XM = XJ + 1;
+      // (accessors live) the member walk's locals, after every other local.
+      const WALK = this.accessorsLive ? ownEnumWalkLocalsAt(XJ + (except ? 2 : 0)) : undefined;
       if (dx !== undefined) {
         dx.isDomex(c, 0, ER);
         c.localSet(DX);
@@ -11105,7 +11098,6 @@ export class DynBuilder {
       }
       this.arm(c, K, [DK.OBJ], () => {
         const objT = this.objT();
-        const entries = this.entriesArrayType();
         const entryT = this.entryT();
         // GH #193: an error's encoding copies as its user view (no marker,
         // no name/message/code entries — Node copies none of them).
@@ -11114,164 +11106,145 @@ export class DynBuilder {
           x.call(this.errUserView());
         });
         c.localSet(1);
-        this.objPayload(c, (x) => x.localGet(1));
-        c.structGet(objT, OBJ_LEN);
-        c.localSet(N);
-        c.i32Const(0);
-        c.localSet(I);
-        c.block();
-        c.loop();
-        c.localGet(I);
-        c.localGet(N);
-        c.i32GeU();
-        c.brIf(1);
-        this.objPayload(c, (x) => x.localGet(1));
-        c.structGet(objT, OBJ_ENTRIES);
-        c.localGet(I);
-        c.arrayGet(entries);
-        c.localSet(E);
-        // (except) the entry's body; an excluded key branches past it.
-        c.block();
-        if (except && this.symLive) {
-          // An own symbol-keyed member: Node's rest copies it after the
-          // string keys; this copy does not model that order — a named
-          // stop rather than a dropped member.
-          c.localGet(E);
-          c.structGet(entryT, ENTRY_KEY);
-          c.call(this.reservedKey());
-          c.ifVoid();
-          this.deps.fence(c, (x) => this.deps.lit(x, "an object rest element over a dynamic value with symbol-keyed members is not supported yet"));
-          c.refNull(dynT);
-          c.return_();
-          c.end();
-        }
-        if (except) {
-          c.i32Const(0);
-          c.localSet(XJ);
+        // GH #214 H2 review: member by member, each read then written
+        // before the next key is looked at (dyn-assign-walk.ts).
+        emitObjMemberWalk(this, c, 1, { n: N, i: I, e: E }, WALK, (x) => x.refNull(dynT), () => {
+          // (except) the entry's body; an excluded key branches past it.
           c.block();
-          c.loop();
-          c.localGet(XJ);
-          c.localGet(XM);
-          c.i32GeU();
-          c.brIf(1);
-          c.localGet(E);
-          c.structGet(entryT, ENTRY_KEY);
-          this.arrOwn(c, (x) => this.arrPayload(x, (y) => y.localGet(EX)), (x) => x.localGet(XJ), "keys");
-          c.structGet(dynT, DYN_REF);
-          emitFlatCast(c, this.deps.strType());
-          c.call(this.deps.strEq());
-          c.brIf(2);
-          c.localGet(XJ);
-          c.i32Const(1);
-          c.i32Add();
-          c.localSet(XJ);
-          c.br(0);
+          if (except && this.symLive) {
+            // An own symbol-keyed member: Node's rest copies it after the
+            // string keys; this copy does not model that order — a named
+            // stop rather than a dropped member.
+            c.localGet(E);
+            c.structGet(entryT, ENTRY_KEY);
+            c.call(this.reservedKey());
+            c.ifVoid();
+            this.deps.fence(c, (x) => this.deps.lit(x, "an object rest element over a dynamic value with symbol-keyed members is not supported yet"));
+            c.refNull(dynT);
+            c.return_();
+            c.end();
+          }
+          if (except) {
+            c.i32Const(0);
+            c.localSet(XJ);
+            c.block();
+            c.loop();
+            c.localGet(XJ);
+            c.localGet(XM);
+            c.i32GeU();
+            c.brIf(1);
+            c.localGet(E);
+            c.structGet(entryT, ENTRY_KEY);
+            this.arrOwn(c, (x) => this.arrPayload(x, (y) => y.localGet(EX)), (x) => x.localGet(XJ), "keys");
+            c.structGet(dynT, DYN_REF);
+            emitFlatCast(c, this.deps.strType());
+            c.call(this.deps.strEq());
+            c.brIf(2);
+            c.localGet(XJ);
+            c.i32Const(1);
+            c.i32Add();
+            c.localSet(XJ);
+            c.br(0);
+            c.end();
+            c.end();
+          }
+          if (dx !== undefined) {
+            // Only an OBJ source can carry a non-index key; the index-keyed
+            // sources below never spell a getter-only member.
+            c.localGet(DX);
+            c.ifVoid();
+            c.localGet(E);
+            c.structGet(entryT, ENTRY_KEY);
+            c.localSet(KS);
+            dx.refuseKey(c, KS);
+            c.end();
+          }
+          if (this.objModelLive) {
+            // Units U3 + U4: the source's getter answers; the write is the
+            // target's [[Set]] (a setter runs, a read-only or getter-only
+            // property throws, as Object.assign does in Node).
+            c.localGet(E);
+            c.structGet(entryT, ENTRY_VALUE);
+            c.localSet(SV);
+            this.resolveCellInto(c, 1, SV, (x) => x.refNull(dynT));
+            c.localGet(0);
+            c.localGet(E);
+            c.structGet(entryT, ENTRY_KEY);
+            c.localGet(SV);
+            c.call(this.om.set());
+            c.globalGet(this.deps.excKind());
+            c.ifVoid();
+            c.refNull(dynT);
+            c.return_();
+            c.end();
+          } else if (this.accessorsLive) {
+            // Unit A2: a getter on the TARGET is not overwritten (Node's
+            // Object.assign throws over a getter-only member; a literal's
+            // spread would redefine it) — refused by name; a getter on the
+            // SOURCE copies its answer (`this` = the source).
+            c.localGet(O);
+            c.localGet(E);
+            c.structGet(entryT, ENTRY_KEY);
+            c.call(this.objGetRaw());
+            c.localTee(TV);
+            c.refIsNull();
+            c.i32Eqz();
+            c.ifVoid();
+            c.localGet(TV);
+            this.isAccessorCell(c);
+            c.ifVoid();
+            // GH #86 review: Object.assign's Set throws over a getter-only
+            // member in Node too — V8's TypeError, the receiver rendered
+            // "#<Object>" for a plain-prototype target; any other target
+            // (a null or linked prototype, which V8 renders otherwise) stays
+            // the fence.
+            c.localGet(O);
+            c.structGet(objT, OBJ_PROTO);
+            c.i32Const(OBJ_PROTO_PLAIN);
+            c.i32Eq();
+            c.ifVoid();
+            this.deps.throwTypeError(c, (x) => {
+              this.deps.lit(x, "Cannot set property ");
+              x.localGet(E);
+              x.structGet(entryT, ENTRY_KEY);
+              x.call(this.deps.concat());
+              this.deps.lit(x, " of #<Object> which has only a getter");
+              x.call(this.deps.concat());
+            });
+            c.refNull(dynT);
+            c.return_();
+            c.end();
+            this.deps.fence(c, (x) => {
+              this.deps.lit(x, "copying onto the getter-only property '");
+              x.localGet(E);
+              x.structGet(entryT, ENTRY_KEY);
+              x.call(this.deps.concat());
+              this.deps.lit(x, "' of an island object is not supported yet");
+              x.call(this.deps.concat());
+            });
+            c.refNull(dynT);
+            c.return_();
+            c.end();
+            c.end();
+            c.localGet(E);
+            c.structGet(entryT, ENTRY_VALUE);
+            c.localSet(SV);
+            this.resolveCellInto(c, 1, SV, (x) => x.refNull(dynT));
+            c.localGet(O);
+            c.localGet(E);
+            c.structGet(entryT, ENTRY_KEY);
+            c.localGet(SV);
+            c.call(this.objPutW()); // GH #137: through to an error
+          } else {
+            c.localGet(O);
+            c.localGet(E);
+            c.structGet(entryT, ENTRY_KEY);
+            c.localGet(E);
+            c.structGet(entryT, ENTRY_VALUE);
+            c.call(this.objPutW()); // GH #137: through to an error
+          }
           c.end();
-          c.end();
-        }
-        if (dx !== undefined) {
-          // Only an OBJ source can carry a non-index key; the index-keyed
-          // sources below never spell a getter-only member.
-          c.localGet(DX);
-          c.ifVoid();
-          c.localGet(E);
-          c.structGet(entryT, ENTRY_KEY);
-          c.localSet(KS);
-          dx.refuseKey(c, KS);
-          c.end();
-        }
-        if (this.objModelLive) {
-          // Units U3 + U4: the source's getter answers; the write is the
-          // target's [[Set]] (a setter runs, a read-only or getter-only
-          // property throws, as Object.assign does in Node).
-          c.localGet(E);
-          c.structGet(entryT, ENTRY_VALUE);
-          c.localSet(SV);
-          this.resolveCellInto(c, 1, SV, (x) => x.refNull(dynT));
-          c.localGet(0);
-          c.localGet(E);
-          c.structGet(entryT, ENTRY_KEY);
-          c.localGet(SV);
-          c.call(this.om.set());
-          c.globalGet(this.deps.excKind());
-          c.ifVoid();
-          c.refNull(dynT);
-          c.return_();
-          c.end();
-        } else if (this.accessorsLive) {
-          // Unit A2: a getter on the TARGET is not overwritten (Node's
-          // Object.assign throws over a getter-only member; a literal's
-          // spread would redefine it) — refused by name; a getter on the
-          // SOURCE copies its answer (`this` = the source).
-          c.localGet(O);
-          c.localGet(E);
-          c.structGet(entryT, ENTRY_KEY);
-          c.call(this.objGetRaw());
-          c.localTee(TV);
-          c.refIsNull();
-          c.i32Eqz();
-          c.ifVoid();
-          c.localGet(TV);
-          this.isAccessorCell(c);
-          c.ifVoid();
-          // GH #86 review: Object.assign's Set throws over a getter-only
-          // member in Node too — V8's TypeError, the receiver rendered
-          // "#<Object>" for a plain-prototype target; any other target
-          // (a null or linked prototype, which V8 renders otherwise) stays
-          // the fence.
-          c.localGet(O);
-          c.structGet(objT, OBJ_PROTO);
-          c.i32Const(OBJ_PROTO_PLAIN);
-          c.i32Eq();
-          c.ifVoid();
-          this.deps.throwTypeError(c, (x) => {
-            this.deps.lit(x, "Cannot set property ");
-            x.localGet(E);
-            x.structGet(entryT, ENTRY_KEY);
-            x.call(this.deps.concat());
-            this.deps.lit(x, " of #<Object> which has only a getter");
-            x.call(this.deps.concat());
-          });
-          c.refNull(dynT);
-          c.return_();
-          c.end();
-          this.deps.fence(c, (x) => {
-            this.deps.lit(x, "copying onto the getter-only property '");
-            x.localGet(E);
-            x.structGet(entryT, ENTRY_KEY);
-            x.call(this.deps.concat());
-            this.deps.lit(x, "' of an island object is not supported yet");
-            x.call(this.deps.concat());
-          });
-          c.refNull(dynT);
-          c.return_();
-          c.end();
-          c.end();
-          c.localGet(E);
-          c.structGet(entryT, ENTRY_VALUE);
-          c.localSet(SV);
-          this.resolveCellInto(c, 1, SV, (x) => x.refNull(dynT));
-          c.localGet(O);
-          c.localGet(E);
-          c.structGet(entryT, ENTRY_KEY);
-          c.localGet(SV);
-          c.call(this.objPutW()); // GH #137: through to an error
-        } else {
-          c.localGet(O);
-          c.localGet(E);
-          c.structGet(entryT, ENTRY_KEY);
-          c.localGet(E);
-          c.structGet(entryT, ENTRY_VALUE);
-          c.call(this.objPutW()); // GH #137: through to an error
-        }
-        c.end();
-        c.localGet(I);
-        c.i32Const(1);
-        c.i32Add();
-        c.localSet(I);
-        c.br(0);
-        c.end();
-        c.end();
+        });
         c.localGet(0);
       });
       // The index-keyed sources go through their own ENTRIES walk, which
@@ -11345,6 +11318,7 @@ export class DynBuilder {
               { kind: "ref", nullable: true, typeIndex: this.deps.errT() },
               ...(this.accessorsLive ? [this.dynRef(), this.dynRef()] : []),
               ...(except ? [I32, I32] : []),
+              ...(this.accessorsLive ? ownEnumWalkLocalTypes(this) : []),
             ]
           : [
               I32,
@@ -11356,6 +11330,7 @@ export class DynBuilder {
               this.dynRef(),
               ...(this.accessorsLive ? [this.dynRef(), this.dynRef()] : []),
               ...(except ? [I32, I32] : []),
+              ...(this.accessorsLive ? ownEnumWalkLocalTypes(this) : []),
             ],
         c.bytes(),
       );
@@ -12023,13 +11998,13 @@ export class DynBuilder {
    * over the already-flattened source pack (INC-27 U5; C's
    * scr_dyn_assign_all): a nullish TARGET throws ToObject's TypeError
    * before any source is looked at, then each source copies through
-   * `assign` left to right, and the TARGET itself answers (identity).
-   * Any target that is not a plain object — an array, a scalar, bytes, a
-   * function — refuses by name: `assign` would leave an array untouched
-   * and answer a scalar unwrapped where Node copies onto the array and
-   * wraps the scalar (board #193 keeps that answer for the two-argument
-   * form). The libCall is may-throw, so the refusal is a catchable Error
-   * at its site. Null with the error in the cell. */
+   * `assign` left to right, and the TARGET itself answers (identity). A
+   * plain object or an array (GH #214 H2 review: `assign`'s ARR arm,
+   * nullish sources skipped) is a target; any other — a scalar, bytes, a
+   * function — refuses by name: `assign` would answer a scalar unwrapped
+   * where Node wraps it (board #193 keeps that answer for the
+   * two-argument form). The libCall is may-throw, so the refusal is a
+   * catchable Error at its site. Null with the error in the cell. */
   assignAll(): number {
     return this.cached("assignAll", [this.dynRef(), this.dynRef()], [this.dynRef()], (idx) => {
       const dynT = this.dynT();
@@ -12055,9 +12030,13 @@ export class DynBuilder {
       c.localGet(K);
       c.i32Const(DK.OBJ);
       c.i32Ne();
+      c.localGet(K);
+      c.i32Const(DK.ARR);
+      c.i32Ne();
+      c.i32And();
       c.ifVoid();
       this.deps.fence(c, (x) =>
-        this.deps.lit(x, "Object.assign onto a non-plain-object target is not supported yet"));
+        this.deps.lit(x, "Object.assign onto a target that is neither a plain object nor an array is not supported yet"));
       c.refNull(dynT);
       c.return_();
       c.end();

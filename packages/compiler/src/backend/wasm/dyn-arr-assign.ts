@@ -4,10 +4,15 @@
  * writes the element (past the end leaving holes, GH #214 H2), `length`
  * truncates or grows, and any other key stops by name where Node adds an
  * expando (SEMANTICS.md S016: the array has no property table). A view's
- * writes go through its accessors' checks the same way. */
-import { DK, DYN_KIND, DYN_REF, type DynBuilder } from "./dyn.js";
+ * writes go through its accessors' checks the same way. A plain-object
+ * source whose getters can run is copied a member at a time, each read
+ * then written before the next key is looked at (dyn-assign-walk.ts), as
+ * Node does; any other source cannot change under the copy, so its
+ * members are listed and then written. */
+import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, ENTRY_VALUE, type DynBuilder } from "./dyn.js";
+import { emitOwnEnumWalk, ownEnumWalkLocalTypes, ownEnumWalkLocalsAt, type OwnEnumWalkLocals } from "./dyn-assign-walk.js";
 import { Code } from "./code.js";
-import { I32 } from "./module.js";
+import { I32, type ValType } from "./module.js";
 import { emitFlatCast } from "./strings.js";
 
 /** The function locals the copy uses (the caller's frame: param 0 is the
@@ -19,8 +24,19 @@ export interface AssignLocals {
   n: number;
   /** i32: the cursor. */
   i: number;
-  /** ref null dyn: one pair. */
+  /** ref null dyn: one pair, or one member's value. */
   p: number;
+  /** The member walk's locals (a plain-object source). */
+  walk: OwnEnumWalkLocals;
+}
+
+/** The locals emitAssignByKeySet uses, from local 2 (after the two
+ * parameters): their types, and where each is. */
+export function assignFrame(b: DynBuilder): { types: ValType[]; L: AssignLocals } {
+  return {
+    types: [b.arrRef(), I32, I32, b.dynRef(), ...ownEnumWalkLocalTypes(b)],
+    L: { pairs: 2, n: 3, i: 4, p: 5, walk: ownEnumWalkLocalsAt(6) },
+  };
 }
 
 /** Emits the copy and RETURNS from the caller's function: the target, or
@@ -42,6 +58,7 @@ export function emitAssignByKeySet(b: DynBuilder, c: Code, L: AssignLocals): voi
   c.localGet(0);
   c.return_();
   c.end();
+  if (b.accessorsLive) emitObjSourceArm(b, c, L);
   c.localGet(1);
   c.i32Const(b.symLive ? 10 : 2); // entries, symbol keys too (CopyDataProperties)
   c.call(b.objWalkUser());
@@ -87,13 +104,53 @@ export function emitAssignByKeySet(b: DynBuilder, c: Code, L: AssignLocals): voi
   c.return_();
 }
 
+/** A plain-object source where a getter can run: member by member, the
+ * getter's answer (`this` = the source) written before the next key is
+ * looked at. Returns from the caller's function. */
+function emitObjSourceArm(b: DynBuilder, c: Code, L: AssignLocals): void {
+  const dynT = b.dynT();
+  const entryT = b.entryT();
+  const deps = b.arrKit().deps;
+  c.localGet(1);
+  c.structGet(dynT, DYN_KIND);
+  c.i32Const(DK.OBJ);
+  c.i32Eq();
+  c.ifVoid();
+  // GH #193: an error's encoding copies as its user view.
+  b.boxObj(c, (x) => {
+    b.objPayload(x, (y) => y.localGet(1));
+    x.call(b.errUserView());
+  });
+  c.localSet(1);
+  emitOwnEnumWalk(b, c, 1, L.walk, (x) => x.refNull(dynT), (x) => {
+    x.localGet(L.walk.e);
+    x.structGet(entryT, ENTRY_VALUE);
+    x.localSet(L.p);
+    b.resolveCellInto(x, 1, L.p, (y) => y.refNull(dynT));
+    x.localGet(0);
+    x.localGet(L.walk.e);
+    x.structGet(entryT, ENTRY_KEY);
+    x.localGet(L.p);
+    x.call(b.keySet());
+    x.globalGet(deps.excKind());
+    x.ifVoid();
+    x.refNull(dynT);
+    x.return_();
+    x.end();
+  });
+  c.localGet(0);
+  c.return_();
+  c.end();
+}
+
 /** `%w.dyn.assignArr(target, src) → target`: Object.assign onto a
  * dynamic ARRAY target (dyn.ts assignRaw's ARR arm). */
 export function assignArr(b: DynBuilder): number {
   const k = b.arrKit();
   return k.cached("assignArr", [b.dynRef(), b.dynRef()], [b.dynRef()], (idx) => {
     const c = new Code();
-    emitAssignByKeySet(b, c, { pairs: 2, n: 3, i: 4, p: 5 });
-    k.mb.setBody(idx, [b.arrRef(), I32, I32, b.dynRef()], c.bytes());
+    const { types, L } = assignFrame(b);
+    emitAssignByKeySet(b, c, L);
+    k.mb.setBody(idx, types, c.bytes());
   });
 }

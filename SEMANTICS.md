@@ -1235,7 +1235,11 @@ property storage), unaffected by this retirement.
 the source's own enumerable members is written through the keyed write
 above, so index keys land as elements (past the end leaving holes),
 `length` truncates or grows, and any other key ends the program at the
-non-index fence above, where Node adds the property.* Onto a string,
+non-index fence above, where Node adds the property. Each member is
+read and then written before the next key is looked at, as Node does (a
+getter on the source sees the earlier writes; a key a getter deleted is
+skipped), and any number of sources copy left to right, `null` and
+`undefined` ones skipped (GH #214 H2 review).* Onto a string,
 number or boolean target nothing is copied, no throw and no message.
 `Object.assign(arrTarget, {k: 7})` on the c and llvm lanes still copies
 nothing. The loudness claim above is about the `d[k] = v` spelling
@@ -1246,14 +1250,21 @@ word.
 overflow guard's ceiling). On the wasm and wasm-native lanes a write that
 leaves holes may grow an array to at most 2^26 elements; past that it ends
 the program by name (S152, GH #214 H2), where it used to trap "requested
-new array is too large" with no output. Appending one element at a time
-has no such limit and can still fail its allocation uncatchably (S008's
-shape). On the c and llvm lanes a large index attempts a DENSE allocation
-of everything below it and aborts with "scriptc: out of memory" and
-SIGABRT, where Node succeeds instantly with a sparse array. Above the
-band, `[2147483640, 4294967294]` — real array indices to Node — take the
-"Cannot create property" throw instead, as does anything at or past
-2^32-1, which Node treats as an ordinary named property and writes.
+new array is too large" with no output. Every other growth past 2^26 —
+appending at the end, push, unshift, splice, concat, a spread append —
+ends the program by name too (S152, GH #214 H2 review), where it used to
+trap without a message. On the c and llvm lanes a large index attempts a DENSE
+allocation of everything below it and aborts with "scriptc: out of
+memory" and SIGABRT, where Node succeeds instantly with a sparse array.
+Above the band, `[2147483640, 4294967294]` — real array indices to Node
+— are not indices here; they, anything at or past 2^32-1 (which Node
+treats as an ordinary named property and writes), and every other key
+that is not a canonical index (`-1`, `"1.5"`, `"03"`, a name) are the
+non-index keys above: on the wasm and wasm-native lanes the write ends
+the program at that fence (`Cannot create property '<k>' on array (the
+checked-dynamic tree has no member slot for it — SEMANTICS.md S016)`,
+exit 1, nothing catches it); on the c and llvm lanes it is the catchable
+"Cannot create property" throw.
 
 **Rationale:** inherited from the C runtime's dyn tree. An expando map
 and a sparse representation are the same missing feature: a second
@@ -7797,9 +7808,9 @@ JavaScript literal spreading a typed error into a binding the checker types as a
 { ...e }`) stops by name (S125's copy fence, or the record-shape fence when the binding is later
 reassigned). A stamped `code` (a Node internal or system error's) is
 still hidden from these listings, where Node lists it. A `Map` source stops by name (`Object.assign` from a typed `Map` has no lowering), and so
-does `Object.assign` with more than one source onto either array (`Object.assign onto a
-non-plain-object target is not supported yet`), where Node throws on the first key the sources hold
-(and returns the array when they hold none). A strings array a tag returns
+did `Object.assign` with more than one source onto either array until GH #214 H2's review; now
+the sources copy left to right as with one (Node's TypeError on the first key they hold, the array
+answered when they hold none). A strings array a tag returns
 into a typed `string[]` slot is S125 (c)'s crossing: a `const`/`let` binding written through takes
 the dynamic arm and holds the frozen array itself (the write throws, the element is unchanged), and a
 field or element written through is the copy S125 (c) refuses by name. `Object.isFrozen`/`isSealed`
@@ -13240,7 +13251,7 @@ function values a `() => number` or `(message: string) => void` slot holds
 and SB-33..SB-48 in `packages/compiler/test/wasm-stdlib-batch-builtins.test.ts`
 (wasm and wasm-native, against Node).
 
-## S152 — A dynamic array grows densely up to 2^26 elements; a write that would leave holes past that stops by name *(wasm and wasm-native)*
+## S152 — A dynamic array holds at most 2^26 elements; any growth past that stops by name *(wasm and wasm-native)*
 
 A dynamic array is one vector, and since GH #214 H2 a write past its end, or
 a `length` assignment that grows it, leaves real holes (S016's retirement):
@@ -13257,6 +13268,19 @@ write at index 16,777,217 ran (padding with `undefined`) and one at
 2,147,483,639 trapped uncatchably ("requested new array is too large");
 nothing between was tried. Now every such write past the limit stops.
 
+The same limit bounds every other way a dynamic array (or an `any[]`,
+which shares its storage) grows (GH #214 H2 review): appending at the
+end, `push`, `unshift`, `splice`, `concat` and a spread append. Its
+storage is never allocated past 2^26 slots (the growth doubles the
+capacity, capped at the limit), and a growth that needs more ends the
+program with `growing a dynamic array past 67108864 elements (this
+build's limit on an array's storage — SEMANTICS.md S152) is not
+supported`, where Node runs on (`a[2 ** 26 - 1] = 2; a.push(3)` answers
+67108865 there). Before, the doubling allocated 2^27 slots at the
+limit and trapped without a message ("requested new array is too large"
+on wasm-native). The two stops name the same limit; the far-write one
+says why holes reach it sooner than Node does.
+
 Why 2^26: measured on nico-top (design note `docs/design/dynamic-array-holes.md`
 §3.3; `a[n-1] = 1` on a one-element array, then a walk over every hole):
 at 2^26 the wasm lane takes 1.5 s and 632 MB peak RSS (about 8 bytes a
@@ -13269,7 +13293,8 @@ Typed arrays are unaffected (they store a hole as the element's `undefined`,
 S119). Lifting this means a sparse representation for far writes (design
 note §3.3), not a larger dense limit.
 
-**Tested by:** "far write past the dense limit" and "length growth past the
-dense limit" in the "H2 named stops" block of
-`packages/compiler/test/wasm-dyn-array-holes-matrix.test.ts` (wasm and
-wasm-native); the run at exactly 2^26 is the design note's measurement.
+**Tested by:** "far write past the dense limit", "length growth past the
+dense limit" and "push past the dense limit" in the "H2 named stops" block
+of `packages/compiler/test/wasm-dyn-array-holes-matrix.test.ts` (wasm and
+wasm-native; the push row fills the array to exactly 2^26 first); the
+far-write run at exactly 2^26 is the design note's measurement.

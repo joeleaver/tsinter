@@ -351,6 +351,38 @@ const z: any = Object.assign(JSON.parse("[1]"), { 3: 4, length: 6 });
 console.log(z, z.length, 2 in z);
 const t: any[] = [9];
 console.log(Object.assign(t, [1, 2]), Object.assign(JSON.parse("[1, 2, 3]"), { length: 1 }));`,
+  // H2 review: Object.assign reads (Get) and writes (Set) one member at a
+  // time, so a getter sees the earlier writes; a key a getter deleted is
+  // skipped, a value it changed is read as it is now, a key it made
+  // enumerable is copied — onto an array and onto a plain object alike
+  "Object.assign onto an array: getters see the earlier writes": `const g: any = JSON.parse("[]");
+const s: any = JSON.parse("{}");
+Object.defineProperty(s, "0", { get() { g.length = 0; return "x"; }, enumerable: true });
+Object.defineProperty(s, "1", { get() { return g.length; }, enumerable: true });
+console.log(Object.assign(g, s), g.length);`,
+  "Object.assign: a getter deletes, changes or reveals a later key of its source": `const t: any = JSON.parse('{"0": 0, "1": "b", "2": "c"}');
+Object.defineProperty(t, "0", { get() { delete t[1]; t[2] = "C"; return "a"; }, enumerable: true, configurable: true });
+console.log(Object.assign(JSON.parse("[]"), t), Object.keys(t));
+const p: any = JSON.parse('{"0": 0, "1": "b", "2": "c"}');
+Object.defineProperty(p, "0", { get() { delete p[1]; return "a"; }, enumerable: true, configurable: true });
+console.log(Object.assign({}, p), Object.assign(JSON.parse("{}"), p));
+const u: any = JSON.parse("{}");
+Object.defineProperty(u, "0", { get() { Object.defineProperty(u, "1", { enumerable: true }); return "a"; }, enumerable: true, configurable: true });
+Object.defineProperty(u, "1", { value: "b", enumerable: false, configurable: true, writable: true });
+console.log(Object.assign(JSON.parse("[]"), u));`,
+  // the same walk where getters come only from literals (no object
+  // model): each getter sees the members written before it
+  "Object.assign: literal getters see the earlier writes": `const t: any = JSON.parse("{}");
+const ls: any = { get a() { return 1; }, get b() { return t.a; }, c: 3 };
+console.log(Object.assign(t, ls), Object.assign(JSON.parse("[]"), JSON.parse('{"1": "y", "0": "x"}')));`,
+  // H2 review: several sources onto an array, null and undefined skipped
+  "Object.assign onto an array from several sources": `const m: any = JSON.parse("[5, 6]");
+const n: any = JSON.parse("null");
+const u: any = JSON.parse("[]")[0];
+const ab: any = "ab";
+console.log(Object.assign(m, n, u, JSON.parse('{"0": "z"}'), JSON.parse("[1]"), ab, JSON.parse('{"3": 4}')) === m, m, m.length);
+const e: any = JSON.parse("[7]");
+console.log(Object.assign(e, n, u), Object.assign(e, ...JSON.parse('[{"1": 8}, null, {"length": 3}]')));`,
   // H2: map whose callback shrinks its array leaves holes past the cut
   "map shrink": `const a: any = JSON.parse("[1, 2, 3, 4]");
 const r = a.map((x: any, i: number) => { if (i === 0) a.length = 2; return x; });
@@ -389,11 +421,26 @@ const STOPS: Record<string, { src: string; stdout: string; text: string }> = {
     stdout: "before\n",
     text: "a write that grows a dynamic array past 67108864 elements while leaving holes",
   },
+  // S152 (H2 review): a push at exactly the limit stops by name rather
+  // than doubling the storage past what either lane can allocate (the
+  // first write fills the array to 2^26: the design note's measured run)
+  "push past the dense limit": {
+    src: `const a: any = JSON.parse("[1]");\na[67108863] = 2;\nconsole.log("before", a.length);\na.push(3);\nconsole.log(a.length);`,
+    stdout: "before 67108864\n",
+    text: "growing a dynamic array past 67108864 elements (this build's limit on an array's storage — SEMANTICS.md S152) is not supported",
+  },
   // S016: an array has no property table, so a non-index key stops
   "Object.assign of a non-index key onto an array": {
     src: `const a: any = JSON.parse("[1]");\nconsole.log("before");\nObject.assign(a, { 2: 3, nope: 1 });\nconsole.log(a);`,
     stdout: "before\n",
     text: "Cannot create property 'nope' on array",
+  },
+  // S016's index band: 2^32 - 2 is an index to Node, not here — the
+  // non-index fence, uncatchable
+  "a write at 2^32 - 2 onto an array": {
+    src: `const a: any = JSON.parse("[1]");\nconsole.log("before");\ntry { a[4294967294] = 1; } catch (e) { console.log("caught"); }\nconsole.log(a.length);`,
+    stdout: "before\n",
+    text: "Cannot create property '4294967294' on array (the checked-dynamic tree has no member slot for it — SEMANTICS.md S016)",
   },
   // S110 (f), S115: a view of typed storage has no holes to leave
   "delete through a view": {
