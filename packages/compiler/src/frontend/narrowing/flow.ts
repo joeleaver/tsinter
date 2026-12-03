@@ -161,15 +161,35 @@ export class Flow {
   }
 
   /** An assignment to the reference at `target` (when it is one): its value
-   * and every path through it are now the assigned ones. */
-  assign(target: ts.Node): void {
+   * and every path through it are now the assigned ones. `value` is the code
+   * whose result is assigned (evaluated already): TypeScript narrows the
+   * target to its type, so where that type came from a narrowed read not
+   * proven fresh (`const c: T = x` after a call replaced x), the target's
+   * narrowing never held either, and it is AFTER_STALE. */
+  assign(target: ts.Node, value: readonly ts.Node[]): void {
     if (this.state === null) return;
     const r = refOf(this.reads.cx, target);
     if (r === null) return;
     const i = this.keyIndex.get(r.key);
     if (i === undefined) return;
-    this.state[i] = PROVEN;
-    for (const d of this.descendants[i]!) this.state[d] = PROVEN;
+    const level = value.some((v) => this.carriesStale(v)) ? AFTER_STALE : PROVEN;
+    this.state[i] = level;
+    for (const d of this.descendants[i]!) this.state[d] = level;
+  }
+
+  /** Does this code read, in this unit, a narrowed reference whose verdict
+   * (the worst over the visits so far, this one included) is not proven? */
+  private carriesStale(value: ts.Node): boolean {
+    let found = false;
+    ts.walkPreorder(value, (n) => {
+      if (found) return "stop";
+      // A nested function's reads are its own unit's, run later.
+      if (isNested(n)) return "skip";
+      const v = this.verdicts.get(n);
+      if (v !== undefined && v !== "proven" && !this.reads.unnarrowed(n)) found = true;
+      return found ? "stop" : undefined;
+    });
+    return found;
   }
 
   /** Run a node's own effect (local.ts) here. */

@@ -1,8 +1,9 @@
 /* Narrowing assert mode (CompileOptions.narrowingAssert; unit N1 of
  * docs/design/narrowing-after-calls.md): the build reports what it checks,
- * a checked read that is not what the checker narrowed it to stops with
- * SC9003 on the WasmGC lane, the legacy lanes refuse the mode by name, and
- * the mode off leaves the module byte for byte as it was. */
+ * a read that is not what the checker narrowed it to stops on the WasmGC
+ * lane (SC9003 where the analysis proved it fresh, SC9004 where it called
+ * it stale), the legacy lanes refuse the mode by name, and the mode off
+ * leaves the module byte for byte as it was. */
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -70,14 +71,16 @@ test("an ordinary program runs as without the mode, and the build counts its rea
   const on = await build("ordinary", ORDINARY, true);
   if (!off.ok || !on.ok) throw new Error("refused");
   expect(off.narrowingAssert).toBeUndefined();
-  expect(on.narrowingAssert).toMatchObject({ gaveUp: null, unitsGivenUp: [] });
+  expect(on.narrowingAssert).toMatchObject({ gaveUp: null, unitsGivenUp: [], stale: 1 });
   expect(on.narrowingAssert!.checked).toBeGreaterThan(0);
-  // The stale read after w() is not checked: it stops as without the
-  // mode, by S122's class-union check.
+  // The stale read after w() stops where it stops without the mode (by
+  // S122's class-union check, SC1100), named as the stale read it is.
   const plain = await run(off.binaryPath);
-  expect(await run(on.binaryPath)).toEqual(plain);
+  const checked = await run(on.binaryPath);
   expect(plain.stdout).toBe("1 0 3 q\n");
-  expect(plain.stderr).toContain("[SC1100 at ");
+  expect(checked.stdout).toBe(plain.stdout);
+  expect(plain.stderr).toMatch(/\[SC1100 at .*ordinary\.ts:10\]\n$/);
+  expect(checked.stderr).toMatch(/^tsinter: unsupported: narrowing assert: a read the narrowing analysis called stale is not member \d+ of its union \(replaced, as the analysis warned\) \[SC9004 at .*ordinary\.ts:10\]\n$/);
 });
 
 // The option given as false builds what leaving it out builds. (That the
@@ -130,7 +133,7 @@ show({ k: "b", s: "q" });
   expect(out.stderr).toMatch(/^tsinter: unsupported: narrowing assert: a read the narrowing analysis proved fresh is not member \d+ of its union \(a write the analysis missed, or a narrowing that never held\) \[SC9003 at .*union\.ts:4\]\n$/);
 });
 
-test("a stale read is not checked", async () => {
+test("a stale read is checked as stale: SC9004", async () => {
   const src = `
 type U = { k: "a"; v: number } | { k: "b"; s: string };
 let u: U = { k: "a", v: 1 };
@@ -139,9 +142,13 @@ if (u.k === "a") { w(); console.log(u.k); }
 `;
   const r = await build("stale", src, true);
   if (!r.ok) throw new Error(`refused: ${r.diagnostics[0]?.message}`);
-  // The read in the test (narrowed by the assignment) is checked; the one
-  // after w() is not.
+  // The read in the test (narrowed by the assignment) is proven; the one
+  // after w() is stale, and holds the other member.
   expect(r.narrowingAssert).toMatchObject({ checked: 1, stale: 1 });
+  const out = await run(r.binaryPath);
+  expect(out.trapped).toBe(true);
+  expect(out.stdout).toBe("");
+  expect(out.stderr).toMatch(/^tsinter: unsupported: narrowing assert: a read the narrowing analysis called stale is not member \d+ of its union \(replaced, as the analysis warned\) \[SC9004 at .*stale\.ts:5\]\n$/);
 });
 
 test("the legacy lanes refuse the mode by name", async () => {
@@ -150,4 +157,27 @@ test("the legacy lanes refuse the mode by name", async () => {
   if (r.ok) return;
   expect(r.diagnostics.map((d) => d.code)).toEqual(["SC3001"]);
   expect(r.diagnostics[0]!.message).toContain("(narrowing-assert:lane)");
+});
+
+// The mode lowers as main lowers: a spread whose source is a narrowed
+// read (re-read field by field, as main re-reads it) compiles and runs
+// as without the mode (corpus 1118).
+test("a narrowed read the lowering re-reads compiles as without the mode", async () => {
+  const src = `
+interface Info { a: number; b: string; }
+function get(): { data?: Info } { return { data: { a: 1, b: "x" } }; }
+const json = get();
+if (json.data) {
+  const merged = { ...json.data, b: json.data.b + "!" };
+  console.log(merged.a, merged.b);
+}
+`;
+  const off = await build("spread", src, false);
+  const on = await build("spread", src, true);
+  if (!off.ok) throw new Error(`refused: ${off.diagnostics[0]?.message}`);
+  if (!on.ok) throw new Error(`refused in assert mode: ${on.diagnostics[0]?.message}`);
+  expect(on.narrowingAssert!.checked).toBeGreaterThan(0);
+  const plain = await run(off.binaryPath);
+  expect(plain.stdout).toBe("1 x!\n");
+  expect(await run(on.binaryPath)).toEqual(plain);
 });

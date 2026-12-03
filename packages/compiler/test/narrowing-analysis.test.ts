@@ -497,4 +497,32 @@ function f(c: boolean) { if (g instanceof A) { const t = c ? 1 : 2; chk(g); } }
 function h(c: boolean) { if (g instanceof A) { const t = c ? w() : 2; chk(g); } }`),
     ).toEqual(["proven", "stale"]);
   });
+
+  // TypeScript narrows an assigned reference to the value's type: a value
+  // read under a stale narrowing hands that narrowing on (N0's
+  // `subnull-null|copy-T|asg|call`, where c was null).
+  describe("a narrowing copied from a stale read", () => {
+    const W = `
+let g: A | null = new A();
+function w() { g = null; }
+function id<Q>(v: Q): Q { return v; }
+`;
+    test("by a declaration with the declared type", () => {
+      expect(verdicts(`${W}function f() { if (g instanceof A) { w(); const c: A | null = g; chk(c); } }`)).toEqual(["afterStale"]);
+    });
+    test("by an assignment, a generic call and a value built from it", () => {
+      expect(
+        verdicts(`${W}
+function f() { let c: A | null = null; if (g instanceof A) { w(); c = g; chk(c); } }
+function h() { if (g instanceof A) { w(); const c: A | null = id(g); chk(c); } }
+function k() { let c: A | null = null; if (g instanceof A) { w(); c = c ?? g; chk(c); } }`),
+      ).toEqual(["afterStale", "afterStale", "afterStale"]);
+    });
+    test("by a destructuring", () => {
+      expect(verdicts(`${W}function f() { if (g instanceof A) { w(); const { c }: { c: A | null } = { c: g }; chk(c); } }`)).toEqual(["afterStale"]);
+    });
+    test("a copy of a fresh read stays proven", () => {
+      expect(verdicts(`${W}function f() { if (g instanceof A) { const c: A | null = g; w(); chk(c); } }`)).toEqual(["proven"]);
+    });
+  });
 });

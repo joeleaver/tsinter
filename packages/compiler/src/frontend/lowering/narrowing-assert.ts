@@ -1,25 +1,32 @@
 /* Narrowing assert mode (CompileOptions.narrowingAssert; unit N1 of
  * docs/design/narrowing-after-calls.md): every narrowing bridge maybeNarrow
- * builds over a read the narrowing analysis (frontend/narrowing) proves
- * fresh is marked `assertFresh`, and the WasmGC emitter checks it exactly
- * at run time: SC9003 when the read is not what the checker narrowed it
- * to (a write the analysis missed, or a narrowing that never held). One
- * instance per lowering pass; the build reports the emit pass's counts.
- * Off, nothing here runs and the lowering is main's. */
+ * builds over a read is marked with the narrowing analysis'
+ * (frontend/narrowing) verdict, and the WasmGC emitter checks it exactly at
+ * run time. A read proven fresh that is not what the checker narrowed it to
+ * stops with SC9003 (a write the analysis missed, or a narrowing that never
+ * held); a read called stale stops with SC9004 (the replacement the
+ * analysis warned of). So a run tells the two apart, and a wrong value a
+ * stale read let through never reaches a later, rightly proven read as an
+ * SC9003. One instance per lowering pass; the build reports the emit
+ * pass's counts. Off, nothing here runs and the lowering is main's. */
 import type * as ts from "../ts7/adapter.js";
-import type { IrExpr } from "../../ir/nodes.js";
+import type { IrExpr, NarrowingAssertMark } from "../../ir/nodes.js";
 import type { NarrowingFacts, Verdict } from "../narrowing/index.js";
 
 /** What assert mode saw, counted by source read (a generic body lowered
  * per instance counts once). */
 export interface NarrowingAssertStats {
   /** Narrowed reads (downcast / unionNarrow bridges) the analysis proved
-   * fresh: each is checked at run time. */
+   * fresh: SC9003 checks them. Every narrowed read is checked wherever it
+   * is emitted; the mode lowers as main does, so a fold main makes from a
+   * narrowed type (`h === null` false for an `h` narrowed to a class) drops
+   * the read, and its check, as main drops the read. */
   checked: number;
-  /** Narrowed reads after a stale read of the same reference, not checked
-   * (fresh only once N3 re-asks the checker). */
+  /** Narrowed reads after a stale read of the same reference (fresh only
+   * once N3 re-asks the checker): SC9004 checks them. */
   afterStale: number;
-  /** Narrowed reads something may have replaced since, not checked. */
+  /** Narrowed reads something may have replaced since: SC9004 checks
+   * them. */
   stale: number;
   /** Validated scalar extractions (dynCheck): checked already, not by
    * this mode. */
@@ -38,12 +45,13 @@ export class NarrowingAssert {
 
   constructor(private readonly facts: NarrowingFacts) {}
 
-  /** The bridge `e` over the read at `node`, checked if the analysis
-   * proved the read fresh. */
+  /** The bridge `e` over the read at `node`, marked with the analysis'
+   * verdict on the read. */
   mark(node: ts.Node, e: Narrowing): Narrowing {
     const v = this.facts.verdictOf(node);
     this.verdicts.set(node, v);
-    return v === "proven" ? { ...e, assertFresh: true } : e;
+    const narrowingAssert: NarrowingAssertMark = v === "proven" ? "fresh" : "stale";
+    return { ...e, narrowingAssert };
   }
 
   /** A validated extraction (dynCheck) over the read at `node`. */

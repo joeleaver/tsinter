@@ -54,7 +54,8 @@ async function judge(source: string): Promise<Verdict> {
   const stats = built.narrowingAssert;
   if (stats === undefined) return { class: "crash", detail: "assert mode: the build reported no counts" };
   const fired = /[^\n]*\[SC9003[^\n]*/.exec(ours.stderr)?.[0] ?? null;
-  return { ...verdict, assert: { ...stats, unitsGivenUp: stats.unitsGivenUp.length, fired } };
+  const caught = /[^\n]*\[SC9004[^\n]*/.exec(ours.stderr)?.[0] ?? null;
+  return { ...verdict, assert: { ...stats, unitsGivenUp: stats.unitsGivenUp.length, fired, caught } };
 }
 
 process.on("message", (task: Task) => {

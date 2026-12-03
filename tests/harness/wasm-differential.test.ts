@@ -6732,7 +6732,8 @@ async function runWasm(modulePath: string, opts?: { stdin?: Buffer }): Promise<R
 /* Narrowing assert mode (docs/design/narrowing-after-calls.md, unit N1):
  * SCRIPTC_NARROWING_ASSERT=1 builds every program with
  * CompileOptions.narrowingAssert, so a read the narrowing analysis proved
- * fresh that is not stops with SC9003 and the program's row fails; with
+ * fresh that is not stops with SC9003, one it called stale with SC9004, and
+ * the program's row fails; with
  * SCRIPTC_NARROWING_ASSERT_LOG set, each build's counts are appended there
  * as one JSON line. Off (the default), nothing here changes. */
 const narrowingAssert = process.env["SCRIPTC_NARROWING_ASSERT"] === "1";

@@ -29,9 +29,9 @@ export interface Verdict {
 
 /** One program's build and run in narrowing assert mode (CompileOptions.narrowingAssert). */
 export interface AssertResult {
-  /** narrowed reads the analysis proved fresh: each checked at run time */
+  /** narrowed reads the analysis proved fresh: each checked at run time (SC9003) */
   checked: number;
-  /** narrowed reads not checked: after a stale read, or stale */
+  /** narrowed reads it did not prove: after a stale read, or stale (checked too, SC9004) */
   afterStale: number;
   stale: number;
   /** validated scalar extractions, checked already (not by this mode) */
@@ -41,6 +41,8 @@ export interface AssertResult {
   unitsGivenUp: number;
   /** the SC9003 stop a check made, or null: a read the analysis proved fresh was not */
   fired: string | null;
+  /** the SC9004 stop a check made, or null: a read the analysis called stale was indeed replaced */
+  caught: string | null;
 }
 
 export interface Run {

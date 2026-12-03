@@ -63,10 +63,11 @@ export interface CompileOptions {
   library?: { profilePath?: string };
   /** Narrowing assert mode (docs/design/narrowing-after-calls.md, unit
    * N1), a testing switch: the narrowing analysis runs, and every narrowed
-   * read it proves fresh is checked at run time — a read that holds
-   * another member stops with SC9003 (a write the analysis missed, or a
-   * narrowing that never held: a lying type predicate or assertion, a
-   * dynamic value with another discriminant). The result
+   * read is checked at run time. One it proves fresh that holds another
+   * member stops with SC9003 (a write the analysis missed, or a narrowing
+   * that never held: a lying type predicate or assertion, a dynamic value
+   * with another discriminant); one it calls stale, with SC9004 (the
+   * replacement it warned of). The result
    * counts what was checked (`narrowingAssert`). The WasmGC lanes only:
    * on `c`/`llvm` (or no backend) it is SC3001, by name. Off, nothing
    * about the build changes. */

@@ -4985,10 +4985,10 @@ export function pureReemittable(e: IrExpr): boolean {
     // that could stand for a stale narrowing never reaches a fold. Every
     // other narrowing (an ordinary union's) stays the pure read it is on
     // main, so ordinary code beside a class union lowers as main lowers it.
+    // Narrowing assert mode's mark (narrowingAssert) changes nothing here: the
+    // mode lowers as main lowers, and only adds the check to each read it
+    // emits (a fold that drops a read drops its check: NarrowingAssertStats).
     if (e.kind === "unionNarrow" || e.kind === "downcast") {
-      // Narrowing assert mode: a checked read is the check, kept like
-      // GH #171's (assert mode only — the mark is never set otherwise).
-      if (e.assertFresh === true) return false;
       return !(checkedNarrowings !== null && checksNarrowing(e, checkedNarrowings)) && pureReemittable(e.value);
     }
     return false;

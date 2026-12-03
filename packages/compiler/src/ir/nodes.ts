@@ -4868,6 +4868,12 @@ export type IrNumBinOp =
   | "<" | "<=" | ">" | ">=" | "===" | "!==";
 export type IrStrCmpOp = "<" | "<=" | ">" | ">=";
 
+/** Narrowing assert mode's mark on a narrowed read (`downcast`,
+ * `unionNarrow`): what the narrowing analysis said of it — "fresh" (proven:
+ * a wrong value stops with SC9003) or "stale" (stale or after a stale read:
+ * SC9004, the stop it warned of). */
+export type NarrowingAssertMark = "fresh" | "stale";
+
 export type IrExpr =
   /** `spelling` (ask 4's representability input) is the author's SOURCE
    * spelling of a decimal integer literal, present exactly when that
@@ -5444,12 +5450,13 @@ export type IrExpr =
        * class is checked, and an instance of another class stops by name. */
       classUnion?: true;
       /** Narrowing assert mode (CompileOptions.narrowingAssert, design
-       * narrowing-after-calls.md unit N1): the narrowing analysis proved
-       * this read fresh, so the WasmGC emitter checks the run-time class
-       * exactly and an instance of another class stops with SC9003 (a write
-       * the analysis missed, or a narrowing that never held). Never set
+       * narrowing-after-calls.md unit N1): the WasmGC emitter checks the
+       * run-time class exactly. An instance of another class stops with
+       * SC9003 where the narrowing analysis proved the read fresh ("fresh":
+       * a write the analysis missed, or a narrowing that never held), with
+       * SC9004 where it called it stale ("stale": as it warned). Never set
        * outside assert mode. */
-      assertFresh?: true; loc: SrcLoc }
+      narrowingAssert?: NarrowingAssertMark; loc: SrcLoc }
   /** `x instanceof C` where x's static class and C are both in extends-
    * hierarchies: an O(1) preorder-interval check against the vtable the
    * value carries (`C.pre <= vt(x)->pre <= C.post`). Statically-decided
@@ -5798,9 +5805,9 @@ export type IrExpr =
       /** Only GH #171 builds this node (class-unions.ts usesClassUnions). */
       classUnion?: true;
       /** Narrowing assert mode (as on `downcast`): the emitter compares the
-       * tag exactly and another member stops with SC9003; the slot's
-       * undefined passes as S119 has it. */
-      assertFresh?: true; loc: SrcLoc }
+       * tag exactly and another member stops with SC9003 or SC9004; the
+       * slot's undefined passes as S119 has it. */
+      narrowingAssert?: NarrowingAssertMark; loc: SrcLoc }
   /** Discriminant read `r.kind` on a union receiver: every arm is a
    * record/class possessing field `field` with the SAME primitive IR type
    * (f64|string|bool — `type`). Backends switch on the runtime tag and read

@@ -116,14 +116,14 @@ async function assertSweep(): Promise<number> {
     if (stale !== null) fail(stale);
   }
   console.log(`COMPILER ${compiler === BUILT_COMPILER ? `built ${sourceDigest()}` : `other ${compiler}`}`);
-  const sum = { programs: 0, built: 0, checked: 0, afterStale: 0, stale: 0, validated: 0, gaveUp: 0, unitsGivenUp: 0, fired: 0 };
+  const sum = { programs: 0, built: 0, checked: 0, afterStale: 0, stale: 0, validated: 0, gaveUp: 0, unitsGivenUp: 0, fired: 0, caught: 0 };
   for (const name of sweeps) {
     const all = programsOf(name);
     const filter = values.filter === undefined ? null : new RegExp(values.filter);
     const programs = filter === null ? all : new Map([...all].filter(([n]) => filter.test(n)));
     if (programs.size === 0) continue;
     const from = Date.now();
-    const here = { programs: 0, built: 0, checked: 0, afterStale: 0, stale: 0, validated: 0, gaveUp: 0, unitsGivenUp: 0, fired: 0 };
+    const here = { programs: 0, built: 0, checked: 0, afterStale: 0, stale: 0, validated: 0, gaveUp: 0, unitsGivenUp: 0, fired: 0, caught: 0 };
     await judgeAll([...programs.values()], {
       compiler,
       assert: true,
@@ -139,18 +139,19 @@ async function assertSweep(): Promise<number> {
           here.unitsGivenUp += a.unitsGivenUp;
           if (a.gaveUp !== null) here.gaveUp++;
           if (a.fired !== null) here.fired++;
+          if (a.caught !== null) here.caught++;
         }
         const counts = a === undefined ? "-" : `${a.checked}/${a.afterStale}/${a.stale}/${a.validated}${a.gaveUp !== null ? ` gave-up(${a.gaveUp})` : ""}${a.unitsGivenUp > 0 ? ` units-given-up(${a.unitsGivenUp})` : ""}`;
-        console.log(["ASSERT", name, p.name, v.class, counts, a?.fired ?? "-"].join("\t"));
+        console.log(["ASSERT", name, p.name, v.class, counts, a?.fired ?? "-", a?.caught ?? "-"].join("\t"));
       },
     });
     const line = (s: typeof sum): string =>
-      `${s.programs} programs, ${s.built} built: ${s.checked} reads checked, ${s.fired} fired; not checked ${s.afterStale} after-stale, ${s.stale} stale; ${s.validated} validated; ${s.gaveUp} programs given up, ${s.unitsGivenUp} units given up`;
+      `${s.programs} programs, ${s.built} built: ${s.checked} proven reads, ${s.fired} fired (SC9003); ${s.afterStale} after-stale and ${s.stale} stale reads, ${s.caught} caught (SC9004); ${s.validated} validated; ${s.gaveUp} programs given up, ${s.unitsGivenUp} units given up`;
     console.log(`SWEEP ${name} ${line(here)} (${Math.round((Date.now() - from) / 1000)} s)`);
     for (const k of Object.keys(sum) as (keyof typeof sum)[]) sum[k] += here[k];
   }
   if (sum.programs === 0) fail("no program matches");
-  console.log(`END ${sum.programs} programs, ${sum.built} built: ${sum.checked} reads checked, ${sum.fired} fired, ${Math.round((Date.now() - started) / 1000)} s`);
+  console.log(`END ${sum.programs} programs, ${sum.built} built: ${sum.checked} proven reads, ${sum.fired} fired, ${sum.caught} stale reads caught, ${Math.round((Date.now() - started) / 1000)} s`);
   return sum.fired === 0 ? 0 : 1;
 }
 

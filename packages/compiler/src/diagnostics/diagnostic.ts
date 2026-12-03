@@ -68,7 +68,8 @@
  *            narrowing analysis proved fresh holds another member — the
  *            analysis missed a write, or the narrowing never held: a type
  *            predicate or assertion that lied, a dynamic value with
- *            another discriminant)
+ *            another discriminant), SC9004 its stop at a read the
+ *            analysis called stale (the replacement it warned of)
  */
 import type { SrcLoc } from "../ir/nodes.js";
 
@@ -303,7 +304,7 @@ export const UNSUPPORTED: Record<string, UnsupportedEntry> = {
  * no lowering on either tier. Process-level codes are deliberately absent:
  * preflight gates (SC0001–SC0004), comptime evaluation failures (SC1110),
  * the alternate-backend tier refusal (SC3001), and internal errors
- * (SC9001/SC9002/SC9003) report problems or engine tiers, not language/stdlib
+ * (SC9001/SC9002/SC9003/SC9004) report problems or engine tiers, not language/stdlib
  * surface. */
 export const FENCE_CODES: Record<string, { name: string; status: "unsupported" | "dynamic-only" }> = {
   // SC2001 is the residual type fence: the named type-shape families each

@@ -67,22 +67,24 @@ function construct(f: Flow, cls: ts.ClassLikeDeclaration): void {
 function parameters(f: Flow, params: readonly ts.ParameterDeclaration[]): void {
   for (const p of params) {
     if (p.initializer !== undefined) withDefault(f, p.initializer);
-    binding(f, p, p.name);
+    binding(f, p, p.name, [p]);
   }
 }
 
-/** A declaration's binding of a value already evaluated: a pattern's
- * computed keys and defaults, its getters, iteration and writes. */
-function binding(f: Flow, decl: ts.Node, name: ts.BindingName): void {
+/** A declaration's binding of a value already evaluated (by `value`, which
+ * with the declaration itself, its initializer and pattern defaults, is
+ * what the names are narrowed by): a pattern's computed keys and defaults,
+ * its getters, iteration and writes. */
+function binding(f: Flow, decl: ts.Node, name: ts.BindingName, value: readonly ts.Node[]): void {
   if (ts.isIdentifier(name)) {
     f.effectOf(decl);
-    f.assign(name);
+    f.assign(name, value);
     return;
   }
   f.effectOf(decl);
   bindingParts(f, name);
   f.effectOf(decl);
-  assignBinding(f, name);
+  assignBinding(f, name, value);
 }
 
 function bindingParts(f: Flow, name: ts.BindingName): void {
@@ -95,12 +97,12 @@ function bindingParts(f: Flow, name: ts.BindingName): void {
   }
 }
 
-function assignBinding(f: Flow, name: ts.BindingName): void {
+function assignBinding(f: Flow, name: ts.BindingName, value: readonly ts.Node[]): void {
   if (ts.isIdentifier(name)) {
-    f.assign(name);
+    f.assign(name, value);
     return;
   }
-  for (const el of name.elements) if (ts.isBindingElement(el) && el.name !== undefined) assignBinding(f, el.name);
+  for (const el of name.elements) if (ts.isBindingElement(el) && el.name !== undefined) assignBinding(f, el.name, value);
 }
 
 function statements(f: Flow, list: readonly ts.Statement[]): void {
@@ -136,14 +138,14 @@ export function stmt(f: Flow, n: ts.Node): void {
     case K.ClassDeclaration: {
       f.effectOf(n);
       const name = (n as ts.ClassDeclaration).name;
-      if (name !== undefined) f.assign(name);
+      if (name !== undefined) f.assign(name, []);
       return;
     }
     case K.EnumDeclaration: {
       const e = n as ts.EnumDeclaration;
       for (const m of e.members) if (m.initializer !== undefined) expr(f, m.initializer);
       f.effectOf(e);
-      f.assign(e.name);
+      f.assign(e.name, []);
       return;
     }
     case K.ImportEqualsDeclaration: {
@@ -204,10 +206,10 @@ function variableList(f: Flow, list: ts.VariableDeclarationList): void {
   for (const d of list.declarations) {
     if (d.initializer !== undefined) {
       expr(f, d.initializer);
-      binding(f, d, d.name);
+      binding(f, d, d.name, [d]);
     } else if (ts.isIdentifier(d.name)) {
       f.effectOf(d);
-      f.assign(d.name);
+      f.assign(d.name, []);
     }
   }
 }
@@ -270,10 +272,11 @@ function loop(f: Flow, s: Loop, labels: string[]): void {
       f.effectOf(each);
       exit = f.snapshot();
       if (ts.isVariableDeclarationList(each.initializer)) {
-        for (const d of each.initializer.declarations) binding(f, d, d.name);
+        // Each element's type is the iterated value's: narrowed by it.
+        for (const d of each.initializer.declarations) binding(f, d, d.name, [d, each.expression]);
       } else {
         targetParts(f, each.initializer);
-        f.assign(skipOuter(each.initializer));
+        f.assign(skipOuter(each.initializer), [each.initializer, each.expression]);
       }
       stmt(f, s.statement);
       f.joinIn(t.continues);
@@ -333,7 +336,7 @@ function tryStmt(f: Flow, s: ts.TryStatement): void {
     f.popSink(catchSink);
     f.state = catchSink.state;
     const c = s.catchClause!;
-    if (c.variableDeclaration !== undefined) binding(f, c.variableDeclaration, c.variableDeclaration.name);
+    if (c.variableDeclaration !== undefined) binding(f, c.variableDeclaration, c.variableDeclaration.name, [c.variableDeclaration]);
     stmt(f, c.block);
     normal = Flow.join(normal, f.state);
   }

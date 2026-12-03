@@ -149,7 +149,7 @@ function exprInner(f: Flow, n: ts.Node): void {
         targetParts(f, u.operand);
         f.read(skipOuter(u.operand));
         f.effectOf(u);
-        f.assign(skipOuter(u.operand));
+        f.assign(skipOuter(u.operand), [u.operand]);
         return;
       }
       expr(f, u.operand);
@@ -229,14 +229,14 @@ function binary(f: Flow, b: ts.BinaryExpression): void {
     f.effectOf(b);
     patternParts(f, target);
     f.effectOf(b);
-    assignPattern(f, target);
+    assignPattern(f, target, b);
     return;
   }
   targetParts(f, b.left);
   if (op === K.EqualsToken) {
     expr(f, b.right);
     f.effectOf(b);
-    f.assign(target);
+    f.assign(target, [b.right]);
     return;
   }
   f.read(target);
@@ -245,13 +245,13 @@ function binary(f: Flow, b: ts.BinaryExpression): void {
     const s = f.snapshot();
     expr(f, b.right);
     f.effectOf(b);
-    f.assign(target);
+    f.assign(target, [b]);
     f.joinIn(s);
     return;
   }
   expr(f, b.right);
   f.effectOf(b);
-  f.assign(target);
+  f.assign(target, [b]);
 }
 
 /** The parts of an assignment target evaluated before the value: a
@@ -305,18 +305,18 @@ export function withDefault(f: Flow, value: ts.Expression): void {
 }
 
 /** Every reference a destructuring assignment pattern writes is now its
- * assigned value. */
-function assignPattern(f: Flow, p: ts.Node): void {
+ * assigned value: part of `whole`'s source, or a default in the pattern. */
+function assignPattern(f: Flow, p: ts.Node, whole: ts.BinaryExpression): void {
   const t = skipOuter(p);
   if (ts.isArrayLiteralExpression(t)) {
-    for (const el of t.elements) if (!ts.isOmittedExpression(el)) assignPattern(f, ts.isSpreadElement(el) ? el.expression : el);
+    for (const el of t.elements) if (!ts.isOmittedExpression(el)) assignPattern(f, ts.isSpreadElement(el) ? el.expression : el, whole);
   } else if (ts.isObjectLiteralExpression(t)) {
     for (const prop of t.properties) {
-      if (ts.isSpreadAssignment(prop)) assignPattern(f, prop.expression);
-      else if (ts.isPropertyAssignment(prop)) assignPattern(f, prop.initializer);
-      else if (ts.isShorthandPropertyAssignment(prop)) f.assign(prop.name);
+      if (ts.isSpreadAssignment(prop)) assignPattern(f, prop.expression, whole);
+      else if (ts.isPropertyAssignment(prop)) assignPattern(f, prop.initializer, whole);
+      else if (ts.isShorthandPropertyAssignment(prop)) f.assign(prop.name, [whole]);
     }
-  } else if (ts.isBinaryExpression(t) && t.operatorToken.kind === K.EqualsToken) assignPattern(f, t.left);
-  else f.assign(t);
+  } else if (ts.isBinaryExpression(t) && t.operatorToken.kind === K.EqualsToken) assignPattern(f, t.left, whole);
+  else f.assign(t, [whole]);
 }
 
