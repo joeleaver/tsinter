@@ -334,7 +334,10 @@ a loop body is one check.
   union read (`x.a = 1`) takes the exact test, with no TypeError for null; through a class read it goes to the
   class the member needs, like a read. A member only the narrowed type has
   (`x.a` when `x` became a `D2`) stops by name where Node reads `undefined` or another class's field: that is
-  N5's S122/S115 registration.
+  N5's S122/S115 registration. A private `#name` is read only on the narrowed arm, because class members are
+  keyed by spelling and another class's `#x` would look the same. So a union of a class and its own subclass
+  stops where Node would read the shared brand. Comparing the declaring class instead of the spelling
+  would lift that.
 - **Pins.** `packages/compiler/test/wasm-narrowing-checked.test.ts`, both lanes, one row per property. Each
   property was mutated once to confirm its rows turn red.
 
