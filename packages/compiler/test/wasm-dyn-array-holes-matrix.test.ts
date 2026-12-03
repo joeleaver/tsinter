@@ -67,11 +67,11 @@ async function laneRun(lane: Lane, path: string): Promise<Out> {
 /** A compile refusal, or the program's run. */
 type Built = { refused: string } | { got: Out };
 
-/** Compiles `src` (as `id`) on `lane` and runs it. */
-async function buildRun(id: string, src: string, lane: Lane): Promise<{ built: Built; entry: string }> {
+/** Compiles `src` (as `id`, a `main.<ext>` entry) on `lane` and runs it. */
+async function buildRun(id: string, src: string, lane: Lane, ext = "ts"): Promise<{ built: Built; entry: string }> {
   const dir = join(scratch, `${id}-${lane}`);
   mkdirSync(dir, { recursive: true });
-  const entry = join(dir, "main.ts");
+  const entry = join(dir, `main.${ext}`);
   writeFileSync(entry, src + "\n");
   const res = await compile(entry, { outPath: join(dir, lane === "wasm" ? "p.wasm" : "program"), outDir: dir, backend: lane });
   if (!res.ok) return { built: { refused: res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ") }, entry };
@@ -210,6 +210,10 @@ const FENCES: Record<string, { src: string; text: string }> = {
   copyWithin: { src: `console.log(a.copyWithin(0, 2));`, text: "'Array.prototype.copyWithin' on a dynamic value is not supported yet" },
   freeze: { src: `Object.freeze(a); console.log(a);`, text: "Object.freeze/seal/preventExtensions of a dynamic array or function is not supported yet" },
   defineProperty: { src: `Object.defineProperty(a, 5, { value: 1 }); console.log(a);`, text: "Object.defineProperty on an array is not supported yet" },
+  // A TypeScript `any` target of the n-ary form has no frontend lowering
+  // (it was refused before H2 too); the runtime copy it would reach is
+  // the JavaScript row "Object.assign onto an array from several sources"
+  "Object.assign from several sources": { src: `console.log(Object.assign(a, JSON.parse("{}"), JSON.parse("{}")));`, text: "'Object.assign' is part of the standard library types but has no scriptc lowering yet" },
 };
 
 const PRELUDE = `import * as assert from "node:assert";
@@ -375,14 +379,6 @@ console.log(Object.assign(JSON.parse("[]"), u));`,
   "Object.assign: literal getters see the earlier writes": `const t: any = JSON.parse("{}");
 const ls: any = { get a() { return 1; }, get b() { return t.a; }, c: 3 };
 console.log(Object.assign(t, ls), Object.assign(JSON.parse("[]"), JSON.parse('{"1": "y", "0": "x"}')));`,
-  // H2 review: several sources onto an array, null and undefined skipped
-  "Object.assign onto an array from several sources": `const m: any = JSON.parse("[5, 6]");
-const n: any = JSON.parse("null");
-const u: any = JSON.parse("[]")[0];
-const ab: any = "ab";
-console.log(Object.assign(m, n, u, JSON.parse('{"0": "z"}'), JSON.parse("[1]"), ab, JSON.parse('{"3": 4}')) === m, m, m.length);
-const e: any = JSON.parse("[7]");
-console.log(Object.assign(e, n, u), Object.assign(e, ...JSON.parse('[{"1": 8}, null, {"length": 3}]')));`,
   // H2: map whose callback shrinks its array leaves holes past the cut
   "map shrink": `const a: any = JSON.parse("[1, 2, 3, 4]");
 const r = a.map((x: any, i: number) => { if (i === 0) a.length = 2; return x; });
@@ -395,11 +391,32 @@ console.log(delete a[10], a.length, delete a[0], a, a.length);
 a.length = 0; a[2] = "c"; console.log(a, a.length, 0 in a);`,
 };
 
+/** Node rows written as JavaScript (`main.cjs`): shapes whose TypeScript
+ * spelling the frontend refuses (see FENCES), reaching the same runtime. */
+const JS_NODE_ROWS: Record<string, string> = {
+  // H2 review: several sources onto an array, null and undefined skipped
+  "Object.assign onto an array from several sources": `'use strict';
+const m = JSON.parse("[5, 6]");
+const n = JSON.parse("null");
+const u = JSON.parse("[]")[0];
+const ab = "ab";
+console.log(Object.assign(m, n, u, JSON.parse('{"0": "z"}'), JSON.parse("[1]"), ab, JSON.parse('{"3": 4}')) === m, m, m.length);
+const e = JSON.parse("[7]");
+console.log(Object.assign(e, n, u), Object.assign(e, ...JSON.parse('[{"1": 8}, null, {"length": 3}]')));`,
+};
+
 describe("H1 and H2 Node rows (GH #214)", () => {
   for (const lane of LANES) {
     for (const [id, src] of Object.entries(NODE_ROWS)) {
       test(`${id} [${lane}]`, async () => {
         const { built, entry } = await buildRun(`row-${slug(id)}`, src, lane);
+        if ("refused" in built) throw new Error(`${id} refused on ${lane}: ${built.refused}`);
+        expect(built.got).toEqual(nodeRun(entry));
+      }, 300_000);
+    }
+    for (const [id, src] of Object.entries(JS_NODE_ROWS)) {
+      test(`${id} [${lane}]`, async () => {
+        const { built, entry } = await buildRun(`row-${slug(id)}`, src, lane, "cjs");
         if ("refused" in built) throw new Error(`${id} refused on ${lane}: ${built.refused}`);
         expect(built.got).toEqual(nodeRun(entry));
       }, 300_000);

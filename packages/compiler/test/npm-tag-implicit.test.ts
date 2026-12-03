@@ -59,6 +59,7 @@ export declare function same(strings: TemplateStringsArray, ...params: unknown[]
 export declare function frozenMore(strings: TemplateStringsArray, ...params: unknown[]): unknown;
 export declare function symCopy(): string;
 export declare function errSrc(strings: TemplateStringsArray, ...params: unknown[]): unknown;
+export declare function multiSrc(strings: TemplateStringsArray, ...params: unknown[]): unknown;
 `;
 
 const TG_JS = String.raw`
@@ -293,6 +294,21 @@ export function errSrc(strings) {
   }
   return out.join("\n") + "\n" + strings.join() + "|" + strings.raw.join() + "|" + strings.length;
 }
+// H2 review (GH #214): several sources at once onto either array
+export function multiSrc(strings) {
+  const out = [];
+  for (const a of [strings, strings.raw]) {
+    const tries = [
+      () => Object.assign(a, {}, null, undefined, {}) === a,
+      () => Object.assign(a, {}, { z: 1 }),
+      () => Object.assign(a, null, "", { length: 2 }),
+    ];
+    for (const f of tries) {
+      try { out.push(String(f())); } catch (e) { out.push(e.constructor.name + ": " + e.message); }
+    }
+  }
+  return out.join("\n") + "\n" + strings.join() + "|" + strings.raw.join() + "|" + strings.length + "|" + Object.keys(strings).join("+");
+}
 export { sql };
 `;
 
@@ -518,16 +534,11 @@ const ROWS: Row[] = [
     ].join("\n") },
   },
   {
-    id: "TAG-36 Object.assign onto a frozen strings array from several sources (GH #214 H2 review): empty and nullish ones copy nothing and the array answers; one with a key throws Node's TypeError",
+    id: "TAG-36 Object.assign onto the frozen arrays from several sources (GH #214 H2 review): empty and nullish ones copy nothing and the array answers; one with a key throws Node's TypeError",
     npmStatic: ["tg"],
     files: { ...TG, "main.ts": [
-      `import { ret } from "tg";`,
-      `const a = ret\`e\${1}f\` as any;`,
-      `const n: any = JSON.parse("null");`,
-      `const u: any = JSON.parse("[]")[0];`,
-      `console.log(Object.assign(a, JSON.parse("{}"), n, u, JSON.parse("{}")) === a);`,
-      `try { Object.assign(a, JSON.parse("{}"), JSON.parse('{"z": 1}')); console.log("ok"); } catch (e) { console.log((e as Error).message); }`,
-      `console.log(a.join(), a.length, Object.keys(a).join());`,
+      `import { multiSrc } from "tg";`,
+      `console.log(multiSrc\`e\${1}f\`);`,
     ].join("\n") },
   },
   {
