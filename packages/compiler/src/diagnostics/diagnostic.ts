@@ -61,7 +61,15 @@
  *            (SC5002), and a TypeScript signature that does not match its
  *            declared native ABI classes (SC5003), and native toolchain
  *            failures while applying a valid profile (SC5004)
- *   SC9xxx  internal compiler errors (still source-anchored)
+ *   SC9xxx  internal compiler errors (still source-anchored): SC9001 a
+ *            compiler bug found at compile time, SC9002 a body's missing
+ *            return reached at run time, SC9003 a narrowing assert mode's
+ *            run-time stop (CompileOptions.narrowingAssert: a read the
+ *            narrowing analysis proved fresh holds another member — the
+ *            analysis missed a write, or the narrowing never held: a type
+ *            predicate or assertion that lied, a dynamic value with
+ *            another discriminant), SC9004 its stop at a read the
+ *            analysis called stale (the replacement it warned of)
  */
 import type { SrcLoc } from "../ir/nodes.js";
 
@@ -296,7 +304,7 @@ export const UNSUPPORTED: Record<string, UnsupportedEntry> = {
  * no lowering on either tier. Process-level codes are deliberately absent:
  * preflight gates (SC0001–SC0004), comptime evaluation failures (SC1110),
  * the alternate-backend tier refusal (SC3001), and internal errors
- * (SC9001/SC9002) report problems or engine tiers, not language/stdlib
+ * (SC9001/SC9002/SC9003/SC9004) report problems or engine tiers, not language/stdlib
  * surface. */
 export const FENCE_CODES: Record<string, { name: string; status: "unsupported" | "dynamic-only" }> = {
   // SC2001 is the residual type fence: the named type-shape families each

@@ -21,6 +21,18 @@ compiler of the sources checked out.
     pnpm narrowing record run.log    # … whose tables are then written from that log, never by hand
     pnpm narrowing list              # the tables' counts
     pnpm narrowing show <name>       # one program's text
+    pnpm narrowing assert            # narrowing assert mode (unit N1): exit 1 if a check fires
+
+`assert` builds every program with `CompileOptions.narrowingAssert`: the narrowing analysis
+(`packages/compiler/src/frontend/narrowing`) runs, and every narrowed read is checked at run time: a read it proves
+fresh that holds another member stops with SC9003, a read it calls stale (or after-stale) with SC9004. It prints one
+`ASSERT` line per program (its class, then `proven/after-stale/stale/validated` reads, then the SC9003 stop or `-`,
+then the SC9004 stop or `-`) and a summary per sweep; it never compares with or writes the tables, whose classes are
+of builds without the mode. An SC9003 (a check that *fires*, and the exit status 1) means a proven read was not what
+the checker narrowed it to: either a write the analysis missed, or a narrowing that never held (a type predicate or
+assertion that lies, a value of another shape from untyped code). Which one it is takes reading the program. An
+SC9004 is the analysis right: a replacement it warned of, stopped where it happened, before the wrong value can reach
+a later read the analysis rightly proves.
 
 `gate` fails on a row that was right and is not, on one that became wrong, a trap, a crash or a timeout, and on a
 program or row that is missing, new or of other text. A row that got better, or became a named stop from anything
