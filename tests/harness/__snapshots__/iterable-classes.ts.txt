@@ -129,3 +129,31 @@ iterable-classes.ts:103:20 - error SC2004: uses of 'map' inherit the blocker on 
   104 | 
 
   hint: the declaration of 'map' did not compile — fix the diagnostic reported there and these sites clear with it
+
+iterable-classes.ts:123:18 - error SC1090: a labeled break leaving a for-of over a class iterable (the iterator close on that exit is not lowered, so its return() or finally would not run — SEMANTICS.md S040; use an unlabeled break, or one labeled with this loop) is not supported yet
+
+  122 |   for (const b of new GenBag()) {
+  123 |     if (b === a) break outerGen;
+      |                  ^~~~~~~~~~~~~~~
+  124 |   }
+
+iterable-classes.ts:140:22 - error SC1090: a labeled continue leaving a for-of over a class iterable (the iterator close on that exit is not lowered, so its return() or finally would not run — SEMANTICS.md S040; use an unlabeled break, or one labeled with this loop) is not supported yet
+
+  139 |       for (const y of [x, b]) {
+  140 |         if (y === a) continue outerLit;
+      |                      ^~~~~~~~~~~~~~~~~~
+  141 |       }
+
+iterable-classes.ts:154:18 - error SC1090: a labeled break leaving a for-of over a class iterable (the iterator close on that exit is not lowered, so its return() or finally would not run — SEMANTICS.md S040; use an unlabeled break, or one labeled with this loop) is not supported yet
+
+  153 |   for (const [n, s] of new ValuesBag([[1, "a"]])) {
+  154 |     if (n === 1) break outerValues;
+      |                  ^~~~~~~~~~~~~~~~~~
+  155 |     console.log(s);
+
+iterable-classes.ts:175:17 - error SC1090: for-of over this [Symbol.iterator] shape (the method must take no parameters and answer a generator (write it as *[Symbol.iterator]() or declare it IterableIterator<T>), be declared Iterator<T> and return an iterator object or iterator-class instance, or return an instance of a class whose zero-parameter next() returns a { value, done? } record with a boolean done; an undeclared method returning an iterator class with a return()/throw() stays out — declare it Iterator<T> so the protocol adapter closes it) is not supported yet
+
+  174 | }
+  175 | for (const x of new Undeclared()) console.log(x);
+      |                 ^~~~~~~~~~~~~~~~
+  176 | 

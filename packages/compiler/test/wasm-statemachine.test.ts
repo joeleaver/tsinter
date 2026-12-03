@@ -4244,7 +4244,7 @@ describe("register close-out: S039/S040 forward-instruction pins", () => {
     expect(stdout).toBe(['{"value":"a","done":false}', "outer finally ran", '{"value":"RV","done":true}', ""].join("\n"));
   });
 
-  test("SEMANTICS.md S040: for-of over a generator closes on break (matches Node) but NOT on a return/throw abandonment (diverges from Node, which closes on all three)", async () => {
+  test("SEMANTICS.md S040: for-of over a generator closes on break (matches Node) but NOT on a return/throw abandonment or a labeled break/continue leaving it (diverges from Node, which closes on all of them)", async () => {
     const res = await buildWasm(
       "s040-forof-close.ts",
       [
@@ -4276,12 +4276,30 @@ describe("register close-out: S039/S040 forward-instruction pins", () => {
         "    // swallowed",
         "  }",
         "}",
+        "function viaLabeledBreak(): void {",
+        "  outer: for (const a of [1]) {",
+        "    for (const x of gen()) {",
+        "      if (x === a) break outer;",
+        "    }",
+        "  }",
+        "}",
+        "function viaLabeledContinue(): void {",
+        "  outer: for (const a of [1]) {",
+        "    for (const x of gen()) {",
+        "      if (x === a) continue outer;",
+        "    }",
+        "  }",
+        "}",
         'console.log("break:");',
         "viaBreak();",
         'console.log("return:");',
         "viaReturn();",
         'console.log("throw:");',
         "viaThrow();",
+        'console.log("labeled break:");',
+        "viaLabeledBreak();",
+        'console.log("labeled continue:");',
+        "viaLabeledContinue();",
         'console.log("done");',
         "",
       ].join("\n"),
@@ -4297,7 +4315,11 @@ describe("register close-out: S039/S040 forward-instruction pins", () => {
     // close statement AFTER the while loop, reached only when control
     // falls out normally (exhaustion or a break inside the body) — a
     // return/throw unwinds the enclosing function/catch directly and
-    // never reaches it, so only the break line logs here.
-    expect(stdout).toBe(["break:", "finally ran", "return:", "throw:", "done", ""].join("\n"));
+    // never reaches it, so only the break line logs here. A labeled
+    // break/continue targeting the OUTER loop jumps past that statement
+    // the same way (Node closes on both).
+    expect(stdout).toBe(
+      ["break:", "finally ran", "return:", "throw:", "labeled break:", "labeled continue:", "done", ""].join("\n"),
+    );
   });
 });

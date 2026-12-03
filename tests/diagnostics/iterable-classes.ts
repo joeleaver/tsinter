@@ -101,3 +101,75 @@ const { 0: first } = arr;
 const { map } = arr;
 const { ...rest } = arr;
 console.log(first, map, rest);
+
+// A labeled break/continue that leaves a for-of over a class iterable
+// would skip the loop's iterator close (the generator's finally, the
+// iterator's return()): SEMANTICS.md S040. Each jump fences at the jump,
+// over every class-iterable form and head, also when it crosses an inner
+// loop on its way out. An unlabeled break, a jump labeled with the loop
+// itself, and jumps to labels inside the body lower (corpus 2969, 2972).
+class GenBag {
+  *[Symbol.iterator](): Generator<number> {
+    try {
+      yield 1;
+      yield 2;
+    } finally {
+      console.log("GenBag finally");
+    }
+  }
+}
+outerGen: for (const a of [1]) {
+  for (const b of new GenBag()) {
+    if (b === a) break outerGen;
+  }
+}
+
+class LiteralBag {
+  [Symbol.iterator](): Iterator<number> {
+    let i = 0;
+    return {
+      next: () => (i < 2 ? { value: i++, done: false } : { value: undefined, done: true }),
+      return: () => ({ value: undefined, done: true }),
+    };
+  }
+}
+outerLit: for (const a of [1, 2]) {
+  for (const b of [0]) {
+    for (const x of new LiteralBag()) {
+      for (const y of [x, b]) {
+        if (y === a) continue outerLit;
+      }
+    }
+  }
+}
+
+class ValuesBag {
+  constructor(readonly list: [number, string][]) {}
+  [Symbol.iterator](): IterableIterator<[number, string]> {
+    return this.list.values();
+  }
+}
+outerValues: {
+  for (const [n, s] of new ValuesBag([[1, "a"]])) {
+    if (n === 1) break outerValues;
+    console.log(s);
+  }
+}
+
+// An undeclared [Symbol.iterator]() returning an iterator class with a
+// return(): only the declared Iterator<T> form closes it.
+class ClosingIt {
+  i = 0;
+  next(): IteratorResult<number> {
+    return this.i < 2 ? { value: this.i++, done: false } : { value: undefined, done: true };
+  }
+  return(): IteratorResult<number> {
+    return { value: undefined, done: true };
+  }
+}
+class Undeclared {
+  [Symbol.iterator]() {
+    return new ClosingIt();
+  }
+}
+for (const x of new Undeclared()) console.log(x);

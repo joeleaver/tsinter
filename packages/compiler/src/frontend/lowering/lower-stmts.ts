@@ -8,7 +8,7 @@ import type { Lowerer } from "./lowerer.js";
 import { classInstanceRestValue, noteRecordRest } from "./class-rest.js";
 import { orderNoteCopy, orderNoteDelete, orderedShape } from "./record-order.js";
 import { lowerForOfGenerator, lowerYieldStarStatement } from "./lower-generators.js";
-import { classGenIteratorOf, classGenIteratorOpenCall, iteratorMethodReturn, protocolForOfHead } from "./lower-iterables.js";
+import { classGenIteratorOf, classGenIteratorOpenCall, iteratorMethodReturn, protocolForOfHead, refuseLabeledExitFromClassIterable } from "./lower-iterables.js";
 import { BOOL, BYTES_U8, CAUGHT, DYN, F64, IrExpr, IrGlobal, IrJsOp, IrLocal, IrStmt, IrType, JSVAL, STRING, SrcLoc, UNDEFINED_T, VOID, arrayOf, isUnitType, shapeFieldCopy, shapeHasAccessorSlots, typeEquals, typeKey } from "../../ir/nodes.js";
 import { PoisonError, boundIdentifiersOf, dynFallbackType, jsMixedObjectUnion, dynUndefinedExpr, importCallHandleType, neverResidueTsBinding, neverTaintedJsType, stmtUsesIsland, uncheckedOverloadHandleCall } from "./lowerer.js";
 import { bindArmName, dynArmKey } from "./dyn-arm.js";
@@ -7442,7 +7442,10 @@ function isEsModuleStamp(expr: ts.Expression): boolean {
         // or one declared IterableIterator<T>/Generator<T>): GetIterator is
         // the method call, then the generator protocol drives the loop.
         const cgi = classGenIteratorOf(L, iterable.type);
-        if (cgi) return lowerForOfGenerator(L, stmt, classGenIteratorOpenCall(L, cgi, iterable, locOf(stmt.expression)), labels);
+        if (cgi) {
+          refuseLabeledExitFromClassIterable(L, stmt, labels);
+          return lowerForOfGenerator(L, stmt, classGenIteratorOpenCall(L, cgi, iterable, locOf(stmt.expression)), labels);
+        }
         // A declared [Symbol.iterator] whose shape neither recognizer took
         // (an `any`-typed iterator or result, a declared return()/throw()):
         // name the protocol, not the class.
@@ -7451,7 +7454,7 @@ function isEsModuleStamp(expr: ts.Expression): boolean {
           L.unsupported(
             "SC1090",
             stmt.expression,
-            `for-of over this [Symbol.iterator] shape (the method must take no parameters and either answer a generator — write it as *[Symbol.iterator]() or declare it IterableIterator<T> — or return an object whose zero-parameter next() returns a { value, done? } record with a boolean done; iterator classes declaring return()/throw() stay out — IteratorClose has no lowering)`,
+            `for-of over this [Symbol.iterator] shape (the method must take no parameters and answer a generator (write it as *[Symbol.iterator]() or declare it IterableIterator<T>), be declared Iterator<T> and return an iterator object or iterator-class instance, or return an instance of a class whose zero-parameter next() returns a { value, done? } record with a boolean done; an undeclared method returning an iterator class with a return()/throw() stays out — declare it Iterator<T> so the protocol adapter closes it)`,
           );
         }
       }

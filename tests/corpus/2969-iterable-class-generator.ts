@@ -38,6 +38,20 @@ for (const o of w) {
   console.log("loop", o);
 }
 console.log(n);
+// A break labeled with the loop itself closes it like an unlabeled one;
+// jumps to labels inside the body stay inside it (SEMANTICS.md S040).
+own: for (const o of w) {
+  inner: for (const k of [1, 2, 3]) {
+    if (k === 2) continue inner;
+    if (k === 3) break inner;
+    console.log("inner", o, k);
+  }
+  block: {
+    if (o === "a") break block;
+    console.log("past block", o);
+  }
+  if (o === "b") break own;
+}
 
 // A loop variable declared outside the loop, and a var binding.
 let k = "";

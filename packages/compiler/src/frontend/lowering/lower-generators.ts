@@ -209,9 +209,11 @@ export function extractYieldValue(
  * `break` exits the while and lands on the close check (probed: break
  * closes the generator — finallys run, the return value is discarded);
  * `continue` stays in the loop; exhaustion skips the close. A consumer
- * `return`/`throw` abandoning the loop does NOT close (SEMANTICS.md
- * S040 — the desugar cannot ride a finally, whose regions reject
- * the loop's own break). */
+ * `return`/`throw` abandoning the loop, or a labeled break/continue
+ * whose target lies outside it, does NOT close (SEMANTICS.md S040 — the
+ * desugar cannot ride a finally, whose regions reject the loop's own
+ * break; class iterables refuse the labeled exits instead,
+ * refuseLabeledExitFromClassIterable). */
 export function lowerForOfGenerator(
   L: Lowerer,
   stmt: ts.ForOfStatement,

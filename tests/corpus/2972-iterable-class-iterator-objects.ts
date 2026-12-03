@@ -188,4 +188,15 @@ class Inferred {
   }
 }
 for (const v of new Inferred()) console.log("inferred", v);
+// A break labeled with the loop itself calls return() like an unlabeled
+// one; jumps to labels inside the body stay inside it (SEMANTICS.md S040).
+own: for (const x of new Closing(5)) {
+  inner: for (const k of [1, 2]) {
+    if (k === 1) continue inner;
+    console.log("inner", x, k);
+  }
+  if (x === 20) break own;
+}
+console.log(log.join(","));
+log.length = 0;
 console.log("end");

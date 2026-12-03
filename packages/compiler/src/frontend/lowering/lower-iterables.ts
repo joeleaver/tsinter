@@ -63,6 +63,52 @@ export function classGenIteratorOpenCall(L: Lowerer, cgi: ClassGenIterator, recv
   return accessorCall(L, cgi.className, "sym:iterator", recv, [], cgi.genT, loc) as IrExpr & { type: GenType };
 }
 
+/** The first labeled `break`/`continue` in a for-of's body whose target
+ * lies OUTSIDE the loop (neither one of the loop's own `labels` nor a label
+ * declared inside the body), or null. Nested functions and classes are
+ * their own label scopes and are skipped. */
+function labeledExitLeaving(stmt: ts.ForOfStatement, labels: readonly string[]): ts.BreakOrContinueStatement | null {
+  const inner: string[] = [];
+  const visit = (n: ts.Node): ts.BreakOrContinueStatement | null => {
+    if (ts.isFunctionLike(n) || ts.isClassDeclaration(n) || ts.isClassExpression(n)) return null;
+    if ((ts.isBreakStatement(n) || ts.isContinueStatement(n)) && n.label) {
+      const name = n.label.text;
+      return labels.includes(name) || inner.includes(name) ? null : n;
+    }
+    if (ts.isLabeledStatement(n)) {
+      inner.push(n.label.text);
+      try {
+        return visit(n.statement);
+      } finally {
+        inner.pop();
+      }
+    }
+    return ts.forEachChild(n, visit) ?? null;
+  };
+  return visit(stmt.statement);
+}
+
+/** A for-of over a generator-backed class iterable (a generator method,
+ * an `Iterator<T>` object or iterator-class adapter, an array's values())
+ * left by a labeled `break`/`continue` targeting a statement outside it:
+ * the jump skips the desugar's IteratorClose, so the iterator's return()
+ * or the generator's finally would silently not run (SEMANTICS.md S040).
+ * Refused by name whether or not this particular iterator has anything to
+ * close (a values() walk, a generator without a finally, an iterator with
+ * no return()): the rule stays one syntactic check until the close rides
+ * every abrupt exit. An unlabeled `break`, a labeled one targeting this loop,
+ * and jumps to labels inside the body all reach the close and lower. */
+export function refuseLabeledExitFromClassIterable(L: Lowerer, stmt: ts.ForOfStatement, labels?: readonly string[]): void {
+  const jump = labeledExitLeaving(stmt, labels ?? []);
+  if (!jump) return;
+  const kw = ts.isBreakStatement(jump) ? "break" : "continue";
+  L.unsupported(
+    "SC1090",
+    jump,
+    `a labeled ${kw} leaving a for-of over a class iterable (the iterator close on that exit is not lowered, so its return() or finally would not run — SEMANTICS.md S040; use an unlabeled break, or one labeled with this loop)`,
+  );
+}
+
 /* ── the for-of head ──────────────────────────────────────────────────── */
 
 /** How a protocol-driven for-of binds its head: the hidden or user local
