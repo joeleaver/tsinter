@@ -44,45 +44,34 @@ export interface Difference {
   detail: string;
   /** the gate fails on it: something right is no longer, or a new silent or unnamed failure */
   regression: boolean;
-  /** something right now stops or refuses by name: under `loudLoss`, reported and not a regression */
-  lost: boolean;
 }
 
 /** Results nothing may become: each is worse than any other class. */
 const BAD: ReadonlySet<Class> = new Set<Class>(["wrong", "trap", "crash", "no-oracle", "timeout", "oracle-timeout", "mute"]);
 
-/** What a right program may become under `loudLoss`: a named stop or refusal, never a silent or unnamed failure. */
-const LOUD: ReadonlySet<Class> = new Set<Class>(["stop", "refused"]);
-
-/** How the verdicts differ from the table, over the programs given and the table's other rows (`whole`). With
- * `loudLoss` (the narrowing overlay's measure, unit N3: nothing right becomes wrong or a trap), a right program that
- * now stops or refuses by name is `lost`, not a regression. */
+/** How the verdicts differ from the table, over the programs given and the table's other rows (`whole`). */
 export function compare(
   table: Table,
   programs: ReadonlyMap<string, Program>,
   verdicts: ReadonlyMap<string, Verdict>,
   whole: boolean,
-  loudLoss = false,
 ): Difference[] {
   const out: Difference[] = [];
   for (const [name, program] of programs) {
     const row = table.get(name);
     const verdict = verdicts.get(name);
-    const add = (from: string, to: string, regression: boolean, lost = false): void => {
-      out.push({ name, from, to, detail: verdict?.detail ?? "", regression, lost });
+    const add = (from: string, to: string, regression: boolean): void => {
+      out.push({ name, from, to, detail: verdict?.detail ?? "", regression });
     };
     if (verdict === undefined) add(row?.class ?? "(no row)", "(not run)", true);
     else if (row === undefined) add("(no row)", verdict.class, true);
     else if (row.digest !== digest(program.source)) add(`${row.class} (other text)`, verdict.class, true);
-    else if (row.class !== verdict.class) {
-      const lost = row.class === "right" && LOUD.has(verdict.class);
-      add(row.class, verdict.class, (row.class === "right" && !(loudLoss && lost)) || BAD.has(verdict.class), lost);
-    }
+    else if (row.class !== verdict.class) add(row.class, verdict.class, row.class === "right" || BAD.has(verdict.class));
     else if (UNRECORDABLE.has(verdict.class)) add(row.class, verdict.class, true);
   }
   if (whole) {
     for (const [name, row] of table) {
-      if (!programs.has(name)) out.push({ name, from: row.class, to: "(no program)", detail: "", regression: true, lost: false });
+      if (!programs.has(name)) out.push({ name, from: row.class, to: "(no program)", detail: "", regression: true });
     }
   }
   return out;

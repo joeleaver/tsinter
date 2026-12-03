@@ -114,15 +114,6 @@ let nextConfigId = 0;
  * the snapshot. */
 export class Ts7Host {
   private readonly virtualFiles = new Map<string, string>();
-  /** Files an overlay changed, to report changed with the next snapshot
-   * this host takes (overlayProgram). */
-  private readonly pendingRestore: string[] = [];
-  /** A disposed overlay's snapshot, kept until a newer snapshot exists:
-   * tsgo reports a file changed by diffing against the newest snapshot,
-   * and against a disposed one it reports no change and serves the old
-   * text (probed on 7.0.2: the overlay's second round read the first
-   * round's text). */
-  private heldSnapshot: Snapshot | null = null;
   private readonly api: API;
   private closed = false;
 
@@ -177,53 +168,6 @@ export class Ts7Host {
     this.virtualFiles.set(tsgoPath(path), content);
   }
 
-  /** A second snapshot of `base`'s project in which each file of `texts`
-   * (absolute paths of files the project already holds) reads as the given
-   * text — the narrowing overlay (frontend/overlay). `base` keeps its own
-   * snapshot, unchanged: snapshots are immutable, and the client shares
-   * only the source files whose content is the same in both. The texts are
-   * served until the overlay is disposed; a file an earlier overlay changed
-   * and this one does not is reported changed too, so it reads as its real
-   * text again. */
-  overlayProgram(base: Ts7Program, texts: ReadonlyMap<string, string>): Ts7Program {
-    if (this.closed) throw new Error("Ts7Host is closed");
-    const paths = [...texts.keys()].map((p) => resolve(p));
-    for (const [p, text] of texts) this.addVirtualFile(resolve(p), text);
-    const changed = [...new Set([...this.pendingRestore, ...paths])].sort();
-    let snapshot: Snapshot;
-    try {
-      snapshot = this.api.updateSnapshot({ openProjects: [base.configPath], fileChanges: { changed } });
-    } catch (e) {
-      // No snapshot took the texts: stop serving them, and report them
-      // changed with the next one, as if they had been served.
-      for (const p of paths) this.virtualFiles.delete(tsgoPath(p));
-      this.pendingRestore.splice(0, this.pendingRestore.length, ...changed);
-      throw e;
-    }
-    this.pendingRestore.splice(0, this.pendingRestore.length, ...paths);
-    this.releaseHeld();
-    const project = snapshot.getProject(base.configPath);
-    if (!project) {
-      this.releaseOverlay(paths, snapshot);
-      throw new Error(`ts7 overlayProgram: project failed to open for ${base.configPath}`);
-    }
-    return new Ts7Program(project, snapshot, this, true, base.configPath, () => this.releaseOverlay(paths, snapshot));
-  }
-
-  /** Stops serving an overlay's texts (the next snapshot reads those files
-   * from the disk again: reported changed then, pendingRestore), and holds
-   * its snapshot until the next one is taken (heldSnapshot). */
-  private releaseOverlay(paths: readonly string[], snapshot: Snapshot): void {
-    for (const p of paths) this.virtualFiles.delete(tsgoPath(p));
-    this.releaseHeld();
-    this.heldSnapshot = snapshot;
-  }
-
-  private releaseHeld(): void {
-    this.heldSnapshot?.dispose();
-    this.heldSnapshot = null;
-  }
-
   /** tsgo's own tsconfig parser (extends chains resolved server-side) — the
    * 7-world replacement for ts.readConfigFile + ts.parseJsonConfigFileContent.
    * Returns raw option values (strings for enum-ish knobs) and the resolved
@@ -247,20 +191,13 @@ export class Ts7Host {
       configPath,
       JSON.stringify({ compilerOptions: serializeOptions(options), files: roots, include: [] }),
     );
-    const restore = [...this.pendingRestore];
-    const snapshot = this.api.updateSnapshot({
-      openProjects: [configPath],
-      ...(restore.length > 0 ? { fileChanges: { changed: restore } } : {}),
-    });
-    // Reported changed now; kept for the next snapshot had this one thrown.
-    this.pendingRestore.length = 0;
-    this.releaseHeld();
+    const snapshot = this.api.updateSnapshot({ openProjects: [configPath] });
     const project = snapshot.getProject(configPath);
     if (!project) {
       snapshot.dispose();
       throw new Error(`ts7 createProgram: project failed to open for ${first}`);
     }
-    return new Ts7Program(project, snapshot, this, !programOwnsHost, configPath);
+    return new Ts7Program(project, snapshot, this, !programOwnsHost);
   }
 
   getTimingInfo(): unknown {
@@ -287,13 +224,6 @@ export class Ts7Program {
     private readonly snapshot: Snapshot,
     private readonly host: Ts7Host,
     private readonly sharedHost: boolean,
-    /** The synthesized tsconfig the project was opened from. */
-    readonly configPath: string,
-    /** An overlay's (Ts7Host.overlayProgram): stop serving its texts, and
-     * hand the snapshot to the host to dispose. */
-    private readonly onDispose: (() => void) | null = null,
-    /** withChecker's: the snapshot is another program's to dispose. */
-    private readonly borrowed = false,
   ) {
     (project.program as unknown as { decoder: BomKeepingWtf8Decoder }).decoder = BOM_KEEPING_DECODER;
   }
@@ -357,28 +287,8 @@ export class Ts7Program {
     return this.project.program.isSourceFileFromExternalLibrary(file);
   }
 
-  /** This program, answering type questions with `checker` (the
-   * narrowing overlay's, frontend/overlay/checker.ts): the same project,
-   * files and snapshot, borrowed — disposing it does nothing; this program
-   * owns them. */
-  withChecker(checker: CheckerFacade): Ts7Program {
-    const p = new Ts7Program(this.project, this.snapshot, this.host, true, this.configPath, null, true);
-    p.sourceFilesCache = this.getSourceFiles();
-    p.checkerFacade = checker;
-    return p;
-  }
-
-  /** This program with each file of `texts` reading as the given text
-   * (Ts7Host.overlayProgram). Dispose it before this program. */
-  overlay(texts: ReadonlyMap<string, string>): Ts7Program {
-    return this.host.overlayProgram(this, texts);
-  }
-
   dispose(): void {
-    if (this.borrowed) return;
-    // An overlay's snapshot goes to its host to hold (Ts7Host.heldSnapshot).
-    if (this.onDispose !== null) this.onDispose();
-    else this.snapshot.dispose();
+    this.snapshot.dispose();
     if (!this.sharedHost) this.host.close();
   }
 }
