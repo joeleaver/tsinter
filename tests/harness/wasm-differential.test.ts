@@ -3730,6 +3730,8 @@ const TIER_FLOOR: string[] = [
   "2964-regex-any-subject.ts",
   "2965-class-unions.ts",
   "2966-class-rest.ts",
+  "2967-instanceof-dynamic-same-layout.ts",
+  "2968-instanceof-dynamic-subclasses.ts",
 ];
 
 interface RunResult {
