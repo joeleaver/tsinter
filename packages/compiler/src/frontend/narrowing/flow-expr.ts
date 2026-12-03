@@ -93,6 +93,7 @@ function exprInner(f: Flow, n: ts.Node): void {
       shortCircuit(f, c);
       for (const a of c.arguments) expr(f, a);
       f.effectOf(c);
+      f.compared([c]);
       if (c.expression.kind === K.SuperKeyword && f.fieldEffects !== null) for (const e of f.fieldEffects) f.apply(e);
       return;
     }
@@ -201,6 +202,17 @@ function objectLiteral(f: Flow, o: ts.ObjectLiteralExpression): void {
   }
 }
 
+/** The binary operators by which TypeScript narrows one operand by the
+ * other's type. */
+const NARROWING_COMPARISONS = new Set<ts.SyntaxKind>([
+  K.EqualsEqualsToken,
+  K.EqualsEqualsEqualsToken,
+  K.ExclamationEqualsToken,
+  K.ExclamationEqualsEqualsToken,
+  K.InstanceOfKeyword,
+  K.InKeyword,
+]);
+
 function binary(f: Flow, b: ts.BinaryExpression): void {
   const op = b.operatorToken.kind;
   if (op === K.AmpersandAmpersandToken || op === K.BarBarToken || op === K.QuestionQuestionToken) {
@@ -219,6 +231,7 @@ function binary(f: Flow, b: ts.BinaryExpression): void {
     expr(f, b.left);
     expr(f, b.right);
     f.effectOf(b);
+    if (NARROWING_COMPARISONS.has(op)) f.compared([b]);
     return;
   }
   const target = skipOuter(b.left);

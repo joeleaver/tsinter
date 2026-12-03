@@ -177,6 +177,26 @@ export class Flow {
     for (const d of this.descendants[i]!) this.state[d] = level;
   }
 
+  /** A comparison (`===`, `instanceof`, `in`, a switch's case) or a call
+   * (a type predicate) just evaluated: TypeScript narrows each reference in
+   * it by the other operands' types, so where one of those came from a
+   * narrowed read not proven fresh (`u.k === tag` after a call replaced
+   * tag), every reference read in it is AFTER_STALE at least. */
+  compared(parts: readonly ts.Node[]): void {
+    const state = this.state;
+    if (state === null || !parts.some((p) => this.carriesStale(p))) return;
+    for (const p of parts) {
+      ts.walkPreorder(p, (n) => {
+        if (isNested(n)) return "skip";
+        if (!ts.isIdentifier(n) && !ts.isPropertyAccessExpression(n) && !ts.isElementAccessExpression(n) && n.kind !== ts.SyntaxKind.ThisKeyword) return undefined;
+        const r = refOf(this.reads.cx, n);
+        const i = r === null ? undefined : this.keyIndex.get(r.key);
+        if (i !== undefined && state[i]! < AFTER_STALE) state[i] = AFTER_STALE;
+        return undefined;
+      });
+    }
+  }
+
   /** Does this code read, in this unit, a narrowed reference whose verdict
    * (the worst over the visits so far, this one included) is not proven? */
   private carriesStale(value: ts.Node): boolean {

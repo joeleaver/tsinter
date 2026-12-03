@@ -307,6 +307,8 @@ function switchStmt(f: Flow, s: ts.SwitchStatement, labels: string[]): void {
     if (ts.isCaseClause(c)) {
       f.state = testing;
       expr(f, c.expression);
+      // The switch's value is narrowed by the case's, and the case's by it.
+      f.compared([s.expression, c.expression]);
       testing = f.snapshot();
       entries.push(testing);
     } else entries.push(null);

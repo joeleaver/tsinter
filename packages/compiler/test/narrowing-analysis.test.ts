@@ -521,6 +521,22 @@ function k() { let c: A | null = null; if (g instanceof A) { w(); c = c ?? g; ch
     test("by a destructuring", () => {
       expect(verdicts(`${W}function f() { if (g instanceof A) { w(); const { c }: { c: A | null } = { c: g }; chk(c); } }`)).toEqual(["afterStale"]);
     });
+    test("by a destructuring default", () => {
+      expect(verdicts(`${W}function k() { if (g instanceof A) { w(); const { c = g }: { c?: A | null } = {}; chk(c); } }`)).toEqual(["afterStale"]);
+    });
+    test("by a comparison, a switch's case and a type predicate", () => {
+      expect(
+        verdicts(`
+type U = { k: "a"; v: number } | { k: "b"; s: string };
+let tag: "a" | "b" = "a";
+function w() { tag = "b"; }
+function isK<K extends U["k"]>(u: U, k: K): u is Extract<U, { k: K }> { return u.k === k; }
+function f(u: U) { if (tag === "a") { w(); if (u.k === tag) chk(u); } }
+function h(u: U) { if (tag === "a") { w(); switch (u.k) { case tag: chk(u); } } }
+function k(u: U) { if (tag === "a") { w(); if (isK(u, tag)) chk(u); } }
+function m(u: U) { if (tag === "a") { if (u.k === tag) { w(); chk(u); } } }`),
+      ).toEqual(["afterStale", "afterStale", "afterStale", "proven"]);
+    });
     test("a copy of a fresh read stays proven", () => {
       expect(verdicts(`${W}function f() { if (g instanceof A) { const c: A | null = g; w(); chk(c); } }`)).toEqual(["proven"]);
     });
