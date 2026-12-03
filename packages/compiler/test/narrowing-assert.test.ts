@@ -80,7 +80,9 @@ test("an ordinary program runs as without the mode, and the build counts its rea
   expect(plain.stdout).toBe("1 0 3 q\n");
   expect(checked.stdout).toBe(plain.stdout);
   expect(plain.stderr).toMatch(/\[SC1100 at .*ordinary\.ts:10\]\n$/);
-  expect(checked.stderr).toMatch(/^tsinter: unsupported: narrowing assert: a read the narrowing analysis called stale is not member \d+ of its union \(replaced, as the analysis warned\) \[SC9004 at .*ordinary\.ts:10\]\n$/);
+  // A stale read is N2's checked residual (narrowing-checked.ts): its stop
+  // names the reference and the type the code assumed.
+  expect(checked.stderr).toMatch(/^tsinter: unsupported: 'g' was narrowed to 'A', and a write the checker did not track \(such as one inside a called function\) replaced it with a value this use cannot read as 'A' \(SEMANTICS\.md S122\) \[SC9004 at .*ordinary\.ts:10\]\n$/);
 });
 
 // The option given as false builds what leaving it out builds. (That the
@@ -133,22 +135,26 @@ show({ k: "b", s: "q" });
   expect(out.stderr).toMatch(/^tsinter: unsupported: narrowing assert: a read the narrowing analysis proved fresh is not member \d+ of its union \(a write the analysis missed, or a narrowing that never held\) \[SC9003 at .*union\.ts:4\]\n$/);
 });
 
+// A stale read is N2's checked residual: `u.k`, a member every arm has,
+// reads the member of whichever arm `u` now holds, as Node does; `u.v`
+// needs the narrowed arm, and stops by name at its line.
 test("a stale read is checked as stale: SC9004", async () => {
   const src = `
 type U = { k: "a"; v: number } | { k: "b"; s: string };
 let u: U = { k: "a", v: 1 };
 function w(): void { u = { k: "b", s: "q" }; }
-if (u.k === "a") { w(); console.log(u.k); }
+if (u.k === "a") { w(); console.log(u.k); console.log(u.v); }
 `;
   const r = await build("stale", src, true);
   if (!r.ok) throw new Error(`refused: ${r.diagnostics[0]?.message}`);
-  // The read in the test (narrowed by the assignment) is proven; the one
-  // after w() is stale, and holds the other member.
-  expect(r.narrowingAssert).toMatchObject({ checked: 1, stale: 1 });
+  // The read in the test (narrowed by the assignment) is proven; the first
+  // after w() is stale, the next after a stale one, and `u` holds the other
+  // member.
+  expect(r.narrowingAssert).toMatchObject({ checked: 1, stale: 1, afterStale: 1 });
   const out = await run(r.binaryPath);
   expect(out.trapped).toBe(true);
-  expect(out.stdout).toBe("");
-  expect(out.stderr).toMatch(/^tsinter: unsupported: narrowing assert: a read the narrowing analysis called stale is not member \d+ of its union \(replaced, as the analysis warned\) \[SC9004 at .*stale\.ts:5\]\n$/);
+  expect(out.stdout).toBe("b\n");
+  expect(out.stderr).toMatch(/^tsinter: unsupported: 'u' was narrowed to '\{ k: "a"; v: number; \}', and a write the checker did not track \(such as one inside a called function\) replaced it with a value this use cannot read as .* \[SC9004 at .*stale\.ts:5\]\n$/);
 });
 
 test("the legacy lanes refuse the mode by name", async () => {

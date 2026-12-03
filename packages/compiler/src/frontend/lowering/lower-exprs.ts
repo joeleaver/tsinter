@@ -28,6 +28,7 @@ import { armCast, armRetCast } from "./dyn-arm-rooted.js";
 import { noteDynArmExit } from "./dyn-arm-exits.js";
 import { checksNarrowing } from "../../ir/class-unions.js";
 import { classUnionInstanceOf, classUnionMember, classUnionReceiver, decidedKeeping, lowerClassReceiver } from "./lower-class-unions.js";
+import { checkedBridge } from "./narrowing-checked.js";
 import { islandHoleStep, islandLitElems, lowerDynArrLit } from "./dyn-array-make.js";
 import { armBag, bagPart } from "./dyn-arm-bag.js";
 import { IndexMergeContributor, lowerIndexMergeHelper, lowerNpmStaticSafeIndexRead, strCharsCall, tupleAsArray } from "./lower-containers.js";
@@ -3606,6 +3607,9 @@ function parenIsWriteReceiver(paren: ts.Expression): boolean {
    * unrepresentable without a re-tag), or to nothing (`never` in an
    * exhaustive default) leaves the expression union-typed. */
   export function maybeNarrow(L: Lowerer, expr: IrExpr, node: ts.Node): IrExpr {
+    // A checked read every arm of which answers its member (unit N2,
+    // narrowing-checked.ts perArmMember): the union, as declared.
+    if (L.narrowingAssert?.isRaw(node) === true) return expr;
     // A dyn read tsc narrowed to a SCALAR (a typeof test proved the kind):
     // bridge with a VALIDATED extraction — dynCheck, the checked-cast
     // machinery — rather than a trusted one. After the guard the check
@@ -3721,9 +3725,13 @@ function parenIsWriteReceiver(paren: ts.Expression): boolean {
   }
 
 /** Narrowing assert mode (narrowing-assert.ts): the bridge, marked for a
- * run-time check when the analysis proves its read fresh; off, as built. */
+ * run-time check when the analysis proves its read fresh, and the checked
+ * residual (unit N2, narrowing-checked.ts) where it does not; off, as
+ * built. */
 function checkFresh(L: Lowerer, node: ts.Node, e: Extract<IrExpr, { kind: "downcast" | "unionNarrow" }>): IrExpr {
-  return L.narrowingAssert === null ? e : L.narrowingAssert.mark(node, e);
+  const na = L.narrowingAssert;
+  if (na === null) return e;
+  return na.isChecked(node) ? checkedBridge(L, na, node, e) : na.mark(node, e);
 }
 
 /** `v === undefined` / `v !== null` — the narrowing tests for unit-armed
@@ -4989,10 +4997,13 @@ export function pureReemittable(e: IrExpr): boolean {
     // that could stand for a stale narrowing never reaches a fold. Every
     // other narrowing (an ordinary union's) stays the pure read it is on
     // main, so ordinary code beside a class union lowers as main lowers it.
-    // Narrowing assert mode's mark (narrowingAssert) changes nothing here: the
-    // mode lowers as main lowers, and only adds the check to each read it
-    // emits (a fold that drops a read drops its check: NarrowingAssertStats).
+    // Narrowing assert mode's mark on a proven read (narrowingAssert)
+    // changes nothing here: the mode lowers as main lowers, and only adds
+    // the check to each read it emits (a fold that drops a read drops its
+    // check: NarrowingAssertStats). The checked residual (`checked`, unit N2)
+    // is a check like a class union's: no fold drops it.
     if (e.kind === "unionNarrow" || e.kind === "downcast") {
+      if (e.checked !== undefined) return false;
       return !(checkedNarrowings !== null && checksNarrowing(e, checkedNarrowings)) && pureReemittable(e.value);
     }
     return false;
