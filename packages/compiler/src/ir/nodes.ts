@@ -5582,8 +5582,11 @@ export type IrExpr =
   | { kind: "dynInvoke"; recv: IrExpr; method: string; calleeName: string; args: IrExpr[]; type: IrType; loc: SrcLoc }
   /** A dyn ARRAY built element-by-element (JS mixed-element literals —
    * `['pwd', []]` — and evolving `[]` declarations): each element is
-   * already a dyn value; the result owns them. Never throws. */
-  | { kind: "dynArrLit"; elems: IrExpr[]; type: IrType; loc: SrcLoc }
+   * already a dyn value; the result owns them. Never throws. `holes`
+   * (GH #214 H3, undefSlots modules only): the ascending positions of the
+   * result that are HOLES (the literal's elisions, `[1, , 3]`); `elems`
+   * fill the other positions in order, so the length is their sum. */
+  | { kind: "dynArrLit"; elems: IrExpr[]; holes?: readonly number[]; type: IrType; loc: SrcLoc }
   /** A dyn OBJECT built member-by-member. With no `fields` it is the empty
    * object (the JS stand-in for opaque container values — `new WeakMap()`
    * in harness code: the value exists for identity; every reached METHOD
@@ -5965,6 +5968,10 @@ export type IrExpr =
        * runs with `this` bound to that read's receiver, which evaluates
        * once (the validator checks the shape). */
       recvThis?: true;
+      /** arrLit only (GH #214 H3, undefSlots modules only): the ascending
+       * positions of the result that are HOLES (elisions); `args` fill
+       * the other positions in order — dynArrLit's `holes`. */
+      holes?: readonly number[];
       args: IrExpr[];
       type: IrType;
       loc: SrcLoc;

@@ -52,6 +52,7 @@
  * case — the diff for one increment stays local, and the grouped arms
  * shrink to exactly the work that remains. */
 import { A_C, A_E, A_W, HAS_CONF, HAS_ENUM, HAS_GET, HAS_VALUE, HAS_WRITABLE } from "./objmodel.js";
+import { toNumberThrowingKinds } from "./to-number-throws.js";
 import {
   type IrExpr,
   type IrFunction,
@@ -188,6 +189,7 @@ import {
   type DynHandleDeps,
 } from "./dyn.js";
 import { dynArrX, dynElemHooks, emitVecRead } from "./dyn-array.js";
+import { emitDynArrLit } from "./dyn-arr-lit.js";
 import { InspectBuilder } from "./inspect.js";
 import { armIcStats, clearIcStats, countArgVec, emitIcStatsReport, icStatsOn } from "./ic-stats.js";
 import { CallIc, callCacheableName, DIRECT_MAX } from "./ic-call.js";
@@ -13133,8 +13135,8 @@ class Assembler {
    * an own toString that is not callable or answers an object is Node's
    * "Cannot convert object to primitive value". With no own toString the
    * inherited conversion decides (jsToNumber: "[object Object]" is NaN, a
-   * null-prototype object meets toStr's named refusal); every other kind is
-   * jsToNumber. */
+   * null-prototype object meets toStr's named refusal); a Symbol or BigInt
+   * is to-number-throws.ts's TypeError; every other kind is jsToNumber. */
   private dynToNumberFn(): number {
     if (this.dynToNumberIdx !== null) return this.dynToNumberIdx;
     const dyn = this.dyn;
@@ -13147,14 +13149,13 @@ class Assembler {
     const M = 2;
     const R = 3;
     const vec = this.dynVecInfo();
-    if (this.bigModule) {
-      // ToNumber(bigint) is V8's TypeError
+    for (const [kind, message] of toNumberThrowingKinds(this.bigModule)) {
       c.localGet(D);
       c.structGet(dynT, DYN_KIND);
-      c.i32Const(DK.BIGINT);
+      c.i32Const(kind);
       c.i32Eq();
       c.ifVoid();
-      this.emitSetCellError(c, "%TypeError", "TypeError", (x) => this.pushStrLitInto(x, "Cannot convert a BigInt value to a number"), null);
+      this.emitSetCellError(c, "%TypeError", "TypeError", (x) => this.pushStrLitInto(x, message), null);
       c.f64Const(NaN);
       c.return_();
       c.end();
@@ -33001,15 +33002,7 @@ class Assembler {
        * conversion, only construction. Neither throws. */
       case "dynArrLit": {
         const a = this.acquireScratch(this.dyn.arrRef());
-        code.f64Const(0);
-        code.call(this.vecs.newLen(this.dynVecInfo()));
-        code.localSet(a);
-        for (const el of e.elems) {
-          code.localGet(a);
-          this.walkExpr(el);
-          code.call(this.dyn.arrPush());
-        }
-        this.dyn.boxArr(code, (c) => c.localGet(a));
+        emitDynArrLit(this.dyn, code, this.vecs.newLen(this.dynVecInfo()), a, e.elems, e.holes, (el) => this.walkExpr(el));
         this.releaseScratch(this.dyn.arrRef(), a);
         return;
       }
@@ -35657,15 +35650,7 @@ class Assembler {
           case "arrLit": {
             // Args are the elements, already jsvals. Never throws.
             const a = this.acquireScratch(this.dyn.arrRef());
-            code.f64Const(0);
-            code.call(this.vecs.newLen(this.dynVecInfo()));
-            code.localSet(a);
-            for (const el of e.args) {
-              code.localGet(a);
-              this.walkExpr(el);
-              code.call(this.dyn.arrPush());
-            }
-            this.dyn.boxArr(code, (c) => c.localGet(a));
+            emitDynArrLit(this.dyn, code, this.vecs.newLen(this.dynVecInfo()), a, e.args, e.holes, (el) => this.walkExpr(el));
             this.releaseScratch(this.dyn.arrRef(), a);
             return;
           }
