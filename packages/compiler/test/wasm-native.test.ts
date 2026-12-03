@@ -12,8 +12,8 @@
  *    released: the runner's WN_FD_AUDIT line after children, pipes,
  *    sockets, watches and signal subscriptions came and went.
  * Each program runs in its own temporary directory, the oracle first. */
-import { execFile, execFileSync } from "node:child_process";
-import { chmodSync, globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { chmodSync, closeSync, globSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -223,6 +223,59 @@ server.listen(0, "127.0.0.1", () => {
       }
     });
   }
+
+  // GH #325: a parent may hand the program descriptors it did not mark close-on-exec (GitHub's
+  // Actions runner does, and Node passes any above the first gap past fd 15 on to its children),
+  // so the audit counts only what the process opened after it started — and still counts that,
+  // even on a number an inherited descriptor had held.
+  test("WN_FD_AUDIT counts what the process opened, never a descriptor it inherited: an inherited fd 3 is not a leak; a file the program keeps open is, also when it reuses fd 3's number", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "tsinter-wasm-native-audit-"));
+    try {
+      const file = join(dir, "main.ts");
+      writeFileSync(
+        file,
+        `import * as fs from "node:fs";
+const how = process.argv[2];
+if (how === "reuse") fs.closeSync(3);
+if (how !== "none") fs.openSync("kept.txt", "w");
+console.log(how);
+`,
+      );
+      const res = await compile(file, { outPath: join(dir, "out", "program"), outDir: join(dir, "out"), backend: "wasm-native" });
+      if (!res.ok) throw new Error(res.diagnostics.map((d) => d.message).join("\n"));
+      writeFileSync(join(dir, "inherited.txt"), "");
+      const kept = join(realpathSync(dir), "kept.txt");
+      const runWith = async (how: string): Promise<Out> => {
+        const extra = openSync(join(dir, "inherited.txt"), "r");
+        try {
+          const child = spawn(res.binaryPath, [how], { cwd: dir, env: { ...process.env, WN_FD_AUDIT: "1" }, stdio: ["ignore", "pipe", "pipe", extra] });
+          let stdout = "";
+          let stderr = "";
+          child.stdout!.on("data", (d: Buffer) => (stdout += d.toString()));
+          child.stderr!.on("data", (d: Buffer) => (stderr += d.toString()));
+          const [code, signal] = await new Promise<[number | null, string | null]>((r) => child.on("close", (c, s) => r([c, s])));
+          return { stdout, stderr, code, signal };
+        } finally {
+          closeSync(extra);
+        }
+      };
+      const none = await runWith("none");
+      expect(none).toEqual({ stdout: "none\n", stderr: "wn-audit: fds 0 live 0 queued 0\n", code: 0, signal: null });
+      const keep = await runWith("keep");
+      expect([keep.stdout, keep.code]).toEqual(["keep\n", 0]);
+      const lines = keep.stderr.split("\n");
+      expect(lines).toHaveLength(3);
+      expect(lines[0]).toBe("wn-audit: fds 1 live 0 queued 0");
+      expect(lines[1]).toMatch(/^wn-audit: fd \d+ -> /);
+      expect(lines[1]!.slice(lines[1]!.indexOf(" -> ") + 4)).toBe(kept);
+      expect(lines[2]).toBe("");
+      const reuse = await runWith("reuse");
+      expect([reuse.stdout, reuse.code]).toEqual(["reuse\n", 0]);
+      expect(reuse.stderr).toBe(`wn-audit: fds 1 live 0 queued 0\nwn-audit: fd 3 -> ${kept}\n`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 
   test("board #323: a cached executable that is not whole (empty, not executable, or not what was recorded) is rebuilt, never reused", async () => {
     const dir = mkdtempSync(join(tmpdir(), "tsinter-wasm-native-cache-"));
