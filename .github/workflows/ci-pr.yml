@@ -6,9 +6,10 @@
 # (ci-landing.yml); macOS and Windows run per release (ci-release.yml).
 name: PR checks
 
+# Every PR, whatever its base: into develop (the normal path), into main (the
+# hotfix path), or into another PR's branch.
 on:
   pull_request:
-    branches: [develop, main]
 
 permissions:
   contents: read
@@ -92,7 +93,8 @@ jobs:
   # A real host-clang/glibc build, not the zig cross-target lane: catches
   # Linux feature-test macro omissions at compile time and separate-libm
   # omissions/order errors at link time. Uses the runner's own clang on
-  # purpose (not the pinned clang 21 of the other jobs).
+  # purpose (not the pinned clang 21 of the other jobs). ci-landing.yml runs
+  # the same job on every landing.
   linux_host_clang:
     name: test (linux host clang/glibc)
     runs-on: ubuntu-24.04

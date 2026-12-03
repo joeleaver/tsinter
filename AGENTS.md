@@ -61,11 +61,12 @@ our file.)
 Work lands on `develop`; `main` only ever receives tested commits from it.
 
 - **`develop` is the default branch.** PRs target it, and new branches and
-  worktrees start from it. Nothing is pushed straight to `develop` or `main`;
-  every change goes through a reviewed PR. (The one direct push is the revert
-  below.)
+  worktrees start from it. No change is pushed straight to `develop` or
+  `main`; every change goes through a reviewed PR. (The direct pushes are
+  promotion and the watcher's revert, below.)
 - **A PR merges into `develop`** once it is reviewed and its `PR tier` check is
-  green. The author's CI job ends there.
+  green (`develop` requires that check for PR merges). The author's CI job
+  ends there.
 - **Every push to `develop` runs the landing tier**, the full Linux suite. A
   newer push cancels a running one, so while merges come in quickly each run
   covers several.
@@ -105,7 +106,7 @@ nobody waits on them.
 | Tier | Runs on | Workflow → check | Checks |
 |---|---|---|---|
 | **PR** | every PR (into `develop` or `main`) | `ci-pr.yml` → `PR tier` | `pnpm lint`; `pnpm typecheck` (tsc `--noEmit`, compiler and CLI); the CI shard-list guard (`tests/harness/ci-shard-list.test.ts`); the wasm census (`wasm-differential.test.ts` with `SCRIPTC_WASM_REFUSALS=1`, split by case over 3 jobs); every test file the PR adds or modifies, whole; the Linux host-clang static-build regression (`cc-driver.test.ts`, the runner's own clang) |
-| **Landing** | every push to `develop`; every PR into `main`; on demand | `ci-landing.yml` → `Landing tier` (required on `main`) | the full suite, `SCRIPTC_NO_CACHE=1 vitest run`, on Linux x64 with the toolchain of `scripts/cloud-setup.sh` (Node 24.18.1, clang 21.1.8, wasmtime 47), 3 shards |
+| **Landing** | every push to `develop`; every PR into `main`; on demand | `ci-landing.yml` → `Landing tier` (required on `main`) | the full suite, `SCRIPTC_NO_CACHE=1 vitest run`, on Linux x64 with the toolchain of `scripts/cloud-setup.sh` (Node 24.18.1, clang 21.1.8, wasmtime 47), 3 shards; the host-clang regression again |
 | **Release** | every push to `main` (promotion); nightly on `develop`; on demand; PRs that edit `ci-release.yml` | `ci-release.yml` → `Release tier`; `release.yml` publishes only a `main` commit this passed on | the full suite on macOS arm64, plain and ASan (`SCRIPTC_SAN=1`), 3 shards each; the Windows CLI smoke (path regressions, the Sandbox path row, `tsinter run` through zig) |
 
 "Tests of what changed" in the PR tier means the PR's own test files plus the
@@ -117,6 +118,11 @@ on nico.
 If a tier goes red on your PR, first compare the failing tests with the last
 run of the same tier on `develop`: a failure that is already red there is not
 yours (it should already be reverted or tracked in an issue).
+
+The Linux tiers run Node 24.18.1 and pnpm 10 from `scripts/cloud-setup.sh`,
+the same as nico. The macOS and Windows lanes and the host-clang job run the
+`.node-version` Node (24.15.0) with pnpm 11, so a byte-exact Node answer that
+changed between those versions can differ between tiers.
 
 The sharded tiers run the suite in two steps per shard: file-sharded (vitest
 `--shard`) for most files, and case-sharded (`SCRIPTC_TEST_SHARD`,

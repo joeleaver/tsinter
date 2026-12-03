@@ -31,7 +31,7 @@ function caseShardedFiles(): string[] {
     for (const file of globSync(glob, { cwd: root })) {
       if (file === "tests/harness/shard.test.ts") continue;
       const text = readFileSync(join(root, file), "utf8");
-      if (/from\s+["'][^"']*\/shard\.js["']/.test(text)) files.add(file);
+      if (/from\s+["'][^"']*\/shard(\.[jt]s)?["']/.test(text)) files.add(file);
     }
   }
   return [...files].sort();

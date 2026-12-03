@@ -95,6 +95,9 @@ jobs:
     if: needs.check-release.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Under workflow_run the job's ref is the default branch (develop), so
+    # the Release environment's deployment-branch policy, if it has one,
+    # must allow develop (upstream's setting; this fork never gets here).
     environment: Release
     permissions:
       contents: read

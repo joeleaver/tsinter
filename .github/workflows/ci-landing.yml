@@ -72,11 +72,36 @@ jobs:
           read -ra files <<< "$CASE_SHARDED"
           pnpm exec vitest run "${files[@]}"
 
+  # The PR tier's host-clang regression again, on the landed commit: two PRs
+  # that each pass it can still break it together. (The suite above builds
+  # with the pinned clang 21; this one uses the runner's own clang/glibc.)
+  linux_host_clang:
+    name: test (linux host clang/glibc)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Host clang static-build regression
+        run: >-
+          pnpm test packages/compiler/test/cc-driver.test.ts
+          --testNamePattern "host-native clang static build"
+
   landing:
     name: Landing tier
-    needs: [suite]
+    needs: [suite, linux_host_clang]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Full Linux suite green
-        run: test "${{ needs.suite.result }}" = success
+      - name: Full Linux suite and host clang green
+        run: |
+          test "${{ needs.suite.result }}" = success
+          test "${{ needs.linux_host_clang.result }}" = success

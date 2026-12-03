@@ -21,9 +21,12 @@ on:
 permissions:
   contents: read
 
-# Never cancelled: each promotion's verdict is the one release.yml reads.
+# One group per commit: every promotion gets its own verdict, the one
+# release.yml reads. (A shared group would let a newer promotion replace an
+# older one's pending run.) Only a second run on the same commit and event
+# waits for the first.
 concurrency:
-  group: release-checks-${{ github.event_name }}-${{ github.ref }}
+  group: release-checks-${{ github.event_name }}-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 env:
