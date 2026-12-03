@@ -20,7 +20,14 @@
  * first gap above fd 15), and those are the environment's, not a leak of
  * ours. A baseline entry is the descriptor's number AND the file it names
  * (st_dev, st_ino): a descriptor the program closed whose number the host
- * then reused for something else of its own still counts. */
+ * then reused for something else of its own still counts. (What it cannot
+ * tell apart is the host reopening the very same file on that very number,
+ * an inherited /dev/null on 3 closed and the host's own /dev/null leaked
+ * on 3; pipes and sockets are new inodes, so they never collide.)
+ *
+ * The variable is read once, at the start: the program's own environment
+ * changes do not turn the audit on or off. The per-descriptor lines stop
+ * at 1 KiB; the count is always whole. */
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <stdio.h>
