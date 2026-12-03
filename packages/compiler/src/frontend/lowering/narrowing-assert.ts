@@ -12,8 +12,10 @@
  *
  * The reads the analysis does not prove fresh are also the checked
  * residual of unit N2 (narrowing-checked.ts): their uses ask only for what
- * they need, and their stop names the reference. Until N3 this mode is the
- * only way a build reaches it. */
+ * they need, and their stop names the reference. The narrowing overlay
+ * (unit N3, CompileOptions.narrowingOverlay) reaches it too, through an
+ * instance that does not mark: there a proven read is not checked, and a
+ * checked residual's stop is SC1100 (S122), not SC9004. */
 import type * as ts from "../ts7/adapter.js";
 import type { IrExpr, NarrowingAssertMark } from "../../ir/nodes.js";
 import type { NarrowingFacts, Verdict } from "../narrowing/index.js";
@@ -51,11 +53,24 @@ export class NarrowingAssert implements CheckedReads {
   private readonly validated = new Set<ts.Node>();
   private readonly raw = new Set<ts.Node>();
 
-  constructor(private readonly facts: NarrowingFacts) {}
+  constructor(
+    private readonly facts: NarrowingFacts,
+    /** Mark each bridge with its verdict (assert mode); off, the bridge is
+     * left as built and only the checked residual is checked. */
+    private readonly marks = true,
+  ) {}
 
-  /** A read the analysis did not prove fresh: N2's checked residual. */
+  /** Assert mode's instance: its bridges carry the verdict. */
+  get marksBridges(): boolean {
+    return this.marks;
+  }
+
+  /** A read the analysis did not prove fresh: N2's checked residual. With
+   * the overlay alone (no marks), only a reference read TypeScript narrows
+   * is one: a bridge of anything else (`a.value as number`) is main's. */
   isChecked(node: ts.Node): boolean {
-    return this.facts.verdictOf(node) !== "proven";
+    if (this.facts.verdictOf(node) === "proven") return false;
+    return this.marks || this.facts.isNarrowedRead(node);
   }
 
   /** `f()`, lowering the read at `node` without its narrowing (maybeNarrow
@@ -74,10 +89,11 @@ export class NarrowingAssert implements CheckedReads {
   }
 
   /** The bridge `e` over the read at `node`, marked with the analysis'
-   * verdict on the read. */
+   * verdict on the read (unmarked when this instance does not mark). */
   mark(node: ts.Node, e: Narrowing): Narrowing {
     const v = this.facts.verdictOf(node);
     this.verdicts.set(node, v);
+    if (!this.marks) return e;
     const narrowingAssert: NarrowingAssertMark = v === "proven" ? "fresh" : "stale";
     return { ...e, narrowingAssert };
   }

@@ -3946,12 +3946,7 @@ function lowerCallInner(L: Lowerer, expr: ts.CallExpression): IrExpr {
           if (spreadServed) return spreadServed;
         }
         const args = expr.arguments.map((a) => L.lowerExprExpecting(a, DYN));
-        const calleeName = elemSpelling !== undefined ? elemSpelling
-          : ts.isPropertyAccessExpression(expr.expression) || ts.isElementAccessExpression(expr.expression)
-            ? expr.expression.getText()
-            : ts.isIdentifier(expr.expression)
-              ? expr.expression.text
-              : "value";
+        const calleeName = elemSpelling ?? v8CallSpelling(expr.expression) ?? "value";
         return { kind: "dynCall", callee, calleeName, args, ...(recvThis ? { recvThis: true as const } : {}), type: DYN, loc };
       }
       // `fn(...args)` — a TRAILING spread into an island call: the
@@ -3982,12 +3977,8 @@ function lowerCallInner(L: Lowerer, expr: ts.CallExpression): IrExpr {
       }
       const args = expr.arguments.map((a) => L.jsvalIn(L.lowerExpr(a), a));
       // The callee as V8 spells it in "<x> is not a function" (dynCall's
-      // calleeName rule): a member read's source text, an identifier's name.
-      const callee0 = ts.isParenthesizedExpression(expr.expression) ? null : expr.expression;
-      const spelling = callee0 === null ? undefined
-        : elemSpelling !== undefined ? elemSpelling
-        : ts.isPropertyAccessExpression(callee0) || ts.isElementAccessExpression(callee0) ? callee0.getText()
-        : ts.isIdentifier(callee0) ? callee0.text : undefined;
+      // calleeName rule, v8CallSpelling).
+      const spelling = elemSpelling ?? v8CallSpelling(expr.expression);
       const result: IrExpr = {
         kind: "jsOp", op: "callFn", ...(spelling !== undefined ? { spelling } : {}),
         ...(recvThis ? { recvThis: true as const } : {}),
@@ -4862,12 +4853,7 @@ function lowerCallInner(L: Lowerer, expr: ts.CallExpression): IrExpr {
       const args = expr.arguments.map((a) => L.lowerExprExpecting(a, DYN));
       // GH #133: an element callee binds `this` to its receiver.
       const { recvThis, elemSpelling } = elementCallOf(expr, callee);
-      const calleeName = elemSpelling !== undefined ? elemSpelling
-        : ts.isPropertyAccessExpression(expr.expression) || ts.isElementAccessExpression(expr.expression)
-          ? expr.expression.getText()
-          : ts.isIdentifier(expr.expression)
-            ? expr.expression.text
-            : "value";
+      const calleeName = elemSpelling ?? v8CallSpelling(expr.expression) ?? "value";
       return { kind: "dynCall", callee, calleeName, args, ...(recvThis ? { recvThis: true as const } : {}), type: DYN, loc };
     }
     if (callee.type.kind !== "func") {
@@ -4922,7 +4908,7 @@ function lowerCallInner(L: Lowerer, expr: ts.CallExpression): IrExpr {
       canBoxFuncIntoDyn(callee.type, (id) => L.shapes.get(id), (id) => L.unions.get(id))
     ) {
       const args = expr.arguments.map((a) => L.lowerExprExpecting(a, DYN));
-      const calleeName = ts.isIdentifier(expr.expression) ? expr.expression.text : "value";
+      const calleeName = v8CallSpelling(expr.expression) ?? "value";
       const boxed: IrExpr = { kind: "dynFrom", value: callee, type: DYN, loc };
       return { kind: "dynCall", callee: boxed, calleeName, args, type: DYN, loc };
     }
@@ -5007,12 +4993,7 @@ function lowerCallInner(L: Lowerer, expr: ts.CallExpression): IrExpr {
     if (!isJsSourceFile(expr.getSourceFile())) return null;
     if (!expr.arguments.some((a) => ts.isSpreadElement(a))) return null;
     if (callee.type.kind !== "dyn" && callee.type.kind !== "func" && callee.type.kind !== "jsval") return null;
-    const calleeName =
-      ts.isPropertyAccessExpression(expr.expression) || ts.isElementAccessExpression(expr.expression)
-        ? expr.expression.getText()
-        : ts.isIdentifier(expr.expression)
-          ? expr.expression.text
-          : "value";
+    const calleeName = v8CallSpelling(expr.expression) ?? "value";
     // Lower every argument ONCE, in source order (the IR nests them in
     // exactly this order, so runtime evaluation order is JS's).
     const parts = expr.arguments.map((a) =>
@@ -6362,7 +6343,8 @@ const inliningPredicates = new Set<ts.Symbol>();
         islandStrings(),
         ...values.map((a) => L.jsvalIn(L.lowerExpr(a), a)),
       ];
-      return { kind: "jsOp", op: "callFn", args: [callee, ...args], type: JSVAL, loc };
+      const spelling = v8CallSpelling(expr.tag);
+      return { kind: "jsOp", op: "callFn", ...(spelling !== undefined ? { spelling } : {}), args: [callee, ...args], type: JSVAL, loc };
     }
 
     // Direct call of a top-level declared function — the plain-call fast
@@ -6430,11 +6412,7 @@ const inliningPredicates = new Set<ts.Symbol>();
         L.coerceInto(expr.template, strings, DYN),
         ...values.map((a) => L.lowerExprExpecting(a, DYN)),
       ];
-      const calleeName = ts.isPropertyAccessExpression(expr.tag) || ts.isElementAccessExpression(expr.tag)
-        ? expr.tag.getText()
-        : ts.isIdentifier(expr.tag)
-          ? expr.tag.text
-          : "value";
+      const calleeName = v8CallSpelling(expr.tag) ?? "value";
       return { kind: "dynCall", callee, calleeName, args, type: DYN, loc };
     }
     L.unsupported(
@@ -10909,6 +10887,23 @@ function elementCallOf(expr: ts.CallExpression, callee: IrExpr): { recvThis: boo
 
   const elemSpelling = elemRead ? v8CalleeSpelling(expr.expression as ts.ElementAccessExpression) : undefined;
   return { recvThis, elemSpelling };
+}
+
+/** The callee as V8 spells it in "<x> is not a function" and "<x> is not
+ * a constructor", for the dynamic call sites: parentheses and the wrappers
+ * Node's type stripping erases (`as`, `satisfies`, `!`, `<T>`) are not
+ * part of it, so `(x as any)()` is `x`, as on Node. An identifier is its
+ * name, a member read its source text, an element read as V8's
+ * CallPrinter prints it (v8CalleeSpelling; an optional one its source
+ * text); any other shape has none
+ * (undefined). */
+export function v8CallSpelling(e: ts.Expression): string | undefined {
+  let n = e;
+  while (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isSatisfiesExpression(n) || ts.isNonNullExpression(n) || ts.isTypeAssertion(n)) n = n.expression;
+  if (ts.isIdentifier(n)) return n.text;
+  if (ts.isPropertyAccessExpression(n)) return n.getText();
+  if (ts.isElementAccessExpression(n)) return n.questionDotToken ? n.getText() : v8CalleeSpelling(n);
+  return undefined;
 }
 
 /** GH #133: an element callee as V8's CallPrinter spells it in

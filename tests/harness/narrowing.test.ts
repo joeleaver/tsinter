@@ -3,7 +3,7 @@
  * the runner reports every kind of failure. The whole sweep runs on demand: `pnpm narrowing check`. */
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { classifyRefusal, uncaughtOfNode } from "../narrowing/classify.js";
+import { classifyRefusal, classifyRun, uncaughtOfNode } from "../narrowing/classify.js";
 import type { Program } from "../narrowing/cross.js";
 import { judgeAll } from "../narrowing/pool.js";
 import { SLOT_USES, SLOTS_WITHOUT_USES } from "../narrowing/slots.js";
@@ -170,6 +170,14 @@ describe("narrowing: Node's report of an uncaught error", () => {
   ])("%s", (_, stderr, before, error) => {
     expect(uncaughtOfNode(stderr)).toEqual({ before, error });
   });
+  test("ours: `Uncaught`, or a rejected top-level await's unhandled rejection (S010), of the same error", () => {
+    const node = { stdout: "w\n", stderr: "/p/a.ts:2\nx.n;\n ^\n\nTypeError: m\n    at f (/p/a.ts:2:2)" + end, status: 1, signal: null, timedOut: false };
+    const ours = (stderr: string) => classifyRun(node, { stdout: "w\n", stderr, status: 1, signal: null, timedOut: false }).class;
+    expect(ours("Uncaught TypeError: m\nRuntimeError: unreachable\n")).toBe("right");
+    expect(ours("Unhandled promise rejection: TypeError: m\nRuntimeError: unreachable\n")).toBe("right");
+    expect(ours("Unhandled promise rejection: TypeError: other\nRuntimeError: unreachable\n")).toBe("trap");
+    expect(ours("RuntimeError: unreachable\n")).toBe("trap");
+  });
 
   test("a process that exits by itself is none", () => {
     expect(uncaughtOfNode("SyntaxError: x\n")).toBeNull();
@@ -193,6 +201,14 @@ describe("narrowing: the comparison can fail", () => {
     for (const cls of ["wrong", "stop", "refused", "crash", "timeout"] as const) {
       expect(diff(row("right"), cls)).toEqual([["right", cls, true]]);
     }
+  });
+  test("under the overlay's measure (loudLoss), right becoming a named stop or refusal is lost, not a regression", () => {
+    const loud = (cls: "wrong" | "stop" | "refused" | "crash" | "timeout") =>
+      compare(row("right"), programs, new Map([["p", { class: cls, detail: "" }]]), true, true).map((d) => [d.to, d.regression, d.lost]);
+    expect(loud("stop")).toEqual([["stop", false, true]]);
+    expect(loud("refused")).toEqual([["refused", false, true]]);
+    for (const cls of ["wrong", "crash", "timeout"] as const) expect(loud(cls)).toEqual([[cls, true, false]]);
+    expect(diff(row("right"), "stop")).toEqual([["right", "stop", true]]);
   });
   test("anything becoming wrong is a regression; an improvement is a difference", () => {
     expect(diff(row("stop"), "wrong")).toEqual([["stop", "wrong", true]]);

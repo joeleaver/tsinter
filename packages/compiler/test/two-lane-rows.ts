@@ -32,6 +32,10 @@ export interface Row {
   refuses?: RegExp;
   /** Built in narrowing assert mode (CompileOptions.narrowingAssert). */
   narrowingAssert?: true;
+  /** Built with the narrowing overlay (CompileOptions.narrowingOverlay). */
+  narrowingOverlay?: true;
+  /** With narrowingOverlay: what the build's overlay stats must include. */
+  overlay?: { widened?: number; putBack?: number };
 }
 
 function write(row: Row, backend: string): string {
@@ -62,7 +66,14 @@ async function nativeRun(path: string): Promise<Out> {
 export async function check(row: Row, backend: "wasm" | "wasm-native"): Promise<void> {
   const entry = write(row, backend);
   const dir = join(entry, "..");
-  const res = await compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend, narrowingAssert: row.narrowingAssert });
+  const res = await compile(entry, {
+    outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"),
+    outDir: dir,
+    backend,
+    narrowingAssert: row.narrowingAssert,
+    narrowingOverlay: row.narrowingOverlay,
+  });
+  if (row.overlay !== undefined) expect(res.ok ? res.narrowingOverlay : undefined, row.id).toMatchObject(row.overlay);
   if (row.refuses !== undefined) {
     expect(res.ok).toBe(false);
     expect(res.ok ? "" : res.diagnostics.map((d) => d.code).join(" ")).toMatch(row.refuses);

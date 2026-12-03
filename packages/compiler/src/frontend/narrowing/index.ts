@@ -12,7 +12,8 @@
  * local.ts     one node's own effect
  * summaries.ts what calling a unit may write, closed over the call graph
  * reads.ts     volatile references, narrowed reads, a unit's entry
- * flow*.ts     the forward analysis over one unit */
+ * flow*.ts     the forward analysis over one unit
+ * stale-reads.ts  the stale reads TypeScript narrows (the overlay's) */
 import type * as ts from "../ts7/adapter.js";
 import { Calls } from "./calls.js";
 import { Cx } from "./context.js";
@@ -21,6 +22,7 @@ import { runUnit } from "./flow-stmt.js";
 import { Local } from "./local.js";
 import { ProgramIndex } from "./program.js";
 import { Reads, skipParens } from "./reads.js";
+import { isNarrowedReference, staleNarrowedReads } from "./stale-reads.js";
 import { Summaries } from "./summaries.js";
 import { unitRoots, Units } from "./units.js";
 
@@ -35,6 +37,14 @@ export interface NarrowingFacts {
   /** Units the flow could not follow (their reads are all stale), with
    * the reason: for the report. */
   readonly unitsGivenUp: readonly string[];
+  /** The stale reads TypeScript narrows, in a fixed order (stale-reads.ts):
+   * what the overlay widens (unit N3). Computed on first ask. */
+  staleNarrowedReads(): readonly ts.Node[];
+  /** Is this (parentheses looked through) a reference read TypeScript
+   * narrows: one whose narrowing a write can make stale? A bridge on
+   * anything else (an `as` assertion's, a narrowing of no reference) is
+   * none of the analysis' business. */
+  isNarrowedRead(node: ts.Node): boolean;
 }
 
 export function analyzeNarrowing(checker: ts.TypeChecker, files: readonly ts.SourceFile[]): NarrowingFacts {
@@ -42,7 +52,12 @@ export function analyzeNarrowing(checker: ts.TypeChecker, files: readonly ts.Sou
   const cx = new Cx(checker, code);
   const units = new Units(code);
   const ix = new ProgramIndex(cx, units, files.filter((f) => f.isDeclarationFile));
-  if (ix.giveUp !== null) return stale(ix.giveUp);
+  const staleList = (verdictOf: (n: ts.Node) => Verdict): (() => readonly ts.Node[]) => {
+    let memo: readonly ts.Node[] | null = null;
+    return () => (memo ??= staleNarrowedReads(cx, code, verdictOf));
+  };
+  const isNarrowedRead = (node: ts.Node): boolean => isNarrowedReference(cx, skipParens(node));
+  if (ix.giveUp !== null) return { verdictOf: () => "stale", gaveUp: ix.giveUp, unitsGivenUp: [], staleNarrowedReads: staleList(() => "stale"), isNarrowedRead };
   const calls = new Calls(ix);
   const local = new Local(ix, calls);
   const summaries = new Summaries(ix, local, calls);
@@ -64,15 +79,8 @@ export function analyzeNarrowing(checker: ts.TypeChecker, files: readonly ts.Sou
     }
     for (const [n, v] of f.results()) verdicts.set(n, v);
   }
-  return {
-    verdictOf: (node) => verdicts.get(skipParens(node)) ?? "stale",
-    gaveUp: null,
-    unitsGivenUp: givenUp,
-  };
-}
-
-function stale(reason: string): NarrowingFacts {
-  return { verdictOf: () => "stale", gaveUp: reason, unitsGivenUp: [] };
+  const verdictOf = (node: ts.Node): Verdict => verdicts.get(skipParens(node)) ?? "stale";
+  return { verdictOf, gaveUp: null, unitsGivenUp: givenUp, staleNarrowedReads: staleList(verdictOf), isNarrowedRead };
 }
 
 function where(n: ts.Node): string {

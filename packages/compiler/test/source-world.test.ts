@@ -121,11 +121,15 @@ describe("the world's answers are the file system's (U1: names are real paths)",
 
 /* ── whole compiles ─────────────────────────────────────────────────── */
 
-async function build(entry: string, out: string): Promise<{ bytes: Buffer; hash: string }> {
-  const res = await compile(entry, { outPath: out, outDir: dirname(out), backend: "wasm", npmStatic: "auto" });
+async function build(
+  entry: string,
+  out: string,
+  opts: { narrowingOverlay?: boolean } = {},
+): Promise<{ bytes: Buffer; hash: string; overlay?: { widened: number; putBack: number; rounds: number } }> {
+  const res = await compile(entry, { outPath: out, outDir: dirname(out), backend: "wasm", npmStatic: "auto", ...opts });
   if (!res.ok) throw new Error(res.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
   const bytes = readFileSync(out);
-  return { bytes, hash: createHash("sha256").update(bytes).digest("hex") };
+  return { bytes, hash: createHash("sha256").update(bytes).digest("hex"), ...(res.narrowingOverlay !== undefined ? { overlay: res.narrowingOverlay } : {}) };
 }
 
 async function stdoutOf(wasm: string): Promise<string> {
@@ -209,6 +213,35 @@ describe("the same source in the same place gives the same bytes (GH #223's repo
     const second = await build(join(root, "main.ts"), join(root, "2.wasm"));
     await build(join(other, "main.ts"), join(other, "o.wasm"));
     const third = await build(join(root, "main.ts"), join(root, "3.wasm"));
+    expect(second.bytes.equals(first.bytes)).toBe(true);
+    expect(third.bytes.equals(first.bytes)).toBe(true);
+  }, 240_000);
+
+  // Unit N3 (docs/design/narrowing-after-calls.md §6): a build with a
+  // stale narrowed read asks the overlay's checker, after rounds that put
+  // reads back; its bytes are the same every time too.
+  test("a program with stale narrowed reads, built with the narrowing overlay three times", async () => {
+    const root = tree({
+      "main.ts": [
+        "class B { n = 1; }",
+        "class D1 extends B { a = 11; }",
+        "class D2 extends B { b = 22; }",
+        "let x: B = new D1();",
+        "const put = (): void => { x = new D2(); };",
+        "function id<T>(v: T): T { return v; }",
+        "function go(): void { if (x instanceof D1) { put(); const y = id(x); [y].forEach((v) => console.log(v instanceof D1)); } }",
+        "go();",
+        "",
+      ].join("\n"),
+    });
+    const other = tree({ "main.ts": "let s: string | number = 'a';\nconst w = (): void => { s = 1; };\nif (typeof s === 'string') { w(); const t = s; console.log(typeof t); }\n" });
+    const first = await build(join(root, "main.ts"), join(root, "1.wasm"), { narrowingOverlay: true });
+    expect(first.overlay).toMatchObject({ widened: 1 });
+    expect(await stdoutOf(join(root, "1.wasm"))).toBe("false\n");
+    const second = await build(join(root, "main.ts"), join(root, "2.wasm"), { narrowingOverlay: true });
+    await build(join(other, "main.ts"), join(other, "o.wasm"), { narrowingOverlay: true });
+    await build(join(root, "main.ts"), join(root, "plain.wasm"));
+    const third = await build(join(root, "main.ts"), join(root, "3.wasm"), { narrowingOverlay: true });
     expect(second.bytes.equals(first.bytes)).toBe(true);
     expect(third.bytes.equals(first.bytes)).toBe(true);
   }, 240_000);

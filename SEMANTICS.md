@@ -10668,7 +10668,17 @@ own error path where Node runs on:
   (`x.a` reads the new one's field, `x.m()` runs the old class's override,
   where Node gives `undefined` and the new one's). Those are bugs, not decisions:
   docs/design/narrowing-after-calls.md, measured by tests/narrowing. It
-  used to be a bare trap. An exhaustive `switch` over such a discriminant is no fence:
+  used to be a bare trap. Under the internal switch
+  `CompileOptions.narrowingOverlay` (unit N3 of that design; no CLI flag
+  yet), a read the checker allows at the declared type is lowered at it,
+  so the replaced value is read as Node reads it, and so is everything
+  typed from that read (a copy, a tag taken out, a generic's or a
+  callback's type). A read whose use needs the narrowed type (an argument
+  of the narrowed class, a member only that type has) keeps it and is
+  checked: a replacement it cannot read stops with `'x' was narrowed to
+  'D1', and a write the checker did not track (such as one inside a called
+  function) replaced it with a value this use cannot read as 'D1'`, code
+  SC1100, where Node reads on. An exhaustive `switch` over such a discriminant is no fence:
   the function completes with `undefined`, as Node's does (the slot's
   undefined, S119), in functions, methods and getters alike;
 - a union of two or more classes (GH #171), in a program that uses a

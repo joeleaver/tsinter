@@ -71,6 +71,15 @@ export async function compile(entryPath: string, opts: CompileOptions): Promise<
       sourceTexts: new Map(),
     };
   }
+  if (opts.narrowingOverlay === true && !wasmLane) {
+    // The reads the overlay puts back are checked, and only the WasmGC
+    // emitter builds the checks.
+    return {
+      ok: false,
+      diagnostics: [{ code: "SC3001", message: "the narrowing overlay runs on the WasmGC lanes only (pin --backend wasm or wasm-native) (narrowing-overlay:lane)", loc: { file: entryPath, start: 0, end: 0 } }],
+      sourceTexts: new Map(),
+    };
+  }
   if (opts.library !== undefined) return compileWasmLibrary(entryPath, opts, opts.library);
   let ffi: FfiProfile | null = null;
   if (opts.ffiProfilePath !== undefined) {
@@ -117,6 +126,7 @@ export async function compile(entryPath: string, opts: CompileOptions): Promise<
         // world (SEMANTICS.md S014/S015/S016/S042, c/llvm only).
         ...(opts.backend === "wasm" || opts.backend === "wasm-native" ? { sharedDynamic: true } : {}),
         ...(opts.narrowingAssert === true ? { narrowingAssert: true } : {}),
+        ...(opts.narrowingOverlay === true ? { narrowingOverlay: true } : {}),
         ...(ffi !== null ? { ffiImports: ffi.functions } : {}),
       });
     } catch (e) {
@@ -237,6 +247,7 @@ export async function compile(entryPath: string, opts: CompileOptions): Promise<
         backend: "wasm-native",
         ...(wasmIrPath !== undefined ? { irPath: wasmIrPath } : {}),
         ...(lowered.narrowingAssert !== undefined ? { narrowingAssert: lowered.narrowingAssert } : {}),
+        ...(lowered.narrowingOverlay !== undefined ? { narrowingOverlay: lowered.narrowingOverlay } : {}),
       };
     }
     return {
@@ -247,6 +258,7 @@ export async function compile(entryPath: string, opts: CompileOptions): Promise<
       backend: "wasm",
       ...(wasmIrPath !== undefined ? { irPath: wasmIrPath } : {}),
       ...(lowered.narrowingAssert !== undefined ? { narrowingAssert: lowered.narrowingAssert } : {}),
+      ...(lowered.narrowingOverlay !== undefined ? { narrowingOverlay: lowered.narrowingOverlay } : {}),
     };
   }
 

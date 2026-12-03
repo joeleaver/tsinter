@@ -10,7 +10,7 @@ import { PoisonError, boxFactsOf, fnProtoOfValueNode, nodeThrowExpr, type Lowere
 import { BOOL, DYN, F64, JSVAL, STRING, typeEquals, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { unsupportedDiag } from "../../diagnostics/diagnostic.js";
-import { lowerHasOwnCall } from "./lower-calls.js";
+import { lowerHasOwnCall, v8CallSpelling } from "./lower-calls.js";
 import { isJsSourceFileName } from "../shared.js";
 import { typedErrorAsJsval } from "./typed-error-dyn.js";
 import { stdlibGlobalNameOf } from "./surfaces.js";
@@ -368,7 +368,7 @@ export function lowerObjModelNew(L: Lowerer, expr: ts.NewExpression): IrExpr | n
   const args = expr.arguments ?? [];
   if (args.some((a) => ts.isSpreadElement(a))) return null;
   const loc = locOf(expr);
-  const spelling = ts.isIdentifier(expr.expression) ? expr.expression.text : ts.isPropertyAccessExpression(expr.expression) ? expr.expression.getText() : undefined;
+  const spelling = v8CallSpelling(expr.expression);
   if (fnProtoOfValueNode(L, expr.expression) === 2) {
     // An arrow, method or async function: Node evaluates the callee and
     // the arguments, then throws its TypeError.
