@@ -62,11 +62,11 @@ Work lands on `develop`; `main` only ever receives tested commits from it.
 
 - **`develop` is the default branch.** PRs target it, and new branches and
   worktrees start from it. No change is pushed straight to `develop` or
-  `main`; every change goes through a reviewed PR. (The direct pushes are
-  promotion and the watcher's revert, below.)
+  `main`; every change goes through a reviewed PR. (The one direct push is
+  promotion, below.)
 - **A PR merges into `develop`** once it is reviewed and its `PR tier` check is
-  green (`develop` requires that check for PR merges). The author's CI job
-  ends there.
+  green. `develop` requires that check, enforced for admins too, so nothing
+  reaches `develop` without it. The author's CI job ends there.
 - **Every push to `develop` runs the landing tier**, the full Linux suite. A
   newer push cancels a running one, so while merges come in quickly each run
   covers several.
@@ -89,8 +89,9 @@ Work lands on `develop`; `main` only ever receives tested commits from it.
   session) finds the merge that broke it, from the failing tests or by
   re-running them at the merges in between (on nico with `nico.sh`, or with the
   Landing workflow dispatched on a branch at a merge). They revert that merge
-  at once, `git revert -m 1 <merge>` pushed to `develop`, and send the failure
-  to the PR's author, who fixes it in a new PR. Nobody fixes forward on a red
+  at once: `git revert -m 1 <merge>` on a branch from `develop`, opened as a
+  PR and merged as soon as its `PR tier` is green (the revert needs no review).
+  They send the failure to the PR's author, who fixes it in a new PR. Nobody fixes forward on a red
   `develop` while others keep merging on top of it.
 - **An urgent fix for what's live** also goes through `develop` and
   promotion. If `develop` can't be promoted in time, open a PR into `main`
