@@ -387,6 +387,15 @@ are 38 right programs of the replaced sweep, and 116 of the natural one (where p
 on a record union's shared member, JSON of `number | undefined`. They are ordinary missing lowerings that
 written-out unions hit as well.
 
+**After #300 (2026-12-03).** The #300 fix tests class identity, not layout, so 16 programs of the replaced sweep
+that were right only because D1 and D2 share a layout now stop by name (S115). They are `unk-cls` and `any-cls`
+crossed with `copy-com|mod`, `copy-com|this`, `copy-noread|mod`, `copy-noread|this` and
+`obj-short|local|mod|this|asg`, each storing a D2 into a D1-typed field after a stale narrowing. They stay
+stopped until N5 turns the overlay on. With the overlay on (N3, checked on #343 + #346), 14 of them are right
+on both lanes. The two `unk-cls|copy-com` ones (`mod`, `this`) still stop: widening makes the checker error,
+put-back keeps the narrowing, and the store stops. They need N4's put-back to handle this case; N4's gate counts
+them.
+
 N2 must not be reachable before N3: on its own it is P3 unit 1 again.
 
 **Order against other work.**
