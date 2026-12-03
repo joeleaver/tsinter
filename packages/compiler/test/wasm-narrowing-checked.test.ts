@@ -79,6 +79,22 @@ const ROWS: Row[] = [
   // dispatch: from B, which declares m; and per arm, from A.
   { id: "dispatch-class", src: `${CLASSES}\nif (x instanceof D1) { put(); console.log(x.m()); }` },
   { id: "dispatch-union", src: `${ARMS}\nfunction go(): void { if (x instanceof X) { put(); console.log(x.m(), x.n); } }\ngo();` },
+  // ...getters too: B declares g, both subclasses override it.
+  {
+    id: "dispatch-getter",
+    src: `class B { n = 1; get g(): string { return 'B' + this.n; } }\nclass D1 extends B { override get g(): string { return 'D1'; } }\nclass D2 extends B { override get g(): string { return 'D2'; } }\nlet x: B = new D1();\nconst put = (): void => { x = new D2(); };\nif (x instanceof D1) { put(); console.log(x.g, x.n); }`,
+  },
+  {
+    id: "member-union-getter",
+    src: `class P { get g(): string { return 'P'; } p = 1; }\nclass Q { get g(): string { return 'Q'; } q = 2; }\nlet x: P | Q = new P();\nconst put = (): void => { x = new Q(); };\nfunction go(): void { if (x instanceof P) { put(); console.log(x.g); } }\ngo();`,
+  },
+  // A private name is each class's own: C's #x is not A's, so a C where an
+  // A was narrowed stops (Node throws) rather than reading C's field.
+  {
+    id: "member-union-private",
+    src: `class C { #x = 2; tag = "c"; }\nclass A {\n  #x = 1; tag = "a";\n  static show(): void { if (cur instanceof A) { swap(); console.log(cur.tag); try { console.log(cur.#x); } catch (e) { console.log(String(e)); } } }\n}\nlet cur: A | C = new A();\nfunction swap(): void { cur = new C(); }\nA.show();`,
+    fence: { text: stop("cur", "A", 4), stdout: "c\n" },
+  },
   // no folds: the narrowed type says x is not null; Node reads the value.
   {
     id: "no-fold",

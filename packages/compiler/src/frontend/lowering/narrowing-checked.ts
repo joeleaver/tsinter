@@ -143,7 +143,9 @@ export function memberClassType(L: Lowerer, reads: CheckedReads, node: ts.Node):
   const declared = declaredIr(L, node);
   if (declared?.kind !== "object") return null;
   const narrowed = L.mapTypeOf(L.checker.getTypeAtLocation(node));
-  if (narrowed?.kind !== "object" || !L.isSubclassOf(narrowed.className, declared.className)) return null;
+  // Only a narrowing: a read the checker types as declared lowers as a
+  // normal build lowers it (devirtualized at its own class).
+  if (narrowed?.kind !== "object" || narrowed.className === declared.className || !L.isSubclassOf(narrowed.className, declared.className)) return null;
   if (!reads.isChecked(node)) return null;
   const info = L.classes.get(narrowed.className);
   if (info === undefined || !programClass(info)) return null;
@@ -155,11 +157,14 @@ export function memberClassType(L: Lowerer, reads: CheckedReads, node: ts.Node):
 
 /** The arms of `unionId` answering the member `name` as arm `tag` does,
  * `tag` first; just `[tag]` when no other arm does, or the arm's member is
- * nothing this file reads per arm (a primitive's, an array's). */
+ * nothing this file reads per arm (a primitive's, an array's). A private
+ * `#name` is each class's own (class members are keyed by their spelling,
+ * so another class's `#x` would look the same): only the narrowed arm has
+ * it, and any other value stops at the exact test, where Node throws. */
 function sameMemberArms(L: Lowerer, unionId: string, tag: number, name: string): number[] {
   const arms = L.unions.get(unionId)?.arms ?? [];
   const own = memberOf(L, arms[tag]!, name);
-  if (own === null) return [tag];
+  if (own === null || name.startsWith("#")) return [tag];
   const others = arms.flatMap((a, i) => {
     if (i === tag || isUnitType(a)) return [];
     const m = memberOf(L, a, name);
