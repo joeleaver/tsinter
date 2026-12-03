@@ -167,7 +167,7 @@ export function lowerGenMethodCall(
  * re-tags through the retag helper with the non-channel arms marked
  * trappable (the same proved-away contract, proved here by the desugar's
  * own done test). Null when no extraction exists. */
-function extractYieldValue(
+export function extractYieldValue(
   L: Lowerer,
   genT: GenType,
   valueT: IrType,

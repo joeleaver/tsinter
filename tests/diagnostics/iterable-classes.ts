@@ -1,27 +1,67 @@
 // Iterable classes (GH #170): the shapes that stay out of tier, each a
 // named fence. The working shapes (a *[Symbol.iterator]() generator, an
 // IterableIterator<T> returning an array's values(), a hand-written
-// iterator class, destructuring heads over any of them) are corpus 2969-2971.
+// iterator class, an Iterator<T> returning an iterator object, destructuring
+// heads over any of them) are corpus 2969-2972.
 
-// A bare Iterator<T> return: a { next } object of any shape has no IR type.
-class ProtocolBag {
-  constructor(readonly list: number[]) {}
+// Hand-written iterator objects (corpus 2972 holds the working shapes):
+// a next() that reads `this` (the iterator object itself, which is never
+// built), one taking parameters, a runtime-keyed member, a value that is
+// no iterator object, a declared return channel, and an iterator class
+// whose next() takes parameters.
+class ThisNext {
   [Symbol.iterator](): Iterator<number> {
     let i = 0;
-    const list = this.list;
-    return { next: () => (i < list.length ? { value: list[i++]!, done: false } : { value: undefined, done: true }) };
+    return {
+      next() {
+        return this === undefined ? { value: i, done: true } : { value: i++, done: i > 2 };
+      },
+    };
   }
 }
-console.log(new ProtocolBag([1]).list.length);
+for (const x of new ThisNext()) console.log(x);
 
-// An unannotated values() return infers ArrayIterator<T>.
-class InferredBag {
-  constructor(readonly list: number[]) {}
-  [Symbol.iterator]() {
-    return this.list.values();
+class ParamNext {
+  [Symbol.iterator](): Iterator<number> {
+    return { next: (step?: number) => ({ value: step ?? 0, done: true }) };
   }
 }
-console.log(new InferredBag([1]).list.length);
+for (const x of new ParamNext()) console.log(x);
+
+const key = "next";
+class ComputedNext {
+  [Symbol.iterator](): Iterator<number> {
+    return { [key]: () => ({ value: 1, done: true }) };
+  }
+}
+for (const x of new ComputedNext()) console.log(x);
+
+const shared = { next: (): IteratorResult<number> => ({ value: 1, done: true }) };
+class SharedIterator {
+  [Symbol.iterator](): Iterator<number> {
+    return shared;
+  }
+}
+for (const x of new SharedIterator()) console.log(x);
+
+class ReturnChannel {
+  [Symbol.iterator](): Iterator<number, string> {
+    return { next: () => ({ value: "done", done: true }) };
+  }
+}
+console.log(typeof ReturnChannel);
+
+class StepIterator {
+  next(by: number): IteratorResult<number> {
+    return { value: by, done: true };
+  }
+}
+class ViaStep {
+  [Symbol.iterator](): Iterator<number> {
+    return new StepIterator();
+  }
+}
+for (const x of new ViaStep()) console.log(x);
 
 // values() as an iterator over a wider element type would hand the loop
 // array elements typed as the wider union.

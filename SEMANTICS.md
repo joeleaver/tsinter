@@ -3473,6 +3473,20 @@ mid-delegation, asserting the CURRENT (non-forwarding) behavior directly,
 the same way S037/S038 pin their gaps' correct-branch behavior; no
 corpus program can pin the gap itself, per the previous paragraph.
 
+**Widened by #170 (hand-written iterator objects).** A class whose
+`[Symbol.iterator]()` is declared `Iterator<T>` (or `IterableIterator<T>`)
+and returns an iterator object (an object literal with `next`, or an
+iterator-class instance) iterates through a protocol adapter: a lifted
+generator that calls the object's `next()` per step and its `return()`
+when the adapter itself is closed (lower-iterator-objects.ts). `yield*`
+over such a class delegates to the adapter, so an outer `.return()` while
+suspended there does not reach the adapter, and the iterator's own
+`return()` is not called. Node calls it (measured on 24.18.1: `function*
+outer() { yield* new C(); }`, then `g.next(); g.return()` logs C's
+`return()`). Same row, same cause: no new mechanism. Iterators without a
+`return()` (the issue's `{ next }` shape) have nothing to skip and match
+Node exactly.
+
 ## S040 — A consumer `return`/`throw` abandoning a `for-of` over a generator does not `IteratorClose` (only `break` does) *(frontend desugar, shared by all three lanes)*
 
 Node's `for-of` protocol calls `IteratorClose` (`.return()` on the
@@ -3605,6 +3619,22 @@ byte for byte under every abandonment. **Tested by:** the same
 `2969-iterable-class-generator.ts` (exhaustion, `break`, `continue`,
 re-iteration, and a `return` out of a loop over a generator with no
 `finally`).
+
+**Widened again by #170 (hand-written iterator objects).** A `for-of`
+over an instance whose `[Symbol.iterator]()` is declared `Iterator<T>` (or
+`IterableIterator<T>`) and returns an iterator object drives the protocol
+adapter of S039's #170 paragraph through this same desugar. The adapter
+calls the iterator's `return()` exactly when the adapter is closed, so
+`break` calls it as Node does, and exhaustion and an exception out of
+`next()` do not, as in Node. A `return` or `throw` out of the loop body
+does not close the adapter, so the iterator's `return()` is not called
+there, where Node calls it (measured on 24.18.1 with a `return()` that
+logs: `break`, `return` and `throw` each log once in Node; here only
+`break` does). Only iterators that declare a `return()` can observe it.
+**Tested by:** corpus `2972-iterable-class-iterator-objects.ts` (break
+closes, exhaustion and a throwing `next()` do not, for a literal and a
+class iterator); the gap rows themselves cannot be in the corpus, per
+the paragraph above.
 
 ## S041 — Structurally-identical record shapes share ONE own-key render order — first construction site wins, module-wide *(pre-existing, all three lanes; first registered here because generators are the first feature whose INTENT a collision can silently defeat)*
 

@@ -30,7 +30,8 @@ import { lowerHttpAgentNew, lowerHttpServerNew } from "./lower-server.js";
 import { ambientNsRootOf, ambientUndefReadType, ambientUndefVarRootOf, ambientUndefinedFnSymbolOf, fenceEarlyAliasUse, fenceEarlyNsMemberRef, nsMemberIdentOf, nsUndefRead } from "./lower-namespaces.js";
 import { mixinResultBindingClassOf, type MixinInstanceInfo } from "./lower-mixins.js";
 import { legacyDecoratorsFor } from "../package-options.js";
-import { markIteratorMethodCtx, refuseUnloweredIteratorMethod } from "./lower-iterables.js";
+import { markIteratorMethodCtx } from "./lower-iterables.js";
+import { prepareIteratorMethod } from "./lower-iterator-objects.js";
 
 export interface ClassInfo {
   def: IrClassDef;
@@ -1992,7 +1993,7 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
               continue;
             }
           }
-          if (mName === "sym:iterator") refuseUnloweredIteratorMethod(L, member);
+          if (mName === "sym:iterator") prepareIteratorMethod(L, member);
           const { shapes, funcType: ft } = L.lambdaSignature(member);
           if (fields.has(mName)) {
             L.unsupported("SC1090", member.name, "methods shadowing inherited fields");

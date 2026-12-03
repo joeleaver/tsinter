@@ -32,6 +32,7 @@ import type { FnCtx, Lowerer } from "./lowerer.js";
 import { IrExpr, IrStmt, IrType, STRING, SrcLoc, VOID, typeEquals, typeKey } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { accessorCall, findMethodOn } from "./lower-classes.js";
+import { iteratorObjectReturn } from "./lower-iterator-objects.js";
 import { destructurePatternMessage, forOfVarTarget, lowerDestructuringAssign, undefDestrCheck } from "./lower-stmts.js";
 
 type GenType = IrType & { kind: "generator" };
@@ -53,45 +54,6 @@ export function classGenIteratorOf(L: Lowerer, t: IrType): ClassGenIterator | nu
   if (!found || found.sig.params.length !== 0 || found.sig.abstract === true) return null;
   const ret = found.sig.ret;
   return ret.kind === "generator" ? { className: t.className, genT: ret } : null;
-}
-
-/** A non-generator `[Symbol.iterator]()` whose return type has no lowering
- * in this tier, refused by name before its signature maps (which would
- * otherwise fail with only the bare type name):
- *
- *   - declared `Iterator<T>` — the bare protocol interface, a `{ next }`
- *     object of any shape (an object literal with a `next` closure, most
- *     often), which no IR type carries;
- *   - unannotated, returning an array's `values()` — tsc infers
- *     `ArrayIterator<T>`, the array iterator object itself, observable as
- *     such only outside the protocol; declared `IterableIterator<T>` it
- *     lowers (iteratorMethodReturn). */
-export function refuseUnloweredIteratorMethod(L: Lowerer, member: ts.MethodDeclaration): void {
-  if (member.asteriskToken !== undefined) return;
-  const libName = (t: ts.Type): string | null => {
-    const sym = t.getAliasSymbol() ?? t.getSymbol();
-    if (!sym) return null;
-    const decls = L.checker.declarationsOf(sym);
-    return decls.length > 0 && decls.every((d) => L.isStdlibFile(d.getSourceFile())) ? sym.name : null;
-  };
-  const alternatives =
-    "make it a generator method (*[Symbol.iterator]() { yield* ... }), declare it IterableIterator<T> returning an array's values(), or return an instance of a class with a next() method";
-  if (member.type !== undefined) {
-    if (libName(L.checker.getTypeFromTypeNode(member.type)) === "Iterator") {
-      L.unsupported("SC1090", member.type, `[Symbol.iterator]() declared Iterator<T> (a bare { next } protocol object has no lowering — ${alternatives})`);
-    }
-    return;
-  }
-  const sig = L.checker.getSignatureFromDeclaration(member);
-  const ret = sig ? L.checker.getReturnTypeOfSignature(sig) : null;
-  const name = ret ? libName(ret) : null;
-  if (name === "ArrayIterator" || name === "Iterator") {
-    L.unsupported(
-      "SC1090",
-      member.name,
-      `[Symbol.iterator]() with an inferred '${L.checker.typeToString(ret!)}' return (annotate it — ${alternatives})`,
-    );
-  }
 }
 
 /** `recv[Symbol.iterator]()` — GetIterator — as an ordinary method call
@@ -194,9 +156,12 @@ export function markIteratorMethodCtx(ctx: FnCtx): void {
   iteratorMethodCtxs.add(ctx);
 }
 
-/** `return <array>.values();` inside a marked `[Symbol.iterator]()` body:
- * the returned value, the generator over the array. Null when this is
- * not that statement (the ordinary return lowering runs). */
+/** A `return` inside a marked `[Symbol.iterator]()` body: for
+ * `<array>.values()`, the generator over the array; for a hand-written
+ * iterator object (an object literal or an iterator-class instance), its
+ * protocol adapter (lower-iterator-objects). Null when this is not such a
+ * body, or the value is already a generator (the ordinary return lowering
+ * runs). */
 export function iteratorMethodReturn(L: Lowerer, expr: ts.Expression): IrExpr | null {
   if (!iteratorMethodCtxs.has(L.ctx)) return null;
   const genT = L.ctx.returnType;
@@ -213,10 +178,12 @@ export function iteratorMethodReturn(L: Lowerer, expr: ts.Expression): IrExpr | 
     !L.isStdlibMember(e.expression) ||
     L.mapTypeOf(L.typeOf(e.expression.expression))?.kind !== "array"
   ) {
-    return null;
+    // Not an array's values(): a hand-written iterator object, adapted
+    // (lower-iterator-objects), or a generator (the ordinary return).
+    return iteratorObjectReturn(L, expr, genT);
   }
   const arr = L.lowerExpr(e.expression.expression);
-  if (arr.type.kind !== "array") return null;
+  if (arr.type.kind !== "array") L.unsupported("SC1090", expr, `returning a '${L.fmt(arr.type)}' value's values() from [Symbol.iterator]()`);
   if (!typeEquals(arr.type.elem, genT.yieldT)) {
     L.unsupported(
       "SC1090",

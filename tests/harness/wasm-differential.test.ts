@@ -3735,6 +3735,7 @@ const TIER_FLOOR: string[] = [
   "2969-iterable-class-generator.ts",
   "2970-iterable-class-values.ts",
   "2971-forof-destructuring-heads.ts",
+  "2972-iterable-class-iterator-objects.ts",
 ];
 
 interface RunResult {

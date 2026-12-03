@@ -1039,6 +1039,7 @@ const CLAIM_FLOOR: string[] = [
   "2969-iterable-class-generator.ts",
   "2970-iterable-class-values.ts",
   "2971-forof-destructuring-heads.ts",
+  "2972-iterable-class-iterator-objects.ts",
   "300-if-else.ts",
   "301-while.ts",
   "302-for.ts",
