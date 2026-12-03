@@ -12,12 +12,10 @@ type Sweep = import("./sweeps.js").Sweep;
 type Verdict = import("./classify.js").Verdict;
 type Class = import("./classify.js").Class;
 
-const HELP = `pnpm narrowing <command> [--sweep name,…] [--filter regexp] [--compiler module] [--overlay]
+const HELP = `pnpm narrowing <command> [--sweep name,…] [--filter regexp] [--compiler module]
   check         build and run the programs and compare with the tables: exit 1 on any difference
   gate          the same, but only a regression fails: something right became anything else, anything became wrong,
-                a trap, a crash or a timeout, or a program or row is missing, new or changed. With --overlay a right
-                program that now stops or refuses by name is LOST: printed and counted, not failed (unit N3's measure:
-                nothing right becomes wrong or a trap)
+                a trap, a crash or a timeout, or a program or row is missing, new or changed
   run           print the results, without comparing
   record <log>  write the tables from the output of a whole run or check
   assert        build in narrowing assert mode (unit N1) and run: exit 1 if any check fires (a read the analysis
@@ -25,13 +23,11 @@ const HELP = `pnpm narrowing <command> [--sweep name,…] [--filter regexp] [--c
                 missed, or a narrowing that never held); prints what each program checked, never compares or records
   list          print each table's counts
   show <name>   print a program
---overlay: check, gate and run build with the narrowing overlay (unit N3), against the tables of builds without it;
-  record refuses such a log
 Sweeps: ${SWEEP_NAMES.join(", ")}. Needs a build (pnpm -r build) of these sources.`;
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
-  options: { sweep: { type: "string" }, filter: { type: "string" }, compiler: { type: "string" }, overlay: { type: "boolean" } },
+  options: { sweep: { type: "string" }, filter: { type: "string" }, compiler: { type: "string" } },
 });
 const [command = "help", argument] = positionals;
 const sweeps = values.sweep === undefined ? SWEEP_NAMES : (values.sweep.split(",") as Sweep[]);
@@ -50,12 +46,9 @@ async function sweep(compareTables: boolean, failOnAny: boolean): Promise<number
     const stale = staleBuild();
     if (stale !== null) fail(stale);
   }
-  // `record` takes only a log of the built compiler of these sources,
-  // built without the overlay.
-  const overlay = values.overlay === true;
-  console.log(`COMPILER ${compiler === BUILT_COMPILER ? `built ${sourceDigest()}` : `other ${compiler}`}${overlay ? " overlay" : ""}`);
+  // `record` takes only a log of the built compiler of these sources.
+  console.log(`COMPILER ${compiler === BUILT_COMPILER ? `built ${sourceDigest()}` : `other ${compiler}`}`);
   let failures = 0;
-  let lost = 0;
   let total = 0;
   for (const name of sweeps) {
     const all = programsOf(name);
@@ -65,7 +58,6 @@ async function sweep(compareTables: boolean, failOnAny: boolean): Promise<number
     const from = Date.now();
     const verdicts = await judgeAll([...programs.values()], {
       compiler,
-      overlay,
       onVerdict: (p, v) => console.log(["ROW", name, p.name, v.class, digest(p.source), v.detail].join("\t")),
     });
     total += verdicts.size;
@@ -74,15 +66,13 @@ async function sweep(compareTables: boolean, failOnAny: boolean): Promise<number
       failures += [...verdicts.values()].filter((v) => UNRECORDABLE.has(v.class)).length;
       continue;
     }
-    for (const d of compare(readTable(name), programs, verdicts, filter === null, overlay && !failOnAny)) {
-      const word = d.regression ? "REGRESSION" : d.lost ? "LOST" : "CHANGED";
-      console.log(`${word} ${name} ${d.name}: ${d.from} -> ${d.to} ${d.detail}`);
+    for (const d of compare(readTable(name), programs, verdicts, filter === null)) {
+      console.log(`${d.regression ? "REGRESSION" : "CHANGED"} ${name} ${d.name}: ${d.from} -> ${d.to} ${d.detail}`);
       if (d.regression || failOnAny) failures++;
-      else if (d.lost) lost++;
     }
   }
   if (total === 0) fail("no program matches");
-  console.log(`END ${total} programs, ${failures} failures${overlay ? `, ${lost} lost` : ""}, ${Math.round((Date.now() - started) / 1000)} s`);
+  console.log(`END ${total} programs, ${failures} failures, ${Math.round((Date.now() - started) / 1000)} s`);
   return failures === 0 ? 0 : 1;
 }
 
@@ -179,7 +169,6 @@ switch (command) {
     record(argument ?? fail(HELP));
     break;
   case "assert":
-    if (values.overlay === true) fail(`assert builds in assert mode only\n${HELP}`);
     process.exitCode = await assertSweep();
     break;
   case "list":

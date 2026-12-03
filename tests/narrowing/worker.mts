@@ -8,15 +8,14 @@ import type { AssertResult, Class, Diagnostic, Run, Verdict } from "./classify.j
 import type { Task } from "./pool.js";
 
 const { classifyRefusal, classifyRun } = (await import("./classify.js")) as typeof import("./classify.js");
-const [compilerPath, dir, limit, mode] = process.argv.slice(2) as [string, string, string, "assert" | "overlay" | "plain"];
+const [compilerPath, dir, limit, mode] = process.argv.slice(2) as [string, string, string, "assert" | "plain"];
 const RUN_LIMIT_MS = Number(limit);
 const ASSERT = mode === "assert";
-const OVERLAY = mode === "overlay";
 
 type AssertStats = Omit<AssertResult, "fired" | "unitsGivenUp"> & { unitsGivenUp: readonly string[] };
 type Compile = (
   entry: string,
-  options: { outPath: string; outDir: string; backend: "wasm-native"; narrowingAssert?: boolean; narrowingOverlay?: boolean },
+  options: { outPath: string; outDir: string; backend: "wasm-native"; narrowingAssert?: boolean },
 ) => Promise<{ ok: true; binaryPath: string; narrowingAssert?: AssertStats } | { ok: false; diagnostics: Diagnostic[] }>;
 const { compile } = (await import(pathToFileURL(compilerPath).href)) as { compile: Compile };
 
@@ -46,7 +45,7 @@ async function judge(source: string): Promise<Verdict> {
   mkdirSync(dir, { recursive: true });
   const entry = join(dir, "main.ts");
   writeFileSync(entry, source);
-  const built = await compile(entry, { outPath: join(dir, "prog"), outDir: dir, backend: "wasm-native", ...(ASSERT ? { narrowingAssert: true } : {}), ...(OVERLAY ? { narrowingOverlay: true } : {}) });
+  const built = await compile(entry, { outPath: join(dir, "prog"), outDir: dir, backend: "wasm-native", ...(ASSERT ? { narrowingAssert: true } : {}) });
   if (!built.ok) return classifyRefusal(built.diagnostics);
   const flags = ["--experimental-transform-types", "--disable-warning=ExperimentalWarning"];
   const [node, ours] = await Promise.all([execute(process.execPath, [...flags, entry]), execute(built.binaryPath, [])]);

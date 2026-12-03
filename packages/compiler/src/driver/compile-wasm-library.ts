@@ -84,7 +84,6 @@ export async function compileWasmLibrary(entryPath: string, opts: CompileOptions
           sharedDynamic: true,
           libRoots: exportNames,
           ...(opts.narrowingAssert === true ? { narrowingAssert: true } : {}),
-          ...(opts.narrowingOverlay === true ? { narrowingOverlay: true } : {}),
         });
       } catch (e) {
         if (!isCheckerPanic(e)) throw e;
@@ -234,7 +233,6 @@ export async function compileWasmLibrary(entryPath: string, opts: CompileOptions
     backend: "wasm",
     library: contract,
     ...(lowered.narrowingAssert !== undefined ? { narrowingAssert: lowered.narrowingAssert } : {}),
-    ...(lowered.narrowingOverlay !== undefined ? { narrowingOverlay: lowered.narrowingOverlay } : {}),
   };
 }
 
