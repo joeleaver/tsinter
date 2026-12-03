@@ -267,9 +267,9 @@ discriminant test or `switch` narrows again. Probed on tsgo for locals, paramete
 
 Lowering still walks the **original** tree. `CheckerFacade` translates a node to its counterpart (same shape,
 shifted positions) and answers from the second program only, so no type is ever mixed between the two, and
-positions, stack traces, `fn.toString()` and names are the original's. `x!` on a stale read loses its `!`
-in the overlay; shorthand `{ x }` becomes `{ x: … }`; JS files use `/** @type {any} */(x)`; a compound
-assignment's target (`x += 1`) is not rewritten, and is residual.
+positions, stack traces, `fn.toString()` and names are the original's. JS files use `/** @type {any} */(x)`;
+a compound assignment's target (`x += 1`) is not rewritten, and is residual. (As built, the copy takes the
+read's whole access chain, `!` included, and a shorthand `{ x }` is residual: "N3 as built" in §5.3.)
 
 **What then needs the narrowing.** If the overlay has an error the original did not (outside the inserted
 text), or lowering refuses or fences something it did not before, the stale read behind it is **put back** to
@@ -340,6 +340,58 @@ a loop body is one check.
   would lift that.
 - **Pins.** `packages/compiler/test/wasm-narrowing-checked.test.ts`, both lanes, one row per property. Each
   property was mutated once to confirm its rows turn red.
+
+#### N3 as built
+
+`CompileOptions.narrowingOverlay` (internal until N4; the WasmGC lanes only, SC3001 elsewhere) turns it on.
+The code is `frontend/overlay/` (rewrite, translate, checker, put-back) and `lowering/narrowing-setup.ts`.
+With the switch off nothing here runs, and the build is main's, byte for byte.
+
+- **What is widened.** The analysis' *stale* reads only (`NarrowingFacts.staleNarrowedReads`). A read after
+  one of them (*after-stale*) sees the declared type in the overlay anyway, since the inserted assignment is
+  what TypeScript forgets the narrowing by; it stays checked, as "proven" is decided by the analysis, not by
+  the overlay (conservative, per §5.1). Proven reads are unchecked: they lower against the overlay's answers
+  with no mark. Reads put back keep their narrowing and get N2's checked bridge, stopping with SC1100.
+- **Which bridges are checked.** Without assert mode's marks, only a bridge over a reference read that
+  TypeScript narrows (`NarrowingFacts.isNarrowedRead`) and the analysis did not prove is checked. A bridge
+  over anything else, such as an `as` assertion's (`it.next().value as number`), has no verdict and is main's:
+  checking it would change programs with no stale read (5 generator programs of the corpus did, before
+  this rule).
+- **The rewrite copies the access chain.** TypeScript matches a reference through parentheses and a
+  comma's right operand, so `((x = x as any), x).k` is still the reference `x.k` and keeps the narrowing of
+  `if (x.k === "a")`. The copy therefore takes the whole chain the read heads: `((x = x as any), x.k)`,
+  `((x = x as any), x!.s.t)`, `((x = x as any), x["k"])`. The chain stops at an optional link, a write
+  target, and another widened read. `!` is kept, inside the copy. JS files use `/** @type {any} */ (x)`.
+- **Not widened in place** (`rewritableWhy`, counted in the build's `kept`): an optional chain or a read
+  inside one; a write or destructuring target; a shorthand property; a heritage clause; a JSX tag name;
+  anything inside a decorator; `arguments`; a variable typed by its assignments (§5.2); a read inside
+  another widened read, which is copied with it. These stay checked.
+- **Node translation.** `NodeTranslation` pairs every node of a changed file with its counterpart by
+  walking both trees; a widened read pairs with the copy of its chain, and the inserted prefix pairs with
+  nothing (asking for it throws). An unchanged file is the same file. A shape mismatch puts back the reads
+  under it. `OverlayChecker` implements every public `CheckerFacade` method on translated nodes; the pins
+  classify the facade's methods so a new one fails until it is placed.
+- **Put-back** is by the checker's errors only (not by lowering's refusals): a new error, outside the
+  ignored codes, maps to the original by position (the comma's error sits one past the inserted paren). It
+  puts back the widened read inside the failing expression; else those in the initializers of the bindings
+  its statement declares; else that variable's widened reads in the outermost function; else anywhere; else
+  every read. A round then runs again. A round with no new error is kept.
+- **tsgo.** A disposed newest snapshot makes the next `updateSnapshot` report no change, and the server keeps
+  serving the old text; `Ts7Host` therefore holds the last overlay's snapshot until the next update.
+- **Determinism.** Files by path, reads by position, one fixed round order; pinned by a stale-read build in
+  #223's sweep (`source-world.test.ts`).
+- **The callee's name, everywhere.** A widened read can make a call dynamic, and V8's "x is not a function"
+  then names a callee that main spelled `value` when it was parenthesized or wrapped (`(x as any)()`, `new
+  (x as any)()`, a tagged template, `this.x()` from an island). `v8CallSpelling` (lower-calls.ts) strips
+  parentheses and TypeScript's wrappers as V8 does, for every call, `new` and tag, with or without the
+  switch (`test/wasm-callee-spelling.test.ts`). It moved 27 `slots` rows from wrong to right in the tables.
+- **Limits, for N4.** A put-back read narrowed to a literal or a boolean (`x === "a"` on a `string`) has no
+  bridge to check: the representation is the same, so nothing stops if it was replaced. Destructuring a
+  widened union (`const { k } = x` where `x` is now the union) refuses SC1031 until union destructuring is
+  built.
+- **Pins.** `test/narrowing-overlay.test.ts` (translation of every node kind in TS and JS, positions, the
+  chain, rounds, put-back, each derived type) and `test/wasm-narrowing-overlay.test.ts` (rows on both lanes,
+  bytes on a program with no stale read).
 
 ### 5.4 The reviews' findings
 

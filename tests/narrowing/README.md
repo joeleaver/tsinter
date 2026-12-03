@@ -34,6 +34,13 @@ assertion that lies, a value of another shape from untyped code). Which one it i
 SC9004 is the analysis right: a replacement it warned of, stopped where it happened, before the wrong value can reach
 a later read the analysis rightly proves.
 
+`--overlay` builds every program with `CompileOptions.narrowingOverlay` (unit N3): the checker is asked again with
+every stale narrowed read widened, and the reads it needs narrowed are checked. `pnpm narrowing gate --overlay` is
+that unit's measure: against the tables (which are of builds without it), nothing right may become wrong, a trap, a
+crash or a timeout. A right program that now stops or refuses by name is `LOST`: printed and counted on the END
+line, not failed (what the overlay loses that way is N4's to win back). `check --overlay` fails on those too.
+`record` refuses the log of such a run.
+
 `gate` fails on a row that was right and is not, on one that became wrong, a trap, a crash or a timeout, and on a
 program or row that is missing, new or of other text. A row that got better, or became a named stop from anything
 but right, is printed (`CHANGED`) and allowed; `check` fails on those too.
@@ -109,17 +116,20 @@ generator cannot pass for the programs that were measured.
 
 ## Main's results
 
-Recorded 2026-12-01 on `28808995`; `pnpm narrowing list` prints them.
+Recorded 2026-12-03 on develop `ce31bbad` with unit N3's callee spelling (27 `slots` rows wrong → right);
+`pnpm narrowing list` prints them.
 
 | sweep | programs | right | wrong | stop | trap | refused | crash | rejected |
 |---|---|---|---|---|---|---|---|---|
-| repros | 62 | 21 | 17 | 11 | 1 | 10 | 2 | |
-| replaced | 10,700 | 3,593 | 487 | 2,795 | 526 | 2,943 | 36 | 320 |
-| natural | 5,378 | 3,827 | | 8 | | 1,331 | 36 | 176 |
+| repros | 62 | 23 | 16 | 13 | 1 | 7 | 2 | |
+| replaced | 10,700 | 3,616 | 487 | 3,074 | 526 | 2,641 | 36 | 320 |
+| natural | 5,378 | 3,977 | | 8 | | 1,181 | 36 | 176 |
 | writers | 4,880 | 1,224 | 324 | 1,240 | 306 | 1,586 | | 200 |
-| slots | 2,452 | 729 | 50 | 529 | 121 | 610 | | 413 |
+| slots | 2,452 | 756 | 23 | 529 | 121 | 610 | | 413 |
 | writer-nodes | 2,508 | 537 | 28 | 464 | 159 | 1,276 | | 44 |
 | random | 1,000 | 805 | 63 | 98 | 34 | | | |
+
+The first record (2026-12-01, `28808995`) is the one the design's numbers below compare with.
 
 The design counts 10,450 replaced programs: the prototype measured four uses (`arith`, `eq-lit`, `key`, `key-lit`: 250
 programs) after that run, and they are in the table. Over the other 10,450 the table has the design's numbers (3,563

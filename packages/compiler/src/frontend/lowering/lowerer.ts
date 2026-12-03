@@ -23,7 +23,9 @@ import type { ScrDiagnostic } from "../../diagnostics/diagnostic.js";
 import { FenceLedger } from "./fence-accounting.js";
 import { NarrowingAssert, type NarrowingAssertStats } from "./narrowing-assert.js";
 import { memberClassType, perArmMember } from "./narrowing-checked.js";
-import { analyzeNarrowing, type NarrowingFacts } from "../narrowing/index.js";
+import type { NarrowingFacts } from "../narrowing/index.js";
+import type { OverlayStats } from "../overlay/index.js";
+import { setUpNarrowing, type NarrowingSetup } from "./narrowing-setup.js";
 import {
   anyOpRequiresDynamicDiag,
   blockedBindingUseDiag,
@@ -445,6 +447,8 @@ export interface LowerResult {
   npmLazyTraps?: NpmLazyTrap[];
   /** LowerOptions.narrowingAssert only: what the emit pass checked. */
   narrowingAssert?: NarrowingAssertStats;
+  /** LowerOptions.narrowingOverlay only: what the overlay widened. */
+  narrowingOverlay?: OverlayStats;
 }
 
 export interface LowerOptions {
@@ -508,6 +512,11 @@ export interface LowerOptions {
    * every narrowing bridge over a read it proves fresh for a run-time
    * check (narrowing-assert.ts). Off, the analysis never runs. */
   narrowingAssert?: boolean;
+  /** The narrowing overlay (CompileOptions.narrowingOverlay, the WasmGC
+   * lanes only): every pass lowers against the checker's answers with the
+   * stale narrowed reads widened (frontend/overlay), and the reads it puts
+   * back are checked (narrowing-setup.ts). */
+  narrowingOverlay?: boolean;
 }
 
 /** The Lowerer's pass configuration (see lowerToIr). */
@@ -558,9 +567,13 @@ export interface LowererMode {
    * union construct: one main refused, whose class unions the emitter
    * checks. */
   classUnionChecks?: boolean;
-  /** LowerOptions.narrowingAssert: the analysis' facts, for the emit
-   * passes only (discovery's IR is discarded). */
+  /** LowerOptions.narrowingAssert / narrowingOverlay: the analysis'
+   * facts, for the emit passes only (discovery's IR is discarded). */
   narrowingFacts?: NarrowingFacts | null;
+  /** With narrowingFacts: mark every bridge for assert mode's check
+   * (narrowingAssert); without, only the checked residual is checked
+   * (narrowingOverlay alone). */
+  narrowingMarks?: boolean;
 }
 
 /** Build lowering runs in two passes over the same ts.Program:
@@ -611,6 +624,19 @@ export function lowerToIr(
   moduleOrder: ts.SourceFile[],
   options: LowerOptions = {},
 ): LowerResult {
+  // Narrowing after calls (narrowing-setup.ts): with the overlay on, every
+  // pass below lowers the overlay's program.
+  const narrowing = setUpNarrowing(program, options);
+  try {
+    const r = lowerSetUp(narrowing, entry, moduleOrder, options);
+    return narrowing.overlayStats === undefined ? r : { ...r, narrowingOverlay: narrowing.overlayStats };
+  } finally {
+    narrowing.dispose();
+  }
+}
+
+function lowerSetUp(narrowing: NarrowingSetup, entry: ts.SourceFile, moduleOrder: ts.SourceFile[], options: LowerOptions): LowerResult {
+  const program = narrowing.program;
   const dynamic = options.dynamic ?? false;
   const targetPlatform = options.targetPlatform ?? process.platform;
   const hostFetch = options.hostFetch ?? false;
@@ -641,7 +667,7 @@ export function lowerToIr(
     });
   }
   const ffiImports = options.ffiImports ?? [];
-  const narrowingFacts = options.narrowingAssert === true ? analyzeNarrowing(program.getTypeChecker(), program.getSourceFiles()) : null;
+  const narrowingFacts = narrowing.facts;
   const validation = new Lowerer(program, entry, moduleOrder, dynamic, {
     targetPlatform,
     hostFetch,
@@ -680,6 +706,7 @@ export function lowerToIr(
         reachable,
         classUnionChecks,
         narrowingFacts,
+        narrowingMarks: narrowing.marks,
         targetPlatform,
         hostFetch,
         undefSlots,
@@ -2176,7 +2203,7 @@ export class Lowerer {
     this.hostFetch = mode.hostFetch ?? false;
     this.undefSlots = mode.undefSlots ?? false;
     this.classUnionChecks = mode.classUnionChecks ?? false;
-    this.narrowingAssert = mode.narrowingFacts ? new NarrowingAssert(mode.narrowingFacts) : null;
+    this.narrowingAssert = mode.narrowingFacts ? new NarrowingAssert(mode.narrowingFacts, mode.narrowingMarks ?? true) : null;
     this.startupCrash = mode.startupCrash ?? null;
     this.ffiImports = mode.ffiImports ?? [];
     this.ffiImportsByName = new Map(this.ffiImports.map((entry) => [entry.name, entry]));
