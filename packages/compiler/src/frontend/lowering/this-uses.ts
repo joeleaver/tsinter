@@ -50,13 +50,45 @@ export function thisMembersOf(fnLike: ts.FunctionLikeDeclaration): ReadonlySet<s
       return;
     }
     // These bind their own `this` (arrow functions do not): every
-    // function-like but an arrow, and classes.
-    if ((ts.isFunctionLike(n) && !ts.isArrowFunction(n)) || ts.isClassDeclaration(n) || ts.isClassExpression(n)) return;
+    // function-like but an arrow, and classes. Their computed member names
+    // and a class's `extends` clause still read the method's own `this`,
+    // which the copy does not follow there: such a body has no copy.
+    if ((ts.isFunctionLike(n) && !ts.isArrowFunction(n)) || ts.isClassDeclaration(n) || ts.isClassExpression(n)) {
+      if (outerThisParts(n).some(mentionsThis)) ok = false;
+      return;
+    }
     n.forEachChild(visit);
   };
   for (const p of fnLike.parameters) visit(p);
   if (fnLike.body !== undefined) visit(fnLike.body);
   return ok ? names : null;
+}
+
+/** The parts of a this-binding node `n` evaluated with the ENCLOSING
+ * `this`: its computed name, and for a class its heritage clauses and its
+ * members' computed names. */
+function outerThisParts(n: ts.Node): ts.Node[] {
+  const out: ts.Node[] = [];
+  const name = (n as { name?: ts.Node }).name;
+  if (name !== undefined && ts.isComputedPropertyName(name)) out.push(name);
+  if (ts.isClassDeclaration(n) || ts.isClassExpression(n)) {
+    for (const h of n.heritageClauses ?? []) out.push(h);
+    for (const m of n.members) {
+      const mName = (m as { name?: ts.Node }).name;
+      if (mName !== undefined && ts.isComputedPropertyName(mName)) out.push(mName);
+    }
+  }
+  return out;
+}
+
+/** Does `n` contain a `this` keyword anywhere? */
+function mentionsThis(n: ts.Node): boolean {
+  if (n.kind === ts.SyntaxKind.ThisKeyword) return true;
+  let found = false;
+  n.forEachChild((c) => {
+    if (!found && mentionsThis(c)) found = true;
+  });
+  return found;
 }
 
 /** The member a `this` keyword names (`this.x`, `this["x"]`), or null
