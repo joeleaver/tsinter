@@ -91,6 +91,17 @@ const e: any = new E();
 console.log(d.make.call(e, "/"), e.n, d.make("-"), d.n);`,
   },
   {
+    // An async method: the copy's call answers the method's promise.
+    id: "call-this-async-method",
+    src: `class A { n = "A"; }
+class D extends A { n = "D"; async make(): Promise<string> { return this.n + "?"; } }
+class E extends A { n = "E"; }
+const d: any = new D();
+const e: any = new E();
+d.make().then((v: any) => console.log("got", v));
+d.make.call(e).then((v: any) => console.log("got", v));`,
+  },
+  {
     // `d` is D's own: no ancestor has it, so the sibling stops by name
     // (Node reads undefined off E).
     id: "call-this-member-only-the-declarer-has",

@@ -224,8 +224,10 @@ function otherThisCalls(L: Lowerer, declarer: ClassInfo, name: string, th: () =>
   if (sig === undefined || sig.abstract === true) return [];
   const copy = thisAsCopy(L, declarer, name);
   if (copy === null) return [];
+  // The call answers the method's own type (an async copy's body returns
+  // the promise's inner type; its callers see the promise).
   const t: IrType & { kind: "object" } = { kind: "object", className: copy.ancestor.def.name };
-  const call: IrExpr = { kind: "call", callee: copy.fnName, args: [classUnview(L, th(), t, loc), ...argsOf()], type: copy.fn.returnType, loc };
+  const call: IrExpr = { kind: "call", callee: copy.fnName, args: [classUnview(L, th(), t, loc), ...argsOf()], type: sig.ret, loc };
   return [{
     kind: "if",
     cond: { kind: "jsViewOfClass", value: th(), className: t.className, type: BOOL, loc },

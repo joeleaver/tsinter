@@ -6,9 +6,9 @@
  * method `x` looks up with `d` as `this`. When `d` is no instance of the
  * method's own class, the compiled body (lowered against that class) can't
  * run on it. But a body that touches `this` only through named members
- * runs on any instance that has those members with the same types. Such
- * an instance is one of the nearest ancestor that declares them all, and
- * the body, lowered once more with `this` typed as that ancestor, reads
+ * runs on any instance that has those members with the same types: any
+ * instance of an ancestor that declares them all. The body, lowered once
+ * more with `this` typed as the farthest such ancestor, reads
  * and calls them through the ancestor's own layout and vtable. That is
  * Node's run on a `this` of another class under the same base.
  *
@@ -49,13 +49,9 @@ export function thisMembersOf(fnLike: ts.FunctionLikeDeclaration): ReadonlySet<s
       else names.add(name);
       return;
     }
-    // These bind their own `this` (arrow functions do not).
-    if (
-      ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) ||
-      ts.isClassDeclaration(n) || ts.isClassExpression(n)
-    ) {
-      return;
-    }
+    // These bind their own `this` (arrow functions do not): every
+    // function-like but an arrow, and classes.
+    if ((ts.isFunctionLike(n) && !ts.isArrowFunction(n)) || ts.isClassDeclaration(n) || ts.isClassExpression(n)) return;
     n.forEachChild(visit);
   };
   for (const p of fnLike.parameters) visit(p);
