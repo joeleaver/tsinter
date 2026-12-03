@@ -1,7 +1,7 @@
 repro|B1-module	wrong	0550744d
 repro|B1-local	wrong	6ea90951
 repro|B1-instanceof	right	cdd32877
-repro|round2-any-method-call	wrong	26d10c77
+repro|round2-any-method-call	stop	26d10c77
 repro|B1-n1-class-null-eq	wrong	3018aafa
 repro|B1-n2-class-null-truthy	stop	5511b89c
 repro|B1-n3-string-null-eq	wrong	20b56586
@@ -47,7 +47,7 @@ repro|round1-a	right	d98045fe
 repro|round1-b	right	70637cc8
 repro|round1-c	right	b2c311dd
 repro|gh292	wrong	0550744d
-repro|gh300	wrong	8ef4fa52
+repro|gh300	right	8ef4fa52
 repro|gh301-1	wrong	09a056e8
 repro|gh301-2	wrong	f661da5f
 repro|gh301-3	trap	d82f2b86
