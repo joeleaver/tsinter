@@ -1,8 +1,9 @@
 /* The native runner's host, shared between its units (native-runner N1):
  * wn_host.c (process, clocks, fs, zones), wn_ev.c (the event core: the
- * evPoll queue, the loop's wait, signals, fs.watch, stdin), wn_cp.c
- * (child processes), wn_net.c (TCP, UDP, lookups), wn_tls.c (the TLS
- * engine over Node's own OpenSSL, wn_trust.c) and wn_fetch.c (fetch).
+ * evPoll queue, the loop's wait, signals, stdin), wn_watch.c (fs.watch),
+ * wn_cp.c (child processes), wn_net.c (TCP, UDP, lookups), wn_tls.c (the
+ * TLS engine over Node's own OpenSSL, wn_trust.c), wn_fetch.c (fetch) and
+ * wn_audit.c (WN_FD_AUDIT, the leak measurement).
  *
  * THE HOST HOLDS NO GC REFERENCE: every value crossing abi.ts is a number
  * or bytes in the module's linear memory, and everything the host keeps
@@ -109,6 +110,9 @@ void wn_io_init(WnIo *io, int fd, WnIoFn cb, void *ctx);
 /* set the wanted events (0 removes it from the poller) */
 void wn_io_want(WnIo *io, uint32_t events);
 void wn_io_close(WnIo *io);
+/* the host's own descriptor, kept to the end: it never holds a wait open
+ * by itself, and WN_FD_AUDIT does not count it */
+void wn_io_internal(WnIo *io);
 /* work a host thread (a lookup, a request) finished: run fn(ctx) on the
  * program thread at the next wait */
 void wn_ev_post(void (*fn)(void *), void *ctx);
@@ -120,6 +124,12 @@ void wn_ev_hold(int delta);
  * open the module's next poll phase */
 void wn_ev_wait(double due);
 void wn_ev_begin_poll(void);
+
+/* the event core's half of WN_FD_AUDIT (wn_audit.c): whether a descriptor
+ * is one the host keeps for itself to the end, and the registrations that
+ * could still hold a wait open / whether an event is still queued */
+int wn_ev_own_fd(int fd);
+void wn_ev_audit_counts(int *live, int *queued);
 
 /* the child-process unit's descriptor hygiene: every descriptor the host
  * opens is close-on-exec */
