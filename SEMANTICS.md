@@ -9812,11 +9812,19 @@ leaving into typed storage follows (d)). So:
   reads and all instances, as Node's one prototype function (`o.m === o.m`
   and `o.m === p.m` hold; amended 2026-11-17). It takes its receiver from
   the call's own `this` — the view
-  for `o.m(x)`, another instance's view for `o.m.call(other, x)` — and a
-  call whose `this` is no instance of the class (a detached `const f =
-  o.m; f(x)`, where Node runs the method with `this` undefined) stops by
-  name, as does a method with a rest parameter called through it (GH
-  #186); (v) printing the view
+  for `o.m(x)`, another instance's view for `o.m.call(other, x)`. A `this`
+  that is an instance of another class runs the method as Node does when
+  the body uses `this` only to read, write or call named members (arrow
+  functions inside it included) and some ancestor of the declaring class
+  declares every one of them with the same type: the body runs on that
+  ancestor's instances through its layout and dispatch (amended
+  2026-12-03, GH #300). Any other call whose `this` is no instance of the
+  class stops by name: a `this` of a class without those members, a
+  method that passes `this` on as a value, uses `super`, a private
+  `#name`, a computed key other than a string literal or `delete` on
+  `this`, and a detached `const f = o.m; f(x)`, where Node runs the
+  method with `this` undefined. So does a method with a rest parameter
+  called through the view (GH #186); (v) printing the view
   (`console.log`, `util.inspect`, an assertion message) ends the program
   by name — `printing a 'C' instance shared with dynamic code is not
   supported yet` — where Node prints `C { … }` with its cycle markers;
