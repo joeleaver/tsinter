@@ -391,7 +391,7 @@ export class DcBuilder {
     c.i32Const(i);
     c.i32GtS();
     c.ifResult(this.dynRef);
-    this.dyn.arrAt(c, (x) => x.localGet(vecLocal), (x) => x.i32Const(i));
+    this.dyn.arrOwn(c, (x) => x.localGet(vecLocal), (x) => x.i32Const(i), "arg");
     c.else_();
     this.undef(c);
     c.end();
@@ -2119,7 +2119,7 @@ export class DcBuilder {
         c.localGet(P);
         c.i32TruncF64S();
         c.localSet(K);
-        this.dyn.arrAt(c, (x) => x.localGet(ARGS), (x) => x.localGet(K));
+        this.dyn.arrOwn(c, (x) => x.localGet(ARGS), (x) => x.localGet(K), "arg");
         c.else_();
         c.i32Const(-1);
         c.localSet(K);
@@ -2269,7 +2269,7 @@ export class DcBuilder {
       c.i32GeS();
       c.brIf(1);
       c.localGet(REST);
-      this.dyn.arrAt(c, (x) => x.localGet(1), (x) => x.localGet(I));
+      this.dyn.arrOwn(c, (x) => x.localGet(1), (x) => x.localGet(I), "arg");
       c.call(this.deps.vecPush());
       c.localGet(I);
       c.i32Const(1);

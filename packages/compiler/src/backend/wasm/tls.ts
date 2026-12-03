@@ -36,6 +36,7 @@
  * SEMANTICS.md S090 registers where this tier and Node part. */
 import { Code } from "./code.js";
 import { A, Fn, type X } from "./asm.js";
+import type { DynArrX } from "./dyn-array.js";
 import { F64, I32, ModuleBuilder, type ValType } from "./module.js";
 import { EV_SECURE, EV_TLS_ERROR, NET_LISTS, NET_SOCK_HTTP, NetBuilder, type NetList } from "./net.js";
 import { PEM_ASN1, PEM_BAD_BASE64, PEM_BAD_END_LINE, PEM_NONCANON, X509Builder, XI_BAD, XI_CN, XI_CN_N, XI_DNS, XI_DNS_N, XI_IPS, XI_IPS_N, XI_SAN } from "./tls-x509.js";
@@ -255,8 +256,8 @@ export interface TlsDeps {
   specificType: () => number;
   /** `(dyn) -> bytes`: a BYTES value's bytes. */
   dynBytes: () => number;
-  /** The checked-dynamic ARR payload: vec struct, its buffer type. */
-  dynArrVec: () => { struct: number; bufType: number };
+  /** The checked-dynamic ARR value's length and elements (dyn-array.ts). */
+  dynArr: () => DynArrX;
   /** The string[] vector: struct (len, buf), its buffer type. */
   strVec: () => { struct: number; bufType: number };
   /** The module can replace the default CA set (tls.setDefaultCACertificates). */
@@ -777,7 +778,7 @@ export class TlsBuilder {
       const N = f.local(I32);
       const E = f.local(this.dynRef);
       const R = f.local(I32);
-      const vec = this.deps.dynArrVec();
+      const arr = this.deps.dynArr();
       const PICKED = new Set(["pfx", "key", "passphrase", "cert", "clientCertEngine", "ca", "minVersion", "maxVersion", "secureProtocol", "crl", "ciphers", "dhparam", "sessionIdContext", "sessionTimeout", "ticketKeys", "secureOptions"]);
       const get = (key: string): X => () => {
         $.do($.sel(this.dynRef, $.isNull($.l(O)), $.nul(this.DT), $.call(this.deps.objGet(), $.l(O), this.lit($, key))));
@@ -849,9 +850,9 @@ export class TlsBuilder {
       $.put(V, get("ca"));
       $.if(this.truthy($, $.l(V)), () => {
         $.if($.eq(this.kind($, $.l(V)), $.i(K_ARR)), () => {
-          $.put(N, $.get(vec.struct, 0, $.cast(vec.struct, $.get(this.DT, 2, $.l(V)))));
+          $.put(N, arr.len($, $.l(V)));
           $.for(I, $.i(0), $.l(N), () => {
-            $.put(E, $.aget(vec.bufType, $.get(vec.struct, 1, $.cast(vec.struct, $.get(this.DT, 2, $.l(V)))), $.l(I)));
+            $.put(E, arr.get($, $.l(V), $.l(I)));
             this.keyOrCert($, "options.ca", $.l(E), fail);
             $.if($.not($.call(this.ctxPutFn(), $.i(OP_CTX_ADD_CA), $.l(CTX), this.pemBytes($, $.l(E)))), fail);
           });
@@ -867,9 +868,9 @@ export class TlsBuilder {
       $.put(V, get("cert"));
       $.if(this.truthy($, $.l(V)), () => {
         $.if($.eq(this.kind($, $.l(V)), $.i(K_ARR)), () => {
-          $.put(N, $.get(vec.struct, 0, $.cast(vec.struct, $.get(this.DT, 2, $.l(V)))));
+          $.put(N, arr.len($, $.l(V)));
           $.for(I, $.i(0), $.l(N), () => {
-            $.put(E, $.aget(vec.bufType, $.get(vec.struct, 1, $.cast(vec.struct, $.get(this.DT, 2, $.l(V)))), $.l(I)));
+            $.put(E, arr.get($, $.l(V), $.l(I)));
             this.keyOrCert($, "options.cert", $.l(E), fail);
             $.if($.gt($.l(I), $.i(0)), () => fenceKey("cert"));
             $.if($.not($.call(this.ctxPutFn(), $.i(OP_CTX_SET_CERT), $.l(CTX), this.pemBytes($, $.l(E)))), fail);
@@ -895,9 +896,9 @@ export class TlsBuilder {
       };
       $.if(this.truthy($, $.l(KEYV)), () => {
         $.if($.eq(this.kind($, $.l(KEYV)), $.i(K_ARR)), () => {
-          $.put(N, $.get(vec.struct, 0, $.cast(vec.struct, $.get(this.DT, 2, $.l(KEYV)))));
+          $.put(N, arr.len($, $.l(KEYV)));
           $.for(I, $.i(0), $.l(N), () => {
-            $.put(E, $.aget(vec.bufType, $.get(vec.struct, 1, $.cast(vec.struct, $.get(this.DT, 2, $.l(KEYV)))), $.l(I)));
+            $.put(E, arr.get($, $.l(KEYV), $.l(I)));
             // { pem, passphrase } entries
             $.if($.eq(this.kind($, $.l(E)), $.i(K_OBJ)), () => fenceKey("key"));
             $.if($.gt($.l(I), $.i(0)), () => fenceKey("key"));
@@ -957,9 +958,9 @@ export class TlsBuilder {
       $.put(V, get("crl"));
       $.if($.not(this.nullish($, $.l(V))), () => {
         $.if($.eq(this.kind($, $.l(V)), $.i(K_ARR)), () => {
-          $.put(N, $.get(vec.struct, 0, $.cast(vec.struct, $.get(this.DT, 2, $.l(V)))));
+          $.put(N, arr.len($, $.l(V)));
           $.if($.gt($.l(N), $.i(0)), () => {
-            $.put(E, $.aget(vec.bufType, $.get(vec.struct, 1, $.cast(vec.struct, $.get(this.DT, 2, $.l(V)))), $.i(0)));
+            $.put(E, arr.get($, $.l(V), $.i(0)));
             this.keyOrCert($, "options.crl", $.l(E), fail);
             fenceKey("crl");
           });
@@ -2105,14 +2106,14 @@ export class TlsBuilder {
     return this.fn("pemDyn", [this.dynRef, this.strRef], [this.bytesRef], (f, $) => {
       const [D, WHAT] = [0, 1];
       const V = f.local(this.dynRef);
-      const vec = this.deps.dynArrVec();
+      const arr = this.deps.dynArr();
       $.put(V, $.l(D));
       $.if($.eq(this.kind($, $.l(V)), $.i(K_ARR)), () => {
-        $.if($.ne($.get(vec.struct, 0, $.cast(vec.struct, $.get(this.DT, 2, $.l(V)))), $.i(1)), () => {
+        $.if($.ne(arr.len($, $.l(V)), $.i(1)), () => {
           this.fence($, this.cat($, $.l(WHAT), this.lit($, " holding an array of other than one entry")));
           $.ret($.nul(this.BT));
         });
-        $.put(V, $.aget(vec.bufType, $.get(vec.struct, 1, $.cast(vec.struct, $.get(this.DT, 2, $.l(V)))), $.i(0)));
+        $.put(V, arr.get($, $.l(V), $.i(0)));
       });
       $.if($.eq(this.kind($, $.l(V)), $.i(K_STR)), () => $.ret($.call(this.deps.strToBytes(), this.dstr($, $.l(V)))));
       $.if($.eq(this.kind($, $.l(V)), $.i(K_BYTES)), () => $.ret($.call(this.deps.dynBytes(), $.l(V))));

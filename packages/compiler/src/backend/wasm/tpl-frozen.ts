@@ -172,7 +172,7 @@ export class TplFrozen {
       c.localGet(0);
       c.return_();
       c.end();
-      d.arrAt(c, (x) => d.arrPayload(x, (y) => y.localGet(KEYS)), (x) => x.i32Const(0));
+      d.arrOwn(c, (x) => d.arrPayload(x, (y) => y.localGet(KEYS)), (x) => x.i32Const(0), "keys");
       c.structGet(dynT, DYN_REF);
       emitFlatCast(c, this.k.deps.strType());
       c.localSet(KEY);

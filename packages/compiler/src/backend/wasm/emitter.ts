@@ -187,6 +187,7 @@ import {
   BUILTIN_OBJ_PROTO,
   type DynHandleDeps,
 } from "./dyn.js";
+import { dynArrX, dynElemHooks, emitVecRead } from "./dyn-array.js";
 import { InspectBuilder } from "./inspect.js";
 import { armIcStats, clearIcStats, countArgVec, emitIcStatsReport, icStatsOn } from "./ic-stats.js";
 import { CallIc, callCacheableName, DIRECT_MAX } from "./ic-call.js";
@@ -4276,14 +4277,14 @@ class Assembler {
         const M = 2;
         dyn.arrLen(x, (y) => y.localGet(1));
         x.ifResult(this.strRef);
-        dyn.arrAt(x, (y) => y.localGet(1), (y) => y.i32Const(0));
+        dyn.arrOwn(x, (y) => y.localGet(1), (y) => y.i32Const(0), "arg");
         x.structGet(dynT, DYN_KIND);
         x.i32Const(DK.UNDEF);
         x.i32Eq();
         x.ifResult(this.strRef);
         this.pushStrLitInto(x, "");
         x.else_();
-        dyn.arrAt(x, (y) => y.localGet(1), (y) => y.i32Const(0));
+        dyn.arrOwn(x, (y) => y.localGet(1), (y) => y.i32Const(0), "arg");
         x.call(dyn.toStrUser());
         x.end();
         x.else_();
@@ -4323,7 +4324,7 @@ class Assembler {
         const V = 6;
         dyn.arrLen(x, (y) => y.localGet(1));
         x.ifResult(dyn.dynRef());
-        dyn.arrAt(x, (y) => y.localGet(1), (y) => y.i32Const(0));
+        dyn.arrOwn(x, (y) => y.localGet(1), (y) => y.i32Const(0), "arg");
         x.else_();
         undef(x);
         x.end();
@@ -4464,7 +4465,7 @@ class Assembler {
       const isErrThunk = this.omThunk("isError", [], (x) => {
         dyn.arrLen(x, (y) => y.localGet(1));
         x.ifResult(I32);
-        dyn.arrAt(x, (y) => y.localGet(1), (y) => y.i32Const(0));
+        dyn.arrOwn(x, (y) => y.localGet(1), (y) => y.i32Const(0), "arg");
         x.call(dyn.isError());
         x.else_();
         x.i32Const(0);
@@ -4496,7 +4497,7 @@ class Assembler {
         const K = 3;
         dyn.arrLen(x, (y) => y.localGet(1));
         x.ifResult(dyn.dynRef());
-        dyn.arrAt(x, (y) => y.localGet(1), (y) => y.i32Const(0));
+        dyn.arrOwn(x, (y) => y.localGet(1), (y) => y.i32Const(0), "arg");
         x.else_();
         undef(x);
         x.end();
@@ -4598,7 +4599,7 @@ class Assembler {
       this.dyn.arrLen(c, (x) => x.localGet(1));
       c.i32GeS();
       c.brIf(1);
-      this.dyn.arrAt(c, (x) => x.localGet(1), (x) => x.localGet(I));
+      this.dyn.arrOwn(c, (x) => x.localGet(1), (x) => x.localGet(I), "arg");
       c.call(this.dyn.toStrUser());
       c.drop();
       c.globalGet(this.exc().kindG);
@@ -6820,7 +6821,7 @@ class Assembler {
     c.localGet(N);
     c.i32GeU();
     c.brIf(1);
-    dyn.arrAt(c, (x) => x.localGet(A), (x) => x.localGet(I));
+    dyn.arrGet(c, (x) => x.localGet(A), (x) => x.localGet(I));
     c.localTee(X);
     c.refIsNull();
     c.ifResult(I32);
@@ -7078,13 +7079,13 @@ class Assembler {
     c.localGet(N);
     c.i32GeU();
     c.brIf(1);
-    dyn.arrAt(c, (x) => x.localGet(1), (x) => x.localGet(I));
+    dyn.arrOwn(c, (x) => x.localGet(1), (x) => x.localGet(I), "internal");
     c.structGet(dynT, DYN_REF);
     c.localGet(0);
     c.structGet(dynT, DYN_REF);
     c.refEq();
     c.ifVoid();
-    dyn.arrAt(c, (x) => x.localGet(2), (x) => x.localGet(I));
+    dyn.arrOwn(c, (x) => x.localGet(2), (x) => x.localGet(I), "internal");
     ret();
     c.end();
     c.localGet(I);
@@ -7152,12 +7153,12 @@ class Assembler {
       c.localGet(N);
       c.i32GeU();
       c.brIf(1);
-      dyn.arrAt(c, (x) => x.localGet(SA), (x) => x.localGet(I));
+      dyn.arrOwn(c, (x) => x.localGet(SA), (x) => x.localGet(I), "internal");
       c.localSet(V);
       dyn.arrPayload(c, (x) => x.localGet(V));
       c.localSet(A);
       for (const half of [0, 1]) {
-        dyn.arrAt(c, (x) => x.localGet(A), (x) => x.i32Const(half));
+        dyn.arrOwn(c, (x) => x.localGet(A), (x) => x.i32Const(half), "internal");
         c.localGet(1);
         c.localGet(2);
         c.call(idx);
@@ -7311,7 +7312,7 @@ class Assembler {
     c.localGet(N);
     c.i32GeU();
     c.brIf(1);
-    dyn.arrAt(c, (x) => x.localGet(SA), (x) => x.localGet(I));
+    dyn.arrMove(c, (x) => x.localGet(SA), (x) => x.localGet(I));
     c.localTee(V);
     c.refIsNull();
     c.ifVoid();
@@ -10754,6 +10755,7 @@ class Assembler {
       dynArrRef: () => this.dyn.arrRef(),
       dynArrBufType: () => this.dynArgsBufType(),
       dynArrStructType: () => this.dynArrStructType(),
+      dynArrOwn: (c, v, i, why) => this.dyn.arrOwn(c, v, i, why),
       boxBytes: (c, pushPayload) => this.dyn.boxBytes(c, pushPayload),
       pushBytesPayload: (c, pushBytes) => this.dyn.pushNewBytesPayload(c, pushBytes, (cc) => cc.i32Const(1)),
       emitDispatch: () => this.events.emitDispatch(),
@@ -14086,10 +14088,7 @@ class Assembler {
       truthy: () => this.dyn.truthy(),
       specificType: () => this.dyn.specificType(),
       dynBytes: () => this.tlsDynBytesFn(),
-      dynArrVec: () => {
-        const info = this.dynVecInfo();
-        return { struct: info.struct, bufType: info.bufType };
-      },
+      dynArr: () => dynArrX(this.dyn),
       strVec: () => {
         const v = strVec();
         return { struct: v.struct, bufType: v.bufType };
@@ -14374,10 +14373,7 @@ class Assembler {
       dynRef: () => this.dyn.dynRef(),
       dynT: () => this.dyn.dynT(),
       dynBytes: () => this.tlsDynBytesFn(),
-      dynArrVec: () => {
-        const info = this.dynVecInfo();
-        return { struct: info.struct, bufType: info.bufType };
-      },
+      dynArr: () => dynArrX(this.dyn),
     });
     return this.dgramField;
   }
@@ -15756,7 +15752,7 @@ class Assembler {
       c.i32Const(1);
       c.i32Eq();
       c.ifVoid();
-      this.dyn.arrAt(c, (x) => x.localGet(ARGS), (x) => x.i32Const(0));
+      this.dyn.arrOwn(c, (x) => x.localGet(ARGS), (x) => x.i32Const(0), "arg");
       c.localTee(A0);
       c.structGet(dynT, DYN_KIND);
       c.i32Const(DK.STR);
@@ -15935,7 +15931,7 @@ class Assembler {
       c.localGet(ARGC);
       c.i32LtU();
       c.ifResult(dynRefT);
-      this.dyn.arrAt(c, (x) => x.localGet(ARGS), (x) => x.i32Const(i));
+      this.dyn.arrOwn(c, (x) => x.localGet(ARGS), (x) => x.i32Const(i), "arg");
       c.else_();
       c.globalGet(this.dyn.undefinedGlobal());
       c.end();
@@ -17738,7 +17734,7 @@ class Assembler {
         $.put(N, $.raw((c) => this.dyn.arrLen(c, (x) => this.dyn.arrPayload(x, (y) => y.localGet(D)))));
         $.put(ARR, $.anew(this.http.hvArrT, $.l(N)));
         $.for(I, $.i(0), $.l(N), () => {
-          $.put(E, $.call(this.httpDynToHvFn(), $.raw((c) => this.dyn.arrAt(c, (x) => this.dyn.arrPayload(x, (y) => y.localGet(D)), (x) => x.localGet(I)))));
+          $.put(E, $.call(this.httpDynToHvFn(), $.raw((c) => this.dyn.arrGet(c, (x) => this.dyn.arrPayload(x, (y) => y.localGet(D)), (x) => x.localGet(I)))));
           $.if($.g(this.exc().kindG), () => $.ret($.nul(HT)));
           $.if($.isNull($.l(E)), () => this.httpFence($, this.httpLit($, "an undefined element in a header value array"), $.nul(HT)));
           $.aset(this.http.hvArrT, $.l(ARR), $.l(I), $.l(E));
@@ -17848,7 +17844,7 @@ class Assembler {
       });
       $.if($.eq(k, $.i(DK.ARR)), () => {
         $.put(N, $.raw((c) => this.dyn.arrLen(c, (x) => this.dyn.arrPayload(x, (y) => y.localGet(D)))));
-        const at = (i: X): X => $.raw((c) => this.dyn.arrAt(c, (x) => this.dyn.arrPayload(x, (y) => y.localGet(D)), () => i()));
+        const at = (i: X): X => $.raw((c) => this.dyn.arrGet(c, (x) => this.dyn.arrPayload(x, (y) => y.localGet(D)), () => i()));
         $.if($.andThen($.gt($.l(N), $.i(0)), $.eq(this.dk($, at($.i(0))), $.i(DK.ARR))), () =>
           this.httpFence($, this.httpLit($, "writeHead with an array of [name, value] arrays"), $.nul(this.http.hentArrT)),
         );
@@ -18464,7 +18460,7 @@ class Assembler {
       this.dyn.arrLen(c, (x) => x.localGet(ARGS));
       c.localSet(ARGC);
       [A0, A1, A2].forEach((local, i) => {
-        $.put(local, $.sel(dynRefT, $.ltU($.i(i), $.l(ARGC)), $.raw((x) => this.dyn.arrAt(x, (y) => y.localGet(ARGS), (y) => y.i32Const(i))), $.g(this.dyn.undefinedGlobal())));
+        $.put(local, $.sel(dynRefT, $.ltU($.i(i), $.l(ARGC)), $.raw((x) => this.dyn.arrOwn(x, (y) => y.localGet(ARGS), (y) => y.i32Const(i), "arg")), $.g(this.dyn.undefinedGlobal())));
       });
       const kindOf = (local: number): X => this.dk($, $.l(local));
       const fenceMsg = (what: string): void => this.httpFence($, this.httpLit($, `${what} is not supported yet`), $.nul(dynT));
@@ -20350,7 +20346,7 @@ class Assembler {
           for (let i = 0; i < fields.length; i++) {
             const inner = this.dynMatchHelper(fields[i]!.type, loc);
             if (inner === null) return false;
-            dyn.arrAt(c, (x) => x.localGet(a), (x) => x.i32Const(i));
+            dyn.arrGet(c, (x) => x.localGet(a), (x) => x.i32Const(i));
             c.call(inner);
             c.i32Eqz();
             c.ifVoid();
@@ -20501,7 +20497,7 @@ class Assembler {
         c.localGet(n);
         c.i32GeU();
         c.brIf(1);
-        dyn.arrAt(c, (x) => x.localGet(a), (x) => x.localGet(i));
+        dyn.arrGet(c, (x) => x.localGet(a), (x) => x.localGet(i));
         c.call(inner);
         c.i32Eqz();
         c.ifVoid();
@@ -20622,7 +20618,7 @@ class Assembler {
           for (let i = 0; i < fields.length; i++) {
             const inner = this.dynFitsHelper(fields[i]!.type, loc, lenient);
             if (inner === null) return false;
-            dyn.arrAt(c, (x) => x.localGet(a), (x) => x.i32Const(i));
+            dyn.arrGet(c, (x) => x.localGet(a), (x) => x.i32Const(i));
             c.call(inner);
             c.i32Eqz();
             c.ifVoid();
@@ -20875,7 +20871,7 @@ class Assembler {
         c.localGet(n);
         c.i32GeU();
         c.brIf(1);
-        dyn.arrAt(c, (x) => x.localGet(a), (x) => x.localGet(i));
+        dyn.arrGet(c, (x) => x.localGet(a), (x) => x.localGet(i));
         c.call(inner);
         c.i32Eqz();
         c.ifVoid();
@@ -21112,7 +21108,7 @@ class Assembler {
             const slot = info.fieldIndex.get(f.name);
             if (inner === null || slot === undefined) return false;
             c.localGet(r);
-            dyn.arrAt(c, (x) => x.localGet(a), (x) => x.i32Const(i));
+            dyn.arrGet(c, (x) => x.localGet(a), (x) => x.i32Const(i));
             dyn.pushPathIndex(c, (x) => x.localGet(1), (x) => x.i32Const(i));
             c.call(inner);
             c.structSet(info.struct, slot);
@@ -21453,7 +21449,7 @@ class Assembler {
         c.i32GeU();
         c.brIf(1);
         c.localGet(r);
-        dyn.arrAt(c, (x) => x.localGet(a), (x) => x.localGet(i));
+        dyn.arrGet(c, (x) => x.localGet(a), (x) => x.localGet(i));
         dyn.pushPathIndex(c, (x) => x.localGet(1), (x) => x.localGet(i));
         c.call(inner);
         c.call(this.vecs.pushOne(out));
@@ -21767,7 +21763,7 @@ class Assembler {
         c.localGet(n);
         c.i32LtU();
         c.ifResult(dynRef);
-        dyn.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(i));
+        dyn.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(i), "arg");
         c.else_();
         c.globalGet(dyn.undefinedGlobal());
         c.end();
@@ -21837,7 +21833,7 @@ class Assembler {
       c.i32GeU();
       c.brIf(1);
       c.localGet(restVec);
-      dyn.arrAt(c, (x) => x.localGet(1), (x) => x.localGet(i));
+      dyn.arrOwn(c, (x) => x.localGet(1), (x) => x.localGet(i), "arg");
       c.call(dyn.arrPush());
       c.localGet(i);
       c.i32Const(1);
@@ -25767,7 +25763,7 @@ class Assembler {
         code.localSet(mp);
         code.localGet(mp);
         this.walkExpr(e.seed);
-        code.call(this.maps.addAll(info, vecInfo.struct, vecInfo.bufType));
+        code.call(this.maps.addAll(info, vecInfo.struct, (c) => emitVecRead(c, vecInfo, dynElemHooks(() => this.dyn), "get")));
         code.localGet(mp);
         this.releaseScratch(mapRef, mp);
         return;
@@ -27790,7 +27786,7 @@ class Assembler {
           code.f64Lt();
           code.i32And();
           this.openIfResult(this.dyn.dynRef());
-          this.dyn.arrAt(
+          this.dyn.arrGet(
             code,
             (c) => c.localGet(d),
             (c) => {
@@ -30032,11 +30028,7 @@ class Assembler {
           code.localGet(N);
           code.i32GeU();
           code.brIf(1);
-          this.dyn.arrAt(
-            code,
-            (c) => c.localGet(DVEC),
-            (c) => c.localGet(I_),
-          );
+          this.dyn.arrOwn(code, (c) => c.localGet(DVEC), (c) => c.localGet(I_), "built");
           code.structGet(this.dyn.dynT(), DYN_REF);
           emitFlatCast(code, this.strType);
           const ELEM = this.acquireScratch(this.strRef);
@@ -31095,11 +31087,7 @@ class Assembler {
           code.brIf(1);
           // The element: a dyn OBJECT carrying "%dtype" (number) and
           // "name" (string).
-          this.dyn.arrAt(
-            code,
-            (c) => c.localGet(DVEC),
-            (c) => c.localGet(I_),
-          );
+          this.dyn.arrOwn(code, (c) => c.localGet(DVEC), (c) => c.localGet(I_), "built");
           const ELEMDYN = this.acquireScratch(dynRefT);
           code.localSet(ELEMDYN);
           const objRefT = this.dyn.objRef();
@@ -31407,11 +31395,7 @@ class Assembler {
           code.localGet(N2);
           code.i32GeU();
           code.brIf(1);
-          this.dyn.arrAt(
-            code,
-            (c) => c.localGet(ADDRARR),
-            (c) => c.localGet(I2),
-          );
+          this.dyn.arrOwn(code, (c) => c.localGet(ADDRARR), (c) => c.localGet(I2), "built");
           const ADDRDYN = this.acquireScratch(dynRefT);
           code.localSet(ADDRDYN);
           const ADDROBJ = this.acquireScratch(objRefT);
@@ -31758,11 +31742,7 @@ class Assembler {
             code.localGet(N);
             code.i32GeU();
             code.brIf(1);
-            this.dyn.arrAt(
-              code,
-              (c) => c.localGet(DVEC),
-              (c) => c.localGet(I_),
-            );
+            this.dyn.arrOwn(code, (c) => c.localGet(DVEC), (c) => c.localGet(I_), "built");
             code.structGet(this.dyn.dynT(), DYN_REF);
             emitFlatCast(code, this.strType);
             const ELEM = this.acquireScratch(this.strRef);
@@ -37384,6 +37364,7 @@ class Assembler {
   private get vecs(): VecBuilder {
     this.vecsField ??= new VecBuilder(this.mb, {
       undefSlots: this.undefSlots,
+      dynElems: dynElemHooks(() => this.dyn),
       idSlot: this.idKeys,
       holesFlag: () => this.holesMadeGlobal(),
       unionUndefGlobal: () => this.unions.unitGlobal(UNDEF_UNION_TAG),
@@ -39973,7 +39954,7 @@ class Assembler {
     // `argsExpr` is a `dynArrLit` — walking it produces a BOXED dyn ARR
     // value (emitter.ts's own "dynArrLit" case: `this.dyn.boxArr(code,
     // (c) => c.localGet(a))`), NEVER the raw vec struct directly. Unbox
-    // via `arrPayload`, then read length/elements with `arrLen`/`arrAt`
+    // via `arrPayload`, then read length/elements with `arrLen`/`arrOwn`
     // (the UNCHECKED reads — `vecs.get()` TRAPS out of range, which is
     // wrong here: an absent position is a NORMAL "undefined" case, not a
     // bug).
@@ -39992,11 +39973,7 @@ class Assembler {
       code.i32Const(idx);
       code.i32GtU();
       this.openIfResult(dynRefT);
-      this.dyn.arrAt(
-        code,
-        (c) => c.localGet(ARR),
-        (c) => c.i32Const(idx),
-      );
+      this.dyn.arrOwn(code, (c) => c.localGet(ARR), (c) => c.i32Const(idx), "nullable");
       code.else_();
       code.refNull(dynT);
       this.close();
@@ -42704,7 +42681,7 @@ class Assembler {
     else dyn.boxBool(c, (x) => x.i32Const(0));
     c.return_();
     c.end();
-    dyn.arrAt(c, (x) => x.localGet(1), (x) => x.i32Const(0));
+    dyn.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(0), "arg");
     c.localSet(A);
     if (name === "String") {
       c.localGet(A);
@@ -43232,7 +43209,7 @@ class Assembler {
     }
     const ARGS = 1;
     const v = this.wlocal(w, dynRef);
-    dyn.arrAt(c, (x) => x.localGet(ARGS), (x) => x.i32Const(0));
+    dyn.arrOwn(c, (x) => x.localGet(ARGS), (x) => x.i32Const(0), "arg");
     c.localSet(v);
     const extraLocals: number[] = [];
     if (plan.numExtras > 0) {
@@ -43245,7 +43222,7 @@ class Assembler {
         c.localGet(n);
         c.i32LtU();
         c.ifResult(dynRef);
-        dyn.arrAt(c, (x) => x.localGet(ARGS), (x) => x.i32Const(1 + i));
+        dyn.arrOwn(c, (x) => x.localGet(ARGS), (x) => x.i32Const(1 + i), "arg");
         c.else_();
         c.globalGet(dyn.undefinedGlobal());
         c.end();
@@ -43404,7 +43381,7 @@ class Assembler {
     c.i32GeU();
     c.brIf(1);
     c.localGet(restArr);
-    dyn.arrAt(c, (x) => x.localGet(fullPayload), (x) => x.localGet(i));
+    dyn.arrOwn(c, (x) => x.localGet(fullPayload), (x) => x.localGet(i), "built");
     c.call(dyn.arrPush());
     c.localGet(i);
     c.i32Const(1);
@@ -43529,7 +43506,7 @@ class Assembler {
     c.localGet(n);
     c.i32GeU();
     c.brIf(1);
-    dyn.arrAt(c, (x) => x.localGet(keysPayload), (x) => x.localGet(i));
+    dyn.arrOwn(c, (x) => x.localGet(keysPayload), (x) => x.localGet(i), "keys");
     c.structGet(dyn.dynT(), DYN_REF);
     emitFlatCast(c, this.strType);
     c.localSet(k);
@@ -43586,7 +43563,7 @@ class Assembler {
       const elem = elems[i];
       if (!elem) continue; // a hole (or an absent index): iterN already accounted for the slot, nothing binds
       const val = this.wlocal(w, dyn.dynRef());
-      dyn.arrAt(c, (x) => x.localGet(payload), (x) => x.i32Const(i));
+      dyn.arrOwn(c, (x) => x.localGet(payload), (x) => x.i32Const(i), "built");
       c.localSet(val);
       if (!this.emitFnEvalApplyDefault(ctx, val, elem.default, loc)) return false;
       if (!this.emitFnEvalBindSub(ctx, elem.sub, val, loc)) return false;
@@ -43717,7 +43694,7 @@ class Assembler {
           if (item === null) {
             // A hole in an array-literal DEFAULT: `[,]`'s absent slot
             // reads as `undefined` once boxed (this value is only ever
-            // consumed through the SAME `arrAt` read path an ordinary
+            // consumed through the SAME `arrGet` read path an ordinary
             // element uses, which cannot distinguish a hole from an
             // explicit undefined — JS itself only tells them apart via
             // `in`/enumeration, unreachable through this recognizer's
@@ -54485,7 +54462,7 @@ class Assembler {
     code.localGet(ps);
     code.localGet(i);
     code.f64ConvertI32S();
-    this.dyn.arrAt(code, (x) => x.localGet(flat), (x) => x.localGet(i));
+    this.dyn.arrOwn(code, (x) => x.localGet(flat), (x) => x.localGet(i), "nullable");
     code.call(this.dynPromResolveFn());
     code.call(this.vecs.set(entries));
     code.localGet(i);
@@ -56028,7 +56005,7 @@ class Assembler {
       c.i32Const(i);
       c.i32GtS();
       c.ifResult(dynRef);
-      this.dyn.arrAt(c, (x) => x.localGet(ARGS), (x) => x.i32Const(i));
+      this.dyn.arrOwn(c, (x) => x.localGet(ARGS), (x) => x.i32Const(i), "arg");
       c.else_();
       c.globalGet(this.dyn.undefinedGlobal());
       c.end();

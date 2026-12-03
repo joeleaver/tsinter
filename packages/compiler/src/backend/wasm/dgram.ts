@@ -20,6 +20,7 @@
  * SEMANTICS.md S090 registers where this tier and Node part. */
 import { Code } from "./code.js";
 import { A, Fn, type X } from "./asm.js";
+import type { DynArrX } from "./dyn-array.js";
 import { F64, I32, ModuleBuilder, type ValType } from "./module.js";
 import { NetBuilder } from "./net.js";
 
@@ -126,7 +127,8 @@ export interface DgramDeps {
   dynRef: () => ValType;
   dynT: () => number;
   dynBytes: () => number;
-  dynArrVec: () => { struct: number; bufType: number };
+  /** The checked-dynamic ARR value's length and elements (dyn-array.ts). */
+  dynArr: () => DynArrX;
 }
 
 export class DgramBuilder {
@@ -1096,7 +1098,7 @@ export class DgramBuilder {
       const E = f.local(this.dynRef);
       const BYTES = f.local(this.bytesRef);
       const PNUM = f.local(F64);
-      const vec = this.deps.dynArrVec();
+      const arr = this.deps.dynArr();
       const expected = "of type string or an instance of Buffer, TypedArray, or DataView";
       const argType = (name: string, d: X): void => {
         this.throwErr($, "%TypeError", this.cat($, this.lit($, `The "${name}" argument must be ${expected}. Received `), $.call(this.deps.specificType(), d)), "ERR_INVALID_ARG_TYPE");
@@ -1149,9 +1151,9 @@ export class DgramBuilder {
       });
       // the list
       $.if($.eq(this.kind($, $.l(BUF)), $.i(K_ARR)), () => {
-        $.put(N, $.get(vec.struct, 0, $.cast(vec.struct, $.get(this.DT, 2, $.l(BUF)))));
+        $.put(N, arr.len($, $.l(BUF)));
         $.for(I, $.i(0), $.l(N), () => {
-          $.put(E, $.aget(vec.bufType, $.get(vec.struct, 1, $.cast(vec.struct, $.get(this.DT, 2, $.l(BUF)))), $.l(I)));
+          $.put(E, arr.get($, $.l(BUF), $.l(I)));
           $.if($.not(isBuf($.l(E))), () => argType("buffer list arguments", $.l(BUF)));
         });
       }, () => {
