@@ -1183,7 +1183,14 @@ every reader answers as Node does — `Object.keys(a)` is `["0","3"]` after
 `<2 empty items>`. The GH #86 and #204 amendments (the `in`/hasOwn and
 printing fences over a padded index) went with it. The c and llvm lanes
 keep the padding as this paragraph used to describe until N4. What stays:
-the non-index keys below, and the dense limit (S152).
+the non-index keys below, and the dense limit (S152). Since GH #214 H3 a
+dynamic array is also BUILT with holes as Node builds it: the elisions of
+a literal into `any[]`/`unknown[]` (`[1, , 3]`, `[...xs, , 1]`; before H3
+a build refusal, SC1090) and `new Array(n)`/`Array(n)` (before H3 SC2020),
+while `Array.from({ length: n })` makes `undefined` elements, not holes
+(before H3 SC2011). A JavaScript literal whose elements have a static type
+(`[1, , "x"]` is a `(number | string)[]`) is a typed array and keeps
+S119's holes.
 
 **A non-index key ends the program where Node writes** (GH #86 review,
 S122: on the wasm and wasm-native lanes it is a fence — `tsinter:
@@ -10370,7 +10377,8 @@ past an end, or an elision) and the array holds an element's `undefined`. An arr
 (the out-of-order fill) is exact everywhere; in a program that made a hole,
 an array holding an EXPLICIT `undefined` fences too (the over-approximation
 the missing per-element hole mark costs). `new Array(n)` with n > 0 makes n
-holes the same way (Step 2B; before it, a compile refusal); an n that is not
+holes the same way (Step 2B; before it, a compile refusal; into a DYNAMIC
+array it makes real holes instead, GH #214 H3, S016); an n that is not
 a valid array length throws V8's `RangeError: Invalid array length`, and an
 n above 2^24 (16777216) stops the program by name ("new Array(n) with n above
 16777216", SC1090, S122): every hole is allocated here, where V8 keeps a large
@@ -13251,7 +13259,7 @@ function values a `() => number` or `(message: string) => void` slot holds
 and SB-33..SB-48 in `packages/compiler/test/wasm-stdlib-batch-builtins.test.ts`
 (wasm and wasm-native, against Node).
 
-## S152 — A dynamic array holds at most 2^26 elements; any growth past that stops by name *(wasm and wasm-native)*
+## S152 — A dynamic array holds at most 2^26 elements; any growth or constructor past that stops by name *(wasm and wasm-native)*
 
 A dynamic array is one vector, and since GH #214 H2 a write past its end, or
 a `length` assignment that grows it, leaves real holes (S016's retirement):
@@ -13281,6 +13289,18 @@ limit and trapped without a message ("requested new array is too large"
 on wasm-native). The two stops name the same limit; the far-write one
 says why holes reach it sooner than Node does.
 
+**The constructors (GH #214 H3).** `new Array(n)` and `Array(n)` into a
+dynamic array (an `any[]` or `unknown[]` slot, or an untyped JavaScript
+binding) are an empty array whose `length` is then set to `n`, so they make
+`n` holes up to the same limit and stop with the same text above it, where
+Node makes a sparse array (`new Array(67108865)`). Mapper-less
+`Array.from({ length: n })` into a dynamic array sets the length the same
+way and then fills every slot with `undefined`, so it stops above the
+limit too, where Node builds the dense array of `undefined`s it was asked
+for (memory permitting). Below the limit both are Node's answers exactly,
+including V8's `RangeError: Invalid array length` for an `n` that is not a
+valid array length (for `Array.from`, a ToLength past 2^32 - 1).
+
 Why 2^26: measured on nico-top (design note `docs/design/dynamic-array-holes.md`
 §3.3; `a[n-1] = 1` on a one-element array, then a walk over every hole):
 at 2^26 the wasm lane takes 1.5 s and 632 MB peak RSS (about 8 bytes a
@@ -13297,4 +13317,6 @@ note §3.3), not a larger dense limit.
 dense limit" and "push past the dense limit" in the "H2 named stops" block
 of `packages/compiler/test/wasm-dyn-array-holes-matrix.test.ts` (wasm and
 wasm-native; the push row fills the array to exactly 2^26 first); the
-far-write run at exactly 2^26 is the design note's measurement.
+far-write run at exactly 2^26 is the design note's measurement. The constructors' stops: "new Array(n) past the dense limit" and
+"Array.from({ length }) past the dense limit" in
+`packages/compiler/test/wasm-dyn-array-holes-h3.test.ts`.

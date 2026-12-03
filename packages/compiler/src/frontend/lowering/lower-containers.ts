@@ -17,6 +17,7 @@ import { DYN_DISPATCH_METHODS, carriesFields, castsParam, islandPrimitiveExit, p
 import { typeKey } from "../types.js";
 import { concatAll, dynFilterHelper, dynFlatMapHelper, dynRecvThrows, throwTypeError } from "./lower-dyn-walks.js";
 import { dynUndefinedExpr, isPrimitiveArgType, own, WidthLift, withEsFnName } from "./lowerer.js";
+import { dynArrayTarget, lowerDynArrayFromLength } from "./dyn-array-make.js";
 
 /** Lower an expression whose checker type is statically `undefined`/`void`.
  * Optional builtin arguments use this before their ordinary expected-type
@@ -3392,8 +3393,13 @@ export function lowerTypedArrayFromCall(L: Lowerer, call: ts.CallExpression, acc
     // read (SEMANTICS.md 46). Scalar elements have no absent value that
     // isn't a LIE on read (0 where Node says undefined) — fenced.
     if (args.length === 1 && ts.isObjectLiteralExpression(args[0]!) && args[0]!.properties.length === 1) {
-      const n = lowerLengthProp(L, args[0]!.properties[0]!);
+      // GH #214 H3: into a dynamic array, `undefined` elements (never holes
+      // — Array.from writes every index), the length taken by ToNumber.
+      const dynTarget = dynArrayTarget(L, call);
+      const n = lowerLengthProp(L, args[0]!.properties[0]!, dynTarget === null ? F64 : undefined);
       if (n) {
+        const made = dynTarget !== null ? lowerDynArrayFromLength(L, n, args[0]!.properties[0]!, dynTarget, loc) : null;
+        if (made) return made;
         if (n.type.kind !== "f64") L.badType(args[0]!, L.typeOf(args[0]!));
         const arrT = L.mapTypeOf(L.typeOf(call));
         if (arrT?.kind !== "array") L.badType(call, L.typeOf(call));
@@ -3437,7 +3443,7 @@ export function lowerTypedArrayFromCall(L: Lowerer, call: ts.CallExpression, acc
     }
     const n =
       args.length === 2 && ts.isObjectLiteralExpression(args[0]!) && args[0]!.properties.length === 1
-        ? lowerLengthProp(L, args[0]!.properties[0]!)
+        ? lowerLengthProp(L, args[0]!.properties[0]!, F64)
         : null;
     if (!n) {
       L.noLowering(
@@ -3539,9 +3545,9 @@ export function lowerTypedArrayFromCall(L: Lowerer, call: ts.CallExpression, acc
    * (shorthand `{ length }` counts — resolved through the shorthand VALUE
    * symbol like any object literal; spreads/accessors/computed names do
    * not). */
-  function lowerLengthProp(L: Lowerer, prop: ts.ObjectLiteralElementLike): IrExpr | null {
+  function lowerLengthProp(L: Lowerer, prop: ts.ObjectLiteralElementLike, expected: IrType | undefined): IrExpr | null {
     if (ts.isPropertyAssignment(prop) && ts.isIdentifier(prop.name) && prop.name.text === "length") {
-      return L.lowerExprExpecting(prop.initializer, F64);
+      return L.lowerExprExpecting(prop.initializer, expected);
     }
     if (ts.isShorthandPropertyAssignment(prop) && (prop.name as ts.Identifier).text === "length") {
       return L.lowerShorthandValue(prop);

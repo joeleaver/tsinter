@@ -1,12 +1,14 @@
-/* GH #214 H1 + H2: the holes MATRIX (docs/design/dynamic-array-holes.md
+/* GH #214 H1, H2 + H3: the holes MATRIX (docs/design/dynamic-array-holes.md
  * §6). Every way a program has of making a hole in a dynamic array, times
  * every observer of §3.1, each cell against Node at test time, on both
  * lanes.
  *
  * The holes come from the real writers (H2): `delete a[i]`, a write past
  * the end, a growing `length`, `map` over an array its callback shrinks,
- * and `Object.assign` of index keys. The source is plain TypeScript, so
- * Node runs the same program.
+ * and `Object.assign` of index keys — and the constructors (H3): array
+ * elisions, `new Array(n)`, `Array(n)`, and `Array.from({ length })`'s
+ * undefined elements. The source is plain TypeScript, so Node runs the
+ * same program.
  *
  * One program per observer runs it over every SHAPE (a fresh array each),
  * printing a marker line before each; a cell is one shape's slice of the
@@ -14,69 +16,17 @@
  * they assert the refusal's text, not Node's answer. The NODE ROWS at the
  * end are fixes a program can see in one line each (apply's copy,
  * live-length walks, the `any[]` producers, the writers' edges). */
-import { execFile, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { afterAll, describe, expect, test } from "vitest";
-import { compile } from "../src/index.js";
-import { runWasm, runWasmToTrap } from "./wasm-host.js";
+import { LANES, buildRun as buildRunIn, nodeRun, slug, type Built, type Lane, type Out } from "./dyn-holes-lanes.js";
 
-const run = promisify(execFile);
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-h1-holes-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
-interface Out {
-  stdout: string;
-  stderr: string;
-  exitCode: number;
-}
-type Lane = "wasm" | "wasm-native";
-const LANES: Lane[] = ["wasm", "wasm-native"];
-
-function nodeRun(file: string): Out {
-  const r = spawnSync(process.execPath, ["--experimental-transform-types", "--disable-warning=ExperimentalWarning", file], { encoding: "utf8", input: "" });
-  return { stdout: r.stdout, stderr: r.stderr, exitCode: r.status ?? -1 };
-}
-
-async function laneRun(lane: Lane, path: string): Promise<Out> {
-  if (lane === "wasm") {
-    try {
-      const r = await runWasm(path);
-      return { stdout: String(r.stdout), stderr: String(r.stderr), exitCode: r.exitCode };
-    } catch (e) {
-      if (!(e instanceof WebAssembly.RuntimeError)) throw e;
-      // A trap is the tier's exit-1 channel (a named fence, S122): the
-      // output that preceded it, exit 1, as the native lane reports it.
-      const r = await runWasmToTrap(path);
-      return { stdout: String(r.stdout), stderr: String(r.stderr), exitCode: 1 };
-    }
-  }
-  try {
-    const p = run(path, [], { encoding: "utf8" });
-    p.child.stdin?.end();
-    const r = await p;
-    return { stdout: r.stdout, stderr: r.stderr, exitCode: 0 };
-  } catch (e) {
-    const err = e as { stdout: string; stderr: string; code: number };
-    return { stdout: err.stdout, stderr: err.stderr, exitCode: err.code };
-  }
-}
-
-/** A compile refusal, or the program's run. */
-type Built = { refused: string } | { got: Out };
-
-/** Compiles `src` (as `id`, a `main.<ext>` entry) on `lane` and runs it. */
-async function buildRun(id: string, src: string, lane: Lane, ext = "ts"): Promise<{ built: Built; entry: string }> {
-  const dir = join(scratch, `${id}-${lane}`);
-  mkdirSync(dir, { recursive: true });
-  const entry = join(dir, `main.${ext}`);
-  writeFileSync(entry, src + "\n");
-  const res = await compile(entry, { outPath: join(dir, lane === "wasm" ? "p.wasm" : "program"), outDir: dir, backend: lane });
-  if (!res.ok) return { built: { refused: res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ") }, entry };
-  return { built: { got: await laneRun(lane, res.binaryPath) }, entry };
-}
+const buildRun = (id: string, src: string, lane: Lane, ext: "ts" | "js" | "cjs" = "ts"): Promise<{ built: Built; entry: string }> =>
+  buildRunIn(scratch, id, src, lane, ext);
 
 /* ---- the shapes: every way of making a hole --------------------------- */
 
@@ -113,6 +63,15 @@ const SHAPES: Record<string, string> = {
   "pop regrow": `a = JSON.parse("[1, 2, 3, 4]"); a.pop(); a.pop(); a[3] = 9;`,
   "map shrink": `const s: any = JSON.parse("[1, 2, 3, 4]"); a = s.map((x: any, i: number) => { if (i === 0) s.length = 2; return x * 2; });`,
   assign: `a = Object.assign(JSON.parse("[1]"), { 3: 4 });`,
+  // the constructors of H3: elisions in an any[] and an unknown[] literal
+  // (around a spread too), new Array(n) and Array(n), and Array.from's
+  // length form, which makes undefined elements, never holes
+  elision: `const t: any[] = [1, , , 4]; a = t;`,
+  "unknown elision": `const u: unknown[] = [, "x", , 3, ,]; a = u;`,
+  "spread elision": `const xs: any[] = [1]; const t: any[] = [, ...xs, , 2, ,]; a = t;`,
+  "new Array": `const t: any[] = new Array(4); t[0] = 1; t[3] = 4; a = t;`,
+  "Array()": `const u: unknown[] = Array(3); u[1] = "m"; a = u;`,
+  "from length": `const t: any[] = Array.from({ length: 3 }); t[1] = 2; a = t;`,
 };
 
 /* ---- the observers: §3.1, one per cell column ------------------------- */
@@ -256,7 +215,6 @@ function cells(stdout: string): Map<string, string> {
   return out;
 }
 
-const slug = (s: string): string => s.replace(/[^A-Za-z0-9]+/g, "-");
 const memo = new Map<string, Promise<{ node: Out; got: Out }>>();
 
 /** One observer's program on `lane`, built once, with Node's run. */
@@ -274,7 +232,7 @@ function observed(name: string, body: string, lane: Lane): Promise<{ node: Out; 
   return p;
 }
 
-describe("dynamic-array holes matrix (GH #214 H1, H2)", () => {
+describe("dynamic-array holes matrix (GH #214 H1, H2, H3)", () => {
   for (const lane of LANES) {
     for (const [obs, body] of Object.entries(OBSERVERS)) {
       describe(`${obs} [${lane}]`, () => {

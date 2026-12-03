@@ -34,6 +34,7 @@ import { declaredFields, orderedFieldStmts, orderedPresence, orderedShape } from
 import { OBJECT_PROTO_NAMES, forInArrayKey, holeFencedArray, isGlobalUndefined, lowerDynObjectLiteral, protoMissCall } from "./lower-exprs.js";
 import { orderedRecordWrite, afterArgs, evaluateArgsFirst, checkAfterArgs, undefFenceGuard, isUndefExpr, undefCallSpreadGuard, undefFnParamGuard, plainFieldPresent, boolCanon, boolToNumber, droppableStatic, mayHoldSlotUndef, undefIterGuard, toNumberCanon, undefRecvGuard, undefToObjectGuard, undefinedAsText, lowerPromiseAllTupleCall, lowerPromiseRejectCall, probeLower, probeLowerDyn, probeLowerHeld, holdProbe, releaseHeldProbe, templateRawTextOf, asDynOperand } from "./lower-exprs.js";
 import { httpClientFnBindingOf, isStreamUndefCallExpr, lowerHttpClientFnCall } from "./lower-server.js";
+import { dynArrayTarget, isStdlibArrayCallee, lowerDynArrayNew } from "./dyn-array-make.js";
 import { EMITTER_API_MEMBERS, exactInstanceClassOf, findGenericMethodOn, lowerClassGenericMethodCall, lowerStaticMethodCall, thisReturnNarrow, type ClassInfo } from "./lower-classes.js";
 import { emitterRooted, lowerEmitterMethodCall } from "./lower-emitter.js";
 import { lowerConsoleInspectArg, lowerFormatCall, lowerRuntimeFormat, type RuntimeFormatArg } from "./lower-inspect.js";
@@ -3630,6 +3631,15 @@ function lowerCallInner(L: Lowerer, expr: ts.CallExpression): IrExpr {
       L.isStdlibSymbol(L.resolveValueSymbol(expr.expression) ?? undefined)
     ) {
       return L.lowerComptime(expr);
+    }
+
+    // `Array(...)` is `new Array(...)` (ArrayConstructor ignores
+    // NewTarget's absence): into a dynamic array it lowers the same way
+    // (GH #214 H3). Typed targets keep the constructor's fence.
+    if (isStdlibArrayCallee(L, expr.expression)) {
+      const dynTarget = dynArrayTarget(L, expr);
+      const made = dynTarget !== null ? lowerDynArrayNew(L, expr, dynTarget) : null;
+      if (made) return made;
     }
 
     // The lib constructors-as-functions with STATIC conversion semantics:

@@ -213,7 +213,14 @@ stay within Node's time; 2^27 would put the wasm lane past 1 GB, so 2^26 stays. 
   a hole write never meets one. Tagged templates' frozen arrays keep their write guard (READ).
 - **Aliases:** one vector, so every alias sees one hole. `any[]` and `unknown[]` share it by reference. READ.
 - **Printing:** `<N empty items>`, a run counting as one of the 100 shown entries, `<1 empty item>` singular.
-- **Array elisions and `new Array(n)`** into `any[]`/`unknown[]` are build refusals in TS today (RUN); H3.
+- **Array elisions and `new Array(n)`** into `any[]`/`unknown[]` were build refusals in TS (RUN); **done in
+  H3**: they make real holes, in TS and in untyped JavaScript, and `Array.from({ length })` makes `undefined`s.
+  Found in H3: a JavaScript literal whose elements have a static type (`[1, , "x"]` is `(number | string)[]`)
+  is a TYPED array, so its elision is a typed hole and keeps S119's fence; it was never a dynamic array.
+  Making it one is typed-array work (the later unit), not H3's. Building the literal and its own binding as
+  a dynamic array was tried in H3 and breaks the consumers tsc types from the literal: an element read
+  `a[i]` refuses (SC1090), `a[5] = 1` on a `var` hits an internal error, and `const b = a` / `return a`
+  stop at the typed slot (SC1100).
 
 ## 4. Crossings
 
