@@ -9866,8 +9866,8 @@ whole-program profile) and linked with the native runner
 (`packages/runtime/src/wasmnative`: the collector `wn_gc.c`, the C host for
 abi.ts's imports — `wn_host.c` for the process, clocks, files and zones and,
 since phase N1, the event sources: `wn_ev.c` (the event queue and the
-loop's wait, signals, fs.watch, stdin), `wn_cp.c` (child processes),
-`wn_net.c` (TCP, UDP, lookups), `wn_tls.c` (the TLS engine) and
+loop's wait, signals, stdin), `wn_watch.c` (fs.watch), `wn_cp.c` (child
+processes), `wn_net.c` (TCP, UDP, lookups), `wn_tls.c` (the TLS engine) and
 `wn_fetch.c` (fetch) — and the driver `wn_main.c`). Every behavior is the
 module's, so everything the wasm lane registers applies unchanged except
 where a clause below says the wasm lane's differential HOST decided it;

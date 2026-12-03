@@ -32,7 +32,8 @@ void host_sleep(double ms);
 void w_gc_set_stack_top(void *top);
 void wn_ev_wait(double due);
 void wn_ev_begin_poll(void);
-void wn_ev_audit(void);
+void wn_audit_begin(void);
+void wn_audit_report(void);
 void wn_ev_init(void);
 
 #define MEM_RESERVE ((size_t)8 << 30)
@@ -162,8 +163,8 @@ static void *run(void *arg) {
   }
   status = w_has__status ? (int)w_export__status() : 0;
   /* WN_FD_AUDIT=1: what the host still holds at the program's normal end
-   * (the leak measurement; nothing prints otherwise) */
-  if (getenv("WN_FD_AUDIT") != NULL) wn_ev_audit();
+   * (the leak measurement, wn_audit.c; nothing prints otherwise) */
+  wn_audit_report();
   /* the alternate stack is static storage: no one may unmap it as the
    * thread ends (a sanitizer runtime would try) */
   stack_t off = {.ss_flags = SS_DISABLE};
@@ -172,6 +173,9 @@ static void *run(void *arg) {
 }
 
 int main(int argc, char **argv) {
+  /* WN_FD_AUDIT's baseline: the descriptors the process started with,
+   * before the host opens any */
+  wn_audit_begin();
   host_setup(argc, argv);
   signal(SIGPIPE, SIG_IGN);
   pthread_attr_t at;

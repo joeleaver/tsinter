@@ -6,16 +6,15 @@ Guidance for agents (and humans) working on this repository. These conventions a
 
 ```bash
 pnpm install && pnpm -r build                    # build the workspace
+pnpm lint && pnpm typecheck                      # eslint, tsc --noEmit (needs the build)
 SCRIPTC_TEST_WORKERS=4 pnpm test                 # plain lane
 SCRIPTC_TEST_WORKERS=4 SCRIPTC_SAN=1 pnpm test  # sanitized lane
 ```
 
-Use focused local tests while iterating. Wasm-only changes (under
-`packages/compiler/src/backend/wasm/`, its tests, `SEMANTICS.md`, or
-`tests/harness/wasm-differential.test.ts`) gate on build + `tsc --noEmit`, the
-non-harness suite and the wasm census; anything else also needs the full run.
-(`pnpm test:sandbox` is upstream's Vercel Sandbox gate; its credentials are not
-available on this fork.)
+Use focused local tests while iterating. What has to pass before a change
+merges, and where the full suite runs, is set by the CI tiers in
+[How work lands](#how-work-lands). (`pnpm test:sandbox` is upstream's Vercel
+Sandbox gate; its credentials are not available on this fork.)
 
 **The legacy C and LLVM lanes are not tested by default.** The C and LLVM
 backends, their C runtime (`packages/runtime/src/scr_*`), and everything that
@@ -57,6 +56,101 @@ our file.)
 - `docs/` — the documentation site (standalone pnpm workspace); see `docs/AGENTS.md`.
 - `scripts/` — repo tooling, including the release version stamp.
 
+## How work lands
+
+Work lands on `develop`; `main` only ever receives tested commits from it.
+
+- **`develop` is the default branch.** PRs target it, and new branches and
+  worktrees start from it. No change is pushed straight to `develop` or
+  `main`; every change goes through a reviewed PR. (The direct pushes are
+  promotion and the watcher's revert, below.)
+- **A PR merges into `develop`** once it is reviewed and its `PR tier` check is
+  green (`develop` requires that check for PR merges). The author's CI job
+  ends there.
+- **Every push to `develop` runs the landing tier**, the full Linux suite. A
+  newer push cancels a running one, so while merges come in quickly each run
+  covers several.
+- **Promotion** fast-forwards `main` to a `develop` commit whose `Landing tier`
+  check passed:
+
+  ```bash
+  git fetch origin
+  git push origin <sha>:main   # fails unless it is a fast-forward
+  ```
+
+  Promote whenever `develop` is green and has something worth shipping, at
+  least daily while work is landing, and always before a release. Nothing
+  else ever moves `main`.
+- **`main` is protected:** no force pushes (so every update is a
+  fast-forward), no deletion, and a required `Landing tier` check, enforced
+  for admins too. A push of a commit without a passing landing run is
+  refused.
+- **A red `develop` stops the line.** Whoever watches `develop` (the master
+  session) finds the merge that broke it, from the failing tests or by
+  re-running them at the merges in between (on nico with `nico.sh`, or with the
+  Landing workflow dispatched on a branch at a merge). They revert that merge
+  at once, `git revert -m 1 <merge>` pushed to `develop`, and send the failure
+  to the PR's author, who fixes it in a new PR. Nobody fixes forward on a red
+  `develop` while others keep merging on top of it.
+- **An urgent fix for what's live** also goes through `develop` and
+  promotion. If `develop` can't be promoted in time, open a PR into `main`
+  (it runs the PR and landing tiers itself), merge it when green, then merge
+  `main` back into `develop`.
+
+### CI tiers
+
+Every check runs in some tier. A PR merges on the first alone, so it is
+kept to minutes; the slow checks run once per landing or per release, and
+nobody waits on them.
+
+| Tier | Runs on | Workflow → check | Checks |
+|---|---|---|---|
+| **PR** | every PR (into `develop` or `main`) | `ci-pr.yml` → `PR tier` | `pnpm lint`; `pnpm typecheck` (tsc `--noEmit`, compiler and CLI); the CI shard-list guard (`tests/harness/ci-shard-list.test.ts`); the wasm census (`wasm-differential.test.ts` with `SCRIPTC_WASM_REFUSALS=1`, split by case over 3 jobs); every test file the PR adds or modifies, whole; the Linux host-clang static-build regression (`cc-driver.test.ts`, the runner's own clang) |
+| **Landing** | every push to `develop`; every PR into `main`; on demand | `ci-landing.yml` → `Landing tier` (required on `main`) | the full suite, `SCRIPTC_NO_CACHE=1 vitest run`, on Linux x64 with the toolchain of `scripts/cloud-setup.sh` (Node 24.18.1, clang 21.1.8, wasmtime 47), 3 shards; the host-clang regression again |
+| **Release** | every push to `main` (promotion); nightly on `develop`; on demand; PRs that edit `ci-release.yml` | `ci-release.yml` → `Release tier`; `release.yml` publishes only a `main` commit this passed on | the full suite on macOS arm64, plain and ASan (`SCRIPTC_SAN=1`), 3 shards each; the Windows CLI smoke (path regressions, the Sandbox path row, `tsinter run` through zig) |
+
+"Tests of what changed" in the PR tier means the PR's own test files plus the
+census. A change to source, a corpus program or a test helper with no test
+file of its own is covered by the census (wasm lane) and then by the landing
+tier (everything). If you want the full suite before opening the PR, run it
+on nico.
+
+If a tier goes red on your PR, first compare the failing tests with the last
+run of the same tier on `develop`: a failure that is already red there is not
+yours (it should already be reverted or tracked in an issue).
+
+The Linux tiers run Node 24.18.1 and pnpm 10 from `scripts/cloud-setup.sh`,
+the same as nico. The macOS and Windows lanes and the host-clang job run the
+`.node-version` Node (24.15.0) with pnpm 11, so a byte-exact Node answer that
+changed between those versions can differ between tiers.
+
+The sharded tiers run the suite in two steps per shard: file-sharded (vitest
+`--shard`) for most files, and case-sharded (`SCRIPTC_TEST_SHARD`,
+`tests/harness/shard.ts`) for the corpus harnesses listed in each workflow's
+`CASE_SHARDED`. A file must never go through both, or two thirds of its cases
+silently never run; the shard-list guard keeps the lists complete.
+
+### nico and `gate.sh`
+
+Heavy local runs still go to nico-top through `tsinter-tools/nico.sh`, never
+to the laptop. The tiers above are the merge gate now, not `gate.sh`, and the
+two line up:
+
+| `gate.sh` stage | CI tier |
+|---|---|
+| `a-lint`, `a-tsc` | PR (`pnpm lint`, `pnpm typecheck`) |
+| `c-census` | PR (the census) |
+| `b-packages`, `d-wasmnative`, `e-diag` | Landing (each is a subset of the full run) |
+| `f-full` | Landing (the same `SCRIPTC_NO_CACHE=1 vitest run` on the same toolchain) |
+
+So a red in a tier reproduces on nico with the matching stage or the failing
+file. Use nico for what CI doesn't give you quickly: iterating on your own
+rows, an early census or full run before opening a PR, bisecting a red
+`develop`, and the survey and real-app runs, which are in no tier.
+
 ## Releases
 
-Releases are maintainer-run; see [RELEASING.md](./RELEASING.md).
+Releases are maintainer-run; see [RELEASING.md](./RELEASING.md). A release
+ships only a promoted `main` commit whose release tier passed. (`release.yml`
+publishes only from the upstream `vercel-labs/scriptc` repository; on this fork
+its jobs are skipped.)
