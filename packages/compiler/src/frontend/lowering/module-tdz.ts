@@ -75,6 +75,7 @@ import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { BOOL, STRING, VOID } from "../../ir/nodes.js";
 import type { IrExpr, IrFunction, IrGlobal, IrStmt, SrcLoc } from "../../ir/nodes.js";
+import { resolveImport } from "../program.js";
 
 export interface Occurrence {
   start: number;
@@ -168,11 +169,11 @@ export class ModuleTdz {
 
   /** The binding an identifier's symbol is guarded as: a flagged default
    * alias on its import hops wins over the alias-resolved declaration. */
-  bindingOfSymbol(checker: ts.TypeChecker, sym: ts.Symbol | undefined): TdzBinding | undefined {
+  bindingOfSymbol(checker: ts.TypeChecker, program: ts.Program, sym: ts.Symbol | undefined): TdzBinding | undefined {
     if (sym === undefined) return undefined;
     if (sym.flags & ts.SymbolFlags.Alias) {
       if (this.defaultAliases.size > 0) {
-        const hop = ownedDefaultHop(checker, sym, (s) => this.defaultAliases.has(s));
+        const hop = defaultAliasHop(checker, program, sym, this.defaultAliases);
         if (hop !== null) return this.bySymbol.get(hop);
       }
       sym = checker.getAliasedSymbol(sym);
@@ -371,7 +372,7 @@ export class ModuleTdz {
    * guarded — `typeof x` folds statically typed operands away during
    * lowering, so its guard is placed at the expression, not the read. */
   guardedRef(L: Lowerer, ident: ts.Identifier): TdzBinding | null {
-    const b = this.bindingOfSymbol(L.checker, L.checker.getSymbolAtLocation(ident));
+    const b = this.bindingOfSymbol(L.checker, L.program, L.checker.getSymbolAtLocation(ident));
     if (b === undefined) return null;
     const sf = ident.getSourceFile();
     return this.needsCheck(b, sf.fileName, ident.getStart(sf)) ? b : null;
@@ -399,22 +400,40 @@ export function checkedFlagOf(r: Record<string, unknown>): string | null {
 /** Name prefix of the var-like bindings' fence helpers (ModuleTdz.checkStmt). */
 export const FENCE_HELPER = "%tdzfence.";
 
-/** The first `export default <expression>` symbol on an import alias
- * chain that `owns` (snapshot storage, a cycle-mode flag), or null. Node
- * gives such a default its own binding, initialized when the statement
- * runs, so every import of it reads that binding whatever it is called on
- * the way: a default import, `{ default as x }`, `export { default as x }
- * from`, `export { x as y } from`, a local `export { d }` of an imported
- * `d`, an `export *` hop. getAliasedSymbol would resolve PAST the default
- * to the name its expression reads (a live `let`, or an ambient `declare
- * const` that ambient-globals.ts then reads off the global object under
- * the USE's spelling); this walk takes the checker's alias hops one at a
- * time and stops at the default instead, however long the chain
- * (CheckerFacade.rawAliasChain). Shared by Lowerer.resolveValueSymbol
- * (snapshot storage) and ModuleTdz.bindingOfSymbol (cycle-mode flags). */
-export function ownedDefaultHop(checker: ts.TypeChecker, alias: ts.Symbol, owns: (s: ts.Symbol) => boolean): ts.Symbol | null {
-  for (const sym of checker.rawAliasChain(alias).slice(1)) {
-    if (owns(sym) && checker.rawDeclarationsOf(sym).some((d) => ts.isExportAssignment(d) && !d.isExportEquals)) return sym;
+/** The first DEFAULT-export hop of an import alias chain (default import
+ * clauses, `{ default as x }` specifiers, `export { default } from`
+ * re-exports) that lands on a symbol in `targets`, or null — the walk
+ * Lowerer.defaultSnapshotSymbolOf makes for snapshot storage. */
+function defaultAliasHop(
+  checker: ts.TypeChecker,
+  program: ts.Program,
+  alias: ts.Symbol,
+  targets: ReadonlySet<ts.Symbol>,
+): ts.Symbol | null {
+  let sym: ts.Symbol | undefined = alias;
+  for (let hop = 0; sym !== undefined && hop < 32; hop++) {
+    if (hop > 0 && targets.has(sym)) return sym;
+    const d = checker
+      .declarationsOf(sym)
+      .find((x) => ts.isImportClause(x) || ts.isImportSpecifier(x) || ts.isExportSpecifier(x));
+    let spec: ts.Expression | undefined;
+    let name: string | undefined;
+    if (d && ts.isImportClause(d) && ts.isImportDeclaration(d.parent)) {
+      spec = d.parent.moduleSpecifier;
+      name = "default";
+    } else if (d && ts.isImportSpecifier(d)) {
+      const idecl: ts.Node = d.parent.parent.parent;
+      if (ts.isImportDeclaration(idecl)) spec = idecl.moduleSpecifier;
+      name = (d.propertyName ?? d.name).text;
+    } else if (d && ts.isExportSpecifier(d)) {
+      const edecl: ts.Node = d.parent.parent;
+      if (ts.isExportDeclaration(edecl)) spec = edecl.moduleSpecifier;
+      name = (d.propertyName ?? d.name).text;
+    }
+    if (d === undefined || spec === undefined || !ts.isStringLiteral(spec) || name !== "default") return null;
+    const dep = resolveImport(program, d.getSourceFile(), spec.text);
+    if (!dep) return null;
+    sym = checker.getSymbolAtLocation(dep)?.getExports().get(ts.InternalSymbolName.Default as ts.__String);
   }
   return null;
 }

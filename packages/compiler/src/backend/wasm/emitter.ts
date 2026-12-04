@@ -10689,8 +10689,6 @@ class Assembler {
       mb: this.mb,
       code: () => this.fn.code,
       walkExpr: (e) => this.walkExpr(e as WExpr),
-      openIf: () => this.openIf(),
-      close: () => this.close(),
       emitPendingCheck: () => this.emitPendingCheck(),
       emitFenceFatal: (c, push) => this.emitFenceFatal(c, push, null),
       emitFenceFatalLit: (m) => this.emitFenceFatalLit(m),

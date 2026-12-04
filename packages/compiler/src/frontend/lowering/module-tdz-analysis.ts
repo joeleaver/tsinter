@@ -222,7 +222,7 @@ function collectOccurrences(L: Lowerer, tdz: ModuleTdz): void {
     const out: Occurrence[] = [];
     const topLevel = cycleFiles.has(sf.fileName);
     const record = (n: ts.Node, sym: ts.Symbol | undefined, unit: ts.Node): void => {
-      const b = tdz.bindingOfSymbol(L.checker, sym);
+      const b = tdz.bindingOfSymbol(L.checker, L.program, sym);
       if (b === undefined) return;
       const start = n.getStart(sf);
       if (!tdz.needsCheck(b, sf.fileName, start)) return;
