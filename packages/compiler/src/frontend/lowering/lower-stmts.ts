@@ -21,6 +21,7 @@ import { bigArith, bigLitOf } from "./lower-bigint.js";
 import { COMPOUND_ASSIGN_OPS, CompoundOp, STR_METHODS, UNSUPPORTED_STMT, isStdlibMember, sideEffectFreeOptionValue, stdlibGlobalAliasDecl, stdlibGlobalNameOf, bindingNeverWritten } from "./surfaces.js";
 import { isProvenanceSourceFile } from "../provenance-registry.js";
 import { ambientUndefVarRootOf, lowerImportEquals, nsUndefRead, nsWritableTarget, trapDeclRootOf } from "./lower-namespaces.js";
+import { lowerAmbientGlobalAssign } from "./ambient-globals.js";
 import { expandoWritableTarget, lowerExpandoAssignStmt } from "./lower-expando.js";
 import { ForOfIterProjection, lowerForOfArrayIter, lowerForOfMap, lowerForOfSearchParams, lowerForOfSet, objectIterOverIndexShape, strCharsCall } from "./lower-containers.js";
 import { bindingContextualGenericFnNodeOf, bindingGenericFnAliasInfoOf, bindingGenericFnInfoOf, bindingGenericFnNodeOf, bindingRestFnInfoOf, bindingRestFnNodeOf, deadUnmappableBinding, implicitLocalFnInfoOf, implicitLocalFnNodeOf, nullishExprUnitOf, nullishGenericBindingUnitOf, recordForInLiveHelper, recordKeysArrayCall } from "./lower-calls.js";
@@ -5377,6 +5378,11 @@ function isEsModuleStamp(expr: ts.Expression): boolean {
           body: [lowerExprStatement(L, expr.left), lowerExprStatement(L, expr.right)],
           loc: locOf(expr),
         };
+      }
+      // `k = v` / `pw.a.b = v` over an ambient global: the global object.
+      {
+        const amb = lowerAmbientGlobalAssign(L, expr);
+        if (amb) return amb;
       }
       // Board #301: `re.lastIndex = v` (and `+=`/`-=`).
       {

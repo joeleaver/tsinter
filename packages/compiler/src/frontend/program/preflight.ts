@@ -14,6 +14,7 @@ import { starConflictUses, declaredOnlyExportUses } from "./export-uses.js";
 import { locOf7 } from "./module-forms.js";
 import { clearImportEdgeMemo } from "./import-edge-memo.js";
 import { cjsNamedImportLinkCheck } from "./cjs-link-check.js";
+import { erasedNamespaceReads, parseRefusals } from "./stripped-exports.js";
 import { makeCheckerErrors } from "./checker-errors.js";
 import { registerWorkspaceImports } from "./workspace-registration.js";
 import { runTscGate, refuseTypeShapingSites } from "./tsc-gate.js";
@@ -103,7 +104,14 @@ function preflight7(load: LoadResult): {
     }
   }
 
+  // A namespace import's member read of an export type stripping erases
+  // (Node's undefined) refuses by name (stripped-exports.ts).
+  diags.push(...erasedNamespaceReads(program.getTypeChecker(), userFiles));
+
   const moduleEdges = collectModuleEdges(program, userFiles, diags);
+  // A module whose local export names a binding type stripping erases is
+  // V8's parse-time SyntaxError, in the resolution walk's order.
+  parseRefusals(program.getTypeChecker(), entry, userFiles, moduleEdges.refusals);
   const order = evaluationOrder(program, entry, moduleEdges, diags);
   refuseTypeShapingSites(load, checkerErrors, shapingSites, order, diags);
   const resolveCrash = resolutionCrash(entry, moduleEdges, diags);
