@@ -211,6 +211,9 @@ export interface WidthCx {
   readonly retagMemo: Map<string, boolean>;
   /** returnsFresh's memo, by function name. */
   readonly freshMemo: Map<string, boolean>;
+  /** The function each `callValue` node sits in (width-fresh-callee.ts),
+   * built on first use. */
+  callValueHomes: Map<IrExpr, string> | null;
   /** contains' memo: the type keys each type key contains. */
   readonly containsMemo: Map<string, Set<string>>;
   /** The functions the program makes a value of (a closure). */
@@ -280,6 +283,7 @@ export function newWidthCx(L: Lowerer, functions: IrFunction[], byName: Map<stri
     judgingDyn: false,
     retagMemo: new Map<string, boolean>(),
     freshMemo: new Map<string, boolean>(),
+    callValueHomes: null,
     containsMemo: new Map<string, Set<string>>(),
     valueFns: new Set<string>(),
     reachMemo: new Map<string, { fns: Set<string>; suspends: boolean }>(),
