@@ -4475,7 +4475,8 @@ makes an own property) and a write of a non-primitive value ("assigning
 a non-primitive value into …", where Node would run its `valueOf`).
 A checked-boundary failure now names the kind it got ("got Uint32Array")
 rather than a generic object. **Tested by:** corpus 3017; TC-04 and
-TC-05 in `packages/compiler/test/wasm-typed-crossing.test.ts`.
+TC-05 in `packages/compiler/test/wasm-typed-crossing.test.ts`; I-TYPED-02
+case 2 in `wasm-island-a.test.ts` (now a non-index write).
 
 **Amendment (unit P): `Array.prototype.flat` and `Promise.all` on the
 island.** `flat` leaves the fenced list: it is modeled on island arrays
