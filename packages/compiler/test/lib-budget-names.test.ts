@@ -12,6 +12,7 @@ const classes = [
   { name: "%m1.Obj", jsName: "Obj" },
   { name: "%cx0", jsName: "" },
   { name: "%rt.Box" },
+  { name: "Phys.Body", jsName: "Body" },
 ];
 
 function names(irNames: string[]): Record<string, string | null> {
@@ -30,7 +31,7 @@ test("functions, in the entry module and in another", () => {
   });
 });
 
-test("methods, in the entry module and in another, shown as V8 shows them", () => {
+test("methods, in the entry module and in another, qualified by the declaring class", () => {
   expect(
     names([
       "%Acc.add",
@@ -90,4 +91,24 @@ test("lambdas, initializers, helpers and unnamed classes show no name", () => {
 
 test("a method named resume is the method, not a resume", () => {
   expect(names(["%Acc.resume"])).toEqual({ "%Acc.resume": "Acc.resume" });
+});
+
+test("namespace member functions show their namespace path", () => {
+  expect(names(["Phys.spin", "A%B.spin", "Phys%120.step", "A%B%340.deep", "%m1.Phys.spin", "%Phys.gen.resume", "Phys.gen"])).toEqual({
+    "Phys.spin": "Phys.spin",
+    "A%B.spin": "A.B.spin",
+    "Phys%120.step": "Phys.step",
+    "A%B%340.deep": "A.B.deep",
+    "%m1.Phys.spin": "Phys.spin",
+    "%Phys.gen.resume": "Phys.gen",
+    "Phys.gen": "Phys.gen",
+  });
+});
+
+test("a class is matched before the function forms", () => {
+  const shown = budgetFunctionNames(["%m0.spin", "%m2.spin"], [...classes, { name: "m0", jsName: "m0" }]);
+  expect(Object.fromEntries(shown)).toEqual({ "%m0.spin": "m0.spin", "%m2.spin": "spin" });
+  expect(names(["%Phys.Body.step"])).toEqual({
+    "%Phys.Body.step": "Body.step",
+  });
 });

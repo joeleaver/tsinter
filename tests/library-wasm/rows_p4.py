@@ -42,6 +42,26 @@ export function count(): void {
  B(["tally"], {"count": {"params": []}}),
  expect=stop("count", "count") + "entities 0\ncomponents \ntally ?\n")
 
+row("p4-budget-nsname", {"pw.d.ts": dts(["note_f64","report"]), "main.ts": '''// SEMANTICS.md S153: a stop inside a namespace member names it with its
+// namespace path, also when the member is not exported (its IR name carries
+// the block's source position, which the name leaves out).
+import * as pw from "pw";
+
+namespace Phys {
+  function step(): void {
+    while (true) {}
+  }
+  export function spin(): void {
+    pw.note_f64(1);
+    step();
+  }
+}
+
+export function run(): void { Phys.spin(); }
+'''}, "budget 100000\ncall run\n",
+ B(["note_f64"], {"run": {"params": []}}),
+ expect="note_f64 1\n" + stop("run", "Phys.step"))
+
 row("p4-budget-catch", {"pw.d.ts": dts(["note_f64","report"]), "main.ts": '''// SEMANTICS.md S153: a budget stop is a trap, not an exception: a catch-all
 // loop around the spinning call still stops (its catch runs only for the
 // script's own throws).

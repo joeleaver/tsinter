@@ -52,6 +52,11 @@ export interface BudgetDeps {
 const IDENT = "[A-Za-z_$][\\w$]*";
 const BARE_FN = new RegExp(`^${IDENT}$`);
 const MODULE_FN = new RegExp(`^%m\\d+\\.(${IDENT})$`);
+/** A namespace member function (lower-namespaces.ts nsPathPrefix): its
+ * namespace path, segments joined by '%', a non-exported segment or member
+ * carrying `%<source position>`, then `.name`; another module's carries its
+ * file tag (`%m0.`) first. */
+const NS_FN = new RegExp(`^(?:%m\\d+\\.)?(${IDENT}(?:%(?:${IDENT}|\\d+))*)\\.(${IDENT})$`);
 const MEMBER = new RegExp(`^(?:(static|get|set):)?(${IDENT}|sym:iterator)$`);
 
 /** The class shapes a stop's names are read against: the IR name
@@ -67,11 +72,19 @@ export interface BudgetClassName {
  * program wrote by name (S153); a function expression or a compiler-made
  * helper gets none. The IR's spellings:
  *   - a function: `spin` in the entry module, `%m0.spin` in another;
+ *   - a namespace member function: `Phys.spin`, `A%B.spin` (nested),
+ *     `Phys%120.step` (not exported: the block's source position), with
+ *     `%m0.` first in another module; shown with its namespace path
+ *     (`Phys.spin`, `A.B.spin`, `Phys.step`);
  *   - a method of class C (C's IR name, `Obj` or `%m0.Obj`): `%C.step`,
  *     `%C.static:step`, `%C.get:total`, `%C.set:total`,
  *     `%C.sym:iterator` (a `*[Symbol.iterator]()` generator method, GH
- *     #170), `%C.constructor`; shown as V8 shows them in a stack trace
- *     (`Obj.step`, `Obj.get total`, `Obj.[Symbol.iterator]`, `new Obj`);
+ *     #170), `%C.constructor`; shown qualified by the DECLARING class
+ *     (`Obj.step`, `Obj.get total`, `Obj.[Symbol.iterator]`, `new Obj`).
+ *     That is close to V8's stack-trace names but not the same: V8 shows
+ *     `get total` and `[Symbol.iterator]` unqualified, and an inherited
+ *     method under the receiver's class. A class is matched before the
+ *     function forms, so `class m0`'s method `%m0.spin` is `m0.spin`;
  *   - the resume of a generator or async body F: `%F.resume`, shown as F
  *     is (so `%%Obj.sym:iterator.resume` shows `Obj.[Symbol.iterator]`).
  * Lifted lambdas (`%fn0`), module initializers (`%init.0`, `%main`) and
@@ -87,8 +100,17 @@ export function budgetFunctionNames(irNames: Iterable<string>, classes: readonly
       if (fns.has(base)) return shown(base);
     }
     if (BARE_FN.test(n)) return n;
+    // Classes first: an entry-module class may be named like a file tag
+    // (`class m0`), and its method `%m0.spin` is the class's.
+    const method = methodName(n);
+    if (method !== null) return method;
     const mod = MODULE_FN.exec(n);
     if (mod) return mod[1]!;
+    const ns = NS_FN.exec(n);
+    if (ns) return `${ns[1]!.split("%").filter((seg) => !/^\d+$/.test(seg)).join(".")}.${ns[2]!}`;
+    return null;
+  };
+  const methodName = (n: string): string | null => {
     for (const c of named) {
       const prefix = `%${c.name}.`;
       if (!n.startsWith(prefix)) continue;
