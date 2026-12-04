@@ -24,7 +24,7 @@ export interface InspPiecesDeps {
   readonly cached: (name: string, params: ValType[], results: ValType[], build: (idx: number) => void) => number;
   readonly strType: () => number;
   readonly strRef: () => ValType;
-  /** Adds the i32 `push` leaves to the test-only unit counter, if any. */
+  /** Adds the i32 `push` leaves to the unit counter, if any (InspBuffer.tally). */
   readonly tally: (c: Code, push: () => void) => void;
 }
 
