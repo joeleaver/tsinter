@@ -111,7 +111,7 @@ function preflight7(load: LoadResult): {
   const moduleEdges = collectModuleEdges(program, userFiles, diags);
   // A module whose local export names a binding type stripping erases is
   // V8's parse-time SyntaxError, in the resolution walk's order.
-  parseRefusals(userFiles, moduleEdges.refusals);
+  parseRefusals(program.getTypeChecker(), entry, userFiles, moduleEdges.refusals);
   const order = evaluationOrder(program, entry, moduleEdges, diags);
   refuseTypeShapingSites(load, checkerErrors, shapingSites, order, diags);
   const resolveCrash = resolutionCrash(entry, moduleEdges, diags);

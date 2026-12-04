@@ -22,7 +22,7 @@
 import * as ts from "../ts7/adapter.js";
 import { type ScrDiagnostic, unsupportedDiag } from "../../diagnostics/diagnostic.js";
 import type { RefusalCandidate } from "./edge-scan.js";
-import { locOf7 } from "./module-forms.js";
+import { erasedTypeOnlyImport, erasedTypeOnlyReexport, locOf7, requireSpecOf7 } from "./module-forms.js";
 import { exportLeavesBinding, isStrippedEsmSource, unboundLocalExport } from "./strip-model.js";
 
 export { isStrippedEsmSource };
@@ -36,25 +36,70 @@ export function namesErasedExport(checker: ts.TypeChecker, name: ts.Node): boole
   return sym !== undefined && exportLeavesBinding(checker, sym) === false;
 }
 
+/** The program modules something can load at run time: the entry, and
+ * every module a non-type-only import or re-export, an `import("...")`
+ * or a `require("...")` names (resolved as the checker resolves them). A
+ * module only `import type` names is never loaded by Node. */
+function runtimeLoaded(checker: ts.TypeChecker, entry: ts.SourceFile, files: readonly ts.SourceFile[]): Set<ts.SourceFile> {
+  const out = new Set<ts.SourceFile>([entry]);
+  const add = (spec: ts.Node | undefined): void => {
+    if (spec === undefined || !ts.isStringLiteralLike(spec)) return;
+    const sym = checker.getSymbolAtLocation(spec);
+    if (sym === undefined) return;
+    for (const d of checker.rawDeclarationsOf(sym)) if (ts.isSourceFile(d)) out.add(d);
+  };
+  for (const sf of files) {
+    ts.walkPreorder(sf, (n) => {
+      if (ts.isImportDeclaration(n)) {
+        if (!erasedTypeOnlyImport(n)) add(n.moduleSpecifier);
+        return "skip";
+      }
+      if (ts.isExportDeclaration(n)) {
+        if (!n.isTypeOnly && !erasedTypeOnlyReexport(n)) add(n.moduleSpecifier);
+        return "skip";
+      }
+      if (ts.isImportEqualsDeclaration(n)) {
+        if (!n.isTypeOnly && ts.isExternalModuleReference(n.moduleReference)) add(n.moduleReference.expression);
+        return "skip";
+      }
+      if (ts.isCallExpression(n) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || requireSpecOf7(n) !== null)) add(n.arguments[0]);
+      return undefined;
+    });
+  }
+  return out;
+}
+
 /** Each stripped ES module's parse-time refusal (an unbound local export),
  * recorded at the head of its resolution steps: V8 compiles a module
- * before it resolves the module's own requests. */
-export function parseRefusals(files: readonly ts.SourceFile[], refusals: Map<ts.SourceFile, RefusalCandidate[]>): void {
+ * before it resolves the module's own requests. A module the entry's
+ * static graph does not reach but something loads later (a dynamic
+ * import, a require) refuses by name at build time instead; one nothing
+ * loads (only `import type` names it) never reaches V8. */
+export function parseRefusals(
+  checker: ts.TypeChecker,
+  entry: ts.SourceFile,
+  files: readonly ts.SourceFile[],
+  refusals: Map<ts.SourceFile, RefusalCandidate[]>,
+): void {
+  let loaded: Set<ts.SourceFile> | null = null;
   for (const sf of files) {
     if (!isStrippedEsmSource(sf)) continue;
     const bad = unboundLocalExport(sf);
     if (bad === null) continue;
+    loaded ??= runtimeLoaded(checker, entry, files);
     const message = `Export '${bad.local}' is not defined in module`;
     const loc = locOf7(bad.node);
     const list = refusals.get(sf) ?? [];
     refusals.set(sf, list);
     list.unshift({
       crash: { message, className: "%SyntaxError", loc },
-      fallback: unsupportedDiag(
-        "SC1013",
-        loc,
-        `exporting '${bad.local}', which type stripping leaves unbound in this module (Node refuses the module when it loads it: SyntaxError: ${message}), from a module the entry does not load through its static imports`,
-      ),
+      fallback: !loaded.has(sf)
+        ? null
+        : unsupportedDiag(
+            "SC1013",
+            loc,
+            `exporting '${bad.local}', which type stripping leaves unbound in this module (Node refuses the module when it loads it: SyntaxError: ${message}), from a module the entry does not load through its static imports`,
+          ),
       pos: -1,
     });
   }

@@ -13,7 +13,8 @@
  *
  * The last block is the build-time refusal for a module with an unbound
  * local export that Node loads only later (a dynamic import), where its
- * SyntaxError would reject that import mid-run. */
+ * SyntaxError would reject that import mid-run, and its counterpart: a
+ * module only `import type` names, which Node never loads, runs as Node. */
 import { execFile, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,7 +22,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
-import { runWasmToTrap } from "./wasm-host.js";
+import { runWasm, runWasmToTrap } from "./wasm-host.js";
 
 const run = promisify(execFile);
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-stripped-"));
@@ -105,5 +106,19 @@ describe("type stripping: a module Node parses only when a dynamic import loads 
       "SC1013 exporting 'ek', which type stripping leaves unbound in this module (Node refuses the module when it loads it: " +
         "SyntaxError: Export 'ek' is not defined in module), from a module the entry does not load through its static imports is not supported yet",
     );
+  }, 120_000);
+
+  test("a module only `import type` names is never loaded, so its unbound export is no error", async () => {
+    const dir = join(scratch, "type-only-parse");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "types.ts"), "interface Shape {\n  w: number;\n}\nexport { Shape };\n");
+    const main = join(dir, "main.ts");
+    writeFileSync(main, 'import type { Shape } from "./types.ts";\nconst s: Shape = { w: 3 };\nconsole.log("w", s.w);\n');
+    const node = nodeRun(main);
+    expect(node).toEqual({ stdout: "w 3\n", stderr: "", exitCode: 0 });
+    const res = await compile(main, { outPath: join(dir, "program.wasm"), outDir: dir, backend: "wasm" });
+    if (!res.ok) throw new Error(res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | "));
+    const got = await runWasm(res.binaryPath);
+    expect({ stdout: String(got.stdout), stderr: String(got.stderr), exitCode: got.exitCode }).toEqual(node);
   }, 120_000);
 });
