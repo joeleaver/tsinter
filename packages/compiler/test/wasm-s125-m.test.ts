@@ -7,8 +7,10 @@
  * array something else still holds, keeps the copy's refusal by name.
  * Part A: an array literal at the head of a `const` for-of, holding the
  * dynamic arrays a boxed typed function was passed, is built as the island
- * array Node builds (dyn-arm-forof.ts); a typed or nested element, a
- * spread, a held literal and a `let` binding keep the elements' refusal.
+ * array Node builds (dyn-arm-forof.ts), under a plain or destructuring
+ * binding; a typed or nested element (also a typed operand of `?:`, `??`
+ * or `||`), a spread, a held literal and a `let` binding keep the
+ * elements' refusal.
  * Each row runs against Node on both lanes. */
 import { defineRows } from "./u3u4-rows.js";
 
@@ -250,4 +252,33 @@ console.log(G.kept[0] === box.ids, G.kept[1] === w, box.ids);`) },
   for (const sec of [reads, name === "a" ? own : writes]) { sec.push(0); console.log(sec === own); }
   console.log(own);
   return own.length;`, `console.log(G.reg("a", box.ids, [3]), box.ids);`) },
+  { id: "S125-M-A13 an array-destructuring loop binding reads the caller's arrays", entry: "main.ts",
+    src: reg(`  let n = 0;
+  for (const [first, second] of [reads, writes, contacts ?? []]) {
+    console.log(first, second);
+    n += (first ?? 0) + (second ?? 0);
+  }
+  return n;`, `console.log(G.reg("a", box.ids, [3], [7, 8]));
+console.log(G.reg("b", [], [4]));`) },
+  { id: "S125-M-A14 an object-destructuring loop binding reads the caller's arrays", entry: "main.ts",
+    src: reg(`  let n = 0;
+  for (const { length } of [reads, writes, []]) {
+    console.log(length);
+    n += length;
+  }
+  return n;`, `console.log(G.reg("a", box.ids, [3]));`) },
+  { id: "S125-M-A15 a typed array binding as the left operand of ?? keeps the copy's refusal (when set, it is the element itself)", entry: "main.ts", refused: DYN,
+    src: reg(`  const own: number[] | undefined = name === "a" ? [7] : undefined;
+  for (const sec of [reads, own ?? writes]) { sec.push(0); console.log(sec === own, sec === writes); }
+  console.log(own);
+  return reads.length;`, `const w: any = [4];
+console.log(G.reg("a", box.ids, w), box.ids, w);
+console.log(G.reg("b", box.ids, w), box.ids, w);`) },
+  { id: "S125-M-A16 a typed array binding as the left operand of || keeps the copy's refusal (when set, it is the element itself)", entry: "main.ts", refused: DYN,
+    src: reg(`  const own: number[] | undefined = name === "a" ? [7] : undefined;
+  for (const sec of [reads, own || writes]) { sec.push(0); console.log(sec === own, sec === writes); }
+  console.log(own);
+  return reads.length;`, `const w: any = [4];
+console.log(G.reg("a", box.ids, w), box.ids, w);
+console.log(G.reg("b", box.ids, w), box.ids, w);`) },
 ]);

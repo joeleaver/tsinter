@@ -11667,7 +11667,9 @@ refusal stood; no program that compiled before changes behavior.
   and the binding.
 - **(A) An array literal at the head of a `for…of`.** An array literal
   that is the iterated value of a `for…of` with a `const` binding (not
-  `for await`), one of whose elements' copies is refused (an element
+  `for await`; a plain name or an array or object destructuring pattern,
+  `for (const [a, b] of [reads, writes])`, which reads the very element
+  as Node does), one of whose elements' copies is refused (an element
   slot never holds a dynamic value, J4), is built as the array Node
   builds, and the loop binding takes the dynamic element itself through
   its own slot (S125's for-of binding): `for (const sec of [reads,
@@ -11683,11 +11685,14 @@ refusal stood; no program that compiled before changes behavior.
   `unknown`, a statically compiled package's result, or one rooted at a
   value on the arm), a literal made only of literals (fresh: nothing else
   holds it, and it is built as a dynamic array or object too), or a
-  `?:`, `??`, `||` or `&&` all of whose value operands are such values.
+  `?:` both of whose branches, a `??` or `||` both of whose operands, or
+  an `&&` whose right operand is such a value (the left operand of `&&`
+  is the value only when it is falsy, which no array or object is).
   Left typed, each element's copy keeping its refusal by name: a literal
   with a spread or a hole; a literal holding any other typed value (a
   typed array binding beside the dynamic ones, also as a branch of a
-  conditional element); a dynamic value inside a literal nested in the
+  conditional element or as the left operand of a `??` or `||`, which is
+  the element itself when set); a dynamic value inside a literal nested in the
   head (`[[reads]]`); a literal anywhere but directly at the loop's head
   (bound to a name and then iterated, spread into another literal: a
   held literal, J4); and a loop whose binding is a `let` or `var`. The
