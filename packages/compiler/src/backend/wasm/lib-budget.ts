@@ -66,6 +66,9 @@ const MEMBER = new RegExp(`^(?:(static|get|set):)?(${IDENT}|sym:iterator)$`);
 export interface BudgetClassName {
   name: string;
   jsName?: string;
+  /** The instance methods and accessors DECLARED on the class
+   * (IrClassDef.methods: `step`, `get:total`, `sym:iterator`). */
+  methods?: readonly string[];
 }
 
 /** The names a stop shows, by IR function name, for the functions the
@@ -84,7 +87,11 @@ export interface BudgetClassName {
  *     That is close to V8's stack-trace names but not the same: V8 shows
  *     `get total` and `[Symbol.iterator]` unqualified, and an inherited
  *     method under the receiver's class. A class is matched before the
- *     function forms, so `class m0`'s method `%m0.spin` is `m0.spin`;
+ *     function forms, so `class m0`'s method `%m0.spin` is `m0.spin`; a
+ *     plain `%C.name` is the class's only when C declares `name`, so
+ *     `plain` imported from the module tagged `m0` stays `plain`. The
+ *     other member spellings carry a ':' (or are the constructor, which
+ *     every class has) and no function name can spell them;
  *   - the resume of a generator or async body F: `%F.resume`, shown as F
  *     is (so `%%Obj.sym:iterator.resume` shows `Obj.[Symbol.iterator]`).
  * Lifted lambdas (`%fn0`), module initializers (`%init.0`, `%main`) and
@@ -93,7 +100,7 @@ export interface BudgetClassName {
  * a helper can never pass for one. */
 export function budgetFunctionNames(irNames: Iterable<string>, classes: readonly BudgetClassName[]): Map<string, string> {
   const fns = new Set(irNames);
-  const named = classes.filter((c): c is Required<BudgetClassName> => c.jsName !== undefined && c.jsName !== "");
+  const named = classes.filter((c): c is BudgetClassName & { jsName: string } => c.jsName !== undefined && c.jsName !== "");
   const shown = (n: string): string | null => {
     if (n.startsWith("%") && n.endsWith(".resume")) {
       const base = n.slice(1, -".resume".length);
@@ -118,6 +125,9 @@ export function budgetFunctionNames(irNames: Iterable<string>, classes: readonly
       if (member === "constructor") return `new ${c.jsName}`;
       const m = MEMBER.exec(member);
       if (!m) continue;
+      // A plain identifier is spelled the same as a function of the module
+      // whose file tag is C's name: it is C's only if C declares it.
+      if (m[1] === undefined && m[2] !== "sym:iterator" && !(c.methods ?? []).includes(m[2]!)) continue;
       const key = m[2] === "sym:iterator" ? "[Symbol.iterator]" : m[2]!;
       return `${c.jsName}.${m[1] === "get" || m[1] === "set" ? `${m[1]} ` : ""}${key}`;
     }

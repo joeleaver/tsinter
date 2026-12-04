@@ -8,11 +8,11 @@ import { expect, test } from "vitest";
 import { budgetFunctionNames } from "../src/backend/wasm/lib-budget.js";
 
 const classes = [
-  { name: "Acc", jsName: "Acc" },
-  { name: "%m1.Obj", jsName: "Obj" },
-  { name: "%cx0", jsName: "" },
-  { name: "%rt.Box" },
-  { name: "Phys.Body", jsName: "Body" },
+  { name: "Acc", jsName: "Acc", methods: ["add", "get:total", "set:total", "sym:iterator", "resume"] },
+  { name: "%m1.Obj", jsName: "Obj", methods: ["step", "sym:iterator"] },
+  { name: "%cx0", jsName: "", methods: ["step"] },
+  { name: "%rt.Box", methods: ["get"] },
+  { name: "Phys.Body", jsName: "Body", methods: ["step"] },
 ];
 
 function names(irNames: string[]): Record<string, string | null> {
@@ -105,9 +105,21 @@ test("namespace member functions show their namespace path", () => {
   });
 });
 
-test("a class is matched before the function forms", () => {
-  const shown = budgetFunctionNames(["%m0.spin", "%m2.spin"], [...classes, { name: "m0", jsName: "m0" }]);
-  expect(Object.fromEntries(shown)).toEqual({ "%m0.spin": "m0.spin", "%m2.spin": "spin" });
+test("a class is matched before the function forms, for the members it declares", () => {
+  // `class m0` in the entry module, and the module whose file tag is m0
+  // exporting `plain`: both spell `%m0.<name>`.
+  const m0 = { name: "m0", jsName: "m0", methods: ["spin"] };
+  const shown = budgetFunctionNames(
+    ["%m0.spin", "%m2.spin", "%m0.plain", "%m0.static:make", "%m0.constructor"],
+    [...classes, m0],
+  );
+  expect(Object.fromEntries(shown)).toEqual({
+    "%m0.spin": "m0.spin",
+    "%m2.spin": "spin",
+    "%m0.plain": "plain",
+    "%m0.static:make": "m0.make",
+    "%m0.constructor": "new m0",
+  });
   expect(names(["%Phys.Body.step"])).toEqual({
     "%Phys.Body.step": "Body.step",
   });
