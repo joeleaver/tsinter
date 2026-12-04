@@ -11635,13 +11635,45 @@ refusal.
   `return value as T` whose operand is `unknown` (no conversion, only a
   checked copy) now takes the result arm as `return value` of an `any`
   does; before (L) its copy refused although the arm could hold it.
+
+**Amendment (M) — copies census item 8 showed no program can observe
+(2026-12-04, census item 8; Joe's decisions of that day: J4 kept, three
+parts landing separately).** Each part only shares or copies where a
+refusal stood; no program that compiled before changes behavior.
+- **(B) A fresh result through a `const` function binding.** GH #118's
+  fresh-result rule in (b) (a copy of the result of a direct call of a
+  function whose every `return` answers a value nothing else holds once
+  it returns) also covers a call through a `const` binding whose only
+  initializer is an arrow or a function expression, at module level
+  (exported or not) or local to the calling function
+  (`const vec3 = (k: string): V3 => […]; for (const v of c ? [0, 0, 0] :
+  vec3("dir")) …`, coin-rush physics.ts:68). The language forbids
+  reassigning a `const`, and an importer's binding is a read-only view of
+  the exporter's, so every call through it runs that one function, as a
+  direct call of a declaration does; the function's returns are judged
+  exactly as (b) judges a declaration's (not async, not a generator, every
+  `return` fresh or an owned local only filled, read and returned). The
+  copy is then the only reference left and no write, identity test or
+  key listing can tell it from the original. Not followed, so the copy
+  keeps its refusal by name: a `let` or `var` binding (reassigned or not,
+  exported or not), a parameter, a binding captured from an enclosing
+  function, a field or element holding the function, and a function that
+  answers an array it captured, a module-level array, or one it also
+  stored elsewhere. A module-level `const` called from a function that
+  can run before its declaration is not followed either, and the copy
+  keeps its refusal: in Node such an early call throws a ReferenceError
+  (the binding is still in its temporal dead zone) and a later call
+  succeeds, and the module's dead-zone check stands between the call
+  and the binding.
 **Tested by:** `packages/compiler/test/wasm-s125-share.test.ts` (S125-*,
 both lanes); `packages/compiler/test/wasm-s125-frozen.test.ts` (S125-Z-*,
 both lanes); `packages/compiler/test/wasm-s125-fstw-options.test.ts` (S125-O-*,
 both lanes); `packages/compiler/test/wasm-s125-reach.test.ts` (S125-J-*,
 both lanes); `packages/compiler/test/wasm-s125-k-reach.test.ts` (S125-K-*,
 both lanes); `packages/compiler/test/wasm-s125-l-reach.test.ts` (S125-L-*,
-both lanes); `packages/compiler/test/wasm-any-array-shared.test.ts`
+both lanes); `packages/compiler/test/wasm-s125-m.test.ts` (S125-M-*, both
+lanes) and corpus 3011-const-arrow-fresh-tuple (amendment (M) (B));
+`packages/compiler/test/wasm-any-array-shared.test.ts`
 (H-EXIT-13, a deferred `let` assigned a parameter's dynamic value, which
 refused before (K)); `packages/compiler/test/npm-declared-dynamic.test.ts`
 (DD-12, a module global holding a package's result).

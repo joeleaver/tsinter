@@ -8,6 +8,7 @@ import type { Binding, Site, WidthCx } from "./width-cx.js";
 import { orderNoted } from "./fresh-literal-keys.js";
 import { reachType } from "./width-reach.js";
 import { bkey, hasRef, rootOf } from "./width-uses.js";
+import { constClosureCallee } from "./width-fresh-callee.js";
 
 /** The own keys of a value of this type: its declared fields in render
  * order, and whether an index signature's overflow follows them (null:
@@ -119,6 +120,12 @@ export function fresh(cx: WidthCx, e: IrExpr | undefined): boolean {
   // GH #118: a direct call of a program function that hands out only
   // values nothing else holds once it returns.
   if (e.kind === "call" && returnsFresh(cx, e.callee)) return true;
+  // S125 (M), part B: so does a call through a `const` binding of an arrow
+  // or function expression, which always runs that one function.
+  if (e.kind === "callValue") {
+    const fn = constClosureCallee(cx, e);
+    if (fn !== null && returnsFresh(cx, fn)) return true;
+  }
   return false;
 }
 
@@ -222,7 +229,8 @@ export function retagArgsFresh(cx: WidthCx, name: string): boolean {
  * answers its receiver)? Writes the function made to it happened before
  * the call returned, so a copy the caller takes is the only reference
  * left — as unobservable as a copy of a literal. Direct calls only: the
- * callee is exactly this function. */
+ * callee is exactly this function (a declaration, or the one closure a
+ * `const` binding holds: width-fresh-callee.ts). */
 function returnsFresh(cx: WidthCx, name: string): boolean {
   const memo = cx.freshMemo.get(name);
   if (memo !== undefined) return memo;
