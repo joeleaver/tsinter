@@ -30,6 +30,7 @@ import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { locOf } from "../program.js";
 import { F64, IrExpr, STRING } from "../../ir/nodes.js";
+import { nsUndefRead } from "./lower-namespaces.js";
 
 /** The member's source-name text (identifiers and string-literal names —
  * the only name forms tsc allows on enum members). */
@@ -129,13 +130,7 @@ function lowerEnumMemberRead(
     if (L.isStdlibFile(sf) || (L.engine && L.isNpmFile(sf))) return null;
     const declared = L.mapTypeOf(L.typeOf(expr));
     if (!declared || declared.kind === "void") return null;
-    return {
-      kind: "libCall",
-      fn: "global.undefRead",
-      args: [{ kind: "strLit", value: enumDecl.name.text, type: STRING, loc }],
-      type: declared,
-      loc,
-    };
+    return nsUndefRead(L, enumDecl.name.text, expr, declared);
   }
   const value = L.checker.getConstantValue(member);
   if (value === undefined || (typeof value === "number" && Number.isNaN(value))) {
@@ -170,13 +165,7 @@ function lowerEnumReverseRead(
     if (decls.some((d) => L.isStdlibFile(d.getSourceFile()) || (L.engine && L.isNpmFile(d.getSourceFile())))) {
       return null;
     }
-    return {
-      kind: "libCall",
-      fn: "global.undefRead",
-      args: [{ kind: "strLit", value: enumName, type: STRING, loc }],
-      type: STRING,
-      loc,
-    };
+    return nsUndefRead(L, enumName, expr, STRING);
   }
   // A mix of ambient and runtime declarations would need per-member
   // existence tracking; nothing needs it — fence through the generic path.
