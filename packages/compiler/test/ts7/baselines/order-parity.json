@@ -6263,6 +6263,17 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3007-default-export-renamed-chain/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3007-default-export-renamed-chain/ak.ts",
+    "<repo>/tests/corpus/3007-default-export-renamed-chain/af.ts",
+    "<repo>/tests/corpus/3007-default-export-renamed-chain/alet.ts",
+    "<repo>/tests/corpus/3007-default-export-renamed-chain/mid.ts",
+    "<repo>/tests/corpus/3007-default-export-renamed-chain/outer.ts",
+    "<repo>/tests/corpus/3007-default-export-renamed-chain/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/301-while.ts": {
    "order": [
     "<repo>/tests/corpus/301-while.ts"
