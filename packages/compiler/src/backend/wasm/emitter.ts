@@ -192,6 +192,7 @@ import {
   BUILTIN_OBJ_PROTO,
   type DynHandleDeps,
 } from "./dyn.js";
+import { emitTypedExit, emitTypedIs, isTypedCrossing, typedCarrierIds, typedElemName } from "./dyn-typed.js";
 import { dynArrX, dynElemHooks, emitVecRead } from "./dyn-array.js";
 import { emitDynArrLit } from "./dyn-arr-lit.js";
 import { InspectBuilder } from "./inspect.js";
@@ -3849,18 +3850,17 @@ class Assembler {
     this.tplLive = this.irNodeReachable(mod, (rec) => (rec["kind"] === "jsOp" && rec["op"] === "tplStrings") || rec["kind"] === "tplStringsDyn");
     {
       const unionHasUrl = (id: string): boolean => (mod.unions ?? []).some((u) => u.id === id && u.arms.some((arm) => arm.kind === "url"));
-      const unionHasTyped = (id: string): boolean =>
-        (mod.unions ?? []).some((u) => u.id === id && u.arms.some((arm) => arm.kind === "bytes" && arm.elem !== "u8"));
       const unionHasBytes = (id: string): boolean => (mod.unions ?? []).some((u) => u.id === id && u.arms.some((arm) => arm.kind === "bytes"));
       const crossing = (pred: (t: IrType) => boolean) => (rec: Record<string, unknown>): boolean => {
         if (rec["kind"] !== "jsMarshal" && rec["kind"] !== "dynFrom") return false;
         const t = (rec["value"] as { type?: IrType } | undefined)?.type;
         return t !== undefined && pred(t);
       };
-      this.typedDynLive = this.irNodeReachable(
-        mod,
-        crossing((t) => (t.kind === "bytes" && t.elem !== "u8") || (t.kind === "union" && unionHasTyped(t.unionId))),
-      );
+      // A crossing whose type carries a non-u8 typed array anywhere (a
+      // record field, a union arm, a boxed function's parameter or
+      // result), either way (dyn-typed.ts).
+      const carriers = typedCarrierIds(mod.records ?? [], mod.unions ?? []);
+      this.typedDynLive = this.irNodeReachable(mod, (rec) => isTypedCrossing(rec, carriers));
       this.bytesCtorLive =
         this.irNodeReachable(
           mod,
@@ -12810,6 +12810,7 @@ class Assembler {
         ? {
             typed: {
               get: (elem: "u32" | "i32" | "f32") => this.bytesB.get(elem),
+              set: (elem: "u32" | "i32" | "f32") => this.bytesB.setElem(elem),
               refuse: (c: Code, what: string): void => {
                 this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, what), null);
               },
@@ -19177,7 +19178,7 @@ class Assembler {
       case "dyn":
         return "unknown";
       case "bytes":
-        return "Uint8Array";
+        return t.elem === "u8" ? "Uint8Array" : typedElemName(t.elem);
       case "object":
         return t.className.replace(/^%/, "");
       case "func":
@@ -20493,10 +20494,15 @@ class Assembler {
         return true;
       }
       case "bytes": {
-        // Non-u8 never crosses — matches dynFrom's own refusal.
+        // A Uint32Array / Int32Array / Float32Array: a dynamic typed array
+        // of that element kind (dyn-typed.ts).
         if (t.elem !== "u8") {
-          this.refuse(`dynMatch:bytes:${t.elem}`, loc);
-          return false;
+          if (!this.typedDynLive) {
+            this.refuse(`dynMatch:bytes:${t.elem}`, loc);
+            return false;
+          }
+          emitTypedIs(c, dyn, t.elem);
+          return true;
         }
         // A membership TEST, not an extraction — the payload's own
         // content (and the isBuffer flag) don't affect whether a dyn
@@ -21431,11 +21437,17 @@ class Assembler {
         return true;
       }
       case "bytes": {
-        // Non-u8 never crosses — matches dynFrom's/dynMatch's own
-        // refusal.
+        // A Uint32Array / Int32Array / Float32Array exits BY REFERENCE:
+        // the `$bytes` the dynamic typed array holds (dyn-typed.ts,
+        // SEMANTICS.md S014's bytes amendment).
         if (t.elem !== "u8") {
-          this.refuse(`dynCheck:bytes:${t.elem}`, loc);
-          return false;
+          if (!this.typedDynLive) {
+            this.refuse(`dynCheck:bytes:${t.elem}`, loc);
+            return false;
+          }
+          emitTypedExit(c, dyn, t.elem, () =>
+            this.emitWalkerFail(w, want, val, (x) => x.localGet(1), (x) => x.localGet(0)));
+          return true;
         }
         kindGuard(DK.BYTES);
         // ALIASES (SEMANTICS.md S014's bytes exception): the SAME

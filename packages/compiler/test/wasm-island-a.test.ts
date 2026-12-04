@@ -678,11 +678,13 @@ test("I-TYPED-01 a non-u8 typed array held in an any: length, index reads, const
 // only; case 6 skips them all and walks `more` from m). Node: ok
 // {"0":7,"1":8} / ok 7,8 / ok undefined / ok [object Object] / ok 1 /
 // Constructor Uint32Array requires 'new' / ok 0,1 / ok true / ok true.
-// `"0" in u` is the one reader answered (Node's true).
+// `"0" in u` is the one reader answered (Node's true). Case 2 writes a
+// non-index member (Node makes an own property, so `ok undefined`); an
+// index write is answered since census item 10 (corpus 3017).
 for (const [k, m, out, msg] of [
   [0, 0, "", "JSON.stringify of a typed array held in a dynamic value is not supported yet"],
   [1, 0, "", "calling 'map' on a typed array held in a dynamic value is not supported yet"],
-  [2, 0, "", "assigning a member of a typed array held in a dynamic value is not supported yet"],
+  [2, 0, "", "assigning a non-index member of a typed array held in a dynamic value is not supported yet"],
   [3, 0, "", "spreading a typed array held in a dynamic value is not supported yet"],
   [4, 0, "", "calling 'at' on a typed array held in a dynamic value is not supported yet"],
   [5, 0, "", "calling 'constructor' on a typed array held in a dynamic value is not supported yet"],
@@ -690,7 +692,7 @@ for (const [k, m, out, msg] of [
   [6, 1, "ok true\n", "'in' or Object.hasOwn on a typed array held in a dynamic value is not supported yet"],
 ] as const) {
   test(`I-TYPED-02 case ${k}/${m}: every reader that would walk or convert a dynamic typed array refuses by name`, async () => {
-    const src = "// @dynamic\n// every reader that would walk or convert a dynamic typed array refuses by name\nconst hw: any = new Uint32Array([7, 8]);\nconst tries: (() => any)[] = [\n  () => JSON.stringify(hw),\n  () => hw.map((x: any) => x),\n  () => { hw[0] = 1; },\n  () => { const s: any = { ...hw }; return s; },\n  () => hw.at(0),\n  () => hw.constructor(2),\n];\n" + `for (const t of tries.slice(${k}, ${k} + 1)) {` + "\n  try {\n    console.log(`ok ${t()}`);\n  } catch (e) {\n    console.log(`${(e as Error).message}`);\n  }\n}\nconst u: unknown = hw;\nif (typeof u === \"object\" && u !== null) {\n  const more: (() => any)[] = [() => Object.keys(u), () => \"0\" in u, () => Object.hasOwn(u, \"0\")];\n  " + `for (const t of more.slice(${m})) {` + "\n    try {\n      console.log(`ok ${t()}`);\n    } catch (e) {\n      console.log(`${(e as Error).message}`);\n    }\n  }\n}";
+    const src = "// @dynamic\n// every reader that would walk or convert a dynamic typed array refuses by name\nconst hw: any = new Uint32Array([7, 8]);\nconst tries: (() => any)[] = [\n  () => JSON.stringify(hw),\n  () => hw.map((x: any) => x),\n  () => { hw.x = 1; },\n  () => { const s: any = { ...hw }; return s; },\n  () => hw.at(0),\n  () => hw.constructor(2),\n];\n" + `for (const t of tries.slice(${k}, ${k} + 1)) {` + "\n  try {\n    console.log(`ok ${t()}`);\n  } catch (e) {\n    console.log(`${(e as Error).message}`);\n  }\n}\nconst u: unknown = hw;\nif (typeof u === \"object\" && u !== null) {\n  const more: (() => any)[] = [() => Object.keys(u), () => \"0\" in u, () => Object.hasOwn(u, \"0\")];\n  " + `for (const t of more.slice(${m})) {` + "\n    try {\n      console.log(`ok ${t()}`);\n    } catch (e) {\n      console.log(`${(e as Error).message}`);\n    }\n  }\n}";
     const { stdout, stderr } = await runRowTrap(`I-TYPED-02-${k}-${m}`, src, "ts");
     expect(stdout).toBe(out);
     expect(stderr).toBe(`tsinter: unsupported: ${msg} [SC1090]\n`);

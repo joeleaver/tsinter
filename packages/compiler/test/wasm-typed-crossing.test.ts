@@ -1,0 +1,160 @@
+/* Census item 10, PR 1: typed arrays crossing the dynamic boundary BY
+ * REFERENCE (backend/wasm/dyn-typed.ts). The corpus (3013, 3014, 3017) pins
+ * everything that matches Node. What lives here is the out-of-tier side:
+ *
+ *   - a dynamic value of the wrong kind reaching a typed-array slot (a
+ *     plain Array, or a typed array of another element type, at a boxed
+ *     function's Float32Array parameter or an `any` value's typed binding)
+ *     ends the program with the checked boundary's SC1100 fence, where Node
+ *     runs on with the value (SEMANTICS.md S014's item-10 clause, the S009
+ *     family, S122);
+ *   - a dynamic-side write the `$dynTyped` value cannot hold (a non-index
+ *     key, which Node makes an own property; a non-primitive value, whose
+ *     valueOf Node would run) stops by name (S043's item-10 clause);
+ *   - Float64Array has no lowering, so it never crosses: the build refuses;
+ *   - the IR gates admit the non-u8 kinds only on the one-world lanes.
+ *
+ * The runtime rows run on wasm (this package's host) and wasm-native. */
+import { execFile } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { afterAll, describe, expect, test } from "vitest";
+import { compile } from "../src/index.js";
+import { BYTES_U8, bytesOf, canConvertToDyn, canDynCheckTo, type IrType } from "../src/ir/nodes.js";
+import { runWasm, runWasmToTrap } from "./wasm-host.js";
+
+const run = promisify(execFile);
+const scratch = mkdtempSync(join(tmpdir(), "tsinter-typed-crossing-"));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+type Lane = "wasm" | "wasm-native";
+
+interface Row {
+  id: string;
+  src: string;
+  /** The stdout before the fence. */
+  stdout: string;
+  /** The first stderr line: the fence's report. */
+  fence: string;
+}
+
+const ROWS: Row[] = [
+  {
+    id: "TC-01 a plain Array at a boxed function's Float32Array parameter",
+    src: `const G = globalThis as any;
+G.take = (x: Float32Array): number => x.length;
+console.log(G.take(new Float32Array(3)));
+console.log(G.take([1, 2]));`,
+    stdout: "3\n",
+    fence: "tsinter: unsupported: expected Float32Array at $[0], got array [SC1100]",
+  },
+  {
+    id: "TC-02 Uint32Array data at a Float32Array parameter (Node runs on with it)",
+    src: `const G = globalThis as any;
+G.take = (x: Float32Array): number => x.length;
+const h: any = { t: new Uint32Array([1, 2]) };
+console.log(G.take(new Float32Array(1)));
+console.log(G.take(h.t));`,
+    stdout: "1\n",
+    fence: "tsinter: unsupported: expected Float32Array at $[0], got Uint32Array [SC1100]",
+  },
+  {
+    id: "TC-03 Float32Array data leaving an any value into a Uint32Array | null binding",
+    src: `const h: any = { f: new Float32Array(2), u: new Uint32Array(1) };
+const ok: Uint32Array | null = h.u;
+console.log(ok !== null ? ok.length : -1);
+const bad: Uint32Array | null = h.f;
+console.log(bad === null);`,
+    stdout: "1\n",
+    fence: "tsinter: unsupported: expected Uint32Array | null at $, got Float32Array [SC1100]",
+  },
+  {
+    id: "TC-04 a dynamic-side write of an object value (Node would run its valueOf)",
+    src: `const t = new Uint32Array(2);
+const h: any = t;
+h[0] = 5;
+console.log(t[0]);
+h[1] = { valueOf() { return 3; } };
+console.log(t[1]);`,
+    stdout: "5\n",
+    fence: "tsinter: unsupported: assigning a non-primitive value into a typed array held in a dynamic value is not supported yet [SC1090]",
+  },
+  {
+    id: "TC-05 a dynamic-side write of a non-index member (Node makes an own property)",
+    src: `const f = new Float32Array(1);
+const h: any = f;
+h[0] = 0.5;
+console.log(f[0]);
+h.extra = 1;
+console.log(h.extra);`,
+    stdout: "0.5\n",
+    fence: "tsinter: unsupported: assigning a non-index member of a typed array held in a dynamic value is not supported yet [SC1090]",
+  },
+];
+
+function write(id: string, src: string, lane: Lane): string {
+  const dir = join(scratch, `${id.split(" ")[0]}-${lane}`);
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, "main.ts");
+  writeFileSync(file, src + "\n");
+  return file;
+}
+
+async function runFenced(row: Row, lane: Lane): Promise<{ stdout: string; fence: string }> {
+  const file = write(row.id, row.src, lane);
+  const dir = join(file, "..");
+  const res = await compile(file, { outPath: join(dir, lane === "wasm" ? "p.wasm" : "program"), outDir: dir, backend: lane });
+  if (!res.ok) throw new Error(`${row.id} refused on ${lane}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
+  if (lane === "wasm") {
+    // A fence traps the module: the host surfaces it as a rejection.
+    await expect(runWasm(res.binaryPath)).rejects.toThrow();
+    const r = await runWasmToTrap(res.binaryPath);
+    return { stdout: String(r.stdout), fence: String(r.stderr).split("\n")[0]! };
+  }
+  try {
+    const p = run(res.binaryPath, [], { encoding: "utf8" });
+    p.child.stdin?.end();
+    await p;
+    throw new Error(`${row.id} exited 0 on wasm-native`);
+  } catch (e) {
+    const err = e as { stdout?: string; stderr?: string; code?: number };
+    expect(err.code, row.id).toBe(1);
+    return { stdout: err.stdout ?? "", fence: (err.stderr ?? "").split("\n")[0]! };
+  }
+}
+
+for (const lane of ["wasm", "wasm-native"] as const) {
+  describe(`typed arrays crossing the dynamic boundary: out-of-tier fences (${lane})`, () => {
+    test.for(ROWS.map((r) => [r.id, r] as const))("%s", async ([, row]) => {
+      const got = await runFenced(row, lane);
+      expect(got.stdout, row.id).toBe(row.stdout);
+      expect(got.fence, row.id).toBe(row.fence);
+    }, 600_000);
+  });
+}
+
+describe("typed arrays crossing the dynamic boundary: build-time refusals", () => {
+  test("TC-06 Float64Array has no lowering, so a function over one never boxes into dynamic code", async () => {
+    const file = write("TC-06", `const G = globalThis as any;
+G.sum = (x: Float64Array): number => x.length;
+console.log(G.sum(new Float64Array(2)));`, "wasm");
+    const res = await compile(file, { outPath: join(file, "..", "p.wasm"), outDir: join(file, ".."), backend: "wasm" });
+    expect(res.ok).toBe(false);
+    expect(res.diagnostics.some((d) => d.message.includes("Float64Array")), JSON.stringify(res.diagnostics.map((d) => d.message))).toBe(true);
+  });
+
+  test("TC-07 the IR gates admit Uint32Array/Int32Array/Float32Array only on the one-world lanes", () => {
+    const none = (): undefined => undefined;
+    for (const elem of ["u32", "i32", "f32"] as const) {
+      const t: IrType = bytesOf(elem);
+      expect(canConvertToDyn(t, none, none), elem).toBe(false);
+      expect(canDynCheckTo(t, none, none), elem).toBe(false);
+      expect(canConvertToDyn(t, none, none, true), elem).toBe(true);
+      expect(canDynCheckTo(t, none, none, true), elem).toBe(true);
+    }
+    expect(canConvertToDyn(BYTES_U8, none, none)).toBe(true);
+    expect(canDynCheckTo(BYTES_U8, none, none)).toBe(true);
+  });
+});

@@ -3762,6 +3762,9 @@ const TIER_FLOOR: string[] = [
   "3010-forof-literal-arm.ts",
   "3011-const-arrow-fresh-tuple/main.ts",
   "3012-js-frozen-method-result.js",
+  "3013-typed-array-params-shared.ts",
+  "3014-typed-array-record-result.ts",
+  "3017-typed-array-dyn-call-arg.ts",
 ];
 
 interface RunResult {
