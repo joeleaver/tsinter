@@ -310,6 +310,35 @@ export class ObjModel {
     });
   }
 
+  /** %w.om.replaceData(obj, key, value, ro): obj's own entry `key` (it
+   * must exist) becomes a data entry holding `value`, read-only when `ro`,
+   * keeping its table, position and other flags (non-configurable,
+   * hidden). For a property the program sees as a writable data property
+   * though it is held as something else (SEMANTICS.md S155: the builtin
+   * console), so ValidateAndApply's checks over what it holds do not
+   * apply; the caller has made Node's. */
+  replaceData(): number {
+    return this.fn("replaceData", [this.d.objRef(), this.strRef(), this.d.dynRef(), I32], [], [I32, I32], (c) => {
+      const IDX = 4;
+      const NF = 5;
+      c.localGet(0);
+      c.localGet(1);
+      c.call(this.ownIdx());
+      c.localSet(IDX);
+      this.pushEntryAt(c, 0, IDX);
+      this.entryFlags(c);
+      c.i32Const(~F_RO);
+      c.i32And();
+      c.i32Const(F_RO);
+      c.i32Const(0);
+      c.localGet(3);
+      c.select();
+      c.i32Or();
+      c.localSet(NF);
+      this.setEntryAt(c, 0, IDX, (x) => this.pushNewEntry(x, 1, (y) => y.localGet(2), NF));
+    });
+  }
+
   /** With an entry on the stack: its flags (0 for a plain entry). */
   entryFlags(c: Code): void {
     c.call(
@@ -1341,9 +1370,17 @@ export class ObjModel {
         c.i32And();
         c.i32Eqz();
         c.localSet(ENUMCUR);
+        // The result is an accessor when the descriptor is one, or when it
+        // is generic (neither value nor writable, get nor set) over an
+        // accessor: a generic descriptor changes attributes only.
         has(HAS_GET | HAS_SET);
         c.i32Const(0);
         c.i32Ne();
+        c.localGet(CACC);
+        has(HAS_VALUE | HAS_WRITABLE);
+        c.i32Eqz();
+        c.i32And();
+        c.i32Or();
         c.localSet(NACC);
         // Non-configurable: the checks that fail.
         c.localGet(CF);
@@ -1737,7 +1774,10 @@ export class ObjModel {
         c.localGet(G);
         c.localGet(S);
         c.localGet(M);
-        c.call(this.defineOn());
+        // SEMANTICS.md S155: where the globalThis box exists, its builtin
+        // `console` takes a descriptor as Node's data property would
+        // (console-swap.ts; every other define goes on to defineOn).
+        c.call(this.d.consoleDefine?.() ?? this.defineOn());
       },
     );
   }

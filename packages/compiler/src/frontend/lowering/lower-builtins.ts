@@ -37,6 +37,7 @@ import { checkedFileMode, exitCodeMessage, fspCheckedFileMode } from "./lower-co
 import { registerHttpClientFnBinding } from "./lower-server.js";
 import { BOOL, BYTES_U8, CHILD_T, CHILDSTREAM_T, DYN, F64, FSWATCHER_T, PROCSTREAM_T, IrExpr, IrFunction, IrLibFn, IrLocal, IrStmt, IrType, JSVAL, NULL_T, SEARCH_PARAMS_T, SPAWNRES_T, STRING, SrcLoc, UNDEFINED_T, VOID, arrayOf, canBoxFuncIntoDyn, canConvertToDyn, funcOf, isUnitType, typeEquals, typeKey } from "../../ir/nodes.js";
 import { currentWorld } from "../world/source-world.js";
+import { guardConsoleValue } from "./console-swap.js";
 
 
 
@@ -581,7 +582,7 @@ import { currentWorld } from "../world/source-world.js";
           loc: hl,
         });
       }
-      return { kind: "closure", fnName: name, captures: [], type: funcOf([STRING], VOID), loc };
+      return guardConsoleValue(L, expr, member, { kind: "closure", fnName: name, captures: [], type: funcOf([STRING], VOID), loc }, loc);
     }
     return null;
   }
