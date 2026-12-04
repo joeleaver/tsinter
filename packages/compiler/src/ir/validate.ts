@@ -1002,6 +1002,13 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "om.bind": { argTypes: [JSVAL, JSVAL, JSVAL], result: JSVAL },
   "om.sloppy": { argTypes: [F64], result: VOID },
   "om.builtinValue": { argTypes: [STRING, STRING], result: JSVAL },
+  // console.call is variadic: (receiver, member, spelling) then the
+  // arguments, each a jsval.
+  "console.swapped": { argTypes: [], result: BOOL },
+  "console.receiver": { argTypes: [], result: JSVAL },
+  "console.call": { argTypes: [JSVAL, JSVAL, STRING], result: VOID },
+  "console.builtin": { argTypes: [BOOL, VOID], result: VOID },
+  "console.stop": { argTypes: [STRING], result: VOID },
   "om.dynClass": { argTypes: [JSVAL, STRING], result: JSVAL },
   "dyn.objValues": { argTypes: [DYN], result: DYN },
   "dyn.objEntries": { argTypes: [DYN], result: DYN },
@@ -3847,7 +3854,7 @@ function validateFunction(
           e.fn === "writable.writeStr" || e.fn === "writable.writeU" ||
           e.fn === "writable.end" ||
           e.fn === "readable.unpipe" ||
-          e.fn === "math.hypot";
+          e.fn === "math.hypot" || e.fn === "console.call";
         if (variadic
           ? e.args.length < sig.argTypes.length
           : e.args.length !== sig.argTypes.length) {
@@ -3858,6 +3865,9 @@ function validateFunction(
           const want = sig.argTypes[i];
           if (want) expectType(a, want, `libCall ${e.fn} arg ${i}`);
         });
+        if (e.fn === "console.call") {
+          e.args.slice(3).forEach((x, i) => expectType(x, JSVAL, `libCall console.call arg ${i + 3}`));
+        }
         if (e.fn === "math.hypot") {
           e.args.forEach((a, i) => expectType(a, F64, `libCall math.hypot arg ${i}`));
         }

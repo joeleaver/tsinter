@@ -1,0 +1,3 @@
+# the program's console is in place before the call
+call install
+call say string:"hello"

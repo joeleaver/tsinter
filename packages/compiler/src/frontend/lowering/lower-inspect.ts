@@ -1688,7 +1688,10 @@ function dynToNumberHelper(L: Lowerer, loc: SrcLoc): string {
  * ported exactly — the arg cursor, the args-exhausted guard, %c's
  * consume-and-drop), with per-static-type conversions. A non-literal
  * format string runs the same port AT RUN TIME (lowerRuntimeFormat). */
-export function lowerFormatCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc, withOptions: boolean): IrExpr {
+/** `lowered`: the arguments already lowered, in order (a console call
+ * whose arguments were bound before its console was chosen,
+ * console-swap.ts); without it each argument lowers here. */
+export function lowerFormatCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc, withOptions: boolean, lowered?: readonly IrExpr[]): IrExpr {
   const argNodes = [...expr.arguments];
   if (withOptions) {
     const opts = argNodes.shift();
@@ -1707,7 +1710,7 @@ export function lowerFormatCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc
   // `%c` argument included (consumed and never printed, but evaluated).
   const bound = evaluateArgsFirst(
     L,
-    argNodes.map((n) => L.lowerExpr(n)),
+    argNodes.map((n, i) => lowered?.[i] ?? L.lowerExpr(n)),
     loc,
     firstIsLiteral && (first as ts.StringLiteralLike).text.includes("%c"),
   );

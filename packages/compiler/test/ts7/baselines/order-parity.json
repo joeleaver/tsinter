@@ -6117,6 +6117,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/2973-console-replace.ts": {
+   "order": [
+    "<repo>/tests/corpus/2973-console-replace.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2974-console-replace-partial.ts": {
+   "order": [
+    "<repo>/tests/corpus/2974-console-replace-partial.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2975-console-replace-this.js": {
+   "order": [
+    "<repo>/tests/corpus/2975-console-replace-this.js"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/300-if-else.ts": {
    "order": [
     "<repo>/tests/corpus/300-if-else.ts"

@@ -13477,3 +13477,64 @@ budget left are compared exactly between V8 and wasmtime), `p4-budget-ample`
 and `p4-budget-coin` (Node's output with the budget on, and again from the
 module built without it); the meter's arithmetic in
 `packages/compiler/test/lib-budget-meter.test.ts`.
+
+## S155 — A console the program puts on globalThis receives every later console call; the forms that cannot reach it stop by name, and library mode has no console of its own *(wasm and wasm-native)*
+
+In Node `console` is a writable, configurable, non-enumerable data property
+of the global object, and `console.log(...)` reads it at every call: a
+program that writes `globalThis.console = mine` (Playweft's bridge installs a
+console that forwards to a host import) has every later console call, its
+own and a library's, call `mine.log(...)`. Here the global object is the box
+a program gets when it takes `globalThis` (or `global`, or an alias) as a
+value, and its standard globals are hidden accessors whose getters stop by
+name. Its `console` is now the one that can be replaced: the box's setter
+makes it the data property the program wrote, as Node's assignment does, and
+`Object.defineProperty` and `delete` change it as in Node. In a program that
+takes `globalThis` as a value, each `console.log` / `info` / `debug` /
+`error` / `warn` call checks the box first, before its arguments run, as
+Node reads `console.log` first: while `console` is still the builtin one the
+builtin call runs, unchanged; otherwise the program's console is read (its
+getter runs, if it defined one), then its member, then the arguments, once
+each and in order, and the member is called with the console as `this` and
+the arguments as given (no formatting: a %-string reaches it raw). A member
+that is not a function throws Node's TypeError ("console.error is not a
+function"), a console that is `undefined` Node's "Cannot read properties of
+undefined (reading 'log')", and a deleted `console` Node's ReferenceError
+("console is not defined"). The program's console reads back as itself
+(`globalThis.console === mine`). A program that never takes `globalThis` as
+a value compiles its console calls exactly as before.
+
+**The stops** (each "tsinter: unsupported: … (SEMANTICS.md S155)", S122's
+run-time fence, and only once the program's console is in place; before
+that, the same source prints as Node does):
+- a call with an argument that cannot cross into the dynamic world (a typed
+  `Map`, a record with accessors, …; the stop names the argument and why);
+- a call with a spread argument (a spread in a console call has no lowering
+  on these lanes at all yet, before or after);
+- `console.log` / `console.error` read as a function value (the builtin's
+  is the value lowered; Node would read the program's member).
+- a write of `console` through an object that inherits from the box
+  (`Object.create(globalThis).console = x`; Node makes an own property of
+  that object), whenever it runs.
+
+Still stopped, as before: reading the builtin console through the box
+(`globalThis.console` before the program wrote it; Node answers its console
+object), `Object.getOwnPropertyDescriptor(globalThis, "console")` and the
+other reflection over the box.
+
+**Library mode** (S140) has no console of its own. A program that takes
+`globalThis` as a value now builds (it was refused with SC4026, "the
+console", although it installs its own); a console call that runs before the
+program's console is in place stops by name with code 2 ("the console is
+not available in library mode: …"), and one after it reaches the program's
+console, as above. A program that does not take `globalThis` as a value is
+still refused at build time (SC4026), as before.
+**Tested by:** corpus `2973-console-replace.ts` (full replacement: every
+member, raw %-strings, argument order, read-back, a second replacement),
+`2974-console-replace-partial.ts` (only `log`; `undefined`; a getter;
+`delete`) and `2975-console-replace-this.js` (`this`, `global`, the order of
+the reads); `packages/compiler/test/wasm-console-swap.test.ts` (the builtin
+forms unchanged and each stop, wasm and wasm-native, against Node);
+tests/harness/wasm-library.test.ts rows `console-bridge` (Playweft's bridge
+shape, against Node), `console-installed` and `console-before-install` (the
+stop, expected output).

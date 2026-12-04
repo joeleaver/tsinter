@@ -55,7 +55,15 @@ export function wasmLibIrRefusals(mod: IrModule, profile: WasmLibProfile | null)
       return;
     }
     if (node === null || typeof node !== "object") return;
-    const o = node as { kind?: unknown; name?: unknown; fn?: unknown; loc?: SrcLoc };
+    const o = node as { kind?: unknown; name?: unknown; fn?: unknown; args?: unknown[]; loc?: SrcLoc };
+    if (o.kind === "libCall" && o.fn === "console.builtin") {
+      // A console call of a program that can put its own console on
+      // globalThis (SEMANTICS.md S155): the builtin call it holds is never
+      // emitted in library mode (the emitter stops by name there instead),
+      // so only the swapped flag is code. Its arguments were bound before.
+      walk(o.args?.[0]);
+      return;
+    }
     if (o.kind === "intrinsic" && (o.name === "console.log" || o.name === "console.error") && o.loc !== undefined) {
       refuse("the console", "a library module writes through its host's imports (a log import, or a console object the program puts on globalThis)", o.loc);
     }

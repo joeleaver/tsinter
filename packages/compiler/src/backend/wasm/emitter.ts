@@ -52,6 +52,7 @@
  * case — the diff for one increment stays local, and the grouped arms
  * shrink to exactly the work that remains. */
 import { A_C, A_E, A_W, HAS_CONF, HAS_ENUM, HAS_GET, HAS_VALUE, HAS_WRITABLE } from "./objmodel.js";
+import { ConsoleSwap } from "./console-swap.js";
 import { toNumberThrowingKinds } from "./to-number-throws.js";
 import {
   type IrExpr,
@@ -4562,6 +4563,10 @@ class Assembler {
       c.globalSet(dyn.globalBoxG());
       const getterBox = (x: Code): void => dyn.boxFn(x, marker, (y) => y.refFunc(fenceThunk), -9, (y) => y.refNull(this.strType), 0, undefined, (y) => y.i32Const(2));
       for (const gname of globals) {
+        if (gname === "console") {
+          this.consoleSwap.defineOnBox(c, g, getterBox);
+          continue;
+        }
         c.globalGet(g);
         this.pushStrLitInto(c, gname);
         undef(c);
@@ -10673,6 +10678,31 @@ class Assembler {
    * first internal raw-marker producer), so a module that never calls it
    * emits neither the queue nor any extra checkpoint machinery — stays
    * byte-identical to what it compiled to before this existed. */
+
+  /** SEMANTICS.md S155: a console the program puts on globalThis
+   * (console-swap.ts). */
+  private consoleSwapField: ConsoleSwap | null = null;
+
+  private get consoleSwap(): ConsoleSwap {
+    this.consoleSwapField ??= new ConsoleSwap({
+      dyn: this.dyn,
+      mb: this.mb,
+      code: () => this.fn.code,
+      walkExpr: (e) => this.walkExpr(e as WExpr),
+      emitPendingCheck: () => this.emitPendingCheck(),
+      emitFenceFatal: (c, push) => this.emitFenceFatal(c, push, null),
+      emitFenceFatalLit: (m) => this.emitFenceFatalLit(m),
+      emitSetCellErrorLit: (cls, name, m) => this.emitSetCellErrorLit(cls, name, m, null),
+      pushStrLitInto: (c, v) => this.pushStrLitInto(c, v),
+      thunk: (name, locals, body) => this.omThunk(name, locals, body),
+      boxThunk: (c, th) => this.dyn.boxFn(c, (x) => { x.structNew(this.fnEvalClosMarkerType()); }, (y) => y.refFunc(th), -9, (y) => y.refNull(this.strType), 1, undefined, (y) => y.i32Const(2)),
+      acquireScratch: (t) => this.acquireScratch(t),
+      releaseScratch: (t, i) => this.releaseScratch(t, i),
+      library: this.lib !== null,
+      refuse: (kind, loc) => this.refuse(kind, loc),
+    });
+    return this.consoleSwapField;
+  }
 
   private nextTickField: NextTickBuilder | null = null;
 
@@ -28224,6 +28254,10 @@ class Assembler {
           this.emitSetCellErrorLit("%Error", "ReferenceError", `Cannot access '${nameArg.value}' before initialization`, null);
           this.emitUnwind();
           this.close();
+          return;
+        }
+        if (e.fn.startsWith("console.")) {
+          this.consoleSwap.emit(e.fn, e.args, e.loc);
           return;
         }
         if (e.fn === "global.undefRead") {

@@ -3992,6 +3992,14 @@ export type IrLibFn =
   | "om.bind"
   | "om.sloppy"
   | "om.builtinValue"
+  /** SEMANTICS.md S155: a console the program put on globalThis
+   * (backend/wasm/console-swap.ts's header: swapped, receiver, call,
+   * builtin, stop). WasmGC lanes only. */
+  | "console.swapped"
+  | "console.receiver"
+  | "console.call"
+  | "console.builtin"
+  | "console.stop"
   | "om.dynClass"
   | "dyn.objValues"
   | "dyn.objEntries"
