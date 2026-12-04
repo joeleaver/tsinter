@@ -6135,15 +6135,166 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/2990-ambient-global-reads.ts": {
+   "order": [
+    "<repo>/tests/corpus/2990-ambient-global-reads.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2991-ambient-global-strict.ts": {
+   "order": [
+    "<repo>/tests/corpus/2991-ambient-global-strict.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2992-ambient-global-uncaught.ts": {
+   "order": [
+    "<repo>/tests/corpus/2992-ambient-global-uncaught.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2993-ambient-globals-dts/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/2993-ambient-globals-dts/setup.ts",
+    "<repo>/tests/corpus/2993-ambient-globals-dts/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2994-ambient-export-import-crash/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/2994-ambient-export-import-crash/a.ts",
+    "<repo>/tests/corpus/2994-ambient-export-import-crash/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2995-ambient-export-reexport-crash/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/2995-ambient-export-reexport-crash/a.ts",
+    "<repo>/tests/corpus/2995-ambient-export-reexport-crash/mid.ts",
+    "<repo>/tests/corpus/2995-ambient-export-reexport-crash/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2996-ambient-export-type-ns-crash/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/2996-ambient-export-type-ns-crash/a.ts",
+    "<repo>/tests/corpus/2996-ambient-export-type-ns-crash/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2997-stripped-local-export-crash/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/2997-stripped-local-export-crash/a.ts",
+    "<repo>/tests/corpus/2997-stripped-local-export-crash/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2998-stripped-local-export-side-effect/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/2998-stripped-local-export-side-effect/a.ts",
+    "<repo>/tests/corpus/2998-stripped-local-export-side-effect/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2999-stripped-local-export-entry.ts": {
+   "order": [
+    "<repo>/tests/corpus/2999-stripped-local-export-entry.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/300-if-else.ts": {
    "order": [
     "<repo>/tests/corpus/300-if-else.ts"
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3000-stripped-type-export-import-crash/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3000-stripped-type-export-import-crash/a.ts",
+    "<repo>/tests/corpus/3000-stripped-type-export-import-crash/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3001-stripped-default-interface-crash/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3001-stripped-default-interface-crash/a.ts",
+    "<repo>/tests/corpus/3001-stripped-default-interface-crash/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3002-stripped-type-world-runs/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3002-stripped-type-world-runs/a.ts",
+    "<repo>/tests/corpus/3002-stripped-type-world-runs/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3003-default-export-ambient-global/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3003-default-export-ambient-global/af.ts",
+    "<repo>/tests/corpus/3003-default-export-ambient-global/ak.ts",
+    "<repo>/tests/corpus/3003-default-export-ambient-global/mid.ts",
+    "<repo>/tests/corpus/3003-default-export-ambient-global/aexpr.ts",
+    "<repo>/tests/corpus/3003-default-export-ambient-global/atype.ts",
+    "<repo>/tests/corpus/3003-default-export-ambient-global/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3004-default-export-ambient-missing-crash/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3004-default-export-ambient-missing-crash/a.ts",
+    "<repo>/tests/corpus/3004-default-export-ambient-missing-crash/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3005-default-export-interface-crash/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3005-default-export-interface-crash/a.ts",
+    "<repo>/tests/corpus/3005-default-export-interface-crash/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3006-export-star-as-erased/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3006-export-star-as-erased/a.ts",
+    "<repo>/tests/corpus/3006-export-star-as-erased/mid.ts",
+    "<repo>/tests/corpus/3006-export-star-as-erased/outer.ts",
+    "<repo>/tests/corpus/3006-export-star-as-erased/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3007-default-export-renamed-chain/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3007-default-export-renamed-chain/ak.ts",
+    "<repo>/tests/corpus/3007-default-export-renamed-chain/af.ts",
+    "<repo>/tests/corpus/3007-default-export-renamed-chain/alet.ts",
+    "<repo>/tests/corpus/3007-default-export-renamed-chain/mid.ts",
+    "<repo>/tests/corpus/3007-default-export-renamed-chain/outer.ts",
+    "<repo>/tests/corpus/3007-default-export-renamed-chain/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3008-default-export-ambient-cycle-tdz/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3008-default-export-ambient-cycle-tdz/b.ts",
+    "<repo>/tests/corpus/3008-default-export-ambient-cycle-tdz/a.ts",
+    "<repo>/tests/corpus/3008-default-export-ambient-cycle-tdz/mid.ts",
+    "<repo>/tests/corpus/3008-default-export-ambient-cycle-tdz/d.ts",
+    "<repo>/tests/corpus/3008-default-export-ambient-cycle-tdz/c.ts",
+    "<repo>/tests/corpus/3008-default-export-ambient-cycle-tdz/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/301-while.ts": {
    "order": [
     "<repo>/tests/corpus/301-while.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3011-const-arrow-fresh-tuple/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3011-const-arrow-fresh-tuple/vec.ts",
+    "<repo>/tests/corpus/3011-const-arrow-fresh-tuple/main.ts"
    ],
    "diags": []
   },

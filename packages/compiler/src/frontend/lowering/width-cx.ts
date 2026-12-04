@@ -2,7 +2,7 @@
  * pass's entry and its overview are width-copies.ts). WidthCx is the one
  * context every phase takes as its first argument: what used to be the
  * pass's closure state, its mutable cursors included. */
-import type { IrExpr, IrFunction, IrType, SrcLoc } from "../../ir/nodes.js";
+import type { IrExpr, IrFunction, IrGlobal, IrType, SrcLoc } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
 
 export type Mode = "t" | "r" | "w";
@@ -100,8 +100,8 @@ export interface WidthCx {
   readonly byName: Map<string, IrFunction>;
   /** `%<class>.`: the name prefix of each class's methods. */
   readonly classPrefixes: string[];
-  /** The ids of the program's globals (bkey keys them program-wide). */
-  readonly globals: Set<string>;
+  /** The program's globals by id (bkey keys them program-wide). */
+  readonly globals: Map<string, IrGlobal>;
   readonly sites: Site[];
   /** `record:<shape>:<field>` / `record:<shape>:*`, `object:<root class>:<field>`,
    * and array type keys (the spine or its elements written in place). */
@@ -211,6 +211,9 @@ export interface WidthCx {
   readonly retagMemo: Map<string, boolean>;
   /** returnsFresh's memo, by function name. */
   readonly freshMemo: Map<string, boolean>;
+  /** The function each `callValue` node sits in (width-fresh-callee.ts),
+   * built on first use. */
+  callValueHomes: Map<IrExpr, string> | null;
   /** contains' memo: the type keys each type key contains. */
   readonly containsMemo: Map<string, Set<string>>;
   /** The functions the program makes a value of (a closure). */
@@ -238,7 +241,7 @@ export function newWidthCx(L: Lowerer, functions: IrFunction[], byName: Map<stri
     functions,
     byName,
     classPrefixes: [...L.classes.keys()].map((c) => `%${c}.`),
-    globals: new Set(L.globalsList.map((g) => g.id)),
+    globals: new Map(L.globalsList.map((g) => [g.id, g])),
     sites: [],
     written: new Map<string, { fn: string; top: number }[]>(),
     ctorWritten: new Set<string>(),
@@ -280,6 +283,7 @@ export function newWidthCx(L: Lowerer, functions: IrFunction[], byName: Map<stri
     judgingDyn: false,
     retagMemo: new Map<string, boolean>(),
     freshMemo: new Map<string, boolean>(),
+    callValueHomes: null,
     containsMemo: new Map<string, Set<string>>(),
     valueFns: new Set<string>(),
     reachMemo: new Map<string, { fns: Set<string>; suspends: boolean }>(),

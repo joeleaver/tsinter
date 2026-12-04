@@ -115,7 +115,7 @@ import { type SpecBinding } from "./dyn-arm-spec.js";
 import { exitFromArm, noteDynArmExit } from "./dyn-arm-exits.js";
 import { validateModule } from "../../ir/validate.js";
 import { CompoundOp, IslandFnEntry, boundaryIntoIslandMsg, boundaryOutOfIslandMsg, BuiltinModuleFn, builtinModuleConstExprOf, builtinModulesArrayLit, builtinFenceHintOf, builtinModuleFnOf, stdlibMemberFence, isStdlibMember, isStdlibSymbol, isStdlibGlobal, stdlibGlobalMember, nodeTypesOnlySymbol } from "./surfaces.js";
-import { FileParts, splitFiles, collectProgram, collectNpmImports, collectJsonImports, moduleArtifacts, collectGlobals, declSymbolOf, defaultExportSymbolOf, lowerFileInit, lowerDefaultExport, buildMain, appendDynamicImportModules } from "./lower-modules.js";
+import { FileParts, splitFiles, collectProgram, collectNpmImports, collectJsonImports, moduleArtifacts, collectGlobals, declSymbolOf, lowerFileInit, lowerDefaultExport, buildMain, appendDynamicImportModules } from "./lower-modules.js";
 import { ClassInfo, ClassIteratorInfo, GenericClassInfo, registerBuiltinErrorClasses, registerBuiltinEmitterClass, registerBuiltinStreamClasses, builtinErrorInfoOf, builtinEmitterInfoOf, builtinStreamInfoOf, analyzeClassDecoration, classIteratorDrainCall, classIteratorNextCall, classIteratorOf, classIteratorOpenCall, classIteratorRestDrainCall, classMemberNameOf, classValueRef, collectClassShape, exactClassOfReceiver, collectClassShapeInner, ctorAbiEquals, findMethodOn, findStaticOn, findGenericMethodOn, findGenericStaticOn, genericClassInstanceType, isSubclassOf, inHierarchy, overrideBelow, staticShadowBelow, upcastTo, lowerClassMembers, lowerClassCtor, lowerClassExpression, lowerClassExpressionInfo, lowerClassMethodMember, lowerClassValueProperty, lowerStaticMethod, throwingSetterFn, fieldInitStmts, lowerStaticFieldInits, lowerStaticFieldRead, lowerDerivedCtorBody, superCallStmt, lowerSuperMethodCall, superThisRef, lowerSuperAccessorRead, lowerSuperAccessorWrite, inheritsBuiltinErrorCtor, inheritsBuiltinEmitterCtor, errorMessageArg, lowerNew, accessorCall } from "./lower-classes.js";
 import { MixinFnShape, mixinCallClassInfoOf, mixinIntersectionInstanceType } from "./lower-mixins.js";
 import { ParamShape, FnSig, GenericFnInfo, GenericInstance, bindingNeverReassigned, bodyReadsArguments, isThisParameter, paramShape, paramShapes, checkDefaultParamBodyType, completeArgs, wrappedUndefined, undefinedArgFor, bodyReturnType, declaredReturnType, collectSignature, collectSignatureInner, collectGenericSignature, genericFnOf, lowerGenericCall, lowerGenericFnValue, inferTypeParamBindings, lowerGenericInstance, lowerCall, lowerFfiCall, lowerTimersMemberCall, lowerPromiseMethodCall, lowerFilterNarrowCall, isTopLevelFnSymbol, lowerNestedFunctionDecl, lambdaSignature, lowerLambda, lowerFunction, validateFfiImports } from "./lower-calls.js";
@@ -134,7 +134,7 @@ import { lowerNodeTestModuleCall, lowerTestDirectCall, lowerTestMethodCall, lowe
 import { lowerAssertModuleCall, lowerAssertDirectCall } from "./lower-assert.js";
 import { lowerUtilModuleCall } from "./lower-inspect.js";
 import { lowerComptime, comptimeBakeable, rejectComptimeCaptures, comptimeValueToIr } from "./lower-comptime.js";
-import { ModuleTdz } from "./module-tdz.js";
+import { ModuleTdz, ownedDefaultHop } from "./module-tdz.js";
 import { analyzeModuleTdz } from "./module-tdz-analysis.js";
 import { insertModuleTdzChecks } from "./module-tdz-guards.js";
 import { markStubDiag, stubDiagFor, type StubIndex } from "./stub-builtins.js";
@@ -2411,9 +2411,11 @@ export class Lowerer {
       // DEFAULT-SNAPSHOT storage lives on the EXPORTER'S default alias
       // symbol (`export default someLet` — collectGlobals registers the
       // Node-semantics snapshot there). getAliasedSymbol would resolve
-      // PAST it to the live let; walk the default-import hops and stop at
-      // the first default symbol carrying storage instead.
-      const snap = this.defaultSnapshotSymbolOf(symbol);
+      // PAST it to the live let (or to an ambient name, read off the
+      // global object under the use's spelling); walk the alias hops,
+      // renames and re-exports included, and stop at the first default
+      // symbol carrying storage instead (module-tdz.ts ownedDefaultHop).
+      const snap = ownedDefaultHop(this.checker, symbol, (s) => this.globalsBySymbol.has(s));
       if (snap) {
         this.flushDeferred(snap);
         return snap;
@@ -2453,45 +2455,6 @@ export class Lowerer {
     if (cjsValue) symbol = cjsValue;
     this.flushDeferred(symbol);
     return symbol;
-  }
-
-  /** The default-snapshot storage symbol a DEFAULT-import alias chain
-   * lands on, or null. A mutable entity-name default (`export default
-   * someLet`) registers its Node-semantics snapshot global under the
-   * exporter's default ALIAS symbol; the checker's getAliasedSymbol
-   * resolves through that symbol to the live let, so this walk follows
-   * the default hops syntactically — default import clauses, `{ default
-   * as x }` specifiers, `export { default } from` re-exports — and stops
-   * at the first default symbol carrying registered storage. Local
-   * `export { x as default }` specifiers (no module specifier) are LIVE
-   * bindings in Node and fall through to ordinary alias resolution. */
-  private defaultSnapshotSymbolOf(alias: ts.Symbol): ts.Symbol | null {
-    let sym: ts.Symbol | undefined = alias;
-    for (let hop = 0; sym !== undefined && hop < 32; hop++) {
-      if (hop > 0 && sym.flags & ts.SymbolFlags.Alias && this.globalsBySymbol.has(sym)) return sym;
-      const d = this.checker
-        .declarationsOf(sym)
-        .find((x) => ts.isImportClause(x) || ts.isImportSpecifier(x) || ts.isExportSpecifier(x));
-      let spec: ts.Expression | undefined;
-      let name: string | undefined;
-      if (d && ts.isImportClause(d) && ts.isImportDeclaration(d.parent)) {
-        spec = d.parent.moduleSpecifier;
-        name = "default";
-      } else if (d && ts.isImportSpecifier(d)) {
-        const idecl: ts.Node = d.parent.parent.parent;
-        if (ts.isImportDeclaration(idecl)) spec = idecl.moduleSpecifier;
-        name = (d.propertyName ?? d.name).text;
-      } else if (d && ts.isExportSpecifier(d)) {
-        const edecl: ts.Node = d.parent.parent;
-        if (ts.isExportDeclaration(edecl)) spec = edecl.moduleSpecifier;
-        name = (d.propertyName ?? d.name).text;
-      }
-      if (d === undefined || spec === undefined || !ts.isStringLiteral(spec) || name !== "default") return null;
-      const dep = resolveImport(this.program, d.getSourceFile(), spec.text);
-      if (!dep) return null;
-      sym = defaultExportSymbolOf(this, dep) ?? undefined;
-    }
-    return null;
   }
 
   /** The CJS member-export storage symbol a NAMED import/re-export alias
