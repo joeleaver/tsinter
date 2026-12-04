@@ -6182,9 +6182,50 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/2997-stripped-local-export-crash/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/2997-stripped-local-export-crash/a.ts",
+    "<repo>/tests/corpus/2997-stripped-local-export-crash/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2998-stripped-local-export-side-effect/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/2998-stripped-local-export-side-effect/a.ts",
+    "<repo>/tests/corpus/2998-stripped-local-export-side-effect/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2999-stripped-local-export-entry.ts": {
+   "order": [
+    "<repo>/tests/corpus/2999-stripped-local-export-entry.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/300-if-else.ts": {
    "order": [
     "<repo>/tests/corpus/300-if-else.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3000-stripped-type-export-import-crash/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3000-stripped-type-export-import-crash/a.ts",
+    "<repo>/tests/corpus/3000-stripped-type-export-import-crash/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3001-stripped-default-interface-crash/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3001-stripped-default-interface-crash/a.ts",
+    "<repo>/tests/corpus/3001-stripped-default-interface-crash/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3002-stripped-type-world-runs/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3002-stripped-type-world-runs/a.ts",
+    "<repo>/tests/corpus/3002-stripped-type-world-runs/main.ts"
    ],
    "diags": []
   },
