@@ -1,0 +1,3 @@
+# Playweft's bridge shape: the program's console forwards to pw.log
+call run f64:1
+call run f64:2.5

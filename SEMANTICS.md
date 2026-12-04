@@ -13477,3 +13477,102 @@ budget left are compared exactly between V8 and wasmtime), `p4-budget-ample`
 and `p4-budget-coin` (Node's output with the budget on, and again from the
 module built without it); the meter's arithmetic in
 `packages/compiler/test/lib-budget-meter.test.ts`.
+
+## S155 — A console the program puts on globalThis receives every later console call; the forms that cannot reach it stop by name, and library mode has no console of its own *(wasm and wasm-native)*
+
+In Node `console` is a writable, configurable, non-enumerable data property
+of the global object, and `console.log(...)` reads it at every call: a
+program that writes `globalThis.console = mine` (Playweft's bridge installs a
+console that forwards to a host import) has every later console call, its
+own and a library's, call `mine.log(...)`. Here the global object is the box
+a program gets when it takes `globalThis` (or `global`, or an alias) as a
+value, and its standard globals are hidden accessors whose getters stop by
+name. Its `console` is now the one that can be replaced. Until the program
+replaces it, it stands for Node's data property {value: console, writable:
+true, enumerable: false, configurable: true}: an assignment replaces the
+value and keeps the attributes, as Node's does, and
+`Object.defineProperty` / `defineProperties` apply their descriptor over
+that property, as Node's do. A `value` alone keeps it writable; `get` or
+`set` makes an accessor whose other half is undefined (a later write to a
+getter-only console throws Node's TypeError in strict code, and is ignored
+in sloppy code); `enumerable`, `configurable` and `writable: true` change
+only the attributes, the builtin console staying in place; after
+`configurable: false`, a write or a defineProperty with a `value` still
+replaces it, while `delete`, an accessor, `configurable: true` or a changed
+`enumerable` throw Node's TypeError. `delete` removes it, as Node's does.
+In TypeScript only a write through an alias of the global object reaches
+this (`const G = globalThis as unknown as Record<string, unknown>;
+G.console = mine`): `globalThis.console = mine` itself is a type error,
+since the standard library declares `console` a const. In JavaScript
+`globalThis.console = mine` and `global.console = mine` reach it directly.
+In a program that
+takes `globalThis` as a value, each `console.log` / `info` / `debug` /
+`error` / `warn` call checks the box first, before its arguments run, as
+Node reads `console.log` first: while `console` is still the builtin one the
+builtin call runs, unchanged; otherwise the program's console is read (its
+getter runs, if it defined one), then its member, then the arguments, once
+each and in order, and the member is called with the console as `this` and
+the arguments as given (no formatting: a %-string reaches it raw). The
+call's value is what the member returned, where the program reads it as
+`unknown` or `any` (`const r: unknown = console.log(x)`, an argument or a
+return of that type); the builtin call's is `undefined`. A member that is
+not a function throws Node's TypeError ("console.error is not a function")
+after the arguments have run, as Node's call does; a console getter that
+throws stops the call before them. A console that is `undefined` throws
+Node's "Cannot read properties of
+undefined (reading 'log')", and a deleted `console` Node's ReferenceError
+("console is not defined"). The program's console reads back as itself
+(`globalThis.console === mine`). A program that never takes `globalThis` as
+a value compiles its console calls exactly as before.
+
+**The stops** (each "tsinter: unsupported: … (SEMANTICS.md S155)", S122's
+run-time fence, and only once the program's console is in place; before
+that, the same source prints as Node does):
+- a call with an argument that cannot cross into the dynamic world (a typed
+  `Map`, a record with accessors, …; the stop names the argument and why);
+- a call with a spread argument (a spread in a console call has no lowering
+  on these lanes at all yet, before or after);
+- `console.log` / `console.error` read as a function value (the builtin's
+  is the value lowered; Node would read the program's member).
+- a write of `console` through an object that inherits from the box
+  (`Object.create(globalThis).console = x`; Node makes an own property of
+  that object), whenever it runs;
+- a member's result other than `undefined`, read where its type is `void`
+  (`const t = console.log(x)`, a conditional, a function that returns
+  void): no dynamic value can live there (read it as `unknown` instead). A
+  result of `undefined` reads as Node's does;
+- `Object.defineProperty(globalThis, "console", { writable: false })`
+  with no `value`, while the builtin console is in place (it would freeze
+  the builtin console; with a `value` it is modelled as above), whenever it
+  runs.
+
+Still refused at build time, before or after a replacement: an optional
+or element call of the console, `console.log?.(x)` and `console["log"](x)`
+(SC2020, no lowering yet).
+
+Still stopped, as before: reading the builtin console through the box
+(`globalThis.console` before the program wrote it; Node answers its console
+object), `Object.getOwnPropertyDescriptor(globalThis, "console")` and the
+other reflection over the box.
+
+**Library mode** (S140) has no console of its own. A program that takes
+`globalThis` as a value now builds (it was refused with SC4026, "the
+console", although it installs its own); a console call that runs before the
+program's console is in place stops by name with code 2 ("the console is
+not available in library mode: …"), and one after it reaches the program's
+console, as above. A program that does not take `globalThis` as a value is
+still refused at build time (SC4026), as before.
+**Tested by:** corpus `2973-console-replace.ts` (full replacement: every
+member, raw %-strings, argument order, read-back, a second replacement),
+`2974-console-replace-partial.ts` (only `log`; `undefined`; a getter;
+`delete`) and `2975-console-replace-this.js` (`this`, `global`, the order of
+the reads); `packages/compiler/test/wasm-console-swap.test.ts` (the builtin
+forms unchanged and each stop, wasm and wasm-native, against Node);
+`packages/compiler/test/wasm-console-swap-forms.test.ts` (each
+defineProperty form and the write, delete and redefine after it, a
+member's result read as `unknown` and as `void`, the TypeError after the
+arguments, a throwing getter before them, the SC2020 refusals; wasm and
+wasm-native, against Node); tests/harness/wasm-library.test.ts rows
+`console-bridge` (Playweft's bridge
+shape, against Node), `console-installed` and `console-before-install` (the
+stop, expected output).

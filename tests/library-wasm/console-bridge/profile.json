@@ -1,0 +1,42 @@
+{
+  "profile_format": 2,
+  "emission": "wasm",
+  "exports": {
+    "run": {
+      "params": [
+        [
+          "n",
+          "f64"
+        ]
+      ]
+    }
+  },
+  "imports": {
+    "pw": {
+      "log": {
+        "params": [
+          [
+            "msg",
+            "string"
+          ]
+        ]
+      },
+      "report": {
+        "params": [
+          [
+            "code",
+            "u32"
+          ],
+          [
+            "text",
+            "string"
+          ]
+        ]
+      }
+    }
+  },
+  "report": {
+    "module": "pw",
+    "name": "report"
+  }
+}

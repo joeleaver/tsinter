@@ -1,0 +1,2 @@
+# a console call before the program's console is in place stops by name
+call say string:"early"

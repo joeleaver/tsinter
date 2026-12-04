@@ -1,0 +1,3 @@
+report 2 "tsinter: unsupported: the console is not available in library mode: a library module writes through its host's imports (a log import, or a console object the program puts on globalThis before its first console call) (SEMANTICS.md S155)"
+say trapped
+error "tsinter: unsupported: the console is not available in library mode: a library module writes through its host's imports (a log import, or a console object the program puts on globalThis before its first console call) (SEMANTICS.md S155)"

@@ -32,12 +32,12 @@ import { lowerChildStreamMethodCall, lowerCreateRequireCall, lowerDirentMethodCa
 import { codePointAtOn, lowerArrayCopyWithin, lowerArrayFill, lowerArrayMemberExtra, lowerNumberToStringRadix, lowerStringFromCodePoint, lowerStringMemberExtra, recordHasOwnIndexHelper } from "./lower-stdlib-members.js";
 import { declaredFields, orderedFieldStmts, orderedPresence, orderedShape } from "./record-order.js";
 import { OBJECT_PROTO_NAMES, forInArrayKey, holeFencedArray, isGlobalUndefined, lowerDynObjectLiteral, protoMissCall } from "./lower-exprs.js";
-import { orderedRecordWrite, afterArgs, evaluateArgsFirst, checkAfterArgs, undefFenceGuard, isUndefExpr, undefCallSpreadGuard, undefFnParamGuard, plainFieldPresent, boolCanon, boolToNumber, droppableStatic, mayHoldSlotUndef, undefIterGuard, toNumberCanon, undefRecvGuard, undefToObjectGuard, undefinedAsText, lowerPromiseAllTupleCall, lowerPromiseRejectCall, probeLower, probeLowerDyn, probeLowerHeld, holdProbe, releaseHeldProbe, templateRawTextOf, asDynOperand } from "./lower-exprs.js";
+import { orderedRecordWrite, evaluateArgsFirst, checkAfterArgs, undefFenceGuard, isUndefExpr, undefCallSpreadGuard, undefFnParamGuard, plainFieldPresent, boolCanon, boolToNumber, droppableStatic, mayHoldSlotUndef, undefIterGuard, toNumberCanon, undefRecvGuard, undefToObjectGuard, undefinedAsText, lowerPromiseAllTupleCall, lowerPromiseRejectCall, probeLower, probeLowerDyn, probeLowerHeld, holdProbe, releaseHeldProbe, templateRawTextOf, asDynOperand } from "./lower-exprs.js";
 import { httpClientFnBindingOf, isStreamUndefCallExpr, lowerHttpClientFnCall } from "./lower-server.js";
 import { dynArrayTarget, isStdlibArrayCallee, lowerDynArrayNew } from "./dyn-array-make.js";
 import { EMITTER_API_MEMBERS, exactInstanceClassOf, findGenericMethodOn, lowerClassGenericMethodCall, lowerStaticMethodCall, thisReturnNarrow, type ClassInfo } from "./lower-classes.js";
 import { emitterRooted, lowerEmitterMethodCall } from "./lower-emitter.js";
-import { lowerConsoleInspectArg, lowerFormatCall, lowerRuntimeFormat, type RuntimeFormatArg } from "./lower-inspect.js";
+import { lowerConsoleCall } from "./lower-console.js";
 import { STREAM_API_MEMBERS, lowerStreamMethodCall, lowerStreamModuleCall, lowerStreamStaticCall, streamSidesOf } from "./lower-stream.js";
 import { ambientNsRootOf, ambientUndefReadType, ambientUndefVarRootOf, ambientUndefinedFnSymbolOf, contextualUndefReadType, fenceEarlyAliasUse, fenceEarlyNsMemberRef, nsMemberIdentOf, nsPathPrefix, nsUndefRead } from "./lower-namespaces.js";
 import { declSymbolOf } from "./lower-modules.js";
@@ -3325,136 +3325,7 @@ function lowerCallInner(L: Lowerer, expr: ts.CallExpression): IrExpr {
     }
 
     const consoleMember = L.consoleCallMember(expr);
-    if (consoleMember !== null) {
-      // console.log/info/debug write stdout; console.error and console.warn
-      // are one stream in Node (warn IS error, info and debug ARE log) and
-      // write stderr with the exact same formatting. Node's formatter is
-      // formatWithOptions: string arguments print verbatim, numbers and
-      // booleans directly, and EVERYTHING else through util.inspect at the
-      // rest-args depth 2 — which the static inspect machinery renders
-      // here (arrays, records, unions, Maps/Sets, undefined/null, ...);
-      // shapes inspect cannot render keep honest per-argument fences.
-      const surface = `console.${consoleMember}`;
-      const stdoutMember = consoleMember === "log" || consoleMember === "info" || consoleMember === "debug";
-      // A LITERAL format string with %-specifiers and further arguments
-      // (`console.log('Mismatched %s function calls. Expected %s, actual
-      // %d.', name, seg, n)` — test/common's exit report): Node's console
-      // formatter IS util.format — route through the format lowering and
-      // print its one string. Specifier-free first strings keep the
-      // plain space-joined path below (identical output, cheaper).
-      if (
-        expr.arguments.length > 1 &&
-        expr.arguments[0] !== undefined &&
-        (ts.isStringLiteral(expr.arguments[0]) || ts.isNoSubstitutionTemplateLiteral(expr.arguments[0])) &&
-        /%[sdifjoOc%]/.test(expr.arguments[0].text)
-      ) {
-        const formatted = lowerFormatCall(L, expr, loc, false);
-        return {
-          kind: "intrinsic",
-          name: stdoutMember ? "console.log" : "console.error",
-          args: [formatted],
-          type: VOID,
-          loc,
-        };
-      }
-      // Each argument's VALUE first (the jsval fence, function boxing);
-      // its printed text second — the two steps a runtime format string
-      // splits (board #237).
-      // GH #117: every argument evaluates before any formats.
-      const raw = expr.arguments.map((a) => L.lowerExpr(a));
-      const first = expr.arguments.some(ts.isSpreadElement) ? { stmts: [], values: raw } : evaluateArgsFirst(L, raw, loc);
-      const values: RuntimeFormatArg[] = expr.arguments.map((a, i) => {
-        const lowered = first.values[i]!;
-        if (lowered.type.kind === "jsval") {
-          // An island value prints through the checked-dynamic renderer
-          // (the jsval→dyn crossing wraps BY REFERENCE; nothing is
-          // copied): primitives and plain data — dense Arrays, plain
-          // objects — render as Node's util.inspect does (on the native
-          // lanes through a read-only snapshot of the engine value, which
-          // printing cannot observe), every other engine shape keeps the
-          // renderer's loud fence. Unit H: `any[]` IS the island array, so
-          // `console.log(xs)` over one lands here.
-          return { node: a, value: { kind: "dynFromJsval", value: lowered, type: DYN, loc: lowered.loc } };
-        }
-        // A function VALUE prints Node's [Function: name] form by boxing
-        // across the checked-dynamic boundary (the box carries the
-        // best-effort reference-site name — the documented naming stance)
-        // and rendering through the dyn arm below.
-        if (
-          lowered.type.kind === "func" &&
-          canBoxFuncIntoDyn(lowered.type, (id) => L.shapes.get(id), (id) => L.unions.get(id))
-        ) {
-          const name = jsFuncNameOf(a);
-          const boxed: IrExpr = {
-            kind: "dynFrom",
-            value: lowered,
-            type: DYN,
-            ...(name !== null ? { fnName: name } : {}),
-            loc,
-          };
-          return { node: a, value: boxed, noSpecs: "function values (Node's %s prints the function's source text)" };
-        }
-        // Unit U (SEMANTICS.md S119): a string slot holding undefined
-        // prints `undefined` — and, as a first argument, is no format
-        // string (the text has no '%', so the runtime scan splices nothing).
-        if (lowered.type.kind === "string" && mayHoldSlotUndef(L, lowered)) {
-          return { node: a, value: undefinedAsText(L, lowered, loc) };
-        }
-        return { node: a, value: lowered };
-      });
-      // A RUNTIME first string with further arguments (board #237): Node's
-      // formatWithOptions scan runs at run time over the format string
-      // (literal first arguments took the compile-time port above).
-      if (values.length > 1 && !expr.arguments.some(ts.isSpreadElement)) {
-        const formatted = lowerRuntimeFormat(L, values, "console", loc, surface);
-        if (formatted !== null) {
-          return afterArgs(first.stmts, {
-            kind: "intrinsic",
-            name: stdoutMember ? "console.log" : "console.error",
-            args: [formatted],
-            type: VOID,
-            loc,
-          }, loc);
-        }
-      }
-      const args = values.map(({ node: a, value: lowered }) => {
-        // Checked-dynamic values carry their own shape, so the runtime
-        // renders them exactly like Node's console formatter renders a
-        // non-format argument: strings VERBATIM, everything else through
-        // inspect at the rest-args depth 2 (formatWithOptions) — scalar
-        // kinds byte-exactly, boxed functions as [Function: name] /
-        // [Function (anonymous)], composites through the dyn walk
-        // (insp.dyn). Never throws — Node's console.log never does.
-        if (lowered.type.kind === "dyn") {
-          return {
-            kind: "libCall",
-            fn: "insp.dynS",
-            args: [lowered, { kind: "numLit", value: 2, type: F64, loc }],
-            type: STRING,
-            loc,
-          } satisfies IrExpr;
-        }
-        // number/string/boolean ride the ScrLogArg protocol directly (the
-        // runtime formats them Node-exactly — including -0).
-        if (lowered.type.kind === "f64" || lowered.type.kind === "string" || lowered.type.kind === "bool") {
-          return lowered;
-        }
-        // Everything else renders through the static inspect machinery at
-        // the rest-args depth 2 (formatWithOptions): arrays, records,
-        // unions (a string arm prints VERBATIM — the console.log vs
-        // inspect distinction, per arm), Maps/Sets, plain undefined/null,
-        // regexes, symbols, error values, Buffers. Shapes inspect cannot
-        // render fence honestly with the reason.
-        return lowerConsoleInspectArg(L, a, lowered, surface, loc);
-      });
-      return afterArgs(first.stmts, {
-        kind: "intrinsic",
-        name: stdoutMember ? "console.log" : "console.error",
-        args,
-        type: VOID,
-        loc,
-      }, loc);
-    }
+    if (consoleMember !== null) return lowerConsoleCall(L, expr, consoleMember, loc);
 
     // The timer globals — setTimeout/clearTimeout, setInterval/
     // clearInterval, setImmediate/clearImmediate. Provenance-checked (a

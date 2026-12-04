@@ -10688,6 +10688,11 @@ export class DynBuilder {
    * `globalThis` as a dynamic value (om.builtinValue), before any helper
    * is built. */
   globalBoxLive = false;
+  /** Set with globalBoxLive (SEMANTICS.md S155): the define that
+   * Object.defineProperty and defineProperties make, with defineOn's
+   * signature, which gives the box's builtin `console` Node's data
+   * property attributes (console-swap.ts). */
+  consoleDefine: (() => number) | null = null;
   private globalBoxGl: number | null = null;
 
   /** The globalThis box (null until its builtin value is first built). */
