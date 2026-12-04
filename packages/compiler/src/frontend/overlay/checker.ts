@@ -119,6 +119,16 @@ export class OverlayChecker extends CheckerFacade {
     return this.inner.rawGetAliasedSymbol(symbol);
   }
 
+  override rawGetImmediateAliasedSymbol(symbol: Ts7Symbol): Ts7Symbol | null {
+    return this.inner.rawGetImmediateAliasedSymbol(symbol);
+  }
+
+  /** The inner facade walks the whole chain: each hop is its own symbol
+   * answer, and none of them is a node to translate. */
+  override rawAliasChain(symbol: Ts7Symbol): Ts7Symbol[] {
+    return this.inner.rawAliasChain(symbol);
+  }
+
   override implementationOf(symbol: Ts7Symbol): Ts7Symbol {
     return this.inner.implementationOf(symbol);
   }
@@ -220,7 +230,8 @@ export const TRANSLATED_METHODS: readonly string[] = [
 ];
 
 export const PASSED_METHODS: readonly string[] = [
-  "setSymbolRedirect", "symbolDeclaredIn", "rawGetAliasedSymbol", "implementationOf", "getCallSignatures",
+  "setSymbolRedirect", "symbolDeclaredIn", "rawGetAliasedSymbol", "rawGetImmediateAliasedSymbol", "rawAliasChain",
+  "implementationOf", "getCallSignatures",
   "getConstructSignatures", "getPropertyOfType", "getAnyType", "getStringType", "getNumberType", "getTypeOfSymbol",
   "getAliasedSymbol", "getDeclaredTypeOfSymbol", "getReturnTypeOfSignature", "getTypePredicateOfSignature",
   "getBaseTypeOfLiteralType", "getNonNullableType", "getPropertiesOfType", "getIndexInfosOfType", "getTypeArguments",
