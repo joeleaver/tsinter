@@ -114,6 +114,7 @@
  * the whole exposure. (scr_inspect.c:142-143 attributes the difference to
  * NFC alone; fixing the C is not this increment's business.) */
 import { Code } from "./code.js";
+import { InspBuffer } from "./inspect-buffer.js";
 import { emitArrItems, emitCfItem, emitNumAt, type ArrItemsDeps } from "./inspect-arr-items.js";
 import { ERR_MSG_UNSURE, ERR_OWN_NAME } from "../../ir/nodes.js";
 import { emitFlatCast } from "./strings.js";
@@ -315,8 +316,6 @@ export interface InspectDeps {
 }
 
 export class InspectBuilder {
-  private bufG: number | null = null;
-  private lenG: number | null = null;
   private indentG: number | null = null;
   private cfEntryStrArrType: number | null = null;
   private readonly fns = new Map<string, number>();
@@ -335,22 +334,22 @@ export class InspectBuilder {
     return idx;
   }
 
-  /* ── the append buffer ──────────────────────────────────────────────── */
+  /* ── the append buffer (inspect-buffer.ts) ─────────────────────────── */
 
-  private buf(): number {
-    this.bufG ??= this.mb.addGlobal(this.deps.strRef(), true, (w) => {
-      w.u8(0xd0); // ref.null $str
-      w.sleb(this.deps.strType());
+  private ibField: InspBuffer | null = null;
+
+  private get ib(): InspBuffer {
+    this.ibField ??= new InspBuffer(this.mb, {
+      cached: (n, p, r, b) => this.cached(n, p, r, b),
+      strType: () => this.deps.strType(),
+      strRef: () => this.deps.strRef(),
+      framesGlobal: () => this.nframes(),
     });
-    return this.bufG;
+    return this.ibField;
   }
 
   private len(): number {
-    this.lenG ??= this.mb.addGlobal(I32, true, (w) => {
-      w.u8(0x41);
-      w.sleb(0);
-    });
-    return this.lenG;
+    return this.ib.len();
   }
 
   /** `ctx.indentationLvl`. The layout engine moves it by 2 per composite
@@ -371,270 +370,38 @@ export class InspectBuilder {
     c.globalGet(this.len());
   }
 
-  /** `%w.insp.ibEnsure(need)` — room for `need` more units, doubling from
-   * a 64-unit floor (jbEnsure's shape). */
-  private ibEnsure(): number {
-    return this.cached("ibEnsure", [I32], [], (idx) => {
-      const strT = this.deps.strType();
-      const c = new Code();
-      const NEED = 0;
-      const WANT = 1;
-      const CAP = 2;
-      const NB = 3;
-      c.globalGet(this.buf());
-      c.refIsNull();
-      c.ifVoid();
-      c.i32Const(64);
-      c.localGet(NEED);
-      c.i32LtU();
-      c.ifResult(I32);
-      c.localGet(NEED);
-      c.else_();
-      c.i32Const(64);
-      c.end();
-      c.arrayNewDefault(strT);
-      c.globalSet(this.buf());
-      c.return_();
-      c.end();
-      c.globalGet(this.len());
-      c.localGet(NEED);
-      c.i32Add();
-      c.localSet(WANT);
-      c.localGet(WANT);
-      c.globalGet(this.buf());
-      c.arrayLen();
-      c.i32LeU();
-      c.ifVoid();
-      c.return_();
-      c.end();
-      c.globalGet(this.buf());
-      c.arrayLen();
-      c.localSet(CAP);
-      c.block();
-      c.loop();
-      c.localGet(CAP);
-      c.i32Const(1);
-      c.i32Shl();
-      c.localSet(CAP);
-      // A capacity that doubled THROUGH the i32 top is 0, and 0 is never
-      // >= a positive want — the loop would spin forever. It takes a
-      // 2^31-unit buffer to get here, so `array.new_default` traps on the
-      // allocation long before, but a hang is a worse failure than a trap
-      // and the guard is one compare.
-      c.localGet(CAP);
-      c.i32Eqz();
-      c.ifVoid();
-      c.unreachable();
-      c.end();
-      c.localGet(CAP);
-      c.localGet(WANT);
-      c.i32GeU();
-      c.brIf(1);
-      c.br(0);
-      c.end();
-      c.end();
-      c.localGet(CAP);
-      c.arrayNewDefault(strT);
-      c.localSet(NB);
-      c.localGet(NB);
-      c.i32Const(0);
-      c.globalGet(this.buf());
-      c.i32Const(0);
-      c.globalGet(this.len());
-      c.arrayCopy(strT, strT);
-      c.localGet(NB);
-      c.globalSet(this.buf());
-      this.mb.setBody(idx, [I32, I32, this.deps.strRef()], c.bytes());
-    });
-  }
-
-  /** `%w.insp.ibPutc(unit)` — one code unit. */
   ibPutc(): number {
-    return this.cached("ibPutc", [I32], [], (idx) => {
-      const c = new Code();
-      c.i32Const(1);
-      c.call(this.ibEnsure());
-      c.globalGet(this.buf());
-      c.globalGet(this.len());
-      c.localGet(0);
-      c.arraySet(this.deps.strType());
-      c.globalGet(this.len());
-      c.i32Const(1);
-      c.i32Add();
-      c.globalSet(this.len());
-      this.mb.setBody(idx, [], c.bytes());
-    });
+    return this.ib.putc();
   }
 
-  /** `%w.insp.ibPuts(s)` — a whole string, VERBATIM. */
+  /** A rendering (flat or piece): copied if short, referenced if not. */
   ibPuts(): number {
-    return this.cached("ibPuts", [this.deps.strRef()], [], (idx) => {
-      const strT = this.deps.strType();
-      const c = new Code();
-      const N = 1;
-      c.localGet(0);
-      c.arrayLen();
-      c.localSet(N);
-      // array.copy null-traps on either side whatever the length, and an
-      // empty literal would otherwise force a first allocation.
-      c.localGet(N);
-      c.i32Eqz();
-      c.ifVoid();
-      c.return_();
-      c.end();
-      c.localGet(N);
-      c.call(this.ibEnsure());
-      c.globalGet(this.buf());
-      c.globalGet(this.len());
-      c.localGet(0);
-      c.i32Const(0);
-      c.localGet(N);
-      c.arrayCopy(strT, strT);
-      c.globalGet(this.len());
-      c.localGet(N);
-      c.i32Add();
-      c.globalSet(this.len());
-      this.mb.setBody(idx, [I32], c.bytes());
-    });
+    return this.ib.puts();
   }
 
-  /** `%w.insp.ibPutRange(s, from, to)` — the `[from, to)` slice of `s`,
-   * VERBATIM — `ibPuts`'s own shape with a range instead of the whole
-   * string, added for `printMyersDiff` (design-p2.txt C.7), which
-   * renders individual LINES sliced out of the two full rendered
-   * strings rather than whole-string values. */
   ibPutRange(): number {
-    return this.cached("ibPutRange", [this.deps.strRef(), I32, I32], [], (idx) => {
-      const strT = this.deps.strType();
-      const c = new Code();
-      const FROM = 1;
-      const TO = 2;
-      const N = 3;
-      c.localGet(TO);
-      c.localGet(FROM);
-      c.i32Sub();
-      c.localSet(N);
-      // array.copy null-traps on either side whatever the length, and an
-      // empty range would otherwise force a first allocation.
-      c.localGet(N);
-      c.i32Eqz();
-      c.ifVoid();
-      c.return_();
-      c.end();
-      c.localGet(N);
-      c.call(this.ibEnsure());
-      c.globalGet(this.buf());
-      c.globalGet(this.len());
-      c.localGet(0);
-      c.localGet(FROM);
-      c.localGet(N);
-      c.arrayCopy(strT, strT);
-      c.globalGet(this.len());
-      c.localGet(N);
-      c.i32Add();
-      c.globalSet(this.len());
-      this.mb.setBody(idx, [I32], c.bytes());
-    });
+    return this.ib.putRange();
   }
 
-  /** `%w.insp.ibSpaces(n)` — `ib_spaces`. */
   ibSpaces(): number {
-    return this.cached("ibSpaces", [I32], [], (idx) => {
-      const c = new Code();
-      const N = 0;
-      const I = 1;
-      c.localGet(N);
-      c.i32Const(0);
-      c.i32LeS();
-      c.ifVoid();
-      c.return_();
-      c.end();
-      c.localGet(N);
-      c.call(this.ibEnsure());
-      c.i32Const(0);
-      c.localSet(I);
-      c.block();
-      c.loop();
-      c.localGet(I);
-      c.localGet(N);
-      c.i32GeS();
-      c.brIf(1);
-      c.globalGet(this.buf());
-      c.globalGet(this.len());
-      c.localGet(I);
-      c.i32Add();
-      c.i32Const(0x20);
-      c.arraySet(this.deps.strType());
-      c.localGet(I);
-      c.i32Const(1);
-      c.i32Add();
-      c.localSet(I);
-      c.br(0);
-      c.end();
-      c.end();
-      c.globalGet(this.len());
-      c.localGet(N);
-      c.i32Add();
-      c.globalSet(this.len());
-      this.mb.setBody(idx, [I32], c.bytes());
-    });
+    return this.ib.spaces();
   }
 
-  /** `%w.insp.ibTake(mark)` → the region [mark, len) as a fresh string,
-   * with the fill length truncated back to `mark` (C's `ib_take`, which
-   * frees the buffer — here the backing array is kept for reuse, and
-   * dropped only when it grew past 2^16 units AND the stack is empty, so
-   * one giant render cannot pin a big array for the module's lifetime). */
+  /** The region as a fresh FLAT string. */
   ibTake(): number {
-    return this.cached("ibTake", [I32], [this.deps.strRef()], (idx) => {
-      const strT = this.deps.strType();
-      const c = new Code();
-      const MARK = 0;
-      const L = 1;
-      const R = 2;
-      c.globalGet(this.len());
-      c.localGet(MARK);
-      c.i32Sub();
-      c.localSet(L);
-      c.localGet(L);
-      c.arrayNewDefault(strT);
-      c.localSet(R);
-      // array.copy traps on a null side regardless of length, and an
-      // untouched buffer IS null — so an empty region skips the copy.
-      c.localGet(L);
-      c.ifVoid();
-      c.localGet(R);
-      c.i32Const(0);
-      c.globalGet(this.buf());
-      c.localGet(MARK);
-      c.localGet(L);
-      c.arrayCopy(strT, strT);
-      c.end();
-      c.localGet(MARK);
-      c.globalSet(this.len());
-      // The if-chain is the usual reason: array.len null-traps, and the
-      // outer region test keeps a nested take from dropping a buffer its
-      // caller is still writing into.
-      c.globalGet(this.buf());
-      c.refIsNull();
-      c.i32Eqz();
-      c.ifVoid();
-      c.localGet(MARK);
-      c.i32Eqz();
-      c.ifVoid();
-      c.globalGet(this.buf());
-      c.arrayLen();
-      c.i32Const(1 << 16);
-      c.i32GtU();
-      c.ifVoid();
-      c.refNull(strT);
-      c.globalSet(this.buf());
-      c.end();
-      c.end();
-      c.end();
-      c.localGet(R);
-      this.mb.setBody(idx, [I32, this.deps.strRef()], c.bytes());
-    });
+    return this.ib.take();
+  }
+
+  /** The region as a rendering — a piece when it references a big one:
+   * what a composite's own result and its entries are built with, so a
+   * child's text is never copied again one level up. */
+  private ibTakeV(): number {
+    return this.ib.takeV();
+  }
+
+  /** A rendering as one flat string: where it leaves the engine. */
+  private flat(): number {
+    return this.ib.flat();
   }
 
   /* ── measures ───────────────────────────────────────────────────────── */
@@ -1562,12 +1329,14 @@ export class InspectBuilder {
    * a contiguous span. C mallocs a per-frame item array instead; the flat
    * stack costs one allocation for the whole render.
    *
-   * ENTRIES ARE FINISHED STRINGS, never open buffer regions. The frontend
-   * guarantees it — lower-inspect.ts concatenates key, ": " and the child's
-   * rendering into one value before calling insp.entry — and the engine
-   * must keep it that way: an entry held open as a region would sit under
-   * the marks that `insp.end` and grid rows take, and the LIFO argument
-   * that makes the shared buffer sound would no longer hold. */
+   * ENTRIES ARE FINISHED RENDERINGS, never open buffer regions. The
+   * frontend guarantees it — lower-inspect.ts concatenates key, ": " and
+   * the child's rendering into one value before calling insp.entry — and
+   * the engine must keep it that way: an entry held open as a region would
+   * sit under the marks that `insp.end` and grid rows take, and the LIFO
+   * argument that makes the shared buffer sound would no longer hold. A
+   * finished rendering is a flat string or an inspect-buffer.ts piece, so
+   * the item stack is `(array (mut eqref))`. */
 
   private itemsG: number | null = null;
   private nitemsG: number | null = null;
@@ -1575,15 +1344,7 @@ export class InspectBuilder {
   private fnumG: number | null = null;
   private nframesG: number | null = null;
   private curDepthG: number | null = null;
-  private strArrT: number | null = null;
   private i32ArrT: number | null = null;
-
-  /** `(array (mut (ref null $str)))` — the item stack's storage, and the
-   * scratch rows grid grouping builds. */
-  private strArr(): number {
-    this.strArrT ??= this.mb.arrayType(this.deps.strRef(), true);
-    return this.strArrT;
-  }
 
   /** `(array (mut i32))` — public since increment 23 P2b: `splitLines`'s
    * own offsets array type, which force-emit pins need to name
@@ -1593,10 +1354,6 @@ export class InspectBuilder {
   i32Arr(): number {
     this.i32ArrT ??= this.mb.arrayType(I32, true);
     return this.i32ArrT;
-  }
-
-  private strArrRef(): ValType {
-    return { kind: "ref", nullable: true, typeIndex: this.strArr() };
   }
 
   i32ArrRef(): ValType {
@@ -1646,7 +1403,7 @@ export class InspectBuilder {
   }
 
   private items(): number {
-    return this.nullArrGlobal("itemsG", () => this.strArr());
+    return this.nullArrGlobal("itemsG", () => this.eqArr());
   }
 
   private nitems(): number {
@@ -1749,7 +1506,7 @@ export class InspectBuilder {
   /** `%w.insp.growItems(need)` — the same doubling over the item stack. */
   private growItems(): number {
     return this.cached("growItems", [I32], [], (idx) => {
-      const arrT = this.strArr();
+      const arrT = this.eqArr();
       const c = new Code();
       const NEED = 0;
       const CAP = 1;
@@ -1808,7 +1565,7 @@ export class InspectBuilder {
       c.end();
       c.localGet(NA);
       c.globalSet(this.items());
-      this.mb.setBody(idx, [I32, this.strArrRef()], c.bytes());
+      this.mb.setBody(idx, [I32, this.eqArrRef()], c.bytes());
     });
   }
 
@@ -1868,7 +1625,7 @@ export class InspectBuilder {
    * mirrors `typeof value[i] === 'number'`, which decides grid grouping's
    * padStart-vs-padEnd order. */
   entry(): number {
-    return this.cached("entry", [this.deps.strRef(), I32], [], (idx) => {
+    return this.cached("entry", [EQ_REF, I32], [], (idx) => {
       const c = new Code();
       const S = 0;
       const NUM = 1;
@@ -1879,7 +1636,7 @@ export class InspectBuilder {
       c.globalGet(this.items());
       c.globalGet(this.nitems());
       c.localGet(S);
-      c.arraySet(this.strArr());
+      c.arraySet(this.eqArr());
       c.globalGet(this.nitems());
       c.i32Const(1);
       c.i32Add();
@@ -2097,8 +1854,8 @@ export class InspectBuilder {
       c.brIf(1);
       c.globalGet(this.items());
       c.localGet(I);
-      c.refNull(this.deps.strType());
-      c.arraySet(this.strArr());
+      c.refNull(EQ_HEAP);
+      c.arraySet(this.eqArr());
       c.localGet(I);
       c.i32Const(1);
       c.i32Add();
@@ -2129,7 +1886,7 @@ export class InspectBuilder {
   private pushItem(c: Code, pushIndex: (c: Code) => void): void {
     c.globalGet(this.items());
     pushIndex(c);
-    c.arrayGet(this.strArr());
+    c.arrayGet(this.eqArr());
   }
 
   /** `%w.insp.belowBreak(base, start)` → i32 — isBelowBreakLength over the
@@ -2195,7 +1952,7 @@ export class InspectBuilder {
         x.localGet(I);
         x.i32Add();
       });
-      c.arrayLen();
+      c.call(this.ib.vlen());
       c.i32Add();
       c.localSet(TOTAL);
       c.localGet(TOTAL);
@@ -2304,6 +2061,7 @@ export class InspectBuilder {
         x.localGet(I);
         x.i32Add();
       });
+      c.call(this.flat());
       c.call(this.width());
       c.localSet(W);
       c.localGet(DL);
@@ -2489,7 +2247,7 @@ export class InspectBuilder {
       c.i32DivS();
       c.i32Const(1);
       c.i32Add();
-      c.arrayNewDefault(this.strArr());
+      c.arrayNewDefault(this.eqArr());
       c.localSet(ROWS);
       c.i32Const(0);
       c.localSet(NROWS);
@@ -2603,7 +2361,7 @@ export class InspectBuilder {
       c.localGet(NROWS);
       c.localGet(MARK);
       c.call(this.ibTake());
-      c.arraySet(this.strArr());
+      c.arraySet(this.eqArr());
       c.localGet(NROWS);
       c.i32Const(1);
       c.i32Add();
@@ -2624,7 +2382,7 @@ export class InspectBuilder {
         x.localGet(OUT);
         x.i32Add();
       });
-      c.arraySet(this.strArr());
+      c.arraySet(this.eqArr());
       c.localGet(NROWS);
       c.i32Const(1);
       c.i32Add();
@@ -2645,8 +2403,8 @@ export class InspectBuilder {
       c.i32Add();
       c.localGet(ROWS);
       c.localGet(I);
-      c.arrayGet(this.strArr());
-      c.arraySet(this.strArr());
+      c.arrayGet(this.eqArr());
+      c.arraySet(this.eqArr());
       c.localGet(I);
       c.i32Const(1);
       c.i32Add();
@@ -2661,7 +2419,7 @@ export class InspectBuilder {
       this.mb.setBody(
         idx,
         [I32, I32, I32, I32, I32, I32, I32, I32, I32, I32, I32, I32, I32, F64, F64, F64, F64, F64,
-          this.i32ArrRef(), this.i32ArrRef(), this.strArrRef()],
+          this.i32ArrRef(), this.i32ArrRef(), this.eqArrRef()],
         c.bytes(),
       );
     });
@@ -2672,12 +2430,29 @@ export class InspectBuilder {
    * single-line form needs three things at once: the composite to be within
    * `compact` levels of the deepest one entered, grouping not to have
    * fired, and the joined entries to fit in breakLength without a newline
-   * anywhere. Otherwise one entry per line at indent + 2. */
+   * anywhere. Otherwise one entry per line at indent + 2.
+   *
+   * The FLAT form, for callers outside the engine (the frontend's typed
+   * helpers, and arms whose result leaves as a string): `endV` flattened. */
   end(): number {
+    const params = [this.deps.strRef(), this.deps.strRef(), this.deps.strRef(), F64, I32, I32];
+    return this.cached("end", params, [this.deps.strRef()], (idx) => {
+      const c = new Code();
+      params.forEach((_, i) => c.localGet(i));
+      c.call(this.endV());
+      c.call(this.flat());
+      this.mb.setBody(idx, [], c.bytes());
+    });
+  }
+
+  /** `%w.insp.endV(...)` — `end` answering a RENDERING (inspect-buffer.ts):
+   * the entries are referenced, not copied, so a composite costs its own
+   * separators and braces whatever the size of what it holds. */
+  private endV(): number {
     return this.cached(
-      "end",
+      "endV",
       [this.deps.strRef(), this.deps.strRef(), this.deps.strRef(), F64, I32, I32],
-      [this.deps.strRef()],
+      [EQ_REF],
       (idx) => {
         const c = new Code();
         const BASE = 0;
@@ -2759,6 +2534,8 @@ export class InspectBuilder {
           x.localGet(I);
           x.i32Add();
         });
+        // Bounded: the entries already fit in breakLength.
+        c.call(this.flat());
         c.localSet(R);
         c.localGet(R);
         c.i32Const(0);
@@ -2818,12 +2595,12 @@ export class InspectBuilder {
         c.call(this.ibPutc());
         c.localGet(B1);
         c.call(this.ibPuts());
-        c.localGet(MARK);
-        c.call(this.ibTake());
-        c.localSet(R);
+        // The frame goes first, so the take sees whether a render is
+        // still live (inspect-buffer.ts's drop rule).
         c.localGet(BI);
         c.call(this.popFrame());
-        c.localGet(R);
+        c.localGet(MARK);
+        c.call(this.ibTakeV());
         c.return_();
         c.end();
         c.end();
@@ -2874,12 +2651,12 @@ export class InspectBuilder {
         c.call(this.ibSpaces());
         c.localGet(B1);
         c.call(this.ibPuts());
-        c.localGet(MARK);
-        c.call(this.ibTake());
-        c.localSet(R);
+        // The frame goes first, so the take sees whether a render is
+        // still live (inspect-buffer.ts's drop rule).
         c.localGet(BI);
         c.call(this.popFrame());
-        c.localGet(R);
+        c.localGet(MARK);
+        c.call(this.ibTakeV());
         this.mb.setBody(
           idx,
           [I32, I32, I32, I32, I32, I32, this.deps.strRef()],
@@ -3270,6 +3047,18 @@ export class InspectBuilder {
   refWrap(): number {
     return this.cached("refWrap", [EQ_REF, this.deps.strRef()], [this.deps.strRef()], (idx) => {
       const c = new Code();
+      c.localGet(0);
+      c.localGet(1);
+      c.call(this.refWrapV());
+      c.call(this.flat());
+      this.mb.setBody(idx, [], c.bytes());
+    });
+  }
+
+  /** `%w.insp.refWrapV(v, s)` — `refWrap` over a RENDERING, answering one. */
+  private refWrapV(): number {
+    return this.cached("refWrapV", [EQ_REF, EQ_REF], [EQ_REF], (idx) => {
+      const c = new Code();
       const V = 0;
       const S = 1;
       const ID = 2;
@@ -3310,7 +3099,7 @@ export class InspectBuilder {
       c.localGet(S);
       c.call(this.ibPuts());
       c.localGet(MARK);
-      c.call(this.ibTake());
+      c.call(this.ibTakeV());
       this.mb.setBody(idx, [I32, I32], c.bytes());
     });
   }
@@ -4016,10 +3805,26 @@ export class InspectBuilder {
   }
 
   /** `%w.insp.dyn(d, recurse, depth)` → the dyn tree's rendering, or null
-   * with the promise fence pending. RECURSIVE. */
+   * with the promise fence pending: `dynV` flattened. */
   dyn(): number {
     const dyn = this.deps.dyn();
     return this.cached("dyn", [dyn.dynRef(), F64, F64], [this.deps.strRef()], (idx) => {
+      const c = new Code();
+      c.localGet(0);
+      c.localGet(1);
+      c.localGet(2);
+      c.call(this.dynV());
+      c.call(this.flat());
+      this.mb.setBody(idx, [], c.bytes());
+    });
+  }
+
+  /** `%w.insp.dynV(d, recurse, depth)` → the walk itself, answering a
+   * RENDERING (inspect-buffer.ts) so a child is referenced by its parent,
+   * never copied into it. RECURSIVE. */
+  private dynV(): number {
+    const dyn = this.deps.dyn();
+    return this.cached("dynV", [dyn.dynRef(), F64, F64], [EQ_REF], (idx) => {
       const dynT = dyn.dynT();
       const objT = dyn.objT();
       const strT = this.deps.strType();
@@ -4054,6 +3859,7 @@ export class InspectBuilder {
       const OID = 26; // the circular identity: the payload, or a VIEW's token
       const OC = 27; // ARR: the output entries pushed (inspect-arr-items.ts)
       const J = 28; // ARR: the end of a run of holes
+      const KV = 29; // MAP: the key's rendering
       /** OID := the composite's circular identity. A VIEW's payload is a
        * fresh snapshot per read, so its identity is the static value it
        * views (the token two views of one value share, and what the typed
@@ -4381,7 +4187,7 @@ export class InspectBuilder {
         c.localGet(VS);
         c.call(this.ibPuts());
         c.localGet(MARK);
-        c.call(this.ibTake());
+        c.call(this.ibTakeV());
         c.i32Const(0); // a property entry is never the grid's number case
         c.call(this.entry());
         c.localGet(I);
@@ -4410,14 +4216,14 @@ export class InspectBuilder {
         deeper();
         c.i32Const(0); // no array extras: properties never grid-group
         c.i32Const(0);
-        c.call(this.end());
+        c.call(this.endV());
         c.localSet(R);
         // refWrap for the `<ref *N> ` marker — MEASURED, comes first of
         // all ("<ref *1> [Function: g] {...}"); end()'s own result R is
         // ALREADY the full "PREFIX {...}" string, no separate combine.
         c.localGet(CLOS);
         c.localGet(R);
-        c.call(this.refWrap());
+        c.call(this.refWrapV());
         c.return_();
       });
       this.kindArm(c, K, [DK.PROMISE], () => {
@@ -4529,11 +4335,11 @@ export class InspectBuilder {
         deeper();
         c.i32Const(1); // arrayExtras: grid grouping applies
         c.localGet(MORE);
-        c.call(this.end());
+        c.call(this.endV());
         c.localSet(R);
         c.localGet(OID);
         c.localGet(R);
-        c.call(this.refWrap());
+        c.call(this.refWrapV());
         c.return_();
       });
 
@@ -4802,7 +4608,7 @@ export class InspectBuilder {
           deeper();
           c.localGet(DEPTH);
           c.call(idx);
-          c.localSet(KS);
+          c.localSet(KV);
           bailIfPending();
           dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(1), "pair");
           deeper();
@@ -4812,14 +4618,14 @@ export class InspectBuilder {
           bailIfPending();
           c.globalGet(this.len());
           c.localSet(MARK);
-          c.localGet(KS);
+          c.localGet(KV);
           c.call(this.ibPuts());
           this.deps.lit(c, " => ");
           c.call(this.ibPuts());
           c.localGet(VS);
           c.call(this.ibPuts());
           c.localGet(MARK);
-          c.call(this.ibTake());
+          c.call(this.ibTakeV());
           c.i32Const(0);
           c.call(this.entry());
           c.localGet(I);
@@ -4894,7 +4700,7 @@ export class InspectBuilder {
         c.localGet(VS);
         c.call(this.ibPuts());
         c.localGet(MARK);
-        c.call(this.ibTake());
+        c.call(this.ibTakeV());
         c.i32Const(0); // a property entry is never the grid's number case
         c.call(this.entry());
         c.localGet(I);
@@ -4936,11 +4742,11 @@ export class InspectBuilder {
         deeper();
         c.i32Const(0); // no array extras: properties never grid-group
         c.i32Const(0);
-        c.call(this.end());
+        c.call(this.endV());
         c.localSet(R);
         c.localGet(OID);
         c.localGet(R);
-        c.call(this.refWrap());
+        c.call(this.refWrapV());
         c.return_();
       });
 
@@ -5100,8 +4906,8 @@ export class InspectBuilder {
         idx,
         [
           I32, I32, dyn.arrRef(), dyn.objRef(), I32, I32, I32, I32, I32, F64,
-          dyn.dynRef(), dyn.arrRef(), strRef, strRef, strRef, dyn.dynRef(), strRef,
-          this.deps.bytesRefU8(), strRef, EQ_REF, strRef, strRef, I32, EQ_REF, I32, I32,
+          dyn.dynRef(), dyn.arrRef(), strRef, EQ_REF, EQ_REF, dyn.dynRef(), strRef,
+          this.deps.bytesRefU8(), strRef, EQ_REF, strRef, strRef, I32, EQ_REF, I32, I32, EQ_REF,
         ],
         c.bytes(),
       );
