@@ -40,7 +40,6 @@ import { isJsSourceFileName, stubBuiltinModuleOf, unsupportedModuleFeatureOf } f
 import { onlyStubTouches, stubExprFence, stubMissingExport, stubModuleOf, stubTouch, stubTouchCheck } from "./stub-builtins.js";
 import { fenceEnumObjectValue, lowerEnumAccess } from "./lower-enums.js";
 import { ambientNsRootOf, ambientUndefReadType, ambientUndefVarRootOf, ambientUndefinedFnSymbolOf, contextualUndefReadType, fenceEarlyAliasUse, fenceEarlyNsMemberRef, lowerNsIdentifierValue, nsMemberIdentOf, nsUndefRead, nsWritableTarget } from "./lower-namespaces.js";
-import { lowerAmbientGlobalTypeof, lowerAmbientGlobalUse } from "./ambient-globals.js";
 import { expandoMemberRead, expandoWritableTarget } from "./lower-expando.js";
 import { lowerSocketInstanceOf, lowerTlsRootCertificates } from "./lower-server.js";
 import { assignsThisMemberConditionally, classInstanceMemberNames, findGenericMethodOn, lowerStaticFieldRead, type ClassInfo } from "./lower-classes.js";
@@ -954,11 +953,6 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
       const ref = lowerEs5Ref(L, expr);
       if (ref !== null) return ref;
     }
-    // An ambient global read (or called) off the global object.
-    if (ts.isIdentifier(expr) || ts.isPropertyAccessExpression(expr) || ts.isCallExpression(expr)) {
-      const amb = lowerAmbientGlobalUse(L, expr);
-      if (amb !== null) return amb;
-    }
     if (ts.isClassExpression(expr) && isDynClassDecl(L, expr)) return lowerDynClass(L, expr);
     if (ts.isPropertyAccessExpression(expr)) {
       const op = lowerObjectPrototypeRead(L, expr);
@@ -1731,8 +1725,6 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
       return { kind: "jsOp", op: "arrLit", ...islandLitElems(L, expr.elements), type: JSVAL, loc };
     }
     if (ts.isTypeOfExpression(expr)) {
-      const ambTypeof = lowerAmbientGlobalTypeof(L, expr);
-      if (ambTypeof !== null) return ambTypeof;
       // `typeof queueMicrotask` / `typeof DOMException` on a STDLIB global
       // whose declared type is callable or constructable: folds to
       // "function" BEFORE the operand lowers — the identity-token story
@@ -2256,9 +2248,15 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
           ts.getCombinedModifierFlags(decl) & ts.ModifierFlags.Ambient
         ) {
           const declared = L.mapTypeOf(L.typeOf(expr));
-          // (guarded: a global the program defined stops by name here —
-          // the uses that cross read it earlier, ambient-globals.ts)
-          if (declared && declared.kind !== "void") return nsUndefRead(L, expr.text, expr, declared);
+          if (declared && declared.kind !== "void") {
+            return {
+              kind: "libCall",
+              fn: "global.undefRead",
+              args: [{ kind: "strLit", value: expr.text, type: STRING, loc }],
+              type: declared,
+              loc,
+            };
+          }
         }
       }
       // An ambient `declare function` nothing defines, taken as a VALUE

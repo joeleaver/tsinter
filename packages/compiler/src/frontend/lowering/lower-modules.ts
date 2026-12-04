@@ -28,7 +28,6 @@ import { collectExpandoMembers } from "./lower-expando.js";
 import { isUnitOnlyTsType, unitOnlyUnion } from "../types.js";
 import type { ClassInfo } from "./lower-classes.js";
 import { decoratorNodesOf, genericIfaceBindingKeepsClass, guaranteedDecorationThrow } from "./lower-classes.js";
-import { erasedDefaultKind, lowerErasedTypeDefault } from "./erased-default-export.js";
 import { isMixinFnBinding, mixinResultBindingClassOf } from "./lower-mixins.js";
 
 /** One file's declarations, split for collection and init-body lowering. */
@@ -1048,21 +1047,11 @@ export function collectGlobals(L: Lowerer, sf: ts.SourceFile, topStmts: ts.State
             ts.isVariableDeclaration(vd) &&
             !vd.getSourceFile().isDeclarationFile &&
             (ts.getCombinedNodeFlags(vd) & ts.NodeFlags.Const) === 0;
-          // A name type stripping leaves unbound reads the global object
-          // at this statement (erased-default-export.ts): snapshot storage
-          // of its own, dynamic for a type-only name.
-          const erased = erasedDefaultKind(L, stmt, target);
-          if (erased === "type") {
-            const g: IrGlobal = { id: `%g.${tag}default`, name: "default", type: JSVAL, mutable: false };
-            L.globalsBySymbol.set(symbol, g);
-            L.globalsList.push(g);
-            continue;
-          }
           // Immutable targets: alias plumbing — importers resolve to the
           // target's storage (the alias-resolved read IS the snapshot when
-          // nothing can reassign). Mutable and erased targets fall
-          // through to the expression-default registration below.
-          if (!mutableVar && erased === null) continue;
+          // nothing can reassign). Mutable targets fall through to the
+          // expression-default registration below.
+          if (!mutableVar) continue;
         }
         // A default whose expression is a decorated class expression with
         // a PROVABLY-THROWING decoration (the ambient-decorator shape):
@@ -2023,11 +2012,7 @@ export function collectGlobals(L: Lowerer, sf: ts.SourceFile, topStmts: ts.State
       L.lowerExpr(stmt.expression);
       L.badType(stmt.expression, L.typeOf(stmt.expression));
     }
-    const target = symbol && symbol.flags & ts.SymbolFlags.Alias ? L.checker.getAliasedSymbol(symbol) : undefined;
-    const value =
-      target !== undefined && erasedDefaultKind(L, stmt, target) === "type"
-        ? lowerErasedTypeDefault(L, stmt)
-        : L.lowerExprExpecting(stmt.expression, g.type);
+    const value = L.lowerExprExpecting(stmt.expression, g.type);
     return { kind: "assign", localId: g.id, value, loc: locOf(stmt) };
   }
 

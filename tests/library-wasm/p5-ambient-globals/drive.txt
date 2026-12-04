@@ -1,7 +1,0 @@
-# globals installed by a bridge, read by a stdlib through ambient declarations; the host import wins over a global of its name
-call show
-call step f64:2 -> f64
-call step f64:3 -> f64
-call next string:"play"
-call show
-call probe -> string

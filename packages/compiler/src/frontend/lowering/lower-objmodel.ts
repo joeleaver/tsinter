@@ -1269,12 +1269,6 @@ function builtinBoxValue(L: Lowerer, id: ts.Identifier, name: string): IrExpr {
   return lib("om.builtinValue", [{ kind: "strLit", value: name, type: STRING, loc } as IrExpr, { kind: "strLit", value: globals, type: STRING, loc } as IrExpr], loc);
 }
 
-/** The global object as its dynamic value, at no source spelling (the
- * ambient-global reads of ambient-globals.ts). */
-export function globalObjectValue(loc: SrcLoc): IrExpr {
-  return lib("om.builtinValue", [{ kind: "strLit", value: "globalThis", type: STRING, loc } as IrExpr, { kind: "strLit", value: NODE24_GLOBALS.join("\n"), type: STRING, loc } as IrExpr], loc);
-}
-
 /** `Error.captureStackTrace(o)` and the other statics the dynamic value
  * serves, called: a method call on the value. */
 export function lowerBuiltinBoxCall(L: Lowerer, call: ts.CallExpression): IrExpr | null {
