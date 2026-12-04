@@ -5438,6 +5438,16 @@ export class Lowerer {
           canAdaptDynFuncTo(expected, (id) => this.shapes.get(id), (id) => this.unions.get(id), this.sharedDynamic)) {
         return { kind: "dynCheck", value: { kind: "dynFromJsval", value: expr, type: DYN, loc: expr.loc }, type: expected, loc: expr.loc };
       }
+      // Item 10: an island value leaving into a typed-array slot (a
+      // `Float32Array` binding, a `Uint32Array | null` one) takes the same
+      // checked exit, BY REFERENCE: the `$bytes` the dynamic typed array
+      // holds (SEMANTICS.md S014's bytes amendment).
+      if (this.sharedDynamic && !this.engine &&
+          (expected.kind === "bytes" ||
+            (expected.kind === "union" && (this.unions.get(expected.unionId)?.arms.some((a) => a.kind === "bytes") ?? false))) &&
+          canDynCheckTo(expected, (id) => this.shapes.get(id), (id) => this.unions.get(id), true)) {
+        return { kind: "dynCheck", value: { kind: "dynFromJsval", value: expr, type: DYN, loc: expr.loc }, type: expected, loc: expr.loc };
+      }
       return expr;
     }
     // A TYPED value flowing into an 'unknown' slot (`const u: unknown = 5`,
@@ -5521,7 +5531,8 @@ export class Lowerer {
           .get(expected.unionId)
           ?.arms.every((a) => a.kind === "undefinedT" || this.jsonSafe(a)) ??
           false);
-      const bytesOk = expected.kind === "bytes" && expected.elem === "u8";
+      // (The one-world lanes: every typed-array kind, by reference.)
+      const bytesOk = expected.kind === "bytes" && (expected.elem === "u8" || this.sharedDynamic);
       const errorOk = expected.kind === "object" && expected.className === "%Error";
       // ADAPTABLE function targets (the checked-dynamic function
       // boundary's OUT direction — `const wrapped: F = mustCall(fn)`):
@@ -5535,7 +5546,7 @@ export class Lowerer {
       // record, a `[string, unknown]` entry): checked around its leaves,
       // which stay the dynamic values they are.
       const dynLeafOk = (expected.kind === "record" || expected.kind === "array" || expected.kind === "union") &&
-        canDynCheckTo(expected, (id) => this.shapes.get(id), (id) => this.unions.get(id));
+        canDynCheckTo(expected, (id) => this.shapes.get(id), (id) => this.unions.get(id), this.sharedDynamic);
       if (this.jsonSafe(expected) || undefArmedOk || bytesOk || errorOk || funcOk || dynLeafOk) {
         return { kind: "dynCheck", value: expr, type: expected, loc: expr.loc };
       }
@@ -8714,7 +8725,7 @@ export class Lowerer {
    * function type (the checked-dynamic function boundary: the closure
    * crosses as the checked-dynamic tree's callable kind, identity preserved). */
   dynConvertible(t: IrType): boolean {
-    return canConvertToDyn(t, (id) => this.shapes.get(id), (id) => this.unions.get(id));
+    return canConvertToDyn(t, (id) => this.shapes.get(id), (id) => this.unions.get(id), this.sharedDynamic);
   }
 
   /** The value of a `return` statement. In an async function `return p`

@@ -6571,6 +6571,11 @@ export function canConvertToDyn(
   t: IrType,
   getRecord: (shapeId: string) => IrRecordShape | undefined,
   getUnion: (unionId: string) => IrUnionDef | undefined,
+  // The one-world WasmGC lanes: a Uint32Array, Int32Array or Float32Array
+  // crosses too, BY REFERENCE (SEMANTICS.md S014's bytes amendment),
+  // anywhere a bytes<u8> can: bare, as a union arm, as a record field.
+  // Off by default: the legacy lanes' dyn code has no non-u8 bytes kind.
+  oneWorld = false,
 ): boolean {
   if (isJsonSafeType(t, getRecord, getUnion)) return true;
   // bytes<u8> is a dyn kind the walker boxes ANYWHERE (payload copied),
@@ -6579,13 +6584,13 @@ export function canConvertToDyn(
   // (no JSON-exact round trip), but dynFrom needs only that the walker
   // can build the dyn value, which it can — so canConvertToDyn folds the
   // bytes-bearing composites in beyond the JSON-safe core.
-  if (canBoxBytesComposite(t, getRecord, getUnion)) return true;
-  if (t.kind === "bytes" && t.elem === "u8") return true;
+  if (canBoxBytesComposite(t, getRecord, getUnion, oneWorld)) return true;
+  if (t.kind === "bytes" && (t.elem === "u8" || oneWorld)) return true;
   // %Error converts as the checked-dynamic tree's error encoding ({%error, name, message,
   // code?} — the caughtToDyn shape, scr_dyn_from_error): the dyn 'error'
   // listener boundary (a mustCall-wrapped handler receiving the payload).
   if (t.kind === "object" && t.className === "%Error") return true;
-  if (t.kind === "func") return canBoxFuncIntoDyn(t, getRecord, getUnion);
+  if (t.kind === "func") return canBoxFuncIntoDyn(t, getRecord, getUnion, oneWorld);
   if (DYN_HANDLE_KINDS.has(t.kind)) return true;
   // process.stdout/stderr box as a dynamic HANDLE named by its fd (the
   // WasmGC lanes; backend/wasm emitter.ts PS_TAG_*).
@@ -6603,7 +6608,7 @@ export function canConvertToDyn(
       // it IS the dyn value — the async JS closure `async (x) => x`.)
       t.inner.kind === "jsval" ||
       t.inner.kind === "void" ||
-      canConvertToDyn(t.inner, getRecord, getUnion)
+      canConvertToDyn(t.inner, getRecord, getUnion, oneWorld)
     );
   }
   if (t.kind === "union") {
@@ -6614,7 +6619,7 @@ export function canConvertToDyn(
     // boundary exactly like a bare func dynFrom).
     return !!def && def.arms.every((a) =>
       a.kind === "undefinedT" || isJsonSafeType(a, getRecord, getUnion) || a.kind === "procStream" ||
-      (a.kind === "func" && canBoxFuncIntoDyn(a, getRecord, getUnion)),
+      (a.kind === "func" && canBoxFuncIntoDyn(a, getRecord, getUnion, oneWorld)),
     );
   }
   return false;
@@ -6630,6 +6635,7 @@ function canBoxBytesComposite(
   t: IrType,
   getRecord: (shapeId: string) => IrRecordShape | undefined,
   getUnion: (unionId: string) => IrUnionDef | undefined,
+  oneWorld: boolean,
   visiting: Set<string> = new Set(),
 ): boolean {
   switch (t.kind) {
@@ -6643,24 +6649,24 @@ function canBoxBytesComposite(
     case "bigint":
       return true;
     case "bytes":
-      return t.elem === "u8";
+      return t.elem === "u8" || oneWorld;
     case "array":
-      return canBoxBytesComposite(t.elem, getRecord, getUnion, visiting);
+      return canBoxBytesComposite(t.elem, getRecord, getUnion, oneWorld, visiting);
     case "record": {
       const shape = getRecord(t.shapeId);
       if (!shape || isNodeClassShape(shape)) return false;
       // Recursive shapes answer coinductively, like isJsonSafeType.
       if (visiting.has(t.shapeId)) return true;
       visiting.add(t.shapeId);
-      if (!shape.fields.every((f) => canBoxBytesComposite(f.type, getRecord, getUnion, visiting))) return false;
-      return !shape.indexValue || canBoxBytesComposite(shape.indexValue, getRecord, getUnion, visiting);
+      if (!shape.fields.every((f) => canBoxBytesComposite(f.type, getRecord, getUnion, oneWorld, visiting))) return false;
+      return !shape.indexValue || canBoxBytesComposite(shape.indexValue, getRecord, getUnion, oneWorld, visiting);
     }
     case "union": {
       const def = getUnion(t.unionId);
       if (!def) return false;
       if (visiting.has(t.unionId)) return true;
       visiting.add(t.unionId);
-      return def.arms.every((a) => canBoxBytesComposite(a, getRecord, getUnion, visiting));
+      return def.arms.every((a) => canBoxBytesComposite(a, getRecord, getUnion, oneWorld, visiting));
     }
     default:
       return false;
@@ -6676,15 +6682,20 @@ export function canDynCheckTo(
   t: IrType,
   getRecord: (shapeId: string) => IrRecordShape | undefined,
   getUnion: (unionId: string) => IrUnionDef | undefined,
+  // The one-world WasmGC lanes: every typed-array kind exits BY REFERENCE
+  // (the same `$bytes` the dynamic value holds, SEMANTICS.md S014's bytes
+  // amendment), bare or as a union arm (`Float32Array | null`).
+  oneWorld = false,
 ): boolean {
   if (isJsonSafeType(t, getRecord, getUnion)) return true;
-  if (t.kind === "bytes" && t.elem === "u8") return true;
+  if (t.kind === "bytes" && (t.elem === "u8" || oneWorld)) return true;
   if (t.kind === "object" && t.className === "%Error") return true;
-  if (t.kind === "func") return canAdaptDynFuncTo(t, getRecord, getUnion);
+  if (t.kind === "func") return canAdaptDynFuncTo(t, getRecord, getUnion, oneWorld);
   if (DYN_HANDLE_KINDS.has(t.kind)) return true;
   if (t.kind === "union") {
     const def = getUnion(t.unionId);
-    return !!def && def.arms.every((a) => a.kind === "undefinedT" || isJsonSafeAt(a, getRecord, getUnion, false, new Set(), 0, true));
+    return !!def && def.arms.every((a) =>
+      a.kind === "undefinedT" || (oneWorld && a.kind === "bytes") || isJsonSafeAt(a, getRecord, getUnion, false, new Set(), 0, true));
   }
   // Data holding `unknown` leaves (`[string, unknown]` entry tuples, a
   // `{ status?: string; extra?: unknown }` record): the leaves pass
@@ -6701,6 +6712,9 @@ export function canBoxFuncIntoDyn(
   t: IrType,
   getRecord: (shapeId: string) => IrRecordShape | undefined,
   getUnion: (unionId: string) => IrUnionDef | undefined,
+  // The one-world WasmGC lanes (canConvertToDyn's flag): typed-array
+  // params validate, and typed-array results box, by reference.
+  oneWorld = false,
 ): boolean {
   return (
     t.kind === "func" &&
@@ -6708,11 +6722,11 @@ export function canBoxFuncIntoDyn(
     // thunk (wrapped cells unwrap by reference, dyn data deep-copies) —
     // the checker-'any' callback params of the routed-dispatch lane
     // (`bag.list.map((x) => ...)` with x typed any).
-    t.params.every((p) => p.kind === "dyn" || p.kind === "jsval" || canDynCheckTo(p, getRecord, getUnion)) &&
+    t.params.every((p) => p.kind === "dyn" || p.kind === "jsval" || canDynCheckTo(p, getRecord, getUnion, oneWorld)) &&
     // A jsval return converts through the by-reference wrap
     // (dynFromJsval — the thunk's result conversion), so engine-returning
     // callbacks box too: the routed-dispatch lane's flatMap shape.
-    (t.ret.kind === "void" || t.ret.kind === "dyn" || t.ret.kind === "jsval" || canConvertToDyn(t.ret, getRecord, getUnion))
+    (t.ret.kind === "void" || t.ret.kind === "dyn" || t.ret.kind === "jsval" || canConvertToDyn(t.ret, getRecord, getUnion, oneWorld))
   );
 }
 
@@ -6735,8 +6749,10 @@ export function canAdaptDynFuncTo(
     // param synthesized by the adapter — no adapter models that; variadic
     // values live boxed and are called through their own thunks.
     t.rest !== true &&
-    t.params.every((p) => p.kind === "dyn" || (jsvalOk && p.kind === "jsval") || canConvertToDyn(p, getRecord, getUnion)) &&
-    (t.ret.kind === "void" || t.ret.kind === "dyn" || (jsvalOk && t.ret.kind === "jsval") || canDynCheckTo(t.ret, getRecord, getUnion))
+    // (The same lanes cross typed arrays by reference: canConvertToDyn's
+    // and canDynCheckTo's oneWorld.)
+    t.params.every((p) => p.kind === "dyn" || (jsvalOk && p.kind === "jsval") || canConvertToDyn(p, getRecord, getUnion, jsvalOk)) &&
+    (t.ret.kind === "void" || t.ret.kind === "dyn" || (jsvalOk && t.ret.kind === "jsval") || canDynCheckTo(t.ret, getRecord, getUnion, jsvalOk))
   );
 }
 
