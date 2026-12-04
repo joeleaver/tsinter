@@ -20,7 +20,8 @@
  *   - a namespace import's read of an ambient-only export (`ns.ek`, where
  *     a.ts has `export declare const ek`) refuses by name: Node's namespace
  *     has no such member. (A named import of one is Node's link-time
- *     SyntaxError, pinned by corpus 2994/2995.)
+ *     SyntaxError, pinned by corpus 2994–2996 and, with its text, by
+ *     wasm-stripped-startup.test.ts.)
  *
  * The runtime rows run on wasm (this package's host) and wasm-native
  * (whose runner follows a fence with its trap text, S117 (d)). */
@@ -189,8 +190,8 @@ const REFUSE_ROWS: RefuseRow[] = [
     src: 'import * as a from "./a.ts";\nconsole.log(a.ok, a.ek);\n',
     extra: { "a.ts": "export declare const ek: number;\nexport const ok = 1;\n" },
     message:
-      "reading 'ek' through the namespace of './a.ts', whose only declaration of it is ambient " +
-      "(type stripping erases it, so the module does not export it and Node reads undefined)",
+      "reading 'ek' through the namespace of './a.ts', whose every declaration of it is erased by type stripping " +
+      "(the module does not export it, so Node reads undefined)",
   },
 ];
 

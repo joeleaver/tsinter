@@ -3746,6 +3746,12 @@ const TIER_FLOOR: string[] = [
   "2994-ambient-export-import-crash/main.ts",
   "2995-ambient-export-reexport-crash/main.ts",
   "2996-ambient-export-type-ns-crash/main.ts",
+  "2997-stripped-local-export-crash/main.ts",
+  "2998-stripped-local-export-side-effect/main.ts",
+  "2999-stripped-local-export-entry.ts",
+  "3000-stripped-type-export-import-crash/main.ts",
+  "3001-stripped-default-interface-crash/main.ts",
+  "3002-stripped-type-world-runs/main.ts",
 ];
 
 interface RunResult {

@@ -48,11 +48,13 @@
  * through its prototype in Node; an ambient global spelled like one is
  * refused by name rather than guessed, on every path (refuseProtoName).
  *
- * Only a free reference is a global lookup. An `export declare const ek`
- * is erased with its statement, so the module does not export it: a named
- * import of it is Node's link-time SyntaxError and a namespace read
- * (`ns.ek`) is Node's undefined, both decided before lowering
- * (program/ambient-exports.ts).
+ * Which names these are is the type-stripping model of
+ * program/strip-model.ts: a name with no surviving declaration. The same
+ * model decides the module-level cases before lowering
+ * (program/stripped-exports.ts): an `export declare const ek` is erased
+ * with its statement, so a named import of it is Node's link-time
+ * SyntaxError, a namespace read (`ns.ek`) is Node's undefined (refused by
+ * name), and a local `export { ek }` of it is V8's parse-time SyntaxError.
  *
  * Library-mode host imports are module members of `declare module "<host>"`
  * declarations, never globals, so they are not ambient globals here: their
@@ -65,6 +67,7 @@ import { unsupportedDiag } from "../../diagnostics/diagnostic.js";
 import { BOOL, DYN, JSVAL, STRING, VOID, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import { globalObjectValue, omActive } from "./lower-objmodel.js";
 import { isStrictCodeAt, v8CallSpelling, v8SpreadSpelling } from "./lower-calls.js";
+import { declLeavesBinding, isTypeWorldDecl } from "../program/strip-model.js";
 
 /** Object.prototype's own names: an ambient global spelled like one would
  * read the prototype's member in Node (the global object inherits it). */
@@ -111,10 +114,6 @@ function globalScoped(d: ts.Node): boolean {
   return md !== undefined && ts.isModuleDeclaration(md) && ts.isIdentifier(md.name) && md.name.text === "global";
 }
 
-function isAmbient(d: ts.Node): boolean {
-  return (ts.getCombinedModifierFlags(d as ts.Declaration) & ts.ModifierFlags.Ambient) !== 0 || (d.flags & ts.NodeFlags.Ambient) !== 0;
-}
-
 /** Is `d` declared where the program owns it: not the standard library or
  * @types/node, not an npm package's declarations (those describe values the
  * package or the runtime defines, and keep their own lowerings), and in a
@@ -125,11 +124,16 @@ export function ambientGlobalDeclSite(L: Lowerer, d: ts.Node): boolean {
 }
 
 /** The symbol behind `ident` when it names an ambient global binding this
- * lane reads off the global object: every value declaration is an
- * initializer-less ambient `const`/`let`/`var` or a body-less ambient
- * function (type-world merge partners ride along), declared where the
- * program owns it (ambientGlobalDeclSite). Resolution is a probe: no
- * deferred diagnostics flush (the ambientUndefVarRootOf guard). */
+ * lane reads off the global object: no declaration of it survives type
+ * stripping (program/strip-model.ts: Node's scope lookup passes it by and
+ * reaches the global object), its type-world merge partners aside, and
+ * every value declaration is a `declare const`/`let`/`var` (an ambient
+ * const's literal initializer is erased with it) or a `declare function`,
+ * declared where the program owns it at a global scope
+ * (ambientGlobalDeclSite). Other erased forms (`declare class`, `declare
+ * enum`, `declare namespace`) keep their own never-defined lowerings,
+ * guarded (guardAmbientThrow). Resolution is a probe: no deferred
+ * diagnostics flush (the ambientUndefVarRootOf guard). */
 export function ambientGlobalSymbolOf(L: Lowerer, ident: ts.Identifier): ts.Symbol | null {
   if (!omActive(L)) return null;
   const wasCollecting = L.collecting;
@@ -143,15 +147,14 @@ export function ambientGlobalSymbolOf(L: Lowerer, ident: ts.Identifier): ts.Symb
   if (sym === null || L.isStdlibSymbol(sym) || L.trapBindings.has(sym)) return null;
   let saw = false;
   for (const d of L.checker.declarationsOf(sym)) {
-    if (ts.isInterfaceDeclaration(d) || ts.isTypeAliasDeclaration(d)) continue;
+    if (isTypeWorldDecl(d)) continue;
+    if (declLeavesBinding(d)) return null;
     if (ts.isVariableDeclaration(d)) {
-      if (d.initializer !== undefined || !ts.isIdentifier(d.name)) return null;
-    } else if (ts.isFunctionDeclaration(d)) {
-      if (d.body !== undefined) return null;
-    } else {
+      if (!ts.isIdentifier(d.name)) return null;
+    } else if (!ts.isFunctionDeclaration(d)) {
       return null;
     }
-    if (!isAmbient(d) || !ambientGlobalDeclSite(L, d)) return null;
+    if (!ambientGlobalDeclSite(L, d)) return null;
     saw = true;
   }
   return saw ? sym : null;

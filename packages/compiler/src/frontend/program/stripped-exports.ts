@@ -1,0 +1,101 @@
+/* The module-level consequences of type stripping (strip-model.ts) for the
+ * program's own ES modules, as Node reports them:
+ *
+ *   - PARSE: a local `export { x }` whose `x` the stripped module does not
+ *     bind (`declare const x; export { x }`, an interface, a type-only
+ *     import) is V8's SyntaxError "Export 'x' is not defined in module",
+ *     raised when the module is loaded, before anything runs. It joins the
+ *     resolution walk (evaluation-order.ts resolutionCrash) as the module's
+ *     first refusal candidate, so the crash Node reports first is the one
+ *     the program compiles to; a module Node never loads statically keeps a
+ *     build-time refusal (parseRefusals).
+ *   - LINK: a named or default import, or a named re-export, of an export
+ *     whose every declaration is erased (`export declare const ek`, an
+ *     exported interface or type alias, merged or not) is the link-time
+ *     SyntaxError "The requested module '<spec>' does not provide an export
+ *     named '<name>'" (namesErasedExport; cjs-link-check.ts walks V8's
+ *     order).
+ *   - NAMESPACE: `ns.ek` through `import * as ns` of such a value reads
+ *     undefined in Node, which the declared type cannot carry, so it is
+ *     refused by name (erasedNamespaceReads). */
+
+import * as ts from "../ts7/adapter.js";
+import { type ScrDiagnostic, unsupportedDiag } from "../../diagnostics/diagnostic.js";
+import type { RefusalCandidate } from "./edge-scan.js";
+import { locOf7 } from "./module-forms.js";
+import { exportLeavesBinding, isStrippedEsmSource, unboundLocalExport } from "./strip-model.js";
+
+export { isStrippedEsmSource };
+
+/** True when the import or re-export binding `name` (an import element's
+ * or default clause's local name, a re-export element's exported name)
+ * names an export of a stripped program module that leaves no runtime
+ * binding: Node's module record does not have it. */
+export function namesErasedExport(checker: ts.TypeChecker, name: ts.Node): boolean {
+  const sym = checker.getSymbolAtLocation(name);
+  return sym !== undefined && exportLeavesBinding(checker, sym) === false;
+}
+
+/** Each stripped ES module's parse-time refusal (an unbound local export),
+ * recorded at the head of its resolution steps: V8 compiles a module
+ * before it resolves the module's own requests. */
+export function parseRefusals(files: readonly ts.SourceFile[], refusals: Map<ts.SourceFile, RefusalCandidate[]>): void {
+  for (const sf of files) {
+    if (!isStrippedEsmSource(sf)) continue;
+    const bad = unboundLocalExport(sf);
+    if (bad === null) continue;
+    const message = `Export '${bad.local}' is not defined in module`;
+    const loc = locOf7(bad.node);
+    const list = refusals.get(sf) ?? [];
+    refusals.set(sf, list);
+    list.unshift({
+      crash: { message, className: "%SyntaxError", loc },
+      fallback: unsupportedDiag(
+        "SC1013",
+        loc,
+        `exporting '${bad.local}', which type stripping leaves unbound in this module (Node refuses the module when it loads it: SyntaxError: ${message}), from a module the entry does not load through its static imports`,
+      ),
+      pos: -1,
+    });
+  }
+}
+
+/** The member reads `ns.ek` of a namespace import (`import * as ns`) of a
+ * stripped program ES module, where `ek` is a value whose every
+ * declaration is erased: Node's namespace object has no such member and
+ * the read answers `undefined`, which the declared type cannot carry, so
+ * each such read refuses by name. */
+export function erasedNamespaceReads(checker: ts.TypeChecker, files: readonly ts.SourceFile[]): ScrDiagnostic[] {
+  const out: ScrDiagnostic[] = [];
+  const namespaceSpecOf = (id: ts.Identifier): string | null => {
+    const sym = checker.getSymbolAtLocation(id);
+    if (sym === undefined || !(sym.flags & ts.SymbolFlags.Alias)) return null;
+    const imp = checker.rawDeclarationsOf(sym).find(ts.isNamespaceImport);
+    if (imp === undefined) return null;
+    const importDecl = imp.parent.parent;
+    if (!ts.isImportDeclaration(importDecl)) return null;
+    const spec = importDecl.moduleSpecifier;
+    const target = checker.rawDeclarationsOf(checker.rawGetAliasedSymbol(sym)).find(ts.isSourceFile);
+    return target !== undefined && isStrippedEsmSource(target) && ts.isStringLiteral(spec) ? spec.text : null;
+  };
+  for (const sf of files) {
+    ts.walkPreorder(sf, (n) => {
+      if (!ts.isPropertyAccessExpression(n) || !ts.isIdentifier(n.expression) || !ts.isIdentifier(n.name)) return;
+      const spec = namespaceSpecOf(n.expression);
+      if (spec === null) return;
+      const member = checker.getSymbolAtLocation(n.name);
+      if (member === undefined) return;
+      const target = member.flags & ts.SymbolFlags.Alias ? checker.rawGetAliasedSymbol(member) : member;
+      // a type (`implements ns.I`) is no read; a value Node's record lacks is
+      if (!(target.flags & ts.SymbolFlags.Value) || exportLeavesBinding(checker, member) !== false) return;
+      out.push(
+        unsupportedDiag(
+          "SC1090",
+          locOf7(n.name),
+          `reading '${n.name.text}' through the namespace of '${spec}', whose every declaration of it is erased by type stripping (the module does not export it, so Node reads undefined)`,
+        ),
+      );
+    });
+  }
+  return out;
+}
