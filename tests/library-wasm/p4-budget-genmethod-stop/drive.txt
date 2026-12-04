@@ -1,0 +1,4 @@
+budget 250000
+call walk
+dump
+left

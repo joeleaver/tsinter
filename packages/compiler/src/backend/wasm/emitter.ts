@@ -90,7 +90,7 @@ import { bridgeStop } from "../../ir/checked-narrowing.js";
 import { computeMayThrow, presentLocals, provenPresent } from "../emission/may-throw.js";
 import { directCallees } from "../wasm-decode.js";
 import { countRecursion } from "./lib-passes.js";
-import { budgetFunctionName, LibBudget } from "./lib-budget.js";
+import { budgetFunctionNames, LibBudget } from "./lib-budget.js";
 import { buildClassGraph, type LlClassMeta, type LlVtSlot } from "../llvm/classes.js";
 import {
   CI_POST,
@@ -58337,9 +58337,10 @@ class Assembler {
     if (budget !== null) {
       // A stop names the functions the program wrote by name.
       const names = new Map<number, string>();
+      const shown = budgetFunctionNames(this.funcIndexByName.keys(), this.mod.classes ?? []);
       for (const [irName, fi] of this.funcIndexByName) {
-        const shown = budgetFunctionName(irName);
-        if (shown !== null) names.set(fi, shown);
+        const s = shown.get(irName);
+        if (s !== undefined) names.set(fi, s);
       }
       unmetered.add(budget.buildFail(names));
       for (const x of budget.buildExports()) unmetered.add(x);

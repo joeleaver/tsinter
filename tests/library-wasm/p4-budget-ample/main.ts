@@ -1,13 +1,17 @@
 // SEMANTICS.md S153: with budget to spare the module prints exactly what
 // Node prints, and what the module built without the budget prints (the
-// harness builds both): closures, methods, getters, generators, async
-// bodies, sorts, JSON, regexes and maps all run as they do in Node.
+// harness builds both): closures, methods, getters, generators (a class's
+// *[Symbol.iterator] method among them), async bodies, sorts, JSON, regexes
+// and maps all run as they do in Node.
 import * as pw from "pw";
 
 class Acc {
   readonly items: number[] = [];
   add(x: number): this { this.items.push(x); return this; }
   get total(): number { return this.items.reduce((a, b) => a + b, 0); }
+  *[Symbol.iterator](): Generator<number> {
+    for (const x of this.items) if (x % 2 === 0) yield x;
+  }
 }
 
 function* pairsOf(xs: readonly number[]): Generator<[number, number]> {
@@ -31,6 +35,9 @@ export function run(n: number): void {
     acc.add((x * 37) % 101);
   }
   pw.log(`total ${acc.total}`);
+  let evens = 0;
+  for (const x of acc) evens += x;
+  pw.log(`evens ${evens}`);
   let pairs = 0;
   for (const p of pairsOf(acc.items)) pairs += p[0] * p[1];
   pw.log(`pairs ${pairs}`);

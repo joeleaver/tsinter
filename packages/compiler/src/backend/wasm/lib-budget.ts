@@ -49,13 +49,64 @@ export interface BudgetDeps {
   stoppedState: number;
 }
 
-/** The name a stop shows for an IR function, or null for one the program
- * did not write by name (a function expression, a compiler-made helper).
- * IR names carry their module (`%m0.spin`, a method `%%m0.Obj.step`, an
- * async body's resume `%%m1.wait.resume`); the entry module's are bare. */
-export function budgetFunctionName(irName: string): string | null {
-  const name = irName.replace(/^%{1,2}m\d+\./, "").replace(/\.resume$/, "");
-  return /^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/.test(name) ? name : null;
+const IDENT = "[A-Za-z_$][\\w$]*";
+const BARE_FN = new RegExp(`^${IDENT}$`);
+const MODULE_FN = new RegExp(`^%m\\d+\\.(${IDENT})$`);
+const MEMBER = new RegExp(`^(?:(static|get|set):)?(${IDENT}|sym:iterator)$`);
+
+/** The class shapes a stop's names are read against: the IR name
+ * (program-qualified, `%m1.C` outside the entry module) and the
+ * JS-observable name (absent on runtime-provided defs, "" for an anonymous
+ * class expression). */
+export interface BudgetClassName {
+  name: string;
+  jsName?: string;
+}
+
+/** The names a stop shows, by IR function name, for the functions the
+ * program wrote by name (S153); a function expression or a compiler-made
+ * helper gets none. The IR's spellings:
+ *   - a function: `spin` in the entry module, `%m0.spin` in another;
+ *   - a method of class C (C's IR name, `Obj` or `%m0.Obj`): `%C.step`,
+ *     `%C.static:step`, `%C.get:total`, `%C.set:total`,
+ *     `%C.sym:iterator` (a `*[Symbol.iterator]()` generator method, GH
+ *     #170), `%C.constructor`; shown as V8 shows them in a stack trace
+ *     (`Obj.step`, `Obj.get total`, `Obj.[Symbol.iterator]`, `new Obj`);
+ *   - the resume of a generator or async body F: `%F.resume`, shown as F
+ *     is (so `%%Obj.sym:iterator.resume` shows `Obj.[Symbol.iterator]`).
+ * Lifted lambdas (`%fn0`), module initializers (`%init.0`, `%main`) and
+ * lowering helpers (`%arr.sort.0`: their last part is a number) match
+ * none of these. A method is read only against a class the module has, so
+ * a helper can never pass for one. */
+export function budgetFunctionNames(irNames: Iterable<string>, classes: readonly BudgetClassName[]): Map<string, string> {
+  const fns = new Set(irNames);
+  const named = classes.filter((c): c is Required<BudgetClassName> => c.jsName !== undefined && c.jsName !== "");
+  const shown = (n: string): string | null => {
+    if (n.startsWith("%") && n.endsWith(".resume")) {
+      const base = n.slice(1, -".resume".length);
+      if (fns.has(base)) return shown(base);
+    }
+    if (BARE_FN.test(n)) return n;
+    const mod = MODULE_FN.exec(n);
+    if (mod) return mod[1]!;
+    for (const c of named) {
+      const prefix = `%${c.name}.`;
+      if (!n.startsWith(prefix)) continue;
+      const member = n.slice(prefix.length);
+      if (member === "constructor") return `new ${c.jsName}`;
+      const m = MEMBER.exec(member);
+      if (!m) continue;
+      const key = m[2] === "sym:iterator" ? "[Symbol.iterator]" : m[2]!;
+      return `${c.jsName}.${m[1] === "get" || m[1] === "set" ? `${m[1]} ` : ""}${key}`;
+    }
+    return null;
+  };
+  const out = new Map<string, string>();
+  for (const n of fns) {
+    const s = shown(n);
+    if (s !== null) out.set(n, s);
+  }
+  return out;
 }
 
 export class LibBudget {

@@ -142,14 +142,18 @@ export function test(n: number): void {
 
 row("p4-budget-ample", {"pw.d.ts": dts(["log","report"]), "main.ts": '''// SEMANTICS.md S153: with budget to spare the module prints exactly what
 // Node prints, and what the module built without the budget prints (the
-// harness builds both): closures, methods, getters, generators, async
-// bodies, sorts, JSON, regexes and maps all run as they do in Node.
+// harness builds both): closures, methods, getters, generators (a class's
+// *[Symbol.iterator] method among them), async bodies, sorts, JSON, regexes
+// and maps all run as they do in Node.
 import * as pw from "pw";
 
 class Acc {
   readonly items: number[] = [];
   add(x: number): this { this.items.push(x); return this; }
   get total(): number { return this.items.reduce((a, b) => a + b, 0); }
+  *[Symbol.iterator](): Generator<number> {
+    for (const x of this.items) if (x % 2 === 0) yield x;
+  }
 }
 
 function* pairsOf(xs: readonly number[]): Generator<[number, number]> {
@@ -173,6 +177,9 @@ export function run(n: number): void {
     acc.add((x * 37) % 101);
   }
   pw.log(`total ${acc.total}`);
+  let evens = 0;
+  for (const x of acc) evens += x;
+  pw.log(`evens ${evens}`);
   let pairs = 0;
   for (const p of pairsOf(acc.items)) pairs += p[0] * p[1];
   pw.log(`pairs ${pairs}`);
@@ -190,6 +197,57 @@ export function run(n: number): void {
 }
 '''}, "budget 1000000000\ncall run f64:500\nleft\ncall run f64:2000\nbudget -1\ncall run f64:10\nleft\n",
  B(["log"], {"run": {"params": [["n","f64"]]}}))
+
+# A class's generator method (GH #170) is charged as it runs: each resume of
+# its state machine and each pass of the for-of that drives it. The stop
+# row's generator yields forever; the control iterates a finite one under an
+# ample budget and prints what Node prints (and what the unbudgeted build
+# prints).
+row("p4-budget-genmethod-stop", {"pw.d.ts": dts(["tally","report"]), "main.ts": '''// SEMANTICS.md S153: for-of over a class whose *[Symbol.iterator]() yields
+// forever stops when the budget runs out, at the same point on V8 and
+// wasmtime.
+import * as pw from "pw";
+
+class Naturals {
+  *[Symbol.iterator](): Generator<number> {
+    let i = 0;
+    while (true) yield i++;
+  }
+}
+
+export function walk(): void {
+  for (const x of new Naturals()) {
+    if (x % 3 === 0) pw.tally(x);
+  }
+}
+'''}, "budget 250000\ncall walk\ndump\nleft\n",
+ B(["tally"], {"walk": {"params": []}}),
+ expect=stop("walk", "Naturals.[Symbol.iterator]") + "entities 0\ncomponents \ntally ?\nleft 0\n")
+row("p4-budget-genmethod-ample", {"pw.d.ts": dts(["note_f64","report"]), "main.ts": '''// SEMANTICS.md S153: a finite class generator method under an ample budget
+// prints what Node prints, and what the module built without the budget
+// prints.
+import * as pw from "pw";
+
+class Range {
+  constructor(private readonly lo: number, private readonly hi: number) {}
+  *[Symbol.iterator](): Generator<number> {
+    for (let i = this.lo; i < this.hi; i++) yield i;
+  }
+}
+
+export function walk(n: number): void {
+  let sum = 0;
+  let count = 0;
+  for (const x of new Range(3, n)) {
+    if (x % 7 === 0) continue;
+    sum += x * x;
+    count++;
+  }
+  pw.note_f64(count);
+  pw.note_f64(sum);
+}
+'''}, "budget 100000000\ncall walk f64:20\ncall walk f64:5000\nleft\n",
+ B(["note_f64"], {"walk": {"params": [["n","f64"]]}}))
 
 # The sample game with a profile, under a budget with plenty to spare:
 # Node's output, and the harness's unbudgeted build's. Copied from game-coin

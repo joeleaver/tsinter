@@ -1,0 +1,4 @@
+budget 100000000
+call walk f64:20
+call walk f64:5000
+left
