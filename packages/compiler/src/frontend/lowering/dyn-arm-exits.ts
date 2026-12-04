@@ -30,7 +30,10 @@
  *     its own exit;
  *   - (L) a field of an object literal passed directly to a plain
  *     function, the literal's own key: the next pass builds the whole
- *     literal as the dynamic object (dyn-arm-bag.ts).
+ *     literal as the dynamic object (dyn-arm-bag.ts);
+ *   - (M) (A) an element of an array literal at the head of a `const`
+ *     for-of, the literal's own key: the next pass builds the whole
+ *     literal as the island array (dyn-arm-forof.ts).
  * Fields and elements never take the arm themselves (decision J4).
  *
  * And the exact-fit guard (S128 (a2)/(a3)): a copy taken FROM a value on
@@ -44,6 +47,7 @@ import { jsonDocCopyDrops } from "./lower-exprs.js";
 import { armableBinding, constPatternBinding, deferredLetBinding, dynArmKey, forOfConstBinding, isDynArmSite, packageCallResult } from "./dyn-arm.js";
 import { armRooted } from "./dyn-arm-rooted.js";
 import { bagLiteralOf } from "./dyn-arm-bag.js";
+import { forOfLiteralOf } from "./dyn-arm-forof.js";
 import { asyncArmBlocker, asyncDecl, asyncResultArmable } from "./dyn-arm-async.js";
 import { noteArmFailure } from "./arm-failures.js";
 
@@ -72,7 +76,7 @@ function stripValue(e: ts.Node): ts.Node {
  * checker types it `any`/`unknown`, it is a statically compiled
  * package's result, or it is rooted at a dynamic-arm value) and so crosses
  * as itself. */
-function passiveOperand(L: Lowerer, e: ts.Expression): boolean {
+export function passiveOperand(L: Lowerer, e: ts.Expression): boolean {
   const x = stripValue(e);
   switch (x.kind) {
     case ts.SyntaxKind.NullKeyword:
@@ -272,6 +276,11 @@ function directSlot(L: Lowerer, n: ts.Node, up: ts.Node | undefined, node: ts.No
   // the dynamic object (dyn-arm-bag.ts).
   const bag = bagLiteralOf(L, n);
   if (bag !== null) return { key: dynArmKey(bag), retFn: null };
+  // (M) (A) an element of an array literal at the head of a `const`
+  // for-of: the slot is the literal itself, which the next pass builds as
+  // the island array (dyn-arm-forof.ts).
+  const head = forOfLiteralOf(L, n);
+  if (head !== null) return { key: dynArmKey(head), retFn: null };
   return null;
 }
 

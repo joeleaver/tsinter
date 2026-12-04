@@ -9,6 +9,7 @@ import type { IrType } from "../../ir/nodes.js";
 import { PoisonError } from "./lowerer.js";
 import { dynArmResult, isDynArmSite, stripParens } from "./dyn-arm.js";
 import { armBag } from "./dyn-arm-bag.js";
+import { armForOfLiteral } from "./dyn-arm-forof.js";
 
 /** A cast of a value already on the dynamic arm to a typed composite: in
  * Node a cast is no conversion, so the result stays the dynamic value. */
@@ -200,6 +201,9 @@ export function armRooted(L: Lowerer, node: ts.Node): boolean {
     if (armBag(L, node)) return true;
     return node.properties.some((p) => ts.isSpreadAssignment(p) && armRooted(L, p.expression) && armStored(L, p.expression));
   }
+  // (M) (A) a for-of head literal on the arm is the island array
+  // (dyn-arm-forof.ts).
+  if (ts.isArrayLiteralExpression(node)) return armForOfLiteral(L, node);
   if (ts.isBinaryExpression(node)) {
     const k = node.operatorToken.kind;
     if (k === ts.SyntaxKind.PlusToken) {
