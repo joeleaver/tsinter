@@ -11,7 +11,7 @@ import type { Lowerer } from "./lowerer.js";
 import { BOOL, DYN, IrExpr, IrStmt, IrType, SrcLoc, UNDEFINED_T, VOID, isUnitType, typeEquals } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { genResultRecord } from "../types.js";
-import { forOfVarTarget } from "./lower-stmts.js";
+import { classGenIteratorOf, classGenIteratorOpenCall, lowerYieldStarArray, protocolForOfHead } from "./lower-iterables.js";
 
 type GenType = IrType & { kind: "generator" };
 
@@ -167,7 +167,7 @@ export function lowerGenMethodCall(
  * re-tags through the retag helper with the non-channel arms marked
  * trappable (the same proved-away contract, proved here by the desugar's
  * own done test). Null when no extraction exists. */
-function extractYieldValue(
+export function extractYieldValue(
   L: Lowerer,
   genT: GenType,
   valueT: IrType,
@@ -209,29 +209,17 @@ function extractYieldValue(
  * `break` exits the while and lands on the close check (probed: break
  * closes the generator — finallys run, the return value is discarded);
  * `continue` stays in the loop; exhaustion skips the close. A consumer
- * `return`/`throw` abandoning the loop does NOT close (SEMANTICS.md
- * S040 — the desugar cannot ride a finally, whose regions reject
- * the loop's own break). */
+ * `return`/`throw` abandoning the loop, or a labeled break/continue
+ * whose target lies outside it, does NOT close (SEMANTICS.md S040 — the
+ * desugar cannot ride a finally, whose regions reject the loop's own
+ * break; class iterables refuse the labeled exits instead,
+ * refuseLabeledExitFromClassIterable). */
 export function lowerForOfGenerator(
   L: Lowerer,
   stmt: ts.ForOfStatement,
   iterable: IrExpr & { type: GenType },
   labels?: string[],
 ): IrStmt {
-  if (!ts.isVariableDeclarationList(stmt.initializer)) {
-    L.unsupported(
-      "SC1090",
-      stmt.initializer,
-      "for-of over a pre-declared variable (declare the loop variable in the loop: for (const x of ...))",
-    );
-  }
-  const list = stmt.initializer;
-  if ((list.flags & ts.NodeFlags.Using) !== 0) {
-    L.unsupported("SC1090", list, "'using' declarations (dispose-at-scope-exit semantics)");
-  }
-  const isLet = (list.flags & ts.NodeFlags.Let) !== 0;
-  const decl = list.declarations[0]!;
-  if (!ts.isIdentifier(decl.name)) L.unsupported("SC1031", decl.name);
   const genT = iterable.type;
   if (genT.yieldT.kind === "void") {
     L.unsupported(
@@ -268,13 +256,10 @@ export function lowerForOfGenerator(
         `for-of over a generator yielding '${L.fmt(genT.yieldT)}' (no per-element extraction exists — drive it with .next() and narrow r.value)`,
       );
     }
-    // `for (var x of gen)`: the mechanics stay on a hidden per-iteration
-    // local; the body opens by assigning into the hoisted var binding.
-    const varTarget = forOfVarTarget(L, decl);
-    const x = varTarget
-      ? L.declareHiddenLocal("%vof", genT.yieldT)
-      : L.declareLocal(decl.name, decl.name.text, genT.yieldT, isLet);
-    const xRef: IrExpr = { kind: "varRef", localId: x.id, type: genT.yieldT, loc };
+    // The loop head (protocolForOfHead): an identifier receives each value
+    // itself; var bindings, destructuring patterns and pre-declared
+    // targets bind from a hidden per-pass local.
+    const { valueLocal: x, binds } = protocolForOfHead(L, stmt, genT.yieldT);
     const head: IrStmt[] = [
       {
         kind: "varDecl",
@@ -300,9 +285,7 @@ export function lowerForOfGenerator(
         loc,
       },
       { kind: "varDecl", localId: x.id, init: extracted, loc },
-      ...(varTarget
-        ? [{ kind: "assign", localId: varTarget.id, value: L.coerceInto(decl.name, xRef, varTarget.type), loc } satisfies IrStmt]
-        : []),
+      ...binds,
     ];
     const body = L.inCtl("loop", () => L.lowerScopedBlock(stmt.statement), labels);
     return {
@@ -356,19 +339,35 @@ export function lowerForOfGenerator(
  * the delegate; the delegate's return value is this statement's dropped
  * result. Consumer `.return()`/`.throw()` while suspended here unwinds
  * the OUTER generator without forwarding to the delegate (SEMANTICS.md
- * S039). Null when this is not a yield* statement. */
+ * S039). An ARRAY operand delegates to its ArrayIterator instead
+ * (lowerYieldStarArray — exact, the iterator has no return()/throw() to
+ * forward to). Null when this is not a yield* statement. */
 export function lowerYieldStarStatement(L: Lowerer, expr: ts.Expression): IrStmt | null {
   if (!ts.isYieldExpression(expr) || expr.asteriskToken === undefined) return null;
   const gen = L.ctx.generator;
   if (!gen) L.unsupported("SC1071", expr);
   if (!expr.expression) L.unsupported("SC1071", expr, "'yield*' with no operand");
   const loc = locOf(expr);
-  const delegate = L.lowerExpr(expr.expression);
+  // An array LITERAL operand (`yield* [a, b]`) builds at the yield
+  // channel's element type: its contextual type is the delegate iterable
+  // (a Generator, whose any-typed next channel has no static form).
+  let operand: ts.Expression = expr.expression;
+  while (ts.isParenthesizedExpression(operand)) operand = operand.expression;
+  let delegate = ts.isArrayLiteralExpression(operand)
+    ? L.lowerArrayLiteral(operand, { kind: "array", elem: gen.yieldT })
+    : L.lowerExpr(expr.expression);
+  // An array delegates to its own iterator (lower-iterables); a class
+  // whose [Symbol.iterator]() answers a generator delegates to that
+  // generator — GetIterator is the method call.
+  const arrayDelegation = lowerYieldStarArray(L, expr, delegate);
+  if (arrayDelegation) return arrayDelegation;
+  const cgi = classGenIteratorOf(L, delegate.type);
+  if (cgi) delegate = classGenIteratorOpenCall(L, cgi, delegate, loc);
   if (delegate.type.kind !== "generator") {
     L.unsupported(
       "SC1071",
       expr,
-      `'yield*' over '${L.fmt(delegate.type)}' (only generator delegates have a lowering — spell out the loop for other iterables)`,
+      `'yield*' over '${L.fmt(delegate.type)}' (only generator, array, and generator-backed class iterable delegates have a lowering — spell out the loop for other iterables)`,
     );
   }
   const dT = delegate.type;

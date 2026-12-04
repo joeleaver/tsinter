@@ -35,11 +35,11 @@ destructuring-fences.ts:46:10 - error SC2004: uses of 'b' inherit the blocker on
 
   hint: the declaration of 'b' did not compile — fix the diagnostic reported there and these sites clear with it
 
-destructuring-fences.ts:51:7 - error SC1031: object destructuring of non-record values (the source is array-typed) are not supported yet
+destructuring-fences.ts:51:9 - error SC1031: destructuring the index '1' of an array under an object pattern (a missing slot reads undefined — use an array pattern: const [a] = arr) is not supported yet
 
   50 | const xs = [1, 2, 3];
-  51 | const { length: len } = xs; // object patterns over arrays keep the fence
-     |       ^~~~~~~~~~~~~~~
+  51 | const { 1: len } = xs; // object patterns over arrays lower length only: index keys keep the fence
+     |         ^~~~~~
   52 | console.log(len);
 
 destructuring-fences.ts:55:9 - error SC1031: rest bindings over index-signature shapes (the undeclared entries would need overflow packing) are not supported yet

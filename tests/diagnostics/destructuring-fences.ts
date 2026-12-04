@@ -48,7 +48,7 @@ function fromUnion(u: E1 | E2): string {
 console.log(fromUnion({ kind: "one", b: "s", count: 1 }));
 
 const xs = [1, 2, 3];
-const { length: len } = xs; // object patterns over arrays keep the fence
+const { 1: len } = xs; // object patterns over arrays lower length only: index keys keep the fence
 console.log(len);
 
 const indexed: Record<string, number> = { a: 1 };

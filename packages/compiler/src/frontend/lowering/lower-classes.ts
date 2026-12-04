@@ -30,6 +30,8 @@ import { lowerHttpAgentNew, lowerHttpServerNew } from "./lower-server.js";
 import { ambientNsRootOf, ambientUndefReadType, ambientUndefVarRootOf, ambientUndefinedFnSymbolOf, fenceEarlyAliasUse, fenceEarlyNsMemberRef, nsMemberIdentOf, nsUndefRead } from "./lower-namespaces.js";
 import { mixinResultBindingClassOf, type MixinInstanceInfo } from "./lower-mixins.js";
 import { legacyDecoratorsFor } from "../package-options.js";
+import { markIteratorMethodCtx } from "./lower-iterables.js";
+import { prepareIteratorMethod } from "./lower-iterator-objects.js";
 
 export interface ClassInfo {
   def: IrClassDef;
@@ -50,8 +52,10 @@ export interface ClassInfo {
    * every access site to the declaring class's body, so the base-chain
    * walk IS lexical resolution and privates never join vtables (JS's
    * no-dynamic-dispatch semantics by construction). A `gen` entry is a
-   * #private GENERATOR method: the body is a generator IrFunction and
-   * calls enter through its gen-spawn wrapper. */
+   * GENERATOR method — #private, or `*[Symbol.iterator]()` ("sym:iterator",
+   * GH #170): the body is a generator IrFunction, calls enter through its
+   * gen-spawn wrapper, and no override chain may touch it (static
+   * dispatch only). */
   methods: Map<string, { params: ParamShape[]; ret: IrType; abstract?: true; async?: true; gen?: { yieldT: IrType; nextT: IrType } }>;
   /** OWN GENERIC instance methods (own type parameters — `m<T>(x: T)`),
    * monomorphized per call site like top-level generic functions: instance
@@ -1838,19 +1842,26 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
         } else if (ts.isMethodDeclaration(member)) {
           const mName = classMemberNameOf(L, member.name);
           if (mName === null) L.unsupported("SC1090", member, "computed method names");
-          // PUBLIC generator METHODS stay fenced (virtualCall dispatch
-          // over gen-spawn wrappers has no story yet); module-level
-          // function* and object-literal *methods compile — and #PRIVATE
-          // generator methods (`*#walk()`) compile below: privates never
-          // enter vtables (a subclass redeclaration is fenced, so
-          // overrideBelow can never flip), every call is a direct call the
-          // emitter routes through the gen-spawn wrapper with `this` as
-          // param 0 — the async-method precedent, generator form.
-          if (member.asteriskToken !== undefined && !ts.isPrivateIdentifier(member.name)) {
+          // Generator METHODS compile in two forms, both dispatched
+          // statically: #PRIVATE ones (`*#walk()` — privates never enter
+          // vtables, and a subclass redeclaration is fenced, so
+          // overrideBelow can never flip) and `*[Symbol.iterator]()` (GH
+          // #170 — the override fence below keeps it out of virtual
+          // dispatch, the async-method precedent). Every call is a direct
+          // call the emitter routes through the gen-spawn wrapper with
+          // `this` as param 0. Other PUBLIC generator methods stay fenced:
+          // a class instance shared with dynamic code answers its public
+          // methods through its class view, which has no generator form
+          // (it would read such a method as undefined).
+          if (
+            member.asteriskToken !== undefined &&
+            !ts.isPrivateIdentifier(member.name) &&
+            mName !== "sym:iterator"
+          ) {
             L.unsupported(
               "SC1071",
               member,
-              "generator methods (a #private generator method compiles — privates never dispatch dynamically; or declare a module-level function* and call it from the method)",
+              "public generator methods other than *[Symbol.iterator]() (a #private generator method compiles, and so does *[Symbol.iterator]() — or declare a module-level function* and call it from the method)",
             );
           }
           // An async #private generator (`async *#m()`) is still an async
@@ -1982,6 +1993,7 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
               continue;
             }
           }
+          if (mName === "sym:iterator") prepareIteratorMethod(L, member);
           const { shapes, funcType: ft } = L.lambdaSignature(member);
           if (fields.has(mName)) {
             L.unsupported("SC1090", member.name, "methods shadowing inherited fields");
@@ -2046,7 +2058,17 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
               `overriding ${overridden.sig.async === true ? "the async method" : "a method with an async method"} '${mName}' (async methods dispatch statically — the vtable slot machinery has no fiber-spawn story)`,
             );
           }
-          // A #private GENERATOR method carries its channels on the sig:
+          // Generator methods dispatch STATICALLY for the same reason (the
+          // gen-spawn wrapper is the call target, never a vtable slot): an
+          // override chain with a generator method on either end fences.
+          if (overridden && (member.asteriskToken !== undefined || overridden.sig.gen !== undefined)) {
+            L.unsupported(
+              "SC1071",
+              member.name,
+              `overriding ${overridden.sig.gen !== undefined ? "the generator method" : "a method with a generator method"} '${mName === "sym:iterator" ? "[Symbol.iterator]" : mName}' (generator methods dispatch statically — a virtual slot has no gen-spawn story)`,
+            );
+          }
+          // A GENERATOR method (#private, or *[Symbol.iterator]) carries its channels on the sig:
           // the body lowers as a generator IrFunction (`this` as param 0),
           // and every call — direct by construction — enters through the
           // emitted gen-spawn wrapper, answering the suspended generator.
@@ -4576,11 +4598,13 @@ function classInitsEmptyLiteral(cls: ts.Node, name: string): boolean {
     // spawn's argument pack). Dispatch is static by construction — the
     // override fence at collection keeps async methods out of vtables.
     const isAsync = sig.async === true && sig.ret.kind === "promise";
-    // #PRIVATE GENERATOR methods: the module function is a generator
-    // IrFunction — the body returns the TReturn channel, yields ride
-    // ctx.generator, and every call (direct by construction — privates
-    // never virtualize) enters through the emitted gen-spawn wrapper with
-    // `this` in the argument pack, answering the suspended generator.
+    // GENERATOR methods (#private, *[Symbol.iterator]): the module
+    // function is a generator IrFunction — the body returns the TReturn
+    // channel, yields ride ctx.generator, and every call (direct by
+    // construction — privates never virtualize, and no override chain may
+    // touch a generator method) enters through the emitted gen-spawn
+    // wrapper with `this` in the argument pack, answering the suspended
+    // generator.
     const genCh = sig.gen !== undefined && sig.ret.kind === "generator" ? sig.gen : null;
     const bodyReturn = isAsync && sig.ret.kind === "promise"
       ? sig.ret.inner
@@ -4590,6 +4614,10 @@ function classInitsEmptyLiteral(cls: ts.Node, name: string): boolean {
     const fnCtx = newFnCtx(false, null, null, bodyReturn);
     fnCtx.isAsync = isAsync;
     if (genCh !== null) fnCtx.generator = genCh;
+    // A non-generator `[Symbol.iterator]()` declared IterableIterator<T>
+    // may return an array's own values(): iteratorMethodReturn answers
+    // that return as a generator over the array (lower-iterables).
+    if (genCh === null && mName === "sym:iterator" && sig.ret.kind === "generator") markIteratorMethodCtx(fnCtx);
     L.fnStack.push(fnCtx);
     try {
       const thisLocal = L.declareThis(thisType);

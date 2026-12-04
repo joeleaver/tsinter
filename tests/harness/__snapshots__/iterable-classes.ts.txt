@@ -1,0 +1,159 @@
+iterable-classes.ts:16:7 - error SC1090: an iterator object literal with a 'next' that reads 'this' (the iterator object itself — keep the state in closure variables) (returned from [Symbol.iterator]()) is not supported yet
+
+  15 |     return {
+  16 |       next() {
+     |       ^~~~~~~~
+  17 |         return this === undefined ? { value: i, done: true } : { value: i++, done: i > 2 };
+
+iterable-classes.ts:26:20 - error SC1090: an iterator object literal with a 'next' that takes a parameter (the for-of protocol passes none) (returned from [Symbol.iterator]()) is not supported yet
+
+  25 |   [Symbol.iterator](): Iterator<number> {
+  26 |     return { next: (step?: number) => ({ value: step ?? 0, done: true }) };
+     |                    ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  27 |   }
+
+iterable-classes.ts:34:14 - error SC1090: an iterator object literal with a computed member key (returned from [Symbol.iterator]()) is not supported yet
+
+  33 |   [Symbol.iterator](): Iterator<number> {
+  34 |     return { [key]: () => ({ value: 1, done: true }) };
+     |              ^~~~~
+  35 |   }
+
+iterable-classes.ts:42:12 - error SC1090: returning '{ next: () => IteratorResult<number, any>; }' from [Symbol.iterator]() as its iterator (return an object literal with a next() function, an instance of a class with a next() method, a generator, or an array's values()) is not supported yet
+
+  41 |   [Symbol.iterator](): Iterator<number> {
+  42 |     return shared;
+     |            ^~~~~~
+  43 |   }
+
+iterable-classes.ts:48:24 - error SC1090: [Symbol.iterator]() answering 'Iterator<number, string, any>' (an iterator with a declared return value — the for-of protocol never reads it; drop the second type argument) is not supported yet
+
+  47 | class ReturnChannel {
+  48 |   [Symbol.iterator](): Iterator<number, string> {
+     |                        ^~~~~~~~~~~~~~~~~~~~~~~~
+  49 |     return { next: () => ({ value: "done", done: true }) };
+
+iterable-classes.ts:52:20 - error SC2004: uses of 'ReturnChannel' inherit the blocker on its declaration
+
+  51 | }
+  52 | console.log(typeof ReturnChannel);
+     |                    ^~~~~~~~~~~~~
+  53 | 
+
+  hint: the declaration of 'ReturnChannel' did not compile — fix the diagnostic reported there and these sites clear with it
+
+iterable-classes.ts:61:12 - error SC1090: returning a 'StepIterator' from [Symbol.iterator]() as its iterator: its next() takes a parameter (the for-of protocol passes none) is not supported yet
+
+  60 |   [Symbol.iterator](): Iterator<number> {
+  61 |     return new StepIterator();
+     |            ^~~~~~~~~~~~~~~~~~
+  62 |   }
+
+iterable-classes.ts:71:12 - error SC1090: returning a 'number[]' array's values() as a 'Generator<number | string, void, unknown>' iterator (the element type must be the iterator's own — declare the method's result over 'number') is not supported yet
+
+  70 |   [Symbol.iterator](): IterableIterator<number | string> {
+  71 |     return this.list.values();
+     |            ^~~~~~~~~~~~~~~~~~
+  72 |   }
+
+iterable-classes.ts:79:3 - error SC1071: public generator methods other than *[Symbol.iterator]() (a #private generator method compiles, and so does *[Symbol.iterator]() — or declare a module-level function* and call it from the method) is not supported yet
+
+  78 |   constructor(readonly list: number[]) {}
+  79 |   *items(): Generator<number> {
+     |   ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  80 |     yield* this.list;
+
+iterable-classes.ts:83:13 - error SC1090: constructing through a class value whose class has no lowering (the class declaration itself was rejected — see its own diagnostic) is not supported yet
+
+  82 | }
+  83 | console.log(new Named([1]).list.length);
+     |             ^~~~~~~~~~~~~~
+  84 | 
+
+iterable-classes.ts:92:13 - error SC1071: overriding the generator method '[Symbol.iterator]' (generator methods dispatch statically — a virtual slot has no gen-spawn story) is not supported yet
+
+  91 | class Derived extends Base {
+  92 |   override *[Symbol.iterator](): Generator<number> {
+     |             ^~~~~~~~~~~~~~~~~
+  93 |     yield 2;
+
+iterable-classes.ts:96:13 - error SC1090: constructing through a class value whose class has no lowering (the class declaration itself was rejected — see its own diagnostic) is not supported yet
+
+  95 | }
+  96 | console.log(new Derived() instanceof Base);
+     |             ^~~~~~~~~~~~~
+  97 | 
+
+iterable-classes.ts:100:9 - error SC1031: destructuring the index '0' of an array under an object pattern (a missing slot reads undefined — use an array pattern: const [a] = arr) is not supported yet
+
+   99 | const arr = [1, 2, 3];
+  100 | const { 0: first } = arr;
+      |         ^~~~~~~~
+  101 | const { map } = arr;
+
+iterable-classes.ts:101:9 - error SC2005: values of type '<U>(callbackfn: (value: number, index: number, array: number[]) => U, thisArg?: any) => U[]' cannot be compiled: the signature keeps its type parameters, and a compiled function is always one concrete signature (generic functions monomorphize per pinned signature — declarations, methods, and never-reassigned bindings holding a generic arrow/function expression, an alias of a registered generic function, or a function initializer under a generic-signature annotation)
+
+  100 | const { 0: first } = arr;
+  101 | const { map } = arr;
+      |         ^~~
+  102 | const { ...rest } = arr;
+
+  hint: annotate the destination with a concrete signature (e.g. '(x: number) => number'), instantiate explicitly ('f<number>'), or call the generic function directly
+
+iterable-classes.ts:101:9 - error SC1031: destructuring the member 'map' of an array ('length' is the one member an object pattern lowers — a method detaches from its receiver) is not supported yet
+
+  100 | const { 0: first } = arr;
+  101 | const { map } = arr;
+      |         ^~~
+  102 | const { ...rest } = arr;
+
+iterable-classes.ts:102:9 - error SC1031: rest bindings over array sources under an object pattern (JS copies every index — use [...arr]) is not supported yet
+
+  101 | const { map } = arr;
+  102 | const { ...rest } = arr;
+      |         ^~~~~~~
+  103 | console.log(first, map, rest);
+
+iterable-classes.ts:102:12 - error SC2001: values of type '{ [n: number]: number; length: number; toString(): string; toLocaleString(): string; toLocaleString(locales: string | string[], options?: (NumberFormatOptions & DateTimeFormatOptions) | undefined): string; ... 37 more ...; with(index: number, value: number): number[]; }' cannot be compiled yet (supported: number, string, boolean, arrays, Maps, Sets, RegExp, functions, classes, records, unions of those, and 'unknown')
+
+  101 | const { map } = arr;
+  102 | const { ...rest } = arr;
+      |            ^~~~
+  103 | console.log(first, map, rest);
+
+iterable-classes.ts:103:20 - error SC2004: uses of 'map' inherit the blocker on its declaration
+
+  102 | const { ...rest } = arr;
+  103 | console.log(first, map, rest);
+      |                    ^~~
+  104 | 
+
+  hint: the declaration of 'map' did not compile — fix the diagnostic reported there and these sites clear with it
+
+iterable-classes.ts:123:18 - error SC1090: a labeled break leaving a for-of over a class iterable (the iterator close on that exit is not lowered, so its return() or finally would not run — SEMANTICS.md S040; restructure without a labeled jump out of this loop) is not supported yet
+
+  122 |   for (const b of new GenBag()) {
+  123 |     if (b === a) break outerGen;
+      |                  ^~~~~~~~~~~~~~~
+  124 |   }
+
+iterable-classes.ts:140:22 - error SC1090: a labeled continue leaving a for-of over a class iterable (the iterator close on that exit is not lowered, so its return() or finally would not run — SEMANTICS.md S040; restructure without a labeled jump out of this loop) is not supported yet
+
+  139 |       for (const y of [x, b]) {
+  140 |         if (y === a) continue outerLit;
+      |                      ^~~~~~~~~~~~~~~~~~
+  141 |       }
+
+iterable-classes.ts:154:18 - error SC1090: a labeled break leaving a for-of over a class iterable (the iterator close on that exit is not lowered, so its return() or finally would not run — SEMANTICS.md S040; restructure without a labeled jump out of this loop) is not supported yet
+
+  153 |   for (const [n, s] of new ValuesBag([[1, "a"]])) {
+  154 |     if (n === 1) break outerValues;
+      |                  ^~~~~~~~~~~~~~~~~~
+  155 |     console.log(s);
+
+iterable-classes.ts:175:17 - error SC1090: for-of over this [Symbol.iterator] shape (the method must take no parameters and answer a generator (write it as *[Symbol.iterator]() or declare it IterableIterator<T>), be declared Iterator<T> and return an iterator object or iterator-class instance, or return an instance of a class whose zero-parameter next() returns a { value, done? } record with a boolean done; an undeclared method returning an iterator class with a return()/throw() stays out — declare it Iterator<T> so the protocol adapter closes it) is not supported yet
+
+  174 | }
+  175 | for (const x of new Undeclared()) console.log(x);
+      |                 ^~~~~~~~~~~~~~~~
+  176 | 

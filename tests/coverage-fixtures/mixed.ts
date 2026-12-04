@@ -10,7 +10,7 @@ const handler = (x: number) => x * 2;
 
 const anyone: unknown = score(1);
 const flags = anyone == score(2); // mixed-kind loose equality keeps the fence (same-kind == lowers)
-const { length: firstItem } = items; // object patterns over arrays keep the fence (patterns and defaults compile)
+const { 0: firstItem } = items; // index keys in an object pattern over an array keep the fence (patterns and defaults compile)
 let label = "score: ";
 label += score(10);
 console.log(label);
