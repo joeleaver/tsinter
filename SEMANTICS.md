@@ -11659,7 +11659,12 @@ refusal stood; no program that compiled before changes behavior.
   exported or not), a parameter, a binding captured from an enclosing
   function, a field or element holding the function, and a function that
   answers an array it captured, a module-level array, or one it also
-  stored elsewhere.
+  stored elsewhere. A module-level `const` called from a function that
+  can run before its declaration is not followed either, and the copy
+  keeps its refusal: in Node such an early call throws a ReferenceError
+  (the binding is still in its temporal dead zone) and a later call
+  succeeds, and the module's dead-zone check stands between the call
+  and the binding.
 **Tested by:** `packages/compiler/test/wasm-s125-share.test.ts` (S125-*,
 both lanes); `packages/compiler/test/wasm-s125-frozen.test.ts` (S125-Z-*,
 both lanes); `packages/compiler/test/wasm-s125-fstw-options.test.ts` (S125-O-*,

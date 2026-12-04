@@ -49,9 +49,9 @@ export function constClosureCallee(cx: WidthCx, e: IrExpr & { kind: "callValue" 
   if (callee.kind !== "varRef") return null;
   const id = callee.localId;
   let key: string;
-  if (cx.globals.has(id)) {
-    const g = cx.L.globalsList.find((x) => x.id === id);
-    if (!g || g.mutable) return null;
+  const g = cx.globals.get(id);
+  if (g) {
+    if (g.mutable) return null;
     key = bkey(cx, "", id);
   } else {
     // A local of the function the call sits in. A binding captured from

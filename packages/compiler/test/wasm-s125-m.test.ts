@@ -124,4 +124,29 @@ ${enc("o.mk()")}
 const scratch: number[] = [0];
 scratch[0] = 4;
 console.log(enc(false), scratch);` },
+  { id: "S125-M-B10 a module-level const arrow called from a function that runs before its declaration keeps the copy's refusal (Node: the early call throws a ReferenceError, a later one succeeds)", entry: "main.ts", refused: COPY,
+    src: `type V3 = [number, number, number];
+${enc("vec3()")}
+try {
+  enc(false);
+} catch (e) {
+  console.log((e as Error).name);
+}
+const vec3 = (): V3 => [1, 2, 3];
+const scratch: number[] = [0];
+scratch[0] = 4;
+console.log(enc(false), scratch);` },
+  { id: "S125-M-B11 a const arrow answering a module-level tuple, imported through a re-export, keeps the copy's refusal", entry: "main.ts", refused: COPY,
+    files: {
+      "mk.ts": `export type V3 = [number, number, number];
+export const shared: V3 = [1, 2, 3];
+export const mk = (): V3 => shared;`,
+      "re.ts": `export { mk } from "./mk.ts";`,
+    },
+    src: `import { mk } from "./re.ts";
+import { shared } from "./mk.ts";
+${enc("mk()")}
+const r = enc(false);
+shared[0] = 9;
+console.log(r, shared);` },
 ]);
