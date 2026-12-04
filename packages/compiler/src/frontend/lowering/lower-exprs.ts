@@ -31,6 +31,7 @@ import { classUnionInstanceOf, classUnionMember, classUnionReceiver, decidedKeep
 import { checkedBridge } from "./narrowing-checked.js";
 import { islandHoleStep, islandLitElems, lowerDynArrLit } from "./dyn-array-make.js";
 import { armBag, bagPart } from "./dyn-arm-bag.js";
+import { armForOfLiteral } from "./dyn-arm-forof.js";
 import { IndexMergeContributor, lowerIndexMergeHelper, lowerNpmStaticSafeIndexRead, strCharsCall, tupleAsArray } from "./lower-containers.js";
 import { tupleCastToArray, tupleUnderArrayType } from "./tuple-array-casts.js";
 import { lowerTupleLength } from "./tuple-length.js";
@@ -1217,7 +1218,9 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
         // S125-L (M4): an options bag on the dynamic arm is the dynamic
         // object Node builds, and so is every literal nested in it
         // (dyn-arm-bag.ts).
-        if (L.sharedDynamic && ((ts.isObjectLiteralExpression(expr) && armBag(L, expr)) || bagPart(L, expr))) return true;
+        // S125 (M) (A): so is a for-of head literal on the arm
+        // (dyn-arm-forof.ts).
+        if (L.sharedDynamic && ((ts.isObjectLiteralExpression(expr) && armBag(L, expr)) || (ts.isArrayLiteralExpression(expr) && armForOfLiteral(L, expr)) || bagPart(L, expr))) return true;
         if (L.es5 !== null && L.es5.lits.has(expr)) {
           return !(ts.isObjectLiteralExpression(expr) && L.sharedDynamic && !L.engine && expr.properties.some((p) => {
             const n = ts.isSpreadAssignment(p) ? undefined : p.name;
