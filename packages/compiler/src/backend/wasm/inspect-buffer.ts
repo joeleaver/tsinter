@@ -12,7 +12,7 @@
  * billion, which took 16 seconds on nico.
  *
  * THE FIX keeps a big child where it already is. `ibPuts` of a piece
- * (below) or of a flat string longer than BREAK_LENGTH no longer copies
+ * (below) or of a flat string longer than COPY_MAX no longer copies
  * it: it records a REFERENCE at the current fill position, and the
  * buffer holds one placeholder unit there so every reference has its own
  * position (a mark taken right after a reference is then strictly above
@@ -30,7 +30,7 @@
  * O(entry) getStringWidth. So nothing here changes what is printed — only
  * how many times each unit is moved.
  *
- * Short strings are still copied: a string of at most BREAK_LENGTH units
+ * Short strings are still copied: a string of at most COPY_MAX units
  * is cheaper to copy than to reference, and can be copied only a bounded
  * number of times before the text around it outgrows that bound.
  *
@@ -47,6 +47,7 @@ import { Code } from "./code.js";
 import { I32, type ModuleBuilder, type ValType } from "./module.js";
 import { EQ_REF, InspPieces } from "./inspect-pieces.js";
 import { InspTake } from "./inspect-take.js";
+import { inspUnitsGlobal } from "./ic-stats.js";
 
 /** A flat string longer than this is referenced, not copied. */
 const COPY_MAX = 80;
@@ -58,10 +59,12 @@ export interface InspBufferDeps {
   readonly strRef: () => ValType;
   /** The frame-count global: a nonzero value means a render is live. */
   readonly framesGlobal: () => number;
-  /** TESTS ONLY (wasm-inspect-buffer.test.ts): an i32 global that every
-   * code unit the buffer writes or copies is added to — the measure that
-   * pins rendering as linear in its output. The emitter never passes it,
-   * so a real module carries no counting code. */
+  /** TESTS ONLY (wasm-inspect-buffer.test.ts's directly built module): an
+   * i64 global that every code unit the buffer writes or copies is added
+   * to — the measure that pins rendering as linear in its output. The
+   * emitter never passes it; a compiled program is counted instead, into
+   * ic-stats.ts's `insp-units`, when it is built with
+   * SCRIPTC_WASM_IC_STATS=1. Otherwise a module carries no counting code. */
   readonly unitCounter?: () => number;
 }
 
@@ -144,13 +147,15 @@ export class InspBuffer {
     c.globalSet(this.refVal());
   }
 
-  /** Adds the i32 `push` leaves to the test-only unit counter, if any. */
+  /** Adds the i32 `push` leaves to the unit counter: the test module's
+   * (`unitCounter`), else the stats build's `insp-units`, else none. */
   tally(c: Code, push: () => void): void {
-    const g = this.d.unitCounter?.();
+    const g = this.d.unitCounter?.() ?? inspUnitsGlobal();
     if (g === undefined) return;
     c.globalGet(g);
     push();
-    c.i32Add();
+    c.i64ExtendI32U();
+    c.i64Add();
     c.globalSet(g);
   }
 
@@ -358,7 +363,18 @@ export class InspBuffer {
   }
 
   /** `%w.insp.ibPuts(v)` — a whole rendering, VERBATIM: copied when it is
-   * flat and short, referenced otherwise. */
+   * flat and short, referenced otherwise.
+   *
+   * The parameter is eqref, and cannot be tightened so that passing an
+   * unflattened string fails validation. A rendering is a flat `$chars`
+   * array OR a piece (a struct), and WasmGC has no union types: the only
+   * type both are subtypes of is eqref. That is also the static type of
+   * every string VALUE (ropes.ts: a value is `$chars` or a `$rope` node,
+   * typed `(ref null eq)`), so any parameter that admits a piece admits a
+   * rope too. The contract is the caller's: a string value crosses
+   * strings.ts emitFlat before it is put here, and a rope that slips
+   * through traps at the `$chars` cast below rather than printing wrong
+   * text. */
   puts(): number {
     return this.d.cached("ibPuts", [EQ_REF], [], (idx) => {
       const strT = this.d.strType();

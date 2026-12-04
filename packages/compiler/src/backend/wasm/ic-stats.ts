@@ -17,6 +17,7 @@
  *   tsinter-stats: lit-hits <n>
  *   tsinter-stats: proto-bumps <n>
  *   tsinter-stats: arg-vecs <n>
+ *   tsinter-stats: insp-units <n>
  *
  *   - dyn-allocs counts every `$dyn` box the program allocated: each
  *     `struct.new` of the box type (dyn.ts dynT), wherever it is emitted,
@@ -41,6 +42,12 @@
  *     at its call sites (emitter.ts: `jsOp` callMethod, callFn and
  *     construct): a method call the call cache dispatches directly
  *     (ic-call.ts) builds none.
+ *   - insp-units counts the code units util.inspect's render buffer
+ *     writes or copies (inspect-buffer.ts and its pieces): every unit
+ *     put into the buffer, copied out of it into a string or a piece, or
+ *     copied by a flatten. Rendering is linear in its output, so a render
+ *     moves each unit a bounded number of times (wasm-inspect-buffer.test.ts
+ *     pins the bound on a deep chain).
  *
  * Every counter's global is made when the module starts (the Assembler's
  * constructor), so a counter reads 0 in a module that never reaches it. */
@@ -54,7 +61,7 @@ export function icStatsOn(): boolean {
 }
 
 /** The counters, in report order. */
-const COUNTERS = ["dyn-allocs", "ic-hits", "ic-misses", "shapes", "ic-megas", "set-hits", "set-misses", "lit-hits", "proto-bumps", "arg-vecs"] as const;
+const COUNTERS = ["dyn-allocs", "ic-hits", "ic-misses", "shapes", "ic-megas", "set-hits", "set-misses", "lit-hits", "proto-bumps", "arg-vecs", "insp-units"] as const;
 type Counter = (typeof COUNTERS)[number];
 
 /** The module being built's counter globals, and the `$dyn` type index
@@ -140,6 +147,13 @@ export function countProtoBump(c: Code): void {
 /** emitter.ts: an argument vector a dynamic call site builds. */
 export function countArgVec(c: Code): void {
   bump(c, "arg-vecs");
+}
+
+/** inspect-buffer.ts: the `insp-units` counter's i64 global, which the
+ * render buffer adds every code unit it moves to — undefined outside the
+ * stats mode, where the buffer emits no counting code. */
+export function inspUnitsGlobal(): number | undefined {
+  return stats?.globals["insp-units"];
 }
 
 /** shapes.ts: a shape made. */
