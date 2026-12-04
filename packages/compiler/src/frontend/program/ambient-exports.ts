@@ -14,6 +14,7 @@
 
 import * as ts from "../ts7/adapter.js";
 import { type ScrDiagnostic, unsupportedDiag } from "../../diagnostics/diagnostic.js";
+import { nsZeroRuntime } from "../lowering/lower-namespaces.js";
 import { isNodeEsmFile7, locOf7 } from "./module-forms.js";
 
 /** Is `dep` an ES module the program's own TypeScript source defines (the
@@ -28,13 +29,17 @@ function isAmbientDecl(d: ts.Node): boolean {
 
 /** True when `sym` (an export, aliases resolved) has value declarations and
  * every one is ambient in program source: the export Node's type stripping
- * erases. Type-only exports (interfaces, aliases) are not judged here. */
+ * erases. Type-only declarations (interfaces, aliases, and a non-ambient
+ * namespace whose body is only types, which Node's transform emits nothing
+ * for) are skipped: `export declare const ek` merged with
+ * `export namespace ek { export type T = number }` is still ambient-only. */
 function ambientOnly(checker: ts.TypeChecker, sym: ts.Symbol | undefined): boolean {
   if (sym === undefined) return false;
   if (sym.flags & ts.SymbolFlags.Alias) sym = checker.rawGetAliasedSymbol(sym);
   let sawValue = false;
   for (const d of checker.rawDeclarationsOf(sym)) {
     if (ts.isInterfaceDeclaration(d) || ts.isTypeAliasDeclaration(d)) continue;
+    if (ts.isModuleDeclaration(d) && !isAmbientDecl(d) && nsZeroRuntime(d)) continue;
     if (d.getSourceFile().isDeclarationFile || !isAmbientDecl(d)) return false;
     sawValue = true;
   }

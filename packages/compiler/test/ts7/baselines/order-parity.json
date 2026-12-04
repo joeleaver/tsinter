@@ -6175,6 +6175,13 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/2996-ambient-export-type-ns-crash/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/2996-ambient-export-type-ns-crash/a.ts",
+    "<repo>/tests/corpus/2996-ambient-export-type-ns-crash/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/300-if-else.ts": {
    "order": [
     "<repo>/tests/corpus/300-if-else.ts"
