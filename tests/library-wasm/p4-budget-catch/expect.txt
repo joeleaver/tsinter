@@ -1,0 +1,9 @@
+note_f64 1
+note_f64 -1
+note_f64 2
+note_f64 -2
+note_f64 3
+note_f64 -3
+report 6 "tsinter: run: budget exhausted in spin"
+run trapped
+error "tsinter: run: budget exhausted in spin"

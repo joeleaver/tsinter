@@ -1,0 +1,4 @@
+note_f64 1
+report 6 "tsinter: run: budget exhausted in Phys.step"
+run trapped
+error "tsinter: run: budget exhausted in Phys.step"

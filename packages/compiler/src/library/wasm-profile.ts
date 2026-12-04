@@ -19,6 +19,8 @@
  *     "alloc": "pw_alloc",                        // synthesized export (P2)
  *     "max_import_params": 8,                     // wasm-level arity cap (P2)
  *     "max_depth": 2000,                          // SEMANTICS.md S142
+ *     "budget": true,                             // SEMANTICS.md S153: the
+ *                                     // execution budget, off by default
  *     "exports": { "pw_run": { "params": [["sys", "u32"], ["tick", "u64"], ["dt", "f64"]] } },
  *     "imports": { "pw": { "rand_u64": { "params": [], "result": "u64", "role": "random" } } }
  *   }
@@ -51,6 +53,8 @@ export interface WasmLibProfile {
   alloc: string | null;
   maxImportParams: number | null;
   maxDepth: number | null;
+  /** SEMANTICS.md S153: the compiled-in execution budget. */
+  budget: boolean;
   exports: Map<string, WasmLibSig>;
   imports: Map<string, Map<string, WasmLibSig & { role: "random" | null }>>;
 }
@@ -80,7 +84,7 @@ export function loadWasmProfile(path: string): { ok: true; profile: WasmLibProfi
   }
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return bad("the top level must be an object");
   const o = raw as Record<string, unknown>;
-  const known = new Set(["profile_format", "emission", "name", "report", "alloc", "max_import_params", "max_depth", "exports", "imports"]);
+  const known = new Set(["profile_format", "emission", "name", "report", "alloc", "max_import_params", "max_depth", "budget", "exports", "imports"]);
   for (const k of Object.keys(o)) if (!known.has(k)) return bad(`unknown key '${k}'`);
   if (o["profile_format"] !== 2) return bad("'profile_format' must be 2");
   if (o["emission"] !== "wasm") return bad("'emission' must be \"wasm\"");
@@ -95,6 +99,8 @@ export function loadWasmProfile(path: string): { ok: true; profile: WasmLibProfi
   if (typeof maxImportParams === "string") return bad(maxImportParams);
   const maxDepth = posInt("max_depth");
   if (typeof maxDepth === "string") return bad(maxDepth);
+  if (o["budget"] !== undefined && typeof o["budget"] !== "boolean") return bad("'budget' must be true or false");
+  const budget = o["budget"] === true;
   let alloc: string | null = null;
   if (o["alloc"] !== undefined) {
     if (typeof o["alloc"] !== "string" || !NAME.test(o["alloc"])) return bad("'alloc' must be an export name");
@@ -182,6 +188,7 @@ export function loadWasmProfile(path: string): { ok: true; profile: WasmLibProfi
       alloc,
       maxImportParams,
       maxDepth,
+      budget,
       exports,
       imports,
     },

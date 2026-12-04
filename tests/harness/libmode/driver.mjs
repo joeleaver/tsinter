@@ -11,6 +11,10 @@
  *   call <export> [<cls>:<value> ...] [-> <cls>]
  *   repeat <n> <export> [<cls>:<value> ...] [-> <cls>]   ($i is the 0-based round)
  *   dump                                                 (the host's state)
+ *   budget <n>       tsinter_set_budget(n), SEMANTICS.md S153 (Node: nothing)
+ *   left             prints `left <tsinter_budget_left()>` (Node: `left ?`;
+ *                    the harness compares the number between V8 and
+ *                    wasmtime, and masks it against Node)
  * Values: numbers in JS syntax (NaN, -0, Infinity, 0x..), bigints as
  * decimal, bool as true/false, string as a JSON string literal, a list as
  * a JSON array of numbers.
@@ -33,6 +37,7 @@ export const CODE_UNCAUGHT = 1;
 export const CODE_FENCE = 2;
 export const CODE_DEPTH = 3;
 export const CODE_POISONED = 4;
+export const CODE_BUDGET = 6;
 
 const lines = [];
 const out = (s) => lines.push(s);
@@ -45,8 +50,12 @@ export function parseDrive(text) {
     if (line === "") continue;
     const toks = line.match(/\S+:"(?:[^"\\]|\\.)*"|\S+/g);
     const op = toks.shift();
-    if (op === "dump") {
+    if (op === "dump" || op === "left") {
       cmds.push({ op });
+      continue;
+    }
+    if (op === "budget") {
+      cmds.push({ op, n: BigInt(toks[0]) });
       continue;
     }
     const times = op === "repeat" ? Number(toks.shift()) : 1;
@@ -330,6 +339,8 @@ async function runNode(rowDir, entry, drivePath, contract) {
   };
   for (const cmd of parseDrive(readFileSync(drivePath, "utf8"))) {
     if (cmd.op === "dump") host.dump();
+    else if (cmd.op === "left") out("left ?");
+    else if (cmd.op === "budget") continue;
     else for (let i = 0; i < cmd.times; i++) await call(cmd.name, cmd.args.map((a) => argValue(a.cls, a.text, i)), cmd.result);
   }
   flushOut();
@@ -385,6 +396,16 @@ async function runV8(wasmPath, drivePath, contract) {
   for (const cmd of parseDrive(readFileSync(drivePath, "utf8"))) {
     if (cmd.op === "dump") {
       host.dump();
+      continue;
+    }
+    // A module built without the budget (the harness's unbudgeted variant
+    // of a budget row) prints what Node prints.
+    if (cmd.op === "budget") {
+      if (contract.budget !== null) ex[contract.budget.set](BigInt.asIntN(64, cmd.n));
+      continue;
+    }
+    if (cmd.op === "left") {
+      out(contract.budget !== null ? `left ${BigInt.asIntN(64, ex[contract.budget.left]())}` : "left ?");
       continue;
     }
     for (let i = 0; i < cmd.times; i++) {

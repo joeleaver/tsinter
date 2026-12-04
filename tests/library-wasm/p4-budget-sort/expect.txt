@@ -1,0 +1,6 @@
+report 6 "tsinter: sortIt: budget exhausted"
+sortIt trapped
+error "tsinter: sortIt: budget exhausted"
+entities 0
+components 
+tally ?

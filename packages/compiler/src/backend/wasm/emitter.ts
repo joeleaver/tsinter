@@ -88,7 +88,9 @@ import {
 } from "../../ir/nodes.js";
 import { bridgeStop } from "../../ir/checked-narrowing.js";
 import { computeMayThrow, presentLocals, provenPresent } from "../emission/may-throw.js";
-import { directCallees } from "../wasm2c.js";
+import { directCallees } from "../wasm-decode.js";
+import { countRecursion } from "./lib-passes.js";
+import { budgetFunctionNames, LibBudget } from "./lib-budget.js";
 import { buildClassGraph, type LlClassMeta, type LlVtSlot } from "../llvm/classes.js";
 import {
   CI_POST,
@@ -4862,11 +4864,7 @@ class Assembler {
     this.fenceFatalFunc = idx;
     const out = this.ensureHelpers();
     const c = new Code();
-    if (this.lib !== null) {
-      c.i32Const(LIB_CODE_FENCE);
-      c.globalSet(this.libCodeG);
-      this.libResetScratch(c);
-    }
+    if (this.lib !== null) this.libFailureBegins(c, LIB_CODE_FENCE);
     this.pushStrLitInto(c, FENCE_FATAL_PREFIX);
     c.call(out.stage);
     c.localGet(0);
@@ -5389,11 +5387,7 @@ class Assembler {
       c.i32Const(1);
       c.call(this.proc.exitDrainHelper());
     }
-    if (this.lib !== null) {
-      c.i32Const(LIB_CODE_UNCAUGHT);
-      c.globalSet(this.libCodeG);
-      this.libResetScratch(c);
-    }
+    if (this.lib !== null) this.libFailureBegins(c, LIB_CODE_UNCAUGHT);
     c.call(this.renderUncaughtHelper());
     if (viaExit) {
       const g = this.exitCodeGlobals();
@@ -56937,6 +56931,8 @@ class Assembler {
   private libHeapTopG = -1;
   private libFreeHeadG = -1;
   private libTrapFunc = -1;
+  /** SEMANTICS.md S153: the execution budget (the profile's `budget`). */
+  private libBudget: LibBudget | null = null;
   private libDepthFailFunc: number | null = null;
   private libFenceFunc: number | null = null;
   private libToI32Func: number | null = null;
@@ -56959,6 +56955,14 @@ class Assembler {
     this.libFreeHeadG = g(0);
     this.libTrapFunc = this.mb.declareFunc(this.mb.funcType([], []), "%lib.trap");
     setTrapHook(this.libTrapFunc);
+    if (this.lib!.budget) {
+      this.libBudget = new LibBudget(this.mb, {
+        stageFailure: (c, code, push) => this.libStageFailure(c, code, push, true),
+        pushStrLit: (c, s) => this.pushStrLitInto(c, s),
+        stateGlobal: this.libStateG,
+        stoppedState: LIB_STOPPED,
+      });
+    }
     // SEMANTICS.md S146: one NaN payload wherever bits are observable.
     const canon = this.mb.declareFunc(this.mb.funcType([F64], [F64]), "%lib.canonNaN");
     const cc = new Code();
@@ -57076,12 +57080,20 @@ class Assembler {
       c.i32Const(0);
       c.globalSet(this.libErrLenG);
     }
-    c.i32Const(code);
-    c.globalSet(this.libCodeG);
-    this.libResetScratch(c);
+    this.libFailureBegins(c, code);
     push(() => c.call(out.stage));
     c.i32Const(FD_STDERR);
     c.call(out.flush);
+  }
+
+  /** A failure starts reporting: its code, the budget no longer applies
+   * (SEMANTICS.md S153: the report is this failure's, never a budget stop
+   * inside it), and the scratch arena is the report's. */
+  private libFailureBegins(c: Code, code: number): void {
+    c.i32Const(code);
+    c.globalSet(this.libCodeG);
+    this.libBudget?.unmeter(c);
+    this.libResetScratch(c);
   }
 
   /** `%lib.depthFail()` — SEMANTICS.md S142: past max_depth. */
@@ -58112,6 +58124,12 @@ class Assembler {
       this.emitFirstCheckpoint(c);
       this.mb.setBody(evalIdx, [], c.bytes());
     }
+    // SEMANTICS.md S153: the functions the budget never charges (the
+    // host-control exports), and the export wrappers, charged inside but
+    // not at their entry (they first record which export runs).
+    const budget = this.libBudget;
+    const unmetered = new Set<number>();
+    const noEntry = new Set<number>();
     const enter = (c: Code, name: string, checked = false): void => {
       if (!checked) this.libPoisonCheck(c, name);
       c.globalGet(this.libStateG);
@@ -58133,6 +58151,10 @@ class Assembler {
     if (lib.initialize) {
       const idx = this.mb.declareFunc(this.mb.funcType([], []), "%lib._initialize");
       const c = new Code();
+      if (budget !== null) {
+        budget.enterExport(c, "_initialize");
+        noEntry.add(idx);
+      }
       enter(c, "_initialize");
       this.libResetScratch(c);
       leave(c);
@@ -58169,7 +58191,12 @@ class Assembler {
         }
         this.mb.setBody(idx, [], c.bytes());
         this.mb.exportFunc(ex.name, idx);
+        unmetered.add(idx);
         continue;
+      }
+      if (budget !== null) {
+        budget.enterExport(c, ex.name);
+        noEntry.add(idx);
       }
       // The arguments are decoded first, before module evaluation can run:
       // an inbound buffer (the alloc export's, in the scratch arena) is
@@ -58261,6 +58288,7 @@ class Assembler {
           gc.globalGet(g);
           this.mb.setBody(gi, [], gc.bytes());
           this.mb.exportFunc(`${ex.name}${suffix}`, gi);
+          unmetered.add(gi);
         }
       } else if (ex.result !== null) {
         c.localGet(resLocal);
@@ -58283,10 +58311,14 @@ class Assembler {
     if (allocName !== null) {
       const ai = this.mb.declareFunc(this.mb.funcType([I32], [I32]), "%lib.allocExport");
       const c = new Code();
+      // the host's call between export calls: never charged (S153)
+      budget?.suspend(c, 1);
       c.localGet(0);
       c.call(this.libScratch());
-      this.mb.setBody(ai, [], c.bytes());
+      budget?.restore(c, 1);
+      this.mb.setBody(ai, budget !== null ? [I64] : [], c.bytes());
       this.mb.exportFunc(allocName, ai);
+      unmetered.add(ai);
     }
     // The error buffer, readable after a trap (memory survives it).
     {
@@ -58300,17 +58332,35 @@ class Assembler {
       d.globalGet(this.libErrLenG);
       this.mb.setBody(l, [], d.bytes());
       this.mb.exportFunc("tsinter_error_len", l);
+      unmetered.add(p).add(l);
+    }
+    if (budget !== null) {
+      // A stop names the functions the program wrote by name.
+      const names = new Map<number, string>();
+      const shown = budgetFunctionNames(this.funcIndexByName.keys(), this.mod.classes ?? []);
+      for (const [irName, fi] of this.funcIndexByName) {
+        const s = shown.get(irName);
+        if (s !== undefined) names.set(fi, s);
+      }
+      unmetered.add(budget.buildFail(names));
+      for (const x of budget.buildExports()) unmetered.add(x);
     }
     for (let i = 0; i < this.lateBuilds.length; i++) this.lateBuilds[i]!();
     this.lateBuildsDone = true;
     this.libBuildWrite();
     this.libBuildTrap(lib);
+    // SEMANTICS.md S153: the budget's charges, over every finished body
+    // but the stops' own and the host-control exports'.
+    if (budget !== null) {
+      unmetered.add(this.libDepthFail()).add(this.libTrapFunc);
+      budget.meter(unmetered, noEntry);
+    }
     // SEMANTICS.md S142: the runtime's own recursive helpers (structured
     // clone, dynamic checks and copies, inspect, JSON, comparators, ...)
     // count depth like compiled functions do; the IR functions already
     // count in their prologue. Audited from the finished call graph, so a
     // helper added later is covered without a list to maintain.
-    this.mb.countRecursion(this.libDepthG, lib.maxDepth, this.libDepthFail(), new Set(this.funcIndexByName.values()), directCallees);
+    countRecursion(this.mb, this.libDepthG, lib.maxDepth, this.libDepthFail(), new Set(this.funcIndexByName.values()), directCallees, budget !== null ? [budget.fail] : []);
     this.mb.exportMemory(EXPORT_MEMORY);
   }
 

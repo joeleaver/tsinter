@@ -1,0 +1,6 @@
+report 6 "tsinter: count: budget exhausted in count"
+count trapped
+error "tsinter: count: budget exhausted in count"
+entities 0
+components 
+tally ?

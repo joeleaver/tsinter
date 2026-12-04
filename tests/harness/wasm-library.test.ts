@@ -20,7 +20,16 @@
  *                 oracle (a registered divergence, SEMANTICS.md S140–S144);
  *                 both engines must print exactly it
  *   refuse.txt    optional: `<code> <message substring>` — the build must
- *                 refuse with it (an out-of-tier row); nothing runs. */
+ *                 refuse with it (an out-of-tier row); nothing runs.
+ *
+ * A `?` token in the expected output (Node's `left ?`, or one written in an
+ * expect.txt) stands for an integer the engines print there — the budget
+ * left, or a budget stop's point (SEMANTICS.md S153), which depend on the
+ * module's code — and V8 and wasmtime must print the same integer.
+ *
+ * A row whose profile turns the budget on and whose oracle is Node is also
+ * built without it, and that module must print Node's output too: a budget
+ * large enough changes nothing (S153). */
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -78,6 +87,25 @@ interface Contract {
   alloc: string | null;
   report: { module: string; name: string } | null;
   maxDepth: number;
+  budget: { set: string; left: string } | null;
+}
+
+/** `actual` with each integer that stands where `want` has a `?` token
+ * replaced by `?` (lines and tokens matched by position; anything else is
+ * left as it is, so a mismatch still shows in the diff). */
+function maskBudget(actual: string, want: string): string {
+  const w = want.split("\n");
+  return actual
+    .split("\n")
+    .map((line, i) => {
+      const wl = w[i];
+      if (wl === undefined || !wl.split(" ").includes("?")) return line;
+      const wt = wl.split(" ");
+      const at = line.split(" ");
+      if (at.length !== wt.length) return line;
+      return at.map((t, k) => (wt[k] === "?" && /^-?\d+$/.test(t) ? "?" : t)).join(" ");
+    })
+    .join("\n");
 }
 
 function hostModules(row: string): string[] {
@@ -151,8 +179,34 @@ describe("library mode: rows match Node on V8 and wasmtime", () => {
       const contractPath = join(dir, "contract.json");
       writeFileSync(contractPath, JSON.stringify(contract));
       const want = existsSync(expectFile) ? readFileSync(expectFile, "utf8") : runNode(row, contractPath);
-      expect(runV8(row, res.binaryPath, contractPath)).toBe(want);
-      if (WASMTIME !== null) expect(runWasmtime(row, res.binaryPath, contract, dir)).toBe(want);
+      const v8 = runV8(row, res.binaryPath, contractPath);
+      expect(maskBudget(v8, want)).toBe(want);
+      if (WASMTIME !== null) {
+        const wt = runWasmtime(row, res.binaryPath, contract, dir);
+        expect(maskBudget(wt, want)).toBe(want);
+        // the masked integers too: the count is the module's, not the engine's
+        expect(wt).toBe(v8);
+      }
+      if (!existsSync(expectFile) && existsSync(profile)) {
+        const p = JSON.parse(readFileSync(profile, "utf8")) as { budget?: boolean };
+        if (p.budget === true) {
+          delete p.budget;
+          const udir = join(dir, "unbudgeted");
+          mkdirSync(udir, { recursive: true });
+          const uprofile = join(udir, "profile.json");
+          writeFileSync(uprofile, JSON.stringify(p));
+          const ures = await compile(join(row, "main.ts"), {
+            backend: "wasm",
+            outPath: join(udir, "m.wasm"),
+            outDir: udir,
+            library: { profilePath: uprofile },
+          });
+          if (!ures.ok) throw new Error(ures.diagnostics.map((d) => `${d.code} ${d.message}`).join("\n"));
+          const ucontract = join(udir, "contract.json");
+          writeFileSync(ucontract, JSON.stringify(ures.library));
+          expect(runV8(row, ures.binaryPath, ucontract), "built without the budget").toBe(want);
+        }
+      }
     });
   }
   // Shown as a skipped row, with its reason, exactly when the wasmtime

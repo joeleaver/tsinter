@@ -155,6 +155,9 @@ typedef struct {
 static Import imports[256];
 static int nimports;
 
+static int have_tally;
+static double tally;
+
 static void dump(void) {
   int live = 0;
   for (int i = 0; i < nents; i++) live += ents[i].alive;
@@ -182,6 +185,7 @@ static void dump(void) {
   printf("components ");
   for (int i = 0; i < nnames; i++) { if (i > 0) putchar(' '); json_string(stdout, names[i], name_len[i]); }
   putchar('\n');
+  if (have_tally) { printf("tally "); render_f64(stdout, tally); putchar('\n'); }
 }
 
 /* One import call: `a` holds the arguments in their classes; the answer is
@@ -189,7 +193,10 @@ static void dump(void) {
 static V call_import(const Import *im, const V *a) {
   const char *n = im->name;
   V r = {0};
-  if (strncmp(n, "note_", 5) == 0) {
+  if (strcmp(n, "tally") == 0) {
+    have_tally = 1;
+    tally = a[0].d;
+  } else if (strncmp(n, "note_", 5) == 0) {
     printf("%s ", n);
     render(stdout, im->params[0], a[0], memp());
     putchar('\n');
@@ -504,6 +511,20 @@ static void print_error_buffer(const char *name) {
   putchar('\n');
 }
 
+/* SEMANTICS.md S153: the budget's host controls (driver.mjs's `budget`
+ * and `left` commands). */
+static void budget_call(const char *name, const char *arg) {
+  wasmtime_func_t f;
+  if (!get_func(name, &f)) { fprintf(stderr, "host: no export %s\n", name); exit(70); }
+  wasmtime_val_t a = {0}, r = {0};
+  a.kind = WASMTIME_I64;
+  if (arg != NULL) a.of.i64 = arg[0] == '-' ? (int64_t)strtoll(arg, NULL, 10) : (int64_t)strtoull(arg, NULL, 10);
+  wasm_trap_t *trap = NULL;
+  wasmtime_error_t *err = wasmtime_func_call(ctx, &f, arg != NULL ? &a : NULL, arg != NULL ? 1 : 0, &r, arg != NULL ? 0 : 1, &trap);
+  if (err != NULL || trap != NULL) die(name, err, trap);
+  if (arg == NULL) printf("left %" PRId64 "\n", r.of.i64);
+}
+
 static void run_call(char **toks, int ntok, int round) {
   const char *name = toks[0];
   Cls res = C_NONE;
@@ -650,6 +671,8 @@ int main(int argc, char **argv) {
     }
     if (nt == 0) continue;
     if (strcmp(toks[0], "dump") == 0) dump();
+    else if (strcmp(toks[0], "budget") == 0) budget_call("tsinter_set_budget", toks[1]);
+    else if (strcmp(toks[0], "left") == 0) budget_call("tsinter_budget_left", NULL);
     else if (strcmp(toks[0], "call") == 0) run_call(toks + 1, nt - 1, 0);
     else if (strcmp(toks[0], "repeat") == 0) {
       int times = atoi(toks[1]);

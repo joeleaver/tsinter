@@ -1,0 +1,5 @@
+# the same sort finishes at 6M units and prints what Node prints
+call build f64:100000
+budget 6000000
+call sortIt
+left

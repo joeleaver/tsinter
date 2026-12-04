@@ -1,0 +1,4 @@
+note_f64 0
+report 6 "tsinter: test: budget exhausted"
+test trapped
+error "tsinter: test: budget exhausted"

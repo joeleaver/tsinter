@@ -27,6 +27,7 @@ import { validateModule } from "../ir/validate.js";
 import type { LowerResult } from "../frontend/lowering/lowerer.js";
 import { LibHostState, setLibHost } from "../frontend/lib-host.js";
 import { DEFAULT_MAX_DEPTH, loadWasmProfile, type WasmLibProfile } from "../library/wasm-profile.js";
+import { BUDGET_LEFT_EXPORT, BUDGET_SET_EXPORT } from "../backend/wasm/lib-budget.js";
 import type { CompileOptions, WasmLibContract, CompileResult } from "./options.js";
 import { backendRefusalDiag } from "./backend-refusals.js";
 import { frontendOrGate } from "./frontend.js";
@@ -71,7 +72,7 @@ export async function compileWasmLibrary(entryPath: string, opts: CompileOptions
         if (info.generic) diags.push(wasmLibGenericExportDiag(name, info.loc));
         else if (info.async || info.generator) diags.push(wasmLibAsyncExportDiag(name, info.async ? "async" : "generator", info.loc));
       }
-      for (const reserved of ["_initialize", "memory", "tsinter_error_ptr", "tsinter_error_len", "tsinter_alloc", ...(profile?.alloc != null ? [profile.alloc] : [])]) {
+      for (const reserved of ["_initialize", "memory", "tsinter_error_ptr", "tsinter_error_len", "tsinter_alloc", ...(profile?.budget === true ? [BUDGET_SET_EXPORT, BUDGET_LEFT_EXPORT] : []), ...(profile?.alloc != null ? [profile.alloc] : [])]) {
         if (exportNames.includes(reserved)) diags.push(wasmLibExportUnresolvedDiag(reserved, "the name is the module's own (reserved in library mode)", entryInfo.get(reserved)?.loc ?? entryLoc));
       }
       if (diags.length > 0) return fail(diags);
@@ -155,6 +156,7 @@ export async function compileWasmLibrary(entryPath: string, opts: CompileOptions
         report: profile?.report ?? null,
         alloc: profile?.alloc ?? null,
         maxDepth: profile?.maxDepth ?? DEFAULT_MAX_DEPTH,
+        budget: profile?.budget ?? false,
         initialize: profile === null,
       };
       // SC4025: the wasm-level arity cap (wasm-bindgen's JS closures take at
@@ -223,6 +225,7 @@ export async function compileWasmLibrary(entryPath: string, opts: CompileOptions
       alloc: w.alloc ?? (w.exports.some((e) => e.params.some((p) => p === "string" || p.startsWith("list<"))) ? "tsinter_alloc" : null),
       report: w.report,
       maxDepth: w.maxDepth,
+      budget: w.budget ? { set: BUDGET_SET_EXPORT, left: BUDGET_LEFT_EXPORT } : null,
   };
   // The boundary as the host sees it, beside the module (a host's tests
   // can assert it: which exports are constant, every class, the limits).

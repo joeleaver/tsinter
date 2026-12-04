@@ -96,6 +96,9 @@ export interface WasmLibContract {
   alloc: string | null;
   report: { module: string; name: string; prefix: string } | null;
   maxDepth: number;
+  /** SEMANTICS.md S153: the execution budget's host-control exports, or
+   * null when the profile does not turn the budget on. */
+  budget: { set: string; left: string } | null;
 }
 
 export type CompileResult =

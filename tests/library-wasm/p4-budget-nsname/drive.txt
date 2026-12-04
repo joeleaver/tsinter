@@ -1,0 +1,2 @@
+budget 100000
+call run

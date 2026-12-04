@@ -1,0 +1,7 @@
+report 6 "tsinter: walk: budget exhausted in Naturals.[Symbol.iterator]"
+walk trapped
+error "tsinter: walk: budget exhausted in Naturals.[Symbol.iterator]"
+entities 0
+components 
+tally ?
+left 0

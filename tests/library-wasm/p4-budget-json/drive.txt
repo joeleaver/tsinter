@@ -1,0 +1,4 @@
+call build f64:20000
+call parse
+budget 20000
+call parse

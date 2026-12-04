@@ -1,0 +1,5 @@
+note_f64 977781
+note_f64 20000
+report 6 "tsinter: parse: budget exhausted"
+parse trapped
+error "tsinter: parse: budget exhausted"
