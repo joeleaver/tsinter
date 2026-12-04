@@ -15,7 +15,12 @@
  *   - a whole value that would be a copy of a heap value the global
  *     object still holds (a record, S115) does the same;
  *   - the names the global object inherits from Object.prototype refuse
- *     at build time.
+ *     at build time, on every path (a use with no checked crossing too:
+ *     its defined-test sees own properties only);
+ *   - a namespace import's read of an ambient-only export (`ns.ek`, where
+ *     a.ts has `export declare const ek`) refuses by name: Node's namespace
+ *     has no such member. (A named import of one is Node's link-time
+ *     SyntaxError, pinned by corpus 2994/2995.)
  *
  * The runtime rows run on wasm (this package's host) and wasm-native
  * (whose runner follows a fence with its trap text, S117 (d)). */
@@ -38,11 +43,13 @@ const GLOBALS_DTS = `interface PwApi {
 declare const pw: PwApi;
 `;
 
-/** Writes a row's files (globals.d.ts beside main.ts) and returns main.ts. */
-function writeRow(id: string, main: string, dts = GLOBALS_DTS): string {
+/** Writes a row's files (globals.d.ts and any `extra` modules beside
+ * main.ts) and returns main.ts. */
+function writeRow(id: string, main: string, dts = GLOBALS_DTS, extra: Record<string, string> = {}): string {
   const dir = join(scratch, id);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "globals.d.ts"), dts);
+  for (const [name, text] of Object.entries(extra)) writeFileSync(join(dir, name), text);
   const file = join(dir, "main.ts");
   writeFileSync(file, `/// <reference path="./globals.d.ts" />\n${main}`);
   return file;
@@ -157,6 +164,8 @@ interface RefuseRow {
   id: string;
   src: string;
   dts?: string;
+  /** other modules beside main.ts, by file name */
+  extra?: Record<string, string>;
   /** the refusal's message, up to " is not supported yet" */
   message: string;
 }
@@ -167,11 +176,27 @@ const PROTO = (name: string): string =>
 const REFUSE_ROWS: RefuseRow[] = [
   { id: "object-prototype-call", src: "console.log(valueOf());\n", dts: "declare function valueOf(): number;\n", message: PROTO("valueOf") },
   { id: "object-prototype-read", src: "console.log(toString);\n", dts: "declare const toString: string;\n", message: PROTO("toString") },
+  {
+    // A use with no checked crossing (an interface value) takes the
+    // never-defined lowering; Node reads Object.prototype's valueOf there.
+    id: "object-prototype-unclaimed",
+    src: "const q = valueOf;\nconsole.log(typeof q);\n",
+    dts: "interface V {\n  a: number;\n}\ndeclare const valueOf: V;\n",
+    message: PROTO("valueOf"),
+  },
+  {
+    id: "namespace-read-of-ambient-only-export",
+    src: 'import * as a from "./a.ts";\nconsole.log(a.ok, a.ek);\n',
+    extra: { "a.ts": "export declare const ek: number;\nexport const ok = 1;\n" },
+    message:
+      "reading 'ek' through the namespace of './a.ts', whose only declaration of it is ambient " +
+      "(type stripping erases it, so the module does not export it and Node reads undefined)",
+  },
 ];
 
 describe("ambient globals: build-time refusals (wasm)", () => {
   test.for(REFUSE_ROWS.map((r) => [r.id, r] as const))("%s", async ([id, row]) => {
-    const file = writeRow(`refuse-${id}`, row.src, row.dts);
+    const file = writeRow(`refuse-${id}`, row.src, row.dts, row.extra);
     const dir = join(file, "..", "out");
     const res = await compile(file, { outPath: join(dir, "program.wasm"), outDir: dir, backend: "wasm" });
     expect(res.ok).toBe(false);

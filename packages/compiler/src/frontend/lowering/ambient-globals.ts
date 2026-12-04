@@ -22,6 +22,17 @@
  *   - a statement `k = v` writes the global object's property (strict code
  *     throws the ReferenceError when nothing defined it, sloppy code
  *     creates it), and a statement `pw.a.b = v` writes the live member.
+ *     Compound and update writes (`k += 1`, `k++`, `pw.count += 1`) and an
+ *     assignment used as a value (`(k = 10)`) are not lowered here: they
+ *     keep the build-time refusals of their ordinary lowering (SC1090,
+ *     named by site). An `any`-typed global is the live dynamic object, so
+ *     its members take every write form.
+ *
+ * The crossing is the tier's checked conversion of a dynamic value, so a
+ * value of a type other than the declared one ends the program at the
+ * SC1100 fence where Node would carry on with it: that is SEMANTICS.md
+ * S009 (a checked cast validates) as amended by S122 (the failed check
+ * ends the program), not a new divergence.
  *
  * A use whose finished value has no checked conversion (an interface of
  * methods held as a value, an unregistered class), or whose conversion
@@ -35,7 +46,13 @@
  *
  * The global object's Object.prototype members (`toString`, ...) resolve
  * through its prototype in Node; an ambient global spelled like one is
- * refused by name rather than guessed.
+ * refused by name rather than guessed, on every path (refuseProtoName).
+ *
+ * Only a free reference is a global lookup. An `export declare const ek`
+ * is erased with its statement, so the module does not export it: a named
+ * import of it is Node's link-time SyntaxError and a namespace read
+ * (`ns.ek`) is Node's undefined, both decided before lowering
+ * (program/ambient-exports.ts).
  *
  * Library-mode host imports are module members of `declare module "<host>"`
  * declarations, never globals, so they are not ambient globals here: their
@@ -290,10 +307,14 @@ function globalRead(name: string, loc: SrcLoc): IrExpr {
   };
 }
 
-function refuseProtoName(L: Lowerer, id: ts.Identifier): void {
-  if (OBJECT_PROTO_NAMES.has(id.text)) {
-    L.unsupported("SC1090", id, `the ambient global '${id.text}' (the global object inherits Object.prototype's '${id.text}', whose lookup is not modeled)`);
-  }
+/** Refuses an ambient global spelled like an Object.prototype member: the
+ * global object inherits it, so in Node the name is always defined. Every
+ * path asks: the claimed uses here, and the never-defined lowering
+ * (guardAmbientThrow), whose defined-test sees own properties only. */
+function refuseProtoName(L: Lowerer, name: string, node: ts.Node): boolean {
+  if (!OBJECT_PROTO_NAMES.has(name)) return false;
+  L.unsupported("SC1090", node, `the ambient global '${name}' (the global object inherits Object.prototype's '${name}', whose lookup is not modeled)`);
+  return true;
 }
 
 function lowerChain(L: Lowerer, c: Chain): IrExpr {
@@ -321,7 +342,7 @@ export function lowerAmbientGlobalUse(L: Lowerer, e: ts.Identifier | ts.Property
   const t = useTypeOf(L, e);
   if (t === undefined) return null;
   const root = rootOf(c);
-  refuseProtoName(L, root);
+  refuseProtoName(L, root.text, root);
   const value = lowerChain(L, c);
   return t === null ? value : L.coerceToExpected(value, t);
 }
@@ -331,7 +352,7 @@ export function lowerAmbientGlobalUse(L: Lowerer, e: ts.Identifier | ts.Property
 export function lowerAmbientGlobalTypeof(L: Lowerer, expr: ts.TypeOfExpression): IrExpr | null {
   const x = stripAssertions(expr.expression);
   if (!ts.isIdentifier(x) || ambientGlobalSymbolOf(L, x) === null) return null;
-  refuseProtoName(L, x);
+  refuseProtoName(L, x.text, x);
   const loc = locOf(expr);
   return {
     kind: "ternary",
@@ -354,7 +375,7 @@ export function lowerAmbientGlobalAssign(L: Lowerer, expr: ts.BinaryExpression):
   const loc = locOf(expr);
   if (ts.isIdentifier(left)) {
     if (ambientGlobalSymbolOf(L, left) === null) return null;
-    refuseProtoName(L, left);
+    refuseProtoName(L, left.text, left);
     const value = L.jsvalIn(L.lowerExpr(expr.right), expr.right);
     const write = (v: IrExpr): IrStmt => ({ kind: "exprStmt", expr: { kind: "jsOp", op: "setProp", name: left.text, args: [globalObjectValue(loc), v], type: VOID, loc }, loc });
     if (!isStrictCodeAt(expr)) return write(value);
@@ -373,7 +394,7 @@ export function lowerAmbientGlobalAssign(L: Lowerer, expr: ts.BinaryExpression):
   if (!ts.isPropertyAccessExpression(left) || left.questionDotToken !== undefined || !ts.isIdentifier(left.name)) return null;
   const c = chainOf(L, left.expression);
   if (c === null) return null;
-  refuseProtoName(L, rootOf(c));
+  refuseProtoName(L, rootOf(c).text, rootOf(c));
   const tmp = L.declareHiddenLocal("%ambient", JSVAL);
   const recv = lowerChain(L, c);
   const value = L.jsvalIn(L.lowerExpr(expr.right), expr.right);
@@ -397,7 +418,7 @@ export function lowerAmbientGlobalAssign(L: Lowerer, expr: ts.BinaryExpression):
  * Node's order first and only a use that passes it stops. Unguarded on
  * lanes without the global object. */
 export function guardAmbientThrow(L: Lowerer, name: string, node: ts.Node, read: IrExpr): IrExpr {
-  if (!omActive(L)) return read;
+  if (refuseProtoName(L, name, node) || !omActive(L)) return read;
   const loc = read.loc;
   const d = unsupportedDiag(
     "SC1090",

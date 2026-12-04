@@ -3740,6 +3740,8 @@ const TIER_FLOOR: string[] = [
   "2991-ambient-global-strict.ts",
   "2992-ambient-global-uncaught.ts",
   "2993-ambient-globals-dts/main.ts",
+  "2994-ambient-export-import-crash/main.ts",
+  "2995-ambient-export-reexport-crash/main.ts",
 ];
 
 interface RunResult {

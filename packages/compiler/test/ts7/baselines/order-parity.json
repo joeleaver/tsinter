@@ -6142,6 +6142,21 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/2994-ambient-export-import-crash/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/2994-ambient-export-import-crash/a.ts",
+    "<repo>/tests/corpus/2994-ambient-export-import-crash/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2995-ambient-export-reexport-crash/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/2995-ambient-export-reexport-crash/a.ts",
+    "<repo>/tests/corpus/2995-ambient-export-reexport-crash/mid.ts",
+    "<repo>/tests/corpus/2995-ambient-export-reexport-crash/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/300-if-else.ts": {
    "order": [
     "<repo>/tests/corpus/300-if-else.ts"

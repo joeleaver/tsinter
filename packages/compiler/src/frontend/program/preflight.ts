@@ -14,6 +14,7 @@ import { starConflictUses, declaredOnlyExportUses } from "./export-uses.js";
 import { locOf7 } from "./module-forms.js";
 import { clearImportEdgeMemo } from "./import-edge-memo.js";
 import { cjsNamedImportLinkCheck } from "./cjs-link-check.js";
+import { ambientOnlyNamespaceReads } from "./ambient-exports.js";
 import { makeCheckerErrors } from "./checker-errors.js";
 import { registerWorkspaceImports } from "./workspace-registration.js";
 import { runTscGate, refuseTypeShapingSites } from "./tsc-gate.js";
@@ -102,6 +103,10 @@ function preflight7(load: LoadResult): {
       }
     }
   }
+
+  // A namespace import's member read of an ambient-only export (Node's
+  // undefined) refuses by name (ambient-exports.ts).
+  diags.push(...ambientOnlyNamespaceReads(program.getTypeChecker(), userFiles));
 
   const moduleEdges = collectModuleEdges(program, userFiles, diags);
   const order = evaluationOrder(program, entry, moduleEdges, diags);

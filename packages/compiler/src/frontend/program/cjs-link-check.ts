@@ -1,4 +1,7 @@
-/* Node's link-time check of named imports from CommonJS modules. */
+/* Node's link-time check of named imports: from CommonJS modules (their
+ * lexer-built facade), JSON modules, stub builtins, and program ES modules
+ * whose export is ambient-only (ambient-exports.ts: type stripping erases
+ * it, so the module does not provide it). */
 
 import * as ts from "../ts7/adapter.js";
 import { type ScrDiagnostic, unsupportedDiag } from "../../diagnostics/diagnostic.js";
@@ -10,6 +13,7 @@ import { isRelativeSpecifier, stubBuiltinModuleOf } from "../shared.js";
 import type { StartupCrash } from "./load-result.js";
 import { isNodeEsmFile7, isCjsJsFile7, locOf7 } from "./module-forms.js";
 import { resolveImport7, resolveNpmImport7, npmStaticDepSf7 } from "./import-targets.js";
+import { isStrippedEsmSource, namesAmbientOnlyExport } from "./ambient-exports.js";
 
 /* ── the CJS named-import link check ─────────────────────────────────────
  * Node builds a CommonJS module's ESM facade from its LEXER (cjs-lexer.ts
@@ -30,6 +34,8 @@ interface BadCjsImport {
    * the PROPERTY name in the aliased forms). */
   nameNode: ts.Node;
   sf: ts.SourceFile;
+  /** The target is a program ES module whose export is ambient-only. */
+  ambient: boolean;
 }
 
 /** Walks the entry's ESM instantiate graph exactly as V8 does — children
@@ -49,6 +55,7 @@ export function cjsNamedImportLinkCheck(
   diags: ScrDiagnostic[],
 ): StartupCrash | null {
   const lexMemo = new Map<ts.SourceFile, Set<string>>();
+  const checker = program.getTypeChecker();
   const isRelative = isRelativeSpecifier;
   // Relative specifiers resolve as ever; PROJECT imports (#alias/self-name
   // — the same package.json-mediated edges preflight admits) join them so
@@ -113,16 +120,20 @@ export function cjsNamedImportLinkCheck(
     );
     return true;
   };
-  // The link-checked targets: CommonJS modules (their lexer-built facade)
-  // and JSON modules (a default export only).
+  // The link-checked targets: CommonJS modules (their lexer-built facade),
+  // JSON modules (a default export only), and program ES modules (an
+  // ambient-only export is erased).
   const linkDepOf = (sf: ts.SourceFile, spec: string): ts.SourceFile | string | null => {
     const stub = stubBuiltinModuleOf(spec);
     if (stub !== null) return Object.hasOwn(STUB_BUILTIN_EXPORTS, stub) ? stub : null;
     const dep = resolveEdge(sf, spec);
-    return dep !== null && (isCjsJsFile7(dep) || dep.fileName.endsWith(".json")) ? dep : null;
+    return dep !== null && (isCjsJsFile7(dep) || dep.fileName.endsWith(".json") || isStrippedEsmSource(dep)) ? dep : null;
   };
+  const isAmbientTarget = (dep: ts.SourceFile | string): boolean => typeof dep !== "string" && isStrippedEsmSource(dep);
+  const provides = (dep: ts.SourceFile | string, name: string, el: ts.ImportSpecifier | ts.ExportSpecifier): boolean =>
+    isAmbientTarget(dep) ? !namesAmbientOnlyExport(checker, el) : visible(dep, name);
   const firstInvisibleOf = (sf: ts.SourceFile): BadCjsImport | null => {
-    const entries: { local: string; exportName: string; nameNode: ts.Node; spec: string; dep: ts.SourceFile | string }[] = [];
+    const entries: { local: string; exportName: string; nameNode: ts.Node; el: ts.ImportSpecifier; spec: string; dep: ts.SourceFile | string }[] = [];
     for (const stmt of sf.statements) {
       if (!ts.isImportDeclaration(stmt) || stmt.moduleSpecifier === undefined || !ts.isStringLiteral(stmt.moduleSpecifier)) continue;
       const clause = stmt.importClause;
@@ -134,14 +145,14 @@ export function cjsNamedImportLinkCheck(
       for (const e of clause.namedBindings.elements) {
         if (e.isTypeOnly) continue;
         const nameNode = e.propertyName ?? e.name;
-        entries.push({ local: e.name.text, exportName: nameNode.text, nameNode, spec, dep });
+        entries.push({ local: e.name.text, exportName: nameNode.text, nameNode, el: e, spec, dep });
       }
     }
     entries.sort((a, b) => (a.local < b.local ? -1 : a.local > b.local ? 1 : 0));
     for (const e of entries) {
-      if (!visible(e.dep, e.exportName)) {
-        if (invisibleThroughWrapper(sf, e.spec, e.exportName)) continue;
-        return { exportName: e.exportName, spec: e.spec, nameNode: e.nameNode, sf };
+      if (!provides(e.dep, e.exportName, e.el)) {
+        if (!isAmbientTarget(e.dep) && invisibleThroughWrapper(sf, e.spec, e.exportName)) continue;
+        return { exportName: e.exportName, spec: e.spec, nameNode: e.nameNode, sf, ambient: isAmbientTarget(e.dep) };
       }
     }
     for (const stmt of sf.statements) {
@@ -154,9 +165,9 @@ export function cjsNamedImportLinkCheck(
       for (const e of stmt.exportClause.elements) {
         if (e.isTypeOnly) continue;
         const nameNode = e.propertyName ?? e.name;
-        if (!visible(dep, nameNode.text)) {
-          if (invisibleThroughWrapper(sf, spec, nameNode.text)) continue;
-          return { exportName: nameNode.text, spec, nameNode, sf };
+        if (!provides(dep, nameNode.text, e)) {
+          if (!isAmbientTarget(dep) && invisibleThroughWrapper(sf, spec, nameNode.text)) continue;
+          return { exportName: nameNode.text, spec, nameNode, sf, ambient: isAmbientTarget(dep) };
         }
       }
     }
@@ -192,7 +203,7 @@ export function cjsNamedImportLinkCheck(
   for (const sf of moduleOrder) {
     if (!isNodeEsmFile7(sf) || visited.has(sf)) continue;
     const b = firstInvisibleOf(sf);
-    if (b !== null && stubBuiltinModuleOf(b.spec) !== null) {
+    if (b !== null && (b.ambient || stubBuiltinModuleOf(b.spec) !== null)) {
       diags.push(
         unsupportedDiag(
           "SC1013",
