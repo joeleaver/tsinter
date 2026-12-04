@@ -6285,9 +6285,21 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3009-dyn-boxed-array-params.ts": {
+   "order": [
+    "<repo>/tests/corpus/3009-dyn-boxed-array-params.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/301-while.ts": {
    "order": [
     "<repo>/tests/corpus/301-while.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3010-forof-literal-arm.ts": {
+   "order": [
+    "<repo>/tests/corpus/3010-forof-literal-arm.ts"
    ],
    "diags": []
   },
@@ -6295,6 +6307,12 @@
    "order": [
     "<repo>/tests/corpus/3011-const-arrow-fresh-tuple/vec.ts",
     "<repo>/tests/corpus/3011-const-arrow-fresh-tuple/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3012-js-frozen-method-result.js": {
+   "order": [
+    "<repo>/tests/corpus/3012-js-frozen-method-result.js"
    ],
    "diags": []
   },

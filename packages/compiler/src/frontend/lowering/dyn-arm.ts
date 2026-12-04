@@ -50,6 +50,7 @@ import { asDynOperand } from "./lower-exprs.js";
 import { isJsSourceFile } from "../program.js";
 import { npmStaticPackageOfPath } from "../npm-static.js";
 import { asyncResultArmable } from "./dyn-arm-async.js";
+import { literalMethodDynAbi } from "./dyn-arm-method.js";
 
 
 /** The key of a source node across lowering passes (one ts.Program). */
@@ -306,7 +307,9 @@ export function dynArmResult(L: Lowerer, fn: ts.Node): boolean {
  * every function type whose signature the literal declares, so a binding,
  * a call result and the closure itself agree. */
 export function dynArmResultType(L: Lowerer, fn: ts.Node): IrType | null {
-  if (!dynArmResult(L, fn)) return null;
+  // S125 (M) (C): a JavaScript literal's method that lowers returning the
+  // dynamic value (dyn-arm-method.ts) is mapped as it lowers.
+  if (!dynArmResult(L, fn)) return literalMethodDynAbi(L, fn);
   if (!(ts.isArrowFunction(fn) || ts.isFunctionExpression(fn) || ts.isFunctionDeclaration(fn) || ts.isMethodDeclaration(fn))) return null;
   if (fn.asteriskToken !== undefined) return null;
   const value: IrType = isJsSourceFile(fn.getSourceFile()) ? DYN : JSVAL;
