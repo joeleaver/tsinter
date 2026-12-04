@@ -55,10 +55,7 @@ import type { Lowerer } from "./lowerer.js";
  *   The statement that holds it counts as failed.
  * - "ladder": the last step of a validation ladder. The call lowered, checks
  *   its arguments in Node's order and throws Node's own errors; only a call
- *   that passes them all stops at the fence. Uncounted. An ambient global
- *   use with no checked crossing (ambient-globals.ts guardAmbientThrow) is
- *   the same shape: it throws Node's ReferenceError while the global object
- *   lacks the name, and only a use that finds it defined stops.
+ *   that passes them all stops at the fence. Uncounted.
  * - "collection": a declaration's own collection failure, not a blocker of
  *   the statement being lowered, which lowers and runs like Node. It counts
  *   nobody. A counted statement that declares it fails in its own turn;

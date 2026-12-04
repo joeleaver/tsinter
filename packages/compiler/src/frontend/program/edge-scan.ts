@@ -11,12 +11,10 @@ import type { CycleEdge } from "./cycle-admission.js";
 // via `pos`) so the Node-order walk (evaluation-order.ts) can answer which refusal Node
 // reports first. Each carries a fallback fence: a refusal in a module
 // the entry never reaches contributes no startup crash (Node never
-// resolves it), so it keeps today's compile-time diagnostic instead (null
-// when nothing can load the module at run time either: a module only
-// type-only imports name, stripping-model parse refusals).
+// resolves it), so it keeps today's compile-time diagnostic instead.
 export interface RefusalCandidate {
   crash: StartupCrash;
-  fallback: ScrDiagnostic | null;
+  fallback: ScrDiagnostic;
   pos: number;
 }
 
