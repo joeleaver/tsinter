@@ -5,9 +5,13 @@
  * global object exists only as the globalThis box (emitter.ts
  * builtinValueHelper), built when a program takes `globalThis` as a value.
  * Its `console` starts as a hidden accessor whose getter stops by name (the
- * builtin console is not a value here) and whose setter turns it into the
- * data property the program wrote, the way Node's assignment replaces the
- * value. A defineProperty or a delete changes the box's entry directly.
+ * builtin console is not a value here). While it is that accessor it
+ * stands for Node's data property {value: console, writable: true,
+ * enumerable, configurable} (the last two the accessor's own): its setter
+ * replaces the value, the way Node's assignment does, and
+ * Object.defineProperty / defineProperties go through `define` (defineFn),
+ * which applies the descriptor over that data property as Node does. A
+ * delete removes the entry, as Node's does.
  *
  * The front end (frontend/lowering/console-swap.ts) lowers each console
  * call of such a program to a check of that entry before the arguments
@@ -20,14 +24,17 @@
  *    not the hidden accessor (absent counts: the read then throws);
  *  - console.receiver() → the program's console (its getter runs if it
  *    defined one); Node's ReferenceError when the entry was deleted;
- *  - console.call(recv, fn, spelling, ...args): the call, with Node's
- *    "<spelling> is not a function" for a member that is not callable;
+ *  - console.call(recv, fn, spelling, ...args) → the member's result:
+ *    the call, with Node's "<spelling> is not a function" for a member
+ *    that is not callable;
  *  - console.builtin(swapped, call): the builtin call unless swapped;
- *  - console.stop(text): a run-time fence with the front end's text. */
+ *  - console.stop(text): a run-time fence with the front end's text;
+ *  - console.voidResult(value, text): that fence unless `value` (a
+ *    member's result, read where its type is void) is undefined. */
 import type { DynBuilder } from "./dyn.js";
-import { DYN_REF, ENTRY_VALUE } from "./dyn.js";
+import { DK, DYN_KIND, DYN_REF, ENTRY_VALUE } from "./dyn.js";
 import { Code } from "./code.js";
-import { A_C, HAS_CONF, HAS_ENUM, HAS_GET, HAS_SET, HAS_VALUE, HAS_WRITABLE, A_W } from "./objmodel.js";
+import { A_C, A_E, A_W, F_HID, F_NC, HAS_CONF, HAS_ENUM, HAS_GET, HAS_SET, HAS_VALUE, HAS_WRITABLE } from "./objmodel.js";
 import type { IrExpr } from "../../ir/nodes.js";
 import type { SrcLoc } from "../../ir/nodes.js";
 import { I32, type ModuleBuilder, type ValType } from "./module.js";
@@ -63,6 +70,7 @@ export interface ConsoleSwapDeps {
 export class ConsoleSwap {
   private getterGl: number | null = null;
   private swappedFn: number | null = null;
+  private defineFnIdx: number | null = null;
 
   constructor(private readonly d: ConsoleSwapDeps) {}
 
@@ -103,14 +111,14 @@ export class ConsoleSwap {
       x.end();
       x.localSet(V);
       // Node's [[Set]] of a writable data property: the value changes,
-      // the attributes (non-enumerable, configurable) stay.
+      // the attributes (enumerable, configurable) stay (defineFn).
       x.globalGet(boxG);
       this.d.pushStrLitInto(x, "console");
       x.localGet(V);
       x.globalGet(dyn.undefinedGlobal());
       x.globalGet(dyn.undefinedGlobal());
-      x.i32Const(HAS_VALUE | HAS_WRITABLE | A_W | HAS_ENUM | HAS_CONF | A_C);
-      x.call(om.defineOn());
+      x.i32Const(HAS_VALUE);
+      x.call(this.defineFn());
       x.drop();
       x.globalGet(dyn.undefinedGlobal());
     });
@@ -124,6 +132,182 @@ export class ConsoleSwap {
     c.i32Const(HAS_GET | HAS_SET | HAS_ENUM | HAS_CONF | A_C);
     c.call(om.defineOn());
     c.drop();
+  }
+
+  /** %w.console.define(target, key, value, get, set, mask) → i32 ok, with
+   * om.defineOn's signature: what Object.defineProperty and
+   * defineProperties call where the box exists (objmodel.ts
+   * defineFromDesc), and the hidden setter. A define of anything but the
+   * box's `console` while it is the hidden accessor goes to defineOn as
+   * given. That one applies over Node's {value: console, writable: true,
+   * enumerable: e, configurable: c} (e and c the accessor's own):
+   *  - get or set: an accessor whose missing half is undefined, not the
+   *    hidden one's; non-configurable, Node's TypeError;
+   *  - value: a data property, writable unless the descriptor says not
+   *    (defineOn's default for an accessor turned data is read-only).
+   *    Non-configurable, Node's checks (configurable: true or a changed
+   *    enumerable throw), then the entry's value is replaced in place: a
+   *    writable data property's value may change;
+   *  - neither: attributes only (defineOn keeps the accessor); writable:
+   *    true changes nothing, and writable: false, which would freeze the
+   *    builtin console, stops by name. */
+  defineFn(): number {
+    if (this.defineFnIdx !== null) return this.defineFnIdx;
+    const dyn = this.d.dyn;
+    const om = dyn.om;
+    const mb = this.d.mb;
+    const kit = dyn.omKit().deps;
+    const dynT = dyn.dynT();
+    const idx = mb.declareFunc(mb.funcType([dyn.dynRef(), kit.strRef(), dyn.dynRef(), dyn.dynRef(), dyn.dynRef(), I32], [I32]), "%w.console.define");
+    this.defineFnIdx = idx;
+    const c = new Code();
+    const [T, K, V, G, S, M, E, CF] = [0, 1, 2, 3, 4, 5, 6, 7];
+    const has = (bit: number): void => {
+      c.localGet(M);
+      c.i32Const(bit);
+      c.i32And();
+      c.i32Const(0);
+      c.i32Ne();
+    };
+    const flag = (bit: number): void => {
+      c.localGet(CF);
+      c.i32Const(bit);
+      c.i32And();
+      c.i32Const(0);
+      c.i32Ne();
+    };
+    const defineOn = (get: () => void, set: () => void, mask: () => void): void => {
+      c.localGet(T);
+      c.localGet(K);
+      c.localGet(V);
+      get();
+      set();
+      mask();
+      c.call(om.defineOn());
+      c.return_();
+    };
+    const redefineFails = (): void => {
+      c.ifVoid();
+      kit.throwTypeError(c, (x) => kit.lit(x, "Cannot redefine property: console"));
+      c.i32Const(0);
+      c.return_();
+      c.end();
+    };
+    // Is it the box's `console`, still the hidden accessor?
+    c.block();
+    c.globalGet(dyn.globalBoxG());
+    c.refIsNull();
+    c.brIf(0);
+    c.localGet(T);
+    c.structGet(dynT, DYN_REF);
+    c.globalGet(dyn.globalBoxG());
+    c.structGet(dynT, DYN_REF);
+    c.refEq();
+    c.i32Eqz();
+    c.brIf(0);
+    c.localGet(K);
+    kit.lit(c, "console");
+    c.call(kit.strEq());
+    c.i32Eqz();
+    c.brIf(0);
+    dyn.objPayload(c, (x) => x.globalGet(dyn.globalBoxG()));
+    c.localGet(K);
+    c.call(om.ownEntry());
+    c.localTee(E);
+    c.refIsNull();
+    c.brIf(0);
+    c.localGet(E);
+    c.structGet(dyn.entryT(), ENTRY_VALUE);
+    dyn.isAccessorCell(c);
+    c.i32Eqz();
+    c.brIf(0);
+    c.localGet(E);
+    c.structGet(dyn.entryT(), ENTRY_VALUE);
+    om.cellGetter(c);
+    c.globalGet(this.getterG());
+    c.refEq();
+    c.i32Eqz();
+    c.brIf(0);
+    c.localGet(E);
+    om.entryFlags(c);
+    c.localSet(CF);
+    // An accessor descriptor: Node turns the data property into one.
+    has(HAS_GET | HAS_SET);
+    c.ifVoid();
+    flag(F_NC);
+    redefineFails();
+    const half = (bit: number, local: number) => (): void => {
+      has(bit);
+      c.ifResult(dyn.dynRef());
+      c.localGet(local);
+      c.else_();
+      c.globalGet(dyn.undefinedGlobal());
+      c.end();
+    };
+    defineOn(half(HAS_GET, G), half(HAS_SET, S), () => {
+      c.localGet(M);
+      c.i32Const(HAS_GET | HAS_SET);
+      c.i32Or();
+    });
+    c.end();
+    // Non-configurable: what Node's data property refuses.
+    flag(F_NC);
+    c.ifVoid();
+    has(HAS_CONF);
+    has(A_C);
+    c.i32And();
+    redefineFails();
+    has(HAS_ENUM);
+    has(A_E);
+    flag(F_HID);
+    c.i32Eqz();
+    c.i32Ne();
+    c.i32And();
+    redefineFails();
+    c.end();
+    // Attributes only.
+    has(HAS_VALUE);
+    c.i32Eqz();
+    c.ifVoid();
+    has(HAS_WRITABLE);
+    has(A_W);
+    c.i32Eqz();
+    c.i32And();
+    c.ifVoid();
+    this.d.emitFenceFatal(c, (x) => this.d.pushStrLitInto(x, "Object.defineProperty making the builtin console read-only (writable: false with no value) is not supported yet (SEMANTICS.md S155)"));
+    c.end();
+    defineOn(() => c.localGet(G), () => c.localGet(S), () => {
+      c.localGet(M);
+      c.i32Const(~(HAS_WRITABLE | A_W));
+      c.i32And();
+    });
+    c.end();
+    // A value: writable unless the descriptor says otherwise.
+    has(HAS_WRITABLE);
+    c.i32Eqz();
+    c.ifVoid();
+    c.localGet(M);
+    c.i32Const(HAS_WRITABLE | A_W);
+    c.i32Or();
+    c.localSet(M);
+    c.end();
+    flag(F_NC);
+    c.i32Eqz();
+    c.ifVoid();
+    defineOn(() => c.localGet(G), () => c.localGet(S), () => c.localGet(M));
+    c.end();
+    dyn.objPayload(c, (x) => x.globalGet(dyn.globalBoxG()));
+    c.localGet(K);
+    c.localGet(V);
+    has(A_W);
+    c.i32Eqz();
+    c.call(om.replaceData());
+    c.i32Const(1);
+    c.return_();
+    c.end();
+    defineOn(() => c.localGet(G), () => c.localGet(S), () => c.localGet(M));
+    mb.setBody(idx, [dyn.entryRef(), I32], c.bytes());
+    return idx;
   }
 
   /** %w.console.swapped() → i32 (see the header). */
@@ -223,8 +407,9 @@ export class ConsoleSwap {
         d.walkExpr(args[1]!);
         code.localGet(A);
         d.pushStrLitInto(code, spelling.value);
+        // The member's result is the call's value (dropped by the
+        // statement when the front end does not read it).
         code.call(dyn.callFn());
-        code.drop();
         code.call(dyn.thisPop());
         d.releaseScratch(dyn.arrRef(), A);
         d.emitPendingCheck();
@@ -242,6 +427,18 @@ export class ConsoleSwap {
         const text = args[0];
         if (text === undefined || text.kind !== "strLit") throw new Error("emitter bug: console.stop takes a literal text");
         d.emitFenceFatalLit(text.value);
+        return;
+      }
+      case "console.voidResult": {
+        const text = args[1];
+        if (text === undefined || text.kind !== "strLit") throw new Error("emitter bug: console.voidResult takes a literal text");
+        d.walkExpr(args[0]!);
+        code.structGet(dyn.dynT(), DYN_KIND);
+        code.i32Const(DK.UNDEF);
+        code.i32Ne();
+        code.ifVoid();
+        d.emitFenceFatalLit(text.value);
+        code.end();
         return;
       }
       default:

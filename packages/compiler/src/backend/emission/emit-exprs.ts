@@ -6378,6 +6378,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           case "console.call":
           case "console.builtin":
           case "console.stop":
+          case "console.voidResult":
           case "om.dynClass":
             throw new Error(`emitter bug: ${fn} reached the C backend (a "host" build is the WasmGC tier's)`);
           case "fs.statBig":

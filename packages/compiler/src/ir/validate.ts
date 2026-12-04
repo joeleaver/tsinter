@@ -1006,9 +1006,10 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   // arguments, each a jsval.
   "console.swapped": { argTypes: [], result: BOOL },
   "console.receiver": { argTypes: [], result: JSVAL },
-  "console.call": { argTypes: [JSVAL, JSVAL, STRING], result: VOID },
+  "console.call": { argTypes: [JSVAL, JSVAL, STRING], result: JSVAL },
   "console.builtin": { argTypes: [BOOL, VOID], result: VOID },
   "console.stop": { argTypes: [STRING], result: VOID },
+  "console.voidResult": { argTypes: [JSVAL, STRING], result: VOID },
   "om.dynClass": { argTypes: [JSVAL, STRING], result: JSVAL },
   "dyn.objValues": { argTypes: [DYN], result: DYN },
   "dyn.objEntries": { argTypes: [DYN], result: DYN },

@@ -12834,7 +12834,10 @@ class Assembler {
           }
         : {}),
     });
-    if (this.globalBoxLive) this.dynField.globalBoxLive = true;
+    if (this.globalBoxLive) {
+      this.dynField.globalBoxLive = true;
+      this.dynField.consoleDefine = () => this.consoleSwap.defineFn();
+    }
     // GH #238: the Error-family prototype objects (identity only)
     if (this.objModelLive) this.dynField.errProtoLive = true;
     // the object store's reserved-key check (dyn.storeKeyGuard)

@@ -19,7 +19,10 @@
  *    by name); otherwise the program's console and its member are read,
  *    the arguments evaluated, and the member called with the console as
  *    `this` (console.call; Node's TypeError when it is no function, Node's
- *    ReferenceError when `console` was deleted).
+ *    ReferenceError when `console` was deleted). A call whose value is
+ *    read as `unknown` / `any` answers the member's result; one read where
+ *    its type is `void` stops by name unless that result is `undefined`
+ *    (console.voidResult).
  *  - guardConsoleValue: `console.log` read as a function value stops by
  *    name once the program's console is in place (the value lowered is the
  *    builtin's).
@@ -154,17 +157,57 @@ export function lowerSwappableConsoleCall(
     if (typeof j === "string") unshareable = `${spelling}(...) on a console the program put on globalThis, with argument ${i + 1} that cannot be passed to it (${j})`;
     else jsArgs.push(j);
   });
-  const dispatch: IrStmt =
-    unshareable !== null
-      ? stop(unshareable)
-      : { kind: "exprStmt", expr: lib("console.call", [{ ...head.recv } as IrExpr, { ...head.fn } as IrExpr, { kind: "strLit", value: spelling, type: STRING, loc } as IrExpr, ...jsArgs], VOID, loc), loc };
-  return {
-    kind: "seqExpr",
-    stmts: [...head.stmts, ...bound.stmts, { kind: "if", cond: { ...head.swapped } as IrExpr, then: [dispatch], else_: null, loc }],
-    result: lib("console.builtin", [{ ...head.swapped } as IrExpr, builtin(bound.values)], VOID, loc),
-    type: VOID,
-    loc,
-  } as IrExpr;
+  const call = (): IrExpr =>
+    lib("console.call", [{ ...head.recv } as IrExpr, { ...head.fn } as IrExpr, { kind: "strLit", value: spelling, type: STRING, loc } as IrExpr, ...jsArgs], JSVAL, loc);
+  const builtinCall = lib("console.builtin", [{ ...head.swapped } as IrExpr, builtin(bound.values)], VOID, loc);
+  const use = consoleValueUse(L, expr);
+  if (use === "none") {
+    const dispatch: IrStmt = unshareable !== null ? stop(unshareable) : { kind: "exprStmt", expr: call(), loc };
+    return {
+      kind: "seqExpr",
+      stmts: [...head.stmts, ...bound.stmts, { kind: "if", cond: { ...head.swapped } as IrExpr, then: [dispatch], else_: null, loc }],
+      result: builtinCall,
+      type: VOID,
+      loc,
+    } as IrExpr;
+  }
+  // The call's value is read: Node answers what the program's member
+  // returned (the builtin's is `undefined`).
+  const ret = L.declareHiddenMutableLocal("%console.ret", JSVAL);
+  const retRef = (): IrExpr => ({ kind: "varRef", localId: ret.id, type: JSVAL, loc }) as IrExpr;
+  const then: IrStmt[] = unshareable !== null ? [stop(unshareable)] : [{ kind: "assign", localId: ret.id, value: call(), loc }];
+  if (use === "void" && unshareable === null) {
+    // Read where its type is `void` (an inferred binding, a conditional,
+    // a function that returns void): no dynamic value lives there, so a
+    // member that returned anything but `undefined` stops by name.
+    const text = stopText(L, `the value ${spelling}(...) returns from a console the program put on globalThis, read where its type is 'void' (read it as 'unknown' instead)`, expr);
+    then.push({ kind: "exprStmt", expr: lib("console.voidResult", [retRef(), text], VOID, loc), loc });
+  }
+  const stmts: IrStmt[] = [
+    ...head.stmts,
+    ...bound.stmts,
+    { kind: "varDecl", localId: ret.id, init: { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc } as IrExpr, loc },
+    { kind: "if", cond: { ...head.swapped } as IrExpr, then, else_: null, loc },
+  ];
+  if (use === "void") return { kind: "seqExpr", stmts, result: builtinCall, type: VOID, loc } as IrExpr;
+  return { kind: "seqExpr", stmts: [...stmts, { kind: "exprStmt", expr: builtinCall, loc }], result: retRef(), type: JSVAL, loc } as IrExpr;
+}
+
+/** How the value of the console call `expr` is read: not at all (a
+ * statement of its own, the operand of `void`, the left of a comma, a
+ * `for` head's initializer or update); as a dynamic value (the context
+ * wants `any` or `unknown`); or where its type is `void` (everything
+ * else: the call's own type is void). */
+function consoleValueUse(L: Lowerer, expr: ts.CallExpression): "none" | "dynamic" | "void" {
+  let n: ts.Node = expr;
+  while (ts.isParenthesizedExpression(n.parent)) n = n.parent;
+  const p = n.parent;
+  if (ts.isExpressionStatement(p) || ts.isVoidExpression(p)) return "none";
+  if (ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.CommaToken && p.left === n) return "none";
+  if (ts.isForStatement(p) && (p.initializer === n || p.incrementor === n)) return "none";
+  const ctx = L.checker.getContextualType(n as ts.Expression);
+  if (ctx !== undefined && (ctx.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0) return "dynamic";
+  return "void";
 }
 
 /** `console.log` / `console.error` read as a function value: the builtin's
