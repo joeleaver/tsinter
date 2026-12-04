@@ -3403,7 +3403,7 @@ function validateFunction(
         // ... and box a symbol as DK.SYMBOL (symbol-keyed properties on
         // dynamic values).
         const wasmSymbol = undefSlots && vt.kind === "symbol";
-        if (!wasmPromise && !wasmSymbol && !canConvertToDyn(vt, (id) => records.get(id), (id) => unions.get(id))) {
+        if (!wasmPromise && !wasmSymbol && !canConvertToDyn(vt, (id) => records.get(id), (id) => unions.get(id), undefSlots)) {
           err(`dynFrom of non-dyn-convertible type ${vt.kind}`, e.loc);
         }
         break;
@@ -4938,7 +4938,8 @@ function validateFunction(
           (unions.get(e.type.unionId)?.arms.every((a) => a.kind === "undefinedT" || jsonOk(a)) ??
             false);
         // bytes<u8> targets extract the checked-dynamic tree's bytes kind (a copy).
-        const bytesOk = e.type.kind === "bytes" && e.type.elem === "u8";
+        // (On the WasmGC lanes every typed-array kind, by reference.)
+        const bytesOk = e.type.kind === "bytes" && (e.type.elem === "u8" || undefSlots);
         // The %Error root extracts the checked-dynamic tree's error encoding (the "%error"
         // marker object caughtToDyn builds) as a fresh runtime error.
         const errorOk = e.type.kind === "object" && e.type.className === "%Error";
@@ -4956,7 +4957,7 @@ function validateFunction(
         // Data with `unknown` leaves (canDynCheckTo's records/tuples/arrays
         // holding dyn): the leaves pass through as dynamic values.
         const dynLeafOk = (e.type.kind === "record" || e.type.kind === "array" || e.type.kind === "union") &&
-          canDynCheckTo(e.type, (id) => records.get(id), (id) => unions.get(id));
+          canDynCheckTo(e.type, (id) => records.get(id), (id) => unions.get(id), undefSlots);
         if (!jsonOk(e.type) && !undefArmedOk && !bytesOk && !errorOk && !funcOk && !handleOk && !symbolOk && !dynLeafOk) {
           err(`dynCheck against non-JSON-representable type ${e.type.kind}`, e.loc);
         }

@@ -133,6 +133,7 @@
  * here — see `$dynFn` below), so S016 registers the write. */
 import type { VecInfo } from "./arrays.js";
 import { Code } from "./code.js";
+import { emitTypedKeySet, emitTypedNameReturn } from "./dyn-typed.js";
 import { noteDynType } from "./ic-stats.js";
 import { ERRV_PROBE, FN_PROTO_GENERATOR, FN_PROTO_SRC_TS, FN_PROTO_STUB } from "../../ir/nodes.js";
 import { ObjModel } from "./objmodel.js";
@@ -619,7 +620,13 @@ export interface DynDeps {
    * read, `ctorThunk` the thunk a typed-array `constructor` FUNC carries
    * (it refuses by name), and `refuse` the named uncaught refusal of a
    * reader that cannot be catchable. */
-  typed?: { get: (elem: "u32" | "i32" | "f32") => number; refuse: (c: Code, what: string) => void };
+  typed?: {
+    get: (elem: "u32" | "i32" | "f32") => number;
+    /** typedarrays.ts's `(bytes, f64 index, f64 value) -> ()` element write
+     * (item 10: a dynamic-side index write). */
+    set: (elem: "u32" | "i32" | "f32") => number;
+    refuse: (c: Code, what: string) => void;
+  };
   /** Unit I: present ONLY in a module that reads `constructor` off a value
    * that may be a typed array or a Buffer held in a dynamic value. */
   bytesCtor?: { thunk: () => number };
@@ -1898,8 +1905,10 @@ export class DynBuilder {
    * taught about it hits its unreachable JSVAL arm (a trap, never a
    * silent empty-object answer). The taught readers are keyGet (length,
    * index reads, BYTES_PER_ELEMENT, byteLength, constructor), typeof,
-   * truthiness and strict equality; the readers that would walk or
-   * convert it (keys, JSON, spread, Object.assign, `in`/hasOwn, writes,
+   * truthiness and strict equality, plus (item 10) keySet's index writes
+   * and the checked exits back into a typed slot (dyn-typed.ts); the
+   * readers that would walk or convert it (keys, JSON, spread,
+   * Object.assign, `in`/hasOwn, non-index or non-primitive writes,
    * method calls, String(), inspect, deep equality, iteration) refuse by
    * name. Elem codes: 1 u32, 2 i32, 3 f32. */
   typedT(): number {
@@ -8914,7 +8923,18 @@ export class DynBuilder {
       c.localSet(K);
       this.bigFence(c, K, "assigning a member of");
       this.symFence(c, K, "assigning a member of");
-      this.typedArm(c, 0, K, () => this.typedFence(c, "assigning a member of", () => {})); // Unit I
+      // Item 10: an index write stores into the shared `$bytes` (dyn-typed.ts).
+      this.typedArm(c, 0, K, () => emitTypedKeySet({
+        c, b: this, d: 0, key: 1, v: 2, ix: IDX, elemLocal: K,
+        canonIdx: () => this.canonIdx(),
+        bytesLen: () => this.deps.bytesLen(),
+        toNumber: () => this.deps.jsToNumber(),
+        set: (elem) => this.deps.typed!.set(elem),
+        fence: (what) => {
+          this.typedFence(c, what, () => {});
+          c.return_();
+        },
+      }));
       this.urlWriteFence(c, 0, K, () => {}); // Unit I
       this.tplWriteGuard(c);
       const SETM = 8;
@@ -12125,6 +12145,9 @@ export class DynBuilder {
       });
       this.arm(c, K, [DK.FUNC], () => this.deps.lit(c, "function"));
       this.arm(c, K, [DK.PROMISE], () => this.deps.lit(c, "Promise"));
+      // Item 10: a dynamic typed array is named by its constructor (a
+      // failed exit's "got Uint32Array").
+      this.typedArm(c, 0, K, () => emitTypedNameReturn(c, this, (x, s) => this.deps.lit(x, s)));
       this.arm(c, K, [DK.JSVAL], () => this.deps.lit(c, "an island value"));
       // HANDLE alone is left: C answers the handle's runtime class name
       // ("got IncomingMessage"), a registry lookup with no producer on

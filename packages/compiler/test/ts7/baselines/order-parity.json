@@ -6298,6 +6298,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3013-typed-array-params-shared.ts": {
+   "order": [
+    "<repo>/tests/corpus/3013-typed-array-params-shared.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3014-typed-array-record-result.ts": {
+   "order": [
+    "<repo>/tests/corpus/3014-typed-array-record-result.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3017-typed-array-dyn-call-arg.ts": {
+   "order": [
+    "<repo>/tests/corpus/3017-typed-array-dyn-call-arg.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/302-for.ts": {
    "order": [
     "<repo>/tests/corpus/302-for.ts"
