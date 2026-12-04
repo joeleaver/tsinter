@@ -1061,6 +1061,7 @@ const CLAIM_FLOOR: string[] = [
   "3005-default-export-interface-crash/main.ts",
   "3006-export-star-as-erased/main.ts",
   "3007-default-export-renamed-chain/main.ts",
+  "3008-default-export-ambient-cycle-tdz/main.ts",
   "300-if-else.ts",
   "301-while.ts",
   "302-for.ts",

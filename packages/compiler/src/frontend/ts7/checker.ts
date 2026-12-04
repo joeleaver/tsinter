@@ -246,6 +246,23 @@ export class CheckerFacade {
     return next === undefined || next === symbol ? null : next;
   }
 
+  /** `symbol`'s alias chain, one rawGetImmediateAliasedSymbol hop at a
+   * time: `symbol` first, then every hop to the chain's end (a symbol that
+   * is no alias). Node links a re-export chain of any length, so the walk
+   * has no hop limit (a limit resolved a longer chain past what it
+   * names). A circular chain (`export { x } from "./b"` in a.ts and
+   * `export { x } from "./a"` in b.ts) ends before its first repeated
+   * symbol. */
+  rawAliasChain(symbol: Ts7Symbol): Ts7Symbol[] {
+    const chain = [symbol];
+    const seen = new Set(chain);
+    for (let s = this.rawGetImmediateAliasedSymbol(symbol); s !== null && !seen.has(s); s = this.rawGetImmediateAliasedSymbol(s)) {
+      seen.add(s);
+      chain.push(s);
+    }
+    return chain;
+  }
+
   /** The symbol that implements `symbol`: the declared-surface redirect's
    * answer for a symbol declared in a mirrored .d.ts that the use reached
    * WITHOUT an alias hop (a member read through a namespace value,

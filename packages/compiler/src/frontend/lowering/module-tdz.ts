@@ -409,14 +409,12 @@ export const FENCE_HELPER = "%tdzfence.";
  * to the name its expression reads (a live `let`, or an ambient `declare
  * const` that ambient-globals.ts then reads off the global object under
  * the USE's spelling); this walk takes the checker's alias hops one at a
- * time and stops at the default instead. Shared by
- * Lowerer.resolveValueSymbol (snapshot storage) and
- * ModuleTdz.bindingOfSymbol (cycle-mode flags). */
+ * time and stops at the default instead, however long the chain
+ * (CheckerFacade.rawAliasChain). Shared by Lowerer.resolveValueSymbol
+ * (snapshot storage) and ModuleTdz.bindingOfSymbol (cycle-mode flags). */
 export function ownedDefaultHop(checker: ts.TypeChecker, alias: ts.Symbol, owns: (s: ts.Symbol) => boolean): ts.Symbol | null {
-  let sym = checker.rawGetImmediateAliasedSymbol(alias);
-  for (let hop = 1; sym !== null && hop < 32; hop++) {
+  for (const sym of checker.rawAliasChain(alias).slice(1)) {
     if (owns(sym) && checker.rawDeclarationsOf(sym).some((d) => ts.isExportAssignment(d) && !d.isExportEquals)) return sym;
-    sym = checker.rawGetImmediateAliasedSymbol(sym);
   }
   return null;
 }

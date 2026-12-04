@@ -3757,6 +3757,7 @@ const TIER_FLOOR: string[] = [
   "3005-default-export-interface-crash/main.ts",
   "3006-export-star-as-erased/main.ts",
   "3007-default-export-renamed-chain/main.ts",
+  "3008-default-export-ambient-cycle-tdz/main.ts",
 ];
 
 interface RunResult {

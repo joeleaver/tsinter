@@ -152,7 +152,7 @@ export function isStrippedDefaultExpression(d: ts.Node): d is ts.ExportAssignmen
  * declaration lies outside stripped program source: what that JavaScript
  * defines is not this model's to judge. */
 export function exportLeavesBinding(checker: ts.TypeChecker, sym: ts.Symbol): boolean | null {
-  for (let s: ts.Symbol | null = sym, hop = 0; s !== null && hop < 32; s = checker.rawGetImmediateAliasedSymbol(s), hop++) {
+  for (const s of checker.rawAliasChain(sym)) {
     if (checker.rawDeclarationsOf(s).some(isStrippedDefaultExpression)) return true;
   }
   const target = sym.flags & ts.SymbolFlags.Alias ? checker.rawGetAliasedSymbol(sym) : sym;

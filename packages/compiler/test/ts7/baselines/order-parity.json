@@ -6274,6 +6274,17 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3008-default-export-ambient-cycle-tdz/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3008-default-export-ambient-cycle-tdz/b.ts",
+    "<repo>/tests/corpus/3008-default-export-ambient-cycle-tdz/a.ts",
+    "<repo>/tests/corpus/3008-default-export-ambient-cycle-tdz/mid.ts",
+    "<repo>/tests/corpus/3008-default-export-ambient-cycle-tdz/d.ts",
+    "<repo>/tests/corpus/3008-default-export-ambient-cycle-tdz/c.ts",
+    "<repo>/tests/corpus/3008-default-export-ambient-cycle-tdz/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/301-while.ts": {
    "order": [
     "<repo>/tests/corpus/301-while.ts"

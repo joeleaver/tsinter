@@ -51,6 +51,11 @@ export interface ConsoleSwapDeps {
   /** The function being emitted's code. */
   code(): Code;
   walkExpr(e: IrExpr): void;
+  /** Open / close an `if` in the function being emitted, counted in its
+   * nesting depth: an exception unwinding from an expression walked
+   * inside (emitUnwind) branches by that depth to the innermost try. */
+  openIf(): void;
+  close(): void;
   emitPendingCheck(): void;
   emitFenceFatal(c: Code, pushMessage: (c: Code) => void): void;
   emitFenceFatalLit(message: string): void;
@@ -416,12 +421,17 @@ export class ConsoleSwap {
         return;
       }
       case "console.builtin":
+        // The builtin call is walked INSIDE the `if`, and what it
+        // evaluates can throw (a module-TDZ check the IR pass put on an
+        // argument's read): the `if` must count in the nesting depth, or
+        // the unwind's branch lands one level short of the enclosing
+        // try's handler and the exception escapes it.
         d.walkExpr(args[0]!);
         code.i32Eqz();
-        code.ifVoid();
+        d.openIf();
         if (d.library) d.emitFenceFatalLit(LIBRARY_CONSOLE_STOP);
         else d.walkExpr(args[1]!);
-        code.end();
+        d.close();
         return;
       case "console.stop": {
         const text = args[0];

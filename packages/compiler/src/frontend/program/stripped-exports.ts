@@ -129,7 +129,7 @@ export function erasedNamespaceReads(checker: ts.TypeChecker, files: readonly ts
     if (sym === undefined || !(sym.flags & ts.SymbolFlags.Alias)) return null;
     const target = checker.rawDeclarationsOf(checker.rawGetAliasedSymbol(sym)).find(ts.isSourceFile);
     if (target === undefined || !isStrippedEsmSource(target)) return null;
-    for (let s: ts.Symbol | null = sym, hop = 0; s !== null && hop < 32; s = checker.rawGetImmediateAliasedSymbol(s), hop++) {
+    for (const s of checker.rawAliasChain(sym)) {
       for (const d of checker.rawDeclarationsOf(s)) {
         const decl = ts.isNamespaceImport(d) ? d.parent.parent : ts.isNamespaceExport(d) ? d.parent : null;
         if (decl === null || !(ts.isImportDeclaration(decl) || ts.isExportDeclaration(decl))) continue;
