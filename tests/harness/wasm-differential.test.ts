@@ -3739,6 +3739,9 @@ const TIER_FLOOR: string[] = [
   "2973-console-replace.ts",
   "2974-console-replace-partial.ts",
   "2975-console-replace-this.js",
+  "3013-typed-array-params-shared.ts",
+  "3014-typed-array-record-result.ts",
+  "3017-typed-array-dyn-call-arg.ts",
 ];
 
 interface RunResult {

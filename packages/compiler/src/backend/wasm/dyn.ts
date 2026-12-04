@@ -1905,8 +1905,10 @@ export class DynBuilder {
    * taught about it hits its unreachable JSVAL arm (a trap, never a
    * silent empty-object answer). The taught readers are keyGet (length,
    * index reads, BYTES_PER_ELEMENT, byteLength, constructor), typeof,
-   * truthiness and strict equality; the readers that would walk or
-   * convert it (keys, JSON, spread, Object.assign, `in`/hasOwn, writes,
+   * truthiness and strict equality, plus (item 10) keySet's index writes
+   * and the checked exits back into a typed slot (dyn-typed.ts); the
+   * readers that would walk or convert it (keys, JSON, spread,
+   * Object.assign, `in`/hasOwn, non-index or non-primitive writes,
    * method calls, String(), inspect, deep equality, iteration) refuse by
    * name. Elem codes: 1 u32, 2 i32, 3 f32. */
   typedT(): number {

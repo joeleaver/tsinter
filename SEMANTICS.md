@@ -631,6 +631,35 @@ bytes arm) and takes the identical stance: wasm ALIASES, matching Node;
 the native island copies (`scr_jsval_from_bytes`). Same split, same
 rationale, no new entry.
 
+**Amendment (census item 10, PR 1): Uint32Array, Int32Array and
+Float32Array alias in BOTH directions on the one-world WasmGC lanes
+(wasm, wasm-native).** Unit I (S043) let the three kinds cross INTO a
+dynamic value by reference, as a JSVAL-tagged `$dynTyped { bytes, elem }`
+over the caller's own `$bytes`. They now also come back OUT by
+reference: a dynamic value read into a typed-array slot — a boxed
+function's parameter (`G.f = (p: Float32Array) => …` called from dynamic
+code), a `T | null` union arm, a record field of a function result read
+back, or an `any` value assigned to a typed binding — checks the tag and
+the element kind and hands back the SAME `$bytes` struct, never a copy.
+So a write on either side is seen on the other, `===` holds after the
+round trip (strict equality compares the payload `$bytes` by `ref.eq`,
+as above), and a `subarray` view stays its own array over the shared
+storage, all as in Node. `Uint8Array | null` takes the same path. The
+IR gates (`canConvertToDyn`/`canDynCheckTo`/`canBoxFuncIntoDyn` in
+`ir/nodes.ts`, their `oneWorld` flag) admit the non-u8 kinds only where
+jsval ≡ dyn; every other lane keeps refusing them at build time.
+Float64Array has no lowering yet and never crosses (a build refusal).
+The backend is `backend/wasm/dyn-typed.ts` (`emitTypedExit`,
+`emitTypedIs`), reached from the emitter's dynCheck/dynMatch bytes arms.
+**Divergence (the S009 family, S122's fence):** a dynamic value of the
+wrong kind at such a slot — a plain Array, or a typed array of another
+element type, at a Float32Array parameter — ends the program with the
+checked boundary's SC1100 fence, `expected Float32Array at $[0], got
+Uint32Array`, where Node runs on with the value it was handed. Never a
+reinterpretation of the bytes.
+**Tested by:** corpus 3013, 3014 and 3017 (both one-world lanes, claimed);
+TC-01..07 in `packages/compiler/test/wasm-typed-crossing.test.ts`.
+
 **Amendment (increment 21 stage A, island crossing): on the wasm tier,
 `jsMarshal` of a BARE `dyn`-typed OPERAND ALIASES rather than
 deep-copying — a SECOND registered exception to this entry's body,
@@ -4433,6 +4462,20 @@ typed array held in a dynamic value is not supported yet"). Readers not audited 
 **Tested by:** I-UNION-01, I-URL-01..04, I-TYPED-01..04, I-CTOR-01 and
 I-CORPUS-766 in `packages/compiler/test/wasm-island-a.test.ts`; R90n,
 R91n and R94 in `wasm-dynsmalls-u5.test.ts`.
+**Amendment (census item 10, PR 1): index writes are answered.** A
+write through the dynamic value at a canonical index (`h[i] = v`, the
+key a number or a canonical numeric string) now stores into the shared
+array with Node's conversion: ToNumber of the value, then fround for
+Float32Array, ToUint32 for Uint32Array, ToInt32 for Int32Array; a
+canonical index past the end is ignored, as in Node. The typed side sees
+the write (S014's item-10 amendment). Still refused by name, where Node
+answers: a write of a non-index key ("assigning a non-index member of a
+typed array held in a dynamic value is not supported yet", where Node
+makes an own property) and a write of a non-primitive value ("assigning
+a non-primitive value into …", where Node would run its `valueOf`).
+A checked-boundary failure now names the kind it got ("got Uint32Array")
+rather than a generic object. **Tested by:** corpus 3017; TC-04 and
+TC-05 in `packages/compiler/test/wasm-typed-crossing.test.ts`.
 
 **Amendment (unit P): `Array.prototype.flat` and `Promise.all` on the
 island.** `flat` leaves the fenced list: it is modeled on island arrays
