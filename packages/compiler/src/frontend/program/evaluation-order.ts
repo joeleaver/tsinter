@@ -112,7 +112,7 @@ export function resolutionCrash(
     if (resolveCrash === null || diags.length > 0) {
       resolveCrash = null;
       for (const cands of refusals.values()) {
-        for (const c of cands) if (c.fallback !== null) diags.push(c.fallback);
+        for (const c of cands) diags.push(c.fallback);
       }
     }
   }
