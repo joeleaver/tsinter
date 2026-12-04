@@ -11709,6 +11709,39 @@ refusal stood; no program that compiled before changes behavior.
   (the binding is still in its temporal dead zone) and a later call
   succeeds, and the module's dead-zone check stands between the call
   and the binding.
+- **(A) An array literal at the head of a `for…of`.** An array literal
+  that is the iterated value of a `for…of` with a `const` binding (not
+  `for await`; a plain name or an array or object destructuring pattern,
+  `for (const [a, b] of [reads, writes])`, which reads the very element
+  as Node does), one of whose elements' copies is refused (an element
+  slot never holds a dynamic value, J4), is built as the array Node
+  builds, and the loop binding takes the dynamic element itself through
+  its own slot (S125's for-of binding): `for (const sec of [reads,
+  writes, [], contacts ?? []])` in a typed function dynamic code calls
+  (Playweft bridge.ts:60, its parameters already the caller's arrays on
+  the arm). The literal is a temporary only the loop reads, so no program
+  can tell its dynamic form from it, and every element is the very value
+  the program put there: a write through the loop binding (`push`, an
+  index store) reaches the caller's array, an identity test answers
+  Node's answer, the loop binding stored into a dynamic object is that
+  array, and `break`, `continue` and `return` leave the loop as in Node.
+  Each element must enter as itself: a dynamic value (typed `any` or
+  `unknown`, a statically compiled package's result, or one rooted at a
+  value on the arm), a literal made only of literals (fresh: nothing else
+  holds it, and it is built as a dynamic array or object too), or a
+  `?:` both of whose branches, a `??` or `||` both of whose operands, or
+  an `&&` whose right operand is such a value (the left operand of `&&`
+  is the value only when it is falsy, which no array or object is).
+  Left typed, each element's copy keeping its refusal by name: a literal
+  with a spread or a hole; a literal holding any other typed value (a
+  typed array binding beside the dynamic ones, also as a branch of a
+  conditional element or as the left operand of a `??` or `||`, which is
+  the element itself when set); a dynamic value inside a literal nested in the
+  head (`[[reads]]`); a literal anywhere but directly at the loop's head
+  (bound to a name and then iterated, spread into another literal: a
+  held literal, J4); and a loop whose binding is a `let` or `var`. The
+  loop binding stored into typed storage (pushed into a `number[][]`)
+  keeps that store's own refusal (J4).
 **Tested by:** `packages/compiler/test/wasm-s125-share.test.ts` (S125-*,
 both lanes); `packages/compiler/test/wasm-s125-frozen.test.ts` (S125-Z-*,
 both lanes); `packages/compiler/test/wasm-s125-fstw-options.test.ts` (S125-O-*,
@@ -11716,7 +11749,8 @@ both lanes); `packages/compiler/test/wasm-s125-reach.test.ts` (S125-J-*,
 both lanes); `packages/compiler/test/wasm-s125-k-reach.test.ts` (S125-K-*,
 both lanes); `packages/compiler/test/wasm-s125-l-reach.test.ts` (S125-L-*,
 both lanes); `packages/compiler/test/wasm-s125-m.test.ts` (S125-M-*, both
-lanes) and corpus 3011-const-arrow-fresh-tuple (amendment (M) (B));
+lanes) and corpus 3011-const-arrow-fresh-tuple (amendment (M) (B)),
+3009-dyn-boxed-array-params and 3010-forof-literal-arm (amendment (M) (A));
 `packages/compiler/test/wasm-any-array-shared.test.ts`
 (H-EXIT-13, a deferred `let` assigned a parameter's dynamic value, which
 refused before (K)); `packages/compiler/test/npm-declared-dynamic.test.ts`

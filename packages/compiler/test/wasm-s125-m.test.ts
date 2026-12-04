@@ -4,8 +4,14 @@
  * `const` binding of an arrow or function expression, which can only ever
  * run that one function (width-fresh-callee.ts). Every binding that could
  * hold another function at the call, and every function that hands out an
- * array something else still holds, keeps the copy's refusal by name. Each
- * row runs against Node on both lanes. */
+ * array something else still holds, keeps the copy's refusal by name.
+ * Part A: an array literal at the head of a `const` for-of, holding the
+ * dynamic arrays a boxed typed function was passed, is built as the island
+ * array Node builds (dyn-arm-forof.ts), under a plain or destructuring
+ * binding; a typed or nested element (also a typed operand of `?:`, `??`
+ * or `||`), a spread, a held literal and a `let` binding keep the
+ * elements' refusal.
+ * Each row runs against Node on both lanes. */
 import { defineRows } from "./u3u4-rows.js";
 
 /** The width copy's refusal (S125 (b)), whose type is written elsewhere. */
@@ -149,4 +155,130 @@ ${enc("mk()")}
 const r = enc(false);
 shared[0] = 9;
 console.log(r, shared);` },
+]);
+
+/** S125 (c)'s refusal of a dynamic value's judged copy into `number[]`. */
+const DYN = /SC1090 a dynamic \('unknown', 'any' or 'object'\) value checked into 'number\[\]': it would be a COPY where JavaScript shares the object.*SEMANTICS\.md S125/;
+
+/** A typed function dynamic code calls (its `number[]` parameters are
+ * dynamic values on the arm), as in Playweft bridge.ts:60; `body` is its
+ * body, `tail` the program after it. The program writes dynamic values. */
+const reg = (body: string, tail = ""): string => `const G = globalThis as any;
+G.reg = (name: string, reads: number[], writes: number[], contacts?: number[]): number => {
+${body}
+};
+const box: any = { ids: [1, 2] };
+box.ids.push(5);
+${tail}`;
+
+defineRows("S125-M (A): a for-of head array literal on the dynamic arm", [
+  { id: "S125-M-A01 the literal of bridge.ts:60 (dynamic params, a fresh [] and a ?? of a param and []) is the island array the loop reads", entry: "main.ts",
+    src: reg(`  const decl: number[] = [0];
+  for (const sec of [reads, writes, [], contacts ?? []]) {
+    decl.push(sec.length);
+    for (const id of sec) decl.push(id);
+  }
+  console.log(name, decl.join(","));
+  return decl.length;`, `console.log(G.reg("a", box.ids, [3]));
+console.log(G.reg("b", [], [4], [7, 8]));`) },
+  { id: "S125-M-A02 writes through the loop binding reach the caller's arrays, and identity is Node's", entry: "main.ts",
+    src: reg(`  let n = 0;
+  for (const sec of [reads, writes, [9]]) {
+    sec.push(n++);
+    sec[0] = sec[0]! * 10;
+    console.log(sec === reads, sec === writes, sec === box.ids, sec.length);
+  }
+  return n;`, `const w: any = [4];
+console.log(G.reg("a", box.ids, w), box.ids, w);`) },
+  { id: "S125-M-A03 break, continue and return out of the loop", entry: "main.ts",
+    src: reg(`  let seen = 0;
+  for (const sec of [reads, writes, contacts ?? []]) {
+    if (sec.length === 0) continue;
+    if (sec[0] === 99) break;
+    for (const id of sec) {
+      if (id < 0) return -seen;
+      seen += id;
+    }
+  }
+  console.log(name, seen);
+  return seen;`, `console.log(G.reg("a", box.ids, [], [3]));
+console.log(G.reg("b", box.ids, [99], [3]));
+console.log(G.reg("c", [], [1, -1], [3]));`) },
+  { id: "S125-M-A04 the loop binding escaping into dynamic storage is the caller's array itself", entry: "main.ts",
+    src: reg(`  G.kept = [];
+  for (const sec of [reads, writes]) G.kept.push(sec);
+  return G.kept.length;`, `const w: any = [4];
+console.log(G.reg("a", box.ids, w));
+G.kept[0].push(6);
+console.log(G.kept[0] === box.ids, G.kept[1] === w, box.ids);`) },
+  { id: "S125-M-A05 the loop binding escaping into a typed number[][] keeps the copy's refusal (J4)", entry: "main.ts", refused: DYN,
+    src: reg(`  const kept: number[][] = [];
+  for (const sec of [reads, writes]) kept.push(sec);
+  kept[0]!.push(6);
+  return kept.length;`, `console.log(G.reg("a", box.ids, [3]), box.ids);`) },
+  { id: "S125-M-A06 a literal mixing a typed array binding with the dynamic ones keeps the copy's refusal", entry: "main.ts", refused: DYN,
+    src: reg(`  const own: number[] = [7];
+  own.push(8);
+  for (const sec of [reads, own]) sec.push(0);
+  console.log(own);
+  return own.length;`, `console.log(G.reg("a", box.ids, [3]), box.ids);`) },
+  { id: "S125-M-A07 a dynamic value in a literal nested in the head keeps the copy's refusal", entry: "main.ts", refused: DYN,
+    src: reg(`  let n = 0;
+  for (const pair of [[reads, writes]]) for (const sec of pair) n += sec.length;
+  return n;`, `console.log(G.reg("a", box.ids, [3]));`) },
+  { id: "S125-M-A08 a head literal with a spread keeps the copy's refusal", entry: "main.ts", refused: DYN,
+    src: reg(`  const more: number[][] = [[1]];
+  more[0]!.push(2);
+  let n = 0;
+  for (const sec of [...more, reads]) n += sec.length;
+  return n;`, `console.log(G.reg("a", box.ids, [3]));`) },
+  { id: "S125-M-A09 a held literal (bound, then iterated) keeps the copy's refusal (J4)", entry: "main.ts", refused: DYN,
+    src: reg(`  const all = [reads, writes];
+  G.all = all;
+  let n = 0;
+  for (const sec of all) n += sec.length;
+  return n;`, `console.log(G.reg("a", box.ids, [3]));`) },
+  { id: "S125-M-A10 a let loop binding keeps the copy's refusal", entry: "main.ts", refused: DYN,
+    src: reg(`  let n = 0;
+  for (let sec of [reads, writes]) { n += sec.length; sec = []; }
+  return n;`, `console.log(G.reg("a", box.ids, [3]));`) },
+  { id: "S125-M-A11 the head literal spread into another literal keeps the copy's refusal", entry: "main.ts", refused: DYN,
+    src: reg(`  let n = 0;
+  for (const sec of [...[reads, writes]]) n += sec.length;
+  return n;`, `console.log(G.reg("a", box.ids, [3]));`) },
+  { id: "S125-M-A12 a typed array binding as a branch of a conditional element keeps the copy's refusal", entry: "main.ts", refused: DYN,
+    src: reg(`  const own: number[] = [7];
+  own.push(8);
+  for (const sec of [reads, name === "a" ? own : writes]) { sec.push(0); console.log(sec === own); }
+  console.log(own);
+  return own.length;`, `console.log(G.reg("a", box.ids, [3]), box.ids);`) },
+  { id: "S125-M-A13 an array-destructuring loop binding reads the caller's arrays", entry: "main.ts",
+    src: reg(`  let n = 0;
+  for (const [first, second] of [reads, writes, contacts ?? []]) {
+    console.log(first, second);
+    n += (first ?? 0) + (second ?? 0);
+  }
+  return n;`, `console.log(G.reg("a", box.ids, [3], [7, 8]));
+console.log(G.reg("b", [], [4]));`) },
+  { id: "S125-M-A14 an object-destructuring loop binding reads the caller's arrays", entry: "main.ts",
+    src: reg(`  let n = 0;
+  for (const { length } of [reads, writes, []]) {
+    console.log(length);
+    n += length;
+  }
+  return n;`, `console.log(G.reg("a", box.ids, [3]));`) },
+  { id: "S125-M-A15 a typed array binding as the left operand of ?? keeps the copy's refusal (when set, it is the element itself)", entry: "main.ts", refused: DYN,
+    src: reg(`  const own: number[] | undefined = name === "a" ? [7] : undefined;
+  for (const sec of [reads, own ?? writes]) { sec.push(0); console.log(sec === own, sec === writes); }
+  console.log(own);
+  return reads.length;`, `const w: any = [4];
+console.log(G.reg("a", box.ids, w), box.ids, w);
+console.log(G.reg("b", box.ids, w), box.ids, w);`) },
+  { id: "S125-M-A16 a typed array binding as the left operand of || keeps the copy's refusal (when set, it is the element itself)", entry: "main.ts", refused: DYN,
+    src: reg(`  const own: number[] | undefined = name === "a" ? [7] : undefined;
+  for (const sec of [reads, own || writes]) { sec.push(0); console.log(sec === own, sec === writes); }
+  console.log(own);
+  return reads.length;`, `const w: any = [4];
+console.log(G.reg("a", box.ids, w), box.ids, w);
+console.log(G.reg("b", box.ids, w), box.ids, w);`) },
 ]);

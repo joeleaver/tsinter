@@ -38,6 +38,7 @@ import type { IrType } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
 import { PoisonError } from "./lowerer.js";
 import { isDynArmSite } from "./dyn-arm.js";
+import { armForOfLiteral } from "./dyn-arm-forof.js";
 import { bodyReadsArguments, isThisParameter } from "./lower-calls.js";
 
 function parentPastParens(n: ts.Node): { up: ts.Node | undefined; child: ts.Node } {
@@ -189,6 +190,8 @@ export function bagPart(L: Lowerer, lit: ts.ObjectLiteralExpression | ts.ArrayLi
   if (ts.isPropertyAssignment(up) && up.initializer === child) holder = up.parent;
   else if (ts.isArrayLiteralExpression(up) && up.elements.includes(child as ts.Expression)) holder = up;
   if (holder === undefined) return false;
-  if (ts.isArrayLiteralExpression(holder)) return bagPart(L, holder);
+  // (M) (A) a for-of head literal on the arm holds its nested literals the
+  // same way (dyn-arm-forof.ts).
+  if (ts.isArrayLiteralExpression(holder)) return armForOfLiteral(L, holder) || bagPart(L, holder);
   return ts.isObjectLiteralExpression(holder) && (armBag(L, holder) || bagPart(L, holder));
 }

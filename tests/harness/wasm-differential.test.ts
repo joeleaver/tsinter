@@ -3758,6 +3758,8 @@ const TIER_FLOOR: string[] = [
   "3006-export-star-as-erased/main.ts",
   "3007-default-export-renamed-chain/main.ts",
   "3008-default-export-ambient-cycle-tdz/main.ts",
+  "3009-dyn-boxed-array-params.ts",
+  "3010-forof-literal-arm.ts",
   "3011-const-arrow-fresh-tuple/main.ts",
   "3013-typed-array-params-shared.ts",
   "3014-typed-array-record-result.ts",
