@@ -40,6 +40,7 @@ import { emitterRooted, lowerEmitterMethodCall } from "./lower-emitter.js";
 import { lowerConsoleInspectArg, lowerFormatCall, lowerRuntimeFormat, type RuntimeFormatArg } from "./lower-inspect.js";
 import { STREAM_API_MEMBERS, lowerStreamMethodCall, lowerStreamModuleCall, lowerStreamStaticCall, streamSidesOf } from "./lower-stream.js";
 import { ambientNsRootOf, ambientUndefReadType, ambientUndefVarRootOf, ambientUndefinedFnSymbolOf, contextualUndefReadType, fenceEarlyAliasUse, fenceEarlyNsMemberRef, nsMemberIdentOf, nsPathPrefix, nsUndefRead } from "./lower-namespaces.js";
+import { lowerAmbientGlobalUse } from "./ambient-globals.js";
 import { declSymbolOf } from "./lower-modules.js";
 import { expandoMemberRead } from "./lower-expando.js";
 import { isDtsMirrorPath, npmStaticPackageOfPath } from "../npm-static.js";
@@ -3108,6 +3109,11 @@ export function lowerCall(L: Lowerer, expr: ts.CallExpression): IrExpr {
 }
 
 function lowerCallInner(L: Lowerer, expr: ts.CallExpression): IrExpr {
+    // A call through an ambient global, off the global object.
+    {
+      const amb = lowerAmbientGlobalUse(L, expr);
+      if (amb !== null) return amb;
+    }
     // `import.meta.resolve(specifier)`: a module's resolution at run time,
     // which a compiled program does not carry (paperclip's `runtime setup`
     // / `import-remote` commands). The arguments evaluate as Node evaluates

@@ -1,0 +1,180 @@
+/* Ambient globals (ambient-globals.ts): the rows Node cannot oracle.
+ *
+ * The differential corpus (2990–2993) pins every use that lowers: reads,
+ * calls, member chains and writes (compound, element, delete included)
+ * through the global object, the
+ * ReferenceError of a name nothing set, caught and uncaught. What lives
+ * here is the out-of-tier side, both ways:
+ *
+ *   - a use whose declared type has no checked crossing from a dynamic
+ *     value (here, an interface a local .d.ts declares, used as a whole
+ *     value) keeps the never-defined lowering: while nothing set the name
+ *     it throws Node's catchable ReferenceError, and once the global
+ *     object defines it the use stops by name (a runtime fence, SC1090,
+ *     SEMANTICS.md S122) instead of throwing what Node would not;
+ *   - a whole value that would be a copy of a heap value the global
+ *     object still holds (a record, S115) does the same;
+ *   - the names the global object inherits from Object.prototype refuse
+ *     at build time.
+ *
+ * The runtime rows run on wasm (this package's host) and wasm-native
+ * (whose runner follows a fence with its trap text, S117 (d)). */
+import { execFile } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { afterAll, describe, expect, test } from "vitest";
+import { compile } from "../src/index.js";
+import { runWasm, runWasmToTrap } from "./wasm-host.js";
+
+const run = promisify(execFile);
+const scratch = mkdtempSync(join(tmpdir(), "tsinter-ambient-"));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+const GLOBALS_DTS = `interface PwApi {
+  count: number;
+}
+declare const pw: PwApi;
+`;
+
+/** Writes a row's files (globals.d.ts beside main.ts) and returns main.ts. */
+function writeRow(id: string, main: string, dts = GLOBALS_DTS): string {
+  const dir = join(scratch, id);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "globals.d.ts"), dts);
+  const file = join(dir, "main.ts");
+  writeFileSync(file, `/// <reference path="./globals.d.ts" />\n${main}`);
+  return file;
+}
+
+type Lane = "wasm" | "wasm-native";
+interface Out {
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+}
+
+async function runOn(lane: Lane, file: string, traps: boolean): Promise<Out> {
+  const dir = join(file, "..", `out-${lane}`);
+  const res = await compile(file, { outPath: join(dir, lane === "wasm" ? "program.wasm" : "program"), outDir: dir, backend: lane });
+  if (!res.ok) throw new Error(`refused on ${lane}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
+  const strip = (s: string): string => s.split(file).join("<ROW>");
+  if (lane === "wasm") {
+    const r = traps ? await runWasmToTrap(res.binaryPath) : await runWasm(res.binaryPath);
+    return { stdout: r.stdout, stderr: strip(r.stderr), exitCode: traps ? 1 : r.exitCode };
+  }
+  try {
+    const p = run(res.binaryPath, [], { encoding: "utf8" });
+    p.child.stdin?.end();
+    const r = await p;
+    return { stdout: r.stdout, stderr: strip(r.stderr), exitCode: 0 };
+  } catch (e) {
+    const err = e as { stdout: string; stderr: string; code: number };
+    return { stdout: err.stdout, stderr: strip(err.stderr), exitCode: err.code };
+  }
+}
+
+const FENCE = (line: number): string =>
+  "tsinter: unsupported: using the ambient global 'pw' here once the global object defines it " +
+  `(its declared type has no checked crossing from a dynamic value at this use) is not supported yet [SC1090 at <ROW>:${line}]\n`;
+
+interface RunRow {
+  id: string;
+  src: string;
+  expect: Out;
+}
+
+// main.ts line numbers count the `/// <reference>` line writeRow adds.
+const RUN_ROWS: RunRow[] = [
+  {
+    // Defined: the whole-value use stops by name.
+    id: "defined-fence",
+    src: `(globalThis as unknown as Record<string, unknown>).pw = { count: 1 };
+console.log("before", pw.count);
+try {
+  const p: PwApi = pw;
+  console.log("after", p.count);
+} catch (e) {
+  console.log("caught", (e as Error).message);
+}
+`,
+    expect: { stdout: "before 1\n", stderr: FENCE(5), exitCode: 1 },
+  },
+  {
+    // Never defined: the same use throws Node's ReferenceError, which the
+    // program catches (Node prints exactly this).
+    id: "undefined-throws",
+    src: `try {
+  const p: PwApi = pw;
+  console.log("after", p.count);
+} catch (e) {
+  console.log("caught", (e as Error).name, (e as Error).message);
+}
+console.log("end", typeof pw);
+`,
+    expect: { stdout: "caught ReferenceError pw is not defined\nend undefined\n", stderr: "", exitCode: 0 },
+  },
+  {
+    // A record-typed whole value would be a copy of the object the global
+    // object still holds (S115): defined, it stops by name; its members
+    // (a primitive leaf) still read live.
+    id: "record-defined-fence",
+    src: `declare const cfg: { x: number };
+(globalThis as unknown as Record<string, unknown>).cfg = { x: 4 };
+console.log("member", cfg.x);
+const c = cfg;
+console.log("after", c.x);
+`,
+    expect: { stdout: "member 4\n", stderr: FENCE(5).replace("'pw'", "'cfg'"), exitCode: 1 },
+  },
+  {
+    // Not a corpus row because the corpus runs as ES modules: here, with no
+    // package.json "type", the file is a sloppy CommonJS script (Node
+    // prints exactly this), and a plain assignment to a name nothing set
+    // creates the global.
+    id: "sloppy-assignment-creates",
+    src: `declare let fresh: number;
+console.log(typeof fresh);
+fresh = 3;
+console.log(fresh, (globalThis as unknown as Record<string, unknown>).fresh);
+`,
+    expect: { stdout: "undefined\n3 3\n", stderr: "", exitCode: 0 },
+  },
+];
+
+for (const lane of ["wasm", "wasm-native"] as const) {
+  describe(`ambient globals: a use with no checked crossing (${lane})`, () => {
+    test.for(RUN_ROWS.map((r) => [r.id, r] as const))("%s", async ([id, row]) => {
+      const file = writeRow(`${id}-${lane}`, row.src);
+      const want = lane === "wasm-native" && row.expect.exitCode === 1 ? { ...row.expect, stderr: row.expect.stderr + "RuntimeError: unreachable\n" } : row.expect;
+      expect(await runOn(lane, file, row.expect.exitCode === 1)).toEqual(want);
+    }, 600_000);
+  });
+}
+
+interface RefuseRow {
+  id: string;
+  src: string;
+  dts?: string;
+  /** the refusal's message, up to " is not supported yet" */
+  message: string;
+}
+
+const PROTO = (name: string): string =>
+  `the ambient global '${name}' (the global object inherits Object.prototype's '${name}', whose lookup is not modeled)`;
+
+const REFUSE_ROWS: RefuseRow[] = [
+  { id: "object-prototype-call", src: "console.log(valueOf());\n", dts: "declare function valueOf(): number;\n", message: PROTO("valueOf") },
+  { id: "object-prototype-read", src: "console.log(toString);\n", dts: "declare const toString: string;\n", message: PROTO("toString") },
+];
+
+describe("ambient globals: build-time refusals (wasm)", () => {
+  test.for(REFUSE_ROWS.map((r) => [r.id, r] as const))("%s", async ([id, row]) => {
+    const file = writeRow(`refuse-${id}`, row.src, row.dts);
+    const dir = join(file, "..", "out");
+    const res = await compile(file, { outPath: join(dir, "program.wasm"), outDir: dir, backend: "wasm" });
+    expect(res.ok).toBe(false);
+    expect(res.diagnostics.map((d) => `${d.code} ${d.message}`)).toEqual([`SC1090 ${row.message} is not supported yet`]);
+  }, 120_000);
+});

@@ -6117,6 +6117,31 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/2990-ambient-global-reads.ts": {
+   "order": [
+    "<repo>/tests/corpus/2990-ambient-global-reads.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2991-ambient-global-strict.ts": {
+   "order": [
+    "<repo>/tests/corpus/2991-ambient-global-strict.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2992-ambient-global-uncaught.ts": {
+   "order": [
+    "<repo>/tests/corpus/2992-ambient-global-uncaught.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2993-ambient-globals-dts/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/2993-ambient-globals-dts/setup.ts",
+    "<repo>/tests/corpus/2993-ambient-globals-dts/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/300-if-else.ts": {
    "order": [
     "<repo>/tests/corpus/300-if-else.ts"

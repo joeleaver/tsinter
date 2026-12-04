@@ -42,6 +42,7 @@ import { boundIdentifiersOf } from "./lowerer.js";
 import type { FileParts } from "./lower-modules.js";
 import { locOf, resolveImport } from "../program.js";
 import { F64, IrExpr, IrStmt, IrType, STRING } from "../../ir/nodes.js";
+import { ambientGlobalDeclSite, ambientGlobalReadable, guardAmbientThrow } from "./ambient-globals.js";
 
 /** True when this module declaration produces NO runtime construct at all:
  * ambient (`declare namespace/module`, `declare global`, string-named
@@ -388,12 +389,17 @@ export function ambientUndefVarRootOf(L: Lowerer, e: ts.Expression): ts.Identifi
     if (!sym) return null;
     if (L.trapBindings.has(sym)) return root;
     if (L.isStdlibSymbol(sym)) return null;
+    // An ambient global the global object serves (ambient-globals.ts):
+    // the read can succeed, so the chain lowers as an ordinary use.
+    if (ambientGlobalReadable(L, e)) return null;
     if (ambientUndefinedFnSymbolOf(L, root) !== null) return root;
     const decls = L.checker.declarationsOf(sym);
     if (decls.length === 0) return null;
     for (const d of decls) {
       if (!ts.isVariableDeclaration(d) || d.initializer !== undefined) return null;
-      if (d.getSourceFile().isDeclarationFile) return null; // lib/@types keep their own fences
+      // lib/@types/npm declarations keep their own fences; a program's own
+      // .d.ts declares globals like any program file (ambient-globals.ts)
+      if (d.getSourceFile().isDeclarationFile && !ambientGlobalDeclSite(L, d)) return null;
       if (!(ts.getCombinedModifierFlags(d) & ts.ModifierFlags.Ambient)) return null;
     }
     return root;
@@ -550,7 +556,8 @@ export function ambientUndefReadType(L: Lowerer, node: ts.Node): IrType | null {
  * at the use site — the `declare const` / ambient-namespace undefRead
  * stance. Null for stdlib/@types surfaces (their own chokepoints stand),
  * for overload signatures (an implementation exists), and for anything
- * declared in a .d.ts. */
+ * declared in an npm package's .d.ts (a program's own .d.ts declares
+ * globals like any program file — ambient-globals.ts). */
 export function ambientUndefinedFnSymbolOf(L: Lowerer, ident: ts.Identifier): ts.Symbol | null {
   const sym = L.resolveValueSymbol(ident);
   if (!sym || !(sym.flags & ts.SymbolFlags.Function)) return null;
@@ -564,7 +571,7 @@ export function ambientUndefinedFnSymbolOf(L: Lowerer, ident: ts.Identifier): ts
     } else if (!ts.isModuleDeclaration(d) && !ts.isClassDeclaration(d)) {
       return null;
     }
-    if (d.getSourceFile().isDeclarationFile) return null;
+    if (d.getSourceFile().isDeclarationFile && !ambientGlobalDeclSite(L, d)) return null;
     if (!(ts.getCombinedModifierFlags(d) & ts.ModifierFlags.Ambient)) return null;
   }
   return sawFn ? sym : null;
@@ -575,13 +582,15 @@ export function ambientUndefinedFnSymbolOf(L: Lowerer, ident: ts.Identifier): ts
  * site (it always throws; the typed dummy is abandoned by the unwind). */
 export function nsUndefRead(L: Lowerer, rootName: string, node: ts.Node, type: IrType): IrExpr {
   const loc = locOf(node);
-  return {
+  const read: IrExpr = {
     kind: "libCall",
     fn: "global.undefRead",
     args: [{ kind: "strLit", value: rootName, type: STRING, loc }],
     type,
     loc,
   };
+  // the global object may define the name at run time: stop by name there
+  return guardAmbientThrow(L, rootName, node, read);
 }
 
 /** True when `node` executes during module INIT (top-level statement

@@ -27,6 +27,7 @@ import { emitOverrideShapeReason, emitSpecSuperForward, emitterRooted, lowerEmit
 import { declSymbolOf } from "./lower-modules.js";
 import { uniqueSymbolKeyOf } from "./lower-exprs.js";
 import { lowerHttpAgentNew, lowerHttpServerNew } from "./lower-server.js";
+import { ambientGlobalRootOf } from "./ambient-globals.js";
 import { ambientNsRootOf, ambientUndefReadType, ambientUndefVarRootOf, ambientUndefinedFnSymbolOf, fenceEarlyAliasUse, fenceEarlyNsMemberRef, nsMemberIdentOf, nsUndefRead } from "./lower-namespaces.js";
 import { mixinResultBindingClassOf, type MixinInstanceInfo } from "./lower-mixins.js";
 import { legacyDecoratorsFor } from "../package-options.js";
@@ -652,7 +653,9 @@ export const EMITTER_API_MEMBERS: ReadonlySet<string> = new Set([
     let callee: ts.Expression = target;
     while (ts.isParenthesizedExpression(callee)) callee = callee.expression;
     if (ts.isIdentifier(callee) && ambientUndefinedFnSymbolOf(L, callee) !== null) return callee.text;
-    return null;
+    // An ambient global the global object may define: the decoration's
+    // throw is guarded (it stops by name when the name is defined).
+    return ambientGlobalRootOf(L, target)?.text ?? null;
   }
 
 /** The guaranteed decoration THROW of a decorated class, or null. Walks

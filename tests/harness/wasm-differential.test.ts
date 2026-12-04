@@ -3736,6 +3736,10 @@ const TIER_FLOOR: string[] = [
   "2970-iterable-class-values.ts",
   "2971-forof-destructuring-heads.ts",
   "2972-iterable-class-iterator-objects.ts",
+  "2990-ambient-global-reads.ts",
+  "2991-ambient-global-strict.ts",
+  "2992-ambient-global-uncaught.ts",
+  "2993-ambient-globals-dts/main.ts",
 ];
 
 interface RunResult {
