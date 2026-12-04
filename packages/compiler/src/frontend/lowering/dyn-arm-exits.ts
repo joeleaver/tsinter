@@ -17,6 +17,8 @@
  *   - an argument of a direct call, its own key (the callee's per-call-site
  *     instance binds the parameter on the arm: width-instances.ts);
  *   - a plain function's `return` or expression body, `ret:<function>`;
+ *     (M) (C) also a JavaScript object literal's method's `return`
+ *     (dyn-arm-method.ts);
  *   - a `const` for-of loop binding, `forof:<name>`;
  *   - (K) a `let` declared without its value, assigned only by plain `=`
  *     statements, `let:<name>` (dyn-arm.ts deferredLetBinding);
@@ -48,6 +50,7 @@ import { armableBinding, constPatternBinding, deferredLetBinding, dynArmKey, for
 import { armRooted } from "./dyn-arm-rooted.js";
 import { bagLiteralOf } from "./dyn-arm-bag.js";
 import { forOfLiteralOf } from "./dyn-arm-forof.js";
+import { armableLiteralMethod } from "./dyn-arm-method.js";
 import { asyncArmBlocker, asyncDecl, asyncResultArmable } from "./dyn-arm-async.js";
 import { noteArmFailure } from "./arm-failures.js";
 
@@ -150,8 +153,9 @@ function armChainTop(L: Lowerer, n: ts.Node): ts.Node {
 }
 
 /** The plain function (a declaration or function literal; not generic or
- * a generator, and async only as dyn-arm-async.ts admits) whose result `n` is: the value of one of its
- * `return`s, or an arrow's expression body. */
+ * a generator, and async only as dyn-arm-async.ts admits; (M) (C) or a
+ * JavaScript object literal's method, dyn-arm-method.ts) whose result `n`
+ * is: the value of one of its `return`s, or an arrow's expression body. */
 function plainResultOf(L: Lowerer, n: ts.Node, up: ts.Node | undefined): ts.FunctionLikeDeclaration | null {
   let fn: ts.Node | undefined;
   if (up !== undefined && ts.isReturnStatement(up)) {
@@ -161,7 +165,10 @@ function plainResultOf(L: Lowerer, n: ts.Node, up: ts.Node | undefined): ts.Func
   } else if (up !== undefined && ts.isArrowFunction(up) && up.body === n) {
     fn = up;
   }
-  if (fn === undefined || !(ts.isFunctionDeclaration(fn) || ts.isFunctionExpression(fn) || ts.isArrowFunction(fn))) return null;
+  if (fn === undefined) return null;
+  // (M) (C) a JavaScript object literal's method (dyn-arm-method.ts).
+  if (armableLiteralMethod(fn)) return fn;
+  if (!(ts.isFunctionDeclaration(fn) || ts.isFunctionExpression(fn) || ts.isArrowFunction(fn))) return null;
   if (fn.typeParameters !== undefined || fn.asteriskToken !== undefined) return null;
   // (L) an async function declaration whose every call is awaited in place
   // (dyn-arm-async.ts); other async functions keep their typed promise.

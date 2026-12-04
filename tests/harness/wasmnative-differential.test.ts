@@ -1065,6 +1065,7 @@ const CLAIM_FLOOR: string[] = [
   "3009-dyn-boxed-array-params.ts",
   "3010-forof-literal-arm.ts",
   "3011-const-arrow-fresh-tuple/main.ts",
+  "3012-js-frozen-method-result.js",
   "300-if-else.ts",
   "301-while.ts",
   "302-for.ts",

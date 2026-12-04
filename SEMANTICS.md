@@ -11639,7 +11639,8 @@ refusal.
 **Amendment (M) — copies census item 8 showed no program can observe
 (2026-12-04, census item 8; Joe's decisions of that day: J4 kept, three
 parts landing separately).** Each part only shares or copies where a
-refusal stood; no program that compiled before changes behavior.
+refusal stood; no program that compiled before changes behavior, except
+the miscompile (C) names and corrects.
 - **(B) A fresh result through a `const` function binding.** GH #118's
   fresh-result rule in (b) (a copy of the result of a direct call of a
   function whose every `return` answers a value nothing else holds once
@@ -11698,6 +11699,43 @@ refusal stood; no program that compiled before changes behavior.
   held literal, J4); and a loop whose binding is a `let` or `var`. The
   loop binding stored into typed storage (pushed into a `number[][]`)
   keeps that store's own refusal (J4).
+- **(C) A JavaScript object literal's method whose result is dynamic.**
+  A method of an object literal in a JavaScript source (not a getter or
+  setter, not async, not a generator, not generic) one of whose `return`
+  copies is refused is a result slot like a plain function's (A1's
+  `ret:`): the next pass returns the dynamic value itself, and every
+  call of the method (`o.m(…)`, `o["m"](…)`) answers it. Playweft
+  stdlib.js:796 answers `Object.freeze({ t, distance, point: [..],
+  offset })` from a curve object's `closest` method; the freeze of the
+  fresh literal is built on the dynamic path, so the caller receives the
+  frozen object Node hands it, matching the frozen-sentinels amendment:
+  `Object.isFrozen(r)` is true, the freeze is shallow (a write to
+  `r.point[0]` lands), and a strict-mode write to `r.t` or a new key
+  throws Node's TypeError, which the program can catch. Each call answers
+  a new object, as in Node. Treating `Object.freeze(fresh)` as a fresh
+  value whose typed copy nothing can observe was rejected: the copy would
+  not be frozen, so `isFrozen` would answer false and a strict-mode write
+  would succeed where Node throws. Also, a JavaScript literal's method
+  that lowers returning the dynamic value already (an unannotated method
+  returning a JavaScript object, a function or a widened array:
+  `get() { return shared; }`) now has that result in the literal's
+  method type as well. Before, the literal held the method behind a
+  checking adapter that copied the object at every call, so two calls
+  returning a shared object, frozen or not, answered two different
+  objects (`o.get() === o.get()` was false, a write through one result
+  missed the object). That was a miscompile; Node's answer is now the
+  answer. A TypeScript literal's method keeps its typed result (its
+  `Object.freeze` of a fresh literal stays typed), and so does a
+  JavaScript method answering a plain fresh literal. The result stored
+  where a value must be copied keeps that copy's refusal by name:
+  pushed into an array the program writes through, stored as a typed
+  `Map`'s value, or held in a typed literal's field and written through
+  it (J4). An async method keeps its refusal. A call through a receiver
+  that is one of two literals whose same-named methods answer
+  differently (one on the arm, one typed) stops by name where it runs
+  (S122). Unchanged and not licensed here: `Object.isFrozen` of a
+  typed value (a fence by name, SC2020), and a write to a typed
+  `Object.freeze` result through a cast in TypeScript (board #161).
 **Tested by:** `packages/compiler/test/wasm-s125-share.test.ts` (S125-*,
 both lanes); `packages/compiler/test/wasm-s125-frozen.test.ts` (S125-Z-*,
 both lanes); `packages/compiler/test/wasm-s125-fstw-options.test.ts` (S125-O-*,
@@ -11706,7 +11744,8 @@ both lanes); `packages/compiler/test/wasm-s125-k-reach.test.ts` (S125-K-*,
 both lanes); `packages/compiler/test/wasm-s125-l-reach.test.ts` (S125-L-*,
 both lanes); `packages/compiler/test/wasm-s125-m.test.ts` (S125-M-*, both
 lanes) and corpus 3011-const-arrow-fresh-tuple (amendment (M) (B)),
-3009-dyn-boxed-array-params and 3010-forof-literal-arm (amendment (M) (A));
+3009-dyn-boxed-array-params and 3010-forof-literal-arm (amendment (M) (A)),
+3012-js-frozen-method-result (amendment (M) (C));
 `packages/compiler/test/wasm-any-array-shared.test.ts`
 (H-EXIT-13, a deferred `let` assigned a parameter's dynamic value, which
 refused before (K)); `packages/compiler/test/npm-declared-dynamic.test.ts`

@@ -11,6 +11,13 @@
  * binding; a typed or nested element (also a typed operand of `?:`, `??`
  * or `||`), a spread, a held literal and a `let` binding keep the
  * elements' refusal.
+ * Part C: a JavaScript object literal's method answering a dynamic value
+ * (Playweft stdlib.js:796's `Object.freeze` of a fresh literal) answers
+ * that value itself, frozen as in Node (dyn-arm-method.ts); the result
+ * stored in an array, a typed Map's value or a literal's field the program
+ * writes through, and an async method, keep the copy's refusal; a
+ * receiver that is either of two literals whose methods differ stops by
+ * name where the call runs.
  * Each row runs against Node on both lanes. */
 import { defineRows } from "./u3u4-rows.js";
 
@@ -281,4 +288,144 @@ console.log(G.reg("b", box.ids, w), box.ids, w);`) },
   return reads.length;`, `const w: any = [4];
 console.log(G.reg("a", box.ids, w), box.ids, w);
 console.log(G.reg("b", box.ids, w), box.ids, w);`) },
+]);
+
+/** The record copy's refusal (S125 (c)) of a frozen result
+ * `{ t, distance, point, offset }`. */
+const HIT = /SC1090 a dynamic \('unknown', 'any' or 'object'\) value checked into '\{ distance: number; offset: number; point: number\[\]; t: number \}': it would be a COPY where JavaScript shares the object.*SEMANTICS\.md S125/;
+
+/** Playweft stdlib.js:796: an object literal's method answering
+ * `Object.freeze` of a fresh literal built from a host tuple. `method` is
+ * the method's source (named `closest`), `extra` goes before the literal. */
+const curve = (method: string, tail: string, extra = ""): string => `"use strict";
+/** @returns {[number, number, number, number, number, number] | undefined} */
+function closestRaw(x) { return x > 0 ? [x, x * 2, x + 1, x + 2, x + 3, x / 4] : undefined; }
+${extra}const curve = {
+  ${method}
+};
+${tail}`;
+const FROZEN = `closest(point) {
+    const c = closestRaw(point[0]);
+    if (!c) throw new Error("no curve");
+    return Object.freeze({ t: c[0], distance: c[1], point: [c[2], c[3], c[4]], offset: c[5] });
+  },`;
+
+defineRows("S125-M (C): a JavaScript literal method's dynamic result", [
+  { id: "S125-M-C01 the frozen result is the object itself: frozen, a shallow freeze, a strict write throws (stdlib.js:796)", entry: "main.js",
+    src: curve(FROZEN, `const r = curve.closest([1, 0, 0]);
+console.log(r.t, r.distance, r.point, r.offset, Object.isFrozen(r), Object.isFrozen(r.point));
+r.point[0] = 42;
+try { r.t = 5; } catch (e) { console.log(e instanceof TypeError, e.message); }
+try { r.more = 1; } catch (e) { console.log(e instanceof TypeError, e.message); }
+console.log(r.t, r.point, "more" in r);
+const scratch = [1];
+scratch.push(r.t);
+console.log(scratch);`) },
+  { id: "S125-M-C02 a fresh result per call; a shared frozen object is the same object every call", entry: "main.js",
+    src: curve(`${FROZEN}
+  origin() { return ORIGIN; },`, `const a = curve.closest([2, 0, 0]);
+const b = curve.closest([2, 0, 0]);
+console.log(a === b, a.point === b.point, JSON.stringify(a));
+const o1 = curve.origin();
+const o2 = curve.origin();
+o1.point[1] = 9;
+console.log(o1 === o2, o1 === ORIGIN, Object.isFrozen(o2), ORIGIN.point);
+try { o2.offset = 1; } catch (e) { console.log(e.constructor.name, ORIGIN.offset); }`, `const ORIGIN = Object.freeze({ t: 0, distance: 0, point: [0, 0, 0], offset: 0 });
+`) },
+  { id: "S125-M-C03 a typed fresh return beside the frozen one, and a typed parameter writing through the result", entry: "main.js",
+    src: curve(`closest(point) {
+    const c = closestRaw(point[0]);
+    if (!c) return { t: -1, distance: 0, point: [0, 0, 0], offset: 0 };
+    return Object.freeze({ t: c[0], distance: c[1], point: [c[2], c[3], c[4]], offset: c[5] });
+  },`, `/** @param {{ t: number, distance: number, point: number[], offset: number }} hit */
+function nudge(hit) { hit.point[0] = hit.point[0] + 1; return hit.point[0]; }
+const a = curve.closest([1, 0, 0]);
+const b = curve.closest([-1, 0, 0]);
+b.t = 7;
+console.log(Object.isFrozen(a), Object.isFrozen(b), b.t, b.distance);
+console.log(nudge(a), a.point, nudge(b), b.point);`) },
+  { id: "S125-M-C04 a method answering a plain fresh literal keeps its typed result", entry: "main.js",
+    src: curve(`closest(point) {
+    const c = closestRaw(point[0]);
+    if (!c) throw new Error("no curve");
+    return { t: c[0], distance: c[1], point: [c[2], c[3], c[4]], offset: c[5] };
+  },`, `const r = curve.closest([1, 0, 0]);
+r.t = 8;
+r.point.push(1);
+console.log(r.t, r.point);`) },
+  { id: "S125-M-C05 the TypeScript form keeps its typed result", entry: "main.ts",
+    src: `type Raw = [number, number, number, number, number, number];
+function closestRaw(x: number): Raw | undefined { return x > 0 ? [x, 1, 2, 3, 4, 5] : undefined; }
+const curve = {
+  closest(point: number[]) {
+    const c = closestRaw(point[0] ?? 0);
+    if (!c) throw new Error("no curve");
+    return Object.freeze({ t: c[0], distance: c[1], point: [c[2], c[3], c[4]], offset: c[5] });
+  },
+};
+const r = curve.closest([1, 0, 0]);
+r.point[0] = 42;
+console.log(r.t, r.distance, r.point, r.offset);` },
+  { id: "S125-M-C06 the frozen result pushed into an array the program writes through keeps the copy's refusal (J4)", entry: "main.js", refused: HIT,
+    src: curve(FROZEN, `const hits = [curve.closest([1, 0, 0])];
+hits.push(curve.closest([2, 0, 0]));
+hits[0].point[0] = 7;
+console.log(hits.length, hits[0].point);`) },
+  { id: "S125-M-C07 the frozen result stored as a typed Map's value keeps the copy's refusal (J4)", entry: "main.js", refused: HIT,
+    src: curve(FROZEN, `/** @type {Map<string, { t: number, distance: number, point: number[], offset: number }>} */
+const seen = new Map();
+const r = curve.closest([1, 0, 0]);
+seen.set("a", r);
+seen.get("a").point[0] = 9;
+console.log(r.point, seen.get("a") === r);`) },
+  { id: "S125-M-C08 the frozen result held in an object literal's field and written through it refuses by name (J4)", entry: "main.js",
+    refused: /SC1090 a '\{ distance: number; offset: number; point: number\[\]; t: number \}' value converted to a dynamic \('unknown', 'any' or 'object'\) value: it would be a COPY where JavaScript shares the object.*SEMANTICS\.md S125/,
+    src: curve(FROZEN, `const r = curve.closest([1, 0, 0]);
+const holder = { hit: r };
+holder.hit.point[0] = 7;
+console.log(r.point);`) },
+  { id: "S125-M-C09 an async method keeps the copy's refusal", entry: "main.js", refused: HIT,
+    src: curve(`async closest(point) {
+    const c = closestRaw(point[0]);
+    if (!c) throw new Error("no curve");
+    return Object.freeze({ t: c[0], distance: c[1], point: [c[2], c[3], c[4]], offset: c[5] });
+  },`, `curve.closest([1, 0, 0]).then((r) => {
+  r.point[0] = 3;
+  console.log(r.t, r.point, Object.isFrozen(r));
+});`) },
+  { id: "S125-M-C10 a call through either of two literals whose methods differ stops by name where it runs", entry: "main.js",
+    fence: { text: /method calls like 'pick\.closest'/, stdout: "" },
+    src: curve(FROZEN, `const plain = {
+  closest(point) { return { t: point[0], distance: 0, point: [1, 2, 3], offset: 0 }; },
+};
+const pick = process.argv.length > 99 ? plain : curve;
+const r = pick.closest([1, 0, 0]);
+r.point[0] = 5;
+console.log(r.t, r.point);`) },
+  { id: "S125-M-C11 a literal whose method reads this is the dynamic object: its result, held in a field and written through it, is shared", entry: "main.js",
+    src: curve(`scale: 10,
+  closest(point) {
+    const c = closestRaw(point[0]);
+    if (!c) throw new Error("no curve");
+    return Object.freeze({ t: c[0], distance: c[1] * this.scale, point: [c[2], c[3], c[4]], offset: c[5] });
+  },`, `const r = curve.closest([1, 0, 0]);
+const holder = { hit: r };
+holder.hit.point[0] = 7;
+holder.hit.point[holder.hit.point.length] = 8;
+console.log(r.point, r.distance, holder.hit === r, Object.isFrozen(r));`) },
+  { id: "S125-M-C12 a method answering a module-level object answers that object at every call, frozen or not", entry: "main.js",
+    src: `"use strict";
+const shared = { a: 1, p: [0] };
+const sealed = Object.freeze({ a: 2, p: [0] });
+const o = {
+  get() { return shared; },
+  frozen() { return sealed; },
+};
+const x = o.get();
+x.p[0] = 5;
+x.a = 3;
+console.log(o.get() === o.get(), x === shared, shared);
+const y = o.frozen();
+y.p.push(1);
+console.log(y === o.frozen(), y === sealed, Object.isFrozen(y), sealed);` },
 ]);
