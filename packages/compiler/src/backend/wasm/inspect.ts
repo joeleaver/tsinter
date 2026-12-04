@@ -43,7 +43,10 @@
  * THE BUFFER IS ONE MODULE-GLOBAL ARRAY PLUS A FILL LENGTH, used as a
  * STACK OF REGIONS: a helper records `mark = len` on entry, appends, and
  * `ibTake(mark)` slices [mark, len) into a fresh string and truncates
- * back. That is json.ts's jb buffer plus one integer, and the integer is
+ * back (inspect-buffer.ts; a big rendering put into a region is
+ * REFERENCED rather than copied, and `ibTakeV` closes a region without
+ * copying it out, which keeps a deep render linear in its output). That
+ * is json.ts's jb buffer plus one integer, and the integer is
  * the whole point — a fixed-base buffer can only ever hold ONE thing,
  * which is not enough for two reasons:
  *
@@ -3788,8 +3791,7 @@ export class InspectBuilder {
   private reset(): number {
     return this.cached("reset", [], [], (idx) => {
       const c = new Code();
-      c.i32Const(0);
-      c.globalSet(this.len());
+      this.ib.emitReset(c);
       c.i32Const(0);
       c.globalSet(this.nitems());
       c.i32Const(0);

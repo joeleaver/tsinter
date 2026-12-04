@@ -34,11 +34,8 @@
  * is cheaper to copy than to reference, and can be copied only a bounded
  * number of times before the text around it outgrows that bound.
  *
- * VALUES. A "rendering" is now an eqref: a flat `$chars` array or a
- * piece. Pieces never leave the engine (every public entry point
- * flattens), so the flat arm is cast with `castChars` directly: nothing
- * here ever holds a strings-unit rope or slice — every string that enters
- * crossed emitFlat first.
+ * The pieces themselves are inspect-pieces.ts; closing a region is
+ * inspect-take.ts.
  *
  * DROPPING THE ARRAY. A take that empties the buffer (mark 0) with no
  * frame live releases an array that grew past 2^16 units, so one giant
@@ -48,22 +45,11 @@
  * there made the array regrow from 64 units at every level. */
 import { Code } from "./code.js";
 import { I32, type ModuleBuilder, type ValType } from "./module.js";
-
-const EQ_HEAP = -0x13;
-const EQ_REF: ValType = { kind: "ref", nullable: true, typeIndex: EQ_HEAP };
+import { EQ_REF, InspPieces } from "./inspect-pieces.js";
+import { InspTake } from "./inspect-take.js";
 
 /** A flat string longer than this is referenced, not copied. */
 const COPY_MAX = 80;
-/** The largest rendering a piece may describe: V8's String::kMaxLength.
- * Past it the take traps — what the flat buffer did when its doubling
- * outgrew what `array.new` can allocate. */
-const MAX_LENGTH = 0x1fff_ffe8;
-/** The array is released past this many units, once no render is live. */
-const DROP_OVER = 1 << 16;
-
-/** Piece field indices. */
-const P_LEN = 0;
-const P_PARTS = 1;
 
 export interface InspBufferDeps {
   /** InspectBuilder's function cache: declares `%w.insp.<name>`. */
@@ -85,43 +71,26 @@ export class InspBuffer {
   private refPosG: number | null = null;
   private refValG: number | null = null;
   private nrefsG: number | null = null;
-  private pieceT: number | null = null;
+  readonly pieces: InspPieces;
+  private readonly taker: InspTake;
 
   constructor(
-    private readonly mb: ModuleBuilder,
-    private readonly d: InspBufferDeps,
-  ) {}
+    readonly mb: ModuleBuilder,
+    readonly d: InspBufferDeps,
+  ) {
+    this.pieces = new InspPieces(mb, { ...d, tally: (c, push) => this.tally(c, push) });
+    this.taker = new InspTake(this);
+  }
 
   /* ── types and globals ──────────────────────────────────────────────── */
 
-  /** `(array (mut eqref))` — a piece's parts, and the reference stack. */
+  /** `(array (mut eqref))` — the reference stack (a piece's parts too). */
   eqArr(): number {
-    return this.mb.arrayType(EQ_REF, true);
+    return this.pieces.eqArr();
   }
 
-  private i32Arr(): number {
+  i32Arr(): number {
     return this.mb.arrayType(I32, true);
-  }
-
-  /** The piece struct `{len i32, parts (ref $eqArr)}`, in its own rec
-   * group with a private brand (ropes.ts's reason): no other struct of the
-   * same layout can ever answer a `ref.test` for it. */
-  private piece(): number {
-    if (this.pieceT !== null) return this.pieceT;
-    // Interned BEFORE the group opens: recGroup2 takes its base index
-    // first, so a type declared inside `make` would land under it.
-    const parts = this.eqArr();
-    this.pieceT = this.mb.recGroup2("%w.insp.piece", () => [
-      {
-        kind: "struct",
-        fields: [
-          { storage: I32, mutable: false },
-          { storage: { kind: "ref", nullable: false, typeIndex: parts }, mutable: false },
-        ],
-      },
-      { kind: "struct", fields: [{ storage: "i8", mutable: false }, { storage: "i16", mutable: false }, { storage: "i8", mutable: false }] },
-    ]);
-    return this.pieceT;
   }
 
   private nullGlobal(type: number): number {
@@ -138,7 +107,7 @@ export class InspBuffer {
     });
   }
 
-  private buf(): number {
+  buf(): number {
     this.bufG ??= this.nullGlobal(this.d.strType());
     return this.bufG;
   }
@@ -149,17 +118,17 @@ export class InspBuffer {
     return this.lenG;
   }
 
-  private refPos(): number {
+  refPos(): number {
     this.refPosG ??= this.nullGlobal(this.i32Arr());
     return this.refPosG;
   }
 
-  private refVal(): number {
+  refVal(): number {
     this.refValG ??= this.nullGlobal(this.eqArr());
     return this.refValG;
   }
 
-  private nrefs(): number {
+  nrefs(): number {
     this.nrefsG ??= this.zeroGlobal();
     return this.nrefsG;
   }
@@ -176,7 +145,7 @@ export class InspBuffer {
   }
 
   /** Adds the i32 `push` leaves to the test-only unit counter, if any. */
-  private tally(c: Code, push: () => void): void {
+  tally(c: Code, push: () => void): void {
     const g = this.d.unitCounter?.();
     if (g === undefined) return;
     c.globalGet(g);
@@ -185,178 +154,26 @@ export class InspBuffer {
     c.globalSet(g);
   }
 
-  /* ── values ─────────────────────────────────────────────────────────── */
+  /* ── values and taking (inspect-pieces.ts, inspect-take.ts) ─────────── */
 
-  /** `%w.insp.vlen(v)` → a rendering's length in code units. */
+  /** `%w.insp.vlen(v)` → a rendering's length. */
   vlen(): number {
-    return this.d.cached("vlen", [EQ_REF], [I32], (idx) => {
-      const c = new Code();
-      c.localGet(0);
-      c.refTest(this.piece());
-      c.ifResult(I32);
-      c.localGet(0);
-      c.refCast(this.piece());
-      c.structGet(this.piece(), P_LEN);
-      c.else_();
-      c.localGet(0);
-      c.castChars(this.d.strType(), false);
-      c.arrayLen();
-      c.end();
-      this.mb.setBody(idx, [], c.bytes());
-    });
+    return this.pieces.vlen();
   }
 
-  /** `%w.insp.copyInto(dest, off, v)` — writes rendering `v` into `dest`
-   * from `off`. ITERATIVE over an explicit work stack (a piece nests as
-   * deep as the render recursed): pop a value, copy it if flat, else push
-   * its parts last-first so they pop in order. */
-  private copyInto(): number {
-    const strT = this.d.strType();
-    const arrT = this.eqArr();
-    const arrRef: ValType = { kind: "ref", nullable: true, typeIndex: arrT };
-    return this.d.cached("copyInto", [this.d.strRef(), I32, EQ_REF], [], (idx) => {
-      const c = new Code();
-      const DEST = 0;
-      const OFF = 1;
-      const V = 2;
-      const ST = 3; // the work stack
-      const SP = 4;
-      const X = 5; // eqref: the popped value
-      const PARTS = 6;
-      const N = 7;
-      const S = 8; // the flat value
-      const NS = 9; // a grown stack
-      c.i32Const(16);
-      c.arrayNewDefault(arrT);
-      c.localTee(ST);
-      c.i32Const(0);
-      c.localGet(V);
-      c.arraySet(arrT);
-      c.i32Const(1);
-      c.localSet(SP);
-      c.block();
-      c.loop();
-      c.localGet(SP);
-      c.i32Eqz();
-      c.brIf(1);
-      c.localGet(SP);
-      c.i32Const(1);
-      c.i32Sub();
-      c.localSet(SP);
-      c.localGet(ST);
-      c.localGet(SP);
-      c.arrayGet(arrT);
-      c.localSet(X);
-      c.localGet(X);
-      c.refTest(this.piece());
-      c.ifVoid();
-      c.localGet(X);
-      c.refCast(this.piece());
-      c.structGet(this.piece(), P_PARTS);
-      c.localTee(PARTS);
-      c.arrayLen();
-      c.localSet(N);
-      // Room for N more: double until it fits, keeping the SP live slots.
-      c.localGet(SP);
-      c.localGet(N);
-      c.i32Add();
-      c.localGet(ST);
-      c.arrayLen();
-      c.i32GtU();
-      c.ifVoid();
-      c.localGet(SP);
-      c.localGet(N);
-      c.i32Add();
-      c.i32Const(1);
-      c.i32Shl();
-      c.arrayNewDefault(arrT);
-      c.localTee(NS);
-      c.i32Const(0);
-      c.localGet(ST);
-      c.i32Const(0);
-      c.localGet(SP);
-      c.arrayCopy(arrT, arrT);
-      c.localGet(NS);
-      c.localSet(ST);
-      c.end();
-      c.block();
-      c.loop();
-      c.localGet(N);
-      c.i32Eqz();
-      c.brIf(1);
-      c.localGet(N);
-      c.i32Const(1);
-      c.i32Sub();
-      c.localSet(N);
-      c.localGet(ST);
-      c.localGet(SP);
-      c.localGet(PARTS);
-      c.localGet(N);
-      c.arrayGet(arrT);
-      c.arraySet(arrT);
-      c.localGet(SP);
-      c.i32Const(1);
-      c.i32Add();
-      c.localSet(SP);
-      c.br(0);
-      c.end();
-      c.end();
-      c.else_();
-      c.localGet(X);
-      c.castChars(strT, false);
-      c.localTee(S);
-      c.arrayLen();
-      c.ifVoid();
-      c.localGet(DEST);
-      c.localGet(OFF);
-      c.localGet(S);
-      c.i32Const(0);
-      c.localGet(S);
-      c.arrayLen();
-      c.arrayCopy(strT, strT);
-      this.tally(c, () => { c.localGet(S); c.arrayLen(); });
-      c.localGet(OFF);
-      c.localGet(S);
-      c.arrayLen();
-      c.i32Add();
-      c.localSet(OFF);
-      c.end();
-      c.end();
-      c.br(0);
-      c.end();
-      c.end();
-      const pieceArr: ValType = { kind: "ref", nullable: true, typeIndex: arrT };
-      this.mb.setBody(idx, [arrRef, I32, EQ_REF, pieceArr, I32, this.d.strRef(), arrRef], c.bytes());
-    });
-  }
-
-  /** `%w.insp.flat(v)` → `v` as one flat string: the boundary every
-   * rendering crosses on its way out of the engine. Null passes through
-   * (a render abandoned with an exception pending answers null). */
+  /** `%w.insp.flat(v)` → a rendering as one flat string. */
   flat(): number {
-    return this.d.cached("flat", [EQ_REF], [this.d.strRef()], (idx) => {
-      const strT = this.d.strType();
-      const c = new Code();
-      const V = 0;
-      const R = 1;
-      c.localGet(V);
-      c.refTest(this.piece());
-      c.i32Eqz();
-      c.ifVoid();
-      c.localGet(V);
-      c.castChars(strT, true);
-      c.return_();
-      c.end();
-      c.localGet(V);
-      c.call(this.vlen());
-      c.arrayNewDefault(strT);
-      c.localTee(R);
-      c.i32Const(0);
-      c.localGet(V);
-      c.call(this.copyInto());
-      c.localGet(R);
-      this.mb.setBody(idx, [this.d.strRef()], c.bytes());
-    });
+    return this.pieces.flat();
+  }
+
+  /** `%w.insp.ibTake(mark)` → the region as a fresh FLAT string. */
+  take(): number {
+    return this.taker.take();
+  }
+
+  /** `%w.insp.ibTakeV(mark)` → the region as a rendering. */
+  takeV(): number {
+    return this.taker.takeV();
   }
 
   /* ── appending ──────────────────────────────────────────────────────── */
@@ -550,7 +367,7 @@ export class InspBuffer {
       const N = 1;
       const S = 2;
       c.localGet(V);
-      c.refTest(this.piece());
+      c.refTest(this.pieces.piece());
       c.ifVoid();
       c.localGet(V);
       c.call(this.putRef());
@@ -673,417 +490,6 @@ export class InspBuffer {
       c.i32Add();
       c.globalSet(this.len());
       this.mb.setBody(idx, [I32], c.bytes());
-    });
-  }
-
-  /* ── taking a region ────────────────────────────────────────────────── */
-
-  /** `%w.insp.ibRefBase(mark)` → the index of the region's first
-   * reference (`nrefs` when it holds none). Placeholders give every
-   * reference its own position, so the region's are exactly those at or
-   * above the mark, and they are the top of the stack. */
-  private refBase(): number {
-    return this.d.cached("ibRefBase", [I32], [I32], (idx) => {
-      const c = new Code();
-      const MARK = 0;
-      const K = 1;
-      c.globalGet(this.nrefs());
-      c.localSet(K);
-      c.block();
-      c.loop();
-      c.localGet(K);
-      c.i32Eqz();
-      c.brIf(1);
-      c.globalGet(this.refPos());
-      c.localGet(K);
-      c.i32Const(1);
-      c.i32Sub();
-      c.arrayGet(this.i32Arr());
-      c.localGet(MARK);
-      c.i32LtS();
-      c.brIf(1);
-      c.localGet(K);
-      c.i32Const(1);
-      c.i32Sub();
-      c.localSet(K);
-      c.br(0);
-      c.end();
-      c.end();
-      c.localGet(K);
-      this.mb.setBody(idx, [I32], c.bytes());
-    });
-  }
-
-  /** `%w.insp.ibRegionLen(mark, k)` → the rendered length of region
-   * `[mark, len)` whose references start at `k`: its units less the
-   * placeholders, plus what the references render. Past MAX_LENGTH it
-   * traps (the header). */
-  private regionLen(): number {
-    return this.d.cached("ibRegionLen", [I32, I32], [I32], (idx) => {
-      const c = new Code();
-      const MARK = 0;
-      const K = 1;
-      const T = 2;
-      const L = 3;
-      c.globalGet(this.len());
-      c.localGet(MARK);
-      c.i32Sub();
-      c.globalGet(this.nrefs());
-      c.localGet(K);
-      c.i32Sub();
-      c.i32Sub();
-      c.localSet(T);
-      c.block();
-      c.loop();
-      c.localGet(K);
-      c.globalGet(this.nrefs());
-      c.i32GeS();
-      c.brIf(1);
-      c.globalGet(this.refVal());
-      c.localGet(K);
-      c.arrayGet(this.eqArr());
-      c.call(this.vlen());
-      c.localSet(L);
-      c.localGet(L);
-      c.i32Const(MAX_LENGTH);
-      c.localGet(T);
-      c.i32Sub();
-      c.i32GtU();
-      c.ifVoid();
-      c.unreachable();
-      c.end();
-      c.localGet(T);
-      c.localGet(L);
-      c.i32Add();
-      c.localSet(T);
-      c.localGet(K);
-      c.i32Const(1);
-      c.i32Add();
-      c.localSet(K);
-      c.br(0);
-      c.end();
-      c.end();
-      c.localGet(T);
-      this.mb.setBody(idx, [I32, I32], c.bytes());
-    });
-  }
-
-  /** `%w.insp.ibPop(mark, k)` — truncate to `mark`, releasing the
-   * references from `k`, and drop an outgrown array once the render is
-   * over (the header's rule). */
-  private pop(): number {
-    return this.d.cached("ibPop", [I32, I32], [], (idx) => {
-      const c = new Code();
-      const MARK = 0;
-      const K = 1;
-      const I = 2;
-      c.localGet(K);
-      c.localSet(I);
-      c.block();
-      c.loop();
-      c.localGet(I);
-      c.globalGet(this.nrefs());
-      c.i32GeS();
-      c.brIf(1);
-      c.globalGet(this.refVal());
-      c.localGet(I);
-      c.refNull(EQ_HEAP);
-      c.arraySet(this.eqArr());
-      c.localGet(I);
-      c.i32Const(1);
-      c.i32Add();
-      c.localSet(I);
-      c.br(0);
-      c.end();
-      c.end();
-      c.localGet(K);
-      c.globalSet(this.nrefs());
-      c.localGet(MARK);
-      c.globalSet(this.len());
-      // The if-chain is the usual reason: array.len null-traps.
-      c.localGet(MARK);
-      c.globalGet(this.d.framesGlobal());
-      c.i32Or();
-      c.i32Eqz();
-      c.ifVoid();
-      c.globalGet(this.buf());
-      c.refIsNull();
-      c.i32Eqz();
-      c.ifVoid();
-      c.globalGet(this.buf());
-      c.arrayLen();
-      c.i32Const(DROP_OVER);
-      c.i32GtU();
-      c.ifVoid();
-      c.refNull(this.d.strType());
-      c.globalSet(this.buf());
-      c.end();
-      c.end();
-      c.end();
-      this.mb.setBody(idx, [I32], c.bytes());
-    });
-  }
-
-  /** Copies buffer units [from, to) into flat `dest` at local OFF,
-   * advancing it (no-op on an empty run: array.copy null-traps). */
-  private emitRun(c: Code, dest: number, from: number, to: number, off: number): void {
-    const strT = this.d.strType();
-    c.localGet(to);
-    c.localGet(from);
-    c.i32GtS();
-    c.ifVoid();
-    c.localGet(dest);
-    c.localGet(off);
-    c.globalGet(this.buf());
-    c.localGet(from);
-    c.localGet(to);
-    c.localGet(from);
-    c.i32Sub();
-    c.arrayCopy(strT, strT);
-    this.tally(c, () => { c.localGet(to); c.localGet(from); c.i32Sub(); });
-    c.localGet(off);
-    c.localGet(to);
-    c.localGet(from);
-    c.i32Sub();
-    c.i32Add();
-    c.localSet(off);
-    c.end();
-  }
-
-  /** `%w.insp.ibTake(mark)` → the region [mark, len) as a fresh FLAT
-   * string, with the fill length truncated back to `mark` (C's `ib_take`).
-   * A reference in the region is copied out here. */
-  take(): number {
-    return this.d.cached("ibTake", [I32], [this.d.strRef()], (idx) => {
-      const strT = this.d.strType();
-      const c = new Code();
-      const MARK = 0;
-      const K = 1;
-      const R = 2;
-      const OFF = 3;
-      const P = 4; // the run's start
-      const Q = 5; // the next reference's position
-      const J = 6;
-      const V = 7;
-      c.localGet(MARK);
-      c.call(this.refBase());
-      c.localSet(K);
-      c.localGet(MARK);
-      c.localGet(K);
-      c.call(this.regionLen());
-      c.arrayNewDefault(strT);
-      c.localSet(R);
-      c.i32Const(0);
-      c.localSet(OFF);
-      c.localGet(MARK);
-      c.localSet(P);
-      c.localGet(K);
-      c.localSet(J);
-      c.block();
-      c.loop();
-      c.localGet(J);
-      c.globalGet(this.nrefs());
-      c.i32GeS();
-      c.brIf(1);
-      c.globalGet(this.refPos());
-      c.localGet(J);
-      c.arrayGet(this.i32Arr());
-      c.localSet(Q);
-      this.emitRun(c, R, P, Q, OFF);
-      c.globalGet(this.refVal());
-      c.localGet(J);
-      c.arrayGet(this.eqArr());
-      c.localSet(V);
-      c.localGet(R);
-      c.localGet(OFF);
-      c.localGet(V);
-      c.call(this.copyInto());
-      c.localGet(OFF);
-      c.localGet(V);
-      c.call(this.vlen());
-      c.i32Add();
-      c.localSet(OFF);
-      c.localGet(Q);
-      c.i32Const(1);
-      c.i32Add();
-      c.localSet(P);
-      c.localGet(J);
-      c.i32Const(1);
-      c.i32Add();
-      c.localSet(J);
-      c.br(0);
-      c.end();
-      c.end();
-      c.globalGet(this.len());
-      c.localSet(Q);
-      this.emitRun(c, R, P, Q, OFF);
-      c.localGet(MARK);
-      c.localGet(K);
-      c.call(this.pop());
-      c.localGet(R);
-      this.mb.setBody(idx, [I32, this.d.strRef(), I32, I32, I32, I32, EQ_REF], c.bytes());
-    });
-  }
-
-  /** `%w.insp.ibTakeV(mark)` → the region [mark, len) as a RENDERING:
-   * flat when it holds no reference (ibTake), the referenced value itself
-   * when the region is nothing else, otherwise a piece over its flat runs
-   * (each copied once) and its references (not copied). */
-  takeV(): number {
-    return this.d.cached("ibTakeV", [I32], [EQ_REF], (idx) => {
-      const strT = this.d.strType();
-      const arrT = this.eqArr();
-      const c = new Code();
-      const MARK = 0;
-      const K = 1;
-      const NP = 2; // the part count
-      const PARTS = 3;
-      const PI = 4; // the next part's index
-      const P = 5;
-      const Q = 6;
-      const J = 7;
-      const S = 8; // a run's flat copy
-      const TOT = 9;
-      const X = 10; // the lone reference
-      c.localGet(MARK);
-      c.call(this.refBase());
-      c.localTee(K);
-      c.globalGet(this.nrefs());
-      c.i32Eq();
-      c.ifVoid();
-      c.localGet(MARK);
-      c.call(this.take());
-      c.return_();
-      c.end();
-      // A region that is one reference and nothing else answers it.
-      c.globalGet(this.len());
-      c.localGet(MARK);
-      c.i32Sub();
-      c.i32Const(1);
-      c.i32Eq();
-      c.ifVoid();
-      c.globalGet(this.refVal());
-      c.localGet(K);
-      c.arrayGet(arrT);
-      c.localSet(X);
-      c.localGet(MARK);
-      c.localGet(K);
-      c.call(this.pop());
-      c.localGet(X);
-      c.return_();
-      c.end();
-      c.localGet(MARK);
-      c.localGet(K);
-      c.call(this.regionLen());
-      c.localSet(TOT);
-      // Count the parts: every reference, and every non-empty run.
-      c.i32Const(0);
-      c.localSet(NP);
-      c.localGet(MARK);
-      c.localSet(P);
-      c.localGet(K);
-      c.localSet(J);
-      const walk = (onRun: () => void, onRef: () => void): void => {
-        c.block();
-        c.loop();
-        c.localGet(J);
-        c.globalGet(this.nrefs());
-        c.i32GeS();
-        c.brIf(1);
-        c.globalGet(this.refPos());
-        c.localGet(J);
-        c.arrayGet(this.i32Arr());
-        c.localSet(Q);
-        c.localGet(Q);
-        c.localGet(P);
-        c.i32GtS();
-        c.ifVoid();
-        onRun();
-        c.end();
-        onRef();
-        c.localGet(Q);
-        c.i32Const(1);
-        c.i32Add();
-        c.localSet(P);
-        c.localGet(J);
-        c.i32Const(1);
-        c.i32Add();
-        c.localSet(J);
-        c.br(0);
-        c.end();
-        c.end();
-        c.globalGet(this.len());
-        c.localSet(Q);
-        c.localGet(Q);
-        c.localGet(P);
-        c.i32GtS();
-        c.ifVoid();
-        onRun();
-        c.end();
-      };
-      const bump = (): void => {
-        c.localGet(NP);
-        c.i32Const(1);
-        c.i32Add();
-        c.localSet(NP);
-      };
-      walk(bump, bump);
-      c.localGet(NP);
-      c.arrayNewDefault(arrT);
-      c.localSet(PARTS);
-      c.i32Const(0);
-      c.localSet(PI);
-      c.localGet(MARK);
-      c.localSet(P);
-      c.localGet(K);
-      c.localSet(J);
-      const store = (push: () => void): void => {
-        c.localGet(PARTS);
-        c.localGet(PI);
-        push();
-        c.arraySet(arrT);
-        c.localGet(PI);
-        c.i32Const(1);
-        c.i32Add();
-        c.localSet(PI);
-      };
-      walk(
-        () =>
-          store(() => {
-            c.localGet(Q);
-            c.localGet(P);
-            c.i32Sub();
-            c.arrayNewDefault(strT);
-            c.localTee(S);
-            c.i32Const(0);
-            c.globalGet(this.buf());
-            c.localGet(P);
-            c.localGet(Q);
-            c.localGet(P);
-            c.i32Sub();
-            c.arrayCopy(strT, strT);
-            this.tally(c, () => { c.localGet(Q); c.localGet(P); c.i32Sub(); });
-            c.localGet(S);
-          }),
-        () =>
-          store(() => {
-            c.globalGet(this.refVal());
-            c.localGet(J);
-            c.arrayGet(arrT);
-          }),
-      );
-      c.localGet(MARK);
-      c.localGet(K);
-      c.call(this.pop());
-      c.localGet(TOT);
-      c.localGet(PARTS);
-      c.refAsNonNull();
-      c.structNew(this.piece());
-      this.mb.setBody(
-        idx,
-        [I32, I32, { kind: "ref", nullable: true, typeIndex: arrT }, I32, I32, I32, I32, this.d.strRef(), I32, EQ_REF],
-        c.bytes(),
-      );
     });
   }
 }
