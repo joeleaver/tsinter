@@ -3752,6 +3752,10 @@ const TIER_FLOOR: string[] = [
   "3000-stripped-type-export-import-crash/main.ts",
   "3001-stripped-default-interface-crash/main.ts",
   "3002-stripped-type-world-runs/main.ts",
+  "3003-default-export-ambient-global/main.ts",
+  "3004-default-export-ambient-missing-crash/main.ts",
+  "3005-default-export-interface-crash/main.ts",
+  "3006-export-star-as-erased/main.ts",
 ];
 
 interface RunResult {

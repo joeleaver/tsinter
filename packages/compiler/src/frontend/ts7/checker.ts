@@ -237,6 +237,15 @@ export class CheckerFacade {
     return aliased;
   }
 
+  /** One alias hop of `symbol` (getImmediateAliasedSymbol, no redirect):
+   * an import binding's module export, a re-export's source export. Null
+   * when `symbol` is no alias or the hop answers nothing new. */
+  rawGetImmediateAliasedSymbol(symbol: Ts7Symbol): Ts7Symbol | null {
+    if (!(symbol.flags & SymbolFlags.Alias)) return null;
+    const next = this.raw.getImmediateAliasedSymbol(symbol);
+    return next === undefined || next === symbol ? null : next;
+  }
+
   /** The symbol that implements `symbol`: the declared-surface redirect's
    * answer for a symbol declared in a mirrored .d.ts that the use reached
    * WITHOUT an alias hop (a member read through a namespace value,

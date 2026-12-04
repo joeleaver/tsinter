@@ -19,7 +19,9 @@
  *      declaration, so a named import or re-export of an export whose every
  *      declaration is erased is the link-time SyntaxError "does not provide
  *      an export named" (exportLeavesBinding; cjs-link-check.ts), and a
- *      namespace object's member of that name reads undefined.
+ *      namespace object's member of that name reads undefined. An `export
+ *      default <expression>` always binds `default`: its expression is a
+ *      runtime read when the module runs (item 4), whatever it names.
  *   4. An IDENTIFIER whose symbol has no surviving declaration resolves past
  *      it at run time: at a global scope, to the global object
  *      (lowering/ambient-globals.ts).
@@ -134,11 +136,25 @@ export function unboundLocalExport(sf: ts.SourceFile): { local: string; node: ts
   return null;
 }
 
+/** Is `d` an `export default <expression>` of stripped source? The
+ * statement survives stripping whatever the expression names: it binds the
+ * module record's `default` and evaluates the expression when the module
+ * runs (an erased name reads the global object, so `interface I {} export
+ * default I` throws Node's ReferenceError there). */
+export function isStrippedDefaultExpression(d: ts.Node): d is ts.ExportAssignment {
+  return ts.isExportAssignment(d) && !d.isExportEquals && isStrippedSource(d.getSourceFile());
+}
+
 /** Does the export `sym` (aliases resolved to the declarations they name)
- * leave a runtime binding (model item 3)? Null when any declaration lies
- * outside stripped program source: what that JavaScript defines is not
- * this model's to judge. */
+ * leave a runtime binding (model item 3)? An alias chain through an
+ * `export default <expression>` of stripped source does, whatever the
+ * expression names (isStrippedDefaultExpression). Null when any
+ * declaration lies outside stripped program source: what that JavaScript
+ * defines is not this model's to judge. */
 export function exportLeavesBinding(checker: ts.TypeChecker, sym: ts.Symbol): boolean | null {
+  for (let s: ts.Symbol | null = sym, hop = 0; s !== null && hop < 32; s = checker.rawGetImmediateAliasedSymbol(s), hop++) {
+    if (checker.rawDeclarationsOf(s).some(isStrippedDefaultExpression)) return true;
+  }
   const target = sym.flags & ts.SymbolFlags.Alias ? checker.rawGetAliasedSymbol(sym) : sym;
   const decls = checker.rawDeclarationsOf(target);
   if (decls.length === 0) return null;

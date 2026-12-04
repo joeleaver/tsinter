@@ -19,7 +19,8 @@
  *     its defined-test sees own properties only);
  *   - a namespace import's read of an ambient-only export (`ns.ek`, where
  *     a.ts has `export declare const ek`) refuses by name: Node's namespace
- *     has no such member. (A named import of one is Node's link-time
+ *     has no such member. So does one through `export * as ns`, however
+ *     it is reached. (A named import of one is Node's link-time
  *     SyntaxError, pinned by corpus 2994–2996 and, with its text, by
  *     wasm-stripped-startup.test.ts.)
  *
@@ -193,6 +194,27 @@ const REFUSE_ROWS: RefuseRow[] = [
       "reading 'ek' through the namespace of './a.ts', whose every declaration of it is erased by type stripping " +
       "(the module does not export it, so Node reads undefined)",
   },
+  // The same read through `export * as ns` (corpus 3006 pins the live
+  // members): imported by name, through a namespace import of the
+  // re-exporter, and re-exported again.
+  ...(
+    [
+      ["export-star-as-named-import", 'import { ns } from "./mid.ts";\nconsole.log(ns.ok, ns.ek);\n'],
+      ["export-star-as-through-namespace", 'import * as m from "./mid.ts";\nconsole.log(m.ns.ok, m.ns.ek);\n'],
+      ["export-star-as-reexported", 'import { ns } from "./outer.ts";\nconsole.log(ns.ok, ns.ek);\n'],
+    ] as const
+  ).map(([id, src]) => ({
+    id,
+    src,
+    extra: {
+      "a.ts": "export declare const ek: number;\nexport const ok = 1;\n",
+      "mid.ts": 'export * as ns from "./a.ts";\n',
+      "outer.ts": 'export { ns } from "./mid.ts";\n',
+    },
+    message:
+      "reading 'ek' through the namespace of './a.ts', whose every declaration of it is erased by type stripping " +
+      "(the module does not export it, so Node reads undefined)",
+  })),
 ];
 
 describe("ambient globals: build-time refusals (wasm)", () => {

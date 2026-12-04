@@ -1,15 +1,18 @@
 /* The startup crashes type stripping causes (program/strip-model.ts,
  * program/stripped-exports.ts), with their error text.
  *
- * The corpus rows 2994–3001 pin these programs' stdout and exit code, but
- * the corpus harness compares stderr only when a program exits 0. Here
- * each row runs under Node (spawned at test time; with
+ * The corpus rows 2994–3001, 3004 and 3005 pin these programs' stdout and
+ * exit code, but the corpus harness compares stderr only when a program
+ * exits 0. Here each row runs under Node (spawned at test time; with
  * --experimental-transform-types when its entry asks for it) and on the
- * wasm and wasm-native lanes, and both sides must print nothing, exit 1,
- * and report the same error: V8's parse-time "Export 'x' is not defined in
- * module" for a local export of an erased binding, and the link-time "does
- * not provide an export named" for an import or re-export of an erased
- * export.
+ * wasm and wasm-native lanes, and both sides must print the same stdout,
+ * exit 1, and report the same error: V8's parse-time "Export 'x' is not
+ * defined in module" for a local export of an erased binding, and the
+ * link-time "does not provide an export named" for an import or re-export
+ * of an erased export (both before anything prints). The last two rows
+ * are `export default <name>` of an erased name: the default import
+ * links, and the module throws "ReferenceError: <name> is not defined" at
+ * its export statement, after its first line.
  *
  * The last block is the build-time refusal for a module with an unbound
  * local export that Node loads only later (a dynamic import), where its
@@ -37,9 +40,12 @@ interface Out {
 
 const PROVIDE = (spec: string, name: string): string => `SyntaxError: The requested module '${spec}' does not provide an export named '${name}'`;
 const UNDEFINED_EXPORT = (name: string): string => `SyntaxError: Export '${name}' is not defined in module`;
+const NOT_DEFINED = (name: string): string => `ReferenceError: ${name} is not defined`;
 
-/** Corpus entry (relative to tests/corpus) → the error both sides report. */
-const ROWS: [string, string][] = [
+/** Corpus entry (relative to tests/corpus) → the error both sides report,
+ * and the stdout printed before it (none for a crash before any module
+ * runs). */
+const ROWS: [string, string, string?][] = [
   ["2994-ambient-export-import-crash/main.ts", PROVIDE("./a.ts", "ek")],
   ["2995-ambient-export-reexport-crash/main.ts", PROVIDE("./a.ts", "ek")],
   ["2996-ambient-export-type-ns-crash/main.ts", PROVIDE("./a.ts", "ek")],
@@ -48,6 +54,8 @@ const ROWS: [string, string][] = [
   ["2999-stripped-local-export-entry.ts", UNDEFINED_EXPORT("Shape")],
   ["3000-stripped-type-export-import-crash/main.ts", PROVIDE("./a.ts", "Shape")],
   ["3001-stripped-default-interface-crash/main.ts", PROVIDE("./a.ts", "default")],
+  ["3004-default-export-ambient-missing-crash/main.ts", NOT_DEFINED("missing"), "a.ts runs\n"],
+  ["3005-default-export-interface-crash/main.ts", NOT_DEFINED("Point"), "a.ts runs\n"],
 ];
 
 function nodeRun(file: string): Out {
@@ -77,17 +85,17 @@ async function laneRun(lane: "wasm" | "wasm-native", file: string, outDir: strin
 
 for (const lane of ["wasm", "wasm-native"] as const) {
   describe(`type stripping's startup crashes (${lane})`, () => {
-    test.for(ROWS)("%s", async ([entry, message]) => {
+    test.for(ROWS)("%s", async ([entry, message, stdout = ""]) => {
       const file = join(CORPUS, entry);
       const node = nodeRun(file);
       expect(node.exitCode).toBe(1);
-      expect(node.stdout).toBe("");
+      expect(node.stdout).toBe(stdout);
       expect(node.stderr).toContain(`\n${message}\n`);
       const outDir = join(scratch, `${entry.split("/")[0]!}-${lane}`);
       mkdirSync(outDir, { recursive: true });
       const got = await laneRun(lane, file, outDir);
       expect(got.exitCode).toBe(1);
-      expect(got.stdout).toBe("");
+      expect(got.stdout).toBe(stdout);
       expect(got.stderr).toContain(`Uncaught ${message}\n`);
     }, 600_000);
   });

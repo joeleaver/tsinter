@@ -15,9 +15,15 @@
  *     SyntaxError "The requested module '<spec>' does not provide an export
  *     named '<name>'" (namesErasedExport; cjs-link-check.ts walks V8's
  *     order).
- *   - NAMESPACE: `ns.ek` through `import * as ns` of such a value reads
- *     undefined in Node, which the declared type cannot carry, so it is
- *     refused by name (erasedNamespaceReads). */
+ *   - NAMESPACE: `ns.ek` through `import * as ns`, or through `export * as
+ *     ns` (imported or re-exported, read as `ns.ek` or `m.ns.ek`), of such
+ *     a value reads undefined in Node, which the declared type cannot
+ *     carry, so it is refused by name (erasedNamespaceReads).
+ *   - DEFAULT: `export default <expression>` always binds `default`, so a
+ *     default import of it links whatever the expression names
+ *     (strip-model.ts exportLeavesBinding); an erased name in it is read
+ *     off the global object when the module runs
+ *     (lowering/erased-default-export.ts). */
 
 import * as ts from "../ts7/adapter.js";
 import { type ScrDiagnostic, unsupportedDiag } from "../../diagnostics/diagnostic.js";
@@ -105,27 +111,37 @@ export function parseRefusals(
   }
 }
 
-/** The member reads `ns.ek` of a namespace import (`import * as ns`) of a
+/** The member reads `ns.ek` of a module namespace (`import * as ns`, or
+ * `export * as ns` reached through imports and re-exports) of a
  * stripped program ES module, where `ek` is a value whose every
  * declaration is erased: Node's namespace object has no such member and
  * the read answers `undefined`, which the declared type cannot carry, so
  * each such read refuses by name. */
 export function erasedNamespaceReads(checker: ts.TypeChecker, files: readonly ts.SourceFile[]): ScrDiagnostic[] {
   const out: ScrDiagnostic[] = [];
-  const namespaceSpecOf = (id: ts.Identifier): string | null => {
-    const sym = checker.getSymbolAtLocation(id);
+  // The specifier of the namespace binding `e` names (`ns` of `import * as
+  // ns from "./a.ts"`, or of `export * as ns from "./a.ts"` reached through
+  // imports and re-exports, read as `ns` or `m.ns`), when that module is a
+  // stripped program ES module; else null.
+  const namespaceSpecOf = (e: ts.Expression): string | null => {
+    const at = ts.isIdentifier(e) ? e : ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.name) ? e.name : null;
+    const sym = at === null ? undefined : checker.getSymbolAtLocation(at);
     if (sym === undefined || !(sym.flags & ts.SymbolFlags.Alias)) return null;
-    const imp = checker.rawDeclarationsOf(sym).find(ts.isNamespaceImport);
-    if (imp === undefined) return null;
-    const importDecl = imp.parent.parent;
-    if (!ts.isImportDeclaration(importDecl)) return null;
-    const spec = importDecl.moduleSpecifier;
     const target = checker.rawDeclarationsOf(checker.rawGetAliasedSymbol(sym)).find(ts.isSourceFile);
-    return target !== undefined && isStrippedEsmSource(target) && ts.isStringLiteral(spec) ? spec.text : null;
+    if (target === undefined || !isStrippedEsmSource(target)) return null;
+    for (let s: ts.Symbol | null = sym, hop = 0; s !== null && hop < 32; s = checker.rawGetImmediateAliasedSymbol(s), hop++) {
+      for (const d of checker.rawDeclarationsOf(s)) {
+        const decl = ts.isNamespaceImport(d) ? d.parent.parent : ts.isNamespaceExport(d) ? d.parent : null;
+        if (decl === null || !(ts.isImportDeclaration(decl) || ts.isExportDeclaration(decl))) continue;
+        const spec = decl.moduleSpecifier;
+        return spec !== undefined && ts.isStringLiteral(spec) ? spec.text : null;
+      }
+    }
+    return null;
   };
   for (const sf of files) {
     ts.walkPreorder(sf, (n) => {
-      if (!ts.isPropertyAccessExpression(n) || !ts.isIdentifier(n.expression) || !ts.isIdentifier(n.name)) return;
+      if (!ts.isPropertyAccessExpression(n) || !ts.isIdentifier(n.name)) return;
       const spec = namespaceSpecOf(n.expression);
       if (spec === null) return;
       const member = checker.getSymbolAtLocation(n.name);

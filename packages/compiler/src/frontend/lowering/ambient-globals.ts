@@ -55,6 +55,8 @@
  * with its statement, so a named import of it is Node's link-time
  * SyntaxError, a namespace read (`ns.ek`) is Node's undefined (refused by
  * name), and a local `export { ek }` of it is V8's parse-time SyntaxError.
+ * `export default ek` is no erasure: it binds `default` and reads `ek` off
+ * the global object when the module runs (erased-default-export.ts).
  *
  * Library-mode host imports are module members of `declare module "<host>"`
  * declarations, never globals, so they are not ambient globals here: their
@@ -299,7 +301,7 @@ function undefRead(name: string, type: IrType, loc: SrcLoc): IrExpr {
 }
 
 /** The global's value, or Node's ReferenceError when nothing defined it. */
-function globalRead(name: string, loc: SrcLoc): IrExpr {
+export function globalRead(name: string, loc: SrcLoc): IrExpr {
   return {
     kind: "ternary",
     cond: definedTest(name, loc),
@@ -314,7 +316,7 @@ function globalRead(name: string, loc: SrcLoc): IrExpr {
  * global object inherits it, so in Node the name is always defined. Every
  * path asks: the claimed uses here, and the never-defined lowering
  * (guardAmbientThrow), whose defined-test sees own properties only. */
-function refuseProtoName(L: Lowerer, name: string, node: ts.Node): boolean {
+export function refuseProtoName(L: Lowerer, name: string, node: ts.Node): boolean {
   if (!OBJECT_PROTO_NAMES.has(name)) return false;
   L.unsupported("SC1090", node, `the ambient global '${name}' (the global object inherits Object.prototype's '${name}', whose lookup is not modeled)`);
   return true;

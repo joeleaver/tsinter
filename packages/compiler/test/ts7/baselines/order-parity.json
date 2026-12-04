@@ -6229,6 +6229,40 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3003-default-export-ambient-global/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3003-default-export-ambient-global/af.ts",
+    "<repo>/tests/corpus/3003-default-export-ambient-global/ak.ts",
+    "<repo>/tests/corpus/3003-default-export-ambient-global/mid.ts",
+    "<repo>/tests/corpus/3003-default-export-ambient-global/aexpr.ts",
+    "<repo>/tests/corpus/3003-default-export-ambient-global/atype.ts",
+    "<repo>/tests/corpus/3003-default-export-ambient-global/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3004-default-export-ambient-missing-crash/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3004-default-export-ambient-missing-crash/a.ts",
+    "<repo>/tests/corpus/3004-default-export-ambient-missing-crash/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3005-default-export-interface-crash/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3005-default-export-interface-crash/a.ts",
+    "<repo>/tests/corpus/3005-default-export-interface-crash/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3006-export-star-as-erased/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3006-export-star-as-erased/a.ts",
+    "<repo>/tests/corpus/3006-export-star-as-erased/mid.ts",
+    "<repo>/tests/corpus/3006-export-star-as-erased/outer.ts",
+    "<repo>/tests/corpus/3006-export-star-as-erased/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/301-while.ts": {
    "order": [
     "<repo>/tests/corpus/301-while.ts"
