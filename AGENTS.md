@@ -37,6 +37,21 @@ lane.
 
 Corpus programs are differential tests against Node: every program runs under Node and as a compiled program on each tested lane (wasm, wasm-native; the legacy c and llvm lanes only under `SCRIPTC_LEGACY_LANES=1`), and stdout, stderr, and exit codes must match byte-for-byte. A new feature lands with corpus programs that pin its behavior both ways. The wasm lane (`tests/harness/wasm-differential.test.ts`) attempts every corpus program under `--backend wasm` and histograms refusals into the work queue; out-of-tier programs must refuse loudly with a named diagnostic, never miscompile. Adding a corpus program may require re-recording `packages/compiler/test/ts7/baselines/order-parity.json` (always for `.js`/`.mjs`/`.cjs` and `*/main.ts` entries), and the full plain lane is what proves it.
 
+## Source file size
+
+`pnpm lint` fails on a source file under `packages/*/src` over 750 lines
+(blank lines and comments count; aim for 700). Split a file that nears the
+limit by responsibility, into well-named modules. The exceptions are three
+lists at the top of `eslint.config.mjs`: generated files, the legacy C/LLVM
+files that go at N4, and the files still waiting to be split. The lists can
+only shrink: lint fails on an entry that no longer needs to be there.
+
+A split that only moves code proves it changed nothing with
+`scripts/split-equiv.mjs` (usage in its header), run on nico: it builds the
+compiler at the base commit and in the working tree, compiles the whole
+corpus with each, and requires the same outcome, diagnostics, IR and `.wasm`
+bytes for every program.
+
 ## Semantics register
 
 Any deliberate divergence from Node's observable behavior gets a numbered

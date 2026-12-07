@@ -1,4 +1,186 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import tseslint from "typescript-eslint";
+
+/* ---- The source-size guard -------------------------------------------
+ * No hand-written source file under packages/<pkg>/src grows past
+ * SIZE_CEILING lines, counting blank lines and comments (the aim is 700;
+ * the ceiling leaves room for a small edit to a file at the aim). The
+ * guard covers what `pnpm lint` lints, packages/compiler/src and
+ * packages/cli/src. Test files are not under it: 56 test files are over
+ * the ceiling, and neither tests/ nor packages/<pkg>/test is linted at all.
+ *
+ * Three lists hold the files the rule skips, each checked here, at config
+ * load, so a list can only shrink: a file in one that no longer belongs
+ * there fails `pnpm lint` until its entry is removed. Paths are relative
+ * to packages/compiler/src (every listed file is in the compiler). */
+const SIZE_CEILING = 750;
+const SIZE_ROOT = "packages/compiler/src";
+
+/* Generated files: their size is the size of what they encode (a table,
+ * a vendored source), and they are rewritten by their generator, never
+ * edited. Each must still start with the generators' header, a first line
+ * `/* GENERATED …` or `// GENERATED …`, so a hand-written file cannot hide
+ * here. Small generated files are listed too: being generated, not being
+ * small, is what exempts them. */
+const SIZE_EXEMPT = [
+  "backend/openssl-sources.ts",
+  "backend/wasm/casing-tables.ts",
+  "backend/wasm/collation-tables.ts",
+  "backend/wasm/ieee754-src.ts",
+  "backend/wasm/llhttp-tables.ts",
+  "backend/wasm/os-names.ts",
+  "backend/wasm/regex-unicode-tables.ts",
+  "backend/wasm/ryu-tables.ts",
+  "backend/wasm/timsort-src.ts",
+  "backend/wasm/tls-roots.ts",
+  "backend/wasm/undici-llhttp.ts",
+  "backend/wasm/url-tables.ts",
+  "frontend/stub-builtin-exports.ts",
+];
+
+/* The legacy C and LLVM backends and library mode, deleted whole at
+ * milestone N4 (AGENTS.md, "The legacy C and LLVM lanes"). Splitting code
+ * that is about to be deleted buys nothing. Only the files over the
+ * ceiling are listed; each entry goes when its file is deleted (or, if
+ * one shrinks under the ceiling first, then). backend/cc.ts is not here:
+ * the wasm-native lane links through it, so it outlives N4. */
+const SIZE_LEGACY_N4 = [
+  "backend/emission/emit-async.ts",
+  "backend/emission/emit-exprs.ts",
+  "backend/emission/emit-shapes.ts",
+  "backend/emission/emit-stmts.ts",
+  "backend/emission/emit-walkers.ts",
+  "backend/emission/emitter.ts",
+  "backend/llvm/dyn.ts",
+  "backend/llvm/emitter.ts",
+  "backend/llvm/shapes.ts",
+  "backend/llvm/walkers.ts",
+  "library/int-infer.ts",
+  "library/sidecar.ts",
+];
+
+/* Files over the ceiling that are still to be split (the oversize-split
+ * plan of 2026-12-03). A unit that brings one under the ceiling removes
+ * its entry in the same PR; the check below fails lint until it does, so
+ * this list is always exactly the work left. Nothing new may join it. */
+const SIZE_PENDING = [
+  // The six split first:
+  "backend/wasm/emitter.ts",
+  "frontend/lowering/lowerer.ts",
+  "frontend/lowering/lower-stmts.ts",
+  "ir/nodes.ts",
+  "frontend/lowering/lower-classes.ts",
+  "backend/wasm2c.ts",
+  // The later waves:
+  "backend/cc.ts",
+  "backend/wasm/abi.ts",
+  "backend/wasm/arrays.ts",
+  "backend/wasm/bigint.ts",
+  "backend/wasm/casing.ts",
+  "backend/wasm/childasync.ts",
+  "backend/wasm/childproc.ts",
+  "backend/wasm/code.ts",
+  "backend/wasm/collation.ts",
+  "backend/wasm/csubset.ts",
+  "backend/wasm/date.ts",
+  "backend/wasm/dc.ts",
+  "backend/wasm/dgram.ts",
+  "backend/wasm/dyn.ts",
+  "backend/wasm/events.ts",
+  "backend/wasm/fetch.ts",
+  "backend/wasm/fs-ladders.ts",
+  "backend/wasm/fs.ts",
+  "backend/wasm/hostev.ts",
+  "backend/wasm/http-llhttp.ts",
+  "backend/wasm/http.ts",
+  "backend/wasm/inspect.ts",
+  "backend/wasm/json.ts",
+  "backend/wasm/maps.ts",
+  "backend/wasm/net.ts",
+  "backend/wasm/numfmt.ts",
+  "backend/wasm/objmodel.ts",
+  "backend/wasm/path.ts",
+  "backend/wasm/pow.ts",
+  "backend/wasm/process.ts",
+  "backend/wasm/promises.ts",
+  "backend/wasm/regex-compiler.ts",
+  "backend/wasm/regex-interpreter.ts",
+  "backend/wasm/regex-state.ts",
+  "backend/wasm/ropes.ts",
+  "backend/wasm/statemachine.ts",
+  "backend/wasm/stream.ts",
+  "backend/wasm/strings.ts",
+  "backend/wasm/timers.ts",
+  "backend/wasm/tls-x509.ts",
+  "backend/wasm/tls.ts",
+  "backend/wasm/typedarrays.ts",
+  "backend/wasm/uri.ts",
+  "backend/wasm/url-idna.ts",
+  "backend/wasm/url-whatwg.ts",
+  "backend/wasm/zlib.ts",
+  "diagnostics/diagnostic.ts",
+  "frontend/cjs-lexer.ts",
+  "frontend/lowering/island-views.ts",
+  "frontend/lowering/lower-assert.ts",
+  "frontend/lowering/lower-builtins.ts",
+  "frontend/lowering/lower-calls.ts",
+  "frontend/lowering/lower-child-options.ts",
+  "frontend/lowering/lower-containers.ts",
+  "frontend/lowering/lower-emitter.ts",
+  "frontend/lowering/lower-exprs.ts",
+  "frontend/lowering/lower-inspect.ts",
+  "frontend/lowering/lower-island.ts",
+  "frontend/lowering/lower-modules.ts",
+  "frontend/lowering/lower-namespaces.ts",
+  "frontend/lowering/lower-objmodel.ts",
+  "frontend/lowering/lower-regex.ts",
+  "frontend/lowering/lower-server.ts",
+  "frontend/lowering/lower-stdlib-members.ts",
+  "frontend/lowering/lower-stream.ts",
+  "frontend/lowering/record-order.ts",
+  "frontend/lowering/surfaces.ts",
+  "frontend/ts7/checker.ts",
+  "frontend/types.ts",
+  "ir/validate.ts",
+];
+
+/* Lines as the max-lines rule counts them: ESLint's line split, without
+ * the empty "line" after a final newline. */
+function lineCount(text) {
+  const lines = text.split(/\r\n|[\r\n\u2028\u2029]/u);
+  return lines.length > 1 && lines.at(-1) === "" ? lines.length - 1 : lines.length;
+}
+
+/* Validates the three lists against the files on disk and returns the
+ * repo-relative paths the size rule skips. Throws (failing every lint
+ * run) on the first list entry that no longer belongs. */
+function sizeGuardSkips() {
+  const problems = [];
+  const lists = { SIZE_EXEMPT, SIZE_LEGACY_N4, SIZE_PENDING };
+  const seen = new Map();
+  for (const [name, list] of Object.entries(lists)) {
+    for (const rel of list) {
+      if (seen.has(rel)) problems.push(`${rel} is listed in both ${seen.get(rel)} and ${name}`);
+      seen.set(rel, name);
+      const path = join(import.meta.dirname, SIZE_ROOT, rel);
+      if (!existsSync(path)) {
+        problems.push(`${name} lists ${rel}, which no longer exists: remove the entry`);
+        continue;
+      }
+      const text = readFileSync(path, "utf8");
+      if (name === "SIZE_EXEMPT") {
+        if (!/^(\/\*|\/\/)\s*GENERATED\b/u.test(text)) {
+          problems.push(`SIZE_EXEMPT lists ${rel}, but its first line is not a GENERATED header: only generated files are exempt`);
+        }
+      } else if (lineCount(text) <= SIZE_CEILING) {
+        problems.push(`${name} lists ${rel}, which is ${lineCount(text)} lines, within the ${SIZE_CEILING}-line ceiling: remove the entry`);
+      }
+    }
+  }
+  if (problems.length > 0) throw new Error(`eslint.config.mjs, source-size guard:\n  ${problems.join("\n  ")}`);
+  return [...seen.keys()].map((rel) => `${SIZE_ROOT}/${rel}`);
+}
 
 /* The 5.9.3 parser islands: the ONLY files that may import typescript5
  * (the alias pinning the old compiler). Everything else lives in the
@@ -87,6 +269,14 @@ export default tseslint.config(
     ignores: ["packages/compiler/src/frontend/**", "packages/compiler/src/backend/**"],
     rules: {
       "no-restricted-imports": ["error", { patterns: [ts5Fence] }],
+    },
+  },
+  {
+    // The source-size guard (top of this file).
+    files: ["packages/*/src/**/*.ts"],
+    ignores: sizeGuardSkips(),
+    rules: {
+      "max-lines": ["error", { max: SIZE_CEILING, skipBlankLines: false, skipComments: false }],
     },
   },
 );
