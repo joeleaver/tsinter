@@ -1209,6 +1209,12 @@ export class Assembler {
       this.typedDynLive = this.irNodeReachable(mod, (rec) => isTypedCrossing(rec, carriers) || isTypedCtorValue(rec, true));
       this.bytesMarkLive = this.irNodeReachable(mod, (rec) => rec["kind"] === "libCall" && rec["fn"] === "bytes.mark");
       if (this.bytesMarkLive) this.bytesB.openForMarks();
+      // GH #382: where dynamic code can freeze, seal or preventExtensions
+      // a value, a typed array it holds can lose its extensibility, which
+      // $bytes then records (dyn-typed-integrity.ts).
+      if (this.irNodeReachable(mod, (rec) => rec["kind"] === "libCall" && rec["fn"] === "om.integrity")) {
+        this.bytesB.withIntegrityLevel();
+      }
       this.bytesCtorLive =
         this.irNodeReachable(mod, (rec) => isTypedCtorValue(rec, false) || isTypedNewFromDyn(rec)) ||
         this.irNodeReachable(
@@ -10152,6 +10158,7 @@ export class Assembler {
         : {}),
       ...(this.tplLive ? { tpl: true as const } : {}),
       ...(this.objModelLive ? { objModel: true as const } : {}),
+      ...(this.bytesB.levelField() !== null ? { bytesLevel: this.bytesB.levelField()! } : {}),
       ...(this.regexIslandLive
         ? { regex: { reType: () => this.regex.regexType, test: () => this.dynRegexTestHelper() } }
         : {}),

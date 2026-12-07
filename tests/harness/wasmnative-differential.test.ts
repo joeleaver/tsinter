@@ -1073,6 +1073,7 @@ const CLAIM_FLOOR: string[] = [
   "3017-typed-array-dyn-call-arg.ts",
   "3018-typed-array-set-numbers.ts",
   "3019-typed-array-set-numbers.js",
+  "3033-typed-array-dyn-integrity.ts",
   "300-if-else.ts",
   "301-while.ts",
   "302-for.ts",
