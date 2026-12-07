@@ -76,6 +76,8 @@ const SIZE_LEGACY_N4 = [
 const SIZE_PENDING = [
   // The six split first:
   "backend/wasm/emitter.ts",
+  // one 787-line method (shapeEndHelper) whose body is one build over shared locals and closures; not cut by a pure move
+  "backend/wasm/assembler/assert/shape-end.ts",
   "frontend/lowering/lowerer.ts",
   // one 1721-line function (collectClassShapeInner); split in unit X2, not a pure move
   "frontend/lowering/classes/shape-inner.ts",

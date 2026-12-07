@@ -158,9 +158,11 @@ export function applyEdits(text, edits, tag) {
   return out;
 }
 
-export function writeOut(file, out, tag) {
+/* `oversize`: the file may exceed MAX_LINES (its unit lists it in
+ * eslint.config.mjs's SIZE_PENDING with the reason). */
+export function writeOut(file, out, tag, oversize = false) {
   const n = lineCount(out);
-  if (n > MAX_LINES) throw new Error(`${tag}: ${file} would be ${n} lines, over ${MAX_LINES}`);
+  if (n > MAX_LINES && !oversize) throw new Error(`${tag}: ${file} would be ${n} lines, over ${MAX_LINES}`);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, out);
   return [file, n];
