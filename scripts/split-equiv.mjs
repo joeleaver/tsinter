@@ -23,9 +23,8 @@
  *     program the wasm lane refuses never reaches the translator on either lane; its refusal is already compared.
  *     If the native target refuses on this host so that no module is translated, the run exits 2 (it compared nothing).
  *     Not covered: wasm2c's other entry point, `wasmToC` (the regex-engine subset, backend/regex-native.ts). A unit
- *     that moves wasm2c code also runs packages/compiler/test/native-regex-engine-drift.test.ts (a legacy-lane file:
- *     SCRIPTC_LEGACY_LANES=1, tests/harness/legacy-lanes.ts), which checks that
- *     path against the checked-in scr_regex_engine.h.
+ *     that moves wasm2c code is also covered by packages/compiler/test/native-regex-engine-drift.test.ts (run by
+ *     default, and in the PR tier's lint + tsc job), which checks that path against the checked-in scr_regex_engine.h.
  * Each side's workers get their own fresh provenance source cache (SCRIPTC_PROVENANCE_CACHE, under the scratch dir),
  * so neither side reads trees the other (or an earlier run) fetched.
  * Both compilers compile the same files (the working tree's corpus) from the same cwd, so no path differs between the
