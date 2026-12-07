@@ -3,7 +3,7 @@
  * in JavaScript files, class instances, strings, arrays, records). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import type { ClassInfo } from "../lower-classes.js";
+import type { ClassInfo } from "../classes/class-info.js";
 import { classInstanceRestValue } from "../class-rest.js";
 import { BOOL, DYN, F64, IrExpr, IrStmt, IrType, STRING, isUnitType } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";

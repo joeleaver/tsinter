@@ -41,7 +41,7 @@ import { BOOL, BYTES_U8, DYN, F64, JSVAL, nodeClassLabel, IrExpr, IrStmt, IrType
 import { noLoweringDiag, type ScrDiagnostic } from "../../diagnostics/diagnostic.js";
 import { PoisonError } from "./lowerer.js";
 import { locOf } from "../program.js";
-import type { ClassInfo } from "./lower-classes.js";
+import type { ClassInfo } from "./classes/class-info.js";
 import { afterArgs, evaluateArgsFirst, plainFieldPresent, holeFenceStmt, isUndefExpr, mayHoldSlotUndef, pureReemittable, undefElse } from "./lower-exprs.js";
 import { orderFields, orderedFieldStmts, orderedShape } from "./record-order.js";
 

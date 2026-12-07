@@ -33,7 +33,8 @@ import type { Lowerer } from "./lowerer.js";
 import * as ts from "../ts7/adapter.js";
 import { isUndefExpr } from "./lower-exprs.js";
 import { emitterRooted } from "./lower-emitter.js";
-import { EMITTER_API_MEMBERS, type ClassInfo } from "./lower-classes.js";
+import { EMITTER_API_MEMBERS } from "./classes/builtin-bases.js";
+import { type ClassInfo } from "./classes/class-info.js";
 import { boundMethodFn, exitArg, implicitMethodOf, liftOut, methodCall, methodFnGlobal } from "./class-view-calls.js";
 import { BOOL, DYN, JSVAL, STRING, VOID, typeKey, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 

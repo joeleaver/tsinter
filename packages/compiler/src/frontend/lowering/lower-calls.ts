@@ -35,7 +35,11 @@ import { OBJECT_PROTO_NAMES, forInArrayKey, holeFencedArray, isGlobalUndefined, 
 import { orderedRecordWrite, evaluateArgsFirst, checkAfterArgs, undefFenceGuard, isUndefExpr, undefCallSpreadGuard, undefFnParamGuard, plainFieldPresent, boolCanon, boolToNumber, droppableStatic, mayHoldSlotUndef, undefIterGuard, toNumberCanon, undefRecvGuard, undefToObjectGuard, undefinedAsText, lowerPromiseAllTupleCall, lowerPromiseRejectCall, probeLower, probeLowerDyn, probeLowerHeld, holdProbe, releaseHeldProbe, templateRawTextOf, asDynOperand } from "./lower-exprs.js";
 import { httpClientFnBindingOf, isStreamUndefCallExpr, lowerHttpClientFnCall } from "./lower-server.js";
 import { dynArrayTarget, isStdlibArrayCallee, lowerDynArrayNew } from "./dyn-array-make.js";
-import { EMITTER_API_MEMBERS, exactInstanceClassOf, findGenericMethodOn, lowerClassGenericMethodCall, lowerStaticMethodCall, thisReturnNarrow, type ClassInfo } from "./lower-classes.js";
+import { EMITTER_API_MEMBERS } from "./classes/builtin-bases.js";
+import { exactInstanceClassOf, findGenericMethodOn } from "./classes/hierarchy.js";
+import { lowerClassGenericMethodCall, thisReturnNarrow } from "./classes/generics.js";
+import { lowerStaticMethodCall } from "./classes/statics.js";
+import { type ClassInfo } from "./classes/class-info.js";
 import { emitterRooted, lowerEmitterMethodCall } from "./lower-emitter.js";
 import { lowerConsoleCall } from "./lower-console.js";
 import { STREAM_API_MEMBERS, lowerStreamMethodCall, lowerStreamModuleCall, lowerStreamStaticCall, streamSidesOf } from "./lower-stream.js";

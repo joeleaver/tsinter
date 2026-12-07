@@ -31,7 +31,7 @@ import { locOf } from "../program.js";
 import { isWriteTarget } from "../narrowing/syntax.js";
 import { assertedRecvGuardFor } from "./lower-exprs.js";
 import { memberRead } from "./lower-class-unions.js";
-import type { ClassInfo } from "./lower-classes.js";
+import type { ClassInfo } from "./classes/class-info.js";
 import type { ParamShape } from "./lower-calls.js";
 import type { Lowerer } from "./lowerer.js";
 

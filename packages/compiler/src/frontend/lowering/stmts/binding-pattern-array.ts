@@ -3,7 +3,7 @@
  * iterables, strings, checked-dynamic values, typed arrays, arrays). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import type { ClassIteratorInfo } from "../lower-classes.js";
+import type { ClassIteratorInfo } from "../classes/iterators.js";
 import { BOOL, DYN, F64, IrExpr, IrRecordShape, IrStmt, IrType, STRING, arrayOf } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { strCharsCall } from "../lower-containers.js";

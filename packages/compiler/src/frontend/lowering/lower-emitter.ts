@@ -39,7 +39,8 @@
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { dynFallbackType, jsFuncNameOf, newFnCtx } from "./lowerer.js";
-import { EMITTER_API_MEMBERS, type ClassInfo } from "./lower-classes.js";
+import { EMITTER_API_MEMBERS } from "./classes/builtin-bases.js";
+import { type ClassInfo } from "./classes/class-info.js";
 import { isJsSourceFile, locOf } from "../program.js";
 import { arrayOf, BOOL, canBoxFuncIntoDyn, canConvertToDyn, DYN, F64, IrExpr, IrFunction, IrLocal, IrParam, IrStmt, IrType, isUnitType, STRING, SrcLoc, typeEquals, typeKey, UNDEFINED_T, VOID } from "../../ir/nodes.js";
 import { undefFnParamGuard } from "./lower-exprs.js";

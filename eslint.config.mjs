@@ -77,7 +77,10 @@ const SIZE_PENDING = [
   // The six split first:
   "backend/wasm/emitter.ts",
   "frontend/lowering/lowerer.ts",
-  "frontend/lowering/lower-classes.ts",
+  // one 1721-line function (collectClassShapeInner); split in unit X2, not a pure move
+  "frontend/lowering/classes/shape-inner.ts",
+  // one 1089-line function (lowerNew); split in unit X1, not a pure move
+  "frontend/lowering/classes/new.ts",
   // The later waves:
   "backend/cc.ts",
   "backend/wasm/abi.ts",

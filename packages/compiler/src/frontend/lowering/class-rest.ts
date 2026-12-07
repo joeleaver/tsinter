@@ -13,7 +13,7 @@ import type * as ts from "../ts7/adapter.js";
 import { BOOL, type IrExpr, type IrFunction, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import { fencedValue } from "./class-views.js";
 import { locOf } from "../program.js";
-import type { ClassInfo } from "./lower-classes.js";
+import type { ClassInfo } from "./classes/class-info.js";
 import type { Lowerer } from "./lowerer.js";
 import { destBinding } from "./width-copy-fresh.js";
 import { tkey } from "./width-copy-tables.js";
