@@ -322,7 +322,6 @@ static wasm_trap_t *dispatch(void *env, wasmtime_caller_t *caller, const wasmtim
       uint32_t n = (uint32_t)args[k++].of.i32;
       v.s = (const char *)memp() + p;
       v.n = n;
-      (void)list_elem;
     } else {
       const wasmtime_val_t *w = &args[k++];
       switch (c) {
@@ -466,9 +465,9 @@ static int marshal_text(Cls c, const char *buf, wasmtime_val_t *w) {
       w[1].of.i32 = (int32_t)n;
       return 2;
     }
-    case C_LU8: case C_LS32: case C_LU32: case C_LF32: {
+    case C_LU8: case C_LS32: case C_LU32: case C_LF32: case C_LF64: {
       /* a JSON array of numbers */
-      size_t es = c == C_LU8 ? 1 : 4, n = 0, capn = 16;
+      size_t es = list_elem(c), n = 0, capn = 16;
       uint8_t *bytes = malloc(capn * es);
       for (const char *p = buf + 1; *p && *p != ']';) {
         while (*p == ' ' || *p == ',') p++;
@@ -479,6 +478,7 @@ static int marshal_text(Cls c, const char *buf, wasmtime_val_t *w) {
         if (n == capn) { capn *= 2; bytes = realloc(bytes, capn * es); }
         if (c == C_LU8) bytes[n] = (uint8_t)d;
         else if (c == C_LF32) { float f = (float)d; memcpy(bytes + 4 * n, &f, 4); }
+        else if (c == C_LF64) memcpy(bytes + 8 * n, &d, 8);
         else if (c == C_LU32) { uint32_t u = (uint32_t)d; memcpy(bytes + 4 * n, &u, 4); }
         else { int32_t i = (int32_t)d; memcpy(bytes + 4 * n, &i, 4); }
         n++;

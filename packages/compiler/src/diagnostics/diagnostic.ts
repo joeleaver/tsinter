@@ -1109,7 +1109,7 @@ export function wasmLibSignatureDiag(what: string, detail: string, loc: SrcLoc):
     code: "SC4003",
     message: `${what}: ${detail}`,
     loc,
-    hint: "classes and their TypeScript types: f64 f32 s8 u8 s16 u16 s32 u32 (number), s64 u64 (bigint), bool (boolean), string (string), list<u8> (Uint8Array), list<s32> (Int32Array), list<u32> (Uint32Array), list<f32> (Float32Array); without a profile number is f64 and bigint is s64",
+    hint: "classes and their TypeScript types: f64 f32 s8 u8 s16 u16 s32 u32 (number), s64 u64 (bigint), bool (boolean), string (string), list<u8> (Uint8Array), list<s32> (Int32Array), list<u32> (Uint32Array), list<f32> (Float32Array), list<f64> (Float64Array); without a profile number is f64 and bigint is s64",
   };
 }
 

@@ -17,7 +17,7 @@ import { pathToFileURL } from "node:url";
 import type { Lowerer } from "./lowerer.js";
 import { orderNoteKeyedWrite, orderNoteLiteral, orderNoteSpread, orderNoteWrite, orderedPresence, orderedShape, forgetSpreadSnapshots, spreadSnapshotEntry, spreadSnapshots, type SpreadPart } from "./record-order.js";
 import type { ModuleTdz } from "./module-tdz.js";
-import { ARRAYBUFFER_T, BOOL, CAUGHT, FN_PROTO_STUB, DYN, DYN_HANDLE_KINDS, accessorSlotProp, isInternalField, nodeClassLabel, shapeFieldCopy, F64, IrExpr, IrFunction, IrJsOp, IrLocal, IrRecordShape, IrStmt, IrType, JSVAL, NULL_T, REF_TRUTHY_KINDS, REGEX, RUNTIME_ERROR_CLASSES, SEARCH_PARAMS_T, STRING, SrcLoc, UNDEFINED_T, VOID, arrayOf, canAdaptDynFuncTo, canBoxFuncIntoDyn, canDynCheckTo, funcOf, isJsonSafeType, isUnitType, jsOpResultKind, shapeHasAccessorSlots, typeEquals, typeKey, unionFuncSetArmsOk } from "../../ir/nodes.js";
+import { ARRAYBUFFER_T, BOOL, BYTES_ELEMS, bytesElemCtorName, bytesElemOfCtorName, CAUGHT, FN_PROTO_STUB, DYN, DYN_HANDLE_KINDS, accessorSlotProp, isInternalField, nodeClassLabel, shapeFieldCopy, F64, IrExpr, IrFunction, IrJsOp, IrLocal, IrRecordShape, IrStmt, IrType, JSVAL, NULL_T, REF_TRUTHY_KINDS, REGEX, RUNTIME_ERROR_CLASSES, SEARCH_PARAMS_T, STRING, SrcLoc, UNDEFINED_T, VOID, arrayOf, canAdaptDynFuncTo, canBoxFuncIntoDyn, canDynCheckTo, funcOf, isJsonSafeType, isUnitType, jsOpResultKind, shapeHasAccessorSlots, typeEquals, typeKey, unionFuncSetArmsOk } from "../../ir/nodes.js";
 import { classViewOf, fencedValue, liftClassReceiver, lowerConstructorName, viewableClass } from "./class-views.js";
 import { cjsClassExprWholeExportOf, cjsExportAssignmentOf, cjsExportDiscardReason, isCjsExportTableLiteral, isCjsJsFile, isJsSourceFile, isModuleExportsAccess, isNodeEsmFile, locOf } from "../program.js";
 import { ARRAY_METHODS, builtinFenceHintOf, builtinModuleConstExprOf, builtinModulesArrayLit, builtinModuleFnOf, CompoundOp, ISLAND_SURFACE, isChildSurfaceMember, MAP_METHODS, NARROW_FIRST, SET_METHODS, STR_METHODS, UNSUPPORTED_EXPR, sideEffectFreeOptionValue, stdlibGlobalNameOf } from "./surfaces.js";
@@ -6096,7 +6096,7 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
       if (name === "slice" || name === "subarray" || name === "set" || name === "toString") {
         L.unsupported("SC1090", expr, `typed-array methods as values (call '${name}' directly)`);
       }
-      // Item 10: a 32-bit typed array's `constructor` (typed-ctor-value.ts).
+      // Items 10 and 11: a non-u8 typed array's `constructor` (typed-ctor-value.ts).
       if (name === "constructor") return typedCtorOfStatic(L, expr);
       return null; // fill, reverse, ... → the SC2020 member fence
     }
@@ -12422,7 +12422,7 @@ export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
   /** The standard-library classes whose values are known not to be a
    * DataView (a DataView shares the u8 bytes representation, so a
    * static-kind `instanceof Uint8Array` answer must know it is not one). */
-  const NOT_DATAVIEW_CLASSES = new Set(["Uint8Array", "Uint32Array", "Int32Array", "Float32Array", "ArrayBuffer", "SharedArrayBuffer", "Buffer"]);
+  const NOT_DATAVIEW_CLASSES = new Set([...BYTES_ELEMS.map(bytesElemCtorName), "ArrayBuffer", "SharedArrayBuffer", "Buffer"]);
 
   /** Whether every value of `t` is known not to be a DataView: each union
    * part a primitive or one of NOT_DATAVIEW_CLASSES (stdlib provenance); a
@@ -12554,7 +12554,7 @@ export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
       // Uint8Array, as in Node; a DataView rides the u8 bytes kind and is
       // fenced out of the Uint8Array answer by its own static type below.
       if (ts.isIdentifier(expr.right) && L.sharedDynamic && !L.caughtLocalOf(expr.left)) {
-        const ctor = (["ArrayBuffer", "Uint8Array", "Uint32Array", "Int32Array", "Float32Array"] as const)
+        const ctor = ["ArrayBuffer", ...BYTES_ELEMS.map(bytesElemCtorName)]
           .find((n) => L.isStdlibGlobal(expr.right as ts.Identifier, n));
         if (ctor) {
           const leftTs = L.typeOf(expr.left);
@@ -12570,7 +12570,7 @@ export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
             );
           }
           if (relevant(leftIr)) {
-            const elem = ctor === "Uint8Array" ? "u8" : ctor === "Uint32Array" ? "u32" : ctor === "Int32Array" ? "i32" : "f32";
+            const elem = bytesElemOfCtorName(ctor);
             const pred = (t: IrType): boolean =>
               ctor === "ArrayBuffer" ? t.kind === "arraybuffer" : t.kind === "bytes" && t.elem === elem;
             return staticKindTest(L, L.lowerExpr(expr.left), expr.left, pred, `'instanceof ${ctor}'`, loc);

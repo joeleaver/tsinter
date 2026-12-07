@@ -3,7 +3,7 @@
  * identity, union definitions, functions, parameters, globals and locals. */
 import type { IrClassDef, IrRecordShape } from "./classes.js";
 import type { IrStmt } from "./stmts.js";
-import { type IrType, F64, VOID, STRING, BYTES_U8, BOOL, BIGINT_T, type SrcLoc } from "./types.js";
+import { bytesElemSize, type IrBytesElem, type IrType, F64, VOID, STRING, BYTES_U8, BOOL, BIGINT_T, type SrcLoc } from "./types.js";
 
 /* ── module ────────────────────────────────────────────────────────────── */
 
@@ -152,11 +152,25 @@ export const WASMLIB_MEMORY_FNS: ReadonlyMap<string, { params: IrType[]; result:
   ["copyI32", { params: [F64, F64], result: { kind: "bytes", elem: "i32" } }],
   ["copyU32", { params: [F64, F64], result: { kind: "bytes", elem: "u32" } }],
   ["copyF32", { params: [F64, F64], result: { kind: "bytes", elem: "f32" } }],
+  ["copyF64", { params: [F64, F64], result: { kind: "bytes", elem: "f64" } }],
 ]);
 
-/** The IR type a library class's TS value has; null where the tier has no
- * such value (list<f64>: no Float64Array representation yet). */
-export function wasmLibClassType(cls: IrWasmLibClass): IrType | null {
+/** The library list class of each typed-array element kind. */
+const WASMLIB_LIST_CLASS: Readonly<Record<IrBytesElem, IrWasmLibClass>> = {
+  u8: "list<u8>",
+  i32: "list<s32>",
+  u32: "list<u32>",
+  f32: "list<f32>",
+  f64: "list<f64>",
+};
+
+/** The library list class a typed array of element kind `elem` crosses as. */
+export function wasmLibListClass(elem: IrBytesElem): IrWasmLibClass {
+  return WASMLIB_LIST_CLASS[elem];
+}
+
+/** The IR type a library class's TS value has. */
+export function wasmLibClassType(cls: IrWasmLibClass): IrType {
   switch (cls) {
     case "bool":
       return BOOL;
@@ -174,10 +188,17 @@ export function wasmLibClassType(cls: IrWasmLibClass): IrType | null {
     case "list<f32>":
       return { kind: "bytes", elem: "f32" };
     case "list<f64>":
-      return null;
+      return { kind: "bytes", elem: "f64" };
     default:
       return F64;
   }
+}
+
+/** A list class's element size in bytes (its staging alignment); null for
+ * a class that is no list. */
+export function wasmLibListElemSize(cls: IrWasmLibClass): number | null {
+  const t = wasmLibClassType(cls);
+  return t.kind === "bytes" ? bytesElemSize(t.elem) : null;
 }
 
 /** One outbound native FFI declaration, copied from the validated format-1

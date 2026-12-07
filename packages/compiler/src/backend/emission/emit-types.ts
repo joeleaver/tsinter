@@ -558,8 +558,10 @@ export function elemKindC(elem: IrType): string {
   }
 }
 
-/** The runtime's element-kind tag for a bytes (typed array) type. */
-export function bytesElemKindC(elem: "u8" | "u32" | "i32" | "f32"): string {
+/** The runtime's element-kind tag for a bytes (typed array) type. The C
+ * runtime has no f64 kind: Float64Array maps only on the WasmGC lanes. */
+export function bytesElemKindC(elem: "u8" | "u32" | "i32" | "f32" | "f64"): string {
+  if (elem === "f64") throw new Error("emitter bug: Float64Array reached a C lane");
   return elem === "u8" ? "SCR_BYTES_U8" : elem === "u32" ? "SCR_BYTES_U32" : elem === "i32" ? "SCR_BYTES_I32" : "SCR_BYTES_F32";
 }
 

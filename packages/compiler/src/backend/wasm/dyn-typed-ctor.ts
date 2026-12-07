@@ -35,8 +35,9 @@
  *
  * The box is marked by its signature code, TYPED_CTOR_SIG; dyn.ts and
  * objmodel.ts keep only the dispatch hooks. */
+import type { IrBytesElem } from "../../ir/nodes.js";
 import { Code } from "./code.js";
-import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF, FN_NAME, FN_SIG, type DynBuilder } from "./dyn.js";
+import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF, FN_NAME, FN_SIG, DynBuilder } from "./dyn.js";
 import { F64, I32, type ValType } from "./module.js";
 import { emitFlatCast } from "./strings.js";
 
@@ -47,7 +48,7 @@ const EQ_HEAP = -0x13;
  * every builtin's box is; no other box uses it. */
 export const TYPED_CTOR_SIG = -9;
 
-export type CtorElem = "u8" | "u32" | "i32" | "f32";
+export type CtorElem = IrBytesElem;
 
 /** The constructors this module builds, by element kind. */
 export const TYPED_CTORS: readonly (readonly [CtorElem, string])[] = [
@@ -55,6 +56,7 @@ export const TYPED_CTORS: readonly (readonly [CtorElem, string])[] = [
   ["u32", "Uint32Array"],
   ["i32", "Int32Array"],
   ["f32", "Float32Array"],
+  ["f64", "Float64Array"],
 ];
 
 /** The element kind of a constructor name, or undefined. */
@@ -212,7 +214,7 @@ export class TypedCtor {
         c.localSet(S);
         this.copy(c, elem, "u8", S, OUT, N, I);
       });
-      // A Uint32Array, Int32Array or Float32Array: a converted copy.
+      // A Uint32Array, Int32Array, Float32Array or Float64Array: a converted copy.
       if (b.typedLive) {
         b.typedArm(c, X, K, () => {
           c.localGet(X);
@@ -220,7 +222,7 @@ export class TypedCtor {
           c.refCast(b.typedT());
           c.structGet(b.typedT(), 0);
           c.localSet(S);
-          for (const [src, code] of [["u32", 1], ["i32", 2], ["f32", 3]] as const) {
+          for (const [src, code] of DynBuilder.TYPED_ELEMS) {
             c.localGet(X);
             c.structGet(dynT, DYN_REF);
             c.refCast(b.typedT());
@@ -331,7 +333,7 @@ export class TypedCtor {
       c.structGet(b.fnT(), FN_NAME);
       c.localSet(NAME);
       for (const [elem, name] of TYPED_CTORS) {
-        // A 32-bit kind's box exists only where dynamic typed arrays do.
+        // A non-u8 kind's box exists only where dynamic typed arrays do.
         if (elem !== "u8" && !b.typedLive) continue;
         this.nameIs(c, NAME, name);
         c.ifVoid();
@@ -405,7 +407,7 @@ export class TypedCtor {
       });
       if (b.typedLive) {
         b.typedArm(c, V, K, () => {
-          for (const [code, name] of [[1, "Uint32Array"], [2, "Int32Array"], [3, "Float32Array"]] as const) {
+          for (const [, code, name] of DynBuilder.TYPED_ELEMS) {
             c.localGet(V);
             c.structGet(dynT, DYN_REF);
             c.refCast(b.typedT());
@@ -477,7 +479,7 @@ export class TypedCtor {
 }
 
 /** Is the IR node `rec` a typed-array constructor read as a value (the
- * `typed.ctor` libCall), of a 32-bit kind when `wide` (whose `new` makes a
+ * `typed.ctor` libCall), of a non-u8 kind when `wide` (whose `new` makes a
  * dynamic typed array, so `$dynTyped` is live)? */
 export function isTypedCtorValue(rec: Record<string, unknown>, wide: boolean): boolean {
   if (rec["kind"] !== "libCall" || rec["fn"] !== "typed.ctor") return false;

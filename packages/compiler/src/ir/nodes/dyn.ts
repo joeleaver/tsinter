@@ -243,8 +243,8 @@ export function canConvertToDyn(
   t: IrType,
   getRecord: (shapeId: string) => IrRecordShape | undefined,
   getUnion: (unionId: string) => IrUnionDef | undefined,
-  // The one-world WasmGC lanes: a Uint32Array, Int32Array or Float32Array
-  // crosses too, BY REFERENCE (SEMANTICS.md S014's bytes amendment),
+  // The one-world WasmGC lanes: a Uint32Array, Int32Array, Float32Array or
+  // Float64Array crosses too, BY REFERENCE (SEMANTICS.md S014's bytes amendment),
   // anywhere a bytes<u8> can: bare, as a union arm, as a record field.
   // Off by default: the legacy lanes' dyn code has no non-u8 bytes kind.
   oneWorld = false,

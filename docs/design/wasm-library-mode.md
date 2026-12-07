@@ -1020,10 +1020,9 @@ Where this differs from §2, this section wins.
   list), valid until that export is called again. An export's arguments
   are decoded before module evaluation runs on a first call, so a top level
   may allocate. Lists: `list<u8>` (Uint8Array), `list<s32>` (Int32Array),
-  `list<u32>` (Uint32Array), `list<f32>` (Float32Array). `list<f64>`
-  refuses by name, and cannot be tested yet: the tier has no Float64Array
-  (its typed arrays are u8/i32/u32/f32 views of one byte storage, IR
-  `bytes`), which is a separate language gap for the general queue.
+  `list<u32>` (Uint32Array), `list<f32>` (Float32Array), `list<f64>`
+  (Float64Array, since census item 11; eight bytes an element, row
+  `p2-lists-f64`).
 - **The memory model (S147):** a fixed layout, a first-fit heap with
   headers checked when walked, zeroed blocks and scratch, a 1 GiB limit;
   out-of-block access is the program's to get right, as in C.
@@ -1031,7 +1030,7 @@ Where this differs from §2, this section wins.
   "tsinter:memory" { export const mem: {...} }`, the bridge's
   tsinter-memory.d.ts); tsinter recognizes `mem.<fn>(...)` by name: scratch,
   alloc, free, u8, i32, u32, f32, f64, setU8, setI32, setU32, setF32,
-  setF64, utf8, copyU8, copyI32, copyU32, copyF32. Little-endian, byte
+  setF64, utf8, copyU8, copyI32, copyU32, copyF32, copyF64. Little-endian, byte
   addresses, bounds-checked (outside memory: a fence); a value that does not
   fit a setter's width is a fence (S143).
 - **Arity (P2):** `max_import_params` counts wasm parameters (a pointer class

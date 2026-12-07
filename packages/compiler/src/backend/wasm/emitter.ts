@@ -85,6 +85,7 @@ import {
   moduleUsesSymbol,
   type IrWasmLib,
   type IrWasmLibClass,
+  wasmLibListElemSize,
 } from "../../ir/nodes.js";
 import { bridgeStop } from "../../ir/checked-narrowing.js";
 import { computeMayThrow, presentLocals, provenPresent } from "../emission/may-throw.js";
@@ -10158,8 +10159,8 @@ export class Assembler {
       ...(this.typedDynLive
         ? {
             typed: {
-              get: (elem: "u32" | "i32" | "f32") => this.bytesB.get(elem),
-              set: (elem: "u32" | "i32" | "f32") => this.bytesB.setElem(elem),
+              get: (elem: "u32" | "i32" | "f32" | "f64") => this.bytesB.get(elem),
+              set: (elem: "u32" | "i32" | "f32" | "f64") => this.bytesB.setElem(elem),
               refuse: (c: Code, what: string): void => {
                 this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, what), null);
               },
@@ -10169,9 +10170,9 @@ export class Assembler {
       ...(this.bytesCtorLive
         ? {
             bytesCtor: {
-              newLen: (elem: "u8" | "u32" | "i32" | "f32") => this.bytesB.newLen(elem),
-              get: (elem: "u8" | "u32" | "i32" | "f32") => this.bytesB.get(elem),
-              set: (elem: "u8" | "u32" | "i32" | "f32") => this.bytesB.setElem(elem),
+              newLen: (elem: "u8" | "u32" | "i32" | "f32" | "f64") => this.bytesB.newLen(elem),
+              get: (elem: "u8" | "u32" | "i32" | "f32" | "f64") => this.bytesB.get(elem),
+              set: (elem: "u8" | "u32" | "i32" | "f32" | "f64") => this.bytesB.setElem(elem),
             },
           }
         : {}),
@@ -31808,7 +31809,7 @@ export class Assembler {
             return;
           }
           /* ── increment 18 stage C, round R1: DataView. dataViewNew's
-           * RECEIVER may be any elem kind (u8/u32/i32/f32 — `.buffer` is
+           * RECEIVER may be any elem kind (u8/u32/i32/f32/f64 — `.buffer` is
            * valid on every typed array) but the helper itself is NOT
            * elem-templated (typedarrays.ts's dataViewNewHelper doc
            * comment has the full story — it bounds against the shared
@@ -54673,7 +54674,8 @@ export class Assembler {
       case "list<s32>":
       case "list<u32>":
       case "list<f32>":
-        c.call(this.libStageList(cls === "list<u8>" ? 1 : 4));
+      case "list<f64>":
+        c.call(this.libStageList(wasmLibListElemSize(cls)!));
         return;
       default:
         this.refuse(`library:class:${cls}`, loc);
@@ -54711,7 +54713,8 @@ export class Assembler {
       case "list<s32>":
       case "list<u32>":
       case "list<f32>":
-        c.i32Const(cls === "list<u8>" ? 1 : 4);
+      case "list<f64>":
+        c.i32Const(wasmLibListElemSize(cls)!);
         c.call(this.libMemToBytes());
         return;
       default:
@@ -55406,8 +55409,9 @@ export class Assembler {
       case "copyU8":
       case "copyI32":
       case "copyU32":
-      case "copyF32": {
-        const es = name === "utf8" || name === "copyU8" ? 1 : 4;
+      case "copyF32":
+      case "copyF64": {
+        const es = name === "utf8" || name === "copyU8" ? 1 : name === "copyF64" ? 8 : 4;
         const p = this.acquireScratch(F64);
         const n = this.acquireScratch(F64);
         this.walkValue(e.args[0]!);
@@ -55676,7 +55680,7 @@ export class Assembler {
           w.u8(0x41);
           w.sleb(0);
         });
-        const es = ex.result === "list<u8>" || ex.result === "string" ? 1 : 4;
+        const es = ex.result === "string" ? 1 : wasmLibListElemSize(ex.result)!;
         const bl = params.length + extraLocals.length;
         extraLocals.push(this.bytesB.bytesRef(), I32);
         c.localGet(resLocal);

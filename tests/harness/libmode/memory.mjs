@@ -144,6 +144,10 @@ export function createMemory(fence) {
       u32("the length of mem.copyF32", n, 2147483647);
       return new Float32Array(buf.slice(range("mem.copyF32", p, 4 * n), p + 4 * n));
     },
+    copyF64(p, n) {
+      u32("the length of mem.copyF64", n, 2147483647);
+      return new Float64Array(buf.slice(range("mem.copyF64", p, 8 * n), p + 8 * n));
+    },
   };
   /** The result buffer of an export returning a pointer class: the
    * module's free/alloc at the end of the call (the wasm emitter's

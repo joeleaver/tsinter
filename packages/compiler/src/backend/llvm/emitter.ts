@@ -855,8 +855,12 @@ const USES_TIMERS_LIB_FNS = new Set<string>([
   "timers.queueMicrotaskDyn", "timers.setImmediateFnValue", "timers.immediatePromise",
 ]);
 
-/** ScrBytesElem (scr_runtime.h): U8, U32, F32, I32. */
-const BYTES_ELEM_NUM: Record<"u8" | "u32" | "f32" | "i32", number> = { u8: 0, u32: 1, f32: 2, i32: 3 };
+/** ScrBytesElem (scr_runtime.h): U8, U32, F32, I32. The C runtime has no f64
+ * kind: Float64Array maps only on the WasmGC lanes. */
+function bytesElemNum(elem: "u8" | "u32" | "f32" | "i32" | "f64"): number {
+  if (elem === "f64") throw new Error("llvm emitter bug: Float64Array reached the LLVM lane");
+  return { u8: 0, u32: 1, f32: 2, i32: 3 }[elem];
+}
 
 /** ScrBytesNumKind + littleEndian per readNum/writeNum kind token —
  * emit-types.ts's BYTES_NUM_KIND_C with the enum values spelled out
@@ -5682,7 +5686,7 @@ class LlEmitter {
         // typed array length" RangeError) — pending check after the temp
         // joins its frame.
         if (e.type.kind !== "bytes") throw new Error("llvm emitter bug: bytesNew of non-bytes type");
-        const kind = BYTES_ELEM_NUM[e.type.elem];
+        const kind = bytesElemNum(e.type.elem);
         if (!e.source) {
           this.declare(`declare ptr @scr_bytes_new(i32, double)`);
           const t = B.tmp();

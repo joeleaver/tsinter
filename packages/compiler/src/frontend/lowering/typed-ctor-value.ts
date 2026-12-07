@@ -3,17 +3,18 @@
  * `numbers(parts, key, 3, Float32Array)` then `new Kind(list)`).
  *
  * On the one-world WasmGC lanes:
- *   - `Uint8Array`, `Uint32Array`, `Int32Array` or `Float32Array` read as
+ *   - `Uint8Array`, `Uint32Array`, `Int32Array`, `Float32Array` or
+ *     `Float64Array` (census item 11) read as
  *     a value is the `typed.ctor` libCall: the interned constructor box a
  *     typed array's `constructor` reads as, so `Float32Array === new
  *     Float32Array(1).constructor` holds as in Node. `new` through it, a
  *     call without `new` and `instanceof` are the backend's
  *     (backend/wasm/dyn-typed-ctor.ts);
- *   - `new Float32Array(x)` (and the other 32-bit kinds) over a dynamic
+ *   - `new Float32Array(x)` (and the other non-u8 kinds) over a dynamic
  *     `x` is the `typed.newFromDyn` libCall: Node's construction from a
  *     length, an Array or a typed array;
  *   - `Float32Array.name`, `.length` and `.BYTES_PER_ELEMENT` fold, a
- *     32-bit typed array's `constructor` is the box, and `v instanceof
+ *     non-u8 typed array's `constructor` is the box, and `v instanceof
  *     Float32Array` over a dynamic `v` asks the box;
  *   - a DataView (and a provable Buffer) carries its mark on the value
  *     (bytes-view-mark.ts), so a failed boundary check names it and a
@@ -23,12 +24,10 @@
  * SEMANTICS.md S043 (the item-10 constructor clauses). */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import { BOOL, DYN, F64, JSVAL, STRING, type IrExpr, type IrType, type SrcLoc } from "../../ir/nodes.js";
+import { BOOL, BYTES_ELEMS, bytesElemCtorName, bytesElemOfCtorName, bytesElemSize, DYN, F64, JSVAL, STRING, type IrExpr, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 
-const TYPED_CTOR_NAMES: ReadonlySet<string> = new Set(["Uint8Array", "Uint32Array", "Int32Array", "Float32Array"]);
-
-const TYPED_32_NAMES = { u32: "Uint32Array", i32: "Int32Array", f32: "Float32Array" } as const;
+const TYPED_CTOR_NAMES: ReadonlySet<string> = new Set(BYTES_ELEMS.map(bytesElemCtorName));
 
 /** Is `name` a typed-array constructor that has a value here? */
 export function isTypedCtorValueName(name: string): boolean {
@@ -37,7 +36,7 @@ export function isTypedCtorValueName(name: string): boolean {
 
 /** The stdlib typed-array constructor `name` read as a value: the
  * interned constructor box. Null off the one-world lanes and for any other
- * name (Float64Array and the other kinds have no lowering at all). */
+ * name (Int8Array and the other kinds have no lowering at all). */
 export function typedCtorValue(L: Lowerer, name: string, loc: SrcLoc): IrExpr | null {
   if (L.sharedDynamic !== true || !TYPED_CTOR_NAMES.has(name)) return null;
   return { kind: "libCall", fn: "typed.ctor", args: [{ kind: "strLit", value: name, type: STRING, loc }], type: DYN, loc };
@@ -59,13 +58,13 @@ export function typedCtorStaticMember(L: Lowerer, expr: ts.PropertyAccessExpress
     case "length":
       return { kind: "numLit", value: 3, type: F64, loc };
     case "BYTES_PER_ELEMENT":
-      return { kind: "numLit", value: ctor === "Uint8Array" ? 1 : 4, type: F64, loc };
+      return { kind: "numLit", value: bytesElemSize(bytesElemOfCtorName(ctor)!), type: F64, loc };
     default:
       return null;
   }
 }
 
-/** `v instanceof Float32Array` (or any of the four kinds) over a dynamic
+/** `v instanceof Float32Array` (or any of the five kinds) over a dynamic
  * `v` on the one-world lanes: the object model's instanceof against the
  * interned constructor box, which answers from the value's own kind
  * (backend/wasm/dyn-typed-ctor.ts isInstance; a DataView is no
@@ -83,7 +82,7 @@ export function typedInstanceOfDyn(L: Lowerer, expr: ts.BinaryExpression): IrExp
   return { kind: "jsOp", op: "instanceOf", args: [left, right], type: BOOL, loc };
 }
 
-/** `x.constructor` for a static typed array `x` (`expr`) of a 32-bit
+/** `x.constructor` for a static typed array `x` (`expr`) of a non-u8
  * kind on the one-world lanes: `x` is evaluated, then the interned box.
  * A Uint8Array keeps the SC2020 member fence: its value may be a Buffer
  * or a DataView, whose `constructor` differs. Null when not claimed. */
@@ -94,7 +93,7 @@ export function typedCtorOfStatic(L: Lowerer, expr: ts.PropertyAccessExpression)
   const loc = locOf(expr);
   const receiver = L.lowerExpr(expr.expression);
   if (receiver.type.kind !== "bytes") return null;
-  const name = TYPED_32_NAMES[t.elem];
+  const name = bytesElemCtorName(t.elem);
   return {
     kind: "seqExpr",
     stmts: [{ kind: "exprStmt", expr: receiver, loc }],
@@ -105,7 +104,7 @@ export function typedCtorOfStatic(L: Lowerer, expr: ts.PropertyAccessExpression)
 }
 
 /** `new <Kind>(src)` for a typed-array `type` over a static typed array
- * `src` of another 32-bit kind, on the one-world lanes: Node's converted
+ * `src` of another non-u8 kind, on the one-world lanes: Node's converted
  * copy, built by the same construction as a dynamic source. Null for a
  * Uint8Array source (its value may be a DataView, which Node reads as an
  * array-like without a length, so the static copy cannot be trusted) and

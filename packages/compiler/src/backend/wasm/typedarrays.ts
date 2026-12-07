@@ -4,7 +4,7 @@
  * (field names indicative; all THREE fields are immutable — only the
  * storage array's CONTENTS mutate, via array.set). `off` is a byte offset
  * from the storage array's start; `len` is an ELEMENT count. Element kind
- * (u8/u32/i32/f32) is static from the IR type and never stored — most ops
+ * (u8/u32/i32/f32/f64) is static from the IR type and never stored — most ops
  * below are interned per elem kind (like arrays.ts's per-element-type
  * vectors), even where u32/i32 could share bytes, for the same reason
  * arrays.ts doesn't collapse structurally-identical element kinds: one
@@ -36,7 +36,10 @@
  * trunc(v) mod 2^32 taking the [0,2^32) representative; ToUint8 is that
  * pattern's low byte, which array.set onto i8-packed storage takes
  * automatically — no explicit `& 0xFF` needed); f32 via f32.demote_f64
- * (round-to-nearest-even, exactly Float32Array's coercion).
+ * (round-to-nearest-even, exactly Float32Array's coercion). f64 (census
+ * item 11) stores the value's own 8 bytes (ToNumber, no rounding) and
+ * reads them back through f64.reinterpret_i64, the f64 slot's undefined
+ * pattern quieted (emitNotUndefBits, as readDoubleLE does).
  *
  * OOB element get/set TRAPS (uncatchable) — SEMANTICS.md S003's array
  * discipline, amended to cover typed arrays (see the amendment).
@@ -50,13 +53,15 @@
  * every sampled case, including the two-call distinction at start>len
  * (throws with an explicit end, silently no-ops without one) and the
  * wrap-mod-256 numeric-fill arm. */
+import { bytesElemCtorName, bytesElemSize, type IrBytesElem } from "../../ir/nodes.js";
 import { UNDEF_F64_BITS } from "./undef.js";
 import { BUF, LEN, type VecInfo } from "./arrays.js";
 import { Code } from "./code.js";
 import { buildSetFromArray } from "./typedarrays-set-array.js";
 import { F64, I32, I64, ModuleBuilder, type FieldType, type ValType } from "./module.js";
 
-export type BytesElem = "u8" | "u32" | "i32" | "f32";
+/** The IR element kinds (ir/nodes/types.ts IrBytesElem). */
+export type BytesElem = IrBytesElem;
 
 export interface BytesDeps {
   /** %w.concat's index (string building: messages, join). */
@@ -183,7 +188,15 @@ export class BytesBuilder {
   }
 
   private esize(elem: BytesElem): number {
-    return elem === "u8" ? 1 : 4;
+    return bytesElemSize(elem);
+  }
+
+  /** The extra locals an element READ of `elem` needs past the caller's
+   * own: f64 assembles its 8 bytes into one i64 (the undefined-pattern
+   * check reads the bits twice). Callers append these to their locals
+   * and pass the first one's index as emitWidenElem's BITS64. */
+  private widenLocals(elem: BytesElem): ValType[] {
+    return elem === "f64" ? [I64] : [];
   }
 
   /** Traps (uncatchable) if `elementCount * esize` would be ≥ 2^31 — the
@@ -193,7 +206,7 @@ export class BytesBuilder {
    * construction path funnels through (newLen on its ToIndex'd f64;
    * fromArrLit on its i32 source
    * length converted to f64 — that length is already capped below 2^31
-   * by arrays.ts's own vec-length guard, but a u32/i32/f32 elem's esize=4
+   * by arrays.ts's own vec-length guard, but a wider elem's esize (4, or 8 for f64)
    * multiplier can still carry the BYTE size past this cap, so it needs
    * the identical check, not a smaller one). Every OTHER bytes value
    * derives its length from an already-valid receiver (slice/subarray/
@@ -294,13 +307,21 @@ export class BytesBuilder {
 
   /** Widens the elem-kind's raw bits (already assembled/read into local
    * BITS for non-u8, or read raw for u8) to f64, pushing the result. For
-   * u8, reads directly off (BUFL, ADDR) since no assembly is needed. */
-  private emitWidenElem(c: Code, elem: BytesElem, BUFL: number, ADDR: number, BITS: number): void {
+   * u8, reads directly off (BUFL, ADDR) since no assembly is needed. f64
+   * assembles into the i64 local BITS64 (widenLocals) instead of BITS. */
+  private emitWidenElem(c: Code, elem: BytesElem, BUFL: number, ADDR: number, BITS: number, BITS64: number): void {
     if (elem === "u8") {
       c.localGet(BUFL);
       c.localGet(ADDR);
       c.arrayGetU(this.bufType());
       c.f64ConvertI32U();
+      return;
+    }
+    if (elem === "f64") {
+      this.emitAssembleI64(c, BUFL, ADDR, 8, true, BITS64);
+      emitNotUndefBits(c, BITS64);
+      c.localGet(BITS64);
+      c.f64ReinterpretI64();
       return;
     }
     c.i32Const(0);
@@ -334,7 +355,9 @@ export class BytesBuilder {
    * for u8 (one array.set — packed i8 storage auto-truncates the low
    * byte, so ToUint32's pattern IS ToUint8's) or 4 little-endian bytes for
    * the wider kinds (BITS is a scratch i32 local; u32/i32 share
-   * %w.toInt32's bit pattern, f32 goes through demote+reinterpret). */
+   * %w.toInt32's bit pattern, f32 goes through demote+reinterpret). f64
+   * stores the value's own bits, low word then high word, each re-read
+   * from VAL, so BITS stays the only scratch. */
   private emitScatterElem(c: Code, elem: BytesElem, VAL: number, BUFL: number, ADDR: number, BITS: number): void {
     if (elem === "u8") {
       c.localGet(BUFL);
@@ -342,6 +365,21 @@ export class BytesBuilder {
       c.localGet(VAL);
       c.call(this.deps.toInt32());
       c.arraySet(this.bufType());
+      return;
+    }
+    if (elem === "f64") {
+      for (const half of [0, 1]) {
+        c.localGet(VAL);
+        c.canonNaN();
+        c.i64ReinterpretF64();
+        if (half === 1) {
+          c.i64Const(32n);
+          c.i64ShrU();
+        }
+        c.i32WrapI64();
+        c.localSet(BITS);
+        this.emitScatterWord(c, BUFL, ADDR, 4 * half, BITS);
+      }
       return;
     }
     if (elem === "f32") {
@@ -354,11 +392,17 @@ export class BytesBuilder {
       c.call(this.deps.toInt32());
     }
     c.localSet(BITS);
+    this.emitScatterWord(c, BUFL, ADDR, 0, BITS);
+  }
+
+  /** The 4 little-endian bytes of the i32 in local BITS into (BUFL, ADDR +
+   * at .. ADDR + at + 3). */
+  private emitScatterWord(c: Code, BUFL: number, ADDR: number, at: number, BITS: number): void {
     for (let k = 0; k < 4; k++) {
       c.localGet(BUFL);
       c.localGet(ADDR);
-      if (k > 0) {
-        c.i32Const(k);
+      if (at + k > 0) {
+        c.i32Const(at + k);
         c.i32Add();
       }
       c.localGet(BITS);
@@ -446,8 +490,8 @@ export class BytesBuilder {
       c.localGet(V);
       c.structGet(this.bytesType(), STORAGE);
       c.localSet(BUFL);
-      this.emitWidenElem(c, elem, BUFL, ADDR, BITS);
-      this.mb.setBody(idx, [I32, I32, this.bufRefNN(), I32], c.bytes());
+      this.emitWidenElem(c, elem, BUFL, ADDR, BITS, BITS + 1);
+      this.mb.setBody(idx, [I32, I32, this.bufRefNN(), I32, ...this.widenLocals(elem)], c.bytes());
       return idx;
     });
   }
@@ -618,7 +662,7 @@ export class BytesBuilder {
    * offset arrives as 0 (ToIndex(undefined)). */
   abViewHelper(elem: BytesElem): number {
     const esz = this.esize(elem);
-    const cls = elem === "u8" ? "Uint8Array" : elem === "u32" ? "Uint32Array" : elem === "i32" ? "Int32Array" : "Float32Array";
+    const cls = bytesElemCtorName(elem);
     return this.cached(`abView:${elem}`, () => {
       const idx = this.mb.declareFunc(this.mb.funcType([this.abRef(), F64, I32, F64], [this.bytesRef()]), `%w.ab.view:${elem}`);
       const c = new Code();
@@ -1182,7 +1226,7 @@ export class BytesBuilder {
       c.i32Add();
       c.localSet(ADDR);
       c.localGet(OUT);
-      this.emitWidenElem(c, elem, BUFL, ADDR, BITS);
+      this.emitWidenElem(c, elem, BUFL, ADDR, BITS, BITS + 1);
       c.call(this.deps.f64VecPush1());
       c.localGet(I);
       c.i32Const(1);
@@ -1192,7 +1236,7 @@ export class BytesBuilder {
       c.end();
       c.end();
       c.localGet(OUT);
-      this.mb.setBody(idx, [I32, vref, I32, I32, this.bufRefNN(), I32], c.bytes());
+      this.mb.setBody(idx, [I32, vref, I32, I32, this.bufRefNN(), I32, ...this.widenLocals(elem)], c.bytes());
       return idx;
     });
   }
@@ -1270,7 +1314,7 @@ export class BytesBuilder {
         }
         c.i32Add();
         c.localSet(ADDR);
-        this.emitWidenElem(c, elem, BUFL, ADDR, BITS);
+        this.emitWidenElem(c, elem, BUFL, ADDR, BITS, S + 1);
         c.call(this.deps.f64ToStr());
         c.localSet(S);
         c.localGet(PARTS);
@@ -1316,7 +1360,7 @@ export class BytesBuilder {
       c.localGet(ACC);
       this.mb.setBody(
         idx,
-        [I32, I32, strRefT, this.bufRefNN(), I32, I32, I32, I32, partsRefT, strRefT],
+        [I32, I32, strRefT, this.bufRefNN(), I32, I32, I32, I32, partsRefT, strRefT, ...this.widenLocals(elem)],
         c.bytes(),
       );
       return idx;

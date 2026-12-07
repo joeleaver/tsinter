@@ -59,7 +59,7 @@ export type IrLibFnDateBytes =
   | "ab.asView"
   /** Census item 10, PR 2 (WasmGC lanes; backend/wasm/dyn-typed-ctor.ts):
    * `typed.ctor` [strLit name] -> dyn — Uint8Array, Uint32Array,
-   * Int32Array or Float32Array read as a VALUE: the one interned
+   * Int32Array, Float32Array or Float64Array read as a VALUE: the one interned
    * constructor box a typed array's `constructor` reads as, so the two
    * compare `===`. Never throws. `typed.newFromDyn` [dyn] -> bytes<elem
    * of the result type> — `new Float32Array(x)` over a dynamic `x`:
