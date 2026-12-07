@@ -1,0 +1,157 @@
+/* The types of the Assembler's own state: per-function state, record
+ * representations, the allSettled plan, a dyn walker under construction
+ * and the Function-eval thunk's scratch. */
+import type { IrExpr, IrLocal, IrRecordShape, IrType } from "../../../ir/nodes.js";
+import type { MapInfo } from "../maps.js";
+import { Code } from "../code.js";
+import type { ValType } from "../module.js";
+import type { WFunction } from "../statemachine.js";
+import type { Range } from "../i32.js";
+import { FRAME_SHAPE_PREFIX } from "./consts/layout.js";
+
+/** A resolution value cast from an `any` into a typed slot (board #234):
+ * the checked-dynamic `dynCheck` or the island's `jsExit`. */
+export type TypedDynResolution = Extract<IrExpr, { kind: "dynCheck" | "jsExit" }>;
+
+/* ── per-function state ────────────────────────────────────────────────── */
+
+export interface FnState {
+  fn: WFunction;
+  code: Code;
+  /** Perf unit P1: the unboxed f64 locals held in i32 slots (i32.ts),
+   * with their proven ranges. */
+  i32Locals: Map<string, Range>;
+  /** IR local id → wasm local index (params first, then the rest in
+   * locals[] order — wasm's required layout). */
+  localIndex: Map<string, number>;
+  /** IR local id → its IrLocal entry, for the boxed/tdz use-site gates. */
+  localById: Map<string, IrLocal>;
+  /** Non-param locals' wasm types, extended by scratch allocation. */
+  localsOut: ValType[];
+  /** Strings unit S1: an unboxed string param/local's FLAT SHADOW — a
+   * `(ref null $chars)` slot caching the flat form of the value the
+   * binding holds. Every write goes through bindingSet, which keeps it
+   * in step. A hot loop over a string binding flattens once, not per
+   * access (measured: a per-read cast cost a charCodeAt lexer ~18%). */
+  flatShadow: Map<string, number>;
+  /** The shadowed bindings with a code-unit read (flatReadIds): their
+   * shadow is FILLED at every write (params also on entry) and read with
+   * no test. The others are LAZY: a write clears the shadow and a flat
+   * read tests it — so `const r = a + b; return r` never flattens. */
+  eagerFlat: Set<string>;
+  /** Strings unit S3: a WINDOW SHADOW for an unboxed string local/param
+   * whose code-unit reads are all window readers (slices.ts — charCodeAt,
+   * slice, indexOf, a regex subject...; windowReadIds) — three slots
+   * holding the value's window (base, off, len), filled in O(1) at every
+   * write (bindingSet) and on entry, so those reads pay no shape test and
+   * a view is never copied. */
+  winShadow: Map<string, { b: number; off: number; len: number }>;
+  /** Scratch locals, pooled per type so heavy functions don't grow a
+   * local per use site. */
+  scratchFree: Map<string, number[]>;
+  /** Structured-control nesting: every OPEN block/loop/if inside the body
+   * is one label, so a br's relative immediate is (depth - 1 - targetPos).
+   * All structured instructions must go through the open/close helpers or
+   * this count (and every enclosed br) silently skews. */
+  depth: number;
+  /** Enclosing break/continue targets, innermost last. Positions are the
+   * `depth` at which the target's label was opened. `continuePos` is null
+   * for the targets `continue` skips (switch, labeled blocks). */
+  control: { kind: "loop" | "switch" | "block"; labels: string[]; breakPos: number; continuePos: number | null }[];
+  /** Active optional chains: chain id → the local holding the narrowed
+   * receiver, read by chainRecv inside the chain's body. */
+  chainBinds: Map<string, number>;
+  /** Enclosing exception handlers, innermost last: the block position an
+   * unwind branches to (a catch block, or a finally's exception entry).
+   * Empty ⇒ the unwind returns a dummy out of the function. */
+  tryStack: number[];
+  /** Enclosing finally regions' PENDING-RETURN entries, innermost last: a
+   * `return` inside try/catch parks its value in pretLocal and branches
+   * to the innermost entry instead of returning (emit-stmts.ts's
+   * finallyStack, ported). `used` gates the third finally copy — an
+   * entry nothing branched to emits `unreachable` in its place. */
+  finallyStack: { pos: number; used: boolean }[];
+  /** The parked return value's local (lazily allocated; null until a
+   * return actually crosses a finally, and never for void returns). */
+  pretLocal: number | null;
+  /** THE CURRENT FUNCTION's own TOP-LEVEL statement index (design-regex-
+   * v6-errata-1.txt item 3 — THE CONSTANT-FOLDER's varRef ordering
+   * condition). Set ONLY around the single top-level `walkBody(fn.body)`
+   * call (not the generic walkBody helper itself, which nested block/
+   * loop/if bodies also call — updating it there would corrupt the
+   * count with nested-statement positions). -1 before the top-level walk
+   * starts; foldRegexArg's own ordering check reads this to compare the
+   * regex.new SITE's own enclosing top-level statement against a
+   * candidate global's single-assign statement index, BOTH inside the
+   * SAME "%init." module-init function — never meaningful, and never
+   * read, outside one. */
+  topStmtIndex: number;
+}
+
+/** A resolved record shape's wasm representation: `struct` and per-
+ * declared-field slot indices exactly as before increment 17, plus
+ * `overflow` — the shape's embedded string-keyed overflow map (maps.ts's
+ * "ONE compact-dict backs all three surfaces" thesis: the overflow store
+ * IS a `Map<string, indexValue>`, non-null exactly when the IR shape
+ * carries `indexValue` — a PURE/declared-only shape has `overflow: null`
+ * and its struct has no trailing field). The overflow field, when
+ * present, is field index `fields.size` (right after every declared
+ * field) — never hardcoded at call sites, always read off this record. */
+export interface RecordInfo {
+  struct: number;
+  fieldIndex: Map<string, number>;
+  overflow: MapInfo | null;
+  /** GH #132: the own-key ORDER slot (IR recordOrder / recordOrderSet) —
+   * a nullable string[] past the fields (and the overflow), present on
+   * the shapes recordOrderSlot names; null otherwise. */
+  order: number | null;
+  /** Object keys (docs/design/object-keys.md): the identity-hash slot,
+   * the struct's last field, in a module with identity-keyed containers
+   * (Assembler.recordIdhSlot); null otherwise. */
+  idh: number | null;
+}
+
+/** GH #132: the shapes whose records carry an own-key order slot — a
+ * plain declared record with an optional field (only an optional field can
+ * gain its key late or hold an explicit undefined). Its index: past the
+ * fields and the overflow. */
+export function recordOrderSlot(shape: IrRecordShape): number | null {
+  if (shape.tuple === true || shape.id.startsWith(FRAME_SHAPE_PREFIX)) return null;
+  // GH #227: a hybrid with declared fields — any of its keys can be created
+  // out of declared-then-added order (a literal, a capture, a late field).
+  // Its slots come past the fields and the overflow.
+  if (shape.indexValue !== undefined) return shape.fields.some((f) => f.internal !== true) ? shape.fields.length + 1 : null;
+  // GH #235: a literal-key mapped shape (`Record<"a" | "b", V>`) — a
+  // literal may spell its keys in any order.
+  if (shape.literalKeys !== true && !shape.fields.some((f) => f.optional === true && f.internal !== true)) return null;
+  return shape.fields.length; // the order vector; the high-water mark at +1
+}
+
+/** The emitter's per-thunk scratch: `w` is the synthetic thunk's own
+ * walker (locals allocated via `wlocal` as the pattern walk discovers
+ * it needs them), `extraLocals`/`tempLocals` are the dyn-typed locals
+ * already holding each `__dN`/`__N` value, indexed by N. */
+export interface FnEvalCtx {
+  w: WalkerCtx;
+  extraLocals: number[];
+  tempLocals: number[];
+}
+
+/** Promise.allSettled's per-call plan: the result union's two record arms
+ * (null for a result the program never reads). */
+export interface SettledPlan {
+  key: string;
+  recs: {
+    fTag: number; rTag: number; fArm: number; rArm: number; valueT: IrType;
+    fStruct: number; fStatus: number; fValue: number;
+    rStruct: number; rStatus: number; rReason: number;
+  } | null;
+}
+
+/** One dyn walker body under construction — see `newWalker`. */
+export interface WalkerCtx {
+  c: Code;
+  locals: ValType[];
+  /** The function's parameter count: local slots start here. */
+  base: number;
+}

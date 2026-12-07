@@ -14,7 +14,8 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { compile } from "../src/index.js";
 import { osTableHostNum } from "./wasm-os-tables-host.js";
 import { I32, ModuleBuilder } from "../src/backend/wasm/module.js";
-import { emitWasmModule, parseFnEvalConstruct, surveyWasmModule } from "../src/backend/wasm/emitter.js";
+import { emitWasmModule, surveyWasmModule } from "../src/backend/wasm/emitter.js";
+import { parseFnEvalConstruct } from "../src/backend/wasm/assembler/fn-eval/parser.js";
 import { arrayOf, REGEX, RUNTIME_ERROR_CLASSES, STRING, VOID, type IrClassDef, type IrExpr, type IrGlobal, type IrModule, type IrStmt, type SrcLoc } from "../src/ir/nodes.js";
 import { LEGACY_LANES } from "../../../tests/harness/legacy-lanes.js";
 
