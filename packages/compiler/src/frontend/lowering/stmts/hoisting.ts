@@ -2,7 +2,9 @@
  * hoisted function declarations, `var` hoisting, and blocked-binding
  * poisoning. */
 import * as ts from "../../ts7/adapter.js";
-import { type Lowerer, boundIdentifiersOf, dynFallbackType, jsMixedObjectUnion, dynUndefinedExpr, importCallHandleType, neverResidueTsBinding, uncheckedOverloadHandleCall } from "../lowerer.js";
+import { type Lowerer } from "../lowerer.js";
+import { boundIdentifiersOf } from "../fn-ctx.js";
+import { dynFallbackType, jsMixedObjectUnion, dynUndefinedExpr, importCallHandleType, neverResidueTsBinding, uncheckedOverloadHandleCall } from "../binding-types.js";
 import { DYN, IrLocal, IrType, JSVAL, isUnitType } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 

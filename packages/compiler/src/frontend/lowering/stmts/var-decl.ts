@@ -1,6 +1,9 @@
 /* One variable declaration with a plain identifier name (lowerVarDecl). */
 import * as ts from "../../ts7/adapter.js";
-import { type Lowerer, PoisonError, boundIdentifiersOf, dynFallbackType, dynUndefinedExpr, importCallHandleType, neverTaintedJsType, uncheckedOverloadHandleCall } from "../lowerer.js";
+import { type Lowerer } from "../lowerer.js";
+import { PoisonError } from "../lower-errors.js";
+import { boundIdentifiersOf } from "../fn-ctx.js";
+import { dynFallbackType, dynUndefinedExpr, importCallHandleType, neverTaintedJsType, uncheckedOverloadHandleCall } from "../binding-types.js";
 import { DYN, F64, IrExpr, IrStmt, IrType, JSVAL, UNDEFINED_T, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { onlyStubTouches } from "../stub-builtins.js";
 import { isJsSourceFile, locOf } from "../../program.js";

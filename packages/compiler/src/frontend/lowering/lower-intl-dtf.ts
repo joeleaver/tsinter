@@ -14,7 +14,7 @@
  * the one member (the rest keep the SC2020 fence). */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import { nodeThrowExpr } from "./lowerer.js";
+import { nodeThrowExpr } from "./lower-errors.js";
 import { locOf } from "../program.js";
 import { dynToNumber } from "./dyn-to-number.js";
 import { BOOL, DYN, F64, STRING, arrayOf, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";

@@ -11,7 +11,7 @@
  * whose keys, `String()` and printing are not the instance's. */
 import type * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import { PoisonError } from "./lowerer.js";
+import { PoisonError } from "./lower-errors.js";
 import { unsupportedDiag } from "../../diagnostics/diagnostic.js";
 import { nodeClassLabel, type IrType, type SrcLoc } from "../../ir/nodes.js";
 

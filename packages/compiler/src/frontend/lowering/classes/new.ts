@@ -1,6 +1,10 @@
 /* `new` expressions (lowerNew). */
 import * as ts from "../../ts7/adapter.js";
-import { type Lowerer, nodeThrowExpr, PoisonError, dynUndefinedExpr, own, withEsFnName } from "../lowerer.js";
+import { type Lowerer } from "../lowerer.js";
+import { nodeThrowExpr, PoisonError } from "../lower-errors.js";
+import { dynUndefinedExpr } from "../binding-types.js";
+import { own } from "../own.js";
+import { withEsFnName } from "../fn-names.js";
 import { isIntlDtfNew, lowerIntlDtfNew } from "../lower-intl-dtf.js";
 import { lowerWeakRefNew } from "../lower-weakref.js";
 import { BOOL, DYN, F64, bytesOf, IrExpr, IrStmt, IrType, JSVAL, RUNTIME_EMITTER_CLASS, STRING, URL_T, VOID, arrayOf, isSupportedMapKey, isUnitType, typeEquals } from "../../../ir/nodes.js";

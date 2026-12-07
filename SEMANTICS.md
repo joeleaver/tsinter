@@ -850,7 +850,7 @@ non-unit arm (a `string|Command` getter-setter), is no storage either (a
 class beside only `undefined`/`null`, such as an array `find` result,
 keeps its typed union): the checked-dynamic value holds it, and every use consults the
 value at run time — the same object, so nothing observable changes
-(`lowerer.ts` `jsMixedObjectUnion`). **Tested by:**
+(`binding-types.ts` `jsMixedObjectUnion`). **Tested by:**
 `packages/compiler/test/wasm-commander-stops2.test.ts` (CMDR2-1x).
 
 ## S015 — Keyed reads and `in` on `unknown` see OWN properties only *(inherited)*

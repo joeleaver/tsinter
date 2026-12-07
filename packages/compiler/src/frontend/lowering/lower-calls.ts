@@ -17,7 +17,10 @@ import type { IrFfiImport } from "../../ir/nodes.js";
 import { isJsSourceFile, isNodeEsmFile, locOf } from "../program.js";
 import { declaredOverDynamic } from "../declared-dynamic.js";
 import { isGenericCallableMemberType, typeKey } from "../types.js";
-import { PoisonError, THIS_BINDING, dynFallbackType, dynUndefinedExpr, importCallHandleType, jsFuncNameOf, lexThisEntry, newFnCtx, nodeThrowExpr, jsMixedObjectUnion } from "./lowerer.js";
+import { PoisonError, nodeThrowExpr } from "./lower-errors.js";
+import { THIS_BINDING, lexThisEntry, newFnCtx } from "./fn-ctx.js";
+import { dynFallbackType, dynUndefinedExpr, importCallHandleType, jsMixedObjectUnion } from "./binding-types.js";
+import { jsFuncNameOf } from "./fn-names.js";
 import { dynArmParam, dynArmResultType } from "./dyn-arm.js";
 import { armRooted } from "./dyn-arm-rooted.js";
 import { isTypedComposite } from "./island-views.js";
@@ -1561,7 +1564,7 @@ export function genericFnOf(L: Lowerer, ident: ts.Identifier): GenericFnInfo | n
    * type mid-lowering (callers already hold it), so a pinned instance
    * keeps it and the wrap pass coerces every return to the pin. */
   function resolveInferredReturn(L: Lowerer, inst: GenericInstance,
-    infer: NonNullable<import("./lowerer.js").FnCtx["inferReturn"]>,
+    infer: NonNullable<import("./fn-ctx.js").FnCtx["inferReturn"]>,
     body: IrStmt[],
     decl: ts.Node,): IrType {
     // The conservative completion test appendImplicitUndefinedReturn uses:

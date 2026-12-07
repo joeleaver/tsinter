@@ -2,7 +2,9 @@
  * (module TDZ flags, numeric-iterator and matchAll-drain declarations),
  * the declaration list, and provenance-elided constants. */
 import * as ts from "../../ts7/adapter.js";
-import { type Lowerer, PoisonError, boundIdentifiersOf } from "../lowerer.js";
+import { type Lowerer } from "../lowerer.js";
+import { PoisonError } from "../lower-errors.js";
+import { boundIdentifiersOf } from "../fn-ctx.js";
 import { BOOL, F64, IrStmt, STRING, arrayOf, typeEquals } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf, requireSpecOf } from "../../program.js";
 import { isProvenanceSourceFile } from "../../provenance-registry.js";

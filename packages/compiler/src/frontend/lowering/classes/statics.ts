@@ -2,7 +2,8 @@
  * the class taken as a value, static field reads, and static method
  * calls and member access on the class name or a class value. */
 import * as ts from "../../ts7/adapter.js";
-import { type Lowerer, PoisonError } from "../lowerer.js";
+import { type Lowerer } from "../lowerer.js";
+import { PoisonError } from "../lower-errors.js";
 import { IrExpr, IrStmt, IrType, STRING, SrcLoc, typeEquals } from "../../../ir/nodes.js";
 import { genericCallInstance, omittedArgFor, type ParamShape } from "../lower-calls.js";
 import { cjsClassExprWholeExportOf, isCjsJsFile, isModuleExportsAccess, locOf } from "../../program.js";

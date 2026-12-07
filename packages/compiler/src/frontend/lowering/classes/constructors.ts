@@ -2,7 +2,9 @@
  * absent), field and parameter-property initializers, and a derived
  * constructor's body around its super() call. */
 import * as ts from "../../ts7/adapter.js";
-import { type Lowerer, PoisonError, newFnCtx } from "../lowerer.js";
+import { type Lowerer } from "../lowerer.js";
+import { PoisonError } from "../lower-errors.js";
+import { newFnCtx } from "../fn-ctx.js";
 import { IrExpr, IrFunction, IrLocal, IrParam, IrStmt, IrType, VOID, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { unsupportedDiag } from "../../../diagnostics/diagnostic.js";

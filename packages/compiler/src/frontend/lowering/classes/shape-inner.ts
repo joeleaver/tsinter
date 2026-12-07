@@ -3,7 +3,8 @@
  * declaration or expression, registered as its ClassInfo. */
 import * as ts from "../../ts7/adapter.js";
 import { declaredMemberTypeOf } from "../../dts-bridge.js";
-import { type Lowerer, dynFallbackType, jsMixedObjectUnion } from "../lowerer.js";
+import { type Lowerer } from "../lowerer.js";
+import { dynFallbackType, jsMixedObjectUnion } from "../binding-types.js";
 import { DYN, IrType, JSVAL, RUNTIME_ERROR_CLASSES, UNDEFINED_T, VOID, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { implicitAnyParamSymbolsOf, implicitMonoFile, type GenericFnInfo, type ParamShape } from "../lower-calls.js";
 import { isGenericCallableMemberType } from "../../types.js";

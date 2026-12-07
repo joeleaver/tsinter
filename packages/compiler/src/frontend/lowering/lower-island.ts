@@ -13,7 +13,11 @@ import { classLiftIn, fencedValue, flushUnviewableClasses } from "./class-views.
 import { isCjsJsFile, isJsSourceFile, locOf, npmPackageNameOf } from "../program.js";
 import { pureReemittable } from "./lower-exprs.js";
 import { moduleNsSourceFileOf } from "./lower-namespaces.js";
-import { PoisonError, boxFactsOf, esFuncNameOf, evaluatedOnce, fnDefinitionOf, newFnCtx, own } from "./lowerer.js";
+import { PoisonError } from "./lower-errors.js";
+import { boxFactsOf, evaluatedOnce, fnDefinitionOf } from "./fn-box-facts.js";
+import { esFuncNameOf } from "./fn-names.js";
+import { newFnCtx } from "./fn-ctx.js";
+import { own } from "./own.js";
 import { regexCrossingChecked } from "./lower-regex.js";
 
 /** True iff the checker's type for this node maps to jsval ('any') —

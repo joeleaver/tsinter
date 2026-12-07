@@ -6,7 +6,7 @@
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import type { IrType } from "../../ir/nodes.js";
-import { PoisonError } from "./lowerer.js";
+import { PoisonError } from "./lower-errors.js";
 import { dynArmResult, isDynArmSite, stripParens } from "./dyn-arm.js";
 import { armBag } from "./dyn-arm-bag.js";
 import { armForOfLiteral } from "./dyn-arm-forof.js";

@@ -1,7 +1,8 @@
 /* Destructuring declarations: the entry (lowerDestructuringDecl) and the
  * stdlib-global token destructure. */
 import * as ts from "../../ts7/adapter.js";
-import { type Lowerer, PoisonError } from "../lowerer.js";
+import { type Lowerer } from "../lowerer.js";
+import { PoisonError } from "../lower-errors.js";
 import { BOOL, DYN, IrExpr, IrGlobal, IrStmt, JSVAL, STRING, isUnitType } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { stdlibGlobalNameOf } from "../surfaces.js";

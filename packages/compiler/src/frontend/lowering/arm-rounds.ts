@@ -3,7 +3,8 @@
  * exact-fit copy, and which pass's module the build keeps. lowerToIr
  * supplies `pass`, one fresh emit Lowerer over the given site sets; this
  * module only decides which sets to try, in which order. */
-import type { LowerResult, Lowerer } from "./lowerer.js";
+import type { LowerResult } from "./lower-api.js";
+import type { Lowerer } from "./lowerer.js";
 
 /** How many further passes U2a's dynamic arm may take (each adds the
  * crossings the previous one's S125 (c) judgement refused). */

@@ -11,7 +11,8 @@ import {
   npmStaticPackageOfPath,
 } from "../frontend/npm-static.js";
 import { EntryLoadError, checkPreflight, clearImportEdgeMemo, loadProgram } from "../frontend/program.js";
-import { lowerToIr, type LowerOptions, type LowerResult } from "../frontend/lowering/lowerer.js";
+import { lowerToIr } from "../frontend/lowering/lower-entry.js";
+import { type LowerOptions, type LowerResult } from "../frontend/lowering/lower-api.js";
 import type { NpmStaticStatus } from "../coverage/report.js";
 import { SourceWorld } from "../frontend/world/source-world.js";
 import { detectAutoPackages, byEvaluationOrder } from "./auto-packages.js";

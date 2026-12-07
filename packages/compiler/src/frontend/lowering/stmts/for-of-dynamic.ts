@@ -1,6 +1,7 @@
 /* for-of over dynamic values and island (JS engine) iterables. */
 import * as ts from "../../ts7/adapter.js";
-import { type Lowerer, dynUndefinedExpr } from "../lowerer.js";
+import { type Lowerer } from "../lowerer.js";
+import { dynUndefinedExpr } from "../binding-types.js";
 import { BOOL, DYN, F64, IrExpr, IrStmt, JSVAL, STRING, VOID } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { lowerDestructuringAssign } from "./destructuring-assign.js";

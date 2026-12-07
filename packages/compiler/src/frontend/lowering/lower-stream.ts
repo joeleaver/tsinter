@@ -28,10 +28,12 @@
  * its Node signature (the emitter listener rule). */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import { dynFallbackType, nodeThrowExpr } from "./lowerer.js";
+import { dynFallbackType } from "./binding-types.js";
+import { nodeThrowExpr } from "./lower-errors.js";
 import type { ClassInfo } from "./classes/class-info.js";
 import { isJsSourceFile, locOf } from "../program.js";
-import { newFnCtx, own } from "./lowerer.js";
+import { newFnCtx } from "./fn-ctx.js";
+import { own } from "./own.js";
 import { appendImplicitUndefinedReturn } from "./lower-calls.js";
 import { bufEncoding, knownBufEncoding } from "./lower-containers.js";
 import { asDynOperand, probeLower } from "./lower-exprs.js";

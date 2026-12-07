@@ -1,7 +1,9 @@
 /* Member lowering: a class's methods, accessors and static methods as
  * module functions, member names, and synthesized throwing setters. */
 import * as ts from "../../ts7/adapter.js";
-import { type Lowerer, PoisonError, newFnCtx } from "../lowerer.js";
+import { type Lowerer } from "../lowerer.js";
+import { PoisonError } from "../lower-errors.js";
+import { newFnCtx } from "../fn-ctx.js";
 import { IrFunction, IrLocal, IrParam, IrType, STRING, VOID } from "../../../ir/nodes.js";
 import { appendImplicitUndefinedReturn, blockBodyOf } from "../lower-calls.js";
 import { locOf } from "../../program.js";

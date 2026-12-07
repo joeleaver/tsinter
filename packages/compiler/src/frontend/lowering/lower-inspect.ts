@@ -39,7 +39,7 @@ import type { Lowerer } from "./lowerer.js";
 import { isJsSourceFile } from "../program.js";
 import { BOOL, BYTES_U8, DYN, F64, JSVAL, nodeClassLabel, IrExpr, IrStmt, IrType, RUNTIME_ERROR_CLASSES, STRING, SrcLoc, UNDEFINED_T, arrayOf, isUnitType, shapeHasAccessorSlots, typeKey } from "../../ir/nodes.js";
 import { noLoweringDiag, type ScrDiagnostic } from "../../diagnostics/diagnostic.js";
-import { PoisonError } from "./lowerer.js";
+import { PoisonError } from "./lower-errors.js";
 import { locOf } from "../program.js";
 import type { ClassInfo } from "./classes/class-info.js";
 import { afterArgs, evaluateArgsFirst, plainFieldPresent, holeFenceStmt, isUndefExpr, mayHoldSlotUndef, pureReemittable, undefElse } from "./lower-exprs.js";

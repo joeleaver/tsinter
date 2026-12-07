@@ -11,7 +11,8 @@
 
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import { PoisonError, boundIdentifiersOf } from "./lowerer.js";
+import { PoisonError } from "./lower-errors.js";
+import { boundIdentifiersOf } from "./fn-ctx.js";
 import { locOf, requireSpecOf } from "../program.js";
 import { stubBuiltinModuleOf, unsupportedModuleFeatureOf } from "../shared.js";
 import { stubDeclaredModuleOfSym } from "../stub-types.js";

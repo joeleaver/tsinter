@@ -2,7 +2,10 @@
  * per-statement PoisonError fence) and lowerStmt (one statement), plus
  * the scoped block. */
 import * as ts from "../../ts7/adapter.js";
-import { type Lowerer, PoisonError, dynUndefinedExpr, stmtUsesIsland } from "../lowerer.js";
+import { type Lowerer } from "../lowerer.js";
+import { PoisonError } from "../lower-errors.js";
+import { dynUndefinedExpr } from "../binding-types.js";
+import { stmtUsesIsland } from "../lower-api.js";
 import { iteratorMethodReturn } from "../lower-iterables.js";
 import { BOOL, DYN, IrExpr, IrStmt, JSVAL, isUnitType } from "../../../ir/nodes.js";
 import { lowerSpecDecl, lowerSpecSplit } from "../dyn-arm-spec.js";
