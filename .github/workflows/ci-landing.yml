@@ -25,12 +25,16 @@ on:
 permissions:
   contents: read
 
-# A newer landing supersedes a running one: while merges come in quickly,
-# each run covers several. Kept per event so an on-demand run and a push run
-# never cancel each other.
+# A landing run that has started always finishes. While it runs, later pushes
+# queue: GitHub keeps only the newest pending run of the group and cancels the
+# older pending ones, so while merges come in quickly each run covers several.
+# Cancelling the running one instead starved develop: on 2026-12-07 merges came
+# faster than the ~40-minute run, and nothing completed a landing run for three
+# hours. A PR into main still cancels its own superseded run.
+# Kept per event so an on-demand run and a push run never cancel each other.
 concurrency:
   group: landing-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   SCRIPTC_TEST_WORKERS: "4"
