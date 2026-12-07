@@ -114,7 +114,7 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
 }
 
 /** GH #194: target-part nodes pre-evaluated into hidden locals while an
- * assignment statement lowers (bindAssignTargetParts, lower-stmts.ts). */
+ * assignment statement lowers (bindAssignTargetParts, stmts/expr-statement-helpers.ts). */
 export const boundTargetParts = new Map<ts.Node, IrExpr>();
 
 export function templateRawTextOf(
@@ -731,7 +731,7 @@ function explicitThisParam(thisNode: ts.Node): boolean {
 
 export function lowerExpr(L: Lowerer, expr: ts.Expression): IrExpr {
     // GH #194: an assignment target's receiver/key evaluated once, ahead of
-    // the right-hand side (lower-stmts.ts bindAssignTargetParts).
+    // the right-hand side (stmts/expr-statement-helpers.ts bindAssignTargetParts).
     const bound = boundTargetParts.get(expr);
     if (bound !== undefined) return { ...bound };
     const captured = captureAssignValue(L, expr, () => lowerExpr(L, expr));

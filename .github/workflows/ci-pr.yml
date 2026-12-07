@@ -3,7 +3,8 @@
 # Fast, because a PR merges into `develop` on this tier alone: lint, the type
 # check, the wasm census, the test files the PR itself adds or changes, and the
 # host-clang regression. The full Linux suite runs once per landing
-# (ci-landing.yml); macOS and Windows run per release (ci-release.yml).
+# (ci-landing.yml); Windows runs per release (ci-release.yml). macOS is
+# unsupported until its port (GH #83).
 name: PR checks
 
 # Every PR, whatever its base: into develop (the normal path), into main (the

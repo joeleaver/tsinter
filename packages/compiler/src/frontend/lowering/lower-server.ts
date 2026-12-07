@@ -866,7 +866,7 @@ function lowerServerCloseBind(L: Lowerer, call: ts.CallExpression,
   return { kind: "libCall", fn: "net.serverCloseBind", args: [server], type: t, loc };
 }
 
-/** `wrapper.close = fn` (the close-override assignment — lower-stmts
+/** `wrapper.close = fn` (the close-override assignment — stmts/expr-statement.ts
  * routes property-assignment statements here before its generic fence):
  * the function value MOVES into the server's override slot behind an
  * emitted zero-arg wrapper; server.close() runs it instead of closing,
@@ -908,7 +908,7 @@ export function lowerServerCloseOverrideAssignment(L: Lowerer, left: ts.Expressi
 
 /** `res.statusCode = 404` / `res.statusMessage = "Nope"` — Node's
  * writable ServerResponse properties (the implicit head reads them):
- * routed from lower-stmts' property-assignment path beside the
+ * routed from stmts/expr-statement.ts's property-assignment path beside the
  * close-override hook. Null when the target isn't one of the two. */
 export function lowerHttpResPropertyAssignment(L: Lowerer, left: ts.Expression,
   right: ts.Expression, loc: SrcLoc,): IrStmt | null {

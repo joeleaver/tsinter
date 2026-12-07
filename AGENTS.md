@@ -37,6 +37,29 @@ lane.
 
 Corpus programs are differential tests against Node: every program runs under Node and as a compiled program on each tested lane (wasm, wasm-native; the legacy c and llvm lanes only under `SCRIPTC_LEGACY_LANES=1`), and stdout, stderr, and exit codes must match byte-for-byte. A new feature lands with corpus programs that pin its behavior both ways. The wasm lane (`tests/harness/wasm-differential.test.ts`) attempts every corpus program under `--backend wasm` and histograms refusals into the work queue; out-of-tier programs must refuse loudly with a named diagnostic, never miscompile. Adding a corpus program may require re-recording `packages/compiler/test/ts7/baselines/order-parity.json` (always for `.js`/`.mjs`/`.cjs` and `*/main.ts` entries), and the full plain lane is what proves it.
 
+## Source file size
+
+`pnpm lint` fails on a `.ts` file under `packages/compiler/src` or
+`packages/cli/src` (the two directories it lints) over 750 lines (blank
+lines and comments count; aim for 700). Tests (`tests/`,
+`packages/*/test`) and the runtime's C (`packages/runtime/src`) are not
+covered. Split a file that nears the limit by responsibility, into
+well-named modules. The exceptions are three lists at the top of
+`eslint.config.mjs`: generated files, the legacy C/LLVM files that go at
+N4, and the files still waiting to be split. The lists can only shrink:
+lint fails on an entry that no longer needs to be there. No inline
+directive can switch the rule off either: lint fails on a covered file with
+an `eslint-disable` naming `max-lines` (or naming no rule) or an inline
+`eslint` comment configuring it.
+
+A split that only moves code proves it changed nothing with
+`scripts/split-equiv.mjs` (usage in its header), run on nico: it builds the
+compiler at the base commit and in the working tree, compiles the whole
+corpus with each, and requires the same outcome, diagnostics, IR and `.wasm`
+bytes for every program, and the same wasm-native translation (C text or
+refusal) for every module the wasm lane emits. Its base must include U0's
+`driver/compile.ts` change; use `--base "$(git merge-base HEAD origin/develop)"`.
+
 ## Semantics register
 
 Any deliberate divergence from Node's observable behavior gets a numbered
@@ -109,7 +132,7 @@ nobody waits on them.
 |---|---|---|---|
 | **PR** | every PR (into `develop` or `main`) | `ci-pr.yml` → `PR tier` | `pnpm lint`; `pnpm typecheck` (tsc `--noEmit`, compiler and CLI); the CI shard-list guard (`tests/harness/ci-shard-list.test.ts`); the wasm census (`wasm-differential.test.ts` with `SCRIPTC_WASM_REFUSALS=1`, split by case over 3 jobs); every test file the PR adds or modifies, whole; the Linux host-clang static-build regression (`cc-driver.test.ts`, the runner's own clang) |
 | **Landing** | every push to `develop`; every PR into `main`; on demand | `ci-landing.yml` → `Landing tier` (required on `main`) | the full suite, `SCRIPTC_NO_CACHE=1 vitest run`, on Linux x64 with the toolchain of `scripts/cloud-setup.sh` (Node 24.18.1, clang 21.1.8, wasmtime 47), 3 shards; the host-clang regression again |
-| **Release** | every push to `main` (promotion); nightly on `develop`; on demand; PRs that edit `ci-release.yml` | `ci-release.yml` → `Release tier`; `release.yml` publishes only a `main` commit this passed on | the full suite on macOS arm64, plain and ASan (`SCRIPTC_SAN=1`), 3 shards each; the Windows CLI smoke (path regressions, the Sandbox path row, `tsinter run` through zig) |
+| **Release** | every push to `main` (promotion); nightly on `develop`; on demand; PRs that edit `ci-release.yml` | `ci-release.yml` → `Release tier`; `release.yml` publishes only a `main` commit this passed on | the Windows CLI smoke (path regressions, the Sandbox path row, `tsinter run` through zig). No macOS jobs: see below |
 
 "Tests of what changed" in the PR tier means the PR's own test files plus the
 census. A change to source, a corpus program or a test helper with no test
@@ -121,8 +144,15 @@ If a tier goes red on your PR, first compare the failing tests with the last
 run of the same tier on `develop`: a failure that is already red there is not
 yours (it should already be reverted or tracked in an issue).
 
+**macOS is not a supported host** until the wasm-native runner's host is
+ported to darwin, which is deferred and tracked in GH #83 (the port lands in
+one piece, with the macOS bugs the suite found there). Until then no tier runs
+on macOS: the release tier's macOS shards came out on 2026-12-07, after the
+macOS suite had not passed since 2026-07-30. GH #83 records what it failed on.
+The port puts the macOS plain and ASan shards back into the release tier.
+
 The Linux tiers run Node 24.18.1 and pnpm 10 from `scripts/cloud-setup.sh`,
-the same as nico. The macOS and Windows lanes and the host-clang job run the
+the same as nico. The Windows lane and the host-clang job run the
 `.node-version` Node (24.15.0) with pnpm 11, so a byte-exact Node answer that
 changed between those versions can differ between tiers.
 

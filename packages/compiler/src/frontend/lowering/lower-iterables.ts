@@ -33,7 +33,9 @@ import { IrExpr, IrStmt, IrType, STRING, SrcLoc, VOID, typeEquals, typeKey } fro
 import { locOf } from "../program.js";
 import { accessorCall, findMethodOn } from "./lower-classes.js";
 import { iteratorObjectReturn } from "./lower-iterator-objects.js";
-import { destructurePatternMessage, forOfVarTarget, lowerDestructuringAssign, undefDestrCheck } from "./lower-stmts.js";
+import { destructurePatternMessage, undefDestrCheck } from "./stmts/destructure-common.js";
+import { forOfVarTarget } from "./stmts/hoisting.js";
+import { lowerDestructuringAssign } from "./stmts/destructuring-assign.js";
 
 type GenType = IrType & { kind: "generator" };
 

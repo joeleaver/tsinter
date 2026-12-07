@@ -46,7 +46,7 @@ import { expandoMemberRead } from "./lower-expando.js";
 import { isDtsMirrorPath, npmStaticPackageOfPath } from "../npm-static.js";
 import { dtsCallResult } from "./lower-dts.js";
 import { classViewOf, fencedValue, liftClassReceiver, viewableClass } from "./class-views.js";
-import { lowerVoidTernaryStatement } from "./lower-stmts.js";
+import { lowerVoidTernaryStatement } from "./stmts/expr-statement.js";
 import { onlyStubTouches } from "./stub-builtins.js";
 import { typedErrorAsDyn } from "./typed-error-dyn.js";
 import { widthSpecializedCall } from "./width-instances.js";

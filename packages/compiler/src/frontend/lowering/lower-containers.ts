@@ -11,7 +11,8 @@ import { lowerArrayFromIterable, optionalNumber } from "./lower-stdlib-members.j
 import { afterArgs, evaluateArgsFirst, bindOnce, undefTextSubject, undefElse, undefFnArgGuard, undefCallSpreadGuard, boolToNumber, droppableStatic, plainFieldPresent, undefToObjectGuard, lowerMemberRecv, undefIterGuard, holeFencedCall, isGlobalUndefined, isRequireMainFilename, isUndefExpr, mayHoldSlotUndef, undefinedAsAbsent, undefinedAsText, lowerDynObjectLiteral, probeLower, pureReemittable, asDynOperand } from "./lower-exprs.js";
 import { typedSetSource } from "./typed-set-source.js";
 import { nodeThrowExpr } from "./lowerer.js";
-import { forOfVarTarget, lowerDestructuringAssign } from "./lower-stmts.js";
+import { forOfVarTarget } from "./stmts/hoisting.js";
+import { lowerDestructuringAssign } from "./stmts/destructuring-assign.js";
 import { lowerReplaceCall } from "./lower-regex.js";
 import { isJsSourceFile, locOf } from "../program.js";
 import { DYN_DISPATCH_METHODS, carriesFields, castsParam, islandPrimitiveExit, paramWrittenInBody } from "./lower-calls.js";
