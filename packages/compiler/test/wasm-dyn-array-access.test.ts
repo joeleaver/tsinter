@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 
 const dir = join(import.meta.dirname, "../src/backend/wasm");
-const files = readdirSync(dir).filter((f) => f.endsWith(".ts"));
+const files = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts"));
 const src = new Map(files.map((f) => [f, readFileSync(join(dir, f), "utf8")]));
 /** The one file allowed to read the dyn vector's buffer raw. */
 const HOME = "dyn-array.ts";

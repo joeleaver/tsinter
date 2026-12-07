@@ -36,7 +36,7 @@ test("lint: no raw cast to the flat string type outside strings.ts/ropes.ts", ()
   const strName = String.raw`(?:this\.)?(?:deps\.)?(?:strType|strT|charsType|S)(?:\(\))?`;
   const re = new RegExp(String.raw`(?:refCast|refCastNull)\(\s*${strName}\s*\)|\$\.cast\(\s*${strName}\s*,`);
   const hits: string[] = [];
-  for (const f of readdirSync(wasmDir)) {
+  for (const f of readdirSync(wasmDir, { recursive: true, encoding: "utf8" })) {
     if (!f.endsWith(".ts") || f === "strings.ts" || f === "ropes.ts") continue;
     readFileSync(join(wasmDir, f), "utf8")
       .split("\n")
