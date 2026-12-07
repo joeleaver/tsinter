@@ -496,7 +496,7 @@ export interface DynDeps {
    * the shared, unfenced helper, so the fence fires nowhere. */
   toFixed: () => number;
   /** %w.toRadix(x, radix) — DoubleToRadixStringView (D4-iii, INC-25 P4);
-   * see emitter.ts's toRadixHelper for the transcription's own notes.
+   * see assembler/scalar/number-to-string.ts's toRadixHelper for the transcription's own notes.
    * PRECONDITION enforced by the caller: x finite nonzero, radix in
    * [2,36]. */
   toRadix: () => number;

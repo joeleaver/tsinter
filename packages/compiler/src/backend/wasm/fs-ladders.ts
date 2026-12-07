@@ -81,7 +81,7 @@ export interface FsLaddersDeps {
   wallClockFunc: () => number;
   /** `%w.dyn.specificType(d) -> str` — the "Received ..." tail. */
   specificType: () => number;
-  /** `%w.strConcat`-equivalent (emitter.ts's `concatHelper`). */
+  /** `%w.strConcat`-equivalent (assembler/scalar/strings.ts's `concatHelper`). */
   concat: () => number;
   /** Push a compile-time string literal onto `c` (emitter.ts's
    * `pushStrLitInto`). */

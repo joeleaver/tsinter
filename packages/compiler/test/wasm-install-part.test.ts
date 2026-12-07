@@ -1,14 +1,30 @@
 /* installPart (backend/wasm/assembler/install-part.ts): a part's methods
  * land on the prototype exactly as class methods do, and a part can never
  * shadow a member. Plus the Assembler's own parts, as emitter.ts installs
- * them. */
+ * them, and a real Assembler instance, whose fields must not hide them. */
 import { describe, expect, test } from "vitest";
-import { installPart, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { installPart, installedPartMethods, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";
 import { Assembler } from "../src/backend/wasm/emitter.js";
+import { inlineArrayCallbacks } from "../src/backend/wasm/inline-hof.js";
+import { lowerResumableFunctions } from "../src/backend/wasm/statemachine.js";
+import { VOID, type IrModule, type SrcLoc } from "../src/ir/nodes.js";
 import { radixIntPart } from "../src/backend/wasm/assembler/coerce/radix-int.js";
 import { radixScanPart } from "../src/backend/wasm/assembler/coerce/radix-scan.js";
 import { decimalScanPart } from "../src/backend/wasm/assembler/coerce/decimal-scan.js";
 import { toNumberPart } from "../src/backend/wasm/assembler/coerce/to-number.js";
+import { libFailurePart } from "../src/backend/wasm/assembler/library/failure.js";
+import { libBoundaryPart } from "../src/backend/wasm/assembler/library/boundary.js";
+import { libMemoryPart } from "../src/backend/wasm/assembler/library/memory.js";
+import { libHeapPart } from "../src/backend/wasm/assembler/library/heap.js";
+import { libRunPart } from "../src/backend/wasm/assembler/library/run.js";
+import { mathRandomPart } from "../src/backend/wasm/assembler/scalar/math-random.js";
+import { outputStagingPart } from "../src/backend/wasm/assembler/output/staging.js";
+import { numberToStringPart } from "../src/backend/wasm/assembler/scalar/number-to-string.js";
+import { intlNumberFormatPart } from "../src/backend/wasm/assembler/scalar/intl-number-format.js";
+import { toInt32FmodPart } from "../src/backend/wasm/assembler/scalar/to-int32-fmod.js";
+import { mathPart } from "../src/backend/wasm/assembler/scalar/math.js";
+import { powPart } from "../src/backend/wasm/assembler/scalar/pow.js";
+import { scalarStringsPart } from "../src/backend/wasm/assembler/scalar/strings.js";
 
 class Probe {
   base(): number {
@@ -65,6 +81,18 @@ describe("installPart", () => {
     expect(() => installPart(C, { n: 1 } as unknown as PartMethods)).toThrow(/n is not a plain method/);
     expect(Object.getOwnPropertyNames(C.prototype)).toEqual(["constructor"]);
   });
+
+  test("records what it installed, per class and in order; a refused part records nothing", () => {
+    class C {}
+    class D {}
+    expect(installedPartMethods(C)).toEqual([]);
+    installPart(C, { a: () => 1, b: () => 2 });
+    installPart(D, { d: () => 4 });
+    expect(() => installPart(C, { c: () => 3, a: () => 5 })).toThrow(/C\.a is already defined/);
+    installPart(C, { c: () => 3 });
+    expect(installedPartMethods(C)).toEqual(["a", "b", "c"]);
+    expect(installedPartMethods(D)).toEqual(["d"]);
+  });
 });
 
 describe("the Assembler's parts", () => {
@@ -73,7 +101,25 @@ describe("the Assembler's parts", () => {
     ["radixScanPart", radixScanPart],
     ["decimalScanPart", decimalScanPart],
     ["toNumberPart", toNumberPart],
+    ["libFailurePart", libFailurePart],
+    ["libBoundaryPart", libBoundaryPart],
+    ["libMemoryPart", libMemoryPart],
+    ["libHeapPart", libHeapPart],
+    ["libRunPart", libRunPart],
+    ["mathRandomPart", mathRandomPart],
+    ["outputStagingPart", outputStagingPart],
+    ["numberToStringPart", numberToStringPart],
+    ["intlNumberFormatPart", intlNumberFormatPart],
+    ["toInt32FmodPart", toInt32FmodPart],
+    ["mathPart", mathPart],
+    ["powPart", powPart],
+    ["scalarStringsPart", scalarStringsPart],
   ];
+
+  test("the parts listed here are exactly the parts emitter.ts installs", () => {
+    const listed = parts.flatMap(([, part]) => Object.keys(part));
+    expect([...installedPartMethods(Assembler)].sort()).toEqual(listed.sort());
+  });
 
   test("every method of every part is on Assembler.prototype, as installed, not enumerable", () => {
     for (const [name, part] of parts) {
@@ -85,5 +131,32 @@ describe("the Assembler's parts", () => {
         expect(d?.enumerable, `${name}.${key}`).toBe(false);
       }
     }
+  });
+});
+
+describe("an Assembler instance", () => {
+  // installPart checks the prototype chain; an instance field is invisible
+  // to it, yet a field named like a part method (`helper!: ...` too, under
+  // define semantics) is an own property of every instance and hides the
+  // method. So construct one exactly as emitWasmModule does, over the
+  // smallest real module, and look.
+  test("has no own property named like a method installPart put on Assembler.prototype", () => {
+    const loc: SrcLoc = { file: "shadow.ts", start: 0, end: 0 };
+    const mod: IrModule = {
+      irVersion: 3,
+      sourceFile: "shadow.ts",
+      entry: "%main",
+      functions: [{ name: "%main", params: [], returnType: VOID, locals: [], body: [], loc }],
+    };
+    const refuse = (kind: string): never => {
+      throw new Error(`unexpected refusal: ${kind}`);
+    };
+    const asm = new Assembler(inlineArrayCallbacks(lowerResumableFunctions(mod, refuse)), refuse);
+    const names = installedPartMethods(Assembler);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((n) => Object.hasOwn(asm, n))).toEqual([]);
+    // Control: the instance does carry the class's fields as own
+    // properties, so the check above can see a shadowing one.
+    expect(Object.hasOwn(asm, "mb")).toBe(true);
   });
 });

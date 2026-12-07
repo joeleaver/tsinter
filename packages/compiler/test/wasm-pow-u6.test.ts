@@ -1,5 +1,5 @@
 /* INC-27 unit U6 — `**`, all of it. Rows for the helper %w.jsPow and its core
- * (emitter.ts jsPowHelper, pow.ts, pow-tables.ts; SEMANTICS.md S079):
+ * (assembler/scalar/pow.ts jsPowHelper, pow.ts, pow-tables.ts; SEMANTICS.md S079):
  *   - the ECMA-262 special-value ladder for every finite exponent (x = ±0,
  *     ±Infinity, ±1; a negative base with a non-integer exponent);
  *   - V8's two exponent pre-cases, y = 2 → x*x and y = 0.5 → sqrt(x + 0),

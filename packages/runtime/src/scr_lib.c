@@ -2594,8 +2594,8 @@ double scr_math_random(void) {
  * The twenty transcendentals are V8's own ieee754.cc, compiled as C++
  * (scr_ieee754.cc, the scr_ieee754_* exports). These are the members V8
  * computes in its builtins rather than in ieee754.cc; the WasmGC tier
- * computes the same arms (emitter.ts: emitMath, emitHypot, f16roundHelper,
- * jsPowHelper). */
+ * computes the same arms (backend/wasm/assembler/scalar/math.ts: emitMath,
+ * emitHypot, f16roundHelper; scalar/pow.ts: jsPowHelper). */
 
 /* pow, hypot, sign and f16round are scr_jsmath.h's. */
 
