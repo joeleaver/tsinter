@@ -6334,6 +6334,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3018-typed-array-set-numbers.ts": {
+   "order": [
+    "<repo>/tests/corpus/3018-typed-array-set-numbers.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3019-typed-array-set-numbers.js": {
+   "order": [
+    "<repo>/tests/corpus/3019-typed-array-set-numbers.js"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/302-for.ts": {
    "order": [
     "<repo>/tests/corpus/302-for.ts"
