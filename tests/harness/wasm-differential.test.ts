@@ -3765,6 +3765,8 @@ const TIER_FLOOR: string[] = [
   "3013-typed-array-params-shared.ts",
   "3014-typed-array-record-result.ts",
   "3017-typed-array-dyn-call-arg.ts",
+  "3018-typed-array-set-numbers.ts",
+  "3019-typed-array-set-numbers.js",
 ];
 
 interface RunResult {
