@@ -14,7 +14,7 @@ import { locOf } from "../program.js";
 import { BOOL, DYN, F64, STRING, UNDEFINED_T, VOID, accessorSlotProp, arrayOf, isInternalField, typeEquals, typeKey, isUnitType } from "../../ir/nodes.js";
 import type { IrExpr, IrLocal, IrStmt, IrType, SrcLoc } from "../../ir/nodes.js";
 import { bindOnce, droppableStatic, mayHoldSlotUndef, plainFieldPresent, undefRecvGuard, undefinedAsAbsent, undefinedAsText } from "./lower-exprs.js";
-import { nodeThrowExpr } from "./lowerer.js";
+import { nodeThrowExpr } from "./lower-errors.js";
 import { strCharsCall } from "./lower-containers.js";
 
 /* ── IR spelling helpers ─────────────────────────────────────────────── */

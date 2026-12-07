@@ -36,8 +36,9 @@
  *      a private `#name`, the polymorphic `this` type, an accessor, a
  *      static, an overload or a bodiless method, a decorator, a computed
  *      name, or a parameter with no type annotation (it would take its type
- *      from PartMethods). So is a part method whose name another Assembler
- *      member (a field included) still uses.
+ *      from PartMethods; one defaulted to a literal keeps the literal's
+ *      type, so it may move). So is a part method whose name another
+ *      Assembler member (a field included) still uses.
  *   5. emitter.ts imports what its remaining text uses from the new
  *      modules (after its last original import, so the original imports
  *      still evaluate first and in their order), drops the imports only
@@ -58,13 +59,34 @@
  * where it has already run (assembler/install-part.ts present and
  * emitter.ts installing parts) it does nothing. */
 import ts from "typescript";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
+import {
+  INSTALL_FILE,
+  OUT,
+  SRC,
+  WASM,
+  applyEdits,
+  assertAcyclic,
+  checkMovableMethod,
+  collect,
+  importLine,
+  importLines,
+  importPruneEdits,
+  isValueDecl,
+  lineCount,
+  loadEmitter,
+  makeRefs,
+  makeSpan,
+  memberName,
+  renderPart,
+  repointImporters,
+  replaceOnce,
+  spec,
+  writeOut,
+} from "./lib/assembler-parts.mjs";
 
-const WASM = "packages/compiler/src/backend/wasm";
-const SRC = join(WASM, "emitter.ts");
-const OUT = join(WASM, "assembler");
-const MAX_LINES = 700;
+const TAG = "e1";
 const INSTALL_PART_TEST_FILE = "packages/compiler/test/wasm-install-part.test.ts";
 
 /* Top-level declarations that stay in emitter.ts: the two entry points,
@@ -422,7 +444,7 @@ is outside the class body); the class is not exported from the package.
 `;
 
 function main() {
-  const installFile = join(OUT, "install-part.ts");
+  const installFile = INSTALL_FILE;
   const text = readFileSync(SRC, "utf8");
   if (existsSync(installFile) && text.includes("installPart(Assembler, ")) {
     console.log("e1: already applied (assembler/install-part.ts exists, emitter.ts installs parts); nothing to do");
@@ -430,15 +452,8 @@ function main() {
   }
   if (existsSync(OUT)) throw new Error(`e1: ${OUT} exists but emitter.ts installs no parts; start from a fresh checkout`);
 
-  const sf = ts.createSourceFile(SRC, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-  const program = ts.createProgram({
-    rootNames: [SRC],
-    options: { noResolve: true, noLib: true, types: [], target: ts.ScriptTarget.Latest },
-    host: oneFileHost(sf),
-  });
-  const checker = program.getTypeChecker();
-  const psf = program.getSourceFile(SRC);
-  const { imports, importDecls, decls, cls } = collect(psf);
+  const { checker, psf } = loadEmitter();
+  const { imports, importDecls, decls, cls } = collect(psf, TAG);
   const byName = new Map(decls.map((d) => [d.name, d]));
   const declOfNode = new Map(decls.map((d) => [d.node, d]));
 
@@ -477,30 +492,14 @@ function main() {
       const nodes = cls.members.filter((m) => memberName(m) === n);
       if (nodes.length === 0) throw new Error(`e1: Assembler has no member ${n}`);
       if (nodes.length > 1) throw new Error(`e1: Assembler.${n} is declared ${nodes.length} times (an overload or a field of the same name)`);
-      checkMovableMethod(nodes[0], n, psf);
+      checkMovableMethod(nodes[0], n, psf, TAG);
       methodNode.set(n, nodes[0]);
     }
   }
 
   // Spans: verbatim text (own leading comments + node + trailing comment)
   // and the range removed from emitter.ts.
-  const span = (node, first) => {
-    const full = node.getFullStart();
-    const start = node.getStart(psf);
-    const lead = text.slice(full, start);
-    const nl = lead.indexOf("\n");
-    if (nl < 0 && !first) throw new Error(`e1: ${text.slice(start, start + 40)}… starts on the line of the previous code`);
-    const cut = nl < 0 ? full : full + nl;
-    let end = node.end;
-    for (const r of ts.getTrailingCommentRanges(text, node.end) ?? []) {
-      if (r.kind === ts.SyntaxKind.MultiLineCommentTrivia && text.slice(r.pos, r.end).includes("\n")) {
-        throw new Error(`e1: a multi-line comment trails ${text.slice(start, start + 40)}…`);
-      }
-      end = r.end;
-    }
-    const ownLead = (nl < 0 ? lead : lead.slice(nl + 1)).replace(/^([ \t]*\n)+/, "");
-    return { cut, end, lead: ownLead, body: text.slice(start, end) };
-  };
+  const span = makeSpan(text, psf, TAG);
   for (const d of decls) d.span = span(d.node, d.node === psf.statements[0]);
   for (const [n, node] of methodNode) methodNode.set(n, { node, span: span(node, false) });
 
@@ -537,35 +536,7 @@ function main() {
   }
 
   // References.
-  const importDeclOf = new Map(); // import specifier node → local name
-  for (const [name, i] of imports) importDeclOf.set(i.node, name);
-  const topOf = (node) => {
-    let n = node;
-    while (n && n.parent !== psf) n = n.parent;
-    return n;
-  };
-  const refsOf = (root, self, skip) => {
-    const out = { imports: new Set(), locals: new Set() };
-    const visit = (n) => {
-      if (skip && skip.has(n)) return;
-      if (ts.isIdentifier(n)) {
-        const sym = ts.isShorthandPropertyAssignment(n.parent) && n.parent.name === n
-          ? checker.getShorthandAssignmentValueSymbol(n.parent)
-          : checker.getSymbolAtLocation(n);
-        for (const decl of sym?.declarations ?? []) {
-          if (importDeclOf.has(decl)) out.imports.add(importDeclOf.get(decl));
-          else {
-            const top = topOf(decl);
-            const owner = top && declOfNode.get(top);
-            if (owner && owner !== self && isTopLevelBinding(decl, top)) out.locals.add(owner.name);
-          }
-        }
-      }
-      ts.forEachChild(n, visit);
-    };
-    visit(root);
-    return out;
-  };
+  const refsOf = makeRefs(checker, psf, imports, declOfNode);
   for (const d of decls) {
     if (moduleOf.get(d.name)) Object.assign(d, refsOf(d.node, d));
   }
@@ -606,7 +577,7 @@ function main() {
     }
   }
   for (const l of kept.locals) if (moduleOf.get(l)) needsExport.add(l);
-  assertAcyclic(modGraph);
+  assertAcyclic(modGraph, TAG);
 
   const written = [];
   // The modules.
@@ -614,181 +585,28 @@ function main() {
     const members = decls.filter((d) => moduleOf.get(d.name) === mod);
     const dir = join(OUT, dirname(mod));
     const lines = [`/* ${header} */`];
-    lines.push(...importLines(members, imports, importDecls, dir, mod, moduleOf, byName));
+    lines.push(...importLines(members, imports, importDecls, dir, mod, moduleOf, byName, TAG));
     const bodies = members.map((d) => d.span.lead + (needsExport.has(d.name) && !d.exported ? "export " : "") + d.span.body);
-    written.push(writeOut(join(OUT, `${mod}.ts`), lines.join("\n") + "\n\n" + bodies.join("\n\n") + "\n"));
+    written.push(writeOut(join(OUT, `${mod}.ts`), lines.join("\n") + "\n\n" + bodies.join("\n\n") + "\n", TAG));
   }
   // The parts.
   for (const [part, { header, exportName, methods }] of Object.entries(PARTS)) {
     const recs = methods.map((n) => methodNode.get(n));
-    const dir = join(OUT, dirname(part));
-    const lines = [`/* ${header}\n *\n * Installed on Assembler.prototype by installPart (emitter.ts). */`];
-    lines.push(...importLines(recs, imports, importDecls, dir, `part:${part}`, moduleOf, byName));
-    lines.push(`import type { Assembler } from "${spec(dir, SRC)}";`);
-    lines.push(`import type { PartMethods } from "${spec(dir, installFile)}";`);
-    const bodies = recs.map((r) => r.span.lead + stripAccessibility(r.node, r.span.body, psf) + ",");
-    const iface = methods.map((n) => `    ${n}: (typeof ${exportName})["${n}"];`);
-    const out =
-      lines.join("\n") +
-      `\n\nexport const ${exportName} = {\n` +
-      (sectionOf.has(part) ? `  ${sectionOf.get(part)}\n\n` : "") +
-      bodies.join("\n\n") +
-      `\n} satisfies ThisType<Assembler> & PartMethods;\n\n` +
-      `declare module "${spec(dir, SRC)}" {\n  interface Assembler {\n${iface.join("\n")}\n  }\n}\n`;
-    written.push(writeOut(join(OUT, `${part}.ts`), out));
+    const out = renderPart({
+      part, header, exportName, methods, recs, section: sectionOf.get(part),
+      imports, importDecls, moduleOf, byName, psf, tag: TAG,
+    });
+    written.push(writeOut(join(OUT, `${part}.ts`), out, TAG));
   }
-  written.push(writeOut(installFile, INSTALL_PART_TS));
-  written.push(writeOut(INSTALL_PART_TEST_FILE, INSTALL_PART_TEST));
+  written.push(writeOut(installFile, INSTALL_PART_TS, TAG));
+  written.push(writeOut(INSTALL_PART_TEST_FILE, INSTALL_PART_TEST, TAG));
 
   rewriteEmitter(text, psf, { decls, cls, moduleOf, byName, kept, methodNode, installFile, sectionEdits });
-  repointImporters(byName, moduleOf);
-  for (const [file, from, to] of SOURCE_SCANS) replaceOnce(file, from, to);
-  replaceOnce("AGENTS.md", AGENTS_ANCHOR, AGENTS_ANCHOR + AGENTS_TEXT);
+  repointImporters(moduleOf, TAG);
+  for (const [file, from, to] of SOURCE_SCANS) replaceOnce(file, from, to, TAG);
+  replaceOnce("AGENTS.md", AGENTS_ANCHOR, AGENTS_ANCHOR + AGENTS_TEXT, TAG);
   for (const [file, n] of written) console.log(`${String(n).padStart(5)}  ${relative(process.cwd(), file)}`);
   console.log(`${String(lineCount(readFileSync(SRC, "utf8"))).padStart(5)}  ${SRC}`);
-}
-
-function writeOut(file, out) {
-  const n = lineCount(out);
-  if (n > MAX_LINES) throw new Error(`e1: ${file} would be ${n} lines, over ${MAX_LINES}`);
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, out);
-  return [file, n];
-}
-
-/* Lines as eslint's max-lines counts them. */
-function lineCount(text) {
-  const lines = text.split(/\r\n|[\r\n\u2028\u2029]/u);
-  return lines.length > 1 && lines.at(-1) === "" ? lines.length - 1 : lines.length;
-}
-
-/* A module specifier for `target` (a .ts path) as seen from `dir`. */
-function spec(dir, target) {
-  let r = relative(dir, target).replace(/\.ts$/, ".js");
-  if (!r.startsWith(".")) r = `./${r}`;
-  return r;
-}
-
-/* An original import specifier (relative to backend/wasm), as seen from `dir`. */
-function repath(dir, source) {
-  if (!source.startsWith(".")) return source;
-  return spec(dir, join(WASM, source).replace(/\.js$/, ".ts"));
-}
-
-/* The import lines of a new file: the original imports its code uses
- * (grouped by source, in the original's order, each keeping its `type`
- * and its `as`), then the moved declarations it uses from other modules. */
-function importLines(users, imports, importDecls, dir, self, moduleOf, byName) {
-  const usedImports = new Set();
-  const locals = new Set();
-  for (const u of users) {
-    for (const i of u.imports) usedImports.add(i);
-    for (const l of u.locals) if (moduleOf.get(l) !== self) locals.add(l);
-  }
-  const lines = [];
-  for (const source of importDecls) {
-    const names = [...imports.entries()].filter(([n, i]) => i.source === source && usedImports.has(n));
-    if (names.length === 0) continue;
-    const ns = names.find(([, i]) => i.kind === "ns");
-    if (ns) {
-      if (names.length !== 1) throw new Error(`e1: namespace import ${source} mixed with named`);
-      lines.push(`import ${ns[1].typeOnly ? "type " : ""}* as ${ns[0]} from "${repath(dir, source)}";`);
-      continue;
-    }
-    const allType = names.every(([, i]) => i.typeOnly);
-    const els = names.map(([n, i]) => `${!allType && i.typeOnly ? "type " : ""}${i.imported !== n ? `${i.imported} as ` : ""}${n}`);
-    lines.push(importLine(allType, els, repath(dir, source)));
-  }
-  const byModule = new Map();
-  for (const l of [...locals].sort((a, b) => byName.get(a).node.pos - byName.get(b).node.pos)) {
-    const m = moduleOf.get(l);
-    if (!byModule.has(m)) byModule.set(m, []);
-    byModule.get(m).push(l);
-  }
-  for (const m of [...byModule.keys()].sort()) {
-    const names = byModule.get(m).flatMap((l) => byName.get(l).names.map((n) => [n, !isValueDecl(byName.get(l))]));
-    const allType = names.every(([, t]) => t);
-    const els = names.map(([n, t]) => (!allType && t ? `type ${n}` : n));
-    lines.push(importLine(allType, els, spec(dir, join(OUT, `${m}.ts`))));
-  }
-  return lines;
-}
-
-function importLine(typeOnly, els, from) {
-  const one = `import ${typeOnly ? "type " : ""}{ ${els.join(", ")} } from "${from}";`;
-  if (one.length <= 120) return one;
-  return `import ${typeOnly ? "type " : ""}{\n${els.map((e) => `  ${e},\n`).join("")}} from "${from}";`;
-}
-
-/* A declaration that exists at run time (so importing it evaluates its module). */
-function isValueDecl(d) {
-  return !ts.isTypeAliasDeclaration(d.node) && !ts.isInterfaceDeclaration(d.node);
-}
-
-function assertAcyclic(graph) {
-  const state = new Map();
-  const visit = (m, path) => {
-    if (state.get(m) === "done") return;
-    if (state.get(m) === "active") throw new Error(`e1: the new modules would import each other in a cycle: ${[...path, m].join(" → ")}`);
-    state.set(m, "active");
-    for (const n of graph.get(m) ?? []) visit(n, [...path, m]);
-    state.set(m, "done");
-  };
-  for (const m of graph.keys()) visit(m, []);
-}
-
-function memberName(m) {
-  if (ts.isConstructorDeclaration(m) || ts.isClassStaticBlockDeclaration(m) || ts.isIndexSignatureDeclaration(m) || !m.name) return null;
-  if (ts.isComputedPropertyName(m.name)) return null;
-  return m.name.text;
-}
-
-/* Refuses a method whose meaning would change outside a class body. */
-function checkMovableMethod(m, name, sf) {
-  const why = (r) => {
-    throw new Error(`e1: Assembler.${name} cannot move into a part: ${r}`);
-  };
-  if (!ts.isMethodDeclaration(m)) why(`it is a ${ts.SyntaxKind[m.kind]}, not a method`);
-  if (!m.body) why("it has no body (an overload signature)");
-  if (ts.isComputedPropertyName(m.name) || ts.isPrivateIdentifier(m.name)) why("its name is computed or private");
-  for (const mod of m.modifiers ?? []) {
-    if (ts.isDecorator(mod)) why("it has a decorator");
-    if (mod.kind !== ts.SyntaxKind.PrivateKeyword && mod.kind !== ts.SyntaxKind.AsyncKeyword) {
-      why(`it has the modifier ${mod.getText(sf)}`);
-    }
-  }
-  for (const p of m.parameters) {
-    if (!p.type) why(`its parameter ${p.name.getText(sf)} has no type annotation`);
-    if (ts.getModifiers(p)?.length) why("it has a parameter property");
-  }
-  const visit = (n) => {
-    if (n.kind === ts.SyntaxKind.SuperKeyword) why("it uses super");
-    if (ts.isMetaProperty(n)) why(`it uses ${n.getText(sf)}`);
-    if (ts.isPrivateIdentifier(n)) why(`it uses the private name ${n.text}`);
-    if (n.kind === ts.SyntaxKind.ThisType) why("it uses the polymorphic this type");
-    if (ts.isIdentifier(n) && n.text === "arguments" && !isPropertyNameish(n)) why("it uses arguments");
-    ts.forEachChild(n, visit);
-  };
-  visit(m);
-}
-
-function isPropertyNameish(n) {
-  const p = n.parent;
-  return (ts.isPropertyAccessExpression(p) && p.name === n) || (ts.isPropertyAssignment(p) && p.name === n);
-}
-
-/* A moved method's text without `private`/`public`/`protected`. */
-function stripAccessibility(m, body, sf) {
-  const start = m.getStart(sf);
-  let out = body;
-  const mods = (m.modifiers ?? []).filter((x) => x.kind === ts.SyntaxKind.PrivateKeyword).sort((a, b) => b.getStart(sf) - a.getStart(sf));
-  for (const mod of mods) {
-    const a = mod.getStart(sf) - start;
-    const ws = /^[ \t]+/.exec(out.slice(a + "private".length));
-    if (!ws) throw new Error("e1: no space after a private modifier");
-    out = out.slice(0, a) + out.slice(a + "private".length + ws[0].length);
-  }
-  return out;
 }
 
 function rewriteEmitter(text, sf, { decls, cls, moduleOf, byName, kept, methodNode, installFile, sectionEdits }) {
@@ -821,27 +639,7 @@ function rewriteEmitter(text, sf, { decls, cls, moduleOf, byName, kept, methodNo
   if (!text.startsWith("class Assembler {", classKw)) throw new Error("e1: unexpected Assembler declaration");
   edits.push([classKw, classKw, "export "]);
   // Imports: drop what only moved code used; add the new modules and the parts.
-  for (const s of sf.statements) {
-    if (!ts.isImportDeclaration(s)) continue;
-    const clause = s.importClause;
-    const nb = clause.namedBindings;
-    if (ts.isNamespaceImport(nb)) {
-      if (!kept.imports.has(nb.name.text)) edits.push(lineRange(text, s));
-      continue;
-    }
-    const keep = nb.elements.filter((el) => kept.imports.has(el.name.text));
-    if (keep.length === nb.elements.length) continue;
-    if (keep.length === 0) {
-      edits.push(lineRange(text, s));
-      continue;
-    }
-    const multi = text.slice(nb.getStart(sf), nb.end).includes("\n");
-    // Only type-only specifiers left: the whole import becomes `import type`.
-    const allType = !clause.isTypeOnly && keep.every((el) => el.isTypeOnly);
-    const els = keep.map((el) => (allType ? el.getText(sf).replace(/^type\s+/, "") : el.getText(sf)));
-    edits.push([nb.getStart(sf), nb.end, multi ? `{\n${els.map((e) => `  ${e},\n`).join("")}}` : `{ ${els.join(", ")} }`]);
-    if (allType) edits.push([clause.getStart(sf), clause.getStart(sf), "type "]);
-  }
+  edits.push(...importPruneEdits(text, sf, kept.imports));
   const lastImport = [...sf.statements].filter(ts.isImportDeclaration).at(-1);
   const newImports = [];
   const byModule = new Map();
@@ -863,156 +661,8 @@ function rewriteEmitter(text, sf, { decls, cls, moduleOf, byName, kept, methodNo
   const installs = Object.values(PARTS).map(({ exportName }) => `installPart(Assembler, ${exportName});`);
   edits.push([cls.end, cls.end, `\n\n/* Assembler's methods that live in part files (assembler/install-part.ts). */\n${installs.join("\n")}`]);
 
-  edits.sort((a, b) => b[0] - a[0] || b[1] - a[1]);
-  for (let i = 1; i < edits.length; i++) {
-    if (edits[i][1] > edits[i - 1][0]) throw new Error(`e1: overlapping edits at ${edits[i][0]}..${edits[i][1]} and ${edits[i - 1][0]}..${edits[i - 1][1]}`);
-  }
-  let out = text;
-  for (const [a, b, rep] of edits) out = out.slice(0, a) + rep + out.slice(b);
-  writeFileSync(SRC, out);
+  writeFileSync(SRC, applyEdits(text, edits, TAG));
   console.log(`e1: removed ${privates} private modifiers from Assembler`);
-}
-
-/* A whole statement with its line (from the line's start through its newline). */
-function lineRange(text, s) {
-  const a = text.lastIndexOf("\n", s.getStart()) + 1;
-  const b = text.indexOf("\n", s.end) + 1;
-  return [a, b, ""];
-}
-
-/* Importers of emitter.js that name a moved declaration get it from its module. */
-function repointImporters(byName, moduleOf) {
-  const target = SRC.replace(/\.ts$/, ".js");
-  for (const file of [...walk("packages"), ...walk("tests")]) {
-    if (file === SRC) continue;
-    const text = readFileSync(file, "utf8");
-    if (!text.includes("emitter.js")) continue;
-    const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-    const edits = [];
-    const check = (specNode) => specNode && ts.isStringLiteral(specNode) && join(dirname(file), specNode.text) === target;
-    ts.forEachChild(sf, function visit(n) {
-      if (ts.isImportDeclaration(n) && check(n.moduleSpecifier)) {
-        const nb = n.importClause?.namedBindings;
-        if (!nb || !ts.isNamedImports(nb)) return;
-        const moved = nb.elements.filter((el) => moduleOf.get((el.propertyName ?? el.name).text));
-        if (moved.length === 0) return;
-        const stay = nb.elements.filter((el) => !moved.includes(el));
-        const groups = new Map();
-        for (const el of moved) {
-          const m = moduleOf.get((el.propertyName ?? el.name).text);
-          if (!groups.has(m)) groups.set(m, []);
-          groups.get(m).push(el.getText(sf));
-        }
-        const lines = [];
-        if (stay.length) lines.push(`import { ${stay.map((el) => el.getText(sf)).join(", ")} } from "${n.moduleSpecifier.text}";`);
-        for (const [m, els] of groups) {
-          lines.push(`import { ${els.join(", ")} } from "${spec(dirname(file), join(OUT, `${m}.ts`))}";`);
-        }
-        edits.push([n.getStart(sf), n.end, lines.join("\n")]);
-        return;
-      }
-      if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword && check(n.arguments[0])) {
-        // `await import(".../emitter.js")`: a destructured moved name is refused (none exists today).
-        const p = n.parent?.parent;
-        if (p && ts.isVariableDeclaration(p) && ts.isObjectBindingPattern(p.name)) {
-          for (const el of p.name.elements) {
-            const nm = (el.propertyName ?? el.name).getText(sf);
-            if (moduleOf.get(nm)) throw new Error(`e1: ${file} imports ${nm} dynamically from emitter.js; not handled`);
-          }
-        }
-      }
-      ts.forEachChild(n, visit);
-    });
-    if (edits.length === 0) continue;
-    let out = text;
-    for (const [a, b, rep] of edits.sort((x, y) => y[0] - x[0])) out = out.slice(0, a) + rep + out.slice(b);
-    writeFileSync(file, out);
-    console.log(`e1: repointed imports in ${file}`);
-  }
-}
-
-function* walk(dir) {
-  for (const ent of readdirSync(dir, { withFileTypes: true })) {
-    if (ent.name === "node_modules" || ent.name === "dist" || ent.name === "corpus") continue;
-    const p = join(dir, ent.name);
-    if (ent.isDirectory()) yield* walk(p);
-    else if (/\.(ts|mts|cts)$/.test(ent.name) && !ent.name.endsWith(".d.ts")) yield p;
-  }
-}
-
-function replaceOnce(file, from, to) {
-  const text = readFileSync(file, "utf8");
-  const i = text.indexOf(from);
-  if (i < 0 || text.indexOf(from, i + 1) >= 0) throw new Error(`e1: ${file}: expected exactly one ${JSON.stringify(from.slice(0, 80))}`);
-  writeFileSync(file, text.slice(0, i) + to + text.slice(i + from.length));
-}
-
-function oneFileHost(sf) {
-  return {
-    getSourceFile: (f) => (f === sf.fileName ? sf : undefined),
-    getDefaultLibFileName: () => "lib.d.ts",
-    writeFile: () => {},
-    getCurrentDirectory: () => process.cwd(),
-    getCanonicalFileName: (f) => f,
-    useCaseSensitiveFileNames: () => true,
-    getNewLine: () => "\n",
-    fileExists: (f) => f === sf.fileName,
-    readFile: () => undefined,
-  };
-}
-
-/* The original imports (local name → { source, imported, typeOnly, kind,
- * node }), the import sources in order, the top-level declarations, and
- * the Assembler class. */
-function collect(sf) {
-  const imports = new Map();
-  const importDecls = [];
-  const decls = [];
-  let cls = null;
-  for (const s of sf.statements) {
-    if (ts.isImportDeclaration(s)) {
-      const source = s.moduleSpecifier.text;
-      if (!importDecls.includes(source)) importDecls.push(source);
-      const clause = s.importClause;
-      if (!clause || clause.name || !clause.namedBindings) throw new Error(`e1: unexpected import shape: ${s.getText(sf)}`);
-      const nb = clause.namedBindings;
-      if (ts.isNamespaceImport(nb)) {
-        imports.set(nb.name.text, { source, imported: nb.name.text, typeOnly: clause.isTypeOnly, kind: "ns", node: nb });
-      } else {
-        for (const el of nb.elements) {
-          if (imports.has(el.name.text)) throw new Error(`e1: ${el.name.text} imported twice`);
-          imports.set(el.name.text, {
-            source,
-            imported: (el.propertyName ?? el.name).text,
-            typeOnly: clause.isTypeOnly || el.isTypeOnly,
-            kind: "named",
-            node: el,
-          });
-        }
-      }
-      continue;
-    }
-    if (ts.isExportDeclaration(s)) {
-      if (!s.moduleSpecifier) throw new Error("e1: a local export list is not handled");
-      continue; // a re-export (`export { X } from "./y.js"`) stays
-    }
-    let names;
-    if (ts.isFunctionDeclaration(s) || ts.isClassDeclaration(s) || ts.isInterfaceDeclaration(s) || ts.isTypeAliasDeclaration(s)) names = [s.name.text];
-    else if (ts.isVariableStatement(s)) names = s.declarationList.declarations.map((d) => d.name.text);
-    else throw new Error(`e1: unexpected top-level ${ts.SyntaxKind[s.kind]}`);
-    const exported = (ts.getModifiers(s) ?? []).some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
-    decls.push({ name: names.join(","), names, node: s, exported });
-    if (ts.isClassDeclaration(s) && s.name.text === "Assembler") cls = s;
-  }
-  if (!cls) throw new Error("e1: no Assembler class");
-  return { imports, importDecls, decls, cls };
-}
-
-/* The declaration IS the top-level binding (the declaration itself, or one
- * of the variable statement's declarators), not something nested in it. */
-function isTopLevelBinding(decl, top) {
-  if (decl === top) return true;
-  return ts.isVariableDeclaration(decl) && decl.parent.parent === top;
 }
 
 main();

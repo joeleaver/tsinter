@@ -98,7 +98,8 @@ Work lands on `develop`; `main` only ever receives tested commits from it.
   green. `develop` requires that check, enforced for admins too, so nothing
   reaches `develop` without it. The author's CI job ends there.
 - **Every push to `develop` runs the landing tier**, the full Linux suite. A
-  newer push cancels a running one, so while merges come in quickly each run
+  run that has started always finishes; pushes made meanwhile queue, and only
+  the newest queued one runs next, so while merges come in quickly each run
   covers several.
 - **Promotion** fast-forwards `main` to a `develop` commit whose `Landing tier`
   check passed:

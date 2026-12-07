@@ -36,7 +36,8 @@
  * The pass never rewrites a well-typed argument: typeEquals matches are
  * untouched, so byte-stability holds for every program that lowered
  * cleanly before. The validator stays the backstop for anything else. */
-import { PoisonError, type Lowerer } from "./lowerer.js";
+import { PoisonError } from "./lower-errors.js";
+import { type Lowerer } from "./lowerer.js";
 import { padOmittedArgs } from "./fn-value-arity.js";
 import { canAdaptDynFuncTo, canMarshalTypedFuncIntoIsland, DYN, IrExpr, IrType, JSVAL, SrcLoc, STRING, isUnitType, typeEquals } from "../../ir/nodes.js";
 import { LIB_FN_SIGS, REGEX_INTRINSIC_SIGS, STR_INTRINSIC_SIGS } from "../../ir/validate.js";

@@ -1184,9 +1184,9 @@ export function builtinModuleConstExprOf(L: Lowerer, module: string, member: str
   return c !== undefined ? builtinConstLit(c, loc) : undefined;
 }
 
-/** Own-property lookup — lowerer.ts's own(), duplicated locally because
- * lowerer.ts already imports surfaces.ts (a value import back would
- * cycle). The tables here are plain object literals keyed by USER-written
+/** Own-property lookup — the same test as own() (own.ts), duplicated
+ * here while own() lived in lowerer.ts, which imports surfaces.ts (a
+ * value import back would have cycled). The tables here are plain object literals keyed by USER-written
  * module/member names, so a bare index would also find Object.prototype
  * members ("toString", "constructor", "__proto__"). */
 function ownEntry<T>(table: Record<string, T | undefined>, key: string): T | undefined {

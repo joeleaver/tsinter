@@ -2,7 +2,8 @@
  * encounter, the expression's value, and the class a property-assignment
  * binding (`exports.I = class {…}`) pins. */
 import * as ts from "../../ts7/adapter.js";
-import { type Lowerer, PoisonError } from "../lowerer.js";
+import { type Lowerer } from "../lowerer.js";
+import { PoisonError } from "../lower-errors.js";
 import { F64, IrExpr } from "../../../ir/nodes.js";
 import { isJsSourceFile } from "../../program.js";
 import { nsUndefRead } from "../lower-namespaces.js";

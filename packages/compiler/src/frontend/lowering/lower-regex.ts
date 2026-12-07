@@ -20,7 +20,8 @@
  * The backends implement the regex intrinsics with the spec's lastIndex
  * rules (backend/wasm/regex-state.ts, runtime scr_regex.c). */
 import * as ts from "../ts7/adapter.js";
-import type { FnCtx, Lowerer } from "./lowerer.js";
+import type { FnCtx } from "./fn-ctx.js";
+import type { Lowerer } from "./lowerer.js";
 import { BOOL, F64, IrExpr, IrFunction, IrLocal, IrStmt, IrType, REGEX, STRING, SrcLoc, UNDEFINED_T, VOID, arrayOf, typeEquals } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { bindOnce, isMatchSliceType, isUndefExpr, lowerGroupsProjection, mayHoldSlotUndef, namedCaptureGroupsOfPattern, undefinedAsText } from "./lower-exprs.js";

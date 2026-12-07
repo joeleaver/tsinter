@@ -864,7 +864,7 @@ non-unit arm (a `string|Command` getter-setter), is no storage either (a
 class beside only `undefined`/`null`, such as an array `find` result,
 keeps its typed union): the checked-dynamic value holds it, and every use consults the
 value at run time — the same object, so nothing observable changes
-(`lowerer.ts` `jsMixedObjectUnion`). **Tested by:**
+(`binding-types.ts` `jsMixedObjectUnion`). **Tested by:**
 `packages/compiler/test/wasm-commander-stops2.test.ts` (CMDR2-1x).
 
 ## S015 — Keyed reads and `in` on `unknown` see OWN properties only *(inherited)*
@@ -4597,6 +4597,25 @@ when it reached dynamic code inside a record, Array or union.
 **Tested by:** corpus 3015 and 3016 (both one-world lanes, claimed);
 TC-08..TC-22 in `packages/compiler/test/wasm-typed-crossing.test.ts`.
 
+**Amendment (GH #382): integrity levels are answered.** `Object.freeze`,
+`seal` and `preventExtensions` of a typed array, Buffer or DataView held
+in a dynamic value, and `Object.isFrozen`, `isSealed` and `isExtensible`
+of one, now answer as Node v24 does, where before the queries answered
+as for a primitive (frozen, sealed, not extensible) and freeze and seal
+did nothing. One is extensible until any of the three operations runs on
+it, and not extensible after; not extensible counts as sealed (V8's
+answer even with elements); it is frozen only without elements (length
+0, or a DataView). `preventExtensions` always works. `freeze` or `seal`
+of one with elements throws a catchable TypeError, "Cannot freeze array
+buffer views with elements" or "Cannot seal array buffer views with
+elements", after making it non-extensible, as V8 does; a `seal` of one
+already sealed returns it unchanged. The level belongs to the array
+itself (its `$bytes`), so every reference sees it, through any number of
+crossings. A non-index member write keeps its fence above, so nothing
+else observes the level. **Tested by:** corpus 3033 (both one-world
+lanes, claimed); TC-23 and TC-24 in
+`packages/compiler/test/wasm-typed-crossing.test.ts`.
+
 **Amendment (unit P): `Array.prototype.flat` and `Promise.all` on the
 island.** `flat` leaves the fenced list: it is modeled on island arrays
 (the depth argument through ToIntegerOrInfinity for a primitive —
@@ -7907,7 +7926,7 @@ and Node's answer is glibc's (`packages/compiler/test/wasm-pow-u6.test.ts` C04 l
 with Node's bits).
 
 **What the tier does.** `**` — the static operator, `**=`, and the checked-dynamic route — computes
-through one helper (`emitter.ts` jsPowHelper): the ECMA-262 special-value ladder, V8's two pre-cases
+through one helper (`assembler/scalar/pow.ts` jsPowHelper): the ECMA-262 special-value ladder, V8's two pre-cases
 (`x * x` for 2; `f64.sqrt(x + 0)` for 0.5), then a transcription of ARM optimized-routines' `pow` (the
 upstream of glibc's; `packages/compiler/src/backend/wasm/pow.ts`, with its tables in `pow-tables.ts`) on
 its fma code path, with every multiply-add that the glibc FMA build fuses computed by an exact software

@@ -22,7 +22,12 @@ import { classViewOf, fencedValue, liftClassReceiver, lowerConstructorName, view
 import { cjsClassExprWholeExportOf, cjsExportAssignmentOf, cjsExportDiscardReason, isCjsExportTableLiteral, isCjsJsFile, isJsSourceFile, isModuleExportsAccess, isNodeEsmFile, locOf } from "../program.js";
 import { ARRAY_METHODS, builtinFenceHintOf, builtinModuleConstExprOf, builtinModulesArrayLit, builtinModuleFnOf, CompoundOp, ISLAND_SURFACE, isChildSurfaceMember, MAP_METHODS, NARROW_FIRST, SET_METHODS, STR_METHODS, UNSUPPORTED_EXPR, sideEffectFreeOptionValue, stdlibGlobalNameOf } from "./surfaces.js";
 import { UNSUPPORTED, blockedBindingUseDiag, recordShapeMismatchDiag, requiresDynamicPackageDiag, unsupportedDiag } from "../../diagnostics/diagnostic.js";
-import { PoisonError, THIS_BINDING, boxFactsOf, dynUndefinedExpr, esDefinedFuncNameOf, esFuncNameOf, evaluatedOnce, fnDefinitionOf, fnProtoOfValueNode, jsFuncNameOf, neverResidueTsBinding, neverTaintedJsType, nodeThrowExpr, own, jsMixedObjectUnion } from "./lowerer.js";
+import { PoisonError, nodeThrowExpr } from "./lower-errors.js";
+import { THIS_BINDING } from "./fn-ctx.js";
+import { boxFactsOf, evaluatedOnce, fnDefinitionOf, fnProtoOfValueNode } from "./fn-box-facts.js";
+import { dynUndefinedExpr, neverResidueTsBinding, neverTaintedJsType, jsMixedObjectUnion } from "./binding-types.js";
+import { esDefinedFuncNameOf, esFuncNameOf, jsFuncNameOf } from "./fn-names.js";
+import { own } from "./own.js";
 import { isDynArmSite } from "./dyn-arm.js";
 import { typedCtorOfStatic, typedCtorStaticMember, typedInstanceOfDyn } from "./typed-ctor-value.js";
 import { armCast, armRetCast } from "./dyn-arm-rooted.js";

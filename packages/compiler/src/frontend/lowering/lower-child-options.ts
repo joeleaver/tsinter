@@ -21,7 +21,8 @@
  * the exec-error member reads (lowerExecErrorMember) read them back. */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import { PoisonError, dynUndefinedExpr } from "./lowerer.js";
+import { PoisonError } from "./lower-errors.js";
+import { dynUndefinedExpr } from "./binding-types.js";
 import { locOf } from "../program.js";
 import { noLoweringDiag } from "../../diagnostics/diagnostic.js";
 import {

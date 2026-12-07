@@ -496,7 +496,7 @@ export interface DynDeps {
    * the shared, unfenced helper, so the fence fires nowhere. */
   toFixed: () => number;
   /** %w.toRadix(x, radix) — DoubleToRadixStringView (D4-iii, INC-25 P4);
-   * see emitter.ts's toRadixHelper for the transcription's own notes.
+   * see assembler/scalar/number-to-string.ts's toRadixHelper for the transcription's own notes.
    * PRECONDITION enforced by the caller: x finite nonzero, radix in
    * [2,36]. */
   toRadix: () => number;
@@ -600,6 +600,11 @@ export interface DynDeps {
   /** Units U3 + U4 (objmodel.ts): the ES5 object model. Implies protoLink
    * and accessors. */
   objModel?: true;
+  /** GH #382: present ONLY in a module that can freeze, seal or
+   * preventExtensions a dynamic value (`om.integrity` reachable): the
+   * `$bytes` field index of a typed array's integrity level (typedarrays.ts
+   * withIntegrityLevel; read and raised by dyn-typed-integrity.ts). */
+  bytesLevel?: number;
   /** Unit A2: present ONLY in a module that builds an island tag call's
    * strings array (jsOp tplStrings), whose `raw` member keyGet, hasOwn
    * and `in` answer. */

@@ -6,7 +6,9 @@
  * existing path. Also SEMANTICS.md S132: the `Function` constructor and
  * `eval` throw Node's --disallow-code-generation-from-strings EvalError. */
 import * as ts from "../ts7/adapter.js";
-import { PoisonError, boxFactsOf, fnProtoOfValueNode, nodeThrowExpr, type Lowerer } from "./lowerer.js";
+import { PoisonError, nodeThrowExpr } from "./lower-errors.js";
+import { boxFactsOf, fnProtoOfValueNode } from "./fn-box-facts.js";
+import { type Lowerer } from "./lowerer.js";
 import { BOOL, DYN, F64, JSVAL, STRING, typeEquals, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { unsupportedDiag } from "../../diagnostics/diagnostic.js";

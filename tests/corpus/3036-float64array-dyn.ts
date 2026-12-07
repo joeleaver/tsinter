@@ -73,3 +73,32 @@ G.make = (n: number): any => {
 };
 const made: Float64Array = G.make(3);
 console.log(made.length, made[1], made[2], made instanceof Float64Array);
+
+// Integrity levels (GH #382's rules, as Node v24 answers them for every
+// typed array): freeze and seal of one with elements throw after making it
+// non-extensible; without elements they succeed; the level is the array's.
+const q = (label: string, x: any): void => {
+  console.log(label, Object.isFrozen(x), Object.isSealed(x), Object.isExtensible(x));
+};
+const tryOp = (op: string, x: any): void => {
+  try {
+    const r: any = op === "freeze" ? Object.freeze(x) : op === "seal" ? Object.seal(x) : Object.preventExtensions(x);
+    console.log(op, "returned the same array:", r === x);
+  } catch (e) {
+    console.log(op, "threw", (e as Error).name + ": " + (e as Error).message);
+  }
+};
+const lock: any = new Float64Array([0.5, 1.5]);
+q("f64 before", lock);
+tryOp("freeze", lock);
+q("f64 after freeze", lock);
+tryOp("seal", lock);
+lock[0] = 2.25;
+console.log("f64 still writable:", lock[0]);
+const lockEmpty: any = new Float64Array(0);
+tryOp("freeze", lockEmpty);
+q("f64 empty after freeze", lockEmpty);
+const lockTyped = new Float64Array(3);
+const lockDyn: any = lockTyped;
+tryOp("preventExtensions", lockDyn);
+q("f64 seen again", G.ident(lockTyped));

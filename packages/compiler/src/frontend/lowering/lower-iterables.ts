@@ -28,7 +28,8 @@
  * `it.return` is undefined), so the conversion is confined to the
  * returns of `[Symbol.iterator]()` methods. */
 import * as ts from "../ts7/adapter.js";
-import type { FnCtx, Lowerer } from "./lowerer.js";
+import type { FnCtx } from "./fn-ctx.js";
+import type { Lowerer } from "./lowerer.js";
 import { IrExpr, IrStmt, IrType, STRING, SrcLoc, VOID, typeEquals, typeKey } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { accessorCall, findMethodOn } from "./classes/hierarchy.js";

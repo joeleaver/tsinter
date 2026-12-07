@@ -28,6 +28,12 @@
  * clause); a DataView failing a typed-array check is named as one; an
  * ArrayBuffer never crosses (a build refusal).
  *
+ * GH #382 (backend/wasm/dyn-typed-integrity.ts; corpus 3033 pins the
+ * typed arrays): the integrity rows answer as Node does, without a fence,
+ * for what the corpus row leaves out: the queries in a module that never
+ * freezes (where `$bytes` has no level), a DataView (no elements, so
+ * freeze and seal work) and a Buffer.
+ *
  * The runtime rows run on wasm (this package's host) and wasm-native. */
 import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -241,6 +247,59 @@ console.log(new C(2).length);`,
   }),
 ];
 
+/** A row that runs to completion, printing what Node prints (measured on
+ * Node v24.18.1). */
+interface AnswerRow {
+  id: string;
+  src: string;
+  stdout: string;
+}
+
+const ANSWERS: AnswerRow[] = [
+  {
+    id: "TC-23 the integrity queries in a module that never freezes: every typed array, Buffer and DataView is extensible",
+    src: `const G = globalThis as any;
+G.q = (x: any) => [Object.isFrozen(x), Object.isSealed(x), Object.isExtensible(x)].join(" ");
+console.log(G.q(new Uint8Array(2)), "|", G.q(new Uint8Array(0)), "|", G.q(new Float32Array(0)), "|", G.q(Buffer.alloc(0)), "|", G.q(new DataView(new ArrayBuffer(4))));`,
+    stdout: `${Array(5).fill("false false true").join(" | ")}\n`,
+  },
+  {
+    id: "TC-24 a DataView has no elements, so freeze and seal work; a Buffer's seal throws only while it has elements",
+    src: `const q = (x: any): string => [Object.isFrozen(x), Object.isSealed(x), Object.isExtensible(x)].join(" ");
+const dv: any = new DataView(new ArrayBuffer(8));
+console.log(Object.freeze(dv) === dv, q(dv));
+const dv2: any = new DataView(new ArrayBuffer(8));
+Object.seal(dv2);
+console.log(q(dv2));
+const b0: any = Buffer.alloc(0);
+Object.preventExtensions(b0);
+console.log(q(b0));
+const b1: any = Buffer.alloc(1);
+try {
+  Object.seal(b1);
+} catch (e) {
+  console.log((e as Error).message);
+}
+console.log(q(b1));`,
+    stdout: "true true true false\ntrue true false\ntrue true false\nCannot seal array buffer views with elements\nfalse true false\n",
+  },
+];
+
+async function runAnswer(row: AnswerRow, lane: Lane): Promise<string> {
+  const file = write(row.id, row.src, lane);
+  const dir = join(file, "..");
+  const res = await compile(file, { outPath: join(dir, lane === "wasm" ? "p.wasm" : "program"), outDir: dir, backend: lane });
+  if (!res.ok) throw new Error(`${row.id} refused on ${lane}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
+  if (lane === "wasm") {
+    const r = await runWasm(res.binaryPath);
+    expect(r.exitCode, `${row.id}: ${String(r.stderr)}`).toBe(0);
+    return String(r.stdout);
+  }
+  const p = run(res.binaryPath, [], { encoding: "utf8" });
+  p.child.stdin?.end();
+  return (await p).stdout;
+}
+
 function write(id: string, src: string, lane: Lane, js = false): string {
   const dir = join(scratch, `${id.split(" ")[0]}-${lane}`);
   mkdirSync(dir, { recursive: true });
@@ -278,6 +337,14 @@ for (const lane of ["wasm", "wasm-native"] as const) {
       const got = await runFenced(row, lane);
       expect(got.stdout, row.id).toBe(row.stdout);
       expect(got.fence, row.id).toBe(row.fence);
+    }, 600_000);
+  });
+}
+
+for (const lane of ["wasm", "wasm-native"] as const) {
+  describe(`typed arrays held in dynamic values: integrity levels (${lane})`, () => {
+    test.for(ANSWERS.map((r) => [r.id, r] as const))("%s", async ([, row]) => {
+      expect(await runAnswer(row, lane), row.id).toBe(row.stdout);
     }, 600_000);
   });
 }

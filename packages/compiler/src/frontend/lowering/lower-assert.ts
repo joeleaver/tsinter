@@ -23,7 +23,8 @@
  * miscomparing. */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import { jsFuncNameOf, own } from "./lowerer.js";
+import { jsFuncNameOf } from "./fn-names.js";
+import { own } from "./own.js";
 import { NARROW_FIRST } from "./surfaces.js";
 import { deepEqHelper, deepUnsupportedReason } from "./lower-assert-deep.js";
 import { BOOL, CAUGHT, DYN, DYN_HANDLE_KINDS, F64, IrExpr, IrLibFn, IrStmt, IrType, REGEX, RUNTIME_ERROR_CLASSES, STRING, SrcLoc, VOID, isUnitType, typeEquals, typeKey } from "../../ir/nodes.js";

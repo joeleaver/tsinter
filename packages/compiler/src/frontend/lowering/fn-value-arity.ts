@@ -25,7 +25,8 @@ import { isJsSourceFile } from "../program.js";
 import { npmStaticPackageOfPath } from "../npm-static.js";
 import * as ts from "../ts7/adapter.js";
 import { omittedArgFor, type ParamShape } from "./lower-calls.js";
-import { dynFallbackType, jsMixedObjectUnion, type Lowerer } from "./lowerer.js";
+import { dynFallbackType, jsMixedObjectUnion } from "./binding-types.js";
+import { type Lowerer } from "./lowerer.js";
 
 type FuncT = IrType & { kind: "func" };
 

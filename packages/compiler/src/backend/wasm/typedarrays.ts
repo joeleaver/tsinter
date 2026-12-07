@@ -56,7 +56,7 @@
 import { bytesElemCtorName, bytesElemSize, type IrBytesElem } from "../../ir/nodes.js";
 import { UNDEF_F64_BITS } from "./undef.js";
 import { BUF, LEN, type VecInfo } from "./arrays.js";
-import { Code } from "./code.js";
+import { addZeroTailType, Code } from "./code.js";
 import { buildSetFromArray } from "./typedarrays-set-array.js";
 import { F64, I32, I64, ModuleBuilder, type FieldType, type ValType } from "./module.js";
 
@@ -125,11 +125,13 @@ export interface BytesDeps {
 const STORAGE = 0;
 const OFF = 1;
 const BLEN = 2;
+const BYTES_LEVEL = 3;
 
 export class BytesBuilder {
   private structField: number | null = null;
   private bufField: number | null = null;
   private markable = false;
+  private levelLive = false;
   private readonly fns = new Map<string, number>();
 
   constructor(
@@ -153,18 +155,25 @@ export class BytesBuilder {
    * Open (a keyed root) when the program marks Buffers or DataViews on
    * the value (`openForMarks`; bytes-mark.ts subtypes it), else final. */
   bytesType(): number {
-    this.structField ??= this.markable
-      ? this.mb.openStructType("bytes", this.bytesFields())
-      : this.mb.structType(this.bytesFields());
+    if (this.structField === null) {
+      this.structField = this.markable
+        ? this.mb.openStructType("bytes", this.bytesFields())
+        : this.mb.structType(this.bytesFields());
+      // The integrity level starts 0 (extensible): every `struct.new` of
+      // $bytes pushes it in code.ts, so no allocation site spells it.
+      if (this.levelLive) addZeroTailType(this.structField);
+    }
     return this.structField;
   }
 
-  /** $bytes's fields: storage, offset in bytes, length in elements. */
+  /** $bytes's fields: storage, offset in bytes, length in elements, and
+   * (only where `withIntegrityLevel` ran) the integrity level. */
   bytesFields(): FieldType[] {
     return [
       { storage: this.bufRefNN(), mutable: false },
       { storage: I32, mutable: false }, // off, in BYTES from storage start
       { storage: I32, mutable: false }, // len, in ELEMENTS
+      ...(this.levelLive ? [{ storage: I32, mutable: true }] : []), // BYTES_LEVEL
     ];
   }
 
@@ -173,6 +182,23 @@ export class BytesBuilder {
   openForMarks(): void {
     if (this.structField !== null) throw new Error("emitter bug: $bytes declared before the bytes-mark liveness was known");
     this.markable = true;
+  }
+
+  /** Give $bytes its integrity level (GH #382, dyn-typed-integrity.ts):
+   * a mutable i32 tail, 0 extensible, 1 not. Only a module that can
+   * freeze, seal or preventExtensions a dynamic value (`om.integrity`
+   * reachable) has it; elsewhere no typed array can lose its
+   * extensibility, and $bytes is unchanged. Must run before the type is
+   * first asked for. */
+  withIntegrityLevel(): void {
+    if (this.structField !== null) throw new Error("emitter bug: $bytes declared before the integrity-level liveness was known");
+    this.levelLive = true;
+  }
+
+  /** The integrity level's field index in $bytes, or null where it has
+   * none. */
+  levelField(): number | null {
+    return this.levelLive ? BYTES_LEVEL : null;
   }
 
   bytesRef(): ValType {

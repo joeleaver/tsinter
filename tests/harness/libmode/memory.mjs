@@ -3,7 +3,7 @@
  * error area, then the heap from 4,352, then the scratch arena), the same
  * heap (8-byte headers [size, tag], first fit in free order, zeroed
  * blocks), the same growth and the same fences with the same addresses.
- * Keep it in step with emitter.ts's %lib.alloc/%lib.free/%lib.scratch/
+ * Keep it in step with the wasm emitter's %lib.alloc/%lib.free/%lib.scratch/
  * %lib.grow. One difference stays: the module also stages import arguments
  * in the scratch arena (and restores it), so its memory can be larger;
  * reading outside the blocks a program owns is unspecified (S147).
@@ -151,7 +151,7 @@ export function createMemory(fence) {
   };
   /** The result buffer of an export returning a pointer class: the
    * module's free/alloc at the end of the call (the wasm emitter's
-   * runLibrary, backend/wasm/emitter.ts). */
+   * runLibrary, backend/wasm/assembler/library/run.ts). */
   const results = new Map();
   const putResult = (name, bytes) => {
     cursor = stageBase;

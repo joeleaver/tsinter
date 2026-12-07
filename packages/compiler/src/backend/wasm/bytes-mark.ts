@@ -28,9 +28,6 @@ import type { BytesBuilder } from "./typedarrays.js";
 export const BYTES_MARK = { Buffer: 1, DataView: 2 } as const;
 export type BytesMarkKind = keyof typeof BYTES_MARK;
 
-/** `$bytesMarked`'s kind field (after `$bytes`'s three). */
-const KIND = 3;
-
 export class BytesMarks {
   private markedField: number | null = null;
   private readonly markFns = new Map<BytesMarkKind, number>();
@@ -41,6 +38,12 @@ export class BytesMarks {
     private readonly bytesB: BytesBuilder,
     private readonly dyn: DynBuilder,
   ) {}
+
+  /** `$bytesMarked`'s kind field: after all of `$bytes`'s (three, or
+   * four with the integrity level, typedarrays.ts withIntegrityLevel). */
+  private get kindField(): number {
+    return this.bytesB.bytesFields().length;
+  }
 
   /** `$bytesMarked`: `$bytes` plus the kind (an i32 of BYTES_MARK). */
   markedT(): number {
@@ -60,7 +63,9 @@ export class BytesMarks {
     this.markFns.set(kind, idx);
     const bt = this.bytesB.bytesType();
     const c = new Code();
-    for (let f = 0; f < KIND; f++) {
+    // Every `$bytes` field, the integrity level included (0: the value
+    // was just made).
+    for (let f = 0; f < this.kindField; f++) {
       c.localGet(0);
       c.structGet(bt, f);
     }
@@ -93,7 +98,7 @@ export class BytesMarks {
     c.ifResult(dynRef);
     c.localGet(0);
     c.refCast(mt);
-    c.structGet(mt, KIND);
+    c.structGet(mt, this.kindField);
     c.i32Const(BYTES_MARK.DataView);
     c.i32Eq();
     c.ifResult(dynRef);

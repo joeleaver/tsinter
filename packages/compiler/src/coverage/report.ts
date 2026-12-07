@@ -8,7 +8,7 @@
  */
 import type { Milestone, ScrDiagnostic } from "../diagnostics/diagnostic.js";
 import { renderAll } from "../diagnostics/render.js";
-import type { LowerStats } from "../frontend/lowering/lowerer.js";
+import type { LowerStats } from "../frontend/lowering/lower-api.js";
 import type { NpmBuiltinUse, NpmLazyTrap } from "../frontend/npm.js";
 import type { ProvenanceSources } from "../frontend/provenance-registry.js";
 

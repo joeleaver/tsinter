@@ -26,13 +26,24 @@
 /** What a part object may hold: methods, and nothing else. */
 export type PartMethods = Record<string, (...args: never[]) => unknown>;
 
+/** The names installPart has put on each class's prototype, in install
+ * order (installedPartMethods reads it). */
+const installed = new WeakMap<object, (string | symbol)[]>();
+
 /** Installs `part`'s methods on `cls.prototype`, each defined as a class
- * method is (writable, configurable, not enumerable). Throws, installing
- * nothing, if a name is already on the prototype or its chain (a method or
- * accessor of the class body, a method of a part installed earlier, or a
- * name inherited from Object.prototype such as `constructor`), or if a
- * property of the part is not a plain method: a part can never silently
- * shadow or replace a member. */
+ * method is (writable, configurable, not enumerable), and records their
+ * names (installedPartMethods). Throws, installing nothing, if a name is
+ * already on the prototype or its chain (a method or accessor of the class
+ * body, a method of a part installed earlier, or a name inherited from
+ * Object.prototype such as `constructor`), or if a property of the part is
+ * not a plain method: a part can never silently shadow or replace a
+ * member.
+ *
+ * What it cannot see is an instance field: a field of the same name
+ * (`helper!: ...` included, under define semantics) is an own property of
+ * every instance and hides the prototype's method. The codemods that write
+ * parts refuse such a name, and wasm-install-part.test.ts checks a real
+ * Assembler instance against installedPartMethods(Assembler). */
 export function installPart(cls: { readonly name: string; readonly prototype: object }, part: PartMethods): void {
   const proto: object = cls.prototype;
   const methods: [string | symbol, PropertyDescriptor][] = [];
@@ -47,4 +58,14 @@ export function installPart(cls: { readonly name: string; readonly prototype: ob
   for (const [key, desc] of methods) {
     Object.defineProperty(proto, key, { value: desc.value, writable: true, enumerable: false, configurable: true });
   }
+  const names = installed.get(cls) ?? [];
+  names.push(...methods.map(([key]) => key));
+  installed.set(cls, names);
+}
+
+/** Every name installPart has put on `cls.prototype`, in install order
+ * (empty for a class it never touched): a frozen copy, so a caller can
+ * neither change the record nor see it change later. */
+export function installedPartMethods(cls: object): readonly (string | symbol)[] {
+  return Object.freeze([...(installed.get(cls) ?? [])]);
 }

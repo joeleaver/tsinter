@@ -26,6 +26,7 @@ import { DK, DYN_KIND, DYN_NUM, DYN_REF, ENTRY_KEY, ENTRY_VALUE, FN_CLOS, FN_NAM
 import { Code } from "./code.js";
 import { emitArrPresent, emitDeleteElement } from "./dyn-array.js";
 import { TYPED_CTOR_SIG } from "./dyn-typed-ctor.js";
+import { emitTypedIntegrityHook } from "./dyn-typed-integrity.js";
 import { FN_PROTO_GENERATOR, FN_PROTO_STUB } from "../../ir/nodes.js";
 import { emitFlatCast } from "./strings.js";
 import { F64, I32, type ValType } from "./module.js";
@@ -3135,6 +3136,8 @@ export class ObjModel {
       this.d.errMirrorGuard(c, (x) => x.localGet(0), null, "Object.freeze, seal or preventExtensions");
         const O = 2;
         const I = 3;
+        // GH #382: a typed array or DataView (dyn-typed-integrity.ts).
+        emitTypedIntegrityHook(this.d, c, true, I);
         const E = 4;
         const F = 5;
         const IDX = 6;
@@ -3255,6 +3258,8 @@ export class ObjModel {
       const O = 2;
       const I = 3;
       const E = 4;
+      // GH #382: a typed array or DataView (dyn-typed-integrity.ts).
+      emitTypedIntegrityHook(this.d, c, false, I);
       c.localGet(0);
       c.structGet(dynT, DYN_KIND);
       c.i32Const(DK.OBJ);

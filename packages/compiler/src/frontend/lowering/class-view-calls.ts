@@ -9,7 +9,7 @@
  * body was lowered against (this-uses.ts, GH #300). Any other `this`
  * stops by name. */
 import type { Lowerer } from "./lowerer.js";
-import { PoisonError } from "./lowerer.js";
+import { PoisonError } from "./lower-errors.js";
 import * as ts from "../ts7/adapter.js";
 import { classUnview, fence, fencedValue, undef, userErrorClass, userErrorExitHelper } from "./class-views.js";
 import { findGenericMethodOn } from "./classes/hierarchy.js";

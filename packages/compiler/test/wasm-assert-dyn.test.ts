@@ -504,7 +504,7 @@ function makeHarness(): Harness {
   // comparator (ToString + IsLessThan) over strings ALREADY stored as
   // UTF-16 code units (S002): compare the common prefix unit by unit,
   // then break ties by length. Own hand-roll (the design's own
-  // %w.strCmpU16 is emitter.ts's private strCmpHelper, not importable).
+  // %w.strCmpU16 is the Assembler's strCmpHelper, not importable).
   const strCmpU16Fn = mb.declareFunc(mb.funcType([strRef, strRef], [I32]), "%real.strCmpU16");
   {
     const c = new Code();

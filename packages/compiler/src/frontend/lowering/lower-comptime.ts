@@ -8,7 +8,7 @@ import type { Lowerer } from "./lowerer.js";
 import { IrExpr, IrType } from "../../ir/nodes.js";
 import { comptimeFailedDiag } from "../../diagnostics/diagnostic.js";
 import { locOf } from "../program.js";
-import { PoisonError } from "./lowerer.js";
+import { PoisonError } from "./lower-errors.js";
 
 /** Wall-clock budget for one comptime callback. Evaluation happens inside
  * the compiler (node:vm), so a runaway loop would hang the BUILD — the vm

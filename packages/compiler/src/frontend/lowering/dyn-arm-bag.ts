@@ -36,7 +36,7 @@
 import * as ts from "../ts7/adapter.js";
 import type { IrType } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
-import { PoisonError } from "./lowerer.js";
+import { PoisonError } from "./lower-errors.js";
 import { isDynArmSite } from "./dyn-arm.js";
 import { armForOfLiteral } from "./dyn-arm-forof.js";
 import { bodyReadsArguments, isThisParameter } from "./lower-calls.js";

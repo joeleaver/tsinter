@@ -30,7 +30,7 @@
  * S119's hole representation; these functions answer null for them. */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import { dynUndefinedExpr } from "./lowerer.js";
+import { dynUndefinedExpr } from "./binding-types.js";
 import { isJsSourceFile, locOf } from "../program.js";
 import { BOOL, DYN, F64, JSVAL, STRING, VOID } from "../../ir/nodes.js";
 import type { IrExpr, IrStmt, IrType, SrcLoc } from "../../ir/nodes.js";

@@ -38,7 +38,9 @@
  * super.emit as the prototype chain). */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import { dynFallbackType, jsFuncNameOf, newFnCtx } from "./lowerer.js";
+import { dynFallbackType } from "./binding-types.js";
+import { jsFuncNameOf } from "./fn-names.js";
+import { newFnCtx } from "./fn-ctx.js";
 import { EMITTER_API_MEMBERS } from "./classes/builtin-bases.js";
 import { type ClassInfo } from "./classes/class-info.js";
 import { isJsSourceFile, locOf } from "../program.js";

@@ -6,7 +6,7 @@
  * bigint s64, boolean bool, string string, the typed arrays their lists. */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import { PoisonError } from "./lowerer.js";
+import { PoisonError } from "./lower-errors.js";
 import { locOf } from "../program.js";
 import { typeEquals, VOID, WASMLIB_MEMORY_FNS, wasmLibClassType, wasmLibListClass, type IrExpr, type IrType, type IrWasmLibClass } from "../../ir/nodes.js";
 import { wasmLibSignatureDiag, wasmLibUnboundDiag } from "../../diagnostics/diagnostic.js";
