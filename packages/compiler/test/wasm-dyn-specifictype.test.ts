@@ -132,18 +132,17 @@ test("specificType: BOOL, ARR, BYTES (Uint8Array) — byte-exact vs Node", async
   );
 });
 
-test("specificType: BYTES Buffer inherits S014/S037's known flag gap (renders Uint8Array, not Buffer — NOT a new divergence)", async () => {
+test("specificType: BYTES Buffer renders Buffer, as Node does (the mark rides the value)", async () => {
   // Buffer.from() IS a real Buffer at runtime; Node says "an instance of
-  // Buffer". This tier's BYTES_PAYLOAD_IS_BUFFER flag has no surviving
-  // marker at this generic dynFrom crossing (SEMANTICS.md S014/S037,
-  // registered LONG before this renderer existed) — specificType()'s own
-  // BYTES arm reads the flag correctly (mirrors kindName()'s proven
-  // Buffer/Uint8Array branch exactly), it just always sees `false` here,
-  // inheriting the pre-existing gap rather than introducing a new one.
+  // Buffer". Since census item 10 PR 2 the Buffer mark is on the value
+  // where Buffer.from makes it (SEMANTICS.md S037's item-10 clause), so
+  // the payload's flag is set however the value reaches this crossing,
+  // and specificType()'s BYTES arm (kindName()'s Buffer/Uint8Array
+  // branch) answers Buffer.
   const path = await buildTargetSweep("st-buffer.cjs", ["Buffer.from([1, 2, 3])"]);
   const { stdout } = await runWasm(path);
   expect(stdout).toBe(
-    'TypeError|ERR_INVALID_ARG_TYPE|The "eventTargets" argument must be an instance of EventEmitter or EventTarget. Received an instance of Uint8Array\n',
+    'TypeError|ERR_INVALID_ARG_TYPE|The "eventTargets" argument must be an instance of EventEmitter or EventTarget. Received an instance of Buffer\n',
   );
 });
 

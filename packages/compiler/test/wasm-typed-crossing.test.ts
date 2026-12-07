@@ -168,6 +168,43 @@ console.log(typeof K.prototype);`,
     stdout: "1\n",
     fence: "tsinter: unsupported: reading 'prototype' of a typed-array constructor read from a dynamic value is not supported yet [SC1090]",
   },
+  // The DataView and Buffer marks ride the value, so they survive a
+  // record, an Array or a union on the way into dynamic code (Node:
+  // `new Float32Array(dv)` is empty, a DataView is no Uint8Array, a
+  // Buffer's constructor is Buffer).
+  ...(["record", "array", "union"] as const).flatMap((how, i): Row[] => {
+    const into = {
+      record: { dv: "const rec = { d: dv };\nconst box: any = rec;\nconst it = box.d;", buf: "const rec = { b: Buffer.from([1]) };\nconst box: any = rec;\nconst it = box.b;" },
+      array: { dv: "const arr = [dv];\nconst box: any = arr;\nconst it = box[0];", buf: "const arr = [Buffer.from([1])];\nconst box: any = arr;\nconst it = box[0];" },
+      union: {
+        dv: "const u: DataView | string = Math.random() > 2 ? \"s\" : dv;\nconst it: any = u;",
+        buf: "const u: Buffer | string = Math.random() > 2 ? \"s\" : Buffer.from([1]);\nconst it: any = u;",
+      },
+    }[how];
+    return [
+      {
+        id: `TC-${17 + 2 * i} a DataView inside a ${how} reaches dynamic code as a DataView`,
+        src: `const G = globalThis as any;
+G.take = (x: Uint32Array | null): number => (x === null ? -1 : x.length);
+const dv = new DataView(new ArrayBuffer(8));
+${into.dv}
+const K: any = Float32Array;
+console.log(new K(it).length, it instanceof Uint8Array);
+console.log(G.take(it));`,
+        stdout: "0 false\n",
+        fence: "tsinter: unsupported: expected Uint32Array | null at $[0], got DataView [SC1100]",
+      },
+      {
+        id: `TC-${18 + 2 * i} a Buffer inside a ${how} reaches dynamic code as a Buffer`,
+        src: `${into.buf}
+console.log(it.constructor.name, it instanceof Uint8Array);
+const C = it.constructor;
+console.log(new C(2).length);`,
+        stdout: "Buffer true\n",
+        fence: "tsinter: unsupported: constructing a Buffer through a constructor read from a dynamic value (Node's deprecated new Buffer(...)) is not supported yet [SC1090]",
+      },
+    ];
+  }),
 ];
 
 function write(id: string, src: string, lane: Lane, js = false): string {

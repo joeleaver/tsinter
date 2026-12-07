@@ -15,9 +15,10 @@
  *   - `Float32Array.name`, `.length` and `.BYTES_PER_ELEMENT` fold, a
  *     32-bit typed array's `constructor` is the box, and `v instanceof
  *     Float32Array` over a dynamic `v` asks the box;
- *   - a DataView enters a dynamic value marked as one (`isDataView`), so
- *     a failed boundary check names it and a construction reads it as
- *     Node does.
+ *   - a DataView (and a provable Buffer) carries its mark on the value
+ *     (bytes-view-mark.ts), so a failed boundary check names it and a
+ *     construction reads it as Node does, however it reaches dynamic
+ *     code.
  *
  * SEMANTICS.md S043 (the item-10 constructor clauses). */
 import * as ts from "../ts7/adapter.js";
@@ -129,25 +130,4 @@ export function typedNewFromDyn(L: Lowerer, type: IrType, arg: IrExpr, loc: SrcL
         ? { kind: "dynFromJsval", value: arg, type: DYN, loc }
         : L.coerceToExpected(arg, DYN);
   return { kind: "libCall", fn: "typed.newFromDyn", args: [asDyn], type, loc };
-}
-
-/** Is `node`'s checker type the standard library's DataView? Static
- * types are what tell a DataView from a Uint8Array here (both are
- * bytes<u8>), as the static `instanceof Uint8Array` answer trusts them
- * too. */
-function isDataViewTyped(L: Lowerer, node: ts.Expression): boolean {
-  const t = L.typeOf(node);
-  const sym = t.getSymbol();
-  return sym !== undefined && sym.name === "DataView" && L.isStdlibSymbol(sym);
-}
-
-/** A bytes<u8> crossing into a dynamic value (`e`, lowered from `node`)
- * whose checker type is DataView, marked as one: a failed typed-array
- * check names it, `new Float32Array(it)` reads it as Node's array-like
- * without a length, and `instanceof Uint8Array` is false. */
-export function markDataViewCrossing(L: Lowerer, node: ts.Node, e: IrExpr): IrExpr {
-  if (L.sharedDynamic !== true || (e.kind !== "dynFrom" && e.kind !== "jsMarshal")) return e;
-  if (e.value.type.kind !== "bytes" || e.value.type.elem !== "u8" || e.isBuffer === true) return e;
-  if (!ts.isExpression(node) || !isDataViewTyped(L, node)) return e;
-  return { ...e, isDataView: true };
 }

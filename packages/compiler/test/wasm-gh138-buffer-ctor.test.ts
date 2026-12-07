@@ -4,12 +4,13 @@
  * BYTES payload's Buffer flag into `any` / `unknown`, so `constructor`
  * (named Buffer, length 3), util.inspect / console.log (`<Buffer 61>`),
  * String() and JSON.stringify answer as Node's (SEMANTICS.md S037's GH #138
- * amendment). A static `Buffer` type alone is no proof — a Uint8Array can
- * arrive there through `any` or a cast — so such a crossing keeps the
- * Uint8Array answer, Node-exact for the Uint8Array and S037's registered
- * divergence for a real Buffer; those rows pin it beside Node's. Every other row
- * equals Node (spawned at test time), on the wasm lane and, in the second
- * describe, on the wasm-native lane. */
+ * amendment). Since census item 10 PR 2 the mark goes on the value where
+ * that expression makes it, so it survives a record, an Array, a union or
+ * a Buffer-typed parameter on the way (S037's item-10 clause). A static
+ * `Buffer` type alone is no proof — a Uint8Array can arrive there through
+ * `any` or a cast — and such a value stays a Uint8Array, as in Node. Every
+ * row equals Node (spawned at test time), on the wasm lane and, in the
+ * second describe, on the wasm-native lane. */
 import { execFile, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -44,9 +45,6 @@ interface Row {
   /** Ends at a run-time fence whose message matches, after printing
    * exactly `stdout` (a prefix of Node's). */
   fence?: { text: RegExp; stdout: string };
-  /** A registered divergence (the SEMANTICS.md entry the row names): this
-   * tier prints `tier`, Node prints `node`; both are pinned. */
-  pin?: { tier: string; node: string };
 }
 
 const ROWS: Row[] = [
@@ -84,13 +82,12 @@ const sa: any = s;
 console.log(sa.constructor.name, sa.length);`,
   },
   {
-    id: "GH138-TS-04 (S037) a Buffer nested in a composite that crosses answers Uint8Array",
+    id: "GH138-TS-04 a Buffer nested in a composite that crosses answers Buffer (item 10: the mark rides the value)",
     src: `const b = Buffer.from("a");
 const arr: any[] = [b];
 console.log(arr[0].constructor.name);
 const o: any = { b };
 console.log(o.b.constructor.name);`,
-    pin: { tier: "Uint8Array\nUint8Array\n", node: "Buffer\nBuffer\n" },
   },
   {
     id: "GH138-TS-05 a Uint8Array typed as Buffer (through any or a cast) stays a Uint8Array",
@@ -115,10 +112,9 @@ const ta: any = typed;
 console.log(ta.constructor.name);`,
   },
   {
-    id: "GH138-TS-07 (S037) a real Buffer reaching any through a Buffer-typed parameter answers Uint8Array",
+    id: "GH138-TS-07 a provable Buffer reaching any through a Buffer-typed parameter answers Buffer (item 10: the mark rides the value)",
     src: `function show(b: Buffer): void { const a: any = b; console.log(a.constructor.name); }
 show(Buffer.from("x"));`,
-    pin: { tier: "Uint8Array\n", node: "Buffer\n" },
   },
   {
     id: "GH138-JS-01 a JavaScript source's Buffer constructor read stops at its named fence",
@@ -180,12 +176,6 @@ async function check(row: Row, backend: "wasm" | "wasm-native"): Promise<void> {
         () => runWasmToTrap(res.binaryPath!).then((r) => ({ stdout: String(r.stdout), stderr: String(r.stderr), exitCode: 1 })),
       )
     : await nativeRun(res.binaryPath!);
-  if (row.pin !== undefined) {
-    // A registered divergence: this tier's answer and Node's, both pinned.
-    expect(node.stdout, `${row.id} (Node)`).toBe(row.pin.node);
-    expect(got, row.id).toEqual({ stdout: row.pin.tier, stderr: "", exitCode: 0 });
-    return;
-  }
   expect(got, row.id).toEqual(node);
 }
 

@@ -667,12 +667,13 @@ clause), makes a fresh `$bytes`: an Array's elements or a typed array's
 are converted into it, so a later write to either side is not seen on
 the other, exactly Node's construction (only crossings alias, above).
 The same holds for the static `new Int32Array(f)` over a static typed
-array of another 32-bit kind. A DataView crosses into a dynamic value as
-a marked u8 bytes payload, chosen by its static `DataView` type (the IR
-has one bytes kind for a DataView and a Uint8Array, and the static
-`instanceof Uint8Array` answer trusts the same static types); its bytes
-alias as every bytes crossing does. **Tested by:** corpus 3015 and 3016;
-TC-12 in `wasm-typed-crossing.test.ts`.
+array of another 32-bit kind. A DataView is marked as one on the value by
+`new DataView(...)` (the IR has one bytes kind for a DataView and a
+Uint8Array; the mark is a `$bytes` subtype over the same storage), so it
+crosses into a dynamic value as a DataView payload however it gets
+there — directly, in a record, an Array or a union; its bytes alias as
+every bytes crossing does. **Tested by:** corpus 3015 and 3016; TC-12,
+TC-17, TC-19 and TC-21 in `wasm-typed-crossing.test.ts`.
 
 **Amendment (increment 21 stage A, island crossing): on the wasm tier,
 `jsMarshal` of a BARE `dyn`-typed OPERAND ALIASES rather than
@@ -3315,7 +3316,7 @@ cannot say "Uint8Array". Board #206 owns the fix;
 `wasm-dynsmalls-u5.test.ts` pins this tier's answer (row R42c) beside the
 Node-exact dynamic-value row (R42b). The entry count is unchanged.
 
-**Amendment (INC-29 U1): `slice()` through a dynamic value follows the flag exactly.** On the wasm lane a checked-dynamic `slice()` of bytes (built in node:net modules — S087 (i)) is `Buffer.prototype.slice`, a VIEW, when the payload carries the Buffer flag (a `'data'` chunk), and `TypedArray.prototype.slice`, a COPY, when it does not. A `Buffer` that crossed the generic path carries no flag (this entry), so it slices as the Uint8Array it reads as everywhere else on the far side: a copy, where Node's Buffer slice is a view — a write through the slice is not seen in the source, nor the reverse (`pass({ b: Buffer.from("abcd") }).b.slice(1, 3)[0] = 65` leaves the source's byte 98 here; Node reads 65). A Buffer passed directly (`pass(Buffer.from("abcd"))`) carries the flag since GH #138 (below) and slices as a view, as in Node. Board #25 (the provenance marker) retires this with the rest of the entry. **Tested by:** N1-REG-03 (`tests/harness/wasm-differential.test.ts`), with Node's answer in a comment beside it, and the corpus program 2640 (a slice that is only read, the same on both).
+**Amendment (INC-29 U1): `slice()` through a dynamic value follows the flag exactly.** On the wasm lane a checked-dynamic `slice()` of bytes (built in node:net modules — S087 (i)) is `Buffer.prototype.slice`, a VIEW, when the payload carries the Buffer flag (a `'data'` chunk), and `TypedArray.prototype.slice`, a COPY, when it does not. A `Buffer` that crossed the generic path without the flag (this entry) slices as the Uint8Array it reads as everywhere else on the far side: a copy, where Node's Buffer slice is a view — a write through the slice is not seen in the source, nor the reverse. A provable Buffer carries the flag, passed directly (`pass(Buffer.from("abcd"))`, since GH #138, below) or nested (`pass({ b: Buffer.from("abcd") }).b.slice(1, 3)[0] = 65` writes the source's byte, 65, as in Node, since the item-10 amendment below), and slices as a view. Board #25 (the provenance marker) retires this with the rest of the entry. **Tested by:** N1-REG-03 (`tests/harness/wasm-differential.test.ts`), with Node's answer in a comment beside it, and the corpus program 2640 (a slice that is only read, the same on both).
 
 
 **Amendment (GH #138, wasm and wasm-native): a crossing whose expression
@@ -3336,14 +3337,38 @@ real Buffer whose crossing expression proves nothing (a `Buffer`-typed
 parameter, a `let`, a function's result, a field read), and one NESTED in
 a composite that crosses (an array literal's element, an object literal's
 or record's field — `const o: any = { b }`, `[b]` into `any[]`), carries
-no flag and answers `Uint8Array` on every one of them. A
+no flag and answers `Uint8Array` on every one of them — unless the value
+was MADE by a proving expression, which since the item-10 amendment below
+marks the value itself. A
 JavaScript source's static `b.constructor` refuses by name (SC2020 at run
 time), and `instanceof Buffer` / `Buffer.isBuffer` over `any` refuse at
 compile time, unchanged. **Tested by:** `packages/compiler/test/wasm-gh138-buffer-ctor.test.ts`
-(both lanes, against Node; the nested-composite rows pin this tier's
-`Uint8Array` with Node's answer beside them), and N1-REG-03
-(`tests/harness/wasm-differential.test.ts`: a directly passed Buffer
-slices as a view, a nested one as a copy).
+(both lanes, against Node), and N1-REG-03
+(`tests/harness/wasm-differential.test.ts`: a provable Buffer slices as a
+view, passed directly or nested).
+
+**Amendment (census item 10, PR 2, wasm and wasm-native one-world
+lanes): the Buffer mark rides the value.** A flag decided at the
+crossing reaches only a direct crossing: inside a record, an Array or a
+union the crossing walker converts by IR type, and bytes<u8> is one type
+for a Buffer, a Uint8Array and a DataView. So the proving expressions of
+the GH #138 amendment (`Buffer.from`, `alloc`, `allocUnsafe`,
+`allocUnsafeSlow`, `concat`, `copyBytesFrom`, and a `subarray` / `slice`
+of a provable Buffer) now mark the value where they make it (a `$bytes`
+subtype over the same storage, carrying the kind), and every boxing of a
+bytes<u8> value into a dynamic value reads that mark. A provable Buffer
+therefore answers as a Buffer however it reaches dynamic code: nested in
+a record or Array, as a union arm, through a `Buffer`- or
+`Uint8Array`-typed parameter, through a `let` — its `constructor` (and
+`new` through it refuses by name, S043), `util.inspect`, `String()`,
+`JSON.stringify` and a dynamic `slice()` (a view) all as in Node. A
+Buffer no proving expression made (a `fs` read's result, for one) is
+still unmarked and keeps this entry's Uint8Array answer, and a Uint8Array
+cast to `Buffer` stays a Uint8Array, as in Node. **Tested by:** TC-18,
+TC-20 and TC-22 in `packages/compiler/test/wasm-typed-crossing.test.ts`
+(record, Array, union; both lanes); GH138-TS-04 and GH138-TS-07 in
+`wasm-gh138-buffer-ctor.test.ts`; N1-REG-03; the S037 row of
+`wasm-emitter.test.ts`; the BYTES row of `wasm-dyn-specifictype.test.ts`.
 ## S038 — A `Buffer | string`-shaped union's `.toString()` treats the bytes arm as Buffer UNCONDITIONALLY, even when the runtime value is a plain `Uint8Array` *(wasm tier, shared with the LLVM and C lanes)*
 
 Node's `.toString()`/`String(x)` on a bytes value depends on the ACTUAL
@@ -4502,8 +4527,8 @@ in `wasm-island-a.test.ts` (now a non-index write).
 **Amendment (census item 10, PR 2): the typed-array constructors are
 values, and `new` through them builds Node's array.** On the one-world
 WasmGC lanes `Uint8Array`, `Uint32Array`, `Int32Array` and
-`Float32Array` read as a value (an argument, a binding, an array element)
-are the same interned function box a typed array's `constructor` reads
+`Float32Array` read as a value into an `any`-typed slot (an argument, an
+`any` binding, an element of an `any[]`) are the same interned function box a typed array's `constructor` reads
 as, so `Float32Array === new Float32Array(1).constructor` holds, as
 does the `constructor` of a static Uint32Array, Int32Array or
 Float32Array. `Float32Array.name`, `.length` (3) and
@@ -4542,14 +4567,20 @@ prototypes, since Node's is the real TypedArray prototype); `call`,
 2)` throws the same "requires 'new'" TypeError as Node. Float64Array and
 the other kinds have no lowering, as values or otherwise (a build
 refusal), and an ArrayBuffer cannot cross into a dynamic value at all, so
-`new Kind(buffer)` through a box refuses at build time. A DataView —
-by its static type, which is what tells it from a Uint8Array, both
-being one bytes kind (S014's item-10 PR 2 clause) — enters a dynamic
-value marked as one: `new Float32Array(dv)` is empty, as in Node,
+`new Kind(buffer)` through a box refuses at build time. A constructor
+read into a typed slot (`const F = Float32Array`, a record, Array or Map
+of constructor types, a `Float32ArrayConstructor` parameter) has no
+lowering: the build refuses (SC2020 for a binding or parameter, SC2009 for
+a record, Array or Map). A DataView — marked as one on
+the value by `new DataView(...)`, since it and a Uint8Array are one bytes
+kind (S014's item-10 PR 2 clause) — enters a dynamic value as one,
+however nested: `new Float32Array(dv)` is empty, as in Node,
 `dv instanceof Uint8Array` is false, and a failed typed-array check
-names it.
+names it. A provable Buffer's mark rides the value the same way (S037's
+item-10 clause), so `new` through its constructor refuses by name even
+when it reached dynamic code inside a record, Array or union.
 **Tested by:** corpus 3015 and 3016 (both one-world lanes, claimed);
-TC-08..TC-16 in `packages/compiler/test/wasm-typed-crossing.test.ts`.
+TC-08..TC-22 in `packages/compiler/test/wasm-typed-crossing.test.ts`.
 
 **Amendment (unit P): `Array.prototype.flat` and `Promise.all` on the
 island.** `flat` leaves the fenced list: it is modeled on island arrays

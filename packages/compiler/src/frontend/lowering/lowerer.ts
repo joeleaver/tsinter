@@ -148,7 +148,8 @@ import { absentArg, admitFunctionValue, cleanFuncAdaptable, surplusParamsAbsent 
 import { lowerRecordFieldCall, lowerObjectMethodCall, withInstanceDepth } from "./lower-calls.js";
 import { fenceCrossBlockNsRef, moduleNsSourceFileOf, nsPathPrefix } from "./lower-namespaces.js";
 import { fenceNodeClassCrossing, nodeClassCrossingLabel } from "./node-class-fence.js";
-import { isTypedCtorValueName, markDataViewCrossing, typedCtorValue, typedNewFromDyn } from "./typed-ctor-value.js";
+import { isTypedCtorValueName, typedCtorValue, typedNewFromDyn } from "./typed-ctor-value.js";
+import { markBufferCall } from "./bytes-view-mark.js";
 
 /** Entry function name. '%' cannot appear in a TS identifier, so a user
  * function can never collide with it (mangling is injective per prefix). */
@@ -8494,11 +8495,6 @@ export class Lowerer {
     if ((e.kind === "dynFrom" || e.kind === "jsMarshal") && e.value.type.kind === "bytes" && e.value.type.elem === "u8" && ts.isExpression(node) && this.provablyBuffer(node, 0)) {
       e = { ...e, isBuffer: true };
     }
-    // Item 10: likewise a DataView, by its checker type (as the static
-    // `instanceof Uint8Array` answer trusts it), so a failed typed-array
-    // check names it and a construction reads it as Node does
-    // (typed-ctor-value.ts).
-    e = markDataViewCrossing(this, node, e);
     // A union the plain re-tag declined (stranded NON-unit arms): when the
     // node's CHECKER type proves those arms away, they trap instead — the
     // sub-union narrowing bridge (narrowedRetagHelper).
@@ -10235,6 +10231,12 @@ export class Lowerer {
     const e = ts.isPropertyAccessExpression(expr)
       ? dtsPropertyRead(this, expr, this.computedExportExpando(expr) ?? lowerExpr(this, expr))
       : lowerExpr(this, expr);
+    // Item 10: a Buffer carries its mark from where it is made
+    // (bytes-view-mark.ts), so a record, Array or union holding it keeps it.
+    if (ts.isCallExpression(expr)) {
+      const marked = markBufferCall(this, expr, e);
+      if (marked !== e) return marked;
+    }
     // Unit U2a (dyn-arm.ts): an operator over a dynamic-arm operand lowers
     // to the dynamic operation (a jsval) where TypeScript types its result
     // primitive (`"n=" + v.a` is a string, `v.a < 1` a boolean, `-v.a` a

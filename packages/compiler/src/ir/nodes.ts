@@ -4651,6 +4651,13 @@ export type IrLibFn =
    * typed array; any other source stops by name (SEMANTICS.md S043). */
   | "typed.ctor"
   | "typed.newFromDyn"
+  /** Census item 10, PR 2 (WasmGC lanes; backend/wasm/bytes-mark.ts):
+   * `bytes.mark` [bytes<u8>, strLit "Buffer" | "DataView"] -> bytes<u8>
+   * — the value just made, marked as that kind on the value itself
+   * (same storage, offset and length), so every boxing into a dynamic
+   * value reads it, however nested (frontend/lowering/bytes-view-mark.ts).
+   * Never throws. */
+  | "bytes.mark"
   /** `Date.UTC(...)` — seven f64 arguments (the frontend completes the
    * spec's defaults for omitted trailing parts: month 0, date 1, time
    * parts 0), the spec's MakeDay/MakeTime/TimeClip exactly: 0–99 years
@@ -5572,7 +5579,7 @@ export type IrExpr =
    * async functions) — or'd with GH #156's kind bits FN_PROTO_ASYNC /
    * FN_PROTO_GENERATOR (inspect's `[AsyncFunction: f]` header). `isBuffer` (GH #138): a bytes<u8> value the checker
    * types as a Buffer — the BYTES payload's Buffer flag (SEMANTICS.md S037). */
-  | { kind: "dynFrom"; value: IrExpr; fnName?: string; srcText?: string; fnProto?: number; /** A function value: Node's `length` (parameters before the first default or rest), stamped from its definition; absent, the declared count. */ fnLength?: number; isBuffer?: true; /** Item 10: a bytes<u8> value its crossing proves is a DataView (a failed check names it). */ isDataView?: true; type: IrType; loc: SrcLoc }
+  | { kind: "dynFrom"; value: IrExpr; fnName?: string; srcText?: string; fnProto?: number; /** A function value: Node's `length` (parameters before the first default or rest), stamped from its definition; absent, the declared count. */ fnLength?: number; isBuffer?: true; type: IrType; loc: SrcLoc }
   /** Island value → dyn conversion (`type` is always dyn; the operand
    * is always jsval): the jsval→dyn crossing — an 'any'-typed engine
    * value flowing into an 'unknown'/'object'/JS-residue slot wraps BY
@@ -5996,7 +6003,7 @@ export type IrExpr =
    * type-directed JSON serializer and the engine's JSON parser; the
    * aliasing divergence is documented in SEMANTICS.md). Result is an
    * owned (+1) jsval; the operand is borrowed. Never throws. */
-  | { kind: "jsMarshal"; value: IrExpr; /** A function value only (U1a): the spelling of the binding it is marshaled from — the box's `name` (S020), as dynFrom carries it. */ fnName?: string; /** As dynFrom's. */ srcText?: string; fnProto?: number; fnLength?: number; /** GH #138: a bytes<u8> value the checker types as a Buffer (dynFrom's `isBuffer`). */ isBuffer?: true; /** Item 10: dynFrom's `isDataView`. */ isDataView?: true; type: IrType; loc: SrcLoc }
+  | { kind: "jsMarshal"; value: IrExpr; /** A function value only (U1a): the spelling of the binding it is marshaled from — the box's `name` (S020), as dynFrom carries it. */ fnName?: string; /** As dynFrom's. */ srcText?: string; fnProto?: number; fnLength?: number; /** GH #138: a bytes<u8> value the checker types as a Buffer (dynFrom's `isBuffer`). */ isBuffer?: true; type: IrType; loc: SrcLoc }
   /** An operation on island values (--dynamic builds only), executed by
    * the embedded engine with JS-exact semantics (coercions come from
    * pinned prelude closures, not C reimplementations). `args` are
