@@ -29,9 +29,15 @@
  *   4. wasm-install-part.test.ts lists the new parts, and comments that
  *      name a moved method's file are repointed (`repoints`: [file, exact
  *      text, replacement], each text replaced exactly once).
+ *   5. A part named in `oversize` (part → reason) may exceed 700 lines. It
+ *      must then also be over eslint.config.mjs's SIZE_CEILING, and it is
+ *      listed in SIZE_PENDING after emitter.ts, with the reason as its
+ *      comment. This is only for a single method too long for any part that
+ *      a pure move cannot cut.
  *
  * It refuses if a named method is missing or cannot move, a name is
- * assigned twice, a new file would exceed 700 lines, or the tree is half
+ * assigned twice, a new file other than an `oversize` part would exceed
+ * 700 lines, an `oversize` part is within the ceiling, or the tree is half
  * converted. On a tree where the unit has already run (every part file
  * present and installed by emitter.ts) it does nothing. */
 import ts from "typescript";
@@ -61,9 +67,10 @@ const INSTALL_PART_TEST_FILE = "packages/compiler/test/wasm-install-part.test.ts
 /* `parts`: part path under assembler/ (no extension) → { header (the part
  * file's header comment, without its opening), exportName, methods (the
  * Assembler method names it holds) }. */
-export function runMethodMoveUnit({ tag, parts: partsSpec, detachedDocs = [], repoints = [] }) {
+export function runMethodMoveUnit({ tag, parts: partsSpec, detachedDocs = [], repoints = [], oversize = {} }) {
   const text = readFileSync(SRC, "utf8");
   const parts = Object.entries(partsSpec);
+  for (const part of Object.keys(oversize)) if (!partsSpec[part]) throw new Error(`${tag}: oversize names ${part}, which is not a part`);
   const installed = parts.filter(([, { exportName }]) => text.includes(`installPart(Assembler, ${exportName});`));
   const present = parts.filter(([part]) => existsSync(join(OUT, `${part}.ts`)));
   if (installed.length === parts.length && present.length === parts.length) {
@@ -150,7 +157,7 @@ export function runMethodMoveUnit({ tag, parts: partsSpec, detachedDocs = [], re
       part, header, exportName, methods: ordered, recs: ordered.map((n) => methodNode.get(n)), section: undefined,
       imports, importDecls, moduleOf: new Map(), byName, psf, tag: tag,
     });
-    written.push(writeOut(join(OUT, `${part}.ts`), out, tag));
+    written.push(writeOut(join(OUT, `${part}.ts`), out, tag, part in oversize));
   }
 
   // emitter.ts.
@@ -164,9 +171,32 @@ export function runMethodMoveUnit({ tag, parts: partsSpec, detachedDocs = [], re
   writeFileSync(SRC, applyEdits(text, edits, tag));
 
   updateInstallTest(parts, tag);
+  updateSizePending(written, oversize, tag);
   for (const [file, from, to] of repoints) replaceOnce(file, from, to, tag);
   for (const [file, n] of written) console.log(`${String(n).padStart(5)}  ${relative(process.cwd(), file)}`);
   console.log(`${String(lineCount(readFileSync(SRC, "utf8"))).padStart(5)}  ${SRC}`);
+}
+
+/* eslint.config.mjs's SIZE_PENDING lists each `oversize` part after
+ * emitter.ts, with its reason. Lines are counted the way the max-lines
+ * rule and the guard count them. */
+function updateSizePending(written, oversize, tag) {
+  const file = "eslint.config.mjs";
+  const text = readFileSync(file, "utf8");
+  const ceiling = Number(/^const SIZE_CEILING = (\d+);$/m.exec(text)?.[1]);
+  if (!ceiling) throw new Error(`${tag}: ${file}: SIZE_CEILING not found`);
+  const root = /^const SIZE_ROOT = "([^"]+)";$/m.exec(text)?.[1];
+  if (!root) throw new Error(`${tag}: ${file}: SIZE_ROOT not found`);
+  const entries = [];
+  for (const [path, n] of written) {
+    const part = relative(OUT, path).replace(/\.ts$/, "");
+    if (!(part in oversize)) continue;
+    if (n <= ceiling) throw new Error(`${tag}: ${part} is ${n} lines, within the ${ceiling}-line ceiling; drop it from oversize`);
+    entries.push(`  // ${oversize[part]}\n  "${relative(root, path)}",\n`);
+  }
+  if (entries.length === 0) return;
+  const emitterEntry = `  "${relative(root, SRC)}",\n`;
+  replaceOnce(file, emitterEntry, emitterEntry + entries.join(""), tag);
 }
 
 /* wasm-install-part.test.ts imports each part and lists it with the parts

@@ -5393,7 +5393,7 @@ mechanism, extending this entry's scope rather than drafting a new
 one) — i.e. the STATIC-COMPOSITE family (bytes, functions, and the
 arrays/records/maps/sets/unions `assert.deepResult` covers via the
 synthesized structural-equality helpers), all routed through
-emitter.ts's `emitAssertLibCall` — throw a catchable `AssertionError`
+`emitAssertLibCall` (backend/wasm/assembler/assert/) — throw a catchable `AssertionError`
 whose `.name`/`.code` are byte-exact to Node (`"AssertionError"`/
 `"ERR_ASSERTION"`) and whose `.message` is the SAME first line Node
 produces (one of a small set of static header strings, or the verbatim
@@ -5407,7 +5407,7 @@ no trailing newline.
 **Amendment (increment 23 P1):** the SCALAR family — `assert.eqF64`/
 `eqStr`/`eqBool` (numbers, strings, booleans; `eqSym` when symbols
 land) — is NOT covered by the header-only divergence above. Built
-after this entry's first draft, emitter.ts's `emitAssertLibCall` ports
+after this entry's first draft, `emitAssertLibCall` (backend/wasm/assembler/assert/) ports
 Node's real scalar diff assembler (`assertion_error.js`'s short/
 stacked forms, the `+ actual - expected` markers, the `^`
 first-difference caret, the 80-column caret gate, the inline-vs-block

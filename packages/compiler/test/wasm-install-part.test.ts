@@ -36,6 +36,16 @@ import { promiseDynViewPart } from "../src/backend/wasm/assembler/promise/dyn-vi
 import { promiseDynAdoptPart } from "../src/backend/wasm/assembler/promise/dyn-adopt.js";
 import { promiseDynThenPart } from "../src/backend/wasm/assembler/promise/dyn-then.js";
 import { promiseIslandBridgePart } from "../src/backend/wasm/assembler/promise/island-bridge.js";
+import { assertLibCallPart } from "../src/backend/wasm/assembler/assert/lib-call.js";
+import { assertScalarEqPart } from "../src/backend/wasm/assembler/assert/scalar-eq.js";
+import { assertEqFailPart } from "../src/backend/wasm/assembler/assert/eq-fail.js";
+import { assertDynEqFailPart } from "../src/backend/wasm/assembler/assert/dyn-eq-fail.js";
+import { assertThrowsPart } from "../src/backend/wasm/assembler/assert/throws.js";
+import { assertShapeEndPart } from "../src/backend/wasm/assembler/assert/shape-end.js";
+import { assertIfErrorPart } from "../src/backend/wasm/assembler/assert/if-error.js";
+import { assertDynPart } from "../src/backend/wasm/assembler/assert/dyn.js";
+import { assertRegexPart } from "../src/backend/wasm/assembler/assert/regex.js";
+import { assertDeepEqualMemoPart } from "../src/backend/wasm/assembler/assert/deep-equal-memo.js";
 
 class Probe {
   base(): number {
@@ -147,6 +157,16 @@ describe("the Assembler's parts", () => {
     ["promiseDynAdoptPart", promiseDynAdoptPart],
     ["promiseDynThenPart", promiseDynThenPart],
     ["promiseIslandBridgePart", promiseIslandBridgePart],
+    ["assertLibCallPart", assertLibCallPart],
+    ["assertScalarEqPart", assertScalarEqPart],
+    ["assertEqFailPart", assertEqFailPart],
+    ["assertDynEqFailPart", assertDynEqFailPart],
+    ["assertThrowsPart", assertThrowsPart],
+    ["assertShapeEndPart", assertShapeEndPart],
+    ["assertIfErrorPart", assertIfErrorPart],
+    ["assertDynPart", assertDynPart],
+    ["assertRegexPart", assertRegexPart],
+    ["assertDeepEqualMemoPart", assertDeepEqualMemoPart],
   ];
 
   test("the parts listed here are exactly the parts emitter.ts installs", () => {
