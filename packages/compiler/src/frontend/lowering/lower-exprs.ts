@@ -46,7 +46,10 @@ import { ambientNsRootOf, ambientUndefReadType, ambientUndefVarRootOf, ambientUn
 import { lowerAmbientGlobalTypeof, lowerAmbientGlobalUse } from "./ambient-globals.js";
 import { expandoMemberRead, expandoWritableTarget } from "./lower-expando.js";
 import { lowerSocketInstanceOf, lowerTlsRootCertificates } from "./lower-server.js";
-import { assignsThisMemberConditionally, classInstanceMemberNames, findGenericMethodOn, lowerStaticFieldRead, type ClassInfo } from "./lower-classes.js";
+import { assignsThisMemberConditionally, classInstanceMemberNames } from "./classes/shape.js";
+import { findGenericMethodOn } from "./classes/hierarchy.js";
+import { lowerStaticFieldRead } from "./classes/statics.js";
+import { type ClassInfo } from "./classes/class-info.js";
 import { bindingNeverReassigned, implicitMonoFile, lowerTaggedTemplate, v8SpreadSpelling, nullishGenericBindingUnitOf, objLitGenericFnInfoOf, objLitGenericFnNodeOf, requireObjLitGenericReceiver, staticKindTest } from "./lower-calls.js";
 import { mixinFnOfCallee } from "./lower-mixins.js";
 import { lowerExecCompanionRead, lowerRegexMemberRead } from "./lower-regex.js";

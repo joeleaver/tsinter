@@ -27,8 +27,9 @@ import { bindingNeverWritten, stdlibGlobalAliasDecl } from "./surfaces.js";
 import { collectNamespaceStmt, nsPathPrefix, trapDeclRootOf } from "./lower-namespaces.js";
 import { collectExpandoMembers } from "./lower-expando.js";
 import { isUnitOnlyTsType, unitOnlyUnion } from "../types.js";
-import type { ClassInfo } from "./lower-classes.js";
-import { decoratorNodesOf, genericIfaceBindingKeepsClass, guaranteedDecorationThrow } from "./lower-classes.js";
+import type { ClassInfo } from "./classes/class-info.js";
+import { decoratorNodesOf, guaranteedDecorationThrow } from "./classes/decorators.js";
+import { genericIfaceBindingKeepsClass } from "./classes/generics.js";
 import { erasedDefaultKind, lowerErasedTypeDefault } from "./erased-default-export.js";
 import { isMixinFnBinding, mixinResultBindingClassOf } from "./lower-mixins.js";
 
@@ -958,7 +959,7 @@ function cjsScalarLiteral(e: ts.Expression): boolean {
  * typed-but-unmappable initializers keep the %init-local adoption). */
 /** GH #183/#185: an untyped `new Map()` / `new WeakMap()` / `new WeakSet()`
  * (no arguments, the standard library's class): the dynamic container
- * object lower-classes builds. */
+ * object classes/new.ts builds. */
 function untypedContainerNew(L: Lowerer, init: ts.Expression | undefined): boolean {
   if (init === undefined) return false;
   let e: ts.Expression = init;

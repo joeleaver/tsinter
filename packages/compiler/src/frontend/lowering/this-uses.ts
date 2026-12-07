@@ -28,7 +28,8 @@
  * ancestor's layout. */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import { findMethodOn, type ClassInfo } from "./lower-classes.js";
+import { findMethodOn } from "./classes/hierarchy.js";
+import { type ClassInfo } from "./classes/class-info.js";
 import { typeEquals, type IrType } from "../../ir/nodes.js";
 
 /** The member names `fnLike`'s body and parameter defaults use on `this`,
