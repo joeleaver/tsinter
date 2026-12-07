@@ -2570,6 +2570,8 @@ function validateFunction(
                       ? { argTypes: [], minArgs: 0, result: arrayOf(F64) }
                 : e.method === "setFrom"
                   ? { argTypes: [bytesOf(recv.elem), F64], minArgs: 1, result: VOID }
+                : e.method === "setFromArray"
+                  ? { argTypes: [arrayOf(F64), F64], minArgs: 1, result: VOID }
                   : e.method === "toString"
                     ? { argTypes: [STRING, F64, F64], minArgs: 1, result: STRING }
                     : e.method === "readNum"

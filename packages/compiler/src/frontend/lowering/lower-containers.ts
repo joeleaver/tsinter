@@ -9,6 +9,7 @@ import { orderFromKeys, orderedFieldStmts, orderedShape, ownKeysHelper } from ".
 import { ARRAY_METHODS, MAP_METHODS, SET_COMBINE_METHODS, SET_METHODS, STR_METHODS } from "./surfaces.js";
 import { lowerArrayFromIterable, optionalNumber } from "./lower-stdlib-members.js";
 import { afterArgs, evaluateArgsFirst, bindOnce, undefTextSubject, undefElse, undefFnArgGuard, undefCallSpreadGuard, boolToNumber, droppableStatic, plainFieldPresent, undefToObjectGuard, lowerMemberRecv, undefIterGuard, holeFencedCall, isGlobalUndefined, isRequireMainFilename, isUndefExpr, mayHoldSlotUndef, undefinedAsAbsent, undefinedAsText, lowerDynObjectLiteral, probeLower, pureReemittable, asDynOperand } from "./lower-exprs.js";
+import { typedSetSource } from "./typed-set-source.js";
 import { nodeThrowExpr } from "./lowerer.js";
 import { forOfVarTarget } from "./stmts/hoisting.js";
 import { lowerDestructuringAssign } from "./stmts/destructuring-assign.js";
@@ -6921,17 +6922,18 @@ function dataViewNewOf(L: Lowerer, receiver: IrExpr, rest: readonly ts.Expressio
         L.noLowering(`.set with ${nArgs} arguments on typed arrays`, call);
       }
       const receiver = lowerMemberRecv(L, access);
-      const src = L.lowerExpr(call.arguments[0]!);
-      if (!typeEquals(src.type, receiverIr)) {
+      const src = typedSetSource(L, call.arguments[0]!);
+      const fromNumbers = src.type.kind === "array" && src.type.elem.kind === "f64";
+      if (!fromNumbers && !typeEquals(src.type, receiverIr)) {
         L.noLowering(
           `.set from '${L.fmt(src.type)}' values`,
           call.arguments[0]!,
-          "only a same-kind typed array copies in (number[] sources have no lowering — narrow unions first)",
+          "a same-kind typed array, a number[] or a tuple of numbers copies in (narrow unions first)",
         );
       }
       const args = [src];
       if (nArgs === 2) args.push(L.lowerExprExpecting(call.arguments[1]!, F64));
-      return { kind: "bytesIntrinsic", method: "setFrom", receiver, args, type: VOID, loc };
+      return { kind: "bytesIntrinsic", method: fromNumbers ? "setFromArray" : "setFrom", receiver, args, type: VOID, loc };
     }
     if (name === "toString") {
       // Buffer's toString(encoding?) — utf8 by default. A 0-arg toString

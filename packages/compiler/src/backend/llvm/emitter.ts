@@ -9912,6 +9912,8 @@ class LlEmitter {
         );
       case "buffer":
         throw new Error("emitter bug: view.buffer (an ArrayBuffer value) reached the LLVM backend (the WasmGC tier's)");
+      case "setFromArray":
+        throw new Error("emitter bug: typed-array set from number[] reached the LLVM backend (the WasmGC tier's)");
       default: {
         const _exhaustive: never = method;
         void _exhaustive;

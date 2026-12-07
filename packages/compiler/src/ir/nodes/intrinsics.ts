@@ -211,6 +211,11 @@ export type IrBytesIntrinsicMethod =
    * array spread and typed-array destructuring rest. */
   | "toArray"
   | "setFrom"
+  /** `dst.set(src, offset?)` from a plain `number[]` (tuples and array
+   * literals arrive as one): [array<f64> src, f64 offset?] → void; each
+   * element coerces per the receiver's kind, and Node's RangeError is
+   * thrown for a negative or overflowing offset (may-throw seed). */
+  | "setFromArray"
   | "toString"
   | "readNum"
   | "writeNum"
@@ -279,6 +284,7 @@ export type IrBytesIntrinsicMethod =
 export const MAY_THROW_BYTES_METHODS: ReadonlySet<IrBytesIntrinsicMethod> = new Set([
   "with",
   "setFrom",
+  "setFromArray",
   "readNum",
   "writeNum",
   "readNumVar",
