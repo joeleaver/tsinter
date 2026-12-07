@@ -10,6 +10,9 @@ export interface CompileOptions {
   outPath: string;
   /** Where intermediates (program.c, program.ir.json) land. */
   outDir: string;
+  /** Write the lowered IR as JSON to <outDir>/<stem>.ir.json and name it
+   * in the result's irPath. On the WasmGC lanes it is written whenever the
+   * frontend finishes, so a backend refusal carries it too. */
   emitIr?: boolean;
   sanitize?: boolean;
   /** Embed the dynamic-island engine (--dynamic). Off = the static default:
@@ -121,8 +124,10 @@ export type CompileResult =
    * refusal names. The diagnostic answers "does it compile?"; the survey
    * answers "what would it take?", which is the differential harness's
    * work queue (a first-refusal census is degenerate while the tier is
-   * empty — see backend/wasm/emitter.ts). */
-  | { ok: false; diagnostics: ScrDiagnostic[]; sourceTexts: Map<string, string>; wasmSurvey?: string[] };
+   * empty — see backend/wasm/emitter.ts). `irPath` rides a refusal on the
+   * WasmGC lanes under `emitIr`: the frontend finished, so its IR was
+   * written before the backend refused. */
+  | { ok: false; diagnostics: ScrDiagnostic[]; sourceTexts: Map<string, string>; wasmSurvey?: string[]; irPath?: string };
 
 export interface AnalyzeResult {
   coverage: CoverageInput;
