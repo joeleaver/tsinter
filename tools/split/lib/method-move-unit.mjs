@@ -20,9 +20,9 @@
  *      or one that references a declaration emitter.ts keeps (a cycle).
  *   2. A doc comment that sat detached from its method (other members had
  *      been inserted between them) moves with the method (`detachedDocs`:
- *      the comment in kept member `in`'s leading comments that starts with
+ *      the comment in member `in`'s leading comments that starts with
  *      `startsWith` moves to the front of moved method `to`'s; the blank
- *      lines after it go too).
+ *      lines after it go too. `in` may stay or move).
  *   3. emitter.ts drops the imports only moved code used, imports the new
  *      parts after its last import, and installs them after the parts
  *      already installed.
@@ -106,26 +106,32 @@ export function runMethodMoveUnit({ tag, parts: partsSpec, detachedDocs = [], re
     }
   }
 
-  // Detached doc comments move to the method they document.
+  // Detached doc comments move to the method they document. The comment
+  // is cut from emitter.ts when its holder stays, and from the holder's
+  // moved leading comments when the holder moves too.
   const docEdits = []; // [start, end, ""] in emitter.ts
   for (const { in: holder, startsWith, to } of detachedDocs) {
     const members = cls.members.filter((m) => memberName(m) === holder);
     if (members.length !== 1) throw new Error(`${tag}: detachedDocs: Assembler has ${members.length} members named ${holder}`);
     if (!methodNode.has(to)) throw new Error(`${tag}: detachedDocs: ${to} is not a moved method`);
-    if (methodNode.has(holder)) throw new Error(`${tag}: detachedDocs: ${holder} moves too; its comments move with it`);
+    if (holder === to) throw new Error(`${tag}: detachedDocs: ${holder} already leads with the comment`);
     const m = members[0];
-    const at = text.indexOf(startsWith, m.getFullStart());
-    if (at < 0 || at >= m.getStart(psf)) throw new Error(`${tag}: detachedDocs: ${JSON.stringify(startsWith)} does not lead ${holder}`);
-    const lineStart = text.lastIndexOf("\n", at) + 1;
-    if (!/^[ \t]*$/.test(text.slice(lineStart, at))) throw new Error(`${tag}: detachedDocs: ${JSON.stringify(startsWith)} does not start a line`);
-    const close = text.indexOf("*/", at) + 2;
-    if (close < 2 || close > m.getStart(psf) || text[close] !== "\n") throw new Error(`${tag}: detachedDocs: ${JSON.stringify(startsWith)} is not closed at a line's end`);
+    const held = methodNode.get(holder);
+    // Where the holder's leading comments are: [from, until) of `src`.
+    const [src, from, until] = held ? [held.span.lead, 0, held.span.lead.length] : [text, m.getFullStart(), m.getStart(psf)];
+    const at = src.indexOf(startsWith, from);
+    if (at < 0 || at >= until) throw new Error(`${tag}: detachedDocs: ${JSON.stringify(startsWith)} does not lead ${holder}`);
+    const lineStart = src.lastIndexOf("\n", at) + 1;
+    if (lineStart < from || !/^[ \t]*$/.test(src.slice(lineStart, at))) throw new Error(`${tag}: detachedDocs: ${JSON.stringify(startsWith)} does not start a line`);
+    const close = src.indexOf("*/", at) + 2;
+    if (close < 2 || close > until || src[close] !== "\n") throw new Error(`${tag}: detachedDocs: ${JSON.stringify(startsWith)} is not closed at a line's end`);
     // The comment's lines, and the blank lines after it.
     let end = close + 1;
-    while (/^[ \t]*\n/.test(text.slice(end))) end = text.indexOf("\n", end) + 1;
-    docEdits.push([lineStart, end, ""]);
+    while (/^[ \t]*\n/.test(src.slice(end))) end = src.indexOf("\n", end) + 1;
+    if (held) held.span.lead = src.slice(0, lineStart) + src.slice(end);
+    else docEdits.push([lineStart, end, ""]);
     const rec = methodNode.get(to);
-    rec.span.lead = text.slice(lineStart, close) + "\n" + rec.span.lead;
+    rec.span.lead = src.slice(lineStart, close) + "\n" + rec.span.lead;
   }
 
   // What stays in emitter.ts: every statement, minus the moved methods.
