@@ -4654,7 +4654,7 @@ function optionMember(p: ts.ObjectLiteralElementLike): { name: string; value: ts
    * treatment); forEach desugars to a synthesized index loop over the
    * LIVE list (sp.size re-reads every pass — appends mid-walk are
    * visited, deletes shift, the spec's index-based iteration).
-   * keys()/values()/entries() lower only in a for-of head (lower-stmts
+   * keys()/values()/entries() lower only in a for-of head (stmts/for-of.ts
    * routes them before this table) — stored iterator objects keep the
    * drain fence. Null for non-searchParams receivers. */
   export function lowerSearchParamsMethodCall(L: Lowerer, call: ts.CallExpression,
