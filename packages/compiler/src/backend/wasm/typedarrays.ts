@@ -53,6 +53,7 @@
 import { UNDEF_F64_BITS } from "./undef.js";
 import { BUF, LEN, type VecInfo } from "./arrays.js";
 import { Code } from "./code.js";
+import { buildSetFromArray } from "./typedarrays-set-array.js";
 import { F64, I32, I64, ModuleBuilder, type FieldType, type ValType } from "./module.js";
 
 export type BytesElem = "u8" | "u32" | "i32" | "f32";
@@ -1120,6 +1121,28 @@ export class BytesBuilder {
       this.mb.setBody(idx, [F64, I32, I32], c.bytes());
       return idx;
     });
+  }
+
+  /** %w.bytes.setFromArray:<elem> — (dst, src vec(f64), f64 offset) → ();
+   * `dst.set(numbers, offset?)`, built in typedarrays-set-array.ts. */
+  setFromArrayHelper(elem: BytesElem): number {
+    return this.cached(`setFromArray:${elem}`, () =>
+      buildSetFromArray(
+        {
+          mb: this.mb,
+          bytesType: this.bytesType(),
+          bytesRef: this.bytesRef(),
+          bufRefNN: this.bufRefNN(),
+          fields: { storage: STORAGE, off: OFF, len: BLEN },
+          esize: this.esize(elem),
+          f64Vec: this.deps.f64Vec(),
+          throwOutOfBounds: (c) =>
+            this.deps.throwError(c, "%RangeError", "RangeError", (x) => this.deps.lit(x, "offset is out of bounds"), null),
+          scatter: (c, VAL, BUFL, ADDR, BITS) => this.emitScatterElem(c, elem, VAL, BUFL, ADDR, BITS),
+        },
+        elem,
+      ),
+    );
   }
 
   /** %w.bytes.toArray:<elem> — (bytes) → vec(f64); drains elements into a

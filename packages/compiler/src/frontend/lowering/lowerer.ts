@@ -138,7 +138,19 @@ import { ModuleTdz, ownedDefaultHop } from "./module-tdz.js";
 import { analyzeModuleTdz } from "./module-tdz-analysis.js";
 import { insertModuleTdzChecks } from "./module-tdz-guards.js";
 import { markStubDiag, stubDiagFor, type StubIndex } from "./stub-builtins.js";
-import { paramPatternGuards, lowerStmts, noteBlockedBindings, isBlockedBinding, lowerScopedBlock, predeclareForwardCapture, predeclareForwardFnDecl, predeclareForwardVar, rejectJumpCrossingFinally, lowerStmt, lowerVarStatement, lowerDestructuringDecl, lowerDestructuringAssignParts, lowerBindingPattern, lowerJsvalBindingPattern, checkBindingElement, bindPatternTarget, lowerVarDeclList, lowerVarDecl, lowerSwitch, lowerTry, lowerExprStatement, lowerForOf, lowerForStatement } from "./lower-stmts.js";
+import { paramPatternGuards, checkBindingElement } from "./stmts/destructure-common.js";
+import { lowerStmts, lowerScopedBlock, lowerStmt } from "./stmts/dispatch.js";
+import { noteBlockedBindings, isBlockedBinding, predeclareForwardCapture, predeclareForwardFnDecl, predeclareForwardVar } from "./stmts/hoisting.js";
+import { rejectJumpCrossingFinally, lowerTry, lowerForStatement } from "./stmts/control-flow.js";
+import { lowerVarStatement, lowerVarDeclList } from "./stmts/var-statement.js";
+import { lowerDestructuringDecl } from "./stmts/destructuring-decl.js";
+import { lowerDestructuringAssignParts } from "./stmts/destructuring-assign.js";
+import { lowerBindingPattern } from "./stmts/binding-pattern.js";
+import { lowerJsvalBindingPattern, bindPatternTarget } from "./stmts/jsval-patterns.js";
+import { lowerVarDecl } from "./stmts/var-decl.js";
+import { lowerSwitch } from "./stmts/switch.js";
+import { lowerExprStatement } from "./stmts/expr-statement.js";
+import { lowerForOf } from "./stmts/for-of.js";
 import { classUnionInto, nearestClassArm } from "./lower-class-unions.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
 import { hybridWritePass, orderNoteCopy, orderedFieldStmts, orderedShape } from "./record-order.js";
@@ -1907,7 +1919,7 @@ export class Lowerer {
     return (s.flags & ts.SymbolFlags.Alias) !== 0 && this.dynJsonTargets.has(this.checker.getAliasedSymbol(s));
   }
   /** JavaScript `let` locals widened to the union their assignments hold
-   * (lower-stmts.ts jsLetAssignedUnion), by local id. */
+   * (stmts/var-decl.ts jsLetAssignedUnion), by local id. */
   readonly jsWidenedLets = new Set<string>();
   /** (K) dyn-arm.ts deferredLetBinding's answers, per declaration. */
   readonly deferredLets = new Map<ts.VariableDeclaration, boolean>();

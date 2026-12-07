@@ -168,6 +168,19 @@ export async function compile(entryPath: string, opts: CompileOptions): Promise<
         : opts.outPath.endsWith(".wasm")
           ? opts.outPath
           : `${opts.outPath.replace(/\.exe$/i, "")}.wasm`;
+    // The IR is written before the module is emitted, so a build the
+    // backend refuses leaves its IR too (the refusal carries irPath): the
+    // frontend's output is worth reading exactly when the backend stopped
+    // on it, and scripts/split-equiv.mjs compares it for every program.
+    // Emitting does not modify the module, so the IR is the same either
+    // side of it (test/emit-ir-wasm.test.ts pins that, for an emit that
+    // succeeds and one that refuses part way).
+    let wasmIrPath: string | undefined;
+    if (opts.emitIr) {
+      wasmIrPath = join(opts.outDir, `${stem}.ir.json`);
+      await writeFile(wasmIrPath, serializeModule(lowered.module));
+    }
+    const irField = wasmIrPath !== undefined ? { irPath: wasmIrPath } : {};
     let bytes: Uint8Array;
     try {
       bytes = emitWasmModule(lowered.module!, sourceTexts);
@@ -180,6 +193,7 @@ export async function compile(entryPath: string, opts: CompileOptions): Promise<
           ok: false,
           diagnostics: [{ code: "SC3002", message: err.message, loc: { file: entryPath, start: 0, end: 0 } }],
           sourceTexts,
+          ...irField,
         };
       }
       if (!(err instanceof WasmUnsupportedError)) throw err;
@@ -188,15 +202,11 @@ export async function compile(entryPath: string, opts: CompileOptions): Promise<
         diagnostics: [backendRefusalDiag(err, entryPath)],
         sourceTexts,
         wasmSurvey: surveyWasmModule(lowered.module!),
+        ...irField,
       };
     }
     await mkdir(dirname(wasmPath), { recursive: true });
     await writeFile(wasmPath, bytes);
-    let wasmIrPath: string | undefined;
-    if (opts.emitIr) {
-      wasmIrPath = join(opts.outDir, `${stem}.ir.json`);
-      await writeFile(wasmIrPath, serializeModule(lowered.module));
-    }
     if (opts.backend === "wasm-native") {
       // The module, made native: translate it, then link the translation
       // with the runner. What the translator or the runner's host cannot
@@ -213,6 +223,7 @@ export async function compile(entryPath: string, opts: CompileOptions): Promise<
           ok: false,
           diagnostics: [{ code: "SC3001", message: `${err.message} (wasm-native:target)`, loc: { file: entryPath, start: 0, end: 0 } }],
           sourceTexts,
+          ...irField,
         };
       }
       let c: string;
@@ -234,6 +245,7 @@ export async function compile(entryPath: string, opts: CompileOptions): Promise<
             },
           ],
           sourceTexts,
+          ...irField,
         };
       }
       const nativeC = join(opts.outDir, `${stem}.c`);
@@ -245,7 +257,7 @@ export async function compile(entryPath: string, opts: CompileOptions): Promise<
         binaryPath: opts.outPath,
         cPath: nativeC,
         backend: "wasm-native",
-        ...(wasmIrPath !== undefined ? { irPath: wasmIrPath } : {}),
+        ...irField,
         ...(lowered.narrowingAssert !== undefined ? { narrowingAssert: lowered.narrowingAssert } : {}),
         ...(lowered.narrowingOverlay !== undefined ? { narrowingOverlay: lowered.narrowingOverlay } : {}),
       };
@@ -256,7 +268,7 @@ export async function compile(entryPath: string, opts: CompileOptions): Promise<
       // The module IS the TU: one file, named twice.
       cPath: wasmPath,
       backend: "wasm",
-      ...(wasmIrPath !== undefined ? { irPath: wasmIrPath } : {}),
+      ...irField,
       ...(lowered.narrowingAssert !== undefined ? { narrowingAssert: lowered.narrowingAssert } : {}),
       ...(lowered.narrowingOverlay !== undefined ? { narrowingOverlay: lowered.narrowingOverlay } : {}),
     };

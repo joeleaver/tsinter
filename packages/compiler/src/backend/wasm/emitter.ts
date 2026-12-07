@@ -34226,6 +34226,15 @@ class Assembler {
             code.call(this.bytesB.setFromHelper(elem));
             this.emitPendingCheck();
             return;
+          case "setFromArray":
+            // dst.set(numbers, offset?) — typedarrays-set-array.ts.
+            this.walkExpr(e.receiver);
+            this.walkExpr(e.args[0]!);
+            if (e.args[1] !== undefined) this.walkExpr(e.args[1]);
+            else code.f64Const(0);
+            code.call(this.bytesB.setFromArrayHelper(elem));
+            this.emitPendingCheck();
+            return;
           case "toArray":
             this.walkExpr(e.receiver);
             code.call(this.bytesB.toArrayHelper(elem));

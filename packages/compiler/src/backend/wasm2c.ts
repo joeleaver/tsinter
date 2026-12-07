@@ -691,185 +691,244 @@ interface Ctx {
 
 const TEMP_LETTER: Record<VT, string> = { i32: "t", ref: "r", i64: "j", f32: "f", f64: "d" };
 
-/** Translates one function body. `fi` is its function index (-1: a
- * constant expression, translated as a nullary function with `ftOverride`). */
 /** A return's placeholder for the depth count's decrement (translateBody). */
 const DEPTH_LEAVE = "\u0001";
 
-function translateBody(m: Module, fi: number, body: Body, sigText: string, cx: Ctx, ftOverride?: FuncType): string {
-  const { P } = cx;
-  const W = cx.w;
-  const whole = W !== null;
-  const ft = ftOverride ?? cx.ftOf(m.funcTypes[fi]!);
-  const localTypes: VT[] = [...ft.params, ...body.locals];
-  const localNN: boolean[] = [...(ft.paramNN ?? ft.params.map(() => false)), ...body.localNN];
-  const lname = (k: number): string => (k < ft.params.length ? `p${k}` : `l${k}`);
-  const decls: string[] = [];
-  for (let k = ft.params.length; k < localTypes.length; k++) decls.push(`  ${cx.cType(localTypes[k]!)}${localTypes[k] === "ref" ? "" : " "}l${k} = 0;`);
-  const lines: string[] = [];
-  const labelUses = new Map<string, number>();
-  let tempN = 0;
-  const temp = (t: VT): string => {
-    const n = `${TEMP_LETTER[t]}${tempN++}`;
-    decls.push(`  ${cx.cType(t)}${t === "ref" ? "" : " "}${n};`);
+const atom = (c: string, t: VT, nn?: boolean): SE => (nn ? { c, t, locals: NO_LOCALS, glob: false, mem: false, nn: true } : { c, t, locals: NO_LOCALS, glob: false, mem: false });
+const merge = (c: string, t: VT, ...xs: SE[]): SE => {
+  const locals = new Set<number>();
+  for (const x of xs) for (const l of x.locals) locals.add(l);
+  return { c, t, locals, glob: xs.some((x) => x.glob), mem: xs.some((x) => x.mem) };
+};
+/** The label a branch to frame f jumps to. */
+const target = (f: Frame): string => (f.kind === "loop" ? `L${f.id}` : `E${f.id}x`);
+const U = (x: string): string => `(uint32_t)(${x})`;
+const S = (x: string): string => `(int32_t)(${x})`;
+const U64 = (x: string): string => `(uint64_t)(${x})`;
+const S64 = (x: string): string => `(int64_t)(${x})`;
+/** whole-program: the null-checked form of a reference operand */
+const nnc = (e: SE): string => (e.nn ? e.c : `w_nn(${e.c})`);
+/** the width, in bytes, of each linear-memory access (by its accessor's
+ * suffix: w_ld_u8 → u8) */
+const ACCESS_BYTES: Record<string, number> = { u8: 1, i8: 1, u16: 2, i16: 2, i32: 4, f32: 4, i64: 8, f64: 8 };
+
+/** One function body's translation state: the symbolic operand stack, the
+ * control frames, the emitted lines and their temporaries' declarations,
+ * and the reader over the code, with the helpers that work on them.
+ * translateBody drives it; the instruction groups (translateControl,
+ * translateVariablesMemory, translateNumeric, translateReference and the
+ * two GC profiles) are module-level functions over it. */
+class BodyTx {
+  readonly P: string;
+  readonly W: WholeCtx | null;
+  readonly whole: boolean;
+  readonly ft: FuncType;
+  readonly localTypes: VT[];
+  readonly localNN: boolean[];
+  readonly decls: string[] = [];
+  readonly lines: string[] = [];
+  readonly labelUses = new Map<string, number>();
+  tempN = 0;
+  readonly where: string;
+  readonly stack: SE[] = [];
+  readonly frames: Frame[] = [];
+  frameN = 0;
+  readonly r: Reader;
+  /** the function's end was unreachable (set at its `end`) */
+  lastDead = false;
+  /** the body calls a translated function (it is a counted frame) */
+  calls = false;
+
+  /** `fi` is the body's function index (-1: a constant expression,
+   * translated as a nullary function with `ftOverride`). */
+  constructor(
+    readonly m: Module,
+    readonly fi: number,
+    readonly body: Body,
+    readonly cx: Ctx,
+    ftOverride?: FuncType,
+  ) {
+    this.P = cx.P;
+    this.W = cx.w;
+    this.whole = this.W !== null;
+    this.ft = ftOverride ?? cx.ftOf(m.funcTypes[fi]!);
+    this.localTypes = [...this.ft.params, ...body.locals];
+    this.localNN = [...(this.ft.paramNN ?? this.ft.params.map(() => false)), ...body.localNN];
+    for (let k = this.ft.params.length; k < this.localTypes.length; k++) this.decls.push(`  ${cx.cType(this.localTypes[k]!)}${this.localTypes[k] === "ref" ? "" : " "}l${k} = 0;`);
+    this.where = fi >= 0 ? `function ${fi}` : "a constant expression";
+    this.frames.push({ kind: "func", id: this.frameN++, height: 0, results: this.ft.results, resultNN: this.ft.resultNN ?? this.ft.results.map(() => false), resultVars: [], hasElse: false, dead: false });
+    this.r = new Reader(body.code);
+  }
+
+  lname(k: number): string {
+    return k < this.ft.params.length ? `p${k}` : `l${k}`;
+  }
+
+  temp(t: VT): string {
+    const n = `${TEMP_LETTER[t]}${this.tempN++}`;
+    this.decls.push(`  ${this.cx.cType(t)}${t === "ref" ? "" : " "}${n};`);
     return n;
-  };
-  const multiTemp = (ty: string): string => {
-    const n = `m${tempN++}`;
-    decls.push(`  ${ty} ${n};`);
+  }
+
+  multiTemp(ty: string): string {
+    const n = `m${this.tempN++}`;
+    this.decls.push(`  ${ty} ${n};`);
     return n;
-  };
-  const emit = (s: string): void => {
-    lines.push(`  ${s}`);
-  };
-  const goto = (l: string): string => {
-    labelUses.set(l, (labelUses.get(l) ?? 0) + 1);
+  }
+
+  emit(s: string): void {
+    this.lines.push(`  ${s}`);
+  }
+
+  goto(l: string): string {
+    this.labelUses.set(l, (this.labelUses.get(l) ?? 0) + 1);
     return `goto ${l};`;
-  };
-  const where = fi >= 0 ? `function ${fi}` : "a constant expression";
-  const outside = (what: string): never => {
-    throw new Error(`wasm2c: ${what} is outside the subset (${where})`);
-  };
+  }
 
-  const stack: SE[] = [];
-  const atom = (c: string, t: VT, nn?: boolean): SE => (nn ? { c, t, locals: NO_LOCALS, glob: false, mem: false, nn: true } : { c, t, locals: NO_LOCALS, glob: false, mem: false });
-  const pop = (): SE => {
-    const v = stack.pop();
-    if (v === undefined) throw new Error(`wasm2c: operand stack underflow in function ${fi}`);
+  outside(what: string): never {
+    throw new Error(`wasm2c: ${what} is outside the subset (${this.where})`);
+  }
+
+  pop(): SE {
+    const v = this.stack.pop();
+    if (v === undefined) throw new Error(`wasm2c: operand stack underflow in function ${this.fi}`);
     return v;
-  };
-  const materialize = (e: SE): SE => {
-    if (/^[trmjfd]\d+$/.test(e.c) || /^-?\d+$/.test(e.c)) return { ...e, locals: NO_LOCALS, glob: false, mem: false };
-    const n = temp(e.t);
-    emit(`${n} = ${e.c};`);
-    return atom(n, e.t, e.nn);
-  };
-  const flushIf = (pred: (e: SE) => boolean): void => {
-    for (let k = 0; k < stack.length; k++) if (pred(stack[k]!)) stack[k] = materialize(stack[k]!);
-  };
-  const spillAll = (): void => flushIf(() => true);
-  const merge = (c: string, t: VT, ...xs: SE[]): SE => {
-    const locals = new Set<number>();
-    for (const x of xs) for (const l of x.locals) locals.add(l);
-    return { c, t, locals, glob: xs.some((x) => x.glob), mem: xs.some((x) => x.mem) };
-  };
-  /** whole-program: a folded expression that grew long becomes a temp */
-  const pushPure = (e: SE): void => {
-    stack.push(whole && e.c.length > 300 ? materialize(e) : e);
-  };
-  const pushEffect = (c: string, t: VT, nn?: boolean): void => {
-    const n = temp(t);
-    emit(`${n} = ${c};`);
-    stack.push(atom(n, t, nn));
-  };
+  }
 
-  const frames: Frame[] = [];
-  let frameN = 0;
-  const blockSig = (r: Reader): { params: VT[]; results: VT[]; resultNN: boolean[] } => {
+  materialize(e: SE): SE {
+    if (/^[trmjfd]\d+$/.test(e.c) || /^-?\d+$/.test(e.c)) return { ...e, locals: NO_LOCALS, glob: false, mem: false };
+    const n = this.temp(e.t);
+    this.emit(`${n} = ${e.c};`);
+    return atom(n, e.t, e.nn);
+  }
+
+  flushIf(pred: (e: SE) => boolean): void {
+    for (let k = 0; k < this.stack.length; k++) if (pred(this.stack[k]!)) this.stack[k] = this.materialize(this.stack[k]!);
+  }
+
+  spillAll(): void {
+    this.flushIf(() => true);
+  }
+
+  /** whole-program: a folded expression that grew long becomes a temp */
+  pushPure(e: SE): void {
+    this.stack.push(this.whole && e.c.length > 300 ? this.materialize(e) : e);
+  }
+
+  pushEffect(c: string, t: VT, nn?: boolean): void {
+    const n = this.temp(t);
+    this.emit(`${n} = ${c};`);
+    this.stack.push(atom(n, t, nn));
+  }
+
+  blockSig(r: Reader): { params: VT[]; results: VT[]; resultNN: boolean[] } {
     const bt = readBlockType(r);
     if (bt.kind === "val") {
       if (bt.vt === null) return { params: [], results: [], resultNN: [] };
-      if (!whole && bt.vt.k !== "i32" && bt.vt.k !== "ref") throw new Error(`wasm2c: value type ${bt.vt.k} is outside the subset`);
+      if (!this.whole && bt.vt.k !== "i32" && bt.vt.k !== "ref") throw new Error(`wasm2c: value type ${bt.vt.k} is outside the subset`);
       return { params: [], results: [bt.vt.k], resultNN: [bt.vt.nn] };
     }
-    const t = cx.ftOf(bt.idx);
+    const t = this.cx.ftOf(bt.idx);
     return { params: t.params, results: t.results, resultNN: t.resultNN };
-  };
-  const top = (): Frame => frames[frames.length - 1]!;
-  const assignResults = (f: Frame): void => {
+  }
+
+  top(): Frame {
+    return this.frames[this.frames.length - 1]!;
+  }
+
+  assignResults(f: Frame): void {
     // the top f.results.length values → the frame's result variables
-    const vals = f.results.map(() => pop()).reverse();
-    vals.forEach((v, k) => emit(`${f.resultVars[k]} = ${v.c};`));
-  };
-  const returnStmt = (): void => {
-    const vals = ft.results.map(() => pop()).reverse();
+    const vals = f.results.map(() => this.pop()).reverse();
+    vals.forEach((v, k) => this.emit(`${f.resultVars[k]} = ${v.c};`));
+  }
+
+  returnStmt(): void {
+    const vals = this.ft.results.map(() => this.pop()).reverse();
     // DEPTH_LEAVE marks every return: a counted frame leaves the depth
     // count there (resolved once the body is known to call)
-    if (vals.length === 0) emit(`${DEPTH_LEAVE}return;`);
-    else if (vals.length === 1) emit(`${DEPTH_LEAVE}return ${vals[0]!.c};`);
-    else emit(`${DEPTH_LEAVE}return (${cx.retType(ft)}){${vals.map((v) => v.c).join(", ")}};`);
-  };
-  /** The label a branch to frame f jumps to. */
-  const target = (f: Frame): string => (f.kind === "loop" ? `L${f.id}` : `E${f.id}x`);
-  const branch = (depth: number): void => {
-    const f = frames[frames.length - 1 - depth];
+    if (vals.length === 0) this.emit(`${DEPTH_LEAVE}return;`);
+    else if (vals.length === 1) this.emit(`${DEPTH_LEAVE}return ${vals[0]!.c};`);
+    else this.emit(`${DEPTH_LEAVE}return (${this.cx.retType(this.ft)}){${vals.map((v) => v.c).join(", ")}};`);
+  }
+
+  branch(depth: number): void {
+    const f = this.frames[this.frames.length - 1 - depth];
     if (f === undefined) throw new Error("wasm2c: branch depth out of range");
     if (f.kind === "func") {
       // The values stay on the stack for a br_if's fall-through (a br or
       // br_table truncates after); the caller materialized them.
-      const vals = f.results.map(() => pop()).reverse();
-      vals.forEach((v) => stack.push(v));
-      returnStmt();
-      vals.forEach((v) => stack.push(v));
+      const vals = f.results.map(() => this.pop()).reverse();
+      vals.forEach((v) => this.stack.push(v));
+      this.returnStmt();
+      vals.forEach((v) => this.stack.push(v));
       return;
     }
     if (f.kind === "loop") {
-      emit(goto(target(f)));
+      this.emit(this.goto(target(f)));
       return;
     }
     if (f.results.length > 0) {
-      const vals = f.results.map(() => pop()).reverse();
-      vals.forEach((v, k) => emit(`${f.resultVars[k]} = ${v.c};`));
-      vals.forEach((v) => stack.push(v));
+      const vals = f.results.map(() => this.pop()).reverse();
+      vals.forEach((v, k) => this.emit(`${f.resultVars[k]} = ${v.c};`));
+      vals.forEach((v) => this.stack.push(v));
     }
-    emit(goto(target(f)));
-  };
+    this.emit(this.goto(target(f)));
+  }
 
-  frames.push({ kind: "func", id: frameN++, height: 0, results: ft.results, resultNN: ft.resultNN ?? ft.results.map(() => false), resultVars: [], hasElse: false, dead: false });
+  i32bin(op: (a: string, b: string) => string): void {
+    const b = this.pop();
+    const a = this.pop();
+    this.pushPure(merge(op(a.c, b.c), "i32", a, b));
+  }
 
-  const r = new Reader(body.code);
-  const i32bin = (op: (a: string, b: string) => string): void => {
-    const b = pop();
-    const a = pop();
-    pushPure(merge(op(a.c, b.c), "i32", a, b));
-  };
-  const bin = (t: VT, op: (a: string, b: string) => string): void => {
-    const b = pop();
-    const a = pop();
-    pushPure(merge(op(a.c, b.c), t, a, b));
-  };
-  const un = (t: VT, op: (a: string) => string): void => {
-    const a = pop();
-    pushPure(merge(op(a.c), t, a));
-  };
-  const effBin = (t: VT, op: (a: string, b: string) => string): void => {
-    const b = pop();
-    const a = pop();
-    pushEffect(op(a.c, b.c), t);
-  };
-  const effUn = (t: VT, op: (a: string) => string): void => {
-    const a = pop();
-    pushEffect(op(a.c), t);
-  };
-  const U = (x: string): string => `(uint32_t)(${x})`;
-  const S = (x: string): string => `(int32_t)(${x})`;
-  const U64 = (x: string): string => `(uint64_t)(${x})`;
-  const S64 = (x: string): string => `(int64_t)(${x})`;
-  const arrElem = (ti: number): Storage => {
-    const t = m.types[ti];
+  bin(t: VT, op: (a: string, b: string) => string): void {
+    const b = this.pop();
+    const a = this.pop();
+    this.pushPure(merge(op(a.c, b.c), t, a, b));
+  }
+
+  un(t: VT, op: (a: string) => string): void {
+    const a = this.pop();
+    this.pushPure(merge(op(a.c), t, a));
+  }
+
+  effBin(t: VT, op: (a: string, b: string) => string): void {
+    const b = this.pop();
+    const a = this.pop();
+    this.pushEffect(op(a.c, b.c), t);
+  }
+
+  effUn(t: VT, op: (a: string) => string): void {
+    const a = this.pop();
+    this.pushEffect(op(a.c), t);
+  }
+
+  arrElem(ti: number): Storage {
+    const t = this.m.types[ti];
     if (t === undefined || t.kind !== "array") throw new Error(`wasm2c: type ${ti} is not an array type`);
     return t.elem;
-  };
-  const arrType = (ti: number): Extract<Comp, { kind: "array" }> => {
-    const t = m.types[ti];
+  }
+
+  arrType(ti: number): Extract<Comp, { kind: "array" }> {
+    const t = this.m.types[ti];
     if (t === undefined || t.kind !== "array") throw new Error(`wasm2c: type ${ti} is not an array type`);
     return t;
-  };
-  const structType = (ti: number): Extract<Comp, { kind: "struct" }> => {
-    const t = m.types[ti];
+  }
+
+  structType(ti: number): Extract<Comp, { kind: "struct" }> {
+    const t = this.m.types[ti];
     if (t === undefined || t.kind !== "struct") throw new Error(`wasm2c: type ${ti} is not a struct type`);
     return t;
-  };
-  /** whole-program: the null-checked form of a reference operand */
-  const nnc = (e: SE): string => (e.nn ? e.c : `w_nn(${e.c})`);
+  }
+
   /** whole-program: the C test that non-null `x` is of heap type `ht` */
-  const castTest = (ht: HeapType, x: string): string => {
+  castTest(ht: HeapType, x: string): string {
     if (typeof ht === "number") {
-      const t = m.types[ht];
+      const t = this.m.types[ht];
       if (t === undefined) throw new Error("wasm2c: cast to a missing type");
-      if (t.kind === "func") outside("a cast to a function type");
-      const c = W!.C.cid[ht]!;
-      return `w_tsub(W_TID(${x}), ${c}u, ${W!.depth[c]}u)`;
+      if (t.kind === "func") this.outside("a cast to a function type");
+      const c = this.W!.C.cid[ht]!;
+      return `w_tsub(W_TID(${x}), ${c}u, ${this.W!.depth[c]}u)`;
     }
     switch (ht) {
       case "any":
@@ -882,10 +941,11 @@ function translateBody(m: Module, fi: number, body: Body, sigText: string, cx: C
       case "none":
         return "0";
       default:
-        return outside(`a cast to ${ht}`);
+        return this.outside(`a cast to ${ht}`);
     }
-  };
-  const ldMem = (r2: Reader): { mem: number; off: number } => {
+  }
+
+  ldMem(r2: Reader): { mem: number; off: number } {
     let align = r2.uleb();
     let mem = 0;
     if (align & 0x40) {
@@ -893,56 +953,63 @@ function translateBody(m: Module, fi: number, body: Body, sigText: string, cx: C
       mem = r2.uleb();
     }
     const off = r2.uleb();
-    if (W !== null && W.m.mems[mem] === undefined) throw new Error("wasm2c: an access to a missing memory");
+    if (this.W !== null && this.W.m.mems[mem] === undefined) throw new Error("wasm2c: an access to a missing memory");
     return { mem, off };
-  };
+  }
+
   /** an access's address, bounds-checked where wasm performs it (wn_rt.h
    * w_addr: never left to a guard-page fault, which C's UB rules let the
    * compiler delete or move) */
-  const ACCESS_BYTES: Record<string, number> = { u8: 1, i8: 1, u16: 2, i16: 2, i32: 4, f32: 4, i64: 8, f64: 8 };
-  const addr = (a: SE, ma: { mem: number; off: number }, fn: string): string =>
-    `w_addr(w_mem${ma.mem}, w_mem${ma.mem}_len, ${a.c}, ${ma.off}ull, ${ACCESS_BYTES[fn.slice(5)]!})`;
-  const load = (t: VT, fn: string, cast: (x: string) => string = (x) => x): void => {
-    const ma = ldMem(r);
-    const a = pop();
-    pushEffect(cast(`${fn}(${addr(a, ma, fn)})`), t);
-  };
-  const store = (fn: string): void => {
-    const ma = ldMem(r);
-    const v = pop();
-    const a = pop();
-    flushIf((x) => x.mem);
-    emit(`${fn}(${addr(a, ma, fn)}, ${v.c});`);
-  };
-  const callResults = (cft: FuncType, call: string): void => {
-    if (cft.results.length === 0) emit(`${call};`);
-    else if (cft.results.length === 1) pushEffect(call, cft.results[0]!, cft.resultNN?.[0]);
+  addr(a: SE, ma: { mem: number; off: number }, fn: string): string {
+    return `w_addr(w_mem${ma.mem}, w_mem${ma.mem}_len, ${a.c}, ${ma.off}ull, ${ACCESS_BYTES[fn.slice(5)]!})`;
+  }
+
+  load(t: VT, fn: string, cast: (x: string) => string = (x) => x): void {
+    const ma = this.ldMem(this.r);
+    const a = this.pop();
+    this.pushEffect(cast(`${fn}(${this.addr(a, ma, fn)})`), t);
+  }
+
+  store(fn: string): void {
+    const ma = this.ldMem(this.r);
+    const v = this.pop();
+    const a = this.pop();
+    this.flushIf((x) => x.mem);
+    this.emit(`${fn}(${this.addr(a, ma, fn)}, ${v.c});`);
+  }
+
+  callResults(cft: FuncType, call: string): void {
+    if (cft.results.length === 0) this.emit(`${call};`);
+    else if (cft.results.length === 1) this.pushEffect(call, cft.results[0]!, cft.resultNN?.[0]);
     else {
-      const mt = multiTemp(cx.retType(cft));
-      emit(`${mt} = ${call};`);
-      cft.results.forEach((t, k) => stack.push(atom(`${mt}.v${k}`, t)));
+      const mt = this.multiTemp(this.cx.retType(cft));
+      this.emit(`${mt} = ${call};`);
+      cft.results.forEach((t, k) => this.stack.push(atom(`${mt}.v${k}`, t)));
       // keep each result its own temp (a later call reuses nothing, but
       // a result read after a second call of the same callee must not
       // see the newer struct)
-      for (let k = stack.length - cft.results.length; k < stack.length; k++) {
-        const n = temp(stack[k]!.t);
-        emit(`${n} = ${stack[k]!.c};`);
-        stack[k] = atom(n, stack[k]!.t, cft.resultNN?.[k - (stack.length - cft.results.length)]);
+      for (let k = this.stack.length - cft.results.length; k < this.stack.length; k++) {
+        const n = this.temp(this.stack[k]!.t);
+        this.emit(`${n} = ${this.stack[k]!.c};`);
+        this.stack[k] = atom(n, this.stack[k]!.t, cft.resultNN?.[k - (this.stack.length - cft.results.length)]);
       }
     }
-  };
+  }
+}
+
+/** Translates one function body. `fi` is its function index (-1: a
+ * constant expression, translated as a nullary function with `ftOverride`). */
+function translateBody(m: Module, fi: number, body: Body, sigText: string, cx: Ctx, ftOverride?: FuncType): string {
+  const tx = new BodyTx(m, fi, body, cx, ftOverride);
   let deadDepth = 0;
-  let lastDead = false;
-  /** the body calls a translated function (it is a counted frame) */
-  let calls = false;
-  while (r.pos < r.b.length) {
-    const op = r.u8();
-    const f = top();
+  while (tx.r.pos < tx.r.b.length) {
+    const op = tx.r.u8();
+    const f = tx.top();
     if (f.dead) {
       // Unreachable code: decode (so the structure stays matched) but emit
       // nothing until this frame's else/end.
       if (op === 0x02 || op === 0x03 || op === 0x04) {
-        readBlockType(r);
+        readBlockType(tx.r);
         deadDepth++;
         continue;
       }
@@ -952,1163 +1019,1204 @@ function translateBody(m: Module, fi: number, body: Body, sigText: string, cx: C
       }
       if (op === 0x05 && deadDepth > 0) continue;
       if (op !== 0x0b && op !== 0x05) {
-        skipImmediates(op, r, whole);
+        skipImmediates(op, tx.r, tx.whole);
         continue;
       }
     }
-    if (!whole && !REGEX_OPS.has(op)) throw new Error(`wasm2c: instruction 0x${op.toString(16)} is outside the subset (function ${fi})`);
-    switch (op) {
-      case 0x00: // unreachable
-        emit(whole ? `w_trap(W_TRAP_UNREACHABLE);` : `${P}trap();`);
-        f.dead = true;
-        stack.length = f.height;
-        break;
-      case 0x01:
-        break;
-      case 0x02: // block
-      case 0x03: // loop
-      case 0x04: {
-        // if
-        const bs = blockSig(r);
-        if (bs.params.length > 0) throw new Error("wasm2c: block parameters are outside the subset");
-        let cond: SE | null = null;
-        if (op === 0x04) cond = pop();
-        spillAll();
-        const id = frameN++;
-        const fr: Frame = {
-          kind: op === 0x02 ? "block" : op === 0x03 ? "loop" : "if",
-          id,
-          height: stack.length,
-          results: bs.results,
-          resultNN: bs.resultNN,
-          resultVars: bs.results.map((t) => temp(t)),
-          hasElse: false,
-          dead: false,
-        };
-        frames.push(fr);
-        if (op === 0x03) {
-          lines.push(`L${id}:;`);
-        } else if (op === 0x04) {
-          emit(`if (!(${cond!.c})) ${goto(`E${id}e`)}`);
-        }
-        break;
-      }
-      case 0x05: {
-        // else
-        if (f.kind !== "if") throw new Error("wasm2c: else outside an if");
-        if (!f.dead) {
-          assignResults(f);
-          emit(goto(`E${f.id}x`));
-        }
-        stack.length = f.height;
-        lines.push(`E${f.id}e:;`);
-        labelUses.set(`E${f.id}e`, (labelUses.get(`E${f.id}e`) ?? 0) + 1);
-        f.hasElse = true;
-        f.dead = false;
-        break;
-      }
-      case 0x0b: {
-        // end
-        frames.pop();
-        if (f.kind === "func") {
-          lastDead = f.dead;
-          if (!f.dead) returnStmt();
-          if (r.pos !== r.b.length) throw new Error("wasm2c: code after the function's end");
-          break;
-        }
-        if (!f.dead) assignResults(f);
-        stack.length = f.height;
-        if (f.kind === "if" && !f.hasElse) {
-          lines.push(`E${f.id}e:;`);
-          labelUses.set(`E${f.id}e`, (labelUses.get(`E${f.id}e`) ?? 0) + 1);
-        }
-        if (f.kind !== "loop") lines.push(`E${f.id}x:;`);
-        for (let k = 0; k < f.results.length; k++) stack.push(atom(f.resultVars[k]!, f.results[k]!, whole ? f.resultNN[k] : undefined));
-        break;
-      }
-      case 0x0c: {
-        branch(r.uleb());
-        f.dead = true;
-        stack.length = f.height;
-        break;
-      }
-      case 0x0d: {
-        // br_if
-        const depth = r.uleb();
-        const cond = pop();
-        const tf = frames[frames.length - 1 - depth]!;
-        const n = tf.kind === "loop" ? 0 : tf.results.length;
-        if (n > 0) {
-          for (let k = stack.length - n; k < stack.length; k++) stack[k] = materialize(stack[k]!);
-        }
-        const c = materialize(cond);
-        const save = lines.length;
-        branch(depth);
-        const body2 = lines.splice(save).map((l) => l.trim());
-        emit(`if (${c.c}) { ${body2.join(" ")} }`);
-        break;
-      }
-      case 0x0e: {
-        // br_table
-        const n = r.uleb();
-        const labels: number[] = [];
-        for (let k = 0; k < n; k++) labels.push(r.uleb());
-        const dflt = r.uleb();
-        const idx = materialize(pop());
-        // Every target takes the same values (validation); materialize them
-        // once, so each arm can assign them to its own target.
-        const arity = (d: number): number => {
-          const tf = frames[frames.length - 1 - d];
-          if (tf === undefined) throw new Error("wasm2c: branch depth out of range");
-          return tf.kind === "loop" ? 0 : tf.results.length;
-        };
-        const nv = arity(dflt);
-        for (const d of labels) if (arity(d) !== nv) throw new Error("wasm2c: br_table targets of different arity");
-        for (let k = stack.length - nv; k < stack.length; k++) stack[k] = materialize(stack[k]!);
-        emit(`switch ((uint32_t)${idx.c}) {`);
-        labels.forEach((d, k) => {
-          const save = lines.length;
-          branch(d);
-          const b = lines.splice(save).map((l) => l.trim());
-          emit(`  case ${k}u: ${b.join(" ")}`);
-        });
-        {
-          const save = lines.length;
-          branch(dflt);
-          const b = lines.splice(save).map((l) => l.trim());
-          emit(`  default: ${b.join(" ")}`);
-        }
-        emit(`}`);
-        f.dead = true;
-        stack.length = f.height;
-        break;
-      }
-      case 0x0f:
-        returnStmt();
-        f.dead = true;
-        stack.length = f.height;
-        break;
-      case 0x10: {
-        const callee = r.uleb();
-        if (whole && callee >= W!.nImp) calls = true;
-        const cft = cx.ftOf(m.funcTypes[callee]!);
-        const args = cft.params.map(() => pop()).reverse();
-        flushIf((e) => e.glob || e.mem);
-        callResults(cft, `${cx.fnName.get(callee)!}(${args.map((a) => a.c).join(", ")})`);
-        break;
-      }
-      case 0x11: {
-        // call_indirect
-        calls = true;
-        const ti = r.uleb();
-        const tb = r.uleb();
-        const cft = cx.ftOf(ti);
-        const idx = pop();
-        const args = cft.params.map(() => pop()).reverse();
-        flushIf((e) => e.glob || e.mem);
-        const tab = W!.m.tables[tb];
-        if (tab === undefined) throw new Error("wasm2c: call_indirect names a missing table");
-        const c = W!.C.cid[ti]!;
-        const fp = temp("ref");
-        emit(`${fp} = (WObj *)w_tbl_get(w_tbl${tb}, w_tblt${tb}, ${Math.max(1, tab.min)}u, ${idx.c}, ${c}u, ${W!.depth[c]}u);`);
-        callResults(cft, `((${W!.fnPtrType(cft)})(void *)${fp})(${args.map((a) => a.c).join(", ")})`);
-        break;
-      }
-      case 0x14: {
-        // call_ref
-        calls = true;
-        const ti = r.uleb();
-        const cft = cx.ftOf(ti);
-        const fpe = pop();
-        const args = cft.params.map(() => pop()).reverse();
-        flushIf((e) => e.glob || e.mem);
-        callResults(cft, `((${W!.fnPtrType(cft)})(void *)${nnc(fpe)})(${args.map((a) => a.c).join(", ")})`);
-        break;
-      }
-      case 0x1a: {
-        // drop
-        pop();
-        break;
-      }
-      case 0x1b:
-      case 0x1c: {
-        // select / select t*
-        if (op === 0x1c) {
-          const n = r.uleb();
-          for (let k = 0; k < n; k++) readValType(r);
-        }
-        const c = pop();
-        const b = pop();
-        const a = pop();
-        const e = merge(`(${c.c} ? ${a.c} : ${b.c})`, a.t, a, b, c);
-        if (a.nn && b.nn) e.nn = true;
-        pushPure(e);
-        break;
-      }
-      case 0x20: {
-        const k = r.uleb();
-        const e: SE = { c: lname(k), t: localTypes[k]!, locals: new Set([k]), glob: false, mem: false };
-        if (whole && localNN[k]) e.nn = true;
-        stack.push(e);
-        break;
-      }
-      case 0x21:
-      case 0x22: {
-        const k = r.uleb();
-        const v = pop();
-        flushIf((e) => e.locals.has(k));
-        emit(`${lname(k)} = ${v.c};`);
-        if (op === 0x22) {
-          const e: SE = { c: lname(k), t: localTypes[k]!, locals: new Set([k]), glob: false, mem: false };
-          if (whole && (localNN[k] || v.nn)) e.nn = true;
-          stack.push(e);
-        }
-        break;
-      }
-      case 0x23: {
-        const g = r.uleb();
-        const e: SE = { c: `${P}g${g}`, t: m.globals[g]!.t, locals: NO_LOCALS, glob: true, mem: false };
-        if (whole && m.globals[g]!.nn) e.nn = true;
-        stack.push(e);
-        break;
-      }
-      case 0x24: {
-        const g = r.uleb();
-        const v = pop();
-        flushIf((e) => e.glob);
-        emit(`${P}g${g} = ${v.c};`);
-        break;
-      }
-      case 0x25: {
-        // table.get
-        const tb = r.uleb();
-        const tab = W!.m.tables[tb]!;
-        const i = pop();
-        pushEffect(`(WObj *)w_tbl_at(w_tbl${tb}, ${Math.max(1, tab.min)}u, ${i.c})`, "ref");
-        break;
-      }
-      // ── linear memory (whole-program)
-      case 0x28:
-        load("i32", "w_ld_i32");
-        break;
-      case 0x29:
-        load("i64", "w_ld_i64");
-        break;
-      case 0x2a:
-        load("f32", "w_ld_f32");
-        break;
-      case 0x2b:
-        load("f64", "w_ld_f64");
-        break;
-      case 0x2c:
-        load("i32", "w_ld_u8", (x) => `(int32_t)(int8_t)${x}`);
-        break;
-      case 0x2d:
-        load("i32", "w_ld_u8", (x) => `(int32_t)${x}`);
-        break;
-      case 0x2e:
-        load("i32", "w_ld_u16", (x) => `(int32_t)(int16_t)${x}`);
-        break;
-      case 0x2f:
-        load("i32", "w_ld_u16", (x) => `(int32_t)${x}`);
-        break;
-      case 0x30:
-        load("i64", "w_ld_u8", (x) => `(int64_t)(int8_t)${x}`);
-        break;
-      case 0x31:
-        load("i64", "w_ld_u8", (x) => `(int64_t)${x}`);
-        break;
-      case 0x32:
-        load("i64", "w_ld_u16", (x) => `(int64_t)(int16_t)${x}`);
-        break;
-      case 0x33:
-        load("i64", "w_ld_u16", (x) => `(int64_t)${x}`);
-        break;
-      case 0x34:
-        load("i64", "w_ld_i32", (x) => `(int64_t)${x}`);
-        break;
-      case 0x35:
-        load("i64", "w_ld_i32", (x) => `(int64_t)(uint32_t)${x}`);
-        break;
-      case 0x36:
-        store("w_st_i32");
-        break;
-      case 0x37:
-        store("w_st_i64");
-        break;
-      case 0x38:
-        store("w_st_f32");
-        break;
-      case 0x39:
-        store("w_st_f64");
-        break;
-      case 0x3a:
-        store("w_st_i8");
-        break;
-      case 0x3b:
-        store("w_st_i16");
-        break;
-      case 0x3c:
-        store("w_st_i8");
-        break;
-      case 0x3d:
-        store("w_st_i16");
-        break;
-      case 0x3e:
-        store("w_st_i32");
-        break;
-      case 0x3f: {
-        const mi = r.uleb();
-        pushEffect(`(int32_t)w_mem${mi}_pages`, "i32");
-        break;
-      }
-      case 0x40: {
-        const mi = r.uleb();
-        const d = pop();
-        flushIf((e) => e.glob || e.mem);
-        const mx = W!.m.mems[mi]!.max ?? 65536;
-        pushEffect(`w_mem_grow(&w_mem${mi}, &w_mem${mi}_pages, ${d.c}, ${mx}u)`, "i32");
-        emit(`w_mem${mi}_len = (uint64_t)w_mem${mi}_pages << 16;`);
-        break;
-      }
-      case 0x41:
-        stack.push(atom(cI32(r.sleb()), "i32"));
-        break;
-      case 0x42:
-        stack.push(atom(cI64(r.slebBig()), "i64"));
-        break;
-      case 0x43:
-        stack.push(atom(`W_F32C(0x${r.u32le().toString(16)}u)`, "f32"));
-        break;
-      case 0x44:
-        stack.push(atom(`W_F64C(0x${r.u64le().toString(16)}ull)`, "f64"));
-        break;
-      case 0x45: {
-        const a = pop();
-        pushPure(merge(`(${a.c} == 0)`, "i32", a));
-        break;
-      }
-      case 0x46:
-        i32bin((a, b) => `(${a} == ${b})`);
-        break;
-      case 0x47:
-        i32bin((a, b) => `(${a} != ${b})`);
-        break;
-      case 0x48:
-        i32bin((a, b) => `(${a} < ${b})`);
-        break;
-      case 0x49:
-        i32bin((a, b) => `(${U(a)} < ${U(b)})`);
-        break;
-      case 0x4a:
-        i32bin((a, b) => `(${a} > ${b})`);
-        break;
-      case 0x4b:
-        i32bin((a, b) => `(${U(a)} > ${U(b)})`);
-        break;
-      case 0x4c:
-        i32bin((a, b) => `(${a} <= ${b})`);
-        break;
-      case 0x4d:
-        i32bin((a, b) => `(${U(a)} <= ${U(b)})`);
-        break;
-      case 0x4e:
-        i32bin((a, b) => `(${a} >= ${b})`);
-        break;
-      case 0x4f:
-        i32bin((a, b) => `(${U(a)} >= ${U(b)})`);
-        break;
-      // ── i64 comparisons
-      case 0x50:
-        un("i32", (a) => `(${a} == 0)`);
-        break;
-      case 0x51:
-        bin("i32", (a, b) => `(${a} == ${b})`);
-        break;
-      case 0x52:
-        bin("i32", (a, b) => `(${a} != ${b})`);
-        break;
-      case 0x53:
-        bin("i32", (a, b) => `(${a} < ${b})`);
-        break;
-      case 0x54:
-        bin("i32", (a, b) => `(${U64(a)} < ${U64(b)})`);
-        break;
-      case 0x55:
-        bin("i32", (a, b) => `(${a} > ${b})`);
-        break;
-      case 0x56:
-        bin("i32", (a, b) => `(${U64(a)} > ${U64(b)})`);
-        break;
-      case 0x57:
-        bin("i32", (a, b) => `(${a} <= ${b})`);
-        break;
-      case 0x58:
-        bin("i32", (a, b) => `(${U64(a)} <= ${U64(b)})`);
-        break;
-      case 0x59:
-        bin("i32", (a, b) => `(${a} >= ${b})`);
-        break;
-      case 0x5a:
-        bin("i32", (a, b) => `(${U64(a)} >= ${U64(b)})`);
-        break;
-      // ── f32 / f64 comparisons (C's NaN rules are wasm's: every ordered
-      // comparison with a NaN is false, != is true)
-      case 0x5b:
-      case 0x61:
-        bin("i32", (a, b) => `(${a} == ${b})`);
-        break;
-      case 0x5c:
-      case 0x62:
-        bin("i32", (a, b) => `(${a} != ${b})`);
-        break;
-      case 0x5d:
-      case 0x63:
-        bin("i32", (a, b) => `(${a} < ${b})`);
-        break;
-      case 0x5e:
-      case 0x64:
-        bin("i32", (a, b) => `(${a} > ${b})`);
-        break;
-      case 0x5f:
-      case 0x65:
-        bin("i32", (a, b) => `(${a} <= ${b})`);
-        break;
-      case 0x60:
-      case 0x66:
-        bin("i32", (a, b) => `(${a} >= ${b})`);
-        break;
-      // ── i32 arithmetic
-      case 0x67:
-        un("i32", (a) => `w_clz32(${a})`);
-        break;
-      case 0x68:
-        un("i32", (a) => `w_ctz32(${a})`);
-        break;
-      case 0x69:
-        un("i32", (a) => `w_popcnt32(${a})`);
-        break;
-      case 0x6a:
-        i32bin((a, b) => S(`${U(a)} + ${U(b)}`));
-        break;
-      case 0x6b:
-        i32bin((a, b) => S(`${U(a)} - ${U(b)}`));
-        break;
-      case 0x6c:
-        i32bin((a, b) => S(`${U(a)} * ${U(b)}`));
-        break;
-      case 0x6d:
-        if (whole) effBin("i32", (a, b) => `w_div_s(${a}, ${b})`);
-        else i32bin((a, b) => `${P}div_s(${a}, ${b})`);
-        break;
-      case 0x6e:
-        if (whole) effBin("i32", (a, b) => `w_div_u(${a}, ${b})`);
-        else i32bin((a, b) => `${P}div_u(${a}, ${b})`);
-        break;
-      case 0x6f:
-        if (whole) effBin("i32", (a, b) => `w_rem_s(${a}, ${b})`);
-        else i32bin((a, b) => `${P}rem_s(${a}, ${b})`);
-        break;
-      case 0x70:
-        if (whole) effBin("i32", (a, b) => `w_rem_u(${a}, ${b})`);
-        else i32bin((a, b) => `${P}rem_u(${a}, ${b})`);
-        break;
-      case 0x71:
-        i32bin((a, b) => `(${a} & ${b})`);
-        break;
-      case 0x72:
-        i32bin((a, b) => `(${a} | ${b})`);
-        break;
-      case 0x73:
-        i32bin((a, b) => `(${a} ^ ${b})`);
-        break;
-      case 0x74:
-        i32bin((a, b) => S(`${U(a)} << (${b} & 31)`));
-        break;
-      case 0x75:
-        i32bin((a, b) => `${P}shr_s(${a}, ${b})`);
-        break;
-      case 0x76:
-        i32bin((a, b) => S(`${U(a)} >> (${b} & 31)`));
-        break;
-      case 0x77:
-        i32bin((a, b) => `w_rotl32(${a}, ${b})`);
-        break;
-      case 0x78:
-        i32bin((a, b) => `w_rotr32(${a}, ${b})`);
-        break;
-      // ── i64 arithmetic
-      case 0x79:
-        un("i64", (a) => `w_clz64(${a})`);
-        break;
-      case 0x7a:
-        un("i64", (a) => `w_ctz64(${a})`);
-        break;
-      case 0x7b:
-        un("i64", (a) => `w_popcnt64(${a})`);
-        break;
-      case 0x7c:
-        bin("i64", (a, b) => S64(`${U64(a)} + ${U64(b)}`));
-        break;
-      case 0x7d:
-        bin("i64", (a, b) => S64(`${U64(a)} - ${U64(b)}`));
-        break;
-      case 0x7e:
-        bin("i64", (a, b) => S64(`${U64(a)} * ${U64(b)}`));
-        break;
-      case 0x7f:
-        effBin("i64", (a, b) => `w_div_s64(${a}, ${b})`);
-        break;
-      case 0x80:
-        effBin("i64", (a, b) => `w_div_u64(${a}, ${b})`);
-        break;
-      case 0x81:
-        effBin("i64", (a, b) => `w_rem_s64(${a}, ${b})`);
-        break;
-      case 0x82:
-        effBin("i64", (a, b) => `w_rem_u64(${a}, ${b})`);
-        break;
-      case 0x83:
-        bin("i64", (a, b) => `(${a} & ${b})`);
-        break;
-      case 0x84:
-        bin("i64", (a, b) => `(${a} | ${b})`);
-        break;
-      case 0x85:
-        bin("i64", (a, b) => `(${a} ^ ${b})`);
-        break;
-      case 0x86:
-        bin("i64", (a, b) => S64(`${U64(a)} << (${b} & 63)`));
-        break;
-      case 0x87:
-        bin("i64", (a, b) => `w_shr_s64(${a}, ${b})`);
-        break;
-      case 0x88:
-        bin("i64", (a, b) => S64(`${U64(a)} >> (${b} & 63)`));
-        break;
-      case 0x89:
-        bin("i64", (a, b) => `w_rotl64(${a}, ${b})`);
-        break;
-      case 0x8a:
-        bin("i64", (a, b) => `w_rotr64(${a}, ${b})`);
-        break;
-      // ── f32 arithmetic
-      case 0x8b:
-        un("f32", (a) => `w_fabsf(${a})`);
-        break;
-      case 0x8c:
-        un("f32", (a) => `w_fnegf(${a})`);
-        break;
-      case 0x8d:
-        un("f32", (a) => `ceilf(${a})`);
-        break;
-      case 0x8e:
-        un("f32", (a) => `floorf(${a})`);
-        break;
-      case 0x8f:
-        un("f32", (a) => `truncf(${a})`);
-        break;
-      case 0x90:
-        un("f32", (a) => `nearbyintf(${a})`);
-        break;
-      case 0x91:
-        un("f32", (a) => `sqrtf(${a})`);
-        break;
-      case 0x92:
-        bin("f32", (a, b) => `(${a} + ${b})`);
-        break;
-      case 0x93:
-        bin("f32", (a, b) => `(${a} - ${b})`);
-        break;
-      case 0x94:
-        bin("f32", (a, b) => `(${a} * ${b})`);
-        break;
-      case 0x95:
-        bin("f32", (a, b) => `(${a} / ${b})`);
-        break;
-      case 0x96:
-        bin("f32", (a, b) => `w_fminf(${a}, ${b})`);
-        break;
-      case 0x97:
-        bin("f32", (a, b) => `w_fmaxf(${a}, ${b})`);
-        break;
-      case 0x98:
-        bin("f32", (a, b) => `w_copysignf(${a}, ${b})`);
-        break;
-      // ── f64 arithmetic
-      case 0x99:
-        un("f64", (a) => `w_fabs(${a})`);
-        break;
-      case 0x9a:
-        un("f64", (a) => `w_fneg(${a})`);
-        break;
-      case 0x9b:
-        un("f64", (a) => `ceil(${a})`);
-        break;
-      case 0x9c:
-        un("f64", (a) => `floor(${a})`);
-        break;
-      case 0x9d:
-        un("f64", (a) => `trunc(${a})`);
-        break;
-      case 0x9e:
-        un("f64", (a) => `nearbyint(${a})`);
-        break;
-      case 0x9f:
-        un("f64", (a) => `sqrt(${a})`);
-        break;
-      case 0xa0:
-        bin("f64", (a, b) => `(${a} + ${b})`);
-        break;
-      case 0xa1:
-        bin("f64", (a, b) => `(${a} - ${b})`);
-        break;
-      case 0xa2:
-        bin("f64", (a, b) => `(${a} * ${b})`);
-        break;
-      case 0xa3:
-        bin("f64", (a, b) => `(${a} / ${b})`);
-        break;
-      case 0xa4:
-        bin("f64", (a, b) => `w_fmin(${a}, ${b})`);
-        break;
-      case 0xa5:
-        bin("f64", (a, b) => `w_fmax(${a}, ${b})`);
-        break;
-      case 0xa6:
-        bin("f64", (a, b) => `w_copysign(${a}, ${b})`);
-        break;
-      // ── conversions
-      case 0xa7:
-        un("i32", (a) => `(int32_t)(uint32_t)(uint64_t)(${a})`);
-        break;
-      case 0xa8:
-        effUn("i32", (a) => `w_trunc_i32_f32(${a})`);
-        break;
-      case 0xa9:
-        effUn("i32", (a) => `w_trunc_u32_f32(${a})`);
-        break;
-      case 0xaa:
-        effUn("i32", (a) => `w_trunc_i32_f64(${a})`);
-        break;
-      case 0xab:
-        effUn("i32", (a) => `w_trunc_u32_f64(${a})`);
-        break;
-      case 0xac:
-        un("i64", (a) => `(int64_t)(${a})`);
-        break;
-      case 0xad:
-        un("i64", (a) => `(int64_t)(uint32_t)(${a})`);
-        break;
-      case 0xae:
-        effUn("i64", (a) => `w_trunc_i64_f32(${a})`);
-        break;
-      case 0xaf:
-        effUn("i64", (a) => `w_trunc_u64_f32(${a})`);
-        break;
-      case 0xb0:
-        effUn("i64", (a) => `w_trunc_i64_f64(${a})`);
-        break;
-      case 0xb1:
-        effUn("i64", (a) => `w_trunc_u64_f64(${a})`);
-        break;
-      case 0xb2:
-        un("f32", (a) => `(float)(${a})`);
-        break;
-      case 0xb3:
-        un("f32", (a) => `(float)(uint32_t)(${a})`);
-        break;
-      case 0xb4:
-        un("f32", (a) => `(float)(${a})`);
-        break;
-      case 0xb5:
-        un("f32", (a) => `(float)(uint64_t)(${a})`);
-        break;
-      case 0xb6:
-        un("f32", (a) => `(float)(${a})`);
-        break;
-      case 0xb7:
-        un("f64", (a) => `(double)(${a})`);
-        break;
-      case 0xb8:
-        un("f64", (a) => `(double)(uint32_t)(${a})`);
-        break;
-      case 0xb9:
-        un("f64", (a) => `(double)(${a})`);
-        break;
-      case 0xba:
-        un("f64", (a) => `(double)(uint64_t)(${a})`);
-        break;
-      case 0xbb:
-        un("f64", (a) => `(double)(${a})`);
-        break;
-      case 0xbc:
-        un("i32", (a) => `w_bits_f32(${a})`);
-        break;
-      case 0xbd:
-        un("i64", (a) => `w_bits_f64(${a})`);
-        break;
-      case 0xbe:
-        un("f32", (a) => `w_f32_of(${a})`);
-        break;
-      case 0xbf:
-        un("f64", (a) => `w_f64_of(${a})`);
-        break;
-      case 0xc0:
-        un("i32", (a) => `(int32_t)(int8_t)(${a})`);
-        break;
-      case 0xc1:
-        un("i32", (a) => `(int32_t)(int16_t)(${a})`);
-        break;
-      case 0xc2:
-        un("i64", (a) => `(int64_t)(int8_t)(${a})`);
-        break;
-      case 0xc3:
-        un("i64", (a) => `(int64_t)(int16_t)(${a})`);
-        break;
-      case 0xc4:
-        un("i64", (a) => `(int64_t)(int32_t)(${a})`);
-        break;
-      // ── references
-      case 0xd0: {
-        if (!whole) {
-          r.sleb();
-          stack.push(atom("((RxObj *)0)", "ref"));
-        } else {
-          readHeapType(r);
-          stack.push(atom("((WObj *)0)", "ref"));
-        }
-        break;
-      }
-      case 0xd1: {
-        const a = pop();
-        pushPure(merge(`(${a.c} == 0)`, "i32", a));
-        break;
-      }
-      case 0xd2: {
-        const fidx = r.uleb();
-        stack.push(atom(`((WObj *)(void *)&${cx.fnName.get(fidx)!})`, "ref", true));
-        break;
-      }
-      case 0xd3: {
-        bin("i32", (a, b) => `(${a} == ${b})`);
-        break;
-      }
-      case 0xd4: {
-        // ref.as_non_null
-        const a = pop();
-        if (a.nn) stack.push(a);
-        else pushEffect(`w_nn(${a.c})`, "ref", true);
-        break;
-      }
-      case 0xd5:
-      case 0xd6: {
-        // br_on_null / br_on_non_null
-        const depth = r.uleb();
-        const a = materialize(pop());
-        const tf = frames[frames.length - 1 - depth]!;
-        const n = tf.kind === "loop" ? 0 : tf.results.length;
-        // the branch carries the values under the reference (and, for
-        // br_on_non_null, the reference itself)
-        if (op === 0xd5) {
-          for (let k = stack.length - n; k < stack.length; k++) stack[k] = materialize(stack[k]!);
-          const save = lines.length;
-          branch(depth);
-          const b = lines.splice(save).map((l) => l.trim());
-          emit(`if (${a.c} == 0) { ${b.join(" ")} }`);
-          stack.push({ ...a, nn: true });
-        } else {
-          for (let k = stack.length - (n - 1); k < stack.length; k++) stack[k] = materialize(stack[k]!);
-          stack.push({ ...a, nn: true });
-          const save = lines.length;
-          branch(depth);
-          const b = lines.splice(save).map((l) => l.trim());
-          emit(`if (${a.c} != 0) { ${b.join(" ")} }`);
-          stack.pop();
-        }
-        break;
-      }
-      case 0xfb: {
-        const sub = r.uleb();
-        if (!whole && !REGEX_GC_OPS.has(sub)) throw new Error(`wasm2c: GC instruction 0xfb ${sub} is outside the subset (function ${fi})`);
-        if (!whole) {
-          translateRegexGc(sub);
-          break;
-        }
-        translateWholeGc(sub);
-        break;
-      }
-      case 0xfc: {
-        const sub = r.uleb();
-        if (sub <= 7) {
-          const fns = ["w_sat_i32_f32", "w_sat_u32_f32", "w_sat_i32_f64", "w_sat_u32_f64", "w_sat_i64_f32", "w_sat_u64_f32", "w_sat_i64_f64", "w_sat_u64_f64"];
-          un(sub < 4 ? "i32" : "i64", (a) => `${fns[sub]}(${a})`);
-          break;
-        }
-        switch (sub) {
-          case 8: {
-            // memory.init seg mem (d, s, n)
-            const seg = r.uleb();
-            const mi = r.uleb();
-            const n = pop();
-            const s = pop();
-            const d = pop();
-            flushIf((e) => e.mem);
-            emit(`w_mem_init(w_mem${mi}, w_mem${mi}_pages, ${d.c}, w_data${seg}, w_dlen${seg}, ${s.c}, ${n.c});`);
-            break;
-          }
-          case 9: {
-            const seg = r.uleb();
-            emit(`w_dlen${seg} = 0;`);
-            break;
-          }
-          case 10: {
-            // memory.copy dst src (d, s, n)
-            const md = r.uleb();
-            const ms = r.uleb();
-            const n = pop();
-            const s = pop();
-            const d = pop();
-            flushIf((e) => e.mem);
-            emit(`w_mem_copy(w_mem${md}, w_mem${md}_pages, ${d.c}, w_mem${ms}, w_mem${ms}_pages, ${s.c}, ${n.c});`);
-            break;
-          }
-          case 11: {
-            // memory.fill mem (d, v, n)
-            const mi = r.uleb();
-            const n = pop();
-            const v = pop();
-            const d = pop();
-            flushIf((e) => e.mem);
-            emit(`w_mem_fill(w_mem${mi}, w_mem${mi}_pages, ${d.c}, ${v.c}, ${n.c});`);
-            break;
-          }
-          default:
-            outside(`instruction 0xfc ${sub}`);
-        }
-        break;
-      }
-      default:
-        throw new Error(`wasm2c: instruction 0x${op.toString(16)} is outside the subset (${where})`);
-    }
+    if (!tx.whole && !REGEX_OPS.has(op)) throw new Error(`wasm2c: instruction 0x${op.toString(16)} is outside the subset (function ${fi})`);
+    if (translateControl(tx, op, f) || translateVariablesMemory(tx, op) || translateNumeric(tx, op) || translateReference(tx, op)) continue;
+    throw new Error(`wasm2c: instruction 0x${op.toString(16)} is outside the subset (${tx.where})`);
   }
-  if (frames.length !== 0) throw new Error(`wasm2c: unbalanced control in function ${fi}`);
+  if (tx.frames.length !== 0) throw new Error(`wasm2c: unbalanced control in function ${fi}`);
   // Drop the labels nothing jumps to.
-  const kept = lines.filter((l) => {
+  const kept = tx.lines.filter((l) => {
     const mm = /^([LE]\d+[ex]?):;$/.exec(l);
-    return mm === null || (labelUses.get(mm[1]!) ?? 0) > 0;
+    return mm === null || (tx.labelUses.get(mm[1]!) ?? 0) > 0;
   });
   // A value function whose end is unreachable still needs a C ending (the
   // trap never returns).
-  if (ft.results.length > 0 && lastDead) kept.push(whole ? `  w_trap(W_TRAP_UNREACHABLE);` : `  ${P}trap();`);
+  if (tx.ft.results.length > 0 && tx.lastDead) kept.push(tx.whole ? `  w_trap(W_TRAP_UNREACHABLE);` : `  ${tx.P}trap();`);
   // The stack-depth limit (whole-program, SEMANTICS.md S117 (b)): a
   // function that calls a translated function counts its frame on entry
   // and leaves the count at every return, so the limit is a number of wasm
   // frames, the same on every machine and C compiler (and no sibling call
   // turns an unbounded recursion into a loop). A leaf adds at most one
   // frame and is not counted.
-  const counted = whole && fi >= 0 && calls;
+  const counted = tx.whole && fi >= 0 && tx.calls;
   const lines2 = kept.map((l) => l.replace(DEPTH_LEAVE, counted ? "w_depth--; " : ""));
   if (counted) lines2.unshift(`  if (W_UNLIKELY(++w_depth > W_DEPTH_MAX)) w_trap(W_TRAP_STACK);`);
-  return `${sigText} {\n${decls.join("\n")}${decls.length > 0 ? "\n" : ""}${lines2.join("\n")}\n}`;
+  return `${sigText} {\n${tx.decls.join("\n")}${tx.decls.length > 0 ? "\n" : ""}${lines2.join("\n")}\n}`;
+}
 
-  /** The regex profile's GC instructions (its object model, RxObj). */
-  function translateRegexGc(sub: number): void {
-    switch (sub) {
-      case 0x00: {
-        // struct.new
-        const ti = r.uleb();
-        const st = m.types[ti];
-        if (st === undefined || st.kind !== "struct") throw new Error("wasm2c: struct.new of a non-struct type");
-        const vals = st.fields.map(() => pop()).reverse();
-        const n = temp("ref");
-        emit(`${n} = ${P}new_struct(${ti}, ${st.fields.length});`);
-        vals.forEach((v, k) => emit(st.fields[k] === "ref" ? `${P}sf(${n})[${k}].r = ${v.c};` : `${P}sf(${n})[${k}].i = ${v.c};`));
-        stack.push(atom(n, "ref"));
-        break;
+/** Control instructions: unreachable, nop, block/loop/if/else/end, the
+ * branches, return, the calls, drop and select. Answers whether `op` is
+ * one of them. */
+function translateControl(tx: BodyTx, op: number, f: Frame): boolean {
+  switch (op) {
+    case 0x00: // unreachable
+      tx.emit(tx.whole ? `w_trap(W_TRAP_UNREACHABLE);` : `${tx.P}trap();`);
+      f.dead = true;
+      tx.stack.length = f.height;
+      break;
+    case 0x01:
+      break;
+    case 0x02: // block
+    case 0x03: // loop
+    case 0x04: {
+      // if
+      const bs = tx.blockSig(tx.r);
+      if (bs.params.length > 0) throw new Error("wasm2c: block parameters are outside the subset");
+      let cond: SE | null = null;
+      if (op === 0x04) cond = tx.pop();
+      tx.spillAll();
+      const id = tx.frameN++;
+      const fr: Frame = {
+        kind: op === 0x02 ? "block" : op === 0x03 ? "loop" : "if",
+        id,
+        height: tx.stack.length,
+        results: bs.results,
+        resultNN: bs.resultNN,
+        resultVars: bs.results.map((t) => tx.temp(t)),
+        hasElse: false,
+        dead: false,
+      };
+      tx.frames.push(fr);
+      if (op === 0x03) {
+        tx.lines.push(`L${id}:;`);
+      } else if (op === 0x04) {
+        tx.emit(`if (!(${cond!.c})) ${tx.goto(`E${id}e`)}`);
       }
-      case 0x02: {
-        // struct.get
-        const ti = r.uleb();
-        const fidx = r.uleb();
-        const st = m.types[ti];
-        if (st === undefined || st.kind !== "struct") throw new Error("wasm2c: struct.get of a non-struct type");
-        const a = pop();
-        const fk = st.fields[fidx]!;
-        if (fk === "i8" || fk === "i16") throw new Error("wasm2c: packed struct fields are outside the subset");
-        stack.push({ ...merge(`${P}sf(${P}nn(${a.c}))[${fidx}].${fk === "ref" ? "r" : "i"}`, fk === "ref" ? "ref" : "i32", a), mem: true });
-        break;
-      }
-      case 0x07: {
-        // array.new_default
-        const ti = r.uleb();
-        const len = pop();
-        pushEffect(`${P}new_array(${ti}, ${cx.elemSize(arrElem(ti))}, ${len.c})`, "ref");
-        break;
-      }
-      case 0x08: {
-        // array.new_fixed
-        const ti = r.uleb();
-        const n = r.uleb();
-        const e = arrElem(ti);
-        const vals: SE[] = [];
-        for (let k = 0; k < n; k++) vals.push(pop());
-        vals.reverse();
-        const t = temp("ref");
-        emit(`${t} = ${P}new_array(${ti}, ${cx.elemSize(e)}, ${n});`);
-        vals.forEach((v, k) => emit(`${P}set_${e}(${t}, ${k}, ${v.c});`));
-        stack.push(atom(t, "ref"));
-        break;
-      }
-      case 0x09: {
-        // array.new_data
-        const ti = r.uleb();
-        const di = r.uleb();
-        const len = pop();
-        const off = pop();
-        const seg = m.datas[di];
-        if (seg === undefined) throw new Error("wasm2c: array.new_data names a missing segment");
-        pushEffect(`${P}new_data(${ti}, ${cx.elemSize(arrElem(ti))}, ${P}data${di}, ${seg.bytes.length}, ${off.c}, ${len.c})`, "ref");
-        break;
-      }
-      case 0x0b:
-      case 0x0c:
-      case 0x0d: {
-        // array.get / get_s / get_u
-        const ti = r.uleb();
-        const e = arrElem(ti);
-        const idx = pop();
-        const a = pop();
-        let fn: string;
-        if (e === "i8") fn = sub === 0x0c ? "get_s8" : "get_u8";
-        else if (e === "i16") fn = sub === 0x0c ? "get_s16" : "get_u16";
-        else fn = `get_${e}`;
-        if ((e === "i32" || e === "ref") && sub !== 0x0b) throw new Error("wasm2c: get_s/get_u on an unpacked array");
-        stack.push({ ...merge(`${P}${fn}(${a.c}, ${idx.c})`, e === "ref" ? "ref" : "i32", a, idx), mem: true });
-        break;
-      }
-      case 0x0e: {
-        // array.set
-        const ti = r.uleb();
-        const e = arrElem(ti);
-        const v = pop();
-        const idx = pop();
-        const a = pop();
-        flushIf((x) => x.mem);
-        emit(`${P}set_${e}(${a.c}, ${idx.c}, ${v.c});`);
-        break;
-      }
-      case 0x0f: {
-        // array.len
-        const a = pop();
-        stack.push(merge(`${P}len(${a.c})`, "i32", a));
-        break;
-      }
-      case 0x11: {
-        // array.copy
-        const dt = r.uleb();
-        const st = r.uleb();
-        const n = pop();
-        const si = pop();
-        const s = pop();
-        const di = pop();
-        const d = pop();
-        const de = arrElem(dt);
-        if (de !== arrElem(st)) throw new Error("wasm2c: array.copy between element types");
-        flushIf((x) => x.mem);
-        emit(`${P}copy(${d.c}, ${di.c}, ${s.c}, ${si.c}, ${n.c}, ${cx.elemSize(de)});`);
-        break;
-      }
-      default:
-        throw new Error(`wasm2c: GC instruction 0xfb ${sub} is outside the subset (function ${fi})`);
+      break;
     }
+    case 0x05: {
+      // else
+      if (f.kind !== "if") throw new Error("wasm2c: else outside an if");
+      if (!f.dead) {
+        tx.assignResults(f);
+        tx.emit(tx.goto(`E${f.id}x`));
+      }
+      tx.stack.length = f.height;
+      tx.lines.push(`E${f.id}e:;`);
+      tx.labelUses.set(`E${f.id}e`, (tx.labelUses.get(`E${f.id}e`) ?? 0) + 1);
+      f.hasElse = true;
+      f.dead = false;
+      break;
+    }
+    case 0x0b: {
+      // end
+      tx.frames.pop();
+      if (f.kind === "func") {
+        tx.lastDead = f.dead;
+        if (!f.dead) tx.returnStmt();
+        if (tx.r.pos !== tx.r.b.length) throw new Error("wasm2c: code after the function's end");
+        break;
+      }
+      if (!f.dead) tx.assignResults(f);
+      tx.stack.length = f.height;
+      if (f.kind === "if" && !f.hasElse) {
+        tx.lines.push(`E${f.id}e:;`);
+        tx.labelUses.set(`E${f.id}e`, (tx.labelUses.get(`E${f.id}e`) ?? 0) + 1);
+      }
+      if (f.kind !== "loop") tx.lines.push(`E${f.id}x:;`);
+      for (let k = 0; k < f.results.length; k++) tx.stack.push(atom(f.resultVars[k]!, f.results[k]!, tx.whole ? f.resultNN[k] : undefined));
+      break;
+    }
+    case 0x0c: {
+      tx.branch(tx.r.uleb());
+      f.dead = true;
+      tx.stack.length = f.height;
+      break;
+    }
+    case 0x0d: {
+      // br_if
+      const depth = tx.r.uleb();
+      const cond = tx.pop();
+      const tf = tx.frames[tx.frames.length - 1 - depth]!;
+      const n = tf.kind === "loop" ? 0 : tf.results.length;
+      if (n > 0) {
+        for (let k = tx.stack.length - n; k < tx.stack.length; k++) tx.stack[k] = tx.materialize(tx.stack[k]!);
+      }
+      const c = tx.materialize(cond);
+      const save = tx.lines.length;
+      tx.branch(depth);
+      const body2 = tx.lines.splice(save).map((l) => l.trim());
+      tx.emit(`if (${c.c}) { ${body2.join(" ")} }`);
+      break;
+    }
+    case 0x0e: {
+      // br_table
+      const n = tx.r.uleb();
+      const labels: number[] = [];
+      for (let k = 0; k < n; k++) labels.push(tx.r.uleb());
+      const dflt = tx.r.uleb();
+      const idx = tx.materialize(tx.pop());
+      // Every target takes the same values (validation); materialize them
+      // once, so each arm can assign them to its own target.
+      const arity = (d: number): number => {
+        const tf = tx.frames[tx.frames.length - 1 - d];
+        if (tf === undefined) throw new Error("wasm2c: branch depth out of range");
+        return tf.kind === "loop" ? 0 : tf.results.length;
+      };
+      const nv = arity(dflt);
+      for (const d of labels) if (arity(d) !== nv) throw new Error("wasm2c: br_table targets of different arity");
+      for (let k = tx.stack.length - nv; k < tx.stack.length; k++) tx.stack[k] = tx.materialize(tx.stack[k]!);
+      tx.emit(`switch ((uint32_t)${idx.c}) {`);
+      labels.forEach((d, k) => {
+        const save = tx.lines.length;
+        tx.branch(d);
+        const b = tx.lines.splice(save).map((l) => l.trim());
+        tx.emit(`  case ${k}u: ${b.join(" ")}`);
+      });
+      {
+        const save = tx.lines.length;
+        tx.branch(dflt);
+        const b = tx.lines.splice(save).map((l) => l.trim());
+        tx.emit(`  default: ${b.join(" ")}`);
+      }
+      tx.emit(`}`);
+      f.dead = true;
+      tx.stack.length = f.height;
+      break;
+    }
+    case 0x0f:
+      tx.returnStmt();
+      f.dead = true;
+      tx.stack.length = f.height;
+      break;
+    case 0x10: {
+      const callee = tx.r.uleb();
+      if (tx.whole && callee >= tx.W!.nImp) tx.calls = true;
+      const cft = tx.cx.ftOf(tx.m.funcTypes[callee]!);
+      const args = cft.params.map(() => tx.pop()).reverse();
+      tx.flushIf((e) => e.glob || e.mem);
+      tx.callResults(cft, `${tx.cx.fnName.get(callee)!}(${args.map((a) => a.c).join(", ")})`);
+      break;
+    }
+    case 0x11: {
+      // call_indirect
+      tx.calls = true;
+      const ti = tx.r.uleb();
+      const tb = tx.r.uleb();
+      const cft = tx.cx.ftOf(ti);
+      const idx = tx.pop();
+      const args = cft.params.map(() => tx.pop()).reverse();
+      tx.flushIf((e) => e.glob || e.mem);
+      const tab = tx.W!.m.tables[tb];
+      if (tab === undefined) throw new Error("wasm2c: call_indirect names a missing table");
+      const c = tx.W!.C.cid[ti]!;
+      const fp = tx.temp("ref");
+      tx.emit(`${fp} = (WObj *)w_tbl_get(w_tbl${tb}, w_tblt${tb}, ${Math.max(1, tab.min)}u, ${idx.c}, ${c}u, ${tx.W!.depth[c]}u);`);
+      tx.callResults(cft, `((${tx.W!.fnPtrType(cft)})(void *)${fp})(${args.map((a) => a.c).join(", ")})`);
+      break;
+    }
+    case 0x14: {
+      // call_ref
+      tx.calls = true;
+      const ti = tx.r.uleb();
+      const cft = tx.cx.ftOf(ti);
+      const fpe = tx.pop();
+      const args = cft.params.map(() => tx.pop()).reverse();
+      tx.flushIf((e) => e.glob || e.mem);
+      tx.callResults(cft, `((${tx.W!.fnPtrType(cft)})(void *)${nnc(fpe)})(${args.map((a) => a.c).join(", ")})`);
+      break;
+    }
+    case 0x1a: {
+      // drop
+      tx.pop();
+      break;
+    }
+    case 0x1b:
+    case 0x1c: {
+      // select / select t*
+      if (op === 0x1c) {
+        const n = tx.r.uleb();
+        for (let k = 0; k < n; k++) readValType(tx.r);
+      }
+      const c = tx.pop();
+      const b = tx.pop();
+      const a = tx.pop();
+      const e = merge(`(${c.c} ? ${a.c} : ${b.c})`, a.t, a, b, c);
+      if (a.nn && b.nn) e.nn = true;
+      tx.pushPure(e);
+      break;
+    }
+    default:
+      return false;
   }
+  return true;
+}
 
-  /** The whole-program profile's GC instructions (the runner's object
-   * model: an 8-byte header — canonical type id, array length — then the
-   * fields at their natural alignment, or the elements). */
-  function translateWholeGc(sub: number): void {
-    const Wc = W!;
-    switch (sub) {
-      case 0x00:
-      case 0x01: {
-        // struct.new / struct.new_default
-        const ti = r.uleb();
-        const st = structType(ti);
-        const L = Wc.layouts.get(ti)!;
-        const vals = sub === 0x00 ? st.fields.map(() => pop()).reverse() : [];
-        const n = temp("ref");
-        emit(`${n} = w_new_struct(${Wc.C.cid[ti]}u, ${L.size}u);`);
-        vals.forEach((v, k) => emit(`W_FLD(${n}, ${STORAGE_CT[st.fields[k]!]}, ${L.offs[k]}) = ${st.fields[k] === "i8" || st.fields[k] === "i16" ? `(${STORAGE_CT[st.fields[k]!]})(${v.c})` : v.c};`));
-        stack.push(atom(n, "ref", true));
-        break;
-      }
-      case 0x02:
-      case 0x03:
-      case 0x04: {
-        // struct.get / get_s / get_u
-        const ti = r.uleb();
-        const fidx = r.uleb();
-        const st = structType(ti);
-        const L = Wc.layouts.get(ti)!;
-        const a = pop();
-        const fk = st.fields[fidx]!;
-        let x = `W_FLD(${nnc(a)}, ${STORAGE_CT[fk]}, ${L.offs[fidx]})`;
-        if (fk === "i8") x = sub === 0x03 ? `(int32_t)(int8_t)${x}` : `(int32_t)${x}`;
-        else if (fk === "i16") x = sub === 0x03 ? `(int32_t)(int16_t)${x}` : `(int32_t)${x}`;
-        pushEffect(x, fk === "i8" || fk === "i16" ? "i32" : fk, st.fieldNN[fidx]);
-        break;
-      }
-      case 0x05: {
-        // struct.set
-        const ti = r.uleb();
-        const fidx = r.uleb();
-        const st = structType(ti);
-        const L = Wc.layouts.get(ti)!;
-        const v = pop();
-        const a = pop();
-        flushIf((x) => x.mem);
-        const fk = st.fields[fidx]!;
-        emit(`W_FLD(${nnc(a)}, ${STORAGE_CT[fk]}, ${L.offs[fidx]}) = ${fk === "i8" || fk === "i16" ? `(${STORAGE_CT[fk]})(${v.c})` : v.c};`);
-        break;
-      }
-      case 0x06:
-      case 0x07: {
-        // array.new (fill value) / array.new_default
-        const ti = r.uleb();
-        const at = arrType(ti);
-        const len = pop();
-        const v = sub === 0x06 ? pop() : null;
-        const n = temp("ref");
-        emit(`${n} = w_new_array(${Wc.C.cid[ti]}u, ${STORAGE_SIZE[at.elem]}u, ${len.c});`);
-        if (v !== null) emit(`w_afill_${ACC[at.elem]}(${n}, 0, ${v.c}, ${len.c});`);
-        stack.push(atom(n, "ref", true));
-        break;
-      }
-      case 0x08: {
-        // array.new_fixed
-        const ti = r.uleb();
-        const cnt = r.uleb();
-        const at = arrType(ti);
-        const vals: SE[] = [];
-        for (let k = 0; k < cnt; k++) vals.push(pop());
-        vals.reverse();
-        const n = temp("ref");
-        emit(`${n} = w_new_array(${Wc.C.cid[ti]}u, ${STORAGE_SIZE[at.elem]}u, ${cnt});`);
-        vals.forEach((v, k) => emit(`W_EL(${n}, ${STORAGE_CT[at.elem]})[${k}] = ${at.elem === "i8" || at.elem === "i16" ? `(${STORAGE_CT[at.elem]})(${v.c})` : v.c};`));
-        stack.push(atom(n, "ref", true));
-        break;
-      }
-      case 0x09: {
-        // array.new_data
-        const ti = r.uleb();
-        const di = r.uleb();
-        const at = arrType(ti);
-        const len = pop();
-        const off = pop();
-        if (Wc.m.datas[di] === undefined) throw new Error("wasm2c: array.new_data names a missing segment");
-        pushEffect(`w_new_array_data(${Wc.C.cid[ti]}u, ${STORAGE_SIZE[at.elem]}u, w_data${di}, w_dlen${di}, ${off.c}, ${len.c})`, "ref", true);
-        break;
-      }
-      case 0x0b:
-      case 0x0c:
-      case 0x0d: {
-        // array.get / get_s / get_u
-        const ti = r.uleb();
-        const at = arrType(ti);
-        const e = at.elem;
-        const idx = pop();
-        const a = pop();
-        let acc: string;
-        if (e === "i8") acc = sub === 0x0c ? "i8s" : "i8u";
-        else if (e === "i16") acc = sub === 0x0c ? "i16s" : "i16u";
-        else acc = ACC[e];
-        pushEffect(`w_aget${a.nn ? "n" : ""}_${acc}(${a.c}, ${idx.c})`, e === "i8" || e === "i16" ? "i32" : e, at.elemNN);
-        break;
-      }
-      case 0x0e: {
-        // array.set
-        const ti = r.uleb();
-        const e = arrElem(ti);
-        const v = pop();
-        const idx = pop();
-        const a = pop();
-        flushIf((x) => x.mem);
-        emit(`w_aset${a.nn ? "n" : ""}_${ACC[e]}(${a.c}, ${idx.c}, ${v.c});`);
-        break;
-      }
-      case 0x0f: {
-        // array.len
-        const a = pop();
-        if (a.nn) pushPure(merge(`(int32_t)W_LEN(${a.c})`, "i32", a));
-        else pushEffect(`(int32_t)W_LEN(w_nn(${a.c}))`, "i32");
-        break;
-      }
-      case 0x10: {
-        // array.fill (a, off, v, n)
-        const ti = r.uleb();
-        const e = arrElem(ti);
-        const n = pop();
-        const v = pop();
-        const off = pop();
-        const a = pop();
-        flushIf((x) => x.mem);
-        emit(`w_afill_${ACC[e]}(${nnc(a)}, ${off.c}, ${v.c}, ${n.c});`);
-        break;
-      }
-      case 0x11: {
-        // array.copy
-        const dt = r.uleb();
-        const stt = r.uleb();
-        const n = pop();
-        const si = pop();
-        const s = pop();
-        const di = pop();
-        const d = pop();
-        const de = arrElem(dt);
-        if (STORAGE_SIZE[de] !== STORAGE_SIZE[arrElem(stt)]) throw new Error("wasm2c: array.copy between element types");
-        flushIf((x) => x.mem);
-        emit(`w_acopy(${d.c}, ${di.c}, ${s.c}, ${si.c}, ${n.c}, ${STORAGE_SIZE[de]}u);`);
-        break;
-      }
-      case 0x12: {
-        // array.init_data (a, d, s, n)
-        const ti = r.uleb();
-        const di = r.uleb();
-        const e = arrElem(ti);
-        const n = pop();
-        const s = pop();
-        const d = pop();
-        const a = pop();
-        flushIf((x) => x.mem);
-        emit(`w_ainit_data(${a.c}, ${d.c}, w_data${di}, w_dlen${di}, ${s.c}, ${n.c}, ${STORAGE_SIZE[e]}u);`);
-        break;
-      }
-      case 0x14:
-      case 0x15: {
-        // ref.test (ref ht) / ref.test (ref null ht)
-        const ht = readHeapType(r);
-        const a = materialize(pop());
-        const test = castTest(ht, a.c);
-        pushPure(merge(a.nn ? `(${test})` : `(${a.c} ? ${test} : ${sub === 0x15 ? 1 : 0})`, "i32", a));
-        break;
-      }
-      case 0x16:
-      case 0x17: {
-        // ref.cast (ref ht) / ref.cast (ref null ht)
-        const ht = readHeapType(r);
-        const a = materialize(pop());
-        const test = castTest(ht, a.c);
-        if (test !== "1" || sub === 0x16) {
-          const cond = a.nn ? `!(${test})` : `(${a.c} ? !(${test}) : ${sub === 0x16 ? 1 : 0})`;
-          if (cond !== "!(1)") emit(`if (W_UNLIKELY(${cond})) w_trap(W_TRAP_CAST);`);
-        }
-        stack.push({ ...a, nn: sub === 0x16 || a.nn === true });
-        break;
-      }
-      default:
-        outside(`GC instruction 0xfb ${sub}`);
+/** Locals, globals, table.get, linear memory (loads, stores, size, grow)
+ * and the 0xfc prefix (saturating truncations, bulk memory). Answers
+ * whether `op` is one of them. */
+function translateVariablesMemory(tx: BodyTx, op: number): boolean {
+  switch (op) {
+    case 0x20: {
+      const k = tx.r.uleb();
+      const e: SE = { c: tx.lname(k), t: tx.localTypes[k]!, locals: new Set([k]), glob: false, mem: false };
+      if (tx.whole && tx.localNN[k]) e.nn = true;
+      tx.stack.push(e);
+      break;
     }
+    case 0x21:
+    case 0x22: {
+      const k = tx.r.uleb();
+      const v = tx.pop();
+      tx.flushIf((e) => e.locals.has(k));
+      tx.emit(`${tx.lname(k)} = ${v.c};`);
+      if (op === 0x22) {
+        const e: SE = { c: tx.lname(k), t: tx.localTypes[k]!, locals: new Set([k]), glob: false, mem: false };
+        if (tx.whole && (tx.localNN[k] || v.nn)) e.nn = true;
+        tx.stack.push(e);
+      }
+      break;
+    }
+    case 0x23: {
+      const g = tx.r.uleb();
+      const e: SE = { c: `${tx.P}g${g}`, t: tx.m.globals[g]!.t, locals: NO_LOCALS, glob: true, mem: false };
+      if (tx.whole && tx.m.globals[g]!.nn) e.nn = true;
+      tx.stack.push(e);
+      break;
+    }
+    case 0x24: {
+      const g = tx.r.uleb();
+      const v = tx.pop();
+      tx.flushIf((e) => e.glob);
+      tx.emit(`${tx.P}g${g} = ${v.c};`);
+      break;
+    }
+    case 0x25: {
+      // table.get
+      const tb = tx.r.uleb();
+      const tab = tx.W!.m.tables[tb]!;
+      const i = tx.pop();
+      tx.pushEffect(`(WObj *)w_tbl_at(w_tbl${tb}, ${Math.max(1, tab.min)}u, ${i.c})`, "ref");
+      break;
+    }
+    // ── linear memory (whole-program)
+    case 0x28:
+      tx.load("i32", "w_ld_i32");
+      break;
+    case 0x29:
+      tx.load("i64", "w_ld_i64");
+      break;
+    case 0x2a:
+      tx.load("f32", "w_ld_f32");
+      break;
+    case 0x2b:
+      tx.load("f64", "w_ld_f64");
+      break;
+    case 0x2c:
+      tx.load("i32", "w_ld_u8", (x) => `(int32_t)(int8_t)${x}`);
+      break;
+    case 0x2d:
+      tx.load("i32", "w_ld_u8", (x) => `(int32_t)${x}`);
+      break;
+    case 0x2e:
+      tx.load("i32", "w_ld_u16", (x) => `(int32_t)(int16_t)${x}`);
+      break;
+    case 0x2f:
+      tx.load("i32", "w_ld_u16", (x) => `(int32_t)${x}`);
+      break;
+    case 0x30:
+      tx.load("i64", "w_ld_u8", (x) => `(int64_t)(int8_t)${x}`);
+      break;
+    case 0x31:
+      tx.load("i64", "w_ld_u8", (x) => `(int64_t)${x}`);
+      break;
+    case 0x32:
+      tx.load("i64", "w_ld_u16", (x) => `(int64_t)(int16_t)${x}`);
+      break;
+    case 0x33:
+      tx.load("i64", "w_ld_u16", (x) => `(int64_t)${x}`);
+      break;
+    case 0x34:
+      tx.load("i64", "w_ld_i32", (x) => `(int64_t)${x}`);
+      break;
+    case 0x35:
+      tx.load("i64", "w_ld_i32", (x) => `(int64_t)(uint32_t)${x}`);
+      break;
+    case 0x36:
+      tx.store("w_st_i32");
+      break;
+    case 0x37:
+      tx.store("w_st_i64");
+      break;
+    case 0x38:
+      tx.store("w_st_f32");
+      break;
+    case 0x39:
+      tx.store("w_st_f64");
+      break;
+    case 0x3a:
+      tx.store("w_st_i8");
+      break;
+    case 0x3b:
+      tx.store("w_st_i16");
+      break;
+    case 0x3c:
+      tx.store("w_st_i8");
+      break;
+    case 0x3d:
+      tx.store("w_st_i16");
+      break;
+    case 0x3e:
+      tx.store("w_st_i32");
+      break;
+    case 0x3f: {
+      const mi = tx.r.uleb();
+      tx.pushEffect(`(int32_t)w_mem${mi}_pages`, "i32");
+      break;
+    }
+    case 0x40: {
+      const mi = tx.r.uleb();
+      const d = tx.pop();
+      tx.flushIf((e) => e.glob || e.mem);
+      const mx = tx.W!.m.mems[mi]!.max ?? 65536;
+      tx.pushEffect(`w_mem_grow(&w_mem${mi}, &w_mem${mi}_pages, ${d.c}, ${mx}u)`, "i32");
+      tx.emit(`w_mem${mi}_len = (uint64_t)w_mem${mi}_pages << 16;`);
+      break;
+    }
+    case 0xfc: {
+      const sub = tx.r.uleb();
+      if (sub <= 7) {
+        const fns = ["w_sat_i32_f32", "w_sat_u32_f32", "w_sat_i32_f64", "w_sat_u32_f64", "w_sat_i64_f32", "w_sat_u64_f32", "w_sat_i64_f64", "w_sat_u64_f64"];
+        tx.un(sub < 4 ? "i32" : "i64", (a) => `${fns[sub]}(${a})`);
+        break;
+      }
+      switch (sub) {
+        case 8: {
+          // memory.init seg mem (d, s, n)
+          const seg = tx.r.uleb();
+          const mi = tx.r.uleb();
+          const n = tx.pop();
+          const s = tx.pop();
+          const d = tx.pop();
+          tx.flushIf((e) => e.mem);
+          tx.emit(`w_mem_init(w_mem${mi}, w_mem${mi}_pages, ${d.c}, w_data${seg}, w_dlen${seg}, ${s.c}, ${n.c});`);
+          break;
+        }
+        case 9: {
+          const seg = tx.r.uleb();
+          tx.emit(`w_dlen${seg} = 0;`);
+          break;
+        }
+        case 10: {
+          // memory.copy dst src (d, s, n)
+          const md = tx.r.uleb();
+          const ms = tx.r.uleb();
+          const n = tx.pop();
+          const s = tx.pop();
+          const d = tx.pop();
+          tx.flushIf((e) => e.mem);
+          tx.emit(`w_mem_copy(w_mem${md}, w_mem${md}_pages, ${d.c}, w_mem${ms}, w_mem${ms}_pages, ${s.c}, ${n.c});`);
+          break;
+        }
+        case 11: {
+          // memory.fill mem (d, v, n)
+          const mi = tx.r.uleb();
+          const n = tx.pop();
+          const v = tx.pop();
+          const d = tx.pop();
+          tx.flushIf((e) => e.mem);
+          tx.emit(`w_mem_fill(w_mem${mi}, w_mem${mi}_pages, ${d.c}, ${v.c}, ${n.c});`);
+          break;
+        }
+        default:
+          tx.outside(`instruction 0xfc ${sub}`);
+      }
+      break;
+    }
+    default:
+      return false;
+  }
+  return true;
+}
+
+/** Constants, comparisons, arithmetic and conversions over i32, i64, f32
+ * and f64. Answers whether `op` is one of them. */
+function translateNumeric(tx: BodyTx, op: number): boolean {
+  switch (op) {
+    case 0x41:
+      tx.stack.push(atom(cI32(tx.r.sleb()), "i32"));
+      break;
+    case 0x42:
+      tx.stack.push(atom(cI64(tx.r.slebBig()), "i64"));
+      break;
+    case 0x43:
+      tx.stack.push(atom(`W_F32C(0x${tx.r.u32le().toString(16)}u)`, "f32"));
+      break;
+    case 0x44:
+      tx.stack.push(atom(`W_F64C(0x${tx.r.u64le().toString(16)}ull)`, "f64"));
+      break;
+    case 0x45: {
+      const a = tx.pop();
+      tx.pushPure(merge(`(${a.c} == 0)`, "i32", a));
+      break;
+    }
+    case 0x46:
+      tx.i32bin((a, b) => `(${a} == ${b})`);
+      break;
+    case 0x47:
+      tx.i32bin((a, b) => `(${a} != ${b})`);
+      break;
+    case 0x48:
+      tx.i32bin((a, b) => `(${a} < ${b})`);
+      break;
+    case 0x49:
+      tx.i32bin((a, b) => `(${U(a)} < ${U(b)})`);
+      break;
+    case 0x4a:
+      tx.i32bin((a, b) => `(${a} > ${b})`);
+      break;
+    case 0x4b:
+      tx.i32bin((a, b) => `(${U(a)} > ${U(b)})`);
+      break;
+    case 0x4c:
+      tx.i32bin((a, b) => `(${a} <= ${b})`);
+      break;
+    case 0x4d:
+      tx.i32bin((a, b) => `(${U(a)} <= ${U(b)})`);
+      break;
+    case 0x4e:
+      tx.i32bin((a, b) => `(${a} >= ${b})`);
+      break;
+    case 0x4f:
+      tx.i32bin((a, b) => `(${U(a)} >= ${U(b)})`);
+      break;
+    // ── i64 comparisons
+    case 0x50:
+      tx.un("i32", (a) => `(${a} == 0)`);
+      break;
+    case 0x51:
+      tx.bin("i32", (a, b) => `(${a} == ${b})`);
+      break;
+    case 0x52:
+      tx.bin("i32", (a, b) => `(${a} != ${b})`);
+      break;
+    case 0x53:
+      tx.bin("i32", (a, b) => `(${a} < ${b})`);
+      break;
+    case 0x54:
+      tx.bin("i32", (a, b) => `(${U64(a)} < ${U64(b)})`);
+      break;
+    case 0x55:
+      tx.bin("i32", (a, b) => `(${a} > ${b})`);
+      break;
+    case 0x56:
+      tx.bin("i32", (a, b) => `(${U64(a)} > ${U64(b)})`);
+      break;
+    case 0x57:
+      tx.bin("i32", (a, b) => `(${a} <= ${b})`);
+      break;
+    case 0x58:
+      tx.bin("i32", (a, b) => `(${U64(a)} <= ${U64(b)})`);
+      break;
+    case 0x59:
+      tx.bin("i32", (a, b) => `(${a} >= ${b})`);
+      break;
+    case 0x5a:
+      tx.bin("i32", (a, b) => `(${U64(a)} >= ${U64(b)})`);
+      break;
+    // ── f32 / f64 comparisons (C's NaN rules are wasm's: every ordered
+    // comparison with a NaN is false, != is true)
+    case 0x5b:
+    case 0x61:
+      tx.bin("i32", (a, b) => `(${a} == ${b})`);
+      break;
+    case 0x5c:
+    case 0x62:
+      tx.bin("i32", (a, b) => `(${a} != ${b})`);
+      break;
+    case 0x5d:
+    case 0x63:
+      tx.bin("i32", (a, b) => `(${a} < ${b})`);
+      break;
+    case 0x5e:
+    case 0x64:
+      tx.bin("i32", (a, b) => `(${a} > ${b})`);
+      break;
+    case 0x5f:
+    case 0x65:
+      tx.bin("i32", (a, b) => `(${a} <= ${b})`);
+      break;
+    case 0x60:
+    case 0x66:
+      tx.bin("i32", (a, b) => `(${a} >= ${b})`);
+      break;
+    // ── i32 arithmetic
+    case 0x67:
+      tx.un("i32", (a) => `w_clz32(${a})`);
+      break;
+    case 0x68:
+      tx.un("i32", (a) => `w_ctz32(${a})`);
+      break;
+    case 0x69:
+      tx.un("i32", (a) => `w_popcnt32(${a})`);
+      break;
+    case 0x6a:
+      tx.i32bin((a, b) => S(`${U(a)} + ${U(b)}`));
+      break;
+    case 0x6b:
+      tx.i32bin((a, b) => S(`${U(a)} - ${U(b)}`));
+      break;
+    case 0x6c:
+      tx.i32bin((a, b) => S(`${U(a)} * ${U(b)}`));
+      break;
+    case 0x6d:
+      if (tx.whole) tx.effBin("i32", (a, b) => `w_div_s(${a}, ${b})`);
+      else tx.i32bin((a, b) => `${tx.P}div_s(${a}, ${b})`);
+      break;
+    case 0x6e:
+      if (tx.whole) tx.effBin("i32", (a, b) => `w_div_u(${a}, ${b})`);
+      else tx.i32bin((a, b) => `${tx.P}div_u(${a}, ${b})`);
+      break;
+    case 0x6f:
+      if (tx.whole) tx.effBin("i32", (a, b) => `w_rem_s(${a}, ${b})`);
+      else tx.i32bin((a, b) => `${tx.P}rem_s(${a}, ${b})`);
+      break;
+    case 0x70:
+      if (tx.whole) tx.effBin("i32", (a, b) => `w_rem_u(${a}, ${b})`);
+      else tx.i32bin((a, b) => `${tx.P}rem_u(${a}, ${b})`);
+      break;
+    case 0x71:
+      tx.i32bin((a, b) => `(${a} & ${b})`);
+      break;
+    case 0x72:
+      tx.i32bin((a, b) => `(${a} | ${b})`);
+      break;
+    case 0x73:
+      tx.i32bin((a, b) => `(${a} ^ ${b})`);
+      break;
+    case 0x74:
+      tx.i32bin((a, b) => S(`${U(a)} << (${b} & 31)`));
+      break;
+    case 0x75:
+      tx.i32bin((a, b) => `${tx.P}shr_s(${a}, ${b})`);
+      break;
+    case 0x76:
+      tx.i32bin((a, b) => S(`${U(a)} >> (${b} & 31)`));
+      break;
+    case 0x77:
+      tx.i32bin((a, b) => `w_rotl32(${a}, ${b})`);
+      break;
+    case 0x78:
+      tx.i32bin((a, b) => `w_rotr32(${a}, ${b})`);
+      break;
+    // ── i64 arithmetic
+    case 0x79:
+      tx.un("i64", (a) => `w_clz64(${a})`);
+      break;
+    case 0x7a:
+      tx.un("i64", (a) => `w_ctz64(${a})`);
+      break;
+    case 0x7b:
+      tx.un("i64", (a) => `w_popcnt64(${a})`);
+      break;
+    case 0x7c:
+      tx.bin("i64", (a, b) => S64(`${U64(a)} + ${U64(b)}`));
+      break;
+    case 0x7d:
+      tx.bin("i64", (a, b) => S64(`${U64(a)} - ${U64(b)}`));
+      break;
+    case 0x7e:
+      tx.bin("i64", (a, b) => S64(`${U64(a)} * ${U64(b)}`));
+      break;
+    case 0x7f:
+      tx.effBin("i64", (a, b) => `w_div_s64(${a}, ${b})`);
+      break;
+    case 0x80:
+      tx.effBin("i64", (a, b) => `w_div_u64(${a}, ${b})`);
+      break;
+    case 0x81:
+      tx.effBin("i64", (a, b) => `w_rem_s64(${a}, ${b})`);
+      break;
+    case 0x82:
+      tx.effBin("i64", (a, b) => `w_rem_u64(${a}, ${b})`);
+      break;
+    case 0x83:
+      tx.bin("i64", (a, b) => `(${a} & ${b})`);
+      break;
+    case 0x84:
+      tx.bin("i64", (a, b) => `(${a} | ${b})`);
+      break;
+    case 0x85:
+      tx.bin("i64", (a, b) => `(${a} ^ ${b})`);
+      break;
+    case 0x86:
+      tx.bin("i64", (a, b) => S64(`${U64(a)} << (${b} & 63)`));
+      break;
+    case 0x87:
+      tx.bin("i64", (a, b) => `w_shr_s64(${a}, ${b})`);
+      break;
+    case 0x88:
+      tx.bin("i64", (a, b) => S64(`${U64(a)} >> (${b} & 63)`));
+      break;
+    case 0x89:
+      tx.bin("i64", (a, b) => `w_rotl64(${a}, ${b})`);
+      break;
+    case 0x8a:
+      tx.bin("i64", (a, b) => `w_rotr64(${a}, ${b})`);
+      break;
+    // ── f32 arithmetic
+    case 0x8b:
+      tx.un("f32", (a) => `w_fabsf(${a})`);
+      break;
+    case 0x8c:
+      tx.un("f32", (a) => `w_fnegf(${a})`);
+      break;
+    case 0x8d:
+      tx.un("f32", (a) => `ceilf(${a})`);
+      break;
+    case 0x8e:
+      tx.un("f32", (a) => `floorf(${a})`);
+      break;
+    case 0x8f:
+      tx.un("f32", (a) => `truncf(${a})`);
+      break;
+    case 0x90:
+      tx.un("f32", (a) => `nearbyintf(${a})`);
+      break;
+    case 0x91:
+      tx.un("f32", (a) => `sqrtf(${a})`);
+      break;
+    case 0x92:
+      tx.bin("f32", (a, b) => `(${a} + ${b})`);
+      break;
+    case 0x93:
+      tx.bin("f32", (a, b) => `(${a} - ${b})`);
+      break;
+    case 0x94:
+      tx.bin("f32", (a, b) => `(${a} * ${b})`);
+      break;
+    case 0x95:
+      tx.bin("f32", (a, b) => `(${a} / ${b})`);
+      break;
+    case 0x96:
+      tx.bin("f32", (a, b) => `w_fminf(${a}, ${b})`);
+      break;
+    case 0x97:
+      tx.bin("f32", (a, b) => `w_fmaxf(${a}, ${b})`);
+      break;
+    case 0x98:
+      tx.bin("f32", (a, b) => `w_copysignf(${a}, ${b})`);
+      break;
+    // ── f64 arithmetic
+    case 0x99:
+      tx.un("f64", (a) => `w_fabs(${a})`);
+      break;
+    case 0x9a:
+      tx.un("f64", (a) => `w_fneg(${a})`);
+      break;
+    case 0x9b:
+      tx.un("f64", (a) => `ceil(${a})`);
+      break;
+    case 0x9c:
+      tx.un("f64", (a) => `floor(${a})`);
+      break;
+    case 0x9d:
+      tx.un("f64", (a) => `trunc(${a})`);
+      break;
+    case 0x9e:
+      tx.un("f64", (a) => `nearbyint(${a})`);
+      break;
+    case 0x9f:
+      tx.un("f64", (a) => `sqrt(${a})`);
+      break;
+    case 0xa0:
+      tx.bin("f64", (a, b) => `(${a} + ${b})`);
+      break;
+    case 0xa1:
+      tx.bin("f64", (a, b) => `(${a} - ${b})`);
+      break;
+    case 0xa2:
+      tx.bin("f64", (a, b) => `(${a} * ${b})`);
+      break;
+    case 0xa3:
+      tx.bin("f64", (a, b) => `(${a} / ${b})`);
+      break;
+    case 0xa4:
+      tx.bin("f64", (a, b) => `w_fmin(${a}, ${b})`);
+      break;
+    case 0xa5:
+      tx.bin("f64", (a, b) => `w_fmax(${a}, ${b})`);
+      break;
+    case 0xa6:
+      tx.bin("f64", (a, b) => `w_copysign(${a}, ${b})`);
+      break;
+    // ── conversions
+    case 0xa7:
+      tx.un("i32", (a) => `(int32_t)(uint32_t)(uint64_t)(${a})`);
+      break;
+    case 0xa8:
+      tx.effUn("i32", (a) => `w_trunc_i32_f32(${a})`);
+      break;
+    case 0xa9:
+      tx.effUn("i32", (a) => `w_trunc_u32_f32(${a})`);
+      break;
+    case 0xaa:
+      tx.effUn("i32", (a) => `w_trunc_i32_f64(${a})`);
+      break;
+    case 0xab:
+      tx.effUn("i32", (a) => `w_trunc_u32_f64(${a})`);
+      break;
+    case 0xac:
+      tx.un("i64", (a) => `(int64_t)(${a})`);
+      break;
+    case 0xad:
+      tx.un("i64", (a) => `(int64_t)(uint32_t)(${a})`);
+      break;
+    case 0xae:
+      tx.effUn("i64", (a) => `w_trunc_i64_f32(${a})`);
+      break;
+    case 0xaf:
+      tx.effUn("i64", (a) => `w_trunc_u64_f32(${a})`);
+      break;
+    case 0xb0:
+      tx.effUn("i64", (a) => `w_trunc_i64_f64(${a})`);
+      break;
+    case 0xb1:
+      tx.effUn("i64", (a) => `w_trunc_u64_f64(${a})`);
+      break;
+    case 0xb2:
+      tx.un("f32", (a) => `(float)(${a})`);
+      break;
+    case 0xb3:
+      tx.un("f32", (a) => `(float)(uint32_t)(${a})`);
+      break;
+    case 0xb4:
+      tx.un("f32", (a) => `(float)(${a})`);
+      break;
+    case 0xb5:
+      tx.un("f32", (a) => `(float)(uint64_t)(${a})`);
+      break;
+    case 0xb6:
+      tx.un("f32", (a) => `(float)(${a})`);
+      break;
+    case 0xb7:
+      tx.un("f64", (a) => `(double)(${a})`);
+      break;
+    case 0xb8:
+      tx.un("f64", (a) => `(double)(uint32_t)(${a})`);
+      break;
+    case 0xb9:
+      tx.un("f64", (a) => `(double)(${a})`);
+      break;
+    case 0xba:
+      tx.un("f64", (a) => `(double)(uint64_t)(${a})`);
+      break;
+    case 0xbb:
+      tx.un("f64", (a) => `(double)(${a})`);
+      break;
+    case 0xbc:
+      tx.un("i32", (a) => `w_bits_f32(${a})`);
+      break;
+    case 0xbd:
+      tx.un("i64", (a) => `w_bits_f64(${a})`);
+      break;
+    case 0xbe:
+      tx.un("f32", (a) => `w_f32_of(${a})`);
+      break;
+    case 0xbf:
+      tx.un("f64", (a) => `w_f64_of(${a})`);
+      break;
+    case 0xc0:
+      tx.un("i32", (a) => `(int32_t)(int8_t)(${a})`);
+      break;
+    case 0xc1:
+      tx.un("i32", (a) => `(int32_t)(int16_t)(${a})`);
+      break;
+    case 0xc2:
+      tx.un("i64", (a) => `(int64_t)(int8_t)(${a})`);
+      break;
+    case 0xc3:
+      tx.un("i64", (a) => `(int64_t)(int16_t)(${a})`);
+      break;
+    case 0xc4:
+      tx.un("i64", (a) => `(int64_t)(int32_t)(${a})`);
+      break;
+    default:
+      return false;
+  }
+  return true;
+}
+
+/** Reference instructions and the 0xfb (GC) prefix, which each profile
+ * translates against its own object model. Answers whether `op` is one of
+ * them. */
+function translateReference(tx: BodyTx, op: number): boolean {
+  switch (op) {
+    // ── references
+    case 0xd0: {
+      if (!tx.whole) {
+        tx.r.sleb();
+        tx.stack.push(atom("((RxObj *)0)", "ref"));
+      } else {
+        readHeapType(tx.r);
+        tx.stack.push(atom("((WObj *)0)", "ref"));
+      }
+      break;
+    }
+    case 0xd1: {
+      const a = tx.pop();
+      tx.pushPure(merge(`(${a.c} == 0)`, "i32", a));
+      break;
+    }
+    case 0xd2: {
+      const fidx = tx.r.uleb();
+      tx.stack.push(atom(`((WObj *)(void *)&${tx.cx.fnName.get(fidx)!})`, "ref", true));
+      break;
+    }
+    case 0xd3: {
+      tx.bin("i32", (a, b) => `(${a} == ${b})`);
+      break;
+    }
+    case 0xd4: {
+      // ref.as_non_null
+      const a = tx.pop();
+      if (a.nn) tx.stack.push(a);
+      else tx.pushEffect(`w_nn(${a.c})`, "ref", true);
+      break;
+    }
+    case 0xd5:
+    case 0xd6: {
+      // br_on_null / br_on_non_null
+      const depth = tx.r.uleb();
+      const a = tx.materialize(tx.pop());
+      const tf = tx.frames[tx.frames.length - 1 - depth]!;
+      const n = tf.kind === "loop" ? 0 : tf.results.length;
+      // the branch carries the values under the reference (and, for
+      // br_on_non_null, the reference itself)
+      if (op === 0xd5) {
+        for (let k = tx.stack.length - n; k < tx.stack.length; k++) tx.stack[k] = tx.materialize(tx.stack[k]!);
+        const save = tx.lines.length;
+        tx.branch(depth);
+        const b = tx.lines.splice(save).map((l) => l.trim());
+        tx.emit(`if (${a.c} == 0) { ${b.join(" ")} }`);
+        tx.stack.push({ ...a, nn: true });
+      } else {
+        for (let k = tx.stack.length - (n - 1); k < tx.stack.length; k++) tx.stack[k] = tx.materialize(tx.stack[k]!);
+        tx.stack.push({ ...a, nn: true });
+        const save = tx.lines.length;
+        tx.branch(depth);
+        const b = tx.lines.splice(save).map((l) => l.trim());
+        tx.emit(`if (${a.c} != 0) { ${b.join(" ")} }`);
+        tx.stack.pop();
+      }
+      break;
+    }
+    case 0xfb: {
+      const sub = tx.r.uleb();
+      if (!tx.whole && !REGEX_GC_OPS.has(sub)) throw new Error(`wasm2c: GC instruction 0xfb ${sub} is outside the subset (function ${tx.fi})`);
+      if (!tx.whole) {
+        translateRegexGc(tx, sub);
+        break;
+      }
+      translateWholeGc(tx, sub);
+      break;
+    }
+    default:
+      return false;
+  }
+  return true;
+}
+
+/** The regex profile's GC instructions (its object model, RxObj). */
+function translateRegexGc(tx: BodyTx, sub: number): void {
+  switch (sub) {
+    case 0x00: {
+      // struct.new
+      const ti = tx.r.uleb();
+      const st = tx.m.types[ti];
+      if (st === undefined || st.kind !== "struct") throw new Error("wasm2c: struct.new of a non-struct type");
+      const vals = st.fields.map(() => tx.pop()).reverse();
+      const n = tx.temp("ref");
+      tx.emit(`${n} = ${tx.P}new_struct(${ti}, ${st.fields.length});`);
+      vals.forEach((v, k) => tx.emit(st.fields[k] === "ref" ? `${tx.P}sf(${n})[${k}].r = ${v.c};` : `${tx.P}sf(${n})[${k}].i = ${v.c};`));
+      tx.stack.push(atom(n, "ref"));
+      break;
+    }
+    case 0x02: {
+      // struct.get
+      const ti = tx.r.uleb();
+      const fidx = tx.r.uleb();
+      const st = tx.m.types[ti];
+      if (st === undefined || st.kind !== "struct") throw new Error("wasm2c: struct.get of a non-struct type");
+      const a = tx.pop();
+      const fk = st.fields[fidx]!;
+      if (fk === "i8" || fk === "i16") throw new Error("wasm2c: packed struct fields are outside the subset");
+      tx.stack.push({ ...merge(`${tx.P}sf(${tx.P}nn(${a.c}))[${fidx}].${fk === "ref" ? "r" : "i"}`, fk === "ref" ? "ref" : "i32", a), mem: true });
+      break;
+    }
+    case 0x07: {
+      // array.new_default
+      const ti = tx.r.uleb();
+      const len = tx.pop();
+      tx.pushEffect(`${tx.P}new_array(${ti}, ${tx.cx.elemSize(tx.arrElem(ti))}, ${len.c})`, "ref");
+      break;
+    }
+    case 0x08: {
+      // array.new_fixed
+      const ti = tx.r.uleb();
+      const n = tx.r.uleb();
+      const e = tx.arrElem(ti);
+      const vals: SE[] = [];
+      for (let k = 0; k < n; k++) vals.push(tx.pop());
+      vals.reverse();
+      const t = tx.temp("ref");
+      tx.emit(`${t} = ${tx.P}new_array(${ti}, ${tx.cx.elemSize(e)}, ${n});`);
+      vals.forEach((v, k) => tx.emit(`${tx.P}set_${e}(${t}, ${k}, ${v.c});`));
+      tx.stack.push(atom(t, "ref"));
+      break;
+    }
+    case 0x09: {
+      // array.new_data
+      const ti = tx.r.uleb();
+      const di = tx.r.uleb();
+      const len = tx.pop();
+      const off = tx.pop();
+      const seg = tx.m.datas[di];
+      if (seg === undefined) throw new Error("wasm2c: array.new_data names a missing segment");
+      tx.pushEffect(`${tx.P}new_data(${ti}, ${tx.cx.elemSize(tx.arrElem(ti))}, ${tx.P}data${di}, ${seg.bytes.length}, ${off.c}, ${len.c})`, "ref");
+      break;
+    }
+    case 0x0b:
+    case 0x0c:
+    case 0x0d: {
+      // array.get / get_s / get_u
+      const ti = tx.r.uleb();
+      const e = tx.arrElem(ti);
+      const idx = tx.pop();
+      const a = tx.pop();
+      let fn: string;
+      if (e === "i8") fn = sub === 0x0c ? "get_s8" : "get_u8";
+      else if (e === "i16") fn = sub === 0x0c ? "get_s16" : "get_u16";
+      else fn = `get_${e}`;
+      if ((e === "i32" || e === "ref") && sub !== 0x0b) throw new Error("wasm2c: get_s/get_u on an unpacked array");
+      tx.stack.push({ ...merge(`${tx.P}${fn}(${a.c}, ${idx.c})`, e === "ref" ? "ref" : "i32", a, idx), mem: true });
+      break;
+    }
+    case 0x0e: {
+      // array.set
+      const ti = tx.r.uleb();
+      const e = tx.arrElem(ti);
+      const v = tx.pop();
+      const idx = tx.pop();
+      const a = tx.pop();
+      tx.flushIf((x) => x.mem);
+      tx.emit(`${tx.P}set_${e}(${a.c}, ${idx.c}, ${v.c});`);
+      break;
+    }
+    case 0x0f: {
+      // array.len
+      const a = tx.pop();
+      tx.stack.push(merge(`${tx.P}len(${a.c})`, "i32", a));
+      break;
+    }
+    case 0x11: {
+      // array.copy
+      const dt = tx.r.uleb();
+      const st = tx.r.uleb();
+      const n = tx.pop();
+      const si = tx.pop();
+      const s = tx.pop();
+      const di = tx.pop();
+      const d = tx.pop();
+      const de = tx.arrElem(dt);
+      if (de !== tx.arrElem(st)) throw new Error("wasm2c: array.copy between element types");
+      tx.flushIf((x) => x.mem);
+      tx.emit(`${tx.P}copy(${d.c}, ${di.c}, ${s.c}, ${si.c}, ${n.c}, ${tx.cx.elemSize(de)});`);
+      break;
+    }
+    default:
+      throw new Error(`wasm2c: GC instruction 0xfb ${sub} is outside the subset (function ${tx.fi})`);
+  }
+}
+
+/** The whole-program profile's GC instructions (the runner's object
+ * model: an 8-byte header — canonical type id, array length — then the
+ * fields at their natural alignment, or the elements). */
+function translateWholeGc(tx: BodyTx, sub: number): void {
+  const Wc = tx.W!;
+  switch (sub) {
+    case 0x00:
+    case 0x01: {
+      // struct.new / struct.new_default
+      const ti = tx.r.uleb();
+      const st = tx.structType(ti);
+      const L = Wc.layouts.get(ti)!;
+      const vals = sub === 0x00 ? st.fields.map(() => tx.pop()).reverse() : [];
+      const n = tx.temp("ref");
+      tx.emit(`${n} = w_new_struct(${Wc.C.cid[ti]}u, ${L.size}u);`);
+      vals.forEach((v, k) => tx.emit(`W_FLD(${n}, ${STORAGE_CT[st.fields[k]!]}, ${L.offs[k]}) = ${st.fields[k] === "i8" || st.fields[k] === "i16" ? `(${STORAGE_CT[st.fields[k]!]})(${v.c})` : v.c};`));
+      tx.stack.push(atom(n, "ref", true));
+      break;
+    }
+    case 0x02:
+    case 0x03:
+    case 0x04: {
+      // struct.get / get_s / get_u
+      const ti = tx.r.uleb();
+      const fidx = tx.r.uleb();
+      const st = tx.structType(ti);
+      const L = Wc.layouts.get(ti)!;
+      const a = tx.pop();
+      const fk = st.fields[fidx]!;
+      let x = `W_FLD(${nnc(a)}, ${STORAGE_CT[fk]}, ${L.offs[fidx]})`;
+      if (fk === "i8") x = sub === 0x03 ? `(int32_t)(int8_t)${x}` : `(int32_t)${x}`;
+      else if (fk === "i16") x = sub === 0x03 ? `(int32_t)(int16_t)${x}` : `(int32_t)${x}`;
+      tx.pushEffect(x, fk === "i8" || fk === "i16" ? "i32" : fk, st.fieldNN[fidx]);
+      break;
+    }
+    case 0x05: {
+      // struct.set
+      const ti = tx.r.uleb();
+      const fidx = tx.r.uleb();
+      const st = tx.structType(ti);
+      const L = Wc.layouts.get(ti)!;
+      const v = tx.pop();
+      const a = tx.pop();
+      tx.flushIf((x) => x.mem);
+      const fk = st.fields[fidx]!;
+      tx.emit(`W_FLD(${nnc(a)}, ${STORAGE_CT[fk]}, ${L.offs[fidx]}) = ${fk === "i8" || fk === "i16" ? `(${STORAGE_CT[fk]})(${v.c})` : v.c};`);
+      break;
+    }
+    case 0x06:
+    case 0x07: {
+      // array.new (fill value) / array.new_default
+      const ti = tx.r.uleb();
+      const at = tx.arrType(ti);
+      const len = tx.pop();
+      const v = sub === 0x06 ? tx.pop() : null;
+      const n = tx.temp("ref");
+      tx.emit(`${n} = w_new_array(${Wc.C.cid[ti]}u, ${STORAGE_SIZE[at.elem]}u, ${len.c});`);
+      if (v !== null) tx.emit(`w_afill_${ACC[at.elem]}(${n}, 0, ${v.c}, ${len.c});`);
+      tx.stack.push(atom(n, "ref", true));
+      break;
+    }
+    case 0x08: {
+      // array.new_fixed
+      const ti = tx.r.uleb();
+      const cnt = tx.r.uleb();
+      const at = tx.arrType(ti);
+      const vals: SE[] = [];
+      for (let k = 0; k < cnt; k++) vals.push(tx.pop());
+      vals.reverse();
+      const n = tx.temp("ref");
+      tx.emit(`${n} = w_new_array(${Wc.C.cid[ti]}u, ${STORAGE_SIZE[at.elem]}u, ${cnt});`);
+      vals.forEach((v, k) => tx.emit(`W_EL(${n}, ${STORAGE_CT[at.elem]})[${k}] = ${at.elem === "i8" || at.elem === "i16" ? `(${STORAGE_CT[at.elem]})(${v.c})` : v.c};`));
+      tx.stack.push(atom(n, "ref", true));
+      break;
+    }
+    case 0x09: {
+      // array.new_data
+      const ti = tx.r.uleb();
+      const di = tx.r.uleb();
+      const at = tx.arrType(ti);
+      const len = tx.pop();
+      const off = tx.pop();
+      if (Wc.m.datas[di] === undefined) throw new Error("wasm2c: array.new_data names a missing segment");
+      tx.pushEffect(`w_new_array_data(${Wc.C.cid[ti]}u, ${STORAGE_SIZE[at.elem]}u, w_data${di}, w_dlen${di}, ${off.c}, ${len.c})`, "ref", true);
+      break;
+    }
+    case 0x0b:
+    case 0x0c:
+    case 0x0d: {
+      // array.get / get_s / get_u
+      const ti = tx.r.uleb();
+      const at = tx.arrType(ti);
+      const e = at.elem;
+      const idx = tx.pop();
+      const a = tx.pop();
+      let acc: string;
+      if (e === "i8") acc = sub === 0x0c ? "i8s" : "i8u";
+      else if (e === "i16") acc = sub === 0x0c ? "i16s" : "i16u";
+      else acc = ACC[e];
+      tx.pushEffect(`w_aget${a.nn ? "n" : ""}_${acc}(${a.c}, ${idx.c})`, e === "i8" || e === "i16" ? "i32" : e, at.elemNN);
+      break;
+    }
+    case 0x0e: {
+      // array.set
+      const ti = tx.r.uleb();
+      const e = tx.arrElem(ti);
+      const v = tx.pop();
+      const idx = tx.pop();
+      const a = tx.pop();
+      tx.flushIf((x) => x.mem);
+      tx.emit(`w_aset${a.nn ? "n" : ""}_${ACC[e]}(${a.c}, ${idx.c}, ${v.c});`);
+      break;
+    }
+    case 0x0f: {
+      // array.len
+      const a = tx.pop();
+      if (a.nn) tx.pushPure(merge(`(int32_t)W_LEN(${a.c})`, "i32", a));
+      else tx.pushEffect(`(int32_t)W_LEN(w_nn(${a.c}))`, "i32");
+      break;
+    }
+    case 0x10: {
+      // array.fill (a, off, v, n)
+      const ti = tx.r.uleb();
+      const e = tx.arrElem(ti);
+      const n = tx.pop();
+      const v = tx.pop();
+      const off = tx.pop();
+      const a = tx.pop();
+      tx.flushIf((x) => x.mem);
+      tx.emit(`w_afill_${ACC[e]}(${nnc(a)}, ${off.c}, ${v.c}, ${n.c});`);
+      break;
+    }
+    case 0x11: {
+      // array.copy
+      const dt = tx.r.uleb();
+      const stt = tx.r.uleb();
+      const n = tx.pop();
+      const si = tx.pop();
+      const s = tx.pop();
+      const di = tx.pop();
+      const d = tx.pop();
+      const de = tx.arrElem(dt);
+      if (STORAGE_SIZE[de] !== STORAGE_SIZE[tx.arrElem(stt)]) throw new Error("wasm2c: array.copy between element types");
+      tx.flushIf((x) => x.mem);
+      tx.emit(`w_acopy(${d.c}, ${di.c}, ${s.c}, ${si.c}, ${n.c}, ${STORAGE_SIZE[de]}u);`);
+      break;
+    }
+    case 0x12: {
+      // array.init_data (a, d, s, n)
+      const ti = tx.r.uleb();
+      const di = tx.r.uleb();
+      const e = tx.arrElem(ti);
+      const n = tx.pop();
+      const s = tx.pop();
+      const d = tx.pop();
+      const a = tx.pop();
+      tx.flushIf((x) => x.mem);
+      tx.emit(`w_ainit_data(${a.c}, ${d.c}, w_data${di}, w_dlen${di}, ${s.c}, ${n.c}, ${STORAGE_SIZE[e]}u);`);
+      break;
+    }
+    case 0x14:
+    case 0x15: {
+      // ref.test (ref ht) / ref.test (ref null ht)
+      const ht = readHeapType(tx.r);
+      const a = tx.materialize(tx.pop());
+      const test = tx.castTest(ht, a.c);
+      tx.pushPure(merge(a.nn ? `(${test})` : `(${a.c} ? ${test} : ${sub === 0x15 ? 1 : 0})`, "i32", a));
+      break;
+    }
+    case 0x16:
+    case 0x17: {
+      // ref.cast (ref ht) / ref.cast (ref null ht)
+      const ht = readHeapType(tx.r);
+      const a = tx.materialize(tx.pop());
+      const test = tx.castTest(ht, a.c);
+      if (test !== "1" || sub === 0x16) {
+        const cond = a.nn ? `!(${test})` : `(${a.c} ? !(${test}) : ${sub === 0x16 ? 1 : 0})`;
+        if (cond !== "!(1)") tx.emit(`if (W_UNLIKELY(${cond})) w_trap(W_TRAP_CAST);`);
+      }
+      tx.stack.push({ ...a, nn: sub === 0x16 || a.nn === true });
+      break;
+    }
+    default:
+      tx.outside(`GC instruction 0xfb ${sub}`);
   }
 }
 

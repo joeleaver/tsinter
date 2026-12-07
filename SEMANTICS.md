@@ -194,7 +194,7 @@ catchable. What survives is the UNCAUGHT half.)*
 
 *(Amended increment 22 stage C, gate fix C5: the trap used to be bare —
 zero stderr for ANY uncaught exception, JS-lane compile fences (a
-`runtimeFence` IR node — see lower-stmts.ts's per-statement PoisonError
+`runtimeFence` IR node — see stmts/dispatch.ts's per-statement PoisonError
 catch) included. That made a fenced-but-otherwise-valid construct like a
 per-write stream callback with the wrong arity, or even a plain
 `debugger;` statement, compile clean and then die with NO indication why

@@ -1071,6 +1071,8 @@ const CLAIM_FLOOR: string[] = [
   "3015-typed-ctor-value/main.ts",
   "3016-typed-new-from-dyn/main.ts",
   "3017-typed-array-dyn-call-arg.ts",
+  "3018-typed-array-set-numbers.ts",
+  "3019-typed-array-set-numbers.js",
   "300-if-else.ts",
   "301-while.ts",
   "302-for.ts",
