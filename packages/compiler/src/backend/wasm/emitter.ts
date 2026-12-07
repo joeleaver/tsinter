@@ -66,7 +66,6 @@ import {
   type IrUnionDef,
   type SrcLoc,
   isUnitType,
-  isPrimitiveMapKey,
   typeEquals,
   typeKey,
   DYN,
@@ -92,7 +91,7 @@ import { computeMayThrow, presentLocals, provenPresent } from "../emission/may-t
 import { directCallees } from "../wasm-decode.js";
 import { countRecursion } from "./lib-passes.js";
 import { budgetFunctionNames, LibBudget } from "./lib-budget.js";
-import { buildClassGraph, type LlClassMeta, type LlVtSlot } from "../llvm/classes.js";
+import type { LlClassMeta, LlVtSlot } from "../llvm/classes.js";
 import {
   CI_POST,
   CI_PRE,
@@ -274,19 +273,6 @@ import { RegexInterpreterBuilder } from "./regex-interpreter.js";
 import { RegexCompilerBuilder } from "./regex-compiler.js";
 import { foldRegexLiteral, foldRegexNew } from "./regex-fold.js";
 import { escapeRegExpText } from "./regexp-escape.js";
-
-/** THE CONSTANT-FOLDER's own termination bound (design §7.6) — a belt-
- * and-braces cap on how many varRef-to-global hops foldRegexArg will
- * chase before refusing, independent of the visited-set cycle guard. A
- * real program's own const chain (2284's own two-level `head`-over-
- * `label` shape) is a handful deep at most; this is generous, never a
- * practical limit, purely a safety net against a pathological or
- * unanticipated shape hanging the compiler. */
-const FOLD_DEPTH_CAP = 32;
-
-/** GH #86: the stderr line a runtime fence ends the program with —
- * `tsinter: unsupported: <message> [SC#### at <file>:<line>]`. */
-export const FENCE_FATAL_PREFIX = "tsinter: unsupported: ";
 import { RE_HEADER_REGISTER_COUNT, RE_HEADER_FLAGS, LRE_FLAG_GLOBAL, LRE_FLAG_STICKY } from "./regex-opcodes.js";
 import { BytesBuilder } from "./typedarrays.js";
 import { StrdecBuilder } from "./strdec.js";
@@ -337,7 +323,7 @@ import { buildF64ToStr } from "./numfmt.js";
 import { buildPowCore } from "./pow.js";
 import { foldFloatConst, foldNegation } from "../float-fold.js";
 import { Ieee754, IEEE754_MEMBERS } from "./ieee754.js";
-import { F32, F64, I32, I64, ModuleBuilder, type FieldType, type StorageType, type ValType } from "./module.js";
+import { F64, I32, I64, ModuleBuilder, type FieldType, type StorageType, type ValType } from "./module.js";
 import {
   asIrModule,
   lowerResumableFunctions,
@@ -351,1857 +337,167 @@ import {
 import { WasmUnsupportedError } from "./unsupported.js";
 import { exprRange, inInt32, planI32, type I32Plan, type Range } from "./i32.js";
 import { inlineArrayCallbacks } from "./inline-hof.js";
+import { valKey, emitBigRel } from "./assembler/code-helpers.js";
+import { FLAT_CHECK, NO_LITPOOL, NO_I32, LIT_CHECK } from "./assembler/consts/env-flags.js";
+import {
+  PS_TAG_STDOUT,
+  PS_TAG_STDERR,
+  EXC_F64,
+  EXC_BOOL,
+  EXC_STR,
+  EXC_REF,
+  EXC_OBJ,
+  EXC_GENRET,
+  ERR_NAME,
+  ERR_MESSAGE,
+  ERR_CODE,
+  ERR_BOX,
+  ERR_IDH,
+  DOMEX_HAS_CAUSE,
+  DOMEX_CAUSE,
+  FETCH_CAUSE,
+  SYSERR_SYSCALL,
+  CANONICAL_NAN,
+  DYNTHEN_THEN,
+  DYNTHEN_CATCH,
+  DYNTHEN_FINALLY,
+  PROM_KIND_ADOPTING,
+  ANY_HEAP,
+  ANY_REF,
+  STR_VAL,
+  EQ_HEAP,
+  EQ_REF,
+  FRAME_SHAPE_PREFIX,
+} from "./assembler/consts/layout.js";
+import {
+  LIB_ERR_BASE,
+  LIB_ERR_CAP,
+  LIB_STAGE_BASE,
+  LIB_CODE_UNCAUGHT,
+  LIB_CODE_FENCE,
+  LIB_CODE_DEPTH,
+  LIB_CODE_POISONED,
+  LIB_FRESH,
+  LIB_IDLE,
+  LIB_IN_CALL,
+  LIB_STOPPED,
+  LIB_MEM_CAP_PAGES,
+  LIB_TAG_LIVE,
+  LIB_TAG_FREE,
+  MEMORY_MODULE,
+  isPointerCls,
+  wasmLibValTypes,
+} from "./assembler/consts/library.js";
+import {
+  FOLD_DEPTH_CAP,
+  FENCE_FATAL_PREFIX,
+  NULL_PROTO_TOSTR_REFUSAL,
+  ACCESSOR_READ_REFUSAL,
+  PROTO_LINK_REFUSAL,
+} from "./assembler/consts/limits.js";
+import {
+  NUM_PROTO_METHOD_ARITY,
+  OBJECT_PROTO_MEMBERS,
+  FUNCTION_PROTO_MEMBERS,
+  ARRAY_PROTO_MEMBERS,
+  STRING_PROTO_MEMBERS,
+  BOOLEAN_PROTO_MEMBERS,
+} from "./assembler/consts/proto-members.js";
+import {
+  OPEN_FLAG_CODES,
+  OBJECT_STATICS,
+  MATH_LIB_FNS,
+  PROMISE_REACTION_METHODS,
+  TIMER_SCHEDULE_FNS,
+  RUNTIME_PLAIN_ERROR_TAGS,
+  FOREIGN_ERROR_TAG,
+  FLAT_STRING_EXPRS,
+  DYN_TEST_KINDS,
+} from "./assembler/consts/surfaces.js";
+import {
+  type FnEvalValue,
+  type FnEvalSub,
+  type FnEvalKey,
+  type FnEvalElem,
+  type FnEvalPattern,
+  type FnEvalPlan,
+  parseFnEvalConstruct,
+} from "./assembler/fn-eval/parser.js";
+import {
+  mayBeSlotUndef,
+  canonicalBool,
+  moduleCanLackKey,
+  capturesOwnBinding,
+  irHasReservedKeyLit,
+  moduleHasIdentityKeys,
+  zoneFreeDateLiteral,
+  isObjModelNode,
+  isIslandObjectCreate,
+  isJsSourceLoc,
+} from "./assembler/ir-facts.js";
+import {
+  reachableFunctionNames,
+  timerSurfaceReachable,
+  hostCallsReachable,
+  mathRandomReachable,
+  dateNowReachable,
+  perfNowReachable,
+} from "./assembler/reach/core.js";
+import {
+  fsCallReachable,
+  spawnSyncMayThrowView,
+  cpCallReachable,
+  eventModuleReachable,
+  pipeModuleReachable,
+} from "./assembler/reach/fs-child.js";
+import {
+  fetchModuleReachable,
+  netModuleReachable,
+  httpModuleReachable,
+  libCallWhere,
+  tlsHostKey,
+  isCryptoRandomKey,
+  isTlsKey,
+  closeOverrideReachable,
+} from "./assembler/reach/net.js";
+import {
+  hostStrReachable,
+  hostNumReachable,
+  procStreamReachable,
+  emitWarningReachable,
+  killReachable,
+  chdirReachable,
+  umaskReachable,
+  exitReachable,
+  exitListenerSurfaceReachable,
+  unhandledRejectionReachable,
+  rejectionHandledReachable,
+} from "./assembler/reach/process.js";
+import {
+  type TypedDynResolution,
+  type FnState,
+  type RecordInfo,
+  recordOrderSlot,
+  type FnEvalCtx,
+  type SettledPlan,
+  type WalkerCtx,
+} from "./assembler/state.js";
+import {
+  flatReadIds,
+  windowReadIds,
+  accumulatingIds,
+  hasStrConcat,
+  VIEW_PRODUCER_METHODS,
+  VIEW_READER_METHODS,
+  hasStrView,
+} from "./assembler/string-prescan.js";
+import { installPart } from "./assembler/install-part.js";
+import { radixIntPart } from "./assembler/coerce/radix-int.js";
+import { radixScanPart } from "./assembler/coerce/radix-scan.js";
+import { decimalScanPart } from "./assembler/coerce/decimal-scan.js";
+import { toNumberPart } from "./assembler/coerce/to-number.js";
 
 export { WasmUnsupportedError } from "./unsupported.js";
-
-/** Does `init` build a closure that captures `localId`, the binding it is
- * about to initialize? A generic deep scan (reachableFunctionNames' own
- * blunt-on-purpose precedent below): the closure may sit under a wrapper,
- * and any closure naming the id would otherwise capture the slot before
- * its box exists. */
-/** Unit U: can this expression's value be its slot kind's undefined? False
- * for fresh values — literals, arithmetic, comparisons, conversions. */
-function mayBeSlotUndef(e: WExpr): boolean {
-  switch (e.kind) {
-    case "numLit":
-    case "strLit":
-    case "boolLit":
-    case "bin":
-    case "unary":
-    case "strConcat":
-    case "toString":
-    case "toBool":
-    case "strEq":
-    case "strCmp":
-    case "isUndef":
-    case "arrayLit":
-    case "recordLit":
-    case "closure":
-    case "classRef":
-    case "new":
-      return false;
-    default:
-      return true;
-  }
-}
-
-/** Unit U: a bool expression that only ever answers 0 or 1 (never the
- * stored bool undefined, 2) — comparisons, tests and conversions. */
-function canonicalBool(e: WExpr): boolean {
-  switch (e.kind) {
-    case "boolLit":
-    case "bin":
-    case "unary":
-    case "toBool":
-    case "strEq":
-    case "strCmp":
-    case "unionIsTag":
-    case "unionEq":
-    case "isUndef":
-    case "instanceOf":
-    case "dynTest":
-    case "dynHasKey":
-    case "dynScalarEq":
-      return true;
-    case "logical":
-      return canonicalBool(e.left as WExpr) && canonicalBool(e.right as WExpr);
-    case "ternary":
-      return canonicalBool(e.then as WExpr) && canonicalBool(e.else_ as WExpr);
-    default:
-      return false;
-  }
-}
-
-/** S119 (i): can a checked dynamic value fill a record in this module? A
- * composite dynCheck, an island exit, or a function boxed into a dynamic
- * value (its thunk checks the arguments). */
-function moduleCanLackKey(mod: { functions: unknown }): boolean {
-  let found = false;
-  const seen = new Set<unknown>();
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object" || seen.has(v)) return;
-    seen.add(v);
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
-    const n = v as { kind?: unknown; type?: { kind?: unknown } };
-    const tk = n.type?.kind;
-    if ((n.kind === "dynCheck" || n.kind === "jsExit") && tk !== "f64" && tk !== "string" && tk !== "bool" && tk !== "dyn") found = true;
-    if (n.kind === "recordGet" && (n as { spreadCopy?: true }).spreadCopy === true) found = true;
-    if (n.kind === "dynFrom" && (n as { value?: { type?: { kind?: unknown } } }).value?.type?.kind === "func") found = true;
-    for (const x of Object.values(v)) visit(x);
-  };
-  visit(mod.functions);
-  return found;
-}
-
-function capturesOwnBinding(init: unknown, localId: string): boolean {
-  const seen = new Set<object>();
-  const visit = (v: unknown): boolean => {
-    if (v === null || typeof v !== "object" || seen.has(v)) return false;
-    seen.add(v);
-    if (Array.isArray(v)) return v.some(visit);
-    const o = v as { kind?: unknown; captures?: unknown };
-    if (o.kind === "closure" && Array.isArray(o.captures) && o.captures.includes(localId)) return true;
-    return Object.values(o).some(visit);
-  };
-  return visit(init);
-}
-
-/** Child keys of an IR node whose expression only MOVES into value
- * storage — exactly the operands the emitter walks with walkValue (a
- * store's value, a return, call arguments, literal elements/fields, an
- * element/field set, a union wrap). Every other operand position is
- * walked with walkExpr, i.e. read FLAT. */
-const VALUE_POSITIONS: ReadonlyMap<string, readonly string[]> = new Map([
-  ["varDecl", ["init"]],
-  ["assign", ["value"]],
-  ["return", ["value"]],
-  ["arraySet", ["value"]],
-  ["recordSet", ["value"]],
-  ["call", ["args"]],
-  ["callValue", ["args"]],
-  ["arrayLit", ["elems"]],
-  ["unionWrap", ["value"]],
-]);
-
-/** The ids among `ids` that some `varRef` in `roots` reads in a
- * NON-value position — the bindings with a code-unit read (strings unit
- * S1: their flat shadow is filled at every write rather than tested at
- * every read). A pure performance prescan: a binding it misses still
- * reads correctly through the tested (lazy) path, and one it wrongly
- * includes only pays a flatten per write. */
-/** Strings unit S2's extra value positions (a module with concatenation
- * nodes: Assembler.nodesLive): a class-field write and an assignment
- * expression move their value. */
-const ROPE_VALUE_POSITIONS: ReadonlyMap<string, readonly string[]> = new Map([
-  ["fieldSet", ["value"]],
-  ["assignExpr", ["value"]],
-]);
-
-function flatReadIds(roots: unknown, ids: ReadonlySet<string>, ropes: boolean, views = false): Set<string> {
-  const out = new Set<string>();
-  const seen = new Set<object>();
-  const visit = (v: unknown, valuePos: boolean): void => {
-    if (v === null || typeof v !== "object" || seen.has(v)) return;
-    seen.add(v);
-    if (Array.isArray(v)) {
-      for (const x of v) visit(x, valuePos);
-      return;
-    }
-    const o = v as { kind?: unknown; localId?: unknown; fields?: unknown };
-    if (o.kind === "varRef") {
-      if (!valuePos && typeof o.localId === "string" && ids.has(o.localId)) out.add(o.localId);
-      return;
-    }
-    // A concatenation's operands are read as it is: values when it
-    // builds a value (a node, strings unit S2), flat when it is read flat.
-    if (ropes && o.kind === "strConcat") {
-      const sc = o as { left?: unknown; right?: unknown };
-      visit(sc.left, valuePos);
-      visit(sc.right, valuePos);
-      return;
-    }
-    // A string ternary's arms and a sequence's result are read as the
-    // whole expression is.
-    if (ropes && (o.kind === "ternary" || o.kind === "seqExpr") && (o as { type?: { kind?: unknown } }).type?.kind === "string") {
-      const t = o as { cond?: unknown; then?: unknown; else_?: unknown; stmts?: unknown; result?: unknown };
-      if (o.kind === "ternary") {
-        visit(t.cond, false);
-        visit(t.then, valuePos);
-        visit(t.else_, valuePos);
-      } else {
-        visit(t.stmts, false);
-        visit(t.result, valuePos);
-      }
-      return;
-    }
-    // `.length` reads a value's stored length, never its code units.
-    if (ropes && o.kind === "strIntrinsic" && (o as { method?: unknown }).method === "length") {
-      visit((o as { receiver?: unknown }).receiver, true);
-      return;
-    }
-    // An undefined test of a string reads its value (the null test).
-    if (o.kind === "isUndef" && (o as { operand?: { type?: { kind?: unknown } } }).operand?.type?.kind === "string") {
-      visit((o as { operand?: unknown }).operand, true);
-      return;
-    }
-    // Strings unit S3: a window reader takes its receiver (a regex
-    // method its subject) as a VALUE — reading a view in place.
-    // ...and an array push moves its elements (the emitter's push case).
-    if (views && o.kind === "arrIntrinsic" && (o as { method?: unknown }).method === "push") {
-      const r = o as { receiver?: unknown; args?: unknown };
-      visit(r.receiver, false);
-      visit(r.args, true);
-      return;
-    }
-    if (views && (o.kind === "strIntrinsic" || o.kind === "regexIntrinsic")) {
-      const r = o as { method?: unknown; receiver?: unknown; args?: unknown };
-      const m = typeof r.method === "string" ? r.method : "";
-      const recvValue = o.kind === "strIntrinsic" ? VIEW_READER_METHODS.has(m) : VIEW_REGEX_SUBJECT_RECV.has(m);
-      const arg0Value = o.kind === "regexIntrinsic" && VIEW_REGEX_SUBJECT_ARG0.has(m);
-      if (recvValue || arg0Value) {
-        visit(r.receiver, recvValue);
-        if (Array.isArray(r.args)) r.args.forEach((a, i) => visit(a, i === 0 && arg0Value));
-        return;
-      }
-    }
-    const moves = typeof o.kind === "string" ? (VALUE_POSITIONS.get(o.kind) ?? (ropes ? ROPE_VALUE_POSITIONS.get(o.kind) : undefined)) : undefined;
-    for (const [k, x] of Object.entries(o)) {
-      if (o.kind === "recordLit" && k === "fields" && Array.isArray(x)) {
-        for (const f of x) {
-          if (f !== null && typeof f === "object") {
-            for (const [fk, fx] of Object.entries(f as object)) visit(fx, fk === "value");
-          }
-        }
-        continue;
-      }
-      visit(x, moves !== undefined && moves.includes(k));
-    }
-  };
-  visit(roots, false);
-  return out;
-}
-
-/** Strings unit S3: the ids among `ids` read DIRECTLY (a bare varRef) as
- * a window reader's operand — a VIEW_READER_METHODS receiver, a regex
- * method's subject. The emitter gives those with no flat read a window
- * shadow. A pure performance prescan, like flatReadIds. */
-function windowReadIds(roots: unknown, ids: ReadonlySet<string>): Set<string> {
-  const out = new Set<string>();
-  const seen = new Set<object>();
-  const bare = (x: unknown): void => {
-    const r = x as { kind?: unknown; localId?: unknown } | null;
-    if (r !== null && typeof r === "object" && r.kind === "varRef" && typeof r.localId === "string" && ids.has(r.localId)) out.add(r.localId);
-  };
-  const visit = (v: unknown): void => {
-    if (v === null || typeof v !== "object" || seen.has(v)) return;
-    seen.add(v);
-    if (Array.isArray(v)) {
-      for (const x of v) visit(x);
-      return;
-    }
-    const o = v as { kind?: unknown; method?: unknown; receiver?: unknown; args?: unknown };
-    const m = typeof o.method === "string" ? o.method : "";
-    if (o.kind === "strIntrinsic" && VIEW_READER_METHODS.has(m)) bare(o.receiver);
-    if (o.kind === "regexIntrinsic" && VIEW_REGEX_SUBJECT_RECV.has(m)) bare(o.receiver);
-    if (o.kind === "regexIntrinsic" && VIEW_REGEX_SUBJECT_ARG0.has(m) && Array.isArray(o.args)) bare(o.args[0]);
-    for (const x of Object.values(o)) visit(x);
-  };
-  visit(roots);
-  return out;
-}
-
-/** The ids among `ids` with an ACCUMULATING write (strings unit S2): an
- * assign/declaration/assignExpr whose value is a concatenation or reads
- * the binding itself (`s += x`, `s = "a" + s`, `s = f(s)`). Such a
- * binding stays LAZY even when read flat: an eager shadow would flatten
- * the fresh node at every write, turning a linear accumulation loop back
- * into a quadratic one; lazily, the flatten happens at the next flat read
- * (and once, if the reads come after the loop). */
-function accumulatingIds(roots: unknown, ids: ReadonlySet<string>, views = false): Set<string> {
-  const out = new Set<string>();
-  const seen = new Set<object>();
-  const mentions = (v: unknown, id: string, seen2: Set<object>): boolean => {
-    if (v === null || typeof v !== "object" || seen2.has(v)) return false;
-    seen2.add(v);
-    if (Array.isArray(v)) return v.some((x) => mentions(x, id, seen2));
-    const o = v as { kind?: unknown; localId?: unknown };
-    if (o.kind === "varRef" && o.localId === id) return true;
-    return Object.values(o).some((x) => mentions(x, id, seen2));
-  };
-  const visit = (v: unknown): void => {
-    if (v === null || typeof v !== "object" || seen.has(v)) return;
-    seen.add(v);
-    if (Array.isArray(v)) {
-      for (const x of v) visit(x);
-      return;
-    }
-    const o = v as { kind?: unknown; localId?: unknown; value?: unknown; init?: unknown };
-    if ((o.kind === "assign" || o.kind === "assignExpr" || o.kind === "varDecl") && typeof o.localId === "string" && ids.has(o.localId)) {
-      const value = o.kind === "varDecl" ? o.init : o.value;
-      if (value !== null && typeof value === "object") {
-        const vk = value as { kind?: unknown; method?: unknown };
-        // Strings unit S3: a view-producing write (`rest = src.slice(i)`)
-        // stays lazy too — an eager shadow would copy the view's span at
-        // every write, where the window readers need no copy at all.
-        const view = views && vk.kind === "strIntrinsic" && typeof vk.method === "string" && VIEW_PRODUCER_METHODS.has(vk.method);
-        if (vk.kind === "strConcat" || view || mentions(value, o.localId, new Set())) out.add(o.localId);
-      }
-    }
-    for (const x of Object.values(o)) visit(x);
-  };
-  visit(roots);
-  return out;
-}
-
-/** TSINTER_WASM_FLAT_CHECK=1: every no-test read of a filled flat shadow
- * also re-flattens the binding and traps unless the two agree — the
- * debug check that no write skipped the bindingSet funnel. */
-const FLAT_CHECK = process.env["TSINTER_WASM_FLAT_CHECK"] === "1";
-/** Perf unit P1: SCRIPTC_WASM_NO_LITPOOL=1 builds each string literal at
- * every evaluation again (A/B). */
-const NO_LITPOOL = process.env["SCRIPTC_WASM_NO_LITPOOL"] === "1";
-/** Perf unit P1: SCRIPTC_WASM_NO_I32=1 turns integer lowering off (A/B). */
-const NO_I32 = process.env["SCRIPTC_WASM_NO_I32"] === "1";
-/** Perf unit P1's pooled-literal audit (pushStrLitInto). */
-const LIT_CHECK = process.env["SCRIPTC_WASM_LIT_CHECK"] === "1";
-
-function valKey(t: ValType): string {
-  return t.kind === "ref" ? `r${t.nullable ? "?" : ""}${t.typeIndex}` : t.kind;
-}
-
-/** The entry's transitive closure over function-name references — the
- * same GENERIC deep scan `Assembler.reachableFunctions` does, hoisted out
- * because the timer prescan needs it BEFORE the assembler exists (imports
- * precede declared functions in the index space, so `tsinter.now` has to
- * be decided in the constructor). See that method for why the scan is
- * blunt on purpose.
- *
- * The scan sees literal function-name STRINGS, and the class surface has
- * none: `new`/`classRef` name a class and leave `.constructor` implied,
- * and `virtualCall` composes `%Class.method` from two fields whose callee
- * set is the whole subtree. Those edges are spelled out below, off the
- * shared class graph — miss one and a constructor or an override body
- * silently never lands. */
-/** Does the IR spell a string literal with the reserved symbol-key prefix
- * (U+D800 '@@': a well-known symbol's key, U3's Symbol.hasInstance)? */
-function irHasReservedKeyLit(mod: WModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const x of v) visit(x);
-      return;
-    }
-    const n = v as { kind?: unknown; value?: unknown };
-    if (n.kind === "strLit" && typeof n.value === "string" && n.value.startsWith("\uD800@@")) {
-      found = true;
-      return;
-    }
-    for (const x of Object.values(v)) visit(x);
-  };
-  visit(mod.functions);
-  visit(mod.globals);
-  return found;
-}
-
-function reachableFunctionNames(mod: WModule): Set<string> {
-  const names = new Set(mod.functions.map((f) => f.name));
-  const byName = new Map(mod.functions.map((f) => [f.name, f]));
-  const graph = buildClassGraph(asIrModule(mod), byName as unknown as Map<string, IrFunction>);
-  /** Every class in the static receiver's WHOLE HIERARCHY that declares
-   * `method` — the possible targets of one virtual dispatch. The walk
-   * starts at the hierarchy ROOT, not at `className`: the declaration a
-   * dispatch lands on may sit ABOVE the static receiver (validate.ts
-   * resolves it by walking the base chain upward, so `virtualCall{Dog,
-   * speak}` reaches `%Animal.speak` when Dog only inherits it), and the
-   * overrides sit below. One root-down walk covers both directions —
-   * may-throw.ts's virtualCall arm takes the same wide cover. */
-  const overridesOf = (className: string, method: string): string[] => {
-    const meta = graph.get(className);
-    if (meta === undefined) return [];
-    const out: string[] = [];
-    const walk = (m: typeof meta): void => {
-      if (m.def.methods?.includes(method) === true) out.push(m.def.name);
-      for (const c of m.children) walk(c);
-    };
-    walk(meta.root);
-    return out;
-  };
-  /** A class and every strict descendant — `newValue`'s callee could be
-   * any of them (may-throw.ts takes the same wide cover). */
-  const subtree = (className: string): string[] => {
-    const root = graph.get(className);
-    if (root === undefined) return [];
-    const out: string[] = [];
-    const walk = (m: typeof root): void => {
-      out.push(m.def.name);
-      for (const c of m.children) walk(c);
-    };
-    walk(root);
-    return out;
-  };
-  // Library mode: the exported functions are called from outside.
-  const roots = [mod.entry, ...((mod as { wasmLib?: { exports: { fnName: string }[] } }).wasmLib?.exports.map((e) => e.fnName) ?? [])];
-  const reachable = new Set<string>(roots);
-  const queue = [...roots];
-  // GH #191: the error-mirror helpers — the error encoding calls them.
-  for (const n of Object.values(mod.errViews ?? {})) {
-    if (names.has(n) && !reachable.has(n)) {
-      reachable.add(n);
-      queue.push(n);
-    }
-  }
-  const edge = (name: string): void => {
-    if (names.has(name) && !reachable.has(name)) {
-      reachable.add(name);
-      queue.push(name);
-    }
-  };
-  const scan = (node: unknown): void => {
-    if (typeof node === "string") {
-      edge(node);
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      const rec = node as Record<string, unknown>;
-      switch (rec["kind"]) {
-        case "new":
-        case "classRef":
-          edge(`%${rec["className"] as string}.constructor`);
-          break;
-        case "newValue": {
-          // The callee is classval-typed and the result names the class;
-          // any descendant's constructor may be the one that runs.
-          const t = rec["type"] as { kind?: string; className?: string } | undefined;
-          if (t?.kind === "object" && t.className !== undefined) {
-            for (const c of subtree(t.className)) edge(`%${c}.constructor`);
-          }
-          break;
-        }
-        case "virtualCall":
-          for (const c of overridesOf(rec["className"] as string, rec["method"] as string)) {
-            edge(`%${c}.${rec["method"] as string}`);
-          }
-          break;
-        default:
-          break;
-      }
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  while (queue.length > 0) {
-    const fn = byName.get(queue.pop()!);
-    if (fn !== undefined) scan(fn.body);
-  }
-  return reachable;
-}
-
-/** Does any reachable function name a `timers.*` libCall? Deliberately a
- * string scan over the IR rather than a per-kind walk: over-approximating
- * (a string literal spelling one of these names) costs an unused import,
- * while missing one would be a miscompile the emitter cannot recover
- * from.
- *
- * INC-26 P3's own addition: `process.activeResources` is NOT spelled
- * "timers." (it is its own libCall name), but its dispatch arm calls
- * `this.timers.reffedCounters()`, which touches the SAME timer-heap
- * globals `tick()`'s own `rearm` reads — and `tick()`, once built, always
- * needs the `now` import this prescan alone decides. A program that
- * reaches `process.activeResources` and NOTHING else "timers."-prefixed
- * would otherwise sail through this scan finding nothing, mint no `now`
- * import, then crash at emit time when `tick()` is built anyway
- * (`nowFuncOrThrow`'s own named throw, emitter.ts) — caught by this
- * pass's own forced-host file (wasm-host-process-p3.test.ts), not by any
- * corpus program, since `process.getActiveResourcesInfo()` reaches no
- * differential corpus lane. Exact-matched (not prefixed) since it is the
- * one deliberately-differently-named exception, not a family. */
-function timerSurfaceReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      // INC-26 P6 delta-02 (eba33a02484f182e): fs.existsChk's real-
-      // answer arm schedules a 0ms timer (fs-ladders.ts's own two-
-      // capture closure), which needs the timer heap's `now` import
-      // exactly like any "timers."-prefixed key — the SAME failure
-      // class this function's own comment above already documents for
-      // "process.activeResources", repeated here on purpose.
-      // INC-28 U2: an event module (cp.spawn / cp.spawnOpts, exact names —
-      // a prefix would also match the cp.spawnSync* keys) builds its
-      // `_loop` from the timer runtime, which reads `now`, whether or not
-      // the program arms a timer itself.
-      if (
-        node.startsWith("timers.") ||
-        // Unit H: node:timers/promises arms the same heap / queue.
-        node.startsWith("tp.") ||
-        node === "process.activeResources" ||
-        node === "fs.existsChk" ||
-        node === "cp.spawn" ||
-        node === "cp.spawnOpts" ||
-        node === "cp.spawnOptsRt"
-      ) {
-        found = true;
-      }
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
-}
-
-/** Does any reachable function call `math.random`? The `seed` twin of
- * timerSurfaceReachable above, EXACT-match rather than prefix-match —
- * math.random is the only key that draws, where the timers family has
- * many member keys sharing one prefix. Same over-approximation stance and
- * the same reason: a module that never draws must not declare `seed`
- * (INC-25 P1, design-number-v6.txt §8.1), and under-approximating would be
- * an emitter bug the runtime should say so by name for, not a silent
- * miscompile. */
-/* ── library mode (docs/design/wasm-library-mode.md) ─────────────────────
- * Linear memory, library mode: [0, LIB_ERR_BASE) holds the report prefix
- * (written right below the text when a failure reports), [LIB_ERR_BASE,
- * LIB_ERR_BASE + LIB_ERR_CAP) the failure text (the error buffer the
- * `tsinter_error_ptr/len` exports point at), and the output stage — the
- * scratch arena — starts at LIB_STAGE_BASE. */
-const LIB_ERR_BASE = 256;
-const LIB_ERR_CAP = 4096;
-const LIB_STAGE_BASE = LIB_ERR_BASE + LIB_ERR_CAP;
-/** The failure codes (the report import's first argument). */
-const LIB_CODE_UNCAUGHT = 1;
-const LIB_CODE_FENCE = 2;
-const LIB_CODE_DEPTH = 3;
-const LIB_CODE_POISONED = 4;
-/** The instance's state (the `%lib.state` global). */
-const LIB_FRESH = 0; // module evaluation has not run
-const LIB_IDLE = 1; // evaluated, no export call running
-const LIB_IN_CALL = 2; // an export call is running (seen at entry: it trapped)
-const LIB_STOPPED = 3; // a failure reported and trapped
-/** S147: the library contract's memory limit (1 GiB) and the heap's block
- * tags. */
-const LIB_MEM_CAP_PAGES = 16384;
-const LIB_TAG_LIVE = 0xa110c8ed | 0;
-const LIB_TAG_FREE = 0xf4eeb10c | 0;
-/** The module name of the linear-memory intrinsics (design §3.2). */
-const MEMORY_MODULE = "tsinter:memory";
-
-function isPointerCls(cls: IrWasmLibClass): boolean {
-  return cls === "string" || cls.startsWith("list<");
-}
-
-/** The wasm parameters of one library class (a pointer class is two). */
-function wasmLibValTypes(cls: IrWasmLibClass): ValType[] {
-  switch (cls) {
-    case "f64":
-      return [F64];
-    case "f32":
-      return [F32];
-    case "s64":
-    case "u64":
-      return [I64];
-    case "string":
-    case "list<u8>":
-    case "list<s32>":
-    case "list<u32>":
-    case "list<f32>":
-    case "list<f64>":
-      return [I32, I32];
-    default:
-      return [I32];
-  }
-}
-
-/** The host imports reachable code calls ("module.name"). */
-function hostCallsReachable(mod: WModule): Set<string> {
-  const reachable = reachableFunctionNames(mod);
-  const out = new Set<string>();
-  const scan = (node: unknown): void => {
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node === null || typeof node !== "object") return;
-    const o = node as { kind?: unknown; module?: unknown; name?: unknown };
-    if (o.kind === "hostCall") out.add(`${String(o.module)}.${String(o.name)}`);
-    for (const v of Object.values(node)) if (v !== null && typeof v === "object") scan(v);
-  };
-  for (const fn of mod.functions) if (reachable.has(fn.name)) scan(fn.body);
-  return out;
-}
-
-function mathRandomReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (node === "math.random") found = true;
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
-}
-
-/** Does any reachable function call `date.now`? `mathRandomReachable`'s
- * own exact-match shape (INC-25 P6, D3/D6) — the frontend already routes
- * `Date.now()`, `new Date().toISOString()` and `new Date().getTime()`
- * all through this one key (validate.ts's comment), so this single
- * prescan decides `wallClock`'s presence for every caller. */
-function dateNowReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      // INC-26 P6 delta-02 (eba33a02484f182e): fs.toUnixTimestamp's own
-      // negative-number branch calls wallClock directly (scr_fs_to_
-      // unix_timestamp's clock_gettime arm, ported) — a DIFFERENT IR
-      // node than "date.now" but the SAME host import, so this scan
-      // must recognize it too, exactly the precedent below (this file's
-      // own timerSurfaceReachable, "process.activeResources") already
-      // set for the identical failure class: a key that reuses a host
-      // import without spelling the name this scan looks for.
-      if (node === "date.now" || node === "fs.toUnixTimestamp") found = true;
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
-}
-
-/** Does any reachable function call `perf.now`? The SAME exact-match
- * shape, widening `now`'s own minting condition (abi.ts's own text,
- * INC-25 P6): `now` is present when `timerSurfaceReachable(mod) ||
- * perfNowReachable(mod)`. */
-function perfNowReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (node === "perf.now") found = true;
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
-}
-
-/** Does any reachable function reach an argv/env/cwd/platform HOST-FACT
- * key? INC-26 P1 (design-host-v7.txt §3B): `hostStr`'s minting condition.
- * A prefix match on "process.argv"/"process.env" (envGet/envSet/envUnset/
- * envPairs all share the prefix) plus an exact match on "process.cwd" and
- * "process.platform" — the same over-approximating shape as every prescan
- * above (an unused import in a refusing module costs nothing; missing one
- * would be an emitter bug). INC-26 P2 adds "path.resolve"/"path.
- * win32Resolve" AND "path.relative"/"path.win32Relative" — the FOUR path
- * keys that read the cwd, through PathBuilder's own `cwdSnapshot()` memo
- * (D2 ERRATUM 1): `relative`/`win32Relative` call `resolve`/`win32Resolve`
- * internally on BOTH arguments (scr_path.c's own scr_path_relative/
- * scr_path_win32_relative), so a program calling ONLY `path.relative`
- * (never `path.resolve` directly) still reaches the cwd snapshot — caught
- * by the 3D three-way oracle as a real "tsinter.hostStr was never
- * imported" crash on `path.posix.relative("a","ab")` before this fix.
- * Every OTHER path key needs no host fact at all.
- *
- * INC-26 P3 (design-host-v7.txt §3.2, brief-p3-v2.md §3A(i), delta D-1)
- * adds FIVE more exact matches: "process.arch", "process.execPath",
- * "process.versionsNode", "process.versionsOpenssl" — four genuine
- * HOST-FACT reads — AND "process.chdir", which is NOT itself a host-fact
- * key but whose OWN error arm reads readHostStr(HOST_STR_KIND_CWD, 0) for
- * the Node-shaped two-path message's "before" half (process.ts's own
- * accessor, the same one process.cwd's arm calls). THE RULE THIS PRESCAN
- * FOLLOWS (rev-26 CP1 pre-read D-1, generalizing P1's own "argv/env/cwd/
- * platform" list): a key joins this prescan when its ARM TOUCHES THE
- * IMPORT, never merely because the key "is a host fact" by name — the same
- * reasoning `hostNumReachable` below already applies to `stdinSetRawMode`
- * (whose gate reads `isTTY`) and to `emitWarning`/`onWarning` (whose
- * default report reads `pid`). Omitting chdir here is a null-import crash
- * on EVERY forced-host chdir row (the whole of design §0.5 W5) — caught by
- * this rule before any arm existed to crash. */
-function hostStrReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (
-        node.startsWith("process.argv") ||
-        node.startsWith("process.env") ||
-        node === "process.cwd" ||
-        node === "process.platform" ||
-        node === "path.resolve" ||
-        node === "path.win32Resolve" ||
-        node === "path.relative" ||
-        node === "path.win32Relative" ||
-        node === "process.arch" ||
-        node === "process.execPath" ||
-        node === "process.versionsNode" ||
-        node === "process.versionsOpenssl" ||
-        node === "process.chdir" ||
-        // INC-29 U3: pathToFileURL resolves against the cwd snapshot.
-        node === "url.pathToFileURL" ||
-        // S118: the host-dispatched pathToFileURL and bare path members
-        // (resolve/relative read the cwd on either arm)
-        node === "url.pathToFileURLHost" ||
-        node === "path.hostResolve" ||
-        node === "path.hostRelative" ||
-        // INC-26 P4 (design-host-v7.txt §3.5, abi.ts kinds 8/9): os.tmpdir
-        // and os.homedir are the pass's ONLY hostStr consumers — none of
-        // the 13 fs.* keys touches hostStr at all (fsCall stages paths
-        // OUTBOUND via its own stageStrUtf16-shaped writes, never through
-        // readHostStr; the UNKNOWN arm's text is a MODULE CONSTANT, A-11 —
-        // no hostStr kind 17 round trip). Confirmed by reading every P4 arm
-        // (fs.ts's own builder), not assumed from this table alone.
-        node === "os.tmpdir" ||
-        node === "os.homedir" ||
-        // INC-26 P5 (brief-p5-v3.md §3A, abi.ts kinds 10/11/13/14/15/16):
-        // six more os.* hostStr consumers, same idiom as P4's tmpdir/
-        // homedir pair above — every one a bare host-fact string read,
-        // never touching fsCall. os.totalmem is NOT here (it is a
-        // hostNum kind, added to hostNumReachable below instead).
-        node === "os.type" ||
-        node === "os.release" ||
-        node === "os.userName" ||
-        node === "os.userHomedir" ||
-        node === "os.userShell" ||
-        node === "os.networkInterfaces" ||
-        // INC-28 U1: every child the module starts is given an environment
-        // BY THE MODULE (abi.ts, cpCall) — its own map when the call has
-        // no env option — so each child_process key's arm reads the env
-        // snapshot (ensureEnv: hostNum kind 1, hostStr kinds 1/2), whether
-        // or not the program itself ever touches process.env.
-        node === "cp.spawnSync" ||
-        node === "cp.spawnSyncOpts" ||
-        node === "cp.spawnSyncStdioStr" ||
-        node === "cp.execSync" ||
-        node === "cp.execCapture" ||
-        node === "cp.execFileRun" ||
-        // INC-28 U2: an asynchronous child's environment comes from the
-        // same map (exact names; the cp.spawnSync* keys are listed above).
-        node === "cp.spawn" ||
-        node === "cp.spawnOpts" ||
-        node === "cp.spawnOptsRt"
-      ) {
-        found = true;
-      }
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
-}
-
-/** `hostNum`'s minting condition. Through INC-26 P2 this was an ALIAS of
- * `hostStrReachable` — argc and the env pair count ride the SAME
- * first-touch snapshot every argv/env key needs, so P1's own four-key set
- * (argv/env/cwd/platform, plus P2's four cwd-reading path keys) needed
- * both imports together and the alias was exact. INC-26 P3
- * (brief-p3-v2.md §3A(ii), rev-26 pre-read B-1 — "the largest defect the
- * pre-read found") BREAKS THE ALIAS: P3 adds thirteen hostNum-only keys
- * that never touch hostStr at all (a program reaching ONLY
- * `process.columns`, for instance, must mint hostNum WITHOUT hostStr, and
- * a program reaching only `process.execPath` must mint hostStr WITHOUT
- * hostNum — six programs in two groups are the Module.imports evidence:
- * 1468/1639 hostStr-only, 1448/1461/1571-optional-call/2314 hostNum-only).
- * THIS FUNCTION NOW HAS ITS OWN BODY, in `hostStrReachable`'s own idiom
- * (spelled the SAME WAY — `startsWith` for the argv/env prefixes, matching
- * `hostStrReachable` exactly, a lockstep rev-26 flagged (CP1 pre-read
- * E-4): the two lists must stay diffable against each other, so a later
- * pass adding an argv/env sibling is caught by both or neither, never
- * split). The union is: P1's own argv/env/cwd/platform set (the snapshot
- * both imports share) UNION P3's thirteen hostNum-only kinds UNION the two
- * keys whose ARM touches hostNum without being a host-fact themselves
- * (`stdinSetRawMode`'s gate reads `isTTY`; `emitWarning`/`onWarning`'s
- * default report reads `pid`) — the same "arm touches the import" rule
- * `hostStrReachable`'s own P3 addition states above. */
-function hostNumReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (
-        node.startsWith("process.argv") ||
-        node.startsWith("process.env") ||
-        node === "process.cwd" ||
-        node === "process.platform" ||
-        node === "process.pid" ||
-        node === "process.getuid" ||
-        node === "process.getgid" ||
-        node === "process.isTTY" ||
-        node === "process.columns" ||
-        node === "process.stdinSetRawMode" ||
-        node === "process.uptime" ||
-        node === "process.cpuUser" ||
-        node === "process.cpuSystem" ||
-        node === "process.cpuUserDiff" ||
-        node === "process.cpuSystemDiff" ||
-        node === "process.threadCpuUser" ||
-        node === "process.threadCpuSystem" ||
-        node === "process.threadCpuUserDiff" ||
-        node === "process.threadCpuSystemDiff" ||
-        node === "process.availableMemory" ||
-        node === "process.constrainedMemory" ||
-        node === "process.rusage" ||
-        node === "process.emitWarning" ||
-        node === "process.onWarning" ||
-        // INC-26 P5 (brief-p5-v3.md §3A, abi.ts hostNum kind 15): the
-        // sole new hostNum-only os.* key this pass adds.
-        node === "os.totalmem" ||
-        // INC-28 U1: the same five child_process keys as hostStrReachable,
-        // for the same reason (ensureEnv reads the env pair count).
-        node === "cp.spawnSync" ||
-        node === "cp.spawnSyncOpts" ||
-        node === "cp.spawnSyncStdioStr" ||
-        node === "cp.execSync" ||
-        node === "cp.execCapture" ||
-        node === "cp.execFileRun" ||
-        // INC-28 U2: and the two asynchronous keys, as hostStrReachable.
-        node === "cp.spawn" ||
-        node === "cp.spawnOpts" ||
-        node === "cp.spawnOptsRt" ||
-        // SEMANTICS.md S118: the run-time OS choices (hostNum kind 18) —
-        // the bare path module, path.sep/delimiter/os.EOL, the url win32
-        // arms, and every stream's default highWaterMark
-        node.startsWith("path.host") ||
-        node === "os.hostChoice" ||
-        node === "fs.oFlag" ||
-        node === "stream.hostDefaultHwm" ||
-        node.startsWith("url.fileURLToPath") ||
-        node === "url.pathToFileURLHost" ||
-        node.startsWith("readable.") ||
-        node.startsWith("writable.") ||
-        node.startsWith("duplex.") ||
-        node.startsWith("transform.") ||
-        node.startsWith("passthrough.") ||
-        // A process stream held as a value: a dynamic one answers isTTY
-        // and columns through hostNum (procStreamReachable).
-        node === "procStream"
-      ) {
-        found = true;
-      }
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
-}
-
-/** Does any reachable function hold a process output stream as a value
- * (the procStream type or its write)? Such a module boxes the streams as
- * dynamic HANDLEs (PS_TAG_STDOUT / PS_TAG_STDERR) when they cross into a
- * dynamic value, so its HANDLE surface carries the process-stream arms. */
-function procStreamReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (node === "procStream" || node === "procStream.write") found = true;
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn);
-  }
-  for (const g of mod.globals ?? []) scan(g);
-  return found;
-}
-
-/** The dynamic HANDLE tags of the process output streams: fd + 10, past
- * the net (1, 2), http (3..6) and fetch (7..10) families. */
-const PS_TAG_STDOUT = 11;
-const PS_TAG_STDERR = 12;
-
-/** Does any reachable function reach `process.emitWarning` specifically?
- * INC-26 P3 (brief-p3-v2.md §3D, rev-26 CP1 pre-read D-3/E-1) — a DEDICATED,
- * NARROWER prescan than `hostNumReachable`'s own emitWarning disjunct
- * above (that one guards MINTING THE hostNum IMPORT for the default
- * report's pid; this one guards INTERNING THE NEXTTICK QUEUE early enough
- * that no checkpoint is ever emitted before it exists — the two are
- * different hazards that happen to share a triggering key, and conflating
- * them was CP1's own M-15 defect, corrected here before it was built).
- * `emitCheckpointCore` (this file, `hasTicks` read) checks
- * `this.nextTickField !== null` — the PRIVATE FIELD, not the lazily-
- * interning `this.nextTick` GETTER — at the moment EACH checkpoint is
- * BUILT. The hazard is narrower than user-function walk order: it is that
- * `emitCheckpointCore` itself, while building a checkpoint, calls
- * `this.proms.report()` (cached — built on first use, right there), and
- * IF that generated dispatch arm is the first thing in the whole module to
- * touch `this.nextTick`, the touch lands one step after `hasTicks` was
- * already read at this function's own top. The fix is to force
- * `this.nextTick` (the GETTER, interning eagerly) from THIS prescan's
- * result, in the constructor, before any checkpoint can be built. (INC-26
- * B1 tried widening this to three more triggers — user-level
- * `unhandledRejectionReachable`/`rejectionHandledReachable`/a direct
- * `process.nextTick` scan — on the theory that ORDINARY walk order could
- * cause the same lateness. Proven unreachable and WITHDRAWN, B1:
- * `emitFirstCheckpoint` and `tick()` are each requested from exactly one
- * call site, both strictly after the whole module's function-walk loop
- * completes, so `hasTicks` is already final — from ordinary walked code,
- * not just from `process.emitWarning` — before any checkpoint is ever
- * built, timer-ful module or not. rev-27's proof:
- * inc26-work/inc26/rev27/findings-rev27-r139g-b1.txt; this pass's own
- * measurement: R139-g in wasm-host-boards-b1.test.ts, both stayed green
- * without the widening.) */
-function emitWarningReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (node === "process.emitWarning") found = true;
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
-}
-
-/** Does any reachable function call `process.kill` OR `process.killNum`?
- * INC-26 P3 (design-host-v7.txt §2.7, brief-p3-v2.md §3A(iii)) — `kill`'s
- * minting condition; BOTH libCall names share the one import (the
- * frontend splits string-vs-number signal at LOWERING time, never at the
- * emitter), so a program reaching either needs it. `exitReachable`'s exact
- * shape. */
-function killReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (node === "process.kill" || node === "process.killNum") found = true;
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
-}
-
-/** Does any reachable function call `process.chdir`? INC-26 P3 (design-host
- * -v7.txt §0.5 W5) — `chdir`'s minting condition, an exact match,
- * `exitReachable`'s shape. (Note: `process.chdir`'s own error arm ALSO
- * requires `hostStr` — see `hostStrReachable`'s own P3 addition above;
- * this predicate governs the `chdir` import specifically.) */
-function chdirReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (node === "process.chdir") found = true;
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
-}
-
-/** Does any reachable function call `process.umask` OR `process.umaskRead`?
- * INC-26 P3 (design-host-v7.txt §0.5 W4); INC-26 P4 (board #142) ADDS
- * `process.umaskRead` — the SAME import serves the SET and READ forms
- * (both arms call `tsinter.umask`, differing only in the `isRead`
- * argument), so a program reaching EITHER key needs it, exactly the
- * `killReachable` precedent (`process.kill` OR `process.killNum`, one
- * import). BUG FOUND BY THE P3 FORCED-HOST SUITE (wasm-host-process-p3.
- * test.ts's own umask read-form row): the prescan matched only the SET
- * key's name after R-C split the 0-ary form into its own IrLibFn, so a
- * 0-ary-only program never minted the import and crashed at
- * `umaskFuncOrThrow`. */
-function umaskReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (node === "process.umask" || node === "process.umaskRead") found = true;
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
-}
-
-/** Does any reachable function call one of the 13 fs.* keys behind
- * `fsCall`? INC-26 P4 (design-host-v7.txt §2.6, brief-p4-v2.md §3A) —
- * `fsCall`'s minting condition. UNLIKE kill/chdir/umask (each ONE key, one
- * arm), THIRTEEN keys share this ONE import — enumerated BY ARM, matching
- * the prescan-is-a-liability-list lesson (P3's own chdir-missed-at-CP1
- * precedent, repeated here on purpose rather than assumed safe): every arm
- * below was read at CP1 (cp1-plan-p4.txt §3) and none of the 13 touches
- * hostStr/hostNum, so this predicate governs `fsCall` alone. */
-function fsCallReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (
-        node === "fs.readFileSync" ||
-        node === "fs.writeFileSync" ||
-        node === "fs.appendFileSync" ||
-        node === "fs.existsSync" ||
-        node === "fs.mkdirSync" ||
-        node === "fs.mkdirRecursiveSync" ||
-        node === "fs.mkdtempSync" ||
-        node === "fs.rmSync" ||
-        node === "fs.rmOptsSync" ||
-        node === "fs.rmdirSync" ||
-        node === "fs.readdirSync" ||
-        node === "fs.unlinkSync" ||
-        node === "fs.accessSync" ||
-        // INC-26 P5 (brief-p5-v3.md §3A + the CP1 delta 29286fa4 ruling
-        // (2)/C-2): the eighteen fs-tail keys. rmRetrySync REUSES op 14's
-        // row (a third key alongside rmSync/rmOptsSync above) but still
-        // needs its OWN string here — the prescan gates on the KEY the
-        // program actually calls, not the op number it happens to share.
-        // readdirTypesSync likewise reuses op 2's row (D-8) but is its own
-        // key. statSync/lstatSync mint fsCall even though their RESULT
-        // (STATS_T) is consumed by the stats.* accessors, which do not
-        // themselves touch fsCall.
-        node === "fs.openSync" ||
-        node === "fs.closeSync" ||
-        node === "fs.readSync" ||
-        node === "fs.readFdSync" ||
-        node === "fs.readFdSyncBytes" ||
-        node === "fs.readFileSyncBytes" ||
-        node === "fs.writeFileSyncBytes" ||
-        node === "fs.readdirTypesSync" ||
-        node === "fs.chmodSync" ||
-        node === "fs.chownSync" ||
-        node === "fs.copyFileSync" ||
-        node === "fs.writeFileModeSync" ||
-        node === "fs.writeFileExclModeSync" ||
-        node === "fs.mkdirModeSync" ||
-        node === "fs.mkdirRecursiveModeSync" ||
-        node === "fs.rmRetrySync" ||
-        node === "fs.statSync" ||
-        node === "fs.lstatSync" ||
-        node === "fs.statBig" ||
-        node === "fs.fstatBig" ||
-        node === "fsp.statBig" ||
-        node === "fsp.open" ||
-        node === "fsp.openNum" ||
-        node.startsWith("fh.") ||
-        node === "fs.realpathSync" ||
-        // paperclip's stdlib batch 3
-        node === "fs.renameSync" ||
-        node === "fs.linkSync" ||
-        node === "fs.symlinkSync" ||
-        node === "fs.readlinkSync" ||
-        node === "fs.fsyncSync" ||
-        node === "fs.openSyncMode" ||
-        node === "fs.copyFileExclSync" ||
-        // The ten fsp promise twins (design §6.5): SYNCHRONOUS syscall +
-        // an already-settled promise, so they mint fsCall exactly like
-        // their sync siblings — no new import kind, no async machinery.
-        node === "fsp.readFile" ||
-        node === "fsp.readFileBytes" ||
-        node === "fsp.writeFile" ||
-        node === "fsp.rm" ||
-        node === "fsp.stat" ||
-        node === "fsp.mkdir" ||
-        node === "fsp.mkdirRecursive" ||
-        node === "fsp.mkdirRecursiveMode" ||
-        node === "fsp.writeFileMode" ||
-        node === "fsp.writeFileExclMode" ||
-        node === "fsp.readdir" ||
-        node === "fsp.unlink" ||
-        node === "fsp.chmod" ||
-        node === "fsp.realpath" ||
-        node === "fsp.mkdtemp" ||
-        node === "fsp.copyFile" ||
-        node === "fsp.access" ||
-        node === "fsp.rmOpts" ||
-        // INC-26 P6 delta-02 (eba33a02484f182e): fs.existsChk's real-
-        // answer arm reuses P4's existsSyncHelper (fs.ts:1754), which
-        // calls fsCall internally — the SAME failure class as the other
-        // two additions in this file, added here rather than assumed
-        // safe because 2595 happens to ALSO call fs.existsSync directly
-        // (already on this list) and would otherwise mask the gap by
-        // coincidence, not correctness.
-        node === "fs.existsChk" ||
-        // CHECKPOINT-2 (as predicted by the CHECKPOINT-1 comment above):
-        // fs.mkdtempSyncChk's REAL-op arm reuses P4's mkdtempSyncHelper
-        // (fs.ts's own buildReadLengthOp, op 3), which calls fsCall
-        // internally — the identical failure class, found by a build-
-        // time "emitter bug: an fs key (op 3) was reached but tsinter.
-        // fsCall was never imported" on a program using ONLY this key.
-        node === "fs.mkdtempSyncChk"
-      ) {
-        found = true;
-      }
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
-}
-
-/** INC-28 U1: the module the may-throw analysis reads. On this tier the
- * three spawnSync keys THROW (Node's own argument validation —
- * ERR_INVALID_ARG_VALUE, ERR_OUT_OF_RANGE, ERR_UNKNOWN_SIGNAL — before the
- * child runs), where the native lanes never do (board #209 owns their
- * cells), so the shared may-throw list (ir/nodes.ts MAY_THROW_LIB_FNS)
- * deliberately does not carry them. Without a pending check after every
- * call that can reach one, a caller would never see the throw. So when the
- * module contains one of the three, the analysis runs over a COPY in which
- * exactly those libCall names read as cp.execSync (already on the list);
- * the copy is used for nothing else and never emitted. A module with none
- * of them gets the ORIGINAL object back — its analysis, and its bytes, are
- * exactly what they were. INC-28 U2 adds the asynchronous keys that throw
- * here and not on the native lanes: spawn and spawn with options (the same
- * argument validation, and the synchronously thrown spawn failures), and
- * kill with a number (Node's ERR_UNKNOWN_SIGNAL for a number naming no
- * signal; child.kill with a name is already on the shared list). */
-function spawnSyncMayThrowView(mod: WModule): WModule {
-  // INC-29 U1: node:net's synchronous throws on this tier — listen's
-  // ERR_SERVER_ALREADY_LISTEN and port check, connect's host and port
-  // checks, and server.address().port before a listen (null.port).
-  // Board #233: parseGetTime's S069 fence throws on this tier only (the
-  // native lanes answer a value), so a caller must check after the call;
-  // without it the fence was swallowed inside a function and an uncaught
-  // one at top level exited 0 with no output.
-  // Board #235: encodeURI / encodeURIComponent throw URIError on a lone
-  // surrogate on this tier (UTF-16 strings); the native lanes' UTF-8
-  // strings cannot hold one, so the shared list says they never throw.
-  const keys = new Set([
-    "date.parseGetTime",
-    "str.encodeUri",
-    "str.encodeUriComponent",
-    "cp.spawnSync", "cp.spawnSyncOpts", "cp.spawnSyncStdioStr", "cp.spawn", "cp.spawnOpts", "cp.spawnOptsRt", "child.killNum",
-    "net.listen", "net.listenCb", "net.listenOpts", "net.listenOptsCb", "net.connect", "net.connectCb", "net.serverPort",
-    // node:querystring: escape and stringify throw URIError
-    // [ERR_INVALID_URI] for a string ending in a surrogate (encodeStr);
-    // the native lanes never throw there (board #232).
-    "qs.escape", "qs.stringify",
-    // Unit H: Atomics.wait's index check throws Node's RangeError on this
-    // tier; the native lanes trap on an out-of-range index instead.
-    "atomics.wait",
-    // Unit G2: an interface's 'close' listeners run inside close(), and a
-    // throw from one reaches close()'s caller.
-    "rl.close",
-    // GH #91: `k in obj` with a runtime key throws here (Node's TypeError
-    // on a primitive receiver, the named refusals); the native lanes'
-    // scr_dyn_has_key never throws.
-    "dyn.hasKey",
-    // Unit U: the packed argument list's own check (a slot's undefined).
-    "path.hostJoin", "path.hostResolve",
-    // GH #86 review: Node's ERR_INVALID_ARG_TYPE at a builtin's parameter.
-    "dyn.argStr",
-    // GH #86 review: a runtime options record's invalid highWaterMark or
-    // unknown readable encoding throws Node's TypeError on this tier.
-    "readable.initDyn", "writable.initDyn",
-  ]);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      const rec = node as Record<string, unknown>;
-      if (rec["kind"] === "libCall" && typeof rec["fn"] === "string" && keys.has(rec["fn"])) {
-        found = true;
-        return;
-      }
-      // GH #93: repeat's RangeErrors are catchable on this tier.
-      if (rec["kind"] === "strIntrinsic" && rec["method"] === "repeat") {
-        found = true;
-        return;
-      }
-      for (const value of Object.values(rec)) scan(value);
-    }
-  };
-  scan(mod.functions);
-  // INC-29 U4: the socketless TLS keys (createSecureContext, the CA store) throw too.
-  const netKeys = netModuleReachable(mod) || libCallWhere(mod, isTlsKey);
-  // Strings unit S2: a concatenation past V8's string length limit throws
-  // Node's RangeError on this tier (the native lanes abort), so each one
-  // reads as a throwing call.
-  const concats = hasStrConcat(mod);
-  // a BigInt module: `in` over a dynamic BigInt throws V8's TypeError
-  const bigKeys = moduleUsesBigint(asIrModule(mod));
-  if (!found && !netKeys && !concats && !bigKeys) return mod;
-  const copy = (node: unknown): unknown => {
-    if (Array.isArray(node)) return node.map(copy);
-    if (node !== null && typeof node === "object") {
-      const out: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(node as Record<string, unknown>)) out[k] = copy(v);
-      if (out["kind"] === "libCall" && typeof out["fn"] === "string" && keys.has(out["fn"])) out["fn"] = "cp.execSync";
-      // INC-29 U2: every node:http key can throw here (Node's validation
-      // ladders, the named fences), so each reads as a throwing call.
-      if (out["kind"] === "libCall" && typeof out["fn"] === "string" && out["fn"].startsWith("http.")) out["fn"] = "cp.execSync";
-      // INC-29 U4: every node:tls / node:https / CA-store / node:dgram key
-      // can throw here (Node's ladders, the host's material errors, the
-      // named fences).
-      if (out["kind"] === "libCall" && typeof out["fn"] === "string" && (isTlsKey(out["fn"]) || out["fn"].startsWith("dgram."))) out["fn"] = "cp.execSync";
-      // INC-29 U1 (review): in a module that boxes net handles, `in` on a
-      // checked-dynamic value can throw (the handle fence), so it reads as
-      // a throwing call here.
-      if (out["kind"] === "strConcat") {
-        return { kind: "libCall", fn: "cp.execSync", args: [out["left"], out["right"]], type: out["type"], loc: out["loc"] };
-      }
-      if (out["kind"] === "strIntrinsic" && out["method"] === "repeat") {
-        return { kind: "libCall", fn: "cp.execSync", args: [out["receiver"], ...(out["args"] as unknown[])], type: out["type"], loc: out["loc"] };
-      }
-      if (out["kind"] === "dynHasKey" && (netKeys || bigKeys)) {
-        return { kind: "libCall", fn: "cp.execSync", args: [out["value"]], type: out["type"], loc: out["loc"] };
-      }
-      return out;
-    }
-    return node;
-  };
-  return { ...mod, functions: copy(mod.functions) as WModule["functions"] };
-}
-
-/** Does any reachable function call one of the five child_process keys
- * behind `cpCall`? INC-28 U1 (abi.ts) — `cpCall`'s minting condition, in
- * fsCallReachable's exact shape. Enumerated BY ARM: each of the five runs
- * a child through `%w.cp.run`; the spawnRes.* readers only read a struct
- * and never touch the import, so they are not here. */
-function cpCallReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (
-        node === "cp.spawnSync" ||
-        node === "cp.spawnSyncOpts" ||
-        node === "cp.spawnSyncStdioStr" ||
-        node === "cp.execSync" ||
-        node === "cp.execCapture" ||
-        node === "cp.execFileRun" ||
-        // INC-28 U2: ops 5-8 (abi.ts) — spawn's SPAWN, and the KILL, UNREF
-        // and RELEASE a ChildProcess's own members send.
-        node === "cp.spawn" ||
-        node === "cp.spawnOpts" ||
-        node === "cp.spawnOptsRt" ||
-        node === "child.kill" ||
-        node === "child.killNum" ||
-        node === "child.unref" ||
-        // INC-28 U3: op 9, FLOW, sent by a stream's first 'data' listener.
-        node === "stream.onData"
-      ) {
-        found = true;
-      }
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
-}
-
-/** Is this an EVENT MODULE — does any reachable function call `cp.spawn`
- * or `cp.spawnOpts`? INC-28 U2 (abi.ts): such a module imports `evPoll`
- * and exports `_loop` instead of `_tick`. EXACT names: "cp.spawn" is a
- * prefix of the synchronous cp.spawnSync* keys, which must not make a
- * module an event module. */
-function eventModuleReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (node === "cp.spawn" || node === "cp.spawnOpts" || node === "cp.spawnOptsRt") found = true;
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
-}
-
-/** INC-29 U1: is this a NET MODULE — does any reachable function call a
- * node:net libCall that can start host I/O? Such a module imports
- * `netCall` (and `evPoll`) and exports `_loop` (abi.ts). Keyed on libCall
- * NODES (never a string literal that happens to spell a key), and the
- * three keys that never reach the host are left out: the attempt-budget
- * pair (a module global) and the runtime option-bag check (it always
- * throws). */
-/** #227: what of the fetch surface a reachable function reaches (the
- * island ops the front end lowers it to: jsOp globalGet "fetch" /
- * "AbortSignal"): "fetch" when fetch() itself is called (an event module
- * importing tsinter.fetch), "signal" when only the AbortSignal statics
- * are (the values, no import), else "none". */
-function fetchModuleReachable(mod: WModule): "none" | "signal" | "fetch" {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  let signal = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      const rec = node as Record<string, unknown>;
-      if (rec["kind"] === "jsOp" && rec["op"] === "globalGet" && rec["name"] === "fetch") {
-        found = true;
-        return;
-      }
-      if (rec["kind"] === "jsOp" && rec["op"] === "globalGet" && rec["name"] === "AbortSignal") signal = true;
-      for (const value of Object.values(rec)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found ? "fetch" : signal ? "signal" : "none";
-}
-
-function netModuleReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  const pure = new Set(["net.getAutoSelTimeout", "net.setAutoSelTimeout", "net.connectOptsChk"]);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      const rec = node as Record<string, unknown>;
-      if (rec["kind"] === "libCall" && typeof rec["fn"] === "string" && rec["fn"].startsWith("net.") && !pure.has(rec["fn"])) {
-        found = true;
-        return;
-      }
-      // INC-29 U2: node:http is built over node:net's sockets (http.ts).
-      if (rec["kind"] === "libCall" && typeof rec["fn"] === "string" && rec["fn"].startsWith("http.")) {
-        found = true;
-        return;
-      }
-      // INC-29 U4: TLS sockets and servers are net's (tls.ts); UDP
-      // sockets share its handle table and event source (dgram.ts).
-      if (rec["kind"] === "libCall" && typeof rec["fn"] === "string" &&
-          ((isTlsKey(rec["fn"]) && !TLS_SOCKETLESS_KEYS.has(rec["fn"])) || rec["fn"].startsWith("dgram."))) {
-        found = true;
-        return;
-      }
-      for (const value of Object.values(rec)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
-}
-
-/** INC-29 U2: is this an HTTP MODULE — does any reachable function call a
- * node:http libCall? Such a module is a net module (netModuleReachable
- * counts the same keys) whose sockets and servers carry http.ts's fields. */
-function httpModuleReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      const rec = node as Record<string, unknown>;
-      // INC-29 U4: node:https is node:http over TLS (http.ts, tls.ts).
-      if (rec["kind"] === "libCall" && typeof rec["fn"] === "string" && (rec["fn"].startsWith("http.") || rec["fn"].startsWith("https."))) {
-        found = true;
-        return;
-      }
-      for (const value of Object.values(rec)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
-}
-
-/** INC-29 U4: a libCall node anywhere in a reachable function whose
- * name `pred` accepts. */
-function libCallWhere(mod: WModule, pred: (fn: string, args: readonly unknown[]) => boolean): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      const rec = node as Record<string, unknown>;
-      if (rec["kind"] === "libCall" && typeof rec["fn"] === "string" && pred(rec["fn"], Array.isArray(rec["args"]) ? (rec["args"] as unknown[]) : [])) {
-        found = true;
-        return;
-      }
-      for (const value of Object.values(rec)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
-}
-
-/** Does any emitted function contain a string concatenation (strConcat)?
- * Strings unit S2: only a concatenation in value position builds a
- * concatenation node, so a module with none holds flat strings only and
- * keeps S1's plain-cast flatten crossing — byte-identical to a build
- * before ropes existed. Scans the same reachable set as libCallWhere. */
-function hasStrConcat(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      const rec = node as Record<string, unknown>;
-      if (rec["kind"] === "strConcat") {
-        found = true;
-        return;
-      }
-      for (const value of Object.values(rec)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
-}
-
-/** Strings unit S3 (slices.ts): the string methods whose result can be a
- * slice VIEW (in value position), and whose receiver a reader can take as
- * a window. */
-const VIEW_PRODUCER_METHODS: ReadonlySet<string> = new Set(["slice", "substring", "trim", "trimStart", "trimEnd"]);
-/** The string methods that read their receiver through a window (no
- * materialisation): the hot readers and the producers. */
-const VIEW_READER_METHODS: ReadonlySet<string> = new Set([
-  "charCodeAt", "charAt", "cpAt", "indexOf", "includes", "startsWith", "endsWith",
-  "slice", "substring", "trim", "trimStart", "trimEnd",
-]);
-/** Regex methods that build pieces (rows, global-match and split pieces —
- * views at 13 units or more). */
-const VIEW_REGEX_PIECE_METHODS: ReadonlySet<string> = new Set([
-  "exec", "execInto", "match", "matchInto", "matchAll", "matchAllInto", "split", "splitLimit",
-]);
-/** Regex methods whose SUBJECT a window reader takes (the subject is the
- * receiver for match/search, args[0] for test/exec). */
-const VIEW_REGEX_SUBJECT_RECV: ReadonlySet<string> = new Set(["match", "matchInto", "search"]);
-const VIEW_REGEX_SUBJECT_ARG0: ReadonlySet<string> = new Set(["test", "exec", "execInto"]);
-
-/** Object keys (docs/design/object-keys.md): does the module name a
- * Map/Set (WeakMap/WeakSet) type whose key is compared by identity — any
- * key that is not a number, string, symbol or server handle? Only such a
- * module gives records, vectors, class instances, dynamic objects and maps
- * their identity-hash slot; every other module's layout is unchanged.
- * Scans the whole module (types live in locals, fields, arms and nodes). */
-function moduleHasIdentityKeys(mod: WModule): boolean {
-  let found = false;
-  const seen = new Set<object>();
-  const scan = (node: unknown): void => {
-    if (found || node === null || typeof node !== "object") return;
-    if (seen.has(node)) return;
-    seen.add(node);
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    const rec = node as Record<string, unknown>;
-    const k = rec["kind"];
-    if (k === "map" && typeof rec["key"] === "object" && typeof rec["value"] === "object" && rec["key"] !== null) {
-      if (!isPrimitiveMapKey(rec["key"] as IrType)) {
-        found = true;
-        return;
-      }
-    } else if (k === "set" && typeof rec["elem"] === "object" && rec["elem"] !== null && rec["method"] === undefined) {
-      if (!isPrimitiveMapKey(rec["elem"] as IrType)) {
-        found = true;
-        return;
-      }
-    }
-    for (const value of Object.values(rec)) scan(value);
-  };
-  scan(mod);
-  return found;
-}
-
-/** Does any emitted function build a slice view (strings unit S3)? A
- * view-producing string method (VIEW_PRODUCER_METHODS), a split, or a
- * regex method that builds pieces. A module with none holds no view and
- * is byte-identical to one built before views existed. Scans the same
- * reachable set as hasStrConcat. */
-function hasStrView(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      const rec = node as Record<string, unknown>;
-      const m = rec["method"];
-      if (typeof m === "string") {
-        if ((rec["kind"] === "strIntrinsic" && (VIEW_PRODUCER_METHODS.has(m) || m === "split")) || (rec["kind"] === "regexIntrinsic" && VIEW_REGEX_PIECE_METHODS.has(m))) {
-          found = true;
-          return;
-        }
-      }
-      for (const value of Object.values(rec)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
-}
-
-/** S113: a date.parseGetTime argument that can never be an offset-less
- * date-time — a string literal ending in a zone (Z, ±HH:MM, " GMT"), a
- * date with no time, or one with no ASCII digit (always NaN). Such a parse
- * never asks the host's zone. */
-function zoneFreeDateLiteral(arg: unknown): boolean {
-  if (arg === null || typeof arg !== "object") return false;
-  const rec = arg as { kind?: unknown; value?: unknown };
-  if (rec.kind !== "strLit" || typeof rec.value !== "string") return false;
-  const s = rec.value;
-  return (
-    /(Z|[+-]\d\d:\d\d| GMT)$/.test(s) ||
-    /^([+-]\d{6}|\d{4})(-\d\d(-\d\d)?)?$/.test(s) ||
-    !/[0-9]/.test(s)
-  );
-}
-
-/** INC-29 U4: a TLS key that needs the host's engine or stores (imports
- * tlsCall). Reading the bundled roots, getCACertificates('bundled' /
- * 'default') by literal, and setDefaultCACertificates are the module's
- * own data and never reach the host. */
-function tlsHostKey(fn: string, args: readonly unknown[]): boolean {
-  if (!isTlsKey(fn)) return false;
-  if (fn === "tlsca.root" || fn === "tlsca.set") return false;
-  if (fn === "tlsca.get") {
-    const a = args[0] as Record<string, unknown> | undefined;
-    return !(a !== undefined && a["kind"] === "strLit" && (a["value"] === "bundled" || a["value"] === "default"));
-  }
-  return true;
-}
-
-/** A node:crypto key that draws randomness (imports `random`). */
-function isCryptoRandomKey(fn: string): boolean {
-  return fn === "crypto.randomUUID" || fn === "crypto.randomBytes" || fn === "crypto.randomBytesToString";
-}
-
-/** INC-29 U4: a node:tls / node:https / CA-store key (tls.ts). */
-function isTlsKey(fn: string): boolean {
-  return fn.startsWith("tls.") || fn.startsWith("https.") || fn.startsWith("tlsca.") || fn === "net.serverOnSecureConnection";
-}
-
-/** INC-29 U4: the TLS keys that never open a socket or a server. */
-const TLS_SOCKETLESS_KEYS: ReadonlySet<string> = new Set([
-  "tls.caCertsChk", "tls.createSecureContext", "tls.createSecureContextDyn", "tls.pemDyn",
-  "tlsca.get", "tlsca.root", "tlsca.set",
-]);
-
-/** INC-29 U1: does any function set a net.Server's close override
- * (`server.close = fn`)? */
-function closeOverrideReachable(mod: WModule): boolean {
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      const rec = node as Record<string, unknown>;
-      if (rec["kind"] === "libCall" && rec["fn"] === "net.serverSetCloseOverride") {
-        found = true;
-        return;
-      }
-      for (const value of Object.values(rec)) scan(value);
-    }
-  };
-  scan(mod.functions);
-  return found;
-}
-
-/** INC-28 U3: does this module PIPE a child's output — a reachable
- * `cp.spawnOpts` with a "pipe" (mode 3) output slot, or a reachable
- * child.stdout / child.stderr read or stream listener? Only such a module's
- * ChildProcess carries its streams and its poll phase reads the stream
- * kinds (childasync.ts); every other module's bytes stay U2's. */
-function pipeModuleReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  const keys = new Set(["child.stdout", "child.stderr", "stream.onData", "stream.onEnd"]);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      const rec = node as Record<string, unknown>;
-      if (rec["kind"] === "libCall" && typeof rec["fn"] === "string") {
-        if (keys.has(rec["fn"])) {
-          found = true;
-          return;
-        }
-        if (rec["fn"] === "cp.spawnOpts" && Array.isArray(rec["args"])) {
-          const args = rec["args"] as { kind?: string; value?: unknown }[];
-          if ([args[3], args[4]].some((a) => a?.kind === "numLit" && a.value === 3)) {
-            found = true;
-            return;
-          }
-        }
-      }
-      for (const value of Object.values(rec)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
-}
-
-/** Does any reachable function call `process.exit`? INC-26 P1's `exit`
- * minting condition — exact match, the same shape `mathRandomReachable`
- * and `dateNowReachable` use. */
-function exitReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (node === "process.exit") found = true;
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
-}
-
-/** Does any reachable function call `process.onExit` or `process.offExit`?
- * INC-26 P1 — a STATIC, ORDER-INDEPENDENT fact computed once in the
- * constructor, deliberately NOT `this.proc.hasExitListenerSurface()` (a
- * runtime flag that only reflects the walk's progress SO FAR). The four
- * drain-gate call sites (reportUncaughtHelper, emitReport via
- * `drainAtQuiescence`-shaped deps, `_start`'s tail) are each reached the
- * FIRST time some construct anywhere in the program needs them — which
- * can be BEFORE a LATER `process.onExit` call is ever walked (an early
- * throw-check building `reportUncaughtHelper` while a later statement
- * still hasn't registered a listener is not hypothetical: nothing about
- * source order guarantees otherwise). Gating on this prescan instead of
- * the mutable flag means the gate is correct regardless of which
- * construct happens to trigger a lazy builder first. */
-function exitListenerSurfaceReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (node === "process.onExit" || node === "process.offExit") found = true;
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
-}
-
-/** Does any reachable function call `process.onUnhandledRejection`? INC-26
- * P1 — the SAME static-prescan reasoning as exitListenerSurfaceReachable:
- * the ledger walk's own report() function (promises.ts) is memoized and
- * can be built from any construct in the program, so the "does a listener
- * exist" gate must be an order-independent fact, not the mutable list
- * state. `offUnhandledRejection`'s own reach does NOT gate this — removing
- * a listener presupposes registering one first, so `onUnhandledRejection`
- * alone is the complete condition. */
-function unhandledRejectionReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (node === "process.onUnhandledRejection") found = true;
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
-}
-
-/** Does any reachable function call `process.onRejectionHandled`? RULING
- * P1-R3: the SAME static-prescan reasoning as unhandledRejectionReachable
- * — the two promise-subscription entry points (`subscribe`, `subscribeHandled`
- * in promises.ts) that must check for a fire are memoized/shared machinery,
- * so "does a rejectionHandled listener exist" must be an order-independent
- * fact. `offRejectionHandled` does not exist in this increment's key set
- * (survey, CP1 §2) so there is no removal reach to fold in. */
-function rejectionHandledReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (node === "process.onRejectionHandled") found = true;
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
-}
 
 /** The program's source texts while a module is emitted (emitWasmModule's
  * `sourceTexts`): what a backend-built fence reads its line from. */
@@ -2252,1179 +548,222 @@ export function surveyWasmModule(mod: IrModule): string[] {
   return [...seen];
 }
 
-
-/** A resolution value cast from an `any` into a typed slot (board #234):
- * the checked-dynamic `dynCheck` or the island's `jsExit`. */
-type TypedDynResolution = Extract<IrExpr, { kind: "dynCheck" | "jsExit" }>;
-
-/* ── per-function state ────────────────────────────────────────────────── */
-
-interface FnState {
-  fn: WFunction;
-  code: Code;
-  /** Perf unit P1: the unboxed f64 locals held in i32 slots (i32.ts),
-   * with their proven ranges. */
-  i32Locals: Map<string, Range>;
-  /** IR local id → wasm local index (params first, then the rest in
-   * locals[] order — wasm's required layout). */
-  localIndex: Map<string, number>;
-  /** IR local id → its IrLocal entry, for the boxed/tdz use-site gates. */
-  localById: Map<string, IrLocal>;
-  /** Non-param locals' wasm types, extended by scratch allocation. */
-  localsOut: ValType[];
-  /** Strings unit S1: an unboxed string param/local's FLAT SHADOW — a
-   * `(ref null $chars)` slot caching the flat form of the value the
-   * binding holds. Every write goes through bindingSet, which keeps it
-   * in step. A hot loop over a string binding flattens once, not per
-   * access (measured: a per-read cast cost a charCodeAt lexer ~18%). */
-  flatShadow: Map<string, number>;
-  /** The shadowed bindings with a code-unit read (flatReadIds): their
-   * shadow is FILLED at every write (params also on entry) and read with
-   * no test. The others are LAZY: a write clears the shadow and a flat
-   * read tests it — so `const r = a + b; return r` never flattens. */
-  eagerFlat: Set<string>;
-  /** Strings unit S3: a WINDOW SHADOW for an unboxed string local/param
-   * whose code-unit reads are all window readers (slices.ts — charCodeAt,
-   * slice, indexOf, a regex subject...; windowReadIds) — three slots
-   * holding the value's window (base, off, len), filled in O(1) at every
-   * write (bindingSet) and on entry, so those reads pay no shape test and
-   * a view is never copied. */
-  winShadow: Map<string, { b: number; off: number; len: number }>;
-  /** Scratch locals, pooled per type so heavy functions don't grow a
-   * local per use site. */
-  scratchFree: Map<string, number[]>;
-  /** Structured-control nesting: every OPEN block/loop/if inside the body
-   * is one label, so a br's relative immediate is (depth - 1 - targetPos).
-   * All structured instructions must go through the open/close helpers or
-   * this count (and every enclosed br) silently skews. */
-  depth: number;
-  /** Enclosing break/continue targets, innermost last. Positions are the
-   * `depth` at which the target's label was opened. `continuePos` is null
-   * for the targets `continue` skips (switch, labeled blocks). */
-  control: { kind: "loop" | "switch" | "block"; labels: string[]; breakPos: number; continuePos: number | null }[];
-  /** Active optional chains: chain id → the local holding the narrowed
-   * receiver, read by chainRecv inside the chain's body. */
-  chainBinds: Map<string, number>;
-  /** Enclosing exception handlers, innermost last: the block position an
-   * unwind branches to (a catch block, or a finally's exception entry).
-   * Empty ⇒ the unwind returns a dummy out of the function. */
-  tryStack: number[];
-  /** Enclosing finally regions' PENDING-RETURN entries, innermost last: a
-   * `return` inside try/catch parks its value in pretLocal and branches
-   * to the innermost entry instead of returning (emit-stmts.ts's
-   * finallyStack, ported). `used` gates the third finally copy — an
-   * entry nothing branched to emits `unreachable` in its place. */
-  finallyStack: { pos: number; used: boolean }[];
-  /** The parked return value's local (lazily allocated; null until a
-   * return actually crosses a finally, and never for void returns). */
-  pretLocal: number | null;
-  /** THE CURRENT FUNCTION's own TOP-LEVEL statement index (design-regex-
-   * v6-errata-1.txt item 3 — THE CONSTANT-FOLDER's varRef ordering
-   * condition). Set ONLY around the single top-level `walkBody(fn.body)`
-   * call (not the generic walkBody helper itself, which nested block/
-   * loop/if bodies also call — updating it there would corrupt the
-   * count with nested-statement positions). -1 before the top-level walk
-   * starts; foldRegexArg's own ordering check reads this to compare the
-   * regex.new SITE's own enclosing top-level statement against a
-   * candidate global's single-assign statement index, BOTH inside the
-   * SAME "%init." module-init function — never meaningful, and never
-   * read, outside one. */
-  topStmtIndex: number;
-}
-
-/** A resolved record shape's wasm representation: `struct` and per-
- * declared-field slot indices exactly as before increment 17, plus
- * `overflow` — the shape's embedded string-keyed overflow map (maps.ts's
- * "ONE compact-dict backs all three surfaces" thesis: the overflow store
- * IS a `Map<string, indexValue>`, non-null exactly when the IR shape
- * carries `indexValue` — a PURE/declared-only shape has `overflow: null`
- * and its struct has no trailing field). The overflow field, when
- * present, is field index `fields.size` (right after every declared
- * field) — never hardcoded at call sites, always read off this record. */
-interface RecordInfo {
-  struct: number;
-  fieldIndex: Map<string, number>;
-  overflow: MapInfo | null;
-  /** GH #132: the own-key ORDER slot (IR recordOrder / recordOrderSet) —
-   * a nullable string[] past the fields (and the overflow), present on
-   * the shapes recordOrderSlot names; null otherwise. */
-  order: number | null;
-  /** Object keys (docs/design/object-keys.md): the identity-hash slot,
-   * the struct's last field, in a module with identity-keyed containers
-   * (Assembler.recordIdhSlot); null otherwise. */
-  idh: number | null;
-}
-
-/** GH #132: the shapes whose records carry an own-key order slot — a
- * plain declared record with an optional field (only an optional field can
- * gain its key late or hold an explicit undefined). Its index: past the
- * fields and the overflow. */
-function recordOrderSlot(shape: IrRecordShape): number | null {
-  if (shape.tuple === true || shape.id.startsWith(FRAME_SHAPE_PREFIX)) return null;
-  // GH #227: a hybrid with declared fields — any of its keys can be created
-  // out of declared-then-added order (a literal, a capture, a late field).
-  // Its slots come past the fields and the overflow.
-  if (shape.indexValue !== undefined) return shape.fields.some((f) => f.internal !== true) ? shape.fields.length + 1 : null;
-  // GH #235: a literal-key mapped shape (`Record<"a" | "b", V>`) — a
-  // literal may spell its keys in any order.
-  if (shape.literalKeys !== true && !shape.fields.some((f) => f.optional === true && f.internal !== true)) return null;
-  return shape.fields.length; // the order vector; the high-water mark at +1
-}
-
-/* Exception-cell kind tags (the wasm tier's ScrExcKind): 0 = nothing
- * pending; the rest tag what the payload globals hold. */
-const EXC_F64 = 1;
-const EXC_BOOL = 2;
-const EXC_STR = 3;
-const EXC_REF = 4;
-const EXC_OBJ = 5;
-/** Increment 19's own tag: a `.return(v)` injected into a suspended
- * generator unwinds through this SAME cell (statemachine.ts's design doc,
- * "GENRET is a new exception-cell KIND"), but carries no payload of its
- * own — `$gen.retPark` holds the value, not `f64G`/`refG`. Written by
- * `%gen.injectCheck`'s GENRET arm, read by `%gen.excIsGenret` (both in
- * this file) and by `rethrow`'s ordinary snapshot-and-refill, which
- * needs no GENRET-specific case: it moves whatever kind is already
- * sitting in the cell, unchanged. */
-const EXC_GENRET = 6;
-
-/* `errT`'s field indices (see `exc()`): the vt, then %Error's three IR
- * fields. Named because the dyn surface reads them from outside this
- * file — the `%error` encoding is built out of these three slots. */
-const ERR_NAME = 1;
-const ERR_MESSAGE = 2;
-const ERR_CODE = 3;
-/* GH #146: the error's own `%error` encoding once it has crossed into a
- * dynamic value (eqref, null until then) — dyn.fromError's O(1) identity.
- * Not an IR field: a user `extends Error` class's own fields start past it
- * (classes.ts plan), and every `struct.new` of errT seeds it null. */
-const ERR_BOX = 4;
-/** Object keys (docs/design/object-keys.md): the lazily assigned identity
- * hash, 0 until the error is first used as a Map/Set key. Every struct.new
- * of errT (or a subtype) seeds it 0 right after ERR_BOX. */
-const ERR_IDH = 5;
-/** errT's subtypes' own fields, past errT's six: class:domex's hasCause
- * and cause, class:fetchCause's cause — each one further on in a module
- * whose errT carries ERR_IDH (Assembler.errIdhN). */
-const DOMEX_HAS_CAUSE = 5;
-const DOMEX_CAUSE = 6;
-const FETCH_CAUSE = 5;
-const SYSERR_SYSCALL = 5;
-/** Node's open flag strings (stringToFlags, lib/internal/fs/utils.js) as
- * the host contract's small enum (abi.ts op 21): never raw O_* bits, which
- * differ per OS. The hosts map each code back (wn_host.c open_flags, the
- * harness's OPEN_FLAGS_BY_CODE). */
-const OPEN_FLAG_CODES: Record<string, number> = {
-  r: 0, "r+": 1, w: 2, wx: 3, "w+": 4, "wx+": 5, a: 6, ax: 7, "a+": 8, "ax+": 9,
-  rs: 10, sr: 10, "rs+": 11, "sr+": 11, xw: 3, "xw+": 5, xa: 7, as: 12, sa: 12, "xa+": 9, "as+": 13, "sa+": 13,
-};
-
-/** INC-27 U5: the named run-time refusal a null-prototype object meets at
- * every ToString (String(), a template, `+` with a string, join, a
- * computed key): Node throws a TypeError there ("Cannot convert object to
- * primitive value"); the conversion sites cannot throw catchably on this
- * tier, so the refusal is reported as uncaught and never answers
- * "[object Object]". */
-const NULL_PROTO_TOSTR_REFUSAL =
-  "converting a null-prototype object (Object.create(null)) to a primitive value is not supported yet";
-
-/** Unit A2: the named run-time refusals of the island accessor and
- * prototype-link surfaces (dyn.ts's unit-A2 section): a reader that can
- * neither call a getter nor walk a prototype chain meets one. Reported
- * as uncaught (those readers are not catchable sites), never answered. */
-const ACCESSOR_READ_REFUSAL =
-  "reading a getter-defined property of an island object here (a typed conversion, an option record, deep equality) is not supported yet";
-const PROTO_LINK_REFUSAL =
-  "deep equality over an island object built by Object.create(proto) is not supported yet";
-
-/** Unit A2: the island's `Object.create(...)` call — jsOp callMethod
- * "create" over globalGet("Object"), the shape lower-island.ts builds. */
-/** Units U3 + U4: an IR node that needs the object model — an `om.*`
- * libCall, or `new` on a dynamic callee other than the pattern-served
- * globals. */
-/** Object's own statics (Node 22+), each a hidden stopping getter on the
- * Object constructor held as a dynamic value. */
-const OBJECT_STATICS = [
-  "assign", "create", "defineProperties", "defineProperty", "entries", "freeze", "fromEntries",
-  "getOwnPropertyDescriptor", "getOwnPropertyDescriptors", "getOwnPropertyNames", "getOwnPropertySymbols",
-  "getPrototypeOf", "groupBy", "hasOwn", "is", "isExtensible", "isFrozen", "isSealed", "keys",
-  "preventExtensions", "seal", "setPrototypeOf", "values",
-];
-
-function isObjModelNode(rec: Record<string, unknown>): boolean {
-  if (rec["kind"] === "libCall" && typeof rec["fn"] === "string" && rec["fn"].startsWith("om.")) return true;
-  if (rec["kind"] === "jsOp" && rec["op"] === "instanceOf") return true;
-  if (rec["kind"] === "jsOp" && rec["op"] === "construct") {
-    const args = rec["args"];
-    if (!Array.isArray(args) || args.length === 0) return false;
-    const callee = args[0] as Record<string, unknown>;
-    return !(callee["kind"] === "jsOp" && callee["op"] === "globalGet");
-  }
-  return false;
-}
-
-function isIslandObjectCreate(rec: Record<string, unknown>): boolean {
-  if (rec["kind"] !== "jsOp" || rec["op"] !== "callMethod" || rec["name"] !== "create") return false;
-  const args = rec["args"];
-  if (!Array.isArray(args) || args.length === 0) return false;
-  const recv = args[0] as Record<string, unknown>;
-  return recv["kind"] === "jsOp" && recv["op"] === "globalGet" && recv["name"] === "Object";
-}
-
-/** The canonical IEEE754 quiet NaN (0x7ff8000000000000), constructed
- * byte-exact from the literal hex rather than trusted from any
- * expression's OWN NaN bits — SEMANTICS.md S036: a NaN produced by real
- * arithmetic, even inside THIS COMPILER's own host process (folding runs
- * under our own V8/Node, which is itself a "runtime" from the target
- * program's perspective), is not guaranteed to carry this exact pattern
- * (measured: V8 gives the hardware-dependent pattern for genuinely
- * computed NaNs, the canonical one only for parser-folded literal
- * constants). Used by emitBin's literal-operand folding to emit the
- * SAME answer Node gives for a literal expression, explicitly, rather
- * than passing through whatever bits our own fold computation produced. */
-const CANONICAL_NAN: number = new Float64Array(new BigUint64Array([0x7ff8000000000000n]).buffer)[0]!;
-
-/** The Math libCalls emitMath computes (SEMANTICS.md S100): the frontend
- * lowers every Math member statically (surfaces.ts STATIC_MATH_FNS), with
- * its arguments already ToNumber'd; floor/ceil/trunc/abs/round/min/max/
- * random have their own arms. */
-const MATH_LIB_FNS: ReadonlySet<string> = new Set([
-  ...[...IEEE754_MEMBERS].map((n) => `math.${n}`),
-  "math.pow", "math.hypot", "math.sqrt", "math.sign", "math.fround", "math.f16round", "math.clz32", "math.imul",
-]);
-
-/* ── increment 21 stage B, gate 3: the Function-eval recognizer ──────────
- * (design note: scratchpad/function-helper-decision.md, Option A —
- * approved). `construct(globalGet("Function"), ...strLit-marshals)` is
- * the compiler's OWN synthesis (lower-island.ts's destructuring helpers
- * and trap-fn producer) for a CLOSED, fully-derivable grammar — every
- * leaf is a fixed keyword, a JSON.stringify-quoted string, or a digit-
- * indexed `__N`/`__dN` identifier. Since every arg here is a compile-
- * time strLit constant (never a runtime value), this parser is ORDINARY
- * TypeScript string parsing over the IR's own literal text — no wasm
- * bytecode, no runtime cost, and it runs ONCE per call site at emission
- * time. A string that does not match this EXACT grammar refuses named,
- * loudly — this recognizer NEVER attempts to interpret arbitrary
- * `new Function(...)` source (a user's own dynamic eval, which the
- * frontend never routes through these two synthesis sites at all, so
- * this parser structurally never encounters non-compiler-generated
- * text). PARSE SUCCESS ≠ SEMANTIC SUPPORT: a plan node type this file's
- * emitter does not yet implement still refuses named, distinctly from a
- * parse failure — see emitFnEvalPlan's own per-kind coverage. */
-
-type FnEvalValue =
-  | { kind: "num"; value: number }
-  | { kind: "str"; value: string }
-  | { kind: "bool"; value: boolean }
-  | { kind: "null" }
-  | { kind: "undefined" }
-  | { kind: "arrayLit"; items: (FnEvalValue | null)[] }
-  | { kind: "objectLit"; props: { key: string; value: FnEvalValue }[] }
-  | { kind: "temp"; n: number }
-  | { kind: "extra"; n: number }
-  | { kind: "call"; callee: FnEvalValue; args: FnEvalValue[] };
-
-type FnEvalSub = { kind: "temp"; n: number } | { kind: "nested"; pattern: FnEvalPattern };
-
-type FnEvalKey = { kind: "lit"; value: string } | { kind: "extra"; n: number } | { kind: "call"; callee: FnEvalValue; args: FnEvalValue[] };
-
-type FnEvalElem = { rest: boolean; sub: FnEvalSub; default: FnEvalValue | null };
-
-type FnEvalProp =
-  | { rest: false; key: FnEvalKey; sub: FnEvalSub; default: FnEvalValue | null }
-  | { rest: true; sub: FnEvalSub };
-
-type FnEvalPattern = { kind: "array"; elems: (FnEvalElem | null)[] } | { kind: "object"; props: FnEvalProp[] };
-
-type FnEvalPlan =
-  | { kind: "trap"; message: string }
-  | { kind: "pattern"; numExtras: number; numTemps: number; pattern: FnEvalPattern };
-
-/** The emitter's per-thunk scratch: `w` is the synthetic thunk's own
- * walker (locals allocated via `wlocal` as the pattern walk discovers
- * it needs them), `extraLocals`/`tempLocals` are the dyn-typed locals
- * already holding each `__dN`/`__N` value, indexed by N. */
-interface FnEvalCtx {
-  w: WalkerCtx;
-  extraLocals: number[];
-  tempLocals: number[];
-}
-
-/** A tiny cursor-based recursive-descent parser over ONE synthesized
- * body string. Every `parseX` either advances `pos` and returns a
- * value, or returns `null` and leaves `pos` UNSPECIFIED (the caller
- * always treats null as "the whole parse failed", never resumes). */
-class FnEvalBodyParser {
-  pos = 0;
-  binds: number[] = []; // just a count tracker; the "boundBefore" ordering rule doesn't need re-checking here (the frontend already enforced it when it built this text; the parser only needs to know which __N are IN RANGE at each point, and the closed grammar means the temp numbering is always 0..n-1 in first-bind order, which literal-matching the digits already verifies)
-  constructor(
-    private readonly s: string,
-    private readonly numExtras: number,
-  ) {}
-
-  private eof(): boolean {
-    return this.pos >= this.s.length;
-  }
-  private peek(): string {
-    return this.s[this.pos] ?? "";
-  }
-  private lit(text: string): boolean {
-    if (this.s.startsWith(text, this.pos)) {
-      this.pos += text.length;
-      return true;
-    }
-    return false;
-  }
-  /** `__N` — a temp reference already bound (N < the current bind
-   * count). Returns null on no match OR an out-of-range/malformed
-   * index — the grammar's own digit-only, no-leading-zero convention
-   * (`__0`, `__1`, ... `__10`) is exactly `\d+`, no ambiguity with a
-   * later multi-digit temp. */
-  private tryTemp(maxExclusive: number): number | null {
-    if (!this.s.startsWith("__", this.pos)) return null;
-    let i = this.pos + 2;
-    // `__d0` is a DIFFERENT token (an extra) — a temp never has a 'd'
-    // right after the double underscore.
-    if (this.s[i] === "d") return null;
-    const start = i;
-    while (i < this.s.length && this.s[i]! >= "0" && this.s[i]! <= "9") i++;
-    if (i === start) return null;
-    const n = Number(this.s.slice(start, i));
-    if (n >= maxExclusive) return null;
-    this.pos = i;
-    return n;
-  }
-  /** `__dN` — a compiled-scope extra, N < numExtras. */
-  private tryExtra(): number | null {
-    if (!this.s.startsWith("__d", this.pos)) return null;
-    const start = this.pos + 3;
-    let i = start;
-    while (i < this.s.length && this.s[i]! >= "0" && this.s[i]! <= "9") i++;
-    if (i === start) return null;
-    const n = Number(this.s.slice(start, i));
-    if (n >= this.numExtras) return null;
-    this.pos = i;
-    return n;
-  }
-  /** A JSON string literal at `pos` — `JSON.parse` over the LONGEST
-   * balanced `"..."` span found by scanning for the closing quote
-   * (respecting `\"` escapes), then re-serialize-checked so a decode
-   * that JSON permits but our own `JSON.stringify` would never PRODUCE
-   * (the grammar's own promise: every string leaf came from
-   * `JSON.stringify`) cannot silently pass. */
-  private tryJsonString(): string | null {
-    if (this.peek() !== '"') return null;
-    let i = this.pos + 1;
-    while (i < this.s.length) {
-      if (this.s[i] === "\\") {
-        i += 2;
-        continue;
-      }
-      if (this.s[i] === '"') break;
-      i++;
-    }
-    if (i >= this.s.length) return null;
-    const raw = this.s.slice(this.pos, i + 1);
-    let value: unknown;
-    try {
-      value = JSON.parse(raw);
-    } catch {
-      return null;
-    }
-    if (typeof value !== "string" || JSON.stringify(value) !== raw) return null;
-    this.pos = i + 1;
-    return value;
-  }
-  /** An unsigned integer literal (digits only, per `NumericLiteral.text`
-   * for the synthesized default forms — the grammar never emits a `+`
-   * sign, and a fraction like "3.14" is exactly `\d+\.\d+`, both
-   * covered by treating the WHOLE numeric run — digits and at most one
-   * '.' — as one Number() parse). */
-  private tryUnsignedNum(): number | null {
-    const start = this.pos;
-    let i = this.pos;
-    let sawDigit = false;
-    let sawDot = false;
-    while (i < this.s.length) {
-      const c = this.s[i]!;
-      if (c >= "0" && c <= "9") {
-        sawDigit = true;
-        i++;
-      } else if (c === "." && !sawDot) {
-        sawDot = true;
-        i++;
-      } else break;
-    }
-    if (!sawDigit) return null;
-    this.pos = i;
-    return Number(this.s.slice(start, i));
-  }
-
-  /** `Callable := Sub-shaped '__'N | '__d'N` — the callee of a computed-
-   * key or default CallText (exprText's own rule: the callee resolves
-   * through the SAME temp/extra grammar as any other identifier leaf,
-   * never a nested call or a literal). */
-  private parseCallableAsValue(): FnEvalValue | null {
-    const t = this.tryTemp(this.binds.length);
-    if (t !== null) return { kind: "temp", n: t };
-    const ex = this.tryExtra();
-    if (ex !== null) return { kind: "extra", n: ex };
-    return null;
-  }
-
-  /** `Default := NumLit | '-'NumLit | JSONString | 'true' | 'false' |
-   * 'null' | '(void 0)' | ArrayLit | ObjectLit | '__'N | '__d'N |
-   * CallText` — also KEY's grammar for a computed, non-foldable name
-   * (exprText serves both positions identically). */
-  private parseValue(): FnEvalValue | null {
-    if (this.lit("(void 0)")) return { kind: "undefined" };
-    if (this.lit("true")) return { kind: "bool", value: true };
-    if (this.lit("false")) return { kind: "bool", value: false };
-    if (this.lit("null")) return { kind: "null" };
-    if (this.peek() === "-") {
-      const save = this.pos;
-      this.pos++;
-      const n = this.tryUnsignedNum();
-      if (n !== null) return { kind: "num", value: -n };
-      this.pos = save;
-    }
-    {
-      const save = this.pos;
-      const n = this.tryUnsignedNum();
-      if (n !== null) return { kind: "num", value: n };
-      this.pos = save;
-    }
-    {
-      const save = this.pos;
-      const s = this.tryJsonString();
-      if (s !== null) return { kind: "str", value: s };
-      this.pos = save;
-    }
-    if (this.peek() === "[") return this.parseArrayLit();
-    if (this.peek() === "{") return this.parseObjectLit();
-    {
-      const save = this.pos;
-      const callee = this.parseCallableAsValue();
-      if (callee !== null) {
-        if (this.peek() === "(") {
-          this.pos++;
-          const args: FnEvalValue[] = [];
-          if (this.peek() !== ")") {
-            for (;;) {
-              const a = this.parseValue();
-              if (a === null) return null;
-              args.push(a);
-              if (this.lit(",")) continue;
-              break;
-            }
-          }
-          if (!this.lit(")")) return null;
-          return { kind: "call", callee, args };
-        }
-        return callee;
-      }
-      this.pos = save;
-    }
-    return null;
-  }
-
-  private parseArrayLit(): FnEvalValue | null {
-    if (!this.lit("[")) return null;
-    const items: (FnEvalValue | null)[] = [];
-    if (this.peek() !== "]") {
-      for (;;) {
-        if (this.peek() === "," || this.peek() === "]") {
-          items.push(null); // a hole (transportableDefaultText's own "" element)
-        } else {
-          const v = this.parseValue();
-          if (v === null) return null;
-          items.push(v);
-        }
-        if (this.lit(",")) continue;
-        break;
-      }
-    }
-    if (!this.lit("]")) return null;
-    return { kind: "arrayLit", items };
-  }
-
-  private parseObjectLit(): FnEvalValue | null {
-    if (!this.lit("{")) return null;
-    const props: { key: string; value: FnEvalValue }[] = [];
-    if (this.peek() !== "}") {
-      for (;;) {
-        if (!this.lit("[")) return null;
-        const key = this.tryJsonString();
-        if (key === null) return null;
-        if (!this.lit("]")) return null;
-        if (!this.lit(":")) return null;
-        const value = this.parseValue();
-        if (value === null) return null;
-        props.push({ key, value });
-        if (this.lit(",")) continue;
-        break;
-      }
-    }
-    if (!this.lit("}")) return null;
-    return { kind: "objectLit", props };
-  }
-
-  /** `Sub := '__'N | Pattern` — a bind target: either the NEXT fresh
-   * temp (assigns it, growing `binds`) or a nested pattern. The
-   * grammar's own invariant (enginePatternSpec's `binds.push`) is that
-   * a fresh `__N` at a Sub position is ALWAYS the next sequential
-   * index — checked here, not merely assumed, so a hand-edited or
-   * future-drifted synthesis that skips/reorders indices refuses
-   * instead of silently mis-binding. */
-  private parseSub(): FnEvalSub | null {
-    if (this.peek() === "[" || this.peek() === "{") {
-      const pattern = this.parsePattern();
-      if (pattern === null) return null;
-      return { kind: "nested", pattern };
-    }
-    const n = this.tryTemp(this.binds.length + 1);
-    if (n === null || n !== this.binds.length) return null;
-    this.binds.push(n);
-    return { kind: "temp", n };
-  }
-
-  private parseArrayPattern(): FnEvalPattern | null {
-    if (!this.lit("[")) return null;
-    const elems: (FnEvalElem | null)[] = [];
-    if (this.peek() !== "]") {
-      for (;;) {
-        if (this.peek() === "," || this.peek() === "]") {
-          elems.push(null); // a hole
-        } else if (this.lit("...")) {
-          const sub = this.parseSub();
-          if (sub === null) return null;
-          elems.push({ rest: true, sub, default: null });
-        } else {
-          const sub = this.parseSub();
-          if (sub === null) return null;
-          let def: FnEvalValue | null = null;
-          if (this.lit("=")) {
-            def = this.parseValue();
-            if (def === null) return null;
-          }
-          elems.push({ rest: false, sub, default: def });
-        }
-        if (this.lit(",")) continue;
-        break;
-      }
-    }
-    if (!this.lit("]")) return null;
-    return { kind: "array", elems };
-  }
-
-  private parseObjectPattern(): FnEvalPattern | null {
-    if (!this.lit("{")) return null;
-    const props: FnEvalProp[] = [];
-    if (this.peek() !== "}") {
-      for (;;) {
-        if (this.lit("...")) {
-          const sub = this.parseSub();
-          if (sub === null) return null;
-          props.push({ rest: true, sub });
-        } else {
-          let key: FnEvalKey;
-          if (this.lit("[")) {
-            const save = this.pos;
-            const litKey = this.tryJsonString();
-            if (litKey !== null && this.peek() === "]") {
-              key = { kind: "lit", value: litKey };
-            } else {
-              this.pos = save;
-              const ex = this.tryExtra();
-              if (ex !== null && this.peek() === "]") {
-                key = { kind: "extra", n: ex };
-              } else {
-                this.pos = save;
-                const callVal = this.parseValue();
-                if (callVal === null || callVal.kind !== "call") return null;
-                key = { kind: "call", callee: callVal.callee, args: callVal.args };
-              }
-            }
-            if (!this.lit("]")) return null;
-          } else return null;
-          // The CHAIN-pattern producer site (lowerJsvalDestructuringChain)
-          // spells this "]: __N" (a space after the colon); the DECL-
-          // pattern producer (enginePatternSpec's `build`) spells it
-          // "]:__N" (no space) — measured, both real (scratchpad/
-          // function-helper-decision.md §2). Try the more specific
-          // (space) form first so it isn't swallowed as part of `sub`.
-          if (!this.lit(": ") && !this.lit(":")) return null;
-          const sub = this.parseSub();
-          if (sub === null) return null;
-          let def: FnEvalValue | null = null;
-          if (this.lit("=")) {
-            def = this.parseValue();
-            if (def === null) return null;
-          }
-          props.push({ rest: false, key, sub, default: def });
-        }
-        if (this.lit(",")) continue;
-        break;
-      }
-    }
-    if (!this.lit("}")) return null;
-    return { kind: "object", props };
-  }
-
-  private parsePattern(): FnEvalPattern | null {
-    if (this.peek() === "[") return this.parseArrayPattern();
-    if (this.peek() === "{") return this.parseObjectPattern();
-    return null;
-  }
-
-  /** The whole body: `"use strict";` (`var __0,...;`)? `(<pattern> = v)
-   * ;return [<temps>];`. The declared `var` list and the final `return`
-   * list are BOTH re-derived from `binds` as the pattern parses (never
-   * trusted from the text) and compared against what's actually
-   * written, so a drifted synthesis (wrong temp order, a skipped
-   * index) refuses instead of silently mis-numbering. */
-  parseFull(): FnEvalPattern | null {
-    if (!this.lit('"use strict";')) return null;
-    const pattern = this.tryParseWithVarPrefix();
-    if (pattern === null) return null;
-    if (!this.lit(`;return [${this.binds.map((_, i) => `__${i}`).join(",")}];`)) return null;
-    if (!this.eof()) return null;
-    return pattern;
-  }
-
-  private tryParseWithVarPrefix(): FnEvalPattern | null {
-    // The `var` prefix appears IFF the pattern binds at least one temp.
-    // Its EXACT temp-list text can only be verified AFTER the pattern
-    // parses (bind count isn't known until then, but the var-list comes
-    // FIRST in the text) — so this skips past it speculatively (its own
-    // terminating ';' is unambiguous: nothing between "var " and it can
-    // itself contain a ';'), then compares the SAVED span verbatim
-    // against a reconstruction from the now-known `binds`.
-    const varStart = this.pos;
-    const hasVarKeyword = this.s.startsWith("var ", this.pos);
-    let varEnd = varStart;
-    if (hasVarKeyword) {
-      const semi = this.s.indexOf(";", this.pos);
-      if (semi < 0) return null;
-      varEnd = semi + 1;
-      this.pos = varEnd;
-    }
-    if (!this.lit("(")) return null;
-    const pattern = this.parsePattern();
-    if (pattern === null) return null;
-    if (!this.lit(" = v)")) return null;
-    // The ';' between '(<pattern> = v)' and 'return [...]' belongs to
-    // parseFull's own "`;return [...]`" check below — NOT consumed
-    // here, or it would be double-counted against that leading ';'.
-    if (hasVarKeyword !== this.binds.length > 0) return null;
-    if (hasVarKeyword) {
-      const expectedVarDecl = `var ${this.binds.map((_, i) => `__${i}`).join(",")};`;
-      if (this.s.slice(varStart, varEnd) !== expectedVarDecl) return null;
-    }
-    return pattern;
-  }
-}
-
-/** Recognizes ONE `construct(globalGet("Function"), ...)` call — see
- * this section's own header. `paramTexts` are the compile-time strLit
- * values of every arg AFTER the `globalGet("Function")` callee, in
- * order (the last one is always the body; the rest are param names). */
-export function parseFnEvalConstruct(paramTexts: string[]): FnEvalPlan | null {
-  if (paramTexts.length === 0) return null;
-  const body = paramTexts[paramTexts.length - 1]!;
-  const paramNames = paramTexts.slice(0, -1);
-  if (paramNames.length === 0) {
-    // Trap form: islandTrapFnValue's `throw new TypeError(${JSON.stringify(message)})`.
-    const prefix = "throw new TypeError(";
-    if (!body.startsWith(prefix) || !body.endsWith(")")) return null;
-    const inner = body.slice(prefix.length, -1);
-    let message: unknown;
-    try {
-      message = JSON.parse(inner);
-    } catch {
-      return null;
-    }
-    if (typeof message !== "string" || JSON.stringify(message) !== inner) return null;
-    return { kind: "trap", message };
-  }
-  if (paramNames[0] !== "v") return null;
-  for (let i = 1; i < paramNames.length; i++) {
-    if (paramNames[i] !== `__d${i - 1}`) return null;
-  }
-  const numExtras = paramNames.length - 1;
-  const parser = new FnEvalBodyParser(body, numExtras);
-  const pattern = parser.parseFull();
-  if (pattern === null) return null;
-  return { kind: "pattern", numExtras, numTemps: parser.binds.length, pattern };
-}
-
-/** The three `dynInvoke` names whose real receiver may be a PROMISE box:
- * such a receiver takes the reaction trio (%w.dynthen.*, INC-27 U4),
- * every other receiver the generic dispatch. */
-const PROMISE_REACTION_METHODS = new Set(["then", "catch", "finally"]);
-/** The trio's reaction modes, carried in its entry node. */
-const DYNTHEN_THEN = 0;
-const DYNTHEN_CATCH = 1;
-const DYNTHEN_FINALLY = 2;
-/** A PENDING promise's PROM_KIND while it is already resolved to a promise
- * it is adopting (ECMA-262 [[AlreadyResolved]], boards #176 #177 #182
- * #184): settle's adoption prologue ignores every later resolve/reject of
- * it. No payload tag uses it, and nothing reads a pending promise's kind. */
-const PROM_KIND_ADOPTING = -2;
-
-/** Promise.allSettled's per-call plan: the result union's two record arms
- * (null for a result the program never reads). */
-interface SettledPlan {
-  key: string;
-  recs: {
-    fTag: number; rTag: number; fArm: number; rArm: number; valueT: IrType;
-    fStruct: number; fStatus: number; fValue: number;
-    rStruct: number; rStatus: number; rReason: number;
-  } | null;
-}
-/** The timer-queue libCalls whose first argument is the scheduled
- * callback closure — wrapped in an AsyncLocalStorage module (Unit B). */
-const TIMER_SCHEDULE_FNS: ReadonlySet<string> = new Set([
-  "timers.setTimeout",
-  "timers.setTimeoutHandle",
-  "timers.setInterval",
-  "timers.setImmediate",
-  "process.nextTick",
-]);
-
-/** jsOp:getProp's PROTOTYPE-MEMBER surface (increment 21, stage A,
- * post-review): an island receiver's property read can name a REAL
- * prototype method Node answers a function for — S015's divergence
- * ("keyed reads on `unknown` see OWN properties only") does NOT cover
- * jsval: S015 is a REGISTERED divergence for the checked-dynamic `dyn`
- * world, where every operation is frontend-rejected by DEFAULT and the
- * missing-prototype-chain gap is the accepted, documented cost; jsval's
- * contract is the OPPOSITE stance — "operations on jsval compile to
- * engine calls with JS-exact semantics" (nodes.ts's own jsval doc) — so
- * silently answering `undefined` where Node answers a function is not a
- * registrable divergence here, it is a miscompile. dyn.ts's keyGet has
- * no NUM/general-prototype arm because, pre-increment-21, NOTHING could
- * reach one this way (S015 is reachable ONLY through the dyn world's
- * OWN keyed-read node, dynKeyGet, which the frontend already routes
- * around prototype members for `unknown` receivers by convention, not
- * by a hard fence — y3-dyn-num-read.js reaches keyGet on a genuine dyn
- * NUM today and gets S015's undefined, correctly, on BOTH lanes; that
- * path is UNCHANGED by this increment). jsOp:getProp is the FIRST
- * reader that can reach a NUM/BOOL/STR/ARR/OBJ/FUNC prototype name
- * through a representation with no engine to ask, so it needs its own
- * closed tables and a LOUD fence — S023 is the precedent (the dyn
- * INVOKE surface already fences unmodeled (kind, method) pairs at
- * RUNTIME with a plain, catchable Error, never a silent wrong answer).
- *
- * FIRST DRAFT of the Number table was bounded to 2086-destructuring-
- * island-globals.ts's two measured names (toString, toFixed) — WRONG,
- * caught before landing: TypeScript's own Number interface
- * (lib.es5.d.ts) type-checks a destructure of ANY of Number.prototype's
- * six own members off a number literal, not just the two 2086 happens
- * to use (measured directly, `const { toPrecision } = 5;` — TS accepts
- * it, Node answers "function", the two-name table silently answered
- * "undefined"). SECOND DRAFT assumed the checker's admission bound the
- * ENTIRE reachable surface to those six — ALSO WRONG (review finding
- * p4b/p3): `export const { hasOwnProperty } = 5;` ALSO type-checks and
- * ALSO answers "function" in Node (Object.prototype's own members apply
- * through EVERY kind's prototype chain, not just the receiver's most-
- * derived one). The tables below are Node-measured
- * (`Object.getOwnPropertyNames(<Ctor>.prototype)` filtered to own
- * function-valued members, `constructor` excluded as not a method-
- * shaped destructure target) for every kind stage A's jsOp:getProp can
- * receive: Object.prototype (every kind), Array.prototype (ARR),
- * String.prototype (STR), Boolean.prototype (BOOL) — plus the six
- * Number.prototype names, which alone get REAL placeholders (F2's
- * interned-per-name globals, nativeMethodPlaceholderHelper) rather than
- * a fence, since 2086 needs `typeof` on them to answer "function" and
- * no stage-A program calls or identity-compares one. Everything else in
- * these tables FENCES loudly (getProp's own dispatch helper) rather
- * than answering undefined; a name in NO table keeps keyGet's own
- * undefined, which is Node-exact for a genuinely missing key on every
- * kind these tables cover. */
-const NUM_PROTO_METHOD_ARITY: ReadonlyMap<string, number> = new Map([
-  ["toString", 1],
-  ["toLocaleString", 0],
-  ["valueOf", 0],
-  ["toFixed", 1],
-  ["toExponential", 1],
-  ["toPrecision", 1],
-]);
-
-/** `Object.getOwnPropertyNames(Object.prototype)`, functions only,
- * `constructor` and `__proto__` excluded (the latter is an ACCESSOR —
- * `typeof ({}).__proto__` is "object", never "function", so it is not a
- * getProp-fence candidate at all: reading it degrades to keyGet's own
- * OBJ-kind catch-all, out of this table's business) — applies to EVERY
- * jsOp:getProp receiver kind (own-property lookup takes precedence for
- * OBJ; see the getProp dispatch helper). 10 names total (review round 2,
- * D2: the round-1 table had 6 — the four annex-B accessor DEFINERS are
- * function-valued too, Node-measured on every kind's chain: `typeof
- * (5).__defineGetter__` is "function", same for string/boolean/array/
- * object receivers). */
-/** GH #141: the names the runtime builds a plain `%Error` under, each
- * stamped with its own class tag of %Error's vt (errVtGlobal), so
- * `constructor` answers the class it was BUILT as, whatever its `name`
- * later says. */
-const RUNTIME_PLAIN_ERROR_TAGS = ["URIError", "ReferenceError", "EvalError", "AggregateError", "AssertionError"];
-/** GH #141: the class tag of a plain Error REBUILT from a name and message
- * alone — a host's (S098 (c)), the embedded engine's, or a marker-carrying
- * object's (S025) — under a name the tier cannot attribute to a class:
- * `constructor` and inspect's class name stop by name there. */
-const FOREIGN_ERROR_TAG = "%foreign";
-
-/** A JavaScript source's location (the frontend's isJsSourceFileName):
- * where SEMANTICS.md S015's own-members answer is kept (U1b) and the
- * TypeScript-only fences (U1a) stay off. */
-function isJsSourceLoc(loc: SrcLoc | undefined): boolean {
-  return loc !== undefined && /\.(js|mjs|cjs|jsx)$/.test(loc.file);
-}
-
-const OBJECT_PROTO_MEMBERS: ReadonlySet<string> = new Set([
-  "hasOwnProperty",
-  "isPrototypeOf",
-  "propertyIsEnumerable",
-  "toString",
-  "valueOf",
-  "toLocaleString",
-  "__defineGetter__",
-  "__defineSetter__",
-  "__lookupGetter__",
-  "__lookupSetter__",
-]);
-
-/** `Object.getOwnPropertyNames(Function.prototype)`, functions only,
- * `constructor` excluded — FUNC receivers only; checked BEFORE
- * Object.prototype so `toString` attributes to Function.prototype, not
- * Object.prototype (review round 2, D1: FUNC's own `toString` override
- * matters the same way ARRAY_PROTO_MEMBERS' and STRING_PROTO_MEMBERS'
- * do). Reachable via F2's own placeholders: `const f: any = v.toString;
- * typeof f.call` — `f` is a FUNC-kind jsval (the Number-six placeholder),
- * and `.call`/`.apply`/`.bind` on it are real Function.prototype members
- * this tier does not implement. `name` and `length` stay modeled (S020),
- * never in this table.
- *
- * `caller`/`arguments` are EXCLUDED from this table — CORRECTED (review
- * round 3, R2: the first draft claimed they were "not reachable as plain
- * getProp reads," false, disproven by compiling and running the
- * reviewer's own h1 shape). They ARE reachable, real, Node-measured own
- * members of Function.prototype; they are excluded from this SET
- * specifically because they are THROWING ACCESSORS under strict mode
- * (Node raises its own TypeError merely on ACCESS, before any value
- * could be produced), not because nothing reaches them — the same
- * function-valued-only contract that excludes `__proto__` from
- * OBJECT_PROTO_MEMBERS. Fenced via the getProp case's own gate instead
- * (`isFunctionFence` in protoFenceGetPropHelper), attributed
- * "Function.prototype.caller"/"Function.prototype.arguments" — one step
- * short of Node's own throw (a fence instead of modeling the accessor's
- * exact TypeError), but never silent-undefined. */
-const FUNCTION_PROTO_MEMBERS: ReadonlySet<string> = new Set(["apply", "bind", "call", "toString"]);
-
-/** `Object.getOwnPropertyNames(Array.prototype)`, functions only,
- * `constructor` excluded — ARR receivers only; checked BEFORE
- * Object.prototype so an override (toString/toLocaleString) fences
- * under the right constructor name. `length` and canonical indices stay
- * modeled (keyGet's own ARR arm), never fenced. */
-const ARRAY_PROTO_MEMBERS: ReadonlySet<string> = new Set([
-  "at", "concat", "copyWithin", "fill", "find", "findIndex", "findLast", "findLastIndex",
-  "lastIndexOf", "pop", "push", "reverse", "shift", "unshift", "slice", "sort", "splice",
-  "includes", "indexOf", "join", "keys", "entries", "values", "forEach", "filter", "flat",
-  "flatMap", "map", "every", "some", "reduce", "reduceRight", "toReversed", "toSorted",
-  "toSpliced", "with", "toLocaleString", "toString",
-]);
-
-/** `Object.getOwnPropertyNames(String.prototype)`, functions only,
- * `constructor` excluded — STR receivers only; checked BEFORE
- * Object.prototype for the same override reason as ARRAY_PROTO_MEMBERS.
- * `length` and canonical indices stay modeled, never fenced. */
-const STRING_PROTO_MEMBERS: ReadonlySet<string> = new Set([
-  "anchor", "at", "big", "blink", "bold", "charAt", "charCodeAt", "codePointAt", "concat",
-  "endsWith", "fontcolor", "fontsize", "fixed", "includes", "indexOf", "isWellFormed",
-  "italics", "lastIndexOf", "link", "localeCompare", "match", "matchAll", "normalize",
-  "padEnd", "padStart", "repeat", "replace", "replaceAll", "search", "slice", "small",
-  "split", "strike", "sub", "substr", "substring", "sup", "startsWith", "toString",
-  "toWellFormed", "trim", "trimStart", "trimLeft", "trimEnd", "trimRight",
-  "toLocaleLowerCase", "toLocaleUpperCase", "toLowerCase", "toUpperCase", "valueOf",
-]);
-
-/** `Object.getOwnPropertyNames(Boolean.prototype)`, functions only,
- * `constructor` excluded — BOOL receivers only; checked BEFORE
- * Object.prototype for the same override reason as the other two. */
-const BOOLEAN_PROTO_MEMBERS: ReadonlySet<string> = new Set(["toString", "valueOf"]);
-
-/** The abstract `any` heap type's s33 encoding — every struct/array ref
- * in the module is a subtype, so (ref null ANY_HEAP) is the one payload
- * slot every thrown ref shares. */
-const ANY_HEAP = -0x12;
-const ANY_REF: ValType = { kind: "ref", nullable: true, typeIndex: ANY_HEAP };
-/** Expression kinds whose string result is a freshly built or interned
- * flat `$chars` (never read back from value storage): walkExpr skips the
- * flatten after them. (strConcat is not one: in value position it may
- * build a concatenation node — strings unit S2 — and walkExpr gives it
- * its own flat path.) */
-const FLAT_STRING_EXPRS: ReadonlySet<string> = new Set(["strLit", "strIntrinsic", "toString"]);
-/** The string value type (strings unit S1): `(ref null eq)`. See strVal. */
-const STR_VAL: ValType = { kind: "ref", nullable: true, typeIndex: -0x13 };
-
-/** The abstract `eq` heap type's s33 encoding (events.ts/dyn.ts/json.ts's
- * own EQ_HEAP) — the entry registry's `clos`/`thunk`/`orig` fields are
- * `eq`-typed, so a plain (non-dyn-adapted) registration's `orig` push is
- * `ref.null EQ_HEAP`. */
-const EQ_HEAP = -0x13;
-/** events.ts's own local, reused here for board #75's adapter/unwrap
- * machinery (the marker struct's captured-original field, the shared
- * unwrap function signature). */
-const EQ_REF: ValType = { kind: "ref", nullable: true, typeIndex: EQ_HEAP };
-
-/** Record shapes the resumable lowering owns (statemachine.ts names them
- * `%frame.<fn>`): the ONLY shapes that declare a supertype. */
-const FRAME_SHAPE_PREFIX = "%frame.";
-
-/** One dyn walker body under construction — see `newWalker`. */
-interface WalkerCtx {
-  c: Code;
-  locals: ValType[];
-  /** The function's parameter count: local slots start here. */
-  base: number;
-}
-
-type DynTestKind = Extract<IrExpr, { kind: "dynTest" }>["test"];
-
-/** dynTest's kind sets, one for one with the C emitter's lowering
- * (emit-exprs.ts). `typeof x === "object"` admits NULL — JS's oldest
- * wart — alongside every object-shaped kind. The two tests that are not
- * kind compares (`truthy` runs the ToBoolean ladder, `error` reads the
- * dyn tree's "%error" encoding) are excluded by the type. */
-const DYN_TEST_KINDS: Record<Exclude<DynTestKind, "truthy" | "error" | "regex">, readonly number[]> = {
-  string: [DK.STR],
-  number: [DK.NUM],
-  boolean: [DK.BOOL],
-  undefined: [DK.UNDEF],
-  null: [DK.NULL],
-  nullish: [DK.UNDEF, DK.NULL],
-  bytes: [DK.BYTES],
-  view: [DK.BYTES],
-  array: [DK.ARR],
-  function: [DK.FUNC],
-  object: [DK.OBJ, DK.ARR, DK.BYTES, DK.HANDLE, DK.PROMISE, DK.NULL],
-};
-
 /* ── the assembler: one walk, both sinks ───────────────────────────────── */
 
-class Assembler {
-  private readonly mb = new ModuleBuilder();
-  private readonly globalById = new Map<string, IrGlobal>();
+export class Assembler {
+  readonly mb = new ModuleBuilder();
+  readonly globalById = new Map<string, IrGlobal>();
   /** Perf unit P1: integer lowering's plan (i32.ts). */
-  private i32Plan: I32Plan = { locals: new Map(), globals: new Map(), guardedSteps: new Set() };
-  private readonly unionsById = new Map<string, IrUnionDef>();
-  private readonly globalWasmIndex = new Map<string, number>();
+  i32Plan: I32Plan = { locals: new Map(), globals: new Map(), guardedSteps: new Set() };
+  readonly unionsById = new Map<string, IrUnionDef>();
+  readonly globalWasmIndex = new Map<string, number>();
   /** Strings unit S1: a string global's FLAT SHADOW global (the local
    * flatShadow, module-wide) — minted with the global itself
    * (globalIndex), so every write site finds it. */
-  private readonly globalFlatShadow = new Map<string, number>();
-  private readonly funcIndexByName = new Map<string, number>();
-  private readonly funcByName = new Map<string, WFunction>();
-  private readonly strType: number;
+  readonly globalFlatShadow = new Map<string, number>();
+  readonly funcIndexByName = new Map<string, number>();
+  readonly funcByName = new Map<string, WFunction>();
+  readonly strType: number;
   /** Strings unit S2: the concatenation-node helpers (ropes.ts). */
-  private readonly ropes: Ropes;
+  readonly ropes: Ropes;
   /** Whether this module can hold a string NODE at all — a concatenation
    * node (hasStrConcat, strings unit S2) or a slice view (strViewsLive): the
    * flatten crossing, value positions and lazy shadows follow it. */
-  private readonly nodesLive: boolean;
+  readonly nodesLive: boolean;
   /** Unit U (SEMANTICS.md S119): the module was lowered with undefSlots —
    * every typed slot can hold its kind's undefined. */
-  private readonly undefSlots: boolean;
+  readonly undefSlots: boolean;
 
   /** GH #171 (ir/class-unions.ts): the program uses a construct only class
    * unions have, so their boxes are refined and their narrowings checked. */
-  private readonly classUnions: boolean;
+  readonly classUnions: boolean;
   /** Object keys (docs/design/object-keys.md): the module has an
    * identity-keyed container, so records, vectors, user class instances,
    * dynamic objects and maps carry the identity-hash slot. */
-  private readonly idKeys: boolean;
+  readonly idKeys: boolean;
   /** errT's ERR_IDH slot count (1 in a module with identity keys): the
    * shift of its subtypes' own field indices. */
-  private get errIdhN(): number {
+  get errIdhN(): number {
     return this.idKeys ? 1 : 0;
   }
   /** S119 (i): a value here can reach typed storage from dynamic code, so
    * a record may lack a key. A wholly typed module pays nothing. */
-  private readonly undefMarksLive: boolean;
+  readonly undefMarksLive: boolean;
   /** Strings unit S3: whether this module can build a slice view
    * (hasStrView — slices.ts). */
-  private readonly strViewsLive: boolean;
-  private readonly cursorGlobal: number;
-  private readonly writeFunc: number;
+  readonly strViewsLive: boolean;
+  readonly cursorGlobal: number;
+  readonly writeFunc: number;
   /** Library mode: the module's boundary (null on an executable build). */
-  private readonly lib: IrWasmLib | null;
+  readonly lib: IrWasmLib | null;
   /** Library mode: host import function indices by "module.name". */
-  private readonly libImports = new Map<string, number>();
-  private libRandomFunc: number | null = null;
-  private libWriteFunc: number | null = null;
+  readonly libImports = new Map<string, number>();
+  libRandomFunc: number | null = null;
+  libWriteFunc: number | null = null;
   /** `tsinter.now`'s index, or null in a module that cannot arm a timer
    * (see the prescan in the constructor). */
-  private readonly nowFunc: number | null;
+  readonly nowFunc: number | null;
   /** Phase 2 E0/E1: the module reaches the island engine (`__island_eval`)
    * and carries it — engine.ts; the bridge is the `%isl.*` helpers. */
-  private readonly engineLive: boolean;
+  readonly engineLive: boolean;
   /** `tsinter.seed`'s index, or null in a module that never reaches
    * `Math.random` (mathRandomReachable's prescan, INC-25 P1 — the exact
    * `now`/timerSurfaceReachable shape). */
-  private readonly seedFunc: number | null;
+  readonly seedFunc: number | null;
   /** `tsinter.wallClock`'s index, or null in a module that never reaches
    * `date.now` (dateNowReachable's prescan, INC-25 P6, D3/D6/C-1 — minted
    * right after `seedFunc` so `seed`'s own index is unchanged). */
-  private readonly wallClockFunc: number | null;
+  readonly wallClockFunc: number | null;
   /** `tsinter.hostStr`'s index, or null in a module that never reaches
    * argv, env (get/set/unset/pairs), cwd, platform, arch, execPath,
    * versions.node/openssl, or chdir's OWN error-path cwd read (INC-26 P1/
    * P3, hostStrReachable's prescan). */
-  private readonly hostStrFunc: number | null;
+  readonly hostStrFunc: number | null;
   /** `tsinter.hostNum`'s index — THROUGH P2 the SAME reach set as
    * `hostStrFunc`; INC-26 P3 breaks the alias (hostNumReachable's own
    * prescan, see its header comment). */
-  private readonly hostNumFunc: number | null;
+  readonly hostNumFunc: number | null;
   /** `tsinter.exit`'s index, or null in a module that never calls
    * `process.exit` (INC-26 P1, exitReachable's prescan). */
-  private readonly exitFunc: number | null;
+  readonly exitFunc: number | null;
   /** `tsinter.kill`'s index, or null in a module that never calls
    * `process.kill`/`process.killNum` (INC-26 P3, killReachable's prescan,
    * design §2.7). */
-  private readonly killFunc: number | null;
+  readonly killFunc: number | null;
   /** `tsinter.chdir`'s index, or null in a module that never calls
    * `process.chdir` (INC-26 P3, chdirReachable's prescan, design §0.5 W5). */
-  private readonly chdirFunc: number | null;
+  readonly chdirFunc: number | null;
   /** `tsinter.umask`'s index, or null in a module that never calls
    * `process.umask` (INC-26 P3, umaskReachable's prescan, design §0.5 W4). */
-  private readonly umaskFunc: number | null;
+  readonly umaskFunc: number | null;
   /** `tsinter.fsCall`'s index, or null in a module that never calls one of
    * the 13 fs.* keys (INC-26 P4, fsCallReachable's prescan, design §2.6).
    * ONE effect-dispatcher import behind all 13 — never §2.7's kill/chdir/
    * umask shape (one key, one import each). */
-  private readonly fsCallFunc: number | null;
-  private readonly cpCallFunc: number | null;
+  readonly fsCallFunc: number | null;
+  readonly cpCallFunc: number | null;
   /** INC-28 U2: `tsinter.evPoll`'s index, or null in a module that is not
    * an EVENT MODULE (eventModuleReachable). */
-  private readonly evPollFunc: number | null;
+  readonly evPollFunc: number | null;
   /** INC-28 U2: the module reaches cp.spawn or cp.spawnOpts — it exports
    * `_loop` instead of `_tick` (abi.ts). Computed once. */
-  private readonly eventModule: boolean;
+  readonly eventModule: boolean;
   /** INC-28 U3: the module pipes a child's output (pipeModuleReachable). */
-  private readonly pipeModule: boolean;
+  readonly pipeModule: boolean;
   /** INC-29 U1: the module reaches node:net's host I/O (netModuleReachable):
    * an event module whose poll phase reads the net kinds (net.ts). */
-  private readonly netModule: boolean;
+  readonly netModule: boolean;
   /** The module holds a process output stream as a value (procStream):
    * the dynamic HANDLE surface carries the process-stream arms. */
-  private readonly procStreamModule: boolean;
+  readonly procStreamModule: boolean;
   /** The module carries a bigint (moduleUsesBigint): the dynamic world
    * gets its BIGINT kind's arms. */
-  private readonly bigModule: boolean;
+  readonly bigModule: boolean;
   /** The module holds a symbol (nodes.ts moduleUsesSymbol): dyn.ts boxes
    * symbols (DK.SYMBOL) and keys properties by them. */
-  private readonly symModule: boolean;
+  readonly symModule: boolean;
   /** A property key can be a symbol's reserved string here (a symbol, or
    * a well-known symbol's reserved key such as U3's Symbol.hasInstance):
    * every runtime key of a dynamic keyed read, write, `in` and delete is
    * checked against the reserved prefix (dyn.ts keyGuard). */
-  private readonly reservedKeysLive: boolean;
+  readonly reservedKeysLive: boolean;
 
   /** After the key `k` was walked (top of stack): the reserved-prefix
    * check, unless the key is a literal or a symbol's own key. */
-  private guardDynKeyTop(k: IrExpr, code: Code = this.fn.code): void {
+  guardDynKeyTop(k: IrExpr, code: Code = this.fn.code): void {
     if (!this.reservedKeysLive || k.kind === "strLit") return;
     if (k.kind === "libCall" && k.fn === "sym.keyStr") return;
     code.call(this.dyn.keyGuard());
   }
   /** INC-29 U1: the module reaches cp.spawn / cp.spawnOpts (the INC-28 U2
    * event-module condition, before net joined it). */
-  private readonly cpEventModule: boolean;
+  readonly cpEventModule: boolean;
   /** INC-29 U1: some function sets a server's close override. */
-  private readonly closeOverride: boolean;
+  readonly closeOverride: boolean;
   /** INC-29 U2: the module reaches node:http (httpModuleReachable). */
-  private readonly httpModule: boolean;
+  readonly httpModule: boolean;
   /** INC-29 U1: `tsinter.netCall`'s index, or null outside a net module. */
-  private readonly netCallFunc: number | null;
+  readonly netCallFunc: number | null;
   /** INC-29 U4: the module reaches node:tls / node:https / the CA store. */
-  private readonly tlsModule: boolean;
+  readonly tlsModule: boolean;
   /** INC-29 U4: the module can replace the default CA set. */
-  private readonly caSetModule: boolean;
+  readonly caSetModule: boolean;
   /** INC-29 U4: the module reaches node:dgram. */
-  private readonly dgramModule: boolean;
+  readonly dgramModule: boolean;
   /** INC-29 U4: `tsinter.tlsCall`'s index, or null outside a TLS module. */
-  private readonly tlsCallFunc: number | null;
+  readonly tlsCallFunc: number | null;
   /** `tsinter.random`'s index (node:crypto's randomness), or null. */
-  private readonly randomFunc: number | null;
+  readonly randomFunc: number | null;
   /** Unit H: `tsinter.sleep`'s index (Atomics.wait's synchronous sleep),
    * or null outside a module that reaches `atomics.wait`. */
-  private readonly sleepFunc: number | null;
+  readonly sleepFunc: number | null;
   /** Unit G1: `tsinter.sigCall`'s index, or null in a module that reaches no
    * signal listener (hostev.ts). */
-  private readonly sigCallFunc: number | null;
+  readonly sigCallFunc: number | null;
   /** Unit G3: `tsinter.watchCall`'s index, or null in a module that never
    * reaches fs.watch (hostev.ts). */
-  private readonly watchCallFunc: number | null;
+  readonly watchCallFunc: number | null;
   /** Unit G2: `tsinter.stdinCall`'s index, or null in a module that never
    * reaches process.stdin's events or node:readline (hostev.ts). */
-  private readonly stdinCallFunc: number | null;
-  private readonly hevStdin: boolean;
+  readonly stdinCallFunc: number | null;
+  readonly hevStdin: boolean;
   /** Units G1-G3: the module reaches a host-event surface of hostev.ts
    * (signals, fs.watch) — an event module whatever else it reaches. */
-  private readonly hevSignals: boolean;
-  private readonly hevWatch: boolean;
+  readonly hevSignals: boolean;
+  readonly hevWatch: boolean;
   /** fs/promises FileHandle: the module reaches an fh.* libCall, so its
    * closed-handle errors carry Node's `syscall` (class:sysErr), which
    * fromError and insp.error print — a FileHandle-free module keeps its
    * bytes. */
-  private readonly fhLive: boolean;
-  private readonly hevModule: boolean;
+  readonly fhLive: boolean;
+  readonly hevModule: boolean;
   /** #227: `tsinter.fetch`'s index, or null outside a fetch module. */
-  private readonly fetchCallFunc: number | null;
+  readonly fetchCallFunc: number | null;
   /** `tsinter.tzCall`'s index (the host's local time zone, abi.ts), or null
    * in a module that reads no local time (SEMANTICS.md S113). */
-  private readonly tzCallFunc: number | null;
+  readonly tzCallFunc: number | null;
   /** #227: the module reaches the global fetch() or the AbortSignal
    * statics (fetchModuleReachable) and no other event source: it boxes
    * fetch values (fetch.ts). */
-  private readonly fetchModule: boolean;
+  readonly fetchModule: boolean;
   /** #227: fetch() itself is reached — an event module whose poll phase
    * reads source 6 and that imports tsinter.fetch. */
-  private readonly fetchEvents: boolean;
+  readonly fetchEvents: boolean;
   /** #227: fetch reached beside node:net or the asynchronous spawn — the
    * fetch sites refuse (fetch:with-net-or-child). */
-  private readonly fetchBlocked: boolean;
+  readonly fetchBlocked: boolean;
   /** The exit-drain gate's static fact — see exitListenerSurfaceReachable's
    * own comment (INC-26 P1). Computed ONCE in the constructor; every drain
    * gate site reads this, never the mutable `procField`/
    * `hasExitListenerSurface()` state. */
-  private readonly needsExitDrain: boolean;
+  readonly needsExitDrain: boolean;
   /** Does the program write process.exitCode (process.setExitCode /
    * clearExitCode reached)? Static, like needsExitDrain: the quiescence
    * drain and `_status` consult the held code only then, so a program
    * that never writes it emits exactly what it did before. */
-  private readonly usesExitCode: boolean;
+  readonly usesExitCode: boolean;
   /** process.exitCode's held state: [is a code set, the code (ToInt32)]. */
-  private exitCodeGlobalsField: { set: number; val: number; captured: number } | null = null;
+  exitCodeGlobalsField: { set: number; val: number; captured: number } | null = null;
   /** Same reasoning, for `process.onUnhandledRejection` — see
    * unhandledRejectionReachable's own comment. */
-  private readonly needsUnhandledRejectionDispatch: boolean;
+  readonly needsUnhandledRejectionDispatch: boolean;
   /** RULING P1-R3: same reasoning, for `process.onRejectionHandled` — see
    * rejectionHandledReachable's own comment. Gates `subscribe`/
    * `subscribeHandled`'s fire check, distinct from
    * `needsUnhandledRejectionDispatch` (a module can register one event
    * without the other). */
-  private readonly needsRejectionHandledDispatch: boolean;
+  readonly needsRejectionHandledDispatch: boolean;
   /** Board #139 (INC-26 B1, design-139-v2 §C): true iff EITHER of the two
    * listener-reachability prescans above is true — the gate for
    * emitCheckpointCore's fixed-point loop term (reportInvoked()/
    * drainPendingHandledInvoked() vs the plain report()/
    * drainPendingHandled()). A listener-free module (this field false)
    * takes emitCheckpointCore's UNCHANGED, byte-identical code path. */
-  private readonly needsListenerLoopTerm: boolean;
+  readonly needsListenerLoopTerm: boolean;
   /** Unit B: the module reaches AsyncLocalStorage (any `als.*` libCall) —
    * promise jobs and the timer/immediate/nextTick callbacks then carry
    * the AsyncContextFrame they were scheduled in (dc.ts). */
-  private readonly alsLive: boolean;
+  readonly alsLive: boolean;
   /** INC-27 U5: does any reachable function reach a libCall that can MINT
    * a DOMException (the constructor and its clone, structuredClone and
    * its transfer failure, atob/btoa)? A STATIC prescan fact, for the
@@ -3434,7 +773,7 @@ class Assembler {
    * check and the dyn member write's check — so a module that can never
    * hold a DOMException keeps exactly the bytes it had before those arms
    * existed. */
-  private readonly domexLive: boolean;
+  readonly domexLive: boolean;
   /** INC-27 U5: does any reachable function reach
    * `dyn.objCreateNullProto`? The same kind of STATIC prescan fact as
    * domexLive: it gates the null-prototype arms that live in SHARED
@@ -3443,65 +782,65 @@ class Assembler {
    * keeps its bytes. node:http builds them too (an agent's `sockets` /
    * `freeSockets` / `requests` tables and `getHeaders()`, board #229), so
    * any http or https call counts. */
-  private readonly nullProtoLive: boolean;
+  readonly nullProtoLive: boolean;
   /** node:querystring: the record shapes qs.parse results have in this
    * module (empty when qs.parse is unreachable, so no other module's
    * bytes depend on the null-prototype gates). */
-  private readonly qsParseShapes = new Map<string, string>();
+  readonly qsParseShapes = new Map<string, string>();
   /** Set only while qs.stringify fetches its own argument's dynFrom
    * walker (the one conversion where the prototype is unobservable). */
-  private qsDynFromDirect = false;
+  qsDynFromDirect = false;
   /** Board #228: can a checked-dynamic value exist at all — does any
    * reachable IR node have the dyn type? Gates the caught-value ToString
    * arm's dyn routing, so a module with no dyn values never interns the
    * dyn types for it. */
-  private readonly dynValuesLive: boolean;
+  readonly dynValuesLive: boolean;
   /** Board #192: util.format's %o over a dyn value is reachable. */
-  private readonly inspHiddenLive: boolean;
+  readonly inspHiddenLive: boolean;
   /** Board #218: the module builds an opaque container stand-in (an
    * untyped JavaScript `new Map()` / `new WeakMap()` / `new WeakSet()`,
    * dyn.ts OBJ_PROTO codes 2-4), so the OBJ_PROTO readers test codes
    * exactly. */
-  private readonly builtinObjLive: boolean;
+  readonly builtinObjLive: boolean;
   /** Unit H (SEMANTICS.md S115): the module shares a typed composite with
    * dynamic code as a live view (jsView). */
-  private readonly viewsLive: boolean;
+  readonly viewsLive: boolean;
   /** Unit A2: the module defines an island getter (jsOp defineGetter). */
-  private readonly accessorsLive: boolean;
+  readonly accessorsLive: boolean;
   /** Unit A2: the module calls the island's `Object.create`. */
-  private readonly objCreateLive: boolean;
+  readonly objCreateLive: boolean;
   /** Units U3 + U4 (objmodel.ts): the module reaches an object-model op. */
-  private readonly objModelLive: boolean;
-  private readonly globalBoxLive: boolean;
+  readonly objModelLive: boolean;
+  readonly globalBoxLive: boolean;
   /** Unit A2: the module builds an island tag call's strings array. */
-  private readonly tplLive: boolean;
+  readonly tplLive: boolean;
   /** Unit F1: the module builds an island RegExp (the island's
    * `new RegExp(...)`, jsOp construct over globalGet("RegExp")). */
-  private readonly regexIslandLive: boolean;
+  readonly regexIslandLive: boolean;
   /** Unit I: a WHATWG URL crosses into a dynamic value (jsMarshal / dynFrom
    * of a URL, or of a union with a URL arm). */
-  private readonly urlDynLive: boolean;
+  readonly urlDynLive: boolean;
   /** Unit I: a non-u8 typed array crosses into a dynamic value. */
-  private readonly typedDynLive: boolean;
+  readonly typedDynLive: boolean;
   /** Unit I: the module reads `constructor` off a dynamic value that may
    * be a typed array or a Buffer. */
-  private readonly bytesCtorLive: boolean;
+  readonly bytesCtorLive: boolean;
   /** Item 10: the program marks a Buffer or DataView on the value
    * (`bytes.mark`; bytes-mark.ts), so bytes<u8> boxing reads the mark. */
-  private readonly bytesMarkLive: boolean;
+  readonly bytesMarkLive: boolean;
   /** `Date.now()`/`new Date()`'s wall clock reads this import and floors;
    * `performance.now()`'s ORIGIN — `now()` sampled ONCE at `_start`
    * entry, in a mutable f64 global, in any module that reaches
    * `perf.now` (C-2, allocated lazily by `perfT0Global()` below). Null
    * until first allocated. */
-  private perfT0GlobalField: number | null = null;
+  perfT0GlobalField: number | null = null;
 
   /** `this.nowFunc`, or a descriptive throw — the constructor's own
    * prescan (`timerSurfaceReachable(mod) || perfNowReachable(mod)`) and
    * the walk disagreeing can only mean the scan stopped seeing an IR
    * shape it must see (the timers builder's own `now` closure has the
    * identical check, for the identical reason). */
-  private nowFuncOrThrow(): number {
+  nowFuncOrThrow(): number {
     if (this.nowFunc === null) {
       throw new Error("emitter bug: perf.now/a timer was reached but tsinter.now was never imported");
     }
@@ -3512,7 +851,7 @@ class Assembler {
    * lazily, only in a module that reaches `perf.now` (the constructor's
    * `%w.start` prelude is the ONLY writer; every `perf.now` read is a
    * plain subtraction against it). */
-  private perfT0Global(): number {
+  perfT0Global(): number {
     this.perfT0GlobalField ??= this.mb.addGlobal(F64, true, (w) => {
       w.u8(0x44); // f64.const 0
       w.f64(0);
@@ -3530,19 +869,19 @@ class Assembler {
    * built lazily by randomHelper() the first time a module actually
    * reaches math.random — a module that reaches it not at all pays
    * nothing (mirrors this.timers's lazy interning). */
-  private randS0Global: number | null = null;
-  private randS1Global: number | null = null;
-  private randIndexGlobal: number | null = null;
-  private randCacheType: number | null = null;
-  private randCacheGlobal: number | null = null;
-  private murmur3FuncIdx: number | null = null;
-  private randomHelperFuncIdx: number | null = null;
-  private helpers: { stage: number; putc: number; flush: number } | null = null;
-  private fn!: FnState;
+  randS0Global: number | null = null;
+  randS1Global: number | null = null;
+  randIndexGlobal: number | null = null;
+  randCacheType: number | null = null;
+  randCacheGlobal: number | null = null;
+  murmur3FuncIdx: number | null = null;
+  randomHelperFuncIdx: number | null = null;
+  helpers: { stage: number; putc: number; flush: number } | null = null;
+  fn!: FnState;
 
   constructor(
-    private readonly mod: WModule,
-    private readonly refuse: Refuse,
+    readonly mod: WModule,
+    readonly refuse: Refuse,
   ) {
     // SCRIPTC_WASM_IC_STATS=1 (ic-stats.ts): the counters, armed before
     // anything can mint the box type.
@@ -4006,14 +1345,14 @@ class Assembler {
       mod.functions.find((fn) => fn.name === mod.entry)?.returnType.kind === "promise";
   }
 
-  private readonly mayThrow: Set<string>;
-  private readonly mayThrowIndirect: boolean;
-  private readonly thisReaders = new Set<string>();
+  readonly mayThrow: Set<string>;
+  readonly mayThrowIndirect: boolean;
+  readonly thisReaders = new Set<string>();
   /** Method names with at least one may-throw implementation — a virtual
    * dispatch cannot name its callee, so the pending check keys on the
    * METHOD (the native lanes' mayThrowMethods, ported). */
-  private readonly mayThrowMethods = new Set<string>();
-  private readonly asyncEntry: boolean;
+  readonly mayThrowMethods = new Set<string>();
+  readonly asyncEntry: boolean;
 
   /* ── the exception protocol (pending-flag unwind, the native model) ────
    * One cell of three mutable globals: a kind tag (0 = nothing pending)
@@ -4024,7 +1363,7 @@ class Assembler {
    * reads (its own check fires first). catch TAKES the cell into an
    * immutable snapshot struct (the ScrCaught port) and clears it. */
 
-  private excField: {
+  excField: {
     kindG: number;
     f64G: number;
     refG: number;
@@ -4036,7 +1375,7 @@ class Assembler {
     errFields: FieldType[];
   } | null = null;
 
-  private exc(): NonNullable<typeof this.excField> {
+  exc(): NonNullable<typeof this.excField> {
     if (this.excField === null) {
       const strRef: ValType = { kind: "ref", nullable: true, typeIndex: this.strType };
       // The snapshot a catch TAKES from the cell: the kind tag, the two
@@ -4101,7 +1440,7 @@ class Assembler {
    * vt — an Error-typed binding really can hold a subclass — while a
    * standalone class has exactly one possible runtime class and no vt to
    * read, so its position is a compile-time constant. */
-  private emitDynamicPre(slot: number, info: ClassInfo): void {
+  emitDynamicPre(slot: number, info: ClassInfo): void {
     const code = this.fn.code;
     if (!info.meta.hierarchy) {
       code.i32Const(info.meta.pre);
@@ -4116,7 +1455,7 @@ class Assembler {
    * innermost handler of THIS function, or return a dummy value the
    * caller never reads (its pending check fires before any use). The
    * caller owns the surrounding condition; `throw` unwinds directly. */
-  private emitUnwind(): void {
+  emitUnwind(): void {
     const target = this.fn.tryStack[this.fn.tryStack.length - 1];
     if (target !== undefined) {
       this.brTo(target, false);
@@ -4139,7 +1478,7 @@ class Assembler {
    * unwind. Values already on the stack are simply abandoned by the
    * branch — wasm truncates the operand stack at a br. */
   /** Units U3 + U4: the `om.*` libCalls (objmodel.ts). */
-  private emitObjModelLibCall(e: Extract<WExpr, { kind: "libCall" }>): void {
+  emitObjModelLibCall(e: Extract<WExpr, { kind: "libCall" }>): void {
     const code = this.fn.code;
     const om = this.dyn.om;
     const walk = (): void => {
@@ -4236,11 +1575,11 @@ class Assembler {
     this.emitPendingCheck();
   }
 
-  private readonly builtinValueFns = new Map<string, number>();
+  readonly builtinValueFns = new Map<string, number>();
 
   /** A thunk that builds its body into `c` (params: the closure as eq, the
    * argument vector; extra locals after them). */
-  private omThunk(name: string, locals: ValType[], body: (c: Code) => void): number {
+  omThunk(name: string, locals: ValType[], body: (c: Code) => void): number {
     const idx = this.mb.declareFunc(this.dyn.thunkSig(), `%w.om.${name}`);
     const c = new Code();
     body(c);
@@ -4260,7 +1599,7 @@ class Assembler {
    *  - globalThis: an object holding what the program puts on it; every
    *    global the standard library declares is a hidden accessor that
    *    stops by name when read through this value. */
-  private builtinValueHelper(name: string, globals: string[]): number {
+  builtinValueHelper(name: string, globals: string[]): number {
     const hit = this.builtinValueFns.get(name);
     if (hit !== undefined) return hit;
     const dyn = this.dyn;
@@ -4593,12 +1932,12 @@ class Assembler {
     return idx;
   }
 
-  private codegenFnFunc: number | null = null;
+  codegenFnFunc: number | null = null;
 
   /** SEMANTICS.md S132: the `Function` constructor as a value — one FUNC
    * box whose call (or construct) converts its arguments to strings and
    * throws Node's --disallow-code-generation-from-strings EvalError. */
-  private codegenFnHelper(): number {
+  codegenFnHelper(): number {
     if (this.codegenFnFunc !== null) return this.codegenFnFunc;
     const g = this.mb.addGlobal(this.dyn.dynRef(), true, (w) => {
       w.u8(0xd0);
@@ -4659,14 +1998,14 @@ class Assembler {
     return idx;
   }
 
-  private emitPendingCheck(): void {
+  emitPendingCheck(): void {
     this.fn.code.globalGet(this.exc().kindG);
     this.openIf();
     this.emitUnwind();
     this.close();
   }
 
-  private caughtRef(): ValType {
+  caughtRef(): ValType {
     return { kind: "ref", nullable: true, typeIndex: this.exc().caughtT };
   }
 
@@ -4677,7 +2016,7 @@ class Assembler {
    * with no relation to C at all (an ordinary user class thrown into a
    * handler asking about Error); the interval simply answers false.
    * Leaves an i32. Shared by caughtTest's instanceof and caughtCheck. */
-  private emitCaughtIsClass(meta: LlClassMeta, c: number): void {
+  emitCaughtIsClass(meta: LlClassMeta, c: number): void {
     const exc = this.exc();
     const code = this.fn.code;
     code.localGet(c);
@@ -4706,14 +2045,14 @@ class Assembler {
 
   /** Clear the cell: no kind pending, and the payload ref dropped so the
    * GC can collect it. */
-  private emitCellClear(): void {
+  emitCellClear(): void {
     this.emitCellClearInto(this.fn.code);
   }
 
   /** The same clear into ANY `Code` — the runtime builders that CATCH
    * rather than propagate need it (json.ts's `%j`, which turns the
    * circular TypeError into the text "[Circular]"). */
-  private emitCellClearInto(c: Code): void {
+  emitCellClearInto(c: Code): void {
     const exc = this.exc();
     c.refNull(ANY_HEAP);
     c.globalSet(exc.refG);
@@ -4726,14 +2065,14 @@ class Assembler {
   /** Build a builtin error instance from literals and store it into the
    * cell (kind OBJ). Fences and TDZ reads throw this shape; the caller
    * emits the unwind. */
-  private emitSetCellErrorLit(className: string, name: string, message: string, codeLit: string | null): void {
+  emitSetCellErrorLit(className: string, name: string, message: string, codeLit: string | null): void {
     this.emitSetCellError(this.fn.code, className, name, (c) => this.pushStrLitInto(c, message), codeLit);
   }
 
   /** The same fill into ANY `Code`, with the MESSAGE left to the caller:
    * dynCheck's failure renders its message at runtime (dyn.ts's
    * check_fail), while fences and TDZ reads have theirs as a literal. */
-  private emitSetCellError(
+  emitSetCellError(
     c: Code,
     className: string,
     name: string,
@@ -4772,7 +2111,7 @@ class Assembler {
    * already-built value" primitive (fromError/emitThrowValue stays the
    * listener-OBJECT route, brief-p3-delta-3e E-2 — never the throw route,
    * "P3-E-2" as a citation form is withdrawn). */
-  private emitSetCellErrorCoded(c: Code, className: string, name: string, pushMessage: (c: Code) => void, pushCode: (c: Code) => void): void {
+  emitSetCellErrorCoded(c: Code, className: string, name: string, pushMessage: (c: Code) => void, pushCode: (c: Code) => void): void {
     const exc = this.exc();
     c.globalGet(this.errVtGlobal(className, name));
     this.pushStrLitInto(c, name);
@@ -4789,10 +2128,10 @@ class Assembler {
     c.globalSet(exc.kindG);
   }
 
-  private dynArgStrFunc: number | null = null;
+  dynArgStrFunc: number | null = null;
 
   /** %w.dyn.argStr(d, name, expected, wide) → string: IrLibFn "dyn.argStr". */
-  private dynArgStrHelper(): number {
+  dynArgStrHelper(): number {
     if (this.dynArgStrFunc !== null) return this.dynArgStrFunc;
     const dynRef = this.dyn.dynRef();
     const idx = this.mb.declareFunc(this.mb.funcType([dynRef, this.strRef, this.strRef, I32], [this.strRef]), "%w.dyn.argStr");
@@ -4860,9 +2199,9 @@ class Assembler {
     return idx;
   }
 
-  private reportUncaughtFunc: number | null = null;
-  private renderUncaughtFunc: number | null = null;
-  private fenceFatalFunc: number | null = null;
+  reportUncaughtFunc: number | null = null;
+  renderUncaughtFunc: number | null = null;
+  fenceFatalFunc: number | null = null;
 
   /** %w.err.fence(message) — GH #86: a RUNTIME FENCE (a construct this
    * build cannot run, reached) ends the program. Prints `tsinter:
@@ -4893,13 +2232,13 @@ class Assembler {
     return idx;
   }
 
-  private errDataPresMemo: readonly number[] | null = null;
-  private errProtoMemo: Map<number, readonly string[]> | null = null;
+  errDataPresMemo: readonly number[] | null = null;
+  errProtoMemo: Map<number, readonly string[]> | null = null;
 
   /** SEMANTICS.md S138: the user Error classes, by vt preorder number,
    * whose own declaration or a user ancestor's gives instances OWN data the
    * dynamic error encoding drops (dynLossyMembers.data). */
-  private errDataPres(): readonly number[] {
+  errDataPres(): readonly number[] {
     if (this.errDataPresMemo !== null) return this.errDataPresMemo;
     const out: number[] = [];
     for (const meta of this.classes.errorClasses()) {
@@ -4917,7 +2256,7 @@ class Assembler {
 
   /** S138: per user Error class (vt preorder number), the prototype member
    * names its chain declares (dynLossyMembers.proto), for classes with any. */
-  private errProtoNames(): Map<number, readonly string[]> {
+  errProtoNames(): Map<number, readonly string[]> {
     if (this.errProtoMemo !== null) return this.errProtoMemo;
     const out = new Map<number, readonly string[]>();
     for (const meta of this.classes.errorClasses()) {
@@ -4932,11 +2271,11 @@ class Assembler {
     return out;
   }
 
-  private errNamePresMemo: readonly number[] | null = null;
+  errNamePresMemo: readonly number[] | null = null;
 
   /** S138: the user Error classes (vt preorder) whose chain sets an own
    * `name` (dynLossyMembers.name). */
-  private errNamePres(): readonly number[] {
+  errNamePres(): readonly number[] {
     if (this.errNamePresMemo !== null) return this.errNamePresMemo;
     const out: number[] = [];
     for (const meta of this.classes.errorClasses()) {
@@ -4955,7 +2294,7 @@ class Assembler {
   /** Pushes i32: the error `pushErr` leaves is an instance (its exact
    * class, by the vt interval's preorder number) of an errDataPres class
    * (or, `name`, of an errNamePres class). */
-  private emitErrStopTest(c: Code, pushErr: (c: Code) => void, name = false): void {
+  emitErrStopTest(c: Code, pushErr: (c: Code) => void, name = false): void {
     const errT = this.exc().errT;
     c.i32Const(0);
     for (const pre of name ? this.errNamePres() : this.errDataPres()) {
@@ -4971,7 +2310,7 @@ class Assembler {
   /** GH #191: does a write of `field` on a `className` receiver change a
    * mirrored error's own member (errView classes; errT's name and message
    * are read live instead)? */
-  private errMirrorField(className: string, field: string): boolean {
+  errMirrorField(className: string, field: string): boolean {
     if (this.mod.errViews === undefined || field === "name" || field === "message") return false;
     return this.classes.meta(className)?.def.errView === true;
   }
@@ -4979,7 +2318,7 @@ class Assembler {
   /** GH #191: calls one of the frontend's error-mirror helpers
    * (IrModule.errViews) — the uniform ABI's null closure, then the
    * arguments `pushArgs` leaves. */
-  private errViewCall(c: Code, op: "kind" | "get" | "set" | "keys", pushArgs: (c: Code) => void): void {
+  errViewCall(c: Code, op: "kind" | "get" | "set" | "keys", pushArgs: (c: Code) => void): void {
     const name = this.mod.errViews![op];
     const fn = this.funcByName.get(name);
     const idx = this.funcIndexByName.get(name);
@@ -4989,13 +2328,13 @@ class Assembler {
     c.call(idx);
   }
 
-  private errProtoDeclaresFn: number | null = null;
-  private errExactKindFn: number | null = null;
+  errProtoDeclaresFn: number | null = null;
+  errExactKindFn: number | null = null;
 
   /** `%w.err.exactKind(err) -> i32` (GH #238): 0 Error, 1 TypeError,
    * 2 RangeError, 3 SyntaxError when that is the error's EXACT class (the
    * class info's preorder number), else -1. */
-  private errExactKind(): number {
+  errExactKind(): number {
     if (this.errExactKindFn !== null) return this.errExactKindFn;
     const exc = this.exc();
     const errRef: ValType = { kind: "ref", nullable: true, typeIndex: exc.errT };
@@ -5040,7 +2379,7 @@ class Assembler {
 
   /** `%w.err.protoDeclares(err, key) -> i32` (S138): does the error's exact
    * user class chain declare a prototype method or accessor named `key`? */
-  private errProtoDeclares(): number {
+  errProtoDeclares(): number {
     if (this.errProtoDeclaresFn !== null) return this.errProtoDeclaresFn;
     const exc = this.exc();
     const errRef: ValType = { kind: "ref", nullable: true, typeIndex: exc.errT };
@@ -5099,7 +2438,7 @@ class Assembler {
    * the slot's undefined; holding it, Node's catchable `TypeError: Cannot
    * read properties of undefined (reading '<member>')` is thrown. The
    * mark makes the function may-throw (may-throw.ts). */
-  private emitMarkedRecvCheck(e: WExpr): void {
+  emitMarkedRecvCheck(e: WExpr): void {
     // the receiver slot of a string/array intrinsic, an index read, or a
     // lowered helper call (its first argument — the HOF helpers)
     const r = (
@@ -5136,7 +2475,7 @@ class Assembler {
   }
 
   /** Throws `Cannot read properties of undefined (reading '<member>')`. */
-  private emitUndefReadThrow(member: string): void {
+  emitUndefReadThrow(member: string): void {
     const code = this.fn.code;
     code.call(this.undefThunk(`Cannot read properties of undefined (reading '${member}')`, (c, text) =>
       this.emitSetCellError(c, "%TypeError", "TypeError", (x) => this.pushStrLitInto(x, text), null),
@@ -5144,12 +2483,12 @@ class Assembler {
     this.emitUnwind();
   }
 
-  private readonly undefThunks = new Map<string, number>();
+  readonly undefThunks = new Map<string, number>();
 
   /** One `() → ()` helper per message: the undefined tests sit at every
    * member access, so their cold arms stay a call (GH #86 re-review: these
    * inline arms were most of the guards' module size). */
-  private undefThunk(text: string, build: (c: Code, text: string) => void): number {
+  undefThunk(text: string, build: (c: Code, text: string) => void): number {
     const hit = this.undefThunks.get(text);
     if (hit !== undefined) return hit;
     const idx = this.mb.declareFunc(this.mb.funcType([], []), `%w.undef.${this.undefThunks.size}`);
@@ -5160,13 +2499,13 @@ class Assembler {
     return idx;
   }
 
-  private readonly pathArgsCheck = new Map<boolean, number>();
+  readonly pathArgsCheck = new Map<boolean, number>();
 
   /** %w.path.args(parts) → parts: Node's validateString over a packed
    * path.join / path.resolve argument list holding a slot's undefined.
    * join walks forward and names "path"; resolve walks from the end, names
    * paths[i], and stops at an absolute path. */
-  private pathArgsCheckHelper(resolve: boolean): number {
+  pathArgsCheckHelper(resolve: boolean): number {
     const hit = this.pathArgsCheck.get(resolve);
     if (hit !== undefined) return hit;
     const info = this.strVecInfo();
@@ -5269,12 +2608,12 @@ class Assembler {
     return idx;
   }
 
-  private undefIndexThrowFunc: number | null = null;
+  undefIndexThrowFunc: number | null = null;
 
   /** %w.undef.index(i): fills the cell with Node's TypeError for a read of
    * index `i` of undefined — the one shared cold path of every run-time
    * index read. */
-  private undefIndexThrowHelper(): number {
+  undefIndexThrowHelper(): number {
     if (this.undefIndexThrowFunc !== null) return this.undefIndexThrowFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([F64], []), "%w.undef.index");
     this.undefIndexThrowFunc = idx;
@@ -5293,7 +2632,7 @@ class Assembler {
 
   /** Whether the receiver of a member read needs no undefined test
    * (may-throw.ts's provenPresent, which the analysis shares). */
-  private recvProven(obj: WExpr): boolean {
+  recvProven(obj: WExpr): boolean {
     const fn = this.fn as FnState & { present?: Set<string> };
     fn.present ??= presentLocals(fn.fn as unknown as Parameters<typeof presentLocals>[0]);
     return provenPresent(obj, fn.present);
@@ -5308,7 +2647,7 @@ class Assembler {
    * as may-throw (may-throw.ts). `what`: a named fence's text instead,
    * where Node's text names something this tier does not spell. Leaves the
    * receiver on the stack. */
-  private emitUndefRecvFence(obj: WExpr, member: string, c: Code, what?: string): void {
+  emitUndefRecvFence(obj: WExpr, member: string, c: Code, what?: string): void {
     if (!this.undefSlots) return;
     if (this.recvProven(obj)) return;
     const t = this.mapType(obj.type, obj.loc);
@@ -5337,7 +2676,7 @@ class Assembler {
   /** The literal-message form of emitFenceFatal, into the current
    * function — the runtimeFence statement's (its message is pre-rendered
    * with its code and place by the lowerer). */
-  private emitFenceFatalLit(message: string): void {
+  emitFenceFatalLit(message: string): void {
     this.emitFenceFatal(this.fn.code, (c) => this.pushStrLitInto(c, message), "");
   }
 
@@ -5362,7 +2701,7 @@ class Assembler {
    * at ...]") is exactly as worth printing as an unhandled rejection's
    * reason already is, and a genuine user throw gets the same courtesy
    * the native tier already extends it. Never returns. */
-  private reportUncaughtHelper(): number {
+  reportUncaughtHelper(): number {
     if (this.reportUncaughtFunc !== null) return this.reportUncaughtFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([], []), "%w.err.reportUncaught");
     this.reportUncaughtFunc = idx;
@@ -5429,7 +2768,7 @@ class Assembler {
    * `reportUncaughtHelper`, which is now just this render plus the drain
    * call plus the trap. Does not touch the drain — the caller decides
    * whether one is needed first. Returns (unlike reportUncaughtHelper). */
-  private renderUncaughtRefFunc: number | null = null;
+  renderUncaughtRefFunc: number | null = null;
   /** `%w.err.renderUncaughtRef(anyref)` — GH #155: stages the text of an
    * uncaught EXC_REF payload. A dynamic primitive renders as its String()
    * (undefined, null, a boolean, a number, a string raw — the scalar arms'
@@ -5437,7 +2776,7 @@ class Assembler {
    * built LATE (after every function is walked): only then is it known
    * whether the module boxes dynamic values at all, and a module that
    * never does cannot hold one in the cell. */
-  private renderUncaughtRefHelper(): number {
+  renderUncaughtRefHelper(): number {
     if (this.renderUncaughtRefFunc !== null) return this.renderUncaughtRefFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([ANY_REF], []), "%w.err.renderUncaughtRef");
     this.renderUncaughtRefFunc = idx;
@@ -5509,7 +2848,7 @@ class Assembler {
     return idx;
   }
 
-  private renderUncaughtHelper(): number {
+  renderUncaughtHelper(): number {
     if (this.renderUncaughtFunc !== null) return this.renderUncaughtFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([], []), "%w.err.renderUncaught");
     this.renderUncaughtFunc = idx;
@@ -5631,7 +2970,7 @@ class Assembler {
     return idx;
   }
 
-  private errClassNameFn: number | null = null;
+  errClassNameFn: number | null = null;
   /** GH #137: `(err) -> str | null` — the JS name of the class an error was
    * built from (what Node's inspect calls its constructor): the builtin, a
    * plain Error's built class (its class tag, GH #141: one of the runtime's
@@ -5639,7 +2978,7 @@ class Assembler {
    * tier cannot say (a class with a static `name`, a DOMException, an error
    * rebuilt from a foreign name, an error outside the program's class
    * graph). */
-  private errClassNameHelper(): number {
+  errClassNameHelper(): number {
     if (this.errClassNameFn !== null) return this.errClassNameFn;
     const exc = this.exc();
     const errRef: ValType = { kind: "ref", nullable: true, typeIndex: exc.errT };
@@ -5686,10 +3025,10 @@ class Assembler {
     return idx;
   }
 
-  private errDynCtorNameFn: number | null = null;
+  errDynCtorNameFn: number | null = null;
   /** GH #137: `(box) -> str` — the class name of an error held in a
    * dynamic value (errClassNameHelper), a named fence where it has none. */
-  private errDynCtorNameHelper(): number {
+  errDynCtorNameHelper(): number {
     if (this.errDynCtorNameFn !== null) return this.errDynCtorNameFn;
     const dynRef = this.dyn.dynRef();
     const idx = this.mb.declareFunc(this.mb.funcType([dynRef], [this.strRef]), "%w.err.dynClassName");
@@ -5717,7 +3056,7 @@ class Assembler {
     return idx;
   }
 
-  private errInspectHeadFn: number | null = null;
+  errInspectHeadFn: number | null = null;
   /** GH #137: `(box) -> str` — the header util.inspect prints for an error
    * held in a dynamic value, before `: message`: Error.prototype.toString's
    * name side, rewritten by Node's improveStack (lib/internal/util/
@@ -5727,7 +3066,7 @@ class Assembler {
    * `Constructor [name]` (`TypeError [MyError]`). A constructor this tier
    * cannot name is a named fence (errImproveHeadHelper, shared with the
    * typed path, GH #147). */
-  private errInspectHeadHelper(): number {
+  errInspectHeadHelper(): number {
     if (this.errInspectHeadFn !== null) return this.errInspectHeadFn;
     const dynRef = this.dyn.dynRef();
     const dynT = this.dyn.dynT();
@@ -5769,7 +3108,7 @@ class Assembler {
     return idx;
   }
 
-  private errImproveHeadFns = new Map<string, number>();
+  errImproveHeadFns = new Map<string, number>();
   /** GH #137, #147: `(err | null, header, name) -> str` — Node's
    * improveStack (lib/internal/util/inspect.js) over an error's printed
    * header (Error.prototype.toString's name side) and its `name`: when
@@ -5780,7 +3119,7 @@ class Assembler {
    * the rule fires and this tier cannot name the constructor (no error,
    * errClassNameHelper's null), a named fence; `where` picks its words
    * (an error held in a dynamic value, or a typed one). */
-  private errImproveHeadHelper(where: "dyn" | "typed"): number {
+  errImproveHeadHelper(where: "dyn" | "typed"): number {
     const hit = this.errImproveHeadFns.get(where);
     if (hit !== undefined) return hit;
     const errRef: ValType = { kind: "ref", nullable: true, typeIndex: this.exc().errT };
@@ -5855,12 +3194,12 @@ class Assembler {
     return idx;
   }
 
-  private errTypedHeadFn: number | null = null;
+  errTypedHeadFn: number | null = null;
   /** GH #147: `(err) -> str` — the header util.inspect prints for an error
    * before `: message` (inspect.ts error()): its `name` slot, which is
    * Error.prototype.toString's name side for a string name ("" prints
    * `[message]`), under Node's improveStack rule (errImproveHeadHelper). */
-  private errTypedHeadHelper(): number {
+  errTypedHeadHelper(): number {
     if (this.errTypedHeadFn !== null) return this.errTypedHeadFn;
     const errRef: ValType = { kind: "ref", nullable: true, typeIndex: this.exc().errT };
     const idx = this.mb.declareFunc(this.mb.funcType([errRef], [this.strRef]), "%w.err.typedHead");
@@ -5876,12 +3215,12 @@ class Assembler {
     return idx;
   }
 
-  private errTypedCtorFn: number | null = null;
+  errTypedCtorFn: number | null = null;
   /** GH #147: `(err) -> str` — the constructor's name Node prints for an
    * error with extra properties beyond the depth budget (getCtxName:
    * `[TypeError]` for a renamed TypeError with a code), a named fence
    * where this tier cannot name the class. */
-  private errTypedCtorHelper(): number {
+  errTypedCtorHelper(): number {
     if (this.errTypedCtorFn !== null) return this.errTypedCtorFn;
     const errRef: ValType = { kind: "ref", nullable: true, typeIndex: this.exc().errT };
     const idx = this.mb.declareFunc(this.mb.funcType([errRef], [this.strRef]), "%w.err.typedCtor");
@@ -5901,7 +3240,7 @@ class Assembler {
     return idx;
   }
 
-  private errToStrLiveFns = new Map<string, number>();
+  errToStrLiveFns = new Map<string, number>();
   /** GH #137: an error's text where it may also live as a dynamic value.
    * Its `name` and `message` slots are current (dyn.errWriteThrough), so
    * the slots answer — unless its encoding was given an own `toString`
@@ -5910,7 +3249,7 @@ class Assembler {
    * the catch binding (`caught`) converts through it (GH #134's protocol;
    * it may throw), and a typed String(e) / e.toString() (`typed`, sites
    * that do not throw) is a named fence. */
-  private errToStrLiveHelper(mode: "caught" | "typed"): number {
+  errToStrLiveHelper(mode: "caught" | "typed"): number {
     const hit = this.errToStrLiveFns.get(mode);
     if (hit !== undefined) return hit;
     const errRef: ValType = { kind: "ref", nullable: true, typeIndex: this.exc().errT };
@@ -5953,7 +3292,7 @@ class Assembler {
   }
 
   /** A builtin error class's interval global — errT's `vt` operand. */
-  private pushErrVt(className: string): void {
+  pushErrVt(className: string): void {
     this.fn.code.globalGet(this.classes.vtGlobal(className));
   }
 
@@ -5980,13 +3319,13 @@ class Assembler {
   /** Does any reachable function reach a libCall named in `fns`? The
    * same order-independent prescan shape as exitListenerSurfaceReachable,
    * matched on the node's `fn` field rather than on any string. */
-  private libCallReachable(mod: WModule, fns: readonly string[]): boolean {
+  libCallReachable(mod: WModule, fns: readonly string[]): boolean {
     const want = new Set<string>(fns);
     return this.irNodeReachable(mod, (rec) => rec["kind"] === "libCall" && typeof rec["fn"] === "string" && want.has(rec["fn"]));
   }
 
   /** Whether any IR node in a reachable function's body satisfies `test`. */
-  private irNodeReachable(mod: WModule, test: (rec: Record<string, unknown>) => boolean): boolean {
+  irNodeReachable(mod: WModule, test: (rec: Record<string, unknown>) => boolean): boolean {
     const reachable = reachableFunctionNames(mod);
     let found = false;
     const scan = (node: unknown): void => {
@@ -6008,15 +3347,15 @@ class Assembler {
     return found;
   }
 
-  private domexType: number | null = null;
+  domexType: number | null = null;
 
-  private sysErrType: number | null = null;
+  sysErrType: number | null = null;
 
   /** `class:sysErr` — errT's fields, then the error's own `syscall`
    * (field 5, 6 with ERR_IDH: SYSERR_SYSCALL): the FileHandle's closed-
    * handle Error, whose own properties are code and syscall (Node's
    * fsCall in lib/internal/fs/promises.js; no errno). */
-  private sysErrT(): number {
+  sysErrT(): number {
     if (this.sysErrType !== null) return this.sysErrType;
     const exc = this.exc();
     this.sysErrType = this.mb.subStructType(
@@ -6029,7 +3368,7 @@ class Assembler {
 
   /** A plain Error with `code` and `syscall` into the pending cell (the
    * caller unwinds or settles), the class:sysErr form. */
-  private emitSetCellSysErr(c: Code, message: string, code: string, syscall: string): void {
+  emitSetCellSysErr(c: Code, message: string, code: string, syscall: string): void {
     const exc = this.exc();
     c.globalGet(this.errVtGlobal("%Error", "Error"));
     this.pushStrLitInto(c, "Error");
@@ -6052,7 +3391,7 @@ class Assembler {
    * class:sysErr answers its syscall and no errno; an error whose code is
    * a system errno name (E…, not ERR_…) — one this tier builds without
    * them (GH #205) — stops by name; any other error answers undefined. */
-  private emitErrorSysMember(code: Code, e: Extract<IrExpr, { kind: "libCall" }>): void {
+  emitErrorSysMember(code: Code, e: Extract<IrExpr, { kind: "libCall" }>): void {
     if (e.type.kind !== "union") throw new Error(`emitter bug: ${e.fn} type`);
     const unionId = e.type.unionId;
     const def = this.unionDef(unionId);
@@ -6148,7 +3487,7 @@ class Assembler {
 
   /** fromError's `syscall` member of a class:sysErr (after `code`, its
    * own key order). */
-  private emitSysErrPut(c: Code, errLocal: number, objLocal: number): void {
+  emitSysErrPut(c: Code, errLocal: number, objLocal: number): void {
     const t = this.sysErrT();
     c.localGet(errLocal);
     c.refTest(t);
@@ -6165,7 +3504,7 @@ class Assembler {
   }
 
   /** Push the error's own `syscall` (a class:sysErr), or null. */
-  private emitSysErrSyscallInto(c: Code, errLocal: number): void {
+  emitSysErrSyscallInto(c: Code, errLocal: number): void {
     const t = this.sysErrT();
     c.localGet(errLocal);
     c.refTest(t);
@@ -6178,12 +3517,12 @@ class Assembler {
     c.end();
   }
 
-  private fetchCauseType: number | null = null;
+  fetchCauseType: number | null = null;
 
   /** `class:fetchCause` (#227) — errT's five fields, then the host's
    * `cause` (an error, field 5 (6 with ERR_IDH): FETCH_CAUSE): fetch's "fetch failed" TypeError and the
    * request-construction errors that carry one. */
-  private fetchCauseT(): number {
+  fetchCauseT(): number {
     if (this.fetchCauseType !== null) return this.fetchCauseType;
     const exc = this.exc();
     this.fetchCauseType = this.mb.subStructType(
@@ -6194,10 +3533,10 @@ class Assembler {
     return this.fetchCauseType;
   }
 
-  private fetchField: FetchBuilder | null = null;
+  fetchField: FetchBuilder | null = null;
 
   /** #227's builder (fetch.ts): fetch(), its values and its poll phase. */
-  private get fetch(): FetchBuilder {
+  get fetch(): FetchBuilder {
     this.fetchField ??= new FetchBuilder(this.mb, {
       fence: (c, pushMessage, code) => this.emitFenceFatal(c, pushMessage, code ?? null),
       dyn: () => this.dyn,
@@ -6260,7 +3599,7 @@ class Assembler {
    * `cause: undefined` counts) and `cause` (the value, the undefined
    * singleton when absent). Both immutable: Node's `cause` is fixed at
    * construction. Field indices 5 and 6, one further with ERR_IDH (DOMEX_HAS_CAUSE, DOMEX_CAUSE). */
-  private domexT(): number {
+  domexT(): number {
     if (this.domexType !== null) return this.domexType;
     const exc = this.exc();
     this.domexType = this.mb.subStructType(
@@ -6271,13 +3610,13 @@ class Assembler {
     return this.domexType;
   }
 
-  private domexCodeFunc: number | null = null;
+  domexCodeFunc: number | null = null;
 
   /** %w.domex.code(name) → f64 — Node's legacy DOMException code table,
    * transcribed from a measured Node v24 run over every legacy name
    * (exact and case-sensitive; DOMStringSizeError, NoDataAllowedError and
    * ValidationError are 0 there, as is every non-legacy name). */
-  private domexCodeHelper(): number {
+  domexCodeHelper(): number {
     if (this.domexCodeFunc !== null) return this.domexCodeFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([this.strRef], [F64]), "%w.domex.code");
     this.domexCodeFunc = idx;
@@ -6326,7 +3665,7 @@ class Assembler {
     return idx;
   }
 
-  private domexInspHeadFunc: number | null = null;
+  domexInspHeadFunc: number | null = null;
 
   /** %w.domex.inspHead(name) → the header util.inspect prints inside a
    * DOMException's stackless bracket (SEMANTICS.md S027's form), Node's
@@ -6335,7 +3674,7 @@ class Assembler {
    * the default "Error" included) is `DOMException [<name>]`; the name
    * "DOMException" is itself; any other name ("Whatever", "Abort", the
    * options form's "undefined") stands alone. */
-  private domexInspHeadHelper(): number {
+  domexInspHeadHelper(): number {
     if (this.domexInspHeadFunc !== null) return this.domexInspHeadFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([this.strRef], [this.strRef]), "%w.domex.inspHead");
     this.domexInspHeadFunc = idx;
@@ -6382,7 +3721,7 @@ class Assembler {
     return idx;
   }
 
-  private domexNewFunc: number | null = null;
+  domexNewFunc: number | null = null;
 
   /** %w.domex.new(message, nameOrOptions) → a fresh `class:domex` —
    * `new DOMException(message?, nameOrOptions?)` with Node's argument
@@ -6393,7 +3732,7 @@ class Assembler {
    * (Node v24), while `cause` records presence and value; arrays, byte
    * arrays and promises are objects too, with no such members; any other
    * value is ToString'd into the name. Never throws. */
-  private domexNewHelper(): number {
+  domexNewHelper(): number {
     if (this.domexNewFunc !== null) return this.domexNewFunc;
     const dyn = this.dyn;
     const dynT = dyn.dynT();
@@ -6516,7 +3855,7 @@ class Assembler {
    * in local `o`, the string in local `v`: the slot write, with the
    * listing's record of what the write makes own (GH #191, GH #193: dyn.ts
    * errNameOwned after a `name`, errMessageWriting before a `message`). */
-  private emitErrSlotWrite(c: Code, o: number, v: number, slot: number): void {
+  emitErrSlotWrite(c: Code, o: number, v: number, slot: number): void {
     if (slot === 2) {
       c.localGet(o);
       c.call(this.dyn.errMessageWriting());
@@ -6530,12 +3869,12 @@ class Assembler {
     }
   }
 
-  private emitIsDomexInto(c: Code, slot: number): void {
+  emitIsDomexInto(c: Code, slot: number): void {
     this.emitIsDomexOf(c, (x) => x.localGet(slot));
   }
 
   /** Pushes i32: is the (non-null) error `pushErr` leaves a DOMException? */
-  private emitIsDomexOf(c: Code, pushErr: (c: Code) => void): void {
+  emitIsDomexOf(c: Code, pushErr: (c: Code) => void): void {
     const meta = this.classes.meta("%DOMException");
     if (meta === undefined) throw new Error("wasm emitter bug: %DOMException has no class metadata");
     pushErr(c);
@@ -6550,7 +3889,7 @@ class Assembler {
    * "name", "message" or "code", fill the cell with the named refusal and
    * report it as uncaught — the text the typed member write uses; any
    * other key falls through untouched. */
-  private emitDomexMemberRefusalInto(c: Code, keyLocal: number): void {
+  emitDomexMemberRefusalInto(c: Code, keyLocal: number): void {
     for (const field of ["name", "message", "code"]) {
       c.localGet(keyLocal);
       this.pushStrLitInto(c, field);
@@ -6564,7 +3903,7 @@ class Assembler {
 
   /** Push i32: does the errT in local `slot` carry a DOMException cause?
    * (A plain-errT DOMException never does.) */
-  private emitDomexHasCauseInto(c: Code, slot: number): void {
+  emitDomexHasCauseInto(c: Code, slot: number): void {
     const domexT = this.domexT();
     c.localGet(slot);
     c.refTest(domexT);
@@ -6579,7 +3918,7 @@ class Assembler {
 
   /** Push the DOMException cause of the errT in local `slot` — the
    * undefined singleton when there is none. */
-  private emitDomexCauseInto(c: Code, slot: number): void {
+  emitDomexCauseInto(c: Code, slot: number): void {
     const domexT = this.domexT();
     c.localGet(slot);
     c.refTest(domexT);
@@ -6592,7 +3931,7 @@ class Assembler {
     c.end();
   }
 
-  private errFromDynFunc: number | null = null;
+  errFromDynFunc: number | null = null;
 
   /** %w.err.fromDyn(d) → the Error a dyn `%error` object stands for —
    * `scr_error_from_dyn` ported, the extraction half of fromError. A box
@@ -6603,7 +3942,7 @@ class Assembler {
    * C chooses it, and ENTERS the cache so its next crossing answers the
    * same box. The caller has already confirmed an OBJ carrying the
    * marker. */
-  private errFromDynHelper(): number {
+  errFromDynHelper(): number {
     if (this.errFromDynFunc !== null) return this.errFromDynFunc;
     const dyn = this.dyn;
     const dynT = dyn.dynT();
@@ -6737,7 +4076,7 @@ class Assembler {
    * linearly — quadratic in the number of distinct objects, which the
    * value trees this tier builds keep small. */
 
-  private scValidateFunc: number | null = null;
+  scValidateFunc: number | null = null;
 
   /** %w.sc.validate(options) — Node's option checks, in its order:
    * undefined/null → none; a primitive → the dictionary TypeError; an
@@ -6745,7 +4084,7 @@ class Assembler {
    * sequence TypeError; a member that is not an object → the indexed
    * TypeError; otherwise a non-empty list → DataCloneError (nothing this
    * tier holds is transferable). Leaves the error in the cell. */
-  private scValidateHelper(): number {
+  scValidateHelper(): number {
     if (this.scValidateFunc !== null) return this.scValidateFunc;
     const dyn = this.dyn;
     const dynT = dyn.dynT();
@@ -6868,7 +4207,7 @@ class Assembler {
 
   /** Push i32: is the dyn box in local `slot` a JS OBJECT (WebIDL's
    * `object` type — anything but a primitive)? */
-  private emitDynIsObjectInto(c: Code, slot: number): void {
+  emitDynIsObjectInto(c: Code, slot: number): void {
     const dynT = this.dyn.dynT();
     const kinds = [DK.OBJ, DK.ARR, DK.FUNC, DK.BYTES, DK.PROMISE];
     kinds.forEach((k, i) => {
@@ -6880,7 +4219,7 @@ class Assembler {
     });
   }
 
-  private scErrCloneFunc: number | null = null;
+  scErrCloneFunc: number | null = null;
 
   /** %w.sc.errClone(err) → a boxed FRESH error standing for Node's clone
    * of `err`: a DOMException keeps its name and message (its legacy code
@@ -6891,7 +4230,7 @@ class Assembler {
    * every other name reads "Error" — with the message copied and no
    * `code`. Boxed through fromError, so the clone enters the identity
    * cache and answers instanceof. */
-  private scErrCloneHelper(): number {
+  scErrCloneHelper(): number {
     if (this.scErrCloneFunc !== null) return this.scErrCloneFunc;
     const dyn = this.dyn;
     const exc = this.exc();
@@ -6957,14 +4296,14 @@ class Assembler {
     return idx;
   }
 
-  private scCloneFunc: number | null = null;
+  scCloneFunc: number | null = null;
 
   /** %w.sc.clone(v, memoSrc, memoDst) → the clone of `v`, or NULL with
    * the error in the cell. Recursive; the memo pairs every source array /
    * object payload already visited with the box its clone answers, and a
    * clone enters the memo BEFORE its children are walked, which is what
    * lets a cycle close on itself. */
-  private scCloneHelper(): number {
+  scCloneHelper(): number {
     if (this.scCloneFunc !== null) return this.scCloneFunc;
     const dyn = this.dyn;
     const dynT = dyn.dynT();
@@ -7371,7 +4710,7 @@ class Assembler {
   /** Evaluate a thrown value and fill the cell from its STATIC type —
    * emit-stmts.ts's scr_throw_* dispatch, ported. The kind tag writes
    * LAST (the commit). The caller emits the unwind. */
-  private emitThrowValue(v: WExpr): void {
+  emitThrowValue(v: WExpr): void {
     const exc = this.exc();
     const code = this.fn.code;
     const t = v.type;
@@ -7492,7 +4831,7 @@ class Assembler {
    * The 4th slot is the OBJ payload's class interval, -1 otherwise —
    * the exception cell's encoding exactly, so a rejection re-entering as
    * an exception restores the class it was thrown with. */
-  private emitPayload(v: WExpr | null, what: string, loc: SrcLoc): void {
+  emitPayload(v: WExpr | null, what: string, loc: SrcLoc): void {
     const code = this.fn.code;
     if (v === null) {
       code.i32Const(0);
@@ -7762,7 +5101,7 @@ class Assembler {
    * still pending, 0 once it settled. A REJECTED root never reaches here:
    * it trapped at the checkpoint that observed it. Emitted only for a
    * top-level-await program, so nothing else grows an export. */
-  private emitStatus(): void {
+  emitStatus(): void {
     const root = this.rootGlobal();
     if (root === null && !this.usesExitCode) return;
     const status = this.mb.declareFunc(this.mb.funcType([], [I32]), "%w.status");
@@ -7781,7 +5120,7 @@ class Assembler {
    * the identical state `_status` does, not a copy that can drift from it
    * (rev-26's own P4 pre-read finding: an unsettled top-level-await root
    * drains with code 13). Read verbatim from `emitStatus` above. */
-  private emitCurrentStatusCode(c: Code): void {
+  emitCurrentStatusCode(c: Code): void {
     if (this.usesExitCode) {
       // process.exitCode, when the program set one, is the status (Node's
       // run_main: `process.exitCode ??= kUnsettledTopLevelAwait`).
@@ -7798,7 +5137,7 @@ class Assembler {
   }
 
   /** process.exitCode's two globals, minted on first use. */
-  private exitCodeGlobals(): { set: number; val: number; captured: number } {
+  exitCodeGlobals(): { set: number; val: number; captured: number } {
     if (this.exitCodeGlobalsField !== null) return this.exitCodeGlobalsField;
     const set = this.mb.addGlobal(I32, true, (w) => {
       w.u8(0x41); // i32.const 0
@@ -7818,7 +5157,7 @@ class Assembler {
 
   /** The module root's own verdict: 13 while a top-level await is
    * unsettled, else 0. */
-  private emitRootStatusCode(c: Code): void {
+  emitRootStatusCode(c: Code): void {
     const root = this.rootGlobal();
     if (root === null) {
       c.i32Const(0);
@@ -7854,7 +5193,7 @@ class Assembler {
    * these three sites (implicit 0 becomes 1; the listener's error is
    * printed as the uncaught reason). A no-op when `needsExitDrain` is
    * false — nothing was ever registered, so nothing can be pending. */
-  private emitImplicitDrainAndCheck(c: Code): void {
+  emitImplicitDrainAndCheck(c: Code): void {
     if (!this.needsExitDrain) return;
     this.emitCurrentStatusCode(c);
     if (this.usesExitCode) {
@@ -7906,13 +5245,13 @@ class Assembler {
    * keeps a function alive. The edges the scan CANNOT see — a class
    * surface names classes and methods, never function names — are spelled
    * out beside it in `reachableFunctionNames`. */
-  private reachableFunctions(): Set<string> {
+  reachableFunctions(): Set<string> {
     return reachableFunctionNames(this.mod);
   }
 
   /** The string valtype — nullable in every binding position (a local is
    * NULL until its first assign; definite assignment keeps reads off it). */
-  private get strRef(): ValType {
+  get strRef(): ValType {
     return { kind: "ref", nullable: true, typeIndex: this.strType };
   }
 
@@ -7924,7 +5263,7 @@ class Assembler {
    * expression, so the expression walk always leaves a flat `$chars`
    * on the stack; a raw read of value storage that skips it cannot flow
    * where `$chars` is expected without failing validation. */
-  private get strVal(): ValType {
+  get strVal(): ValType {
     return STR_VAL;
   }
 
@@ -7932,7 +5271,7 @@ class Assembler {
    * or anyref storage, nullable) becomes a `(ref null $chars)`: a flat
    * array answers itself, a concatenation node (strings unit S2, ropes.ts)
    * is flattened once and caches the result in place (%w.str.flat). */
-  private emitFlat(code: Code = this.fn.code): void {
+  emitFlat(code: Code = this.fn.code): void {
     if (!this.nodesLive || (this.fn as FnState | undefined)?.code !== code) {
       emitFlat(code, this.strType);
       return;
@@ -7950,7 +5289,7 @@ class Assembler {
    * (strings unit S2): a binding with a filled flat shadow answers from
    * the shadow, anything else from the value (%w.str.len — a node stores
    * its length). */
-  private emitStrValueLength(e: WExpr): void {
+  emitStrValueLength(e: WExpr): void {
     const code = this.fn.code;
     if (!this.nodesLive) {
       // Every string is flat: the length of the flat read.
@@ -8030,15 +5369,15 @@ class Assembler {
    * and every read/write goes through it, in the declaring function too.
    * Zero-capture closures intern per function (f === f, JS identity). */
 
-  private readonly closSigs = new Map<string, { clos: number; fn: number }>();
-  private readonly closInternGlobals = new Map<string, number>();
+  readonly closSigs = new Map<string, { clos: number; fn: number }>();
+  readonly closInternGlobals = new Map<string, number>();
   /** INC-27 U2 — templateStrings's per-site interning: one lazy global
    * per IR `key`, the SAME closure-interning shape as closInternGlobals
    * just above. */
-  private readonly templateInternGlobals = new Map<string, number>();
+  readonly templateInternGlobals = new Map<string, number>();
 
   /** The (closure struct, function type) pair for a wasm-level signature. */
-  private closPairFor(params: ValType[], results: ValType[]): { clos: number; fn: number } {
+  closPairFor(params: ValType[], results: ValType[]): { clos: number; fn: number } {
     const key = `${params.map(valKey).join(",")}=>${results.map(valKey).join(",")}`;
     const cached = this.closSigs.get(key);
     if (cached !== undefined) return cached;
@@ -8063,7 +5402,7 @@ class Assembler {
    * synthesized last parameter — read by BOTH closSigFor (below, the hard/
    * mapType-opt-in arm) and mapTypeSoft's own func arm, so the two never
    * independently drift on what a boxed rest vector looks like. */
-  private restTrailingValType(): ValType {
+  restTrailingValType(): ValType {
     return this.dyn.dynRef();
   }
 
@@ -8080,7 +5419,7 @@ class Assembler {
    * listeners, the dynCheck adapter) keeps the refusal — calling the
    * closure positionally there would bind a plain argument to the rest
    * slot. */
-  private closSigFor(
+  closSigFor(
     t: IrType & { kind: "func" },
     loc: SrcLoc | undefined,
     optIn = false,
@@ -8126,7 +5465,7 @@ class Assembler {
   }
 
   /** The pair for a declared FUNCTION's own signature (soft — pass 1). */
-  private fnClosPair(fn: WFunction): { clos: number; fn: number } {
+  fnClosPair(fn: WFunction): { clos: number; fn: number } {
     const params = fn.params.map((p) => this.mapTypeSoft(p.type));
     const results = fn.returnType.kind === "void" ? [] : [this.mapTypeSoft(fn.returnType)];
     return this.closPairFor(params, results);
@@ -8230,8 +5569,8 @@ class Assembler {
    * project's own board #20 class, wearing the deferred-setBody
    * costume). */
 
-  private readonly listenerAdapterBases = new Map<number, number>();
-  private readonly listenerAdapterFns = new Map<string, number>();
+  readonly listenerAdapterBases = new Map<number, number>();
+  readonly listenerAdapterFns = new Map<string, number>();
   /** Every distinct marker/wrapper struct TYPE the universal unwrap's
    * cascade tries, in first-encountered order, grown by
    * `listenerAdapterBase` (board #75/#85 — `unbox: null`, field 1 is
@@ -8248,7 +5587,7 @@ class Assembler {
    * irrelevant (see this section's own DISJOINTNESS note); kept as
    * first-encountered purely so the generated cascade is deterministic
    * across otherwise-identical compiles. */
-  private readonly universalUnwrapBases: { base: number; field: number; unbox: number | null }[] = [];
+  readonly universalUnwrapBases: { base: number; field: number; unbox: number | null }[] = [];
   /** `(env, field)` pairs already registered into `universalUnwrapBases`
    * — `registerClosureIdentityOriginal` is idempotent per pair (many
    * closure-literal call sites can share one interned `impl`/env, board
@@ -8267,13 +5606,13 @@ class Assembler {
    * is no source program that could distinguish the two keying
    * schemes — this is a defensive fix for a shape nothing can
    * construct yet, not a measured regression. */
-  private readonly registeredIdentityBases = new Set<string>();
-  private universalUnwrapFnField: number | null = null;
-  private universalUnwrapFinalized = false;
-  private listenerUnwrapSigField: number | null = null;
+  readonly registeredIdentityBases = new Set<string>();
+  universalUnwrapFnField: number | null = null;
+  universalUnwrapFinalized = false;
+  listenerUnwrapSigField: number | null = null;
 
   /** `(eqref) -> eqref` — the universal unwrap's own function TYPE. */
-  private listenerUnwrapSig(): number {
+  listenerUnwrapSig(): number {
     if (this.listenerUnwrapSigField === null) {
       this.listenerUnwrapSigField = this.mb.funcType([EQ_REF], [EQ_REF]);
     }
@@ -8287,7 +5626,7 @@ class Assembler {
    * alone (it 1:1-determines `fn`, `closPairFor`'s own invariant). Every
    * NEW marker grows `universalUnwrapBases` — the one place the cascade
    * list is populated. */
-  private listenerAdapterBase(clos: number, fn: number): number {
+  listenerAdapterBase(clos: number, fn: number): number {
     const hit = this.listenerAdapterBases.get(clos);
     if (hit !== undefined) return hit;
     const made = this.mb.subStructType(
@@ -8333,7 +5672,7 @@ class Assembler {
    * already-correct env struct into the cascade with an extra "unbox"
    * step — has zero risk to calling correctness by construction, which
    * a struct-type swap could never claim. */
-  private registerClosureIdentityOriginal(callee: WFunction, identityOriginal: string): void {
+  registerClosureIdentityOriginal(callee: WFunction, identityOriginal: string): void {
     const env = this.envTypeFor(callee);
     const captures = callee.captures ?? [];
     const captureIndex = captures.findIndex((c) => c.localId === identityOriginal);
@@ -8364,7 +5703,7 @@ class Assembler {
    * `this.fn` untouched) — the same convention `equalsHelper`/
    * `entryIdentity`/`dynFnAdapter` already use for self-contained
    * runtime functions with no unwind of their own. */
-  private listenerAdapterFn(
+  listenerAdapterFn(
     clos: number,
     fn: number,
     fullParams: ValType[],
@@ -8405,7 +5744,7 @@ class Assembler {
    * the index is reserved, exactly like any other forward-called
    * function in this backend (`funcIndexByName`'s own two-pass
    * discipline, `run()`'s own comment: "so bodies can call forward"). */
-  private universalUnwrapFn(): number {
+  universalUnwrapFn(): number {
     if (this.universalUnwrapFnField === null) {
       this.universalUnwrapFnField = this.mb.declareFunc(this.listenerUnwrapSig(), "%w.ee.unwrapAny");
     }
@@ -8482,7 +5821,7 @@ class Assembler {
    * identity site anywhere in the module needed it) — nothing to
    * finalize, and declaring the type/function eagerly for a module that
    * never uses it would be pure waste. */
-  private finalizeListenerUnwrap(): void {
+  finalizeListenerUnwrap(): void {
     if (this.universalUnwrapFnField === null || this.universalUnwrapFinalized) return;
     this.universalUnwrapFinalized = true;
     const c = new Code();
@@ -8523,7 +5862,7 @@ class Assembler {
    * `dynFnAdapter`'s own convention); VOID-typed throughout now (no
    * `ifResult`/stack-threaded value anywhere) since the loop
    * communicates purely through local 0 across iterations. */
-  private emitUniversalUnwrapCascade(
+  emitUniversalUnwrapCascade(
     c: Code,
     bases: readonly { base: number; field: number; unbox: number | null }[],
     i: number,
@@ -8575,21 +5914,21 @@ class Assembler {
    * are separate entries interned at their use sites — so `{ next: N |
    * null }` is not recursive at this level at all and needs no group. */
 
-  private readonly recordInfos = new Map<string, RecordInfo | null>();
-  private readonly recordShapes = new Map<string, IrRecordShape>();
-  private readonly recordInFlight = new Set<string>();
+  readonly recordInfos = new Map<string, RecordInfo | null>();
+  readonly recordShapes = new Map<string, IrRecordShape>();
+  readonly recordInFlight = new Set<string>();
   /** Shapes whose struct is a reserved index inside the open span. */
-  private readonly recordReserved = new Map<string, number>();
+  readonly recordReserved = new Map<string, number>();
   /** A rec-group span is open — spans do not nest (see resolveRecGroup). */
-  private recGroupOpen = false;
+  recGroupOpen = false;
   /** SCC membership, memoized per shape: the set a shape shares a rec
    * group with, empty when it is not recursive at the struct level. */
-  private readonly recordSccs = new Map<string, ReadonlySet<string>>();
+  readonly recordSccs = new Map<string, ReadonlySet<string>>();
 
   /** The shapes a type embeds STRUCTURALLY — through record fields and
    * array elements only. Unions, promises, closures and dyn all route
    * through a shared struct, so they end the walk. */
-  private structRefs(t: IrType, out: Set<string>): void {
+  structRefs(t: IrType, out: Set<string>): void {
     if (t.kind === "record") {
       out.add(t.shapeId);
       return;
@@ -8598,7 +5937,7 @@ class Assembler {
   }
 
   /** Every shape reachable from `shapeId` along those edges. */
-  private structReach(shapeId: string): Set<string> {
+  structReach(shapeId: string): Set<string> {
     const seen = new Set<string>();
     const stack = [shapeId];
     while (stack.length > 0) {
@@ -8620,7 +5959,7 @@ class Assembler {
   /** `shapeId`'s strongly-connected component, or an EMPTY set when the
    * shape is not on a struct-level cycle. Memoized for every member at
    * once — they all share one answer. */
-  private recordScc(shapeId: string): ReadonlySet<string> {
+  recordScc(shapeId: string): ReadonlySet<string> {
     const hit = this.recordSccs.get(shapeId);
     if (hit !== undefined) return hit;
     const forward = this.structReach(shapeId);
@@ -8639,7 +5978,7 @@ class Assembler {
   /** Resolve a whole SCC as one rec group. Every member ends up in
    * `recordInfos` — with a struct on success, null on refusal, and never
    * a half-built mixture. */
-  private resolveRecGroup(scc: ReadonlySet<string>, loc: SrcLoc | undefined, soft: boolean): void {
+  resolveRecGroup(scc: ReadonlySet<string>, loc: SrcLoc | undefined, soft: boolean): void {
     // Spans do not nest, and a second group opening inside one would
     // silently merge into it — every entry between begin and end joins
     // whoever opened first, so the group would stop being the SCC and
@@ -8760,7 +6099,7 @@ class Assembler {
    * §0 — a `Record<string, number>`'s overflow and a user
    * `Map<string, number>` intern the IDENTICAL struct + helper family,
    * since `mapInfoFor`'s key never distinguishes their origin). */
-  private overflowInfoFor(shape: IrRecordShape, loc: SrcLoc | undefined, soft: boolean): MapInfo | null {
+  overflowInfoFor(shape: IrRecordShape, loc: SrcLoc | undefined, soft: boolean): MapInfo | null {
     if (shape.indexValue === undefined) {
       throw new Error(`wasm emitter bug: overflowInfoFor on shape ${shape.id} without an index signature`);
     }
@@ -8776,7 +6115,7 @@ class Assembler {
   /** GH #227: `%w.rec.ovfPart:<part>(keys) -> keys` — of an overflow key
    * list in JS own-key order, the canonical array-index prefix ("index") or
    * the rest ("named"), as a fresh vector. */
-  private ovfKeysPartHelper(v: VecInfo, part: "index" | "named"): number {
+  ovfKeysPartHelper(v: VecInfo, part: "index" | "named"): number {
     const key = `ovfPart:${part}:${v.key}`;
     const hit = this.ovfPartFns.get(key);
     if (hit !== undefined) return hit;
@@ -8851,9 +6190,9 @@ class Assembler {
     return idx;
   }
 
-  private readonly ovfPartFns = new Map<string, number>();
+  readonly ovfPartFns = new Map<string, number>();
 
-  private emitOrderedRecordWalk(
+  emitOrderedRecordWalk(
     c: Code,
     w: WalkerCtx,
     info: RecordInfo,
@@ -9034,12 +6373,12 @@ class Assembler {
   /** Object keys: the record's identity-hash slot index — past the fields,
    * the overflow and the order pair — in a module with identity-keyed
    * containers; frames (never values) carry none. */
-  private recordIdhSlot(shape: IrRecordShape): number | null {
+  recordIdhSlot(shape: IrRecordShape): number | null {
     if (!this.idKeys || shape.id.startsWith(FRAME_SHAPE_PREFIX)) return null;
     return shape.fields.length + (shape.indexValue !== undefined ? 1 : 0) + (recordOrderSlot(shape) !== null ? 2 : 0);
   }
 
-  private recordInfo(shapeId: string, loc: SrcLoc | undefined, soft: boolean): RecordInfo | null {
+  recordInfo(shapeId: string, loc: SrcLoc | undefined, soft: boolean): RecordInfo | null {
     const cached = this.recordInfos.get(shapeId);
     if (cached !== undefined) {
       if (cached === null && !soft) this.refuseRecord(shapeId, loc);
@@ -9127,7 +6466,7 @@ class Assembler {
    * an already-poisoned index-signature-value shape honest too (recheck
    * `overflowInfoFor`, cheap: `mapInfoFor` is interned, a repeat call is
    * a cache hit, not real work). */
-  private refuseRecord(shapeId: string, loc: SrcLoc | undefined): void {
+  refuseRecord(shapeId: string, loc: SrcLoc | undefined): void {
     const shape = this.recordShapes.get(shapeId);
     if (shape !== undefined && shape.indexValue !== undefined && this.overflowInfoFor(shape, undefined, true) === null) {
       this.refuse("record:index-signature-value", loc);
@@ -9142,8 +6481,8 @@ class Assembler {
    * :1772-1914) ported: house style prefers one interned helper per
    * distinct signature over LLVM's per-site inlining. */
 
-  private readonly recordKeyGetFns = new Map<string, number>();
-  private readonly recordKeySetFns = new Map<string, number>();
+  readonly recordKeyGetFns = new Map<string, number>();
+  readonly recordKeySetFns = new Map<string, number>();
 
   /** Surfaces a value of type `vt` (already on the stack via `pushRaw`)
    * as the target type `t` — IDENTITY when they already agree, a
@@ -9154,7 +6493,7 @@ class Assembler {
    * `ok` (the caller's success flag) goes false on an out-of-tier
    * conversion; nothing after that point matters, since the caller
    * discards the half-built body via `walkerDead`. */
-  private emitKeyedReadSurface(c: Code, vt: IrType, t: IrType, loc: SrcLoc | undefined, pushRaw: () => void, fail: () => void): void {
+  emitKeyedReadSurface(c: Code, vt: IrType, t: IrType, loc: SrcLoc | undefined, pushRaw: () => void, fail: () => void): void {
     if (typeEquals(vt, t)) {
       pushRaw();
       return;
@@ -9199,7 +6538,7 @@ class Assembler {
    * smuggle, nodes.ts:4431-4433). Never THROWS (may-throw.ts has no
    * recordKeyGet case) — a trap stands in for the type-unsound smuggle
    * that alone can reach it, same S003 bridge every other OOB trap uses. */
-  private recordKeyGetHelper(shapeId: string, t: IrType, overflowOnly: boolean, loc: SrcLoc | undefined): number | null {
+  recordKeyGetHelper(shapeId: string, t: IrType, overflowOnly: boolean, loc: SrcLoc | undefined): number | null {
     const key = `${shapeId}|${typeKey(t)}${overflowOnly ? "|ovf" : ""}`;
     const hit = this.recordKeyGetFns.get(key);
     if (hit !== undefined) return hit;
@@ -9286,7 +6625,7 @@ class Assembler {
    * registered entry). Sets the pending-exception cell; the CALLER
    * unwinds (recordKeySetHelper's own body has nothing left to do after
    * this — a void function's implicit end is the return). */
-  private emitRecordKeyMiss(c: Code, K: number): void {
+  emitRecordKeyMiss(c: Code, K: number): void {
     // GH #86 review (SEMANTICS.md S033, S122): Node adds the property, so
     // the miss is a tsinter limit — it ENDS the program.
     this.emitFenceFatal(c, (cc) => {
@@ -9321,7 +6660,7 @@ class Assembler {
    * least one declared field to validate. WasmGC deletes every RC
    * release the C reference does on a replaced/rejected value — real GC,
    * nothing here retains or releases. */
-  private recordKeySetHelper(shapeId: string, loc: SrcLoc | undefined): number | null {
+  recordKeySetHelper(shapeId: string, loc: SrcLoc | undefined): number | null {
     const hit = this.recordKeySetFns.get(shapeId);
     if (hit !== undefined) return hit;
     const shape = this.recordShapes.get(shapeId);
@@ -9398,12 +6737,12 @@ class Assembler {
 
   /** One-field mutable box per captured-value representation; ref-typed
    * payloads store nullable (the TDZ-empty state). */
-  private boxTypeFor(v: ValType): number {
+  boxTypeFor(v: ValType): number {
     const storage: ValType = v.kind === "ref" ? { ...v, nullable: true } : v;
     return this.mb.structType([{ storage, mutable: true }]);
   }
 
-  private boxRefFor(v: ValType): ValType {
+  boxRefFor(v: ValType): ValType {
     return { kind: "ref", nullable: true, typeIndex: this.boxTypeFor(v) };
   }
 
@@ -9411,14 +6750,14 @@ class Assembler {
    * over a NON-ref payload rides one extra indirection (a one-field inner
    * struct, the C runtime's pointer-slot shape for tdz scalars). Null
    * when the payload is already a ref (its own nullability serves). */
-  private tdzInnerFor(v: ValType): number | null {
+  tdzInnerFor(v: ValType): number | null {
     return v.kind === "ref" ? null : this.mb.structType([{ storage: v, mutable: false }]);
   }
 
   /** The box type for a LOCAL — tdz-aware where the plain valtype box is
    * not. Every box site must go through this (a plain boxTypeFor on a
    * tdz scalar would make the read's null test type-invalid). */
-  private boxTypeForLocal(local: IrLocal): number {
+  boxTypeForLocal(local: IrLocal): number {
     const soft = this.mapTypeSoft(local.type);
     if (local.tdz !== true) return this.boxTypeFor(soft);
     const inner = this.tdzInnerFor(soft);
@@ -9427,13 +6766,13 @@ class Assembler {
       : this.boxTypeFor({ kind: "ref", nullable: true, typeIndex: inner });
   }
 
-  private boxRefForLocal(local: IrLocal): ValType {
+  boxRefForLocal(local: IrLocal): ValType {
     return { kind: "ref", nullable: true, typeIndex: this.boxTypeForLocal(local) };
   }
 
   /** The env struct for a function with captures: code + one box ref per
    * capture, a subtype of the signature's closure struct. */
-  private envTypeFor(fn: WFunction): number {
+  envTypeFor(fn: WFunction): number {
     const pair = this.fnClosPair(fn);
     return this.mb.subStructType(
       `env:${fn.name}`,
@@ -9461,16 +6800,16 @@ class Assembler {
    * so lets the queue be typed at all. Both are interned on first use, so
    * a module with no promise surface emits neither. */
 
-  private frameBaseField: number | null = null;
+  frameBaseField: number | null = null;
 
-  private frameBaseType(): number {
+  frameBaseType(): number {
     this.frameBaseField ??= this.mb.openStructType("%frameBase", []);
     return this.frameBaseField;
   }
 
-  private promsField: PromiseBuilder | null = null;
+  promsField: PromiseBuilder | null = null;
 
-  private get proms(): PromiseBuilder {
+  get proms(): PromiseBuilder {
     this.promsField ??= new PromiseBuilder(this.mb, this.strType, {
       frameBase: () => this.frameBaseType(),
       resumeClos: () => this.resumeClosPair(),
@@ -9564,13 +6903,13 @@ class Assembler {
   /** The signature EVERY resume has: (frame base) → void. The waiter
    * queue's call_ref goes through this pair, and so does every `closure`
    * node over a resume (the lowering types them the same way). */
-  private resumeClosPair(): { clos: number; fn: number } {
+  resumeClosPair(): { clos: number; fn: number } {
     return this.closPairFor([{ kind: "ref", nullable: true, typeIndex: this.frameBaseType() }], []);
   }
 
-  private gensField: GeneratorBuilder | null = null;
+  gensField: GeneratorBuilder | null = null;
 
-  private get gens(): GeneratorBuilder {
+  get gens(): GeneratorBuilder {
     this.gensField ??= new GeneratorBuilder(this.mb, {
       frameBase: () => this.frameBaseType(),
       resumeClos: () => this.resumeClosPair(),
@@ -9590,7 +6929,7 @@ class Assembler {
    * pass level — statemachine.ts never builds one any other way). A
    * non-generator type here is an emitter bug (the pass's own
    * contract), never a generator shape to refuse. */
-  private genInfoFor(t: IrType, loc: SrcLoc): GenInfo {
+  genInfoFor(t: IrType, loc: SrcLoc): GenInfo {
     if (t.kind !== "generator") throw new Error(`generator seam op with a non-generator type at ${loc.file}`);
     return this.gens.info(t);
   }
@@ -9621,7 +6960,7 @@ class Assembler {
    * that only needs to be a stable STRING (unions.ts's own doc: struct
    * types unify structurally, not nominally, so this never has to match
    * whatever unionId genResultRecord minted for V at frontend time). */
-  private emitGenOutValue(value: WExpr | null, info: GenInfo, genKey: string, loc: SrcLoc): void {
+  emitGenOutValue(value: WExpr | null, info: GenInfo, genKey: string, loc: SrcLoc): void {
     const code = this.fn.code;
     const v: WExpr = value ?? { kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc };
     const vt = v.type;
@@ -9699,7 +7038,7 @@ class Assembler {
    * sorted storage, "done" < "value" today — read from `fieldIndex`
    * rather than assumed, the same discipline `recordLit`'s own emission
    * follows). */
-  private emitIterResult(recInfo: RecordInfo, pushValue: () => void, pushDone: () => void): void {
+  emitIterResult(recInfo: RecordInfo, pushValue: () => void, pushDone: () => void): void {
     const valueIdx = recInfo.fieldIndex.get("value");
     const doneIdx = recInfo.fieldIndex.get("done");
     if (valueIdx === undefined || doneIdx === undefined) {
@@ -9730,7 +7069,7 @@ class Assembler {
    * back verbatim (already V-shaped by construction — `emitGenOutValue`'s
    * job, write side only); `done` reads the POST-resume state directly,
    * never a value cached before the call. */
-  private emitResumeCallAndResult(g: number, info: GenInfo, recInfo: RecordInfo): void {
+  emitResumeCallAndResult(g: number, info: GenInfo, recInfo: RecordInfo): void {
     const code = this.fn.code;
     const pair = this.resumeClosPair();
     const closRef: ValType = { kind: "ref", nullable: true, typeIndex: pair.clos };
@@ -9783,9 +7122,9 @@ class Assembler {
    * `_status` are its two readers. Interned only for such a program, so
    * every other module is byte-identical to what it compiled to before. */
 
-  private rootField: number | null = null;
+  rootField: number | null = null;
 
-  private rootGlobal(): number | null {
+  rootGlobal(): number | null {
     if (!this.asyncEntry) return null;
     this.rootField ??= this.mb.addGlobal(this.proms.promRef(), true, (w) => {
       w.u8(0xd0); // ref.null $promise
@@ -9799,14 +7138,14 @@ class Assembler {
    * within one. `timers.ts`'s checkpoint dep routes here. See
    * emitCheckpointCore for the two-queue fixpoint; `_start`'s own first
    * checkpoint is emitFirstCheckpoint, below. */
-  private emitCheckpoint(c: Code): void {
+  emitCheckpoint(c: Code): void {
     this.emitCheckpointCore(c, false);
     this.emitIslandCheckpoint(c);
   }
 
   /** The FIRST checkpoint only — `_start`, once, right after the entry
    * returns. See emitCheckpointCore's header for why this one differs. */
-  private emitFirstCheckpoint(c: Code): void {
+  emitFirstCheckpoint(c: Code): void {
     this.emitCheckpointCore(c, true);
     this.emitIslandCheckpoint(c);
   }
@@ -9856,9 +7195,9 @@ class Assembler {
    * the ledger's head/tail). Lazily allocated: never built for a
    * listener-free module (gated on needsListenerLoopTerm at every use
    * site below). */
-  private invokedFlagField: number | null = null;
+  invokedFlagField: number | null = null;
 
-  private invokedFlagGlobal(): number {
+  invokedFlagGlobal(): number {
     this.invokedFlagField ??= this.mb.addGlobal(I32, true, (w) => {
       w.u8(0x41); // i32.const 0
       w.sleb(0);
@@ -9866,7 +7205,7 @@ class Assembler {
     return this.invokedFlagField;
   }
 
-  private emitCheckpointCore(c: Code, isFirst: boolean): void {
+  emitCheckpointCore(c: Code, isFirst: boolean): void {
     const hasProms = this.promsField !== null;
     const hasTicks = this.nextTickField !== null;
     if (!hasProms && !hasTicks) return;
@@ -9978,7 +7317,7 @@ class Assembler {
    * emitCheckpointCore so both the single-queue and two-queue paths share
    * it verbatim. A no-op program with no module root (rootGlobal() null)
    * emits nothing at all, as before. */
-  private emitRootCheck(c: Code): void {
+  emitRootCheck(c: Code): void {
     const root = this.rootGlobal();
     if (root === null) return;
     c.globalGet(root);
@@ -10008,7 +7347,7 @@ class Assembler {
    * `%isl.checkpoint` (engine jobs + the engine's unhandled-rejection
    * ledger, at the static checkpoint's quiescence). SEMANTICS.md S103. */
 
-  private engineLink: {
+  engineLink: {
     initialize: number;
     alloc: number;
     free: number;
@@ -10020,12 +7359,12 @@ class Assembler {
     drain: number;
     rejection: number;
   } | null = null;
-  private islInitField: number | null = null;
-  private islEvalFunc: number | null = null;
-  private islOutFunc: number | null = null;
-  private islCheckpointFunc: number | null = null;
+  islInitField: number | null = null;
+  islEvalFunc: number | null = null;
+  islOutFunc: number | null = null;
+  islCheckpointFunc: number | null = null;
 
-  private attachIslandEngine(): void {
+  attachIslandEngine(): void {
     const img = loadEngine();
     const link = this.mb.attachEngine(img, (imp) => this.islandWasiShim(img, imp));
     this.engineLink = {
@@ -10046,7 +7385,7 @@ class Assembler {
     });
   }
 
-  private engine(): NonNullable<typeof this.engineLink> {
+  engine(): NonNullable<typeof this.engineLink> {
     if (this.engineLink === null) throw new Error("emitter bug: an island op in a module that does not carry the engine");
     return this.engineLink;
   }
@@ -10054,7 +7393,7 @@ class Assembler {
   /** The engine's WASI imports, served inside the module. Only these five
    * exist (wasi-libc's clock and stdio); any other is an artifact the
    * merger does not understand, refused by name. */
-  private islandWasiShim(img: EngineImage, imp: EngineImage["imports"][number]): number {
+  islandWasiShim(img: EngineImage, imp: EngineImage["imports"][number]): number {
     const t = img.types[imp.type]!;
     const sig = `${t.params.map((p) => p.kind).join(",")}->${t.results.map((r) => r.kind).join(",")}`;
     if (imp.module === "tsinter_engine" && imp.name === "math_random" && sig === "->f64") {
@@ -10229,7 +7568,7 @@ class Assembler {
    * the web prelude's crypto): the module's own `tsinter.random` import
    * fills RANDOM_CHUNK-sized pieces above OUR staging cursor (never over a
    * staged line), each copied into the engine's memory at p. */
-  private islandRandomShim(t: { params: ValType[]; results: ValType[] }): number {
+  islandRandomShim(t: { params: ValType[]; results: ValType[] }): number {
     const random = this.randomFunc;
     if (random === null) throw new Error("emitter bug: an engine module without tsinter.random");
     const idx = this.mb.declareFunc(this.mb.funcType(t.params, t.results), "%isl.random");
@@ -10275,7 +7614,7 @@ class Assembler {
    * units copied into the engine's memory at p when they fit — hostStr's
    * retry contract passed through (the engine asks again with room). An
    * answer that is not a non-negative integer is the named trap. */
-  private islandTzNameShim(t: { params: ValType[]; results: ValType[] }): number {
+  islandTzNameShim(t: { params: ValType[]; results: ValType[] }): number {
     const tz = this.tzCallFunc;
     if (tz === null) throw new Error("emitter bug: an engine module without tsinter.tzCall");
     const idx = this.mb.declareFunc(this.mb.funcType(t.params, t.results), "%isl.tzName");
@@ -10328,7 +7667,7 @@ class Assembler {
 
   /** Runs the engine's reactor initializer once (wasi-libc's constructors);
    * the engine creates its runtime and context lazily on first entry. */
-  private emitIslandEnsureInit(c: Code): void {
+  emitIslandEnsureInit(c: Code): void {
     const e = this.engine();
     c.globalGet(this.islInitField!);
     c.i32Eqz();
@@ -10342,7 +7681,7 @@ class Assembler {
   /** %isl.out(i) -> string: the engine's answer string `i`, copied out of
    * engine memory code unit by code unit (faithful UTF-16 — lone
    * surrogates survive, as S002 stores them). */
-  private islandOutHelper(): number {
+  islandOutHelper(): number {
     if (this.islOutFunc !== null) return this.islOutFunc;
     const e = this.engine();
     const idx = this.mb.declareFunc(this.mb.funcType([I32], [this.strRef]), "%isl.out");
@@ -10396,7 +7735,7 @@ class Assembler {
    * Error-rooted instance — scr_throw_error_named), anything else as
    * String(v), a string payload. On an exception the answer is a dummy
    * empty string the caller's pending check never lets anyone read. */
-  private islandEvalHelper(): number {
+  islandEvalHelper(): number {
     if (this.islEvalFunc !== null) return this.islEvalFunc;
     const e = this.engine();
     const idx = this.mb.declareFunc(this.mb.funcType([this.strRef], [this.strRef]), "%isl.eval");
@@ -10549,12 +7888,12 @@ class Assembler {
    * (drain first, so a same-checkpoint handler rescinds), its exact line,
    * and the tier's exit-1 trap (S010). A module whose program never
    * entered the engine skips both. */
-  private emitIslandCheckpoint(c: Code): void {
+  emitIslandCheckpoint(c: Code): void {
     if (!this.engineLive) return;
     c.call(this.islandCheckpointHelper());
   }
 
-  private islandCheckpointHelper(): number {
+  islandCheckpointHelper(): number {
     if (this.islCheckpointFunc !== null) return this.islCheckpointFunc;
     const e = this.engine();
     const idx = this.mb.declareFunc(this.mb.funcType([], []), "%isl.checkpoint");
@@ -10619,9 +7958,9 @@ class Assembler {
    * surface emits neither the runtime nor the `_tick` export — and stays
    * byte-identical to what it compiled to before this existed. */
 
-  private timersField: TimerBuilder | null = null;
+  timersField: TimerBuilder | null = null;
 
-  private get timers(): TimerBuilder {
+  get timers(): TimerBuilder {
     this.timersField ??= new TimerBuilder(this.mb, {
       voidClos: () => this.closPairFor([], []),
       now: () => {
@@ -10691,9 +8030,9 @@ class Assembler {
 
   /** SEMANTICS.md S155: a console the program puts on globalThis
    * (console-swap.ts). */
-  private consoleSwapField: ConsoleSwap | null = null;
+  consoleSwapField: ConsoleSwap | null = null;
 
-  private get consoleSwap(): ConsoleSwap {
+  get consoleSwap(): ConsoleSwap {
     this.consoleSwapField ??= new ConsoleSwap({
       dyn: this.dyn,
       mb: this.mb,
@@ -10716,9 +8055,9 @@ class Assembler {
     return this.consoleSwapField;
   }
 
-  private nextTickField: NextTickBuilder | null = null;
+  nextTickField: NextTickBuilder | null = null;
 
-  private get nextTick(): NextTickBuilder {
+  get nextTick(): NextTickBuilder {
     this.nextTickField ??= new NextTickBuilder(this.mb, {
       voidClos: () => this.closPairFor([], []),
       excKind: () => this.exc().kindG,
@@ -10732,9 +8071,9 @@ class Assembler {
    * never touches node:events pays nothing. See events.ts's own header
    * for the ABI decision this reuses (dyn.ts's thunkSig/dynFnThunk). */
 
-  private eventsField: EventsBuilder | null = null;
+  eventsField: EventsBuilder | null = null;
 
-  private get events(): EventsBuilder {
+  get events(): EventsBuilder {
     this.eventsField ??= new EventsBuilder(this.mb, {
       fence: (c, pushMessage, code) => this.emitFenceFatal(c, pushMessage, code ?? null),
       strRef: () => this.strRef,
@@ -10775,9 +8114,9 @@ class Assembler {
    * emitData ABI decision (events.ts's general dispatch, no new
    * machinery). */
 
-  private streamField: StreamBuilder | null = null;
+  streamField: StreamBuilder | null = null;
 
-  private get stream(): StreamBuilder {
+  get stream(): StreamBuilder {
     this.streamField ??= new StreamBuilder(this.mb, {
       fence: (c, pushMessage, code) => this.emitFenceFatal(c, pushMessage, code ?? null),
       rootRef: () => this.classes.ref(this.classes.info("%Readable", undefined, false)!),
@@ -10914,7 +8253,7 @@ class Assembler {
     return this.streamField;
   }
 
-  private errThunkFns = new Map<string, number>();
+  errThunkFns = new Map<string, number>();
 
   /** The 'error' bucket's own arity-adapting thunk (events.ts's
    * errThunkSig: `(clos: eq, err: errRef) -> void`) for a listener whose
@@ -10923,7 +8262,7 @@ class Assembler {
    * rule). Interned per listener signature, mirroring dynFnThunk: many
    * registrations of the same shape share one thunk. No dyn box anywhere
    * — the listener-abi decision's one exception (events.ts's header). */
-  private errThunkFor(t: IrType & { kind: "func" }, loc: SrcLoc | undefined): number | null {
+  errThunkFor(t: IrType & { kind: "func" }, loc: SrcLoc | undefined): number | null {
     const key = typeKey(t);
     const hit = this.errThunkFns.get(key);
     if (hit !== undefined) return hit;
@@ -10949,13 +8288,13 @@ class Assembler {
     return idx;
   }
 
-  private readThunkFns = new Map<string, number>();
+  readThunkFns = new Map<string, number>();
 
   /** The underscore `_read`'s own arity-adapting thunk (stream.ts's
    * readThunkSig: `(clos: eq, size: f64) -> void`) — errThunkFor's exact
    * pattern, for a `_read` declared `()` or `(size: number)` (the
    * "declares any prefix of the Node signature" rule). */
-  private readThunkFor(t: IrType & { kind: "func" }, loc: SrcLoc | undefined): number | null {
+  readThunkFor(t: IrType & { kind: "func" }, loc: SrcLoc | undefined): number | null {
     const key = typeKey(t);
     const hit = this.readThunkFns.get(key);
     if (hit !== undefined) return hit;
@@ -11068,7 +8407,7 @@ class Assembler {
     return idx;
   }
 
-  private readonly doneClosFns = new Map<string, { struct: number; fn: number } | null>();
+  readonly doneClosFns = new Map<string, { struct: number; fn: number } | null>();
 
   /** The `_write`/`_final`/`_transform`/`_flush` completion callback the
    * RUNTIME hands to a user override — the reverse of `readThunkFor`:
@@ -11104,7 +8443,7 @@ class Assembler {
    * flush kind, or a data union with a concrete arm that is neither
    * bytes nor string) refuses by name rather than guessing at a shape no
    * claim this stage exercises. */
-  private doneClosFor(
+  doneClosFor(
     cbType: IrType & { kind: "func" },
     kind: "write" | "final" | "destroy" | "transform" | "flush",
     loc: SrcLoc | undefined,
@@ -11311,12 +8650,12 @@ class Assembler {
    * was DECLARED (its index is live, possibly already referenced by a
    * cached `struct`) so it still needs a valid (if dead) body: an
    * `unreachable` walker body, `walkerDead`'s own precedent. */
-  private doneClosDead(idx: number, made: { struct: number; fn: number }): { struct: number; fn: number } | null {
+  doneClosDead(idx: number, made: { struct: number; fn: number }): { struct: number; fn: number } | null {
     this.walkerDead(idx);
     return made; // struct/fn indices stay valid wasm even though the body traps
   }
 
-  private readonly dynDoneClosFns = new Map<string, { env: number; fn: number } | null>();
+  readonly dynDoneClosFns = new Map<string, { env: number; fn: number } | null>();
 
   /** DYN-ADAPTER PHASE: the completion-callback slot in a "thisless"
    * adapterT (write/final/destroy/transform/flush) is uniformly DYN too
@@ -11346,7 +8685,7 @@ class Assembler {
    * (pre-existing, ToBoolean over any dyn kind) decides falsy vs truthy;
    * `dyn.isError()` + the phase's own new `dyn.toError()` (dyn.ts, the
    * `fromError()` cache's reverse scan) decide Error vs the S051 trap. */
-  private dynDoneClosFor(
+  dynDoneClosFor(
     kind: "write" | "final" | "destroy" | "transform" | "flush",
     loc: SrcLoc | undefined,
   ): { env: number; fn: number } | null {
@@ -11513,7 +8852,7 @@ class Assembler {
    * kind — `${kind}:${typeKey}` — so a `_write` and a same-shaped
    * `_transform` never collide and silently share the wrong completion
    * semantics. */
-  private writeThunkFor(t: IrType & { kind: "func" }, loc: SrcLoc | undefined, kind: "write" | "transform" = "write"): number | null {
+  writeThunkFor(t: IrType & { kind: "func" }, loc: SrcLoc | undefined, kind: "write" | "transform" = "write"): number | null {
     const key = `${kind}:${typeKey(t)}`;
     const diagBase = kind === "write" ? "writable.write" : "transform.transform";
     const hit = this.writeThunkFns.get(key);
@@ -11723,8 +9062,8 @@ class Assembler {
     return idx;
   }
 
-  private readonly writeThunkFns = new Map<string, number>();
-  private readonly finalThunkFns = new Map<string, number>();
+  readonly writeThunkFns = new Map<string, number>();
+  readonly finalThunkFns = new Map<string, number>();
 
   /** `_final`'s adapter — `writeThunkFor`'s exact shape, one parameter
    * narrower (no chunk/encoding, only the declared-prefix axis over the
@@ -11734,7 +9073,7 @@ class Assembler {
    * instead of `_final` (your confirmed wiring: `_flush` interposes
    * through the FINAL slot, not a 'prefinish' listener). Cached/
    * diagnosed per kind, `writeThunkFor`'s own collision reasoning. */
-  private finalThunkFor(t: IrType & { kind: "func" }, loc: SrcLoc | undefined, kind: "final" | "flush" = "final"): number | null {
+  finalThunkFor(t: IrType & { kind: "func" }, loc: SrcLoc | undefined, kind: "final" | "flush" = "final"): number | null {
     const key = `${kind}:${typeKey(t)}`;
     const diagBase = kind === "final" ? "writable.final" : "transform.flush";
     const hit = this.finalThunkFns.get(key);
@@ -11823,12 +9162,12 @@ class Assembler {
     return idx;
   }
 
-  private readonly destroyThunkFns = new Map<string, number>();
+  readonly destroyThunkFns = new Map<string, number>();
 
   /** `_destroy`'s adapter — `writeThunkFor`'s shape with `err` where
    * chunk/encoding sit (the declared prefix is `(this, err?, cb?)`,
    * `cbTuples`'s own `destroy: [errorOrNull(L), "fn"]` tuple). */
-  private destroyThunkFor(t: IrType & { kind: "func" }, loc: SrcLoc | undefined): number | null {
+  destroyThunkFor(t: IrType & { kind: "func" }, loc: SrcLoc | undefined): number | null {
     const key = typeKey(t);
     const hit = this.destroyThunkFns.get(key);
     if (hit !== undefined) return hit;
@@ -11962,7 +9301,7 @@ class Assembler {
     return idx;
   }
 
-  private readonly finThunkFns = new Map<string, number>();
+  readonly finThunkFns = new Map<string, number>();
 
   /** STAGE D — `stream.finished`'s adapter: `destroyThunkFor`'s exact
    * shape (same `destroyThunkSig()` ABI, same "box the raw errRef into
@@ -11975,7 +9314,7 @@ class Assembler {
    * time a callback reaches this point (`streamSidesOf` non-null), so
    * `thisParam` is never dyn in practice — refuses by name rather than
    * assume, if that ever proves wrong. */
-  private finThunkFor(t: IrType & { kind: "func" }, loc: SrcLoc | undefined): number | null {
+  finThunkFor(t: IrType & { kind: "func" }, loc: SrcLoc | undefined): number | null {
     const key = typeKey(t);
     const hit = this.finThunkFns.get(key);
     if (hit !== undefined) return hit;
@@ -12099,7 +9438,7 @@ class Assembler {
    * reads only happen INSIDE the `else_` arm, where nullness has
    * already been excluded — the fix IS the short-circuit, via a real
    * `ifResult` branch instead of a bitwise OR. */
-  private emitDynIsAbsentish(code: Code, pushVal: (code: Code) => void): void {
+  emitDynIsAbsentish(code: Code, pushVal: (code: Code) => void): void {
     const dynT = this.dyn.dynT();
     pushVal(code);
     code.refIsNull();
@@ -12123,7 +9462,7 @@ class Assembler {
    * absent options record). Shared by `emitInitDynScalars` and
    * `emitInitDynSlot` so the "is there even a record" guard is written
    * once. */
-  private emitInitDynGet(code: Code, hasOpts: number, dynOpts: number, key: string): void {
+  emitInitDynGet(code: Code, hasOpts: number, dynOpts: number, key: string): void {
     const dynRefT = this.dyn.dynRef();
     code.localGet(hasOpts);
     code.ifResult(dynRefT);
@@ -12137,7 +9476,7 @@ class Assembler {
 
   /** Node's getHighWaterMark TypeError over the rendering `pushRecv`
    * leaves (GH #86 review): fills the cell; the caller checks it. */
-  private emitHwmInvalid(code: Code, pushRecv: (c: Code) => void): void {
+  emitHwmInvalid(code: Code, pushRecv: (c: Code) => void): void {
     this.emitSetCellError(code, "%TypeError", "TypeError", (cc) => {
       this.pushStrLitInto(cc, "The property 'options.highWaterMark' is invalid. Received ");
       pushRecv(cc);
@@ -12147,7 +9486,7 @@ class Assembler {
 
   /** Node's ERR_UNKNOWN_ENCODING TypeError naming the string `pushName`
    * leaves; fills the cell. */
-  private emitUnknownEncoding(code: Code, pushName: (c: Code) => void): void {
+  emitUnknownEncoding(code: Code, pushName: (c: Code) => void): void {
     this.emitSetCellError(code, "%TypeError", "TypeError", (cc) => {
       this.pushStrLitInto(cc, "Unknown encoding: ");
       pushName(cc);
@@ -12155,11 +9494,11 @@ class Assembler {
     }, "ERR_UNKNOWN_ENCODING");
   }
 
-  private plainQuotableFunc: number | null = null;
+  plainQuotableFunc: number | null = null;
 
   /** %w.str.plainQuotable(s) → i32: every unit printable ASCII and none
    * of `'` and `\` — util.inspect renders such a string as `'s'`. */
-  private plainQuotableHelper(): number {
+  plainQuotableHelper(): number {
     if (this.plainQuotableFunc !== null) return this.plainQuotableFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([this.strRef], [I32]), "%w.str.plainQuotable");
     this.plainQuotableFunc = idx;
@@ -12221,7 +9560,7 @@ class Assembler {
    * zero exercise, since it reuses the exact DK-check shape already on
    * hand. emitClose is defaulted true unconditionally — no claim reads
    * the record for it at all. */
-  private emitInitDynScalars(code: Code, root: number, st: number, hasOpts: number, dynOpts: number, hwmField: number, sides: number): void {
+  emitInitDynScalars(code: Code, root: number, st: number, hasOpts: number, dynOpts: number, hwmField: number, sides: number): void {
     const dynRefT = this.dyn.dynRef();
     const dynT = this.dyn.dynT();
     // highWaterMark.
@@ -12478,7 +9817,7 @@ class Assembler {
    * absent, or present-but-not-a-function — are combined into one
    * `isDynFunc` flag first) since a closure literal's own construction
    * may not be side-effect-free to duplicate. */
-  private emitInitDynSlot(
+  emitInitDynSlot(
     code: Code,
     st: number,
     hasOpts: number,
@@ -12554,11 +9893,11 @@ class Assembler {
    * resolves each arm's representation first so refusals for arms a
    * helper genuinely needs stay in the census with honest names. */
 
-  private unionsField: UnionBuilder | null = null;
+  unionsField: UnionBuilder | null = null;
 
-  private unionClassesField: UnionClasses | null = null;
+  unionClassesField: UnionClasses | null = null;
 
-  private get unionClasses(): UnionClasses {
+  get unionClasses(): UnionClasses {
     this.unionClassesField ??= new UnionClasses(this.mb, this.classUnions, () => this.classes.ci(), {
       unions: () => this.unions,
       classInfo: (name) => this.classes.info(name, undefined, true),
@@ -12569,13 +9908,13 @@ class Assembler {
 
   /** (tag, payload) on the stack to the union's box: the arm struct, under
    * the most derived class arm the payload belongs to (union-classes.ts). */
-  private emitArmBox(c: Code, key: string, arms: readonly IrType[], tag: number, struct: number): void {
+  emitArmBox(c: Code, key: string, arms: readonly IrType[], tag: number, struct: number): void {
     c.structNew(struct);
     const refine = this.unionClasses.refine(key, arms, tag);
     if (refine !== null) c.call(refine);
   }
 
-  private get unions(): UnionBuilder {
+  get unions(): UnionBuilder {
     this.unionsField ??= new UnionBuilder(this.mb, {
       strEq: () => this.strEqHelper(),
       f64ToStr: () => this.f64ToStrHelper(),
@@ -12595,9 +9934,9 @@ class Assembler {
    * Interned by first use, so a module with no `unknown` in it emits
    * neither the type nor a single helper. */
 
-  private dynField: DynBuilder | null = null;
+  dynField: DynBuilder | null = null;
 
-  private get dyn(): DynBuilder {
+  get dyn(): DynBuilder {
     this.dynField ??= new DynBuilder(this.mb, {
       idSlot: this.idKeys,
       ...(this.symModule
@@ -12870,9 +10209,9 @@ class Assembler {
    * A recursive-descent parser over the tier's UTF-16 string, emitted
    * once per module that calls `JSON.parse` and interned by first use. */
 
-  private jsonField: JsonBuilder | null = null;
+  jsonField: JsonBuilder | null = null;
 
-  private get json(): JsonBuilder {
+  get json(): JsonBuilder {
     this.jsonField ??= new JsonBuilder(this.mb, {
       ...(this.bigModule ? { bigLive: true } : {}),
       strEq: () => this.strEqHelper(),
@@ -12904,9 +10243,9 @@ class Assembler {
    * first use, so a module that never inspects anything is byte-identical
    * to what it compiled to before. */
 
-  private inspField: InspectBuilder | null = null;
+  inspField: InspectBuilder | null = null;
 
-  private get insp(): InspectBuilder {
+  get insp(): InspectBuilder {
     this.inspField ??= new InspectBuilder(this.mb, {
       ...(this.undefSlots ? { holesMade: () => this.holesMadeGlobal() } : {}),
       ...(this.bigModule ? { big: { bigType: () => this.big.bigType, inspect: () => this.big.inspect() } } : {}),
@@ -12972,12 +10311,12 @@ class Assembler {
     return this.inspField;
   }
 
-  private urlField: UrlBuilder | null = null;
+  urlField: UrlBuilder | null = null;
 
   /** increment 23 P3, rider 2's own builder (a fresh file, per the lead's
    * ruling: the force-emit testability paid for itself twice already this
    * increment). */
-  private get url(): UrlBuilder {
+  get url(): UrlBuilder {
     this.urlField ??= new UrlBuilder(this.mb, {
       strRef: () => this.strRef,
       strType: () => this.strType,
@@ -12998,12 +10337,12 @@ class Assembler {
     return this.urlField;
   }
 
-  private urlEngineField: UrlEngine | null = null;
-  private idnaField: IdnaBuilder | null = null;
+  urlEngineField: UrlEngine | null = null;
+  idnaField: IdnaBuilder | null = null;
 
   /** INC-29 U3: the WHATWG URL engine (url-whatwg.ts, Node's ada) and
    * its domain-to-ASCII (url-idna.ts). */
-  private get urlEngine(): UrlEngine {
+  get urlEngine(): UrlEngine {
     this.urlEngineField ??= new UrlEngine(this.mb, {
       strRef: () => this.strRef,
       strType: () => this.strType,
@@ -13019,10 +10358,10 @@ class Assembler {
     return this.urlEngineField;
   }
 
-  private qsField: QsBuilder | null = null;
+  qsField: QsBuilder | null = null;
 
   /** node:querystring (querystring.ts, Node's lib/querystring.js). */
-  private get qs(): QsBuilder {
+  get qs(): QsBuilder {
     this.qsField ??= new QsBuilder(this.mb, {
       strRef: () => this.strRef,
       strType: () => this.strType,
@@ -13036,12 +10375,12 @@ class Assembler {
     return this.qsField;
   }
 
-  private get idna(): IdnaBuilder {
+  get idna(): IdnaBuilder {
     this.idnaField ??= new IdnaBuilder(this.mb, () => this.urlEngine.B8);
     return this.idnaField;
   }
 
-  private dynCoerceIdx: number | null = null;
+  dynCoerceIdx: number | null = null;
 
   /** `%w.dyn.toStringCoerce(d) -> str` — `${d}`, ToPrimitive with the
    * string hint (the URLSearchParams USVString conversions): an object's
@@ -13053,7 +10392,7 @@ class Assembler {
    * inherited conversion would itself run user code (arrays, functions,
    * buffers, handles, promises) are not modelled and throw by name. Null
    * with the exception pending on a throw. */
-  private dynToStringCoerceFn(): number {
+  dynToStringCoerceFn(): number {
     if (this.dynCoerceIdx !== null) return this.dynCoerceIdx;
     const dyn = this.dyn;
     const dynT = dyn.dynT();
@@ -13173,7 +10512,7 @@ class Assembler {
     return idx;
   }
 
-  private dynToNumberIdx: number | null = null;
+  dynToNumberIdx: number | null = null;
 
   /** `%w.dyn.toNumber(d) -> f64` — ECMA-262 ToNumber over a dyn value, a
    * Math member's `any` argument (board #263), as scr_dyn_to_number
@@ -13186,7 +10525,7 @@ class Assembler {
    * inherited conversion decides (jsToNumber: "[object Object]" is NaN, a
    * null-prototype object meets toStr's named refusal); a Symbol or BigInt
    * is to-number-throws.ts's TypeError; every other kind is jsToNumber. */
-  private dynToNumberFn(): number {
+  dynToNumberFn(): number {
     if (this.dynToNumberIdx !== null) return this.dynToNumberIdx;
     const dyn = this.dyn;
     const dynT = dyn.dynT();
@@ -13306,7 +10645,7 @@ class Assembler {
    * catchable "Cannot convert object to primitive value": set it and
    * return `onPending`'s value from the enclosing function. Nothing in a
    * module that cannot build one. */
-  private emitNullProtoNoPrim(c: Code, d: number, onPending: (c: Code) => void): void {
+  emitNullProtoNoPrim(c: Code, d: number, onPending: (c: Code) => void): void {
     if (!this.nullProtoLive) return;
     const dyn = this.dyn;
     c.localGet(d);
@@ -13334,7 +10673,7 @@ class Assembler {
    * an accessor read through its getter (`this` = the object; a getter
    * throw returns `onPending`'s value from the enclosing function); a
    * function's own property. */
-  private emitPrimMemberGet(c: Code, d: number, m: number, name: string, onPending: (c: Code) => void): void {
+  emitPrimMemberGet(c: Code, d: number, m: number, name: string, onPending: (c: Code) => void): void {
     // One lookup (dyn.ts), record views included (class-views.ts).
     this.dyn.primMemberInto(c, d, m, name, onPending);
   }
@@ -13342,7 +10681,7 @@ class Assembler {
   /** Replaces the dyn in local `l` with its ToPrimitive (number/default
    * hint, %w.dyn.toPrimitive), unwinding when a valueOf / toString
    * threw. */
-  private emitDynToPrimInPlace(l: number): void {
+  emitDynToPrimInPlace(l: number): void {
     const code = this.fn.code;
     code.localGet(l);
     code.call(this.dynToPrimNumFn());
@@ -13350,7 +10689,7 @@ class Assembler {
     this.emitPendingCheck();
   }
 
-  private dynToPrimNumIdx: number | null = null;
+  dynToPrimNumIdx: number | null = null;
 
   /** `%w.dyn.toPrimitive(d) -> dyn` — ECMA-262 ToPrimitive with the
    * NUMBER / DEFAULT hint (the same order for every ordinary object) over
@@ -13366,7 +10705,7 @@ class Assembler {
    * and the operator's existing conversion renders it ("[object
    * Object]"). Every other kind is already primitive or keeps its existing
    * conversion, and is returned as is. */
-  private dynToPrimNumFn(): number {
+  dynToPrimNumFn(): number {
     if (this.dynToPrimNumIdx !== null) return this.dynToPrimNumIdx;
     const dyn = this.dyn;
     const dynT = dyn.dynT();
@@ -13485,11 +10824,11 @@ class Assembler {
     return idx;
   }
 
-  private urlResolve1Idx: number | null = null;
+  urlResolve1Idx: number | null = null;
 
   /** `%w.url.resolve1(str) -> str` — path.posix.resolve over one path
    * (path.ts's resolve takes the parts as a string[]). */
-  private urlResolve1Fn(): number {
+  urlResolve1Fn(): number {
     if (this.urlResolve1Idx !== null) return this.urlResolve1Idx;
     const info = this.strVecInfo();
     const idx = this.mb.declareFunc(this.mb.funcType([this.strRef], [this.strRef]), "%w.url.resolve1");
@@ -13504,13 +10843,13 @@ class Assembler {
     return idx;
   }
 
-  private uriField: UriBuilder | null = null;
+  uriField: UriBuilder | null = null;
 
   /** INC-25 pass P5's own builder (uri.ts) — the "str.*" URI-codec/
    * base64 family, a structurally new subsystem (CP1 §8), distinct from
    * url.ts's file-URL parser above despite both throwing the tier's
    * "no URIError class, throw by literal name" shape. */
-  private get uri(): UriBuilder {
+  get uri(): UriBuilder {
     this.uriField ??= new UriBuilder(this.mb, {
       strRef: () => this.strRef,
       strType: () => this.strType,
@@ -13523,7 +10862,7 @@ class Assembler {
     return this.uriField;
   }
 
-  private dateField: DateBuilder | null = null;
+  dateField: DateBuilder | null = null;
 
   /** INC-25 pass P6's own builder (date.ts) — `date.toISOString` /
    * `date.parseGetTime` / `date.utc`'s shared civil-calendar arithmetic
@@ -13531,7 +10870,7 @@ class Assembler {
    * `perf.now` are NOT here — they follow `toExponentialHelper`'s own
    * precedent (private emitter.ts methods, sharing numfmt.ts's d2d /
    * ensureRyuTables, and a 3-instruction inline for perf.now — CP1 §(j)). */
-  private get date(): DateBuilder {
+  get date(): DateBuilder {
     this.dateField ??= new DateBuilder(this.mb, {
       strRef: () => this.strRef,
       strType: () => this.strType,
@@ -13548,7 +10887,7 @@ class Assembler {
     return this.dateField;
   }
 
-  private procField: ProcessBuilder | null = null;
+  procField: ProcessBuilder | null = null;
 
   /** INC-26 pass P1's own builder (process.ts) — the argv/env snapshot,
    * the 'exit' listener list and its drain. Structurally new (its own
@@ -13557,8 +10896,8 @@ class Assembler {
    * inventing a second array representation. */
   /** SEMANTICS.md S118: the host OS's signal and errno numbers, by name
    * (ostables.ts). */
-  private osField: OsTablesBuilder | null = null;
-  private get os(): OsTablesBuilder {
+  osField: OsTablesBuilder | null = null;
+  get os(): OsTablesBuilder {
     this.osField ??= new OsTablesBuilder(this.mb, {
       strRef: () => this.strRef,
       strEq: () => this.strEqHelper(),
@@ -13568,7 +10907,7 @@ class Assembler {
     return this.osField;
   }
 
-  private get proc(): ProcessBuilder {
+  get proc(): ProcessBuilder {
     this.procField ??= new ProcessBuilder(this.mb, {
       strRef: () => this.strRef,
       strType: () => this.strType,
@@ -13623,7 +10962,7 @@ class Assembler {
     return this.procField;
   }
 
-  private pathField: PathBuilder | null = null;
+  pathField: PathBuilder | null = null;
 
   /** INC-26 pass P2's own builder (path.ts) — scr_path.c's posix/win32
    * families, transcribed. Structurally new (its own `cached()` memo,
@@ -13632,7 +10971,7 @@ class Assembler {
    * need (D2 ERRATUM 1 — path.ts owns the once-per-instantiation
    * memo, process.ts itself has no cwd cache); the string-vec deps are
    * the SAME `arrayOf(STRING)` VecInfo process.ts's argv already uses. */
-  private get path(): PathBuilder {
+  get path(): PathBuilder {
     this.pathField ??= new PathBuilder(this.mb, {
       strRef: () => this.strRef,
       strType: () => this.strType,
@@ -13648,7 +10987,7 @@ class Assembler {
     return this.pathField;
   }
 
-  private fsField: FsBuilder | null = null;
+  fsField: FsBuilder | null = null;
 
   /** INC-26 pass P4's own builder (fs.ts) — the fs core: 13 fs.* keys
    * behind ONE `fsCall` effect-dispatcher import, its own errno table
@@ -13657,7 +10996,7 @@ class Assembler {
    * `emitSetCellErrorCoded` (this pass's minimal sibling of
    * `emitSetCellError` — CP1 delta (a)); `fsCallFunc` takes the op number
    * ONLY so the "never imported" message can name it. */
-  private get fs(): FsBuilder {
+  get fs(): FsBuilder {
     this.fsField ??= new FsBuilder(this.mb, {
       strRef: () => this.strRef,
       strType: () => this.strType,
@@ -13690,7 +11029,7 @@ class Assembler {
     return this.fsField;
   }
 
-  private fslField: FsLaddersBuilder | null = null;
+  fslField: FsLaddersBuilder | null = null;
 
   /** INC-26 pass P6's own builder (fs-ladders.ts) — the fs argument-
    * validation ladders: PathBuilder's shape (its own `cached()` memo,
@@ -13700,7 +11039,7 @@ class Assembler {
    * fs.readChk, fs.lchmodChk, fs.lchmodSyncChk, fsp.lchmodChk (the last
    * built inline in this file's own dispatch, not through this getter —
    * see the "fsp.lchmodChk" case's own comment for why). */
-  private get fsl(): FsLaddersBuilder {
+  get fsl(): FsLaddersBuilder {
     this.fslField ??= new FsLaddersBuilder(this.mb, {
       fence: (c, pushMessage, code) => this.emitFenceFatal(c, pushMessage, code ?? null),
       strRef: () => this.strRef,
@@ -13756,7 +11095,7 @@ class Assembler {
   /** `this.wallClockFunc`, or a descriptive throw — the constructor's own
    * `dateNowReachable` prescan and the walk disagreeing can only mean the
    * scan stopped seeing an IR shape it must see. */
-  private wallClockFuncOrThrow(): number {
+  wallClockFuncOrThrow(): number {
     if (this.wallClockFunc === null) {
       throw new Error("emitter bug: date.now was reached but tsinter.wallClock was never imported");
     }
@@ -13765,7 +11104,7 @@ class Assembler {
 
   /** `this.hostStrFunc`, or a descriptive throw (wallClockFuncOrThrow's
    * exact shape, INC-26 P1). */
-  private hostStrFuncOrThrow(): number {
+  hostStrFuncOrThrow(): number {
     if (this.hostStrFunc === null) {
       throw new Error("emitter bug: a host-fact key was reached but tsinter.hostStr was never imported");
     }
@@ -13774,7 +11113,7 @@ class Assembler {
 
   /** Print `message` as the uncaught report and stop (the builders'
    * `namedTrap`). */
-  private emitNamedTrap(c: Code, message: string): void {
+  emitNamedTrap(c: Code, message: string): void {
     const exc = this.exc();
     this.pushStrLitInto(c, message);
     c.globalSet(exc.refG);
@@ -13785,12 +11124,12 @@ class Assembler {
 
   /** SEMANTICS.md S118: a surface whose Node behaviour on OS `id` the tier
    * does not model yet stops there by name, never silently differs. */
-  private emitUnsupportedOn(c: Code, id: number, what: string): void {
+  emitUnsupportedOn(c: Code, id: number, what: string): void {
     this.os.emitUnsupportedOn(c, id, what, (cc, m) => this.emitNamedTrap(cc, m));
   }
 
   /** `this.hostNumFunc`, or a descriptive throw. */
-  private hostNumFuncOrThrow(): number {
+  hostNumFuncOrThrow(): number {
     if (this.hostNumFunc === null) {
       throw new Error("emitter bug: a host-fact key was reached but tsinter.hostNum was never imported");
     }
@@ -13798,7 +11137,7 @@ class Assembler {
   }
 
   /** `this.exitFunc`, or a descriptive throw. */
-  private exitFuncOrThrow(): number {
+  exitFuncOrThrow(): number {
     if (this.exitFunc === null) {
       throw new Error("emitter bug: process.exit was reached but tsinter.exit was never imported");
     }
@@ -13806,7 +11145,7 @@ class Assembler {
   }
 
   /** `this.killFunc`, or a descriptive throw. */
-  private killFuncOrThrow(): number {
+  killFuncOrThrow(): number {
     if (this.killFunc === null) {
       throw new Error("emitter bug: process.kill/killNum was reached but tsinter.kill was never imported");
     }
@@ -13817,7 +11156,7 @@ class Assembler {
    * local time (SEMANTICS.md S113): the write, then — when NAME is "TZ" —
    * tzCall ZONE with the new value (len -1 for a delete), because Node
    * re-reads its zone when TZ is assigned or deleted. */
-  private emitEnvWriteWithZone(code: Code, keyExpr: IrExpr, valueExpr: IrExpr | null): void {
+  emitEnvWriteWithZone(code: Code, keyExpr: IrExpr, valueExpr: IrExpr | null): void {
     const KEY = this.acquireScratch(this.strRef);
     const VALUE = this.acquireScratch(this.strRef);
     this.walkExpr(keyExpr);
@@ -13865,7 +11204,7 @@ class Assembler {
   }
 
   /** `this.chdirFunc`, or a descriptive throw. */
-  private chdirFuncOrThrow(): number {
+  chdirFuncOrThrow(): number {
     if (this.chdirFunc === null) {
       throw new Error("emitter bug: process.chdir was reached but tsinter.chdir was never imported");
     }
@@ -13873,7 +11212,7 @@ class Assembler {
   }
 
   /** `this.umaskFunc`, or a descriptive throw. */
-  private umaskFuncOrThrow(): number {
+  umaskFuncOrThrow(): number {
     if (this.umaskFunc === null) {
       throw new Error("emitter bug: process.umask was reached but tsinter.umask was never imported");
     }
@@ -13884,7 +11223,7 @@ class Assembler {
    * kill/chdir/umask's single-key message, `fsCall` is reached by any of 13
    * keys, so "fsCall was reached" alone would not say which one; the
    * caller passes the op number it was about to dispatch. */
-  private fsCallFuncOrThrow(op: number): number {
+  fsCallFuncOrThrow(op: number): number {
     if (this.fsCallFunc === null) {
       throw new Error(`emitter bug: an fs key (op ${op}) was reached but tsinter.fsCall was never imported`);
     }
@@ -13893,19 +11232,19 @@ class Assembler {
 
   /** `this.cpCallFunc`, or a descriptive throw (fsCallFuncOrThrow's
    * shape). */
-  private cpCallFuncOrThrow(): number {
+  cpCallFuncOrThrow(): number {
     if (this.cpCallFunc === null) {
       throw new Error("emitter bug: a child_process key was reached but tsinter.cpCall was never imported");
     }
     return this.cpCallFunc;
   }
 
-  private cpField: ChildProcBuilder | null = null;
+  cpField: ChildProcBuilder | null = null;
 
   /** INC-28 U1's own builder (childproc.ts) — child_process's synchronous
    * surface behind ONE `cpCall` import: the request and result records,
    * the run helper, the family wrappers and type:spawnRes. */
-  private get cp(): ChildProcBuilder {
+  get cp(): ChildProcBuilder {
     const strVec = (): VecInfo => this.vecInfoFor(arrayOf(STRING) as IrType & { kind: "array" }, undefined)!;
     this.cpField ??= new ChildProcBuilder(this.mb, {
       strRef: () => this.strRef,
@@ -13957,7 +11296,7 @@ class Assembler {
 
   /** `this.evPollFunc`, or a descriptive throw (cpCallFuncOrThrow's
    * shape). */
-  private evPollFuncOrThrow(): number {
+  evPollFuncOrThrow(): number {
     if (this.evPollFunc === null) {
       throw new Error("emitter bug: a child's event was polled but tsinter.evPoll was never imported");
     }
@@ -13965,9 +11304,9 @@ class Assembler {
   }
 
   /** INC-28 U3: node:string_decoder's three pure functions (strdec.ts). */
-  private strdecField: StrdecBuilder | null = null;
+  strdecField: StrdecBuilder | null = null;
 
-  private get strdec(): StrdecBuilder {
+  get strdec(): StrdecBuilder {
     this.strdecField ??= new StrdecBuilder(this.mb, {
       strRef: () => this.strRef,
       strEq: () => this.strEqHelper(),
@@ -13981,11 +11320,11 @@ class Assembler {
 
   /* ── INC-29 U1 — node:net (net.ts; abi.ts netCall, evPoll source 2) ── */
 
-  private netField: NetBuilder | null = null;
+  netField: NetBuilder | null = null;
 
   /** `this.netCallFunc`, or a descriptive throw (cpCallFuncOrThrow's
    * shape). */
-  private netCallFuncOrThrow(): number {
+  netCallFuncOrThrow(): number {
     if (this.netCallFunc === null) {
       throw new Error("emitter bug: a node:net key was reached but tsinter.netCall was never imported");
     }
@@ -13993,7 +11332,7 @@ class Assembler {
   }
 
   /** The net builder (net.ts): net.Server and net.Socket. */
-  private get net(): NetBuilder {
+  get net(): NetBuilder {
     this.netField ??= new NetBuilder(this.mb, {
       strRef: () => this.strRef,
       strType: () => this.strType,
@@ -14081,10 +11420,10 @@ class Assembler {
     return this.netField;
   }
 
-  private tlsField: TlsBuilder | null = null;
+  tlsField: TlsBuilder | null = null;
 
   /** INC-29 U4: the TLS builder (tls.ts). */
-  private get tls(): TlsBuilder {
+  get tls(): TlsBuilder {
     const strVec = (): VecInfo => this.vecInfoFor(arrayOf(STRING) as IrType & { kind: "array" }, undefined)!;
     this.tlsField ??= new TlsBuilder(this.mb, {
       fence: (c, pushMessage, code) => this.emitFenceFatal(c, pushMessage, code ?? null),
@@ -14150,10 +11489,10 @@ class Assembler {
     return this.tlsField;
   }
 
-  private x509Field: X509Builder | null = null;
+  x509Field: X509Builder | null = null;
 
   /** The module's one X509Builder (tls.ts and crypto.ts share it). */
-  private get x509(): X509Builder {
+  get x509(): X509Builder {
     this.x509Field ??= new X509Builder(this.mb, {
       strRef: () => this.strRef,
       strType: () => this.strType,
@@ -14164,10 +11503,10 @@ class Assembler {
     return this.x509Field;
   }
 
-  private cryptoField: CryptoBuilder | null = null;
+  cryptoField: CryptoBuilder | null = null;
 
   /** node:crypto's builder (crypto.ts). */
-  private get crypto(): CryptoBuilder {
+  get crypto(): CryptoBuilder {
     this.cryptoField ??= new CryptoBuilder(this.mb, {
       strRef: () => this.strRef,
       strType: () => this.strType,
@@ -14187,7 +11526,7 @@ class Assembler {
 
   /** node:crypto's keys (crypto.ts). The size check of randomBytes and the
    * X509Certificate parse's errors are set here, at the call site. */
-  private emitCryptoLibCall(e: Extract<WExpr, { kind: "libCall" }>): boolean {
+  emitCryptoLibCall(e: Extract<WExpr, { kind: "libCall" }>): boolean {
     if (!e.fn.startsWith("crypto.")) return false;
     const code = this.fn.code;
     const cr = this.crypto;
@@ -14278,10 +11617,10 @@ class Assembler {
     }
   }
 
-  private zlibField: ZlibBuilder | null = null;
+  zlibField: ZlibBuilder | null = null;
 
   /** zlib.deflateSync / zlib.inflateSync's builder (zlib.ts). */
-  private get zlib(): ZlibBuilder {
+  get zlib(): ZlibBuilder {
     this.zlibField ??= new ZlibBuilder(this.mb, {
       bufType: () => this.bytesB.bufType(),
       bytesType: () => this.bytesB.bytesType(),
@@ -14295,7 +11634,7 @@ class Assembler {
    * (-1, i.e. 6) and inflateSync, whose failure is Node's plain Error with
    * zlib's message and code (SEMANTICS.md S101: no errno), then the
    * unwind. */
-  private emitZlibLibCall(e: Extract<WExpr, { kind: "libCall" }>): boolean {
+  emitZlibLibCall(e: Extract<WExpr, { kind: "libCall" }>): boolean {
     if (e.fn !== "zlib.deflateSync" && e.fn !== "zlib.inflateSync") return false;
     const code = this.fn.code;
     const z = this.zlib;
@@ -14334,7 +11673,7 @@ class Assembler {
 
   /** The X509Certificate parse's failure (crypto.ts's error global): Node's
    * PEM errors, or a named fence (SEMANTICS.md S093); then the unwind. */
-  private emitX509Error(): void {
+  emitX509Error(): void {
     const code = this.fn.code;
     const E = this.acquireScratch(I32);
     code.globalGet(this.crypto.errGlobal());
@@ -14378,10 +11717,10 @@ class Assembler {
     code.unreachable();
   }
 
-  private dgramField: DgramBuilder | null = null;
+  dgramField: DgramBuilder | null = null;
 
   /** INC-29 U4: the dgram builder (dgram.ts). */
-  private get dgram(): DgramBuilder {
+  get dgram(): DgramBuilder {
     this.dgramField ??= new DgramBuilder(this.mb, {
       fence: (c, pushMessage, code) => this.emitFenceFatal(c, pushMessage, code ?? null),
       net: () => this.net,
@@ -14431,7 +11770,7 @@ class Assembler {
 
   /** INC-29 U4: throw the error value on top of the stack (fills the
    * pending cell) — net.ts's throwStack. */
-  private emitThrowStackTop(c: Code): void {
+  emitThrowStackTop(c: Code): void {
     const exc = this.exc();
     const tmp = this.netThrowTmpGlobal();
     c.globalSet(tmp);
@@ -14445,11 +11784,11 @@ class Assembler {
     c.globalSet(exc.kindG);
   }
 
-  private tlsDynBytesField: number | null = null;
+  tlsDynBytesField: number | null = null;
 
   /** INC-29 U4: `(dyn) -> bytes` for a BYTES value (the bytes check
    * walker with no path). */
-  private tlsDynBytesFn(): number {
+  tlsDynBytesFn(): number {
     if (this.tlsDynBytesField !== null) return this.tlsDynBytesField;
     const idx = this.mb.declareFunc(this.mb.funcType([this.dyn.dynRef()], [this.bytesB.bytesRef()]), "%w.tls.dynBytes");
     this.tlsDynBytesField = idx;
@@ -14461,10 +11800,10 @@ class Assembler {
     return idx;
   }
 
-  private netThrowTmpField: number | null = null;
+  netThrowTmpField: number | null = null;
 
   /** The error being thrown, between the two reads throwStack needs. */
-  private netThrowTmpGlobal(): number {
+  netThrowTmpGlobal(): number {
     const errT = this.exc().errT;
     this.netThrowTmpField ??= this.mb.addGlobal({ kind: "ref", nullable: true, typeIndex: errT }, true, (w) => {
       w.u8(0xd0);
@@ -14479,9 +11818,9 @@ class Assembler {
    * environment holds the user's closure, which it calls with nothing,
    * or the value boxed for a `dyn` parameter. Interned per callback
    * type. */
-  private readonly netAdapterFns = new Map<string, { fn: number; env: number }>();
+  readonly netAdapterFns = new Map<string, { fn: number; env: number }>();
 
-  private netAdapterFor(kind: "data" | "sock", cbType: IrType & { kind: "func" }, loc: SrcLoc | undefined): { fn: number; env: number } | null {
+  netAdapterFor(kind: "data" | "sock", cbType: IrType & { kind: "func" }, loc: SrcLoc | undefined): { fn: number; env: number } | null {
     const user = this.closSigFor(cbType, loc);
     if (user === null) return null;
     const p = cbType.params[0];
@@ -14532,7 +11871,7 @@ class Assembler {
   /** Push the listener closure for `cbExpr` on a list taking `arg`, or
    * false (refused). A callback already of the list's own closure type is
    * stored as it is. */
-  private emitNetListener(cbExpr: WExpr, arg: NetList["arg"], fnName: string, loc: SrcLoc | undefined): boolean {
+  emitNetListener(cbExpr: WExpr, arg: NetList["arg"], fnName: string, loc: SrcLoc | undefined): boolean {
     const code = this.fn.code;
     const cbType = cbExpr.type;
     if (cbType.kind !== "func" || cbType.ret.kind !== "void") {
@@ -14580,7 +11919,7 @@ class Assembler {
   }
 
   /** The `on`/`once` literal of a listener libCall, or null (refused). */
-  private netOnce(arg: WExpr | undefined, fnName: string, loc: SrcLoc | undefined): boolean | null {
+  netOnce(arg: WExpr | undefined, fnName: string, loc: SrcLoc | undefined): boolean | null {
     if (arg === undefined) return false;
     if (arg.kind !== "boolLit") {
       this.refuse(`libCall:${fnName}:dynamic-once`, loc);
@@ -14591,7 +11930,7 @@ class Assembler {
 
   /** Push a `(() => void) | undefined` union (or a plain `() => void`, or
    * nothing) as a nullable void closure. */
-  private emitNetOptionalVoidCb(cbExpr: WExpr | undefined, fnName: string, loc: SrcLoc | undefined): boolean {
+  emitNetOptionalVoidCb(cbExpr: WExpr | undefined, fnName: string, loc: SrcLoc | undefined): boolean {
     const code = this.fn.code;
     const pair = this.closPairFor([], []);
     if (cbExpr === undefined) {
@@ -14632,9 +11971,9 @@ class Assembler {
   /** The bound close (`server.close.bind(server)` as a value): a closure
    * of the call site's own `(cb?) => void | Server` type over the server,
    * running the REAL close with the callback's function arm (or none). */
-  private readonly netCloseBindFns = new Map<string, { fn: number; env: number }>();
+  readonly netCloseBindFns = new Map<string, { fn: number; env: number }>();
 
-  private netCloseBindFor(t: IrType & { kind: "func" }, loc: SrcLoc | undefined): { fn: number; env: number; pair: { clos: number; fn: number } } | null {
+  netCloseBindFor(t: IrType & { kind: "func" }, loc: SrcLoc | undefined): { fn: number; env: number; pair: { clos: number; fn: number } } | null {
     const pair = this.closSigFor(t, loc);
     if (pair === null) return null;
     const u = t.params[0];
@@ -14693,9 +12032,9 @@ class Assembler {
 
   /** The close override's zero-argument wrapper: calls the user function
    * with the `undefined` arm of its callback union. */
-  private readonly netOverrideFns = new Map<string, { fn: number; env: number }>();
+  readonly netOverrideFns = new Map<string, { fn: number; env: number }>();
 
-  private netOverrideFor(t: IrType & { kind: "func" }, loc: SrcLoc | undefined): { fn: number; env: number } | null {
+  netOverrideFor(t: IrType & { kind: "func" }, loc: SrcLoc | undefined): { fn: number; env: number } | null {
     const user = this.closSigFor(t, loc);
     if (user === null) return null;
     const u = t.params[0];
@@ -14742,7 +12081,7 @@ class Assembler {
 
   /** node:net's libCalls (net.ts; abi.ts netCall). Answers false for a key
    * this does not handle (it then refuses by its own libCall name). */
-  private emitNetLibCall(e: Extract<WExpr, { kind: "libCall" }>): boolean {
+  emitNetLibCall(e: Extract<WExpr, { kind: "libCall" }>): boolean {
     if (!e.fn.startsWith("net.")) return false;
     const code = this.fn.code;
     const L = NET_LISTS;
@@ -15111,7 +12450,7 @@ class Assembler {
   /** validateInt32(value, name, 1) over the f64 `push` pushes: Node's
    * ERR_OUT_OF_RANGE for a non-integer and for one outside [1, 2^31 - 1]
    * (the caller's pending check unwinds). */
-  private emitNetInt32Check(c: Code, push: () => void, name: string, min = 1): void {
+  emitNetInt32Check(c: Code, push: () => void, name: string, min = 1): void {
     // !NumberIsInteger: NaN, +-Infinity, or a fraction.
     push();
     c.f64Trunc();
@@ -15151,13 +12490,13 @@ class Assembler {
     this.close();
   }
 
-  private netAttemptCheckField: number | null = null;
+  netAttemptCheckField: number | null = null;
 
   /** `%w.net.attemptCheck(dyn) -> i32` — lookupAndConnect's
    * validateInt32(autoSelectFamilyAttemptTimeout,
    * 'options.autoSelectFamilyAttemptTimeout', 1) on a checked-dynamic
    * value (null = the option is absent): 1, or 0 with the error pending. */
-  private emitNetAttemptCheckFn(): number {
+  emitNetAttemptCheckFn(): number {
     if (this.netAttemptCheckField !== null) return this.netAttemptCheckField;
     const dynRefT = this.dyn.dynRef();
     const idx = this.mb.declareFunc(this.mb.funcType([dynRefT], [I32]), "%w.net.attemptCheck");
@@ -15243,13 +12582,13 @@ class Assembler {
     return idx;
   }
 
-  private netConnectOptsChkField: number | null = null;
+  netConnectOptsChkField: number | null = null;
 
   /** `%w.net.connectOptsChk(opts, fence)` — net.connect over a runtime
    * option bag, in Node's order: the Socket constructor's objectMode
    * checks, then lookupAndConnect's host and port checks and the attempt
    * budget, then the compiler-rendered fence (always throws). */
-  private netConnectOptsChkFn(): number {
+  netConnectOptsChkFn(): number {
     if (this.netConnectOptsChkField !== null) return this.netConnectOptsChkField;
     const dynRefT = this.dyn.dynRef();
     const idx = this.mb.declareFunc(this.mb.funcType([dynRefT, this.strRef], []), "%w.net.connectOptsChk");
@@ -15336,15 +12675,15 @@ class Assembler {
 
   /** End the program at the lowering fence (GH #86) whose rendered text
    * (message + "[SC2020 at file:line]") is the string on the stack. */
-  private emitNetFence(c: Code): void {
+  emitNetFence(c: Code): void {
     const S = this.netFenceTmp();
     c.globalSet(S);
     this.emitFenceFatal(c, (c2) => c2.globalGet(S), "");
   }
 
-  private netFenceTmpField: number | null = null;
+  netFenceTmpField: number | null = null;
 
-  private netFenceTmp(): number {
+  netFenceTmp(): number {
     this.netFenceTmpField ??= this.mb.addGlobal(this.strRef, true, (w) => {
       w.u8(0xd0);
       w.sleb(this.strType);
@@ -15352,12 +12691,12 @@ class Assembler {
     return this.netFenceTmpField;
   }
 
-  private readonly netDynChunkFields = new Map<boolean, number>();
+  readonly netDynChunkFields = new Map<boolean, number>();
 
   /** `%w.net.dynChunk(sock, chunk, cb)` — write / end of a checked-dynamic
    * chunk: a string or a Buffer, else Node's ERR_INVALID_ARG_TYPE (and
    * ERR_STREAM_NULL_VALUES for null). write answers its boolean. */
-  private netDynChunkFn(write: boolean): number {
+  netDynChunkFn(write: boolean): number {
     const hit = this.netDynChunkFields.get(write);
     if (hit !== undefined) return hit;
     const dynRefT = this.dyn.dynRef();
@@ -15447,11 +12786,11 @@ class Assembler {
     return idx;
   }
 
-  private dynBytesPayloadField: number | null = null;
+  dynBytesPayloadField: number | null = null;
 
   /** `(dyn BYTES) -> bytes` — the Buffer a dyn BYTES box carries (its
    * payload, unboxed by the dynCheck walker). */
-  private dynBytesPayloadFn(): number {
+  dynBytesPayloadFn(): number {
     if (this.dynBytesPayloadField !== null) return this.dynBytesPayloadField;
     const check = this.dynCheckHelper(BYTES_U8, undefined);
     if (check === null) throw new Error("emitter bug: the bytes dynCheck walker refused");
@@ -15468,9 +12807,9 @@ class Assembler {
   /** A dyn listener's environment: a subtype of the list's fixed closure
    * holding the dyn function and the receiver it is called with (`this`
    * is the emitter, as Node calls a listener). */
-  private readonly netDynEnvFields = new Map<number, number>();
+  readonly netDynEnvFields = new Map<number, number>();
 
-  private netDynEnvT(closT: number, fnT: number): number {
+  netDynEnvT(closT: number, fnT: number): number {
     const hit = this.netDynEnvFields.get(closT);
     if (hit !== undefined) return hit;
     const env = this.mb.subStructType(
@@ -15486,15 +12825,15 @@ class Assembler {
     return env;
   }
 
-  private dynFieldT(): FieldType {
+  dynFieldT(): FieldType {
     return { storage: this.dyn.dynRef(), mutable: false };
   }
 
   /** The adapter function calling a dyn listener: `args` pushes the dyn
    * argument values from the fixed closure's own parameters (local 1). */
-  private readonly netDynAdapterFns = new Map<string, number>();
+  readonly netDynAdapterFns = new Map<string, number>();
 
-  private netDynAdapter(name: string, pair: { clos: number; fn: number }, args: ((c: Code) => void)[]): number {
+  netDynAdapter(name: string, pair: { clos: number; fn: number }, args: ((c: Code) => void)[]): number {
     const hit = this.netDynAdapterFns.get(name);
     if (hit !== undefined) return hit;
     const fn = this.mb.declareFunc(pair.fn, `%w.net.dynAdapter.${name}`);
@@ -15525,7 +12864,7 @@ class Assembler {
 
   /** Push a closure of `pair`'s type wrapping the dyn function in `fnLocal`
    * called with `recvLocal` as this. */
-  private emitNetDynListener(c: Code, kind: "void" | "close" | "data" | "err" | "cb" | "sock", fnLocal: number, recvLocal: number): void {
+  emitNetDynListener(c: Code, kind: "void" | "close" | "data" | "err" | "cb" | "sock", fnLocal: number, recvLocal: number): void {
     const errRef: ValType = { kind: "ref", nullable: true, typeIndex: this.exc().errT };
     const pair =
       kind === "void" || kind === "close" ? this.closPairFor([], [])
@@ -15567,12 +12906,12 @@ class Assembler {
     c.structNew(env);
   }
 
-  private netBoxBufferField: number | null = null;
+  netBoxBufferField: number | null = null;
 
   /** `(bytes) -> dyn` — a socket's chunk crossing into dyn: a Buffer (the
    * isBuffer flag set; S037's generic crossing cannot know it, this one
    * does). Aliases, never copies (S014). */
-  private netBoxBufferFn(): number {
+  netBoxBufferFn(): number {
     if (this.netBoxBufferField !== null) return this.netBoxBufferField;
     const idx = this.mb.declareFunc(this.mb.funcType([this.bytesB.bytesRef()], [this.dyn.dynRef()]), "%w.net.boxBuffer");
     this.netBoxBufferField = idx;
@@ -15601,7 +12940,7 @@ class Assembler {
   /** The DynDeps handle entry with the process-stream arms in front of
    * the module's own family (or alone), in a module that holds a process
    * stream as a value; otherwise the family's entry unchanged. */
-  private composeProcStreamHandle(family: { handle?: DynHandleDeps; bytesMethods?: { bufType: () => number } }): { handle?: DynHandleDeps; bytesMethods?: { bufType: () => number } } {
+  composeProcStreamHandle(family: { handle?: DynHandleDeps; bytesMethods?: { bufType: () => number } }): { handle?: DynHandleDeps; bytesMethods?: { bufType: () => number } } {
     if (!this.procStreamModule) return family;
     const fam = family.handle;
     const famKeySet = fam?.keySet;
@@ -15619,7 +12958,7 @@ class Assembler {
   }
 
   /** Pushes i32: is local `d`'s HANDLE one of the process streams? */
-  private psIsStream(c: Code, d: number): void {
+  psIsStream(c: Code, d: number): void {
     c.localGet(d);
     c.structGet(this.dyn.dynT(), DYN_NUM);
     c.f64Const(PS_TAG_STDOUT);
@@ -15632,7 +12971,7 @@ class Assembler {
   }
 
   /** Pushes i32: the fd of local `d`'s process-stream HANDLE. */
-  private psFd(c: Code, d: number): void {
+  psFd(c: Code, d: number): void {
     c.localGet(d);
     c.structGet(this.dyn.dynT(), DYN_NUM);
     c.f64Const(PS_TAG_STDOUT - 1);
@@ -15640,17 +12979,17 @@ class Assembler {
     c.i32TruncF64S();
   }
 
-  private psFence(c: Code, what: (c: Code) => void): void {
+  psFence(c: Code, what: (c: Code) => void): void {
     this.emitFenceFatal(c, (c2) => {
       what(c2);
     }, null);
   }
 
-  private psKeyGetField: number | null = null;
+  psKeyGetField: number | null = null;
 
   /** `(d, key) -> dyn` over the module's HANDLEs: the process streams'
    * members, else the family's keyGet (`delegate`), else a fence. */
-  private psKeyGetFn(delegate: (() => number) | null): number {
+  psKeyGetFn(delegate: (() => number) | null): number {
     if (this.psKeyGetField !== null) return this.psKeyGetField;
     const dynRefT = this.dyn.dynRef();
     const idx = this.mb.declareFunc(this.mb.funcType([dynRefT, this.strRef], [dynRefT]), "%w.ps.handleKeyGet");
@@ -15728,13 +13067,13 @@ class Assembler {
     return idx;
   }
 
-  private psInField: number | null = null;
+  psInField: number | null = null;
 
   /** `(d, key) -> i32` — `key in d` over a process-stream HANDLE: isTTY
    * and columns are own properties exactly on a terminal (Node's piped
    * streams have neither), fd and write always answer; any other key
    * stops by name. The caller has established the stream tag. */
-  private psInFn(): number {
+  psInFn(): number {
     if (this.psInField !== null) return this.psInField;
     const idx = this.mb.declareFunc(this.mb.funcType([this.dyn.dynRef(), this.strRef], [I32]), "%w.ps.handleIn");
     this.psInField = idx;
@@ -15776,14 +13115,14 @@ class Assembler {
     return idx;
   }
 
-  private readonly psInvokeFns = new Map<string, number>();
+  readonly psInvokeFns = new Map<string, number>();
 
   /** `(d, args, what) -> dyn` for `d.<method>(...args)` over the module's
    * HANDLEs: on a process stream, write(one string) writes it to the fd
    * and answers Node's `true` (this runtime never applies backpressure);
    * any other method or argument shape stops by name. Other tags go to
    * the family's invoke (`delegate`), or its fence. */
-  private psInvokeFn(method: string, delegate: ((m: string) => number | null) | null): number {
+  psInvokeFn(method: string, delegate: ((m: string) => number | null) | null): number {
     const hit = this.psInvokeFns.get(method);
     if (hit !== undefined) return hit;
     const dynRefT = this.dyn.dynRef();
@@ -15843,10 +13182,10 @@ class Assembler {
     return idx;
   }
 
-  private netHandleKeyGetField: number | null = null;
+  netHandleKeyGetField: number | null = null;
 
   /** `(d, key) -> dyn` — a handle's property read. */
-  private netHandleKeyGetFn(): number {
+  netHandleKeyGetFn(): number {
     if (this.netHandleKeyGetField !== null) return this.netHandleKeyGetField;
     const dynRefT = this.dyn.dynRef();
     const idx = this.mb.declareFunc(this.mb.funcType([dynRefT, this.strRef], [dynRefT]), "%w.net.handleKeyGet");
@@ -15927,11 +13266,11 @@ class Assembler {
     return idx;
   }
 
-  private readonly netHandleInvokeFns = new Map<string, number | null>();
+  readonly netHandleInvokeFns = new Map<string, number | null>();
 
   /** The dispatch function for `d.<method>(...args)` on a handle, or null
    * when the surface does not model `method` at all. */
-  private netHandleInvokeFn(method: string): number | null {
+  netHandleInvokeFn(method: string): number | null {
     if (this.netHandleInvokeFns.has(method)) return this.netHandleInvokeFns.get(method)!;
     const sockMethods = ["on", "once", "addListener", "write", "end", "setNoDelay", "destroy", "destroySoon", "pause", "resume"];
     const srvMethods = ["on", "once", "addListener", "close"];
@@ -16298,15 +13637,15 @@ class Assembler {
   /* ── INC-29 U2 — node:http (http.ts over net.ts) ───────────────────── */
 
   /** Bodies built after the walk (registerLate). */
-  private readonly lateBuilds: (() => void)[] = [];
+  readonly lateBuilds: (() => void)[] = [];
   /** Set once `run` has drained `lateBuilds`: a body registered after that
    * builds at once. */
-  private lateBuildsDone = false;
+  lateBuildsDone = false;
 
-  private httpField: HttpBuilder | null = null;
+  httpField: HttpBuilder | null = null;
 
   /** The http builder (http.ts). */
-  private get http(): HttpBuilder {
+  get http(): HttpBuilder {
     const errRef = (): ValType => ({ kind: "ref", nullable: true, typeIndex: this.exc().errT });
     this.httpField ??= new HttpBuilder(this.mb, {
       fence: (c, pushMessage, code) => this.emitFenceFatal(c, pushMessage, code ?? null),
@@ -16372,7 +13711,7 @@ class Assembler {
   }
 
   /** The string vector type (arrays of strings). */
-  private strVecInfo(): VecInfo {
+  strVecInfo(): VecInfo {
     return this.vecInfoFor(arrayOf(STRING) as IrType & { kind: "array" }, undefined)!;
   }
 
@@ -16381,9 +13720,9 @@ class Assembler {
    * function of the fixed type whose environment holds the user's
    * closure, which it calls with the arguments its own parameters take
    * (a prefix of the list's, or the value boxed for a `dyn` parameter). */
-  private readonly httpAdapterFns = new Map<string, { fn: number; env: number }>();
+  readonly httpAdapterFns = new Map<string, { fn: number; env: number }>();
 
-  private httpAdapterFor(
+  httpAdapterFor(
     kind: "reqres" | "inc" | "data" | "void",
     cbType: IrType & { kind: "func" },
     loc: SrcLoc | undefined,
@@ -16453,7 +13792,7 @@ class Assembler {
 
   /** Push the listener closure for `cbExpr` on an http list, or false
    * (refused). */
-  private emitHttpListener(cbExpr: WExpr, kind: "reqres" | "inc" | "data" | "void" | "err", fnName: string, loc: SrcLoc | undefined): boolean {
+  emitHttpListener(cbExpr: WExpr, kind: "reqres" | "inc" | "data" | "void" | "err", fnName: string, loc: SrcLoc | undefined): boolean {
     const code = this.fn.code;
     const cbType = cbExpr.type;
     if (cbType.kind !== "func") {
@@ -16498,7 +13837,7 @@ class Assembler {
 
   /** Push a `string | undefined` union of e.type from a nullable string
    * the caller pushes. */
-  private emitStrOrUndefined(t: IrType, push: () => void, fnName: string, loc: SrcLoc | undefined): boolean {
+  emitStrOrUndefined(t: IrType, push: () => void, fnName: string, loc: SrcLoc | undefined): boolean {
     const code = this.fn.code;
     if (t.kind !== "union") {
       this.refuse(`libCall:${fnName}:shape`, loc);
@@ -16530,7 +13869,7 @@ class Assembler {
 
   /** Push a `number | undefined` union of e.type from an f64 the caller
    * pushes (`isUndef` pushes the i32 that selects the undefined arm). */
-  private emitNumOrUndefined(t: IrType, pushNum: () => void, isUndef: () => void, fnName: string, loc: SrcLoc | undefined): boolean {
+  emitNumOrUndefined(t: IrType, pushNum: () => void, isUndef: () => void, fnName: string, loc: SrcLoc | undefined): boolean {
     const code = this.fn.code;
     if (t.kind !== "union") {
       this.refuse(`libCall:${fnName}:shape`, loc);
@@ -16562,7 +13901,7 @@ class Assembler {
 
   /** Push an https request's $tlso from its rejectUnauthorized (bool) and
    * ca (a PEM string or Buffer; "" = none) arguments. */
-  private emitTlsoNew(reject: WExpr, ca: WExpr, fnName: string, loc: SrcLoc | undefined): boolean {
+  emitTlsoNew(reject: WExpr, ca: WExpr, fnName: string, loc: SrcLoc | undefined): boolean {
     const code = this.fn.code;
     this.walkExpr(reject);
     if (ca.kind === "strLit" && ca.value === "") {
@@ -16597,7 +13936,7 @@ class Assembler {
     return true;
   }
 
-  private emitTlsLibCall(e: Extract<WExpr, { kind: "libCall" }>): boolean {
+  emitTlsLibCall(e: Extract<WExpr, { kind: "libCall" }>): boolean {
     if (!isTlsKey(e.fn)) return false;
     // https's request rows ride the http client (emitHttpLibCall).
     if (e.fn === "https.request" || e.fn === "https.requestCb" || e.fn === "https.requestUrl" || e.fn === "https.requestUrlCb") return false;
@@ -16820,9 +14159,9 @@ class Assembler {
   /** The 'message' listener ADAPTER: the fixed (bytes, address, family,
    * port, size) closure calling the user's (msg[, rinfo]) with the rinfo
    * record built. Interned per callback type. */
-  private readonly dgramMsgAdapters = new Map<string, { fn: number; env: number }>();
+  readonly dgramMsgAdapters = new Map<string, { fn: number; env: number }>();
 
-  private dgramMsgAdapterFor(cbType: IrType & { kind: "func" }, loc: SrcLoc | undefined): { fn: number; env: number } | null {
+  dgramMsgAdapterFor(cbType: IrType & { kind: "func" }, loc: SrcLoc | undefined): { fn: number; env: number } | null {
     const user = this.closSigFor(cbType, loc);
     if (user === null) return null;
     const p0 = cbType.params[0];
@@ -16893,7 +14232,7 @@ class Assembler {
     return made;
   }
 
-  private emitDgramLibCall(e: Extract<WExpr, { kind: "libCall" }>): boolean {
+  emitDgramLibCall(e: Extract<WExpr, { kind: "libCall" }>): boolean {
     if (!e.fn.startsWith("dgram.")) return false;
     const code = this.fn.code;
     const unreach = (): true => {
@@ -17031,7 +14370,7 @@ class Assembler {
     }
   }
 
-  private emitHttpLibCall(e: Extract<WExpr, { kind: "libCall" }>): boolean {
+  emitHttpLibCall(e: Extract<WExpr, { kind: "libCall" }>): boolean {
     // INC-29 U4: https's request rows are the http client's with TLS
     // options and the https global agent.
     const httpsRow = this.tlsModule && (e.fn === "https.request" || e.fn === "https.requestCb" || e.fn === "https.requestUrl" || e.fn === "https.requestUrlCb");
@@ -17699,7 +15038,7 @@ class Assembler {
    * or event a named Error (SEMANTICS.md S088 (f), S087 (f)'s stance). */
 
   /** Declare and build one helper function with the asm layer. */
-  private httpFn(name: string, params: ValType[], results: ValType[], build: (f: Fn, $: A) => void): number {
+  httpFn(name: string, params: ValType[], results: ValType[], build: (f: Fn, $: A) => void): number {
     const hit = this.httpFns.get(name);
     if (hit !== undefined) return hit;
     const idx = this.mb.declareFunc(this.mb.funcType(params, results), `%w.http.dyn.${name}`);
@@ -17710,46 +15049,46 @@ class Assembler {
     return idx;
   }
 
-  private readonly httpFns = new Map<string, number>();
+  readonly httpFns = new Map<string, number>();
 
   /** A named fence ("<what> is not supported yet"): ends the program
    * (GH #86); the `ret` after it is dead code. */
-  private httpFence($: A, what: X, ret?: X): void {
+  httpFence($: A, what: X, ret?: X): void {
     this.emitFenceFatal($.c, () => what(), null);
     $.ret(ret);
   }
 
   /** The dyn value's kind tag. */
-  private dk($: A, d: X): X {
+  dk($: A, d: X): X {
     return $.get(this.dyn.dynT(), DYN_KIND, d);
   }
 
-  private dynTag($: A, d: X): X {
+  dynTag($: A, d: X): X {
     return $.get(this.dyn.dynT(), DYN_NUM, d);
   }
 
-  private dynStr($: A, d: X): X {
+  dynStr($: A, d: X): X {
     return $.flatCast(this.strType, $.get(this.dyn.dynT(), DYN_REF, d));
   }
 
-  private boxStrX($: A, s: X): X {
+  boxStrX($: A, s: X): X {
     return () => this.dyn.boxStr($.c, () => s());
   }
 
-  private boxNumX($: A, n: X): X {
+  boxNumX($: A, n: X): X {
     return () => this.dyn.boxNum($.c, () => n());
   }
 
-  private boxBoolX($: A, b: X): X {
+  boxBoolX($: A, b: X): X {
     return () => this.dyn.boxBool($.c, () => b());
   }
 
-  private boxHandleX($: A, tag: number, ref: X): X {
+  boxHandleX($: A, tag: number, ref: X): X {
     return $.new_(this.dyn.dynT(), $.i(DK.HANDLE), $.d(tag), ref);
   }
 
   /** `(hv) -> dyn` — a header value as it was set. */
-  private httpHvToDynFn(): number {
+  httpHvToDynFn(): number {
     const dynRefT = this.dyn.dynRef();
     return this.httpFn("hvToDyn", [{ kind: "ref", nullable: true, typeIndex: this.http.hvT }], [dynRefT], (f, $) => {
       const HT = this.http.hvT;
@@ -17769,7 +15108,7 @@ class Assembler {
   /** `(dyn, name) -> hv` — a header value from a dynamic value: a string,
    * a number, an array of them; undefined -> null (the validator's
    * undefined); anything else fenced (the error pending, null). */
-  private httpDynToHvFn(): number {
+  httpDynToHvFn(): number {
     const HT = this.http.hvT;
     return this.httpFn("dynToHv", [this.dyn.dynRef()], [{ kind: "ref", nullable: true, typeIndex: HT }], (f, $) => {
       const D = 0;
@@ -17796,14 +15135,14 @@ class Assembler {
     });
   }
 
-  private httpLit($: A, s: string): X {
+  httpLit($: A, s: string): X {
     return () => this.pushStrLitInto($.c, s);
   }
 
   /** A string argument for a header name: String(value) for the token
    * check's message, the string itself when it is one. Answers null with
    * Node's ERR_INVALID_HTTP_TOKEN pending for a non-string. */
-  private httpNameArgFn(): number {
+  httpNameArgFn(): number {
     return this.httpFn("nameArg", [this.dyn.dynRef()], [this.strRef], (f, $) => {
       $.if($.eq(this.dk($, $.l(0)), $.i(DK.STR)), () => $.ret(this.dynStr($, $.l(0))));
       this.emitSetCellError($.c, "%TypeError", "TypeError", (c2) => {
@@ -17820,7 +15159,7 @@ class Assembler {
 
   /** validateString(name, 'name') for getHeader / hasHeader /
    * removeHeader: ERR_INVALID_ARG_TYPE for a non-string. */
-  private httpNameStrictFn(): number {
+  httpNameStrictFn(): number {
     return this.httpFn("nameStrict", [this.dyn.dynRef()], [this.strRef], (f, $) => {
       $.if($.eq(this.dk($, $.l(0)), $.i(DK.STR)), () => $.ret(this.dynStr($, $.l(0))));
       this.emitSetCellError($.c, "%TypeError", "TypeError", (c2) => {
@@ -17837,10 +15176,10 @@ class Assembler {
    * hentArr` with the kind in the global `httpHdrKind` (0 none, 1 an
    * object, 2 a flat array, 3 an odd flat array) and the count in
    * `httpHdrN`. */
-  private httpHdrKindG: number | null = null;
-  private httpHdrNG: number | null = null;
+  httpHdrKindG: number | null = null;
+  httpHdrNG: number | null = null;
 
-  private httpHdrGlobals(): { kind: number; n: number } {
+  httpHdrGlobals(): { kind: number; n: number } {
     this.httpHdrKindG ??= this.mb.addGlobal(I32, true, (w) => {
       w.u8(0x41);
       w.sleb(0);
@@ -17852,7 +15191,7 @@ class Assembler {
     return { kind: this.httpHdrKindG, n: this.httpHdrNG };
   }
 
-  private httpDynHeadersFn(): number {
+  httpDynHeadersFn(): number {
     const hentArrRef: ValType = { kind: "ref", nullable: true, typeIndex: this.http.hentArrT };
     return this.httpFn("dynHeaders", [this.dyn.dynRef()], [hentArrRef], (f, $) => {
       const D = 0;
@@ -17943,7 +15282,7 @@ class Assembler {
 
   /** res.writeHead(status, [reason], [headers]) over dynamic arguments
    * (the static writeHead(status, dyn) too: a string is the reason). */
-  private httpDynWriteHeadFn(): number {
+  httpDynWriteHeadFn(): number {
     const dynRefT = this.dyn.dynRef();
     return this.httpFn("dynWriteHead", [this.http.resRef(), dynRefT, dynRefT, dynRefT], [], (f, $) => {
       const [R, SC, A1, A2] = [0, 1, 2, 3];
@@ -17992,7 +15331,7 @@ class Assembler {
 
   /** `(string array, count) -> string`: util.inspect of the first `count`
    * strings as an array (boxed into a dyn ARR for the inspector). */
-  private httpInspectStrArrFn(): number {
+  httpInspectStrArrFn(): number {
     return this.httpFn("inspectStrArr", [{ kind: "ref", nullable: true, typeIndex: this.http.strArrT }, I32], [this.strRef], (f, $) => {
       const V = f.local(this.dyn.arrRef());
       const I = f.local(I32);
@@ -18003,7 +15342,7 @@ class Assembler {
   }
 
   /** The static resWriteHeadDyn(res, status, dyn). */
-  private httpWriteHeadDynFn(): number {
+  httpWriteHeadDynFn(): number {
     const dynRefT = this.dyn.dynRef();
     return this.httpFn("writeHeadDyn", [this.http.resRef(), F64, dynRefT], [], (f, $) => {
       // writeHead(status, reason, headers): the resWriteHeadReason prefix
@@ -18022,10 +15361,10 @@ class Assembler {
    * globals; `forEnd` reads Node's `if (chunk)` (no chunk: both null);
    * else write_'s ERR_STREAM_NULL_VALUES / ERR_INVALID_ARG_TYPE. Answers
    * 0 with the error pending. */
-  private httpChunkStrG: number | null = null;
-  private httpChunkBytesG: number | null = null;
+  httpChunkStrG: number | null = null;
+  httpChunkBytesG: number | null = null;
 
-  private httpChunkGlobals(): { s: number; b: number } {
+  httpChunkGlobals(): { s: number; b: number } {
     const strT = this.strType;
     const bt = this.bytesB.bytesType();
     this.httpChunkStrG ??= this.mb.addGlobal(this.strRef, true, (w) => {
@@ -18039,7 +15378,7 @@ class Assembler {
     return { s: this.httpChunkStrG, b: this.httpChunkBytesG };
   }
 
-  private httpDynChunkArgFn(forEnd: boolean): number {
+  httpDynChunkArgFn(forEnd: boolean): number {
     return this.httpFn(`chunkArg:${forEnd ? "end" : "write"}`, [this.dyn.dynRef()], [I32], (f, $) => {
       const D = 0;
       const g = this.httpChunkGlobals();
@@ -18073,7 +15412,7 @@ class Assembler {
 
   /** The static resWriteDyn / resEndDyn / clientWriteDyn / clientEndDyn:
    * `(out, dyn) -> i32` (write's boolean; end answers 0). */
-  private httpDynChunkFn(write: boolean): number {
+  httpDynChunkFn(write: boolean): number {
     return this.httpFn(`dynChunk:${write ? "write" : "end"}`, [this.http.outRef(), this.dyn.dynRef()], write ? [I32] : [], (f, $) => {
       const g = this.httpChunkGlobals();
       $.if($.not($.call(this.httpDynChunkArgFn(!write), $.l(1))), () => $.ret(write ? $.i(0) : undefined));
@@ -18094,7 +15433,7 @@ class Assembler {
   /** The request's agent option from a dynamic value -> the Agent (null:
    * the global agent); false is agentIsFalse's; anything else Node's
    * ERR_INVALID_ARG_TYPE. */
-  private httpAgentArgFn(): number {
+  httpAgentArgFn(): number {
     return this.httpFn("agentArg", [this.dyn.dynRef()], [this.http.agentRef()], (f, $) => {
       const D = 0;
       const k = this.dk($, $.l(D));
@@ -18112,7 +15451,7 @@ class Assembler {
   }
 
   /** A request's timeout option is given: `options.timeout !== undefined`. */
-  private httpTimeoutGivenFn(): number {
+  httpTimeoutGivenFn(): number {
     return this.httpFn("timeoutGiven", [this.dyn.dynRef()], [I32], (f, $) => {
       $.do($.ne(this.dk($, $.l(0)), $.i(DK.UNDEF)));
     });
@@ -18120,7 +15459,7 @@ class Assembler {
 
   /** getTimerDuration's validateNumber(options.timeout, 'timeout') text
    * for a given non-number value, else null. */
-  private httpTimeoutErrFn(): number {
+  httpTimeoutErrFn(): number {
     return this.httpFn("timeoutErr", [this.dyn.dynRef()], [this.strRef], (f, $) => {
       const D = 0;
       const k = this.dk($, $.l(D));
@@ -18134,7 +15473,7 @@ class Assembler {
     });
   }
 
-  private httpAgentIsFalseFn(): number {
+  httpAgentIsFalseFn(): number {
     return this.httpFn("agentIsFalse", [this.dyn.dynRef()], [I32], (f, $) => {
       $.do($.both($.eq(this.dk($, $.l(0)), $.i(DK.BOOL)), $.deq($.get(this.dyn.dynT(), DYN_NUM, $.l(0)), $.d(0))));
     });
@@ -18142,7 +15481,7 @@ class Assembler {
 
   /** A snapshot of an agent table as a null-prototype object of arrays of
    * handles (`tag` 1 sockets, 5 requests). */
-  private httpAgentTableFn(field: number, tag: number): number {
+  httpAgentTableFn(field: number, tag: number): number {
     return this.httpFn(`agentTable:${field}`, [this.http.agentRef()], [this.dyn.dynRef()], (f, $) => {
       const AG = 0;
       const O = f.local({ kind: "ref", nullable: true, typeIndex: this.dyn.objT() });
@@ -18166,7 +15505,7 @@ class Assembler {
   }
 
   /** The headers object of an IncomingMessage (cached, like kHeaders). */
-  private httpIncHeadersFn(): number {
+  httpIncHeadersFn(): number {
     return this.httpFn("incHeaders", [this.http.incRef()], [this.dyn.dynRef()], (f, $) => {
       const INC = 0;
       const P = f.local({ kind: "ref", nullable: true, typeIndex: this.http.strArrT });
@@ -18205,12 +15544,12 @@ class Assembler {
     });
   }
 
-  private streqX($: A, a: X, b: X): X {
+  streqX($: A, a: X, b: X): X {
     return $.call(this.strEqHelper(), a, b);
   }
 
   /** getHeaders(): a null-prototype object of the values as set. */
-  private httpGetHeadersFn(): number {
+  httpGetHeadersFn(): number {
     return this.httpFn("getHeaders", [this.http.outRef()], [this.dyn.dynRef()], (f, $) => {
       const O = f.local({ kind: "ref", nullable: true, typeIndex: this.dyn.objT() });
       const I = f.local(I32);
@@ -18229,7 +15568,7 @@ class Assembler {
   }
 
   /** getName(options) over a dynamic value (lib/_http_agent.js). */
-  private httpAgentGetNameFn(): number {
+  httpAgentGetNameFn(): number {
     return this.httpFn("agentGetName", [this.dyn.dynRef()], [this.strRef], (f, $) => {
       const D = 0;
       const O = f.local({ kind: "ref", nullable: true, typeIndex: this.dyn.objT() });
@@ -18269,7 +15608,7 @@ class Assembler {
   }
 
   /** `(d, key) -> dyn` — an http handle's property read (tags 3..6). */
-  private httpHandleKeyGetFn(): number {
+  httpHandleKeyGetFn(): number {
     const dynRefT = this.dyn.dynRef();
     return this.httpFn("keyGet", [dynRefT, this.strRef], [dynRefT], (f, $) => {
       const [D, KEY] = [0, 1];
@@ -18380,7 +15719,7 @@ class Assembler {
   }
 
   /** `(d, key, value)` — an http handle's property write. */
-  private httpHandleKeySetFn(): number {
+  httpHandleKeySetFn(): number {
     const dynRefT = this.dyn.dynRef();
     return this.httpFn("keySet", [dynRefT, this.strRef, dynRefT], [], (f, $) => {
       const [D, KEY, V] = [0, 1, 2];
@@ -18432,7 +15771,7 @@ class Assembler {
 
   /** The dyn closure for a listener on an http list: `kind` is the list's
    * argument (void / data / err / inc / reqres). */
-  private emitHttpDynListener(c: Code, kind: "void" | "data" | "err" | "inc" | "reqres", fnLocal: number, recvLocal: number): void {
+  emitHttpDynListener(c: Code, kind: "void" | "data" | "err" | "inc" | "reqres", fnLocal: number, recvLocal: number): void {
     if (kind === "void" || kind === "data" || kind === "err") {
       this.emitNetDynListener(c, kind, fnLocal, recvLocal);
       return;
@@ -18471,9 +15810,9 @@ class Assembler {
 
   /** The dispatch for `d.<method>(...args)` on an http handle, or null
    * when no http handle has `method`. */
-  private readonly httpHandleInvokeFns = new Map<string, number | null>();
+  readonly httpHandleInvokeFns = new Map<string, number | null>();
 
-  private httpHandleInvokeFn(method: string): number | null {
+  httpHandleInvokeFn(method: string): number | null {
     if (this.httpHandleInvokeFns.has(method)) return this.httpHandleInvokeFns.get(method)!;
     const known = [
       "on", "once", "addListener", "prependListener", "pause", "resume", "pipe", "destroy",
@@ -18747,7 +16086,7 @@ class Assembler {
 
   /** The handle surface the dyn builder reaches in an http module: tags 3..6
    * route to http's, 1 and 2 to node:net's. */
-  private httpTopKeyGetFn(): number {
+  httpTopKeyGetFn(): number {
     const dynRefT = this.dyn.dynRef();
     return this.httpFn("topKeyGet", [dynRefT, this.strRef], [dynRefT], (f, $) => {
       $.if($.dge(this.dynTag($, $.l(0)), $.d(3)), () => $.ret($.call(this.httpHandleKeyGetFn(), $.l(0), $.l(1))));
@@ -18755,7 +16094,7 @@ class Assembler {
     });
   }
 
-  private httpTopKeySetFn(): number {
+  httpTopKeySetFn(): number {
     const dynRefT = this.dyn.dynRef();
     return this.httpFn("topKeySet", [dynRefT, this.strRef, dynRefT], [], (f, $) => {
       $.if($.dge(this.dynTag($, $.l(0)), $.d(3)), () => {
@@ -18766,7 +16105,7 @@ class Assembler {
     });
   }
 
-  private httpTopInvokeFn(method: string): number {
+  httpTopInvokeFn(method: string): number {
     const dynRefT = this.dyn.dynRef();
     const arrRefT = this.dyn.arrRef();
     return this.httpFn(`topInvoke:${method}`, [dynRefT, arrRefT, this.strRef], [dynRefT], (f, $) => {
@@ -18787,13 +16126,13 @@ class Assembler {
     });
   }
 
-  private cpaField: ChildAsyncBuilder | null = null;
+  cpaField: ChildAsyncBuilder | null = null;
 
-  private hevField: HostEvBuilder | null = null;
+  hevField: HostEvBuilder | null = null;
 
   /** Units G1-G3's builder (hostev.ts): process signal listeners and the
    * host-event sources' shared dispatcher. */
-  private get hev(): HostEvBuilder {
+  get hev(): HostEvBuilder {
     this.hevField ??= new HostEvBuilder(this.mb, {
       evPollFunc: () => this.evPollFuncOrThrow(),
       sigCallFunc: () => {
@@ -18858,7 +16197,7 @@ class Assembler {
 
   /** INC-28 U2's builder (childasync.ts) — spawn's asynchronous surface:
    * the ChildProcess value, the SPAWN request, the poll phase. */
-  private get cpa(): ChildAsyncBuilder {
+  get cpa(): ChildAsyncBuilder {
     const strVec = (): VecInfo => this.vecInfoFor(arrayOf(STRING) as IrType & { kind: "array" }, undefined)!;
     this.cpaField ??= new ChildAsyncBuilder(this.mb, {
       strRef: () => this.strRef,
@@ -18925,9 +16264,9 @@ class Assembler {
    * `string | null` signal name built in the call site's own unions
    * (0, 1 or 2 parameters — validate.ts's shapes). Interned per callback
    * type. Null when a parameter's representation refused by name. */
-  private readonly exitAdapterFns = new Map<string, { fn: number; env: number }>();
+  readonly exitAdapterFns = new Map<string, { fn: number; env: number }>();
 
-  private exitAdapterFor(cbType: IrType & { kind: "func" }, loc: SrcLoc | undefined): { fn: number; env: number } | null {
+  exitAdapterFor(cbType: IrType & { kind: "func" }, loc: SrcLoc | undefined): { fn: number; env: number } | null {
     const user = this.closSigFor(cbType, loc);
     if (user === null) return null;
     const key = `${user.clos}:${cbType.params.map((p) => (p.kind === "union" ? p.unionId : p.kind)).join(",")}`;
@@ -18994,9 +16333,9 @@ class Assembler {
    * `cbType` (no parameter, or the %Error one — validate.ts's shapes): a
    * function of the fixed error-listener closure type whose environment
    * holds the user's closure. Interned per callback type. */
-  private readonly errorAdapterFns = new Map<string, { fn: number; env: number }>();
+  readonly errorAdapterFns = new Map<string, { fn: number; env: number }>();
 
-  private errorAdapterFor(cbType: IrType & { kind: "func" }, loc: SrcLoc | undefined): { fn: number; env: number } | null {
+  errorAdapterFor(cbType: IrType & { kind: "func" }, loc: SrcLoc | undefined): { fn: number; env: number } | null {
     const user = this.closSigFor(cbType, loc);
     if (user === null) return null;
     const key = `${user.clos}:${cbType.params.length}`;
@@ -19046,9 +16385,9 @@ class Assembler {
    * Buffer-armed union (the chunk is wrapped at its bytes arm — the
    * stream never emits a string here: setEncoding has no lowering).
    * Interned per callback type. */
-  private readonly streamAdapterFns = new Map<string, { fn: number; env: number }>();
+  readonly streamAdapterFns = new Map<string, { fn: number; env: number }>();
 
-  private streamAdapterFor(cbType: IrType & { kind: "func" }, data: boolean, loc: SrcLoc | undefined): { fn: number; env: number } | null {
+  streamAdapterFor(cbType: IrType & { kind: "func" }, data: boolean, loc: SrcLoc | undefined): { fn: number; env: number } | null {
     const user = this.closSigFor(cbType, loc);
     if (user === null) return null;
     const p = cbType.params[0];
@@ -19113,7 +16452,7 @@ class Assembler {
   /** The ARR payload's vector info — the SAME interning a static
    * `dyn[]` would get (`vecKeyFor` answers "dyn" for a dyn element), so
    * the two can never become distinct types by accident. */
-  private dynVecInfo(): VecInfo {
+  dynVecInfo(): VecInfo {
     const elem = this.dyn.dynRef();
     return this.vecs.info("dyn", elem, elem, "ref");
   }
@@ -19137,12 +16476,12 @@ class Assembler {
    * discipline the generated C follows (`if (scr_exc_pending()) return
    * NULL;`) minus the release calls the GC makes unnecessary. */
 
-  private readonly dynFromFns = new Map<string, number>();
-  private readonly dynCheckFns = new Map<string, number>();
-  private readonly dynMatchFns = new Map<string, number>();
+  readonly dynFromFns = new Map<string, number>();
+  readonly dynCheckFns = new Map<string, number>();
+  readonly dynMatchFns = new Map<string, number>();
 
   /** The zero of a representation — a walker's dummy return. */
-  private pushZeroInto(c: Code, t: ValType | null): void {
+  pushZeroInto(c: Code, t: ValType | null): void {
     if (t === null) return;
     switch (t.kind) {
       case "f64":
@@ -19161,7 +16500,7 @@ class Assembler {
   }
 
   /** After a nested call that may throw: bail with the dummy. */
-  private emitWalkerPending(c: Code, result: ValType | null): void {
+  emitWalkerPending(c: Code, result: ValType | null): void {
     c.globalGet(this.exc().kindG);
     c.ifVoid();
     this.pushZeroInto(c, result);
@@ -19175,7 +16514,7 @@ class Assembler {
    * because that IS the JSON they require. The trailing fallback covers
    * kinds C throws on: they are all unmappable, so the only messages that
    * could carry one belong to programs that refuse anyway. */
-  private dynDescOf(t: IrType): string {
+  dynDescOf(t: IrType): string {
     switch (t.kind) {
       case "f64":
         return "number";
@@ -19227,7 +16566,7 @@ class Assembler {
    * `shape.fields` there for exactly this reason; iterating declared
    * order instead made a record with two bad fields report a different
    * one here than natively. */
-  private dynFieldOrder(shape: IrRecordShape): typeof shape.fields {
+  dynFieldOrder(shape: IrRecordShape): typeof shape.fields {
     const byName = new Map(shape.fields.map((f) => [f.name, f]));
     const order = shape.declaredOrder ?? shape.fields.map((f) => f.name);
     const inOrder = new Set(order);
@@ -19238,7 +16577,7 @@ class Assembler {
   }
 
   /** Tuple fields positionally ("0".."n-1"). */
-  private tupleFieldOrder(shape: IrRecordShape): typeof shape.fields {
+  tupleFieldOrder(shape: IrRecordShape): typeof shape.fields {
     return [...shape.fields].sort((a, b) => Number(a.name) - Number(b.name));
   }
 
@@ -19246,13 +16585,13 @@ class Assembler {
    * field on the emitter: generating a walker RECURSES into the walkers
    * its parts need, and each of those builds its own body — a shared
    * `locals` array would interleave them. */
-  private newWalker(params: number): WalkerCtx {
+  newWalker(params: number): WalkerCtx {
     return { c: new Code(), locals: [], base: params };
   }
 
   /** Claim a local in `w`. Walkers take no closure argument (they are
    * runtime helpers, not IR functions), so slots start at `base`. */
-  private wlocal(w: WalkerCtx, t: ValType): number {
+  wlocal(w: WalkerCtx, t: ValType): number {
     const index = w.base + w.locals.length;
     w.locals.push(t);
     return index;
@@ -19262,7 +16601,7 @@ class Assembler {
    * already carries the refusal name, the emit sink has thrown, and the
    * survey sink assembles nothing — so an honest trap stands in for a
    * body that must never run. */
-  private walkerDead(idx: number): null {
+  walkerDead(idx: number): null {
     const dead = new Code();
     dead.unreachable();
     this.mb.setBody(idx, [], dead.bytes());
@@ -19274,7 +16613,7 @@ class Assembler {
    * a later mutation of the source cannot be observed through the dyn
    * tree. Never throws. Null (refusal recorded) when a part is out of
    * tier — the refusal names the SHAPE, not just "dynFrom". */
-  private dynFromHelper(t: IrType, loc: SrcLoc | undefined): number | null {
+  dynFromHelper(t: IrType, loc: SrcLoc | undefined): number | null {
     if (!this.qsDynFromDirect && this.qsNullProtoType(t)) {
       // A dynamic copy would gain Object.prototype (hasOwnProperty,
       // toString, instanceof Object), which Node's parse result lacks.
@@ -19294,7 +16633,7 @@ class Assembler {
     return idx;
   }
 
-  private emitDynFromBody(w: WalkerCtx, t: IrType, loc: SrcLoc | undefined): boolean {
+  emitDynFromBody(w: WalkerCtx, t: IrType, loc: SrcLoc | undefined): boolean {
     const c = w.c;
     const dyn = this.dyn;
     if (this.undefSlots && t.kind !== "dyn" && t.kind !== "jsval" && !isUnitType(t) && t.kind !== "void" && t.kind !== "caught") {
@@ -19773,8 +17112,8 @@ class Assembler {
    * to pay for and no pending check at the site. Recursive shapes and
    * their circular detection are their own stage. */
 
-  private readonly jsonWriteFns = new Map<string, number>();
-  private readonly jsonCyclicShapes = new Map<string, boolean>();
+  readonly jsonWriteFns = new Map<string, number>();
+  readonly jsonCyclicShapes = new Map<string, boolean>();
 
   /** Can a VALUE of this type take part in a reference cycle the
    * stringify walk would traverse?
@@ -19788,7 +17127,7 @@ class Assembler {
    * which Node reports as a circular structure. C draws the same line —
    * its `traceAdapterC` answers non-null for a traced UNION — and the
    * corpus program's chain-with-ellipsis case is exactly this shape. */
-  private jsonCyclic(t: IrType): boolean {
+  jsonCyclic(t: IrType): boolean {
     switch (t.kind) {
       case "record":
         return this.jsonCyclicShape(t.shapeId);
@@ -19804,7 +17143,7 @@ class Assembler {
   /** Is this shape reachable from itself through fields, array elements
    * and union arms? Memoized; the walk carries its own visited set, so a
    * shape that merely CONTAINS a recursive one answers honestly. */
-  private jsonCyclicShape(shapeId: string): boolean {
+  jsonCyclicShape(shapeId: string): boolean {
     const hit = this.jsonCyclicShapes.get(shapeId);
     if (hit !== undefined) return hit;
     // Provisional false: a shape re-entered during its own walk is not
@@ -19843,7 +17182,7 @@ class Assembler {
    * of tier: a recursive record shape names itself `record:recursive`
    * through recordInfo, which is the census signal for the stage that
    * lands it. */
-  private jsonWriteHelper(t: IrType, loc: SrcLoc | undefined): number | null {
+  jsonWriteHelper(t: IrType, loc: SrcLoc | undefined): number | null {
     const key = typeKey(t);
     const hit = this.jsonWriteFns.get(key);
     if (hit !== undefined) return hit;
@@ -19857,7 +17196,7 @@ class Assembler {
     return idx;
   }
 
-  private emitJsonWriteBody(w: WalkerCtx, t: IrType, loc: SrcLoc | undefined): boolean {
+  emitJsonWriteBody(w: WalkerCtx, t: IrType, loc: SrcLoc | undefined): boolean {
     const c = w.c;
     const json = this.json;
     if (this.undefSlots && t.kind !== "f64" && t.kind !== "bool" && t.kind !== "string" && t.kind !== "dyn" && t.kind !== "jsval" && !isUnitType(t)) {
@@ -20304,7 +17643,7 @@ class Assembler {
    * needs it (arms try in canonical order and the first FULL match wins),
    * which is why a partial match must be detectable before any
    * construction happens. Never throws, never allocates. */
-  private dynMatchHelper(t: IrType, loc: SrcLoc | undefined): number | null {
+  dynMatchHelper(t: IrType, loc: SrcLoc | undefined): number | null {
     const key = typeKey(t);
     const hit = this.dynMatchFns.get(key);
     if (hit !== undefined) return hit;
@@ -20322,14 +17661,14 @@ class Assembler {
   /** `kind == K` on parameter 0. */
   /** An optional field whose type has the undefined arm: the copy keeps
    * its absence (S091's key rule, GH #132), so its key may be missing. */
-  private optionalUndefArmed(f: IrRecordShape["fields"][number]): boolean {
+  optionalUndefArmed(f: IrRecordShape["fields"][number]): boolean {
     return f.optional === true && f.type.kind === "union" && this.unionDef(f.type.unionId).arms.some((a) => a.kind === "undefinedT");
   }
 
   /** U2's fit: an optional key the object HOLDS with the value undefined is
    * an own key in Node, which the typed copy would drop (S091's key rule):
    * such an object does not fit. `e` holds the entry. */
-  private failOnUndefEntry(c: Code, e: number, fail0: () => void): void {
+  failOnUndefEntry(c: Code, e: number, fail0: () => void): void {
     c.localGet(e);
     c.structGet(this.dyn.entryT(), ENTRY_VALUE);
     c.structGet(this.dyn.dynT(), DYN_KIND);
@@ -20340,14 +17679,14 @@ class Assembler {
     c.end();
   }
 
-  private emitKindIs(c: Code, kind: number): void {
+  emitKindIs(c: Code, kind: number): void {
     c.localGet(0);
     c.structGet(this.dyn.dynT(), DYN_KIND);
     c.i32Const(kind);
     c.i32Eq();
   }
 
-  private emitDynMatchBody(w: WalkerCtx, t: IrType, loc: SrcLoc | undefined): boolean {
+  emitDynMatchBody(w: WalkerCtx, t: IrType, loc: SrcLoc | undefined): boolean {
     const c = w.c;
     const dyn = this.dyn;
     switch (t.kind) {
@@ -20600,7 +17939,7 @@ class Assembler {
    * leaf of the declared kind, every union the arm the checked copy would
    * pick, no view anywhere — so the checked copy (dynCheckHelper) builds a
    * typed value nothing can tell from it. Never throws. */
-  private dynFitsHelper(t: IrType, loc: SrcLoc | undefined, lenient = false, width = false): number | null {
+  dynFitsHelper(t: IrType, loc: SrcLoc | undefined, lenient = false, width = false): number | null {
     const key = `${width ? "W" : lenient ? "L" : "E"}${typeKey(t)}`;
     const hit = this.dynFitsFns.get(key);
     if (hit !== undefined) return hit;
@@ -20612,9 +17951,9 @@ class Assembler {
     return idx;
   }
 
-  private readonly dynFitsFns = new Map<string, number>();
+  readonly dynFitsFns = new Map<string, number>();
 
-  private emitDynFitsBody(w: WalkerCtx, t: IrType, loc: SrcLoc | undefined, lenient: boolean, width = false): boolean {
+  emitDynFitsBody(w: WalkerCtx, t: IrType, loc: SrcLoc | undefined, lenient: boolean, width = false): boolean {
     const c = w.c;
     const dyn = this.dyn;
     const fail0 = (): void => {
@@ -20980,14 +18319,14 @@ class Assembler {
    * them: positional for a tuple, CANONICAL (the sorted list that IS the
    * shape's identity) otherwise. See `dynFieldOrder` for why the two
    * directions deliberately disagree. */
-  private tupleOrCanonical(shape: IrRecordShape): typeof shape.fields {
+  tupleOrCanonical(shape: IrRecordShape): typeof shape.fields {
     return shape.tuple ? this.tupleFieldOrder(shape) : shape.fields;
   }
 
   /** The undefined arm's tag for a union-typed field, or -1. The
    * optional-field rule everywhere in the walkers: an ABSENT key IS that
    * arm rather than a failure. */
-  private undefinedArmTag2(t: IrType): number {
+  undefinedArmTag2(t: IrType): number {
     return t.kind === "union" ? this.undefinedArmTag(t.unionId) : -1;
   }
 
@@ -21001,7 +18340,7 @@ class Assembler {
    * dynMatch record cases) to a runtime string compare, since the loop
    * key here is never a compile-time literal. No declared fields at all
    * (a PURE `Record<string, V>` shape) pushes `false` — nothing to skip. */
-  private emitDeclaredKeySkip(c: Code, fields: readonly { name: string }[], pushKey: (c: Code) => void): void {
+  emitDeclaredKeySkip(c: Code, fields: readonly { name: string }[], pushKey: (c: Code) => void): void {
     if (fields.length === 0) {
       c.i32Const(0);
       return;
@@ -21022,7 +18361,7 @@ class Assembler {
    * (index-signature) shape instead CAPTURES every undeclared key into
    * the overflow map, validating each against the signature's value type
    * (increment 17 stage C). */
-  private dynCheckHelper(t: IrType, loc: SrcLoc | undefined): number | null {
+  dynCheckHelper(t: IrType, loc: SrcLoc | undefined): number | null {
     const key = typeKey(t);
     const hit = this.dynCheckFns.get(key);
     if (hit !== undefined) return hit;
@@ -21041,7 +18380,7 @@ class Assembler {
 
   /** `check_fail(path, "<want>", got)` then the dummy return — the walker
    * form of the failure the scalar dynCheck emits inline. */
-  private emitWalkerFail(
+  emitWalkerFail(
     w: WalkerCtx,
     want: string,
     result: ValType | null,
@@ -21057,7 +18396,7 @@ class Assembler {
     c.return_();
   }
 
-  private emitDynCheckBody(w: WalkerCtx, t: IrType, loc: SrcLoc | undefined, val: ValType): boolean {
+  emitDynCheckBody(w: WalkerCtx, t: IrType, loc: SrcLoc | undefined, val: ValType): boolean {
     const c = w.c;
     const dyn = this.dyn;
     const want = this.dynDescOf(t);
@@ -21679,7 +19018,7 @@ class Assembler {
    * objLit at the base of the defineGetter / objSpread chain, plus any
    * objLit an objSpread merges; a member without a position never
    * disqualifies. */
-  private islandGetterInOrder(e: WExpr & { kind: "jsOp" }): boolean {
+  islandGetterInOrder(e: WExpr & { kind: "jsOp" }): boolean {
     const at = e.loc?.start;
     if (at === undefined) return true;
     // GH #181: the front end puts a placeholder for the getter's key in the
@@ -21723,13 +19062,13 @@ class Assembler {
     return slot || !later;
   }
 
-  private readonly dynFnSigIds = new Map<string, number>();
-  private readonly dynFnThunks = new Map<string, number>();
-  private readonly dynFnDirects = new Map<string, { type: number; thunk: number } | null>();
-  private readonly dynFnBoxes = new Map<string, number>();
-  private readonly dynFnAdapters = new Map<string, { fn: number; env: number }>();
+  readonly dynFnSigIds = new Map<string, number>();
+  readonly dynFnThunks = new Map<string, number>();
+  readonly dynFnDirects = new Map<string, { type: number; thunk: number } | null>();
+  readonly dynFnBoxes = new Map<string, number>();
+  readonly dynFnAdapters = new Map<string, { fn: number; env: number }>();
 
-  private readonly viewSigIds = new Map<string, number>();
+  readonly viewSigIds = new Map<string, number>();
 
   /** GH #300: the view in dyn local `d` (already known to be a view) to
    * whether it views an instance of `className`, subclasses included —
@@ -21745,7 +19084,7 @@ class Assembler {
    * factory makes, under its own type key (class-views.ts): the view's
    * signature decides. False with the refusal recorded when the class has
    * no emitted shape. */
-  private emitViewOfClassTest(code: Code, d: number, className: string, loc: SrcLoc | undefined): boolean {
+  emitViewOfClassTest(code: Code, d: number, className: string, loc: SrcLoc | undefined): boolean {
     const info = this.classInfo(className, loc);
     if (info === null) return false;
     if (!info.meta.hierarchy) {
@@ -21769,7 +19108,7 @@ class Assembler {
   }
 
   /** Unit H: a view's static type key, interned (jsUnview's check). */
-  private viewSigId(key: string): number {
+  viewSigId(key: string): number {
     const hit = this.viewSigIds.get(key);
     if (hit !== undefined) return hit;
     const id = this.viewSigIds.size;
@@ -21778,7 +19117,7 @@ class Assembler {
   }
 
   /** The signature's interned id — dense, assigned on first sight. */
-  private dynFnSigId(key: string): number {
+  dynFnSigId(key: string): number {
     const hit = this.dynFnSigIds.get(key);
     if (hit !== undefined) return hit;
     const id = this.dynFnSigIds.size;
@@ -21787,7 +19126,7 @@ class Assembler {
   }
 
   /** The per-signature call thunk (C's sc_dfk_N). */
-  private dynFnThunk(t: IrType & { kind: "func" }, loc: SrcLoc | undefined): number | null {
+  dynFnThunk(t: IrType & { kind: "func" }, loc: SrcLoc | undefined): number | null {
     const key = typeKey(t);
     const hit = this.dynFnThunks.get(key);
     if (hit !== undefined) return hit;
@@ -21805,7 +19144,7 @@ class Assembler {
    * above with its arguments in locals 1..N instead of a vector, for a
    * signature with no rest list and at most DIRECT_MAX parameters; null
    * for any other. */
-  private dynFnDirect(t: IrType & { kind: "func" }, loc: SrcLoc | undefined): { type: number; thunk: number } | null {
+  dynFnDirect(t: IrType & { kind: "func" }, loc: SrcLoc | undefined): { type: number; thunk: number } | null {
     if (t.rest === true || t.params.length > DIRECT_MAX) return null;
     const key = typeKey(t);
     const hit = this.dynFnDirects.get(key);
@@ -21826,7 +19165,7 @@ class Assembler {
 
   /** A call thunk's body. `direct` (U8e): argument i is local 1 + i, all
    * of them present (dynFnDirect), instead of the vector in local 1. */
-  private emitDynFnThunkBody(
+  emitDynFnThunkBody(
     w: WalkerCtx,
     t: IrType & { kind: "func" },
     pair: { clos: number; fn: number },
@@ -21996,11 +19335,11 @@ class Assembler {
   /** S020's approximation of `f.length` for a box with no known
    * definition: the declared parameter count (the island-rest form's last
    * declared parameter IS its rest array, so it is excluded). */
-  private declaredArity(t: IrType & { kind: "func" }): number {
+  declaredArity(t: IrType & { kind: "func" }): number {
     return t.rest === true && t.restAbi === "jsval" ? t.params.length - 1 : t.params.length;
   }
 
-  private dynFnBox(t: IrType & { kind: "func" }, loc: SrcLoc | undefined): number | null {
+  dynFnBox(t: IrType & { kind: "func" }, loc: SrcLoc | undefined): number | null {
     const key = typeKey(t);
     const hit = this.dynFnBoxes.get(key);
     if (hit !== undefined) return hit;
@@ -22040,7 +19379,7 @@ class Assembler {
   /** The per-TARGET adapter (C's sc_dfa_N) plus the env struct that owns
    * the captured box: a closure of the target signature whose body calls
    * through a box of some OTHER signature. */
-  private dynFnAdapter(
+  dynFnAdapter(
     t: IrType & { kind: "func" },
     loc: SrcLoc | undefined,
   ): { fn: number; env: number } | null {
@@ -22073,7 +19412,7 @@ class Assembler {
     return made;
   }
 
-  private emitDynFnAdapterBody(
+  emitDynFnAdapterBody(
     w: WalkerCtx,
     t: IrType & { kind: "func" },
     env: number,
@@ -22130,7 +19469,7 @@ class Assembler {
     return true;
   }
 
-  private unionDef(unionId: string): IrUnionDef {
+  unionDef(unionId: string): IrUnionDef {
     const def = this.unionsById.get(unionId);
     if (def === undefined) throw new Error(`unknown union ${unionId}`);
     return def;
@@ -22138,7 +19477,7 @@ class Assembler {
 
   /** The payload subtype for one (union, arm) — null (refusal recorded)
    * when the ARM's representation is out of tier. */
-  private unionArmStruct(unionId: string, tag: number, loc: SrcLoc | undefined): number | null {
+  unionArmStruct(unionId: string, tag: number, loc: SrcLoc | undefined): number | null {
     const def = this.unionDef(unionId);
     const arm = def.arms[tag];
     if (arm === undefined) throw new Error(`union ${unionId} has no arm ${tag}`);
@@ -22153,7 +19492,7 @@ class Assembler {
    * truth-tests in-tier), equality reads every non-unit payload (ref-arm
    * identity), ToString is frontend-fenced to unit/string/f64/bool arms
    * (bytes, which the C runtime formats, refuses with its own tag). */
-  private unionArmReps(unionId: string, need: "truthy" | "eq" | "toStr", loc: SrcLoc | undefined): UnionArmRep[] | null {
+  unionArmReps(unionId: string, need: "truthy" | "eq" | "toStr", loc: SrcLoc | undefined): UnionArmRep[] | null {
     const def = this.unionDef(unionId);
     const reps: UnionArmRep[] = [];
     for (let i = 0; i < def.arms.length; i++) {
@@ -22218,30 +19557,30 @@ class Assembler {
     return reps;
   }
 
-  private unionTruthyHelper(unionId: string, loc: SrcLoc | undefined): number | null {
+  unionTruthyHelper(unionId: string, loc: SrcLoc | undefined): number | null {
     const reps = this.unionArmReps(unionId, "truthy", loc);
     return reps === null ? null : this.unions.truthy(unionId, reps);
   }
 
-  private unionEqHelper(unionId: string, sameValue: boolean, loc: SrcLoc | undefined): number | null {
+  unionEqHelper(unionId: string, sameValue: boolean, loc: SrcLoc | undefined): number | null {
     const reps = this.unionArmReps(unionId, "eq", loc);
     return reps === null ? null : this.unions.eq(unionId, reps, sameValue);
   }
 
-  private unionToStrHelper(unionId: string, loc: SrcLoc | undefined): number | null {
+  unionToStrHelper(unionId: string, loc: SrcLoc | undefined): number | null {
     const reps = this.unionArmReps(unionId, "toStr", loc);
     return reps === null ? null : this.unions.toStr(unionId, reps);
   }
 
   /** The tag of `t` among a union's canonical arms (typeEquals — ids for
    * records/unions, structure for the rest), or -1. */
-  private unionArmTag(unionId: string, t: IrType): number {
+  unionArmTag(unionId: string, t: IrType): number {
     return this.unionDef(unionId).arms.findIndex((a) => typeEquals(a, t));
   }
 
   /** The undefined arm's tag — the optional-chain short-circuit value and
    * the pop/shift empty answer both need it. */
-  private undefinedArmTag(unionId: string): number {
+  undefinedArmTag(unionId: string): number {
     return this.unionDef(unionId).arms.findIndex((a) => a.kind === "undefinedT");
   }
 
@@ -22252,9 +19591,9 @@ class Assembler {
    * that never touches a user class pays nothing, and the builder's
    * constructor runs the shared class-graph numbering. */
 
-  private classesField: ClassBuilder | null = null;
+  classesField: ClassBuilder | null = null;
 
-  private get classes(): ClassBuilder {
+  get classes(): ClassBuilder {
     // The graph is numbered over the WHOLE module, never the reachable
     // subset: intervals must agree with the native lanes', and this
     // builder is first touched during pass 1 (a class-typed parameter),
@@ -22293,14 +19632,14 @@ class Assembler {
    * above does the same dance for the same shape of reason, and it buys
    * the identity JS requires — `C === C` — because the fill happens once. */
 
-  private readonly classObjGlobals = new Map<string, number>();
-  private readonly ctorThunks = new Map<string, number>();
+  readonly classObjGlobals = new Map<string, number>();
+  readonly ctorThunks = new Map<string, number>();
 
   /** A classval's wasm shape: the (closure, thunk) pair its construct
    * call goes through, the classobj struct, and the ABI key both are
    * interned under. Null (refusal recorded) when the class has no
    * representation. */
-  private classValInfo(
+  classValInfo(
     className: string,
     loc: SrcLoc | undefined,
     soft: boolean,
@@ -22331,7 +19670,7 @@ class Assembler {
    * VALUE builds exactly what `new C(...)` builds. No pending check: the
    * newValue site owns that, and an unwinding constructor simply leaves
    * the instance for the caller's check to discard. */
-  private ctorThunk(className: string, info: ClassInfo, thunk: { clos: number; fn: number }): number {
+  ctorThunk(className: string, info: ClassInfo, thunk: { clos: number; fn: number }): number {
     const cached = this.ctorThunks.get(className);
     if (cached !== undefined) return cached;
     const ctor = this.ctorOf(className);
@@ -22355,7 +19694,7 @@ class Assembler {
   /** Can constructing through a class value throw? The dynamic class is
    * any descendant of the static one, so the answer covers the whole
    * subtree — may-throw.ts's newValue arm takes the same wide cover. */
-  private newValueMayThrow(className: string): boolean {
+  newValueMayThrow(className: string): boolean {
     // The STATIC class's meta, not meta.root: a classval holds that class
     // or a descendant, so its own subtree is exactly the cover needed.
     const staticMeta = this.classes.meta(className);
@@ -22374,14 +19713,14 @@ class Assembler {
    * asks at runtime; a user `extends Error` class subtypes `errT`, so its
    * name/message/%code live in errT's own slots and the `%error`
    * conversion reads them the same way a builtin's are read. */
-  private isErrorRooted(className: string): boolean {
+  isErrorRooted(className: string): boolean {
     const meta = this.classes.meta(className);
     const root = this.classes.meta("%Error");
     if (meta === undefined || root === undefined) return false;
     return meta.pre >= root.pre && meta.pre <= root.post;
   }
 
-  private emitErrIntervalTest(c: Code): void {
+  emitErrIntervalTest(c: Code): void {
     const meta = this.classes.meta("%Error");
     if (meta === undefined) throw new Error("wasm emitter bug: no %Error in the class graph");
     // Written as ONE unsigned compare rather than the usual two signed
@@ -22412,7 +19751,7 @@ class Assembler {
    * `this.fn` is the function actually being walked, so touching the
    * scratch pool here would silently corrupt whatever function IS
    * current). */
-  private boxPromiseReasonToDyn(c: Code, p: number, k: number): void {
+  boxPromiseReasonToDyn(c: Code, p: number, k: number): void {
     const dynRef = this.dyn.dynRef();
     c.localGet(p);
     c.structGet(this.proms.promT, PROM_KIND);
@@ -22482,7 +19821,7 @@ class Assembler {
   }
 
   /** The class object global, filled on first evaluation. */
-  private emitClassObj(className: string, loc: SrcLoc | undefined): boolean {
+  emitClassObj(className: string, loc: SrcLoc | undefined): boolean {
     const cv = this.classValInfo(className, loc, false);
     if (cv === null) return false;
     const code = this.fn.code;
@@ -22522,12 +19861,12 @@ class Assembler {
    * that narrowed `this` needs an ADAPTER, exactly the C backend's sc_vm_*
    * thunks. The LLVM lane needs none because every pointer is `ptr`. */
 
-  private readonly vtAdapters = new Map<string, number>();
+  readonly vtAdapters = new Map<string, number>();
 
   /** A slot's (closure, func) type pair. The `this` parameter is the
    * DECLARER's — not `slot.fn`'s, which for an ABSTRACT declarer is some
    * concrete descendant's function and would spell a narrower receiver. */
-  private vtSlotPair(slot: LlVtSlot): { clos: number; fn: number } {
+  vtSlotPair(slot: LlVtSlot): { clos: number; fn: number } {
     const recv: IrType = { kind: "object", className: slot.declarer.def.name };
     const params = [
       this.mapTypeSoft(recv),
@@ -22541,7 +19880,7 @@ class Assembler {
    * own func type already IS the slot's (impl declares the slot), an
    * adapter otherwise. Null when the method has no reachable function —
    * see ClassBuilder.vtGlobal for why that slot is unreachable too. */
-  private vtSlotEntry(slot: LlVtSlot, impl: LlClassMeta): number | null {
+  vtSlotEntry(slot: LlVtSlot, impl: LlClassMeta): number | null {
     const name = `%${impl.def.name}.${slot.method}`;
     const fn = this.funcByName.get(name);
     const index = this.funcIndexByName.get(name);
@@ -22576,7 +19915,7 @@ class Assembler {
   /** A class's emitted shape, or null with the refusal recorded. The
    * builtin error classes never arrive: mapType answers errT for them
    * before anything here runs (classes.ts's header). */
-  private classInfo(className: string, loc: SrcLoc | undefined): ClassInfo | null {
+  classInfo(className: string, loc: SrcLoc | undefined): ClassInfo | null {
     return this.classes.info(className, loc, false);
   }
 
@@ -22584,7 +19923,7 @@ class Assembler {
    * never the layout (a sibling with the same fields would pass a cast),
    * and an instance of another class stops by name (SEMANTICS.md S122).
    * The slot's undefined passes through (S119). */
-  private emitCheckedDowncast(from: ClassInfo, to: ClassInfo, toName: string, loc: SrcLoc | undefined, stop?: { code: string; message: string } | null): void {
+  emitCheckedDowncast(from: ClassInfo, to: ClassInfo, toName: string, loc: SrcLoc | undefined, stop?: { code: string; message: string } | null): void {
     const code = this.fn.code;
     const t: ValType = { kind: "ref", nullable: true, typeIndex: from.struct };
     const v = this.acquireScratch(t);
@@ -22618,7 +19957,7 @@ class Assembler {
    * gate is load-bearing: a field the tier cannot represent still OCCUPIES
    * a slot (the soft map's placeholder — classes.ts's header), and this
    * is the only thing between that placeholder and an emitted access. */
-  private classField(
+  classField(
     className: string,
     field: string,
     loc: SrcLoc | undefined,
@@ -22648,7 +19987,7 @@ class Assembler {
    * THUNK, which is built outside any IR function and so cannot reach
    * `this.fn.code` — the two must allocate identically or a class built
    * through a class value would differ from one built with `new`. */
-  private emitAlloc(c: Code, className: string, info: ClassInfo): void {
+  emitAlloc(c: Code, className: string, info: ClassInfo): void {
     if (info.meta.hierarchy) c.globalGet(this.classes.vtGlobal(className));
     if (info.idh !== undefined) c.i32Const(0); // the identity-hash slot (object keys)
     if (this.classes.emitterRooted(className)) {
@@ -22684,7 +20023,7 @@ class Assembler {
 
   /** The registry struct's own type index (events.ts's `$eeReg`) —
    * `refNull` needs the raw index, not the `ValType` `regRef()` answers. */
-  private eventsRegType(): number {
+  eventsRegType(): number {
     const ref = this.events.regRef();
     if (ref.kind !== "ref") throw new Error("wasm emitter bug: eeReg is not a ref type");
     return ref.typeIndex;
@@ -22692,7 +20031,7 @@ class Assembler {
 
   /** The stream state struct's own type index (stream.ts's `$rState`) —
    * `refNull` needs the raw index, the eventsRegType twin. */
-  private streamStateType(): number {
+  streamStateType(): number {
     const ref = this.stream.stateRef();
     if (ref.kind !== "ref") throw new Error("wasm emitter bug: rState is not a ref type");
     return ref.typeIndex;
@@ -22705,7 +20044,7 @@ class Assembler {
    * frontend stopped desugaring, present but undeclared means a
    * reachability edge went missing. Neither may fall through, which
    * would hand back an instance no initializer ever ran over. */
-  private ctorOf(className: string): { name: string; fn: WFunction; index: number } {
+  ctorOf(className: string): { name: string; fn: WFunction; index: number } {
     const name = `%${className}.constructor`;
     const fn = this.funcByName.get(name);
     const index = this.funcIndexByName.get(name);
@@ -22719,7 +20058,7 @@ class Assembler {
     return { name, fn, index };
   }
 
-  private emitFieldSeed(c: Code, t: IrType): void {
+  emitFieldSeed(c: Code, t: IrType): void {
     const code = c;
     if (t.kind === "dyn" || t.kind === "jsval") {
       // Same reasoning as the undefined-armed union below, one layer
@@ -22781,7 +20120,7 @@ class Assembler {
    * resume's parameter with its private `%frameBase`, which is a real
    * representation here (the promise runtime's frame handle) even though
    * no frontend IR spells it. */
-  private mapType(t: WType, loc: SrcLoc | undefined): ValType | null {
+  mapType(t: WType, loc: SrcLoc | undefined): ValType | null {
     switch (t.kind) {
       case "f64":
         return F64;
@@ -23004,14 +20343,14 @@ class Assembler {
   /** Does `object:<className>` have a representation? The one condition
    * mapType's and mapTypeSoft's object arms — and the vector-element
    * mappability list — must share, or one signature gets two views. */
-  private objectMappable(className: string): boolean {
+  objectMappable(className: string): boolean {
     return this.classes.info(className, undefined, true) !== null;
   }
 
   /** The pre-pass variant: a placeholder for unmappable types, NO refusal.
    * Only reachable bytes matter, and a placeholder can never become one:
    * the honest gate re-maps the same types before any module is emitted. */
-  private mapTypeSoft(t: WType): ValType {
+  mapTypeSoft(t: WType): ValType {
     switch (t.kind) {
       case "f64":
         return F64;
@@ -23225,7 +20564,7 @@ class Assembler {
    * (Node's own spread of a string is a builtin fast path; the walked
    * loop stayed 4x behind it at 4 MB). Answers false, leaving the
    * ordinary walk, for any helper of another shape. */
-  private emitStrCharsBody(fn: WFunction): boolean {
+  emitStrCharsBody(fn: WFunction): boolean {
     const p = fn.params[0];
     if (fn.params.length !== 1 || p === undefined || p.type.kind !== "string") return false;
     const ret = fn.returnType;
@@ -23240,7 +20579,7 @@ class Assembler {
     return true;
   }
 
-  private walkFunction(fn: WFunction): void {
+  walkFunction(fn: WFunction): void {
     // Whole-function shapes, tested BEFORE the body: async and generators
     // need the fiber/state-machine lowering, so the constructs inside
     // their bodies are not what blocks the function and must not be
@@ -23440,7 +20779,7 @@ class Assembler {
     this.mb.setBody(index, this.fn.localsOut, all);
   }
 
-  private walkBody(body: WStmt[]): void {
+  walkBody(body: WStmt[]): void {
     for (const s of body) this.walkStmt(s);
   }
 
@@ -23469,32 +20808,32 @@ class Assembler {
    * even indirectly, through another call — use openIf()/openBlock()/
    * openLoop()/close() here, not the raw code.* methods. */
 
-  private openBlock(): number {
+  openBlock(): number {
     this.fn.code.block();
     return this.fn.depth++;
   }
 
-  private openLoop(): number {
+  openLoop(): number {
     this.fn.code.loop();
     return this.fn.depth++;
   }
 
-  private openIf(): void {
+  openIf(): void {
     this.fn.code.ifVoid();
     this.fn.depth++;
   }
 
-  private openIfResult(t: ValType): void {
+  openIfResult(t: ValType): void {
     this.fn.code.ifResult(t);
     this.fn.depth++;
   }
 
-  private close(): void {
+  close(): void {
     this.fn.code.end();
     this.fn.depth--;
   }
 
-  private brTo(pos: number, conditional: boolean): void {
+  brTo(pos: number, conditional: boolean): void {
     const rel = this.fn.depth - 1 - pos;
     if (rel < 0) throw new Error("br target outside the current nesting");
     if (conditional) this.fn.code.brIf(rel);
@@ -23505,7 +20844,7 @@ class Assembler {
    * validator guarantees one exists). Unlabeled break binds to loop or
    * switch (labeled blocks are skipped); continue only ever binds to a
    * loop, skipping switches in between. */
-  private resolveJump(kind: "break" | "continue", label: string | undefined): number | null {
+  resolveJump(kind: "break" | "continue", label: string | undefined): number | null {
     for (let i = this.fn.control.length - 1; i >= 0; i--) {
       const c = this.fn.control[i]!;
       if (label !== undefined) {
@@ -23526,7 +20865,7 @@ class Assembler {
 
   /* ── statements ─────────────────────────────────────────────────────── */
 
-  private walkStmt(s: WStmt): void {
+  walkStmt(s: WStmt): void {
     const code = this.fn.code;
     switch (s.kind) {
       case "exprStmt":
@@ -24484,7 +21823,7 @@ class Assembler {
    * Globals live in the "%g." namespace (IrGlobal docs) and get their wasm
    * slot lazily, right here at first use; a boxed local writes THROUGH
    * its box (the shared binding every capture sees). */
-  private storeVar(localId: string, value: WExpr, loc: SrcLoc): void {
+  storeVar(localId: string, value: WExpr, loc: SrcLoc): void {
     if (this.isI32Binding(localId)) {
       // Perf unit P1: an i32 binding's every write is a proven int32 —
       // a guarded loop update by its loop test (i32.ts).
@@ -24533,7 +21872,7 @@ class Assembler {
    * with no flat shadow (a box, a catch binding, a capture's box). A
    * cached string binding written here would leave its shadow stale, so
    * this refuses to emit that write at all. */
-  private rawSlotSet(localId: string): void {
+  rawSlotSet(localId: string): void {
     if (this.fn.flatShadow.has(localId)) {
       throw new Error(`wasm emitter bug: raw write to flat-shadowed string binding "${localId}" (route it through bindingSet)`);
     }
@@ -24543,7 +21882,7 @@ class Assembler {
   /** The string binding's flat shadow — a local's shadow slot or a
    * global's shadow global — or undefined (no shadow: not a string, or
    * boxed). */
-  private bindingShadow(localId: string, loc: SrcLoc): { slot: number; global: boolean } | undefined {
+  bindingShadow(localId: string, loc: SrcLoc): { slot: number; global: boolean } | undefined {
     const global = this.globalById.get(localId);
     if (global !== undefined) {
       this.globalIndex(global, loc);
@@ -24554,7 +21893,7 @@ class Assembler {
     return s === undefined ? undefined : { slot: s, global: false };
   }
 
-  private bindingEager(localId: string): boolean {
+  bindingEager(localId: string): boolean {
     const global = this.globalById.get(localId);
     if (global !== undefined) return this.globalEagerFlat().has(global.id);
     return this.fn.eagerFlat.has(localId);
@@ -24568,7 +21907,7 @@ class Assembler {
    * here, and only here: filled when the value is flat or the binding is
    * eager (read flat somewhere — its reads then do no test), cleared
    * otherwise (lazy: the next flat read fills it). */
-  private bindingSet(localId: string, loc: SrcLoc, flat: boolean, keep: boolean): void {
+  bindingSet(localId: string, loc: SrcLoc, flat: boolean, keep: boolean): void {
     const w = this.globalById.has(localId) ? undefined : this.fn.winShadow.get(localId);
     if (w !== undefined) {
       // Strings unit S3: the window shadow follows every write (O(1)).
@@ -24597,7 +21936,7 @@ class Assembler {
   }
 
   /** bindingSet's slot and flat-shadow half. */
-  private bindingSetValue(localId: string, loc: SrcLoc, flat: boolean, keep: boolean): void {
+  bindingSetValue(localId: string, loc: SrcLoc, flat: boolean, keep: boolean): void {
     const code = this.fn.code;
     const global = this.globalById.get(localId);
     const slot = global !== undefined ? this.globalIndex(global, loc) : this.localIndex(localId);
@@ -24632,11 +21971,11 @@ class Assembler {
     if (keep) get(slot, isG);
   }
 
-  private globalEagerFlatField: Set<string> | null = null;
+  globalEagerFlatField: Set<string> | null = null;
 
   /** The string globals some function reads flat (flatReadIds over every
    * function body) — eager shadows, like an eager local's. */
-  private globalEagerFlat(): Set<string> {
+  globalEagerFlat(): Set<string> {
     if (this.globalEagerFlatField === null) {
       const ids = new Set<string>();
       for (const g of this.globalById.values()) if (g.type.kind === "string") ids.add(g.id);
@@ -24653,7 +21992,7 @@ class Assembler {
    * it follows, so a new container kind cannot silently hide its body from
    * the survey. (Implemented containers walk their bodies inline in
    * walkStmt and return before this.) */
-  private walkNested(s: WStmt): void {
+  walkNested(s: WStmt): void {
     switch (s.kind) {
       case "tryCatch":
         this.walkBody(s.tryBody);
@@ -24716,7 +22055,7 @@ class Assembler {
    * Unit U (SEMANTICS.md S119): a bool read from storage may be the bool
    * undefined (2), which is falsy — the condition reads it through `& 1`.
    * Producers that only ever answer 0/1 skip the mask. */
-  private walkCond(e: WExpr): void {
+  walkCond(e: WExpr): void {
     this.walkExpr(e);
     if (this.undefSlots && e.type.kind === "bool" && !canonicalBool(e)) {
       this.fn.code.i32Const(1);
@@ -24731,7 +22070,7 @@ class Assembler {
    * boundary; a string binding reads through its flat shadow, and
    * producers that build a flat array themselves skip the (free, but
    * sized) cast. walkValue is the non-flattening twin for pure moves. */
-  private walkExpr(e: WExpr): void {
+  walkExpr(e: WExpr): void {
     if (e.kind === "varRef" && e.type.kind === "string" && this.readFlatShadow(e.localId, e.loc)) return;
     if (this.nodesLive && e.type.kind === "string" && e.kind === "ternary") {
       // Read flat: each arm flat (walkExprValue's value twin keeps nodes).
@@ -24776,7 +22115,7 @@ class Assembler {
   /** Statically flat: a string expression whose walkExprValue already
    * leaves a flat `$chars` (FLAT_STRING_EXPRS) — except, with slice views
    * live, a view producer, whose VALUE may be a view. */
-  private isFlatStringExpr(e: WExpr): boolean {
+  isFlatStringExpr(e: WExpr): boolean {
     if (!FLAT_STRING_EXPRS.has(e.kind)) return false;
     return !(this.strViewsLive && e.kind === "strIntrinsic" && VIEW_PRODUCER_METHODS.has(e.method));
   }
@@ -24786,7 +22125,7 @@ class Assembler {
    * expression — the reader's flat helper takes it, no test), "value"
    * when it left the str VALUE (`(ref null eq)`: maybe a view, read in
    * place by the reader's window helper). Without views: always flat. */
-  private walkWindowOperand(e: WExpr): "flat" | "value" | "window" {
+  walkWindowOperand(e: WExpr): "flat" | "value" | "window" {
     const w = this.windowShadowOf(e);
     if (w !== undefined) {
       // A window shadow: the held (base, off, len) — no shape test, no
@@ -24811,7 +22150,7 @@ class Assembler {
    * stays null and the W reader traps on it). TSINTER_WASM_FLAT_CHECK=1
    * re-derives the window from the value and traps unless the two spell
    * the same code units. */
-  private emitWindowEnsure(e: WExpr & { kind: "varRef" }, w: { b: number; off: number; len: number }): void {
+  emitWindowEnsure(e: WExpr & { kind: "varRef" }, w: { b: number; off: number; len: number }): void {
     const code = this.fn.code;
     const slot = this.localIndex(e.localId);
     code.localGet(w.b);
@@ -24825,7 +22164,7 @@ class Assembler {
   /** FLAT_CHECK for a window shadow: the value's window re-derived into
    * scratch must have the shadow's length and units (by content: a
    * view materialised since the write re-points at an equal copy). */
-  private emitWindowCheck(slot: number, w: { b: number; off: number; len: number }): void {
+  emitWindowCheck(slot: number, w: { b: number; off: number; len: number }): void {
     const code = this.fn.code;
     const b2 = this.acquireScratch(this.strRef);
     const off2 = this.acquireScratch(I32);
@@ -24890,14 +22229,14 @@ class Assembler {
   }
 
   /** A bare local read with a window shadow (strings unit S3). */
-  private windowShadowOf(e: WExpr): { b: number; off: number; len: number } | undefined {
+  windowShadowOf(e: WExpr): { b: number; off: number; len: number } | undefined {
     if (!this.strViewsLive || e.kind !== "varRef" || this.globalById.has(e.localId)) return undefined;
     return this.fn.winShadow.get(e.localId);
   }
 
   /** walkWindowOperand's choice, without walking (false for a window
    * shadow too: callers test windowShadowOf first). */
-  private windowOperandFlat(e: WExpr): boolean {
+  windowOperandFlat(e: WExpr): boolean {
     if (!this.strViewsLive) return true;
     if (this.windowShadowOf(e) !== undefined) return false;
     if (e.kind === "varRef" && this.bindingShadow(e.localId, e.loc) !== undefined && this.bindingEager(e.localId)) return true;
@@ -24907,7 +22246,7 @@ class Assembler {
   /** slice / substring / trim* with views live: `asView` (value
    * position) builds a str value — a view at 13 units or more — else the
    * flat span; the receiver is read as a window either way (slices.ts). */
-  private emitSliceOp(e: WExpr & { kind: "strIntrinsic" }, asView: boolean): void {
+  emitSliceOp(e: WExpr & { kind: "strIntrinsic" }, asView: boolean): void {
     const code = this.fn.code;
     const m = e.method;
     const kind: SliceOpKind = m === "slice" ? "slice" : m === "substring" ? "substring" : m === "trim" ? "trim:both" : m === "trimStart" ? "trim:start" : "trim:end";
@@ -24930,7 +22269,7 @@ class Assembler {
    * the first read since a write — flatten the binding's value and cache
    * it. False when the binding has no shadow (a boxed local), leaving the
    * plain read + flatten. */
-  private readFlatShadow(localId: string, loc: SrcLoc): boolean {
+  readFlatShadow(localId: string, loc: SrcLoc): boolean {
     const code = this.fn.code;
     const global = this.globalById.get(localId);
     if (global !== undefined) {
@@ -24973,7 +22312,7 @@ class Assembler {
 
   /** FLAT_CHECK: trap unless an eager shadow equals the binding's value,
    * flattened now (identity today: flat strings flatten to themselves). */
-  private emitFlatCheck(shadow: number, slot: number, global: boolean): void {
+  emitFlatCheck(shadow: number, slot: number, global: boolean): void {
     const code = this.fn.code;
     if (global) {
       code.globalGet(shadow);
@@ -24995,11 +22334,11 @@ class Assembler {
    * array element or union payload — all typed `strVal`): no flatten,
    * since nothing reads its code units here. Every destination it feeds
    * must be value-typed, or validation fails. */
-  private walkValue(e: WExpr): void {
+  walkValue(e: WExpr): void {
     this.walkExprValue(e);
   }
 
-  private walkExprValue(e: WExpr): void {
+  walkExprValue(e: WExpr): void {
     if (this.undefSlots) this.emitMarkedRecvCheck(e);
     const code = this.fn.code;
     switch (e.kind) {
@@ -37443,7 +34782,7 @@ class Assembler {
    * root that produced a bare scalar — or the dyn root's dropped-value
    * text "undefined" — passes through unchanged, since the state machine
    * only reacts to structural characters. */
-  private emitJsonIndent(e: Extract<WExpr, { kind: "jsonStringify" }>): void {
+  emitJsonIndent(e: Extract<WExpr, { kind: "jsonStringify" }>): void {
     const indent = (e as { indent?: string }).indent;
     if (indent === undefined || indent === "") return;
     this.pushStrLit(indent);
@@ -37455,7 +34794,7 @@ class Assembler {
    * parameter or a module global, possibly behind the marshal that boxes
    * a static closure — and every other shape says "value", the fallback
    * S018 registers. */
-  private islandCalleeSpelling(callee: WExpr): string {
+  islandCalleeSpelling(callee: WExpr): string {
     const v = callee.kind === "jsMarshal" ? callee.value : callee;
     if (v.kind !== "varRef") return "value";
     const global = this.globalById.get(v.localId);
@@ -37463,7 +34802,7 @@ class Assembler {
     return this.fn.localById.get(v.localId)?.name ?? "value";
   }
 
-  private localIndex(localId: string): number {
+  localIndex(localId: string): number {
     const index = this.fn.localIndex.get(localId);
     if (index === undefined) {
       throw new Error(`local "${localId}" not in function "${this.fn.fn.name}"`);
@@ -37471,7 +34810,7 @@ class Assembler {
     return index;
   }
 
-  private globalIndex(g: IrGlobal, loc: SrcLoc): number {
+  globalIndex(g: IrGlobal, loc: SrcLoc): number {
     const existing = this.globalWasmIndex.get(g.id);
     if (existing !== undefined) return existing;
     // Zero-value init per representation; the frontend's %init functions
@@ -37510,10 +34849,10 @@ class Assembler {
     return index;
   }
 
-  private vecsField: VecBuilder | null = null;
+  vecsField: VecBuilder | null = null;
 
   /** The per-element-type array machinery (arrays.ts), deps injected. */
-  private get vecs(): VecBuilder {
+  get vecs(): VecBuilder {
     this.vecsField ??= new VecBuilder(this.mb, {
       undefSlots: this.undefSlots,
       dynElems: dynElemHooks(() => this.dyn),
@@ -37538,7 +34877,7 @@ class Assembler {
     return this.vecsField;
   }
 
-  private mapsField: MapBuilder | null = null;
+  mapsField: MapBuilder | null = null;
 
   /** The Map/Set compact-dict machinery (maps.ts), deps injected: strEq/
    * strType for string-keyed hashing/equality (map/set intrinsics never
@@ -37546,7 +34885,7 @@ class Assembler {
    * insp pull in error/ToString helpers), plus idxKey — increment 17
    * stage B's index-signature overflow store needs dyn.ts's own-key-order
    * predicate for keysJsOrder, shared rather than reimplemented. */
-  private get maps(): MapBuilder {
+  get maps(): MapBuilder {
     this.mapsField ??= new MapBuilder(this.mb, {
       strEq: () => this.strEqHelper(),
       strType: () => this.strType,
@@ -37560,10 +34899,10 @@ class Assembler {
     return this.mapsField;
   }
 
-  private bigField: BigBuilder | null = null;
+  bigField: BigBuilder | null = null;
 
   /** BigInt values and their helpers (bigint.ts), built on first use. */
-  private get big(): BigBuilder {
+  get big(): BigBuilder {
     this.bigField ??= new BigBuilder(this.mb, {
       strRef: () => this.strRef,
       strType: () => this.strType,
@@ -37577,7 +34916,7 @@ class Assembler {
 
   /** The big.* libCalls (bigint.ts): operands in order, then the helper;
    * the throwing ones run the pending check. */
-  private emitBigLibCall(e: Extract<WExpr, { kind: "libCall" }>): boolean {
+  emitBigLibCall(e: Extract<WExpr, { kind: "libCall" }>): boolean {
     if (!e.fn.startsWith("big.")) return false;
     const code = this.fn.code;
     const big = this.big;
@@ -37760,9 +35099,9 @@ class Assembler {
 
 
   /** U8a (loop-num.ts): the LoopNum operator plumbing, built on first use. */
-  private loopNumField: LoopNum | null = null;
+  loopNumField: LoopNum | null = null;
 
-  private get loopNum(): LoopNum {
+  get loopNum(): LoopNum {
     this.loopNumField ??= new LoopNum({
       code: () => this.fn.code,
       dyn: this.dyn,
@@ -37786,7 +35125,7 @@ class Assembler {
   /** jsOp add / sub / mul / div / mod over the two evaluated operand
    * boxes in locals `a` and `b` (replaced by their ToPrimitive), leaving
    * the result box. */
-  private emitDynArithLocals(op: NumArithOp, a: number, b: number): void {
+  emitDynArithLocals(op: NumArithOp, a: number, b: number): void {
     const code = this.fn.code;
     if (op === "add") {
       // Board #251: both operands evaluate, then each runs ToPrimitive (an
@@ -37841,7 +35180,7 @@ class Assembler {
 
   /** jsOp lt / le / gt / ge over the two evaluated operand boxes in locals
    * `a` and `b` (replaced by their ToPrimitive), leaving the i32 answer. */
-  private emitDynRelLocals(op: NumRelOp, a: number, b: number): void {
+  emitDynRelLocals(op: NumRelOp, a: number, b: number): void {
     const code = this.fn.code;
     // Board #251: ToPrimitive (number hint) on the left operand,
     // then the right — for `>` / `>=` too (IsLessThan with
@@ -37889,9 +35228,9 @@ class Assembler {
    * `big` arm answers; otherwise the existing number/string code runs in
    * the else arm. closeBigDyn ends the if (and runs the pending check for
    * the arms that can throw). */
-  private bigDynOpen: boolean[] = [];
+  bigDynOpen: boolean[] = [];
 
-  private openBigDyn(a: number, b: number, result: ValType, big: () => void): void {
+  openBigDyn(a: number, b: number, result: ValType, big: () => void): void {
     if (!this.bigModule) {
       this.bigDynOpen.push(false);
       return;
@@ -37915,19 +35254,19 @@ class Assembler {
     this.bigDynOpen.push(true);
   }
 
-  private closeBigDyn(throws: boolean): void {
+  closeBigDyn(throws: boolean): void {
     if (!this.bigDynOpen.pop()) return;
     this.close();
     if (throws) this.emitPendingCheck();
   }
 
-  private bigDynFns = new Map<string, number>();
+  bigDynFns = new Map<string, number>();
 
   /** `%w.big.dyn:<op>(a, b) -> dyn` — an arithmetic operator with a BIGINT
    * operand: both BigInt computes; `+` beside a string concatenates;
    * anything else is V8's "Cannot mix BigInt and other types" TypeError
    * (pending, a null result). `neg` reads only `a`. */
-  private bigDynArithFn(op: string): number {
+  bigDynArithFn(op: string): number {
     const hit = this.bigDynFns.get(op);
     if (hit !== undefined) return hit;
     const dynRef = this.dyn.dynRef();
@@ -37995,7 +35334,7 @@ class Assembler {
    * BIGINT operand: against a BigInt, or a number/boolean/null/undefined
    * operand's ToNumber (NaN false); a string operand (StringToBigInt) is
    * fenced by name. */
-  private bigDynCmpFn(op: string): number {
+  bigDynCmpFn(op: string): number {
     const key = `cmp:${op}`;
     const hit = this.bigDynFns.get(key);
     if (hit !== undefined) return hit;
@@ -38054,14 +35393,14 @@ class Assembler {
     return idx;
   }
 
-  private symsField: SymBuilder | null = null;
+  symsField: SymBuilder | null = null;
 
   /** INC-27 U1 — the `$sym` value (symbols.ts), deps injected the same
    * shape as every other per-kind builder: strRef/strType for the
    * description field's representation, concat/lit for sym.toString's
    * rendering (the SAME %w.concat/pushStrLitInto pair events.ts and
    * stream.ts already share). */
-  private get syms(): SymBuilder {
+  get syms(): SymBuilder {
     this.symsField ??= new SymBuilder(this.mb, {
       strRef: () => this.strRef,
       strType: () => this.strType,
@@ -38072,12 +35411,12 @@ class Assembler {
     return this.symsField;
   }
 
-  private strsField: StrBuilder | null = null;
+  strsField: StrBuilder | null = null;
 
   /** The string method surface (strings.ts). split's string[] result
    * must BE the tier's string[] — the same interned vec(str) info the
    * emitter maps `string[]` to, injected with its push helper. */
-  private get strs(): StrBuilder {
+  get strs(): StrBuilder {
     this.strsField ??= new StrBuilder(this.mb, this.strType, {
       vecStr: () => {
         const info = this.vecs.info("vec(str)", this.strVal, this.strVal, "string");
@@ -38105,44 +35444,44 @@ class Assembler {
     return this.strsField;
   }
 
-  private casingField: CasingBuilder | null = null;
+  casingField: CasingBuilder | null = null;
 
   /** ECMA Default Case Conversion (casing.ts) — self-contained over
    * mb + strType alone, no cross-builder deps (unlike strs above, it
    * needs no vecStr-style injection). */
-  private get casing(): CasingBuilder {
+  get casing(): CasingBuilder {
     this.casingField ??= new CasingBuilder(this.mb, this.strType);
     return this.casingField;
   }
 
-  private collationField: CollationBuilder | null = null;
+  collationField: CollationBuilder | null = null;
 
   /** localeCompare's root collation (collation.ts): its tables enter the
    * module only when a program compares. */
-  private get collation(): CollationBuilder {
+  get collation(): CollationBuilder {
     this.collationField ??= new CollationBuilder(this.mb, this.strType, (c, m) => this.emitNamedTrap(c, m));
     return this.collationField;
   }
 
-  private regexField: RegexBuilder | null = null;
+  regexField: RegexBuilder | null = null;
 
   /** The regex VALUE struct + literal interning (regex-value.ts, P1's
    * own dormant builder — P2's first wiring step per the recorded
    * scoping ruling). Self-contained over mb + strType, matching
    * casing's own shape. */
-  private get regex(): RegexBuilder {
+  get regex(): RegexBuilder {
     this.regexField ??= new RegexBuilder(this.mb, this.strType);
     return this.regexField;
   }
 
-  private regexInterpField: RegexInterpreterBuilder | null = null;
+  regexInterpField: RegexInterpreterBuilder | null = null;
 
   /** The regex INTERPRETER (regex-interpreter.ts, P1's own dormant
    * engine) — exec()'s own home. Shares ONE CasingBuilder instance
    * with `casing` above via the injectedCasing constructor param (P1's
    * own dedup ruling, MEASURED at 978 bytes of duplicated code
    * avoided — regex-interpreter.ts's own constructor doc). */
-  private get regexInterp(): RegexInterpreterBuilder {
+  get regexInterp(): RegexInterpreterBuilder {
     // this.regex.bcType FIRST (forces RegexBuilder's construction if it
     // hasn't happened yet) — the interpreter must accept the SAME
     // nominal bytecode array type the builder's %w.re.Regex struct
@@ -38153,10 +35492,10 @@ class Assembler {
     return this.regexInterpField;
   }
 
-  private regexStateField: RegexStateBuilder | null = null;
+  regexStateField: RegexStateBuilder | null = null;
 
   /** Board #301: the stateful regex methods (regex-state.ts). */
-  private get regexState(): RegexStateBuilder {
+  get regexState(): RegexStateBuilder {
     if (this.regexStateField === null) {
       const rowVec = this.vecInfoFor(arrayOf(STRING) as IrType & { kind: "array" }, undefined)!;
       const rowsVec = this.vecInfoFor(arrayOf(arrayOf(STRING)) as IrType & { kind: "array" }, undefined)!;
@@ -38188,22 +35527,22 @@ class Assembler {
     return this.regexStateField;
   }
 
-  private slicesField: Slices | null = null;
+  slicesField: Slices | null = null;
 
   /** Strings unit S3: slice views (slices.ts) — the producers, the
    * window readers. Only a module with views (strViewsLive) builds them. */
-  private get slices(): Slices {
+  get slices(): Slices {
     if (!this.strViewsLive) throw new Error("wasm emitter bug: slice views in a module without views (strViewsLive)");
     this.slicesField ??= new Slices(this.mb, this.strType, this.ropes, this.strs);
     return this.slicesField;
   }
 
-  private regexCompilerField: RegexCompilerBuilder | null = null;
+  regexCompilerField: RegexCompilerBuilder | null = null;
 
   /** Unit P1: the run-time RegExp compiler (regex-compiler.ts), built only
    * when a `new RegExp` argument does not fold at compile time. It shares
    * the regex value's types and the interpreter's canonicalize. */
-  private get regexCompiler(): RegexCompilerBuilder {
+  get regexCompiler(): RegexCompilerBuilder {
     this.regexCompilerField ??= new RegexCompilerBuilder(this.mb, this.strType, this.regex, () => this.regexInterp.regexCanonicalize());
     return this.regexCompilerField;
   }
@@ -38212,7 +35551,7 @@ class Assembler {
    * %w.rec.compile and, on a null result, throw what it left — V8's
    * SyntaxError — or end the program at the named fence (SEMANTICS.md
    * S102, GH #86). Leaves the (non-null) %w.re.Regex on the stack. */
-  private emitRuntimeRegexNew(pushPattern: () => void, pushFlags: () => void): void {
+  emitRuntimeRegexNew(pushPattern: () => void, pushFlags: () => void): void {
     const code = this.fn.code;
     const rc = this.regexCompiler;
     const reRef: ValType = { kind: "ref", nullable: true, typeIndex: this.regex.regexType };
@@ -38246,7 +35585,7 @@ class Assembler {
     this.releaseScratch(reRef, r);
   }
 
-  private getSubstitutionField: number | null = null;
+  getSubstitutionField: number | null = null;
 
   /** GetSubstitution (ECMA-262 21.2.5.11), transcribed directly from
    * quickjs.c's own js_string___GetSubstitution (packages/runtime/
@@ -38280,7 +35619,7 @@ class Assembler {
    * $<name (no closing >) — never for a merely-unknown name. */
   /** Throws Node's TypeError (catchable) when the regex in `reLocal` is
    * not global — replaceAll's and matchAll's own check (board #301). */
-  private emitRegexGlobalTypeError(reLocal: number, message: string): void {
+  emitRegexGlobalTypeError(reLocal: number, message: string): void {
     const code = this.fn.code;
     code.localGet(reLocal);
     code.call(this.regexState.flags());
@@ -38297,7 +35636,7 @@ class Assembler {
    * or of a const global holding one (the boundary's `new RegExp(re.source,
    * re.flags)` synthesis) — `.flags` in the canonical order the static
    * value reports. */
-  private foldRegexArgOrIntrinsic(expr: WExpr): { ok: true; value: string } | { ok: false } {
+  foldRegexArgOrIntrinsic(expr: WExpr): { ok: true; value: string } | { ok: false } {
     if (expr.kind === "regexIntrinsic" && (expr.method === "source" || expr.method === "flags") && expr.args.length === 0) {
       let r: WExpr = expr.receiver;
       if (r.kind === "varRef" && r.localId.startsWith("%g.")) {
@@ -38315,7 +35654,7 @@ class Assembler {
     return this.foldRegexArg(expr);
   }
 
-  private dynRegexTestFn: number | null = null;
+  dynRegexTestFn: number | null = null;
 
   /** Unit F1: `%w.dyn.regexTest(eqref re, str s) -> i32` — one match of the
    * compiled regex from index 0, the static `.test` body (regexIntrinsic)
@@ -38324,7 +35663,7 @@ class Assembler {
   /** %w.dyn.regexTest(re, s) -> i32: RegExp.prototype.test on an island
    * RegExp — the typed `re.test(s)` exactly (RegExpBuiltinExec: a global
    * or sticky regex reads and moves the value's own lastIndex). */
-  private dynRegexTestHelper(): number {
+  dynRegexTestHelper(): number {
     if (this.dynRegexTestFn !== null) return this.dynRegexTestFn;
     const regexRefT: ValType = { kind: "ref", nullable: true, typeIndex: this.regex.regexType };
     const idx = this.mb.declareFunc(this.mb.funcType([regexRefT, this.strRef], [I32]), "%w.dyn.regexTest");
@@ -38384,7 +35723,7 @@ class Assembler {
    * than looping. `FOLD_DEPTH_CAP` bounds the chain length independently
    * (a belt-and-braces cap; a real program's own const chain, per 2284's
    * own two-level `head`-over-`label` shape, is a handful deep at most). */
-  private foldRegexArg(expr: WExpr, visited: ReadonlySet<string> = new Set()): { ok: true; value: string } | { ok: false } {
+  foldRegexArg(expr: WExpr, visited: ReadonlySet<string> = new Set()): { ok: true; value: string } | { ok: false } {
     switch (expr.kind) {
       case "strLit":
         return { ok: true, value: expr.value };
@@ -38453,7 +35792,7 @@ class Assembler {
    * ORDERING evidence — foldRegexArg's varRef arm is the only caller,
    * and it is the one that turns "found" into "found AND provably
    * initialized before this use." */
-  private resolveGlobalInit(globalId: string): { init: WExpr; fnName: string; stmtIndex: number } | null {
+  resolveGlobalInit(globalId: string): { init: WExpr; fnName: string; stmtIndex: number } | null {
     for (const fn of this.mod.functions) {
       for (let i = 0; i < fn.body.length; i++) {
         const s = fn.body[i]!;
@@ -38480,7 +35819,7 @@ class Assembler {
    * loop over captureCountLocal, mirroring getSubstitutionHelper's own
    * runtime-count iteration rather than split's unrolled one. Leaves the
    * built row (a rowVecInfo-typed vecRef) on the stack. */
-  private emitMatchRow(
+  emitMatchRow(
     code: Code,
     rowVecInfo: VecInfo,
     strRefT: ValType,
@@ -38567,7 +35906,7 @@ class Assembler {
   /** Resets every slot of the capture array in local `cap` to -1 —
    * newCaptureArray's own initial state — so one array can serve every
    * match of a drain loop (board #291). */
-  private emitCaptureReset(code: Code, cap: number): void {
+  emitCaptureReset(code: Code, cap: number): void {
     const iLocal = this.acquireScratch(I32);
     code.localGet(cap);
     code.arrayLen();
@@ -38591,7 +35930,7 @@ class Assembler {
     this.releaseScratch(I32, iLocal);
   }
 
-  private getSubstitutionHelper(): number {
+  getSubstitutionHelper(): number {
     if (this.getSubstitutionField !== null) return this.getSubstitutionField;
     const strRefT = this.strRef;
     const capRefT: ValType = { kind: "ref", nullable: true, typeIndex: this.regexInterp.capType };
@@ -39150,11 +36489,11 @@ class Assembler {
     return idx;
   }
 
-  private bytesField: BytesBuilder | null = null;
-  private bytesMarksField: BytesMarks | null = null;
+  bytesField: BytesBuilder | null = null;
+  bytesMarksField: BytesMarks | null = null;
 
   /** Item 10: the Buffer / DataView marks on bytes<u8> values. */
-  private get bytesMarks(): BytesMarks {
+  get bytesMarks(): BytesMarks {
     this.bytesMarksField ??= new BytesMarks(this.mb, this.bytesB, this.dyn);
     return this.bytesMarksField;
   }
@@ -39165,7 +36504,7 @@ class Assembler {
    * answers, not a second one), %w.toInt32 for JS-exact element coercion,
    * and throwError wired to emitSetCellError — safe to call from a
    * standalone helper (unlike emitUnwind, it takes no `this.fn` state). */
-  private get bytesB(): BytesBuilder {
+  get bytesB(): BytesBuilder {
     this.bytesField ??= new BytesBuilder(this.mb, {
       concat: () => this.concatHelper(),
       f64ToStr: () => this.f64ToStrHelper(),
@@ -39188,7 +36527,7 @@ class Assembler {
    * gets (vecKeyFor's default arm answers "f64" for an f64 element), so
    * bytesNew's array-literal source and toArray never build a second,
    * incompatible vec(f64) type. */
-  private f64VecInfo(): VecInfo {
+  f64VecInfo(): VecInfo {
     return this.vecs.info("vec(f64)", F64, F64, "f64");
   }
 
@@ -39197,7 +36536,7 @@ class Assembler {
    * arm answers `bytes:u8`, wrapped as `vec(bytes:u8)`), so concat's list
    * argument and any other u8-bytes array never build a second,
    * incompatible vector type. */
-  private bytesVecInfo(): VecInfo {
+  bytesVecInfo(): VecInfo {
     const elemVal = this.bytesB.bytesRef();
     return this.vecs.info("vec(bytes:u8)", elemVal, elemVal, "ref");
   }
@@ -39205,7 +36544,7 @@ class Assembler {
   /** The vector types for an IR array type; null (with the honest type
    * refusal already recorded) when the ELEMENT representation is out of
    * tier. The recursive key mirrors nesting: vec(vec(f64)) etc. */
-  private vecInfoFor(t: IrType & { kind: "array" }, loc: SrcLoc | undefined): VecInfo | null {
+  vecInfoFor(t: IrType & { kind: "array" }, loc: SrcLoc | undefined): VecInfo | null {
     const elemVal = this.mapType(t.elem, loc);
     if (elemVal === null) return null;
     const kind =
@@ -39225,7 +36564,7 @@ class Assembler {
    * promise is the one runtime struct, so one vector type and one ref.eq
    * helper family serve every such array — the C lane's pointer-identity
    * stance for union elements, shared. */
-  private vecKeyFor(t: IrType): string {
+  vecKeyFor(t: IrType): string {
     switch (t.kind) {
       case "array":
         return `vec(${this.vecKeyFor(t.elem)})`;
@@ -39343,7 +36682,7 @@ class Assembler {
    *     it outright (before any IR reaches this backend at all) —
    *     `mapNew:ref-key` can still fire on this path in principle, it
    *     just has no known live program to name today. */
-  private mapKeyRepFor(
+  mapKeyRepFor(
     t: IrType,
     loc: SrcLoc | undefined,
     soft: boolean,
@@ -39405,10 +36744,10 @@ class Assembler {
    * linear for those keys only. Equality never consults the hash, so a
    * collision (a copy that copied the slot, say) is only a collision. */
 
-  private readonly keyFns = new Map<string, number>();
-  private idhCounterG: number | null = null;
+  readonly keyFns = new Map<string, number>();
+  idhCounterG: number | null = null;
 
-  private keyFn(name: string, params: ValType[], locals: ValType[], body: (c: Code) => void): number {
+  keyFn(name: string, params: ValType[], locals: ValType[], body: (c: Code) => void): number {
     const hit = this.keyFns.get(name);
     if (hit !== undefined) return hit;
     const idx = this.mb.declareFunc(this.mb.funcType(params, [I32]), `%w.key.${name}`);
@@ -39419,7 +36758,7 @@ class Assembler {
     return idx;
   }
 
-  private idhCounter(): number {
+  idhCounter(): number {
     this.idhCounterG ??= this.mb.addGlobal(I32, true, (w) => {
       w.u8(0x41);
       w.sleb(0);
@@ -39428,7 +36767,7 @@ class Assembler {
   }
 
   /** Where `t`'s identity-hash slot lives, or null (a constant-hash kind). */
-  private idhSlotOf(t: IrType): { struct: number; field: number } | null {
+  idhSlotOf(t: IrType): { struct: number; field: number } | null {
     switch (t.kind) {
       case "record": {
         const info = this.recordInfo(t.shapeId, undefined, true);
@@ -39465,7 +36804,7 @@ class Assembler {
    * hash never changes once read).
    * Repeats are only hash collisions — equality never reads the slot — so a
    * wrap costs probe length, never correctness. */
-  private emitIdhRead(c: Code, slot: { struct: number; field: number }, L: number, H: number): void {
+  emitIdhRead(c: Code, slot: { struct: number; field: number }, L: number, H: number): void {
     c.localGet(L);
     c.structGet(slot.struct, slot.field);
     c.localTee(H);
@@ -39491,7 +36830,7 @@ class Assembler {
   }
 
   /** `%w.key.idh:<type>(ref) -> i32` — an object key's identity hash. */
-  private keyIdHashFn(t: IrType, val: ValType): number {
+  keyIdHashFn(t: IrType, val: ValType): number {
     const slot = this.idhSlotOf(t);
     return this.keyFn(`idh:${slot === null ? "const" : typeKey(t)}`, [slot === null ? EQ_REF : val], [I32], (c) => {
       if (slot === null) {
@@ -39508,7 +36847,7 @@ class Assembler {
     });
   }
 
-  private keyRefEqFn(val: ValType): number {
+  keyRefEqFn(val: ValType): number {
     return this.keyFn(`refEq:${valKey(val)}`, [val, val], [], (c) => {
       c.localGet(0);
       c.localGet(1);
@@ -39518,7 +36857,7 @@ class Assembler {
 
   /** A function key compares as `===` does: through the board-#89
    * identity unwrap (an adapted closure is its original). */
-  private keyFuncEqFn(val: ValType): number {
+  keyFuncEqFn(val: ValType): number {
     return this.keyFn(`fnEq:${valKey(val)}`, [val, val], [], (c) => {
       c.localGet(0);
       c.call(this.universalUnwrapFn());
@@ -39528,7 +36867,7 @@ class Assembler {
     });
   }
 
-  private keyI32EqFn(): number {
+  keyI32EqFn(): number {
     return this.keyFn("i32Eq", [I32, I32], [], (c) => {
       c.localGet(0);
       c.localGet(1);
@@ -39536,13 +36875,13 @@ class Assembler {
     });
   }
 
-  private keyBoolHashFn(): number {
+  keyBoolHashFn(): number {
     return this.keyFn("boolHash", [I32], [], (c) => c.localGet(0));
   }
 
   /** `%w.key.f64Hash(n)` — consistent with SameValueZero: every NaN one
    * hash, -0 with +0. */
-  private keyF64HashFn(): number {
+  keyF64HashFn(): number {
     return this.keyFn("f64Hash", [F64], [], (c) => {
       c.localGet(0);
       c.localGet(0);
@@ -39570,7 +36909,7 @@ class Assembler {
 
   /** `%w.key.strHash(s)` — a polynomial hash over the code units (any
    * string value: flattened first). */
-  private keyStrHashFn(): number {
+  keyStrHashFn(): number {
     const S = 1;
     const L = 2;
     const I = 3;
@@ -39614,17 +36953,17 @@ class Assembler {
 
   /** The static types whose views can reach a dynamic key, by view sig
    * (recorded at each jsView): a view hashes through its token's slot. */
-  private readonly viewSigTypes = new Map<number, IrType>();
-  private viewTokHashIdx: number | null = null;
+  readonly viewSigTypes = new Map<number, IrType>();
+  viewTokHashIdx: number | null = null;
 
   /** `%w.key.viewTokHash(sig, token)` — declared on first use, its body
    * built once every function is walked (finalizeKeyViewHash). */
-  private keyViewTokHashFn(): number {
+  keyViewTokHashFn(): number {
     this.viewTokHashIdx ??= this.mb.declareFunc(this.mb.funcType([I32, EQ_REF], [I32]), "%w.key.viewTokHash");
     return this.viewTokHashIdx;
   }
 
-  private finalizeKeyViewHash(): void {
+  finalizeKeyViewHash(): void {
     if (this.viewTokHashIdx === null) return;
     const c = new Code();
     for (const [sig, t] of this.viewSigTypes) {
@@ -39648,7 +36987,7 @@ class Assembler {
   /** `%w.key.dynHash(d)` — a dynamic key's hash, consistent with svZero:
    * primitives by value, a view by its token's identity hash, a plain
    * object or array by its payload's, everything else one constant. */
-  private keyDynHashFn(): number {
+  keyDynHashFn(): number {
     const dynT = this.dyn.dynT();
     const K = 1;
     const H = 2;
@@ -39751,7 +37090,7 @@ class Assembler {
   }
 
   /** `%w.key.dynNorm(d)` — a dynamic -0 key is stored as +0. */
-  private keyDynNormFn(): number {
+  keyDynNormFn(): number {
     const name = "dynNorm";
     const hit = this.keyFns.get(name);
     if (hit !== undefined) return hit;
@@ -39787,7 +37126,7 @@ class Assembler {
 
   /** `%w.key.ueq:<id>` — SameValueZero over a union: strict equality OR
    * SameValue (the one pair strict equality misses is NaN, NaN). */
-  private keyUnionEqFn(unionId: string, loc: SrcLoc | undefined): number | null {
+  keyUnionEqFn(unionId: string, loc: SrcLoc | undefined): number | null {
     const eq = this.unionEqHelper(unionId, false, loc);
     const sv = this.unionEqHelper(unionId, true, loc);
     if (eq === null || sv === null) return null;
@@ -39805,7 +37144,7 @@ class Assembler {
 
   /** `%w.key.uhash:<id>` — per arm: primitives by value, object arms by
    * their identity hash, unit arms by tag. */
-  private keyUnionHashFn(unionId: string, loc: SrcLoc | undefined): number | null {
+  keyUnionHashFn(unionId: string, loc: SrcLoc | undefined): number | null {
     const def = this.unionDef(unionId);
     const arms: { tag: number; arm: IrType; st: number; val: ValType }[] = [];
     for (let i = 0; i < def.arms.length; i++) {
@@ -39851,7 +37190,7 @@ class Assembler {
 
   /** `%w.key.unorm:<id>` — a union's -0 number arm is stored as +0; null
    * when the union has no number arm. */
-  private keyUnionNormFn(unionId: string, loc: SrcLoc | undefined): number | null {
+  keyUnionNormFn(unionId: string, loc: SrcLoc | undefined): number | null {
     const def = this.unionDef(unionId);
     const tag = def.arms.findIndex((a) => a.kind === "f64");
     if (tag < 0) return null;
@@ -39908,7 +37247,7 @@ class Assembler {
    * value type interned a MapInfo claiming `valKind: "ref"` while
    * `valVal` was the bare I32 placeholder — a struct whose declared
    * field type disagreed with the kind every reader would branch on. */
-  private mapValRepFor(
+  mapValRepFor(
     t: IrType,
     loc: SrcLoc | undefined,
     soft: boolean,
@@ -39930,14 +37269,14 @@ class Assembler {
    * distinct `scr_set_new_ref` entry point C doesn't need to share. */
   /** GH #183/#185: the table an untyped Map / WeakMap (map<jsval, jsval>)
    * or WeakSet (set<jsval>) stores its entries in. */
-  private builtinTableInfo(set: boolean): MapInfo {
+  builtinTableInfo(set: boolean): MapInfo {
     const t: IrType = set ? { kind: "set", elem: JSVAL } : { kind: "map", key: JSVAL, value: JSVAL };
     const info = this.mapInfoFor(t, undefined, false);
     if (info === null) throw new Error("wasm emitter: the untyped container table has no map representation");
     return info;
   }
 
-  private mapInfoFor(t: IrType, loc: SrcLoc | undefined, soft: boolean): MapInfo | null {
+  mapInfoFor(t: IrType, loc: SrcLoc | undefined, soft: boolean): MapInfo | null {
     if (t.kind !== "map" && t.kind !== "set") {
       throw new Error(`mapInfoFor on a non-map/set type ${t.kind}`);
     }
@@ -39972,7 +37311,7 @@ class Assembler {
    * needed — matches scr_kill_pid_check's own comment verbatim. Leaves
    * `pidLocal` UNCHANGED; the caller converts to i32 only after this
    * passes. */
-  private emitKillPidCheck(code: Code, pidLocal: number): void {
+  emitKillPidCheck(code: Code, pidLocal: number): void {
     code.localGet(pidLocal);
     code.f64Const(-2147483648);
     code.f64Ge();
@@ -40013,7 +37352,7 @@ class Assembler {
    * reproduced INCLUDING its number, never merged into a later pass's fs
    * enumeration). Pushes the BOOL `true` result on the success path;
    * every failure path unwinds and never returns to the caller. */
-  private emitKillResultRender(code: Code): void {
+  emitKillResultRender(code: Code): void {
     const status = this.acquireScratch(I32);
     code.localSet(status);
     code.localGet(status);
@@ -40052,13 +37391,13 @@ class Assembler {
     this.releaseScratch(I32, status);
   }
 
-  private warnHintPrintedGlobal: number | null = null;
+  warnHintPrintedGlobal: number | null = null;
   /** "once per process" flag for the trace-warnings hint line — INC-26
    * P3, B-7 (measured, warnreport.mjs sha256 ca67b280b0dfce6567a0ccf2a27
    * b312622615cccff170786592120c6e86ffad6, this session): the hint
    * follows ONLY the FIRST default-reported warning, coded or not, and
    * never repeats. */
-  private warnHintPrintedG(): number {
+  warnHintPrintedG(): number {
     this.warnHintPrintedGlobal ??= this.mb.addGlobal(I32, true, (w) => {
       w.u8(0x41);
       w.sleb(0);
@@ -40085,7 +37424,7 @@ class Assembler {
    * listener with the emits last in the turn) — ONLY a forced-host order
    * row can, and none exists yet. FLAGGED FOR THE FREEZE/REVIEW, not
    * decided silently. */
-  private emitProcessEmitWarning(code: Code, argsExpr: IrExpr): void {
+  emitProcessEmitWarning(code: Code, argsExpr: IrExpr): void {
     const dynRefT = this.dyn.dynRef();
     const dynT = this.dyn.dynT();
     const objRefT = this.dyn.objRef();
@@ -40391,7 +37730,7 @@ class Assembler {
    * Buffer (the BYTES payload's Buffer flag set) — a crossing whose node
    * the checker types as a Buffer (SEMANTICS.md S037's GH #138 amendment).
    * The bytes are aliased, as every bytes crossing is (S014). */
-  private emitBufferDynBox(value: WExpr): void {
+  emitBufferDynBox(value: WExpr): void {
     const code = this.fn.code;
     const bref = this.acquireScratch(this.bytesB.bytesRef());
     this.walkExpr(value);
@@ -40411,7 +37750,7 @@ class Assembler {
    * exception cell writes — builds a %Error-class instance VALUE and
    * leaves it on the stack, for a caller that wants to PASS the error
    * around (to `dyn.fromError()`, here) rather than throw it. */
-  private emitBuildPlainError(
+  emitBuildPlainError(
     code: Code,
     pushName: (c: Code) => void,
     pushMessage: (c: Code) => void,
@@ -40426,7 +37765,7 @@ class Assembler {
     code.structNew(exc.errT);
   }
 
-  private defaultWarningReportFunc: number | null = null;
+  defaultWarningReportFunc: number | null = null;
 
   /** `%w.proc.defaultWarningReport(warning: dyn) -> void` (L5: the SECOND
    * half of what `process.emitWarning`'s deferred marker does, after
@@ -40440,7 +37779,7 @@ class Assembler {
    * function (own numbered locals, not `this.fn`/`acquireScratch`) since
    * `process.ts`'s `dispatchWarnings` calls it by index from ITS OWN
    * body, not inline at any one call site. */
-  private defaultWarningReportHelper(): number {
+  defaultWarningReportHelper(): number {
     if (this.defaultWarningReportFunc !== null) return this.defaultWarningReportFunc;
     const dynRefT = this.dyn.dynRef();
     const dynT = this.dyn.dynT();
@@ -40562,7 +37901,7 @@ class Assembler {
    * comparisons under IEEE754) and +Infinity (finite upper bound, not a
    * separate isFinite check) in one shot; the caller checks `user` BEFORE
    * `system`, matching the C's own call order exactly. */
-  private emitCpuPrevFieldCheck(code: Code, valLocal: number, propName: string): void {
+  emitCpuPrevFieldCheck(code: Code, valLocal: number, propName: string): void {
     code.localGet(valLocal);
     code.f64Const(0);
     code.f64Ge();
@@ -40594,7 +37933,7 @@ class Assembler {
    * text (measured, rev-chdir-eloop-p3.out 2351e4b6, carried verbatim
    * from the sealed brief rather than re-measured this session). A
    * SEPARATE namespace from kill's -1/-2/-3 — never merged. */
-  private static readonly CHDIR_CODES: readonly (readonly [number, string, string])[] = [
+  static readonly CHDIR_CODES: readonly (readonly [number, string, string])[] = [
     [-1, "ENOENT", "no such file or directory"],
     [-2, "ENOTDIR", "not a directory"],
     [-3, "EACCES", "permission denied"],
@@ -40615,7 +37954,7 @@ class Assembler {
    * for one arm this pass measures as unreachable on Linux by
    * construction; the conservative choice is no `.code`, matching kill's
    * own precedent for its structurally identical fallback arm. */
-  private emitChdirErrorRender(code: Code, statusLocal: number, beforeLocal: number, dirLocal: number): void {
+  emitChdirErrorRender(code: Code, statusLocal: number, beforeLocal: number, dirLocal: number): void {
     for (const [value, name, text] of Assembler.CHDIR_CODES) {
       code.localGet(statusLocal);
       code.i32Const(value);
@@ -40687,7 +38026,7 @@ class Assembler {
    * void-if that either throws (unreachable after) or falls through to
    * the NEXT sequential check, never an else-chain (matching the
    * date.toISO-style "throw then continue" idiom already in this file). */
-  private emitKillNamedErrorCheck(code: Code, statusLocal: number, value: number, name: string): void {
+  emitKillNamedErrorCheck(code: Code, statusLocal: number, value: number, name: string): void {
     code.localGet(statusLocal);
     code.i32Const(value);
     code.i32Eq();
@@ -40697,7 +38036,7 @@ class Assembler {
     this.close();
   }
 
-  private pushStrLit(value: string): void {
+  pushStrLit(value: string): void {
     this.pushStrLitInto(this.fn.code, value);
   }
 
@@ -40709,10 +38048,10 @@ class Assembler {
    * allocate itself (strings.ts's header invariant; SCRIPTC_WASM_LIT_CHECK=1
    * re-verifies a pooled literal's units at every use and traps on a
    * mismatch). */
-  private readonly litGlobals = new Map<string, number>();
-  private litCheckFunc: number | null = null;
+  readonly litGlobals = new Map<string, number>();
+  litCheckFunc: number | null = null;
 
-  private pushStrLitInto(c: Code, value: string): void {
+  pushStrLitInto(c: Code, value: string): void {
     // UTF-16LE code units, raw — charCodeAt preserves lone surrogates
     // (TextEncoder would replace them and break identity, S002). The
     // array.new_data offset is in BYTES into the segment, the size in
@@ -40760,7 +38099,7 @@ class Assembler {
 
   /** SCRIPTC_WASM_LIT_CHECK=1: %w.litCheck(s, off, len) → s, trapping
    * unless the pooled array still holds the segment's units. */
-  private litCheckHelper(): number {
+  litCheckHelper(): number {
     if (this.litCheckFunc !== null) return this.litCheckFunc;
     const sref: ValType = { kind: "ref", nullable: false, typeIndex: this.strType };
     const idx = this.mb.declareFunc(this.mb.funcType([sref, I32, I32], [sref]), "%w.litCheck");
@@ -40784,7 +38123,7 @@ class Assembler {
 
   /** The literal-operand float fold (SEMANTICS.md S036) -- one rule for
    * every lane, float-fold.ts. */
-  private tryFoldFloatConst(e: IrExpr): number | undefined {
+  tryFoldFloatConst(e: IrExpr): number | undefined {
     return foldFloatConst(e);
   }
 
@@ -40792,21 +38131,21 @@ class Assembler {
 
   /** Is this binding (a local of the current function, or a global) held
    * in an i32 slot? */
-  private isI32Binding(localId: string): boolean {
+  isI32Binding(localId: string): boolean {
     return this.fn.i32Locals.has(localId) || this.i32Plan.globals.has(localId);
   }
 
-  private readonly i32Lookup = (id: string): Range | null => this.fn.i32Locals.get(id) ?? this.i32Plan.globals.get(id) ?? null;
+  readonly i32Lookup = (id: string): Range | null => this.fn.i32Locals.get(id) ?? this.i32Plan.globals.get(id) ?? null;
 
   /** The expression's exact-integer range (i32.ts), or null. */
-  private rangeOf(e: WExpr): Range | null {
+  rangeOf(e: WExpr): Range | null {
     if (NO_I32) return null;
     return exprRange(e as IrExpr, this.i32Lookup);
   }
 
   /** Emits an f64 expression proven int32-valued (rangeOf within int32)
    * as that same value in an i32. */
-  private walkI32Exact(e: WExpr): void {
+  walkI32Exact(e: WExpr): void {
     const code = this.fn.code;
     const r = this.rangeOf(e);
     if (!inInt32(r)) throw new Error(`wasm emitter bug: walkI32Exact on an expression not proven int32 (${e.kind})`);
@@ -40893,7 +38232,7 @@ class Assembler {
   }
 
   /** Emits ToInt32 of an f64 expression as an i32 (a bitwise operand). */
-  private walkI32(e: WExpr): void {
+  walkI32(e: WExpr): void {
     const code = this.fn.code;
     const r = this.rangeOf(e);
     if (inInt32(r)) {
@@ -40931,7 +38270,7 @@ class Assembler {
   /** ToInt32 of the f64 on the stack, inline: |x| < 2^63 (NaN fails)
    * truncates through i64 and wraps — exactly ToInt32's modular
    * truncation; anything else takes %w.toInt32. */
-  private emitToInt32(): void {
+  emitToInt32(): void {
     const code = this.fn.code;
     if (NO_I32) {
       code.call(this.toInt32Helper());
@@ -40955,7 +38294,7 @@ class Assembler {
 
   /** A bitwise operator over its operands' ToInt32, as an i32 (the bits;
    * `>>>`'s are its uint32 value's). */
-  private emitBitwiseI32(e: Extract<IrExpr, { kind: "bin" }>): void {
+  emitBitwiseI32(e: Extract<IrExpr, { kind: "bin" }>): void {
     const code = this.fn.code;
     this.walkI32(e.left);
     this.walkI32(e.right);
@@ -40968,7 +38307,7 @@ class Assembler {
   }
 
   /** `.length` of an array or string as an i32 (no f64 round trip). */
-  private emitLengthI32(e: WExpr): boolean {
+  emitLengthI32(e: WExpr): boolean {
     const code = this.fn.code;
     if (e.kind === "arrIntrinsic") {
       const rt = e.receiver.type;
@@ -40988,7 +38327,7 @@ class Assembler {
     return false;
   }
 
-  private emitBin(e: Extract<IrExpr, { kind: "bin" }>): void {
+  emitBin(e: Extract<IrExpr, { kind: "bin" }>): void {
     const code = this.fn.code;
     // Conservative literal-operand constant folding (SEMANTICS.md S036).
     // Folding covers `**` too: a literal-literal exponentiation folds to
@@ -41247,7 +38586,7 @@ class Assembler {
    * throw (confirmed against may-throw.ts: neither `mapIntrinsic` nor
    * `setIntrinsic` appears in its switch), so nothing here ever needs a
    * pending-exception check. */
-  private emitMapIntrinsic(e: Extract<IrExpr, { kind: "mapIntrinsic" }>): void {
+  emitMapIntrinsic(e: Extract<IrExpr, { kind: "mapIntrinsic" }>): void {
     const code = this.fn.code;
     const rt = e.receiver.type;
     if (rt.kind !== "map") throw new Error("mapIntrinsic on a non-map receiver");
@@ -41462,7 +38801,7 @@ class Assembler {
    * object-keys.md): a key that is not an object throws Node's TypeError
    * (after every operand evaluated, Node's order); get/has/delete simply
    * miss. `value` null: a WeakSet (the set's constant value). */
-  private emitWeakSet(info: MapInfo, recv: IrExpr, key: IrExpr, value: IrExpr | null, message: string): void {
+  emitWeakSet(info: MapInfo, recv: IrExpr, key: IrExpr, value: IrExpr | null, message: string): void {
     const code = this.fn.code;
     const mr = this.maps.mapRef(info);
     const R = this.acquireScratch(mr);
@@ -41495,7 +38834,7 @@ class Assembler {
 
   /** `%w.key.weakOk(d)` — can this dynamic value be a weak key (an object
    * or function; never a primitive, null or undefined)? */
-  private keyWeakOkFn(): number {
+  keyWeakOkFn(): number {
     return this.keyFn("weakOk", [this.dyn.dynRef()], [I32], (c) => {
       c.localGet(0);
       c.refIsNull();
@@ -41517,7 +38856,7 @@ class Assembler {
     });
   }
 
-  private emitSetIntrinsic(e: Extract<IrExpr, { kind: "setIntrinsic" }>): void {
+  emitSetIntrinsic(e: Extract<IrExpr, { kind: "setIntrinsic" }>): void {
     const code = this.fn.code;
     const rt = e.receiver.type;
     if (rt.kind !== "set") throw new Error("setIntrinsic on a non-set receiver");
@@ -41599,7 +38938,7 @@ class Assembler {
   /** Array method/property dispatch. Receiver first, then arguments in
    * source order; push evaluates every argument BEFORE appending (an
    * argument reading .length must not see earlier appends). */
-  private emitArrIntrinsic(e: Extract<IrExpr, { kind: "arrIntrinsic" }>): void {
+  emitArrIntrinsic(e: Extract<IrExpr, { kind: "arrIntrinsic" }>): void {
     const code = this.fn.code;
     const rt = e.receiver.type;
     if (rt.kind !== "array") throw new Error("arrIntrinsic on a non-array receiver");
@@ -41871,10 +39210,10 @@ class Assembler {
     }
   }
 
-  private arraySortField: ArraySort | null = null;
+  arraySortField: ArraySort | null = null;
 
   /** V8's sorts (sort.ts), one instance per element and comparator type. */
-  private get arraySort(): ArraySort {
+  get arraySort(): ArraySort {
     this.arraySortField ??= new ArraySort(this.mb, () => this.exc().kindG);
     return this.arraySortField;
   }
@@ -41882,7 +39221,7 @@ class Assembler {
   /** `arr.sort` / `arr.toSorted` / the typed-array element sort: the comparator (or
    * the default order's nothing) picks the instance; a comparator's exception
    * surfaces at the pending check below. */
-  private emitArrSort(e: Extract<IrExpr, { kind: "arrIntrinsic" }>, rt: IrType & { kind: "array" }, info: VecInfo): void {
+  emitArrSort(e: Extract<IrExpr, { kind: "arrIntrinsic" }>, rt: IrType & { kind: "array" }, info: VecInfo): void {
     const code = this.fn.code;
     const f = e.args[0];
     const inst = this.sortInstanceFor(e.method === "typedSort", rt, info, f, e.loc);
@@ -41930,7 +39269,7 @@ class Assembler {
    * closure; without, the default order: strings by UTF-16 code unit, numbers by their
    * decimal spellings (SortCompareDefault, with its two-small-integers shortcut), and
    * a typed array's numbers numerically. */
-  private sortInstanceFor(
+  sortInstanceFor(
     typed: boolean,
     rt: IrType & { kind: "array" },
     info: VecInfo,
@@ -42025,13 +39364,13 @@ class Assembler {
     return inst;
   }
 
-  private readonly sortInstances = new Map<string, SortInstance>();
-  private readonly sortClassifiers = new Map<string, number>();
+  readonly sortInstances = new Map<string, SortInstance>();
+  readonly sortClassifiers = new Map<string, number>();
 
   /** %w.sort.classify:<elem>(x) → 0 an element, 1 its kind's undefined, 2 a hole
    * (sort-classify.ts): typed slots sort a hole where undefined sorts (S119),
    * `any[]`'s dyn slots past the undefineds, as Node does (GH #214). */
-  private sortClassify(rt: IrType & { kind: "array" }, info: VecInfo): number {
+  sortClassify(rt: IrType & { kind: "array" }, info: VecInfo): number {
     const unionUndefTag = rt.elem.kind === "union" ? this.undefinedArmTag(rt.elem.unionId) : -1;
     const key = `${info.key}:${unionUndefTag}`;
     const hit = this.sortClassifiers.get(key);
@@ -42048,7 +39387,7 @@ class Assembler {
 
   /** (ctx, x, y) → f64: %TypedArray%.prototype.sort's default order, numeric with -0
    * below +0 and NaN last. */
-  private emitNumericCompare(c: Code): void {
+  emitNumericCompare(c: Code): void {
     const X = 1;
     const Y = 2;
     const ret = (v: number): void => {
@@ -42101,7 +39440,7 @@ class Assembler {
   /** Clears buf[len - 1] after a pop/shift (ref elements only): the
    * vacated slot would otherwise keep the removed element alive until a
    * push overwrites it. `vec` holds the vector, `len` the OLD length. */
-  private clearVacatedSlot(info: VecInfo, vec: number, len: number): void {
+  clearVacatedSlot(info: VecInfo, vec: number, len: number): void {
     if (!info.refElem || info.elemVal.kind !== "ref") return;
     const code = this.fn.code;
     code.localGet(vec);
@@ -42118,7 +39457,7 @@ class Assembler {
    * Unit U: the slot undefineds are falsy — the f64 one is a NaN (already
    * false), a null string is false, and a bool reads through `& 1` (its
    * undefined is 2). */
-  private emitTruthiness(k: "f64" | "string" | "bool", s: number): void {
+  emitTruthiness(k: "f64" | "string" | "bool", s: number): void {
     const code = this.fn.code;
     switch (k) {
       case "f64":
@@ -42168,7 +39507,7 @@ class Assembler {
   /** Unit U: the f64 on the stack, with exactly the undefined pattern
    * replaced by NaN (ToNumber(undefined)); every other value, a real
    * signaling NaN included, keeps its bits (S100). */
-  private emitUndefPatternToNaN(code: Code = this.fn.code): void {
+  emitUndefPatternToNaN(code: Code = this.fn.code): void {
     const t = this.acquireScratch(F64);
     code.localTee(t);
     code.i64ReinterpretF64();
@@ -42182,13 +39521,13 @@ class Assembler {
     this.releaseScratch(F64, t);
   }
 
-  private holesMadeField: number | null = null;
+  holesMadeField: number | null = null;
 
   /** Unit U (SEMANTICS.md S119 (i)): the two flags that keep a plain record
    * field's undefined exact or loud: "missing" — a checked value lacked a
    * required key; "explicit" — a may-be-undefined value was stored in a
    * plain field and held undefined. */
-  private undefFlag(which: "missing" | "explicit"): number {
+  undefFlag(which: "missing" | "explicit"): number {
     const hit = this.undefFlags.get(which);
     if (hit !== undefined) return hit;
     const g = this.mb.addGlobal(I32, true, (w) => {
@@ -42198,11 +39537,11 @@ class Assembler {
     this.undefFlags.set(which, g);
     return g;
   }
-  private readonly undefFlags = new Map<string, number>();
-  private fieldAbsentFunc: number | null = null;
+  readonly undefFlags = new Map<string, number>();
+  fieldAbsentFunc: number | null = null;
 
   /** %w.undef.absent(isUndef) → is this plain field a missing key? */
-  private fieldAbsentHelper(): number {
+  fieldAbsentHelper(): number {
     if (this.fieldAbsentFunc !== null) return this.fieldAbsentFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([I32], [I32]), "%w.undef.absent");
     this.fieldAbsentFunc = idx;
@@ -42228,7 +39567,7 @@ class Assembler {
   /** The value of a plain record field is on the stack: note an explicit
    * undefined (S119 (i)). Only in a module where a value can lack a key,
    * and only for a value that may hold undefined. */
-  private emitNoteExplicitUndef(value: WExpr, t: IrType, loc: SrcLoc | undefined): void {
+  emitNoteExplicitUndef(value: WExpr, t: IrType, loc: SrcLoc | undefined): void {
     if (!this.undefMarksLive) return;
     if (t.kind === "union" || t.kind === "dyn" || t.kind === "jsval" || t.kind === "void" || t.kind === "caught" || isUnitType(t)) return;
     const noUndef = (v: WExpr): boolean => {
@@ -42263,7 +39602,7 @@ class Assembler {
 
   /** Unit U (SEMANTICS.md S119): the module's "a hole was made" flag — an
    * i32 global the first write past an array's end sets. */
-  private holesMadeGlobal(): number {
+  holesMadeGlobal(): number {
     this.holesMadeField ??= this.mb.addGlobal(I32, true, (w) => {
       w.u8(0x41); // i32.const 0
       w.sleb(0);
@@ -42277,7 +39616,7 @@ class Assembler {
    * undefined against a number/boolean, or both string sides undefined)
    * the program ends at the pre-rendered fence; otherwise an undefined
    * operand reads as the text "undefined", as before. */
-  private emitConcatOperandsNaNFenced(e: Extract<WExpr, { kind: "strConcat" }>, flat: boolean): void {
+  emitConcatOperandsNaNFenced(e: Extract<WExpr, { kind: "strConcat" }>, flat: boolean): void {
     const code = this.fn.code;
     const vt = flat ? this.strRef : STR_VAL;
     const nan = e.undefNaN!;
@@ -42315,7 +39654,7 @@ class Assembler {
   /** Unit U: the string value on the stack, with its undefined (null)
    * replaced by the text "undefined" — JS's ToString of undefined, for
    * concatenation and templates. */
-  private emitStrUndefAsText(code: Code = this.fn.code, flat = false): void {
+  emitStrUndefAsText(code: Code = this.fn.code, flat = false): void {
     const vt = flat ? this.strRef : STR_VAL;
     const t = this.acquireScratch(vt);
     code.localTee(t);
@@ -42329,7 +39668,7 @@ class Assembler {
   }
 
   /** Pushes the undefined a plain slot of type `t` holds. */
-  private emitSlotUndef(t: IrType, loc: SrcLoc | undefined, code: Code = this.fn.code): void {
+  emitSlotUndef(t: IrType, loc: SrcLoc | undefined, code: Code = this.fn.code): void {
     if (t.kind === "union") {
       const tag = this.undefinedArmTag(t.unionId);
       code.globalGet(this.unions.unitGlobal(tag >= 0 ? tag : UNDEF_UNION_TAG));
@@ -42355,7 +39694,7 @@ class Assembler {
 
   /** The value of type `t` on the stack → i32: does it hold its slot
    * kind's undefined? */
-  private emitIsUndefOnStack(t: IrType, code: Code = this.fn.code, tagScratch?: number): void {
+  emitIsUndefOnStack(t: IrType, code: Code = this.fn.code, tagScratch?: number): void {
     if (t.kind === "union") {
       const undefTag = this.undefinedArmTag(t.unionId);
       code.structGet(this.unions.base(), 0);
@@ -42394,7 +39733,7 @@ class Assembler {
   /** `scr_dyn_is_nullish` inline: the two unit kinds, off the tag. The
    * short-circuit test behind `??` and `?.` over a dyn value — the
    * FALSY scalars (0, "", false) are emphatically not nullish. */
-  private emitDynNullish(s: number): void {
+  emitDynNullish(s: number): void {
     const code = this.fn.code;
     const k = this.acquireScratch(I32);
     code.localGet(s);
@@ -42432,9 +39771,9 @@ class Assembler {
    * boxing path (envTypeFor's struct family, never a bare string array)
    * — so a placeholder can never coincidentally `===` a real function
    * either (zz6c's own probe). */
-  private nativeMethodPlaceholderFns = new Map<string, number>();
-  private ctorGetFns = new Map<string, number>();
-  private ctorPlaceholderFns = new Map<string, number>();
+  nativeMethodPlaceholderFns = new Map<string, number>();
+  ctorGetFns = new Map<string, number>();
+  ctorPlaceholderFns = new Map<string, number>();
   /** GH #135: `x.constructor` read off a dynamic value, `(d) -> dyn`. The
    * keyed read comes first (an own or chain member, a typed array's
    * constructor, a nullish receiver's TypeError — or, `optional`, its
@@ -42458,11 +39797,11 @@ class Assembler {
    * `undefined` on a miss (a JavaScript source, or a program that kept the
    * checked-dynamic world) rather than U1a's fence (a TypeScript source in
    * the one dynamic world). */
-  private ctorKeepsUndefined(loc: SrcLoc | undefined): boolean {
+  ctorKeepsUndefined(loc: SrcLoc | undefined): boolean {
     return this.mod.sharedDynamic !== true || isJsSourceLoc(loc);
   }
 
-  private ctorGetHelper(keepUndefined: boolean, optional: boolean, loc: SrcLoc | undefined, callee = false): number {
+  ctorGetHelper(keepUndefined: boolean, optional: boolean, loc: SrcLoc | undefined, callee = false): number {
     // A fence names its site, so a helper is per site.
     const at = this.fenceSiteTag(loc);
     const key = `${callee ? "call" : keepUndefined ? "undef" : "fence"}:${optional ? 1 : 0}${at}`;
@@ -42609,7 +39948,7 @@ class Assembler {
    * moves it. An untagged plain Error answers Error; one rebuilt from a
    * foreign name (a host's, the engine's, a marker-carrying object's)
    * stops by name. */
-  private emitPlainErrorCtor(c: Code, er: number, fence: (text: string) => void): void {
+  emitPlainErrorCtor(c: Code, er: number, fence: (text: string) => void): void {
     const named = (name: string, arity: number, isClass: boolean): void => {
       this.emitErrHasTag(c, er, name);
       c.ifVoid();
@@ -42635,7 +39974,7 @@ class Assembler {
    * stamped with — %Error's class tag for the five names the runtime
    * builds a plain Error under (RUNTIME_PLAIN_ERROR_TAGS), the class's own
    * vt otherwise. */
-  private errVtGlobal(className: string, name: string): number {
+  errVtGlobal(className: string, name: string): number {
     if (className === "%Error" && RUNTIME_PLAIN_ERROR_TAGS.includes(name)) return this.classes.vtAliasGlobal("%Error", name);
     return this.classes.vtGlobal(className);
   }
@@ -42646,7 +39985,7 @@ class Assembler {
    * and the foreign tag for any other name — unless `others` is "plain",
    * where any other name is an untagged Error (a name the tier itself
    * gave: structuredClone's clone). */
-  private emitPlainErrVtByName(c: Code, nameLocal: number, others: "foreign" | "plain"): void {
+  emitPlainErrVtByName(c: Code, nameLocal: number, others: "foreign" | "plain"): void {
     const vtRef = this.classes.ciRef();
     c.localGet(nameLocal);
     c.refIsNull();
@@ -42678,7 +40017,7 @@ class Assembler {
 
   /** GH #141: push whether error local `er` carries %Error's class tag
    * `tag` (its vt IS that tag's global). */
-  private emitErrHasTag(c: Code, er: number, tag: string): void {
+  emitErrHasTag(c: Code, er: number, tag: string): void {
     c.localGet(er);
     c.structGet(this.exc().errT, 0);
     c.globalGet(this.classes.vtAliasGlobal("%Error", tag));
@@ -42689,7 +40028,7 @@ class Assembler {
    * located fences carry (lowerer.ts locateRuntimeFences), from the
    * frontend's source texts (emitWasmModule's `sourceTexts`); "" without
    * them. */
-  private fenceSiteTag(loc: SrcLoc | undefined): string {
+  fenceSiteTag(loc: SrcLoc | undefined): string {
     if (loc === undefined) return "";
     const text = fenceSourceTexts?.get(loc.file);
     if (text === undefined) return "";
@@ -42700,7 +40039,7 @@ class Assembler {
 
   /** A user error class's constructor `length`: its declared parameter
    * count (SEMANTICS.md S020's approximation of a function's `length`). */
-  private ctorLength(className: string): number {
+  ctorLength(className: string): number {
     if (this.classes.meta(className)?.def.implicitCtor === true) return 0;
     const fn = this.funcByName.get(`%${className}.constructor`) ?? this.mod.functions.find((f) => f.name === `%${className}.constructor`);
     return fn === undefined ? 0 : Math.max(0, fn.params.length - 1);
@@ -42713,7 +40052,7 @@ class Assembler {
    * Node defines in JavaScript (a user class, AssertionError), which
    * util.inspect renders `[class X extends Y]` in Node: inspecting one is
    * a named fence too. */
-  private ctorPlaceholderHelper(key: string, name: string, arity: number, isClass: boolean): number {
+  ctorPlaceholderHelper(key: string, name: string, arity: number, isClass: boolean): number {
     const hit = this.ctorPlaceholderFns.get(key);
     if (hit !== undefined) return hit;
     const dynRef = this.dyn.dynRef();
@@ -42751,7 +40090,7 @@ class Assembler {
     return idx;
   }
 
-  private convThunks = new Map<string, number>();
+  convThunks = new Map<string, number>();
 
   /** The call glue of String / Number / Boolean as function values: JS
    * argument count decides (`String()` is "", `Number()` 0, `Boolean()`
@@ -42761,7 +40100,7 @@ class Assembler {
    * it), Boolean(v) (ToBoolean). Extra arguments are ignored, as in JS. A
    * throw inside leaves the cell pending and answers null (callFn's
    * contract). */
-  private convThunk(name: "String" | "Number" | "Boolean"): number {
+  convThunk(name: "String" | "Number" | "Boolean"): number {
     const hit = this.convThunks.get(name);
     if (hit !== undefined) return hit;
     const dyn = this.dyn;
@@ -42829,7 +40168,7 @@ class Assembler {
     return thunk;
   }
 
-  private nativeMethodPlaceholderHelper(name: string, arity: number): number {
+  nativeMethodPlaceholderHelper(name: string, arity: number): number {
     const hit = this.nativeMethodPlaceholderFns.get(name);
     if (hit !== undefined) return hit;
     const dynRef = this.dyn.dynRef();
@@ -42921,7 +40260,7 @@ class Assembler {
    * possibly-drifting copy of the fence-table list. May throw
    * (a nullish receiver, or the fence itself) — the caller owns the
    * pending check. */
-  private emitDynGetProp(code: Code, name: string, keepUndefined = false, loc?: SrcLoc, locals?: IcLocals): void {
+  emitDynGetProp(code: Code, name: string, keepUndefined = false, loc?: SrcLoc, locals?: IcLocals): void {
     if (name === "constructor") {
       code.call(this.ctorGetHelper(keepUndefined, false, loc));
       return;
@@ -42953,11 +40292,11 @@ class Assembler {
     code.call(this.dyn.keyGet());
   }
 
-  private readIc: ReadIc | null = null;
+  readIc: ReadIc | null = null;
 
   /** A dynamic call site's fresh, empty argument vector, left on the stack
    * (counted as arg-vecs in the stats mode, ic-stats.ts). */
-  private newArgVec(code: Code): void {
+  newArgVec(code: Code): void {
     code.f64Const(0);
     code.call(this.vecs.newLen(this.dynVecInfo()));
     countArgVec(code);
@@ -42965,19 +40304,19 @@ class Assembler {
 
   /** U8b: the cached read `recv.key` (ic-read.ts), the receiver box on the
    * stack; leaves keyGet's answer (the caller owns the pending check). */
-  private emitIcGet(code: Code, key: string, optional: boolean, locals: IcLocals): void {
+  emitIcGet(code: Code, key: string, optional: boolean, locals: IcLocals): void {
     this.theReadIc().emitGet(code, key, optional, locals);
   }
 
-  private theReadIc(): ReadIc {
+  theReadIc(): ReadIc {
     this.readIc ??= new ReadIc(this.dyn, { pushStrLit: (c, v) => this.pushStrLitInto(c, v) });
     return this.readIc;
   }
 
-  private callIcInst: CallIc | null = null;
+  callIcInst: CallIc | null = null;
 
   /** U8e: the method-call cache and the direct entries (ic-call.ts). */
-  private callIc(): CallIc {
+  callIc(): CallIc {
     this.callIcInst ??= new CallIc(this.dyn, this.theReadIc());
     return this.callIcInst;
   }
@@ -42985,7 +40324,7 @@ class Assembler {
   /** U8e: the member lookup of a method call by a literal name, before
    * its arguments (ic-call.ts emitLookup), into a scratch local the caller
    * releases. */
-  private emitMethodLookup(name: string, recv: number, cached: boolean): number {
+  emitMethodLookup(name: string, recv: number, cached: boolean): number {
     const code = this.fn.code;
     const m = this.acquireScratch(this.dyn.dynRef());
     this.callIc().emitLookup(code, name, recv, cached ? this.scratchLocals() : null);
@@ -42999,7 +40338,7 @@ class Assembler {
    * arguments into locals, then the member's direct entry, or an argument
    * vector and invokeFound. Leaves the call's answer (the caller owns the
    * pending check). */
-  private emitCachedCall(args: IrExpr[], name: string, what: string, recv: number): void {
+  emitCachedCall(args: IrExpr[], name: string, what: string, recv: number): void {
     const code = this.fn.code;
     const dynRef = this.dyn.dynRef();
     const member = this.emitMethodLookup(name, recv, args.length <= DIRECT_MAX);
@@ -43036,15 +40375,15 @@ class Assembler {
     this.releaseScratch(dynRef, member);
   }
 
-  private writeIc: WriteIc | null = null;
-  private litShape: LitShape | null = null;
-  private boxIntern: BoxIntern | null = null;
+  writeIc: WriteIc | null = null;
+  litShape: LitShape | null = null;
+  boxIntern: BoxIntern | null = null;
 
   /** U8c: a value headed for a dynamic object's entry. A typed number
    * (`jsMarshal` of an f64 that cannot be a slot's undefined) boxes
    * through the small-integer table, a number literal to its constant box
    * (box-intern.ts); anything else walks as usual. */
-  private walkStoredValue(e: IrExpr): void {
+  walkStoredValue(e: IrExpr): void {
     if (e.kind === "jsMarshal" && e.value.type.kind === "f64") {
       this.boxIntern ??= new BoxIntern(this.dyn);
       if (e.value.kind === "numLit") {
@@ -43069,7 +40408,7 @@ class Assembler {
   /** U8c: the write `recv.key = value` (sloppy-mode code's when `sloppy`)
    * through the site's store cache (ic-write.ts): walks the receiver, then
    * the value, then writes; the caller owns the pending check. */
-  private emitIcSet(key: string, sloppy: boolean, recv: IrExpr, value: IrExpr): void {
+  emitIcSet(key: string, sloppy: boolean, recv: IrExpr, value: IrExpr): void {
     const code = this.fn.code;
     this.writeIc ??= new WriteIc(this.dyn, { pushStrLit: (c, v) => this.pushStrLitInto(c, v) });
     const dynRef = this.dyn.dynRef();
@@ -43095,7 +40434,7 @@ class Assembler {
   /** U8c: a plain dynamic object literal whose keys are all string
    * literals, built through its site's final shape (lit-shape.ts); leaves
    * the payload in local `o`. False (nothing emitted) for any other. */
-  private emitLitShaped(fields: { key: IrExpr; value: IrExpr }[], o: number): boolean {
+  emitLitShaped(fields: { key: IrExpr; value: IrExpr }[], o: number): boolean {
     const keys: string[] = [];
     for (const f of fields) {
       // dynObjLit's keys are strings; jsOp objLit's are marshaled strings
@@ -43110,12 +40449,12 @@ class Assembler {
   }
 
   /** The current function's scratch pool as cache-read locals. */
-  private scratchLocals(): IcLocals {
+  scratchLocals(): IcLocals {
     return { get: (t) => this.acquireScratch(t), put: (t, i) => this.releaseScratch(t, i) };
   }
 
-  private protoFenceGetPropFns = new Map<string, number>();
-  private protoFenceGetPropHelper(name: string): number {
+  protoFenceGetPropFns = new Map<string, number>();
+  protoFenceGetPropHelper(name: string): number {
     const hit = this.protoFenceGetPropFns.get(name);
     if (hit !== undefined) return hit;
     const dynRef = this.dyn.dynRef();
@@ -43275,20 +40614,20 @@ class Assembler {
    * every call, not just every callsite) — and needs no lazy-init
    * dance since freshness is exactly what is wanted here, unlike an
    * ordinary capture-free closure value. */
-  private fnEvalClosMarkerT: number | null = null;
-  private fnEvalClosMarkerType(): number {
+  fnEvalClosMarkerT: number | null = null;
+  fnEvalClosMarkerType(): number {
     this.fnEvalClosMarkerT ??= this.mb.openStructType("fnEval:clos", []);
     return this.fnEvalClosMarkerT;
   }
 
-  private fnEvalSeq = 0;
+  fnEvalSeq = 0;
 
   /** Builds one synthetic thunk for a recognized plan. Returns the
    * thunk's function index, or null (a named refusal already fired;
    * the function is left as a published `unreachable` stub via
    * `walkerDead`, per this file's established mid-build-failure
    * convention — the caller must not reference the index further). */
-  private emitFnEvalThunk(plan: FnEvalPlan, loc: SrcLoc | undefined): number | null {
+  emitFnEvalThunk(plan: FnEvalPlan, loc: SrcLoc | undefined): number | null {
     const idx = this.mb.declareFunc(this.dyn.thunkSig(), `%w.fnEval:${this.fnEvalSeq++}`);
     const w = this.newWalker(2);
     if (!this.emitFnEvalThunkBody(w, plan, loc)) return this.walkerDead(idx);
@@ -43300,7 +40639,7 @@ class Assembler {
    * nothing, everything it needs rides the args vector. Param 1 is the
    * args vector itself: `[v, extra0, extra1, ...]`, exactly the
    * parameter list `parseFnEvalConstruct` already validated. */
-  private emitFnEvalThunkBody(w: WalkerCtx, plan: FnEvalPlan, loc: SrcLoc | undefined): boolean {
+  emitFnEvalThunkBody(w: WalkerCtx, plan: FnEvalPlan, loc: SrcLoc | undefined): boolean {
     const c = w.c;
     const dyn = this.dyn;
     const dynRef = dyn.dynRef();
@@ -43366,7 +40705,7 @@ class Assembler {
    * throws the identical "not iterable" wording at any nesting depth,
    * confirmed against Node), so array patterns route straight through
    * to the shared walk with no separate top-level step. */
-  private emitFnEvalTopLevel(ctx: FnEvalCtx, pattern: FnEvalPattern, srcLocal: number, loc: SrcLoc | undefined): boolean {
+  emitFnEvalTopLevel(ctx: FnEvalCtx, pattern: FnEvalPattern, srcLocal: number, loc: SrcLoc | undefined): boolean {
     if (pattern.kind === "object") {
       const { w } = ctx;
       const c = w.c;
@@ -43408,7 +40747,7 @@ class Assembler {
    * — and an array sub-pattern gets `dyn.iterN`'s uniform wording either
    * way). Rest (object or array) refuses named — unimplemented this
    * gate. */
-  private emitFnEvalPattern(ctx: FnEvalCtx, pattern: FnEvalPattern, srcLocal: number, loc: SrcLoc | undefined): boolean {
+  emitFnEvalPattern(ctx: FnEvalCtx, pattern: FnEvalPattern, srcLocal: number, loc: SrcLoc | undefined): boolean {
     if (pattern.kind === "object") return this.emitFnEvalObjectPattern(ctx, pattern, srcLocal, loc);
     const { w } = ctx;
     const c = w.c;
@@ -43451,7 +40790,7 @@ class Assembler {
    * slice starts — the elements ALREADY bound above are simply skipped
    * here, no double-read (arrays/strings are index-stable, not one-shot
    * iterators, so re-draining the same source twice is idempotent). */
-  private emitFnEvalArrayRest(
+  emitFnEvalArrayRest(
     ctx: FnEvalCtx,
     sub: FnEvalSub,
     srcLocal: number,
@@ -43502,7 +40841,7 @@ class Assembler {
     return this.emitFnEvalBindSub(ctx, sub, restVal, loc);
   }
 
-  private emitFnEvalObjectPattern(
+  emitFnEvalObjectPattern(
     ctx: FnEvalCtx,
     pattern: FnEvalPattern & { kind: "object" },
     srcLocal: number,
@@ -43575,7 +40914,7 @@ class Assembler {
    * `Object.keys` answers the same order. The preceding prop loop
    * already proved `v` non-nullish (or this call is unreachable — a
    * throw already unwound), so `keyGet` below cannot itself throw. */
-  private emitFnEvalObjectRest(
+  emitFnEvalObjectRest(
     ctx: FnEvalCtx,
     sub: FnEvalSub,
     srcLocal: number,
@@ -43656,7 +40995,7 @@ class Assembler {
    * padding, holes just never get read at all). Never sees a `rest`
    * element — `emitFnEvalPattern` slices one off (JS's grammar: rest is
    * always last) before calling this. */
-  private emitFnEvalArrayElems(
+  emitFnEvalArrayElems(
     ctx: FnEvalCtx,
     elems: (FnEvalElem | null)[],
     payload: number,
@@ -43679,7 +41018,7 @@ class Assembler {
 
   /** `val === undefined` (STRICTLY — JS's default-value trigger, never a
    * general falsy test) evaluates `def` and overwrites `val`'s local. */
-  private emitFnEvalApplyDefault(ctx: FnEvalCtx, val: number, def: FnEvalValue | null, loc: SrcLoc | undefined): boolean {
+  emitFnEvalApplyDefault(ctx: FnEvalCtx, val: number, def: FnEvalValue | null, loc: SrcLoc | undefined): boolean {
     if (def === null) return true;
     const { w } = ctx;
     const c = w.c;
@@ -43695,7 +41034,7 @@ class Assembler {
     return true;
   }
 
-  private emitFnEvalBindSub(ctx: FnEvalCtx, sub: FnEvalSub, val: number, loc: SrcLoc | undefined): boolean {
+  emitFnEvalBindSub(ctx: FnEvalCtx, sub: FnEvalSub, val: number, loc: SrcLoc | undefined): boolean {
     if (sub.kind === "temp") {
       ctx.w.c.localGet(val);
       ctx.w.c.localSet(ctx.tempLocals[sub.n]!);
@@ -43716,7 +41055,7 @@ class Assembler {
    * callee this grammar can produce is a compiler-synthesized extra
    * built to BE callable, so the not-a-function path is not expected to
    * be reachable by any measured corpus shape. */
-  private emitFnEvalCall(ctx: FnEvalCtx, callee: FnEvalValue, args: FnEvalValue[], loc: SrcLoc | undefined): boolean {
+  emitFnEvalCall(ctx: FnEvalCtx, callee: FnEvalValue, args: FnEvalValue[], loc: SrcLoc | undefined): boolean {
     const { w } = ctx;
     const c = w.c;
     const dyn = this.dyn;
@@ -43748,7 +41087,7 @@ class Assembler {
    * (`dyn.toStr()` IS ToString, and this representation has no Symbol
    * kind for ToPropertyKey to special-case away from it). May throw (a
    * `call` key's callee dispatch). */
-  private emitFnEvalKeyString(ctx: FnEvalCtx, key: FnEvalKey & { kind: "extra" | "call" }, loc: SrcLoc | undefined): boolean {
+  emitFnEvalKeyString(ctx: FnEvalCtx, key: FnEvalKey & { kind: "extra" | "call" }, loc: SrcLoc | undefined): boolean {
     const { w } = ctx;
     const c = w.c;
     const dyn = this.dyn;
@@ -43765,7 +41104,7 @@ class Assembler {
   /** Pushes ONE dyn value for a Default/Key value-position leaf. Never
    * throws EXCEPT the `call` arm (a compiled-scope extra's own
    * dispatch — see `emitFnEvalCall`). */
-  private emitFnEvalValue(ctx: FnEvalCtx, v: FnEvalValue, loc: SrcLoc | undefined): boolean {
+  emitFnEvalValue(ctx: FnEvalCtx, v: FnEvalValue, loc: SrcLoc | undefined): boolean {
     const { w } = ctx;
     const c = w.c;
     const dyn = this.dyn;
@@ -43846,7 +41185,7 @@ class Assembler {
    * shapes, each exactly as its node emits) leaving the member on
    * the stack and its receiver, evaluated once, in local `recv` for the
    * call's `this`. */
-  private emitKeyedReadKeepRecv(read: WExpr, recv: number): void {
+  emitKeyedReadKeepRecv(read: WExpr, recv: number): void {
     const code = this.fn.code;
     if (read.kind === "jsOp" && read.op === "getIdx") {
       const key = read.args[1]!;
@@ -43900,7 +41239,7 @@ class Assembler {
     throw new Error(`emitter bug: recvThis over a ${read.kind} callee`);
   }
 
-  private emitJsvalIndexKeyString(indexExpr: WExpr): void {
+  emitJsvalIndexKeyString(indexExpr: WExpr): void {
     const code = this.fn.code;
     const dynT = this.dyn.dynT();
     const dynRef = this.dyn.dynRef();
@@ -43931,7 +41270,7 @@ class Assembler {
    * (which binds to the exit block via the control stack). A default in
    * any position is the dispatch chain's fallback target only — its body
    * keeps its source position. */
-  private emitSwitch(s: Extract<WStmt, { kind: "switch" }>): void {
+  emitSwitch(s: Extract<WStmt, { kind: "switch" }>): void {
     const code = this.fn.code;
     this.walkExpr(s.disc);
     const k = s.disc.type.kind;
@@ -43984,7 +41323,7 @@ class Assembler {
    * the callee's output. Formatting is Node's: args joined with one space,
    * newline, booleans as true/false. f64 args wait on number→string
    * (Ryū shortest-roundtrip) and refuse with their own tag. */
-  private emitConsole(name: string, fd: number, args: IrExpr[]): void {
+  emitConsole(name: string, fd: number, args: IrExpr[]): void {
     const code = this.fn.code;
     const staged: ({ kind: "str" | "bool"; local: number } | null)[] = [];
     for (const a of args) {
@@ -44081,7 +41420,7 @@ class Assembler {
    * node:timers/promises' promisified pair, WHATWG TextDecoder.decode,
    * Atomics.wait's synchronous sleep, and the checked-dynamic Buffer
    * argument ladders (scr_bytes_io.c's validators, ported). */
-  private emitTailLibCall(e: Extract<IrExpr, { kind: "libCall" }>): boolean {
+  emitTailLibCall(e: Extract<IrExpr, { kind: "libCall" }>): boolean {
     const code = this.fn.code;
     const walkAll = (): void => {
       for (const a of e.args) this.walkExpr(a);
@@ -44128,10 +41467,10 @@ class Assembler {
     }
   }
 
-  private readonly tailFns = new Map<string, number>();
+  readonly tailFns = new Map<string, number>();
 
   /** Declare-then-build a unit-H helper, interned by name. */
-  private tailDef(
+  tailDef(
     name: string,
     params: ValType[],
     results: ValType[],
@@ -44158,7 +41497,7 @@ class Assembler {
    * or immediate holds the loop open until it fires, as Node's does. The
    * closure only settles: the awaiting continuation's waiter carries its
    * own AsyncContextFrame (promises.ts), so nothing here is ALS-wrapped. */
-  private tpPromiseHelper(timeout: boolean): number {
+  tpPromiseHelper(timeout: boolean): number {
     const name = timeout ? "tp.setTimeout" : "tp.setImmediate";
     return this.tailDef(name, timeout ? [F64] : [], [this.proms.promRef()], (c, local) => {
       const P = local(this.proms.promRef());
@@ -44219,7 +41558,7 @@ class Assembler {
    * unreachable. Throws through the cell (caller checks). Node's
    * TypeError for an unshared array cannot arise: the front end admits
    * only an array the source shows is SharedArrayBuffer-backed. */
-  private atomicsWaitHelper(): number {
+  atomicsWaitHelper(): number {
     const bytesRef = this.bytesB.bytesRef();
     return this.tailDef("atomics.wait", [bytesRef, F64, F64, F64], [this.strRef], (c, local) => {
       const ARR = 0, IDX = 1, EXP = 2, TMO = 3;
@@ -44279,7 +41618,7 @@ class Assembler {
   /** Fill the cell with Node's ERR_INVALID_ARG_TYPE for argument `name`:
    * `The "<name>" argument must be <expected>. Received <specificType(d)>`
    * (scr_dyn_arg_type_fail). */
-  private emitTailArgTypeFail(c: Code, name: string, expected: string, pushDyn: (c: Code) => void): void {
+  emitTailArgTypeFail(c: Code, name: string, expected: string, pushDyn: (c: Code) => void): void {
     this.emitSetCellError(c, "%TypeError", "TypeError", (x) => {
       this.pushStrLitInto(x, `The "${name}" argument must be ${expected}. Received `);
       pushDyn(x);
@@ -44290,7 +41629,7 @@ class Assembler {
 
   /** scr_bytes_chk_u8, inline: a non-BYTES dyn in local `d` fills the cell
    * and returns `ret` from the helper. */
-  private emitTailChkU8(c: Code, d: number, name: string, ret: (c: Code) => void): void {
+  emitTailChkU8(c: Code, d: number, name: string, ret: (c: Code) => void): void {
     c.localGet(d);
     c.structGet(this.dyn.dynT(), DYN_KIND);
     c.i32Const(DK.BYTES);
@@ -44304,7 +41643,7 @@ class Assembler {
 
   /** `%w.buf.compareChk(a, b) -> f64` (scr_buffer_compare_chk): the static
    * Buffer.compare's buf1/buf2 ladder, then the real comparison. */
-  private bufCompareChkHelper(): number {
+  bufCompareChkHelper(): number {
     const dynRef = this.dyn.dynRef();
     return this.tailDef("buf.compareChk", [dynRef, dynRef], [F64], (c) => {
       const zero = (x: Code): void => x.f64Const(0);
@@ -44322,7 +41661,7 @@ class Assembler {
   }
 
   /** `%w.buf.equalsChk(recv, other) -> i32` (scr_bytes_equals_chk). */
-  private bytesEqualsChkHelper(): number {
+  bytesEqualsChkHelper(): number {
     const dynRef = this.dyn.dynRef();
     return this.tailDef("buf.equalsChk", [this.bytesB.bytesRef(), dynRef], [I32], (c) => {
       this.emitTailChkU8(c, 1, "otherBuffer", (x) => x.i32Const(0));
@@ -44337,7 +41676,7 @@ class Assembler {
    * — undefined takes Node's default, a non-number is ERR_INVALID_ARG_TYPE
    * "of type number", a number runs validateOffset — then the comparison
    * over the now-validated four. */
-  private bytesCompareChkHelper(): number {
+  bytesCompareChkHelper(): number {
     const dynRef = this.dyn.dynRef();
     const bytesRef = this.bytesB.bytesRef();
     return this.tailDef(
@@ -44421,7 +41760,7 @@ class Assembler {
    *     program (S122); a plain object no rung converts throws Node's
    *     TypeError.
    * Always throws. */
-  private bufNewStringFailHelper(): number {
+  bufNewStringFailHelper(): number {
     const dynRef = this.dyn.dynRef();
     return this.tailDef("buf.newStringFail", [dynRef], [this.bytesB.bytesRef()], (c, local) => {
       const K = local(I32);
@@ -44492,7 +41831,7 @@ class Assembler {
     });
   }
 
-  private emitBufferLibCall(e: Extract<IrExpr, { kind: "libCall" }>): boolean {
+  emitBufferLibCall(e: Extract<IrExpr, { kind: "libCall" }>): boolean {
     const code = this.fn.code;
     if (e.fn === "buffer.fromStr") {
       // Buffer.from(string, enc) — enc is ALWAYS a compile-time strLit
@@ -44546,7 +41885,7 @@ class Assembler {
 
   /** node:querystring — parse, stringify, escape, unescape
    * (querystring.ts). */
-  private emitQsLibCall(e: Extract<IrExpr, { kind: "libCall" }>): boolean {
+  emitQsLibCall(e: Extract<IrExpr, { kind: "libCall" }>): boolean {
     const code = this.fn.code;
     switch (e.fn) {
       case "qs.escape":
@@ -44602,7 +41941,7 @@ class Assembler {
    * result type exactly as ir/validate.ts checks it (a pure
    * index-signature record over a union with a string arm and a string[]
    * arm). Null with a refusal recorded when a part is out of tier. */
-  private qsDict(t: IrType, loc: SrcLoc | undefined): QsDict | null {
+  qsDict(t: IrType, loc: SrcLoc | undefined): QsDict | null {
     if (t.kind !== "record") throw new Error("wasm emitter bug: qs.parse result is not a record");
     const shape = this.recordShapes.get(t.shapeId);
     const iv = shape?.indexValue;
@@ -44642,20 +41981,20 @@ class Assembler {
    * qs.parse? Node's result has a null prototype, which the typed record
    * cannot show, so its printing, its ToString and its dynamic
    * conversion refuse by name (board #231 is the native lanes' side). */
-  private qsNullProtoType(t: IrType): boolean {
+  qsNullProtoType(t: IrType): boolean {
     return t.kind === "record" && this.qsParseShapes.has(t.shapeId);
   }
 
   /** The libCall a null-prototype record type comes from (the refusal's
    * name): qs.parse, or the FileHandle's fh.read / fh.write results. */
-  private nullProtoOrigin(t: IrType): string {
+  nullProtoOrigin(t: IrType): string {
     return (t.kind === "record" ? this.qsParseShapes.get(t.shapeId) : undefined) ?? "qs.parse";
   }
 
   /** node:url and the WHATWG URL / URLSearchParams classes — INC-29 U3
    * (url-whatwg.ts, Node's ada and lib/internal/url.js). The win32
    * pathToFileURL arm stays refused by name. */
-  private emitUrlLibCall(e: Extract<IrExpr, { kind: "libCall" }>): boolean {
+  emitUrlLibCall(e: Extract<IrExpr, { kind: "libCall" }>): boolean {
     const code = this.fn.code;
     const W = (): UrlEngine => this.urlEngine;
     const args = (): void => {
@@ -44838,7 +42177,7 @@ class Assembler {
    * removeAllListeners form. Every other member refuses by its own name
    * (never silently drops behavior) until a later pass — see events.ts's
    * header and the stage-A final report for the exact list. */
-  private emitEmitterLibCall(e: Extract<IrExpr, { kind: "libCall" }>): boolean {
+  emitEmitterLibCall(e: Extract<IrExpr, { kind: "libCall" }>): boolean {
     const code = this.fn.code;
     switch (e.fn) {
       case "emitter.new": {
@@ -45689,14 +43028,14 @@ class Assembler {
    * `err: true` marks 'error' specifically, which rides the DEDICATED
    * err-bucket (errBucketEnsure), never the main chain — every other
    * name here goes through the ordinary bucketEnsure(reg, name, true). */
-  private static readonly READABLE_RESERVED: ReadonlyArray<{ name: string; err: boolean }> = [
+  static readonly READABLE_RESERVED: ReadonlyArray<{ name: string; err: boolean }> = [
     { name: "close", err: false },
     { name: "error", err: true },
     { name: "data", err: false },
     { name: "end", err: false },
     { name: "readable", err: false },
   ];
-  private static readonly WRITABLE_RESERVED: ReadonlyArray<{ name: string; err: boolean }> = [
+  static readonly WRITABLE_RESERVED: ReadonlyArray<{ name: string; err: boolean }> = [
     { name: "close", err: false },
     { name: "error", err: true },
     { name: "prefinish", err: false },
@@ -45712,7 +43051,7 @@ class Assembler {
    * against Node directly — named per the standing sibling-shapes rule,
    * not yet built (Transform/PassThrough construction itself is later
    * in this pass). */
-  private static readonly DUPLEX_RESERVED: ReadonlyArray<{ name: string; err: boolean }> =
+  static readonly DUPLEX_RESERVED: ReadonlyArray<{ name: string; err: boolean }> =
     Assembler.WRITABLE_RESERVED.concat(Assembler.READABLE_RESERVED.filter((r) => !r.err));
 
   /** `(recv) -> void` (stack-neutral) — eagerly ensures every reserved
@@ -45724,7 +43063,7 @@ class Assembler {
    * receiver local. regEnsure() is idempotent, so no scratch local is
    * needed to cache `reg` across the main-chain calls — one extra
    * cheap null-check per name, construction-only. */
-  private emitReservedShapeCreate(code: Code, recv: number, list: ReadonlyArray<{ name: string; err: boolean }>): void {
+  emitReservedShapeCreate(code: Code, recv: number, list: ReadonlyArray<{ name: string; err: boolean }>): void {
     for (const { name, err } of list) {
       if (err) {
         code.localGet(recv);
@@ -45750,7 +43089,7 @@ class Assembler {
    * readable.flowing, stream.errored. Every other `readable.*`/
    * `stream.*` name refuses by its own name in the `default` arm —
    * never silently mishandled. */
-  private emitStreamLibCall(e: Extract<IrExpr, { kind: "libCall" }>): boolean {
+  emitStreamLibCall(e: Extract<IrExpr, { kind: "libCall" }>): boolean {
     const code = this.fn.code;
     switch (e.fn) {
       case "readable.new":
@@ -47837,7 +45176,7 @@ class Assembler {
    * always "object-shaped" operands, refEqBytes/refEqFn are bytes/func-
    * typed by construction, and none of the four can ever see a
    * primitive operand. */
-  private emitAssertLibCall(e: Extract<IrExpr, { kind: "libCall" }>): boolean {
+  emitAssertLibCall(e: Extract<IrExpr, { kind: "libCall" }>): boolean {
     const code = this.fn.code;
     const REF_EQ_HEADER = 'Expected "actual" to be reference-equal to "expected":';
     const NOT_REF_EQ_HEADER = 'Expected "actual" not to be reference-equal to "expected":';
@@ -49739,7 +47078,7 @@ class Assembler {
    * to call from anywhere, exactly like inspect.ts's own growEq/
    * circCheck/seenPush already do. */
 
-  private sameValueF64Func: number | null = null;
+  sameValueF64Func: number | null = null;
 
   /** %w.assert.sameValueF64(a, b) → i32 — Object.is over doubles
    * (scr_assert_same_value_f64 ported): `assert.sameValue`'s own body
@@ -49748,7 +47087,7 @@ class Assembler {
    * i64ReinterpretF64 trick inspF64Helper already uses to detect -0,
    * which is equivalent (the only bit difference between two
    * EQUAL-BY-VALUE zeros is the sign bit). */
-  private sameValueF64Helper(): number {
+  sameValueF64Helper(): number {
     if (this.sameValueF64Func !== null) return this.sameValueF64Func;
     const idx = this.mb.declareFunc(this.mb.funcType([F64, F64], [I32]), "%w.assert.sameValueF64");
     this.sameValueF64Func = idx;
@@ -49784,7 +47123,7 @@ class Assembler {
     return idx;
   }
 
-  private eqFailFunc: number | null = null;
+  eqFailFunc: number | null = null;
 
   /** %w.assert.eqFail(ia, ib, quotes, bothZero, header, msg, hasMsg) →
    * str — scr_assert_eq_fail ported verbatim: msg-as-header when
@@ -49805,7 +47144,7 @@ class Assembler {
    * assembler, and 1603's scalar pins double as P2's simple-arm pins).
    * Referred to as `eqFailSimple` in design-p2.txt; kept as `eqFail`
    * here since nothing else in P1 needs the distinction yet. */
-  private eqFailHelper(): number {
+  eqFailHelper(): number {
     if (this.eqFailFunc !== null) return this.eqFailFunc;
     const strT = this.strType;
     const idx = this.mb.declareFunc(
@@ -49956,7 +47295,7 @@ class Assembler {
     return idx;
   }
 
-  private neqFailFunc: number | null = null;
+  neqFailFunc: number | null = null;
 
   /** %w.assert.neqFail(base, insp, msg, hasMsg) → str — scr_assert_
    * neq_fail ported verbatim: msg ALONE (even "") when hasMsg, else
@@ -49973,7 +47312,7 @@ class Assembler {
    * length, and this function's `length<=5` test only agrees with that
    * rule when the rendering is single-line, which is now guaranteed by
    * the caller). */
-  private neqFailHelper(): number {
+  neqFailHelper(): number {
     if (this.neqFailFunc !== null) return this.neqFailFunc;
     const idx = this.mb.declareFunc(
       this.mb.funcType([this.strRef, this.strRef, this.strRef, I32], [this.strRef]),
@@ -50014,7 +47353,7 @@ class Assembler {
     return idx;
   }
 
-  private dynEqFailFunc: number | null = null;
+  dynEqFailFunc: number | null = null;
 
   /** %w.assert.dynEqFail(a, b, ia, ib, deep, msg, hasMsg) → str —
    * increment 23 P2b, design-p2.txt D.1-D.2/D.5: `createErrDiff`'s
@@ -50035,7 +47374,7 @@ class Assembler {
    * (`getErrorMessage + "\n" + header + skippedMarker + "\n" +
    * message + "\n"`) by hand for each of their own fixed `header`
    * values ("" for notIdentical, "+ actual - expected" for myers). */
-  private dynEqFailHelper(): number {
+  dynEqFailHelper(): number {
     if (this.dynEqFailFunc !== null) return this.dynEqFailFunc;
     const strRefT = this.strRef;
     const i32ArrRefT = this.insp.i32ArrRef();
@@ -50324,7 +47663,7 @@ class Assembler {
     return idx;
   }
 
-  private dynNeqFailFunc: number | null = null;
+  dynNeqFailFunc: number | null = null;
 
   /** %w.assert.dynNeqFail(a, ia, deep, msg, hasMsg) → str — increment
    * 23 P2b, design-p2.txt D.4/D.5: the AssertionError constructor's
@@ -50339,7 +47678,7 @@ class Assembler {
    * (`res.n===1`) case (its own documented scope); the multi-line and
    * `>50`-collapse forms (D.5's own "the dyn side owns... the neq >50
    * collapse") are assembled here directly. */
-  private dynNeqFailHelper(): number {
+  dynNeqFailHelper(): number {
     if (this.dynNeqFailFunc !== null) return this.dynNeqFailFunc;
     const strRefT = this.strRef;
     const i32ArrRefT = this.insp.i32ArrRef();
@@ -50480,7 +47819,7 @@ class Assembler {
    * above, this uses `this.insp.*` but NOT a fresh `Code`, so it is a
    * plain private method rather than an interned wasm function (each
    * call site's `pushDetail` differs). */
-  private emitIfErrorFail(code: Code, pushDetail: () => void): void {
+  emitIfErrorFail(code: Code, pushDetail: () => void): void {
     const markLocal = this.acquireScratch(I32);
     this.insp.pushMark(code);
     code.localSet(markLocal);
@@ -50504,7 +47843,7 @@ class Assembler {
    * via arrayLen); every call site here passes a bare localGet. Shared
    * by eqStr's ia/ib and ifErrorStr/ifErrorDyn's STR arm. Emits into
    * `this.fn.code`, like emitIfErrorFail above. */
-  private emitInspectStrInto(code: Code, pushStr: () => void, destLocal: number): void {
+  emitInspectStrInto(code: Code, pushStr: () => void, destLocal: number): void {
     const markLocal = this.acquireScratch(I32);
     this.insp.pushMark(code);
     code.localSet(markLocal);
@@ -50524,7 +47863,7 @@ class Assembler {
    * the header as a STRING (des-23 D.5 / the lead's instruction).
    * Inline-pushing (not a local) since it is consumed immediately as
    * the next call argument at every site. */
-  private pushHeaderFor(code: Code, deepLocal: number, strictText: string, deepText: string): void {
+  pushHeaderFor(code: Code, deepLocal: number, strictText: string, deepText: string): void {
     code.localGet(deepLocal);
     this.openIfResult(this.strRef);
     this.pushStrLitInto(code, deepText);
@@ -50577,28 +47916,28 @@ class Assembler {
    * shape rather than threading a public accessor through for one
    * caller. */
 
-  private deqArrT: number | null = null;
-  private deqAG: number | null = null;
-  private deqBG: number | null = null;
-  private deqLenG: number | null = null;
-  private deqTopAG: number | null = null;
-  private deqTopBG: number | null = null;
-  private deqMidAG: number | null = null;
-  private deqMidBG: number | null = null;
-  private deqDeepG: number | null = null;
-  private deqSetActiveG: number | null = null;
-  private deqDepthG: number | null = null;
+  deqArrT: number | null = null;
+  deqAG: number | null = null;
+  deqBG: number | null = null;
+  deqLenG: number | null = null;
+  deqTopAG: number | null = null;
+  deqTopBG: number | null = null;
+  deqMidAG: number | null = null;
+  deqMidBG: number | null = null;
+  deqDeepG: number | null = null;
+  deqSetActiveG: number | null = null;
+  deqDepthG: number | null = null;
 
-  private deqArrType(): number {
+  deqArrType(): number {
     this.deqArrT ??= this.mb.arrayType(EQ_REF, true);
     return this.deqArrT;
   }
 
-  private deqArrRef(): ValType {
+  deqArrRef(): ValType {
     return { kind: "ref", nullable: true, typeIndex: this.deqArrType() };
   }
 
-  private deqSideGlobal(field: "deqAG" | "deqBG"): number {
+  deqSideGlobal(field: "deqAG" | "deqBG"): number {
     if (this[field] === null) {
       const t = this.deqArrType();
       this[field] = this.mb.addGlobal({ kind: "ref", nullable: true, typeIndex: t }, true, (w) => {
@@ -50609,7 +47948,7 @@ class Assembler {
     return this[field]!;
   }
 
-  private deqLenGlobal(): number {
+  deqLenGlobal(): number {
     this.deqLenG ??= this.mb.addGlobal(I32, true, (w) => {
       w.u8(0x41);
       w.sleb(0);
@@ -50619,7 +47958,7 @@ class Assembler {
 
   /** The four scalar memo slots — Node's memos.a/b/c/d, one live value
    * each (never stacked; see the memo doc comment above for why). */
-  private deqScalarGlobal(field: "deqTopAG" | "deqTopBG" | "deqMidAG" | "deqMidBG"): number {
+  deqScalarGlobal(field: "deqTopAG" | "deqTopBG" | "deqMidAG" | "deqMidBG"): number {
     if (this[field] === null) {
       this[field] = this.mb.addGlobal(EQ_REF, true, (w) => {
         w.u8(0xd0);
@@ -50629,7 +47968,7 @@ class Assembler {
     return this[field]!;
   }
 
-  private deqDeepGlobal(): number {
+  deqDeepGlobal(): number {
     this.deqDeepG ??= this.mb.addGlobal(I32, true, (w) => {
       w.u8(0x41);
       w.sleb(0);
@@ -50637,7 +47976,7 @@ class Assembler {
     return this.deqDeepG;
   }
 
-  private deqSetActiveGlobal(): number {
+  deqSetActiveGlobal(): number {
     this.deqSetActiveG ??= this.mb.addGlobal(I32, true, (w) => {
       w.u8(0x41);
       w.sleb(0);
@@ -50647,7 +47986,7 @@ class Assembler {
 
   /** Open-WALK-frame counter — see the memo doc comment for what each
    * pre-decrement value at deqLeave means. */
-  private deqDepthGlobal(): number {
+  deqDepthGlobal(): number {
     this.deqDepthG ??= this.mb.addGlobal(I32, true, (w) => {
       w.u8(0x41);
       w.sleb(0);
@@ -50655,12 +47994,12 @@ class Assembler {
     return this.deqDepthG;
   }
 
-  private growDeqAFunc: number | null = null;
-  private growDeqBFunc: number | null = null;
+  growDeqAFunc: number | null = null;
+  growDeqBFunc: number | null = null;
 
   /** Grow one deq pair-memo side to hold `need` slots, preserving
    * `keep` — the exact shape of inspect.ts's growEq. */
-  private growDeqSide(cacheField: "growDeqAFunc" | "growDeqBFunc", global: number): number {
+  growDeqSide(cacheField: "growDeqAFunc" | "growDeqBFunc", global: number): number {
     if (this[cacheField] !== null) return this[cacheField]!;
     const arrT = this.deqArrType();
     const idx = this.mb.declareFunc(
@@ -50731,13 +48070,13 @@ class Assembler {
     return idx;
   }
 
-  private pushDeqPairFunc: number | null = null;
+  pushDeqPairFunc: number | null = null;
 
   /** %w.assert.deqPushPair(a, b) → void — append (a,b) as a new row of
    * the promoted set's two-column storage (Set.add(a); Set.add(b), one
    * push). Shared by deqEnter's promotion seeding (called twice, for
    * the top pair then the mid pair) and its own set-rule push. */
-  private pushDeqPairHelper(): number {
+  pushDeqPairHelper(): number {
     if (this.pushDeqPairFunc !== null) return this.pushDeqPairFunc;
     const arrT = this.deqArrType();
     const aGlobal = this.deqSideGlobal("deqAG");
@@ -50774,7 +48113,7 @@ class Assembler {
     return idx;
   }
 
-  private deqEnterFunc: number | null = null;
+  deqEnterFunc: number | null = null;
 
   /** %w.assert.deqEnter(a, b) → F64 — scr_assert_deq_enter ported: the
    * 3-way F64 verdict (0=WALK/1=EQUAL/2=UNEQUAL) is unchanged from F1,
@@ -50782,7 +48121,7 @@ class Assembler {
    * comment above the deq state fields for the full phase table and
    * SEMANTICS.md S056 for the measured record (comparisons.js's
    * detectCycles/handleCycles). Never throws. */
-  private deqEnterHelper(): number {
+  deqEnterHelper(): number {
     if (this.deqEnterFunc !== null) return this.deqEnterFunc;
     const arrT = this.deqArrType();
     const aGlobal = this.deqSideGlobal("deqAG");
@@ -50948,7 +48287,7 @@ class Assembler {
     return idx;
   }
 
-  private deqLeaveFunc: number | null = null;
+  deqLeaveFunc: number | null = null;
 
   /** %w.assert.deqLeave() → void — scr_assert_deq_leave ported.
    * Classifies its own cleanup by the PRE-decrement depth value alone:
@@ -50969,7 +48308,7 @@ class Assembler {
    * the depth-2 branch here, but setActive being true makes its
    * "conditional pop" unconditional — the same single pop the ordinary
    * branch would have done; see the memo doc comment above. */
-  private deqLeaveHelper(): number {
+  deqLeaveHelper(): number {
     if (this.deqLeaveFunc !== null) return this.deqLeaveFunc;
     const lenGlobal = this.deqLenGlobal();
     const topA = this.deqScalarGlobal("deqTopAG");
@@ -51051,13 +48390,13 @@ class Assembler {
   /* ── assert.throws(fn, {name/code/message}) — the 3-slot shape
    * accumulator ────────────────────────────────────────────────────── */
 
-  private shapeErrG: number | null = null;
-  private shapeVal0G: number | null = null;
-  private shapeVal1G: number | null = null;
-  private shapeVal2G: number | null = null;
-  private shapePresent0G: number | null = null;
-  private shapePresent1G: number | null = null;
-  private shapePresent2G: number | null = null;
+  shapeErrG: number | null = null;
+  shapeVal0G: number | null = null;
+  shapeVal1G: number | null = null;
+  shapeVal2G: number | null = null;
+  shapePresent0G: number | null = null;
+  shapePresent1G: number | null = null;
+  shapePresent2G: number | null = null;
   // INC-24 P6: a shape key's expected value can be a regex, per-key
   // (lower-assert.ts's own `k.kind === "str" ? shapeStr : shapeRe`
   // dispatch — measured directly, ALL THREE of code/message/name accept
@@ -51065,14 +48404,14 @@ class Assembler {
   // which val the slot actually holds; regexVal0/1/2G is the PARALLEL
   // regex-typed storage (shapeValNG stays string-typed and unused for a
   // regex-carrying slot).
-  private shapeIsRegex0G: number | null = null;
-  private shapeIsRegex1G: number | null = null;
-  private shapeIsRegex2G: number | null = null;
-  private shapeRegexVal0G: number | null = null;
-  private shapeRegexVal1G: number | null = null;
-  private shapeRegexVal2G: number | null = null;
+  shapeIsRegex0G: number | null = null;
+  shapeIsRegex1G: number | null = null;
+  shapeIsRegex2G: number | null = null;
+  shapeRegexVal0G: number | null = null;
+  shapeRegexVal1G: number | null = null;
+  shapeRegexVal2G: number | null = null;
 
-  private shapeErrGlobal(errT: number): number {
+  shapeErrGlobal(errT: number): number {
     if (this.shapeErrG === null) {
       this.shapeErrG = this.mb.addGlobal({ kind: "ref", nullable: true, typeIndex: errT }, true, (w) => {
         w.u8(0xd0);
@@ -51082,7 +48421,7 @@ class Assembler {
     return this.shapeErrG;
   }
 
-  private shapeValGlobal(slot: number): number {
+  shapeValGlobal(slot: number): number {
     const field = (["shapeVal0G", "shapeVal1G", "shapeVal2G"] as const)[slot]!;
     if (this[field] === null) {
       this[field] = this.mb.addGlobal(this.strRef, true, (w) => {
@@ -51093,7 +48432,7 @@ class Assembler {
     return this[field]!;
   }
 
-  private shapePresentGlobal(slot: number): number {
+  shapePresentGlobal(slot: number): number {
     const field = (["shapePresent0G", "shapePresent1G", "shapePresent2G"] as const)[slot]!;
     if (this[field] === null) {
       this[field] = this.mb.addGlobal(I32, true, (w) => {
@@ -51104,7 +48443,7 @@ class Assembler {
     return this[field]!;
   }
 
-  private shapeIsRegexGlobal(slot: number): number {
+  shapeIsRegexGlobal(slot: number): number {
     const field = (["shapeIsRegex0G", "shapeIsRegex1G", "shapeIsRegex2G"] as const)[slot]!;
     if (this[field] === null) {
       this[field] = this.mb.addGlobal(I32, true, (w) => {
@@ -51115,7 +48454,7 @@ class Assembler {
     return this[field]!;
   }
 
-  private shapeRegexValGlobal(slot: number): number {
+  shapeRegexValGlobal(slot: number): number {
     const field = (["shapeRegexVal0G", "shapeRegexVal1G", "shapeRegexVal2G"] as const)[slot]!;
     if (this[field] === null) {
       this[field] = this.mb.addGlobal({ kind: "ref", nullable: true, typeIndex: this.regex.regexType }, true, (w) => {
@@ -51126,7 +48465,7 @@ class Assembler {
     return this[field]!;
   }
 
-  private shapeEndFunc: number | null = null;
+  shapeEndFunc: number | null = null;
 
   /** %w.assert.shapeEnd(msg, hasMsg) → void — Node's expectedException
    * Comparison diff over the 3-slot accumulator (scr_assert_shape_end /
@@ -51152,7 +48491,7 @@ class Assembler {
    * "match vs mismatch" decision lives entirely inside this one generic
    * function — the caller (assert.shapeEnd's case arm) just calls this
    * then `emitPendingCheck()`, the ordinary may-throw-call discipline. */
-  private shapeEndHelper(): number {
+  shapeEndHelper(): number {
     if (this.shapeEndFunc !== null) return this.shapeEndFunc;
     const errT = this.exc().errT;
     const strArrT = this.mb.arrayType(this.strRef, true);
@@ -51923,7 +49262,7 @@ class Assembler {
    * PROVEN non-number (the caller routes statically-f64 arguments to
    * the unchecked libCall instead) — so every kind reaching here is
    * exactly one of the four this file measures against Node. */
-  private dynFromStaticKind(e: IrExpr): "string" | "bool" | "nullT" | "undefinedT" | "f64" | null {
+  dynFromStaticKind(e: IrExpr): "string" | "bool" | "nullT" | "undefinedT" | "f64" | null {
     if (e.kind !== "dynFrom") return null;
     const k = e.value.type.kind;
     return k === "string" || k === "bool" || k === "nullT" || k === "undefinedT" || k === "f64" ? k : null;
@@ -51937,7 +49276,7 @@ class Assembler {
    * Caller's contract: check `dynFromStaticKind(dynExpr) !== null` FIRST
    * (before evaluating anything, so a "no" costs nothing), then call
    * this — which always succeeds when that check passed. */
-  private emitMaxListenersArgCheckStatic(code: Code, argName: string, dynExpr: IrExpr): void {
+  emitMaxListenersArgCheckStatic(code: Code, argName: string, dynExpr: IrExpr): void {
     const kind = this.dynFromStaticKind(dynExpr);
     if (kind === null) throw new Error("wasm emitter bug: emitMaxListenersArgCheckStatic called without dynFromStaticKind first");
     const inner = (dynExpr as Extract<IrExpr, { kind: "dynFrom" }>).value;
@@ -52039,7 +49378,7 @@ class Assembler {
    * would render "an instance of Object" where Node names the class —
    * unexercised by any corpus program this stage claims (none pass a
    * class instance to a listener-family call). */
-  private emitCheckListenerBody(code: Code, dynLocal: number): void {
+  emitCheckListenerBody(code: Code, dynLocal: number): void {
     const dynT = this.dyn.dynT();
     const argName = "listener";
     const msgPrefix = (c: Code): void => {
@@ -52207,7 +49546,7 @@ class Assembler {
     this.close(); // #1
   }
 
-  private emitMaxListenersArgCheck(code: Code, argName: string, dynLocal: number, loc: SrcLoc | undefined): boolean {
+  emitMaxListenersArgCheck(code: Code, argName: string, dynLocal: number, loc: SrcLoc | undefined): boolean {
     const dynT = this.dyn.dynT();
     const msgPrefix = (c: Code): void => {
       this.pushStrLitInto(c, 'The "');
@@ -52322,10 +49661,10 @@ class Assembler {
    * ARR payload uses the SAME shape (arrays.ts's vector), so this must
    * be the identical interned type, not a second declaration: fetched
    * through the dyn vector's own info rather than re-derived. */
-  private dynArgsBufType(): number {
+  dynArgsBufType(): number {
     return this.dynVecInfo().bufType;
   }
-  private dynArrStructType(): number {
+  dynArrStructType(): number {
     return this.dynVecInfo().struct;
   }
 
@@ -52346,14 +49685,14 @@ class Assembler {
    * resume"). `%w.async.hop(clos, frame)` (promises.ts) is the SAME
    * enqueue the bare `await <non-thenable>` turn already uses — SAME
    * queue, ZERO type widening, exactly the brief's own claim. */
-  private static readonly MT_FRAME_SHAPE_ID = "%frame.mtResume";
+  static readonly MT_FRAME_SHAPE_ID = "%frame.mtResume";
 
   /** The user's zero-arg, void-returning closure type — the ONE shape
    * `adaptZeroArgTimerCallback` (lower-calls.ts) ever hands `timers.
    * queueMicrotask`, and the ONE shape `timers.queueMicrotaskDyn`'s own
    * FUNC-kind unwrap produces too (dyn.ts's own closure-unwrap idiom
    * for a boxed function value never carries parameters). */
-  private static readonly MT_CLOS_TYPE: IrType & { kind: "func" } = { kind: "func", params: [], ret: VOID };
+  static readonly MT_CLOS_TYPE: IrType & { kind: "func" } = { kind: "func", params: [], ret: VOID };
 
   /** `mtFrame`'s own `RecordInfo` — registered lazily (this shape is
    * synthesized entirely by this backend; nothing in the frontend's own
@@ -52361,8 +49700,8 @@ class Assembler {
    * loop never sees it — the SAME reason `this.recordShapes` is a plain
    * mutable `Map`, not a frozen snapshot: a late `.set()` here, BEFORE
    * the shape is ever looked up, is exactly as valid as an early one). */
-  private mtFrameInfoCache: RecordInfo | null = null;
-  private mtFrameInfo(): RecordInfo {
+  mtFrameInfoCache: RecordInfo | null = null;
+  mtFrameInfo(): RecordInfo {
     if (this.mtFrameInfoCache !== null) return this.mtFrameInfoCache;
     const id = Assembler.MT_FRAME_SHAPE_ID;
     if (!this.recordShapes.has(id)) {
@@ -52374,7 +49713,7 @@ class Assembler {
     return info;
   }
 
-  private mtResumeFunc: number | null = null;
+  mtResumeFunc: number | null = null;
 
   /** `%w.async.mtResume(self, frame)` — `resumeClosPair()`'s own
    * signature exactly (drain()'s own call convention, promises.ts:571-
@@ -52389,7 +49728,7 @@ class Assembler {
    * own local numbering" hazard url.ts's own `throwTypeError` dep
    * comment documents: `reportUncaughtHelper` has no `this.fn`
    * dependency at all, safe to call from here; `emitUnwind` does). */
-  private mtResumeHelper(): number {
+  mtResumeHelper(): number {
     if (this.mtResumeFunc !== null) return this.mtResumeFunc;
     const resumePair = this.resumeClosPair();
     const frameInfo = this.mtFrameInfo();
@@ -52445,8 +49784,8 @@ class Assembler {
    * call site's resume from another's), and calls `%w.async.hop`
    * (promises.ts) exactly like the bare `await <non-thenable>` turn
    * already does. */
-  private mtEnqueueFunc: number | null = null;
-  private mtEnqueueHelper(): number {
+  mtEnqueueFunc: number | null = null;
+  mtEnqueueHelper(): number {
     if (this.mtEnqueueFunc !== null) return this.mtEnqueueFunc;
     const userPair = this.closSigFor(Assembler.MT_CLOS_TYPE, undefined);
     if (userPair === null) throw new Error("wasm emitter bug: mtFrame's own clos field type has no closure representation");
@@ -52479,8 +49818,8 @@ class Assembler {
    * satisfied once the kind check above has already passed, so its OWN
    * (unreachable in practice) throw path is dead code here, never the
    * one Node's message needs to match. */
-  private mtEnqueueDynFunc: number | null = null;
-  private mtEnqueueDynHelper(): number {
+  mtEnqueueDynFunc: number | null = null;
+  mtEnqueueDynHelper(): number {
     if (this.mtEnqueueDynFunc !== null) return this.mtEnqueueDynFunc;
     const dynT = this.dyn.dynT();
     const idx = this.mb.declareFunc(this.mb.funcType([this.dyn.dynRef()], []), "%w.async.mtEnqueueDyn");
@@ -52516,7 +49855,7 @@ class Assembler {
     return idx;
   }
 
-  private emitTimerCall(e: Extract<IrExpr, { kind: "libCall" }>): boolean {
+  emitTimerCall(e: Extract<IrExpr, { kind: "libCall" }>): boolean {
     const code = this.fn.code;
     // Unit B: in a module that reaches AsyncLocalStorage, a scheduled
     // callback runs in the AsyncContextFrame current when it was
@@ -52619,11 +49958,11 @@ class Assembler {
 
   /* ── Unit B: node:diagnostics_channel and AsyncLocalStorage (dc.ts) ── */
 
-  private dcField: DcBuilder | null = null;
+  dcField: DcBuilder | null = null;
   /** The libCall being emitted — the one SrcLoc dynThenGoFn wants. */
-  private dcLoc: SrcLoc | undefined = undefined;
+  dcLoc: SrcLoc | undefined = undefined;
 
-  private get dc(): DcBuilder {
+  get dc(): DcBuilder {
     this.dcField ??= new DcBuilder(this.mb, this.dyn, {
       fence: (c, pushMessage, code) => this.emitFenceFatal(c, pushMessage, code ?? null),
       strRef: () => this.strRef,
@@ -52660,8 +49999,8 @@ class Assembler {
    * twin): numbers, booleans, strings, an Error through the identity
    * cache, a thrown dyn value as itself, the S022 empty object for the
    * rest. The cell is left as it is. */
-  private dcCellToDynField: number | null = null;
-  private dcCellToDynHelper(): number {
+  dcCellToDynField: number | null = null;
+  dcCellToDynHelper(): number {
     if (this.dcCellToDynField !== null) return this.dcCellToDynField;
     const dynRef = this.dyn.dynRef();
     const idx = this.mb.declareFunc(this.mb.funcType([], [dynRef]), "%w.dc.cellToDyn");
@@ -52725,7 +50064,7 @@ class Assembler {
 
   /** The dc.* / als.* libCalls, and the two setImmediate shapes the
    * tracing surface brings (dc.ts). Handles (f64) are registry indices. */
-  private emitDcLibCall(e: Extract<IrExpr, { kind: "libCall" }>): boolean {
+  emitDcLibCall(e: Extract<IrExpr, { kind: "libCall" }>): boolean {
     const fn = e.fn as string;
     if (!fn.startsWith("dc.") && !fn.startsWith("als.") &&
         fn !== "timers.setImmediateFnValue" && fn !== "timers.immediatePromise") {
@@ -52934,7 +50273,7 @@ class Assembler {
    * IS handled), copy the payload into the exception cell (kind LAST, the
    * commit) and unwind — which lands in resume's own catch and becomes
    * this frame's rejection. */
-  private emitRejectCheckOn(pr: number): void {
+  emitRejectCheckOn(pr: number): void {
     const code = this.fn.code;
     const exc = this.exc();
     code.localGet(pr);
@@ -52979,7 +50318,7 @@ class Assembler {
    * the value's real shape. */
   /** Push 1 when the f64 in `local` is not an integer (Number.isInteger
    * false: NaN, ±Infinity, a fraction), Node's validateInteger test. */
-  private emitNotInteger(code: Code, local: number): void {
+  emitNotInteger(code: Code, local: number): void {
     code.localGet(local);
     code.localGet(local);
     code.f64Trunc();
@@ -52994,7 +50333,7 @@ class Assembler {
   /** Node's ERR_OUT_OF_RANGE RangeError into the pending cell: `The value
    * of "<name>" is out of range. It must be <range>. Received <value>`
    * (addNumericalSeparator past 2^32, numReceived). */
-  private emitRangeErrorInto(code: Code, name: string, range: string, valueLocal: number): void {
+  emitRangeErrorInto(code: Code, name: string, range: string, valueLocal: number): void {
     this.emitSetCellError(
       code,
       "%RangeError",
@@ -53014,7 +50353,7 @@ class Assembler {
    * arguments evaluate first, in order; then a closed handle rejects
    * Node's 'file closed' Error (fsCall's own check), then the method's
    * own validation, then the syscall. */
-  private emitFileHandleCall(code: Code, e: Extract<IrExpr, { kind: "libCall" }>): void {
+  emitFileHandleCall(code: Code, e: Extract<IrExpr, { kind: "libCall" }>): void {
     const F64T: ValType = { kind: "f64" };
     const bytesRef = this.bytesB.bytesRef();
     if (e.fn === "fh.fd") {
@@ -53392,7 +50731,7 @@ class Assembler {
     this.releaseScratch(this.fs.fhRef(), H);
   }
 
-  private emitFspSettled(code: Code, resultType: ValType | null, pushSyncResult: () => void): void {
+  emitFspSettled(code: Code, resultType: ValType | null, pushSyncResult: () => void): void {
     const exc = this.exc();
     const P = this.acquireScratch(this.proms.promRef());
     code.call(this.proms.mint());
@@ -53438,7 +50777,7 @@ class Assembler {
    * on `c`'s stack; false means the representation refused, under `what`.
    * Takes the buffer rather than using this.fn.code because the
    * combinators' reaction functions are built outside any IR function. */
-  private emitSettledPayload(
+  emitSettledPayload(
     c: Code,
     t: IrType,
     push: () => void,
@@ -53488,7 +50827,7 @@ class Assembler {
    * `Promise<T> | units` union — the cast target the three union-armed
    * ops narrow through. Null (refusal recorded) when the arm's
    * representation is out of tier. */
-  private awaitUnionArm(value: WExpr, promiseTag: number, loc: SrcLoc): number | null {
+  awaitUnionArm(value: WExpr, promiseTag: number, loc: SrcLoc): number | null {
     const ut = value.type;
     if (ut.kind !== "union") throw new Error("await-union op over a non-union value");
     return this.unionArmStruct(ut.unionId, promiseTag, loc);
@@ -53510,7 +50849,7 @@ class Assembler {
    * canonical arms), never by position, and a lookup that fails refuses by
    * name instead of guessing. Unit arms carry no payload, which makes the
    * whole conversion the retag: one interned instance for another. */
-  private emitSettledUnion(e: Extract<WExpr, { kind: "%async.settledUnion" }>): void {
+  emitSettledUnion(e: Extract<WExpr, { kind: "%async.settledUnion" }>): void {
     const code = this.fn.code;
     const ut = e.value.type;
     if (ut.kind !== "union") throw new Error("%async.settledUnion over a non-union value");
@@ -53616,12 +50955,12 @@ class Assembler {
    * running, so the cell is drained into the rejection rather than
    * unwound. */
 
-  private readonly settlerFns = new Map<string, number>();
+  readonly settlerFns = new Map<string, number>();
 
   /** A settler's environment: a subtype of the `(v) => void` closure
    * struct for payload representation `val` holding the promise it
    * settles — one per (state, representation), interned by name. */
-  private settlerEnvFor(val: ValType | null, state: 1 | 2): { key: string; env: number; pair: { clos: number; fn: number } } {
+  settlerEnvFor(val: ValType | null, state: 1 | 2): { key: string; env: number; pair: { clos: number; fn: number } } {
     const pair = this.closPairFor(val === null ? [] : [val], []);
     const key = `${state}:${valKey({ kind: "ref", nullable: true, typeIndex: pair.fn })}`;
     const env = this.mb.subStructType(
@@ -53637,7 +50976,7 @@ class Assembler {
 
   /** The settler for one payload shape: `(v: T) => void` fulfilling (or
    * `(e) => void` rejecting) the promise in its environment. */
-  private settlerFor(param: IrType | null, state: 1 | 2, loc: SrcLoc | undefined): number | null {
+  settlerFor(param: IrType | null, state: 1 | 2, loc: SrcLoc | undefined): number | null {
     const val = param === null ? null : this.mapType(param, loc);
     if (param !== null && val === null) return null;
     // `new Promise((r) => r(x))` with a dyn `x`: settle's prologue adopts.
@@ -53701,7 +51040,7 @@ class Assembler {
   }
 
   /** The settler CLOSURE value: ref.func + the promise, in its env. */
-  private pushSettler(fnIndex: number, param: IrType | null, state: 1 | 2, promLocal: number): void {
+  pushSettler(fnIndex: number, param: IrType | null, state: 1 | 2, promLocal: number): void {
     const code = this.fn.code;
     const val = param === null ? null : this.mapTypeSoft(param);
     const { env } = this.settlerEnvFor(val, state);
@@ -53730,15 +51069,15 @@ class Assembler {
    * two jobs. Anything else takes the unchanged direct path, its dynCheck
    * re-walked over the already-evaluated operand (`%wasm.scratch`). */
 
-  private readonly adoptAsFns = new Map<string, number | null>();
-  private typedResolverKeysField: Set<string> | null = null;
+  readonly adoptAsFns = new Map<string, number | null>();
+  typedResolverKeysField: Set<string> | null = null;
 
   /** The settled-value types a typed settler in this module can take:
    * every `new Promise<T>` executor's resolve parameter and every
    * `Promise.withResolvers<T>()` record's resolve field (a generic walk —
    * the IR is plain JSON). A call site's settler check is emitted only
    * for these. */
-  private typedResolverKeys(): Set<string> {
+  typedResolverKeys(): Set<string> {
     if (this.typedResolverKeysField !== null) return this.typedResolverKeysField;
     const keys = new Set<string>();
     const visit = (node: unknown): void => {
@@ -53774,7 +51113,7 @@ class Assembler {
    * checked cast of a dyn value to a typed slot the walkers can build
    * (`dynCheck`), or the island's validated exit of an `any` (`jsExit`,
    * jsval ≡ dyn on this tier) — a `// @dynamic` module's `x: any`. */
-  private isTypedDynResolution(e: WExpr | null): e is TypedDynResolution {
+  isTypedDynResolution(e: WExpr | null): e is TypedDynResolution {
     if (e === null) return false;
     const t = e.type;
     if (e.kind === "jsExit") {
@@ -53792,13 +51131,13 @@ class Assembler {
     );
   }
 
-  private readonly jsExitScalarFns = new Map<string, number>();
+  readonly jsExitScalarFns = new Map<string, number>();
 
   /** %w.isl.exit:<T>(d, path) → the scalar — jsExit's strict primitive
    * extraction as a function (the cell set on a wrong kind, with jsExit's
    * own "expected <want>, got <typeof>" text), call-compatible with the
    * %w.dyn.check walkers so the adoption reaction can take either. */
-  private jsExitScalarFn(t: IrType & { kind: "f64" | "bool" | "string" }): number {
+  jsExitScalarFn(t: IrType & { kind: "f64" | "bool" | "string" }): number {
     const hit = this.jsExitScalarFns.get(t.kind);
     if (hit !== undefined) return hit;
     const val: ValType = t.kind === "f64" ? F64 : t.kind === "string" ? this.strRef : I32;
@@ -53870,14 +51209,14 @@ class Assembler {
     return idx;
   }
 
-  private jsExitArrField: number | null = null;
+  jsExitArrField: number | null = null;
 
   /** %w.isl.exit:arr(d, path) → the vector — jsExit's array<jsval> arm as
    * a function (an island array's vector BY REFERENCE, S044; the cell set
    * with emitArrExitFail's text otherwise), call-compatible with the
    * %w.dyn.check walkers so the adoption reaction can take it. Null when
    * the vector type is out of tier. */
-  private jsExitArrFn(t: IrType & { kind: "array" }, loc: SrcLoc | undefined): number | null {
+  jsExitArrFn(t: IrType & { kind: "array" }, loc: SrcLoc | undefined): number | null {
     if (this.jsExitArrField !== null) return this.jsExitArrField;
     const info = this.vecInfoFor(t, loc);
     if (info === null) return null;
@@ -53906,7 +51245,7 @@ class Assembler {
    * resolved, or rejected as a chaining cycle); 0 for any other value.
    * `cast` is the resolution's own conversion (dynCheck or jsExit), so an
    * adopted value that does not fit T fails exactly as it would have. */
-  private adoptAsFn(cast: TypedDynResolution, loc: SrcLoc | undefined): number | null {
+  adoptAsFn(cast: TypedDynResolution, loc: SrcLoc | undefined): number | null {
     const t = cast.type;
     const exitScalar = cast.kind === "jsExit" && (t.kind === "f64" || t.kind === "bool" || t.kind === "string");
     // Unit P (review H1): jsExit's array<jsval> arm — `return x` from an
@@ -54068,7 +51407,7 @@ class Assembler {
   /** `%async.settle(P, dynCheck(x → T))` — an async function's typed
    * `return x`: adoption first, else the direct typed settle. False when
    * T has no adoption helper (the caller emits the direct path). */
-  private emitTypedDynSettle(promise: WExpr, value: TypedDynResolution, loc: SrcLoc): boolean {
+  emitTypedDynSettle(promise: WExpr, value: TypedDynResolution, loc: SrcLoc): boolean {
     const adopt = this.adoptAsFn(value, loc);
     if (adopt === null) return false;
     const code = this.fn.code;
@@ -54095,7 +51434,7 @@ class Assembler {
     return true;
   }
 
-  private emitNewPromise(e: Extract<IrExpr, { kind: "newPromise" }>): void {
+  emitNewPromise(e: Extract<IrExpr, { kind: "newPromise" }>): void {
     const code = this.fn.code;
     const ex = e.executor.type;
     if (ex.kind !== "func") throw new Error("newPromise executor is not a function");
@@ -54173,7 +51512,7 @@ class Assembler {
    * (settlerFor/pushSettler), so a module using both interns one of each;
    * the only new thing here is the record the frontend's type mapper
    * shaped, whose field types are what pick the settler signatures. */
-  private emitWithResolvers(e: Extract<IrExpr, { kind: "promiseWithResolvers" }>): void {
+  emitWithResolvers(e: Extract<IrExpr, { kind: "promiseWithResolvers" }>): void {
     const code = this.fn.code;
     if (e.type.kind !== "record") throw new Error("promiseWithResolvers with a non-record type");
     const shape = this.recordShapes.get(e.type.shapeId);
@@ -54260,14 +51599,14 @@ class Assembler {
    * handled in JS, so a loser's rejection never reaches the
    * unhandled-rejection report. */
 
-  private readonly allFns = new Map<string, number>();
-  private readonly allRxFns = new Map<string, number>();
-  private readonly raceRxFns = new Map<string, number>();
+  readonly allFns = new Map<string, number>();
+  readonly allRxFns = new Map<string, number>();
+  readonly raceRxFns = new Map<string, number>();
 
   /** A reaction's closure VALUE: the resume signature's closure struct
    * holding nothing but the code pointer (reactions capture nothing — all
    * their state is in the entry node they are handed as a frame). */
-  private pushReactionClosure(c: Code, fnIndex: number): void {
+  pushReactionClosure(c: Code, fnIndex: number): void {
     this.mb.declareFuncRef(fnIndex);
     c.refFunc(fnIndex);
     c.structNew(this.resumeClosPair().clos);
@@ -54277,7 +51616,7 @@ class Assembler {
    * REF payload, or the void shape when the entries were `Promise<void>`
    * and there is no array. Never an OBJECT, so the interval slot is
    * always absent. */
-  private pushAllFulfilment(c: Code, pushValues: (() => void) | null): void {
+  pushAllFulfilment(c: Code, pushValues: (() => void) | null): void {
     if (pushValues === null) {
       c.i32Const(0);
       c.f64Const(0);
@@ -54299,7 +51638,7 @@ class Assembler {
    * later ones are absorbed by settle's pending guard. Interned per values
    * REPRESENTATION — which is what decides the payload read and the store
    * — so one module needs at most one per element type. */
-  private allReactionFor(values: VecInfo | null): number {
+  allReactionFor(values: VecInfo | null): number {
     const key = values?.key ?? "void";
     const hit = this.allRxFns.get(key);
     if (hit !== undefined) return hit;
@@ -54405,7 +51744,7 @@ class Assembler {
    * Only an EMPTY all can be complete when the loop ends: reactions are
    * microtasks, so none has run yet, which is exactly why the spec's
    * "+1 for the iteration" needs no counterpart here. */
-  private promiseAllFor(entries: VecInfo, values: VecInfo | null, settled: SettledPlan | null = null): number {
+  promiseAllFor(entries: VecInfo, values: VecInfo | null, settled: SettledPlan | null = null): number {
     const key = `${settled === null ? "" : `settled:${settled.key}|`}${entries.key}|${values?.key ?? "void"}`;
     const hit = this.allFns.get(key);
     if (hit !== undefined) return hit;
@@ -54502,7 +51841,7 @@ class Assembler {
    * box (dynFromHelper's promise arm): a dyn reader sees its array through
    * the PROM_CONV view. Arguments past the first are evaluated and
    * ignored, as in JS. */
-  private emitIslandPromiseAll(e: Extract<IrExpr, { kind: "jsOp" }>): void {
+  emitIslandPromiseAll(e: Extract<IrExpr, { kind: "jsOp" }>): void {
     const code = this.fn.code;
     const valuesT: IrType = { kind: "array", elem: JSVAL };
     const entries = this.vecInfoFor({ kind: "array", elem: { kind: "promise", inner: JSVAL } }, e.loc);
@@ -54598,7 +51937,7 @@ class Assembler {
    * the last one to settle fulfils the result with the array. Nothing
    * rejects the result. A void plan (the result unused) stores nothing
    * and only counts. Interned per plan. */
-  private allSettledReactionFor(values: VecInfo | null, plan: SettledPlan): number {
+  allSettledReactionFor(values: VecInfo | null, plan: SettledPlan): number {
     const key = `settled:${plan.key}|${values?.key ?? "void"}`;
     const hit = this.allRxFns.get(key);
     if (hit !== undefined) return hit;
@@ -54704,7 +52043,7 @@ class Assembler {
    * reaction (allSettledReactionFor). The result is either the array of
    * `PromiseSettledResult<T>` union records or, for a result the program
    * never reads, void. */
-  private emitPromiseAllSettled(e: Extract<IrExpr, { kind: "intrinsic" }>): void {
+  emitPromiseAllSettled(e: Extract<IrExpr, { kind: "intrinsic" }>): void {
     const code = this.fn.code;
     const arg = e.args[0]!;
     if (arg.type.kind !== "array" || arg.type.elem.kind !== "promise" || e.type.kind !== "promise") {
@@ -54762,7 +52101,7 @@ class Assembler {
     code.call(fn);
   }
 
-  private emitPromiseAll(e: Extract<IrExpr, { kind: "intrinsic" }>): void {
+  emitPromiseAll(e: Extract<IrExpr, { kind: "intrinsic" }>): void {
     const code = this.fn.code;
     const arg = e.args[0]!;
     if (arg.type.kind !== "array" || e.type.kind !== "promise") {
@@ -54795,7 +52134,7 @@ class Assembler {
    * fulfilment converts the payload to the RESULT's inner type first,
    * which is what `adapt` means below and the only reason a race reaction
    * is interned per (from, to) rather than once. */
-  private raceReactionFor(from: IrType, to: IrType, loc: SrcLoc, bridge = false): number | null {
+  raceReactionFor(from: IrType, to: IrType, loc: SrcLoc, bridge = false): number | null {
     // A dyn race (`Promise<any>` entries into a `Promise<any>`): an entry
     // may be a typed promise handed out by %w.dynprom.resolve's identity
     // (boards #176/#184), so it copies through the dyn view in a gated
@@ -54908,7 +52247,7 @@ class Assembler {
    * arms independently, so every arm is looked up BY TYPE and rebuilt
    * under the result's tag. Null (refusal recorded) when an arm has no
    * counterpart or no representation. */
-  private raceRetagPlan(
+  raceRetagPlan(
     fromId: string,
     toId: string,
     loc: SrcLoc,
@@ -54932,7 +52271,7 @@ class Assembler {
     return plan;
   }
 
-  private emitRaceRetag(
+  emitRaceRetag(
     c: Code,
     src: number,
     toId: string,
@@ -54968,7 +52307,7 @@ class Assembler {
     for (let i = 0; i < plan.length; i++) c.end();
   }
 
-  private emitPromiseRace(e: Extract<IrExpr, { kind: "intrinsic" }>): void {
+  emitPromiseRace(e: Extract<IrExpr, { kind: "intrinsic" }>): void {
     const code = this.fn.code;
     if (e.type.kind !== "promise") throw new Error("promise.race outside its validated shape");
     const to = e.type.inner;
@@ -55028,14 +52367,14 @@ class Assembler {
    * (`raceReactionFor(JSVAL, JSVAL, loc)`, forced onto the "copy" key)
    * rather than duplicating settleFrom-over-raceEntryT a third time. */
 
-  private thenEntryField: number | null = null;
+  thenEntryField: number | null = null;
 
   /** `%w.then.entry` — a `then` reaction's frame: the destination promise
    * `.then()` itself minted, the SOURCE promise being awaited (the same
    * shape as raceEntryT's pair, but a `then` reaction ALSO needs the
    * handler closure the race/all reactions never carry — no user code
    * runs inside THEIR reactions). */
-  private thenEntryType(): number {
+  thenEntryType(): number {
     this.thenEntryField ??= this.mb.subStructType(
       "%w.then.entry",
       [
@@ -55048,7 +52387,7 @@ class Assembler {
     return this.thenEntryField;
   }
 
-  private thenReactionField: number | null = null;
+  thenReactionField: number | null = null;
 
   /** The `then` reaction (see the header above): on a REJECTED source,
    * pass the rejection through unchanged (our modeled shape is always
@@ -55066,7 +52405,7 @@ class Assembler {
    * no enclosing try of its own) and rejects the destination instead —
    * the same "reject my own promise" shape `%async.reject` gives an
    * async function's implicit top-level catch. */
-  private thenReactionFn(loc: SrcLoc): number {
+  thenReactionFn(loc: SrcLoc): number {
     if (this.thenReactionField !== null) return this.thenReactionField;
     const pair = this.resumeClosPair();
     const idx = this.mb.declareFunc(pair.fn, "%w.async.thenRx");
@@ -55092,7 +52431,7 @@ class Assembler {
    * island `.then`), so the value is read through %w.dynprom.view, and a
    * REJECTED source is passed through to DST (its payload is the
    * exception encoding whatever the inner type) instead of trapping. */
-  private buildThenRxBody(loc: SrcLoc, gated: boolean): { locals: ValType[]; bytes: Uint8Array } {
+  buildThenRxBody(loc: SrcLoc, gated: boolean): { locals: ValType[]; bytes: Uint8Array } {
     const entryT = this.thenEntryType();
     const promT = this.proms.promT;
     const dynT = this.dyn.dynT();
@@ -55231,7 +52570,7 @@ class Assembler {
    * see this section's header. `loc` only matters on the adapter path,
    * which `typeEquals(JSVAL, JSVAL)` never takes, so the call site's own
    * loc (threaded through, never invented) is safe to pass unread. */
-  private raceReactionForCopy(loc: SrcLoc): number {
+  raceReactionForCopy(loc: SrcLoc): number {
     const rx = this.raceReactionFor(JSVAL, JSVAL, loc, true);
     if (rx === null) throw new Error("emitter bug: the 'copy' race reaction path refused");
     return rx;
@@ -55278,30 +52617,30 @@ class Assembler {
    * (%w.dynthen.fin) before settling with the receiver's own outcome —
    * or with the result's rejection. */
 
-  private dynPromGate = false;
-  private dynPromGateSampled = false;
-  private dynPromGateValue = false;
-  private readonly dynPromConvTypes: IrType[] = [];
-  private readonly dynPromConvByKey = new Map<string, number>();
-  private readonly dynPromDeferred: {
+  dynPromGate = false;
+  dynPromGateSampled = false;
+  dynPromGateValue = false;
+  readonly dynPromConvTypes: IrType[] = [];
+  readonly dynPromConvByKey = new Map<string, number>();
+  readonly dynPromDeferred: {
     idx: number;
     locals: ValType[];
     bytes: Uint8Array;
     gated: () => { locals: ValType[]; bytes: Uint8Array } | null;
   }[] = [];
-  private dynPromViewField: number | null = null;
-  private dynPromConvField: number | null = null;
-  private copyRaceLoc: SrcLoc | null = null;
-  private copyBridgeUsed = false;
-  private dynThenGoField: number | null = null;
-  private dynThenRxField: number | null = null;
-  private dynThenEntryField: number | null = null;
-  private dynThenFinEntryField: number | null = null;
-  private dynThenResolveField: number | null = null;
-  private dynThenAdoptField: number | null = null;
-  private dynThenFinField: number | null = null;
+  dynPromViewField: number | null = null;
+  dynPromConvField: number | null = null;
+  copyRaceLoc: SrcLoc | null = null;
+  copyBridgeUsed = false;
+  dynThenGoField: number | null = null;
+  dynThenRxField: number | null = null;
+  dynThenEntryField: number | null = null;
+  dynThenFinEntryField: number | null = null;
+  dynThenResolveField: number | null = null;
+  dynThenAdoptField: number | null = null;
+  dynThenFinField: number | null = null;
 
-  private markDynPromGate(): void {
+  markDynPromGate(): void {
     if (this.dynPromGateSampled && !this.dynPromGateValue) {
       throw new Error("wasm emitter bug: a typed promise was boxed into dyn after the module's dyn promise gate was sampled");
     }
@@ -55311,7 +52650,7 @@ class Assembler {
   /** Register a reader whose body finalizeDynProm chooses: `bytes` (built
    * at the request, today's instructions) unless the module is gated and
    * `gated()` returns a replacement. */
-  private deferDynPromBody(
+  deferDynPromBody(
     idx: number,
     locals: ValType[],
     bytes: Uint8Array,
@@ -55327,7 +52666,7 @@ class Assembler {
    * tag (numbers, booleans, strings, void), k >= 1 for a registered
    * composite converter (array, record, union — whose payload is a typed
    * struct the tag cannot read). Null refuses: every other inner type. */
-  private dynPromConvFor(inner: IrType, loc: SrcLoc | undefined): number | null {
+  dynPromConvFor(inner: IrType, loc: SrcLoc | undefined): number | null {
     switch (inner.kind) {
       case "f64":
       case "bool":
@@ -55354,7 +52693,7 @@ class Assembler {
 
   /** Samples the gate and sets every deferred reader's body (see this
    * section's header). Runs once, after every function has been walked. */
-  private finalizeDynProm(): void {
+  finalizeDynProm(): void {
     this.dynPromGateSampled = true;
     this.dynPromGateValue = this.dynPromGate;
     const gated = this.dynPromGateValue;
@@ -55439,11 +52778,11 @@ class Assembler {
    * prologue. A module that never fulfils with a dyn value cannot meet a
    * PROMISE box (or a thenable object) at settle, and keeps settle's
    * bytes. */
-  private settleAdoptNeeded = false;
-  private dynPromResolveField: number | null = null;
-  private promReadDynField: number | null = null;
+  settleAdoptNeeded = false;
+  dynPromResolveField: number | null = null;
+  promReadDynField: number | null = null;
 
-  private needSettleAdopt(): void {
+  needSettleAdopt(): void {
     if (this.dynPromGateSampled) {
       throw new Error("wasm emitter bug: a dyn fulfilment site was walked after the module's dyn promise gate was sampled");
     }
@@ -55456,12 +52795,12 @@ class Assembler {
    * user-visible `Promise.resolve(...)` lowers to the static intrinsic
    * (lower-calls.ts), which is what makes the shape match exact. Keep in
    * step with lower-island.ts's lowerOwnModuleImport. */
-  private isImportSpineThen(e: IrExpr): boolean {
+  isImportSpineThen(e: IrExpr): boolean {
     if (e.kind !== "jsOp" || e.op !== "callMethod" || e.name !== "then" || e.args.length !== 2) return false;
     return this.isImportSpineResolve(e.args[0]!);
   }
 
-  private isImportSpineResolve(e: IrExpr): boolean {
+  isImportSpineResolve(e: IrExpr): boolean {
     if (e.kind !== "jsOp" || e.op !== "callMethod" || e.name !== "resolve" || e.args.length !== 1) return false;
     const recv = e.args[0]!;
     return recv.kind === "jsOp" && recv.op === "globalGet" && recv.name === "Promise";
@@ -55478,7 +52817,7 @@ class Assembler {
    * before calling settle (thenRx, the trio), so the prologue never meets
    * a fulfilment that should legitimately store a box: JS cannot fulfil a
    * promise with a thenable. */
-  private adoptInSettle(gated: boolean): void {
+  adoptInSettle(gated: boolean): void {
     if (!this.proms.settleBuilt()) return;
     const dynT = this.dyn.dynT();
     const promT = this.proms.promT;
@@ -55682,14 +53021,14 @@ class Assembler {
     this.proms.prependSettleProlog(prolog.bytes());
   }
 
-  private dynCopyRxField: number | null = null;
+  dynCopyRxField: number | null = null;
 
   /** %w.dynprom.copyRx — a reaction (race entry frame) settling DST from
    * SRC where DST is dyn-shaped: the trio's adoption and a dyn
    * Promise.race. Its body is chosen at finalizeDynProm: a raw copy in an
    * ungated module (every promise there is dyn-shaped), the dyn view of a
    * fulfilment in a gated one (SRC may be a typed promise). */
-  private dynCopyRxFn(): number {
+  dynCopyRxFn(): number {
     if (this.dynCopyRxField !== null) return this.dynCopyRxField;
     const pair = this.resumeClosPair();
     const idx = this.mb.declareFunc(pair.fn, "%w.dynprom.copyRx");
@@ -55726,7 +53065,7 @@ class Assembler {
    * unchanged — which may, in a gated module, be a typed one (see
    * %w.prom.readDyn); any other value a fresh promise fulfilled with it
    * through settle (so its adoption prologue sees a thenable object). */
-  private dynPromResolveFn(): number {
+  dynPromResolveFn(): number {
     this.needSettleAdopt();
     if (this.dynPromResolveField !== null) return this.dynPromResolveField;
     const dynT = this.dyn.dynT();
@@ -55764,7 +53103,7 @@ class Assembler {
    * payload IS the dyn ref. Gated: a `Promise<any>` may be a typed promise
    * handed out by %w.dynprom.resolve's identity, so a payload that is not
    * a dyn box converts through %w.dynprom.view. */
-  private promReadDynFn(): number {
+  promReadDynFn(): number {
     if (this.promReadDynField !== null) return this.promReadDynField;
     const dynT = this.dyn.dynT();
     const dynRef = this.dyn.dynRef();
@@ -55797,7 +53136,7 @@ class Assembler {
 
   /** %w.dynprom.view(p) → the settled value of `p` as ONE dyn value (its
    * body is built at finalizeDynProm, when every converter is known). */
-  private dynPromViewFn(): number {
+  dynPromViewFn(): number {
     if (this.dynPromViewField !== null) return this.dynPromViewField;
     this.markDynPromGate();
     this.dynPromViewField = this.mb.declareFunc(
@@ -55810,7 +53149,7 @@ class Assembler {
   /** The runtime-tag route: a promise payload (kind, f64, ref, pre) as a
    * dyn value — caughtToDyn's ladder, plus void (no payload) as
    * undefined. Leaves one dyn ref on the stack. */
-  private emitPromPayloadToDyn(c: Code, P: number, K: number, R: number): void {
+  emitPromPayloadToDyn(c: Code, P: number, K: number, R: number): void {
     const exc = this.exc();
     const promT = this.proms.promT;
     const dynRef = this.dyn.dynRef();
@@ -55879,7 +53218,7 @@ class Assembler {
     c.end();
   }
 
-  private buildDynPromView(): void {
+  buildDynPromView(): void {
     const idx = this.dynPromViewField!;
     const promT = this.proms.promT;
     const dynT = this.dyn.dynT();
@@ -55937,7 +53276,7 @@ class Assembler {
   /** %w.dynprom.conv(k, p) → converter k applied to p's fulfilment: the
    * static payload read (emitSettledPayload) then the static→dyn walker
    * (dynFromHelper) for the k-th registered composite type. */
-  private dynPromConvFn(): number {
+  dynPromConvFn(): number {
     if (this.dynPromConvField !== null) return this.dynPromConvField;
     const dynRef = this.dyn.dynRef();
     const idx = this.mb.declareFunc(this.mb.funcType([I32, this.proms.promRef()], [dynRef]), "%w.dynprom.conv");
@@ -55973,7 +53312,7 @@ class Assembler {
    * ALSO sharing that reaction in such a module would need the raw copy;
    * the two cannot share one body, so that module refuses by name.
    * Null keeps the raw copy (race-only use). */
-  private buildCopyRxGated(): { locals: ValType[]; bytes: Uint8Array } | null {
+  buildCopyRxGated(): { locals: ValType[]; bytes: Uint8Array } | null {
     if (!this.copyBridgeUsed) return null;
     if (this.copyRaceLoc !== null) {
       this.refuse("dynFrom:promise:race-copy", this.copyRaceLoc);
@@ -56004,7 +53343,7 @@ class Assembler {
 
   /** Settle DST with SRC's outcome, a fulfilment as SRC's dyn view (so the
    * destination always holds a dyn-shaped payload), a rejection raw. */
-  private emitSettleFromView(c: Code, DST: number, SRC: number): void {
+  emitSettleFromView(c: Code, DST: number, SRC: number): void {
     const promT = this.proms.promT;
     c.localGet(SRC);
     c.structGet(promT, PROM_STATE);
@@ -56028,7 +53367,7 @@ class Assembler {
 
   /** The handler threw: DST takes the exception cell as its rejection and
    * the cell is cleared (a reaction has no enclosing try). Returns. */
-  private emitRejectFromCellAndReturn(c: Code, DST: number): void {
+  emitRejectFromCellAndReturn(c: Code, DST: number): void {
     const exc = this.exc();
     c.globalGet(exc.kindG);
     c.ifVoid();
@@ -56044,7 +53383,7 @@ class Assembler {
     c.end();
   }
 
-  private pushBoxedPromise(c: Code, push: () => void): void {
+  pushBoxedPromise(c: Code, push: () => void): void {
     c.i32Const(DK.PROMISE);
     c.f64Const(0);
     push();
@@ -56052,7 +53391,7 @@ class Assembler {
   }
 
   /** `%w.dynthen.entry` — one trio reaction's frame. */
-  private dynThenEntryType(): number {
+  dynThenEntryType(): number {
     this.dynThenEntryField ??= this.mb.subStructType(
       "%w.dynthen.entry",
       [
@@ -56069,7 +53408,7 @@ class Assembler {
 
   /** `%w.dynthen.finEntry` — a `.finally` handler's wait: the promise the
    * derived one adopts, the receiver, the handler's result promise. */
-  private dynThenFinEntryType(): number {
+  dynThenFinEntryType(): number {
     this.dynThenFinEntryField ??= this.mb.subStructType(
       "%w.dynthen.finEntry",
       [
@@ -56085,7 +53424,7 @@ class Assembler {
   /** %w.dynthen.go(recv, args, mode) → the derived promise, boxed. `recv`
    * is a PROMISE box (the call site tested it); `args` the evaluated
    * argument vector (missing handlers are undefined, extras ignored). */
-  private dynThenGoFn(loc: SrcLoc): number {
+  dynThenGoFn(loc: SrcLoc): number {
     if (this.dynThenGoField !== null) return this.dynThenGoField;
     const dynT = this.dyn.dynT();
     const dynRef = this.dyn.dynRef();
@@ -56144,7 +53483,7 @@ class Assembler {
   }
 
   /** %w.dynthen.rx — the trio's reaction (see this section's header). */
-  private dynThenRxFn(loc: SrcLoc): number {
+  dynThenRxFn(loc: SrcLoc): number {
     if (this.dynThenRxField !== null) return this.dynThenRxField;
     const pair = this.resumeClosPair();
     const idx = this.mb.declareFunc(pair.fn, "%w.dynthen.rx");
@@ -56286,7 +53625,7 @@ class Assembler {
   }
 
   /** %w.dynthen.resolve(dst, r) — the derived promise's resolve function. */
-  private dynThenResolveFn(loc: SrcLoc): number {
+  dynThenResolveFn(loc: SrcLoc): number {
     if (this.dynThenResolveField !== null) return this.dynThenResolveField;
     const dynT = this.dyn.dynT();
     const dynRef = this.dyn.dynRef();
@@ -56361,7 +53700,7 @@ class Assembler {
 
   /** %w.dynthen.adopt — the adoption job: subscribe the adopted promise,
    * whose copy reaction settles the derived one. */
-  private dynThenAdoptFn(loc: SrcLoc): number {
+  dynThenAdoptFn(loc: SrcLoc): number {
     if (this.dynThenAdoptField !== null) return this.dynThenAdoptField;
     const pair = this.resumeClosPair();
     const idx = this.mb.declareFunc(pair.fn, "%w.dynthen.adopt");
@@ -56388,7 +53727,7 @@ class Assembler {
 
   /** %w.dynthen.fin — a `.finally` handler's result settled: T takes that
    * result's rejection, or else the receiver's own outcome. */
-  private dynThenFinFn(): number {
+  dynThenFinFn(): number {
     if (this.dynThenFinField !== null) return this.dynThenFinField;
     const pair = this.resumeClosPair();
     const idx = this.mb.declareFunc(pair.fn, "%w.dynthen.fin");
@@ -56430,7 +53769,7 @@ class Assembler {
    * isl_exit_fail text, S009's footing — Node has no boundary here) set
    * into the exception cell from the dyn value in local `d`. The caller
    * unwinds or settles. */
-  private emitArrExitFail(c: Code, d: number): void {
+  emitArrExitFail(c: Code, d: number): void {
     // GH #86 review (SEMANTICS.md S122): Node has no boundary here, so the
     // check is tsinter's own — it ENDS the program.
     this.emitFenceFatal(c, (x) => {
@@ -56441,10 +53780,10 @@ class Assembler {
     }, "SC1100");
   }
 
-  private bridgeArrSettleField: number | null = null;
-  private bridgeListT: number | null = null;
-  private bridgeListG: number | null = null;
-  private bridgeSettledField: number | null = null;
+  bridgeArrSettleField: number | null = null;
+  bridgeListT: number | null = null;
+  bridgeListG: number | null = null;
+  bridgeSettledField: number | null = null;
 
   /** %w.jsval.bridgeArrSettle(dst, src) — settle the `Promise<any[]>`
    * bridge's static promise DST from the SETTLED island promise SRC. A
@@ -56455,7 +53794,7 @@ class Assembler {
    * emitArrExitFail's TypeError. Called the moment SRC is settled (at the
    * bridge, or from settle's epilogue), so DST's waiters reach the queue
    * when SRC's own reactions do — Node's position (see bridgeSettledFn). */
-  private bridgeArrSettleFn(): number {
+  bridgeArrSettleFn(): number {
     if (this.bridgeArrSettleField !== null) return this.bridgeArrSettleField;
     const promRef = this.proms.promRef();
     const idx = this.mb.declareFunc(this.mb.funcType([promRef, promRef], []), "%w.jsval.bridgeArrSettle");
@@ -56517,7 +53856,7 @@ class Assembler {
    * or was rejected with its source's own reason (kept so a later attach
    * to it marks the source handled). `next` is anyref (the node type
    * cannot name itself outside a rec group); readers cast it back. */
-  private bridgeList(): { t: number; g: number } {
+  bridgeList(): { t: number; g: number } {
     if (this.bridgeListT === null || this.bridgeListG === null) {
       const promRef = this.proms.promRef();
       this.bridgeListT = this.mb.structType([
@@ -56533,8 +53872,8 @@ class Assembler {
     return { t: this.bridgeListT, g: this.bridgeListG };
   }
 
-  private bridgeAttachField: number | null = null;
-  private bridgeRootField: number | null = null;
+  bridgeAttachField: number | null = null;
+  bridgeRootField: number | null = null;
 
   /** %w.jsval.bridgeAttach(p) → the promise a waiter on `p` parks on —
    * subscribe's prologue in a module with a `Promise<any[]>` bridge
@@ -56547,7 +53886,7 @@ class Assembler {
    * attach order; settle's epilogue (bridgeSettledFn) has settled the
    * static promise before any of them runs. Any other promise answers
    * itself. */
-  private bridgeAttachFn(): number {
+  bridgeAttachFn(): number {
     if (this.bridgeAttachField !== null) return this.bridgeAttachField;
     const { t, g } = this.bridgeList();
     const promRef = this.proms.promRef();
@@ -56606,14 +53945,14 @@ class Assembler {
    * is Node's "Chaining cycle detected" TypeError, never two promises
    * waiting on each other forever. Its body is set at finalizeDynProm
    * (finalizeBridgeRoot): the identity in a module with no bridge. */
-  private bridgeRootFn(): number {
+  bridgeRootFn(): number {
     if (this.bridgeRootField !== null) return this.bridgeRootField;
     const promRef = this.proms.promRef();
     this.bridgeRootField = this.mb.declareFunc(this.mb.funcType([promRef], [promRef]), "%w.jsval.bridgeRoot");
     return this.bridgeRootField;
   }
 
-  private finalizeBridgeRoot(): void {
+  finalizeBridgeRoot(): void {
     const idx = this.bridgeRootField;
     if (idx === null) return;
     const c = new Code();
@@ -56667,7 +54006,7 @@ class Assembler {
    * waiters in one attach order — Node's. A waiter attached after this
    * point meets a settled promise and lands at the tail when it attaches,
    * as in Node. */
-  private bridgeSettledFn(): number {
+  bridgeSettledFn(): number {
     if (this.bridgeSettledField !== null) return this.bridgeSettledField;
     const { t, g } = this.bridgeList();
     const idx = this.mb.declareFunc(this.mb.funcType([this.proms.promRef()], []), "%w.jsval.bridgeSettled");
@@ -56785,7 +54124,7 @@ class Assembler {
    * Refuses under the stable `expr:jsBridgePromise` aggregate (bucket
    * names are census currency; a fragmented per-shape name would sit
    * where the aggregate should — F12/SB11's precedent). */
-  private emitJsBridgePromise(e: Extract<IrExpr, { kind: "jsBridgePromise" }>): void {
+  emitJsBridgePromise(e: Extract<IrExpr, { kind: "jsBridgePromise" }>): void {
     const code = this.fn.code;
     if (e.type.kind !== "promise") throw new Error("jsBridgePromise result must be a promise (validator's contract)");
     const inner = e.type.inner;
@@ -56907,11 +54246,11 @@ class Assembler {
     this.releaseScratch(this.proms.promRef(), dst);
   }
 
-  private scratchKey(t: ValType): string {
+  scratchKey(t: ValType): string {
     return t.kind === "ref" ? `ref:${t.typeIndex}` : t.kind;
   }
 
-  private acquireScratch(t: ValType): number {
+  acquireScratch(t: ValType): number {
     const pool = this.fn.scratchFree.get(this.scratchKey(t));
     const free = pool?.pop();
     if (free !== undefined) return free;
@@ -56921,7 +54260,7 @@ class Assembler {
     return index;
   }
 
-  private releaseScratch(t: ValType, index: number): void {
+  releaseScratch(t: ValType, index: number): void {
     const key = this.scratchKey(t);
     const pool = this.fn.scratchFree.get(key);
     if (pool === undefined) this.fn.scratchFree.set(key, [index]);
@@ -56933,7 +54272,7 @@ class Assembler {
    * by number.isFinite/isInteger/isSafeInteger (INC-25 P1) so the three
    * predicates' common half is written once. Leaves one i32 on the stack;
    * does not touch xLocal. */
-  private emitIsFiniteCheck(code: Code, xLocal: number): void {
+  emitIsFiniteCheck(code: Code, xLocal: number): void {
     code.localGet(xLocal);
     code.localGet(xLocal);
     code.f64Eq(); // false iff NaN
@@ -56954,7 +54293,7 @@ class Assembler {
    * (~state0_ rather than ~seed) — see randomHelper's seeding, and CP1's
    * negative control 4. Built once per module; called twice (the two
    * seeding calls) the first time a module draws. */
-  private murmur3Helper(): number {
+  murmur3Helper(): number {
     if (this.murmur3FuncIdx !== null) return this.murmur3FuncIdx;
     const idx = this.mb.declareFunc(this.mb.funcType([I64], [I64]), "%w.math.murmur3");
     this.murmur3FuncIdx = idx;
@@ -57010,27 +54349,27 @@ class Assembler {
    * that finds the state still IN_CALL knows the previous call trapped
    * without reporting (an engine trap), so the rule covers every trap. */
 
-  private libStateG = -1;
-  private libCodeG = -1;
-  private libErrLenG = -1;
-  private libDepthG = -1;
-  private libReportingG = -1;
+  libStateG = -1;
+  libCodeG = -1;
+  libErrLenG = -1;
+  libDepthG = -1;
+  libReportingG = -1;
   /** The scratch arena's base (the persistent heap sits below it and
    * moves it up as it grows), the heap's top, the free list's head. */
-  private libStageBaseG = -1;
-  private libHeapTopG = -1;
-  private libFreeHeadG = -1;
-  private libTrapFunc = -1;
+  libStageBaseG = -1;
+  libHeapTopG = -1;
+  libFreeHeadG = -1;
+  libTrapFunc = -1;
   /** SEMANTICS.md S153: the execution budget (the profile's `budget`). */
-  private libBudget: LibBudget | null = null;
-  private libDepthFailFunc: number | null = null;
-  private libFenceFunc: number | null = null;
-  private libToI32Func: number | null = null;
-  private libToI64S: number | null = null;
-  private libToI64U: number | null = null;
+  libBudget: LibBudget | null = null;
+  libDepthFailFunc: number | null = null;
+  libFenceFunc: number | null = null;
+  libToI32Func: number | null = null;
+  libToI64S: number | null = null;
+  libToI64U: number | null = null;
 
   /** Set up from the constructor (before any Code can trap). */
-  private libInit(): void {
+  libInit(): void {
     const g = (v: number): number => this.mb.addGlobal(I32, true, (w) => {
       w.u8(0x41);
       w.sleb(v);
@@ -57069,7 +54408,7 @@ class Assembler {
   /** `%lib.write(fd, ptr, len)`: what the runtime writes (only failure text
    * reaches it: the console and process refuse) is appended to the error
    * buffer, truncated at its capacity. */
-  private libBuildWrite(): void {
+  libBuildWrite(): void {
     const c = new Code();
     const N = 3;
     c.i32Const(LIB_ERR_CAP);
@@ -57098,7 +54437,7 @@ class Assembler {
 
   /** `%lib.trap()`: every trap of a library module runs it first (code.ts
    * setTrapHook). Report, mark stopped, trap. */
-  private libBuildTrap(lib: IrWasmLib): void {
+  libBuildTrap(lib: IrWasmLib): void {
     const c = new Code();
     c.noTrapHook = true;
     c.i32Const(LIB_STOPPED);
@@ -57164,7 +54503,7 @@ class Assembler {
 
   /** Stage a failure's text into the error buffer (via the stderr flush)
    * with its code; the caller traps. `push` stages the text's pieces. */
-  private libStageFailure(c: Code, code: number, push: (stage: () => void) => void, reset = false): void {
+  libStageFailure(c: Code, code: number, push: (stage: () => void) => void, reset = false): void {
     const out = this.ensureHelpers();
     if (reset) {
       c.i32Const(0);
@@ -57179,7 +54518,7 @@ class Assembler {
   /** A failure starts reporting: its code, the budget no longer applies
    * (SEMANTICS.md S153: the report is this failure's, never a budget stop
    * inside it), and the scratch arena is the report's. */
-  private libFailureBegins(c: Code, code: number): void {
+  libFailureBegins(c: Code, code: number): void {
     c.i32Const(code);
     c.globalSet(this.libCodeG);
     this.libBudget?.unmeter(c);
@@ -57187,7 +54526,7 @@ class Assembler {
   }
 
   /** `%lib.depthFail()` — SEMANTICS.md S142: past max_depth. */
-  private libDepthFail(): number {
+  libDepthFail(): number {
     if (this.libDepthFailFunc !== null) return this.libDepthFailFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([], []), "%lib.depthFail");
     this.libDepthFailFunc = idx;
@@ -57203,7 +54542,7 @@ class Assembler {
 
   /** `%lib.fence(site, cls, value)` — SEMANTICS.md S143: a value that does
    * not fit its boundary class. */
-  private libFence(): number {
+  libFence(): number {
     if (this.libFenceFunc !== null) return this.libFenceFunc;
     const S = this.strRef;
     const idx = this.mb.declareFunc(this.mb.funcType([S, S, S], []), "%lib.fence");
@@ -57230,7 +54569,7 @@ class Assembler {
 
   /** `%lib.toI32(x, lo, hi, site, cls) → i32`: an integral f64 in [lo, hi],
    * else the fence. */
-  private libToI32(): number {
+  libToI32(): number {
     if (this.libToI32Func !== null) return this.libToI32Func;
     const S = this.strRef;
     const idx = this.mb.declareFunc(this.mb.funcType([F64, F64, F64, S, S], [I32]), "%lib.toI32");
@@ -57266,7 +54605,7 @@ class Assembler {
 
   /** `%lib.toI64{S,U}(big, site) → i64`: a bigint in s64 / u64 range, else
    * the fence. */
-  private libToI64(signed: boolean): number {
+  libToI64(signed: boolean): number {
     const memo = signed ? this.libToI64S : this.libToI64U;
     if (memo !== null) return memo;
     const S = this.strRef;
@@ -57300,7 +54639,7 @@ class Assembler {
 
   /** TS value (on the stack) → its wasm value(s) for a boundary class,
    * checked where SEMANTICS.md S143 says. */
-  private libOutbound(c: Code, cls: IrWasmLibClass, site: string, loc: SrcLoc | undefined): void {
+  libOutbound(c: Code, cls: IrWasmLibClass, site: string, loc: SrcLoc | undefined): void {
     switch (cls) {
       case "bool":
         return;
@@ -57342,7 +54681,7 @@ class Assembler {
   }
 
   /** wasm value(s) (on the stack) of a boundary class → its TS value. */
-  private libInbound(c: Code, cls: IrWasmLibClass, loc: SrcLoc | undefined): void {
+  libInbound(c: Code, cls: IrWasmLibClass, loc: SrcLoc | undefined): void {
     switch (cls) {
       case "f64":
         return;
@@ -57383,7 +54722,7 @@ class Assembler {
   /** A host import call (IR hostCall). Pointer-class arguments are staged
    * into the scratch arena, valid until the import returns: the cursor is
    * restored after the call, so a loop of calls does not grow memory. */
-  private walkHostCall(e: Extract<WExpr, { kind: "hostCall" }>): void {
+  walkHostCall(e: Extract<WExpr, { kind: "hostCall" }>): void {
     if (e.module === MEMORY_MODULE) {
       this.walkMemCall(e);
       return;
@@ -57415,15 +54754,15 @@ class Assembler {
 
 
   /** cursor = the scratch arena's base: the arena's contents are dead. */
-  private libResetScratch(c: Code): void {
+  libResetScratch(c: Code): void {
     c.globalGet(this.libStageBaseG);
     c.globalSet(this.cursorGlobal);
   }
 
-  private libMemFenceFunc: number | null = null;
+  libMemFenceFunc: number | null = null;
   /** `%lib.memFence(what, p)` — a linear-memory access outside memory
    * (tsinter:memory, a host-supplied pointer): a fence (S143). */
-  private libMemFence(): number {
+  libMemFence(): number {
     if (this.libMemFenceFunc !== null) return this.libMemFenceFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([this.strRef, F64], []), "%lib.memFence");
     this.libMemFenceFunc = idx;
@@ -57444,10 +54783,10 @@ class Assembler {
     return idx;
   }
 
-  private libCheckRangeFunc: number | null = null;
+  libCheckRangeFunc: number | null = null;
   /** `%lib.checkRange(p, n, what) → p`: [p, p+n) inside memory, p an
    * integral number ≥ 0; else the memory fence. */
-  private libCheckRange(): number {
+  libCheckRange(): number {
     if (this.libCheckRangeFunc !== null) return this.libCheckRangeFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([F64, F64, this.strRef], [I32]), "%lib.checkRange");
     this.libCheckRangeFunc = idx;
@@ -57486,10 +54825,10 @@ class Assembler {
     return idx;
   }
 
-  private libMemToBytesFunc: number | null = null;
+  libMemToBytesFunc: number | null = null;
   /** `%lib.memToBytes(ptr, len, esize) → bytes`: a fresh typed array holding
    * a copy of `len` elements at ptr (host-written inbound data). */
-  private libMemToBytes(): number {
+  libMemToBytes(): number {
     if (this.libMemToBytesFunc !== null) return this.libMemToBytesFunc;
     const bt = this.bytesB.bytesType();
     const buf = this.bytesB.bufType();
@@ -57550,9 +54889,9 @@ class Assembler {
     return idx;
   }
 
-  private libStageStrFunc: number | null = null;
+  libStageStrFunc: number | null = null;
   /** `%lib.stageStr(str) → (ptr, len)`: the string's UTF-8 at the cursor. */
-  private libStageStr(): number {
+  libStageStr(): number {
     if (this.libStageStrFunc !== null) return this.libStageStrFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([this.strRef], [I32, I32]), "%lib.stageStr");
     this.libStageStrFunc = idx;
@@ -57570,10 +54909,10 @@ class Assembler {
     return idx;
   }
 
-  private readonly libStageListFns = new Map<number, number>();
+  readonly libStageListFns = new Map<number, number>();
   /** `%lib.stageList(bytes) → (ptr, len)`: a typed array's elements at the
    * cursor, aligned to the element size; len in elements. */
-  private libStageList(esize: number): number {
+  libStageList(esize: number): number {
     const hit = this.libStageListFns.get(esize);
     if (hit !== undefined) return hit;
     const bt = this.bytesB.bytesType();
@@ -57634,15 +54973,15 @@ class Assembler {
     return idx;
   }
 
-  private libAllocFunc: number | null = null;
-  private libFreeFunc: number | null = null;
-  private libGrowFunc: number | null = null;
-  private libCorruptFunc: number | null = null;
+  libAllocFunc: number | null = null;
+  libFreeFunc: number | null = null;
+  libGrowFunc: number | null = null;
+  libCorruptFunc: number | null = null;
 
   /** `%lib.grow(top: i64)`: linear memory reaches at least `top` bytes, or
    * the named stop: past the library contract's limit (S147) or a failed
    * memory.grow. Never a wrap. */
-  private libGrow(): number {
+  libGrow(): number {
     if (this.libGrowFunc !== null) return this.libGrowFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([I64], []), "%lib.grow");
     this.libGrowFunc = idx;
@@ -57691,7 +55030,7 @@ class Assembler {
   }
 
   /** `%lib.corrupt()`: a block header the heap did not write (S147). */
-  private libCorrupt(): number {
+  libCorrupt(): number {
     if (this.libCorruptFunc !== null) return this.libCorruptFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([], []), "%lib.corrupt");
     this.libCorruptFunc = idx;
@@ -57714,7 +55053,7 @@ class Assembler {
    * which needs the arena empty (a fence otherwise: its pointers would
    * move). The payload is handed out zeroed. tsinter:memory's shim in the
    * harness is a line-for-line model of this. */
-  private libAlloc(): number {
+  libAlloc(): number {
     if (this.libAllocFunc !== null) return this.libAllocFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([I32], [I32]), "%lib.alloc");
     this.libAllocFunc = idx;
@@ -57860,7 +55199,7 @@ class Assembler {
    * pointer mem.alloc never returned and a double free stop by name, as
    * does a header the walk cannot follow); 0 is a no-op. The block goes on
    * the free list's head. */
-  private libFree(): number {
+  libFree(): number {
     if (this.libFreeFunc !== null) return this.libFreeFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([I32], []), "%lib.free");
     this.libFreeFunc = idx;
@@ -57950,7 +55289,7 @@ class Assembler {
   /** tsinter:memory (design §3.2): reads, writes, scratch, the heap, UTF-8
    * and typed-array copies over the module's linear memory, little-endian
    * and bounds-checked. */
-  private walkMemCall(e: Extract<WExpr, { kind: "hostCall" }>): void {
+  walkMemCall(e: Extract<WExpr, { kind: "hostCall" }>): void {
     const code = this.fn.code;
     const name = e.name;
     const what = `mem.${name}`;
@@ -58103,9 +55442,9 @@ class Assembler {
     }
   }
 
-  private libBytesToMemFunc: number | null = null;
+  libBytesToMemFunc: number | null = null;
   /** `%lib.bytesToMem(bytes, dst)`: a typed array's storage bytes at dst. */
-  private libBytesToMem(): number {
+  libBytesToMem(): number {
     if (this.libBytesToMemFunc !== null) return this.libBytesToMemFunc;
     const bt = this.bytesB.bytesType();
     const buf = this.bytesB.bufType();
@@ -58151,9 +55490,9 @@ class Assembler {
     return idx;
   }
 
-  private libScratchFunc: number | null = null;
+  libScratchFunc: number | null = null;
   /** `%lib.scratch(n) → p`: n bytes of the scratch arena, 8-aligned. */
-  private libScratch(): number {
+  libScratch(): number {
     if (this.libScratchFunc !== null) return this.libScratchFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([I32], [I32]), "%lib.scratch");
     this.libScratchFunc = idx;
@@ -58180,7 +55519,7 @@ class Assembler {
   }
 
   /** The poisoned-instance check at an export's entry. */
-  private libPoisonCheck(c: Code, name: string): void {
+  libPoisonCheck(c: Code, name: string): void {
     c.globalGet(this.libStateG);
     c.i32Const(LIB_IN_CALL);
     c.i32GeU();
@@ -58193,7 +55532,7 @@ class Assembler {
     c.end();
   }
 
-  private runLibrary(lib: IrWasmLib): void {
+  runLibrary(lib: IrWasmLib): void {
     const entry = this.funcIndexByName.get(this.mod.entry);
     const entryFn = this.funcByName.get(this.mod.entry);
     if (entry === undefined || entryFn === undefined) throw new Error(`entry function "${this.mod.entry}" not in module`);
@@ -58457,7 +55796,7 @@ class Assembler {
   /** `%w.math.random` in library mode (SEMANTICS.md S141): one draw of the
    * host's stream per call, mapped exactly as Playweft's QuickJS guest maps
    * it: (x >>> 11) * 2^-53, x unsigned. */
-  private libRandomBody(idx: number): void {
+  libRandomBody(idx: number): void {
     const c = new Code();
     c.call(this.libRandomFunc!);
     c.i64Const(11n);
@@ -58468,7 +55807,7 @@ class Assembler {
     this.mb.setBody(idx, [], c.bytes());
   }
 
-  private randomHelper(): number {
+  randomHelper(): number {
     if (this.randomHelperFuncIdx !== null) return this.randomHelperFuncIdx;
     if (this.lib !== null) {
       if (this.libRandomFunc === null) throw new Error("emitter bug: Math.random in a library module with no role:random import");
@@ -58628,7 +55967,7 @@ class Assembler {
    * host's write and reset). Memory below the cursor is only ever staging
    * space — nothing else allocates in it, so offset 0 is always the line
    * start. */
-  private ensureHelpers(): { stage: number; putc: number; flush: number } {
+  ensureHelpers(): { stage: number; putc: number; flush: number } {
     if (this.helpers !== null) return this.helpers;
     const bytesRef: ValType = { kind: "ref", nullable: true, typeIndex: this.strType };
 
@@ -58898,7 +56237,7 @@ class Assembler {
     return this.helpers;
   }
 
-  private stageBytesFunc: number | null = null;
+  stageBytesFunc: number | null = null;
 
   /** %w.stageBytes(bytes) → void — `%w.stage`'s raw-byte twin, INC-26 P1
    * (process.stdoutWriteBytes). No transcode: bytes are already the tier's
@@ -58907,7 +56246,7 @@ class Assembler {
    * `len` bytes, never `len` times a multiplier. Advances the cursor
    * (unlike `%w.proc.readHostStr`'s INBOUND read, this is an ordinary
    * OUTPUT stage — `%w.flush` reads memory[0, cursor) same as ever). */
-  private stageBytesHelper(): number {
+  stageBytesHelper(): number {
     if (this.stageBytesFunc !== null) return this.stageBytesFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([this.bytesB.bytesRef()], []), "%w.stageBytes");
     this.stageBytesFunc = idx;
@@ -58959,7 +56298,7 @@ class Assembler {
     return idx;
   }
 
-  private stageStrUtf16Func: number | null = null;
+  stageStrUtf16Func: number | null = null;
 
   /** %w.stageStrUtf16(str) → len (i32) — INC-26 P3 (`process.chdir`'s ONLY
    * OUTBOUND-string import, design §2.2's own retry-region reused in
@@ -58976,7 +56315,7 @@ class Assembler {
    * two `i32Store8`s per code unit, `stageBytesHelper`'s own per-element
    * loop shape, is the conservative choice over widening `Code`'s own
    * opcode surface for a single caller. */
-  private stageStrUtf16Helper(): number {
+  stageStrUtf16Helper(): number {
     if (this.stageStrUtf16Func !== null) return this.stageStrUtf16Func;
     const idx = this.mb.declareFunc(this.mb.funcType([this.strRef], [I32]), "%w.stageStrUtf16");
     this.stageStrUtf16Func = idx;
@@ -59050,13 +56389,13 @@ class Assembler {
    * unit arrays (S002) — equality unit-wise, ordering per S005's
    * code-point stance or the utf16 flag's raw unit order. */
 
-  private f64ToStrFunc: number | null = null;
-  private d2dFunc: number | null = null;
-  private ensureRyuTablesFunc: number | null = null;
+  f64ToStrFunc: number | null = null;
+  d2dFunc: number | null = null;
+  ensureRyuTablesFunc: number | null = null;
 
   /** %w.f64ToStr — the Ryū digit core + ECMA placement, built in
    * numfmt.ts (its own module: ~the largest single helper family). */
-  private f64ToStrHelper(): number {
+  f64ToStrHelper(): number {
     if (this.f64ToStrFunc === null) {
       const extras = { d2d: -1, ensureTables: -1 };
       this.f64ToStrFunc = buildF64ToStr(this.mb, this.strType, this.strRef, extras);
@@ -59081,7 +56420,7 @@ class Assembler {
    * triggers by merely referencing this function's index; a real, live
    * "null reference" trap on the first non-small-int input, caught by
    * this pass's own smoke test before it ever reached a pin file). */
-  private d2dHelper(): number {
+  d2dHelper(): number {
     this.f64ToStrHelper(); // interns both functions together, first call
     return this.d2dFunc!;
   }
@@ -59090,12 +56429,12 @@ class Assembler {
    * runtime, at the top of any function that calls d2dHelper() WITHOUT
    * also calling f64ToStrHelper()'s function body first. Idempotent
    * (numfmt.ts's own null-check), so calling it redundantly is free. */
-  private ensureRyuTablesHelper(): number {
+  ensureRyuTablesHelper(): number {
     this.f64ToStrHelper();
     return this.ensureRyuTablesFunc!;
   }
 
-  private toExponentialFunc: number | null = null;
+  toExponentialFunc: number | null = null;
 
   /** %w.toExponential(x) → str — `num.toExponential` [F64]->STRING
    * (ir/validate.ts:218; INC-25 P4, v6 §2.5/§7.5). The KEY carries only
@@ -59119,7 +56458,7 @@ class Assembler {
    * converted i32 — only M itself needs the direct-from-I64 digit loop
    * (numfmt.ts's own "dig[k-1..0] <- M's digits" shape, copied here
    * because it is glue around the digit algorithm, not the algorithm). */
-  private toExponentialHelper(): number {
+  toExponentialHelper(): number {
     if (this.toExponentialFunc !== null) return this.toExponentialFunc;
     const strRef = this.strRef;
     const strType = this.strType;
@@ -59320,7 +56659,7 @@ class Assembler {
    * unit, computed or literal" shape `%w.intlNumFormatEnUs` uses
    * throughout its own assembly (this file's local convention; date.ts's
    * `writeChar`/`writeFixedDigits` are the same shape, scoped there). */
-  private emitArrPush(c: Code, strType: number, arrLocal: number, idxLocal: number, pushValue: () => void): void {
+  emitArrPush(c: Code, strType: number, arrLocal: number, idxLocal: number, pushValue: () => void): void {
     c.localGet(arrLocal);
     c.localGet(idxLocal);
     pushValue();
@@ -59331,7 +56670,7 @@ class Assembler {
     c.localSet(idxLocal);
   }
 
-  private intlNumFormatEnUsFunc: number | null = null;
+  intlNumFormatEnUsFunc: number | null = null;
 
   /** `%w.intlNumFormatEnUs(x) -> str` — `intl.numFormatEnUs`
    * (validate.ts's `[F64]->STRING`, INC-25 P6 D-4; scr_lib.c's
@@ -59355,7 +56694,7 @@ class Assembler {
    * the pin file's own comment, S068's precedent: reproducing the C's
    * algorithm discharges the algorithm, not ICU's contract, because the
    * C was itself verified against the SAME Node/ICU pair. */
-  private intlNumFormatEnUsHelper(): number {
+  intlNumFormatEnUsHelper(): number {
     if (this.intlNumFormatEnUsFunc !== null) return this.intlNumFormatEnUsFunc;
     const strRef = this.strRef;
     const strType = this.strType;
@@ -59767,7 +57106,7 @@ class Assembler {
         return idx;
     }
 
-  private toRadixFunc: number | null = null;
+  toRadixFunc: number | null = null;
 
   /** `%w.toRadix(x, radix)` → str — `Number.prototype.toString(radix)`
    * for radix != 10 (D4-iii, INC-25 P4): a TRANSCRIPTION of
@@ -59797,7 +57136,7 @@ class Assembler {
    * from `kDoubleToRadixMaxChars` = 2200 (conversions.h 4dd79f7c:86),
    * cursors starting at the middle exactly as the vendored routine's
    * own `buffer.size() / 2`. */
-  private toRadixHelper(): number {
+  toRadixHelper(): number {
     if (this.toRadixFunc !== null) return this.toRadixFunc;
     const strRef = this.strRef;
     const strType = this.strType;
@@ -60085,12 +57424,12 @@ class Assembler {
     return idx;
   }
 
-  private inspF64Func: number | null = null;
+  inspF64Func: number | null = null;
 
   /** %w.inspF64(f64) → str — util.inspect's one number-ism (scr_insp_f64):
    * JS ToString except -0 prints "-0". Console number formatting, both
    * for direct f64 args and through the per-union format helpers. */
-  private inspF64Helper(): number {
+  inspF64Helper(): number {
     if (this.inspF64Func !== null) return this.inspF64Func;
     const idx = this.mb.declareFunc(this.mb.funcType([F64], [this.strRef]), "%w.inspF64");
     this.inspF64Func = idx;
@@ -60109,12 +57448,12 @@ class Assembler {
     return idx;
   }
 
-  private toInt32Func: number | null = null;
+  toInt32Func: number | null = null;
 
   /** %w.toInt32(f64) → i32 — ECMA ToInt32/ToUint32's shared modular
    * truncation (the caller picks the signedness of the f64 it converts
    * the result back with). */
-  private toInt32Helper(): number {
+  toInt32Helper(): number {
     if (this.toInt32Func !== null) return this.toInt32Func;
     const idx = this.mb.declareFunc(this.mb.funcType([F64], [I32]), "%w.toInt32");
     this.toInt32Func = idx;
@@ -60205,12 +57544,12 @@ class Assembler {
     return idx;
   }
 
-  private fmodFunc: number | null = null;
+  fmodFunc: number | null = null;
 
   /** %w.fmod(f64, f64) → f64 — musl's fmod, bit-exact: normalize both
    * significands, shift-subtract until the exponents meet, renormalize,
    * reattach x's sign. JS's % is exactly this. */
-  private fmodHelper(): number {
+  fmodHelper(): number {
     if (this.fmodFunc !== null) return this.fmodFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([F64, F64], [F64]), "%w.fmod");
     this.fmodFunc = idx;
@@ -60442,1851 +57781,40 @@ class Assembler {
     return idx;
   }
 
-  /* ── increment 21 stage B: JS coercion arithmetic over jsOp/dyn payloads
-   * (add/sub/mul/div/mod/pow/neg/plus/lt/le/gt/ge/eq/neq). NEW ground —
-   * grep confirmed nothing on this backend previously converted a STRING
-   * to a number (no `Number(str)`, no parseFloat/parseInt, no dyn
-   * ToNumber): every grammar corner below is oracle-measured against Node
-   * 24.18 (scratchpad/oracle/strtonum*.mjs, pow.mjs), not recalled. */
+  /* ── increment 21 stage B: the caches of the string-to-number coercion
+   * helpers, whose methods are the assembler/coerce/ parts (radix-int,
+   * radix-scan, decimal-scan, to-number). */
 
-  private digitValFunc: number | null = null;
+  digitValFunc: number | null = null;
 
-  /** %w.digitVal(cc: i32) → i32 — the value of an ASCII alnum digit in
-   * base ≤36 ('0'-'9','a'-'z','A-'Z' → 0..35), or -1 for anything else.
-   * The caller bounds the result against its own radix. */
-  private digitValHelper(): number {
-    if (this.digitValFunc !== null) return this.digitValFunc;
-    const idx = this.mb.declareFunc(this.mb.funcType([I32], [I32]), "%w.digitVal");
-    this.digitValFunc = idx;
-    const c = new Code();
-    const CC = 0;
-    c.localGet(CC);
-    c.i32Const(0x30);
-    c.i32Sub();
-    c.i32Const(9);
-    c.i32LeU();
-    c.ifResult(I32);
-    c.localGet(CC);
-    c.i32Const(0x30);
-    c.i32Sub();
-    c.else_();
-    c.localGet(CC);
-    c.i32Const(0x61);
-    c.i32Sub();
-    c.i32Const(25);
-    c.i32LeU();
-    c.ifResult(I32);
-    c.localGet(CC);
-    c.i32Const(0x61 - 10);
-    c.i32Sub();
-    c.else_();
-    c.localGet(CC);
-    c.i32Const(0x41);
-    c.i32Sub();
-    c.i32Const(25);
-    c.i32LeU();
-    c.ifResult(I32);
-    c.localGet(CC);
-    c.i32Const(0x41 - 10);
-    c.i32Sub();
-    c.else_();
-    c.i32Const(-1);
-    c.end();
-    c.end();
-    c.end();
-    this.mb.setBody(idx, [], c.bytes());
-    return idx;
-  }
+  radixIntPow2Func: number | null = null;
 
-  private radixIntPow2Func: number | null = null;
+  radixIntGenericFunc: number | null = null;
 
-  /** %w.radixIntPow2(s, start, end, log2radix) -> (f64 value, i32 endPos) —
-   * INC-25 P3 arm (b): `InternalStringToIntDouble<log2radix>`, transcribed
-   * from V8's conversions.cc (nodejs/node tag v24.18.1, deps/v8/src/
-   * numbers/conversions.cc, sha256 723ff7b60237b16d194cc66418cee6179435
-   * c63ceb7f5ab923f4fd2406cb9114, lines 192-288 on the vendored copy at
-   * impl-p3/vendor/conversions.cc): skip leading zeros; accumulate into an
-   * i64 until bit 53 would be set; round HALF-TO-EVEN against the dropped
-   * bits with a `zero_tail` STICKY flag over the remaining digits; handle
-   * the carry a round-up can push back over 2^53; scale by 2^exponent (no
-   * wasm ldexp instruction, so this builds the power of two directly from
-   * its IEEE754 bit pattern, clamped to +Infinity once the true exponent
-   * cannot fit any finite double). `log2radix` is a RUNTIME value (1..5)
-   * here, not a C++ template parameter — every shift/mask below already
-   * works with a runtime shift amount. SIGN is the CALLER's business
-   * (parseIntHelper multiplies by SIGN afterward, exactly as it already
-   * does for the old radixScanPrefixHelper's result): this function always
-   * returns a NON-NEGATIVE magnitude, 0, or NaN. `endPos` (the second
-   * result, reusing local I) is `start` when nothing was consumed;
-   * radixScanWholeHelper (0x/0o/0b) checks it against `end` for the
-   * "trailing garbage invalidates the WHOLE literal" rule — a PREFIX
-   * caller (parseInt) simply drops it. */
-  private radixIntPow2Helper(): number {
-    if (this.radixIntPow2Func !== null) return this.radixIntPow2Func;
-    const idx = this.mb.declareFunc(
-      this.mb.funcType([this.strRef, I32, I32, I32], [F64, I32]),
-      "%w.radixIntPow2",
-    );
-    this.radixIntPow2Func = idx;
-    const c = new Code();
-    const S = 0,
-      START = 1,
-      END = 2,
-      LOG2RADIX = 3;
-    const RADIX = 4,
-      I = 5,
-      D = 6,
-      NUMBER = 7,
-      EXPONENT = 8,
-      OVERFLOW = 9,
-      OVERFLOW_BITS = 10,
-      DROPPED = 11,
-      ZEROTAIL = 12,
-      MIDDLE = 13;
+  radixScanWholeFunc: number | null = null;
+  radixScanPrefixFunc: number | null = null;
 
-    c.i32Const(1);
-    c.localGet(LOG2RADIX);
-    c.i32Shl();
-    c.localSet(RADIX);
-    c.localGet(START);
-    c.localSet(I);
+  log2Pow2RadixFunc: number | null = null;
 
-    c.localGet(START);
-    c.localGet(END);
-    c.i32Eq();
-    c.ifResult(F64);
-    c.f64Const(CANONICAL_NAN);
-    c.else_();
-    {
-      c.localGet(S);
-      c.localGet(I);
-      c.arrayGetU(this.strType);
-      c.call(this.digitValHelper());
-      c.localSet(D);
-      c.localGet(D);
-      c.i32Const(0);
-      c.i32LtS();
-      c.localGet(D);
-      c.localGet(RADIX);
-      c.i32GeS();
-      c.i32Or();
-      c.ifResult(F64);
-      c.f64Const(CANONICAL_NAN);
-      c.else_();
-      {
-        // Skip leading zeros.
-        c.block();
-        c.loop();
-        c.localGet(I);
-        c.localGet(END);
-        c.i32GeS();
-        c.brIf(1);
-        c.localGet(S);
-        c.localGet(I);
-        c.arrayGetU(this.strType);
-        c.i32Const(0x30);
-        c.i32Ne();
-        c.brIf(1);
-        c.localGet(I);
-        c.i32Const(1);
-        c.i32Add();
-        c.localSet(I);
-        c.br(0);
-        c.end();
-        c.end();
+  decimalWholeFunc: number | null = null;
 
-        c.localGet(I);
-        c.localGet(END);
-        c.i32Eq();
-        c.ifResult(F64);
-        c.f64Const(0);
-        c.else_();
-        {
-          c.i64Const(0n);
-          c.localSet(NUMBER);
-          c.i32Const(0);
-          c.localSet(EXPONENT);
-          // Main accumulation loop: consume digits into NUMBER until
-          // overflow (bit 53) or a non-digit/end is reached.
-          c.block(); // label 1: done accumulating
-          c.loop(); // label 0: next digit
-          c.localGet(I);
-          c.localGet(END);
-          c.i32GeS();
-          c.brIf(1);
-          c.localGet(S);
-          c.localGet(I);
-          c.arrayGetU(this.strType);
-          c.call(this.digitValHelper());
-          c.localSet(D);
-          c.localGet(D);
-          c.i32Const(0);
-          c.i32LtS();
-          c.localGet(D);
-          c.localGet(RADIX);
-          c.i32GeS();
-          c.i32Or();
-          c.brIf(1);
-          // NUMBER = (NUMBER << log2radix) | D; I++.
-          c.localGet(NUMBER);
-          c.localGet(LOG2RADIX);
-          c.i64ExtendI32S();
-          c.i64Shl();
-          c.localGet(D);
-          c.i64ExtendI32S();
-          c.i64Or();
-          c.localSet(NUMBER);
-          c.localGet(I);
-          c.i32Const(1);
-          c.i32Add();
-          c.localSet(I);
-          // Overflow check: NUMBER >> 53 (unsigned) != 0.
-          c.localGet(NUMBER);
-          c.i64Const(53n);
-          c.i64ShrU();
-          c.localTee(OVERFLOW);
-          c.i64Eqz();
-          c.brIf(0); // no overflow yet: keep accumulating
-          // Overflow: compute the excess bit count V8's own way (a
-          // shift-count loop, not a derived clz formula).
-          c.i32Const(1);
-          c.localSet(OVERFLOW_BITS);
-          c.block();
-          c.loop();
-          c.localGet(OVERFLOW);
-          c.i64Const(1n);
-          c.i64GtU();
-          c.i32Eqz();
-          c.brIf(1);
-          c.localGet(OVERFLOW_BITS);
-          c.i32Const(1);
-          c.i32Add();
-          c.localSet(OVERFLOW_BITS);
-          c.localGet(OVERFLOW);
-          c.i64Const(1n);
-          c.i64ShrU();
-          c.localSet(OVERFLOW);
-          c.br(0);
-          c.end();
-          c.end();
-          // DROPPED = NUMBER & ((1<<OVERFLOW_BITS)-1); NUMBER >>=
-          // OVERFLOW_BITS; EXPONENT = OVERFLOW_BITS.
-          c.localGet(NUMBER);
-          c.i64Const(1n);
-          c.localGet(OVERFLOW_BITS);
-          c.i64ExtendI32S();
-          c.i64Shl();
-          c.i64Const(1n);
-          c.i64Sub();
-          c.i64And();
-          c.localSet(DROPPED);
-          c.localGet(NUMBER);
-          c.localGet(OVERFLOW_BITS);
-          c.i64ExtendI32S();
-          c.i64ShrU();
-          c.localSet(NUMBER);
-          c.localGet(OVERFLOW_BITS);
-          c.localSet(EXPONENT);
-          // Keep consuming digits WITHOUT touching NUMBER: track
-          // zero_tail and grow EXPONENT by log2radix per digit.
-          c.i32Const(1);
-          c.localSet(ZEROTAIL);
-          c.block();
-          c.loop();
-          c.localGet(I);
-          c.localGet(END);
-          c.i32GeS();
-          c.brIf(1);
-          c.localGet(S);
-          c.localGet(I);
-          c.arrayGetU(this.strType);
-          c.call(this.digitValHelper());
-          c.localSet(D);
-          c.localGet(D);
-          c.i32Const(0);
-          c.i32LtS();
-          c.localGet(D);
-          c.localGet(RADIX);
-          c.i32GeS();
-          c.i32Or();
-          c.brIf(1);
-          c.localGet(D);
-          c.i32Const(0);
-          c.i32Ne();
-          c.ifVoid();
-          c.i32Const(0);
-          c.localSet(ZEROTAIL);
-          c.end();
-          c.localGet(EXPONENT);
-          c.localGet(LOG2RADIX);
-          c.i32Add();
-          c.localSet(EXPONENT);
-          c.localGet(I);
-          c.i32Const(1);
-          c.i32Add();
-          c.localSet(I);
-          c.br(0);
-          c.end();
-          c.end();
-          // Round half-to-even against MIDDLE = 1 << (OVERFLOW_BITS-1).
-          c.i64Const(1n);
-          c.localGet(OVERFLOW_BITS);
-          c.i32Const(1);
-          c.i32Sub();
-          c.i64ExtendI32S();
-          c.i64Shl();
-          c.localSet(MIDDLE);
-          c.localGet(DROPPED);
-          c.localGet(MIDDLE);
-          c.i64GtU();
-          c.ifVoid();
-          c.localGet(NUMBER);
-          c.i64Const(1n);
-          c.i64Add();
-          c.localSet(NUMBER);
-          c.else_();
-          c.localGet(DROPPED);
-          c.localGet(MIDDLE);
-          c.i64Eq();
-          c.ifVoid();
-          c.localGet(NUMBER);
-          c.i64Const(1n);
-          c.i64And();
-          c.i64Eqz();
-          c.i32Eqz(); // (NUMBER & 1) != 0
-          c.localGet(ZEROTAIL);
-          c.i32Eqz(); // !zero_tail
-          c.i32Or();
-          c.ifVoid();
-          c.localGet(NUMBER);
-          c.i64Const(1n);
-          c.i64Add();
-          c.localSet(NUMBER);
-          c.end();
-          c.end();
-          c.end();
-          // Post-round carry into bit 53.
-          c.localGet(NUMBER);
-          c.i64Const(1n << 53n);
-          c.i64And();
-          c.i64Eqz();
-          c.i32Eqz();
-          c.ifVoid();
-          c.localGet(EXPONENT);
-          c.i32Const(1);
-          c.i32Add();
-          c.localSet(EXPONENT);
-          c.localGet(NUMBER);
-          c.i64Const(1n);
-          c.i64ShrU();
-          c.localSet(NUMBER);
-          c.end();
-          c.br(1); // done: overflow branch complete
-          c.end(); // end loop
-          c.end(); // end block (main accumulation)
+  decimalPrefixFunc: number | null = null;
 
-          // Result: NUMBER is exact (< 2^53); scale by 2^EXPONENT if set.
-          c.localGet(EXPONENT);
-          c.i32Eqz();
-          c.ifResult(F64);
-          c.localGet(NUMBER);
-          c.f64ConvertI64U();
-          c.else_();
-          c.localGet(NUMBER);
-          c.f64ConvertI64U();
-          c.localGet(EXPONENT);
-          c.i32Const(1024);
-          c.i32GeS();
-          c.ifResult(F64);
-          c.f64Const(Infinity);
-          c.else_();
-          c.i64Const(1023n);
-          c.localGet(EXPONENT);
-          c.i64ExtendI32S();
-          c.i64Add();
-          c.i64Const(52n);
-          c.i64Shl();
-          c.f64ReinterpretI64();
-          c.end();
-          c.f64Mul();
-          c.end();
-        }
-        c.end();
-      }
-      c.end();
-    }
-    c.end();
-    c.localGet(I);
-    this.mb.setBody(
-      idx,
-      [I32, I32, I32, I64, I32, I64, I32, I64, I32, I64],
-      c.bytes(),
-    );
-    return idx;
-  }
+  matchInfinityWholeFunc: number | null = null;
+  matchInfinityPrefixFunc: number | null = null;
 
-  private radixIntGenericFunc: number | null = null;
+  parseFloatFunc: number | null = null;
 
-  /** %w.radixIntGeneric(s, start, end, radix) -> (f64 value, i32 endPos) —
-   * INC-25 P3 arm (c): `NumberParseIntHelper::HandleGenericCase`,
-   * transcribed from V8's conversions.cc (nodejs/node tag v24.18.1,
-   * deps/v8/src/numbers/conversions.cc, sha256 723ff7b6..., lines 596-655
-   * on the vendored copy at impl-p3/vendor/conversions.cc): uint32 CHUNKS
-   * — accumulate `part`/`multiplier` while `multiplier*radix <=
-   * kMaximumMultiplier` (0xFFFFFFFF/36 = 119304647, an integer division
-   * truncated once at compile time, matching V8's own C++ constant
-   * exactly); the digit that would overflow the multiplier is NOT
-   * consumed and starts the next chunk; then EXACTLY ONE f64 multiply-add
-   * per chunk, `result = result*multiplier + part`. V8's own comment
-   * calls the resulting rounding error past ~2^56 deliberate and spec-
-   * sanctioned ("if R is not 2,4,8,10,16,32, mathInt may be an
-   * implementation-dependent approximation") — this is transcribed AS
-   * DRIFT, not "fixed". Leading zeros need NO special handling: a leading
-   * '0' digit is `part*radix+0`/`result*1+0`, both no-ops arithmetically,
-   * so it costs one wasted digit slot in whichever chunk it falls into
-   * and never changes the result — DELIBERATELY DIFFERENT from arm (b)'s
-   * explicit skip, because HandleGenericCase's own source has none. SIGN
-   * is the caller's business, exactly as arm (b). A span with ZERO valid
-   * digits (empty, or an immediate invalid character) returns NaN — V8's
-   * own callers only ever reach this function after confirming at least
-   * one digit exists; this transcription checks it itself instead, so it
-   * is safe to call directly. */
-  private radixIntGenericHelper(): number {
-    if (this.radixIntGenericFunc !== null) return this.radixIntGenericFunc;
-    const idx = this.mb.declareFunc(
-      this.mb.funcType([this.strRef, I32, I32, I32], [F64, I32]),
-      "%w.radixIntGeneric",
-    );
-    this.radixIntGenericFunc = idx;
-    const c = new Code();
-    const S = 0,
-      START = 1,
-      END = 2,
-      RADIX = 3;
-    const I = 4,
-      RESULT = 5,
-      DONE = 6,
-      PART = 7,
-      MULTIPLIER = 8,
-      D = 9,
-      M = 10,
-      CONSUMED_ANY = 11,
-      COND = 12;
+  parseIntFunc: number | null = null;
 
-    c.localGet(START);
-    c.localSet(I);
-    c.f64Const(0);
-    c.localSet(RESULT);
-    c.i32Const(0);
-    c.localSet(DONE);
-    c.i32Const(0);
-    c.localSet(CONSUMED_ANY);
+  strToNumFunc: number | null = null;
 
-    // Skip leading zeros — V8's OWN `DetectRadixInternal` does this BEFORE
-    // ParseInternal/HandleGenericCase ever runs (conversions.cc's own
-    // "Skip leading zeros" loop, shared by every radix, not just the
-    // power-of-two path). MISSING THIS is a real bug this pass's own
-    // build-side sweep caught (row "0010020011101020221120020011100001
-    // 112221" radix 3: wasm gave …800, Node gives …700) — omitting it
-    // changes which digits land in the FIRST 32-bit chunk (a leading zero
-    // still costs one digit-slot toward the chunk's capacity even though
-    // it contributes nothing to the value), which shifts every later
-    // chunk boundary and therefore the accumulated f64 rounding pattern.
-    // A leading zero found here ALSO counts as "at least one valid digit"
-    // (CONSUMED_ANY), matching DetectRadixInternal's own kZero state for
-    // an all-zero span.
-    c.block();
-    c.loop();
-    c.localGet(I);
-    c.localGet(END);
-    c.i32GeS();
-    c.brIf(1);
-    c.localGet(S);
-    c.localGet(I);
-    c.arrayGetU(this.strType);
-    c.i32Const(0x30);
-    c.i32Ne();
-    c.brIf(1);
-    c.i32Const(1);
-    c.localSet(CONSUMED_ANY);
-    c.localGet(I);
-    c.i32Const(1);
-    c.i32Add();
-    c.localSet(I);
-    c.br(0);
-    c.end();
-    c.end();
+  jsToNumberFunc: number | null = null;
 
-    c.block(); // A: outer break target (chunk loop done)
-    c.loop(); // B: outer chunk loop
-    c.i32Const(0);
-    c.localSet(PART);
-    c.i32Const(1);
-    c.localSet(MULTIPLIER);
-    c.block(); // C: inner break target (chunk boundary reached)
-    c.loop(); // D: inner digit loop
-    c.localGet(I);
-    c.localGet(END);
-    c.i32GeS();
-    c.localTee(COND);
-    c.ifVoid();
-    c.i32Const(1);
-    c.localSet(DONE);
-    c.end();
-    c.localGet(COND);
-    c.brIf(1); // break to C: end of string
-    c.localGet(S);
-    c.localGet(I);
-    c.arrayGetU(this.strType);
-    c.call(this.digitValHelper());
-    c.localSet(D);
-    c.localGet(D);
-    c.i32Const(0);
-    c.i32LtS();
-    c.localGet(D);
-    c.localGet(RADIX);
-    c.i32GeS();
-    c.i32Or();
-    c.localTee(COND);
-    c.ifVoid();
-    c.i32Const(1);
-    c.localSet(DONE);
-    c.end();
-    c.localGet(COND);
-    c.brIf(1); // break to C: invalid digit, not consumed
-    c.localGet(MULTIPLIER);
-    c.localGet(RADIX);
-    c.i32Mul();
-    c.localSet(M);
-    c.localGet(M);
-    c.i32Const(119304647); // kMaximumMultiplier = 0xFFFFFFFF / 36
-    c.i32GtU();
-    c.brIf(1); // break to C: this digit would overflow the multiplier
-    c.i32Const(1);
-    c.localSet(CONSUMED_ANY);
-    c.localGet(PART);
-    c.localGet(RADIX);
-    c.i32Mul();
-    c.localGet(D);
-    c.i32Add();
-    c.localSet(PART);
-    c.localGet(M);
-    c.localSet(MULTIPLIER);
-    c.localGet(I);
-    c.i32Const(1);
-    c.i32Add();
-    c.localSet(I);
-    c.localGet(I);
-    c.localGet(END);
-    c.i32Eq();
-    c.localTee(COND);
-    c.ifVoid();
-    c.i32Const(1);
-    c.localSet(DONE);
-    c.end();
-    c.localGet(COND);
-    c.brIf(1); // break to C: end of string, digit consumed
-    c.br(0); // continue D: same chunk, next digit
-    c.end(); // end D
-    c.end(); // end C
-    // result = result*multiplier + part (multiplier/part read as UNSIGNED).
-    c.localGet(RESULT);
-    c.localGet(MULTIPLIER);
-    c.f64ConvertI32U();
-    c.f64Mul();
-    c.localGet(PART);
-    c.f64ConvertI32U();
-    c.f64Add();
-    c.localSet(RESULT);
-    c.localGet(DONE);
-    c.brIf(1); // break to A: no more chunks
-    c.br(0); // continue B: next chunk
-    c.end(); // end B
-    c.end(); // end A
+  jsIsStrLikeFunc: number | null = null;
 
-    c.localGet(CONSUMED_ANY);
-    c.i32Eqz();
-    c.ifResult(F64);
-    c.f64Const(CANONICAL_NAN);
-    c.else_();
-    c.localGet(RESULT);
-    c.end();
-    c.localGet(I);
-    this.mb.setBody(idx, [I32, F64, I32, I32, I32, I32, I32, I32, I32], c.bytes());
-    return idx;
-  }
-
-  private radixScanWholeFunc: number | null = null;
-  private radixScanPrefixFunc: number | null = null;
-
-  /** A digit-accumulation loop: from local I (already positioned) up to
-   * END, accumulate VAL = VAL*radix + digit while `digitVal(unit) <
-   * radix`; leaves I past the last digit consumed and CNT holding how
-   * many were taken. THIS HEADER USED TO CLAIM "no divergence is
-   * introduced" — THAT WAS FALSE (board #123, INC-25 P3): digit-by-digit
-   * f64 accumulation is measurably wrong on every radix once the running
-   * value needs more than 53 significant bits (`parseInt("9".repeat(30))`
-   * diverges from Node; V8 does NOT "round through f64 arithmetic" the
-   * same way — non-power-of-two radices go through
-   * `NumberParseIntHelper::HandleGenericCase`'s chunked uint32 multiply-
-   * add, and power-of-two radices go through the correctly-rounded
-   * `InternalStringToIntDouble`; neither is this loop). As of P3, this
-   * function survives ONLY as arm (a)'s boundary-finder for radix 10 (its
-   * OWN VAL output is discarded there — only the resulting I/CNT are
-   * used, and `%w.decimalWhole` values the determined span correctly) and
-   * as unreachable defensive fallback code inside radixScanWholeHelper/
-   * radixScanPrefixHelper for a radix their real callers never pass (every
-   * radix 2..36 other than 10 is routed to `%w.radixIntPow2` or
-   * `%w.radixIntGeneric` before reaching here). It is NOT used to compute
-   * any VALUE parseInt/StringToNumber actually returns anymore. */
-  private emitRadixDigitLoop(
-    c: Code,
-    S: number,
-    I: number,
-    END: number,
-    RADIX: number,
-    VAL: number,
-    CNT: number,
-    D: number,
-  ): void {
-    c.f64Const(0);
-    c.localSet(VAL);
-    c.i32Const(0);
-    c.localSet(CNT);
-    c.block();
-    c.loop();
-    c.localGet(I);
-    c.localGet(END);
-    c.i32GeS();
-    c.brIf(1);
-    c.localGet(S);
-    c.localGet(I);
-    c.arrayGetU(this.strType);
-    c.call(this.digitValHelper());
-    c.localTee(D);
-    c.i32Const(0);
-    c.i32LtS();
-    c.localGet(D);
-    c.localGet(RADIX);
-    c.i32GeS();
-    c.i32Or();
-    c.brIf(1);
-    c.localGet(VAL);
-    c.localGet(RADIX);
-    c.f64ConvertI32S();
-    c.f64Mul();
-    c.localGet(D);
-    c.f64ConvertI32S();
-    c.f64Add();
-    c.localSet(VAL);
-    c.localGet(CNT);
-    c.i32Const(1);
-    c.i32Add();
-    c.localSet(CNT);
-    c.localGet(I);
-    c.i32Const(1);
-    c.i32Add();
-    c.localSet(I);
-    c.br(0);
-    c.end();
-    c.end();
-  }
-
-  private log2Pow2RadixFunc: number | null = null;
-
-  /** %w.log2Pow2Radix(radix) -> i32 — log2(radix) for radix in {2,4,8,16,
-   * 32}, or -1 for any other radix. The dispatch key both radix scanners
-   * below use to route into arm (b)'s InternalStringToIntDouble
-   * transcription. */
-  private log2Pow2RadixHelper(): number {
-    if (this.log2Pow2RadixFunc !== null) return this.log2Pow2RadixFunc;
-    const idx = this.mb.declareFunc(this.mb.funcType([I32], [I32]), "%w.log2Pow2Radix");
-    this.log2Pow2RadixFunc = idx;
-    const c = new Code();
-    const RADIX = 0;
-    c.localGet(RADIX);
-    c.i32Const(2);
-    c.i32Eq();
-    c.ifResult(I32);
-    c.i32Const(1);
-    c.else_();
-    c.localGet(RADIX);
-    c.i32Const(4);
-    c.i32Eq();
-    c.ifResult(I32);
-    c.i32Const(2);
-    c.else_();
-    c.localGet(RADIX);
-    c.i32Const(8);
-    c.i32Eq();
-    c.ifResult(I32);
-    c.i32Const(3);
-    c.else_();
-    c.localGet(RADIX);
-    c.i32Const(16);
-    c.i32Eq();
-    c.ifResult(I32);
-    c.i32Const(4);
-    c.else_();
-    c.localGet(RADIX);
-    c.i32Const(32);
-    c.i32Eq();
-    c.ifResult(I32);
-    c.i32Const(5);
-    c.else_();
-    c.i32Const(-1);
-    c.end();
-    c.end();
-    c.end();
-    c.end();
-    c.end();
-    this.mb.setBody(idx, [], c.bytes());
-    return idx;
-  }
-
-  /** %w.radixIntWhole(s, start: i32, end: i32, radix: i32) → f64 — the
-   * [start,end) span must be ENTIRELY valid base-`radix` digits with at
-   * least one digit, or the result is NaN (StringToNumber's 0x/0o/0b
-   * arms: "0x1Fg" is NaN, not 31 — trailing garbage fails the WHOLE
-   * literal, unlike parseInt's prefix rule below). INC-25 P3 arm (b):
-   * this helper is called ONLY for 0x/0o/0b (radix always 16/8/2 in
-   * practice — every caller checked), so the pow2 branch below is the
-   * live path; the non-pow2 fallback (still the OLD f64 accumulation
-   * loop) is defensive dead code for a radix this helper's real callers
-   * never pass. */
-  private radixScanWholeHelper(): number {
-    if (this.radixScanWholeFunc !== null) return this.radixScanWholeFunc;
-    const idx = this.mb.declareFunc(
-      this.mb.funcType([this.strRef, I32, I32, I32], [F64]),
-      "%w.radixIntWhole",
-    );
-    this.radixScanWholeFunc = idx;
-    const c = new Code();
-    const S = 0,
-      START = 1,
-      END = 2,
-      RADIX = 3;
-    const LOG2 = 4,
-      ENDPOS = 5,
-      VALPOW2 = 6,
-      I = 7,
-      VAL = 8,
-      CNT = 9,
-      D = 10;
-    c.localGet(RADIX);
-    c.call(this.log2Pow2RadixHelper());
-    c.localSet(LOG2);
-    c.localGet(LOG2);
-    c.i32Const(0);
-    c.i32GeS();
-    c.ifResult(F64);
-    {
-      c.localGet(S);
-      c.localGet(START);
-      c.localGet(END);
-      c.localGet(LOG2);
-      c.call(this.radixIntPow2Helper());
-      c.localSet(ENDPOS);
-      c.localSet(VALPOW2);
-      c.localGet(ENDPOS);
-      c.localGet(END);
-      c.i32Ne();
-      c.ifResult(F64);
-      c.f64Const(CANONICAL_NAN);
-      c.else_();
-      c.localGet(VALPOW2);
-      c.end();
-    }
-    c.else_();
-    {
-      c.localGet(START);
-      c.localSet(I);
-      this.emitRadixDigitLoop(c, S, I, END, RADIX, VAL, CNT, D);
-      c.localGet(CNT);
-      c.i32Eqz();
-      c.localGet(I);
-      c.localGet(END);
-      c.i32Ne();
-      c.i32Or();
-      c.ifResult(F64);
-      c.f64Const(CANONICAL_NAN);
-      c.else_();
-      c.localGet(VAL);
-      c.end();
-    }
-    c.end();
-    this.mb.setBody(idx, [I32, I32, F64, I32, F64, I32, I32], c.bytes());
-    return idx;
-  }
-
-  /** %w.radixIntPrefix(s, start: i32, end: i32, radix: i32) → f64 — the
-   * LONGEST valid base-`radix` digit PREFIX from `start` (leftover chars
-   * after it are ignored, parseInt's own rule: "42abc" → 42); NaN when
-   * zero digits are found at `start`. INC-25 P3: routes to arm (b) for a
-   * power-of-two radix (endPos dropped — a prefix scan never cares where
-   * it stopped); radix 10 to arm (a) — the digit-prefix span valued
-   * through %w.decimalWhole's correctly-rounded path; every other radix
-   * to arm (c) — %w.radixIntGeneric, the HandleGenericCase transcription.
-   * emitRadixDigitLoop is used here ONLY for its scanning half (where the
-   * digit run ends); its f64 accumulation is never this helper's result
-   * (board #123's fix, INC-25 P3; header corrected under board #128). */
-  private radixScanPrefixHelper(): number {
-    if (this.radixScanPrefixFunc !== null) return this.radixScanPrefixFunc;
-    const idx = this.mb.declareFunc(
-      this.mb.funcType([this.strRef, I32, I32, I32], [F64]),
-      "%w.radixIntPrefix",
-    );
-    this.radixScanPrefixFunc = idx;
-    const c = new Code();
-    const S = 0,
-      START = 1,
-      END = 2,
-      RADIX = 3;
-    const LOG2 = 4,
-      ENDPOS = 5,
-      I = 6,
-      VAL = 7,
-      CNT = 8,
-      D = 9;
-    c.localGet(RADIX);
-    c.call(this.log2Pow2RadixHelper());
-    c.localSet(LOG2);
-    c.localGet(LOG2);
-    c.i32Const(0);
-    c.i32GeS();
-    c.ifResult(F64);
-    {
-      c.localGet(S);
-      c.localGet(START);
-      c.localGet(END);
-      c.localGet(LOG2);
-      c.call(this.radixIntPow2Helper());
-      c.localSet(ENDPOS); // dropped: a prefix scan ignores where it stopped
-      // value is left on the stack
-    }
-    c.else_();
-    {
-      // arm (a), radix 10 (radix 0 already resolved to 10 by parseIntHelper
-      // before this call): scan the decimal-digit PREFIX with
-      // emitRadixDigitLoop's own SCANNING half (its VAL output is the OLD
-      // f64 accumulation and is DISCARDED — only the resulting I/CNT are
-      // used), then value the determined span through %w.decimalWhole,
-      // which owns its own bridge (B1's condition: no new
-      // setSrcForNumberParse site is added here). Narrowing decimalWhole's
-      // END to the digit run's own end (not the original string's end)
-      // is what keeps a trailing "e5"/"." out of its exponent scanner —
-      // parseInt("123e5",10) must stay 123, and it does because
-      // decimalWhole never sees past the digit run at all.
-      // arm (c), every other radix: HandleGenericCase's own transcription.
-      c.localGet(RADIX);
-      c.i32Const(10);
-      c.i32Eq();
-      c.ifResult(F64);
-      {
-        c.localGet(START);
-        c.localSet(I);
-        this.emitRadixDigitLoop(c, S, I, END, RADIX, VAL, CNT, D);
-        c.localGet(CNT);
-        c.i32Eqz();
-        c.ifResult(F64);
-        c.f64Const(CANONICAL_NAN);
-        c.else_();
-        c.localGet(S);
-        c.localGet(START);
-        c.localGet(I);
-        c.call(this.decimalWholeHelper());
-        c.end();
-      }
-      c.else_();
-      {
-        c.localGet(S);
-        c.localGet(START);
-        c.localGet(END);
-        c.localGet(RADIX);
-        c.call(this.radixIntGenericHelper());
-        c.localSet(ENDPOS); // dropped: a prefix scan ignores where it stopped
-        // value is left on the stack
-      }
-      c.end();
-    }
-    c.end();
-    this.mb.setBody(idx, [I32, I32, I32, F64, I32, I32], c.bytes());
-    return idx;
-  }
-
-  /** The mantissa/int-digit/frac-digit scan both decimal parsers below
-   * share: from I (positioned at the first candidate char) accumulate
-   * decimal digits, an optional single '.', more decimal digits. Leaves
-   * I just past the last digit consumed, MANT the accumulated value
-   * (digit-by-digit — exact under the same ≤2^53 argument as the radix
-   * scanner), INTCNT/FRACCNT the digit counts on each side (both zero
-   * means "no digits at all", the caller's invalid case: "." alone). */
-  private emitDecimalMantissaScan(
-    c: Code,
-    S: number,
-    I: number,
-    END: number,
-    MANT: number,
-    INTCNT: number,
-    FRACCNT: number,
-    D: number,
-  ): void {
-    const scanDigits = (cntLocal: number): void => {
-      c.i32Const(0);
-      c.localSet(cntLocal);
-      c.block();
-      c.loop();
-      c.localGet(I);
-      c.localGet(END);
-      c.i32GeS();
-      c.brIf(1);
-      c.localGet(S);
-      c.localGet(I);
-      c.arrayGetU(this.strType);
-      c.localTee(D);
-      c.i32Const(0x30);
-      c.i32Sub();
-      c.i32Const(9);
-      c.i32GtU();
-      c.brIf(1);
-      c.localGet(MANT);
-      c.f64Const(10);
-      c.f64Mul();
-      c.localGet(D);
-      c.i32Const(0x30);
-      c.i32Sub();
-      c.f64ConvertI32S();
-      c.f64Add();
-      c.localSet(MANT);
-      c.localGet(cntLocal);
-      c.i32Const(1);
-      c.i32Add();
-      c.localSet(cntLocal);
-      c.localGet(I);
-      c.i32Const(1);
-      c.i32Add();
-      c.localSet(I);
-      c.br(0);
-      c.end();
-      c.end();
-    };
-    c.f64Const(0);
-    c.localSet(MANT);
-    scanDigits(INTCNT);
-    c.localGet(I);
-    c.localGet(END);
-    c.i32LtS();
-    c.ifResult(I32);
-    c.localGet(S);
-    c.localGet(I);
-    c.arrayGetU(this.strType);
-    c.i32Const(0x2e); // '.'
-    c.i32Eq();
-    c.else_();
-    c.i32Const(0);
-    c.end();
-    c.ifVoid();
-    c.localGet(I);
-    c.i32Const(1);
-    c.i32Add();
-    c.localSet(I);
-    scanDigits(FRACCNT);
-    c.else_();
-    c.i32Const(0);
-    c.localSet(FRACCNT);
-    c.end();
-  }
-
-  private decimalWholeFunc: number | null = null;
-
-  /** %w.decimalWhole(s, start: i32, end: i32) → f64 — StringToNumber's
-   * StrDecimalLiteral arm, WHOLE-match required: `DecimalDigits '.'?
-   * DecimalDigits? | '.' DecimalDigits` `('e'|'E') ('+'|'-')? DecimalDigits`?,
-   * covering the entire [start,end) span with nothing left over (a
-   * malformed/partial exponent like "1e" fails the WHOLE literal — NaN,
-   * not a 1-digit fallback; that backoff is parseFloat's rule, below).
-   * No digits anywhere (mantissa AND fraction both empty, e.g. "." alone)
-   * is also NaN. Oracle-verified corners: "5." → 5, ".5" → 0.5, "1." → 1,
-   * "." → NaN, "1e" → NaN (scratchpad/oracle/strtonum.mjs). */
-  private decimalWholeHelper(): number {
-    if (this.decimalWholeFunc !== null) return this.decimalWholeFunc;
-    const idx = this.mb.declareFunc(this.mb.funcType([this.strRef, I32, I32], [F64]), "%w.decimalWhole");
-    this.decimalWholeFunc = idx;
-    const c = new Code();
-    const S = 0, START = 1, END = 2;
-    const I = 3, MANT = 4, INTCNT = 5, FRACCNT = 6, D = 7, EXP = 8, EXPSIGN = 9, EXPDIGITS = 10, EXPVAL = 11;
-    c.localGet(START);
-    c.localSet(I);
-    this.emitDecimalMantissaScan(c, S, I, END, MANT, INTCNT, FRACCNT, D);
-    c.localGet(INTCNT);
-    c.i32Eqz();
-    c.localGet(FRACCNT);
-    c.i32Eqz();
-    c.i32And();
-    c.ifResult(F64);
-    c.f64Const(CANONICAL_NAN);
-    c.else_();
-    c.i32Const(0);
-    c.localSet(EXP);
-    c.localGet(I);
-    c.localGet(END);
-    c.i32LtS();
-    c.ifResult(I32);
-    c.localGet(S);
-    c.localGet(I);
-    c.arrayGetU(this.strType);
-    c.localTee(D);
-    c.i32Const(0x65); // 'e'
-    c.i32Eq();
-    c.localGet(D);
-    c.i32Const(0x45); // 'E'
-    c.i32Eq();
-    c.i32Or();
-    c.else_();
-    c.i32Const(0);
-    c.end();
-    c.ifResult(F64);
-    {
-      c.localGet(I);
-      c.i32Const(1);
-      c.i32Add();
-      c.localSet(I);
-      c.i32Const(1);
-      c.localSet(EXPSIGN);
-      c.localGet(I);
-      c.localGet(END);
-      c.i32LtS();
-      c.ifVoid();
-      {
-        c.localGet(S);
-        c.localGet(I);
-        c.arrayGetU(this.strType);
-        c.localTee(D);
-        c.i32Const(0x2b); // '+'
-        c.i32Eq();
-        c.localGet(D);
-        c.i32Const(0x2d); // '-'
-        c.i32Eq();
-        c.i32Or();
-        c.ifVoid();
-        {
-          c.localGet(D);
-          c.i32Const(0x2d);
-          c.i32Eq();
-          c.ifVoid();
-          c.i32Const(-1);
-          c.localSet(EXPSIGN);
-          c.end();
-          c.localGet(I);
-          c.i32Const(1);
-          c.i32Add();
-          c.localSet(I);
-        }
-        c.end();
-      }
-      c.end();
-      c.i32Const(0);
-      c.localSet(EXPDIGITS);
-      c.f64Const(0);
-      c.localSet(EXPVAL);
-      c.block();
-      c.loop();
-      c.localGet(I);
-      c.localGet(END);
-      c.i32GeS();
-      c.brIf(1);
-      c.localGet(S);
-      c.localGet(I);
-      c.arrayGetU(this.strType);
-      c.localTee(D);
-      c.i32Const(0x30);
-      c.i32Sub();
-      c.i32Const(9);
-      c.i32GtU();
-      c.brIf(1);
-      c.localGet(EXPVAL);
-      c.f64Const(10);
-      c.f64Mul();
-      c.localGet(D);
-      c.i32Const(0x30);
-      c.i32Sub();
-      c.f64ConvertI32S();
-      c.f64Add();
-      c.localSet(EXPVAL);
-      c.localGet(EXPDIGITS);
-      c.i32Const(1);
-      c.i32Add();
-      c.localSet(EXPDIGITS);
-      c.localGet(I);
-      c.i32Const(1);
-      c.i32Add();
-      c.localSet(I);
-      c.br(0);
-      c.end();
-      c.end();
-      c.localGet(EXPDIGITS);
-      c.i32Eqz();
-      c.ifResult(F64);
-      c.f64Const(CANONICAL_NAN);
-      c.else_();
-      c.localGet(EXPVAL);
-      c.localGet(EXPSIGN);
-      c.f64ConvertI32S();
-      c.f64Mul();
-      c.i32TruncF64S();
-      c.localSet(EXP);
-      c.localGet(I);
-      c.localGet(END);
-      c.i32Ne();
-      c.ifResult(F64);
-      c.f64Const(CANONICAL_NAN);
-      c.else_();
-      // The full span [START,END) is a VALIDATED StrDecimalLiteral —
-      // `sdc` (json.ts's correctly-rounded Simple-Decimal-Conversion
-      // fallback, the SAME machinery `JSON.parse` uses past its own
-      // ≤15-sig-digit fast path — see its header for the exactness
-      // argument and the reentrancy invariant this bridge relies on)
-      // re-scans it and gives the CORRECTLY ROUNDED double directly,
-      // unconditionally — the old MANT/EXP chained-multiply
-      // approximation (a small-integer-power table, `pow10Int`, deleted
-      // review round 2 rider R-b: dead since SB1) is gone (SB1: "0.3"/
-      // "1.005"/"1e-7"/"1e30"/"123456789.123456789" all round exactly
-      // now, where the naive scaling could accumulate ULP error past
-      // ~15 significant digits or a large exponent). The span never
-      // includes a sign (the caller strips and multiplies it back in
-      // separately), so `sdc` always sees a non-negative literal here.
-      this.json.setSrcForNumberParse(c, (x) => x.localGet(S));
-      c.localGet(START);
-      c.localGet(END);
-      c.call(this.json.sdc());
-      c.end();
-      c.end();
-    }
-    c.else_();
-    {
-      c.localGet(I);
-      c.localGet(END);
-      c.i32Ne();
-      c.ifResult(F64);
-      c.f64Const(CANONICAL_NAN);
-      c.else_();
-      this.json.setSrcForNumberParse(c, (x) => x.localGet(S));
-      c.localGet(START);
-      c.localGet(END);
-      c.call(this.json.sdc());
-      c.end();
-    }
-    c.end();
-    c.end();
-    this.mb.setBody(idx, [I32, F64, I32, I32, I32, I32, I32, I32, F64], c.bytes());
-    return idx;
-  }
-
-  private decimalPrefixFunc: number | null = null;
-
-  /** %w.decimalPrefix(s, start: i32, end: i32) → f64 — parseFloat's
-   * StrDecimalLiteral arm: the LONGEST valid prefix from `start`, with
-   * BACKOFF on a malformed exponent (`"1e"` → `1`, the exponent marker
-   * and everything after it un-consumed — oracle-confirmed,
-   * scratchpad/oracle/strtonum2.mjs) rather than decimalWholeHelper's
-   * whole-or-NaN rule. NaN when NO digits are found anywhere (mantissa
-   * AND fraction both empty — parseFloat's OWN caller handles the
-   * "Infinity" fallback for that case, matchInfinityHelper(prefix)). */
-  private decimalPrefixHelper(): number {
-    if (this.decimalPrefixFunc !== null) return this.decimalPrefixFunc;
-    const idx = this.mb.declareFunc(this.mb.funcType([this.strRef, I32, I32], [F64]), "%w.decimalPrefix");
-    this.decimalPrefixFunc = idx;
-    const c = new Code();
-    const S = 0, START = 1, END = 2;
-    const I = 3, MANT = 4, INTCNT = 5, FRACCNT = 6, D = 7, EXP = 8, EXPSIGN = 9, EXPDIGITS = 10, EXPVAL = 11;
-    const SAVEI = 12;
-    c.localGet(START);
-    c.localSet(I);
-    this.emitDecimalMantissaScan(c, S, I, END, MANT, INTCNT, FRACCNT, D);
-    c.localGet(INTCNT);
-    c.i32Eqz();
-    c.localGet(FRACCNT);
-    c.i32Eqz();
-    c.i32And();
-    c.ifResult(F64);
-    c.f64Const(CANONICAL_NAN);
-    c.else_();
-    {
-      c.i32Const(0);
-      c.localSet(EXP);
-      c.localGet(I);
-      c.localSet(SAVEI);
-      c.localGet(I);
-      c.localGet(END);
-      c.i32LtS();
-      c.ifVoid();
-      {
-        c.localGet(S);
-        c.localGet(I);
-        c.arrayGetU(this.strType);
-        c.localTee(D);
-        c.i32Const(0x65); // 'e'
-        c.i32Eq();
-        c.localGet(D);
-        c.i32Const(0x45); // 'E'
-        c.i32Eq();
-        c.i32Or();
-        c.ifVoid();
-        {
-          c.localGet(I);
-          c.i32Const(1);
-          c.i32Add();
-          c.localSet(I);
-          c.i32Const(1);
-          c.localSet(EXPSIGN);
-          c.localGet(I);
-          c.localGet(END);
-          c.i32LtS();
-          c.ifVoid();
-          {
-            c.localGet(S);
-            c.localGet(I);
-            c.arrayGetU(this.strType);
-            c.localTee(D);
-            c.i32Const(0x2b); // '+'
-            c.i32Eq();
-            c.localGet(D);
-            c.i32Const(0x2d); // '-'
-            c.i32Eq();
-            c.i32Or();
-            c.ifVoid();
-            {
-              c.localGet(D);
-              c.i32Const(0x2d);
-              c.i32Eq();
-              c.ifVoid();
-              c.i32Const(-1);
-              c.localSet(EXPSIGN);
-              c.end();
-              c.localGet(I);
-              c.i32Const(1);
-              c.i32Add();
-              c.localSet(I);
-            }
-            c.end();
-          }
-          c.end();
-          c.i32Const(0);
-          c.localSet(EXPDIGITS);
-          c.f64Const(0);
-          c.localSet(EXPVAL);
-          c.block();
-          c.loop();
-          c.localGet(I);
-          c.localGet(END);
-          c.i32GeS();
-          c.brIf(1);
-          c.localGet(S);
-          c.localGet(I);
-          c.arrayGetU(this.strType);
-          c.localTee(D);
-          c.i32Const(0x30);
-          c.i32Sub();
-          c.i32Const(9);
-          c.i32GtU();
-          c.brIf(1);
-          c.localGet(EXPVAL);
-          c.f64Const(10);
-          c.f64Mul();
-          c.localGet(D);
-          c.i32Const(0x30);
-          c.i32Sub();
-          c.f64ConvertI32S();
-          c.f64Add();
-          c.localSet(EXPVAL);
-          c.localGet(EXPDIGITS);
-          c.i32Const(1);
-          c.i32Add();
-          c.localSet(EXPDIGITS);
-          c.localGet(I);
-          c.i32Const(1);
-          c.i32Add();
-          c.localSet(I);
-          c.br(0);
-          c.end();
-          c.end();
-          // BACKOFF: a marker with no valid exponent digits un-commits —
-          // I resets to SAVEI, exp stays 0.
-          c.localGet(EXPDIGITS);
-          c.i32Eqz();
-          c.ifVoid();
-          c.localGet(SAVEI);
-          c.localSet(I);
-          c.else_();
-          c.localGet(EXPVAL);
-          c.localGet(EXPSIGN);
-          c.f64ConvertI32S();
-          c.f64Mul();
-          c.i32TruncF64S();
-          c.localSet(EXP);
-          c.end();
-        }
-        c.end();
-      }
-      c.end();
-      // [START, I) is the recognized (possibly backed-off) prefix — a
-      // VALIDATED StrDecimalLiteral. SB1: the SAME `sdc` correctly-
-      // rounded fallback decimalWholeHelper now uses, not the naive
-      // MANT×(small-integer-power-of-10) chained multiply the deleted
-      // `pow10Int` helper once fed (unused EXP/FRACCNT locals above are
-      // the exponent SCAN's own bookkeeping, still needed to find where
-      // the valid prefix ENDS — `sdc` re-derives the value itself from
-      // the raw text once that end is known).
-      this.json.setSrcForNumberParse(c, (x) => x.localGet(S));
-      c.localGet(START);
-      c.localGet(I);
-      c.call(this.json.sdc());
-    }
-    c.end();
-    this.mb.setBody(
-      idx,
-      [I32, F64, I32, I32, I32, I32, I32, I32, F64, I32],
-      c.bytes(),
-    );
-    return idx;
-  }
-
-  private matchInfinityWholeFunc: number | null = null;
-  private matchInfinityPrefixFunc: number | null = null;
-
-  /** %w.matchInfinity{Whole,Prefix}(s, pos: i32, len: i32) → i32 — does
-   * `s[pos..)` spell "Infinity" (case-sensitive, exactly — "infinity" is
-   * NOT a match, oracle-confirmed)? `whole` requires len-pos==8 exactly
-   * (StringToNumber's rule: "Infinityxyz" is NaN, no trailing chars
-   * allowed); `prefix` only requires len-pos>=8 (parseFloat's rule:
-   * "Infinityxyz" → Infinity, oracle-confirmed). Length-guards BEFORE any
-   * char read — an unguarded read past `len` would trap the array
-   * access, which is not this function's job to risk. */
-  private matchInfinityHelper(whole: boolean): number {
-    const cached = whole ? this.matchInfinityWholeFunc : this.matchInfinityPrefixFunc;
-    if (cached !== null) return cached;
-    const idx = this.mb.declareFunc(
-      this.mb.funcType([this.strRef, I32, I32], [I32]),
-      whole ? "%w.matchInfinityWhole" : "%w.matchInfinityPrefix",
-    );
-    if (whole) this.matchInfinityWholeFunc = idx;
-    else this.matchInfinityPrefixFunc = idx;
-    const c = new Code();
-    const S = 0, POS = 1, LEN = 2;
-    c.localGet(LEN);
-    c.localGet(POS);
-    c.i32Sub();
-    c.i32Const(8);
-    if (whole) c.i32Ne();
-    else c.i32LtS();
-    c.ifVoid();
-    c.i32Const(0);
-    c.return_();
-    c.end();
-    const codes = [0x49, 0x6e, 0x66, 0x69, 0x6e, 0x69, 0x74, 0x79]; // "Infinity"
-    codes.forEach((code, k) => {
-      c.localGet(S);
-      c.localGet(POS);
-      if (k > 0) {
-        c.i32Const(k);
-        c.i32Add();
-      }
-      c.arrayGetU(this.strType);
-      c.i32Const(code);
-      c.i32Ne();
-      c.ifVoid();
-      c.i32Const(0);
-      c.return_();
-      c.end();
-    });
-    c.i32Const(1);
-    this.mb.setBody(idx, [], c.bytes());
-    return idx;
-  }
-
-  private parseFloatFunc: number | null = null;
-
-  /** %w.parseFloat(s) → f64 — Number.parseFloat/global parseFloat (the
-   * spec ALIASES them — surfaces.ts's own note, and 1421's measured
-   * corpus need is the `Number.parseFloat` spelling specifically, byte-
-   * compared against Node). Leading-whitespace trim only (`strs.trim
-   * ("start")` — a trailing-whitespace need never arises: the greedy
-   * prefix scan simply stops before it). */
-  private parseFloatHelper(): number {
-    if (this.parseFloatFunc !== null) return this.parseFloatFunc;
-    const idx = this.mb.declareFunc(this.mb.funcType([this.strRef], [F64]), "%w.parseFloat");
-    this.parseFloatFunc = idx;
-    const c = new Code();
-    const S = 0;
-    const T = 1, L = 2, POS = 3, SIGN = 4, C0 = 5;
-    c.localGet(S);
-    c.call(this.strs.trim("start"));
-    c.localSet(T);
-    c.localGet(T);
-    c.arrayLen();
-    c.localSet(L);
-    c.i32Const(0);
-    c.localSet(POS);
-    c.f64Const(1);
-    c.localSet(SIGN);
-    c.localGet(L);
-    c.i32Const(0);
-    c.i32GtS();
-    c.ifVoid();
-    {
-      c.localGet(T);
-      c.i32Const(0);
-      c.arrayGetU(this.strType);
-      c.localTee(C0);
-      c.i32Const(0x2b); // '+'
-      c.i32Eq();
-      c.ifVoid();
-      c.i32Const(1);
-      c.localSet(POS);
-      c.else_();
-      c.localGet(C0);
-      c.i32Const(0x2d); // '-'
-      c.i32Eq();
-      c.ifVoid();
-      c.f64Const(-1);
-      c.localSet(SIGN);
-      c.i32Const(1);
-      c.localSet(POS);
-      c.end();
-      c.end();
-    }
-    c.end();
-    c.localGet(T);
-    c.localGet(POS);
-    c.localGet(L);
-    c.call(this.matchInfinityHelper(false));
-    c.ifResult(F64);
-    c.localGet(SIGN);
-    c.f64Const(Infinity);
-    c.f64Mul();
-    c.else_();
-    c.localGet(SIGN);
-    c.localGet(T);
-    c.localGet(POS);
-    c.localGet(L);
-    c.call(this.decimalPrefixHelper());
-    c.f64Mul();
-    c.end();
-    this.mb.setBody(idx, [this.strRef, I32, I32, F64, I32], c.bytes());
-    return idx;
-  }
-
-  private parseIntFunc: number | null = null;
-
-  /** %w.parseInt(s, radix: f64) → f64 — Number.parseInt/global parseInt
-   * (spec-aliased, same note as parseFloat). Radix 0/NaN (omitted or
-   * explicit `undefined`) auto-detects a "0x"/"0X" prefix as 16, else
-   * 10; an EXPLICIT 16 also strips that prefix if present (oracle-
-   * measured: `parseInt("0x1f", 16)` → 31, same as radix-omitted); no
-   * OTHER radix auto-strips a prefix (`parseInt("0b11", 2)` → 0, NOT a
-   * binary-literal reader — parseInt has no octal/binary auto-detection
-   * at any radix, unlike StringToNumber's `0o`/`0b` grammar). */
-  private parseIntHelper(): number {
-    if (this.parseIntFunc !== null) return this.parseIntFunc;
-    const idx = this.mb.declareFunc(this.mb.funcType([this.strRef, F64], [F64]), "%w.parseInt");
-    this.parseIntFunc = idx;
-    const c = new Code();
-    const S = 0, RADIXARG = 1;
-    const T = 2, L = 3, POS = 4, SIGN = 5, C0 = 6, RADIX = 7, C1 = 8, RTRUNC = 9;
-    c.localGet(S);
-    c.call(this.strs.trim("start"));
-    c.localSet(T);
-    c.localGet(T);
-    c.arrayLen();
-    c.localSet(L);
-    c.i32Const(0);
-    c.localSet(POS);
-    c.f64Const(1);
-    c.localSet(SIGN);
-    c.localGet(L);
-    c.i32Const(0);
-    c.i32GtS();
-    c.ifVoid();
-    {
-      c.localGet(T);
-      c.i32Const(0);
-      c.arrayGetU(this.strType);
-      c.localTee(C0);
-      c.i32Const(0x2b); // '+'
-      c.i32Eq();
-      c.ifVoid();
-      c.i32Const(1);
-      c.localSet(POS);
-      c.else_();
-      c.localGet(C0);
-      c.i32Const(0x2d); // '-'
-      c.i32Eq();
-      c.ifVoid();
-      c.f64Const(-1);
-      c.localSet(SIGN);
-      c.i32Const(1);
-      c.localSet(POS);
-      c.end();
-      c.end();
-    }
-    c.end();
-    // radix, ToInt32's MODULAR WRAP (INC-25 P3 arm (d) — replaces a signed
-    // i32 truncation that TRAPPED for |x| >= 2^31, board #123b). Not-finite
-    // (NaN or +-Infinity — emitIsFiniteCheck covers both, where the OLD
-    // guard here only caught NaN) maps to 0 ("auto") per spec's ToInt32;
-    // otherwise truncate toward zero, reduce into [0, 2^32) via an f64
-    // floor-based remainder (t - floor(t/2^32)*2^32 — EXACT for every
-    // finite double: verified directly against 1e21 (remainder
-    // 3735027712), 2^63, 2^64 and MAX_VALUE (all remainder 0, since a
-    // double that large has already lost every bit below its own ULP,
-    // which exceeds 2^32), and every finite int32-range value), then let
-    // i32.trunc_f64_u's raw bit pattern stand as the signed i32 result
-    // DIRECTLY — a remainder in [2^31, 2^32) truncates to the identical
-    // 32-bit pattern ToInt32's own "subtract 2^32" step would produce, so
-    // no further sign adjustment is needed.
-    this.emitIsFiniteCheck(c, RADIXARG);
-    c.ifResult(I32);
-    c.localGet(RADIXARG);
-    c.f64Trunc();
-    c.localSet(RTRUNC);
-    c.localGet(RTRUNC);
-    c.localGet(RTRUNC);
-    c.f64Const(4294967296);
-    c.f64Div();
-    c.f64Floor();
-    c.f64Const(4294967296);
-    c.f64Mul();
-    c.f64Sub();
-    c.i32TruncF64U();
-    c.else_();
-    c.i32Const(0);
-    c.end();
-    c.localSet(RADIX);
-    // "0x"/"0X" prefix: strips under radix 0 (auto) OR explicit 16.
-    c.localGet(RADIX);
-    c.i32Eqz();
-    c.localGet(RADIX);
-    c.i32Const(16);
-    c.i32Eq();
-    c.i32Or();
-    c.localGet(L);
-    c.localGet(POS);
-    c.i32Sub();
-    c.i32Const(2);
-    c.i32GeS();
-    c.i32And();
-    c.ifVoid();
-    {
-      c.localGet(T);
-      c.localGet(POS);
-      c.arrayGetU(this.strType);
-      c.i32Const(0x30); // '0'
-      c.i32Eq();
-      c.localGet(T);
-      c.localGet(POS);
-      c.i32Const(1);
-      c.i32Add();
-      c.arrayGetU(this.strType);
-      c.localTee(C1);
-      c.i32Const(0x78); // 'x'
-      c.i32Eq();
-      c.localGet(C1);
-      c.i32Const(0x58); // 'X'
-      c.i32Eq();
-      c.i32Or();
-      c.i32And();
-      c.ifVoid();
-      {
-        c.localGet(RADIX);
-        c.i32Eqz();
-        c.ifVoid();
-        c.i32Const(16);
-        c.localSet(RADIX);
-        c.end();
-        c.localGet(POS);
-        c.i32Const(2);
-        c.i32Add();
-        c.localSet(POS);
-      }
-      c.end();
-    }
-    c.end();
-    c.localGet(RADIX);
-    c.i32Eqz();
-    c.ifVoid();
-    c.i32Const(10);
-    c.localSet(RADIX);
-    c.end();
-    c.localGet(RADIX);
-    c.i32Const(2);
-    c.i32LtS();
-    c.localGet(RADIX);
-    c.i32Const(36);
-    c.i32GtS();
-    c.i32Or();
-    c.ifResult(F64);
-    c.f64Const(CANONICAL_NAN);
-    c.else_();
-    c.localGet(SIGN);
-    c.localGet(T);
-    c.localGet(POS);
-    c.localGet(L);
-    c.localGet(RADIX);
-    c.call(this.radixScanPrefixHelper());
-    c.f64Mul();
-    c.end();
-    this.mb.setBody(idx, [this.strRef, I32, I32, F64, I32, I32, I32, F64], c.bytes());
-    return idx;
-  }
-
-  private strToNumFunc: number | null = null;
-
-  /** %w.strToNum(s) → f64 — StringToNumber (ECMA-262 7.1.4.1.1): the
-   * ENTIRE trimmed string must be one StrNumericLiteral, or the result is
-   * NaN — a stricter, whole-match cousin of parseFloat/parseInt below.
-   * Empty (after trim) → 0. "Infinity"/±"Infinity" → ±∞ (exact match, no
-   * trailing chars). 0x/0X, 0o/0O, 0b/0B integer literals ONLY when NO
-   * sign was consumed (oracle: "-0x1F" → NaN, unlike parseInt's hex
-   * auto-detect, which DOES allow a sign — different functions, different
-   * grammars, confirmed both ways in scratchpad/oracle/strtonum.mjs).
-   * Otherwise the general StrDecimalLiteral path, signed. */
-  private strToNumHelper(): number {
-    if (this.strToNumFunc !== null) return this.strToNumFunc;
-    const idx = this.mb.declareFunc(this.mb.funcType([this.strRef], [F64]), "%w.strToNum");
-    this.strToNumFunc = idx;
-    const c = new Code();
-    const S = 0;
-    const T = 1, L = 2, POS = 3, SIGN = 4, C0 = 5, C1 = 6;
-    c.localGet(S);
-    c.call(this.strs.trim("both"));
-    c.localSet(T);
-    c.localGet(T);
-    c.arrayLen();
-    c.localTee(L);
-    c.i32Eqz();
-    c.ifVoid();
-    c.f64Const(0);
-    c.return_();
-    c.end();
-    c.i32Const(0);
-    c.localSet(POS);
-    c.f64Const(1);
-    c.localSet(SIGN);
-    c.localGet(T);
-    c.i32Const(0);
-    c.arrayGetU(this.strType);
-    c.localTee(C0);
-    c.i32Const(0x2b); // '+'
-    c.i32Eq();
-    c.ifVoid();
-    c.i32Const(1);
-    c.localSet(POS);
-    c.else_();
-    c.localGet(C0);
-    c.i32Const(0x2d); // '-'
-    c.i32Eq();
-    c.ifVoid();
-    c.f64Const(-1);
-    c.localSet(SIGN);
-    c.i32Const(1);
-    c.localSet(POS);
-    c.end();
-    c.end();
-    c.localGet(T);
-    c.localGet(POS);
-    c.localGet(L);
-    c.call(this.matchInfinityHelper(true));
-    c.ifVoid();
-    c.localGet(SIGN);
-    c.f64Const(Infinity);
-    c.f64Mul();
-    c.return_();
-    c.end();
-    c.localGet(POS);
-    c.i32Eqz();
-    c.localGet(L);
-    c.i32Const(2);
-    c.i32GeS();
-    c.i32And();
-    c.ifVoid();
-    {
-      c.localGet(T);
-      c.i32Const(0);
-      c.arrayGetU(this.strType);
-      c.i32Const(0x30); // '0'
-      c.i32Eq();
-      c.ifVoid();
-      c.localGet(T);
-      c.i32Const(1);
-      c.arrayGetU(this.strType);
-      c.localTee(C1);
-      c.i32Const(0x78); // 'x'
-      c.i32Eq();
-      c.localGet(C1);
-      c.i32Const(0x58); // 'X'
-      c.i32Eq();
-      c.i32Or();
-      c.ifVoid();
-      c.localGet(T);
-      c.i32Const(2);
-      c.localGet(L);
-      c.i32Const(16);
-      c.call(this.radixScanWholeHelper());
-      c.return_();
-      c.end();
-      c.localGet(C1);
-      c.i32Const(0x6f); // 'o'
-      c.i32Eq();
-      c.localGet(C1);
-      c.i32Const(0x4f); // 'O'
-      c.i32Eq();
-      c.i32Or();
-      c.ifVoid();
-      c.localGet(T);
-      c.i32Const(2);
-      c.localGet(L);
-      c.i32Const(8);
-      c.call(this.radixScanWholeHelper());
-      c.return_();
-      c.end();
-      c.localGet(C1);
-      c.i32Const(0x62); // 'b'
-      c.i32Eq();
-      c.localGet(C1);
-      c.i32Const(0x42); // 'B'
-      c.i32Eq();
-      c.i32Or();
-      c.ifVoid();
-      c.localGet(T);
-      c.i32Const(2);
-      c.localGet(L);
-      c.i32Const(2);
-      c.call(this.radixScanWholeHelper());
-      c.return_();
-      c.end();
-      c.end();
-    }
-    c.end();
-    c.localGet(SIGN);
-    c.localGet(T);
-    c.localGet(POS);
-    c.localGet(L);
-    c.call(this.decimalWholeHelper());
-    c.f64Mul();
-    this.mb.setBody(idx, [this.strRef, I32, I32, F64, I32, I32], c.bytes());
-    return idx;
-  }
-
-  private jsToNumberFunc: number | null = null;
-
-  /** %w.jsToNumber(d: dyn) → f64 — ToNumber over a dyn payload (ECMA-262
-   * 7.1.4): NUM/BOOL read the shared num slot directly (boxBool already
-   * stores 0.0/1.0 there); UNDEF → NaN; NULL → +0; STR → strToNum; every
-   * OTHER kind (OBJ/ARR/FUNC/PROMISE/HANDLE/BYTES, and the dead JSVAL arm)
-   * goes through ToPrimitive first — which in this closed island world
-   * (no valueOf hook exists on any of these kinds; Object.prototype's own
-   * valueOf returns the receiver itself, so OrdinaryToPrimitive always
-   * falls through to toString) is exactly `dyn.toStr()`, so ToNumber of a
-   * composite is `strToNum(toStr(d))` — the SAME toStr the design doc
-   * calls out for `add`'s default-hint ToPrimitive. Never throws (no
-   * possible input reaches a throwing path — ToNumber itself never
-   * throws in the spec, and nothing here can trap: strToNum's own
-   * grammar failure is NaN, not an exception). */
-  private jsToNumberHelper(): number {
-    if (this.jsToNumberFunc !== null) return this.jsToNumberFunc;
-    const idx = this.mb.declareFunc(this.mb.funcType([this.dyn.dynRef()], [F64]), "%w.jsToNumber");
-    this.jsToNumberFunc = idx;
-    const c = new Code();
-    const dynT = this.dyn.dynT();
-    const K = 1;
-    c.localGet(0);
-    c.structGet(dynT, DYN_KIND);
-    c.localSet(K);
-    c.localGet(K);
-    c.i32Const(DK.NUM);
-    c.i32Eq();
-    c.localGet(K);
-    c.i32Const(DK.BOOL);
-    c.i32Eq();
-    c.i32Or();
-    c.ifVoid();
-    c.localGet(0);
-    c.structGet(dynT, DYN_NUM);
-    c.return_();
-    c.end();
-    c.localGet(K);
-    c.i32Const(DK.UNDEF);
-    c.i32Eq();
-    c.ifVoid();
-    c.f64Const(CANONICAL_NAN);
-    c.return_();
-    c.end();
-    c.localGet(K);
-    c.i32Const(DK.NULL);
-    c.i32Eq();
-    c.ifVoid();
-    c.f64Const(0);
-    c.return_();
-    c.end();
-    c.localGet(K);
-    c.i32Const(DK.STR);
-    c.i32Eq();
-    c.ifVoid();
-    c.localGet(0);
-    c.structGet(dynT, DYN_REF);
-    emitFlatCast(c, this.strType);
-    c.call(this.strToNumHelper());
-    c.return_();
-    c.end();
-    // Everything else: OrdinaryToPrimitive falls through to toString.
-    c.localGet(0);
-    c.call(this.dyn.toStr());
-    c.call(this.strToNumHelper());
-    this.mb.setBody(idx, [I32], c.bytes());
-    return idx;
-  }
-
-  private jsIsStrLikeFunc: number | null = null;
-
-  /** %w.jsIsStrLike(d: dyn) → i32 — does ToPrimitive(d) (default OR
-   * number hint — both land the same place in this closed world, see
-   * jsToNumber's header) come out a String? True for STR itself and for
-   * every composite kind (which converts to string via toStr, the same
-   * argument); false for NUM/BOOL/UNDEF/NULL, which stay their own kind.
-   * Used by `add` (string-concat vs numeric-add) and the relational ops
-   * (string code-unit compare vs numeric compare). */
-  private jsIsStrLikeHelper(): number {
-    if (this.jsIsStrLikeFunc !== null) return this.jsIsStrLikeFunc;
-    const idx = this.mb.declareFunc(this.mb.funcType([this.dyn.dynRef()], [I32]), "%w.jsIsStrLike");
-    this.jsIsStrLikeFunc = idx;
-    const c = new Code();
-    const dynT = this.dyn.dynT();
-    const K = 1;
-    c.localGet(0);
-    c.structGet(dynT, DYN_KIND);
-    c.localSet(K);
-    c.localGet(K);
-    c.i32Const(DK.NUM);
-    c.i32Eq();
-    c.localGet(K);
-    c.i32Const(DK.BOOL);
-    c.i32Eq();
-    c.i32Or();
-    c.localGet(K);
-    c.i32Const(DK.UNDEF);
-    c.i32Eq();
-    c.i32Or();
-    c.localGet(K);
-    c.i32Const(DK.NULL);
-    c.i32Eq();
-    c.i32Or();
-    c.i32Eqz();
-    this.mb.setBody(idx, [I32], c.bytes());
-    return idx;
-  }
-
-  private ieee754: Ieee754 | null = null;
-  private f16roundFunc: number | null = null;
+  ieee754: Ieee754 | null = null;
+  f16roundFunc: number | null = null;
 
   /** Math.<name>(...args) as an f64 on the stack, for a MATH_LIB_FNS
    * member (SEMANTICS.md S100). The arguments are f64 (the frontend
@@ -62300,7 +57828,7 @@ class Assembler {
    *    x > 0 ? 1 : x, so ±0 and NaN are themselves); f16round is
    *    %w.f16round;
    *  - hypot is V8's math.tq MathHypot (emitHypot). */
-  private emitMath(name: string, args: IrExpr[]): void {
+  emitMath(name: string, args: IrExpr[]): void {
     const code = this.fn.code;
     const xs: number[] = [];
     for (const a of args) {
@@ -62370,7 +57898,7 @@ class Assembler {
    * at; max == 0 answers 0; the 3-argument compensation term), the slow path
    * beyond (NaN arguments stay out of max, then Infinity, NaN, 0, and a
    * Kahan sum of (v / max)^2 in argument order). */
-  private emitHypot(xs: number[]): void {
+  emitHypot(xs: number[]): void {
     const code = this.fn.code;
     const n = xs.length;
     if (n === 0) {
@@ -62564,7 +58092,7 @@ class Assembler {
    * a's binade e, a / q and the product back are exact (powers of two), and
    * f64.nearest rounds ties to even. The sign is copied back, so -0 and tiny
    * negatives give -0. */
-  private f16roundHelper(): number {
+  f16roundHelper(): number {
     if (this.f16roundFunc !== null) return this.f16roundFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([F64], [F64]), "%w.f16round");
     this.f16roundFunc = idx;
@@ -62629,12 +58157,12 @@ class Assembler {
     return idx;
   }
 
-  private jsPowFunc: number | null = null;
-  private powCoreFunc: number | null = null;
+  jsPowFunc: number | null = null;
+  powCoreFunc: number | null = null;
 
   /** %w.powCore(x, y: f64) → f64 — glibc's pow (pow.ts), declared once per
    * module on first use; only %w.jsPow calls it. */
-  private powCoreHelper(): number {
+  powCoreHelper(): number {
     if (this.powCoreFunc === null) this.powCoreFunc = buildPowCore(this.mb);
     return this.powCoreFunc;
   }
@@ -62652,7 +58180,7 @@ class Assembler {
    * glibc pow that Node calls on Linux x86-64 with an FMA CPU, bit-exact to
    * it. The literal fold computes the same arms in TypeScript (pow.ts,
    * jsPowValue). */
-  private jsPowHelper(): number {
+  jsPowHelper(): number {
     if (this.jsPowFunc !== null) return this.jsPowFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([F64, F64], [F64]), "%w.jsPow");
     this.jsPowFunc = idx;
@@ -62936,11 +58464,11 @@ class Assembler {
   }
 
 
-  private strEqFunc: number | null = null;
+  strEqFunc: number | null = null;
 
   /** %w.strEq(ref, ref) → i32 — content equality: identical refs fast-path,
    * then length, then bytes. */
-  private strEqHelper(): number {
+  strEqHelper(): number {
     if (this.strEqFunc !== null) return this.strEqFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([this.strRef, this.strRef], [I32]), "%w.strEq");
     this.strEqFunc = idx;
@@ -63008,8 +58536,8 @@ class Assembler {
     return idx;
   }
 
-  private strCmpFunc: number | null = null;
-  private strCmpU16Func: number | null = null;
+  strCmpFunc: number | null = null;
+  strCmpU16Func: number | null = null;
 
   /** %w.strCmp(ref, ref) → i32 in {-1, 0, 1}, in the order the IR asks
    * for. Plain source comparisons use CODE-POINT order (SEMANTICS.md
@@ -63018,7 +58546,7 @@ class Assembler {
    * u < 0xD800 stays, u ≥ 0xE000 drops by 0x800, surrogates rise by
    * 0x2000. The utf16 variant (the default sort comparator) compares raw
    * units — ECMAScript's own order. */
-  private strCmpHelper(utf16: boolean): number {
+  strCmpHelper(utf16: boolean): number {
     const cached = utf16 ? this.strCmpU16Func : this.strCmpFunc;
     if (cached !== null) return cached;
     const idx = this.mb.declareFunc(
@@ -63127,7 +58655,7 @@ class Assembler {
     return idx;
   }
 
-  private errToStrFunc: number | null = null;
+  errToStrFunc: number | null = null;
 
   /** %w.err.toStr(errT) → str — scr_error_to_string ported: ECMA-262
    * Error.prototype.toString over the two fields, except that a code
@@ -63141,7 +58669,7 @@ class Assembler {
    * [ERR_ASSERTION]: ..."). The fences still stamp SC#### codes only.
    * The NULL field tests still cannot fire — the IR types name and
    * message `string` — a reached error always carries two real arrays. */
-  private errToStrHelper(): number {
+  errToStrHelper(): number {
     if (this.errToStrFunc !== null) return this.errToStrFunc;
     const exc = this.exc();
     const errRef: ValType = { kind: "ref", nullable: true, typeIndex: exc.errT };
@@ -63210,14 +58738,14 @@ class Assembler {
     return idx;
   }
 
-  private concatFunc: number | null = null;
-  private strTooLongFunc: number | null = null;
+  concatFunc: number | null = null;
+  strTooLongFunc: number | null = null;
 
   /** %w.str.tooLong() — fills the exception cell with Node's
    * `RangeError: Invalid string length` (a concatenation past V8's
    * String::kMaxLength, ropes.ts MAX_STRING_LENGTH); the concatenation
    * site's pending check unwinds. */
-  private strTooLongHelper(): number {
+  strTooLongHelper(): number {
     if (this.strTooLongFunc !== null) return this.strTooLongFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([], []), "%w.str.tooLong");
     this.strTooLongFunc = idx;
@@ -63229,7 +58757,7 @@ class Assembler {
 
   /** %w.concat(ref, ref) → ref — the one place string storage is written:
    * a fresh array filled by two array.copys, immutable from then on. */
-  private concatHelper(): number {
+  concatHelper(): number {
     if (this.concatFunc !== null) return this.concatFunc;
     const idx = this.mb.declareFunc(
       this.mb.funcType([this.strRef, this.strRef], [this.strRef]),
@@ -63268,7 +58796,7 @@ class Assembler {
   /** if (cursor + need > memory.size * 64Ki) grow by the shortfall in
    * pages, trapping on allocation failure (grow answers -1). `need` must
    * push one i32 and is emitted twice. */
-  private emitEnsureCapacity(c: Code, need: () => void): void {
+  emitEnsureCapacity(c: Code, need: () => void): void {
     if (this.lib !== null) {
       // library mode: the contract's memory limit, a named stop (S147)
       c.globalGet(this.cursorGlobal);
@@ -63311,24 +58839,8 @@ class Assembler {
   }
 }
 
-/** The order on the stack (-1 / 0 / 1, or 2 when unordered: a NaN) against
- * a relation: an i32 bool. */
-function emitBigRel(c: Code, r: string): void {
-  if (r === "<") {
-    c.i32Const(-1);
-    c.i32Eq();
-  } else if (r === ">") {
-    c.i32Const(1);
-    c.i32Eq();
-  } else if (r === "<=") {
-    // -1 or 0
-    c.i32Const(1);
-    c.i32Add();
-    c.i32Const(1);
-    c.i32LeU();
-  } else if (r === ">=") {
-    // 0 or 1
-    c.i32Const(1);
-    c.i32LeU();
-  } else throw new Error(`emitter bug: BigInt relation ${r}`);
-}
+/* Assembler's methods that live in part files (assembler/install-part.ts). */
+installPart(Assembler, radixIntPart);
+installPart(Assembler, radixScanPart);
+installPart(Assembler, decimalScanPart);
+installPart(Assembler, toNumberPart);

@@ -1112,6 +1112,19 @@ describe("wasm-host-fs-p5: (f) the SOLE importFunc site — the fsp/settled mach
     };
     // KNOWN-PASS: the real file.
     expect(importFuncSitesOutsideBlock(src)).toEqual([]);
+    // The Assembler's other files (backend/wasm/assembler/**: its parts and
+    // the module-level code split out of emitter.ts) are outside the block
+    // by construction, so none of them may call importFunc at all.
+    const { readdirSync } = await import("node:fs");
+    const assemblerDir = new URL("../src/backend/wasm/assembler/", import.meta.url);
+    const assemblerFiles = readdirSync(assemblerDir, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts"));
+    expect(assemblerFiles.length).toBeGreaterThan(0);
+    const assemblerSites = assemblerFiles.flatMap((f) =>
+      readFileSync(new URL(f, assemblerDir), "utf8")
+        .split("\n")
+        .flatMap((line, i) => (line.includes(".importFunc(") ? [`${f}:${i + 1}`] : [])),
+    );
+    expect(assemblerSites).toEqual([]);
     // KNOWN-FAIL controls, inline: an out-of-block importFunc on EITHER
     // side of the markers must be caught (the old literal-range predicate
     // could only ever catch one direction, since 1930 sat below every
