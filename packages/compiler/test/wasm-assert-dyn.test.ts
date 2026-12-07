@@ -97,8 +97,8 @@ interface Harness {
  * sort-free strCmpU16 stub (unused by the comparison side), a real
  * BytesBuilder (so BYTES-kind pins exercise the ACTUAL payload-alias
  * content check, not a stand-in), a real sameValueF64 (P1's own
- * 6-line Object.is, reproduced here rather than imported — emitter.ts's
- * copy is private), and the test-local single-pair memo described
+ * 6-line Object.is, reproduced here rather than imported — the
+ * Assembler's copy, in assembler/assert/scalar-eq.ts, is a method), and the test-local single-pair memo described
  * above for deqEnter/deqLeave. */
 function makeHarness(): Harness {
   const mb = new ModuleBuilder();
@@ -286,8 +286,8 @@ function makeHarness(): Harness {
     w.sleb(0);
   });
 
-  // sameValueF64 — P1's own 6-line Object.is, reproduced (emitter.ts's
-  // copy is a private method, not importable).
+  // sameValueF64 — P1's own 6-line Object.is, reproduced (the Assembler's
+  // copy, in assembler/assert/scalar-eq.ts, is a method, not importable).
   const sameValueF64Fn = mb.declareFunc(mb.funcType([F64, F64], [I32]), "%real.sameValueF64");
   {
     const c = new Code();
@@ -323,7 +323,7 @@ function makeHarness(): Harness {
 
   // The test-local memo (see the file header) — A WIRING INSTRUMENT
   // ONLY, standing in for P1's real two-phase algorithm (SEMANTICS.md
-  // S056, emitter.ts's deqEnterHelper/deqLeaveHelper — bound to
+  // S056, assembler/assert/deep-equal-memo.ts's deqEnterHelper/deqLeaveHelper — bound to
   // deps.deqEnter/deqLeave in the PRODUCTION `dyn` getter; nothing
   // here replaces or duplicates that memo). This stub exists to prove
   // deepEqDyn's own WIRING discipline against the dyn walk — that

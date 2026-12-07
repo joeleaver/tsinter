@@ -188,8 +188,8 @@ test("assert.eqStr: the full scalar-diff battery over strings, plus the quote la
 
 /* ── F2/F-3: the caret's 80-unit LENGTH GATE, straddled ───────────────
  * The caret is emitted only when the two INSPECTED operands' lengths
- * SUM to <=80 (Node's 80-column non-TTY default, emitter.ts's
- * REF_EQ_HEADER-adjacent i32Const(80) gate) — bisected on real Node
+ * SUM to <=80 (Node's 80-column non-TTY default, the i32Const(80) gate
+ * in assembler/assert/eq-fail.ts's eqFailHelper) — bisected on real Node
  * first (own probe, node v24.18.1): equal-length operands of 38 raw
  * units each (inspected 40, sum 80) keep the caret; 39 raw units each
  * (inspected 41, sum 82) lose it. 81 is not a case — equal operands

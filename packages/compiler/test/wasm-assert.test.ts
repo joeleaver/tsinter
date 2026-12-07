@@ -1,6 +1,6 @@
 /* node:assert (stage D P3, board #37) — durable builder-level pins for
- * the deepResult/refEqBytes/bytesDeepEq machinery (emitter.ts's
- * emitAssertLibCall). Same pattern as wasm-stream-finished.test.ts:
+ * the deepResult/refEqBytes/bytesDeepEq machinery (assembler/assert/
+ * lib-call.ts's emitAssertObjectEqCall). Same pattern as wasm-stream-finished.test.ts:
  * compile REAL TypeScript through the actual frontend+backend, run it
  * through the real abi.ts host (wasm-host.ts), assert against a live-
  * Node-measured shape — mechanism reachability, not a typecheck (every
