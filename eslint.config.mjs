@@ -77,10 +77,6 @@ const SIZE_PENDING = [
   // The six split first:
   "backend/wasm/emitter.ts",
   "frontend/lowering/lowerer.ts",
-  // one 2.7k-line union (IrLibFn); split into named member families in a later unit, not a pure move
-  "ir/nodes/lib-fn.ts",
-  // one 1.2k-line union (IrExpr); split into named node families in a later unit, not a pure move
-  "ir/nodes/expr.ts",
   "frontend/lowering/lower-classes.ts",
   // The later waves:
   "backend/cc.ts",

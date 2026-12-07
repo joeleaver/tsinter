@@ -1,0 +1,162 @@
+/* Classes, casts, fields and records: the IrExpr members from "new" to
+ * "recordKeyGet". One family of the IrExpr union (../expr.ts), which is the
+ * union of its families, each a contiguous run of the members in their
+ * original order. Internal: the ir barrel does not re-export this module, so
+ * the family's name is not part of the public `ir` namespace. */
+import type { CheckedNarrowing } from "../../checked-narrowing.js";
+import type { IrType, SrcLoc } from "../types.js";
+import type { NarrowingAssertMark, IrExpr } from "../expr.js";
+
+export type IrExprClass =
+  /** `new C(args)`: allocate (fields zeroed), then call `%C.constructor`
+   * with the new object as arg 0 (retained — the ctor owns and releases its
+   * `this` param like any callee). Result is owned (+1). */
+  | { kind: "new"; className: string; args: IrExpr[]; type: IrType; loc: SrcLoc }
+  /** The class itself as a value: a pointer to `className`'s immortal
+   * class object (type `classval:className`, +1 — a no-op retain on the
+   * immortal, kept for the uniform owned-temp discipline, the regexLit
+   * pattern). The frontend notes an edge to `%className.constructor` at
+   * every classRef, so a value's construct thunk always has a constructor
+   * to call; backends emit class objects (and thunks) for exactly the
+   * classes some classRef in the module names. */
+  | { kind: "classRef"; className: string; type: IrType; loc: SrcLoc }
+  /** `new X(args)` through a class VALUE: call the class object's
+   * construct thunk. `callee` is classval-typed; args are completed
+   * against `%<callee.className>.constructor`'s ABI — sound because every
+   * legal classval flow preserves the constructor ABI (the upcast rule) —
+   * and follow `call`'s ownership (callee owns, +1 in). `type` is
+   * `object:<callee.className>` (a runtime descendant rides the ordinary
+   * upcast story); result owned (+1). May throw whenever constructors may
+   * (backends treat it like an indirect call). */
+  | { kind: "newValue"; callee: IrExpr; args: IrExpr[]; type: IrType; loc: SrcLoc }
+  /** `x instanceof X` with a DYNAMIC right-hand side (a classval-typed
+   * value): the preorder-interval check with the interval loaded from the
+   * class object — `vt(x)->pre` within `[X->pre, X->post]`. The frontend
+   * emits this only when the operand's static class and the target
+   * classval's class are both hierarchy members (the operand carries a
+   * vt; a standalone target has exactly one possible runtime value and
+   * folds statically instead). Operands borrowed; result bool. */
+  | { kind: "instanceOfValue"; value: IrExpr; classValue: IrExpr; type: IrType; loc: SrcLoc }
+  /** Implicit widening of a derived-class value into a base-class slot
+   * (`type` is the base; the operand's class is a strict descendant).
+   * Prefix layout makes this a pointer reinterpret: SAME object, no RC
+   * traffic — ownership of the operand transfers to the result. Also
+   * widens CLASS VALUES (`classval:D` into `classval:C`): the identical
+   * pointer, type-only — legal exactly when D strictly descends from C
+   * AND the two constructors' completed ABIs are equal (param-wise
+   * typeEquals; validator-enforced), the invariant `newValue` completion
+   * rests on. */
+  | { kind: "upcast"; value: IrExpr; type: IrType; loc: SrcLoc }
+  /** Implicit widening of a promise value into a VOID-promise slot (an
+   * inferred Promise<never>/Promise<void> return whose body built a
+   * concrete-inner promise — `return Promise.reject(value)` typed
+   * promise<dyn>). One C representation (ScrPromise*), so this is a
+   * type-only reinterpret: awaiting through the slot ignores the
+   * fulfillment payload (scr_await_void) and rejections flow untyped.
+   * Ownership of the operand transfers to the result, like upcast. */
+  | { kind: "promiseVoidWiden"; value: IrExpr; type: IrType; loc: SrcLoc }
+  /** A PURE ARITY-DROP function widening (board #85): `value`'s func type
+   * has STRICTLY FEWER params than `type`, every SHARED param position and
+   * the return type are typeEquals-IDENTICAL (no rest on either side) —
+   * the ONLY difference is trailing params `value` never sees. This is an
+   * INVOCATION rule in JS (extra call arguments are simply ignored), not a
+   * value-shape coercion — Node mints no new function object for it, so
+   * this node must not either: `value`'s reference identity survives
+   * through it. Distinct from `upcast`/`promiseVoidWiden` in that NO
+   * SINGLE representation covers every arity in the wasm backend (closure
+   * struct/func-ref pairs are exact-arity-typed there — see closSigFor);
+   * per-backend meaning: C/LLVM (uniformly-typed opaque closure pointer,
+   * calling-signature chosen fresh per call site) treat this as a literal
+   * type-only reinterpret exactly like upcast, zero runtime cost. wasm
+   * builds an identity-transparent marker adapter (board #75's
+   * listenerAdapterBase/listenerAdapterFn/universalUnwrapFn family,
+   * generalized) — a thin wrapper is unavoidable there (WasmGC func-refs
+   * require exact arity), but every identity-observing wasm op already
+   * consulting universalUnwrapFn sees straight through it. Never produced
+   * for the param/return-COERCING or STRANDED (trap-only) funcCoerceAdapter
+   * dispositions — those keep minting a real wrapper (board #89 tracks
+   * their own residual identity loss). Ownership of the operand transfers
+   * to the result, like upcast. */
+  | { kind: "arityWiden"; value: IrExpr; type: IrType; loc: SrcLoc }
+  /** Checker-trusted narrowing of a base-class value to a subclass (`type`
+   * is the subclass). The frontend emits this only where tsc's control-flow
+   * narrowing has already proven the dynamic class (an `instanceof` guard)
+   * — the same trust-the-checker contract as unionNarrow: no runtime check,
+   * a pointer reinterpret with ownership transferring like upcast. */
+  | { kind: "downcast"; value: IrExpr; type: IrType;
+      /** A class union's arm taken as a descendant (GH #171): the run-time
+       * class is checked, and an instance of another class stops by name. */
+      classUnion?: true;
+      /** Narrowing assert mode (CompileOptions.narrowingAssert, design
+       * narrowing-after-calls.md unit N1): the WasmGC emitter checks the
+       * run-time class exactly. An instance of another class stops with
+       * SC9003 where the narrowing analysis proved the read fresh ("fresh":
+       * a write the analysis missed, or a narrowing that never held), with
+       * SC9004 where it called it stale ("stale": as it warned). Never set
+       * outside assert mode. */
+      narrowingAssert?: NarrowingAssertMark;
+      /** The checked residual (narrowing-after-calls.md unit N2, §5.3;
+       * ir/checked-narrowing.ts): the read may have been replaced since its
+       * narrowing and its use needs `type`. The emitter checks the run-time
+       * class exactly, and an instance of another class stops naming the
+       * reference and the type assumed. */
+      checked?: CheckedNarrowing; loc: SrcLoc }
+  /** `x instanceof C` where x's static class and C are both in extends-
+   * hierarchies: an O(1) preorder-interval check against the vtable the
+   * value carries (`C.pre <= vt(x)->pre <= C.post`). Statically-decided
+   * cases (standalone classes, and always-true/unrelated combinations)
+   * never reach the IR — the frontend folds them. The operand is borrowed;
+   * the result is a plain bool. */
+  | { kind: "instanceOf"; value: IrExpr; className: string; type: IrType; loc: SrcLoc }
+  /** Method call that must dispatch on the receiver's DYNAMIC class:
+   * `className` is the receiver's static class, `args[0]` the receiver
+   * (typed exactly `object:className`), and some strict subclass overrides
+   * `method` — the backend calls through the vtable slot of the method's
+   * root-most declaring class. Monomorphic calls (no override reachable
+   * from the static class) stay ordinary `call` nodes — whole-program
+   * devirtualization is the frontend's job. Ownership follows `call`:
+   * callees own their params, callers pass +1. */
+  | { kind: "virtualCall"; className: string; method: string; args: IrExpr[]; type: IrType; loc: SrcLoc }
+  /** Field read `obj.f`. Refcounted fields come out retained (+1). */
+  | { kind: "fieldGet"; obj: IrExpr; className: string; field: string; type: IrType; loc: SrcLoc }
+  /** Record literal `{ a: 1, b: "x" }`. `type` is the record type; `fields`
+   * are in SOURCE order (JS evaluates property values in source order) and
+   * cover the shape's fields exactly once each (validated — a source literal
+   * omitting OPTIONAL fields reaches the IR already completed: the frontend
+   * appends the wrapped undefined arm for each omitted one). Allocates
+   * (fields zeroed) and returns owned (+1); ownership of refcounted field
+   * values MOVES into the record. */
+  /** Entries flagged `overflow` are UNDECLARED keys of an index-signature
+   * shape (their values have the shape's indexValue type — dyn included);
+   * they insert into the overflow map in list order, interleaved with the
+   * declared writes (one list keeps JS source-order evaluation). */
+  /** Entries flagged `drop` are fields the shape MAPPING dropped (the
+   * PromiseSettledResult honest subset — SEMANTICS.md 46): the value
+   * expression still evaluates in its source-order slot (the awaited
+   * mapper in `{ status: "fulfilled", value: await fn(...) }` must run and
+   * may throw), but nothing is stored — the emitter releases the result
+   * with the statement frame. Any value type is legal here, void included
+   * (an awaited Promise<void>). */
+  | { kind: "recordLit"; fields: { name: string; value: IrExpr; overflow?: true; drop?: true }[]; type: IrType; loc: SrcLoc }
+  /** Record field read `r.f` — mirrors `fieldGet`: refcounted fields come
+   * out retained (+1). */
+  | { kind: "recordGet"; obj: IrExpr; shapeId: string; field: string; spreadCopy?: true; type: IrType; loc: SrcLoc }
+  /** Dynamic-keyed record read `r[k]` (string key, evaluated at runtime).
+   * Declared fields are tried FIRST (an emitted string-switch — field
+   * access exactness is preserved: a declared name always answers from the
+   * struct slot), then the overflow map on index-signature shapes. `type`
+   * is the CHECKER's type for the access: the index signature's value type
+   * (dyn for `unknown`; with noUncheckedIndexedAccess, its
+   * `V | undefined` union). A MISSING key produces: the undefined dyn
+   * singleton when `type` is dyn; the undefined arm when `type` is an
+   * undefined-armed union; otherwise a TRAP — the checker claimed V and no
+   * undefined is representable (the array OOB policy; on declared-only
+   * shapes tsc's keyof check makes the trap unreachable without an `as`
+   * smuggle). Declared-field values surface as `type`: V-typed fields read
+   * directly, dyn results build a dyn COPY of the field value (the dynFrom
+   * conversion — deep for composites, documented), union results wrap.
+   * The key and object are borrowed; refcounted results are owned (+1).
+   * `overflowOnly` (set when the key is a LITERAL that names no declared
+   * field): the read touches only the overflow map — declared fields need
+   * not surface as `type`, and the emitted helper skips the string-switch. */
+  | { kind: "recordKeyGet"; obj: IrExpr; shapeId: string; key: IrExpr; overflowOnly?: true; type: IrType; loc: SrcLoc };
