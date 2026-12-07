@@ -84,7 +84,6 @@ const SIZE_PENDING = [
   // one 1.2k-line union (IrExpr); split into named node families in a later unit, not a pure move
   "ir/nodes/expr.ts",
   "frontend/lowering/lower-classes.ts",
-  "backend/wasm2c.ts",
   // The later waves:
   "backend/cc.ts",
   "backend/wasm/abi.ts",
