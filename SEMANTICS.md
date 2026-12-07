@@ -7892,7 +7892,7 @@ and Node's answer is glibc's (`packages/compiler/test/wasm-pow-u6.test.ts` C04 l
 with Node's bits).
 
 **What the tier does.** `**` — the static operator, `**=`, and the checked-dynamic route — computes
-through one helper (`emitter.ts` jsPowHelper): the ECMA-262 special-value ladder, V8's two pre-cases
+through one helper (`assembler/scalar/pow.ts` jsPowHelper): the ECMA-262 special-value ladder, V8's two pre-cases
 (`x * x` for 2; `f64.sqrt(x + 0)` for 0.5), then a transcription of ARM optimized-routines' `pow` (the
 upstream of glibc's; `packages/compiler/src/backend/wasm/pow.ts`, with its tables in `pow-tables.ts`) on
 its fma code path, with every multiply-add that the glibc FMA build fuses computed by an exact software

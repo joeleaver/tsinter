@@ -12,6 +12,19 @@ import { radixIntPart } from "../src/backend/wasm/assembler/coerce/radix-int.js"
 import { radixScanPart } from "../src/backend/wasm/assembler/coerce/radix-scan.js";
 import { decimalScanPart } from "../src/backend/wasm/assembler/coerce/decimal-scan.js";
 import { toNumberPart } from "../src/backend/wasm/assembler/coerce/to-number.js";
+import { libFailurePart } from "../src/backend/wasm/assembler/library/failure.js";
+import { libBoundaryPart } from "../src/backend/wasm/assembler/library/boundary.js";
+import { libMemoryPart } from "../src/backend/wasm/assembler/library/memory.js";
+import { libHeapPart } from "../src/backend/wasm/assembler/library/heap.js";
+import { libRunPart } from "../src/backend/wasm/assembler/library/run.js";
+import { mathRandomPart } from "../src/backend/wasm/assembler/scalar/math-random.js";
+import { outputStagingPart } from "../src/backend/wasm/assembler/output/staging.js";
+import { numberToStringPart } from "../src/backend/wasm/assembler/scalar/number-to-string.js";
+import { intlNumberFormatPart } from "../src/backend/wasm/assembler/scalar/intl-number-format.js";
+import { toInt32FmodPart } from "../src/backend/wasm/assembler/scalar/to-int32-fmod.js";
+import { mathPart } from "../src/backend/wasm/assembler/scalar/math.js";
+import { powPart } from "../src/backend/wasm/assembler/scalar/pow.js";
+import { scalarStringsPart } from "../src/backend/wasm/assembler/scalar/strings.js";
 
 class Probe {
   base(): number {
@@ -88,6 +101,19 @@ describe("the Assembler's parts", () => {
     ["radixScanPart", radixScanPart],
     ["decimalScanPart", decimalScanPart],
     ["toNumberPart", toNumberPart],
+    ["libFailurePart", libFailurePart],
+    ["libBoundaryPart", libBoundaryPart],
+    ["libMemoryPart", libMemoryPart],
+    ["libHeapPart", libHeapPart],
+    ["libRunPart", libRunPart],
+    ["mathRandomPart", mathRandomPart],
+    ["outputStagingPart", outputStagingPart],
+    ["numberToStringPart", numberToStringPart],
+    ["intlNumberFormatPart", intlNumberFormatPart],
+    ["toInt32FmodPart", toInt32FmodPart],
+    ["mathPart", mathPart],
+    ["powPart", powPart],
+    ["scalarStringsPart", scalarStringsPart],
   ];
 
   test("the parts listed here are exactly the parts emitter.ts installs", () => {

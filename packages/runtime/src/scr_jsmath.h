@@ -10,7 +10,7 @@
  * call — scr_array.c includes this part) and/or SCR_JSMATH_LIB (the rest —
  * scr_lib.c); the engine's isl_core.c defines both. Each part belongs to
  * exactly one translation unit per link. The wasm tier's static code computes the same arms in emitted wasm
- * (emitter.ts: emitMath, emitHypot, f16roundHelper, jsPowHelper).
+ * (backend/wasm/assembler/scalar/math.ts: emitMath, emitHypot, f16roundHelper; scalar/pow.ts: jsPowHelper).
  *
  * SCR_JSMATH_POW(x, y) is the C library pow behind scr_js_pow's general
  * case: the platform's (glibc on Linux, as Node's own — S079) natively; the
