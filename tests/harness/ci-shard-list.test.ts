@@ -10,7 +10,7 @@
  * 2026-12 the macOS lanes did exactly that to wasm-differential and
  * wasmnative-differential. A listed file that no longer case-shards would
  * instead run whole in all three slices. */
-import { globSync, readFileSync } from "node:fs";
+import { globSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 
@@ -52,7 +52,17 @@ describe("CI case-sharded file lists", () => {
     expect(expected).toContain("tests/harness/wasmnative-differential.test.ts");
   });
 
-  for (const workflow of ["ci-landing.yml", "ci-release.yml"]) {
+  /** Every workflow that case-shards. The landing tier always does; the
+   * release tier will again when its macOS shards return (GH #83). */
+  const sharded = readdirSync(join(root, ".github/workflows"))
+    .filter((f) => /\.ya?ml$/.test(f) && /^\s*CASE_SHARDED:/m.test(readFileSync(join(root, ".github/workflows", f), "utf8")))
+    .sort();
+
+  test("the landing tier case-shards", () => {
+    expect(sharded).toContain("ci-landing.yml");
+  });
+
+  for (const workflow of sharded) {
     test(`${workflow} lists exactly the files that split their cases`, () => {
       expect(listIn(workflow)).toEqual(expected);
     });

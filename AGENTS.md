@@ -109,7 +109,7 @@ nobody waits on them.
 |---|---|---|---|
 | **PR** | every PR (into `develop` or `main`) | `ci-pr.yml` → `PR tier` | `pnpm lint`; `pnpm typecheck` (tsc `--noEmit`, compiler and CLI); the CI shard-list guard (`tests/harness/ci-shard-list.test.ts`); the wasm census (`wasm-differential.test.ts` with `SCRIPTC_WASM_REFUSALS=1`, split by case over 3 jobs); every test file the PR adds or modifies, whole; the Linux host-clang static-build regression (`cc-driver.test.ts`, the runner's own clang) |
 | **Landing** | every push to `develop`; every PR into `main`; on demand | `ci-landing.yml` → `Landing tier` (required on `main`) | the full suite, `SCRIPTC_NO_CACHE=1 vitest run`, on Linux x64 with the toolchain of `scripts/cloud-setup.sh` (Node 24.18.1, clang 21.1.8, wasmtime 47), 3 shards; the host-clang regression again |
-| **Release** | every push to `main` (promotion); nightly on `develop`; on demand; PRs that edit `ci-release.yml` | `ci-release.yml` → `Release tier`; `release.yml` publishes only a `main` commit this passed on | the full suite on macOS arm64, plain and ASan (`SCRIPTC_SAN=1`), 3 shards each; the Windows CLI smoke (path regressions, the Sandbox path row, `tsinter run` through zig) |
+| **Release** | every push to `main` (promotion); nightly on `develop`; on demand; PRs that edit `ci-release.yml` | `ci-release.yml` → `Release tier`; `release.yml` publishes only a `main` commit this passed on | the Windows CLI smoke (path regressions, the Sandbox path row, `tsinter run` through zig). No macOS jobs: see below |
 
 "Tests of what changed" in the PR tier means the PR's own test files plus the
 census. A change to source, a corpus program or a test helper with no test
@@ -121,8 +121,15 @@ If a tier goes red on your PR, first compare the failing tests with the last
 run of the same tier on `develop`: a failure that is already red there is not
 yours (it should already be reverted or tracked in an issue).
 
+**macOS is not a supported host** until the wasm-native runner's host is
+ported to darwin, which is deferred and tracked in GH #83 (the port lands in
+one piece, with the macOS bugs the suite found there). Until then no tier runs
+on macOS: the release tier's macOS shards came out on 2026-12-07, after the
+macOS suite had not passed since 2026-07-30. GH #83 records what it failed on.
+The port puts the macOS plain and ASan shards back into the release tier.
+
 The Linux tiers run Node 24.18.1 and pnpm 10 from `scripts/cloud-setup.sh`,
-the same as nico. The macOS and Windows lanes and the host-clang job run the
+the same as nico. The Windows lane and the host-clang job run the
 `.node-version` Node (24.15.0) with pnpm 11, so a byte-exact Node answer that
 changed between those versions can differ between tiers.
 
