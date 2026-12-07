@@ -131,7 +131,6 @@ const KNOWN: Record<string, string> = {
   "U3-LATE-01": "S086 (k): a late 'data' listener's buffered chunks arrive at the next poll phase",
   "N1-REG-01": "S087 (a): a net error carries name, message and code only",
   // N1-REG-02 (S087 (f)) runs one program per case since GH #86 (each fence now ends its program), which this extractor cannot read; the wasm lane pins it.
-  "N1-REG-03": "S037: a Buffer crossing an untyped call slices as a copy",
   "N2-REG-01": "S088 (f): the checked-dynamic http handle's unmodelled members are fenced",
   "N2-REG-03": "S088 (g): a null the static type does not admit is fenced",
   "U4-R-13": "S090 (c): a certificate OpenSSL would re-encode is a named Error",

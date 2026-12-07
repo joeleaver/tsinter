@@ -1290,6 +1290,10 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "ab.view": { argTypes: [ARRAYBUFFER_T, F64, BOOL, F64], result: BYTES_U8 },
   "ab.bufferFrom": { argTypes: [ARRAYBUFFER_T, F64, BOOL, F64], result: BYTES_U8 },
   "ab.asView": { argTypes: [ARRAYBUFFER_T], result: BYTES_U8 },
+  "typed.ctor": { argTypes: [STRING], result: DYN },
+  // typed.newFromDyn's result is bytes of any element kind (checked in the libCall case).
+  "typed.newFromDyn": { argTypes: [DYN], result: BYTES_U8 },
+  "bytes.mark": { argTypes: [BYTES_U8, STRING], result: BYTES_U8 },
   "date.utc": { argTypes: [F64, F64, F64, F64, F64, F64, F64], result: F64 },
   "text.decode": { argTypes: [BYTES_U8], result: STRING },
   "fs.mkdirRecursiveSync": { argTypes: [STRING], result: VOID },
@@ -4563,6 +4567,22 @@ function validateFunction(
         if (e.fn === "ab.view") {
           if (e.type.kind !== "bytes") err(`libCall ab.view must return a typed array, got ${e.type.kind}`, e.loc);
           break;
+        }
+        if (e.fn === "typed.newFromDyn") {
+          if (e.type.kind !== "bytes") err(`libCall typed.newFromDyn must return a typed array, got ${e.type.kind}`, e.loc);
+          break;
+        }
+        if (e.fn === "bytes.mark") {
+          const a = e.args[1];
+          if (a?.kind !== "strLit" || (a.value !== "Buffer" && a.value !== "DataView")) {
+            err("libCall bytes.mark takes the kind as a string literal: Buffer or DataView", e.loc);
+          }
+        }
+        if (e.fn === "typed.ctor") {
+          const a = e.args[0];
+          if (a?.kind !== "strLit" || !["Uint8Array", "Uint32Array", "Int32Array", "Float32Array"].includes(a.value)) {
+            err("libCall typed.ctor takes the constructor's name as a string literal", e.loc);
+          }
         }
         if (e.fn === "global.undefRead") {
           // Always throws — the result type is whatever the declared type

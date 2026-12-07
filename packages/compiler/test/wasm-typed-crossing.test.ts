@@ -14,6 +14,15 @@
  *   - Float64Array has no lowering, so it never crosses: the build refuses;
  *   - the IR gates admit the non-u8 kinds only on the one-world lanes.
  *
+ * PR 2 (the constructors as values; corpus 3015 and 3016 pin what matches
+ * Node): `new Kind(x)` over a source Node walks or reads with user code
+ * (an array-like object, an Array holding an object), a Buffer's
+ * constructor called or constructed, and a static method or `prototype`
+ * read off a constructor value all stop by name (S043's item-10 PR 2
+ * clause); a DataView failing a typed-array check is named as one; an
+ * ArrayBuffer never crosses and Float64Array is no value (build
+ * refusals).
+ *
  * The runtime rows run on wasm (this package's host) and wasm-native. */
 import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -38,6 +47,8 @@ interface Row {
   stdout: string;
   /** The first stderr line: the fence's report. */
   fence: string;
+  /** A JavaScript source (main.js), where the object model is live. */
+  js?: true;
 }
 
 const ROWS: Row[] = [
@@ -92,18 +103,120 @@ console.log(h.extra);`,
     stdout: "0.5\n",
     fence: "tsinter: unsupported: assigning a non-index member of a typed array held in a dynamic value is not supported yet [SC1090]",
   },
+  // PR 2: the constructors as values, and `new` through them.
+  {
+    id: "TC-08 new Int32Array(x) over an array-like object (Node reads its length and indices)",
+    src: `const src: any = JSON.parse('{"length":2,"0":5}');
+console.log(new Int32Array(JSON.parse("[1]")).length);
+console.log(new Int32Array(src).length);`,
+    stdout: "1\n",
+    fence: "tsinter: unsupported: new Int32Array(x) over a dynamic value of kind 'object' (an ArrayBuffer, an iterable or an array-like object in Node) is not supported yet [SC1090]",
+  },
+  {
+    id: "TC-09 new Kind(array) through a constructor value over an Array holding an object (Node runs its valueOf)",
+    src: `const make = (Kind: any, src: any): any => new Kind(src);
+console.log(make(Float32Array, ["1.5"])[0]);
+console.log(make(Float32Array, [{ valueOf() { return 2; } }])[0]);`,
+    stdout: "1.5\n",
+    fence: "tsinter: unsupported: new Float32Array(array) over an Array element that is not a number, string, boolean, null or undefined (Node converts it with its valueOf, or throws for a symbol) is not supported yet [SC1090]",
+  },
+  {
+    id: "TC-10 new through a Buffer's constructor (Node's deprecated new Buffer(n))",
+    src: `const b: any = Buffer.from("hi");
+const C = b.constructor;
+console.log(C.name);
+console.log(new C(2).length);`,
+    stdout: "Buffer\n",
+    fence: "tsinter: unsupported: constructing a Buffer through a constructor read from a dynamic value (Node's deprecated new Buffer(...)) is not supported yet [SC1090]",
+  },
+  {
+    id: "TC-11 calling a Buffer's constructor (Node's deprecated Buffer(n) factory)",
+    src: `const b: any = Buffer.from("hi");
+const C = b.constructor;
+console.log(C.name);
+console.log(C(2).length);`,
+    stdout: "Buffer\n",
+    fence: "tsinter: unsupported: calling the Buffer constructor read from a dynamic value (Node's deprecated Buffer(...) factory) is not supported yet [SC1090]",
+  },
+  {
+    id: "TC-12 a DataView at a boxed function's Uint32Array | null parameter is named as one",
+    src: `const G = globalThis as any;
+G.take = (x: Uint32Array | null): number => (x === null ? -1 : x.length);
+console.log(G.take(new Uint32Array(2)), G.take(null));
+const dv = new DataView(new ArrayBuffer(4));
+console.log(G.take(dv));`,
+    stdout: "2 -1\n",
+    fence: "tsinter: unsupported: expected Uint32Array | null at $[0], got DataView [SC1100]",
+  },
+  {
+    id: "TC-13 a static method called on a constructor value (Node's Float32Array.from)",
+    src: `const K: any = Float32Array;
+console.log(K.name);
+console.log(K.from([1]).length);`,
+    stdout: "Float32Array\n",
+    fence: "tsinter: unsupported: calling 'from' on a typed-array constructor read from a dynamic value is not supported yet [SC1090]",
+  },
+  {
+    id: "TC-14 a constructor value's prototype, where the object model makes ordinary functions' (Node's TypedArray prototype)",
+    js: true,
+    src: `function F() { this.a = 1; }
+const o = new F();
+const pick = (K) => K;
+const K = pick(Float32Array);
+console.log(o.a);
+console.log(typeof K.prototype);`,
+    stdout: "1\n",
+    fence: "tsinter: unsupported: reading 'prototype' of a typed-array constructor read from a dynamic value is not supported yet [SC1090]",
+  },
+  // The DataView and Buffer marks ride the value, so they survive a
+  // record, an Array or a union on the way into dynamic code (Node:
+  // `new Float32Array(dv)` is empty, a DataView is no Uint8Array, a
+  // Buffer's constructor is Buffer).
+  ...(["record", "array", "union"] as const).flatMap((how, i): Row[] => {
+    const into = {
+      record: { dv: "const rec = { d: dv };\nconst box: any = rec;\nconst it = box.d;", buf: "const rec = { b: Buffer.from([1]) };\nconst box: any = rec;\nconst it = box.b;" },
+      array: { dv: "const arr = [dv];\nconst box: any = arr;\nconst it = box[0];", buf: "const arr = [Buffer.from([1])];\nconst box: any = arr;\nconst it = box[0];" },
+      union: {
+        dv: "const u: DataView | string = Math.random() > 2 ? \"s\" : dv;\nconst it: any = u;",
+        buf: "const u: Buffer | string = Math.random() > 2 ? \"s\" : Buffer.from([1]);\nconst it: any = u;",
+      },
+    }[how];
+    return [
+      {
+        id: `TC-${17 + 2 * i} a DataView inside a ${how} reaches dynamic code as a DataView`,
+        src: `const G = globalThis as any;
+G.take = (x: Uint32Array | null): number => (x === null ? -1 : x.length);
+const dv = new DataView(new ArrayBuffer(8));
+${into.dv}
+const K: any = Float32Array;
+console.log(new K(it).length, it instanceof Uint8Array);
+console.log(G.take(it));`,
+        stdout: "0 false\n",
+        fence: "tsinter: unsupported: expected Uint32Array | null at $[0], got DataView [SC1100]",
+      },
+      {
+        id: `TC-${18 + 2 * i} a Buffer inside a ${how} reaches dynamic code as a Buffer`,
+        src: `${into.buf}
+console.log(it.constructor.name, it instanceof Uint8Array);
+const C = it.constructor;
+console.log(new C(2).length);`,
+        stdout: "Buffer true\n",
+        fence: "tsinter: unsupported: constructing a Buffer through a constructor read from a dynamic value (Node's deprecated new Buffer(...)) is not supported yet [SC1090]",
+      },
+    ];
+  }),
 ];
 
-function write(id: string, src: string, lane: Lane): string {
+function write(id: string, src: string, lane: Lane, js = false): string {
   const dir = join(scratch, `${id.split(" ")[0]}-${lane}`);
   mkdirSync(dir, { recursive: true });
-  const file = join(dir, "main.ts");
+  const file = join(dir, js ? "main.js" : "main.ts");
   writeFileSync(file, src + "\n");
   return file;
 }
 
 async function runFenced(row: Row, lane: Lane): Promise<{ stdout: string; fence: string }> {
-  const file = write(row.id, row.src, lane);
+  const file = write(row.id, row.src, lane, row.js === true);
   const dir = join(file, "..");
   const res = await compile(file, { outPath: join(dir, lane === "wasm" ? "p.wasm" : "program"), outDir: dir, backend: lane });
   if (!res.ok) throw new Error(`${row.id} refused on ${lane}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
@@ -143,6 +256,22 @@ console.log(G.sum(new Float64Array(2)));`, "wasm");
     const res = await compile(file, { outPath: join(file, "..", "p.wasm"), outDir: join(file, ".."), backend: "wasm" });
     expect(res.ok).toBe(false);
     expect(res.diagnostics.some((d) => d.message.includes("Float64Array")), JSON.stringify(res.diagnostics.map((d) => d.message))).toBe(true);
+  });
+
+  test("TC-15 new Float32Array over an ArrayBuffer never reaches a constructor value: the buffer cannot cross", async () => {
+    const file = write("TC-15", `const make = (Kind: any, src: any): any => new Kind(src);
+console.log(make(Float32Array, new ArrayBuffer(8)).length);`, "wasm");
+    const res = await compile(file, { outPath: join(file, "..", "p.wasm"), outDir: join(file, ".."), backend: "wasm" });
+    expect(res.ok).toBe(false);
+    expect(res.diagnostics.some((d) => d.code === "SC1090" && d.message.includes("'ArrayBuffer' into dynamically-executed")), JSON.stringify(res.diagnostics.map((d) => d.message))).toBe(true);
+  });
+
+  test("TC-16 Float64Array has no lowering, so it is no value either", async () => {
+    const file = write("TC-16", `const K: any = Float64Array;
+console.log(new K(2).length);`, "wasm");
+    const res = await compile(file, { outPath: join(file, "..", "p.wasm"), outDir: join(file, ".."), backend: "wasm" });
+    expect(res.ok).toBe(false);
+    expect(res.diagnostics.some((d) => d.code === "SC2020" && d.message.includes("'Float64Array'")), JSON.stringify(res.diagnostics.map((d) => d.message))).toBe(true);
   });
 
   test("TC-07 the IR gates admit Uint32Array/Int32Array/Float32Array only on the one-world lanes", () => {

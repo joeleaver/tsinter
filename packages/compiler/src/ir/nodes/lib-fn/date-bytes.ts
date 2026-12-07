@@ -57,6 +57,24 @@ export type IrLibFnDateBytes =
   | "ab.view"
   | "ab.bufferFrom"
   | "ab.asView"
+  /** Census item 10, PR 2 (WasmGC lanes; backend/wasm/dyn-typed-ctor.ts):
+   * `typed.ctor` [strLit name] -> dyn — Uint8Array, Uint32Array,
+   * Int32Array or Float32Array read as a VALUE: the one interned
+   * constructor box a typed array's `constructor` reads as, so the two
+   * compare `===`. Never throws. `typed.newFromDyn` [dyn] -> bytes<elem
+   * of the result type> — `new Float32Array(x)` over a dynamic `x`:
+   * Node's typed-array construction from a length (ToIndex, THROWS the
+   * "Invalid typed array length" RangeError), a primitive, an Array or a
+   * typed array; any other source stops by name (SEMANTICS.md S043). */
+  | "typed.ctor"
+  | "typed.newFromDyn"
+  /** Census item 10, PR 2 (WasmGC lanes; backend/wasm/bytes-mark.ts):
+   * `bytes.mark` [bytes<u8>, strLit "Buffer" | "DataView"] -> bytes<u8>
+   * — the value just made, marked as that kind on the value itself
+   * (same storage, offset and length), so every boxing into a dynamic
+   * value reads it, however nested (frontend/lowering/bytes-view-mark.ts).
+   * Never throws. */
+  | "bytes.mark"
   /** `Date.UTC(...)` — seven f64 arguments (the frontend completes the
    * spec's defaults for omitted trailing parts: month 0, date 1, time
    * parts 0), the spec's MakeDay/MakeTime/TimeClip exactly: 0–99 years

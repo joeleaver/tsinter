@@ -442,6 +442,8 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   // new ArrayBuffer(n): Node's RangeError for an invalid length.
   "ab.new",
   "ab.view",
+  // new Float32Array(dyn): the RangeError of an invalid length.
+  "typed.newFromDyn",
   "ab.bufferFrom",
   "fs.mkdirModeSync",
   "fs.mkdirRecursiveModeSync",

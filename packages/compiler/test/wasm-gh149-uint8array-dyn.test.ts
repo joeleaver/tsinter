@@ -4,9 +4,12 @@
  * operand must be jsval, got dyn"). The issue met it through a local
  * `var Buffer = { from(s) { return new Uint8Array(...); } }`. It now builds
  * as Node does for a length, an array of numbers (ToUint8 per element), a
- * typed array (a copy) and undefined or null (empty); any other argument
- * (a string, an array-like object) stops at the checked
- * extraction's named fence (SEMANTICS.md S122).
+ * typed array (a copy) and undefined or null (empty). Since census item
+ * 10 PR 2 the one-world lanes build it with Node's typed-array
+ * construction (SEMANTICS.md S043's item-10 PR 2 clause): a string is a
+ * length and an array's strings convert through ToNumber; a source Node
+ * walks with user code (an array-like object, an Array holding an object)
+ * stops by name.
  *
  * Every row equals Node (spawned at test time), on the wasm lane and, in
  * the second describe, on the wasm-native lane. */
@@ -77,18 +80,24 @@ console.log("before");
 console.log(g(undefined).length, k().length, g(o.missing).length, g(null).length);`,
   },
   {
-    id: "GH149-07 a string argument stops at the named fence",
+    id: "GH149-07 a string argument is a length, as in Node (census item 10's construction)",
     src: `function g(a) { return new Uint8Array(a); }
 console.log("before");
 console.log(g("3").length);`,
-    fence: { text: /expected Uint8Array at \$, got string \[SC1100\]/, stdout: "before\n" },
   },
   {
-    id: "GH149-05 an array holding a non-number stops at the named fence",
+    id: "GH149-05 an array holding a string converts it through ToNumber, as in Node (census item 10's construction)",
     src: `function g(a) { return new Uint8Array(a); }
 console.log("before");
-console.log(g(["1"]).length);`,
-    fence: { text: /expected number at \$\[0\], got string \[SC1100\]/, stdout: "before\n" },
+const u = g(["1", "x", null, true]);
+console.log(u.length, u[0], u[1], u[2], u[3]);`,
+  },
+  {
+    id: "GH149-08 an array-like object stops at the named fence (Node reads its length and indices)",
+    src: `function g(a) { return new Uint8Array(a); }
+console.log("before");
+console.log(g({ length: 1, 0: 5 }).length);`,
+    fence: { text: /new Uint8Array\(x\) over a dynamic value of kind 'object'.*\[SC1090\]/, stdout: "before\n" },
   },
 ];
 

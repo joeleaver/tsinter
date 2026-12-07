@@ -24,6 +24,7 @@ import { ARRAY_METHODS, builtinFenceHintOf, builtinModuleConstExprOf, builtinMod
 import { UNSUPPORTED, blockedBindingUseDiag, recordShapeMismatchDiag, requiresDynamicPackageDiag, unsupportedDiag } from "../../diagnostics/diagnostic.js";
 import { PoisonError, THIS_BINDING, boxFactsOf, dynUndefinedExpr, esDefinedFuncNameOf, esFuncNameOf, evaluatedOnce, fnDefinitionOf, fnProtoOfValueNode, jsFuncNameOf, neverResidueTsBinding, neverTaintedJsType, nodeThrowExpr, own, jsMixedObjectUnion } from "./lowerer.js";
 import { isDynArmSite } from "./dyn-arm.js";
+import { typedCtorOfStatic, typedCtorStaticMember, typedInstanceOfDyn } from "./typed-ctor-value.js";
 import { armCast, armRetCast } from "./dyn-arm-rooted.js";
 import { noteDynArmExit } from "./dyn-arm-exits.js";
 import { checksNarrowing } from "../../ir/class-unions.js";
@@ -480,12 +481,16 @@ function tokenSafeSetBinding(L: Lowerer, recv: ts.Expression): boolean {
  * String` and every read of `String` is the same function), callable with
  * JS argument-count semantics (ctorPlaceholderHelper's conversion thunk).
  * The IR spells it as exactly that read: the `constructor` of a boxed
- * primitive of the kind. Null for every other name, site or lane. */
+ * primitive of the kind. Item 10: Uint8Array, Uint32Array, Int32Array
+ * and Float32Array likewise read as their interned constructor box
+ * (typed-ctor-value.ts). Null for every other name, site or lane. */
 function builtinConvFnValue(L: Lowerer, expr: ts.Expression, name: string): IrExpr | null {
   if (L.sharedDynamic !== true) return null;
-  if (name !== "String" && name !== "Number" && name !== "Boolean") return null;
+  const typed = L.isTypedCtorValueName(name);
+  if (name !== "String" && name !== "Number" && name !== "Boolean" && !typed) return null;
   if (builtinTokenUseOk(L, expr) && !convTokenMeetsDyn(L, expr)) return null;
   const loc = locOf(expr);
+  if (typed) return L.typedCtorValue(name, loc);
   const prim: IrExpr =
     name === "String"
       ? { kind: "strLit", value: "", type: STRING, loc }
@@ -518,7 +523,7 @@ function convTokenMeetsDyn(L: Lowerer, expr: ts.Expression): boolean {
   const decl = sym ? L.checker.valueDeclarationOf(sym) : undefined;
   if (decl === undefined || !ts.isVariableDeclaration(decl) || decl.initializer === undefined) return false;
   const name = stdlibGlobalNameOf(L, decl.initializer);
-  if (name !== "String" && name !== "Number" && name !== "Boolean") return false;
+  if (name === null || (name !== "String" && name !== "Number" && name !== "Boolean" && !L.isTypedCtorValueName(name))) return false;
   return !builtinTokenUseOk(L, decl.initializer);
 }
 
@@ -2648,6 +2653,12 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
       {
         const en = lowerEnumAccess(L, expr);
         if (en) return en;
+      }
+      // Item 10: `Float32Array.name` / `.length` / `.BYTES_PER_ELEMENT`
+      // fold to Node's constants (typed-ctor-value.ts).
+      {
+        const tc = typedCtorStaticMember(L, expr);
+        if (tc) return tc;
       }
       // `require.main.filename` / `require.main?.filename` — CommonJS
       // entry-module identity: in a compiled binary require.main IS the
@@ -6082,6 +6093,8 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
       if (name === "slice" || name === "subarray" || name === "set" || name === "toString") {
         L.unsupported("SC1090", expr, `typed-array methods as values (call '${name}' directly)`);
       }
+      // Item 10: a 32-bit typed array's `constructor` (typed-ctor-value.ts).
+      if (name === "constructor") return typedCtorOfStatic(L, expr);
       return null; // fill, reverse, ... → the SC2020 member fence
     }
     if (kind === "map") {
@@ -12506,6 +12519,13 @@ export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
       L.builtinStreamInfoOf(rhsMemberSymbol) ??
       undefined;
     if (!target) {
+      // Item 10: on the one-world lanes a dynamic value against a
+      // typed-array constructor asks the constructor box, which tells a
+      // DataView from a Uint8Array (typed-ctor-value.ts).
+      if (!L.caughtLocalOf(expr.left)) {
+        const t = typedInstanceOfDyn(L, expr);
+        if (t) return t;
+      }
       // `u instanceof Uint8Array` on an `unknown` value: the checked-dynamic tree carries a
       // bytes kind — one runtime tag test, and tsc's narrowing types the
       // true branch (reads bridge through maybeNarrow's validated

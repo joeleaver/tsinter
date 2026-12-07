@@ -193,6 +193,8 @@ import {
   type DynHandleDeps,
 } from "./dyn.js";
 import { emitTypedExit, emitTypedIs, isTypedCrossing, typedCarrierIds, typedElemName } from "./dyn-typed.js";
+import { isTypedCtorValue, isTypedNewFromDyn, typedCtorElem } from "./dyn-typed-ctor.js";
+import { BytesMarks, type BytesMarkKind } from "./bytes-mark.js";
 import { dynArrX, dynElemHooks, emitVecRead } from "./dyn-array.js";
 import { emitDynArrLit } from "./dyn-arr-lit.js";
 import { InspectBuilder } from "./inspect.js";
@@ -3484,6 +3486,9 @@ class Assembler {
   /** Unit I: the module reads `constructor` off a dynamic value that may
    * be a typed array or a Buffer. */
   private readonly bytesCtorLive: boolean;
+  /** Item 10: the program marks a Buffer or DataView on the value
+   * (`bytes.mark`; bytes-mark.ts), so bytes<u8> boxing reads the mark. */
+  private readonly bytesMarkLive: boolean;
   /** `Date.now()`/`new Date()`'s wall clock reads this import and floors;
    * `performance.now()`'s ORIGIN — `now()` sampled ONCE at `_start`
    * entry, in a mutable f64 global, in any module that reaches
@@ -3860,8 +3865,13 @@ class Assembler {
       // record field, a union arm, a boxed function's parameter or
       // result), either way (dyn-typed.ts).
       const carriers = typedCarrierIds(mod.records ?? [], mod.unions ?? []);
-      this.typedDynLive = this.irNodeReachable(mod, (rec) => isTypedCrossing(rec, carriers));
+      // (Item 10, PR 2: or a 32-bit constructor read as a value, whose
+      // `new` makes one; dyn-typed-ctor.ts.)
+      this.typedDynLive = this.irNodeReachable(mod, (rec) => isTypedCrossing(rec, carriers) || isTypedCtorValue(rec, true));
+      this.bytesMarkLive = this.irNodeReachable(mod, (rec) => rec["kind"] === "libCall" && rec["fn"] === "bytes.mark");
+      if (this.bytesMarkLive) this.bytesB.openForMarks();
       this.bytesCtorLive =
+        this.irNodeReachable(mod, (rec) => isTypedCtorValue(rec, false) || isTypedNewFromDyn(rec)) ||
         this.irNodeReachable(
           mod,
           (rec) =>
@@ -12817,7 +12827,15 @@ class Assembler {
             },
           }
         : {}),
-      ...(this.bytesCtorLive ? { bytesCtor: { thunk: () => this.bytesCtorThunk() } } : {}),
+      ...(this.bytesCtorLive
+        ? {
+            bytesCtor: {
+              newLen: (elem: "u8" | "u32" | "i32" | "f32") => this.bytesB.newLen(elem),
+              get: (elem: "u8" | "u32" | "i32" | "f32") => this.bytesB.get(elem),
+              set: (elem: "u8" | "u32" | "i32" | "f32") => this.bytesB.setElem(elem),
+            },
+          }
+        : {}),
       ...(this.urlDynLive
         ? {
             url: {
@@ -19356,7 +19374,14 @@ class Assembler {
         // both to the identical `bytes<u8>` IR type before dynFrom ever
         // sees them — measured, not assumed; SEMANTICS.md S037 has the
         // full trace, including that the LLVM lane's own generic
-        // crossing site has the SAME gap today).
+        // crossing site has the SAME gap today). Item 10: where the program
+        // marks values (bytes-mark.ts), the mark the value carries decides
+        // instead — a Buffer or DataView however it got here.
+        if (this.bytesMarkLive) {
+          c.localGet(0);
+          c.call(this.bytesMarks.boxU8Fn());
+          return true;
+        }
         dyn.boxBytes(c, (x) => {
           dyn.pushNewBytesPayload(
             x,
@@ -28852,6 +28877,28 @@ class Assembler {
           this.releaseScratch(F64, msLocal);
           return;
         }
+        // Item 10, PR 2: a typed-array constructor as a value, and a typed
+        // array built from a dynamic value (dyn-typed-ctor.ts).
+        if (e.fn === "typed.ctor") {
+          const a = e.args[0]!;
+          if (a.kind !== "strLit" || typedCtorElem(a.value) === undefined) throw new Error("emitter bug: typed.ctor without its name");
+          code.call(this.dyn.bytesCtorFn(a.value, 3));
+          return;
+        }
+        if (e.fn === "bytes.mark") {
+          const k = e.args[1]!;
+          if (k.kind !== "strLit" || (k.value !== "Buffer" && k.value !== "DataView")) throw new Error("emitter bug: bytes.mark without its kind");
+          this.walkExpr(e.args[0]!);
+          code.call(this.bytesMarks.markFn(k.value as BytesMarkKind));
+          return;
+        }
+        if (e.fn === "typed.newFromDyn") {
+          if (e.type.kind !== "bytes") throw new Error("emitter bug: typed.newFromDyn result is not a typed array");
+          this.walkExpr(e.args[0]!);
+          code.call(this.dyn.typedCtor.newFromDyn(e.type.elem));
+          this.emitPendingCheck();
+          return;
+        }
         // ArrayBuffer values (docs/design/arraybuffer.md).
         if (e.fn === "ab.new") {
           this.walkExpr(e.args[0]!);
@@ -38268,30 +38315,6 @@ class Assembler {
     return this.foldRegexArg(expr);
   }
 
-  private bytesCtorThunkFn: number | null = null;
-
-  /** Unit I: the thunk a typed-array / Buffer `constructor` FUNC read from
-   * a dynamic value carries (dyn.ts bytesCtorFn): calling or constructing
-   * through it is not modeled, so it refuses by name ("<Name>" rides the
-   * box's closure slot). Null with the Error pending, the thunk contract. */
-  private bytesCtorThunk(): number {
-    if (this.bytesCtorThunkFn !== null) return this.bytesCtorThunkFn;
-    const idx = this.mb.declareFunc(this.dyn.thunkSig(), "%w.dyn.ctorThunk");
-    this.bytesCtorThunkFn = idx;
-    const c = new Code();
-    this.emitFenceFatal(c, (x) => {
-        this.pushStrLitInto(x, "calling the ");
-        x.localGet(0);
-        emitFlatCast(x, this.strType);
-        x.call(this.concatHelper());
-        this.pushStrLitInto(x, " constructor read from a dynamic value is not supported yet");
-        x.call(this.concatHelper());
-      }, null);
-    c.refNull(this.dyn.dynT());
-    this.mb.setBody(idx, [], c.bytes());
-    return idx;
-  }
-
   private dynRegexTestFn: number | null = null;
 
   /** Unit F1: `%w.dyn.regexTest(eqref re, str s) -> i32` — one match of the
@@ -39128,6 +39151,13 @@ class Assembler {
   }
 
   private bytesField: BytesBuilder | null = null;
+  private bytesMarksField: BytesMarks | null = null;
+
+  /** Item 10: the Buffer / DataView marks on bytes<u8> values. */
+  private get bytesMarks(): BytesMarks {
+    this.bytesMarksField ??= new BytesMarks(this.mb, this.bytesB, this.dyn);
+    return this.bytesMarksField;
+  }
 
   /** Typed arrays / Buffer (typedarrays.ts), deps injected: number[]'s
    * OWN interned vec(f64) info (bytesNew's array-literal source and

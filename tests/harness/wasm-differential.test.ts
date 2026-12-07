@@ -3764,6 +3764,8 @@ const TIER_FLOOR: string[] = [
   "3012-js-frozen-method-result.js",
   "3013-typed-array-params-shared.ts",
   "3014-typed-array-record-result.ts",
+  "3015-typed-ctor-value/main.ts",
+  "3016-typed-new-from-dyn/main.ts",
   "3017-typed-array-dyn-call-arg.ts",
   "3018-typed-array-set-numbers.ts",
   "3019-typed-array-set-numbers.js",
@@ -8927,10 +8929,10 @@ describe("INC-29 U1 node:net rows", () => {
       exitCode: 0,
     });
   }, 180000);
-  test("N1-REG-03 S037 (INC-29 U1 and GH #138 amendments): slice() of a Buffer nested in an object that crossed an untyped call is a Uint8Array's slice here, a copy (Node: a view, so a write through it shows in the source); a Buffer passed directly, and a 'data' chunk, keep the Buffer flag and their slices are views", async () => {
-    const r = await runN1Source("// S037's INC-29 U1 and GH #138 amendments: a Buffer nested in an object\n// that crossed an untyped call is a Uint8Array on this side, so its slice()\n// is a copy (Node: a view, and the write through it shows in the source).\n// A Buffer passed directly, and a 'data' chunk, keep the Buffer flag, and\n// their slices are views.\n'use strict';\nconst net = require('net');\nfunction pass(x) { return x; }\nconst raw = pass(Buffer.from('abcd'));\nconst p = raw.slice(1, 3);\np[0] = 65;\nconsole.log('through the slice:', raw[1]);\nconst o = pass({ b: Buffer.from('abcd') });\nconst n = o.b.slice(1, 3);\nn[0] = 65;\nconsole.log('nested:', o.b[1]);\nconst server = net.createServer(function (sock) {\n  sock.end('wxyz');\n});\nserver.listen(0, function () {\n  const c = net.connect(server.address().port, '127.0.0.1');\n  c.on('data', function (d) {\n    const q = d.slice(1, 3);\n    q[0] = 90;\n    console.log('chunk', d.toString(), q.length);\n  });\n  c.on('end', function () { server.close(); });\n});\n", "cjs");
-    // Node v24.18.1 prints "nested: 65" (the view).
-    expect(r.stdout.toString("utf8")).toBe("through the slice: 65\nnested: 98\nchunk wZyz 2\n");
+  test("N1-REG-03 S037 (INC-29 U1, GH #138 and item-10 amendments): slice() of a provable Buffer is a view, as in Node, whether it crossed an untyped call directly or nested in an object (the mark rides the value), and so is a 'data' chunk's", async () => {
+    const r = await runN1Source("// S037's INC-29 U1, GH #138 and item-10 amendments: a provable Buffer\n// keeps the Buffer flag whether it crosses an untyped call directly or\n// nested in an object, and so does a 'data' chunk: their slices are views,\n// and a write through one shows in the source, as in Node.\n'use strict';\nconst net = require('net');\nfunction pass(x) { return x; }\nconst raw = pass(Buffer.from('abcd'));\nconst p = raw.slice(1, 3);\np[0] = 65;\nconsole.log('through the slice:', raw[1]);\nconst o = pass({ b: Buffer.from('abcd') });\nconst n = o.b.slice(1, 3);\nn[0] = 65;\nconsole.log('nested:', o.b[1]);\nconst server = net.createServer(function (sock) {\n  sock.end('wxyz');\n});\nserver.listen(0, function () {\n  const c = net.connect(server.address().port, '127.0.0.1');\n  c.on('data', function (d) {\n    const q = d.slice(1, 3);\n    q[0] = 90;\n    console.log('chunk', d.toString(), q.length);\n  });\n  c.on('end', function () { server.close(); });\n});\n", "cjs");
+    // Node v24.18.1 prints the same.
+    expect(r.stdout.toString("utf8")).toBe("through the slice: 65\nnested: 65\nchunk wZyz 2\n");
     expect(r.stderr.toString("utf8")).toBe("");
     expect(r.exitCode).toBe(0);
   }, 60000);

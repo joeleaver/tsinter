@@ -6328,6 +6328,20 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3015-typed-ctor-value/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3015-typed-ctor-value/mesh.js",
+    "<repo>/tests/corpus/3015-typed-ctor-value/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3016-typed-new-from-dyn/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3016-typed-new-from-dyn/build.js",
+    "<repo>/tests/corpus/3016-typed-new-from-dyn/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/3017-typed-array-dyn-call-arg.ts": {
    "order": [
     "<repo>/tests/corpus/3017-typed-array-dyn-call-arg.ts"

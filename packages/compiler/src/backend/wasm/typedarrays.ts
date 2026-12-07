@@ -54,7 +54,7 @@ import { UNDEF_F64_BITS } from "./undef.js";
 import { BUF, LEN, type VecInfo } from "./arrays.js";
 import { Code } from "./code.js";
 import { buildSetFromArray } from "./typedarrays-set-array.js";
-import { F64, I32, I64, ModuleBuilder, type ValType } from "./module.js";
+import { F64, I32, I64, ModuleBuilder, type FieldType, type ValType } from "./module.js";
 
 export type BytesElem = "u8" | "u32" | "i32" | "f32";
 
@@ -124,6 +124,7 @@ const BLEN = 2;
 export class BytesBuilder {
   private structField: number | null = null;
   private bufField: number | null = null;
+  private markable = false;
   private readonly fns = new Map<string, number>();
 
   constructor(
@@ -143,14 +144,30 @@ export class BytesBuilder {
   }
 
   /** The ONE $bytes struct type, shared by every elem kind — elem kind is
-   * static from the IR type and never stored (the design doc's stance). */
+   * static from the IR type and never stored (the design doc's stance).
+   * Open (a keyed root) when the program marks Buffers or DataViews on
+   * the value (`openForMarks`; bytes-mark.ts subtypes it), else final. */
   bytesType(): number {
-    this.structField ??= this.mb.structType([
+    this.structField ??= this.markable
+      ? this.mb.openStructType("bytes", this.bytesFields())
+      : this.mb.structType(this.bytesFields());
+    return this.structField;
+  }
+
+  /** $bytes's fields: storage, offset in bytes, length in elements. */
+  bytesFields(): FieldType[] {
+    return [
       { storage: this.bufRefNN(), mutable: false },
       { storage: I32, mutable: false }, // off, in BYTES from storage start
       { storage: I32, mutable: false }, // len, in ELEMENTS
-    ]);
-    return this.structField;
+    ];
+  }
+
+  /** Declare $bytes open, for bytes-mark.ts's marked subtype. Must run
+   * before the type is first asked for. */
+  openForMarks(): void {
+    if (this.structField !== null) throw new Error("emitter bug: $bytes declared before the bytes-mark liveness was known");
+    this.markable = true;
   }
 
   bytesRef(): ValType {

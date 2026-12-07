@@ -7873,7 +7873,7 @@ test("dyn↔bytes crossing: JSON.stringify — a plain Uint8Array serializes as 
   expect(stdout.toString("utf8")).toBe(['{"0":1,"1":2,"2":3}', '{"buf":{"0":1,"1":2,"2":3}}', "{}", ""].join("\n"));
 });
 
-test("SEMANTICS.md S037: a real Buffer crossing the generic `unknown` path prints the WRONG (Uint8Array-flavored) answer on String() and JSON.stringify — pinning OUR tier's actual behavior, NOT Node's (Node: String(ub) is 'hi', JSON.stringify(ub) is {\"type\":\"Buffer\",\"data\":[104,105]} — measured, and deliberately NOT what this asserts)", async () => {
+test("SEMANTICS.md S037 (item-10 clause): a provable Buffer crossing the generic `unknown` path through a Uint8Array parameter keeps its mark, so String() and JSON.stringify answer Node's ('hi', {\"type\":\"Buffer\",\"data\":[104,105]})", async () => {
   const res = await buildWasm(
     "dyn-bytes-buffer-flag-false.ts",
     [
@@ -7886,12 +7886,11 @@ test("SEMANTICS.md S037: a real Buffer crossing the generic `unknown` path print
   );
   if (!res.ok) throw new Error(`refused: ${res.diagnostics[0]?.message}`);
   const { stdout } = await runWasm(res.binaryPath);
-  // OUR answer (S037): comma-joined elements, numeric-keyed JSON — the
-  // Uint8Array flavor, because the flag is pinned false at this generic
-  // crossing site. If this test ever starts asserting "hi" and
-  // {"type":"Buffer",...} instead, board #25 landed and S037's "Tested
-  // by" section needs updating to say so, not silent deletion.
-  expect(stdout.toString("utf8")).toBe(["104,105", '{"0":104,"1":105}', ""].join("\n"));
+  // Node's answer: Buffer.from marks the value itself (census item 10 PR 2,
+  // S037's item-10 clause), so the generic crossing inside toU reads the
+  // mark. Before that, this pinned the Uint8Array flavor ("104,105",
+  // {"0":104,"1":105}) as S037's registered gap.
+  expect(stdout.toString("utf8")).toBe(["hi", '{"type":"Buffer","data":[104,105]}', ""].join("\n"));
 });
 
 test("union: `Buffer | string`.toString() — the bytes arm decodes UTF-8 through the SAME per-union %w.u.toStr helper the scalar arms use (corpus 1566's own construct), including the empty-buffer and multi-byte-UTF-8 edges", async () => {

@@ -160,6 +160,8 @@ import { absentArg, admitFunctionValue, cleanFuncAdaptable, surplusParamsAbsent 
 import { lowerRecordFieldCall, lowerObjectMethodCall, withInstanceDepth } from "./lower-calls.js";
 import { fenceCrossBlockNsRef, moduleNsSourceFileOf, nsPathPrefix } from "./lower-namespaces.js";
 import { fenceNodeClassCrossing, nodeClassCrossingLabel } from "./node-class-fence.js";
+import { isTypedCtorValueName, typedCtorValue, typedNewFromDyn } from "./typed-ctor-value.js";
+import { markBufferCall } from "./bytes-view-mark.js";
 
 /** Entry function name. '%' cannot appear in a TS identifier, so a user
  * function can never collide with it (mangling is injective per prefix). */
@@ -10241,6 +10243,12 @@ export class Lowerer {
     const e = ts.isPropertyAccessExpression(expr)
       ? dtsPropertyRead(this, expr, this.computedExportExpando(expr) ?? lowerExpr(this, expr))
       : lowerExpr(this, expr);
+    // Item 10: a Buffer carries its mark from where it is made
+    // (bytes-view-mark.ts), so a record, Array or union holding it keeps it.
+    if (ts.isCallExpression(expr)) {
+      const marked = markBufferCall(this, expr, e);
+      if (marked !== e) return marked;
+    }
     // Unit U2a (dyn-arm.ts): an operator over a dynamic-arm operand lowers
     // to the dynamic operation (a jsval) where TypeScript types its result
     // primitive (`"n=" + v.a` is a string, `v.a < 1` a boolean, `-v.a` a
@@ -10632,7 +10640,16 @@ export class Lowerer {
         kind: "jsOp", op: "globalGet", name: expr.expression.text, args: [], type: JSVAL, loc,
       };
       const arg = this.lowerExpr(expr.arguments[0]!);
-      // The one-world lanes have no engine to construct with: a
+      // Item 10: on the one-world lanes a typed array over a dynamic value
+      // builds Node's result from whatever the value turns out to be
+      // (typed-ctor-value.ts).
+      if (this.sharedDynamic) {
+        const bytesT = this.mapTypeOf(this.typeOf(expr));
+        const built = bytesT !== null ? typedNewFromDyn(this, bytesT, arg, loc) : null;
+        if (built !== null) return built;
+      }
+      // A lane with no engine to construct with (the one-world lanes took
+      // item 10's construction above): a
       // `new Uint8Array(u)` over a dynamic value narrowed to bytes takes the
       // checked-dynamic arm's validated bytes extraction, then the static
       // copy (what `unknown` did before).
@@ -10696,6 +10713,18 @@ export class Lowerer {
       return { kind: "jsOp", op: "construct", args: [ctor, arg], type: JSVAL, loc };
     }
     return dtsCallResult(this, expr, lowerNew(this, expr));
+  }
+
+  /** Item 10: is `name` a typed-array constructor with a value here
+   * (typed-ctor-value.ts)? */
+  isTypedCtorValueName(name: string): boolean {
+    return isTypedCtorValueName(name);
+  }
+
+  /** Item 10: the typed-array constructor `name` read as a value
+   * (typed-ctor-value.ts). */
+  typedCtorValue(name: string, loc: SrcLoc): IrExpr | null {
+    return typedCtorValue(this, name, loc);
   }
 
   lowerFieldRead(expr: ts.PropertyAccessExpression): IrExpr | null {
