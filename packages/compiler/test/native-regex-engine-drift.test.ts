@@ -4,7 +4,13 @@
  * regex engine module the WasmGC tier and its build time run
  * (backend/regex-native.ts renders it; scripts/gen-native-regex-engine.mjs
  * writes it). An edit to the wasm builders without regenerating, or a hand
- * edit to the header, fails here. */
+ * edit to the header, fails here.
+ *
+ * Pure TypeScript (no clang), so it runs in the default lanes and in the
+ * PR tier's static job (ci-pr.yml), not only with SCRIPTC_LEGACY_LANES=1:
+ * the flagless default build links this header, and a stale one makes a
+ * pattern the build-time compiler accepts abort the binary at run time
+ * (GH #391). It goes when the C runtime goes (milestone N4). */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
