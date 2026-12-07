@@ -17,7 +17,7 @@
  * line, so the collector's roots are exercised too.
  *
  * native-regex-engine-drift.test.ts holds the checked-in header equal to
- * a fresh translation; native-regex-lanes.test.ts (tests/harness) holds
+ * a fresh translation; native-regex-lanes.test.ts holds
  * the lanes' programs equal to Node. */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
