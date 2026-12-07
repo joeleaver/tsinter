@@ -54,7 +54,7 @@ _Noreturn void w_trap(int kind);
 
 /* The stack-depth limit (SEMANTICS.md S117 (b)): every translated function
  * that calls another counts its frame in the translation's w_depth
- * (wasm2c.ts translateBody); past W_DEPTH_MAX frames the program traps with
+ * (wasm2c/body.ts translateBody); past W_DEPTH_MAX frames the program traps with
  * V8's stack-overflow text, as the wasm lane's module does when V8's stack
  * runs out. The limit sits above the deepest the wasm lane reaches on
  * Node's default stack (about 17,900 of the smallest frames) and above
