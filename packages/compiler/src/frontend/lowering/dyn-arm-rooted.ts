@@ -10,6 +10,7 @@ import { PoisonError } from "./lowerer.js";
 import { dynArmResult, isDynArmSite, stripParens } from "./dyn-arm.js";
 import { armBag } from "./dyn-arm-bag.js";
 import { armForOfLiteral } from "./dyn-arm-forof.js";
+import { armableLiteralMethod, armMethodCall } from "./dyn-arm-method.js";
 
 /** A cast of a value already on the dynamic arm to a typed composite: in
  * Node a cast is no conversion, so the result stays the dynamic value. */
@@ -43,7 +44,7 @@ export function armRetCast(L: Lowerer, node: ts.Expression): boolean {
   } else if (up !== undefined && ts.isArrowFunction(up) && up.body === n) {
     fn = up;
   }
-  return fn !== undefined && (ts.isFunctionDeclaration(fn) || ts.isFunctionExpression(fn) || ts.isArrowFunction(fn)) && dynArmResult(L, fn);
+  return fn !== undefined && (ts.isFunctionDeclaration(fn) || ts.isFunctionExpression(fn) || ts.isArrowFunction(fn) || armableLiteralMethod(fn)) && dynArmResult(L, fn);
 }
 
 /** A block-scoped local whose initializer is already on the dynamic arm
@@ -128,7 +129,8 @@ function isNamespaceRef(L: Lowerer, e: ts.Expression): boolean {
 
 /** S125 A1: a direct call of a function whose RESULT is on the dynamic arm
  * (a declaration, or a binding of a function literal, with a `ret:` site):
- * the call answers the dynamic value itself. */
+ * the call answers the dynamic value itself. (A method call is
+ * dyn-arm-method.ts armMethodCall's.) */
 function armResultCall(L: Lowerer, call: ts.CallExpression, awaited = false): boolean {
   if (L.dynArmSites.size === 0) return false;
   let has = hasRetSites.get(L.dynArmSites);
@@ -184,7 +186,7 @@ export function armRooted(L: Lowerer, node: ts.Node): boolean {
   if (ts.isAsExpression(node) || ts.isTypeAssertion(node)) return isDynArmSite(L, node) || armCast(L, node);
   if (ts.isParenthesizedExpression(node) || ts.isNonNullExpression(node)) return armRooted(L, node.expression);
   if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) return armRooted(L, node.expression);
-  if (ts.isCallExpression(node)) return armRooted(L, stripParens(node.expression)) || armResultCall(L, node);
+  if (ts.isCallExpression(node)) return armRooted(L, stripParens(node.expression)) || armResultCall(L, node) || armMethodCall(L, node);
   // (L) `await f(…)` of an async function on the result arm (dyn-arm-async.ts).
   if (ts.isAwaitExpression(node)) {
     const call = stripParens(node.expression);
