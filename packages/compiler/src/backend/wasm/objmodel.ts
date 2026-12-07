@@ -25,6 +25,7 @@ import type { DynBuilder } from "./dyn.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF, ENTRY_KEY, ENTRY_VALUE, FN_CLOS, FN_NAME, FN_PROTO, FN_SIG, FN_SRC, OBJ_ENTRIES, OBJ_LEN, OBJ_PROTO, OBJ_PROTO_NULL } from "./dyn.js";
 import { Code } from "./code.js";
 import { emitArrPresent, emitDeleteElement } from "./dyn-array.js";
+import { TYPED_CTOR_SIG } from "./dyn-typed-ctor.js";
 import { FN_PROTO_GENERATOR, FN_PROTO_STUB } from "../../ir/nodes.js";
 import { emitFlatCast } from "./strings.js";
 import { F64, I32, type ValType } from "./module.js";
@@ -3543,6 +3544,20 @@ export class ObjModel {
         c.refNull(dynT);
         c.return_();
         c.end();
+        // Item 10: a typed-array constructor box builds Node's typed array
+        // (dyn-typed-ctor.ts).
+        if (this.k.deps.bytesCtor !== undefined) {
+          this.d.fnPayload(c, (x) => x.localGet(0));
+          c.structGet(this.d.fnT(), FN_SIG);
+          c.i32Const(TYPED_CTOR_SIG);
+          c.i32Eq();
+          c.ifVoid();
+          c.localGet(0);
+          c.localGet(1);
+          c.call(this.d.typedCtor.construct());
+          c.return_();
+          c.end();
+        }
         // A builtin's stand-in (SIG -2/-3: a constructor read from a
         // dynamic value, String/Number/Boolean as function values): `new`
         // would build Node's wrapper object or class instance, which this
@@ -3683,6 +3698,20 @@ export class ObjModel {
       c.call(this.d.isError());
       c.return_();
       c.end();
+      // Item 10: a typed-array constructor box answers from the value's
+      // own kind (dyn-typed-ctor.ts); its prototype is not modeled.
+      if (this.k.deps.bytesCtor !== undefined) {
+        this.d.fnPayload(c, (x) => x.localGet(1));
+        c.structGet(this.d.fnT(), FN_SIG);
+        c.i32Const(TYPED_CTOR_SIG);
+        c.i32Eq();
+        c.ifVoid();
+        c.localGet(0);
+        c.localGet(1);
+        c.call(this.d.typedCtor.isInstance());
+        c.return_();
+        c.end();
+      }
       c.end();
       // A defined Symbol.hasInstance answers first (its truthiness), on any
       // object; only then must the right side be callable.

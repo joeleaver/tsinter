@@ -10,13 +10,15 @@
  *     holds, so a write on either side is seen on the other and `===`
  *     holds across any number of crossings, as in Node (SEMANTICS.md S014's
  *     bytes amendment). A value of another kind (a plain Array, a typed
- *     array of another element type) fails the check: the catchable
- *     "expected Float32Array at $, got Uint32Array" TypeError (S009's
- *     validated exit; Node has no boundary and runs on with the value);
+ *     array of another element type) fails the check, which ends the
+ *     program at the checked boundary's uncaught SC1100 fence, "expected
+ *     Float32Array at $, got Uint32Array" (S009's validated exit, S122;
+ *     Node has no boundary and runs on with the value);
  *   - the dynamic-side INDEX WRITE (`d[i] = v` on a dynamic typed array):
  *     a canonical index in range converts and stores through
- *     typedarrays.ts's element write, one out of range is ignored, as in
- *     Node (SEMANTICS.md S043's unit I amendment);
+ *     typedarrays.ts's element write; one out of range, and a canonical
+ *     numeric key that is no index ("-1", "1.5", "NaN"), are ignored, as
+ *     in Node (SEMANTICS.md S043's unit I amendment);
  *   - LIVENESS: which modules can hold a `$dynTyped` at all.
  *
  * The emitter and dyn.ts keep only the dispatch hooks. */
@@ -134,7 +136,7 @@ export function emitTypedIs(c: Code, b: DynBuilder, elem: TypedElem): void {
 }
 
 /** The dynCheck walker body for a non-u8 `bytes` target: `fail()` (the
- * walker's catchable path-annotated TypeError, which returns) unless the
+ * walker's path-annotated failure: the uncaught SC1100 fence) unless the
  * value in local 0 is a dynamic typed array of that kind, then its
  * `$bytes`, the very struct the dynamic value holds. */
 export function emitTypedExit(c: Code, b: DynBuilder, elem: TypedElem, fail: () => void): void {
@@ -187,6 +189,12 @@ export interface TypedKeySetFrame {
   bytesLen: () => number;
   /** `(dyn) -> f64` ToNumber over a primitive (emitter jsToNumber). */
   toNumber: () => number;
+  /** `(f64) -> str` Number::toString. */
+  f64ToStr: () => number;
+  /** `(str, str) -> i32`. */
+  strEq: () => number;
+  /** Pushes a string literal. */
+  lit: (c: Code, s: string) => void;
   /** `(bytes, f64 index, f64 value) -> ()` typedarrays.ts setElem. */
   set: (elem: TypedElem) => number;
   /** The catchable named refusal `<what> a typed array held in a dynamic
@@ -195,39 +203,63 @@ export interface TypedKeySetFrame {
 }
 
 /** keySet's arm for a dynamic typed array (the receiver in `f.d` is one):
- * `d[i] = v`. A canonical index stores ToNumber(v) converted to the
- * element kind (typedarrays.ts's write: fround, ToUint32, ToInt32) when it
- * is in range and is ignored past the end, Node's typed-array [[Set]]. A
- * non-primitive value refuses by name (ToNumber would run its valueOf,
- * which this tier's conversion does not), as does a non-index key (Node
- * makes an own expando property, which `$dynTyped` has no table for). */
+ * `d[k] = v`, Node's typed-array [[Set]]. The value goes through ToNumber
+ * first, whatever the key; a non-primitive value refuses by name (its
+ * valueOf would run, which this tier's conversion does not). Then an
+ * array index stores the number converted to the element kind
+ * (typedarrays.ts's write: fround, ToUint32, ToInt32) when it is in range
+ * and is ignored past the end; any other canonical numeric key ("-1",
+ * "1.5", "-0", "NaN", "Infinity": ToString(ToNumber(k)) is k) is ignored
+ * too. A key that is not numeric at all refuses by name: Node makes an
+ * own expando property, which `$dynTyped` has no table for. */
 export function emitTypedKeySet(f: TypedKeySetFrame): void {
   const { c, b } = f;
   const dynT = b.dynT();
   const typedT = b.typedT();
+  // The value: a primitive converts (ToNumber, no user code); anything
+  // else refuses.
+  const valueCheck = (): void => {
+    c.localGet(f.v);
+    c.structGet(dynT, DYN_KIND);
+    c.localSet(f.elemLocal);
+    const primitive = [DK.NUM, DK.BOOL, DK.STR, DK.UNDEF, DK.NULL];
+    primitive.forEach((k, i) => {
+      c.localGet(f.elemLocal);
+      c.i32Const(k);
+      c.i32Eq();
+      if (i > 0) c.i32Or();
+    });
+    c.i32Eqz();
+    c.ifVoid();
+    f.fence("assigning a non-primitive value into");
+    c.end();
+  };
   c.localGet(f.key);
   c.call(f.canonIdx());
   c.localTee(f.ix);
   c.i32Const(0);
   c.i32LtS();
   c.ifVoid();
+  // CanonicalNumericIndexString(key): "-0", or ToString(ToNumber(key))
+  // is the key itself. Such a key is never a valid index here (canonIdx
+  // took every one that is), so after the value's ToNumber the write
+  // does nothing.
+  c.localGet(f.key);
+  f.lit(c, "-0");
+  c.call(f.strEq());
+  b.boxStr(c, (x) => x.localGet(f.key));
+  c.call(f.toNumber());
+  c.call(f.f64ToStr());
+  c.localGet(f.key);
+  c.call(f.strEq());
+  c.i32Or();
+  c.ifVoid();
+  valueCheck();
+  c.return_();
+  c.end();
   f.fence("assigning a non-index member of");
   c.end();
-  // The value: a primitive converts (ToNumber); anything else refuses.
-  c.localGet(f.v);
-  c.structGet(dynT, DYN_KIND);
-  c.localSet(f.elemLocal);
-  const primitive = [DK.NUM, DK.BOOL, DK.STR, DK.UNDEF, DK.NULL];
-  primitive.forEach((k, i) => {
-    c.localGet(f.elemLocal);
-    c.i32Const(k);
-    c.i32Eq();
-    if (i > 0) c.i32Or();
-  });
-  c.i32Eqz();
-  c.ifVoid();
-  f.fence("assigning a non-primitive value into");
-  c.end();
+  valueCheck();
   // Past the end: no effect (the value is a primitive, so its ToNumber
   // has none either).
   c.localGet(f.ix);

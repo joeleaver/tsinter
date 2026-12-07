@@ -193,6 +193,7 @@ import {
   type DynHandleDeps,
 } from "./dyn.js";
 import { emitTypedExit, emitTypedIs, isTypedCrossing, typedCarrierIds, typedElemName } from "./dyn-typed.js";
+import { boxDataView, isTypedCtorValue, isTypedNewFromDyn, typedCtorElem } from "./dyn-typed-ctor.js";
 import { dynArrX, dynElemHooks, emitVecRead } from "./dyn-array.js";
 import { emitDynArrLit } from "./dyn-arr-lit.js";
 import { InspectBuilder } from "./inspect.js";
@@ -3860,8 +3861,11 @@ class Assembler {
       // record field, a union arm, a boxed function's parameter or
       // result), either way (dyn-typed.ts).
       const carriers = typedCarrierIds(mod.records ?? [], mod.unions ?? []);
-      this.typedDynLive = this.irNodeReachable(mod, (rec) => isTypedCrossing(rec, carriers));
+      // (Item 10, PR 2: or a 32-bit constructor read as a value, whose
+      // `new` makes one; dyn-typed-ctor.ts.)
+      this.typedDynLive = this.irNodeReachable(mod, (rec) => isTypedCrossing(rec, carriers) || isTypedCtorValue(rec, true));
       this.bytesCtorLive =
+        this.irNodeReachable(mod, (rec) => isTypedCtorValue(rec, false) || isTypedNewFromDyn(rec)) ||
         this.irNodeReachable(
           mod,
           (rec) =>
@@ -12817,7 +12821,15 @@ class Assembler {
             },
           }
         : {}),
-      ...(this.bytesCtorLive ? { bytesCtor: { thunk: () => this.bytesCtorThunk() } } : {}),
+      ...(this.bytesCtorLive
+        ? {
+            bytesCtor: {
+              newLen: (elem: "u8" | "u32" | "i32" | "f32") => this.bytesB.newLen(elem),
+              get: (elem: "u8" | "u32" | "i32" | "f32") => this.bytesB.get(elem),
+              set: (elem: "u8" | "u32" | "i32" | "f32") => this.bytesB.setElem(elem),
+            },
+          }
+        : {}),
       ...(this.urlDynLive
         ? {
             url: {
@@ -28852,6 +28864,21 @@ class Assembler {
           this.releaseScratch(F64, msLocal);
           return;
         }
+        // Item 10, PR 2: a typed-array constructor as a value, and a typed
+        // array built from a dynamic value (dyn-typed-ctor.ts).
+        if (e.fn === "typed.ctor") {
+          const a = e.args[0]!;
+          if (a.kind !== "strLit" || typedCtorElem(a.value) === undefined) throw new Error("emitter bug: typed.ctor without its name");
+          code.call(this.dyn.bytesCtorFn(a.value, 3));
+          return;
+        }
+        if (e.fn === "typed.newFromDyn") {
+          if (e.type.kind !== "bytes") throw new Error("emitter bug: typed.newFromDyn result is not a typed array");
+          this.walkExpr(e.args[0]!);
+          code.call(this.dyn.typedCtor.newFromDyn(e.type.elem));
+          this.emitPendingCheck();
+          return;
+        }
         // ArrayBuffer values (docs/design/arraybuffer.md).
         if (e.fn === "ab.new") {
           this.walkExpr(e.args[0]!);
@@ -32547,6 +32574,10 @@ class Assembler {
               this.emitBufferDynBox(e.value);
               return;
             }
+            if (e.isDataView === true && vt.kind === "bytes" && vt.elem === "u8") {
+              this.emitDataViewDynBox(e.value);
+              return;
+            }
             const h = this.dynFromHelper(vt, e.loc);
             if (h === null) {
               code.unreachable();
@@ -35463,6 +35494,10 @@ class Assembler {
               this.emitBufferDynBox(e.value);
               return;
             }
+            if (e.isDataView === true && vt.elem === "u8") {
+              this.emitDataViewDynBox(e.value);
+              return;
+            }
             const h = this.dynFromHelper(vt, e.loc);
             if (h === null) {
               code.unreachable();
@@ -38259,30 +38294,6 @@ class Assembler {
     return this.foldRegexArg(expr);
   }
 
-  private bytesCtorThunkFn: number | null = null;
-
-  /** Unit I: the thunk a typed-array / Buffer `constructor` FUNC read from
-   * a dynamic value carries (dyn.ts bytesCtorFn): calling or constructing
-   * through it is not modeled, so it refuses by name ("<Name>" rides the
-   * box's closure slot). Null with the Error pending, the thunk contract. */
-  private bytesCtorThunk(): number {
-    if (this.bytesCtorThunkFn !== null) return this.bytesCtorThunkFn;
-    const idx = this.mb.declareFunc(this.dyn.thunkSig(), "%w.dyn.ctorThunk");
-    this.bytesCtorThunkFn = idx;
-    const c = new Code();
-    this.emitFenceFatal(c, (x) => {
-        this.pushStrLitInto(x, "calling the ");
-        x.localGet(0);
-        emitFlatCast(x, this.strType);
-        x.call(this.concatHelper());
-        this.pushStrLitInto(x, " constructor read from a dynamic value is not supported yet");
-        x.call(this.concatHelper());
-      }, null);
-    c.refNull(this.dyn.dynT());
-    this.mb.setBody(idx, [], c.bytes());
-    return idx;
-  }
-
   private dynRegexTestFn: number | null = null;
 
   /** Unit F1: `%w.dyn.regexTest(eqref re, str s) -> i32` — one match of the
@@ -40352,6 +40363,16 @@ class Assembler {
    * Buffer (the BYTES payload's Buffer flag set) — a crossing whose node
    * the checker types as a Buffer (SEMANTICS.md S037's GH #138 amendment).
    * The bytes are aliased, as every bytes crossing is (S014). */
+  /** Item 10: a value its crossing proves is a DataView enters as one
+   * (dyn-typed-ctor.ts): a failed check names it "DataView". */
+  private emitDataViewDynBox(value: WExpr): void {
+    const bref = this.acquireScratch(this.bytesB.bytesRef());
+    this.walkExpr(value);
+    this.fn.code.localSet(bref);
+    boxDataView(this.dyn, this.fn.code, (x) => x.localGet(bref));
+    this.releaseScratch(this.bytesB.bytesRef(), bref);
+  }
+
   private emitBufferDynBox(value: WExpr): void {
     const code = this.fn.code;
     const bref = this.acquireScratch(this.bytesB.bytesRef());

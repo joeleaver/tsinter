@@ -148,6 +148,7 @@ import { absentArg, admitFunctionValue, cleanFuncAdaptable, surplusParamsAbsent 
 import { lowerRecordFieldCall, lowerObjectMethodCall, withInstanceDepth } from "./lower-calls.js";
 import { fenceCrossBlockNsRef, moduleNsSourceFileOf, nsPathPrefix } from "./lower-namespaces.js";
 import { fenceNodeClassCrossing, nodeClassCrossingLabel } from "./node-class-fence.js";
+import { isTypedCtorValueName, markDataViewCrossing, typedCtorValue, typedNewFromDyn } from "./typed-ctor-value.js";
 
 /** Entry function name. '%' cannot appear in a TS identifier, so a user
  * function can never collide with it (mangling is injective per prefix). */
@@ -8493,6 +8494,9 @@ export class Lowerer {
     if ((e.kind === "dynFrom" || e.kind === "jsMarshal") && e.value.type.kind === "bytes" && e.value.type.elem === "u8" && ts.isExpression(node) && this.provablyBuffer(node, 0)) {
       e = { ...e, isBuffer: true };
     }
+    // Item 10: likewise a provable DataView, so a failed typed-array check
+    // names it (typed-ctor-value.ts).
+    e = markDataViewCrossing(this, node, e);
     // A union the plain re-tag declined (stranded NON-unit arms): when the
     // node's CHECKER type proves those arms away, they trap instead — the
     // sub-union narrowing bridge (narrowedRetagHelper).
@@ -10681,9 +10685,28 @@ export class Lowerer {
           };
         }
       }
+      // Item 10: a 32-bit typed array over a dynamic value builds Node's
+      // result on the one-world lanes (typed-ctor-value.ts).
+      if (this.sharedDynamic) {
+        const bytesT = this.mapTypeOf(this.typeOf(expr));
+        const built = bytesT !== null ? typedNewFromDyn(this, bytesT, arg, loc) : null;
+        if (built !== null) return built;
+      }
       return { kind: "jsOp", op: "construct", args: [ctor, arg], type: JSVAL, loc };
     }
     return dtsCallResult(this, expr, lowerNew(this, expr));
+  }
+
+  /** Item 10: is `name` a typed-array constructor with a value here
+   * (typed-ctor-value.ts)? */
+  isTypedCtorValueName(name: string): boolean {
+    return isTypedCtorValueName(name);
+  }
+
+  /** Item 10: the typed-array constructor `name` read as a value
+   * (typed-ctor-value.ts). */
+  typedCtorValue(name: string, loc: SrcLoc): IrExpr | null {
+    return typedCtorValue(this, name, loc);
   }
 
   lowerFieldRead(expr: ts.PropertyAccessExpression): IrExpr | null {

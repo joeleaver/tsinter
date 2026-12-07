@@ -134,6 +134,7 @@
 import type { VecInfo } from "./arrays.js";
 import { Code } from "./code.js";
 import { emitTypedKeySet, emitTypedNameReturn } from "./dyn-typed.js";
+import { dataViewPayloadT, TYPED_CTOR_SIG, TypedCtor, type TypedCtorDeps } from "./dyn-typed-ctor.js";
 import { noteDynType } from "./ic-stats.js";
 import { ERRV_PROBE, FN_PROTO_GENERATOR, FN_PROTO_SRC_TS, FN_PROTO_STUB } from "../../ir/nodes.js";
 import { ObjModel } from "./objmodel.js";
@@ -617,9 +618,8 @@ export interface DynDeps {
   /** Unit I: present ONLY in a module where a non-u8 typed array (a
    * Uint32Array, Int32Array or Float32Array) crosses into a dynamic value:
    * `get(elem)` is typedarrays.ts's `(bytes, f64 index) -> f64` element
-   * read, `ctorThunk` the thunk a typed-array `constructor` FUNC carries
-   * (it refuses by name), and `refuse` the named uncaught refusal of a
-   * reader that cannot be catchable. */
+   * read and `refuse` the named uncaught refusal of a reader that cannot
+   * be catchable. */
   typed?: {
     get: (elem: "u32" | "i32" | "f32") => number;
     /** typedarrays.ts's `(bytes, f64 index, f64 value) -> ()` element write
@@ -628,8 +628,11 @@ export interface DynDeps {
     refuse: (c: Code, what: string) => void;
   };
   /** Unit I: present ONLY in a module that reads `constructor` off a value
-   * that may be a typed array or a Buffer held in a dynamic value. */
-  bytesCtor?: { thunk: () => number };
+   * that may be a typed array or a Buffer held in a dynamic value, or
+   * (item 10) reads a typed-array constructor as a value or builds a typed
+   * array from a dynamic value: the typedarrays.ts element operations the
+   * constructor box's `new` builds with (dyn-typed-ctor.ts). */
+  bytesCtor?: TypedCtorDeps;
   /** INC-27 U5: Object.assign's member PUT onto a DOMException — present
    * ONLY in a module that can mint a DOMException (the emitter's static
    * prescan), so assign's body is unchanged everywhere else. `isDomex`
@@ -677,6 +680,15 @@ export class DynBuilder {
   get om(): ObjModel {
     this.omInst ??= new ObjModel(this);
     return this.omInst;
+  }
+
+  private typedCtorInst: TypedCtor | null = null;
+
+  /** Item 10: the typed-array constructor box's `new`, call and
+   * instanceof (dyn-typed-ctor.ts), where the box can exist. */
+  get typedCtor(): TypedCtor {
+    this.typedCtorInst ??= new TypedCtor(this, this.deps.bytesCtor!);
+    return this.typedCtorInst;
   }
 
   private tplInst: TplFrozen | null = null;
@@ -2110,10 +2122,11 @@ export class DynBuilder {
   private readonly bytesCtorFns = new Map<string, number>();
 
   /** %w.dyn.ctor:<Name>() -> dyn — the interned FUNC box a typed array's
-   * (or a Buffer's) `constructor` reads as: Node's name and length, the
-   * native-code ToString (S019), and a thunk that refuses by name — calling
-   * or constructing through it is not modeled. One box per name, so two
-   * reads compare `===`. */
+   * (or a Buffer's) `constructor` reads as, and (item 10) what the bare
+   * `Float32Array` read as a value is: Node's name and length, the
+   * native-code ToString (S019), signature TYPED_CTOR_SIG, so `new`
+   * builds a typed array and a call throws Node's TypeError
+   * (dyn-typed-ctor.ts). One box per name, so two reads compare `===`. */
   bytesCtorFn(name: string, arity: number): number {
     const hit = this.bytesCtorFns.get(name);
     if (hit !== undefined) return hit;
@@ -2123,7 +2136,7 @@ export class DynBuilder {
     });
     const idx = this.mb.declareFunc(this.mb.funcType([], [this.dynRef()]), `%w.dyn.ctor:${name}`);
     this.bytesCtorFns.set(name, idx);
-    const thunk = this.deps.bytesCtor!.thunk();
+    const thunk = this.typedCtor.thunk();
     this.mb.declareFuncRef(thunk);
     const c = new Code();
     c.globalGet(g);
@@ -2133,7 +2146,7 @@ export class DynBuilder {
       c,
       (x) => this.deps.lit(x, name),
       (x) => x.refFunc(thunk),
-      -1,
+      TYPED_CTOR_SIG,
       (x) => this.deps.lit(x, name),
       arity,
     );
@@ -8666,15 +8679,15 @@ export class DynBuilder {
           c.return_();
           c.end();
           if (this.deps.bytesCtor !== undefined) {
-            // Unit I: a typed-array / Buffer `constructor` box (FN_SIG -1,
-            // dyn.bytesCtorFn) answers name and length above and its
+            // Unit I: a typed-array / Buffer `constructor` box (FN_SIG
+            // TYPED_CTOR_SIG, dyn.bytesCtorFn) answers name and length above and its
             // BYTES_PER_ELEMENT here (1 for Uint8Array and Buffer, 4 for
             // the 32-bit kinds); every other static member (from, of,
             // prototype, isBuffer, …) refuses by name — the box carries
             // none of them, so undefined would be silently wrong.
             this.fnPayload(c, (x) => x.localGet(0));
             c.structGet(this.fnT(), FN_SIG);
-            c.i32Const(-1);
+            c.i32Const(TYPED_CTOR_SIG);
             c.i32Eq();
             c.ifVoid();
             c.localGet(1);
@@ -8929,6 +8942,9 @@ export class DynBuilder {
         canonIdx: () => this.canonIdx(),
         bytesLen: () => this.deps.bytesLen(),
         toNumber: () => this.deps.jsToNumber(),
+        f64ToStr: () => this.deps.f64ToStr(),
+        strEq: () => this.deps.strEq(),
+        lit: (x, s) => this.deps.lit(x, s),
         set: (elem) => this.deps.typed!.set(elem),
         fence: (what) => {
           this.typedFence(c, what, () => {});
@@ -12135,6 +12151,14 @@ export class DynBuilder {
       // #26) is what justifies making the flag decide "Buffer" vs
       // "Uint8Array" here too, not a fixed literal.
       this.arm(c, K, [DK.BYTES], () => {
+        // Item 10: a DataView that entered as one (dyn-typed-ctor.ts).
+        c.localGet(0);
+        c.structGet(dynT, DYN_REF);
+        c.refTest(dataViewPayloadT(this));
+        c.ifVoid();
+        this.deps.lit(c, "DataView");
+        c.return_();
+        c.end();
         this.bytesPayload(c, (x) => x.localGet(0));
         c.structGet(this.bytesPayloadT(), BYTES_PAYLOAD_IS_BUFFER);
         c.ifResult(this.deps.strRef());

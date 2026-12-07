@@ -479,12 +479,16 @@ function tokenSafeSetBinding(L: Lowerer, recv: ts.Expression): boolean {
  * String` and every read of `String` is the same function), callable with
  * JS argument-count semantics (ctorPlaceholderHelper's conversion thunk).
  * The IR spells it as exactly that read: the `constructor` of a boxed
- * primitive of the kind. Null for every other name, site or lane. */
+ * primitive of the kind. Item 10: Uint8Array, Uint32Array, Int32Array
+ * and Float32Array likewise read as their interned constructor box
+ * (typed-ctor-value.ts). Null for every other name, site or lane. */
 function builtinConvFnValue(L: Lowerer, expr: ts.Expression, name: string): IrExpr | null {
   if (L.sharedDynamic !== true) return null;
-  if (name !== "String" && name !== "Number" && name !== "Boolean") return null;
+  const typed = L.isTypedCtorValueName(name);
+  if (name !== "String" && name !== "Number" && name !== "Boolean" && !typed) return null;
   if (builtinTokenUseOk(L, expr) && !convTokenMeetsDyn(L, expr)) return null;
   const loc = locOf(expr);
+  if (typed) return L.typedCtorValue(name, loc);
   const prim: IrExpr =
     name === "String"
       ? { kind: "strLit", value: "", type: STRING, loc }
@@ -517,7 +521,7 @@ function convTokenMeetsDyn(L: Lowerer, expr: ts.Expression): boolean {
   const decl = sym ? L.checker.valueDeclarationOf(sym) : undefined;
   if (decl === undefined || !ts.isVariableDeclaration(decl) || decl.initializer === undefined) return false;
   const name = stdlibGlobalNameOf(L, decl.initializer);
-  if (name !== "String" && name !== "Number" && name !== "Boolean") return false;
+  if (name === null || (name !== "String" && name !== "Number" && name !== "Boolean" && !L.isTypedCtorValueName(name))) return false;
   return !builtinTokenUseOk(L, decl.initializer);
 }
 

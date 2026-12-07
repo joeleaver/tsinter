@@ -4640,6 +4640,17 @@ export type IrLibFn =
   | "ab.view"
   | "ab.bufferFrom"
   | "ab.asView"
+  /** Census item 10, PR 2 (WasmGC lanes; backend/wasm/dyn-typed-ctor.ts):
+   * `typed.ctor` [strLit name] -> dyn — Uint8Array, Uint32Array,
+   * Int32Array or Float32Array read as a VALUE: the one interned
+   * constructor box a typed array's `constructor` reads as, so the two
+   * compare `===`. Never throws. `typed.newFromDyn` [dyn] -> bytes<elem
+   * of the result type> — `new Float32Array(x)` over a dynamic `x`:
+   * Node's typed-array construction from a length (ToIndex, THROWS the
+   * "Invalid typed array length" RangeError), a primitive, an Array or a
+   * typed array; any other source stops by name (SEMANTICS.md S043). */
+  | "typed.ctor"
+  | "typed.newFromDyn"
   /** `Date.UTC(...)` — seven f64 arguments (the frontend completes the
    * spec's defaults for omitted trailing parts: month 0, date 1, time
    * parts 0), the spec's MakeDay/MakeTime/TimeClip exactly: 0–99 years
@@ -5561,7 +5572,7 @@ export type IrExpr =
    * async functions) — or'd with GH #156's kind bits FN_PROTO_ASYNC /
    * FN_PROTO_GENERATOR (inspect's `[AsyncFunction: f]` header). `isBuffer` (GH #138): a bytes<u8> value the checker
    * types as a Buffer — the BYTES payload's Buffer flag (SEMANTICS.md S037). */
-  | { kind: "dynFrom"; value: IrExpr; fnName?: string; srcText?: string; fnProto?: number; /** A function value: Node's `length` (parameters before the first default or rest), stamped from its definition; absent, the declared count. */ fnLength?: number; isBuffer?: true; type: IrType; loc: SrcLoc }
+  | { kind: "dynFrom"; value: IrExpr; fnName?: string; srcText?: string; fnProto?: number; /** A function value: Node's `length` (parameters before the first default or rest), stamped from its definition; absent, the declared count. */ fnLength?: number; isBuffer?: true; /** Item 10: a bytes<u8> value its crossing proves is a DataView (a failed check names it). */ isDataView?: true; type: IrType; loc: SrcLoc }
   /** Island value → dyn conversion (`type` is always dyn; the operand
    * is always jsval): the jsval→dyn crossing — an 'any'-typed engine
    * value flowing into an 'unknown'/'object'/JS-residue slot wraps BY
@@ -5985,7 +5996,7 @@ export type IrExpr =
    * type-directed JSON serializer and the engine's JSON parser; the
    * aliasing divergence is documented in SEMANTICS.md). Result is an
    * owned (+1) jsval; the operand is borrowed. Never throws. */
-  | { kind: "jsMarshal"; value: IrExpr; /** A function value only (U1a): the spelling of the binding it is marshaled from — the box's `name` (S020), as dynFrom carries it. */ fnName?: string; /** As dynFrom's. */ srcText?: string; fnProto?: number; fnLength?: number; /** GH #138: a bytes<u8> value the checker types as a Buffer (dynFrom's `isBuffer`). */ isBuffer?: true; type: IrType; loc: SrcLoc }
+  | { kind: "jsMarshal"; value: IrExpr; /** A function value only (U1a): the spelling of the binding it is marshaled from — the box's `name` (S020), as dynFrom carries it. */ fnName?: string; /** As dynFrom's. */ srcText?: string; fnProto?: number; fnLength?: number; /** GH #138: a bytes<u8> value the checker types as a Buffer (dynFrom's `isBuffer`). */ isBuffer?: true; /** Item 10: dynFrom's `isDataView`. */ isDataView?: true; type: IrType; loc: SrcLoc }
   /** An operation on island values (--dynamic builds only), executed by
    * the embedded engine with JS-exact semantics (coercions come from
    * pinned prelude closures, not C reimplementations). `args` are
@@ -8391,6 +8402,8 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   // new ArrayBuffer(n): Node's RangeError for an invalid length.
   "ab.new",
   "ab.view",
+  // new Float32Array(dyn): the RangeError of an invalid length.
+  "typed.newFromDyn",
   "ab.bufferFrom",
   "fs.mkdirModeSync",
   "fs.mkdirRecursiveModeSync",
