@@ -21,6 +21,11 @@
  *     translator, comparing the C text, or the refusal (error name, message and the missing host import) when the
  *     translator refuses. The clang link is not run: it compiles C the comparison has already proved identical. A
  *     program the wasm lane refuses never reaches the translator on either lane; its refusal is already compared.
+ *     If the native target refuses on this host so that no module is translated, the run exits 2 (it compared nothing).
+ *     Not covered: wasm2c's other entry point, `wasmToC` (the regex-engine subset, backend/regex-native.ts). A unit
+ *     that moves wasm2c code also runs packages/compiler/test/native-regex-engine-drift.test.ts (a legacy-lane file:
+ *     SCRIPTC_LEGACY_LANES=1, tests/harness/legacy-lanes.ts), which checks that
+ *     path against the checked-in scr_regex_engine.h.
  * Each side's workers get their own fresh provenance source cache (SCRIPTC_PROVENANCE_CACHE, under the scratch dir),
  * so neither side reads trees the other (or an earlier run) fetched.
  * Both compilers compile the same files (the working tree's corpus) from the same cwd, so no path differs between the
@@ -430,6 +435,15 @@ async function main() {
     const { differences, outcomes, natives } = compare(programs, readRecords(base.resultFiles), readRecords(head.resultFiles));
     process.stdout.write(`split-equiv: base ${baseSha} vs head ${headLabel}\n`);
     report(differences, outcomes, natives, programs, show, native);
+    // A native lane that translated nothing proved nothing: if the runner's target refuses on this host (non-Linux,
+    // or SCRIPTC_TARGET/SCRIPTC_CC naming another target), every claimed program records the same refused-target on
+    // both sides and would read as identical. That is a run that could not compare, not a pass.
+    if (native && (outcomes.get("claimed") ?? 0) > 0 && (natives.get("translated") ?? 0) === 0) {
+      process.stderr.write(
+        `split-equiv: the wasm-native lane translated no module (head: ${[...natives].map(([k, n]) => `${k} ${n}`).join(", ") || "none"}); fix the host's native target or pass --no-native for a unit that cannot touch the translator\n`,
+      );
+      return 2;
+    }
     if (values.keep) process.stdout.write(`scratch kept: ${scratch}\n`);
     return differences.length === 0 ? 0 : 1;
   } finally {
