@@ -161,6 +161,7 @@ const COMMENT_FIXES = [
   ["packages/compiler/src/frontend/lowering/lower-server.ts", "routed from lower-stmts' property-assignment", "routed from stmts/expr-statement.ts's property-assignment"],
   ["tests/harness/wasm-differential.test.ts", "(lower-stmts.ts's own lowerForOfMatchAll)", "(stmts/for-of-iterators.ts's own lowerForOfMatchAll)"],
   ["SEMANTICS.md", "see lower-stmts.ts's per-statement PoisonError", "see stmts/dispatch.ts's per-statement PoisonError"],
+  ["packages/compiler/test/wasm-emitter.test.ts", "a change to lower-stmts.ts's synthesis", "a change to stmts/jsval-patterns.ts's synthesis"],
 ];
 
 /* Modules that stay over eslint.config.mjs's SIZE_CEILING after the move,

@@ -8874,7 +8874,7 @@ test("increment 21 stage B gate 3: the Function-eval recognizer's EMITTER — en
   expect(stdout.toString("utf8")).toBe("5\n2\n10 42\ndone\n");
 });
 
-test("increment 21 stage B gate 3: the frontend fixture pin — enginePatternSpec's synthesized body for a representative nested/computed/rest pattern is EXACTLY the text the recognizer's grammar expects (fails on template drift: a change to lower-stmts.ts's synthesis that this recognizer has not been updated for breaks HERE, in the IR, before it could silently desync from the backend)", async () => {
+test("increment 21 stage B gate 3: the frontend fixture pin — enginePatternSpec's synthesized body for a representative nested/computed/rest pattern is EXACTLY the text the recognizer's grammar expects (fails on template drift: a change to stmts/jsval-patterns.ts's synthesis that this recognizer has not been updated for breaks HERE, in the IR, before it could silently desync from the backend)", async () => {
   const scratchDir = await mkdtemp(join(tmpdir(), "tsinter-wasm-ir-"));
   try {
     const entry = join(scratchDir, "fneval-fixture.ts");
