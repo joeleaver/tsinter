@@ -43,7 +43,6 @@ export const LEGACY_ONLY: Readonly<Record<string, string>> = {
   "packages/compiler/test/llvm-runtime-abi.test.ts": "LLVM declares against the C runtime's scr_runtime.h",
   "packages/compiler/test/url-base-native.test.ts": "S096's URL-base gap on the c and llvm lanes",
   "packages/compiler/test/native-regex-engine.test.ts": "the C runtime's scr_regex_engine.h against the wasm engine",
-  "packages/compiler/test/native-regex-engine-drift.test.ts": "the C runtime's scr_regex_engine.h is a fresh rendering",
   // ── packages/runtime/test: the C runtime's own unit tests ──────────────
   "packages/runtime/test/array.test.ts": "C runtime unit test (scr_array.c)",
   "packages/runtime/test/bytes.test.ts": "C runtime unit test (scr_bytes.c, scr_zlib.c)",

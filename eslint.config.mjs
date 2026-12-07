@@ -77,10 +77,7 @@ const SIZE_PENDING = [
   // The six split first:
   "backend/wasm/emitter.ts",
   "frontend/lowering/lowerer.ts",
-  // one 741-line function; split in unit X4 (array/object arms), not a pure move
-  "frontend/lowering/stmts/binding-pattern.ts",
   "frontend/lowering/lower-classes.ts",
-  "backend/wasm2c.ts",
   // The later waves:
   "backend/cc.ts",
   "backend/wasm/abi.ts",
