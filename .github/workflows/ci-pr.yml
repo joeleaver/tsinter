@@ -39,6 +39,11 @@ jobs:
       - run: pnpm typecheck
       # The landing and release tiers' case-sharded file lists stay complete.
       - run: pnpm exec vitest run tests/harness/ci-shard-list.test.ts
+      # The C runtime's generated regex engine (scr_regex_engine.h, linked by
+      # the flagless default build) is a fresh rendering of the wasm one. A
+      # regex-module change without a regeneration otherwise surfaces only
+      # in the landing tier (GH #391).
+      - run: pnpm exec vitest run packages/compiler/test/native-regex-engine-drift.test.ts
 
   # The census: every corpus program on the wasm lane, refusals histogrammed
   # into the work queue (SCRIPTC_WASM_REFUSALS=1 prints the per-reason lists).

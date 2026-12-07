@@ -10147,7 +10147,7 @@ ends it as it ends Node, killed by that signal.
 
 (b) **Stack depth.** The depth limit is a count of wasm frames, the same
 on every machine and C compiler (native-runner N2a): every translated
-function that calls another counts its frame (`w_depth`, wasm2c.ts
+function that calls another counts its frame (`w_depth`, wasm2c/body.ts
 translateBody; a leaf adds at most one frame and is not counted), and past
 `W_DEPTH_MAX` = 20,000 frames the program ends with `RangeError: Maximum
 call stack size exceeded` on stderr and exit status 1, uncatchable — the
