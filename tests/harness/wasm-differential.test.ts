@@ -2952,7 +2952,7 @@ const TIER_FLOOR: string[] = [
   // (validate.ts's own REGEX_INTRINSIC_SIGS comment — "the regexIntrinsic
   // case checks the union's arms"), the honest-slice rule applied to
   // match's own array arm (S064), and the for-of-over-matchAll companion-
-  // index desugar (lower-stmts.ts's own lowerForOfMatchAll). Ruled:
+  // index desugar (stmts/for-of-iterators.ts's own lowerForOfMatchAll). Ruled:
   // match serves the NON-GLOBAL exec-shaped form only (design §3, R1,
   // retracting the v2 draft's F9) — a literal g/y receiver is fenced at
   // compile time (SC1120/SC1121) before it ever reaches here; the
@@ -7134,11 +7134,11 @@ const SKIP_RULE_SITES: { file: string; anchor: string }[] = [
     anchor: "of their union at runtime (Node's missing key — an unset optional",
   },
   {
-    file: "packages/compiler/src/frontend/lowering/lower-stmts.ts",
+    file: "packages/compiler/src/frontend/lowering/stmts/for-in.ts",
     anchor: "declaration order, fields holding the undefined arm of their union",
   },
   {
-    file: "packages/compiler/src/frontend/lowering/lower-stmts.ts",
+    file: "packages/compiler/src/frontend/lowering/stmts/for-in.ts",
     anchor: "Shapes whose every key is always present cannot lose one",
   },
 ];

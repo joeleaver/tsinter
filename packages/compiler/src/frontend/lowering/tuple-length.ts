@@ -66,7 +66,7 @@ export function plainDataChain(L: Lowerer, e: ts.Expression): boolean {
 
 /** Whether `ident` reads a local that may still be in its temporal dead
  * zone: a const captured by a function lowered before its declaration
- * (predeclareForwardCapture, lower-stmts.ts) is a TDZ box whose every read
+ * (predeclareForwardCapture, stmts/hoisting.ts) is a TDZ box whose every read
  * checks it, and that check runs only where the read is evaluated. A
  * module binding's TDZ check is placed after lowering, by module-tdz-guards.ts,
  * which evaluates a folded receiver that gained one. */
