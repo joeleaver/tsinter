@@ -146,6 +146,8 @@ const COMMENT_FIXES = [
   ["packages/compiler/src/frontend/lowering/lower-modules.ts", " * object lower-classes builds. */", " * object classes/new.ts builds. */"],
   ["packages/compiler/src/frontend/lowering/lower-containers.ts", "the pair-literal form lower-classes handles inline", "the pair-literal form classes/new.ts handles inline"],
   ["packages/compiler/src/frontend/types.ts", "opaque stand-in (lower-classes), not", "opaque stand-in (classes/new.ts), not"],
+  ["packages/compiler/src/backend/wasm/fs-ladders.ts", "(lower-classes.ts:5026 refuses", "(classes/new.ts refuses"],
+  ["packages/compiler/src/backend/wasm/stream.ts", "(lower-classes.ts's own underscore-method fence", "(classes/shape-inner.ts's own underscore-method fence"],
 ];
 
 /* Modules that stay over eslint.config.mjs's SIZE_CEILING after the move,
