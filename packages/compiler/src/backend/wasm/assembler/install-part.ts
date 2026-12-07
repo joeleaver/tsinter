@@ -64,7 +64,8 @@ export function installPart(cls: { readonly name: string; readonly prototype: ob
 }
 
 /** Every name installPart has put on `cls.prototype`, in install order
- * (empty for a class it never touched). */
+ * (empty for a class it never touched): a frozen copy, so a caller can
+ * neither change the record nor see it change later. */
 export function installedPartMethods(cls: object): readonly (string | symbol)[] {
-  return installed.get(cls) ?? [];
+  return Object.freeze([...(installed.get(cls) ?? [])]);
 }

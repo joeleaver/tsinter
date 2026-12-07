@@ -2,8 +2,10 @@
  * parts share (tools/split/e1-emitter-plumbing.mjs, which built the
  * machinery, and the units after it): reading emitter.ts with a one-file
  * type checker, verbatim member spans, reference resolution, the refusals
- * for a method that cannot leave a class body, writing a part file, and the
- * import lines and edits of the rewritten emitter.ts.
+ * for a method that cannot leave a class body, writing a part file, the
+ * import lines and edits of the rewritten emitter.ts, the cycle check over
+ * new modules, and repointing the importers of a moved declaration. (The
+ * whole run of a methods-only unit is lib/method-move-unit.mjs.)
  *
  * Every helper throws (with the caller's tag) rather than guess. */
 import ts from "typescript";
@@ -402,4 +404,69 @@ function installedPart(s) {
 export function isTopLevelBinding(decl, top) {
   if (decl === top) return true;
   return ts.isVariableDeclaration(decl) && decl.parent.parent === top;
+}
+
+/* Refuses a module graph (module → the modules it imports at run time)
+ * with a cycle. */
+export function assertAcyclic(graph, tag) {
+  const state = new Map();
+  const visit = (m, path) => {
+    if (state.get(m) === "done") return;
+    if (state.get(m) === "active") throw new Error(`${tag}: the new modules would import each other in a cycle: ${[...path, m].join(" → ")}`);
+    state.set(m, "active");
+    for (const n of graph.get(m) ?? []) visit(n, [...path, m]);
+    state.set(m, "done");
+  };
+  for (const m of graph.keys()) visit(m, []);
+}
+
+/* Importers of emitter.js that name a moved declaration get it from its module. */
+export function repointImporters(moduleOf, tag) {
+  const target = SRC.replace(/\.ts$/, ".js");
+  for (const file of [...walk("packages"), ...walk("tests")]) {
+    if (file === SRC) continue;
+    const text = readFileSync(file, "utf8");
+    if (!text.includes("emitter.js")) continue;
+    const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    const edits = [];
+    const check = (specNode) => specNode && ts.isStringLiteral(specNode) && join(dirname(file), specNode.text) === target;
+    ts.forEachChild(sf, function visit(n) {
+      if (ts.isImportDeclaration(n) && check(n.moduleSpecifier)) {
+        const nb = n.importClause?.namedBindings;
+        if (!nb || !ts.isNamedImports(nb)) return;
+        const moved = nb.elements.filter((el) => moduleOf.get((el.propertyName ?? el.name).text));
+        if (moved.length === 0) return;
+        const stay = nb.elements.filter((el) => !moved.includes(el));
+        const groups = new Map();
+        for (const el of moved) {
+          const m = moduleOf.get((el.propertyName ?? el.name).text);
+          if (!groups.has(m)) groups.set(m, []);
+          groups.get(m).push(el.getText(sf));
+        }
+        const lines = [];
+        if (stay.length) lines.push(`import { ${stay.map((el) => el.getText(sf)).join(", ")} } from "${n.moduleSpecifier.text}";`);
+        for (const [m, els] of groups) {
+          lines.push(`import { ${els.join(", ")} } from "${spec(dirname(file), join(OUT, `${m}.ts`))}";`);
+        }
+        edits.push([n.getStart(sf), n.end, lines.join("\n")]);
+        return;
+      }
+      if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword && check(n.arguments[0])) {
+        // `await import(".../emitter.js")`: a destructured moved name is refused (none exists today).
+        const p = n.parent?.parent;
+        if (p && ts.isVariableDeclaration(p) && ts.isObjectBindingPattern(p.name)) {
+          for (const el of p.name.elements) {
+            const nm = (el.propertyName ?? el.name).getText(sf);
+            if (moduleOf.get(nm)) throw new Error(`${tag}: ${file} imports ${nm} dynamically from emitter.js; not handled`);
+          }
+        }
+      }
+      ts.forEachChild(n, visit);
+    });
+    if (edits.length === 0) continue;
+    let out = text;
+    for (const [a, b, rep] of edits.sort((x, y) => y[0] - x[0])) out = out.slice(0, a) + rep + out.slice(b);
+    writeFileSync(file, out);
+    console.log(`${tag}: repointed imports in ${file}`);
+  }
 }

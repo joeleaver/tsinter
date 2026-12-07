@@ -25,6 +25,17 @@ import { toInt32FmodPart } from "../src/backend/wasm/assembler/scalar/to-int32-f
 import { mathPart } from "../src/backend/wasm/assembler/scalar/math.js";
 import { powPart } from "../src/backend/wasm/assembler/scalar/pow.js";
 import { scalarStringsPart } from "../src/backend/wasm/assembler/scalar/strings.js";
+import { promiseAwaitedPart } from "../src/backend/wasm/assembler/promise/awaited.js";
+import { fsPromisesPart } from "../src/backend/wasm/assembler/promise/fs-promises.js";
+import { promiseConstructorPart } from "../src/backend/wasm/assembler/promise/constructor.js";
+import { promiseTypedAdoptPart } from "../src/backend/wasm/assembler/promise/typed-adopt.js";
+import { promiseAllPart } from "../src/backend/wasm/assembler/promise/all.js";
+import { promiseRacePart } from "../src/backend/wasm/assembler/promise/race.js";
+import { promiseThenBridgePart } from "../src/backend/wasm/assembler/promise/then-bridge.js";
+import { promiseDynViewPart } from "../src/backend/wasm/assembler/promise/dyn-view.js";
+import { promiseDynAdoptPart } from "../src/backend/wasm/assembler/promise/dyn-adopt.js";
+import { promiseDynThenPart } from "../src/backend/wasm/assembler/promise/dyn-then.js";
+import { promiseIslandBridgePart } from "../src/backend/wasm/assembler/promise/island-bridge.js";
 
 class Probe {
   base(): number {
@@ -93,6 +104,17 @@ describe("installPart", () => {
     expect(installedPartMethods(C)).toEqual(["a", "b", "c"]);
     expect(installedPartMethods(D)).toEqual(["d"]);
   });
+
+  test("hands out a frozen copy of the record, which a caller cannot change", () => {
+    class C {}
+    installPart(C, { a: () => 1 });
+    const seen = installedPartMethods(C);
+    expect(Object.isFrozen(seen)).toBe(true);
+    expect(() => (seen as (string | symbol)[]).push("forged")).toThrow(TypeError);
+    installPart(C, { b: () => 2 });
+    expect(seen).toEqual(["a"]);
+    expect(installedPartMethods(C)).toEqual(["a", "b"]);
+  });
 });
 
 describe("the Assembler's parts", () => {
@@ -114,6 +136,17 @@ describe("the Assembler's parts", () => {
     ["mathPart", mathPart],
     ["powPart", powPart],
     ["scalarStringsPart", scalarStringsPart],
+    ["promiseAwaitedPart", promiseAwaitedPart],
+    ["fsPromisesPart", fsPromisesPart],
+    ["promiseConstructorPart", promiseConstructorPart],
+    ["promiseTypedAdoptPart", promiseTypedAdoptPart],
+    ["promiseAllPart", promiseAllPart],
+    ["promiseRacePart", promiseRacePart],
+    ["promiseThenBridgePart", promiseThenBridgePart],
+    ["promiseDynViewPart", promiseDynViewPart],
+    ["promiseDynAdoptPart", promiseDynAdoptPart],
+    ["promiseDynThenPart", promiseDynThenPart],
+    ["promiseIslandBridgePart", promiseIslandBridgePart],
   ];
 
   test("the parts listed here are exactly the parts emitter.ts installs", () => {

@@ -1,0 +1,255 @@
+/* Assembler part: `new Promise(executor)` and `Promise.withResolvers()`.
+ * The settler closures over a minted promise, and the executor's call,
+ * whose throw rejects the promise.
+ *
+ * Installed on Assembler.prototype by installPart (emitter.ts). */
+import type { IrExpr, IrType, SrcLoc } from "../../../../ir/nodes.js";
+import { CI_PRE, CLASS_VT } from "../../classes.js";
+import { Code } from "../../code.js";
+import type { ValType } from "../../module.js";
+import { valKey } from "../code-helpers.js";
+import { EXC_F64, EXC_BOOL, EXC_STR, EXC_REF, EXC_OBJ, ANY_HEAP } from "../consts/layout.js";
+import type { Assembler } from "../../emitter.js";
+import type { PartMethods } from "../install-part.js";
+
+export const promiseConstructorPart = {
+  /** A settler's environment: a subtype of the `(v) => void` closure
+   * struct for payload representation `val` holding the promise it
+   * settles — one per (state, representation), interned by name. */
+  settlerEnvFor(val: ValType | null, state: 1 | 2): { key: string; env: number; pair: { clos: number; fn: number } } {
+    const pair = this.closPairFor(val === null ? [] : [val], []);
+    const key = `${state}:${valKey({ kind: "ref", nullable: true, typeIndex: pair.fn })}`;
+    const env = this.mb.subStructType(
+      `settlerEnv:${key}`,
+      [
+        { storage: { kind: "ref", nullable: false, typeIndex: pair.fn }, mutable: false },
+        { storage: this.proms.promRef(), mutable: false },
+      ],
+      pair.clos,
+    );
+    return { key, env, pair };
+  },
+
+  /** The settler for one payload shape: `(v: T) => void` fulfilling (or
+   * `(e) => void` rejecting) the promise in its environment. */
+  settlerFor(param: IrType | null, state: 1 | 2, loc: SrcLoc | undefined): number | null {
+    const val = param === null ? null : this.mapType(param, loc);
+    if (param !== null && val === null) return null;
+    // `new Promise((r) => r(x))` with a dyn `x`: settle's prologue adopts.
+    if (state === 1 && param !== null && (param.kind === "jsval" || param.kind === "dyn")) this.needSettleAdopt();
+    const { key, env, pair } = this.settlerEnvFor(val, state);
+    const cached = this.settlerFns.get(key);
+    if (cached !== undefined) return cached;
+    const idx = this.mb.declareFunc(pair.fn, `%w.async.${state === 1 ? "resolve" : "reject"}.${this.settlerFns.size}`);
+    this.settlerFns.set(key, idx);
+    const c = new Code();
+    c.localGet(0);
+    c.refCast(env);
+    c.structGet(env, 1);
+    // The payload triple, from the settler's PARAM type — the same static
+    // dispatch emitPayload does, over an argument instead of an expression.
+    if (param === null || param.kind === "void") {
+      c.i32Const(0);
+      c.f64Const(0);
+      c.refNull(ANY_HEAP);
+      c.i32Const(-1);
+    } else if (param.kind === "f64") {
+      c.i32Const(EXC_F64);
+      c.localGet(1);
+      c.refNull(ANY_HEAP);
+      c.i32Const(-1);
+    } else if (param.kind === "bool") {
+      c.i32Const(EXC_BOOL);
+      c.localGet(1);
+      c.f64ConvertI32U();
+      c.refNull(ANY_HEAP);
+      c.i32Const(-1);
+    } else if (param.kind === "string") {
+      c.i32Const(EXC_STR);
+      c.f64Const(0);
+      c.localGet(1);
+      c.i32Const(-1);
+    } else if (param.kind === "object") {
+      const settlerInfo = this.classes.info(param.className, undefined, true);
+      c.i32Const(EXC_OBJ);
+      c.f64Const(0);
+      c.localGet(1);
+      // The settler's param type is its STATIC class; a hierarchy member
+      // carries the dynamic one in its vt.
+      if (settlerInfo === null) c.i32Const(-1);
+      else if (!settlerInfo.meta.hierarchy) c.i32Const(settlerInfo.meta.pre);
+      else {
+        c.localGet(1);
+        c.structGet(settlerInfo.struct, CLASS_VT);
+        c.structGet(this.classes.ci(), CI_PRE);
+      }
+    } else {
+      c.i32Const(EXC_REF);
+      c.f64Const(0);
+      c.localGet(1);
+      c.i32Const(-1);
+    }
+    c.i32Const(state);
+    c.call(this.proms.settle());
+    this.mb.setBody(idx, [], c.bytes());
+    return idx;
+  },
+
+  /** The settler CLOSURE value: ref.func + the promise, in its env. */
+  pushSettler(fnIndex: number, param: IrType | null, state: 1 | 2, promLocal: number): void {
+    const code = this.fn.code;
+    const val = param === null ? null : this.mapTypeSoft(param);
+    const { env } = this.settlerEnvFor(val, state);
+    this.mb.declareFuncRef(fnIndex);
+    code.refFunc(fnIndex);
+    code.localGet(promLocal);
+    code.structNew(env);
+  },
+
+  emitNewPromise(e: Extract<IrExpr, { kind: "newPromise" }>): void {
+    const code = this.fn.code;
+    const ex = e.executor.type;
+    if (ex.kind !== "func") throw new Error("newPromise executor is not a function");
+    if (ex.params.length > 2) {
+      this.refuse("expr:newPromise:arity", e.loc);
+      code.unreachable();
+      return;
+    }
+    // resolve(p) where p is a promise is ADOPTION — the payload would have
+    // to be subscribed to (promises.ts's header), not stored.
+    if (ex.params.some((p) => p.kind === "func" && p.params.some((q) => q.kind === "promise"))) {
+      this.refuse("expr:newPromise:adopt", e.loc);
+      code.unreachable();
+      return;
+    }
+    const settlers: { fn: number; param: IrType | null; state: 1 | 2 }[] = [];
+    for (const [i, p] of ex.params.entries()) {
+      if (p.kind !== "func" || p.params.length > 1) {
+        this.refuse("expr:newPromise:settler", e.loc);
+        code.unreachable();
+        return;
+      }
+      const state = i === 0 ? 1 : 2;
+      const param = p.params[0] ?? null;
+      const fn = this.settlerFor(param, state, e.loc);
+      if (fn === null) {
+        // The settler's payload representation refused by name already.
+        code.unreachable();
+        return;
+      }
+      settlers.push({ fn, param, state });
+    }
+    const exc = this.exc();
+    const pr = this.acquireScratch(this.proms.promRef());
+    code.call(this.proms.mint());
+    code.localSet(pr);
+
+    const closPair = this.closSigFor(ex, e.loc);
+    if (closPair === null) {
+      code.unreachable();
+      return;
+    }
+    const closRef: ValType = { kind: "ref", nullable: true, typeIndex: closPair.clos };
+    const ec = this.acquireScratch(closRef);
+    this.walkExpr(e.executor);
+    code.localSet(ec);
+    code.localGet(ec); // arg0: the executor closure itself
+    for (const s of settlers) this.pushSettler(s.fn, s.param, s.state, pr);
+    code.localGet(ec);
+    code.structGet(closPair.clos, 0);
+    code.callRef(closPair.fn);
+    this.releaseScratch(closRef, ec);
+
+    // The executor's own exception: it rejects the promise and STOPS
+    // THERE. Node runs the rest of the creating function normally, so the
+    // cell is drained here rather than unwound.
+    code.globalGet(exc.kindG);
+    this.openIf();
+    code.localGet(pr);
+    code.globalGet(exc.kindG);
+    code.globalGet(exc.f64G);
+    code.globalGet(exc.refG);
+    code.globalGet(exc.preG);
+    code.i32Const(2);
+    code.call(this.proms.settle());
+    this.emitCellClear();
+    this.close();
+
+    code.localGet(pr);
+    this.releaseScratch(this.proms.promRef(), pr);
+  },
+
+  /** `Promise.withResolvers<T>()` — the record assembly. The settler
+   * FUNCTIONS and their env shape come straight from newPromise's pair
+   * (settlerFor/pushSettler), so a module using both interns one of each;
+   * the only new thing here is the record the frontend's type mapper
+   * shaped, whose field types are what pick the settler signatures. */
+  emitWithResolvers(e: Extract<IrExpr, { kind: "promiseWithResolvers" }>): void {
+    const code = this.fn.code;
+    if (e.type.kind !== "record") throw new Error("promiseWithResolvers with a non-record type");
+    const shape = this.recordShapes.get(e.type.shapeId);
+    if (shape === undefined) throw new Error(`unknown record shape ${e.type.shapeId}`);
+    const fieldT = (name: string): IrType | undefined => shape.fields.find((f) => f.name === name)?.type;
+    const promiseT = fieldT("promise");
+    const resolveT = fieldT("resolve");
+    const rejectT = fieldT("reject");
+    if (promiseT?.kind !== "promise" || resolveT?.kind !== "func" || rejectT?.kind !== "func") {
+      throw new Error("promiseWithResolvers record is not { promise, resolve, reject }");
+    }
+    // Settling WITH a promise is adoption, exactly as in newPromise.
+    if (resolveT.params.some((p) => p.kind === "promise")) {
+      this.refuse("expr:promiseWithResolvers:adopt", e.loc);
+      code.unreachable();
+      return;
+    }
+    if (resolveT.params.length > 1 || rejectT.params.length !== 1) {
+      this.refuse("expr:promiseWithResolvers:settler", e.loc);
+      code.unreachable();
+      return;
+    }
+    const info = this.recordInfo(e.type.shapeId, e.loc, false);
+    const resolveParam = resolveT.params[0] ?? null;
+    const rejectParam = rejectT.params[0]!;
+    const resolveFn = this.settlerFor(resolveParam, 1, e.loc);
+    const rejectFn = this.settlerFor(rejectParam, 2, e.loc);
+    if (info === null || resolveFn === null || rejectFn === null) {
+      code.unreachable();
+      return;
+    }
+    const slot = (name: string): number => {
+      const i = info.fieldIndex.get(name);
+      if (i === undefined) throw new Error(`promiseWithResolvers shape lacks ${name}`);
+      return i;
+    };
+
+    const pr = this.acquireScratch(this.proms.promRef());
+    code.call(this.proms.mint());
+    code.localSet(pr);
+    const recRef: ValType = { kind: "ref", nullable: true, typeIndex: info.struct };
+    const rec = this.acquireScratch(recRef);
+    code.structNewDefault(info.struct);
+    code.localSet(rec);
+    code.localGet(rec);
+    code.localGet(pr);
+    code.structSet(info.struct, slot("promise"));
+    code.localGet(rec);
+    this.pushSettler(resolveFn, resolveParam, 1, pr);
+    code.structSet(info.struct, slot("resolve"));
+    code.localGet(rec);
+    this.pushSettler(rejectFn, rejectParam, 2, pr);
+    code.structSet(info.struct, slot("reject"));
+    code.localGet(rec);
+    this.releaseScratch(recRef, rec);
+    this.releaseScratch(this.proms.promRef(), pr);
+  },
+} satisfies ThisType<Assembler> & PartMethods;
+
+declare module "../../emitter.js" {
+  interface Assembler {
+    settlerEnvFor: (typeof promiseConstructorPart)["settlerEnvFor"];
+    settlerFor: (typeof promiseConstructorPart)["settlerFor"];
+    pushSettler: (typeof promiseConstructorPart)["pushSettler"];
+    emitNewPromise: (typeof promiseConstructorPart)["emitNewPromise"];
+    emitWithResolvers: (typeof promiseConstructorPart)["emitWithResolvers"];
+  }
+}

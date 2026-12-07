@@ -4,59 +4,14 @@
  * of the Assembler class into part files under backend/wasm/assembler/
  * (the machinery E1 built: assembler/install-part.ts).
  *
- * A PURE MOVE. Every method is copied verbatim, with its leading comments
- * (and a comment trailing its last line), from the TypeScript AST span of
- * emitter.ts. The fields the moved methods use (their caches, library
- * mode's globals) stay in the class, under their section comments. The
- * edits:
- *   1. The methods in PARTS move into part files: `export const <name> =
- *      { <methods> } satisfies ThisType<Assembler> & PartMethods;` plus a
- *      module augmentation of emitter.ts declaring each method on the
- *      Assembler interface. A method keeps its original relative order in
- *      its part. A method that would mean something else outside a class
- *      body is refused (super, arguments, new.target, a #private name, the
- *      polymorphic this type, an accessor, a static, an overload, a
- *      decorator, a computed name, an untyped parameter), and so is one
- *      whose name another Assembler member (a field included) also has,
- *      or one that references a declaration emitter.ts keeps (a cycle).
- *   2. A doc comment that sat detached from its method (other members had
- *      been inserted between them) moves with the method (DETACHED_DOCS).
- *   3. emitter.ts drops the imports only moved code used, imports the new
- *      parts after its last import, and installs them after the parts E1
- *      installed.
- *   4. wasm-install-part.test.ts lists the new parts, and comments that
- *      name a moved method's file are repointed (REPOINTS).
+ * A PURE MOVE of methods, run by tools/split/lib/method-move-unit.mjs
+ * (its header lists the edits and refusals). The fields the moved methods
+ * use (their caches, library mode's globals) stay in the class.
  *
  * Run from the repo root, on a fresh origin/develop checkout:
  *   node tools/split/e2-emitter-scalar-library.mjs
- * It refuses if a named method is missing or cannot move, a name is
- * assigned twice, a new file would exceed 700 lines, or the tree is half
- * converted. On a tree where it has already run (every part file present
- * and installed by emitter.ts) it does nothing. */
-import ts from "typescript";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
-import {
-  OUT,
-  SRC,
-  WASM,
-  applyEdits,
-  checkMovableMethod,
-  collect,
-  importPruneEdits,
-  lineCount,
-  loadEmitter,
-  makeRefs,
-  makeSpan,
-  memberName,
-  renderPart,
-  replaceOnce,
-  spec,
-  writeOut,
-} from "./lib/assembler-parts.mjs";
-
-const TAG = "e2";
-const INSTALL_PART_TEST_FILE = "packages/compiler/test/wasm-install-part.test.ts";
+ * On a tree where it has already run it does nothing. */
+import { runMethodMoveUnit } from "./lib/method-move-unit.mjs";
 
 /* Part (path under assembler/, no extension) → its header comment, its
  * export, and the Assembler methods it holds. */
@@ -224,125 +179,4 @@ const REPOINTS = [
   ],
 ];
 
-function main() {
-  const text = readFileSync(SRC, "utf8");
-  const parts = Object.entries(PARTS);
-  const installed = parts.filter(([, { exportName }]) => text.includes(`installPart(Assembler, ${exportName});`));
-  const present = parts.filter(([part]) => existsSync(join(OUT, `${part}.ts`)));
-  if (installed.length === parts.length && present.length === parts.length) {
-    console.log("e2: already applied (every part file exists and emitter.ts installs it); nothing to do");
-    return;
-  }
-  if (installed.length > 0 || present.length > 0) {
-    throw new Error(`e2: half converted (${present.length} part files, ${installed.length} installed); start from a fresh checkout`);
-  }
-  if (!text.includes("installPart(Assembler, ")) throw new Error("e2: emitter.ts installs no parts; E1 has not run");
-
-  const { checker, psf } = loadEmitter();
-  const { imports, importDecls, decls, cls, installs } = collect(psf, TAG);
-  const declOfNode = new Map(decls.map((d) => [d.node, d]));
-  const byName = new Map(decls.map((d) => [d.name, d]));
-
-  // The methods, each exactly one Assembler member (a field included).
-  const memberNames = new Map(); // name → count, over every class member
-  for (const m of cls.members) {
-    const n = memberName(m);
-    if (n !== null) memberNames.set(n, (memberNames.get(n) ?? 0) + 1);
-  }
-  const span = makeSpan(text, psf, TAG);
-  const refsOf = makeRefs(checker, psf, imports, declOfNode);
-  const partOf = new Map(); // method name → part
-  const methodNode = new Map(); // method name → { node, span, imports, locals }
-  for (const [part, { methods }] of parts) {
-    for (const n of methods) {
-      if (partOf.has(n)) throw new Error(`e2: method ${n} assigned twice`);
-      partOf.set(n, part);
-      const nodes = cls.members.filter((m) => memberName(m) === n);
-      if (nodes.length === 0) throw new Error(`e2: Assembler has no member ${n}`);
-      if (memberNames.get(n) !== 1) throw new Error(`e2: ${n} names ${memberNames.get(n)} Assembler members (an overload or a field of the same name)`);
-      checkMovableMethod(nodes[0], n, psf, TAG);
-      const rec = { node: nodes[0], span: span(nodes[0], false), ...refsOf(nodes[0], null) };
-      // Every top-level declaration left in emitter.ts is an entry point,
-      // its state, or the class: a reference to one would be a cycle.
-      for (const l of rec.locals) throw new Error(`e2: Assembler.${n} references ${l}, which stays in emitter.ts (an import cycle)`);
-      methodNode.set(n, rec);
-    }
-  }
-
-  // Detached doc comments move to the method they document.
-  const docEdits = []; // [start, end, ""] in emitter.ts
-  for (const { in: holder, startsWith, to } of DETACHED_DOCS) {
-    const members = cls.members.filter((m) => memberName(m) === holder);
-    if (members.length !== 1) throw new Error(`e2: DETACHED_DOCS: Assembler has ${members.length} members named ${holder}`);
-    if (!methodNode.has(to)) throw new Error(`e2: DETACHED_DOCS: ${to} is not a moved method`);
-    const m = members[0];
-    const at = text.indexOf(startsWith, m.getFullStart());
-    if (at < 0 || at >= m.getStart(psf)) throw new Error(`e2: DETACHED_DOCS: ${JSON.stringify(startsWith)} does not lead ${holder}`);
-    const lineStart = text.lastIndexOf("\n", at) + 1;
-    if (!/^[ \t]*$/.test(text.slice(lineStart, at))) throw new Error(`e2: DETACHED_DOCS: ${JSON.stringify(startsWith)} does not start a line`);
-    const close = text.indexOf("*/", at) + 2;
-    if (close < 2 || close > m.getStart(psf) || text[close] !== "\n") throw new Error(`e2: DETACHED_DOCS: ${JSON.stringify(startsWith)} is not closed at a line's end`);
-    // The comment's lines, and the blank lines after it.
-    let end = close + 1;
-    while (/^[ \t]*\n/.test(text.slice(end))) end = text.indexOf("\n", end) + 1;
-    docEdits.push([lineStart, end, ""]);
-    const rec = methodNode.get(to);
-    rec.span.lead = text.slice(lineStart, close) + "\n" + rec.span.lead;
-  }
-
-  // What stays in emitter.ts: every statement, minus the moved methods.
-  const moved = new Set([...methodNode.values()].map((r) => r.node));
-  const keptImports = new Set();
-  for (const s of psf.statements) {
-    if (ts.isImportDeclaration(s)) continue;
-    for (const x of refsOf(s, null, moved).imports) keptImports.add(x);
-  }
-
-  // The parts.
-  const written = [];
-  for (const [part, { header, exportName, methods }] of parts) {
-    const ordered = [...methods].sort((a, b) => methodNode.get(a).node.pos - methodNode.get(b).node.pos);
-    const out = renderPart({
-      part, header, exportName, methods: ordered, recs: ordered.map((n) => methodNode.get(n)), section: undefined,
-      imports, importDecls, moduleOf: new Map(), byName, psf, tag: TAG,
-    });
-    written.push(writeOut(join(OUT, `${part}.ts`), out, TAG));
-  }
-
-  // emitter.ts.
-  const edits = [...docEdits, ...importPruneEdits(text, psf, keptImports)];
-  for (const { span: s } of methodNode.values()) edits.push([s.cut, s.end, ""]);
-  const lastImport = [...psf.statements].filter(ts.isImportDeclaration).at(-1);
-  const partImports = parts.map(([part, { exportName }]) => `import { ${exportName} } from "${spec(WASM, join(OUT, `${part}.ts`))}";`);
-  edits.push([lastImport.end, lastImport.end, "\n" + partImports.join("\n")]);
-  const lastInstall = installs.at(-1).node;
-  edits.push([lastInstall.end, lastInstall.end, parts.map(([, { exportName }]) => `\ninstallPart(Assembler, ${exportName});`).join("")]);
-  writeFileSync(SRC, applyEdits(text, edits, TAG));
-
-  updateInstallTest(parts);
-  for (const [file, from, to] of REPOINTS) replaceOnce(file, from, to, TAG);
-  for (const [file, n] of written) console.log(`${String(n).padStart(5)}  ${relative(process.cwd(), file)}`);
-  console.log(`${String(lineCount(readFileSync(SRC, "utf8"))).padStart(5)}  ${SRC}`);
-}
-
-/* wasm-install-part.test.ts imports each part and lists it with the parts
- * emitter.ts installs. */
-function updateInstallTest(parts) {
-  const file = INSTALL_PART_TEST_FILE;
-  let text = readFileSync(file, "utf8");
-  const dir = dirname(file);
-  const importRe = /^import \{ \w+Part \} from "\.\.\/src\/backend\/wasm\/assembler\/[\w/-]+\.js";\n/gm;
-  const lastImport = [...text.matchAll(importRe)].at(-1);
-  if (!lastImport) throw new Error(`e2: ${file}: no part imports found`);
-  const at = lastImport.index + lastImport[0].length;
-  const imports = parts.map(([part, { exportName }]) => `import { ${exportName} } from "${spec(dir, join(OUT, `${part}.ts`))}";\n`);
-  text = text.slice(0, at) + imports.join("") + text.slice(at);
-  const listStart = text.indexOf("  const parts: [string, object][] = [\n");
-  const listEnd = text.indexOf("\n  ];\n", listStart);
-  if (listStart < 0 || listEnd < 0) throw new Error(`e2: ${file}: no parts list found`);
-  const entries = parts.map(([, { exportName }]) => `\n    ["${exportName}", ${exportName}],`);
-  text = text.slice(0, listEnd) + entries.join("") + text.slice(listEnd);
-  writeFileSync(file, text);
-}
-
-main();
+runMethodMoveUnit({ tag: "e2", parts: PARTS, detachedDocs: DETACHED_DOCS, repoints: REPOINTS });
