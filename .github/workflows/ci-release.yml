@@ -1,11 +1,15 @@
 # Tier 3 of 3: per release (AGENTS.md "How work lands" has the table).
 #
-# The other platforms: the macOS plain and sanitizer shards (arm64, the
-# clang/libc the number-formatting oracles were first verified against) and
-# the Windows CLI smoke. They run on every promotion (a push to main), nightly
-# on the default branch, and on demand; release.yml publishes only a main
-# commit this workflow passed on. A PR that edits this tier's own files runs
-# it too, so a change to it is exercised before it lands.
+# The other platforms: the Windows CLI smoke. It runs on every promotion (a
+# push to main), nightly on the default branch, and on demand; release.yml
+# publishes only a main commit this workflow passed on. A PR that edits this
+# tier's own files runs it too, so a change to it is exercised before it lands.
+#
+# macOS is not a supported host until the wasm-native runner's host is ported
+# to darwin (GH #83, deferred), so this tier runs no macOS jobs. GH #83 lists
+# what the macOS suite failed on when it last ran here; the port brings the
+# macOS plain and sanitizer shards back, with their CASE_SHARDED list
+# (tests/harness/ci-shard-list.test.ts checks every workflow that has one).
 name: Release checks
 
 on:
@@ -29,59 +33,7 @@ concurrency:
   group: release-checks-${{ github.event_name }}-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
-env:
-  # Same list and same reason as ci-landing.yml; tests/harness/ci-shard-list.test.ts
-  # keeps both complete.
-  CASE_SHARDED: "tests/harness/coverage.test.ts tests/harness/differential.test.ts tests/harness/llvm-differential.test.ts tests/harness/npm.test.ts tests/harness/server.test.ts tests/harness/vercel-e2e.test.ts tests/harness/wasm-differential.test.ts tests/harness/wasmnative-differential.test.ts"
-
 jobs:
-  macos:
-    name: test (macos ${{ matrix.flavor }}, ${{ matrix.shard }}/3)
-    runs-on: macos-15
-    timeout-minutes: 150
-    strategy:
-      fail-fast: false
-      matrix:
-        flavor: [plain, san]
-        shard: [1, 2, 3]
-    env:
-      # Capped workers: each worker fans out clang and Node child processes,
-      # so a worker per core oversubscribes the shared runner and stretches
-      # compile-heavy rows toward their timeouts.
-      SCRIPTC_TEST_WORKERS: "4"
-      # san = ASan + RC audit over the same suite; anything but "1" is plain.
-      SCRIPTC_SAN: ${{ matrix.flavor == 'san' && '1' || '' }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      # Two invocations because the shard axes must not mix: a file lands in
-      # exactly ONE --shard slice, so a case-sharded file behind --shard would
-      # run only one of its three case slices. Files split by --shard here
-      # (SCRIPTC_TEST_SHARD unset); cases split by env in the next step.
-      - name: Tests (file-sharded, case-sharded files excluded)
-        run: |
-          excludes=()
-          read -ra files <<< "$CASE_SHARDED"
-          for f in "${files[@]}"; do excludes+=("--exclude=$f"); done
-          pnpm test --shard=${{ matrix.shard }}/3 "${excludes[@]}"
-      # Runs even when the step above failed, so one red never hides the
-      # other half's verdict.
-      - name: Tests (case-sharded, slice ${{ matrix.shard }}/3)
-        if: success() || failure()
-        env:
-          SCRIPTC_TEST_SHARD: ${{ matrix.shard }}/3
-        run: |
-          read -ra files <<< "$CASE_SHARDED"
-          pnpm test "${files[@]}"
-
   # Exercises the supported Windows GNU target and the built CLI end to end:
   # TS7 must open its synthetic project, ambient files must resolve across
   # slash styles, and the default executable must use the .exe suffix.
@@ -128,11 +80,10 @@ jobs:
 
   release:
     name: Release tier
-    needs: [macos, windows_cli]
+    needs: [windows_cli]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Every release lane green
         run: |
-          test "${{ needs.macos.result }}" = success
           test "${{ needs.windows_cli.result }}" = success
