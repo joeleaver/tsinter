@@ -31,7 +31,7 @@ import * as ts from "../ts7/adapter.js";
 import type { FnCtx, Lowerer } from "./lowerer.js";
 import { IrExpr, IrStmt, IrType, STRING, SrcLoc, VOID, typeEquals, typeKey } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
-import { accessorCall, findMethodOn } from "./lower-classes.js";
+import { accessorCall, findMethodOn } from "./classes/hierarchy.js";
 import { iteratorObjectReturn } from "./lower-iterator-objects.js";
 import { destructurePatternMessage, undefDestrCheck } from "./stmts/destructure-common.js";
 import { forOfVarTarget } from "./stmts/hoisting.js";

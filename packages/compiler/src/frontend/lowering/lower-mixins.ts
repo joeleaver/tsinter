@@ -38,7 +38,10 @@ import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { PoisonError } from "./lowerer.js";
 import { IrType } from "../../ir/nodes.js";
-import { ClassInfo, builtinStreamInfoOf, exactClassOfReceiver, propertyAssignedClassInfoOf } from "./lower-classes.js";
+import { ClassInfo } from "./classes/class-info.js";
+import { builtinStreamInfoOf } from "./classes/builtin-bases.js";
+import { exactClassOfReceiver } from "./classes/statics.js";
+import { propertyAssignedClassInfoOf } from "./classes/class-expressions.js";
 
 /** A recognized mixin function: one base-class parameter, a body that
  * defines and returns exactly one class extending that parameter, and no

@@ -29,7 +29,7 @@
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { dynFallbackType, nodeThrowExpr } from "./lowerer.js";
-import type { ClassInfo } from "./lower-classes.js";
+import type { ClassInfo } from "./classes/class-info.js";
 import { isJsSourceFile, locOf } from "../program.js";
 import { newFnCtx, own } from "./lowerer.js";
 import { appendImplicitUndefinedReturn } from "./lower-calls.js";

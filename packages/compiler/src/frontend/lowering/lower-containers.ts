@@ -5830,7 +5830,7 @@ const ITER_TERMINALS = new Set(["toArray", "forEach", "reduce", "some", "every",
 
 /** `new Map(entries)` from a tuple-array VALUE — any `[K, V][]`-typed
    * expression (a variable, a .map() result, a sorted entries spread), not
-   * just the pair-literal form lower-classes handles inline. Desugars to a
+   * just the pair-literal form classes/new.ts handles inline. Desugars to a
    * direct call of a synthetic function that constructs the empty map and
    * set()s each pair in array order — JS-exact: pairs are visited in
    * insertion order and a later duplicate key overwrites while keeping the

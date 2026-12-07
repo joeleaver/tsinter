@@ -61,7 +61,7 @@ export const local = (
 ): IrFunction["locals"][number] => ({ id, name: id, type, mutable: extra.mutable ?? true, ...extra });
 
 /** The five runtime-provided error classes (registerBuiltinErrorClasses's
- * IrClassDef shape, lower-classes.ts:326-368), hand-mirrored since this
+ * IrClassDef shape, classes/builtin-bases.ts), hand-mirrored since this
  * fixture has no compileToIr to synthesize them: every real module
  * carries these whether or not user code mentions Error (emitter.ts:25-
  * 31's five-error-classes invariant), and the wasm emitter's

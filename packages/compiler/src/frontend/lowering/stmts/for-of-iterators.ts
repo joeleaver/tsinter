@@ -5,7 +5,7 @@ import type { Lowerer } from "../lowerer.js";
 import { protocolForOfHead } from "../lower-iterables.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, arrayOf } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import type { ClassIteratorInfo } from "../lower-classes.js";
+import type { ClassIteratorInfo } from "../classes/iterators.js";
 import { mayHoldSlotUndef } from "../lower-exprs.js";
 import { lowerDestructuringAssign } from "./destructuring-assign.js";
 import { notIterableCheck } from "./for-of.js";

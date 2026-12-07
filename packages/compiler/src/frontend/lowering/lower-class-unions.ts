@@ -20,7 +20,7 @@ import { isClassUnion } from "../../ir/class-unions.js";
 import { BOOL, isUnitType, typeEquals, typeKey, unionFuncSetArmsOk, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { pureReemittable } from "./lower-exprs.js";
-import type { ClassInfo } from "./lower-classes.js";
+import type { ClassInfo } from "./classes/class-info.js";
 import type { Lowerer } from "./lowerer.js";
 
 /** Arm kinds whose values are no class's instances. */

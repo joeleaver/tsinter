@@ -8,7 +8,7 @@ import { stdlibGlobalAliasDecl, bindingNeverWritten } from "../surfaces.js";
 import { nsUndefRead, trapDeclRootOf } from "../lower-namespaces.js";
 import { bindingContextualGenericFnNodeOf, bindingGenericFnAliasInfoOf, bindingGenericFnInfoOf, bindingGenericFnNodeOf, bindingRestFnInfoOf, bindingRestFnNodeOf, deadUnmappableBinding, implicitLocalFnInfoOf, implicitLocalFnNodeOf, nullishGenericBindingUnitOf } from "../lower-calls.js";
 import { isMixinFnBinding, mixinResultBindingClassOf } from "../lower-mixins.js";
-import { genericIfaceBindingKeepsClass } from "../lower-classes.js";
+import { genericIfaceBindingKeepsClass } from "../classes/generics.js";
 import { streamClassAliasDecl } from "../lower-stream.js";
 import { builtinMemberRequireDecl, createRequireBindingDecl, createRequireNamespaceDecl } from "../lower-builtins.js";
 import { isUnitOnlyTsType, unitOnlyUnion } from "../../types.js";
