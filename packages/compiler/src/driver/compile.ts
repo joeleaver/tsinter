@@ -172,8 +172,9 @@ export async function compile(entryPath: string, opts: CompileOptions): Promise<
     // backend refuses leaves its IR too (the refusal carries irPath): the
     // frontend's output is worth reading exactly when the backend stopped
     // on it, and scripts/split-equiv.mjs compares it for every program.
-    // Emitting does not modify the module (wasm-p1-perf pins that), so
-    // the IR is the same either side of it.
+    // Emitting does not modify the module, so the IR is the same either
+    // side of it (test/emit-ir-wasm.test.ts pins that, for an emit that
+    // succeeds and one that refuses part way).
     let wasmIrPath: string | undefined;
     if (opts.emitIr) {
       wasmIrPath = join(opts.outDir, `${stem}.ir.json`);

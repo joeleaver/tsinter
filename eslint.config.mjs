@@ -1,14 +1,22 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import tseslint from "typescript-eslint";
 
 /* ---- The source-size guard -------------------------------------------
- * No hand-written source file under packages/<pkg>/src grows past
- * SIZE_CEILING lines, counting blank lines and comments (the aim is 700;
- * the ceiling leaves room for a small edit to a file at the aim). The
- * guard covers what `pnpm lint` lints, packages/compiler/src and
- * packages/cli/src. Test files are not under it: 56 test files are over
- * the ceiling, and neither tests/ nor packages/<pkg>/test is linted at all.
+ * No hand-written .ts file under packages/compiler/src or packages/cli/src
+ * (SIZE_DIRS: exactly what `pnpm lint` lints; every source file there is
+ * .ts) grows past SIZE_CEILING lines, counting blank lines and comments
+ * (the aim is 700; the ceiling leaves room for a small edit to a file at
+ * the aim). packages/runtime/src holds C, not TypeScript, and is not
+ * linted. Test files are not under it: 56 test files are over the
+ * ceiling, and neither tests/ nor packages/<pkg>/test is linted at all.
+ *
+ * An inline directive could switch the rule off for one file without
+ * touching the lists below, so none may: at config load every guarded
+ * file is scanned, and lint fails naming the file if it has an
+ * `eslint-disable…` directive that names max-lines or names no rule at
+ * all (which disables every rule, max-lines included), or an inline
+ * `eslint` config comment that sets max-lines.
  *
  * Three lists hold the files the rule skips, each checked here, at config
  * load, so a list can only shrink: a file in one that no longer belongs
@@ -16,6 +24,7 @@ import tseslint from "typescript-eslint";
  * to packages/compiler/src (every listed file is in the compiler). */
 const SIZE_CEILING = 750;
 const SIZE_ROOT = "packages/compiler/src";
+const SIZE_DIRS = ["packages/compiler/src", "packages/cli/src"];
 
 /* Generated files: their size is the size of what they encode (a table,
  * a vendored source), and they are rewritten by their generator, never
@@ -182,6 +191,42 @@ function sizeGuardSkips() {
   return [...seen.keys()].map((rel) => `${SIZE_ROOT}/${rel}`);
 }
 
+/* The repo-relative path of every file the size rule covers. */
+function sizeGuardedFiles() {
+  return SIZE_DIRS.flatMap((dir) =>
+    readdirSync(join(import.meta.dirname, dir), { recursive: true })
+      .filter((rel) => rel.endsWith(".ts"))
+      .map((rel) => `${dir}/${rel}`),
+  );
+}
+
+/* Throws, naming each file, if a guarded file carries an inline directive
+ * that would switch max-lines off (see the guard's header). A plain text
+ * scan: a string that merely looks like such a directive fails too, which
+ * is loud and easy to reword, never a silent hole. */
+function assertNoSizeGuardDirectives() {
+  const directive = /eslint-disable(?:-next-line|-line)?\b([^\n]*)/gu;
+  const inlineConfig = /\/\*\s*eslint\s[^*]*\bmax-lines\b(?!-)/u;
+  const problems = [];
+  for (const file of sizeGuardedFiles()) {
+    const text = readFileSync(join(import.meta.dirname, file), "utf8");
+    for (const m of text.matchAll(directive)) {
+      // The rule list ends at the description (`-- why`) or the comment's end.
+      const rules = m[1].split(/--|\*\//u, 1)[0].trim();
+      if (rules === "") {
+        problems.push(`${file}: an eslint-disable directive that names no rule disables max-lines too; name the rules it is for`);
+      } else if (/(^|[\s,])max-lines(?=$|[\s,])/u.test(rules)) {
+        problems.push(`${file}: an eslint-disable directive names max-lines; split the file instead`);
+      }
+    }
+    if (inlineConfig.test(text)) {
+      problems.push(`${file}: an inline /* eslint */ comment configures max-lines; the size rule is set only in eslint.config.mjs`);
+    }
+  }
+  if (problems.length > 0) throw new Error(`eslint.config.mjs, source-size guard:\n  ${problems.join("\n  ")}`);
+}
+assertNoSizeGuardDirectives();
+
 /* The 5.9.3 parser islands: the ONLY files that may import typescript5
  * (the alias pinning the old compiler). Everything else lives in the
  * 7.0.2 world — the two worlds' enums are renumbered and their nodes are
@@ -273,7 +318,7 @@ export default tseslint.config(
   },
   {
     // The source-size guard (top of this file).
-    files: ["packages/*/src/**/*.ts"],
+    files: SIZE_DIRS.map((dir) => `${dir}/**/*.ts`),
     ignores: sizeGuardSkips(),
     rules: {
       "max-lines": ["error", { max: SIZE_CEILING, skipBlankLines: false, skipComments: false }],

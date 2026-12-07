@@ -39,18 +39,26 @@ Corpus programs are differential tests against Node: every program runs under No
 
 ## Source file size
 
-`pnpm lint` fails on a source file under `packages/*/src` over 750 lines
-(blank lines and comments count; aim for 700). Split a file that nears the
-limit by responsibility, into well-named modules. The exceptions are three
-lists at the top of `eslint.config.mjs`: generated files, the legacy C/LLVM
-files that go at N4, and the files still waiting to be split. The lists can
-only shrink: lint fails on an entry that no longer needs to be there.
+`pnpm lint` fails on a `.ts` file under `packages/compiler/src` or
+`packages/cli/src` (the two directories it lints) over 750 lines (blank
+lines and comments count; aim for 700). Tests (`tests/`,
+`packages/*/test`) and the runtime's C (`packages/runtime/src`) are not
+covered. Split a file that nears the limit by responsibility, into
+well-named modules. The exceptions are three lists at the top of
+`eslint.config.mjs`: generated files, the legacy C/LLVM files that go at
+N4, and the files still waiting to be split. The lists can only shrink:
+lint fails on an entry that no longer needs to be there. No inline
+directive can switch the rule off either: lint fails on a covered file with
+an `eslint-disable` naming `max-lines` (or naming no rule) or an inline
+`eslint` comment configuring it.
 
 A split that only moves code proves it changed nothing with
 `scripts/split-equiv.mjs` (usage in its header), run on nico: it builds the
 compiler at the base commit and in the working tree, compiles the whole
 corpus with each, and requires the same outcome, diagnostics, IR and `.wasm`
-bytes for every program.
+bytes for every program, and the same wasm-native translation (C text or
+refusal) for every module the wasm lane emits. Its base must include U0's
+`driver/compile.ts` change; use `--base "$(git merge-base HEAD origin/develop)"`.
 
 ## Semantics register
 

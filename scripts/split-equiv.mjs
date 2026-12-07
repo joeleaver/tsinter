@@ -11,21 +11,38 @@
  *   - diagnostics: every diagnostic, whole;
  *   - survey: the wasm survey a refusal carries, in order;
  *   - ir: the lowered IR as JSON (CompileOptions.emitIr; written for backend refusals too);
- *   - wasm: the emitted module's bytes.
+ *   - wasm: the emitted module's bytes;
+ *   - native: the wasm-native lane's translation (on by default; --no-native skips it). The wasm-native differential
+ *     harness (tests/harness/wasmnative-differential.test.ts) compiles the same programs with the same options but
+ *     `backend: "wasm-native"`, which lowers and emits exactly as `backend: "wasm"` does (driver/compile.ts takes one
+ *     path for both up to the emitted module) and then translates that module to C (backend/wasm-native.ts
+ *     translateForNativeRunner over backend/wasm2c.ts) and links it with clang. So for every program the wasm lane
+ *     claims, the gate checks the runner's target (nativeTargetOs) and translates the module with each side's own
+ *     translator, comparing the C text, or the refusal (error name, message and the missing host import) when the
+ *     translator refuses. The clang link is not run: it compiles C the comparison has already proved identical. A
+ *     program the wasm lane refuses never reaches the translator on either lane; its refusal is already compared.
+ * Each side's workers get their own fresh provenance source cache (SCRIPTC_PROVENANCE_CACHE, under the scratch dir),
+ * so neither side reads trees the other (or an earlier run) fetched.
  * Both compilers compile the same files (the working tree's corpus) from the same cwd, so no path differs between the
- * two runs except the compilers' own locations (their packages/ and node_modules/) and the output dirs; those are
- * replaced by <compiler> and <out> in the text artifacts before they are compared. The .wasm bytes are compared raw.
+ * two runs except the compilers' own locations (their packages/ and node_modules/) and the output dirs; those (and
+ * each side's provenance cache) are replaced by <compiler>, <out> and <provenance> in the text artifacts (the C text
+ * included) before they are compared. The .wasm bytes are compared raw.
  *
  * Usage (from a checkout, after `pnpm install`):
  *   node scripts/split-equiv.mjs --base <ref|sha> [--jobs N] [--show N] [--filter TEXT] [--limit N] [--keep]
- *                                [--no-head-build] [--repo-url URL]
- *   --base      the commit to compare against: for a unit, its merge-base with origin/develop. A ref or sha that
- *               does not resolve in this checkout is fetched (depth 1) from --repo-url, an `origin/` prefix
- *               stripped (`origin/develop` fetches GitHub's current develop).
+ *                                [--no-native] [--no-head-build] [--repo-url URL]
+ *   --base      the commit to compare against: for a unit, its merge-base with origin/develop,
+ *               `--base "$(git merge-base HEAD origin/develop)"`. The base must contain U0's driver/compile.ts change
+ *               (the wasm lane writing the IR before it emits, so a refusal carries its IR), i.e. be any develop
+ *               commit after U0 merged: an older base writes no IR for refused programs, and every refused program
+ *               then differs. A ref or sha that does not resolve in this checkout is fetched (depth 1) from
+ *               --repo-url, an `origin/` prefix stripped (`origin/develop` fetches GitHub's current develop).
  *   --jobs      compile processes at once, both sides together (default $SCRIPTC_TEST_WORKERS, else 4).
  *   --show      how many differences to print (default 20).
  *   --filter    only programs whose corpus path contains TEXT; --limit: only the first N programs (smoke runs).
  *   --keep      keep the scratch dir (both builds and every program's artifacts) and print its path.
+ *   --no-native skip the wasm-native translation comparison (the native field). Only for a unit that cannot touch
+ *               the translator; the default compares it.
  *   --no-head-build  use the working tree's existing build (it must still be a finished build of its sources).
  * Exit status: 0 every program identical; 1 some program differs; 2 the comparison could not run.
  *
@@ -49,18 +66,25 @@ const SELF = fileURLToPath(import.meta.url);
 const ROOT = resolve(dirname(SELF), "..");
 const DEFAULT_REPO_URL = "https://github.com/joeleaver/tsinter.git";
 /** The artifacts compared, in the order a difference is reported. */
-const FIELDS = ["outcome", "diagnostics", "survey", "ir", "wasm"];
+const FIELDS = ["outcome", "diagnostics", "survey", "ir", "wasm", "native"];
 
 class SetupError extends Error {}
 
 // ---- the worker: one compiler, one list of programs ------------------------------------------------------------
 
-/* `node split-equiv.mjs --worker <compilerRoot> <outDir> <listFile> <resultFile>`: compiles each program in the list
- * with the compiler built in <compilerRoot>, in order, and appends one JSON line per program to <resultFile>. */
-async function worker([compilerRoot, outDir, listFile, resultFile, keep]) {
-  const { compile } = await import(pathToFileURL(join(compilerRoot, "packages/compiler/dist/index.js")).href);
+/* `node split-equiv.mjs --worker <compilerRoot> <outDir> <listFile> <resultFile> <keep|drop> <native|no-native>`:
+ * compiles each program in the list with the compiler built in <compilerRoot>, in order, and appends one JSON line
+ * per program to <resultFile>. The driver sets SCRIPTC_PROVENANCE_CACHE to the side's own cache dir. */
+async function worker([compilerRoot, outDir, listFile, resultFile, keep, nativeMode]) {
+  const dist = join(compilerRoot, "packages/compiler/dist");
+  const { compile } = await import(pathToFileURL(join(dist, "index.js")).href);
+  // The wasm-native lane's own steps after the module (driver/compile.ts's wasm-native branch). They are not on the
+  // package's public surface, so they come from the built file; a side missing them fails the run, never skips.
+  const native = nativeMode === "native" ? await nativeTranslator(dist) : null;
   const programs = JSON.parse(readFileSync(listFile, "utf8"));
-  const replacements = pathReplacements(compilerRoot, outDir);
+  const provenance = process.env["SCRIPTC_PROVENANCE_CACHE"];
+  if (provenance === undefined) throw new Error("the worker needs SCRIPTC_PROVENANCE_CACHE (the driver sets it)");
+  const replacements = pathReplacements(compilerRoot, outDir, provenance);
   const norm = (text) => replacements.reduce((t, [from, to]) => t.split(from).join(to), text);
   for (const { index, name, file } of programs) {
     const dir = join(outDir, String(index));
@@ -77,15 +101,45 @@ async function worker([compilerRoot, outDir, listFile, resultFile, keep]) {
       record.diagnostics = res.ok ? "" : norm(JSON.stringify(res.diagnostics));
       record.survey = res.ok ? "" : JSON.stringify(res.wasmSurvey ?? null);
       record.ir = res.irPath !== undefined ? digest(norm(readFileSync(res.irPath, "utf8"))) : "";
-      record.wasm = res.ok ? digest(readFileSync(res.binaryPath)) : "";
+      const bytes = res.ok ? readFileSync(res.binaryPath) : null;
+      record.wasm = bytes !== null ? digest(bytes) : "";
+      record.native = bytes !== null && native !== null ? native(bytes, norm) : "";
     } catch (err) {
       // The stack is left out on purpose: a pure move changes the compiler's line numbers.
-      record.outcome = norm(`threw:${err instanceof Error ? `${err.name}: ${err.message}` : String(err)}`);
+      record.outcome = norm(`threw:${describeError(err)}`);
       for (const f of FIELDS.slice(1)) record[f] = "";
     }
     appendFileSync(resultFile, `${JSON.stringify(record)}\n`);
     if (keep !== "keep") rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** Loads a compiler's wasm-native translation steps; returns the per-program translation (the C text's digest, or
+ * the refusal, as the lane's driver would meet it: target check first, then the translation). */
+async function nativeTranslator(dist) {
+  const file = join(dist, "backend/wasm-native.js");
+  if (!existsSync(file)) throw new Error(`${file} does not exist: the wasm-native lane's entry moved; update split-equiv`);
+  const mod = await import(pathToFileURL(file).href);
+  for (const name of ["nativeTargetOs", "translateForNativeRunner"]) {
+    if (typeof mod[name] !== "function") throw new Error(`${file} does not export ${name}: update split-equiv`);
+  }
+  return (bytes, norm) => {
+    try {
+      mod.nativeTargetOs();
+    } catch (err) {
+      return norm(`refused-target:${describeError(err)}`);
+    }
+    try {
+      return `c:${digest(norm(mod.translateForNativeRunner(bytes)))}`;
+    } catch (err) {
+      const host = err !== null && typeof err === "object" && typeof err.importName === "string" ? ` [host:${err.importName}]` : "";
+      return norm(`refused:${describeError(err)}${host}`);
+    }
+  };
+}
+
+function describeError(err) {
+  return err instanceof Error ? `${err.name}: ${err.message}` : String(err);
 }
 
 /** The census classification, read exactly as the wasm differential harness reads a refusal. */
@@ -105,12 +159,14 @@ function wantsDynamic(file) {
 /** Each path that differs between the two runs, as written and resolved, with its stand-in. The compiler's root
  * itself is not one: the head compiler's root is the checkout the corpus is in. Longest first, so a path inside
  * another is replaced before the shorter one. */
-function pathReplacements(compilerRoot, outDir) {
+function pathReplacements(compilerRoot, outDir, provenance) {
   const pairs = [];
+  mkdirSync(provenance, { recursive: true });
   const paths = [
     [join(compilerRoot, "packages"), "<compiler>/packages"],
     [join(compilerRoot, "node_modules"), "<compiler>/node_modules"],
     [outDir, "<out>"],
+    [provenance, "<provenance>"],
   ];
   for (const [path, to] of paths) {
     for (const p of new Set([resolve(path), realpathSync(path)])) pairs.push([p, to]);
@@ -129,9 +185,9 @@ function log(message) {
 }
 
 /** Runs a command; resolves with its stdout, rejects with the tail of its output when it fails. */
-function run(cmd, args, { cwd, input } = {}) {
+function run(cmd, args, { cwd, input, env } = {}) {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(cmd, args, { cwd, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
+    const child = spawn(cmd, args, { cwd, env: env ?? process.env, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
     const out = [];
     const err = [];
     child.stdout.on("data", (d) => out.push(d));
@@ -212,9 +268,13 @@ async function pool(tasks, limit) {
 }
 
 /** The worker runs that compile `programs` with the compiler in `compilerRoot`, split over `shards` processes, and
- * the files their records land in. */
-function compileTasks(side, compilerRoot, programs, shards, scratch, keep) {
+ * the files their records land in. The side's workers share one provenance cache of their own, fresh for this run
+ * (it lives in the scratch dir, removed with it). */
+function compileTasks(side, compilerRoot, programs, shards, scratch, { keep, native }) {
   const sideDir = join(scratch, side);
+  const provenance = join(sideDir, "provenance");
+  mkdirSync(provenance, { recursive: true });
+  const env = { ...process.env, SCRIPTC_PROVENANCE_CACHE: provenance };
   const tasks = [];
   const resultFiles = [];
   for (let s = 0; s < shards; s++) {
@@ -228,9 +288,11 @@ function compileTasks(side, compilerRoot, programs, shards, scratch, keep) {
     writeFileSync(resultFile, "");
     resultFiles.push(resultFile);
     tasks.push(() =>
-      run(process.execPath, [SELF, "--worker", compilerRoot, outDir, listFile, resultFile, keep ? "keep" : "drop"], {
-        cwd: ROOT,
-      }).catch((err) => {
+      run(
+        process.execPath,
+        [SELF, "--worker", compilerRoot, outDir, listFile, resultFile, keep ? "keep" : "drop", native ? "native" : "no-native"],
+        { cwd: ROOT, env },
+      ).catch((err) => {
         throw new SetupError(`${side} compile worker ${s} died: ${err.message}`);
       }),
     );
@@ -258,6 +320,7 @@ function short(value) {
 function compare(programs, baseRecords, headRecords) {
   const differences = [];
   const outcomes = new Map();
+  const natives = new Map();
   for (const { name } of programs) {
     const b = baseRecords.get(name);
     const h = headRecords.get(name);
@@ -269,15 +332,27 @@ function compare(programs, baseRecords, headRecords) {
     if (fields.length > 0) differences.push({ name, fields, b, h });
     const kind = h.outcome.split(":", 1)[0];
     outcomes.set(kind, (outcomes.get(kind) ?? 0) + 1);
+    if (h.native !== "") {
+      const nativeKind = h.native.startsWith("c:") ? "translated" : h.native.split(":", 1)[0];
+      natives.set(nativeKind, (natives.get(nativeKind) ?? 0) + 1);
+    }
   }
-  return { differences, outcomes };
+  return { differences, outcomes, natives };
 }
 
-function report(differences, outcomes, programs, show) {
-  const tally = [...outcomes].map(([k, n]) => `${k} ${n}`).join(", ");
-  const lines = [`${programs.length} programs compared (head: ${tally}); artifacts per program: ${FIELDS.join(", ")}`];
+function report(differences, outcomes, natives, programs, show, native) {
+  const tally = (counts) => [...counts].map(([k, n]) => `${k} ${n}`).join(", ") || "none";
+  const fields = native ? FIELDS : FIELDS.filter((f) => f !== "native");
+  const lines = [
+    `${programs.length} programs compared (head: ${tally(outcomes)}); artifacts per program: ${fields.join(", ")}`,
+    native
+      ? `wasm-native lane: the head's claimed modules translated with each side's translator (head: ${tally(natives)})`
+      : "wasm-native lane: NOT compared (--no-native)",
+  ];
   if (differences.length === 0) {
-    lines.push("IDENTICAL: every program's outcome, diagnostics, survey, IR and .wasm bytes match");
+    lines.push(
+      `IDENTICAL: every program's outcome, diagnostics, survey, IR and .wasm bytes match${native ? ", and every wasm-native translation (C text or refusal)" : ""}`,
+    );
   } else {
     lines.push(`DIFFERENT: ${differences.length} program(s) differ; the first ${Math.min(show, differences.length)}:`);
     for (const d of differences.slice(0, show)) {
@@ -285,7 +360,7 @@ function report(differences, outcomes, programs, show) {
       for (const f of d.fields) {
         if (f === "result") {
           lines.push(`      base ${d.b === undefined ? "has no result" : "ok"}; head ${d.h === undefined ? "has no result" : "ok"}`);
-        } else if (f === "outcome" || f === "diagnostics" || f === "survey") {
+        } else if (f === "outcome" || f === "diagnostics" || f === "survey" || f === "native") {
           lines.push(`      ${f} base: ${short(d.b[f])}`, `      ${f} head: ${short(d.h[f])}`);
         }
       }
@@ -304,6 +379,7 @@ async function main() {
       filter: { type: "string" },
       limit: { type: "string" },
       keep: { type: "boolean", default: false },
+      "no-native": { type: "boolean", default: false },
       "no-head-build": { type: "boolean", default: false },
       "repo-url": { type: "string", default: DEFAULT_REPO_URL },
     },
@@ -346,13 +422,14 @@ async function main() {
 
     const shards = Math.max(1, Math.ceil(jobs / 2));
     log(`compiling ${programs.length} programs with each compiler (${shards} processes per side, ${jobs} at once)`);
-    const base = compileTasks("base", baseRoot, programs, shards, scratch, values.keep);
-    const head = compileTasks("head", ROOT, programs, shards, scratch, values.keep);
+    const native = !values["no-native"];
+    const base = compileTasks("base", baseRoot, programs, shards, scratch, { keep: values.keep, native });
+    const head = compileTasks("head", ROOT, programs, shards, scratch, { keep: values.keep, native });
     await pool([...base.tasks, ...head.tasks], jobs);
 
-    const { differences, outcomes } = compare(programs, readRecords(base.resultFiles), readRecords(head.resultFiles));
+    const { differences, outcomes, natives } = compare(programs, readRecords(base.resultFiles), readRecords(head.resultFiles));
     process.stdout.write(`split-equiv: base ${baseSha} vs head ${headLabel}\n`);
-    report(differences, outcomes, programs, show);
+    report(differences, outcomes, natives, programs, show, native);
     if (values.keep) process.stdout.write(`scratch kept: ${scratch}\n`);
     return differences.length === 0 ? 0 : 1;
   } finally {
