@@ -660,6 +660,20 @@ reinterpretation of the bytes.
 **Tested by:** corpus 3013, 3014 and 3017 (both one-world lanes, claimed);
 TC-01..07 in `packages/compiler/test/wasm-typed-crossing.test.ts`.
 
+**Amendment (census item 10, PR 2): a typed array BUILT from a dynamic
+source copies, as in Node.** `new Float32Array(x)` over a dynamic `x`,
+or `new Kind(x)` through a constructor value (S043's item-10 PR 2
+clause), makes a fresh `$bytes`: an Array's elements or a typed array's
+are converted into it, so a later write to either side is not seen on
+the other, exactly Node's construction (only crossings alias, above).
+The same holds for the static `new Int32Array(f)` over a static typed
+array of another 32-bit kind. A DataView crosses into a dynamic value as
+a marked u8 bytes payload, chosen by its static `DataView` type (the IR
+has one bytes kind for a DataView and a Uint8Array, and the static
+`instanceof Uint8Array` answer trusts the same static types); its bytes
+alias as every bytes crossing does. **Tested by:** corpus 3015 and 3016;
+TC-12 in `wasm-typed-crossing.test.ts`.
+
 **Amendment (increment 21 stage A, island crossing): on the wasm tier,
 `jsMarshal` of a BARE `dyn`-typed OPERAND ALIASES rather than
 deep-copying — a SECOND registered exception to this entry's body,
@@ -4455,7 +4469,8 @@ catchably): `String(u)`, template conversion, arithmetic and deep
 equality. Calling or constructing through a `constructor` read this
 way refuses by name ("calling the Uint32Array constructor read from a
 dynamic value is not supported yet"; Node: "Constructor Uint32Array
-requires 'new'", or a new array), as does `a.constructor(…)` called as a
+requires 'new'", or a new array; answered since census item 10's PR 2
+amendment below), as does `a.constructor(…)` called as a
 method on any of the four kinds, catchably ("calling 'constructor' on a
 typed array held in a dynamic value is not supported yet"). Readers not audited for the kind
 (`structuredClone`, for one) trap.
@@ -4468,15 +4483,73 @@ key a number or a canonical numeric string) now stores into the shared
 array with Node's conversion: ToNumber of the value, then fround for
 Float32Array, ToUint32 for Uint32Array, ToInt32 for Int32Array; a
 canonical index past the end is ignored, as in Node. The typed side sees
-the write (S014's item-10 amendment). Still refused by name, where Node
-answers: a write of a non-index key ("assigning a non-index member of a
-typed array held in a dynamic value is not supported yet", where Node
-makes an own property) and a write of a non-primitive value ("assigning
-a non-primitive value into …", where Node would run its `valueOf`).
-A checked-boundary failure now names the kind it got ("got Uint32Array")
-rather than a generic object. **Tested by:** corpus 3017; TC-04 and
-TC-05 in `packages/compiler/test/wasm-typed-crossing.test.ts`; I-TYPED-02
-case 2 in `wasm-island-a.test.ts` (now a non-index write).
+the write (S014's item-10 amendment). Any other canonical numeric key —
+one whose ToString(ToNumber(key)) is the key itself, or "-0": `-1`,
+`"1.5"`, `NaN`, `Infinity` — is ignored after the value's ToNumber, as in
+Node (a typed array never makes an own property for such a key). Still
+refused by name, where Node answers, each an uncaught SC1090 fence that
+ends the program: a write of a key that is not numeric at all
+("assigning a non-index member of a typed array held in a dynamic value
+is not supported yet", where Node makes an own expando property) and a
+write of a non-primitive value under any key ("assigning a non-primitive
+value into …", where Node would run its `valueOf`). A checked-boundary
+failure now names the kind it got ("got Uint32Array", "got DataView")
+rather than a generic object. **Tested by:** corpus 3017 and 3016 (the
+ignored canonical numeric keys); TC-04, TC-05 and TC-12 in
+`packages/compiler/test/wasm-typed-crossing.test.ts`; I-TYPED-02 case 2
+in `wasm-island-a.test.ts` (now a non-index write).
+
+**Amendment (census item 10, PR 2): the typed-array constructors are
+values, and `new` through them builds Node's array.** On the one-world
+WasmGC lanes `Uint8Array`, `Uint32Array`, `Int32Array` and
+`Float32Array` read as a value (an argument, a binding, an array element)
+are the same interned function box a typed array's `constructor` reads
+as, so `Float32Array === new Float32Array(1).constructor` holds, as
+does the `constructor` of a static Uint32Array, Int32Array or
+Float32Array. `Float32Array.name`, `.length` (3) and
+`.BYTES_PER_ELEMENT` read straight off the identifier fold to Node's
+constants. `new Kind(x)` through a box, and the static `new
+Float32Array(x)` (any of the four kinds) over a dynamic `x`, build a
+fresh array as Node does: no argument, `undefined`, `null` or another
+primitive is a length (ToIndex after ToNumber; Node's RangeError
+"Invalid typed array length: -1" for a negative or infinite one); an
+Array copies its elements through ToNumber and the element conversion
+(fround, ToUint32, ToInt32, ToUint8; a hole reads `undefined`, so NaN,
+then 0 for an integer kind); a typed array of any of the four kinds is a
+converted copy, never an alias; a DataView is an array-like without a
+`length`, so the result is empty. Arguments past the first are
+evaluated and ignored, as Node does for each of these sources. The
+static `new Int32Array(f)` over a static Float32Array (or another
+32-bit kind) takes the same converted copy. Calling a box without `new`
+throws Node's catchable `TypeError: Constructor Float32Array requires
+'new'`. `v instanceof Float32Array` (or Uint32Array, Int32Array) over a
+dynamic `v`, and `instanceof` against a box, answer from the value's
+own kind: a dynamic typed array is an instance of its own kind's
+constructor only; a Uint8Array or Buffer of Uint8Array's, a DataView of
+none. Still refused by name, each an uncaught SC1090 fence where Node
+answers: `new Kind(x)` over any other source (an ArrayBuffer, a Set or
+other iterable, an array-like object; "new Int32Array(x) over a dynamic
+value of kind 'object' … is not supported yet", where Node walks its
+iterator or reads its `length`), over an Array holding an object or a
+symbol (Node runs its `valueOf`, or throws), and calling or constructing
+through a Buffer's box (Node's deprecated `Buffer(n)` factories).
+A static member of a box (`Kind.from`, `Kind.of`, `Kind.prototype`)
+read or called stops by name too ("calling 'from' on a typed-array
+constructor read from a dynamic value is not supported yet"; `prototype`
+refuses even where the object model makes ordinary functions'
+prototypes, since Node's is the real TypedArray prototype); `call`,
+`apply` and `bind` on a box are Function.prototype's, so `K.call(null,
+2)` throws the same "requires 'new'" TypeError as Node. Float64Array and
+the other kinds have no lowering, as values or otherwise (a build
+refusal), and an ArrayBuffer cannot cross into a dynamic value at all, so
+`new Kind(buffer)` through a box refuses at build time. A DataView —
+by its static type, which is what tells it from a Uint8Array, both
+being one bytes kind (S014's item-10 PR 2 clause) — enters a dynamic
+value marked as one: `new Float32Array(dv)` is empty, as in Node,
+`dv instanceof Uint8Array` is false, and a failed typed-array check
+names it.
+**Tested by:** corpus 3015 and 3016 (both one-world lanes, claimed);
+TC-08..TC-16 in `packages/compiler/test/wasm-typed-crossing.test.ts`.
 
 **Amendment (unit P): `Array.prototype.flat` and `Promise.all` on the
 island.** `flat` leaves the fenced list: it is modeled on island arrays

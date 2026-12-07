@@ -3764,6 +3764,8 @@ const TIER_FLOOR: string[] = [
   "3012-js-frozen-method-result.js",
   "3013-typed-array-params-shared.ts",
   "3014-typed-array-record-result.ts",
+  "3015-typed-ctor-value/main.ts",
+  "3016-typed-new-from-dyn/main.ts",
   "3017-typed-array-dyn-call-arg.ts",
 ];
 

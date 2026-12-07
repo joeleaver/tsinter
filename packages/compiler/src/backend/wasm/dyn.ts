@@ -1994,8 +1994,9 @@ export class DynBuilder {
     c.call(this.deps.bytesLen());
   }
 
-  /** A catchable named refusal of `what` on a dynamic typed array, then
-   * `pushNull` (the enclosing function's error answer). */
+  /** The named runtime fence on `what` over a dynamic typed array
+   * (DynDeps.fence: uncaught, it ends the program), then `pushNull`, the
+   * enclosing function's answer for the dead path that follows. */
   typedFence(c: Code, what: string, pushNull: (c: Code) => void): void {
     this.deps.fence(c, (x) =>
       this.deps.lit(x, `${what} a typed array held in a dynamic value is not supported yet`));
@@ -8590,9 +8591,18 @@ export class DynBuilder {
           c.end();
           if (this.objModelLive) {
             // Unit U4: an ordinary function's `prototype`, made on first use.
+            // (Item 10: not a typed-array constructor box's, which refuses
+            // by name below; Node's is the real TypedArray prototype.)
             c.localGet(1);
             this.deps.lit(c, "prototype");
             c.call(this.deps.strEq());
+            if (this.deps.bytesCtor !== undefined) {
+              this.fnPayload(c, (x) => x.localGet(0));
+              c.structGet(this.fnT(), FN_SIG);
+              c.i32Const(TYPED_CTOR_SIG);
+              c.i32Ne();
+              c.i32And();
+            }
             c.ifVoid();
             c.localGet(0);
             c.call(this.om.fnPrototype());
@@ -14230,6 +14240,18 @@ export class DynBuilder {
         // is Number) — not modeled, so a named fence rather than the own
         // member arms' "is not a function". An own member (and a typed
         // array, whose arm below fences already) is called as before.
+        // Item 10: a typed-array constructor box carries no static methods
+        // (`from`, `of`, …): a named stop, never "is not a function"
+        // (dyn-typed-ctor.ts). call/apply/bind and toString are below.
+        if (this.deps.bytesCtor !== undefined && !DynBuilder.FN_METHODS.has(method) && method !== "toString") {
+          c.localGet(K);
+          c.i32Const(DK.FUNC);
+          c.i32Eq();
+          c.ifVoid();
+          this.typedCtor.emitStaticCallFence(c, 0, method);
+          c.end();
+        }
+
         if (method === "constructor") {
           c.localGet(K);
           c.i32Const(DK.BYTES);

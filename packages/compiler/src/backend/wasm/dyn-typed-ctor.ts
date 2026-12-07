@@ -36,7 +36,7 @@
  * The box is marked by its signature code, TYPED_CTOR_SIG; dyn.ts and
  * objmodel.ts keep only the dispatch hooks. */
 import { Code } from "./code.js";
-import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF, FN_NAME, type DynBuilder } from "./dyn.js";
+import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF, FN_NAME, FN_SIG, type DynBuilder } from "./dyn.js";
 import { F64, I32, type ValType } from "./module.js";
 import { emitFlatCast } from "./strings.js";
 
@@ -423,6 +423,24 @@ export class TypedCtor {
       c.i32Const(0);
       this.k.mb.setBody(idx, [I32, this.k.deps.strRef()], c.bytes());
     });
+  }
+
+  /** Inline, inside a method call's FUNC arm (the receiver in local
+   * `recv`): when the receiver is a constructor box, a call of its static
+   * `method` (`Float32Array.from(…)`, `of`) stops by name, the box
+   * carrying none of them; any other function falls through. */
+  emitStaticCallFence(c: Code, recv: number, method: string): void {
+    const b = this.b;
+    b.fnPayload(c, (x) => x.localGet(recv));
+    c.structGet(b.fnT(), FN_SIG);
+    c.i32Const(TYPED_CTOR_SIG);
+    c.i32Eq();
+    c.ifVoid();
+    this.k.deps.fence(c, (x) =>
+      this.lit(x, `calling '${method}' on a typed-array constructor read from a dynamic value is not supported yet`));
+    c.refNull(b.dynT());
+    c.return_();
+    c.end();
   }
 
   /** `%w.dyn.typedCtorThunk`: the thunk a constructor box carries (its

@@ -8494,8 +8494,10 @@ export class Lowerer {
     if ((e.kind === "dynFrom" || e.kind === "jsMarshal") && e.value.type.kind === "bytes" && e.value.type.elem === "u8" && ts.isExpression(node) && this.provablyBuffer(node, 0)) {
       e = { ...e, isBuffer: true };
     }
-    // Item 10: likewise a provable DataView, so a failed typed-array check
-    // names it (typed-ctor-value.ts).
+    // Item 10: likewise a DataView, by its checker type (as the static
+    // `instanceof Uint8Array` answer trusts it), so a failed typed-array
+    // check names it and a construction reads it as Node does
+    // (typed-ctor-value.ts).
     e = markDataViewCrossing(this, node, e);
     // A union the plain re-tag declined (stranded NON-unit arms): when the
     // node's CHECKER type proves those arms away, they trap instead — the
@@ -10624,7 +10626,16 @@ export class Lowerer {
         kind: "jsOp", op: "globalGet", name: expr.expression.text, args: [], type: JSVAL, loc,
       };
       const arg = this.lowerExpr(expr.arguments[0]!);
-      // The one-world lanes have no engine to construct with: a
+      // Item 10: on the one-world lanes a typed array over a dynamic value
+      // builds Node's result from whatever the value turns out to be
+      // (typed-ctor-value.ts).
+      if (this.sharedDynamic) {
+        const bytesT = this.mapTypeOf(this.typeOf(expr));
+        const built = bytesT !== null ? typedNewFromDyn(this, bytesT, arg, loc) : null;
+        if (built !== null) return built;
+      }
+      // A lane with no engine to construct with (the one-world lanes took
+      // item 10's construction above): a
       // `new Uint8Array(u)` over a dynamic value narrowed to bytes takes the
       // checked-dynamic arm's validated bytes extraction, then the static
       // copy (what `unknown` did before).
@@ -10684,13 +10695,6 @@ export class Lowerer {
             loc,
           };
         }
-      }
-      // Item 10: a 32-bit typed array over a dynamic value builds Node's
-      // result on the one-world lanes (typed-ctor-value.ts).
-      if (this.sharedDynamic) {
-        const bytesT = this.mapTypeOf(this.typeOf(expr));
-        const built = bytesT !== null ? typedNewFromDyn(this, bytesT, arg, loc) : null;
-        if (built !== null) return built;
       }
       return { kind: "jsOp", op: "construct", args: [ctor, arg], type: JSVAL, loc };
     }

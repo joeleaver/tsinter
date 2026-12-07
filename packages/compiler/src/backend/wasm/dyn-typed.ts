@@ -197,8 +197,9 @@ export interface TypedKeySetFrame {
   lit: (c: Code, s: string) => void;
   /** `(bytes, f64 index, f64 value) -> ()` typedarrays.ts setElem. */
   set: (elem: TypedElem) => number;
-  /** The catchable named refusal `<what> a typed array held in a dynamic
-   * value is not supported yet`, which returns. */
+  /** The named runtime fence `<what> a typed array held in a dynamic
+   * value is not supported yet` [SC1090]: uncaught, it ends the program
+   * (dyn.ts typedFence; code after it is dead). */
   fence: (what: string) => void;
 }
 

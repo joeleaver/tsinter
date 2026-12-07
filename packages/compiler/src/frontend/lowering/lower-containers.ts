@@ -18,6 +18,7 @@ import { typeKey } from "../types.js";
 import { concatAll, dynFilterHelper, dynFlatMapHelper, dynRecvThrows, throwTypeError } from "./lower-dyn-walks.js";
 import { dynUndefinedExpr, isPrimitiveArgType, own, WidthLift, withEsFnName } from "./lowerer.js";
 import { dynArrayTarget, lowerDynArrayFromLength } from "./dyn-array-make.js";
+import { typedNewCrossKind } from "./typed-ctor-value.js";
 
 /** Lower an expression whose checker type is statically `undefined`/`void`.
  * Optional builtin arguments use this before their ordinary expected-type
@@ -6576,6 +6577,9 @@ const BYTES_CTORS: Record<string, IrBytesElem | undefined> = {
         return { kind: "bytesNew", source: src, type, loc };
       }
       if (src.type.kind === "bytes") {
+        // Item 10: a 32-bit source converts on the one-world lanes.
+        const crossed = typedNewCrossKind(L, type, src, loc);
+        if (crossed !== null) return crossed;
         L.noLowering(
           `new ${name} over a '${L.fmt(src.type)}'`,
           argNode,
