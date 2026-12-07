@@ -1,7 +1,8 @@
 /* switch statements: clause TDZ, hoisted function declarations in
  * clauses, the discriminant, and the union switch. */
 import * as ts from "../../ts7/adapter.js";
-import { type Lowerer, boundIdentifiersOf } from "../lowerer.js";
+import { type Lowerer } from "../lowerer.js";
+import { boundIdentifiersOf } from "../fn-ctx.js";
 import { BOOL, DYN, F64, IrExpr, IrLocal, IrStmt, IrType, STRING, SrcLoc, VOID } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { pureReemittable } from "../lower-exprs.js";

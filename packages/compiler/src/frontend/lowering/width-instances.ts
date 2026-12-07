@@ -11,7 +11,7 @@ import type { ScrDiagnostic } from "../../diagnostics/diagnostic.js";
 import { isJsSourceFile, locOf } from "../program.js";
 import { typeKey } from "../types.js";
 import type { Lowerer } from "./lowerer.js";
-import { PoisonError } from "./lowerer.js";
+import { PoisonError } from "./lower-errors.js";
 import { dynArmKey, isDynArmSite, stripParens } from "./dyn-arm.js";
 import { armRooted } from "./dyn-arm-rooted.js";
 import { type ArmTry, describeDiag, type FailureText, noteArmFailure } from "./arm-failures.js";

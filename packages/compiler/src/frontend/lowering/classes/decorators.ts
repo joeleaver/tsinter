@@ -2,7 +2,8 @@
  * (S136), guaranteed decoration throws and their fence, and the
  * post-collection analysis and %init lowering of a decorated class. */
 import * as ts from "../../ts7/adapter.js";
-import { type Lowerer, PoisonError } from "../lowerer.js";
+import { type Lowerer } from "../lowerer.js";
+import { PoisonError } from "../lower-errors.js";
 import { F64, IrExpr, IrStmt, IrType } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { ambientGlobalRootOf } from "../ambient-globals.js";

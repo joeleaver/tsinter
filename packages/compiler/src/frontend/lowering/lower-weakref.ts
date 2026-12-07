@@ -9,7 +9,8 @@
  * records. unregister and the other members keep the SC2020 fence. */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import { dynUndefinedExpr, nodeThrowExpr } from "./lowerer.js";
+import { dynUndefinedExpr } from "./binding-types.js";
+import { nodeThrowExpr } from "./lower-errors.js";
 import { locOf } from "../program.js";
 import { BOOL, DYN, F64, STRING, SYMBOL_T, UNDEFINED_T, typeKey, type IrExpr, type IrStmt, type SrcLoc } from "../../ir/nodes.js";
 

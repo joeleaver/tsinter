@@ -6,7 +6,7 @@ import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { BOOL } from "../../ir/nodes.js";
 import type { IrGlobal } from "../../ir/nodes.js";
-import { boundIdentifiersOf } from "./lowerer.js";
+import { boundIdentifiersOf } from "./fn-ctx.js";
 import { ModuleTdz, isAmbient, isStaticMember, isUnit, type TdzBinding } from "./module-tdz.js";
 
 /** A hot cluster's reference facts (cycle mode). */

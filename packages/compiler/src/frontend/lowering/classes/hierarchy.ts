@@ -3,7 +3,8 @@
  * devirtualization tests (overrides and shadows below a class), exact
  * receiver classes, upcasts, and accessor calls. */
 import * as ts from "../../ts7/adapter.js";
-import { type Lowerer, PoisonError } from "../lowerer.js";
+import { type Lowerer } from "../lowerer.js";
+import { PoisonError } from "../lower-errors.js";
 import { IrExpr, IrType, SrcLoc } from "../../../ir/nodes.js";
 import type { GenericFnInfo, ParamShape } from "../lower-calls.js";
 import { unsupportedDiag } from "../../../diagnostics/diagnostic.js";

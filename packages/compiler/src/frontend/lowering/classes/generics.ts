@@ -3,7 +3,8 @@
  * bindings, and statically dispatched generic method calls with their
  * `return this` narrowing. */
 import * as ts from "../../ts7/adapter.js";
-import { type Lowerer, PoisonError } from "../lowerer.js";
+import { type Lowerer } from "../lowerer.js";
+import { PoisonError } from "../lower-errors.js";
 import { IrExpr, IrType } from "../../../ir/nodes.js";
 import { MAX_GENERIC_INSTANCES, genericCallInstance, implicitCallInstance, type GenericFnInfo } from "../lower-calls.js";
 import { isGenericCallableMemberType, typeKey } from "../../types.js";
