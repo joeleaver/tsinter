@@ -93,6 +93,17 @@ describe("installPart", () => {
     expect(installedPartMethods(C)).toEqual(["a", "b", "c"]);
     expect(installedPartMethods(D)).toEqual(["d"]);
   });
+
+  test("hands out a frozen copy of the record, which a caller cannot change", () => {
+    class C {}
+    installPart(C, { a: () => 1 });
+    const seen = installedPartMethods(C);
+    expect(Object.isFrozen(seen)).toBe(true);
+    expect(() => (seen as (string | symbol)[]).push("forged")).toThrow(TypeError);
+    installPart(C, { b: () => 2 });
+    expect(seen).toEqual(["a"]);
+    expect(installedPartMethods(C)).toEqual(["a", "b"]);
+  });
 });
 
 describe("the Assembler's parts", () => {
