@@ -1163,7 +1163,7 @@ export class StreamBuilder {
    * parameter of the closure's own signature, not captured in its
    * environment, so the thunk must carry it across explicitly (the
    * adapter downcasts `this` from the generic %Readable root to the
-   * declaring class, per-signature — emitter.ts's `readThunkFor`). */
+   * declaring class, per-signature — assembler/stream/read-thunks.ts's `readThunkFor`). */
   readThunkSig(): number {
     if (this.readThunkSigField === null) {
       const rootRef = this.deps.rootRef();
@@ -1174,7 +1174,7 @@ export class StreamBuilder {
 
   /** `writeThunkSig` — `_write`'s glue: `(clos, this, chunk: bytes,
    * encoding: str, wreq: $wReq) -> void`. The wreq (NOT a pre-built
-   * callback closure) is the last argument: emitter.ts's `writeThunkFor`
+   * callback closure) is the last argument: assembler/stream/write-thunks.ts's `writeThunkFor`
    * adapter — built once per DECLARED callback signature, exactly like
    * `readThunkFor` refCasts `this` to the declaring class — is the one
    * place that knows the user's declared callback type, so IT builds the
@@ -1200,7 +1200,7 @@ export class StreamBuilder {
 
   /** `finalThunkSig` — `_final`'s glue: `(clos, this) -> void`. No wreq:
    * `_final` has no per-request identity, and its done-closure's env is
-   * just `this` (already a parameter) — `finalThunkFor` (emitter.ts,
+   * just `this` (already a parameter) — `finalThunkFor` (assembler/stream/write-thunks.ts,
    * mirroring `writeThunkFor`) builds it directly. May declare a 0-arg
    * prefix (no `this`-only form exists for option callbacks — every
    * stream callback's OWN first bound parameter is always `this` itself,
@@ -1370,7 +1370,7 @@ export class StreamBuilder {
    * shape (a single nullable-error argument, bound to the stream) is
    * exactly `_destroy(err, cb)`'s completion-callback shape already
    * built here; a per-closure-type adapter thunk (`finThunkFor`,
-   * emitter.ts, mirroring `destroyThunkFor`'s own template) is what
+   * assembler/stream/read-thunks.ts, mirroring `destroyThunkFor`'s own template) is what
    * actually calls the user's specific typed closure through it. */
   private finEntryT(): number {
     if (this.finEntryTField !== null) return this.finEntryTField;
@@ -4757,7 +4757,7 @@ export class StreamBuilder {
    * `destroyed` — `destroyErrCore` (the gate, above) already did, before
    * ever deciding whether to dispatch to an override, Node's own order.
    * Called directly when no override exists, or from the override's own
-   * done-closure landing site (emitter.ts's `doneClosFor`) with
+   * done-closure landing site (assembler/stream/done-clos.ts's `doneClosFor`) with
    * whatever error the override's callback actually received — which
    * may differ from (or clear) the error `_destroy` was originally
    * called with, Node's own contract. */
@@ -6376,7 +6376,7 @@ export class StreamBuilder {
    * already-spliced list, a correct no-op (Node's own cleanup() is
    * documented idempotent). ONE shared struct type + ONE shared thunk
    * function serve every registration (doneClosFor's own template,
-   * emitter.ts:3259 — captures differ per INSTANCE via struct.new's
+   * assembler/stream/done-clos.ts — captures differ per INSTANCE via struct.new's
    * fields, not per function). */
   private finCleanupStructField: number | null = null;
   private finCleanupFnField: number | null = null;
@@ -6813,7 +6813,7 @@ export class StreamBuilder {
    * pending write UNIFORMLY, including the one currently in flight — it
    * is simply the head of the same list, never popped until ITS OWN
    * completion callback runs (Node's real `clearBuffer`/`doWrite`
-   * shape). `writeThunkFor`/`finalThunkFor` (emitter.ts, mirroring
+   * shape). `writeThunkFor`/`finalThunkFor` (assembler/stream/write-thunks.ts, mirroring
    * `readThunkFor`) build the done-closures user overrides receive and
    * call back into `afterWriteCore`/`finalDoneCore` below — this file
    * never constructs a per-signature closure itself (it doesn't know the
@@ -7615,7 +7615,7 @@ export class StreamBuilder {
   }
 
   /* STAGE C PASS 2, Transform's `_transform` completion-callback landing
-   * (emitter.ts's `doneClosFor`/`dynDoneClosFor` "transform" kind) used
+   * (assembler/stream/done-clos.ts's `doneClosFor`/`dynDoneClosFor` "transform" kind) used
    * to live here as its own `afterTransformCore` function: `data`
    * arrives ALREADY EXTRACTED (doneClosFor's own union-arm read — the
    * completion callback's real declared type, per the project-local
@@ -7658,7 +7658,7 @@ export class StreamBuilder {
    * reset false immediately after) — it was write-only state until this
    * fix; nothing ever read it back. `writeDoneLandingCore`, below, is
    * the SHARED landing `doneClosFor`'s own "write"/"transform" kinds
-   * now call (emitter.ts) INSTEAD OF `afterWriteCore` directly: WS_SYNC
+   * now call (assembler/stream/done-clos.ts) INSTEAD OF `afterWriteCore` directly: WS_SYNC
    * true (still inside the synchronous `_write`/
    * `_transform` window) defers by ONE tick via `scheduleWriteCompletion`;
    * WS_SYNC false (the callback fired on some LATER turn, having
@@ -7724,7 +7724,7 @@ export class StreamBuilder {
    * rather than left as dead code). Two OTHER call sites bundled
    * push+completion the same way `afterTransformCore` did and needed
    * the same correction: `dynDoneClosFor`'s "transform" kind
-   * (emitter.ts) now routes through `writeDoneLandingCore` too, exactly
+   * (assembler/stream/done-clos.ts) now routes through `writeDoneLandingCore` too, exactly
    * mirroring `doneClosFor`'s own already-fixed "transform" kind — it
    * was NOT fixed when `doneClosFor` was, a gap discovered only while
    * removing `afterTransformCore`'s last callers. NAMED SIBLING, NOT
@@ -7885,7 +7885,7 @@ export class StreamBuilder {
 
   /** `(root, err, data, isTransform: i32) -> void` — PUBLIC: the shared
    * landing `doneClosFor`'s "write"/"transform" kinds call instead of
-   * `afterWriteCore` directly (emitter.ts). This section's own header
+   * `afterWriteCore` directly (assembler/stream/done-clos.ts). This section's own header
    * has the full measured mechanism story — the WS_SYNC_ERRORED flag,
    * the push/completion split, and (afterWriteCore's own header) the
    * queue-continuation/completion-tail split. */
@@ -8090,7 +8090,7 @@ export class StreamBuilder {
       // UNCONDITIONAL/immediate here, UNGATED by WS_SYNC — a bare
       // PassThrough's completion is still never deferred, unlike a
       // user-supplied _write/_transform's (routed through
-      // writeDoneLandingCore, emitter.ts's doneClosFor). Out of this
+      // writeDoneLandingCore, assembler/stream/done-clos.ts's doneClosFor). Out of this
       // round's authorized scope; this section's own header has the full
       // note (1814's own `mid` stage IS a bare PassThrough and stays
       // byte-exact regardless — verified, not just assumed).

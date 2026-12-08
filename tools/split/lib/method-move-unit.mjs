@@ -25,6 +25,12 @@
  *      the comment in member `in`'s leading comments that starts with
  *      `startsWith` moves to the front of moved method `to`'s; the blank
  *      lines after it go too. `in` may stay or move).
+ *      A comment that leads a moved method but belongs to the members after
+ *      it, such as a section header for fields that stay, stays in
+ *      emitter.ts where the method was (`keptComments`: the comment that
+ *      starts with `startsWith` must be moved method `in`'s first leading
+ *      comment; it keeps the blank lines before it, and the blank lines
+ *      after it leave with the method's lead).
  *   3. emitter.ts drops the imports only moved code used, imports the new
  *      parts after its last import, and installs them after the parts
  *      already installed.
@@ -99,7 +105,7 @@ const SIZE_CONFIG_FILE = "eslint.config.mjs";
 /* `parts`: part path under assembler/ (no extension) → { header (the part
  * file's header comment, without its opening), exportName, methods (the
  * Assembler method names it holds) }. */
-export function runMethodMoveUnit({ tag, parts: partsSpec, detachedDocs = [], repoints = [], oversize = {} }) {
+export function runMethodMoveUnit({ tag, parts: partsSpec, detachedDocs = [], keptComments = [], repoints = [], oversize = {} }) {
   const text = readFileSync(SRC, "utf8");
   const parts = Object.entries(partsSpec);
   for (const part of Object.keys(oversize)) if (!partsSpec[part]) throw new Error(`${tag}: oversize names ${part}, which is not a part`);
@@ -143,6 +149,28 @@ export function runMethodMoveUnit({ tag, parts: partsSpec, detachedDocs = [], re
       for (const l of rec.locals) throw new Error(`${tag}: Assembler.${n} references ${l}, which stays in emitter.ts (an import cycle)`);
       methodNode.set(n, rec);
     }
+  }
+
+  // Comments that lead a moved method but belong to what stays (a section
+  // header) stay in emitter.ts: the method's cut keeps the text from the
+  // end of the previous code's line through the comment's close.
+  const keptText = new Map(); // moved method name → the text its cut leaves
+  for (const { in: holder, startsWith } of keptComments) {
+    const rec = methodNode.get(holder);
+    if (!rec) throw new Error(`${tag}: keptComments: ${holder} is not a moved method`);
+    if (keptText.has(holder)) throw new Error(`${tag}: keptComments: ${holder} named twice`);
+    const lead = rec.span.lead;
+    const at = lead.indexOf(startsWith);
+    if (at < 0 || !/^[ \t]*$/.test(lead.slice(0, at))) throw new Error(`${tag}: keptComments: ${JSON.stringify(startsWith)} is not ${holder}'s first leading comment`);
+    const close = lead.indexOf("*/", at) + 2;
+    if (close < 2 || lead[close] !== "\n") throw new Error(`${tag}: keptComments: ${JSON.stringify(startsWith)} is not closed at a line's end`);
+    let end = close + 1;
+    while (/^[ \t]*\n/.test(lead.slice(end))) end = lead.indexOf("\n", end) + 1;
+    const absAt = text.indexOf(startsWith, rec.span.cut);
+    const absClose = text.indexOf("*/", absAt) + 2;
+    if (absAt < 0 || absClose > rec.node.getStart(psf)) throw new Error(`${tag}: keptComments: ${JSON.stringify(startsWith)} not found before ${holder}`);
+    keptText.set(holder, text.slice(rec.span.cut, absClose));
+    rec.span.lead = lead.slice(end);
   }
 
   // Detached doc comments move to the method they document. The comment
@@ -206,7 +234,7 @@ export function runMethodMoveUnit({ tag, parts: partsSpec, detachedDocs = [], re
 
   // emitter.ts.
   const edits = [...docEdits, ...importPruneEdits(text, psf, keptImports)];
-  for (const { span: s } of methodNode.values()) edits.push([s.cut, s.end, ""]);
+  for (const [n, { span: s }] of methodNode) edits.push([s.cut, s.end, keptText.get(n) ?? ""]);
   const lastImport = [...psf.statements].filter(ts.isImportDeclaration).at(-1);
   const partImports = parts.map(([part, { exportName }]) => `import { ${exportName} } from "${spec(WASM, join(OUT, `${part}.ts`))}";`);
   edits.push([lastImport.end, lastImport.end, "\n" + partImports.join("\n")]);
