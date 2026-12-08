@@ -34,7 +34,7 @@
 import type { DynBuilder } from "./dyn.js";
 import { DK, DYN_KIND, DYN_REF, ENTRY_VALUE } from "./dynb/layout.js";
 import { Code } from "./code.js";
-import { A_C, A_E, A_W, F_HID, F_NC, HAS_CONF, HAS_ENUM, HAS_GET, HAS_SET, HAS_VALUE, HAS_WRITABLE } from "./objmodel.js";
+import { A_C, A_E, A_W, F_HID, F_NC, HAS_CONF, HAS_ENUM, HAS_GET, HAS_SET, HAS_VALUE, HAS_WRITABLE } from "./om/layout.js";
 import type { IrExpr } from "../../ir/nodes.js";
 import type { SrcLoc } from "../../ir/nodes.js";
 import { I32, type ModuleBuilder, type ValType } from "./module.js";
@@ -141,7 +141,7 @@ export class ConsoleSwap {
 
   /** %w.console.define(target, key, value, get, set, mask) → i32 ok, with
    * om.defineOn's signature: what Object.defineProperty and
-   * defineProperties call where the box exists (objmodel.ts
+   * defineProperties call where the box exists (om/define.ts
    * defineFromDesc), and the hidden setter. A define of anything but the
    * box's `console` while it is the hidden accessor goes to defineOn as
    * given. That one applies over Node's {value: console, writable: true,

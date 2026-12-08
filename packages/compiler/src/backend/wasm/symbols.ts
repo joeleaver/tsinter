@@ -240,7 +240,7 @@ export class SymBuilder {
   /** A symbol property key's reserved string (dynamic objects keep every
    * property under a string key): U+D800 '@' '@' '#' then the symbol's id
    * as two code units (high half, low half). The lone surrogate prefix is
-   * SYM_KEY_PREFIX (objmodel.ts); program string keys spelled with it stop
+   * SYM_KEY_PREFIX (om/layout.ts); program string keys spelled with it stop
    * by name (dyn.ts keyGuard), so no string key aliases a symbol's. */
   private tableT(): number {
     this.keyTableType ??= this.mb.arrayType({ kind: "ref", nullable: true, typeIndex: this.symType }, true);

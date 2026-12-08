@@ -116,7 +116,6 @@ const SIZE_PENDING = [
   "backend/wasm/json.ts",
   "backend/wasm/net.ts",
   "backend/wasm/numfmt.ts",
-  "backend/wasm/objmodel.ts",
   "backend/wasm/path.ts",
   "backend/wasm/pow.ts",
   "backend/wasm/process.ts",
@@ -164,7 +163,6 @@ const SIZE_PENDING = [
   "frontend/lowering/surfaces.ts",
   "frontend/ts7/checker.ts",
   "frontend/types.ts",
-  "ir/validate.ts",
 ];
 
 /* Lines as the max-lines rule counts them: ESLint's line split, without

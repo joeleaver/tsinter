@@ -130,7 +130,7 @@ export function lowerObjModelStatic(L: Lowerer, call: ts.CallExpression, member:
     case "defineProperty": {
       if (!dyn0 || args.length < 3) return null;
       // A well-known symbol key (`Symbol.hasInstance`): its reserved
-      // string key (objmodel.ts SYM_KEY_PREFIX).
+      // string key (om/layout.ts SYM_KEY_PREFIX).
       const k = strip(args[1]!);
       if (ts.isPropertyAccessExpression(k) && L.isStdlibGlobal(k.expression, "Symbol")) {
         if (k.name.text !== "hasInstance") return null;
@@ -837,7 +837,7 @@ export function collectEs5(L: Lowerer, files: readonly ts.SourceFile[]): Es5Info
       L.pushDiag(unsupportedDiag("SC1090", locOf(base0), `extending classes not declared in the program ('${base0.getText()}')`));
     }
   }
-  // `class X extends <dynamic> {}`: a dynamic value (objmodel.ts dynClass).
+  // `class X extends <dynamic> {}`: a dynamic value (om/dyn-class.ts dynClass).
   // Iterative (walk): a thousands-deep expression must not overflow the
   // compiler's stack before the expression lowering's depth fence fires.
   for (const sf of jsFiles) {
@@ -1254,7 +1254,7 @@ export function lowerBuiltinBox(L: Lowerer, id: ts.Identifier): IrExpr | null {
 }
 
 /** The right side of `v instanceof Error` on the dynamic path: the Error
- * value (objmodel.ts instanceOf answers isError for it). */
+ * value (om/construct.ts instanceOf answers isError for it). */
 export function builtinBoxOperand(L: Lowerer, right: ts.Expression): IrExpr | null {
   const r = strip(right);
   if (!omActive(L) || !ts.isIdentifier(r) || r.text !== "Error" || !L.isStdlibGlobal(r, "Error")) return null;
@@ -1294,7 +1294,7 @@ export function lowerBuiltinBoxCall(L: Lowerer, call: ts.CallExpression): IrExpr
 }
 
 /** `class X extends <dynamic> {}` (no members) in a JavaScript function
- * or module: the class is a dynamic value (objmodel.ts dynClass). */
+ * or module: the class is a dynamic value (om/dyn-class.ts dynClass). */
 export function isDynClassDecl(L: Lowerer, node: ts.ClassLikeDeclaration): boolean {
   if (!omActive(L) || !isJsSourceFileName(node.getSourceFile().fileName)) return false;
   if (node.members.length > 0) return false;

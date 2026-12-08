@@ -59,7 +59,7 @@ import { forOfVarTarget } from "./hoisting.js";
       return { kind: "block", body: [], loc };
     }
     // Units U3 + U4: for-in over a dynamic value walks own and inherited
-    // enumerable keys (objmodel.ts forInKeys).
+    // enumerable keys (om/keys.ts forInKeys).
     // GH #247: the receiver binds once, and each visit re-checks the key
     // is still `in` it (Node's HasProperty, prototype chain included): a
     // key deleted before its turn is skipped. A string receiver's index

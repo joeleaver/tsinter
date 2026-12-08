@@ -6,7 +6,7 @@
  * malformed. */
 import { describe, expect, test } from "vitest";
 import { litHolesOf, litHolesProblem } from "../src/ir/lit-holes.js";
-import { validateModule } from "../src/ir/validate.js";
+import { validateModule } from "../src/ir/validate/module.js";
 import { DYN, F64, JSVAL, VOID, type IrExpr, type IrModule } from "../src/ir/nodes.js";
 
 const loc = { file: "t.ts", start: 0, end: 0 };
