@@ -21,7 +21,7 @@
  *
  * TWO CALL SITES, ONE ALGORITHM (§7.6's own "not a second algorithm"
  * requirement): this pure function is called (a) at COMPILE TIME by the
- * constant-folder (emitter.ts's own foldRegexArg) when folding
+ * constant-folder (assembler/strings/regex.ts's own foldRegexArg) when folding
  * `regexp.escape(<folded string>)` as a regex.new pattern/flags
  * argument, and (b) is the REFERENCE the WASM runtime case for the
  * general `regexp.escape` libCall (any string, not just a folded one —

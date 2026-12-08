@@ -96,7 +96,7 @@ export interface FsDeps {
   strRef: () => ValType;
   strType: () => number;
   /** `tsinter.fsCall`'s index, or a descriptive throw naming the op
-   * (emitter.ts's `fsCallFuncOrThrow`). */
+   * (assembler/process/host-funcs.ts's `fsCallFuncOrThrow`). */
   fsCallFunc: (op: number) => number;
   /** `emitEnsureCapacity`'s own signature — `need` pushes ONE i32 (bytes
    * needed beyond the cursor) and is emitted TWICE by the callee. */

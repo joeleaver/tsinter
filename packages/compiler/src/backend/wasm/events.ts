@@ -216,7 +216,7 @@ export interface EventsDeps {
    * no `return_()`/unwind bookkeeping needed. */
   reportUncaught: (c: Code, className: string, name: string, pushMessage: (c: Code) => void) => void;
   /** Board #75's identity-transparency rule: the ONE universal `(eqref)
-   * -> eqref` unwrap function (emitter.ts's `universalUnwrapFn` —
+   * -> eqref` unwrap function (assembler/closures/listener-identity.ts's `universalUnwrapFn` —
    * cascades every distinct listener-adapter marker type minted
    * anywhere in the whole module, disjoint by construction, order
    * irrelevant), returning an adapter's captured original or the value
@@ -226,7 +226,7 @@ export interface EventsDeps {
    * uses, without ever needing to know a func type themselves. Declared
    * lazily on first reference (from ANY identity site, in any order);
    * its BODY is finalized once, after the whole module has been walked
-   * (emitter.ts's `finalizeListenerUnwrap`, called from `Assembler.run`
+   * (assembler/closures/listener-identity.ts's `finalizeListenerUnwrap`, called from `Assembler.run`
    * right after the main per-function walk loop) — by then every
    * `.listeners()`/`.rawListeners()` call site has had its chance to
    * register a marker type, so the cascade this function's body builds
@@ -1183,13 +1183,13 @@ export class EventsBuilder {
    * NARROWER than the event's own canonical tuple (`ee.on('evt', (a:
    * string) => {...})` against a `(string, number)` event — legal Node,
    * JS's own "extra args ignored" rule) gets a closure ADAPTED to the
-   * full tuple, minted by the CALLER (emitter.ts's `listenerAdapterFn` —
+   * full tuple, minted by the CALLER (assembler/closures/listener-identity.ts's `listenerAdapterFn` —
    * the closure-minting family this header used to defer) and passed in
    * as `adapters`: one `{prefixClos, adapterFn}` pair per possible
    * declared-prefix arity, WIDEST FIRST (index 0 = arity N-1, down to
    * arity 0), cascaded below via `refTest` exactly like the exact-match
    * arm above it. `adapterBase` is the shared marker struct type
-   * (`listenerAdapterBase`, emitter.ts) every minted adapter's env
+   * (`listenerAdapterBase`, assembler/closures/listener-identity.ts) every minted adapter's env
    * subtypes — this method stays IrType-free per its own file header
    * (it never chooses a type, only tests/casts against numbers the
    * caller already resolved). `entryIdentity()`'s OTHER consumers

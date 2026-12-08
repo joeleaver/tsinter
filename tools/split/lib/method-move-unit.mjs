@@ -24,7 +24,8 @@
  *      been inserted between them) moves with the method (`detachedDocs`:
  *      the comment in member `in`'s leading comments that starts with
  *      `startsWith` moves to the front of moved method `to`'s; the blank
- *      lines after it go too. `in` may stay or move).
+ *      lines after it go too. `in` may stay or move, and so may `to`: a
+ *      `to` that stays gets the comment on the line before its first token).
  *      A comment that leads a moved method but belongs to the members after
  *      it, such as a section header for fields that stay, stays in
  *      emitter.ts where the method was (`keptComments`: the comment that
@@ -242,7 +243,10 @@ export function runMethodMoveUnit({ tag, host = ASSEMBLER_UNIT, init = null, par
   for (const { in: holder, startsWith, to } of detachedDocs) {
     const members = cls.members.filter((m) => memberName(m) === holder);
     if (members.length !== 1) throw new Error(`${tag}: detachedDocs: ${CLS} has ${members.length} members named ${holder}`);
-    if (!methodNode.has(to)) throw new Error(`${tag}: detachedDocs: ${to} is not a moved method`);
+    // The member the comment documents: a moved method, or one that stays.
+    const toRec = methodNode.get(to);
+    const toMembers = toRec ? [] : cls.members.filter((x) => memberName(x) === to);
+    if (!toRec && toMembers.length !== 1) throw new Error(`${tag}: detachedDocs: ${CLS} has ${toMembers.length} members named ${to}`);
     if (holder === to) throw new Error(`${tag}: detachedDocs: ${holder} already leads with the comment`);
     const m = members[0];
     const held = methodNode.get(holder);
@@ -259,8 +263,12 @@ export function runMethodMoveUnit({ tag, host = ASSEMBLER_UNIT, init = null, par
     while (/^[ \t]*\n/.test(src.slice(end))) end = src.indexOf("\n", end) + 1;
     if (held) held.span.lead = src.slice(0, lineStart) + src.slice(end);
     else docEdits.push([lineStart, end, ""]);
-    const rec = methodNode.get(to);
-    rec.span.lead = src.slice(lineStart, close) + "\n" + rec.span.lead;
+    if (toRec) toRec.span.lead = src.slice(lineStart, close) + "\n" + toRec.span.lead;
+    else {
+      // A member that stays gets it on the line before its first token.
+      const at = text.lastIndexOf("\n", toMembers[0].getStart(psf)) + 1;
+      docEdits.push([at, at, src.slice(lineStart, close) + "\n"]);
+    }
   }
 
   // What stays in the class's file: every statement, minus the moved
