@@ -136,9 +136,10 @@ export const typedIntegrityPart = {
   },
 
   /** `typedDefined`: the instance's count set to `count`: unconditionally
-   * right after a define (the level is 0 there), else only while the
-   * packed slot is below it (the level is 0 and the count smaller).
-   * Nothing on a hierarchy that is not live. */
+   * right after a define (the level is 0 there), else only when the
+   * packed slot is `count - 1` (the level is 0 and the field just written
+   * was the next to become a property). Nothing on a hierarchy that is
+   * not live. */
   emitTypedDefined(e: WExpr & { kind: "typedDefined" }): void {
     const c = this.fn.code;
     const slot = this.levelSlotOf(e.value);
@@ -155,8 +156,8 @@ export const typedIntegrityPart = {
     this.walkExpr(e.value);
     c.localTee(v);
     c.structGet(slot.struct, slot.field);
-    c.i32Const(e.count);
-    c.i32LtU();
+    c.i32Const(e.count - 1);
+    c.i32Eq();
     this.openIf();
     c.localGet(v);
     c.i32Const(e.count);

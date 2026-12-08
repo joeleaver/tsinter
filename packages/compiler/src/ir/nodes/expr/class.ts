@@ -131,12 +131,13 @@ export type IrExprClass =
    * that are properties so far (frontend/lowering/integrity-presence.ts),
    * as an f64; 0 where nothing freezes the hierarchy. */
   | { kind: "typedLevel"; value: IrExpr; nonzero?: true; defined?: true; type: IrType; loc: SrcLoc }
-  /** SEMANTICS.md S156: a constructor's record that the instance `value`
-   * (its `this`, borrowed) now has `count` of its hierarchy's public fields
+  /** SEMANTICS.md S156: a record that the class instance `value` (a
+   * borrowed local) now has `count` of its hierarchy's public fields
    * as properties (void). `afterAdd`: it directly follows a successful
    * field define, so the level is 0 and the store is unconditional;
-   * otherwise it raises the count only while the level is 0. Nothing where
-   * nothing reads the level. */
+   * otherwise it follows a write that may be a field's first, and raises
+   * the count only from `count - 1` (and while the level is 0). Nothing
+   * where nothing reads the level. */
   | { kind: "typedDefined"; value: IrExpr; count: number; afterAdd?: true; type: IrType; loc: SrcLoc }
   /** Field read `obj.f`. Refcounted fields come out retained (+1). */
   | { kind: "fieldGet"; obj: IrExpr; className: string; field: string; type: IrType; loc: SrcLoc }

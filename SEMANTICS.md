@@ -13939,7 +13939,9 @@ instance's public fields are properties so far: each constructor of the
 hierarchy that defines public fields stores the count once after its
 defines (once more before an initializer that runs code, when defines
 precede it, and once after each first assignment of a `declare`d or
-JavaScript constructor-assigned field). Only the out-of-line check and the
+JavaScript constructor-assigned field; a write of such a field that may be
+its first, in a branch or in code the constructor runs, adds a guarded
+store after it). Only the out-of-line check and the
 queries read it, so writes cost what they did; a class with no public field
 stores nothing.
 
@@ -13962,10 +13964,22 @@ stores nothing.
   rare: a record shape with an optional field almost always tracks
   presence (an ordered shape), and then the answer is exact;
 - freeze/seal/preventExtensions of an instance of a class with a
-  `declare`d (or JavaScript constructor-assigned) field whose first
-  assignment is not a top-level statement of its class's constructor, or
-  that the constructor can `return` before reaching: SC1090 at build time,
-  since when that field becomes a property depends on the run;
+  `declare`d (or JavaScript constructor-assigned) field whose first write
+  the count cannot place exactly: SC1090 at build time, since when that
+  field becomes a property depends on the run. Such a field's first write
+  may be anywhere (a branch, a loop, a method or function the constructor
+  calls, a method called after construction) and is exact when the field
+  has a window of its own: from the first constructor statement that may
+  write it (one holding a write of it, or, when another function writes
+  it, the first that runs program code) to its first top-level
+  `this.f = …`. Out of tier are two fields whose windows overlap (they
+  may become properties in either order), a window that opens before the
+  field definitions of the class and its bases finish (code that runs
+  before or among them, in a base constructor or an initializer, while
+  another function writes the field), a constructor that can `return`
+  before the top-level write, and, for a field with no top-level write (a
+  property from whichever write runs first, after construction too), a
+  second such field in the class or a subclass that defines fields;
 - a frozen representation (or one reaching it through a field, element or
   arm) crossing into dynamic code (`unknown`, `any`, a view): SC1090 at
   build time, since the dynamic side would not see its level;

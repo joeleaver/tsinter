@@ -12,3 +12,16 @@ export class Pt {
 export class Labeled extends Pt {
   label = "l";
 }
+
+// A property the constructor's init method may assign before the
+// constructor's own assignment: a property from that first write.
+export class Init {
+  constructor(early) {
+    this.init(early);
+    Object.preventExtensions(this);
+    this.q = "b";
+  }
+  init(early) {
+    if (early) this.q = "a";
+  }
+}

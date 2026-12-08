@@ -40,8 +40,11 @@ const REFUSALS: { id: string; src: string; message: RegExp }[] = [
   // The checker types `Object.freeze(new V())` as Readonly<V>, a record:
   // binding the result takes S125's named copy refusal, never a copy.
   { id: "r13-class-result-bound", src: "export {};\nclass V { a = 1; }\nconst v = Object.freeze(new V());\nconsole.log(v.a);", message: /^SC1090 a 'V' value where '.*' is expected: the slot would hold a COPY/ },
-  // A first assignment the presence count cannot place (integrity-presence.ts).
-  { id: "r11-declare-assigned-later", src: "export {};\nclass D { declare q: string; set(): void { this.q = \"x\"; } }\nconst d = new D();\nd.set();\nObject.freeze(d);\nconsole.log(d.q);", message: /^SC1090 Object\.freeze\/seal\/preventExtensions of an instance of 'D', whose field 'q' becomes a property at its first assignment, outside the constructor's top level/ },
+  // An assigned field's first write the presence count cannot place
+  // exactly (integrity-presence.ts).
+  { id: "r15-either-order", src: "export {};\nclass D {\n  declare q: string;\n  declare r: string;\n  constructor(c: boolean) { this.init(c); Object.preventExtensions(this); this.q = \"b\"; this.r = \"s\"; }\n  init(c: boolean): void { if (c) this.r = \"x\"; }\n}\nconsole.log(new D(true).q);", message: /^SC1090 Object\.freeze\/seal\/preventExtensions of an instance of 'D', whose fields 'r' and 'q' may become properties in either order/ },
+  { id: "r16-base-constructor-code", src: "export {};\nclass B { b = 1; constructor() { this.hook(); } hook(): void {} }\nclass D extends B {\n  declare q: string;\n  constructor() { super(); Object.freeze(this); this.q = \"z\"; }\n  hook(): void { this.q = \"x\"; }\n}\ntry { new D(); } catch (e) { console.log((e as Error).message); }", message: /^SC1090 Object\.freeze\/seal\/preventExtensions of an instance of 'D', whose field 'q' may become a property while its class's construction runs code, before the field definitions finish/ },
+  { id: "r17-late-field-then-subclass", src: "export {};\nclass D { declare q: string; set(): void { this.q = \"x\"; } }\nclass E extends D { e = 1; }\nconst d = new E();\nd.set();\nObject.freeze(d);\nconsole.log(d.q);", message: /^SC1090 Object\.freeze\/seal\/preventExtensions of an instance of 'D', whose field 'q' may become a property after its constructor returns, after the fields of subclass 'E'/ },
   { id: "r14-return-before-assignment", src: "export {};\nclass D {\n  declare q: string;\n  constructor(skip: boolean) {\n    if (skip) return;\n    this.q = \"x\";\n  }\n}\nconst d = new D(false);\nObject.freeze(d);\nconsole.log(d.q);", message: /^SC1090 Object\.freeze\/seal\/preventExtensions of an instance of 'D', whose constructor can return before its first assignment of 'q' makes it a property/ },
 ];
 
@@ -127,6 +130,110 @@ console.log(Object.isFrozen(a), Object.isFrozen(plain));
 Object.seal(a);
 Object.seal(plain);
 console.log(Object.isFrozen(a), Object.isSealed(a), Object.isFrozen(plain), Object.isSealed(plain));`,
+  },
+  {
+    // A `declare`d field first written outside its constructor (the old
+    // r11 stop): a property from that write, wherever it runs.
+    id: "declare-assigned-later",
+    src: `export {};
+class D {
+  declare q: string;
+  set(): void { this.q = "x"; }
+}
+const d = new D();
+d.set();
+Object.freeze(d);
+console.log(d.q, Object.isFrozen(d));
+const e = new D();
+Object.preventExtensions(e);
+try { e.set(); } catch (err) { console.log((err as Error).message); }
+console.log(e.q, Object.isFrozen(e));`,
+  },
+  {
+    // A first write in a method the constructor calls, before the freeze:
+    // the top-level write after it assigns a read-only property.
+    id: "first-write-in-called-method",
+    src: `export {};
+class D {
+  declare q: string;
+  constructor() { this.setQ(); Object.freeze(this); this.q = "z"; }
+  setQ(): void { this.q = "x"; }
+}
+try { new D(); } catch (e) { console.log((e as Error).message); }`,
+  },
+  {
+    // A first write in a branch: a property when the branch ran, an add
+    // when it did not.
+    id: "first-write-in-branch",
+    src: `export {};
+class D {
+  declare q: string;
+  constructor(c: boolean) { if (c) { this.q = "a"; } Object.preventExtensions(this); this.q = "b"; }
+}
+const d = new D(true); console.log(d.q, Object.isSealed(d));
+try { new D(false); } catch (e) { console.log((e as Error).message); }`,
+  },
+  {
+    // Inside a loop and a try, after a base class's and its own defines.
+    id: "first-write-in-loop-and-try",
+    src: `export {};
+class B { b = 1; }
+class D extends B {
+  declare q: string;
+  p = 2;
+  constructor(c: boolean) {
+    super();
+    for (let i = 0; i < 1; i++) { try { if (c) this.q = "a"; } finally { } }
+    Object.seal(this);
+    try { this.q = "b"; } catch (e) { console.log((e as Error).message); }
+  }
+}
+const d = new D(true); console.log(d.q, Object.isSealed(d), Object.isFrozen(d));
+const d2 = new D(false); console.log(d2.q, Object.isSealed(d2));`,
+  },
+  {
+    // Through a function the constructor passes its instance to, and
+    // through an increment in a method.
+    id: "first-write-through-function-and-incdec",
+    src: `export {};
+function setQ(d: D): void { d.q = "f"; }
+class D {
+  declare q: string;
+  n = 1;
+  constructor() { setQ(this); Object.freeze(this); try { this.q = "z"; } catch (e) { console.log((e as Error).message); } }
+}
+console.log(new D().q);
+class N {
+  declare k: number;
+  constructor() { this.bump(); Object.freeze(this); try { this.k = 5; } catch (e) { console.log((e as Error).message); } }
+  bump(): void { this.k = 0; this.k++; }
+}
+console.log(new N().k);`,
+  },
+  {
+    // Through an alias of the instance, and through a base constructor's
+    // call of an overridden method (the base has no field, so nothing it
+    // defines can follow that write).
+    id: "first-write-through-alias-and-base-hook",
+    src: `export {};
+class D {
+  declare q: string;
+  constructor(c: boolean) {
+    const self: D = this;
+    if (c) self.q = "a";
+    Object.preventExtensions(this);
+    this.q = "b";
+  }
+}
+const d = new D(true); console.log(d.q, Object.isSealed(d));
+try { new D(false); } catch (e) { console.log((e as Error).message); }
+class B { constructor() { this.hook(); } hook(): void {} }
+class H extends B {
+  declare q: string;
+  constructor() { super(); Object.freeze(this); this.q = "z"; }
+  hook(): void { this.q = "x"; }
+}
+try { new H(); } catch (e) { console.log((e as Error).message); }`,
   },
   {
     // The construction window in a sloppy script: the write to a field not
