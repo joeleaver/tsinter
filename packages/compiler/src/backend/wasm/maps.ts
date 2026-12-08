@@ -76,7 +76,7 @@
  * appends after the clear are still visited) fall out for free.
  *
  * Every op below is interned per the FULL (key type, value type)
- * representation — a string built from emitter.ts's `mapInfoFor`
+ * representation — a string built from assembler/keys/map-info.ts's `mapInfoFor`
  * (`map(${vecKeyFor(keyType)},${vecKeyFor(valueType)})`), NOT the
  * coarser (keyKind, valKind) PAIR an earlier draft of this comment
  * claimed: two maps sharing a (keyKind, valKind) but differing in the

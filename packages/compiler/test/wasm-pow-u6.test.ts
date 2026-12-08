@@ -130,12 +130,12 @@ function hostPowUses(text: string): string[] {
   return hits;
 }
 
-/** The text of emitter.ts's tryFoldFloatConst, from its declaration to its matching close brace (by tokens). */
+/** The text of assembler/ops/binary.ts's tryFoldFloatConst, from its declaration to its matching close brace (by tokens). */
 function tryFoldFloatConstText(): string {
   // The fold rule lives in backend/float-fold.ts (shared with the native lanes since
   // the Math-the-same unit); the wasm emitter's tryFoldFloatConst only delegates to it.
-  const emitter = readFileSync(fileURLToPath(new URL("../src/backend/wasm/emitter.ts", import.meta.url)), "utf8");
-  expect(emitter).toContain("return foldFloatConst(e);");
+  const part = readFileSync(fileURLToPath(new URL("../src/backend/wasm/assembler/ops/binary.ts", import.meta.url)), "utf8");
+  expect(part).toContain("return foldFloatConst(e);");
   const text = readFileSync(fileURLToPath(new URL("../src/backend/float-fold.ts", import.meta.url)), "utf8");
   const at = text.indexOf("export function foldFloatConst(");
   expect(at).toBeGreaterThan(0);

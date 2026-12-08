@@ -1276,7 +1276,7 @@ const TIER_FLOOR: string[] = [
   // that a NaN's bit pattern depends on its PROVENANCE (literal-folded
   // vs. genuinely runtime-computed) on BOTH Node and this tier — this
   // tier now folds literal-operand float arithmetic at compile time
-  // (emitter.ts's emitBin) the same way V8 folds it, matching Node's
+  // (assembler/ops/binary.ts's emitBin) the same way V8 folds it, matching Node's
   // bytes on every provenance measured (SEMANTICS.md S036) — 1660 is
   // this fix's own corpus pin for the literal-fold case (`0/0`).
   "1660-buffer-read-write-num.ts",

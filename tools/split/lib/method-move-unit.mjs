@@ -11,7 +11,9 @@
  *   1. The methods in `parts` move into part files: `export const <name> =
  *      { <methods> } satisfies ThisType<Assembler> & PartMethods;` plus a
  *      module augmentation of emitter.ts declaring each method on the
- *      Assembler interface. A method keeps its original relative order in
+ *      Assembler interface. A method whose parameter default reads `this`
+ *      gains a leading `this: Assembler` parameter, erased at emit
+ *      (assembler-parts.mjs's withThisParam). A method keeps its original relative order in
  *      its part. A method that would mean something else outside a class
  *      body is refused (super, arguments, new.target, a #private name, the
  *      polymorphic this type, an accessor, a static, an overload, a
