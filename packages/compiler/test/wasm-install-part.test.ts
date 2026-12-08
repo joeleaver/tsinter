@@ -2,8 +2,9 @@
  * land on the prototype exactly as class methods do, and a part can never
  * shadow a member. Plus the Assembler's own parts, as emitter.ts installs
  * them, and a real Assembler instance, whose fields must not hide them;
- * and the same for BytesBuilder (typedarrays.ts, parts under typed/) and
- * DynBuilder (dyn.ts, parts under dynb/). */
+ * and the same for BytesBuilder (typedarrays.ts, parts under typed/),
+ * DynBuilder (dyn.ts, parts under dynb/) and ObjModel (objmodel.ts, parts
+ * under om/). */
 import { describe, expect, test } from "vitest";
 import { installPart, installedPartMethods, type PartAccessors, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";
 import { Assembler } from "../src/backend/wasm/emitter.js";
@@ -246,6 +247,20 @@ import { dynDispatchPart } from "../src/backend/wasm/dynb/dispatch.js";
 import { dynInvokeRawPart } from "../src/backend/wasm/dynb/invoke-raw.js";
 import { dynStrReplacePart } from "../src/backend/wasm/dynb/str-replace.js";
 import { dynAccessorsPart } from "../src/backend/wasm/dynb/accessors.js";
+import { ObjModel } from "../src/backend/wasm/objmodel.js";
+import { omKitPart } from "../src/backend/wasm/om/kit.js";
+import { omEntriesPart } from "../src/backend/wasm/om/entries.js";
+import { omCellsPart } from "../src/backend/wasm/om/cells.js";
+import { omSetPart } from "../src/backend/wasm/om/set.js";
+import { omProtoPart } from "../src/backend/wasm/om/proto.js";
+import { omDefinePart } from "../src/backend/wasm/om/define.js";
+import { omDescriptorsPart } from "../src/backend/wasm/om/descriptors.js";
+import { omKeysPart } from "../src/backend/wasm/om/keys.js";
+import { omDeletePart } from "../src/backend/wasm/om/delete.js";
+import { omIntegrityPart } from "../src/backend/wasm/om/integrity.js";
+import { omConstructPart } from "../src/backend/wasm/om/construct.js";
+import { omBindPart } from "../src/backend/wasm/om/bind.js";
+import { omDynClassPart } from "../src/backend/wasm/om/dyn-class.js";
 
 class Probe {
   base(): number {
@@ -723,5 +738,53 @@ describe("the DynBuilder's parts", () => {
     expect(names.filter((n) => Object.hasOwn(dyn, n))).toEqual([]);
     // Control: the instance carries the class's fields as own properties.
     expect(Object.hasOwn(dyn, "fns")).toBe(true);
+  });
+});
+
+describe("the ObjModel's parts", () => {
+  const omParts: [string, object][] = [
+    ["omKitPart", omKitPart],
+    ["omEntriesPart", omEntriesPart],
+    ["omCellsPart", omCellsPart],
+    ["omSetPart", omSetPart],
+    ["omProtoPart", omProtoPart],
+    ["omDefinePart", omDefinePart],
+    ["omDescriptorsPart", omDescriptorsPart],
+    ["omKeysPart", omKeysPart],
+    ["omDeletePart", omDeletePart],
+    ["omIntegrityPart", omIntegrityPart],
+    ["omConstructPart", omConstructPart],
+    ["omBindPart", omBindPart],
+    ["omDynClassPart", omDynClassPart],
+  ];
+
+  test("the parts listed here are exactly the parts objmodel.ts installs", () => {
+    const listed = omParts.flatMap(([, part]) => Object.keys(part));
+    expect([...installedPartMethods(ObjModel)].sort()).toEqual(listed.sort());
+  });
+
+  test("every method of every part is on ObjModel.prototype, as installed, not enumerable", () => {
+    for (const [name, part] of omParts) {
+      const keys = Object.keys(part);
+      expect(keys.length, name).toBeGreaterThan(0);
+      for (const key of keys) {
+        const d = Object.getOwnPropertyDescriptor(ObjModel.prototype, key);
+        expect(d?.value, `${name}.${key}`).toBe((part as Record<string, unknown>)[key]);
+        expect(d?.enumerable, `${name}.${key}`).toBe(false);
+      }
+    }
+  });
+
+  // As for the Assembler: a field named like a part method would be an
+  // own property of every instance and hide the method.
+  test("an ObjModel instance has no own property named like a method installPart put on its prototype", () => {
+    const dyn = {} as ConstructorParameters<typeof ObjModel>[0]; // the constructor only stores it
+    const om = new ObjModel(dyn);
+    const names = installedPartMethods(ObjModel);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((n) => Object.hasOwn(om, n))).toEqual([]);
+    // Control: the instance carries the class's fields as own properties.
+    expect(Object.hasOwn(om, "d")).toBe(true);
+    expect(Object.hasOwn(om, "boundType")).toBe(true);
   });
 });

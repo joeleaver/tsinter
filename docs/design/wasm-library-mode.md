@@ -534,7 +534,7 @@ files in all):
 | `events.ts`, `promises.ts`, `timers.ts`, `nexttick.ts` | 32 | listener lists, promise reaction queues, timer queues |
 | `typedarrays.ts` and `typed/` | 30 | typed-array copies, fills and searches |
 | `strings.ts`, `strdec.ts`, `numfmt.ts`, `ropes.ts` | 27 | string search, split, replace and padding; number formatting; rope flattening |
-| `objmodel.ts`, `proto-ic.ts`, `ic-*.ts`, `shapes.ts`, `symbols.ts`, `bigint.ts`, `date.ts`, `asm.ts` | 21 | prototype and shape walks, BigInt arithmetic, date math |
+| `objmodel.ts` and `om/`, `proto-ic.ts`, `ic-*.ts`, `shapes.ts`, `symbols.ts`, `bigint.ts`, `date.ts`, `asm.ts` | 21 | prototype and shape walks, BigInt arithmetic, date math |
 | `maps.ts` | 16 | Map and Set hashing, probing and rehash |
 | `regex-interpreter.ts`, `regex-compiler.ts`, `regex-value.ts` | 14 | the backtracking regex engine (one charge per step of its dispatch loop) and its compiler |
 | `sort.ts`, `arrays.ts` | 8 | the sort drivers and `indexOf`-style searches |
