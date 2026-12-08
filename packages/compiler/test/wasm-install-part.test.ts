@@ -5,8 +5,8 @@
  * and the same for BytesBuilder (typedarrays.ts, parts under typed/),
  * DynBuilder (dyn.ts, parts under dynb/), VecBuilder (arrays.ts, parts
  * under vec/), MapBuilder (maps.ts, parts under map/), ObjModel
- * (objmodel.ts, parts under om/) and StreamBuilder (stream.ts, parts
- * under streamb/). */
+ * (objmodel.ts, parts under om/), StreamBuilder (stream.ts, parts
+ * under streamb/) and InspectBuilder (inspect.ts, parts under inspb/). */
 import { describe, expect, test } from "vitest";
 import { installPart, installedPartMethods, type PartAccessors, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";
 import { Assembler } from "../src/backend/wasm/emitter.js";
@@ -297,6 +297,24 @@ import { sbWriteCompletionPart } from "../src/backend/wasm/streamb/write-complet
 import { sbTransformPart } from "../src/backend/wasm/streamb/transform.js";
 import { sbWritableOpsPart } from "../src/backend/wasm/streamb/writable-ops.js";
 import { sbOverridesPart } from "../src/backend/wasm/streamb/overrides.js";
+import { InspectBuilder } from "../src/backend/wasm/inspect.js";
+import { inspBufferPart } from "../src/backend/wasm/inspb/buffer.js";
+import { inspWidthPart } from "../src/backend/wasm/inspb/width.js";
+import { inspQuotePart } from "../src/backend/wasm/inspb/quote.js";
+import { inspLeavesPart } from "../src/backend/wasm/inspb/leaves.js";
+import { inspStackPart } from "../src/backend/wasm/inspb/stack.js";
+import { inspFramesPart } from "../src/backend/wasm/inspb/frames.js";
+import { inspGroupPart } from "../src/backend/wasm/inspb/group.js";
+import { inspEndPart } from "../src/backend/wasm/inspb/end.js";
+import { inspCircularPart } from "../src/backend/wasm/inspb/circular.js";
+import { inspErrorsPart } from "../src/backend/wasm/inspb/errors.js";
+import { inspDynPart } from "../src/backend/wasm/inspb/dyn.js";
+import { inspDynWalkPart } from "../src/backend/wasm/inspb/dyn-walk.js";
+import { inspAssertRenderPart } from "../src/backend/wasm/inspb/assert-render.js";
+import { inspCfValuePart } from "../src/backend/wasm/inspb/cf-value.js";
+import { inspMyersForwardPart } from "../src/backend/wasm/inspb/myers-forward.js";
+import { inspMyersBacktrackPart } from "../src/backend/wasm/inspb/myers-backtrack.js";
+import { inspDiffPrintPart } from "../src/backend/wasm/inspb/diff-print.js";
 
 class Probe {
   base(): number {
@@ -958,5 +976,59 @@ describe("the StreamBuilder's parts", () => {
     // Control: the instance carries the class's fields as own properties.
     expect(Object.hasOwn(sb, "fns")).toBe(true);
     expect(Object.hasOwn(sb, "finCleanupStructField")).toBe(true);
+  });
+});
+
+describe("the InspectBuilder's parts", () => {
+  const inspParts: [string, object][] = [
+    ["inspBufferPart", inspBufferPart],
+    ["inspWidthPart", inspWidthPart],
+    ["inspQuotePart", inspQuotePart],
+    ["inspLeavesPart", inspLeavesPart],
+    ["inspStackPart", inspStackPart],
+    ["inspFramesPart", inspFramesPart],
+    ["inspGroupPart", inspGroupPart],
+    ["inspEndPart", inspEndPart],
+    ["inspCircularPart", inspCircularPart],
+    ["inspErrorsPart", inspErrorsPart],
+    ["inspDynPart", inspDynPart],
+    ["inspDynWalkPart", inspDynWalkPart],
+    ["inspAssertRenderPart", inspAssertRenderPart],
+    ["inspCfValuePart", inspCfValuePart],
+    ["inspMyersForwardPart", inspMyersForwardPart],
+    ["inspMyersBacktrackPart", inspMyersBacktrackPart],
+    ["inspDiffPrintPart", inspDiffPrintPart],
+  ];
+
+  test("the parts listed here are exactly the parts inspect.ts installs", () => {
+    const listed = inspParts.flatMap(([, part]) => Object.keys(part));
+    expect([...installedPartMethods(InspectBuilder)].sort()).toEqual(listed.sort());
+  });
+
+  test("every method of every part is on InspectBuilder.prototype, as installed, not enumerable", () => {
+    for (const [name, part] of inspParts) {
+      const keys = Object.keys(part);
+      expect(keys.length, name).toBeGreaterThan(0);
+      for (const key of keys) {
+        const d = Object.getOwnPropertyDescriptor(InspectBuilder.prototype, key);
+        expect(d?.value, `${name}.${key}`).toBe((part as Record<string, unknown>)[key]);
+        expect(d?.enumerable, `${name}.${key}`).toBe(false);
+      }
+    }
+  });
+
+  // As for the Assembler: a field named like a part method would be an
+  // own property of every instance and hide the method.
+  test("an InspectBuilder instance has no own property named like a method installPart put on its prototype", () => {
+    // The constructor only stores its arguments.
+    const mb = {} as ConstructorParameters<typeof InspectBuilder>[0];
+    const deps = {} as ConstructorParameters<typeof InspectBuilder>[1];
+    const ib = new InspectBuilder(mb, deps);
+    const names = installedPartMethods(InspectBuilder);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((n) => Object.hasOwn(ib, n))).toEqual([]);
+    // Control: the instance carries the class's fields as own properties.
+    expect(Object.hasOwn(ib, "fns")).toBe(true);
+    expect(Object.hasOwn(ib, "ibField")).toBe(true);
   });
 });

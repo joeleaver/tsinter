@@ -79,7 +79,7 @@ export interface ChildProcDeps {
   /** `(f64) -> string`, Node's Number -> String. */
   f64ToStr: () => number;
   /** `(string) -> string`, util.inspect of a string under the default
-   * options (inspect.ts's formatPrimitive string arm). */
+   * options (inspb/leaves.ts's formatPrimitive string arm). */
   inspectStr: () => number;
   /** `(string) -> f64`: Node's Linux signal number for a name, 15 for
    * "", -1 when unknown (process.ts). */

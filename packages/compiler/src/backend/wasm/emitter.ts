@@ -2538,7 +2538,7 @@ export class Assembler {
    * `this.fn`). `this.insp.*` (InspectBuilder), `this.strEqHelper()`,
    * `this.exc()`, `emitSetCellError` (explicit `c` param), and
    * `pushStrLitInto` (explicit `c` param) are all module-level and safe
-   * to call from anywhere, exactly like inspect.ts's own growEq/
+   * to call from anywhere, exactly like inspb/circular.ts's own growEq/
    * circCheck/seenPush already do. */
 
   sameValueF64Func: number | null = null;
@@ -2578,7 +2578,7 @@ export class Assembler {
    * a fresh mid slot is only opened after the previous one's frame has
    * fully closed; a `deep`/`setActive` flag pair mirroring memos.deep /
    * (memos.set !== undefined); and the promoted set itself, kept as the
-   * two parallel growable eqref arrays below (modeled on inspect.ts's
+   * two parallel growable eqref arrays below (modeled on inspb/circular.ts's
    * circCheck/seenPush precedent, doubled for pairs) — a flat scan of
    * both columns for a value is exactly Set-membership, since every
    * push adds both sides. deqLeave classifies its own cleanup by the

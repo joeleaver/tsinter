@@ -112,7 +112,12 @@ const SIZE_PENDING = [
   "backend/wasm/hostev.ts",
   "backend/wasm/http-llhttp.ts",
   "backend/wasm/http.ts",
-  "backend/wasm/inspect.ts",
+  // one 1096-line method (dynV: the dyn walker) whose body is one build over shared locals and closures; not cut by a
+  // pure move
+  "backend/wasm/inspb/dyn-walk.ts",
+  // one 879-line method (cfValue: assert's failure-message printer) whose body is one build over shared locals and
+  // closures; not cut by a pure move
+  "backend/wasm/inspb/cf-value.ts",
   "backend/wasm/json.ts",
   "backend/wasm/net.ts",
   "backend/wasm/numfmt.ts",

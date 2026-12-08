@@ -345,11 +345,11 @@ export const assertLibCallPart = {
       // cycle-safe memo (deepEqHelper's own wrapper, lower-assert-deep.ts) —
       // NEVER throws (not in the may-throw seed set; every deepEqHelper
       // walk body is straight-line, no suspension or throw mid-compare).
-      // Modeled on inspect.ts's circCheck/seenPush eqref-stack
+      // Modeled on inspb/circular.ts's circCheck/seenPush eqref-stack
       // machinery, doubled into a two-column stack (%w.assert.deqEnter/
       // deqLeave below): concrete record/array/map struct refs are
       // subtypes of `eq` in WasmGC by construction, so no cast is
-      // needed at the call site (the SAME fact inspect.ts's own
+      // needed at the call site (the SAME fact inspb/circular.ts's own
       // circular quartet already relies on). deqEnter's result is
       // Node's REAL set-of-values memo verdict, not a bool — see
       // ir/nodes.ts's own doc comment on "assert.deqEnter".

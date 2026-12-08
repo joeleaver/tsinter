@@ -77,7 +77,7 @@ export const assertDeepEqualMemoPart = {
   },
 
   /** Grow one deq pair-memo side to hold `need` slots, preserving
-   * `keep` — the exact shape of inspect.ts's growEq. */
+   * `keep` — the exact shape of inspb/circular.ts's growEq. */
   growDeqSide(cacheField: "growDeqAFunc" | "growDeqBFunc", global: number): number {
     if (this[cacheField] !== null) return this[cacheField]!;
     const arrT = this.deqArrType();

@@ -619,7 +619,7 @@ test("dyn.ts/json.ts/inspect.ts: every function with a BYTES arm emits a VALID m
   });
 
   // Every dyn.ts function whose BYTES arm this increment added, plus
-  // json.ts's stringifyDyn (putDyn's entry point) and inspect.ts's dyn
+  // json.ts's stringifyDyn (putDyn's entry point) and inspb/dyn-walk.ts's dyn
   // walker — forced UNCONDITIONALLY, the sweep's whole point.
   dyn.strictEq();
   dyn.hasOwn();

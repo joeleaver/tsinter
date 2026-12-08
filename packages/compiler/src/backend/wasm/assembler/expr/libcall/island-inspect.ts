@@ -117,7 +117,7 @@ export const libCallIslandInspectPart = {
           return;
         }
         if (e.fn === "insp.str") {
-          // formatPrimitive's string arm (inspect.ts): the quoting ladder,
+          // formatPrimitive's string arm (inspb/leaves.ts): the quoting ladder,
           // the 10000-unit cap and the per-line ` +` continuation, which
           // reads the layout engine's indentation global. Never throws.
           this.walkExpr(e.args[0]!);
@@ -152,7 +152,7 @@ export const libCallIslandInspectPart = {
           // (lower-inspect.ts's isBuffer checker-type gate — only reaches
           // here for a real, u8-elem Buffer): `bufferForm`'s own
           // `<Buffer aa bb ..>` hex renderer, the SAME self-contained
-          // helper the dyn walker's BYTES/isBuffer arm calls (inspect.ts).
+          // helper the dyn walker's BYTES/isBuffer arm calls (inspb/frames.ts).
           // Never throws.
           this.walkExpr(e.args[0]!);
           code.call(this.insp.bufferForm());
@@ -169,7 +169,7 @@ export const libCallIslandInspectPart = {
           return;
         }
         if (e.fn === "insp.dyn" || e.fn === "insp.dynS" || e.fn === "insp.jsval") {
-          // The dyn walker (inspect.ts): the one runtime type whose shape
+          // The dyn walker (inspb/dyn-walk.ts): the one runtime type whose shape
           // lives in the value, so the traversal is emitted code rather
           // than a synthesized helper. `dynS` is format's %s twin — a dyn
           // STRING passes verbatim there and quotes everywhere else.
@@ -245,7 +245,7 @@ export const libCallIslandInspectPart = {
           e.fn === "insp.circular" ||
           e.fn === "insp.error"
         ) {
-          // The LAYOUT engine (inspect.ts): the frame stack that
+          // The LAYOUT engine (inspb/): the frame stack that
           // reduceToSingleString and groupArrayElements run over, the
           // circular quartet, and the error leaf. The frontend's
           // synthesized per-type helpers drive the whole protocol, so
