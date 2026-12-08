@@ -43,7 +43,7 @@ test("nexttick.ts: enqueueRaw + drain emit a VALID module and dispatch the bare 
 
   // Trivial structural stub for the ONE dep enqueue()/drain() need beyond
   // the raw path itself — a zero-capture `() => void` closure pair, RIGHT
-  // TYPE (the real recursive struct/func pair emitter.ts's closPairFor
+  // TYPE (the real recursive struct/func pair assembler/closures/types.ts's closPairFor
   // builds — drain()'s CB branch does `structGet(clos, 0); callRef(fn)`,
   // which only type-checks against this exact shape), never instantiated
   // in this test. No enqueue() (CB-shaped entries) is exercised here;

@@ -159,7 +159,7 @@ export class RegexInterpreterBuilder {
   private readonly fns = new Map<string, number>();
   // CASINGBUILDER DEDUP RULING (CP4 back half, measured at embedding):
   // an INJECTED CasingBuilder, when the caller already has one (as
-  // emitter.ts's own `get casing()` does — this is the intended
+  // assembler/builders/text.ts's own `get casing()` does — this is the intended
   // production path once a `get regex()` accessor wires this class up
   // there), else lazily self-constructed (every existing test harness's
   // own `new RegexInterpreterBuilder(mb, strType)`, two-arg, unaffected
@@ -243,7 +243,7 @@ export class RegexInterpreterBuilder {
   /** ECMA Default Case Conversion (casing.ts) — the constructor's own
    * injectedCasing param (see its doc comment: the CasingBuilder dedup
    * ruling) is preferred when present; otherwise lazily self-
-   * instantiated here, mirroring emitter.ts's own `get casing()`
+   * instantiated here, mirroring assembler/builders/text.ts's own `get casing()`
    * exactly. Only regexCanonicalize() below reaches for it, so a
    * module whose regex corpus never uses /i never pays for
    * materializing the case tables at runtime (ensureInit()'s own lazy

@@ -273,7 +273,7 @@ export const RS_FIELD_COUNT = 31;
  * than a second struct type: the C reference's ScrStreamState already
  * carries both `r` and `w` sub-structs unconditionally (gated by
  * readable_side/writable_side booleans, not by which fields physically
- * exist), and emitAlloc (emitter.ts) seeds STREAM_STATE as one nullable
+ * exist), and emitAlloc (assembler/classes/layout.ts) seeds STREAM_STATE as one nullable
  * ref regardless of which sides a class has — a second struct type would
  * need a second nullable prefix field and a compile-time-known "which
  * struct" branch at every site that touches state, for no benefit: a

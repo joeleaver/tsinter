@@ -112,7 +112,7 @@ export interface FsLaddersDeps {
    * — no handle, matching fs.exists' own "never hands JS a Timeout". */
   setTimeout: () => number;
   /** The base `() => void` closure pair every timer callback uses
-   * (emitter.ts's `this.closPairFor([], [])`, `voidClos()`'s own value —
+   * (assembler/closures/types.ts's `this.closPairFor([], [])`, `voidClos()`'s own value —
    * `timerSurfaceReachable` now also recognizes "fs.existsChk", delta-02). */
   voidClosPair: () => { clos: number; fn: number };
   /** "Print the reason, then trap" — S058's cycle-trap primitive

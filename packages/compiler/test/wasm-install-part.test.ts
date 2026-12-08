@@ -169,6 +169,30 @@ import { fnEvalValuesPart } from "../src/backend/wasm/assembler/fn-eval/values.j
 import { dynViewClassPart } from "../src/backend/wasm/assembler/dyn/view-class.js";
 import { genValuesPart } from "../src/backend/wasm/assembler/gen/values.js";
 import { closuresListenerIdentityPart } from "../src/backend/wasm/assembler/closures/listener-identity.js";
+import { stmtControlPart } from "../src/backend/wasm/assembler/stmt/control.js";
+import { stmtStoresThrowPart } from "../src/backend/wasm/assembler/stmt/stores-throw.js";
+import { stmtSeamsPart } from "../src/backend/wasm/assembler/stmt/seams.js";
+import { stmtDispatchPart } from "../src/backend/wasm/assembler/stmt/dispatch.js";
+import { moduleRunPart } from "../src/backend/wasm/assembler/module/run.js";
+import { errorsExceptionsPart } from "../src/backend/wasm/assembler/errors/exceptions.js";
+import { stringsValuesPart } from "../src/backend/wasm/assembler/strings/values.js";
+import { closuresTypesPart } from "../src/backend/wasm/assembler/closures/types.js";
+import { islandEngineLinkPart } from "../src/backend/wasm/assembler/island/engine-link.js";
+import { processEnvPerfPart } from "../src/backend/wasm/assembler/process/env-perf.js";
+import { unionsArmsPart } from "../src/backend/wasm/assembler/unions/arms.js";
+import { classesLayoutPart } from "../src/backend/wasm/assembler/classes/layout.js";
+import { typesMapTypePart } from "../src/backend/wasm/assembler/types/map-type.js";
+import { typesContainersPart } from "../src/backend/wasm/assembler/types/containers.js";
+import { walkFunctionPart } from "../src/backend/wasm/assembler/walk/function.js";
+import { walkControlPart } from "../src/backend/wasm/assembler/walk/control.js";
+import { walkBindingsPart } from "../src/backend/wasm/assembler/walk/bindings.js";
+import { walkExprEntryPart } from "../src/backend/wasm/assembler/walk/expr-entry.js";
+import { buildersValuesPart } from "../src/backend/wasm/assembler/builders/values.js";
+import { buildersAsyncPart } from "../src/backend/wasm/assembler/builders/async.js";
+import { buildersDynPart } from "../src/backend/wasm/assembler/builders/dyn.js";
+import { buildersTextPart } from "../src/backend/wasm/assembler/builders/text.js";
+import { buildersHostPart } from "../src/backend/wasm/assembler/builders/host.js";
+import { buildersNetPart } from "../src/backend/wasm/assembler/builders/net.js";
 
 class Probe {
   base(): number {
@@ -430,6 +454,30 @@ describe("the Assembler's parts", () => {
     ["dynViewClassPart", dynViewClassPart],
     ["genValuesPart", genValuesPart],
     ["closuresListenerIdentityPart", closuresListenerIdentityPart],
+    ["stmtControlPart", stmtControlPart],
+    ["stmtStoresThrowPart", stmtStoresThrowPart],
+    ["stmtSeamsPart", stmtSeamsPart],
+    ["stmtDispatchPart", stmtDispatchPart],
+    ["moduleRunPart", moduleRunPart],
+    ["errorsExceptionsPart", errorsExceptionsPart],
+    ["stringsValuesPart", stringsValuesPart],
+    ["closuresTypesPart", closuresTypesPart],
+    ["islandEngineLinkPart", islandEngineLinkPart],
+    ["processEnvPerfPart", processEnvPerfPart],
+    ["unionsArmsPart", unionsArmsPart],
+    ["classesLayoutPart", classesLayoutPart],
+    ["typesMapTypePart", typesMapTypePart],
+    ["typesContainersPart", typesContainersPart],
+    ["walkFunctionPart", walkFunctionPart],
+    ["walkControlPart", walkControlPart],
+    ["walkBindingsPart", walkBindingsPart],
+    ["walkExprEntryPart", walkExprEntryPart],
+    ["buildersValuesPart", buildersValuesPart],
+    ["buildersAsyncPart", buildersAsyncPart],
+    ["buildersDynPart", buildersDynPart],
+    ["buildersTextPart", buildersTextPart],
+    ["buildersHostPart", buildersHostPart],
+    ["buildersNetPart", buildersNetPart],
   ];
 
   test("the parts listed here are exactly the parts emitter.ts installs", () => {

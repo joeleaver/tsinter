@@ -108,7 +108,7 @@ export interface ProcessDeps {
   stringVecPushOne: () => number;
   stringVecSplice: () => number;
   /** The (closure-struct, function-type) pair for a wasm-level closure
-   * signature — emitter.ts's own `closPairFor`, threaded through so this
+   * signature — assembler/closures/types.ts's own `closPairFor`, threaded through so this
    * file never needs its own closure-type bookkeeping. */
   closPairFor: (params: ValType[], results: ValType[]) => { clos: number; fn: number };
   /** `dyn`'s own ref type — the rejection listeners' payload arguments
@@ -159,7 +159,7 @@ export interface ProcessDeps {
    * host OS's number for one signal name, pushed. */
   osSignalByName: () => number;
   osSignalNum: (c: Code, name: string) => void;
-  /** The pending-exception cell's four globals (emitter.ts's `exc()`) —
+  /** The pending-exception cell's four globals (assembler/errors/exceptions.ts's `exc()`) —
    * needed ONLY by `exitDrain`, to snapshot-clear-restore around EACH
    * listener call. Without this, a listener that itself throws (M-18(ii))
    * would overwrite the cell the CALLER (reportUncaughtHelper / emitReport)
