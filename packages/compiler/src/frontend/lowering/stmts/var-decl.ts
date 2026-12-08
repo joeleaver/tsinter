@@ -396,7 +396,7 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
     // whose f64-element representation cannot hold the binding's future —
     // pushes of anything non-numeric would fence and typed exits would
     // mismatch the checker's evolved reads downstream. The binding is
-    // checked-dynamic instead (the `let x = {}` stance, and lower-modules'
+    // checked-dynamic instead (the `let x = {}` stance, and modules/globals.ts'
     // file-scope evolving-array rule): pushes ride the dyn array, typed
     // exits dynCheck.
     if ((type === null || type.kind === "array") && isJsSourceFile(decl.getSourceFile())) {

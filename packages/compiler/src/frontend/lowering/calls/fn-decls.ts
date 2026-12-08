@@ -7,7 +7,7 @@ import { DYN, IrFunction, IrParam, IrStmt, IrType, typeEquals } from "../../../i
 import { isJsSourceFile, isNodeEsmFile, locOf } from "../../program.js";
 import { PoisonError } from "../lower-errors.js";
 import { lexThisEntry, newFnCtx } from "../fn-ctx.js";
-import { declSymbolOf } from "../lower-modules.js";
+import { declSymbolOf } from "../modules/file-init.js";
 import { bindingNeverReassigned } from "./nullish-bindings.js";
 import { appendImplicitUndefinedReturn } from "./signatures.js";
 

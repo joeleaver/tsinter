@@ -10,7 +10,7 @@ import { type ParamShape } from "../calls/params.js";
 import { typeKey } from "../../types.js";
 import { isJsSourceFile } from "../../program.js";
 import { uniqueSymbolKeyOf } from "../exprs/field-target.js";
-import { declSymbolOf } from "../lower-modules.js";
+import { declSymbolOf } from "../modules/file-init.js";
 
 /** The KEY symbol behind a LATE-BOUND (`__@name@id`) property: resolved
    * from the argument of the element-access assignment that declared it

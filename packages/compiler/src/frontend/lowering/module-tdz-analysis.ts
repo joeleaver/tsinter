@@ -4,7 +4,7 @@
  * guards must cover. module-tdz.ts' header describes the whole design. */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import type { FileParts } from "./lower-modules.js";
+import type { FileParts } from "./modules/files.js";
 import { locOf, makeInertPredicates, nonInertTopLevel, orderedImportsOf } from "../program.js";
 import { nsSymbolRuntimeKind } from "./lower-namespaces.js";
 import { unsupportedDiag } from "../../diagnostics/diagnostic.js";
