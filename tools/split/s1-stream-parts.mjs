@@ -216,4 +216,7 @@ export const REPOINTS = [
   ["SEMANTICS.md", "per-chunk decode-and-sum walk (`stringUnitsLengthOf`, stream.ts's\n", "per-chunk decode-and-sum walk (`stringUnitsLengthOf`, `streamb/props.ts`'s\n"],
   ["SEMANTICS.md", "machinery (`stream.ts`). `break`/`return`/`throw` now destroy on C too\n", "machinery (`streamb/destroy.ts`). `break`/`return`/`throw` now destroy on C too\n"],
   ["SEMANTICS.md", "SAME mechanism `stream.ts`'s own deferred stream emissions already use)", "SAME mechanism `streamb/tick.ts`'s own deferred stream emissions already use)"],
+  ["packages/compiler/test/wasm-install-part.test.ts", " * under vec/), MapBuilder (maps.ts, parts under map/) and ObjModel\n * (objmodel.ts, parts under om/). */", " * under vec/), MapBuilder (maps.ts, parts under map/), ObjModel\n * (objmodel.ts, parts under om/) and StreamBuilder (stream.ts, parts\n * under streamb/). */"],
+  ["AGENTS.md", "`BytesBuilder` (`backend/wasm/typedarrays.ts`, parts under `backend/wasm/typed/`)\n`DynBuilder`", "`BytesBuilder` (`backend/wasm/typedarrays.ts`, parts under `backend/wasm/typed/`),\n`DynBuilder`"],
+  ["AGENTS.md", "`MapBuilder` (`backend/wasm/maps.ts`, parts under `backend/wasm/map/`) and\n`ObjModel` (`backend/wasm/objmodel.ts`, parts under `backend/wasm/om/`)\nare split the same way.\n", "`MapBuilder` (`backend/wasm/maps.ts`, parts under `backend/wasm/map/`),\n`ObjModel` (`backend/wasm/objmodel.ts`, parts under `backend/wasm/om/`) and\n`StreamBuilder` (`backend/wasm/stream.ts`, parts under `backend/wasm/streamb/`)\nare split the same way.\n"],
 ];

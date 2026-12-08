@@ -4,8 +4,9 @@
  * them, and a real Assembler instance, whose fields must not hide them;
  * and the same for BytesBuilder (typedarrays.ts, parts under typed/),
  * DynBuilder (dyn.ts, parts under dynb/), VecBuilder (arrays.ts, parts
- * under vec/), MapBuilder (maps.ts, parts under map/) and ObjModel
- * (objmodel.ts, parts under om/). */
+ * under vec/), MapBuilder (maps.ts, parts under map/), ObjModel
+ * (objmodel.ts, parts under om/) and StreamBuilder (stream.ts, parts
+ * under streamb/). */
 import { describe, expect, test } from "vitest";
 import { installPart, installedPartMethods, type PartAccessors, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";
 import { Assembler } from "../src/backend/wasm/emitter.js";
