@@ -83,7 +83,7 @@ export interface FsLaddersDeps {
   specificType: () => number;
   /** `%w.strConcat`-equivalent (assembler/scalar/strings.ts's `concatHelper`). */
   concat: () => number;
-  /** Push a compile-time string literal onto `c` (emitter.ts's
+  /** Push a compile-time string literal onto `c` (assembler/strings/pooled-literals.ts's
    * `pushStrLitInto`). */
   pushStrLit: (c: Code, value: string) => void;
   /** The general cell-error builder (emitter.ts's `emitSetCellError`,
