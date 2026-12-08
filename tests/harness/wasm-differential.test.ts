@@ -8530,8 +8530,8 @@ describe("INC-28 U3 child output stream rows", () => {
     expect(r.stderr.toString("utf8")).toBe("");
     expect(r.exitCode).toBe(0);
   }, 60000);
-  test("U3-TWO-02 two concurrent piped children that outlive the program's start, 'end' and 'exit' listeners only: exit 1, end 1, exit 2, end 2 — each unread stream ends from its own exit's flushStdio (Node, 12/12); the fast-child order is S086 (l)", async () => {
-    const r = await runU3Source("// two concurrent piped children that run longer than the program takes to reach its event loop: each exit is followed by its own unread stream's end (flushStdio), then the next child's (SEMANTICS.md S086 (l) is the fast-child case).\nimport { spawn } from \"node:child_process\";\nfor (const n of [\"1\", \"2\"]) {\n  const c = spawn(\"/bin/sh\", [\"-c\", \"sleep 0.2; printf \" + n], { stdio: [\"ignore\", \"pipe\", \"ignore\"] });\n  c.stdout?.on(\"end\", () => console.log(\"end\", n));\n  c.on(\"exit\", () => { console.log(\"exit\", n); });\n}\n");
+  test("U3-TWO-02 two concurrent piped children that outlive the program's start, 'end' and 'exit' listeners only: exit 1, end 1, exit 2, end 2 — each unread stream ends from its own exit's flushStdio (Node); the fast-child order is S086 (l)", async () => {
+    const r = await runU3Source("// two concurrent piped children that run longer than the program takes to reach its event loop (child 1 sleeps 0.2 s and child 2 0.4 s, so their exits are 200 ms apart and their order never depends on how loaded the machine is): each exit is followed by its own unread stream's end (flushStdio), then the next child's (SEMANTICS.md S086 (l) is the fast-child case).\nimport { spawn } from \"node:child_process\";\nfor (const n of [\"1\", \"2\"]) {\n  const c = spawn(\"/bin/sh\", [\"-c\", \"sleep \" + (n === \"1\" ? \"0.2\" : \"0.4\") + \"; printf \" + n], { stdio: [\"ignore\", \"pipe\", \"ignore\"] });\n  c.stdout?.on(\"end\", () => console.log(\"end\", n));\n  c.on(\"exit\", () => { console.log(\"exit\", n); });\n}\n");
     expect(r.stdout.toString("utf8")).toBe("exit 1\nend 1\nexit 2\nend 2\n");
     expect(r.exitCode).toBe(0);
   }, 60000);

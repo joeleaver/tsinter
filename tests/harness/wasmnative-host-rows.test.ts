@@ -157,7 +157,7 @@ const NEEDS: Record<string, readonly [boolean, string]> = {
   "N1-ERR-03": [LOCALHOST_DUAL, NO_LOCALHOST_DUAL],
 };
 const TIMED: Record<string, string> = {
-  "U3-TWO-02": "S086 (l): close-together children's exit and end follow the reads",
+  "U3-TWO-02": "S086 (l): two children 200 ms apart; a loaded runner can delay either one's start",
   // Node's own run: a self-sent SIGTERM reaches its listeners through
   // libuv's signal pipe, which a loaded machine can starve past the row's
   // 50 ms timer (the full gate at fe241dc1 saw Node print the timer line);
