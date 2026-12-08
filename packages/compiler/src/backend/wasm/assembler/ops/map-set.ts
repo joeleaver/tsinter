@@ -3,7 +3,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrExpr } from "../../../../ir/nodes.js";
-import { DK, DYN_KIND } from "../../dyn.js";
+import { DK, DYN_KIND } from "../../dynb/layout.js";
 import type { MapInfo } from "../../maps.js";
 import { I32 } from "../../module.js";
 import type { Assembler } from "../../emitter.js";

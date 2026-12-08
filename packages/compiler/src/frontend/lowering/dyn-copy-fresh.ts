@@ -181,7 +181,7 @@ export function uniqueDyn(cx: DynJudgeCx, e: IrExpr | undefined, fn: string, dep
       // An island view of a typed value (U1b: a JS evolving binding
       // reassigned from a typed result) shares that value's storage:
       // nothing else holds it when nothing else holds the typed value.
-      // The dynamic Object.fromEntries (lower-containers.ts) builds a
+      // The dynamic Object.fromEntries (containers/from-entries.ts) builds a
       // fresh object holding the pairs' values: nothing else holds it
       // when nothing else holds the pairs.
       if (/^%obj\.fromEntries\.dyn\.\d+$/.test(e.callee)) {

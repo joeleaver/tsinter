@@ -7,7 +7,7 @@
  * findLast and findLastIndex visit every index, a hole as `undefined`;
  * the rest skip a hole (HasProperty false), map leaving the hole in its
  * output, reduce seeding from the first PRESENT element. */
-import { DK, DYN_KIND } from "./dyn.js";
+import { DK, DYN_KIND } from "./dynb/layout.js";
 import { arrGetLive, emitArrPresent } from "./dyn-array.js";
 import type { ArrInvokeFrame } from "./dyn-arr-invoke.js";
 import { I32 } from "./module.js";

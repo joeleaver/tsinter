@@ -58,7 +58,7 @@
 import { Code } from "./code.js";
 import { emitFlatCast } from "./strings.js";
 import { F64, I32, ModuleBuilder, type FieldType, type ValType } from "./module.js";
-import { DK, DYN_KIND, DYN_NUM, DYN_REF, OBJ_LEN, OBJ_ENTRIES, ENTRY_KEY, ENTRY_VALUE, BYTES_PAYLOAD_REF } from "./dyn.js";
+import { DK, DYN_KIND, DYN_NUM, DYN_REF, OBJ_LEN, OBJ_ENTRIES, ENTRY_KEY, ENTRY_VALUE, BYTES_PAYLOAD_REF } from "./dynb/layout.js";
 
 export interface FsLaddersDeps {
   /** GH #86: end the program at a runtime fence (a construct this build

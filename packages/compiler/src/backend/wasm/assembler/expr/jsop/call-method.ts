@@ -3,7 +3,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrType, arrayOf, STRING } from "../../../../../ir/nodes.js";
-import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "../../../dyn.js";
+import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "../../../dynb/layout.js";
 import { callCacheableName } from "../../../ic-call.js";
 import { emitFlatCast } from "../../../strings.js";
 import { F64, I32, type ValType } from "../../../module.js";
@@ -32,7 +32,7 @@ export const jsOpCallMethodPart = {
           // otherwise have had to build from scratch; its ARR/STR/FUNC
           // arms already model most of the census's 33-name inventory,
           // extended this gate with STR replace/replaceAll and NUM
-          // toFixed/toString — see dyn.ts's NUM_METHODS/STR_METHODS).
+          // toFixed/toString — see dynb/names.ts's NUM_METHODS/STR_METHODS).
           // An unmodeled (kind, method) pair throws Node's own
           // catchable "not a function" or (for names invoke() DOES
           // gate but the receiver kind doesn't match) throwUnsupported
@@ -88,7 +88,7 @@ export const jsOpCallMethodPart = {
               // lower-island.ts:365–366): `Promise.resolve()`, ALWAYS
               // zero-arg — the compiler's own synthesis never calls it
               // any other way (a user-visible `Promise.resolve(x)` never
-              // reaches jsOp at all: lower-calls.ts's own coercion routes
+              // reaches jsOp at all: lowering/calls/promise-methods.ts's own coercion routes
               // a jsval receiver through jsBridgePromise + the static
               // promise combinators BEFORE the method call lowers). Mint
               // a promise, settle it FULFILLED with the engine's own

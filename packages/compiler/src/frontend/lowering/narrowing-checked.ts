@@ -32,7 +32,7 @@ import { isWriteTarget } from "../narrowing/syntax.js";
 import { assertedRecvGuardFor } from "./exprs/narrowing.js";
 import { memberRead } from "./lower-class-unions.js";
 import type { ClassInfo } from "./classes/class-info.js";
-import type { ParamShape } from "./lower-calls.js";
+import type { ParamShape } from "./calls/params.js";
 import type { Lowerer } from "./lowerer.js";
 
 type Bridge = Extract<IrExpr, { kind: "downcast" | "unionNarrow" }>;

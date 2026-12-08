@@ -784,7 +784,7 @@ function slotOfMember<T extends IrType | null>(memberTs: ts.Type, mapped: T, ctx
   return mapped;
 }
 
-/** lower-calls.ts's bodyReadsArguments, duplicated here (types.ts must not
+/** lowering/calls/lambdas.ts's bodyReadsArguments, duplicated here (types.ts must not
  * import from lowering/ — that edge is a module cycle): does the function's
  * OWN body read `arguments`? Nested plain functions/methods own theirs
  * (skipped); arrows see the enclosing one (descended). */
@@ -3698,7 +3698,7 @@ function recordProvenanceOk(t: ts.Type, checker: ts.TypeChecker): boolean {
  * shapes instead of failing them: no single closure slot can hold a generic
  * function, so the shape keeps its data fields and calls of the member
  * monomorphize per call site against the defining declaration (see
- * lower-calls.ts, lowerObjLitGenericMethodCall). Node's JSON.stringify drops
+ * lowering/calls/generic-fn-bindings.ts, lowerObjLitGenericMethodCall). Node's JSON.stringify drops
  * function-valued properties, so serialization of the shape stays exact;
  * Object.keys over such a shape omits the member (a pin — every excluded
  * member is a function the key walk would name). */

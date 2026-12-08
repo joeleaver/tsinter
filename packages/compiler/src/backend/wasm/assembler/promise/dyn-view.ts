@@ -5,7 +5,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrType, type SrcLoc, typeKey } from "../../../../ir/nodes.js";
-import { DK } from "../../dyn.js";
+import { DK } from "../../dynb/layout.js";
 import {
   PROM_CONV,
   PROM_DYNVIEW,

@@ -4,7 +4,7 @@
  * dyn listeners, and the module object's own keys.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { DK, DYN_NUM, DYN_REF } from "../../dyn.js";
+import { DK, DYN_NUM, DYN_REF } from "../../dynb/layout.js";
 import { ENC_NAMES as HTTP_ENC_NAMES, ENC_NONE, ENC_UTF8, HL, HttpBuilder } from "../../http.js";
 import type { X } from "../../asm.js";
 import { emitFlatCast } from "../../strings.js";

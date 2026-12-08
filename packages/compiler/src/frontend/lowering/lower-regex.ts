@@ -33,7 +33,7 @@ import { isUndefExpr, mayHoldSlotUndef, undefinedAsText } from "./exprs/undef-va
 // eslint-disable-next-line no-restricted-imports
 import { foldRegexLiteral } from "../../backend/wasm/regex-fold.js";
 import { typeKey } from "../types.js";
-import { bodyReadsArguments } from "./lower-calls.js";
+import { bodyReadsArguments } from "./calls/lambdas.js";
 
 export interface ExecCompanionEntry {
   posId: string;

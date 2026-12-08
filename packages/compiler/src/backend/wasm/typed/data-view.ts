@@ -114,7 +114,7 @@ export const bytesDataViewPart = {
   /** The DataView integer method name → (width, signed, hasLE) — hasLE
    * marks the multi-byte kinds whose wasm signature carries a runtime
    * `littleEndian` i32 (u8/i8 take none, matching DV_GETTERS/DV_SETTERS'
-   * own `le` field in lower-containers.ts). */
+   * own `le` field in lowering/containers/bytes-methods.ts). */
   parseDvIntMethod(method: string): { width: number; signed: boolean; hasLE: boolean } {
     switch (method) {
       case "dvGetUint8":

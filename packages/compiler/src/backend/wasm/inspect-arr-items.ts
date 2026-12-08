@@ -15,7 +15,8 @@
  * position, which after a run of holes is not the element it renders. */
 import type { Code } from "./code.js";
 import { Code as CodeImpl } from "./code.js";
-import { DK, DYN_KIND, type DynBuilder } from "./dyn.js";
+import type { DynBuilder } from "./dyn.js";
+import { DK, DYN_KIND } from "./dynb/layout.js";
 import { F64, I32, type ValType } from "./module.js";
 
 const MAX_ARRAY_LENGTH = 100;

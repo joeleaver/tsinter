@@ -3136,7 +3136,7 @@ const TIER_FLOOR: string[] = [
   // tier's last divergence from ===): (x!=x && y!=y) | (bits(x)==bits(y)),
   // a direct port of unions.ts's own already-tested union-payload
   // SameValue shape. Reached only for a statically-both-f64 operand pair
-  // (lower-calls.ts's lowerObjectStaticCall); every other kind pair
+  // (lowering/calls/object-static.ts's lowerObjectStaticCall); every other kind pair
   // already compiled before this pass. No register entry: the tier now
   // matches Node exactly on Object.is over every kind. 820 -> 821.
   "2561-object-is.ts",
@@ -7137,17 +7137,16 @@ describe("board #148: corpus number hygiene", () => {
 // run is `\b`-delimited so "372" can never satisfy a check meant for "37"
 // — and (b) asserts the matched-site count is exactly four, so an anchor
 // silently going missing (an empty match) fails the row instead of
-// passing it. lower-calls.ts's OTHER, unrelated dangling citations
-// (S116/S117, upstream register numbers this board does not touch) are
-// deliberately out of scope: the anchors below target only the four
+// passing it. Other citations in these files are deliberately out of
+// scope: the anchors below target only the four
 // skip-rule sites, never a whole-file scan.
 const SKIP_RULE_SITES: { file: string; anchor: string }[] = [
   {
-    file: "packages/compiler/src/frontend/lowering/lower-containers.ts",
+    file: "packages/compiler/src/frontend/lowering/containers/object-iter.ts",
     anchor: "fixed-shape lowering and Node's missing-key behavior",
   },
   {
-    file: "packages/compiler/src/frontend/lowering/lower-calls.ts",
+    file: "packages/compiler/src/frontend/lowering/calls/object-static-helpers.ts",
     anchor: "of their union at runtime (Node's missing key — an unset optional",
   },
   {

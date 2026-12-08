@@ -12,7 +12,7 @@ import * as ts from "../ts7/adapter.js";
 import type { IrExpr } from "../../ir/nodes.js";
 import { arrayOf, F64 } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
-import { tupleAsArray } from "./lower-containers.js";
+import { tupleAsArray } from "./containers/tuple-receivers.js";
 import type { Lowerer } from "./lowerer.js";
 
 /** The lowered `set` source: a number tuple becomes a number[]; anything

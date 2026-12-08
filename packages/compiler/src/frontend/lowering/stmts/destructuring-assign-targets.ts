@@ -5,7 +5,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, F64, IrExpr, IrStmt, IrType, JSVAL, STRING, SrcLoc, arrayOf } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { strCharsCall } from "../lower-containers.js";
+import { strCharsCall } from "../containers/array-from.js";
 import { orderedRecordWrite } from "../exprs/element-write.js";
 import { tupleTailValue, undefArmDefault, arrayPositionDefaultValue } from "./binding-defaults.js";
 import { patternKeyNameOf } from "./destructure-common.js";

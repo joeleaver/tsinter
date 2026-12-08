@@ -5,7 +5,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrExpr } from "../../../../ir/nodes.js";
-import { DK, DYN_KIND, DYN_REF } from "../../dyn.js";
+import { DK, DYN_KIND, DYN_REF } from "../../dynb/layout.js";
 import { PROM_KIND, PROM_REF, PROM_STATE, RACEE_DST, RACEE_SRC } from "../../promises.js";
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
@@ -25,7 +25,7 @@ export const promiseDynAdoptPart = {
    * callMethod then` over `jsOp callMethod resolve(globalGet "Promise")`
    * with exactly one handler. User code never produces that receiver — a
    * user-visible `Promise.resolve(...)` lowers to the static intrinsic
-   * (lower-calls.ts), which is what makes the shape match exact. Keep in
+   * (lowering/calls/call-inner.ts), which is what makes the shape match exact. Keep in
    * step with lower-island.ts's lowerOwnModuleImport. */
   isImportSpineThen(e: IrExpr): boolean {
     if (e.kind !== "jsOp" || e.op !== "callMethod" || e.name !== "then" || e.args.length !== 2) return false;

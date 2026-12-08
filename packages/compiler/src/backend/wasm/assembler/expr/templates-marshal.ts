@@ -4,7 +4,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrType, arrayOf, STRING } from "../../../../ir/nodes.js";
-import { DK } from "../../dyn.js";
+import { DK } from "../../dynb/layout.js";
 import type { WExpr } from "../../statemachine.js";
 import { mayBeSlotUndef } from "../ir-facts.js";
 import type { Assembler } from "../../emitter.js";

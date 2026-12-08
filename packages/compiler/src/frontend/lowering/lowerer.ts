@@ -128,10 +128,31 @@ import { superCallStmt, lowerSuperMethodCall, superThisRef, lowerSuperAccessorRe
 import { errorMessageArg } from "./classes/construct.js";
 import { lowerNew } from "./classes/new.js";
 import { MixinFnShape, mixinCallClassInfoOf, mixinIntersectionInstanceType } from "./lower-mixins.js";
-import { ParamShape, FnSig, GenericFnInfo, GenericInstance, bindingNeverReassigned, isThisParameter, paramShape, paramShapes, checkDefaultParamBodyType, completeArgs, wrappedUndefined, undefinedArgFor, bodyReturnType, declaredReturnType, collectSignature, collectSignatureInner, collectGenericSignature, genericFnOf, lowerGenericCall, lowerGenericFnValue, inferTypeParamBindings, lowerGenericInstance, lowerCall, lowerFfiCall, lowerTimersMemberCall, lowerPromiseMethodCall, lowerFilterNarrowCall, isTopLevelFnSymbol, lowerNestedFunctionDecl, lambdaSignature, lowerLambda, lowerFunction } from "./lower-calls.js";
+import { ParamShape, FnSig, isThisParameter, paramShape, paramShapes, checkDefaultParamBodyType, completeArgs, wrappedUndefined, undefinedArgFor } from "./calls/params.js";
+import { GenericFnInfo, GenericInstance, genericFnOf, lowerGenericCall, withInstanceDepth } from "./calls/generic-instances.js";
+import { bindingNeverReassigned } from "./calls/nullish-bindings.js";
+import { bodyReturnType, declaredReturnType, collectSignature, collectSignatureInner, collectGenericSignature } from "./calls/signatures.js";
+import { lowerGenericFnValue, lowerGenericInstance } from "./calls/generic-bodies.js";
+import { inferTypeParamBindings } from "./calls/generic-bindings.js";
+import { lowerCall, isTopLevelFnSymbol } from "./calls/call.js";
+import { lowerFfiCall } from "./calls/ffi.js";
+import { lowerTimersMemberCall } from "./calls/timers.js";
+import { lowerPromiseMethodCall } from "./calls/promise-methods.js";
+import { lowerFilterNarrowCall } from "./calls/filter-narrow.js";
+import { lowerNestedFunctionDecl, lowerFunction } from "./calls/fn-decls.js";
+import { lambdaSignature, lowerLambda } from "./calls/lambdas.js";
+import { lowerRecordFieldCall, lowerObjectMethodCall } from "./calls/method-calls.js";
 import { dynboxClosure } from "./width-instances.js";
 import type { ArmFailures } from "./arm-failures.js";
-import { lowerArrayMethodCall, lowerBufferStaticCall, lowerBytesMethodCall, lowerBytesNew, lowerMapMethodCall, lowerMapForEachCall, buildMapForEachFn, lowerRecordOvfCaptureHelper, lowerEnvToPairsHelper, lowerSetMethodCall, lowerSetForEachCall, buildSetForEachFn, lowerRegexMethodCall, lowerStringMethodCall } from "./lower-containers.js";
+import { lowerArrayMethodCall } from "./containers/array-method.js";
+import { lowerBufferStaticCall } from "./containers/buffer-static.js";
+import { lowerBytesMethodCall } from "./containers/bytes-methods.js";
+import { lowerBytesNew } from "./containers/bytes-new.js";
+import { lowerMapMethodCall, lowerMapForEachCall, buildMapForEachFn } from "./containers/map.js";
+import { lowerRecordOvfCaptureHelper } from "./containers/index-capture.js";
+import { lowerEnvToPairsHelper } from "./containers/index-merge.js";
+import { lowerSetMethodCall, lowerSetForEachCall, buildSetForEachFn } from "./containers/set.js";
+import { lowerRegexMethodCall, lowerStringMethodCall } from "./containers/string-regex.js";
 import { companionRejectionReason, execCompanionFor, type ExecCompanionEntry, type ExecCompanionUse } from "./lower-regex.js";
 import { lowerStreamModuleCall } from "./lower-stream.js";
 import { lowerEmitOverrideSpec, type EmitSpecCtx, type EmitSpecRequest } from "./lower-emitter.js";
@@ -193,7 +214,6 @@ import { lowerFieldRead, lowerUnionProperty } from "./exprs/field-read.js";
 import { foldedStringKeyOf } from "./exprs/object-literal-keys.js";
 import type { ExpandoMember } from "./lower-expando.js";
 import { absentArg, admitFunctionValue, cleanFuncAdaptable, surplusParamsAbsent } from "./fn-value-arity.js";
-import { lowerRecordFieldCall, lowerObjectMethodCall, withInstanceDepth } from "./lower-calls.js";
 import { fenceCrossBlockNsRef, moduleNsSourceFileOf, nsPathPrefix } from "./lower-namespaces.js";
 import { fenceNodeClassCrossing, nodeClassCrossingLabel } from "./node-class-fence.js";
 import { isTypedCtorValueName, typedCtorValue, typedNewFromDyn } from "./typed-ctor-value.js";
@@ -273,7 +293,7 @@ export class Lowerer {
    * keyed record reads (`o[k]` where k's type is a literal-bound K). */
   typeParamTsBindings: Map<ts.Symbol, ts.Type> | null = null;
   /** Non-null while an IMPLICIT-ANY instance body lowers (npm-static JS —
-   * lower-calls' implicit-monomorphization section): bound param symbol →
+   * calls/implicit-instances.ts): bound param symbol →
    * the call site's checker type, consulted by typeOf for identifier
    * references the checker still types `any`. The implicit twin of
    * typeParamBindings — the checker has no `T` to substitute, so the
@@ -352,7 +372,7 @@ export class Lowerer {
    * (from, to) shape pair — see widthCoerce. */
   readonly widthHelpers = new Map<string, string>();
   /** Method-call receivers that are TUPLES read as arrays (tupleArrayElem
-   * in lower-containers.ts): lowerMemberRecv answers the tuple's fresh
+   * in containers/tuple-receivers.ts): lowerMemberRecv answers the tuple's fresh
    * array copy for these. */
   readonly tupleArrayRecv = new WeakSet<ts.Node>();
   /** (fromShape, toShape) pairs whose width plan is being computed — the
@@ -1804,7 +1824,7 @@ export class Lowerer {
     // generic classes, generic methods calling generic functions) — the
     // index loops run to the joint fixpoint. Same-key recursion re-uses
     // its own entry; polymorphic recursion is cut off by
-    // MAX_GENERIC_DEPTH (lower-calls.ts).
+    // MAX_GENERIC_DEPTH (calls/generic-instances.ts).
     {
       let ec = 0;
       let gc = 0;
@@ -6912,7 +6932,7 @@ export class Lowerer {
     return name;
   }
 
-  /** S125 A4: dynboxClosure (lower-calls.ts) for callers outside it. */
+  /** S125 A4: dynboxClosure (width-instances.ts) for callers outside it. */
   dynbox(e: IrExpr): IrExpr {
     return dynboxClosure(this, e);
   }

@@ -6,7 +6,7 @@
 import { ConsoleSwap } from "../../console-swap.js";
 import { type IrType, RUNTIME_EMITTER_CLASS, arrayOf, STRING, BYTES_U8 } from "../../../../ir/nodes.js";
 import { CI_PRE, CLASS_VT } from "../../classes.js";
-import { DK } from "../../dyn.js";
+import { DK } from "../../dynb/layout.js";
 import { PromiseBuilder, PROM_OBSERVED, PROM_REPORTED_UNHANDLED } from "../../promises.js";
 import { GeneratorBuilder } from "../../generators.js";
 import { TimerBuilder } from "../../timers.js";

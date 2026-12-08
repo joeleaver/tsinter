@@ -4,7 +4,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrExpr } from "../../../../ir/nodes.js";
-import { DK, DYN_KIND, DYN_NUM, OBJ_PROTO } from "../../dyn.js";
+import { DK, DYN_KIND, DYN_NUM, OBJ_PROTO } from "../../dynb/layout.js";
 import { Code } from "../../code.js";
 import { F64, I32 } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
@@ -247,7 +247,7 @@ export const libcallBufferPart = {
     }
     if (e.fn === "buffer.byteLenStr") {
       // Buffer.byteLength(string, enc?) — enc is ALWAYS a compile-time
-      // strLit (lower-containers.ts's bufEncoding fence); never throws.
+      // strLit (lowering/containers/buffer-instance.ts's bufEncoding fence); never throws.
       const encArg = e.args[1];
       if (encArg === undefined || encArg.kind !== "strLit") {
         throw new Error("emitter bug: buffer.byteLenStr without a strLit encoding");

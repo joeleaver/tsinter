@@ -43,7 +43,8 @@
  * (wasm has no on-stack replacement), so the fast paths are kept to few
  * instructions. */
 import type { Code } from "./code.js";
-import { DK, DYN_KIND, DYN_NUM, type DynBuilder } from "./dyn.js";
+import type { DynBuilder } from "./dyn.js";
+import { DK, DYN_KIND, DYN_NUM } from "./dynb/layout.js";
 import { F64, I32, type ValType } from "./module.js";
 import type { WExpr } from "./statemachine.js";
 

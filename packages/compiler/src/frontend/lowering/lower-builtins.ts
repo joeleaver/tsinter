@@ -41,8 +41,8 @@ import { probeLower } from "./exprs/probes.js";
 import { HTTP2_CONSTANTS } from "./http2-constants.js";
 import { execFileAsyncValueCall, execNormLiteral, execSyncValueCall, lowerOptionsValue, spawnValueCall } from "./lower-child-options.js";
 import { CRYPTO_CIPHERS, CRYPTO_CONSTANTS, CRYPTO_CURVES, CRYPTO_HASHES } from "./crypto-tables.js";
-import { timerStyleCallback } from "./lower-calls.js";
-import { checkedFileMode, exitCodeMessage, fspCheckedFileMode } from "./lower-containers.js";
+import { timerStyleCallback } from "./calls/timers.js";
+import { checkedFileMode, exitCodeMessage, fspCheckedFileMode } from "./containers/node-validators.js";
 import { registerHttpClientFnBinding } from "./lower-server.js";
 import { BOOL, BYTES_U8, CHILD_T, CHILDSTREAM_T, DYN, F64, FSWATCHER_T, PROCSTREAM_T, IrExpr, IrFunction, IrLibFn, IrLocal, IrStmt, IrType, JSVAL, NULL_T, SEARCH_PARAMS_T, SPAWNRES_T, STRING, SrcLoc, UNDEFINED_T, VOID, arrayOf, canBoxFuncIntoDyn, canConvertToDyn, funcOf, isUnitType, typeEquals, typeKey } from "../../ir/nodes.js";
 import { currentWorld } from "../world/source-world.js";
@@ -5063,7 +5063,7 @@ function visiblySharedInt32Array(L: Lowerer, node: ts.Expression): boolean {
         "an Int32Array is the supported waitable array",
       );
     }
-    // The buffer is erased at construction (lower-containers.ts), so the
+    // The buffer is erased at construction (containers/bytes-new.ts), so the
     // lowered value cannot say whether it is shared, and Node throws
     // TypeError "[object Int32Array] is not a shared typed array." for an
     // unshared one. The wait is admitted only where the SOURCE shows the

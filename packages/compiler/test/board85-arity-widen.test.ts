@@ -295,8 +295,8 @@ describe("board #85 F1: chained (depth-2/3) arity-drop identity, every loop arm"
 /* ── group 5: rest-fence coverage (rev-85's flagged gap) ─────────────── *
  * pureArityDrop's `src.rest !== true && dst.rest !== true` guard reads
  * defensively, but MEASURED (not assumed): a rest-carrying function used
- * as a VALUE on the SOURCE side refuses at requireExactArityValue
- * (lower-calls.ts, SC1090, "functions with rest parameters as values")
+ * as a VALUE on the SOURCE side refuses at admitFunctionValue
+ * (fn-value-arity.ts, SC1090, "functions with rest parameters as values")
  * — fires on the function's OWN shape, independent of any destination
  * type. A rest-carrying func TYPE on the DESTINATION side refuses at
  * the type-mapping layer (SC2009, "its rest parameter ... has no

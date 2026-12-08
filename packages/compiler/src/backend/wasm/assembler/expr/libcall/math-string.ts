@@ -4,7 +4,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrType } from "../../../../../ir/nodes.js";
 import { BUF, LEN } from "../../../arrays.js";
-import { DK, DYN_KIND, DYN_REF } from "../../../dyn.js";
+import { DK, DYN_KIND, DYN_REF } from "../../../dynb/layout.js";
 import { UNDEF_F64_BITS } from "../../../undef.js";
 import { Code } from "../../../code.js";
 import { F64, I32 } from "../../../module.js";
@@ -325,7 +325,7 @@ export const libCallMathStringPart = {
         // register), bits second (splits +0 from -0, which compare
         // equal under f64.eq but differ under i64.reinterpret_f64).
         // Only ever reached for a statically-both-f64 pair
-        // (lower-calls.ts's lowerObjectStaticCall, `lk==="f64" &&
+        // (lowering/calls/object-static.ts's lowerObjectStaticCall, `lk==="f64" &&
         // rk==="f64"`); every other operand-kind pair is a DIFFERENT
         // IR node and never reaches here.
         if (e.fn === "num.sameValue") {

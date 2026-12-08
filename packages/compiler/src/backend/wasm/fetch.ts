@@ -20,7 +20,8 @@
  * Request / Headers / Response constructors are not modelled. */
 import { A, Fn, type X } from "./asm.js";
 import { Code } from "./code.js";
-import { DK, DYN_KIND, DYN_NUM, DYN_REF, type DynBuilder } from "./dyn.js";
+import type { DynBuilder } from "./dyn.js";
+import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "./dynb/layout.js";
 import { F64, I32, ModuleBuilder, type ValType } from "./module.js";
 
 export interface FetchDeps {

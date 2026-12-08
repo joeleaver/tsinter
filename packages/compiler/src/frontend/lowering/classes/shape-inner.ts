@@ -6,7 +6,9 @@ import { declaredMemberTypeOf } from "../../dts-bridge.js";
 import { type Lowerer } from "../lowerer.js";
 import { dynFallbackType, jsMixedObjectUnion } from "../binding-types.js";
 import { DYN, IrType, JSVAL, RUNTIME_ERROR_CLASSES, UNDEFINED_T, VOID, isUnitType, typeEquals } from "../../../ir/nodes.js";
-import { implicitAnyParamSymbolsOf, implicitMonoFile, type GenericFnInfo, type ParamShape } from "../lower-calls.js";
+import { implicitAnyParamSymbolsOf, implicitMonoFile } from "../calls/implicit-instances.js";
+import { type GenericFnInfo } from "../calls/generic-instances.js";
+import { type ParamShape } from "../calls/params.js";
 import { isGenericCallableMemberType } from "../../types.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { npmStaticPackageOfPath } from "../../npm-static.js";
@@ -1063,7 +1065,7 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
           // signature carries bindable untyped params collects like a
           // GENERIC method — into genericMethods, no vtable slot, one
           // instance per call-site type tuple (the untyped params ARE the
-          // type parameters; see lower-calls' implicit section). DECLINES
+          // type parameters; see calls/implicit-instances.ts). DECLINES
           // (falls through to the normal all-dyn ABI) wherever the two
           // dispatch worlds could meet: an inherited declaration of the
           // name (the override stays on the vtable), a shadowed field, or

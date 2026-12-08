@@ -3,7 +3,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { IrExpr, IrLocal, IrStmt, SrcLoc, VOID } from "../../../ir/nodes.js";
-import { genericCallInstance } from "../lower-calls.js";
+import { genericCallInstance } from "../calls/generic-instances.js";
 import { locOf } from "../../program.js";
 import { lowerStreamSuperCall } from "../lower-stream.js";
 import { emitSpecSuperForward, emitterRooted, lowerEmitterSuperCall } from "../lower-emitter.js";

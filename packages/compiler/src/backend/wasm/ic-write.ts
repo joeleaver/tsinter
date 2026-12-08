@@ -66,7 +66,7 @@
  * it stores, the payload must keep its (possibly new) shape's promise and
  * keyGet must read back the very box stored (ic-check.ts). */
 import type { DynBuilder } from "./dyn.js";
-import { DK, DYN_KIND, DYN_REF, ENTRY_VALUE, OBJ_ENTRIES, OBJ_LEN } from "./dyn.js";
+import { DK, DYN_KIND, DYN_REF, ENTRY_VALUE, OBJ_ENTRIES, OBJ_LEN } from "./dynb/layout.js";
 import { Code } from "./code.js";
 import { IcCheck, shapeCheckOn } from "./ic-check.js";
 import { countSetHit, countSetMiss } from "./ic-stats.js";

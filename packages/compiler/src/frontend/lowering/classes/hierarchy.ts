@@ -6,7 +6,8 @@ import * as ts from "../../ts7/adapter.js";
 import { type Lowerer } from "../lowerer.js";
 import { PoisonError } from "../lower-errors.js";
 import { IrExpr, IrType, SrcLoc } from "../../../ir/nodes.js";
-import type { GenericFnInfo, ParamShape } from "../lower-calls.js";
+import type { GenericFnInfo } from "../calls/generic-instances.js";
+import type { ParamShape } from "../calls/params.js";
 import { unsupportedDiag } from "../../../diagnostics/diagnostic.js";
 import type { ClassInfo } from "./class-info.js";
 

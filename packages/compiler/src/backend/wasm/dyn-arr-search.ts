@@ -3,7 +3,7 @@
  * `%w.dyn.invoke:<method>` (dyn.ts invokeRaw) that scan the elements
  * without changing them. Moved out of dyn.ts unchanged (GH #214 H0a); the
  * frame they emit into is dyn-arr-invoke.ts's. */
-import { DK, DYN_KIND } from "./dyn.js";
+import { DK, DYN_KIND } from "./dynb/layout.js";
 import { arrGetLive } from "./dyn-array.js";
 import type { ArrInvokeFrame } from "./dyn-arr-invoke.js";
 import { I32 } from "./module.js";

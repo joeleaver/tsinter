@@ -3,7 +3,7 @@
  * typed and dyn enqueue helpers.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { DK, DYN_KIND } from "../../dyn.js";
+import { DK, DYN_KIND } from "../../dynb/layout.js";
 import { Code } from "../../code.js";
 import type { ValType } from "../../module.js";
 import { MT_FRAME_SHAPE_ID, MT_CLOS_TYPE } from "../consts/microtask.js";

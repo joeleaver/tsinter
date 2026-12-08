@@ -576,7 +576,7 @@ test("board #89 P8: assert strict/deepStrictEqual over arrays, nested arrays, re
  * claimed idempotent, deduped by env type — if the dedupe is wrong, one
  * of the two wrappers fails to unwrap), PLUS a third site over a
  * DIFFERENT original to confirm the dedupe does not over-merge distinct
- * originals sharing a wrapper signature. Pins the lower-calls.ts
+ * originals sharing a wrapper signature. Pins the calls/object-static.ts
  * "Object.is reduces to the reference kinds by pointer identity"
  * reduction claim as its own entry point, separate from bin ===. */
 const P9_SOURCE = `

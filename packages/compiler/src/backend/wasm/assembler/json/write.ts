@@ -5,7 +5,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrType, type SrcLoc, isUnitType, typeKey } from "../../../../ir/nodes.js";
-import { DK, DYN_KIND } from "../../dyn.js";
+import { DK, DYN_KIND } from "../../dynb/layout.js";
 import { jsonQuote } from "../../json.js";
 import { UNDEF_BOOL } from "../../undef.js";
 import { I32 } from "../../module.js";

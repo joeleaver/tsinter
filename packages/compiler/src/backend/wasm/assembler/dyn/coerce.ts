@@ -4,7 +4,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { toNumberThrowingKinds } from "../../to-number-throws.js";
-import { DK, DYN_KIND, DYN_REF, OBJ_PROTO } from "../../dyn.js";
+import { DK, DYN_KIND, DYN_REF, OBJ_PROTO } from "../../dynb/layout.js";
 import { emitFlatCast } from "../../strings.js";
 import { Code } from "../../code.js";
 import { F64, I32 } from "../../module.js";

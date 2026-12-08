@@ -15,10 +15,11 @@ import { PoisonError } from "./lower-errors.js";
 import { dynArmKey, isDynArmSite, stripParens } from "./dyn-arm.js";
 import { armRooted } from "./dyn-arm-rooted.js";
 import { type ArmTry, describeDiag, type FailureText, noteArmFailure } from "./arm-failures.js";
-import {
-  FnSig, GenericFnInfo, GenericInstance, ParamShape, arrayParamUsesBindable, bodyReadsArguments, carriesFields, castsParam,
-  implicitDeclaredReturn, instanceBoundExceeded, instanceParent, isThisParameter, paramWrittenInBody,
-} from "./lower-calls.js";
+import { FnSig, ParamShape, isThisParameter } from "./calls/params.js";
+import { GenericFnInfo, GenericInstance, instanceBoundExceeded, instanceParent } from "./calls/generic-instances.js";
+import { arrayParamUsesBindable, castsParam, implicitDeclaredReturn, paramWrittenInBody } from "./calls/implicit-instances.js";
+import { bodyReadsArguments } from "./calls/lambdas.js";
+import { carriesFields } from "./calls/filter-narrow.js";
 
 /** M0: why a failed instance failed, for the later sites that reuse it. */
 const failures = new WeakMap<GenericInstance, FailureText>();
@@ -83,7 +84,7 @@ export function widthSpecializedCall(L: Lowerer, expr: ts.CallExpression, sig: F
     // (paperclip's summarizePlanCounts: an ARRAY of wider records into an
     // array-of-record parameter binds like a record parameter — the body
     // reads the caller's elements; its filter callbacks bind the element
-    // parameter the same way, lower-containers.ts hofCallbackArg. A body
+    // parameter the same way, containers/hof.ts hofCallbackArg. A body
     // the instance cannot lower falls back to the judged copy.)
     const arrayOfRecord = shape.type.kind === "array" && shape.type.elem.kind === "record";
     if (!arg || (shape.type.kind !== "record" && !arrayOfRecord) || shape.mode !== "required") return;

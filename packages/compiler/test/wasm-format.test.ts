@@ -221,7 +221,7 @@ describe("wasm num.toFixed / num.toFixed0 — static key, D4's hard set + bounda
     await pinAgainstNode("nan-inf", ["(NaN).toFixed(2)", "(Infinity).toFixed(2)", "(-Infinity).toFixed(2)"]);
   });
 
-  test("optional/undefined digits, incl. an effectful missing-digits expression and optional chaining — lower-calls.ts's own `digits ?? 0` handling", async () => {
+  test("optional/undefined digits, incl. an effectful missing-digits expression and optional chaining — lowering/calls/proto-methods.ts's own `digits ?? 0` handling", async () => {
     await pinAgainstNode("optional-digits", [
       "(22 / 7).toFixed(undefined)",
       "(22 / 7).toFixed(void 0)",

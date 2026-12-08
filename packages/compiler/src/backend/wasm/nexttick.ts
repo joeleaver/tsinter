@@ -265,7 +265,7 @@ export class NextTickBuilder {
 
   /** %w.nexttick.enqueue(cb) — `process.nextTick(cb)`'s libCall target
    * (assembler/libcall-node/timers.ts's emitTimerCall — the `cb` argument already carries any
-   * trailing arguments and any parameter adaptation, lower-calls.ts's
+   * trailing arguments and any parameter adaptation, lowering/calls/timers.ts's
    * `timerStyleCallback`, exactly like setImmediate's). */
   enqueue(): number {
     return this.cached("enqueue", () => {

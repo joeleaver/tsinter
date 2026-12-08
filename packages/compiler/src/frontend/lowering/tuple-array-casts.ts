@@ -17,7 +17,7 @@
  *   - a `.length` or element READ straight off the cast (no assignment,
  *     ++/--, delete or destructuring target): the inline copy
  *     (tupleAsArray) is read once and discarded;
- *   - a receiver lower-containers.ts already proved a read-only method
+ *   - a receiver containers/array-method.ts already proved a read-only method
  *     cannot betray (tupleArrayRecv): lowerMemberRecv makes that same
  *     inline copy.
  *
@@ -26,7 +26,7 @@
 import * as ts from "../ts7/adapter.js";
 import type { IrExpr, IrType } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
-import { tupleAsArray } from "./lower-containers.js";
+import { tupleAsArray } from "./containers/tuple-receivers.js";
 import type { Lowerer } from "./lowerer.js";
 
 /** The value of the cast `expr` (lowered to `inner`, a static value) when

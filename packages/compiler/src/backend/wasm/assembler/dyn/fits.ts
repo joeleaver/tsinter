@@ -3,7 +3,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrType, SrcLoc } from "../../../../ir/nodes.js";
-import { DK, DYN_REF, ENTRY_KEY, ENTRY_VALUE, OBJ_ENTRIES, OBJ_LEN, OBJ_PROTO } from "../../dyn.js";
+import { DK, DYN_REF, ENTRY_KEY, ENTRY_VALUE, OBJ_ENTRIES, OBJ_LEN, OBJ_PROTO } from "../../dynb/layout.js";
 import { I32 } from "../../module.js";
 import type { WalkerCtx } from "../state.js";
 import type { Assembler } from "../../emitter.js";

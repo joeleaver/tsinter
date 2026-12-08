@@ -5,7 +5,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type SrcLoc, JSVAL } from "../../../../ir/nodes.js";
-import { DK, DYN_KIND, DYN_REF } from "../../dyn.js";
+import { DK, DYN_KIND, DYN_REF } from "../../dynb/layout.js";
 import { PROM_REF, PROM_STATE } from "../../promises.js";
 import { Code } from "../../code.js";
 import type { ValType } from "../../module.js";

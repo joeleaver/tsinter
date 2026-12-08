@@ -32,7 +32,7 @@
  * SCRIPTC_WASM_SHAPE_CHECK=1 checks the promise of every object built on
  * the cached shape (ic-check.ts). */
 import type { DynBuilder } from "./dyn.js";
-import { DK, DYN_KIND, OBJ_ENTRIES, OBJ_LEN } from "./dyn.js";
+import { DK, DYN_KIND, OBJ_ENTRIES, OBJ_LEN } from "./dynb/layout.js";
 import { Code } from "./code.js";
 import { IcCheck, shapeCheckOn } from "./ic-check.js";
 import { countLitHit } from "./ic-stats.js";

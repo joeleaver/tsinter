@@ -3,7 +3,7 @@
  * template strings and the global reads.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { DK, DYN_KIND } from "../../../dyn.js";
+import { DK, DYN_KIND } from "../../../dynb/layout.js";
 import { callCacheableName } from "../../../ic-call.js";
 import { F64 } from "../../../module.js";
 import type { WExpr } from "../../../statemachine.js";
@@ -272,7 +272,7 @@ export const jsOpCallsPart = {
           // `<s>` is V8's CallPrinter rendering of the source expression,
           // not its source text (`f(1)` prints `f(...)`, `o["x"]` prints
           // `o.x`, parentheses drop) — rendered by the front end for every
-          // lane (lower-calls.ts's v8SpreadSpelling), which leaves `name`
+          // lane (lowering/calls/v8-spelling.ts's v8SpreadSpelling), which leaves `name`
           // EMPTY for a shape with no known rendering: a nullish source
           // there refuses by name instead of naming itself wrongly (the
           // iterable and non-iterable cases never print it). The callee's own spelling (a non-callable

@@ -352,7 +352,14 @@ export function runMethodMoveUnit({ tag, host = ASSEMBLER_UNIT, init = null, par
   }
   if (init) newImports.push(`import { installPart } from "${spec(dirname(HOST_FILE), INSTALL_FILE)}";`);
   newImports.push(...parts.map(([part, { exportName }]) => `import { ${exportName} } from "${spec(dirname(HOST_FILE), join(PARTS_DIR, `${part}.ts`))}";`));
-  edits.push([lastImport.end, lastImport.end, "\n" + newImports.join("\n")]);
+  // After the last import; or, when the move drops that whole import (unit
+  // D1: the statics step's import, of names only moved code reads), in its
+  // place.
+  const lastGone = importDropped(lastImport, keptImports, tag);
+  if (lastGone) {
+    const at = text.lastIndexOf("\n", lastImport.getStart(psf)) + 1;
+    edits.push([at, at, newImports.join("\n") + "\n"]);
+  } else edits.push([lastImport.end, lastImport.end, "\n" + newImports.join("\n")]);
   const installLines = parts.map(([, { exportName }]) => `\ninstallPart(${CLS}, ${exportName});`).join("");
   if (init) edits.push([cls.end, cls.end, `\n\n${init.installComment}${installLines}`]);
   else edits.push([installs.at(-1).node.end, installs.at(-1).node.end, installLines]);
@@ -467,4 +474,15 @@ function installTestText(text, parts, host, tag) {
   if (listStart < 0 || listEnd < 0 || text.indexOf(host.listStart, listStart + 1) >= 0) throw new Error(`${tag}: ${file}: no single parts list found`);
   const entries = parts.map(([, { exportName }]) => `\n    ["${exportName}", ${exportName}],`);
   return text.slice(0, listEnd) + entries.join("") + text.slice(listEnd);
+}
+
+/* Whether importPruneEdits drops the whole import `imp`: a side-effect
+ * import binds nothing and stays; a default import is refused there, and
+ * here by name. */
+function importDropped(imp, keptImports, tag) {
+  const clause = imp.importClause;
+  if (clause === undefined) return false;
+  if (clause.name !== undefined) throw new Error(`${tag}: the import of "${imp.moduleSpecifier.text}" has a default binding, which the import pruning does not handle`);
+  const nb = clause.namedBindings;
+  return ts.isNamespaceImport(nb) ? !keptImports.has(nb.name.text) : nb.elements.every((el) => !keptImports.has(el.name.text));
 }

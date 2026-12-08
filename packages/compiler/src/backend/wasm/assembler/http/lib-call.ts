@@ -3,7 +3,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { LEN } from "../../arrays.js";
-import { DK, DYN_NUM } from "../../dyn.js";
+import { DK, DYN_NUM } from "../../dynb/layout.js";
 import { ENC_NONE, HL } from "../../http.js";
 import { I32, type ValType } from "../../module.js";
 import type { WExpr } from "../../statemachine.js";

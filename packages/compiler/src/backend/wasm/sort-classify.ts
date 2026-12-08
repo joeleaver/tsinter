@@ -13,7 +13,7 @@
  * that change (GH #214 H1). */
 import type { Code } from "./code.js";
 import type { VecInfo } from "./arrays.js";
-import { DK, DYN_KIND } from "./dyn.js";
+import { DK, DYN_KIND } from "./dynb/layout.js";
 import { I32 } from "./module.js";
 import { UNDEF_BOOL, UNDEF_F64_BITS, UNDEF_UNION_TAG } from "./undef.js";
 

@@ -97,7 +97,7 @@ import { Code } from "./code.js";
 import { emitFlat, emitFlatCast } from "./strings.js";
 import { F64, I32, ModuleBuilder, type FieldType, type ValType } from "./module.js";
 import { LEN, BUF } from "./arrays.js";
-import { DK, DYN_KIND, DYN_REF } from "./dyn.js";
+import { DK, DYN_KIND, DYN_REF } from "./dynb/layout.js";
 import type { OwnReason } from "./dyn-array.js";
 
 const EQ_HEAP = -0x13;
@@ -691,7 +691,7 @@ export const SC_KIND_JSON = 3;
 
 /** Buffer-encoding name -> the runtime's encTag (RS_PUSH_ENC's own
  * numbering, and pushStrEnc's third argument) — the SAME seven canonical
- * spellings lower-containers.ts's `knownBufEncoding` already folds every
+ * spellings lowering/containers/buffer-instance.ts's `knownBufEncoding` already folds every
  * alias into, so every literal the frontend admits has an entry here
  * (exhaustive-dispatch discipline: `fromStrByEnc` below switches on all
  * seven, not just the three 2628 exercises). */

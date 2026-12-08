@@ -19,7 +19,8 @@ import { afterEach, describe, expect, test } from "vitest";
 import { VecBuilder } from "../src/backend/wasm/arrays.js";
 import { Code } from "../src/backend/wasm/code.js";
 import { emitArrGet, emitArrOwn } from "../src/backend/wasm/dyn-array.js";
-import { DynBuilder, type DynDeps } from "../src/backend/wasm/dyn.js";
+import { DynBuilder } from "../src/backend/wasm/dyn.js";
+import type { DynDeps } from "../src/backend/wasm/dynb/deps.js";
 import { I32, ModuleBuilder, type ValType } from "../src/backend/wasm/module.js";
 
 const CHECK = "SCRIPTC_WASM_HOLE_CHECK";
