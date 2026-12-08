@@ -152,7 +152,7 @@ export const bytesErrorsPart = {
    * `type` = "byteLength" arm scr_bytes_read_var/write_var use is
    * follow-up work for the variable-width family). VOID — sets the
    * exception cell and returns; the CALLER pushes its own dummy result
-   * and `return_()`s immediately after, the json.ts throwEnd() pattern. */
+   * and `return_()`s immediately after, the jsonb/errors.ts throwEnd() pattern. */
   boundsErrorHelper(): number {
     return this.cached("boundsErrorOffset", () => {
       const idx = this.mb.declareFunc(this.mb.funcType([F64, F64], []), "%w.bytes.boundsErrorOffset");

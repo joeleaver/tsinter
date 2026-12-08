@@ -46,7 +46,7 @@
  * back (inspect-buffer.ts; a big rendering put into a region is
  * REFERENCED rather than copied, and `ibTakeV` closes a region without
  * copying it out, which keeps a deep render linear in its output). That
- * is json.ts's jb buffer plus one integer, and the integer is
+ * is jsonb/buffer.ts's jb buffer plus one integer, and the integer is
  * the whole point — a fixed-base buffer can only ever hold ONE thing,
  * which is not enough for two reasons:
  *
@@ -207,7 +207,7 @@ export class InspectBuilder {
    * protocol for cycle-capable types only — circCheck before the empty and
    * depth answers, seenPush after begin, refWrap around end.
    *
-   * Identity is `ref.eq` over eqref, the same comparison json.ts's
+   * Identity is `ref.eq` over eqref, the same comparison jsonb/circular.ts's
    * circular detection uses. The numbered table GROWS here; C caps it at 64
    * entries and then answers 0, which the frontend reads as "not circular"
    * and walks into the cycle again — unbounded recursion rather than a

@@ -26,7 +26,7 @@ export const inspDynPart = {
    *     `objWalk` mode 2 — the one helper that defines that order — rather
    *     than growing a second, subtly different copy of the rule. C's
    *     raw-order walk is a native-lane divergence, tracked separately.
-   *     json.ts's `putDyn` made the same call for the same reason.
+   *     jsonb/put-dyn.ts's `putDyn` made the same call for the same reason.
    *  2. THE CIRCULAR PROTOCOL RUNS HERE. C's dyn arm has none: a cyclic
    *     dyn tree recurses until the process dies. Node prints
    *     `<ref *1> { self: [Circular *1] }`, so the walker drives stage B's
@@ -55,7 +55,7 @@ export const inspDynPart = {
    * only throw in this file, and the reason `insp.dyn`/`insp.dynS` are
    * may-throw seeded. */
 
-  /** `if (kind is one of ks) { body }` — json.ts's `emitKindArm`, repeated
+  /** `if (kind is one of ks) { body }` — jsonb/dyn-entry.ts's `emitKindArm`, repeated
    * for the same reason it was: this file needs nothing from dyn.ts but
    * the representation. */
   kindArm(c: Code, kindLocal: number, ks: number[], body: () => void): void {

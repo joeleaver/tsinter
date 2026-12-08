@@ -600,7 +600,7 @@ rather than assumed: `boxBytes` (dyn.ts) is the ONLY constructor of a
 `DK.BYTES` box anywhere in the wasm backend, and it has exactly ONE call
 site — the `dynFrom` producer arm (`emitDynFromBody`'s `case "bytes":`,
 emitter.ts). JSON's grammar has no bytes/buffer literal, so the parser
-(json.ts) never calls it; nothing else in the tree constructs a `$dyn`
+(json.ts's JsonBuilder, jsonb/) never calls it; nothing else in the tree constructs a `$dyn`
 box with kind `BYTES` either. Every `DK.BYTES` value that can exist,
 without exception, therefore already carries a real `$bytes` struct
 `dynFrom` boxed directly — `dynCheck`'s extraction always has something
@@ -3176,7 +3176,7 @@ against Node 24.18. This tier's dyn tree models the distinction as a
 single flag bit on the BYTES payload (`$dynBytes.isBuffer`, increment 18
 stage C) and all FOUR consumer arms that need it — `kindName` (the
 "Received an instance of X" error text), `toStr` (`String()`),
-`json.ts`'s `putDyn` (`JSON.stringify`), and `inspb/dyn-walk.ts`'s `dyn` walker
+`jsonb/put-dyn.ts`'s `putDyn` (`JSON.stringify`), and `inspb/dyn-walk.ts`'s `dyn` walker
 (`util.inspect`/`console.log`, via the dedicated `bufferForm` hex
 renderer) — branch on it correctly. The flag itself, however, cannot be
 RECOVERED at the one generic construction site.
@@ -3302,7 +3302,7 @@ directly at the builder level (constructing a `$dynBytes` payload with
 against Node's measured Buffer-flavored forms, so the day board #25 wires
 a real provenance flag through, these arms are proven correct in advance
 rather than merely "written and hoped." `wasm-bytes-flag.test.ts` has the
-builder-level flag-true assertions (kindName, toStr, json.ts's
+builder-level flag-true assertions (kindName, toStr, jsonb/dyn-entry.ts's
 stringifyDyn, and inspb/dyn-walk.ts's dyn walker, each checked both ways);
 `wasm-emitter.test.ts` has the flag-false-but-divergent assertion (for a
 real Buffer that DID cross generically) that pins THIS tier's answer with

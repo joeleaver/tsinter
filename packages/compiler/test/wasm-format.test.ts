@@ -8,7 +8,7 @@
  * DoubleToRadixStringView (iii). Board #125 closes (the toPrecision
  * placeholder-call and direct-call texts are now Node's own). The
  * MERGE (R12): dyn.ts's own toFixed port is retired — every caller
- * (static AND dyn) now goes through the ONE shared json.ts helper.
+ * (static AND dyn) now goes through the ONE shared jsonb/fixed.ts helper.
  *
  * Every expected value here is computed from THIS session's Node
  * (v24.18.1, V8 13.6.233.17) at test run time via execFileSync, never

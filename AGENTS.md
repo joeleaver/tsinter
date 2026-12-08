@@ -71,7 +71,8 @@ is outside the class body); the class is not exported from the package.
 `VecBuilder` (`backend/wasm/arrays.ts`, parts under `backend/wasm/vec/`),
 `MapBuilder` (`backend/wasm/maps.ts`, parts under `backend/wasm/map/`),
 `ObjModel` (`backend/wasm/objmodel.ts`, parts under `backend/wasm/om/`),
-`StreamBuilder` (`backend/wasm/stream.ts`, parts under `backend/wasm/streamb/`) and
+`StreamBuilder` (`backend/wasm/stream.ts`, parts under `backend/wasm/streamb/`),
+`JsonBuilder` (`backend/wasm/json.ts`, parts under `backend/wasm/jsonb/`) and
 `InspectBuilder` (`backend/wasm/inspect.ts`, parts under `backend/wasm/inspb/`)
 are split the same way.
 

@@ -81,7 +81,7 @@ Four rules:
    (dyn.ts 10971) reach other I rows and are H1's.
 4. **Vacated slots are nulled.** pop, shift, splice and `length =` lower the length and leave old values
    behind (READ), which growing the length without writing would expose. They clear, in H1 and not before: join, iteration and JSON walk
-   a captured length (dyn.ts 15551, 11747; json.ts 5184), so a callback that shrinks the array would make
+   a captured length (dyn.ts 15551, 11747; jsonb/put-dyn.ts 142), so a callback that shrinks the array would make
    them read a null where they read a stale value today. Their live-length fix lands in the same unit.
 
 **Check mode**, like U8's: every `arrGet` result, call argument and stored value is asserted non-null, or

@@ -118,7 +118,6 @@ const SIZE_PENDING = [
   // one 879-line method (cfValue: assert's failure-message printer) whose body is one build over shared locals and
   // closures; not cut by a pure move
   "backend/wasm/inspb/cf-value.ts",
-  "backend/wasm/json.ts",
   "backend/wasm/net.ts",
   "backend/wasm/numfmt.ts",
   "backend/wasm/path.ts",

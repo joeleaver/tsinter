@@ -157,12 +157,12 @@ export const REPOINTS = [
   [`${W}/assembler/expr/libcall/island-inspect.ts`, "          // helper the dyn walker's BYTES/isBuffer arm calls (inspect.ts).\n", "          // helper the dyn walker's BYTES/isBuffer arm calls (inspb/frames.ts).\n"],
   [`${W}/assembler/expr/libcall/island-inspect.ts`, "          // The dyn walker (inspect.ts): the one runtime type whose shape\n", "          // The dyn walker (inspb/dyn-walk.ts): the one runtime type whose shape\n"],
   [`${W}/assembler/expr/libcall/island-inspect.ts`, "          // The LAYOUT engine (inspect.ts): the frame stack that\n", "          // The LAYOUT engine (inspb/): the frame stack that\n"],
-  ["packages/compiler/test/wasm-bytes-flag.test.ts", " * and toStr, `json.ts`'s putDyn, `inspect.ts`'s dyn walker — is UNREACHABLE\n", " * and toStr, `json.ts`'s putDyn, `inspb/dyn-walk.ts`'s dyn walker — is UNREACHABLE\n"],
+  ["packages/compiler/test/wasm-bytes-flag.test.ts", "`inspect.ts`'s dyn walker — is UNREACHABLE\n", "`inspb/dyn-walk.ts`'s dyn walker — is UNREACHABLE\n"],
   ["packages/compiler/test/wasm-assert-dyn.test.ts", " * MAX_DYN_DEPTH (inspect.ts's own comment on it has the full account,\n", " * MAX_DYN_DEPTH (inspb/consts.ts's own comment on it has the full account,\n"],
-  ["packages/compiler/test/wasm-bytes-validate.test.ts", "  // json.ts's stringifyDyn (putDyn's entry point) and inspect.ts's dyn\n", "  // json.ts's stringifyDyn (putDyn's entry point) and inspb/dyn-walk.ts's dyn\n"],
+  ["packages/compiler/test/wasm-bytes-validate.test.ts", "(putDyn's entry point) and inspect.ts's dyn\n", "(putDyn's entry point) and inspb/dyn-walk.ts's dyn\n"],
   ["packages/compiler/test/wasm-emitter.test.ts", "  // the SAME `bufferForm()` (inspect.ts), so a divergence here would mean\n", "  // the SAME `bufferForm()` (inspb/frames.ts), so a divergence here would mean\n"],
   ["tests/harness/wasm-differential.test.ts", "  // `bufferForm` helper (inspect.ts) the dyn walker's Buffer arm already\n", "  // `bufferForm` helper (inspb/frames.ts) the dyn walker's Buffer arm already\n"],
-  ["SEMANTICS.md", "`json.ts`'s `putDyn` (`JSON.stringify`), and `inspect.ts`'s `dyn` walker", "`json.ts`'s `putDyn` (`JSON.stringify`), and `inspb/dyn-walk.ts`'s `dyn` walker"],
+  ["SEMANTICS.md", "(`JSON.stringify`), and `inspect.ts`'s `dyn` walker", "(`JSON.stringify`), and `inspb/dyn-walk.ts`'s `dyn` walker"],
   ["SEMANTICS.md", "stringifyDyn, and inspect.ts's dyn walker, each checked both ways);", "stringifyDyn, and inspb/dyn-walk.ts's dyn walker, each checked both ways);"],
   ["SEMANTICS.md", "`inspect.ts`, increment 23 P2a) elides a composite past 1000 levels of", "`inspb/cf-value.ts`, increment 23 P2a) elides a composite past 1000 levels of"],
   ["SEMANTICS.md", "(`ASSERT_RENDER_DEPTH_OPTION`, `inspect.ts`", "(`ASSERT_RENDER_DEPTH_OPTION`, `inspb/consts.ts`"],
@@ -170,12 +170,12 @@ export const REPOINTS = [
   // The list of split classes.
   [
     "packages/compiler/test/wasm-install-part.test.ts",
-    " * (objmodel.ts, parts under om/) and StreamBuilder (stream.ts, parts\n * under streamb/). */",
-    " * (objmodel.ts, parts under om/), StreamBuilder (stream.ts, parts\n * under streamb/) and InspectBuilder (inspect.ts, parts under inspb/). */",
+    " * under streamb/) and JsonBuilder (json.ts, parts under jsonb/). */",
+    " * under streamb/), JsonBuilder (json.ts, parts under jsonb/) and\n * InspectBuilder (inspect.ts, parts under inspb/). */",
   ],
   [
     "AGENTS.md",
-    "`ObjModel` (`backend/wasm/objmodel.ts`, parts under `backend/wasm/om/`) and\n`StreamBuilder` (`backend/wasm/stream.ts`, parts under `backend/wasm/streamb/`)\nare split the same way.\n",
-    "`ObjModel` (`backend/wasm/objmodel.ts`, parts under `backend/wasm/om/`),\n`StreamBuilder` (`backend/wasm/stream.ts`, parts under `backend/wasm/streamb/`) and\n`InspectBuilder` (`backend/wasm/inspect.ts`, parts under `backend/wasm/inspb/`)\nare split the same way.\n",
+    "`StreamBuilder` (`backend/wasm/stream.ts`, parts under `backend/wasm/streamb/`) and\n`JsonBuilder` (`backend/wasm/json.ts`, parts under `backend/wasm/jsonb/`)\nare split the same way.\n",
+    "`StreamBuilder` (`backend/wasm/stream.ts`, parts under `backend/wasm/streamb/`),\n`JsonBuilder` (`backend/wasm/json.ts`, parts under `backend/wasm/jsonb/`) and\n`InspectBuilder` (`backend/wasm/inspect.ts`, parts under `backend/wasm/inspb/`)\nare split the same way.\n",
   ],
 ];

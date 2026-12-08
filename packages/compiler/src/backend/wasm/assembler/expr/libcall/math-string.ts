@@ -406,7 +406,7 @@ export const libCallMathStringPart = {
         }
         // ── end INC-25 P3 ────────────────────────────────────────────
         // ── INC-25 pass P4: the formatters (design-number-v6.txt §2.5/
-        // §7.5) — toFixed/toFixed0 REUSE json.ts's exact sdc expansion
+        // §7.5) — toFixed/toFixed0 REUSE jsonb/'s exact sdc expansion
         // (ASSIGN+ROUND-AT(mode 1, ties away)+READER, CP1 §2); toExponential
         // is digit-free-only (v6 §7.8: `toExponential(d)` would widen the
         // key, not built) and reuses numfmt.ts's Ryū digits directly. ── */

@@ -327,12 +327,12 @@ export const jsonWritePart = {
           // a plain required concrete type never need the drop):
           //  - `dyn` ('unknown'): no static arm to test, so THIS site
           //    peeks the entry's runtime KIND directly (UNDEF or FUNC —
-          //    json.ts's putDyn OBJ-arm applies the identical rule to its
+          //    jsonb/put-dyn.ts's putDyn OBJ-arm applies the identical rule to its
           //    own members, "no probe buffer needed" — decide from the
           //    kind BEFORE writing anything, exactly like here) instead
           //    of going through jsonWriteHelper (which refuses a bare
           //    "dyn" arm — a fully general dyn-tree writer with its own
-          //    cycle detection already exists as json.ts's putDyn, so the
+          //    cycle detection already exists as jsonb/put-dyn.ts's putDyn, so the
           //    VALUE itself routes there directly rather than duplicating
           //    it). A record↔dyn aliasing cycle cannot be CONSTRUCTED in
           //    the first place (S014: crossing the dyn boundary always
@@ -366,7 +366,7 @@ export const jsonWritePart = {
             // putDyn's own absence rule (undefined OR function), read
             // straight off the entry's kind tag — no side effects, so
             // deciding this BEFORE writing the comma/key is exactly
-            // json.ts's OBJ-arm pattern for its own members.
+            // jsonb/put-dyn.ts's OBJ-arm pattern for its own members.
             const mk = this.wlocal(w, I32);
             c.localGet(oval);
             c.structGet(this.dyn.dynT(), DYN_KIND);

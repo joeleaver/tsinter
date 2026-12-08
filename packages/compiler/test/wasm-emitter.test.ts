@@ -974,7 +974,7 @@ function midpointOf(x: number): string {
   return (bits >> 63n ? "-" : "") + exactBinary(2n * m + 1n, e - 1);
 }
 
-/* ── JSON.parse's decimal->binary direction (json.ts) ──────────────────────
+/* ── JSON.parse's decimal->binary direction (jsonb/) ───────────────────────
  * The inverse of numfmt's Ryu port, gated the same way: random double bit
  * patterns pushed through JSON.stringify and parsed back, asserting BIT
  * equality with Node. Correctly-rounded parsing has no cheap partial
@@ -1531,7 +1531,7 @@ test("S021 amendment: a crossed error stringifies as {}, Node's answer", async (
   // The dyn tree has no non-enumerable properties, so the error encoding
   // stores name/message as ordinary members beside the reserved `%error`
   // marker. Since the Unit B review, the wasm stringify walker skips those
-  // three keys of an error-encoded object (json.ts hideErrorMembers), so
+  // three keys of an error-encoded object (jsonb/dyn-entry.ts hideErrorMembers), so
   // this answers Node's `{}` (Error's name and message are non-enumerable).
   // The native lanes still print the members (C builds the same encoding).
   const res = await buildWasm(
@@ -6729,7 +6729,7 @@ test("bin: a variable-sourced division is NOT folded away — proves no over-fol
   // (grep of every `u8(0x...)` call site in code.ts) — no 0xfc or 0xfd
   // byte is ever pushed as an opcode anywhere in this file (the few
   // `0xfc`-looking bytes in the source are unrelated: `i32Const(0xfc00)`
-  // operand VALUES in json.ts/emitter.ts/strings.ts/typedarrays.ts, and
+  // operand VALUES in jsonb/buffer.ts/emitter.ts/strings.ts/typedarrays.ts, and
   // literal DATA in casing-tables.ts/regex-unicode-tables.ts) — recorded
   // as a measured, disclosed contradiction of the relayed claim rather
   // than silently building unreachable coverage for it. The walker below

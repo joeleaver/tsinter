@@ -34,7 +34,7 @@
  * on (S138 errStopTest), or whose class sets its own name (errNameTest:
  * its listings stop by name), needs none.
  *
- * JSON.stringify of an encoding walks its entries itself (json.ts
+ * JSON.stringify of an encoding walks its entries itself (jsonb/put-dyn.ts
  * putDyn): jsonEntry turns the own-name marker into the `name` member in
  * its place and stops by name at the message marker. */
 import type { DynBuilder } from "./dyn.js";
@@ -316,7 +316,7 @@ export class ErrOwnKeys {
   }
 
   /** JSON.stringify's member walk over the encoding (OBJ in local `OP`)
-   * of an error, at the entry pair in vec local `P` (json.ts putDyn): the
+   * of an error, at the entry pair in vec local `P` (jsonb/put-dyn.ts putDyn): the
    * own-name marker becomes the pair ("name", the slot's value) in its
    * place — Node serializes an own enumerable `name` — and the message
    * marker stops by name, as a listing does. Any other pair is left as

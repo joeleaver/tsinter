@@ -129,7 +129,7 @@ export const jsOpCallMethodPart = {
             if (globalGetName === "JSON" && name === "stringify") {
               // The engine's OWN JSON.stringify (2171's own header) —
               // stringifyDyn is THE existing entry point a dyn-rooted
-              // `JSON.stringify` already lowers to (json.ts's own doc);
+              // `JSON.stringify` already lowers to (jsonb/dyn-entry.ts's own doc);
               // jsval ≡ dyn makes it directly reusable, unchanged, for
               // an island receiver. `replacer` (args[2]) is not a
               // measured need (2171/2475 both pass `null` or omit it)

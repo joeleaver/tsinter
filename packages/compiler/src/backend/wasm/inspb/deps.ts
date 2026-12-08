@@ -51,7 +51,7 @@ export interface InspectDeps {
   excKind: () => number;
   /** The `$bytes` struct's wasm ref type, and its element accessors —
    * `bufferForm`'s hex render and the dyn walker's BYTES arm need both,
-   * the same helpers typedarrays.ts's own accessors and json.ts's putDyn
+   * the same helpers typedarrays.ts's own accessors and jsonb/put-dyn.ts's putDyn
    * BYTES arm already use. */
   bytesRefU8: () => ValType;
   bytesLen: () => number;

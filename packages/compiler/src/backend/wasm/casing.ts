@@ -1430,7 +1430,7 @@ export class CasingBuilder {
    * into a scratch buffer sized 3*inputUnits (measured exact bound —
    * shrink never observed, max growth +2 units at U+0390, over all
    * 1,114,112 code points both directions), then trim to the exact used
-   * length (json.ts's jstring() over/under-allocate-then-trim idiom).
+   * length (jsonb/string.ts's jstring() over/under-allocate-then-trim idiom).
    * The `3 * len` overflow guard mirrors repeat()'s f64 pre-check
    * (strings.ts:638-646) — S003-bridge trap, not a silent wraparound. */
   private caseConvWorker(): number {

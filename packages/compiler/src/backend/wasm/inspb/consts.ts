@@ -63,7 +63,7 @@ export const BREAK_LENGTH = 80;
  * ceiling for grid grouping. */
 export const COMPACT = 3;
 
-/** The abstract `eq` heap type's s33 encoding (json.ts's EQ_HEAP). Every GC
+/** The abstract `eq` heap type's s33 encoding (jsonb/layout.ts's EQ_HEAP). Every GC
  * struct and array is a subtype, and unlike `any` it admits `ref.eq` —
  * which is what the circular machinery compares. */
 export const EQ_HEAP = -0x13;
