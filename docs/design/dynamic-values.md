@@ -528,8 +528,8 @@ prototypes, `util.defineLazy` getters/setters, and an `allowsEval` probe).
   Node's answer under `--disallow-code-generation-from-strings`. So feature
   probes like zod's `allowsEval` answer false and take the runtime path.
 
-**As built (U3+U4, 2026-11-11).** Files: `backend/wasm/objmodel.ts` (the
-runtime) and `frontend/lowering/lower-objmodel.ts` (the lowering). Where the
+**As built (U3+U4, 2026-11-11).** Files: `backend/wasm/objmodel.ts` and its
+parts under `backend/wasm/om/` (the runtime) and `frontend/lowering/lower-objmodel.ts` (the lowering). Where the
 plan above was underspecified, these are the calls made:
 
 - **Which JavaScript values are dynamic: the ES5 analysis** (`collectEs5`).
@@ -626,7 +626,7 @@ values (`"captureStackTrace" in Error`, `params?.Parent ?? Object`), the
 Parent {}` over such a dynamic `Parent`. Files: `lower-objmodel.ts`
 (`builtinBoxPosition`, `lowerBuiltinBox`, `lowerBuiltinBoxCall`,
 `builtinBoxOperand`, `isDynClassDecl`/`lowerDynClass`), `backend/wasm/assembler/objmodel/builtin-values.ts`
-(`builtinValueHelper`) and `objmodel.ts` (`dynClass`, `instanceOf`).
+(`builtinValueHelper`), `om/dyn-class.ts` (`dynClass`) and `om/construct.ts` (`instanceOf`).
 - **Where a builtin becomes a value.** It does so only in a module where
   the object model is live, and only in a position the existing lowering
   refuses: the bare identifier as an operand, an initializer or an

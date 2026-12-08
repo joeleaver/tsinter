@@ -116,7 +116,6 @@ const SIZE_PENDING = [
   "backend/wasm/json.ts",
   "backend/wasm/net.ts",
   "backend/wasm/numfmt.ts",
-  "backend/wasm/objmodel.ts",
   "backend/wasm/path.ts",
   "backend/wasm/pow.ts",
   "backend/wasm/process.ts",

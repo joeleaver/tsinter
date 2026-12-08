@@ -34,7 +34,7 @@
  * tier does not model.
  *
  * The box is marked by its signature code, TYPED_CTOR_SIG; dyn.ts and
- * objmodel.ts keep only the dispatch hooks. */
+ * om/construct.ts keep only the dispatch hooks. */
 import type { IrBytesElem } from "../../ir/nodes.js";
 import { Code } from "./code.js";
 import type { DynBuilder } from "./dyn.js";

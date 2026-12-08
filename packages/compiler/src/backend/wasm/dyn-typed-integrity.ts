@@ -30,7 +30,7 @@
  * non-index key (where Node would make, or refuse, an expando) already
  * stops by name (SEMANTICS.md S043), and typed code cannot ask (SC2020).
  *
- * objmodel.ts's `om.integrity` and `om.isIntegrity` keep only the hook
+ * om/integrity.ts's `om.integrity` and `om.isIntegrity` keep only the hook
  * (`emitTypedIntegrityHook`). */
 import { Code } from "./code.js";
 import type { DynBuilder } from "./dyn.js";
@@ -201,7 +201,7 @@ function typedIntegrity(b: DynBuilder): number {
   });
 }
 
-/** objmodel.ts's hook, first in `om.integrity` (`set`) and
+/** om/integrity.ts's hook, first in `om.integrity` (`set`) and
  * `om.isIntegrity`, whose params are (value, level): a typed array or
  * DataView is answered here and the function returns (`om.integrity` the
  * value itself, `om.isIntegrity` the answer). `scratch` is an i32 local of

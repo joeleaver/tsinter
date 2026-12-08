@@ -111,7 +111,7 @@ export function emitOwnEnumWalk(
   // The listing. With the object model, every own string key (the
   // non-enumerable ones too: a getter may make one enumerable before its
   // turn), then the symbol keys, which ownNames does not list; a
-  // non-enumerable symbol key cannot become enumerable (objmodel.ts
+  // non-enumerable symbol key cannot become enumerable (om/descriptors.ts
   // defineOn stops that by name), so the enumerable ones suffice.
   // Without the object model every own key is enumerable and stays so.
   if (b.objModelLive) {

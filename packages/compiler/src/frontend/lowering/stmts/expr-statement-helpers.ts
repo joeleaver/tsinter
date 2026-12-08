@@ -30,7 +30,7 @@ import { mayHoldSlotUndef, undefPlusGuard, undefinedAsText } from "../exprs/unde
       L.unsupported("SC1090", expr, "'delete' of non-property expressions");
     }
     {
-      // Units U3 + U4: delete on a dynamic receiver (objmodel.ts).
+      // Units U3 + U4: delete on a dynamic receiver (om/delete.ts).
       const om = lowerObjModelDelete(L, expr);
       if (om !== null) return { kind: "exprStmt", expr: om, loc };
     }

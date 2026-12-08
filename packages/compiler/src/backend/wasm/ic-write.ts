@@ -19,7 +19,7 @@
  * symbol, typed-array, URL, template-strings, error-prototype and RegExp
  * fences all test kinds or subtypes a shaped payload is not), and then:
  *
- *   - an own key: [[Set]] (objmodel.ts set, or the accessor-live lookup)
+ *   - an own key: [[Set]] (om/set.ts set, or the accessor-live lookup)
  *     finds the own writable data entry first and replaces its value
  *     (objPut), whatever the prototype holds;
  *   - an absent key: [[Set]] walks the prototype chain for a setter or a

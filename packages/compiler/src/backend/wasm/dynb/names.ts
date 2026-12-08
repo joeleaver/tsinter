@@ -97,7 +97,7 @@ export const BUILTIN_METHODS: ReadonlyMap<string, readonly number[]> = new Map([
   ["%entries", [OBJ_PROTO_MAP]],
 ]);
 
-/** The reserved keys this build makes by name (objmodel.ts
+/** The reserved keys this build makes by name (om/layout.ts
  * SYM_KEY_PREFIX + a well-known symbol's name; nodes.ts ERR_OWN_NAME,
  * ERR_MSG_UNSURE). */
 export const INTERNAL_RESERVED_KEYS = [
