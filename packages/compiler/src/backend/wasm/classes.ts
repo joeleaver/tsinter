@@ -96,7 +96,7 @@ export const CLASSOBJ_NAME = 3;
 /** %Error's IR fields (name, message, %code): the first flattened fields of
  * every error-rooted class, errT's slots 1..3. errT's slots past them
  * (GH #146: the encoding slot) are emitter-owned, placed after these, and
- * seeded null at every allocation (emitter.ts emitAlloc). */
+ * seeded null at every allocation (assembler/classes/layout.ts emitAlloc). */
 export const ERR_IR_FIELDS = 3;
 
 /** One emitted class's wasm shape. */

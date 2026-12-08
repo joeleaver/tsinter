@@ -84,6 +84,10 @@ export function makeRefs(checker, psf, imports, declOfNode) {
     const out = { imports: new Set(), locals: new Set() };
     const visit = (n) => {
       if (skip && skip.has(n)) return;
+      // `this` in a type query (`typeof this.field`) is parsed as a name
+      // and resolves to the class, but it means the instance, as `this`
+      // in code does: not a reference to the class's binding.
+      if (ts.isIdentifier(n) && n.text === "this") return;
       if (ts.isIdentifier(n)) {
         const sym = ts.isShorthandPropertyAssignment(n.parent) && n.parent.name === n
           ? checker.getShorthandAssignmentValueSymbol(n.parent)
@@ -105,7 +109,8 @@ export function makeRefs(checker, psf, imports, declOfNode) {
 }
 
 /* A part file: `export const <exportName> = { <methods> } satisfies
- * ThisType<Assembler> & PartMethods;` (each method's text verbatim minus
+ * ThisType<Assembler> & PartMethods;` (with `accessors`, a part of get-only
+ * accessors: `& PartAccessors`, each declared `readonly` below) (each method's text verbatim minus
  * its `private`, plus a leading `this: Assembler` parameter when a
  * parameter default reads `this` (withThisParam), followed by a comma),
  * then the augmentation of emitter.ts
@@ -117,7 +122,7 @@ export function makeRefs(checker, psf, imports, declOfNode) {
  * A local a method uses that no module in `moduleOf` holds is a type the
  * class's file keeps and exports (the caller refuses anything else): it
  * is imported, as a type, with the class. */
-export function renderPart({ part, header, exportName, methods, recs, section, imports, importDecls, moduleOf, byName, psf, tag, host = ASSEMBLER }) {
+export function renderPart({ part, header, exportName, methods, recs, section, imports, importDecls, moduleOf, byName, psf, tag, host = ASSEMBLER, accessors = false }) {
   const { src, out, className } = host;
   const dir = join(out, dirname(part));
   const lines = [`/* ${header}\n *\n * Installed on ${className}.prototype by installPart (${basename(src)}). */`];
@@ -129,15 +134,17 @@ export function renderPart({ part, header, exportName, methods, recs, section, i
   lines.push(...importLines(users, imports, importDecls, dir, `part:${part}`, moduleOf, byName, tag, host));
   if (hostTypes.length === 0) lines.push(`import type { ${className} } from "${spec(dir, src)}";`);
   else lines.push(importLine(true, [className, ...hostTypes], spec(dir, src)));
-  lines.push(`import type { PartMethods } from "${spec(dir, INSTALL_FILE)}";`);
+  const partType = accessors ? "PartAccessors" : "PartMethods";
+  lines.push(`import type { ${partType} } from "${spec(dir, INSTALL_FILE)}";`);
   const bodies = recs.map((r) => r.span.lead + stripAccessibility(r.node, withThisParam(r.node, r.span.body, psf, className), psf, tag) + ",");
-  const iface = methods.map((n) => `    ${n}: (typeof ${exportName})["${n}"];`);
+  // A get-only accessor is read-only on the class; so it stays.
+  const iface = methods.map((n) => `    ${accessors ? "readonly " : ""}${n}: (typeof ${exportName})["${n}"];`);
   return (
     lines.join("\n") +
     `\n\nexport const ${exportName} = {\n` +
     (section ? `  ${section}\n\n` : "") +
     bodies.join("\n\n") +
-    `\n} satisfies ThisType<${className}> & PartMethods;\n\n` +
+    `\n} satisfies ThisType<${className}> & ${partType};\n\n` +
     `declare module "${spec(dir, src)}" {\n  interface ${className} {\n${iface.join("\n")}\n  }\n}\n`
   );
 }
@@ -296,6 +303,33 @@ export function checkMovableMethod(m, name, sf, tag, className = "Assembler") {
     // (`reset = false` is `reset?: boolean`) in a part as in the class.
     if (!p.type && !(p.initializer && isPlainLiteral(p.initializer))) why(`its parameter ${p.name.getText(sf)} has no type annotation`);
     if (ts.getModifiers(p)?.length) why("it has a parameter property");
+  }
+  const visit = (n) => {
+    if (n.kind === ts.SyntaxKind.SuperKeyword) why("it uses super");
+    if (ts.isMetaProperty(n)) why(`it uses ${n.getText(sf)}`);
+    if (ts.isPrivateIdentifier(n)) why(`it uses the private name ${n.text}`);
+    if (n.kind === ts.SyntaxKind.ThisType) why("it uses the polymorphic this type");
+    if (ts.isIdentifier(n) && n.text === "arguments" && !isPropertyNameish(n)) why("it uses arguments");
+    ts.forEachChild(n, visit);
+  };
+  visit(m);
+}
+
+/* Refuses a get-only accessor whose meaning would change outside a class
+ * body (units E12 onward; installPart defines it as the class body does).
+ * The caller has checked that no other member, a setter included, has
+ * its name. */
+export function checkMovableAccessor(m, name, sf, tag, className = "Assembler") {
+  const why = (r) => {
+    throw new Error(`${tag}: ${className}.${name} cannot move into a part: ${r}`);
+  };
+  if (!ts.isGetAccessorDeclaration(m)) why(`it is a ${ts.SyntaxKind[m.kind]}, not a get accessor`);
+  if (!m.body) why("it has no body");
+  if (!m.type) why("its type is not annotated");
+  if (ts.isComputedPropertyName(m.name) || ts.isPrivateIdentifier(m.name)) why("its name is computed or private");
+  for (const mod of m.modifiers ?? []) {
+    if (ts.isDecorator(mod)) why("it has a decorator");
+    if (mod.kind !== ts.SyntaxKind.PrivateKeyword) why(`it has the modifier ${mod.getText(sf)}`);
   }
   const visit = (n) => {
     if (n.kind === ts.SyntaxKind.SuperKeyword) why("it uses super");

@@ -40,7 +40,7 @@
  *
  * A module with no regex literal never pays for any of this: this
  * class is only ever instantiated through a `get regex()` accessor
- * (the `get casing()` pattern, emitter.ts:14588) and every internData
+ * (the `get casing()` pattern, assembler/builders/text.ts) and every internData
  * call here happens lazily inside regexLiteral(), never in the
  * constructor — so simply never calling regexLiteral() embeds zero
  * regex bytes, matching casing.ts's own "instantiated lazily, on

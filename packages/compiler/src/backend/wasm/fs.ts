@@ -120,7 +120,7 @@ export interface FsDeps {
   throwSysErr: (c: Code, message: string, code: string, syscall: string) => void;
   /** INC-26 P5 (readFileSyncBytes/writeFileSyncBytes) — the SAME bytes-
    * array surface StreamBuilder's own deps already inject
-   * (typedarrays.ts's BytesBuilder via emitter.ts's `this.bytesB`), never
+   * (typedarrays.ts's BytesBuilder via assembler/builders/values.ts's `this.bytesB`), never
    * a second bytes representation. */
   bytesRef: () => ValType;
   bytesType: () => number;

@@ -75,6 +75,10 @@ const SIZE_LEGACY_N4 = [
  * this list is always exactly the work left. Nothing new may join it. */
 const SIZE_PENDING = [
   // The six split first:
+  // after E10b and E12, the Assembler's shell (3235 lines): the fields with their docs (~1840), the constructor (472; it
+  // assigns readonly fields, which only the class's own constructor may), the imports (~420) and installPart calls (181),
+  // walkExprValue's routing switch (244) and the facade (~55); constructor and fields are not cut by a pure move
+  // (tools/split/e12-emitter-core.mjs says why)
   "backend/wasm/emitter.ts",
   // one 787-line method (shapeEndHelper) whose body is one build over shared locals and closures; not cut by a pure move
   "backend/wasm/assembler/assert/shape-end.ts",

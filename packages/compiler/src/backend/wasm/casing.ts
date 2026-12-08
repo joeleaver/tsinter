@@ -105,7 +105,7 @@ export class CasingBuilder {
 
   // Data-segment byte offsets, interned once in the constructor (this
   // class is only ever instantiated lazily, on first actual reference —
-  // emitter.ts's `get casing()` mirrors `get strs()` — so a module that
+  // assembler/builders/text.ts's `get casing()` mirrors `get strs()` — so a module that
   // never touches case conversion never pays for this).
   private readonly table1Offset: number;
   private readonly table2Offset: number;
