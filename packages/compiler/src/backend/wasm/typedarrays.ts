@@ -101,7 +101,7 @@ export interface BytesDeps {
    * built from an array literal or variable. */
   bytesVec: () => VecInfo;
   /** Builds a class-error instance from (className, name, message) and
-   * fills the exception cell — emitter.ts's emitSetCellError, which does
+   * fills the exception cell — assembler/errors/set-cell.ts's emitSetCellError, which does
    * NOT depend on any per-function walk state (only the `Code` passed
    * in), so it is safe to call while building a STANDALONE interned
    * helper here (the json.ts precedent: throwError sets the cell: the

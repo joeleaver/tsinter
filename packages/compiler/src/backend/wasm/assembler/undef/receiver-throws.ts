@@ -1,0 +1,156 @@
+/* Assembler part: unit U (SEMANTICS.md S119 (a)), a member read on a
+ * receiver that may hold its slot's undefined: the marked-receiver
+ * check, the receiver fence, and Node's `Cannot read properties of
+ * undefined` TypeErrors.
+ *
+ * Installed on Assembler.prototype by installPart (emitter.ts). */
+import { presentLocals, provenPresent } from "../../../emission/may-throw.js";
+import { Code } from "../../code.js";
+import { F64 } from "../../module.js";
+import type { WExpr } from "../../statemachine.js";
+import type { FnState } from "../state.js";
+import type { Assembler } from "../../emitter.js";
+import type { PartMethods } from "../install-part.js";
+
+export const undefReceiverThrowsPart = {
+  /** Unit U (SEMANTICS.md S119 (a)): a string or array operation whose
+   * receiver is a BINDING read the lowerer marked (`undefRecv`, the member
+   * name): ahead of the operation, the binding's VALUE slot is read again
+   * (a pure local/global/field read — no flattening, no shadow, so the
+   * rope and view machinery keep their shapes and costs) and tested for
+   * the slot's undefined; holding it, Node's catchable `TypeError: Cannot
+   * read properties of undefined (reading '<member>')` is thrown. The
+   * mark makes the function may-throw (may-throw.ts). */
+  emitMarkedRecvCheck(e: WExpr): void {
+    // the receiver slot of a string/array intrinsic, an index read, or a
+    // lowered helper call (its first argument — the HOF helpers)
+    const r = (
+      e.kind === "strIntrinsic" || e.kind === "arrIntrinsic" ? e.receiver
+        : e.kind === "arrayGet" ? e.arr
+          : e.kind === "call" ? e.args[0]
+            : undefined
+    ) as (WExpr & { undefRecv?: string }) | undefined;
+    const member = r?.undefRecv;
+    if (r === undefined || typeof member !== "string") return;
+    // an array index read tests its own receiver, after its index
+    // evaluated (the arrayGet case)
+    if (member === "\0" && e.kind === "arrayGet") return;
+    const code = this.fn.code;
+    const bare = { ...r } as WExpr & { undefRecv?: string };
+    delete bare.undefRecv;
+    this.walkValue(bare);
+    this.emitIsUndefOnStack(r.type);
+    // openIf/close (not a bare if): the unwind's branch depths count it
+    this.openIf();
+    if (member === "\0") {
+      // a string index read with a run-time index (the lowerer bound it, so
+      // this reads it again): Node's text names the index
+      this.walkExpr((e as WExpr & { args: WExpr[] }).args[0]!);
+      code.call(this.undefIndexThrowHelper());
+      this.emitUnwind();
+    } else {
+      code.call(this.undefThunk(`Cannot read properties of undefined (reading '${member}')`, (c2, text) =>
+        this.emitSetCellError(c2, "%TypeError", "TypeError", (x) => this.pushStrLitInto(x, text), null),
+      ));
+      this.emitUnwind();
+    }
+    this.close();
+  },
+
+  /** Throws `Cannot read properties of undefined (reading '<member>')`. */
+  emitUndefReadThrow(member: string): void {
+    const code = this.fn.code;
+    code.call(this.undefThunk(`Cannot read properties of undefined (reading '${member}')`, (c, text) =>
+      this.emitSetCellError(c, "%TypeError", "TypeError", (x) => this.pushStrLitInto(x, text), null),
+    ));
+    this.emitUnwind();
+  },
+
+  /** One `() → ()` helper per message: the undefined tests sit at every
+   * member access, so their cold arms stay a call (GH #86 re-review: these
+   * inline arms were most of the guards' module size). */
+  undefThunk(text: string, build: (c: Code, text: string) => void): number {
+    const hit = this.undefThunks.get(text);
+    if (hit !== undefined) return hit;
+    const idx = this.mb.declareFunc(this.mb.funcType([], []), `%w.undef.${this.undefThunks.size}`);
+    this.undefThunks.set(text, idx);
+    const c = new Code();
+    build(c, text);
+    this.mb.setBody(idx, [], c.bytes());
+    return idx;
+  },
+
+  /** %w.undef.index(i): fills the cell with Node's TypeError for a read of
+   * index `i` of undefined — the one shared cold path of every run-time
+   * index read. */
+  undefIndexThrowHelper(): number {
+    if (this.undefIndexThrowFunc !== null) return this.undefIndexThrowFunc;
+    const idx = this.mb.declareFunc(this.mb.funcType([F64], []), "%w.undef.index");
+    this.undefIndexThrowFunc = idx;
+    const c = new Code();
+    this.emitSetCellError(c, "%TypeError", "TypeError", (x) => {
+      this.pushStrLitInto(x, "Cannot read properties of undefined (reading '");
+      x.localGet(0);
+      x.call(this.f64ToStrHelper());
+      x.call(this.concatHelper());
+      this.pushStrLitInto(x, "')");
+      x.call(this.concatHelper());
+    }, null);
+    this.mb.setBody(idx, [], c.bytes());
+    return idx;
+  },
+
+  /** Whether the receiver of a member read needs no undefined test
+   * (may-throw.ts's provenPresent, which the analysis shares). */
+  recvProven(obj: WExpr): boolean {
+    const fn = this.fn as FnState & { present?: Set<string> };
+    fn.present ??= presentLocals(fn.fn as unknown as Parameters<typeof presentLocals>[0]);
+    return provenPresent(obj, fn.present);
+  },
+
+  /** Unit U (SEMANTICS.md S119 (a)), the lead's ruling: a record, class or
+   * array receiver (the reference on the stack) that may hold its slot's
+   * undefined (null) meets a member read or a method call: Node's catchable
+   * `TypeError: Cannot read properties of undefined (reading '<member>')`,
+   * through one shared cold helper per message; only a receiver
+   * provenPresent vouches for skips the null test, and the function reads
+   * as may-throw (may-throw.ts). `what`: a named fence's text instead,
+   * where Node's text names something this tier does not spell. Leaves the
+   * receiver on the stack. */
+  emitUndefRecvFence(obj: WExpr, member: string, c: Code, what?: string): void {
+    if (!this.undefSlots) return;
+    if (this.recvProven(obj)) return;
+    const t = this.mapType(obj.type, obj.loc);
+    if (t === null || t.kind !== "ref") return;
+    const tmp = this.acquireScratch(t);
+    c.localTee(tmp);
+    c.refIsNull();
+    // openIf/close (not a bare if): the unwind's branch depths count it
+    this.openIf();
+    if (what !== undefined) {
+      c.call(this.undefThunk(what, (c2, text) => this.emitFenceFatal(c2, (x) => this.pushStrLitInto(x, text))));
+      c.unreachable();
+    } else {
+      const setter = member.startsWith("set:");
+      const name = member.replace(/^[gs]et:/, "");
+      c.call(this.undefThunk(setter ? `Cannot set properties of undefined (setting '${name}')` : `Cannot read properties of undefined (reading '${name}')`, (c2, text) =>
+        this.emitSetCellError(c2, "%TypeError", "TypeError", (x) => this.pushStrLitInto(x, text), null),
+      ));
+      this.emitUnwind();
+    }
+    this.close();
+    c.localGet(tmp);
+    this.releaseScratch(t, tmp);
+  },
+} satisfies ThisType<Assembler> & PartMethods;
+
+declare module "../../emitter.js" {
+  interface Assembler {
+    emitMarkedRecvCheck: (typeof undefReceiverThrowsPart)["emitMarkedRecvCheck"];
+    emitUndefReadThrow: (typeof undefReceiverThrowsPart)["emitUndefReadThrow"];
+    undefThunk: (typeof undefReceiverThrowsPart)["undefThunk"];
+    undefIndexThrowHelper: (typeof undefReceiverThrowsPart)["undefIndexThrowHelper"];
+    recvProven: (typeof undefReceiverThrowsPart)["recvProven"];
+    emitUndefRecvFence: (typeof undefReceiverThrowsPart)["emitUndefRecvFence"];
+  }
+}

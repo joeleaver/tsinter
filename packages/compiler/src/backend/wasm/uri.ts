@@ -36,7 +36,7 @@ import { I32, ModuleBuilder, type ValType } from "./module.js";
 export interface UriDeps {
   strRef: () => ValType;
   strType: () => number;
-  /** emitter.ts's emitSetCellError, the json.ts/url.ts precedent: the
+  /** assembler/errors/set-cell.ts's emitSetCellError, the json.ts/url.ts precedent: the
    * caller here (a standalone interned helper, no `this.fn` walk state)
    * pushes its own return-type-correct placeholder and `return_()`s
    * itself immediately after — the outer real-function call site does
