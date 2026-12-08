@@ -99,7 +99,7 @@ export const ANY_REF: ValType = { kind: "ref", nullable: true, typeIndex: ANY_HE
 /** The string value type (strings unit S1): `(ref null eq)`. See strVal. */
 export const STR_VAL: ValType = { kind: "ref", nullable: true, typeIndex: -0x13 };
 
-/** The abstract `eq` heap type's s33 encoding (events.ts/dyn.ts/json.ts's
+/** The abstract `eq` heap type's s33 encoding (events.ts/dyn.ts/jsonb/layout.ts's
  * own EQ_HEAP) — the entry registry's `clos`/`thunk`/`orig` fields are
  * `eq`-typed, so a plain (non-dyn-adapted) registration's `orig` push is
  * `ref.null EQ_HEAP`. */

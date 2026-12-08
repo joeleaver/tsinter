@@ -5,8 +5,8 @@
  * and the same for BytesBuilder (typedarrays.ts, parts under typed/),
  * DynBuilder (dyn.ts, parts under dynb/), VecBuilder (arrays.ts, parts
  * under vec/), MapBuilder (maps.ts, parts under map/), ObjModel
- * (objmodel.ts, parts under om/) and StreamBuilder (stream.ts, parts
- * under streamb/). */
+ * (objmodel.ts, parts under om/), StreamBuilder (stream.ts, parts
+ * under streamb/) and JsonBuilder (json.ts, parts under jsonb/). */
 import { describe, expect, test } from "vitest";
 import { installPart, installedPartMethods, type PartAccessors, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";
 import { Assembler } from "../src/backend/wasm/emitter.js";
@@ -297,6 +297,22 @@ import { sbWriteCompletionPart } from "../src/backend/wasm/streamb/write-complet
 import { sbTransformPart } from "../src/backend/wasm/streamb/transform.js";
 import { sbWritableOpsPart } from "../src/backend/wasm/streamb/writable-ops.js";
 import { sbOverridesPart } from "../src/backend/wasm/streamb/overrides.js";
+import { JsonBuilder } from "../src/backend/wasm/json.js";
+import { jbCursorPart } from "../src/backend/wasm/jsonb/cursor.js";
+import { jbErrorsPart } from "../src/backend/wasm/jsonb/errors.js";
+import { jbStringPart } from "../src/backend/wasm/jsonb/string.js";
+import { jbNumberPart } from "../src/backend/wasm/jsonb/number.js";
+import { jbValuePart } from "../src/backend/wasm/jsonb/value.js";
+import { jbSdcShiftPart } from "../src/backend/wasm/jsonb/sdc-shift.js";
+import { jbSdcRoundPart } from "../src/backend/wasm/jsonb/sdc-round.js";
+import { jbSdcPart } from "../src/backend/wasm/jsonb/sdc.js";
+import { jbFixedPart } from "../src/backend/wasm/jsonb/fixed.js";
+import { jbPrecisionPart } from "../src/backend/wasm/jsonb/precision.js";
+import { jbBufferPart } from "../src/backend/wasm/jsonb/buffer.js";
+import { jbIndentPart } from "../src/backend/wasm/jsonb/indent.js";
+import { jbCircularPart } from "../src/backend/wasm/jsonb/circular.js";
+import { jbDynEntryPart } from "../src/backend/wasm/jsonb/dyn-entry.js";
+import { jbPutDynPart } from "../src/backend/wasm/jsonb/put-dyn.js";
 
 class Probe {
   base(): number {
@@ -958,5 +974,57 @@ describe("the StreamBuilder's parts", () => {
     // Control: the instance carries the class's fields as own properties.
     expect(Object.hasOwn(sb, "fns")).toBe(true);
     expect(Object.hasOwn(sb, "finCleanupStructField")).toBe(true);
+  });
+});
+
+describe("the JsonBuilder's parts", () => {
+  const jsonParts: [string, object][] = [
+    ["jbCursorPart", jbCursorPart],
+    ["jbErrorsPart", jbErrorsPart],
+    ["jbStringPart", jbStringPart],
+    ["jbNumberPart", jbNumberPart],
+    ["jbValuePart", jbValuePart],
+    ["jbSdcShiftPart", jbSdcShiftPart],
+    ["jbSdcRoundPart", jbSdcRoundPart],
+    ["jbSdcPart", jbSdcPart],
+    ["jbFixedPart", jbFixedPart],
+    ["jbPrecisionPart", jbPrecisionPart],
+    ["jbBufferPart", jbBufferPart],
+    ["jbIndentPart", jbIndentPart],
+    ["jbCircularPart", jbCircularPart],
+    ["jbDynEntryPart", jbDynEntryPart],
+    ["jbPutDynPart", jbPutDynPart],
+  ];
+
+  test("the parts listed here are exactly the parts json.ts installs", () => {
+    const listed = jsonParts.flatMap(([, part]) => Object.keys(part));
+    expect([...installedPartMethods(JsonBuilder)].sort()).toEqual(listed.sort());
+  });
+
+  test("every method of every part is on JsonBuilder.prototype, as installed, not enumerable", () => {
+    for (const [name, part] of jsonParts) {
+      const keys = Object.keys(part);
+      expect(keys.length, name).toBeGreaterThan(0);
+      for (const key of keys) {
+        const d = Object.getOwnPropertyDescriptor(JsonBuilder.prototype, key);
+        expect(d?.value, `${name}.${key}`).toBe((part as Record<string, unknown>)[key]);
+        expect(d?.enumerable, `${name}.${key}`).toBe(false);
+      }
+    }
+  });
+
+  // As for the Assembler: a field named like a part method would be an
+  // own property of every instance and hide the method.
+  test("a JsonBuilder instance has no own property named like a method installPart put on its prototype", () => {
+    // The constructor only stores its arguments.
+    const mb = {} as ConstructorParameters<typeof JsonBuilder>[0];
+    const deps = {} as ConstructorParameters<typeof JsonBuilder>[1];
+    const jb = new JsonBuilder(mb, deps);
+    const names = installedPartMethods(JsonBuilder);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((n) => Object.hasOwn(jb, n))).toEqual([]);
+    // Control: the instance carries the class's fields as own properties.
+    expect(Object.hasOwn(jb, "fns")).toBe(true);
+    expect(Object.hasOwn(jb, "jbDepthG")).toBe(true);
   });
 });

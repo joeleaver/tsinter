@@ -414,7 +414,7 @@ export const dynTypedUrlPart = {
 
   /** The `$bytes` ref's element count as i32 — `deps.bytesLen` returns
    * f64 (typedarrays.ts's own convention), truncated back down for the
-   * i32 index-bound comparisons every caller here needs. Public: json.ts's
+   * i32 index-bound comparisons every caller here needs. Public: jsonb/put-dyn.ts's
    * dyn-root stringify walk needs the same bound. */
   bytesLenI32(c: Code, pushBytes: (c: Code) => void): void {
     pushBytes(c);

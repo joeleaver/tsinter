@@ -14,7 +14,7 @@ import type { PartMethods } from "../assembler/install-part.js";
 export const dynReceiverConstsPart = {
   /* ── the ambient receiver (dyn.this) ─────────────────────────────────
    * scr_json.c:1005-1064's push/pop/get stack, ported: a strictly nested
-   * stack of dyn values over the SAME buffer shape json.ts's `seen`
+   * stack of dyn values over the SAME buffer shape jsonb/circular.ts's `seen`
    * circular-check stack uses (nullable buffer global, doubling growth
    * from 8, a separate length global) — one array shorter, since the
    * stored value already IS the payload (no wrapper struct/entry type
@@ -95,7 +95,7 @@ export const dynReceiverConstsPart = {
   },
 
   /** %w.dyn.thisPush(v) — `scr_dyn_this_push_dyn` ported: append v,
-   * growing the backing buffer by doubling from 8 on overflow (json.ts's
+   * growing the backing buffer by doubling from 8 on overflow (jsonb/circular.ts's
    * `jbEnter` growth, one array shorter). */
   thisPush(): number {
     return this.cached("thisPush", [this.dynRef()], [], (idx) => {

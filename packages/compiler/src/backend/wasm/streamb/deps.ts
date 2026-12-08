@@ -150,7 +150,7 @@ export interface StreamDeps {
    * the SAME dynamic class a `catch (e) { e instanceof Error }` needs. */
   errPreOf: (c: Code, pushErr: (c: Code) => void) => void;
   /** %w.json.parse(text) -> dyn, OR a pending SyntaxError left in the
-   * exception cell (json.ts's own contract — the caller must check
+   * exception cell (jsonb/value.ts's own contract — the caller must check
    * `excKind`/use `tryCatchAsError` after calling, exactly like any other
    * may-throw helper this file already calls). sc.json's parse step. */
   jsonParse: () => number;

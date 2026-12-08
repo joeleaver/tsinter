@@ -46,7 +46,7 @@
  * back (inspect-buffer.ts; a big rendering put into a region is
  * REFERENCED rather than copied, and `ibTakeV` closes a region without
  * copying it out, which keeps a deep render linear in its output). That
- * is json.ts's jb buffer plus one integer, and the integer is
+ * is jsonb/buffer.ts's jb buffer plus one integer, and the integer is
  * the whole point — a fixed-base buffer can only ever hold ONE thing,
  * which is not enough for two reasons:
  *
@@ -183,7 +183,7 @@ const BREAK_LENGTH = 80;
  * ceiling for grid grouping. */
 const COMPACT = 3;
 
-/** The abstract `eq` heap type's s33 encoding (json.ts's EQ_HEAP). Every GC
+/** The abstract `eq` heap type's s33 encoding (jsonb/layout.ts's EQ_HEAP). Every GC
  * struct and array is a subtype, and unlike `any` it admits `ref.eq` —
  * which is what the circular machinery compares. */
 const EQ_HEAP = -0x13;
@@ -235,7 +235,7 @@ export interface InspectDeps {
   excKind: () => number;
   /** The `$bytes` struct's wasm ref type, and its element accessors —
    * `bufferForm`'s hex render and the dyn walker's BYTES arm need both,
-   * the same helpers typedarrays.ts's own accessors and json.ts's putDyn
+   * the same helpers typedarrays.ts's own accessors and jsonb/put-dyn.ts's putDyn
    * BYTES arm already use. */
   bytesRefU8: () => ValType;
   bytesLen: () => number;
@@ -2671,7 +2671,7 @@ export class InspectBuilder {
    * protocol for cycle-capable types only — circCheck before the empty and
    * depth answers, seenPush after begin, refWrap around end.
    *
-   * Identity is `ref.eq` over eqref, the same comparison json.ts's
+   * Identity is `ref.eq` over eqref, the same comparison jsonb/circular.ts's
    * circular detection uses. The numbered table GROWS here; C caps it at 64
    * entries and then answers 0, which the frontend reads as "not circular"
    * and walks into the cycle again — unbounded recursion rather than a
@@ -3713,7 +3713,7 @@ export class InspectBuilder {
    *     `objWalk` mode 2 — the one helper that defines that order — rather
    *     than growing a second, subtly different copy of the rule. C's
    *     raw-order walk is a native-lane divergence, tracked separately.
-   *     json.ts's `putDyn` made the same call for the same reason.
+   *     jsonb/put-dyn.ts's `putDyn` made the same call for the same reason.
    *  2. THE CIRCULAR PROTOCOL RUNS HERE. C's dyn arm has none: a cyclic
    *     dyn tree recurses until the process dies. Node prints
    *     `<ref *1> { self: [Circular *1] }`, so the walker drives stage B's
@@ -3742,7 +3742,7 @@ export class InspectBuilder {
    * only throw in this file, and the reason `insp.dyn`/`insp.dynS` are
    * may-throw seeded. */
 
-  /** `if (kind is one of ks) { body }` — json.ts's `emitKindArm`, repeated
+  /** `if (kind is one of ks) { body }` — jsonb/dyn-entry.ts's `emitKindArm`, repeated
    * for the same reason it was: this file needs nothing from dyn.ts but
    * the representation. */
   private kindArm(c: Code, kindLocal: number, ks: number[], body: () => void): void {

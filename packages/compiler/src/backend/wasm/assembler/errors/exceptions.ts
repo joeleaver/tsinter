@@ -167,7 +167,7 @@ export const errorsExceptionsPart = {
   },
 
   /** The same clear into ANY `Code` — the runtime builders that CATCH
-   * rather than propagate need it (json.ts's `%j`, which turns the
+   * rather than propagate need it (jsonb/dyn-entry.ts's `%j`, which turns the
    * circular TypeError into the text "[Circular]"). */
   emitCellClearInto(c: Code): void {
     const exc = this.exc();

@@ -839,7 +839,7 @@ const TIER_FLOOR: string[] = [
   "2430-empty-literal-unknown-field.js",
   "2435-loose-same-kind-equality.ts",
   // Increment 14 (dyn core), stage 2b-i: JSON.parse — a recursive-descent
-  // parser over the UTF-16 string (json.ts). The GRAMMAR is scr_json.c's;
+  // parser over the UTF-16 string (json.ts, jsonb/). The GRAMMAR is scr_json.c's;
   // the error TEXTS are V8's, because those are observable through a catch
   // binding and the C runtime's are self-described approximations that
   // match Node in 4 of 18 cases. Lone surrogates survive (S002), positions
@@ -1215,7 +1215,7 @@ const TIER_FLOOR: string[] = [
   // downstream gap surfaced by dynCheck's dissolution and fixed here too:
   // JSON.stringify of a `dyn`-valued (`unknown`-signature) overflow entry
   // routed through jsonWriteHelper, which has no "dyn" arm and refused
-  // (`jsonWrite:dyn`) — routed through json.ts's putDyn instead (already
+  // (`jsonWrite:dyn`) — routed through jsonb/put-dyn.ts's putDyn instead (already
   // a complete dyn-tree serializer with its own cycle detection), peeking
   // the entry's kind for putDyn's own undefined-or-function "absent" rule
   // BEFORE writing the comma/key, matching putDyn's own OBJ-arm pattern
@@ -2730,7 +2730,7 @@ const TIER_FLOOR: string[] = [
   // specials, `1 / value === -Infinity` sorting the zeros exactly like
   // Node's own check), BOOL, STR (>28-char truncation THEN the quote
   // check on the possibly-truncated value, embedded-single-quote falling
-  // to json.ts's own quoteStr() — a thin jbBegin/jbPutStr/jbFinish
+  // to jsonb/buffer.ts's own quoteStr() — a thin jbBegin/jbPutStr/jbFinish
   // wrapper reusing the ALREADY-correct escaper rather than porting the
   // C lane's #82 quote bug), FUNC (fnT's FN_NAME field, null-safe, S020's
   // approximations inherited as-is), BYTES (kindName's own proven

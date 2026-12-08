@@ -236,7 +236,7 @@ export const decimalScanPart = {
       c.f64Const(CANONICAL_NAN);
       c.else_();
       // The full span [START,END) is a VALIDATED StrDecimalLiteral —
-      // `sdc` (json.ts's correctly-rounded Simple-Decimal-Conversion
+      // `sdc` (jsonb/sdc.ts's correctly-rounded Simple-Decimal-Conversion
       // fallback, the SAME machinery `JSON.parse` uses past its own
       // ≤15-sig-digit fast path — see its header for the exactness
       // argument and the reentrancy invariant this bridge relies on)

@@ -108,7 +108,7 @@ export const moduleRunPart = {
     // Object keys: the view-token hash dispatch, once every view sig is known.
     this.finalizeKeyViewHash();
     // Unit B review: where the %error encoding can exist, JSON.stringify
-    // skips an Error's non-enumerable name/message (json.ts
+    // skips an Error's non-enumerable name/message (jsonb/dyn-entry.ts
     // hideErrorMembers). Sampled after the dyn promise view, whose body
     // is the last place fromError can be requested.
     if (this.dynField !== null && this.dynField.built("fromError") && this.jsonField !== null) {

@@ -355,7 +355,7 @@ export const dynIterProtocolPart = {
       c.ifVoid();
       // `msg != NULL && msg->len > 0` — the length read must not run on a
       // null reference, and wasm's i32.and does NOT short-circuit, so the
-      // two tests NEST (json.ts's pushCurOr0, same trap avoided).
+      // two tests NEST (jsonb/cursor.ts's pushCurOr0, same trap avoided).
       c.localGet(1);
       c.refIsNull();
       c.i32Eqz();

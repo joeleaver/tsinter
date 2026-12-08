@@ -185,16 +185,16 @@ export interface DynDeps {
    * scan is a loop over it (the tier has no lastIndexOf of its own). */
   strMatchAt: () => number;
   /** %w.json.quoteStr — (s) → str, `JSON.stringify(s)` for a plain
-   * string: json.ts's own escaper (`jbPutStr`), injected rather than
+   * string: jsonb/buffer.ts's own escaper (`jbPutStr`), injected rather than
    * reimplemented here. `specificType`'s embedded-quote string fallback
    * (board #26) is the only caller. */
   jsonQuoteStr: () => number;
-  /** %w.toPrecision(x, p) — json.ts's own formatter (INC-25 P4, CP1 §7,
+  /** %w.toPrecision(x, p) — jsonb/precision.ts's own formatter (INC-25 P4, CP1 §7,
    * D4-ii): dyn-path-only, `p` already known non-undefined by the
    * caller here (both the invoke ladder's own NUM_METHODS arm and the
    * placeholder-call site check that first, per R11's own note). */
   toPrecision: () => number;
-  /** %w.toFixed(x, f) — json.ts's own formatter, THE SAME ONE the
+  /** %w.toFixed(x, f) — jsonb/fixed.ts's own formatter, THE SAME ONE the
    * static `num.toFixed` key calls (INC-25 P4, CP1 ack R12, the MERGE):
    * this file's OWN `toFixed()` port (below, the `intDigits+f<=14`
    * fenced one) is RETIRED by this — every caller here now goes through

@@ -530,7 +530,7 @@ files in all):
 | `dyn.ts`, `dyn-*.ts` (8 files) | 61 | the dynamic value's walks, copies, checks and array callbacks |
 | `inspect.ts`, `inspect-arr-items.ts` | 58 | `util.inspect` and console formatting |
 | `path.ts`, `uri.ts`, `casing.ts` | 59 | path, URI and case-mapping scans |
-| `json.ts` | 45 | `JSON.parse` (per character) and `JSON.stringify` (per member and per escaped code unit) |
+| `json.ts` and `jsonb/` | 45 | `JSON.parse` (per character) and `JSON.stringify` (per member and per escaped code unit) |
 | `events.ts`, `promises.ts`, `timers.ts`, `nexttick.ts` | 32 | listener lists, promise reaction queues, timer queues |
 | `typedarrays.ts` and `typed/` | 30 | typed-array copies, fills and searches |
 | `strings.ts`, `strdec.ts`, `numfmt.ts`, `ropes.ts` | 27 | string search, split, replace and padding; number formatting; rope flattening |

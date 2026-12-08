@@ -113,7 +113,6 @@ const SIZE_PENDING = [
   "backend/wasm/http-llhttp.ts",
   "backend/wasm/http.ts",
   "backend/wasm/inspect.ts",
-  "backend/wasm/json.ts",
   "backend/wasm/net.ts",
   "backend/wasm/numfmt.ts",
   "backend/wasm/path.ts",

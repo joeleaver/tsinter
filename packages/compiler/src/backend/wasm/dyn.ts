@@ -189,7 +189,7 @@ export class DynBuilder {
   readonly fns = new Map<string, number>();
   /** The ambient-`this` stack (thisPush/thisPop/thisGet below): a
    * nullable buffer global plus a separate length global, exactly
-   * json.ts's `seen`/`seenLen` circular-check stack shape. */
+   * jsonb/circular.ts's `seen`/`seenLen` circular-check stack shape. */
   thisStackBufG: number | null = null;
   thisStackLenG: number | null = null;
 
