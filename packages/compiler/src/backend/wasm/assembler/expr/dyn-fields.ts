@@ -453,7 +453,7 @@ export const exprDynFieldsPart = {
           // A CHECKED-DYNAMIC field (increment 23 P3, SEMANTICS.md
           // S009's third amendment): the field's declared type is
           // `unknown` (an implicit-any JS class-field assignment,
-          // lower-exprs.ts's own gate) — the field NAME is still
+          // lowering/exprs/field-target.ts's own gate) — the field NAME is still
           // always statically resolved (property or symbol-keyed
           // access), never a computed key. LLVM reference (llvm/
           // emitter.ts's fieldIncDec fieldDyn arm): dynCheck the

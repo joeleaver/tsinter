@@ -6,7 +6,7 @@
  * ReferenceError "<name> is not defined". The wasm backend's TDZ site
  * (emitter.ts:9121) already carries the mechanism — emitSetCellErrorLit
  * + emitUnwind — this rider is that same shape at a different message,
- * reached through four pre-existing frontend sites (lower-exprs.ts,
+ * reached through four pre-existing frontend sites (lowering/exprs/expr-inner.ts,
  * lower-namespaces.ts, lower-enums.ts) that already lower to
  * `libCall:global.undefRead` (ir/nodes.ts:3199-3204's "typed dummy the
  * unwind abandons — the value never exists").

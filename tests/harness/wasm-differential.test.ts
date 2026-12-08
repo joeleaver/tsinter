@@ -1173,7 +1173,7 @@ const TIER_FLOOR: string[] = [
   // not a union unit arm — see the optChain case in assembler/expr/chains-async.ts).
   // recordKeySet/Delete also serve signature-free shapes with a single
   // uniform field type (the "mockable module" pattern, confirmed via
-  // lower-exprs.ts and corpus 2470) — not just true index signatures.
+  // lowering/exprs/element-write.ts and corpus 2470) — not just true index signatures.
   // Own-key order on hybrid shapes (declared-then-overflow) diverges
   // from Node's single interleave; registered as S031 (inherited from
   // the existing C lane, not introduced here). S032/S033 register the

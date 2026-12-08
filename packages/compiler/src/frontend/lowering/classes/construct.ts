@@ -4,7 +4,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, F64, IrExpr, IrStmt, JSVAL, STRING, SrcLoc } from "../../../ir/nodes.js";
-import { undefinedAsAbsent } from "../lower-exprs.js";
+import { undefinedAsAbsent } from "../exprs/undef-values.js";
 import { inheritsBuiltinStreamCtor } from "./builtin-bases.js";
 import type { ClassInfo } from "./class-info.js";
 import { fenceDecorationThrows } from "./decorators.js";

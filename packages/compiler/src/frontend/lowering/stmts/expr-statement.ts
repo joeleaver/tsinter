@@ -13,7 +13,9 @@ import { nullishExprUnitOf, nullishGenericBindingUnitOf } from "../lower-calls.j
 import { lowerStreamUnderscoreAssign } from "../lower-stream.js";
 import { lowerHttpResPropertyAssignment, lowerServerCloseOverrideAssignment } from "../lower-server.js";
 import { createRequireCalleeFileOf, createRequireSpecOf, lowerProcessExitCodeWrite } from "../lower-builtins.js";
-import { boundTargetParts, abstractPropertyDeclOf, probeLower, symbolFieldInfo } from "../lower-exprs.js";
+import { boundTargetParts, abstractPropertyDeclOf } from "../exprs/dispatch.js";
+import { probeLower } from "../exprs/probes.js";
+import { symbolFieldInfo } from "../exprs/field-target.js";
 import { lowerArrayLengthWrite } from "../lower-stdlib-members.js";
 import { canonicalBuiltinModule, isRelativeSpecifier, stubBuiltinModuleOf } from "../../shared.js";
 import { probeNodeRequireRefusal } from "../../npm.js";

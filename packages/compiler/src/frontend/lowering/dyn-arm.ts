@@ -46,7 +46,7 @@
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { DYN, JSVAL, type IrExpr, type IrStmt, type IrType } from "../../ir/nodes.js";
-import { asDynOperand } from "./lower-exprs.js";
+import { asDynOperand } from "./exprs/unary.js";
 import { isJsSourceFile } from "../program.js";
 import { npmStaticPackageOfPath } from "../npm-static.js";
 import { asyncResultArmable } from "./dyn-arm-async.js";

@@ -6,7 +6,7 @@ import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, F64, IrExpr, IrStmt, IrType, JSVAL, STRING, SrcLoc, arrayOf } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { strCharsCall } from "../lower-containers.js";
-import { orderedRecordWrite } from "../lower-exprs.js";
+import { orderedRecordWrite } from "../exprs/element-write.js";
 import { tupleTailValue, undefArmDefault, arrayPositionDefaultValue } from "./binding-defaults.js";
 import { patternKeyNameOf } from "./destructure-common.js";
 import { destructuringAssignInto } from "./destructuring-assign.js";

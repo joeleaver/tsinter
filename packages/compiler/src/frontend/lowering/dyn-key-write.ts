@@ -4,7 +4,7 @@
  * side), index keys on dyn arrays set or extend elements, and non-object
  * receivers throw Node's TypeErrors at run time.
  *
- * Two receivers reach it (lower-exprs.ts lowerElementWrite): one the
+ * Two receivers reach it (exprs/element-write.ts lowerElementWrite): one the
  * checker types `any` (a JS dictionary, the Object.create(null) memo-table
  * idiom), and one the checker types as an array whose value is the
  * dynamic value itself in this pass, as a read off a JavaScript literal
@@ -16,7 +16,7 @@ import * as ts from "../ts7/adapter.js";
 import { DYN, STRING, VOID, type IrExpr, type IrStmt } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import type { Lowerer } from "./lowerer.js";
-import { recordKeyLiteralText } from "./lower-exprs.js";
+import { recordKeyLiteralText } from "./exprs/keyed-reads.js";
 
 /** `expr` (`target[key] = value`) written through `obj`, the lowered
  * checked-dynamic receiver. */

@@ -30,7 +30,8 @@ import { isClassUnion } from "../../ir/class-unions.js";
 import { BOOL, F64, isUnitType, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { levelOf, presenceHelper } from "./integrity-helpers.js";
-import { mayHoldSlotUndef, pureReemittable } from "./lower-exprs.js";
+import { mayHoldSlotUndef } from "./exprs/undef-values.js";
+import { pureReemittable } from "./exprs/operands.js";
 import type { ClassInfo } from "./classes/class-info.js";
 import type { Lowerer } from "./lowerer.js";
 

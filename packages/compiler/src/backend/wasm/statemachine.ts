@@ -3239,7 +3239,7 @@ export class FunctionLowering {
       }
       case "hop": {
         // susp.result is always null or a bare %awaited varRef — see the
-        // three construction sites in lower-exprs.ts (classifySuspension's
+        // three construction sites in lowering/exprs/expr-inner.ts (classifySuspension's
         // own hop arm), no fourth shape exists. That is WHY reading it
         // here, after saves(), is safe: a varRef has no side effect to
         // lose, and the operand's real evaluation already ran inside

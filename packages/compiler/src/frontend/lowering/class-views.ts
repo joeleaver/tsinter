@@ -31,7 +31,7 @@
  * class's own members (GH #191) in class-error-views.ts. */
 import type { Lowerer } from "./lowerer.js";
 import * as ts from "../ts7/adapter.js";
-import { isUndefExpr } from "./lower-exprs.js";
+import { isUndefExpr } from "./exprs/undef-values.js";
 import { emitterRooted } from "./lower-emitter.js";
 import { EMITTER_API_MEMBERS } from "./classes/builtin-bases.js";
 import { type ClassInfo } from "./classes/class-info.js";

@@ -7,7 +7,7 @@ import { orderNoteCopy } from "../record-order.js";
 import { DYN, F64, IrExpr, IrStmt, IrType, JSVAL, STRING, SrcLoc, isUnitType, shapeFieldCopy } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { STR_METHODS, stdlibGlobalNameOf } from "../surfaces.js";
-import { mayHoldSlotUndef } from "../lower-exprs.js";
+import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { undefArmDefault } from "./binding-defaults.js";
 import { checkerStringSource, renderDestrSource, undefDestrGuard, patternKeyNameOf } from "./destructure-common.js";
 import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from "./destructuring-assign-targets.js";

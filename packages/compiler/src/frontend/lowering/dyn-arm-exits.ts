@@ -45,7 +45,7 @@ import * as ts from "../ts7/adapter.js";
 import { BOOL, JSVAL, type IrExpr, type SrcLoc } from "../../ir/nodes.js";
 import { typeKey } from "../types.js";
 import type { Lowerer } from "./lowerer.js";
-import { jsonDocCopyDrops } from "./lower-exprs.js";
+import { jsonDocCopyDrops } from "./exprs/as-expression.js";
 import { armableBinding, constPatternBinding, deferredLetBinding, dynArmKey, forOfConstBinding, isDynArmSite, packageCallResult } from "./dyn-arm.js";
 import { armRooted } from "./dyn-arm-rooted.js";
 import { bagLiteralOf } from "./dyn-arm-bag.js";
@@ -229,7 +229,7 @@ function containedSlot(L: Lowerer, node: ts.Node): Slot | null {
   if (up !== undefined && ts.isVariableDeclaration(up) && up.name === n && up.initializer !== undefined) n = stripParens(up.initializer);
   // (K) A cast of a checked-dynamic (`unknown`) value is judged at its
   // operand (Lowerer.dynExitGate): the slot is the cast itself, which the
-  // next pass lowers on the arm (lower-exprs.ts lowerAsExpression's
+  // next pass lowers on the arm (exprs/as-expression.ts lowerAsExpression's
   // `isDynArmSite` test).
   if (up !== undefined && (ts.isAsExpression(up) || ts.isTypeAssertion(up)) && stripParens(up.expression) === n) {
     n = up;

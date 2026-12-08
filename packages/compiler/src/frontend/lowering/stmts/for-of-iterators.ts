@@ -6,7 +6,7 @@ import { protocolForOfHead } from "../lower-iterables.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, arrayOf } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import type { ClassIteratorInfo } from "../classes/iterators.js";
-import { mayHoldSlotUndef } from "../lower-exprs.js";
+import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { lowerDestructuringAssign } from "./destructuring-assign.js";
 import { notIterableCheck } from "./for-of.js";
 import { forOfVarTarget } from "./hoisting.js";

@@ -35,8 +35,18 @@ import { bufEncoding, dynStringReceiver, lowerArrayFromCall, lowerTypedArrayFrom
 import { lowerChildStreamMethodCall, lowerCreateRequireCall, lowerDirentMethodCall, lowerPerfHooksCall, lowerProcStreamMethodCall, lowerReflectApplyCall, lowerUrlBaseArgs, lowerWatcherMethodCall } from "./lower-builtins.js";
 import { codePointAtOn, lowerArrayCopyWithin, lowerArrayFill, lowerArrayMemberExtra, lowerNumberToStringRadix, lowerStringFromCodePoint, lowerStringMemberExtra, recordHasOwnIndexHelper } from "./lower-stdlib-members.js";
 import { declaredFields, orderedFieldStmts, orderedPresence, orderedShape } from "./record-order.js";
-import { OBJECT_PROTO_NAMES, forInArrayKey, holeFencedArray, isGlobalUndefined, lowerDynObjectLiteral, protoMissCall } from "./lower-exprs.js";
-import { orderedRecordWrite, evaluateArgsFirst, checkAfterArgs, undefFenceGuard, isUndefExpr, undefCallSpreadGuard, undefFnParamGuard, plainFieldPresent, boolCanon, boolToNumber, droppableStatic, mayHoldSlotUndef, undefIterGuard, toNumberCanon, undefRecvGuard, undefToObjectGuard, undefinedAsText, lowerPromiseAllTupleCall, lowerPromiseRejectCall, probeLower, probeLowerDyn, probeLowerHeld, holdProbe, releaseHeldProbe, templateRawTextOf, asDynOperand } from "./lower-exprs.js";
+import { OBJECT_PROTO_NAMES, protoMissCall } from "./exprs/in-proto.js";
+import { forInArrayKey } from "./exprs/element-access.js";
+import { holeFencedArray, plainFieldPresent } from "./exprs/holes.js";
+import { isGlobalUndefined, isUndefExpr, boolCanon, boolToNumber, mayHoldSlotUndef, toNumberCanon, undefinedAsText } from "./exprs/undef-values.js";
+import { lowerDynObjectLiteral } from "./exprs/dyn-object-literal.js";
+import { orderedRecordWrite } from "./exprs/element-write.js";
+import { evaluateArgsFirst, droppableStatic } from "./exprs/operands.js";
+import { checkAfterArgs, undefFenceGuard, undefCallSpreadGuard, undefFnParamGuard, undefIterGuard, undefRecvGuard, undefToObjectGuard } from "./exprs/undef-guards.js";
+import { lowerPromiseAllTupleCall, lowerPromiseRejectCall } from "./exprs/promise-calls.js";
+import { probeLower, probeLowerDyn, probeLowerHeld, holdProbe, releaseHeldProbe } from "./exprs/probes.js";
+import { templateRawTextOf } from "./exprs/to-string.js";
+import { asDynOperand } from "./exprs/unary.js";
 import { httpClientFnBindingOf, isStreamUndefCallExpr, lowerHttpClientFnCall } from "./lower-server.js";
 import { dynArrayTarget, isStdlibArrayCallee, lowerDynArrayNew } from "./dyn-array-make.js";
 import { EMITTER_API_MEMBERS } from "./classes/builtin-bases.js";
@@ -2436,7 +2446,7 @@ function classCarriesMethod(L: Lowerer, className: string, name: string, fn: IrT
 
 /** An island call result the .d.ts DECLARES as a primitive exits eagerly
  * to that static type — the member-read rule's call sibling (see the
- * getProp lowering in lower-exprs.ts): primitives copy by value, every
+ * getProp lowering in exprs/expr-inner.ts): primitives copy by value, every
  * static consumer works on the result, and a lying declaration throws the
  * catchable TypeError. Chain-handled forms stay jsval (the optChain's
  * unit path is the engine's undefined). */
@@ -5027,7 +5037,7 @@ function freshDynLiteral(L: Lowerer, lit: ts.ObjectLiteralExpression): boolean {
       // tsc types the return by the evolved shape, the binding lowered
       // dyn): probe the lowering and claim exactly the dyn results.
       // The probe is held for the typed path's own lowering of the same
-      // receiver (lower-exprs.ts heldProbes): a chain lowers each link once.
+      // receiver (exprs/probes.ts heldProbes): a chain lowers each link once.
       const raw = probeLowerHeld(L, access.expression, call);
       const probed = raw !== null && L.sharedDynamic ? asDynOperand(raw) : raw;
       if (probed?.type.kind !== "dyn") {

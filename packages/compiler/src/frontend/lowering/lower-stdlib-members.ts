@@ -13,7 +13,10 @@ import type { Lowerer } from "./lowerer.js";
 import { locOf } from "../program.js";
 import { BOOL, DYN, F64, STRING, UNDEFINED_T, VOID, accessorSlotProp, arrayOf, isInternalField, typeEquals, typeKey, isUnitType } from "../../ir/nodes.js";
 import type { IrExpr, IrLocal, IrStmt, IrType, SrcLoc } from "../../ir/nodes.js";
-import { bindOnce, droppableStatic, mayHoldSlotUndef, plainFieldPresent, undefRecvGuard, undefinedAsAbsent, undefinedAsText } from "./lower-exprs.js";
+import { bindOnce, droppableStatic } from "./exprs/operands.js";
+import { mayHoldSlotUndef, undefinedAsAbsent, undefinedAsText } from "./exprs/undef-values.js";
+import { plainFieldPresent } from "./exprs/holes.js";
+import { undefRecvGuard } from "./exprs/undef-guards.js";
 import { nodeThrowExpr } from "./lower-errors.js";
 import { strCharsCall } from "./lower-containers.js";
 

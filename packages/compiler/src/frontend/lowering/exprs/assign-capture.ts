@@ -1,0 +1,135 @@
+/* Assignments in value position: the captured assigned values, member
+ * assignment values, and the sequence-expression statements they use. */
+import * as ts from "../../ts7/adapter.js";
+import type { Lowerer } from "../lowerer.js";
+import { IrExpr, IrStmt, IrType, isUnitType } from "../../../ir/nodes.js";
+import { locOf } from "../../program.js";
+
+/** A member/element assignment in VALUE position (lowerMemberAssignValue):
+ * the right-hand side node whose lowered value the write stores is kept
+ * in a hidden temp as it lowers, so the expression can yield exactly the
+ * value written. Every lowering of the node records its temp; the caller
+ * accepts the result only when exactly one of them reached the output. */
+export const capturedAssignValues = new Map<ts.Node, { id: string; type: IrType }[]>();
+
+/** The capture hook (lowerExpr / lowerExprExpecting): lower the node
+ * through `lower` with the capture lifted (no nested capture), and hand
+ * back `t = v; t` with the temp recorded. Undefined when the node is not
+ * captured. */
+export function captureAssignValue(L: Lowerer, node: ts.Expression, lower: () => IrExpr): IrExpr | undefined {
+  const cap = capturedAssignValues.get(node);
+  if (cap === undefined) return undefined;
+  capturedAssignValues.delete(node);
+  let v: IrExpr;
+  try {
+    v = lower();
+  } finally {
+    capturedAssignValues.set(node, cap);
+  }
+  // A bare unit value has no standalone slot (GH #107): no temp, and the
+  // caller sees no capture for this lowering.
+  if (isUnitType(v.type) || v.type.kind === "void") return v;
+  const t = L.declareHiddenLocal("%asg.val", v.type);
+  cap.push({ id: t.id, type: v.type });
+  return {
+    kind: "seqExpr",
+    stmts: [{ kind: "varDecl", localId: t.id, init: v, loc: v.loc }],
+    result: { kind: "varRef", localId: t.id, type: v.type, loc: v.loc },
+    type: v.type,
+    loc: v.loc,
+  };
+}
+
+function countVarDecls(node: unknown, ids: ReadonlySet<string>): { n: number; last: string | undefined } {
+  let n = 0;
+  let last: string | undefined;
+  const walk = (x: unknown): void => {
+    if (x === null || typeof x !== "object") return;
+    if (Array.isArray(x)) {
+      for (const y of x) walk(y);
+      return;
+    }
+    const o = x as Record<string, unknown>;
+    if (o.kind === "varDecl" && typeof o.localId === "string" && ids.has(o.localId)) {
+      n++;
+      last = o.localId;
+    }
+    for (const k in o) if (k !== "loc" && k !== "type") walk(o[k]);
+  };
+  walk(node);
+  return { n, last };
+}
+
+/** `o.k = v` / `a[i] = v` in VALUE position (`tree = cached[i] = f()`,
+ * `hit || (cache[s] = fn(s))`, `ok && (res[k] = v)`): the statement
+ * lowering of the same assignment -- its receiver/key-before-value order
+ * (GH #194) and every write path and fence -- with the stored value kept
+ * in a temp the expression yields (JS's assignment value is the right-
+ * hand side's value; the temp is that value in the slot's representation,
+ * the stance of the variable form's assignExpr). Null when the write
+ * needs control flow, or its value is not exactly one straight-line
+ * capture (a unit right-hand side, a write that lowers the value twice):
+ * the caller's fence names it then. */
+export function lowerMemberAssignValue(L: Lowerer, expr: ts.BinaryExpression): IrExpr | null {
+  const loc = locOf(expr);
+  const caps: { id: string; type: IrType }[] = [];
+  capturedAssignValues.set(expr.right, caps);
+  let stmt: IrStmt;
+  try {
+    stmt = L.lowerExprStatement(expr);
+  } finally {
+    capturedAssignValues.delete(expr.right);
+  }
+  // The write's own guards (`if`) may ride inside the expression on the
+  // WasmGC lanes (the backend emits a seqExpr's statements as a body; the
+  // validator's seqIfOk), outside async and generator bodies, whose
+  // suspension rewrite splices a seqExpr as straight-line statements.
+  const suspends = L.ctx.isAsync === true || (L.ctx.generator ?? null) !== null;
+  const ifOk = L.undefSlots && !suspends;
+  const kinds: string[] = [];
+  const collect = (st: IrStmt): void => {
+    if (st.kind === "block") st.body.forEach(collect);
+    else if (st.kind === "if" && ifOk) {
+      st.then.forEach(collect);
+      st.else_?.forEach(collect);
+    } else if (!seqExprSafeStmt(st)) kinds.push(st.kind);
+  };
+  collect(stmt);
+  if (kinds.length > 0) {
+    L.unsupported("SC1090", expr, `assignment to a member or element as an expression where the write needs control flow (${[...new Set(kinds)].join(", ")}${suspends ? ", in an async or generator body" : ""}) — write it as a statement`);
+  }
+  const { n, last } = countVarDecls(stmt, new Set(caps.map((c) => c.id)));
+  const local = caps.find((c) => c.id === last);
+  if (n !== 1 || last === undefined || !local) {
+    L.unsupported("SC1090", expr, `assignment to a member or element as an expression whose stored value is not one straight-line value here (${n} value captures${caps.length === 0 ? ", the value has no slot" : ""}) — write it as a statement`);
+  }
+  return {
+    kind: "seqExpr",
+    stmts: [stmt],
+    result: { kind: "varRef", localId: last, type: local.type, loc },
+    type: local.type,
+    loc,
+  };
+}
+
+/** Whether a lowered statement can live inside a seqExpr — the
+ * validator's straight-line set (writes and effect expressions only; the
+ * C emission point is mid-expression, so no control flow, no jumps).
+ * Blocks check their bodies recursively. */
+export function seqExprSafeStmt(s: IrStmt): boolean {
+  switch (s.kind) {
+    case "varDecl":
+    case "assign":
+    case "exprStmt":
+    case "fieldSet":
+    case "recordSet":
+    case "recordKeySet":
+    case "arraySet":
+    case "bytesSet":
+      return true;
+    case "block":
+      return s.body.every(seqExprSafeStmt);
+    default:
+      return false;
+  }
+}
