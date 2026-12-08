@@ -93,7 +93,9 @@ export function makeRefs(checker, psf, imports, declOfNode) {
 
 /* A part file: `export const <exportName> = { <methods> } satisfies
  * ThisType<Assembler> & PartMethods;` (each method's text verbatim minus
- * its `private`, followed by a comma), then the augmentation of emitter.ts
+ * its `private`, plus a leading `this: Assembler` parameter when a
+ * parameter default reads `this` (withThisParam), followed by a comma),
+ * then the augmentation of emitter.ts
  * that declares each method on the Assembler interface. `recs` are the
  * methods ({ node, span, imports, locals }) in order; `section` is an
  * optional comment that heads the object. */
@@ -103,7 +105,7 @@ export function renderPart({ part, header, exportName, methods, recs, section, i
   lines.push(...importLines(recs, imports, importDecls, dir, `part:${part}`, moduleOf, byName, tag));
   lines.push(`import type { Assembler } from "${spec(dir, SRC)}";`);
   lines.push(`import type { PartMethods } from "${spec(dir, INSTALL_FILE)}";`);
-  const bodies = recs.map((r) => r.span.lead + stripAccessibility(r.node, r.span.body, psf, tag) + ",");
+  const bodies = recs.map((r) => r.span.lead + stripAccessibility(r.node, withThisParam(r.node, r.span.body, psf), psf, tag) + ",");
   const iface = methods.map((n) => `    ${n}: (typeof ${exportName})["${n}"];`);
   return (
     lines.join("\n") +
@@ -285,6 +287,26 @@ function isPlainLiteral(e) {
 function isPropertyNameish(n) {
   const p = n.parent;
   return (ts.isPropertyAccessExpression(p) && p.name === n) || (ts.isPropertyAssignment(p) && p.name === n);
+}
+
+/* A moved method's text with `this: Assembler, ` inserted before its first
+ * parameter when a parameter's default reads the method's `this`
+ * (`code: Code = this.fn.code`). The object literal's ThisType<Assembler>
+ * types `this` in a method's body but not in its parameter defaults, which
+ * tsc then reads as an implicit-any `this` (TS2683); an explicit `this`
+ * parameter types both. It is erased from the emitted JavaScript, so the
+ * method's code is unchanged, and callers (`this.m(...)` on an Assembler)
+ * already satisfy it. `body` starts at the method's first token. */
+export function withThisParam(m, body, sf) {
+  const readsThis = (n) => {
+    if (n.kind === ts.SyntaxKind.ThisKeyword) return true;
+    // A non-arrow function or a class binds its own `this`.
+    if (ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n) || ts.isClassLike(n)) return false;
+    return ts.forEachChild(n, readsThis) ?? false;
+  };
+  if (!m.parameters.some((p) => p.initializer && readsThis(p.initializer))) return body;
+  const at = m.parameters[0].getStart(sf) - m.getStart(sf);
+  return body.slice(0, at) + "this: Assembler, " + body.slice(at);
 }
 
 /* A moved method's text without `private`. */

@@ -58,6 +58,14 @@ import { libcallStreamIoPart } from "../src/backend/wasm/assembler/libcall-node/
 import { libcallStreamFlowPart } from "../src/backend/wasm/assembler/libcall-node/stream-flow.js";
 import { libcallTimersPart } from "../src/backend/wasm/assembler/libcall-node/timers.js";
 import { libcallDiagnosticsChannelPart } from "../src/backend/wasm/assembler/libcall-node/diagnostics-channel.js";
+import { keysHashEqPart } from "../src/backend/wasm/assembler/keys/hash-eq.js";
+import { keysDynUnionPart } from "../src/backend/wasm/assembler/keys/dyn-union.js";
+import { keysMapInfoPart } from "../src/backend/wasm/assembler/keys/map-info.js";
+import { opsIntegerPart } from "../src/backend/wasm/assembler/ops/integer.js";
+import { opsBinaryPart } from "../src/backend/wasm/assembler/ops/binary.js";
+import { opsMapSetPart } from "../src/backend/wasm/assembler/ops/map-set.js";
+import { opsArrayPart } from "../src/backend/wasm/assembler/ops/array.js";
+import { undefSlotUndefPart } from "../src/backend/wasm/assembler/undef/slot-undef.js";
 
 class Probe {
   base(): number {
@@ -191,6 +199,14 @@ describe("the Assembler's parts", () => {
     ["libcallStreamFlowPart", libcallStreamFlowPart],
     ["libcallTimersPart", libcallTimersPart],
     ["libcallDiagnosticsChannelPart", libcallDiagnosticsChannelPart],
+    ["keysHashEqPart", keysHashEqPart],
+    ["keysDynUnionPart", keysDynUnionPart],
+    ["keysMapInfoPart", keysMapInfoPart],
+    ["opsIntegerPart", opsIntegerPart],
+    ["opsBinaryPart", opsBinaryPart],
+    ["opsMapSetPart", opsMapSetPart],
+    ["opsArrayPart", opsArrayPart],
+    ["undefSlotUndefPart", undefSlotUndefPart],
   ];
 
   test("the parts listed here are exactly the parts emitter.ts installs", () => {

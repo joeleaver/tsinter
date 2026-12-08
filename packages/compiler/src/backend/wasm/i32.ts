@@ -29,7 +29,7 @@
  *   decrements likewise. Without the guard, `i += 1` would widen to the
  *   int32 bound and fail.
  *
- * The emitter (emitter.ts, `walkI32`) uses the ranges twice: to give the
+ * The emitter (assembler/ops/integer.ts, `walkI32`) uses the ranges twice: to give the
  * proven bindings i32 slots, and to evaluate ranged expressions directly
  * as i32 where an i32 is consumed — a bitwise operand (ToInt32), an
  * integer comparison, an array index. */

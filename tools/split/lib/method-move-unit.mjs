@@ -11,7 +11,9 @@
  *   1. The methods in `parts` move into part files: `export const <name> =
  *      { <methods> } satisfies ThisType<Assembler> & PartMethods;` plus a
  *      module augmentation of emitter.ts declaring each method on the
- *      Assembler interface. A method keeps its original relative order in
+ *      Assembler interface. A method whose parameter default reads `this`
+ *      gains a leading `this: Assembler` parameter, erased at emit
+ *      (assembler-parts.mjs's withThisParam). A method keeps its original relative order in
  *      its part. A method that would mean something else outside a class
  *      body is refused (super, arguments, new.target, a #private name, the
  *      polymorphic this type, an accessor, a static, an overload, a
@@ -42,7 +44,12 @@
  * 700 lines, an `oversize` part is within 700 lines, or the tree is half
  * converted. Every check runs before anything is written, so a refused run
  * leaves the tree untouched. On a tree where the unit has already run
- * (every part file present and installed by emitter.ts) it does nothing. */
+ * (every part file present and installed by emitter.ts) it does nothing.
+ *
+ * A unit that first cuts switches into segments (lib/segment-switch.mjs)
+ * and then moves them runs both through runSegmentedMoveUnit: the segment
+ * steps write emitter.ts before the move's checks run, so if any step
+ * refuses, emitter.ts is put back as it was and the tree is untouched. */
 import ts from "typescript";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -64,6 +71,27 @@ import {
   spec,
   writeOut,
 } from "./assembler-parts.mjs";
+import { segmentSwitchMethod } from "./segment-switch.mjs";
+
+/* Cuts each of `switches` ({ method, segments }, in order) with
+ * segmentSwitchMethod, then runs runMethodMoveUnit with the rest of the
+ * arguments. If any step throws, emitter.ts gets back the text it had
+ * before the first step (the move writes nothing until all its checks
+ * pass, and the segment steps write only emitter.ts), and the error is
+ * rethrown. */
+export function runSegmentedMoveUnit({ tag, switches, ...move }) {
+  const before = readFileSync(SRC, "utf8");
+  try {
+    for (const { method, segments } of switches) segmentSwitchMethod({ tag, method, segments });
+    runMethodMoveUnit({ tag, ...move });
+  } catch (err) {
+    if (readFileSync(SRC, "utf8") !== before) {
+      writeFileSync(SRC, before);
+      console.error(`${tag}: refused; emitter.ts restored to its text before the segment steps`);
+    }
+    throw err;
+  }
+}
 
 const INSTALL_PART_TEST_FILE = "packages/compiler/test/wasm-install-part.test.ts";
 const SIZE_CONFIG_FILE = "eslint.config.mjs";
