@@ -24,7 +24,7 @@ import {
   type IrWasmLib,
   type IrWasmLibClass,
 } from "../ir/nodes.js";
-import { validateModule } from "../ir/validate.js";
+import { validateModule } from "../ir/validate/module.js";
 import type { LowerResult } from "../frontend/lowering/lower-api.js";
 import { LibHostState, setLibHost } from "../frontend/lib-host.js";
 import { DEFAULT_MAX_DEPTH, loadWasmProfile, type WasmLibProfile } from "../library/wasm-profile.js";

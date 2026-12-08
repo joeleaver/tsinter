@@ -6,7 +6,7 @@ import { type ScrDiagnostic, unsupportedDiag } from "../../diagnostics/diagnosti
 import { FenceLedger } from "./fence-accounting.js";
 import { setUpNarrowing, type NarrowingSetup } from "./narrowing-setup.js";
 import { isJsSourceFile } from "../program.js";
-import { validateModule } from "../../ir/validate.js";
+import { validateModule } from "../../ir/validate/module.js";
 import { appendDynamicImportModules } from "./modules/files.js";
 import { validateFfiImports } from "./calls/ffi.js";
 import { runArmRounds, type ArmPassFn } from "./arm-rounds.js";

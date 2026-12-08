@@ -42,8 +42,10 @@ function evalTimeIdentifiers(node) {
  *   - its evaluation-time read of an import must come from one of
  *     `safeSources` (import specifiers whose modules never import back
  *     into the cycle);
- *   - a `let` (mutable module state) must be used only by its own module,
- *     so every assignment to it stays where the binding lives. */
+ *   - a `let` (mutable module state) may be assigned only by its own
+ *     module (an import binding cannot be assigned). Another module may
+ *     read it: an import of a `let` is a live binding, so it reads the
+ *     current value, as the reference in one file did. */
 export function evalSafetyProblems({ psf, checker, decls, imports, moduleOf, safeSources }) {
   const problems = [];
   const declOfNode = new Map(decls.map((d) => [d.node, d]));
@@ -88,8 +90,8 @@ export function evalSafetyProblems({ psf, checker, decls, imports, moduleOf, saf
     for (const other of decls) {
       if (moduleOf.get(other.name) === mod) continue;
       const visit = (n) => {
-        if (ts.isIdentifier(n) && resolve(n).some((r) => r.local === d)) {
-          problems.push(`${other.name} (${moduleOf.get(other.name)}) uses the module-level let ${d.name} (${mod})`);
+        if (ts.isIdentifier(n) && isWritten(n) && resolve(n).some((r) => r.local === d)) {
+          problems.push(`${other.name} (${moduleOf.get(other.name)}) assigns the module-level let ${d.name} (${mod})`);
         }
         ts.forEachChild(n, visit);
       };
@@ -97,6 +99,31 @@ export function evalSafetyProblems({ psf, checker, decls, imports, moduleOf, saf
     }
   }
   return problems;
+}
+
+/* Whether identifier `n` is written: an assignment's target (plain or
+ * compound, or inside a destructuring target), or ++/--'s operand.
+ * Conservative: an identifier anywhere inside a destructuring target
+ * counts. */
+function isWritten(n) {
+  let c = n;
+  for (let p = c.parent; p; c = p, p = p.parent) {
+    if (ts.isParenthesizedExpression(p) || ts.isObjectLiteralExpression(p) || ts.isArrayLiteralExpression(p) ||
+      ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p) || ts.isSpreadElement(p) || ts.isSpreadAssignment(p)) {
+      if (ts.isPropertyAssignment(p) && p.name === c) return false;
+      continue;
+    }
+    if (ts.isBinaryExpression(p)) {
+      const k = p.operatorToken.kind;
+      return p.left === c && k >= ts.SyntaxKind.FirstAssignment && k <= ts.SyntaxKind.LastAssignment;
+    }
+    if (ts.isPrefixUnaryExpression(p) || ts.isPostfixUnaryExpression(p)) {
+      return p.operator === ts.SyntaxKind.PlusPlusToken || p.operator === ts.SyntaxKind.MinusMinusToken;
+    }
+    if (ts.isForOfStatement(p) || ts.isForInStatement(p)) return p.initializer === c;
+    return false;
+  }
+  return false;
 }
 
 /* Every .ts file under `roots` (except `src`) that imports `src`, with
@@ -154,29 +181,42 @@ export function importerEvalProblems(src, roots, tag) {
  * exported name → its module, a path under `out` without extension) and
  * per `import type`-ness, in the order the names first appear, written
  * where the first of them stood; each element keeps its own text. A
- * re-export, a default or namespace import, or a name `src` does not
- * export is refused. */
+ * re-export (`export { ... } from src`) is split the same way into
+ * re-exports. A default or namespace import, a namespace re-export, or a
+ * name `src` does not export is refused. */
 export function repointedImporters(src, out, moduleOfName, roots, tag) {
   const result = new Map();
   for (const { file, text, sf, decls } of importersOf(src, roots, tag)) {
     const groups = new Map(); // `${module} ${typeOnly}` → { mod, typeOnly, els }
     for (const s of decls) {
-      if (ts.isExportDeclaration(s)) throw new Error(`${tag}: ${file} re-exports ${src}; not handled`);
-      const clause = s.importClause;
-      if (!clause || clause.name || !clause.namedBindings || !ts.isNamedImports(clause.namedBindings)) {
-        throw new Error(`${tag}: ${file}: unexpected import shape of ${src}`);
+      // A re-export (`export { a, b } from src`) is repointed like an
+      // import: one re-export per module, each element keeping its text.
+      const kw = ts.isExportDeclaration(s) ? "export" : "import";
+      let typeOnly;
+      let elements;
+      if (kw === "export") {
+        if (!s.exportClause || !ts.isNamedExports(s.exportClause)) throw new Error(`${tag}: ${file}: unexpected re-export shape of ${src}`);
+        typeOnly = s.isTypeOnly;
+        elements = s.exportClause.elements;
+      } else {
+        const clause = s.importClause;
+        if (!clause || clause.name || !clause.namedBindings || !ts.isNamedImports(clause.namedBindings)) {
+          throw new Error(`${tag}: ${file}: unexpected import shape of ${src}`);
+        }
+        typeOnly = clause.isTypeOnly;
+        elements = clause.namedBindings.elements;
       }
-      for (const el of clause.namedBindings.elements) {
+      for (const el of elements) {
         const name = (el.propertyName ?? el.name).text;
         const mod = moduleOfName.get(name);
-        if (!mod) throw new Error(`${tag}: ${file} imports ${name}, which ${src} does not export`);
-        const key = `${mod} ${clause.isTypeOnly}`;
-        if (!groups.has(key)) groups.set(key, { mod, typeOnly: clause.isTypeOnly, els: [] });
+        if (!mod) throw new Error(`${tag}: ${file} ${kw}s ${name}, which ${src} does not export`);
+        const key = `${kw} ${mod} ${typeOnly}`;
+        if (!groups.has(key)) groups.set(key, { kw, mod, typeOnly, els: [] });
         groups.get(key).els.push(el.getText(sf));
       }
     }
-    const lines = [...groups.values()].map(({ mod, typeOnly, els }) =>
-      `import ${typeOnly ? "type " : ""}{ ${els.join(", ")} } from "${spec(dirname(file), join(out, `${mod}.ts`))}";`);
+    const lines = [...groups.values()].map(({ kw, mod, typeOnly, els }) =>
+      `${kw} ${typeOnly ? "type " : ""}{ ${els.join(", ")} } from "${spec(dirname(file), join(out, `${mod}.ts`))}";`);
     // The first import is replaced; every later one goes with its line.
     const edits = [[decls[0].getStart(sf), decls[0].end, lines.join("\n")]];
     for (const s of decls.slice(1)) {
