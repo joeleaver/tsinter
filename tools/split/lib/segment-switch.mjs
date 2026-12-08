@@ -26,12 +26,22 @@
  *     return type is `boolean`;
  *   - the labels are distinct string literals, and the default clause is
  *     the last clause;
- *   - every other clause is one block whose last statement is
- *     `return true;`, with no other `return` than `return true;` and no
- *     `break`/`continue` that leaves it (so it never falls through, and
- *     never ends the switch to run what follows it, of which there is
- *     nothing);
- *   - the segments cover the clauses in order, each starting at a label.
+ *   - no clause, the default included, declares a `var` outside a nested
+ *     function (nested blocks included): a `var` hoists to the method's
+ *     scope, which every clause shares;
+ *   - every other clause is one block, or an unbraced statement list that
+ *     declares nothing of any kind (a binding, function, class, enum,
+ *     namespace or type) at its top level (a declaration there is scoped
+ *     to the whole switch), whose last statement is `return true;`, with no
+ *     other `return` than `return true;` and no `break`/`continue` that
+ *     leaves it (so it never falls through, and never ends the switch to
+ *     run what follows it, of which there is nothing); or else it is
+ *     EMPTY, in a label group: a run of empty clauses falling directly
+ *     into a clause that meets the rule above (`case "a": case "b":
+ *     {...}`). An empty clause may not be the last before the default;
+ *   - the segments cover the clauses in order, each starting at a label,
+ *     and no segment starts inside a label group (after an empty clause),
+ *     so a group's labels always reach their block in the same segment.
  *
  * On a tree where the method is already the dispatcher, or is no longer in
  * emitter.ts (moved by a later step), it does nothing. */
@@ -101,8 +111,17 @@ export function segmentSwitchMethod({ tag, method, segments }) {
     if (!ts.isStringLiteral(c.expression)) throw new Error(`${tag}: ${method}: case ${c.expression.getText(psf)} is not a string literal`);
     if (labels.has(c.expression.text)) throw new Error(`${tag}: ${method}: case ${c.expression.text} appears twice`);
     labels.set(c.expression.text, i);
+    if (c.statements.length === 0) {
+      // A label group: it falls into the next clause, which must be a
+      // case clause (checked as one block when the loop reaches it).
+      if (ts.isDefaultClause(clauses[i + 1])) {
+        throw new Error(`${tag}: ${method}: empty case ${c.expression.text} falls into the default clause`);
+      }
+      return;
+    }
     checkClause(c, `${method} case ${c.expression.text}`, psf, tag);
   });
+  refuseVar(def, `${method}'s default clause`, psf, tag);
 
   // The segments' clause ranges [from, to).
   const starts = segments.map(({ name, first }) => {
@@ -112,6 +131,9 @@ export function segmentSwitchMethod({ tag, method, segments }) {
   if (starts[0] !== 0) throw new Error(`${tag}: segment ${names[0]} does not start at ${method}'s first case`);
   for (let i = 1; i < starts.length; i++) {
     if (starts[i] <= starts[i - 1]) throw new Error(`${tag}: segment ${names[i]} does not start after segment ${names[i - 1]}`);
+    if (clauses[starts[i] - 1].statements.length === 0) {
+      throw new Error(`${tag}: segment ${names[i]} starts inside a label group (after empty case ${clauses[starts[i] - 1].expression.text})`);
+    }
   }
 
   const indent = indentOf(text, m.getStart(psf));
@@ -172,10 +194,26 @@ function isPureInit(e) {
 }
 
 /* A case clause that always ends in `return true;` and returns nothing
- * else, never falling through or leaving the switch otherwise. */
+ * else, never falling through or leaving the switch otherwise. It is one
+ * block, or an unbraced statement list that declares nothing at its top
+ * level (a declaration there, of any kind: a binding, a function, a class,
+ * an enum, a namespace, a type, is scoped to the whole switch, so other
+ * clauses could see it). It declares no `var` anywhere outside a nested
+ * function, nested blocks included: a `var` hoists to the method's scope,
+ * which every clause shares, so it could cross a segment boundary. */
 function checkClause(c, what, sf, tag) {
-  if (c.statements.length !== 1 || !ts.isBlock(c.statements[0])) throw new Error(`${tag}: ${what} is not one block`);
-  const lastStmt = c.statements[0].statements.at(-1);
+  const braced = c.statements.length === 1 && ts.isBlock(c.statements[0]);
+  const stmts = braced ? c.statements[0].statements : c.statements;
+  if (!braced) {
+    for (const s of c.statements) {
+      let d = s;
+      while (ts.isLabeledStatement(d)) d = d.statement;
+      if (ts.isVariableStatement(d) || ts.isDeclarationStatement(d)) {
+        throw new Error(`${tag}: ${what} is not one block and declares ${d.getText(sf).slice(0, 60)} at the switch's scope`);
+      }
+    }
+  }
+  const lastStmt = stmts.at(-1);
   if (!lastStmt || !isReturnTrue(lastStmt)) throw new Error(`${tag}: ${what} does not end with return true`);
   const visit = (n, labels, inLoop, inSwitch) => {
     if (ts.isFunctionLike(n) || ts.isClassLike(n)) return;
@@ -189,7 +227,23 @@ function checkClause(c, what, sf, tag) {
     const sw = inSwitch || ts.isSwitchStatement(n);
     ts.forEachChild(n, (k) => visit(k, nextLabels, loop, sw));
   };
-  visit(c.statements[0], new Set(), false, false);
+  for (const s of c.statements) visit(s, new Set(), false, false);
+  refuseVar(c, what, sf, tag);
+}
+
+/* Refuses a `var` anywhere in `node` outside a nested function or class
+ * (those scope their own): it hoists to the method's scope, which every
+ * clause of the switch shares, so a segment cut could separate it from a
+ * clause that uses it. */
+function refuseVar(node, what, sf, tag) {
+  const visit = (n) => {
+    if (ts.isFunctionLike(n) || ts.isClassLike(n)) return;
+    if (ts.isVariableDeclarationList(n) && (n.flags & ts.NodeFlags.BlockScoped) === 0) {
+      throw new Error(`${tag}: ${what}: ${n.getText(sf).slice(0, 60)} declares a var, which hoists to the whole switch`);
+    }
+    ts.forEachChild(n, visit);
+  };
+  ts.forEachChild(node, visit);
 }
 
 function isReturnTrue(s) {

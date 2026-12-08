@@ -32,7 +32,7 @@
  * (forHelper, below). The description ACCESSOR (`sym.desc`, a
  * `string | undefined` union) is
  * dispatched from emitter.ts directly, not from this file: the map
- * `get` intrinsic's own precedent (emitter.ts's `emitMapIntrinsic`
+ * `get` intrinsic's own precedent (assembler/ops/map-set.ts's `emitMapIntrinsic`
  * "get" case) builds its union INLINE at the call site rather than
  * through a helper, and `sym.desc` follows the identical shape —
  * structGet against DESC, then a two-armed union wrap keyed off
