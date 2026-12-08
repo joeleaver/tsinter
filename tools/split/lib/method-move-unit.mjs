@@ -102,7 +102,7 @@ import {
 } from "./assembler-parts.mjs";
 import { segmentSwitchMethod } from "./segment-switch.mjs";
 
-/* Cuts each of `switches` ({ method, segments }, in order) with
+/* Cuts each of `switches` ({ method, segments, keep? }, in order) with
  * segmentSwitchMethod, then runs runMethodMoveUnit with the rest of the
  * arguments. If any step throws, emitter.ts gets back the text it had
  * before the first step (the move writes nothing until all its checks
@@ -111,7 +111,7 @@ import { segmentSwitchMethod } from "./segment-switch.mjs";
 export function runSegmentedMoveUnit({ tag, switches, ...move }) {
   const before = readFileSync(SRC, "utf8");
   try {
-    for (const { method, segments } of switches) segmentSwitchMethod({ tag, method, segments });
+    for (const { method, segments, keep } of switches) segmentSwitchMethod({ tag, method, segments, keep });
     runMethodMoveUnit({ tag, ...move });
   } catch (err) {
     if (readFileSync(SRC, "utf8") !== before) {

@@ -409,7 +409,7 @@ export const libcallEventsPart = {
         // `return_()`, so the branch's stack shape is validator-
         // polymorphic regardless of this expression's own BOOL type —
         // the SAME reasoning genResume's throw-mode arm already relies
-        // on at an expression position (emitter.ts's genResume "throw").
+        // on at an expression position (assembler/expr/generators-regex.ts's genResume "throw").
         const errExpr = e.args[2]!;
         const recvT = e.args[0]!.type;
         const recvVal = this.mapType(recvT, e.loc);

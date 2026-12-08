@@ -1170,7 +1170,7 @@ const TIER_FLOOR: string[] = [
   // recordKeyGet-into-optChain fix for a dyn-typed chain body (`dyn`
   // represents its own undefined, so a union-receiver optChain whose
   // BODY is dyn-typed short-circuits to the dyn undefined singleton,
-  // not a union unit arm — see the optChain case in emitter.ts).
+  // not a union unit arm — see the optChain case in assembler/expr/chains-async.ts).
   // recordKeySet/Delete also serve signature-free shapes with a single
   // uniform field type (the "mockable module" pattern, confirmed via
   // lower-exprs.ts and corpus 2470) — not just true index signatures.
