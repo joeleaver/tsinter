@@ -163,7 +163,6 @@ const SIZE_PENDING = [
   "frontend/lowering/surfaces.ts",
   "frontend/ts7/checker.ts",
   "frontend/types.ts",
-  "ir/validate.ts",
 ];
 
 /* Lines as the max-lines rule counts them: ESLint's line split, without

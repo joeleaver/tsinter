@@ -42,7 +42,7 @@ import {
   moduleUsesZlib,
 } from "../ir/nodes.js";
 import { serializeModule } from "../ir/serialize.js";
-import { validateModule } from "../ir/validate.js";
+import { validateModule } from "../ir/validate/module.js";
 import type { LowerResult } from "../frontend/lowering/lower-api.js";
 import type { CompileLibraryOptions, CompileLibraryResult } from "./options.js";
 import { backendRefusalDiag, legacyBigintRefusal, nativeRegexRefusalDiag } from "./backend-refusals.js";

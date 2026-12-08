@@ -40,7 +40,7 @@ import { PoisonError } from "./lower-errors.js";
 import { type Lowerer } from "./lowerer.js";
 import { padOmittedArgs } from "./fn-value-arity.js";
 import { canAdaptDynFuncTo, canMarshalTypedFuncIntoIsland, DYN, IrExpr, IrType, JSVAL, SrcLoc, STRING, isUnitType, typeEquals } from "../../ir/nodes.js";
-import { LIB_FN_SIGS, REGEX_INTRINSIC_SIGS, STR_INTRINSIC_SIGS } from "../../ir/validate.js";
+import { LIB_FN_SIGS, REGEX_INTRINSIC_SIGS, STR_INTRINSIC_SIGS } from "../../ir/validate/sigs.js";
 import { unionMismatchDiag, unsupportedDiag } from "../../diagnostics/diagnostic.js";
 
 /** What a dynCheck can validate — coerceToExpected's dyn→typed domain,

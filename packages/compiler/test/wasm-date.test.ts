@@ -32,7 +32,7 @@ const S069_FENCE =
   'tsinter: unsupported: date.parseGetTime: this string is not one of the two modelled date formats (SEMANTICS.md S069) — ' +
   'the certificate-validity form ("Mon D HH:MM:SS YYYY GMT") or the strict ECMA date-time string format ' +
   '("YYYY[-MM[-DD]][THH:mm[:ss[.sss]][Z|±HH:MM]]") [SC1090]\n';
-import { LIB_FN_SIGS } from "../src/ir/validate.js";
+import { LIB_FN_SIGS } from "../src/ir/validate/sigs.js";
 import { F64, STRING } from "../src/ir/nodes.js";
 
 let scratch: string;
