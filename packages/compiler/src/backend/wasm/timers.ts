@@ -96,7 +96,7 @@ export interface TimerDeps {
    * promise runtime. */
   checkpoint: (c: Code) => void;
   /** INC-26 P1 (design §4.3(b)/§4.2): pushes `_status`'s own 0/13 verdict
-   * then drains the 'exit' listeners with it — emitter.ts's
+   * then drains the 'exit' listeners with it — assembler/loop/exit-status.ts's
    * `emitCurrentStatusCode` + `%w.proc.exitDrain` composed into ONE
    * closure so this file never needs to know either exists. Called at
    * BOTH of `%w.tick`'s -1 (quiescent) return sites below — they are

@@ -625,7 +625,7 @@ values (`"captureStackTrace" in Error`, `params?.Parent ?? Object`), the
 `globalThis` it stores its registry on, and `class Definition extends
 Parent {}` over such a dynamic `Parent`. Files: `lower-objmodel.ts`
 (`builtinBoxPosition`, `lowerBuiltinBox`, `lowerBuiltinBoxCall`,
-`builtinBoxOperand`, `isDynClassDecl`/`lowerDynClass`), `emitter.ts`
+`builtinBoxOperand`, `isDynClassDecl`/`lowerDynClass`), `backend/wasm/assembler/objmodel/builtin-values.ts`
 (`builtinValueHelper`) and `objmodel.ts` (`dynClass`, `instanceOf`).
 - **Where a builtin becomes a value.** It does so only in a module where
   the object model is live, and only in a position the existing lowering
