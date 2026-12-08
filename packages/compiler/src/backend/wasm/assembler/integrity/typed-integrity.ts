@@ -13,7 +13,10 @@
  * record). "Not 0" is then one unsigned compare, as cheap as the plain
  * level's test, and the word costs no extra field. It only grows while
  * the level is 0 (an add or a define on a non-extensible object throws or
- * is skipped), so it is fixed by the time anything reads it.
+ * is skipped), so it is fixed by the time anything reads it. A hierarchy
+ * whose presence bits do not all fit carries SPILL words, i32 slots right
+ * past the level slot holding the rest (live.ts counts them); only such a
+ * hierarchy pays for them.
  *
  * Only three IR nodes touch the slot: `typedIntegrity` raises the level,
  * `typedLevel` reads the level or the word, and `typedDefined` stores
@@ -56,19 +59,29 @@ export const typedIntegrityPart = {
     for (let n = this.recordTailN(shape); n > 0; n--) fields.push({ storage: I32, mutable: true });
   },
 
-  /** Where a value of `e`'s type keeps its level: the struct and the field,
-   * or null when the representation is not live. */
-  levelSlotOf(e: WExpr): { struct: number; field: number } | null {
+  /** Where a value of `e`'s type keeps its level: the struct, the field,
+   * and how many spill words follow it (a class hierarchy whose presence
+   * bits do not all fit in the slot; live.ts), or null when the
+   * representation is not live. */
+  levelSlotOf(e: WExpr): { struct: number; field: number; spill: number } | null {
     const t = e.type;
     if (t.kind === "record") {
       const info = this.recordInfo(t.shapeId, e.loc, false);
-      return info === null || info.level === null ? null : { struct: info.struct, field: info.level };
+      return info === null || info.level === null ? null : { struct: info.struct, field: info.level, spill: 0 };
     }
     if (t.kind === "object") {
       const info = this.classInfo(t.className, e.loc);
-      return info === null || info.level === undefined ? null : { struct: info.struct, field: info.level };
+      return info === null || info.level === undefined ? null : { struct: info.struct, field: info.level, spill: info.spill ?? 0 };
     }
     return null;
+  },
+
+  /** The field of presence word `word` (0 or absent: the level slot's own,
+   * n > 0: the n-th spill word, which sits right past it). */
+  presenceField(slot: { field: number; spill: number }, word: number | undefined): number {
+    if (word === undefined || word === 0) return slot.field;
+    if (word > slot.spill) throw new Error(`wasm emitter bug: spill word ${word} of a hierarchy with ${slot.spill}`);
+    return slot.field + word;
   },
 
   /** `typedIntegrity`: the operand, its level first raised to at least
@@ -109,19 +122,47 @@ export const typedIntegrityPart = {
   },
 
   /** `typedLevel`: the operand's level as an f64 (or with `nonzero`, the
-   * bool "not 0"; with `defined`, its presence word and'd with that mask);
-   * 0 for a representation nothing freezes. */
+   * bool "not 0"; with `defined`, presence word `word` and'd with that
+   * mask; with `anyDefined`, the bool "some presence bit is set"); 0 for
+   * a representation nothing freezes. */
   emitTypedLevel(e: WExpr & { kind: "typedLevel" }): void {
     const c = this.fn.code;
     const slot = this.levelSlotOf(e.value);
+    if (e.anyDefined === true && slot !== null && slot.spill > 0) {
+      // The slot's presence bits, or'd with every spill word.
+      const t = this.mapType(e.value.type, e.loc);
+      if (t === null) throw new Error("wasm emitter bug: typedLevel on a live class with no storage");
+      const v = this.acquireScratch(t);
+      this.walkExpr(e.value);
+      c.localTee(v);
+      c.structGet(slot.struct, slot.field);
+      c.i32Const(DEFINED_MASK);
+      c.i32And();
+      for (let w = 1; w <= slot.spill; w++) {
+        c.localGet(v);
+        c.structGet(slot.struct, slot.field + w);
+        c.i32Or();
+      }
+      c.i32Eqz();
+      c.i32Eqz();
+      this.releaseScratch(t, v);
+      return;
+    }
     this.walkExpr(e.value);
     if (slot === null) {
       c.drop();
-      if (e.nonzero === true) c.i32Const(0);
+      if (e.nonzero === true || e.anyDefined === true) c.i32Const(0);
       else c.f64Const(0);
       return;
     }
-    c.structGet(slot.struct, slot.field);
+    c.structGet(slot.struct, this.presenceField(slot, e.defined !== undefined ? e.word : undefined));
+    if (e.anyDefined === true) {
+      c.i32Const(DEFINED_MASK);
+      c.i32And();
+      c.i32Eqz();
+      c.i32Eqz();
+      return;
+    }
     if (e.nonzero === true) {
       c.i32Const(DEFINED_MASK);
       c.i32GtU();
@@ -141,15 +182,17 @@ export const typedIntegrityPart = {
    * `(word & keep) | set`: unconditionally right after a define (the level
    * is 0 there, so the word is the whole slot), or with `guarded` only
    * while the level is 0. A store that keeps nothing is one constant
-   * store. Nothing on a hierarchy that is not live. */
+   * store. With `word`, the store goes to that spill word (the guard still
+   * reads the level slot). Nothing on a hierarchy that is not live. */
   emitTypedDefined(e: WExpr & { kind: "typedDefined" }): void {
     const c = this.fn.code;
     const slot = this.levelSlotOf(e.value);
     if (slot === null) return;
+    const field = this.presenceField(slot, e.word);
     if (e.guarded !== true && e.keep === 0) {
       this.walkExpr(e.value);
       c.i32Const(e.set);
-      c.structSet(slot.struct, slot.field);
+      c.structSet(slot.struct, field);
       return;
     }
     const t = this.mapType(e.value.type, e.loc);
@@ -166,15 +209,16 @@ export const typedIntegrityPart = {
     }
     c.localGet(v);
     c.localGet(v);
-    c.structGet(slot.struct, slot.field);
-    // The level is 0 here, so the slot is the word.
+    c.structGet(slot.struct, field);
+    // The level is 0 here, so the slot is the word (a spill word holds
+    // presence bits alone).
     if ((e.keep & DEFINED_MASK) !== DEFINED_MASK) {
       c.i32Const(e.keep);
       c.i32And();
     }
     c.i32Const(e.set);
     c.i32Or();
-    c.structSet(slot.struct, slot.field);
+    c.structSet(slot.struct, field);
     if (e.guarded === true) this.close();
     this.releaseScratch(t, v);
   },
@@ -186,6 +230,7 @@ declare module "../../emitter.js" {
     recordTailN: (typeof typedIntegrityPart)["recordTailN"];
     pushRecordTail: (typeof typedIntegrityPart)["pushRecordTail"];
     levelSlotOf: (typeof typedIntegrityPart)["levelSlotOf"];
+    presenceField: (typeof typedIntegrityPart)["presenceField"];
     emitTypedIntegrity: (typeof typedIntegrityPart)["emitTypedIntegrity"];
     emitTypedLevel: (typeof typedIntegrityPart)["emitTypedLevel"];
     emitTypedDefined: (typeof typedIntegrityPart)["emitTypedDefined"];

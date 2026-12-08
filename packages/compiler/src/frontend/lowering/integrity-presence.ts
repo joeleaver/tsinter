@@ -25,31 +25,30 @@
  * - One BIT, above the count, for each FLOATING assigned field: one whose
  *   first write may not be its constructor's top-level assignment. Every
  *   write that may be its first sets the bit, so the order among such
- *   fields, and against the defines, never matters.
+ *   fields, and against the defines, never matters. The bits that do not
+ *   fit beside the count go to SPILL words: extra i32 slots past the
+ *   level slot, 30 bits each, which only a hierarchy needing them carries.
  *
  * An assigned field is fixed when its constructor has a top-level
  * `this.f = …` (S) that runs on every path that returns (no `return`
  * before it), after its class's defines, and nothing that runs before S
  * can write `f` on the instance: the code before S, base constructors,
  * initializers and every function the instance is handed to, transitively
- * (integrity-presence-reach.ts), write no `f` through it, and the instance
- * does not escape before S. Otherwise it floats. A floating field whose S
- * is certain and whose instance does not escape needs the bit set only at
- * S and at the writes that reach it; any other floating field at every
- * write of it in the program.
+ * (integrity-presence-reach.ts), write no `f` through it, and, when the
+ * instance escapes before S (any code may then reach it), no write of `f`
+ * other than S exists in the program. Otherwise it floats. A floating
+ * field whose S is certain and whose instance does not escape needs the
+ * bit set only at S and at the writes that reach it; any other floating
+ * field at S and at every other write of it in the program.
  *
  * Stores only ever happen on a hierarchy something freezes, and every
  * store after a write is guarded by "the level is 0" (a refused write in
  * sloppy code adds nothing). The words grow only while the level is 0 (an
  * add or a define on a non-extensible object throws or is skipped), so
  * they are exact whenever something reads them, which happens only when
- * the level is not 0.
- *
- * Out of tier, by name (SC1090): a hierarchy whose count and bits need
- * more than 30 bits, and a write that may be a field's first through a
- * receiver that is not a class instance (no store can follow it). */
+ * the level is not 0. Nothing here is out of tier: every hierarchy fits,
+ * with spill words if it must. */
 import { type IrExpr, type IrFunction, type IrStmt, type SrcLoc } from "../../ir/nodes.js";
-import { unsupportedDiag } from "../../diagnostics/diagnostic.js";
 import type { ClassInfo } from "./classes/class-info.js";
 import { declaresField, inheritsField } from "./classes/constructors.js";
 import { descendantsOf, isPropField, PRESENCE_MASK } from "./integrity-helpers.js";
@@ -74,23 +73,37 @@ interface ClassEvents {
   firstAssigns: Map<IrStmt, number>;
   floating: Floating[];
   /** The bit of each floating field (set once the hierarchy is laid out). */
-  bits: Map<string, number>;
+  bits: Map<string, Bit>;
   layout: Layout;
 }
 
-/** How a hierarchy's presence word is split. */
+/** How a hierarchy's presence words are split. */
 interface Layout {
-  /** The count's bits. */
+  /** The count's bits, in the level slot's word. */
   countMask: number;
-  /** The floating fields' bits (0 when there are none). */
+  /** The floating fields' bits in the level slot's word (0 when there are
+   * none). */
   bitsMask: number;
 }
 
+/** A floating field's bit: in word `word` (0 the level slot's, n > 0 the
+ * n-th spill word). */
+interface Bit {
+  word: number;
+  bit: number;
+}
+
+/** The bits a word holds: the level slot's below the level, a spill
+ * word's as many (so every mask is a presence mask). */
+const WORD_BITS = 30;
+
 /** Where a field's presence is read: it is a property once the instance's
- * presence word, masked by `mask`, is above `above`. */
+ * presence word `word` (absent: the level slot's), masked by `mask`, is
+ * above `above`. */
 export interface Presence {
   mask: number;
   above: number;
+  word?: number;
 }
 
 /** The presence of every frozen hierarchy's fields. */
@@ -178,8 +191,13 @@ function classEvents(cx: Cx, c: ClassInfo, base: number, fn: IrFunction | undefi
     const first = body[S]!;
     const r = cx.reach(body.slice(0, S + 1), thisId);
     if (r.escapes) {
-      events.floating.push({ name, writes: all() });
-      continue;
+      // The instance may be reached by any code before S, but only a
+      // write of `f` other than S itself could make it a property first.
+      const others = all().filter((n) => n !== first);
+      if (others.length > 0) {
+        events.floating.push({ name, writes: [first as Site["node"], ...others] });
+        continue;
+      }
     }
     const early = r.writes.filter((n) => n !== first && n.field === name);
     if (early.length > 0 || S <= floor) {
@@ -196,15 +214,15 @@ function classEvents(cx: Cx, c: ClassInfo, base: number, fn: IrFunction | undefi
   return events;
 }
 
-/** Builds the table for the frozen hierarchies `roots` (each with the
- * location of a freeze of it) and inserts the stores: each constructor's,
- * and those after writes that may be a field's first. */
-export function presencePass(L: Lowerer, functions: IrFunction[], roots: ReadonlyMap<string, SrcLoc>): PresenceTable {
+/** Builds the table for the frozen hierarchies `roots` and inserts the
+ * stores: each constructor's, and those after writes that may be a
+ * field's first. */
+export function presencePass(L: Lowerer, functions: IrFunction[], roots: ReadonlySet<string>): PresenceTable {
   const byName = new Map(functions.map((f) => [f.name, f]));
   const table = new Map<string, ClassEvents>();
   if (roots.size === 0) return { presenceOf: () => null };
   const cx: Cx = { L, sites: collectSites(L, functions), reach: instanceReach(functions), marked: new Map() };
-  for (const [rootName, loc] of roots) {
+  for (const rootName of roots) {
     const root = L.classes.get(rootName);
     if (root === undefined) continue;
     const layout: Layout = { countMask: 0, bitsMask: 0 };
@@ -214,41 +232,39 @@ export function presencePass(L: Lowerer, functions: IrFunction[], roots: Readonl
       const start = b === undefined ? 0 : b.base + b.ords.size;
       table.set(c.def.name, classEvents(cx, c, start, byName.get(ctorName(c)), layout));
     }
-    // Lay the word out: the count's bits, then one bit per floating field.
+    // Lay the words out: the count's bits, then one bit per floating
+    // field, in the level slot's word while they fit and past that in
+    // spill words of their own, which only such a hierarchy carries.
     const maxCount = Math.max(0, ...classes.map((c) => table.get(c.def.name)!).map((e) => e.base + e.ords.size));
     const countBits = 32 - Math.clz32(maxCount);
+    if (countBits > WORD_BITS) throw new Error(`lowerer bug: class '${rootName}' counts ${maxCount} fields`);
     const floating = classes.flatMap((c) => table.get(c.def.name)!.floating.map((f) => ({ c, f })));
     layout.countMask = 2 ** countBits - 1;
-    if (countBits + floating.length > 30) {
-      L.pushDiag(unsupportedDiag("SC1090", loc, `Object.freeze/seal/preventExtensions of an instance of '${rootName}', whose hierarchy has more fields than its integrity slot can track (${maxCount} in order and ${floating.length} assigned in any order, over 30 bits; SEMANTICS.md S156)`));
-      continue;
-    }
+    const inSlot = WORD_BITS - countBits;
     floating.forEach(({ c, f }, i) => {
-      const bit = 2 ** (countBits + i);
-      layout.bitsMask += bit;
-      table.get(c.def.name)!.bits.set(f.name, bit);
+      const spilled = i - inSlot;
+      const at: Bit = spilled < 0 ? { word: 0, bit: 2 ** (countBits + i) } : { word: 1 + Math.floor(spilled / WORD_BITS), bit: 2 ** (spilled % WORD_BITS) };
+      if (at.word === 0) layout.bitsMask += at.bit;
+      table.get(c.def.name)!.bits.set(f.name, at);
     });
+    // Every write's receiver is an instance of the field's class (the IR
+    // validator holds fieldSet and fieldIncDec to that), so each can be
+    // followed by a store.
     for (const { c, f } of floating) {
-      const bit = table.get(c.def.name)!.bits.get(f.name)!;
-      for (const n of f.writes) {
-        if (n.obj.type.kind !== "object") {
-          L.pushDiag(unsupportedDiag("SC1090", loc, `Object.freeze/seal/preventExtensions of an instance of '${c.def.name}', whose field '${n.field}' may first be written through a '${L.fmt(n.obj.type)}' value, which keeps no record of it (SEMANTICS.md S156)`));
-        } else {
-          cx.marked.set(n, { set: bit, keep: PRESENCE_MASK });
-        }
-      }
+      const at = table.get(c.def.name)!.bits.get(f.name)!;
+      for (const n of f.writes) cx.marked.set(n, { set: at.bit, keep: PRESENCE_MASK, word: at.word });
     }
     for (const c of classes) {
       const fn = byName.get(ctorName(c));
       const events = table.get(c.def.name)!;
-      const baseBit = (field: string): number => {
+      const baseBit = (field: string): Bit | null => {
         for (let b = c.base; b !== null; b = b.base) {
-          const bit = table.get(b.def.name)?.bits.get(field);
-          if (bit !== undefined) return bit;
+          const at = table.get(b.def.name)?.bits.get(field);
+          if (at !== undefined) return at;
         }
-        return 0;
+        return null;
       };
-      if (fn !== undefined && (events.ords.size > 0 || layout.bitsMask !== 0)) insertStores(fn, events, baseBit);
+      if (fn !== undefined && (events.ords.size > 0 || floating.length > 0)) insertStores(fn, events, baseBit);
     }
   }
   storeAfterSites(functions, cx.marked);
@@ -259,8 +275,8 @@ export function presencePass(L: Lowerer, functions: IrFunction[], roots: Readonl
         if (events === undefined) return null;
         const ord = events.ords.get(field);
         if (ord !== undefined) return { mask: events.layout.countMask, above: ord };
-        const bit = events.bits.get(field);
-        if (bit !== undefined) return { mask: bit, above: 0 };
+        const at = events.bits.get(field);
+        if (at !== undefined) return { mask: at.bit, above: 0, ...(at.word > 0 ? { word: at.word } : {}) };
       }
       return null;
     },
@@ -271,30 +287,37 @@ export function presencePass(L: Lowerer, functions: IrFunction[], roots: Readonl
  * `events`: after each run of its field defines (and before a define
  * whose initializer can run code, when defines precede it), and after
  * each fixed field's first assignment. Each keeps the floating bits. */
-function insertStores(fn: IrFunction, events: ClassEvents, baseBit: (field: string) => number): void {
+function insertStores(fn: IrFunction, events: ClassEvents, baseBit: (field: string) => Bit | null): void {
   const thisParam = fn.params[0]!;
   const thisRef: IrExpr = { kind: "varRef", localId: thisParam.localId, type: thisParam.type, loc: fn.loc };
   const keep = events.layout.bitsMask;
   const out: IrStmt[] = [];
-  // The count so far, and the bits of base fields this class redefines.
+  // The count so far, the bits of base fields this class redefines in the
+  // level slot's word, and those in spill words not stored yet.
   let count = events.base;
   let redefined = 0;
+  const spilled = new Map<number, number>();
   let pending: SrcLoc | null = null;
   const flush = (): void => {
-    if (pending !== null) out.push(presenceStore({ ...thisRef, loc: pending }, { set: count | redefined, keep }, false, pending));
+    if (pending === null) return;
+    const at = { ...thisRef, loc: pending };
+    if ((count | redefined) !== 0) out.push(presenceStore(at, { set: count | redefined, keep }, false, pending));
+    for (const [word, set] of spilled) out.push(presenceStore(at, { set, keep: PRESENCE_MASK, word }, false, pending));
+    spilled.clear();
     pending = null;
   };
   for (const s of fn.body) {
     const w = thisFieldSet(s, thisParam.localId);
     const ord = w !== null && w.define === "add" ? events.ords.get(w.field) : undefined;
     // A redefine of a base's floating field makes it a property too.
-    const bit = w !== null && w.define === "redefine" ? baseBit(w.field) : 0;
-    if (w !== null && (ord !== undefined || bit !== 0)) {
+    const at = w !== null && w.define === "redefine" ? baseBit(w.field) : null;
+    if (w !== null && (ord !== undefined || at !== null)) {
       // A define. Code its initializer runs must see the defines before it.
       if (w.seedOnly !== true && !inert(w.value)) flush();
       out.push(s);
       if (ord !== undefined) count = ord + 1;
-      redefined |= bit;
+      if (at !== null && at.word === 0) redefined |= at.bit;
+      else if (at !== null) spilled.set(at.word, (spilled.get(at.word) ?? 0) | at.bit);
       pending = s.loc;
       continue;
     }

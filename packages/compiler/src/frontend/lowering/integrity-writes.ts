@@ -36,11 +36,10 @@ import type { Lowerer } from "./lowerer.js";
 import { classRootOf, isPropField, leveled, writeHelper, type WriteOp } from "./integrity-helpers.js";
 import { presencePass } from "./integrity-presence.js";
 
-/** The frozen representations: record shape ids, and class root names
- * with the location of a freeze of each. */
+/** The frozen representations: record shape ids and class root names. */
 interface Frozen {
   shapes: Set<string>;
-  roots: Map<string, SrcLoc>;
+  roots: Set<string>;
 }
 
 const not = (e: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "unary", op: "!", operand: e, type: BOOL, loc });
@@ -48,7 +47,7 @@ const or = (left: IrExpr, right: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "logic
 
 /** The representations some typedIntegrity node freezes. */
 function collectFrozen(L: Lowerer, functions: IrFunction[]): Frozen {
-  const frozen: Frozen = { shapes: new Set(), roots: new Map() };
+  const frozen: Frozen = { shapes: new Set(), roots: new Set() };
   const visit = (n: unknown): void => {
     if (n === null || typeof n !== "object") return;
     if (Array.isArray(n)) {
@@ -59,10 +58,7 @@ function collectFrozen(L: Lowerer, functions: IrFunction[]): Frozen {
     if (r["kind"] === "typedIntegrity") {
       const t = (r["value"] as IrExpr).type;
       if (t.kind === "record") frozen.shapes.add(t.shapeId);
-      else if (t.kind === "object") {
-        const root = classRootOf(L, t.className)?.def.name ?? t.className;
-        if (!frozen.roots.has(root)) frozen.roots.set(root, r["loc"] as SrcLoc);
-      }
+      else if (t.kind === "object") frozen.roots.add(classRootOf(L, t.className)?.def.name ?? t.className);
     }
     for (const k of Object.keys(r)) if (k !== "type" && k !== "loc") visit(r[k]);
   };

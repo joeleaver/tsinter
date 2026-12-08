@@ -160,8 +160,9 @@ export interface WriteSite {
   overflowOnly?: boolean;
   /** Where a class field's presence is recorded (integrity-presence.ts):
    * it is a property of the instance only once the instance's presence
-   * word, masked by `mask`, is above `above`. Absent: always a property. */
-  presence?: { mask: number; above: number };
+   * word (`word`: a spill word, absent the level slot's), masked by
+   * `mask`, is above `above`. Absent: always a property. */
+  presence?: { mask: number; above: number; word?: number };
 }
 
 /** SEMANTICS.md S156: the bits of a class instance's level slot that
@@ -176,7 +177,7 @@ export function writeHelper(L: Lowerer, site: WriteSite, loc: SrcLoc): string {
   const tag = t.kind === "record" ? `r:${t.shapeId}` : t.kind === "object" ? `c:${t.className}` : null;
   if (tag === null) throw new Error("lowerer bug: writeHelper of a non-composite");
   const sloppy = site.sloppy && (site.op === "set" || site.op === "delete");
-  const key = `ti.w:${tag}:${site.field ?? "*"}:${site.op}:${sloppy ? "s" : "x"}${site.overflowOnly === true ? ":o" : ""}${site.presence !== undefined ? `:p${site.presence.mask}.${site.presence.above}` : ""}`;
+  const key = `ti.w:${tag}:${site.field ?? "*"}:${site.op}:${sloppy ? "s" : "x"}${site.overflowOnly === true ? ":o" : ""}${site.presence !== undefined ? `:p${site.presence.mask}.${site.presence.above}${site.presence.word !== undefined ? `.w${site.presence.word}` : ""}` : ""}`;
   const params = [{ id: "o.0", type: t }, ...(keyed ? [{ id: "k.0", type: STRING }] : [])];
   return lift(L, key, params, [{ id: "lv.0", type: F64 }], BOOL, loc, () => {
     const o = ref("o.0", t, loc);
@@ -219,7 +220,7 @@ export function writeHelper(L: Lowerer, site: WriteSite, loc: SrcLoc): string {
     if (t.kind === "object") {
       const p = site.presence;
       const present: IrExpr | null = p === undefined ? null : {
-        kind: "bin", op: ">", left: { kind: "typedLevel", value: o, defined: p.mask, type: F64, loc }, right: num(p.above, loc), type: BOOL, loc,
+        kind: "bin", op: ">", left: { kind: "typedLevel", value: o, defined: p.mask, ...(p.word !== undefined ? { word: p.word } : {}), type: F64, loc }, right: num(p.above, loc), type: BOOL, loc,
       };
       return [...body, ...decide(present, k)];
     }

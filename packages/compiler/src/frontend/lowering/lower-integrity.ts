@@ -29,7 +29,7 @@ import * as ts from "../ts7/adapter.js";
 import { isClassUnion } from "../../ir/class-unions.js";
 import { BOOL, F64, isUnitType, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
-import { levelOf, presenceHelper, PRESENCE_MASK } from "./integrity-helpers.js";
+import { levelOf, presenceHelper } from "./integrity-helpers.js";
 import { mayHoldSlotUndef } from "./exprs/undef-values.js";
 import { pureReemittable } from "./exprs/operands.js";
 import type { ClassInfo } from "./classes/class-info.js";
@@ -127,8 +127,7 @@ function compositeQuery(L: Lowerer, member: string, r: IrExpr, loc: SrcLoc, stmt
   if (t.kind === "object") {
     // A class instance's own properties are the public fields defined so
     // far (integrity-presence.ts records them): 2 once there is one.
-    const defined: IrExpr = { kind: "typedLevel", value: r, defined: PRESENCE_MASK, type: F64, loc };
-    p = ternary({ kind: "bin", op: ">", left: defined, right: num(0, loc), type: BOOL, loc }, num(2, loc), num(0, loc), F64, loc);
+    p = ternary({ kind: "typedLevel", value: r, anyDefined: true, type: BOOL, loc }, num(2, loc), num(0, loc), F64, loc);
   } else if (t.kind === "record") {
     p = { kind: "call", callee: presenceHelper(L, t.shapeId, loc), args: [r], type: F64, loc };
   } else {

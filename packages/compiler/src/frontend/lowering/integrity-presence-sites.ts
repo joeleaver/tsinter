@@ -76,17 +76,19 @@ export function collectSites(L: Lowerer, functions: IrFunction[]): Map<string, S
 }
 
 /** A presence store: the instance's presence word becomes its bits in
- * `keep`, or'd with `set`. */
+ * `keep`, or'd with `set`. `word`: which word, 0 (absent) the level
+ * slot's own, n > 0 the hierarchy's n-th spill word. */
 export interface Store {
   set: number;
   keep: number;
+  word?: number;
 }
 
 /** A `typedDefined` statement storing `store` into instance `value`;
  * `guarded`: only while its level is 0 (it follows a write, which on a
  * non-extensible instance may have added nothing). */
 export function presenceStore(value: IrExpr, store: Store, guarded: boolean, loc: SrcLoc): IrStmt {
-  return { kind: "exprStmt", expr: { kind: "typedDefined", value, set: store.set, keep: store.keep, ...(guarded ? { guarded: true as const } : {}), type: VOID, loc }, loc };
+  return { kind: "exprStmt", expr: { kind: "typedDefined", value, set: store.set, keep: store.keep, ...(store.word !== undefined && store.word > 0 ? { word: store.word } : {}), ...(guarded ? { guarded: true as const } : {}), type: VOID, loc }, loc };
 }
 
 /** Places a guarded presence store after each write in `marked` (site

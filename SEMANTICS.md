@@ -13945,8 +13945,14 @@ the field follows the instance itself: the constructor's code before the
 assignment, base constructors, initializers and every function the
 instance is passed to, transitively (overrides included for a virtual
 call); if the instance is stored, captured, returned, thrown or handed to
-code not followed, it escapes and every write of the field anywhere may
-be first. Each constructor of the hierarchy that defines public fields
+code not followed, it escapes, and then the field floats exactly when the
+program writes it anywhere other than that top-level assignment (every
+such write may be first). Floating bits that do not fit in the slot
+beside the count go to SPILL words: extra i32 fields right past the
+slot, 30 bits each, which only a hierarchy that needs them carries (a
+program with no freeze, seal or preventExtensions, and a hierarchy that
+fits, keeps its layout). The write check and the queries read the spill
+words too. Each constructor of the hierarchy that defines public fields
 stores the count once after its defines (once more before an initializer
 that runs code, when defines precede it, and once, guarded, after each
 fixed field's first assignment); a floating field's bit is set by a
@@ -13954,7 +13960,11 @@ guarded store after each write that may be its first. Only the
 out-of-line check and the queries read the word, so writes cost what they
 did; a class with no public field stores nothing.
 
-**The stops:**
+**The stops:** (none for how many fields a hierarchy has, or in what
+order its `declare`d or JavaScript constructor-assigned fields are first
+written: a first write may be anywhere, a branch, a loop, a method or
+function the constructor calls, a method called after construction, and
+is always tracked)
 - freeze/seal/preventExtensions of a function, a class or a `.prototype`:
   SC1090 at build time (GH #383);
 - any of the six on an array other than a tuple, a `Map`, a `Set`, a typed
@@ -13972,15 +13982,6 @@ did; a class with no public field stores nothing.
   only when the level is not 0 and the field holds undefined, which is
   rare: a record shape with an optional field almost always tracks
   presence (an ordered shape), and then the answer is exact;
-- freeze/seal/preventExtensions of an instance of a class whose hierarchy
-  needs more than the slot's 30 presence bits (the count's bits plus one
-  per floating field, below): SC1090 at build time. A `declare`d (or
-  JavaScript constructor-assigned) field's first write may be anywhere (a
-  branch, a loop, a method or function the constructor calls, a method
-  called after construction), and is always tracked: no order between
-  such fields is ever refused. The same stop covers a write that may be
-  such a field's first made through a value that is not a class instance
-  (a store cannot follow it);
 - a frozen representation (or one reaching it through a field, element or
   arm) crossing into dynamic code (`unknown`, `any`, a view): SC1090 at
   build time, since the dynamic side would not see its level;
@@ -14007,4 +14008,8 @@ identity without a freeze, the class level slot, the guard's shape, an IR
 walk that finds every write to a frozen representation guarded, the
 construction window in sloppy code, parameter properties, first writes the constructor may or may not
 reach (calls, overrides, escapes, early returns), and a query whose
-answer depends on the run-time class).
+answer depends on the run-time class) and
+`packages/compiler/test/wasm-typed-integrity-spill.test.ts` (an escape
+before a field's only write, 31 fields first written in a method, and 65
+floating fields across two spill words, against Node on both lanes, plus
+where the bits go).

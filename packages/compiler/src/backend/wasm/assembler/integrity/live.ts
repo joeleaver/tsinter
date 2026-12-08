@@ -9,7 +9,12 @@
  * Frozen and never observed, a freeze is the identity; observed and never
  * frozen, the level reads as 0. Either way the representation's layout, and
  * so the module's bytes, are what they were before typed integrity
- * existed. */
+ * existed.
+ *
+ * A live class hierarchy also carries SPILL words, i32 slots past its
+ * level slot, when the frontend gave it presence bits that do not fit
+ * beside the level (frontend/lowering/integrity-presence.ts): as many as
+ * the highest `word` any typedLevel or typedDefined node of it names. */
 import type { IrType } from "../../../../ir/nodes.js";
 import type { WModule } from "../../statemachine.js";
 
@@ -17,9 +22,11 @@ import type { WModule } from "../../statemachine.js";
 export interface IntegrityLive {
   shapes: ReadonlySet<string>;
   roots: ReadonlySet<string>;
+  /** The spill words of each live root that has any. */
+  spill: ReadonlyMap<string, number>;
 }
 
-export const NO_INTEGRITY_LIVE: IntegrityLive = { shapes: new Set(), roots: new Set() };
+export const NO_INTEGRITY_LIVE: IntegrityLive = { shapes: new Set(), roots: new Set(), spill: new Map() };
 
 /** The root class of `className`'s hierarchy, by the module's class table. */
 export function classRoot(bases: ReadonlyMap<string, string | undefined>, className: string): string {
@@ -33,6 +40,7 @@ export function classRoot(bases: ReadonlyMap<string, string | undefined>, classN
 export function typedIntegrityLive(mod: WModule): IntegrityLive {
   const frozen = new Set<string>();
   const observed = new Set<string>();
+  const words = new Map<string, number>();
   const bases = new Map<string, string | undefined>((mod.classes ?? []).map((c) => [c.name, c.base]));
   const keyOf = (t: IrType): string | null =>
     t.kind === "record" ? `r:${t.shapeId}` : t.kind === "object" ? `c:${classRoot(bases, t.className)}` : null;
@@ -47,13 +55,15 @@ export function typedIntegrityLive(mod: WModule): IntegrityLive {
     }
     const rec = node as Record<string, unknown>;
     const kind = rec["kind"];
-    if (kind === "typedIntegrity" || kind === "typedLevel") {
+    if (kind === "typedIntegrity" || kind === "typedLevel" || kind === "typedDefined") {
       const value = rec["value"] as { type: IrType };
       const key = keyOf(value.type);
-      if (key !== null) {
+      if (key !== null && kind !== "typedDefined") {
         (kind === "typedIntegrity" ? frozen : observed).add(key);
         any = true;
       }
+      const word = rec["word"];
+      if (key !== null && typeof word === "number") words.set(key, Math.max(words.get(key) ?? 0, word));
     }
     for (const [k, value] of Object.entries(rec)) if (k !== "type" && k !== "loc") scan(value);
   };
@@ -62,10 +72,16 @@ export function typedIntegrityLive(mod: WModule): IntegrityLive {
   if (!any) return NO_INTEGRITY_LIVE;
   const shapes = new Set<string>();
   const roots = new Set<string>();
+  const spill = new Map<string, number>();
   for (const key of frozen) {
     if (!observed.has(key)) continue;
-    if (key.startsWith("r:")) shapes.add(key.slice(2));
-    else roots.add(key.slice(2));
+    if (key.startsWith("r:")) {
+      shapes.add(key.slice(2));
+      continue;
+    }
+    roots.add(key.slice(2));
+    const n = words.get(key);
+    if (n !== undefined) spill.set(key.slice(2), n);
   }
-  return { shapes, roots };
+  return { shapes, roots, spill };
 }
