@@ -134,6 +134,18 @@ import { opsDynOperatorsPart } from "../src/backend/wasm/assembler/ops/dyn-opera
 import { recordLayoutPart } from "../src/backend/wasm/assembler/record/layout.js";
 import { recordKeyWalkPart } from "../src/backend/wasm/assembler/record/key-walk.js";
 import { recordKeyedAccessPart } from "../src/backend/wasm/assembler/record/keyed-access.js";
+import { exprCorePart } from "../src/backend/wasm/assembler/expr/core.js";
+import { exprCollectionsPart } from "../src/backend/wasm/assembler/expr/collections.js";
+import { exprUnionsPart } from "../src/backend/wasm/assembler/expr/unions.js";
+import { exprChainsAsyncPart } from "../src/backend/wasm/assembler/expr/chains-async.js";
+import { exprCaughtBoundaryPart } from "../src/backend/wasm/assembler/expr/caught-boundary.js";
+import { exprDynOpsPart } from "../src/backend/wasm/assembler/expr/dyn-ops.js";
+import { exprDynFieldsPart } from "../src/backend/wasm/assembler/expr/dyn-fields.js";
+import { exprClassesPart } from "../src/backend/wasm/assembler/expr/classes.js";
+import { exprBytesPart } from "../src/backend/wasm/assembler/expr/bytes.js";
+import { exprGeneratorsRegexPart } from "../src/backend/wasm/assembler/expr/generators-regex.js";
+import { exprTemplatesMarshalPart } from "../src/backend/wasm/assembler/expr/templates-marshal.js";
+import { exprJsExitUndefPart } from "../src/backend/wasm/assembler/expr/js-exit-undef.js";
 
 class Probe {
   base(): number {
@@ -323,6 +335,18 @@ describe("the Assembler's parts", () => {
     ["recordLayoutPart", recordLayoutPart],
     ["recordKeyWalkPart", recordKeyWalkPart],
     ["recordKeyedAccessPart", recordKeyedAccessPart],
+    ["exprCorePart", exprCorePart],
+    ["exprCollectionsPart", exprCollectionsPart],
+    ["exprUnionsPart", exprUnionsPart],
+    ["exprChainsAsyncPart", exprChainsAsyncPart],
+    ["exprCaughtBoundaryPart", exprCaughtBoundaryPart],
+    ["exprDynOpsPart", exprDynOpsPart],
+    ["exprDynFieldsPart", exprDynFieldsPart],
+    ["exprClassesPart", exprClassesPart],
+    ["exprBytesPart", exprBytesPart],
+    ["exprGeneratorsRegexPart", exprGeneratorsRegexPart],
+    ["exprTemplatesMarshalPart", exprTemplatesMarshalPart],
+    ["exprJsExitUndefPart", exprJsExitUndefPart],
   ];
 
   test("the parts listed here are exactly the parts emitter.ts installs", () => {
