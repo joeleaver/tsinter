@@ -143,6 +143,28 @@ const get = (): P => { console.log("receiver"); return p; };
 const val = (): number => { console.log("value"); return 2; };
 try { get().x = val(); } catch (e) { console.log((e as Error).message); }`,
   },
+  {
+    // `++`/`--` on a frozen class field as a call argument or an array
+    // element: guarded like the statement and assignment forms (strict).
+    id: "incdec-in-argument",
+    src: `export {};
+class C2 { a = 1; b = 5; }
+const c2 = new C2();
+Object.freeze(c2);
+try { console.log(++c2.a); } catch (e) { console.log((e as Error).message); }
+try { console.log([c2.b--][0]); } catch (e) { console.log((e as Error).message); }
+console.log(c2.a, c2.b);`,
+  },
+  {
+    // The same in a sloppy script: the write is skipped silently, and the
+    // expression still yields the value it would have produced.
+    id: "incdec-in-argument-sloppy",
+    src: `class C3 { a = 1; b = 5; }
+const c3 = new C3();
+Object.freeze(c3);
+console.log(++c3.a, c3.a);
+console.log([c3.b--][0], c3.b);`,
+  },
 ];
 
 describe("S156 rows against Node", () => {
@@ -238,6 +260,8 @@ t(() => { k.n = 4; });
 t(() => { k.m += 1; });
 t(() => { k.z++; });
 t(() => { [k.n] = [5]; });
+t(() => { console.log(++k.n); });
+t(() => { console.log([k.m++][0], k.z--); });
 t(() => { Object.assign(p, { x: 6 }); });
 console.log(p.x, bag["a"], v[0], k.n);`;
     const dir = join(scratch, "guard-ir");
@@ -247,7 +271,7 @@ console.log(p.x, bag["a"], v[0], k.n);`;
     const res = await compile(entry, { outPath: join(dir, "p.wasm"), outDir: dir, backend: "wasm", emitIr: true });
     expect(res.ok, res.ok ? "" : res.diagnostics.map((d) => d.message).join("\n")).toBe(true);
     const ir = JSON.parse(readFileSync(join(dir, "main.ir.json"), "utf8")) as { functions: { name: string; body: unknown }[] };
-    const WRITES = new Set(["recordSet", "recordKeySet", "recordKeyDelete", "fieldSet"]);
+    const WRITES = new Set(["recordSet", "recordKeySet", "recordKeyDelete", "fieldSet", "fieldIncDec"]);
     const reads = (n: unknown): boolean => {
       if (n === null || typeof n !== "object") return false;
       if ((n as { kind?: unknown }).kind === "typedLevel") return true;

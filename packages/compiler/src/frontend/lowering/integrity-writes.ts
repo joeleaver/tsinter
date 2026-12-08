@@ -259,7 +259,16 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
       if (node === null || typeof node !== "object") return;
       if (Array.isArray(node)) {
         for (let i = 0; i < node.length; i++) {
-          const el = node[i] as unknown;
+          let el = node[i] as unknown;
+          // An expression element (a call argument, an array-literal
+          // element): `o.f++` here needs the same guard as under a key.
+          if (el !== null && typeof el === "object" && (el as Record<string, unknown>)["kind"] === "fieldIncDec") {
+            const rep = rewriteIncDec(el as IrExpr & { kind: "fieldIncDec" });
+            if (rep !== null) {
+              node[i] = rep;
+              el = rep;
+            }
+          }
           if (el !== null && typeof el === "object" && !Array.isArray(el) && "kind" in el) {
             const rep = rewrite(el as IrStmt & Record<string, unknown>);
             if (rep !== null) {
