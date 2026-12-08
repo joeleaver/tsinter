@@ -139,7 +139,7 @@ export interface StrDeps {
   /** GH #93: repeat's RangeErrors, left pending in the cell. */
   repeatRange: (c: Code, countLocal: number) => void;
   repeatTooLong: (c: Code) => void;
-  /** INC-25 P5's fromCharCodeBytes: typedarrays.ts's own (bytes, f64
+  /** INC-25 P5's fromCharCodeBytes: typed/element.ts's own (bytes, f64
    * index) -> f64 element read (already widened/sign-extended per elem
    * kind — CP1 §10's enumeration, all four kinds validate.ts's `bytes`
    * arg type can carry), the elem-independent bytes struct ref, and the

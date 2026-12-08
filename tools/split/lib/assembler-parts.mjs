@@ -7,10 +7,18 @@
  * new modules, and repointing the importers of a moved declaration. (The
  * whole run of a methods-only unit is lib/method-move-unit.mjs.)
  *
+ * A class split has a HOST ({ src, out, className }: the class's file,
+ * the directory its parts go in, and the class's name). Every helper that
+ * needs one takes it as an optional last argument (or a `host` field),
+ * defaulting to ASSEMBLER (emitter.ts's Assembler, parts under
+ * assembler/), so the Assembler units run exactly as before; another
+ * class's split (tools/split/t1-typedarrays.mjs: typedarrays.ts's
+ * BytesBuilder, parts under typed/) passes its own.
+ *
  * Every helper throws (with the caller's tag) rather than guess. */
 import ts from "typescript";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 
 export const WASM = "packages/compiler/src/backend/wasm";
 export const SRC = join(WASM, "emitter.ts");
@@ -18,18 +26,23 @@ export const OUT = join(WASM, "assembler");
 export const INSTALL_FILE = join(OUT, "install-part.ts");
 export const MAX_LINES = 700;
 
-/* emitter.ts parsed, with a one-file program's type checker (no imports
- * resolved, no lib), so references to its own top-level names and imports
- * resolve exactly and a shadowing local never counts. */
-export function loadEmitter() {
-  const text = readFileSync(SRC, "utf8");
-  const sf = ts.createSourceFile(SRC, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+/* The Assembler split: every helper's default host. */
+export const ASSEMBLER = Object.freeze({ src: SRC, out: OUT, className: "Assembler" });
+
+/* The host's file (emitter.ts by default) parsed, with a one-file
+ * program's type checker (no imports resolved, no lib), so references to
+ * its own top-level names and imports resolve exactly and a shadowing
+ * local never counts. */
+export function loadEmitter(host = ASSEMBLER) {
+  const src = host.src;
+  const text = readFileSync(src, "utf8");
+  const sf = ts.createSourceFile(src, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const program = ts.createProgram({
-    rootNames: [SRC],
+    rootNames: [src],
     options: { noResolve: true, noLib: true, types: [], target: ts.ScriptTarget.Latest },
     host: oneFileHost(sf),
   });
-  return { text, checker: program.getTypeChecker(), psf: program.getSourceFile(SRC) };
+  return { text, checker: program.getTypeChecker(), psf: program.getSourceFile(src) };
 }
 
 /* A node's span for a move: `body` is its verbatim text (plus a one-line
@@ -98,22 +111,34 @@ export function makeRefs(checker, psf, imports, declOfNode) {
  * then the augmentation of emitter.ts
  * that declares each method on the Assembler interface. `recs` are the
  * methods ({ node, span, imports, locals }) in order; `section` is an
- * optional comment that heads the object. */
-export function renderPart({ part, header, exportName, methods, recs, section, imports, importDecls, moduleOf, byName, psf, tag }) {
-  const dir = join(OUT, dirname(part));
-  const lines = [`/* ${header}\n *\n * Installed on Assembler.prototype by installPart (emitter.ts). */`];
-  lines.push(...importLines(recs, imports, importDecls, dir, `part:${part}`, moduleOf, byName, tag));
-  lines.push(`import type { Assembler } from "${spec(dir, SRC)}";`);
+ * optional comment that heads the object. For another `host`, its class
+ * and file stand in for Assembler and emitter.ts.
+ *
+ * A local a method uses that no module in `moduleOf` holds is a type the
+ * class's file keeps and exports (the caller refuses anything else): it
+ * is imported, as a type, with the class. */
+export function renderPart({ part, header, exportName, methods, recs, section, imports, importDecls, moduleOf, byName, psf, tag, host = ASSEMBLER }) {
+  const { src, out, className } = host;
+  const dir = join(out, dirname(part));
+  const lines = [`/* ${header}\n *\n * Installed on ${className}.prototype by installPart (${basename(src)}). */`];
+  const kept = (l) => !moduleOf.get(l);
+  const hostTypes = [...new Set(recs.flatMap((r) => [...r.locals].filter(kept)))]
+    .sort((a, b) => byName.get(a).node.pos - byName.get(b).node.pos)
+    .flatMap((l) => byName.get(l).names);
+  const users = hostTypes.length === 0 ? recs : recs.map((r) => ({ ...r, locals: new Set([...r.locals].filter((l) => !kept(l))) }));
+  lines.push(...importLines(users, imports, importDecls, dir, `part:${part}`, moduleOf, byName, tag, host));
+  if (hostTypes.length === 0) lines.push(`import type { ${className} } from "${spec(dir, src)}";`);
+  else lines.push(importLine(true, [className, ...hostTypes], spec(dir, src)));
   lines.push(`import type { PartMethods } from "${spec(dir, INSTALL_FILE)}";`);
-  const bodies = recs.map((r) => r.span.lead + stripAccessibility(r.node, withThisParam(r.node, r.span.body, psf), psf, tag) + ",");
+  const bodies = recs.map((r) => r.span.lead + stripAccessibility(r.node, withThisParam(r.node, r.span.body, psf, className), psf, tag) + ",");
   const iface = methods.map((n) => `    ${n}: (typeof ${exportName})["${n}"];`);
   return (
     lines.join("\n") +
     `\n\nexport const ${exportName} = {\n` +
     (section ? `  ${section}\n\n` : "") +
     bodies.join("\n\n") +
-    `\n} satisfies ThisType<Assembler> & PartMethods;\n\n` +
-    `declare module "${spec(dir, SRC)}" {\n  interface Assembler {\n${iface.join("\n")}\n  }\n}\n`
+    `\n} satisfies ThisType<${className}> & PartMethods;\n\n` +
+    `declare module "${spec(dir, src)}" {\n  interface ${className} {\n${iface.join("\n")}\n  }\n}\n`
   );
 }
 
@@ -183,7 +208,7 @@ export function spec(dir, target) {
   return r;
 }
 
-/* An original import specifier (relative to `base`, the split file's
+/* An original import specifier (relative to `base`, the host file's
  * directory: backend/wasm by default), as seen from `dir`. */
 export function repath(dir, source, base = WASM) {
   if (!source.startsWith(".")) return source;
@@ -192,11 +217,13 @@ export function repath(dir, source, base = WASM) {
 
 /* The import lines of a new file: the original imports its code uses
  * (grouped by source, in the original's order, each keeping its `type`
- * and its `as`), then the moved declarations it uses from other modules.
- * `base` is the split file's directory (its import specifiers are
- * relative to it) and `out` the directory of the new modules: emitter.ts
- * and assembler/ by default. */
-export function importLines(users, imports, importDecls, dir, self, moduleOf, byName, tag, { base = WASM, out = OUT } = {}) {
+ * and its `as`), then the moved declarations it uses from other modules
+ * (each a module path under `host.out`, without its extension). `host`
+ * is a class split's host (ASSEMBLER by default: the original's import
+ * specifiers are relative to dirname(host.src)), or, for a module-function
+ * split, `{ base, out }`: the split file's directory and the new modules'. */
+export function importLines(users, imports, importDecls, dir, self, moduleOf, byName, tag, host = ASSEMBLER) {
+  const base = host.base ?? dirname(host.src);
   const usedImports = new Set();
   const locals = new Set();
   for (const u of users) {
@@ -227,7 +254,7 @@ export function importLines(users, imports, importDecls, dir, self, moduleOf, by
     const names = byModule.get(m).flatMap((l) => byName.get(l).names.map((n) => [n, !isValueDecl(byName.get(l))]));
     const allType = names.every(([, t]) => t);
     const els = names.map(([n, t]) => (!allType && t ? `type ${n}` : n));
-    lines.push(importLine(allType, els, spec(dir, join(out, `${m}.ts`))));
+    lines.push(importLine(allType, els, spec(dir, join(host.out, `${m}.ts`))));
   }
   return lines;
 }
@@ -250,9 +277,9 @@ export function memberName(m) {
 }
 
 /* Refuses a method whose meaning would change outside a class body. */
-export function checkMovableMethod(m, name, sf, tag) {
+export function checkMovableMethod(m, name, sf, tag, className = "Assembler") {
   const why = (r) => {
-    throw new Error(`${tag}: Assembler.${name} cannot move into a part: ${r}`);
+    throw new Error(`${tag}: ${className}.${name} cannot move into a part: ${r}`);
   };
   if (!ts.isMethodDeclaration(m)) why(`it is a ${ts.SyntaxKind[m.kind]}, not a method`);
   if (!m.body) why("it has no body (an overload signature)");
@@ -301,7 +328,7 @@ function isPropertyNameish(n) {
  * parameter types both. It is erased from the emitted JavaScript, so the
  * method's code is unchanged, and callers (`this.m(...)` on an Assembler)
  * already satisfy it. `body` starts at the method's first token. */
-export function withThisParam(m, body, sf) {
+export function withThisParam(m, body, sf, className = "Assembler") {
   const readsThis = (n) => {
     if (n.kind === ts.SyntaxKind.ThisKeyword) return true;
     // A non-arrow function or a class binds its own `this`.
@@ -310,7 +337,7 @@ export function withThisParam(m, body, sf) {
   };
   if (!m.parameters.some((p) => p.initializer && readsThis(p.initializer))) return body;
   const at = m.parameters[0].getStart(sf) - m.getStart(sf);
-  return body.slice(0, at) + "this: Assembler, " + body.slice(at);
+  return body.slice(0, at) + `this: ${className}, ` + body.slice(at);
 }
 
 /* A moved method's text without `private`. */
@@ -367,10 +394,11 @@ export function oneFileHost(sf) {
 /* The original imports (local name → { source, imported, typeOnly, kind,
  * node }), the import sources in order, the top-level declarations, the
  * Assembler class, and the `installPart(Assembler, <part>);` statements
- * (the export names, in order). A module-function split (a file of
- * top-level functions, no Assembler) passes `{ requireAssembler: false }`;
- * `cls` is then null. */
-export function collect(sf, tag, { requireAssembler = true } = {}) {
+ * (the export names, in order). `className` names the host class
+ * (Assembler by default); a module-function split (a file of top-level
+ * functions, no host class) passes `{ requireClass: false }`, and `cls`
+ * is then null. */
+export function collect(sf, tag, { className = "Assembler", requireClass = true } = {}) {
   const imports = new Map();
   const importDecls = [];
   const decls = [];
@@ -403,7 +431,7 @@ export function collect(sf, tag, { requireAssembler = true } = {}) {
       if (!s.moduleSpecifier) throw new Error(`${tag}: a local export list is not handled`);
       continue; // a re-export (`export { X } from "./y.js"`) stays
     }
-    const install = installedPart(s);
+    const install = installedPart(s, className);
     if (install !== null) {
       installs.push({ exportName: install, node: s });
       continue;
@@ -414,18 +442,18 @@ export function collect(sf, tag, { requireAssembler = true } = {}) {
     else throw new Error(`${tag}: unexpected top-level ${ts.SyntaxKind[s.kind]}`);
     const exported = (ts.getModifiers(s) ?? []).some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
     decls.push({ name: names.join(","), names, node: s, exported });
-    if (ts.isClassDeclaration(s) && s.name.text === "Assembler") cls = s;
+    if (ts.isClassDeclaration(s) && s.name.text === className) cls = s;
   }
-  if (!cls && requireAssembler) throw new Error(`${tag}: no Assembler class`);
+  if (!cls && requireClass) throw new Error(`${tag}: no ${className} class`);
   return { imports, importDecls, decls, cls, installs };
 }
 
-/* `installPart(Assembler, <name>);` → <name>; anything else → null. */
-function installedPart(s) {
+/* `installPart(<className>, <name>);` → <name>; anything else → null. */
+function installedPart(s, className) {
   if (!ts.isExpressionStatement(s) || !ts.isCallExpression(s.expression)) return null;
   const { expression: callee, arguments: args } = s.expression;
   if (!ts.isIdentifier(callee) || callee.text !== "installPart" || args.length !== 2) return null;
-  if (!ts.isIdentifier(args[0]) || args[0].text !== "Assembler" || !ts.isIdentifier(args[1])) return null;
+  if (!ts.isIdentifier(args[0]) || args[0].text !== className || !ts.isIdentifier(args[1])) return null;
   return args[1].text;
 }
 

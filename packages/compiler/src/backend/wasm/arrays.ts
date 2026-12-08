@@ -55,7 +55,7 @@ export interface VecDeps {
   /** Push an interned string literal onto `c`'s stack. */
   lit: (c: Code, s: string) => void;
   /** Builds a class-error instance and fills the exception cell — the
-   * SAME emitSetCellError route typedarrays.ts's BytesBuilder.withHelper
+   * SAME emitSetCellError route typed/array-methods.ts's BytesBuilder.withHelper
    * uses for the array `with`'s catchable RangeError (INC-27 U2): the
    * caller pushes a dummy result and returns immediately;
    * the outer emitter call site does the pending-check-and-propagate
@@ -1678,7 +1678,7 @@ export class VecBuilder {
    * RangeError "Invalid index : " + the ORIGINAL argument's
    * Number::toString on an out-of-range relative index — the SAME
    * throwError route and message shape
-   * typedarrays.ts's BytesBuilder.withHelper already uses for
+   * typed/array-methods.ts's BytesBuilder.withHelper already uses for
    * Uint8Array, ported to a GC vec instead of linear-memory bytes. The
    * index arrives as f64 (ToNumber is the boundary's, not the site's):
    * trunc, NaN → 0, negative → + len, then a range check that

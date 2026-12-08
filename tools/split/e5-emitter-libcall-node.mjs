@@ -127,7 +127,7 @@ const PARTS = {
   "libcall-node/buffer": {
     header:
       "Assembler part: node:buffer. The Buffer static libCalls\n" +
-      " * (typedarrays.ts's encoding surface) and the checked-dynamic argument\n" +
+      " * (typed/'s encoding surface) and the checked-dynamic argument\n" +
       " * ladders (scr_bytes_io.c's validators, ported).",
     exportName: "libcallBufferPart",
     methods: [

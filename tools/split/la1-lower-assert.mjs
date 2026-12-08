@@ -175,7 +175,7 @@ function main() {
     host: oneFileHost(sf),
   });
   const psf = program.getSourceFile(SRC);
-  const { imports, importDecls, decls } = collect(psf, TAG, { requireAssembler: false });
+  const { imports, importDecls, decls } = collect(psf, TAG, { requireClass: false });
   const declOfNode = new Map(decls.map((d) => [d.node, d]));
   const byName = new Map(decls.map((d) => [d.name, d]));
   const refsOf = makeRefs(program.getTypeChecker(), psf, imports, declOfNode);

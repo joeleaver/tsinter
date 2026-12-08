@@ -69,7 +69,7 @@ const E_UTF16 = 2;
 const E_B64 = 3;
 const E_B64URL = 4;
 
-/* $bytes field indices (typedarrays.ts's layout). */
+/* $bytes field indices (typed/bytes-fields.ts's layout). */
 const STORAGE = 0;
 const OFF = 1;
 const BLEN = 2;

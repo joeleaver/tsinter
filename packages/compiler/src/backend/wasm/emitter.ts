@@ -22280,7 +22280,7 @@ export class Assembler {
         return;
       }
 
-      /* Typed-array / Buffer construction (typedarrays.ts) — the four
+      /* Typed-array / Buffer construction (typed/construct.ts) — the four
        * source forms (nodes.ts's bytesNew contract). Only the f64-length
        * form can throw (Node's "Invalid typed array length" RangeError,
        * may-throw.ts's seed). */
@@ -22321,7 +22321,7 @@ export class Assembler {
         throw new Error(`emitter bug: bytesNew source of kind ${e.source.type.kind}`);
       }
 
-      /* Typed-array / Buffer method or property surface (typedarrays.ts).
+      /* Typed-array / Buffer method or property surface (typed/).
        * The stage-A subset; anything else keeps a named, per-method
        * refusal (bytesIntrinsic:<method>) so the census stays honest. */
       case "bytesIntrinsic": {
@@ -22615,7 +22615,7 @@ export class Assembler {
           /* ── increment 18 stage C, round R1: DataView. dataViewNew's
            * RECEIVER may be any elem kind (u8/u32/i32/f32/f64 — `.buffer` is
            * valid on every typed array) but the helper itself is NOT
-           * elem-templated (typedarrays.ts's dataViewNewHelper doc
+           * elem-templated (typed/data-view.ts's dataViewNewHelper doc
            * comment has the full story — it bounds against the shared
            * STORAGE array's own `array.len`, not the receiver's BLEN, so
            * elem never enters the computation); every dvGet* / dvSet*
@@ -25673,7 +25673,7 @@ export class Assembler {
       concat: () => this.concatHelper(),
       lit: (c, s) => this.pushStrLitInto(c, s),
       // INC-27 U2: the array `with`'s catchable RangeError shares
-      // the SAME emitSetCellError route typedarrays.ts's BytesBuilder
+      // the SAME emitSetCellError route typed/array-methods.ts's BytesBuilder
       // already wires for Uint8Array's with — one throwError plumbing,
       // no new ABI.
       throwError: (c, className, name, pushMessage, codeLit) =>

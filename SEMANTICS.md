@@ -2733,12 +2733,12 @@ storage is one WasmGC `array (mut i8)`, whose length operand this backend
 truncates with a SIGNED i32 conversion (`i32.trunc_f64_s`, which itself
 traps outside `[-2^31, 2^31)`) — capping the guard at exactly that boundary
 keeps every byte-address computation inside signed-i32 arithmetic the rest
-of `typedarrays.ts` already assumes (index checks, `array.copy` lengths,
+of `typedarrays.ts` and its parts (`typed/`) already assumes (index checks, `array.copy` lengths,
 `byteLength`'s `len * esize` multiply), rather than chasing a second,
 looser bound that would still need its own overflow story.
 
 The guard is ONE private helper, `BytesBuilder.emitByteSizeGuard` in
-`typedarrays.ts`, whose literal boundary constant — `2147483648` (2^31) —
+`typed/element.ts`, whose literal boundary constant — `2147483648` (2^31) —
 IS this entry's registered cap by construction (one source of truth, not
 two numbers that have to be kept in sync). It is called from the
 construction sites that can produce an out-of-thin-air length — `newLen`
@@ -2775,7 +2775,7 @@ NUMERIC length feeding a `$bytes` struct's `LEN` field directly, where a
 wrapped allocation could pair with a stale, mismatched length and REPORT
 a `byteLength` larger than its actual backing array — a silent structural
 miscompile). It is not a claim that every `arrayNewDefault` call site in
-`typedarrays.ts` is covered; see the stage-B amendment below for a
+BytesBuilder (`typed/`) is covered; see the stage-B amendment below for a
 different category the guard deliberately does not extend to.
 
 **Amendment (stage B, bytes io — the encoding surface):** `toStrHelper`/
@@ -3058,7 +3058,7 @@ TS file" tools disagree with each other on this one row, and only one of
 them is the actual oracle this project holds itself to.
 
 **What this tier does.** `writeDoubleBE`/`writeFloatBE`
-(`typedarrays.ts`'s `writeNumFloatHelper`) are a plain bit-exact
+(`typed/buffer-float.ts`'s `writeNumFloatHelper`) are a plain bit-exact
 passthrough — no canonicalization at the write site — matching the
 "does not fold" and "read from existing bytes" rows directly. The FOLDS
 rows are handled upstream, at the emitter's `emitBin`/`tryFoldFloatConst`

@@ -1,7 +1,8 @@
 /* installPart (backend/wasm/assembler/install-part.ts): a part's methods
  * land on the prototype exactly as class methods do, and a part can never
  * shadow a member. Plus the Assembler's own parts, as emitter.ts installs
- * them, and a real Assembler instance, whose fields must not hide them. */
+ * them, and a real Assembler instance, whose fields must not hide them;
+ * and the same for BytesBuilder (typedarrays.ts, parts under typed/). */
 import { describe, expect, test } from "vitest";
 import { installPart, installedPartMethods, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";
 import { Assembler } from "../src/backend/wasm/emitter.js";
@@ -100,6 +101,25 @@ import { errorsSysErrorPart } from "../src/backend/wasm/assembler/errors/sys-err
 import { errorsDomexceptionPart } from "../src/backend/wasm/assembler/errors/domexception.js";
 import { errorsThrowPart } from "../src/backend/wasm/assembler/errors/throw.js";
 import { errorsPlainErrorPart } from "../src/backend/wasm/assembler/errors/plain-error.js";
+import { BytesBuilder, type BytesDeps } from "../src/backend/wasm/typedarrays.js";
+import { ModuleBuilder } from "../src/backend/wasm/module.js";
+import { bytesElementPart } from "../src/backend/wasm/typed/element.js";
+import { bytesArrayBufferPart } from "../src/backend/wasm/typed/array-buffer.js";
+import { bytesConstructPart } from "../src/backend/wasm/typed/construct.js";
+import { bytesArrayMethodsPart } from "../src/backend/wasm/typed/array-methods.js";
+import { bytesErrorsPart } from "../src/backend/wasm/typed/errors.js";
+import { bytesBufferIntPart } from "../src/backend/wasm/typed/buffer-int.js";
+import { bytesBufferFloatPart } from "../src/backend/wasm/typed/buffer-float.js";
+import { bytesBufferVarPart } from "../src/backend/wasm/typed/buffer-var.js";
+import { bytesBufferSearchPart } from "../src/backend/wasm/typed/buffer-search.js";
+import { bytesBufferFillPart } from "../src/backend/wasm/typed/buffer-fill.js";
+import { bytesBufferCompareCopyPart } from "../src/backend/wasm/typed/buffer-compare-copy.js";
+import { bytesEncodingPart } from "../src/backend/wasm/typed/encoding.js";
+import { bytesToStringPart } from "../src/backend/wasm/typed/to-string.js";
+import { bytesFromStringPart } from "../src/backend/wasm/typed/from-string.js";
+import { bytesWriteStringPart } from "../src/backend/wasm/typed/write-string.js";
+import { bytesConcatPart } from "../src/backend/wasm/typed/concat.js";
+import { bytesDataViewPart } from "../src/backend/wasm/typed/data-view.js";
 
 class Probe {
   base(): number {
@@ -319,5 +339,56 @@ describe("an Assembler instance", () => {
     // Control: the instance does carry the class's fields as own
     // properties, so the check above can see a shadowing one.
     expect(Object.hasOwn(asm, "mb")).toBe(true);
+  });
+});
+
+describe("the BytesBuilder's parts", () => {
+  const bytesParts: [string, object][] = [
+    ["bytesElementPart", bytesElementPart],
+    ["bytesArrayBufferPart", bytesArrayBufferPart],
+    ["bytesConstructPart", bytesConstructPart],
+    ["bytesArrayMethodsPart", bytesArrayMethodsPart],
+    ["bytesErrorsPart", bytesErrorsPart],
+    ["bytesBufferIntPart", bytesBufferIntPart],
+    ["bytesBufferFloatPart", bytesBufferFloatPart],
+    ["bytesBufferVarPart", bytesBufferVarPart],
+    ["bytesBufferSearchPart", bytesBufferSearchPart],
+    ["bytesBufferFillPart", bytesBufferFillPart],
+    ["bytesBufferCompareCopyPart", bytesBufferCompareCopyPart],
+    ["bytesEncodingPart", bytesEncodingPart],
+    ["bytesToStringPart", bytesToStringPart],
+    ["bytesFromStringPart", bytesFromStringPart],
+    ["bytesWriteStringPart", bytesWriteStringPart],
+    ["bytesConcatPart", bytesConcatPart],
+    ["bytesDataViewPart", bytesDataViewPart],
+  ];
+
+  test("the parts listed here are exactly the parts typedarrays.ts installs", () => {
+    const listed = bytesParts.flatMap(([, part]) => Object.keys(part));
+    expect([...installedPartMethods(BytesBuilder)].sort()).toEqual(listed.sort());
+  });
+
+  test("every method of every part is on BytesBuilder.prototype, as installed, not enumerable", () => {
+    for (const [name, part] of bytesParts) {
+      const keys = Object.keys(part);
+      expect(keys.length, name).toBeGreaterThan(0);
+      for (const key of keys) {
+        const d = Object.getOwnPropertyDescriptor(BytesBuilder.prototype, key);
+        expect(d?.value, `${name}.${key}`).toBe((part as Record<string, unknown>)[key]);
+        expect(d?.enumerable, `${name}.${key}`).toBe(false);
+      }
+    }
+  });
+
+  // As for the Assembler: a field named like a part method would be an
+  // own property of every instance and hide the method.
+  test("a BytesBuilder instance has no own property named like a method installPart put on its prototype", () => {
+    const deps = {} as BytesDeps; // the constructor only stores it
+    const bytes = new BytesBuilder(new ModuleBuilder(), deps);
+    const names = installedPartMethods(BytesBuilder);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((n) => Object.hasOwn(bytes, n))).toEqual([]);
+    // Control: the instance carries the class's fields as own properties.
+    expect(Object.hasOwn(bytes, "fns")).toBe(true);
   });
 });
