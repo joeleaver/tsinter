@@ -4,7 +4,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrType, type SrcLoc, typeKey } from "../../../../ir/nodes.js";
-import { LEN } from "../../arrays.js";
+import { LEN } from "../../vec/layout.js";
 import { DK, DYN_KIND, DYN_REF } from "../../dynb/layout.js";
 import { emitFlatCast } from "../../strings.js";
 import { Code } from "../../code.js";

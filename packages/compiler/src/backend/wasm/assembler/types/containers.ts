@@ -95,7 +95,7 @@ export const typesContainersPart = {
         // (and were, back when "object" meant only errT). Every emitted
         // class is its own element representation and its own key.
         //
-        // Nothing else in arrays.ts needed a class-element gate: get/set/
+        // Nothing else in arrays.ts and vec/ needed a class-element gate: get/set/
         // push/slice/splice/newLen are representation-generic, indexOf
         // and includes go through ref.eq (JS-exact for objects), and JOIN
         // — the one helper that would have to STRINGIFY an element —

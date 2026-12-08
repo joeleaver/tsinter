@@ -2,7 +2,7 @@
  * request rows included.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { LEN } from "../../arrays.js";
+import { LEN } from "../../vec/layout.js";
 import { DK, DYN_NUM } from "../../dynb/layout.js";
 import { ENC_NONE, HL } from "../../http.js";
 import { I32, type ValType } from "../../module.js";

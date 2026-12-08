@@ -2,7 +2,7 @@
  * and concatenation, arrays, maps, sets and records.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { BUF, LEN } from "../../arrays.js";
+import { BUF, LEN } from "../../vec/layout.js";
 import { dynElemHooks, emitVecRead } from "../../dyn-array.js";
 import { UNDEF_UNION_TAG } from "../../undef.js";
 import { F64, I32, type ValType } from "../../module.js";

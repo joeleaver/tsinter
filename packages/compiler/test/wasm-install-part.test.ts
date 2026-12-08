@@ -2,8 +2,9 @@
  * land on the prototype exactly as class methods do, and a part can never
  * shadow a member. Plus the Assembler's own parts, as emitter.ts installs
  * them, and a real Assembler instance, whose fields must not hide them;
- * and the same for BytesBuilder (typedarrays.ts, parts under typed/) and
- * DynBuilder (dyn.ts, parts under dynb/). */
+ * and the same for BytesBuilder (typedarrays.ts, parts under typed/),
+ * DynBuilder (dyn.ts, parts under dynb/), VecBuilder (arrays.ts, parts
+ * under vec/) and MapBuilder (maps.ts, parts under map/). */
 import { describe, expect, test } from "vitest";
 import { installPart, installedPartMethods, type PartAccessors, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";
 import { Assembler } from "../src/backend/wasm/emitter.js";
@@ -246,6 +247,19 @@ import { dynDispatchPart } from "../src/backend/wasm/dynb/dispatch.js";
 import { dynInvokeRawPart } from "../src/backend/wasm/dynb/invoke-raw.js";
 import { dynStrReplacePart } from "../src/backend/wasm/dynb/str-replace.js";
 import { dynAccessorsPart } from "../src/backend/wasm/dynb/accessors.js";
+import { VecBuilder } from "../src/backend/wasm/arrays.js";
+import { vecReadPart } from "../src/backend/wasm/vec/read.js";
+import { vecWritePart } from "../src/backend/wasm/vec/write.js";
+import { vecJoinPart } from "../src/backend/wasm/vec/join.js";
+import { vecSearchPart } from "../src/backend/wasm/vec/search.js";
+import { vecCopyPart } from "../src/backend/wasm/vec/copy.js";
+import { MapBuilder } from "../src/backend/wasm/maps.js";
+import { mapHashPart } from "../src/backend/wasm/map/hash.js";
+import { mapTablePart } from "../src/backend/wasm/map/table.js";
+import { mapInsertPart } from "../src/backend/wasm/map/insert.js";
+import { mapOpsPart } from "../src/backend/wasm/map/ops.js";
+import { mapIterPart } from "../src/backend/wasm/map/iter.js";
+import { mapConvertPart } from "../src/backend/wasm/map/convert.js";
 
 class Probe {
   base(): number {
@@ -723,5 +737,84 @@ describe("the DynBuilder's parts", () => {
     expect(names.filter((n) => Object.hasOwn(dyn, n))).toEqual([]);
     // Control: the instance carries the class's fields as own properties.
     expect(Object.hasOwn(dyn, "fns")).toBe(true);
+  });
+});
+
+describe("the VecBuilder's parts", () => {
+  const vecParts: [string, object][] = [
+    ["vecReadPart", vecReadPart],
+    ["vecWritePart", vecWritePart],
+    ["vecJoinPart", vecJoinPart],
+    ["vecSearchPart", vecSearchPart],
+    ["vecCopyPart", vecCopyPart],
+  ];
+
+  test("the parts listed here are exactly the parts arrays.ts installs", () => {
+    const listed = vecParts.flatMap(([, part]) => Object.keys(part));
+    expect([...installedPartMethods(VecBuilder)].sort()).toEqual(listed.sort());
+  });
+
+  test("every method of every part is on VecBuilder.prototype, as installed, not enumerable", () => {
+    for (const [name, part] of vecParts) {
+      const keys = Object.keys(part);
+      expect(keys.length, name).toBeGreaterThan(0);
+      for (const key of keys) {
+        const d = Object.getOwnPropertyDescriptor(VecBuilder.prototype, key);
+        expect(d?.value, `${name}.${key}`).toBe((part as Record<string, unknown>)[key]);
+        expect(d?.enumerable, `${name}.${key}`).toBe(false);
+      }
+    }
+  });
+
+  // As for the Assembler: a field named like a part method would be an
+  // own property of every instance and hide the method.
+  test("a VecBuilder instance has no own property named like a method installPart put on its prototype", () => {
+    const deps = {} as ConstructorParameters<typeof VecBuilder>[1]; // the constructor only stores it
+    const built = new VecBuilder(new ModuleBuilder(), deps);
+    const names = installedPartMethods(VecBuilder);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((n) => Object.hasOwn(built, n))).toEqual([]);
+    // Control: the instance carries the class's fields as own properties.
+    expect(Object.hasOwn(built, "fns")).toBe(true);
+  });
+});
+
+describe("the MapBuilder's parts", () => {
+  const mapParts: [string, object][] = [
+    ["mapHashPart", mapHashPart],
+    ["mapTablePart", mapTablePart],
+    ["mapInsertPart", mapInsertPart],
+    ["mapOpsPart", mapOpsPart],
+    ["mapIterPart", mapIterPart],
+    ["mapConvertPart", mapConvertPart],
+  ];
+
+  test("the parts listed here are exactly the parts maps.ts installs", () => {
+    const listed = mapParts.flatMap(([, part]) => Object.keys(part));
+    expect([...installedPartMethods(MapBuilder)].sort()).toEqual(listed.sort());
+  });
+
+  test("every method of every part is on MapBuilder.prototype, as installed, not enumerable", () => {
+    for (const [name, part] of mapParts) {
+      const keys = Object.keys(part);
+      expect(keys.length, name).toBeGreaterThan(0);
+      for (const key of keys) {
+        const d = Object.getOwnPropertyDescriptor(MapBuilder.prototype, key);
+        expect(d?.value, `${name}.${key}`).toBe((part as Record<string, unknown>)[key]);
+        expect(d?.enumerable, `${name}.${key}`).toBe(false);
+      }
+    }
+  });
+
+  // As for the Assembler: a field named like a part method would be an
+  // own property of every instance and hide the method.
+  test("a MapBuilder instance has no own property named like a method installPart put on its prototype", () => {
+    const deps = {} as ConstructorParameters<typeof MapBuilder>[1]; // the constructor only stores it
+    const built = new MapBuilder(new ModuleBuilder(), deps);
+    const names = installedPartMethods(MapBuilder);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((n) => Object.hasOwn(built, n))).toEqual([]);
+    // Control: the instance carries the class's fields as own properties.
+    expect(Object.hasOwn(built, "fns")).toBe(true);
   });
 });

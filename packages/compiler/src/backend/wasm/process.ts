@@ -36,7 +36,8 @@
  * ever wrapped it. */
 import { Code } from "./code.js";
 import { F64, I32, ModuleBuilder, type FieldType, type ValType } from "./module.js";
-import { LEN, type VecInfo } from "./arrays.js";
+import type { VecInfo } from "./arrays.js";
+import { LEN } from "./vec/layout.js";
 import {
   HOST_NUM_KIND_ARGC,
   HOST_NUM_KIND_ENV_PAIR_COUNT,
