@@ -82,3 +82,41 @@ console.log("copy", copy.x, p.x);
 
 // Primitives answer as ES2015 has them.
 console.log("prim", Object.freeze(5), Object.isFrozen("s"), Object.isSealed(1), Object.isExtensible(true));
+
+// Aliases, parameters and fields: the level belongs to the object.
+const alias: Point = { x: 5, y: 6 };
+const other = alias;
+Object.freeze(other);
+err("through alias", () => { alias.x = 7; });
+function lock(o: Point): Point {
+  return Object.freeze(o);
+}
+const locked = lock({ x: 1, y: 1 });
+err("frozen in a callee", () => { locked.y = 3; });
+console.log("callee query", Object.isFrozen(locked));
+interface Holder { at: Point; label: string }
+const holder: Holder = { at: { x: 0, y: 0 }, label: "h" };
+Object.seal(holder.at);
+holder.at.x = 4;
+holder.label = "k";
+console.log("field", holder.at.x, holder.label, Object.isSealed(holder.at), Object.isSealed(holder));
+// A cast of the frozen result to a mutable type meets the level too.
+const viaCast = Object.freeze({ x: 1, y: 2 });
+err("through cast", () => { (viaCast as unknown as Point).x = 3; });
+
+// An accessor property's setter stays callable; only data slots refuse.
+let ticks = 0;
+const clock = {
+  get now(): number { return ticks; },
+  set now(v: number) { ticks = v; },
+  rate: 2,
+};
+Object.freeze(clock);
+clock.now = 5;
+console.log("accessor", clock.now, ticks, Object.isFrozen(clock), Object.isSealed(clock));
+err("accessor's data slot", () => { clock.rate = 3; });
+const getterOnly = { get v(): number { return 1; } };
+Object.preventExtensions(getterOnly);
+console.log("getter only pe", Object.isFrozen(getterOnly), Object.isSealed(getterOnly));
+Object.seal(getterOnly);
+console.log("getter only sealed", Object.isFrozen(getterOnly));

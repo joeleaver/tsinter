@@ -13950,19 +13950,29 @@ calls an out-of-line check only when it is not 0.
   arm) crossing into dynamic code (`unknown`, `any`, a view): SC1090 at
   build time, since the dynamic side would not see its level;
 - `o.f++` on a checked-dynamic field of a frozen class: SC1090 at build
-  time.
+  time;
+- `Object.freeze(new C())` (or seal, preventExtensions) bound or passed
+  as a value: the checker types the result `Readonly<C>`, a record, so the
+  binding takes S125's named copy refusal. The statement form, and
+  `Object.freeze(this)` in a constructor, compile.
 
-**Divergence kept:** a write to a subclass field during the base
-constructor, after the base froze `this`, before the subclass's own field
-definitions ran, throws the "read only" message where Node throws "Cannot
-add property" (the field is already a slot here); likewise a parameter
-property's assignment after a base froze `this`. Only the message differs:
-both throw TypeError, in strict code.
+**Divergence kept:** a subclass's own field is a slot from allocation
+here, where in Node it is absent until the subclass's field definitions
+run. So a write to it in that window (from code the base constructor runs
+after it froze, sealed or prevented extensions of `this`) differs: on a
+frozen instance it throws "Cannot assign to read only property 'z' …"
+where Node throws "Cannot add property z, object is not extensible"; on a
+sealed or non-extensible instance it lands where Node throws (strict) or
+skips it (sloppy). The construction then throws "Cannot define property
+z" at the subclass's define in both, so only a program that catches inside
+that window, or keeps a reference to the half-built instance, can tell.
 
 The legacy C and LLVM lanes keep their fresh-literal `Object.freeze` and
 nothing else.
 **Tested by:** corpus `3025-typed-freeze-records.ts` (strict),
-`3026-typed-freeze-records-sloppy.ts` (sloppy), `3027-typed-freeze-classes.ts`
+`3026-typed-freeze-records-sloppy/main.ts` (sloppy: its package.json says
+"commonjs"), `3027-typed-freeze-classes.ts`
 and `3028-typed-freeze-tuples.ts`, on both lanes against Node;
 `packages/compiler/test/wasm-typed-integrity.test.ts` (each stop, byte
-identity without a freeze, the class level slot, the guard's shape).
+identity without a freeze, the class level slot, the guard's shape, and an IR
+walk that finds every write to a frozen representation guarded).

@@ -36,6 +36,10 @@ const REFUSALS: { id: string; src: string; message: RegExp }[] = [
   { id: "r08-runtime-root", src: "export {};\nclass E extends Error { code = 1; }\nconst e = new E(\"m\");\nObject.freeze(e);\nconsole.log(e.code);", message: /^SC2020 'Object\.freeze of an instance of 'E' \(its hierarchy is rooted in the runtime class '%Error'\)'/ },
   { id: "r09-crossing", src: "export {};\ninterface P { x: number }\nconst p: P = { x: 1 };\nObject.freeze(p);\nconst u: unknown = p;\nconsole.log(typeof u);", message: /^SC1090 a frozen '\{ x: number \}' value crossing into dynamic code .*S156\) is not supported yet$/ },
   { id: "r10-crossing-through-field", src: "export {};\ninterface P { x: number }\ninterface H { p: P }\nconst p: P = { x: 1 };\nObject.freeze(p);\nconst h: H = { p };\nconst u: unknown = h;\nconsole.log(typeof u);", message: /^SC1090 a frozen '.*' value crossing into dynamic code/ },
+  { id: "r12-structured-clone-crossing", src: "export {};\ninterface P { x: number }\nconst p: P = { x: 1 };\nObject.freeze(p);\nconsole.log(structuredClone(p).x);", message: /^SC1090 a frozen '\{ x: number \}' value crossing into dynamic code/ },
+  // The checker types `Object.freeze(new V())` as Readonly<V>, a record:
+  // binding the result takes S125's named copy refusal, never a copy.
+  { id: "r13-class-result-bound", src: "export {};\nclass V { a = 1; }\nconst v = Object.freeze(new V());\nconsole.log(v.a);", message: /^SC1090 a 'V' value where '.*' is expected: the slot would hold a COPY/ },
   { id: "r11-subclass-only-fields", src: "export {};\nclass A { m(): number { return 1; } }\nclass B extends A { y = 2; }\nconst a: A = new B();\nconsole.log(Object.isFrozen(a));", message: /^SC1090 Object\.isFrozen of an instance of 'A' \(only some subclass declares a field/ },
 ];
 
@@ -48,6 +52,50 @@ describe("S156 stops by name", () => {
 });
 
 const ROWS: Row[] = [
+  {
+    // SEMANTICS.md S091 meets S156: a shape that cannot tell an absent
+    // optional field from one holding undefined (an accessor makes it
+    // unordered) stops by name where Node's answer depends on which.
+    id: "s091-optional-undefined",
+    src: `export {};
+interface O { get g(): number; b?: string }
+const o: O = { get g(): number { return 1; } };
+Object.preventExtensions(o);
+console.log("before");
+try { o.b = "x"; } catch (e) { console.log((e as Error).message); }
+console.log("after", o.b);`,
+    fence: { text: /a write of an optional field holding undefined on a non-extensible object is not supported yet \(SEMANTICS\.md S091/, stdout: "before\n" },
+  },
+  {
+    // A live three-level hierarchy: the root's level slot shifts every
+    // field index, and each field still reads and writes its own slot.
+    id: "live-hierarchy-fields",
+    src: `export {};
+class A { a = 1; tag = "t"; }
+class B extends A { b = 2; }
+class C extends B { c = 3; }
+const c = new C();
+c.a = 10; c.b = 20; c.c = 30;
+console.log(c.a, c.b, c.c, c.tag);
+Object.seal(c);
+c.b = 21;
+console.log(c.a, c.b, c.c, Object.isSealed(c), Object.isFrozen(c));
+const b = new B();
+Object.freeze(b);
+try { b.a = 0; } catch (e) { console.log((e as Error).message); }
+console.log(b.a, b.b, b.tag, Object.isFrozen(new C()));`,
+  },
+  {
+    // A dynamic value bound to a typed slot keeps one object: freezing it
+    // through the typed name is seen through the dynamic one.
+    id: "dyn-bound-typed",
+    src: `export {};
+interface Row { a: number }
+const d: any = { a: 1 };
+const r: Row = d;
+Object.freeze(r);
+console.log(Object.isFrozen(d));`,
+  },
   {
     // A sloppy script: the guarded writes and the class define (which
     // throws in sloppy code too) beside an unfrozen instance of the same
@@ -151,6 +199,97 @@ describe("S156 guards only what something freezes", () => {
     // its helper, much more.
     expect(two.bytes.length - one.bytes.length).toBeLessThan(40);
     expect(three.bytes.length - two.bytes.length).toBeGreaterThan(100);
+  }, 600_000);
+});
+
+describe("S156 misses no write path", () => {
+  // Every write form the lowering has, aimed at a frozen record, tuple,
+  // index-signature record and class instance. In the lowered IR each
+  // write to one of them must sit under an `if` whose condition reads the
+  // level (a `typedLevel` node), or be a guard's own expression: a write
+  // path the integrity pass does not know would show up unguarded here.
+  test("each write to a frozen representation is guarded", async () => {
+    const src = `export {};
+interface P { x: number; y: number; t?: string }
+type Bag = Record<string, number>;
+type V3 = [number, number, number];
+class K { n = 1; m = 2; }
+class L extends K { z = 3; }
+const p: P = { x: 1, y: 2, t: "a" };
+const bag: Bag = { a: 1 };
+const v: V3 = [1, 2, 3];
+const k = new L();
+Object.freeze(p); Object.freeze(bag); Object.freeze(v); Object.freeze(k);
+const t = (f: () => void): void => { try { f(); } catch { /* */ } };
+t(() => { p.x = 2; });
+t(() => { p.x += 2; });
+t(() => { p.y++; });
+t(() => { --p.y; });
+t(() => { [p.x, p.y] = [3, 4]; });
+t(() => { ({ a: p.x, b: p.y = 5 } = { a: 1 } as { a: number; b?: number }); });
+t(() => { const r = (p.x = 7); console.log(r); });
+t(() => { delete p.t; });
+t(() => { bag["b"] = 2; });
+t(() => { bag.a = 3; });
+t(() => { delete bag["a"]; });
+t(() => { v[0] = 9; });
+t(() => { [v[1]] = [8]; });
+t(() => { k.n = 4; });
+t(() => { k.m += 1; });
+t(() => { k.z++; });
+t(() => { [k.n] = [5]; });
+t(() => { Object.assign(p, { x: 6 }); });
+console.log(p.x, bag["a"], v[0], k.n);`;
+    const dir = join(scratch, "guard-ir");
+    mkdirSync(dir, { recursive: true });
+    const entry = join(dir, "main.ts");
+    writeFileSync(entry, src + "\n");
+    const res = await compile(entry, { outPath: join(dir, "p.wasm"), outDir: dir, backend: "wasm", emitIr: true });
+    expect(res.ok, res.ok ? "" : res.diagnostics.map((d) => d.message).join("\n")).toBe(true);
+    const ir = JSON.parse(readFileSync(join(dir, "main.ir.json"), "utf8")) as { functions: { name: string; body: unknown }[] };
+    const WRITES = new Set(["recordSet", "recordKeySet", "recordKeyDelete", "fieldSet"]);
+    const reads = (n: unknown): boolean => {
+      if (n === null || typeof n !== "object") return false;
+      if ((n as { kind?: unknown }).kind === "typedLevel") return true;
+      return Object.values(n as Record<string, unknown>).some(reads);
+    };
+    const frozenType = (t: { kind: string; shapeId?: string; className?: string }): boolean =>
+      t.kind === "object" ? t.className === "K" || t.className === "L" : t.kind === "record" && frozenShapes.has(t.shapeId!);
+    // The frozen shapes: the operands of the typedIntegrity nodes.
+    const frozenShapes = new Set<string>();
+    const collect = (n: unknown): void => {
+      if (n === null || typeof n !== "object") return;
+      const r = n as Record<string, unknown>;
+      if (r["kind"] === "typedIntegrity") {
+        const t = (r["value"] as { type: { kind: string; shapeId?: string } }).type;
+        if (t.kind === "record") frozenShapes.add(t.shapeId!);
+      }
+      for (const x of Object.values(r)) collect(x);
+    };
+    for (const f of ir.functions) collect(f.body);
+    expect(frozenShapes.size).toBe(3);
+    const unguarded: string[] = [];
+    let writes = 0;
+    const walk = (n: unknown, guardedBy: boolean, fn: string): void => {
+      if (n === null || typeof n !== "object") return;
+      if (Array.isArray(n)) {
+        for (const x of n) walk(x, guardedBy, fn);
+        return;
+      }
+      const r = n as Record<string, unknown>;
+      if (typeof r["kind"] === "string" && WRITES.has(r["kind"]) && frozenType((r["obj"] as { type: { kind: string } }).type)) {
+        writes++;
+        if (!guardedBy) unguarded.push(`${fn}: ${String(r["kind"])} ${String(r["field"] ?? "[key]")}`);
+      }
+      const guardHere = (r["kind"] === "if" || r["kind"] === "ternary") && reads(r["cond"]);
+      for (const [key, x] of Object.entries(r)) {
+        if (key === "type" || key === "loc") continue;
+        walk(x, guardedBy || (guardHere && (key === "then" || key === "body")), fn);
+      }
+    };
+    for (const f of ir.functions) if (!f.name.startsWith("%ti.")) walk(f.body, false, f.name);
+    expect(unguarded).toEqual([]);
+    expect(writes).toBeGreaterThan(20);
   }, 600_000);
 });
 

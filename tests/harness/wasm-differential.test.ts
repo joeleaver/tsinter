@@ -3770,7 +3770,7 @@ const TIER_FLOOR: string[] = [
   "3018-typed-array-set-numbers.ts",
   "3019-typed-array-set-numbers.js",
   "3025-typed-freeze-records.ts",
-  "3026-typed-freeze-records-sloppy.cts",
+  "3026-typed-freeze-records-sloppy/main.ts",
   "3027-typed-freeze-classes.ts",
   "3028-typed-freeze-tuples.ts",
   "3033-typed-array-dyn-integrity.ts",
