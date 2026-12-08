@@ -1176,7 +1176,7 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   }
   // The lib's PRIMITIVE-CONSTRUCTOR interfaces as TYPES (`typeof String`,
   // a `type: StringConstructor` record field — the CLI option-table
-  // idiom): the VALUE is the interned coercion closure (lower-exprs mints
+  // idiom): the VALUE is the interned coercion closure (lowering/exprs/dispatch.ts mints
   // one per program), so the type maps to that closure's one concrete
   // signature — the string-coercion form `(value: string) => primitive`.
   // String(s) is identity on strings, Number(s) the ECMA StringToNumber,

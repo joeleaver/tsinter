@@ -30,7 +30,14 @@ import {
   fenceOrDropOptionKey,
   isChildSurfaceMember,
 } from "./surfaces.js";
-import { afterArgs, asDynOperand, evaluateArgsFirst, bindOnce, conditionalSpreadOf, droppableStatic, ensureString, isUndefExpr, lowerDynObjectLiteral, mayHoldSlotUndef, slotUndefOf, undefinedAsAbsent, undefCallSpreadGuard, undefElse, undefinedAsText, probeLower } from "./lower-exprs.js";
+import { afterArgs, evaluateArgsFirst, bindOnce, droppableStatic } from "./exprs/operands.js";
+import { asDynOperand } from "./exprs/unary.js";
+import { conditionalSpreadOf } from "./exprs/object-literal-members.js";
+import { ensureString } from "./exprs/to-string.js";
+import { isUndefExpr, mayHoldSlotUndef, slotUndefOf, undefinedAsAbsent, undefElse, undefinedAsText } from "./exprs/undef-values.js";
+import { lowerDynObjectLiteral } from "./exprs/dyn-object-literal.js";
+import { undefCallSpreadGuard } from "./exprs/undef-guards.js";
+import { probeLower } from "./exprs/probes.js";
 import { HTTP2_CONSTANTS } from "./http2-constants.js";
 import { execFileAsyncValueCall, execNormLiteral, execSyncValueCall, lowerOptionsValue, spawnValueCall } from "./lower-child-options.js";
 import { CRYPTO_CIPHERS, CRYPTO_CONSTANTS, CRYPTO_CURVES, CRYPTO_HASHES } from "./crypto-tables.js";
@@ -5079,7 +5086,7 @@ function visiblySharedInt32Array(L: Lowerer, node: ts.Expression): boolean {
   }
 
 /** The property-read extensions this spoke owns, tried BEFORE the
-   * lower-exprs intrinsic-property fallback (the lowerer's wrapper chains
+   * exprs/intrinsic-property.ts fallback (the lowerer's wrapper chains
    * them): Stats.mtimeMs (milliseconds with the nanosecond fraction,
    * Node's arithmetic) and SpawnSyncReturns.signal (the termination
    * signal's name as the call site's `Signals | null` union — null for a

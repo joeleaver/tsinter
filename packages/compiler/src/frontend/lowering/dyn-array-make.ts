@@ -4,7 +4,7 @@
  * none), and the elisions of an island (`any[]`) array literal, when the
  * array they make is a dynamic one — an `any[]` or `unknown[]` slot in
  * TypeScript, or a JavaScript binding with no static element type. (The
- * `unknown[]` literal's elisions are in lower-exprs.ts's dynArrLit build.)
+ * `unknown[]` literal's elisions are in exprs/array-literal.ts's dynArrLit build.)
  *
  * The dynamic array keeps real holes (a null slot), so each lowers to
  * what the spec does, over the dyn paths H2 built:
@@ -184,7 +184,7 @@ function withLength(L: Lowerer, len: IrExpr, loc: SrcLoc): IrExpr {
 }
 
 /** One element of the elements form, converted into the dynamic array as
- * a literal's element is (lower-exprs.ts's dyn literal). */
+ * a literal's element is (exprs/array-literal.ts's dyn literal). */
 function elementOf(L: Lowerer, node: ts.Expression, v: IrExpr): IrExpr {
   const d = L.coerceToExpected(v, DYN);
   if (d.type.kind !== "dyn") {
@@ -223,7 +223,7 @@ export function islandHoleStep(acc: IrExpr, loc: SrcLoc): IrStmt {
   };
 }
 
-/** A literal that builds as a dynamic array (lower-exprs.ts's
+/** A literal that builds as a dynamic array (exprs/array-literal.ts's
  * lowerArrayLiteral): JavaScript's fallback for an element type with no
  * static home, or an `unknown[]` slot. Each element converts through the
  * usual boundary; an element that cannot is refused by name. Elisions are

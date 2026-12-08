@@ -9,7 +9,12 @@ import { lowerObjModelDelete } from "../lower-objmodel.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { bigArith, bigLitOf } from "../lower-bigint.js";
 import { CompoundOp, isStdlibMember, sideEffectFreeOptionValue, stdlibGlobalNameOf } from "../surfaces.js";
-import { boundTargetParts, lowerAnyIncDec, droppableStatic, ensureConcatString, undefToObjectGuard, mayHoldSlotUndef, undefPlusGuard, undefinedAsText } from "../lower-exprs.js";
+import { boundTargetParts } from "../exprs/dispatch.js";
+import { lowerAnyIncDec } from "../exprs/unary.js";
+import { droppableStatic } from "../exprs/operands.js";
+import { ensureConcatString } from "../exprs/to-string.js";
+import { undefToObjectGuard } from "../exprs/undef-guards.js";
+import { mayHoldSlotUndef, undefPlusGuard, undefinedAsText } from "../exprs/undef-values.js";
 
 /** Statement-position `delete`: process.env keys → process.envUnset
    * (unsetenv), pure `Record<string, T>` keys → recordKeyDelete (the
@@ -336,7 +341,7 @@ export function bindAssignTargetParts(L: Lowerer, expr: ts.BinaryExpression): { 
     }
     if ((target.type.kind === "dyn" || target.type.kind === "jsval") && !isJsSourceFile(expr.getSourceFile())) {
       // An 'any' variable in a TypeScript source: Node's ToNumeric update
-      // (lower-exprs.ts lowerAnyIncDec), the value discarded.
+      // (exprs/unary.ts lowerAnyIncDec), the value discarded.
       return { kind: "exprStmt", expr: lowerAnyIncDec(L, expr, target, true), loc };
     }
     if (target.type.kind !== "f64" && !dynTarget) {

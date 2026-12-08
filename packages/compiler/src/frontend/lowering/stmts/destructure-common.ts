@@ -5,7 +5,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, IrExpr, IrStmt, IrType, STRING, SrcLoc, typeKey } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { mayHoldSlotUndef } from "../lower-exprs.js";
+import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 
 /** GH #86 review: V8's TypeError text for destructuring a nullish value
  * (Node v24.18.1, measured): `const { a } = o` → "Cannot destructure

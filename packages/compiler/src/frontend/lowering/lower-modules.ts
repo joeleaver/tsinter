@@ -1349,7 +1349,7 @@ export function collectGlobals(L: Lowerer, sf: ts.SourceFile, topStmts: ts.State
       // `declare const __VERSION__: string` — AMBIENT: no storage exists
       // (a bundler define in the real pipeline; nothing defines it here,
       // exactly like running the source under Node). Reads lower to
-      // Node's ReferenceError at the access (lower-exprs), and the
+      // Node's ReferenceError at the access (exprs/expr-inner.ts), and the
       // statement itself lowers to nothing.
       if (ts.getCombinedModifierFlags(stmt.declarationList.declarations[0]!) & ts.ModifierFlags.Ambient) continue;
       const list = stmt.declarationList;
@@ -1415,7 +1415,7 @@ export function collectGlobals(L: Lowerer, sf: ts.SourceFile, topStmts: ts.State
             }
             // A NULLISH generic binding at file scope (`export const Mixin:
             // MixinHelperFunc = null as any`): no storage — reads know the
-            // value (lower-exprs/lower-calls claim them); the statement
+            // value (exprs/expr-inner.ts and lower-calls claim them); the statement
             // lowering emits nothing by the same test.
             if (
               ts.isIdentifier(decl.name) &&

@@ -1,0 +1,220 @@
+/* What a codemod needs to split a file of top-level functions into a
+ * directory of modules and delete it (no facade), beyond what
+ * lib/assembler-parts.mjs already gives every unit (collect, makeRefs,
+ * makeSpan, importLines): the module-evaluation-order checks, repointing
+ * the deleted file's importers, and the SIZE_PENDING entries of the
+ * modules that stay over the ceiling. First used by
+ * tools/split/l1-lower-exprs.mjs.
+ *
+ * The new modules may import each other in cycles (functions calling
+ * functions across modules are hoisted, so a cycle is harmless), but no
+ * code that runs while a module EVALUATES may read a binding a cycle can
+ * leave uninitialized. evalSafetyProblems states that rule over the split
+ * file's own top-level statements; importerEvalProblems over its
+ * importers.
+ *
+ * Every helper throws (with the caller's tag) rather than guess. */
+import ts from "typescript";
+import { readFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { isTopLevelBinding, spec, walk } from "./assembler-parts.mjs";
+
+/* The identifiers under `node` that run when the statement itself runs:
+ * function bodies (and other function-like nodes) and type positions are
+ * skipped, since they run later or never. */
+function evalTimeIdentifiers(node) {
+  const out = [];
+  const visit = (n) => {
+    if (n !== node && ts.isFunctionLike(n)) return;
+    if (ts.isTypeNode(n)) return;
+    if (ts.isIdentifier(n)) out.push(n);
+    ts.forEachChild(n, visit);
+  };
+  visit(node);
+  return out;
+}
+
+/* Problems (strings) with the split file's top-level statements, given
+ * each declaration's module (`moduleOf`, by collect's name):
+ *   - a variable statement's evaluation-time read of another top-level
+ *     declaration must stay in its module (a sibling module in a cycle may
+ *     not have evaluated yet);
+ *   - its evaluation-time read of an import must come from one of
+ *     `safeSources` (import specifiers whose modules never import back
+ *     into the cycle);
+ *   - a `let` (mutable module state) must be used only by its own module,
+ *     so every assignment to it stays where the binding lives. */
+export function evalSafetyProblems({ psf, checker, decls, imports, moduleOf, safeSources }) {
+  const problems = [];
+  const declOfNode = new Map(decls.map((d) => [d.node, d]));
+  const importOfDecl = new Map([...imports].map(([name, i]) => [i.node, { name, ...i }]));
+  const topOf = (node) => {
+    let n = node;
+    while (n && n.parent !== psf) n = n.parent;
+    return n;
+  };
+  const resolve = (id) => {
+    const sym = ts.isShorthandPropertyAssignment(id.parent) && id.parent.name === id
+      ? checker.getShorthandAssignmentValueSymbol(id.parent)
+      : checker.getSymbolAtLocation(id);
+    const found = [];
+    for (const decl of sym?.declarations ?? []) {
+      if (importOfDecl.has(decl)) found.push({ import: importOfDecl.get(decl) });
+      else {
+        const top = topOf(decl);
+        const owner = top && declOfNode.get(top);
+        if (owner && isTopLevelBinding(decl, top)) found.push({ local: owner });
+      }
+    }
+    return found;
+  };
+  for (const d of decls) {
+    if (!ts.isVariableStatement(d.node)) continue;
+    const mod = moduleOf.get(d.name);
+    for (const id of evalTimeIdentifiers(d.node)) {
+      for (const r of resolve(id)) {
+        if (r.local && r.local !== d && moduleOf.get(r.local.name) !== mod) {
+          problems.push(`${d.name} (${mod}) reads ${r.local.name} (${moduleOf.get(r.local.name)}) while its module evaluates`);
+        }
+        if (r.import && !safeSources.includes(r.import.source)) {
+          problems.push(`${d.name} (${mod}) reads ${r.import.name} from ${r.import.source} while its module evaluates; not a safe source`);
+        }
+      }
+    }
+  }
+  const lets = decls.filter((d) => ts.isVariableStatement(d.node) && (d.node.declarationList.flags & ts.NodeFlags.Let));
+  for (const d of lets) {
+    const mod = moduleOf.get(d.name);
+    for (const other of decls) {
+      if (moduleOf.get(other.name) === mod) continue;
+      const visit = (n) => {
+        if (ts.isIdentifier(n) && resolve(n).some((r) => r.local === d)) {
+          problems.push(`${other.name} (${moduleOf.get(other.name)}) uses the module-level let ${d.name} (${mod})`);
+        }
+        ts.forEachChild(n, visit);
+      };
+      visit(other.node);
+    }
+  }
+  return problems;
+}
+
+/* Every .ts file under `roots` (except `src`) that imports `src`, with
+ * its import declarations of it. A dynamic `import()` of it is refused:
+ * none exists, and a destructured name there would not be repointed. */
+function importersOf(src, roots, tag) {
+  const base = src.replace(/\.ts$/, "");
+  const name = `${base.split("/").at(-1)}.js`;
+  const target = `${base}.js`;
+  const resolves = (file, lit) => lit && ts.isStringLiteral(lit) && join(dirname(file), lit.text) === target;
+  const out = [];
+  for (const root of roots) {
+    for (const file of walk(root)) {
+      if (file === src) continue;
+      const text = readFileSync(file, "utf8");
+      if (!text.includes(name)) continue;
+      const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+      ts.forEachChild(sf, function visit(n) {
+        if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword && resolves(file, n.arguments[0])) {
+          throw new Error(`${tag}: ${file} imports ${name} dynamically; not handled`);
+        }
+        ts.forEachChild(n, visit);
+      });
+      const decls = sf.statements.filter((s) =>
+        (ts.isImportDeclaration(s) || ts.isExportDeclaration(s)) && resolves(file, s.moduleSpecifier));
+      if (decls.length > 0) out.push({ file, text, sf, decls });
+    }
+  }
+  return out;
+}
+
+/* Problems (strings) with the importers of `src`: none may read a name
+ * it imports from `src` while its own module evaluates (the name's new
+ * module may sit later in a cycle). */
+export function importerEvalProblems(src, roots, tag) {
+  const problems = [];
+  for (const { file, sf, decls } of importersOf(src, roots, tag)) {
+    const names = new Set();
+    for (const s of decls) {
+      const nb = s.importClause?.namedBindings;
+      if (nb && ts.isNamedImports(nb)) for (const el of nb.elements) names.add(el.name.text);
+    }
+    for (const s of sf.statements) {
+      if (ts.isImportDeclaration(s) || ts.isFunctionDeclaration(s) || ts.isInterfaceDeclaration(s) || ts.isTypeAliasDeclaration(s)) continue;
+      for (const id of evalTimeIdentifiers(s)) {
+        if (names.has(id.text)) problems.push(`${file}: a top-level statement reads ${id.text} while the module evaluates`);
+      }
+    }
+  }
+  return problems;
+}
+
+/* The new text of every importer of `src` (a Map file → text): its
+ * imports of `src` become one import per module (`moduleOfName`: an
+ * exported name → its module, a path under `out` without extension) and
+ * per `import type`-ness, in the order the names first appear, written
+ * where the first of them stood; each element keeps its own text. A
+ * re-export, a default or namespace import, or a name `src` does not
+ * export is refused. */
+export function repointedImporters(src, out, moduleOfName, roots, tag) {
+  const result = new Map();
+  for (const { file, text, sf, decls } of importersOf(src, roots, tag)) {
+    const groups = new Map(); // `${module} ${typeOnly}` → { mod, typeOnly, els }
+    for (const s of decls) {
+      if (ts.isExportDeclaration(s)) throw new Error(`${tag}: ${file} re-exports ${src}; not handled`);
+      const clause = s.importClause;
+      if (!clause || clause.name || !clause.namedBindings || !ts.isNamedImports(clause.namedBindings)) {
+        throw new Error(`${tag}: ${file}: unexpected import shape of ${src}`);
+      }
+      for (const el of clause.namedBindings.elements) {
+        const name = (el.propertyName ?? el.name).text;
+        const mod = moduleOfName.get(name);
+        if (!mod) throw new Error(`${tag}: ${file} imports ${name}, which ${src} does not export`);
+        const key = `${mod} ${clause.isTypeOnly}`;
+        if (!groups.has(key)) groups.set(key, { mod, typeOnly: clause.isTypeOnly, els: [] });
+        groups.get(key).els.push(el.getText(sf));
+      }
+    }
+    const lines = [...groups.values()].map(({ mod, typeOnly, els }) =>
+      `import ${typeOnly ? "type " : ""}{ ${els.join(", ")} } from "${spec(dirname(file), join(out, `${mod}.ts`))}";`);
+    // The first import is replaced; every later one goes with its line.
+    const edits = [[decls[0].getStart(sf), decls[0].end, lines.join("\n")]];
+    for (const s of decls.slice(1)) {
+      const lineStart = text.lastIndexOf("\n", s.getStart(sf) - 1) + 1;
+      if (text.slice(lineStart, s.getStart(sf)).trim() !== "" || text[s.end] !== "\n") {
+        throw new Error(`${tag}: ${file}: an import of ${src} shares its line with other code`);
+      }
+      edits.push([lineStart, s.end + 1, ""]);
+    }
+    let next = text;
+    for (const [a, b, rep] of edits.sort((x, y) => y[0] - x[0])) next = next.slice(0, a) + rep + next.slice(b);
+    result.set(file, next);
+  }
+  return result;
+}
+
+/* eslint.config.mjs's new text: `src`'s SIZE_PENDING entry is replaced by
+ * one entry per new module over the config's SIZE_CEILING (`written`:
+ * [path, lines] pairs), each preceded by its reason from `reasons` (by
+ * module name, relative to `out`, without extension). A module over the
+ * ceiling without a reason, or a reason for one within it, is refused. */
+export function sizePendingText(config, src, out, written, reasons, tag) {
+  const ceiling = Number(/^const SIZE_CEILING = (\d+);$/m.exec(config)?.[1]);
+  if (!ceiling) throw new Error(`${tag}: SIZE_CEILING not found`);
+  const root = /^const SIZE_ROOT = "([^"]+)";$/m.exec(config)?.[1];
+  if (!root) throw new Error(`${tag}: SIZE_ROOT not found`);
+  const entries = [];
+  for (const [path, n] of written) {
+    const mod = relative(out, path).replace(/\.ts$/, "");
+    if (n <= ceiling) {
+      if (reasons[mod]) throw new Error(`${tag}: ${mod} is ${n} lines, within the ceiling; drop its reason`);
+      continue;
+    }
+    if (!reasons[mod]) throw new Error(`${tag}: ${mod} is ${n} lines, over the ${ceiling}-line ceiling, with no reason`);
+    entries.push(`  // ${reasons[mod]}\n  "${relative(root, path)}",\n`);
+  }
+  const from = `  "${relative(root, src)}",\n`;
+  const i = config.indexOf(from);
+  if (i < 0 || config.indexOf(from, i + 1) >= 0) throw new Error(`${tag}: expected exactly one SIZE_PENDING entry for ${src}`);
+  return config.slice(0, i) + entries.join("") + config.slice(i + from.length);
+}

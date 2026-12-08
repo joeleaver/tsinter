@@ -6,7 +6,7 @@ import { noteRecordRest } from "../class-rest.js";
 import { orderNoteCopy } from "../record-order.js";
 import { BOOL, DYN, F64, IrExpr, IrStmt, IrType, UNDEFINED_T, isUnitType, shapeFieldCopy, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { mayHoldSlotUndef, undefinedAsAbsent } from "../lower-exprs.js";
+import { mayHoldSlotUndef, undefinedAsAbsent } from "../exprs/undef-values.js";
 import { patternBindingType } from "./destructure-common.js";
 
 /** `x = dflt` on a pattern position whose source value always EXISTS

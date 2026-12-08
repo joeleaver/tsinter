@@ -197,7 +197,7 @@ export const jsOpValuesPart = {
             // The COMPUTED-key variant (`{[k]: v}` where the checker
             // cannot see the key's runtime value at all, "__proto__"
             // included) already refuses upstream, at the frontend
-            // (SC1090, lower-exprs.ts/lower-island.ts's own "this
+            // (SC1090, lowering/exprs/expr-inner.ts and lower-island.ts's own "this
             // property form" fences on non-identifier/non-string-literal
             // keys) — this is the LITERAL-key sibling of that same
             // boundary, just enforced here because the literal form

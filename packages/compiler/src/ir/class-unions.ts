@@ -18,7 +18,7 @@ export type Narrowing = Extract<IrExpr, { kind: "unionNarrow" | "downcast" }>;
  * replaced the value. No other narrowing is checked: an ordinary union's
  * is the trust-the-checker read main always made. The one answer for both
  * the emitter (which checks) and the lowering (which therefore never folds
- * such a narrowing away, lower-exprs.ts pureReemittable), so the two agree.
+ * such a narrowing away, lowering/exprs/operands.ts pureReemittable), so the two agree.
  * `armsOf` gives a union's arms by id. */
 export function checksNarrowing(e: Narrowing, armsOf: (unionId: string) => readonly IrType[] | undefined): boolean {
   if (e.kind === "downcast") return e.classUnion === true;

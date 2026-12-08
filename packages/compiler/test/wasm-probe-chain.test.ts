@@ -1,4 +1,4 @@
-/* A method chain lowers each link once (lower-exprs.ts heldProbes): a
+/* A method chain lowers each link once (lowering/exprs/probes.ts heldProbes): a
  * dynamic-receiver call's probe of its receiver is the typed path's own
  * lowering of that receiver, so `new Command().a().b()...` (commander's
  * setup chains: shadcn, paperclip, deepseek) compiles in linear time

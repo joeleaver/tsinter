@@ -21,7 +21,9 @@
  * lane). Inside a view's own set accessor an island value entering a
  * nested typed slot must BE a view of that slot's type (jsUnview — it
  * unwraps, no copy) or the write throws a named TypeError. */
-import { isUndefExpr, orderedRecordWrite, plainFieldPresent } from "./lower-exprs.js";
+import { isUndefExpr } from "./exprs/undef-values.js";
+import { orderedRecordWrite } from "./exprs/element-write.js";
+import { plainFieldPresent } from "./exprs/holes.js";
 import { orderedFieldStmts, orderedShape } from "./record-order.js";
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
