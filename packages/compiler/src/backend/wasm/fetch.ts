@@ -66,7 +66,7 @@ export interface FetchDeps {
   errIdh?: boolean;
   vtGlobal: (className: string) => number;
   /** GH #141: push the vt of a plain Error rebuilt from the host's name in
-   * local `nameLocal` (emitter.ts emitPlainErrVtByName, foreign tags). */
+   * local `nameLocal` (assembler/errors/plain-error.ts emitPlainErrVtByName, foreign tags). */
   plainErrVtByName: (c: Code, nameLocal: number) => void;
   /** Push the i32 preorder position of the error the caller pushes. */
   errPre: (c: Code, pushErr: () => void) => void;

@@ -129,8 +129,8 @@ alone (§6).
 - On wasm, `mapType(jsval) === mapType(dyn) === (ref null $dyn)` (dyn.ts header,
   "JSVAL"; the S014 jsMarshal amendment).
 - Checked-dynamic IR nodes (`ir/nodes.ts:4889–5061`): `dynFrom` (typed → dyn,
-  copying walker `dynFromHelper`, emitter.ts:16475), `dynCheck` (dyn → typed,
-  validating copy `dynCheckHelper`, emitter.ts:17795, nodes.ts:5264), `dynKeyGet`,
+  copying walker `dynFromHelper`, packages/compiler/src/backend/wasm/assembler/dyn/walker-kit.ts), `dynCheck` (dyn → typed,
+  validating copy `dynCheckHelper`, assembler/dyn/walker-kit.ts, nodes.ts:5264), `dynKeyGet`,
   `dynHasKey`, `dynInvoke` (only `DYN_DISPATCH_METHODS`, lower-calls.ts:4815),
   `dynCall`, `dynTest`, `dynArrLit/ObjLit`.
 - Island IR nodes (nodes.ts:5265–5418): `jsMarshal` (in), `jsExit` (out), `jsView`,
