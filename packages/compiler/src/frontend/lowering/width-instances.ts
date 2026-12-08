@@ -84,7 +84,7 @@ export function widthSpecializedCall(L: Lowerer, expr: ts.CallExpression, sig: F
     // (paperclip's summarizePlanCounts: an ARRAY of wider records into an
     // array-of-record parameter binds like a record parameter — the body
     // reads the caller's elements; its filter callbacks bind the element
-    // parameter the same way, lower-containers.ts hofCallbackArg. A body
+    // parameter the same way, containers/hof.ts hofCallbackArg. A body
     // the instance cannot lower falls back to the judged copy.)
     const arrayOfRecord = shape.type.kind === "array" && shape.type.elem.kind === "record";
     if (!arg || (shape.type.kind !== "record" && !arrayOfRecord) || shape.mode !== "required") return;

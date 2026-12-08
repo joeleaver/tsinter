@@ -15,7 +15,7 @@ export const walkFunctionPart = {
   /* ── functions ──────────────────────────────────────────────────────── */
 
   /** Board #299: the frontend's lifted `%str.chars` helper (`[...s]` /
-   * `Array.from(s)`, lower-containers.ts buildStrCharsFn — the string
+   * `Array.from(s)`, lowering/containers/array-from.ts buildStrCharsFn — the string
    * iterator's cpAt loop pushing each piece) gets strings.ts's one-pass
    * %w.str.chars as its whole body: the same pieces in the same order,
    * without a call, a growth check and a length read per character

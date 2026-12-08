@@ -9376,7 +9376,7 @@ test("F1 hard constraint: a NON-global value regex (1574's own re() shape) still
  * dependent union result with the wrong shape) had zero pins and were
  * absent from the declaration/findings/predictions, which all carried a
  * bare "count NINE" forward rather than re-deriving it. Both are
- * structurally unreachable through real TS source (lower-containers.ts's
+ * structurally unreachable through real TS source (lowering/containers/string-regex.ts's
  * own TWO construction sites always build the EXACT `string[] | null`
  * union shape — nothing in the frontend can produce e.type outside it) —
  * the SAME "backstop against a defensive check nothing legitimate can

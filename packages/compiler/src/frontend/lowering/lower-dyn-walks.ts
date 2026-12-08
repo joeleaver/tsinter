@@ -1,7 +1,7 @@
 /* The checked-dynamic array WALKS the frontend synthesizes for method
  * calls on a dyn receiver whose callback is typed (`%dyn.flatmap.<n>`,
  * `%dyn.filter.<n>`), and the receiver-mismatch throws they share with the
- * other dyn method receivers in lower-containers.ts. Moved out of
+ * other dyn method receivers in containers/dyn-receivers.ts. Moved out of
  * lower-containers.ts with GH #214 H1's hole rule, so that file shrinks.
  *
  * Holes (docs/design/dynamic-array-holes.md §3.1): `flatMap` and `filter`

@@ -24,7 +24,8 @@ import {
 import { isJsSourceFile, locOf } from "../../program.js";
 import { typeKey } from "../../types.js";
 import { NARROW_FIRST } from "../surfaces.js";
-import { lowerObjectAssignIndexShape, lowerObjectIterOverIndexShape } from "../lower-containers.js";
+import { lowerObjectAssignIndexShape } from "../containers/index-capture.js";
+import { lowerObjectIterOverIndexShape } from "../containers/object-iter.js";
 import { orderedFieldStmts } from "../record-order.js";
 import { evaluateArgsFirst, droppableStatic } from "../exprs/operands.js";
 import { undefToObjectGuard } from "../exprs/undef-guards.js";
@@ -265,7 +266,7 @@ import { v8SpreadSpelling } from "./v8-spelling.js";
       }
       // `Object.assign(target, ...sources)` into an INDEX-SIGNATURE record
       // (the init-config merge pattern): the keyed-write walk over each
-      // source, returning the target — lower-containers owns the matrix.
+      // source, returning the target — containers/index-capture.ts owns the matrix.
       const merged = lowerObjectAssignIndexShape(L, call);
       if (merged) return merged;
       // `Object.assign(target, source)` over signature-free RECORDS whose
@@ -568,7 +569,7 @@ import { v8SpreadSpelling } from "./v8-spelling.js";
     if (shape.indexValue) {
       // Index-signature (overflow-carrying) shapes: the runtime walk —
       // declared fields first, then the overflow in JS own-key order
-      // (lowerObjectIterOverIndexShape in lower-containers).
+      // (lowerObjectIterOverIndexShape in containers/object-iter.ts).
       return lowerObjectIterOverIndexShape(L, call, member, argIr, shape);
     }
     const loc = locOf(call);

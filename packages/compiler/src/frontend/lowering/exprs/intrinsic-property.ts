@@ -293,7 +293,7 @@ import { undefRecvGuardFor } from "./undef-guards.js";
     }
     if (kind === "arraybuffer") {
       // ArrayBuffer members (docs/design/arraybuffer.md): byteLength reads;
-      // slice is a call (lower-containers.ts). resizable/maxByteLength/detached
+      // slice is a call (containers/bytes-methods.ts). resizable/maxByteLength/detached
       // answer the fixed-length buffer's constants; resize/transfer keep
       // the member fence.
       const loc = locOf(expr);
