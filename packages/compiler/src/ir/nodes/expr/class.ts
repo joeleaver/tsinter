@@ -126,8 +126,18 @@ export type IrExprClass =
   /** SEMANTICS.md S156: the integrity level of a typed record, tuple or
    * class instance (`value`, borrowed): 0 extensible, 1 non-extensible, 2
    * sealed, 3 frozen, as an f64 — or with `nonzero`, the bool "level is
-   * not 0". A representation nothing freezes answers 0. */
-  | { kind: "typedLevel"; value: IrExpr; nonzero?: true; type: IrType; loc: SrcLoc }
+   * not 0". A representation nothing freezes answers 0. With `defined`
+   * (a class instance only), the number of its hierarchy's public fields
+   * that are properties so far (frontend/lowering/integrity-presence.ts),
+   * as an f64; 0 where nothing freezes the hierarchy. */
+  | { kind: "typedLevel"; value: IrExpr; nonzero?: true; defined?: true; type: IrType; loc: SrcLoc }
+  /** SEMANTICS.md S156: a constructor's record that the instance `value`
+   * (its `this`, borrowed) now has `count` of its hierarchy's public fields
+   * as properties (void). `afterAdd`: it directly follows a successful
+   * field define, so the level is 0 and the store is unconditional;
+   * otherwise it raises the count only while the level is 0. Nothing where
+   * nothing reads the level. */
+  | { kind: "typedDefined"; value: IrExpr; count: number; afterAdd?: true; type: IrType; loc: SrcLoc }
   /** Field read `obj.f`. Refcounted fields come out retained (+1). */
   | { kind: "fieldGet"; obj: IrExpr; className: string; field: string; type: IrType; loc: SrcLoc }
   /** Record literal `{ a: 1, b: "x" }`. `type` is the record type; `fields`

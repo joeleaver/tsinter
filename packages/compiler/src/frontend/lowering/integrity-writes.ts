@@ -16,7 +16,11 @@
  * order unchanged. A class field initializer's define (`fieldSet.define`)
  * checks extensibility in both modes; an initializer-less field's define
  * (`seedOnly`, nothing to store) becomes that check alone, or nothing when
- * the class is not frozen. A representation nothing freezes is untouched,
+ * the class is not frozen. A frozen class hierarchy first gets its
+ * presence count (integrity-presence.ts): its constructors record how many
+ * public fields are properties so far, and the helper of a write to a
+ * field not yet defined refuses it as an add. A representation nothing
+ * freezes is untouched,
  * so a program without a typed freeze lowers exactly as before.
  *
  * Out of tier, by name at compile time: a frozen representation crossing
@@ -29,11 +33,13 @@ import { isStrictCodeAt } from "./lower-calls.js";
 import { mayHoldSlotUndef, pureReemittable } from "./lower-exprs.js";
 import type { Lowerer } from "./lowerer.js";
 import { classRootOf, isPropField, leveled, writeHelper, type WriteOp } from "./integrity-helpers.js";
+import { presencePass } from "./integrity-presence.js";
 
-/** The frozen representations: record shape ids and class root names. */
+/** The frozen representations: record shape ids, and class root names
+ * with the location of a freeze of each. */
 interface Frozen {
   shapes: Set<string>;
-  roots: Set<string>;
+  roots: Map<string, SrcLoc>;
 }
 
 const not = (e: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "unary", op: "!", operand: e, type: BOOL, loc });
@@ -41,7 +47,7 @@ const or = (left: IrExpr, right: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "logic
 
 /** The representations some typedIntegrity node freezes. */
 function collectFrozen(L: Lowerer, functions: IrFunction[]): Frozen {
-  const frozen: Frozen = { shapes: new Set(), roots: new Set() };
+  const frozen: Frozen = { shapes: new Set(), roots: new Map() };
   const visit = (n: unknown): void => {
     if (n === null || typeof n !== "object") return;
     if (Array.isArray(n)) {
@@ -52,7 +58,10 @@ function collectFrozen(L: Lowerer, functions: IrFunction[]): Frozen {
     if (r["kind"] === "typedIntegrity") {
       const t = (r["value"] as IrExpr).type;
       if (t.kind === "record") frozen.shapes.add(t.shapeId);
-      else if (t.kind === "object") frozen.roots.add(classRootOf(L, t.className)?.def.name ?? t.className);
+      else if (t.kind === "object") {
+        const root = classRootOf(L, t.className)?.def.name ?? t.className;
+        if (!frozen.roots.has(root)) frozen.roots.set(root, r["loc"] as SrcLoc);
+      }
     }
     for (const k of Object.keys(r)) if (k !== "type" && k !== "loc") visit(r[k]);
   };
@@ -118,6 +127,7 @@ function strictAt(L: Lowerer, loc: SrcLoc, cache: Map<string, boolean>): boolean
 export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
   if (!L.undefSlots) return;
   const frozen = collectFrozen(L, functions);
+  const presence = presencePass(L, functions, frozen.roots);
   const strictCache = new Map<string, boolean>();
   const reported = new Set<string>();
   const guarded = new WeakSet<object>();
@@ -140,7 +150,9 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
      * receiver may hold its slot's undefined, which the write itself
      * reports). */
     const cond = (o: IrExpr, maybeUndef: boolean, op: WriteOp, field: string | null, k: IrExpr | null, loc: SrcLoc, overflowOnly?: true): IrExpr => {
-      const callee = writeHelper(L, { type: o.type, field, op, sloppy: sloppyAt(loc), ...(overflowOnly ? { overflowOnly } : {}) }, loc);
+      const ord = o.type.kind === "object" && field !== null ? presence.ordOf(o.type.className, field) : null;
+      const site = { type: o.type, field, op, sloppy: sloppyAt(loc), ...(overflowOnly ? { overflowOnly } : {}), ...(ord !== null ? { ord } : {}) };
+      const callee = writeHelper(L, site, loc);
       const call: IrExpr = { kind: "call", callee, args: k === null ? [o] : [o, k], type: BOOL, loc };
       const base = or(not(leveled(o, loc), loc), call, loc);
       return maybeUndef ? or({ kind: "isUndef", operand: o, type: BOOL, loc }, base, loc) : base;

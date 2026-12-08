@@ -28,9 +28,8 @@
 import * as ts from "../ts7/adapter.js";
 import { isClassUnion } from "../../ir/class-unions.js";
 import { BOOL, F64, isUnitType, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
-import { unsupportedDiag } from "../../diagnostics/diagnostic.js";
 import { locOf } from "../program.js";
-import { classPresence, levelOf, presenceHelper } from "./integrity-helpers.js";
+import { levelOf, presenceHelper } from "./integrity-helpers.js";
 import { mayHoldSlotUndef, pureReemittable } from "./lower-exprs.js";
 import type { ClassInfo } from "./classes/class-info.js";
 import type { Lowerer } from "./lowerer.js";
@@ -125,12 +124,10 @@ function compositeQuery(L: Lowerer, member: string, r: IrExpr, loc: SrcLoc, stmt
   const t = r.type;
   let p: IrExpr;
   if (t.kind === "object") {
-    const known = classPresence(L, t.className);
-    if (known === null) {
-      L.pushDiag(unsupportedDiag("SC1090", loc, `Object.${member} of an instance of '${t.className}' (only some subclass declares a field, so the answer depends on the run-time class)`));
-      return bool(false, loc);
-    }
-    p = num(known, loc);
+    // A class instance's own properties are the public fields defined so
+    // far (integrity-presence.ts counts them): 2 once there is one.
+    const defined: IrExpr = { kind: "typedLevel", value: r, defined: true, type: F64, loc };
+    p = ternary({ kind: "bin", op: ">", left: defined, right: num(0, loc), type: BOOL, loc }, num(2, loc), num(0, loc), F64, loc);
   } else if (t.kind === "record") {
     p = { kind: "call", callee: presenceHelper(L, t.shapeId, loc), args: [r], type: F64, loc };
   } else {

@@ -40,7 +40,9 @@ const REFUSALS: { id: string; src: string; message: RegExp }[] = [
   // The checker types `Object.freeze(new V())` as Readonly<V>, a record:
   // binding the result takes S125's named copy refusal, never a copy.
   { id: "r13-class-result-bound", src: "export {};\nclass V { a = 1; }\nconst v = Object.freeze(new V());\nconsole.log(v.a);", message: /^SC1090 a 'V' value where '.*' is expected: the slot would hold a COPY/ },
-  { id: "r11-subclass-only-fields", src: "export {};\nclass A { m(): number { return 1; } }\nclass B extends A { y = 2; }\nconst a: A = new B();\nconsole.log(Object.isFrozen(a));", message: /^SC1090 Object\.isFrozen of an instance of 'A' \(only some subclass declares a field/ },
+  // A first assignment the presence count cannot place (integrity-presence.ts).
+  { id: "r11-declare-assigned-later", src: "export {};\nclass D { declare q: string; set(): void { this.q = \"x\"; } }\nconst d = new D();\nd.set();\nObject.freeze(d);\nconsole.log(d.q);", message: /^SC1090 Object\.freeze\/seal\/preventExtensions of an instance of 'D', whose field 'q' becomes a property at its first assignment, outside the constructor's top level/ },
+  { id: "r14-return-before-assignment", src: "export {};\nclass D {\n  declare q: string;\n  constructor(skip: boolean) {\n    if (skip) return;\n    this.q = \"x\";\n  }\n}\nconst d = new D(false);\nObject.freeze(d);\nconsole.log(d.q);", message: /^SC1090 Object\.freeze\/seal\/preventExtensions of an instance of 'D', whose constructor can return before its first assignment of 'q' makes it a property/ },
 ];
 
 describe("S156 stops by name", () => {
@@ -111,6 +113,55 @@ b.n = 6;
 console.log(b.n, Object.isFrozen(b));
 try { new Sub(true); } catch (e) { console.log((e as Error).message); }
 console.log(new Sub(false).extra);`,
+  },
+  {
+    // Whether an instance of a field-less base has properties depends on
+    // its run-time class: the presence count answers it.
+    id: "subclass-only-fields",
+    src: `export {};
+class A { m(): number { return 1; } }
+class B extends A { y = 2; }
+const a: A = new B();
+const plain: A = new A();
+console.log(Object.isFrozen(a), Object.isFrozen(plain));
+Object.seal(a);
+Object.seal(plain);
+console.log(Object.isFrozen(a), Object.isSealed(a), Object.isFrozen(plain), Object.isSealed(plain));`,
+  },
+  {
+    // The construction window in a sloppy script: the write to a field not
+    // yet defined is skipped silently; the define still throws.
+    id: "sloppy-construction-window",
+    src: `let leak: Base | null = null;
+class Base {
+  constructor() { Object.preventExtensions(this); leak = this; this.early(); }
+  early(): void {}
+}
+class Sub extends Base {
+  late = "l";
+  early(): void { this.late = "e"; console.log("window", this.late); }
+}
+try { new Sub(); } catch (e) { console.log((e as Error).message); }
+const l = leak!;
+if (l instanceof Sub) { l.late = "x"; console.log("leak", l.late, Object.isFrozen(l)); }`,
+  },
+  {
+    // A parameter property is a field defined before the declared ones
+    // (Node's transform-types emit; the corpus oracle only strips types).
+    id: "parameter-property-define",
+    src: `export {};
+class Base { constructor() { Object.preventExtensions(this); } }
+class Sub extends Base {
+  tail = "t";
+  constructor(public p: string) { super(); }
+}
+try { new Sub("p"); } catch (e) { console.log((e as Error).message); }
+class Own {
+  constructor(public q: string) { Object.freeze(this); }
+}
+const o = new Own("q");
+try { o.q = "r"; } catch (e) { console.log((e as Error).message); }
+console.log(o.q, Object.isFrozen(o));`,
   },
   {
     // An initializer-less field is defined too.
@@ -206,6 +257,45 @@ describe("S156 where the level lives", () => {
       return types.filter((t) => t === "i32-mut").length;
     };
     expect(structFields(live.bytes) - structFields(none.bytes)).toBe(3);
+  }, 600_000);
+});
+
+describe("S156 what the presence count costs", () => {
+  // A constructor of a frozen hierarchy stores the count once after its
+  // defines, once more before an initializer that runs code (when defines
+  // precede it), and once after each first assignment; a class without a
+  // public field, and a hierarchy nothing freezes, store nothing.
+  test("the count stores per constructor", async () => {
+    const src = `export {};
+const make = (): number => 7;
+class A { a = 1; b = "x"; constructor() { Object.freeze(this); } }
+class B extends A { c = 2; }
+class C extends B { #hidden = 1; peek(): number { return this.#hidden; } }
+class D extends C { d = 1; e = make(); f = 3; }
+class E { declare q: string; constructor() { this.q = "q"; this.q = "r"; } }
+class Plain { p = 1; }
+Object.freeze(new E());
+console.log(new D().peek(), new Plain().p, Object.isFrozen(new A()));`;
+    const dir = join(scratch, "presence-stores");
+    mkdirSync(dir, { recursive: true });
+    const entry = join(dir, "main.ts");
+    writeFileSync(entry, src + "\n");
+    const res = await compile(entry, { outPath: join(dir, "p.wasm"), outDir: dir, backend: "wasm", emitIr: true });
+    expect(res.ok, res.ok ? "" : res.diagnostics.map((d) => d.message).join("\n")).toBe(true);
+    const ir = JSON.parse(readFileSync(join(dir, "main.ir.json"), "utf8")) as { functions: { name: string; body: unknown }[] };
+    const stores = (n: unknown): { count: number; afterAdd: boolean }[] => {
+      if (n === null || typeof n !== "object") return [];
+      const r = n as Record<string, unknown>;
+      const here = r["kind"] === "typedDefined" ? [{ count: r["count"] as number, afterAdd: r["afterAdd"] === true }] : [];
+      return [...here, ...Object.values(r).flatMap(stores)];
+    };
+    const of = (cls: string): { count: number; afterAdd: boolean }[] => stores(ir.functions.find((f) => f.name === `%${cls}.constructor`)?.body);
+    expect(of("A")).toEqual([{ count: 2, afterAdd: true }]);
+    expect(of("B")).toEqual([{ count: 3, afterAdd: true }]);
+    expect(of("C")).toEqual([]);
+    expect(of("D")).toEqual([{ count: 4, afterAdd: true }, { count: 6, afterAdd: true }]);
+    expect(of("E")).toEqual([{ count: 1, afterAdd: false }]);
+    expect(of("Plain")).toEqual([]);
   }, 600_000);
 });
 
