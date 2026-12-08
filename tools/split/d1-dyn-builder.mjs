@@ -531,6 +531,16 @@ const REPOINTS = [
   [`${W}/dyn-typed.ts`, "/** The `$dynTyped` elem code of a non-u8 kind (dyn.ts TYPED_ELEMS). */", "/** The `$dynTyped` elem code of a non-u8 kind (dynb/names.ts TYPED_ELEMS). */"],
   [`${W}/assembler/expr/jsop/call-method.ts`, "// toFixed/toString — see dyn.ts's NUM_METHODS/STR_METHODS).", "// toFixed/toString — see dynb/names.ts's NUM_METHODS/STR_METHODS)."],
   [
+    "packages/compiler/src/frontend/lowering/calls/dyn-receiver.ts",
+    " * STR_UNSUPPORTED set (backend/wasm/dyn.ts). */",
+    " * STR_UNSUPPORTED set (backend/wasm/dynb/names.ts). */",
+  ],
+  [
+    "packages/compiler/src/frontend/lowering/calls/dyn-receiver.ts",
+    " * from its table (dyn.ts's BUILTIN_METHODS). */",
+    " * from its table (dynb/names.ts's BUILTIN_METHODS). */",
+  ],
+  [
     "packages/compiler/test/wasm-install-part.test.ts",
     " * and the same for BytesBuilder (typedarrays.ts, parts under typed/). */",
     " * and the same for BytesBuilder (typedarrays.ts, parts under typed/) and\n * DynBuilder (dyn.ts, parts under dynb/). */",
