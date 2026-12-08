@@ -2,8 +2,8 @@
  *
  * In Node `console` is a writable, configurable data property of the
  * global object, and `console.log(...)` reads it at every call. Here the
- * global object exists only as the globalThis box (emitter.ts
- * builtinValueHelper), built when a program takes `globalThis` as a value.
+ * global object exists only as the globalThis box
+ * (assembler/objmodel/builtin-values.ts builtinValueHelper), built when a program takes `globalThis` as a value.
  * Its `console` starts as a hidden accessor whose getter stops by name (the
  * builtin console is not a value here). While it is that accessor it
  * stands for Node's data property {value: console, writable: true,
@@ -61,7 +61,7 @@ export interface ConsoleSwapDeps {
   emitFenceFatalLit(message: string): void;
   emitSetCellErrorLit(className: string, name: string, message: string): void;
   pushStrLitInto(c: Code, value: string): void;
-  /** A boxed-closure thunk built from `body` (emitter.ts omThunk). */
+  /** A boxed-closure thunk built from `body` (assembler/objmodel/lib-call.ts omThunk). */
   thunk(name: string, locals: ValType[], body: (c: Code) => void): number;
   /** A FUNC box over a thunk (the getter and setter of an accessor). */
   boxThunk(c: Code, thunk: number): void;

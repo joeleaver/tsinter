@@ -1175,7 +1175,7 @@ export class PromiseBuilder {
    * move the type index for every hasProms module, listener-free or not,
    * §C) — built and called ONLY when emitCheckpointCore's
    * needsListenerLoopTerm is true (unhandledRejectionReachable(mod) ||
-   * rejectionHandledReachable(mod), emitter.ts). Returns i32: TRUE when
+   * rejectionHandledReachable(mod), assembler/loop/checkpoint.ts). Returns i32: TRUE when
    * this pass (i) dispatched to a listener (found a qualifying promise —
    * the ONLY other arm is emitReport's S010 trap, which never returns, so
    * finding one implies a real dispatch) OR (ii) the ledger's generation

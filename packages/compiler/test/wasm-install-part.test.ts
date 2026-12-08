@@ -134,6 +134,29 @@ import { opsDynOperatorsPart } from "../src/backend/wasm/assembler/ops/dyn-opera
 import { recordLayoutPart } from "../src/backend/wasm/assembler/record/layout.js";
 import { recordKeyWalkPart } from "../src/backend/wasm/assembler/record/key-walk.js";
 import { recordKeyedAccessPart } from "../src/backend/wasm/assembler/record/keyed-access.js";
+import { streamSimplexCtorPart } from "../src/backend/wasm/assembler/stream/simplex-ctor.js";
+import { streamDuplexCtorPart } from "../src/backend/wasm/assembler/stream/duplex-ctor.js";
+import { promiseMicrotaskPart } from "../src/backend/wasm/assembler/promise/microtask.js";
+import { promisePayloadPart } from "../src/backend/wasm/assembler/promise/payload.js";
+import { processChdirErrorPart } from "../src/backend/wasm/assembler/process/chdir-error.js";
+import { processChildAdaptersPart } from "../src/backend/wasm/assembler/process/child-adapters.js";
+import { processHostFuncsPart } from "../src/backend/wasm/assembler/process/host-funcs.js";
+import { stringsSubstitutionPart } from "../src/backend/wasm/assembler/strings/substitution.js";
+import { stringsRegexPart } from "../src/backend/wasm/assembler/strings/regex.js";
+import { stringsWindowShadowsPart } from "../src/backend/wasm/assembler/strings/window-shadows.js";
+import { objmodelLibCallPart } from "../src/backend/wasm/assembler/objmodel/lib-call.js";
+import { objmodelBuiltinValuesPart } from "../src/backend/wasm/assembler/objmodel/builtin-values.js";
+import { objmodelConstructorReadPart } from "../src/backend/wasm/assembler/objmodel/constructor-read.js";
+import { loopCheckpointPart } from "../src/backend/wasm/assembler/loop/checkpoint.js";
+import { loopExitStatusPart } from "../src/backend/wasm/assembler/loop/exit-status.js";
+import { libcallNodePathArgsPart } from "../src/backend/wasm/assembler/libcall-node/path-args.js";
+import { libcallNodeCryptoZlibPart } from "../src/backend/wasm/assembler/libcall-node/crypto-zlib.js";
+import { outputConsolePart } from "../src/backend/wasm/assembler/output/console.js";
+import { fnEvalPatternsPart } from "../src/backend/wasm/assembler/fn-eval/patterns.js";
+import { fnEvalValuesPart } from "../src/backend/wasm/assembler/fn-eval/values.js";
+import { dynViewClassPart } from "../src/backend/wasm/assembler/dyn/view-class.js";
+import { genValuesPart } from "../src/backend/wasm/assembler/gen/values.js";
+import { closuresListenerIdentityPart } from "../src/backend/wasm/assembler/closures/listener-identity.js";
 
 class Probe {
   base(): number {
@@ -323,6 +346,29 @@ describe("the Assembler's parts", () => {
     ["recordLayoutPart", recordLayoutPart],
     ["recordKeyWalkPart", recordKeyWalkPart],
     ["recordKeyedAccessPart", recordKeyedAccessPart],
+    ["streamSimplexCtorPart", streamSimplexCtorPart],
+    ["streamDuplexCtorPart", streamDuplexCtorPart],
+    ["promiseMicrotaskPart", promiseMicrotaskPart],
+    ["promisePayloadPart", promisePayloadPart],
+    ["processChdirErrorPart", processChdirErrorPart],
+    ["processChildAdaptersPart", processChildAdaptersPart],
+    ["processHostFuncsPart", processHostFuncsPart],
+    ["stringsSubstitutionPart", stringsSubstitutionPart],
+    ["stringsRegexPart", stringsRegexPart],
+    ["stringsWindowShadowsPart", stringsWindowShadowsPart],
+    ["objmodelLibCallPart", objmodelLibCallPart],
+    ["objmodelBuiltinValuesPart", objmodelBuiltinValuesPart],
+    ["objmodelConstructorReadPart", objmodelConstructorReadPart],
+    ["loopCheckpointPart", loopCheckpointPart],
+    ["loopExitStatusPart", loopExitStatusPart],
+    ["libcallNodePathArgsPart", libcallNodePathArgsPart],
+    ["libcallNodeCryptoZlibPart", libcallNodeCryptoZlibPart],
+    ["outputConsolePart", outputConsolePart],
+    ["fnEvalPatternsPart", fnEvalPatternsPart],
+    ["fnEvalValuesPart", fnEvalValuesPart],
+    ["dynViewClassPart", dynViewClassPart],
+    ["genValuesPart", genValuesPart],
+    ["closuresListenerIdentityPart", closuresListenerIdentityPart],
   ];
 
   test("the parts listed here are exactly the parts emitter.ts installs", () => {

@@ -128,7 +128,7 @@ export function reachableFunctionNames(mod: WModule): Set<string> {
  * reaches `process.activeResources` and NOTHING else "timers."-prefixed
  * would otherwise sail through this scan finding nothing, mint no `now`
  * import, then crash at emit time when `tick()` is built anyway
- * (`nowFuncOrThrow`'s own named throw, emitter.ts) — caught by this
+ * (`nowFuncOrThrow`'s own named throw, assembler/process/host-funcs.ts) — caught by this
  * pass's own forced-host file (wasm-host-process-p3.test.ts), not by any
  * corpus program, since `process.getActiveResourcesInfo()` reaches no
  * differential corpus lane. Exact-matched (not prefixed) since it is the

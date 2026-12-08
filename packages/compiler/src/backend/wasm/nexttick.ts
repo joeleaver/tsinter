@@ -6,7 +6,7 @@
  * gets none of this.
  *
  * THE CHECKPOINT ORDER (measured against Node — SEMANTICS.md territory;
- * this file only supplies the queue, emitter.ts's emitCheckpointCore owns
+ * this file only supplies the queue, assembler/loop/checkpoint.ts's emitCheckpointCore owns
  * the interleave). Node's lib/internal/process/task_queues.js
  * `processTicksAndRejections` is, at the C++ boundary, exactly:
  *

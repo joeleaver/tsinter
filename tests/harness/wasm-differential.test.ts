@@ -2774,7 +2774,7 @@ const TIER_FLOOR: string[] = [
   // against the Node oracle including every generated-header branch and
   // the custom-message override. 1677's own remaining blocker (the
   // narrower-arity listener snapshot trap) is resolved by board #75's
-  // adapter cascade (events.ts's listenersOf, emitter.ts's
+  // adapter cascade (events.ts's listenersOf, assembler/closures/listener-identity.ts's
   // listenerAdapterBase/listenerAdapterFn/universalUnwrapFn) with
   // identity transparency: EVERY func-typed reference-identity site in
   // this backend (bin "===", removeLast/countFnOf's both sides) unwraps
