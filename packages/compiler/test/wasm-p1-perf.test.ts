@@ -1,6 +1,6 @@
 /* Perf unit P1 (docs/design/perf-coin-rush.md): four optimizations that
  * must change nothing observable —
- *   1. pooled string literals (emitter.ts pushStrLitInto),
+ *   1. pooled string literals (assembler/strings/pooled-literals.ts pushStrLitInto),
  *   2. integer lowering + an inline ToInt32 (i32.ts, assembler/ops/integer.ts walkI32),
  *   3. the string-key lookup memo (maps.ts find),
  *   4. array-callback inlining (inline-hof.ts).

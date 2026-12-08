@@ -151,7 +151,7 @@ export interface ProcessDeps {
    * reason" was loose shorthand — this file follows Node, not the
    * paraphrase, per CLAUDE.md's own "Node is the oracle"). */
   rejHandledCheckHelper: () => number;
-  /** Push a UTF-16 string LITERAL onto `c`'s stack (emitter.ts's own
+  /** Push a UTF-16 string LITERAL onto `c`'s stack (assembler/strings/pooled-literals.ts's
    * `pushStrLitInto`, threaded through — INC-26 P3, `killSignalByNameHelper`'s
    * ONLY use so far). */
   pushStrLit: (c: Code, value: string) => void;

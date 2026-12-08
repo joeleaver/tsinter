@@ -18,7 +18,7 @@
  * EMBEDDING MECHANISM (§3.3): the repo's one supported mechanism,
  * unchanged — internData(bytes) -> a passive-segment byte offset (exact-
  * match dedup, so identical bytecode/text across call sites costs once)
- * plus array.new_data. Unlike emitter.ts's own pushStrLitInto (which
+ * plus array.new_data. Unlike assembler/strings/pooled-literals.ts's pushStrLitInto (which
  * re-materializes an ordinary string literal INLINE at every use site,
  * cheap and uncached, since array.new_data itself is a normal
  * instruction), THIS builder needs literal INTERNING: §3.2's own words,
@@ -139,7 +139,7 @@ export class RegexBuilder {
     return { kind: "ref", nullable: true, typeIndex: this.regexType };
   }
 
-  /** pushStrLitInto's own array.new_data shape (emitter.ts:14846-14860),
+  /** pushStrLitInto's own array.new_data shape (assembler/strings/pooled-literals.ts),
    * duplicated rather than imported: emitter.ts imports FROM this file
    * (once a `get regex()` accessor exists there), and the reverse would
    * be circular. UTF-16LE code units, raw (charCodeAt, not TextEncoder
