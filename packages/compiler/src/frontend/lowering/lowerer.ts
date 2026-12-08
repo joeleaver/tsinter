@@ -3335,7 +3335,7 @@ export class Lowerer {
   private stampCloneFunctionSources(functions: IrFunction[]): void {
     // (and a module building a class over a dynamic base: V8's "Class
     // extends value <source> is not a constructor" renders the function's
-    // source text — objmodel.ts dynClass)
+    // source text — om/dyn-class.ts dynClass)
     const irText = JSON.stringify(functions, (k, v) => (k === "loc" ? undefined : v));
     const clones = irText.includes('"dyn.structuredClone"') || irText.includes('"om.dynClass"');
     const byName = new Map(functions.map((f) => [f.name, f]));

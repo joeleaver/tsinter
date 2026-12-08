@@ -29,7 +29,7 @@
  *     accessor-cell value;
  *   - an in-place value replacement (objPut) drops it when the new value
  *     is an accessor cell;
- *   - the object model's writers (objmodel.ts): defineProperty, an entry
+ *   - the object model's writers (objmodel.ts's parts, om/): defineProperty, an entry
  *     replaced by an attributed one (freeze/seal), a hidden-table push, a
  *     positional insert, preventExtensions and a prototype write drop it;
  *     deleting the LAST-added key rolls back to the parent shape, any other
@@ -255,7 +255,7 @@ export class Shapes {
     });
   }
 
-  /** objmodel.ts setProto, after the link of the linked payload `pushObj`
+  /** om/proto.ts setProto, after the link of the linked payload `pushObj`
    * pushes was written with the box in local `link` (null for the link
    * that means Object.prototype): an empty plain object keeps a shape,
    * its new prototype's root (the root for the Object.prototype link,
@@ -474,7 +474,7 @@ export class Shapes {
     c.end();
   }
 
-  /** objmodel.ts removeAt, before the main-table entry at index `idx`
+  /** om/entries.ts removeAt, before the main-table entry at index `idx`
    * (always >= 0 here) leaves the payload in local `obj`: removing the
    * last-added key rolls the shape back to its parent; any other removal
    * drops it. A hidden entry's removal does not come here: its object is

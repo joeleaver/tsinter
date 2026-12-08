@@ -1,4 +1,4 @@
-/* DynBuilder part: the builder kits objmodel.ts and the dyn-arr-*.ts
+/* DynBuilder part: the builder kits objmodel.ts (with om/) and the dyn-arr-*.ts
  * modules emit with, ToPropertyKey, the $dyn and $dynPath types, and the
  * ARR payload.
  *
@@ -13,7 +13,7 @@ import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../assembler/install-part.js";
 
 export const dynBasePart = {
-  /** The builder internals objmodel.ts emits with. */
+  /** The builder internals objmodel.ts and its parts (om/) emit with. */
   omKit() {
     return {
       mb: this.mb,

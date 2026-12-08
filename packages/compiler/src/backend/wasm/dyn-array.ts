@@ -575,7 +575,7 @@ export function dynArrX(b: DynBuilder): DynArrX {
 }
 
 /** `delete a[i]` of an in-range element of the ARR value `pushDyn` pushes
- * (objmodel.ts's delete, its ARR arm; `pushIndex` the canonical index):
+ * (om/delete.ts's delete, its ARR arm; `pushIndex` the canonical index):
  * the slot becomes a hole, as in Node, and the caller answers `true`. A
  * view (a typed array shared as a dynamic value, S115) refuses by name
  * through `fence`: its typed storage has no hole to write, and the

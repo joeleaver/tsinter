@@ -31,7 +31,7 @@ Diagnostics this removes, from the 340 in the last vue build:
 
 ## What already exists (U3+U4, main) — reused, not duplicated
 
-`docs/design/dynamic-values.md` §4.6, "U3 + U4 as built" (`backend/wasm/objmodel.ts`,
+`docs/design/dynamic-values.md` §4.6, "U3 + U4 as built" (`backend/wasm/objmodel.ts` and `om/`,
 `frontend/lowering/lower-objmodel.ts`), gives JavaScript sources all of the runtime this needs:
 - a function's own property table (`$fnProps` enumT/hidT, S062);
 - a lazy `prototype` with a non-enumerable `constructor`;

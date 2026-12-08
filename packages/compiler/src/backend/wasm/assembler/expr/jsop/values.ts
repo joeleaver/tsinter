@@ -413,7 +413,7 @@ export const jsOpValuesPart = {
           // bucket as every other still-unimplemented op below (bucket
           // names are census currency — see the header this replaces).
           case "instanceOf": {
-            // Unit U4: the prototype-chain walk (objmodel.ts instanceOf).
+            // Unit U4: the prototype-chain walk (om/construct.ts instanceOf).
             this.walkExpr(e.args[0]!);
             this.walkExpr(e.args[1]!);
             code.call(this.dyn.om.instanceOf());
