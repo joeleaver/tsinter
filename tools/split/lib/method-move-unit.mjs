@@ -104,15 +104,18 @@ import {
 import { segmentSwitchMethod } from "./segment-switch.mjs";
 
 /* Cuts each of `switches` ({ method, segments, keep? }, in order) with
- * segmentSwitchMethod, then runs runMethodMoveUnit with the rest of the
- * arguments. If any step throws, emitter.ts gets back the text it had
- * before the first step (the move writes nothing until all its checks
- * pass, and the segment steps write only emitter.ts), and the error is
- * rethrown. */
-export function runSegmentedMoveUnit({ tag, switches, ...move }) {
+ * segmentSwitchMethod, then runs each of `cuts` (functions taking no
+ * argument that, like it, write only emitter.ts: lib/segment-if-chain.mjs
+ * and lib/segment-inner-switch.mjs bound to their arguments), then runs
+ * runMethodMoveUnit with the rest of the arguments. If any step throws,
+ * emitter.ts gets back the text it had before the first step (the move
+ * writes nothing until all its checks pass, and the segment steps write
+ * only emitter.ts), and the error is rethrown. */
+export function runSegmentedMoveUnit({ tag, switches = [], cuts = [], ...move }) {
   const before = readFileSync(SRC, "utf8");
   try {
     for (const { method, segments, keep } of switches) segmentSwitchMethod({ tag, method, segments, keep });
+    for (const cut of cuts) cut();
     runMethodMoveUnit({ tag, ...move });
   } catch (err) {
     if (readFileSync(SRC, "utf8") !== before) {
