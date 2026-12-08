@@ -8273,7 +8273,7 @@ test("insp.buffer: the STATIC-typed-Buffer path (console.log of a real, non-dyn 
   // site's output for [1,2,3] must be byte-identical to the dyn walker's
   // EXISTING isBuffer=true consumer's own assertion for the same content
   // (wasm-bytes-flag.test.ts, "inspect.ts's dyn walker" test) — both call
-  // the SAME `bufferForm()` (inspect.ts), so a divergence here would mean
+  // the SAME `bufferForm()` (inspb/frames.ts), so a divergence here would mean
   // a second, subtly different renderer crept in despite the reuse claim.
   expect(lines[4]).toBe("<Buffer 01 02 03>");
 });

@@ -3176,7 +3176,7 @@ against Node 24.18. This tier's dyn tree models the distinction as a
 single flag bit on the BYTES payload (`$dynBytes.isBuffer`, increment 18
 stage C) and all FOUR consumer arms that need it — `kindName` (the
 "Received an instance of X" error text), `toStr` (`String()`),
-`jsonb/put-dyn.ts`'s `putDyn` (`JSON.stringify`), and `inspect.ts`'s `dyn` walker
+`jsonb/put-dyn.ts`'s `putDyn` (`JSON.stringify`), and `inspb/dyn-walk.ts`'s `dyn` walker
 (`util.inspect`/`console.log`, via the dedicated `bufferForm` hex
 renderer) — branch on it correctly. The flag itself, however, cannot be
 RECOVERED at the one generic construction site.
@@ -3303,7 +3303,7 @@ against Node's measured Buffer-flavored forms, so the day board #25 wires
 a real provenance flag through, these arms are proven correct in advance
 rather than merely "written and hoped." `wasm-bytes-flag.test.ts` has the
 builder-level flag-true assertions (kindName, toStr, jsonb/dyn-entry.ts's
-stringifyDyn, and inspect.ts's dyn walker, each checked both ways);
+stringifyDyn, and inspb/dyn-walk.ts's dyn walker, each checked both ways);
 `wasm-emitter.test.ts` has the flag-false-but-divergent assertion (for a
 real Buffer that DID cross generically) that pins THIS tier's answer with
 an explicit citation to this entry, never Node's.
@@ -5895,7 +5895,7 @@ table.mjs` and `rev/probe/witness.mjs` are the record.
 ## S057 — `assert.eqDyn`'s renderer implements a real `depth: 1000` elision option whose boundary real Node cannot reach via ordinary nesting AT THE DEFAULT STACK SIZE *(wasm tier)*
 
 `assert.eqDyn`'s failure-message renderer (`%w.insp.cfValue`,
-`inspect.ts`, increment 23 P2a) elides a composite past 1000 levels of
+`inspb/cf-value.ts`, increment 23 P2a) elides a composite past 1000 levels of
 `recurseTimes` (`rt`), rendering `[Object]` / `[Array]` / `[Uint8Array]`
 / `[Object: null prototype]` in place of its content instead of
 recursing further. This is a literal, faithful port of a REAL Node
@@ -5911,7 +5911,7 @@ that source's line 78:
 
 `depth: 1000` is `inspectValue`'s own `recurseTimes > ctx.depth` gate.
 The wasm arm implements this gate exactly as `rt > 1000`
-(`ASSERT_RENDER_DEPTH_OPTION`, `inspect.ts` — see below for why this is
+(`ASSERT_RENDER_DEPTH_OPTION`, `inspb/consts.ts` — see below for why this is
 a SEPARATE constant from S029's `MAX_DYN_DEPTH`).
 
 **CHAIN CONVENTION** (stated explicitly, per fix round F2-p2a, so this
@@ -6103,7 +6103,7 @@ renderer, which calls the same machinery) detects a value that
 references itself — directly or through intermediate objects/arrays —
 and renders it with a `<ref *N>` marker at the first occurrence and
 `[Circular *N]` at each re-entry, both at top level and inside an
-assert failure diff. This tier's renderer (`cfValue`, `inspect.ts`)
+assert failure diff. This tier's renderer (`cfValue`, `inspb/cf-value.ts`)
 does NOT implement that protocol. Instead, re-entering a value already
 on the CURRENT render path traps — a bare `unreachable` at a
 documented call site (`cfSeenCheck`'s own arm in the ARR and OBJ kind

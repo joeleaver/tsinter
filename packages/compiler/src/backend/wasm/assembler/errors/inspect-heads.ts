@@ -235,7 +235,7 @@ export const errorsInspectHeadsPart = {
   },
 
   /** GH #147: `(err) -> str` — the header util.inspect prints for an error
-   * before `: message` (inspect.ts error()): its `name` slot, which is
+   * before `: message` (inspb/errors.ts error()): its `name` slot, which is
    * Error.prototype.toString's name side for a string name ("" prints
    * `[message]`), under Node's improveStack rule (errImproveHeadHelper). */
   errTypedHeadHelper(): number {

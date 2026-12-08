@@ -1313,7 +1313,7 @@ const TIER_FLOOR: string[] = [
   // checker-type isBuffer gate — a real, non-dyn Buffer variable, not the
   // dyn walker's flag-aware BYTES arm R2 built). The wasm backend had no
   // dispatch for the "insp.buffer" libCall at all; it now calls the SAME
-  // `bufferForm` helper (inspect.ts) the dyn walker's Buffer arm already
+  // `bufferForm` helper (inspb/frames.ts) the dyn walker's Buffer arm already
   // used, unmodified — no new runtime code, just the missing wire-up.
   "1635-inspect-buffer.ts",
   // Increment 19 stage A3: genResume's "next" and "return" modes (the

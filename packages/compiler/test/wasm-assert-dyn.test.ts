@@ -33,7 +33,8 @@ import { Code } from "../src/backend/wasm/code.js";
 import { DynBuilder } from "../src/backend/wasm/dyn.js";
 import { DK } from "../src/backend/wasm/dynb/layout.js";
 import type { DynDeps } from "../src/backend/wasm/dynb/deps.js";
-import { InspectBuilder, type InspectDeps } from "../src/backend/wasm/inspect.js";
+import { InspectBuilder } from "../src/backend/wasm/inspect.js";
+import type { InspectDeps } from "../src/backend/wasm/inspb/deps.js";
 import { F64, I32, ModuleBuilder, type ValType } from "../src/backend/wasm/module.js";
 import { buildF64ToStr } from "../src/backend/wasm/numfmt.js";
 import { BytesBuilder } from "../src/backend/wasm/typedarrays.js";
@@ -2068,7 +2069,7 @@ test("cfInspect: OBJ — empty, null-proto, key sort (full-entry-text, not key-o
  * Node comparison — built via a WASM-SIDE LOOP (not JS recursion), so
  * only the WASM CALL STACK is exercised, never Node's. This is exactly
  * why ASSERT_RENDER_DEPTH_OPTION is its own constant, independent of
- * MAX_DYN_DEPTH (inspect.ts's own comment on it has the full account,
+ * MAX_DYN_DEPTH (inspb/consts.ts's own comment on it has the full account,
  * cross-referenced by the pending P2a S-entry, drafted in plan.txt). */
 test("cfInspect: depth elision fires past rt=1000 for a genuinely 1002-level chain (own spec-derived oracle, not Node)", async () => {
   const out = await buildAndRunStr([

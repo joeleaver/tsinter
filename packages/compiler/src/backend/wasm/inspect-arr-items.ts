@@ -1,6 +1,6 @@
 /* util.inspect's ARRAY ITEMS over a dynamic array, holes included (GH #214
  * H1; Node v24's formatArray and formatSpecialArray, lib/internal/util/
- * inspect.js). Moved out of inspect.ts's `%w.insp.dyn` ARR arm with the
+ * inspect.js). Moved out of inspb/dyn-walk.ts's `%w.insp.dyn` ARR arm with the
  * hole handling, so that file does not grow.
  *
  * Node's rule: at most maxArrayLength (100) OUTPUT entries. A present
