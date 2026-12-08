@@ -3782,6 +3782,8 @@ const TIER_FLOOR: string[] = [
   "3037-float64array-ctor-value/main.ts",
   "3038-float64array.js",
   "3039-typed-array-deep-equal.ts",
+  "3040-typed-freeze-arrays.ts",
+  "3041-typed-freeze-arrays-sloppy/main.ts",
 ];
 
 interface RunResult {
