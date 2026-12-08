@@ -20,7 +20,7 @@ A dynamic value is the immutable box `$dyn { kind: i32, num: f64, ref: eq }`
 | prototype chain | `memberLookup` dyn.ts:2587 loops `objGetRaw` then `protoBox` objmodel.ts:855 / `protoOf` dyn.ts:2526 | `setProto` objmodel.ts:2705 writes the link |
 | attributes | `$dynEntryA` subtype with F_RO/F_NC/F_HID flags (objmodel.ts:100); `define` objmodel.ts:1149; `deleteKey` objmodel.ts:2487 | non-enumerable keys live in the hidden table |
 | accessors | the A2 cell: a `$dyn` tagged `DK.JSVAL` whose `ref` is the getter's FUNC box; `$dynAcc` adds a setter (objmodel.ts:113). `isAccessorCell` dyn.ts:2723, `callGetter` dyn.ts:2544 | stored as the entry's value |
-| key order | storage keeps insertion order; the walkers put integer-like keys first (`idxKey` dyn.ts:9854, `objWalk` dyn.ts:10760, `forInKeys` objmodel.ts:2895) | `JSON.stringify` and `inspect` read through `objWalk` (json.ts:5425) |
+| key order | storage keeps insertion order; the walkers put integer-like keys first (`idxKey` dyn.ts:9854, `objWalk` dyn.ts:10760, `forInKeys` objmodel.ts:2895) | `JSON.stringify` and `inspect` read through `objWalk` (jsonb/put-dyn.ts:393) |
 | number boxing | `boxNum` dyn.ts:3678 is a `struct.new $dyn` | each NUM entry holds its own box |
 | writers of the entry table | `objPutBody` dyn.ts:3000-3090 (append and grow), objmodel.ts:270-610 (hidden-table moves, delete, `$dynEntryA` replacement) and objmodel.ts:1286; `ENTRY_VALUE` is written at two sites, both in dyn.ts | about 130 lines read `OBJ_ENTRIES`/`OBJ_LEN` directly (dyn 47, objmodel 41, emitter 31, inspect 7, fs-ladders 5), but only these few write it. Payloads are built only by `pushNewObj`/`pushNewLinkedObj` (dyn.ts:900/2366) plus the URL, RegExp and Map stand-in subtypes |
 
@@ -49,7 +49,7 @@ A dynamic value is the immutable box `$dyn { kind: i32, num: f64, ref: eq }`
   That helper marshals `k` to a jsval, so `xs[i]` with a numeric `i` misses the
   island-array fast path (`emitIslandNumIndex`). It boxes `i`, converts it to a string
   with `toStrUser`, and `keyGet` parses the string back with `canonIdx`.
-- *JSON.parse:* `jobject` (json.ts:1496) runs `pushNewObj` and then `objPut` per key,
+- *JSON.parse:* `jobject` (jsonb/value.ts:217) runs `pushNewObj` and then `objPut` per key,
   which scans for duplicates.
 - *Object literals:* `dynObjLit` (emitter.ts:32847) does the same.
 

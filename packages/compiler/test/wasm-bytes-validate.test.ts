@@ -311,7 +311,7 @@ test("S034: fromArrLit's allocation-cap guard traps for a u32 source claiming �
 });
 
 /** Increment 18 stage C: the dyn↔bytes crossing grew a BYTES arm in seven
- * dyn.ts functions, one json.ts function, and one inspect.ts function —
+ * dyn.ts functions, one jsonb/put-dyn.ts function, and one inspect.ts function —
  * every one of them a single function covering EVERY dyn KIND, built once
  * and cached, so a structural bug in the BYTES arm specifically breaks the
  * WHOLE function's validity even though a corpus program exercising only
@@ -619,7 +619,7 @@ test("dyn.ts/json.ts/inspect.ts: every function with a BYTES arm emits a VALID m
   });
 
   // Every dyn.ts function whose BYTES arm this increment added, plus
-  // json.ts's stringifyDyn (putDyn's entry point) and inspect.ts's dyn
+  // jsonb/dyn-entry.ts's stringifyDyn (putDyn's entry point) and inspect.ts's dyn
   // walker — forced UNCONDITIONALLY, the sweep's whole point.
   dyn.strictEq();
   dyn.hasOwn();
