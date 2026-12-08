@@ -184,6 +184,7 @@ import { libCallFsPromisesEventsPart } from "../src/backend/wasm/assembler/expr/
 import { jsOpValuesPart } from "../src/backend/wasm/assembler/expr/jsop/values.js";
 import { jsOpCallMethodPart } from "../src/backend/wasm/assembler/expr/jsop/call-method.js";
 import { jsOpCallsPart } from "../src/backend/wasm/assembler/expr/jsop/calls.js";
+import { typedIntegrityPart } from "../src/backend/wasm/assembler/integrity/typed-integrity.js";
 
 class Probe {
   base(): number {
@@ -423,6 +424,7 @@ describe("the Assembler's parts", () => {
     ["jsOpValuesPart", jsOpValuesPart],
     ["jsOpCallMethodPart", jsOpCallMethodPart],
     ["jsOpCallsPart", jsOpCallsPart],
+    ["typedIntegrityPart", typedIntegrityPart],
   ];
 
   test("the parts listed here are exactly the parts emitter.ts installs", () => {
