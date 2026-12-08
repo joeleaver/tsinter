@@ -129,8 +129,6 @@ const REFUSALS: { id: string; src: string; message: RegExp }[] = [
   { id: "array-from-generator", src: "function* g() { yield 1; }\nconsole.log(Array.from(g()));", message: /'Array\.from with this argument shape'/ },
   { id: "concat-spread", src: "const parts = [\"x\"];\nconsole.log(\"\".concat(...parts));", message: /'string\.concat'/ },
   { id: "define-property", src: "const o: Record<string, number> = {};\nObject.defineProperty(o, \"a\", { value: 1 });\nconsole.log(o);", message: /'Object\.defineProperty'/ },
-  // SEMANTICS.md S156: arrays carry no integrity level yet.
-  { id: "freeze-aliased", src: "const xs = [1];\nconst f = Object.freeze(xs);\nconsole.log(f);", message: /'Object\.freeze of an array'/ },
   { id: "codepointat-as-value", src: "const s = \"abc\";\nconst f = s.codePointAt;\nconsole.log(typeof f);", message: /'string\.codePointAt'/ },
   // GH #109 (S125): a width copy the new members make, observed by a write.
   { id: "x1-width-unshift-write", src: "class P { constructor(public n: number) {} }\nconst rs: { n: number }[] = [];\nconst p = new P(1);\nrs.unshift(p);\np.n = 9;\nconsole.log(rs[0]!.n);", message: /would hold a COPY where JavaScript shares the object.*SEMANTICS\.md S125/ },

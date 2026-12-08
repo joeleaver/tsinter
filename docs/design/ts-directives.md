@@ -63,11 +63,12 @@ closed now:
      property initializer, a property value, and a shorthand property (its value's type against the property's).
    - On the legacy C and LLVM lanes this build keeps no runtime frozen bit. In strict code Node throws a
      TypeError there, so a refusal is the cheapest sound answer.
-   - On the WasmGC lanes a typed record, tuple or class instance keeps its integrity level (SEMANTICS.md
-     S156), and every write to one meets it as Node's does. So there only a write whose receiver is a
-     read-only ARRAY (not a tuple, not a `Readonly<…>` object) refuses; the member write through any other
-     read-only value compiles, and throws (strict) or is skipped (sloppy) exactly when the value is frozen.
-     The mutating-method and slot-flow refusals stay until arrays carry a level.
+   - On the WasmGC lanes a typed record, tuple, class instance or array keeps its integrity level
+     (SEMANTICS.md S156), and every write to one meets it as Node's does. So none of these refusals apply
+     there: the write, the mutating method and the slot flow compile, and throw (strict) or are skipped
+     (sloppy) exactly when the value is frozen, as Node's do (a mutating method throws in both modes). The
+     one exception is a mutating method on a `ReadonlyArray`: the read-only type has no such member, so it
+     refuses by name ("reading 'push' from a value of type 'readonly number[]'").
    - Not covered on the legacy lanes: a frozen value reached through a binding typed mutable (assignability
      ignores `readonly`). A cast of a fresh literal's freeze to a mutable type already refuses.
 

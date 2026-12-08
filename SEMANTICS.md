@@ -8023,8 +8023,8 @@ object '[object Array]'".
 This was one half of GH #57 (once board #161: an `Object.freeze`-then-cast value elsewhere in the tier
 was not respected either). On the WasmGC lanes S156 has since given typed records, tuples and class
 instances an integrity level, so only the template-strings-array shape keeps this entry's divergence
-(no freeze representation for it, not an `Object.freeze` call this tier mishandles); typed arrays follow
-in S156's later amendments.
+(no freeze representation for it, not an `Object.freeze` call this tier mishandles); typed arrays
+carry a level too since S156's array amendment.
 
 **Tested by:** row43 (PLAIN — the value after the write, AND a second evaluation of the same site showing
 the array still carrying the mutation), row44 (--DYNAMIC — since unit H the frozen view's two
@@ -13872,7 +13872,7 @@ wasm-native, against Node); tests/harness/wasm-library.test.ts rows
 shape, against Node), `console-installed` and `console-before-install` (the
 stop, expected output).
 
-## S156 — Integrity levels (freeze, seal, preventExtensions) on typed records, tuples and class instances *(wasm and wasm-native)*
+## S156 — Integrity levels (freeze, seal, preventExtensions) on typed records, tuples, class instances and arrays *(wasm and wasm-native)*
 
 Node gives every object an integrity level: `Object.preventExtensions`
 makes it non-extensible, `Object.seal` also makes its properties
@@ -13925,8 +13925,12 @@ nothing) is frozen. A primitive answers as ES2015 has it: freeze returns
 it, and it is frozen, sealed and not extensible. A union answers per arm.
 `as const` and `readonly` set no level: a value only typed read-only is
 extensible, and (on these lanes) a write to it through a suppressed
-TypeScript error lands, as in Node; a read-only ARRAY keeps the
-ts-directives refusal until arrays carry a level.
+TypeScript error lands, as in Node; so does a write to a `readonly T[]`
+or an `as const` array (arrays carry a level since the array amendment
+below). A mutator called on a `ReadonlyArray` through a suppressed error
+(`.push` on a `readonly number[]`) refuses by name at build time:
+"reading 'push' from a value of type 'readonly number[]'", since the
+read-only type has no such member to lower.
 
 A level is stored only where both something freezes a representation and
 something can see it (a guarded write, a query): a record shape gains one
@@ -13967,13 +13971,12 @@ function the constructor calls, a method called after construction, and
 is always tracked)
 - freeze/seal/preventExtensions of a function, a class or a `.prototype`:
   SC1090 at build time (GH #383);
-- any of the six on an array other than a tuple, a `Map`, a `Set`, a typed
-  byte array, an instance of a class rooted in a runtime class (the Error
-  family, EventEmitter, the streams), or of a JavaScript class that first
-  assigns a property past its constructor's top level: SC2020 by name at
-  build time. (`Object.freeze` of a fresh array literal still compiles, as
-  before: nothing else can reach it, and its readonly type keeps writes
-  out; a cast of it to a mutable type refuses by name.)
+- any of the six on an array of dynamic elements (`any[]`, `unknown[]`:
+  that vector is the dynamic array's own, GH #362, whose run-time fence
+  applies), a `Map`, a `Set`, a typed byte array, an instance of a class
+  rooted in a runtime class (the Error family, EventEmitter, the streams),
+  or of a JavaScript class that first assigns a property past its
+  constructor's top level: SC2020 by name at build time;
 - a write to, `delete` of, or presence-dependent `isSealed`/`isFrozen` on an
   optional field that holds undefined, on a non-extensible record whose
   shape does not track presence: S122's run-time SC1090, "… of an optional
@@ -13987,10 +13990,57 @@ is always tracked)
   build time, since the dynamic side would not see its level;
 - `o.f++` on a checked-dynamic field of a frozen class: SC1090 at build
   time;
+- on an array whose level is not 0 and that holds an undefined, in a
+  program that can make a hole (S119: a write past the end leaves
+  undefined here where Node keeps a hole), a mutator other than `push`, a
+  write inside the length, or `isSealed`/`isFrozen` stops by run-time
+  SC1090, "… on a non-extensible, sealed or frozen array that may hold
+  holes is not supported yet", since Node's answer there tells a hole
+  from an undefined; a program that makes no hole never takes it;
+- an array element type whose vector the backend interned before it
+  learned the type is frozen: an internal stop by name
+  (`typedIntegrity:vec-interned-before-live`), not reached by any known
+  program;
 - `Object.freeze(new C())` (or seal, preventExtensions) bound or passed
   as a value: the checker types the result `Readonly<C>`, a record, so the
   binding takes S125's named copy refusal. The statement form, and
   `Object.freeze(this)` in a constructor, compile.
+
+**Array amendment.** A typed array (`T[]` of a typed element, including
+`readonly T[]`, an `as const` array, the result of `split`, `map` or a
+literal) now carries the level too, and every write meets it as Node's
+does at each level, the partial effects included:
+- an index write inside the length of a frozen array throws "Cannot
+  assign to read only property '0' of object '[object Array]'"; past the
+  end of a non-extensible one, "Cannot add property 5, object is not
+  extensible"; a `length` write that shrinks a sealed one throws "Cannot
+  delete property '2' of [object Array]", and any `length` write to a
+  frozen one "Cannot assign to read only property 'length' …";
+  destructuring assignment into elements is the same writes;
+- `push`, `pop`, `shift`, `unshift`, `splice`, `sort`, `reverse`, `fill`
+  and `copyWithin` run Node's algorithm up to its first refused step and
+  throw its message (checked against Node on 40,000 random dense cases);
+  where Node writes before it refuses, so does this (a sealed `shift`
+  moves the elements down, then its delete of the last throws; `splice`
+  inserting at the end of a non-extensible array; `sort` with a
+  comparator calls it before it throws). A mutator throws in sloppy code
+  too, as Node's does; an index or `length` write is skipped silently
+  there, the assignment still answering its right-hand side.
+- The level belongs to the vector, so every alias sees it; a copy
+  (spread, `slice`, `concat`, `map`, `filter`) is extensible. It is
+  shallow: the elements of a frozen `number[][]` stay writable.
+
+As for records, a level is stored only where some array type is frozen
+and something observes it: such an array type's vector gains one trailing
+mutable i32 field, and each write to it reads the level inline (a hoist
+of the receiver and index in evaluation order, then `level != 0 &&
+check`), calling an out-of-line check only when the level is not 0. A
+program that never freezes, seals or prevents extensions of a typed
+array compiles to the same bytes as before, and so does one whose frozen
+arrays nothing writes or queries (`Object.freeze(arr)` there emits only
+its operand). The array library's own `unshift`, `splice`, `reverse`,
+`fill`, `copyWithin` and `length` bodies stay unguarded; their call
+sites are checked instead.
 
 The legacy C and LLVM lanes keep their fresh-literal `Object.freeze` and
 nothing else.
@@ -14012,4 +14062,11 @@ answer depends on the run-time class) and
 `packages/compiler/test/wasm-typed-integrity-spill.test.ts` (an escape
 before a field's only write, 31 fields first written in a method, and 65
 floating fields across two spill words, against Node on both lanes, plus
-where the bits go).
+where the bits go); for arrays, corpus `3040-typed-freeze-arrays.ts`
+(every write path at each level, aliases and copies, `readonly` and `as
+const`, a union arm, the GH #57 cast) and
+`3041-typed-freeze-arrays-sloppy/main.ts` (sloppy), on both lanes against
+Node, and `packages/compiler/test/wasm-typed-integrity-arrays.test.ts`
+(the stops, the holes fence, evaluation order, byte identity, the vector
+layout and an IR walk that finds every write to a frozen array type
+guarded).
