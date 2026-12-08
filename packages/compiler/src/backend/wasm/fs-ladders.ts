@@ -288,7 +288,7 @@ export class FsLaddersBuilder {
 
   /** The two-capture (path, cb) closure fs.existsChk schedules onto the
    * timer heap — built once, memoized: the struct SUBTYPES the base
-   * void-closure type (doneClosFor's own shape, emitter.ts ~4928-4970),
+   * void-closure type (doneClosFor's own shape, assembler/stream/done-clos.ts),
    * and the fire function is the C's `scr_fs_exists_fire`, ported. */
   private existsFire(): { struct: number; fn: number } {
     if (this.existsFireShape !== null) return this.existsFireShape;

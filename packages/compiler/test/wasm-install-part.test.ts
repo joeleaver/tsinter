@@ -120,6 +120,20 @@ import { bytesFromStringPart } from "../src/backend/wasm/typed/from-string.js";
 import { bytesWriteStringPart } from "../src/backend/wasm/typed/write-string.js";
 import { bytesConcatPart } from "../src/backend/wasm/typed/concat.js";
 import { bytesDataViewPart } from "../src/backend/wasm/typed/data-view.js";
+import { jsonWritePart } from "../src/backend/wasm/assembler/json/write.js";
+import { structuredCloneValidatePart } from "../src/backend/wasm/assembler/structured-clone/validate.js";
+import { structuredClonePart } from "../src/backend/wasm/assembler/structured-clone/clone.js";
+import { islandShimsPart } from "../src/backend/wasm/assembler/island/shims.js";
+import { islandEnginePart } from "../src/backend/wasm/assembler/island/engine.js";
+import { islandSitesPart } from "../src/backend/wasm/assembler/island/sites.js";
+import { streamReadThunksPart } from "../src/backend/wasm/assembler/stream/read-thunks.js";
+import { streamDoneClosPart } from "../src/backend/wasm/assembler/stream/done-clos.js";
+import { streamWriteThunksPart } from "../src/backend/wasm/assembler/stream/write-thunks.js";
+import { opsBigintLibcallPart } from "../src/backend/wasm/assembler/ops/bigint-libcall.js";
+import { opsDynOperatorsPart } from "../src/backend/wasm/assembler/ops/dyn-operators.js";
+import { recordLayoutPart } from "../src/backend/wasm/assembler/record/layout.js";
+import { recordKeyWalkPart } from "../src/backend/wasm/assembler/record/key-walk.js";
+import { recordKeyedAccessPart } from "../src/backend/wasm/assembler/record/keyed-access.js";
 
 class Probe {
   base(): number {
@@ -295,6 +309,20 @@ describe("the Assembler's parts", () => {
     ["errorsDomexceptionPart", errorsDomexceptionPart],
     ["errorsThrowPart", errorsThrowPart],
     ["errorsPlainErrorPart", errorsPlainErrorPart],
+    ["jsonWritePart", jsonWritePart],
+    ["structuredCloneValidatePart", structuredCloneValidatePart],
+    ["structuredClonePart", structuredClonePart],
+    ["islandShimsPart", islandShimsPart],
+    ["islandEnginePart", islandEnginePart],
+    ["islandSitesPart", islandSitesPart],
+    ["streamReadThunksPart", streamReadThunksPart],
+    ["streamDoneClosPart", streamDoneClosPart],
+    ["streamWriteThunksPart", streamWriteThunksPart],
+    ["opsBigintLibcallPart", opsBigintLibcallPart],
+    ["opsDynOperatorsPart", opsDynOperatorsPart],
+    ["recordLayoutPart", recordLayoutPart],
+    ["recordKeyWalkPart", recordKeyWalkPart],
+    ["recordKeyedAccessPart", recordKeyedAccessPart],
   ];
 
   test("the parts listed here are exactly the parts emitter.ts installs", () => {

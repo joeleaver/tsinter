@@ -1,0 +1,316 @@
+/* Assembler part: a record shape's struct layout. The structural edges
+ * between shapes, a recursive SCC resolved as one rec group, the cached
+ * record info and its refusal, the overflow store's MapInfo, and the
+ * identity-hash slot.
+ *
+ * Installed on Assembler.prototype by installPart (emitter.ts). */
+import { type IrRecordShape, type IrType, type SrcLoc, arrayOf, F64 as IR_F64 } from "../../../../ir/nodes.js";
+import type { MapInfo } from "../../maps.js";
+import { addZeroTailType } from "../../code.js";
+import { F64, I32, type ValType } from "../../module.js";
+import { FRAME_SHAPE_PREFIX } from "../consts/layout.js";
+import { type RecordInfo, recordOrderSlot } from "../state.js";
+import type { Assembler } from "../../emitter.js";
+import type { PartMethods } from "../install-part.js";
+
+export const recordLayoutPart = {
+  /** The shapes a type embeds STRUCTURALLY — through record fields and
+   * array elements only. Unions, promises, closures and dyn all route
+   * through a shared struct, so they end the walk. */
+  structRefs(t: IrType, out: Set<string>): void {
+    if (t.kind === "record") {
+      out.add(t.shapeId);
+      return;
+    }
+    if (t.kind === "array") this.structRefs(t.elem, out);
+  },
+
+  /** Every shape reachable from `shapeId` along those edges. */
+  structReach(shapeId: string): Set<string> {
+    const seen = new Set<string>();
+    const stack = [shapeId];
+    while (stack.length > 0) {
+      const id = stack.pop()!;
+      const shape = this.recordShapes.get(id);
+      if (shape === undefined) continue;
+      const next = new Set<string>();
+      for (const f of shape.fields) this.structRefs(f.type, next);
+      if (shape.indexValue !== undefined) this.structRefs(shape.indexValue, next);
+      for (const n of next) {
+        if (seen.has(n)) continue;
+        seen.add(n);
+        stack.push(n);
+      }
+    }
+    return seen;
+  },
+
+  /** `shapeId`'s strongly-connected component, or an EMPTY set when the
+   * shape is not on a struct-level cycle. Memoized for every member at
+   * once — they all share one answer. */
+  recordScc(shapeId: string): ReadonlySet<string> {
+    const hit = this.recordSccs.get(shapeId);
+    if (hit !== undefined) return hit;
+    const forward = this.structReach(shapeId);
+    const scc = new Set<string>();
+    if (forward.has(shapeId)) {
+      scc.add(shapeId);
+      for (const id of forward) {
+        if (id !== shapeId && this.structReach(id).has(shapeId)) scc.add(id);
+      }
+    }
+    for (const id of scc) this.recordSccs.set(id, scc);
+    if (scc.size === 0) this.recordSccs.set(shapeId, scc);
+    return scc;
+  },
+
+  /** Resolve a whole SCC as one rec group. Every member ends up in
+   * `recordInfos` — with a struct on success, null on refusal, and never
+   * a half-built mixture. */
+  resolveRecGroup(scc: ReadonlySet<string>, loc: SrcLoc | undefined, soft: boolean): void {
+    // Spans do not nest, and a second group opening inside one would
+    // silently merge into it — every entry between begin and end joins
+    // whoever opened first, so the group would stop being the SCC and
+    // two shapes would acquire an identity no unbracketed twin can
+    // match. Nothing reaches here re-entrantly today (`structRefs` stops
+    // at unions, and mapTypeSoft answers a union with the shared base
+    // rather than mapping arms), which is precisely why this is an
+    // assert: the property should fail loudly if it stops holding rather
+    // than survive on the accident that identical groups canonicalize.
+    if (this.recGroupOpen) {
+      throw new Error(`wasm emitter bug: rec group for ${[...scc].sort().join(",")} opened inside another`);
+    }
+    const members = [...scc].sort();
+    for (const id of members) {
+      if (this.recordShapes.get(id) === undefined) {
+        for (const m of members) this.recordInfos.set(m, null);
+        if (!soft) this.refuseRecord(id, loc);
+        return;
+      }
+    }
+    // PRE-RESOLVE everything the members need that is NOT in the SCC,
+    // OUTSIDE the span — otherwise it would be interned inside and join
+    // the group. A field (or indexValue) type that reaches the SCC at all
+    // is itself on a cycle through this member and so is already a
+    // member, which is why this test is exactly "touches the SCC".
+    for (const id of members) {
+      const shape = this.recordShapes.get(id)!;
+      const preResolve = (t: IrType): void => {
+        const refs = new Set<string>();
+        this.structRefs(t, refs);
+        const reachesScc = [...refs].some((r) => scc.has(r) || [...this.structReach(r)].some((s) => scc.has(s)));
+        if (!reachesScc) this.mapTypeSoft(t);
+      };
+      for (const f of shape.fields) preResolve(f.type);
+      if (shape.indexValue !== undefined) preResolve(shape.indexValue);
+    }
+    this.recGroupOpen = true;
+    this.mb.beginRecGroup();
+    for (const id of members) {
+      // A frame shape subtypes frameBase, and a reservation cannot carry
+      // a supertype — no corpus program puts a frame on a cycle, so this
+      // asserts rather than handles.
+      if (id.startsWith(FRAME_SHAPE_PREFIX)) {
+        throw new Error(`wasm emitter bug: resumable frame shape ${id} on a struct-level cycle`);
+      }
+      this.recordReserved.set(id, this.mb.reserveType(`record:${id}`));
+    }
+    const built: { id: string; fields: { storage: ValType; mutable: boolean }[]; overflow: MapInfo | null }[] = [];
+    for (const id of members) {
+      const shape = this.recordShapes.get(id)!;
+      // The in-SCC members now resolve to their reservations, and the
+      // vector types an array field needs intern HERE — inside the span,
+      // which is where they belong: a vec of an SCC member is on the
+      // cycle too (vec struct -> buffer array -> member struct). A
+      // hybrid member's overflow map is exactly the same story: its
+      // valsBuf element type may itself be the reservation being defined
+      // right now (`{ [k: string]: Self }`), so it must resolve HERE too
+      // — never before beginRecGroup, never after endRecGroup.
+      const fields = shape.fields.map((f) => ({ storage: this.mapTypeSoft(f.type), mutable: true }));
+      let overflow: MapInfo | null = null;
+      if (shape.indexValue !== undefined) {
+        overflow = this.overflowInfoFor(shape, undefined, true);
+        fields.push({ storage: overflow === null ? I32 : this.maps.mapRef(overflow), mutable: true });
+      }
+      if (recordOrderSlot(shape) !== null) fields.push({ storage: this.mapTypeSoft(arrayOf(IR_F64)), mutable: true }, { storage: F64, mutable: true });
+      if (this.recordIdhSlot(shape) !== null) fields.push({ storage: I32, mutable: true });
+      built.push({ id, fields, overflow });
+    }
+    for (const { id, fields } of built) {
+      this.mb.defineType(this.recordReserved.get(id)!, { kind: "struct", fields });
+      if (this.recordIdhSlot(this.recordShapes.get(id)!) !== null) addZeroTailType(this.recordReserved.get(id)!);
+    }
+    this.mb.endRecGroup();
+    this.recGroupOpen = false;
+    // DEFENSIVE: a member whose indexValue type mapType/mapTypeSoft has no
+    // arm for (regex/child/secureCtx — isSupportedIndexValue permits them,
+    // but they never got a wasm representation) would get the I32
+    // placeholder above instead of a real overflow, and the WHOLE GROUP
+    // must refuse rather than hand back a struct silently missing its
+    // overflow's real shape (the type-section entries all still exist —
+    // defineType already ran, unavoidable inside an open span — harmless
+    // bloat, the existing self-recursion-poisons-the-cache path tolerates
+    // the same). No known corpus or probe reaches this branch today: it
+    // needs a bare regex/child/secureCtx index VALUE inside a genuinely
+    // RECURSIVE (SCC) shape specifically — a union-wrapped one dodges it
+    // via unions.baseRef() instead of the leaf type — and no such shape is
+    // known to exist. Kept for the same reason the non-recursive
+    // `recordInfo` path (below) keeps its twin: an unmappable index value
+    // is a real, if currently unconstructed, failure mode.
+    const anyOverflowFailed = built.some(
+      ({ id, overflow }) => this.recordShapes.get(id)!.indexValue !== undefined && overflow === null,
+    );
+    if (anyOverflowFailed) {
+      for (const { id } of built) {
+        this.recordInfos.set(id, null);
+        this.recordReserved.delete(id);
+      }
+      if (!soft) this.refuse("record:index-signature-value", loc);
+      return;
+    }
+    for (const { id, overflow } of built) {
+      const shape = this.recordShapes.get(id)!;
+      this.recordInfos.set(id, {
+        struct: this.recordReserved.get(id)!,
+        fieldIndex: new Map(shape.fields.map((f, i) => [f.name, i])),
+        overflow,
+        order: recordOrderSlot(shape),
+        idh: this.recordIdhSlot(shape),
+      });
+      this.recordReserved.delete(id);
+    }
+  },
+
+  /** The shape's overflow store's MapInfo — a synthetic `{ kind: "map",
+   * key: { kind: "string" }, value: shape.indexValue }` fed through the
+   * SAME `mapInfoFor` a user `Map<string, V>` uses (maps.ts's "ONE
+   * compact-dict backs all three surfaces" thesis, increment-17 brief
+   * §0 — a `Record<string, number>`'s overflow and a user
+   * `Map<string, number>` intern the IDENTICAL struct + helper family,
+   * since `mapInfoFor`'s key never distinguishes their origin). */
+  overflowInfoFor(shape: IrRecordShape, loc: SrcLoc | undefined, soft: boolean): MapInfo | null {
+    if (shape.indexValue === undefined) {
+      throw new Error(`wasm emitter bug: overflowInfoFor on shape ${shape.id} without an index signature`);
+    }
+    const synthetic: IrType = { kind: "map", key: { kind: "string" }, value: shape.indexValue };
+    return this.mapInfoFor(synthetic, loc, soft);
+  },
+
+  /** Object keys: the record's identity-hash slot index — past the fields,
+   * the overflow and the order pair — in a module with identity-keyed
+   * containers; frames (never values) carry none. */
+  recordIdhSlot(shape: IrRecordShape): number | null {
+    if (!this.idKeys || shape.id.startsWith(FRAME_SHAPE_PREFIX)) return null;
+    return shape.fields.length + (shape.indexValue !== undefined ? 1 : 0) + (recordOrderSlot(shape) !== null ? 2 : 0);
+  },
+
+  recordInfo(shapeId: string, loc: SrcLoc | undefined, soft: boolean): RecordInfo | null {
+    const cached = this.recordInfos.get(shapeId);
+    if (cached !== undefined) {
+      if (cached === null && !soft) this.refuseRecord(shapeId, loc);
+      return cached;
+    }
+    // Mid-group: the reservation IS the answer, which is what lets a
+    // member's fields name the others. `overflow: null` here is never
+    // actually read — the only path back into recordInfo mid-group is a
+    // recursive TYPE reference (mapType's "record" case wanting `.struct`
+    // for a ValType ref), never a value-level consumer of the overflow
+    // map, so this placeholder is safe.
+    const reserved = this.recordReserved.get(shapeId);
+    if (reserved !== undefined) {
+      const shape = this.recordShapes.get(shapeId);
+      if (shape === undefined) throw new Error(`unknown record shape ${shapeId}`);
+      return { struct: reserved, fieldIndex: new Map(shape.fields.map((f, i) => [f.name, i])), overflow: null, order: recordOrderSlot(shape), idh: this.recordIdhSlot(shape) };
+    }
+    const shape = this.recordShapes.get(shapeId);
+    if (shape === undefined) throw new Error(`unknown record shape ${shapeId}`);
+    const scc = this.recordScc(shapeId);
+    if (scc.size > 0) {
+      this.resolveRecGroup(scc, loc, soft);
+      const made = this.recordInfos.get(shapeId) ?? null;
+      if (made === null && !soft) this.refuseRecord(shapeId, loc);
+      return made;
+    }
+    if (this.recordInFlight.has(shapeId)) {
+      this.recordInfos.set(shapeId, null);
+      if (!soft) this.refuseRecord(shapeId, loc);
+      return null;
+    }
+    this.recordInFlight.add(shapeId);
+    const fields = shape.fields.map((f) => ({ storage: this.mapTypeSoft(f.type), mutable: true }));
+    let overflow: MapInfo | null = null;
+    if (shape.indexValue !== undefined) {
+      overflow = this.overflowInfoFor(shape, undefined, true);
+      fields.push({ storage: overflow === null ? I32 : this.maps.mapRef(overflow), mutable: true });
+    }
+    if (recordOrderSlot(shape) !== null) fields.push({ storage: this.mapTypeSoft(arrayOf(IR_F64)), mutable: true }, { storage: F64, mutable: true });
+    if (this.recordIdhSlot(shape) !== null) fields.push({ storage: I32, mutable: true });
+    this.recordInFlight.delete(shapeId);
+    // A self-recursive shape poisoned its own cache entry while its
+    // fields mapped — keep the refusal, never the placeholder struct.
+    if (this.recordInfos.get(shapeId) === null) {
+      if (!soft) this.refuseRecord(shapeId, loc);
+      return null;
+    }
+    // The overflow's value type has no wasm representation at all
+    // (isSupportedIndexValue permits regex/child/secureCtx, which
+    // mapType/mapTypeSoft have no arm for — a SPLIT name from the generic
+    // "record:index-signature" bucket, which no longer applies to most
+    // index-signature shapes now that they succeed) — never hand back a
+    // struct with a placeholder standing in for a real overflow map.
+    if (shape.indexValue !== undefined && overflow === null) {
+      this.recordInfos.set(shapeId, null);
+      if (!soft) this.refuse("record:index-signature-value", loc);
+      return null;
+    }
+    // A resumable function's frame is a SUBTYPE of the shared frame base,
+    // which is the whole reason one waiter queue can hold every async
+    // function's parked frames (statemachine.ts's ONE RESUME SIGNATURE).
+    // Keyed by shape id — two frames with identical layouts are still
+    // distinct declarations, exactly like closure envs. (Frame shapes
+    // never carry an index signature — resumable-function frames are
+    // compiler-synthesized, never derived from a TS index-signature type
+    // — so `overflow` is always null on this branch in practice.)
+    const struct = shapeId.startsWith(FRAME_SHAPE_PREFIX)
+      ? this.mb.subStructType(`frame:${shapeId}`, fields, this.frameBaseType())
+      : this.recordIdhSlot(shape) !== null ? this.mb.idSlotStructType(fields) : this.mb.structType(fields);
+    const made: RecordInfo = { struct, fieldIndex: new Map(shape.fields.map((f, i) => [f.name, i])), overflow, order: recordOrderSlot(shape), idh: this.recordIdhSlot(shape) };
+    if (made.idh !== null) addZeroTailType(struct);
+    this.recordInfos.set(shapeId, made);
+    return made;
+  },
+
+  /** The generic "this shape's cached answer is null" refuser — reached
+   * from a CACHE HIT (`recordInfo`'s top check), so it cannot simply
+   * remember why the FIRST resolution attempt failed; it recomputes the
+   * honest reason instead. `record:index-signature` (the old blanket
+   * name) is now DEAD in practice: index-signature shapes generally
+   * SUCCEED since increment 17 stage B, and the two paths that still
+   * refuse one call `this.refuse` directly with their own specific name
+   * (`record:index-signature-value`) rather than through here — so this
+   * function's indexValue branch only exists to keep a REPEAT lookup of
+   * an already-poisoned index-signature-value shape honest too (recheck
+   * `overflowInfoFor`, cheap: `mapInfoFor` is interned, a repeat call is
+   * a cache hit, not real work). */
+  refuseRecord(shapeId: string, loc: SrcLoc | undefined): void {
+    const shape = this.recordShapes.get(shapeId);
+    if (shape !== undefined && shape.indexValue !== undefined && this.overflowInfoFor(shape, undefined, true) === null) {
+      this.refuse("record:index-signature-value", loc);
+      return;
+    }
+    this.refuse("record:recursive", loc);
+  },
+} satisfies ThisType<Assembler> & PartMethods;
+
+declare module "../../emitter.js" {
+  interface Assembler {
+    structRefs: (typeof recordLayoutPart)["structRefs"];
+    structReach: (typeof recordLayoutPart)["structReach"];
+    recordScc: (typeof recordLayoutPart)["recordScc"];
+    resolveRecGroup: (typeof recordLayoutPart)["resolveRecGroup"];
+    overflowInfoFor: (typeof recordLayoutPart)["overflowInfoFor"];
+    recordIdhSlot: (typeof recordLayoutPart)["recordIdhSlot"];
+    recordInfo: (typeof recordLayoutPart)["recordInfo"];
+    refuseRecord: (typeof recordLayoutPart)["refuseRecord"];
+  }
+}
