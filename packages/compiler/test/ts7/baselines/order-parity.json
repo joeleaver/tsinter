@@ -6390,6 +6390,19 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3029-typed-freeze-construction.ts": {
+   "order": [
+    "<repo>/tests/corpus/3029-typed-freeze-construction.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3030-typed-freeze-construction-js/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3030-typed-freeze-construction-js/pt.js",
+    "<repo>/tests/corpus/3030-typed-freeze-construction-js/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/303-break-continue.ts": {
    "order": [
     "<repo>/tests/corpus/303-break-continue.ts"

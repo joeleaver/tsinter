@@ -16,8 +16,12 @@
  * order unchanged. A class field initializer's define (`fieldSet.define`)
  * checks extensibility in both modes; an initializer-less field's define
  * (`seedOnly`, nothing to store) becomes that check alone, or nothing when
- * the class is not frozen. A representation nothing freezes is untouched,
- * so a program without a typed freeze lowers exactly as before.
+ * the class is not frozen. A frozen class hierarchy first gets its
+ * presence word (integrity-presence.ts): its constructors and the first
+ * writes of its assigned fields record which public fields are properties
+ * so far, and the helper of a write to a field not yet defined refuses it
+ * as an add. A representation nothing freezes is untouched, so a program
+ * without a typed freeze lowers exactly as before.
  *
  * Out of tier, by name at compile time: a frozen representation crossing
  * into dynamic code (a view or a dynamic copy), where the dynamic side
@@ -30,6 +34,7 @@ import { mayHoldSlotUndef } from "./exprs/undef-values.js";
 import { pureReemittable } from "./exprs/operands.js";
 import type { Lowerer } from "./lowerer.js";
 import { classRootOf, isPropField, leveled, writeHelper, type WriteOp } from "./integrity-helpers.js";
+import { presencePass } from "./integrity-presence.js";
 
 /** The frozen representations: record shape ids and class root names. */
 interface Frozen {
@@ -119,6 +124,7 @@ function strictAt(L: Lowerer, loc: SrcLoc, cache: Map<string, boolean>): boolean
 export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
   if (!L.undefSlots) return;
   const frozen = collectFrozen(L, functions);
+  const presence = presencePass(L, functions, frozen.roots);
   const strictCache = new Map<string, boolean>();
   const reported = new Set<string>();
   const guarded = new WeakSet<object>();
@@ -141,7 +147,9 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
      * receiver may hold its slot's undefined, which the write itself
      * reports). */
     const cond = (o: IrExpr, maybeUndef: boolean, op: WriteOp, field: string | null, k: IrExpr | null, loc: SrcLoc, overflowOnly?: true): IrExpr => {
-      const callee = writeHelper(L, { type: o.type, field, op, sloppy: sloppyAt(loc), ...(overflowOnly ? { overflowOnly } : {}) }, loc);
+      const p = o.type.kind === "object" && field !== null ? presence.presenceOf(o.type.className, field) : null;
+      const site = { type: o.type, field, op, sloppy: sloppyAt(loc), ...(overflowOnly ? { overflowOnly } : {}), ...(p !== null ? { presence: p } : {}) };
+      const callee = writeHelper(L, site, loc);
       const call: IrExpr = { kind: "call", callee, args: k === null ? [o] : [o, k], type: BOOL, loc };
       const base = or(not(leveled(o, loc), loc), call, loc);
       return maybeUndef ? or({ kind: "isUndef", operand: o, type: BOOL, loc }, base, loc) : base;

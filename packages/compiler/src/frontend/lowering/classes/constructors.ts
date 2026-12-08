@@ -110,6 +110,17 @@ import { superBaseOf } from "./hierarchy.js";
   export function fieldInitStmts(L: Lowerer, info: ClassInfo, thisLocal: IrLocal): IrStmt[] {
     const out: IrStmt[] = [];
     const thisType: IrType = { kind: "object", className: info.def.name };
+    if (L.undefSlots && info.decl !== null) {
+      // SEMANTICS.md S156: a parameter property is a field too, defined
+      // (undefined) before the declared ones; the constructor body assigns
+      // it later. Only its define's check remains, as for an
+      // initializer-less field.
+      const loc = locOf(info.decl);
+      for (const pp of info.paramProps ?? []) {
+        const define = inheritsField(info, pp.name) ? "redefine" as const : "add" as const;
+        out.push({ kind: "fieldSet", obj: { kind: "varRef", localId: thisLocal.id, type: thisType, loc }, className: info.def.name, field: pp.name, value: { kind: "slotUndef", type: pp.type, loc }, define, seedOnly: true, loc });
+      }
+    }
     for (const f of info.fieldOrder) {
       // SEMANTICS.md S156: a public field's initializer DEFINES it, which a
       // frozen class's integrity pass checks (integrity-writes.ts).
@@ -146,9 +157,15 @@ import { superBaseOf } from "./hierarchy.js";
     return out;
   }
 
+/** Does a base of `info` have a field `name`? */
+export function inheritsField(info: ClassInfo, name: string): boolean {
+  for (let b = info.base; b !== null; b = b.base) if (b.fields.has(name)) return true;
+  return false;
+}
+
 /** Does `info` declare `name` as an instance property declaration of its
    * own (not `declare`d, not a JavaScript constructor assignment)? */
-  function declaresField(info: ClassInfo, name: string): boolean {
+  export function declaresField(info: ClassInfo, name: string): boolean {
     return info.decl?.members.some((m) => ts.isPropertyDeclaration(m) && !m.name.getText().startsWith("#") &&
       (ts.isIdentifier(m.name) || ts.isStringLiteral(m.name)) && m.name.text === name &&
       !(ts.getModifiers(m) ?? []).some((k) => k.kind === ts.SyntaxKind.DeclareKeyword || k.kind === ts.SyntaxKind.StaticKeyword || k.kind === ts.SyntaxKind.AccessorKeyword)) === true;

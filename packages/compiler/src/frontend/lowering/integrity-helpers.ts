@@ -95,18 +95,6 @@ export function receiverName(L: Lowerer, o: IrExpr, loc: SrcLoc): IrExpr {
   return out;
 }
 
-/** What an instance of `className` holds as own properties, statically:
- * 2 when it has a public field (always present once constructed), 0 when
- * it has none, null when only some subclass has one (the answer would
- * depend on the run-time class). */
-export function classPresence(L: Lowerer, className: string): 0 | 2 | null {
-  const info = L.classes.get(className);
-  if (info === undefined) return null;
-  const has = (c: ClassInfo): boolean => [...c.fields.keys()].some((n) => isPropField(n));
-  if (has(info)) return 2;
-  return descendantsOf(info).some(has) ? null : 0;
-}
-
 /** Whether field `f` of record `o` is an own property: statements to run
  * first (the S091 stop) and the test (null: always own). */
 function fieldPresence(L: Lowerer, o: IrExpr, shape: IrRecordShape, f: Field, what: string, loc: SrcLoc): { pre: IrStmt[]; present: IrExpr | null } {
@@ -170,7 +158,17 @@ export interface WriteSite {
   /** A keyed write that never names a declared field (recordKeySet's
    * overflowOnly). */
   overflowOnly?: boolean;
+  /** Where a class field's presence is recorded (integrity-presence.ts):
+   * it is a property of the instance only once the instance's presence
+   * word (`word`: a spill word, absent the level slot's), masked by
+   * `mask`, is above `above`. Absent: always a property. */
+  presence?: { mask: number; above: number; word?: number };
 }
+
+/** SEMANTICS.md S156: the bits of a class instance's level slot that
+ * record which of its public fields are properties (integrity-presence.ts);
+ * the level sits above them. */
+export const PRESENCE_MASK = 2 ** 30 - 1;
 
 /** The `%ti` write helper for `site`: (o) or (o, k) → bool. */
 export function writeHelper(L: Lowerer, site: WriteSite, loc: SrcLoc): string {
@@ -179,7 +177,7 @@ export function writeHelper(L: Lowerer, site: WriteSite, loc: SrcLoc): string {
   const tag = t.kind === "record" ? `r:${t.shapeId}` : t.kind === "object" ? `c:${t.className}` : null;
   if (tag === null) throw new Error("lowerer bug: writeHelper of a non-composite");
   const sloppy = site.sloppy && (site.op === "set" || site.op === "delete");
-  const key = `ti.w:${tag}:${site.field ?? "*"}:${site.op}:${sloppy ? "s" : "x"}${site.overflowOnly === true ? ":o" : ""}`;
+  const key = `ti.w:${tag}:${site.field ?? "*"}:${site.op}:${sloppy ? "s" : "x"}${site.overflowOnly === true ? ":o" : ""}${site.presence !== undefined ? `:p${site.presence.mask}.${site.presence.above}${site.presence.word !== undefined ? `.w${site.presence.word}` : ""}` : ""}`;
   const params = [{ id: "o.0", type: t }, ...(keyed ? [{ id: "k.0", type: STRING }] : [])];
   return lift(L, key, params, [{ id: "lv.0", type: F64 }], BOOL, loc, () => {
     const o = ref("o.0", t, loc);
@@ -208,12 +206,24 @@ export function writeHelper(L: Lowerer, site: WriteSite, loc: SrcLoc): string {
         case "defineAdd":
           return [ifThen(ge(lv, 1, loc), [refuse(defineMessage(key, loc))], loc), yes];
         case "defineRedefine":
-          return [ifThen(ge(lv, 2, loc), [refuse(redefineMessage(key, loc))], loc), yes];
+          // A base's field that is not a property yet (a first assignment
+          // the base never reached) is defined anew.
+          return [
+            ...(present === null ? [] : [ifThen(not(present, loc), [ifThen(ge(lv, 1, loc), [refuse(defineMessage(key, loc))], loc), yes], loc)]),
+            ifThen(ge(lv, 2, loc), [refuse(redefineMessage(key, loc))], loc),
+            yes,
+          ];
       }
     };
     const body: IrStmt[] = [decl("lv.0", levelOf(o, loc), loc)];
     const what = site.op === "delete" ? "a delete" : "a write";
-    if (t.kind === "object") return [...body, ...decide(null, k)];
+    if (t.kind === "object") {
+      const p = site.presence;
+      const present: IrExpr | null = p === undefined ? null : {
+        kind: "bin", op: ">", left: { kind: "typedLevel", value: o, defined: p.mask, ...(p.word !== undefined ? { word: p.word } : {}), type: F64, loc }, right: num(p.above, loc), type: BOOL, loc,
+      };
+      return [...body, ...decide(present, k)];
+    }
     const shape = L.shapes.get((t as IrType & { kind: "record" }).shapeId)!;
     const declared = shape.fields.filter((f) => isPropField(f.name, f.internal));
     const forField = (f: Field, fk: IrExpr): IrStmt[] => {
