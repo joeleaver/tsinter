@@ -1138,7 +1138,9 @@ describe("wasm-host-fs-p5: (f) the SOLE importFunc site — the fsp/settled mach
   });
   test("the fsp dispatch arms (design §6.5's own 'no new async machinery' — the block between the fs-tail's own end marker and the fsp twins' own end marker) contain ZERO `.importFunc(`/`.mb.import` references — SINGLE-EDIT: an fsp arm calling importFunc directly instead of reusing fsCallFunc's own cached import", async () => {
     const { readFileSync } = await import("node:fs");
-    const src = readFileSync(new URL("../src/backend/wasm/emitter.ts", import.meta.url), "utf8");
+    // The fsp arms are walkExprValue's libCall segment in this part (unit
+    // E10b), which keeps both markers.
+    const src = readFileSync(new URL("../src/backend/wasm/assembler/expr/libcall/fs-promises-events.ts", import.meta.url), "utf8");
     const start = src.indexOf("INC-26 P5 — the fsp twins");
     const end = src.indexOf("end INC-26 P5 (fsp twins, all 10)");
     expect(start).toBeGreaterThan(0);

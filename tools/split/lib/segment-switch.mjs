@@ -357,7 +357,7 @@ function routeSwitchMethod({ tag, method, segments, keep, m, params, existing, t
 
 /* The method a routing clause calls: a case clause whose statements are
  * exactly `this.<name>(<args>);` and `return;`; null for any other clause. */
-function routeTarget(c, args, sf) {
+export function routeTarget(c, args, sf) {
   if (!ts.isCaseClause(c) || c.statements.length !== 2) return null;
   const [call, ret] = c.statements;
   if (!ts.isReturnStatement(ret) || ret.expression) return null;
@@ -372,7 +372,7 @@ function routeTarget(c, args, sf) {
  * that declares nothing at its top level; no `break`/`continue` leaves it
  * and no `var` hoists out of it (as checkClause), and its end cannot be
  * reached, so it never falls through to the next clause. */
-function checkRouteClause(c, what, sf, tag) {
+export function checkRouteClause(c, what, sf, tag) {
   const braced = c.statements.length === 1 && ts.isBlock(c.statements[0]);
   if (!braced) refuseTopDecls(c, what, sf, tag);
   refuseLeaving(c, what, sf, tag, () => {});
@@ -382,14 +382,14 @@ function checkRouteClause(c, what, sf, tag) {
 
 /* Whether the end of a statement list cannot be reached: its last
  * statement's cannot. Conservative: false when unsure. */
-function listEndsAbruptly(stmts) {
+export function listEndsAbruptly(stmts) {
   return stmts.length > 0 && endsAbruptly(stmts.at(-1));
 }
 
 /* Whether the end of statement `s` cannot be reached (it always returns or
  * throws, or jumps elsewhere). Conservative: false when unsure (a loop, a
  * labeled statement, a `break`, a call that never returns). */
-function endsAbruptly(s) {
+export function endsAbruptly(s) {
   if (ts.isReturnStatement(s) || ts.isThrowStatement(s)) return true;
   if (ts.isBlock(s)) return listEndsAbruptly(s.statements);
   if (ts.isIfStatement(s)) return !!s.elseStatement && endsAbruptly(s.thenStatement) && endsAbruptly(s.elseStatement);
@@ -432,7 +432,7 @@ function dispatcherBody(names, params, indent) {
   return `{\n${indent}  return (\n${calls}\n${indent}  );\n${indent}}`;
 }
 
-function indentOf(text, pos) {
+export function indentOf(text, pos) {
   const lineStart = text.lastIndexOf("\n", pos - 1) + 1;
   const ws = text.slice(lineStart, pos);
   if (!/^[ ]*$/.test(ws)) throw new Error(`segment-switch: position ${pos} does not start a line`);
@@ -440,14 +440,14 @@ function indentOf(text, pos) {
 }
 
 /* A name, or a chain of property reads off a name or `this`. */
-function isPureRead(e) {
+export function isPureRead(e) {
   if (ts.isIdentifier(e) || e.kind === ts.SyntaxKind.ThisKeyword) return true;
   return ts.isPropertyAccessExpression(e) && !e.questionDotToken && ts.isIdentifier(e.name) && isPureRead(e.expression);
 }
 
 /* A string, number or no-substitution template literal, or a property
  * read off `this`. */
-function isPureInit(e) {
+export function isPureInit(e) {
   if (ts.isStringLiteral(e) || ts.isNumericLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) return true;
   let x = e;
   while (ts.isPropertyAccessExpression(x) && !x.questionDotToken) x = x.expression;
@@ -476,7 +476,7 @@ function checkClause(c, what, sf, tag) {
 
 /* Refuses a declaration of any kind at the top level of unbraced clause
  * `c`: it is scoped to the whole switch, so other clauses could see it. */
-function refuseTopDecls(c, what, sf, tag) {
+export function refuseTopDecls(c, what, sf, tag) {
   for (const s of c.statements) {
     let d = s;
     while (ts.isLabeledStatement(d)) d = d.statement;
@@ -488,7 +488,7 @@ function refuseTopDecls(c, what, sf, tag) {
 
 /* Refuses a `break`/`continue` in clause `c` (outside a nested function or
  * class) that leaves it, and calls `onReturn` on each `return` there. */
-function refuseLeaving(c, what, sf, tag, onReturn) {
+export function refuseLeaving(c, what, sf, tag, onReturn) {
   const visit = (n, labels, inLoop, inSwitch) => {
     if (ts.isFunctionLike(n) || ts.isClassLike(n)) return;
     if (ts.isReturnStatement(n)) onReturn(n);
@@ -508,7 +508,7 @@ function refuseLeaving(c, what, sf, tag, onReturn) {
  * (those scope their own): it hoists to the method's scope, which every
  * clause of the switch shares, so a segment cut could separate it from a
  * clause that uses it. */
-function refuseVar(node, what, sf, tag) {
+export function refuseVar(node, what, sf, tag) {
   const visit = (n) => {
     if (ts.isFunctionLike(n) || ts.isClassLike(n)) return;
     if (ts.isVariableDeclarationList(n) && (n.flags & ts.NodeFlags.BlockScoped) === 0) {
@@ -523,7 +523,7 @@ function isReturnTrue(s) {
   return ts.isReturnStatement(s) && s.expression?.kind === ts.SyntaxKind.TrueKeyword;
 }
 
-function collectSymbols(node, checker, out) {
+export function collectSymbols(node, checker, out) {
   const visit = (n) => {
     if (ts.isIdentifier(n)) {
       const s = checker.getSymbolAtLocation(n);
