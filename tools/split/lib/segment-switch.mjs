@@ -67,6 +67,16 @@
  * switch thus still lists every label, so an exhaustiveness check in its
  * default (`const rest: never = e`) still holds.
  *
+ * A prologue binding that no statement left in the method reads (every
+ * clause that read it went to a segment) leaves the method, with its
+ * leading comments (a binding is a pure read, see below, so reading it
+ * once fewer changes nothing).
+ *
+ * Statements after the switch (its tail) stay in the method, verbatim:
+ * they run when the default clause, which stays too, falls out of the
+ * switch, and a routed clause, like the clause it replaces (see below),
+ * never does.
+ *
  * Routing a label to a segment that switches on it again runs the same
  * clause exactly when the discriminant reads the same twice and the
  * clause never falls out of its segment. So it refuses unless:
@@ -227,9 +237,13 @@ export function segmentSwitchMethod({ tag, method, segments, keep }) {
 function routeSwitchMethod({ tag, method, segments, keep, m, params, existing, text, checker, psf }) {
   const names = segments.map((s) => s.name);
   const args = params.join(", ");
-  const stmts = [...m.body.statements];
-  const sw = stmts.pop();
-  if (!sw || !ts.isSwitchStatement(sw)) throw new Error(`${tag}: ${method}'s body does not end with a switch`);
+  // The prologue, the switch (the body's last top-level switch), and the
+  // tail after it (unit E12: walkStmt's), which stays where it is.
+  const bodyStmts = [...m.body.statements];
+  const swAt = bodyStmts.findLastIndex((s) => ts.isSwitchStatement(s));
+  if (swAt < 0) throw new Error(`${tag}: ${method}'s body has no switch`);
+  const stmts = bodyStmts.slice(0, swAt);
+  const sw = bodyStmts[swAt];
   const clauses = [...sw.caseBlock.clauses];
 
   // Already routed: the switch has, for every segment, a clause that only
@@ -333,9 +347,12 @@ function routeSwitchMethod({ tag, method, segments, keep, m, params, existing, t
     for (const c of run) collectSymbols(c, checker, used);
     collectSymbols(sw.expression, checker, used);
     // No local of the method but its parameters and the bindings a
-    // segment copies may reach the run from outside it.
+    // segment copies may reach the run from outside it. The method itself
+    // is a class member, not a local (a clause that recurses, as
+    // walkStmt's do through `this.walkStmt`, names it).
     for (const s of used) {
       for (const d of s.declarations ?? []) {
+        if (d === m) continue;
         const inMethod = d.pos >= m.pos && d.end <= m.end;
         const inRun = d.pos >= run[0].pos && d.end <= run.at(-1).end;
         if (inMethod && !inRun && !m.parameters.includes(d) && !copyable.has(s)) {
@@ -350,6 +367,18 @@ function routeSwitchMethod({ tag, method, segments, keep, m, params, existing, t
     edits.push([run[0].getFullStart(), run.at(-1).end, `${from === 0 ? "\n" : "\n\n"}${route}\n${clauseIndent}  this.${seg.name}(${args});\n${clauseIndent}  return;`]);
     return `\n\n${doc}\n${indent}${seg.name}${sig} {${lead.join("")}\n${indent}  ${switchHead}${body}${switchTail}\n${indent}}`;
   });
+  // A prologue binding the method itself no longer reads (every clause
+  // that read it went to a segment, which copies it) leaves the method
+  // (unit E12: walkStmt's `code`): it is a pure read, as above, so reading
+  // it once fewer changes nothing, and a binding nothing reads fails lint.
+  const stays = [...stmts, sw.expression, ...clauses.filter((c, i) => kept.has(i) || i === defIdx), ...bodyStmts.slice(swAt + 1)];
+  for (const p of prelude) {
+    const read = new Set();
+    for (const n of stays) if (n !== p.stmt) collectSymbols(n, checker, read);
+    if (read.has(p.symbol)) continue;
+    if (ts.getTrailingCommentRanges(text, p.stmt.end)?.length) throw new Error(`${tag}: ${method}: a comment trails ${p.stmt.getText(psf)}`);
+    edits.push([p.stmt.getFullStart(), p.stmt.end, ""]);
+  }
   edits.push([m.end, m.end, out.join("")]);
   writeFileSync(SRC, applyEdits(text, edits, tag));
   console.log(`${tag}: Assembler.${method} routes to ${names.join(", ")}`);

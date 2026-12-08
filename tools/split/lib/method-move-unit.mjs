@@ -20,6 +20,11 @@
  *      decorator, a computed name, an untyped parameter), and so is one
  *      whose name another Assembler member (a field included) also has,
  *      or one that references a declaration emitter.ts keeps (a cycle).
+ *      A get-only accessor moves the same way into a part of accessors
+ *      (`accessors` in place of `methods`): `satisfies ThisType<Assembler>
+ *      & PartAccessors`, each declared `readonly` on the interface, and
+ *      installPart defines it as the class body did (units E12 onward;
+ *      one with a setter, or without a type annotation, is refused).
  *   2. A doc comment that sat detached from its method (other members had
  *      been inserted between them) moves with the method (`detachedDocs`:
  *      the comment in member `in`'s leading comments that starts with
@@ -86,6 +91,7 @@ import {
   MAX_LINES,
   SRC,
   applyEdits,
+  checkMovableAccessor,
   checkMovableMethod,
   collect,
   importLine,
@@ -131,7 +137,9 @@ const ASSEMBLER_UNIT = Object.freeze({ ...ASSEMBLER, listStart: "  const parts: 
 
 /* `parts`: part path under the host's `out` (assembler/ by default; no
  * extension) → { header (the part file's header comment, without its
- * opening), exportName, methods (the class's method names it holds) }.
+ * opening), exportName, and either methods (the class's method names it
+ * holds) or accessors (the names of get-only accessors it holds, units
+ * E12 onward: a part of accessors, checked by checkMovableAccessor) }.
  * `host` and `init`: see the header (ANOTHER CLASS). */
 export function runMethodMoveUnit({ tag, host = ASSEMBLER_UNIT, init = null, parts: partsSpec, detachedDocs = [], keptComments = [], repoints = [], oversize = {} }) {
   const { src: HOST_FILE, out: PARTS_DIR, className: CLS } = host;
@@ -190,14 +198,16 @@ export function runMethodMoveUnit({ tag, host = ASSEMBLER_UNIT, init = null, par
 
   const partOf = new Map(); // method name → part
   const methodNode = new Map(); // method name → { node, span, imports, locals }
-  for (const [part, { methods }] of parts) {
-    for (const n of methods) {
+  for (const [part, { methods = [], accessors = [] }] of parts) {
+    if ((methods.length === 0) === (accessors.length === 0)) throw new Error(`${tag}: part ${part} must hold methods or accessors, not both or neither`);
+    for (const n of [...methods, ...accessors]) {
       if (partOf.has(n)) throw new Error(`${tag}: method ${n} assigned twice`);
       partOf.set(n, part);
       const nodes = cls.members.filter((m) => memberName(m) === n);
       if (nodes.length === 0) throw new Error(`${tag}: ${CLS} has no member ${n}`);
       if (memberNames.get(n) !== 1) throw new Error(`${tag}: ${n} names ${memberNames.get(n)} ${CLS} members (an overload or a field of the same name)`);
-      checkMovableMethod(nodes[0], n, psf, tag, CLS);
+      if (accessors.includes(n)) checkMovableAccessor(nodes[0], n, psf, tag, CLS);
+      else checkMovableMethod(nodes[0], n, psf, tag, CLS);
       const rec = { node: nodes[0], span: span(nodes[0], false), ...refsOf(nodes[0], null) };
       // A top-level value declaration left in the class's file is an
       // entry point, its state, or the class: a reference to one would be
@@ -291,11 +301,11 @@ export function runMethodMoveUnit({ tag, host = ASSEMBLER_UNIT, init = null, par
 
   // The parts, and the shared module.
   const rendered = []; // [file, text, line count, oversize]
-  for (const [part, { header, exportName, methods }] of parts) {
-    const ordered = [...methods].sort((a, b) => methodNode.get(a).node.pos - methodNode.get(b).node.pos);
+  for (const [part, { header, exportName, methods = [], accessors = [] }] of parts) {
+    const ordered = [...methods, ...accessors].sort((a, b) => methodNode.get(a).node.pos - methodNode.get(b).node.pos);
     const out = renderPart({
       part, header, exportName, methods: ordered, recs: ordered.map((n) => methodNode.get(n)), section: undefined,
-      imports, importDecls, moduleOf, byName, psf, tag: tag, host,
+      imports, importDecls, moduleOf, byName, psf, tag: tag, host, accessors: accessors.length > 0,
     });
     rendered.push([join(PARTS_DIR, `${part}.ts`), out, part in oversize]);
   }

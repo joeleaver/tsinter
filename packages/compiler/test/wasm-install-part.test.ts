@@ -4,7 +4,7 @@
  * them, and a real Assembler instance, whose fields must not hide them;
  * and the same for BytesBuilder (typedarrays.ts, parts under typed/). */
 import { describe, expect, test } from "vitest";
-import { installPart, installedPartMethods, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { installPart, installedPartMethods, type PartAccessors, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";
 import { Assembler } from "../src/backend/wasm/emitter.js";
 import { inlineArrayCallbacks } from "../src/backend/wasm/inline-hof.js";
 import { lowerResumableFunctions } from "../src/backend/wasm/statemachine.js";
@@ -218,12 +218,49 @@ describe("installPart", () => {
     expect(() => installPart(C, { toString: () => "x" })).toThrow(/C\.toString is already defined/);
   });
 
-  test("refuses a property that is not a plain method", () => {
+  test("refuses a property that is neither a plain method nor a get-only accessor", () => {
     class C {}
-    const getter = Object.defineProperty({}, "g", { get: () => () => 1, enumerable: true }) as PartMethods;
-    expect(() => installPart(C, getter)).toThrow(/g is not a plain method/);
-    expect(() => installPart(C, { n: 1 } as unknown as PartMethods)).toThrow(/n is not a plain method/);
+    const both = {
+      get g(): number {
+        return 1;
+      },
+      set g(_: number) {},
+    };
+    const setter = Object.defineProperty({}, "s", { set: () => {}, enumerable: true }) as PartAccessors;
+    expect(() => installPart(C, { ok: () => 1, n: 1 } as unknown as PartMethods)).toThrow(/n is neither a plain method nor a get-only accessor/);
+    expect(() => installPart(C, both)).toThrow(/g is neither a plain method nor a get-only accessor/);
+    expect(() => installPart(C, setter)).toThrow(/s is neither a plain method nor a get-only accessor/);
     expect(Object.getOwnPropertyNames(C.prototype)).toEqual(["constructor"]);
+  });
+
+  test("defines each get-only accessor as the class body defines one (configurable, not enumerable, no setter), with this the instance", () => {
+    class C extends Probe {}
+    const part = {
+      get twice(): number {
+        return this.size * 2;
+      },
+    } satisfies ThisType<C> & PartAccessors;
+    installPart(C, part);
+    const added = Object.getOwnPropertyDescriptor(C.prototype, "twice");
+    const own = Object.getOwnPropertyDescriptor(Probe.prototype, "size");
+    expect(added?.get).toBe(Object.getOwnPropertyDescriptor(part, "twice")?.get);
+    expect({ ...added, get: null }).toEqual({ ...own, get: null });
+    expect((new C() as C & typeof part).twice).toBe(4);
+    expect(Object.keys(C.prototype)).toEqual([]);
+    expect(installedPartMethods(C)).toEqual(["twice"]);
+  });
+
+  test("refuses an accessor named like a member, and installs nothing", () => {
+    class C extends Probe {}
+    installPart(C, { early: () => 0 });
+    const clash = (name: string): PartAccessors =>
+      Object.defineProperty({ get fresh(): number { return 0; } }, name, { get: () => 1, enumerable: true });
+    expect(() => installPart(C, clash("size"))).toThrow(/C\.size is already defined/);
+    expect(() => installPart(C, clash("base"))).toThrow(/C\.base is already defined/);
+    expect(() => installPart(C, clash("early"))).toThrow(/C\.early is already defined/);
+    expect(() => installPart(C, clash("valueOf"))).toThrow(/C\.valueOf is already defined/);
+    expect(Object.hasOwn(C.prototype, "fresh")).toBe(false);
+    expect(installedPartMethods(C)).toEqual(["early"]);
   });
 
   test("records what it installed, per class and in order; a refused part records nothing", () => {
@@ -400,13 +437,19 @@ describe("the Assembler's parts", () => {
     expect([...installedPartMethods(Assembler)].sort()).toEqual(listed.sort());
   });
 
-  test("every method of every part is on Assembler.prototype, as installed, not enumerable", () => {
+  test("every method and accessor of every part is on Assembler.prototype, as installed, not enumerable", () => {
     for (const [name, part] of parts) {
       const keys = Object.keys(part);
       expect(keys.length, name).toBeGreaterThan(0);
       for (const key of keys) {
+        // Read descriptors, never the property: a part's getter run with
+        // the part as `this` would build on the wrong object.
         const d = Object.getOwnPropertyDescriptor(Assembler.prototype, key);
-        expect(d?.value, `${name}.${key}`).toBe((part as Record<string, unknown>)[key]);
+        const own = Object.getOwnPropertyDescriptor(part, key);
+        if (own?.get !== undefined) {
+          expect(d?.get, `${name}.${key}`).toBe(own.get);
+          expect(d?.set, `${name}.${key}`).toBeUndefined();
+        } else expect(d?.value, `${name}.${key}`).toBe(own?.value);
         expect(d?.enumerable, `${name}.${key}`).toBe(false);
       }
     }
