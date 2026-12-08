@@ -3,7 +3,7 @@
  * (dynFrom, dynCheck).
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "../../dyn.js";
+import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "../../dynb/layout.js";
 import { emitFlatCast, emitIfFlat } from "../../strings.js";
 import type { WinForm } from "../../slices.js";
 import { F64, I32 } from "../../module.js";

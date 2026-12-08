@@ -3,7 +3,7 @@
  * template strings and the global reads.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { DK, DYN_KIND } from "../../../dyn.js";
+import { DK, DYN_KIND } from "../../../dynb/layout.js";
 import { callCacheableName } from "../../../ic-call.js";
 import { F64 } from "../../../module.js";
 import type { WExpr } from "../../../statemachine.js";

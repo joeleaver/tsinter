@@ -5,7 +5,7 @@ import { DYN, F64, IrExpr, IrType, JSVAL, STRING, arrayOf, typeEquals } from "..
 import { isJsSourceFile, locOf } from "../../program.js";
 import { neverTaintedJsType, jsMixedObjectUnion } from "../binding-types.js";
 import { lowerDynArrLit } from "../dyn-array-make.js";
-import { strCharsCall } from "../lower-containers.js";
+import { strCharsCall } from "../containers/array-from.js";
 import { v8SpreadSpelling } from "../calls/v8-spelling.js";
 import { underConstAssertion, unitOnlyUnion } from "../../types.js";
 import { lowerTernary } from "./conditional.js";

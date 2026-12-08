@@ -4,7 +4,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrExpr } from "../../../../../ir/nodes.js";
-import { DK, DYN_KIND, DYN_REF } from "../../../dyn.js";
+import { DK, DYN_KIND, DYN_REF } from "../../../dynb/layout.js";
 import { emitDynArrLit } from "../../../dyn-arr-lit.js";
 import { icCacheableKey } from "../../../ic-read.js";
 import { emitFlatCast } from "../../../strings.js";

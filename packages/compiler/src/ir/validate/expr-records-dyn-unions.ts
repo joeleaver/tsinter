@@ -131,7 +131,24 @@ export function checkRecordDynUnionExprs(cx: CheckCx, e: IrExpr): void {
         const vk = e.value.type.kind;
         if (vk !== "record" && vk !== "object") err(`${e.kind} on a ${vk} value: only a typed record, tuple or class instance has a level`, e.loc);
         if (e.kind === "typedIntegrity") expectType(e.value, e.type, "typedIntegrity result");
-        else if (e.type.kind !== (e.nonzero === true ? "bool" : "f64")) err(`typedLevel must be ${e.nonzero === true ? "bool" : "number"}`, e.loc);
+        else if (e.type.kind !== (e.nonzero === true || e.anyDefined === true ? "bool" : "f64")) err(`typedLevel must be ${e.nonzero === true || e.anyDefined === true ? "bool" : "number"}`, e.loc);
+        if (e.kind === "typedLevel" && (e.defined !== undefined || e.anyDefined === true)) {
+          if (vk !== "object" || e.nonzero === true || (e.defined !== undefined && e.anyDefined === true)) err("typedLevel defined / anyDefined reads a class instance's presence words, one way", e.loc);
+          if (e.defined !== undefined && (!Number.isInteger(e.defined) || e.defined < 1 || e.defined >= 2 ** 30)) err(`typedLevel defined mask ${e.defined} out of range`, e.loc);
+        }
+        if (e.kind === "typedLevel" && e.word !== undefined && (e.defined === undefined || !Number.isInteger(e.word) || e.word < 1)) err(`typedLevel word ${e.word} needs a defined mask and a spill word >= 1`, e.loc);
+        break;
+      }
+      case "typedDefined": {
+        checkExpr(e.value);
+        if (!undefSlots) err("typedDefined outside an undefSlots module (SEMANTICS.md S156)", e.loc);
+        if (e.value.type.kind !== "object") err(`typedDefined on a ${e.value.type.kind} value: only a class instance counts its fields`, e.loc);
+        if (e.type.kind !== "void") err("typedDefined must be void", e.loc);
+        for (const [what, v] of [["set", e.set], ["keep", e.keep]] as const) {
+          if (!Number.isInteger(v) || v < 0 || v >= 2 ** 30) err(`typedDefined ${what} ${v} out of range`, e.loc);
+        }
+        if (e.set === 0) err("typedDefined stores nothing", e.loc);
+        if (e.word !== undefined && (!Number.isInteger(e.word) || e.word < 1)) err(`typedDefined word ${e.word}: a spill word is >= 1`, e.loc);
         break;
       }
       case "recordOvfKeys": {

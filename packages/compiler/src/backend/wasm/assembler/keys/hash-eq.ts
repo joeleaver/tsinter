@@ -5,8 +5,8 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrType, typeKey, RUNTIME_ERROR_CLASSES } from "../../../../ir/nodes.js";
-import { VEC_IDH } from "../../arrays.js";
-import { MAP_IDH } from "../../maps.js";
+import { VEC_IDH } from "../../vec/layout.js";
+import { MAP_IDH } from "../../map/layout.js";
 import { Code } from "../../code.js";
 import { F64, I32, type ValType } from "../../module.js";
 import { valKey } from "../code-helpers.js";

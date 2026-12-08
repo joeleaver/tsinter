@@ -5,7 +5,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrExpr, SrcLoc } from "../../../../ir/nodes.js";
-import { DK, DYN_KIND } from "../../dyn.js";
+import { DK, DYN_KIND } from "../../dynb/layout.js";
 import { countArgVec } from "../../ic-stats.js";
 import { CallIc, DIRECT_MAX } from "../../ic-call.js";
 import { icCacheableKey, ReadIc, type IcLocals } from "../../ic-read.js";

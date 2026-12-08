@@ -33,7 +33,8 @@
  * objmodel.ts's `om.integrity` and `om.isIntegrity` keep only the hook
  * (`emitTypedIntegrityHook`). */
 import { Code } from "./code.js";
-import { DK, DYN_KIND, DYN_REF, type DynBuilder } from "./dyn.js";
+import type { DynBuilder } from "./dyn.js";
+import { DK, DYN_KIND, DYN_REF } from "./dynb/layout.js";
 import { dataViewPayloadT } from "./dyn-typed-ctor.js";
 import { I32 } from "./module.js";
 

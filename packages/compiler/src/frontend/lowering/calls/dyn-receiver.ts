@@ -5,14 +5,9 @@ import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, F64, IrExpr, IrStmt, JSVAL, STRING, SrcLoc, isUnitType } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { declaredOverDynamic } from "../../declared-dynamic.js";
-import {
-  bufEncoding,
-  dynStringReceiver,
-  lowerDynArrayFilterCall,
-  lowerDynArrayFlatMapCall,
-  lowerRegexMethodCall,
-  lowerStringMethodCall,
-} from "../lower-containers.js";
+import { bufEncoding } from "../containers/buffer-instance.js";
+import { dynStringReceiver, lowerDynArrayFilterCall, lowerDynArrayFlatMapCall } from "../containers/dyn-receivers.js";
+import { lowerRegexMethodCall, lowerStringMethodCall } from "../containers/string-regex.js";
 import { codePointAtOn } from "../lower-stdlib-members.js";
 import { lowerDynObjectLiteral } from "../exprs/dyn-object-literal.js";
 import { probeLowerHeld, holdProbe } from "../exprs/probes.js";
@@ -343,7 +338,7 @@ const DYN_PROTO_METHOD_NAMES = new Set([
 ]);
 
 /** String.prototype's Annex B HTML methods — the wasm dyn ladder's
- * STR_UNSUPPORTED set (backend/wasm/dyn.ts). */
+ * STR_UNSUPPORTED set (backend/wasm/dynb/names.ts). */
 const STR_LEGACY_HTML_METHODS = new Set([
   "anchor", "big", "blink", "bold", "fixed", "fontcolor", "fontsize", "italics", "link", "small", "strike", "sub", "sup",
 ]);
@@ -354,7 +349,7 @@ const STR_LEGACY_HTML_METHODS = new Set([
  * is-not-a-function where the kind's prototype lacks the name, and
  * fences LOUDLY on real-but-unimplemented pairs. */
 /** GH #183/#185: the methods an untyped Map, WeakMap or WeakSet answers
- * from its table (dyn.ts's BUILTIN_METHODS). */
+ * from its table (dynb/names.ts's BUILTIN_METHODS). */
 const BUILTIN_CONTAINER_METHODS = new Set(["get", "set", "has", "delete", "add", "clear", "forEach", "keys", "values", "entries"]);
 
 /** Is the call's value only iterated: spread (`[...x]`, `f(...x)`), a

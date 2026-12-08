@@ -39,7 +39,8 @@
  */
 import { Code } from "./code.js";
 import { I32, ModuleBuilder, type ValType } from "./module.js";
-import { LEN, type VecInfo } from "./arrays.js";
+import type { VecInfo } from "./arrays.js";
+import { LEN } from "./vec/layout.js";
 import { HOST_STR_KIND_CWD } from "./abi.js";
 
 /* ── ASCII code points this file compares against, named once ────────── */
@@ -68,7 +69,7 @@ export interface PathDeps {
    * (the frontend lowers every call, including the 0-ary forms, into
    * ONE `arrayLit` of this exact shape; CP1 §2/design §5.2). Length is
    * `structGet(stringVecInfo().struct, LEN)` directly (every builder in
-   * this codebase reads a vec's length that way — arrays.ts's own LEN
+   * this codebase reads a vec's length that way — vec/layout.ts's own LEN
    * constant, imported above); `stringVecGet` is the bounds-checked
    * `%w.vec.get:<key>(vec, f64 index) -> str` function index. */
   stringVecInfo: () => VecInfo;

@@ -120,6 +120,10 @@ export interface ClassInfo {
    * (assembler/integrity/live.ts), inherited like `idh`; undefined
    * otherwise. */
   level?: number;
+  /** S156: how many spill words (i32, start 0) follow the level slot, on a
+   * hierarchy whose presence bits do not all fit in it
+   * (assembler/integrity/live.ts); undefined when none. */
+  spill?: number;
 }
 
 export interface ClassDeps {
@@ -166,6 +170,8 @@ export interface ClassDeps {
   idSlot?: boolean;
   /** S156: the hierarchy roots whose user-rooted classes carry a level. */
   levelRoots?: ReadonlySet<string>;
+  /** S156: the spill words of each such root that has any. */
+  levelSpill?: ReadonlyMap<string, number>;
 }
 
 export class ClassBuilder {
@@ -592,7 +598,8 @@ export class ClassBuilder {
     const streamRooted = kind === "stream";
     const userIdh = this.deps.idSlot === true && kind === "user";
     const userLevel = kind === "user" && this.deps.levelRoots?.has(meta.root.def.name) === true;
-    const prefixCount = (meta.hierarchy ? 1 : 0) + (userIdh ? 1 : 0) + (userLevel ? 1 : 0) + (emitterRooted ? 2 : 0) + (streamRooted ? 1 : 0);
+    const spill = userLevel ? this.deps.levelSpill?.get(meta.root.def.name) ?? 0 : 0;
+    const prefixCount = (meta.hierarchy ? 1 : 0) + (userIdh ? 1 : 0) + (userLevel ? 1 + spill : 0) + (emitterRooted ? 2 : 0) + (streamRooted ? 1 : 0);
     const fieldBase = prefixCount;
     // An error-rooted class SUBTYPES errT, so its first three flattened
     // fields — %Error's name/message/%code — are errT's own declarations
@@ -609,12 +616,14 @@ export class ClassBuilder {
       fieldType: new Map(meta.def.fields.map((f) => [f.name, f.type])),
       ...(userIdh ? { idh: meta.hierarchy ? 1 : 0 } : {}),
       ...(userLevel ? { level: (meta.hierarchy ? 1 : 0) + (userIdh ? 1 : 0) } : {}),
+      ...(spill > 0 ? { spill } : {}),
     };
     this.infos.set(name, info);
     const fields: FieldType[] = [];
     if (meta.hierarchy) fields.push({ storage: this.ciRef(), mutable: false });
     if (userIdh) fields.push({ storage: I32, mutable: true });
     if (userLevel) fields.push({ storage: I32, mutable: true });
+    for (let n = spill; n > 0; n--) fields.push({ storage: I32, mutable: true });
     if (emitterRooted) {
       fields.push({ storage: this.deps.emitterRegRef(), mutable: true });
       fields.push({ storage: this.deps.softType(STRING), mutable: false });

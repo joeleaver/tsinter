@@ -13897,7 +13897,17 @@ now keep that level, and every write to them meets it as Node's does:
   `this` a subclass's field throws "Cannot define property z, object is not
   extensible", in sloppy code too (a redeclared base field on a sealed
   value: "Cannot redefine property: z"); an initializer-less declared field
-  is checked the same way;
+  and a parameter property (defined before the declared fields, as Node's
+  transform emits it) are checked the same way;
+- a field is a property of the instance only from its define (a `declare`d
+  field, or a JavaScript class's constructor-assigned property, from its
+  first assignment), so during construction a write to a field not yet
+  defined (from code the base constructor runs after it froze, sealed or
+  prevented extensions of `this`, from a field initializer that did, or
+  through a half-built instance that leaked) is an add: "Cannot add
+  property z, object is not extensible", skipped in sloppy code; such an
+  instance keeps only the fields defined so far, and `isSealed`/`isFrozen`
+  answer from those (a non-extensible instance with none defined is both);
 - an accessor property's setter stays callable (only data properties are
   checked); `#private` fields are not properties and never are.
 
@@ -13923,9 +13933,38 @@ something can see it (a guarded write, a query): a record shape gains one
 trailing i32 field, a class hierarchy one slot at its root. A program that
 never freezes a typed value compiles to the same bytes as before. A write
 to a representation that something freezes reads the level inline and
-calls an out-of-line check only when it is not 0.
+calls an out-of-line check only when it is not 0. A frozen class
+hierarchy's slot also records, below the level's two bits, which of the
+instance's public fields are properties so far: a count for the fields
+whose order is fixed at compile time (every define, and each `declare`d or
+JavaScript constructor-assigned field that is FIXED: its first write is
+its constructor's top-level `this.f = …`, which every returning path
+runs, and nothing before it can write the field on the instance), and one
+bit for each other such field (FLOATING). Whether earlier code can write
+the field follows the instance itself: the constructor's code before the
+assignment, base constructors, initializers and every function the
+instance is passed to, transitively (overrides included for a virtual
+call); if the instance is stored, captured, returned, thrown or handed to
+code not followed, it escapes, and then the field floats exactly when the
+program writes it anywhere other than that top-level assignment (every
+such write may be first). Floating bits that do not fit in the slot
+beside the count go to SPILL words: extra i32 fields right past the
+slot, 30 bits each, which only a hierarchy that needs them carries (a
+program with no freeze, seal or preventExtensions, and a hierarchy that
+fits, keeps its layout). The write check and the queries read the spill
+words too. Each constructor of the hierarchy that defines public fields
+stores the count once after its defines (once more before an initializer
+that runs code, when defines precede it, and once, guarded, after each
+fixed field's first assignment); a floating field's bit is set by a
+guarded store after each write that may be its first. Only the
+out-of-line check and the queries read the word, so writes cost what they
+did; a class with no public field stores nothing.
 
-**The stops:**
+**The stops:** (none for how many fields a hierarchy has, or in what
+order its `declare`d or JavaScript constructor-assigned fields are first
+written: a first write may be anywhere, a branch, a loop, a method or
+function the constructor calls, a method called after construction, and
+is always tracked)
 - freeze/seal/preventExtensions of a function, a class or a `.prototype`:
   SC1090 at build time (GH #383);
 - any of the six on an array other than a tuple, a `Map`, a `Set`, a typed
@@ -13943,9 +13982,6 @@ calls an out-of-line check only when it is not 0.
   only when the level is not 0 and the field holds undefined, which is
   rare: a record shape with an optional field almost always tracks
   presence (an ordered shape), and then the answer is exact;
-- `isSealed`/`isFrozen` of a class whose own instances have no public field
-  while some subclass's do (the answer depends on the run-time class):
-  SC1090 at build time;
 - a frozen representation (or one reaching it through a field, element or
   arm) crossing into dynamic code (`unknown`, `any`, a view): SC1090 at
   build time, since the dynamic side would not see its level;
@@ -13956,23 +13992,24 @@ calls an out-of-line check only when it is not 0.
   binding takes S125's named copy refusal. The statement form, and
   `Object.freeze(this)` in a constructor, compile.
 
-**Divergence kept:** a subclass's own field is a slot from allocation
-here, where in Node it is absent until the subclass's field definitions
-run. So a write to it in that window (from code the base constructor runs
-after it froze, sealed or prevented extensions of `this`) differs: on a
-frozen instance it throws "Cannot assign to read only property 'z' …"
-where Node throws "Cannot add property z, object is not extensible"; on a
-sealed or non-extensible instance it lands where Node throws (strict) or
-skips it (sloppy). The construction then throws "Cannot define property
-z" at the subclass's define in both, so only a program that catches inside
-that window, or keeps a reference to the half-built instance, can tell.
-
 The legacy C and LLVM lanes keep their fresh-literal `Object.freeze` and
 nothing else.
 **Tested by:** corpus `3025-typed-freeze-records.ts` (strict),
 `3026-typed-freeze-records-sloppy/main.ts` (sloppy: its package.json says
-"commonjs"), `3027-typed-freeze-classes.ts`
-and `3028-typed-freeze-tuples.ts`, on both lanes against Node;
+"commonjs"), `3027-typed-freeze-classes.ts`,
+`3028-typed-freeze-tuples.ts`, `3029-typed-freeze-construction.ts` (the
+construction window: seal, preventExtensions and freeze in a base, a write
+caught inside the window, half-built instances, three levels, a freeze in
+a field initializer, a `declare`d field) and
+`3030-typed-freeze-construction-js/main.ts` (a JavaScript class's
+constructor-assigned properties), on both lanes against Node;
 `packages/compiler/test/wasm-typed-integrity.test.ts` (each stop, byte
-identity without a freeze, the class level slot, the guard's shape, and an IR
-walk that finds every write to a frozen representation guarded).
+identity without a freeze, the class level slot, the guard's shape, an IR
+walk that finds every write to a frozen representation guarded, the
+construction window in sloppy code, parameter properties, first writes the constructor may or may not
+reach (calls, overrides, escapes, early returns), and a query whose
+answer depends on the run-time class) and
+`packages/compiler/test/wasm-typed-integrity-spill.test.ts` (an escape
+before a field's only write, 31 fields first written in a method, and 65
+floating fields across two spill words, against Node on both lanes, plus
+where the bits go).

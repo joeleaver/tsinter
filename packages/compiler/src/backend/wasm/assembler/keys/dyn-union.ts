@@ -3,8 +3,8 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrType, type SrcLoc, isUnitType } from "../../../../ir/nodes.js";
-import { VEC_IDH } from "../../arrays.js";
-import { DK, DYN_KIND, DYN_NUM, DYN_REF, VIEW_SIG, VIEW_TOKEN, OBJ_IDH } from "../../dyn.js";
+import { VEC_IDH } from "../../vec/layout.js";
+import { DK, DYN_KIND, DYN_NUM, DYN_REF, VIEW_SIG, VIEW_TOKEN, OBJ_IDH } from "../../dynb/layout.js";
 import { emitFlatCast } from "../../strings.js";
 import { UNDEF_UNION_TAG } from "../../undef.js";
 import { Code } from "../../code.js";

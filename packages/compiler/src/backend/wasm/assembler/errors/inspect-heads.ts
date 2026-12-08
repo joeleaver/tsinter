@@ -5,7 +5,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { RUNTIME_ERROR_CLASSES } from "../../../../ir/nodes.js";
 import { CI_PRE } from "../../classes.js";
-import { DK, DYN_KIND } from "../../dyn.js";
+import { DK, DYN_KIND } from "../../dynb/layout.js";
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
 import { ERR_NAME } from "../consts/layout.js";

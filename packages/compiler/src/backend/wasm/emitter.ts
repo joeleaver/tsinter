@@ -2204,6 +2204,8 @@ export class Assembler {
         return this.emitTypedIntegrity(e);
       case "typedLevel":
         return this.emitTypedLevel(e);
+      case "typedDefined":
+        return this.emitTypedDefined(e);
       case "dynInvoke":
       case "caughtToDyn":
       case "dynTest":

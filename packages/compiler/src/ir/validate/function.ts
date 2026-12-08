@@ -256,6 +256,7 @@ export function validateFunction(
       case "recordOrder":
       case "typedIntegrity":
       case "typedLevel":
+      case "typedDefined":
       case "recordOvfKeys":
       case "dynFrom":
       case "dynFromJsval":

@@ -126,8 +126,24 @@ export type IrExprClass =
   /** SEMANTICS.md S156: the integrity level of a typed record, tuple or
    * class instance (`value`, borrowed): 0 extensible, 1 non-extensible, 2
    * sealed, 3 frozen, as an f64 — or with `nonzero`, the bool "level is
-   * not 0". A representation nothing freezes answers 0. */
-  | { kind: "typedLevel"; value: IrExpr; nonzero?: true; type: IrType; loc: SrcLoc }
+   * not 0". A representation nothing freezes answers 0. With `defined`
+   * (a class instance only, a mask below 2^30), its PRESENCE word (which
+   * of its hierarchy's public fields are properties so far,
+   * frontend/lowering/integrity-presence.ts) and'd with the mask, as an
+   * f64; 0 where nothing freezes the hierarchy. With `word` (n > 0), the
+   * mask reads the hierarchy's n-th SPILL word instead: an i32 past the
+   * level slot holding floating bits that did not fit in it. With
+   * `anyDefined` (a class instance only), the bool "some public field is a
+   * property": the presence word or any spill word is not 0. */
+  | { kind: "typedLevel"; value: IrExpr; nonzero?: true; defined?: number; word?: number; anyDefined?: true; type: IrType; loc: SrcLoc }
+  /** SEMANTICS.md S156: a store into the class instance `value`'s
+   * presence word (void): it becomes `(word & keep) | set`. Unguarded, it
+   * directly follows a successful field define (the level is 0 there);
+   * `guarded`, it follows a write that may be a field's first and stores
+   * only while the level is 0 (a refused sloppy write added nothing).
+   * With `word` (n > 0), the store goes to the n-th spill word instead
+   * (`typedLevel`). Nothing where nothing reads the level. */
+  | { kind: "typedDefined"; value: IrExpr; set: number; keep: number; word?: number; guarded?: true; type: IrType; loc: SrcLoc }
   /** Field read `obj.f`. Refcounted fields come out retained (+1). */
   | { kind: "fieldGet"; obj: IrExpr; className: string; field: string; type: IrType; loc: SrcLoc }
   /** Record literal `{ a: 1, b: "x" }`. `type` is the record type; `fields`

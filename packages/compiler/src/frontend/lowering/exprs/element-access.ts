@@ -19,7 +19,7 @@ import { viewableClass } from "../class-views.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { stdlibGlobalNameOf } from "../surfaces.js";
 import { neverResidueTsBinding, neverTaintedJsType } from "../binding-types.js";
-import { lowerNpmStaticSafeIndexRead } from "../lower-containers.js";
+import { lowerNpmStaticSafeIndexRead } from "../containers/indexed-reads.js";
 import { npmStaticPackageOfPath } from "../../npm-static.js";
 import { lowerEnumAccess } from "../lower-enums.js";
 import { expandoMemberRead } from "../lower-expando.js";

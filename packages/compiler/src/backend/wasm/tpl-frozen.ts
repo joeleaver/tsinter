@@ -12,7 +12,7 @@
  * Present only where the module builds such an array (DynDeps.tpl, the
  * tplLive gate), so every other module is byte-identical. */
 import type { DynBuilder } from "./dyn.js";
-import { DK, DYN_KIND, DYN_REF } from "./dyn.js";
+import { DK, DYN_KIND, DYN_REF } from "./dynb/layout.js";
 import { Code } from "./code.js";
 import { emitFlatCast } from "./strings.js";
 import { I32, type ValType } from "./module.js";

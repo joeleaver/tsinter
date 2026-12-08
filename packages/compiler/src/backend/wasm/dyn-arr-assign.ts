@@ -9,7 +9,8 @@
  * then written before the next key is looked at (dyn-assign-walk.ts), as
  * Node does; any other source cannot change under the copy, so its
  * members are listed and then written. */
-import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, ENTRY_VALUE, type DynBuilder } from "./dyn.js";
+import type { DynBuilder } from "./dyn.js";
+import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, ENTRY_VALUE } from "./dynb/layout.js";
 import { emitOwnEnumWalk, ownEnumWalkLocalTypes, ownEnumWalkLocalsAt, type OwnEnumWalkLocals } from "./dyn-assign-walk.js";
 import { Code } from "./code.js";
 import { I32, type ValType } from "./module.js";

@@ -404,7 +404,7 @@ export const exprGeneratorsRegexPart = {
             // doubly confirmed against the reference).
             // NOTE the operand shape is the OPPOSITE of "test": here the
             // receiver is the SUBJECT STRING (`str.search(re)`) and the
-            // regex is args[0] — lower-containers.ts's own construction,
+            // regex is args[0] — lowering/containers/string-regex.ts's own construction,
             // confirmed by reading it directly (a real bug caught by the
             // smoke test below: the first draft had these swapped, which
             // WasmGC validation caught immediately as a local.set type

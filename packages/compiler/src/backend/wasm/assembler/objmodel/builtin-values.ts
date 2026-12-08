@@ -4,7 +4,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { A_C, A_E, A_W, HAS_CONF, HAS_ENUM, HAS_GET, HAS_VALUE, HAS_WRITABLE } from "../../objmodel.js";
-import { DK, DYN_KIND, DYN_REF } from "../../dyn.js";
+import { DK, DYN_KIND, DYN_REF } from "../../dynb/layout.js";
 import { emitFlatCast } from "../../strings.js";
 import { Code } from "../../code.js";
 import { F64, I32 } from "../../module.js";

@@ -5,7 +5,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrExpr } from "../../../../ir/nodes.js";
-import { DK, DYN_KIND, DYN_REF } from "../../dyn.js";
+import { DK, DYN_KIND, DYN_REF } from "../../dynb/layout.js";
 import { PROM_KIND, PROM_REF, PROM_STATE, RACEE_DST, RACEE_SRC } from "../../promises.js";
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";

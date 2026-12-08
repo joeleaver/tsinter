@@ -186,7 +186,7 @@ import { isUndefExpr } from "./undef-values.js";
     }
     // The direct producers: re.exec(s) / s.match(re) — the receiver's
     // mapped type pins the STDLIB operation (a regex for exec, a string
-    // or its nullable spelling for match — the claim lower-containers
+    // or its nullable spelling for match — the claim containers/string-regex.ts
     // makes), so a user method that happens to be named `match` with a
     // regex argument never traces.
     if (ts.isCallExpression(expr) && ts.isPropertyAccessExpression(expr.expression)) {

@@ -121,26 +121,8 @@ import { InspBuffer } from "./inspect-buffer.js";
 import { emitArrItems, emitCfItem, emitNumAt, type ArrItemsDeps } from "./inspect-arr-items.js";
 import { ERR_MSG_UNSURE, ERR_OWN_NAME } from "../../ir/nodes.js";
 import { emitFlatCast } from "./strings.js";
-import {
-  BYTES_PAYLOAD_IS_BUFFER,
-  DK,
-  DYN_KIND,
-  DYN_NUM,
-  DYN_REF,
-  ENTRY_KEY,
-  ENTRY_VALUE,
-  FN_CLOS,
-  FN_PROTO,
-  FN_SIG,
-  OBJ_ENTRIES,
-  OBJ_LEN,
-  OBJ_PROTO,
-  OBJ_PROTO_MAP,
-  OBJ_PROTO_NULL,
-  OBJ_PROTO_WEAKMAP,
-  VIEW_TOKEN,
-  type DynBuilder,
-} from "./dyn.js";
+import type { DynBuilder } from "./dyn.js";
+import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF, ENTRY_KEY, ENTRY_VALUE, FN_CLOS, FN_PROTO, FN_SIG, OBJ_ENTRIES, OBJ_LEN, OBJ_PROTO, OBJ_PROTO_MAP, OBJ_PROTO_NULL, OBJ_PROTO_WEAKMAP, VIEW_TOKEN } from "./dynb/layout.js";
 import { F64, I32, ModuleBuilder, type ValType } from "./module.js";
 
 /** Node's `ctx.maxStringLength` default (inspectDefaultOptions). */

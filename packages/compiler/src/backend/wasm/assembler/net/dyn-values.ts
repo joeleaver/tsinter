@@ -5,7 +5,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { BYTES_U8 } from "../../../../ir/nodes.js";
-import { DYN_NUM, DYN_REF } from "../../dyn.js";
+import { DYN_NUM, DYN_REF } from "../../dynb/layout.js";
 import { emitFlatCast } from "../../strings.js";
 import { Code } from "../../code.js";
 import { I32, type FieldType, type ValType } from "../../module.js";

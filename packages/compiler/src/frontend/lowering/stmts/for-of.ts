@@ -6,7 +6,8 @@ import { lowerForOfGenerator } from "../lower-generators.js";
 import { classGenIteratorOf, classGenIteratorOpenCall, refuseLabeledExitFromClassIterable } from "../lower-iterables.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, arrayOf, typeEquals } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
-import { ForOfIterProjection, lowerForOfArrayIter, lowerForOfMap, lowerForOfSearchParams, lowerForOfSet } from "../lower-containers.js";
+import { ForOfIterProjection, lowerForOfArrayIter, lowerForOfSearchParams } from "../containers/for-of-iters.js";
+import { lowerForOfMap, lowerForOfSet } from "../containers/for-of-map-set.js";
 import { streamSidesOf } from "../lower-stream.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
@@ -256,7 +257,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
           return lowerForOfSearchParams(L, stmt, L.lowerExpr(src.expression.expression), proj);
         }
         // ARRAY keys()/entries() projections: the live index walk yielding
-        // the index or the [index, element] pair (lower-containers).
+        // the index or the [index, element] pair (containers/for-of-iters.ts).
         // `values` falls through to the receiver unwrap below.
         if (recv?.kind === "array" && (proj === "keys" || proj === "entries")) {
           const container = L.lowerExpr(src.expression.expression);
@@ -354,7 +355,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
       }
       if (iterable.type.kind === "map") {
         // Maps iterate [key, value] entries with the forEach desugar's
-        // live-iteration contract (lower-containers).
+        // live-iteration contract (containers/for-of-map-set.ts).
         return lowerForOfMap(L, stmt, iterable, iterable.type);
       }
       if (iterable.type.kind === "set") {
@@ -362,7 +363,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
       }
       if (iterable.type.kind === "searchParams") {
         // URLSearchParams iterates [name, value] pairs with the live
-        // index walk (lower-containers).
+        // index walk (containers/for-of-iters.ts).
         return lowerForOfSearchParams(L, stmt, iterable);
       }
       if (iterable.type.kind === "generator") {

@@ -3,7 +3,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrExpr, type IrType, DYN, VOID } from "../../../../ir/nodes.js";
-import { DK, DYN_KIND } from "../../dyn.js";
+import { DK, DYN_KIND } from "../../dynb/layout.js";
 import {
   RS_HWM,
   RS_AUTO_DESTROY,

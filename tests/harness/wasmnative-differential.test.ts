@@ -1077,6 +1077,8 @@ const CLAIM_FLOOR: string[] = [
   "3026-typed-freeze-records-sloppy/main.ts",
   "3027-typed-freeze-classes.ts",
   "3028-typed-freeze-tuples.ts",
+  "3029-typed-freeze-construction.ts",
+  "3030-typed-freeze-construction-js/main.ts",
   "3033-typed-array-dyn-integrity.ts",
   "3034-float64array-basics.ts",
   "3035-float64array-buffer.ts",

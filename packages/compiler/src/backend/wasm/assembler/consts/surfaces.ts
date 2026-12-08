@@ -3,7 +3,7 @@
  * the runtime's plain error tags, the flat string kinds, and dynTest's
  * kind sets. */
 import type { IrExpr } from "../../../../ir/nodes.js";
-import { DK } from "../../dyn.js";
+import { DK } from "../../dynb/layout.js";
 import { IEEE754_MEMBERS } from "../../ieee754.js";
 
 /** Node's open flag strings (stringToFlags, lib/internal/fs/utils.js) as

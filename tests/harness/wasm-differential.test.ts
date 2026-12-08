@@ -3773,6 +3773,8 @@ const TIER_FLOOR: string[] = [
   "3026-typed-freeze-records-sloppy/main.ts",
   "3027-typed-freeze-classes.ts",
   "3028-typed-freeze-tuples.ts",
+  "3029-typed-freeze-construction.ts",
+  "3030-typed-freeze-construction-js/main.ts",
   "3033-typed-array-dyn-integrity.ts",
   "3034-float64array-basics.ts",
   "3035-float64array-buffer.ts",
@@ -7140,7 +7142,7 @@ describe("board #148: corpus number hygiene", () => {
 // skip-rule sites, never a whole-file scan.
 const SKIP_RULE_SITES: { file: string; anchor: string }[] = [
   {
-    file: "packages/compiler/src/frontend/lowering/lower-containers.ts",
+    file: "packages/compiler/src/frontend/lowering/containers/object-iter.ts",
     anchor: "fixed-shape lowering and Node's missing-key behavior",
   },
   {

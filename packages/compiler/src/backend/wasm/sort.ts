@@ -12,7 +12,8 @@
 import { Code } from "./code.js";
 import { CCompiler, parseC, type CUnit } from "./csubset.js";
 import { F64, I32, type ModuleBuilder, type ValType } from "./module.js";
-import { BUF, LEN, type VecInfo } from "./arrays.js";
+import type { VecInfo } from "./arrays.js";
+import { BUF, LEN } from "./vec/layout.js";
 import { TIMSORT_C } from "./timsort-src.js";
 
 /** What one instance is built over. */

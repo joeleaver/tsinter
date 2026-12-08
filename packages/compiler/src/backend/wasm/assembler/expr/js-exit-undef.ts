@@ -2,7 +2,7 @@
  * typed-slot undefined tests and host calls.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { DK, DYN_KIND, DYN_NUM, DYN_REF, VIEW_SIG, VIEW_TOKEN } from "../../dyn.js";
+import { DK, DYN_KIND, DYN_NUM, DYN_REF, VIEW_SIG, VIEW_TOKEN } from "../../dynb/layout.js";
 import { emitFlatCast } from "../../strings.js";
 import { F64, I32, type ValType } from "../../module.js";
 import type { WExpr } from "../../statemachine.js";

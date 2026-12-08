@@ -90,7 +90,6 @@ const SIZE_PENDING = [
   // The later waves:
   "backend/cc.ts",
   "backend/wasm/abi.ts",
-  "backend/wasm/arrays.ts",
   "backend/wasm/bigint.ts",
   "backend/wasm/casing.ts",
   "backend/wasm/childasync.ts",
@@ -101,7 +100,11 @@ const SIZE_PENDING = [
   "backend/wasm/date.ts",
   "backend/wasm/dc.ts",
   "backend/wasm/dgram.ts",
-  "backend/wasm/dyn.ts",
+  // one 712-line method (keyGetRaw: the keyed read) whose body is one build over shared locals; not cut by a pure move
+  "backend/wasm/dynb/key-get.ts",
+  // one 1452-line method (invokeRaw: the per-name prototype-method ladder) whose body is one build over shared locals
+  // and closures (argAt, bailIfPending, loadArr, forLoop, ...); not cut by a pure move
+  "backend/wasm/dynb/invoke-raw.ts",
   "backend/wasm/events.ts",
   "backend/wasm/fetch.ts",
   "backend/wasm/fs-ladders.ts",
@@ -111,7 +114,6 @@ const SIZE_PENDING = [
   "backend/wasm/http.ts",
   "backend/wasm/inspect.ts",
   "backend/wasm/json.ts",
-  "backend/wasm/maps.ts",
   "backend/wasm/net.ts",
   "backend/wasm/numfmt.ts",
   "backend/wasm/objmodel.ts",
@@ -142,7 +144,6 @@ const SIZE_PENDING = [
   // one 732-line function (lowerObjectStaticCall); cut in a later refactor unit, not a pure move
   "frontend/lowering/calls/object-static.ts",
   "frontend/lowering/lower-child-options.ts",
-  "frontend/lowering/lower-containers.ts",
   "frontend/lowering/lower-emitter.ts",
   // one 2480-line function (lowerExprInner); cut in a later refactor unit, not a pure move
   "frontend/lowering/exprs/expr-inner.ts",
