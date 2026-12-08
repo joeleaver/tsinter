@@ -6366,6 +6366,30 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3025-typed-freeze-records.ts": {
+   "order": [
+    "<repo>/tests/corpus/3025-typed-freeze-records.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3026-typed-freeze-records-sloppy/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3026-typed-freeze-records-sloppy/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3027-typed-freeze-classes.ts": {
+   "order": [
+    "<repo>/tests/corpus/3027-typed-freeze-classes.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3028-typed-freeze-tuples.ts": {
+   "order": [
+    "<repo>/tests/corpus/3028-typed-freeze-tuples.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/303-break-continue.ts": {
    "order": [
     "<repo>/tests/corpus/303-break-continue.ts"

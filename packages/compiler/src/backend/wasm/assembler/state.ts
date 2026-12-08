@@ -109,6 +109,9 @@ export interface RecordInfo {
    * the struct's last field, in a module with identity-keyed containers
    * (Assembler.recordIdhSlot); null otherwise. */
   idh: number | null;
+  /** SEMANTICS.md S156: the integrity level slot, the struct's last field,
+   * on a live shape (Assembler.recordLevelSlot); null otherwise. */
+  level: number | null;
 }
 
 /** GH #132: the shapes whose records carry an own-key order slot — a

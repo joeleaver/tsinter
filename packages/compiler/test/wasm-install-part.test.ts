@@ -169,6 +169,21 @@ import { fnEvalValuesPart } from "../src/backend/wasm/assembler/fn-eval/values.j
 import { dynViewClassPart } from "../src/backend/wasm/assembler/dyn/view-class.js";
 import { genValuesPart } from "../src/backend/wasm/assembler/gen/values.js";
 import { closuresListenerIdentityPart } from "../src/backend/wasm/assembler/closures/listener-identity.js";
+import { libCallIslandInspectPart } from "../src/backend/wasm/assembler/expr/libcall/island-inspect.js";
+import { libCallDynPart } from "../src/backend/wasm/assembler/expr/libcall/dyn.js";
+import { libCallErrorsRegexPart } from "../src/backend/wasm/assembler/expr/libcall/errors-regex.js";
+import { libCallMathStringPart } from "../src/backend/wasm/assembler/expr/libcall/math-string.js";
+import { libCallDateBuffersProcessPart } from "../src/backend/wasm/assembler/expr/libcall/date-buffers-process.js";
+import { libCallPathHostPart } from "../src/backend/wasm/assembler/expr/libcall/path-host.js";
+import { libCallProcessPart } from "../src/backend/wasm/assembler/expr/libcall/process.js";
+import { libCallFsSyncPart } from "../src/backend/wasm/assembler/expr/libcall/fs-sync.js";
+import { libCallChildProcessPart } from "../src/backend/wasm/assembler/expr/libcall/child-process.js";
+import { libCallFsStatIoPart } from "../src/backend/wasm/assembler/expr/libcall/fs-stat-io.js";
+import { libCallOsPart } from "../src/backend/wasm/assembler/expr/libcall/os.js";
+import { libCallFsPromisesEventsPart } from "../src/backend/wasm/assembler/expr/libcall/fs-promises-events.js";
+import { jsOpValuesPart } from "../src/backend/wasm/assembler/expr/jsop/values.js";
+import { jsOpCallMethodPart } from "../src/backend/wasm/assembler/expr/jsop/call-method.js";
+import { jsOpCallsPart } from "../src/backend/wasm/assembler/expr/jsop/calls.js";
 import { stmtControlPart } from "../src/backend/wasm/assembler/stmt/control.js";
 import { stmtStoresThrowPart } from "../src/backend/wasm/assembler/stmt/stores-throw.js";
 import { stmtSeamsPart } from "../src/backend/wasm/assembler/stmt/seams.js";
@@ -454,6 +469,21 @@ describe("the Assembler's parts", () => {
     ["dynViewClassPart", dynViewClassPart],
     ["genValuesPart", genValuesPart],
     ["closuresListenerIdentityPart", closuresListenerIdentityPart],
+    ["libCallIslandInspectPart", libCallIslandInspectPart],
+    ["libCallDynPart", libCallDynPart],
+    ["libCallErrorsRegexPart", libCallErrorsRegexPart],
+    ["libCallMathStringPart", libCallMathStringPart],
+    ["libCallDateBuffersProcessPart", libCallDateBuffersProcessPart],
+    ["libCallPathHostPart", libCallPathHostPart],
+    ["libCallProcessPart", libCallProcessPart],
+    ["libCallFsSyncPart", libCallFsSyncPart],
+    ["libCallChildProcessPart", libCallChildProcessPart],
+    ["libCallFsStatIoPart", libCallFsStatIoPart],
+    ["libCallOsPart", libCallOsPart],
+    ["libCallFsPromisesEventsPart", libCallFsPromisesEventsPart],
+    ["jsOpValuesPart", jsOpValuesPart],
+    ["jsOpCallMethodPart", jsOpCallMethodPart],
+    ["jsOpCallsPart", jsOpCallsPart],
     ["stmtControlPart", stmtControlPart],
     ["stmtStoresThrowPart", stmtStoresThrowPart],
     ["stmtSeamsPart", stmtSeamsPart],

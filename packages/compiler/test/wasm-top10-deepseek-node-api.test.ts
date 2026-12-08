@@ -163,9 +163,18 @@ describe("deepseek step 3: a frozen literal cast to a mutable type refuses", () 
   test.for([
     ["DS3-06 through satisfies, then as", 'const a = (Object.freeze(["a"] satisfies string[]) as string[]);\na.push("x");\nconsole.log(a);'],
     ["DS3-07 a plain as", 'const a = Object.freeze(["a"]) as string[];\na.push("x");\nconsole.log(a);'],
-    ["DS3-08 a record through an as chain", 'const o = Object.freeze({ n: 1 }) as unknown as { n: number };\no.n = 2;\nconsole.log(o.n);'],
   ] as const)("%s", async ([id, src]) => {
     await checkRefuses(scratch, { id, nodeTypes: false, files: { "main.ts": src } }, FROZEN);
+  }, 600_000);
+  // SEMANTICS.md S156: a record keeps its integrity level, so the write
+  // through the cast meets it as Node's does (this script is sloppy: the
+  // write is skipped; a module would throw).
+  test("DS3-08 a record through an as chain meets its level", async () => {
+    await checkRow(scratch, {
+      id: "DS3-08 a record through an as chain",
+      nodeTypes: false,
+      files: { "main.ts": 'const o = Object.freeze({ n: 1 }) as unknown as { n: number };\no.n = 2;\nconsole.log(o.n);' },
+    }, "wasm");
   }, 600_000);
   test("DS3-09 a readonly cast still compiles and runs", async () => {
     await checkRow(scratch, {

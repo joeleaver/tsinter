@@ -86,6 +86,7 @@ export const buildersValuesPart = {
       {
         softType: (t) => this.mapTypeSoft(t),
         idSlot: this.idKeys,
+        levelRoots: this.integrityLive.roots,
         refuse: (kind, loc) => this.refuse(kind, loc),
         slotFnType: (slot) => this.vtSlotPair(slot).fn,
         slotEntry: (slot, impl) => this.vtSlotEntry(slot, impl),

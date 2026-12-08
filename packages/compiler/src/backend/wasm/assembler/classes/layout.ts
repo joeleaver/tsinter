@@ -235,6 +235,7 @@ export const classesLayoutPart = {
   emitAlloc(c: Code, className: string, info: ClassInfo): void {
     if (info.meta.hierarchy) c.globalGet(this.classes.vtGlobal(className));
     if (info.idh !== undefined) c.i32Const(0); // the identity-hash slot (object keys)
+    if (info.level !== undefined) c.i32Const(0); // S156: the integrity level (extensible)
     if (this.classes.emitterRooted(className)) {
       // The ScrEmitter prefix past `vt` (nodes.ts:945-957): the registry
       // starts absent (lazily allocated on first .on()/setMaxListeners()

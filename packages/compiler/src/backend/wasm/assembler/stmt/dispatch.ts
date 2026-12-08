@@ -1,6 +1,8 @@
 /* Assembler part: the statement walk. walkStmt routes each statement
  * kind to its segment (stmt/control, stmt/stores-throw, stmt/seams) and
- * refuses the rest; walkNested walks the bodies of what it refuses.
+ * refuses the rest. Every clause returns, so the `this.walkNested(s)`
+ * after its switch is unreachable (it was already at the base), and
+ * nothing else calls walkNested.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { WStmt } from "../../statemachine.js";

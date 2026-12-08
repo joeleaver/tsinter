@@ -628,7 +628,8 @@ test("row64 B-i [plain]: an invalid escape sequence in a TAGGED template (the sp
 
 test("row65 B-i [plain]: Object.isFrozen on the strings array", async () => {
   const diags = await runRowRefuse("row65", 'function tag(strings: TemplateStringsArray, ...values: number[]){ return strings; } console.log(Object.isFrozen(tag`a${1}b`));', false);
-  expect(diags).toEqual(["SC2020:'Object.isFrozen' is part of the standard library types but has no scriptc lowering yet"]);
+  // SEMANTICS.md S156: arrays carry no integrity level yet.
+  expect(diags).toEqual(["SC2020:'Object.isFrozen of an array' is part of the standard library types but has no scriptc lowering yet"]);
 });
 
 test("row66 B-i: a tuple's toString — MODE-DEPENDENT codes (SC2011 plain, SC2001 --dynamic)", async () => {

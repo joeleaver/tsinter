@@ -254,6 +254,17 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
       }
       break;
     }
+    case "typedIntegrity":
+    case "typedLevel": {
+      // SEMANTICS.md S156: a level belongs to the one object, so a copy
+      // would carry its own (an identity observer). The mutator answers
+      // its operand; the query only reads it.
+      const t = (r["value"] as IrExpr).type;
+      if (isComposite(t)) cx.identity.add(tkey(t));
+      if (k === "typedIntegrity") kids = ["value"];
+      else rest = "r";
+      break;
+    }
     default:
       break;
   }

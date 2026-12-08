@@ -3371,6 +3371,16 @@ function validateFunction(
         if (e.hi === true ? e.type.kind !== "f64" : e.type.kind !== "array" || e.type.elem.kind !== "f64") err("recordOrder must be number[] (number with hi)", e.loc);
         break;
       }
+      case "typedIntegrity":
+      case "typedLevel": {
+        checkExpr(e.value);
+        if (!undefSlots) err(`${e.kind} outside an undefSlots module (SEMANTICS.md S156)`, e.loc);
+        const vk = e.value.type.kind;
+        if (vk !== "record" && vk !== "object") err(`${e.kind} on a ${vk} value: only a typed record, tuple or class instance has a level`, e.loc);
+        if (e.kind === "typedIntegrity") expectType(e.value, e.type, "typedIntegrity result");
+        else if (e.type.kind !== (e.nonzero === true ? "bool" : "f64")) err(`typedLevel must be ${e.nonzero === true ? "bool" : "number"}`, e.loc);
+        break;
+      }
       case "recordOvfKeys": {
         checkExpr(e.obj);
         const shape = records.get(e.shapeId);
@@ -5500,6 +5510,7 @@ function validateFunction(
       case "fieldSet": {
         checkExpr(s.obj);
         checkExpr(s.value);
+        if (s.seedOnly === true) err("a seedOnly fieldSet reached the backend (the S156 integrity pass removes every one)", s.loc);
         const cls = classes.get(s.className);
         const field = cls?.fields.find((f) => f.name === s.field);
         if (!cls) err(`fieldSet on undeclared class "${s.className}"`, s.loc);
