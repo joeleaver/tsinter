@@ -3,7 +3,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrType } from "../../../../../ir/nodes.js";
-import { BUF, LEN } from "../../../arrays.js";
+import { BUF, LEN } from "../../../vec/layout.js";
 import { DK, DYN_KIND, DYN_REF } from "../../../dynb/layout.js";
 import { UNDEF_F64_BITS } from "../../../undef.js";
 import { Code } from "../../../code.js";

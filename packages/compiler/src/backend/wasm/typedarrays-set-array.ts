@@ -12,7 +12,8 @@
  * (ToUint8 / ToInt32 / ToUint32 modular, Float32 by round-to-nearest).
  * The source elements are already numbers, so their ToNumber is the
  * identity, and a number[] can never alias the target's storage. */
-import { BUF, LEN, type VecInfo } from "./arrays.js";
+import type { VecInfo } from "./arrays.js";
+import { BUF, LEN } from "./vec/layout.js";
 import { Code } from "./code.js";
 import { F64, I32, type ModuleBuilder, type ValType } from "./module.js";
 import type { BytesElem } from "./typedarrays.js";

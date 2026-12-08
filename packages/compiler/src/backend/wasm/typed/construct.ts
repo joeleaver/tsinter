@@ -3,7 +3,7 @@
  * array or a number[], and the copy out to a number[].
  *
  * Installed on BytesBuilder.prototype by installPart (typedarrays.ts). */
-import { BUF, LEN } from "../arrays.js";
+import { BUF, LEN } from "../vec/layout.js";
 import { Code } from "../code.js";
 import { buildSetFromArray } from "../typedarrays-set-array.js";
 import { F64, I32, type ValType } from "../module.js";

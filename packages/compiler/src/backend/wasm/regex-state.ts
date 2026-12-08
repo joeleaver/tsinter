@@ -39,7 +39,7 @@ const F_BC = 2;
 const F_CAPS = 3;
 const F_NAMES = 4;
 const F_LAST = 5;
-// vec struct fields (arrays.ts)
+// vec struct fields (vec/layout.ts)
 const V_LEN = 0;
 
 export interface RegexStateDeps {

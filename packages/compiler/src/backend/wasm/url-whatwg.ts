@@ -36,7 +36,8 @@
  * (Node does it lazily, on the next read — unobservable). */
 import { A, Fn, type X } from "./asm.js";
 import { F64, I32, I64, ModuleBuilder, type ValType } from "./module.js";
-import { BUF, LEN, type VecInfo } from "./arrays.js";
+import type { VecInfo } from "./arrays.js";
+import { BUF, LEN } from "./vec/layout.js";
 import { URL_PCT_SETS, urlTableBytes } from "./url-tables.js";
 import type { Code } from "./code.js";
 

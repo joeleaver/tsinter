@@ -1,7 +1,7 @@
 /* BytesBuilder part: Buffer.concat, with and without its total length.
  *
  * Installed on BytesBuilder.prototype by installPart (typedarrays.ts). */
-import { BUF, LEN } from "../arrays.js";
+import { BUF, LEN } from "../vec/layout.js";
 import { Code } from "../code.js";
 import { F64, I32, type ValType } from "../module.js";
 import { STORAGE, OFF, BLEN } from "./bytes-fields.js";
