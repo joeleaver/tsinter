@@ -227,7 +227,7 @@ export function runMethodMoveUnit({ tag, parts: partsSpec, detachedDocs = [], re
 }
 
 /* `text` with `from`, which must occur exactly once, replaced by `to`. */
-function replacedOnce(text, file, from, to, tag) {
+export function replacedOnce(text, file, from, to, tag) {
   const i = text.indexOf(from);
   if (i < 0 || text.indexOf(from, i + 1) >= 0) throw new Error(`${tag}: ${file}: expected exactly one ${JSON.stringify(from.slice(0, 80))}`);
   return text.slice(0, i) + to + text.slice(i + from.length);

@@ -44,7 +44,7 @@ export const assertLibCallPart = {
    * form Node also has ("Expected \"actual\" to be strictly unequal to:
    * 1") is UNREACHABLE from any of these four libCalls: primitives get
    * their own dedicated eqF64/eqStr/eqBool/eqSym libCalls upstream in
-   * lower-assert.ts, unbuilt and out of this pass's scope — deepResult's
+   * assert/equal.ts, unbuilt and out of this pass's scope — deepResult's
    * callers (the bytes-deep path and the generic composite path) are
    * always "object-shaped" operands, refEqBytes/refEqFn are bytes/func-
    * typed by construction, and none of the four can ever see a
@@ -76,7 +76,7 @@ export const assertLibCallPart = {
       // (a, b, brandsEq) -> bool. Brand-first (Node compares prototypes
       // before content — a Buffer is never deep-equal to a plain
       // Uint8Array even at zero length, measured): brandsEq is a STATIC
-      // fact from the checker types (lower-assert.ts), so content only
+      // fact from the checker types (assert/equal.ts), so content only
       // needs checking once it already agrees. Content is Node's strict
       // typed-array rule: the same element count and identical
       // `len × esize` bytes (typed-equals.ts) — so -0 is not 0 and NaNs
@@ -222,7 +222,7 @@ export const assertLibCallPart = {
         return true;
       }
       // (a, b, negated, msg, hasMsg) -> void. Bare-function strictEqual/
-      // notStrictEqual (lower-assert.ts: `!deep && a.type.kind ===
+      // notStrictEqual (assert/equal.ts: `!deep && a.type.kind ===
       // "func" && b.type.kind === "func"` — array-of-function DEEP
       // comparisons route through the generic deepResult/deepEqHelper
       // path above instead, already built for board #75's own needs).
@@ -342,7 +342,7 @@ export const assertLibCallPart = {
         return true;
       }
       // (a, b) -> F64 (3-way verdict) / () -> void. deepStrictEqual's
-      // cycle-safe memo (deepEqHelper's own wrapper, lower-assert.ts) —
+      // cycle-safe memo (deepEqHelper's own wrapper, lower-assert-deep.ts) —
       // NEVER throws (not in the may-throw seed set; every deepEqHelper
       // walk body is straight-line, no suspension or throw mid-compare).
       // Modeled on inspect.ts's circCheck/seenPush eqref-stack

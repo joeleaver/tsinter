@@ -183,16 +183,20 @@ export function spec(dir, target) {
   return r;
 }
 
-/* An original import specifier (relative to backend/wasm), as seen from `dir`. */
-export function repath(dir, source) {
+/* An original import specifier (relative to `base`, the split file's
+ * directory: backend/wasm by default), as seen from `dir`. */
+export function repath(dir, source, base = WASM) {
   if (!source.startsWith(".")) return source;
-  return spec(dir, join(WASM, source).replace(/\.js$/, ".ts"));
+  return spec(dir, join(base, source).replace(/\.js$/, ".ts"));
 }
 
 /* The import lines of a new file: the original imports its code uses
  * (grouped by source, in the original's order, each keeping its `type`
- * and its `as`), then the moved declarations it uses from other modules. */
-export function importLines(users, imports, importDecls, dir, self, moduleOf, byName, tag) {
+ * and its `as`), then the moved declarations it uses from other modules.
+ * `base` is the split file's directory (its import specifiers are
+ * relative to it) and `out` the directory of the new modules: emitter.ts
+ * and assembler/ by default. */
+export function importLines(users, imports, importDecls, dir, self, moduleOf, byName, tag, { base = WASM, out = OUT } = {}) {
   const usedImports = new Set();
   const locals = new Set();
   for (const u of users) {
@@ -206,12 +210,12 @@ export function importLines(users, imports, importDecls, dir, self, moduleOf, by
     const ns = names.find(([, i]) => i.kind === "ns");
     if (ns) {
       if (names.length !== 1) throw new Error(`${tag}: namespace import ${source} mixed with named`);
-      lines.push(`import ${ns[1].typeOnly ? "type " : ""}* as ${ns[0]} from "${repath(dir, source)}";`);
+      lines.push(`import ${ns[1].typeOnly ? "type " : ""}* as ${ns[0]} from "${repath(dir, source, base)}";`);
       continue;
     }
     const allType = names.every(([, i]) => i.typeOnly);
     const els = names.map(([n, i]) => `${!allType && i.typeOnly ? "type " : ""}${i.imported !== n ? `${i.imported} as ` : ""}${n}`);
-    lines.push(importLine(allType, els, repath(dir, source)));
+    lines.push(importLine(allType, els, repath(dir, source, base)));
   }
   const byModule = new Map();
   for (const l of [...locals].sort((a, b) => byName.get(a).node.pos - byName.get(b).node.pos)) {
@@ -223,7 +227,7 @@ export function importLines(users, imports, importDecls, dir, self, moduleOf, by
     const names = byModule.get(m).flatMap((l) => byName.get(l).names.map((n) => [n, !isValueDecl(byName.get(l))]));
     const allType = names.every(([, t]) => t);
     const els = names.map(([n, t]) => (!allType && t ? `type ${n}` : n));
-    lines.push(importLine(allType, els, spec(dir, join(OUT, `${m}.ts`))));
+    lines.push(importLine(allType, els, spec(dir, join(out, `${m}.ts`))));
   }
   return lines;
 }
@@ -363,8 +367,10 @@ export function oneFileHost(sf) {
 /* The original imports (local name → { source, imported, typeOnly, kind,
  * node }), the import sources in order, the top-level declarations, the
  * Assembler class, and the `installPart(Assembler, <part>);` statements
- * (the export names, in order). */
-export function collect(sf, tag) {
+ * (the export names, in order). A module-function split (a file of
+ * top-level functions, no Assembler) passes `{ requireAssembler: false }`;
+ * `cls` is then null. */
+export function collect(sf, tag, { requireAssembler = true } = {}) {
   const imports = new Map();
   const importDecls = [];
   const decls = [];
@@ -410,7 +416,7 @@ export function collect(sf, tag) {
     decls.push({ name: names.join(","), names, node: s, exported });
     if (ts.isClassDeclaration(s) && s.name.text === "Assembler") cls = s;
   }
-  if (!cls) throw new Error(`${tag}: no Assembler class`);
+  if (!cls && requireAssembler) throw new Error(`${tag}: no Assembler class`);
   return { imports, importDecls, decls, cls, installs };
 }
 

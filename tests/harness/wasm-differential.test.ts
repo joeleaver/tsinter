@@ -2746,7 +2746,7 @@ const TIER_FLOOR: string[] = [
   // alongside the renderer: lower-emitter.ts's EventEmitter.
   // setMaxListeners per-target argTypeThrow construction was dropping
   // every FUNC target's name (a bare dynFrom node with no fnName field);
-  // threaded jsFuncNameOf through it, mirroring lower-assert.ts's own
+  // threaded jsFuncNameOf through it, mirroring assert/equal.ts's own
   // established pattern — verified against a fresh Node oracle across
   // four function shapes. Board #83 (a nullish null/undefined target at
   // that same call site diverging from Node's real property-read crash,

@@ -1163,7 +1163,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   // argument's own IrExpr kind inside the helper body (a wrapper
   // parameter ref there always, regardless of what the caller passed) —
   // it must be threaded through as an explicit extra argument, computed
-  // per call site by lower-assert.ts's own classifyThrowsExpected.
+  // per call site by assert/throws-expected.ts's own classifyThrowsExpected.
   "assert.throwsRegex": {
     argTypes: [REGEX, { kind: "object", className: "%Error" }, STRING, BOOL, BOOL],
     result: VOID,
