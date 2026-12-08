@@ -216,10 +216,11 @@ function refuseHostAssignments(host, scope, checker, tag) {
   visit(host.body);
 }
 
-/* Refuses `this`/`arguments` outside a nested non-arrow function, a
- * `continue` or labeled jump leaving `node`, a `return` with a value (or
- * any `return` when `noReturn`), and (with `noBreak`) an unlabeled
- * `break` that leaves it. */
+/* Refuses, outside nested functions: `this`/`arguments` (outside a nested
+ * non-arrow function), a `continue` or labeled jump leaving `node`, and a
+ * `return` with a value (or any `return` when `noReturn`). An unlabeled
+ * `break` is allowed: one not inside a loop or switch of `node` breaks the
+ * switch `node` belongs to, which the segment reproduces. */
 function refuseJumps(node, what, sf, tag, { noReturn = false } = {}) {
   // inFn: inside any nested function (its returns and jumps are its own);
   // inThisFn: inside a nested non-arrow function (its own this/arguments).
