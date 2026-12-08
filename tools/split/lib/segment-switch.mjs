@@ -26,9 +26,13 @@
  *     return type is `boolean`;
  *   - the labels are distinct string literals, and the default clause is
  *     the last clause;
+ *   - no clause, the default included, declares a `var` outside a nested
+ *     function (nested blocks included): a `var` hoists to the method's
+ *     scope, which every clause shares;
  *   - every other clause is one block, or an unbraced statement list that
- *     declares nothing at its top level (a declaration there is scoped to
- *     the whole switch), whose last statement is `return true;`, with no
+ *     declares nothing of any kind (a binding, function, class, enum,
+ *     namespace or type) at its top level (a declaration there is scoped
+ *     to the whole switch), whose last statement is `return true;`, with no
  *     other `return` than `return true;` and no `break`/`continue` that
  *     leaves it (so it never falls through, and never ends the switch to
  *     run what follows it, of which there is nothing); or else it is
@@ -117,6 +121,7 @@ export function segmentSwitchMethod({ tag, method, segments }) {
     }
     checkClause(c, `${method} case ${c.expression.text}`, psf, tag);
   });
+  refuseVar(def, `${method}'s default clause`, psf, tag);
 
   // The segments' clause ranges [from, to).
   const starts = segments.map(({ name, first }) => {
@@ -191,8 +196,11 @@ function isPureInit(e) {
 /* A case clause that always ends in `return true;` and returns nothing
  * else, never falling through or leaving the switch otherwise. It is one
  * block, or an unbraced statement list that declares nothing at its top
- * level (a declaration there would be scoped to the whole switch, so
- * other clauses could see it). */
+ * level (a declaration there, of any kind: a binding, a function, a class,
+ * an enum, a namespace, a type, is scoped to the whole switch, so other
+ * clauses could see it). It declares no `var` anywhere outside a nested
+ * function, nested blocks included: a `var` hoists to the method's scope,
+ * which every clause shares, so it could cross a segment boundary. */
 function checkClause(c, what, sf, tag) {
   const braced = c.statements.length === 1 && ts.isBlock(c.statements[0]);
   const stmts = braced ? c.statements[0].statements : c.statements;
@@ -200,7 +208,7 @@ function checkClause(c, what, sf, tag) {
     for (const s of c.statements) {
       let d = s;
       while (ts.isLabeledStatement(d)) d = d.statement;
-      if (ts.isVariableStatement(d) || ts.isFunctionDeclaration(d) || ts.isClassDeclaration(d)) {
+      if (ts.isVariableStatement(d) || ts.isDeclarationStatement(d)) {
         throw new Error(`${tag}: ${what} is not one block and declares ${d.getText(sf).slice(0, 60)} at the switch's scope`);
       }
     }
@@ -220,6 +228,22 @@ function checkClause(c, what, sf, tag) {
     ts.forEachChild(n, (k) => visit(k, nextLabels, loop, sw));
   };
   for (const s of c.statements) visit(s, new Set(), false, false);
+  refuseVar(c, what, sf, tag);
+}
+
+/* Refuses a `var` anywhere in `node` outside a nested function or class
+ * (those scope their own): it hoists to the method's scope, which every
+ * clause of the switch shares, so a segment cut could separate it from a
+ * clause that uses it. */
+function refuseVar(node, what, sf, tag) {
+  const visit = (n) => {
+    if (ts.isFunctionLike(n) || ts.isClassLike(n)) return;
+    if (ts.isVariableDeclarationList(n) && (n.flags & ts.NodeFlags.BlockScoped) === 0) {
+      throw new Error(`${tag}: ${what}: ${n.getText(sf).slice(0, 60)} declares a var, which hoists to the whole switch`);
+    }
+    ts.forEachChild(n, visit);
+  };
+  ts.forEachChild(node, visit);
 }
 
 function isReturnTrue(s) {

@@ -29,9 +29,10 @@
  *
  * Run from the repo root, on a fresh checkout of the base:
  *   node tools/split/e4-emitter-assert.mjs
- * On a tree where it has already run it does nothing. */
-import { segmentSwitchMethod } from "./lib/segment-switch.mjs";
-import { runMethodMoveUnit } from "./lib/method-move-unit.mjs";
+ * On a tree where it has already run it does nothing. The steps run
+ * through lib/method-move-unit.mjs's runSegmentedMoveUnit, so a refused
+ * run leaves the tree untouched. */
+import { runSegmentedMoveUnit } from "./lib/method-move-unit.mjs";
 
 /* emitAssertLibCall's segments, in order: each starts at its `first`
  * label and runs to the next segment's. The last keeps the default. */
@@ -231,5 +232,10 @@ const REPOINTS = [
   ],
 ];
 
-segmentSwitchMethod({ tag: "e4", method: "emitAssertLibCall", segments: SEGMENTS });
-runMethodMoveUnit({ tag: "e4", parts: PARTS, oversize: OVERSIZE, repoints: REPOINTS });
+runSegmentedMoveUnit({
+  tag: "e4",
+  switches: [{ method: "emitAssertLibCall", segments: SEGMENTS }],
+  parts: PARTS,
+  oversize: OVERSIZE,
+  repoints: REPOINTS,
+});

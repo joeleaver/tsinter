@@ -37,9 +37,10 @@
  *
  * Run from the repo root, on a fresh checkout of the base:
  *   node tools/split/e5-emitter-libcall-node.mjs
- * On a tree where it has already run it does nothing. */
-import { segmentSwitchMethod } from "./lib/segment-switch.mjs";
-import { runMethodMoveUnit } from "./lib/method-move-unit.mjs";
+ * On a tree where it has already run it does nothing. The steps run
+ * through lib/method-move-unit.mjs's runSegmentedMoveUnit, so a refused
+ * run leaves the tree untouched. */
+import { runSegmentedMoveUnit } from "./lib/method-move-unit.mjs";
 
 /* emitEmitterLibCall's segments, in order: each starts at its `first`
  * label and runs to the next segment's. The last keeps the default. */
@@ -233,6 +234,13 @@ const REPOINTS = [
   ],
 ];
 
-segmentSwitchMethod({ tag: "e5", method: "emitEmitterLibCall", segments: EMITTER_SEGMENTS });
-segmentSwitchMethod({ tag: "e5", method: "emitStreamLibCall", segments: STREAM_SEGMENTS });
-runMethodMoveUnit({ tag: "e5", parts: PARTS, detachedDocs: DETACHED_DOCS, repoints: REPOINTS });
+runSegmentedMoveUnit({
+  tag: "e5",
+  switches: [
+    { method: "emitEmitterLibCall", segments: EMITTER_SEGMENTS },
+    { method: "emitStreamLibCall", segments: STREAM_SEGMENTS },
+  ],
+  parts: PARTS,
+  detachedDocs: DETACHED_DOCS,
+  repoints: REPOINTS,
+});
