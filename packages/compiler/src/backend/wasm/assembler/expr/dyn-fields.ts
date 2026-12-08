@@ -5,7 +5,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { RUNTIME_ERROR_CLASSES } from "../../../../ir/nodes.js";
 import { bridgeStop } from "../../../../ir/checked-narrowing.js";
-import { DK, DYN_KIND } from "../../dyn.js";
+import { DK, DYN_KIND } from "../../dynb/layout.js";
 import { callCacheableName } from "../../ic-call.js";
 import { emitFlatCast } from "../../strings.js";
 import { checksNarrowing } from "../../../../ir/class-unions.js";

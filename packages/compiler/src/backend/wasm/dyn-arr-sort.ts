@@ -4,7 +4,7 @@
  * out of dyn.ts unchanged (GH #214 H0a); the frame the arms emit into is
  * dyn-arr-invoke.ts's. */
 import type { DynBuilder } from "./dyn.js";
-import { DK, DYN_KIND, DYN_NUM } from "./dyn.js";
+import { DK, DYN_KIND, DYN_NUM } from "./dynb/layout.js";
 import type { ArrInvokeFrame } from "./dyn-arr-invoke.js";
 import { Code } from "./code.js";
 import { F64, I32 } from "./module.js";

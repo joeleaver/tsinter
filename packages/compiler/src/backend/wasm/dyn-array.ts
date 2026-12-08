@@ -70,7 +70,8 @@
  * has made a typed hole (the module's holes flag), a presence read
  * (`arrHas`, `arrPresent`) of a slot holding `undefined` stops by name
  * (`typedGapGuard`); dynamic writers never raise that flag. */
-import { DK, DYN_KIND, DYN_REF, type DynBuilder } from "./dyn.js";
+import type { DynBuilder } from "./dyn.js";
+import { DK, DYN_KIND, DYN_REF } from "./dynb/layout.js";
 import { Code } from "./code.js";
 import type { VecInfo } from "./arrays.js";
 import type { A, X } from "./asm.js";

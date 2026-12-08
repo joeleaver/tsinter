@@ -5,7 +5,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrExpr, SrcLoc } from "../../../../ir/nodes.js";
-import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "../../dyn.js";
+import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "../../dynb/layout.js";
 import { emitFlatCast } from "../../strings.js";
 import { Code } from "../../code.js";
 import type { Assembler } from "../../emitter.js";

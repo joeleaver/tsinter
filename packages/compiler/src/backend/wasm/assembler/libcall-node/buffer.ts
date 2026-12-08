@@ -4,7 +4,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrExpr } from "../../../../ir/nodes.js";
-import { DK, DYN_KIND, DYN_NUM, OBJ_PROTO } from "../../dyn.js";
+import { DK, DYN_KIND, DYN_NUM, OBJ_PROTO } from "../../dynb/layout.js";
 import { Code } from "../../code.js";
 import { F64, I32 } from "../../module.js";
 import type { Assembler } from "../../emitter.js";

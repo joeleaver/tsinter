@@ -6,7 +6,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { STRING } from "../../../../../ir/nodes.js";
 import { FD_STDERR, FD_STDOUT, HOST_STR_KIND_CWD, HOST_STR_KIND_PLATFORM } from "../../../abi.js";
-import { DK, DYN_KIND } from "../../../dyn.js";
+import { DK, DYN_KIND } from "../../../dynb/layout.js";
 import { typedCtorElem } from "../../../dyn-typed-ctor.js";
 import type { BytesMarkKind } from "../../../bytes-mark.js";
 import { Code } from "../../../code.js";

@@ -3,7 +3,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type SrcLoc, typeKey } from "../../../../ir/nodes.js";
-import { VIEW_SIG, VIEW_TOKEN } from "../../dyn.js";
+import { VIEW_SIG, VIEW_TOKEN } from "../../dynb/layout.js";
 import { emitInInterval } from "../../union-classes.js";
 import { Code } from "../../code.js";
 import { I32 } from "../../module.js";

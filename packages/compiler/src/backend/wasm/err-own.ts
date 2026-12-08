@@ -38,7 +38,7 @@
  * putDyn): jsonEntry turns the own-name marker into the `name` member in
  * its place and stops by name at the message marker. */
 import type { DynBuilder } from "./dyn.js";
-import { DYN_REF, ENTRY_KEY } from "./dyn.js";
+import { DYN_REF, ENTRY_KEY } from "./dynb/layout.js";
 import { Code } from "./code.js";
 import { emitFlatCast } from "./strings.js";
 import { I32, type ValType } from "./module.js";

@@ -80,7 +80,8 @@
  * overflow/underflow forms. */
 import { Code } from "./code.js";
 import { emitFlatCast } from "./strings.js";
-import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF, type DynBuilder } from "./dyn.js";
+import type { DynBuilder } from "./dyn.js";
+import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF } from "./dynb/layout.js";
 import { emitArrGetLive } from "./dyn-array.js";
 import { F64, I32, I64, ModuleBuilder, type ValType } from "./module.js";
 

@@ -5,7 +5,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { CI_PRE } from "../../classes.js";
-import { DK, DYN_KIND } from "../../dyn.js";
+import { DK, DYN_KIND } from "../../dynb/layout.js";
 import { Code } from "../../code.js";
 import { F64, I32, type ValType } from "../../module.js";
 import { DOMEX_HAS_CAUSE, DOMEX_CAUSE, EQ_HEAP } from "../consts/layout.js";

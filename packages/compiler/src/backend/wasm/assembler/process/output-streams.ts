@@ -4,7 +4,8 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { HOST_NUM_KIND_COLUMNS, HOST_NUM_KIND_IS_TTY } from "../../abi.js";
-import { DK, DYN_KIND, DYN_NUM, DYN_REF, type DynHandleDeps } from "../../dyn.js";
+import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "../../dynb/layout.js";
+import type { DynHandleDeps } from "../../dynb/deps.js";
 import { emitFlatCast } from "../../strings.js";
 import { Code } from "../../code.js";
 import { F64, I32 } from "../../module.js";

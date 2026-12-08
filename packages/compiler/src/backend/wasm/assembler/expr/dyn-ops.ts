@@ -2,7 +2,8 @@
  * scalar equality, destructuring checks, iteration, literals and calls.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { DK, DYN_KIND, DYN_NUM, DYN_REF, DynBuilder, BUILTIN_OBJ_PROTO } from "../../dyn.js";
+import { BUILTIN_PROTO_NAMES, TYPED_IN_NAMES } from "../../dynb/names.js";
+import { DK, DYN_KIND, DYN_NUM, DYN_REF, BUILTIN_OBJ_PROTO } from "../../dynb/layout.js";
 import { emitDynArrLit } from "../../dyn-arr-lit.js";
 import { DIRECT_MAX } from "../../ic-call.js";
 import { icCacheableKey } from "../../ic-read.js";
@@ -83,7 +84,7 @@ export const exprDynOpsPart = {
             code.f64Const(tIdx);
             code.f64Gt();
           } else {
-            code.i32Const(DynBuilder.TYPED_IN_NAMES.has(e.key) ? 1 : 0);
+            code.i32Const(TYPED_IN_NAMES.has(e.key) ? 1 : 0);
           }
           code.else_();
         }
@@ -187,7 +188,7 @@ export const exprDynOpsPart = {
         code.call(this.accessorsLive || this.objCreateLive ? this.dyn.memberLookup() : this.dyn.objGet());
         code.refIsNull();
         code.i32Eqz();
-        if (this.builtinObjLive && DynBuilder.BUILTIN_PROTO_NAMES.has(e.key)) {
+        if (this.builtinObjLive && BUILTIN_PROTO_NAMES.has(e.key)) {
           // GH #183/#185: an untyped container's prototype members are `in`
           // it, as in Node.
           code.localGet(d);

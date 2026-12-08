@@ -352,7 +352,15 @@ export function runMethodMoveUnit({ tag, host = ASSEMBLER_UNIT, init = null, par
   }
   if (init) newImports.push(`import { installPart } from "${spec(dirname(HOST_FILE), INSTALL_FILE)}";`);
   newImports.push(...parts.map(([part, { exportName }]) => `import { ${exportName} } from "${spec(dirname(HOST_FILE), join(PARTS_DIR, `${part}.ts`))}";`));
-  edits.push([lastImport.end, lastImport.end, "\n" + newImports.join("\n")]);
+  // After the last import; or, when the move drops that whole import (unit
+  // D1: the statics step's import, of names only moved code reads), in its
+  // place.
+  const lastNb = lastImport.importClause.namedBindings;
+  const lastGone = ts.isNamespaceImport(lastNb) ? !keptImports.has(lastNb.name.text) : lastNb.elements.every((el) => !keptImports.has(el.name.text));
+  if (lastGone) {
+    const at = text.lastIndexOf("\n", lastImport.getStart(psf)) + 1;
+    edits.push([at, at, newImports.join("\n") + "\n"]);
+  } else edits.push([lastImport.end, lastImport.end, "\n" + newImports.join("\n")]);
   const installLines = parts.map(([, { exportName }]) => `\ninstallPart(${CLS}, ${exportName});`).join("");
   if (init) edits.push([cls.end, cls.end, `\n\n${init.installComment}${installLines}`]);
   else edits.push([installs.at(-1).node.end, installs.at(-1).node.end, installLines]);

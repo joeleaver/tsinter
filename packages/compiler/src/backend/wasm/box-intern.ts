@@ -22,7 +22,7 @@
  * reader compare a NUM box by its value, never by identity (dyn.ts
  * header), and a box is immutable. */
 import type { DynBuilder } from "./dyn.js";
-import { DK } from "./dyn.js";
+import { DK } from "./dynb/layout.js";
 import { Code } from "./code.js";
 import { F64, I32 } from "./module.js";
 

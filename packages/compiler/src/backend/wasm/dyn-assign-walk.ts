@@ -13,7 +13,8 @@
  * getter on the source, a setter on the target); elsewhere the callers
  * keep their direct pass over the entry table, which is the same walk
  * when nothing can change the source under it. */
-import { DYN_REF, ENTRY_KEY, OBJ_ENTRIES, OBJ_LEN, type DynBuilder } from "./dyn.js";
+import type { DynBuilder } from "./dyn.js";
+import { DYN_REF, ENTRY_KEY, OBJ_ENTRIES, OBJ_LEN } from "./dynb/layout.js";
 import { Code } from "./code.js";
 import { I32, type ValType } from "./module.js";
 import { emitFlatCast } from "./strings.js";

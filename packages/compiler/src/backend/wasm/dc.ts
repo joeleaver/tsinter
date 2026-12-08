@@ -49,7 +49,8 @@ import { Code } from "./code.js";
 import { emitFlatCast } from "./strings.js";
 import type { VecInfo } from "./arrays.js";
 import type { ByteWriter } from "./bytes.js";
-import { DK, DYN_KIND, DYN_NUM, DYN_REF, OBJ_PROTO, OBJ_PROTO_PLAIN, type DynBuilder } from "./dyn.js";
+import type { DynBuilder } from "./dyn.js";
+import { DK, DYN_KIND, DYN_NUM, DYN_REF, OBJ_PROTO, OBJ_PROTO_PLAIN } from "./dynb/layout.js";
 import { F64, I32, ModuleBuilder, type ValType } from "./module.js";
 
 const ANY_HEAP = -0x12;

@@ -37,7 +37,9 @@
  * objmodel.ts keep only the dispatch hooks. */
 import type { IrBytesElem } from "../../ir/nodes.js";
 import { Code } from "./code.js";
-import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF, FN_NAME, FN_SIG, DynBuilder } from "./dyn.js";
+import { DynBuilder } from "./dyn.js";
+import { TYPED_ELEMS } from "./dynb/names.js";
+import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF, FN_NAME, FN_SIG } from "./dynb/layout.js";
 import { F64, I32, type ValType } from "./module.js";
 import { emitFlatCast } from "./strings.js";
 
@@ -222,7 +224,7 @@ export class TypedCtor {
           c.refCast(b.typedT());
           c.structGet(b.typedT(), 0);
           c.localSet(S);
-          for (const [src, code] of DynBuilder.TYPED_ELEMS) {
+          for (const [src, code] of TYPED_ELEMS) {
             c.localGet(X);
             c.structGet(dynT, DYN_REF);
             c.refCast(b.typedT());
@@ -407,7 +409,7 @@ export class TypedCtor {
       });
       if (b.typedLive) {
         b.typedArm(c, V, K, () => {
-          for (const [, code, name] of DynBuilder.TYPED_ELEMS) {
+          for (const [, code, name] of TYPED_ELEMS) {
             c.localGet(V);
             c.structGet(dynT, DYN_REF);
             c.refCast(b.typedT());

@@ -22,7 +22,7 @@
  * keyGet runs no code here: a shaped receiver's own data entry answers
  * before any getter or fence. */
 import type { DynBuilder } from "./dyn.js";
-import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, ENTRY_VALUE, OBJ_ENTRIES, OBJ_LEN, OBJ_PROTO, OBJ_PROTO_NULL } from "./dyn.js";
+import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, ENTRY_VALUE, OBJ_ENTRIES, OBJ_LEN, OBJ_PROTO, OBJ_PROTO_NULL } from "./dynb/layout.js";
 import { Code } from "./code.js";
 import { I32 } from "./module.js";
 import { SHAPE_COUNT, SHAPE_KEY, SHAPE_PARENT } from "./shapes.js";

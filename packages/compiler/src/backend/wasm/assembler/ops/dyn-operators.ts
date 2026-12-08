@@ -2,7 +2,7 @@
  * dyn boxes, with the BIGINT arm a module that uses BigInt adds.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { DK, DYN_KIND, DYN_REF } from "../../dyn.js";
+import { DK, DYN_KIND, DYN_REF } from "../../dynb/layout.js";
 import type { NumArithOp, NumRelOp } from "../../loop-num.js";
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";

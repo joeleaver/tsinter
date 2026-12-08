@@ -5,7 +5,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrType, arrayOf, STRING } from "../../../../../ir/nodes.js";
 import { HOST_STR_KIND_OS_HOMEDIR, HOST_STR_KIND_OS_TMPDIR } from "../../../abi.js";
-import { DYN_REF } from "../../../dyn.js";
+import { DYN_REF } from "../../../dynb/layout.js";
 import { emitFlatCast } from "../../../strings.js";
 import { Code } from "../../../code.js";
 import { I32 } from "../../../module.js";

@@ -32,7 +32,7 @@
  *  - console.voidResult(value, text): that fence unless `value` (a
  *    member's result, read where its type is void) is undefined. */
 import type { DynBuilder } from "./dyn.js";
-import { DK, DYN_KIND, DYN_REF, ENTRY_VALUE } from "./dyn.js";
+import { DK, DYN_KIND, DYN_REF, ENTRY_VALUE } from "./dynb/layout.js";
 import { Code } from "./code.js";
 import { A_C, A_E, A_W, F_HID, F_NC, HAS_CONF, HAS_ENUM, HAS_GET, HAS_SET, HAS_VALUE, HAS_WRITABLE } from "./objmodel.js";
 import type { IrExpr } from "../../ir/nodes.js";
