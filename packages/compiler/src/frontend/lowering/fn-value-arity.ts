@@ -24,7 +24,7 @@ import { DYN, type IrExpr, type IrType, type SrcLoc, canBoxFuncIntoDyn, canMarsh
 import { isJsSourceFile } from "../program.js";
 import { npmStaticPackageOfPath } from "../npm-static.js";
 import * as ts from "../ts7/adapter.js";
-import { omittedArgFor, type ParamShape } from "./lower-calls.js";
+import { omittedArgFor, type ParamShape } from "./calls/params.js";
 import { dynFallbackType, jsMixedObjectUnion } from "./binding-types.js";
 import { type Lowerer } from "./lowerer.js";
 

@@ -1616,7 +1616,7 @@ function lowerNetSocketMethodCall(L: Lowerer, call: ts.CallExpression,
 }
 
 /** The method-call dispatch for both server-surface receiver kinds — one
- * entry in lower-calls.ts's intrinsic chain (the lowerChildMethodCall
+ * entry in calls/call-inner.ts's intrinsic chain (the lowerChildMethodCall
  * slot). Null when the receiver is neither. */
 export function lowerServerMethodCall(L: Lowerer, call: ts.CallExpression,
   access: ts.PropertyAccessExpression,): IrExpr | null {
@@ -2022,7 +2022,7 @@ export function lowerServerProperty(L: Lowerer, expr: ts.PropertyAccessExpressio
     if (name === "stream" || name === "session") {
       // Http2ServerRequest's h2-only members. On the allowHTTP1 lowering
       // every connection is HTTP/1.1, where Node answers undefined for
-      // both — the CALL forms lower in lower-calls.ts (guarded ?. no-ops,
+      // both — the CALL forms lower in calls/call-inner.ts (guarded ?. no-ops,
       // unguarded throws Node's exact TypeError); a bare read in any
       // other position has no undefined-typed value form here, so the
       // fence names the compiling shapes.
@@ -4203,7 +4203,7 @@ function lowerHttpClientMethodCall(L: Lowerer, call: ts.CallExpression,
 
 /** True when `node` is the h2-only stream/session CALL shape —
  * `req.stream.destroy()` / `req.session.m(...)` on an identifier
- * receiver mapped httpReq (the lower-calls streamUndefCall precedent's
+ * receiver mapped httpReq (the calls/call-inner.ts streamUndefCall precedent's
  * predicate, shared): on this lowering the member is always undefined,
  * so the CALL always throws — a concise arrow over it (`() =>
  * req.stream.destroy()`) is a throw-only body whose declared return type

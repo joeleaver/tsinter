@@ -93,7 +93,9 @@ import { lowerAmbientGlobalTypeof, lowerAmbientGlobalUse } from "../ambient-glob
 import { expandoMemberRead } from "../lower-expando.js";
 import { lowerTlsRootCertificates } from "../lower-server.js";
 import { lowerStaticFieldRead } from "../classes/statics.js";
-import { lowerTaggedTemplate, v8SpreadSpelling, nullishGenericBindingUnitOf } from "../lower-calls.js";
+import { lowerTaggedTemplate } from "../calls/tagged-template.js";
+import { v8SpreadSpelling } from "../calls/v8-spelling.js";
+import { nullishGenericBindingUnitOf } from "../calls/nullish-bindings.js";
 import { mixinFnOfCallee } from "../lower-mixins.js";
 import { lowerExecCompanionRead } from "../lower-regex.js";
 import { underConstAssertion, unitOnlyUnion } from "../../types.js";

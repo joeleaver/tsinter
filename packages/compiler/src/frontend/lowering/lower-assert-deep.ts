@@ -6,7 +6,7 @@
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { typeReachesItself } from "./lower-inspect.js";
-import { recordFieldOwnTest } from "./lower-calls.js";
+import { recordFieldOwnTest } from "./calls/has-own.js";
 import { holeFenceStmt } from "./exprs/holes.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, SrcLoc, VOID, accessorSlotProp, isOpaqueBuiltinShape, isUnitType, typeEquals, typeKey } from "../../ir/nodes.js";
 

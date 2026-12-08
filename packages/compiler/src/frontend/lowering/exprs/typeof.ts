@@ -2,7 +2,8 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, CAUGHT, DYN, IrExpr, IrType, STRING, SrcLoc, UNDEFINED_T, typeEquals } from "../../../ir/nodes.js";
-import { bindingNeverReassigned, implicitMonoFile } from "../lower-calls.js";
+import { bindingNeverReassigned } from "../calls/nullish-bindings.js";
+import { implicitMonoFile } from "../calls/implicit-instances.js";
 import { pureReemittable } from "./operands.js";
 import { probeLowerDyn, probeLower } from "./probes.js";
 import { asDynOperand } from "./unary.js";

@@ -88,7 +88,7 @@ export const jsOpCallMethodPart = {
               // lower-island.ts:365–366): `Promise.resolve()`, ALWAYS
               // zero-arg — the compiler's own synthesis never calls it
               // any other way (a user-visible `Promise.resolve(x)` never
-              // reaches jsOp at all: lower-calls.ts's own coercion routes
+              // reaches jsOp at all: lowering/calls/promise-methods.ts's own coercion routes
               // a jsval receiver through jsBridgePromise + the static
               // promise combinators BEFORE the method call lowers). Mint
               // a promise, settle it FULFILLED with the engine's own

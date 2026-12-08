@@ -9,7 +9,7 @@ import { COMPOUND_ASSIGN_OPS } from "../surfaces.js";
 import { ambientUndefVarRootOf, nsUndefRead, nsWritableTarget } from "../lower-namespaces.js";
 import { lowerAmbientGlobalAssign } from "../ambient-globals.js";
 import { expandoWritableTarget, lowerExpandoAssignStmt } from "../lower-expando.js";
-import { nullishExprUnitOf, nullishGenericBindingUnitOf } from "../lower-calls.js";
+import { nullishExprUnitOf, nullishGenericBindingUnitOf } from "../calls/nullish-bindings.js";
 import { lowerStreamUnderscoreAssign } from "../lower-stream.js";
 import { lowerHttpResPropertyAssignment, lowerServerCloseOverrideAssignment } from "../lower-server.js";
 import { createRequireCalleeFileOf, createRequireSpecOf, lowerProcessExitCodeWrite } from "../lower-builtins.js";

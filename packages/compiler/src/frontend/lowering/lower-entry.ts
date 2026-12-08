@@ -8,7 +8,7 @@ import { setUpNarrowing, type NarrowingSetup } from "./narrowing-setup.js";
 import { isJsSourceFile } from "../program.js";
 import { validateModule } from "../../ir/validate.js";
 import { appendDynamicImportModules } from "./lower-modules.js";
-import { validateFfiImports } from "./lower-calls.js";
+import { validateFfiImports } from "./calls/ffi.js";
 import { runArmRounds, type ArmPassFn } from "./arm-rounds.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";

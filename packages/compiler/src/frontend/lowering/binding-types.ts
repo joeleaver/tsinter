@@ -9,7 +9,7 @@ import * as ts from "../ts7/adapter.js";
 import { viewableClass } from "./class-views.js";
 import { type IrExpr, type IrType, type SrcLoc, DYN, isUnitType, JSVAL, RUNTIME_ERROR_CLASSES, UNDEFINED_T, VOID, RUNTIME_EMITTER_CLASS, RUNTIME_STREAM_CLASSES } from "../../ir/nodes.js";
 import { isJsSourceFile } from "../program.js";
-import { bodyReadsArguments } from "./lower-calls.js";
+import { bodyReadsArguments } from "./calls/lambdas.js";
 import type { Lowerer } from "./lowerer.js";
 
 /** An await or a call, under parentheses, casts and non-null
@@ -182,7 +182,7 @@ export function neverResidueTsBinding(L: Lowerer, node: ts.Node, t: ts.Type): bo
  * binding that is READABLE before its first assignment must start here:
  * `let x;` declarations, hoisted `var`s (function and module scope,
  * forward captures included), and the implicit-return completion
- * (lower-calls' own copy of this pattern predates the helper). */
+ * (calls/signatures.ts's own copy of this pattern predates the helper). */
 export function dynUndefinedExpr(loc: SrcLoc): IrExpr {
   return {
     kind: "dynFrom",

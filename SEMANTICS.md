@@ -3391,7 +3391,7 @@ constructor: `Buffer.prototype.toString()` UTF-8-decodes (measured:
 `Uint8Array` inherits `Object.prototype.toString`'s array-like path and
 joins elements with commas (measured: `new Uint8Array([0x61,0x62,0x63])
 .toString()` is `"97,98,99"`) — two genuinely different renderings, not a
-formatting nuance. `lowerUnionToStringCall` (lower-calls.ts) admits a
+formatting nuance. `lowerUnionToStringCall` (lowering/calls/proto-methods.ts) admits a
 union arm into the shared per-union ToString helper whenever it is
 `bytes<u8>`, with no isBuffer test, because — same root cause S037 traces
 for the dyn-crossing boundary — `Buffer` and `Uint8Array` are ONE IR type
@@ -3966,7 +3966,7 @@ The ambient-receiver bracket — the stack `dyn.this` reads (C:
 `apply`/`call` arms) — is threaded ONLY through the `dynInvoke` ladder,
 and the frontend synthesizes `dynInvoke` only when a dyn method call's
 NAME is in the fixed `DYN_DISPATCH_METHODS` set
-(`lower-calls.ts:4450-4466`: `apply`, `call`, `push`, `forEach`, `on`,
+(`lowering/calls/dyn-receiver.ts`: `apply`, `call`, `push`, `forEach`, `on`,
 … — inherited prototype and emitter/stream names, ~40 entries). A call
 through any OTHER own-member name — `const o = { x: 42, m: function ()
 { … this.x … } }; o.m()` — lowers to a plain keyed-get + `dynCall`/

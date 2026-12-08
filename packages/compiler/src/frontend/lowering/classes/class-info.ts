@@ -3,7 +3,8 @@
  * ClassDecorationInfo, and a generic class's GenericClassInfo. */
 import * as ts from "../../ts7/adapter.js";
 import { IrClassDef, IrType } from "../../../ir/nodes.js";
-import type { GenericFnInfo, ParamShape } from "../lower-calls.js";
+import type { GenericFnInfo } from "../calls/generic-instances.js";
+import type { ParamShape } from "../calls/params.js";
 import type { EmitOverrideRec } from "../lower-emitter.js";
 import type { MixinInstanceInfo } from "../lower-mixins.js";
 

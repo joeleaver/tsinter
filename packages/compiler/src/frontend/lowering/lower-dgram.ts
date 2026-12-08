@@ -308,7 +308,7 @@ function lowerDnsModuleCall(L: Lowerer, expr: ts.CallExpression,
   return { kind: "libCall", fn: "dns.lookup", args: [hostname, family, cb], type: VOID, loc };
 }
 
-/** Method calls on dgram.Socket receivers — one entry in lower-calls.ts's
+/** Method calls on dgram.Socket receivers — one entry in calls/call-inner.ts's
  * intrinsic chain (after lowerServerMethodCall). Null for other
  * receivers. */
 export function lowerDgramMethodCall(L: Lowerer, call: ts.CallExpression,
