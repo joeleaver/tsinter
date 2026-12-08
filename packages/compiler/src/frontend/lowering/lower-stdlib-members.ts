@@ -18,7 +18,7 @@ import { mayHoldSlotUndef, undefinedAsAbsent, undefinedAsText } from "./exprs/un
 import { plainFieldPresent } from "./exprs/holes.js";
 import { undefRecvGuard } from "./exprs/undef-guards.js";
 import { nodeThrowExpr } from "./lower-errors.js";
-import { strCharsCall } from "./lower-containers.js";
+import { strCharsCall } from "./containers/array-from.js";
 
 /* ── IR spelling helpers ─────────────────────────────────────────────── */
 

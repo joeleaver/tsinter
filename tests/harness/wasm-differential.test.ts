@@ -7140,7 +7140,7 @@ describe("board #148: corpus number hygiene", () => {
 // skip-rule sites, never a whole-file scan.
 const SKIP_RULE_SITES: { file: string; anchor: string }[] = [
   {
-    file: "packages/compiler/src/frontend/lowering/lower-containers.ts",
+    file: "packages/compiler/src/frontend/lowering/containers/object-iter.ts",
     anchor: "fixed-shape lowering and Node's missing-key behavior",
   },
   {

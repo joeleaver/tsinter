@@ -264,7 +264,7 @@ export const vecCopyPart = {
    * `start`/`deleteCount` clamp exactly as splice's own (start via
    * emitRelIndex, deleteCount via the same NaN/negative/+Infinity
    * clamp splice uses) — the frontend has already canonicalised the
-   * omitted-argument forms (lower-containers.ts's toSpliced lowering:
+   * omitted-argument forms (lowering/containers/array-method.ts's toSpliced lowering:
    * no args → (0, 0, []); start only → (start, +Infinity, [])). `items`
    * arrives as an already-built vec of the SAME VecInfo (an arrayLit
    * IR node walked like any array literal), never a spread. */

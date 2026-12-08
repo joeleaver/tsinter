@@ -144,7 +144,15 @@ import { lambdaSignature, lowerLambda } from "./calls/lambdas.js";
 import { lowerRecordFieldCall, lowerObjectMethodCall } from "./calls/method-calls.js";
 import { dynboxClosure } from "./width-instances.js";
 import type { ArmFailures } from "./arm-failures.js";
-import { lowerArrayMethodCall, lowerBufferStaticCall, lowerBytesMethodCall, lowerBytesNew, lowerMapMethodCall, lowerMapForEachCall, buildMapForEachFn, lowerRecordOvfCaptureHelper, lowerEnvToPairsHelper, lowerSetMethodCall, lowerSetForEachCall, buildSetForEachFn, lowerRegexMethodCall, lowerStringMethodCall } from "./lower-containers.js";
+import { lowerArrayMethodCall } from "./containers/array-method.js";
+import { lowerBufferStaticCall } from "./containers/buffer-static.js";
+import { lowerBytesMethodCall } from "./containers/bytes-methods.js";
+import { lowerBytesNew } from "./containers/bytes-new.js";
+import { lowerMapMethodCall, lowerMapForEachCall, buildMapForEachFn } from "./containers/map.js";
+import { lowerRecordOvfCaptureHelper } from "./containers/index-capture.js";
+import { lowerEnvToPairsHelper } from "./containers/index-merge.js";
+import { lowerSetMethodCall, lowerSetForEachCall, buildSetForEachFn } from "./containers/set.js";
+import { lowerRegexMethodCall, lowerStringMethodCall } from "./containers/string-regex.js";
 import { companionRejectionReason, execCompanionFor, type ExecCompanionEntry, type ExecCompanionUse } from "./lower-regex.js";
 import { lowerStreamModuleCall } from "./lower-stream.js";
 import { lowerEmitOverrideSpec, type EmitSpecCtx, type EmitSpecRequest } from "./lower-emitter.js";
@@ -364,7 +372,7 @@ export class Lowerer {
    * (from, to) shape pair — see widthCoerce. */
   readonly widthHelpers = new Map<string, string>();
   /** Method-call receivers that are TUPLES read as arrays (tupleArrayElem
-   * in lower-containers.ts): lowerMemberRecv answers the tuple's fresh
+   * in containers/tuple-receivers.ts): lowerMemberRecv answers the tuple's fresh
    * array copy for these. */
   readonly tupleArrayRecv = new WeakSet<ts.Node>();
   /** (fromShape, toShape) pairs whose width plan is being computed — the

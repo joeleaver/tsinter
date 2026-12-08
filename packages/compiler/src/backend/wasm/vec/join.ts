@@ -108,7 +108,7 @@ export const vecJoinPart = {
   /** %w.vec.join — (vec, sep) → str. Scalar/string elements format
    * inline; a "ref" elemKind element (INC-27 U2: a union of
    * {number,string,boolean}∪{null,undefined} arms, the front end's own
-   * join element fence (lower-containers.ts) —
+   * join element fence (lowering/containers/array-method.ts) —
    * a record/class/nested-array/function element is refused at the
    * front end before it ever reaches here) formats via `refJoinToStr`,
    * the caller's per-arm ToString helper index (unions.ts's

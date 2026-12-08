@@ -5,14 +5,9 @@ import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, F64, IrExpr, IrStmt, JSVAL, STRING, SrcLoc, isUnitType } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { declaredOverDynamic } from "../../declared-dynamic.js";
-import {
-  bufEncoding,
-  dynStringReceiver,
-  lowerDynArrayFilterCall,
-  lowerDynArrayFlatMapCall,
-  lowerRegexMethodCall,
-  lowerStringMethodCall,
-} from "../lower-containers.js";
+import { bufEncoding } from "../containers/buffer-instance.js";
+import { dynStringReceiver, lowerDynArrayFilterCall, lowerDynArrayFlatMapCall } from "../containers/dyn-receivers.js";
+import { lowerRegexMethodCall, lowerStringMethodCall } from "../containers/string-regex.js";
 import { codePointAtOn } from "../lower-stdlib-members.js";
 import { lowerDynObjectLiteral } from "../exprs/dyn-object-literal.js";
 import { probeLowerHeld, holdProbe } from "../exprs/probes.js";

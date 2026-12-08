@@ -20,7 +20,7 @@ import { isCjsExportTableLiteral, isJsSourceFile, locOf } from "../../program.js
 import { NARROW_FIRST } from "../surfaces.js";
 import { PoisonError } from "../lower-errors.js";
 import { dynUndefinedExpr } from "../binding-types.js";
-import { IndexMergeContributor, lowerIndexMergeHelper } from "../lower-containers.js";
+import { IndexMergeContributor, lowerIndexMergeHelper } from "../containers/index-merge.js";
 import { isConstAssertionTypeNode, isGenericCallableMemberType } from "../../types.js";
 import { lowerDeclaredSpreadMerge } from "./declared-spread-merge.js";
 import { jsLiteralBuildsDynamic, lowerDynObjectLiteral, fenceClosureProbe } from "./dyn-object-literal.js";
