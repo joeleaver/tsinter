@@ -3,7 +3,8 @@
  *
  * A representation is FROZEN when some `typedIntegrity` node (freeze, seal,
  * preventExtensions; lower-integrity.ts) takes a value of it: a record
- * shape, or a class hierarchy (keyed by its root). Every write to a frozen
+ * shape, a class hierarchy (keyed by its root), or an array type (by its
+ * typeKey; integrity-arrays.ts guards its writes). Every write to a frozen
  * representation gets an inline guard, its operands first hoisted in
  * evaluation order:
  *
@@ -35,11 +36,14 @@ import { pureReemittable } from "./exprs/operands.js";
 import type { Lowerer } from "./lowerer.js";
 import { classRootOf, isPropField, leveled, writeHelper, type WriteOp } from "./integrity-helpers.js";
 import { presencePass } from "./integrity-presence.js";
+import { guardArrayMutator, guardArraySet, guardSetLength, uncheckedBody, type ArrayGuardCx } from "./integrity-arrays.js";
 
-/** The frozen representations: record shape ids and class root names. */
+/** The frozen representations: record shape ids, class root names and
+ * array typeKeys. */
 interface Frozen {
   shapes: Set<string>;
   roots: Set<string>;
+  arrays: Set<string>;
 }
 
 const not = (e: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "unary", op: "!", operand: e, type: BOOL, loc });
@@ -47,7 +51,7 @@ const or = (left: IrExpr, right: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "logic
 
 /** The representations some typedIntegrity node freezes. */
 function collectFrozen(L: Lowerer, functions: IrFunction[]): Frozen {
-  const frozen: Frozen = { shapes: new Set(), roots: new Set() };
+  const frozen: Frozen = { shapes: new Set(), roots: new Set(), arrays: new Set() };
   const visit = (n: unknown): void => {
     if (n === null || typeof n !== "object") return;
     if (Array.isArray(n)) {
@@ -59,6 +63,7 @@ function collectFrozen(L: Lowerer, functions: IrFunction[]): Frozen {
       const t = (r["value"] as IrExpr).type;
       if (t.kind === "record") frozen.shapes.add(t.shapeId);
       else if (t.kind === "object") frozen.roots.add(classRootOf(L, t.className)?.def.name ?? t.className);
+      else if (t.kind === "array") frozen.arrays.add(typeKey(t));
     }
     for (const k of Object.keys(r)) if (k !== "type" && k !== "loc") visit(r[k]);
   };
@@ -86,7 +91,7 @@ function reachesFrozen(L: Lowerer, frozen: Frozen, t: IrType, seen = new Set<str
       return info !== undefined && [...info.fields.values()].some(go);
     }
     case "array":
-      return go(t.elem);
+      return frozen.arrays.has(key) || go(t.elem);
     case "union":
       return (L.unions.get(t.unionId)?.arms ?? []).some(go);
     case "map":
@@ -130,19 +135,34 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
   const guarded = new WeakSet<object>();
   const frozenShape = (t: IrType): boolean => t.kind === "record" && frozen.shapes.has(t.shapeId);
   const frozenClass = (className: string): boolean => frozen.roots.has(classRootOf(L, className)?.def.name ?? className);
+  const frozenArray = (t: IrType): t is IrType & { kind: "array" } => t.kind === "array" && frozen.arrays.has(typeKey(t));
+  const anyFrozen = frozen.shapes.size > 0 || frozen.roots.size > 0 || frozen.arrays.size > 0;
   for (const fn of functions) {
-    if (fn.name.startsWith("%ti.")) continue;
+    // A lowered array mutator's body: its call site is checked.
+    if (fn.name.startsWith("%ti.") || uncheckedBody(fn.name)) continue;
     // Object.assign onto a typed target throws in both modes.
     const alwaysStrict = fn.name.startsWith("%obj.assign.");
     let n = 0;
-    const hide = (e: IrExpr, out: IrStmt[]): IrExpr => {
-      if (pureReemittable(e)) return e;
+    const hide = (e: IrExpr, out: IrStmt[], always = false): IrExpr => {
+      if (!always && pureReemittable(e)) return e;
       const id = `%ti${n++}`;
       fn.locals.push({ id, name: id, type: e.type, mutable: true });
       out.push({ kind: "varDecl", localId: id, init: e, loc: e.loc });
       return { kind: "varRef", localId: id, type: e.type, loc: e.loc };
     };
     const sloppyAt = (loc: SrcLoc): boolean => !alwaysStrict && !strictAt(L, loc, strictCache);
+    /** `es` bound in order: one whose read is free stays a read only when
+     * nothing bound after it runs code (that could change it). */
+    const hideAll = (es: IrExpr[], out: IrStmt[]): IrExpr[] => {
+      const keep = es.map(() => false);
+      let pureAfter = true;
+      for (let i = es.length - 1; i >= 0; i--) {
+        keep[i] = pureAfter && pureReemittable(es[i]!);
+        pureAfter = pureAfter && pureReemittable(es[i]!);
+      }
+      return es.map((e, i) => (keep[i] ? e : hide(e, out, true)));
+    };
+    const arrays: ArrayGuardCx = { L, frozenArray, hideAll, sloppyAt, guarded, mayHoldUndef: (e) => mayHoldSlotUndef(L, e) };
     /** The guard's condition for a write through `o` (`maybeUndef`: the
      * receiver may hold its slot's undefined, which the write itself
      * reports). */
@@ -229,6 +249,8 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
         void _p;
         return [{ ...rest, body } as IrStmt];
       }
+      if (s.kind === "arraySet") return guardArraySet(arrays, s);
+      if (s.kind === "exprStmt") return guardSetLength(arrays, s);
       const t = target(s);
       return t === null ? null : guardWrite(s, t);
     };
@@ -249,6 +271,13 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
       const skipped: IrExpr = e.prefix ? { kind: "bin", op: e.op, left: read, right: { kind: "numLit", value: 1, type: e.type, loc: e.loc }, type: e.type, loc: e.loc } : read;
       const result: IrExpr = { kind: "ternary", cond: cond(o, maybeUndef, "set", e.field, null, e.loc), then: rmw, else_: skipped, type: e.type, loc: e.loc };
       return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: e.type, loc: e.loc };
+    };
+    /** An expression write: `o.f++` on a frozen class, or an array mutator
+     * on a frozen array type. */
+    const rewriteExpr = (r: Record<string, unknown>): IrExpr | null => {
+      if (r["kind"] === "fieldIncDec") return rewriteIncDec(r as unknown as IrExpr & { kind: "fieldIncDec" });
+      if (r["kind"] === "arrIntrinsic" || r["kind"] === "call") return guardArrayMutator(arrays, r as unknown as IrExpr);
+      return null;
     };
     const refuse = (loc: SrcLoc, what: string): void => {
       const at = `${loc.file}:${loc.start}`;
@@ -271,8 +300,8 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
           let el = node[i] as unknown;
           // An expression element (a call argument, an array-literal
           // element): `o.f++` here needs the same guard as under a key.
-          if (el !== null && typeof el === "object" && (el as Record<string, unknown>)["kind"] === "fieldIncDec") {
-            const rep = rewriteIncDec(el as IrExpr & { kind: "fieldIncDec" });
+          if (el !== null && typeof el === "object" && "kind" in el) {
+            const rep = rewriteExpr(el as Record<string, unknown>);
             if (rep !== null) {
               node[i] = rep;
               el = rep;
@@ -294,12 +323,12 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
       visitChildren(node as Record<string, unknown>);
     };
     const visitChildren = (r: Record<string, unknown>): void => {
-      if (frozen.shapes.size > 0 || frozen.roots.size > 0) checkCrossing(r);
+      if (anyFrozen) checkCrossing(r);
       for (const key of Object.keys(r)) {
         if (key === "type" || key === "loc") continue;
         const child = r[key] as Record<string, unknown> | null;
-        if (child !== null && typeof child === "object" && child["kind"] === "fieldIncDec") {
-          const rep = rewriteIncDec(child as unknown as IrExpr & { kind: "fieldIncDec" });
+        if (child !== null && typeof child === "object" && "kind" in child) {
+          const rep = rewriteExpr(child);
           if (rep !== null) r[key] = rep;
         }
         visit(r[key]);

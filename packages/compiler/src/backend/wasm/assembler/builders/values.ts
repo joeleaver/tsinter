@@ -108,6 +108,7 @@ export const buildersValuesPart = {
       undefSlots: this.undefSlots,
       dynElems: dynElemHooks(() => this.dyn),
       idSlot: this.idKeys,
+      levelLive: (key) => this.vecLevelLive(key),
       holesFlag: () => this.holesMadeGlobal(),
       unionUndefGlobal: () => this.unions.unitGlobal(UNDEF_UNION_TAG),
       strEq: () => this.strEqHelper(),

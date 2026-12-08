@@ -107,7 +107,7 @@ function fieldPresence(L: Lowerer, o: IrExpr, shape: IrRecordShape, f: Field, wh
 }
 
 /** Interns a lifted helper under `key`. */
-function lift(L: Lowerer, key: string, params: { id: string; type: IrType }[], locals: { id: string; type: IrType }[], retT: IrType, loc: SrcLoc, build: () => IrStmt[]): string {
+export function lift(L: Lowerer, key: string, params: { id: string; type: IrType }[], locals: { id: string; type: IrType }[], retT: IrType, loc: SrcLoc, build: () => IrStmt[]): string {
   const hit = L.retagHelpers.get(key);
   if (hit !== undefined) return hit;
   const name = `%ti.${L.retagHelpers.size}`;

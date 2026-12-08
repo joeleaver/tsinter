@@ -183,13 +183,19 @@ try {
 console.log(o.a);`,
   },
   {
-    id: "TSD-13 a mutating method on an Object.freeze'd array, its error suppressed, refuses by name",
+    // SEMANTICS.md S156 (typed-freeze PR 2): the directive check no longer
+    // refuses (the array keeps its level, TSD-15 on), but TypeScript's
+    // ReadonlyArray has no 'push' member to lower, so the call stops by
+    // name there.
+    id: "TSD-13 a mutating method called on a readonly array type, its error suppressed, refuses by name (ReadonlyArray declares no 'push')",
     src: `const a = Object.freeze([1, 2]);
-// @ts-ignore
-a.push(3);
+try {
+  // @ts-ignore
+  a.push(3);
+} catch (e) { console.log((e as Error).message); }
 console.log(a);`,
     refused: "SC1090",
-    refusedMsg: "'push' on a read-only array",
+    refusedMsg: "reading 'push' from a value of type 'readonly number[]'",
   },
   {
     id: "TSD-14 a computed-key read through a possibly-undefined value, inside a function: a defined value reads as Node, an undefined one stops by name (Node's message names the runtime key)",
@@ -202,14 +208,12 @@ try { console.log(read(undefined, "a")); } catch (err) { console.log(String(err)
     fence: "a computed-key read through undefined",
   },
   {
-    id: "TSD-15 a read-only array passed into a mutable array parameter, its error suppressed, refuses by name (a later push would throw in Node)",
+    id: "TSD-15 a read-only array passed into a mutable array parameter, its error suppressed: the later push throws as in Node",
     src: `function add(xs: number[]): void { xs.push(3); }
 const ro = Object.freeze([1, 2]);
 // @ts-ignore
-add(ro);
+try { add(ro); } catch (e) { console.log((e as Error).message); }
 console.log(ro.length);`,
-    refused: "SC1090",
-    refusedMsg: "a read-only array entering a mutable array slot",
   },
   {
     id: "TSD-16 probe: a let binding reassigned in a file with directives does not refuse",
@@ -229,66 +233,54 @@ const f = get(process.argv.length < 99);
 console.log(f.k + 1);`,
   },
   {
-    id: "TSD-18 (H01) a frozen array through a shorthand property into a mutable field refuses by name",
+    id: "TSD-18 (H01) a frozen array through a shorthand property into a mutable field: the push throws as in Node",
     src: `function add(o: { items: number[] }): void { o.items.push(3); }
 const items = Object.freeze([1, 2]);
 // @ts-expect-error
-add({ items });
+try { add({ items }); } catch (e) { console.log((e as Error).message); }
 console.log(items.length);`,
-    refused: "SC1090",
-    refusedMsg: "a read-only array entering a mutable array slot",
   },
   {
-    id: "TSD-19 (H02) a frozen array as an element of a mutable array of arrays refuses by name",
+    id: "TSD-19 (H02) a frozen array as an element of a mutable array of arrays: the push throws as in Node",
     src: `const fz = Object.freeze([1, 2]);
 // @ts-expect-error
 const arrs: number[][] = [fz];
-arrs[0]!.push(3);
+try { arrs[0]!.push(3); } catch (e) { console.log((e as Error).message); }
 console.log(fz.length);`,
-    refused: "SC1090",
-    refusedMsg: "a read-only array entering a mutable array slot",
   },
   {
-    id: "TSD-20 (H03) a frozen array as a class property initializer of a mutable type refuses by name",
+    id: "TSD-20 (H03) a frozen array as a class property initializer of a mutable type: the push throws as in Node",
     src: `const fz = Object.freeze([1, 2]);
 class C {
   // @ts-expect-error
   items: number[] = fz;
 }
-new C().items.push(3);
+try { new C().items.push(3); } catch (e) { console.log((e as Error).message); }
 console.log(fz.length);`,
-    refused: "SC1090",
-    refusedMsg: "a read-only array entering a mutable array slot",
   },
   {
-    id: "TSD-21 (H04) a frozen array as an arrow's expression body with a mutable return type refuses by name",
+    id: "TSD-21 (H04) a frozen array as an arrow's expression body with a mutable return type: the push throws as in Node",
     src: `const fz = Object.freeze([1, 2]);
 // @ts-expect-error
 const g = (): number[] => fz;
-g().push(3);
+try { g().push(3); } catch (e) { console.log((e as Error).message); }
 console.log(fz.length);`,
-    refused: "SC1090",
-    refusedMsg: "a read-only array entering a mutable array slot",
   },
   {
-    id: "TSD-22 (H05) a frozen array as a mutable parameter's default refuses by name",
+    id: "TSD-22 (H05) a frozen array as a mutable parameter's default: the push throws as in Node",
     src: `const fz = Object.freeze([1, 2]);
 // @ts-expect-error
 function h(a: number[] = fz): void { a.push(3); }
-h();
+try { h(); } catch (e) { console.log((e as Error).message); }
 console.log(fz.length);`,
-    refused: "SC1090",
-    refusedMsg: "a read-only array entering a mutable array slot",
   },
   {
-    id: "TSD-23 (H06) a frozen array as a tuple element of a mutable array type refuses by name",
+    id: "TSD-23 (H06) a frozen array as a tuple element of a mutable array type: the push throws as in Node",
     src: `const fz = Object.freeze([1, 2]);
 // @ts-expect-error
 const t: [number[], number] = [fz, 1];
-t[0].push(3);
+try { t[0].push(3); } catch (e) { console.log((e as Error).message); }
 console.log(fz.length);`,
-    refused: "SC1090",
-    refusedMsg: "a read-only array entering a mutable array slot",
   },
 ];
 

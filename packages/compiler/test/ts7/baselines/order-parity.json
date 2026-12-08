@@ -6440,6 +6440,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3040-typed-freeze-arrays.ts": {
+   "order": [
+    "<repo>/tests/corpus/3040-typed-freeze-arrays.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3041-typed-freeze-arrays-sloppy/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3041-typed-freeze-arrays-sloppy/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/304-compound-incdec.ts": {
    "order": [
     "<repo>/tests/corpus/304-compound-incdec.ts"

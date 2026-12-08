@@ -8,7 +8,7 @@
  * Synthetic rows written from reading the project; each runs under Node and
  * on both WasmGC lanes. */
 import { describe, test } from "vitest";
-import { checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
+import { checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 
 const scratch = scratchDir("ds-node-api");
 
@@ -155,16 +155,16 @@ describe("deepseek step 3: fs.promises.writeFile options (wasm-native lane vs No
   }, 600_000);
 });
 
-/* Object.freeze's frozen-ness is unobservable only while every reference is
- * typed readonly; a cast of the result to a mutable type would let the
- * program write where Node throws, so it refuses by name. */
-describe("deepseek step 3: a frozen literal cast to a mutable type refuses", () => {
-  const FROZEN = "a cast of an Object.freeze result to a mutable type";
+/* SEMANTICS.md S156: a frozen value keeps its integrity level, so a write
+ * through a cast of Object.freeze's result to a mutable type meets it as
+ * Node's does. */
+describe("deepseek step 3: a frozen literal cast to a mutable type meets its level", () => {
+  const CATCH = '} catch (e) { console.log((e as Error).message); }';
   test.for([
-    ["DS3-06 through satisfies, then as", 'const a = (Object.freeze(["a"] satisfies string[]) as string[]);\na.push("x");\nconsole.log(a);'],
-    ["DS3-07 a plain as", 'const a = Object.freeze(["a"]) as string[];\na.push("x");\nconsole.log(a);'],
+    ["DS3-06 through satisfies, then as", `const a = (Object.freeze(["a"] satisfies string[]) as string[]);\ntry { a.push("x"); ${CATCH}\nconsole.log(a);`],
+    ["DS3-07 a plain as", `const a = Object.freeze(["a"]) as string[];\ntry { a.push("x"); ${CATCH}\na[0] = "y";\nconsole.log(a);`],
   ] as const)("%s", async ([id, src]) => {
-    await checkRefuses(scratch, { id, nodeTypes: false, files: { "main.ts": src } }, FROZEN);
+    await checkRow(scratch, { id, nodeTypes: false, files: { "main.ts": src } }, "wasm");
   }, 600_000);
   // SEMANTICS.md S156: a record keeps its integrity level, so the write
   // through the cast meets it as Node's does (this script is sloppy: the

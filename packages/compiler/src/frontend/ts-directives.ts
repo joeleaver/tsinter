@@ -145,10 +145,12 @@ const MUTATORS = new Set(["push", "pop", "shift", "unshift", "splice", "sort", "
  *   answers) or a readonly array or tuple, in a TypeScript file: a member
  *   or element write, `delete`, `++`/`--`, a mutating array method
  *   (Node: TypeError in strict code; this build keeps no frozen bit).
+ * - a read-only array entering a mutable array slot (a later write
+ *   through the slot would throw in Node on a frozen array).
  * Each is a named refusal at the site. On the WasmGC lanes (`wasmGc`) a
- * record, tuple or class instance keeps its integrity level and its writes
- * are checked as Node checks them (SEMANTICS.md S156), so there only a
- * read-only ARRAY receiver's member write refuses. */
+ * record, tuple, class instance or array keeps its integrity level and its
+ * writes are checked as Node checks them (SEMANTICS.md S156), so there
+ * only the binding assignments refuse. */
 export function suppressedWriteSites(sf: ts.SourceFile, checker: ts.TypeChecker, wasmGc = false): { node: ts.Node; feature: string }[] {
   const out: { node: ts.Node; feature: string }[] = [];
   const isTs = !/\.(c|m)?jsx?$/.test(sf.fileName);
@@ -185,9 +187,7 @@ export function suppressedWriteSites(sf: ts.SourceFile, checker: ts.TypeChecker,
     }
     return null;
   };
-  /** `arraysOnly`: only a read-only array (not a tuple, not a Readonly<…>
-   * object) counts. */
-  const readonlyReceiver = (e: ts.Expression, arraysOnly = false): boolean => {
+  const readonlyReceiver = (e: ts.Expression): boolean => {
     let t: ts.Type;
     try {
       t = checker.getTypeAtLocation(e);
@@ -197,7 +197,6 @@ export function suppressedWriteSites(sf: ts.SourceFile, checker: ts.TypeChecker,
     const parts = t.isUnionType() ? t.getTypes() : [t];
     return parts.some((p) => {
       const s = checker.typeToString(p);
-      if (arraysOnly) return s.startsWith("ReadonlyArray<") || (s.startsWith("readonly ") && !s.startsWith("readonly ["));
       return s.startsWith("Readonly<") || s.startsWith("readonly ") || s.startsWith("ReadonlyArray<");
     });
   };
@@ -233,7 +232,7 @@ export function suppressedWriteSites(sf: ts.SourceFile, checker: ts.TypeChecker,
     // an initializer, an element, a returned or default value, a property
     // value, ...): a read-only array entering a mutable one refuses.
     // (A shorthand's own name is reported once, as the shorthand.)
-    if (isTs && ((ts.isExpression(n) && !(n.parent !== undefined && ts.isShorthandPropertyAssignment(n.parent))) || ts.isShorthandPropertyAssignment(n))) {
+    if (isTs && !wasmGc && ((ts.isExpression(n) && !(n.parent !== undefined && ts.isShorthandPropertyAssignment(n.parent))) || ts.isShorthandPropertyAssignment(n))) {
       let vt: ts.Type | undefined;
       let ct: ts.Type | undefined;
       try {
@@ -261,15 +260,15 @@ export function suppressedWriteSites(sf: ts.SourceFile, checker: ts.TypeChecker,
           });
         }
       }
-    } else if (isTs && (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n))) {
+    } else if (isTs && !wasmGc && (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n))) {
       const w = writeTop(n);
-      if (w !== null && readonlyReceiver(n.expression, wasmGc)) {
+      if (w !== null && readonlyReceiver(n.expression)) {
         out.push({
           node: w,
           feature: "a write to a read-only value (a Readonly<…> or readonly array, as Object.freeze answers; TypeScript's error there is suppressed, Node throws a TypeError in strict code, and this build keeps no frozen bit)",
         });
       }
-    } else if (isTs && ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && MUTATORS.has(n.expression.name.text) &&
+    } else if (isTs && !wasmGc && ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && MUTATORS.has(n.expression.name.text) &&
       readonlyReceiver(n.expression.expression)) {
       out.push({
         node: n,

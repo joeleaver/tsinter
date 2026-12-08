@@ -3,8 +3,8 @@
  * S156). Calls whose operand is dynamic were answered before this
  * (lower-objmodel.ts, units U3 + U4).
  *
- * On the WasmGC lanes a record, a tuple or a program class instance carries
- * an integrity level (0 extensible, 1 not extensible, 2 sealed, 3 frozen;
+ * On the WasmGC lanes a record, a tuple, a program class instance or an
+ * array carries an integrity level (0 extensible, 1 not extensible, 2 sealed, 3 frozen;
  * the backend stores it only where something freezes AND something reads
  * it, assembler/integrity/live.ts). The mutators raise it (`typedIntegrity`)
  * and answer their operand; the writes they make refusable are guarded by
@@ -17,19 +17,22 @@
  *   isFrozen     = lv == 3 || (lv == 2 && p < 2) || (lv == 1 && p == 0)
  *
  * where p is 0 (no own property), 1 (accessors only) or 2 (a data
- * property). A primitive answers as ES2015 has it (freeze answers it;
- * frozen, sealed, not extensible); a union answers per arm.
+ * property; an array's elements are, integrity-arrays.ts). A primitive
+ * answers as ES2015 has it (freeze answers it; frozen, sealed, not
+ * extensible); a union answers per arm.
  *
- * Out of tier, by name: functions and classes (GH #383), arrays other than
- * tuples, Maps, Sets and byte arrays (later typed-freeze units), classes
- * rooted in a runtime class, and JavaScript classes with a property first
- * assigned past the constructor's top level. The legacy C and LLVM lanes
- * keep the fresh-literal freeze below and nothing else. */
+ * Out of tier, by name: functions and classes (GH #383), arrays of dynamic
+ * values (their vector is the dynamic array's own, GH #362), Maps, Sets
+ * and byte arrays (a later typed-freeze unit), classes rooted in a runtime
+ * class, and JavaScript classes with a property first assigned past the
+ * constructor's top level. The legacy C and LLVM lanes keep the
+ * fresh-literal freeze below and nothing else. */
 import * as ts from "../ts7/adapter.js";
 import { isClassUnion } from "../../ir/class-unions.js";
 import { BOOL, F64, isUnitType, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { levelOf, presenceHelper } from "./integrity-helpers.js";
+import { arrayPresenceHelper } from "./integrity-arrays.js";
 import { mayHoldSlotUndef } from "./exprs/undef-values.js";
 import { pureReemittable } from "./exprs/operands.js";
 import type { ClassInfo } from "./classes/class-info.js";
@@ -46,6 +49,9 @@ const and = (left: IrExpr, right: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "logi
 const or = (...parts: IrExpr[]): IrExpr => parts.reduce((left, right) => ({ kind: "logical", op: "||", left, right, type: BOOL, loc: left.loc }));
 const ternary = (cond: IrExpr, then: IrExpr, else_: IrExpr, type: IrType, loc: SrcLoc): IrExpr => ({ kind: "ternary", cond, then, else_, type, loc });
 const seq = (stmts: IrStmt[], result: IrExpr): IrExpr => (stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: result.type, loc: result.loc });
+
+/** A value that carries its own level. */
+const composite = (t: IrType): boolean => t.kind === "record" || t.kind === "object" || t.kind === "array";
 
 const isPrimitive = (t: IrType): boolean =>
   t.kind === "string" || t.kind === "f64" || t.kind === "bool" || t.kind === "symbol" || t.kind === "bigint" || isUnitType(t);
@@ -78,7 +84,9 @@ function outOfTier(L: Lowerer, t: IrType): string | null {
       return null;
     }
     case "array":
-      return "an array";
+      // GH #362: a vector of dynamic values is the dynamic array's own
+      // representation, whose level is that unit's.
+      return t.elem.kind === "dyn" || t.elem.kind === "jsval" ? `an array of '${L.fmt(t.elem)}' elements (GH #362)` : null;
     case "map":
       return "a Map";
     case "set":
@@ -116,7 +124,7 @@ function refuseFunctionLike(L: Lowerer, arg: ts.Expression, member: string): voi
 /** The answer of query `member` for a primitive (or the slot's undefined). */
 const primitiveAnswer = (member: string, loc: SrcLoc): IrExpr => bool(member !== "isExtensible", loc);
 
-/** Query `member` over `r` (read freely) of a record or class type. */
+/** Query `member` over `r` (read freely) of a record, class or array type. */
 function compositeQuery(L: Lowerer, member: string, r: IrExpr, loc: SrcLoc, stmts: IrStmt[]): IrExpr {
   const lvLocal = L.declareHiddenLocal("%ti.lv", F64);
   stmts.push({ kind: "varDecl", localId: lvLocal.id, init: levelOf(r, loc), loc });
@@ -130,6 +138,8 @@ function compositeQuery(L: Lowerer, member: string, r: IrExpr, loc: SrcLoc, stmt
     p = ternary({ kind: "typedLevel", value: r, anyDefined: true, type: BOOL, loc }, num(2, loc), num(0, loc), F64, loc);
   } else if (t.kind === "record") {
     p = { kind: "call", callee: presenceHelper(L, t.shapeId, loc), args: [r], type: F64, loc };
+  } else if (t.kind === "array") {
+    p = { kind: "call", callee: arrayPresenceHelper(L, t, loc), args: [r], type: F64, loc };
   } else {
     throw new Error("lowerer bug: compositeQuery of a non-composite");
   }
@@ -139,7 +149,7 @@ function compositeQuery(L: Lowerer, member: string, r: IrExpr, loc: SrcLoc, stmt
   return or(cmp("===", lv, 3, loc), and(cmp("===", lv, 2, loc), cmp("<", p, 2, loc), loc), and(cmp("===", lv, 1, loc), cmp("===", p, 0, loc), loc));
 }
 
-/** Mutator `level` over `r` (read freely) of a record or class type: the
+/** Mutator `level` over `r` (read freely) of a record, class or array type: the
  * statement raising its level (the emitter leaves a slot holding its
  * undefined as it is, as freeze leaves a primitive, and a representation
  * nothing observes untouched). */
@@ -166,10 +176,9 @@ function lowerTyped(L: Lowerer, call: ts.CallExpression, member: string): IrExpr
   const value = L.lowerExpr(argNode);
   const level = MUTATORS[member];
   const t = value.type;
-  if (t.kind === "array" && level === 2 && freshLiteral(argNode)) return legacyFreshFreeze(L, call, value);
   const why = outOfTier(L, t);
   if (why !== null) {
-    L.noLowering(`Object.${member} of ${why}`, call, "Object.freeze/seal/preventExtensions and their queries compile for records, tuples and program class instances (SEMANTICS.md S156)");
+    L.noLowering(`Object.${member} of ${why}`, call, "Object.freeze/seal/preventExtensions and their queries compile for records, tuples, arrays and program class instances (SEMANTICS.md S156)");
   }
   const stmts: IrStmt[] = [];
   if (isPrimitive(t)) {
@@ -177,22 +186,22 @@ function lowerTyped(L: Lowerer, call: ts.CallExpression, member: string): IrExpr
     if (!pureReemittable(value)) stmts.push({ kind: "exprStmt", expr: value, loc });
     return seq(stmts, primitiveAnswer(member, loc));
   }
+  // The mutator evaluates its operand once and answers it: a freeze
+  // nothing observes is the operand alone, as before this unit.
+  if (t.kind !== "union" && level !== undefined) return { kind: "typedIntegrity", value, level, type: t, loc };
   const r = once(L, value, stmts);
-  if (t.kind !== "union") {
-    if (level !== undefined) return seq(stmts, { kind: "typedIntegrity", value: r, level, type: r.type, loc });
-    return seq(stmts, guardedQuery(L, member, r, loc));
-  }
+  if (t.kind !== "union") return seq(stmts, guardedQuery(L, member, r, loc));
   const arms = L.unions.get(t.unionId)?.arms ?? [];
   const classes = isClassUnion(arms) ? { classUnion: true as const } : {};
   for (const arm of arms) {
-    const armWhy = isPrimitive(arm) || arm.kind === "record" || arm.kind === "object" ? outOfTier(L, arm) : `a '${L.fmt(t)}' value (its arm '${L.fmt(arm)}')`;
+    const armWhy = isPrimitive(arm) || composite(arm) ? outOfTier(L, arm) : `a '${L.fmt(t)}' value (its arm '${L.fmt(arm)}')`;
     if (armWhy !== null) L.noLowering(`Object.${member} of ${armWhy}`, call);
   }
   const atArm = (tag: number): IrExpr => ({ kind: "unionIsTag", unionId: t.unionId, tag, negated: false, value: r, type: BOOL, ...classes, loc });
   const payload = (tag: number, arm: IrType): IrExpr => ({ kind: "unionNarrow", unionId: t.unionId, tag, value: r, type: arm, ...classes, loc });
   if (level !== undefined) {
     arms.forEach((arm, tag) => {
-      if (arm.kind !== "record" && arm.kind !== "object") return;
+      if (!composite(arm)) return;
       const armStmts: IrStmt[] = [];
       const p = once(L, payload(tag, arm), armStmts);
       stmts.push({ kind: "if", cond: atArm(tag), then: [...armStmts, compositeRaise(p, level, loc)], else_: null, loc });
@@ -204,7 +213,7 @@ function lowerTyped(L: Lowerer, call: ts.CallExpression, member: string): IrExpr
   for (let tag = arms.length - 1; tag >= 0; tag--) {
     const arm = arms[tag]!;
     let armAnswer: IrExpr;
-    if (arm.kind === "record" || arm.kind === "object") {
+    if (composite(arm)) {
       const armStmts: IrStmt[] = [];
       const p = once(L, payload(tag, arm), armStmts);
       armAnswer = seq(armStmts, guardedQuery(L, member, p, loc));
