@@ -8054,7 +8054,7 @@ describe("INC-28 U2 child_process async rows", () => {
     expect(r.exitCode).toBe(0);
   }, 60000);
   test("U2-FD-02 fd 0 in the stdout slot: the child's write fails with SIGPIPE, as under the harness's Node (exit null)", async () => {
-    const r = await runU2Source("// fd 0 in the stdout slot.\nimport { spawn } from \"node:child_process\";\nconst b = spawn(\"/bin/sh\", [\"-c\", \"echo to-slot1-fd0; echo status=$? >&2\"], { stdio: [\"ignore\", 0, 2] });\nb.on(\"exit\", (code) => {\n  console.log(\"b exit\", code);\n});\n");
+    const r = await runU2Source("// fd 0 in the stdout slot (the child sleeps 0.2 s first, so the harness has closed its end of fd 0 before the write, however loaded the machine).\nimport { spawn } from \"node:child_process\";\nconst b = spawn(\"/bin/sh\", [\"-c\", \"sleep 0.2; echo to-slot1-fd0; echo status=$? >&2\"], { stdio: [\"ignore\", 0, 2] });\nb.on(\"exit\", (code) => {\n  console.log(\"b exit\", code);\n});\n");
     expect(r.stdout.toString("utf8")).toBe("b exit null\n");
     expect(r.stderr.toString("utf8")).toBe("");
     expect(r.exitCode).toBe(0);

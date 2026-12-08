@@ -201,8 +201,10 @@ function run(cmd: string, args: string[], cwd: string, input: string | undefined
     });
     p.stdin.on("error", () => {});
     // no input: the pipe is closed at once (destroyed, not merely ended,
-    // so a program's fd 0 is a socket whose peer is gone before anything
-    // can write to it — the same for both sides, whatever their speed)
+    // so a program's fd 0 is a socket whose peer is gone). A loaded runner
+    // can still let the program write before this line runs, so a row that
+    // depends on the dead peer gives its child a head start to lose
+    // (U2-FD-02's sleep)
     if (input === undefined) p.stdin.destroy();
     else p.stdin.end(Buffer.from(input, "latin1"));
   });
