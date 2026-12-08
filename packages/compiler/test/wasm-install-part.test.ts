@@ -60,6 +60,7 @@ import { libcallStreamFlowPart } from "../src/backend/wasm/assembler/libcall-nod
 import { libcallTimersPart } from "../src/backend/wasm/assembler/libcall-node/timers.js";
 import { libcallDiagnosticsChannelPart } from "../src/backend/wasm/assembler/libcall-node/diagnostics-channel.js";
 import { keysHashEqPart } from "../src/backend/wasm/assembler/keys/hash-eq.js";
+import { typedIntegrityPart } from "../src/backend/wasm/assembler/integrity/typed-integrity.js";
 import { keysDynUnionPart } from "../src/backend/wasm/assembler/keys/dyn-union.js";
 import { keysMapInfoPart } from "../src/backend/wasm/assembler/keys/map-info.js";
 import { opsIntegerPart } from "../src/backend/wasm/assembler/ops/integer.js";
@@ -379,6 +380,7 @@ describe("the Assembler's parts", () => {
     ["libcallTimersPart", libcallTimersPart],
     ["libcallDiagnosticsChannelPart", libcallDiagnosticsChannelPart],
     ["keysHashEqPart", keysHashEqPart],
+    ["typedIntegrityPart", typedIntegrityPart],
     ["keysDynUnionPart", keysDynUnionPart],
     ["keysMapInfoPart", keysMapInfoPart],
     ["opsIntegerPart", opsIntegerPart],
