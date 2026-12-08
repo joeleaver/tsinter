@@ -3,7 +3,7 @@
  * evaluation, the exports and the recursion audit.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import type { IrWasmLib } from "../../../../ir/nodes.js";
+import { type IrWasmLib, wasmLibListElemSize } from "../../../../ir/nodes.js";
 import { directCallees } from "../../../wasm-decode.js";
 import { countRecursion } from "../../lib-passes.js";
 import { budgetFunctionNames } from "../../lib-budget.js";
@@ -180,7 +180,7 @@ export const libRunPart = {
           w.u8(0x41);
           w.sleb(0);
         });
-        const es = ex.result === "list<u8>" || ex.result === "string" ? 1 : 4;
+        const es = ex.result === "string" ? 1 : wasmLibListElemSize(ex.result)!;
         const bl = params.length + extraLocals.length;
         extraLocals.push(this.bytesB.bytesRef(), I32);
         c.localGet(resLocal);

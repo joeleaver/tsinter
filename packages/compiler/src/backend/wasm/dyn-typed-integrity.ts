@@ -2,8 +2,8 @@
  * (GH #382).
  *
  * A Uint8Array or Buffer (a DK.BYTES box), a DataView (the same box with
- * dyn-typed-ctor.ts's payload subtype) and a Uint32Array, Int32Array or
- * Float32Array (dyn.ts's `$dynTyped`) all hold the program's `$bytes` by
+ * dyn-typed-ctor.ts's payload subtype) and a Uint32Array, Int32Array, Float32Array or
+ * Float64Array (dyn.ts's `$dynTyped`) all hold the program's `$bytes` by
  * reference, so `$bytes` is the object's identity and is where its level
  * lives: typedarrays.ts's withIntegrityLevel field, 0 extensible, 1 not.
  * The field exists only where `om.integrity` is reachable; elsewhere

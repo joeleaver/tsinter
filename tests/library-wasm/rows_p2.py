@@ -5,9 +5,10 @@ from rowlib import PW_ALL, TS, dts, profile, row
 PW_ALL.update({
  "emit_command": ([["cmd","string"]], None), "register_component": ([["name","string"]], "u32"),
  "put_bytes": ([["b","list<u8>"]], None), "put_u32s": ([["b","list<u32>"]], None), "put_f32s": ([["b","list<f32>"]], None),
+ "put_f64s": ([["b","list<f64>"]], None),
  "read_text": ([["ptr","u32"],["cap","u32"]], "u32"), "get_vec3": ([["e","u64"],["c","u32"],["f","u32"],["out","u32"]], None),
 })
-TS.update({"list<u8>": "Uint8Array", "list<u32>": "Uint32Array", "list<f32>": "Float32Array"})
+TS.update({"list<u8>": "Uint8Array", "list<u32>": "Uint32Array", "list<f32>": "Float32Array", "list<f64>": "Float64Array"})
 MEMDTS = '''// The program types tsinter:memory itself (the module is tsinter's; the
 // Node column's shim implements the same names).
 declare module "tsinter:memory" {
@@ -30,6 +31,7 @@ declare module "tsinter:memory" {
     copyI32(p: number, n: number): Int32Array;
     copyU32(p: number, n: number): Uint32Array;
     copyF32(p: number, n: number): Float32Array;
+    copyF64(p: number, n: number): Float64Array;
   };
 }
 '''
@@ -369,3 +371,48 @@ export function sumU(b: Uint32Array): number {
 }
 '''}, "call send\ncall echoB list<u8>:[9,8,7,6] -> list<u8>\ncall echoB list<u8>:[1] -> list<u8>\ncall sumU list<u32>:[1,2,4294967295] -> f64\n",
  profile(["put_bytes","put_u32s","put_f32s","report"], {"send": {"params": []}, "echoB": {"params": [["b","list<u8>"]], "result": "list<u8>"}, "sumU": {"params": [["b","list<u32>"]], "result": "f64"}}))
+
+F64S = ["put_f64s","note_f64","report"]
+row("p2-lists-f64", {"pw.d.ts": dts(F64S), "memory.d.ts": MEMDTS, "main.ts": '''// Float64Array across the boundary (census item 11): list<f64> both ways,
+// eight bytes an element, little-endian; every double kept exactly (no
+// f32 rounding); a view sends only its own elements; NaN elements are
+// canonical (S146); mem.copyF64 copies doubles out of linear memory.
+import * as pw from "pw";
+import { mem } from "tsinter:memory";
+
+export function send(): void {
+  const d = new Float64Array([0.1, -0, 5e-324, 1.7976931348623157e308, 16777217, -Infinity]);
+  pw.put_f64s(d);
+  pw.put_f64s(d.subarray(2, 4));
+  pw.put_f64s(new Float64Array(0));
+  pw.put_f64s(new Float64Array([Math.asin(2), -(0 / 0), 1 / 3]));
+}
+
+export function scale(b: Float64Array, k: number): Float64Array {
+  const out = new Float64Array(b.length);
+  for (let i = 0; i < b.length; i++) out[i] = b[i]! * k;
+  return out;
+}
+
+export function sum(b: Float64Array): number {
+  let t = 0;
+  for (const x of b) t += x;
+  return t;
+}
+
+export function copies(): void {
+  const p = mem.scratch(24);
+  mem.setF64(p, 0.1);
+  mem.setF64(p + 8, -2.5e-300);
+  mem.setF64(p + 16, 9007199254740993);
+  const c = mem.copyF64(p, 3);
+  pw.note_f64(c.length);
+  pw.note_f64(c[0]!);
+  pw.note_f64(c[1]!);
+  pw.note_f64(c[2]!);
+  pw.note_f64(c.byteLength);
+  pw.put_f64s(c.subarray(1));
+  pw.put_f64s(mem.copyF64(p, 0));
+}
+'''}, "call send\ncall scale list<f64>:[0.1,-2,1e300] f64:3 -> list<f64>\ncall scale list<f64>:[] f64:1 -> list<f64>\ncall sum list<f64>:[0.1,0.2,0.3] -> f64\ncall copies\n",
+ profile(F64S, {"send": {"params": []}, "scale": {"params": [["b","list<f64>"],["k","f64"]], "result": "list<f64>"}, "sum": {"params": [["b","list<f64>"]], "result": "f64"}, "copies": {"params": []}}))

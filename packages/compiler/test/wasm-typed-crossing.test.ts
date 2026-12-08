@@ -11,8 +11,14 @@
  *   - a dynamic-side write the `$dynTyped` value cannot hold (a non-index
  *     key, which Node makes an own property; a non-primitive value, whose
  *     valueOf Node would run) stops by name (S043's item-10 clause);
- *   - Float64Array has no lowering, so it never crosses: the build refuses;
  *   - the IR gates admit the non-u8 kinds only on the one-world lanes.
+ *
+ * Census item 11 (Float64Array; corpus 3034-3038 pin what matches Node):
+ * a Float64Array crosses like the other kinds, so the wrong kind at a
+ * Float64Array slot, or a Float64Array at another kind's slot, meets the
+ * same SC1100 fence, and Float64Array's statics off a constructor value
+ * stop by name as Float32Array's do. The legacy C lane has no Float64Array
+ * and refuses it at build time (SC2020).
  *
  * PR 2 (the constructors as values; corpus 3015 and 3016 pin what matches
  * Node): `new Kind(x)` over a source Node walks or reads with user code
@@ -20,8 +26,7 @@
  * constructor called or constructed, and a static method or `prototype`
  * read off a constructor value all stop by name (S043's item-10 PR 2
  * clause); a DataView failing a typed-array check is named as one; an
- * ArrayBuffer never crosses and Float64Array is no value (build
- * refusals).
+ * ArrayBuffer never crosses (a build refusal).
  *
  * GH #382 (backend/wasm/dyn-typed-integrity.ts; corpus 3033 pins the
  * typed arrays): the integrity rows answer as Node does, without a fence,
@@ -108,6 +113,35 @@ h.extra = 1;
 console.log(h.extra);`,
     stdout: "0.5\n",
     fence: "tsinter: unsupported: assigning a non-index member of a typed array held in a dynamic value is not supported yet [SC1090]",
+  },
+  // Census item 11: Float64Array at the same fences.
+  {
+    id: "TC-06 Float32Array data at a boxed function's Float64Array parameter (Node runs on with it)",
+    src: `const G = globalThis as any;
+G.sum = (x: Float64Array): number => x.length;
+const h: any = { f: new Float32Array(2) };
+console.log(G.sum(new Float64Array(3)));
+console.log(G.sum(h.f));`,
+    stdout: "3\n",
+    fence: "tsinter: unsupported: expected Float64Array at $[0], got Float32Array [SC1100]",
+  },
+  {
+    id: "TC-16 Float64Array data leaving an any value into a Float32Array | null binding",
+    src: `const h: any = { d: new Float64Array(2), f: new Float32Array(1) };
+const ok: Float32Array | null = h.f;
+console.log(ok !== null ? ok.length : -1);
+const bad: Float32Array | null = h.d;
+console.log(bad === null);`,
+    stdout: "1\n",
+    fence: "tsinter: unsupported: expected Float32Array | null at $, got Float64Array [SC1100]",
+  },
+  {
+    id: "TC-23 a static method called on Float64Array as a constructor value (Node's Float64Array.of)",
+    src: `const K: any = Float64Array;
+console.log(K.name, K.BYTES_PER_ELEMENT);
+console.log(K.of(1, 2).length);`,
+    stdout: "Float64Array 8\n",
+    fence: "tsinter: unsupported: calling 'of' on a typed-array constructor read from a dynamic value is not supported yet [SC1090]",
   },
   // PR 2: the constructors as values, and `new` through them.
   {
@@ -316,15 +350,6 @@ for (const lane of ["wasm", "wasm-native"] as const) {
 }
 
 describe("typed arrays crossing the dynamic boundary: build-time refusals", () => {
-  test("TC-06 Float64Array has no lowering, so a function over one never boxes into dynamic code", async () => {
-    const file = write("TC-06", `const G = globalThis as any;
-G.sum = (x: Float64Array): number => x.length;
-console.log(G.sum(new Float64Array(2)));`, "wasm");
-    const res = await compile(file, { outPath: join(file, "..", "p.wasm"), outDir: join(file, ".."), backend: "wasm" });
-    expect(res.ok).toBe(false);
-    expect(res.diagnostics.some((d) => d.message.includes("Float64Array")), JSON.stringify(res.diagnostics.map((d) => d.message))).toBe(true);
-  });
-
   test("TC-15 new Float32Array over an ArrayBuffer never reaches a constructor value: the buffer cannot cross", async () => {
     const file = write("TC-15", `const make = (Kind: any, src: any): any => new Kind(src);
 console.log(make(Float32Array, new ArrayBuffer(8)).length);`, "wasm");
@@ -333,17 +358,18 @@ console.log(make(Float32Array, new ArrayBuffer(8)).length);`, "wasm");
     expect(res.diagnostics.some((d) => d.code === "SC1090" && d.message.includes("'ArrayBuffer' into dynamically-executed")), JSON.stringify(res.diagnostics.map((d) => d.message))).toBe(true);
   });
 
-  test("TC-16 Float64Array has no lowering, so it is no value either", async () => {
-    const file = write("TC-16", `const K: any = Float64Array;
-console.log(new K(2).length);`, "wasm");
-    const res = await compile(file, { outPath: join(file, "..", "p.wasm"), outDir: join(file, ".."), backend: "wasm" });
+  test("TC-24 the legacy C lane has no Float64Array: it refuses at build time", async () => {
+    const file = write("TC-24", `const d = new Float64Array(2);
+d[0] = 0.5;
+console.log(d[0]);`, "wasm");
+    const res = await compile(file, { outPath: join(file, "..", "p"), outDir: join(file, ".."), backend: "c" });
     expect(res.ok).toBe(false);
-    expect(res.diagnostics.some((d) => d.code === "SC2020" && d.message.includes("'Float64Array'")), JSON.stringify(res.diagnostics.map((d) => d.message))).toBe(true);
+    expect(res.diagnostics.some((d) => d.code === "SC2020" && d.message.includes("'new Float64Array' is part of the standard library types but has no scriptc lowering yet")), JSON.stringify(res.diagnostics.map((d) => d.message))).toBe(true);
   });
 
-  test("TC-07 the IR gates admit Uint32Array/Int32Array/Float32Array only on the one-world lanes", () => {
+  test("TC-07 the IR gates admit Uint32Array/Int32Array/Float32Array/Float64Array only on the one-world lanes", () => {
     const none = (): undefined => undefined;
-    for (const elem of ["u32", "i32", "f32"] as const) {
+    for (const elem of ["u32", "i32", "f32", "f64"] as const) {
       const t: IrType = bytesOf(elem);
       expect(canConvertToDyn(t, none, none), elem).toBe(false);
       expect(canDynCheckTo(t, none, none), elem).toBe(false);

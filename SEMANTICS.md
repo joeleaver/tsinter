@@ -648,7 +648,7 @@ storage, all as in Node. `Uint8Array | null` takes the same path. The
 IR gates (`canConvertToDyn`/`canDynCheckTo`/`canBoxFuncIntoDyn` in
 `ir/nodes.ts`, their `oneWorld` flag) admit the non-u8 kinds only where
 jsval ≡ dyn; every other lane keeps refusing them at build time.
-Float64Array has no lowering yet and never crosses (a build refusal).
+Float64Array joined them in census item 11 (the amendment below).
 The backend is `backend/wasm/dyn-typed.ts` (`emitTypedExit`,
 `emitTypedIs`), reached from the emitter's dynCheck/dynMatch bytes arms.
 **Divergence (the S009 family, S122's fence):** a dynamic value of the
@@ -674,6 +674,20 @@ crosses into a dynamic value as a DataView payload however it gets
 there — directly, in a record, an Array or a union; its bytes alias as
 every bytes crossing does. **Tested by:** corpus 3015 and 3016; TC-12,
 TC-17, TC-19 and TC-21 in `wasm-typed-crossing.test.ts`.
+
+**Amendment (census item 11): Float64Array is a fourth non-u8 kind, with
+the same stance.** On the one-world WasmGC lanes a Float64Array is a
+`bytes<f64>` (eight bytes an element, little-endian, in the one `$bytes`
+struct), crosses into and out of dynamic values by reference as a
+`$dynTyped` of element code 4, and copies when built from a dynamic
+source, exactly as the three kinds above: every clause of this entry and
+its item-10 amendments reads with Float64Array in the list. The wrong
+kind at a Float64Array slot, or a Float64Array at another kind's slot,
+meets the same SC1100 fence (`expected Float64Array at $[0], got
+Float32Array`). The legacy c and llvm lanes have no Float64Array and
+refuse it at build time (SC2020). **Tested by:** corpus 3034–3038 (both
+one-world lanes, claimed); TC-06, TC-16, TC-23 and TC-24 in
+`wasm-typed-crossing.test.ts`.
 
 **Amendment (increment 21 stage A, island crossing): on the wasm tier,
 `jsMarshal` of a BARE `dyn`-typed OPERAND ALIASES rather than
@@ -4564,9 +4578,10 @@ constructor read from a dynamic value is not supported yet"; `prototype`
 refuses even where the object model makes ordinary functions'
 prototypes, since Node's is the real TypedArray prototype); `call`,
 `apply` and `bind` on a box are Function.prototype's, so `K.call(null,
-2)` throws the same "requires 'new'" TypeError as Node. Float64Array and
-the other kinds have no lowering, as values or otherwise (a build
-refusal), and an ArrayBuffer cannot cross into a dynamic value at all, so
+2)` throws the same "requires 'new'" TypeError as Node. Float64Array is
+a fifth constructor value since census item 11 (`BYTES_PER_ELEMENT` 8,
+the same `new`, `instanceof` and refusals; corpus 3037), and an
+ArrayBuffer cannot cross into a dynamic value at all, so
 `new Kind(buffer)` through a box refuses at build time. A constructor
 read into a typed slot (`const F = Float32Array`, a record, Array or Map
 of constructor types, a `Float32ArrayConstructor` parameter) has no
@@ -10681,7 +10696,8 @@ themselves are exact, comparator calls included, except that a comparator which
 shrinks the array leaves it one element longer per hole than Node does (S024).
 
 (d) **The one f64 pattern.** A double read from bytes (`readDoubleLE`,
-`DataView.getFloat64`) whose bits are exactly `0xFFF4756E64656600` reads as
+`DataView.getFloat64`, a Float64Array element) whose bits are exactly
+`0xFFF4756E64656600` reads as
 a `NaN` with its quiet bit set, where Node keeps the signaling bits — the
 same `NaN` to every observer but a write back to bytes (S036's territory).
 The host's own numbers (its imports) are trusted never to be that pattern.

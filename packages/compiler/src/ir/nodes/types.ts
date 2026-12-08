@@ -12,10 +12,40 @@ export interface SrcLoc {
 /* ── types ─────────────────────────────────────────────────────────────── */
 
 /** The typed-array element kinds with a runtime representation: exactly
- * the constructors real CLI code reaches (Uint8Array/Buffer, Uint32Array,
- * Int32Array — the Atomics.wait sleep idiom's array — Float32Array). The
- * other TypedArray flavors stay frontend-fenced. */
-export type IrBytesElem = "u8" | "u32" | "i32" | "f32";
+ * the constructors real code reaches (Uint8Array/Buffer, Uint32Array,
+ * Int32Array — the Atomics.wait sleep idiom's array — Float32Array, and
+ * Float64Array, census item 11). The other TypedArray flavors stay
+ * frontend-fenced. */
+export type IrBytesElem = "u8" | "u32" | "i32" | "f32" | "f64";
+
+/** Each element kind's constructor name and element size in bytes: the
+ * one table every site that names or sizes a kind reads. */
+const BYTES_ELEM_INFO: Readonly<Record<IrBytesElem, { ctor: string; size: 1 | 4 | 8 }>> = {
+  u8: { ctor: "Uint8Array", size: 1 },
+  u32: { ctor: "Uint32Array", size: 4 },
+  i32: { ctor: "Int32Array", size: 4 },
+  f32: { ctor: "Float32Array", size: 4 },
+  f64: { ctor: "Float64Array", size: 8 },
+};
+
+/** Every element kind, in IR order. */
+export const BYTES_ELEMS: readonly IrBytesElem[] = ["u8", "u32", "i32", "f32", "f64"];
+
+/** The kind's element size in bytes (its BYTES_PER_ELEMENT). */
+export function bytesElemSize(elem: IrBytesElem): 1 | 4 | 8 {
+  return BYTES_ELEM_INFO[elem].size;
+}
+
+/** The kind's standard-library constructor name ("Float64Array"). */
+export function bytesElemCtorName(elem: IrBytesElem): string {
+  return BYTES_ELEM_INFO[elem].ctor;
+}
+
+/** The kind a standard-library typed-array constructor name builds, or
+ * undefined for any other name (Int8Array, DataView, ...). */
+export function bytesElemOfCtorName(name: string): IrBytesElem | undefined {
+  return BYTES_ELEMS.find((e) => BYTES_ELEM_INFO[e].ctor === name);
+}
 
 export type IrType =
   | { kind: "f64" }
@@ -60,7 +90,8 @@ export type IrType =
    * keys/values, no union arms (a regex arm would have no narrowing
    * test), not JSON-safe. */
   | { kind: "regex" }
-  /** A typed array / Node Buffer (Uint8Array, Uint32Array, Float32Array;
+  /** A typed array / Node Buffer (Uint8Array, Uint32Array, Int32Array,
+   * Float32Array, Float64Array;
    * Buffer IS a Uint8Array subclass and shares the u8 kind) — heap,
    * refcounted, MUTABLE, fixed-length, with ONE runtime representation
    * (ScrBytes) that OWNS-OR-VIEWS its storage: `subarray()` and Buffer's

@@ -5,7 +5,7 @@ import type { IrRecordShape, IrType, IrUnionDef } from "../ir/nodes.js";
 import { ARRAYBUFFER_T, arrayOf, BIGINT_T, BOOL, bytesOf, canConvertToDyn, canMarshalIntoIsland, CHILD_T, DYN, F64, funcOf, isSupportedIndexValue, isSupportedMapKey, isSupportedMapValue, isSupportedSetElem, isUnitType, JSVAL, mapOf, NULL_T, PROCSTREAM_T, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, setOf, STRING, SYMBOL_T, typeEquals, typeKey, UNDEFINED_T, VOID } from "../ir/nodes.js";
 
 import { isJsSourceFile, isNodeTypesPath } from "./program.js";
-import { accessorSlotProp, shapeFieldCopy } from "../ir/nodes.js";
+import { accessorSlotProp, bytesElemCtorName, shapeFieldCopy } from "../ir/nodes.js";
 import { stubDeclaredModuleOfType } from "./stub-types.js";
 // typeKey moved to ir/nodes.ts (the backend needs it too, for per-type
 // helper interning); re-exported here so frontend call sites keep their
@@ -329,7 +329,7 @@ function formatIrTypeInner(t: IrType, shapes: ShapeRegistry, unions: UnionRegist
     case "bytes":
       // The u8 kind reads as Uint8Array (Buffer maps here too — one
       // runtime representation; the message stays honest either way).
-      return t.elem === "u8" ? "Uint8Array" : t.elem === "u32" ? "Uint32Array" : t.elem === "i32" ? "Int32Array" : "Float32Array";
+      return bytesElemCtorName(t.elem);
     case "arraybuffer":
       return "ArrayBuffer";
     case "map":
@@ -2076,11 +2076,14 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   // SharedArrayBuffer, and the i32 semantics hold for every other use.
   if (isStdlibInterface("Int32Array")) return bytesOf("i32");
   if (isStdlibInterface("Float32Array")) return bytesOf("f32");
+  // Float64Array (census item 11): the WasmGC lanes only — the legacy C
+  // runtime has no 8-byte element kind, so the C lanes keep the fence.
+  if (isStdlibInterface("Float64Array") && ctx.sharedDynamic === true) return bytesOf("f64");
   // ArrayBufferView (WasmGC lanes; docs/design/arraybuffer.md): any view —
   // the union of the typed-array kinds (a DataView or Buffer rides the u8
   // arm). Reads through it are the members every view shares.
   if (isStdlibInterface("ArrayBufferView") && ctx.sharedDynamic === true) {
-    const arms = [bytesOf("u8"), bytesOf("u32"), bytesOf("i32"), bytesOf("f32")];
+    const arms = [bytesOf("u8"), bytesOf("u32"), bytesOf("i32"), bytesOf("f32"), bytesOf("f64")];
     const sorted = arms.sort((a, b) => (typeKey(a) < typeKey(b) ? -1 : 1));
     return { kind: "union", unionId: ctx.unions.intern(sorted) };
   }

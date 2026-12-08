@@ -63,7 +63,7 @@ export const libcallBufferPart = {
       this.emitTailChkU8(c, 1, "otherBuffer", (x) => x.i32Const(0));
       c.localGet(0);
       this.dyn.bytesPayloadBytes(c, (x) => x.localGet(1));
-      c.call(this.bytesB.equalsHelper());
+      c.call(this.bytesB.equalsHelper("u8"));
     });
   },
 

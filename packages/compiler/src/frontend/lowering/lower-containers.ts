@@ -4,7 +4,7 @@
  * method surfaces. */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import { ARRAYBUFFER_T, BIGINT_T, BOOL, BYTES_U8, CAUGHT, DYN, F64, IrBytesElem, IrBytesIntrinsicMethod, IrExpr, IrFunction, IrLocal, IrMapIntrinsicMethod, IrParam, IrRecordShape, IrSetIntrinsicMethod, IrStmt, IrType, JSVAL, STRING, SrcLoc, UNDEFINED_T, VOID, arrayOf, bytesOf, funcOf, isRefCounted, isSupportedIndexValue, isUnitType, shapeHasReservedFields, typeEquals } from "../../ir/nodes.js";
+import { ARRAYBUFFER_T, BIGINT_T, BOOL, BYTES_U8, BYTES_ELEMS, bytesElemCtorName, bytesElemOfCtorName, bytesElemSize, CAUGHT, DYN, F64, IrBytesElem, IrBytesIntrinsicMethod, IrExpr, IrFunction, IrLocal, IrMapIntrinsicMethod, IrParam, IrRecordShape, IrSetIntrinsicMethod, IrStmt, IrType, JSVAL, STRING, SrcLoc, UNDEFINED_T, VOID, arrayOf, bytesOf, funcOf, isRefCounted, isSupportedIndexValue, isUnitType, shapeHasReservedFields, typeEquals } from "../../ir/nodes.js";
 import { orderFromKeys, orderedFieldStmts, orderedShape, ownKeysHelper } from "./record-order.js";
 import { ARRAY_METHODS, MAP_METHODS, SET_COMBINE_METHODS, SET_METHODS, STR_METHODS } from "./surfaces.js";
 import { lowerArrayFromIterable, optionalNumber } from "./lower-stdlib-members.js";
@@ -3294,10 +3294,10 @@ function indexOfHelper(L: Lowerer, elem: IrType, arrT: IrType, loc: SrcLoc): str
  * the fence. Null when the callee isn't a typed-array `from`. */
 export function lowerTypedArrayFromCall(L: Lowerer, call: ts.CallExpression, access: ts.PropertyAccessExpression): IrExpr | null {
   if (call.questionDotToken || access.questionDotToken || access.name.text !== "from") return null;
-  const ctor = (["Uint8Array", "Uint32Array", "Int32Array", "Float32Array"] as const)
-    .find((n) => L.isStdlibGlobal(access.expression, n));
-  if (!ctor) return null;
-  const elem = own(BYTES_CTORS, ctor)!;
+  const elem = BYTES_ELEMS.find((e) => bytesCtorElem(L, bytesElemCtorName(e)) !== undefined &&
+    L.isStdlibGlobal(access.expression, bytesElemCtorName(e)));
+  if (!elem) return null;
+  const ctor = bytesElemCtorName(elem);
   const type = bytesOf(elem);
   const loc = locOf(call);
   const args = call.arguments;
@@ -6467,15 +6467,15 @@ export const LOCALE_COMPARE_ROOT_LOCALES: ReadonlySet<string> = new Set(["en", "
 
 /* ── typed arrays / Buffer ─────────────────────────────────────────────── */
 
-/** The typed-array constructors with a runtime representation, by lib
- * interface name. The other TypedArray flavors (Int8Array, Float64Array,
- * DataView, ...) fall through to the generic stdlib-constructor fence. */
-const BYTES_CTORS: Record<string, IrBytesElem | undefined> = {
-  Uint8Array: "u8",
-  Uint32Array: "u32",
-  Int32Array: "i32",
-  Float32Array: "f32",
-};
+/** The element kind of a typed-array constructor with a runtime
+ * representation on this lane, by lib interface name: Float64Array only on
+ * the WasmGC lanes (frontend/types.ts maps it there alone). The other
+ * TypedArray flavors (Int8Array, DataView, ...) are undefined and fall
+ * through to the generic stdlib-constructor fence. */
+function bytesCtorElem(L: Lowerer, name: string): IrBytesElem | undefined {
+  const elem = bytesElemOfCtorName(name);
+  return elem === "f64" && !L.sharedDynamic ? undefined : elem;
+}
 
 /** `new Uint8Array(...)` / `new Uint32Array(...)` / `new Float32Array(...)`
    * (stdlib provenance — a user's own class with the name resolves through
@@ -6513,7 +6513,7 @@ const BYTES_CTORS: Record<string, IrBytesElem | undefined> = {
       }
       return { kind: "libCall", fn: "ab.new", args: [n], type: ARRAYBUFFER_T, loc };
     }
-    const elem = symbol ? own(BYTES_CTORS, symbol.name) : undefined;
+    const elem = symbol ? bytesCtorElem(L, symbol.name) : undefined;
     if (!elem || !symbol || !L.isStdlibSymbol(symbol)) return null;
     const name = symbol.name;
     const type = bytesOf(elem);
@@ -6561,7 +6561,7 @@ const BYTES_CTORS: Record<string, IrBytesElem | undefined> = {
               "erases into the view): drop the options bag",
           );
         }
-        const elemSize = elem === "u8" ? 1 : 4;
+        const elemSize = bytesElemSize(elem);
         const lenArg = argNode.arguments?.length === 1 ? argNode.arguments[0] : undefined;
         const lenT = lenArg ? L.typeOf(lenArg) : null;
         const byteLen = lenT?.isNumberLiteralType() ? lenT.value : null;

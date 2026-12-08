@@ -621,15 +621,15 @@ export interface DynDeps {
    * `(url) -> str` component readers it exposes, by property name. */
   url?: { urlType: () => number; getters: ReadonlyArray<readonly [string, () => number]>; refuse: (c: Code) => void };
   /** Unit I: present ONLY in a module where a non-u8 typed array (a
-   * Uint32Array, Int32Array or Float32Array) crosses into a dynamic value:
+   * Uint32Array, Int32Array, Float32Array or Float64Array) crosses into a dynamic value:
    * `get(elem)` is typedarrays.ts's `(bytes, f64 index) -> f64` element
    * read and `refuse` the named uncaught refusal of a reader that cannot
    * be catchable. */
   typed?: {
-    get: (elem: "u32" | "i32" | "f32") => number;
+    get: (elem: "u32" | "i32" | "f32" | "f64") => number;
     /** typedarrays.ts's `(bytes, f64 index, f64 value) -> ()` element write
      * (item 10: a dynamic-side index write). */
-    set: (elem: "u32" | "i32" | "f32") => number;
+    set: (elem: "u32" | "i32" | "f32" | "f64") => number;
     refuse: (c: Code, what: string) => void;
   };
   /** Unit I: present ONLY in a module that reads `constructor` off a value
@@ -1927,7 +1927,7 @@ export class DynBuilder {
    * readers that would walk or convert it (keys, JSON, spread,
    * Object.assign, `in`/hasOwn, non-index or non-primitive writes,
    * method calls, String(), inspect, deep equality, iteration) refuse by
-   * name. Elem codes: 1 u32, 2 i32, 3 f32. */
+   * name. Elem codes: 1 u32, 2 i32, 3 f32, 4 f64 (census item 11). */
   typedT(): number {
     this.typedType ??= this.mb.openStructType("dyn:typed", [
       { storage: this.deps.bytesRefU8(), mutable: false },
@@ -1936,14 +1936,28 @@ export class DynBuilder {
     return this.typedType;
   }
 
-  static readonly TYPED_ELEMS: readonly (readonly ["u32" | "i32" | "f32", number, string])[] = [
+  static readonly TYPED_ELEMS: readonly (readonly ["u32" | "i32" | "f32" | "f64", number, string])[] = [
     ["u32", 1, "Uint32Array"],
     ["i32", 2, "Int32Array"],
     ["f32", 3, "Float32Array"],
+    ["f64", 4, "Float64Array"],
   ];
 
+  /** Pushes f64: the element size (BYTES_PER_ELEMENT) of the elem code in
+   * local `e` — 8 for Float64Array, 4 for the 32-bit kinds. */
+  private typedElemSize(c: Code, e: number): void {
+    c.localGet(e);
+    c.i32Const(DynBuilder.TYPED_ELEMS.find(([el]) => el === "f64")![1]);
+    c.i32Eq();
+    c.ifResult(F64);
+    c.f64Const(8);
+    c.else_();
+    c.f64Const(4);
+    c.end();
+  }
+
   /** Box a non-u8 typed array (its `$bytes` ref pushed by the caller). */
-  boxTyped(c: Code, pushBytes: (c: Code) => void, elem: "u32" | "i32" | "f32"): void {
+  boxTyped(c: Code, pushBytes: (c: Code) => void, elem: "u32" | "i32" | "f32" | "f64"): void {
     const code = DynBuilder.TYPED_ELEMS.find(([e]) => e === elem)![1];
     c.i32Const(DK.JSVAL);
     c.f64Const(0);
@@ -2037,18 +2051,18 @@ export class DynBuilder {
       });
       c.return_();
       c.end();
-      for (const [name, val] of [["BYTES_PER_ELEMENT", 4], ["byteLength", -1]] as const) {
+      for (const name of ["BYTES_PER_ELEMENT", "byteLength"] as const) {
         c.localGet(1);
         this.deps.lit(c, name);
         c.call(this.deps.strEq());
         c.ifVoid();
         this.boxNum(c, (x) => {
-          if (val > 0) {
-            x.f64Const(val);
+          if (name === "BYTES_PER_ELEMENT") {
+            this.typedElemSize(x, E);
           } else {
             x.localGet(B);
             x.call(this.deps.bytesLen());
-            x.f64Const(4);
+            this.typedElemSize(x, E);
             x.f64Mul();
           }
         });
@@ -8696,8 +8710,8 @@ export class DynBuilder {
           if (this.deps.bytesCtor !== undefined) {
             // Unit I: a typed-array / Buffer `constructor` box (FN_SIG
             // TYPED_CTOR_SIG, dyn.bytesCtorFn) answers name and length above and its
-            // BYTES_PER_ELEMENT here (1 for Uint8Array and Buffer, 4 for
-            // the 32-bit kinds); every other static member (from, of,
+            // BYTES_PER_ELEMENT here (1 for Uint8Array and Buffer, 8 for
+            // Float64Array, 4 for the 32-bit kinds); every other static member (from, of,
             // prototype, isBuffer, …) refuses by name — the box carries
             // none of them, so undefined would be silently wrong.
             this.fnPayload(c, (x) => x.localGet(0));
@@ -8722,7 +8736,15 @@ export class DynBuilder {
               x.ifResult(F64);
               x.f64Const(1);
               x.else_();
+              this.fnPayload(x, (y) => y.localGet(0));
+              x.structGet(this.fnT(), FN_NAME);
+              this.deps.lit(x, "Float64Array");
+              x.call(this.deps.strEq());
+              x.ifResult(F64);
+              x.f64Const(8);
+              x.else_();
               x.f64Const(4);
+              x.end();
               x.end();
             });
             c.return_();

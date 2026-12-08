@@ -21,5 +21,6 @@ declare module "tsinter:memory" {
     copyI32(p: number, n: number): Int32Array;
     copyU32(p: number, n: number): Uint32Array;
     copyF32(p: number, n: number): Float32Array;
+    copyF64(p: number, n: number): Float64Array;
   };
 }

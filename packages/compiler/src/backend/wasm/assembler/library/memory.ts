@@ -5,7 +5,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { Code } from "../../code.js";
-import { F64, I32 } from "../../module.js";
+import { F64, I32, I64 } from "../../module.js";
 import type { WExpr } from "../../statemachine.js";
 import { LIB_CODE_FENCE } from "../consts/library.js";
 import type { Assembler } from "../../emitter.js";
@@ -83,7 +83,10 @@ export const libMemoryPart = {
   },
 
   /** `%lib.memToBytes(ptr, len, esize) → bytes`: a fresh typed array holding
-   * a copy of `len` elements at ptr (host-written inbound data). */
+   * a copy of `len` elements at ptr (host-written inbound data). The byte
+   * length `len × esize` is computed in i64: both are host-supplied u32s,
+   * and an i32 product wraps (a list<f64> of 2^29 elements is 2^32 bytes,
+   * i32 0), which would pass the memory check with the wrong length. */
   libMemToBytes(): number {
     if (this.libMemToBytesFunc !== null) return this.libMemToBytesFunc;
     const bt = this.bytesB.bytesType();
@@ -91,16 +94,17 @@ export const libMemoryPart = {
     const idx = this.mb.declareFunc(this.mb.funcType([I32, I32, I32], [this.bytesB.bytesRef()]), "%lib.memToBytes");
     this.libMemToBytesFunc = idx;
     const c = new Code();
-    const P = 0, LEN = 1, ES = 2, N = 3, I = 4, B = 5;
+    const P = 0, LEN = 1, ES = 2, N = 3, I = 4, B = 5, N64 = 6;
     c.localGet(LEN);
+    c.i64ExtendI32U();
     c.localGet(ES);
-    c.i32Mul();
-    c.localSet(N);
+    c.i64ExtendI32U();
+    c.i64Mul();
+    c.localSet(N64);
     // inside memory (unsigned: a pointer near 2^32 wraps negative)
     c.localGet(P);
     c.i64ExtendI32U();
-    c.localGet(N);
-    c.i64ExtendI32U();
+    c.localGet(N64);
     c.i64Add();
     c.memorySize();
     c.i64ExtendI32U();
@@ -113,6 +117,18 @@ export const libMemoryPart = {
     c.f64ConvertI32U();
     c.call(this.libMemFence());
     c.end();
+    // Inside memory but 2 GiB or more: past the wasm tier's bytes
+    // allocation cap (SEMANTICS.md S034, typedarrays.ts's
+    // emitByteSizeGuard) — the same uncatchable trap.
+    c.localGet(N64);
+    c.i64Const(2147483648n);
+    c.i64GeU();
+    c.ifVoid();
+    c.unreachable();
+    c.end();
+    c.localGet(N64);
+    c.i32WrapI64();
+    c.localSet(N);
     c.localGet(N);
     c.arrayNewDefault(buf);
     c.localSet(B);
@@ -141,7 +157,7 @@ export const libMemoryPart = {
     c.i32Const(0);
     c.localGet(LEN);
     c.structNew(bt);
-    this.mb.setBody(idx, [I32, I32, { kind: "ref", nullable: true, typeIndex: buf }], c.bytes());
+    this.mb.setBody(idx, [I32, I32, { kind: "ref", nullable: true, typeIndex: buf }, I64], c.bytes());
     return idx;
   },
 
@@ -347,8 +363,9 @@ export const libMemoryPart = {
       case "copyU8":
       case "copyI32":
       case "copyU32":
-      case "copyF32": {
-        const es = name === "utf8" || name === "copyU8" ? 1 : 4;
+      case "copyF32":
+      case "copyF64": {
+        const es = name === "utf8" || name === "copyU8" ? 1 : name === "copyF64" ? 8 : 4;
         const p = this.acquireScratch(F64);
         const n = this.acquireScratch(F64);
         this.walkValue(e.args[0]!);

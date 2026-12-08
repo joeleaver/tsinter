@@ -8,7 +8,7 @@ import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { PoisonError } from "./lower-errors.js";
 import { locOf } from "../program.js";
-import { typeEquals, VOID, WASMLIB_MEMORY_FNS, wasmLibClassType, type IrExpr, type IrType, type IrWasmLibClass } from "../../ir/nodes.js";
+import { typeEquals, VOID, WASMLIB_MEMORY_FNS, wasmLibClassType, wasmLibListClass, type IrExpr, type IrType, type IrWasmLibClass } from "../../ir/nodes.js";
 import { wasmLibSignatureDiag, wasmLibUnboundDiag } from "../../diagnostics/diagnostic.js";
 import { libHost, MEMORY_MODULE, type HostImport } from "../lib-host.js";
 
@@ -43,7 +43,7 @@ function defaultClassOf(t: IrType): IrWasmLibClass | null {
     case "string":
       return "string";
     case "bytes":
-      return t.elem === "u8" ? "list<u8>" : t.elem === "u32" ? "list<u32>" : t.elem === "i32" ? "list<s32>" : "list<f32>";
+      return wasmLibListClass(t.elem);
     default:
       return null;
   }
@@ -81,13 +81,12 @@ function resolveHostImport(L: Lowerer, module: string, name: string, decl: ts.Fu
     entry!.params.forEach((p, i) => {
       const want = wasmLibClassType(p.cls as IrWasmLibClass);
       const got = tsParams[i];
-      if (want === null) fail(wasmLibSignatureDiag(what, `parameter ${i + 1}'s class ${p.cls} has no value in this tier yet`, loc));
-      if (got === null || got === undefined || !typeEquals(got, want!)) {
+      if (got === null || got === undefined || !typeEquals(got, want)) {
         fail(wasmLibSignatureDiag(what, `parameter ${i + 1} is '${got ? L.fmt(got) : "?"}', which does not fit class ${p.cls}`, loc));
       }
     });
     const want = entry!.result === null ? VOID : wasmLibClassType(entry!.result as IrWasmLibClass);
-    if (want === null || tsResult === null || !typeEquals(tsResult, want)) {
+    if (tsResult === null || !typeEquals(tsResult, want)) {
       fail(wasmLibSignatureDiag(what, `the result is '${tsResult ? L.fmt(tsResult) : "?"}', which does not fit ${entry!.result === null ? "no result" : `class ${entry!.result}`}`, loc));
     }
     return host.imports().find((i) => i.module === module && i.name === name)!;
@@ -157,7 +156,7 @@ export function lowerHostCall(L: Lowerer, expr: ts.CallExpression): IrExpr | nul
     L.pushDiag(wasmLibSignatureDiag(`host import ${key}`, `this call passes ${expr.arguments.length} argument(s), the import takes ${imp.params.length}`, loc));
     throw new PoisonError();
   }
-  const args = expr.arguments.map((a, i) => L.lowerExprExpecting(a, wasmLibClassType(imp.params[i]!)!));
-  const type = imp.result === null ? VOID : wasmLibClassType(imp.result)!;
+  const args = expr.arguments.map((a, i) => L.lowerExprExpecting(a, wasmLibClassType(imp.params[i]!)));
+  const type = imp.result === null ? VOID : wasmLibClassType(imp.result);
   return { kind: "hostCall", module: target.module, name: target.name, args, type, loc };
 }

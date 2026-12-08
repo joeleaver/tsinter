@@ -1,6 +1,7 @@
 /* Typed arrays crossing the dynamic boundary (census item 10, PR 1).
  *
- * A Uint32Array, Int32Array or Float32Array held in a dynamic value is a
+ * A Uint32Array, Int32Array, Float32Array or Float64Array held in a
+ * dynamic value is a
  * JSVAL-tagged `$dynTyped { bytes, elem }` (dyn.ts typedT, unit I). Unit I
  * built the entrance: the static value's `$bytes` boxed by reference. This
  * module is the way back and the writes:
@@ -27,7 +28,7 @@ import type { Code } from "./code.js";
 import { DK, DYN_KIND, DYN_REF, DynBuilder } from "./dyn.js";
 import { I32 } from "./module.js";
 
-export type TypedElem = "u32" | "i32" | "f32";
+export type TypedElem = "u32" | "i32" | "f32" | "f64";
 
 /** The `$dynTyped` elem code of a non-u8 kind (dyn.ts TYPED_ELEMS). */
 export function typedElemCode(elem: TypedElem): number {

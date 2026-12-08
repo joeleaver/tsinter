@@ -18,7 +18,7 @@ import type {
   IrUnionDef,
   SrcLoc,
 } from "./nodes.js";
-import { WASMLIB_MEMORY_FNS, wasmLibClassType } from "./nodes.js";
+import { bytesElemOfCtorName, WASMLIB_MEMORY_FNS, wasmLibClassType } from "./nodes.js";
 import { litHolesProblem } from "./lit-holes.js";
 import { ARRAYBUFFER_T, arrayOf, BIGINT_T, BOOL, BYTES_U8, bytesOf, CAUGHT, canAdaptDynFuncTo, canConvertToDyn, canDynCheckTo, canExitIslandToType, canMarshalIntoIsland, canMarshalTypedFuncIntoIsland, CHILD_T, CHILDSTREAM_T, DGRAMSOCK_T, DYN, DYN_HANDLE_KINDS, F64, FSWATCHER_T, HTTP2SESSION_T, HTTP2STREAM_T, HTTPCLIENTREQ_T, HTTPREQ_T, HTTPRES_T, islandPromisePayloadTag, isJsonSafeType, isRefCounted, isSupportedIndexValue, isSupportedMapKey, isSupportedMapValue, isSupportedSetElem, isUnitType, jsOpResultKind, JSVAL, keyedReadRecv, NETSERVER_T, NETSOCKET_T, PROCSTREAM_T, pureArityDrop, REF_TRUTHY_KINDS, REGEX, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, SEARCH_PARAMS_T, SECURECTX_T, SPAWNRES_T, STATS_T, STRING, SYMBOL_T, TESTCTX_T, typeEquals, typeKey, unionFuncSetArmsOk, URL_T, VOID, FILEHANDLE_T } from "./nodes.js";
 
@@ -2892,7 +2892,7 @@ function validateFunction(
           if (t !== null) expectType(arg, t, `host call ${e.module}.${e.name} arg ${i}`);
         });
         const want = imp.result === null ? VOID : wasmLibClassType(imp.result);
-        if (want === null || !typeEquals(e.type, want)) err(`host call ${e.module}.${e.name} type ${e.type.kind} != its result class`, e.loc);
+        if (!typeEquals(e.type, want)) err(`host call ${e.module}.${e.name} type ${e.type.kind} != its result class`, e.loc);
         break;
       }
       case "ffiCall": {
@@ -4580,7 +4580,7 @@ function validateFunction(
         }
         if (e.fn === "typed.ctor") {
           const a = e.args[0];
-          if (a?.kind !== "strLit" || !["Uint8Array", "Uint32Array", "Int32Array", "Float32Array"].includes(a.value)) {
+          if (a?.kind !== "strLit" || bytesElemOfCtorName(a.value) === undefined) {
             err("libCall typed.ctor takes the constructor's name as a string literal", e.loc);
           }
         }

@@ -4,10 +4,17 @@
  * segments.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import type { IrExpr } from "../../../../ir/nodes.js";
+import type { IrBytesElem, IrExpr } from "../../../../ir/nodes.js";
 import { I32 } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";
+
+/** The element kind of a bytes-typed assert operand (refEqBytes /
+ * bytesDeepEq take two operands of one static bytes type). */
+function bytesElemOf(operand: IrExpr): IrBytesElem {
+  if (operand.type.kind !== "bytes") throw new Error("emitter bug: a bytes assert operand is not bytes-typed");
+  return operand.type.elem;
+}
 
 export const assertLibCallPart = {
   /** node:assert (lower-assert.ts) — four cases. Buffer/Uint8Array
@@ -70,13 +77,15 @@ export const assertLibCallPart = {
       // before content — a Buffer is never deep-equal to a plain
       // Uint8Array even at zero length, measured): brandsEq is a STATIC
       // fact from the checker types (lower-assert.ts), so content only
-      // needs checking once it already agrees. Reuses the existing
-      // Buffer#equals content check (typedarrays.ts's equalsHelper,
-      // length + per-byte, u8-only — exactly this call's domain).
+      // needs checking once it already agrees. Content is Node's strict
+      // typed-array rule: the same element count and identical
+      // `len × esize` bytes (typed-equals.ts) — so -0 is not 0 and NaNs
+      // match only bit for bit. Both operands are one static kind (the
+      // frontend's gate, re-checked by ir/validate.ts).
       case "assert.bytesDeepEq": {
         this.walkExpr(e.args[0]!); // a
         this.walkExpr(e.args[1]!); // b
-        code.call(this.bytesB.equalsHelper());
+        code.call(this.bytesB.equalsHelper(bytesElemOf(e.args[0]!)));
         this.walkExpr(e.args[2]!); // brandsEq
         code.i32And();
         return true;
@@ -144,7 +153,7 @@ export const assertLibCallPart = {
         this.openIf();
         code.localGet(aLocal);
         code.localGet(bLocal);
-        code.call(this.bytesB.equalsHelper());
+        code.call(this.bytesB.equalsHelper(bytesElemOf(e.args[0]!)));
         this.openIf();
         this.emitSetCellErrorLit("%Error", "AssertionError", SAME_STRUCTURE_HEADER, "ERR_ASSERTION");
         code.else_();

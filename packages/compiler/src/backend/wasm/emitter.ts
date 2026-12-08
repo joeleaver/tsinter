@@ -10068,7 +10068,7 @@ export class Assembler {
       toRadix: () => this.toRadixHelper(),
       bytesRefU8: () => this.bytesB.bytesRef(),
       bytesTypeU8: () => this.bytesB.bytesType(),
-      bytesEquals: () => this.bytesB.equalsHelper(),
+      bytesEquals: () => this.bytesB.equalsHelper("u8"),
       bytesLen: () => this.bytesB.length(),
       bytesGet: () => this.bytesB.get("u8"),
       bytesSet: () => this.bytesB.setElem("u8"),
@@ -10191,8 +10191,8 @@ export class Assembler {
       ...(this.typedDynLive
         ? {
             typed: {
-              get: (elem: "u32" | "i32" | "f32") => this.bytesB.get(elem),
-              set: (elem: "u32" | "i32" | "f32") => this.bytesB.setElem(elem),
+              get: (elem: "u32" | "i32" | "f32" | "f64") => this.bytesB.get(elem),
+              set: (elem: "u32" | "i32" | "f32" | "f64") => this.bytesB.setElem(elem),
               refuse: (c: Code, what: string): void => {
                 this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, what), null);
               },
@@ -10202,9 +10202,9 @@ export class Assembler {
       ...(this.bytesCtorLive
         ? {
             bytesCtor: {
-              newLen: (elem: "u8" | "u32" | "i32" | "f32") => this.bytesB.newLen(elem),
-              get: (elem: "u8" | "u32" | "i32" | "f32") => this.bytesB.get(elem),
-              set: (elem: "u8" | "u32" | "i32" | "f32") => this.bytesB.setElem(elem),
+              newLen: (elem: "u8" | "u32" | "i32" | "f32" | "f64") => this.bytesB.newLen(elem),
+              get: (elem: "u8" | "u32" | "i32" | "f32" | "f64") => this.bytesB.get(elem),
+              set: (elem: "u8" | "u32" | "i32" | "f32" | "f64") => this.bytesB.setElem(elem),
             },
           }
         : {}),
@@ -27440,7 +27440,7 @@ export class Assembler {
           case "equals":
             this.walkExpr(e.receiver);
             this.walkExpr(e.args[0]!);
-            code.call(this.bytesB.equalsHelper());
+            code.call(this.bytesB.equalsHelper("u8"));
             return;
           case "toString": {
             // The encoding is ALWAYS a compile-time strLit (nodes.ts's
@@ -27642,7 +27642,7 @@ export class Assembler {
             return;
           }
           /* ── increment 18 stage C, round R1: DataView. dataViewNew's
-           * RECEIVER may be any elem kind (u8/u32/i32/f32 — `.buffer` is
+           * RECEIVER may be any elem kind (u8/u32/i32/f32/f64 — `.buffer` is
            * valid on every typed array) but the helper itself is NOT
            * elem-templated (typedarrays.ts's dataViewNewHelper doc
            * comment has the full story — it bounds against the shared

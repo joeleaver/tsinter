@@ -3,7 +3,7 @@
  * from their wasm values per boundary class, and host import calls.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import type { SrcLoc, IrWasmLibClass } from "../../../../ir/nodes.js";
+import { type SrcLoc, type IrWasmLibClass, wasmLibListElemSize } from "../../../../ir/nodes.js";
 import { Code } from "../../code.js";
 import { F64, I32, I64, type ValType } from "../../module.js";
 import type { WExpr } from "../../statemachine.js";
@@ -118,7 +118,8 @@ export const libBoundaryPart = {
       case "list<s32>":
       case "list<u32>":
       case "list<f32>":
-        c.call(this.libStageList(cls === "list<u8>" ? 1 : 4));
+      case "list<f64>":
+        c.call(this.libStageList(wasmLibListElemSize(cls)!));
         return;
       default:
         this.refuse(`library:class:${cls}`, loc);
@@ -156,7 +157,8 @@ export const libBoundaryPart = {
       case "list<s32>":
       case "list<u32>":
       case "list<f32>":
-        c.i32Const(cls === "list<u8>" ? 1 : 4);
+      case "list<f64>":
+        c.i32Const(wasmLibListElemSize(cls)!);
         c.call(this.libMemToBytes());
         return;
       default:

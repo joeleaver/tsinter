@@ -6372,6 +6372,37 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3034-float64array-basics.ts": {
+   "order": [
+    "<repo>/tests/corpus/3034-float64array-basics.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3035-float64array-buffer.ts": {
+   "order": [
+    "<repo>/tests/corpus/3035-float64array-buffer.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3036-float64array-dyn.ts": {
+   "order": [
+    "<repo>/tests/corpus/3036-float64array-dyn.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3037-float64array-ctor-value/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3037-float64array-ctor-value/kinds.js",
+    "<repo>/tests/corpus/3037-float64array-ctor-value/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3038-float64array.js": {
+   "order": [
+    "<repo>/tests/corpus/3038-float64array.js"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/304-compound-incdec.ts": {
    "order": [
     "<repo>/tests/corpus/304-compound-incdec.ts"

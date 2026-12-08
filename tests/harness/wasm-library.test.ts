@@ -213,3 +213,47 @@ describe("library mode: rows match Node on V8 and wasmtime", () => {
   // column did not run.
   if (WASMTIME === null) it.skip(`wasmtime column: ${NO_WASMTIME}`, () => {});
 });
+
+/* An inbound list's byte length is `len × esize` of two host-supplied u32s,
+ * computed in i64 (assembler/library/memory.ts, libMemToBytes): in i32, a
+ * list<f64> of 2^29 elements is 2^32 bytes, i32 0, and 2^29 + 1 elements
+ * wrap to 8 bytes — both passed the memory check and built a typed array
+ * whose length no storage backs. They must fence like any other length
+ * past memory. The drive scripts marshal real lists, so this calls the
+ * export with raw (ptr, len) arguments. */
+describe("library mode: an inbound list length whose byte size wraps i32", () => {
+  it("fences instead of wrapping", async () => {
+    const row = join(rowsDir, "p2-lists-f64");
+    const dir = join(work, "inbound-wrap");
+    mkdirSync(dir, { recursive: true });
+    const res = await compile(join(row, "main.ts"), {
+      backend: "wasm",
+      outPath: join(dir, "m.wasm"),
+      outDir: dir,
+      library: { profilePath: join(row, "profile.json") },
+    });
+    if (!res.ok) throw new Error(res.diagnostics.map((d) => `${d.code} ${d.message}`).join("\n"));
+    const contract = res.library as Contract;
+    const imports: Record<string, Record<string, () => number | undefined>> = {};
+    for (const imp of contract.imports) (imports[imp.module] ??= {})[imp.name] = () => (imp.result === null ? undefined : 0);
+    const wasm = readFileSync(res.binaryPath);
+    type Exports = Record<string, (...a: number[]) => number> & { memory: WebAssembly.Memory };
+    // Each call on a fresh instance: a fenced instance stays stopped.
+    const sumOf = async (len: number): Promise<string> => {
+      const ex = (await WebAssembly.instantiate(wasm, imports)).instance.exports as Exports;
+      const p = ex[contract.alloc!]!(8) >>> 0;
+      new Float64Array(ex.memory.buffer, p, 1)[0] = 1.5;
+      try {
+        return `sum -> ${ex["sum"]!(p, len)}`;
+      } catch (e) {
+        if (!(e instanceof WebAssembly.RuntimeError)) throw e;
+        const ep = ex["tsinter_error_ptr"]!() >>> 0;
+        const en = ex["tsinter_error_len"]!() >>> 0;
+        return `trapped: ${new TextDecoder().decode(new Uint8Array(ex.memory.buffer, ep, en))}`;
+      }
+    };
+    expect(await sumOf(1)).toBe("sum -> 1.5");
+    expect(await sumOf(2 ** 29)).toMatch(/^trapped: tsinter: an inbound buffer is outside the module's memory: \d+$/);
+    expect(await sumOf(2 ** 29 + 1)).toMatch(/^trapped: tsinter: an inbound buffer is outside the module's memory: \d+$/);
+  });
+});

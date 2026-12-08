@@ -1,0 +1,5 @@
+call send
+call scale list<f64>:[0.1,-2,1e300] f64:3 -> list<f64>
+call scale list<f64>:[] f64:1 -> list<f64>
+call sum list<f64>:[0.1,0.2,0.3] -> f64
+call copies

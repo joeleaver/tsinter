@@ -100,6 +100,8 @@ export function argValue(cls, text, round) {
       return new Uint32Array(JSON.parse(t));
     case "list<f32>":
       return new Float32Array(JSON.parse(t));
+    case "list<f64>":
+      return new Float64Array(JSON.parse(t));
     default:
       throw new Error(`drive: class ${cls} has no literal form`);
   }

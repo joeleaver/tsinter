@@ -20,6 +20,7 @@ import {
   type SrcLoc,
   typeEquals,
   wasmLibClassType,
+  wasmLibListClass,
   type IrWasmLib,
   type IrWasmLibClass,
 } from "../ir/nodes.js";
@@ -252,7 +253,7 @@ function wasmLibDefaultClass(t: IrType): IrWasmLibClass | null {
     case "string":
       return "string";
     case "bytes":
-      return t.elem === "u8" ? "list<u8>" : t.elem === "u32" ? "list<u32>" : t.elem === "i32" ? "list<s32>" : "list<f32>";
+      return wasmLibListClass(t.elem);
     default:
       return null;
   }
