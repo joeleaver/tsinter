@@ -262,7 +262,7 @@ async function buildHarness(
     strMatchAt: () => strMatchAtFn,
     bytesRefU8: () => bytesB.bytesRef(),
     bytesTypeU8: () => bytesB.bytesType(),
-    bytesEquals: () => bytesB.equalsHelper(),
+    bytesEquals: () => bytesB.equalsHelper("u8"),
     bytesLen: () => bytesB.length(),
     bytesGet: () => bytesB.get("u8"),
     bytesSet: () => bytesB.setElem("u8"),

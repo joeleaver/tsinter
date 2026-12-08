@@ -111,11 +111,11 @@ test("typedarrays.ts: every BytesBuilder helper, every elem kind, emits a VALID 
     bytesB.withHelper(elem);
     bytesB.toReversedHelper(elem);
     bytesB.fillElemHelper(elem);
+    bytesB.equalsHelper(elem);
   }
   // Elem-kind-independent — interned once regardless of the loop above.
   bytesB.length();
   bytesB.byteOffset();
-  bytesB.equalsHelper();
   // Stage B: the encoding surface, both directions, every encoding —
   // toString(enc) is u8-only at the lowering, but (like the elem sweep
   // above) this file calls every combination unconditionally.
@@ -539,7 +539,7 @@ test("dyn.ts/json.ts/inspect.ts: every function with a BYTES arm emits a VALID m
     strMatchAt: () => strMatchAtFn,
     bytesRefU8: () => bytesB.bytesRef(),
     bytesTypeU8: () => bytesB.bytesType(),
-    bytesEquals: () => bytesB.equalsHelper(),
+    bytesEquals: () => bytesB.equalsHelper("u8"),
     bytesLen: () => bytesB.length(),
     bytesGet: () => bytesB.get("u8"),
     bytesSet: () => bytesB.setElem("u8"),
