@@ -34,7 +34,7 @@ import type { ClassInfo } from "./classes/class-info.js";
 import { isJsSourceFile, locOf } from "../program.js";
 import { newFnCtx } from "./fn-ctx.js";
 import { own } from "./own.js";
-import { appendImplicitUndefinedReturn } from "./lower-calls.js";
+import { appendImplicitUndefinedReturn } from "./calls/signatures.js";
 import { bufEncoding, knownBufEncoding } from "./lower-containers.js";
 import { asDynOperand } from "./exprs/unary.js";
 import { probeLower } from "./exprs/probes.js";

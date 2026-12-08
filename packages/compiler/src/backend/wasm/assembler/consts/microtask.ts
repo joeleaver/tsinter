@@ -6,7 +6,7 @@ import { type IrType, VOID } from "../../../../ir/nodes.js";
 export const MT_FRAME_SHAPE_ID = "%frame.mtResume";
 
 /** The user's zero-arg, void-returning closure type — the ONE shape
- * `adaptZeroArgTimerCallback` (lower-calls.ts) ever hands `timers.
+ * `adaptZeroArgTimerCallback` (lowering/calls/timers.ts) ever hands `timers.
  * queueMicrotask`, and the ONE shape `timers.queueMicrotaskDyn`'s own
  * FUNC-kind unwrap produces too (dyn.ts's own closure-unwrap idiom
  * for a boxed function value never carries parameters). */

@@ -68,7 +68,8 @@ import { locOf } from "../program.js";
 import { unsupportedDiag } from "../../diagnostics/diagnostic.js";
 import { BOOL, DYN, JSVAL, STRING, VOID, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import { globalObjectValue, omActive } from "./lower-objmodel.js";
-import { isStrictCodeAt, v8CallSpelling, v8SpreadSpelling } from "./lower-calls.js";
+import { isStrictCodeAt } from "./calls/fn-decls.js";
+import { v8CallSpelling, v8SpreadSpelling } from "./calls/v8-spelling.js";
 import { declLeavesBinding, isTypeWorldDecl } from "../program/strip-model.js";
 
 /** Object.prototype's own names: an ambient global spelled like one would

@@ -236,7 +236,7 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
     if (ts.isLabeledStatement(stmt)) return lowerLabeled(L, stmt);
     if (ts.isReturnStatement(stmt)) {
       L.rejectJumpCrossingFinally("return", stmt);
-      // Implicit-any instance RETURN INFERENCE (lower-calls'
+      // Implicit-any instance RETURN INFERENCE (calls/generic-bodies.ts's
       // resolveInferredReturn): the value lowers BARE and the statement
       // records itself — the post-pass settles the instance's return type
       // over every recorded return and wraps them in place. A VOID-typed

@@ -25,7 +25,7 @@ import { classUnionInstanceOf } from "../lower-class-unions.js";
 import { fenceEarlyNsMemberRef, nsMemberIdentOf } from "../lower-namespaces.js";
 import { lowerSocketInstanceOf } from "../lower-server.js";
 import type { ClassInfo } from "../classes/class-info.js";
-import { staticKindTest } from "../lower-calls.js";
+import { staticKindTest } from "../calls/type-tests.js";
 import { declaredClassOverDynamic } from "../../declared-dynamic.js";
 import { pureReemittable } from "./operands.js";
 import { asDynOperand } from "./unary.js";

@@ -6,7 +6,7 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { neverTaintedJsType, jsMixedObjectUnion } from "../binding-types.js";
 import { lowerDynArrLit } from "../dyn-array-make.js";
 import { strCharsCall } from "../lower-containers.js";
-import { v8SpreadSpelling } from "../lower-calls.js";
+import { v8SpreadSpelling } from "../calls/v8-spelling.js";
 import { underConstAssertion, unitOnlyUnion } from "../../types.js";
 import { lowerTernary } from "./conditional.js";
 import { bindOnce } from "./operands.js";

@@ -7,7 +7,7 @@ import { locOf } from "../../program.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import { tupleAsArray } from "../lower-containers.js";
 import { tupleUnderArrayType } from "../tuple-array-casts.js";
-import { v8SpreadSpelling } from "../lower-calls.js";
+import { v8SpreadSpelling } from "../calls/v8-spelling.js";
 import { droppableStatic, pureReemittable } from "./operands.js";
 import { mayHoldSlotUndef, undefElse, isUndefExpr } from "./undef-values.js";
 

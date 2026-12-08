@@ -15,7 +15,8 @@ import { classUnview, fence, fencedValue, undef, userErrorClass, userErrorExitHe
 import { findGenericMethodOn } from "./classes/hierarchy.js";
 import { lowerClassMethodBodyAs } from "./classes/members.js";
 import { type ClassInfo } from "./classes/class-info.js";
-import { implicitDefaultInstance, type GenericInstance } from "./lower-calls.js";
+import { implicitDefaultInstance } from "./calls/implicit-instances.js";
+import { type GenericInstance } from "./calls/generic-instances.js";
 import { sharedAncestorOf, thisAsOf, thisMembersOf } from "./this-uses.js";
 import { BOOL, DYN, JSVAL, typeEquals, type IrExpr, type IrFunction, type IrGlobal, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import type { ScrDiagnostic } from "../../diagnostics/diagnostic.js";

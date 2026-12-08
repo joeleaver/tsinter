@@ -39,7 +39,8 @@ import type { Lowerer } from "./lowerer.js";
 import { PoisonError } from "./lower-errors.js";
 import { isDynArmSite } from "./dyn-arm.js";
 import { armForOfLiteral } from "./dyn-arm-forof.js";
-import { bodyReadsArguments, isThisParameter } from "./lower-calls.js";
+import { bodyReadsArguments } from "./calls/lambdas.js";
+import { isThisParameter } from "./calls/params.js";
 
 function parentPastParens(n: ts.Node): { up: ts.Node | undefined; child: ts.Node } {
   let child = n;

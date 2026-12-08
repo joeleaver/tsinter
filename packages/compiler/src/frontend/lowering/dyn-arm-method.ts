@@ -16,13 +16,13 @@
  * the exact-fit guard (S128 (a2)).
  *
  * Only JavaScript sources: a TypeScript literal's method keeps its typed
- * result (its freeze of a fresh literal stays typed, lower-calls.ts), and
+ * result (its freeze of a fresh literal stays typed, lower-integrity.ts), and
  * its inferred type is part of the typed program. Not a getter or setter,
  * not a generator, not async, not generic.
  *
  * And the literal's method TYPE agrees with the method's lowered result
  * (literalMethodDynAbi): a method that lowers returning the dynamic value
- * for its own reasons (lower-calls.ts declaredReturnType) is mapped that
+ * for its own reasons (calls/signatures.ts declaredReturnType) is mapped that
  * way too, so the literal holds the closure itself rather than an adapter
  * that copies the result at every call. */
 import * as ts from "../ts7/adapter.js";
@@ -42,7 +42,7 @@ export function armableLiteralMethod(fn: ts.Node): fn is ts.MethodDeclaration {
 
 /** The result type a JavaScript object literal's method LOWERS with when
  * that is the dynamic value while its checker type is typed: an
- * unannotated method returning a JavaScript object (lower-calls.ts
+ * unannotated method returning a JavaScript object (calls/signatures.ts
  * declaredReturnType's record twin, `get() { return shared; }`), a
  * function, or a widened array (GH #204). The type mapper asks this for
  * the method's signature (dyn-arm.ts dynArmResultType), so the literal's

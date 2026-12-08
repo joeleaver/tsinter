@@ -274,7 +274,7 @@ export type IrType =
    * thunk builds per call. `params` stays the DECLARED (non-rest) list
    * (fn.length semantics). Rest-marked values are only ever CALLED
    * through the dyn boundary (boxed thunks); direct static calls box
-   * first (lower-calls). */
+   * first (lowering/calls/call-inner.ts). */
   | { kind: "func"; params: IrType[]; ret: IrType; rest?: true; restAbi?: "jsval" }
   | { kind: "object"; className: string } // heap, refcounted class instance
   /** The class STATIC side as a value — `typeof C`, the type of the class

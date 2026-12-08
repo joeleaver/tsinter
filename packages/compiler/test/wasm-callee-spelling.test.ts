@@ -2,7 +2,7 @@
  * names it as V8 does: without the parentheses and the TypeScript-only
  * wrappers that type stripping erases (`as`, `satisfies`, `!`, `<T>`), so
  * `(x as any)()` throws `x is not a function`, not `value is not …`
- * (v8CallSpelling in lower-calls.ts). Found by the narrowing sweep under
+ * (v8CallSpelling in lowering/calls/v8-spelling.ts). Found by the narrowing sweep under
  * unit N3's overlay, where a widened read reaches these call paths, but
  * true of every build. Each row equals Node (spawned at test time) on both
  * WasmGC lanes. */
