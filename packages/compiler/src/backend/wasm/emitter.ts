@@ -30147,7 +30147,7 @@ export class Assembler {
    * at depth 2 through the set rule (once promoted, setActive is
    * permanently true, so its "conditional pop" degenerates to exactly
    * the ordinary pop; see FINDINGS for the traced proof). Called only
-   * from deepEqHelper's cycle wrapper (lower-assert.ts), strictly LIFO,
+   * from deepEqHelper's cycle wrapper (lower-assert-deep.ts), strictly LIFO,
    * never across a suspension. InspectBuilder's own growEq/eqArr/EQ_REF
    * are private to that class — EQ_REF/EQ_HEAP are already module-scope
    * consts in THIS file — so this is its own small copy of the array
@@ -30186,7 +30186,7 @@ export class Assembler {
   shapePresent1G: number | null = null;
   shapePresent2G: number | null = null;
   // INC-24 P6: a shape key's expected value can be a regex, per-key
-  // (lower-assert.ts's own `k.kind === "str" ? shapeStr : shapeRe`
+  // (assert/throws.ts's own `k.kind === "str" ? shapeStr : shapeRe`
   // dispatch — measured directly, ALL THREE of code/message/name accept
   // a regex on the Node side, not just message). isRegexNG discriminates
   // which val the slot actually holds; regexVal0/1/2G is the PARALLEL
