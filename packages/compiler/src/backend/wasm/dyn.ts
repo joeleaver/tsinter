@@ -508,7 +508,7 @@ export interface DynDeps {
   /** The bytes<u8> STRUCT type index (refCast on extraction). */
   bytesTypeU8: () => number;
   /** %w.bytes.equals — (bytes<u8>, bytes<u8>) → i32, length + content.
-   * Increment 23 P2a's `deepEqDyn`'s own BYTES arm (typedarrays.ts's
+   * Increment 23 P2a's `deepEqDyn`'s own BYTES arm (typed/array-methods.ts's
    * existing helper, injected rather than re-derived — the exact same
    * question `assert.bytesDeepEq`'s content check already answers). */
   bytesEquals: () => number;
@@ -622,12 +622,12 @@ export interface DynDeps {
   url?: { urlType: () => number; getters: ReadonlyArray<readonly [string, () => number]>; refuse: (c: Code) => void };
   /** Unit I: present ONLY in a module where a non-u8 typed array (a
    * Uint32Array, Int32Array, Float32Array or Float64Array) crosses into a dynamic value:
-   * `get(elem)` is typedarrays.ts's `(bytes, f64 index) -> f64` element
+   * `get(elem)` is typed/element.ts's `(bytes, f64 index) -> f64` element
    * read and `refuse` the named uncaught refusal of a reader that cannot
    * be catchable. */
   typed?: {
     get: (elem: "u32" | "i32" | "f32" | "f64") => number;
-    /** typedarrays.ts's `(bytes, f64 index, f64 value) -> ()` element write
+    /** typed/element.ts's `(bytes, f64 index, f64 value) -> ()` element write
      * (item 10: a dynamic-side index write). */
     set: (elem: "u32" | "i32" | "f32" | "f64") => number;
     refuse: (c: Code, what: string) => void;
@@ -635,7 +635,7 @@ export interface DynDeps {
   /** Unit I: present ONLY in a module that reads `constructor` off a value
    * that may be a typed array or a Buffer held in a dynamic value, or
    * (item 10) reads a typed-array constructor as a value or builds a typed
-   * array from a dynamic value: the typedarrays.ts element operations the
+   * array from a dynamic value: the typed/element.ts element operations the
    * constructor box's `new` builds with (dyn-typed-ctor.ts). */
   bytesCtor?: TypedCtorDeps;
   /** INC-27 U5: Object.assign's member PUT onto a DOMException — present

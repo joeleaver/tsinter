@@ -49,19 +49,42 @@
  * A unit that first cuts switches into segments (lib/segment-switch.mjs)
  * and then moves them runs both through runSegmentedMoveUnit: the segment
  * steps write emitter.ts before the move's checks run, so if any step
- * refuses, emitter.ts is put back as it was and the tree is untouched. */
+ * refuses, emitter.ts is put back as it was and the tree is untouched.
+ *
+ * ANOTHER CLASS. `host` (assembler-parts.mjs's host, plus `listStart`,
+ * the line that opens its parts list in wasm-install-part.test.ts) names
+ * the class, its file and its parts directory; it defaults to the
+ * Assembler. The first unit of a class that has no parts yet passes
+ * `init`, which also does what E1 did for the Assembler:
+ *   - `private` comes off every member that stays and off the
+ *     constructor's parameter properties (a part is outside the class
+ *     body, so it reaches only public members);
+ *   - the module-level declarations in `init.shared.names` (consts and
+ *     functions the moved methods use) move verbatim into
+ *     `<out>/<init.shared.module>.ts`, each exported, so the class's file
+ *     and the parts both import them (no cycle); the class's file imports
+ *     the ones its remaining code uses;
+ *   - the class's file imports installPart and installs the parts after
+ *     the class, under `init.installComment`;
+ *   - wasm-install-part.test.ts gets `init.testImports` after its last
+ *     import and `init.testBlock` (which holds `host.listStart` and an
+ *     empty list) at its end, and the parts are listed there.
+ * On a tree where it has run, it does nothing (as above). */
 import ts from "typescript";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import {
+  ASSEMBLER,
+  INSTALL_FILE,
   MAX_LINES,
-  OUT,
   SRC,
-  WASM,
   applyEdits,
   checkMovableMethod,
   collect,
+  importLine,
+  importLines,
   importPruneEdits,
+  isValueDecl,
   lineCount,
   loadEmitter,
   makeRefs,
@@ -96,30 +119,39 @@ export function runSegmentedMoveUnit({ tag, switches, ...move }) {
 const INSTALL_PART_TEST_FILE = "packages/compiler/test/wasm-install-part.test.ts";
 const SIZE_CONFIG_FILE = "eslint.config.mjs";
 
-/* `parts`: part path under assembler/ (no extension) → { header (the part
- * file's header comment, without its opening), exportName, methods (the
- * Assembler method names it holds) }. */
-export function runMethodMoveUnit({ tag, parts: partsSpec, detachedDocs = [], repoints = [], oversize = {} }) {
-  const text = readFileSync(SRC, "utf8");
+/* The Assembler's unit host: its parts list in wasm-install-part.test.ts. */
+const ASSEMBLER_UNIT = Object.freeze({ ...ASSEMBLER, listStart: "  const parts: [string, object][] = [\n" });
+
+/* `parts`: part path under the host's `out` (assembler/ by default; no
+ * extension) → { header (the part file's header comment, without its
+ * opening), exportName, methods (the class's method names it holds) }.
+ * `host` and `init`: see the header (ANOTHER CLASS). */
+export function runMethodMoveUnit({ tag, host = ASSEMBLER_UNIT, init = null, parts: partsSpec, detachedDocs = [], repoints = [], oversize = {} }) {
+  const { src: HOST_FILE, out: PARTS_DIR, className: CLS } = host;
+  const base = basename(HOST_FILE);
+  const text = readFileSync(HOST_FILE, "utf8");
   const parts = Object.entries(partsSpec);
   for (const part of Object.keys(oversize)) if (!partsSpec[part]) throw new Error(`${tag}: oversize names ${part}, which is not a part`);
-  const installed = parts.filter(([, { exportName }]) => text.includes(`installPart(Assembler, ${exportName});`));
-  const present = parts.filter(([part]) => existsSync(join(OUT, `${part}.ts`)));
-  if (installed.length === parts.length && present.length === parts.length) {
-    console.log(`${tag}: already applied (every part file exists and emitter.ts installs it); nothing to do`);
+  const sharedFile = init?.shared ? join(PARTS_DIR, `${init.shared.module}.ts`) : null;
+  const installed = parts.filter(([, { exportName }]) => text.includes(`installPart(${CLS}, ${exportName});`));
+  const present = parts.filter(([part]) => existsSync(join(PARTS_DIR, `${part}.ts`)));
+  if (installed.length === parts.length && present.length === parts.length && (!sharedFile || existsSync(sharedFile))) {
+    console.log(`${tag}: already applied (every part file exists and ${base} installs it); nothing to do`);
     return;
   }
-  if (installed.length > 0 || present.length > 0) {
+  if (installed.length > 0 || present.length > 0 || (sharedFile && existsSync(sharedFile))) {
     throw new Error(`${tag}: half converted (${present.length} part files, ${installed.length} installed); start from a fresh checkout`);
   }
-  if (!text.includes("installPart(Assembler, ")) throw new Error(`${tag}: emitter.ts installs no parts; E1 has not run`);
+  const installsAny = text.includes(`installPart(${CLS}, `);
+  if (init && installsAny) throw new Error(`${tag}: init, but ${base} already installs parts on ${CLS}`);
+  if (!init && !installsAny) throw new Error(`${tag}: ${base} installs no parts; ${CLS}'s first unit (init) has not run`);
 
-  const { checker, psf } = loadEmitter();
-  const { imports, importDecls, decls, cls, installs } = collect(psf, tag);
+  const { checker, psf } = loadEmitter(host);
+  const { imports, importDecls, decls, cls, installs } = collect(psf, tag, CLS);
   const declOfNode = new Map(decls.map((d) => [d.node, d]));
   const byName = new Map(decls.map((d) => [d.name, d]));
 
-  // The methods, each exactly one Assembler member (a field included).
+  // The methods, each exactly one class member (a field included).
   const memberNames = new Map(); // name → count, over every class member
   for (const m of cls.members) {
     const n = memberName(m);
@@ -127,6 +159,28 @@ export function runMethodMoveUnit({ tag, parts: partsSpec, detachedDocs = [], re
   }
   const span = makeSpan(text, psf, tag);
   const refsOf = makeRefs(checker, psf, imports, declOfNode);
+
+  // init: the module-level declarations that move into the shared module.
+  const moduleOf = new Map(); // shared declaration name → its module
+  const shared = []; // collect's declarations, in source order
+  if (init?.shared) {
+    for (const n of init.shared.names) {
+      const d = byName.get(n);
+      if (!d) throw new Error(`${tag}: init.shared names ${n}, which is not a top-level declaration of ${base}`);
+      if (d.node === cls) throw new Error(`${tag}: init.shared names the class`);
+      if (d.exported) throw new Error(`${tag}: init.shared names ${n}, which ${base} exports (its importers are not repointed)`);
+      moduleOf.set(n, init.shared.module);
+    }
+    for (const d of decls) {
+      if (!moduleOf.has(d.name)) continue;
+      Object.assign(d, { span: span(d.node, false), ...refsOf(d.node, d) });
+      for (const l of d.locals) {
+        if (!moduleOf.has(l)) throw new Error(`${tag}: ${d.name} references ${l}, which stays in ${base}; add it to init.shared`);
+      }
+      shared.push(d);
+    }
+  }
+
   const partOf = new Map(); // method name → part
   const methodNode = new Map(); // method name → { node, span, imports, locals }
   for (const [part, { methods }] of parts) {
@@ -134,24 +188,32 @@ export function runMethodMoveUnit({ tag, parts: partsSpec, detachedDocs = [], re
       if (partOf.has(n)) throw new Error(`${tag}: method ${n} assigned twice`);
       partOf.set(n, part);
       const nodes = cls.members.filter((m) => memberName(m) === n);
-      if (nodes.length === 0) throw new Error(`${tag}: Assembler has no member ${n}`);
-      if (memberNames.get(n) !== 1) throw new Error(`${tag}: ${n} names ${memberNames.get(n)} Assembler members (an overload or a field of the same name)`);
-      checkMovableMethod(nodes[0], n, psf, tag);
+      if (nodes.length === 0) throw new Error(`${tag}: ${CLS} has no member ${n}`);
+      if (memberNames.get(n) !== 1) throw new Error(`${tag}: ${n} names ${memberNames.get(n)} ${CLS} members (an overload or a field of the same name)`);
+      checkMovableMethod(nodes[0], n, psf, tag, CLS);
       const rec = { node: nodes[0], span: span(nodes[0], false), ...refsOf(nodes[0], null) };
-      // Every top-level declaration left in emitter.ts is an entry point,
-      // its state, or the class: a reference to one would be a cycle.
-      for (const l of rec.locals) throw new Error(`${tag}: Assembler.${n} references ${l}, which stays in emitter.ts (an import cycle)`);
+      // A top-level value declaration left in the class's file is an
+      // entry point, its state, or the class: a reference to one would be
+      // a cycle. One moving to the shared module is imported from there;
+      // an exported interface or type alias, erased at run time, is
+      // imported as a type (renderPart).
+      for (const l of rec.locals) {
+        if (moduleOf.has(l)) continue;
+        const d = byName.get(l);
+        if (isValueDecl(d)) throw new Error(`${tag}: ${CLS}.${n} references ${l}, which stays in ${base} (an import cycle)`);
+        if (!d.exported) throw new Error(`${tag}: ${CLS}.${n} references the type ${l}, which ${base} does not export`);
+      }
       methodNode.set(n, rec);
     }
   }
 
   // Detached doc comments move to the method they document. The comment
-  // is cut from emitter.ts when its holder stays, and from the holder's
-  // moved leading comments when the holder moves too.
-  const docEdits = []; // [start, end, ""] in emitter.ts
+  // is cut from the class's file when its holder stays, and from the
+  // holder's moved leading comments when the holder moves too.
+  const docEdits = []; // [start, end, ""] in the class's file
   for (const { in: holder, startsWith, to } of detachedDocs) {
     const members = cls.members.filter((m) => memberName(m) === holder);
-    if (members.length !== 1) throw new Error(`${tag}: detachedDocs: Assembler has ${members.length} members named ${holder}`);
+    if (members.length !== 1) throw new Error(`${tag}: detachedDocs: ${CLS} has ${members.length} members named ${holder}`);
     if (!methodNode.has(to)) throw new Error(`${tag}: detachedDocs: ${to} is not a moved method`);
     if (holder === to) throw new Error(`${tag}: detachedDocs: ${holder} already leads with the comment`);
     const m = members[0];
@@ -173,12 +235,17 @@ export function runMethodMoveUnit({ tag, parts: partsSpec, detachedDocs = [], re
     rec.span.lead = src.slice(lineStart, close) + "\n" + rec.span.lead;
   }
 
-  // What stays in emitter.ts: every statement, minus the moved methods.
+  // What stays in the class's file: every statement, minus the moved
+  // methods and the shared declarations.
   const moved = new Set([...methodNode.values()].map((r) => r.node));
   const keptImports = new Set();
+  const keptShared = new Set(); // shared declarations the kept code uses
   for (const s of psf.statements) {
     if (ts.isImportDeclaration(s)) continue;
-    for (const x of refsOf(s, null, moved).imports) keptImports.add(x);
+    if (moduleOf.has(declOfNode.get(s)?.name)) continue;
+    const r = refsOf(s, null, moved);
+    for (const x of r.imports) keptImports.add(x);
+    for (const l of r.locals) if (moduleOf.has(l)) keptShared.add(l);
   }
 
   // Every file's new text is computed, and every check made, before
@@ -186,44 +253,112 @@ export function runMethodMoveUnit({ tag, parts: partsSpec, detachedDocs = [], re
   const staged = new Map(); // file → its new text
   const stagedText = (file) => staged.get(file) ?? readFileSync(file, "utf8");
 
-  // The parts.
+  // The parts, and the shared module.
   const rendered = []; // [file, text, line count, oversize]
   for (const [part, { header, exportName, methods }] of parts) {
     const ordered = [...methods].sort((a, b) => methodNode.get(a).node.pos - methodNode.get(b).node.pos);
     const out = renderPart({
       part, header, exportName, methods: ordered, recs: ordered.map((n) => methodNode.get(n)), section: undefined,
-      imports, importDecls, moduleOf: new Map(), byName, psf, tag: tag,
+      imports, importDecls, moduleOf, byName, psf, tag: tag, host,
     });
-    const file = join(OUT, `${part}.ts`);
+    rendered.push([join(PARTS_DIR, `${part}.ts`), out, part in oversize]);
+  }
+  if (sharedFile) {
+    const lines = [`/* ${init.shared.header} */`];
+    lines.push(...importLines(shared, imports, importDecls, dirname(sharedFile), init.shared.module, moduleOf, byName, tag, host));
+    let body = "";
+    shared.forEach((d, i) => {
+      // Declarations adjacent in the original stay adjacent.
+      if (i > 0) body += /\n[ \t]*\n/.test(text.slice(shared[i - 1].span.end, d.node.getStart(psf))) ? "\n\n" : "\n";
+      body += d.span.lead + (d.exported ? "" : "export ") + d.span.body;
+    });
+    rendered.push([sharedFile, lines.join("\n") + "\n\n" + body + "\n", false]);
+  }
+  // Repoints of a new file apply to its rendered text.
+  const newFiles = new Set(rendered.map(([file]) => file));
+  for (const r of rendered) {
+    for (const [file, from, to] of repoints) if (file === r[0]) r[1] = replacedOnce(r[1], file, from, to, tag);
+  }
+  for (const r of rendered) {
+    const [file, out, isOversize] = r;
     const n = lineCount(out);
-    if (part in oversize) {
+    const part = relative(PARTS_DIR, file).replace(/\.ts$/, "");
+    if (isOversize) {
       if (n <= MAX_LINES) throw new Error(`${tag}: ${part} is ${n} lines, within ${MAX_LINES}; drop it from oversize`);
     } else if (n > MAX_LINES) {
       throw new Error(`${tag}: ${file} would be ${n} lines, over ${MAX_LINES}`);
     }
-    rendered.push([file, out, n, part in oversize]);
+    r.splice(2, 1, n, isOversize);
   }
 
-  // emitter.ts.
+  // The class's file.
   const edits = [...docEdits, ...importPruneEdits(text, psf, keptImports)];
   for (const { span: s } of methodNode.values()) edits.push([s.cut, s.end, ""]);
+  for (const d of shared) edits.push([d.span.cut, d.span.end, ""]);
   const lastImport = [...psf.statements].filter(ts.isImportDeclaration).at(-1);
-  const partImports = parts.map(([part, { exportName }]) => `import { ${exportName} } from "${spec(WASM, join(OUT, `${part}.ts`))}";`);
-  edits.push([lastImport.end, lastImport.end, "\n" + partImports.join("\n")]);
-  const lastInstall = installs.at(-1).node;
-  edits.push([lastInstall.end, lastInstall.end, parts.map(([, { exportName }]) => `\ninstallPart(Assembler, ${exportName});`).join("")]);
-  staged.set(SRC, applyEdits(text, edits, tag));
+  const newImports = [];
+  if (keptShared.size > 0) {
+    const names = shared.flatMap((d) => (keptShared.has(d.name) ? d.names : []));
+    newImports.push(importLine(false, names, spec(dirname(HOST_FILE), sharedFile)));
+  }
+  if (init) newImports.push(`import { installPart } from "${spec(dirname(HOST_FILE), INSTALL_FILE)}";`);
+  newImports.push(...parts.map(([part, { exportName }]) => `import { ${exportName} } from "${spec(dirname(HOST_FILE), join(PARTS_DIR, `${part}.ts`))}";`));
+  edits.push([lastImport.end, lastImport.end, "\n" + newImports.join("\n")]);
+  const installLines = parts.map(([, { exportName }]) => `\ninstallPart(${CLS}, ${exportName});`).join("");
+  if (init) edits.push([cls.end, cls.end, `\n\n${init.installComment}${installLines}`]);
+  else edits.push([installs.at(-1).node.end, installs.at(-1).node.end, installLines]);
+  if (init) edits.push(...privateEdits(text, psf, cls, moved, tag));
+  staged.set(HOST_FILE, applyEdits(text, edits, tag));
 
-  staged.set(INSTALL_PART_TEST_FILE, installTestText(stagedText(INSTALL_PART_TEST_FILE), parts, tag));
-  const pending = sizePendingText(stagedText(SIZE_CONFIG_FILE), rendered, oversize, tag);
+  let testText = stagedText(INSTALL_PART_TEST_FILE);
+  if (init) testText = initTestText(testText, init, tag);
+  staged.set(INSTALL_PART_TEST_FILE, installTestText(testText, parts, host, tag));
+  const pending = sizePendingText(stagedText(SIZE_CONFIG_FILE), rendered, oversize, host, tag);
   if (pending !== null) staged.set(SIZE_CONFIG_FILE, pending);
-  for (const [file, from, to] of repoints) staged.set(file, replacedOnce(stagedText(file), file, from, to, tag));
+  for (const [file, from, to] of repoints) if (!newFiles.has(file)) staged.set(file, replacedOnce(stagedText(file), file, from, to, tag));
 
   // Every check has passed: write.
   for (const [file, out, , isOversize] of rendered) writeOut(file, out, tag, isOversize);
   for (const [file, out] of staged) writeFileSync(file, out);
   for (const [file, , n] of rendered) console.log(`${String(n).padStart(5)}  ${relative(process.cwd(), file)}`);
-  console.log(`${String(lineCount(readFileSync(SRC, "utf8"))).padStart(5)}  ${SRC}`);
+  console.log(`${String(lineCount(readFileSync(HOST_FILE, "utf8"))).padStart(5)}  ${HOST_FILE}`);
+}
+
+/* init: the edits that take `private` off every class member that stays
+ * (not in `moved`) and off the constructor's parameter properties. A
+ * protected member is refused (a part could not reach it either). */
+function privateEdits(text, sf, cls, moved, tag) {
+  const edits = [];
+  const drop = (mod) => {
+    const after = /^[ \t]+/.exec(text.slice(mod.end));
+    if (!after) throw new Error(`${tag}: no space after a private modifier`);
+    edits.push([mod.getStart(sf), mod.end + after[0].length, ""]);
+  };
+  const visit = (mods, label) => {
+    for (const mod of mods ?? []) {
+      if (mod.kind === ts.SyntaxKind.ProtectedKeyword) throw new Error(`${tag}: ${label} is protected`);
+      if (mod.kind === ts.SyntaxKind.PrivateKeyword) drop(mod);
+    }
+  };
+  for (const m of cls.members) {
+    if (moved.has(m)) continue;
+    visit(m.modifiers, memberName(m) ?? "a member");
+    if (ts.isConstructorDeclaration(m)) for (const p of m.parameters) visit(p.modifiers, p.name.getText(sf));
+  }
+  return edits;
+}
+
+/* init: wasm-install-part.test.ts with `init.testImports` after its last
+ * import and `init.testBlock` at its end. */
+function initTestText(text, init, tag) {
+  const file = INSTALL_PART_TEST_FILE;
+  if (!init.testBlock.includes("\n  ];\n")) throw new Error(`${tag}: init.testBlock has no parts list`);
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const last = sf.statements.filter(ts.isImportDeclaration).at(-1);
+  if (!last) throw new Error(`${tag}: ${file}: no imports found`);
+  const at = text.indexOf("\n", last.end) + 1;
+  text = text.slice(0, at) + init.testImports.map((l) => `${l}\n`).join("") + text.slice(at);
+  return text + "\n" + init.testBlock;
 }
 
 /* `text` with `from`, which must occur exactly once, replaced by `to`. */
@@ -234,12 +369,12 @@ function replacedOnce(text, file, from, to, tag) {
 }
 
 /* eslint.config.mjs's SIZE_PENDING lists each `oversize` part over its
- * SIZE_CEILING after emitter.ts, with its reason; the new config text, or
- * null when there is none. An `oversize` part over MAX_LINES but within the
- * ceiling is not listed: the max-lines rule allows it, and the guard
- * refuses a pending file that is already within the ceiling. Lines are
- * counted the way the max-lines rule and the guard count them. */
-function sizePendingText(text, rendered, oversize, tag) {
+ * SIZE_CEILING after the class's file, with its reason; the new config
+ * text, or null when there is none. An `oversize` part over MAX_LINES but
+ * within the ceiling is not listed: the max-lines rule allows it, and the
+ * guard refuses a pending file that is already within the ceiling. Lines
+ * are counted the way the max-lines rule and the guard count them. */
+function sizePendingText(text, rendered, oversize, host, tag) {
   const file = SIZE_CONFIG_FILE;
   const ceiling = Number(/^const SIZE_CEILING = (\d+);$/m.exec(text)?.[1]);
   if (!ceiling) throw new Error(`${tag}: ${file}: SIZE_CEILING not found`);
@@ -248,28 +383,39 @@ function sizePendingText(text, rendered, oversize, tag) {
   const entries = [];
   for (const [path, , n, isOversize] of rendered) {
     if (!isOversize || n <= ceiling) continue;
-    const part = relative(OUT, path).replace(/\.ts$/, "");
+    const part = relative(host.out, path).replace(/\.ts$/, "");
     entries.push(`  // ${oversize[part]}\n  "${relative(root, path)}",\n`);
   }
   if (entries.length === 0) return null;
-  const emitterEntry = `  "${relative(root, SRC)}",\n`;
-  return replacedOnce(text, file, emitterEntry, emitterEntry + entries.join(""), tag);
+  const hostEntry = `  "${relative(root, host.src)}",\n`;
+  return replacedOnce(text, file, hostEntry, hostEntry + entries.join(""), tag);
 }
 
-/* wasm-install-part.test.ts imports each part and lists it with the parts
- * emitter.ts installs. */
-function installTestText(text, parts, tag) {
+/* wasm-install-part.test.ts imports each part (after the host's last part
+ * import, or after its last import when the host has none yet) and lists
+ * it with the parts the host's file installs (the list that `listStart`
+ * opens). */
+function installTestText(text, parts, host, tag) {
   const file = INSTALL_PART_TEST_FILE;
   const dir = dirname(file);
-  const importRe = /^import \{ \w+Part \} from "\.\.\/src\/backend\/wasm\/assembler\/[\w/-]+\.js";\n/gm;
+  const outSpec = spec(dir, host.out + ".ts").replace(/\.js$/, "");
+  const esc = outSpec.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+  const importRe = new RegExp(`^import \\{ \\w+Part \\} from "${esc}\\/[\\w/-]+\\.js";\\n`, "gm");
+  let at;
   const lastImport = [...text.matchAll(importRe)].at(-1);
-  if (!lastImport) throw new Error(`${tag}: ${file}: no part imports found`);
-  const at = lastImport.index + lastImport[0].length;
-  const imports = parts.map(([part, { exportName }]) => `import { ${exportName} } from "${spec(dir, join(OUT, `${part}.ts`))}";\n`);
+  if (lastImport) at = lastImport.index + lastImport[0].length;
+  else {
+    if (text.includes(`from "${outSpec}/`)) throw new Error(`${tag}: ${file}: imports from ${outSpec} but no part imports found`);
+    const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    const last = sf.statements.filter(ts.isImportDeclaration).at(-1);
+    if (!last) throw new Error(`${tag}: ${file}: no imports found`);
+    at = text.indexOf("\n", last.end) + 1;
+  }
+  const imports = parts.map(([part, { exportName }]) => `import { ${exportName} } from "${spec(dir, join(host.out, `${part}.ts`))}";\n`);
   text = text.slice(0, at) + imports.join("") + text.slice(at);
-  const listStart = text.indexOf("  const parts: [string, object][] = [\n");
+  const listStart = text.indexOf(host.listStart);
   const listEnd = text.indexOf("\n  ];\n", listStart);
-  if (listStart < 0 || listEnd < 0) throw new Error(`${tag}: ${file}: no parts list found`);
+  if (listStart < 0 || listEnd < 0 || text.indexOf(host.listStart, listStart + 1) >= 0) throw new Error(`${tag}: ${file}: no single parts list found`);
   const entries = parts.map(([, { exportName }]) => `\n    ["${exportName}", ${exportName}],`);
   return text.slice(0, listEnd) + entries.join("") + text.slice(listEnd);
 }

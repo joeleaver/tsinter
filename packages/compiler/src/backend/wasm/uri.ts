@@ -1,7 +1,7 @@
 /* INC-25 pass P5 — the "str.*" IR-key family: the URI component codecs
  * and (D5) the WHATWG base64 globals. A structurally NEW subsystem (CP1
  * §8): the tier's first UTF-8 bridge with a THROW disposition, versus
- * typedarrays.ts's existing bridges, which are both lenient (%w.bytes.
+ * typed/'s existing bridges, which are both lenient (%w.bytes.
  * fromStr:utf8 substitutes U+FFFD for a lone surrogate on encode;
  * %w.bytes.toStr:utf8 is the WHATWG maximal-subpart REPLACEMENT decode).
  * Neither is reused here — CP1 §5/§6 read both for STRUCTURE and found
@@ -202,7 +202,7 @@ export class UriBuilder {
    * names (v6 §11.2 CACHED). Per UTF-16 code unit: unreserved (base, or
    * base+extra when keepReserved) copies through; otherwise UTF-8-
    * encode the code point (1/2/3/4 bytes — a surrogate PAIR combines
-   * into one astral code point exactly like typedarrays.ts's fromStr
+   * into one astral code point exactly like typed/from-string.ts's fromStr
    * utf8 arm; a LONE surrogate is the one place this walk's disposition
    * differs from that arm — THROW, never substitute, CP1 §3.2/§5's own
    * measured headline rule) and percent-escape each byte as uppercase
@@ -523,7 +523,7 @@ export class UriBuilder {
 
   /** %w.uri.decodeUriComponent(s: str) -> str — the STRICT percent-
    * escape + UTF-8 decode (CP1 §6). Structurally the reverse of
-   * percentEncode above and shaped like typedarrays.ts's toStrHelper
+   * percentEncode above and shaped like typed/to-string.ts's toStrHelper
    * utf8 arm (the SAME lead-byte class table, the SAME E0/ED/F0/F4
    * bound-tightening — CP1 addendum §B4/E10: the byte-shape validity
    * rules are identical between the lenient and strict decoders, only

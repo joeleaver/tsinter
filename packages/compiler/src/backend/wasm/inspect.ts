@@ -1705,7 +1705,7 @@ export class InspectBuilder {
   }
 
   /** Pushes the lowercase hex digit CHARACTER for the i32 0-15 value in
-   * local D — typedarrays.ts's own `emitHexDigit`, repeated here for the
+   * local D — typed/encoding.ts's own `emitHexDigit`, repeated here for the
    * same reason `kindArm` is: this file needs nothing from that one but
    * the four-line computation. */
   private hexDigit(c: Code, D: number): void {

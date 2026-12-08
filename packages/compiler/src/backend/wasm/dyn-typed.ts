@@ -17,7 +17,7 @@
  *     Node has no boundary and runs on with the value);
  *   - the dynamic-side INDEX WRITE (`d[i] = v` on a dynamic typed array):
  *     a canonical index in range converts and stores through
- *     typedarrays.ts's element write; one out of range, and a canonical
+ *     typed/element.ts's element write; one out of range, and a canonical
  *     numeric key that is no index ("-1", "1.5", "NaN"), are ignored, as
  *     in Node (SEMANTICS.md S043's unit I amendment);
  *   - LIVENESS: which modules can hold a `$dynTyped` at all.
@@ -196,7 +196,7 @@ export interface TypedKeySetFrame {
   strEq: () => number;
   /** Pushes a string literal. */
   lit: (c: Code, s: string) => void;
-  /** `(bytes, f64 index, f64 value) -> ()` typedarrays.ts setElem. */
+  /** `(bytes, f64 index, f64 value) -> ()` typed/element.ts setElem. */
   set: (elem: TypedElem) => number;
   /** The named runtime fence `<what> a typed array held in a dynamic
    * value is not supported yet` [SC1090]: uncaught, it ends the program
@@ -209,7 +209,7 @@ export interface TypedKeySetFrame {
  * first, whatever the key; a non-primitive value refuses by name (its
  * valueOf would run, which this tier's conversion does not). Then an
  * array index stores the number converted to the element kind
- * (typedarrays.ts's write: fround, ToUint32, ToInt32) when it is in range
+ * (typed/element.ts's write: fround, ToUint32, ToInt32) when it is in range
  * and is ignored past the end; any other canonical numeric key ("-1",
  * "1.5", "-0", "NaN", "Infinity": ToString(ToNumber(k)) is k) is ignored
  * too. A key that is not numeric at all refuses by name: Node makes an

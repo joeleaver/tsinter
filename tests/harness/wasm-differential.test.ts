@@ -1249,7 +1249,7 @@ const TIER_FLOOR: string[] = [
   // the narrowed bytes arm — the union-arm plumbing's own claim.
   "1455-lambda-union-return-adoption.ts",
   // Increment 18 stage B (bytes io, partial): the full encoding surface
-  // (typedarrays.ts's toStrHelper/fromStrHelper — hex, base64, base64url,
+  // (typed/to-string.ts's toStrHelper, typed/from-string.ts's fromStrHelper — hex, base64, base64url,
   // latin1, ascii, utf16le, utf8, both directions) plus the 1-arg
   // `toString(enc)` and `Buffer.from(string, enc)` wiring. 1401 needed
   // `.toString("hex")` specifically, which stage A's own design doc
@@ -2143,7 +2143,7 @@ const TIER_FLOOR: string[] = [
   // StringDecoder (the held-back-incomplete-tail machinery, scr_bytes.c's
   // scr_strdec_tail ported) — 2628 is entirely the OTHER direction
   // (push(str,enc)/defaultEncoding = Buffer.from(str,enc), stateless,
-  // already covered by typedarrays.ts's existing fromStrHelper for all
+  // already covered by typed/from-string.ts's existing fromStrHelper for all
   // seven canonical encodings). setEncoding itself refuses by name for any
   // spelling but "utf8" (readable.setEncoding's encoding argument is
   // always a compile-time strLit, so the refusal is a compile-time name).
