@@ -34,7 +34,7 @@
  * else: builders that see dyn arrays only through deps read them through
  * `dynArrX` (tls.ts, dgram.ts) or a dep that calls an accessor (stream.ts),
  * and the generic vector helpers read a dyn-slot vector through
- * `dynElemHooks` (arrays.ts's `emitVecRead`/`emitVecCopy`; sort.ts only
+ * `dynElemHooks` (vec/'s `emitVecRead`/`emitVecCopy`; sort.ts only
  * moves slots between buffers, class C). The vector struct and buffer
  * TYPES stay shared for construction (array.new, struct.new) and the
  * length field. A source scan
@@ -410,7 +410,7 @@ export function emitBufCopyOwn(b: DynBuilder, c: Code): void {
   c.arrayCopy(t, t);
 }
 
-/** How a generic vector helper (arrays.ts, sort.ts) reads one element:
+/** How a generic vector helper (vec/, sort.ts) reads one element:
  * the four accessor classes, for a raw (buf, i) already on the stack. */
 export type ElemClass = "get" | "has" | "move" | "own";
 /** How a generic vector helper copies a run of elements between buffers
@@ -526,7 +526,7 @@ export function dynElemHooks(b: () => DynBuilder): DynElemHooks {
 
 /** One element read of a generic vector, (buf, i) on the stack: packed
  * storage unsigned, a dyn-slot vector through `hooks` by class, any other
- * a plain `array.get`. arrays.ts's reads that a hole changes go here. */
+ * a plain `array.get`. vec/'s reads that a hole changes go here. */
 export function emitVecRead(c: Code, v: VecInfo, hooks: DynElemHooks | undefined, cls: ElemClass): void {
   if (v.storage === "i8" || v.storage === "i16") c.arrayGetU(v.bufType);
   else if (hooks?.owns(v) === true) hooks.read(c, v, cls);
@@ -534,7 +534,7 @@ export function emitVecRead(c: Code, v: VecInfo, hooks: DynElemHooks | undefined
 }
 
 /** One run copy between two buffers of `v`'s type, array.copy's operands
- * on the stack: a dyn-slot vector through `hooks` by class. arrays.ts's
+ * on the stack: a dyn-slot vector through `hooks` by class. vec/'s
  * value-making copies (spread, toSpliced, with) go here; its growth,
  * slice and splice copies keep holes and stay raw (class C). */
 export function emitVecCopy(c: Code, v: VecInfo, hooks: DynElemHooks | undefined, cls: CopyClass): void {

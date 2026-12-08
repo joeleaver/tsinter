@@ -26,7 +26,8 @@
  * the emitter refuses them by member. */
 import { Code } from "./code.js";
 import { F64, I32, ModuleBuilder, type ValType } from "./module.js";
-import { BUF, LEN, type VecInfo } from "./arrays.js";
+import type { VecInfo } from "./arrays.js";
+import { BUF, LEN } from "./vec/layout.js";
 import { MAX_STRING_LENGTH } from "./ropes.js";
 import type { BytesElem } from "./typedarrays.js";
 

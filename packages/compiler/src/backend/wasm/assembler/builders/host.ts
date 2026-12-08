@@ -5,7 +5,8 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrType, DYN, VOID, arrayOf, STRING } from "../../../../ir/nodes.js";
 import { FD_STDOUT, PLATFORM_ID_WIN32 } from "../../abi.js";
-import { LEN, type VecInfo } from "../../arrays.js";
+import type { VecInfo } from "../../arrays.js";
+import { LEN } from "../../vec/layout.js";
 import { OsTablesBuilder } from "../../ostables.js";
 import { ProcessBuilder } from "../../process.js";
 import { PathBuilder } from "../../path.js";

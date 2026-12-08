@@ -535,9 +535,9 @@ files in all):
 | `typedarrays.ts` and `typed/` | 30 | typed-array copies, fills and searches |
 | `strings.ts`, `strdec.ts`, `numfmt.ts`, `ropes.ts` | 27 | string search, split, replace and padding; number formatting; rope flattening |
 | `objmodel.ts` and `om/`, `proto-ic.ts`, `ic-*.ts`, `shapes.ts`, `symbols.ts`, `bigint.ts`, `date.ts`, `asm.ts` | 21 | prototype and shape walks, BigInt arithmetic, date math |
-| `maps.ts` | 16 | Map and Set hashing, probing and rehash |
+| `maps.ts` and `map/` | 16 | Map and Set hashing, probing and rehash |
 | `regex-interpreter.ts`, `regex-compiler.ts`, `regex-value.ts` | 14 | the backtracking regex engine (one charge per step of its dispatch loop) and its compiler |
-| `sort.ts`, `arrays.ts` | 8 | the sort drivers and `indexOf`-style searches |
+| `sort.ts`, `arrays.ts` and `vec/` | 8 | the sort drivers and `indexOf`-style searches |
 | Node-module files (`fs`, `net`, `http`, `childproc`, `childasync`, `stream`, `process`, `zlib`, `tls-x509`, `fetch`, ...; 15 files) | 102 | unreachable in library mode (the closed import world refuses `node:*`, §2.6), charged all the same |
 
 Compiled TS rather than hand-emitted wasm: `Array.prototype.sort` and the

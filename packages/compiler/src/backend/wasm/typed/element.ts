@@ -53,7 +53,7 @@ export const bytesElementPart = {
    * caller pushes the limit — get/set both use len-1, the [0,len) read/
    * write range; bytes never grow, so there is no arrays.ts-style i==len
    * append case). TRAPS otherwise (S003, amended for bytes). Leaves the
-   * i32 index in local I. Mirrors arrays.ts's VecBuilder.emitIndexCheck
+   * i32 index in local I. Mirrors vec/read.ts's VecBuilder.emitIndexCheck
    * exactly — each builder file is self-contained by house style. */
   emitIndexCheck(c: Code, X: number, I: number, pushLimitF64: () => void): void {
     c.localGet(X);

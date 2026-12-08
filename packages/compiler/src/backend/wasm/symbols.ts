@@ -562,7 +562,7 @@ export class SymBuilder {
    * over the registered keys (present-or-absent, never the key string's
    * own truthiness: an empty-string key is a legal, distinct entry), a
    * HIT returning the interned symbol unchanged, a MISS growing the
-   * parallel arrays (amortized doubling — maps.ts's own rebuildBuckets/
+   * parallel arrays (amortized doubling — map/'s own rebuildBuckets/
    * addAll growth shape, one array.new_default + array.copy per array)
    * and minting a fresh symbol whose `desc` AND `key` both equal `key`
    * (Node: a registered symbol's description IS its registry key). */
@@ -639,7 +639,7 @@ export class SymBuilder {
     c.else_();
 
     // miss: ensure capacity (first allocation, or amortized doubling —
-    // maps.ts's own rebuildBuckets/addAll growth shape: one
+    // map/'s own rebuildBuckets/addAll growth shape: one
     // array.new_default + array.copy per parallel array), then append
     // and mint.
     c.globalGet(this.regKeys());

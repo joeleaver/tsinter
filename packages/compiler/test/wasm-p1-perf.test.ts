@@ -2,7 +2,7 @@
  * must change nothing observable —
  *   1. pooled string literals (assembler/strings/pooled-literals.ts pushStrLitInto),
  *   2. integer lowering + an inline ToInt32 (i32.ts, assembler/ops/integer.ts walkI32),
- *   3. the string-key lookup memo (maps.ts find),
+ *   3. the string-key lookup memo (map/table.ts find),
  *   4. array-callback inlining (inline-hof.ts).
  *
  * Each fixture under fixtures/p1-perf runs under Node (spawned at test

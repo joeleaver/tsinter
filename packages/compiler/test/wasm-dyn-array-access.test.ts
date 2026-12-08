@@ -75,7 +75,7 @@ function firstArg(text: string, open: number): string {
  * file (`const v = ...`, `const { bufType } = ...`; a later binding of the
  * same name to something else ends it). Calls may span lines. Reading the
  * vector's buffer FIELD is not a slot read: the generic `emitElemRead`
- * after it is hooked (arrays.ts). Each hit is `file:line: op(operand)`. */
+ * after it is hooked (vec/read.ts). Each hit is `file:line: op(operand)`. */
 function rawDynAccesses(file: string, text: string): string[] {
   const t = code(text);
   const lineOf = (at: number): number => t.slice(0, at).split("\n").length;
@@ -174,16 +174,18 @@ describe("dyn-array access (GH #214)", () => {
     }
   });
 
-  test("arrays.ts reads a dyn-slot vector's elements through its hooks", () => {
-    const text = code(src.get("arrays.ts")!);
+  test("arrays.ts and its parts (vec/) read a dyn-slot vector's elements through its hooks", () => {
+    // VecBuilder's code: arrays.ts and the parts it installs (vec/).
+    const vecSrc = [...src].filter(([f]) => f === "arrays.ts" || f.startsWith("vec/")).map(([, t]) => t).join("\n");
+    const text = code(vecSrc);
     const count = (re: RegExp): number => (text.match(re) ?? []).length;
-    // EVERY raw element read and run copy in the file, whatever names the
+    // EVERY raw element read and run copy in those files, whatever names the
     // type: flatBuf's read and fromFlatBuf's copy are over string[] only;
     // partsType and strType are string buffers; the other six v.bufType
     // copies keep holes (class C: growth, growGap, pushSpread's growth,
     // slice, splice twice). Value-making copies and the element reads a
     // hole changes go through emitVecCopy / emitVecRead.
-    expect(rawOps(src.get("arrays.ts")!)).toEqual([
+    expect(rawOps(vecSrc)).toEqual([
       "arrayCopy(strType)",
       "arrayCopy(strType)",
       ...Array<string>(7).fill("arrayCopy(v.bufType)"),

@@ -236,17 +236,21 @@ const REPOINTS = [
   [`${W}/dynb/base.ts`, "/* DynBuilder part: the builder kits objmodel.ts and the dyn-arr-*.ts\n", "/* DynBuilder part: the builder kits objmodel.ts (with om/) and the dyn-arr-*.ts\n"],
   [`${W}/dynb/base.ts`, "  /** The builder internals objmodel.ts emits with. */\n", "  /** The builder internals objmodel.ts and its parts (om/) emit with. */\n"],
   ["packages/compiler/src/frontend/lowering/lowerer.ts", "    // source text — objmodel.ts dynClass)\n", "    // source text — om/dyn-class.ts dynClass)\n"],
+  ["packages/compiler/src/frontend/lowering/lower-objmodel.ts", "      // string key (objmodel.ts SYM_KEY_PREFIX).\n", "      // string key (om/layout.ts SYM_KEY_PREFIX).\n"],
+  ["packages/compiler/src/frontend/lowering/lower-objmodel.ts", "  // `class X extends <dynamic> {}`: a dynamic value (objmodel.ts dynClass).\n", "  // `class X extends <dynamic> {}`: a dynamic value (om/dyn-class.ts dynClass).\n"],
+  ["packages/compiler/src/frontend/lowering/lower-objmodel.ts", " * value (objmodel.ts instanceOf answers isError for it). */\n", " * value (om/construct.ts instanceOf answers isError for it). */\n"],
+  ["packages/compiler/src/frontend/lowering/lower-objmodel.ts", " * or module: the class is a dynamic value (objmodel.ts dynClass). */\n", " * or module: the class is a dynamic value (om/dyn-class.ts dynClass). */\n"],
   ["packages/compiler/src/frontend/lowering/stmts/for-in.ts", "    // enumerable keys (objmodel.ts forInKeys).\n", "    // enumerable keys (om/keys.ts forInKeys).\n"],
   ["packages/compiler/src/frontend/lowering/stmts/expr-statement-helpers.ts", "      // Units U3 + U4: delete on a dynamic receiver (objmodel.ts).\n", "      // Units U3 + U4: delete on a dynamic receiver (om/delete.ts).\n"],
   [
     "packages/compiler/test/wasm-install-part.test.ts",
-    " * and the same for BytesBuilder (typedarrays.ts, parts under typed/) and\n * DynBuilder (dyn.ts, parts under dynb/). */",
-    " * and the same for BytesBuilder (typedarrays.ts, parts under typed/),\n * DynBuilder (dyn.ts, parts under dynb/) and ObjModel (objmodel.ts, parts\n * under om/). */",
+    " * DynBuilder (dyn.ts, parts under dynb/), VecBuilder (arrays.ts, parts\n * under vec/) and MapBuilder (maps.ts, parts under map/). */",
+    " * DynBuilder (dyn.ts, parts under dynb/), VecBuilder (arrays.ts, parts\n * under vec/), MapBuilder (maps.ts, parts under map/) and ObjModel\n * (objmodel.ts, parts under om/). */",
   ],
   [
     "AGENTS.md",
-    "and `DynBuilder` (`backend/wasm/dyn.ts`, parts under `backend/wasm/dynb/`)\nare split the same way.\n",
-    "`DynBuilder` (`backend/wasm/dyn.ts`, parts under `backend/wasm/dynb/`) and\n" +
+    "`VecBuilder` (`backend/wasm/arrays.ts`, parts under `backend/wasm/vec/`) and\n`MapBuilder` (`backend/wasm/maps.ts`, parts under `backend/wasm/map/`)\nare split the same way.\n",
+    "`VecBuilder` (`backend/wasm/arrays.ts`, parts under `backend/wasm/vec/`),\n`MapBuilder` (`backend/wasm/maps.ts`, parts under `backend/wasm/map/`) and\n" +
       "`ObjModel` (`backend/wasm/objmodel.ts`, parts under `backend/wasm/om/`)\nare split the same way.\n",
   ],
   [

@@ -90,7 +90,6 @@ const SIZE_PENDING = [
   // The later waves:
   "backend/cc.ts",
   "backend/wasm/abi.ts",
-  "backend/wasm/arrays.ts",
   "backend/wasm/bigint.ts",
   "backend/wasm/casing.ts",
   "backend/wasm/childasync.ts",
@@ -115,7 +114,6 @@ const SIZE_PENDING = [
   "backend/wasm/http.ts",
   "backend/wasm/inspect.ts",
   "backend/wasm/json.ts",
-  "backend/wasm/maps.ts",
   "backend/wasm/net.ts",
   "backend/wasm/numfmt.ts",
   "backend/wasm/path.ts",
