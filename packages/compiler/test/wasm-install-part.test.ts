@@ -46,6 +46,18 @@ import { assertIfErrorPart } from "../src/backend/wasm/assembler/assert/if-error
 import { assertDynPart } from "../src/backend/wasm/assembler/assert/dyn.js";
 import { assertRegexPart } from "../src/backend/wasm/assembler/assert/regex.js";
 import { assertDeepEqualMemoPart } from "../src/backend/wasm/assembler/assert/deep-equal-memo.js";
+import { libcallTailPart } from "../src/backend/wasm/assembler/libcall-node/tail.js";
+import { libcallBufferPart } from "../src/backend/wasm/assembler/libcall-node/buffer.js";
+import { libcallQuerystringPart } from "../src/backend/wasm/assembler/libcall-node/querystring.js";
+import { libcallUrlPart } from "../src/backend/wasm/assembler/libcall-node/url.js";
+import { libcallEventsPart } from "../src/backend/wasm/assembler/libcall-node/events-lib-call.js";
+import { libcallEventsMaxListenersPart } from "../src/backend/wasm/assembler/libcall-node/events-max-listeners.js";
+import { libcallEventsDynPart } from "../src/backend/wasm/assembler/libcall-node/events-dyn.js";
+import { libcallStreamPart } from "../src/backend/wasm/assembler/libcall-node/stream-lib-call.js";
+import { libcallStreamIoPart } from "../src/backend/wasm/assembler/libcall-node/stream-io.js";
+import { libcallStreamFlowPart } from "../src/backend/wasm/assembler/libcall-node/stream-flow.js";
+import { libcallTimersPart } from "../src/backend/wasm/assembler/libcall-node/timers.js";
+import { libcallDiagnosticsChannelPart } from "../src/backend/wasm/assembler/libcall-node/diagnostics-channel.js";
 
 class Probe {
   base(): number {
@@ -167,6 +179,18 @@ describe("the Assembler's parts", () => {
     ["assertDynPart", assertDynPart],
     ["assertRegexPart", assertRegexPart],
     ["assertDeepEqualMemoPart", assertDeepEqualMemoPart],
+    ["libcallTailPart", libcallTailPart],
+    ["libcallBufferPart", libcallBufferPart],
+    ["libcallQuerystringPart", libcallQuerystringPart],
+    ["libcallUrlPart", libcallUrlPart],
+    ["libcallEventsPart", libcallEventsPart],
+    ["libcallEventsMaxListenersPart", libcallEventsMaxListenersPart],
+    ["libcallEventsDynPart", libcallEventsDynPart],
+    ["libcallStreamPart", libcallStreamPart],
+    ["libcallStreamIoPart", libcallStreamIoPart],
+    ["libcallStreamFlowPart", libcallStreamFlowPart],
+    ["libcallTimersPart", libcallTimersPart],
+    ["libcallDiagnosticsChannelPart", libcallDiagnosticsChannelPart],
   ];
 
   test("the parts listed here are exactly the parts emitter.ts installs", () => {

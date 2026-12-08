@@ -29,21 +29,25 @@
  *   4. wasm-install-part.test.ts lists the new parts, and comments that
  *      name a moved method's file are repointed (`repoints`: [file, exact
  *      text, replacement], each text replaced exactly once).
- *   5. A part named in `oversize` (part → reason) may exceed 700 lines. It
- *      must then also be over eslint.config.mjs's SIZE_CEILING, and it is
- *      listed in SIZE_PENDING after emitter.ts, with the reason as its
- *      comment. This is only for a single method too long for any part that
- *      a pure move cannot cut.
+ *   5. A part named in `oversize` (part → reason) must exceed 700 lines.
+ *      If it is also over eslint.config.mjs's SIZE_CEILING, it is listed in
+ *      SIZE_PENDING after emitter.ts, with the reason as its comment (one
+ *      within the ceiling is allowed by the max-lines rule as it is, and
+ *      the guard refuses a pending file within the ceiling). This is only
+ *      for a single method too long for any part that a pure move cannot
+ *      cut.
  *
  * It refuses if a named method is missing or cannot move, a name is
  * assigned twice, a new file other than an `oversize` part would exceed
- * 700 lines, an `oversize` part is within the ceiling, or the tree is half
- * converted. On a tree where the unit has already run (every part file
- * present and installed by emitter.ts) it does nothing. */
+ * 700 lines, an `oversize` part is within 700 lines, or the tree is half
+ * converted. Every check runs before anything is written, so a refused run
+ * leaves the tree untouched. On a tree where the unit has already run
+ * (every part file present and installed by emitter.ts) it does nothing. */
 import ts from "typescript";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import {
+  MAX_LINES,
   OUT,
   SRC,
   WASM,
@@ -57,12 +61,12 @@ import {
   makeSpan,
   memberName,
   renderPart,
-  replaceOnce,
   spec,
   writeOut,
 } from "./assembler-parts.mjs";
 
 const INSTALL_PART_TEST_FILE = "packages/compiler/test/wasm-install-part.test.ts";
+const SIZE_CONFIG_FILE = "eslint.config.mjs";
 
 /* `parts`: part path under assembler/ (no extension) → { header (the part
  * file's header comment, without its opening), exportName, methods (the
@@ -149,15 +153,27 @@ export function runMethodMoveUnit({ tag, parts: partsSpec, detachedDocs = [], re
     for (const x of refsOf(s, null, moved).imports) keptImports.add(x);
   }
 
+  // Every file's new text is computed, and every check made, before
+  // anything is written: a refused run leaves the tree untouched.
+  const staged = new Map(); // file → its new text
+  const stagedText = (file) => staged.get(file) ?? readFileSync(file, "utf8");
+
   // The parts.
-  const written = [];
+  const rendered = []; // [file, text, line count, oversize]
   for (const [part, { header, exportName, methods }] of parts) {
     const ordered = [...methods].sort((a, b) => methodNode.get(a).node.pos - methodNode.get(b).node.pos);
     const out = renderPart({
       part, header, exportName, methods: ordered, recs: ordered.map((n) => methodNode.get(n)), section: undefined,
       imports, importDecls, moduleOf: new Map(), byName, psf, tag: tag,
     });
-    written.push(writeOut(join(OUT, `${part}.ts`), out, tag, part in oversize));
+    const file = join(OUT, `${part}.ts`);
+    const n = lineCount(out);
+    if (part in oversize) {
+      if (n <= MAX_LINES) throw new Error(`${tag}: ${part} is ${n} lines, within ${MAX_LINES}; drop it from oversize`);
+    } else if (n > MAX_LINES) {
+      throw new Error(`${tag}: ${file} would be ${n} lines, over ${MAX_LINES}`);
+    }
+    rendered.push([file, out, n, part in oversize]);
   }
 
   // emitter.ts.
@@ -168,42 +184,54 @@ export function runMethodMoveUnit({ tag, parts: partsSpec, detachedDocs = [], re
   edits.push([lastImport.end, lastImport.end, "\n" + partImports.join("\n")]);
   const lastInstall = installs.at(-1).node;
   edits.push([lastInstall.end, lastInstall.end, parts.map(([, { exportName }]) => `\ninstallPart(Assembler, ${exportName});`).join("")]);
-  writeFileSync(SRC, applyEdits(text, edits, tag));
+  staged.set(SRC, applyEdits(text, edits, tag));
 
-  updateInstallTest(parts, tag);
-  updateSizePending(written, oversize, tag);
-  for (const [file, from, to] of repoints) replaceOnce(file, from, to, tag);
-  for (const [file, n] of written) console.log(`${String(n).padStart(5)}  ${relative(process.cwd(), file)}`);
+  staged.set(INSTALL_PART_TEST_FILE, installTestText(stagedText(INSTALL_PART_TEST_FILE), parts, tag));
+  const pending = sizePendingText(stagedText(SIZE_CONFIG_FILE), rendered, oversize, tag);
+  if (pending !== null) staged.set(SIZE_CONFIG_FILE, pending);
+  for (const [file, from, to] of repoints) staged.set(file, replacedOnce(stagedText(file), file, from, to, tag));
+
+  // Every check has passed: write.
+  for (const [file, out, , isOversize] of rendered) writeOut(file, out, tag, isOversize);
+  for (const [file, out] of staged) writeFileSync(file, out);
+  for (const [file, , n] of rendered) console.log(`${String(n).padStart(5)}  ${relative(process.cwd(), file)}`);
   console.log(`${String(lineCount(readFileSync(SRC, "utf8"))).padStart(5)}  ${SRC}`);
 }
 
-/* eslint.config.mjs's SIZE_PENDING lists each `oversize` part after
- * emitter.ts, with its reason. Lines are counted the way the max-lines
- * rule and the guard count them. */
-function updateSizePending(written, oversize, tag) {
-  const file = "eslint.config.mjs";
-  const text = readFileSync(file, "utf8");
+/* `text` with `from`, which must occur exactly once, replaced by `to`. */
+function replacedOnce(text, file, from, to, tag) {
+  const i = text.indexOf(from);
+  if (i < 0 || text.indexOf(from, i + 1) >= 0) throw new Error(`${tag}: ${file}: expected exactly one ${JSON.stringify(from.slice(0, 80))}`);
+  return text.slice(0, i) + to + text.slice(i + from.length);
+}
+
+/* eslint.config.mjs's SIZE_PENDING lists each `oversize` part over its
+ * SIZE_CEILING after emitter.ts, with its reason; the new config text, or
+ * null when there is none. An `oversize` part over MAX_LINES but within the
+ * ceiling is not listed: the max-lines rule allows it, and the guard
+ * refuses a pending file that is already within the ceiling. Lines are
+ * counted the way the max-lines rule and the guard count them. */
+function sizePendingText(text, rendered, oversize, tag) {
+  const file = SIZE_CONFIG_FILE;
   const ceiling = Number(/^const SIZE_CEILING = (\d+);$/m.exec(text)?.[1]);
   if (!ceiling) throw new Error(`${tag}: ${file}: SIZE_CEILING not found`);
   const root = /^const SIZE_ROOT = "([^"]+)";$/m.exec(text)?.[1];
   if (!root) throw new Error(`${tag}: ${file}: SIZE_ROOT not found`);
   const entries = [];
-  for (const [path, n] of written) {
+  for (const [path, , n, isOversize] of rendered) {
+    if (!isOversize || n <= ceiling) continue;
     const part = relative(OUT, path).replace(/\.ts$/, "");
-    if (!(part in oversize)) continue;
-    if (n <= ceiling) throw new Error(`${tag}: ${part} is ${n} lines, within the ${ceiling}-line ceiling; drop it from oversize`);
     entries.push(`  // ${oversize[part]}\n  "${relative(root, path)}",\n`);
   }
-  if (entries.length === 0) return;
+  if (entries.length === 0) return null;
   const emitterEntry = `  "${relative(root, SRC)}",\n`;
-  replaceOnce(file, emitterEntry, emitterEntry + entries.join(""), tag);
+  return replacedOnce(text, file, emitterEntry, emitterEntry + entries.join(""), tag);
 }
 
 /* wasm-install-part.test.ts imports each part and lists it with the parts
  * emitter.ts installs. */
-function updateInstallTest(parts, tag) {
+function installTestText(text, parts, tag) {
   const file = INSTALL_PART_TEST_FILE;
-  let text = readFileSync(file, "utf8");
   const dir = dirname(file);
   const importRe = /^import \{ \w+Part \} from "\.\.\/src\/backend\/wasm\/assembler\/[\w/-]+\.js";\n/gm;
   const lastImport = [...text.matchAll(importRe)].at(-1);
@@ -215,6 +243,5 @@ function updateInstallTest(parts, tag) {
   const listEnd = text.indexOf("\n  ];\n", listStart);
   if (listStart < 0 || listEnd < 0) throw new Error(`${tag}: ${file}: no parts list found`);
   const entries = parts.map(([, { exportName }]) => `\n    ["${exportName}", ${exportName}],`);
-  text = text.slice(0, listEnd) + entries.join("") + text.slice(listEnd);
-  writeFileSync(file, text);
+  return text.slice(0, listEnd) + entries.join("") + text.slice(listEnd);
 }
