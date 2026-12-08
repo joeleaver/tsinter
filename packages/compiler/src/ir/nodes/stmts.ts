@@ -137,8 +137,13 @@ export type IrStmt =
   | { kind: "continue"; label?: string; loc: SrcLoc }
   /** A bare lexical block `{ ... }` — its own scope. `labels` makes it a
    * labeled-break target (`lbl: { ... break lbl; ... }` and the wrapper
-   * the frontend puts around labeled non-loop statements). */
-  | { kind: "block"; body: IrStmt[]; labels?: string[]; loc: SrcLoc }
+   * the frontend puts around labeled non-loop statements). `writePrefix`
+   * (SEMANTICS.md S156) marks the block as ONE record field write or
+   * delete with its GH #132 order note: that many leading operand
+   * declarations, then the note and the write, which the integrity pass
+   * (frontend/lowering/integrity-writes.ts) guards together so a refused
+   * write leaves the note unwritten too. */
+  | { kind: "block"; body: IrStmt[]; labels?: string[]; writePrefix?: number; loc: SrcLoc }
   /** `throw v`. Any non-void value type can be thrown; ownership of a
    * refcounted value MOVES into the runtime's exception cell. Terminates
    * the path like `return`: control unwinds to the innermost enclosing

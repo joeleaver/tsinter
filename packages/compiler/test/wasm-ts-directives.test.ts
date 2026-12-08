@@ -162,13 +162,25 @@ console.log(f.k, f.n);
 console.log("after");`,
   },
   {
-    id: "TSD-12 a write to an Object.freeze'd object, its error suppressed, refuses by name (this build keeps no frozen bit)",
+    // SEMANTICS.md S156: a typed record keeps its integrity level, so the
+    // write meets it as Node's does (a script: skipped; a module: throws).
+    id: "TSD-12 a write to an Object.freeze'd object, its error suppressed, meets the frozen level as Node's does",
     src: `const o = Object.freeze({ a: 1 });
 // @ts-ignore
 o.a = 2;
 console.log(o.a);`,
-    refused: "SC1090",
-    refusedMsg: "a write to a read-only value",
+  },
+  {
+    id: "TSD-12b the same write in a module throws Node's TypeError",
+    src: `export {};
+const o = Object.freeze({ a: 1 });
+try {
+  // @ts-ignore
+  o.a = 2;
+} catch (e) {
+  console.log((e as Error).message);
+}
+console.log(o.a);`,
   },
   {
     id: "TSD-13 a mutating method on an Object.freeze'd array, its error suppressed, refuses by name",

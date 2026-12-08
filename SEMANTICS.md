@@ -8020,10 +8020,11 @@ object is not extensible"); assigning `a.raw = 1` throws this tier's "Cannot cre
 on array" (S016's non-index write) where Node throws "Cannot assign to read only property 'raw' of
 object '[object Array]'".
 
-This is one half of board #161 (a PRE-EXISTING miscompile: an `Object.freeze`-then-cast value elsewhere
-in the tier is not respected either) — #161 itself is NOT licensed by this entry and is NOT this unit's
-to fix; this entry documents the template-strings-array shape of the same underlying gap (no freeze
-representation at all, not an `Object.freeze` call this tier mishandles).
+This was one half of GH #57 (once board #161: an `Object.freeze`-then-cast value elsewhere in the tier
+was not respected either). On the WasmGC lanes S156 has since given typed records, tuples and class
+instances an integrity level, so only the template-strings-array shape keeps this entry's divergence
+(no freeze representation for it, not an `Object.freeze` call this tier mishandles); typed arrays follow
+in S156's later amendments.
 
 **Tested by:** row43 (PLAIN — the value after the write, AND a second evaluation of the same site showing
 the array still carrying the mutation), row44 (--DYNAMIC — since unit H the frozen view's two
@@ -11916,9 +11917,15 @@ the miscompile (C) names and corrects.
   it (J4). An async method keeps its refusal. A call through a receiver
   that is one of two literals whose same-named methods answer
   differently (one on the arm, one typed) stops by name where it runs
-  (S122). Unchanged and not licensed here: `Object.isFrozen` of a
-  typed value (a fence by name, SC2020), and a write to a typed
-  `Object.freeze` result through a cast in TypeScript (board #161).
+  (S122). Not licensed here, and since fixed by S156 on the WasmGC
+  lanes: `Object.isFrozen` of a typed value (once a fence by name,
+  SC2020), and a write to a typed `Object.freeze` result through a cast
+  in TypeScript (GH #57, once board #161).
+  **S156 amendment:** `Object.freeze` / `seal` / `preventExtensions` and
+  `Object.isFrozen` / `isSealed` / `isExtensible` of a typed value are
+  identity observers: a width copy (or a judged copy) that one of them
+  reaches refuses by name as any identity observer's does, since the
+  copy's level would not be the original's.
 **Tested by:** `packages/compiler/test/wasm-s125-share.test.ts` (S125-*,
 both lanes); `packages/compiler/test/wasm-s125-frozen.test.ts` (S125-Z-*,
 both lanes); `packages/compiler/test/wasm-s125-fstw-options.test.ts` (S125-O-*,
@@ -13864,3 +13871,98 @@ wasm-native, against Node); tests/harness/wasm-library.test.ts rows
 `console-bridge` (Playweft's bridge
 shape, against Node), `console-installed` and `console-before-install` (the
 stop, expected output).
+
+## S156 — Integrity levels (freeze, seal, preventExtensions) on typed records, tuples and class instances *(wasm and wasm-native)*
+
+Node gives every object an integrity level: `Object.preventExtensions`
+makes it non-extensible, `Object.seal` also makes its properties
+non-configurable, and `Object.freeze` also makes its data properties
+read-only. Each returns its argument; each is idempotent and shallow; a
+copy (spread, `structuredClone`) is extensible again. On the WasmGC lanes a
+typed record, a tuple (a record here) and an instance of a program class
+now keep that level, and every write to them meets it as Node's does:
+
+- a write to a present property of a frozen value throws "Cannot assign to
+  read only property 'a' of object '#<Object>'" (a tuple names
+  `'[object Array]'`, a class instance `'#<C>'` by its run-time class, an
+  anonymous class `'[object Object]'`); a sealed value takes it;
+- a write of an absent property (an index-signature key, an absent
+  optional field on a shape that keeps its GH #132 key order) on a
+  non-extensible value throws "Cannot add property c, object is not
+  extensible";
+- `delete` of a present property of a sealed or frozen value throws
+  "Cannot delete property 'a' of #<Object>"; of an absent one it answers
+  true; a value that is only non-extensible lets it go;
+- a class field initializer is a define, so after a base constructor froze
+  `this` a subclass's field throws "Cannot define property z, object is not
+  extensible", in sloppy code too (a redeclared base field on a sealed
+  value: "Cannot redefine property: z"); an initializer-less declared field
+  is checked the same way;
+- an accessor property's setter stays callable (only data properties are
+  checked); `#private` fields are not properties and never are.
+
+In sloppy code (a file with no module syntax that Node runs as CommonJS,
+chosen per site as S042 1a has it) the same writes are skipped silently,
+the assignment still answering its right-hand side and a refused
+statement `delete` doing nothing (a `delete` whose value is used refuses
+on every lane, as before); defines throw in both modes. `Object.assign` onto a typed
+target throws in both modes, as Node's does.
+
+`Object.isExtensible`, `isSealed` and `isFrozen` answer the level, with
+V8's rule that a non-extensible object with no own property is also sealed
+and frozen, and a sealed one with no data property (only accessors, or
+nothing) is frozen. A primitive answers as ES2015 has it: freeze returns
+it, and it is frozen, sealed and not extensible. A union answers per arm.
+`as const` and `readonly` set no level: a value only typed read-only is
+extensible, and (on these lanes) a write to it through a suppressed
+TypeScript error lands, as in Node; a read-only ARRAY keeps the
+ts-directives refusal until arrays carry a level.
+
+A level is stored only where both something freezes a representation and
+something can see it (a guarded write, a query): a record shape gains one
+trailing i32 field, a class hierarchy one slot at its root. A program that
+never freezes a typed value compiles to the same bytes as before. A write
+to a representation that something freezes reads the level inline and
+calls an out-of-line check only when it is not 0.
+
+**The stops:**
+- freeze/seal/preventExtensions of a function, a class or a `.prototype`:
+  SC1090 at build time (GH #383);
+- any of the six on an array other than a tuple, a `Map`, a `Set`, a typed
+  byte array, an instance of a class rooted in a runtime class (the Error
+  family, EventEmitter, the streams), or of a JavaScript class that first
+  assigns a property past its constructor's top level: SC2020 by name at
+  build time. (`Object.freeze` of a fresh array literal still compiles, as
+  before: nothing else can reach it, and its readonly type keeps writes
+  out; a cast of it to a mutable type refuses by name.)
+- a write to, `delete` of, or presence-dependent `isSealed`/`isFrozen` on an
+  optional field that holds undefined, on a non-extensible record whose
+  shape does not track presence: S122's run-time SC1090, "… of an optional
+  field holding undefined on a non-extensible object is not supported yet
+  (SEMANTICS.md S091: absent and undefined are one state here)". It fires
+  only when the level is not 0 and the field holds undefined, which is
+  rare: a record shape with an optional field almost always tracks
+  presence (an ordered shape), and then the answer is exact;
+- `isSealed`/`isFrozen` of a class whose own instances have no public field
+  while some subclass's do (the answer depends on the run-time class):
+  SC1090 at build time;
+- a frozen representation (or one reaching it through a field, element or
+  arm) crossing into dynamic code (`unknown`, `any`, a view): SC1090 at
+  build time, since the dynamic side would not see its level;
+- `o.f++` on a checked-dynamic field of a frozen class: SC1090 at build
+  time.
+
+**Divergence kept:** a write to a subclass field during the base
+constructor, after the base froze `this`, before the subclass's own field
+definitions ran, throws the "read only" message where Node throws "Cannot
+add property" (the field is already a slot here); likewise a parameter
+property's assignment after a base froze `this`. Only the message differs:
+both throw TypeError, in strict code.
+
+The legacy C and LLVM lanes keep their fresh-literal `Object.freeze` and
+nothing else.
+**Tested by:** corpus `3025-typed-freeze-records.ts` (strict),
+`3026-typed-freeze-records-sloppy.ts` (sloppy), `3027-typed-freeze-classes.ts`
+and `3028-typed-freeze-tuples.ts`, on both lanes against Node;
+`packages/compiler/test/wasm-typed-integrity.test.ts` (each stop, byte
+identity without a freeze, the class level slot, the guard's shape).

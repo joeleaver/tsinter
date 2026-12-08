@@ -1,0 +1,224 @@
+/* SEMANTICS.md S156: integrity levels of typed records, tuples and class
+ * instances. The corpus (3025-3028) pins what compiles against Node; these
+ * rows pin the rest: each stop by name, both modes of the forms the corpus
+ * leaves out, that a level costs nothing where nothing can see it (the
+ * same module bytes), where a class hierarchy keeps its level, and that
+ * only a frozen representation's writes are guarded. */
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, test } from "vitest";
+import { compile } from "../src/index.js";
+import { check, type Row } from "./two-lane-rows.js";
+
+const scratch = mkdtempSync(join(tmpdir(), "tsinter-typed-integrity-"));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+/** Compiles `src` (as main.ts) for the wasm lane. */
+async function build(id: string, src: string): Promise<{ ok: true; bytes: Buffer } | { ok: false; diags: string[] }> {
+  const dir = join(scratch, id);
+  mkdirSync(dir, { recursive: true });
+  const entry = join(dir, "main.ts");
+  writeFileSync(entry, src + "\n");
+  const res = await compile(entry, { outPath: join(dir, "p.wasm"), outDir: dir, backend: "wasm" });
+  if (!res.ok) return { ok: false, diags: res.diagnostics.map((d) => `${d.code} ${d.message}`) };
+  return { ok: true, bytes: readFileSync(res.binaryPath!) };
+}
+
+const REFUSALS: { id: string; src: string; message: RegExp }[] = [
+  { id: "r01-function", src: "export {};\nfunction f(): number { return 1; }\nObject.freeze(f);\nconsole.log(f());", message: /^SC1090 Object\.freeze of a function, a class or a prototype \(GH #383\) is not supported yet$/ },
+  { id: "r02-class", src: "export {};\nclass C { x = 1; }\nObject.seal(C);\nconsole.log(new C().x);", message: /^SC1090 Object\.seal of a function, a class or a prototype \(GH #383\)/ },
+  { id: "r03-prototype", src: "export {};\nclass C { x = 1; }\nObject.freeze(C.prototype);\nconsole.log(new C().x);", message: /^SC1090 Object\.freeze of a function, a class or a prototype \(GH #383\)/ },
+  { id: "r04-array", src: "export {};\nconst xs = [1, 2];\nObject.freeze(xs);\nconsole.log(xs);", message: /^SC2020 'Object\.freeze of an array'/ },
+  { id: "r05-map", src: "export {};\nconst m = new Map<string, number>();\nObject.freeze(m);\nconsole.log(m.size);", message: /^SC2020 'Object\.freeze of a Map'/ },
+  { id: "r06-set-query", src: "export {};\nconst s = new Set<number>();\nconsole.log(Object.isFrozen(s));", message: /^SC2020 'Object\.isFrozen of a Set'/ },
+  { id: "r07-bytes", src: "export {};\nconst b = new Uint8Array(2);\nObject.seal(b);\nconsole.log(b.length);", message: /^SC2020 'Object\.seal of a typed byte array'/ },
+  { id: "r08-runtime-root", src: "export {};\nclass E extends Error { code = 1; }\nconst e = new E(\"m\");\nObject.freeze(e);\nconsole.log(e.code);", message: /^SC2020 'Object\.freeze of an instance of 'E' \(its hierarchy is rooted in the runtime class '%Error'\)'/ },
+  { id: "r09-crossing", src: "export {};\ninterface P { x: number }\nconst p: P = { x: 1 };\nObject.freeze(p);\nconst u: unknown = p;\nconsole.log(typeof u);", message: /^SC1090 a frozen '\{ x: number \}' value crossing into dynamic code .*S156\) is not supported yet$/ },
+  { id: "r10-crossing-through-field", src: "export {};\ninterface P { x: number }\ninterface H { p: P }\nconst p: P = { x: 1 };\nObject.freeze(p);\nconst h: H = { p };\nconst u: unknown = h;\nconsole.log(typeof u);", message: /^SC1090 a frozen '.*' value crossing into dynamic code/ },
+  { id: "r11-subclass-only-fields", src: "export {};\nclass A { m(): number { return 1; } }\nclass B extends A { y = 2; }\nconst a: A = new B();\nconsole.log(Object.isFrozen(a));", message: /^SC1090 Object\.isFrozen of an instance of 'A' \(only some subclass declares a field/ },
+];
+
+describe("S156 stops by name", () => {
+  test.for(REFUSALS)("$id", async ({ id, src, message }) => {
+    const r = await build(id, src);
+    expect(r.ok, id).toBe(false);
+    if (!r.ok) expect(r.diags[0]).toMatch(message);
+  }, 600_000);
+});
+
+const ROWS: Row[] = [
+  {
+    // A sloppy script: the guarded writes and the class define (which
+    // throws in sloppy code too) beside an unfrozen instance of the same
+    // class.
+    id: "sloppy-class",
+    src: `class Base { n = 1; constructor(freeze: boolean) { if (freeze) Object.freeze(this); } }
+class Sub extends Base { extra = 2; }
+const a = new Base(true);
+a.n = 5;
+console.log(a.n, Object.isFrozen(a));
+const b = new Base(false);
+b.n = 6;
+console.log(b.n, Object.isFrozen(b));
+try { new Sub(true); } catch (e) { console.log((e as Error).message); }
+console.log(new Sub(false).extra);`,
+  },
+  {
+    // An initializer-less field is defined too.
+    id: "define-without-initializer",
+    src: `export {};
+class Base { constructor() { Object.preventExtensions(this); } }
+class Sub extends Base { late!: number; }
+try { new Sub(); } catch (e) { console.log((e as Error).message); }`,
+  },
+  {
+    // A width parameter shares the record: the write through it meets
+    // the level (strict).
+    id: "width-parameter",
+    src: `export {};
+interface W { q: number; r: number }
+function set(o: { q: number }): void { o.q = 2; }
+const w: W = { q: 1, r: 2 };
+Object.freeze(w);
+try { set(w); } catch (e) { console.log((e as Error).message); }
+console.log(w.q);`,
+  },
+  {
+    // Evaluation order: the receiver and the value run before the check.
+    id: "order",
+    src: `export {};
+interface P { x: number }
+const p: P = { x: 1 };
+Object.freeze(p);
+const get = (): P => { console.log("receiver"); return p; };
+const val = (): number => { console.log("value"); return 2; };
+try { get().x = val(); } catch (e) { console.log((e as Error).message); }`,
+  },
+];
+
+describe("S156 rows against Node", () => {
+  for (const backend of ["wasm", "wasm-native"] as const) {
+    test.for(ROWS)(`$id (${backend})`, async (row) => {
+      await check(row, backend);
+    }, 600_000);
+  }
+});
+
+describe("S156 costs nothing where nothing can see it", () => {
+  test("a freeze nothing observes leaves the module as it was", async () => {
+    const frozen = await build("bytes-frozen", "export {};\nconst p = { x: 1 };\nObject.freeze(p);\nconsole.log(p.x);");
+    const plain = await build("bytes-plain", "export {};\nconst p = { x: 1 };\np;\nconsole.log(p.x);");
+    expect(frozen.ok && plain.ok).toBe(true);
+    if (frozen.ok && plain.ok) expect(frozen.bytes.equals(plain.bytes)).toBe(true);
+  }, 600_000);
+
+  test("a query of a representation nothing freezes answers without a level", async () => {
+    const src = "export {};\nconst p = { x: 1 };\nconsole.log(Object.isFrozen(p), Object.isExtensible(p));\np.x = 2;";
+    const r = await build("query-unfrozen", src);
+    expect(r.ok).toBe(true);
+  }, 600_000);
+});
+
+describe("S156 where the level lives", () => {
+  test("a frozen hierarchy has one level slot at its root; the other classes' layouts are unchanged", async () => {
+    const hierarchy = "class A { a = 1; }\nclass B extends A { b = 2; }\nclass C extends B { c = 3; }\nclass Other { o = 4; }\n";
+    const uses = "const c = new C();\nconst o = new Other();\nconsole.log(c.a + c.b + c.c, o.o);\n";
+    const live = await build("layout-live", `export {};\n${hierarchy}${uses}Object.freeze(c);\nconsole.log(Object.isFrozen(c));`);
+    const none = await build("layout-none", `export {};\n${hierarchy}${uses}console.log(false);`);
+    expect(live.ok && none.ok).toBe(true);
+    if (!live.ok || !none.ok) return;
+    // One more i32 field per class of the frozen hierarchy (three), none
+    // for Other: the struct section grows by exactly three field entries.
+    const structFields = (bytes: Buffer): number => {
+      // Count `(field (mut i32))` declarations by decoding the type section.
+      const types = readTypes(bytes);
+      return types.filter((t) => t === "i32-mut").length;
+    };
+    expect(structFields(live.bytes) - structFields(none.bytes)).toBe(3);
+  }, 600_000);
+});
+
+describe("S156 guards only what something freezes", () => {
+  test("writes to an unfrozen shape stay unguarded", async () => {
+    const base = "export {};\ninterface P { x: number }\ninterface Q { y: number }\nconst p: P = { x: 1 };\nconst q: Q = { y: 1 };\n";
+    const one = await build("guard-one", `${base}Object.freeze(p);\nq.y = 2;\nconsole.log(q.y, p.x);`);
+    const two = await build("guard-two", `${base}Object.freeze(p);\nq.y = 2;\nq.y = 3;\nconsole.log(q.y, p.x);`);
+    const three = await build("guard-three", `${base}Object.freeze(p);\nq.y = 2;\nq.y = 3;\ntry { p.x = 2; } catch {}\nconsole.log(q.y, p.x);`);
+    expect(one.ok && two.ok && three.ok).toBe(true);
+    if (!one.ok || !two.ok || !three.ok) return;
+    // A second write to q adds a few bytes; the write to p adds a guard and
+    // its helper, much more.
+    expect(two.bytes.length - one.bytes.length).toBeLessThan(40);
+    expect(three.bytes.length - two.bytes.length).toBeGreaterThan(100);
+  }, 600_000);
+});
+
+/** The mutable-i32 struct fields of a module's type section, one entry
+ * per field ("i32-mut"; other fields "other"). */
+function readTypes(bytes: Buffer): string[] {
+  let pos = 8;
+  const u32 = (): number => {
+    let result = 0;
+    let shift = 0;
+    for (;;) {
+      const b = bytes[pos++]!;
+      result |= (b & 0x7f) << shift;
+      if ((b & 0x80) === 0) return result >>> 0;
+      shift += 7;
+    }
+  };
+  const valType = (): void => {
+    const t = bytes[pos++]!;
+    if (t === 0x63 || t === 0x64) u32(); // (ref null? ht): a heap type index or code
+  };
+  const out: string[] = [];
+  while (pos < bytes.length) {
+    const id = bytes[pos++]!;
+    const size = u32();
+    const end = pos + size;
+    if (id !== 1) {
+      pos = end;
+      continue;
+    }
+    const subType = (): void => {
+      let form = bytes[pos++]!;
+      if (form === 0x50 || form === 0x4f) {
+        const n = u32();
+        for (let i = 0; i < n; i++) u32();
+        form = bytes[pos++]!;
+      }
+      if (form === 0x5f) {
+        const n = u32();
+        for (let i = 0; i < n; i++) {
+          const storage = bytes[pos]!;
+          valType();
+          const mutable = bytes[pos++]!;
+          out.push(storage === 0x7f && mutable === 1 ? "i32-mut" : "other");
+        }
+      } else if (form === 0x5e) {
+        valType();
+        pos++;
+      } else if (form === 0x60) {
+        const np = u32();
+        for (let i = 0; i < np; i++) valType();
+        const nr = u32();
+        for (let i = 0; i < nr; i++) valType();
+      } else {
+        throw new Error(`readTypes: unknown composite type form 0x${form.toString(16)}`);
+      }
+    };
+    const count = u32();
+    for (let i = 0; i < count; i++) {
+      if (bytes[pos] === 0x4e) {
+        pos++;
+        const n = u32();
+        for (let j = 0; j < n; j++) subType();
+      } else {
+        subType();
+      }
+    }
+    pos = end;
+  }
+  return out;
+}

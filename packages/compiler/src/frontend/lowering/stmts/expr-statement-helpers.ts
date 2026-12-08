@@ -95,7 +95,7 @@ import { boundTargetParts, lowerAnyIncDec, droppableStatic, ensureConcatString, 
       if (field) {
         const absent = L.wrappedUndefined(field.type, loc);
         if (absent) {
-          const write: IrStmt = { kind: "recordSet", obj, shapeId: obj.type.shapeId, field: field.name, value: absent, loc };
+          const write: IrStmt = { kind: "recordSet", obj, shapeId: obj.type.shapeId, field: field.name, value: absent, delete: true, loc };
           // GH #132: a record keeping its own order drops the key from it.
           if (orderedShape(L, obj.type.shapeId) === null) return write;
           const t = L.declareHiddenLocal("%del", obj.type);
@@ -107,6 +107,7 @@ import { boundTargetParts, lowerAnyIncDec, droppableStatic, ensureConcatString, 
               { ...write, obj: read },
               ...orderNoteDelete(L, read, obj.type.shapeId, field.name, loc),
             ],
+            writePrefix: 1,
             loc,
           };
         }

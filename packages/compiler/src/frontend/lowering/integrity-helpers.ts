@@ -1,0 +1,237 @@
+/* SEMANTICS.md S156: the out-of-line halves of typed integrity, as lifted IR
+ * functions (`%ti.<n>`), interned per representation, field, operation and
+ * mode.
+ *
+ *   - a WRITE helper decides one refused-or-not write on a value whose level
+ *     is not 0 (the inline guard, integrity-writes.ts, has already read
+ *     that): it answers true when the write goes ahead, and otherwise throws
+ *     Node's TypeError (strict code, and every define) or answers false
+ *     (sloppy code, where the write is silently skipped);
+ *   - a PRESENCE helper answers what an isSealed/isFrozen answer needs of a
+ *     record beyond its level: 0 when no own property is present, 1 when
+ *     only accessor properties are, 2 when a data property is.
+ *
+ * Presence follows the representation's own rules: a required field is own
+ * (or answers through S119 (i)'s flags, plainFieldPresent), an optional one
+ * on a shape keeping its GH #132 order answers exactly (orderedPresence),
+ * and an optional one on any other shape that holds undefined stops by name
+ * (S091: absent and undefined are one state there). */
+import {
+  BOOL, F64, STRING, arrayOf, isUnitType,
+  type IrExpr, type IrRecordShape, type IrStmt, type IrType, type SrcLoc,
+} from "../../ir/nodes.js";
+import type { ClassInfo } from "./classes/class-info.js";
+import { plainFieldPresent } from "./lower-exprs.js";
+import type { Lowerer } from "./lowerer.js";
+import { orderedPresence, orderedShape } from "./record-order.js";
+import {
+  S091_STOP, addMessage, defineMessage, deleteMessage, readOnlyMessage, redefineMessage, str,
+} from "./integrity-messages.js";
+
+type Field = IrRecordShape["fields"][number];
+
+/** A write the guard may refuse: an assignment, a delete, or a class field
+ * initializer's define (of a new field, or of one a base already has). */
+export type WriteOp = "set" | "delete" | "defineAdd" | "defineRedefine";
+
+const num = (value: number, loc: SrcLoc): IrExpr => ({ kind: "numLit", value, type: F64, loc });
+const bool = (value: boolean, loc: SrcLoc): IrExpr => ({ kind: "boolLit", value, type: BOOL, loc });
+const ref = (localId: string, type: IrType, loc: SrcLoc): IrExpr => ({ kind: "varRef", localId, type, loc });
+const not = (e: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "unary", op: "!", operand: e, type: BOOL, loc });
+const ge = (left: IrExpr, n: number, loc: SrcLoc): IrExpr => ({ kind: "bin", op: ">=", left, right: num(n, loc), type: BOOL, loc });
+const ifThen = (cond: IrExpr, then: IrStmt[], loc: SrcLoc): IrStmt => ({ kind: "if", cond, then, else_: null, loc });
+const ret = (value: IrExpr, loc: SrcLoc): IrStmt => ({ kind: "return", value, loc });
+const decl = (localId: string, init: IrExpr, loc: SrcLoc): IrStmt => ({ kind: "varDecl", localId, init, loc });
+const fence = (message: string, loc: SrcLoc): IrStmt => ({ kind: "runtimeFence", code: "SC1090", message, loc });
+
+/** The level of `o`: 0 extensible, 1 non-extensible, 2 sealed, 3 frozen. */
+export const levelOf = (o: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "typedLevel", value: o, type: F64, loc });
+/** "The level of `o` is not 0". */
+export const leveled = (o: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "typedLevel", value: o, nonzero: true, type: BOOL, loc });
+
+/** Can this field type be asked "do you hold undefined"? */
+const testable = (t: IrType): boolean => !isUnitType(t) && t.kind !== "void" && t.kind !== "caught";
+
+/** Is a record or class field a property of the object (not compiler
+ * bookkeeping, an accessor's closure slot, or a `#private` field)? */
+export const isPropField = (name: string, internal?: true): boolean =>
+  internal !== true && !name.startsWith("%") && !name.startsWith("#");
+
+/** Is a record field an accessor property's closure slot? */
+const isAccessorSlot = (name: string): boolean => name.startsWith("%get:") || name.startsWith("%set:");
+
+/** The root of `className`'s hierarchy. */
+export function classRootOf(L: Lowerer, className: string): ClassInfo | undefined {
+  let info = L.classes.get(className);
+  while (info?.base) info = info.base;
+  return info;
+}
+
+/** Every class extending `info`, shallowest first. */
+export function descendantsOf(info: ClassInfo): ClassInfo[] {
+  const out: ClassInfo[] = [];
+  for (let level = info.subclasses; level.length > 0; level = level.flatMap((c) => c.subclasses)) out.push(...level);
+  return out;
+}
+
+/** How V8 names a class's instance in a message: `#<C>`, or `[object
+ * Object]` for an anonymous class. */
+const instanceName = (c: ClassInfo): string => (c.def.jsName ? `#<${c.def.jsName}>` : "[object Object]");
+
+/** The receiver's name in Node's messages: `#<Object>` for a record,
+ * `[object Array]` for a tuple, and for a class instance its RUN-TIME
+ * class's (an instanceOf chain over the static class's subclasses, the
+ * most derived tested first). */
+export function receiverName(L: Lowerer, o: IrExpr, loc: SrcLoc): IrExpr {
+  const t = o.type;
+  if (t.kind === "record") return str(L.shapes.get(t.shapeId)?.tuple === true ? "[object Array]" : "#<Object>", loc);
+  if (t.kind !== "object") throw new Error("lowerer bug: receiverName of a non-composite");
+  const info = L.classes.get(t.className);
+  if (info === undefined) throw new Error(`lowerer bug: receiverName of unknown class ${t.className}`);
+  let out = str(instanceName(info), loc);
+  for (const d of descendantsOf(info)) {
+    out = { kind: "ternary", cond: { kind: "instanceOf", value: o, className: d.def.name, type: BOOL, loc }, then: str(instanceName(d), loc), else_: out, type: STRING, loc };
+  }
+  return out;
+}
+
+/** What an instance of `className` holds as own properties, statically:
+ * 2 when it has a public field (always present once constructed), 0 when
+ * it has none, null when only some subclass has one (the answer would
+ * depend on the run-time class). */
+export function classPresence(L: Lowerer, className: string): 0 | 2 | null {
+  const info = L.classes.get(className);
+  if (info === undefined) return null;
+  const has = (c: ClassInfo): boolean => [...c.fields.keys()].some((n) => isPropField(n));
+  if (has(info)) return 2;
+  return descendantsOf(info).some(has) ? null : 0;
+}
+
+/** Whether field `f` of record `o` is an own property: statements to run
+ * first (the S091 stop) and the test (null: always own). */
+function fieldPresence(L: Lowerer, o: IrExpr, shape: IrRecordShape, f: Field, what: string, loc: SrcLoc): { pre: IrStmt[]; present: IrExpr | null } {
+  const read: IrExpr = { kind: "recordGet", obj: o, shapeId: shape.id, field: f.name, type: f.type, loc };
+  if (f.optional !== true) return { pre: [], present: plainFieldPresent(L, read, loc) };
+  if (!testable(f.type)) return { pre: [fence(`${what} ${S091_STOP}`, loc)], present: null };
+  const has = not({ kind: "isUndef", operand: read, type: BOOL, loc }, loc);
+  if (orderedShape(L, shape.id) !== null) return { pre: [], present: orderedPresence(L, o, shape.id, f.name, has, loc) };
+  return { pre: [ifThen(not(has, loc), [fence(`${what} ${S091_STOP}`, loc)], loc)], present: null };
+}
+
+/** Interns a lifted helper under `key`. */
+function lift(L: Lowerer, key: string, params: { id: string; type: IrType }[], locals: { id: string; type: IrType }[], retT: IrType, loc: SrcLoc, build: () => IrStmt[]): string {
+  const hit = L.retagHelpers.get(key);
+  if (hit !== undefined) return hit;
+  const name = `%ti.${L.retagHelpers.size}`;
+  L.retagHelpers.set(key, name);
+  L.liftedFns.push({
+    name,
+    params: params.map((p) => ({ localId: p.id, name: p.id.split(".")[0]!, type: p.type })),
+    returnType: retT,
+    locals: [...params, ...locals].map((p) => ({ id: p.id, name: p.id.split(".")[0]!, type: p.type, mutable: true })),
+    body: build(),
+    loc,
+  });
+  return name;
+}
+
+/** `%ti` presence helper of record shape `shapeId`: (o) → 0 | 1 | 2. */
+export function presenceHelper(L: Lowerer, shapeId: string, loc: SrcLoc): string {
+  const shape = L.shapes.get(shapeId);
+  if (shape === undefined) throw new Error(`lowerer bug: presenceHelper of unknown shape ${shapeId}`);
+  const recT: IrType = { kind: "record", shapeId };
+  return lift(L, `ti.p:${shapeId}`, [{ id: "o.0", type: recT }], [], F64, loc, () => {
+    const o = ref("o.0", recT, loc);
+    const body: IrStmt[] = [];
+    for (const f of shape.fields) {
+      if (!isPropField(f.name, f.internal)) continue;
+      const p = fieldPresence(L, o, shape, f, "Object.isFrozen/isSealed", loc);
+      body.push(...p.pre);
+      if (p.present === null) return [...body, ret(num(2, loc), loc)];
+      body.push(ifThen(p.present, [ret(num(2, loc), loc)], loc));
+    }
+    if (shape.indexValue !== undefined) {
+      const keys: IrExpr = { kind: "recordOvfKeys", obj: o, shapeId, type: arrayOf(STRING), loc };
+      const n: IrExpr = { kind: "arrIntrinsic", method: "length", receiver: keys, args: [], type: F64, loc };
+      body.push(ifThen({ kind: "bin", op: ">", left: n, right: num(0, loc), type: BOOL, loc }, [ret(num(2, loc), loc)], loc));
+    }
+    body.push(ret(num(shape.fields.some((f) => isAccessorSlot(f.name)) ? 1 : 0, loc), loc));
+    return body;
+  });
+}
+
+/** One write helper's site: the receiver's type, the field (null: a keyed
+ * write, the key a parameter), the operation and the mode. */
+export interface WriteSite {
+  type: IrType;
+  field: string | null;
+  op: WriteOp;
+  sloppy: boolean;
+  /** A keyed write that never names a declared field (recordKeySet's
+   * overflowOnly). */
+  overflowOnly?: boolean;
+}
+
+/** The `%ti` write helper for `site`: (o) or (o, k) → bool. */
+export function writeHelper(L: Lowerer, site: WriteSite, loc: SrcLoc): string {
+  const t = site.type;
+  const keyed = site.field === null;
+  const tag = t.kind === "record" ? `r:${t.shapeId}` : t.kind === "object" ? `c:${t.className}` : null;
+  if (tag === null) throw new Error("lowerer bug: writeHelper of a non-composite");
+  const sloppy = site.sloppy && (site.op === "set" || site.op === "delete");
+  const key = `ti.w:${tag}:${site.field ?? "*"}:${site.op}:${sloppy ? "s" : "x"}${site.overflowOnly === true ? ":o" : ""}`;
+  const params = [{ id: "o.0", type: t }, ...(keyed ? [{ id: "k.0", type: STRING }] : [])];
+  return lift(L, key, params, [{ id: "lv.0", type: F64 }], BOOL, loc, () => {
+    const o = ref("o.0", t, loc);
+    const k = keyed ? ref("k.0", STRING, loc) : str(site.field!, loc);
+    const lv = ref("lv.0", F64, loc);
+    const refuse = (message: IrExpr): IrStmt => sloppy
+      ? ret(bool(false, loc), loc)
+      : { kind: "throw", value: { kind: "libCall", fn: "error.new", args: [message], type: { kind: "object", className: "%TypeError" }, loc }, loc };
+    const recv = (): IrExpr => receiverName(L, o, loc);
+    const yes = ret(bool(true, loc), loc);
+    /** The decision once presence is known (null: present). */
+    const decide = (present: IrExpr | null, key: IrExpr): IrStmt[] => {
+      switch (site.op) {
+        case "set":
+          return [
+            ...(present === null ? [] : [ifThen(not(present, loc), [refuse(addMessage(key, loc))], loc)]),
+            ifThen(ge(lv, 3, loc), [refuse(readOnlyMessage(key, recv(), loc))], loc),
+            yes,
+          ];
+        case "delete":
+          return [
+            ...(present === null ? [] : [ifThen(not(present, loc), [yes], loc)]),
+            ifThen(ge(lv, 2, loc), [refuse(deleteMessage(key, recv(), loc))], loc),
+            yes,
+          ];
+        case "defineAdd":
+          return [ifThen(ge(lv, 1, loc), [refuse(defineMessage(key, loc))], loc), yes];
+        case "defineRedefine":
+          return [ifThen(ge(lv, 2, loc), [refuse(redefineMessage(key, loc))], loc), yes];
+      }
+    };
+    const body: IrStmt[] = [decl("lv.0", levelOf(o, loc), loc)];
+    const what = site.op === "delete" ? "a delete" : "a write";
+    if (t.kind === "object") return [...body, ...decide(null, k)];
+    const shape = L.shapes.get((t as IrType & { kind: "record" }).shapeId)!;
+    const declared = shape.fields.filter((f) => isPropField(f.name, f.internal));
+    const forField = (f: Field, fk: IrExpr): IrStmt[] => {
+      const p = fieldPresence(L, o, shape, f, what, loc);
+      return [...p.pre, ...decide(p.present, fk)];
+    };
+    if (!keyed) {
+      const f = declared.find((x) => x.name === site.field);
+      if (f === undefined) throw new Error(`lowerer bug: writeHelper of ${shape.id} has no field ${site.field}`);
+      return [...body, ...forField(f, k)];
+    }
+    if (site.overflowOnly !== true) {
+      for (const f of declared) {
+        body.push(ifThen({ kind: "strEq", negated: false, left: k, right: str(f.name, loc), type: BOOL, loc }, forField(f, str(f.name, loc)), loc));
+      }
+    }
+    const keys: IrExpr = { kind: "recordOvfKeys", obj: o, shapeId: shape.id, type: arrayOf(STRING), loc };
+    const at: IrExpr = { kind: "arrIntrinsic", method: "indexOf", receiver: keys, args: [k], type: F64, loc };
+    return [...body, ...decide(ge(at, 0, loc), k)];
+  });
+}

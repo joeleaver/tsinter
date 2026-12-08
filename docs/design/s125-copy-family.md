@@ -46,7 +46,10 @@ blocks `heartbeat-run.ts:192` (G1).
 - **Out-of-function copies (S125 b).** `fresh` and `deepFresh` in
   `width-copy-fresh.ts`; `allFresh`, `byType` and the emission in `judgeWidthSites`
   (`judge-width-sites.ts`). (Line numbers in the first draft of this note cited the
-  single `width-copies.ts` that S125-J split by responsibility.)
+  single `width-copies.ts` that S125-J split by responsibility.) Since S156 the
+  integrity statics are identity observers too: `typedIntegrity`/`typedLevel` in
+  `width-collect.ts` add their operand's type to `cx.identity`, because a copy
+  would carry its own integrity level.
 - **Dynamic crossings (S125 c).** `judgeDynSites` in `judge-dyn-sites.ts`, with its
   reason strings (`DYN_WRITE_FROM`, `DYN_SAME`, `COPY_WRITTEN`), the in-crossing
   judgement (DYN_SAME from `dynIdentityOps` and `alias.same`), the out-crossing

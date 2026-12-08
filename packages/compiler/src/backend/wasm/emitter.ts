@@ -478,6 +478,8 @@ import { libcallStreamFlowPart } from "./assembler/libcall-node/stream-flow.js";
 import { libcallTimersPart } from "./assembler/libcall-node/timers.js";
 import { libcallDiagnosticsChannelPart } from "./assembler/libcall-node/diagnostics-channel.js";
 import { keysHashEqPart } from "./assembler/keys/hash-eq.js";
+import { typedIntegrityPart } from "./assembler/integrity/typed-integrity.js";
+import { type IntegrityLive, NO_INTEGRITY_LIVE, typedIntegrityLive } from "./assembler/integrity/live.js";
 import { keysDynUnionPart } from "./assembler/keys/dyn-union.js";
 import { keysMapInfoPart } from "./assembler/keys/map-info.js";
 import { opsIntegerPart } from "./assembler/ops/integer.js";
@@ -604,6 +606,8 @@ export class Assembler {
    * identity-keyed container, so records, vectors, user class instances,
    * dynamic objects and maps carry the identity-hash slot. */
   readonly idKeys: boolean;
+  /** SEMANTICS.md S156: the representations carrying an integrity level. */
+  readonly integrityLive: IntegrityLive;
   /** errT's ERR_IDH slot count (1 in a module with identity keys): the
    * shift of its subtypes' own field indices. */
   get errIdhN(): number {
@@ -942,6 +946,7 @@ export class Assembler {
     }
     resetZeroTailTypes();
     this.idKeys = moduleHasIdentityKeys(mod);
+    this.integrityLive = this.undefSlots ? typedIntegrityLive(mod) : NO_INTEGRITY_LIVE;
     this.undefMarksLive = this.undefSlots && moduleCanLackKey(mod as unknown as { functions: unknown });
     setFlatCrossing(this.nodesLive ? { strType: this.strType, flat: () => this.ropes.flat(), flatCast: () => this.ropes.flatCast() } : null);
     // Phase 2 E0/E1: a module that reaches the island engine carries it
@@ -4254,12 +4259,13 @@ export class Assembler {
         fields.push({ storage: overflow === null ? I32 : this.maps.mapRef(overflow), mutable: true });
       }
       if (recordOrderSlot(shape) !== null) fields.push({ storage: this.mapTypeSoft(arrayOf(IR_F64)), mutable: true }, { storage: F64, mutable: true });
-      if (this.recordIdhSlot(shape) !== null) fields.push({ storage: I32, mutable: true });
+      this.pushRecordTail(shape, fields);
       built.push({ id, fields, overflow });
     }
     for (const { id, fields } of built) {
       this.mb.defineType(this.recordReserved.get(id)!, { kind: "struct", fields });
-      if (this.recordIdhSlot(this.recordShapes.get(id)!) !== null) addZeroTailType(this.recordReserved.get(id)!);
+      const tail = this.recordTailN(this.recordShapes.get(id)!);
+      if (tail > 0) addZeroTailType(this.recordReserved.get(id)!, tail);
     }
     this.mb.endRecGroup();
     this.recGroupOpen = false;
@@ -4297,6 +4303,7 @@ export class Assembler {
         overflow,
         order: recordOrderSlot(shape),
         idh: this.recordIdhSlot(shape),
+        level: this.recordLevelSlot(shape),
       });
       this.recordReserved.delete(id);
     }
@@ -4604,7 +4611,7 @@ export class Assembler {
     if (reserved !== undefined) {
       const shape = this.recordShapes.get(shapeId);
       if (shape === undefined) throw new Error(`unknown record shape ${shapeId}`);
-      return { struct: reserved, fieldIndex: new Map(shape.fields.map((f, i) => [f.name, i])), overflow: null, order: recordOrderSlot(shape), idh: this.recordIdhSlot(shape) };
+      return { struct: reserved, fieldIndex: new Map(shape.fields.map((f, i) => [f.name, i])), overflow: null, order: recordOrderSlot(shape), idh: this.recordIdhSlot(shape), level: this.recordLevelSlot(shape) };
     }
     const shape = this.recordShapes.get(shapeId);
     if (shape === undefined) throw new Error(`unknown record shape ${shapeId}`);
@@ -4628,7 +4635,7 @@ export class Assembler {
       fields.push({ storage: overflow === null ? I32 : this.maps.mapRef(overflow), mutable: true });
     }
     if (recordOrderSlot(shape) !== null) fields.push({ storage: this.mapTypeSoft(arrayOf(IR_F64)), mutable: true }, { storage: F64, mutable: true });
-    if (this.recordIdhSlot(shape) !== null) fields.push({ storage: I32, mutable: true });
+    this.pushRecordTail(shape, fields);
     this.recordInFlight.delete(shapeId);
     // A self-recursive shape poisoned its own cache entry while its
     // fields mapped — keep the refusal, never the placeholder struct.
@@ -4657,9 +4664,9 @@ export class Assembler {
     // — so `overflow` is always null on this branch in practice.)
     const struct = shapeId.startsWith(FRAME_SHAPE_PREFIX)
       ? this.mb.subStructType(`frame:${shapeId}`, fields, this.frameBaseType())
-      : this.recordIdhSlot(shape) !== null ? this.mb.idSlotStructType(fields) : this.mb.structType(fields);
-    const made: RecordInfo = { struct, fieldIndex: new Map(shape.fields.map((f, i) => [f.name, i])), overflow, order: recordOrderSlot(shape), idh: this.recordIdhSlot(shape) };
-    if (made.idh !== null) addZeroTailType(struct);
+      : this.recordTailN(shape) > 0 ? this.mb.idSlotStructType(fields, this.recordTailN(shape)) : this.mb.structType(fields);
+    const made: RecordInfo = { struct, fieldIndex: new Map(shape.fields.map((f, i) => [f.name, i])), overflow, order: recordOrderSlot(shape), idh: this.recordIdhSlot(shape), level: this.recordLevelSlot(shape) };
+    if (this.recordTailN(shape) > 0) addZeroTailType(struct, this.recordTailN(shape));
     this.recordInfos.set(shapeId, made);
     return made;
   }
@@ -10441,6 +10448,7 @@ export class Assembler {
       {
         softType: (t) => this.mapTypeSoft(t),
         idSlot: this.idKeys,
+        levelRoots: this.integrityLive.roots,
         refuse: (kind, loc) => this.refuse(kind, loc),
         slotFnType: (slot) => this.vtSlotPair(slot).fn,
         slotEntry: (slot, impl) => this.vtSlotEntry(slot, impl),
@@ -10795,6 +10803,7 @@ export class Assembler {
   emitAlloc(c: Code, className: string, info: ClassInfo): void {
     if (info.meta.hierarchy) c.globalGet(this.classes.vtGlobal(className));
     if (info.idh !== undefined) c.i32Const(0); // the identity-hash slot (object keys)
+    if (info.level !== undefined) c.i32Const(0); // S156: the integrity level (extensible)
     if (this.classes.emitterRooted(className)) {
       // The ScrEmitter prefix past `vt` (nodes.ts:945-957): the registry
       // starts absent (lazily allocated on first .on()/setMaxListeners()
@@ -21746,6 +21755,10 @@ export class Assembler {
        * read is the error.code libCall's `string | undefined` lowering);
        * on an emitted class it is the flattened field's own slot, past
        * the vt word on hierarchy members. */
+      case "typedIntegrity":
+        return this.emitTypedIntegrity(e);
+      case "typedLevel":
+        return this.emitTypedLevel(e);
       case "fieldGet": {
         if (RUNTIME_ERROR_CLASSES.has(e.className)) {
           const slot = e.field === "name" ? 1 : e.field === "message" ? 2 : 0;
@@ -30881,6 +30894,7 @@ installPart(Assembler, libcallStreamFlowPart);
 installPart(Assembler, libcallTimersPart);
 installPart(Assembler, libcallDiagnosticsChannelPart);
 installPart(Assembler, keysHashEqPart);
+installPart(Assembler, typedIntegrityPart);
 installPart(Assembler, keysDynUnionPart);
 installPart(Assembler, keysMapInfoPart);
 installPart(Assembler, opsIntegerPart);

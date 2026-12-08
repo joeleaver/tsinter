@@ -43,28 +43,28 @@ function guardChars(typeIndex: number): void {
   }
 }
 
-/** Object keys (docs/design/object-keys.md): the struct types whose LAST
- * field is the lazily assigned identity-hash slot (`idh`, i32, starts 0)
- * — vectors and errT in a module with identity-keyed containers. Every
- * `struct.new` of one pushes the slot's zero here, so no allocation site
- * spells it. Set by the emitter for the length of one emission, like
- * `charsType`. */
-let zeroTail: Set<number> = new Set();
+/** The struct types whose LAST fields are i32 slots that start 0, and how
+ * many: the identity-hash slot (`idh`; docs/design/object-keys.md) of
+ * vectors, records and errT, and the S156 integrity level of a live record
+ * or $bytes. Every `struct.new` of one pushes the zeros here, so no
+ * allocation site spells them. Set per emission, like `charsType`. */
+let zeroTail: Map<number, number> = new Map();
 
 export function resetZeroTailTypes(): void {
-  zeroTail = new Set();
+  zeroTail = new Map();
 }
 
-/** Installs `s`, answering the set it replaces (a nested module build —
+/** Installs `s`, answering the map it replaces (a nested module build —
  * regex-engine-module.ts — runs with its own, empty). */
-export function swapZeroTailTypes(s: Set<number>): Set<number> {
+export function swapZeroTailTypes(s: Map<number, number>): Map<number, number> {
   const old = zeroTail;
   zeroTail = s;
   return old;
 }
 
-export function addZeroTailType(t: number): void {
-  zeroTail.add(t);
+/** Type `t` ends in `count` zero-started i32 slots. */
+export function addZeroTailType(t: number, count = 1): void {
+  zeroTail.set(t, count);
 }
 
 /** The engine's memory (memory 0 of an engine-carrying module). */
@@ -745,8 +745,8 @@ export class Code {
   }
   structNew(typeIndex: number): void {
     countDynAlloc(this, typeIndex); // SCRIPTC_WASM_IC_STATS=1 only (ic-stats.ts)
-    if (zeroTail.has(typeIndex)) {
-      this.w.u8(0x41); // i32.const 0 — the identity-hash slot (zeroTail)
+    for (let n = zeroTail.get(typeIndex) ?? 0; n > 0; n--) {
+      this.w.u8(0x41); // i32.const 0 — an idh or level slot (zeroTail)
       this.w.sleb(0);
     }
     this.w.u8(0xfb);

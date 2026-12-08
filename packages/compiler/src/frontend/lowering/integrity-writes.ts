@@ -1,0 +1,293 @@
+/* SEMANTICS.md S156: the integrity pass. Over the finished function list,
+ * before GH #227's hybridWritePass and GH #109's widthCopyPass.
+ *
+ * A representation is FROZEN when some `typedIntegrity` node (freeze, seal,
+ * preventExtensions; lower-integrity.ts) takes a value of it: a record
+ * shape, or a class hierarchy (keyed by its root). Every write to a frozen
+ * representation gets an inline guard, its operands first hoisted in
+ * evaluation order:
+ *
+ *   if (isUndef(o)? || typedLevel(o) == 0 || %ti.w(o[, k])) { write }
+ *
+ * The helper (integrity-helpers.ts) throws Node's TypeError in strict code
+ * and answers false in sloppy code, where the write is silently skipped.
+ * A record write that carries its GH #132 order note (a block marked
+ * `writePrefix`) is guarded with its note, so a refused write leaves the
+ * order unchanged. A class field initializer's define (`fieldSet.define`)
+ * checks extensibility in both modes; an initializer-less field's define
+ * (`seedOnly`, nothing to store) becomes that check alone, or nothing when
+ * the class is not frozen. A representation nothing freezes is untouched,
+ * so a program without a typed freeze lowers exactly as before.
+ *
+ * Out of tier, by name at compile time: a frozen representation crossing
+ * into dynamic code (a view or a dynamic copy), where the dynamic side
+ * would not see its level (PR 3 of the typed-freeze unit carries it). */
+import * as ts from "../ts7/adapter.js";
+import { BOOL, typeKey, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
+import { unsupportedDiag } from "../../diagnostics/diagnostic.js";
+import { isStrictCodeAt } from "./lower-calls.js";
+import { mayHoldSlotUndef, pureReemittable } from "./lower-exprs.js";
+import type { Lowerer } from "./lowerer.js";
+import { classRootOf, isPropField, leveled, writeHelper, type WriteOp } from "./integrity-helpers.js";
+
+/** The frozen representations: record shape ids and class root names. */
+interface Frozen {
+  shapes: Set<string>;
+  roots: Set<string>;
+}
+
+const not = (e: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "unary", op: "!", operand: e, type: BOOL, loc });
+const or = (left: IrExpr, right: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "logical", op: "||", left, right, type: BOOL, loc });
+
+/** The representations some typedIntegrity node freezes. */
+function collectFrozen(L: Lowerer, functions: IrFunction[]): Frozen {
+  const frozen: Frozen = { shapes: new Set(), roots: new Set() };
+  const visit = (n: unknown): void => {
+    if (n === null || typeof n !== "object") return;
+    if (Array.isArray(n)) {
+      for (const x of n) visit(x);
+      return;
+    }
+    const r = n as Record<string, unknown>;
+    if (r["kind"] === "typedIntegrity") {
+      const t = (r["value"] as IrExpr).type;
+      if (t.kind === "record") frozen.shapes.add(t.shapeId);
+      else if (t.kind === "object") frozen.roots.add(classRootOf(L, t.className)?.def.name ?? t.className);
+    }
+    for (const k of Object.keys(r)) if (k !== "type" && k !== "loc") visit(r[k]);
+  };
+  for (const f of functions) visit(f.body);
+  return frozen;
+}
+
+/** Does a value of `t` reach a frozen representation (itself, a field, an
+ * element, an arm)? */
+function reachesFrozen(L: Lowerer, frozen: Frozen, t: IrType, seen = new Set<string>()): boolean {
+  const key = typeKey(t);
+  if (seen.has(key)) return false;
+  seen.add(key);
+  const go = (u: IrType): boolean => reachesFrozen(L, frozen, u, seen);
+  switch (t.kind) {
+    case "record": {
+      if (frozen.shapes.has(t.shapeId)) return true;
+      const shape = L.shapes.get(t.shapeId);
+      return shape !== undefined && (shape.fields.some((f) => go(f.type)) || (shape.indexValue !== undefined && go(shape.indexValue)));
+    }
+    case "object": {
+      const root = classRootOf(L, t.className);
+      if (root !== undefined && frozen.roots.has(root.def.name)) return true;
+      const info = L.classes.get(t.className);
+      return info !== undefined && [...info.fields.values()].some(go);
+    }
+    case "array":
+      return go(t.elem);
+    case "union":
+      return (L.unions.get(t.unionId)?.arms ?? []).some(go);
+    case "map":
+      return go(t.key) || go(t.value);
+    case "set":
+      return go(t.elem);
+    default:
+      return false;
+  }
+}
+
+/** Is the code at `loc` strict (S042 1a: module syntax, 'use strict', a
+ * class body)? A location outside the program's sources is strict. */
+function strictAt(L: Lowerer, loc: SrcLoc, cache: Map<string, boolean>): boolean {
+  const at = `${loc.file}:${loc.start}`;
+  const hit = cache.get(at);
+  if (hit !== undefined) return hit;
+  const sf = L.program.getSourceFile(loc.file);
+  let answer = true;
+  if (sf !== undefined) {
+    let n: ts.Node = sf;
+    for (;;) {
+      const next: ts.Node | undefined = ts.forEachChild(n, (c) => (c.getStart(sf) <= loc.start && loc.start < c.end ? c : undefined));
+      if (next === undefined) break;
+      n = next;
+    }
+    answer = isStrictCodeAt(n);
+  }
+  cache.set(at, answer);
+  return answer;
+}
+
+/** Applies the pass to `functions`; the helpers it lifts land in
+ * `L.liftedFns` (the caller appends them). */
+export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
+  if (!L.undefSlots) return;
+  const frozen = collectFrozen(L, functions);
+  const strictCache = new Map<string, boolean>();
+  const reported = new Set<string>();
+  const guarded = new WeakSet<object>();
+  const frozenShape = (t: IrType): boolean => t.kind === "record" && frozen.shapes.has(t.shapeId);
+  const frozenClass = (className: string): boolean => frozen.roots.has(classRootOf(L, className)?.def.name ?? className);
+  for (const fn of functions) {
+    if (fn.name.startsWith("%ti.")) continue;
+    // Object.assign onto a typed target throws in both modes.
+    const alwaysStrict = fn.name.startsWith("%obj.assign.");
+    let n = 0;
+    const hide = (e: IrExpr, out: IrStmt[]): IrExpr => {
+      if (pureReemittable(e)) return e;
+      const id = `%ti${n++}`;
+      fn.locals.push({ id, name: id, type: e.type, mutable: true });
+      out.push({ kind: "varDecl", localId: id, init: e, loc: e.loc });
+      return { kind: "varRef", localId: id, type: e.type, loc: e.loc };
+    };
+    const sloppyAt = (loc: SrcLoc): boolean => !alwaysStrict && !strictAt(L, loc, strictCache);
+    /** The guard's condition for a write through `o` (`maybeUndef`: the
+     * receiver may hold its slot's undefined, which the write itself
+     * reports). */
+    const cond = (o: IrExpr, maybeUndef: boolean, op: WriteOp, field: string | null, k: IrExpr | null, loc: SrcLoc, overflowOnly?: true): IrExpr => {
+      const callee = writeHelper(L, { type: o.type, field, op, sloppy: sloppyAt(loc), ...(overflowOnly ? { overflowOnly } : {}) }, loc);
+      const call: IrExpr = { kind: "call", callee, args: k === null ? [o] : [o, k], type: BOOL, loc };
+      const base = or(not(leveled(o, loc), loc), call, loc);
+      return maybeUndef ? or({ kind: "isUndef", operand: o, type: BOOL, loc }, base, loc) : base;
+    };
+    /** The write's target when it must be guarded. */
+    const target = (s: Record<string, unknown>): { op: WriteOp; field: string | null } | null => {
+      switch (s["kind"]) {
+        case "recordSet": {
+          const field = s["field"] as string;
+          const shape = L.shapes.get(s["shapeId"] as string);
+          const f = shape?.fields.find((x) => x.name === field);
+          if (!frozenShape((s["obj"] as IrExpr).type) || f === undefined || !isPropField(f.name, f.internal)) return null;
+          return { op: s["delete"] === true ? "delete" : "set", field };
+        }
+        case "recordKeySet":
+        case "recordKeyDelete":
+          if (!frozenShape((s["obj"] as IrExpr).type)) return null;
+          return { op: s["kind"] === "recordKeySet" ? "set" : "delete", field: null };
+        case "fieldSet": {
+          const field = s["field"] as string;
+          if (!isPropField(field) || !frozenClass(s["className"] as string)) return null;
+          const define = s["define"];
+          return { op: define === "add" ? "defineAdd" : define === "redefine" ? "defineRedefine" : "set", field };
+        }
+        default:
+          return null;
+      }
+    };
+    /** A guarded write statement, its operands hoisted. */
+    const guardWrite = (s: IrStmt & Record<string, unknown>, t: { op: WriteOp; field: string | null }): IrStmt[] => {
+      const loc = s.loc;
+      const out: IrStmt[] = [];
+      const obj0 = s["obj"] as IrExpr;
+      const maybeUndef = mayHoldSlotUndef(L, obj0);
+      const o = hide(obj0, out);
+      const k = "key" in s ? hide(s["key"] as IrExpr, out) : null;
+      const v = "value" in s ? hide(s["value"] as IrExpr, out) : null;
+      const write = { ...s, obj: o, ...(k !== null ? { key: k } : {}), ...(v !== null ? { value: v } : {}) } as IrStmt;
+      guarded.add(write);
+      const c = cond(o, maybeUndef, t.op, t.field, k, loc, s["overflowOnly"] === true ? true : undefined);
+      out.push({ kind: "if", cond: c, then: [write], else_: null, loc });
+      return out;
+    };
+    /** The first write a GH #132 block guards (its tail's). */
+    const blockWrite = (body: IrStmt[]): (IrStmt & Record<string, unknown>) | null => {
+      for (const s of body) {
+        const r = s as IrStmt & Record<string, unknown>;
+        if (r.kind === "recordSet" || r.kind === "recordKeySet" || r.kind === "recordKeyDelete") return r;
+        if (r.kind === "block" && r.writePrefix === undefined) {
+          const inner = blockWrite(r.body);
+          if (inner !== null) return inner;
+        }
+      }
+      return null;
+    };
+    const rewrite = (s: IrStmt & Record<string, unknown>): IrStmt[] | null => {
+      if (guarded.has(s)) return null;
+      if (s.kind === "fieldSet" && s.seedOnly === true) {
+        // An initializer-less field: nothing to store (allocation seeded
+        // it), only the define's check when the class is frozen.
+        const t = target(s);
+        guarded.add(s);
+        if (t === null) return [];
+        // `this` in a constructor is never its slot's undefined.
+        return [{ kind: "exprStmt", expr: cond(s.obj, false, t.op, t.field, null, s.loc), loc: s.loc }];
+      }
+      if (s.kind === "block" && s.writePrefix !== undefined) {
+        const w = blockWrite(s.body.slice(s.writePrefix));
+        const t = w === null ? null : target(w);
+        if (w === null || t === null) return null;
+        guarded.add(w);
+        const o = w["obj"] as IrExpr;
+        const k = w.kind === "recordSet" ? null : (w["key"] as IrExpr);
+        const c = cond(o, mayHoldSlotUndef(L, o), t.op, t.field, k, s.loc, w["overflowOnly"] === true ? true : undefined);
+        const body = [...s.body.slice(0, s.writePrefix), { kind: "if", cond: c, then: s.body.slice(s.writePrefix), else_: null, loc: s.loc } as IrStmt];
+        const { writePrefix: _p, ...rest } = s;
+        void _p;
+        return [{ ...rest, body } as IrStmt];
+      }
+      const t = target(s);
+      return t === null ? null : guardWrite(s, t);
+    };
+    /** `o.f++` on a frozen class: the read-modify-write when the guard
+     * lets it through, else the value it would have produced. */
+    const rewriteIncDec = (e: IrExpr & { kind: "fieldIncDec" }): IrExpr | null => {
+      if (!isPropField(e.field) || !frozenClass(e.className) || guarded.has(e)) return null;
+      if (e.fieldDyn) {
+        refuse(e.loc, `'${e.field}++' on a checked-dynamic field of a frozen class instance (SEMANTICS.md S156)`);
+        return null;
+      }
+      const stmts: IrStmt[] = [];
+      const maybeUndef = mayHoldSlotUndef(L, e.obj);
+      const o = hide(e.obj, stmts);
+      const rmw = { ...e, obj: o };
+      guarded.add(rmw);
+      const read: IrExpr = { kind: "fieldGet", obj: o, className: e.className, field: e.field, type: e.type, loc: e.loc };
+      const skipped: IrExpr = e.prefix ? { kind: "bin", op: e.op, left: read, right: { kind: "numLit", value: 1, type: e.type, loc: e.loc }, type: e.type, loc: e.loc } : read;
+      const result: IrExpr = { kind: "ternary", cond: cond(o, maybeUndef, "set", e.field, null, e.loc), then: rmw, else_: skipped, type: e.type, loc: e.loc };
+      return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: e.type, loc: e.loc };
+    };
+    const refuse = (loc: SrcLoc, what: string): void => {
+      const at = `${loc.file}:${loc.start}`;
+      if (reported.has(at)) return;
+      reported.add(at);
+      L.pushDiag(unsupportedDiag("SC1090", loc, what));
+    };
+    /** A frozen representation handed to dynamic code. */
+    const checkCrossing = (r: Record<string, unknown>): void => {
+      const kind = r["kind"];
+      if (kind !== "dynFrom" && kind !== "jsView" && kind !== "jsViewOfClass") return;
+      const t = (r["value"] as IrExpr).type;
+      if (!reachesFrozen(L, frozen, t)) return;
+      refuse(r["loc"] as SrcLoc, `a frozen '${L.fmt(t)}' value crossing into dynamic code (the dynamic side would not see its integrity level — SEMANTICS.md S156)`);
+    };
+    const visit = (node: unknown): void => {
+      if (node === null || typeof node !== "object") return;
+      if (Array.isArray(node)) {
+        for (let i = 0; i < node.length; i++) {
+          const el = node[i] as unknown;
+          if (el !== null && typeof el === "object" && !Array.isArray(el) && "kind" in el) {
+            const rep = rewrite(el as IrStmt & Record<string, unknown>);
+            if (rep !== null) {
+              node.splice(i, 1, ...rep);
+              for (const x of rep) visitChildren(x as unknown as Record<string, unknown>);
+              i += rep.length - 1;
+              continue;
+            }
+          }
+          visit(el);
+        }
+        return;
+      }
+      visitChildren(node as Record<string, unknown>);
+    };
+    const visitChildren = (r: Record<string, unknown>): void => {
+      if (frozen.shapes.size > 0 || frozen.roots.size > 0) checkCrossing(r);
+      for (const key of Object.keys(r)) {
+        if (key === "type" || key === "loc") continue;
+        const child = r[key] as Record<string, unknown> | null;
+        if (child !== null && typeof child === "object" && child["kind"] === "fieldIncDec") {
+          const rep = rewriteIncDec(child as unknown as IrExpr & { kind: "fieldIncDec" });
+          if (rep !== null) r[key] = rep;
+        }
+        visit(r[key]);
+      }
+    };
+    visit(fn.body);
+  }
+}
+

@@ -61,17 +61,21 @@ closed now:
      the slot would throw in Node on a frozen array. Every value with a contextual type counts: an argument,
      an initializer, an array or tuple element, a returned value or arrow body, a parameter default, a class
      property initializer, a property value, and a shorthand property (its value's type against the property's).
-   - This build keeps no runtime frozen bit. In strict code Node throws a TypeError there, so a refusal is the
-     cheapest sound answer.
-   - Not covered: a frozen value reached through a binding typed mutable (assignability ignores `readonly`).
-     That is the separate, pre-existing hole the freeze lowering's own notes describe; a cast to a mutable
-     type already refuses.
+   - On the legacy C and LLVM lanes this build keeps no runtime frozen bit. In strict code Node throws a
+     TypeError there, so a refusal is the cheapest sound answer.
+   - On the WasmGC lanes a typed record, tuple or class instance keeps its integrity level (SEMANTICS.md
+     S156), and every write to one meets it as Node's does. So there only a write whose receiver is a
+     read-only ARRAY (not a tuple, not a `Readonly<…>` object) refuses; the member write through any other
+     read-only value compiles, and throws (strict) or is skipped (sloppy) exactly when the value is frozen.
+     The mutating-method and slot-flow refusals stay until arrays carry a level.
+   - Not covered on the legacy lanes: a frozen value reached through a binding typed mutable (assignability
+     ignores `readonly`). A cast of a fresh literal's freeze to a mutable type already refuses.
 
 ## Not covered
 
 - A directive does not reach across statements, and does not cover a second error site that the older
   checker reported separately.
 - This is build acceptance only. Nothing in Node's observable behaviour differs, so there is no SEMANTICS.md
-  entry.
+  entry of its own (the integrity levels the WasmGC lanes keep are S156's).
 
 Rows: `packages/compiler/test/wasm-ts-directives.test.ts` (TSD-01..23).

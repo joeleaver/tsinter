@@ -14795,13 +14795,14 @@ export function orderedRecordWrite(L: Lowerer, write: IrStmt & { kind: "recordSe
   };
   const o = once(write.obj);
   const value = once(write.value);
+  const writePrefix = stmts.length; // S156: guarded together past here (IrStmt block)
   const note = orderNoteWrite(L, o, write.shapeId, write.field, value, loc);
   if (note.length > 0) {
     // A receiver holding undefined throws in the write itself, below.
     stmts.push(...(mayHoldSlotUndef(L, o) ? [{ kind: "if", cond: isUndefExpr(o, true, loc), then: note, else_: null, loc } as IrStmt] : note));
   }
   stmts.push(wrap({ ...write, obj: o, value }));
-  return { kind: "block", body: stmts, loc };
+  return { kind: "block", body: stmts, writePrefix, loc };
 }
 
 /** Unit U (SEMANTICS.md S119 (a)): a write through a receiver that may hold

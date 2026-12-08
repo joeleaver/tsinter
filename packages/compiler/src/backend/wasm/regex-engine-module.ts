@@ -37,7 +37,7 @@ export function regexEngineModule(): RegexEngineModule {
   // fresh ModuleBuilder and its emit() reset to 0: restore it.
   const ourMem = currentOurMemoryIndex();
   // Likewise the program's identity-hash zero-tail types (code.ts).
-  const tails = swapZeroTailTypes(new Set());
+  const tails = swapZeroTailTypes(new Map());
   try {
     return buildModule();
   } finally {
