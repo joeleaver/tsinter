@@ -13976,7 +13976,10 @@ is always tracked)
   applies), a `Map`, a `Set`, a typed byte array, an instance of a class
   rooted in a runtime class (the Error family, EventEmitter, the streams),
   or of a JavaScript class that first assigns a property past its
-  constructor's top level: SC2020 by name at build time;
+  constructor's top level: SC2020 by name at build time (an `object[]`
+  compiles, but a freeze, seal or preventExtensions of it stops at run time
+  with "Object.freeze/seal/preventExtensions of a dynamic array or
+  function", since its elements are dynamic values, GH #362's fence);
 - a write to, `delete` of, or presence-dependent `isSealed`/`isFrozen` on an
   optional field that holds undefined, on a non-extensible record whose
   shape does not track presence: S122's run-time SC1090, "… of an optional
