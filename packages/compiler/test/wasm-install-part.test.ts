@@ -66,6 +66,21 @@ import { opsBinaryPart } from "../src/backend/wasm/assembler/ops/binary.js";
 import { opsMapSetPart } from "../src/backend/wasm/assembler/ops/map-set.js";
 import { opsArrayPart } from "../src/backend/wasm/assembler/ops/array.js";
 import { undefSlotUndefPart } from "../src/backend/wasm/assembler/undef/slot-undef.js";
+import { netHostHooksPart } from "../src/backend/wasm/assembler/net/host-hooks.js";
+import { netListenersPart } from "../src/backend/wasm/assembler/net/listeners.js";
+import { netLibCallPart } from "../src/backend/wasm/assembler/net/lib-call.js";
+import { netDynValuesPart } from "../src/backend/wasm/assembler/net/dyn-values.js";
+import { netDynInvokePart } from "../src/backend/wasm/assembler/net/dyn-invoke.js";
+import { netTlsPart } from "../src/backend/wasm/assembler/net/tls.js";
+import { netDgramPart } from "../src/backend/wasm/assembler/net/dgram.js";
+import { httpListenersPart } from "../src/backend/wasm/assembler/http/listeners.js";
+import { httpLibCallPart } from "../src/backend/wasm/assembler/http/lib-call.js";
+import { httpDynHelpersPart } from "../src/backend/wasm/assembler/http/dyn-helpers.js";
+import { httpDynHandlePart } from "../src/backend/wasm/assembler/http/dyn-handle.js";
+import { processOutputStreamsPart } from "../src/backend/wasm/assembler/process/output-streams.js";
+import { processKillPart } from "../src/backend/wasm/assembler/process/kill.js";
+import { processEmitWarningPart } from "../src/backend/wasm/assembler/process/emit-warning.js";
+import { stringsPooledLiteralsPart } from "../src/backend/wasm/assembler/strings/pooled-literals.js";
 
 class Probe {
   base(): number {
@@ -207,6 +222,21 @@ describe("the Assembler's parts", () => {
     ["opsMapSetPart", opsMapSetPart],
     ["opsArrayPart", opsArrayPart],
     ["undefSlotUndefPart", undefSlotUndefPart],
+    ["netHostHooksPart", netHostHooksPart],
+    ["netListenersPart", netListenersPart],
+    ["netLibCallPart", netLibCallPart],
+    ["netDynValuesPart", netDynValuesPart],
+    ["netDynInvokePart", netDynInvokePart],
+    ["netTlsPart", netTlsPart],
+    ["netDgramPart", netDgramPart],
+    ["httpListenersPart", httpListenersPart],
+    ["httpLibCallPart", httpLibCallPart],
+    ["httpDynHelpersPart", httpDynHelpersPart],
+    ["httpDynHandlePart", httpDynHandlePart],
+    ["processOutputStreamsPart", processOutputStreamsPart],
+    ["processKillPart", processKillPart],
+    ["processEmitWarningPart", processEmitWarningPart],
+    ["stringsPooledLiteralsPart", stringsPooledLiteralsPart],
   ];
 
   test("the parts listed here are exactly the parts emitter.ts installs", () => {

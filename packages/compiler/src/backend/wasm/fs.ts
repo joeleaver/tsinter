@@ -103,7 +103,7 @@ export interface FsDeps {
   ensureCapacity: (c: Code, need: () => void) => void;
   /** The output-stage bump-cursor global (emitter.ts's `cursorGlobal`). */
   stageCursor: () => number;
-  /** Push a compile-time STRING LITERAL (emitter.ts's `pushStrLitInto`). */
+  /** Push a compile-time STRING LITERAL (assembler/strings/pooled-literals.ts's `pushStrLitInto`). */
   pushStrLit: (c: Code, value: string) => void;
   /** `%w.strConcat(ref,ref)->ref` — string concatenation. */
   concat: () => number;
