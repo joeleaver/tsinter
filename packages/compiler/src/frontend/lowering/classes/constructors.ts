@@ -111,7 +111,18 @@ import { superBaseOf } from "./hierarchy.js";
     const out: IrStmt[] = [];
     const thisType: IrType = { kind: "object", className: info.def.name };
     for (const f of info.fieldOrder) {
-      if (!f.initializer) continue;
+      // SEMANTICS.md S156: a public field's initializer DEFINES it, which a
+      // frozen class's integrity pass checks (integrity-writes.ts).
+      const define = f.name.startsWith("#") ? {} : { define: f.redeclared ? "redefine" as const : "add" as const };
+      if (!f.initializer) {
+        // An initializer-less declared field: the allocation seeded it, so
+        // only the define's check remains (WasmGC lanes, which run the pass).
+        if (L.undefSlots && "define" in define && declaresField(info, f.name)) {
+          const loc = locOf(info.decl!);
+          out.push({ kind: "fieldSet", obj: { kind: "varRef", localId: thisLocal.id, type: thisType, loc }, className: info.def.name, field: f.name, value: { kind: "slotUndef", type: f.type, loc }, ...define, seedOnly: true, loc });
+        }
+        continue;
+      }
       const counted = L.runtimeFences.begin(f.initializer, true);
       let outcome: "failed" | "static" = "static";
       try {
@@ -122,6 +133,7 @@ import { superBaseOf } from "./hierarchy.js";
           className: info.def.name,
           field: f.name,
           value,
+          ...define,
           loc: locOf(f.initializer),
         });
       } catch (e) {
@@ -132,6 +144,14 @@ import { superBaseOf } from "./hierarchy.js";
       }
     }
     return out;
+  }
+
+/** Does `info` declare `name` as an instance property declaration of its
+   * own (not `declare`d, not a JavaScript constructor assignment)? */
+  function declaresField(info: ClassInfo, name: string): boolean {
+    return info.decl?.members.some((m) => ts.isPropertyDeclaration(m) && !m.name.getText().startsWith("#") &&
+      (ts.isIdentifier(m.name) || ts.isStringLiteral(m.name)) && m.name.text === name &&
+      !(ts.getModifiers(m) ?? []).some((k) => k.kind === ts.SyntaxKind.DeclareKeyword || k.kind === ts.SyntaxKind.StaticKeyword || k.kind === ts.SyntaxKind.AccessorKeyword)) === true;
   }
 
 /** PARAMETER-PROPERTY assignments (`this.x = x`, synthesized): run AFTER

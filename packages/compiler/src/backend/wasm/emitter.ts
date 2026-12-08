@@ -413,6 +413,8 @@ import { libcallStreamFlowPart } from "./assembler/libcall-node/stream-flow.js";
 import { libcallTimersPart } from "./assembler/libcall-node/timers.js";
 import { libcallDiagnosticsChannelPart } from "./assembler/libcall-node/diagnostics-channel.js";
 import { keysHashEqPart } from "./assembler/keys/hash-eq.js";
+import { typedIntegrityPart } from "./assembler/integrity/typed-integrity.js";
+import { type IntegrityLive, NO_INTEGRITY_LIVE, typedIntegrityLive } from "./assembler/integrity/live.js";
 import { keysDynUnionPart } from "./assembler/keys/dyn-union.js";
 import { keysMapInfoPart } from "./assembler/keys/map-info.js";
 import { opsIntegerPart } from "./assembler/ops/integer.js";
@@ -588,6 +590,8 @@ export class Assembler {
    * identity-keyed container, so records, vectors, user class instances,
    * dynamic objects and maps carry the identity-hash slot. */
   readonly idKeys: boolean;
+  /** SEMANTICS.md S156: the representations carrying an integrity level. */
+  readonly integrityLive: IntegrityLive;
   /** errT's ERR_IDH slot count (1 in a module with identity keys): the
    * shift of its subtypes' own field indices. */
   get errIdhN(): number {
@@ -914,6 +918,7 @@ export class Assembler {
     }
     resetZeroTailTypes();
     this.idKeys = moduleHasIdentityKeys(mod);
+    this.integrityLive = this.undefSlots ? typedIntegrityLive(mod) : NO_INTEGRITY_LIVE;
     this.undefMarksLive = this.undefSlots && moduleCanLackKey(mod as unknown as { functions: unknown });
     setFlatCrossing(this.nodesLive ? { strType: this.strType, flat: () => this.ropes.flat(), flatCast: () => this.ropes.flatCast() } : null);
     // Phase 2 E0/E1: a module that reaches the island engine carries it
@@ -4730,6 +4735,7 @@ export class Assembler {
       {
         softType: (t) => this.mapTypeSoft(t),
         idSlot: this.idKeys,
+        levelRoots: this.integrityLive.roots,
         refuse: (kind, loc) => this.refuse(kind, loc),
         slotFnType: (slot) => this.vtSlotPair(slot).fn,
         slotEntry: (slot, impl) => this.vtSlotEntry(slot, impl),
@@ -4999,6 +5005,7 @@ export class Assembler {
   emitAlloc(c: Code, className: string, info: ClassInfo): void {
     if (info.meta.hierarchy) c.globalGet(this.classes.vtGlobal(className));
     if (info.idh !== undefined) c.i32Const(0); // the identity-hash slot (object keys)
+    if (info.level !== undefined) c.i32Const(0); // S156: the integrity level (extensible)
     if (this.classes.emitterRooted(className)) {
       // The ScrEmitter prefix past `vt` (nodes.ts:945-957): the registry
       // starts absent (lazily allocated on first .on()/setMaxListeners()
@@ -12332,6 +12339,11 @@ export class Assembler {
         this.walkExprDynOps(e);
         return;
 
+      // SEMANTICS.md S156 (assembler/integrity/typed-integrity.ts).
+      case "typedIntegrity":
+        return this.emitTypedIntegrity(e);
+      case "typedLevel":
+        return this.emitTypedLevel(e);
       case "dynInvoke":
       case "caughtToDyn":
       case "dynTest":
@@ -15405,6 +15417,7 @@ installPart(Assembler, libcallStreamFlowPart);
 installPart(Assembler, libcallTimersPart);
 installPart(Assembler, libcallDiagnosticsChannelPart);
 installPart(Assembler, keysHashEqPart);
+installPart(Assembler, typedIntegrityPart);
 installPart(Assembler, keysDynUnionPart);
 installPart(Assembler, keysMapInfoPart);
 installPart(Assembler, opsIntegerPart);

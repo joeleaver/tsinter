@@ -120,7 +120,7 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
   if (npmStatic === "auto" || npmStatic === "lib") {
     const scout = loadProgram(entryPath);
     try {
-      baseSC0001 = sc0001Keys(checkPreflight(scout));
+      baseSC0001 = sc0001Keys(checkPreflight(scout, wasmGc));
       requested =
         npmStatic === "lib"
           ? detectAutoPackages(scout, statuses, "lib", judged, npmSites)
@@ -152,7 +152,7 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
   // exactly like auto's — "the user asked for these packages" buys the
   // attempt, not a broken build.
   let load = loadProgram(entryPath, { npmStatic: requested });
-  let preflight = checkPreflight(load);
+  let preflight = checkPreflight(load, wasmGc);
   // Library mode's fixpoint: the opted-in packages' files joined the
   // program just now, and THEIR bare edges (import statements and
   // top-level requires) name packages the scout could not see. Judge each
@@ -167,7 +167,7 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
       requested = [...requested, ...grown];
       load.dispose();
       load = loadProgram(entryPath, { npmStatic: requested });
-      preflight = checkPreflight(load);
+      preflight = checkPreflight(load, wasmGc);
     }
   }
   // Auto's transitive pass (SEMANTICS.md S133 (m)): a package an opted-in
@@ -184,7 +184,7 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
       requested = [...requested, ...grown];
       load.dispose();
       load = loadProgram(entryPath, { npmStatic: requested });
-      preflight = checkPreflight(load);
+      preflight = checkPreflight(load, wasmGc);
     }
     // The opt-in list in Node's evaluation order (each package's first
     // module in the loaded program's module order: dependencies first, a
@@ -196,7 +196,7 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
         requested = ordered;
         load.dispose();
         load = loadProgram(entryPath, { npmStatic: requested });
-        preflight = checkPreflight(load);
+        preflight = checkPreflight(load, wasmGc);
       }
     }
   }
@@ -231,7 +231,7 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
     }
     load.dispose();
     load = loadProgram(entryPath, { npmStatic: effective });
-    preflight = checkPreflight(load);
+    preflight = checkPreflight(load, wasmGc);
   }
   // The last resort, ALL modes: an opt-in can change the PROGRAM's OWN
   // typecheck through errors that name no package at all (the inferred
@@ -263,7 +263,7 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
   if (inferredOnly.length > 0 && preflight.some((d) => d.code === "SC0001") && baseSC0001 === null) {
     const baseLoad = loadProgram(entryPath, { npmStatic: [] });
     try {
-      baseSC0001 = sc0001Keys(checkPreflight(baseLoad));
+      baseSC0001 = sc0001Keys(checkPreflight(baseLoad, wasmGc));
     } finally {
       baseLoad.dispose();
     }
@@ -293,7 +293,7 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
     // that still fail drop everything left.
     const newErrorsOf = (pkgs: string[]): number => {
       const probe = loadProgram(entryPath, { npmStatic: pkgs });
-      const n = beyondBase(checkPreflight(probe), base).length;
+      const n = beyondBase(checkPreflight(probe, wasmGc), base).length;
       probe.dispose();
       return n;
     };
@@ -302,13 +302,13 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
     }
     load.dispose();
     load = loadProgram(entryPath, { npmStatic: effective });
-    preflight = checkPreflight(load);
+    preflight = checkPreflight(load, wasmGc);
     const left = inferredOnly.filter((p) => effective.has(p));
     if (beyondBase(preflight, base).length > 0 && left.length > 0) {
       for (const p of left) dropWithNote(p);
       load.dispose();
       load = loadProgram(entryPath, { npmStatic: effective });
-      preflight = checkPreflight(load);
+      preflight = checkPreflight(load, wasmGc);
     }
   }
   for (const p of requested) {

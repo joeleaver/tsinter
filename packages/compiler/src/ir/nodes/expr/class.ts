@@ -117,6 +117,17 @@ export type IrExprClass =
    * devirtualization is the frontend's job. Ownership follows `call`:
    * callees own their params, callers pass +1. */
   | { kind: "virtualCall"; className: string; method: string; args: IrExpr[]; type: IrType; loc: SrcLoc }
+  /** SEMANTICS.md S156: Object.freeze (level 2), seal (1) or
+   * preventExtensions (0) of a typed record, tuple or class instance
+   * (`value`, borrowed): raises the value's integrity level to at least
+   * level + 1 and answers `value` itself (`type` is its type). Identity
+   * where nothing reads the level (backend/wasm/typed-integrity-live.ts). */
+  | { kind: "typedIntegrity"; value: IrExpr; level: 0 | 1 | 2; type: IrType; loc: SrcLoc }
+  /** SEMANTICS.md S156: the integrity level of a typed record, tuple or
+   * class instance (`value`, borrowed): 0 extensible, 1 non-extensible, 2
+   * sealed, 3 frozen, as an f64 — or with `nonzero`, the bool "level is
+   * not 0". A representation nothing freezes answers 0. */
+  | { kind: "typedLevel"; value: IrExpr; nonzero?: true; type: IrType; loc: SrcLoc }
   /** Field read `obj.f`. Refcounted fields come out retained (+1). */
   | { kind: "fieldGet"; obj: IrExpr; className: string; field: string; type: IrType; loc: SrcLoc }
   /** Record literal `{ a: 1, b: "x" }`. `type` is the record type; `fields`

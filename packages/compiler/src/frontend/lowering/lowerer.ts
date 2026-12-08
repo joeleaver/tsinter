@@ -161,6 +161,7 @@ import { lowerSwitch } from "./stmts/switch.js";
 import { lowerExprStatement } from "./stmts/expr-statement.js";
 import { lowerForOf } from "./stmts/for-of.js";
 import { classUnionInto, nearestClassArm } from "./lower-class-unions.js";
+import { typedIntegrityPass } from "./integrity-writes.js";
 import { hybridWritePass, orderNoteCopy, orderedFieldStmts, orderedShape } from "./record-order.js";
 import { withCheckedNarrowings, asDynOperand, bindOnce, captureAssignValue, takeHeldProbe, isMatchSliceType, FieldTarget, droppableStatic, lowerDynObjectLiteral, lowerExpr, maybeNarrow, lowerUnitComparison, lowerNullishCoalesce, lowerOptionalChain, finishOptionalChain, lowerCondition, ensureBool, requireTruthyUnion, eqComparableUnion, lowerIntrinsicProperty, lowerArrayLiteral, lowerObjectLiteral, lowerShorthandValue, rejectThisInObjectMethod, lowerElementAccess, lowerElementWrite, lowerRecordKeyRead, ensureString, lowerTemplate, lowerAsExpression, lowerPrefixUnary, lowerBinary, lowerCaughtTypeofTest, caughtRead, caughtLocalOf, caughtToString, lowerInstanceOf, lowerRegexLiteral, lowerFieldRead, lowerUnionProperty, fieldTarget, fieldGetExpr, fieldSetStmt, lowerFieldCompound, uniqueSymbolKeyOf, foldedStringKeyOf } from "./lower-exprs.js";
 import type { ExpandoMember } from "./lower-expando.js";
@@ -1830,6 +1831,12 @@ export class Lowerer {
     islandViewPass(this, [...functions, ...this.implicitFns]);
     functions.push(...this.liftedFns);
     functions.push(...this.implicitFns);
+    // SEMANTICS.md S156: writes to a frozen typed representation are guarded.
+    {
+      const liftedBefore = this.liftedFns.length;
+      typedIntegrityPass(this, functions);
+      functions.push(...this.liftedFns.slice(liftedBefore));
+    }
     // GH #227: keyed writes and deletes keep a hybrid's own-key order.
     {
       const liftedBefore = this.liftedFns.length;

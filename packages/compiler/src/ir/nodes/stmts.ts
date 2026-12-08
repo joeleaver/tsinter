@@ -81,11 +81,21 @@ export type IrStmt =
   /** Field write `obj.f = v` — statement-only, like `assign`/`arraySet`.
    * Evaluation order: obj, then value. The old value is released; ownership
    * of a refcounted new value MOVES into the object. */
-  | { kind: "fieldSet"; obj: IrExpr; className: string; field: string; value: IrExpr; loc: SrcLoc }
+  | { kind: "fieldSet"; obj: IrExpr; className: string; field: string; value: IrExpr;
+      /** SEMANTICS.md S156: a class field's initializer DEFINES the property
+       * (on a non-extensible receiver Node throws "Cannot define property",
+       * in sloppy code too): "add" for a new field, "redefine" for a field a
+       * base already has. With `seedOnly`, the define of a field that has no
+       * initializer: the integrity pass (frontend/lowering/integrity-writes.ts)
+       * turns it into its check or drops it, so no backend sees one. */
+      define?: "add" | "redefine"; seedOnly?: true; loc: SrcLoc }
   /** Record field write `r.f = v` — mirrors `fieldSet` exactly (evaluation
    * order obj then value; old value released; refcounted new value moved
    * in), with a shape id in place of a class name. */
-  | { kind: "recordSet"; obj: IrExpr; shapeId: string; field: string; value: IrExpr; loc: SrcLoc }
+  | { kind: "recordSet"; obj: IrExpr; shapeId: string; field: string; value: IrExpr;
+      /** SEMANTICS.md S156: the undefined-arm write that `delete r.f` of an
+       * optional field lowers to; a sealed or frozen receiver refuses it. */
+      delete?: true; loc: SrcLoc }
   /** Dynamic-keyed record write `r[k] = v` — index-signature shapes only.
    * `value` has the index signature's value type (dyn included). Declared
    * keys write THROUGH to the struct slot: a dyn value validates against
@@ -127,8 +137,13 @@ export type IrStmt =
   | { kind: "continue"; label?: string; loc: SrcLoc }
   /** A bare lexical block `{ ... }` — its own scope. `labels` makes it a
    * labeled-break target (`lbl: { ... break lbl; ... }` and the wrapper
-   * the frontend puts around labeled non-loop statements). */
-  | { kind: "block"; body: IrStmt[]; labels?: string[]; loc: SrcLoc }
+   * the frontend puts around labeled non-loop statements). `writePrefix`
+   * (SEMANTICS.md S156) marks the block as ONE record field write or
+   * delete with its GH #132 order note: that many leading operand
+   * declarations, then the note and the write, which the integrity pass
+   * (frontend/lowering/integrity-writes.ts) guards together so a refused
+   * write leaves the note unwritten too. */
+  | { kind: "block"; body: IrStmt[]; labels?: string[]; writePrefix?: number; loc: SrcLoc }
   /** `throw v`. Any non-void value type can be thrown; ownership of a
    * refcounted value MOVES into the runtime's exception cell. Terminates
    * the path like `return`: control unwinds to the innermost enclosing

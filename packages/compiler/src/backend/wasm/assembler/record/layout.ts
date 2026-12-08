@@ -133,12 +133,13 @@ export const recordLayoutPart = {
         fields.push({ storage: overflow === null ? I32 : this.maps.mapRef(overflow), mutable: true });
       }
       if (recordOrderSlot(shape) !== null) fields.push({ storage: this.mapTypeSoft(arrayOf(IR_F64)), mutable: true }, { storage: F64, mutable: true });
-      if (this.recordIdhSlot(shape) !== null) fields.push({ storage: I32, mutable: true });
+      this.pushRecordTail(shape, fields);
       built.push({ id, fields, overflow });
     }
     for (const { id, fields } of built) {
       this.mb.defineType(this.recordReserved.get(id)!, { kind: "struct", fields });
-      if (this.recordIdhSlot(this.recordShapes.get(id)!) !== null) addZeroTailType(this.recordReserved.get(id)!);
+      const tail = this.recordTailN(this.recordShapes.get(id)!);
+      if (tail > 0) addZeroTailType(this.recordReserved.get(id)!, tail);
     }
     this.mb.endRecGroup();
     this.recGroupOpen = false;
@@ -176,6 +177,7 @@ export const recordLayoutPart = {
         overflow,
         order: recordOrderSlot(shape),
         idh: this.recordIdhSlot(shape),
+        level: this.recordLevelSlot(shape),
       });
       this.recordReserved.delete(id);
     }
@@ -220,7 +222,7 @@ export const recordLayoutPart = {
     if (reserved !== undefined) {
       const shape = this.recordShapes.get(shapeId);
       if (shape === undefined) throw new Error(`unknown record shape ${shapeId}`);
-      return { struct: reserved, fieldIndex: new Map(shape.fields.map((f, i) => [f.name, i])), overflow: null, order: recordOrderSlot(shape), idh: this.recordIdhSlot(shape) };
+      return { struct: reserved, fieldIndex: new Map(shape.fields.map((f, i) => [f.name, i])), overflow: null, order: recordOrderSlot(shape), idh: this.recordIdhSlot(shape), level: this.recordLevelSlot(shape) };
     }
     const shape = this.recordShapes.get(shapeId);
     if (shape === undefined) throw new Error(`unknown record shape ${shapeId}`);
@@ -244,7 +246,7 @@ export const recordLayoutPart = {
       fields.push({ storage: overflow === null ? I32 : this.maps.mapRef(overflow), mutable: true });
     }
     if (recordOrderSlot(shape) !== null) fields.push({ storage: this.mapTypeSoft(arrayOf(IR_F64)), mutable: true }, { storage: F64, mutable: true });
-    if (this.recordIdhSlot(shape) !== null) fields.push({ storage: I32, mutable: true });
+    this.pushRecordTail(shape, fields);
     this.recordInFlight.delete(shapeId);
     // A self-recursive shape poisoned its own cache entry while its
     // fields mapped — keep the refusal, never the placeholder struct.
@@ -273,9 +275,9 @@ export const recordLayoutPart = {
     // — so `overflow` is always null on this branch in practice.)
     const struct = shapeId.startsWith(FRAME_SHAPE_PREFIX)
       ? this.mb.subStructType(`frame:${shapeId}`, fields, this.frameBaseType())
-      : this.recordIdhSlot(shape) !== null ? this.mb.idSlotStructType(fields) : this.mb.structType(fields);
-    const made: RecordInfo = { struct, fieldIndex: new Map(shape.fields.map((f, i) => [f.name, i])), overflow, order: recordOrderSlot(shape), idh: this.recordIdhSlot(shape) };
-    if (made.idh !== null) addZeroTailType(struct);
+      : this.recordTailN(shape) > 0 ? this.mb.idSlotStructType(fields, this.recordTailN(shape)) : this.mb.structType(fields);
+    const made: RecordInfo = { struct, fieldIndex: new Map(shape.fields.map((f, i) => [f.name, i])), overflow, order: recordOrderSlot(shape), idh: this.recordIdhSlot(shape), level: this.recordLevelSlot(shape) };
+    if (this.recordTailN(shape) > 0) addZeroTailType(struct, this.recordTailN(shape));
     this.recordInfos.set(shapeId, made);
     return made;
   },

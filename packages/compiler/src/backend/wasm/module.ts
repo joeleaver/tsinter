@@ -229,9 +229,10 @@ export class ModuleBuilder {
    * code.ts's zero tail rewrites struct.new for. Sharing an index with an
    * internal struct of the same layout would hand that struct an extra
    * operand (an invalid module). Identical layouts canonicalize to one
-   * runtime type either way, so nothing else changes. */
-  idSlotStructType(fields: FieldType[]): number {
-    const key = `idslot|s:${fields.map((f) => `${storageKey(f.storage)}:${f.mutable ? "m" : "c"}`).join(",")}`;
+   * runtime type either way, so nothing else changes. `tail` is how many
+   * zero-started i32 slots end it (2: an idh and an S156 level). */
+  idSlotStructType(fields: FieldType[], tail = 1): number {
+    const key = `idslot${tail === 1 ? "" : tail}|s:${fields.map((f) => `${storageKey(f.storage)}:${f.mutable ? "m" : "c"}`).join(",")}`;
     return this.internType(key, { kind: "struct", fields });
   }
 
