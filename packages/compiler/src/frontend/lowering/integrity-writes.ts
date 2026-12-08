@@ -17,11 +17,11 @@
  * checks extensibility in both modes; an initializer-less field's define
  * (`seedOnly`, nothing to store) becomes that check alone, or nothing when
  * the class is not frozen. A frozen class hierarchy first gets its
- * presence count (integrity-presence.ts): its constructors record how many
- * public fields are properties so far, and the helper of a write to a
- * field not yet defined refuses it as an add. A representation nothing
- * freezes is untouched,
- * so a program without a typed freeze lowers exactly as before.
+ * presence word (integrity-presence.ts): its constructors and the first
+ * writes of its assigned fields record which public fields are properties
+ * so far, and the helper of a write to a field not yet defined refuses it
+ * as an add. A representation nothing freezes is untouched, so a program
+ * without a typed freeze lowers exactly as before.
  *
  * Out of tier, by name at compile time: a frozen representation crossing
  * into dynamic code (a view or a dynamic copy), where the dynamic side
@@ -151,8 +151,8 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
      * receiver may hold its slot's undefined, which the write itself
      * reports). */
     const cond = (o: IrExpr, maybeUndef: boolean, op: WriteOp, field: string | null, k: IrExpr | null, loc: SrcLoc, overflowOnly?: true): IrExpr => {
-      const ord = o.type.kind === "object" && field !== null ? presence.ordOf(o.type.className, field) : null;
-      const site = { type: o.type, field, op, sloppy: sloppyAt(loc), ...(overflowOnly ? { overflowOnly } : {}), ...(ord !== null ? { ord } : {}) };
+      const p = o.type.kind === "object" && field !== null ? presence.presenceOf(o.type.className, field) : null;
+      const site = { type: o.type, field, op, sloppy: sloppyAt(loc), ...(overflowOnly ? { overflowOnly } : {}), ...(p !== null ? { presence: p } : {}) };
       const callee = writeHelper(L, site, loc);
       const call: IrExpr = { kind: "call", callee, args: k === null ? [o] : [o, k], type: BOOL, loc };
       const base = or(not(leveled(o, loc), loc), call, loc);

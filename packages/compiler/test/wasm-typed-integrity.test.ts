@@ -40,12 +40,6 @@ const REFUSALS: { id: string; src: string; message: RegExp }[] = [
   // The checker types `Object.freeze(new V())` as Readonly<V>, a record:
   // binding the result takes S125's named copy refusal, never a copy.
   { id: "r13-class-result-bound", src: "export {};\nclass V { a = 1; }\nconst v = Object.freeze(new V());\nconsole.log(v.a);", message: /^SC1090 a 'V' value where '.*' is expected: the slot would hold a COPY/ },
-  // An assigned field's first write the presence count cannot place
-  // exactly (integrity-presence.ts).
-  { id: "r15-either-order", src: "export {};\nclass D {\n  declare q: string;\n  declare r: string;\n  constructor(c: boolean) { this.init(c); Object.preventExtensions(this); this.q = \"b\"; this.r = \"s\"; }\n  init(c: boolean): void { if (c) this.r = \"x\"; }\n}\nconsole.log(new D(true).q);", message: /^SC1090 Object\.freeze\/seal\/preventExtensions of an instance of 'D', whose fields 'r' and 'q' may become properties in either order/ },
-  { id: "r16-base-constructor-code", src: "export {};\nclass B { b = 1; constructor() { this.hook(); } hook(): void {} }\nclass D extends B {\n  declare q: string;\n  constructor() { super(); Object.freeze(this); this.q = \"z\"; }\n  hook(): void { this.q = \"x\"; }\n}\ntry { new D(); } catch (e) { console.log((e as Error).message); }", message: /^SC1090 Object\.freeze\/seal\/preventExtensions of an instance of 'D', whose field 'q' may become a property while its class's construction runs code, before the field definitions finish/ },
-  { id: "r17-late-field-then-subclass", src: "export {};\nclass D { declare q: string; set(): void { this.q = \"x\"; } }\nclass E extends D { e = 1; }\nconst d = new E();\nd.set();\nObject.freeze(d);\nconsole.log(d.q);", message: /^SC1090 Object\.freeze\/seal\/preventExtensions of an instance of 'D', whose field 'q' may become a property after its constructor returns, after the fields of subclass 'E'/ },
-  { id: "r14-return-before-assignment", src: "export {};\nclass D {\n  declare q: string;\n  constructor(skip: boolean) {\n    if (skip) return;\n    this.q = \"x\";\n  }\n}\nconst d = new D(false);\nObject.freeze(d);\nconsole.log(d.q);", message: /^SC1090 Object\.freeze\/seal\/preventExtensions of an instance of 'D', whose constructor can return before its first assignment of 'q' makes it a property/ },
 ];
 
 describe("S156 stops by name", () => {
@@ -323,6 +317,128 @@ Object.freeze(c3);
 console.log(++c3.a, c3.a);
 console.log([c3.b--][0], c3.b);`,
   },
+  // Construction-window reach (integrity-presence-reach.ts): a field whose
+  // first write the constructor's earlier code cannot reach is counted;
+  // one it may reach, or whose instance escapes, keeps a bit.
+  {
+    // Two top-level first assignments after code that never sees the
+    // instance, and a method writing both after construction.
+    id: "reach-unreached-two-fields",
+    src: `export {};
+class D { declare q: string; declare r: string;
+  constructor() { console.log("init"); this.q = "a"; this.r = "b"; }
+  set(): void { this.q = "x"; this.r = "y"; } }
+const d = new D(); d.set(); Object.freeze(d); console.log(d.q, d.r, Object.isFrozen(d));
+const e = new D(); Object.freeze(e);
+try { e.set(); } catch (err) { console.log((err as Error).message); }`,
+  },
+  {
+    // A base with fields whose constructor runs code that never sees the
+    // instance.
+    id: "reach-unreached-base-code",
+    src: `export {};
+class B { b = 1; constructor() { console.log("B"); } }
+class D extends B { declare q: string; constructor() { super(); this.q = "a"; } set(): void { this.q = "x"; } }
+const d = new D(); d.set(); Object.freeze(d); console.log(d.q, Object.isFrozen(d));`,
+  },
+  {
+    // Two fields that may become properties in either order (the old r15
+    // stop): each keeps a bit.
+    id: "reach-either-order",
+    src: `export {};
+class D {
+  declare q: string;
+  declare r: string;
+  constructor(c: boolean) {
+    this.init(c);
+    Object.preventExtensions(this);
+    try { this.q = "b"; } catch (e) { console.log((e as Error).message); }
+    try { this.r = "s"; } catch (e) { console.log((e as Error).message); }
+  }
+  init(c: boolean): void { if (c) this.r = "x"; }
+}
+const t = new D(true); console.log(t.q, t.r, Object.isFrozen(t), Object.isSealed(t));
+const f = new D(false); console.log(f.q, f.r, Object.isFrozen(f));`,
+  },
+  {
+    // A base with fields whose constructor calls a writer a subclass
+    // overrides (the old r16 stop), through a chain of calls.
+    id: "reach-base-hook-chain",
+    src: `export {};
+function relay(b: B): void { b.hook(); }
+class B { b = 1; constructor() { relay(this); } hook(): void {} }
+class D extends B {
+  declare q: string;
+  constructor() { super(); Object.freeze(this); try { this.q = "z"; } catch (e) { console.log((e as Error).message); } }
+  hook(): void { this.q = "x"; }
+}
+const d = new D(); console.log(d.q, Object.isFrozen(d));`,
+  },
+  {
+    // A field with no top-level write whose subclass defines fields (the
+    // old r17 stop), and a constructor that can return before its first
+    // assignment (the old r14 stop).
+    id: "reach-late-and-early-return",
+    src: `export {};
+class D { declare q: string; set(): void { this.q = "x"; } }
+class E extends D { e = 1; }
+const d = new E(); console.log(Object.isFrozen(Object.preventExtensions(new E())));
+d.set(); Object.freeze(d); console.log(d.q, Object.isFrozen(d));
+const p = new E(); Object.preventExtensions(p);
+try { p.set(); } catch (err) { console.log((err as Error).message); }
+class R {
+  declare q: string;
+  constructor(skip: boolean) { if (skip) return; this.q = "x"; }
+  set(): void { this.q = "y"; }
+}
+const r = new R(true); r.set(); Object.freeze(r); console.log(r.q, Object.isFrozen(r));
+const s = new R(true); Object.seal(s);
+try { s.set(); } catch (err) { console.log((err as Error).message); }
+console.log(Object.isFrozen(s), Object.isFrozen(Object.freeze(new R(false))));`,
+  },
+  {
+    // The instance escapes before the first assignment: into a global
+    // (then the constructor throws, leaving it half-built), and into a
+    // closure that writes the field.
+    id: "reach-escape",
+    src: `export {};
+let leak: D | null = null;
+class D {
+  declare q: string;
+  constructor(fail: boolean) { leak = this; if (fail) throw new Error("boom"); this.q = "a"; }
+  set(): void { this.q = "x"; }
+}
+try { new D(true); } catch (e) { console.log((e as Error).message); }
+const l = leak!;
+console.log(Object.isFrozen(Object.preventExtensions(l)));
+try { l.set(); } catch (e) { console.log((e as Error).message); }
+try { new D(true); } catch (e) { console.log((e as Error).message); }
+const m = leak!; m.set(); Object.freeze(m);
+try { m.set(); } catch (e) { console.log((e as Error).message); }
+console.log(m.q, Object.isFrozen(m));
+class C {
+  declare q: string;
+  constructor(run: boolean) {
+    const w = (): void => { this.q = "c"; };
+    if (run) w();
+    Object.preventExtensions(this);
+    try { this.q = "a"; } catch (e) { console.log((e as Error).message); }
+  }
+}
+console.log(new C(true).q, new C(false).q);`,
+  },
+  {
+    // A subclass redefines a base's floating field with an initializer.
+    id: "reach-redefined-floating-field",
+    src: `export {};
+class B { declare q: string; set(): void { this.q = "x"; } }
+class D extends B { q = "d"; }
+const d = new D(); Object.freeze(d); console.log(d.q, Object.isFrozen(d));
+try { d.set(); } catch (e) { console.log((e as Error).message); }
+const b = new B(); Object.preventExtensions(b);
+try { b.set(); } catch (e) { console.log((e as Error).message); }
+console.log(b.q, Object.isFrozen(b));`,
+  },
 ];
 
 describe("S156 rows against Node", () => {
@@ -370,8 +486,10 @@ describe("S156 where the level lives", () => {
 describe("S156 what the presence count costs", () => {
   // A constructor of a frozen hierarchy stores the count once after its
   // defines, once more before an initializer that runs code (when defines
-  // precede it), and once after each first assignment; a class without a
-  // public field, and a hierarchy nothing freezes, store nothing.
+  // precede it), and once after each fixed field's first assignment; a
+  // floating field's bit is set at each write that may be its first; a
+  // class without a public field, and a hierarchy nothing freezes, store
+  // nothing.
   test("the count stores per constructor", async () => {
     const src = `export {};
 const make = (): number => 7;
@@ -379,10 +497,22 @@ class A { a = 1; b = "x"; constructor() { Object.freeze(this); } }
 class B extends A { c = 2; }
 class C extends B { #hidden = 1; peek(): number { return this.#hidden; } }
 class D extends C { d = 1; e = make(); f = 3; }
-class E { declare q: string; constructor() { this.q = "q"; this.q = "r"; } }
+class E { declare q: string; constructor() { this.q = "q"; this.q = "r"; } set(): void { this.q = "s"; } }
+class F {
+  declare q: string;
+  declare r: string;
+  constructor() { this.init(); this.q = "a"; this.r = "b"; }
+  init(): void { this.r = "x"; }
+  later(): void { this.q = "y"; }
+}
 class Plain { p = 1; }
-Object.freeze(new E());
-console.log(new D().peek(), new Plain().p, Object.isFrozen(new A()));`;
+const e = new E();
+e.set();
+Object.freeze(e);
+const f = new F();
+f.later();
+Object.freeze(f);
+console.log(new D().peek(), new Plain().p, Object.isFrozen(new A()), e.q, f.q);`;
     const dir = join(scratch, "presence-stores");
     mkdirSync(dir, { recursive: true });
     const entry = join(dir, "main.ts");
@@ -390,18 +520,29 @@ console.log(new D().peek(), new Plain().p, Object.isFrozen(new A()));`;
     const res = await compile(entry, { outPath: join(dir, "p.wasm"), outDir: dir, backend: "wasm", emitIr: true });
     expect(res.ok, res.ok ? "" : res.diagnostics.map((d) => d.message).join("\n")).toBe(true);
     const ir = JSON.parse(readFileSync(join(dir, "main.ir.json"), "utf8")) as { functions: { name: string; body: unknown }[] };
-    const stores = (n: unknown): { count: number; afterAdd: boolean }[] => {
+    type S = { set: number; keep: number; guarded: boolean };
+    const stores = (n: unknown): S[] => {
       if (n === null || typeof n !== "object") return [];
       const r = n as Record<string, unknown>;
-      const here = r["kind"] === "typedDefined" ? [{ count: r["count"] as number, afterAdd: r["afterAdd"] === true }] : [];
+      const here = r["kind"] === "typedDefined" ? [{ set: r["set"] as number, keep: r["keep"] as number, guarded: r["guarded"] === true }] : [];
       return [...here, ...Object.values(r).flatMap(stores)];
     };
-    const of = (cls: string): { count: number; afterAdd: boolean }[] => stores(ir.functions.find((f) => f.name === `%${cls}.constructor`)?.body);
-    expect(of("A")).toEqual([{ count: 2, afterAdd: true }]);
-    expect(of("B")).toEqual([{ count: 3, afterAdd: true }]);
+    const fnOf = (name: string): S[] => stores(ir.functions.find((f) => f.name === name)?.body);
+    const of = (cls: string): S[] => fnOf(`%${cls}.constructor`);
+    expect(of("A")).toEqual([{ set: 2, keep: 0, guarded: false }]);
+    expect(of("B")).toEqual([{ set: 3, keep: 0, guarded: false }]);
     expect(of("C")).toEqual([]);
-    expect(of("D")).toEqual([{ count: 4, afterAdd: true }, { count: 6, afterAdd: true }]);
-    expect(of("E")).toEqual([{ count: 1, afterAdd: false }]);
+    expect(of("D")).toEqual([{ set: 4, keep: 0, guarded: false }, { set: 6, keep: 0, guarded: false }]);
+    // Fixed fields: one store after the first top-level assignment, none
+    // in a method that writes them after construction.
+    expect(of("E")).toEqual([{ set: 1, keep: 0, guarded: true }]);
+    expect(fnOf("%E.set")).toEqual([]);
+    // 'r' floats (init() writes it first): its bit (2, above the one-bit
+    // count of fixed 'q') is set at each write that may be first; q's
+    // count store keeps it.
+    expect(of("F")).toEqual([{ set: 1, keep: 2, guarded: true }, { set: 2, keep: 2 ** 30 - 1, guarded: true }]);
+    expect(fnOf("%F.init")).toEqual([{ set: 2, keep: 2 ** 30 - 1, guarded: true }]);
+    expect(fnOf("%F.later")).toEqual([]);
     expect(of("Plain")).toEqual([]);
   }, 600_000);
 });

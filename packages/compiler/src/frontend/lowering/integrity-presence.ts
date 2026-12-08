@@ -9,73 +9,104 @@
  * their first write, wherever it runs. Before that point a write on a
  * non-extensible instance adds a property (and is refused), and an
  * integrity query sees fewer properties. Here every field is a slot from
- * allocation, so a frozen hierarchy counts, per instance, how many of
- * these PRESENCE EVENTS have run (the count sits in the level slot's low
- * bits, backend/wasm/assembler/integrity/typed-integrity.ts).
+ * allocation, so a frozen hierarchy records, per instance, which fields
+ * are properties so far, in the level slot's low 30 bits
+ * (backend/wasm/assembler/integrity/typed-integrity.ts). Two encodings
+ * share those bits, the PRESENCE word:
  *
- * Each public field of a hierarchy gets an ordinal: its event's position
- * in the run of events from the root down (a class's events follow all of
- * its bases', since its own run after super() returns). The field is a
- * property exactly when the count is above its ordinal. A constructor
- * records the count with one `typedDefined` store after its class's
- * defines, and one more before an initializer that can run code (so the
- * count is exact whenever code runs). The count can only grow while the
- * level is 0 (a define on a non-extensible object throws), so it is exact
- * whenever something reads it, which happens only when the level is not 0.
+ * - A COUNT, in the low bits, for the fields whose events run in an order
+ *   fixed at compile time: every define, from the root down (a class's
+ *   follow all of its bases', since its own run after super() returns),
+ *   and each FIXED assigned field. Each such field has an ordinal and is
+ *   a property exactly when the count is above it. A constructor stores
+ *   the count after its defines, once more before an initializer that can
+ *   run code (so the count is exact whenever code runs), and after the
+ *   top-level `this.f = …` of each fixed field.
+ * - One BIT, above the count, for each FLOATING assigned field: one whose
+ *   first write may not be its constructor's top-level assignment. Every
+ *   write that may be its first sets the bit, so the order among such
+ *   fields, and against the defines, never matters.
  *
- * An assigned field's event happens in a WINDOW of its class's constructor
- * statements: from the first that may write it (one holding a write of it,
- * or, when another function writes it, the first that runs program code)
- * to the first top-level `this.f = …`, which must.
- * Each write in the window that may be the first is followed by a store
- * that raises the count past the field only when the count is exactly the
- * field's ordinal (and the level 0), and so does the top-level write. A
- * field with no top-level write is LATE: its window stays open after the
- * constructor returns, so it must be the last event of every instance that
- * has it, and every write of it stores.
+ * An assigned field is fixed when its constructor has a top-level
+ * `this.f = …` (S) that runs on every path that returns (no `return`
+ * before it), after its class's defines, and nothing that runs before S
+ * can write `f` on the instance: the code before S, base constructors,
+ * initializers and every function the instance is handed to, transitively
+ * (integrity-presence-reach.ts), write no `f` through it, and the instance
+ * does not escape before S. Otherwise it floats. A floating field whose S
+ * is certain and whose instance does not escape needs the bit set only at
+ * S and at the writes that reach it; any other floating field at every
+ * write of it in the program.
  *
- * Out of tier, by name (SC1090), where the count could not be exact:
- * windows that overlap (two fields that may become properties in either
- * order), a window that opens before its class's field definitions have
- * all run (a base constructor or an initializer that runs code, while
- * another function writes the field), two late fields, a late field
- * with a subclass that defines fields, a constructor that can return
- * before its field's top-level write, and a write that needs a store
- * through a receiver that is not a class instance. */
-import { VOID, type IrExpr, type IrFunction, type IrStmt, type SrcLoc } from "../../ir/nodes.js";
+ * Stores only ever happen on a hierarchy something freezes, and every
+ * store after a write is guarded by "the level is 0" (a refused write in
+ * sloppy code adds nothing). The words grow only while the level is 0 (an
+ * add or a define on a non-extensible object throws or is skipped), so
+ * they are exact whenever something reads them, which happens only when
+ * the level is not 0.
+ *
+ * Out of tier, by name (SC1090): a hierarchy whose count and bits need
+ * more than 30 bits, and a write that may be a field's first through a
+ * receiver that is not a class instance (no store can follow it). */
+import { type IrExpr, type IrFunction, type IrStmt, type SrcLoc } from "../../ir/nodes.js";
 import { unsupportedDiag } from "../../diagnostics/diagnostic.js";
 import type { ClassInfo } from "./classes/class-info.js";
 import { declaresField, inheritsField } from "./classes/constructors.js";
-import { descendantsOf, isPropField } from "./integrity-helpers.js";
-import { collectSites, holds, inert, quietness, storeAfterSites, type Site } from "./integrity-presence-sites.js";
+import { descendantsOf, isPropField, PRESENCE_MASK } from "./integrity-helpers.js";
+import { instanceReach, type Reach } from "./integrity-presence-reach.js";
+import { collectSites, inert, presenceStore, storeAfterSites, type Site, type Store } from "./integrity-presence-sites.js";
 import type { Lowerer } from "./lowerer.js";
 
-/** One class's presence events: where its run starts, the ordinal of each
- * field whose event it runs, the top-level first assignments among them,
- * and its late field. */
+/** A floating assigned field: the writes that may be its first. */
+interface Floating {
+  name: string;
+  writes: Site["node"][];
+}
+
+/** One class's presence events: where its run of the count starts, the
+ * ordinal of each field it counts, the top-level first assignments of
+ * its fixed fields, and its floating fields. */
 interface ClassEvents {
   base: number;
   ords: Map<string, number>;
-  /** The top-level constructor statements that are first assignments,
+  /** The top-level statements that are fixed fields' first assignments,
    * with the count each one makes. */
   firstAssigns: Map<IrStmt, number>;
-  late: string | null;
+  floating: Floating[];
+  /** The bit of each floating field (set once the hierarchy is laid out). */
+  bits: Map<string, number>;
+  layout: Layout;
 }
 
-/** The ordinals of every frozen hierarchy's fields. */
+/** How a hierarchy's presence word is split. */
+interface Layout {
+  /** The count's bits. */
+  countMask: number;
+  /** The floating fields' bits (0 when there are none). */
+  bitsMask: number;
+}
+
+/** Where a field's presence is read: it is a property once the instance's
+ * presence word, masked by `mask`, is above `above`. */
+export interface Presence {
+  mask: number;
+  above: number;
+}
+
+/** The presence of every frozen hierarchy's fields. */
 export interface PresenceTable {
-  /** The ordinal of `field` on an instance of `className`, or null when
+  /** Where `field` of an instance of `className` is recorded, or null when
    * its hierarchy is not frozen (the field is then always a property). */
-  ordOf(className: string, field: string): number | null;
+  presenceOf(className: string, field: string): Presence | null;
 }
 
 /** What the pass shares across classes. */
 interface Cx {
   L: Lowerer;
   sites: Map<string, Site[]>;
-  quiet: (n: unknown) => boolean;
-  /** Writes to follow with a count store, with the count. */
-  marked: Map<object, number>;
+  reach: (region: unknown, thisId: string) => Reach;
+  /** Writes to follow with a store. */
+  marked: Map<object, Store>;
 }
 
 /** Does `s` hold a `return` (closures are lifted functions, so a nested
@@ -106,27 +137,11 @@ function thisFieldSet(s: IrStmt, thisId: string): (IrStmt & { kind: "fieldSet" }
 
 const ctorName = (c: ClassInfo): string => `%${c.def.name}.constructor`;
 
-/** An assigned field's window in its constructor's top-level statements:
- * the first that may write it (T) and the first that must (S, Infinity
- * when none does: a late field), with its writes. */
-interface Window {
-  name: string;
-  T: number;
-  S: number;
-  /** The first statement that runs program code, when a function other
-   * than the constructor writes the field (else Infinity). */
-  Tr: number;
-  /** Its writes in the constructor, and in other functions. */
-  here: Site["node"][];
-  elsewhere: Site["node"][];
-}
-
-/** The events of class `c` (its bases' already in the table); pushes a
- * diagnostic at `freezeLoc` for an assigned field whose event it cannot
- * place exactly. */
-function classEvents(cx: Cx, c: ClassInfo, base: number, fn: IrFunction | undefined, freezeLoc: SrcLoc): ClassEvents {
+/** The events of class `c` (its bases' already counted from `base`). */
+function classEvents(cx: Cx, c: ClassInfo, base: number, fn: IrFunction | undefined, layout: Layout): ClassEvents {
   const ords = new Map<string, number>();
   const firstAssigns = new Map<IrStmt, number>();
+  const events: ClassEvents = { base, ords, firstAssigns, floating: [], bits: new Map(), layout };
   const next = (): number => base + ords.size;
   for (const pp of c.paramProps ?? []) if (isPropField(pp.name) && !inheritsField(c, pp.name) && !ords.has(pp.name)) ords.set(pp.name, next());
   const assigned: string[] = [];
@@ -135,115 +150,117 @@ function classEvents(cx: Cx, c: ClassInfo, base: number, fn: IrFunction | undefi
     if (f.initializer !== undefined || declaresField(c, f.name)) ords.set(f.name, next());
     else assigned.push(f.name);
   }
-  if (assigned.length === 0) return { base, ords, firstAssigns, late: null };
-  const refuse = (what: string): void => {
-    cx.L.pushDiag(unsupportedDiag("SC1090", freezeLoc, `Object.freeze/seal/preventExtensions of an instance of '${c.def.name}', whose ${what} (SEMANTICS.md S156)`));
-  };
+  if (assigned.length === 0) return events;
   const body = fn?.body ?? [];
   const thisId = fn?.params[0]?.localId;
+  const at = (s: IrStmt): (IrStmt & { kind: "fieldSet" }) | null => (thisId === undefined ? null : thisFieldSet(s, thisId));
   // The last statement that runs an event before this class's assigned
-  // fields: one of its defines, or the super() call when the bases have
-  // events (with no constructor function, the base's construction runs
-  // before anything).
+  // fields: one of its defines, or the super() call.
   const baseCall = c.base === null ? null : ctorName(c.base);
   let floor = -1;
   body.forEach((s, i) => {
-    const w = thisId === undefined ? null : thisFieldSet(s, thisId);
-    if ((w !== null && w.define !== undefined && ords.has(w.field)) || (base > 0 && baseCall !== null && calls(s, baseCall))) floor = i;
+    const w = at(s);
+    if ((w !== null && w.define !== undefined && ords.has(w.field)) || (baseCall !== null && calls(s, baseCall))) floor = i;
   });
-  let firstLoud = Infinity;
-  if (fn !== undefined) {
-    const i = body.findIndex((s) => !cx.quiet(s));
-    if (i >= 0) firstLoud = i;
-  } else if (base > 0 && baseCall !== null && !cx.quiet({ kind: "call", callee: baseCall, args: [] })) {
-    firstLoud = -1;
-  }
-  const wins: Window[] = assigned.map((name) => {
-    const sites = cx.sites.get(`${c.def.name}\0${name}`) ?? [];
-    const here = sites.filter((s) => s.fn === fn).map((s) => s.node);
-    const elsewhere = sites.filter((s) => s.fn !== fn).map((s) => s.node);
-    const hereSet = new Set<object>(here);
-    let S = body.findIndex((s) => {
-      const w = thisId === undefined ? null : thisFieldSet(s, thisId);
-      return w !== null && w.define === undefined && w.field === name;
+  const fixed: { name: string; S: number }[] = [];
+  for (const name of assigned) {
+    const S = body.findIndex((s) => {
+      const w = at(s);
+      return w !== null && w.define === undefined && w.seedOnly !== true && w.field === name;
     });
-    if (S < 0) S = Infinity;
-    const tn = body.findIndex((s) => holds(s, hereSet));
-    const Tr = elsewhere.length > 0 ? firstLoud : Infinity;
-    return { name, T: Math.min(tn < 0 ? Infinity : tn, Tr), S, Tr, here, elsewhere };
-  });
-  for (const w of wins) {
-    if (w.S !== Infinity && body.slice(0, w.S).some(returns)) refuse(`constructor can return before its first assignment of '${w.name}' makes it a property`);
-    if (w.T <= floor) refuse(`field '${w.name}' may become a property while its class's construction runs code, before the field definitions finish`);
-  }
-  const placed = wins.filter((w) => w.S !== Infinity).sort((a, b) => a.T - b.T);
-  const late = wins.filter((w) => w.S === Infinity);
-  if (late.length > 1) refuse(`fields '${late[0]!.name}' and '${late[1]!.name}' may become properties after its constructor returns, in either order`);
-  const ordered = [...placed, ...late.slice(0, 1)];
-  for (let i = 1; i < ordered.length; i++) {
-    const a = ordered[i - 1]!;
-    const b = ordered[i]!;
-    if (a.S >= b.T) refuse(`fields '${a.name}' and '${b.name}' may become properties in either order`);
-  }
-  const mark = (n: Site["node"], count: number): void => {
-    if (n.obj.type.kind !== "object") refuse(`field '${n.field}' is written through a '${cx.L.fmt(n.obj.type)}' value, which keeps no count`);
-    else cx.marked.set(n, count);
-  };
-  for (const w of ordered) {
-    const ord = next();
-    ords.set(w.name, ord);
-    if (w.S === Infinity) {
-      // Late: any write may be the first.
-      for (const n of [...w.here, ...w.elsewhere]) mark(n, ord + 1);
+    const all = (): Site["node"][] => (cx.sites.get(`${c.def.name}\0${name}`) ?? []).map((s) => s.node);
+    // No top-level assignment, or a return before it: the field may first
+    // be written after the constructor returns, anywhere.
+    if (S < 0 || thisId === undefined || returns(body.slice(0, S))) {
+      events.floating.push({ name, writes: all() });
       continue;
     }
-    const first = body[w.S]!;
-    firstAssigns.set(first, ord + 1);
-    // A write in the constructor up to the top-level one may come first,
-    // and one elsewhere when code runs before the top-level write.
-    const upTo = body.slice(0, w.S + 1);
-    for (const n of w.here) if (n !== first && holds(upTo, new Set([n]))) mark(n, ord + 1);
-    if (w.Tr <= w.S) for (const n of w.elsewhere) mark(n, ord + 1);
+    const first = body[S]!;
+    const r = cx.reach(body.slice(0, S + 1), thisId);
+    if (r.escapes) {
+      events.floating.push({ name, writes: all() });
+      continue;
+    }
+    const early = r.writes.filter((n) => n !== first && n.field === name);
+    if (early.length > 0 || S <= floor) {
+      events.floating.push({ name, writes: [first as Site["node"], ...early] });
+      continue;
+    }
+    fixed.push({ name, S });
   }
-  return { base, ords, firstAssigns, late: late[0]?.name ?? null };
+  for (const { name, S } of fixed.sort((a, b) => a.S - b.S)) {
+    const ord = next();
+    ords.set(name, ord);
+    firstAssigns.set(body[S]!, ord + 1);
+  }
+  return events;
 }
 
 /** Builds the table for the frozen hierarchies `roots` (each with the
- * location of a freeze of it) and inserts the count stores: each
- * constructor's, and those after writes that may be a field's first. */
+ * location of a freeze of it) and inserts the stores: each constructor's,
+ * and those after writes that may be a field's first. */
 export function presencePass(L: Lowerer, functions: IrFunction[], roots: ReadonlyMap<string, SrcLoc>): PresenceTable {
   const byName = new Map(functions.map((f) => [f.name, f]));
   const table = new Map<string, ClassEvents>();
-  const cx: Cx = { L, sites: roots.size === 0 ? new Map() : collectSites(L, functions), quiet: quietness(functions), marked: new Map() };
+  if (roots.size === 0) return { presenceOf: () => null };
+  const cx: Cx = { L, sites: collectSites(L, functions), reach: instanceReach(functions), marked: new Map() };
   for (const [rootName, loc] of roots) {
     const root = L.classes.get(rootName);
     if (root === undefined) continue;
-    for (const c of [root, ...descendantsOf(root)]) {
+    const layout: Layout = { countMask: 0, bitsMask: 0 };
+    const classes = [root, ...descendantsOf(root)];
+    for (const c of classes) {
       const b = c.base === null ? undefined : table.get(c.base.def.name);
       const start = b === undefined ? 0 : b.base + b.ords.size;
-      const fn = byName.get(ctorName(c));
-      const events = classEvents(cx, c, start, fn, loc);
-      table.set(c.def.name, events);
-      if (fn !== undefined && events.ords.size > 0) insertStores(fn, events);
+      table.set(c.def.name, classEvents(cx, c, start, byName.get(ctorName(c)), layout));
     }
-    // A late field's event may come after its constructor returns, so no
-    // subclass may define a field after it.
-    for (const c of [root, ...descendantsOf(root)]) {
-      const late = table.get(c.def.name)?.late ?? null;
-      const later = late === null ? undefined : descendantsOf(c).find((d) => (table.get(d.def.name)?.ords.size ?? 0) > 0);
-      if (later !== undefined) {
-        L.pushDiag(unsupportedDiag("SC1090", loc, `Object.freeze/seal/preventExtensions of an instance of '${c.def.name}', whose field '${late}' may become a property after its constructor returns, after the fields of subclass '${later.def.name}' (SEMANTICS.md S156)`));
+    // Lay the word out: the count's bits, then one bit per floating field.
+    const maxCount = Math.max(0, ...classes.map((c) => table.get(c.def.name)!).map((e) => e.base + e.ords.size));
+    const countBits = 32 - Math.clz32(maxCount);
+    const floating = classes.flatMap((c) => table.get(c.def.name)!.floating.map((f) => ({ c, f })));
+    layout.countMask = 2 ** countBits - 1;
+    if (countBits + floating.length > 30) {
+      L.pushDiag(unsupportedDiag("SC1090", loc, `Object.freeze/seal/preventExtensions of an instance of '${rootName}', whose hierarchy has more fields than its integrity slot can track (${maxCount} in order and ${floating.length} assigned in any order, over 30 bits; SEMANTICS.md S156)`));
+      continue;
+    }
+    floating.forEach(({ c, f }, i) => {
+      const bit = 2 ** (countBits + i);
+      layout.bitsMask += bit;
+      table.get(c.def.name)!.bits.set(f.name, bit);
+    });
+    for (const { c, f } of floating) {
+      const bit = table.get(c.def.name)!.bits.get(f.name)!;
+      for (const n of f.writes) {
+        if (n.obj.type.kind !== "object") {
+          L.pushDiag(unsupportedDiag("SC1090", loc, `Object.freeze/seal/preventExtensions of an instance of '${c.def.name}', whose field '${n.field}' may first be written through a '${L.fmt(n.obj.type)}' value, which keeps no record of it (SEMANTICS.md S156)`));
+        } else {
+          cx.marked.set(n, { set: bit, keep: PRESENCE_MASK });
+        }
       }
+    }
+    for (const c of classes) {
+      const fn = byName.get(ctorName(c));
+      const events = table.get(c.def.name)!;
+      const baseBit = (field: string): number => {
+        for (let b = c.base; b !== null; b = b.base) {
+          const bit = table.get(b.def.name)?.bits.get(field);
+          if (bit !== undefined) return bit;
+        }
+        return 0;
+      };
+      if (fn !== undefined && (events.ords.size > 0 || layout.bitsMask !== 0)) insertStores(fn, events, baseBit);
     }
   }
   storeAfterSites(functions, cx.marked);
   return {
-    ordOf(className: string, field: string): number | null {
+    presenceOf(className: string, field: string): Presence | null {
       for (let c = L.classes.get(className) ?? null; c !== null; c = c.base) {
         const events = table.get(c.def.name);
         if (events === undefined) return null;
         const ord = events.ords.get(field);
-        if (ord !== undefined) return ord;
+        if (ord !== undefined) return { mask: events.layout.countMask, above: ord };
+        const bit = events.bits.get(field);
+        if (bit !== undefined) return { mask: bit, above: 0 };
       }
       return null;
     },
@@ -253,35 +270,38 @@ export function presencePass(L: Lowerer, functions: IrFunction[], roots: Readonl
 /** Inserts the count stores into constructor `fn` of a class with
  * `events`: after each run of its field defines (and before a define
  * whose initializer can run code, when defines precede it), and after
- * each first assignment. */
-function insertStores(fn: IrFunction, events: ClassEvents): void {
+ * each fixed field's first assignment. Each keeps the floating bits. */
+function insertStores(fn: IrFunction, events: ClassEvents, baseBit: (field: string) => number): void {
   const thisParam = fn.params[0]!;
   const thisRef: IrExpr = { kind: "varRef", localId: thisParam.localId, type: thisParam.type, loc: fn.loc };
-  const store = (count: number, afterAdd: boolean, loc: SrcLoc): IrStmt => ({
-    kind: "exprStmt",
-    expr: { kind: "typedDefined", value: { ...thisRef, loc }, count, ...(afterAdd ? { afterAdd: true as const } : {}), type: VOID, loc },
-    loc,
-  });
+  const keep = events.layout.bitsMask;
   const out: IrStmt[] = [];
-  let pending: { count: number; loc: SrcLoc } | null = null;
+  // The count so far, and the bits of base fields this class redefines.
+  let count = events.base;
+  let redefined = 0;
+  let pending: SrcLoc | null = null;
   const flush = (): void => {
-    if (pending !== null) out.push(store(pending.count, true, pending.loc));
+    if (pending !== null) out.push(presenceStore({ ...thisRef, loc: pending }, { set: count | redefined, keep }, false, pending));
     pending = null;
   };
   for (const s of fn.body) {
     const w = thisFieldSet(s, thisParam.localId);
     const ord = w !== null && w.define === "add" ? events.ords.get(w.field) : undefined;
-    if (w !== null && ord !== undefined) {
+    // A redefine of a base's floating field makes it a property too.
+    const bit = w !== null && w.define === "redefine" ? baseBit(w.field) : 0;
+    if (w !== null && (ord !== undefined || bit !== 0)) {
       // A define. Code its initializer runs must see the defines before it.
       if (w.seedOnly !== true && !inert(w.value)) flush();
       out.push(s);
-      pending = { count: ord + 1, loc: s.loc };
+      if (ord !== undefined) count = ord + 1;
+      redefined |= bit;
+      pending = s.loc;
       continue;
     }
     flush();
     out.push(s);
     const assigned = events.firstAssigns.get(s);
-    if (assigned !== undefined) out.push(store(assigned, false, s.loc));
+    if (assigned !== undefined) out.push(presenceStore({ ...thisRef, loc: s.loc }, { set: assigned, keep }, true, s.loc));
   }
   flush();
   fn.body.splice(0, fn.body.length, ...out);

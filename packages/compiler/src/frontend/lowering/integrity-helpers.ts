@@ -158,11 +158,16 @@ export interface WriteSite {
   /** A keyed write that never names a declared field (recordKeySet's
    * overflowOnly). */
   overflowOnly?: boolean;
-  /** A class field's presence ordinal (integrity-presence.ts): it is a
-   * property of the instance only once the instance's count is above it.
-   * Absent: always a property. */
-  ord?: number;
+  /** Where a class field's presence is recorded (integrity-presence.ts):
+   * it is a property of the instance only once the instance's presence
+   * word, masked by `mask`, is above `above`. Absent: always a property. */
+  presence?: { mask: number; above: number };
 }
+
+/** SEMANTICS.md S156: the bits of a class instance's level slot that
+ * record which of its public fields are properties (integrity-presence.ts);
+ * the level sits above them. */
+export const PRESENCE_MASK = 2 ** 30 - 1;
 
 /** The `%ti` write helper for `site`: (o) or (o, k) → bool. */
 export function writeHelper(L: Lowerer, site: WriteSite, loc: SrcLoc): string {
@@ -171,7 +176,7 @@ export function writeHelper(L: Lowerer, site: WriteSite, loc: SrcLoc): string {
   const tag = t.kind === "record" ? `r:${t.shapeId}` : t.kind === "object" ? `c:${t.className}` : null;
   if (tag === null) throw new Error("lowerer bug: writeHelper of a non-composite");
   const sloppy = site.sloppy && (site.op === "set" || site.op === "delete");
-  const key = `ti.w:${tag}:${site.field ?? "*"}:${site.op}:${sloppy ? "s" : "x"}${site.overflowOnly === true ? ":o" : ""}${site.ord !== undefined ? `:p${site.ord}` : ""}`;
+  const key = `ti.w:${tag}:${site.field ?? "*"}:${site.op}:${sloppy ? "s" : "x"}${site.overflowOnly === true ? ":o" : ""}${site.presence !== undefined ? `:p${site.presence.mask}.${site.presence.above}` : ""}`;
   const params = [{ id: "o.0", type: t }, ...(keyed ? [{ id: "k.0", type: STRING }] : [])];
   return lift(L, key, params, [{ id: "lv.0", type: F64 }], BOOL, loc, () => {
     const o = ref("o.0", t, loc);
@@ -212,8 +217,10 @@ export function writeHelper(L: Lowerer, site: WriteSite, loc: SrcLoc): string {
     const body: IrStmt[] = [decl("lv.0", levelOf(o, loc), loc)];
     const what = site.op === "delete" ? "a delete" : "a write";
     if (t.kind === "object") {
-      const defined: IrExpr = { kind: "typedLevel", value: o, defined: true, type: F64, loc };
-      const present = site.ord === undefined ? null : { kind: "bin", op: ">", left: defined, right: num(site.ord, loc), type: BOOL, loc } as IrExpr;
+      const p = site.presence;
+      const present: IrExpr | null = p === undefined ? null : {
+        kind: "bin", op: ">", left: { kind: "typedLevel", value: o, defined: p.mask, type: F64, loc }, right: num(p.above, loc), type: BOOL, loc,
+      };
       return [...body, ...decide(present, k)];
     }
     const shape = L.shapes.get((t as IrType & { kind: "record" }).shapeId)!;

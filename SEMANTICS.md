@@ -13934,16 +13934,25 @@ trailing i32 field, a class hierarchy one slot at its root. A program that
 never freezes a typed value compiles to the same bytes as before. A write
 to a representation that something freezes reads the level inline and
 calls an out-of-line check only when it is not 0. A frozen class
-hierarchy's slot also counts, below the level's two bits, how many of the
-instance's public fields are properties so far: each constructor of the
-hierarchy that defines public fields stores the count once after its
-defines (once more before an initializer that runs code, when defines
-precede it, and once after each first assignment of a `declare`d or
-JavaScript constructor-assigned field; a write of such a field that may be
-its first, in a branch or in code the constructor runs, adds a guarded
-store after it). Only the out-of-line check and the
-queries read it, so writes cost what they did; a class with no public field
-stores nothing.
+hierarchy's slot also records, below the level's two bits, which of the
+instance's public fields are properties so far: a count for the fields
+whose order is fixed at compile time (every define, and each `declare`d or
+JavaScript constructor-assigned field that is FIXED: its first write is
+its constructor's top-level `this.f = …`, which every returning path
+runs, and nothing before it can write the field on the instance), and one
+bit for each other such field (FLOATING). Whether earlier code can write
+the field follows the instance itself: the constructor's code before the
+assignment, base constructors, initializers and every function the
+instance is passed to, transitively (overrides included for a virtual
+call); if the instance is stored, captured, returned, thrown or handed to
+code not followed, it escapes and every write of the field anywhere may
+be first. Each constructor of the hierarchy that defines public fields
+stores the count once after its defines (once more before an initializer
+that runs code, when defines precede it, and once, guarded, after each
+fixed field's first assignment); a floating field's bit is set by a
+guarded store after each write that may be its first. Only the
+out-of-line check and the queries read the word, so writes cost what they
+did; a class with no public field stores nothing.
 
 **The stops:**
 - freeze/seal/preventExtensions of a function, a class or a `.prototype`:
@@ -13963,23 +13972,15 @@ stores nothing.
   only when the level is not 0 and the field holds undefined, which is
   rare: a record shape with an optional field almost always tracks
   presence (an ordered shape), and then the answer is exact;
-- freeze/seal/preventExtensions of an instance of a class with a
-  `declare`d (or JavaScript constructor-assigned) field whose first write
-  the count cannot place exactly: SC1090 at build time, since when that
-  field becomes a property depends on the run. Such a field's first write
-  may be anywhere (a branch, a loop, a method or function the constructor
-  calls, a method called after construction) and is exact when the field
-  has a window of its own: from the first constructor statement that may
-  write it (one holding a write of it, or, when another function writes
-  it, the first that runs program code) to its first top-level
-  `this.f = …`. Out of tier are two fields whose windows overlap (they
-  may become properties in either order), a window that opens before the
-  field definitions of the class and its bases finish (code that runs
-  before or among them, in a base constructor or an initializer, while
-  another function writes the field), a constructor that can `return`
-  before the top-level write, and, for a field with no top-level write (a
-  property from whichever write runs first, after construction too), a
-  second such field in the class or a subclass that defines fields;
+- freeze/seal/preventExtensions of an instance of a class whose hierarchy
+  needs more than the slot's 30 presence bits (the count's bits plus one
+  per floating field, below): SC1090 at build time. A `declare`d (or
+  JavaScript constructor-assigned) field's first write may be anywhere (a
+  branch, a loop, a method or function the constructor calls, a method
+  called after construction), and is always tracked: no order between
+  such fields is ever refused. The same stop covers a write that may be
+  such a field's first made through a value that is not a class instance
+  (a store cannot follow it);
 - a frozen representation (or one reaching it through a field, element or
   arm) crossing into dynamic code (`unknown`, `any`, a view): SC1090 at
   build time, since the dynamic side would not see its level;
@@ -14004,5 +14005,6 @@ constructor-assigned properties), on both lanes against Node;
 `packages/compiler/test/wasm-typed-integrity.test.ts` (each stop, byte
 identity without a freeze, the class level slot, the guard's shape, an IR
 walk that finds every write to a frozen representation guarded, the
-construction window in sloppy code, parameter properties, and a query whose
+construction window in sloppy code, parameter properties, first writes the constructor may or may not
+reach (calls, overrides, escapes, early returns), and a query whose
 answer depends on the run-time class).

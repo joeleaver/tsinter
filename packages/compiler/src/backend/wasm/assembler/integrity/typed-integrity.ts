@@ -6,16 +6,18 @@
  * zeroed by code.ts's zero tail), a class instance's sits in its
  * hierarchy's prefix, past `vt` and `idh` (classes.ts). The slot packs two
  * numbers: the level in its top two bits (0 extensible, 1 non-extensible,
- * 2 sealed, 3 frozen) and, below them, how many of a class hierarchy's
- * public fields are properties so far (DEFINED_MASK; always 0 on a
+ * 2 sealed, 3 frozen) and, below them, a class instance's PRESENCE word:
+ * which of its hierarchy's public fields are properties so far, as a
+ * count and a few bits whose layout the frontend chooses
+ * (frontend/lowering/integrity-presence.ts; DEFINED_MASK; always 0 on a
  * record). "Not 0" is then one unsigned compare, as cheap as the plain
- * level's test, and the count costs no extra field. The count only grows
- * while the level is 0 (a define on a non-extensible object throws), so
- * it is fixed by the time anything reads it.
+ * level's test, and the word costs no extra field. It only grows while
+ * the level is 0 (an add or a define on a non-extensible object throws or
+ * is skipped), so it is fixed by the time anything reads it.
  *
  * Only three IR nodes touch the slot: `typedIntegrity` raises the level,
- * `typedLevel` reads the level or the count, and `typedDefined` records
- * the count. Everything Node does with them (refusing a write, composing
+ * `typedLevel` reads the level or the word, and `typedDefined` stores
+ * into the word. Everything Node does with them (refusing a write, composing
  * an isFrozen answer, the messages) is IR the frontend built
  * (frontend/lowering/integrity-writes.ts, integrity-presence.ts and
  * lower-integrity.ts), so no other emitter path knows the slot exists.
@@ -107,8 +109,8 @@ export const typedIntegrityPart = {
   },
 
   /** `typedLevel`: the operand's level as an f64 (or with `nonzero`, the
-   * bool "not 0"; with `defined`, its count of public fields that are
-   * properties); 0 for a representation nothing freezes. */
+   * bool "not 0"; with `defined`, its presence word and'd with that mask);
+   * 0 for a representation nothing freezes. */
   emitTypedLevel(e: WExpr & { kind: "typedLevel" }): void {
     const c = this.fn.code;
     const slot = this.levelSlotOf(e.value);
@@ -125,8 +127,8 @@ export const typedIntegrityPart = {
       c.i32GtU();
       return;
     }
-    if (e.defined === true) {
-      c.i32Const(DEFINED_MASK);
+    if (e.defined !== undefined) {
+      c.i32Const(e.defined & DEFINED_MASK);
       c.i32And();
     } else {
       c.i32Const(LEVEL_SHIFT);
@@ -135,18 +137,18 @@ export const typedIntegrityPart = {
     c.f64ConvertI32U();
   },
 
-  /** `typedDefined`: the instance's count set to `count`: unconditionally
-   * right after a define (the level is 0 there), else only when the
-   * packed slot is `count - 1` (the level is 0 and the field just written
-   * was the next to become a property). Nothing on a hierarchy that is
-   * not live. */
+  /** `typedDefined`: the instance's presence word becomes
+   * `(word & keep) | set`: unconditionally right after a define (the level
+   * is 0 there, so the word is the whole slot), or with `guarded` only
+   * while the level is 0. A store that keeps nothing is one constant
+   * store. Nothing on a hierarchy that is not live. */
   emitTypedDefined(e: WExpr & { kind: "typedDefined" }): void {
     const c = this.fn.code;
     const slot = this.levelSlotOf(e.value);
     if (slot === null) return;
-    if (e.afterAdd === true) {
+    if (e.guarded !== true && e.keep === 0) {
       this.walkExpr(e.value);
-      c.i32Const(e.count);
+      c.i32Const(e.set);
       c.structSet(slot.struct, slot.field);
       return;
     }
@@ -154,15 +156,26 @@ export const typedIntegrityPart = {
     if (t === null) throw new Error("wasm emitter bug: typedDefined on a live class with no storage");
     const v = this.acquireScratch(t);
     this.walkExpr(e.value);
-    c.localTee(v);
-    c.structGet(slot.struct, slot.field);
-    c.i32Const(e.count - 1);
-    c.i32Eq();
-    this.openIf();
+    c.localSet(v);
+    if (e.guarded === true) {
+      c.localGet(v);
+      c.structGet(slot.struct, slot.field);
+      c.i32Const(1 << LEVEL_SHIFT);
+      c.i32LtU();
+      this.openIf();
+    }
     c.localGet(v);
-    c.i32Const(e.count);
+    c.localGet(v);
+    c.structGet(slot.struct, slot.field);
+    // The level is 0 here, so the slot is the word.
+    if ((e.keep & DEFINED_MASK) !== DEFINED_MASK) {
+      c.i32Const(e.keep);
+      c.i32And();
+    }
+    c.i32Const(e.set);
+    c.i32Or();
     c.structSet(slot.struct, slot.field);
-    this.close();
+    if (e.guarded === true) this.close();
     this.releaseScratch(t, v);
   },
 } satisfies ThisType<Assembler> & PartMethods;

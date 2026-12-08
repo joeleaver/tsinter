@@ -3379,7 +3379,10 @@ function validateFunction(
         if (vk !== "record" && vk !== "object") err(`${e.kind} on a ${vk} value: only a typed record, tuple or class instance has a level`, e.loc);
         if (e.kind === "typedIntegrity") expectType(e.value, e.type, "typedIntegrity result");
         else if (e.type.kind !== (e.nonzero === true ? "bool" : "f64")) err(`typedLevel must be ${e.nonzero === true ? "bool" : "number"}`, e.loc);
-        if (e.kind === "typedLevel" && e.defined === true && (vk !== "object" || e.nonzero === true)) err("typedLevel defined reads a class instance's count, as a number", e.loc);
+        if (e.kind === "typedLevel" && e.defined !== undefined) {
+          if (vk !== "object" || e.nonzero === true) err("typedLevel defined reads a class instance's presence word, as a number", e.loc);
+          if (!Number.isInteger(e.defined) || e.defined < 1 || e.defined >= 2 ** 30) err(`typedLevel defined mask ${e.defined} out of range`, e.loc);
+        }
         break;
       }
       case "typedDefined": {
@@ -3387,7 +3390,10 @@ function validateFunction(
         if (!undefSlots) err("typedDefined outside an undefSlots module (SEMANTICS.md S156)", e.loc);
         if (e.value.type.kind !== "object") err(`typedDefined on a ${e.value.type.kind} value: only a class instance counts its fields`, e.loc);
         if (e.type.kind !== "void") err("typedDefined must be void", e.loc);
-        if (!Number.isInteger(e.count) || e.count < 1 || e.count >= 2 ** 30) err(`typedDefined count ${e.count} out of range`, e.loc);
+        for (const [what, v] of [["set", e.set], ["keep", e.keep]] as const) {
+          if (!Number.isInteger(v) || v < 0 || v >= 2 ** 30) err(`typedDefined ${what} ${v} out of range`, e.loc);
+        }
+        if (e.set === 0) err("typedDefined stores nothing", e.loc);
         break;
       }
       case "recordOvfKeys": {
