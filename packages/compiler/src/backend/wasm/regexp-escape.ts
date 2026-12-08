@@ -8,7 +8,8 @@
  * U+1D306 through unchanged, never splitting its surrogate pair) — JS's
  * own `for...of` over a string already iterates by code point, so this
  * TS-level implementation gets that for free; the WASM-level runtime
- * port (emitter.ts's own regexp.escape libCall case) must use getChar()
+ * port (the regexp.escape libCall case in
+ * assembler/expr/libcall/errors-regex.ts) must use getChar()
  * or an equivalent code-point walk, never a naive UTF-16 loop, for the
  * same reason.
  *
