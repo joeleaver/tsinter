@@ -1,6 +1,6 @@
 /* `TypedArray.prototype.set(source, offset?)` from a plain `number[]`
  * (IR bytesIntrinsic "setFromArray"; tuples and array literals reach it as
- * a number[] the frontend builds). The sibling of typedarrays.ts's
+ * a number[] the frontend builds). The sibling of typed/construct.ts's
  * setFromHelper, which copies from a same-kind typed array.
  *
  * Node's order (SetTypedArrayFromArrayLike): the offset is

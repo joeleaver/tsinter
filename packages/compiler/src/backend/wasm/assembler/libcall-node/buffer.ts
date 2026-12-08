@@ -1,5 +1,5 @@
 /* Assembler part: node:buffer. The Buffer static libCalls
- * (typedarrays.ts's encoding surface) and the checked-dynamic argument
+ * (typed/'s encoding surface) and the checked-dynamic argument
  * ladders (scr_bytes_io.c's validators, ported).
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
@@ -227,7 +227,7 @@ export const libcallBufferPart = {
     });
   },
 
-  /** The Buffer static libCalls (typedarrays.ts's encoding surface,
+  /** The Buffer static libCalls (typed/'s encoding surface,
    * stage B). Split out like emitTimerCall's own cluster — one small
    * dispatcher rather than growing the enormous e.fn if-chain above.
    * Returns false (unhandled) for anything not listed here yet. */

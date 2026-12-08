@@ -233,7 +233,7 @@ test("the corpus's own .message.split(\"\\n\")[0] pattern reads the exact header
 test("deepStrictEqual over an array of REAL (non-adapter) functions: reference identity per element, independent of board #75", async () => {
   // The generic composite path (deepEqHelper's synthesized %assert.deq.N
   // helper): array length + per-element bin "===" (reference identity
-  // for functions — Node's own stance, lower-assert.ts's deepEqHelper
+  // for functions — Node's own stance, lower-assert-deep.ts's deepEqHelper
   // "func" case). NEITHER function here ever passes through a
   // listeners()/rawListeners() snapshot, so this exercises deepResult's
   // generic path with zero dependency on board #75's adapter cascade —
@@ -434,7 +434,7 @@ test("F.2 renderer: FUNC ANONYMOUS nested (same closure both sides, genuinely un
   // Getting a genuinely anonymous render took TWO failed attempts:
   // `const fn = (() => () => {})();` keeps `fn.name === ""` in real
   // JS, but tsinter's OWN "best-effort JS name" heuristic (the
-  // `coerceInto` convention lower-assert.ts's own `box()` documents)
+  // `coerceInto` convention assert/equal.ts's own `box()` documents)
   // infers a name from the NEAREST enclosing variable BINDING for a
   // function VALUE, not from real ECMA-262 NamedEvaluation — so THAT
   // construction still rendered `[Function: fn]` (a genuine, existing
@@ -723,7 +723,7 @@ test("F.2 assembler: the printer's nopCount===6 and nopCount===7 arms (the six o
 });
 
 test("F.2 assembler: expectsErrDyn (D.7, in scope per the brief's own H-1 call — claims nothing in the six but is wired) — positive control only", async () => {
-  // Reached ONLY via the "errValue" classification (lower-assert.ts):
+  // Reached ONLY via the "errValue" classification (assert/throws-expected.ts):
   // an error INSTANCE as assert.throws's second argument, NOT a plain
   // `{message, name}` shape literal (that syntax takes a WHOLLY
   // different path — ThrowsShapeKey/assert.throwsMismatch, P1's own
@@ -747,9 +747,9 @@ test("F.2 assembler: expectsErrDyn (D.7, in scope per the brief's own H-1 call �
   // A SECOND genuine gap, also own-found: `new TypeError(...)` refuses
   // ("assert.throws with this expected-error shape... has no scriptc
   // lowering yet") — `classifyThrowsExpected`'s own errValue branch
-  // (lower-assert.ts) tests `expectedT.className === "%Error"` by
-  // EXACT string equality, not `inErrorHierarchy` (the hierarchy-aware
-  // helper the SAME file uses one branch up for the "class" form) — so
+  // (assert/throws-expected.ts) tests `expectedT.className === "%Error"` by
+  // EXACT string equality, not `L.inHierarchy` (the hierarchy-aware
+  // check the SAME file uses one branch up for the "class" form) — so
   // only a BARE `new Error(...)` reaches errValue; any subclass
   // (TypeError/RangeError/...) as the expected VALUE (not as a class
   // reference) falls through to the generic refusal. A pre-existing

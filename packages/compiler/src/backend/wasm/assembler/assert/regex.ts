@@ -198,7 +198,7 @@ export const assertRegexPart = {
       // "was THIS call site's regex a literal" from e.args[0]'s own IR
       // kind (always a wrapper-parameter ref there). isLiteral (arg 4)
       // carries that fact through as an explicit RUNTIME i32 instead,
-      // computed per call site by lower-assert.ts. A REAL bug this
+      // computed per call site by assert/throws-expected.ts. A REAL bug this
       // pass's own F5 safe-controls unit pin caught directly (the
       // original `e.args[0]!.kind !== "regexLit"` compile-time check was
       // always true here, over-trapping every literal call) before this
@@ -328,7 +328,7 @@ export const assertRegexPart = {
       // (regex, err, isLiteral) -> bool. doesNotReject's own regex-form
       // predicate (`re.test(String(error))`, no throw — doesNotReject's
       // own control flow decides "unwanted rejection" vs "rethrow raw"
-      // from the result, lower-assert.ts's own ifStmt above). Shares
+      // from the result, assert/throws.ts's own ifStmt above). Shares
       // String(error) construction and the regex-exec pattern with
       // assert.throwsRegex verbatim (comment above) — the ONLY
       // difference is this leaves the matched i32 on the stack as the

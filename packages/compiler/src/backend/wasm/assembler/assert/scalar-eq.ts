@@ -316,7 +316,7 @@ export const assertScalarEqPart = {
       }
       // INC-27 U1 (assert.eqSym): symbols are primitives under SameValue —
       // strictEqual IS deepStrictEqual, pointer identity either way
-      // (lower-assert.ts's own comment on why this dispatches here, not
+      // (assert/equal.ts's own comment on why this dispatches here, not
       // through assert.eqDyn) — so `deep` never changes the COMPARISON,
       // only the header wording, exactly like assert.eqBool just above,
       // whose whole shape this case mirrors: render both operands via

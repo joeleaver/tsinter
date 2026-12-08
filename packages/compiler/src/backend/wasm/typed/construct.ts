@@ -1,0 +1,416 @@
+/* BytesBuilder part: construction and copies. A typed array from a
+ * length or an array literal, slice and subarray, set from a typed
+ * array or a number[], and the copy out to a number[].
+ *
+ * Installed on BytesBuilder.prototype by installPart (typedarrays.ts). */
+import { BUF, LEN } from "../arrays.js";
+import { Code } from "../code.js";
+import { buildSetFromArray } from "../typedarrays-set-array.js";
+import { F64, I32, type ValType } from "../module.js";
+import { STORAGE, OFF, BLEN } from "./bytes-fields.js";
+import type { BytesBuilder, BytesElem } from "../typedarrays.js";
+import type { PartMethods } from "../assembler/install-part.js";
+
+export const bytesConstructPart = {
+  /** %w.bytes.new:<elem> — (f64 n) → bytes; ToIndex (NaN→0, truncate) a
+   * zero-filled buffer, or Node's catchable "Invalid typed array length:
+   * N" RangeError (N is the ORIGINAL argument's ToString — measured
+   * against Node directly: `new Uint8Array(-1.5)` reads "...length: -1.5",
+   * NOT the truncated "-1" scr_bytes.c's message would render; see the
+   * stage-A report for the C-runtime-vs-Node correction). */
+  newLen(elem: BytesElem): number {
+    const esz = this.esize(elem);
+    return this.cached(`newLen:${elem}`, () => {
+      const idx = this.mb.declareFunc(this.mb.funcType([F64], [this.bytesRef()]), `%w.bytes.new:${elem}`);
+      const c = new Code();
+      const N = 0, T = 1, CNT = 2, BUFV = 3;
+      c.localGet(N);
+      c.localGet(N);
+      c.f64Ne();
+      c.ifResult(F64);
+      c.f64Const(0);
+      c.else_();
+      c.localGet(N);
+      c.f64Trunc();
+      c.end();
+      c.localSet(T);
+      c.localGet(T);
+      c.f64Const(0);
+      c.f64Lt();
+      c.localGet(T);
+      c.f64Const(9007199254740991);
+      c.f64Gt();
+      c.i32Or();
+      c.ifVoid();
+      this.deps.throwError(
+        c,
+        "%RangeError",
+        "RangeError",
+        (x) => {
+          this.deps.lit(x, "Invalid typed array length: ");
+          x.localGet(N);
+          x.call(this.deps.f64ToStr());
+          x.call(this.deps.concat());
+        },
+        null,
+      );
+      c.refNull(this.bytesType());
+      c.return_();
+      c.end();
+      this.emitByteSizeGuard(c, esz, () => c.localGet(T));
+      c.localGet(T);
+      c.i32TruncF64S();
+      c.localSet(CNT);
+      c.localGet(CNT);
+      if (esz > 1) {
+        c.i32Const(esz);
+        c.i32Mul();
+      }
+      c.arrayNewDefault(this.bufType());
+      c.localSet(BUFV);
+      c.localGet(BUFV);
+      c.i32Const(0);
+      c.localGet(CNT);
+      c.structNew(this.bytesType());
+      this.mb.setBody(idx, [F64, I32, this.bufRefNN()], c.bytes());
+      return idx;
+    });
+  },
+
+  /** %w.bytes.fromArrLit:<elem> — (vec(f64)) → bytes; a per-element
+   * coerced copy (`new Uint8Array([1, 2.7, -1, 256])`). */
+  fromArrLit(elem: BytesElem): number {
+    const esz = this.esize(elem);
+    return this.cached(`fromArrLit:${elem}`, () => {
+      const vinfo = this.deps.f64Vec();
+      const vref: ValType = { kind: "ref", nullable: true, typeIndex: vinfo.struct };
+      const idx = this.mb.declareFunc(this.mb.funcType([vref], [this.bytesRef()]), `%w.bytes.fromArrLit:${elem}`);
+      const c = new Code();
+      const SRC = 0, N = 1, OUTBUF = 2, I = 3, ADDR = 4, BITS = 5, EL = 6;
+      c.localGet(SRC);
+      c.structGet(vinfo.struct, LEN);
+      c.localSet(N);
+      this.emitByteSizeGuard(c, esz, () => {
+        c.localGet(N);
+        c.f64ConvertI32S();
+      });
+      c.localGet(N);
+      if (esz > 1) {
+        c.i32Const(esz);
+        c.i32Mul();
+      }
+      c.arrayNewDefault(this.bufType());
+      c.localSet(OUTBUF);
+      c.i32Const(0);
+      c.localSet(I);
+      c.block();
+      c.loop();
+      c.localGet(I);
+      c.localGet(N);
+      c.i32GeS();
+      c.brIf(1);
+      c.localGet(SRC);
+      c.structGet(vinfo.struct, BUF);
+      c.localGet(I);
+      c.arrayGet(vinfo.bufType);
+      c.localSet(EL);
+      c.localGet(I);
+      if (esz > 1) {
+        c.i32Const(esz);
+        c.i32Mul();
+      }
+      c.localSet(ADDR);
+      this.emitScatterElem(c, elem, EL, OUTBUF, ADDR, BITS);
+      c.localGet(I);
+      c.i32Const(1);
+      c.i32Add();
+      c.localSet(I);
+      c.br(0);
+      c.end();
+      c.end();
+      c.localGet(OUTBUF);
+      c.i32Const(0);
+      c.localGet(N);
+      c.structNew(this.bytesType());
+      this.mb.setBody(idx, [I32, this.bufRefNN(), I32, I32, I32, F64], c.bytes());
+      return idx;
+    });
+  },
+
+  /* ── views / copies ──────────────────────────────────────────────── */
+
+  /** %w.bytes.slice:<elem> — (bytes, f64 start, f64 end) → bytes; a fresh
+   * COPY over relative/clamped indices (TypedArray.prototype.slice; also
+   * bytesNew's same-elem-copy source form, called with (0, length)). */
+  sliceHelper(elem: BytesElem): number {
+    const esz = this.esize(elem);
+    return this.cached(`slice:${elem}`, () => {
+      const idx = this.mb.declareFunc(
+        this.mb.funcType([this.bytesRef(), F64, F64], [this.bytesRef()]),
+        `%w.bytes.slice:${elem}`,
+      );
+      const c = new Code();
+      const V = 0, A = 1, B = 2, LENI = 3, S = 4, E = 5, CNT = 6, OUTBUF = 7;
+      c.localGet(V);
+      c.structGet(this.bytesType(), BLEN);
+      c.localSet(LENI);
+      this.emitRelIndex(c, A, LENI);
+      c.localSet(S);
+      this.emitRelIndex(c, B, LENI);
+      c.localSet(E);
+      c.localGet(E);
+      c.localGet(S);
+      c.i32GtS();
+      c.ifResult(I32);
+      c.localGet(E);
+      c.localGet(S);
+      c.i32Sub();
+      c.else_();
+      c.i32Const(0);
+      c.end();
+      c.localSet(CNT);
+      c.localGet(CNT);
+      if (esz > 1) {
+        c.i32Const(esz);
+        c.i32Mul();
+      }
+      c.arrayNewDefault(this.bufType());
+      c.localSet(OUTBUF);
+      c.localGet(OUTBUF);
+      c.i32Const(0);
+      c.localGet(V);
+      c.structGet(this.bytesType(), STORAGE);
+      c.localGet(V);
+      c.structGet(this.bytesType(), OFF);
+      c.localGet(S);
+      if (esz > 1) {
+        c.i32Const(esz);
+        c.i32Mul();
+      }
+      c.i32Add();
+      c.localGet(CNT);
+      if (esz > 1) {
+        c.i32Const(esz);
+        c.i32Mul();
+      }
+      c.arrayCopy(this.bufType(), this.bufType());
+      c.localGet(OUTBUF);
+      c.i32Const(0);
+      c.localGet(CNT);
+      c.structNew(this.bytesType());
+      this.mb.setBody(idx, [I32, I32, I32, I32, this.bufRefNN()], c.bytes());
+      return idx;
+    });
+  },
+
+  /** %w.bytes.subarray:<elem> — (bytes, f64 start, f64 end) → bytes; a
+   * fresh struct sharing the SAME storage array (a VIEW — aliasing writes
+   * visible both ways, matching Node; the C runtime's owner-flattening
+   * backing chain is unnecessary here since `off` is always
+   * root-relative and the GC keeps the shared array alive on its own). */
+  subarrayHelper(elem: BytesElem): number {
+    const esz = this.esize(elem);
+    return this.cached(`subarray:${elem}`, () => {
+      const idx = this.mb.declareFunc(
+        this.mb.funcType([this.bytesRef(), F64, F64], [this.bytesRef()]),
+        `%w.bytes.subarray:${elem}`,
+      );
+      const c = new Code();
+      const V = 0, A = 1, B = 2, LENI = 3, S = 4, E = 5, CNT = 6;
+      c.localGet(V);
+      c.structGet(this.bytesType(), BLEN);
+      c.localSet(LENI);
+      this.emitRelIndex(c, A, LENI);
+      c.localSet(S);
+      this.emitRelIndex(c, B, LENI);
+      c.localSet(E);
+      c.localGet(E);
+      c.localGet(S);
+      c.i32GtS();
+      c.ifResult(I32);
+      c.localGet(E);
+      c.localGet(S);
+      c.i32Sub();
+      c.else_();
+      c.i32Const(0);
+      c.end();
+      c.localSet(CNT);
+      c.localGet(V);
+      c.structGet(this.bytesType(), STORAGE);
+      c.localGet(V);
+      c.structGet(this.bytesType(), OFF);
+      c.localGet(S);
+      if (esz > 1) {
+        c.i32Const(esz);
+        c.i32Mul();
+      }
+      c.i32Add();
+      c.localGet(CNT);
+      c.structNew(this.bytesType());
+      this.mb.setBody(idx, [I32, I32, I32, I32], c.bytes());
+      return idx;
+    });
+  },
+
+  /** %w.bytes.setFrom:<elem> — (dst, src, f64 offset) → (); `dst.set(src,
+   * offset?)`. THROWS Node's constant "offset is out of bounds"
+   * RangeError on overflow (measured: no dynamic parts in the message).
+   * The copy is overlap-safe (array.copy has memmove semantics). */
+  setFromHelper(elem: BytesElem): number {
+    const esz = this.esize(elem);
+    return this.cached(`setFrom:${elem}`, () => {
+      const idx = this.mb.declareFunc(
+        this.mb.funcType([this.bytesRef(), this.bytesRef(), F64], []),
+        `%w.bytes.setFrom:${elem}`,
+      );
+      const c = new Code();
+      const DST = 0, SRC = 1, OFFARG = 2, T = 3, SRCLEN = 4, DSTLEN = 5;
+      c.localGet(OFFARG);
+      c.localGet(OFFARG);
+      c.f64Ne();
+      c.ifResult(F64);
+      c.f64Const(0);
+      c.else_();
+      c.localGet(OFFARG);
+      c.f64Trunc();
+      c.end();
+      c.localSet(T);
+      c.localGet(SRC);
+      c.structGet(this.bytesType(), BLEN);
+      c.localSet(SRCLEN);
+      c.localGet(DST);
+      c.structGet(this.bytesType(), BLEN);
+      c.localSet(DSTLEN);
+      c.localGet(T);
+      c.f64Const(0);
+      c.f64Lt();
+      c.localGet(SRCLEN);
+      c.f64ConvertI32S();
+      c.localGet(T);
+      c.f64Add();
+      c.localGet(DSTLEN);
+      c.f64ConvertI32S();
+      c.f64Gt();
+      c.i32Or();
+      c.ifVoid();
+      this.deps.throwError(
+        c,
+        "%RangeError",
+        "RangeError",
+        (x) => this.deps.lit(x, "offset is out of bounds"),
+        null,
+      );
+      c.return_();
+      c.end();
+      c.localGet(DST);
+      c.structGet(this.bytesType(), STORAGE);
+      c.localGet(DST);
+      c.structGet(this.bytesType(), OFF);
+      c.localGet(T);
+      c.i32TruncF64S();
+      if (esz > 1) {
+        c.i32Const(esz);
+        c.i32Mul();
+      }
+      c.i32Add();
+      c.localGet(SRC);
+      c.structGet(this.bytesType(), STORAGE);
+      c.localGet(SRC);
+      c.structGet(this.bytesType(), OFF);
+      c.localGet(SRCLEN);
+      if (esz > 1) {
+        c.i32Const(esz);
+        c.i32Mul();
+      }
+      c.arrayCopy(this.bufType(), this.bufType());
+      this.mb.setBody(idx, [F64, I32, I32], c.bytes());
+      return idx;
+    });
+  },
+
+  /** %w.bytes.setFromArray:<elem> — (dst, src vec(f64), f64 offset) → ();
+   * `dst.set(numbers, offset?)`, built in typedarrays-set-array.ts. */
+  setFromArrayHelper(elem: BytesElem): number {
+    return this.cached(`setFromArray:${elem}`, () =>
+      buildSetFromArray(
+        {
+          mb: this.mb,
+          bytesType: this.bytesType(),
+          bytesRef: this.bytesRef(),
+          bufRefNN: this.bufRefNN(),
+          fields: { storage: STORAGE, off: OFF, len: BLEN },
+          esize: this.esize(elem),
+          f64Vec: this.deps.f64Vec(),
+          throwOutOfBounds: (c) =>
+            this.deps.throwError(c, "%RangeError", "RangeError", (x) => this.deps.lit(x, "offset is out of bounds"), null),
+          scatter: (c, VAL, BUFL, ADDR, BITS) => this.emitScatterElem(c, elem, VAL, BUFL, ADDR, BITS),
+        },
+        elem,
+      ),
+    );
+  },
+
+  /** %w.bytes.toArray:<elem> — (bytes) → vec(f64); drains elements into a
+   * fresh number[] (array spread / typed-array destructuring rest). */
+  toArrayHelper(elem: BytesElem): number {
+    const esz = this.esize(elem);
+    return this.cached(`toArray:${elem}`, () => {
+      const vinfo = this.deps.f64Vec();
+      const vref: ValType = { kind: "ref", nullable: true, typeIndex: vinfo.struct };
+      const idx = this.mb.declareFunc(this.mb.funcType([this.bytesRef()], [vref]), `%w.bytes.toArray:${elem}`);
+      const c = new Code();
+      const V = 0, LENI = 1, OUT = 2, I = 3, ADDR = 4, BUFL = 5, BITS = 6;
+      c.localGet(V);
+      c.structGet(this.bytesType(), BLEN);
+      c.localSet(LENI);
+      c.f64Const(0);
+      c.call(this.deps.f64VecNewLen());
+      c.localSet(OUT);
+      c.localGet(V);
+      c.structGet(this.bytesType(), STORAGE);
+      c.localSet(BUFL);
+      c.i32Const(0);
+      c.localSet(I);
+      c.block();
+      c.loop();
+      c.localGet(I);
+      c.localGet(LENI);
+      c.i32GeS();
+      c.brIf(1);
+      c.localGet(V);
+      c.structGet(this.bytesType(), OFF);
+      c.localGet(I);
+      if (esz > 1) {
+        c.i32Const(esz);
+        c.i32Mul();
+      }
+      c.i32Add();
+      c.localSet(ADDR);
+      c.localGet(OUT);
+      this.emitWidenElem(c, elem, BUFL, ADDR, BITS, BITS + 1);
+      c.call(this.deps.f64VecPush1());
+      c.localGet(I);
+      c.i32Const(1);
+      c.i32Add();
+      c.localSet(I);
+      c.br(0);
+      c.end();
+      c.end();
+      c.localGet(OUT);
+      this.mb.setBody(idx, [I32, vref, I32, I32, this.bufRefNN(), I32, ...this.widenLocals(elem)], c.bytes());
+      return idx;
+    });
+  },
+} satisfies ThisType<BytesBuilder> & PartMethods;
+
+declare module "../typedarrays.js" {
+  interface BytesBuilder {
+    newLen: (typeof bytesConstructPart)["newLen"];
+    fromArrLit: (typeof bytesConstructPart)["fromArrLit"];
+    sliceHelper: (typeof bytesConstructPart)["sliceHelper"];
+    subarrayHelper: (typeof bytesConstructPart)["subarrayHelper"];
+    setFromHelper: (typeof bytesConstructPart)["setFromHelper"];
+    setFromArrayHelper: (typeof bytesConstructPart)["setFromArrayHelper"];
+    toArrayHelper: (typeof bytesConstructPart)["toArrayHelper"];
+  }
+}

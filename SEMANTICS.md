@@ -2733,12 +2733,12 @@ storage is one WasmGC `array (mut i8)`, whose length operand this backend
 truncates with a SIGNED i32 conversion (`i32.trunc_f64_s`, which itself
 traps outside `[-2^31, 2^31)`) — capping the guard at exactly that boundary
 keeps every byte-address computation inside signed-i32 arithmetic the rest
-of `typedarrays.ts` already assumes (index checks, `array.copy` lengths,
+of `typedarrays.ts` and its parts (`typed/`) already assumes (index checks, `array.copy` lengths,
 `byteLength`'s `len * esize` multiply), rather than chasing a second,
 looser bound that would still need its own overflow story.
 
 The guard is ONE private helper, `BytesBuilder.emitByteSizeGuard` in
-`typedarrays.ts`, whose literal boundary constant — `2147483648` (2^31) —
+`typed/element.ts`, whose literal boundary constant — `2147483648` (2^31) —
 IS this entry's registered cap by construction (one source of truth, not
 two numbers that have to be kept in sync). It is called from the
 construction sites that can produce an out-of-thin-air length — `newLen`
@@ -2775,7 +2775,7 @@ NUMERIC length feeding a `$bytes` struct's `LEN` field directly, where a
 wrapped allocation could pair with a stale, mismatched length and REPORT
 a `byteLength` larger than its actual backing array — a silent structural
 miscompile). It is not a claim that every `arrayNewDefault` call site in
-`typedarrays.ts` is covered; see the stage-B amendment below for a
+BytesBuilder (`typed/`) is covered; see the stage-B amendment below for a
 different category the guard deliberately does not extend to.
 
 **Amendment (stage B, bytes io — the encoding surface):** `toStrHelper`/
@@ -3058,7 +3058,7 @@ TS file" tools disagree with each other on this one row, and only one of
 them is the actual oracle this project holds itself to.
 
 **What this tier does.** `writeDoubleBE`/`writeFloatBE`
-(`typedarrays.ts`'s `writeNumFloatHelper`) are a plain bit-exact
+(`typed/buffer-float.ts`'s `writeNumFloatHelper`) are a plain bit-exact
 passthrough — no canonicalization at the write site — matching the
 "does not fold" and "read from existing bytes" rows directly. The FOLDS
 rows are handled upstream, at the emitter's `emitBin`/`tryFoldFloatConst`
@@ -5602,10 +5602,10 @@ here (both cost the six nothing):**
       operands, not merely unbuilt; the brand stays observable only
       through the static-composite family (this file's own earlier
       `refEqBytes`/`bytesDeepEq` pins).
-  (b) `expectsErrDyn`'s "errValue" classification (`lower-assert.ts`)
+  (b) `expectsErrDyn`'s "errValue" classification (`assert/throws-expected.ts`)
       tests `expectedT.className === "%Error"` by EXACT string
-      equality rather than `inErrorHierarchy` (the hierarchy-aware
-      helper the SAME file uses one branch up for the "class" form) —
+      equality rather than `L.inHierarchy` (the hierarchy-aware
+      check the SAME file uses one branch up for the "class" form) —
       so `assert.throws(fn, new Error(...))` reaches `expectsErrDyn`
       but `assert.throws(fn, new TypeError(...))` (or any other
       subclass instance) refuses by name
@@ -5686,7 +5686,7 @@ itself stays unbuilt until a workload reaches it. **Tested by:**
 ## S056 — `deepStrictEqual`'s cycle memo runs ALWAYS; Node runs it only after a stack overflow, so a fresh Node process can answer EQUAL where this tier throws on one class of terminating cyclic shape *(all three lanes)*
 
 `assert.deepStrictEqual`/`notDeepStrictEqual` over cycle-capable static
-types (recursive records and their arrays/maps — `lower-assert.ts`'s
+types (recursive records and their arrays/maps — `lower-assert-deep.ts`'s
 `deepEqHelper` cycle wrapper, `assert.deqEnter`/`deqLeave`) consult
 Node's real cycle memo on EVERY comparison. Node does not. Its public
 entry (`lib/internal/util/comparisons.js`'s `detectCycles`) first runs
@@ -7320,7 +7320,7 @@ literal-exclusion check the original four sites use (`e.args[N].kind !== "regexL
 libCall's own IR argument) is a COMPILE-TIME fact about THAT expression at THAT position — but inside a
 shared helper, the regex argument is always a wrapper PARAMETER reference, never the original call site's
 own expression, for every invocation regardless of what the caller actually passed. isLiteral is threaded
-through as an EXPLICIT extra runtime argument instead (computed per call site by lower-assert.ts's own
+through as an EXPLICIT extra runtime argument instead (computed per call site by assert/throws-expected.ts's own
 `classifyThrowsExpected`/shape-key classification, carried as a wrapper parameter exactly like `msg`/
 `hasMsg` already are, and consumed as a RUNTIME i32 branch in the wasm case rather than a compile-time IR-
 kind check). A FIRST BUILD of these three cases used the ORIGINAL compile-time-kind pattern verbatim,

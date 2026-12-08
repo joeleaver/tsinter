@@ -5042,7 +5042,7 @@ test("bytes: validate-sweep — every %w.bytes.* helper, every legal elem kind, 
   // A helper no test calls is a helper no test even validates
   // (WebAssembly.validate, not just `compile()` reporting success) — the
   // gap that let equalsHelper's local-type bug (A1) through review. This
-  // sweep force-emits every typedarrays.ts helper across every elem kind
+  // sweep force-emits every BytesBuilder helper across every elem kind
   // the lowering legally routes it to: bytesNew's four source forms,
   // get/bytesSet, length/byteLength/byteOffset, slice/subarray, setFrom,
   // toArray (reached only via spread — `[...x]` — never a callable

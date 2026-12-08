@@ -168,7 +168,7 @@ export const RS_READING_MORE = 20; // i32 bool
  * sole claims exercising the STATEFUL decode-out StringDecoder, and both
  * are pure utf8 — 2628 is entirely the OTHER direction, push(str,enc)/
  * defaultEncoding = Buffer.from(str,enc), stateless, already covered by
- * typedarrays.ts's fromStrHelper). Any other encoding name refuses BY
+ * typed/from-string.ts's fromStrHelper). Any other encoding name refuses BY
  * NAME at the emitter dispatch site (readable.setEncoding's second
  * argument is always a compile-time strLit — lower-stream.ts's own
  * construction — so the refusal is a compile-time name, never a runtime
@@ -904,12 +904,12 @@ export interface StreamDeps {
   /** The raw `i8` storage array type (typedarrays.ts's `bufType()`) —
    * needed alongside `bytesStructType` for hand-rolled multi-chunk
    * concatenation (`array.copy` over the shared byte-granular storage,
-   * the SAME representation typedarrays.ts's own slice/concat helpers
+   * the SAME representation BytesBuilder's own slice/concat helpers (typed/)
    * use — read directly rather than duplicated through a Vec<bytes>
    * dependency this file has no other use for). */
   bytesBufType: () => number;
   /** The `$bytes` struct type index — field 0 storage (ref array i8),
-   * field 1 off (i32 bytes), field 2 len (i32 elements); typedarrays.ts's
+   * field 1 off (i32 bytes), field 2 len (i32 elements); typed/bytes-fields.ts's
    * own private layout, stable and read here by hand for the same reason
    * as `bytesBufType`. */
   bytesStructType: () => number;
@@ -917,12 +917,12 @@ export interface StreamDeps {
   /* ── PASS 2 additions ──────────────────────────────────────────────── */
 
   /** %w.bytes.toStr:utf8 — (bytes<u8>) -> str, the WHATWG maximal-subpart
-   * decode (typedarrays.ts's `toStrHelper`, already corpus-proven by
+   * decode (typed/to-string.ts's `toStrHelper`, already corpus-proven by
    * Buffer.prototype.toString) — reused verbatim for setEncoding's
    * decode-out direction; never throws. */
   toStrUtf8: () => number;
   /** %w.bytes.fromStr:<enc> — (str) -> bytes<u8>, keyed by ENC_NAMES'
-   * index (typedarrays.ts's `fromStrHelper`, one function per canonical
+   * index (typed/from-string.ts's `fromStrHelper`, one function per canonical
    * encoding, already interned/proven elsewhere for Buffer.from). Used
    * both by pushStrCore's RS_PUSH_ENC dispatch and by the re-encode half
    * of the utf8 decode step. */
@@ -1097,7 +1097,7 @@ export interface StreamDeps {
   toError: () => number;
 }
 
-// $bytes's field indices (typedarrays.ts's own private layout, mirrored
+// $bytes's field indices (typed/bytes-fields.ts's own private layout, mirrored
 // here rather than exported cross-file — see StreamDeps.bytesStructType).
 const BYTES_STORAGE = 0;
 const BYTES_OFF = 1;
@@ -1927,8 +1927,8 @@ export class StreamBuilder {
    * scr_bytes.c's `scr_strdec_*` family, minus its f64-bit-packed pending
    * state (a real WasmGC `bytesRef` field holds 0-3 pending bytes
    * directly — no packing trick needed) and minus the decode/encode
-   * PRIMITIVES themselves (typedarrays.ts's `toStrHelper('utf8')` /
-   * `fromStrHelper('utf8')` already ARE `scr_bytes_decode_utf8`'s and
+   * PRIMITIVES themselves (typed/to-string.ts's `toStrHelper('utf8')` /
+   * typed/from-string.ts's `fromStrHelper('utf8')` already ARE `scr_bytes_decode_utf8`'s and
    * `scr_bytes_from_str`'s wasm ports, corpus-proven by Buffer.prototype.
    * toString/Buffer.from already — reused verbatim here, not
    * reimplemented). The one genuinely new algorithm is `utf8TailLen`:

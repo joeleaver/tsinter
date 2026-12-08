@@ -255,7 +255,7 @@ export const opsArrayPart = {
       }
       /* The ES2023 copiers (INC-27 U2) — built generically over every
        * VecInfo ElemKind. `with` throws a catchable RangeError
-       * through the SAME deps.throwError route typedarrays.ts's bytes
+       * through the SAME deps.throwError route typed/array-methods.ts's bytes
        * `with` already uses — the call site here mirrors that
        * one exactly: walk the args, call the helper, emitPendingCheck. */
       case "toReversed":

@@ -226,7 +226,7 @@ export const assertThrowsPart = {
       }
       // (keyId, value) -> void. One string-valued expected key
       // (scr_assert_shape_str). keyId is ALWAYS a compile-time literal
-      // (lower-assert.ts's shapeSlotStmts constructs it as `num(k.id)`)
+      // (assert/throws.ts's shapeSlotStmts constructs it as `num(k.id)`)
       // — the same "compile-time literal argument" contract
       // error.argTypeThrow's name/expected already require, so the
       // specific global is picked directly with NO runtime dispatch.
@@ -234,7 +234,7 @@ export const assertThrowsPart = {
         const keyArg = e.args[0]!;
         if (keyArg.kind !== "numLit") {
           throw new Error(
-            "wasm emitter bug: assert.shapeStr's keyId must be a compile-time literal (lower-assert.ts's own construction)",
+            "wasm emitter bug: assert.shapeStr's keyId must be a compile-time literal (lowering/assert/throws.ts's own construction)",
           );
         }
         const slot = keyArg.value;
@@ -262,7 +262,7 @@ export const assertThrowsPart = {
         const keyArg = e.args[0]!;
         if (keyArg.kind !== "numLit") {
           throw new Error(
-            "wasm emitter bug: assert.shapeRe's keyId must be a compile-time literal (lower-assert.ts's own construction)",
+            "wasm emitter bug: assert.shapeRe's keyId must be a compile-time literal (lowering/assert/throws.ts's own construction)",
           );
         }
         const slot = keyArg.value;
