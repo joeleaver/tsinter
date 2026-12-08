@@ -4,7 +4,7 @@
 import { type ScrDiagnostic, packageTypingDiag } from "../../diagnostics/diagnostic.js";
 import { resolve } from "node:path";
 import * as ts from "../ts7/adapter.js";
-import { appendDynamicImportModules } from "../lowering/lower-modules.js";
+import { appendDynamicImportModules } from "../lowering/modules/files.js";
 import { typeShapingDiffers } from "../package-options.js";
 import type { LoadResult } from "./load-result.js";
 import type { CheckerErrors } from "./checker-errors.js";

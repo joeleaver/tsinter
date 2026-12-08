@@ -111,7 +111,14 @@ import { armInitDecl, armPatternSyms, armRooted, dynArmTypeOf } from "./dyn-arm-
 import { type SpecBinding } from "./dyn-arm-spec.js";
 import { exitFromArm, noteDynArmExit } from "./dyn-arm-exits.js";
 import { CompoundOp, IslandFnEntry, boundaryIntoIslandMsg, boundaryOutOfIslandMsg, BuiltinModuleFn, builtinModuleConstExprOf, builtinModulesArrayLit, builtinFenceHintOf, builtinModuleFnOf, stdlibMemberFence, isStdlibMember, isStdlibSymbol, isStdlibGlobal, stdlibGlobalMember, nodeTypesOnlySymbol } from "./surfaces.js";
-import { FileParts, splitFiles, collectProgram, collectNpmImports, collectJsonImports, moduleArtifacts, collectGlobals, declSymbolOf, lowerFileInit, lowerDefaultExport, buildMain } from "./lower-modules.js";
+import { FileParts, splitFiles } from "./modules/files.js";
+import { collectProgram } from "./modules/collect-program.js";
+import { collectNpmImports } from "./modules/npm-imports.js";
+import { collectJsonImports } from "./modules/json-imports.js";
+import { moduleArtifacts } from "./modules/artifacts.js";
+import { collectGlobals } from "./modules/globals.js";
+import { declSymbolOf, lowerFileInit, lowerDefaultExport } from "./modules/file-init.js";
+import { buildMain } from "./modules/main.js";
 import { ClassInfo, GenericClassInfo } from "./classes/class-info.js";
 import { ClassIteratorInfo, classIteratorDrainCall, classIteratorNextCall, classIteratorOf, classIteratorOpenCall, classIteratorRestDrainCall } from "./classes/iterators.js";
 import { registerBuiltinErrorClasses, registerBuiltinEmitterClass, registerBuiltinStreamClasses, builtinErrorInfoOf, builtinEmitterInfoOf, builtinStreamInfoOf, inheritsBuiltinErrorCtor, inheritsBuiltinEmitterCtor } from "./classes/builtin-bases.js";
@@ -566,7 +573,7 @@ export class Lowerer {
   readonly dynArmExitNodes = new WeakMap<object, string>();
   /** Bindings and parameters holding the dynamic arm. */
   readonly dynArmSyms = new Set<ts.Symbol>();
-  /** pc-json (lower-modules.ts collectJsonImports): JSON default-import
+  /** pc-json (modules/json-imports.ts collectJsonImports): JSON default-import
    * bindings (their import ALIAS symbols) holding the dynamic value of a
    * document with no static representation. Like a `const` typed `any`,
    * every expression rooted at one answers `any` (typeOf), whatever

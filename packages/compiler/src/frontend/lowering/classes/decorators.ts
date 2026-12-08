@@ -301,7 +301,7 @@ import { ctorAbiEquals, classValueRef } from "./statics.js";
 /** The decoration statements of a decorated class — the %init code that
    * runs at the class statement's position, BEFORE its static field
    * initializers and blocks (lowerStaticFieldInits composes them; the
-   * lower-modules interleave places the whole bundle). Verified Node
+   * modules/file-init.ts interleave places the whole bundle). Verified Node
    * order: decorator expressions evaluate in SOURCE order (factories run
    * here), then applications run in REVERSE member order over the class
    * object, each replacing decorator's non-undefined result feeding the

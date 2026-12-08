@@ -39,7 +39,7 @@
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { boundIdentifiersOf } from "./fn-ctx.js";
-import type { FileParts } from "./lower-modules.js";
+import type { FileParts } from "./modules/files.js";
 import { locOf, resolveImport } from "../program.js";
 import { F64, IrExpr, IrStmt, IrType, STRING } from "../../ir/nodes.js";
 import { ambientGlobalDeclSite, ambientGlobalReadable, guardAmbientThrow } from "./ambient-globals.js";
