@@ -160,6 +160,60 @@ tryIt("e.f64 =", () => { e.f64 = 2; });
 console.log(e.f64);
 `,
   },
+  {
+    // Three defines in order (a 2-bit count) beside 30 floating fields: 28
+    // bits fit in the level slot above the count, two spill.
+    id: "count-and-spill",
+    src: `export {};
+class D { a = 1; b = 2; c = 3; declare g1: number; declare g2: number; declare g3: number; declare g4: number; declare g5: number; declare g6: number; declare g7: number; declare g8: number; declare g9: number; declare g10: number; declare g11: number; declare g12: number; declare g13: number; declare g14: number; declare g15: number; declare g16: number; declare g17: number; declare g18: number; declare g19: number; declare g20: number; declare g21: number; declare g22: number; declare g23: number; declare g24: number; declare g25: number; declare g26: number; declare g27: number; declare g28: number; declare g29: number; declare g30: number;
+  set(i: number, v: number): void {
+    switch (i) {
+      case 1: this.g1 = v; break;
+      case 2: this.g2 = v; break;
+      case 3: this.g3 = v; break;
+      case 4: this.g4 = v; break;
+      case 5: this.g5 = v; break;
+      case 6: this.g6 = v; break;
+      case 7: this.g7 = v; break;
+      case 8: this.g8 = v; break;
+      case 9: this.g9 = v; break;
+      case 10: this.g10 = v; break;
+      case 11: this.g11 = v; break;
+      case 12: this.g12 = v; break;
+      case 13: this.g13 = v; break;
+      case 14: this.g14 = v; break;
+      case 15: this.g15 = v; break;
+      case 16: this.g16 = v; break;
+      case 17: this.g17 = v; break;
+      case 18: this.g18 = v; break;
+      case 19: this.g19 = v; break;
+      case 20: this.g20 = v; break;
+      case 21: this.g21 = v; break;
+      case 22: this.g22 = v; break;
+      case 23: this.g23 = v; break;
+      case 24: this.g24 = v; break;
+      case 25: this.g25 = v; break;
+      case 26: this.g26 = v; break;
+      case 27: this.g27 = v; break;
+      case 28: this.g28 = v; break;
+      case 29: this.g29 = v; break;
+      case 30: this.g30 = v; break;
+    }
+  } }
+function tryIt(what: string, f: () => void): void {
+  try { f(); console.log(what, "ok"); } catch (e) { console.log(what, (e as Error).message); }
+}
+const d = new D(); d.set(28, 28); d.set(29, 29); Object.preventExtensions(d);
+console.log(Object.isFrozen(d), Object.isSealed(d));
+tryIt("g29 =", () => { d.g29 = 1; });
+tryIt("g30 =", () => { d.g30 = 1; });
+tryIt("g27 =", () => { d.g27 = 1; });
+Object.freeze(d);
+tryIt("g28 =", () => { d.g28 = 0; });
+tryIt("a =", () => { d.a = 0; });
+console.log(d.a, d.g28, d.g29, Object.isFrozen(d));
+`,
+  },
 ];
 
 describe("S156 presence spill rows against Node", () => {

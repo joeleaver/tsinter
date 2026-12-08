@@ -59,8 +59,9 @@ export function collectSites(L: Lowerer, functions: IrFunction[]): Map<string, S
       const r = n as Record<string, unknown>;
       if ((r["kind"] === "fieldSet" && r["define"] === undefined && r["seedOnly"] !== true) || r["kind"] === "fieldIncDec") {
         const node = r as unknown as Site["node"];
-        const cls = node.obj.type.kind === "object" ? node.obj.type.className : node.className;
-        const owner = ownerOf(L, cls, node.field);
+        // The receiver is exactly an instance of `className` (the IR
+        // validator holds fieldSet and fieldIncDec to that).
+        const owner = ownerOf(L, node.className, node.field);
         if (owner !== null) {
           const key = `${owner}\0${node.field}`;
           const list = out.get(key) ?? [];
