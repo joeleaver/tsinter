@@ -86,6 +86,11 @@ export interface VecDeps {
   /** GH #214: a dyn-slot vector's element reads and value-making copies,
    * by accessor class (dyn-array.ts); absent, every read is raw. */
   dynElems?: DynElemHooks;
+  /** SEMANTICS.md S156: is the vector of `key` one that carries an
+   * integrity level slot (assembler/integrity/live.ts: some array type of
+   * this element representation is both frozen and observed)? Asked once
+   * per key, when its types are first interned. Absent: none does. */
+  levelLive?: (key: string) => boolean;
 }
 
 /** How elements compare (===/SameValueZero) and format (join). */
@@ -100,6 +105,10 @@ export interface VecInfo {
   elemKind: ElemKind;
   /** Ref-typed elements trap on absent-slot reads. */
   refElem: boolean;
+  /** SEMANTICS.md S156: the integrity level slot's field (past VEC_IDH,
+   * or at 2 without it), or null on a vector nothing both freezes and
+   * observes. */
+  level: number | null;
 }
 
 export class VecBuilder {
@@ -115,18 +124,25 @@ export class VecBuilder {
   info(key: string, elemVal: ValType, storage: StorageType, elemKind: ElemKind): VecInfo {
     const existing = this.infos.get(key);
     if (existing !== undefined) return existing;
+    const level = this.deps.levelLive?.(key) === true;
+    // Answering may have interned this very key (a function element's
+    // vector names its signature's types).
+    const interned = this.infos.get(key);
+    if (interned !== undefined) return interned;
     const bufType = this.mb.arrayType(storage, true);
+    const tail = (this.deps.idSlot === true ? 1 : 0) + (level ? 1 : 0);
     const fields: FieldType[] = [
       { storage: I32, mutable: true },
       { storage: { kind: "ref", nullable: false, typeIndex: bufType }, mutable: true },
-      // Object keys: the identity-hash slot (VEC_IDH), zeroed at every
-      // struct.new by code.ts's zero-tail rule.
-      ...(this.deps.idSlot === true ? [{ storage: I32, mutable: true }] : []),
+      // Object keys: the identity-hash slot (VEC_IDH), then SEMANTICS.md
+      // S156's integrity level slot, each zeroed at every struct.new by
+      // code.ts's zero-tail rule.
+      ...Array.from({ length: tail }, () => ({ storage: I32, mutable: true })),
     ];
     // Interned apart (module.ts idSlotStructType) so the zero tail rewrites
     // no other struct.new of an identical layout.
-    const struct = this.deps.idSlot === true ? this.mb.idSlotStructType(fields) : this.mb.structType(fields);
-    if (this.deps.idSlot === true) addZeroTailType(struct);
+    const struct = tail > 0 ? this.mb.idSlotStructType(fields, tail) : this.mb.structType(fields);
+    if (tail > 0) addZeroTailType(struct, tail);
     const made: VecInfo = {
       key,
       struct,
@@ -135,6 +151,7 @@ export class VecBuilder {
       elemVal,
       elemKind,
       refElem: elemVal.kind === "ref",
+      level: level ? fields.length - 1 : null,
     };
     this.infos.set(key, made);
     return made;

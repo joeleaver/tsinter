@@ -1,5 +1,6 @@
 /* SEMANTICS.md S156: integrity levels of typed records, tuples and class
- * instances. The corpus (3025-3028) pins what compiles against Node; these
+ * instances (arrays: wasm-typed-integrity-arrays.test.ts). The corpus
+ * (3025-3028) pins what compiles against Node; these
  * rows pin the rest: each stop by name, both modes of the forms the corpus
  * leaves out, that a level costs nothing where nothing can see it (the
  * same module bytes), where a class hierarchy keeps its level, and that
@@ -10,6 +11,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
 import { check, type Row } from "./two-lane-rows.js";
+import { readTypes } from "./wasm-type-section.js";
 
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-typed-integrity-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -29,7 +31,6 @@ const REFUSALS: { id: string; src: string; message: RegExp }[] = [
   { id: "r01-function", src: "export {};\nfunction f(): number { return 1; }\nObject.freeze(f);\nconsole.log(f());", message: /^SC1090 Object\.freeze of a function, a class or a prototype \(GH #383\) is not supported yet$/ },
   { id: "r02-class", src: "export {};\nclass C { x = 1; }\nObject.seal(C);\nconsole.log(new C().x);", message: /^SC1090 Object\.seal of a function, a class or a prototype \(GH #383\)/ },
   { id: "r03-prototype", src: "export {};\nclass C { x = 1; }\nObject.freeze(C.prototype);\nconsole.log(new C().x);", message: /^SC1090 Object\.freeze of a function, a class or a prototype \(GH #383\)/ },
-  { id: "r04-array", src: "export {};\nconst xs = [1, 2];\nObject.freeze(xs);\nconsole.log(xs);", message: /^SC2020 'Object\.freeze of an array'/ },
   { id: "r05-map", src: "export {};\nconst m = new Map<string, number>();\nObject.freeze(m);\nconsole.log(m.size);", message: /^SC2020 'Object\.freeze of a Map'/ },
   { id: "r06-set-query", src: "export {};\nconst s = new Set<number>();\nconsole.log(Object.isFrozen(s));", message: /^SC2020 'Object\.isFrozen of a Set'/ },
   { id: "r07-bytes", src: "export {};\nconst b = new Uint8Array(2);\nObject.seal(b);\nconsole.log(b.length);", message: /^SC2020 'Object\.seal of a typed byte array'/ },
@@ -654,72 +655,3 @@ console.log(p.x, bag["a"], v[0], k.n);`;
     expect(writes).toBeGreaterThan(20);
   }, 600_000);
 });
-
-/** The mutable-i32 struct fields of a module's type section, one entry
- * per field ("i32-mut"; other fields "other"). */
-function readTypes(bytes: Buffer): string[] {
-  let pos = 8;
-  const u32 = (): number => {
-    let result = 0;
-    let shift = 0;
-    for (;;) {
-      const b = bytes[pos++]!;
-      result |= (b & 0x7f) << shift;
-      if ((b & 0x80) === 0) return result >>> 0;
-      shift += 7;
-    }
-  };
-  const valType = (): void => {
-    const t = bytes[pos++]!;
-    if (t === 0x63 || t === 0x64) u32(); // (ref null? ht): a heap type index or code
-  };
-  const out: string[] = [];
-  while (pos < bytes.length) {
-    const id = bytes[pos++]!;
-    const size = u32();
-    const end = pos + size;
-    if (id !== 1) {
-      pos = end;
-      continue;
-    }
-    const subType = (): void => {
-      let form = bytes[pos++]!;
-      if (form === 0x50 || form === 0x4f) {
-        const n = u32();
-        for (let i = 0; i < n; i++) u32();
-        form = bytes[pos++]!;
-      }
-      if (form === 0x5f) {
-        const n = u32();
-        for (let i = 0; i < n; i++) {
-          const storage = bytes[pos]!;
-          valType();
-          const mutable = bytes[pos++]!;
-          out.push(storage === 0x7f && mutable === 1 ? "i32-mut" : "other");
-        }
-      } else if (form === 0x5e) {
-        valType();
-        pos++;
-      } else if (form === 0x60) {
-        const np = u32();
-        for (let i = 0; i < np; i++) valType();
-        const nr = u32();
-        for (let i = 0; i < nr; i++) valType();
-      } else {
-        throw new Error(`readTypes: unknown composite type form 0x${form.toString(16)}`);
-      }
-    };
-    const count = u32();
-    for (let i = 0; i < count; i++) {
-      if (bytes[pos] === 0x4e) {
-        pos++;
-        const n = u32();
-        for (let j = 0; j < n; j++) subType();
-      } else {
-        subType();
-      }
-    }
-    pos = end;
-  }
-  return out;
-}

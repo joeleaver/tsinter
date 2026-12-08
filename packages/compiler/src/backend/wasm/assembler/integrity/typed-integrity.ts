@@ -1,10 +1,14 @@
 /* Assembler part: SEMANTICS.md S156, the integrity level of a typed record,
- * tuple or class instance.
+ * tuple, class instance or array.
  *
  * A live representation (live.ts) carries the level in one i32 slot: a
  * record's is its struct's last field (past the identity-hash slot, both
  * zeroed by code.ts's zero tail), a class instance's sits in its
- * hierarchy's prefix, past `vt` and `idh` (classes.ts). The slot packs two
+ * hierarchy's prefix, past `vt` and `idh` (classes.ts), and an array's is
+ * its vector's last field (arrays.ts VecBuilder.info, past VEC_IDH). An
+ * array's level belongs to its vector type, which every array type of one
+ * element representation shares (vecKeyFor), so a vector carries the slot
+ * when ANY live array type maps to it (vecLevelLive). The slot packs two
  * numbers: the level in its top two bits (0 extensible, 1 non-extensible,
  * 2 sealed, 3 frozen) and, below them, a class instance's PRESENCE word:
  * which of its hierarchy's public fields are properties so far, as a
@@ -26,7 +30,7 @@
  * lower-integrity.ts), so no other emitter path knows the slot exists.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import type { IrRecordShape } from "../../../../ir/nodes.js";
+import type { IrRecordShape, IrType } from "../../../../ir/nodes.js";
 import { FRAME_SHAPE_PREFIX } from "../consts/layout.js";
 import { type FieldType, I32 } from "../../module.js";
 import type { WExpr } from "../../statemachine.js";
@@ -38,7 +42,55 @@ import type { PartMethods } from "../install-part.js";
 const LEVEL_SHIFT = 30;
 const DEFINED_MASK = (1 << LEVEL_SHIFT) - 1;
 
+/** Per Assembler: the vector keys that carry a level slot, as far as they
+ * are known yet. */
+const vecKeys = new WeakMap<object, Set<string>>();
+
+/** Can `t`'s vector key be named without interning a type (vecKeyFor's
+ * func and classval arms map the type first)? */
+function plainVecKey(t: IrType): boolean {
+  switch (t.kind) {
+    case "func":
+    case "classval":
+      return false;
+    case "array":
+    case "set":
+      return plainVecKey(t.elem);
+    case "map":
+      return plainVecKey(t.key) && plainVecKey(t.value);
+    default:
+      return true;
+  }
+}
+
 export const typedIntegrityPart = {
+  /** VecBuilder's `levelLive`: does vector `key` carry a level slot? The
+   * keys of the live array types (live.ts) are named once, on the first
+   * question: the plain ones first, then those whose naming maps a
+   * function or class type, which can intern other vectors on the way
+   * (they are answered from the keys known so far). A vector interned
+   * without the slot before its key was known cannot be given one: that
+   * program refuses by name. */
+  vecLevelLive(key: string): boolean {
+    const live = this.integrityLive.arrays;
+    if (live.size === 0) return false;
+    let known = vecKeys.get(this);
+    if (known === undefined) {
+      const keys = new Set<string>();
+      known = keys;
+      vecKeys.set(this, keys);
+      const types = [...live.values()];
+      for (const t of types) if (plainVecKey(t)) keys.add(this.vecKeyFor(t));
+      for (const t of types) {
+        if (plainVecKey(t)) continue;
+        const k = this.vecKeyFor(t);
+        if (this.vecs.infos.get(k)?.level === null) this.refuse(`typedIntegrity:vec-interned-before-live:${k}`);
+        keys.add(k);
+      }
+    }
+    return known.has(key);
+  },
+
   /** The S156 level slot of a record shape: the struct's last field, past
    * the fields, the overflow, the order pair and the identity-hash slot —
    * on a live shape only (frames never carry one). */
@@ -72,6 +124,10 @@ export const typedIntegrityPart = {
     if (t.kind === "object") {
       const info = this.classInfo(t.className, e.loc);
       return info === null || info.level === undefined ? null : { struct: info.struct, field: info.level, spill: info.spill ?? 0 };
+    }
+    if (t.kind === "array") {
+      const info = this.vecInfoFor(t, e.loc);
+      return info === null || info.level === null ? null : { struct: info.struct, field: info.level, spill: 0 };
     }
     return null;
   },
@@ -226,6 +282,7 @@ export const typedIntegrityPart = {
 
 declare module "../../emitter.js" {
   interface Assembler {
+    vecLevelLive: (typeof typedIntegrityPart)["vecLevelLive"];
     recordLevelSlot: (typeof typedIntegrityPart)["recordLevelSlot"];
     recordTailN: (typeof typedIntegrityPart)["recordTailN"];
     pushRecordTail: (typeof typedIntegrityPart)["pushRecordTail"];

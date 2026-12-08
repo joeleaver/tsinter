@@ -14,8 +14,14 @@
  * A live class hierarchy also carries SPILL words, i32 slots past its
  * level slot, when the frontend gave it presence bits that do not fit
  * beside the level (frontend/lowering/integrity-presence.ts): as many as
- * the highest `word` any typedLevel or typedDefined node of it names. */
-import type { IrType } from "../../../../ir/nodes.js";
+ * the highest `word` any typedLevel or typedDefined node of it names.
+ *
+ * An array type is live the same way (by its IR type; typed-freeze PR 2).
+ * Its level lives on its VECTOR, which every array type of the same
+ * element representation shares (VecBuilder.info, keyed by vecKeyFor), so
+ * the emitter turns the live array types into the vector keys that carry
+ * the slot (liveVecKeys). */
+import { typeKey, type IrType } from "../../../../ir/nodes.js";
 import type { WModule } from "../../statemachine.js";
 
 /** The live representations: record shape ids and class hierarchy roots. */
@@ -24,9 +30,11 @@ export interface IntegrityLive {
   roots: ReadonlySet<string>;
   /** The spill words of each live root that has any. */
   spill: ReadonlyMap<string, number>;
+  /** The live array types, by typeKey. */
+  arrays: ReadonlyMap<string, IrType & { kind: "array" }>;
 }
 
-export const NO_INTEGRITY_LIVE: IntegrityLive = { shapes: new Set(), roots: new Set(), spill: new Map() };
+export const NO_INTEGRITY_LIVE: IntegrityLive = { shapes: new Set(), roots: new Set(), spill: new Map(), arrays: new Map() };
 
 /** The root class of `className`'s hierarchy, by the module's class table. */
 export function classRoot(bases: ReadonlyMap<string, string | undefined>, className: string): string {
@@ -42,8 +50,15 @@ export function typedIntegrityLive(mod: WModule): IntegrityLive {
   const observed = new Set<string>();
   const words = new Map<string, number>();
   const bases = new Map<string, string | undefined>((mod.classes ?? []).map((c) => [c.name, c.base]));
-  const keyOf = (t: IrType): string | null =>
-    t.kind === "record" ? `r:${t.shapeId}` : t.kind === "object" ? `c:${classRoot(bases, t.className)}` : null;
+  const arrayTypes = new Map<string, IrType & { kind: "array" }>();
+  const keyOf = (t: IrType): string | null => {
+    if (t.kind === "record") return `r:${t.shapeId}`;
+    if (t.kind === "object") return `c:${classRoot(bases, t.className)}`;
+    if (t.kind !== "array") return null;
+    const k = typeKey(t);
+    arrayTypes.set(k, t);
+    return `a:${k}`;
+  };
   let any = false;
   const seen = new Set<object>();
   const scan = (node: unknown): void => {
@@ -73,8 +88,13 @@ export function typedIntegrityLive(mod: WModule): IntegrityLive {
   const shapes = new Set<string>();
   const roots = new Set<string>();
   const spill = new Map<string, number>();
+  const arrays = new Map<string, IrType & { kind: "array" }>();
   for (const key of frozen) {
     if (!observed.has(key)) continue;
+    if (key.startsWith("a:")) {
+      arrays.set(key.slice(2), arrayTypes.get(key.slice(2))!);
+      continue;
+    }
     if (key.startsWith("r:")) {
       shapes.add(key.slice(2));
       continue;
@@ -83,5 +103,5 @@ export function typedIntegrityLive(mod: WModule): IntegrityLive {
     const n = words.get(key);
     if (n !== undefined) spill.set(key.slice(2), n);
   }
-  return { shapes, roots, spill };
+  return { shapes, roots, spill, arrays };
 }
