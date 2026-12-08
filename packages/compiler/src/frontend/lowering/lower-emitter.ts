@@ -584,7 +584,7 @@ export function lowerEmitterMethodCall(L: Lowerer, call: ts.CallExpression,
           // function) is unaffected — none of those was ever a unitLit.
           if (raw.type.kind === "dyn" || (raw.kind !== "unitLit" && L.dynConvertible(raw.type))) {
             // A boxed closure takes its best-effort JS name from the source
-            // node (lower-assert.ts's coerceInto convention, S020) — without
+            // node (assert/equal.ts's coerceInto convention, S020) — without
             // this, specificType()'s FUNC arm would report every target
             // anonymously regardless of how the caller named it.
             const fnName = raw.type.kind === "func" ? jsFuncNameOf(args[1]!) : null;

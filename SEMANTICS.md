@@ -5602,10 +5602,10 @@ here (both cost the six nothing):**
       operands, not merely unbuilt; the brand stays observable only
       through the static-composite family (this file's own earlier
       `refEqBytes`/`bytesDeepEq` pins).
-  (b) `expectsErrDyn`'s "errValue" classification (`lower-assert.ts`)
+  (b) `expectsErrDyn`'s "errValue" classification (`assert/throws-expected.ts`)
       tests `expectedT.className === "%Error"` by EXACT string
-      equality rather than `inErrorHierarchy` (the hierarchy-aware
-      helper the SAME file uses one branch up for the "class" form) —
+      equality rather than `L.inHierarchy` (the hierarchy-aware
+      check the SAME file uses one branch up for the "class" form) —
       so `assert.throws(fn, new Error(...))` reaches `expectsErrDyn`
       but `assert.throws(fn, new TypeError(...))` (or any other
       subclass instance) refuses by name
@@ -5686,7 +5686,7 @@ itself stays unbuilt until a workload reaches it. **Tested by:**
 ## S056 — `deepStrictEqual`'s cycle memo runs ALWAYS; Node runs it only after a stack overflow, so a fresh Node process can answer EQUAL where this tier throws on one class of terminating cyclic shape *(all three lanes)*
 
 `assert.deepStrictEqual`/`notDeepStrictEqual` over cycle-capable static
-types (recursive records and their arrays/maps — `lower-assert.ts`'s
+types (recursive records and their arrays/maps — `lower-assert-deep.ts`'s
 `deepEqHelper` cycle wrapper, `assert.deqEnter`/`deqLeave`) consult
 Node's real cycle memo on EVERY comparison. Node does not. Its public
 entry (`lib/internal/util/comparisons.js`'s `detectCycles`) first runs
@@ -7320,7 +7320,7 @@ literal-exclusion check the original four sites use (`e.args[N].kind !== "regexL
 libCall's own IR argument) is a COMPILE-TIME fact about THAT expression at THAT position — but inside a
 shared helper, the regex argument is always a wrapper PARAMETER reference, never the original call site's
 own expression, for every invocation regardless of what the caller actually passed. isLiteral is threaded
-through as an EXPLICIT extra runtime argument instead (computed per call site by lower-assert.ts's own
+through as an EXPLICIT extra runtime argument instead (computed per call site by assert/throws-expected.ts's own
 `classifyThrowsExpected`/shape-key classification, carried as a wrapper parameter exactly like `msg`/
 `hasMsg` already are, and consumed as a RUNTIME i32 branch in the wasm case rather than a compile-time IR-
 kind check). A FIRST BUILD of these three cases used the ORIGINAL compile-time-kind pattern verbatim,

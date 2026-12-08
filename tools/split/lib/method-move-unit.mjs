@@ -147,7 +147,7 @@ export function runMethodMoveUnit({ tag, host = ASSEMBLER_UNIT, init = null, par
   if (!init && !installsAny) throw new Error(`${tag}: ${base} installs no parts; ${CLS}'s first unit (init) has not run`);
 
   const { checker, psf } = loadEmitter(host);
-  const { imports, importDecls, decls, cls, installs } = collect(psf, tag, CLS);
+  const { imports, importDecls, decls, cls, installs } = collect(psf, tag, { className: CLS });
   const declOfNode = new Map(decls.map((d) => [d.node, d]));
   const byName = new Map(decls.map((d) => [d.name, d]));
 
@@ -362,7 +362,7 @@ function initTestText(text, init, tag) {
 }
 
 /* `text` with `from`, which must occur exactly once, replaced by `to`. */
-function replacedOnce(text, file, from, to, tag) {
+export function replacedOnce(text, file, from, to, tag) {
   const i = text.indexOf(from);
   if (i < 0 || text.indexOf(from, i + 1) >= 0) throw new Error(`${tag}: ${file}: expected exactly one ${JSON.stringify(from.slice(0, 80))}`);
   return text.slice(0, i) + to + text.slice(i + from.length);

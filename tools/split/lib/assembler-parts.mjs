@@ -218,9 +218,12 @@ export function repath(dir, source, base = WASM) {
 /* The import lines of a new file: the original imports its code uses
  * (grouped by source, in the original's order, each keeping its `type`
  * and its `as`), then the moved declarations it uses from other modules
- * (each a module path under the host's `out`, without its extension). */
+ * (each a module path under `host.out`, without its extension). `host`
+ * is a class split's host (ASSEMBLER by default: the original's import
+ * specifiers are relative to dirname(host.src)), or, for a module-function
+ * split, `{ base, out }`: the split file's directory and the new modules'. */
 export function importLines(users, imports, importDecls, dir, self, moduleOf, byName, tag, host = ASSEMBLER) {
-  const base = dirname(host.src);
+  const base = host.base ?? dirname(host.src);
   const usedImports = new Set();
   const locals = new Set();
   for (const u of users) {
@@ -391,8 +394,11 @@ export function oneFileHost(sf) {
 /* The original imports (local name → { source, imported, typeOnly, kind,
  * node }), the import sources in order, the top-level declarations, the
  * Assembler class, and the `installPart(Assembler, <part>);` statements
- * (the export names, in order). */
-export function collect(sf, tag, className = "Assembler") {
+ * (the export names, in order). `className` names the host class
+ * (Assembler by default); a module-function split (a file of top-level
+ * functions, no host class) passes `{ requireClass: false }`, and `cls`
+ * is then null. */
+export function collect(sf, tag, { className = "Assembler", requireClass = true } = {}) {
   const imports = new Map();
   const importDecls = [];
   const decls = [];
@@ -438,7 +444,7 @@ export function collect(sf, tag, className = "Assembler") {
     decls.push({ name: names.join(","), names, node: s, exported });
     if (ts.isClassDeclaration(s) && s.name.text === className) cls = s;
   }
-  if (!cls) throw new Error(`${tag}: no ${className} class`);
+  if (!cls && requireClass) throw new Error(`${tag}: no ${className} class`);
   return { imports, importDecls, decls, cls, installs };
 }
 

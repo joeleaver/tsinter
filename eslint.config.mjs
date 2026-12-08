@@ -132,7 +132,6 @@ const SIZE_PENDING = [
   "diagnostics/diagnostic.ts",
   "frontend/cjs-lexer.ts",
   "frontend/lowering/island-views.ts",
-  "frontend/lowering/lower-assert.ts",
   "frontend/lowering/lower-builtins.ts",
   "frontend/lowering/lower-calls.ts",
   "frontend/lowering/lower-child-options.ts",
