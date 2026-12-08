@@ -1031,7 +1031,7 @@ export class VecBuilder {
   /** %w.vec.join — (vec, sep) → str. Scalar/string elements format
    * inline; a "ref" elemKind element (INC-27 U2: a union of
    * {number,string,boolean}∪{null,undefined} arms, the front end's own
-   * join element fence (lower-containers.ts) —
+   * join element fence (lowering/containers/array-method.ts) —
    * a record/class/nested-array/function element is refused at the
    * front end before it ever reaches here) formats via `refJoinToStr`,
    * the caller's per-arm ToString helper index (unions.ts's
@@ -1554,7 +1554,7 @@ export class VecBuilder {
    * `start`/`deleteCount` clamp exactly as splice's own (start via
    * emitRelIndex, deleteCount via the same NaN/negative/+Infinity
    * clamp splice uses) — the frontend has already canonicalised the
-   * omitted-argument forms (lower-containers.ts's toSpliced lowering:
+   * omitted-argument forms (lowering/containers/array-method.ts's toSpliced lowering:
    * no args → (0, 0, []); start only → (start, +Infinity, [])). `items`
    * arrives as an already-built vec of the SAME VecInfo (an arrayLit
    * IR node walked like any array literal), never a spread. */

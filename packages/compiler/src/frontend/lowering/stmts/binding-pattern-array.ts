@@ -6,7 +6,7 @@ import type { Lowerer } from "../lowerer.js";
 import type { ClassIteratorInfo } from "../classes/iterators.js";
 import { BOOL, DYN, F64, IrExpr, IrRecordShape, IrStmt, IrType, STRING, arrayOf } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { strCharsCall } from "../lower-containers.js";
+import { strCharsCall } from "../containers/array-from.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { tupleRestValue, applyBindingDefault, arrayPositionDefault } from "./binding-defaults.js";
 import { patternBindingType } from "./destructure-common.js";

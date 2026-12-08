@@ -247,7 +247,7 @@ export const libcallBufferPart = {
     }
     if (e.fn === "buffer.byteLenStr") {
       // Buffer.byteLength(string, enc?) — enc is ALWAYS a compile-time
-      // strLit (lower-containers.ts's bufEncoding fence); never throws.
+      // strLit (lowering/containers/buffer-instance.ts's bufEncoding fence); never throws.
       const encArg = e.args[1];
       if (encArg === undefined || encArg.kind !== "strLit") {
         throw new Error("emitter bug: buffer.byteLenStr without a strLit encoding");

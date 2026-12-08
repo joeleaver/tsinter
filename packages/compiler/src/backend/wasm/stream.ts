@@ -691,7 +691,7 @@ export const SC_KIND_JSON = 3;
 
 /** Buffer-encoding name -> the runtime's encTag (RS_PUSH_ENC's own
  * numbering, and pushStrEnc's third argument) — the SAME seven canonical
- * spellings lower-containers.ts's `knownBufEncoding` already folds every
+ * spellings lowering/containers/buffer-instance.ts's `knownBufEncoding` already folds every
  * alias into, so every literal the frontend admits has an entry here
  * (exhaustive-dispatch discipline: `fromStrByEnc` below switches on all
  * seven, not just the three 2628 exercises). */

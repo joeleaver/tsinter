@@ -31,14 +31,11 @@ import { armRooted } from "../dyn-arm-rooted.js";
 import { builtinFenceHintOf, builtinModuleFnOf } from "../surfaces.js";
 import { requiresDynamicDiag } from "../../../diagnostics/diagnostic.js";
 import { lowerBigIntGlobalCall, lowerBigIntMethodCall, lowerBigIntStaticCall } from "../lower-bigint.js";
-import {
-  lowerArrayFromCall,
-  lowerTypedArrayFromCall,
-  lowerGroupByStaticCall,
-  lowerIteratorHelperCall,
-  lowerObjectFromEntriesCall,
-  lowerTupleReadMethodCall,
-} from "../lower-containers.js";
+import { lowerArrayFromCall, lowerTypedArrayFromCall } from "../containers/array-from.js";
+import { lowerGroupByStaticCall } from "../containers/group-by.js";
+import { lowerIteratorHelperCall } from "../containers/iterator-helpers.js";
+import { lowerObjectFromEntriesCall } from "../containers/from-entries.js";
+import { lowerTupleReadMethodCall } from "../containers/tuple-receivers.js";
 import {
   lowerChildStreamMethodCall,
   lowerCreateRequireCall,
