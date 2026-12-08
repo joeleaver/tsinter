@@ -641,7 +641,7 @@ What tsinter already gives:
   like any object.
 - *Every type is known.* The emitter built every struct and array type, knows
   its fields' mutability and subtyping, and knows the env subtype per closure
-  function (`envTypeFor`, emitter.ts:7641). The serializer is generated per
+  function (`envTypeFor`, backend/wasm/assembler/closures/types.ts). The serializer is generated per
   module from the types actually used, so a typed-only game pays only for its
   own types.
 - *A determinism model already exists.* Addresses are never observable, so a
