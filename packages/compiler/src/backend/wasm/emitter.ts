@@ -10047,7 +10047,7 @@ export class Assembler {
       toRadix: () => this.toRadixHelper(),
       bytesRefU8: () => this.bytesB.bytesRef(),
       bytesTypeU8: () => this.bytesB.bytesType(),
-      bytesEquals: () => this.bytesB.equalsHelper(),
+      bytesEquals: () => this.bytesB.equalsHelper("u8"),
       bytesLen: () => this.bytesB.length(),
       bytesGet: () => this.bytesB.get("u8"),
       bytesSet: () => this.bytesB.setElem("u8"),
@@ -31618,7 +31618,7 @@ export class Assembler {
           case "equals":
             this.walkExpr(e.receiver);
             this.walkExpr(e.args[0]!);
-            code.call(this.bytesB.equalsHelper());
+            code.call(this.bytesB.equalsHelper("u8"));
             return;
           case "toString": {
             // The encoding is ALWAYS a compile-time strLit (nodes.ts's
@@ -41679,7 +41679,7 @@ export class Assembler {
       this.emitTailChkU8(c, 1, "otherBuffer", (x) => x.i32Const(0));
       c.localGet(0);
       this.dyn.bytesPayloadBytes(c, (x) => x.localGet(1));
-      c.call(this.bytesB.equalsHelper());
+      c.call(this.bytesB.equalsHelper("u8"));
     });
   }
 

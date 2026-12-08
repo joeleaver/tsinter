@@ -9,10 +9,11 @@
  * vectors), even where u32/i32 could share bytes, for the same reason
  * arrays.ts doesn't collapse structurally-identical element kinds: one
  * function per representation, simplicity over cleverness. The exceptions
- * are `length`/`byteOffset`/`equals`, which read only the elem-kind-
- * independent struct fields (or, for `equals`, only raw storage bytes)
- * and are DELIBERATELY interned ONCE, shared across every elem kind —
- * there is no representation for them to vary over.
+ * are `length`/`byteOffset`, which read only the elem-kind-independent
+ * struct fields and are DELIBERATELY interned ONCE, shared across every
+ * elem kind — there is no representation for them to vary over — and
+ * `equals`, which reads only raw storage bytes and so is interned once per
+ * element SIZE (it compares `len × esize` bytes, typed-equals.ts).
  *
  * Storage is BYTE-GRANULAR for every elem kind (never per-elem-type
  * arrays) because DataView/Buffer-view aliasing over non-u8 typed arrays
@@ -58,6 +59,7 @@ import { UNDEF_F64_BITS } from "./undef.js";
 import { BUF, LEN, type VecInfo } from "./arrays.js";
 import { addZeroTailType, Code } from "./code.js";
 import { buildSetFromArray } from "./typedarrays-set-array.js";
+import { buildTypedEquals } from "./typed-equals.js";
 import { F64, I32, I64, ModuleBuilder, type FieldType, type ValType } from "./module.js";
 
 /** The IR element kinds (ir/nodes/types.ts IrBytesElem). */
@@ -1620,68 +1622,27 @@ export class BytesBuilder {
     });
   }
 
-  /* ── comparison (u8 only; the design-doc-scoped subset) ─────────────── */
+  /* ── comparison ─────────────────────────────────────────────────────── */
 
-  /** %w.bytes.equals — (a, b) → i32 bool; length + byte content, never
-   * throws. u8-only at the lowering (the Buffer surface). */
-  equalsHelper(): number {
-    return this.cached("equals", () => {
-      const idx = this.mb.declareFunc(this.mb.funcType([this.bytesRef(), this.bytesRef()], [I32]), "%w.bytes.equals");
-      const c = new Code();
-      const A = 0, B = 1, LENI = 2, BUFA = 3, BUFB = 4, I = 5;
-      c.localGet(A);
-      c.structGet(this.bytesType(), BLEN);
-      c.localSet(LENI);
-      c.localGet(B);
-      c.structGet(this.bytesType(), BLEN);
-      c.localGet(LENI);
-      c.i32Ne();
-      c.ifVoid();
-      c.i32Const(0);
-      c.return_();
-      c.end();
-      c.localGet(A);
-      c.structGet(this.bytesType(), STORAGE);
-      c.localSet(BUFA);
-      c.localGet(B);
-      c.structGet(this.bytesType(), STORAGE);
-      c.localSet(BUFB);
-      c.i32Const(0);
-      c.localSet(I);
-      c.block();
-      c.loop();
-      c.localGet(I);
-      c.localGet(LENI);
-      c.i32GeS();
-      c.brIf(1);
-      c.localGet(BUFA);
-      c.localGet(A);
-      c.structGet(this.bytesType(), OFF);
-      c.localGet(I);
-      c.i32Add();
-      c.arrayGetU(this.bufType());
-      c.localGet(BUFB);
-      c.localGet(B);
-      c.structGet(this.bytesType(), OFF);
-      c.localGet(I);
-      c.i32Add();
-      c.arrayGetU(this.bufType());
-      c.i32Ne();
-      c.ifVoid();
-      c.i32Const(0);
-      c.return_();
-      c.end();
-      c.localGet(I);
-      c.i32Const(1);
-      c.i32Add();
-      c.localSet(I);
-      c.br(0);
-      c.end();
-      c.end();
-      c.i32Const(1);
-      this.mb.setBody(idx, [I32, this.bufRefNN(), this.bufRefNN(), I32], c.bytes());
-      return idx;
-    });
+  /** %w.bytes.equals[.xN] — (a, b) → i32 bool; element count + the
+   * `len × esize` content bytes of `elem`'s kind, never throws
+   * (typed-equals.ts). Interned per element SIZE: the compare reads only
+   * raw storage bytes, so kinds of one size share it. */
+  equalsHelper(elem: BytesElem): number {
+    const esize = bytesElemSize(elem);
+    return this.cached(`equals:${esize}`, () =>
+      buildTypedEquals(
+        {
+          mb: this.mb,
+          bytesType: this.bytesType(),
+          bytesRef: this.bytesRef(),
+          bufType: this.bufType(),
+          bufRefNN: this.bufRefNN(),
+          fields: { storage: STORAGE, off: OFF, len: BLEN },
+        },
+        esize,
+      ),
+    );
   }
 
   /* ── numeric bounds/error rendering (scr_bytes.c:1282-1389) — shared by

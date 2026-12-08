@@ -362,6 +362,25 @@ function lowerAssertEqual(
   // a miscompare. The one accepted approximation: a bytes value reaching
   // the call through a binding whose DECLARED constructor differs from the
   // value's runtime one compares by the declared brand (SEMANTICS.md).
+  // Typed arrays of two DIFFERENT element kinds under the deep pair: each
+  // kind is its own constructor at runtime (the IR kind is the runtime
+  // representation, never a declared approximation), and Node's deep
+  // equality compares prototypes / Symbol.toStringTag before content — so
+  // the verdict is false whatever the contents (deepStrictEqual throws,
+  // notDeepStrictEqual passes). Both operands still evaluate, in order.
+  if (deep && a.type.kind === "bytes" && b.type.kind === "bytes" && a.type.elem !== b.type.elem) {
+    const verdict: IrExpr = {
+      kind: "seqExpr",
+      stmts: [
+        { kind: "exprStmt", expr: a, loc },
+        { kind: "exprStmt", expr: b, loc },
+      ],
+      result: flag(false),
+      type: BOOL,
+      loc,
+    };
+    return { kind: "libCall", fn: "assert.deepResult", args: [verdict, flag(negated), msg, hasMsg], type: VOID, loc };
+  }
   if (a.type.kind === "bytes" && typeEquals(a.type, b.type)) {
     const brandA = bytesBrandOf(L, expr.arguments[0]!);
     const brandB = bytesBrandOf(L, expr.arguments[1]!);
