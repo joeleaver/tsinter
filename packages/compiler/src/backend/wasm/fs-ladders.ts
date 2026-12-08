@@ -86,7 +86,7 @@ export interface FsLaddersDeps {
   /** Push a compile-time string literal onto `c` (assembler/strings/pooled-literals.ts's
    * `pushStrLitInto`). */
   pushStrLit: (c: Code, value: string) => void;
-  /** The general cell-error builder (emitter.ts's `emitSetCellError`,
+  /** The general cell-error builder (assembler/errors/set-cell.ts's `emitSetCellError`,
    * the explicit-buffer form — `error.argTypeThrow`'s own primitive). */
   setCellError: (c: Code, className: string, name: string, pushMessage: (c: Code) => void, codeLit: string | null) => void;
   /** Box an i32 boolean into a `$dyn` (emitter.ts's `dyn.boxBool`,

@@ -31,7 +31,7 @@ A dynamic value is the immutable box `$dyn { kind: i32, num: f64, ref: eq }`
   `keyGet` checks the kind, a BigInt fence, symbol, typed-array and nullish-receiver
   arms, an Object.prototype stand-in fence, the error marker, and URL/RegExp arms (OBJ
   arm at dyn.ts:8191, scan at dyn.ts:8337).
-  `emitDynGetProp` (emitter.ts:42496) sends names that a prototype table models to the
+  `emitDynGetProp` (packages/compiler/src/backend/wasm/assembler/dyn/prop-ic.ts) sends names that a prototype table models to the
   `protoFenceGetPropHelper` instead.
 - *Typed leaves:* `const a: number = p.a` is `dynCheck(f64, keyGet)` (emitter.ts:32330).
   The check reads the stored box's kind and `num` inline and allocates nothing.
@@ -272,7 +272,7 @@ box-intern.ts, ic-check.ts):
 - Code size: +0.26% over 125 sampled corpus programs (13 changed, the largest +3.9%).
 
 **As built in U8e** (ic-call.ts, ic-read.ts `emitProbe`, emitter.ts call arms and
-`emitDynFnThunkBody`, ic-stats.ts `arg-vecs`). Where it
+assembler/dyn/fn-boundary.ts `emitDynFnThunkBody`, ic-stats.ts `arg-vecs`). Where it
 differs from the plan above:
 - **Three call forms, not one.** A method call reaches the backend as `jsOp callMethod`,
   as `dynInvoke` (TypeScript `any`) or as `dynCall` of a member read (ES5 JavaScript,

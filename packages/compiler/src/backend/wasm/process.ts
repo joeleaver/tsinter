@@ -117,7 +117,7 @@ export interface ProcessDeps {
   dynRef: () => ValType;
   /** `%w.dyn.check:<(dyn,dyn)=>void>` — unwraps an ALREADY KIND-CHECKED
    * dyn function value into a callable closure of that exact shape
-   * (emitter.ts's `dynCheckHelper`, memoized by type — safe to call from
+   * (assembler/dyn/walker-kit.ts's `dynCheckHelper`, memoized by type — safe to call from
    * anywhere, unlike `acquireScratch`, because it builds its OWN
    * independent function via its own locals, never touching `this.fn`).
    * Takes (dyn, path) per its own signature; `dynPathNull` is the null

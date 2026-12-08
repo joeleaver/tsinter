@@ -75,7 +75,7 @@
  * ERROR CONSTRUCTION (CP1 delta (a)): every wrapper below is a STANDALONE
  * wasm function (own numbered locals, no `this.fn` dependency —
  * process.ts's `readHostStr` precedent exactly). On failure it writes the
- * PENDING EXCEPTION CELL via `deps.throwCoded` (emitter.ts's
+ * PENDING EXCEPTION CELL via `deps.throwCoded` (assembler/errors/set-cell.ts's
  * `emitSetCellErrorCoded`, the minimal sibling of `emitSetCellError` this
  * pass adds) and returns a PLACEHOLDER value — it does NOT unwind itself.
  * The CALLER (emitter.ts's own dispatch arm) does
@@ -109,7 +109,7 @@ export interface FsDeps {
   concat: () => number;
   /** `%w.f64ToStr(f64)->str` — Node's exact Number->String. */
   f64ToStr: () => number;
-  /** emitter.ts's `emitSetCellErrorCoded` (CP1 delta (a)): builds a
+  /** assembler/errors/set-cell.ts's `emitSetCellErrorCoded` (CP1 delta (a)): builds a
    * builtin error instance and writes it into the pending exception
    * cell; `pushCode` is a RUNTIME callback. Does NOT unwind; the caller
    * does, via `emitPendingCheck()` immediately after the wrapper call
