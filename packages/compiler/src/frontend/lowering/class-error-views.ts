@@ -3,7 +3,7 @@
 import type { Lowerer } from "./lowerer.js";
 import * as ts from "../ts7/adapter.js";
 import { chainOf, fence, mayBeWrittenUndefined, str, undef } from "./class-views.js";
-import { isUndefExpr } from "./lower-exprs.js";
+import { isUndefExpr } from "./exprs/undef-values.js";
 import { boundMethodFn, exitArg, liftOut, methodCall } from "./class-view-calls.js";
 import type { ClassInfo } from "./classes/class-info.js";
 import { BOOL, ERRV_PROBE, F64, JSVAL, STRING, type IrExpr, type IrStmt, type IrType } from "../../ir/nodes.js";

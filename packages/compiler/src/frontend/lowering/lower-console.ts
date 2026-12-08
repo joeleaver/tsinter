@@ -6,7 +6,8 @@ import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { jsFuncNameOf } from "./fn-names.js";
 import { DYN, F64, STRING, VOID, canBoxFuncIntoDyn, type IrExpr, type SrcLoc } from "../../ir/nodes.js";
-import { afterArgs, evaluateArgsFirst, mayHoldSlotUndef, undefinedAsText } from "./lower-exprs.js";
+import { afterArgs, evaluateArgsFirst } from "./exprs/operands.js";
+import { mayHoldSlotUndef, undefinedAsText } from "./exprs/undef-values.js";
 import { lowerConsoleInspectArg, lowerFormatCall, lowerRuntimeFormat, type RuntimeFormatArg } from "./lower-inspect.js";
 import { consoleMaySwap, lowerSwappableConsoleCall } from "./console-swap.js";
 

@@ -545,7 +545,7 @@ export function orderNoteSpread(L: Lowerer, lit: IrExpr, shapeId: string, parts:
 
 /** The order snapshots spreads take at their own position (the spread's
  * AST node → the hidden local holding it), read by the literal's order note
- * (lower-exprs.ts withLiteralOrder): Node reads a spread source's own keys
+ * (exprs/object-literal-members.ts withLiteralOrder): Node reads a spread source's own keys
  * where the spread stands, so a later property that deletes, adds or clears
  * one of them must not change the result. A snapshot names its own pass's
  * hidden local and shape, so each pass (one Lowerer) keeps its own map, and

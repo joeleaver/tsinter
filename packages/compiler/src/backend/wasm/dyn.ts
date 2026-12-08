@@ -3766,7 +3766,7 @@ export class DynBuilder {
 
   /** %w.dyn.thisGet() — `scr_dyn_this_get` ported: the top-of-stack dyn
    * value, or the interned undefined singleton on an empty stack (the
-   * strict-mode plain-call constant lower-exprs.ts's `dyn.this` comment
+   * strict-mode plain-call constant lowering/exprs/expr-inner.ts's `dyn.this` comment
    * names). */
   thisGet(): number {
     return this.cached("thisGet", [], [this.dynRef()], (idx) => {

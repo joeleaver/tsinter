@@ -5,7 +5,7 @@ import { type Lowerer } from "../lowerer.js";
 import { boundIdentifiersOf } from "../fn-ctx.js";
 import { BOOL, DYN, F64, IrExpr, IrLocal, IrStmt, IrType, STRING, SrcLoc, VOID } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { pureReemittable } from "../lower-exprs.js";
+import { pureReemittable } from "../exprs/operands.js";
 
 /** JS-exact switch (see docs/ir.md): one shared lexical scope for all case
    * bodies, lazy source-order test evaluation, fall-through. tsc has already

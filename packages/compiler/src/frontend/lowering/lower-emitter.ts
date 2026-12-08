@@ -45,7 +45,7 @@ import { EMITTER_API_MEMBERS } from "./classes/builtin-bases.js";
 import { type ClassInfo } from "./classes/class-info.js";
 import { isJsSourceFile, locOf } from "../program.js";
 import { arrayOf, BOOL, canBoxFuncIntoDyn, canConvertToDyn, DYN, F64, IrExpr, IrFunction, IrLocal, IrParam, IrStmt, IrType, isUnitType, STRING, SrcLoc, typeEquals, typeKey, UNDEFINED_T, VOID } from "../../ir/nodes.js";
-import { undefFnParamGuard } from "./lower-exprs.js";
+import { undefFnParamGuard } from "./exprs/undef-guards.js";
 import { streamForcedTuple, streamSidesOf } from "./lower-stream.js";
 
 /** True when the class descends from (or is) the runtime emitter. */

@@ -450,7 +450,7 @@ export function lowerTestMethodCall(
   );
 }
 
-/** `t.name` as a VALUE — one entry in lower-exprs' property chain. Null
+/** `t.name` as a VALUE — one entry in exprs/expr-inner.ts's property chain. Null
  * for other receivers/members (the chain keeps trying); unlowered
  * TestContext members fence member-qualified. */
 export function lowerTestCtxProperty(L: Lowerer, expr: ts.PropertyAccessExpression): IrExpr | null {

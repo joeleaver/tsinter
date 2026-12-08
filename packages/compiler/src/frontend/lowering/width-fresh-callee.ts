@@ -11,7 +11,7 @@ import type { WidthCx } from "./width-cx.js";
 import { bkey } from "./width-uses.js";
 
 /** S119 (a)'s guard around a callee that may hold its slot's `undefined`
- * (lower-exprs.ts undefIterGuard): it answers its argument or throws. */
+ * (exprs/undef-guards.ts undefIterGuard): it answers its argument or throws. */
 const UNDEF_GUARD = /^%undef\.iter\.\d+$/;
 
 /** The function each `callValue` node of the program sits in, built once

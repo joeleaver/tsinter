@@ -25,7 +25,7 @@ import {
   sideEffectFreeOptionValue,
   TLS_SERVER_DOCUMENTED_OPTIONS,
 } from "./surfaces.js";
-import { conditionalSpreadOf } from "./lower-exprs.js";
+import { conditionalSpreadOf } from "./exprs/object-literal-members.js";
 
 /** The lowered value members of the net module — the surfaces.ts table's
  * spoke-side twin (the call SHAPES are all special-cased here, so the
@@ -4228,7 +4228,7 @@ export function isStreamUndefCallExpr(L: Lowerer, node: ts.Node): boolean {
  * the h2 compat 'connect' listener's narrowing (`resOrSocket instanceof
  * net.Socket`): one runtime tag test; tsc's control-flow narrowing types
  * the branches and reads bridge through maybeNarrow's unionNarrow. Null
- * for every other shape (lower-exprs' fences stand). */
+ * for every other shape (exprs/instanceof.ts's fences stand). */
 export function lowerSocketInstanceOf(L: Lowerer, expr: ts.BinaryExpression, loc: SrcLoc): IrExpr | null {
   const rhs = expr.right;
   const isNetSocketRef =

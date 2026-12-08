@@ -21,7 +21,7 @@ import {
   type IrExpr, type IrRecordShape, type IrStmt, type IrType, type SrcLoc,
 } from "../../ir/nodes.js";
 import type { ClassInfo } from "./classes/class-info.js";
-import { plainFieldPresent } from "./lower-exprs.js";
+import { plainFieldPresent } from "./exprs/holes.js";
 import type { Lowerer } from "./lowerer.js";
 import { orderedPresence, orderedShape } from "./record-order.js";
 import {

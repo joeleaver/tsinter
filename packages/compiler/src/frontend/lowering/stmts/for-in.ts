@@ -8,7 +8,9 @@ import { stdlibGlobalNameOf } from "../surfaces.js";
 import { objectIterOverIndexShape } from "../lower-containers.js";
 import { recordForInLiveHelper, recordKeysArrayCall } from "../lower-calls.js";
 import { fenceNodeClassKeyWalk } from "../node-class-fence.js";
-import { protoMissCall, emptyArrayOf, undefElse, holeFencedArray } from "../lower-exprs.js";
+import { protoMissCall } from "../exprs/in-proto.js";
+import { emptyArrayOf, undefElse } from "../exprs/undef-values.js";
+import { holeFencedArray } from "../exprs/holes.js";
 import { forOfVarTarget } from "./hoisting.js";
 
 /** for-in loops. The key set is Node's own-enumerable-keys walk, lowered

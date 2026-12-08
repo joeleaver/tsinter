@@ -31,7 +31,8 @@ import { BOOL, F64, isUnitType, type IrExpr, type IrStmt, type IrType, type SrcL
 import { unsupportedDiag } from "../../diagnostics/diagnostic.js";
 import { locOf } from "../program.js";
 import { classPresence, levelOf, presenceHelper } from "./integrity-helpers.js";
-import { mayHoldSlotUndef, pureReemittable } from "./lower-exprs.js";
+import { mayHoldSlotUndef } from "./exprs/undef-values.js";
+import { pureReemittable } from "./exprs/operands.js";
 import type { ClassInfo } from "./classes/class-info.js";
 import type { Lowerer } from "./lowerer.js";
 

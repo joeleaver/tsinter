@@ -14,7 +14,7 @@
  *   - the DECLARATION itself, to nothing — constant initializers have no
  *     observable evaluation, and the object's creation is unobservable
  *     unless the object is USED as a value, which fences per use site
- *     (lower-exprs' identifier chokepoint);
+ *     (exprs/expr-inner.ts's identifier chokepoint);
  *   - ambient (`declare`) enums, const included: Node's transform emits
  *     nothing for the declaration (and does NOT inline ambient const
  *     members the way tsc's emit would — Node is the oracle, measured),

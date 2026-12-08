@@ -11,7 +11,8 @@ import { BOOL, DYN, F64, bytesOf, IrExpr, IrStmt, IrType, JSVAL, RUNTIME_EMITTER
 import { v8CallSpelling } from "../lower-calls.js";
 import { isCjsJsFile, isJsSourceFile, isModuleExportsAccess, locOf } from "../../program.js";
 import { bufEncoding, lowerMapSeedArrayNew } from "../lower-containers.js";
-import { pureReemittable, undefinedAsAbsent } from "../lower-exprs.js";
+import { pureReemittable } from "../exprs/operands.js";
+import { undefinedAsAbsent } from "../exprs/undef-values.js";
 import { lowerSetFromIterable } from "../lower-stdlib-members.js";
 import { lowerTypedNewArray } from "../typed-new-array.js";
 import { dynArrayTarget, lowerDynArrayNew } from "../dyn-array-make.js";
@@ -750,7 +751,7 @@ export function lowerNew(L: Lowerer, expr: ts.NewExpression): IrExpr {
         // JavaScript's identity-Set idiom: `new Set([setTimeout, atob,
         // ...])` — the element TYPE (a union of stdlib signatures) has no
         // mapping, but the element VALUES all lower to identity tokens
-        // (interned strings — see the JS token stance in lower-exprs), so
+        // (interned strings — see the JS token stance in exprs/builtin-tokens.ts), so
         // the honest construction is a Set of those scalars.
         if (
           !mapped &&

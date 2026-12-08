@@ -163,7 +163,34 @@ import { lowerForOf } from "./stmts/for-of.js";
 import { classUnionInto, nearestClassArm } from "./lower-class-unions.js";
 import { typedIntegrityPass } from "./integrity-writes.js";
 import { hybridWritePass, orderNoteCopy, orderedFieldStmts, orderedShape } from "./record-order.js";
-import { withCheckedNarrowings, asDynOperand, bindOnce, captureAssignValue, takeHeldProbe, isMatchSliceType, FieldTarget, droppableStatic, lowerDynObjectLiteral, lowerExpr, maybeNarrow, lowerUnitComparison, lowerNullishCoalesce, lowerOptionalChain, finishOptionalChain, lowerCondition, ensureBool, requireTruthyUnion, eqComparableUnion, lowerIntrinsicProperty, lowerArrayLiteral, lowerObjectLiteral, lowerShorthandValue, rejectThisInObjectMethod, lowerElementAccess, lowerElementWrite, lowerRecordKeyRead, ensureString, lowerTemplate, lowerAsExpression, lowerPrefixUnary, lowerBinary, lowerCaughtTypeofTest, caughtRead, caughtLocalOf, caughtToString, lowerInstanceOf, lowerRegexLiteral, lowerFieldRead, lowerUnionProperty, fieldTarget, fieldGetExpr, fieldSetStmt, lowerFieldCompound, uniqueSymbolKeyOf, foldedStringKeyOf } from "./lower-exprs.js";
+import { withCheckedNarrowings, bindOnce, droppableStatic } from "./exprs/operands.js";
+import { asDynOperand, lowerPrefixUnary } from "./exprs/unary.js";
+import { captureAssignValue } from "./exprs/assign-capture.js";
+import { takeHeldProbe } from "./exprs/probes.js";
+import { isMatchSliceType, lowerRegexLiteral } from "./exprs/regex-groups.js";
+import { FieldTarget, fieldTarget, fieldGetExpr, fieldSetStmt, lowerFieldCompound, uniqueSymbolKeyOf } from "./exprs/field-target.js";
+import { lowerDynObjectLiteral } from "./exprs/dyn-object-literal.js";
+import { lowerExpr } from "./exprs/dispatch.js";
+import { maybeNarrow } from "./exprs/narrowing.js";
+import { lowerUnitComparison } from "./exprs/comparisons.js";
+import { lowerNullishCoalesce } from "./exprs/nullish.js";
+import { lowerOptionalChain, finishOptionalChain } from "./exprs/optional-chain.js";
+import { lowerCondition, ensureBool, requireTruthyUnion, eqComparableUnion } from "./exprs/conditional.js";
+import { lowerIntrinsicProperty } from "./exprs/intrinsic-property.js";
+import { lowerArrayLiteral } from "./exprs/array-literal.js";
+import { lowerObjectLiteral } from "./exprs/object-literal.js";
+import { lowerShorthandValue, rejectThisInObjectMethod } from "./exprs/object-literal-members.js";
+import { lowerElementAccess } from "./exprs/element-access.js";
+import { lowerElementWrite } from "./exprs/element-write.js";
+import { lowerRecordKeyRead } from "./exprs/keyed-reads.js";
+import { ensureString, lowerTemplate } from "./exprs/to-string.js";
+import { lowerAsExpression } from "./exprs/as-expression.js";
+import { lowerBinary } from "./exprs/binary.js";
+import { lowerCaughtTypeofTest } from "./exprs/typeof.js";
+import { caughtRead, caughtLocalOf, caughtToString } from "./exprs/caught.js";
+import { lowerInstanceOf } from "./exprs/instanceof.js";
+import { lowerFieldRead, lowerUnionProperty } from "./exprs/field-read.js";
+import { foldedStringKeyOf } from "./exprs/object-literal-keys.js";
 import type { ExpandoMember } from "./lower-expando.js";
 import { absentArg, admitFunctionValue, cleanFuncAdaptable, surplusParamsAbsent } from "./fn-value-arity.js";
 import { lowerRecordFieldCall, lowerObjectMethodCall, withInstanceDepth } from "./lower-calls.js";
@@ -360,7 +387,7 @@ export class Lowerer {
   readonly stdlibGlobalAliases = new Map<ts.Symbol, string>();
   /** CJS export-table ACCESSORS (`module.exports = { get path() {...} }`),
    * lifted lazily as module-level functions and interned per accessor
-   * declaration: member reads call the getter (lower-exprs). */
+   * declaration: member reads call the getter (exprs/module-reads.ts). */
   readonly cjsAccessorFns = new Map<ts.Node, { fnName: string; type: IrType & { kind: "func" } }>();
   readonly narrowHelpers = new Map<string, string>();
   /** Interned `%iter.drain.<n>` helpers (classIteratorDrainCall): one per
@@ -530,7 +557,7 @@ export class Lowerer {
    * default as D } from "./d.json"`) is an alias resolving to one. */
   readonly dynJsonTargets = new Set<ts.Symbol>();
   /** Their parsed documents, by document symbol: the build-time check that
-   * a cast copying one keeps every key (lower-exprs.ts jsonDocCopyFence). */
+   * a cast copying one keeps every key (exprs/as-expression.ts jsonDocCopyDrops). */
   readonly dynJsonDocs = new Map<ts.Symbol, unknown>();
   /** Is `node` the binding itself or a member/element read or call off it
    * — or an array literal of nothing else (`[a0, a1]`, the element list of
@@ -7251,7 +7278,7 @@ export class Lowerer {
    * API answers nothing (binding-element defaults: `{ json = [] }`) and
    * the literal's own never[] would build the f64 representation. */
   lowerExprExpecting(node: ts.Expression, expected: IrType | undefined): IrExpr {
-    // A member assignment's value in value position (lower-exprs.ts
+    // A member assignment's value in value position (exprs/assign-capture.ts
     // lowerMemberAssignValue): this lowering's value lands in a temp.
     const captured = captureAssignValue(this, node, () => this.lowerExprExpecting(node, expected));
     if (captured !== undefined) return captured;
@@ -8864,7 +8891,7 @@ export class Lowerer {
   /* ── expressions ──────────────────────────────────────────────────── */
 
   lowerExpr(expr: ts.Expression): IrExpr {
-    // A dynamic-receiver call's held probe of this very node (lower-exprs.ts
+    // A dynamic-receiver call's held probe of this very node (exprs/probes.ts
     // heldProbes): that lowering, taken once.
     const held = takeHeldProbe(this, expr);
     if (held !== undefined) return held;

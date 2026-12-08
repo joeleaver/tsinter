@@ -2,7 +2,9 @@
  * its boundary fences), island-expression detection, the island method-call
  * surface (Math and number/string methods under --dynamic), and the npm
  * package boundary fences for node_modules-declared symbols. */
-import { boolToNumber, toNumberCanon, undefCallSpreadGuard } from "./lower-exprs.js";
+import { boolToNumber, toNumberCanon } from "./exprs/undef-values.js";
+import { undefCallSpreadGuard } from "./exprs/undef-guards.js";
+import { pureReemittable } from "./exprs/operands.js";
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { BOOL, DYN, F64, FN_PROTO_STUB, IrExpr, IrStmt, IrType, JSVAL, MAX_ISLAND_CALLBACK_ARITY, STRING, VOID, canMarshalTypedFuncIntoIsland, islandPromisePayloadTag, isUnitType } from "../../ir/nodes.js";
@@ -11,7 +13,6 @@ import { npmDeclaredOnlyDiag, requiresDynamicApiDiag, requiresDynamicPackageDiag
 import { isDtsMirrorPath } from "../npm-static.js";
 import { classLiftIn, fencedValue, flushUnviewableClasses } from "./class-views.js";
 import { isCjsJsFile, isJsSourceFile, locOf, npmPackageNameOf } from "../program.js";
-import { pureReemittable } from "./lower-exprs.js";
 import { moduleNsSourceFileOf } from "./lower-namespaces.js";
 import { PoisonError } from "./lower-errors.js";
 import { boxFactsOf, evaluatedOnce, fnDefinitionOf } from "./fn-box-facts.js";
