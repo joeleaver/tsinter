@@ -2,7 +2,7 @@
  * notDeepStrictEqual's structural comparison and util.isDeepStrictEqual's
  * verdict (lib/internal/util/comparisons.js, kStrict), synthesized per
  * static type. Split out of lower-assert.ts, which owns the assert
- * surface and calls in here. */
+ * surface; assert/equal.ts calls in here. */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { typeReachesItself } from "./lower-inspect.js";

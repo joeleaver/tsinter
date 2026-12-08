@@ -532,7 +532,7 @@ files in all):
 | `path.ts`, `uri.ts`, `casing.ts` | 59 | path, URI and case-mapping scans |
 | `json.ts` | 45 | `JSON.parse` (per character) and `JSON.stringify` (per member and per escaped code unit) |
 | `events.ts`, `promises.ts`, `timers.ts`, `nexttick.ts` | 32 | listener lists, promise reaction queues, timer queues |
-| `typedarrays.ts` | 30 | typed-array copies, fills and searches |
+| `typedarrays.ts` and `typed/` | 30 | typed-array copies, fills and searches |
 | `strings.ts`, `strdec.ts`, `numfmt.ts`, `ropes.ts` | 27 | string search, split, replace and padding; number formatting; rope flattening |
 | `objmodel.ts`, `proto-ic.ts`, `ic-*.ts`, `shapes.ts`, `symbols.ts`, `bigint.ts`, `date.ts`, `asm.ts` | 21 | prototype and shape walks, BigInt arithmetic, date math |
 | `maps.ts` | 16 | Map and Set hashing, probing and rehash |

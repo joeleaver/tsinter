@@ -36,7 +36,7 @@ export interface TypedEqualsKit {
  * `len × esize` bytes. Never throws. Returns the function index.
  *
  * `len × esize` cannot overflow i32: every bytes value's byte size is
- * below 2^31 (typedarrays.ts's emitByteSizeGuard, SEMANTICS.md S034). */
+ * below 2^31 (typed/element.ts's emitByteSizeGuard, SEMANTICS.md S034). */
 export function buildTypedEquals(k: TypedEqualsKit, esize: 1 | 4 | 8): number {
   const name = esize === 1 ? "%w.bytes.equals" : `%w.bytes.equals.x${esize}`;
   const idx = k.mb.declareFunc(k.mb.funcType([k.bytesRef, k.bytesRef], [I32]), name);

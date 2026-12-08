@@ -1,4 +1,4 @@
-/* The typedarrays.ts (BytesBuilder) helper surface, force-emitted directly
+/* The BytesBuilder (typedarrays.ts, typed/) helper surface, force-emitted directly
  * against ModuleBuilder — NOT through TS compilation. A sweep that only
  * compiles TS source only forces the (elem, method) combinations the
  * LOWERING actually routes (u8-only join/with/toReversed/equals; non-u8-

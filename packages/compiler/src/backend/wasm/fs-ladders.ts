@@ -139,10 +139,10 @@ export interface FsLaddersDeps {
   guardCell: (c: Code) => void;
   /** `%w.strEq(ref,ref)->i32` — content equality, for the entry-key walk. */
   strEq: () => number;
-  /** `%w.bytes.isEncoding(str) -> i32` (typedarrays.ts, Buffer.isEncoding). */
+  /** `%w.bytes.isEncoding(str) -> i32` (typed/write-string.ts, Buffer.isEncoding). */
   isEncoding: () => number;
   /** `%w.bytes.numReceived(f64) -> str` — Node's ERR_OUT_OF_RANGE
-   * "Received" rendering, underscore grouping included (typedarrays.ts,
+   * "Received" rendering, underscore grouping included (typed/errors.ts,
    * reused verbatim per rev-29's own CP1 note — never re-derived). */
   numReceived: () => number;
   /** `%w.jsToNumber(dyn) -> f64` — full ECMA ToNumber (emitter.ts's
@@ -160,7 +160,7 @@ export interface FsLaddersDeps {
    * `emitPendingCheck()` handles it, same contract as every other fs.ts
    * wrapper. */
   mkdtempSyncHelper: () => number;
-  /** typedarrays.ts's `.length` accessor (readChk's buffer-bound check). */
+  /** typed/element.ts's `.length` accessor (readChk's buffer-bound check). */
   bytesLength: () => number;
   /** dyn.ts's `$dynBytes` WRAPPER struct type (`{bytes, isBuffer}`) — a
    * BYTES-kind dyn's DYN_REF holds THIS, never the raw `$bytes` struct
@@ -288,7 +288,7 @@ export class FsLaddersBuilder {
 
   /** The two-capture (path, cb) closure fs.existsChk schedules onto the
    * timer heap — built once, memoized: the struct SUBTYPES the base
-   * void-closure type (doneClosFor's own shape, emitter.ts ~4928-4970),
+   * void-closure type (doneClosFor's own shape, assembler/stream/done-clos.ts),
    * and the fire function is the C's `scr_fs_exists_fire`, ported. */
   private existsFire(): { struct: number; fn: number } {
     if (this.existsFireShape !== null) return this.existsFireShape;

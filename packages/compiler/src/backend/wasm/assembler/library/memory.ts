@@ -118,7 +118,7 @@ export const libMemoryPart = {
     c.call(this.libMemFence());
     c.end();
     // Inside memory but 2 GiB or more: past the wasm tier's bytes
-    // allocation cap (SEMANTICS.md S034, typedarrays.ts's
+    // allocation cap (SEMANTICS.md S034, typed/element.ts's
     // emitByteSizeGuard) — the same uncatchable trap.
     c.localGet(N64);
     c.i64Const(2147483648n);
