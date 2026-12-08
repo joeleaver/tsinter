@@ -4859,7 +4859,7 @@ reads `readableLength` directly on an encoded stream (`"wörld"`:
 Node's 11 string units vs this tier's then-12 utf8-byte count) —
 exactly the corpus payoff this entry's own Rationale said didn't
 exist yet when it was written, so it got built: a new NON-destructive
-per-chunk decode-and-sum walk (`stringUnitsLengthOf`, stream.ts's
+per-chunk decode-and-sum walk (`stringUnitsLengthOf`, `streamb/props.ts`'s
 `lengthOf`) answers `readableLength` in true string units without
 changing RS_LENGTH's own byte-counted representation (still exactly
 what this entry's Rationale describes below — the internal
@@ -5077,7 +5077,7 @@ rider):** the C runtime picks up "destroy fires" for free — the new
 `stream.destroyAborted` libCall is aliased to plain `stream.destroy`'s
 own C codegen (`emit-exprs.ts`/`llvm/emitter.ts`), since the AbortError
 substitution and the crash-suppression flag are wasm-backend-only
-machinery (`stream.ts`). `break`/`return`/`throw` now destroy on C too
+machinery (`streamb/destroy.ts`). `break`/`return`/`throw` now destroy on C too
 (same as wasm). The re-iteration crash does NOT: C never stores the
 AbortError. Gate finding R2 corrected this paragraph's own prior
 "unchanged from before this build" claim, which was measurably
@@ -7889,7 +7889,7 @@ this tier's own nextTick queue and was never re-plumbed through it.
 
 **Wasm:** defers through the SAME `process.nextTick` queue a user's own `process.nextTick` calls use (a
 per-`emitWarning`-call raw marker posted onto the tier's own queue, `nexttick.ts`'s stage-B seam — the
-SAME mechanism `stream.ts`'s own deferred stream emissions already use), so a program mixing `emitWarning`
+SAME mechanism `streamb/tick.ts`'s own deferred stream emissions already use), so a program mixing `emitWarning`
 and `process.nextTick` interleaves exactly as Node's own does. Per warning, the default report prints
 FIRST, then registered listeners fire in registration order — matching Node's own bootstrap-listener-
 first EventEmitter order exactly.

@@ -186,7 +186,7 @@ export const buildersValuesPart = {
    * shape as every other per-kind builder: strRef/strType for the
    * description field's representation, concat/lit for sym.toString's
    * rendering (the SAME %w.concat/pushStrLitInto pair events.ts and
-   * stream.ts already share). */
+   * streamb/ already share). */
   get syms(): SymBuilder {
     this.symsField ??= new SymBuilder(this.mb, {
       strRef: () => this.strRef,

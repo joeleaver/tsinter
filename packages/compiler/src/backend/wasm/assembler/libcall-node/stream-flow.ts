@@ -4,15 +4,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrExpr } from "../../../../ir/nodes.js";
-import {
-  encTagOf,
-  SC_KIND_TEXT,
-  SC_KIND_BUFFER,
-  SC_KIND_JSON,
-  FIN_KIND_CB,
-  FIN_KIND_DYN,
-  FIN_KIND_PROMISE,
-} from "../../stream.js";
+import { encTagOf, SC_KIND_TEXT, SC_KIND_BUFFER, SC_KIND_JSON, FIN_KIND_CB, FIN_KIND_DYN, FIN_KIND_PROMISE } from "../../streamb/layout.js";
 import { I32, type ValType } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";
@@ -97,11 +89,11 @@ export const libcallStreamFlowPart = {
           // STAGE D P4: rider #72's synthetic for-await-abort destroy —
           // destroyAbortedCore's own signature is ONE param (root), like
           // destroyCore's; it builds the AbortError and arms the silent
-          // flag internally (see stream.ts).
+          // flag internally (see streamb/destroy.ts).
           code.call(this.stream.destroyAbortedCore());
         } else {
           // destroyCore's own signature is ONE param (root) — it fills
-          // the null error itself internally (see stream.ts). Feeding it
+          // the null error itself internally (see streamb/destroy.ts). Feeding it
           // an extra refNull here (the bug: an unconditional refNull
           // shared with the destroyErr arm) left a dangling stack value
           // destroyCore's 1-param signature never consumes — invalid
@@ -306,7 +298,7 @@ export const libcallStreamFlowPart = {
         // construction, both the construction-chaining and method-call
         // forms) — dispatched HERE, by literal value, rather than at
         // runtime: utf8 and hex are the two ported encodings (1744's own
-        // pin — measured — see stream.ts's RS_ENCODING header), anything
+        // pin — measured — see streamb/state.ts's RS_ENCODING header), anything
         // else refuses by its own exact name, a compile-time fact, never
         // a runtime branch.
         const encArg = e.args[1]!;

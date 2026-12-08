@@ -29,7 +29,7 @@ export const WRITABLE_RESERVED: ReadonlyArray<{ name: string; err: boolean }> = 
  * OWN four non-'error' names (its 'error' slot is shared, already
  * created by the writable-side pass). Transform/PassThrough are
  * ASSUMED to share this same list (both construct atop the identical
- * duplex-shaped state per stream.ts's header) but this is UNMEASURED
+ * duplex-shaped state per streamb/state.ts's WS_DUPLEX_SHAPED header) but this is UNMEASURED
  * against Node directly — named per the standing sibling-shapes rule,
  * not yet built (Transform/PassThrough construction itself is later
  * in this pass). */

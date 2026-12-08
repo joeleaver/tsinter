@@ -66,11 +66,12 @@ remaining methods, and part files under `backend/wasm/assembler/` each export
 an object of methods that `installPart` (`assembler/install-part.ts`, whose
 header shows the pattern) puts on the prototype. Members are public (a part
 is outside the class body); the class is not exported from the package.
-`BytesBuilder` (`backend/wasm/typedarrays.ts`, parts under `backend/wasm/typed/`)
+`BytesBuilder` (`backend/wasm/typedarrays.ts`, parts under `backend/wasm/typed/`),
 `DynBuilder` (`backend/wasm/dyn.ts`, parts under `backend/wasm/dynb/`),
 `VecBuilder` (`backend/wasm/arrays.ts`, parts under `backend/wasm/vec/`),
-`MapBuilder` (`backend/wasm/maps.ts`, parts under `backend/wasm/map/`) and
-`ObjModel` (`backend/wasm/objmodel.ts`, parts under `backend/wasm/om/`)
+`MapBuilder` (`backend/wasm/maps.ts`, parts under `backend/wasm/map/`),
+`ObjModel` (`backend/wasm/objmodel.ts`, parts under `backend/wasm/om/`) and
+`StreamBuilder` (`backend/wasm/stream.ts`, parts under `backend/wasm/streamb/`)
 are split the same way.
 
 ## Semantics register

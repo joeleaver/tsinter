@@ -31,7 +31,7 @@ export const buildersTextPart = {
       strRef: () => this.strRef,
       strType: () => this.strType,
       lit: (c, s) => this.pushStrLitInto(c, s),
-      // NO `emitUnwind()` here (the SAME gotcha stream.ts's own
+      // NO `emitUnwind()` here (the SAME gotcha builders/async.ts's own
       // `setUncaughtError` documents): url.ts's own functions are
       // hand-built via `mb.declareFunc`/`mb.setBody`, never walked as an
       // IrFunction, so `this.fn` is whatever UNRELATED function happens

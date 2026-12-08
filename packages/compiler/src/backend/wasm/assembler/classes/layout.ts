@@ -247,7 +247,7 @@ export const classesLayoutPart = {
     }
     if (this.classes.streamRooted(className)) {
       // The stream-state prefix's own field (nodes.ts:960-973): starts
-      // absent, lazily allocated on first touch (stream.ts's stateEnsure)
+      // absent, lazily allocated on first touch (streamb/tick.ts's stateEnsure)
       // exactly like the emitter registry just above.
       c.refNull(this.streamStateType());
     }

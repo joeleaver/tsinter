@@ -42,7 +42,7 @@ export const streamReadThunksPart = {
     return idx;
   },
 
-  /** The underscore `_read`'s own arity-adapting thunk (stream.ts's
+  /** The underscore `_read`'s own arity-adapting thunk (streamb/types.ts's
    * readThunkSig: `(clos: eq, size: f64) -> void`) — errThunkFor's exact
    * pattern, for a `_read` declared `()` or `(size: number)` (the
    * "declares any prefix of the Node signature" rule). */
@@ -95,7 +95,7 @@ export const streamReadThunksPart = {
     // separate `dyn.callFn()` dispatch of my own needed at all, the
     // minted adapter already owns that.
     //
-    // NO inline pending-check needed either: `callRead()` (stream.ts)
+    // NO inline pending-check needed either: `callRead()` (streamb/read.ts)
     // already wraps ITS OWN `callRef(readThunkSig())` in `tryCatchAsError`
     // (D2's fix, pre-existing, generic — it does not care what kind of
     // thunk sat in the slot), so an Error-shaped throw from the

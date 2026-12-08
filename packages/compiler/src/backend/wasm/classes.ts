@@ -157,12 +157,12 @@ export interface ClassDeps {
    * the prefix verbatim" rule holds; events.ts owns the struct's layout,
    * classes.ts only spells its type. */
   emitterRegRef: () => ValType;
-  /** The stream state struct (stream.ts's `$rState`), nullable — the
+  /** The stream state struct (streamb/types.ts's `$rState`), nullable — the
    * WasmGC translation of C's ScrStream's lazily-allocated stream-state
    * pointer. Every %Readable-rooted class's struct (root AND every
    * descendant) declares this as ONE MORE field past the emitter prefix,
    * the same "repeat the prefix verbatim" rule `vt` and the emitter
-   * fields already follow. stream.ts owns the struct's layout, classes.ts
+   * fields already follow. streamb/ (state.ts, types.ts) owns the struct's layout, classes.ts
    * only spells its type. Stage B, %Readable only — Writable/Duplex/
    * Transform/PassThrough stay `class:extends-runtime` (see `rootKind`). */
   streamStateRef: () => ValType;
@@ -343,7 +343,7 @@ export class ClassBuilder {
    * the emitter pair, which `emitAlloc` must seed to null (lazily
    * allocated on first stream-state touch, exactly like the emitter
    * registry) — ONE struct-state slot serves every side (readable-only,
-   * writable-only, or both: stream.ts's own header explains why one
+   * writable-only, or both: streamb/state.ts's STAGE C fields header explains why one
    * struct type, not one per side). */
   streamRooted(className: string): boolean {
     const meta = this.metaMap.get(className);
@@ -519,9 +519,9 @@ export class ClassBuilder {
     // `%Readable` and `%Writable` are SIBLINGS under `%EventEmitter` in
     // that map — which is semantically correct (Node's Writable does not
     // extend Readable) but wasm-WRONG for this tier's design: StreamDeps.
-    // rootRef()/rootStruct() (stream.ts's whole generic-function contract)
+    // rootRef()/rootStruct() (StreamBuilder's whole generic-function contract)
     // hardcode `%Readable`'s struct as the ONE parameter type every
-    // stream.ts function takes, the WasmGC translation of the C
+    // StreamBuilder function takes, the WasmGC translation of the C
     // reference's single ScrStream layout (design doc §1: "$emitterBase
     // <: $streamBase <: user classes" — ONE shared stream base, not one
     // per side). `%Readable` IS that shared base by construction (pass
@@ -533,7 +533,7 @@ export class ClassBuilder {
     // struct with an identical layout (which is what produced a real
     // validation failure: two singleton struct entries with the same
     // field list are NOT the same wasm type, so a %Writable instance
-    // failed every `call` into a stream.ts function typed for
+    // failed every `call` into a StreamBuilder function typed for
     // %Readable's struct specifically — found via execution, not
     // review). Every runtime vtable/instanceof answer still comes from
     // the PER-CLASS `vt`/preorder-interval GLOBAL stamped at allocation

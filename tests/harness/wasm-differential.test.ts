@@ -2037,7 +2037,7 @@ const TIER_FLOOR: string[] = [
   // Tier 681→682.
   "1647-ee-meta-events.ts",
   // Increment 22 stage B, pass 1 (the Readable state machine — classes.
-  // ts's stream-root gate lift for %Readable ONLY, stream.ts's $rState
+  // ts's stream-root gate lift for %Readable ONLY, streamb/types.ts's $rState
   // struct + private tick FIFO riding nexttick.ts's stage-0 raw-marker
   // seam, construction/push/read/pause/resume/flow + the direct-emit
   // fast path, destroy's default path, the underscore `_read` dispatch,
@@ -2205,7 +2205,7 @@ const TIER_FLOOR: string[] = [
   // keep %Writable's OWN `meta` for instanceof/vtGlobal's preorder
   // interval — the first attempt shared the whole ClassInfo and broke
   // `instanceof`, caught via 1741's own execution). New machinery: the
-  // Writable write/end/cork/drain/finish/prefinish core (stream.ts,
+  // Writable write/end/cork/drain/finish/prefinish core (streamb/,
   // mirroring the Readable side's tick-scheduled pattern), writeThunkFor/
   // finalThunkFor/destroyThunkFor + a runtime-synthesized completion-
   // callback closure per declared signature (doneClosFor, the

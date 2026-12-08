@@ -4,23 +4,8 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrExpr, type IrType, DYN, VOID } from "../../../../ir/nodes.js";
 import { DK, DYN_KIND } from "../../dynb/layout.js";
-import {
-  RS_HWM,
-  RS_AUTO_DESTROY,
-  RS_EMIT_CLOSE,
-  RS_READ_CLOS,
-  RS_READ_THUNK,
-  WS_HWM,
-  WS_WRITE_CLOS,
-  WS_WRITE_THUNK,
-  WS_FINAL_CLOS,
-  WS_FINAL_THUNK,
-  RS_DESTROY_CLOS,
-  RS_DESTROY_THUNK,
-  RS_SIDES,
-  FIN_SIDE_R,
-  FIN_SIDE_W,
-} from "../../stream.js";
+import { RS_HWM, RS_AUTO_DESTROY, RS_EMIT_CLOSE, RS_READ_CLOS, RS_READ_THUNK, WS_HWM, WS_WRITE_CLOS, WS_WRITE_THUNK, WS_FINAL_CLOS, WS_FINAL_THUNK, RS_DESTROY_CLOS, RS_DESTROY_THUNK, RS_SIDES } from "../../streamb/state.js";
+import { FIN_SIDE_R, FIN_SIDE_W } from "../../streamb/layout.js";
 import { F64, I32, type ValType } from "../../module.js";
 import { READABLE_RESERVED, WRITABLE_RESERVED } from "../consts/stream-reserved.js";
 import type { Assembler } from "../../emitter.js";

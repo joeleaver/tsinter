@@ -18,7 +18,7 @@ export interface UrlDeps {
   lit: (c: Code, s: string) => void;
   /** Sets the pending-exception cell to a fresh error of `className` —
    * `emitSetCellError` exactly, no unwind attached (the SAME "own Code
-   * buffer, own local numbering" contract `stream.ts`'s own
+   * buffer, own local numbering" contract `assembler/builders/async.ts`'s own
    * `setUncaughtError` documents: this builder's functions are hand-
    * built, never walked as an IrFunction, so a dep that reads "the
    * current function's own return type" would read the WRONG one). Every
