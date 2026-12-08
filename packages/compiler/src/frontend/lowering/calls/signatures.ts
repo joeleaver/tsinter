@@ -10,7 +10,7 @@ import { dynFallbackType, jsMixedObjectUnion } from "../binding-types.js";
 import { dynArmResultType } from "../dyn-arm.js";
 import { mixinFnShapeOf } from "../lower-mixins.js";
 import { nsPathPrefix } from "../lower-namespaces.js";
-import { declSymbolOf } from "../lower-modules.js";
+import { declSymbolOf } from "../modules/file-init.js";
 import { checkFunctionDeclBinding } from "./fn-decls.js";
 import { implicitMonoFile, implicitAnyParamSymbolsOf } from "./implicit-instances.js";
 import { bodyReadsArguments } from "./lambdas.js";

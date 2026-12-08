@@ -63,7 +63,7 @@ import type { Lowerer } from "./lowerer.js";
  *   the statement being lowered, which lowers and runs like Node. It counts
  *   nobody. A counted statement that declares it fails in its own turn;
  *   where none does, uncountedRejections reports the declaration. No known
- *   program reaches the two module-global sites (lower-modules.ts
+ *   program reaches the two module-global sites (modules/var-globals.ts
  *   deferJsCollectionDiags); the same rule holds for whatever they record.
  * - "pass": a whole-module pass's verdict on a site that lowered (the
  *   sharing judges, SEMANTICS.md S115/S125), made after every statement was

@@ -151,7 +151,8 @@ const SIZE_PENDING = [
   "frontend/lowering/exprs/binary.ts",
   "frontend/lowering/lower-inspect.ts",
   "frontend/lowering/lower-island.ts",
-  "frontend/lowering/lower-modules.ts",
+  // one 840-line function (collectGlobals); cut in a later refactor unit, not a pure move
+  "frontend/lowering/modules/globals.ts",
   "frontend/lowering/lower-namespaces.ts",
   "frontend/lowering/lower-objmodel.ts",
   "frontend/lowering/lower-regex.ts",
