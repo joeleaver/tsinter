@@ -60,7 +60,7 @@
  * THE TYPE-DIRECTED WALKERS LIVE AT THE EMITTER, not here. Converting a
  * record into an OBJ or validating an ARR back into a typed vector needs
  * record structs, vector types and union tags — emitter knowledge. This
- * file owns the representation and the primitives over it; emitter.ts's
+ * file owns the representation and the primitives over it; assembler/dyn/walker-kit.ts's
  * `dynFromHelper` / `dynCheckHelper` / `dynMatchHelper` own the type
  * direction, interned per typeKey exactly as the C emitter interns
  * sc_td_N / sc_dc_N / sc_dm_N.
@@ -1003,7 +1003,7 @@ export class DynBuilder {
   }
 
   /** The OBJ payload's entries-array type index — public because the
-   * width-CAPTURE walkers (emitter.ts's dynCheck/dynMatch/dynFrom record
+   * width-CAPTURE walkers (assembler/dyn/'s dynCheck/dynMatch/dynFrom record
    * arms) iterate a source object's RAW entries directly (storage/
    * insertion order, not objWalk's own-key-order transform), the same way
    * emitter.ts already pokes UnionBuilder's base struct fields directly. */

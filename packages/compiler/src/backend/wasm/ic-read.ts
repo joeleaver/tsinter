@@ -51,7 +51,7 @@
  * without counting a miss.
  *
  * Not cached: names the prototype fence tables model and `constructor`
- * (emitter.ts emitDynGetProp keeps them on their helpers), `__proto__`, and
+ * (assembler/dyn/prop-ic.ts emitDynGetProp keeps them on their helpers), `__proto__`, and
  * every computed key.
  *
  * SCRIPTC_WASM_SHAPE_CHECK=1 re-proves every answer the cache gives, on

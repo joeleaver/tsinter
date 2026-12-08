@@ -20,7 +20,7 @@
  * validation.
  *
  * Direct entries. A function box is a `$dynFn` payload (dyn.ts fnT). A box
- * the emitter builds per signature (emitter.ts dynFnBox) whose function
+ * the emitter builds per signature (assembler/dyn/fn-boundary.ts dynFnBox) whose function
  * takes no rest list and no `arguments` (the front end gives those a rest
  * list), with at most DIRECT_MAX declared parameters, is instead a
  * `$dynFnDirect<N>`: the same fields, then its signature's direct thunk,

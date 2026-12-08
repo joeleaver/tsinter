@@ -874,7 +874,7 @@ export interface StreamDeps {
   /** Push an interned string literal onto `c`'s stack. */
   lit: (c: Code, s: string) => void;
   /** Build a FRESH error VALUE (not committing to the exception cell) —
-   * the construction half of emitter.ts's `emitSetCellError`, for errors
+   * the construction half of assembler/errors/set-cell.ts's `emitSetCellError`, for errors
    * this file raises itself (ERR_STREAM_PUSH_AFTER_EOF, ERR_METHOD_NOT_
    * IMPLEMENTED). */
   buildErrorLit: (c: Code, className: string, name: string, pushMessage: (c: Code) => void, codeLit: string | null) => void;

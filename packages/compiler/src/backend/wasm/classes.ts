@@ -387,7 +387,7 @@ export class ClassBuilder {
    * against the tag tells how the runtime BUILT it. One global per
    * (class, tag). The runtime builds URIError, ReferenceError, EvalError,
    * AggregateError and AssertionError as a plain `%Error`; each is
-   * stamped with its own tag of %Error's vt (emitter.ts errVtGlobal). */
+   * stamped with its own tag of %Error's vt (assembler/errors/plain-error.ts errVtGlobal). */
   vtAliasGlobal(className: string, tag: string): number {
     const key = `${className}#${tag}`;
     const hit = this.vtAliases.get(key);

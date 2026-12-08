@@ -82,6 +82,25 @@ import { processOutputStreamsPart } from "../src/backend/wasm/assembler/process/
 import { processKillPart } from "../src/backend/wasm/assembler/process/kill.js";
 import { processEmitWarningPart } from "../src/backend/wasm/assembler/process/emit-warning.js";
 import { stringsPooledLiteralsPart } from "../src/backend/wasm/assembler/strings/pooled-literals.js";
+import { dynWalkerKitPart } from "../src/backend/wasm/assembler/dyn/walker-kit.js";
+import { dynFromPart } from "../src/backend/wasm/assembler/dyn/from.js";
+import { dynMatchPart } from "../src/backend/wasm/assembler/dyn/match.js";
+import { dynFitsPart } from "../src/backend/wasm/assembler/dyn/fits.js";
+import { dynCheckPart } from "../src/backend/wasm/assembler/dyn/check.js";
+import { dynFnBoundaryPart } from "../src/backend/wasm/assembler/dyn/fn-boundary.js";
+import { dynCoercePart } from "../src/backend/wasm/assembler/dyn/coerce.js";
+import { dynPropIcPart } from "../src/backend/wasm/assembler/dyn/prop-ic.js";
+import { streamInitDynPart } from "../src/backend/wasm/assembler/stream/init-dyn.js";
+import { errorsSetCellPart } from "../src/backend/wasm/assembler/errors/set-cell.js";
+import { errorsFenceFatalPart } from "../src/backend/wasm/assembler/errors/fence-fatal.js";
+import { undefReceiverThrowsPart } from "../src/backend/wasm/assembler/undef/receiver-throws.js";
+import { errorsKindPart } from "../src/backend/wasm/assembler/errors/kind.js";
+import { errorsUncaughtPart } from "../src/backend/wasm/assembler/errors/uncaught.js";
+import { errorsInspectHeadsPart } from "../src/backend/wasm/assembler/errors/inspect-heads.js";
+import { errorsSysErrorPart } from "../src/backend/wasm/assembler/errors/sys-error.js";
+import { errorsDomexceptionPart } from "../src/backend/wasm/assembler/errors/domexception.js";
+import { errorsThrowPart } from "../src/backend/wasm/assembler/errors/throw.js";
+import { errorsPlainErrorPart } from "../src/backend/wasm/assembler/errors/plain-error.js";
 import { BytesBuilder, type BytesDeps } from "../src/backend/wasm/typedarrays.js";
 import { ModuleBuilder } from "../src/backend/wasm/module.js";
 import { bytesElementPart } from "../src/backend/wasm/typed/element.js";
@@ -257,6 +276,25 @@ describe("the Assembler's parts", () => {
     ["processKillPart", processKillPart],
     ["processEmitWarningPart", processEmitWarningPart],
     ["stringsPooledLiteralsPart", stringsPooledLiteralsPart],
+    ["dynWalkerKitPart", dynWalkerKitPart],
+    ["dynFromPart", dynFromPart],
+    ["dynMatchPart", dynMatchPart],
+    ["dynFitsPart", dynFitsPart],
+    ["dynCheckPart", dynCheckPart],
+    ["dynFnBoundaryPart", dynFnBoundaryPart],
+    ["dynCoercePart", dynCoercePart],
+    ["dynPropIcPart", dynPropIcPart],
+    ["streamInitDynPart", streamInitDynPart],
+    ["errorsSetCellPart", errorsSetCellPart],
+    ["errorsFenceFatalPart", errorsFenceFatalPart],
+    ["undefReceiverThrowsPart", undefReceiverThrowsPart],
+    ["errorsKindPart", errorsKindPart],
+    ["errorsUncaughtPart", errorsUncaughtPart],
+    ["errorsInspectHeadsPart", errorsInspectHeadsPart],
+    ["errorsSysErrorPart", errorsSysErrorPart],
+    ["errorsDomexceptionPart", errorsDomexceptionPart],
+    ["errorsThrowPart", errorsThrowPart],
+    ["errorsPlainErrorPart", errorsPlainErrorPart],
   ];
 
   test("the parts listed here are exactly the parts emitter.ts installs", () => {
