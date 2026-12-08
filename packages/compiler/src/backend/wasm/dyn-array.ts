@@ -32,7 +32,7 @@
  *
  * NO BYPASS (§2 rule 2). A dyn vector's slots are read here and nowhere
  * else: builders that see dyn arrays only through deps read them through
- * `dynArrX` (tls.ts, dgram.ts) or a dep that calls an accessor (stream.ts),
+ * `dynArrX` (tls.ts, dgram.ts) or a dep that calls an accessor (streamb/),
  * and the generic vector helpers read a dyn-slot vector through
  * `dynElemHooks` (vec/'s `emitVecRead`/`emitVecCopy`; sort.ts only
  * moves slots between buffers, class C). The vector struct and buffer

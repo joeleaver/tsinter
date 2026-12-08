@@ -130,7 +130,16 @@ export function declsToModules({ tag, host, modules: modulesSpec, backup = null 
     for (const x of r.imports) keptImports.add(x);
     for (const l of r.locals) if (moduleOf.has(l)) keptLocals.add(l);
   }
-  const edits = [...importPruneEdits(text, psf, keptImports)];
+  const pruned = importPruneEdits(text, psf, keptImports);
+  // An import line that goes where the first moved declaration's cut
+  // starts at its newline (unit S1: the last import, used only by moved
+  // code): it goes with the newline before it instead, so the two edits
+  // do not overlap and the kept import before it ends as it did.
+  const cuts = moved.map((d) => d.span.cut);
+  const edits = pruned.map(([a, b, rep]) => {
+    const c = rep === "" ? cuts.find((x) => a < x && x < b) : undefined;
+    return c === undefined ? [a, b, rep] : [a - 1, c, ""];
+  });
   for (const d of moved) edits.push([d.span.cut, d.span.end, ""]);
   const newImports = [];
   for (const [m] of modules) {
@@ -139,9 +148,11 @@ export function declsToModules({ tag, host, modules: modulesSpec, backup = null 
     const allType = used.every((d) => !isValueDecl(d));
     newImports.push(importLine(allType, used.map((d) => (!allType && !isValueDecl(d) ? `type ${d.name}` : d.name)), spec(dirname(SRC_FILE), fileOf(m))));
   }
-  const lastImport = [...psf.statements].filter(ts.isImportDeclaration).at(-1);
-  // At the end of the last import (the first moved declaration's cut may
-  // start at that line's newline).
+  // At the end of the last import the pruning keeps (the first moved
+  // declaration's cut may start at that line's newline; an import only the
+  // moved declarations used goes, line and all, unit S1).
+  const goes = (s) => pruned.some(([a, b, rep]) => rep === "" && a <= s.getStart(psf) && b >= s.end);
+  const lastImport = [...psf.statements].filter((s) => ts.isImportDeclaration(s) && !goes(s)).at(-1);
   if (newImports.length) edits.push([lastImport.end, lastImport.end, newImports.map((l) => `\n${l}`).join("")]);
   const out = applyEdits(text, edits, tag);
 

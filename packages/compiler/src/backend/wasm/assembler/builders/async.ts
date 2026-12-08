@@ -12,7 +12,8 @@ import { GeneratorBuilder } from "../../generators.js";
 import { TimerBuilder } from "../../timers.js";
 import { NextTickBuilder } from "../../nexttick.js";
 import { EventsBuilder } from "../../events.js";
-import { StreamBuilder, ENC_NAMES } from "../../stream.js";
+import { StreamBuilder } from "../../stream.js";
+import { ENC_NAMES } from "../../streamb/layout.js";
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
 import type { WExpr } from "../../statemachine.js";
@@ -280,7 +281,7 @@ export const buildersAsyncPart = {
       lit: (c, s) => this.pushStrLitInto(c, s),
       buildErrorLit: (c, className, name, pushMessage, codeLit) => {
         // The construction half of emitSetCellError, WITHOUT the cell
-        // commit — leaves a fresh error VALUE on the stack (stream.ts's
+        // commit — leaves a fresh error VALUE on the stack (streamb/'s
         // own errors, e.g. ERR_STREAM_PUSH_AFTER_EOF, which route through
         // destroy rather than throwing at the push() call site).
         const exc = this.exc();
@@ -297,13 +298,13 @@ export const buildersAsyncPart = {
         // exception cell as an uncaught throw — emitDynamicPre's shape,
         // hand-inlined (that method reads `this.fn.code` implicitly and
         // cannot be reused from a standalone helper's own Code buffer).
-        // NO SCRATCH LOCAL: this dep is called from stream.ts's own
+        // NO SCRATCH LOCAL: this dep is called from streamb/'s own
         // hand-built functions (opError), which have their OWN Code
         // buffer and local numbering — `acquireScratch` allocates against
         // whatever `this.fn` happens to be at MODULE-BUILD time, an
         // unrelated function, which is exactly the "invalid local index"
         // bug this fixes. `pushErr` is always a cheap, side-effect-free
-        // field read at every call site (stream.ts's own contract), so
+        // field read at every call site (streamb/'s own contract), so
         // evaluating it twice is both safe and avoids the local entirely.
         const exc = this.exc();
         const errInfo = this.classInfo("%Error", undefined);
@@ -320,7 +321,7 @@ export const buildersAsyncPart = {
       tryCatchAsError: (c) => {
         // D2: `callRead`'s try/catch equivalent — no scratch locals (the
         // SAME gotcha `setUncaughtError` documents above: this runs
-        // inside stream.ts's own hand-built functions, whose local
+        // inside streamb/'s own hand-built functions, whose local
         // numbering is unrelated to `this.fn` at module-build time).
         // Every intermediate value stays on the wasm operand stack; the
         // cell-clearing globalSets below are self-contained (their own

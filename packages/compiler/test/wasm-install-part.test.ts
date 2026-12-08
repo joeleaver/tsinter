@@ -275,6 +275,27 @@ import { omIntegrityPart } from "../src/backend/wasm/om/integrity.js";
 import { omConstructPart } from "../src/backend/wasm/om/construct.js";
 import { omBindPart } from "../src/backend/wasm/om/bind.js";
 import { omDynClassPart } from "../src/backend/wasm/om/dyn-class.js";
+import { StreamBuilder } from "../src/backend/wasm/stream.js";
+import { sbTypesPart } from "../src/backend/wasm/streamb/types.js";
+import { sbTickPart } from "../src/backend/wasm/streamb/tick.js";
+import { sbEncodingPart } from "../src/backend/wasm/streamb/encoding.js";
+import { sbPushPart } from "../src/backend/wasm/streamb/push.js";
+import { sbReadPart } from "../src/backend/wasm/streamb/read.js";
+import { sbFlowPart } from "../src/backend/wasm/streamb/flow.js";
+import { sbConsumersPart } from "../src/backend/wasm/streamb/consumers.js";
+import { sbFromArrayPart } from "../src/backend/wasm/streamb/from-array.js";
+import { sbPipePart } from "../src/backend/wasm/streamb/pipe.js";
+import { sbDestroyPart } from "../src/backend/wasm/streamb/destroy.js";
+import { sbReadableOpsPart } from "../src/backend/wasm/streamb/readable-ops.js";
+import { sbFinishedPart } from "../src/backend/wasm/streamb/finished.js";
+import { sbPipelinePart } from "../src/backend/wasm/streamb/pipeline.js";
+import { sbPropsPart } from "../src/backend/wasm/streamb/props.js";
+import { sbWritePart } from "../src/backend/wasm/streamb/write.js";
+import { sbAfterWritePart } from "../src/backend/wasm/streamb/after-write.js";
+import { sbWriteCompletionPart } from "../src/backend/wasm/streamb/write-completion.js";
+import { sbTransformPart } from "../src/backend/wasm/streamb/transform.js";
+import { sbWritableOpsPart } from "../src/backend/wasm/streamb/writable-ops.js";
+import { sbOverridesPart } from "../src/backend/wasm/streamb/overrides.js";
 
 class Probe {
   base(): number {
@@ -879,5 +900,62 @@ describe("the ObjModel's parts", () => {
     // Control: the instance carries the class's fields as own properties.
     expect(Object.hasOwn(om, "d")).toBe(true);
     expect(Object.hasOwn(om, "boundType")).toBe(true);
+  });
+});
+
+describe("the StreamBuilder's parts", () => {
+  const streamParts: [string, object][] = [
+    ["sbTypesPart", sbTypesPart],
+    ["sbTickPart", sbTickPart],
+    ["sbEncodingPart", sbEncodingPart],
+    ["sbPushPart", sbPushPart],
+    ["sbReadPart", sbReadPart],
+    ["sbFlowPart", sbFlowPart],
+    ["sbConsumersPart", sbConsumersPart],
+    ["sbFromArrayPart", sbFromArrayPart],
+    ["sbPipePart", sbPipePart],
+    ["sbDestroyPart", sbDestroyPart],
+    ["sbReadableOpsPart", sbReadableOpsPart],
+    ["sbFinishedPart", sbFinishedPart],
+    ["sbPipelinePart", sbPipelinePart],
+    ["sbPropsPart", sbPropsPart],
+    ["sbWritePart", sbWritePart],
+    ["sbAfterWritePart", sbAfterWritePart],
+    ["sbWriteCompletionPart", sbWriteCompletionPart],
+    ["sbTransformPart", sbTransformPart],
+    ["sbWritableOpsPart", sbWritableOpsPart],
+    ["sbOverridesPart", sbOverridesPart],
+  ];
+
+  test("the parts listed here are exactly the parts stream.ts installs", () => {
+    const listed = streamParts.flatMap(([, part]) => Object.keys(part));
+    expect([...installedPartMethods(StreamBuilder)].sort()).toEqual(listed.sort());
+  });
+
+  test("every method of every part is on StreamBuilder.prototype, as installed, not enumerable", () => {
+    for (const [name, part] of streamParts) {
+      const keys = Object.keys(part);
+      expect(keys.length, name).toBeGreaterThan(0);
+      for (const key of keys) {
+        const d = Object.getOwnPropertyDescriptor(StreamBuilder.prototype, key);
+        expect(d?.value, `${name}.${key}`).toBe((part as Record<string, unknown>)[key]);
+        expect(d?.enumerable, `${name}.${key}`).toBe(false);
+      }
+    }
+  });
+
+  // As for the Assembler: a field named like a part method would be an
+  // own property of every instance and hide the method.
+  test("a StreamBuilder instance has no own property named like a method installPart put on its prototype", () => {
+    // The constructor only stores its arguments.
+    const mb = {} as ConstructorParameters<typeof StreamBuilder>[0];
+    const deps = {} as ConstructorParameters<typeof StreamBuilder>[1];
+    const sb = new StreamBuilder(mb, deps);
+    const names = installedPartMethods(StreamBuilder);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((n) => Object.hasOwn(sb, n))).toEqual([]);
+    // Control: the instance carries the class's fields as own properties.
+    expect(Object.hasOwn(sb, "fns")).toBe(true);
+    expect(Object.hasOwn(sb, "finCleanupStructField")).toBe(true);
   });
 });

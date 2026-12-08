@@ -76,7 +76,7 @@ export interface ProcessDeps {
    * whenever `process.umask` is reached. */
   umaskFunc: () => number;
   /** `%w.nexttick.enqueueRaw(fn)` — INC-26 P3, L5 (DECISIONS.md
-   * 416a45a1): the stage-B raw-marker seam (nexttick.ts), stream.ts's
+   * 416a45a1): the stage-B raw-marker seam (nexttick.ts), streamb/tick.ts's
    * `scheduleTick`/`dispatchOne` precedent — `emitWarning`'s deferral
    * posts ONE bare `() -> ()` marker per warning onto the SAME nextTick
    * queue user callbacks use, so warnings interleave in true FIFO order. */
@@ -1665,9 +1665,9 @@ export class ProcessBuilder {
   /* ── emitWarning's DEFERRAL (L5, DECISIONS.md 416a45a1) ────────────────
    * A private pending-warning list (this file's OWN, distinct from the
    * `warnListT` LISTENER list above — this one queues WARNING VALUES
-   * waiting to be dispatched, stream.ts's `%w.rs` tick-queue shape) plus
+   * waiting to be dispatched, streamb/tick.ts's `%w.rs` tick-queue shape) plus
    * ONE raw dispatch marker posted to nexttick.ts's queue per warning,
-   * through `deps.enqueueRaw()` — the stage-B seam stream.ts's
+   * through `deps.enqueueRaw()` — the stage-B seam streamb/tick.ts's
    * `scheduleTick`/`dispatchOne` already exercises. */
   private pendingWarnNodeType: number | null = null;
   private pendingWarnNodeT(): number {
@@ -1708,7 +1708,7 @@ export class ProcessBuilder {
    * pending list, then posts ONE raw marker (`dispatchWarnings`, below)
    * onto nexttick.ts's own queue via `deps.enqueueRaw()`. `ref.func`
    * requires the target in the module's declared-functions element
-   * segment (stream.ts's `scheduleTick` header, verbatim reasoning) —
+   * segment (streamb/tick.ts's `scheduleTick` header, verbatim reasoning) —
    * `dispatchWarnings` is taken BY REFERENCE here, so it needs the
    * explicit declaration a plain `call` site gets for free. */
   enqueueWarning(): number {
@@ -1752,7 +1752,7 @@ export class ProcessBuilder {
    * user listener in ordinary EventEmitter order. nexttick.ts's own
    * `drain()` already checks the exception cell after calling this and
    * traps if either step left one set. Unlinked before either call
-   * (stream.ts's `dispatchOne` / nexttick's own `drain()` rationale:
+   * (streamb/tick.ts's `dispatchOne` / nexttick's own `drain()` rationale:
    * the node is dead, and a live `next` would keep the whole drained
    * prefix reachable for the GC). */
   dispatchWarnings(): number {

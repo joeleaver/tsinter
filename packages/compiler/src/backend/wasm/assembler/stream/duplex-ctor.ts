@@ -3,25 +3,8 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrExpr } from "../../../../ir/nodes.js";
-import {
-  RS_HWM,
-  RS_AUTO_DESTROY,
-  RS_EMIT_CLOSE,
-  RS_READ_CLOS,
-  RS_READ_THUNK,
-  WS_HWM,
-  WS_WRITE_CLOS,
-  WS_WRITE_THUNK,
-  WS_FINAL_CLOS,
-  WS_FINAL_THUNK,
-  RS_DESTROY_CLOS,
-  RS_DESTROY_THUNK,
-  RS_SYNC,
-  WS_ALLOW_HALF_OPEN,
-  WS_DUPLEX_SHAPED,
-  RS_SIDES,
-  FIN_SIDE_RW,
-} from "../../stream.js";
+import { RS_HWM, RS_AUTO_DESTROY, RS_EMIT_CLOSE, RS_READ_CLOS, RS_READ_THUNK, WS_HWM, WS_WRITE_CLOS, WS_WRITE_THUNK, WS_FINAL_CLOS, WS_FINAL_THUNK, RS_DESTROY_CLOS, RS_DESTROY_THUNK, RS_SYNC, WS_ALLOW_HALF_OPEN, WS_DUPLEX_SHAPED, RS_SIDES } from "../../streamb/state.js";
+import { FIN_SIDE_RW } from "../../streamb/layout.js";
 import { F64, type ValType } from "../../module.js";
 import { EQ_HEAP } from "../consts/layout.js";
 import { DUPLEX_RESERVED } from "../consts/stream-reserved.js";
@@ -464,7 +447,7 @@ export const streamDuplexCtorPart = {
         this.walkExpr(allowHalfOpenArg);
         code.structSet(this.stream.stateT(), WS_ALLOW_HALF_OPEN);
         // CORRECTION (1690, both-sides autoDestroy): duplex-shaped —
-        // WS_DUPLEX_SHAPED's own header (stream.ts).
+        // WS_DUPLEX_SHAPED's own header (streamb/state.ts).
         code.localGet(st);
         code.i32Const(1);
         code.structSet(this.stream.stateT(), WS_DUPLEX_SHAPED);
@@ -554,7 +537,7 @@ export const streamDuplexCtorPart = {
         this.emitReservedShapeCreate(code, recv, DUPLEX_RESERVED);
         // BUILD RULING: the genuine no-op 'prefinish' listener Node's own
         // construction registers (internal/streams/transform.js's own
-        // backward-compat shim — stream.ts's `prefinishShimThunk` header
+        // backward-compat shim — streamb/transform.ts's `prefinishShimThunk` header
         // has the full story, PROVABLY dead code in this tier, built
         // anyway so eventNames()/listenerCount/removeAllListeners('prefinish')
         // all agree with Node for free). Registered AFTER the reserved-

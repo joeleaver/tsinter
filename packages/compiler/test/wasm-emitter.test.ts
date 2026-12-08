@@ -4116,7 +4116,7 @@ test("classes: increment 22 stage A lifts the gate for the emitter root; stage B
   // test, so a class whose walk hits %Readable first (a direct `extends
   // Readable`, or a grandchild of one) answers "stream" and plans — one
   // MORE injected field past the emitter pair (the lazily-allocated
-  // stream-state ref, stream.ts's $rState).
+  // stream-state ref, streamb/types.ts's $rState).
   //
   // Stage C (this increment's own stage, the Writable/Duplex/Transform/
   // PassThrough side) lifts rootKind's "stream" answer for EVERY

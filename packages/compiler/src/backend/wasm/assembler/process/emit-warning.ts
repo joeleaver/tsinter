@@ -323,7 +323,7 @@ export const processEmitWarningPart = {
     // DEFER via the tier's OWN nextTick queue (L5, DECISIONS.md
     // 416a45a1): `enqueueWarning` appends to `%w.proc`'s own pending
     // list and posts ONE raw marker (nexttick.ts's `enqueueRaw` seam,
-    // stream.ts's `scheduleTick`/`dispatchOne` precedent) — the marker
+    // streamb/tick.ts's `scheduleTick`/`dispatchOne` precedent) — the marker
     // drains FIFO, dispatching listeners THEN the default report for
     // each. The eager `this.nextTick` touch (`emitWarningReachable`,
     // this file's own prescan) already guarantees the queue exists by

@@ -28,7 +28,7 @@ export const typesContainersPart = {
     return ref.typeIndex;
   },
 
-  /** The stream state struct's own type index (stream.ts's `$rState`) —
+  /** The stream state struct's own type index (streamb/types.ts's `$rState`) —
    * `refNull` needs the raw index, the eventsRegType twin. */
   streamStateType(): number {
     const ref = this.stream.stateRef();
