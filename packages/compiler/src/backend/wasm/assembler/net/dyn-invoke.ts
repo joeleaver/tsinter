@@ -2,7 +2,7 @@
  * Socket or Server (the checked-dynamic HANDLE surface).
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "../../dyn.js";
+import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "../../dynb/layout.js";
 import { NET_LISTS, type NetList } from "../../net.js";
 import { emitFlatCast } from "../../strings.js";
 import { Code } from "../../code.js";

@@ -57,7 +57,7 @@
  * SCRIPTC_WASM_SHAPE_CHECK=1 re-proves every answer the cache gives, on
  * both paths (ic-check.ts). */
 import type { DynBuilder } from "./dyn.js";
-import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, ENTRY_VALUE, OBJ_ENTRIES, OBJ_LEN } from "./dyn.js";
+import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, ENTRY_VALUE, OBJ_ENTRIES, OBJ_LEN } from "./dynb/layout.js";
 import { Code } from "./code.js";
 import { IcCheck, shapeCheckOn } from "./ic-check.js";
 import { countIcHit, countIcMiss } from "./ic-stats.js";

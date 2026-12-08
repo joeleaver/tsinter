@@ -38,7 +38,8 @@ import { A, Fn, type X } from "./asm.js";
 import { F64, I32, type ModuleBuilder, type ValType } from "./module.js";
 import type { Code } from "./code.js";
 import type { UrlEngine } from "./url-whatwg.js";
-import { DK, DYN_KIND, DYN_NUM, DYN_REF, type DynBuilder } from "./dyn.js";
+import type { DynBuilder } from "./dyn.js";
+import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "./dynb/layout.js";
 
 export interface QsDeps {
   strRef: () => ValType;

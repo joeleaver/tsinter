@@ -4,7 +4,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { SrcLoc } from "../../../../ir/nodes.js";
-import { DK, DYN_KIND, DYN_REF } from "../../dyn.js";
+import { DK, DYN_KIND, DYN_REF } from "../../dynb/layout.js";
 import { emitFlatCast } from "../../strings.js";
 import { I32 } from "../../module.js";
 import type { FnEvalValue, FnEvalSub, FnEvalKey, FnEvalElem } from "./parser.js";

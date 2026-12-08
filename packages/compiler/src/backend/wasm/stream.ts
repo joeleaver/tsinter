@@ -97,7 +97,7 @@ import { Code } from "./code.js";
 import { emitFlat, emitFlatCast } from "./strings.js";
 import { F64, I32, ModuleBuilder, type FieldType, type ValType } from "./module.js";
 import { LEN, BUF } from "./arrays.js";
-import { DK, DYN_KIND, DYN_REF } from "./dyn.js";
+import { DK, DYN_KIND, DYN_REF } from "./dynb/layout.js";
 import type { OwnReason } from "./dyn-array.js";
 
 const EQ_HEAP = -0x13;

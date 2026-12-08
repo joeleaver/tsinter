@@ -2,7 +2,8 @@
  * land on the prototype exactly as class methods do, and a part can never
  * shadow a member. Plus the Assembler's own parts, as emitter.ts installs
  * them, and a real Assembler instance, whose fields must not hide them;
- * and the same for BytesBuilder (typedarrays.ts, parts under typed/). */
+ * and the same for BytesBuilder (typedarrays.ts, parts under typed/) and
+ * DynBuilder (dyn.ts, parts under dynb/). */
 import { describe, expect, test } from "vitest";
 import { installPart, installedPartMethods, type PartAccessors, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";
 import { Assembler } from "../src/backend/wasm/emitter.js";
@@ -209,6 +210,42 @@ import { buildersDynPart } from "../src/backend/wasm/assembler/builders/dyn.js";
 import { buildersTextPart } from "../src/backend/wasm/assembler/builders/text.js";
 import { buildersHostPart } from "../src/backend/wasm/assembler/builders/host.js";
 import { buildersNetPart } from "../src/backend/wasm/assembler/builders/net.js";
+import { DynBuilder } from "../src/backend/wasm/dyn.js";
+import { dynBasePart } from "../src/backend/wasm/dynb/base.js";
+import { dynObjPart } from "../src/backend/wasm/dynb/obj.js";
+import { dynBuiltinMethodsPart } from "../src/backend/wasm/dynb/builtin-methods.js";
+import { dynForOfMapsPart } from "../src/backend/wasm/dynb/for-of-maps.js";
+import { dynTypedUrlPart } from "../src/backend/wasm/dynb/typed-url.js";
+import { dynRegexPart } from "../src/backend/wasm/dynb/regex.js";
+import { dynLinkedObjectsPart } from "../src/backend/wasm/dynb/linked-objects.js";
+import { dynFuncPart } from "../src/backend/wasm/dynb/func.js";
+import { dynReceiverConstsPart } from "../src/backend/wasm/dynb/receiver-consts.js";
+import { dynViewsPart } from "../src/backend/wasm/dynb/views.js";
+import { dynViewOpsPart } from "../src/backend/wasm/dynb/view-ops.js";
+import { dynFrontsPart } from "../src/backend/wasm/dynb/fronts.js";
+import { dynEqualityPart } from "../src/backend/wasm/dynb/equality.js";
+import { dynDeepEqualPart } from "../src/backend/wasm/dynb/deep-equal.js";
+import { dynToStringPart } from "../src/backend/wasm/dynb/to-string.js";
+import { dynToStringUserPart } from "../src/backend/wasm/dynb/to-string-user.js";
+import { dynErrorStringsPart } from "../src/backend/wasm/dynb/error-strings.js";
+import { dynErrorGuardsPart } from "../src/backend/wasm/dynb/error-guards.js";
+import { dynKeysOrderPart } from "../src/backend/wasm/dynb/keys-order.js";
+import { dynKeyGetPart } from "../src/backend/wasm/dynb/key-get.js";
+import { dynKindsPart } from "../src/backend/wasm/dynb/kinds.js";
+import { dynKeySetPart } from "../src/backend/wasm/dynb/key-set.js";
+import { dynHasKeyPart } from "../src/backend/wasm/dynb/has-key.js";
+import { dynErrorUserPart } from "../src/backend/wasm/dynb/error-user.js";
+import { dynObjWalkPart } from "../src/backend/wasm/dynb/obj-walk.js";
+import { dynAssignPart } from "../src/backend/wasm/dynb/assign.js";
+import { dynIterProtocolPart } from "../src/backend/wasm/dynb/iter-protocol.js";
+import { dynSpreadPart } from "../src/backend/wasm/dynb/spread.js";
+import { dynTypeCheckPart } from "../src/backend/wasm/dynb/type-check.js";
+import { dynErrorEncodingPart } from "../src/backend/wasm/dynb/error-encoding.js";
+import { dynFnPropsPart } from "../src/backend/wasm/dynb/fn-props.js";
+import { dynDispatchPart } from "../src/backend/wasm/dynb/dispatch.js";
+import { dynInvokeRawPart } from "../src/backend/wasm/dynb/invoke-raw.js";
+import { dynStrReplacePart } from "../src/backend/wasm/dynb/str-replace.js";
+import { dynAccessorsPart } from "../src/backend/wasm/dynb/accessors.js";
 
 class Probe {
   base(): number {
@@ -611,5 +648,80 @@ describe("the BytesBuilder's parts", () => {
     expect(names.filter((n) => Object.hasOwn(bytes, n))).toEqual([]);
     // Control: the instance carries the class's fields as own properties.
     expect(Object.hasOwn(bytes, "fns")).toBe(true);
+  });
+});
+
+describe("the DynBuilder's parts", () => {
+  const dynParts: [string, object][] = [
+    ["dynBasePart", dynBasePart],
+    ["dynObjPart", dynObjPart],
+    ["dynBuiltinMethodsPart", dynBuiltinMethodsPart],
+    ["dynForOfMapsPart", dynForOfMapsPart],
+    ["dynTypedUrlPart", dynTypedUrlPart],
+    ["dynRegexPart", dynRegexPart],
+    ["dynLinkedObjectsPart", dynLinkedObjectsPart],
+    ["dynFuncPart", dynFuncPart],
+    ["dynReceiverConstsPart", dynReceiverConstsPart],
+    ["dynViewsPart", dynViewsPart],
+    ["dynViewOpsPart", dynViewOpsPart],
+    ["dynFrontsPart", dynFrontsPart],
+    ["dynEqualityPart", dynEqualityPart],
+    ["dynDeepEqualPart", dynDeepEqualPart],
+    ["dynToStringPart", dynToStringPart],
+    ["dynToStringUserPart", dynToStringUserPart],
+    ["dynErrorStringsPart", dynErrorStringsPart],
+    ["dynErrorGuardsPart", dynErrorGuardsPart],
+    ["dynKeysOrderPart", dynKeysOrderPart],
+    ["dynKeyGetPart", dynKeyGetPart],
+    ["dynKindsPart", dynKindsPart],
+    ["dynKeySetPart", dynKeySetPart],
+    ["dynHasKeyPart", dynHasKeyPart],
+    ["dynErrorUserPart", dynErrorUserPart],
+    ["dynObjWalkPart", dynObjWalkPart],
+    ["dynAssignPart", dynAssignPart],
+    ["dynIterProtocolPart", dynIterProtocolPart],
+    ["dynSpreadPart", dynSpreadPart],
+    ["dynTypeCheckPart", dynTypeCheckPart],
+    ["dynErrorEncodingPart", dynErrorEncodingPart],
+    ["dynFnPropsPart", dynFnPropsPart],
+    ["dynDispatchPart", dynDispatchPart],
+    ["dynInvokeRawPart", dynInvokeRawPart],
+    ["dynStrReplacePart", dynStrReplacePart],
+    ["dynAccessorsPart", dynAccessorsPart],
+  ];
+
+  test("the parts listed here are exactly the parts dyn.ts installs", () => {
+    const listed = dynParts.flatMap(([, part]) => Object.keys(part));
+    expect([...installedPartMethods(DynBuilder)].sort()).toEqual(listed.sort());
+  });
+
+  test("every method and accessor of every part is on DynBuilder.prototype, as installed, not enumerable", () => {
+    for (const [name, part] of dynParts) {
+      const keys = Object.keys(part);
+      expect(keys.length, name).toBeGreaterThan(0);
+      for (const key of keys) {
+        // Read descriptors, never the property: a part's getter run with
+        // the part as `this` would build on the wrong object.
+        const d = Object.getOwnPropertyDescriptor(DynBuilder.prototype, key);
+        const own = Object.getOwnPropertyDescriptor(part, key);
+        if (own?.get !== undefined) {
+          expect(d?.get, `${name}.${key}`).toBe(own.get);
+          expect(d?.set, `${name}.${key}`).toBeUndefined();
+        } else expect(d?.value, `${name}.${key}`).toBe(own?.value);
+        expect(d?.enumerable, `${name}.${key}`).toBe(false);
+      }
+    }
+  });
+
+  // As for the Assembler: a field named like a part method would be an
+  // own property of every instance and hide the method.
+  test("a DynBuilder instance has no own property named like a member installPart put on its prototype", () => {
+    const deps = {} as ConstructorParameters<typeof DynBuilder>[1]; // the constructor only stores it
+    const dyn = new DynBuilder(new ModuleBuilder(), deps);
+    const names = installedPartMethods(DynBuilder);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((n) => Object.hasOwn(dyn, n))).toEqual([]);
+    // Control: the instance carries the class's fields as own properties.
+    expect(Object.hasOwn(dyn, "fns")).toBe(true);
   });
 });

@@ -5,7 +5,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { RUNTIME_ERROR_CLASSES } from "../../../../../ir/nodes.js";
 import { CI_PRE } from "../../../classes.js";
-import { DK, DYN_KIND, DYN_REF, OBJ_PROTO } from "../../../dyn.js";
+import { DK, DYN_KIND, DYN_REF, OBJ_PROTO } from "../../../dynb/layout.js";
 import { icCacheableKey } from "../../../ic-read.js";
 import { emitFlatCast } from "../../../strings.js";
 import { Code } from "../../../code.js";

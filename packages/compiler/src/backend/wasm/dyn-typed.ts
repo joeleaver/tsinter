@@ -25,19 +25,21 @@
  * The emitter and dyn.ts keep only the dispatch hooks. */
 import type { IrRecordShape, IrType, IrUnionDef } from "../../ir/nodes.js";
 import type { Code } from "./code.js";
-import { DK, DYN_KIND, DYN_REF, DynBuilder } from "./dyn.js";
+import type { DynBuilder } from "./dyn.js";
+import { TYPED_ELEMS } from "./dynb/names.js";
+import { DK, DYN_KIND, DYN_REF } from "./dynb/layout.js";
 import { I32 } from "./module.js";
 
 export type TypedElem = "u32" | "i32" | "f32" | "f64";
 
-/** The `$dynTyped` elem code of a non-u8 kind (dyn.ts TYPED_ELEMS). */
+/** The `$dynTyped` elem code of a non-u8 kind (dynb/names.ts TYPED_ELEMS). */
 export function typedElemCode(elem: TypedElem): number {
-  return DynBuilder.TYPED_ELEMS.find(([e]) => e === elem)![1];
+  return TYPED_ELEMS.find(([e]) => e === elem)![1];
 }
 
 /** The constructor name of a non-u8 kind: the exit's "expected" noun. */
 export function typedElemName(elem: TypedElem): string {
-  return DynBuilder.TYPED_ELEMS.find(([e]) => e === elem)![2];
+  return TYPED_ELEMS.find(([e]) => e === elem)![2];
 }
 
 /** Does a value of static type `t` carry (or, for a function, take or
@@ -158,7 +160,7 @@ export function emitTypedExit(c: Code, b: DynBuilder, elem: TypedElem, fail: () 
  * returns it from the enclosing function. */
 export function emitTypedNameReturn(c: Code, b: DynBuilder, lit: (c: Code, s: string) => void): void {
   const typedT = b.typedT();
-  for (const [, code, name] of DynBuilder.TYPED_ELEMS) {
+  for (const [, code, name] of TYPED_ELEMS) {
     c.localGet(0);
     c.structGet(b.dynT(), DYN_REF);
     c.refCast(typedT);
@@ -280,7 +282,7 @@ export function emitTypedKeySet(f: TypedKeySetFrame): void {
   c.refCast(typedT);
   c.structGet(typedT, 1);
   c.localSet(f.elemLocal);
-  for (const [elem, code] of DynBuilder.TYPED_ELEMS) {
+  for (const [elem, code] of TYPED_ELEMS) {
     c.localGet(f.elemLocal);
     c.i32Const(code);
     c.i32Eq();

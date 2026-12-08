@@ -4,7 +4,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrExpr } from "../../../../ir/nodes.js";
-import { DK, DYN_KIND, FN_CLOS } from "../../dyn.js";
+import { DK, DYN_KIND, FN_CLOS } from "../../dynb/layout.js";
 import { EQ_HEAP, EQ_REF } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";

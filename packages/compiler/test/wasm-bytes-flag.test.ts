@@ -22,7 +22,8 @@
 import { expect, test } from "vitest";
 import { VecBuilder } from "../src/backend/wasm/arrays.js";
 import { Code } from "../src/backend/wasm/code.js";
-import { DynBuilder, DYN_NUM } from "../src/backend/wasm/dyn.js";
+import { DynBuilder } from "../src/backend/wasm/dyn.js";
+import { DYN_NUM } from "../src/backend/wasm/dynb/layout.js";
 import { InspectBuilder } from "../src/backend/wasm/inspect.js";
 import { JsonBuilder } from "../src/backend/wasm/json.js";
 import { F64, I32, ModuleBuilder, type ValType } from "../src/backend/wasm/module.js";

@@ -57,7 +57,8 @@
  * Nothing here is observable: the table, its order and its keys' contents
  * are unchanged, and string identity is not observable (SEMANTICS.md
  * S002). */
-import { DK, DYN_KIND, DYN_REF, OBJ_LEN, OBJ_PROTO, OBJ_PROTO_NULL, OBJ_PROTO_PLAIN, type DynBuilder } from "./dyn.js";
+import type { DynBuilder } from "./dyn.js";
+import { DK, DYN_KIND, DYN_REF, OBJ_LEN, OBJ_PROTO, OBJ_PROTO_NULL, OBJ_PROTO_PLAIN } from "./dynb/layout.js";
 import { Code } from "./code.js";
 import { countShape } from "./ic-stats.js";
 import { I32, type ValType } from "./module.js";

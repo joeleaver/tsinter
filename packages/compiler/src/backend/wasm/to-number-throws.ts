@@ -4,7 +4,7 @@
  * raises each as a catchable TypeError before it converts anything. The
  * BigInt kind exists only in a module that holds bigints; there Number()'s
  * own BigInt conversion is taken before %w.dyn.toNumber is reached. */
-import { DK } from "./dyn.js";
+import { DK } from "./dynb/layout.js";
 
 /** [dyn kind, TypeError message] for every kind ToNumber refuses. */
 export function toNumberThrowingKinds(bigModule: boolean): ReadonlyArray<readonly [number, string]> {

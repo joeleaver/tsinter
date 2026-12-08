@@ -6,7 +6,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrRecordShape, type IrType, type SrcLoc, typeKey } from "../../../../ir/nodes.js";
-import { DK, DYN_KIND, ENTRY_VALUE } from "../../dyn.js";
+import { DK, DYN_KIND, ENTRY_VALUE } from "../../dynb/layout.js";
 import { typedElemName } from "../../dyn-typed.js";
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";

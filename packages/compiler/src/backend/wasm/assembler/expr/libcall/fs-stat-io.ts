@@ -3,7 +3,7 @@
  * and typed directory listings.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { DYN_NUM, DYN_REF } from "../../../dyn.js";
+import { DYN_NUM, DYN_REF } from "../../../dynb/layout.js";
 import { emitFlatCast } from "../../../strings.js";
 import { Code } from "../../../code.js";
 import { F64, I32, type ValType } from "../../../module.js";

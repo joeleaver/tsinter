@@ -3,7 +3,7 @@
  * failed assert.eqDyn.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { DK, DYN_KIND, DYN_NUM } from "../../dyn.js";
+import { DK, DYN_KIND, DYN_NUM } from "../../dynb/layout.js";
 import { Code } from "../../code.js";
 import { I32 } from "../../module.js";
 import type { Assembler } from "../../emitter.js";

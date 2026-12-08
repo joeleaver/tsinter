@@ -65,7 +65,7 @@
  * hits and misses count as ic-hits / ic-misses; the uncached call's vector
  * counts as arg-vecs (ic-stats.ts). */
 import type { DynBuilder } from "./dyn.js";
-import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, FN_CLOS, OBJ_ENTRIES, OBJ_LEN } from "./dyn.js";
+import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, FN_CLOS, OBJ_ENTRIES, OBJ_LEN } from "./dynb/layout.js";
 import { Code } from "./code.js";
 import type { IcLocals, ReadIc } from "./ic-read.js";
 import { I32, type FieldType, type ValType } from "./module.js";

@@ -22,7 +22,7 @@
  *    `$dynAcc` subtype (the getter in the ref slot, either half may be the
  *    `undefined` box). */
 import type { DynBuilder } from "./dyn.js";
-import { DK, DYN_KIND, DYN_NUM, DYN_REF, ENTRY_KEY, ENTRY_VALUE, FN_CLOS, FN_NAME, FN_PROTO, FN_SIG, FN_SRC, OBJ_ENTRIES, OBJ_LEN, OBJ_PROTO, OBJ_PROTO_NULL } from "./dyn.js";
+import { DK, DYN_KIND, DYN_NUM, DYN_REF, ENTRY_KEY, ENTRY_VALUE, FN_CLOS, FN_NAME, FN_PROTO, FN_SIG, FN_SRC, OBJ_ENTRIES, OBJ_LEN, OBJ_PROTO, OBJ_PROTO_NULL } from "./dynb/layout.js";
 import { Code } from "./code.js";
 import { emitArrPresent, emitDeleteElement } from "./dyn-array.js";
 import { TYPED_CTOR_SIG } from "./dyn-typed-ctor.js";

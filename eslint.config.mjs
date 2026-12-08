@@ -101,7 +101,11 @@ const SIZE_PENDING = [
   "backend/wasm/date.ts",
   "backend/wasm/dc.ts",
   "backend/wasm/dgram.ts",
-  "backend/wasm/dyn.ts",
+  // one 712-line method (keyGetRaw: the keyed read) whose body is one build over shared locals; not cut by a pure move
+  "backend/wasm/dynb/key-get.ts",
+  // one 1452-line method (invokeRaw: the per-name prototype-method ladder) whose body is one build over shared locals
+  // and closures (argAt, bailIfPending, loadArr, forLoop, ...); not cut by a pure move
+  "backend/wasm/dynb/invoke-raw.ts",
   "backend/wasm/events.ts",
   "backend/wasm/fetch.ts",
   "backend/wasm/fs-ladders.ts",

@@ -34,7 +34,8 @@ import { compile } from "../src/index.js";
 import { runWasm } from "./wasm-host.js";
 import { VecBuilder } from "../src/backend/wasm/arrays.js";
 import { Code } from "../src/backend/wasm/code.js";
-import { DK, DynBuilder } from "../src/backend/wasm/dyn.js";
+import { DynBuilder } from "../src/backend/wasm/dyn.js";
+import { DK } from "../src/backend/wasm/dynb/layout.js";
 import { JsonBuilder } from "../src/backend/wasm/json.js";
 import { F64, I32, ModuleBuilder, type ValType } from "../src/backend/wasm/module.js";
 

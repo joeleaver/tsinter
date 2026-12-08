@@ -158,6 +158,10 @@ export function importPruneEdits(text, sf, keptImports) {
   for (const s of sf.statements) {
     if (!ts.isImportDeclaration(s)) continue;
     const clause = s.importClause;
+    // A side-effect import binds nothing: it stays. A default binding is
+    // refused by name rather than pruned as if it were not there.
+    if (clause === undefined) continue;
+    if (clause.name !== undefined) throw new Error(`importPruneEdits: the import of "${s.moduleSpecifier.text}" has a default binding, which the import pruning does not handle`);
     const nb = clause.namedBindings;
     if (ts.isNamespaceImport(nb)) {
       if (!keptImports.has(nb.name.text)) edits.push(lineRange(text, s));

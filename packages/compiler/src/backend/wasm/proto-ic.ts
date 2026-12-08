@@ -34,7 +34,7 @@
  * the chain can gain, lose or re-attribute a key, or change its link,
  * without moving the epoch. */
 import type { DynBuilder } from "./dyn.js";
-import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, ENTRY_VALUE, OBJ_ENTRIES, OBJ_LEN } from "./dyn.js";
+import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, ENTRY_VALUE, OBJ_ENTRIES, OBJ_LEN } from "./dynb/layout.js";
 import { Code } from "./code.js";
 import { countProtoBump } from "./ic-stats.js";
 import { I32, I64, type ValType } from "./module.js";
