@@ -22,7 +22,10 @@ import { dynFallbackType, dynUndefinedExpr, importCallHandleType, uncheckedOverl
 import { dynArmDecl, dynArmGlobalDecl } from "./dyn-arm.js";
 import { registerSpecGlobal, specGlobalTarget } from "./dyn-arm-spec.js";
 import { builtinMemberRequireDecl, builtinNamespaceDestructureModuleOf, createRequireBindingDecl, createRequireNamespaceDecl, createRequireSpecOf, isPromisifyCall } from "./lower-builtins.js";
-import { scopeEntryFences, duplicateFnSyntaxErrors, bindingContextualGenericFnNodeOf, bindingGenericFnAliasInfoOf, bindingGenericFnInfoOf, bindingGenericFnNodeOf, bindingRestFnInfoOf, bindingRestFnNodeOf, deadUnmappableBinding, implicitLocalFnInfoOf, implicitLocalFnNodeOf, nullishGenericBindingUnitOf } from "./lower-calls.js";
+import { scopeEntryFences, duplicateFnSyntaxErrors } from "./calls/fn-decls.js";
+import { bindingContextualGenericFnNodeOf, bindingGenericFnAliasInfoOf, bindingGenericFnInfoOf, bindingGenericFnNodeOf, bindingRestFnInfoOf, bindingRestFnNodeOf } from "./calls/generic-fn-bindings.js";
+import { deadUnmappableBinding, nullishGenericBindingUnitOf } from "./calls/nullish-bindings.js";
+import { implicitLocalFnInfoOf, implicitLocalFnNodeOf } from "./calls/implicit-instances.js";
 import { isVarDeclared } from "./stmts/hoisting.js";
 import { numericIteratorSourceOf, provenanceElidedConstDecl } from "./stmts/var-statement.js";
 import { streamClassAliasDecl } from "./lower-stream.js";
@@ -1349,7 +1352,7 @@ export function collectGlobals(L: Lowerer, sf: ts.SourceFile, topStmts: ts.State
       // `declare const __VERSION__: string` — AMBIENT: no storage exists
       // (a bundler define in the real pipeline; nothing defines it here,
       // exactly like running the source under Node). Reads lower to
-      // Node's ReferenceError at the access (lower-exprs), and the
+      // Node's ReferenceError at the access (exprs/expr-inner.ts), and the
       // statement itself lowers to nothing.
       if (ts.getCombinedModifierFlags(stmt.declarationList.declarations[0]!) & ts.ModifierFlags.Ambient) continue;
       const list = stmt.declarationList;
@@ -1415,7 +1418,7 @@ export function collectGlobals(L: Lowerer, sf: ts.SourceFile, topStmts: ts.State
             }
             // A NULLISH generic binding at file scope (`export const Mixin:
             // MixinHelperFunc = null as any`): no storage — reads know the
-            // value (lower-exprs/lower-calls claim them); the statement
+            // value (exprs/expr-inner.ts and calls/call-inner.ts claim them); the statement
             // lowering emits nothing by the same test.
             if (
               ts.isIdentifier(decl.name) &&

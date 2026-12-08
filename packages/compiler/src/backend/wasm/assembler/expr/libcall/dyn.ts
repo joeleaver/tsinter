@@ -504,7 +504,7 @@ export const libCallDynPart = {
         }
         if (e.fn === "dyn.toString") {
           // PASS 2 (stream increment 22): a dyn value's `.toString(enc?)`
-          // (lower-calls.ts:4352) — the SHARED-prototype method with its
+          // (lowering/calls/dyn-receiver.ts) — the SHARED-prototype method with its
           // own receiver-kind dispatch, "a stream chunk's common
           // consumption" per that file's own comment: a BYTES-kind
           // receiver decodes per the (always compile-time-literal, per
@@ -518,7 +518,7 @@ export const libCallDynPart = {
           // function" TypeError (C's scr_dyn_to_string_method).
           const encArg = e.args[1]!;
           if (encArg.kind !== "strLit") {
-            throw new Error("wasm emitter bug: dyn.toString's encoding argument must be a compile-time literal (lower-calls.ts's own construction)");
+            throw new Error("wasm emitter bug: dyn.toString's encoding argument must be a compile-time literal (lowering/calls/dyn-receiver.ts's own construction)");
           }
           const recvT = this.dyn.dynRef();
           const recv = this.acquireScratch(recvT);
@@ -529,7 +529,7 @@ export const libCallDynPart = {
           // `this` = the receiver (dyn.ts toStrMember). Its STRING answer
           // is the result; anything else comes back as the receiver and
           // takes the kind dispatch below. The encoding literal is ""
-          // when the call has no argument (lower-calls.ts).
+          // when the call has no argument (lowering/calls/dyn-receiver.ts).
           const member = this.acquireScratch(recvT);
           code.localGet(recv);
           if (e.args[2] === undefined) this.pushStrLit("toString");

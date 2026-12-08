@@ -280,7 +280,7 @@ export const libCallErrorsRegexPart = {
           // erases the declaration entirely, so the access throws Node's
           // own catchable ReferenceError "<name> is not defined". args[0]
           // is always a compile-time strLit (the four frontend sites
-          // that construct this libCall — lower-exprs.ts, lower-
+          // that construct this libCall — lowering/exprs/expr-inner.ts, lower-
           // namespaces.ts's nsUndefRead, lower-enums.ts's two sites —
           // never build it any other way). Exactly the TDZ site's shape
           // (:9121) at a different message: emitSetCellErrorLit + a
@@ -293,14 +293,14 @@ export const libCallErrorsRegexPart = {
           // (the callee throws before its call's arguments evaluate)
           // needs no special handling here either, but not for the
           // reason a first read of callValue suggests: for a call
-          // rooted at an ambient name (`mystery(arg())`), lower-calls.ts
-          // ambientUndefVarRootOf's check at the TOP of lowerCall
-          // (:2725) fires FIRST and replaces the WHOLE call expression
+          // rooted at an ambient name (`mystery(arg())`), lowering/calls/call-inner.ts
+          // ambientUndefVarRootOf's check at the TOP of lowerCallInner
+          // fires FIRST and replaces the WHOLE call expression
           // with this libCall directly — `arg()` is never lowered into
           // IR at all, so there is no argument-walking code for the
           // backend to ever run (measured directly: disabling the
-          // LATER ambientUndefinedFnSymbolOf shortcut at lower-calls.ts
-          // :3698 changes nothing, because ambientUndefVarRootOf already
+          // LATER ambientUndefinedFnSymbolOf shortcut in lowering/calls/call-inner.ts
+          // changes nothing, because ambientUndefVarRootOf already
           // claimed the call before that point is ever reached).
           const nameArg = e.args[0]!;
           if (nameArg.kind !== "strLit") {

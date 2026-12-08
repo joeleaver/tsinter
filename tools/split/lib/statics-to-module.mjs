@@ -333,6 +333,21 @@ function isTypePosition(n) {
   return false;
 }
 
+/* A use of a name that needs no value at run time: in a type, a type
+ * query, an `implements` clause or an interface's `extends` (a class's
+ * `extends` reads the value). */
+function isTypeOnlyUse(n) {
+  for (let p = n.parent, c = n; p; c = p, p = p.parent) {
+    if (ts.isTypeQueryNode(p) || ts.isTypeNode(p)) return true;
+    if (ts.isQualifiedName(p)) continue;
+    if (ts.isExpressionWithTypeArguments(p) && p.expression === c && ts.isHeritageClause(p.parent)) {
+      return p.parent.token === ts.SyntaxKind.ImplementsKeyword || ts.isInterfaceDeclaration(p.parent.parent);
+    }
+    return false;
+  }
+  return false;
+}
+
 /* `installPart(Assembler, part)` or `new Assembler(…)`. */
 function isInstallOrNew(n) {
   const p = n.parent;
@@ -346,8 +361,10 @@ function isInstallOrNew(n) {
  * as that file imports it from the class's file; it becomes the bare X,
  * imported from X's module on the line after that import, and the class's
  * name leaves that import (or the import goes, when it named only the
- * class) if nothing else in the file names it. Refuses any other
- * spelling, and a file that already binds a name X. */
+ * class) if nothing else in the file names it. When the file still names
+ * the class, but only as a type, the import becomes `import type { Class }`
+ * (or, beside other names, `type Class`). Refuses any other spelling, and
+ * a file that already binds a name X. */
 function externalEdits(srcFile, cls, nodeOf, moduleOf, fileOf, tag) {
   const target = srcFile.replace(/\.ts$/, ".js");
   const word = new RegExp(`\\b${cls}\\.(${[...nodeOf.keys()].join("|")})\\b`, "g");
@@ -367,12 +384,16 @@ function externalEdits(srcFile, cls, nodeOf, moduleOf, fileOf, tag) {
     const sites = [];
     const bound = new Set(); // names the file binds
     let clsUses = 0;
+    let clsValueUses = 0;
     const visit = (n) => {
       if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === cls && nodeOf.has(n.name.text)) {
         sites.push(n);
         return;
       }
-      if (ts.isIdentifier(n) && n.text === cls && n !== clsEl.name) clsUses++;
+      if (ts.isIdentifier(n) && n.text === cls && n !== clsEl.name) {
+        clsUses++;
+        if (!isTypeOnlyUse(n)) clsValueUses++;
+      }
       if ((ts.isVariableDeclaration(n) || ts.isFunctionDeclaration(n) || ts.isClassDeclaration(n) || ts.isParameter(n) || ts.isImportSpecifier(n)
         || ts.isBindingElement(n) || ts.isTypeAliasDeclaration(n) || ts.isInterfaceDeclaration(n)) && n.name && ts.isIdentifier(n.name)) bound.add(n.name.text);
       ts.forEachChild(n, visit);
@@ -389,6 +410,12 @@ function externalEdits(srcFile, cls, nodeOf, moduleOf, fileOf, tag) {
     if (clsUses === 0 && !dropImport) {
       const i = els.indexOf(clsEl);
       edits.push(i < els.length - 1 ? [clsEl.getStart(sf), els[i + 1].getStart(sf), ""] : [els[i - 1].end, clsEl.end, ""]);
+    }
+    // Still named, but only as a type: a value import of it would read a
+    // module the file no longer needs at run time.
+    if (clsUses > 0 && clsValueUses === 0) {
+      if (els.length === 1) edits.push([imp.importClause.getStart(sf), imp.importClause.getStart(sf), "type "]);
+      else edits.push([clsEl.getStart(sf), clsEl.getStart(sf), "type "]);
     }
     const byModule = new Map();
     for (const x of names.sort((a, b) => nodeOf.get(a).pos - nodeOf.get(b).pos)) {

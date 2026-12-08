@@ -215,7 +215,7 @@ export interface LowererMode {
   armFailures?: ArmFailures;
   /** GH #171 (SEMANTICS.md S122): every narrowing the emitter checks (of a
    * class union, ir/class-unions.ts checksNarrowing) is a check that can
-   * stop the program, so no fold drops one (lower-exprs.ts,
+   * stop the program, so no fold drops one (exprs/operands.ts,
    * checkedNarrowings); every other narrowing stays the pure read it is on
    * main.
    * lowerToIr sets it for a program whose lowering without it met a class-

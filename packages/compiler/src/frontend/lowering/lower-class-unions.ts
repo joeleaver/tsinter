@@ -19,7 +19,7 @@ import * as ts from "../ts7/adapter.js";
 import { isClassUnion } from "../../ir/class-unions.js";
 import { BOOL, isUnitType, typeEquals, typeKey, unionFuncSetArmsOk, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
-import { pureReemittable } from "./lower-exprs.js";
+import { pureReemittable } from "./exprs/operands.js";
 import type { ClassInfo } from "./classes/class-info.js";
 import type { Lowerer } from "./lowerer.js";
 
@@ -363,8 +363,8 @@ export function lowerClassReceiver(L: Lowerer, node: ts.Expression, receiver: Ir
 /** A condition whose answer the lowering decided while keeping operands it
  * must still evaluate: where class unions are checked, a fold keeps a
  * class-union narrowing in front of its constant (`toBool(g) && false` for
- * `g === null` with `g` narrowed to a class; lower-exprs.ts
- * foldKeepingOperand, pureReemittable), and a ternary built over such a
+ * `g === null` with `g` narrowed to a class; exprs/comparisons.ts
+ * foldKeepingOperand, exprs/operands.ts pureReemittable), and a ternary built over such a
  * condition is in turn a seqExpr yielding the constant. The answer, with
  * the statements that evaluate what was kept, in order; null for any other
  * condition. A ternary over one evaluates them and then only the arm the

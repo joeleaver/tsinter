@@ -16,7 +16,8 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { UNSUPPORTED_STMT } from "../surfaces.js";
 import { lowerImportEquals } from "../lower-namespaces.js";
 import { lowerEnumDeclaration } from "../lower-enums.js";
-import { mayHoldSlotUndef, aliasTypeofNarrows } from "../lower-exprs.js";
+import { mayHoldSlotUndef } from "../exprs/undef-values.js";
+import { aliasTypeofNarrows } from "../exprs/typeof.js";
 import { UNSUPPORTED, checkerPanicDiag, isCheckerPanic } from "../../../diagnostics/diagnostic.js";
 import { lowerLabeled, noteNeverReturn } from "./control-flow.js";
 import { lowerForIn } from "./for-in.js";
@@ -235,7 +236,7 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
     if (ts.isLabeledStatement(stmt)) return lowerLabeled(L, stmt);
     if (ts.isReturnStatement(stmt)) {
       L.rejectJumpCrossingFinally("return", stmt);
-      // Implicit-any instance RETURN INFERENCE (lower-calls'
+      // Implicit-any instance RETURN INFERENCE (calls/generic-bodies.ts's
       // resolveInferredReturn): the value lowers BARE and the statement
       // records itself — the post-pass settles the instance's return type
       // over every recorded return and wraps them in place. A VOID-typed

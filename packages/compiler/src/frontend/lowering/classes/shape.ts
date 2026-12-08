@@ -5,10 +5,11 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { IrType, UNDEFINED_T, typeEquals } from "../../../ir/nodes.js";
-import { blockBodyOf, type ParamShape } from "../lower-calls.js";
+import { blockBodyOf } from "../calls/fn-decls.js";
+import { type ParamShape } from "../calls/params.js";
 import { typeKey } from "../../types.js";
 import { isJsSourceFile } from "../../program.js";
-import { uniqueSymbolKeyOf } from "../lower-exprs.js";
+import { uniqueSymbolKeyOf } from "../exprs/field-target.js";
 import { declSymbolOf } from "../lower-modules.js";
 
 /** The KEY symbol behind a LATE-BOUND (`__@name@id`) property: resolved

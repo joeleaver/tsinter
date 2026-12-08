@@ -1,0 +1,196 @@
+/* Nullish coalescing (`a ?? b`) and its retagging helper. */
+import * as ts from "../../ts7/adapter.js";
+import type { Lowerer } from "../lowerer.js";
+import {
+  BOOL,
+  DYN,
+  IrExpr,
+  IrStmt,
+  IrType,
+  JSVAL,
+  SrcLoc,
+  isUnitType,
+  typeEquals,
+  typeKey,
+} from "../../../ir/nodes.js";
+import { droppableStatic, bindOnce } from "./operands.js";
+import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
+
+/** `a ?? b` — JS-exact nullish coalescing: ONLY null/undefined take the
+   * default (0, "", and false do not), and the right side evaluates lazily.
+   * On a unit-armed union left this is the `nullish` node (a runtime tag
+   * test against the unit arms, docs/ir.md); the two lowered shapes follow
+   * the checker's result type — pass-through (`(s: string | undefined) ??
+   * t` with t also `string | undefined`) and narrowed (`s ?? "d"` → plain
+   * string, the single non-unit arm). A left the checker types non-nullish
+   * never takes the right side, so the whole expression folds to the left
+   * value — dropping only the never-evaluated default, the same
+   * trust-the-checker bet as lowerUnitComparison's static fold. Sub-union
+   * results (several non-unit arms) and defaults that change the result
+   * type are fenced with narrow-first hints. */
+  export function lowerNullishCoalesce(L: Lowerer, expr: ts.BinaryExpression, loc: SrcLoc): IrExpr {
+    const left = L.lowerExpr(expr.left);
+    if (left.type.kind === "dyn") {
+      // `a ?? b` on a CHECKED-DYNAMIC left: the deciding test is the
+      // runtime kind (scr_dyn_is_nullish — UNDEF/NULL take the default;
+      // a wrapped island value routes to the engine's test, defensively:
+      // the wrap constructor scalar-normalizes engine null/undefined
+      // away). Both sides live in the checked-dynamic tree — the right converts through
+      // the usual boundary and evaluates lazily in its branch; a default
+      // with no dyn representation keeps the fence.
+      const right = L.coerceToExpected(L.lowerExpr(expr.right), DYN);
+      if (right.type.kind !== "dyn") {
+        L.unsupported("SC1100", expr, "nullish coalescing on 'unknown' values against defaults with no dynamic representation");
+      }
+      return { kind: "nullish", left, right, type: DYN, loc };
+    }
+    if (left.type.kind === "jsval") {
+      // `a ?? b` on an ISLAND value: the engine's own nullish test — the
+      // left evaluates once, the right runs lazily in its branch and
+      // marshals in (the emitter's jsval nullish arm).
+      const right = L.jsvalIn(L.lowerExpr(expr.right), expr.right);
+      return { kind: "nullish", left, right, type: JSVAL, loc };
+    }
+    // A left that IS undefined or null (a JavaScript source's read of a key
+    // its record lacks — `widthOptions.regularWidth` over a `{}` instance —
+    // lowers to the unit itself): always nullish, so the value is the
+    // default's, after the left's own effects.
+    if (left.type.kind === "undefinedT" || left.type.kind === "nullT") {
+      // The default lands where the whole expression's type puts it (the
+      // checker's `any` for an absent key: the dynamic value).
+      const whole = L.mapTypeOf(L.typeOf(expr));
+      const right = whole !== null && whole.kind !== "void" ? L.lowerExprExpecting(expr.right, whole) : L.lowerExpr(expr.right);
+      if (left.kind === "unitLit" || droppableStatic(left)) return right;
+      // (The guarded form: the receiver check's statements, then the unit.)
+      if (left.kind === "seqExpr" && left.result.kind === "unitLit") {
+        return { kind: "seqExpr", stmts: left.stmts, result: right, type: right.type, loc };
+      }
+      L.unsupported("SC1090", expr, "'??' whose left operand is always nullish but has effects");
+    }
+    const unitFree = left.type.kind === "union" && !(L.unions.get(left.type.unionId)?.arms.some(isUnitType) ?? true);
+    if (left.type.kind !== "union" || unitFree) {
+      // Unit U (SEMANTICS.md S119): a plain-typed left (or a union with no
+      // unit arm, holding its reserved undefined) can hold undefined on
+      // the WasmGC lanes — the default runs then. A default the left's
+      // slot cannot take keeps the historical fold.
+      const whole = mayHoldSlotUndef(L, left) ? L.mapTypeOf(L.typeOf(expr)) : null;
+      if (whole !== null && typeEquals(whole, left.type)) {
+        const right = L.lowerExprExpecting(expr.right, left.type);
+        if (typeEquals(right.type, left.type)) {
+          return bindOnce(L, left, loc, (read) => ({
+            kind: "ternary", cond: isUndefExpr(read, false, loc), then: right, else_: read, type: left.type, loc,
+          }));
+        }
+      }
+      return left;
+    }
+    const def = L.unions.get(left.type.unionId);
+    if (!def) L.badType(expr.left, L.typeOf(expr.left));
+    if (!def.arms.some(isUnitType)) return left;
+    const rest = def.arms.filter((a) => !isUnitType(a));
+    // An implicit-any binding (a function replacer's `string | undefined`
+    // capture, an implicit-any instance's param): the checker still types
+    // the whole expression `any` — the narrowed left arm is its type.
+    const type =
+      L.implicitParamTypes !== null && (L.typeOf(expr).flags & ts.TypeFlags.Any) !== 0 && rest.length === 1
+        ? rest[0]!
+        : L.irTypeOf(expr);
+    if (typeEquals(type, left.type) || (rest.length === 1 && typeEquals(type, rest[0]!))) {
+      const right = L.lowerExprExpecting(expr.right, type);
+      return { kind: "nullish", left, right, type, loc };
+    }
+    // The RETAGGED shape — the default changes the result union (`s ??
+    // null` over `string | undefined` answers `null | string`): every
+    // non-unit arm of the left has a home in the result, so an interned
+    // helper tests the unit tags and re-wraps the payload per arm. The
+    // helper call evaluates the default EAGERLY where JS is lazy, so only
+    // effect-free defaults (the literal null/0/"" spellings) qualify —
+    // anything effectful keeps the fence.
+    if (type.kind === "union") {
+      const leftT = left.type;
+      const armPairs = rest.map((a) => ({ arm: a, src: L.armTag(leftT.unionId, a), dst: L.armTag(type.unionId, a) }));
+      if (armPairs.every((p) => p.src >= 0 && p.dst >= 0)) {
+        const right = L.lowerExprExpecting(expr.right, type);
+        if (droppableStatic(right)) {
+          const helper = nullishRetagHelper(L, leftT, type, loc);
+          return { kind: "call", callee: helper, args: [left, right], type, loc };
+        }
+      }
+    }
+    // One world: a whole expression the checker types dynamic (a JS
+    // `useColor() ?? (isTTY && hasColors?.())`): the left crosses into the
+    // dynamic world and the engine's nullish test picks, the default
+    // lowering lazily in its branch.
+    if (L.sharedDynamic && (type.kind === "jsval" || type.kind === "dyn")) {
+      const lj = L.coerceToExpected(left, JSVAL);
+      if (lj.type.kind === "jsval") {
+        const right = L.jsvalIn(L.lowerExpr(expr.right), expr.right);
+        const out: IrExpr = { kind: "nullish", left: lj, right, type: JSVAL, loc };
+        return type.kind === "dyn" ? { kind: "dynFromJsval", value: out, type: DYN, loc } : out;
+      }
+    }
+    L.unsupported(
+      "SC1090",
+      expr,
+      rest.length !== 1
+        ? `'??' on '${L.fmt(left.type)}' (the non-nullish result is a sub-union; check a discriminant field first)`
+        : `'??' where the default changes the result type (left is '${L.fmt(left.type)}' but the whole expression is '${L.fmt(type)}' — give both sides one type)`,
+    );
+  }
+
+/** Interned `%nullish.retag.<n>(l, r)` — the retagged `??` (see
+   * lowerNullishCoalesce): unit-armed left answers the pre-evaluated
+   * default; every other arm narrows out of the left union and wraps into
+   * the result union's matching arm. */
+  function nullishRetagHelper(L: Lowerer, leftT: IrType & { kind: "union" }, resT: IrType & { kind: "union" }, loc: SrcLoc): string {
+    const key = `nullish:${leftT.unionId}:${typeKey(resT)}`;
+    const existing = L.widthHelpers.get(key);
+    if (existing) return existing;
+    const name = `%nullish.retag.${L.widthHelpers.size}`;
+    L.widthHelpers.set(key, name);
+    const def = L.unions.get(leftT.unionId)!;
+    const ref = (localId: string, type: IrType): IrExpr => ({ kind: "varRef", localId, type, loc });
+    const l = ref("l.0", leftT);
+    const r = ref("r.0", resT);
+    const body: IrStmt[] = [];
+    def.arms.forEach((arm, tag) => {
+      if (isUnitType(arm)) return;
+      const dst = L.armTag(resT.unionId, arm);
+      body.push({
+        kind: "if",
+        cond: { kind: "unionIsTag", unionId: leftT.unionId, tag, negated: false, value: l, type: BOOL, loc },
+        then: [
+          {
+            kind: "return",
+            value: {
+              kind: "unionWrap",
+              unionId: resT.unionId,
+              tag: dst,
+              value: { kind: "unionNarrow", unionId: leftT.unionId, tag, value: l, type: arm, loc },
+              type: resT,
+              loc,
+            },
+            loc,
+          },
+        ],
+        else_: null,
+        loc,
+      });
+    });
+    body.push({ kind: "return", value: r, loc });
+    L.liftedFns.push({
+      name,
+      params: [
+        { localId: "l.0", name: "l", type: leftT },
+        { localId: "r.0", name: "r", type: resT },
+      ],
+      returnType: resT,
+      locals: [
+        { id: "l.0", name: "l", type: leftT, mutable: true },
+        { id: "r.0", name: "r", type: resT, mutable: true },
+      ],
+      body,
+      loc,
+    });
+    return name;
+  }

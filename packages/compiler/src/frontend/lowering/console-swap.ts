@@ -35,7 +35,7 @@ import { locOf } from "../program.js";
 import { unsupportedDiag } from "../../diagnostics/diagnostic.js";
 import { BOOL, JSVAL, STRING, VOID, type IrExpr, type IrStmt, type SrcLoc } from "../../ir/nodes.js";
 import { builtinBoxPosition } from "./lower-objmodel.js";
-import { evaluateArgsFirst } from "./lower-exprs.js";
+import { evaluateArgsFirst } from "./exprs/operands.js";
 
 const maySwap = new WeakMap<Lowerer, boolean>();
 

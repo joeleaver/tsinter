@@ -25,8 +25,9 @@
 import * as ts from "../ts7/adapter.js";
 import { BOOL, typeKey, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import { unsupportedDiag } from "../../diagnostics/diagnostic.js";
-import { isStrictCodeAt } from "./lower-calls.js";
-import { mayHoldSlotUndef, pureReemittable } from "./lower-exprs.js";
+import { isStrictCodeAt } from "./calls/fn-decls.js";
+import { mayHoldSlotUndef } from "./exprs/undef-values.js";
+import { pureReemittable } from "./exprs/operands.js";
 import type { Lowerer } from "./lowerer.js";
 import { classRootOf, isPropField, leveled, writeHelper, type WriteOp } from "./integrity-helpers.js";
 

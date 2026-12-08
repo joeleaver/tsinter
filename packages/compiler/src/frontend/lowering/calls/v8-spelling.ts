@@ -1,0 +1,212 @@
+/* V8's spelling of a call or callee in its error messages ("<x> is not a
+ * function", "... is not iterable"). */
+import * as ts from "../../ts7/adapter.js";
+import { IrExpr, keyedReadRecv } from "../../../ir/nodes.js";
+import { isJsSourceFile } from "../../program.js";
+
+/** V8's CallPrinter rendering of a spread source, as its nullish spread-call
+ * TypeError prints it ("<x> is not iterable (cannot read property null)"),
+ * from the source text — shared by every lane (unit A1 review; board #242:
+ * the lanes printed the source text verbatim). Rendered: an identifier,
+ * `this` or a parenthesized rendered expression, then any chain of
+ * `.name`, `[name]`, a numeric-literal index (printed as its VALUE:
+ * `o[99999999999999999999]` reads `o[100000000000000000000]`, `o[0x10]`
+ * reads `o[16]`), a string-literal key without escapes (printed
+ * `.content`: `o["0"]` reads `o.0`) and calls (printed `(...)`, the
+ * arguments elided), with redundant outer parentheses dropped. Every other shape — whitespace,
+ * optional chains (V8's "(intermediate value)"), literals, operators —
+ * answers the EMPTY string, which each backend reads as "not rendered": a
+ * nullish source there refuses by name instead of naming itself wrongly
+ * (SEMANTICS.md S043, unit A1 amendment). */
+export function v8SpreadSpelling(text: string): string {
+  let t = text;
+  for (;;) {
+    if (t.length < 2 || t[0] !== "(" || matchParenClose(t, 0) !== t.length - 1) break;
+    t = t.slice(1, -1);
+  }
+  const ident = /^[A-Za-z_$][A-Za-z0-9_$]*/;
+  let out: string;
+  let i: number;
+  const head = ident.exec(t);
+  if (head !== null) {
+    out = head[0];
+    i = head[0].length;
+  } else if (t[0] === "(") {
+    // A parenthesized head (`(o).x`): V8 prints the inner expression.
+    const close = matchParenClose(t, 0);
+    if (close < 0) return "";
+    out = v8SpreadSpelling(t.slice(1, close));
+    if (out === "") return "";
+    i = close + 1;
+  } else {
+    return "";
+  }
+  while (i < t.length) {
+    const ch = t[i];
+    if (ch === ".") {
+      const m = ident.exec(t.slice(i + 1));
+      if (m === null) return "";
+      out += `.${m[0]}`;
+      i += 1 + m[0].length;
+    } else if (ch === "[") {
+      const close = t.indexOf("]", i);
+      if (close < 0) return "";
+      const key = t.slice(i + 1, close);
+      // A string-literal key prints as `.content` whatever it holds
+      // (`o["a-b"]` reads `o.a-b`, measured); an escape is left to the
+      // fence. A numeric literal prints its VALUE (`o[0x10]` reads
+      // `o[16]`, `o[99999999999999999999]` reads `o[100000000000000000000]`).
+      const str = /^"([^"\\]*)"$|^'([^'\\]*)'$/.exec(key);
+      // (numeric separators drop: `o[1_000]` reads `o[1000]`)
+      const digits = /^[0-9a-zA-Z.+-]+$/.test(key.replace(/_/g, "")) && !/__|^_|_$|_\.|\._/.test(key) ? key.replace(/_/g, "") : key;
+      const num = /^(?:0[xX][0-9a-fA-F]+|0[oO][0-7]+|0[bB][01]+|(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)$/.test(digits) ? Number(digits) : NaN;
+      if (str !== null) out += `.${str[1] ?? str[2]}`;
+      else if (!Number.isNaN(num)) out += `[${String(num)}]`;
+      else if (ident.test(key) && ident.exec(key)![0] === key) out += `[${key}]`;
+      else return "";
+      i = close + 1;
+    } else if (ch === "(") {
+      const close = matchParenClose(t, i);
+      if (close < 0) return "";
+      out += "(...)";
+      i = close + 1;
+    } else {
+      return "";
+    }
+  }
+  return out;
+}
+
+/** GH #133: whether a call through `callee` (the lowered callee of
+ * `expr`) is an ELEMENT call that binds `this` to the keyed read's
+ * receiver — a bare `o[k](...)` (no optional token, no spread argument)
+ * whose callee lowered to a plain keyed read — and the callee's V8
+ * spelling for "<x> is not a function" when the callee is an element
+ * access at all. */
+export function elementCallOf(expr: ts.CallExpression, callee: IrExpr): { recvThis: boolean; elemSpelling: string | undefined } {
+  const elemRead = ts.isElementAccessExpression(expr.expression) && !expr.expression.questionDotToken && !expr.questionDotToken;
+  // A JavaScript member call `o.m()` over a checked-dynamic receiver binds
+  // `this` the same way (S042's JS residue, GH #145; unit U2 review).
+  const memberRead = ts.isPropertyAccessExpression(expr.expression) && !expr.expression.questionDotToken && !expr.questionDotToken &&
+    isJsSourceFile(expr.getSourceFile());
+  const recvThis = (elemRead || memberRead) && !expr.arguments.some((a) => ts.isSpreadElement(a)) && keyedReadRecv(callee) !== null;
+
+  const elemSpelling = elemRead ? v8CalleeSpelling(expr.expression as ts.ElementAccessExpression) : undefined;
+  return { recvThis, elemSpelling };
+}
+
+/** The callee as V8 spells it in "<x> is not a function" and "<x> is not
+ * a constructor", for the dynamic call sites: parentheses and the wrappers
+ * Node's type stripping erases (`as`, `satisfies`, `!`, `<T>`) are not
+ * part of it, so `(x as any)()` is `x`, as on Node. An identifier is its
+ * name, a member read its source text, an element read as V8's
+ * CallPrinter prints it (v8CalleeSpelling; an optional one its source
+ * text); any other shape has none
+ * (undefined). */
+export function v8CallSpelling(e: ts.Expression): string | undefined {
+  let n = e;
+  while (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isSatisfiesExpression(n) || ts.isNonNullExpression(n) || ts.isTypeAssertion(n)) n = n.expression;
+  if (ts.isIdentifier(n)) return n.text;
+  if (ts.isPropertyAccessExpression(n)) return n.getText();
+  if (ts.isElementAccessExpression(n)) return n.questionDotToken ? n.getText() : v8CalleeSpelling(n);
+  return undefined;
+}
+
+/** GH #133: an element callee as V8's CallPrinter spells it in
+ * "<callee> is not a function" — v8SpreadSpelling's forms first, then the
+ * computed keys it does not render, from the AST: a key that is an
+ * operator expression prints parenthesized (`a[(i + 7)]`, `a[((i * 2) + 1)]`,
+ * `a[(-i)]`, `a[(typeof k)]`, `a[(i++)]`), a string literal inside one
+ * double-quoted (`a[("x" + i)]`), a call `f(...)` (all measured on Node).
+ * A shape neither renders keeps its source text, as before. */
+function v8CalleeSpelling(callee: ts.ElementAccessExpression): string {
+  return v8SpreadSpelling(callee.getText()) || v8Render(callee, true) || callee.getText();
+}
+
+function v8Render(n: ts.Expression, top = false): string | null {
+  if (ts.isParenthesizedExpression(n)) return v8Render(n.expression, top);
+  if (ts.isIdentifier(n)) return n.text;
+  if (n.kind === ts.SyntaxKind.ThisKeyword || n.kind === ts.SyntaxKind.TrueKeyword ||
+      n.kind === ts.SyntaxKind.FalseKeyword || n.kind === ts.SyntaxKind.NullKeyword) return n.getText();
+  if (ts.isNumericLiteral(n)) {
+    const v = Number(n.text.replace(/_/g, ""));
+    return Number.isNaN(v) ? null : String(v);
+  }
+  if (ts.isStringLiteral(n)) return /[^\x20-\x7e]|["\\]/.test(n.text) ? null : `"${n.text}"`;
+  if (ts.isPropertyAccessExpression(n)) {
+    if (n.questionDotToken) return null;
+    const o = v8Render(n.expression);
+    return o === null ? null : `${o}.${n.name.text}`;
+  }
+  if (ts.isElementAccessExpression(n)) {
+    if (n.questionDotToken) return null;
+    const o = v8Render(n.expression);
+    if (o === null) return null;
+    const k = n.argumentExpression;
+    if (ts.isStringLiteral(k) || ts.isNoSubstitutionTemplateLiteral(k)) return /[\\]/.test(k.getText()) ? null : `${o}.${k.text}`;
+    const kr = v8Render(k);
+    return kr === null ? null : `${o}[${kr}]`;
+  }
+  if (ts.isCallExpression(n)) {
+    if (n.questionDotToken) return null;
+    const c = v8Render(n.expression);
+    return c === null ? null : `${c}(...)`;
+  }
+  if (top) return null;
+  if (ts.isBinaryExpression(n)) {
+    const op = n.operatorToken.getText();
+    // Assignments print as their target (`a[i = 1]` reads `a[i]`): not rendered.
+    if (/=$/.test(op) && !["==", "===", "!=", "!==", "<=", ">="].includes(op)) return null;
+    const l = v8Render(n.left);
+    const r = v8Render(n.right);
+    return l === null || r === null ? null : `(${l} ${op} ${r})`;
+  }
+  if (ts.isPrefixUnaryExpression(n)) {
+    // `-1` is the literal -1 to V8's parser.
+    if (n.operator === ts.SyntaxKind.MinusToken && ts.isNumericLiteral(n.operand)) {
+      const v = v8Render(n.operand);
+      return v === null ? null : String(-Number(v));
+    }
+    const op = n.operator === ts.SyntaxKind.MinusToken ? "-" : n.operator === ts.SyntaxKind.ExclamationToken ? "!"
+      : n.operator === ts.SyntaxKind.TildeToken ? "~" : n.operator === ts.SyntaxKind.PlusToken ? "+"
+      : n.operator === ts.SyntaxKind.PlusPlusToken ? "++" : n.operator === ts.SyntaxKind.MinusMinusToken ? "--" : null;
+    const o = op === null ? null : v8Render(n.operand);
+    return o === null ? null : `(${op}${o})`;
+  }
+  if (ts.isPostfixUnaryExpression(n)) {
+    const o = v8Render(n.operand);
+    return o === null ? null : `(${o}${n.operator === ts.SyntaxKind.PlusPlusToken ? "++" : "--"})`;
+  }
+  if (ts.isTypeOfExpression(n) || ts.isVoidExpression(n)) {
+    const o = v8Render(n.expression);
+    return o === null ? null : `(${ts.isTypeOfExpression(n) ? "typeof" : "void"} ${o})`;
+  }
+  if (ts.isTemplateExpression(n)) {
+    // V8 prints a template's substitutions run together (`a[`x${i}y${a}z`]`
+    // reads `a[ia]`).
+    const parts = n.templateSpans.map((s) => v8Render(s.expression));
+    return parts.some((p) => p === null) ? null : parts.join("");
+  }
+  return null;
+}
+
+/** The index of the `)` closing the `(` at `open`, skipping string
+ * literals, or -1. */
+function matchParenClose(t: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < t.length; i++) {
+    const ch = t[i];
+    if (ch === "'" || ch === '"' || ch === "`") {
+      const q = ch;
+      i++;
+      while (i < t.length && t[i] !== q) i += t[i] === "\\" ? 2 : 1;
+      continue;
+    }
+    if (ch === "(") depth++;
+    else if (ch === ")") {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}

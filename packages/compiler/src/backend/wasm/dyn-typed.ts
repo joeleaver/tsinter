@@ -25,7 +25,7 @@
  * The emitter and dyn.ts keep only the dispatch hooks. */
 import type { IrRecordShape, IrType, IrUnionDef } from "../../ir/nodes.js";
 import type { Code } from "./code.js";
-import { DynBuilder } from "./dyn.js";
+import type { DynBuilder } from "./dyn.js";
 import { TYPED_ELEMS } from "./dynb/names.js";
 import { DK, DYN_KIND, DYN_REF } from "./dynb/layout.js";
 import { I32 } from "./module.js";

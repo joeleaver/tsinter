@@ -355,8 +355,7 @@ export function runMethodMoveUnit({ tag, host = ASSEMBLER_UNIT, init = null, par
   // After the last import; or, when the move drops that whole import (unit
   // D1: the statics step's import, of names only moved code reads), in its
   // place.
-  const lastNb = lastImport.importClause.namedBindings;
-  const lastGone = ts.isNamespaceImport(lastNb) ? !keptImports.has(lastNb.name.text) : lastNb.elements.every((el) => !keptImports.has(el.name.text));
+  const lastGone = importDropped(lastImport, keptImports, tag);
   if (lastGone) {
     const at = text.lastIndexOf("\n", lastImport.getStart(psf)) + 1;
     edits.push([at, at, newImports.join("\n") + "\n"]);
@@ -475,4 +474,15 @@ function installTestText(text, parts, host, tag) {
   if (listStart < 0 || listEnd < 0 || text.indexOf(host.listStart, listStart + 1) >= 0) throw new Error(`${tag}: ${file}: no single parts list found`);
   const entries = parts.map(([, { exportName }]) => `\n    ["${exportName}", ${exportName}],`);
   return text.slice(0, listEnd) + entries.join("") + text.slice(listEnd);
+}
+
+/* Whether importPruneEdits drops the whole import `imp`: a side-effect
+ * import binds nothing and stays; a default import is refused there, and
+ * here by name. */
+function importDropped(imp, keptImports, tag) {
+  const clause = imp.importClause;
+  if (clause === undefined) return false;
+  if (clause.name !== undefined) throw new Error(`${tag}: the import of "${imp.moduleSpecifier.text}" has a default binding, which the import pruning does not handle`);
+  const nb = clause.namedBindings;
+  return ts.isNamespaceImport(nb) ? !keptImports.has(nb.name.text) : nb.elements.every((el) => !keptImports.has(el.name.text));
 }

@@ -2,7 +2,7 @@
  * `const one = (...scopes: string[]) => [scopes.map(auth)]`
  * (packages/shared/src/google-workspace-connectors.ts) lowers like a
  * function declaration, with each call packing its surplus arguments into
- * the rest array (lower-calls.ts bindingRestFnNodeOf). A function VALUE
+ * the rest array (lowering/calls/generic-fn-bindings.ts bindingRestFnNodeOf). A function VALUE
  * with a rest convention keeps its named refusal.
  *
  * Every row equals Node (spawned at test time), on the wasm lane and, in

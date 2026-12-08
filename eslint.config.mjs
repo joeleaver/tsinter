@@ -141,11 +141,19 @@ const SIZE_PENDING = [
   "frontend/cjs-lexer.ts",
   "frontend/lowering/island-views.ts",
   "frontend/lowering/lower-builtins.ts",
-  "frontend/lowering/lower-calls.ts",
+  // one 1708-line function (lowerCallInner); cut in a later refactor unit, not a pure move
+  "frontend/lowering/calls/call-inner.ts",
+  // one 732-line function (lowerObjectStaticCall); cut in a later refactor unit, not a pure move
+  "frontend/lowering/calls/object-static.ts",
   "frontend/lowering/lower-child-options.ts",
   "frontend/lowering/lower-containers.ts",
   "frontend/lowering/lower-emitter.ts",
-  "frontend/lowering/lower-exprs.ts",
+  // one 2480-line function (lowerExprInner); cut in a later refactor unit, not a pure move
+  "frontend/lowering/exprs/expr-inner.ts",
+  // one 1234-line function (lowerObjectLiteralCore); cut in a later refactor unit, not a pure move
+  "frontend/lowering/exprs/object-literal.ts",
+  // one 942-line function (lowerBinary); cut in a later refactor unit, not a pure move
+  "frontend/lowering/exprs/binary.ts",
   "frontend/lowering/lower-inspect.ts",
   "frontend/lowering/lower-island.ts",
   "frontend/lowering/lower-modules.ts",

@@ -1,0 +1,306 @@
+/* Narrowing `filter` calls (a type-guard callback narrows the result), and
+ * whether a value carries a record shape's fields. */
+import * as ts from "../../ts7/adapter.js";
+import type { Lowerer } from "../lowerer.js";
+import {
+  BOOL,
+  F64,
+  IrExpr,
+  IrLocal,
+  IrParam,
+  IrStmt,
+  IrType,
+  SrcLoc,
+  arrayOf,
+  funcOf,
+  isUnitType,
+  shapeHasAccessorSlots,
+  typeEquals,
+} from "../../../ir/nodes.js";
+import { locOf } from "../../program.js";
+import { typeKey } from "../../types.js";
+
+/** Does a value of type `t` (a class instance or a plain record) carry
+ * every field of record shape `shapeId`, each with exactly its type — and
+ * does the shape hold data only (no methods, accessors, index signature
+ * or tuple positions)? */
+export function carriesFields(L: Lowerer, t: IrType, shapeId: string): boolean {
+  const target = L.shapes.get(shapeId);
+  if (!target || target.tuple) return false;
+  if (target.indexValue) {
+    // (paperclip's managed-agent helpers: a hybrid `{ id?: string; [key:
+    // string]: unknown }` into `Record<string, unknown>` — a pure
+    // index-signature target over an `unknown` value holds every key the
+    // source has, declared or added, so the body reads the caller's record)
+    if (target.fields.length > 0 || target.indexValue.kind !== "dyn" || t.kind !== "record") return false;
+    const src = L.shapes.get(t.shapeId);
+    return src !== undefined && !src.tuple && src.indexValue?.kind === "dyn" && !shapeHasAccessorSlots(src);
+  }
+  if (target.fields.some((f) => f.name.startsWith("%"))) return false;
+  if (t.kind === "object") {
+    const cls = L.classes.get(t.className);
+    if (!cls || cls.def.runtime) return false;
+    return target.fields.every((f) => {
+      // S125 share-vs-copy (paperclip's API client into an interface with
+      // methods): a function member is carried by a METHOD of the class
+      // (own or inherited) of exactly that signature — the instance's body
+      // calls the class method directly.
+      if (f.type.kind === "func") return classCarriesMethod(L, t.className, f.name, f.type);
+      const ft = cls.fields.get(f.name);
+      return ft !== undefined && typeEquals(ft, f.type);
+    });
+  }
+  if (t.kind === "record") {
+    const src = L.shapes.get(t.shapeId);
+    // (a hybrid source carries its declared fields like any record: the
+    // paperclip config handed to a `Pick<PaperclipConfig, "secrets">`)
+    if (!src || src.tuple || shapeHasAccessorSlots(src)) return false;
+    return target.fields.every((f) => {
+      const sf = src.fields.find((x) => x.name === f.name);
+      return sf !== undefined && typeEquals(sf.type, f.type);
+    });
+  }
+  return false;
+}
+
+/** Does class `className` (or a base) declare a method `name` whose
+ * required parameters and result are exactly `fn`'s? */
+function classCarriesMethod(L: Lowerer, className: string, name: string, fn: IrType & { kind: "func" }): boolean {
+  let c = L.classes.get(className);
+  while (c !== undefined) {
+    const m = c.methods.get(name);
+    if (m !== undefined) {
+      if (m.abstract === true || m.async === true || m.gen !== undefined) return false;
+      if (m.params.length !== fn.params.length || !m.params.every((p, i) => p.mode === "required" && typeEquals(p.type, fn.params[i]!))) return false;
+      return typeEquals(m.ret, fn.ret);
+    }
+    if (c.fields.has(name)) return false;
+    c = c.base ?? undefined;
+  }
+  return false;
+}
+
+/** NARROWING `a.filter(...)` — the two callback forms whose result the
+   * checker types as a NARROWER array than the receiver:
+   *
+   *   xs.filter((x) => x !== undefined)   // TS-inferred type predicate
+   *   xs.filter(Boolean)                  // BooleanConstructor overload
+   *
+   * Trust discipline: only tests the RUNTIME actually performs may re-tag.
+   * An INFERRED predicate (inline arrow/function expression with no return
+   * annotation — TS 5.5 only infers `x is T` when the body proves it) and
+   * `Boolean` (retained elements are truthy, hence never the undefined/
+   * null arm) both qualify; a HAND-WRITTEN `x is T` annotation is an
+   * unchecked assertion (a lying one would corrupt the extraction) and
+   * stays fenced. The narrowed element must be a SINGLE arm of the
+   * receiver's union — retained elements re-tag through unionNarrow in the
+   * synthesized loop; a multi-arm target would need the union-to-union
+   * re-tag that doesn't exist (fenced with the annotate-the-callback
+   * escape). Null hands non-narrowing filters to the generic HOF path. */
+  export function lowerFilterNarrowCall(L: Lowerer, call: ts.CallExpression,
+    access: ts.PropertyAccessExpression,): IrExpr | null {
+    if (call.questionDotToken || access.questionDotToken) return null;
+    if (access.name.text !== "filter") return null;
+    if (L.chainBlocked(access, call)) return null;
+    const receiverIr = L.mapTypeOf(L.typeOf(access.expression));
+    if (receiverIr?.kind !== "array") return null;
+    if (!L.isStdlibMember(access)) return null;
+    if (call.arguments.length !== 1) return null; // the generic path's arity fence
+    const elem = receiverIr.elem;
+    const argNode = call.arguments[0]!;
+    const loc = locOf(call);
+
+    const isBooleanArg =
+      ts.isIdentifier(argNode) &&
+      argNode.text === "Boolean" &&
+      L.isStdlibSymbol(L.resolveValueSymbol(argNode) ?? undefined);
+
+    // The checker's verdict on the call: filter(Boolean) and predicate
+    // callbacks type the result element NARROWER than the receiver's.
+    const callT = L.typeOf(call);
+    const resultIr = L.mapTypeOf(callT);
+    let outElem = resultIr?.kind === "array" ? resultIr.elem : null;
+    if (outElem !== null && !typeEquals(outElem, elem)) {
+      // An annotation pinning the receiver's own element type opts OUT of
+      // the narrowing (`const kept: (Hit | undefined)[] = xs.filter(...)`):
+      // tsc allows the covariant assignment, and the wide result is what
+      // the desugared loop produces — the pre-predicate behavior, kept.
+      const ctxIr = L.mapTypeOf(L.checker.getContextualType(call) ?? callT);
+      if (ctxIr?.kind === "array" && typeEquals(ctxIr.elem, elem)) outElem = elem;
+    }
+    // (S125 (a): inside a per-call-site instance whose array-of-record
+    // parameter is bound to the caller's wider elements, the checker still
+    // types the result by the declared element — a width difference, not a
+    // narrowing: the generic path keeps the receiver's elements)
+    if (outElem !== null && outElem.kind === "record" && elem.kind === "record" && !typeEquals(outElem, elem) &&
+        L.implicitParamTypes !== null && carriesFields(L, elem, outElem.shapeId)) outElem = elem;
+    const narrowed = outElem !== null && !typeEquals(outElem, elem);
+    if (!narrowed && !isBooleanArg) return null;
+
+    const annotateEscape =
+      "keep the receiver's element type instead — annotate the callback's return ': boolean' " +
+      "(the checker then skips the predicate) or annotate the result with the receiver's own " +
+      "element type — and narrow the elements after";
+    let tag: number | null = null;
+    if (narrowed) {
+      if (outElem === null || elem.kind !== "union") {
+        L.badType(call, callT); // defensive: a narrowed non-union receiver
+      }
+      tag = L.armTag(elem.unionId, outElem);
+      if (tag < 0) {
+        L.unsupported(
+          "SC1090",
+          call,
+          `'.filter' narrowing '${L.fmt(elem)}' elements to the multi-arm '${L.fmt(outElem)}' ` +
+            `(only a SINGLE arm re-tags — ${annotateEscape})`,
+        );
+      }
+    }
+
+    if (isBooleanArg) {
+      // ToBoolean must be answerable per element (dyn/caught arms are not).
+      if (elem.kind === "union") L.requireTruthyUnion(elem.unionId, argNode);
+      if (elem.kind === "dyn" || elem.kind === "jsval" || elem.kind === "void" || isUnitType(elem)) {
+        L.badType(argNode, L.typeOf(argNode));
+      }
+      const receiver = L.lowerExpr(access.expression);
+      const helper = filterNarrowHelper(L, "truthy", elem, outElem ?? elem, tag, loc);
+      return { kind: "call", callee: helper, args: [receiver], type: arrayOf(outElem ?? elem), loc };
+    }
+
+    // Inferred type predicate: inline function literal, NO return
+    // annotation (a written one is an unchecked assertion), and the
+    // checker reports a predicate over parameter 0.
+    if (!ts.isArrowFunction(argNode) && !ts.isFunctionExpression(argNode)) {
+      L.unsupported(
+        "SC1090",
+        argNode,
+        `narrowing '.filter' through a callback VALUE ` +
+          `(only an inline callback whose predicate the checker inferred can re-tag — ${annotateEscape})`,
+      );
+    }
+    if (argNode.type) {
+      L.unsupported(
+        "SC1090",
+        argNode,
+        `narrowing '.filter' with a hand-written type predicate ` +
+          `(a written 'x is T' is an unchecked assertion nothing validates at runtime — ${annotateEscape})`,
+      );
+    }
+    // The receiver evaluates FIRST, in the enclosing function, like JS.
+    const receiver = L.lowerExpr(access.expression);
+    const fnArg = L.lowerExpr(argNode);
+    if (
+      fnArg.type.kind !== "func" ||
+      fnArg.type.params.length !== 1 ||
+      !typeEquals(fnArg.type.params[0]!, elem) ||
+      fnArg.type.ret.kind !== "bool"
+    ) {
+      L.badType(argNode, L.typeOf(argNode));
+    }
+    const helper = filterNarrowHelper(L, "callback", elem, outElem!, tag, loc);
+    return { kind: "call", callee: helper, args: [receiver, fnArg], type: arrayOf(outElem!), loc };
+  }
+
+/** Interned synthetic loop for one narrowing/truthy filter combo — the
+   * filter twin of arrayHofHelper, with the retained element re-tagged
+   * (unionNarrow) when the output arm is narrower than the element union:
+   *
+   *   out = []; n = a.length;
+   *   for (i = 0; i < n; i++) { v = a[i]; if (<test>) out.push(narrow(v)); }
+   *   return out;
+   *
+   * <test> is f(v) for the predicate form and ToBoolean(v) for Boolean.
+   * The re-tag is sound exactly because the test just PASSED for v: an
+   * inferred predicate proved the arm dynamically, and a truthy value is
+   * never the undefined/null arm. */
+  function filterNarrowHelper(L: Lowerer, test: "callback" | "truthy",
+    elem: IrType,
+    outElem: IrType,
+    tag: number | null,
+    loc: SrcLoc,): string {
+    const key = `filterNarrow:${test}:${typeKey(elem)}:${typeKey(outElem)}`;
+    const existing = L.arrHofHelpers.get(key);
+    if (existing) return existing;
+    const name = `%arr.filterNarrow.${L.arrHofHelpers.size}`;
+    L.arrHofHelpers.set(key, name);
+
+    const arrT = arrayOf(elem);
+    const outT = arrayOf(outElem);
+    const fnT = funcOf([elem], BOOL);
+    const ref = (localId: string, type: IrType): IrExpr => ({ kind: "varRef", localId, type, loc });
+    const num = (value: number): IrExpr => ({ kind: "numLit", value, type: F64, loc });
+    const locals: IrLocal[] = [
+      { id: "a.0", name: "a", type: arrT, mutable: true },
+      ...(test === "callback" ? [{ id: "f.0", name: "f", type: fnT, mutable: true } as IrLocal] : []),
+      { id: "n.0", name: "n", type: F64, mutable: false },
+      { id: "i.0", name: "i", type: F64, mutable: true },
+      { id: "out.0", name: "out", type: outT, mutable: false },
+      { id: "v.0", name: "v", type: elem, mutable: false },
+    ];
+    const params: IrParam[] = [
+      { localId: "a.0", name: "a", type: arrT },
+      ...(test === "callback" ? [{ localId: "f.0", name: "f", type: fnT }] : []),
+    ];
+    const v = ref("v.0", elem);
+    const cond: IrExpr =
+      test === "callback"
+        ? { kind: "callValue", callee: ref("f.0", fnT), args: [v], type: BOOL, loc }
+        : { kind: "toBool", operand: v, type: BOOL, loc };
+    const kept: IrExpr =
+      tag !== null && elem.kind === "union"
+        ? { kind: "unionNarrow", unionId: elem.unionId, tag, value: v, type: outElem, loc }
+        : v;
+    const body: IrStmt[] = [
+      { kind: "varDecl", localId: "out.0", init: { kind: "arrayLit", elems: [], type: outT, loc }, loc },
+      {
+        kind: "varDecl",
+        localId: "n.0",
+        init: { kind: "arrIntrinsic", method: "length", receiver: ref("a.0", arrT), args: [], type: F64, loc },
+        loc,
+      },
+      {
+        kind: "for",
+        init: { kind: "varDecl", localId: "i.0", init: num(0), loc },
+        cond: { kind: "bin", op: "<", left: ref("i.0", F64), right: ref("n.0", F64), type: BOOL, loc },
+        update: {
+          kind: "assign",
+          localId: "i.0",
+          value: { kind: "bin", op: "+", left: ref("i.0", F64), right: num(1), type: F64, loc },
+          loc,
+        },
+        body: [
+          {
+            kind: "varDecl",
+            localId: "v.0",
+            init: { kind: "arrayGet", arr: ref("a.0", arrT), index: ref("i.0", F64), type: elem, loc },
+            loc,
+          },
+          {
+            kind: "if",
+            cond,
+            then: [
+              {
+                kind: "exprStmt",
+                expr: {
+                  kind: "arrIntrinsic",
+                  method: "push",
+                  receiver: ref("out.0", outT),
+                  args: [kept],
+                  type: F64,
+                  loc,
+                },
+                loc,
+              },
+            ],
+            else_: null,
+            loc,
+          },
+        ],
+        loc,
+      },
+      { kind: "return", value: ref("out.0", outT), loc },
+    ];
+    L.liftedFns.push({ name, params, returnType: outT, locals, body, loc });
+    return name;
+  }

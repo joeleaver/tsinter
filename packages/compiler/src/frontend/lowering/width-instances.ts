@@ -15,10 +15,11 @@ import { PoisonError } from "./lower-errors.js";
 import { dynArmKey, isDynArmSite, stripParens } from "./dyn-arm.js";
 import { armRooted } from "./dyn-arm-rooted.js";
 import { type ArmTry, describeDiag, type FailureText, noteArmFailure } from "./arm-failures.js";
-import {
-  FnSig, GenericFnInfo, GenericInstance, ParamShape, arrayParamUsesBindable, bodyReadsArguments, carriesFields, castsParam,
-  implicitDeclaredReturn, instanceBoundExceeded, instanceParent, isThisParameter, paramWrittenInBody,
-} from "./lower-calls.js";
+import { FnSig, ParamShape, isThisParameter } from "./calls/params.js";
+import { GenericFnInfo, GenericInstance, instanceBoundExceeded, instanceParent } from "./calls/generic-instances.js";
+import { arrayParamUsesBindable, castsParam, implicitDeclaredReturn, paramWrittenInBody } from "./calls/implicit-instances.js";
+import { bodyReadsArguments } from "./calls/lambdas.js";
+import { carriesFields } from "./calls/filter-narrow.js";
 
 /** M0: why a failed instance failed, for the later sites that reuse it. */
 const failures = new WeakMap<GenericInstance, FailureText>();

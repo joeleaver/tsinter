@@ -8,7 +8,9 @@ import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, arrayOf, typeEquals 
 import { isJsSourceFile, locOf } from "../../program.js";
 import { ForOfIterProjection, lowerForOfArrayIter, lowerForOfMap, lowerForOfSearchParams, lowerForOfSet } from "../lower-containers.js";
 import { streamSidesOf } from "../lower-stream.js";
-import { asDynOperand, mayHoldSlotUndef, probeLower } from "../lower-exprs.js";
+import { asDynOperand } from "../exprs/unary.js";
+import { mayHoldSlotUndef } from "../exprs/undef-values.js";
+import { probeLower } from "../exprs/probes.js";
 import { undefDestrCheck, destructurePatternMessage } from "./destructure-common.js";
 import { lowerDestructuringAssign } from "./destructuring-assign.js";
 import { lowerForAwaitStdin, lowerForAwaitReadable } from "./for-await.js";

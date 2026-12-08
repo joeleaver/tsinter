@@ -3248,7 +3248,7 @@ test("dyn invoke: FUNC apply/call, and an object's OWN member", async () => {
 
 test("dyn.this: the ambient receiver — OBJ dispatch, apply/call, nesting, throw-restore", async () => {
   // `this` in a plain (non-arrow, non-method) function in a JS source
-  // file is the checked-dynamic AMBIENT receiver (lower-exprs.ts's
+  // file is the checked-dynamic AMBIENT receiver (lowering/exprs/expr-inner.ts's
   // dyn.this libCall, scr_dyn_this_get ported): empty stack answers the
   // strict-mode plain-call undefined; the OBJ-dispatch and FUNC
   // apply/call arms of dyn.invoke (the ONLY wasm-reachable push sites —
@@ -7923,7 +7923,7 @@ test("union: `Buffer | string`.toString() — the bytes arm decodes UTF-8 throug
   //
   // Note: `String(x)`/template-literal ToString on this SAME union type
   // is a DIFFERENT frontend gate (ensureString's own `stringable` list,
-  // lower-exprs.ts) that does not admit bytes arms at all yet — a
+  // lowering/exprs/to-string.ts) that does not admit bytes arms at all yet — a
   // pre-existing, separate refusal (SC1090) untouched by this round; only
   // the explicit `.toString()` method call (lowerUnionToStringCall) is in
   // scope here, matching corpus 1566's own spelling.

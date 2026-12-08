@@ -27,7 +27,7 @@
  *
  * The folded constant keeps the receiver it lowered as `tupleOf`, a read
  * nothing evaluates, so the S125 width pass still sees the tuple observed
- * (lower-exprs.ts' S125-J notes). Any other receiver is evaluated once,
+ * (S125 amendment (J)). Any other receiver is evaluated once,
  * for effect, before the constant: a discarded expression statement the
  * width pass counts as a read too (width-uses.ts). A folded receiver that
  * later gains a TDZ check (a module binding read before its declaration)

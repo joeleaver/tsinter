@@ -18,7 +18,7 @@
  *   class, never the layout. The slot's undefined passes (SEMANTICS.md
  *   S119);
  * - no fold answers from the narrowed type: a checked bridge is never
- *   pure (lower-exprs.ts pureReemittable), so a decided test keeps it in
+ *   pure (exprs/operands.ts pureReemittable), so a decided test keeps it in
  *   front of its constant.
  *
  * Anything else stops the program by name. Which reads are checked is the
@@ -29,10 +29,10 @@ import { BOOL, isUnitType, typeEquals, type IrExpr, type IrType, type SrcLoc } f
 import type { CheckedNarrowing } from "../../ir/checked-narrowing.js";
 import { locOf } from "../program.js";
 import { isWriteTarget } from "../narrowing/syntax.js";
-import { assertedRecvGuardFor } from "./lower-exprs.js";
+import { assertedRecvGuardFor } from "./exprs/narrowing.js";
 import { memberRead } from "./lower-class-unions.js";
 import type { ClassInfo } from "./classes/class-info.js";
-import type { ParamShape } from "./lower-calls.js";
+import type { ParamShape } from "./calls/params.js";
 import type { Lowerer } from "./lowerer.js";
 
 type Bridge = Extract<IrExpr, { kind: "downcast" | "unionNarrow" }>;

@@ -1,6 +1,6 @@
 /* U8a, loop plumbing on `any` (docs/design/u8-dynamic-speed.md §8): a
  * numeric key reads an island array without the S015 helper's string
- * round trip (lower-exprs.ts islandElementRead), and a relational or
+ * round trip (lowering/exprs/element-access.ts islandElementRead), and a relational or
  * arithmetic op with a typed-number or `length` operand runs in f64 with
  * an inline NUM test (loop-num.ts). The A rows are the fast path: their
  * loops allocate no box per round (or exactly the result boxes an `any`

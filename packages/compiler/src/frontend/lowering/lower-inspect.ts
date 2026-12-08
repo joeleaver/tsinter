@@ -42,7 +42,9 @@ import { noLoweringDiag, type ScrDiagnostic } from "../../diagnostics/diagnostic
 import { PoisonError } from "./lower-errors.js";
 import { locOf } from "../program.js";
 import type { ClassInfo } from "./classes/class-info.js";
-import { afterArgs, evaluateArgsFirst, plainFieldPresent, holeFenceStmt, isUndefExpr, mayHoldSlotUndef, pureReemittable, undefElse } from "./lower-exprs.js";
+import { afterArgs, evaluateArgsFirst, pureReemittable } from "./exprs/operands.js";
+import { plainFieldPresent, holeFenceStmt } from "./exprs/holes.js";
+import { isUndefExpr, mayHoldSlotUndef, undefElse } from "./exprs/undef-values.js";
 import { orderFields, orderedFieldStmts, orderedShape } from "./record-order.js";
 
 /* ── IR construction shorthand ───────────────────────────────────────── */
