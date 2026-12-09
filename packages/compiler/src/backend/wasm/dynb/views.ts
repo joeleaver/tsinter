@@ -61,15 +61,16 @@ export const dynViewsPart = {
   },
 
   /** Box a view: the static value (`pushToken`), the type key's interned
-   * id, the label, and the accessor FUNC boxes (three to five; VIEW_F4,
-   * the fifth, is an array view's integ). */
+   * id, the label, and the accessor FUNC boxes by slot (VIEW_F0..F4; an
+   * absent one is null: a record's has, VIEW_F3, and a view's integ,
+   * VIEW_F4, where it has none). */
   boxView(
     c: Code,
     record: boolean,
     pushToken: (c: Code) => void,
     sig: number,
     pushLabel: (c: Code) => void,
-    pushFns: readonly ((c: Code) => void)[],
+    pushFns: readonly (((c: Code) => void) | undefined)[],
   ): void {
     c.i32Const(record ? DK.OBJ : DK.ARR);
     c.f64Const(0);

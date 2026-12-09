@@ -188,7 +188,11 @@ import { lowerFsConstantsProperty, lowerBuiltinConstantsProperty, builtinConstan
 import { lowerStringStaticCall, lowerStringLastIndexOfCall } from "./builtins/string-statics.js";
 import { lowerPromiseStaticCall } from "./builtins/promise-statics.js";
 import { isIslandExpr, islandFuncValueFence, islandRegexpOf, jsvalIn, requireDynamicApi, islandGlobalFnOf, lowerDynamicImportCall, lowerFetchCall, lowerIslandMethodCall, lowerMathProperty, npmPackageOf, npmMemberFence, npmPackageOfSymbol } from "./lower-island.js";
-import { lowerHttpHeadersElement, lowerNetModuleCall, lowerServerMethodCall, lowerServerProperty, lowerTlsRootCertificates } from "./lower-server.js";
+import { lowerHttpHeadersElement } from "./server/http-req.js";
+import { lowerNetModuleCall } from "./server/net-module.js";
+import { lowerServerMethodCall } from "./server/net-server.js";
+import { lowerServerProperty } from "./server/property.js";
+import { lowerTlsRootCertificates } from "./server/tls.js";
 import { lowerDgramDnsModuleCall, lowerDgramMethodCall } from "./lower-dgram.js";
 import { lowerNodeTestModuleCall, lowerTestDirectCall, lowerTestMethodCall, lowerTestCtxProperty } from "./lower-test.js";
 import { lowerAssertModuleCall, lowerAssertDirectCall } from "./lower-assert.js";
@@ -9864,7 +9868,7 @@ export class Lowerer {
     return lowerAtomicsCall(this, call, access);
   }
 
-  // The server-surface spoke (lower-server.ts): net module calls, the
+  // The server-surface spoke (server/): net module calls, the
   // netServer/netSocket method surface, and the composed address().port.
   lowerNetModuleCall(expr: ts.CallExpression,
     bi: { module: string; member: string },

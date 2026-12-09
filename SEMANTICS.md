@@ -9865,6 +9865,18 @@ the native island's own Proxy traps (a non-index member on an array view,
 `defineProperty`, `delete`, freezing) still throw inside the engine —
 S122's c/llvm island residue.*
 
+*S156 note (typed-freeze PR 3, wasm and wasm-native): a frozen, sealed or
+non-extensible typed composite seen through a view answers
+`Object.isFrozen`/`isSealed`/`isExtensible` from its level, and a dynamic
+write, add or `delete` that its level refuses throws Node's own catchable
+`TypeError` ("Cannot assign to read only property 'x' of object
+'#<Object>'", "Cannot add property z, object is not extensible", "Cannot
+delete property 'x' of #<C>"), or is ignored in sloppy code. That is not
+the fence above, which stays for writes that do not fit; a level's refusal
+comes first, as Node's would. Dynamic code may also freeze, seal or
+prevent extensions of a view, raising the typed value's level (S156's
+crossing amendment).*
+
 **Amendment (unit U1a, wasm and wasm-native, TypeScript programs — Joe's
 ruling J1 as carried out by unit U1a; (d) amended by the coordinator's
 ruling of 2026-11-04, option A and J4 lifted).** In a TypeScript program — one with no JavaScript source in it: no .js/.cjs/.mjs file of the program and under `--dynamic`, no file of an npm package it loads (U1a's language split; a program with one kept the checked-dynamic world whole, exactly as before — U1b lifted the split except for `--dynamic` programs with a JavaScript source, which still keep that world: S014's U1b amendment), this entry
@@ -11950,7 +11962,11 @@ the miscompile (C) names and corrects.
   `Object.isFrozen` / `isSealed` / `isExtensible` of a typed value are
   identity observers: a width copy (or a judged copy) that one of them
   reaches refuses by name as any identity observer's does, since the
-  copy's level would not be the original's.
+  copy's level would not be the original's. A copy that does cross into
+  dynamic code (c) takes the typed value's own level (S156's crossing
+  amendment): a copy of a frozen record or class instance answers frozen
+  there. A copy whose parts may be frozen, and a copy of a leveled array
+  or tuple, stop by name (S156's stops).
 **Tested by:** `packages/compiler/test/wasm-s125-share.test.ts` (S125-*,
 both lanes); `packages/compiler/test/wasm-s125-frozen.test.ts` (S125-Z-*,
 both lanes); `packages/compiler/test/wasm-s125-fstw-options.test.ts` (S125-O-*,
@@ -14013,9 +14029,20 @@ is always tracked)
   only when the level is not 0 and the field holds undefined, which is
   rare: a record shape with an optional field almost always tracks
   presence (an ordered shape), and then the answer is exact;
-- a frozen representation (or one reaching it through a field, element or
-  arm) crossing into dynamic code (`unknown`, `any`, a view): SC1090 at
-  build time, since the dynamic side would not see its level;
+- crossing into dynamic code (the **crossing amendment** below): a COPY
+  of a value holding a frozen part (a field, element or arm of a frozen
+  type), SC1090 at build time ("a value holding a frozen part crossing
+  into dynamic code as a copy (…: the copy's parts would not keep their
+  integrity level — SEMANTICS.md S156)"); a copy of a non-extensible,
+  sealed or frozen array or tuple, SC1090 at run time ("a non-extensible,
+  sealed or frozen array crossing into dynamic code as a copy (a dynamic
+  array keeps no integrity level, GH #362 — SEMANTICS.md S156) is not
+  supported yet"), at build time where the array is a tagged template's
+  strings array (frozen from its creation); and dynamic code freezing, sealing or preventing
+  extensions of a view of a type whose level this entry does not carry (a
+  class this entry's tier leaves out), SC1090 at run time ("Object.freeze/
+  seal/preventExtensions of a typed value shared into a dynamic slot is
+  not supported yet for this type (SEMANTICS.md S156)");
 - `o.f++` on a checked-dynamic field of a frozen class: SC1090 at build
   time;
 - on an array whose level is not 0 and that holds an undefined, in a
@@ -14076,6 +14103,40 @@ its operand). The array library's own `unshift`, `splice`, `reverse`,
 `fill`, `copyWithin` and `length` bodies stay unguarded; their call
 sites are checked instead.
 
+**Crossing amendment (typed-freeze PR 3).** A typed value handed to
+dynamic code (`any`, `unknown`, `object`) keeps its level there, as in
+Node:
+- **As a view** (S115, the TypeScript default): `Object.isFrozen`,
+  `isSealed` and `isExtensible` in dynamic code answer from the typed
+  value's level and presence, exactly as the typed queries do; a dynamic
+  write, add or `delete` throws the typed write's message (`#<Object>`,
+  `#<C>`, `[object Array]`; "Cannot add property z, object is not
+  extensible" for a key the shape lacks, where a level is set, ahead of
+  S115's fixed-shape stop), or in sloppy code is ignored (a `delete`
+  answers false); a `delete` of a key that is no own property answers
+  true. A `delete` of a present key that the level allows (no level, or
+  non-extensible only, where Node deletes it) still stops by name with
+  S115's `'delete' on a typed value shared into a dynamic slot is not
+  supported yet`: typed storage cannot drop a field. The view carries an integrity accessor that answers, raises and
+  checks these. The strict/sloppy choice for a write through a view
+  follows the file where the value crossed into dynamic code (the view's
+  accessors are built there), which is the writing file's mode whenever
+  both are one file.
+- **Dynamic code may freeze, seal or prevent extensions of a typed value
+  it was handed** (Joe's decision 2, 2026-12-07): `Object.freeze(u)` on a
+  view raises the typed value's level, and typed code then sees it (its
+  writes throw, its queries answer). So in a program where any dynamic
+  `Object.freeze`/`seal`/`preventExtensions` is reachable, every type that
+  crosses as a view (records, tuples, arrays of typed elements, and
+  classes in this entry's tier) carries a level as a frozen type does.
+- **As a copy** (S125 (c)'s judged copies, a JavaScript source's copy of a
+  record with accessors): the copy takes the value's own level. Node's
+  `structuredClone` copy is extensible, and so is ours.
+A program with no freeze anywhere and no dynamic freeze, seal or
+preventExtensions compiles to the same bytes as before: only types
+something freezes get an accessor, and only a dynamic query makes them
+carry one.
+
 The legacy C and LLVM lanes keep their fresh-literal `Object.freeze` and
 nothing else.
 **Tested by:** corpus `3025-typed-freeze-records.ts` (strict),
@@ -14103,4 +14164,12 @@ const`, a union arm, the GH #57 cast) and
 Node, and `packages/compiler/test/wasm-typed-integrity-arrays.test.ts`
 (the stops, the holes fence, evaluation order, byte identity, the vector
 layout and an IR walk that finds every write to a frozen array type
-guarded).
+guarded); for crossings into dynamic code, corpus
+`3031-typed-freeze-crossing.ts` (a frozen record, tuple, instance and array
+asked, written, deleted and added to through views; body.ts's `isHeld`;
+dynamic freeze, seal and preventExtensions seen by typed code), on both
+lanes against Node, and
+`packages/compiler/test/wasm-typed-integrity-crossing.test.ts` (copies
+carrying the level, `structuredClone`, a sloppy script, the stops, byte
+identity, and that a dynamic freeze makes only crossing types' levels
+live).

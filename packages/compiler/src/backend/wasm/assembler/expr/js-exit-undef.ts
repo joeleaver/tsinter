@@ -207,7 +207,12 @@ export const exprJsExitUndefPart = {
           () => this.walkExpr(e.value),
           sig,
           () => this.pushStrLit(e.label),
-          e.fns.map((f) => () => this.walkExpr(f)),
+          // The accessors in their slots (VIEW_F0..F3), the integrity
+          // accessor, when the view has one, in the fifth (VIEW_F4).
+          [0, 1, 2, 3, 4].map((i) => {
+            const f = i < 4 ? e.fns[i] : e.integ;
+            return f === undefined ? undefined : () => this.walkExpr(f);
+          }),
         );
         return;
       }

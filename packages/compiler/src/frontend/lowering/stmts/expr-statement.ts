@@ -11,7 +11,8 @@ import { lowerAmbientGlobalAssign } from "../ambient-globals.js";
 import { expandoWritableTarget, lowerExpandoAssignStmt } from "../lower-expando.js";
 import { nullishExprUnitOf, nullishGenericBindingUnitOf } from "../calls/nullish-bindings.js";
 import { lowerStreamUnderscoreAssign } from "../lower-stream.js";
-import { lowerHttpResPropertyAssignment, lowerServerCloseOverrideAssignment } from "../lower-server.js";
+import { lowerHttpResPropertyAssignment } from "../server/http-res.js";
+import { lowerServerCloseOverrideAssignment } from "../server/net-server.js";
 import { createRequireCalleeFileOf, createRequireSpecOf } from "../builtins/create-require.js";
 import { lowerProcessExitCodeWrite } from "../builtins/process-properties.js";
 import { boundTargetParts, abstractPropertyDeclOf } from "../exprs/dispatch.js";
@@ -325,7 +326,7 @@ import { lowerJsvalDestructuringChain } from "./jsval-patterns.js";
             };
           }
           // wrapper.close = fn — the net.Server close-override idiom
-          // (routed to lower-server; the generic fences stay for
+          // (routed to server/net-server.ts; the generic fences stay for
           // everything else).
           {
             const closeOverride = lowerServerCloseOverrideAssignment(L, expr.left, expr.right, locOf(expr));

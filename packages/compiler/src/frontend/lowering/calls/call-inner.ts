@@ -53,7 +53,7 @@ import { undefFnParamGuard, undefIterGuard } from "../exprs/undef-guards.js";
 import { lowerPromiseAllTupleCall, lowerPromiseRejectCall } from "../exprs/promise-calls.js";
 import { probeLower } from "../exprs/probes.js";
 import { asDynOperand } from "../exprs/unary.js";
-import { httpClientFnBindingOf, lowerHttpClientFnCall } from "../lower-server.js";
+import { httpClientFnBindingOf, lowerHttpClientFnCall } from "../server/client-fn.js";
 import { dynArrayTarget, isStdlibArrayCallee, lowerDynArrayNew } from "../dyn-array-make.js";
 import { lowerStaticMethodCall } from "../classes/statics.js";
 import { lowerConsoleCall } from "../lower-console.js";
@@ -267,7 +267,7 @@ export function lowerCallInner(L: Lowerer, expr: ts.CallExpression): IrExpr {
     // no-op the emitter drops). The receiver is restricted to an
     // identifier so no evaluation is skipped, and to statement position so
     // no value is consumed (an unguarded or computed use meets the pointed
-    // per-member fence in lower-server.ts instead).
+    // per-member fence in server/property.ts instead).
     if (
       ts.isPropertyAccessExpression(expr.expression) &&
       ts.isPropertyAccessExpression(expr.expression.expression) &&
@@ -899,7 +899,7 @@ export function lowerCallInner(L: Lowerer, expr: ts.CallExpression): IrExpr {
           const timersServed = lowerTimersMemberCall(L, expr, bi.member, loc);
           if (timersServed) return timersServed;
         }
-        // The server-surface spoke (lower-server.ts) owns the net module
+        // The server-surface spoke (server/net-module.ts) owns the net module
         // wholesale — call shapes there are all special-cased (closures,
         // optional middles), so it never rides the param-table path.
         const served = L.lowerNetModuleCall(expr, bi, loc);

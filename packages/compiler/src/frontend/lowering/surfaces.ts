@@ -789,7 +789,7 @@ export const BUILTIN_MODULE_FNS: Record<string, Record<string, BuiltinModuleFn |
     createInterface: { fn: "rl.create", params: [BOOL, F64], result: F64 },
   },
   // node:net and node:http lower ENTIRELY through the server spoke
-  // (lower-server.ts — every call shape is special-cased: closures, the
+  // (server/ — every call shape is special-cased: closures, the
   // optional connect host, writeHead's literal headers); the member list
   // is NET_MODULE_FNS there. The modules still need keys here so future
   // table entries have a home, and so the "recognized module, unlowered
@@ -805,7 +805,7 @@ export const BUILTIN_MODULE_FNS: Record<string, Record<string, BuiltinModuleFn |
   // node:tls and node:https ride the same spoke (tls.createServer's
   // options + secureConnection handler, https.createServer, and the
   // https client's rejectUnauthorized/ca options are all special-cased
-  // in lower-server.ts).
+  // in server/).
   tls: {},
   https: {},
   // node:dgram and node:dns lower ENTIRELY through the dgram spoke

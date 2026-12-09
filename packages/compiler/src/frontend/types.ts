@@ -2398,7 +2398,7 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   // every connection the lowering accepts is HTTP/1.1, exactly the case
   // where Node hands the compatibility objects the http.IncomingMessage /
   // ServerResponse surface. h2-only members (stream, session) fence per
-  // member at their use sites (lower-server.ts). Module-checked like the
+  // member at their use sites (lowering/server/property.ts). Module-checked like the
   // rest.
   if (
     (psym?.name === "Http2SecureServer" ||

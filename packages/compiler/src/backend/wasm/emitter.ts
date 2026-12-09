@@ -716,6 +716,8 @@ export class Assembler {
   /** Unit H (SEMANTICS.md S115): the module shares a typed composite with
    * dynamic code as a live view (jsView). */
   readonly viewsLive: boolean;
+  /** SEMANTICS.md S156: some view carries an integrity accessor. */
+  readonly viewIntegLive: boolean;
   /** Unit A2: the module defines an island getter (jsOp defineGetter). */
   readonly accessorsLive: boolean;
   /** Unit A2: the module calls the island's `Object.create`. */
@@ -1152,6 +1154,7 @@ export class Assembler {
     });
     this.builtinObjLive = this.irNodeReachable(mod, (rec) => rec["kind"] === "dynObjLit" && rec["builtin"] !== undefined);
     this.viewsLive = this.irNodeReachable(mod, (rec) => rec["kind"] === "jsView");
+    this.viewIntegLive = this.irNodeReachable(mod, (rec) => rec["kind"] === "jsView" && rec["integ"] !== undefined);
     // INC-26 P3 (brief-p3-v2.md §3D, rev-26 CP1 pre-read D-3/E-1): force
     // `this.nextTick` (the GETTER, interning the queue NOW) in any module
     // that reaches `process.emitWarning`, BEFORE any function body is

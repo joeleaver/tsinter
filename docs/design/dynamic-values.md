@@ -263,6 +263,16 @@ crossing work (unit U5) adds view kinds for what SC1101 refuses today:
 - **RegExp, Map/Set, URL, Error:** most already have dynamic payloads (regex, URL
   unit I, the error encoding). Set/Map elements of type `any` need object-identity
   keys (step 2B's finding).
+- **integrity levels (S156, typed-freeze PR 3):** a view whose type can carry a
+  level gets a fifth accessor slot (`VIEW_F4`, the IR's `jsView.integ`, built in
+  `frontend/lowering/integrity-views.ts`): `integ(q, k)` answers
+  `isExtensible`/`isSealed`/`isFrozen` (q 0-2), raises the level for
+  `preventExtensions`/`seal`/`freeze` (q 3-5) and checks a `delete` of `k` (q 6
+  strict, 7 sloppy). `om.isIntegrity`, `om.integrity` and `om.delete` call it
+  (`backend/wasm/om/integrity.ts`, `om/delete.ts`). Where dynamic code can freeze
+  anything, every type that crosses as a view carries a level
+  (`integrity-crossing.ts`); a view's writes are typed writes, so the integrity
+  pass guards them as any other.
 
 ### 4.3 (B) Dynamic → typed: maybe-dynamic slots
 

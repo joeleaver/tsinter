@@ -6409,6 +6409,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3031-typed-freeze-crossing.ts": {
+   "order": [
+    "<repo>/tests/corpus/3031-typed-freeze-crossing.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/3034-float64array-basics.ts": {
    "order": [
     "<repo>/tests/corpus/3034-float64array-basics.ts"
