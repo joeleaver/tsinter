@@ -3954,6 +3954,16 @@ export class Lowerer {
     // lowering keyed on the checker type, as a dynamic-arm value is.
     if (this.sharedDynamic && !this.engine && isJsSourceFile(node.getSourceFile())) {
       if (this.isJsMixedUnionType(t, node)) return this.checker.getAnyType();
+      // A JSDoc-typed primitive-array parameter some call in a JavaScript
+      // source passes an `any` argument (commander's `parseOptions(args)`,
+      // `@param {string[]}`, called as `this.parseOptions(unknown)` over
+      // _parseCommand's untyped parameter): the parameter holds the dynamic
+      // array itself, shared as in Node, never a typed copy of it.
+      if (ts.isIdentifier(node) && this.checker.isArrayType(t)) {
+        const sym = this.checker.getSymbolAtLocation(node);
+        const d = sym !== undefined ? this.checker.valueDeclarationOf(sym) : undefined;
+        if (d !== undefined && ts.isParameter(d) && this.dynFedParams().has(d)) return this.checker.getAnyType();
+      }
       // A reference to a binding — or a property read of a field — whose
       // DECLARED type is such a union holds the checked-dynamic value, so a
       // flow narrowing (`promise?.then && promise.then(...)`, `h.p =
@@ -4040,6 +4050,59 @@ export class Lowerer {
     return out;
   }
   private programBuiltClassSet: Set<string> | null = null;
+
+  /** The JSDoc-typed primitive-array parameters of the program's JavaScript
+   * functions that some call in a JavaScript source passes an `any`
+   * argument (typeOf's dynamic-fed parameter arm). One walk, memoized. */
+  dynFedParams(): ReadonlySet<ts.ParameterDeclaration> {
+    if (this.dynFedParamSet !== null) return this.dynFedParamSet;
+    const out = new Set<ts.ParameterDeclaration>();
+    this.dynFedParamSet = out;
+    const checker = this.checker;
+    const visit = (n: ts.Node): void => {
+      if (ts.isCallExpression(n) && n.arguments.length > 0) {
+        const anyIdx: number[] = [];
+        n.arguments.forEach((a, i) => {
+          if (ts.isSpreadElement(a)) return;
+          try {
+            if ((checker.getTypeAtLocation(a).flags & ts.TypeFlags.Any) !== 0) anyIdx.push(i);
+          } catch {
+            /* checker trouble: not dynamic */
+          }
+        });
+        if (anyIdx.length > 0) {
+          let decl: ts.Node | undefined;
+          try {
+            const sig = checker.getResolvedSignature(n);
+            decl = sig ? checker.signatureDeclaration(sig) : undefined;
+          } catch {
+            decl = undefined;
+          }
+          if (decl !== undefined && ts.isFunctionLike(decl) && isJsSourceFile(decl.getSourceFile())) {
+            for (const i of anyIdx) {
+              const p = decl.parameters[i];
+              if (p === undefined || p.dotDotDotToken !== undefined || !ts.isIdentifier(p.name)) continue;
+              let pt: ts.Type;
+              try {
+                pt = checker.getTypeAtLocation(p);
+              } catch {
+                continue;
+              }
+              if (!checker.isArrayType(pt)) continue;
+              const elem = checker.getTypeArguments(pt as ts.TypeReference)[0];
+              if (elem !== undefined && (elem.flags & (ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BooleanLike)) !== 0) out.add(p);
+            }
+          }
+        }
+      }
+      ts.forEachChild(n, visit);
+    };
+    for (const sf of this.program.getSourceFiles()) {
+      if (!sf.isDeclarationFile && isJsSourceFile(sf)) visit(sf);
+    }
+    return out;
+  }
+  private dynFedParamSet: Set<ts.ParameterDeclaration> | null = null;
 
   /** Does the checker type map to a JSDoc-rule union (S014's U1b amendment)? */
   private isJsMixedUnionType(t: ts.Type, node: ts.Node): boolean {

@@ -254,6 +254,39 @@ console.log(applyConst(cb));
 `,
     },
   },
+  {
+    id: "CMDT-12 a JSDoc string[] parameter fed an untyped argument holds the shared array (command.js:1563 _parseCommand)",
+    files: {
+      "main.cjs": `class Command {
+  /**
+   * @param {string[]} args
+   * @return {{operands: string[], unknown: string[]}}
+   */
+  parseOptions(args) {
+    const operands = [];
+    const unknown = [];
+    let dest = operands;
+    let i = 0;
+    while (i < args.length) {
+      const arg = args[i++];
+      if (arg === '--') { dest.push(...args.slice(i)); break; }
+      if (arg.length > 1 && arg[0] === '-') { dest = unknown; }
+      dest.push(arg);
+    }
+    args.push('seen');
+    return { operands, unknown };
+  }
+  _parseCommand(operands, unknown) {
+    const parsed = this.parseOptions(unknown);
+    operands = operands.concat(parsed.operands);
+    return [operands, parsed.unknown, unknown];
+  }
+}
+const c = new Command();
+const user = ['a', 'b', '-x', 'c', '--', 'd'];
+console.log(JSON.stringify(c._parseCommand([], user)), user.length);`,
+    },
+  },
 ];
 
 describe("commander typed chain (wasm lane vs Node)", () => {
