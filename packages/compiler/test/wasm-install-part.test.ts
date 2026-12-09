@@ -6,8 +6,9 @@
  * DynBuilder (dyn.ts, parts under dynb/), VecBuilder (arrays.ts, parts
  * under vec/), MapBuilder (maps.ts, parts under map/), ObjModel
  * (objmodel.ts, parts under om/), StreamBuilder (stream.ts, parts
- * under streamb/), JsonBuilder (json.ts, parts under jsonb/) and
- * InspectBuilder (inspect.ts, parts under inspb/). */
+ * under streamb/), JsonBuilder (json.ts, parts under jsonb/),
+ * InspectBuilder (inspect.ts, parts under inspb/) and PathBuilder
+ * (path.ts, parts under pathb/). */
 import { describe, expect, test } from "vitest";
 import { installPart, installedPartMethods, type PartAccessors, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";
 import { Assembler } from "../src/backend/wasm/emitter.js";
@@ -332,6 +333,19 @@ import { inspCfValuePart } from "../src/backend/wasm/inspb/cf-value.js";
 import { inspMyersForwardPart } from "../src/backend/wasm/inspb/myers-forward.js";
 import { inspMyersBacktrackPart } from "../src/backend/wasm/inspb/myers-backtrack.js";
 import { inspDiffPrintPart } from "../src/backend/wasm/inspb/diff-print.js";
+import { PathBuilder } from "../src/backend/wasm/path.js";
+import { pathInternalsPart } from "../src/backend/wasm/pathb/internals.js";
+import { pathPosixComponentsPart } from "../src/backend/wasm/pathb/posix-components.js";
+import { pathPosixNormalizeJoinPart } from "../src/backend/wasm/pathb/posix-normalize-join.js";
+import { pathPosixResolvePart } from "../src/backend/wasm/pathb/posix-resolve.js";
+import { pathPosixRelativePart } from "../src/backend/wasm/pathb/posix-relative.js";
+import { pathWin32PredicatesPart } from "../src/backend/wasm/pathb/win32-predicates.js";
+import { pathWin32DirnameExtnamePart } from "../src/backend/wasm/pathb/win32-dirname-extname.js";
+import { pathWin32BasenamePart } from "../src/backend/wasm/pathb/win32-basename.js";
+import { pathWin32NormalizeRawPart } from "../src/backend/wasm/pathb/win32-normalize-raw.js";
+import { pathWin32JoinPart } from "../src/backend/wasm/pathb/win32-join.js";
+import { pathWin32ResolvePart } from "../src/backend/wasm/pathb/win32-resolve.js";
+import { pathWin32RelativePart } from "../src/backend/wasm/pathb/win32-relative.js";
 
 class Probe {
   base(): number {
@@ -1099,5 +1113,54 @@ describe("the InspectBuilder's parts", () => {
     // Control: the instance carries the class's fields as own properties.
     expect(Object.hasOwn(ib, "fns")).toBe(true);
     expect(Object.hasOwn(ib, "ibField")).toBe(true);
+  });
+});
+
+describe("the PathBuilder's parts", () => {
+  const pathParts: [string, object][] = [
+    ["pathInternalsPart", pathInternalsPart],
+    ["pathPosixComponentsPart", pathPosixComponentsPart],
+    ["pathPosixNormalizeJoinPart", pathPosixNormalizeJoinPart],
+    ["pathPosixResolvePart", pathPosixResolvePart],
+    ["pathPosixRelativePart", pathPosixRelativePart],
+    ["pathWin32PredicatesPart", pathWin32PredicatesPart],
+    ["pathWin32DirnameExtnamePart", pathWin32DirnameExtnamePart],
+    ["pathWin32BasenamePart", pathWin32BasenamePart],
+    ["pathWin32NormalizeRawPart", pathWin32NormalizeRawPart],
+    ["pathWin32JoinPart", pathWin32JoinPart],
+    ["pathWin32ResolvePart", pathWin32ResolvePart],
+    ["pathWin32RelativePart", pathWin32RelativePart],
+  ];
+
+  test("the parts listed here are exactly the parts path.ts installs", () => {
+    const listed = pathParts.flatMap(([, part]) => Object.keys(part));
+    expect([...installedPartMethods(PathBuilder)].sort()).toEqual(listed.sort());
+  });
+
+  test("every method of every part is on PathBuilder.prototype, as installed, not enumerable", () => {
+    for (const [name, part] of pathParts) {
+      const keys = Object.keys(part);
+      expect(keys.length, name).toBeGreaterThan(0);
+      for (const key of keys) {
+        const d = Object.getOwnPropertyDescriptor(PathBuilder.prototype, key);
+        expect(d?.value, `${name}.${key}`).toBe((part as Record<string, unknown>)[key]);
+        expect(d?.enumerable, `${name}.${key}`).toBe(false);
+      }
+    }
+  });
+
+  // As for the Assembler: a field named like a part method would be an
+  // own property of every instance and hide the method.
+  test("a PathBuilder instance has no own property named like a method installPart put on its prototype", () => {
+    // The constructor only stores its arguments.
+    const mb = {} as ConstructorParameters<typeof PathBuilder>[0];
+    const deps = {} as ConstructorParameters<typeof PathBuilder>[1];
+    const pb = new PathBuilder(mb, deps);
+    const names = installedPartMethods(PathBuilder);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((n) => Object.hasOwn(pb, n))).toEqual([]);
+    // Control: the instance carries the class's fields as own properties.
+    expect(Object.hasOwn(pb, "fns")).toBe(true);
+    expect(Object.hasOwn(pb, "cwdGlobal")).toBe(true);
   });
 });
