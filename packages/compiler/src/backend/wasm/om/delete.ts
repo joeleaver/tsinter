@@ -19,7 +19,7 @@ export const omDeletePart = {
       "delete",
       [this.d.dynRef(), this.strRef()],
       [I32],
-      [I32, this.d.objRef(), I32, this.k.fnPropsRef(), I32],
+      [I32, this.d.objRef(), I32, this.k.fnPropsRef(), I32, ...(this.d.viewsLive ? [this.d.dynRef()] : [])],
       (c) => {
         this.tplFence(c, "'delete'", (x) => x.i32Const(0));
       this.d.errMirrorGuard(c, (x) => x.localGet(0), (x) => x.localGet(1), "'delete' of a member");
@@ -29,6 +29,40 @@ export const omDeletePart = {
         const IDX = 4;
         const FP = 5;
         const IX = 6;
+        // SEMANTICS.md S156: a view's integrity accessor checks the delete
+        // against its typed value's level (q 6 strict, 7 sloppy): 1 refused
+        // (sloppy code's false; strict code's TypeError is pending), 2 no
+        // own property (true), 0 the arms below decide.
+        if (this.d.viewsLive) {
+          const F = 7;
+          this.viewInteg(c, F, (x) => {
+            x.globalGet(this.sloppyGlobal());
+            x.f64ConvertI32U();
+            x.f64Const(6);
+            x.f64Add();
+          }, (x) => x.localGet(1), (x) => {
+            x.localGet(F);
+            x.refIsNull();
+            x.ifVoid();
+            x.i32Const(0);
+            x.return_();
+            x.end();
+            this.viewIntegAnswer(x, F);
+            x.f64Const(1);
+            x.f64Eq();
+            x.ifVoid();
+            x.i32Const(0);
+            x.return_();
+            x.end();
+            this.viewIntegAnswer(x, F);
+            x.f64Const(2);
+            x.f64Eq();
+            x.ifVoid();
+            x.i32Const(1);
+            x.return_();
+            x.end();
+          });
+        }
         c.localGet(0);
         c.structGet(dynT, DYN_KIND);
         c.localSet(K);

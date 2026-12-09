@@ -66,7 +66,7 @@ function once(L: Lowerer, value: IrExpr, stmts: IrStmt[]): IrExpr {
 }
 
 /** What makes `t` out of this unit's tier, or null when it is in. */
-function outOfTier(L: Lowerer, t: IrType): string | null {
+export function integrityOutOfTier(L: Lowerer, t: IrType): string | null {
   switch (t.kind) {
     case "record":
     case "union":
@@ -176,7 +176,7 @@ function lowerTyped(L: Lowerer, call: ts.CallExpression, member: string): IrExpr
   const value = L.lowerExpr(argNode);
   const level = MUTATORS[member];
   const t = value.type;
-  const why = outOfTier(L, t);
+  const why = integrityOutOfTier(L, t);
   if (why !== null) {
     L.noLowering(`Object.${member} of ${why}`, call, "Object.freeze/seal/preventExtensions and their queries compile for records, tuples, arrays and program class instances (SEMANTICS.md S156)");
   }
@@ -194,7 +194,7 @@ function lowerTyped(L: Lowerer, call: ts.CallExpression, member: string): IrExpr
   const arms = L.unions.get(t.unionId)?.arms ?? [];
   const classes = isClassUnion(arms) ? { classUnion: true as const } : {};
   for (const arm of arms) {
-    const armWhy = isPrimitive(arm) || composite(arm) ? outOfTier(L, arm) : `a '${L.fmt(t)}' value (its arm '${L.fmt(arm)}')`;
+    const armWhy = isPrimitive(arm) || composite(arm) ? integrityOutOfTier(L, arm) : `a '${L.fmt(t)}' value (its arm '${L.fmt(arm)}')`;
     if (armWhy !== null) L.noLowering(`Object.${member} of ${armWhy}`, call);
   }
   const atArm = (tag: number): IrExpr => ({ kind: "unionIsTag", unionId: t.unionId, tag, negated: false, value: r, type: BOOL, ...classes, loc });
