@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "slug": "github",
+  "name": "GitHub",
+  "featured": true,
+  "categories": ["developer", "ai"],
+  "branding": { "logoUrl": "/g.svg", "darkLogoUrl": "/gd.svg" },
+  "methods": [
+    { "key": "managed", "auth": "oauth", "ownershipModes": ["platform_shared"],
+      "defaults": { "serverUrl": "https://x/", "toolArgumentDefaults": { "meta": { "ucp-agent": { "profile": "p" } } } },
+      "label": "Connect" },
+    { "key": "mcp-key", "auth": "api_key", "ownershipModes": ["customer"],
+      "keyPlacement": { "location": "header", "name": "Authorization", "prefix": null },
+      "tenantFields": [ { "key": "t", "label": "T", "type": "checkbox", "defaultValue": false }, { "key": "u", "label": "U", "type": "text", "defaultValue": "x" } ] }
+  ]
+}

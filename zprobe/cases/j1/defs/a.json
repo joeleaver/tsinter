@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "slug": "agentmail",
+  "name": "AgentMail",
+  "categories": ["communication"],
+  "branding": { "logoUrl": "/a.svg" },
+  "methods": [
+    { "key": "email", "auth": "api_key", "ownershipModes": ["customer"],
+      "credentialFields": [ { "key": "apiKey", "label": "Key", "type": "password", "required": true } ] }
+  ]
+}

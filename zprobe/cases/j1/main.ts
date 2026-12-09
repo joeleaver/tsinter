@@ -1,0 +1,11 @@
+import { DEFS } from "./gen.ts";
+const SLUGS = new Set(["github", "agentmail"]);
+const C = DEFS.filter((d) => SLUGS.has(d.slug));
+console.log(C.length, C.map((d) => d.slug).join(","));
+const g = C.find((d) => d.slug === "github")!;
+console.log(g.featured, g.branding.darkLogoUrl ?? "none", g.methods.length);
+for (const m of g.methods) console.log(m.key, m.label ?? "-", m.keyPlacement?.prefix ?? "nullish", Object.keys(m).join(","));
+console.log(JSON.stringify(g));
+console.log(JSON.stringify(C[0]));
+console.log(g.methods[1].tenantFields?.map((f) => typeof f.defaultValue).join(","));
+console.log("featured" in C[0], "label" in g.methods[1]);

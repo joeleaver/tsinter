@@ -8,7 +8,7 @@
  * order, one object shared by every importer — and its uses follow the
  * dynamic value's rules. Rows run under Node and on both WasmGC lanes. */
 import { describe, test } from "vitest";
-import { checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
+import { checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 
 const scratch = scratchDir("wasm-top10-paperclip-json-docs");
 const doc = (o: unknown): string => JSON.stringify(o, null, 2);
@@ -154,6 +154,46 @@ const ROWS: Row[] = [
       ].join("\n"),
     },
   },
+  {
+    id: "PJS-05 the document's own numbers (-0, an out-of-range literal) and a re-exported binding (review)",
+    files: {
+      "d.json": `{ "z": -0, "big": 1e400, "n": null, "list": [{ "a": 1 }, { "b": "x", "c": [1, 2] }] }`,
+      "mid.ts": [
+        `import doc from "./d.json" with { type: "json" };`,
+        `export { default as D } from "./d.json" with { type: "json" };`,
+        `export default doc;`,
+        `export { doc as E };`,
+      ].join("\n"),
+      "main.ts": [
+        `import doc from "./d.json" with { type: "json" };`,
+        `import M, { D, E } from "./mid.ts";`,
+        `const z = doc.z as number, big = doc.big as number;`,
+        `console.log(Object.is(z, -0), 1 / z, big, doc.n, JSON.stringify(doc.list));`,
+        `console.log(M === doc, D === doc, E === doc, Object.keys(D.list[1]).join(","), JSON.stringify(E));`,
+        `interface L { list: { a?: number; b?: string }[] }`,
+        `const viaCast = D as L;`,
+        `console.log(viaCast.list.length, viaCast.list[1].b, JSON.stringify(viaCast.list[1]));`,
+      ].join("\n"),
+    },
+  },
+  {
+    id: "PJS-06 a single-shape document only ever cast (to two types, from two modules) is the one shared object",
+    files: {
+      "d.json": `{ "a": 1, "b": { "c": 2 }, "s": "x" }`,
+      "x.ts": [
+        `import doc from "./d.json" with { type: "json" };`,
+        `export const N = doc as { a: number; b: { c: number } };`,
+        `N.a = 5;`,
+        `N.b.c = 6;`,
+      ].join("\n"),
+      "main.ts": [
+        `import doc from "./d.json" with { type: "json" };`,
+        `import { N } from "./x.ts";`,
+        `const S = doc as { s: string; a: number };`,
+        `console.log(S.a, S.s, JSON.stringify(S), JSON.stringify(N), Object.keys(S).join(","));`,
+      ].join("\n"),
+    },
+  },
 ];
 
 describe("paperclip JSON documents with no static representation (wasm lane vs Node)", () => {
@@ -165,5 +205,76 @@ describe("paperclip JSON documents with no static representation (wasm lane vs N
 describe("paperclip JSON documents with no static representation (wasm-native lane vs Node)", () => {
   test.for(ROWS.map((r) => [r.id, r] as const))("%s", async ([, row]) => {
     await checkRow(scratch, row, "wasm-native");
+  }, 600_000);
+});
+
+const DROP: Row = {
+  id: "PJS-R1 a document copied by `[d] as T[]` that holds a key T does not declare refuses by name (never a copy that drops it)",
+  files: {
+    "d.json": `{ "slug": "a", "methods": [{ "key": "k", "extra": 1 }, { "key": "j", "label": "L" }] }`,
+    "main.ts": [
+      `import d from "./d.json" with { type: "json" };`,
+      `interface M { key: string; label?: string }`,
+      `interface A { slug: string; methods: M[] }`,
+      `const DEFS = [d] as A[];`,
+      `console.log(JSON.stringify(DEFS[0]));`,
+    ].join("\n"),
+  },
+};
+
+const DROP_OPT: Row = {
+  id: "PJS-R2 an undeclared key under an optional record field is checked too (review)",
+  files: {
+    "a1.json": `{ "a": 2, "o": { "p": 1, "x": 9 } }`,
+    "main.ts": [
+      `import a1 from "./a1.json" with { type: "json" };`,
+      `interface T { a: number; o?: { p: number } | null }`,
+      `const DEFS = [a1] as T[];`,
+      `console.log(JSON.stringify(DEFS));`,
+    ].join("\n"),
+  },
+};
+
+const DROP_FILTER: Row = {
+  id: "PJS-R3 the same document copied, then filtered (review t06)",
+  files: {
+    "a1.json": `{ "a": 2, "o": { "p": 1, "x": 9 } }`,
+    "main.ts": [
+      `import a1 from "./a1.json" with { type: "json" };`,
+      `interface T { a: number; o?: { p: number } }`,
+      `const DEFS = [a1] as T[];`,
+      `const F = DEFS.filter((d) => d.a > 0);`,
+      `console.log(JSON.stringify(F), F[0].o?.p);`,
+    ].join("\n"),
+  },
+};
+const DROP_UNDEF_ELEM: Row = {
+  id: "PJS-R4 an element type that admits undefined is checked through its record arm (review t03)",
+  files: {
+    "a1.json": `{ "a": 2, "o": { "p": 1, "x": 9 } }`,
+    "main.ts": [
+      `import a1 from "./a1.json" with { type: "json" };`,
+      `interface T { a: number; o?: { p: number } }`,
+      `const DEFS = [a1] as (T | undefined)[];`,
+      `console.log(DEFS[0]?.o?.p, DEFS.length);`,
+    ].join("\n"),
+  },
+};
+
+describe("paperclip JSON documents: copies that would drop a key refuse by name", () => {
+  test("PJS-R3 (wasm)", async () => {
+    await checkRefuses(scratch, DROP_FILTER, "which does not declare its key $.o.x", undefined, "wasm");
+  }, 600_000);
+  test("PJS-R4 (wasm)", async () => {
+    await checkRefuses(scratch, DROP_UNDEF_ELEM, "which does not declare its key $.o.x", undefined, "wasm");
+  }, 600_000);
+  test("PJS-R2 (wasm)", async () => {
+    await checkRefuses(scratch, DROP_OPT, "which does not declare its key $.o.x", undefined, "wasm");
+  }, 600_000);
+  test("PJS-R1 (wasm)", async () => {
+    await checkRefuses(scratch, DROP, "which does not declare its key $.methods[0].extra", undefined, "wasm");
+  }, 600_000);
+  test("PJS-R1 (wasm-native)", async () => {
+    await checkRefuses(scratch, DROP, "which does not declare its key $.methods[0].extra", undefined, "wasm-native");
   }, 600_000);
 });
