@@ -3,7 +3,7 @@
  * isExtensible (isIntegrity), with the tagged template's fence.
  *
  * Installed on ObjModel.prototype by installPart (objmodel.ts). */
-import { DK, DYN_KIND, ENTRY_KEY, ENTRY_VALUE, OBJ_ENTRIES, OBJ_LEN } from "../dynb/layout.js";
+import { DK, DYN_KIND, DYN_NUM, ENTRY_KEY, ENTRY_VALUE, OBJ_ENTRIES, OBJ_LEN, VIEW_F4 } from "../dynb/layout.js";
 import { Code } from "../code.js";
 import { emitTypedIntegrityHook } from "../dyn-typed-integrity.js";
 import { I32 } from "../module.js";
@@ -23,6 +23,39 @@ export const omIntegrityPart = {
     this.k.deps.fence(c, (x) => this.lit(x, `${what} on a tagged template's frozen strings array is not supported yet`));
     pushResult(c);
     c.return_();
+    c.end();
+  },
+
+  /** isIntegrity's view arm: when parameter 0 is a view carrying an
+   * integ accessor (VIEW_F4, frontend integrity-views.ts), return its
+   * answer to query parameter 1 (1 or 0). `F` is a `$dyn` scratch local. */
+  viewIntegrity(c: Code, F: number): void {
+    const dynT = this.d.dynT();
+    this.d.isView(c, (x) => x.localGet(0));
+    c.ifVoid();
+    this.d.viewField(c, (x) => x.localGet(0), VIEW_F4);
+    c.localTee(F);
+    c.refIsNull();
+    c.i32Eqz();
+    c.ifVoid();
+    c.localGet(F);
+    this.d.boxNum(c, (x) => {
+      x.localGet(1);
+      x.f64ConvertI32U();
+    });
+    c.call(this.d.viewCall(1));
+    c.localTee(F);
+    c.refIsNull();
+    c.ifResult(I32);
+    c.i32Const(0);
+    c.else_();
+    c.localGet(F);
+    c.structGet(dynT, DYN_NUM);
+    c.f64Const(0);
+    c.f64Ne();
+    c.end();
+    c.return_();
+    c.end();
     c.end();
   },
 
@@ -159,7 +192,8 @@ export const omIntegrityPart = {
     const objT = this.d.objT();
     const entries = this.d.entriesArrayType();
     const entryT = this.d.entryT();
-    return this.fn("isIntegrity", [this.d.dynRef(), I32], [I32], [this.d.objRef(), I32, this.d.entryRef()], (c) => {
+    const locals = [this.d.objRef(), I32, this.d.entryRef(), ...(this.d.viewsLive ? [this.d.dynRef()] : [])];
+    return this.fn("isIntegrity", [this.d.dynRef(), I32], [I32], locals, (c) => {
         // S080: a tag call's strings array (and its raw) is frozen: sealed
         // and frozen, never extensible (level 0 asks extensibility).
         if (this.d.tplLive) {
@@ -178,6 +212,9 @@ export const omIntegrityPart = {
       const E = 4;
       // GH #382: a typed array or DataView (dyn-typed-integrity.ts).
       emitTypedIntegrityHook(this.d, c, false, I);
+      // SEMANTICS.md S156/S080: a view of an array type something freezes
+      // answers from the array's level (its integ accessor, VIEW_F4).
+      if (this.d.viewsLive) this.viewIntegrity(c, 5);
       c.localGet(0);
       c.structGet(dynT, DYN_KIND);
       c.i32Const(DK.OBJ);
@@ -274,6 +311,7 @@ export const omIntegrityPart = {
 declare module "../objmodel.js" {
   interface ObjModel {
     tplFence: (typeof omIntegrityPart)["tplFence"];
+    viewIntegrity: (typeof omIntegrityPart)["viewIntegrity"];
     integrity: (typeof omIntegrityPart)["integrity"];
     isIntegrity: (typeof omIntegrityPart)["isIntegrity"];
   }

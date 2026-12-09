@@ -95,6 +95,9 @@ export const VIEW_F0 = 3;
 export const VIEW_F1 = 4;
 export const VIEW_F2 = 5;
 export const VIEW_F3 = 6;
+/** An array view's integ(q) (null unless its type is one something
+ * freezes; frontend integrity-views.ts): om.isIntegrity's answer. */
+export const VIEW_F4 = 7;
 
 /** `$dynObj`'s field indices. `proto` is the prototype code C carries as
  * its nullProto flag beside the kind — it rides the PAYLOAD here (the

@@ -36,6 +36,7 @@ import { pureReemittable } from "./exprs/operands.js";
 import type { Lowerer } from "./lowerer.js";
 import { classRootOf, isPropField, leveled, writeHelper, type WriteOp } from "./integrity-helpers.js";
 import { presencePass } from "./integrity-presence.js";
+import { addIntegrityViews } from "./integrity-views.js";
 import { guardArrayMutator, guardArraySet, guardSetLength, uncheckedBody, type ArrayGuardCx } from "./integrity-arrays.js";
 
 /** The frozen representations: record shape ids, class root names and
@@ -151,6 +152,8 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
   const frozenBeyondTemplates: Frozen = { ...frozen, arrays: new Set([...frozen.arrays].filter((k) => !frozen.templateOnly.has(k))) };
   // The FROZEN view factories (island-views.ts viewFactory), by name.
   const frozenViews = new Set([...L.jsinHelpers].filter(([key]) => key.startsWith("viewfrozen:")).map(([, name]) => name));
+  // Views of frozen array types answer dynamic code's integrity questions.
+  addIntegrityViews(L, functions, frozen.arrays);
   for (const fn of functions) {
     // A lowered array mutator's body: its call site is checked.
     if (fn.name.startsWith("%ti.") || uncheckedBody(fn.name)) continue;
@@ -302,16 +305,17 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
     };
     /** A frozen representation handed to dynamic code. A template
      * strings array's own FROZEN view (island-views.ts, whose writes all
-     * throw) is not refused, and neither is a type only template sites
-     * freeze: such a crossing keeps SEMANTICS.md S080's answers (the
-     * frozen view, or the dynamic copy a JavaScript or `any[]` tag takes),
-     * as before the array was created frozen. */
+     * throw) is not refused, and neither is a VIEW of a type only
+     * template sites freeze: a view's writes meet the level (this pass
+     * guards its accessors), and so do its integrity questions
+     * (integrity-views.ts). A dynamic COPY (dynFrom) of such a type would
+     * be an extensible array, so it refuses (SEMANTICS.md S080). */
     const checkCrossing = (r: Record<string, unknown>): void => {
       const kind = r["kind"];
       if (kind !== "dynFrom" && kind !== "jsView" && kind !== "jsViewOfClass") return;
       if (inFrozenView) return;
       const t = (r["value"] as IrExpr).type;
-      if (!reachesFrozen(L, frozenBeyondTemplates, t)) return;
+      if (!reachesFrozen(L, kind === "dynFrom" ? frozen : frozenBeyondTemplates, t)) return;
       refuse(r["loc"] as SrcLoc, `a frozen '${L.fmt(t)}' value crossing into dynamic code (the dynamic side would not see its integrity level — SEMANTICS.md S156)`);
     };
     const visit = (node: unknown): void => {

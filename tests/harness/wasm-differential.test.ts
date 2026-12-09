@@ -3784,6 +3784,9 @@ const TIER_FLOOR: string[] = [
   "3039-typed-array-deep-equal.ts",
   "3040-typed-freeze-arrays.ts",
   "3041-typed-freeze-arrays-sloppy/main.ts",
+  // S080's 2026-12-08 amendment: the strings array answers frozen in
+  // dynamic code (its view's integ accessor).
+  "3042-template-strings-frozen-dyn.ts",
 ];
 
 interface RunResult {

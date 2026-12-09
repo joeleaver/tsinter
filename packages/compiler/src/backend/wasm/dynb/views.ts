@@ -55,12 +55,14 @@ export const dynViewsPart = {
       { storage: this.dynRef(), mutable: false },
       { storage: this.dynRef(), mutable: false },
       { storage: this.dynRef(), mutable: false },
+      { storage: this.dynRef(), mutable: false },
     ]);
     return this.viewType;
   },
 
   /** Box a view: the static value (`pushToken`), the type key's interned
-   * id, the label, and the accessor FUNC boxes (three or four). */
+   * id, the label, and the accessor FUNC boxes (three to five; VIEW_F4,
+   * the fifth, is an array view's integ). */
   boxView(
     c: Code,
     record: boolean,
@@ -74,7 +76,7 @@ export const dynViewsPart = {
     pushToken(c);
     c.i32Const(sig);
     pushLabel(c);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       const f = pushFns[i];
       if (f) f(c);
       else c.refNull(this.dynT());
