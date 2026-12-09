@@ -328,7 +328,7 @@ export interface DynDeps {
   regex?: { reType: () => number; test: () => number };
   /** Unit I: present ONLY in a module where a WHATWG URL crosses into a
    * dynamic value (jsMarshal / dynFrom of a URL, or of a union with a URL
-   * arm): `urlType` is url-whatwg.ts's URL struct, `getters` the
+   * arm): `urlType` is urlw/plumbing.ts's URL struct, `getters` the
    * `(url) -> str` component readers it exposes, by property name. */
   url?: { urlType: () => number; getters: ReadonlyArray<readonly [string, () => number]>; refuse: (c: Code) => void };
   /** Unit I: present ONLY in a module where a non-u8 typed array (a
