@@ -160,8 +160,9 @@ export const REPOINTS = [
   // subscriber lists go through dynBufT, which now lives in dcb/types.ts
   // while the reads are in other parts. A part calls a method another
   // part of its class defines, so the scan reads the handle-returning
-  // methods of a parts directory as one class's; the classed reads are
-  // listed under the parts that now hold them.
+  // methods of a parts directory, and of the root file that installs its
+  // parts (dc.ts for dcb/, fs.ts for fsb/, ...), as one class's; the
+  // classed reads are listed under the parts that now hold them.
   [
     DYN_ACCESS,
     "  { file: \"dc.ts\", op: \"arrayGet(bufT)\", n: 2, why: \"unsubscribe/publish: a channel's subscriber list (functions, never null)\" },\n" +
@@ -173,18 +174,88 @@ export const REPOINTS = [
       "  { file: \"dcb/run-stores.ts\", op: \"arrayGet(this.dynBufT())\", n: 1, why: \"runStores: a frame's value list, read at an index found present\" },\n" +
       "  { file: \"dcb/als.ts\", op: \"arrayGet(this.dynBufT())\", n: 1, why: \"als getStore: a frame's value list, read at an index found present\" },\n",
   ],
+  // node:path's posix, for the parts directory a root file's import names.
   [
     DYN_ACCESS,
-    "/** Every raw slot read or run copy whose type operand is a dyn vector\n * handle or a rebuilt dyn buffer type — directly, through a method of the\n * file that returns one, or through a local bound to one earlier in the\n",
-    "/** The methods in `text` that return a dyn vector handle or a rebuilt dyn\n * buffer type (a one-statement body). */\n" +
+    "import { join } from \"node:path\";\n",
+    "import { join, posix } from \"node:path\";\n",
+  ],
+  [
+    DYN_ACCESS,
+    "/** Every raw slot read or run copy whose type operand is a dyn vector\n" +
+      " * handle or a rebuilt dyn buffer type — directly, through a method of the\n" +
+      " * file that returns one, or through a local bound to one earlier in the\n",
+    "/** The methods in `text` that return a dyn vector handle or a rebuilt dyn\n" +
+      " * buffer type (a one-statement body). */\n" +
       "function handleMethods(text: string): Set<string> {\n" +
       "  const methods = new Set<string>();\n" +
       "  for (const m of code(text).matchAll(/\\b(\\w+)\\(\\)(?::[^{;]*)?\\{([^{}]*)\\}/g)) {\n" +
       "    if (/\\breturn\\b|\\?\\?=/.test(m[2]!) && (REBUILT.test(m[2]!) || HANDLES.some((h) => new RegExp(`\\\\b${h}\\\\(`).test(m[2]!)))) methods.add(m[1]!);\n" +
       "  }\n" +
       "  return methods;\n" +
-      "}\n\n" +
-      "/** Every raw slot read or run copy whose type operand is a dyn vector\n * handle or a rebuilt dyn buffer type — directly, through a method of the\n * file (or one of `classMethods`, those of the other parts of its class)\n * that returns one, or through a local bound to one earlier in the\n",
+      "}\n" +
+      "\n" +
+      "/** The top-level directory of a backend file (`dcb/types.ts` → `dcb`), or\n" +
+      " * null for a file at the top. */\n" +
+      "function dirOf(f: string): string | null {\n" +
+      "  return f.includes(\"/\") ? f.slice(0, f.indexOf(\"/\")) : null;\n" +
+      "}\n" +
+      "\n" +
+      "/** The parts directories of a split class's root file: the top-level\n" +
+      " * directories of the modules its `installPart(Class, part)` calls take\n" +
+      " * their parts from (`import { dcTypesPart } from \"./dcb/types.js\"`). */\n" +
+      "function partDirs(file: string, text: string): Set<string> {\n" +
+      "  const t = code(text);\n" +
+      "  const from = new Map<string, string>();\n" +
+      "  for (const m of t.matchAll(/\\bimport\\s+(?:type\\s+)?\\{([^}]*)\\}\\s*from\\s*\"(\\.[^\"]+)\"/g)) {\n" +
+      "    for (const spec of m[1]!.split(\",\")) {\n" +
+      "      const local = spec.trim().split(/\\s+as\\s+/).pop()!;\n" +
+      "      if (local !== \"\") from.set(local, m[2]!);\n" +
+      "    }\n" +
+      "  }\n" +
+      "  const dirs = new Set<string>();\n" +
+      "  for (const m of t.matchAll(/\\binstallPart\\(\\s*\\w+\\s*,\\s*(\\w+)\\s*\\)/g)) {\n" +
+      "    const rel = from.get(m[1]!);\n" +
+      "    const d = rel === undefined ? null : dirOf(posix.join(posix.dirname(file), rel));\n" +
+      "    if (d !== null) dirs.add(d);\n" +
+      "  }\n" +
+      "  return dirs;\n" +
+      "}\n" +
+      "\n" +
+      "/** For each file, the handle-returning methods its class defines in OTHER\n" +
+      " * files. A split class's parts directory (dcb/, assembler/, ...) holds one\n" +
+      " * class's members, installed on one prototype, so a part calls a method\n" +
+      " * another part defines: every file under a top-level directory gets that\n" +
+      " * directory's methods. The class's root file (dc.ts, fs.ts, ...), which\n" +
+      " * installs the parts, shares them both ways: it gets the methods of every\n" +
+      " * parts directory it installs from, and they get its own. */\n" +
+      "function classMethodSets(files: string[], src: Map<string, string>): Map<string, Set<string>> {\n" +
+      "  const byDir = new Map<string, Set<string>>();\n" +
+      "  const add = (d: string, ms: Iterable<string>): void => {\n" +
+      "    const set = byDir.get(d) ?? new Set<string>();\n" +
+      "    for (const m of ms) set.add(m);\n" +
+      "    byDir.set(d, set);\n" +
+      "  };\n" +
+      "  for (const f of files) {\n" +
+      "    const d = dirOf(f);\n" +
+      "    if (d !== null) add(d, handleMethods(src.get(f)!));\n" +
+      "  }\n" +
+      "  const roots = new Map(files.map((f) => [f, partDirs(f, src.get(f)!)] as const).filter(([, ds]) => ds.size > 0));\n" +
+      "  for (const [r, ds] of roots) for (const d of ds) add(d, handleMethods(src.get(r)!));\n" +
+      "  const out = new Map<string, Set<string>>();\n" +
+      "  for (const f of files) {\n" +
+      "    const d = dirOf(f);\n" +
+      "    const set = new Set(d === null ? [] : byDir.get(d));\n" +
+      "    for (const rd of roots.get(f) ?? []) for (const m of byDir.get(rd)!) set.add(m);\n" +
+      "    out.set(f, set);\n" +
+      "  }\n" +
+      "  return out;\n" +
+      "}\n" +
+      "\n" +
+      "/** Every raw slot read or run copy whose type operand is a dyn vector\n" +
+      " * handle or a rebuilt dyn buffer type — directly, through a method of the\n" +
+      " * file (or one of `classMethods`, those of the other parts of its class)\n" +
+      " * that returns one, or through a local bound to one earlier in the\n",
   ],
   [
     DYN_ACCESS,
@@ -206,22 +277,8 @@ export const REPOINTS = [
     "  test(\"no raw read or copy of the dyn vector's buffer outside dyn-array.ts\", () => {\n" +
       "    const hits = files.filter((f) => f !== HOME).flatMap((f) => rawDynAccesses(f, src.get(f)!));\n",
     "  test(\"no raw read or copy of the dyn vector's buffer outside dyn-array.ts\", () => {\n" +
-      "    // A split class's parts directory (dcb/, assembler/, ...) holds one\n" +
-      "    // class's members, installed on one prototype: a part calls a method\n" +
-      "    // another part defines, so the handle-returning methods of every\n" +
-      "    // file under a top-level directory count for each of them.\n" +
-      "    const dirOf = (f: string): string | null => (f.includes(\"/\") ? f.slice(0, f.indexOf(\"/\")) : null);\n" +
-      "    const classMethods = new Map<string, Set<string>>();\n" +
-      "    for (const f of files) {\n" +
-      "      const d = dirOf(f);\n" +
-      "      if (d === null) continue;\n" +
-      "      const set = classMethods.get(d) ?? new Set<string>();\n" +
-      "      for (const m of handleMethods(src.get(f)!)) set.add(m);\n" +
-      "      classMethods.set(d, set);\n" +
-      "    }\n" +
-      "    const hits = files\n" +
-      "      .filter((f) => f !== HOME)\n" +
-      "      .flatMap((f) => rawDynAccesses(f, src.get(f)!, classMethods.get(dirOf(f) ?? \"\") ?? []));\n",
+      "    const classMethods = classMethodSets(files, src);\n" +
+      "    const hits = files.filter((f) => f !== HOME).flatMap((f) => rawDynAccesses(f, src.get(f)!, classMethods.get(f)));\n",
   ],
   [
     DYN_ACCESS,
@@ -231,6 +288,28 @@ export const REPOINTS = [
       "    const other = \"private ownT(): number {\\n  return this.mb.arrayType(this.dyn.dynRef(), true);\\n}\";\n" +
       "    const part = \"const t = this.ownT();\\nc.arrayGet(t);\\nc.arrayCopy(this.ownT(), this.ownT());\";\n" +
       "    expect(rawDynAccesses(\"p/a.ts\", part)).toEqual([]);\n" +
-      "    expect(rawDynAccesses(\"p/a.ts\", part, handleMethods(other)).map((h) => h.split(\":\")[1])).toEqual([\"2\", \"3\"]);\n",
+      "    expect(rawDynAccesses(\"p/a.ts\", part, handleMethods(other)).map((h) => h.split(\":\")[1])).toEqual([\"2\", \"3\"]);\n" +
+      "    // The class's root file, which installs the parts, calls a method a\n" +
+      "    // part defines, and a part calls one the root defines.\n" +
+      "    const root = [\n" +
+      "      'import { pPart } from \"./p/b.js\";',\n" +
+      "      \"installPart(PBuilder, pPart);\",\n" +
+      "      \"const t = this.ownT();\",\n" +
+      "      \"c.arrayGet(t);\",\n" +
+      "      \"c.arrayCopy(this.ownT(), this.ownT());\",\n" +
+      "    ].join(\"\\n\");\n" +
+      "    const rootT = \"private rootT(): number {\\n  return this.mb.arrayType(this.dyn.dynRef(), true);\\n}\";\n" +
+      "    const tree = new Map([\n" +
+      "      [\"p/a.ts\", \"c.arrayGet(this.rootT());\"],\n" +
+      "      [\"p/b.ts\", other],\n" +
+      "      [\"r.ts\", `${root}\\n${rootT}`],\n" +
+      "      [\"s.ts\", part],\n" +
+      "    ]);\n" +
+      "    const sets = classMethodSets([...tree.keys()], tree);\n" +
+      "    const at = (f: string): string[] => rawDynAccesses(f, tree.get(f)!, sets.get(f)).map((h) => h.split(\":\")[1]!);\n" +
+      "    expect(at(\"r.ts\")).toEqual([\"4\", \"5\"]);\n" +
+      "    expect(at(\"p/a.ts\")).toEqual([\"1\"]);\n" +
+      "    // A top-level file that installs nothing from p/ does not get its methods.\n" +
+      "    expect(at(\"s.ts\")).toEqual([]);\n",
   ],
 ];

@@ -31,8 +31,9 @@
  * Then dc.ts leaves eslint.config.mjs's SIZE_PENDING, AGENTS.md and
  * wasm-install-part.test.ts's header name DcBuilder and its test file
  * with the other split classes, and wasm-dyn-array-access.test.ts reads a
- * parts directory's handle-returning methods as one class's (dynBufT is in
- * dcb/types.ts, the reads through it in other parts) and lists DcBuilder's
+ * parts directory's handle-returning methods, and those of the root file
+ * that installs its parts, as one class's (dynBufT is in dcb/types.ts, the
+ * reads through it in other parts and possibly dc.ts) and lists DcBuilder's
  * classed reads under the parts that hold them (REPOINTS).
  *
  * Run from the repo root, on a fresh checkout of the base:

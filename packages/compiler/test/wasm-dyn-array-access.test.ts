@@ -9,7 +9,7 @@
  * through the accessor its audit class names
  * (docs/design/dynamic-array-holes-audit.md), not: raise a count. */
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { describe, expect, test } from "vitest";
 
 const dir = join(import.meta.dirname, "../src/backend/wasm");
@@ -81,6 +81,63 @@ function handleMethods(text: string): Set<string> {
   return methods;
 }
 
+/** The top-level directory of a backend file (`dcb/types.ts` → `dcb`), or
+ * null for a file at the top. */
+function dirOf(f: string): string | null {
+  return f.includes("/") ? f.slice(0, f.indexOf("/")) : null;
+}
+
+/** The parts directories of a split class's root file: the top-level
+ * directories of the modules its `installPart(Class, part)` calls take
+ * their parts from (`import { dcTypesPart } from "./dcb/types.js"`). */
+function partDirs(file: string, text: string): Set<string> {
+  const t = code(text);
+  const from = new Map<string, string>();
+  for (const m of t.matchAll(/\bimport\s+(?:type\s+)?\{([^}]*)\}\s*from\s*"(\.[^"]+)"/g)) {
+    for (const spec of m[1]!.split(",")) {
+      const local = spec.trim().split(/\s+as\s+/).pop()!;
+      if (local !== "") from.set(local, m[2]!);
+    }
+  }
+  const dirs = new Set<string>();
+  for (const m of t.matchAll(/\binstallPart\(\s*\w+\s*,\s*(\w+)\s*\)/g)) {
+    const rel = from.get(m[1]!);
+    const d = rel === undefined ? null : dirOf(posix.join(posix.dirname(file), rel));
+    if (d !== null) dirs.add(d);
+  }
+  return dirs;
+}
+
+/** For each file, the handle-returning methods its class defines in OTHER
+ * files. A split class's parts directory (dcb/, assembler/, ...) holds one
+ * class's members, installed on one prototype, so a part calls a method
+ * another part defines: every file under a top-level directory gets that
+ * directory's methods. The class's root file (dc.ts, fs.ts, ...), which
+ * installs the parts, shares them both ways: it gets the methods of every
+ * parts directory it installs from, and they get its own. */
+function classMethodSets(files: string[], src: Map<string, string>): Map<string, Set<string>> {
+  const byDir = new Map<string, Set<string>>();
+  const add = (d: string, ms: Iterable<string>): void => {
+    const set = byDir.get(d) ?? new Set<string>();
+    for (const m of ms) set.add(m);
+    byDir.set(d, set);
+  };
+  for (const f of files) {
+    const d = dirOf(f);
+    if (d !== null) add(d, handleMethods(src.get(f)!));
+  }
+  const roots = new Map(files.map((f) => [f, partDirs(f, src.get(f)!)] as const).filter(([, ds]) => ds.size > 0));
+  for (const [r, ds] of roots) for (const d of ds) add(d, handleMethods(src.get(r)!));
+  const out = new Map<string, Set<string>>();
+  for (const f of files) {
+    const d = dirOf(f);
+    const set = new Set(d === null ? [] : byDir.get(d));
+    for (const rd of roots.get(f) ?? []) for (const m of byDir.get(rd)!) set.add(m);
+    out.set(f, set);
+  }
+  return out;
+}
+
 /** Every raw slot read or run copy whose type operand is a dyn vector
  * handle or a rebuilt dyn buffer type — directly, through a method of the
  * file (or one of `classMethods`, those of the other parts of its class)
@@ -139,22 +196,8 @@ describe("dyn-array access (GH #214)", () => {
   });
 
   test("no raw read or copy of the dyn vector's buffer outside dyn-array.ts", () => {
-    // A split class's parts directory (dcb/, assembler/, ...) holds one
-    // class's members, installed on one prototype: a part calls a method
-    // another part defines, so the handle-returning methods of every
-    // file under a top-level directory count for each of them.
-    const dirOf = (f: string): string | null => (f.includes("/") ? f.slice(0, f.indexOf("/")) : null);
-    const classMethods = new Map<string, Set<string>>();
-    for (const f of files) {
-      const d = dirOf(f);
-      if (d === null) continue;
-      const set = classMethods.get(d) ?? new Set<string>();
-      for (const m of handleMethods(src.get(f)!)) set.add(m);
-      classMethods.set(d, set);
-    }
-    const hits = files
-      .filter((f) => f !== HOME)
-      .flatMap((f) => rawDynAccesses(f, src.get(f)!, classMethods.get(dirOf(f) ?? "") ?? []));
+    const classMethods = classMethodSets(files, src);
+    const hits = files.filter((f) => f !== HOME).flatMap((f) => rawDynAccesses(f, src.get(f)!, classMethods.get(f)));
     const left = hits.filter((h) => !ALLOWED.some((a) => h.startsWith(`${a.file}:`) && h.endsWith(`: ${a.op}`)));
     expect(left).toEqual([]);
     for (const a of ALLOWED) {
@@ -194,6 +237,28 @@ describe("dyn-array access (GH #214)", () => {
     const part = "const t = this.ownT();\nc.arrayGet(t);\nc.arrayCopy(this.ownT(), this.ownT());";
     expect(rawDynAccesses("p/a.ts", part)).toEqual([]);
     expect(rawDynAccesses("p/a.ts", part, handleMethods(other)).map((h) => h.split(":")[1])).toEqual(["2", "3"]);
+    // The class's root file, which installs the parts, calls a method a
+    // part defines, and a part calls one the root defines.
+    const root = [
+      'import { pPart } from "./p/b.js";',
+      "installPart(PBuilder, pPart);",
+      "const t = this.ownT();",
+      "c.arrayGet(t);",
+      "c.arrayCopy(this.ownT(), this.ownT());",
+    ].join("\n");
+    const rootT = "private rootT(): number {\n  return this.mb.arrayType(this.dyn.dynRef(), true);\n}";
+    const tree = new Map([
+      ["p/a.ts", "c.arrayGet(this.rootT());"],
+      ["p/b.ts", other],
+      ["r.ts", `${root}\n${rootT}`],
+      ["s.ts", part],
+    ]);
+    const sets = classMethodSets([...tree.keys()], tree);
+    const at = (f: string): string[] => rawDynAccesses(f, tree.get(f)!, sets.get(f)).map((h) => h.split(":")[1]!);
+    expect(at("r.ts")).toEqual(["4", "5"]);
+    expect(at("p/a.ts")).toEqual(["1"]);
+    // A top-level file that installs nothing from p/ does not get its methods.
+    expect(at("s.ts")).toEqual([]);
   });
 
   test("the old raw accessor and the buffer field index are gone", () => {
