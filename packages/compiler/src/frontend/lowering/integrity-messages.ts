@@ -3,8 +3,7 @@
  * and `recv` are IR string expressions, so a run-time key (a keyed write)
  * or a run-time class name (an instance of a subclass) composes the same
  * way a literal does. #398's typed-array texts ("Cannot freeze array buffer
- * views with elements") are in backend/wasm/dyn-typed-integrity.ts and,
- * for typed code, integrity-containers.ts. */
+ * views with elements") stay in backend/wasm/dyn-typed-integrity.ts. */
 import { STRING, type IrExpr, type SrcLoc } from "../../ir/nodes.js";
 
 /** A string literal. */

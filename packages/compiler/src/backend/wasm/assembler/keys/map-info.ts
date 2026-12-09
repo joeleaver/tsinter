@@ -72,22 +72,12 @@ export const keysMapInfoPart = {
     // the placeholder fired (mapValRepFor's own doc), so this call site
     // (mapTypeSoft's own map/set arm) falls back to I32 without a refuse.
     if (vr === null) return null;
-    return this.maps.info(this.mapStructKey(t), kr.kind, kr.val, vr.kind, vr.val, vr.storage, kr.fns, this.mapLevelLive(t));
-  },
-
-  /** The interning key of `t`'s map struct (a Map or Set type), named
-   * without interning the struct (the key and value names may intern the
-   * types a function or class value names, vecKeyFor). */
-  mapStructKey(t: IrType & { kind: "map" | "set" }): string {
-    const keyType = t.kind === "map" ? t.key : t.elem;
-    const valueType: IrType = t.kind === "map" ? t.value : { kind: "f64" };
     // A custom key kind's helpers (hash, equality, -0 normalization) depend
     // on the key TYPE, not just its representation: vecKeyFor answers one
-    // "union" for every union, so a custom key (mapKeyRepFor: every kind
-    // but a number, string, symbol or net.Server) interns by its typeKey.
-    const plainKey = keyType.kind === "f64" || keyType.kind === "string" || keyType.kind === "symbol" || keyType.kind === "netServer";
-    const keyName = plainKey ? this.vecKeyFor(keyType) : `key:${typeKey(keyType)}`;
-    return `map(${keyName},${this.vecKeyFor(valueType)})`;
+    // "union" for every union, so a custom key interns by its typeKey.
+    const keyName = kr.kind === "custom" ? `key:${typeKey(keyType)}` : this.vecKeyFor(keyType);
+    const key = `map(${keyName},${this.vecKeyFor(valueType)})`;
+    return this.maps.info(key, kr.kind, kr.val, vr.kind, vr.val, vr.storage, kr.fns);
   },
 } satisfies ThisType<Assembler> & PartMethods;
 
@@ -96,6 +86,5 @@ declare module "../../emitter.js" {
     mapValRepFor: (typeof keysMapInfoPart)["mapValRepFor"];
     builtinTableInfo: (typeof keysMapInfoPart)["builtinTableInfo"];
     mapInfoFor: (typeof keysMapInfoPart)["mapInfoFor"];
-    mapStructKey: (typeof keysMapInfoPart)["mapStructKey"];
   }
 }

@@ -145,9 +145,6 @@ export interface MapInfo {
   valsBufType: number;
   liveBufType: number;
   bucketsBufType: number;
-  /** SEMANTICS.md S156: the integrity level slot's field (the struct's
-   * last), or null on a map struct nothing both freezes and observes. */
-  level: number | null;
 }
 
 export interface MapDeps {
@@ -201,11 +198,6 @@ export class MapBuilder {
     valVal: ValType,
     valStorage: StorageType,
     keyFns?: () => MapKeyFns,
-    /** SEMANTICS.md S156: does this struct carry an integrity level slot
-     * (assembler/integrity/typed-containers.ts mapLevelLive: some Map or
-     * Set type of this representation is both frozen and observed)? Read
-     * only when the struct is first interned. */
-    level = false,
   ): MapInfo {
     const existing = this.infos.get(key);
     if (existing !== undefined) return existing;
@@ -236,8 +228,6 @@ export class MapBuilder {
             { storage: I32, mutable: true } as FieldType,
           ]
         : []),
-      // SEMANTICS.md S156's integrity level, last (new_ starts it at 0).
-      ...(level ? [{ storage: I32, mutable: true } as FieldType] : []),
     ];
     const struct = this.mb.structType(fields);
     const made: MapInfo = {
@@ -253,7 +243,6 @@ export class MapBuilder {
       valsBufType,
       liveBufType,
       bucketsBufType,
-      level: level ? fields.length - 1 : null,
     };
     this.infos.set(key, made);
     return made;

@@ -282,7 +282,6 @@ import { libcallTimersPart } from "./assembler/libcall-node/timers.js";
 import { libcallDiagnosticsChannelPart } from "./assembler/libcall-node/diagnostics-channel.js";
 import { keysHashEqPart } from "./assembler/keys/hash-eq.js";
 import { typedIntegrityPart } from "./assembler/integrity/typed-integrity.js";
-import { typedContainersPart } from "./assembler/integrity/typed-containers.js";
 import { type IntegrityLive, NO_INTEGRITY_LIVE, typedIntegrityLive } from "./assembler/integrity/live.js";
 import { keysDynUnionPart } from "./assembler/keys/dyn-union.js";
 import { keysMapInfoPart } from "./assembler/keys/map-info.js";
@@ -1096,10 +1095,10 @@ export class Assembler {
       if (this.bytesMarkLive) this.bytesB.openForMarks();
       // GH #382: where dynamic code can freeze, seal or preventExtensions
       // a value, a typed array it holds can lose its extensibility, which
-      // $bytes then records (dyn-typed-integrity.ts); so it does where
-      // typed code can and something reads it (SEMANTICS.md S156,
-      // assembler/integrity/typed-containers.ts).
-      if (this.bytesLevelLive(mod)) this.bytesB.withIntegrityLevel();
+      // $bytes then records (dyn-typed-integrity.ts).
+      if (this.irNodeReachable(mod, (rec) => rec["kind"] === "libCall" && rec["fn"] === "om.integrity")) {
+        this.bytesB.withIntegrityLevel();
+      }
       this.bytesCtorLive =
         this.irNodeReachable(mod, (rec) => isTypedCtorValue(rec, false) || isTypedNewFromDyn(rec)) ||
         this.irNodeReachable(
@@ -3104,7 +3103,6 @@ installPart(Assembler, libcallTimersPart);
 installPart(Assembler, libcallDiagnosticsChannelPart);
 installPart(Assembler, keysHashEqPart);
 installPart(Assembler, typedIntegrityPart);
-installPart(Assembler, typedContainersPart);
 installPart(Assembler, keysDynUnionPart);
 installPart(Assembler, keysMapInfoPart);
 installPart(Assembler, opsIntegerPart);
