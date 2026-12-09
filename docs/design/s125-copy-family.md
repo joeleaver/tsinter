@@ -49,7 +49,11 @@ blocks `heartbeat-run.ts:192` (G1).
   single `width-copies.ts` that S125-J split by responsibility.) Since S156 the
   integrity statics are identity observers too: `typedIntegrity`/`typedLevel` in
   `width-collect.ts` add their operand's type to `cx.identity`, because a copy
-  would carry its own integrity level.
+  would carry its own integrity level. A copy that crosses into dynamic code
+  (S125 c) takes the typed value's level when it crosses
+  (`integrity-crossing.ts` `copyCarryingLevel`, part of the integrity pass, which
+  runs before the judge); its level stop takes no operand, so the judge sees no
+  extra use of the value.
 - **Dynamic crossings (S125 c).** `judgeDynSites` in `judge-dyn-sites.ts`, with its
   reason strings (`DYN_WRITE_FROM`, `DYN_SAME`, `COPY_WRITTEN`), the in-crossing
   judgement (DYN_SAME from `dynIdentityOps` and `alias.same`), the out-crossing

@@ -117,7 +117,7 @@ export const libCallErrorsRegexPart = {
           // "Received" tail — lowerStreamArg's argTypeThrow closure
           // (lower-stream.ts, pipeline/finished's stage-arg ladders) and
           // lower-emitter.ts's EventEmitter target-type check are both
-          // reachable here; lower-server.ts's two call sites sit behind
+          // reachable here; lowering/server/net-module.ts's two call sites sit behind
           // Joe's standing net.* deferral and have never reached this
           // arm in practice. Same mechanics as error.nodeThrow just
           // above: the branch/return makes whatever follows unreachable
@@ -152,7 +152,7 @@ export const libCallErrorsRegexPart = {
         if (e.fn === "error.propTypeThrow") {
           // INC-29 U1: the PROPERTY twin of error.argTypeThrow — Node's
           // ERR_INVALID_ARG_TYPE for a dotted name ("The "options.host"
-          // property must be ..."), compiler-resolved by lower-server.ts's
+          // property must be ..."), compiler-resolved by lowering/server/'s
           // option-bag ladders (and lower-dgram.ts's), the runtime piece
           // again dyn.ts's specificType().
           const nameArg = e.args[0]!;

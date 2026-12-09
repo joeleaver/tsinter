@@ -6,7 +6,7 @@
 import { DK, DYN_KIND, DYN_NUM, ENTRY_KEY, ENTRY_VALUE, OBJ_ENTRIES, OBJ_LEN, VIEW_F4 } from "../dynb/layout.js";
 import { Code } from "../code.js";
 import { emitTypedIntegrityHook } from "../dyn-typed-integrity.js";
-import { I32 } from "../module.js";
+import { F64 as F64T, I32 } from "../module.js";
 import { F_RO, F_NC, OF_NONEXT } from "./layout.js";
 import type { ObjModel } from "../objmodel.js";
 import type { PartMethods } from "../assembler/install-part.js";
@@ -26,37 +26,62 @@ export const omIntegrityPart = {
     c.end();
   },
 
-  /** isIntegrity's view arm: when parameter 0 is a view carrying an
-   * integ accessor (VIEW_F4, frontend integrity-views.ts), return its
-   * answer to query parameter 1 (1 or 0). `F` is a `$dyn` scratch local. */
-  viewIntegrity(c: Code, F: number): void {
-    const dynT = this.d.dynT();
+  /** A view's integrity accessor (VIEW_F4, frontend integrity-views.ts;
+   * SEMANTICS.md S156) on the `$dyn` in parameter 0: when it is a view
+   * with one, `F` (a `$dyn` scratch local) takes integ(q, k)'s answer
+   * (null with an exception pending) and `onAnswer` runs; a view without
+   * one runs `onNone`. `pushQ` pushes q (f64), `pushK` k (a string). */
+  viewInteg(
+    c: Code,
+    F: number,
+    pushQ: (c: Code) => void,
+    pushK: (c: Code) => void,
+    onAnswer: (c: Code) => void,
+    onNone?: (c: Code) => void,
+  ): void {
     this.d.isView(c, (x) => x.localGet(0));
     c.ifVoid();
     this.d.viewField(c, (x) => x.localGet(0), VIEW_F4);
     c.localTee(F);
     c.refIsNull();
-    c.i32Eqz();
     c.ifVoid();
-    c.localGet(F);
-    this.d.boxNum(c, (x) => {
-      x.localGet(1);
-      x.f64ConvertI32U();
-    });
-    c.call(this.d.viewCall(1));
-    c.localTee(F);
-    c.refIsNull();
-    c.ifResult(I32);
-    c.i32Const(0);
+    onNone?.(c);
     c.else_();
     c.localGet(F);
-    c.structGet(dynT, DYN_NUM);
+    this.d.boxNum(c, pushQ);
+    this.d.boxStr(c, pushK);
+    c.call(this.d.viewCall(2));
+    c.localSet(F);
+    onAnswer(c);
+    c.end();
+    c.end();
+  },
+
+  /** Leaves the f64 answer of the accessor call in `F` (0 when it threw:
+   * the exception is pending, the caller's answer is not looked at). */
+  viewIntegAnswer(c: Code, F: number): void {
+    c.localGet(F);
+    c.refIsNull();
+    c.ifResult(F64T);
     c.f64Const(0);
-    c.f64Ne();
+    c.else_();
+    c.localGet(F);
+    c.structGet(this.d.dynT(), DYN_NUM);
     c.end();
-    c.return_();
-    c.end();
-    c.end();
+  },
+
+  /** isIntegrity's view arm: a view with an integrity accessor returns
+   * its answer to query parameter 1 (1 or 0). */
+  viewIntegrity(c: Code, F: number): void {
+    this.viewInteg(c, F, (x) => {
+      x.localGet(1);
+      x.f64ConvertI32U();
+    }, (x) => this.lit(x, ""), (x) => {
+      this.viewIntegAnswer(x, F);
+      x.f64Const(0);
+      x.f64Ne();
+      x.return_();
+    });
   },
 
   /* ── integrity levels ───────────────────────────────────────────────── */
@@ -72,7 +97,7 @@ export const omIntegrityPart = {
       "integrity",
       [this.d.dynRef(), I32],
       [this.d.dynRef()],
-      [this.d.objRef(), I32, this.d.entryRef(), I32, I32],
+      [this.d.objRef(), I32, this.d.entryRef(), I32, I32, ...(this.d.viewsLive ? [this.d.dynRef()] : [])],
       (c) => {
         // S080: a tag call's strings array (and its raw) is already frozen.
         if (this.d.tplLive) {
@@ -92,6 +117,24 @@ export const omIntegrityPart = {
         const E = 4;
         const F = 5;
         const IDX = 6;
+        // SEMANTICS.md S156: a view raises its typed value's level through
+        // its integrity accessor (q 3 + level); a view without one is a
+        // type whose level the build could not carry.
+        if (this.d.viewsLive) {
+          this.viewInteg(c, 7, (x) => {
+            x.localGet(1);
+            x.f64ConvertI32U();
+            x.f64Const(3);
+            x.f64Add();
+          }, (x) => this.lit(x, ""), (x) => {
+            x.localGet(0);
+            x.return_();
+          }, (x) => {
+            this.k.deps.fence(x, (y) => this.lit(y, "Object.freeze/seal/preventExtensions of a typed value shared into a dynamic slot is not supported yet for this type (SEMANTICS.md S156)"));
+            x.localGet(0);
+            x.return_();
+          });
+        }
         c.localGet(0);
         c.structGet(dynT, DYN_KIND);
         c.i32Const(DK.OBJ);
@@ -192,7 +235,7 @@ export const omIntegrityPart = {
     const objT = this.d.objT();
     const entries = this.d.entriesArrayType();
     const entryT = this.d.entryT();
-    const locals = [this.d.objRef(), I32, this.d.entryRef(), ...(this.d.viewsLive ? [this.d.dynRef()] : [])];
+    const locals = [this.d.objRef(), I32, this.d.entryRef(), ...(this.d.viewIntegLive ? [this.d.dynRef()] : [])];
     return this.fn("isIntegrity", [this.d.dynRef(), I32], [I32], locals, (c) => {
         // S080: a tag call's strings array (and its raw) is frozen: sealed
         // and frozen, never extensible (level 0 asks extensibility).
@@ -214,7 +257,7 @@ export const omIntegrityPart = {
       emitTypedIntegrityHook(this.d, c, false, I);
       // SEMANTICS.md S156/S080: a view of an array type something freezes
       // answers from the array's level (its integ accessor, VIEW_F4).
-      if (this.d.viewsLive) this.viewIntegrity(c, 5);
+      if (this.d.viewIntegLive) this.viewIntegrity(c, 5);
       c.localGet(0);
       c.structGet(dynT, DYN_KIND);
       c.i32Const(DK.OBJ);
@@ -311,6 +354,8 @@ export const omIntegrityPart = {
 declare module "../objmodel.js" {
   interface ObjModel {
     tplFence: (typeof omIntegrityPart)["tplFence"];
+    viewInteg: (typeof omIntegrityPart)["viewInteg"];
+    viewIntegAnswer: (typeof omIntegrityPart)["viewIntegAnswer"];
     viewIntegrity: (typeof omIntegrityPart)["viewIntegrity"];
     integrity: (typeof omIntegrityPart)["integrity"];
     isIntegrity: (typeof omIntegrityPart)["isIntegrity"];

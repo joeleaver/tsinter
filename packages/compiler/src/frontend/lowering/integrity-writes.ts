@@ -24,9 +24,11 @@
  * as an add. A representation nothing freezes is untouched, so a program
  * without a typed freeze lowers exactly as before.
  *
- * Out of tier, by name at compile time: a frozen representation crossing
- * into dynamic code (a view or a dynamic copy), where the dynamic side
- * would not see its level (PR 3 of the typed-freeze unit carries it). */
+ * A frozen representation crossing into dynamic code keeps its level
+ * there (integrity-crossing.ts): a view answers, raises and checks it
+ * through its integrity accessor (integrity-views.ts), and where dynamic
+ * code can raise a level every type crossing as a view is frozen too; a
+ * dynamic copy takes the level, or stops by name where it cannot. */
 import * as ts from "../ts7/adapter.js";
 import { BOOL, typeKey, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import { unsupportedDiag } from "../../diagnostics/diagnostic.js";
@@ -36,7 +38,8 @@ import { pureReemittable } from "./exprs/operands.js";
 import type { Lowerer } from "./lowerer.js";
 import { classRootOf, isPropField, leveled, writeHelper, type WriteOp } from "./integrity-helpers.js";
 import { presencePass } from "./integrity-presence.js";
-import { addIntegrityViews } from "./integrity-views.js";
+import { addIntegrityViews, dynIntegrityUse, guardViewAdds, viewSites } from "./integrity-views.js";
+import { cloneArguments, copyCarryingLevel, dynFrozenViews, type CopyCx } from "./integrity-crossing.js";
 import { guardArrayMutator, guardArraySet, guardSetLength, uncheckedBody, type ArrayGuardCx } from "./integrity-arrays.js";
 
 /** The frozen representations: record shape ids, class root names and
@@ -141,6 +144,21 @@ function strictAt(L: Lowerer, loc: SrcLoc, cache: Map<string, boolean>): boolean
 export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
   if (!L.undefSlots) return;
   const frozen = collectFrozen(L, functions);
+  // Decision 2 (typed-freeze design §2.5): where dynamic code can freeze,
+  // seal or prevent extensions, every type it can meet as a view is
+  // frozen as an Object.freeze operand's type is.
+  const use = dynIntegrityUse(functions);
+  const sites = viewSites(L, functions);
+  if (use.raises) {
+    for (const t of dynFrozenViews(L, sites)) {
+      if (t.kind === "record") frozen.shapes.add(t.shapeId);
+      else if (t.kind === "object") frozen.roots.add(classRootOf(L, t.className)?.def.name ?? t.className);
+      else if (t.kind === "array") {
+        frozen.arrays.add(typeKey(t));
+        frozen.templateOnly.delete(typeKey(t));
+      }
+    }
+  }
   const presence = presencePass(L, functions, frozen.roots);
   const strictCache = new Map<string, boolean>();
   const reported = new Set<string>();
@@ -149,11 +167,15 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
   const frozenClass = (className: string): boolean => frozen.roots.has(classRootOf(L, className)?.def.name ?? className);
   const frozenArray = (t: IrType): t is IrType & { kind: "array" } => t.kind === "array" && frozen.arrays.has(typeKey(t));
   const anyFrozen = frozen.shapes.size > 0 || frozen.roots.size > 0 || frozen.arrays.size > 0;
-  const frozenBeyondTemplates: Frozen = { ...frozen, arrays: new Set([...frozen.arrays].filter((k) => !frozen.templateOnly.has(k))) };
   // The FROZEN view factories (island-views.ts viewFactory), by name.
   const frozenViews = new Set([...L.jsinHelpers].filter(([key]) => key.startsWith("viewfrozen:")).map(([, name]) => name));
-  // Views of frozen array types answer dynamic code's integrity questions.
-  addIntegrityViews(L, functions, frozen.arrays);
+  // Views of frozen types answer dynamic code's integrity questions and
+  // take its freezes (integrity-views.ts).
+  const frozenRep = (t: IrType): boolean => frozenShape(t) || (t.kind === "object" && frozenClass(t.className)) || frozenArray(t);
+  addIntegrityViews(L, sites, { use, leveled: frozenRep, presence });
+  guardViewAdds(L, sites, functions, frozenRep, (loc) => !strictAt(L, loc, strictCache));
+  // structuredClone's own copy is extensible in Node too.
+  const clones = cloneArguments(functions);
   for (const fn of functions) {
     // A lowered array mutator's body: its call site is checked.
     if (fn.name.startsWith("%ti.") || uncheckedBody(fn.name)) continue;
@@ -292,7 +314,23 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
     };
     /** An expression write: `o.f++` on a frozen class, or an array mutator
      * on a frozen array type. */
+    const copyCx: CopyCx = {
+      L,
+      frozenTop: frozenRep,
+      reaches: (t) => reachesFrozen(L, frozen, t),
+      local: (t) => {
+        const id = `%ti${n++}`;
+        fn.locals.push({ id, name: id, type: t, mutable: true });
+        return id;
+      },
+      done: (x) => guarded.add(x),
+      refuse: (loc, what) => refuse(loc, what),
+    };
     const rewriteExpr = (r: Record<string, unknown>): IrExpr | null => {
+      if (r["kind"] === "dynFrom") {
+        if (!anyFrozen || inFrozenView || guarded.has(r) || clones.has(r)) return null;
+        return copyCarryingLevel(copyCx, r as unknown as IrExpr & { kind: "dynFrom" });
+      }
       if (r["kind"] === "fieldIncDec") return rewriteIncDec(r as unknown as IrExpr & { kind: "fieldIncDec" });
       if (r["kind"] === "arrIntrinsic" || r["kind"] === "call") return guardArrayMutator(arrays, r as unknown as IrExpr);
       return null;
@@ -302,21 +340,6 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
       if (reported.has(at)) return;
       reported.add(at);
       L.pushDiag(unsupportedDiag("SC1090", loc, what));
-    };
-    /** A frozen representation handed to dynamic code. A template
-     * strings array's own FROZEN view (island-views.ts, whose writes all
-     * throw) is not refused, and neither is a VIEW of a type only
-     * template sites freeze: a view's writes meet the level (this pass
-     * guards its accessors), and so do its integrity questions
-     * (integrity-views.ts). A dynamic COPY (dynFrom) of such a type would
-     * be an extensible array, so it refuses (SEMANTICS.md S080). */
-    const checkCrossing = (r: Record<string, unknown>): void => {
-      const kind = r["kind"];
-      if (kind !== "dynFrom" && kind !== "jsView" && kind !== "jsViewOfClass") return;
-      if (inFrozenView) return;
-      const t = (r["value"] as IrExpr).type;
-      if (!reachesFrozen(L, kind === "dynFrom" ? frozen : frozenBeyondTemplates, t)) return;
-      refuse(r["loc"] as SrcLoc, `a frozen '${L.fmt(t)}' value crossing into dynamic code (the dynamic side would not see its integrity level — SEMANTICS.md S156)`);
     };
     const visit = (node: unknown): void => {
       if (node === null || typeof node !== "object") return;
@@ -348,7 +371,6 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
       visitChildren(node as Record<string, unknown>);
     };
     const visitChildren = (r: Record<string, unknown>): void => {
-      if (anyFrozen) checkCrossing(r);
       for (const key of Object.keys(r)) {
         if (key === "type" || key === "loc") continue;
         const child = r[key] as Record<string, unknown> | null;

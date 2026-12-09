@@ -25,22 +25,32 @@ async function build(id: string, src: string, emitIr = false): Promise<{ ok: tru
   return { ok: true, bytes: readFileSync(res.binaryPath!), dir };
 }
 
-const REFUSALS: { id: string; src: string; message: RegExp }[] = [
-  { id: "a02-crossing", src: "export {};\nconst xs = [1, 2];\nObject.freeze(xs);\nconst u: any = xs;\nu.push(3);\nconsole.log(xs.length);", message: /^SC1090 a frozen 'number\[\]' value crossing into dynamic code .*S156\) is not supported yet$/ },
-  { id: "a03-crossing-element", src: "export {};\nconst xs = [1, 2];\nObject.seal(xs);\nconst ys: number[][] = [xs];\nconst u: any = ys;\nu[0].push(3);\nconsole.log(xs.length);", message: /^SC1090 a frozen 'number\[\](\[\])?' value crossing into dynamic code/ },
-];
-
-describe("S156 array stops by name", () => {
-  test.for(REFUSALS)("$id", async ({ id, src, message }) => {
-    const r = await build(id, src);
-    expect(r.ok, id).toBe(false);
-    if (!r.ok) expect(r.diags[0]).toMatch(message);
-  }, 600_000);
-});
-
 const HOLES = /on a non-extensible, sealed or frozen array that may hold holes is not supported yet \(.*SEMANTICS\.md S119, S156\)/;
 
 const ROWS: Row[] = [
+  {
+    // A frozen array handed to dynamic code: its view's writes throw
+    // (SEMANTICS.md S156's crossing amendment; the build used to stop).
+    id: "a02-crossing",
+    src: `export {};
+const xs = [1, 2];
+Object.freeze(xs);
+const u: any = xs;
+try { u.push(3); } catch (e) { console.log((e as Error).message); }
+console.log(xs.length, Object.isFrozen(u));`,
+  },
+  {
+    // Through an element of an array that crossed.
+    id: "a03-crossing-element",
+    src: `export {};
+const xs = [1, 2];
+Object.seal(xs);
+const ys: number[][] = [xs];
+const u: any = ys;
+try { u[0].push(3); } catch (e) { console.log((e as Error).message); }
+u[0][0] = 5;
+console.log(xs.join(), Object.isSealed(u[0]), Object.isFrozen(u[0]));`,
+  },
   {
     // A hole (a write past the end) is stored as undefined, and Node's
     // pop on a non-extensible array with a hole answers by which it is.

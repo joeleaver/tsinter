@@ -387,14 +387,17 @@ export function checkAsyncJsExprs(cx: CheckCx, e: IrExpr): void {
         expectType(e, JSVAL, "jsView result");
         // A class instance's record view adds a fourth: has(k), its
         // prototype's members (class-views.ts).
-        // An array view of a type something freezes may add a fifth:
-        // integ(q), its integrity answers (integrity-views.ts).
         const recordFns = e.value.type.kind === "object" ? 4 : 3;
-        const ok = e.record ? e.fns.length === recordFns : e.fns.length === 4 || (e.fns.length === 5 && e.value.type.kind === "array");
-        if (!ok) err("jsView takes 4 (or 5) array / 3 record / 4 class-instance functions", e.loc);
+        const ok = e.record ? e.fns.length === recordFns : e.fns.length === 4;
+        if (!ok) err("jsView takes 4 array / 3 record / 4 class-instance functions", e.loc);
         for (const f of e.fns) {
           checkExpr(f);
           expectType(f, JSVAL, "jsView function");
+        }
+        // The integrity accessor integ(q, k) (integrity-views.ts).
+        if (e.integ !== undefined) {
+          checkExpr(e.integ);
+          expectType(e.integ, JSVAL, "jsView integrity accessor");
         }
         break;
       }
