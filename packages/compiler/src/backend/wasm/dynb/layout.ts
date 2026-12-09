@@ -95,8 +95,10 @@ export const VIEW_F0 = 3;
 export const VIEW_F1 = 4;
 export const VIEW_F2 = 5;
 export const VIEW_F3 = 6;
-/** An array view's integ(q) (null unless its type is one something
- * freezes; frontend integrity-views.ts): om.isIntegrity's answer. */
+/** A view's integrity accessor integ(q, k) (null unless dynamic code can
+ * ask or raise its type's integrity level; frontend integrity-views.ts,
+ * SEMANTICS.md S156): om.isIntegrity's answer, om.integrity's raise and
+ * om.delete's check. */
 export const VIEW_F4 = 7;
 
 /** `$dynObj`'s field indices. `proto` is the prototype code C carries as

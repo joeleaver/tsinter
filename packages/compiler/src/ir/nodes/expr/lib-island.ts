@@ -142,8 +142,11 @@ export type IrExprLibIsland =
    * an array or tuple [len(), get(i), set(i, v), truncate(n)], for a
    * record [keys(), get(k), set(k, v)]; `typeKey` names the static type
    * (jsUnview's check). Result: an island value (+1). May throw (an
-   * engine surprise minting the view). */
-  | { kind: "jsView"; value: IrExpr; typeKey: string; record: boolean; label: string; fns: IrExpr[]; type: IrType; loc: SrcLoc }
+   * engine surprise minting the view). `integ`, on the WasmGC lanes only,
+   * is the view's integrity accessor integ(q, k) (SEMANTICS.md S156,
+   * frontend integrity-views.ts): present where dynamic code can ask or
+   * raise the typed value's integrity level. */
+  | { kind: "jsView"; value: IrExpr; typeKey: string; record: boolean; label: string; fns: IrExpr[]; integ?: IrExpr; type: IrType; loc: SrcLoc }
   /** The reverse of jsView: an island value that IS a view of a `type`
    * static value (same typeKey) answers that static value itself (+1); any
    * other value throws the catchable named TypeError carrying `what`. */

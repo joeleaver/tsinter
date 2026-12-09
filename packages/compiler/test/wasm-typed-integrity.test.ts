@@ -1,5 +1,6 @@
 /* SEMANTICS.md S156: integrity levels of typed records, tuples and class
- * instances (arrays: wasm-typed-integrity-arrays.test.ts). The corpus
+ * instances (arrays: wasm-typed-integrity-arrays.test.ts; crossings into
+ * dynamic code: wasm-typed-integrity-crossing.test.ts). The corpus
  * (3025-3028) pins what compiles against Node; these
  * rows pin the rest: each stop by name, both modes of the forms the corpus
  * leaves out, that a level costs nothing where nothing can see it (the
@@ -35,9 +36,6 @@ const REFUSALS: { id: string; src: string; message: RegExp }[] = [
   { id: "r06-set-query", src: "export {};\nconst s = new Set<number>();\nconsole.log(Object.isFrozen(s));", message: /^SC2020 'Object\.isFrozen of a Set'/ },
   { id: "r07-bytes", src: "export {};\nconst b = new Uint8Array(2);\nObject.seal(b);\nconsole.log(b.length);", message: /^SC2020 'Object\.seal of a typed byte array'/ },
   { id: "r08-runtime-root", src: "export {};\nclass E extends Error { code = 1; }\nconst e = new E(\"m\");\nObject.freeze(e);\nconsole.log(e.code);", message: /^SC2020 'Object\.freeze of an instance of 'E' \(its hierarchy is rooted in the runtime class '%Error'\)'/ },
-  { id: "r09-crossing", src: "export {};\ninterface P { x: number }\nconst p: P = { x: 1 };\nObject.freeze(p);\nconst u: unknown = p;\nconsole.log(typeof u);", message: /^SC1090 a frozen '\{ x: number \}' value crossing into dynamic code .*S156\) is not supported yet$/ },
-  { id: "r10-crossing-through-field", src: "export {};\ninterface P { x: number }\ninterface H { p: P }\nconst p: P = { x: 1 };\nObject.freeze(p);\nconst h: H = { p };\nconst u: unknown = h;\nconsole.log(typeof u);", message: /^SC1090 a frozen '.*' value crossing into dynamic code/ },
-  { id: "r12-structured-clone-crossing", src: "export {};\ninterface P { x: number }\nconst p: P = { x: 1 };\nObject.freeze(p);\nconsole.log(structuredClone(p).x);", message: /^SC1090 a frozen '\{ x: number \}' value crossing into dynamic code/ },
   // The checker types `Object.freeze(new V())` as Readonly<V>, a record:
   // binding the result takes S125's named copy refusal, never a copy.
   { id: "r13-class-result-bound", src: "export {};\nclass V { a = 1; }\nconst v = Object.freeze(new V());\nconsole.log(v.a);", message: /^SC1090 a 'V' value where '.*' is expected: the slot would hold a COPY/ },
