@@ -917,7 +917,7 @@ export function lowerCallInner(L: Lowerer, expr: ts.CallExpression): IrExpr {
         // destructured require twin land here).
         const testServed = L.lowerNodeTestModuleCall(expr, bi, loc);
         if (testServed) return testServed;
-        // The util spoke (lower-inspect.ts) owns inspect/format —
+        // The util spoke (inspect/) owns inspect/format —
         // `const { inspect } = require('util')` and the named-import
         // twin land here.
         const utilServed = L.lowerUtilModuleCall(expr, bi, loc);

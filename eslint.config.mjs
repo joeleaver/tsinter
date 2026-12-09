@@ -97,7 +97,6 @@ const SIZE_PENDING = [
   "backend/wasm/collation.ts",
   "backend/wasm/csubset.ts",
   "backend/wasm/date.ts",
-  "backend/wasm/dc.ts",
   "backend/wasm/dgram.ts",
   // one 712-line method (keyGetRaw: the keyed read) whose body is one build over shared locals; not cut by a pure move
   "backend/wasm/dynb/key-get.ts",
@@ -151,7 +150,6 @@ const SIZE_PENDING = [
   "frontend/lowering/exprs/object-literal.ts",
   // one 942-line function (lowerBinary); cut in a later refactor unit, not a pure move
   "frontend/lowering/exprs/binary.ts",
-  "frontend/lowering/lower-inspect.ts",
   "frontend/lowering/lower-island.ts",
   // one 840-line function (collectGlobals); cut in a later refactor unit, not a pure move
   "frontend/lowering/modules/globals.ts",

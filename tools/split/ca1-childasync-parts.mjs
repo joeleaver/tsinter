@@ -142,13 +142,13 @@ export const REPOINTS = [
   // Where each split class's parts are checked.
   [
     "packages/compiler/test/wasm-install-part.test.ts",
-    " * and the regex compiler) and wasm-install-part-events.test.ts (the\n * node:events registry). */",
-    " * and the regex compiler), wasm-install-part-events.test.ts (the\n * node:events registry) and wasm-install-part-child.test.ts (the\n * child_process builders). */",
+    " * and the regex compiler), wasm-install-part-events.test.ts (the\n * node:events registry) and wasm-install-part-dc.test.ts\n * (diagnostics_channel and AsyncLocalStorage). */",
+    " * and the regex compiler), wasm-install-part-events.test.ts (the\n * node:events registry), wasm-install-part-dc.test.ts\n * (diagnostics_channel and AsyncLocalStorage) and\n * wasm-install-part-child.test.ts (the child_process builders). */",
   ],
   // The list of split classes.
   [
     "AGENTS.md",
-    "`HostEvBuilder` (`backend/wasm/hostev.ts`, parts under `backend/wasm/hostevb/`) and\n`EventsBuilder` (`backend/wasm/events.ts`, parts under `backend/wasm/eventsb/`)\nare split the same way.\n",
-    "`HostEvBuilder` (`backend/wasm/hostev.ts`, parts under `backend/wasm/hostevb/`),\n`EventsBuilder` (`backend/wasm/events.ts`, parts under `backend/wasm/eventsb/`) and\n`ChildAsyncBuilder` (`backend/wasm/childasync.ts`, parts under `backend/wasm/childasyncb/`)\nare split the same way.\n",
+    "`EventsBuilder` (`backend/wasm/events.ts`, parts under `backend/wasm/eventsb/`) and\n`DcBuilder` (`backend/wasm/dc.ts`, parts under `backend/wasm/dcb/`)\nare split the same way.\n",
+    "`EventsBuilder` (`backend/wasm/events.ts`, parts under `backend/wasm/eventsb/`),\n`DcBuilder` (`backend/wasm/dc.ts`, parts under `backend/wasm/dcb/`) and\n`ChildAsyncBuilder` (`backend/wasm/childasync.ts`, parts under `backend/wasm/childasyncb/`)\nare split the same way.\n",
   ],
 ];

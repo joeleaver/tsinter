@@ -1769,7 +1769,7 @@ export class Assembler {
   /* ── util.inspect (inspect.ts) ─────────────────────────────────────────
    * The append buffer, the UTF-16 measures, the quoting ladder and the
    * leaf renderings; the frontend's synthesized per-type traversals
-   * (lower-inspect.ts) drive them through `insp.*` libCalls. Interned by
+   * (lowering/inspect/helper.ts) drive them through `insp.*` libCalls. Interned by
    * first use, so a module that never inspects anything is byte-identical
    * to what it compiled to before. */
 

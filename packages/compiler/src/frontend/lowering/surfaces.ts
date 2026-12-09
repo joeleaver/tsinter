@@ -755,7 +755,7 @@ export const BUILTIN_MODULE_FNS: Record<string, Record<string, BuiltinModuleFn |
   // only in the const-binding-over-execFile shape — recognized in
   // lowerVarDecl / collectGlobals BEFORE any call lowering runs — and
   // inspect/format/formatWithOptions through the util spoke
-  // (lower-inspect.ts: per-type synthesized traversal helpers,
+  // (inspect/: per-type synthesized traversal helpers,
   // compile-time format strings), which both dispatch paths try before
   // the member fence below.
   util: {},

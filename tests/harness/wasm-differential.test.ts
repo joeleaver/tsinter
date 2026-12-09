@@ -1309,7 +1309,7 @@ const TIER_FLOOR: string[] = [
   "916-unknown-bytes.ts",
   "1451-instanceof-uint8array-unknown.ts",
   // Increment 18 stage C, round R3 (closing the increment): insp.buffer,
-  // the STATIC-typed-Buffer inspect path (lower-inspect.ts's own
+  // the STATIC-typed-Buffer inspect path (lowering/inspect/'s own
   // checker-type isBuffer gate — a real, non-dyn Buffer variable, not the
   // dyn walker's flag-aware BYTES arm R2 built). The wasm backend had no
   // dispatch for the "insp.buffer" libCall at all; it now calls the SAME

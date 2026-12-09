@@ -1,5 +1,5 @@
 /* util.inspect — the runtime half of the static rendering. The compiler
- * synthesizes one traversal helper per static type (lower-inspect.ts, the
+ * synthesizes one traversal helper per static type (lowering/inspect/helper.ts, the
  * deepStrictEqual precedent); THIS file owns everything the static type
  * cannot know: Node's exact scalar formatting (number -0, the
  * single→double→backtick quoting ladder with C0/C1/DEL/lone-surrogate

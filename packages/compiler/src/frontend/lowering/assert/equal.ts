@@ -176,7 +176,7 @@ export function lowerAssertEqual(
   // pointer); deepStrictEqual is brand + content: Node compares prototypes
   // first (Buffer.from([1]) is never deep-equal to new Uint8Array([1])),
   // and the brand lives in each argument's own checker type (the
-  // lower-inspect precedent: the runtime representation is one ScrBytes
+  // inspect/ precedent: the runtime representation is one ScrBytes
   // either way). A checker brand this code cannot classify fences — never
   // a miscompare. The one accepted approximation: a bytes value reaching
   // the call through a binding whose DECLARED constructor differs from the
@@ -298,7 +298,7 @@ export function lowerAssertEqual(
 /** The TOP-LEVEL checker brand of a bytes-typed argument: the constructor
  * name Node's deep equality compares as the prototype. The runtime
  * representation is one ScrBytes for Buffer AND the typed arrays, so the
- * argument's own checker type is the only carrier (the lower-inspect
+ * argument's own checker type is the only carrier (the inspect/
  * precedent). Null when the spelling is not a recognized constructor —
  * the caller fences. */
 const BYTES_BRANDS: ReadonlySet<string> = new Set([
