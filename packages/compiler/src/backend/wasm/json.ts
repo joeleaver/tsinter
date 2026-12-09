@@ -28,7 +28,7 @@
  * than a threaded struct, which is exactly C's pointer-to-ScrJsonP with
  * the pointer elided. Safe because a parse is never re-entrant: the
  * reviver argument — the one thing that could run user code mid-parse —
- * is FRONTEND-fenced (lower-builtins.ts, "JSON.parse with a reviver") and
+ * is FRONTEND-fenced (lowering/builtins/json.ts, "JSON.parse with a reviver") and
  * never reaches any backend.
  *
  * INC-25 P4 EXTENDS THIS WARNING: the formatters (toFixed/toFixed0/
@@ -220,7 +220,7 @@ export class JsonBuilder {
    * section's own globals were built for: a `toJSON` method and a
    * replacer function are the two things that could reenter, and for a
    * STATIC record (a compile-time-known shape, never an arbitrary
-   * method) both stay FRONTEND-fenced (lower-builtins.ts) — they never
+   * method) both stay FRONTEND-fenced (lowering/builtins/json.ts) — they never
    * reach any backend, and a closure sitting in a serialized composite
    * is dropped UNCALLED, unconditionally.
    *

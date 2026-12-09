@@ -1,0 +1,146 @@
+/* Builtin `constants` objects baked as literals at every access site:
+ * http2.constants and crypto.constants (and their destructured bindings),
+ * and fs.constants. */
+import * as ts from "../../ts7/adapter.js";
+import type { Lowerer } from "../lowerer.js";
+import { own } from "../own.js";
+import { canonicalBuiltinModule, locOf, requireSpecOf } from "../../program.js";
+import { builtinConstLit } from "../surfaces.js";
+import { HTTP2_CONSTANTS } from "../http2-constants.js";
+import { CRYPTO_CONSTANTS } from "../crypto-tables.js";
+import { F64, IrExpr } from "../../../ir/nodes.js";
+import { builtinImportOf } from "./imports.js";
+
+/** The builtin modules whose `constants` object bakes as literals at
+   * every access site (the fs.constants precedent, scaled up): http2's
+   * full Node v24 table, and crypto's OpenSSL-constant table. The object
+   * itself never materializes at runtime. */
+  const BUILTIN_CONSTANTS_TABLES: Record<string, { table: Record<string, number | string>; hint: string } | undefined> = {
+    http2: {
+      table: HTTP2_CONSTANTS,
+      hint: "the table bakes Node v24's 240 members as literals — this name is not one of them",
+    },
+    crypto: {
+      table: CRYPTO_CONSTANTS,
+      hint: "the table bakes Node v24's crypto.constants members as literals — this name is not one of them",
+    },
+  };
+
+/** The module whose baked-constants OBJECT `node` denotes, or null — any
+   * of the spellings: `http2.constants`/`crypto.constants` through a
+   * namespace/require binding, a destructured or member-bound `constants`
+   * alias from the module, or `require("http2").constants` inline. The
+   * object itself never materializes; each member read bakes as its
+   * literal. */
+  export function builtinConstantsModuleOf(L: Lowerer, node: ts.Expression): string | null {
+    let module: string | null = null;
+    if (ts.isPropertyAccessExpression(node) && !node.questionDotToken) {
+      if (node.name.text !== "constants") return null;
+      const bi = L.builtinMemberOf(node);
+      if (bi) module = bi.module;
+      else {
+        const spec = requireSpecOf(node.expression);
+        module = spec !== null ? canonicalBuiltinModule(spec) : null;
+      }
+    } else if (ts.isIdentifier(node)) {
+      const bi = builtinImportOf(L, node);
+      if (bi !== null && bi.member === "constants") module = bi.module;
+    }
+    return module !== null && own(BUILTIN_CONSTANTS_TABLES, module) !== undefined ? module : null;
+  }
+
+/** `constants.NGHTTP2_CANCEL` / `constants.SSL_OP_NO_TICKET` (any baked-
+   * constants spelling) → the literal; unknown members fence by name.
+   * Null when the receiver is not a baked constants object (the property
+   * chain keeps trying). */
+  export function lowerBuiltinConstantsProperty(L: Lowerer, expr: ts.PropertyAccessExpression): IrExpr | null {
+    if (expr.questionDotToken) return null;
+    const module = builtinConstantsModuleOf(L, expr.expression);
+    if (module === null) return null;
+    const entry = BUILTIN_CONSTANTS_TABLES[module]!;
+    const value = own(entry.table, expr.name.text);
+    if (value === undefined) {
+      L.noLowering(`${module}.constants.${expr.name.text}`, expr, entry.hint);
+    }
+    return builtinConstLit(value, locOf(expr));
+  }
+
+/** True for `const { NGHTTP2_CANCEL, ... } = http2.constants` (and the
+   * crypto.constants twin) — a plain object destructure (identifier
+   * elements, renames allowed, no rest/defaults/nesting) over a baked
+   * constants object whose every name is in its table. The declaration is
+   * alias plumbing with no storage (lowerVarDecl and collectGlobals both
+   * skip it); each USE reads its baked literal
+   * (builtinConstantBindingOf). */
+  export function builtinConstantsDestructureDecl(L: Lowerer, nameNode: ts.Node, init: ts.Expression | undefined): boolean {
+    if (!ts.isObjectBindingPattern(nameNode) || !init) return false;
+    const module = builtinConstantsModuleOf(L, init);
+    if (module === null) return false;
+    const table = BUILTIN_CONSTANTS_TABLES[module]!.table;
+    return nameNode.elements.every(
+      (el) =>
+        !el.dotDotDotToken &&
+        el.initializer === undefined &&
+        el.name !== undefined &&
+        ts.isIdentifier(el.name) &&
+        (el.propertyName === undefined || ts.isIdentifier(el.propertyName)) &&
+        own(table, ((el.propertyName as ts.Identifier | undefined) ?? (el.name as ts.Identifier)).text) !== undefined,
+    );
+  }
+
+/** Resolves an identifier bound by a builtinConstantsDestructureDecl to
+   * its baked literal value. Null for every other binding. */
+  export function builtinConstantBindingOf(L: Lowerer, ident: ts.Identifier): IrExpr | null {
+    const symbol = L.checker.getSymbolAtLocation(ident);
+    const decl = symbol ? L.checker.declarationsOf(symbol)[0] : undefined;
+    if (!decl || !ts.isBindingElement(decl) || decl.dotDotDotToken || decl.initializer) return null;
+    if (!ts.isObjectBindingPattern(decl.parent)) return null;
+    const varDecl = decl.parent.parent;
+    if (!ts.isVariableDeclaration(varDecl) || varDecl.initializer === undefined) return null;
+    const module = builtinConstantsModuleOf(L, varDecl.initializer);
+    if (module === null) return null;
+    const key = decl.propertyName && ts.isIdentifier(decl.propertyName)
+      ? decl.propertyName.text
+      : decl.name !== undefined && ts.isIdentifier(decl.name) ? decl.name.text : null;
+    if (key === null) return null;
+    const value = own(BUILTIN_CONSTANTS_TABLES[module]!.table, key);
+    if (value === undefined) return null;
+    return builtinConstLit(value, locOf(ident));
+  }
+
+/** `constants.X_OK` where `constants` is a named fs import: the access-
+   * mode bits bake as number literals (POSIX values — Node's own on the
+   * supported hosts). Other fs.constants members (COPYFILE_*, O_*) fence
+   * by name. Null for non-fs-constants receivers. */
+  export function lowerFsConstantsProperty(L: Lowerer, expr: ts.PropertyAccessExpression): IrExpr | null {
+    if (expr.questionDotToken) return null;
+    if (!ts.isIdentifier(expr.expression)) return null;
+    const bi = L.builtinImportOf(expr.expression);
+    if (!bi || bi.module !== "fs" || bi.member !== "constants") return null;
+    const MODES: Record<string, number | undefined> = { F_OK: 0, X_OK: 1, W_OK: 2, R_OK: 4, COPYFILE_EXCL: 1, COPYFILE_FICLONE: 2, COPYFILE_FICLONE_FORCE: 4 };
+    const loc = locOf(expr);
+    // The open(2) flags (fs/promises open's numeric form): Node's own
+    // values per OS — [linux, darwin, win32 (-1: undefined there)].
+    const O_FLAGS: Record<string, readonly [number, number, number] | undefined> = {
+      O_RDONLY: [0, 0, 0], O_WRONLY: [1, 1, 1], O_RDWR: [2, 2, 2],
+      O_CREAT: [64, 512, 256], O_EXCL: [128, 2048, 1024], O_TRUNC: [512, 1024, 512], O_APPEND: [1024, 8, 8],
+      O_NOCTTY: [256, 131072, -1], O_DIRECTORY: [65536, 1048576, -1], O_NOFOLLOW: [131072, 256, -1],
+      O_SYNC: [1052672, 128, -1], O_DSYNC: [4096, 4194304, -1], O_NONBLOCK: [2048, 4, -1],
+    };
+    const o = own(O_FLAGS, expr.name.text);
+    if (o !== undefined) {
+      const lit = (value: number): IrExpr => ({ kind: "numLit", value, type: F64, loc });
+      if (L.targetPlatform === "linux") return lit(o[0]);
+      if (L.targetPlatform === "darwin") return lit(o[1]);
+      if (L.targetPlatform === "host") return { kind: "libCall", fn: "fs.oFlag", args: [lit(o[0]), lit(o[1]), lit(o[2])], type: F64, loc };
+    }
+    const value = own(MODES, expr.name.text);
+    if (value === undefined) {
+      L.noLowering(
+        `fs.constants.${expr.name.text}`,
+        expr,
+        "F_OK, R_OK, W_OK, X_OK and the O_ open flags are the lowered constants",
+      );
+    }
+    return { kind: "numLit", value, type: F64, loc };
+  }

@@ -11,7 +11,7 @@ import { isJsSourceFileName, isRelativeSpecifier } from "../../shared.js";
 import { canonicalBuiltinModule, locOf, resolveNpmImport } from "../../program.js";
 import { npmEmbedFailedDiag, requiresDynamicImportDiag, unsupportedDiag } from "../../../diagnostics/diagnostic.js";
 import { IrExpr, IrStmt, JSVAL, STRING } from "../../../ir/nodes.js";
-import { createRequireSpecOf } from "../lower-builtins.js";
+import { createRequireSpecOf } from "../builtins/create-require.js";
 import type { FileParts } from "./files.js";
 
 /** The npm-import chokepoint, run once per pass during collection (so

@@ -36,15 +36,11 @@ import { lowerGroupByStaticCall } from "../containers/group-by.js";
 import { lowerIteratorHelperCall } from "../containers/iterator-helpers.js";
 import { lowerObjectFromEntriesCall } from "../containers/from-entries.js";
 import { lowerTupleReadMethodCall } from "../containers/tuple-receivers.js";
-import {
-  lowerChildStreamMethodCall,
-  lowerCreateRequireCall,
-  lowerDirentMethodCall,
-  lowerPerfHooksCall,
-  lowerProcStreamMethodCall,
-  lowerReflectApplyCall,
-  lowerWatcherMethodCall,
-} from "../lower-builtins.js";
+import { lowerChildStreamMethodCall, lowerProcStreamMethodCall } from "../builtins/child-methods.js";
+import { lowerCreateRequireCall } from "../builtins/create-require.js";
+import { lowerDirentMethodCall, lowerWatcherMethodCall } from "../builtins/fs-watch-dirent.js";
+import { lowerPerfHooksCall } from "../builtins/fn-values.js";
+import { lowerReflectApplyCall } from "../builtins/reflect-apply.js";
 import {
   lowerArrayCopyWithin,
   lowerArrayFill,

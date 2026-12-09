@@ -1600,7 +1600,7 @@ export class StrBuilder {
 
   /** %w.str.fromCharCode — (array<f64>) → str: String.fromCharCode's
    * PACKED-ARGUMENT form (plain args and the `[...codes]`/plain-array
-   * spread both lower to `array<f64>` — lower-builtins.ts). Each element
+   * spread both lower to `array<f64>` — lowering/builtins/string-statics.ts). Each element
    * takes ECMA ToUint16 (emitToUint16 above — CP1 §9's measured truth
    * table). A lone surrogate produced this way is NOT combined with
    * anything and NOT substituted: S002's storage keeps it verbatim,
@@ -1743,7 +1743,7 @@ export class StrBuilder {
 
   /** %w.str.lastIndexOf — (s, needle) → f64: the ONE-ARGUMENT form only
    * (CP1 §1 — `fromIndex` is fenced in the frontend, before any IR
-   * exists: lower-builtins.ts's own "lastIndexOf with a fromIndex
+   * exists: lowering/builtins/string-statics.ts's own "lastIndexOf with a fromIndex
    * argument" refusal; the position argument's ToNumber-not-
    * ToIntegerOrInfinity distinction v6 §5.4 describes is the DYN path's
    * own concern, unreachable through this static key). `matchAt` run

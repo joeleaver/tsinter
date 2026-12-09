@@ -15,7 +15,8 @@ import { implicitLocalFnInfoOf, implicitLocalFnNodeOf } from "../calls/implicit-
 import { isMixinFnBinding, mixinResultBindingClassOf } from "../lower-mixins.js";
 import { genericIfaceBindingKeepsClass } from "../classes/generics.js";
 import { streamClassAliasDecl } from "../lower-stream.js";
-import { builtinMemberRequireDecl, createRequireBindingDecl, createRequireNamespaceDecl } from "../lower-builtins.js";
+import { builtinMemberRequireDecl } from "../builtins/imports.js";
+import { createRequireBindingDecl, createRequireNamespaceDecl } from "../builtins/create-require.js";
 import { isUnitOnlyTsType, unitOnlyUnion } from "../../types.js";
 import { isVarDeclared, hoistVarBinding } from "./hoisting.js";
 import { jsvalFlavoredType } from "./jsval-patterns.js";

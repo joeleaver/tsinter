@@ -8,13 +8,9 @@ import { boundIdentifiersOf } from "../fn-ctx.js";
 import { dynFallbackType, importCallHandleType, uncheckedOverloadHandleCall } from "../binding-types.js";
 import { dynArmDecl, dynArmGlobalDecl } from "../dyn-arm.js";
 import { registerSpecGlobal, specGlobalTarget } from "../dyn-arm-spec.js";
-import {
-  builtinMemberRequireDecl,
-  builtinNamespaceDestructureModuleOf,
-  createRequireBindingDecl,
-  createRequireNamespaceDecl,
-  isPromisifyCall,
-} from "../lower-builtins.js";
+import { builtinMemberRequireDecl, builtinNamespaceDestructureModuleOf } from "../builtins/imports.js";
+import { createRequireBindingDecl, createRequireNamespaceDecl } from "../builtins/create-require.js";
+import { isPromisifyCall } from "../builtins/exec-file.js";
 import {
   bindingContextualGenericFnNodeOf,
   bindingGenericFnAliasInfoOf,
