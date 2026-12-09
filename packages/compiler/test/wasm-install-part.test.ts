@@ -9,7 +9,8 @@
  * under streamb/), JsonBuilder (json.ts, parts under jsonb/),
  * InspectBuilder (inspect.ts, parts under inspb/), NetBuilder
  * (net.ts, parts under netb/), PathBuilder (path.ts, parts under
- * pathb/) and HttpBuilder (http.ts, parts under httpb/). */
+ * pathb/), HttpBuilder (http.ts, parts under httpb/) and UrlEngine
+ * (url-whatwg.ts, parts under urlw/). */
 import { describe, expect, test } from "vitest";
 import { installPart, installedPartMethods, type PartAccessors, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";
 import { Assembler } from "../src/backend/wasm/emitter.js";
@@ -396,6 +397,17 @@ import { httpbClientSocketPart } from "../src/backend/wasm/httpb/client-socket.j
 import { httpbAgentPart } from "../src/backend/wasm/httpb/agent.js";
 import { httpbAgentSocketsPart } from "../src/backend/wasm/httpb/agent-sockets.js";
 import { httpbSurfacePart } from "../src/backend/wasm/httpb/surface.js";
+import { UrlEngine } from "../src/backend/wasm/url-whatwg.js";
+import { urlwPlumbingPart } from "../src/backend/wasm/urlw/plumbing.js";
+import { urlwTypeAccessorsPart } from "../src/backend/wasm/urlw/type-accessors.js";
+import { urlwScanPart } from "../src/backend/wasm/urlw/scan.js";
+import { urlwHostPart } from "../src/backend/wasm/urlw/host.js";
+import { urlwParserPart } from "../src/backend/wasm/urlw/parser.js";
+import { urlwApiPart } from "../src/backend/wasm/urlw/api.js";
+import { urlwUtf16Part } from "../src/backend/wasm/urlw/utf16.js";
+import { urlwSearchParamsPart } from "../src/backend/wasm/urlw/search-params.js";
+import { urlwFileUrlsPart } from "../src/backend/wasm/urlw/file-urls.js";
+import { urlwHttpClientPart } from "../src/backend/wasm/urlw/http-client.js";
 
 class Probe {
   base(): number {
@@ -1345,5 +1357,58 @@ describe("the HttpBuilder's parts", () => {
     // Control: the instance carries the class's fields as own properties.
     expect(Object.hasOwn(hb, "fns")).toBe(true);
     expect(Object.hasOwn(hb, "globalsField")).toBe(true);
+  });
+});
+
+describe("the UrlEngine's parts", () => {
+  const urlwParts: [string, object][] = [
+    ["urlwPlumbingPart", urlwPlumbingPart],
+    ["urlwTypeAccessorsPart", urlwTypeAccessorsPart],
+    ["urlwScanPart", urlwScanPart],
+    ["urlwHostPart", urlwHostPart],
+    ["urlwParserPart", urlwParserPart],
+    ["urlwApiPart", urlwApiPart],
+    ["urlwUtf16Part", urlwUtf16Part],
+    ["urlwSearchParamsPart", urlwSearchParamsPart],
+    ["urlwFileUrlsPart", urlwFileUrlsPart],
+    ["urlwHttpClientPart", urlwHttpClientPart],
+  ];
+
+  test("the parts listed here are exactly the parts url-whatwg.ts installs", () => {
+    const listed = urlwParts.flatMap(([, part]) => Object.keys(part));
+    expect([...installedPartMethods(UrlEngine)].sort()).toEqual(listed.sort());
+  });
+
+  test("every method and accessor of every part is on UrlEngine.prototype, as installed, not enumerable", () => {
+    for (const [name, part] of urlwParts) {
+      const keys = Object.keys(part);
+      expect(keys.length, name).toBeGreaterThan(0);
+      for (const key of keys) {
+        // Read descriptors, never the property: a part's getter run with
+        // the part as `this` would build on the wrong object.
+        const d = Object.getOwnPropertyDescriptor(UrlEngine.prototype, key);
+        const own = Object.getOwnPropertyDescriptor(part, key);
+        if (own?.get !== undefined) {
+          expect(d?.get, `${name}.${key}`).toBe(own.get);
+          expect(d?.set, `${name}.${key}`).toBeUndefined();
+        } else expect(d?.value, `${name}.${key}`).toBe(own?.value);
+        expect(d?.enumerable, `${name}.${key}`).toBe(false);
+      }
+    }
+  });
+
+  // As for the Assembler: a field named like a part method would be an
+  // own property of every instance and hide the method.
+  test("a UrlEngine instance has no own property named like a member installPart put on its prototype", () => {
+    // The constructor only stores its arguments.
+    const mb = {} as ConstructorParameters<typeof UrlEngine>[0];
+    const deps = {} as ConstructorParameters<typeof UrlEngine>[1];
+    const ue = new UrlEngine(mb, deps);
+    const names = installedPartMethods(UrlEngine);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((n) => Object.hasOwn(ue, n))).toEqual([]);
+    // Control: the instance carries the class's fields as own properties.
+    expect(Object.hasOwn(ue, "fns")).toBe(true);
+    expect(Object.hasOwn(ue, "obT16_")).toBe(true);
   });
 });

@@ -1,7 +1,7 @@
 /* node:querystring on the WasmGC tier: Node v24.18.1's lib/querystring.js
  * (parse, stringify, escape) and lib/internal/querystring.js (encodeStr),
- * built in the module with no host import. unescape is url-whatwg.ts's
- * qsUnescape, reused in place.
+ * built in the module with no host import. unescape is the URL engine's
+ * qsUnescape (urlw/utf16.ts), reused in place.
  *
  * PARSE is Node's interleaved sep/eq scan transcribed over the tier's
  * UTF-16 storage, which is Node's own unit of scanning: the naive
@@ -44,7 +44,8 @@ import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "./dynb/layout.js";
 export interface QsDeps {
   strRef: () => ValType;
   strType: () => number;
-  /** url-whatwg.ts: the UTF-16 buffer and qsUnescape. */
+  /** url-whatwg.ts's UrlEngine: the UTF-16 buffer and qsUnescape
+   * (urlw/utf16.ts). */
   url: () => UrlEngine;
   lit: (c: Code, s: string) => void;
   setCellError: (c: Code, className: string, name: string, pushMessage: (c: Code) => void, codeLit: string | null) => void;
