@@ -42,7 +42,7 @@
  * closure captured it (no closure left in the caller names it) is
  * unboxed — the caller's copy of the local entry, never a shared one. */
 import type { IrExpr, IrLocal, IrStmt, IrType } from "../../ir/nodes.js";
-import type { WFunction, WModule } from "./statemachine.js";
+import type { WFunction, WModule } from "./smb/wir.js";
 
 const METHODS = new Set(["filter", "map", "every", "some", "find", "findIndex", "forEach", "reduce"]);
 const HELPER = /^%arr\.([A-Za-z]+)\.\d+$/;

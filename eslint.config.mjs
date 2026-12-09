@@ -131,7 +131,6 @@ const SIZE_PENDING = [
   "backend/wasm/reinterp/exec-at.ts",
   "backend/wasm/regex-state.ts",
   "backend/wasm/ropes.ts",
-  "backend/wasm/statemachine.ts",
   "backend/wasm/strings.ts",
   "backend/wasm/timers.ts",
   "backend/wasm/tls-x509.ts",

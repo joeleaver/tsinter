@@ -16,7 +16,7 @@ import { DK, DYN_KIND, DYN_NUM, DYN_REF, ENTRY_KEY, ENTRY_VALUE, OBJ_ENTRIES, OB
 import { emitFlatCast } from "../../../strings.js";
 import { Code } from "../../../code.js";
 import { I32, type ValType } from "../../../module.js";
-import type { WExpr } from "../../../statemachine.js";
+import type { WExpr } from "../../../smb/wir.js";
 import type { Assembler } from "../../../emitter.js";
 import type { PartMethods } from "../../install-part.js";
 

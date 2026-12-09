@@ -35,6 +35,7 @@ export const mapTablePart = {
         c.refNull(this.deps.strType()); // memo stored key
         c.i32Const(0); // memo misses
       }
+      if (m.level !== null) c.i32Const(0); // SEMANTICS.md S156: extensible
       c.structNew(m.struct);
       this.mb.setBody(idx, [], c.bytes());
       return idx;

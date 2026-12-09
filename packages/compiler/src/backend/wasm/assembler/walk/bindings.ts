@@ -4,7 +4,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrGlobal, SrcLoc } from "../../../../ir/nodes.js";
 import { I32 } from "../../module.js";
-import type { WExpr } from "../../statemachine.js";
+import type { WExpr } from "../../smb/wir.js";
 import { flatReadIds, accumulatingIds } from "../string-prescan.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";

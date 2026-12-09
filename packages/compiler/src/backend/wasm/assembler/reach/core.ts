@@ -3,7 +3,7 @@
  * performance.now that reachable code calls. */
 import type { IrFunction } from "../../../../ir/nodes.js";
 import { buildClassGraph } from "../../../llvm/classes.js";
-import { asIrModule, type WModule } from "../../statemachine.js";
+import { asIrModule, type WModule } from "../../smb/wir.js";
 
 /** The entry's transitive closure over function-name references — the
  * same GENERIC deep scan `Assembler.reachableFunctions` does, hoisted out

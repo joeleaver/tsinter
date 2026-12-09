@@ -16,7 +16,7 @@ import {
 } from "../../../../ir/nodes.js";
 import { GEN_DONE, GEN_RUNNING, type GenInfo } from "../../generators.js";
 import type { ValType } from "../../module.js";
-import type { WExpr } from "../../statemachine.js";
+import type { WExpr } from "../../smb/wir.js";
 import type { RecordInfo } from "../state.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";

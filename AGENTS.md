@@ -79,7 +79,8 @@ is outside the class body); the class is not exported from the package.
 `HttpBuilder` (`backend/wasm/http.ts`, parts under `backend/wasm/httpb/`),
 `RegexInterpreterBuilder` (`backend/wasm/regex-interpreter.ts`, parts under
 `backend/wasm/reinterp/`),
-`UrlEngine` (`backend/wasm/url-whatwg.ts`, parts under `backend/wasm/urlw/`) and
+`UrlEngine` (`backend/wasm/url-whatwg.ts`, parts under `backend/wasm/urlw/`),
+`FunctionLowering` (`backend/wasm/smb/function-lowering.ts`, parts under `backend/wasm/smb/`) and
 `FsBuilder` (`backend/wasm/fs.ts`, parts under `backend/wasm/fsb/`)
 are split the same way.
 

@@ -1,7 +1,7 @@
 /* The strings units' module prescans: which bindings are read flat, read
  * through a window, or accumulate (S1-S3), and whether the module builds
  * concatenations or slice views at all. */
-import type { WModule } from "../statemachine.js";
+import type { WModule } from "../smb/wir.js";
 import { reachableFunctionNames } from "./reach/core.js";
 
 /** Child keys of an IR node whose expression only MOVES into value

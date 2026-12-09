@@ -7,7 +7,7 @@
 import type { SrcLoc } from "../../../../ir/nodes.js";
 import type { SliceOpKind, WinForm } from "../../slices.js";
 import { I32 } from "../../module.js";
-import type { WExpr } from "../../statemachine.js";
+import type { WExpr } from "../../smb/wir.js";
 import { FLAT_CHECK } from "../consts/env-flags.js";
 import { FLAT_STRING_EXPRS } from "../consts/surfaces.js";
 import { VIEW_PRODUCER_METHODS } from "../string-prescan.js";

@@ -5,7 +5,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrLocal, IrType, SrcLoc } from "../../../../ir/nodes.js";
 import type { ValType } from "../../module.js";
-import type { WFunction } from "../../statemachine.js";
+import type { WFunction } from "../../smb/wir.js";
 import { valKey } from "../code-helpers.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";

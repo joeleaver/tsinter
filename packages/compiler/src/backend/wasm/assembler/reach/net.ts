@@ -1,6 +1,6 @@
 /* Reachability prescans of the network surface: fetch, node:net,
  * node:http, TLS and crypto keys, and a server's close override. */
-import type { WModule } from "../../statemachine.js";
+import type { WModule } from "../../smb/wir.js";
 import { reachableFunctionNames } from "./core.js";
 
 /** #227: what of the fetch surface a reachable function reaches (the

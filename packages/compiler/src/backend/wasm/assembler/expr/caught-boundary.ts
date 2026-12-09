@@ -7,7 +7,7 @@ import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "../../dynb/layout.js";
 import { emitFlatCast, emitIfFlat } from "../../strings.js";
 import type { WinForm } from "../../slices.js";
 import { F64, I32 } from "../../module.js";
-import type { WExpr } from "../../statemachine.js";
+import type { WExpr } from "../../smb/wir.js";
 import { EXC_F64, EXC_BOOL, EXC_STR, STR_VAL } from "../consts/layout.js";
 import { mayBeSlotUndef } from "../ir-facts.js";
 import { VIEW_PRODUCER_METHODS, VIEW_READER_METHODS } from "../string-prescan.js";

@@ -5,7 +5,7 @@ import type { IrExpr, IrLocal, IrRecordShape, IrType } from "../../../ir/nodes.j
 import type { MapInfo } from "../maps.js";
 import { Code } from "../code.js";
 import type { ValType } from "../module.js";
-import type { WFunction } from "../statemachine.js";
+import type { WFunction } from "../smb/wir.js";
 import type { Range } from "../i32.js";
 import { FRAME_SHAPE_PREFIX } from "./consts/layout.js";
 

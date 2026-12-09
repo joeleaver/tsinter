@@ -465,7 +465,11 @@ function installTestText(text, parts, host, tag) {
   const lastImport = [...text.matchAll(importRe)].at(-1);
   if (lastImport) at = lastImport.index + lastImport[0].length;
   else {
-    if (text.includes(`from "${outSpec}/`)) throw new Error(`${tag}: ${file}: imports from ${outSpec} but no part imports found`);
+    // The host's own file may sit in its parts directory (unit SM1's
+    // smb/function-lowering.ts): its import is not a part's.
+    const hostSpec = spec(dir, host.src);
+    const others = [...text.matchAll(new RegExp(`from "(${esc}\\/[^"]+)"`, "g"))].filter((m) => m[1] !== hostSpec);
+    if (others.length) throw new Error(`${tag}: ${file}: imports from ${outSpec} but no part imports found`);
     const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
     const last = sf.statements.filter(ts.isImportDeclaration).at(-1);
     if (!last) throw new Error(`${tag}: ${file}: no imports found`);
@@ -482,14 +486,16 @@ function installTestText(text, parts, host, tag) {
 
 /* Whether every reference under `root` to the class `cls` is in a type
  * (a type reference, an indexed access, a `typeof` query): erased at run
- * time, so a type import of the class serves it. */
+ * time, so a type import of the class serves it. An instantiation
+ * expression (`Cls<T>`, an ExpressionWithTypeArguments, which TypeScript
+ * counts as a type node) is a value. */
 function selfRefsTypeOnly(root, cls, checker) {
   let typeOnly = true;
   const visit = (n) => {
     if (!typeOnly) return;
     if (ts.isIdentifier(n) && n.text !== "this" && checker.getSymbolAtLocation(n)?.declarations?.includes(cls)) {
       let inType = false;
-      for (let p = n.parent; p && p !== root; p = p.parent) if (ts.isTypeNode(p)) inType = true;
+      for (let p = n.parent; p && p !== root; p = p.parent) if (ts.isTypeNode(p) && !ts.isExpressionWithTypeArguments(p)) inType = true;
       if (!inType) typeOnly = false;
     }
     ts.forEachChild(n, visit);

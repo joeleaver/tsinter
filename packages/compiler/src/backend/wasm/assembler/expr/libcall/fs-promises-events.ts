@@ -10,7 +10,7 @@ import { STAT_RAW } from "../../../fsb/tables.js";
 import { emitFlatCast } from "../../../strings.js";
 import { Code } from "../../../code.js";
 import { F64, I32 } from "../../../module.js";
-import type { WExpr } from "../../../statemachine.js";
+import type { WExpr } from "../../../smb/wir.js";
 import type { Assembler } from "../../../emitter.js";
 import type { PartMethods } from "../../install-part.js";
 

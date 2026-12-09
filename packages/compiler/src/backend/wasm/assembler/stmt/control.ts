@@ -4,7 +4,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { I32 } from "../../module.js";
-import type { WExpr, WStmt } from "../../statemachine.js";
+import type { WExpr, WStmt } from "../../smb/wir.js";
 import { capturesOwnBinding } from "../ir-facts.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";

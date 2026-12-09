@@ -22,6 +22,9 @@
  * past the level slot holding the rest (live.ts counts them); only such a
  * hierarchy pays for them.
  *
+ * A Map, Set or byte array keeps its level where typed-containers.ts
+ * says; a byte array's holds 0/1 (a `bit` slot), set to 1 by any raise.
+ *
  * Only three IR nodes touch the slot: `typedIntegrity` raises the level,
  * `typedLevel` reads the level or the word, and `typedDefined` stores
  * into the word. Everything Node does with them (refusing a write, composing
@@ -33,7 +36,7 @@
 import type { IrRecordShape, IrType } from "../../../../ir/nodes.js";
 import { FRAME_SHAPE_PREFIX } from "../consts/layout.js";
 import { type FieldType, I32 } from "../../module.js";
-import type { WExpr } from "../../statemachine.js";
+import type { WExpr } from "../../smb/wir.js";
 import { recordOrderSlot } from "../state.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";
@@ -117,8 +120,9 @@ export const typedIntegrityPart = {
    * and how many spill words follow it (a class hierarchy whose presence
    * bits do not all fit in the slot; live.ts), or null when the
    * representation is not live. */
-  levelSlotOf(e: WExpr): { struct: number; field: number; spill: number } | null {
+  levelSlotOf(e: WExpr): { struct: number; field: number; spill: number; bit?: true } | null {
     const t = e.type;
+    if (t.kind === "map" || t.kind === "set" || t.kind === "bytes") return this.containerLevelSlot(e);
     if (t.kind === "record") {
       const info = this.recordInfo(t.shapeId, e.loc, false);
       return info === null || info.level === null ? null : { struct: info.struct, field: info.level, spill: 0 };
@@ -158,6 +162,16 @@ export const typedIntegrityPart = {
     c.refIsNull();
     c.i32Eqz();
     this.openIf();
+    if (slot.bit === true) {
+      // A byte array's 0/1: any raise makes it non-extensible.
+      c.localGet(v);
+      c.i32Const(1);
+      c.structSet(slot.struct, slot.field);
+      this.close();
+      c.localGet(v);
+      this.releaseScratch(t, v);
+      return;
+    }
     // A level only rises: compare the packed slot with the new level over
     // a zero count (unsigned), then keep the count below it.
     c.localGet(v);
@@ -214,6 +228,11 @@ export const typedIntegrityPart = {
       return;
     }
     c.structGet(slot.struct, this.presenceField(slot, e.defined !== undefined ? e.word : undefined));
+    if (slot.bit === true) {
+      // A byte array's 0/1 is the level itself, and "not 0" as it is.
+      if (e.nonzero !== true) c.f64ConvertI32U();
+      return;
+    }
     if (e.anyDefined === true) {
       c.i32Const(DEFINED_MASK);
       c.i32And();

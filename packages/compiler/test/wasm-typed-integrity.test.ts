@@ -32,9 +32,6 @@ const REFUSALS: { id: string; src: string; message: RegExp }[] = [
   { id: "r01-function", src: "export {};\nfunction f(): number { return 1; }\nObject.freeze(f);\nconsole.log(f());", message: /^SC1090 Object\.freeze of a function, a class or a prototype \(GH #383\) is not supported yet$/ },
   { id: "r02-class", src: "export {};\nclass C { x = 1; }\nObject.seal(C);\nconsole.log(new C().x);", message: /^SC1090 Object\.seal of a function, a class or a prototype \(GH #383\)/ },
   { id: "r03-prototype", src: "export {};\nclass C { x = 1; }\nObject.freeze(C.prototype);\nconsole.log(new C().x);", message: /^SC1090 Object\.freeze of a function, a class or a prototype \(GH #383\)/ },
-  { id: "r05-map", src: "export {};\nconst m = new Map<string, number>();\nObject.freeze(m);\nconsole.log(m.size);", message: /^SC2020 'Object\.freeze of a Map'/ },
-  { id: "r06-set-query", src: "export {};\nconst s = new Set<number>();\nconsole.log(Object.isFrozen(s));", message: /^SC2020 'Object\.isFrozen of a Set'/ },
-  { id: "r07-bytes", src: "export {};\nconst b = new Uint8Array(2);\nObject.seal(b);\nconsole.log(b.length);", message: /^SC2020 'Object\.seal of a typed byte array'/ },
   { id: "r08-runtime-root", src: "export {};\nclass E extends Error { code = 1; }\nconst e = new E(\"m\");\nObject.freeze(e);\nconsole.log(e.code);", message: /^SC2020 'Object\.freeze of an instance of 'E' \(its hierarchy is rooted in the runtime class '%Error'\)'/ },
   // The checker types `Object.freeze(new V())` as Readonly<V>, a record:
   // binding the result takes S125's named copy refusal, never a copy.

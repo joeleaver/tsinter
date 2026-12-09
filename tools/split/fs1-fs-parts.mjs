@@ -138,12 +138,12 @@ export const REPOINTS = [
   // The list of split classes.
   [
     "packages/compiler/test/wasm-install-part.test.ts",
-    " * reinterp/) and UrlEngine (url-whatwg.ts, parts under urlw/). */",
-    " * reinterp/), UrlEngine (url-whatwg.ts, parts under urlw/) and\n * FsBuilder (fs.ts, parts under fsb/). */",
+    " * reinterp/), UrlEngine (url-whatwg.ts, parts under urlw/) and\n * FunctionLowering (smb/function-lowering.ts, parts under smb/). */",
+    " * reinterp/), UrlEngine (url-whatwg.ts, parts under urlw/),\n * FunctionLowering (smb/function-lowering.ts, parts under smb/) and\n * FsBuilder (fs.ts, parts under fsb/). */",
   ],
   [
     "AGENTS.md",
-    "`backend/wasm/reinterp/`) and\n`UrlEngine` (`backend/wasm/url-whatwg.ts`, parts under `backend/wasm/urlw/`)\nare split the same way.\n",
-    "`backend/wasm/reinterp/`),\n`UrlEngine` (`backend/wasm/url-whatwg.ts`, parts under `backend/wasm/urlw/`) and\n`FsBuilder` (`backend/wasm/fs.ts`, parts under `backend/wasm/fsb/`)\nare split the same way.\n",
+    "`UrlEngine` (`backend/wasm/url-whatwg.ts`, parts under `backend/wasm/urlw/`) and\n`FunctionLowering` (`backend/wasm/smb/function-lowering.ts`, parts under `backend/wasm/smb/`)\nare split the same way.\n",
+    "`UrlEngine` (`backend/wasm/url-whatwg.ts`, parts under `backend/wasm/urlw/`),\n`FunctionLowering` (`backend/wasm/smb/function-lowering.ts`, parts under `backend/wasm/smb/`) and\n`FsBuilder` (`backend/wasm/fs.ts`, parts under `backend/wasm/fsb/`)\nare split the same way.\n",
   ],
 ];

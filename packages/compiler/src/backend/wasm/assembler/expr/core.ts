@@ -7,7 +7,7 @@
 import { type IrExpr, typeKey, DYN, REF_TRUTHY_KINDS } from "../../../../ir/nodes.js";
 import { foldNegation } from "../../../float-fold.js";
 import { F64, I32, type ValType } from "../../module.js";
-import type { WExpr } from "../../statemachine.js";
+import type { WExpr } from "../../smb/wir.js";
 import { CANONICAL_NAN } from "../consts/layout.js";
 import { mayBeSlotUndef } from "../ir-facts.js";
 import type { TypedDynResolution } from "../state.js";

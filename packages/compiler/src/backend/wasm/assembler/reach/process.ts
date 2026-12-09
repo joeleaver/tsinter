@@ -1,7 +1,7 @@
 /* Reachability prescans of the process surface: host facts (argv, env,
  * cwd, platform, counts), the output streams, emitWarning, kill, chdir,
  * umask, exit, and the exit and rejection listeners. */
-import type { WModule } from "../../statemachine.js";
+import type { WModule } from "../../smb/wir.js";
 import { reachableFunctionNames } from "./core.js";
 
 /** Does any reachable function reach an argv/env/cwd/platform HOST-FACT

@@ -5,7 +5,7 @@
 import type { IrExpr } from "../../../../ir/nodes.js";
 import { UNDEF_BOOL } from "../../undef.js";
 import { I32 } from "../../module.js";
-import type { WExpr } from "../../statemachine.js";
+import type { WExpr } from "../../smb/wir.js";
 import { mayBeSlotUndef } from "../ir-facts.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";
