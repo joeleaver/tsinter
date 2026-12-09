@@ -2,8 +2,9 @@
  * and a real instance of each, whose fields must not hide them:
  * RegexInterpreterBuilder (regex-interpreter.ts, parts under reinterp/),
  * UrlEngine (url-whatwg.ts, parts under urlw/), FunctionLowering
- * (smb/function-lowering.ts, parts under smb/) and RegexCompilerBuilder
- * (regex-compiler.ts, parts under rxc/). installPart itself:
+ * (smb/function-lowering.ts, parts under smb/), RegexCompilerBuilder
+ * (regex-compiler.ts, parts under rxc/) and DateBuilder (date.ts, parts
+ * under dateb/). installPart itself:
  * wasm-install-part.test.ts. */
 import { describe, expect, test } from "vitest";
 import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
@@ -51,6 +52,16 @@ import { rxcAtomsPart } from "../src/backend/wasm/rxc/atoms.js";
 import { rxcGroupsPart } from "../src/backend/wasm/rxc/groups.js";
 import { rxcParsePart } from "../src/backend/wasm/rxc/parse.js";
 import { rxcAnnexBPart } from "../src/backend/wasm/rxc/annex-b.js";
+import { DateBuilder } from "../src/backend/wasm/date.js";
+import { dateSupportPart } from "../src/backend/wasm/dateb/support.js";
+import { dateCivilPart } from "../src/backend/wasm/dateb/civil.js";
+import { dateIsoPart } from "../src/backend/wasm/dateb/iso.js";
+import { dateUtcPart } from "../src/backend/wasm/dateb/utc.js";
+import { dateScanPart } from "../src/backend/wasm/dateb/scan.js";
+import { dateGrammar1Part } from "../src/backend/wasm/dateb/grammar1.js";
+import { dateGrammar2Part } from "../src/backend/wasm/dateb/grammar2.js";
+import { dateZonePart } from "../src/backend/wasm/dateb/zone.js";
+import { dateParsePart } from "../src/backend/wasm/dateb/parse.js";
 
 describe("the RegexInterpreterBuilder's parts", () => {
   const reInterpParts: [string, object][] = [
@@ -250,5 +261,51 @@ describe("the RegexCompilerBuilder's parts", () => {
     // Control: the instance carries the class's fields as own properties.
     expect(Object.hasOwn(rc, "fns")).toBe(true);
     expect(Object.hasOwn(rc, "g")).toBe(true);
+  });
+});
+
+describe("the DateBuilder's parts", () => {
+  const dateParts: [string, object][] = [
+    ["dateSupportPart", dateSupportPart],
+    ["dateCivilPart", dateCivilPart],
+    ["dateIsoPart", dateIsoPart],
+    ["dateUtcPart", dateUtcPart],
+    ["dateScanPart", dateScanPart],
+    ["dateGrammar1Part", dateGrammar1Part],
+    ["dateGrammar2Part", dateGrammar2Part],
+    ["dateZonePart", dateZonePart],
+    ["dateParsePart", dateParsePart],
+  ];
+
+  test("the parts listed here are exactly the parts date.ts installs", () => {
+    const listed = dateParts.flatMap(([, part]) => Object.keys(part));
+    expect([...installedPartMethods(DateBuilder)].sort()).toEqual(listed.sort());
+  });
+
+  test("every method of every part is on DateBuilder.prototype, as installed, not enumerable", () => {
+    for (const [name, part] of dateParts) {
+      const keys = Object.keys(part);
+      expect(keys.length, name).toBeGreaterThan(0);
+      for (const key of keys) {
+        const d = Object.getOwnPropertyDescriptor(DateBuilder.prototype, key);
+        expect(d?.value, `${name}.${key}`).toBe((part as Record<string, unknown>)[key]);
+        expect(d?.enumerable, `${name}.${key}`).toBe(false);
+      }
+    }
+  });
+
+  // As for the Assembler: a field named like a part member would be an
+  // own property of every instance and hide the member.
+  test("a DateBuilder instance has no own property named like a member installPart put on its prototype", () => {
+    // The constructor only stores its arguments.
+    const mb = {} as ConstructorParameters<typeof DateBuilder>[0];
+    const deps = {} as ConstructorParameters<typeof DateBuilder>[1];
+    const db = new DateBuilder(mb, deps);
+    const names = installedPartMethods(DateBuilder);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((n) => Object.hasOwn(db, n))).toEqual([]);
+    // Control: the instance carries the class's fields as own properties.
+    expect(Object.hasOwn(db, "fns")).toBe(true);
+    expect(Object.hasOwn(db, "deps")).toBe(true);
   });
 });
