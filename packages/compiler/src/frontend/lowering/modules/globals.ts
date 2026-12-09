@@ -23,7 +23,7 @@ import { deadUnmappableBinding, nullishGenericBindingUnitOf } from "../calls/nul
 import { implicitLocalFnInfoOf, implicitLocalFnNodeOf } from "../calls/implicit-instances.js";
 import { isVarDeclared } from "../stmts/hoisting.js";
 import { numericIteratorSourceOf, provenanceElidedConstDecl } from "../stmts/var-statement.js";
-import { streamClassAliasDecl } from "../lower-stream.js";
+import { streamClassAliasDecl } from "../stream/module-calls.js";
 import { bindingNeverWritten, stdlibGlobalAliasDecl } from "../surfaces.js";
 import { nsPathPrefix, trapDeclRootOf } from "../lower-namespaces.js";
 import { collectExpandoMembers } from "../lower-expando.js";
