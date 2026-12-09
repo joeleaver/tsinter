@@ -8,7 +8,9 @@ import { jsFuncNameOf } from "./fn-names.js";
 import { DYN, F64, STRING, VOID, canBoxFuncIntoDyn, type IrExpr, type SrcLoc } from "../../ir/nodes.js";
 import { afterArgs, evaluateArgsFirst } from "./exprs/operands.js";
 import { mayHoldSlotUndef, undefinedAsText } from "./exprs/undef-values.js";
-import { lowerConsoleInspectArg, lowerFormatCall, lowerRuntimeFormat, type RuntimeFormatArg } from "./lower-inspect.js";
+import { lowerConsoleInspectArg } from "./inspect/console-value.js";
+import { lowerFormatCall } from "./inspect/format.js";
+import { lowerRuntimeFormat, type RuntimeFormatArg } from "./inspect/runtime-format.js";
 import { consoleMaySwap, lowerSwappableConsoleCall } from "./console-swap.js";
 
 export type ConsoleMember = "log" | "info" | "debug" | "error" | "warn";

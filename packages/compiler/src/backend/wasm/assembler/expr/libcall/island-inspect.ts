@@ -149,7 +149,7 @@ export const libCallIslandInspectPart = {
         }
         if (e.fn === "insp.buffer") {
           // util.inspect/console.log of a STATICALLY-typed Buffer
-          // (lower-inspect.ts's isBuffer checker-type gate — only reaches
+          // (lowering/inspect/'s isBuffer checker-type gate — only reaches
           // here for a real, u8-elem Buffer): `bufferForm`'s own
           // `<Buffer aa bb ..>` hex renderer, the SAME self-contained
           // helper the dyn walker's BYTES/isBuffer arm calls (inspb/frames.ts).

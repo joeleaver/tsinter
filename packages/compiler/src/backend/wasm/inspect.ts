@@ -5,7 +5,7 @@
  * (`insp.key`); the LAYOUT ENGINE, which is a frame stack driving
  * reduceToSingleString and groupArrayElements plus the `<ref *N>` /
  * `[Circular *N]` protocol; and the error leaf. The frontend
- * (lower-inspect.ts) owns the per-type TRAVERSAL and calls all of it
+ * (lowering/inspect/) owns the per-type TRAVERSAL and calls all of it
  * through `insp.*` libCalls — what lives here is everything a static type
  * cannot know.
  *
@@ -73,7 +73,7 @@
  * NON-REENTRANCY, the argument the globals need: the synthesized
  * traversals never call user code. util.inspect's escape hatches — a
  * getter, a custom `inspect` method, a `toString` — are all FRONTEND-
- * fenced (lower-inspect.ts refuses accessor-carrying shapes, subclassed
+ * fenced (lowering/inspect/support.ts refuses accessor-carrying shapes, subclassed
  * classes, and function values by name), so no program can re-enter a
  * render mid-region. Nesting that DOES occur is LIFO and the mark handles
  * it: an entry's value string is taken (popping its region) before the
@@ -181,7 +181,7 @@ export class InspectBuilder {
    * stack costs one allocation for the whole render.
    *
    * ENTRIES ARE FINISHED RENDERINGS, never open buffer regions. The
-   * frontend guarantees it — lower-inspect.ts concatenates key, ": " and
+   * frontend guarantees it — lowering/inspect/helper.ts concatenates key, ": " and
    * the child's rendering into one value before calling insp.entry — and
    * the engine must keep it that way: an entry held open as a region would
    * sit under the marks that `insp.end` and grid rows take, and the LIFO
