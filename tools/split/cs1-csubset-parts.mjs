@@ -94,13 +94,13 @@ export const REPOINTS = [
   // Where each split class's parts are checked.
   [
     "packages/compiler/test/wasm-install-part.test.ts",
-    " * node:events registry), wasm-install-part-dc.test.ts\n * (diagnostics_channel and AsyncLocalStorage) and\n * wasm-install-part-child.test.ts (the child_process builders). */",
-    " * node:events registry), wasm-install-part-dc.test.ts\n * (diagnostics_channel and AsyncLocalStorage),\n * wasm-install-part-child.test.ts (the child_process builders) and\n * wasm-install-part-csubset.test.ts (the C-subset function compiler). */",
+    " * wasm-install-part-child.test.ts (the child_process builders) and\n * wasm-install-part-zlib.test.ts (the node:zlib builder). */",
+    " * wasm-install-part-child.test.ts (the child_process builders),\n * wasm-install-part-zlib.test.ts (the node:zlib builder) and\n * wasm-install-part-csubset.test.ts (the C-subset function compiler). */",
   ],
   // The list of split classes.
   [
     "AGENTS.md",
-    "`DcBuilder` (`backend/wasm/dc.ts`, parts under `backend/wasm/dcb/`) and\n`ChildAsyncBuilder` (`backend/wasm/childasync.ts`, parts under `backend/wasm/childasyncb/`)\nare split the same way.\n",
-    "`DcBuilder` (`backend/wasm/dc.ts`, parts under `backend/wasm/dcb/`),\n`ChildAsyncBuilder` (`backend/wasm/childasync.ts`, parts under `backend/wasm/childasyncb/`) and\n`FnGen` (`backend/wasm/csubset.ts`, parts under `backend/wasm/csubsetb/`)\nare split the same way.\n",
+    "`ChildAsyncBuilder` (`backend/wasm/childasync.ts`, parts under `backend/wasm/childasyncb/`) and\n`ZlibBuilder` (`backend/wasm/zlib.ts`, parts under `backend/wasm/zlibb/`)\nare split the same way.\n",
+    "`ChildAsyncBuilder` (`backend/wasm/childasync.ts`, parts under `backend/wasm/childasyncb/`),\n`ZlibBuilder` (`backend/wasm/zlib.ts`, parts under `backend/wasm/zlibb/`) and\n`FnGen` (`backend/wasm/csubset.ts`, parts under `backend/wasm/csubsetb/`)\nare split the same way.\n",
   ],
 ];
