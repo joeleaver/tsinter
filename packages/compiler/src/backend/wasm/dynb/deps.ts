@@ -291,8 +291,9 @@ export interface DynDeps {
   views?: true;
   /** SEMANTICS.md S156: present ONLY where some view carries an
    * integrity accessor (jsView `integ`, frontend integrity-views.ts), so
-   * om.isIntegrity, om.integrity and om.delete grow their view arms
-   * nowhere else. */
+   * om.isIntegrity and om.delete grow their view arms nowhere else
+   * (om.integrity's stays on `views`: its no-accessor branch is the named
+   * stop for a dynamic freeze of an out-of-tier view). */
   viewInteg?: true;
   /** Unit A2: present ONLY in a module that defines an island GETTER
    * (jsOp defineGetter — the emitter's static prescan), so every OBJ
