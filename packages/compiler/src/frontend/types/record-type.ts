@@ -2,7 +2,7 @@
  * provenance checks), the walk that runs it in a hook frame, and the
  * mapped-shape and generic-callable-member tests it shares with the
  * blocker descriptions. */
-import { isDtsMirrorPath } from "../npm-static.js";
+import { foreignDtsDecl, isProgramOwnedDtsDecl } from "./program-dts.js";
 import * as ts from "../ts7/adapter.js";
 import {
   type IrType,
@@ -50,7 +50,7 @@ export function isMappedShape(t: ts.Type): boolean {
  * field walk instead; an intersection passes when every part is itself an
  * ordinary provenance-passing object type (class parts keep their nominal
  * identity and never flatten into a struct). */
-function recordProvenanceOk(t: ts.Type, checker: ts.TypeChecker): boolean {
+function recordProvenanceOk(t: ts.Type, checker: ts.TypeChecker, ctx: TypeMapperCtx): boolean {
   if (t.isIntersectionType()) {
     return t.getTypes().every(
       (part) => {
@@ -59,7 +59,7 @@ function recordProvenanceOk(t: ts.Type, checker: ts.TypeChecker): boolean {
           !(partSym && partSym.flags & ts.SymbolFlags.Class) &&
           checker.getCallSignatures(part).length === 0 &&
           checker.getConstructSignatures(part).length === 0 &&
-          recordProvenanceOk(part, checker);
+          recordProvenanceOk(part, checker, ctx);
       },
     );
   }
@@ -67,7 +67,7 @@ function recordProvenanceOk(t: ts.Type, checker: ts.TypeChecker): boolean {
   const tSym = t.getSymbol();
   const decls = tSym ? checker.declarationsOf(tSym) : undefined;
   if (!decls || decls.length === 0) return false;
-  return !decls.some((d) => d.getSourceFile().isDeclarationFile && !isDtsMirrorPath(d.getSourceFile().fileName));
+  return !decls.some((d) => foreignDtsDecl(d, ctx.isStdlibFile));
 }
 
 /** A GENERIC-callable member type (`m<T>(x: T): T` / `f: <T>(x: T) => T` in
@@ -260,7 +260,7 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
     checker.getPropertiesOfType(widened).length === 0;
   // Node option records (NODE_OPTION_RECORDS) are data shapes by contract.
   const optionRecord = isNodeOptionRecordType(widened, ctx);
-  if (!recordProvenanceOk(widened, checker) && !pureIndexShape && !anonymousEmpty && !optionRecord) return null;
+  if (!recordProvenanceOk(widened, checker, ctx) && !pureIndexShape && !anonymousEmpty && !optionRecord) return null;
   // Checker-computed shapes (no user declaration) need two extra fences in
   // the member walk below; see the comments there.
   const computed = widened.isIntersectionType() || isMappedShape(widened);
@@ -347,7 +347,7 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
               (ts.isObjectLiteralExpression(d.parent) ||
                 ts.isInterfaceDeclaration(d.parent) ||
                 d.parent.kind === ts.SyntaxKind.TypeLiteral) &&
-              !d.getSourceFile().isDeclarationFile &&
+              (!d.getSourceFile().isDeclarationFile || isProgramOwnedDtsDecl(d, ctx.isStdlibFile)) &&
               // JS-file literals keep their paths — except, on the WasmGC
               // lanes, an npm package's own literal (@clack/prompts'
               // spinner result `{ start, …, get isCancelled() {} }`): its
@@ -393,7 +393,7 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
       const optionMember = isNodeOptionMember(p, ctx);
       if (
         computed && !optionMember &&
-        checker.declarationsOf(p).some((d) => d.getSourceFile().isDeclarationFile && !isDtsMirrorPath(d.getSourceFile().fileName))
+        checker.declarationsOf(p).some((d) => foreignDtsDecl(d, ctx.isStdlibFile))
       ) {
         return null;
       }
