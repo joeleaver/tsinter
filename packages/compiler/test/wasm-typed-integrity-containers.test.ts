@@ -105,6 +105,32 @@ console.log(Object.isFrozen(m), Object.isFrozen(s), Object.isExtensible(s));
 Object.preventExtensions(s);
 console.log(Object.isFrozen(s), m.get(1), s.size);`,
   },
+  {
+    // Naming the outer Map's struct maps a function type whose signature
+    // names the inner Map, interning the inner struct first: it must
+    // still learn that it is live (the slot is not a silent no-op).
+    id: "map-named-inside-a-function-array",
+    src: `export {};
+const outer = new Map<string, ((m: Map<string, number>) => number)[]>();
+Object.freeze(outer); console.log(Object.isFrozen(outer));
+const inner = new Map<string, number>();
+Object.freeze(inner); console.log(Object.isFrozen(inner), Object.isExtensible(inner));
+outer.set("f", [(m) => m.size]);
+console.log(outer.get("f")![0]!(inner));`,
+  },
+  {
+    id: "map-named-inside-a-nested-map",
+    src: `export {};
+const outer = new Map<string, Map<string, (m: Map<string, number>) => number>>();
+Object.freeze(outer); console.log(Object.isFrozen(outer));
+const inner = new Map<string, number>([["a", 1]]);
+Object.seal(inner); console.log(Object.isFrozen(inner), Object.isSealed(inner));
+const mid = new Map<string, (m: Map<string, number>) => number>();
+console.log(Object.isExtensible(mid));
+mid.set("g", (m) => m.get("a")!);
+outer.set("h", mid);
+console.log(outer.get("h")!.get("g")!(inner));`,
+  },
 ];
 
 describe("S156 Maps, Sets and typed arrays: rows against Node", () => {

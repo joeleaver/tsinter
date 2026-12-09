@@ -19,13 +19,14 @@
  *     (`om.isIntegrity`), since a typed array crosses by reference.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
+import { type IrType, typeKey } from "../../../../ir/nodes.js";
 import type { WExpr, WModule } from "../../statemachine.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";
 
-/** Per Assembler: the map struct keys that carry a level slot, as far as
- * they are known yet. */
-const mapKeys = new WeakMap<object, Set<string>>();
+/** Per Assembler: the coarse names (coarseStructName) of the live Map and
+ * Set types (live.ts), named once. */
+const liveNames = new WeakMap<object, ReadonlySet<string>>();
 
 /** A level slot of a Map, Set or byte array: `bit` when it holds 0/1
  * (a byte array's) rather than the packed level. */
@@ -36,38 +37,57 @@ export interface ContainerSlot {
   bit?: true;
 }
 
-/** Can `t`'s map struct key be named without interning a type (vecKeyFor
- * maps a function or class value's type first)? */
-function plainName(kind: string): boolean {
-  return kind !== "func" && kind !== "classval";
-}
+type MapLike = IrType & { kind: "map" | "set" };
 
 export const typedContainersPart = {
-  /** MapBuilder's `levelLive`: does map struct `key` carry a level slot?
-   * The keys of the live Map and Set types (live.ts) are named once, on
-   * the first question, the plain ones first (as vecLevelLive does); a
-   * struct interned without the slot before its key was known cannot be
-   * given one, and that program refuses by name. */
-  mapLevelLive(key: string): boolean {
+  /** A name for `t` that its vecKeyFor (assembler/types/containers.ts)
+   * coarsens, built without interning a type: vecKeyFor with every
+   * function and class value named alike. Those are vecKeyFor's only arms
+   * that map a type to name it (by its closure or class object type
+   * index), and mapping a type can intern map structs. So two types with
+   * one vecKeyFor share this name; two with one name may not share a
+   * vecKeyFor, which costs only an unused level slot. */
+  coarseVecName(t: IrType): string {
+    switch (t.kind) {
+      case "func":
+        return "fn";
+      case "classval":
+        return "clsv";
+      case "array":
+        return `vec(${this.coarseVecName(t.elem)})`;
+      case "map":
+        return `map(${this.coarseVecName(t.key)},${this.coarseVecName(t.value)})`;
+      case "set":
+        return `set(${this.coarseVecName(t.elem)})`;
+      default:
+        return this.vecKeyFor(t);
+    }
+  },
+
+  /** mapStructKey (keys/map-info.ts), with coarseVecName for vecKeyFor. */
+  coarseStructName(t: MapLike): string {
+    const keyType = t.kind === "map" ? t.key : t.elem;
+    const valueType: IrType = t.kind === "map" ? t.value : { kind: "f64" };
+    const plainKey = keyType.kind === "f64" || keyType.kind === "string" || keyType.kind === "symbol" || keyType.kind === "netServer";
+    const keyName = plainKey ? this.coarseVecName(keyType) : `key:${typeKey(keyType)}`;
+    return `map(${keyName},${this.coarseVecName(valueType)})`;
+  },
+
+  /** Does `t`'s map struct carry a level slot? mapInfoFor asks as it
+   * interns the struct. Yes when some live Map or Set type (live.ts)
+   * shares its coarse name. Naming interns nothing, so the whole live set
+   * is settled before any struct is asked about, in whatever order the
+   * structs are interned (a function type's key, named on the way to
+   * another struct, interns the map structs its signature names). */
+  mapLevelLive(t: MapLike): boolean {
     const live = this.integrityLive.maps;
     if (live.size === 0) return false;
-    let known = mapKeys.get(this);
-    if (known === undefined) {
-      const keys = new Set<string>();
-      known = keys;
-      mapKeys.set(this, keys);
-      const types = [...live.values()];
-      const plain = (t: (typeof types)[number]): boolean =>
-        t.kind === "set" ? plainName(t.elem.kind) : plainName(t.key.kind) && plainName(t.value.kind);
-      for (const t of types) if (plain(t)) keys.add(this.mapStructKey(t));
-      for (const t of types) {
-        if (plain(t)) continue;
-        const k = this.mapStructKey(t);
-        if (this.maps.infos.get(k)?.level === null) this.refuse(`typedIntegrity:map-interned-before-live:${k}`);
-        keys.add(k);
-      }
+    let names = liveNames.get(this);
+    if (names === undefined) {
+      names = new Set([...live.values()].map((m) => this.coarseStructName(m)));
+      liveNames.set(this, names);
     }
-    return known.has(key);
+    return names.has(this.coarseStructName(t));
   },
 
   /** Does `$bytes` carry its level field? Asked once, before `$bytes` is
@@ -85,7 +105,14 @@ export const typedContainersPart = {
     const t = e.type;
     if (t.kind === "map" || t.kind === "set") {
       const info = this.mapInfoFor(t, e.loc, false);
-      return info === null || info.level === null ? null : { struct: info.struct, field: info.level, spill: 0 };
+      if (info === null) return null;
+      // A live type's struct always learns so as it is interned (above).
+      // One without the slot would make this freeze a silent no-op.
+      if (info.level === null && this.mapLevelLive(t)) {
+        this.refuse(`typedIntegrity:map-interned-before-live:${this.mapStructKey(t)}`, e.loc);
+        return null;
+      }
+      return info.level === null ? null : { struct: info.struct, field: info.level, spill: 0 };
     }
     if (t.kind === "bytes") {
       const field = this.bytesB.levelField();
@@ -97,6 +124,8 @@ export const typedContainersPart = {
 
 declare module "../../emitter.js" {
   interface Assembler {
+    coarseVecName: (typeof typedContainersPart)["coarseVecName"];
+    coarseStructName: (typeof typedContainersPart)["coarseStructName"];
     mapLevelLive: (typeof typedContainersPart)["mapLevelLive"];
     bytesLevelLive: (typeof typedContainersPart)["bytesLevelLive"];
     containerLevelSlot: (typeof typedContainersPart)["containerLevelSlot"];

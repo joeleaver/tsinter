@@ -145,7 +145,6 @@ export const buildersValuesPart = {
       // exposing the struct/field indices themselves, so maps.ts never
       // needs to know symbols.ts's own type-section layout.
       readSymId: (c) => c.structGet(this.syms.structType(), this.syms.idField()),
-      levelLive: (key) => this.mapLevelLive(key),
     }, this.idKeys);
     return this.mapsField;
   },

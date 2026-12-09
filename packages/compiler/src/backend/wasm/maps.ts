@@ -168,11 +168,6 @@ export interface MapDeps {
    * as one closure so this file never needs symbols.ts's own struct or
    * field index. */
   readSymId: (c: Code) => void;
-  /** SEMANTICS.md S156: does the map struct of `key` carry an integrity
-   * level slot (assembler/integrity/typed-containers.ts: some Map or Set
-   * type of this representation is both frozen and observed)? Asked once
-   * per key, when its struct is first interned. Absent: none does. */
-  levelLive?: (key: string) => boolean;
 }
 
 function memoKeyFns(f: () => MapKeyFns): () => MapKeyFns {
@@ -206,14 +201,14 @@ export class MapBuilder {
     valVal: ValType,
     valStorage: StorageType,
     keyFns?: () => MapKeyFns,
+    /** SEMANTICS.md S156: does this struct carry an integrity level slot
+     * (assembler/integrity/typed-containers.ts mapLevelLive: some Map or
+     * Set type of this representation is both frozen and observed)? Read
+     * only when the struct is first interned. */
+    level = false,
   ): MapInfo {
     const existing = this.infos.get(key);
     if (existing !== undefined) return existing;
-    const level = this.deps.levelLive?.(key) === true;
-    // Answering may have interned this very key (a function value's key
-    // names its signature's types).
-    const interned = this.infos.get(key);
-    if (interned !== undefined) return interned;
     const keysBufType = this.mb.arrayType(keyVal, true);
     const valsBufType = this.mb.arrayType(valStorage, true);
     const liveBufType = this.mb.arrayType("i8", true);

@@ -72,7 +72,7 @@ export const keysMapInfoPart = {
     // the placeholder fired (mapValRepFor's own doc), so this call site
     // (mapTypeSoft's own map/set arm) falls back to I32 without a refuse.
     if (vr === null) return null;
-    return this.maps.info(this.mapStructKey(t), kr.kind, kr.val, vr.kind, vr.val, vr.storage, kr.fns);
+    return this.maps.info(this.mapStructKey(t), kr.kind, kr.val, vr.kind, vr.val, vr.storage, kr.fns, this.mapLevelLive(t));
   },
 
   /** The interning key of `t`'s map struct (a Map or Set type), named
