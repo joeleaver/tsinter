@@ -104,10 +104,8 @@ const SIZE_PENDING = [
   // one 1452-line method (invokeRaw: the per-name prototype-method ladder) whose body is one build over shared locals
   // and closures (argAt, bailIfPending, loadArr, forLoop, ...); not cut by a pure move
   "backend/wasm/dynb/invoke-raw.ts",
-  "backend/wasm/events.ts",
   "backend/wasm/fetch.ts",
   "backend/wasm/fs-ladders.ts",
-  "backend/wasm/hostev.ts",
   "backend/wasm/http-llhttp.ts",
   // one 1096-line method (dynV: the dyn walker) whose body is one build over shared locals and closures; not cut by a
   // pure move

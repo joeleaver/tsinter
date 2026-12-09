@@ -87,10 +87,12 @@ function dirOf(f: string): string | null {
   return f.includes("/") ? f.slice(0, f.indexOf("/")) : null;
 }
 
-/** The parts directories of a split class's root file: the top-level
- * directories of the modules its `installPart(Class, part)` calls take
- * their parts from (`import { dcTypesPart } from "./dcb/types.js"`). */
-function partDirs(file: string, text: string): Set<string> {
+/** Each `installPart(` call in a file, with the top-level directory of the
+ * module its part is imported from (`installPart(DcBuilder, dcTypesPart)`
+ * with `import { dcTypesPart } from "./dcb/types.js"` → `dcb`), or null
+ * for a call this cannot read: not `installPart(Class, part)`, or a part
+ * not imported from a module in a directory. */
+function installPartCalls(file: string, text: string): { call: string; dir: string | null }[] {
   const t = code(text);
   const from = new Map<string, string>();
   for (const m of t.matchAll(/\bimport\s+(?:type\s+)?\{([^}]*)\}\s*from\s*"(\.[^"]+)"/g)) {
@@ -99,13 +101,18 @@ function partDirs(file: string, text: string): Set<string> {
       if (local !== "") from.set(local, m[2]!);
     }
   }
-  const dirs = new Set<string>();
-  for (const m of t.matchAll(/\binstallPart\(\s*\w+\s*,\s*(\w+)\s*\)/g)) {
-    const rel = from.get(m[1]!);
-    const d = rel === undefined ? null : dirOf(posix.join(posix.dirname(file), rel));
-    if (d !== null) dirs.add(d);
-  }
-  return dirs;
+  return [...t.matchAll(/\binstallPart\(([^()]*)\)?/g)].map((m) => {
+    const part = m[0].endsWith(")") ? /^\s*\w+\s*,\s*(\w+)\s*$/.exec(m[1]!)?.[1] : undefined;
+    const rel = part === undefined ? undefined : from.get(part);
+    return { call: m[0], dir: rel === undefined ? null : dirOf(posix.join(posix.dirname(file), rel)) };
+  });
+}
+
+/** The parts directories of a split class's root file: the top-level
+ * directories of the modules its `installPart(Class, part)` calls take
+ * their parts from. */
+function partDirs(file: string, text: string): Set<string> {
+  return new Set(installPartCalls(file, text).flatMap((c) => (c.dir === null ? [] : [c.dir])));
 }
 
 /** For each file, the handle-returning methods its class defines in OTHER
@@ -204,6 +211,17 @@ describe("dyn-array access (GH #214)", () => {
       const n = hits.filter((h) => h.startsWith(`${a.file}:`) && h.endsWith(`: ${a.op}`)).length;
       expect(n, `${a.file} ${a.op} (${a.why})`).toBe(a.n);
     }
+  });
+
+  // partDirs pairs a split class's root file with its parts directories
+  // by reading its installPart calls: a call in a form it cannot read
+  // would unpair them silently, and the scan above would miss reads.
+  test("every installPart call in the backend names a part from a parts directory", () => {
+    const calls = files
+      .filter((f) => f !== "assembler/install-part.ts")
+      .flatMap((f) => installPartCalls(f, src.get(f)!).map((c) => ({ f, ...c })));
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.filter((c) => c.dir === null).map((c) => `${c.f}: ${c.call}`)).toEqual([]);
   });
 
   test("the scan catches a raw read when there is one", () => {

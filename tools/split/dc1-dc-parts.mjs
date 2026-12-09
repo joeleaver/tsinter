@@ -147,14 +147,14 @@ export const REPOINTS = [
   // Where each split class's parts are checked.
   [
     "packages/compiler/test/wasm-install-part.test.ts",
-    " * representations), wasm-install-part-node-lib.test.ts (the builders of\n * Node library modules) and wasm-install-part-engines.test.ts (the regex\n * interpreter, the WHATWG URL engine, the resumable-function lowering\n * and the regex compiler). */",
-    " * representations), wasm-install-part-node-lib.test.ts (the builders of\n * Node library modules), wasm-install-part-engines.test.ts (the regex\n * interpreter, the WHATWG URL engine, the resumable-function lowering\n * and the regex compiler) and wasm-install-part-dc.test.ts\n * (diagnostics_channel and AsyncLocalStorage). */",
+    " * interpreter, the WHATWG URL engine, the resumable-function lowering\n * and the regex compiler) and wasm-install-part-events.test.ts (the\n * node:events registry). */",
+    " * interpreter, the WHATWG URL engine, the resumable-function lowering\n * and the regex compiler), wasm-install-part-events.test.ts (the\n * node:events registry) and wasm-install-part-dc.test.ts\n * (diagnostics_channel and AsyncLocalStorage). */",
   ],
   // The list of split classes.
   [
     "AGENTS.md",
-    "`FsBuilder` (`backend/wasm/fs.ts`, parts under `backend/wasm/fsb/`) and\n`RegexCompilerBuilder` (`backend/wasm/regex-compiler.ts`, parts under `backend/wasm/rxc/`)\nare split the same way.\n",
-    "`FsBuilder` (`backend/wasm/fs.ts`, parts under `backend/wasm/fsb/`),\n`RegexCompilerBuilder` (`backend/wasm/regex-compiler.ts`, parts under `backend/wasm/rxc/`) and\n`DcBuilder` (`backend/wasm/dc.ts`, parts under `backend/wasm/dcb/`)\nare split the same way.\n",
+    "`HostEvBuilder` (`backend/wasm/hostev.ts`, parts under `backend/wasm/hostevb/`) and\n`EventsBuilder` (`backend/wasm/events.ts`, parts under `backend/wasm/eventsb/`)\nare split the same way.\n",
+    "`HostEvBuilder` (`backend/wasm/hostev.ts`, parts under `backend/wasm/hostevb/`),\n`EventsBuilder` (`backend/wasm/events.ts`, parts under `backend/wasm/eventsb/`) and\n`DcBuilder` (`backend/wasm/dc.ts`, parts under `backend/wasm/dcb/`)\nare split the same way.\n",
   ],
   // The dyn-array access scan: DcBuilder's raw reads of its own frame and
   // subscriber lists go through dynBufT, which now lives in dcb/types.ts
@@ -201,10 +201,12 @@ export const REPOINTS = [
       "  return f.includes(\"/\") ? f.slice(0, f.indexOf(\"/\")) : null;\n" +
       "}\n" +
       "\n" +
-      "/** The parts directories of a split class's root file: the top-level\n" +
-      " * directories of the modules its `installPart(Class, part)` calls take\n" +
-      " * their parts from (`import { dcTypesPart } from \"./dcb/types.js\"`). */\n" +
-      "function partDirs(file: string, text: string): Set<string> {\n" +
+      "/** Each `installPart(` call in a file, with the top-level directory of the\n" +
+      " * module its part is imported from (`installPart(DcBuilder, dcTypesPart)`\n" +
+      " * with `import { dcTypesPart } from \"./dcb/types.js\"` \u2192 `dcb`), or null\n" +
+      " * for a call this cannot read: not `installPart(Class, part)`, or a part\n" +
+      " * not imported from a module in a directory. */\n" +
+      "function installPartCalls(file: string, text: string): { call: string; dir: string | null }[] {\n" +
       "  const t = code(text);\n" +
       "  const from = new Map<string, string>();\n" +
       "  for (const m of t.matchAll(/\\bimport\\s+(?:type\\s+)?\\{([^}]*)\\}\\s*from\\s*\"(\\.[^\"]+)\"/g)) {\n" +
@@ -213,13 +215,18 @@ export const REPOINTS = [
       "      if (local !== \"\") from.set(local, m[2]!);\n" +
       "    }\n" +
       "  }\n" +
-      "  const dirs = new Set<string>();\n" +
-      "  for (const m of t.matchAll(/\\binstallPart\\(\\s*\\w+\\s*,\\s*(\\w+)\\s*\\)/g)) {\n" +
-      "    const rel = from.get(m[1]!);\n" +
-      "    const d = rel === undefined ? null : dirOf(posix.join(posix.dirname(file), rel));\n" +
-      "    if (d !== null) dirs.add(d);\n" +
-      "  }\n" +
-      "  return dirs;\n" +
+      "  return [...t.matchAll(/\\binstallPart\\(([^()]*)\\)?/g)].map((m) => {\n" +
+      "    const part = m[0].endsWith(\")\") ? /^\\s*\\w+\\s*,\\s*(\\w+)\\s*$/.exec(m[1]!)?.[1] : undefined;\n" +
+      "    const rel = part === undefined ? undefined : from.get(part);\n" +
+      "    return { call: m[0], dir: rel === undefined ? null : dirOf(posix.join(posix.dirname(file), rel)) };\n" +
+      "  });\n" +
+      "}\n" +
+      "\n" +
+      "/** The parts directories of a split class's root file: the top-level\n" +
+      " * directories of the modules its `installPart(Class, part)` calls take\n" +
+      " * their parts from. */\n" +
+      "function partDirs(file: string, text: string): Set<string> {\n" +
+      "  return new Set(installPartCalls(file, text).flatMap((c) => (c.dir === null ? [] : [c.dir])));\n" +
       "}\n" +
       "\n" +
       "/** For each file, the handle-returning methods its class defines in OTHER\n" +
@@ -311,5 +318,22 @@ export const REPOINTS = [
       "    expect(at(\"p/a.ts\")).toEqual([\"1\"]);\n" +
       "    // A top-level file that installs nothing from p/ does not get its methods.\n" +
       "    expect(at(\"s.ts\")).toEqual([]);\n",
+  ],
+  // Every installPart call is one partDirs reads.
+  [
+    DYN_ACCESS,
+    "  test(\"the scan catches a raw read when there is one\", () => {\n",
+    "  // partDirs pairs a split class's root file with its parts directories\n" +
+      "  // by reading its installPart calls: a call in a form it cannot read\n" +
+      "  // would unpair them silently, and the scan above would miss reads.\n" +
+      "  test(\"every installPart call in the backend names a part from a parts directory\", () => {\n" +
+      "    const calls = files\n" +
+      "      .filter((f) => f !== \"assembler/install-part.ts\")\n" +
+      "      .flatMap((f) => installPartCalls(f, src.get(f)!).map((c) => ({ f, ...c })));\n" +
+      "    expect(calls.length).toBeGreaterThan(0);\n" +
+      "    expect(calls.filter((c) => c.dir === null).map((c) => `${c.f}: ${c.call}`)).toEqual([]);\n" +
+      "  });\n" +
+      "\n" +
+      "  test(\"the scan catches a raw read when there is one\", () => {\n",
   ],
 ];
