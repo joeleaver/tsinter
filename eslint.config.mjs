@@ -127,7 +127,9 @@ const SIZE_PENDING = [
   "backend/wasm/process.ts",
   "backend/wasm/promises.ts",
   "backend/wasm/regex-compiler.ts",
-  "backend/wasm/regex-interpreter.ts",
+  // one 1,526-line method (execAt: the lre_exec port proper, one dispatch loop over every opcode on shared
+  // locals); not cut by a pure move
+  "backend/wasm/reinterp/exec-at.ts",
   "backend/wasm/regex-state.ts",
   "backend/wasm/ropes.ts",
   "backend/wasm/strings.ts",
@@ -167,7 +169,8 @@ const SIZE_PENDING = [
   "frontend/lowering/record-order.ts",
   "frontend/lowering/surfaces.ts",
   "frontend/ts7/checker.ts",
-  "frontend/types.ts",
+  // one 2100-line function (mapTypeInner) and the five functions that assign its module-level counters with it (an ES module binding is assigned only in its own module); cut in a later refactor unit, not a pure move
+  "frontend/types/map-type.ts",
 ];
 
 /* Lines as the max-lines rule counts them: ESLint's line split, without

@@ -17,7 +17,7 @@ import { v8CallSpelling } from "./calls/v8-spelling.js";
 import { isJsSourceFileName } from "../shared.js";
 import { typedErrorAsJsval } from "./typed-error-dyn.js";
 import { stdlibGlobalNameOf } from "./surfaces.js";
-import { declaredDynamicSymbol } from "../types.js";
+import { declaredDynamicSymbol } from "../types/provenance.js";
 
 /** The object model serves the one-world WasmGC lowering (not the
  * embedded engine's --dynamic island, which has its own). */

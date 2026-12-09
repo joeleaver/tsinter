@@ -19,7 +19,8 @@ import { asIrModule, FRAME_BASE, type WFunction, type WModule } from "../src/bac
 import { computeMayThrow } from "../src/backend/emission/may-throw.js";
 import { emitWasmModule, surveyWasmModule } from "../src/backend/wasm/emitter.js";
 import { compile } from "../src/index.js";
-import { computeGenResultArms, genResultRecord, ShapeRegistry, UnionRegistry } from "../src/frontend/types.js";
+import { computeGenResultArms, genResultRecord } from "../src/frontend/types/generators.js";
+import { ShapeRegistry, UnionRegistry } from "../src/frontend/types/registries.js";
 import {
   assign,
   asyncModule,

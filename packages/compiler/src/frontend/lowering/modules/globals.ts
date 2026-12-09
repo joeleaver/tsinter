@@ -27,7 +27,7 @@ import { streamClassAliasDecl } from "../lower-stream.js";
 import { bindingNeverWritten, stdlibGlobalAliasDecl } from "../surfaces.js";
 import { nsPathPrefix, trapDeclRootOf } from "../lower-namespaces.js";
 import { collectExpandoMembers } from "../lower-expando.js";
-import { isUnitOnlyTsType, unitOnlyUnion } from "../../types.js";
+import { isUnitOnlyTsType, unitOnlyUnion } from "../../types/type-queries.js";
 import { decoratorNodesOf, guaranteedDecorationThrow } from "../classes/decorators.js";
 import { genericIfaceBindingKeepsClass } from "../classes/generics.js";
 import { erasedDefaultKind } from "../erased-default-export.js";

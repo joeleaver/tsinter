@@ -5,7 +5,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { IrExpr, VOID, isUnitType } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
-import { isGenericCallableMemberType } from "../../types.js";
+import { isGenericCallableMemberType } from "../../types/record-type.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import { exactInstanceClassOf, findGenericMethodOn } from "../classes/hierarchy.js";
 import { lowerClassGenericMethodCall } from "../classes/generics.js";

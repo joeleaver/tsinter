@@ -9,7 +9,7 @@ import { DYN, IrType, JSVAL, RUNTIME_ERROR_CLASSES, UNDEFINED_T, VOID, isUnitTyp
 import { implicitAnyParamSymbolsOf, implicitMonoFile } from "../calls/implicit-instances.js";
 import { type GenericFnInfo } from "../calls/generic-instances.js";
 import { type ParamShape } from "../calls/params.js";
-import { isGenericCallableMemberType } from "../../types.js";
+import { isGenericCallableMemberType } from "../../types/record-type.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { npmStaticPackageOfPath } from "../../npm-static.js";
 import { uniqueSymbolKeyOf } from "../exprs/field-target.js";

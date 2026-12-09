@@ -6,7 +6,7 @@ import { F64, IrExpr, IrType, STRING, SrcLoc, isUnitType } from "../../../ir/nod
 import { droppableStatic } from "../exprs/operands.js";
 import { isGlobalUndefined } from "../exprs/undef-values.js";
 import { locOf } from "../../program.js";
-import { typeKey } from "../../types.js";
+import { typeKey } from "../../../ir/nodes.js";
 import { concatAll, throwTypeError } from "../lower-dyn-walks.js";
 
 /** What a comparator argument of static type undefined leaves to evaluate once its

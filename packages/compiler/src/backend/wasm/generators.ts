@@ -38,7 +38,7 @@
  * (the emitter, stage A2c slice 4b) need V's actual arms to find a
  * concrete operand's TAG, and getting that wrong is a silent miscompile,
  * never a validation failure, so it is IMPORTED from `computeGenResultArms`
- * (frontend/types.ts) rather than re-derived here — the same increment-
+ * (frontend/types/generators.ts) rather than re-derived here — the same increment-
  * 6/7/10 "shared by construction, never re-derive" lesson increment 13's
  * vtable numbering already applies, in a new costume. This builder still
  * holds no ShapeRegistry/UnionRegistry (a live, mutating registry) — the
@@ -65,7 +65,7 @@ import { typeKey } from "../../ir/nodes.js";
 // frontend by construction, never re-derived. Moving computeGenResultArms out of
 // frontend/ is a separate change.
 // eslint-disable-next-line no-restricted-imports
-import { computeGenResultArms, type GenResultArms } from "../../frontend/types.js";
+import { computeGenResultArms, type GenResultArms } from "../../frontend/types/generators.js";
 import { I32, ModuleBuilder, type ValType } from "./module.js";
 
 /** `state` values. */
@@ -124,7 +124,7 @@ export interface GenInfo {
     resume: number;
   };
   /** V's arm list — `computeGenResultArms(yieldT, retT, deps.unionArms)`,
-   * the SAME pure algorithm `genResultRecord` (frontend/types.ts) interns
+   * the SAME pure algorithm `genResultRecord` (frontend/types/generators.ts) interns
    * through, imported rather than re-derived (the vecKeyFor/mapTypeSoft
    * lockstep hazard in a new costume: two copies of a TAG NUMBERING
    * scheme that must agree forever would disagree SILENTLY, not fail
@@ -171,7 +171,7 @@ export class GeneratorBuilder {
       genT.yieldT.kind === "dyn" || genT.retT.kind === "dyn" ? this.deps.dynRef() : this.deps.unionBaseRef();
     const outArms = computeGenResultArms(genT.yieldT, genT.retT, this.deps.unionArms);
     if (outArms === null) {
-      // Unreachable in practice: mapType's own generator arm (types.ts)
+      // Unreachable in practice: mapType's own generator arm (frontend/types/map-type.ts)
       // already calls genResultRecord and stays unmapped on null, so a
       // generator IrType reaching this builder at all is proof the SAME
       // algorithm already succeeded once, upstream, on the identical

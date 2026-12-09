@@ -24,7 +24,7 @@ import { lowerTupleLength } from "../tuple-length.js";
 import { npmStaticPackageOfPath } from "../../npm-static.js";
 import { findGenericMethodOn } from "../classes/hierarchy.js";
 import { objLitGenericFnInfoOf, objLitGenericFnNodeOf, requireObjLitGenericReceiver } from "../calls/generic-fn-bindings.js";
-import { isGenericCallableMemberType } from "../../types.js";
+import { isGenericCallableMemberType } from "../../types/record-type.js";
 import { recordKeyResultOk, checkedDynKeyGet } from "./keyed-reads.js";
 import { assertedRecvGuardFor, unitArmFence } from "./narrowing.js";
 

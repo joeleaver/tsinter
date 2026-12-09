@@ -435,12 +435,16 @@ export function oneFileHost(sf) {
  * (the export names, in order). `className` names the host class
  * (Assembler by default); a module-function split (a file of top-level
  * functions, no host class) passes `{ requireClass: false }`, and `cls`
- * is then null. */
-export function collect(sf, tag, { className = "Assembler", requireClass = true } = {}) {
+ * is then null. With `{ localReexports: true }` a local export list of
+ * imported names (`import { a } from "../x.js"; export { a };`, a facade
+ * re-export) is accepted and returned in `reexports` (name → its import
+ * record); any other local export list is refused. */
+export function collect(sf, tag, { className = "Assembler", requireClass = true, localReexports = false } = {}) {
   const imports = new Map();
   const importDecls = [];
   const decls = [];
   const installs = [];
+  const reexportLists = [];
   let cls = null;
   for (const s of sf.statements) {
     if (ts.isImportDeclaration(s)) {
@@ -466,7 +470,11 @@ export function collect(sf, tag, { className = "Assembler", requireClass = true 
       continue;
     }
     if (ts.isExportDeclaration(s)) {
-      if (!s.moduleSpecifier) throw new Error(`${tag}: a local export list is not handled`);
+      if (!s.moduleSpecifier) {
+        if (!localReexports) throw new Error(`${tag}: a local export list is not handled`);
+        reexportLists.push(s);
+        continue;
+      }
       continue; // a re-export (`export { X } from "./y.js"`) stays
     }
     const install = installedPart(s, className);
@@ -483,7 +491,22 @@ export function collect(sf, tag, { className = "Assembler", requireClass = true 
     if (ts.isClassDeclaration(s) && s.name.text === className) cls = s;
   }
   if (!cls && requireClass) throw new Error(`${tag}: no ${className} class`);
-  return { imports, importDecls, decls, cls, installs };
+  // Every element of a local export list must name an import, unaliased
+  // (the imports are only known once every statement has been read).
+  const reexports = new Map();
+  for (const s of reexportLists) {
+    if (s.isTypeOnly || !s.exportClause || !ts.isNamedExports(s.exportClause)) {
+      throw new Error(`${tag}: unexpected local export list: ${s.getText(sf)}`);
+    }
+    for (const el of s.exportClause.elements) {
+      const name = el.name.text;
+      if (el.propertyName || el.isTypeOnly || !imports.has(name) || imports.get(name).kind !== "named" || reexports.has(name)) {
+        throw new Error(`${tag}: a local export of ${name} is not a plain re-export of an import`);
+      }
+      reexports.set(name, imports.get(name));
+    }
+  }
+  return { imports, importDecls, decls, cls, installs, reexports };
 }
 
 /* `installPart(<className>, <name>);` → <name>; anything else → null. */

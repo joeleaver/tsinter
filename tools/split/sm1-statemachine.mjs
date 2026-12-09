@@ -158,16 +158,18 @@ const edits = [
   ["eslint.config.mjs", '  "backend/wasm/statemachine.ts",\n', "", '  "backend/wasm/strings.ts",\n'],
   [
     "AGENTS.md",
-    "`PathBuilder` (`backend/wasm/path.ts`, parts under `backend/wasm/pathb/`) and\n" +
-      "`HttpBuilder` (`backend/wasm/http.ts`, parts under `backend/wasm/httpb/`)\n",
-    "`PathBuilder` (`backend/wasm/path.ts`, parts under `backend/wasm/pathb/`),\n" +
-      "`HttpBuilder` (`backend/wasm/http.ts`, parts under `backend/wasm/httpb/`) and\n" +
+    "`HttpBuilder` (`backend/wasm/http.ts`, parts under `backend/wasm/httpb/`) and\n" +
+      "`RegexInterpreterBuilder` (`backend/wasm/regex-interpreter.ts`, parts under\n" +
+      "`backend/wasm/reinterp/`)\n",
+    "`HttpBuilder` (`backend/wasm/http.ts`, parts under `backend/wasm/httpb/`),\n" +
+      "`RegexInterpreterBuilder` (`backend/wasm/regex-interpreter.ts`, parts under\n" +
+      "`backend/wasm/reinterp/`) and\n" +
       "`FunctionLowering` (`backend/wasm/smb/function-lowering.ts`, parts under `backend/wasm/smb/`)\n",
   ],
   [
     "packages/compiler/test/wasm-install-part.test.ts",
-    " * pathb/) and HttpBuilder (http.ts, parts under httpb/). */",
-    " * pathb/), HttpBuilder (http.ts, parts under httpb/) and\n * FunctionLowering (smb/function-lowering.ts, parts under smb/). */",
+    " * pathb/), HttpBuilder (http.ts, parts under httpb/) and\n * RegexInterpreterBuilder (regex-interpreter.ts, parts under\n * reinterp/). */",
+    " * pathb/), HttpBuilder (http.ts, parts under httpb/),\n * RegexInterpreterBuilder (regex-interpreter.ts, parts under\n * reinterp/) and FunctionLowering (smb/function-lowering.ts, parts\n * under smb/). */",
   ],
 ];
 // An edit is done when its result (or, for a deletion, the given marker of

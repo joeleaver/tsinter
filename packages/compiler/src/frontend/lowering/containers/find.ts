@@ -16,7 +16,7 @@ import {
 } from "../../../ir/nodes.js";
 import { lowerMemberRecv } from "../exprs/undef-guards.js";
 import { locOf } from "../../program.js";
-import { typeKey } from "../../types.js";
+import { typeKey } from "../../../ir/nodes.js";
 import { hofCallbackArg } from "./hof.js";
 import { readLenStmt, getElemExpr, presentAt, countedForLoop, reverseCountedForLoop } from "./loop-builders.js";
 

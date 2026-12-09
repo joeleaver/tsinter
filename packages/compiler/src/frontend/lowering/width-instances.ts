@@ -9,7 +9,7 @@ import * as ts from "../ts7/adapter.js";
 import { DYN, IrExpr, IrFunction, IrType, JSVAL, SrcLoc, typeEquals } from "../../ir/nodes.js";
 import type { ScrDiagnostic } from "../../diagnostics/diagnostic.js";
 import { isJsSourceFile, locOf } from "../program.js";
-import { typeKey } from "../types.js";
+import { typeKey } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
 import { PoisonError } from "./lower-errors.js";
 import { dynArmKey, isDynArmSite, stripParens } from "./dyn-arm.js";

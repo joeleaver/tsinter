@@ -21,7 +21,7 @@ import { orderedFieldStmts, orderedShape } from "../record-order.js";
 import { undefToObjectGuard } from "../exprs/undef-guards.js";
 import { plainFieldPresent } from "../exprs/holes.js";
 import { locOf } from "../../program.js";
-import { typeKey } from "../../types.js";
+import { typeKey } from "../../../ir/nodes.js";
 
 /** `Object.keys/values/entries` over an INDEX-SIGNATURE (overflow-carrying)
    * record shape: declared fields answer first from the compile-time field

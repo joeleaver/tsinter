@@ -24,7 +24,7 @@ import { undefFnArgGuard, lowerMemberRecv } from "../exprs/undef-guards.js";
 import { locOf } from "../../program.js";
 import { carriesFields } from "../calls/filter-narrow.js";
 import { castsParam, paramWrittenInBody } from "../calls/implicit-instances.js";
-import { typeKey } from "../../types.js";
+import { typeKey } from "../../../ir/nodes.js";
 import { dynUndefinedExpr, isPrimitiveArgType } from "../binding-types.js";
 import { presentAt } from "./loop-builders.js";
 

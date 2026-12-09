@@ -25,7 +25,7 @@ import { holeFencedCall } from "../exprs/holes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { DYN_DISPATCH_METHODS } from "../calls/dyn-receiver.js";
 import { islandPrimitiveExit } from "../calls/spread-args.js";
-import { typeKey } from "../../types.js";
+import { typeKey } from "../../../ir/nodes.js";
 import { lowerOptionalDefaultArg } from "./default-args.js";
 import { lowerArrayFindLikeCall } from "./find.js";
 import { lowerArrayFlatMapCall, lowerArrayReduceCall } from "./flat-map-reduce.js";
