@@ -9,7 +9,7 @@
  * through the accessor its audit class names
  * (docs/design/dynamic-array-holes-audit.md), not: raise a count. */
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { describe, expect, test } from "vitest";
 
 const dir = join(import.meta.dirname, "../src/backend/wasm");
@@ -44,9 +44,11 @@ const REBUILT = /\barrayType\([^;\n]*\bdynRef\(/;
  * Exact counts: a new raw read there fails until it is classed here or
  * routed through an accessor, and a stale entry fails too. */
 const ALLOWED: { file: string; op: string; n: number; why: string }[] = [
-  { file: "dc.ts", op: "arrayGet(bufT)", n: 2, why: "unsubscribe/publish: a channel's subscriber list (functions, never null)" },
-  { file: "dc.ts", op: "arrayCopy(bufT)", n: 2, why: "bindStore/alsEnterWith: copy-on-write of a transform or frame value list" },
-  { file: "dc.ts", op: "arrayGet(this.dynBufT())", n: 2, why: "runStores/als getStore: a frame's value list, read at an index found present" },
+  { file: "dcb/channels.ts", op: "arrayGet(bufT)", n: 2, why: "unsubscribe/publish: a channel's subscriber list (functions, never null)" },
+  { file: "dcb/stores.ts", op: "arrayCopy(bufT)", n: 1, why: "bindStore: copy-on-write of a transform list" },
+  { file: "dcb/als.ts", op: "arrayCopy(bufT)", n: 1, why: "alsEnterWith: copy-on-write of a frame value list" },
+  { file: "dcb/run-stores.ts", op: "arrayGet(this.dynBufT())", n: 1, why: "runStores: a frame's value list, read at an index found present" },
+  { file: "dcb/als.ts", op: "arrayGet(this.dynBufT())", n: 1, why: "als getStore: a frame's value list, read at an index found present" },
   { file: "box-intern.ts", op: "arrayGet(t)", n: 1, why: "the number-box intern table: nullable by design, tested with ref.is_null" },
 ];
 
@@ -69,21 +71,92 @@ function firstArg(text: string, open: number): string {
   return text.slice(open + 1).trim();
 }
 
+/** The methods in `text` that return a dyn vector handle or a rebuilt dyn
+ * buffer type (a one-statement body). */
+function handleMethods(text: string): Set<string> {
+  const methods = new Set<string>();
+  for (const m of code(text).matchAll(/\b(\w+)\(\)(?::[^{;]*)?\{([^{}]*)\}/g)) {
+    if (/\breturn\b|\?\?=/.test(m[2]!) && (REBUILT.test(m[2]!) || HANDLES.some((h) => new RegExp(`\\b${h}\\(`).test(m[2]!)))) methods.add(m[1]!);
+  }
+  return methods;
+}
+
+/** The top-level directory of a backend file (`dcb/types.ts` → `dcb`), or
+ * null for a file at the top. */
+function dirOf(f: string): string | null {
+  return f.includes("/") ? f.slice(0, f.indexOf("/")) : null;
+}
+
+/** Each `installPart(` call in a file, with the top-level directory of the
+ * module its part is imported from (`installPart(DcBuilder, dcTypesPart)`
+ * with `import { dcTypesPart } from "./dcb/types.js"` → `dcb`), or null
+ * for a call this cannot read: not `installPart(Class, part)`, or a part
+ * not imported from a module in a directory. */
+function installPartCalls(file: string, text: string): { call: string; dir: string | null }[] {
+  const t = code(text);
+  const from = new Map<string, string>();
+  for (const m of t.matchAll(/\bimport\s+(?:type\s+)?\{([^}]*)\}\s*from\s*"(\.[^"]+)"/g)) {
+    for (const spec of m[1]!.split(",")) {
+      const local = spec.trim().split(/\s+as\s+/).pop()!;
+      if (local !== "") from.set(local, m[2]!);
+    }
+  }
+  return [...t.matchAll(/\binstallPart\(([^()]*)\)?/g)].map((m) => {
+    const part = m[0].endsWith(")") ? /^\s*\w+\s*,\s*(\w+)\s*$/.exec(m[1]!)?.[1] : undefined;
+    const rel = part === undefined ? undefined : from.get(part);
+    return { call: m[0], dir: rel === undefined ? null : dirOf(posix.join(posix.dirname(file), rel)) };
+  });
+}
+
+/** The parts directories of a split class's root file: the top-level
+ * directories of the modules its `installPart(Class, part)` calls take
+ * their parts from. */
+function partDirs(file: string, text: string): Set<string> {
+  return new Set(installPartCalls(file, text).flatMap((c) => (c.dir === null ? [] : [c.dir])));
+}
+
+/** For each file, the handle-returning methods its class defines in OTHER
+ * files. A split class's parts directory (dcb/, assembler/, ...) holds one
+ * class's members, installed on one prototype, so a part calls a method
+ * another part defines: every file under a top-level directory gets that
+ * directory's methods. The class's root file (dc.ts, fs.ts, ...), which
+ * installs the parts, shares them both ways: it gets the methods of every
+ * parts directory it installs from, and they get its own. */
+function classMethodSets(files: string[], src: Map<string, string>): Map<string, Set<string>> {
+  const byDir = new Map<string, Set<string>>();
+  const add = (d: string, ms: Iterable<string>): void => {
+    const set = byDir.get(d) ?? new Set<string>();
+    for (const m of ms) set.add(m);
+    byDir.set(d, set);
+  };
+  for (const f of files) {
+    const d = dirOf(f);
+    if (d !== null) add(d, handleMethods(src.get(f)!));
+  }
+  const roots = new Map(files.map((f) => [f, partDirs(f, src.get(f)!)] as const).filter(([, ds]) => ds.size > 0));
+  for (const [r, ds] of roots) for (const d of ds) add(d, handleMethods(src.get(r)!));
+  const out = new Map<string, Set<string>>();
+  for (const f of files) {
+    const d = dirOf(f);
+    const set = new Set(d === null ? [] : byDir.get(d));
+    for (const rd of roots.get(f) ?? []) for (const m of byDir.get(rd)!) set.add(m);
+    out.set(f, set);
+  }
+  return out;
+}
+
 /** Every raw slot read or run copy whose type operand is a dyn vector
  * handle or a rebuilt dyn buffer type — directly, through a method of the
- * file that returns one, or through a local bound to one earlier in the
+ * file (or one of `classMethods`, those of the other parts of its class)
+ * that returns one, or through a local bound to one earlier in the
  * file (`const v = ...`, `const { bufType } = ...`; a later binding of the
  * same name to something else ends it). Calls may span lines. Reading the
  * vector's buffer FIELD is not a slot read: the generic `emitElemRead`
  * after it is hooked (vec/read.ts). Each hit is `file:line: op(operand)`. */
-function rawDynAccesses(file: string, text: string): string[] {
+function rawDynAccesses(file: string, text: string, classMethods: Iterable<string> = []): string[] {
   const t = code(text);
   const lineOf = (at: number): number => t.slice(0, at).split("\n").length;
-  const methods = new Set<string>();
-  for (const m of t.matchAll(/\b(\w+)\(\)(?::[^{;]*)?\{([^{}]*)\}/g)) {
-    if (/\breturn\b|\?\?=/.test(m[2]!) && (REBUILT.test(m[2]!) || HANDLES.some((h) => new RegExp(`\\b${h}\\(`).test(m[2]!)))) methods.add(m[1]!);
-  }
-  const names = [...HANDLES, ...methods];
+  const names = [...HANDLES, ...handleMethods(text), ...classMethods];
   const mentionsHandle = (s: string): boolean => REBUILT.test(s) || names.some((h) => new RegExp(`\\b${h}\\(`).test(s));
   type Ev = { at: number; bind?: { names: string[]; handle: boolean }; op?: string; arg?: string };
   const evs: Ev[] = [];
@@ -130,13 +203,25 @@ describe("dyn-array access (GH #214)", () => {
   });
 
   test("no raw read or copy of the dyn vector's buffer outside dyn-array.ts", () => {
-    const hits = files.filter((f) => f !== HOME).flatMap((f) => rawDynAccesses(f, src.get(f)!));
+    const classMethods = classMethodSets(files, src);
+    const hits = files.filter((f) => f !== HOME).flatMap((f) => rawDynAccesses(f, src.get(f)!, classMethods.get(f)));
     const left = hits.filter((h) => !ALLOWED.some((a) => h.startsWith(`${a.file}:`) && h.endsWith(`: ${a.op}`)));
     expect(left).toEqual([]);
     for (const a of ALLOWED) {
       const n = hits.filter((h) => h.startsWith(`${a.file}:`) && h.endsWith(`: ${a.op}`)).length;
       expect(n, `${a.file} ${a.op} (${a.why})`).toBe(a.n);
     }
+  });
+
+  // partDirs pairs a split class's root file with its parts directories
+  // by reading its installPart calls: a call in a form it cannot read
+  // would unpair them silently, and the scan above would miss reads.
+  test("every installPart call in the backend names a part from a parts directory", () => {
+    const calls = files
+      .filter((f) => f !== "assembler/install-part.ts")
+      .flatMap((f) => installPartCalls(f, src.get(f)!).map((c) => ({ f, ...c })));
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.filter((c) => c.dir === null).map((c) => `${c.f}: ${c.call}`)).toEqual([]);
   });
 
   test("the scan catches a raw read when there is one", () => {
@@ -165,6 +250,33 @@ describe("dyn-array access (GH #214)", () => {
       "c.arrayGet(t);",
     ].join("\n");
     expect(rawDynAccesses("probe.ts", probe).map((h) => h.split(":")[1])).toEqual(["3", "4", "6", "10", "16", "18"]);
+    // A part's call of a method another part of its class defines.
+    const other = "private ownT(): number {\n  return this.mb.arrayType(this.dyn.dynRef(), true);\n}";
+    const part = "const t = this.ownT();\nc.arrayGet(t);\nc.arrayCopy(this.ownT(), this.ownT());";
+    expect(rawDynAccesses("p/a.ts", part)).toEqual([]);
+    expect(rawDynAccesses("p/a.ts", part, handleMethods(other)).map((h) => h.split(":")[1])).toEqual(["2", "3"]);
+    // The class's root file, which installs the parts, calls a method a
+    // part defines, and a part calls one the root defines.
+    const root = [
+      'import { pPart } from "./p/b.js";',
+      "installPart(PBuilder, pPart);",
+      "const t = this.ownT();",
+      "c.arrayGet(t);",
+      "c.arrayCopy(this.ownT(), this.ownT());",
+    ].join("\n");
+    const rootT = "private rootT(): number {\n  return this.mb.arrayType(this.dyn.dynRef(), true);\n}";
+    const tree = new Map([
+      ["p/a.ts", "c.arrayGet(this.rootT());"],
+      ["p/b.ts", other],
+      ["r.ts", `${root}\n${rootT}`],
+      ["s.ts", part],
+    ]);
+    const sets = classMethodSets([...tree.keys()], tree);
+    const at = (f: string): string[] => rawDynAccesses(f, tree.get(f)!, sets.get(f)).map((h) => h.split(":")[1]!);
+    expect(at("r.ts")).toEqual(["4", "5"]);
+    expect(at("p/a.ts")).toEqual(["1"]);
+    // A top-level file that installs nothing from p/ does not get its methods.
+    expect(at("s.ts")).toEqual([]);
   });
 
   test("the old raw accessor and the buffer field index are gone", () => {

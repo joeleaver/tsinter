@@ -83,8 +83,9 @@ is outside the class body); the class is not exported from the package.
 `FunctionLowering` (`backend/wasm/smb/function-lowering.ts`, parts under `backend/wasm/smb/`),
 `FsBuilder` (`backend/wasm/fs.ts`, parts under `backend/wasm/fsb/`),
 `RegexCompilerBuilder` (`backend/wasm/regex-compiler.ts`, parts under `backend/wasm/rxc/`),
-`HostEvBuilder` (`backend/wasm/hostev.ts`, parts under `backend/wasm/hostevb/`) and
-`EventsBuilder` (`backend/wasm/events.ts`, parts under `backend/wasm/eventsb/`)
+`HostEvBuilder` (`backend/wasm/hostev.ts`, parts under `backend/wasm/hostevb/`),
+`EventsBuilder` (`backend/wasm/events.ts`, parts under `backend/wasm/eventsb/`) and
+`DcBuilder` (`backend/wasm/dc.ts`, parts under `backend/wasm/dcb/`)
 are split the same way.
 Each class's parts are listed, and checked against what its file installs,
 in one of `packages/compiler/test/wasm-install-part-*.test.ts` (a split
