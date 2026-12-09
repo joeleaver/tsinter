@@ -468,8 +468,8 @@ test("row75 S080 CommonJS/sloppy shape: a JavaScript tag's dynamic COPY of the s
   // dynamic COPY, and the program writes through it (`q[0] = "Q"`) and
   // reads the site again — an observable copy, so it now refuses by name.
   // Since the strings array is created frozen (S080's 2026-12-08
-  // amendment), a dynamic copy of it refuses as a frozen crossing too:
-  // the copy would be an extensible array.
+  // amendment), a dynamic copy of it refuses as a frozen array's copy too
+  // (S156): the copy would be an extensible array.
   expect(await runRowRefuse(
     "row75",
     'function tag(strings, ...values) { return strings; } function site2() { return tag`c${1}d`; } const q = site2(); q[0] = "Q"; console.log(q[0], site2()[0]);',
@@ -477,7 +477,7 @@ test("row75 S080 CommonJS/sloppy shape: a JavaScript tag's dynamic COPY of the s
     "cjs",
   )).toEqual([
     "SC1090:a 'string[]' value converted to a dynamic ('unknown', 'any' or 'object') value: it would be a COPY where JavaScript shares the object, and the program writes to dynamic values, and a write through the copy would not reach the original (SEMANTICS.md S125) is not supported yet",
-    "SC1090:a frozen 'string[]' value crossing into dynamic code (the dynamic side would not see its integrity level — SEMANTICS.md S156) is not supported yet",
+    "SC1090:a non-extensible, sealed or frozen array crossing into dynamic code as a copy (a dynamic array keeps no integrity level, GH #362 — SEMANTICS.md S156) is not supported yet",
   ]);
   // Node (CommonJS/sloppy mode): an in-bounds index write on a frozen
   // array is SILENTLY IGNORED (no throw, unlike strict-mode ESM) — Node
@@ -700,16 +700,16 @@ test("row65j [plain]: a JavaScript tag's dynamic COPY of the strings array refus
   // copy (island-views.ts); Node answers "true true false".
   const src = "'use strict'; function tag(s, ...v) { console.log(Object.isFrozen(s), Object.isSealed(s), Object.isExtensible(s)); return s; } tag`a${1}b`;";
   expect(await runRowRefuse("row65j", src, false, "cjs")).toEqual([
-    "SC1090:a frozen 'string[]' value crossing into dynamic code (the dynamic side would not see its integrity level — SEMANTICS.md S156) is not supported yet",
+    "SC1090:a non-extensible, sealed or frozen array crossing into dynamic code as a copy (a dynamic array keeps no integrity level, GH #362 — SEMANTICS.md S156) is not supported yet",
   ]);
 });
 
-test("row65u [plain]: a string[] the program freezes still refuses its crossing beside a typed tag", async () => {
-  const frozen = ["SC1090:a frozen 'string[]' value crossing into dynamic code (the dynamic side would not see its integrity level — SEMANTICS.md S156) is not supported yet"];
+test("row65u [plain]: a string[] the program freezes answers frozen through its view, beside a typed tag", async () => {
+  // SEMANTICS.md S156's crossing amendment: the view carries the level.
   const withTag = 'export {}; function tag(strings: TemplateStringsArray, ...v: number[]){ return strings; } const arr: string[] = ["x"]; Object.freeze(arr); const d: any = arr; console.log(Object.isFrozen(d)); const e: any = tag`a${1}b`; console.log(Object.isFrozen(e));';
-  expect(await runRowRefuse("row65u", withTag, false)).toEqual(frozen);
+  expect(await runRow("row65u", withTag)).toBe("true\ntrue\n");
   const alone = 'export {}; const arr: string[] = ["x"]; Object.freeze(arr); const d: any = arr; console.log(Object.isFrozen(d));';
-  expect(await runRowRefuse("row65ua", alone, false)).toEqual(frozen);
+  expect(await runRow("row65ua", alone)).toBe("true\n");
 });
 
 test("row66 B-i: a tuple's toString — MODE-DEPENDENT codes (SC2011 plain, SC2001 --dynamic)", async () => {

@@ -27,9 +27,11 @@ import { integrityOutOfTier } from "./lower-integrity.js";
 import type { ViewSite } from "./integrity-views.js";
 import type { Lowerer } from "./lowerer.js";
 
-/** The run-time stop for an array copy that would lose its level. */
-export const ARRAY_COPY_STOP =
-  "a non-extensible, sealed or frozen array crossing into dynamic code as a copy is not supported yet (a dynamic array keeps no integrity level, GH #362 — SEMANTICS.md S156)";
+/** What stops: an array copy that would lose its level. */
+const ARRAY_COPY =
+  "a non-extensible, sealed or frozen array crossing into dynamic code as a copy (a dynamic array keeps no integrity level, GH #362 — SEMANTICS.md S156)";
+/** The run-time stop's message. */
+export const ARRAY_COPY_STOP = `${ARRAY_COPY} is not supported yet`;
 
 /** Can a value of `t`, seen through its view, take a level dynamic code
  * raises? Records and tuples (a view has no reserved slots), arrays of
@@ -80,14 +82,14 @@ export interface CopyCx {
   refuse: (loc: SrcLoc, what: string) => void;
 }
 
-/** `%ti` helper () → true that stops by name (ARRAY_COPY_STOP): called
- * where a leveled array or tuple would cross as a copy (a fence is no
+/** `%ti` helper () → true that stops by name with `message` at `loc`:
+ * called where a run-time stop sits inside an expression (a fence is no
  * statement an expression's sequence may hold). It takes no operand, so
- * S125's judge sees no use of the value. */
-function arrayCopyStop(L: Lowerer, loc: SrcLoc): string {
-  // One per site: the stop names its line.
-  return lift(L, `ti.arrcopy:${loc.file}:${loc.start}`, [], [], BOOL, loc, () => [
-    { kind: "runtimeFence", code: "SC1090", message: ARRAY_COPY_STOP, loc },
+ * S125's judge sees no use of the value. One per site: the stop names its
+ * line. */
+function stopHelper(L: Lowerer, message: string, loc: SrcLoc): string {
+  return lift(L, `ti.stop:${loc.file}:${loc.start}:${message}`, [], [], BOOL, loc, () => [
+    { kind: "runtimeFence", code: "SC1090", message, loc },
     { kind: "return", value: { kind: "boolLit", value: true, type: BOOL, loc }, loc },
   ]);
 }
@@ -113,6 +115,13 @@ export function copyCarryingLevel(cx: CopyCx, e: IrExpr & { kind: "dynFrom" }): 
     cx.refuse(loc, `a value holding a frozen part crossing into dynamic code as a copy ('${cx.L.fmt(t)}': the copy's parts would not keep their integrity level — SEMANTICS.md S156)`);
     return null;
   }
+  const arrayLike = t.kind === "array" || (t.kind === "record" && cx.L.shapes.get(t.shapeId)?.tuple === true);
+  // A tagged template's strings array is frozen from its creation: its
+  // copy always stops, so it stops at build time.
+  if (arrayLike && e.value.kind === "templateStrings") {
+    cx.refuse(loc, ARRAY_COPY);
+    return null;
+  }
   const v = cx.local(t);
   const d = cx.local(DYN);
   const vRef: IrExpr = { kind: "varRef", localId: v, type: t, loc };
@@ -123,9 +132,8 @@ export function copyCarryingLevel(cx: CopyCx, e: IrExpr & { kind: "dynFrom" }): 
   if (mayHoldSlotUndef(cx.L, e.value)) {
     has = { kind: "logical", op: "&&", left: { kind: "unary", op: "!", operand: { kind: "isUndef", operand: vRef, type: BOOL, loc }, type: BOOL, loc }, right: has, type: BOOL, loc };
   }
-  const arrayLike = t.kind === "array" || (t.kind === "record" && cx.L.shapes.get(t.shapeId)?.tuple === true);
   const keep: IrStmt = arrayLike
-    ? { kind: "exprStmt", expr: { kind: "call", callee: arrayCopyStop(cx.L, loc), args: [], type: BOOL, loc }, loc }
+    ? { kind: "exprStmt", expr: { kind: "call", callee: stopHelper(cx.L, ARRAY_COPY_STOP, loc), args: [], type: BOOL, loc }, loc }
     : {
       kind: "exprStmt",
       expr: {
