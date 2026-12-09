@@ -6,9 +6,9 @@
  * wasm-install-part-values.test.ts (the builders of value
  * representations), wasm-install-part-node-lib.test.ts (the builders of
  * Node library modules), wasm-install-part-engines.test.ts (the regex
- * interpreter, the WHATWG URL engine, the resumable-function lowering
- * and the regex compiler), wasm-install-part-events.test.ts (the
- * node:events registry), wasm-install-part-dc.test.ts
+ * interpreter, the WHATWG URL engine, the resumable-function lowering,
+ * the regex compiler and the Date builder), wasm-install-part-events.test.ts
+ * (the node:events registry), wasm-install-part-dc.test.ts
  * (diagnostics_channel and AsyncLocalStorage),
  * wasm-install-part-child.test.ts (the child_process builders) and
  * wasm-install-part-zlib.test.ts (the node:zlib builder). */

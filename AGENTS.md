@@ -86,8 +86,9 @@ is outside the class body); the class is not exported from the package.
 `HostEvBuilder` (`backend/wasm/hostev.ts`, parts under `backend/wasm/hostevb/`),
 `EventsBuilder` (`backend/wasm/events.ts`, parts under `backend/wasm/eventsb/`),
 `DcBuilder` (`backend/wasm/dc.ts`, parts under `backend/wasm/dcb/`),
-`ChildAsyncBuilder` (`backend/wasm/childasync.ts`, parts under `backend/wasm/childasyncb/`) and
-`ZlibBuilder` (`backend/wasm/zlib.ts`, parts under `backend/wasm/zlibb/`)
+`ChildAsyncBuilder` (`backend/wasm/childasync.ts`, parts under `backend/wasm/childasyncb/`),
+`ZlibBuilder` (`backend/wasm/zlib.ts`, parts under `backend/wasm/zlibb/`) and
+`DateBuilder` (`backend/wasm/date.ts`, parts under `backend/wasm/dateb/`)
 are split the same way.
 Each class's parts are listed, and checked against what its file installs,
 in one of `packages/compiler/test/wasm-install-part-*.test.ts` (a split
