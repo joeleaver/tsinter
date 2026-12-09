@@ -37,7 +37,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { CODES as MODULE_CODES, OP_TABLE } from "../src/backend/wasm/fs.js";
+import { CODES as MODULE_CODES, OP_TABLE } from "../src/backend/wasm/fsb/tables.js";
 
 const GEN_PATH = join(import.meta.dirname, "gen-fs-errno-rows.mjs");
 const COMMITTED_PATH = join(import.meta.dirname, "fs-errno-rows.json");

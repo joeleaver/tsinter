@@ -11,7 +11,8 @@
  * (net.ts, parts under netb/), PathBuilder (path.ts, parts under
  * pathb/), HttpBuilder (http.ts, parts under httpb/),
  * RegexInterpreterBuilder (regex-interpreter.ts, parts under
- * reinterp/) and UrlEngine (url-whatwg.ts, parts under urlw/). */
+ * reinterp/), UrlEngine (url-whatwg.ts, parts under urlw/) and
+ * FsBuilder (fs.ts, parts under fsb/). */
 import { describe, expect, test } from "vitest";
 import { installPart, installedPartMethods, type PartAccessors, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";
 import { Assembler } from "../src/backend/wasm/emitter.js";
@@ -418,6 +419,20 @@ import { urlwUtf16Part } from "../src/backend/wasm/urlw/utf16.js";
 import { urlwSearchParamsPart } from "../src/backend/wasm/urlw/search-params.js";
 import { urlwFileUrlsPart } from "../src/backend/wasm/urlw/file-urls.js";
 import { urlwHttpClientPart } from "../src/backend/wasm/urlw/http-client.js";
+import { FsBuilder } from "../src/backend/wasm/fs.js";
+import { fsStagingPart } from "../src/backend/wasm/fsb/staging.js";
+import { fsThrowStatusPart } from "../src/backend/wasm/fsb/throw-status.js";
+import { fsReadOpsPart } from "../src/backend/wasm/fsb/read-ops.js";
+import { fsWatchPart } from "../src/backend/wasm/fsb/watch.js";
+import { fsWriteOpsPart } from "../src/backend/wasm/fsb/write-ops.js";
+import { fsSimpleOpsPart } from "../src/backend/wasm/fsb/simple-ops.js";
+import { fsRmPart } from "../src/backend/wasm/fsb/rm.js";
+import { fsAccessModePart } from "../src/backend/wasm/fsb/access-mode.js";
+import { fsTwoPathPart } from "../src/backend/wasm/fsb/two-path.js";
+import { fsFdSyncPart } from "../src/backend/wasm/fsb/fd-sync.js";
+import { fsFileHandlePart } from "../src/backend/wasm/fsb/filehandle.js";
+import { fsStatPart } from "../src/backend/wasm/fsb/stat.js";
+import { fsRealpathPart } from "../src/backend/wasm/fsb/realpath.js";
 
 class Probe {
   base(): number {
@@ -1465,5 +1480,55 @@ describe("the UrlEngine's parts", () => {
     // Control: the instance carries the class's fields as own properties.
     expect(Object.hasOwn(ue, "fns")).toBe(true);
     expect(Object.hasOwn(ue, "obT16_")).toBe(true);
+  });
+});
+
+describe("the FsBuilder's parts", () => {
+  const fsbParts: [string, object][] = [
+    ["fsStagingPart", fsStagingPart],
+    ["fsThrowStatusPart", fsThrowStatusPart],
+    ["fsReadOpsPart", fsReadOpsPart],
+    ["fsWatchPart", fsWatchPart],
+    ["fsWriteOpsPart", fsWriteOpsPart],
+    ["fsSimpleOpsPart", fsSimpleOpsPart],
+    ["fsRmPart", fsRmPart],
+    ["fsAccessModePart", fsAccessModePart],
+    ["fsTwoPathPart", fsTwoPathPart],
+    ["fsFdSyncPart", fsFdSyncPart],
+    ["fsFileHandlePart", fsFileHandlePart],
+    ["fsStatPart", fsStatPart],
+    ["fsRealpathPart", fsRealpathPart],
+  ];
+
+  test("the parts listed here are exactly the parts fs.ts installs", () => {
+    const listed = fsbParts.flatMap(([, part]) => Object.keys(part));
+    expect([...installedPartMethods(FsBuilder)].sort()).toEqual(listed.sort());
+  });
+
+  test("every method of every part is on FsBuilder.prototype, as installed, not enumerable", () => {
+    for (const [name, part] of fsbParts) {
+      const keys = Object.keys(part);
+      expect(keys.length, name).toBeGreaterThan(0);
+      for (const key of keys) {
+        const d = Object.getOwnPropertyDescriptor(FsBuilder.prototype, key);
+        expect(d?.value, `${name}.${key}`).toBe((part as Record<string, unknown>)[key]);
+        expect(d?.enumerable, `${name}.${key}`).toBe(false);
+      }
+    }
+  });
+
+  // As for the Assembler: a field named like a part method would be an
+  // own property of every instance and hide the method.
+  test("a FsBuilder instance has no own property named like a method installPart put on its prototype", () => {
+    // The constructor only stores its arguments.
+    const mb = {} as ConstructorParameters<typeof FsBuilder>[0];
+    const deps = {} as ConstructorParameters<typeof FsBuilder>[1];
+    const fb = new FsBuilder(mb, deps);
+    const names = installedPartMethods(FsBuilder);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((n) => Object.hasOwn(fb, n))).toEqual([]);
+    // Control: the instance carries the class's fields as own properties.
+    expect(Object.hasOwn(fb, "fns")).toBe(true);
+    expect(Object.hasOwn(fb, "deps")).toBe(true);
   });
 });
