@@ -5,7 +5,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { IrExpr, IrType } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { typeKey } from "../../types.js";
+import { typeKey } from "../../../ir/nodes.js";
 import type { ClassInfo } from "../classes/class-info.js";
 import { keyofConstrainedTypeParams } from "./generic-bindings.js";
 import { implicitCallInstance } from "./implicit-instances.js";

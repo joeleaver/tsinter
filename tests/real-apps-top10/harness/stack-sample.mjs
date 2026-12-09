@@ -6,7 +6,7 @@
 // right after.
 //
 // Past the top frames, a deep type-mapping recursion collapses to the frames outside
-// frontend/types.js with counts between; and the sample names WHERE it is: the class and member a
+// frontend/types/ with counts between; and the sample names WHERE it is: the class and member a
 // class-shape collection is mapping (collectClassShapeInner's `decl`/`member`), and the property path
 // the record mapping is walking (each mapRecordTypeInner frame's loop symbol `p`). Evaluation reads
 // locals only — a property read on a compiler object, no tsgo request.
@@ -39,13 +39,13 @@ const report = async (frames) => {
   let printed = 0;
   frames.forEach((f, i) => {
     const url = (scripts.get(f.location.scriptId) ?? f.url ?? "").replace(/^.*\/packages\//, "packages/");
-    if (i >= 12 && url.includes("frontend/types.js")) { skipped++; return; }
+    if (i >= 12 && url.includes("frontend/types/")) { skipped++; return; }
     if (printed >= 60) return;
-    if (skipped > 0) { console.log(`  … ${skipped} frames in frontend/types.js`); skipped = 0; }
+    if (skipped > 0) { console.log(`  … ${skipped} frames in frontend/types/`); skipped = 0; }
     console.log(`  ${f.functionName || "(anon)"}  ${url}:${f.location.lineNumber + 1}`);
     printed++;
   });
-  if (skipped > 0) console.log(`  … ${skipped} frames in frontend/types.js`);
+  if (skipped > 0) console.log(`  … ${skipped} frames in frontend/types/`);
   console.log(`  (${frames.length} frames)`);
   for (const f of frames) {
     if (f.functionName !== "collectClassShapeInner") continue;

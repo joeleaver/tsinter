@@ -9,8 +9,9 @@
  * under streamb/), JsonBuilder (json.ts, parts under jsonb/),
  * InspectBuilder (inspect.ts, parts under inspb/), NetBuilder
  * (net.ts, parts under netb/), PathBuilder (path.ts, parts under
- * pathb/), HttpBuilder (http.ts, parts under httpb/) and UrlEngine
- * (url-whatwg.ts, parts under urlw/). */
+ * pathb/), HttpBuilder (http.ts, parts under httpb/),
+ * RegexInterpreterBuilder (regex-interpreter.ts, parts under
+ * reinterp/) and UrlEngine (url-whatwg.ts, parts under urlw/). */
 import { describe, expect, test } from "vitest";
 import { installPart, installedPartMethods, type PartAccessors, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";
 import { Assembler } from "../src/backend/wasm/emitter.js";
@@ -397,6 +398,15 @@ import { httpbClientSocketPart } from "../src/backend/wasm/httpb/client-socket.j
 import { httpbAgentPart } from "../src/backend/wasm/httpb/agent.js";
 import { httpbAgentSocketsPart } from "../src/backend/wasm/httpb/agent-sockets.js";
 import { httpbSurfacePart } from "../src/backend/wasm/httpb/surface.js";
+import { RegexInterpreterBuilder } from "../src/backend/wasm/regex-interpreter.js";
+import { reInterpSupportPart } from "../src/backend/wasm/reinterp/support.js";
+import { reInterpCapturesPart } from "../src/backend/wasm/reinterp/captures.js";
+import { reInterpCharsPart } from "../src/backend/wasm/reinterp/chars.js";
+import { reInterpBacktrackPart } from "../src/backend/wasm/reinterp/backtrack.js";
+import { reInterpBackrefClassesPart } from "../src/backend/wasm/reinterp/backref-classes.js";
+import { reInterpDispatchPart } from "../src/backend/wasm/reinterp/dispatch.js";
+import { reInterpExecPart } from "../src/backend/wasm/reinterp/exec.js";
+import { reInterpExecAtPart } from "../src/backend/wasm/reinterp/exec-at.js";
 import { UrlEngine } from "../src/backend/wasm/url-whatwg.js";
 import { urlwPlumbingPart } from "../src/backend/wasm/urlw/plumbing.js";
 import { urlwTypeAccessorsPart } from "../src/backend/wasm/urlw/type-accessors.js";
@@ -1357,6 +1367,51 @@ describe("the HttpBuilder's parts", () => {
     // Control: the instance carries the class's fields as own properties.
     expect(Object.hasOwn(hb, "fns")).toBe(true);
     expect(Object.hasOwn(hb, "globalsField")).toBe(true);
+  });
+});
+
+describe("the RegexInterpreterBuilder's parts", () => {
+  const reInterpParts: [string, object][] = [
+    ["reInterpSupportPart", reInterpSupportPart],
+    ["reInterpCapturesPart", reInterpCapturesPart],
+    ["reInterpCharsPart", reInterpCharsPart],
+    ["reInterpBacktrackPart", reInterpBacktrackPart],
+    ["reInterpBackrefClassesPart", reInterpBackrefClassesPart],
+    ["reInterpDispatchPart", reInterpDispatchPart],
+    ["reInterpExecPart", reInterpExecPart],
+    ["reInterpExecAtPart", reInterpExecAtPart],
+  ];
+
+  test("the parts listed here are exactly the parts regex-interpreter.ts installs", () => {
+    const listed = reInterpParts.flatMap(([, part]) => Object.keys(part));
+    expect([...installedPartMethods(RegexInterpreterBuilder)].sort()).toEqual(listed.sort());
+  });
+
+  test("every method of every part is on RegexInterpreterBuilder.prototype, as installed, not enumerable", () => {
+    for (const [name, part] of reInterpParts) {
+      const keys = Object.keys(part);
+      expect(keys.length, name).toBeGreaterThan(0);
+      for (const key of keys) {
+        const d = Object.getOwnPropertyDescriptor(RegexInterpreterBuilder.prototype, key);
+        expect(d?.value, `${name}.${key}`).toBe((part as Record<string, unknown>)[key]);
+        expect(d?.enumerable, `${name}.${key}`).toBe(false);
+      }
+    }
+  });
+
+  // As for the Assembler: a field named like a part method would be an
+  // own property of every instance and hide the method.
+  test("a RegexInterpreterBuilder instance has no own property named like a method installPart put on its prototype", () => {
+    // The constructor builds the bytecode and capture array types and the
+    // \s / \S tables, so it needs a real ModuleBuilder.
+    const mb = new ModuleBuilder();
+    const ri = new RegexInterpreterBuilder(mb, mb.arrayType("i16", true));
+    const names = installedPartMethods(RegexInterpreterBuilder);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((n) => Object.hasOwn(ri, n))).toEqual([]);
+    // Control: the instance carries the class's fields as own properties.
+    expect(Object.hasOwn(ri, "fns")).toBe(true);
+    expect(Object.hasOwn(ri, "scratchGlobals")).toBe(true);
   });
 });
 

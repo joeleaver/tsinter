@@ -135,3 +135,13 @@ try {
   if (backup.size || created.length) console.error(`${TAG}: refused; the earlier steps' writes are undone`);
   throw err;
 }
+
+// Each bookkeeping edit has landed: its new text is in its file (or, for a
+// removal, the old text is gone). Checked on every run, a no-op included,
+// against each entry's own text, so a tree where some edit is missing fails
+// here rather than passing as "already applied".
+for (const [file, from, to] of REPOINTS) {
+  const text = readFileSync(file, "utf8");
+  const landed = to === "" ? !text.includes(from) : text.includes(to) && (to.includes(from) || !text.includes(from));
+  if (!landed) throw new Error(`${TAG}: ${file}: the edit ${JSON.stringify((to || from).slice(0, 80))} has not landed`);
+}

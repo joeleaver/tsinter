@@ -2,7 +2,7 @@
  * the open, next and drain calls over it. */
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, arrayOf, typeEquals } from "../../../ir/nodes.js";
-import { typeKey } from "../../types.js";
+import { typeKey } from "../../../ir/nodes.js";
 import { findMethodOn, accessorCall } from "./hierarchy.js";
 
 /** A class type's ITERATOR PROTOCOL shape, statically resolved: the

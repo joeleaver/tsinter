@@ -18,7 +18,9 @@
  *     `import()` call is refused;
  *   - every importer of the source gets each name from its module
  *     (lib/module-split.mjs's repointedImporters), and the source is
- *     deleted;
+ *     deleted; a name the source only re-exported from an import
+ *     (`import { a } from "../x.js"; export { a };`) is dropped with it,
+ *     and its importers get it from the module it is imported from;
  *   - eslint.config.mjs's SIZE_PENDING drops the source and lists, in its
  *     place, the modules the unit names in `oversizeReasons`; every other
  *     module is within MAX_LINES (a module over that is refused);
@@ -40,7 +42,7 @@
  * source gone, the directory present) it does nothing. */
 import ts from "typescript";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, join, relative } from "node:path";
 import { collect, importLines, lineCount, makeRefs, makeSpan, MAX_LINES, oneFileHost, repath, writeOut } from "./assembler-parts.mjs";
 import { replacedOnce } from "./method-move-unit.mjs";
 import { evalSafetyProblems, importerEvalProblems, repointedImporters, sizePendingText } from "./module-split.mjs";
@@ -103,7 +105,7 @@ export function runModuleSplit({ tag, base, src, out, modules, oversizeReasons, 
   });
   const checker = program.getTypeChecker();
   const psf = program.getSourceFile(src);
-  const { imports, importDecls, decls } = collect(psf, tag, { requireClass: false });
+  const { imports, importDecls, decls, reexports } = collect(psf, tag, { requireClass: false, localReexports: true });
   const declOfNode = new Map(decls.map((d) => [d.node, d]));
   const byName = new Map(decls.map((d) => [d.name, d]));
   const refsOf = makeRefs(checker, psf, imports, declOfNode);
@@ -152,6 +154,13 @@ export function runModuleSplit({ tag, base, src, out, modules, oversizeReasons, 
   // Importers, the size guard and the repointed comments.
   const moduleOfName = new Map();
   for (const d of decls) for (const n of d.names) moduleOfName.set(n, moduleOf.get(d.name));
+  // A re-exported import: its importers get it from its own module (a
+  // path relative to `out`, without extension, as repointedImporters joins it).
+  for (const [name, { source }] of reexports) {
+    if (!source.startsWith(".") || !source.endsWith(".js")) throw new Error(`${tag}: re-export of ${name} from ${source}; not handled`);
+    if (moduleOfName.has(name)) throw new Error(`${tag}: ${name} is both declared and re-exported`);
+    moduleOfName.set(name, relative(out, join(base, source.slice(0, -".js".length))));
+  }
   const staged = repointedImporters(src, out, moduleOfName, importerRoots, tag);
   const importers = staged.size;
   const stagedText = (file) => staged.get(file) ?? readFileSync(file, "utf8");

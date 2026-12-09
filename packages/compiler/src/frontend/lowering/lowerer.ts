@@ -84,24 +84,15 @@ import {
   resolveImport,
   workspacePackageOfPath,
 } from "../program.js";
-import {
-  containsRecord,
-  containsUnion,
-  describeComponentBlocker,
-  describeRecordMemberBlocker,
-  formatIrType,
-  ISLAND_AMBIENT_TYPES,
-  isUnitOnlyTsType,
-  mapType,
-  MAP_TYPE_STEP_BUDGET,
-  MapTypeBudgetError,
-  withMapperHook,
-  ShapeRegistry,
-  typeKey,
-  type TypeMapperCtx,
-  UnionRegistry,
-  withUndefinedArm as withUndefinedArmCanonical,
-} from "../types.js";
+import { containsRecord, containsUnion, isUnitOnlyTsType, withUndefinedArm as withUndefinedArmCanonical } from "../types/type-queries.js";
+import { describeComponentBlocker, describeRecordMemberBlocker } from "../types/blockers.js";
+import { formatIrType } from "../types/format.js";
+import { ISLAND_AMBIENT_TYPES } from "../types/provenance.js";
+import { mapType, MAP_TYPE_STEP_BUDGET, MapTypeBudgetError } from "../types/map-type.js";
+import { withMapperHook } from "../types/record-groups.js";
+import { ShapeRegistry, UnionRegistry } from "../types/registries.js";
+import { typeKey } from "../../ir/nodes.js";
+import { type TypeMapperCtx } from "../types/mapper-ctx.js";
 import { exitIsConsumedCopy, exitIsFresh, judgedExit, fnReturnsFresh, fnReturnsFreshArray, exitIsOwnView, isTemplateStrings, exitRefusal, carriesAccessors, isTypedComposite, islandViewPass, s115Diag, unviewWhat, viewOf } from "./island-views.js";
 import type { ClassRest } from "./class-rest.js";
 import { widthCopyPass } from "./width-copies.js";
@@ -957,7 +948,7 @@ export class Lowerer {
       shapes: this.shapes,
       unions: this.unions,
       classNamer: this.classNamer,
-      // Every hook runs inside withMapperHook (types.ts): the type mapper's
+      // Every hook runs inside withMapperHook (types/record-groups.ts): the type mapper's
       // recursive-group signal never unwinds through a hook frame.
       ...(this.typeParamResolver !== undefined
         ? { resolveTypeParam: (t: ts.Type) => withMapperHook(() => this.typeParamResolver!(t)) }

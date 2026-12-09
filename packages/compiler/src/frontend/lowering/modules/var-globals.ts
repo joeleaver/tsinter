@@ -8,7 +8,7 @@ import { isJsSourceFile } from "../../program.js";
 import { DYN, IrGlobal } from "../../../ir/nodes.js";
 import { PoisonError } from "../lower-errors.js";
 import { boundIdentifiersOf } from "../fn-ctx.js";
-import { isUnitOnlyTsType, unitOnlyUnion } from "../../types.js";
+import { isUnitOnlyTsType, unitOnlyUnion } from "../../types/type-queries.js";
 import { untypedContainerNew } from "./global-initializers.js";
 
 /** Registers every DIRECT top-level `const`/`let` of a file as a module

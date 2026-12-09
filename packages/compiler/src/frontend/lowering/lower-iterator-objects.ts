@@ -66,7 +66,7 @@ import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { BOOL, DYN, IrExpr, IrLocal, IrStmt, IrType, SrcLoc, UNDEFINED_T, VOID, typeEquals, typeKey } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
-import { genResultRecord } from "../types.js";
+import { genResultRecord } from "../types/generators.js";
 import { accessorCall, findMethodOn } from "./classes/hierarchy.js";
 import { extractYieldValue } from "./lower-generators.js";
 

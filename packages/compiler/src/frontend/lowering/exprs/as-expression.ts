@@ -28,7 +28,8 @@ import {
   s115Diag,
   unviewWhat,
 } from "../island-views.js";
-import { isConstAssertionTypeNode, unitOnlyUnion } from "../../types.js";
+import { isConstAssertionTypeNode } from "../../types/const-assertion.js";
+import { unitOnlyUnion } from "../../types/type-queries.js";
 import { refuseStatsRecast } from "../lower-bigint.js";
 import { assertedRecvGuard } from "./narrowing.js";
 import { asDynOperand } from "./unary.js";

@@ -129,12 +129,12 @@ export const REPOINTS = [
   // The list of split classes.
   [
     "packages/compiler/test/wasm-install-part.test.ts",
-    " * (net.ts, parts under netb/), PathBuilder (path.ts, parts under\n * pathb/) and HttpBuilder (http.ts, parts under httpb/). */",
-    " * (net.ts, parts under netb/), PathBuilder (path.ts, parts under\n * pathb/), HttpBuilder (http.ts, parts under httpb/) and UrlEngine\n * (url-whatwg.ts, parts under urlw/). */",
+    " * pathb/), HttpBuilder (http.ts, parts under httpb/) and\n * RegexInterpreterBuilder (regex-interpreter.ts, parts under\n * reinterp/). */",
+    " * pathb/), HttpBuilder (http.ts, parts under httpb/),\n * RegexInterpreterBuilder (regex-interpreter.ts, parts under\n * reinterp/) and UrlEngine (url-whatwg.ts, parts under urlw/). */",
   ],
   [
     "AGENTS.md",
-    "`PathBuilder` (`backend/wasm/path.ts`, parts under `backend/wasm/pathb/`) and\n`HttpBuilder` (`backend/wasm/http.ts`, parts under `backend/wasm/httpb/`)\nare split the same way.\n",
-    "`PathBuilder` (`backend/wasm/path.ts`, parts under `backend/wasm/pathb/`),\n`HttpBuilder` (`backend/wasm/http.ts`, parts under `backend/wasm/httpb/`) and\n`UrlEngine` (`backend/wasm/url-whatwg.ts`, parts under `backend/wasm/urlw/`)\nare split the same way.\n",
+    "`HttpBuilder` (`backend/wasm/http.ts`, parts under `backend/wasm/httpb/`) and\n`RegexInterpreterBuilder` (`backend/wasm/regex-interpreter.ts`, parts under\n`backend/wasm/reinterp/`)\nare split the same way.\n",
+    "`HttpBuilder` (`backend/wasm/http.ts`, parts under `backend/wasm/httpb/`),\n`RegexInterpreterBuilder` (`backend/wasm/regex-interpreter.ts`, parts under\n`backend/wasm/reinterp/`) and\n`UrlEngine` (`backend/wasm/url-whatwg.ts`, parts under `backend/wasm/urlw/`)\nare split the same way.\n",
   ],
 ];

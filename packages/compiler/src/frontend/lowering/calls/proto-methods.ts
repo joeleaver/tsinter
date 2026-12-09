@@ -4,7 +4,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, F64, IrExpr, STRING, isUnitType } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { typeKey } from "../../types.js";
+import { typeKey } from "../../../ir/nodes.js";
 import { lowerNumberToStringRadix } from "../lower-stdlib-members.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { droppableStatic } from "../exprs/operands.js";

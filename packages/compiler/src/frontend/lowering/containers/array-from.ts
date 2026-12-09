@@ -25,7 +25,7 @@ import {
 import { lowerArrayFromIterable } from "../lower-stdlib-members.js";
 import { undefIterGuard } from "../exprs/undef-guards.js";
 import { locOf } from "../../program.js";
-import { typeKey } from "../../types.js";
+import { typeKey } from "../../../ir/nodes.js";
 import { dynArrayTarget, lowerDynArrayFromLength } from "../dyn-array-make.js";
 import { bytesCtorElem } from "./bytes-new.js";
 

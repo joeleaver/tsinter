@@ -9,7 +9,7 @@
  * implementation's own members by the same predicates. */
 import { isDtsMirrorPath } from "./npm-static.js";
 import * as ts from "./ts7/adapter.js";
-import type { TypeMapperCtx } from "./types.js";
+import type { TypeMapperCtx } from "./types/mapper-ctx.js";
 
 /** SEMANTICS.md S133 (k), "a declared interface over a dynamic
  * implementation": on the one-world lanes, an interface (or object type

@@ -17,7 +17,7 @@ import {
 import { undefinedAsAbsent } from "../exprs/undef-values.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { locOf } from "../../program.js";
-import { typeKey } from "../../types.js";
+import { typeKey } from "../../../ir/nodes.js";
 import { getElemExpr } from "./loop-builders.js";
 
 /** `new Map(entries)` from a tuple-array VALUE — any `[K, V][]`-typed
