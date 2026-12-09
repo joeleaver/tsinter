@@ -194,6 +194,7 @@ import { jsOpValuesPart } from "../src/backend/wasm/assembler/expr/jsop/values.j
 import { jsOpCallMethodPart } from "../src/backend/wasm/assembler/expr/jsop/call-method.js";
 import { jsOpCallsPart } from "../src/backend/wasm/assembler/expr/jsop/calls.js";
 import { typedIntegrityPart } from "../src/backend/wasm/assembler/integrity/typed-integrity.js";
+import { typedContainersPart } from "../src/backend/wasm/assembler/integrity/typed-containers.js";
 import { stmtControlPart } from "../src/backend/wasm/assembler/stmt/control.js";
 import { stmtStoresThrowPart } from "../src/backend/wasm/assembler/stmt/stores-throw.js";
 import { stmtSeamsPart } from "../src/backend/wasm/assembler/stmt/seams.js";
@@ -695,6 +696,7 @@ describe("the Assembler's parts", () => {
     ["jsOpCallMethodPart", jsOpCallMethodPart],
     ["jsOpCallsPart", jsOpCallsPart],
     ["typedIntegrityPart", typedIntegrityPart],
+    ["typedContainersPart", typedContainersPart],
     ["stmtControlPart", stmtControlPart],
     ["stmtStoresThrowPart", stmtStoresThrowPart],
     ["stmtSeamsPart", stmtSeamsPart],

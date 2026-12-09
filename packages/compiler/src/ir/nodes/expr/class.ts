@@ -121,12 +121,17 @@ export type IrExprClass =
    * preventExtensions (0) of a typed record, tuple, class instance or
    * array (`value`, borrowed): raises the value's integrity level to at
    * least level + 1 and answers `value` itself (`type` is its type).
+   * Also a Map or Set (no own properties: any level reads as sealed and
+   * frozen) and a typed byte array, whose level is 0/1 only (extensible
+   * or not, shared with dynamic code; the frontend raises it at level 0
+   * and throws Node's TypeError itself, frontend integrity-containers.ts).
    * Identity where nothing reads the level
    * (backend/wasm/assembler/integrity/live.ts). */
   | { kind: "typedIntegrity"; value: IrExpr; level: 0 | 1 | 2; type: IrType; loc: SrcLoc }
   /** SEMANTICS.md S156: the integrity level of a typed record, tuple,
-   * class instance or array (`value`, borrowed): 0 extensible, 1 non-extensible, 2
-   * sealed, 3 frozen, as an f64 — or with `nonzero`, the bool "level is
+   * class instance, array, Map or Set (`value`, borrowed): 0 extensible,
+   * 1 non-extensible, 2 sealed, 3 frozen (a typed byte array's: 0 or 1),
+   * as an f64 — or with `nonzero`, the bool "level is
    * not 0". A representation nothing freezes answers 0. With `defined`
    * (a class instance only, a mask below 2^30), its PRESENCE word (which
    * of its hierarchy's public fields are properties so far,
