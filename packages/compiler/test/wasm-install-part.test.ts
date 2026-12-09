@@ -6,9 +6,9 @@
  * wasm-install-part-values.test.ts (the builders of value
  * representations), wasm-install-part-node-lib.test.ts (the builders of
  * Node library modules), wasm-install-part-engines.test.ts (the regex
- * interpreter, the WHATWG URL engine and the resumable-function
- * lowering) and wasm-install-part-events.test.ts (the node:events
- * registry). */
+ * interpreter, the WHATWG URL engine, the resumable-function lowering
+ * and the regex compiler) and wasm-install-part-events.test.ts (the
+ * node:events registry). */
 import { describe, expect, test } from "vitest";
 import { installPart, installedPartMethods, type PartAccessors, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";
 

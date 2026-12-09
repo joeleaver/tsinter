@@ -127,13 +127,13 @@ export const REPOINTS = [
   // Where each split class's parts are checked.
   [
     "packages/compiler/test/wasm-install-part.test.ts",
-    " * Node library modules) and wasm-install-part-engines.test.ts (the regex\n * interpreter, the WHATWG URL engine and the resumable-function\n * lowering). */",
-    " * Node library modules), wasm-install-part-engines.test.ts (the regex\n * interpreter, the WHATWG URL engine and the resumable-function\n * lowering) and wasm-install-part-events.test.ts (the node:events\n * registry). */",
+    " * Node library modules) and wasm-install-part-engines.test.ts (the regex\n * interpreter, the WHATWG URL engine, the resumable-function lowering\n * and the regex compiler). */",
+    " * Node library modules), wasm-install-part-engines.test.ts (the regex\n * interpreter, the WHATWG URL engine, the resumable-function lowering\n * and the regex compiler) and wasm-install-part-events.test.ts (the\n * node:events registry). */",
   ],
   // The list of split classes.
   [
     "AGENTS.md",
-    "`FunctionLowering` (`backend/wasm/smb/function-lowering.ts`, parts under `backend/wasm/smb/`) and\n`FsBuilder` (`backend/wasm/fs.ts`, parts under `backend/wasm/fsb/`)\nare split the same way.\n",
-    "`FunctionLowering` (`backend/wasm/smb/function-lowering.ts`, parts under `backend/wasm/smb/`),\n`FsBuilder` (`backend/wasm/fs.ts`, parts under `backend/wasm/fsb/`) and\n`EventsBuilder` (`backend/wasm/events.ts`, parts under `backend/wasm/eventsb/`)\nare split the same way.\n",
+    "`RegexCompilerBuilder` (`backend/wasm/regex-compiler.ts`, parts under `backend/wasm/rxc/`) and\n`HostEvBuilder` (`backend/wasm/hostev.ts`, parts under `backend/wasm/hostevb/`)\nare split the same way.\n",
+    "`RegexCompilerBuilder` (`backend/wasm/regex-compiler.ts`, parts under `backend/wasm/rxc/`),\n`HostEvBuilder` (`backend/wasm/hostev.ts`, parts under `backend/wasm/hostevb/`) and\n`EventsBuilder` (`backend/wasm/events.ts`, parts under `backend/wasm/eventsb/`)\nare split the same way.\n",
   ],
 ];

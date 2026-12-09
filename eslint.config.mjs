@@ -107,7 +107,6 @@ const SIZE_PENDING = [
   "backend/wasm/dynb/invoke-raw.ts",
   "backend/wasm/fetch.ts",
   "backend/wasm/fs-ladders.ts",
-  "backend/wasm/hostev.ts",
   "backend/wasm/http-llhttp.ts",
   // one 1096-line method (dynV: the dyn walker) whose body is one build over shared locals and closures; not cut by a
   // pure move
@@ -124,7 +123,6 @@ const SIZE_PENDING = [
   "backend/wasm/pow.ts",
   "backend/wasm/process.ts",
   "backend/wasm/promises.ts",
-  "backend/wasm/regex-compiler.ts",
   // one 1,526-line method (execAt: the lre_exec port proper, one dispatch loop over every opcode on shared
   // locals); not cut by a pure move
   "backend/wasm/reinterp/exec-at.ts",
