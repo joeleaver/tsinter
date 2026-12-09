@@ -129,7 +129,11 @@ export function checkRecordDynUnionExprs(cx: CheckCx, e: IrExpr): void {
         checkExpr(e.value);
         if (!undefSlots) err(`${e.kind} outside an undefSlots module (SEMANTICS.md S156)`, e.loc);
         const vk = e.value.type.kind;
-        if (vk !== "record" && vk !== "object" && vk !== "array") err(`${e.kind} on a ${vk} value: only a typed record, tuple, class instance or array has a level`, e.loc);
+        if (vk !== "record" && vk !== "object" && vk !== "array" && vk !== "map" && vk !== "set" && vk !== "bytes") {
+          err(`${e.kind} on a ${vk} value: only a typed record, tuple, class instance, array, Map, Set or byte array has a level`, e.loc);
+        }
+        // A byte array's level is 0/1 (shared with dynamic code, GH #382).
+        if (e.kind === "typedIntegrity" && vk === "bytes" && e.level !== 0) err("typedIntegrity on a byte array raises level 0 only (its level is 0/1)", e.loc);
         if (e.kind === "typedIntegrity") expectType(e.value, e.type, "typedIntegrity result");
         else if (e.type.kind !== (e.nonzero === true || e.anyDefined === true ? "bool" : "f64")) err(`typedLevel must be ${e.nonzero === true || e.anyDefined === true ? "bool" : "number"}`, e.loc);
         if (e.kind === "typedLevel" && (e.defined !== undefined || e.anyDefined === true)) {
