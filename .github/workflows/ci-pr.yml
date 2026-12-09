@@ -100,8 +100,12 @@ jobs:
           sort -u "$RUNNER_TEMP/own-tests.txt" "$RUNNER_TEMP/registry-tests.txt" > "$RUNNER_TEMP/changed-tests.txt"
           echo "Test files this PR adds or modifies (the census job runs wasm-differential):"
           cat "$RUNNER_TEMP/own-tests.txt"
-          echo "Part-registry tests (the PR touches packages/compiler/src/backend/wasm/):"
-          cat "$RUNNER_TEMP/registry-tests.txt"
+          if [ -s "$RUNNER_TEMP/registry-tests.txt" ]; then
+            echo "Part-registry tests (the PR touches packages/compiler/src/backend/wasm/):"
+            cat "$RUNNER_TEMP/registry-tests.txt"
+          else
+            echo "No part-registry tests: the PR does not touch packages/compiler/src/backend/wasm/."
+          fi
       - uses: ./.github/actions/linux-toolchain
       # --passWithNoTests: a legacy-only file (tests/harness/legacy-lanes.ts)
       # is excluded by vitest.config.ts, so a PR touching only those has no

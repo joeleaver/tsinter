@@ -168,9 +168,9 @@ nobody waits on them.
 census, plus the part-registry tests for any change to the wasm backend's
 source. Those check that every builder's parts are installed on its
 prototype, so a new part that isn't registered breaks them even though the PR
-never edits them: #452 reached `develop` that way. A change to source, a corpus program or a test helper with no test
-file of its own is covered by the census (wasm lane) and then by the landing
-tier (everything). If you want the full suite before opening the PR, run it
+never edits them: #452 reached `develop` that way. A change to source, a
+corpus program or a test helper with no test file of its own is covered by
+the census (wasm lane) and then by the landing tier (everything). If you want the full suite before opening the PR, run it
 on nico.
 
 If a tier goes red on your PR, first compare the failing tests with the last
