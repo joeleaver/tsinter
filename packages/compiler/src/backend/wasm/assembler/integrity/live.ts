@@ -20,15 +20,7 @@
  * Its level lives on its VECTOR, which every array type of the same
  * element representation shares (VecBuilder.info, keyed by vecKeyFor), so
  * the emitter turns the live array types into the vector keys that carry
- * the slot (liveVecKeys).
- *
- * A Map or Set type is live the same way (typed-freeze PR 4): its level
- * lives on its map struct, which types of one key and value representation
- * share, so the emitter turns the live types into map struct keys
- * (typed-containers.ts mapLevelLive). Byte arrays share ONE `$bytes`
- * struct with dynamic code (GH #382), so they are one representation:
- * `bytes` says typed code both freezes and observes one, `bytesFrozen`
- * that it freezes one (dynamic code's queries then observe it too). */
+ * the slot (liveVecKeys). */
 import { typeKey, type IrType } from "../../../../ir/nodes.js";
 import type { WModule } from "../../statemachine.js";
 
@@ -40,17 +32,9 @@ export interface IntegrityLive {
   spill: ReadonlyMap<string, number>;
   /** The live array types, by typeKey. */
   arrays: ReadonlyMap<string, IrType & { kind: "array" }>;
-  /** The live Map and Set types, by typeKey. */
-  maps: ReadonlyMap<string, IrType & { kind: "map" | "set" }>;
-  /** Typed code both freezes and observes a byte array. */
-  bytes: boolean;
-  /** Typed code freezes (seals, prevents extensions of) a byte array. */
-  bytesFrozen: boolean;
 }
 
-export const NO_INTEGRITY_LIVE: IntegrityLive = {
-  shapes: new Set(), roots: new Set(), spill: new Map(), arrays: new Map(), maps: new Map(), bytes: false, bytesFrozen: false,
-};
+export const NO_INTEGRITY_LIVE: IntegrityLive = { shapes: new Set(), roots: new Set(), spill: new Map(), arrays: new Map() };
 
 /** The root class of `className`'s hierarchy, by the module's class table. */
 export function classRoot(bases: ReadonlyMap<string, string | undefined>, className: string): string {
@@ -67,16 +51,9 @@ export function typedIntegrityLive(mod: WModule): IntegrityLive {
   const words = new Map<string, number>();
   const bases = new Map<string, string | undefined>((mod.classes ?? []).map((c) => [c.name, c.base]));
   const arrayTypes = new Map<string, IrType & { kind: "array" }>();
-  const mapTypes = new Map<string, IrType & { kind: "map" | "set" }>();
   const keyOf = (t: IrType): string | null => {
     if (t.kind === "record") return `r:${t.shapeId}`;
     if (t.kind === "object") return `c:${classRoot(bases, t.className)}`;
-    if (t.kind === "bytes") return "b:";
-    if (t.kind === "map" || t.kind === "set") {
-      const k = typeKey(t);
-      mapTypes.set(k, t);
-      return `m:${k}`;
-    }
     if (t.kind !== "array") return null;
     const k = typeKey(t);
     arrayTypes.set(k, t);
@@ -121,14 +98,8 @@ export function typedIntegrityLive(mod: WModule): IntegrityLive {
   const roots = new Set<string>();
   const spill = new Map<string, number>();
   const arrays = new Map<string, IrType & { kind: "array" }>();
-  const maps = new Map<string, IrType & { kind: "map" | "set" }>();
   for (const key of frozen) {
     if (!observed.has(key)) continue;
-    if (key === "b:") continue;
-    if (key.startsWith("m:")) {
-      maps.set(key.slice(2), mapTypes.get(key.slice(2))!);
-      continue;
-    }
     if (key.startsWith("a:")) {
       arrays.set(key.slice(2), arrayTypes.get(key.slice(2))!);
       continue;
@@ -141,5 +112,5 @@ export function typedIntegrityLive(mod: WModule): IntegrityLive {
     const n = words.get(key);
     if (n !== undefined) spill.set(key.slice(2), n);
   }
-  return { shapes, roots, spill, arrays, maps, bytes: frozen.has("b:") && observed.has("b:"), bytesFrozen: frozen.has("b:") };
+  return { shapes, roots, spill, arrays };
 }

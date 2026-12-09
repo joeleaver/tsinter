@@ -195,14 +195,12 @@ export class BytesBuilder {
     this.markable = true;
   }
 
-  /** Give $bytes its integrity level (GH #382, dyn-typed-integrity.ts;
-   * SEMANTICS.md S156 for typed code): a mutable i32 tail, 0 extensible,
-   * 1 not. Only a module that can freeze, seal or preventExtensions a
-   * dynamic value (`om.integrity` reachable), or a typed array that
-   * something then asks about, has it (assembler/integrity/
-   * typed-containers.ts bytesLevelLive); elsewhere no typed array loses
-   * its extensibility where anything can see it, and $bytes is unchanged.
-   * Must run before the type is first asked for. */
+  /** Give $bytes its integrity level (GH #382, dyn-typed-integrity.ts):
+   * a mutable i32 tail, 0 extensible, 1 not. Only a module that can
+   * freeze, seal or preventExtensions a dynamic value (`om.integrity`
+   * reachable) has it; elsewhere no typed array can lose its
+   * extensibility, and $bytes is unchanged. Must run before the type is
+   * first asked for. */
   withIntegrityLevel(): void {
     if (this.structField !== null) throw new Error("emitter bug: $bytes declared before the integrity-level liveness was known");
     this.levelLive = true;

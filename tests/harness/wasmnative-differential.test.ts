@@ -1080,7 +1080,6 @@ const CLAIM_FLOOR: string[] = [
   "3029-typed-freeze-construction.ts",
   "3030-typed-freeze-construction-js/main.ts",
   "3031-typed-freeze-crossing.ts",
-  "3032-typed-freeze-maps-bytes.ts",
   "3033-typed-array-dyn-integrity.ts",
   "3034-float64array-basics.ts",
   "3035-float64array-buffer.ts",
