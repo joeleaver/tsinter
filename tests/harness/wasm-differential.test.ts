@@ -7265,25 +7265,30 @@ describe("INC-28 U1 child_process rows", () => {
   // SyncProcessRunner::Kill() signals the child and then closes its ends of
   // the stdio pipes. libuv makes those pipes AF_UNIX socketpairs, and the
   // child runs with default SIGPIPE handling (libuv resets every signal on
-  // spawn). Linux reports a write after that close in one of two ways:
-  //  - if Node's end still held bytes it had not read (the trap wrote them
-  //    between the signal and the close), unix_release_sock sets
-  //    ECONNRESET on the child's socket, and the first write to report it
-  //    (one blocked on a full buffer, or one already past the shutdown
-  //    check) fails with ECONNRESET and NO signal. sock_error() clears it.
-  //  - every write after that, or after a close with nothing unread, takes
-  //    unix_stream_sendmsg's SEND_SHUTDOWN path: EPIPE and SIGPIPE.
+  // spawn). The close sets SHUTDOWN_MASK on the child's socket, and if
+  // Node's end still held bytes it had not read (the trap wrote them between
+  // the signal and the close), unix_release_sock also sets ECONNRESET there.
+  // Linux then fails a write in one of two ways:
+  //  - a write already in flight at the close (blocked on a full buffer, or
+  //    past unix_stream_sendmsg's SEND_SHUTDOWN check) fails inside
+  //    sock_alloc_send_pskb with ECONNRESET, or with EPIPE when nothing was
+  //    unread, and NO signal either way.
+  //  - a write that starts after the close hits the SEND_SHUTDOWN check
+  //    first, before sk_err is ever looked at, and gets EPIPE and SIGPIPE.
+  // dash writes one thing at a time, so only one write per pipe can be in
+  // flight across the close.
   // So a loop that stops on the first failed write (`while echo ...`) could
   // run on to its own `exit 7`: Node printed `trapped: 7 null` on the landing
   // run of dbc13886, and status=7 earlier with a single write (7d2b4185).
   // The trap now writes twice per turn and exits only when BOTH writes
   // fail. That cannot happen while SIGPIPE has its default action: at most
-  // one write can fail without SIGPIPE, so the second one kills the child.
+  // one write can fail without SIGPIPE, so the second one kills the child
+  // (dash's own "I/O error" note goes to stderr: unread, or SIGPIPE too).
   // Node prints SIGPIPE every time; status 7 would mean SIGPIPE was ignored.
   // `trapped` checks the death-by-another-signal path; `trapped0` carries the
   // trap's own status.
   test("U1-RUN-06 timeout + killSignal: the kill's signal and ETIMEDOUT; a child trapping the signal reports its own status beside ETIMEDOUT", async () => {
-    const r = await runU1Source("// timeout + killSignal on spawnSync, and a child that traps SIGTERM and\n// exits after the timeout's signal: Node reports its status AND ETIMEDOUT.\n// The trap writes in a loop: Node's kill timer signals the child and then\n// closes its pipe ends. The first write after the close can fail with\n// ECONNRESET and no signal (GH #448); the next always raises SIGPIPE, so\n// the trap gives up only after two failed writes in a row.\nimport { spawnSync } from \"node:child_process\";\n\nconst k = spawnSync(\"sleep\", [\"5\"], { timeout: 200, killSignal: \"SIGKILL\", encoding: \"utf8\" });\nconsole.log(\"kill:\", k.status, k.signal, `${(k.error as NodeJS.ErrnoException | undefined)?.code}`, k.error?.message);\nconst d = spawnSync(\"sleep\", [\"5\"], { timeout: 200, encoding: \"utf8\" });\nconsole.log(\"default:\", d.status, d.signal, `${(d.error as NodeJS.ErrnoException | undefined)?.code}`);\nconst t = spawnSync(\"/bin/sh\", [\"-c\", \"trap 'while :; do echo trapped || echo trapped || exit 7; done' TERM; sleep 5 & wait\"], { timeout: 300, encoding: \"utf8\" });\nconsole.log(\"trapped:\", t.status, t.signal, `${(t.error as NodeJS.ErrnoException | undefined)?.code}`, JSON.stringify(t.stdout));\nconst z = spawnSync(\"/bin/sh\", [\"-c\", \"trap 'exit 0' TERM; sleep 5 & wait\"], { timeout: 300, encoding: \"utf8\" });\nconsole.log(\"trapped0:\", z.status, z.signal, `${(z.error as NodeJS.ErrnoException | undefined)?.code}`);\n");
+    const r = await runU1Source("// timeout + killSignal on spawnSync, and a child that traps SIGTERM and\n// exits after the timeout's signal: Node reports its status AND ETIMEDOUT.\n// The trap writes in a loop: Node's kill timer signals the child and then\n// closes its pipe ends. A write in flight at the close can fail with\n// ECONNRESET or EPIPE and no signal (GH #448); the next always raises SIGPIPE, so\n// the trap gives up only after two failed writes in a row.\nimport { spawnSync } from \"node:child_process\";\n\nconst k = spawnSync(\"sleep\", [\"5\"], { timeout: 200, killSignal: \"SIGKILL\", encoding: \"utf8\" });\nconsole.log(\"kill:\", k.status, k.signal, `${(k.error as NodeJS.ErrnoException | undefined)?.code}`, k.error?.message);\nconst d = spawnSync(\"sleep\", [\"5\"], { timeout: 200, encoding: \"utf8\" });\nconsole.log(\"default:\", d.status, d.signal, `${(d.error as NodeJS.ErrnoException | undefined)?.code}`);\nconst t = spawnSync(\"/bin/sh\", [\"-c\", \"trap 'while :; do echo trapped || echo trapped || exit 7; done' TERM; sleep 5 & wait\"], { timeout: 300, encoding: \"utf8\" });\nconsole.log(\"trapped:\", t.status, t.signal, `${(t.error as NodeJS.ErrnoException | undefined)?.code}`, JSON.stringify(t.stdout));\nconst z = spawnSync(\"/bin/sh\", [\"-c\", \"trap 'exit 0' TERM; sleep 5 & wait\"], { timeout: 300, encoding: \"utf8\" });\nconsole.log(\"trapped0:\", z.status, z.signal, `${(z.error as NodeJS.ErrnoException | undefined)?.code}`);\n");
     expect(r.stdout.toString("utf8")).toBe("kill: null SIGKILL ETIMEDOUT spawnSync sleep ETIMEDOUT\ndefault: null SIGTERM ETIMEDOUT\ntrapped: null SIGPIPE ETIMEDOUT \"\"\ntrapped0: 0 null ETIMEDOUT\n");
     expect(r.stderr.toString("utf8")).toBe("");
     expect(r.exitCode).toBe(0);
@@ -7346,15 +7351,15 @@ describe("INC-28 U1 child_process rows", () => {
   // closes the stdio pipes, microseconds apart; a trap that wrote once could
   // beat the close under load (Node itself then reported status=4 instead of
   // SIGPIPE, GH #128). A loop that stopped on its first failed write still
-  // raced (GH #448, mechanism above U1-RUN-06): a close that leaves bytes
-  // unread makes the next write fail with ECONNRESET and no signal. The trap
+  // raced (GH #448, mechanism above U1-RUN-06): a write in flight at the
+  // close can fail with ECONNRESET or EPIPE and no signal. The trap
   // writes twice per turn and stops only when both fail, which with default
   // SIGPIPE handling never happens: the second write after the close always
   // raises SIGPIPE. A host that never closed the pipes fails the row (a
   // blocked child times out, or the output fills with t); one that left
   // SIGPIPE ignored ends the loop on two failed writes, status=5.
   test("U1-RES-01 every spawnSync result field per outcome: exit 0, exit 3, signal, spawn failure, timeout, trapped timeout (status AND error)", async () => {
-    const r = await runU1Source("// Every field of the spawnSync result printed for each outcome kind (a\n// failed spawn's outputs are left out: their reading is registered).\n// The trapped child writes in a loop once signalled: Node's kill timer\n// sends the signal and then closes its pipe ends. The first write after\n// the close can fail with ECONNRESET and no signal (GH #448); the next\n// always raises SIGPIPE, so the trap gives up only after two failed writes.\nimport { spawnSync } from \"node:child_process\";\n\nconst show = (label: string, file: string, args: string[], timeout: number, outputs: boolean): void => {\n  const r = spawnSync(file, args, { encoding: \"utf8\", timeout: timeout });\n  const code = (r.error as NodeJS.ErrnoException | undefined)?.code;\n  const io = outputs ? ` out=${JSON.stringify(r.stdout)} err=${JSON.stringify(r.stderr)}` : \"\";\n  console.log(label, `status=${r.status}`, `signal=${r.signal}`, `error=${r.error === undefined ? \"undefined\" : r.error.message}`, `code=${code}` + io);\n};\nshow(\"exit0:\", \"/bin/sh\", [\"-c\", \"printf a; printf b 1>&2\"], 0, true);\nshow(\"exit3:\", \"/bin/sh\", [\"-c\", \"printf a; exit 3\"], 0, true);\nshow(\"signal:\", \"/bin/sh\", [\"-c\", \"printf a; kill -TERM $$\"], 0, true);\nshow(\"spawnfail:\", \"definitely-not-a-binary-xyz\", [], 0, false);\nshow(\"timeout:\", \"/bin/sh\", [\"-c\", \"printf a; sleep 5\"], 300, true);\nshow(\"trapped:\", \"/bin/sh\", [\"-c\", \"trap 'while :; do printf t || printf t || exit 5; done' TERM; printf a; sleep 5 & wait\"], 300, true);\nshow(\"trapped-quiet:\", \"/bin/sh\", [\"-c\", \"trap 'exit 4' TERM; printf a; sleep 5 & wait\"], 300, true);\n");
+    const r = await runU1Source("// Every field of the spawnSync result printed for each outcome kind (a\n// failed spawn's outputs are left out: their reading is registered).\n// The trapped child writes in a loop once signalled: Node's kill timer\n// sends the signal and then closes its pipe ends. A write in flight at\n// the close can fail with ECONNRESET or EPIPE and no signal (GH #448); the\n// next always raises SIGPIPE, so the trap gives up only after two failed writes.\nimport { spawnSync } from \"node:child_process\";\n\nconst show = (label: string, file: string, args: string[], timeout: number, outputs: boolean): void => {\n  const r = spawnSync(file, args, { encoding: \"utf8\", timeout: timeout });\n  const code = (r.error as NodeJS.ErrnoException | undefined)?.code;\n  const io = outputs ? ` out=${JSON.stringify(r.stdout)} err=${JSON.stringify(r.stderr)}` : \"\";\n  console.log(label, `status=${r.status}`, `signal=${r.signal}`, `error=${r.error === undefined ? \"undefined\" : r.error.message}`, `code=${code}` + io);\n};\nshow(\"exit0:\", \"/bin/sh\", [\"-c\", \"printf a; printf b 1>&2\"], 0, true);\nshow(\"exit3:\", \"/bin/sh\", [\"-c\", \"printf a; exit 3\"], 0, true);\nshow(\"signal:\", \"/bin/sh\", [\"-c\", \"printf a; kill -TERM $$\"], 0, true);\nshow(\"spawnfail:\", \"definitely-not-a-binary-xyz\", [], 0, false);\nshow(\"timeout:\", \"/bin/sh\", [\"-c\", \"printf a; sleep 5\"], 300, true);\nshow(\"trapped:\", \"/bin/sh\", [\"-c\", \"trap 'while :; do printf t || printf t || exit 5; done' TERM; printf a; sleep 5 & wait\"], 300, true);\nshow(\"trapped-quiet:\", \"/bin/sh\", [\"-c\", \"trap 'exit 4' TERM; printf a; sleep 5 & wait\"], 300, true);\n");
     expect(r.stdout.toString("utf8")).toBe("exit0: status=0 signal=null error=undefined code=undefined out=\"a\" err=\"b\"\nexit3: status=3 signal=null error=undefined code=undefined out=\"a\" err=\"\"\nsignal: status=null signal=SIGTERM error=undefined code=undefined out=\"a\" err=\"\"\nspawnfail: status=null signal=null error=spawnSync definitely-not-a-binary-xyz ENOENT code=ENOENT\ntimeout: status=null signal=SIGTERM error=spawnSync /bin/sh ETIMEDOUT code=ETIMEDOUT out=\"a\" err=\"\"\ntrapped: status=null signal=SIGPIPE error=spawnSync /bin/sh ETIMEDOUT code=ETIMEDOUT out=\"a\" err=\"\"\ntrapped-quiet: status=4 signal=null error=spawnSync /bin/sh ETIMEDOUT code=ETIMEDOUT out=\"a\" err=\"\"\n");
     expect(r.stderr.toString("utf8")).toBe("");
     expect(r.exitCode).toBe(0);
