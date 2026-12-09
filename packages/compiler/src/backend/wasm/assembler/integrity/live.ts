@@ -30,7 +30,7 @@
  * `bytes` says typed code both freezes and observes one, `bytesFrozen`
  * that it freezes one (dynamic code's queries then observe it too). */
 import { typeKey, type IrType } from "../../../../ir/nodes.js";
-import type { WModule } from "../../statemachine.js";
+import type { WModule } from "../../smb/wir.js";
 
 /** The live representations: record shape ids and class hierarchy roots. */
 export interface IntegrityLive {

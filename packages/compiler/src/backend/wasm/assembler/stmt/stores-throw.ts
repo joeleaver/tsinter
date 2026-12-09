@@ -4,7 +4,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { RUNTIME_ERROR_CLASSES } from "../../../../ir/nodes.js";
 import { F64, I32, type ValType } from "../../module.js";
-import type { WExpr, WStmt } from "../../statemachine.js";
+import type { WExpr, WStmt } from "../../smb/wir.js";
 import { ANY_REF } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";

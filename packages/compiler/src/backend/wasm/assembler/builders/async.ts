@@ -16,7 +16,7 @@ import { StreamBuilder } from "../../stream.js";
 import { ENC_NAMES } from "../../streamb/layout.js";
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
-import type { WExpr } from "../../statemachine.js";
+import type { WExpr } from "../../smb/wir.js";
 import { EXC_F64, EXC_BOOL, EXC_STR, EXC_REF, EXC_OBJ, ANY_REF, EQ_HEAP } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartAccessors } from "../install-part.js";

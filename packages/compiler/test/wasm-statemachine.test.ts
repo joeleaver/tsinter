@@ -13,14 +13,9 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { IrExpr, IrFunction, IrLocal, IrModule, IrParam, IrRecordShape, IrStmt, IrType, IrUnionDef, SrcLoc } from "../src/ir/nodes.js";
 import { BOOL, CAUGHT, DYN, F64, STRING, UNDEFINED_T, VOID } from "../src/ir/nodes.js";
-import {
-  asIrModule,
-  FRAME_BASE,
-  FunctionLowering,
-  lowerResumableFunctions,
-  type WFunction,
-  type WModule,
-} from "../src/backend/wasm/statemachine.js";
+import { lowerResumableFunctions } from "../src/backend/wasm/statemachine.js";
+import { FunctionLowering } from "../src/backend/wasm/smb/function-lowering.js";
+import { asIrModule, FRAME_BASE, type WFunction, type WModule } from "../src/backend/wasm/smb/wir.js";
 import { computeMayThrow } from "../src/backend/emission/may-throw.js";
 import { emitWasmModule, surveyWasmModule } from "../src/backend/wasm/emitter.js";
 import { compile } from "../src/index.js";

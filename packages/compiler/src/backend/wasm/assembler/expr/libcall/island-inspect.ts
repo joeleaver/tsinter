@@ -9,7 +9,7 @@ import { alsBlockedFamily } from "../../../dc.js";
 import { Code } from "../../../code.js";
 import { fencedGlobalIn } from "../../../engine.js";
 import { F64, I32, type ValType } from "../../../module.js";
-import type { WExpr } from "../../../statemachine.js";
+import type { WExpr } from "../../../smb/wir.js";
 import { EXC_REF, EXC_OBJ, ERR_NAME, EQ_HEAP } from "../../consts/layout.js";
 import { mayBeSlotUndef } from "../../ir-facts.js";
 import type { Assembler } from "../../../emitter.js";

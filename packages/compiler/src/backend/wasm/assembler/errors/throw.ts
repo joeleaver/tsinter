@@ -21,7 +21,7 @@ import { X509_BAD_TIME, X509_NO_START } from "../../crypto.js";
 import { emitFlatCast } from "../../strings.js";
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
-import type { WExpr } from "../../statemachine.js";
+import type { WExpr } from "../../smb/wir.js";
 import { EXC_F64, EXC_BOOL, EXC_STR, EXC_REF, EXC_OBJ, EQ_HEAP } from "../consts/layout.js";
 import { FOREIGN_ERROR_TAG } from "../consts/surfaces.js";
 import type { Assembler } from "../../emitter.js";

@@ -7,7 +7,7 @@ import { EXPORT_ENTRY, EXPORT_LOOP, EXPORT_MEMORY, EXPORT_TICK } from "../../abi
 import { emitIcStatsReport, icStatsOn } from "../../ic-stats.js";
 import { PROM_OBSERVED } from "../../promises.js";
 import { Code } from "../../code.js";
-import type { WModule } from "../../statemachine.js";
+import type { WModule } from "../../smb/wir.js";
 import { reachableFunctionNames, perfNowReachable } from "../reach/core.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";

@@ -4,7 +4,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { SrcLoc } from "../../../../ir/nodes.js";
 import { F64, I32, type ValType } from "../../module.js";
-import type { WType } from "../../statemachine.js";
+import type { WType } from "../../smb/wir.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";
 

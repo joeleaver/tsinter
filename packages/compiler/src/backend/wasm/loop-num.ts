@@ -46,7 +46,7 @@ import type { Code } from "./code.js";
 import type { DynBuilder } from "./dyn.js";
 import { DK, DYN_KIND, DYN_NUM } from "./dynb/layout.js";
 import { F64, I32, type ValType } from "./module.js";
-import type { WExpr } from "./statemachine.js";
+import type { WExpr } from "./smb/wir.js";
 
 /** The relational and arithmetic island ops this module answers. */
 export type NumRelOp = "lt" | "le" | "gt" | "ge";

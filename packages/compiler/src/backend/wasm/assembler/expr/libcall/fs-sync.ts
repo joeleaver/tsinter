@@ -9,7 +9,7 @@ import { DYN_REF } from "../../../dynb/layout.js";
 import { emitFlatCast } from "../../../strings.js";
 import { Code } from "../../../code.js";
 import { I32 } from "../../../module.js";
-import type { WExpr } from "../../../statemachine.js";
+import type { WExpr } from "../../../smb/wir.js";
 import type { Assembler } from "../../../emitter.js";
 import type { PartMethods } from "../../install-part.js";
 

@@ -7,7 +7,7 @@ import { GEN_DONE, GEN_RUNNING, GEN_SUSPENDED, INJECT_GENRET, INJECT_NEXT, INJEC
 import { foldRegexLiteral } from "../../regex-fold.js";
 import { RE_HEADER_REGISTER_COUNT } from "../../regex-opcodes.js";
 import { F64, I32, type ValType } from "../../module.js";
-import type { WExpr } from "../../statemachine.js";
+import type { WExpr } from "../../smb/wir.js";
 import { EXC_GENRET, STR_VAL } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";

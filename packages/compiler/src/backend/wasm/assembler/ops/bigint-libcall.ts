@@ -3,7 +3,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { F64, I64 } from "../../module.js";
-import type { WExpr } from "../../statemachine.js";
+import type { WExpr } from "../../smb/wir.js";
 import { emitBigRel } from "../code-helpers.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";

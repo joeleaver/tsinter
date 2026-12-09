@@ -124,12 +124,23 @@ const edits = [
     " * InspectBuilder (inspect.ts, parts under inspb/), NetBuilder\n * (net.ts, parts under netb/) and PathBuilder (path.ts, parts under\n * pathb/). */",
   ],
 ];
-// An edit is done when its result (or, for a deletion, the given marker of
-// the move having run) is present; otherwise its anchor must be there, so a
-// base whose text moved fails loudly instead of skipping the edit.
+// Each edit keys on its own anchor: while the anchor is there the edit is
+// pending, and is applied and checked to have landed. With the anchor gone
+// the edit counts as done only if its result is there (for a deletion, the
+// given marker that the move ran), so a base whose text moved fails loudly
+// instead of skipping the edit. (A deletion's marker is never enough by
+// itself: runMethodMoveUnit lists the oversize parts in SIZE_PENDING before
+// these edits run, so the marker is present on a first run too.)
 for (const [file, from, to, doneMarker] of edits) {
   const text = readFileSync(file, "utf8");
-  if (text.includes(doneMarker ?? to)) continue; // done
-  if (!text.includes(from)) throw new Error(`${TAG}: ${file}: anchor not found (has the base moved?)`);
-  writeFileSync(file, replacedOnce(text, file, from, to, TAG));
+  if (text.includes(from)) {
+    const next = replacedOnce(text, file, from, to, TAG);
+    if (next.includes(from) || (to !== "" && !next.includes(to))) {
+      throw new Error(`${TAG}: ${file}: edit did not land`);
+    }
+    writeFileSync(file, next);
+    continue;
+  }
+  if (text.includes(to === "" ? doneMarker : to)) continue; // done
+  throw new Error(`${TAG}: ${file}: anchor not found and edit not applied (has the base moved?)`);
 }

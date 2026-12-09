@@ -7,7 +7,7 @@ import { DK, DYN_NUM } from "../../dynb/layout.js";
 import { ENC_NONE } from "../../httpb/encodings.js";
 import { HL } from "../../httpb/lists.js";
 import { I32, type ValType } from "../../module.js";
-import type { WExpr } from "../../statemachine.js";
+import type { WExpr } from "../../smb/wir.js";
 import { EQ_HEAP } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";

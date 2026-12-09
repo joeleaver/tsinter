@@ -11,7 +11,8 @@
  * (net.ts, parts under netb/), PathBuilder (path.ts, parts under
  * pathb/), HttpBuilder (http.ts, parts under httpb/),
  * RegexInterpreterBuilder (regex-interpreter.ts, parts under
- * reinterp/) and UrlEngine (url-whatwg.ts, parts under urlw/). */
+ * reinterp/), UrlEngine (url-whatwg.ts, parts under urlw/) and
+ * FunctionLowering (smb/function-lowering.ts, parts under smb/). */
 import { describe, expect, test } from "vitest";
 import { installPart, installedPartMethods, type PartAccessors, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";
 import { Assembler } from "../src/backend/wasm/emitter.js";
@@ -419,6 +420,16 @@ import { urlwUtf16Part } from "../src/backend/wasm/urlw/utf16.js";
 import { urlwSearchParamsPart } from "../src/backend/wasm/urlw/search-params.js";
 import { urlwFileUrlsPart } from "../src/backend/wasm/urlw/file-urls.js";
 import { urlwHttpClientPart } from "../src/backend/wasm/urlw/http-client.js";
+import { FunctionLowering } from "../src/backend/wasm/smb/function-lowering.js";
+import { smbEntryPart } from "../src/backend/wasm/smb/entry.js";
+import { smbHoistPart } from "../src/backend/wasm/smb/hoist.js";
+import { smbPositionsPart } from "../src/backend/wasm/smb/positions.js";
+import { smbFramePart } from "../src/backend/wasm/smb/frame.js";
+import { smbCompletionPart } from "../src/backend/wasm/smb/completion.js";
+import { smbStatesPart } from "../src/backend/wasm/smb/states.js";
+import { smbSuspensionPart } from "../src/backend/wasm/smb/suspension.js";
+import { smbControlFlowPart } from "../src/backend/wasm/smb/control-flow.js";
+import { smbEmittedPart } from "../src/backend/wasm/smb/emitted.js";
 
 class Probe {
   base(): number {
@@ -1467,5 +1478,52 @@ describe("the UrlEngine's parts", () => {
     // Control: the instance carries the class's fields as own properties.
     expect(Object.hasOwn(ue, "fns")).toBe(true);
     expect(Object.hasOwn(ue, "obT16_")).toBe(true);
+  });
+});
+
+describe("the FunctionLowering's parts", () => {
+  const smbParts: [string, object][] = [
+    ["smbEntryPart", smbEntryPart],
+    ["smbHoistPart", smbHoistPart],
+    ["smbPositionsPart", smbPositionsPart],
+    ["smbFramePart", smbFramePart],
+    ["smbCompletionPart", smbCompletionPart],
+    ["smbStatesPart", smbStatesPart],
+    ["smbSuspensionPart", smbSuspensionPart],
+    ["smbControlFlowPart", smbControlFlowPart],
+    ["smbEmittedPart", smbEmittedPart],
+  ];
+
+  test("the parts listed here are exactly the parts function-lowering.ts installs", () => {
+    const listed = smbParts.flatMap(([, part]) => Object.keys(part));
+    expect([...installedPartMethods(FunctionLowering)].sort()).toEqual(listed.sort());
+  });
+
+  test("every method of every part is on FunctionLowering.prototype, as installed, not enumerable", () => {
+    for (const [name, part] of smbParts) {
+      const keys = Object.keys(part);
+      expect(keys.length, name).toBeGreaterThan(0);
+      for (const key of keys) {
+        const d = Object.getOwnPropertyDescriptor(FunctionLowering.prototype, key);
+        expect(d?.value, `${name}.${key}`).toBe((part as Record<string, unknown>)[key]);
+        expect(d?.enumerable, `${name}.${key}`).toBe(false);
+      }
+    }
+  });
+
+  // As for the Assembler: a field named like a part method would be an
+  // own property of every instance and hide the method.
+  test("a FunctionLowering instance has no own property named like a member installPart put on its prototype", () => {
+    // The constructor reads only the function's loc, name, return type,
+    // generator and locals.
+    const mod = {} as ConstructorParameters<typeof FunctionLowering>[0];
+    const fn = { locals: [] } as unknown as ConstructorParameters<typeof FunctionLowering>[1];
+    const fl = new FunctionLowering(mod, fn, () => {});
+    const names = installedPartMethods(FunctionLowering);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((n) => Object.hasOwn(fl, n))).toEqual([]);
+    // Control: the instance carries the class's fields as own properties.
+    expect(Object.hasOwn(fl, "states")).toBe(true);
+    expect(Object.hasOwn(fl, "refuse")).toBe(true);
   });
 });

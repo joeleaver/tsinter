@@ -6,7 +6,7 @@ import { typeKey } from "../../../../ir/nodes.js";
 import { PROM_OBSERVED, PROM_STATE } from "../../promises.js";
 import { GEN_DONE, GEN_SUSPENDED, INJECT_GENRET } from "../../generators.js";
 import type { ValType } from "../../module.js";
-import type { WStmt } from "../../statemachine.js";
+import type { WStmt } from "../../smb/wir.js";
 import { EXC_GENRET } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";

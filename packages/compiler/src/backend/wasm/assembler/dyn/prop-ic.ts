@@ -14,7 +14,7 @@ import { LitShape, litShapeable } from "../../lit-shape.js";
 import { BoxIntern } from "../../box-intern.js";
 import { Code } from "../../code.js";
 import { I32 } from "../../module.js";
-import type { WExpr } from "../../statemachine.js";
+import type { WExpr } from "../../smb/wir.js";
 import {
   NUM_PROTO_METHOD_ARITY,
   OBJECT_PROTO_MEMBERS,

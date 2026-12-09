@@ -7,7 +7,7 @@
 import { presentLocals, provenPresent } from "../../../emission/may-throw.js";
 import { Code } from "../../code.js";
 import { F64 } from "../../module.js";
-import type { WExpr } from "../../statemachine.js";
+import type { WExpr } from "../../smb/wir.js";
 import type { FnState } from "../state.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";

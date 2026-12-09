@@ -169,8 +169,10 @@ export function declsToModules({ tag, host, modules: modulesSpec, backup = null 
 }
 
 /* file → its new text, for every file under packages/ and tests/ that
- * imports a moved name from `srcFile`. */
-function importerEdits(srcFile, outDir, moduleOf, tag) {
+ * imports a moved name from `srcFile` (`moduleOf`: name → module path
+ * under `outDir`, without its extension). lib/class-to-module.mjs uses it
+ * too. */
+export function importerEdits(srcFile, outDir, moduleOf, tag) {
   const target = srcFile.replace(/\.ts$/, ".js");
   const base = target.split("/").at(-1);
   const staged = new Map();

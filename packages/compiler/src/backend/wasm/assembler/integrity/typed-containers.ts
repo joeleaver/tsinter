@@ -20,7 +20,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrType, typeKey } from "../../../../ir/nodes.js";
-import type { WExpr, WModule } from "../../statemachine.js";
+import type { WExpr, WModule } from "../../smb/wir.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";
 

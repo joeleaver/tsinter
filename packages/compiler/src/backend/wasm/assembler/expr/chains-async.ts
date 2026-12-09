@@ -7,7 +7,7 @@ import { type SrcLoc, isUnitType, typeEquals } from "../../../../ir/nodes.js";
 import { FD_STDERR, FD_STDOUT } from "../../abi.js";
 import { UNDEF_UNION_TAG } from "../../undef.js";
 import { I32, type ValType } from "../../module.js";
-import type { WExpr } from "../../statemachine.js";
+import type { WExpr } from "../../smb/wir.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";
 
