@@ -187,7 +187,7 @@ import { lowerTlsRootCertificates } from "./server/tls.js";
 import { lowerDgramDnsModuleCall, lowerDgramMethodCall } from "./lower-dgram.js";
 import { lowerNodeTestModuleCall, lowerTestDirectCall, lowerTestMethodCall, lowerTestCtxProperty } from "./lower-test.js";
 import { lowerAssertModuleCall, lowerAssertDirectCall } from "./lower-assert.js";
-import { lowerUtilModuleCall } from "./lower-inspect.js";
+import { lowerUtilModuleCall } from "./inspect/util-module.js";
 import { lowerComptime, comptimeBakeable, rejectComptimeCaptures, comptimeValueToIr } from "./lower-comptime.js";
 import { ModuleTdz, ownedDefaultHop } from "./module-tdz.js";
 import { analyzeModuleTdz } from "./module-tdz-analysis.js";
@@ -9888,7 +9888,7 @@ export class Lowerer {
     return lowerAssertDirectCall(this, expr, loc);
   }
 
-  // The util spoke (lower-inspect.ts): inspect/format/formatWithOptions.
+  // The util spoke (inspect/): inspect/format/formatWithOptions.
   lowerUtilModuleCall(expr: ts.CallExpression,
     bi: { module: string; member: string },
     loc: SrcLoc,): IrExpr | null {
