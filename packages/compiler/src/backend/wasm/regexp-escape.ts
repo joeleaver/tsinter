@@ -17,7 +17,7 @@
  * P1's TypeScript lre_parse_escape port (a pattern-escape-sequence parser,
  * a completely different algorithm), retired with the rest of the
  * TypeScript regex pipeline in unit E — the regex compiler's own
- * fParseEscape (regex-compiler.ts) is its successor. Kept distinct so
+ * fParseEscape (rxc/escapes-classes.ts) is its successor. Kept distinct so
  * the two algorithms are never confused.
  *
  * TWO CALL SITES, ONE ALGORITHM (§7.6's own "not a second algorithm"

@@ -80,8 +80,9 @@ is outside the class body); the class is not exported from the package.
 `RegexInterpreterBuilder` (`backend/wasm/regex-interpreter.ts`, parts under
 `backend/wasm/reinterp/`),
 `UrlEngine` (`backend/wasm/url-whatwg.ts`, parts under `backend/wasm/urlw/`),
-`FunctionLowering` (`backend/wasm/smb/function-lowering.ts`, parts under `backend/wasm/smb/`) and
-`FsBuilder` (`backend/wasm/fs.ts`, parts under `backend/wasm/fsb/`)
+`FunctionLowering` (`backend/wasm/smb/function-lowering.ts`, parts under `backend/wasm/smb/`),
+`FsBuilder` (`backend/wasm/fs.ts`, parts under `backend/wasm/fsb/`) and
+`RegexCompilerBuilder` (`backend/wasm/regex-compiler.ts`, parts under `backend/wasm/rxc/`)
 are split the same way.
 
 ## Semantics register
