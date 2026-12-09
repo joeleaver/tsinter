@@ -160,12 +160,15 @@ nobody waits on them.
 
 | Tier | Runs on | Workflow → check | Checks |
 |---|---|---|---|
-| **PR** | every PR (into `develop` or `main`) | `ci-pr.yml` → `PR tier` | `pnpm lint`; `pnpm typecheck` (tsc `--noEmit`, compiler and CLI); the CI shard-list guard (`tests/harness/ci-shard-list.test.ts`); the native regex engine drift guard (`native-regex-engine-drift.test.ts`: the C runtime's generated `scr_regex_engine.h` is a fresh rendering); the wasm census (`wasm-differential.test.ts` with `SCRIPTC_WASM_REFUSALS=1`, split by case over 3 jobs); every test file the PR adds or modifies, whole; the Linux host-clang static-build regression (`cc-driver.test.ts`, the runner's own clang) |
+| **PR** | every PR (into `develop` or `main`) | `ci-pr.yml` → `PR tier` | `pnpm lint`; `pnpm typecheck` (tsc `--noEmit`, compiler and CLI); the CI shard-list guard (`tests/harness/ci-shard-list.test.ts`); the native regex engine drift guard (`native-regex-engine-drift.test.ts`: the C runtime's generated `scr_regex_engine.h` is a fresh rendering); the wasm census (`wasm-differential.test.ts` with `SCRIPTC_WASM_REFUSALS=1`, split by case over 3 jobs); every test file the PR adds or modifies, whole; the part-registry tests (`packages/compiler/test/wasm-install-part*.test.ts`) when the PR touches `packages/compiler/src/backend/wasm/`; the Linux host-clang static-build regression (`cc-driver.test.ts`, the runner's own clang) |
 | **Landing** | every push to `develop`; every PR into `main`; on demand | `ci-landing.yml` → `Landing tier` (required on `main`) | the full suite, `SCRIPTC_NO_CACHE=1 vitest run`, on Linux x64 with the toolchain of `scripts/cloud-setup.sh` (Node 24.18.1, clang 21.1.8, wasmtime 47), 3 shards; the host-clang regression again |
 | **Release** | every push to `main` (promotion); nightly on `develop`; on demand; PRs that edit `ci-release.yml` | `ci-release.yml` → `Release tier`; `release.yml` publishes only a `main` commit this passed on | the Windows CLI smoke (path regressions, the Sandbox path row, `tsinter run` through zig). No macOS jobs: see below |
 
 "Tests of what changed" in the PR tier means the PR's own test files plus the
-census. A change to source, a corpus program or a test helper with no test
+census, plus the part-registry tests for any change to the wasm backend's
+source. Those check that every builder's parts are installed on its
+prototype, so a new part that isn't registered breaks them even though the PR
+never edits them: #452 reached `develop` that way. A change to source, a corpus program or a test helper with no test
 file of its own is covered by the census (wasm lane) and then by the landing
 tier (everything). If you want the full suite before opening the PR, run it
 on nico.
