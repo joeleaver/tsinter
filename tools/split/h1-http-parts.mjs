@@ -314,12 +314,12 @@ export const REPOINTS = [
   // The list of split classes.
   [
     "packages/compiler/test/wasm-install-part.test.ts",
-    " * InspectBuilder (inspect.ts, parts under inspb/) and NetBuilder\n * (net.ts, parts under netb/). */",
-    " * InspectBuilder (inspect.ts, parts under inspb/), NetBuilder\n * (net.ts, parts under netb/) and HttpBuilder (http.ts, parts under\n * httpb/). */",
+    " * (net.ts, parts under netb/) and PathBuilder (path.ts, parts under\n * pathb/). */",
+    " * (net.ts, parts under netb/), PathBuilder (path.ts, parts under\n * pathb/) and HttpBuilder (http.ts, parts under httpb/). */",
   ],
   [
     "AGENTS.md",
-    "`InspectBuilder` (`backend/wasm/inspect.ts`, parts under `backend/wasm/inspb/`) and\n`NetBuilder` (`backend/wasm/net.ts`, parts under `backend/wasm/netb/`)\nare split the same way.\n",
-    "`InspectBuilder` (`backend/wasm/inspect.ts`, parts under `backend/wasm/inspb/`),\n`NetBuilder` (`backend/wasm/net.ts`, parts under `backend/wasm/netb/`) and\n`HttpBuilder` (`backend/wasm/http.ts`, parts under `backend/wasm/httpb/`)\nare split the same way.\n",
+    "`NetBuilder` (`backend/wasm/net.ts`, parts under `backend/wasm/netb/`) and\n`PathBuilder` (`backend/wasm/path.ts`, parts under `backend/wasm/pathb/`)\nare split the same way.\n",
+    "`NetBuilder` (`backend/wasm/net.ts`, parts under `backend/wasm/netb/`),\n`PathBuilder` (`backend/wasm/path.ts`, parts under `backend/wasm/pathb/`) and\n`HttpBuilder` (`backend/wasm/http.ts`, parts under `backend/wasm/httpb/`)\nare split the same way.\n",
   ],
 ];
