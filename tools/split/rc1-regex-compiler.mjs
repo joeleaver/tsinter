@@ -19,7 +19,7 @@
  *      (lib/method-move-unit.mjs with RegexCompilerBuilder's host and
  *      `init`, its first unit): `private` comes off what stays, the parts
  *      are installed after the class and listed in
- *      wasm-install-part.test.ts, with the check that a real
+ *      wasm-install-part-engines.test.ts, with the check that a real
  *      RegexCompilerBuilder has no field hiding a part member. Three
  *      section comments that lead a helper method go with the builder
  *      after it (DETACHED_DOCS).
@@ -48,6 +48,7 @@ const HOST = {
   src: join(WASM, "regex-compiler.ts"),
   out: join(WASM, "rxc"),
   className: "RegexCompilerBuilder",
+  testFile: "packages/compiler/test/wasm-install-part-engines.test.ts",
   listStart: "  const rxcParts: [string, object][] = [\n",
 };
 

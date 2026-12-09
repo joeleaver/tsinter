@@ -162,9 +162,14 @@ export const REPOINTS = [
   ],
   // The list of split classes.
   [
+    "packages/compiler/test/wasm-install-part-engines.test.ts",
+    " * UrlEngine (url-whatwg.ts, parts under urlw/) and FunctionLowering\n * (smb/function-lowering.ts, parts under smb/). installPart itself:\n",
+    " * UrlEngine (url-whatwg.ts, parts under urlw/), FunctionLowering\n * (smb/function-lowering.ts, parts under smb/) and RegexCompilerBuilder\n * (regex-compiler.ts, parts under rxc/). installPart itself:\n",
+  ],
+  [
     "packages/compiler/test/wasm-install-part.test.ts",
-    " * FunctionLowering (smb/function-lowering.ts, parts under smb/) and\n * FsBuilder (fs.ts, parts under fsb/). */",
-    " * FunctionLowering (smb/function-lowering.ts, parts under smb/),\n * FsBuilder (fs.ts, parts under fsb/) and RegexCompilerBuilder\n * (regex-compiler.ts, parts under rxc/). */",
+    " * interpreter, the WHATWG URL engine and the resumable-function\n * lowering). */",
+    " * interpreter, the WHATWG URL engine, the resumable-function lowering\n * and the regex compiler). */",
   ],
   [
     "AGENTS.md",

@@ -84,6 +84,11 @@ is outside the class body); the class is not exported from the package.
 `FsBuilder` (`backend/wasm/fs.ts`, parts under `backend/wasm/fsb/`) and
 `RegexCompilerBuilder` (`backend/wasm/regex-compiler.ts`, parts under `backend/wasm/rxc/`)
 are split the same way.
+Each class's parts are listed, and checked against what its file installs,
+in one of `packages/compiler/test/wasm-install-part-*.test.ts` (a split
+unit's codemod names it as its host's `testFile`, see
+`tools/split/lib/method-move-unit.mjs`); `installPart` itself is tested in
+`wasm-install-part.test.ts`.
 
 ## Semantics register
 
