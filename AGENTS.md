@@ -81,8 +81,9 @@ is outside the class body); the class is not exported from the package.
 `backend/wasm/reinterp/`),
 `UrlEngine` (`backend/wasm/url-whatwg.ts`, parts under `backend/wasm/urlw/`),
 `FunctionLowering` (`backend/wasm/smb/function-lowering.ts`, parts under `backend/wasm/smb/`),
-`FsBuilder` (`backend/wasm/fs.ts`, parts under `backend/wasm/fsb/`) and
-`RegexCompilerBuilder` (`backend/wasm/regex-compiler.ts`, parts under `backend/wasm/rxc/`)
+`FsBuilder` (`backend/wasm/fs.ts`, parts under `backend/wasm/fsb/`),
+`RegexCompilerBuilder` (`backend/wasm/regex-compiler.ts`, parts under `backend/wasm/rxc/`) and
+`HostEvBuilder` (`backend/wasm/hostev.ts`, parts under `backend/wasm/hostevb/`)
 are split the same way.
 Each class's parts are listed, and checked against what its file installs,
 in one of `packages/compiler/test/wasm-install-part-*.test.ts` (a split
