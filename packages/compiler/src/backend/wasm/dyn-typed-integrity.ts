@@ -6,8 +6,10 @@
  * Float64Array (dyn.ts's `$dynTyped`) all hold the program's `$bytes` by
  * reference, so `$bytes` is the object's identity and is where its level
  * lives: typedarrays.ts's withIntegrityLevel field, 0 extensible, 1 not.
- * The field exists only where `om.integrity` is reachable; elsewhere
- * nothing can make a typed array non-extensible, so every one is.
+ * The field exists where `om.integrity` is reachable, or where typed code
+ * makes a typed array non-extensible and something asks
+ * (assembler/integrity/typed-containers.ts bytesLevelLive); elsewhere
+ * nothing can, so every typed array is extensible.
  *
  * Node v24 (V8), measured:
  *   - `Object.isExtensible` is true until any of freeze, seal or
@@ -28,7 +30,10 @@
  *
  * Nothing else here observes the level: a dynamic-side write of a
  * non-index key (where Node would make, or refuse, an expando) already
- * stops by name (SEMANTICS.md S043), and typed code cannot ask (SC2020).
+ * stops by name (SEMANTICS.md S043). Typed code reads and raises the same
+ * 0/1 field (SEMANTICS.md S156, frontend integrity-containers.ts and
+ * assembler/integrity/typed-containers.ts), which is why it also exists
+ * where typed code freezes a typed array and something asks.
  *
  * om/integrity.ts's `om.integrity` and `om.isIntegrity` keep only the hook
  * (`emitTypedIntegrityHook`). */

@@ -202,7 +202,10 @@ function lowerTyped(L: Lowerer, call: ts.CallExpression, member: string): IrExpr
   }
   // The mutator evaluates its operand once and answers it: a freeze
   // nothing observes is the operand alone, as before this unit.
-  if (t.kind !== "union" && level !== undefined && t.kind !== "bytes") return { kind: "typedIntegrity", value, level, type: t, loc };
+  // (A byte array's freeze or seal that may throw needs its operand bound
+  // first; its level is 0/1, raised at 0.)
+  const throws = t.kind === "bytes" && level !== undefined && level > 0 && elems === "byLength";
+  if (t.kind !== "union" && level !== undefined && !throws) return { kind: "typedIntegrity", value, level: t.kind === "bytes" ? 0 : level, type: t, loc };
   const r = once(L, value, stmts);
   if (t.kind === "bytes" && level !== undefined) return seq([...stmts, ...guardedRaise(L, r, level, elems, loc)], r);
   if (t.kind !== "union") return seq(stmts, guardedQuery(L, member, r, elems, loc));
