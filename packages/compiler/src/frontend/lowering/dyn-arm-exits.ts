@@ -43,7 +43,7 @@
  * exactly its type's shape and stops by name otherwise. */
 import * as ts from "../ts7/adapter.js";
 import { BOOL, JSVAL, type IrExpr, type SrcLoc } from "../../ir/nodes.js";
-import { typeKey } from "../types.js";
+import { typeKey } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
 import { jsonDocCopyDrops } from "./exprs/as-expression.js";
 import { armableBinding, constPatternBinding, deferredLetBinding, dynArmKey, forOfConstBinding, isDynArmSite, packageCallResult } from "./dyn-arm.js";

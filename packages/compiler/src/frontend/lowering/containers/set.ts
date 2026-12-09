@@ -19,7 +19,7 @@ import { SET_COMBINE_METHODS, SET_METHODS } from "../surfaces.js";
 import { undefFnArgGuard, lowerMemberRecv } from "../exprs/undef-guards.js";
 import { probeLower } from "../exprs/probes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
-import { typeKey } from "../../types.js";
+import { typeKey } from "../../../ir/nodes.js";
 import { refuseVariadicCallback } from "./hof.js";
 import { receiverResult } from "./map.js";
 

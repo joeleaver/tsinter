@@ -3,7 +3,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, F64, IrExpr, IrStmt, IrType, SrcLoc, UNDEFINED_T, VOID, canBoxFuncIntoDyn } from "../../../ir/nodes.js";
-import { typeKey } from "../../types.js";
+import { typeKey } from "../../../ir/nodes.js";
 import { droppableStatic } from "../exprs/operands.js";
 import { checkAfterArgs, undefFnParamGuard } from "../exprs/undef-guards.js";
 

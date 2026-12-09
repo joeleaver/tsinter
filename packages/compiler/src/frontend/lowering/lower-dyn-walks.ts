@@ -10,7 +10,7 @@
  * skipped, as Node skips them. */
 import type { Lowerer } from "./lowerer.js";
 import { BOOL, DYN, F64, IrExpr, IrFunction, IrStmt, IrType, STRING, SrcLoc, arrayOf, funcOf } from "../../ir/nodes.js";
-import { typeKey } from "../types.js";
+import { typeKey } from "../../ir/nodes.js";
 
 /** a + b (+ c...) over strConcat. */
 export function concatAll(pieces: IrExpr[], loc: SrcLoc): IrExpr {

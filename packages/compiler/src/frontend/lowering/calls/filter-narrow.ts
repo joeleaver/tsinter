@@ -18,7 +18,7 @@ import {
   typeEquals,
 } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { typeKey } from "../../types.js";
+import { typeKey } from "../../../ir/nodes.js";
 
 /** Does a value of type `t` (a class instance or a plain record) carry
  * every field of record shape `shapeId`, each with exactly its type — and

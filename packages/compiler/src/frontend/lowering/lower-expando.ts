@@ -34,7 +34,7 @@ import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { IrExpr, IrGlobal, IrStmt, IrType } from "../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../program.js";
-import { isUnitOnlyTsType, unitOnlyUnion } from "../types.js";
+import { isUnitOnlyTsType, unitOnlyUnion } from "../types/type-queries.js";
 
 /** The registry entry for one expando member slot. */
 export interface ExpandoMember {

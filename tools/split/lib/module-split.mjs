@@ -20,12 +20,16 @@ import { dirname, join, relative } from "node:path";
 import { isTopLevelBinding, spec, walk } from "./assembler-parts.mjs";
 
 /* The identifiers under `node` that run when the statement itself runs:
- * function bodies (and other function-like nodes) and type positions are
- * skipped, since they run later or never. */
+ * function bodies (and other function-like nodes), a class's instance
+ * field initializers (they run at each construction) and type positions
+ * are skipped, since they run later or never. */
 function evalTimeIdentifiers(node) {
   const out = [];
   const visit = (n) => {
     if (n !== node && ts.isFunctionLike(n)) return;
+    const p = n.parent;
+    if (p && ts.isPropertyDeclaration(p) && p.initializer === n && ts.isClassLike(p.parent) &&
+      !(ts.getModifiers(p) ?? []).some((m) => m.kind === ts.SyntaxKind.StaticKeyword)) return;
     if (ts.isTypeNode(n)) return;
     if (ts.isIdentifier(n)) out.push(n);
     ts.forEachChild(n, visit);

@@ -16,7 +16,7 @@ import {
   typeEquals,
 } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { typeKey } from "../../types.js";
+import { typeKey } from "../../../ir/nodes.js";
 
 /** Object.groupBy / Map.groupBy (ES2024): group an ARRAY's elements by a
    * per-element key. Both lower to one interned helper loop per callback

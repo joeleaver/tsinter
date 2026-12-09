@@ -575,7 +575,7 @@ export function intersectionTypeDiag(typeText: string, loc: SrcLoc): ScrDiagnost
  * key-value domains, array and tuple elements, union arms, function
  * parameters/returns, and record members. The container is not the blocker
  * — `detail` (computed by describeComponentBlocker/
- * describeRecordMemberBlocker in frontend/types.ts, which mirror mapType's
+ * describeRecordMemberBlocker in frontend/types/blockers.ts, which mirror mapType's
  * own rules) names the component and the slot it cannot fill. */
 export function componentTypeDiag(typeText: string, detail: string, loc: SrcLoc): ScrDiagnostic {
   return {
