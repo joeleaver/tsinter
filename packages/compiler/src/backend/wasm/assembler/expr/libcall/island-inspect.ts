@@ -5,7 +5,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { RUNTIME_ERROR_CLASSES } from "../../../../../ir/nodes.js";
 import { CLASSOBJ_NAME } from "../../../classes.js";
-import { alsBlockedFamily } from "../../../dc.js";
+import { alsBlockedFamily } from "../../../dcb/als-blocked.js";
 import { Code } from "../../../code.js";
 import { fencedGlobalIn } from "../../../engine.js";
 import { F64, I32, type ValType } from "../../../module.js";

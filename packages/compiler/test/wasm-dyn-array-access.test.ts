@@ -44,9 +44,11 @@ const REBUILT = /\barrayType\([^;\n]*\bdynRef\(/;
  * Exact counts: a new raw read there fails until it is classed here or
  * routed through an accessor, and a stale entry fails too. */
 const ALLOWED: { file: string; op: string; n: number; why: string }[] = [
-  { file: "dc.ts", op: "arrayGet(bufT)", n: 2, why: "unsubscribe/publish: a channel's subscriber list (functions, never null)" },
-  { file: "dc.ts", op: "arrayCopy(bufT)", n: 2, why: "bindStore/alsEnterWith: copy-on-write of a transform or frame value list" },
-  { file: "dc.ts", op: "arrayGet(this.dynBufT())", n: 2, why: "runStores/als getStore: a frame's value list, read at an index found present" },
+  { file: "dcb/channels.ts", op: "arrayGet(bufT)", n: 2, why: "unsubscribe/publish: a channel's subscriber list (functions, never null)" },
+  { file: "dcb/stores.ts", op: "arrayCopy(bufT)", n: 1, why: "bindStore: copy-on-write of a transform list" },
+  { file: "dcb/als.ts", op: "arrayCopy(bufT)", n: 1, why: "alsEnterWith: copy-on-write of a frame value list" },
+  { file: "dcb/run-stores.ts", op: "arrayGet(this.dynBufT())", n: 1, why: "runStores: a frame's value list, read at an index found present" },
+  { file: "dcb/als.ts", op: "arrayGet(this.dynBufT())", n: 1, why: "als getStore: a frame's value list, read at an index found present" },
   { file: "box-intern.ts", op: "arrayGet(t)", n: 1, why: "the number-box intern table: nullable by design, tested with ref.is_null" },
 ];
 
@@ -69,21 +71,28 @@ function firstArg(text: string, open: number): string {
   return text.slice(open + 1).trim();
 }
 
+/** The methods in `text` that return a dyn vector handle or a rebuilt dyn
+ * buffer type (a one-statement body). */
+function handleMethods(text: string): Set<string> {
+  const methods = new Set<string>();
+  for (const m of code(text).matchAll(/\b(\w+)\(\)(?::[^{;]*)?\{([^{}]*)\}/g)) {
+    if (/\breturn\b|\?\?=/.test(m[2]!) && (REBUILT.test(m[2]!) || HANDLES.some((h) => new RegExp(`\\b${h}\\(`).test(m[2]!)))) methods.add(m[1]!);
+  }
+  return methods;
+}
+
 /** Every raw slot read or run copy whose type operand is a dyn vector
  * handle or a rebuilt dyn buffer type — directly, through a method of the
- * file that returns one, or through a local bound to one earlier in the
+ * file (or one of `classMethods`, those of the other parts of its class)
+ * that returns one, or through a local bound to one earlier in the
  * file (`const v = ...`, `const { bufType } = ...`; a later binding of the
  * same name to something else ends it). Calls may span lines. Reading the
  * vector's buffer FIELD is not a slot read: the generic `emitElemRead`
  * after it is hooked (vec/read.ts). Each hit is `file:line: op(operand)`. */
-function rawDynAccesses(file: string, text: string): string[] {
+function rawDynAccesses(file: string, text: string, classMethods: Iterable<string> = []): string[] {
   const t = code(text);
   const lineOf = (at: number): number => t.slice(0, at).split("\n").length;
-  const methods = new Set<string>();
-  for (const m of t.matchAll(/\b(\w+)\(\)(?::[^{;]*)?\{([^{}]*)\}/g)) {
-    if (/\breturn\b|\?\?=/.test(m[2]!) && (REBUILT.test(m[2]!) || HANDLES.some((h) => new RegExp(`\\b${h}\\(`).test(m[2]!)))) methods.add(m[1]!);
-  }
-  const names = [...HANDLES, ...methods];
+  const names = [...HANDLES, ...handleMethods(text), ...classMethods];
   const mentionsHandle = (s: string): boolean => REBUILT.test(s) || names.some((h) => new RegExp(`\\b${h}\\(`).test(s));
   type Ev = { at: number; bind?: { names: string[]; handle: boolean }; op?: string; arg?: string };
   const evs: Ev[] = [];
@@ -130,7 +139,22 @@ describe("dyn-array access (GH #214)", () => {
   });
 
   test("no raw read or copy of the dyn vector's buffer outside dyn-array.ts", () => {
-    const hits = files.filter((f) => f !== HOME).flatMap((f) => rawDynAccesses(f, src.get(f)!));
+    // A split class's parts directory (dcb/, assembler/, ...) holds one
+    // class's members, installed on one prototype: a part calls a method
+    // another part defines, so the handle-returning methods of every
+    // file under a top-level directory count for each of them.
+    const dirOf = (f: string): string | null => (f.includes("/") ? f.slice(0, f.indexOf("/")) : null);
+    const classMethods = new Map<string, Set<string>>();
+    for (const f of files) {
+      const d = dirOf(f);
+      if (d === null) continue;
+      const set = classMethods.get(d) ?? new Set<string>();
+      for (const m of handleMethods(src.get(f)!)) set.add(m);
+      classMethods.set(d, set);
+    }
+    const hits = files
+      .filter((f) => f !== HOME)
+      .flatMap((f) => rawDynAccesses(f, src.get(f)!, classMethods.get(dirOf(f) ?? "") ?? []));
     const left = hits.filter((h) => !ALLOWED.some((a) => h.startsWith(`${a.file}:`) && h.endsWith(`: ${a.op}`)));
     expect(left).toEqual([]);
     for (const a of ALLOWED) {
@@ -165,6 +189,11 @@ describe("dyn-array access (GH #214)", () => {
       "c.arrayGet(t);",
     ].join("\n");
     expect(rawDynAccesses("probe.ts", probe).map((h) => h.split(":")[1])).toEqual(["3", "4", "6", "10", "16", "18"]);
+    // A part's call of a method another part of its class defines.
+    const other = "private ownT(): number {\n  return this.mb.arrayType(this.dyn.dynRef(), true);\n}";
+    const part = "const t = this.ownT();\nc.arrayGet(t);\nc.arrayCopy(this.ownT(), this.ownT());";
+    expect(rawDynAccesses("p/a.ts", part)).toEqual([]);
+    expect(rawDynAccesses("p/a.ts", part, handleMethods(other)).map((h) => h.split(":")[1])).toEqual(["2", "3"]);
   });
 
   test("the old raw accessor and the buffer field index are gone", () => {
