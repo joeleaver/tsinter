@@ -36,6 +36,7 @@ import { pureReemittable } from "./exprs/operands.js";
 import type { Lowerer } from "./lowerer.js";
 import { classRootOf, isPropField, leveled, writeHelper, type WriteOp } from "./integrity-helpers.js";
 import { presencePass } from "./integrity-presence.js";
+import { addIntegrityViews } from "./integrity-views.js";
 import { guardArrayMutator, guardArraySet, guardSetLength, uncheckedBody, type ArrayGuardCx } from "./integrity-arrays.js";
 
 /** The frozen representations: record shape ids, class root names and
@@ -44,6 +45,9 @@ interface Frozen {
   shapes: Set<string>;
   roots: Set<string>;
   arrays: Set<string>;
+  /** The array typeKeys only tagged templates freeze (their strings
+   * arrays, created frozen as Node's are; SEMANTICS.md S080). */
+  templateOnly: Set<string>;
 }
 
 const not = (e: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "unary", op: "!", operand: e, type: BOOL, loc });
@@ -51,7 +55,8 @@ const or = (left: IrExpr, right: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "logic
 
 /** The representations some typedIntegrity node freezes. */
 function collectFrozen(L: Lowerer, functions: IrFunction[]): Frozen {
-  const frozen: Frozen = { shapes: new Set(), roots: new Set(), arrays: new Set() };
+  const frozen: Frozen = { shapes: new Set(), roots: new Set(), arrays: new Set(), templateOnly: new Set() };
+  const templated = new Set<string>();
   const visit = (n: unknown): void => {
     if (n === null || typeof n !== "object") return;
     if (Array.isArray(n)) {
@@ -65,9 +70,16 @@ function collectFrozen(L: Lowerer, functions: IrFunction[]): Frozen {
       else if (t.kind === "object") frozen.roots.add(classRootOf(L, t.className)?.def.name ?? t.className);
       else if (t.kind === "array") frozen.arrays.add(typeKey(t));
     }
+    // A tagged template's strings array is created frozen (as Node's is),
+    // so its type is frozen like an Object.freeze operand's.
+    if (r["kind"] === "templateStrings") templated.add(typeKey((r as unknown as IrExpr).type));
     for (const k of Object.keys(r)) if (k !== "type" && k !== "loc") visit(r[k]);
   };
   for (const f of functions) visit(f.body);
+  for (const k of templated) {
+    if (!frozen.arrays.has(k)) frozen.templateOnly.add(k);
+    frozen.arrays.add(k);
+  }
   return frozen;
 }
 
@@ -137,6 +149,11 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
   const frozenClass = (className: string): boolean => frozen.roots.has(classRootOf(L, className)?.def.name ?? className);
   const frozenArray = (t: IrType): t is IrType & { kind: "array" } => t.kind === "array" && frozen.arrays.has(typeKey(t));
   const anyFrozen = frozen.shapes.size > 0 || frozen.roots.size > 0 || frozen.arrays.size > 0;
+  const frozenBeyondTemplates: Frozen = { ...frozen, arrays: new Set([...frozen.arrays].filter((k) => !frozen.templateOnly.has(k))) };
+  // The FROZEN view factories (island-views.ts viewFactory), by name.
+  const frozenViews = new Set([...L.jsinHelpers].filter(([key]) => key.startsWith("viewfrozen:")).map(([, name]) => name));
+  // Views of frozen array types answer dynamic code's integrity questions.
+  addIntegrityViews(L, functions, frozen.arrays);
   for (const fn of functions) {
     // A lowered array mutator's body: its call site is checked.
     if (fn.name.startsWith("%ti.") || uncheckedBody(fn.name)) continue;
@@ -150,6 +167,7 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
       out.push({ kind: "varDecl", localId: id, init: e, loc: e.loc });
       return { kind: "varRef", localId: id, type: e.type, loc: e.loc };
     };
+    const inFrozenView = frozenViews.has(fn.name);
     const sloppyAt = (loc: SrcLoc): boolean => !alwaysStrict && !strictAt(L, loc, strictCache);
     /** `es` bound in order: one whose read is free stays a read only when
      * nothing bound after it runs code (that could change it). */
@@ -285,12 +303,19 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
       reported.add(at);
       L.pushDiag(unsupportedDiag("SC1090", loc, what));
     };
-    /** A frozen representation handed to dynamic code. */
+    /** A frozen representation handed to dynamic code. A template
+     * strings array's own FROZEN view (island-views.ts, whose writes all
+     * throw) is not refused, and neither is a VIEW of a type only
+     * template sites freeze: a view's writes meet the level (this pass
+     * guards its accessors), and so do its integrity questions
+     * (integrity-views.ts). A dynamic COPY (dynFrom) of such a type would
+     * be an extensible array, so it refuses (SEMANTICS.md S080). */
     const checkCrossing = (r: Record<string, unknown>): void => {
       const kind = r["kind"];
       if (kind !== "dynFrom" && kind !== "jsView" && kind !== "jsViewOfClass") return;
+      if (inFrozenView) return;
       const t = (r["value"] as IrExpr).type;
-      if (!reachesFrozen(L, frozen, t)) return;
+      if (!reachesFrozen(L, kind === "dynFrom" ? frozen : frozenBeyondTemplates, t)) return;
       refuse(r["loc"] as SrcLoc, `a frozen '${L.fmt(t)}' value crossing into dynamic code (the dynamic side would not see its integrity level — SEMANTICS.md S156)`);
     };
     const visit = (node: unknown): void => {

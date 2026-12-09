@@ -8007,7 +8007,8 @@ assign to read only property 'N' of object '[object Array]'`, growth throws `Typ
 property N, object is not extensible`, a `length` write throws the read-only text, and the site's
 interned array is untouched and is the same array at every evaluation (`q === site2()`), on every
 lane. Node's sloppy code ignores the in-bounds write instead of throwing. The untyped `.cjs` shape
-(row75) still crosses through the `unknown` boundary and keeps the answer above.
+(row75) still crosses through the `unknown` boundary as a copy (refused by name since the
+2026-12-08 amendment below).
 
 **ISLAND TAG** (unit A2, wasm tier: an `any`-typed tag in a `--dynamic` build,
 jsOp tplStrings): the strings array, with its `raw` member, interns per site like the
@@ -8026,17 +8027,41 @@ instances an integrity level, so only the template-strings-array shape keeps thi
 (no freeze representation for it, not an `Object.freeze` call this tier mishandles); typed arrays
 carry a level too since S156's array amendment.
 
-**Tested by:** row43 (PLAIN — the value after the write, AND a second evaluation of the same site showing
-the array still carrying the mutation), row44 (--DYNAMIC — since unit H the frozen view's two
-TypeErrors, AND a second evaluation of the same site showing the ORIGINAL, unmutated, identical
-array), and row75 (a `.cjs`/sloppy-
-mode program pinning the silently-ignored index write, contrasted with Node's own sloppy-mode answer) in
-`packages/compiler/test/wasm-smalls-u2.test.ts`. All three rows pin the ABSENCE of a check — no mutation
-is expected to redden any of them on its own; a mutant that allocates a FRESH template-site array on
-every evaluation instead of reusing the interned one reaches row43 as a measured side effect (a fresh
-array on the second PLAIN evaluation would show an UNMUTATED array, contradicting what row43 expects), a
-fact recorded in the rows-file battery's own reach table rather than invented as a dedicated mutant for
-this entry.
+**Amendment — the strings array is created frozen (2026-12-08, WasmGC lanes).** With S156's array
+levels, the PLAIN shape above is gone: a typed tag's per-site strings array (the `templateStrings`
+site, a `string[]` vector) is created at level 3, frozen, whenever the program observes `string[]`'s
+level (a query, or a write the integrity pass guards; `assembler/integrity/live.ts` counts each site as
+a freeze of `string[]`). `Object.isFrozen`/`isSealed` answer true and `isExtensible` false, and every
+write through a cast meets the level as S156's array writes do: in strict code an index write throws
+"Cannot assign to read only property '0' of object '[object Array]'", a write past the end "Cannot add
+property 5, object is not extensible", a `length` write the read-only text; in sloppy code those are
+skipped silently; `push`, `pop`, `sort` and the other mutators throw in both, and the interned array is
+unchanged and the same object at every evaluation. `strings.raw` still refuses by name (SC2020,
+`TemplateStringsArray.raw`), so its writes do too. What remains of this entry is the array's crossing
+into dynamic code: a `string[]` frozen only by template sites does not take S156's crossing refusal
+for a VIEW, so the strings array still crosses into `any` as a live view (its writes meet the level,
+as above) or as the FROZEN view above, whose writes throw in sloppy code too, where Node skips an
+index write. `Object.isFrozen`/`isSealed`/`isExtensible` asked of either view in dynamic code answer
+as Node does (true, true, false): the view of an array type something freezes carries a fifth
+accessor, `integ`, that answers from the array's level (`frontend/lowering/integrity-views.ts`,
+added where the program asks a dynamic value's integrity). A dynamic COPY of such an array (the
+`dynFrom` an ordinary JavaScript tag's parameter takes, row75 and row65j) would be an extensible
+array, so it refuses by name (SC1090, S156's crossing refusal); a JavaScript tag lowered as an
+implicit-any instance (the amendment below) takes the frozen dynamic array instead. A `string[]` that
+a program also freezes with `Object.freeze`/`seal`/`preventExtensions` keeps S156's crossing refusal
+(the strings array's own frozen view excepted; row65u).
+
+**Tested by:** row43 (PLAIN — since the amendment above, the push's TypeError and the unchanged
+array at the next evaluation), row65, row65s, row65l, row65r, row65x and row65e (the frozen level:
+queries, strict and sloppy writes, `raw`, and crossings that still build), row65i, row65j and row65u
+(integrity questions in dynamic code, the copy's refusal, a user-frozen `string[]`), row44 (--DYNAMIC
+— since unit H the frozen view's two TypeErrors, AND a second evaluation of the same site showing the
+ORIGINAL, unmutated, identical array), and row75 (a `.cjs`/sloppy-mode JavaScript tag's copy, now
+refused by name) in `packages/compiler/test/wasm-smalls-u2.test.ts`, and
+`tests/corpus/3042-template-strings-frozen-dyn.ts` (every way the array reaches `any` or `unknown`,
+against Node, on both WasmGC lanes). row44 pins the ABSENCE of a check — no mutation is expected to
+redden it on its own; row43 and the row65 rows redden if the site's array is created at level 0, and
+row65i and 3042 if the view's `integ` is missing or ignores the level.
 
 **Amendment — implicit-any JavaScript tags (2026-11-23, WasmGC lanes).** A tagged template whose tag
 is an implicit-any JavaScript function (drizzle's `sql(strings, ...params)`, members merged onto it
@@ -14032,6 +14057,12 @@ does at each level, the partial effects included:
 - The level belongs to the vector, so every alias sees it; a copy
   (spread, `slice`, `concat`, `map`, `filter`) is extensible. It is
   shallow: the elements of a frozen `number[][]` stay writable.
+- A tagged template's strings array (TypeScript's `TemplateStringsArray`,
+  a `string[]` here) is created frozen, as Node's is: each template site
+  counts as a freeze of `string[]`. A `string[]` frozen only that way
+  still crosses into dynamic code as a view, whose writes and integrity
+  questions meet the level; a dynamic copy of it refuses (S080's
+  2026-12-08 amendment).
 
 As for records, a level is stored only where some array type is frozen
 and something observes it: such an array type's vector gains one trailing

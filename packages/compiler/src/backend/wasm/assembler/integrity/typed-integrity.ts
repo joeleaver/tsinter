@@ -41,6 +41,8 @@ import type { PartMethods } from "../install-part.js";
 /** Where the level starts in the slot; the bits below it hold the count. */
 const LEVEL_SHIFT = 30;
 const DEFINED_MASK = (1 << LEVEL_SHIFT) - 1;
+/** A level slot holding level 3, frozen, over no presence bits. */
+export const FROZEN_SLOT = (3 << LEVEL_SHIFT) | 0;
 
 /** Per Assembler: the vector keys that carry a level slot, as far as they
  * are known yet. */
