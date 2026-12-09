@@ -74,8 +74,9 @@ is outside the class body); the class is not exported from the package.
 `StreamBuilder` (`backend/wasm/stream.ts`, parts under `backend/wasm/streamb/`),
 `JsonBuilder` (`backend/wasm/json.ts`, parts under `backend/wasm/jsonb/`),
 `InspectBuilder` (`backend/wasm/inspect.ts`, parts under `backend/wasm/inspb/`),
-`NetBuilder` (`backend/wasm/net.ts`, parts under `backend/wasm/netb/`) and
-`PathBuilder` (`backend/wasm/path.ts`, parts under `backend/wasm/pathb/`)
+`NetBuilder` (`backend/wasm/net.ts`, parts under `backend/wasm/netb/`),
+`PathBuilder` (`backend/wasm/path.ts`, parts under `backend/wasm/pathb/`) and
+`HttpBuilder` (`backend/wasm/http.ts`, parts under `backend/wasm/httpb/`)
 are split the same way.
 
 ## Semantics register

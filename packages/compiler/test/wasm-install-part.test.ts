@@ -8,8 +8,8 @@
  * (objmodel.ts, parts under om/), StreamBuilder (stream.ts, parts
  * under streamb/), JsonBuilder (json.ts, parts under jsonb/),
  * InspectBuilder (inspect.ts, parts under inspb/), NetBuilder
- * (net.ts, parts under netb/) and PathBuilder (path.ts, parts under
- * pathb/). */
+ * (net.ts, parts under netb/), PathBuilder (path.ts, parts under
+ * pathb/) and HttpBuilder (http.ts, parts under httpb/). */
 import { describe, expect, test } from "vitest";
 import { installPart, installedPartMethods, type PartAccessors, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";
 import { Assembler } from "../src/backend/wasm/emitter.js";
@@ -371,6 +371,31 @@ import { pathWin32NormalizeRawPart } from "../src/backend/wasm/pathb/win32-norma
 import { pathWin32JoinPart } from "../src/backend/wasm/pathb/win32-join.js";
 import { pathWin32ResolvePart } from "../src/backend/wasm/pathb/win32-resolve.js";
 import { pathWin32RelativePart } from "../src/backend/wasm/pathb/win32-relative.js";
+import { HttpBuilder } from "../src/backend/wasm/http.js";
+import { httpbPlumbingPart } from "../src/backend/wasm/httpb/plumbing.js";
+import { httpbTypeAccessorsPart } from "../src/backend/wasm/httpb/type-accessors.js";
+import { httpbTypesPart } from "../src/backend/wasm/httpb/types.js";
+import { httpbListenersPart } from "../src/backend/wasm/httpb/listeners.js";
+import { httpbStringsPart } from "../src/backend/wasm/httpb/strings.js";
+import { httpbParserCallbacksPart } from "../src/backend/wasm/httpb/parser-callbacks.js";
+import { httpbParserPart } from "../src/backend/wasm/httpb/parser.js";
+import { httpbCommonPart } from "../src/backend/wasm/httpb/common.js";
+import { httpbIncomingReadPart } from "../src/backend/wasm/httpb/incoming-read.js";
+import { httpbIncomingEndPart } from "../src/backend/wasm/httpb/incoming-end.js";
+import { httpbPipePart } from "../src/backend/wasm/httpb/pipe.js";
+import { httpbOutgoingHeadersPart } from "../src/backend/wasm/httpb/outgoing-headers.js";
+import { httpbOutgoingWritePart } from "../src/backend/wasm/httpb/outgoing-write.js";
+import { httpbOutgoingStoreHeaderPart } from "../src/backend/wasm/httpb/outgoing-store-header.js";
+import { httpbOutgoingEndPart } from "../src/backend/wasm/httpb/outgoing-end.js";
+import { httpbIncomingHeadersPart } from "../src/backend/wasm/httpb/incoming-headers.js";
+import { httpbServerResponsePart } from "../src/backend/wasm/httpb/server-response.js";
+import { httpbServerPart } from "../src/backend/wasm/httpb/server.js";
+import { httpbServerConnectionPart } from "../src/backend/wasm/httpb/server-connection.js";
+import { httpbClientRequestPart } from "../src/backend/wasm/httpb/client-request.js";
+import { httpbClientSocketPart } from "../src/backend/wasm/httpb/client-socket.js";
+import { httpbAgentPart } from "../src/backend/wasm/httpb/agent.js";
+import { httpbAgentSocketsPart } from "../src/backend/wasm/httpb/agent-sockets.js";
+import { httpbSurfacePart } from "../src/backend/wasm/httpb/surface.js";
 
 class Probe {
   base(): number {
@@ -1253,5 +1278,72 @@ describe("the PathBuilder's parts", () => {
     // Control: the instance carries the class's fields as own properties.
     expect(Object.hasOwn(pb, "fns")).toBe(true);
     expect(Object.hasOwn(pb, "cwdGlobal")).toBe(true);
+  });
+});
+
+describe("the HttpBuilder's parts", () => {
+  const httpParts: [string, object][] = [
+    ["httpbPlumbingPart", httpbPlumbingPart],
+    ["httpbTypeAccessorsPart", httpbTypeAccessorsPart],
+    ["httpbTypesPart", httpbTypesPart],
+    ["httpbListenersPart", httpbListenersPart],
+    ["httpbStringsPart", httpbStringsPart],
+    ["httpbParserCallbacksPart", httpbParserCallbacksPart],
+    ["httpbParserPart", httpbParserPart],
+    ["httpbCommonPart", httpbCommonPart],
+    ["httpbIncomingReadPart", httpbIncomingReadPart],
+    ["httpbIncomingEndPart", httpbIncomingEndPart],
+    ["httpbPipePart", httpbPipePart],
+    ["httpbOutgoingHeadersPart", httpbOutgoingHeadersPart],
+    ["httpbOutgoingWritePart", httpbOutgoingWritePart],
+    ["httpbOutgoingStoreHeaderPart", httpbOutgoingStoreHeaderPart],
+    ["httpbOutgoingEndPart", httpbOutgoingEndPart],
+    ["httpbIncomingHeadersPart", httpbIncomingHeadersPart],
+    ["httpbServerResponsePart", httpbServerResponsePart],
+    ["httpbServerPart", httpbServerPart],
+    ["httpbServerConnectionPart", httpbServerConnectionPart],
+    ["httpbClientRequestPart", httpbClientRequestPart],
+    ["httpbClientSocketPart", httpbClientSocketPart],
+    ["httpbAgentPart", httpbAgentPart],
+    ["httpbAgentSocketsPart", httpbAgentSocketsPart],
+    ["httpbSurfacePart", httpbSurfacePart],
+  ];
+
+  test("the parts listed here are exactly the parts http.ts installs", () => {
+    const listed = httpParts.flatMap(([, part]) => Object.keys(part));
+    expect([...installedPartMethods(HttpBuilder)].sort()).toEqual(listed.sort());
+  });
+
+  test("every method and accessor of every part is on HttpBuilder.prototype, as installed, not enumerable", () => {
+    for (const [name, part] of httpParts) {
+      const keys = Object.keys(part);
+      expect(keys.length, name).toBeGreaterThan(0);
+      for (const key of keys) {
+        // Read descriptors, never the property: a part's getter run with
+        // the part as `this` would build on the wrong object.
+        const d = Object.getOwnPropertyDescriptor(HttpBuilder.prototype, key);
+        const own = Object.getOwnPropertyDescriptor(part, key);
+        if (own?.get !== undefined) {
+          expect(d?.get, `${name}.${key}`).toBe(own.get);
+          expect(d?.set, `${name}.${key}`).toBeUndefined();
+        } else expect(d?.value, `${name}.${key}`).toBe(own?.value);
+        expect(d?.enumerable, `${name}.${key}`).toBe(false);
+      }
+    }
+  });
+
+  // As for the Assembler: a field named like a part method would be an
+  // own property of every instance and hide the method.
+  test("an HttpBuilder instance has no own property named like a member installPart put on its prototype", () => {
+    // The constructor only stores its arguments.
+    const mb = {} as ConstructorParameters<typeof HttpBuilder>[0];
+    const deps = {} as ConstructorParameters<typeof HttpBuilder>[1];
+    const hb = new HttpBuilder(mb, deps);
+    const names = installedPartMethods(HttpBuilder);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((n) => Object.hasOwn(hb, n))).toEqual([]);
+    // Control: the instance carries the class's fields as own properties.
+    expect(Object.hasOwn(hb, "fns")).toBe(true);
+    expect(Object.hasOwn(hb, "globalsField")).toBe(true);
   });
 });
