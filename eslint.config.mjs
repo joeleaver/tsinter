@@ -95,7 +95,6 @@ const SIZE_PENDING = [
   "backend/wasm/childproc.ts",
   "backend/wasm/code.ts",
   "backend/wasm/collation.ts",
-  "backend/wasm/csubset.ts",
   "backend/wasm/date.ts",
   "backend/wasm/dgram.ts",
   // one 712-line method (keyGetRaw: the keyed read) whose body is one build over shared locals; not cut by a pure move
