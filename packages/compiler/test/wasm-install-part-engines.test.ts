@@ -1,0 +1,184 @@
+/* The parts of the split engines, as each class's file installs them,
+ * and a real instance of each, whose fields must not hide them:
+ * RegexInterpreterBuilder (regex-interpreter.ts, parts under reinterp/),
+ * UrlEngine (url-whatwg.ts, parts under urlw/) and FunctionLowering
+ * (smb/function-lowering.ts, parts under smb/). installPart itself:
+ * wasm-install-part.test.ts. */
+import { describe, expect, test } from "vitest";
+import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { ModuleBuilder } from "../src/backend/wasm/module.js";
+import { RegexInterpreterBuilder } from "../src/backend/wasm/regex-interpreter.js";
+import { reInterpSupportPart } from "../src/backend/wasm/reinterp/support.js";
+import { reInterpCapturesPart } from "../src/backend/wasm/reinterp/captures.js";
+import { reInterpCharsPart } from "../src/backend/wasm/reinterp/chars.js";
+import { reInterpBacktrackPart } from "../src/backend/wasm/reinterp/backtrack.js";
+import { reInterpBackrefClassesPart } from "../src/backend/wasm/reinterp/backref-classes.js";
+import { reInterpDispatchPart } from "../src/backend/wasm/reinterp/dispatch.js";
+import { reInterpExecPart } from "../src/backend/wasm/reinterp/exec.js";
+import { reInterpExecAtPart } from "../src/backend/wasm/reinterp/exec-at.js";
+import { UrlEngine } from "../src/backend/wasm/url-whatwg.js";
+import { urlwPlumbingPart } from "../src/backend/wasm/urlw/plumbing.js";
+import { urlwTypeAccessorsPart } from "../src/backend/wasm/urlw/type-accessors.js";
+import { urlwScanPart } from "../src/backend/wasm/urlw/scan.js";
+import { urlwHostPart } from "../src/backend/wasm/urlw/host.js";
+import { urlwParserPart } from "../src/backend/wasm/urlw/parser.js";
+import { urlwApiPart } from "../src/backend/wasm/urlw/api.js";
+import { urlwUtf16Part } from "../src/backend/wasm/urlw/utf16.js";
+import { urlwSearchParamsPart } from "../src/backend/wasm/urlw/search-params.js";
+import { urlwFileUrlsPart } from "../src/backend/wasm/urlw/file-urls.js";
+import { urlwHttpClientPart } from "../src/backend/wasm/urlw/http-client.js";
+import { FunctionLowering } from "../src/backend/wasm/smb/function-lowering.js";
+import { smbEntryPart } from "../src/backend/wasm/smb/entry.js";
+import { smbHoistPart } from "../src/backend/wasm/smb/hoist.js";
+import { smbPositionsPart } from "../src/backend/wasm/smb/positions.js";
+import { smbFramePart } from "../src/backend/wasm/smb/frame.js";
+import { smbCompletionPart } from "../src/backend/wasm/smb/completion.js";
+import { smbStatesPart } from "../src/backend/wasm/smb/states.js";
+import { smbSuspensionPart } from "../src/backend/wasm/smb/suspension.js";
+import { smbControlFlowPart } from "../src/backend/wasm/smb/control-flow.js";
+import { smbEmittedPart } from "../src/backend/wasm/smb/emitted.js";
+
+describe("the RegexInterpreterBuilder's parts", () => {
+  const reInterpParts: [string, object][] = [
+    ["reInterpSupportPart", reInterpSupportPart],
+    ["reInterpCapturesPart", reInterpCapturesPart],
+    ["reInterpCharsPart", reInterpCharsPart],
+    ["reInterpBacktrackPart", reInterpBacktrackPart],
+    ["reInterpBackrefClassesPart", reInterpBackrefClassesPart],
+    ["reInterpDispatchPart", reInterpDispatchPart],
+    ["reInterpExecPart", reInterpExecPart],
+    ["reInterpExecAtPart", reInterpExecAtPart],
+  ];
+
+  test("the parts listed here are exactly the parts regex-interpreter.ts installs", () => {
+    const listed = reInterpParts.flatMap(([, part]) => Object.keys(part));
+    expect([...installedPartMethods(RegexInterpreterBuilder)].sort()).toEqual(listed.sort());
+  });
+
+  test("every method of every part is on RegexInterpreterBuilder.prototype, as installed, not enumerable", () => {
+    for (const [name, part] of reInterpParts) {
+      const keys = Object.keys(part);
+      expect(keys.length, name).toBeGreaterThan(0);
+      for (const key of keys) {
+        const d = Object.getOwnPropertyDescriptor(RegexInterpreterBuilder.prototype, key);
+        expect(d?.value, `${name}.${key}`).toBe((part as Record<string, unknown>)[key]);
+        expect(d?.enumerable, `${name}.${key}`).toBe(false);
+      }
+    }
+  });
+
+  // As for the Assembler: a field named like a part method would be an
+  // own property of every instance and hide the method.
+  test("a RegexInterpreterBuilder instance has no own property named like a method installPart put on its prototype", () => {
+    // The constructor builds the bytecode and capture array types and the
+    // \s / \S tables, so it needs a real ModuleBuilder.
+    const mb = new ModuleBuilder();
+    const ri = new RegexInterpreterBuilder(mb, mb.arrayType("i16", true));
+    const names = installedPartMethods(RegexInterpreterBuilder);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((n) => Object.hasOwn(ri, n))).toEqual([]);
+    // Control: the instance carries the class's fields as own properties.
+    expect(Object.hasOwn(ri, "fns")).toBe(true);
+    expect(Object.hasOwn(ri, "scratchGlobals")).toBe(true);
+  });
+});
+
+describe("the UrlEngine's parts", () => {
+  const urlwParts: [string, object][] = [
+    ["urlwPlumbingPart", urlwPlumbingPart],
+    ["urlwTypeAccessorsPart", urlwTypeAccessorsPart],
+    ["urlwScanPart", urlwScanPart],
+    ["urlwHostPart", urlwHostPart],
+    ["urlwParserPart", urlwParserPart],
+    ["urlwApiPart", urlwApiPart],
+    ["urlwUtf16Part", urlwUtf16Part],
+    ["urlwSearchParamsPart", urlwSearchParamsPart],
+    ["urlwFileUrlsPart", urlwFileUrlsPart],
+    ["urlwHttpClientPart", urlwHttpClientPart],
+  ];
+
+  test("the parts listed here are exactly the parts url-whatwg.ts installs", () => {
+    const listed = urlwParts.flatMap(([, part]) => Object.keys(part));
+    expect([...installedPartMethods(UrlEngine)].sort()).toEqual(listed.sort());
+  });
+
+  test("every method and accessor of every part is on UrlEngine.prototype, as installed, not enumerable", () => {
+    for (const [name, part] of urlwParts) {
+      const keys = Object.keys(part);
+      expect(keys.length, name).toBeGreaterThan(0);
+      for (const key of keys) {
+        // Read descriptors, never the property: a part's getter run with
+        // the part as `this` would build on the wrong object.
+        const d = Object.getOwnPropertyDescriptor(UrlEngine.prototype, key);
+        const own = Object.getOwnPropertyDescriptor(part, key);
+        if (own?.get !== undefined) {
+          expect(d?.get, `${name}.${key}`).toBe(own.get);
+          expect(d?.set, `${name}.${key}`).toBeUndefined();
+        } else expect(d?.value, `${name}.${key}`).toBe(own?.value);
+        expect(d?.enumerable, `${name}.${key}`).toBe(false);
+      }
+    }
+  });
+
+  // As for the Assembler: a field named like a part method would be an
+  // own property of every instance and hide the method.
+  test("a UrlEngine instance has no own property named like a member installPart put on its prototype", () => {
+    // The constructor only stores its arguments.
+    const mb = {} as ConstructorParameters<typeof UrlEngine>[0];
+    const deps = {} as ConstructorParameters<typeof UrlEngine>[1];
+    const ue = new UrlEngine(mb, deps);
+    const names = installedPartMethods(UrlEngine);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((n) => Object.hasOwn(ue, n))).toEqual([]);
+    // Control: the instance carries the class's fields as own properties.
+    expect(Object.hasOwn(ue, "fns")).toBe(true);
+    expect(Object.hasOwn(ue, "obT16_")).toBe(true);
+  });
+});
+
+describe("the FunctionLowering's parts", () => {
+  const smbParts: [string, object][] = [
+    ["smbEntryPart", smbEntryPart],
+    ["smbHoistPart", smbHoistPart],
+    ["smbPositionsPart", smbPositionsPart],
+    ["smbFramePart", smbFramePart],
+    ["smbCompletionPart", smbCompletionPart],
+    ["smbStatesPart", smbStatesPart],
+    ["smbSuspensionPart", smbSuspensionPart],
+    ["smbControlFlowPart", smbControlFlowPart],
+    ["smbEmittedPart", smbEmittedPart],
+  ];
+
+  test("the parts listed here are exactly the parts function-lowering.ts installs", () => {
+    const listed = smbParts.flatMap(([, part]) => Object.keys(part));
+    expect([...installedPartMethods(FunctionLowering)].sort()).toEqual(listed.sort());
+  });
+
+  test("every method of every part is on FunctionLowering.prototype, as installed, not enumerable", () => {
+    for (const [name, part] of smbParts) {
+      const keys = Object.keys(part);
+      expect(keys.length, name).toBeGreaterThan(0);
+      for (const key of keys) {
+        const d = Object.getOwnPropertyDescriptor(FunctionLowering.prototype, key);
+        expect(d?.value, `${name}.${key}`).toBe((part as Record<string, unknown>)[key]);
+        expect(d?.enumerable, `${name}.${key}`).toBe(false);
+      }
+    }
+  });
+
+  // As for the Assembler: a field named like a part method would be an
+  // own property of every instance and hide the method.
+  test("a FunctionLowering instance has no own property named like a member installPart put on its prototype", () => {
+    // The constructor reads only the function's loc, name, return type,
+    // generator and locals.
+    const mod = {} as ConstructorParameters<typeof FunctionLowering>[0];
+    const fn = { locals: [] } as unknown as ConstructorParameters<typeof FunctionLowering>[1];
+    const fl = new FunctionLowering(mod, fn, () => {});
+    const names = installedPartMethods(FunctionLowering);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((n) => Object.hasOwn(fl, n))).toEqual([]);
+    // Control: the instance carries the class's fields as own properties.
+    expect(Object.hasOwn(fl, "states")).toBe(true);
+    expect(Object.hasOwn(fl, "refuse")).toBe(true);
+  });
+});
