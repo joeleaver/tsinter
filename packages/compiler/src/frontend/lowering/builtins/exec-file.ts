@@ -5,7 +5,7 @@ import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
 import { conditionalSpreadOf } from "../exprs/object-literal-members.js";
 import { execFileAsyncValueCall, execNormLiteral, lowerOptionsValue } from "../lower-child-options.js";
-import { registerHttpClientFnBinding } from "../lower-server.js";
+import { registerHttpClientFnBinding } from "../server/client-fn.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, SPAWNRES_T, STRING, SrcLoc, arrayOf } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
 
@@ -30,7 +30,7 @@ import { optionMember } from "./args.js";
     if (!init) return false;
     // The OTHER special const-binding form this decl hook serves: the
     // `const requestFn = tls ? https.request : http.request` client
-    // ternary (lower-server.ts's registry) — calls through it lower as
+    // ternary (server/client-fn.ts's registry) — calls through it lower as
     // the runtime-secure http client.
     if (registerHttpClientFnBinding(L, nameNode, init)) return true;
     const e = isPromisifyCall(L, init);

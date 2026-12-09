@@ -1,5 +1,5 @@
 /* The node:events EventEmitter lowering (the spoke-module pattern, like
- * lower-server.ts): every EMITTER_API_MEMBERS method call on a receiver
+ * server/): every EMITTER_API_MEMBERS method call on a receiver
  * whose class roots at %EventEmitter lands here, from
  * lowerObjectMethodCall.
  *

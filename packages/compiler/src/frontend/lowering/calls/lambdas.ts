@@ -8,7 +8,7 @@ import { PoisonError } from "../lower-errors.js";
 import { THIS_BINDING, lexThisEntry, newFnCtx } from "../fn-ctx.js";
 import { dynArmResultType } from "../dyn-arm.js";
 import { enforceLibBoundary } from "../lib-boundary.js";
-import { isStreamUndefCallExpr } from "../lower-server.js";
+import { isStreamUndefCallExpr } from "../server/http-req.js";
 import { lowerVoidTernaryStatement } from "../stmts/expr-statement.js";
 import { onlyStubTouches } from "../stub-builtins.js";
 import { scopeEntryFences, blockBodyOf } from "./fn-decls.js";
