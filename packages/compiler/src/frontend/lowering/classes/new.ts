@@ -17,7 +17,7 @@ import { undefinedAsAbsent } from "../exprs/undef-values.js";
 import { lowerSetFromIterable } from "../lower-stdlib-members.js";
 import { lowerTypedNewArray } from "../typed-new-array.js";
 import { dynArrayTarget, lowerDynArrayNew } from "../dyn-array-make.js";
-import { lowerSearchParamsNew, lowerUrlBaseArgs } from "../lower-builtins.js";
+import { lowerSearchParamsNew, lowerUrlBaseArgs } from "../builtins/url.js";
 import { fencedValue } from "../class-views.js";
 import { requiresDynamicPackageDiag } from "../../../diagnostics/diagnostic.js";
 import { lowerStreamNew } from "../lower-stream.js";

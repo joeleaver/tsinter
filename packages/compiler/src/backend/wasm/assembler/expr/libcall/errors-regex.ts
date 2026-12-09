@@ -24,7 +24,7 @@ export const libCallErrorsRegexPart = {
         }
         if (e.fn === "error.code") {
           // PASS 2 (stream increment 22): `err.code` on an Error-rooted
-          // receiver (lower-builtins.ts's lowerErrorCodeProperty) — the
+          // receiver (lowering/builtins/extra-properties.ts's lowerErrorCodeProperty) — the
           // `%code` slot every Error-hierarchy struct shares at field
           // index 3 (this.exc()'s own layout comment: "vt, name,
           // message, and the %code slot (null = absent)" — an OPEN

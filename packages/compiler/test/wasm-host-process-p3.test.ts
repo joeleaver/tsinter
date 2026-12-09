@@ -779,7 +779,7 @@ describe("P3 forced-host: host-fact reads", () => {
     const { stdout } = await runForced(bin, { uid: 4242, gid: 4343 });
     expect(stdout).toBe("4242 4343\n");
   });
-  // `process.<stream>.isTTY` is typed BOOL here (lower-builtins.ts's own
+  // `process.<stream>.isTTY` is typed BOOL here (lowering/builtins/process-properties.ts's own
   // "process.isTTY" libCall, `type: BOOL`); GH #88: a non-TTY stream
   // answers the bool slot's undefined (Unit U, SEMANTICS.md S119), Node's
   // missing property — a TTY answers true.

@@ -140,7 +140,8 @@ const SIZE_PENDING = [
   "diagnostics/diagnostic.ts",
   "frontend/cjs-lexer.ts",
   "frontend/lowering/island-views.ts",
-  "frontend/lowering/lower-builtins.ts",
+  // one 818-line function (lowerBuiltinModuleCall); cut in a later refactor unit, not a pure move
+  "frontend/lowering/builtins/module-call.ts",
   // one 1708-line function (lowerCallInner); cut in a later refactor unit, not a pure move
   "frontend/lowering/calls/call-inner.ts",
   // one 732-line function (lowerObjectStaticCall); cut in a later refactor unit, not a pure move

@@ -12,7 +12,8 @@ import { expandoWritableTarget, lowerExpandoAssignStmt } from "../lower-expando.
 import { nullishExprUnitOf, nullishGenericBindingUnitOf } from "../calls/nullish-bindings.js";
 import { lowerStreamUnderscoreAssign } from "../lower-stream.js";
 import { lowerHttpResPropertyAssignment, lowerServerCloseOverrideAssignment } from "../lower-server.js";
-import { createRequireCalleeFileOf, createRequireSpecOf, lowerProcessExitCodeWrite } from "../lower-builtins.js";
+import { createRequireCalleeFileOf, createRequireSpecOf } from "../builtins/create-require.js";
+import { lowerProcessExitCodeWrite } from "../builtins/process-properties.js";
 import { boundTargetParts, abstractPropertyDeclOf } from "../exprs/dispatch.js";
 import { probeLower } from "../exprs/probes.js";
 import { symbolFieldInfo } from "../exprs/field-target.js";

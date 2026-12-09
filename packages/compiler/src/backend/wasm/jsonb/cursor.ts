@@ -53,7 +53,7 @@ export const jbCursorPart = {
    * save/restore, so what actually protects them is that `JSON.parse`
    * itself calls no user code while they are live — the reviver
    * argument, the one thing that could reenter mid-parse, is
-   * FRONTEND-fenced (lower-builtins.ts, "JSON.parse with a reviver") and
+   * FRONTEND-fenced (lowering/builtins/json.ts, "JSON.parse with a reviver") and
    * never reaches this backend. `JSON.stringify`'s `toJSON` callback DOES
    * call arbitrary user code now (review round 2, N1), which is why
    * `putDyn` carries its own save/restore for jbBuf/seen/seenLen/

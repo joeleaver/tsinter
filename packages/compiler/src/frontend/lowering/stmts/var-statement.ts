@@ -8,7 +8,7 @@ import { boundIdentifiersOf } from "../fn-ctx.js";
 import { BOOL, F64, IrStmt, STRING, arrayOf, typeEquals } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf, requireSpecOf } from "../../program.js";
 import { isProvenanceSourceFile } from "../../provenance-registry.js";
-import { builtinNamespaceDestructureModuleOf } from "../lower-builtins.js";
+import { builtinNamespaceDestructureModuleOf } from "../builtins/imports.js";
 import { canonicalBuiltinModule } from "../../shared.js";
 import { lowerExecCompanionDecl } from "../lower-regex.js";
 import { directMatchAllCallOf } from "./for-of-iterators.js";

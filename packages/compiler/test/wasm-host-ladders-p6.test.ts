@@ -8,7 +8,7 @@
  * lchmodSyncChk, fsp.lchmodChk.
  *
  * SOURCES ARE .cjs, NEVER .ts (R-16, rev-29's own pre-read finding): the
- * ladder spoke (lower-builtins.ts's `lowerFsLadderCall`) lowers ONLY for
+ * ladder spoke (lowering/builtins/fs-ladder.ts's `lowerFsLadderCall`) lowers ONLY for
  * JavaScript source files (`isJsSourceFile`) — a `.ts` row never produces
  * a fs.*Chk libCall at all, it just keeps the historical fence. P5's own
  * wasm-host-fs-p5.test.ts buildProgram writes `.ts` and is NOT reused

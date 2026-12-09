@@ -591,7 +591,7 @@ export class FsLaddersBuilder {
    * cb, then prefix; the async op fences. Node's ENCODING step is
    * UNBUILDABLE#154: the IR lowering passes only args[0]/prefix and the
    * LAST arg/cb, dropping any options object before the runtime ever
-   * sees it (lower-builtins.ts's "mkdtemp" case) — stated, not built. */
+   * sees it (lowering/builtins/fs-ladder.ts's "mkdtemp" case) — stated, not built. */
   mkdtempChk(): number {
     return this.cached("mkdtempChk", [this.deps.dynRef(), this.deps.dynRef(), this.deps.strRef()], [], (idx) => {
       const c = new Code();
@@ -1149,7 +1149,7 @@ export class FsLaddersBuilder {
         c.end();
 
         // [cb — unbuildable#154: the lowering never passes a callback
-        // argument to readChk (lower-builtins.ts's "read" case), so
+        // argument to readChk (lowering/builtins/fs-ladder.ts's "read" case), so
         // Node's third check has no operand here at all. STATED.]
 
         // (4) offset (absent -> skip): integer, range [0, MAX_SAFE] —

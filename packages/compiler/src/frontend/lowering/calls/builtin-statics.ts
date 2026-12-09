@@ -5,7 +5,7 @@ import type { Lowerer } from "../lowerer.js";
 import { BOOL, F64, IrExpr, STRING, SYMBOL_T, VOID } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { nodeThrowExpr } from "../lower-errors.js";
-import { lowerUrlBaseArgs } from "../lower-builtins.js";
+import { lowerUrlBaseArgs } from "../builtins/url.js";
 import { undefinedAsText } from "../exprs/undef-values.js";
 
 /** `Object.keys(r)` / `Object.values(r)` / `Object.entries(r)` over FIXED
