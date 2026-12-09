@@ -40,7 +40,9 @@
  *   3. emitter.ts drops the imports only moved code used, imports the new
  *      parts after its last import, and installs them after the parts
  *      already installed.
- *   4. wasm-install-part.test.ts lists the new parts, and comments that
+ *   4. the host's `testFile` (for the Assembler,
+ *      wasm-install-part-assembler.test.ts) lists the new parts, and
+ *      comments that
  *      name a moved method's file are repointed (`repoints`: [file, exact
  *      text, replacement], each text replaced exactly once).
  *   5. A part named in `oversize` (part → reason) must exceed 700 lines.
@@ -63,10 +65,12 @@
  * steps write emitter.ts before the move's checks run, so if any step
  * refuses, emitter.ts is put back as it was and the tree is untouched.
  *
- * ANOTHER CLASS. `host` (assembler-parts.mjs's host, plus `listStart`,
- * the line that opens its parts list in wasm-install-part.test.ts) names
- * the class, its file and its parts directory; it defaults to the
- * Assembler. The first unit of a class that has no parts yet passes
+ * ANOTHER CLASS. `host` (assembler-parts.mjs's host, plus `testFile`, the
+ * packages/compiler/test/wasm-install-part-*.test.ts that lists its parts,
+ * and `listStart`, the line that opens its parts list there) names the
+ * class, its file and its parts directory; it defaults to the Assembler.
+ * A host other than the Assembler must name its `testFile` (the file must
+ * exist; the run refuses if it would exceed 700 lines). The first unit of a class that has no parts yet passes
  * `init`, which also does what E1 did for the Assembler:
  *   - `private` comes off every member that stays and off the
  *     constructor's parameter properties (a part is outside the class
@@ -78,7 +82,7 @@
  *     the ones its remaining code uses;
  *   - the class's file imports installPart and installs the parts after
  *     the class, under `init.installComment`;
- *   - wasm-install-part.test.ts gets `init.testImports` after its last
+ *   - the host's `testFile` gets `init.testImports` after its last
  *     import and `init.testBlock` (which holds `host.listStart` and an
  *     empty list) at its end, and the parts are listed there.
  * On a tree where it has run, it does nothing (as above). */
@@ -132,11 +136,15 @@ export function runSegmentedMoveUnit({ tag, switches = [], cuts = [], ...move })
   }
 }
 
-const INSTALL_PART_TEST_FILE = "packages/compiler/test/wasm-install-part.test.ts";
 const SIZE_CONFIG_FILE = "eslint.config.mjs";
 
-/* The Assembler's unit host: its parts list in wasm-install-part.test.ts. */
-const ASSEMBLER_UNIT = Object.freeze({ ...ASSEMBLER, listStart: "  const parts: [string, object][] = [\n" });
+/* The Assembler's unit host: its parts list in
+ * wasm-install-part-assembler.test.ts. */
+const ASSEMBLER_UNIT = Object.freeze({
+  ...ASSEMBLER,
+  testFile: "packages/compiler/test/wasm-install-part-assembler.test.ts",
+  listStart: "  const parts: [string, object][] = [\n",
+});
 
 /* `parts`: part path under the host's `out` (assembler/ by default; no
  * extension) → { header (the part file's header comment, without its
@@ -370,9 +378,14 @@ export function runMethodMoveUnit({ tag, host = ASSEMBLER_UNIT, init = null, par
   if (init) edits.push(...privateEdits(text, psf, cls, moved, tag));
   staged.set(HOST_FILE, applyEdits(text, edits, tag));
 
-  let testText = stagedText(INSTALL_PART_TEST_FILE);
-  if (init) testText = initTestText(testText, init, tag);
-  staged.set(INSTALL_PART_TEST_FILE, installTestText(testText, parts, host, tag));
+  const testFile = host.testFile;
+  if (!testFile) throw new Error(`${tag}: host ${CLS} names no testFile (the wasm-install-part-*.test.ts that lists its parts)`);
+  if (!existsSync(testFile)) throw new Error(`${tag}: ${testFile}: no such file (host ${CLS}'s testFile)`);
+  let testText = stagedText(testFile);
+  if (init) testText = initTestText(testText, testFile, init, tag);
+  testText = installTestText(testText, testFile, parts, host, tag);
+  if (lineCount(testText) > MAX_LINES) throw new Error(`${tag}: ${testFile} would be ${lineCount(testText)} lines (limit ${MAX_LINES}); give ${CLS} another testFile`);
+  staged.set(testFile, testText);
   const pending = sizePendingText(stagedText(SIZE_CONFIG_FILE), rendered, oversize, host, tag);
   if (pending !== null) staged.set(SIZE_CONFIG_FILE, pending);
   for (const [file, from, to] of repoints) if (!newFiles.has(file)) staged.set(file, replacedOnce(stagedText(file), file, from, to, tag));
@@ -408,10 +421,9 @@ function privateEdits(text, sf, cls, moved, tag) {
   return edits;
 }
 
-/* init: wasm-install-part.test.ts with `init.testImports` after its last
+/* init: the host's test file with `init.testImports` after its last
  * import and `init.testBlock` at its end. */
-function initTestText(text, init, tag) {
-  const file = INSTALL_PART_TEST_FILE;
+function initTestText(text, file, init, tag) {
   if (!init.testBlock.includes("\n  ];\n")) throw new Error(`${tag}: init.testBlock has no parts list`);
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const last = sf.statements.filter(ts.isImportDeclaration).at(-1);
@@ -451,12 +463,11 @@ function sizePendingText(text, rendered, oversize, host, tag) {
   return replacedOnce(text, file, hostEntry, hostEntry + entries.join(""), tag);
 }
 
-/* wasm-install-part.test.ts imports each part (after the host's last part
+/* The host's test file imports each part (after the host's last part
  * import, or after its last import when the host has none yet) and lists
  * it with the parts the host's file installs (the list that `listStart`
  * opens). */
-function installTestText(text, parts, host, tag) {
-  const file = INSTALL_PART_TEST_FILE;
+function installTestText(text, file, parts, host, tag) {
   const dir = dirname(file);
   const outSpec = spec(dir, host.out + ".ts").replace(/\.js$/, "");
   const esc = outSpec.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");

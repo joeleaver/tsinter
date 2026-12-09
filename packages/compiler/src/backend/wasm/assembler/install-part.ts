@@ -56,7 +56,7 @@ const installed = new WeakMap<object, (string | symbol)[]>();
  * What it cannot see is an instance field: a field of the same name
  * (`helper!: ...` included, under define semantics) is an own property of
  * every instance and hides the prototype's member. The codemods that write
- * parts refuse such a name, and wasm-install-part.test.ts checks a real
+ * parts refuse such a name, and wasm-install-part-assembler.test.ts checks a real
  * Assembler instance against installedPartMethods(Assembler). */
 export function installPart(cls: { readonly name: string; readonly prototype: object }, part: PartMethods | PartAccessors): void {
   const proto: object = cls.prototype;
