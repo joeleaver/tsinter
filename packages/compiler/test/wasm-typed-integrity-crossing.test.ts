@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
 import { check, type Row } from "./two-lane-rows.js";
+import { funcLocals } from "./wasm-func-locals.js";
 import { readTypes } from "./wasm-type-section.js";
 
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-typed-crossing-"));
@@ -134,6 +135,24 @@ describe("S156 crossings cost nothing where no level can be seen", () => {
     const plain = await build("bytes-view-plain", `export {};\n${view}const p = { x: 1 };\np;\nconsole.log(p.x);`);
     expect(frozen.ok && plain.ok).toBe(true);
     if (frozen.ok && plain.ok) expect(frozen.bytes.equals(plain.bytes)).toBe(true);
+  }, 600_000);
+
+  test("a module whose views carry no integrity accessor grows no view arm in delete or isIntegrity", async () => {
+    const head = "export {};\nconst q = { y: 2 };\nconst u: any = q;\nconst d: any = JSON.parse('{\"k\":1}');\n";
+    const ask = "console.log(u.y, delete d.k, Object.isFrozen(d));";
+    // No freeze anywhere: no view has an accessor, so the arms (and
+    // their `$dyn` scratch local) are absent.
+    const plain = await build("arms-plain", head + ask);
+    // A dynamic freeze gives the crossing record's view an accessor.
+    const integ = await build("arms-integ", `${head}Object.freeze(d);\n${ask}`);
+    expect(plain.ok && integ.ok).toBe(true);
+    if (!plain.ok || !integ.ok) return;
+    const arms = (bytes: Buffer): Map<string, number> => funcLocals(bytes, (n) => /\bom\.(delete|isIntegrity)$/.test(n));
+    const without = arms(plain.bytes);
+    const with_ = arms(integ.bytes);
+    expect([...without.keys()].sort()).toEqual([...with_.keys()].sort());
+    expect(without.size).toBe(2);
+    for (const [fn, locals] of without) expect(with_.get(fn)).toBe(locals + 1);
   }, 600_000);
 
   test("a dynamic freeze makes the level of a class crossing as a view live, and not of one that does not cross", async () => {

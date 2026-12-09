@@ -235,7 +235,7 @@ export const omIntegrityPart = {
     const objT = this.d.objT();
     const entries = this.d.entriesArrayType();
     const entryT = this.d.entryT();
-    const locals = [this.d.objRef(), I32, this.d.entryRef(), ...(this.d.viewsLive ? [this.d.dynRef()] : [])];
+    const locals = [this.d.objRef(), I32, this.d.entryRef(), ...(this.d.viewIntegLive ? [this.d.dynRef()] : [])];
     return this.fn("isIntegrity", [this.d.dynRef(), I32], [I32], locals, (c) => {
         // S080: a tag call's strings array (and its raw) is frozen: sealed
         // and frozen, never extensible (level 0 asks extensibility).
@@ -257,7 +257,7 @@ export const omIntegrityPart = {
       emitTypedIntegrityHook(this.d, c, false, I);
       // SEMANTICS.md S156/S080: a view of an array type something freezes
       // answers from the array's level (its integ accessor, VIEW_F4).
-      if (this.d.viewsLive) this.viewIntegrity(c, 5);
+      if (this.d.viewIntegLive) this.viewIntegrity(c, 5);
       c.localGet(0);
       c.structGet(dynT, DYN_KIND);
       c.i32Const(DK.OBJ);

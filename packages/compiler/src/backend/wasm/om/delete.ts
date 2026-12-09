@@ -19,7 +19,7 @@ export const omDeletePart = {
       "delete",
       [this.d.dynRef(), this.strRef()],
       [I32],
-      [I32, this.d.objRef(), I32, this.k.fnPropsRef(), I32, ...(this.d.viewsLive ? [this.d.dynRef()] : [])],
+      [I32, this.d.objRef(), I32, this.k.fnPropsRef(), I32, ...(this.d.viewIntegLive ? [this.d.dynRef()] : [])],
       (c) => {
         this.tplFence(c, "'delete'", (x) => x.i32Const(0));
       this.d.errMirrorGuard(c, (x) => x.localGet(0), (x) => x.localGet(1), "'delete' of a member");
@@ -31,9 +31,10 @@ export const omDeletePart = {
         const IX = 6;
         // SEMANTICS.md S156: a view's integrity accessor checks the delete
         // against its typed value's level (q 6 strict, 7 sloppy): 1 refused
-        // (sloppy code's false; strict code's TypeError is pending), 2 no
+        // (sloppy code's false; in strict code the accessor has already thrown
+        // the TypeError, so it is pending on return), 2 no
         // own property (true), 0 the arms below decide.
-        if (this.d.viewsLive) {
+        if (this.d.viewIntegLive) {
           const F = 7;
           this.viewInteg(c, F, (x) => {
             x.globalGet(this.sloppyGlobal());

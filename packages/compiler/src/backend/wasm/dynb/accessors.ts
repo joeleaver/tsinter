@@ -95,6 +95,11 @@ export const dynAccessorsPart = {
     return this.deps.views === true;
   },
 
+  /** SEMANTICS.md S156: does some view carry an integrity accessor? */
+  get viewIntegLive(): boolean {
+    return this.deps.viewInteg === true;
+  },
+
   /** GH #191: does this module mirror any user Error subclass? */
   get errViewLive(): boolean {
     return this.deps.errView !== undefined;
@@ -124,6 +129,7 @@ declare module "../dyn.js" {
     readonly typedLive: (typeof dynAccessorsPart)["typedLive"];
     readonly builtinTablesLive: (typeof dynAccessorsPart)["builtinTablesLive"];
     readonly viewsLive: (typeof dynAccessorsPart)["viewsLive"];
+    readonly viewIntegLive: (typeof dynAccessorsPart)["viewIntegLive"];
     readonly errViewLive: (typeof dynAccessorsPart)["errViewLive"];
     readonly symLive: (typeof dynAccessorsPart)["symLive"];
   }

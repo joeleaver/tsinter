@@ -14114,7 +14114,10 @@ Node:
   extensible" for a key the shape lacks, where a level is set, ahead of
   S115's fixed-shape stop), or in sloppy code is ignored (a `delete`
   answers false); a `delete` of a key that is no own property answers
-  true. The view carries an integrity accessor that answers, raises and
+  true. A `delete` of a present key that the level allows (no level, or
+  non-extensible only, where Node deletes it) still stops by name with
+  S115's `'delete' on a typed value shared into a dynamic slot is not
+  supported yet`: typed storage cannot drop a field. The view carries an integrity accessor that answers, raises and
   checks these. The strict/sloppy choice for a write through a view
   follows the file where the value crossed into dynamic code (the view's
   accessors are built there), which is the writing file's mode whenever

@@ -203,6 +203,7 @@ export const buildersDynPart = {
           }
         : {}),
       ...(this.viewsLive ? { views: true as const } : {}),
+      ...(this.viewIntegLive ? { viewInteg: true as const } : {}),
       ...(this.nullProtoLive
         ? {
             nullProtoToStr: (c: Code): void => {
