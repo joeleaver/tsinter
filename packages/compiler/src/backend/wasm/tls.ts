@@ -38,7 +38,10 @@ import { Code } from "./code.js";
 import { A, Fn, type X } from "./asm.js";
 import type { DynArrX } from "./dyn-array.js";
 import { F64, I32, ModuleBuilder, type ValType } from "./module.js";
-import { EV_SECURE, EV_TLS_ERROR, NET_LISTS, NET_SOCK_HTTP, NetBuilder, type NetList } from "./net.js";
+import { NetBuilder } from "./net.js";
+import { EV_SECURE, EV_TLS_ERROR } from "./netb/abi.js";
+import { NET_LISTS, type NetList } from "./netb/lists.js";
+import { NET_SOCK_HTTP } from "./netb/layout.js";
 import { PEM_ASN1, PEM_BAD_BASE64, PEM_BAD_END_LINE, PEM_NONCANON, X509Builder, XI_BAD, XI_CN, XI_CN_N, XI_DNS, XI_DNS_N, XI_IPS, XI_IPS_N, XI_SAN } from "./tls-x509.js";
 import { TLS_ROOTS_COUNT, tlsRootsBytes } from "./tls-roots.js";
 
@@ -1177,7 +1180,7 @@ export class TlsBuilder {
     });
   }
 
-  /** A TLS event on a socket (net.ts's hook): `(sock, kind, a, ptr, len)`. */
+  /** A TLS event on a socket (netb/deps.ts's hook): `(sock, kind, a, ptr, len)`. */
   eventFn(): number {
     return this.fn("event", [this.sockRef, I32, I32, I32, I32], [], (f, $) => {
       const [S, KIND, A_, PTR] = [0, 1, 2, 3];
@@ -1283,7 +1286,7 @@ export class TlsBuilder {
     });
   }
 
-  /** net.ts's hold hook: `(sock, bytes) -> i32`. */
+  /** netb/deps.ts's hold hook: `(sock, bytes) -> i32`. */
   holdFn(): number {
     return this.fn("hold", [this.sockRef, this.bytesRef], [I32], (f, $) => {
       const [S, B] = [0, 1];

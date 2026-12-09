@@ -7,8 +7,9 @@
  * under vec/), MapBuilder (maps.ts, parts under map/), ObjModel
  * (objmodel.ts, parts under om/), StreamBuilder (stream.ts, parts
  * under streamb/), JsonBuilder (json.ts, parts under jsonb/),
- * InspectBuilder (inspect.ts, parts under inspb/) and PathBuilder
- * (path.ts, parts under pathb/). */
+ * InspectBuilder (inspect.ts, parts under inspb/), NetBuilder
+ * (net.ts, parts under netb/) and PathBuilder (path.ts, parts under
+ * pathb/). */
 import { describe, expect, test } from "vitest";
 import { installPart, installedPartMethods, type PartAccessors, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";
 import { Assembler } from "../src/backend/wasm/emitter.js";
@@ -333,6 +334,30 @@ import { inspCfValuePart } from "../src/backend/wasm/inspb/cf-value.js";
 import { inspMyersForwardPart } from "../src/backend/wasm/inspb/myers-forward.js";
 import { inspMyersBacktrackPart } from "../src/backend/wasm/inspb/myers-backtrack.js";
 import { inspDiffPrintPart } from "../src/backend/wasm/inspb/diff-print.js";
+import { NetBuilder } from "../src/backend/wasm/net.js";
+import { netbPlumbingPart } from "../src/backend/wasm/netb/plumbing.js";
+import { netbTypeAccessorsPart } from "../src/backend/wasm/netb/type-accessors.js";
+import { netbTypesPart } from "../src/backend/wasm/netb/types.js";
+import { netbFieldsPart } from "../src/backend/wasm/netb/fields.js";
+import { netbRecordsPart } from "../src/backend/wasm/netb/records.js";
+import { netbListenersPart } from "../src/backend/wasm/netb/listeners.js";
+import { netbErrorsPart } from "../src/backend/wasm/netb/errors.js";
+import { netbIpPart } from "../src/backend/wasm/netb/ip.js";
+import { netbReadablePushPart } from "../src/backend/wasm/netb/readable-push.js";
+import { netbReadableReadPart } from "../src/backend/wasm/netb/readable-read.js";
+import { netbReadableFlowPart } from "../src/backend/wasm/netb/readable-flow.js";
+import { netbWritableWritePart } from "../src/backend/wasm/netb/writable-write.js";
+import { netbWritableOnwritePart } from "../src/backend/wasm/netb/writable-onwrite.js";
+import { netbHttpSocketPart } from "../src/backend/wasm/netb/http-socket.js";
+import { netbFinishPart } from "../src/backend/wasm/netb/finish.js";
+import { netbDestroyPart } from "../src/backend/wasm/netb/destroy.js";
+import { netbSocketPart } from "../src/backend/wasm/netb/socket.js";
+import { netbHostRequestsPart } from "../src/backend/wasm/netb/host-requests.js";
+import { netbServerPart } from "../src/backend/wasm/netb/server.js";
+import { netbConnectPart } from "../src/backend/wasm/netb/connect.js";
+import { netbLookupPart } from "../src/backend/wasm/netb/lookup.js";
+import { netbEventsPart } from "../src/backend/wasm/netb/events.js";
+import { netbLoopPart } from "../src/backend/wasm/netb/loop.js";
 import { PathBuilder } from "../src/backend/wasm/path.js";
 import { pathInternalsPart } from "../src/backend/wasm/pathb/internals.js";
 import { pathPosixComponentsPart } from "../src/backend/wasm/pathb/posix-components.js";
@@ -1113,6 +1138,72 @@ describe("the InspectBuilder's parts", () => {
     // Control: the instance carries the class's fields as own properties.
     expect(Object.hasOwn(ib, "fns")).toBe(true);
     expect(Object.hasOwn(ib, "ibField")).toBe(true);
+  });
+});
+
+describe("the NetBuilder's parts", () => {
+  const netParts: [string, object][] = [
+    ["netbPlumbingPart", netbPlumbingPart],
+    ["netbTypeAccessorsPart", netbTypeAccessorsPart],
+    ["netbTypesPart", netbTypesPart],
+    ["netbFieldsPart", netbFieldsPart],
+    ["netbRecordsPart", netbRecordsPart],
+    ["netbListenersPart", netbListenersPart],
+    ["netbErrorsPart", netbErrorsPart],
+    ["netbIpPart", netbIpPart],
+    ["netbReadablePushPart", netbReadablePushPart],
+    ["netbReadableReadPart", netbReadableReadPart],
+    ["netbReadableFlowPart", netbReadableFlowPart],
+    ["netbWritableWritePart", netbWritableWritePart],
+    ["netbWritableOnwritePart", netbWritableOnwritePart],
+    ["netbHttpSocketPart", netbHttpSocketPart],
+    ["netbFinishPart", netbFinishPart],
+    ["netbDestroyPart", netbDestroyPart],
+    ["netbSocketPart", netbSocketPart],
+    ["netbHostRequestsPart", netbHostRequestsPart],
+    ["netbServerPart", netbServerPart],
+    ["netbConnectPart", netbConnectPart],
+    ["netbLookupPart", netbLookupPart],
+    ["netbEventsPart", netbEventsPart],
+    ["netbLoopPart", netbLoopPart],
+  ];
+
+  test("the parts listed here are exactly the parts net.ts installs", () => {
+    const listed = netParts.flatMap(([, part]) => Object.keys(part));
+    expect([...installedPartMethods(NetBuilder)].sort()).toEqual(listed.sort());
+  });
+
+  test("every method and accessor of every part is on NetBuilder.prototype, as installed, not enumerable", () => {
+    for (const [name, part] of netParts) {
+      const keys = Object.keys(part);
+      expect(keys.length, name).toBeGreaterThan(0);
+      for (const key of keys) {
+        // Read descriptors, never the property: a part's getter run with
+        // the part as `this` would build on the wrong object.
+        const d = Object.getOwnPropertyDescriptor(NetBuilder.prototype, key);
+        const own = Object.getOwnPropertyDescriptor(part, key);
+        if (own?.get !== undefined) {
+          expect(d?.get, `${name}.${key}`).toBe(own.get);
+          expect(d?.set, `${name}.${key}`).toBeUndefined();
+        } else expect(d?.value, `${name}.${key}`).toBe(own?.value);
+        expect(d?.enumerable, `${name}.${key}`).toBe(false);
+      }
+    }
+  });
+
+  // As for the Assembler: a field named like a part method would be an
+  // own property of every instance and hide the method.
+  test("a NetBuilder instance has no own property named like a member installPart put on its prototype", () => {
+    // The constructor only stores its arguments.
+    const mb = {} as ConstructorParameters<typeof NetBuilder>[0];
+    const deps = {} as ConstructorParameters<typeof NetBuilder>[1];
+    const nb = new NetBuilder(mb, deps);
+    const names = installedPartMethods(NetBuilder);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((n) => Object.hasOwn(nb, n))).toEqual([]);
+    // Control: the instance carries the class's fields as own properties.
+    expect(Object.hasOwn(nb, "fns")).toBe(true);
+    expect(Object.hasOwn(nb, "globalsField")).toBe(true);
   });
 });
 

@@ -975,7 +975,7 @@ export class DgramBuilder {
     return this.fn(on ? "ref" : "unref", [this.udpRef()], [], (f, $) => $.set(this.udpT(), U_UNREF, $.l(0), $.i(on ? 0 : 1)));
   }
 
-  /** net.ts's alive hook: the handle is open, receiving and ref'd. */
+  /** netb/deps.ts's alive hook: the handle is open, receiving and ref'd. */
   aliveFn(): number {
     return this.fn("alive", [this.udpRef()], [I32], (f, $) => {
       const T = this.udpT();
@@ -983,7 +983,7 @@ export class DgramBuilder {
     });
   }
 
-  /** net.ts's event hook: `(udp, kind, a, ptr, len)`. */
+  /** netb/deps.ts's event hook: `(udp, kind, a, ptr, len)`. */
   eventFn(): number {
     return this.fn("event", [this.udpRef(), I32, I32, I32, I32], [], (f, $) => {
       const [U, KIND, A_, PTR, LEN] = [0, 1, 2, 3, 4];

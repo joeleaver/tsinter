@@ -109,23 +109,27 @@ runMethodMoveUnit({ tag: TAG, host: HOST, init: INIT, parts: PARTS, repoints: RE
 // The bookkeeping that follows the move: each edit applies once, and a
 // re-run (already applied) finds it done.
 const edits = [
-  ["eslint.config.mjs", '  "backend/wasm/path.ts",\n', ""],
+  ["eslint.config.mjs", '  "backend/wasm/path.ts",\n', "", '  "backend/wasm/pathb/win32-resolve.ts",\n'],
   [
     "AGENTS.md",
-    "`JsonBuilder` (`backend/wasm/json.ts`, parts under `backend/wasm/jsonb/`) and\n" +
-      "`InspectBuilder` (`backend/wasm/inspect.ts`, parts under `backend/wasm/inspb/`)\n",
-    "`JsonBuilder` (`backend/wasm/json.ts`, parts under `backend/wasm/jsonb/`),\n" +
-      "`InspectBuilder` (`backend/wasm/inspect.ts`, parts under `backend/wasm/inspb/`) and\n" +
+    "`InspectBuilder` (`backend/wasm/inspect.ts`, parts under `backend/wasm/inspb/`) and\n" +
+      "`NetBuilder` (`backend/wasm/net.ts`, parts under `backend/wasm/netb/`)\n",
+    "`InspectBuilder` (`backend/wasm/inspect.ts`, parts under `backend/wasm/inspb/`),\n" +
+      "`NetBuilder` (`backend/wasm/net.ts`, parts under `backend/wasm/netb/`) and\n" +
       "`PathBuilder` (`backend/wasm/path.ts`, parts under `backend/wasm/pathb/`)\n",
   ],
   [
     "packages/compiler/test/wasm-install-part.test.ts",
-    " * under streamb/), JsonBuilder (json.ts, parts under jsonb/) and\n * InspectBuilder (inspect.ts, parts under inspb/). */",
-    " * under streamb/), JsonBuilder (json.ts, parts under jsonb/),\n * InspectBuilder (inspect.ts, parts under inspb/) and PathBuilder\n * (path.ts, parts under pathb/). */",
+    " * InspectBuilder (inspect.ts, parts under inspb/) and NetBuilder\n * (net.ts, parts under netb/). */",
+    " * InspectBuilder (inspect.ts, parts under inspb/), NetBuilder\n * (net.ts, parts under netb/) and PathBuilder (path.ts, parts under\n * pathb/). */",
   ],
 ];
-for (const [file, from, to] of edits) {
+// An edit is done when its result (or, for a deletion, the given marker of
+// the move having run) is present; otherwise its anchor must be there, so a
+// base whose text moved fails loudly instead of skipping the edit.
+for (const [file, from, to, doneMarker] of edits) {
   const text = readFileSync(file, "utf8");
-  if (!text.includes(from)) continue; // done
+  if (text.includes(doneMarker ?? to)) continue; // done
+  if (!text.includes(from)) throw new Error(`${TAG}: ${file}: anchor not found (has the base moved?)`);
   writeFileSync(file, replacedOnce(text, file, from, to, TAG));
 }

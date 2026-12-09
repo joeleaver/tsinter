@@ -34,7 +34,9 @@
 import { Code } from "./code.js";
 import { A, Fn, type X } from "./asm.js";
 import { F64, I32, I64, ModuleBuilder, type FieldType, type ValType } from "./module.js";
-import { NET_LISTS, NET_SOCK_HTTP, NET_SRV_HTTP, NetBuilder, type NetList } from "./net.js";
+import { NetBuilder } from "./net.js";
+import { NET_LISTS, type NetList } from "./netb/lists.js";
+import { NET_SOCK_HTTP, NET_SRV_HTTP } from "./netb/layout.js";
 import { HPE_NAMES, HPE_OK, HPE_PAUSED_UPGRADE, HPE_USER, HTTP_REQUEST, HTTP_RESPONSE, LlhttpBuilder, type LlFields } from "./http-llhttp.js";
 
 const EQ_HEAP = -0x13;
@@ -532,7 +534,7 @@ export class HttpBuilder {
     return this.deps.net();
   }
 
-  /** Declare-then-build, as net.ts does (the machine is mutually
+  /** Declare-then-build, as netb/plumbing.ts does (the machine is mutually
    * recursive). */
   private fn(name: string, params: ValType[], results: ValType[], build: (f: Fn, $: A) => void): number {
     const hit = this.fns.get(name);
