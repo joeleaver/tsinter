@@ -119,7 +119,11 @@ const SIZE_PENDING = [
   // closures; not cut by a pure move
   "backend/wasm/inspb/cf-value.ts",
   "backend/wasm/numfmt.ts",
-  "backend/wasm/path.ts",
+  // one 841-line method (w32NormalizeRaw: win32 normalize's core) whose body is one build over shared locals; not cut
+  // by a pure move
+  "backend/wasm/pathb/win32-normalize-raw.ts",
+  // one 722-line method (win32Resolve) whose body is one build over shared locals; not cut by a pure move
+  "backend/wasm/pathb/win32-resolve.ts",
   "backend/wasm/pow.ts",
   "backend/wasm/process.ts",
   "backend/wasm/promises.ts",
