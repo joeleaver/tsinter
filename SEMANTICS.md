@@ -4612,7 +4612,9 @@ elements", after making it non-extensible, as V8 does; a `seal` of one
 already sealed returns it unchanged. The level belongs to the array
 itself (its `$bytes`), so every reference sees it, through any number of
 crossings. A non-index member write keeps its fence above, so nothing
-else observes the level. **Tested by:** corpus 3033 (both one-world
+else in dynamic code observes the level. Typed code reads and raises the
+same bit since typed-freeze PR 4 (S156's Maps, Sets and typed arrays
+amendment). **Tested by:** corpus 3033 (both one-world
 lanes, claimed); TC-23 and TC-24 in
 `packages/compiler/test/wasm-typed-crossing.test.ts`.
 
@@ -14014,7 +14016,14 @@ is always tracked)
   SC1090 at build time (GH #383);
 - any of the six on an array of dynamic elements (`any[]`, `unknown[]`:
   that vector is the dynamic array's own, GH #362, whose run-time fence
-  applies), a `Map`, a `Set`, a typed byte array, an instance of a class
+  applies), an `ArrayBuffer`, a value whose static type may hold a
+  DataView or a typed array alike (`ArrayBufferView`, `Uint8Array |
+  DataView`, a type parameter bounded by `Uint8Array` (`T extends
+  Uint8Array`), a program interface extending `Uint8Array`, or any other
+  type that is not a typed array or DataView by name but maps to the
+  byte-array type a Uint8Array and a DataView share: "of a '…' value (it may
+  be a DataView or a typed array)", see the **Maps, Sets and typed arrays
+  amendment**), an instance of a class
   rooted in a runtime class (the Error family, EventEmitter, the streams),
   or of a JavaScript class that first assigns a property past its
   constructor's top level: SC2020 by name at build time (an `object[]`
@@ -14055,11 +14064,18 @@ is always tracked)
 - an array element type whose vector the backend interned before it
   learned the type is frozen: an internal stop by name
   (`typedIntegrity:vec-interned-before-live`), not reached by any known
-  program;
+  program; likewise a Map or Set type's map struct, which cannot be
+  reached at all (a struct learns whether it carries a level from names
+  that intern nothing, so the whole live set is known first)
+  (`typedIntegrity:map-interned-before-live`);
 - `Object.freeze(new C())` (or seal, preventExtensions) bound or passed
   as a value: the checker types the result `Readonly<C>`, a record, so the
   binding takes S125's named copy refusal. The statement form, and
-  `Object.freeze(this)` in a constructor, compile.
+  `Object.freeze(this)` in a constructor, compile. The same holds for a
+  typed array: `Object.freeze(u8)` bound or returned as a value is typed
+  `Readonly<Uint8Array>`, a mapped type with a read-only index signature,
+  which SC2006 refuses by name (it is only ever an empty array there:
+  Node throws for one with elements).
 
 **Array amendment.** A typed array (`T[]` of a typed element, including
 `readonly T[]`, an `as const` array, the result of `split`, `map` or a
@@ -14102,6 +14118,53 @@ arrays nothing writes or queries (`Object.freeze(arr)` there emits only
 its operand). The array library's own `unshift`, `splice`, `reverse`,
 `fill`, `copyWithin` and `length` bodies stay unguarded; their call
 sites are checked instead.
+
+**Maps, Sets and typed arrays amendment (typed-freeze PR 4).** A typed
+`Map` or `Set` and a typed array (`Uint8Array`, `Uint32Array`,
+`Int32Array`, `Float32Array`, `Float64Array`, a Buffer, a DataView) now
+answer all six operations as Node v24 does:
+- A Map or Set has no own property, so `freeze`, `seal` and
+  `preventExtensions` each leave it not extensible, sealed and frozen, and
+  return it. A frozen Map or Set still takes `set`, `add`, `delete` and
+  `clear` (they change internal slots, not properties), as in Node, so no
+  write is checked. Typed code cannot give one an expando, and a typed Map
+  or Set does not cross into dynamic code (S115's boundary refuses it),
+  so only these queries read its level. It is stored, as for a record,
+  only where some Map or Set type is both frozen and queried: that type's
+  map struct (shared by the types of one key and value representation)
+  gains one trailing mutable i32 field (so does any map struct whose key
+  and value differ from a live one's only in which function or class value
+  types they hold: deciding that interns nothing; the extra slot stays 0
+  unless that type is itself frozen, so its queries still answer as for
+  an ordinary Map or Set).
+- A typed array: `preventExtensions` always works; it is then not
+  extensible and, **V8's quirk, kept**, sealed even with elements, but
+  frozen only without elements. `freeze` or `seal` of one with elements
+  throws a catchable TypeError, "Cannot freeze array buffer views with
+  elements" / "Cannot seal array buffer views with elements", in strict
+  and sloppy code alike (an operation's error, not a refused write),
+  after making it non-extensible, as V8 does; a `seal` of one already
+  non-extensible (so already sealed) returns it. Without elements (length
+  0) both succeed and it is frozen. A DataView has no elements: freeze and
+  seal succeed and it is frozen once not extensible. Its elements stay
+  writable at every level; an out-of-range write through a dynamic
+  reference is ignored, as in Node (a typed out-of-range write keeps
+  S003's typed-array trap, whatever the level). A subarray is its own
+  view, with its own level.
+- The level is GH #382's own (S043's amendment): one bit on the array's
+  `$bytes`, which typed and dynamic code share by reference, so a typed
+  `preventExtensions` is seen by dynamic `Object.isFrozen`, and a dynamic
+  one by typed code. `$bytes` carries it where dynamic code can freeze a
+  value (as before), or where typed code freezes, seals or prevents
+  extensions of a typed array and something (typed or dynamic) asks.
+- A DataView and a Uint8Array are one IR type, so whether a byte array
+  has elements is read from the operand's static type: a type that may be
+  either stops by name (the stops above).
+A program that freezes no Map, Set or typed array compiles to the same
+bytes as before, and so does one whose frozen Maps, Sets and typed arrays
+nothing asks about (a `preventExtensions` there emits only its operand; a
+`freeze` or `seal` of a typed array still checks its length, since that
+throws).
 
 **Crossing amendment (typed-freeze PR 3).** A typed value handed to
 dynamic code (`any`, `unknown`, `object`) keeps its level there, as in
@@ -14172,4 +14235,10 @@ lanes against Node, and
 `packages/compiler/test/wasm-typed-integrity-crossing.test.ts` (copies
 carrying the level, `structuredClone`, a sloppy script, the stops, byte
 identity, and that a dynamic freeze makes only crossing types' levels
-live).
+live); for Maps, Sets and typed arrays, corpus
+`3032-typed-freeze-maps-bytes.ts` (each level, a frozen Map and Set still
+changing, the TypeErrors, empty arrays, a Buffer, a DataView, a subarray,
+an out-of-range write, both crossing directions), on both lanes against
+Node, and `packages/compiler/test/wasm-typed-integrity-containers.test.ts`
+(the stops, a sloppy script, unions and undefined slots, byte identity,
+and where the level lives).

@@ -158,18 +158,16 @@ const edits = [
   ["eslint.config.mjs", '  "backend/wasm/statemachine.ts",\n', "", '  "backend/wasm/strings.ts",\n'],
   [
     "AGENTS.md",
-    "`HttpBuilder` (`backend/wasm/http.ts`, parts under `backend/wasm/httpb/`) and\n" +
-      "`RegexInterpreterBuilder` (`backend/wasm/regex-interpreter.ts`, parts under\n" +
-      "`backend/wasm/reinterp/`)\n",
-    "`HttpBuilder` (`backend/wasm/http.ts`, parts under `backend/wasm/httpb/`),\n" +
-      "`RegexInterpreterBuilder` (`backend/wasm/regex-interpreter.ts`, parts under\n" +
-      "`backend/wasm/reinterp/`) and\n" +
+    "`backend/wasm/reinterp/`) and\n" +
+      "`UrlEngine` (`backend/wasm/url-whatwg.ts`, parts under `backend/wasm/urlw/`)\n",
+    "`backend/wasm/reinterp/`),\n" +
+      "`UrlEngine` (`backend/wasm/url-whatwg.ts`, parts under `backend/wasm/urlw/`) and\n" +
       "`FunctionLowering` (`backend/wasm/smb/function-lowering.ts`, parts under `backend/wasm/smb/`)\n",
   ],
   [
     "packages/compiler/test/wasm-install-part.test.ts",
-    " * pathb/), HttpBuilder (http.ts, parts under httpb/) and\n * RegexInterpreterBuilder (regex-interpreter.ts, parts under\n * reinterp/). */",
-    " * pathb/), HttpBuilder (http.ts, parts under httpb/),\n * RegexInterpreterBuilder (regex-interpreter.ts, parts under\n * reinterp/) and FunctionLowering (smb/function-lowering.ts, parts\n * under smb/). */",
+    " * reinterp/) and UrlEngine (url-whatwg.ts, parts under urlw/). */",
+    " * reinterp/), UrlEngine (url-whatwg.ts, parts under urlw/) and\n * FunctionLowering (smb/function-lowering.ts, parts under smb/). */",
   ],
 ];
 // An edit is done when its result (or, for a deletion, the given marker of
