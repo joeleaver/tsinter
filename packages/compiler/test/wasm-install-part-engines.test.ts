@@ -1,8 +1,9 @@
 /* The parts of the split engines, as each class's file installs them,
  * and a real instance of each, whose fields must not hide them:
  * RegexInterpreterBuilder (regex-interpreter.ts, parts under reinterp/),
- * UrlEngine (url-whatwg.ts, parts under urlw/) and FunctionLowering
- * (smb/function-lowering.ts, parts under smb/). installPart itself:
+ * UrlEngine (url-whatwg.ts, parts under urlw/), FunctionLowering
+ * (smb/function-lowering.ts, parts under smb/) and RegexCompilerBuilder
+ * (regex-compiler.ts, parts under rxc/). installPart itself:
  * wasm-install-part.test.ts. */
 import { describe, expect, test } from "vitest";
 import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
@@ -37,6 +38,19 @@ import { smbStatesPart } from "../src/backend/wasm/smb/states.js";
 import { smbSuspensionPart } from "../src/backend/wasm/smb/suspension.js";
 import { smbControlFlowPart } from "../src/backend/wasm/smb/control-flow.js";
 import { smbEmittedPart } from "../src/backend/wasm/smb/emitted.js";
+import { RegexCompilerBuilder } from "../src/backend/wasm/regex-compiler.js";
+import { rxcInlinePart } from "../src/backend/wasm/rxc/inline.js";
+import { rxcPatternAccessPart } from "../src/backend/wasm/rxc/pattern-access.js";
+import { rxcBytecodePart } from "../src/backend/wasm/rxc/bytecode.js";
+import { rxcCharRangesPart } from "../src/backend/wasm/rxc/char-ranges.js";
+import { rxcUnicodePropertyPart } from "../src/backend/wasm/rxc/unicode-property.js";
+import { rxcEscapesClassesPart } from "../src/backend/wasm/rxc/escapes-classes.js";
+import { rxcCapturesPart } from "../src/backend/wasm/rxc/captures.js";
+import { rxcQuantifierPart } from "../src/backend/wasm/rxc/quantifier.js";
+import { rxcAtomsPart } from "../src/backend/wasm/rxc/atoms.js";
+import { rxcGroupsPart } from "../src/backend/wasm/rxc/groups.js";
+import { rxcParsePart } from "../src/backend/wasm/rxc/parse.js";
+import { rxcAnnexBPart } from "../src/backend/wasm/rxc/annex-b.js";
 
 describe("the RegexInterpreterBuilder's parts", () => {
   const reInterpParts: [string, object][] = [
@@ -180,5 +194,61 @@ describe("the FunctionLowering's parts", () => {
     // Control: the instance carries the class's fields as own properties.
     expect(Object.hasOwn(fl, "states")).toBe(true);
     expect(Object.hasOwn(fl, "refuse")).toBe(true);
+  });
+});
+
+describe("the RegexCompilerBuilder's parts", () => {
+  const rxcParts: [string, object][] = [
+    ["rxcInlinePart", rxcInlinePart],
+    ["rxcPatternAccessPart", rxcPatternAccessPart],
+    ["rxcBytecodePart", rxcBytecodePart],
+    ["rxcCharRangesPart", rxcCharRangesPart],
+    ["rxcUnicodePropertyPart", rxcUnicodePropertyPart],
+    ["rxcEscapesClassesPart", rxcEscapesClassesPart],
+    ["rxcCapturesPart", rxcCapturesPart],
+    ["rxcQuantifierPart", rxcQuantifierPart],
+    ["rxcAtomsPart", rxcAtomsPart],
+    ["rxcGroupsPart", rxcGroupsPart],
+    ["rxcParsePart", rxcParsePart],
+    ["rxcAnnexBPart", rxcAnnexBPart],
+  ];
+
+  test("the parts listed here are exactly the parts regex-compiler.ts installs", () => {
+    const listed = rxcParts.flatMap(([, part]) => Object.keys(part));
+    expect([...installedPartMethods(RegexCompilerBuilder)].sort()).toEqual(listed.sort());
+  });
+
+  test("every method and accessor of every part is on RegexCompilerBuilder.prototype, as installed, not enumerable", () => {
+    for (const [name, part] of rxcParts) {
+      const keys = Object.keys(part);
+      expect(keys.length, name).toBeGreaterThan(0);
+      for (const key of keys) {
+        // Read descriptors, never the property: a part's getter run with
+        // the part as `this` would build on the wrong object.
+        const d = Object.getOwnPropertyDescriptor(RegexCompilerBuilder.prototype, key);
+        const own = Object.getOwnPropertyDescriptor(part, key);
+        if (own?.get !== undefined) {
+          expect(d?.get, `${name}.${key}`).toBe(own.get);
+          expect(d?.set, `${name}.${key}`).toBeUndefined();
+        } else expect(d?.value, `${name}.${key}`).toBe(own?.value);
+        expect(d?.enumerable, `${name}.${key}`).toBe(false);
+      }
+    }
+  });
+
+  // As for the Assembler: a field named like a part member would be an
+  // own property of every instance and hide the member.
+  test("a RegexCompilerBuilder instance has no own property named like a member installPart put on its prototype", () => {
+    // The constructor reads only the bytecode type and makes two array
+    // types; the rest it stores.
+    const mb = { arrayType: () => 0 } as unknown as ConstructorParameters<typeof RegexCompilerBuilder>[0];
+    const re = { bcType: 0 } as unknown as ConstructorParameters<typeof RegexCompilerBuilder>[2];
+    const rc = new RegexCompilerBuilder(mb, 0, re, () => 0);
+    const names = installedPartMethods(RegexCompilerBuilder);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((n) => Object.hasOwn(rc, n))).toEqual([]);
+    // Control: the instance carries the class's fields as own properties.
+    expect(Object.hasOwn(rc, "fns")).toBe(true);
+    expect(Object.hasOwn(rc, "g")).toBe(true);
   });
 });
