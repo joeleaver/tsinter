@@ -14134,8 +14134,9 @@ answer all six operations as Node v24 does:
   map struct (shared by the types of one key and value representation)
   gains one trailing mutable i32 field (so does any map struct whose key
   and value differ from a live one's only in which function or class value
-  types they hold: deciding that interns nothing, and the extra slot is
-  never read).
+  types they hold: deciding that interns nothing; the extra slot stays 0
+  unless that type is itself frozen, so its queries still answer as for
+  an ordinary Map or Set).
 - A typed array: `preventExtensions` always works; it is then not
   extensible and, **V8's quirk, kept**, sealed even with elements, but
   frozen only without elements. `freeze` or `seal` of one with elements
