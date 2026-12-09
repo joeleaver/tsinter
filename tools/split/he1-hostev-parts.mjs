@@ -141,7 +141,7 @@ export const REPOINTS = [
   ],
   [
     "AGENTS.md",
-    "`FunctionLowering` (`backend/wasm/smb/function-lowering.ts`, parts under `backend/wasm/smb/`) and\n`FsBuilder` (`backend/wasm/fs.ts`, parts under `backend/wasm/fsb/`)\nare split the same way.\n",
-    "`FunctionLowering` (`backend/wasm/smb/function-lowering.ts`, parts under `backend/wasm/smb/`),\n`FsBuilder` (`backend/wasm/fs.ts`, parts under `backend/wasm/fsb/`) and\n`HostEvBuilder` (`backend/wasm/hostev.ts`, parts under `backend/wasm/hostevb/`)\nare split the same way.\n",
+    "`FsBuilder` (`backend/wasm/fs.ts`, parts under `backend/wasm/fsb/`) and\n`RegexCompilerBuilder` (`backend/wasm/regex-compiler.ts`, parts under `backend/wasm/rxc/`)\nare split the same way.\n",
+    "`FsBuilder` (`backend/wasm/fs.ts`, parts under `backend/wasm/fsb/`),\n`RegexCompilerBuilder` (`backend/wasm/regex-compiler.ts`, parts under `backend/wasm/rxc/`) and\n`HostEvBuilder` (`backend/wasm/hostev.ts`, parts under `backend/wasm/hostevb/`)\nare split the same way.\n",
   ],
 ];

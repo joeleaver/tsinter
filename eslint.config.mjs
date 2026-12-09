@@ -124,7 +124,6 @@ const SIZE_PENDING = [
   "backend/wasm/pow.ts",
   "backend/wasm/process.ts",
   "backend/wasm/promises.ts",
-  "backend/wasm/regex-compiler.ts",
   // one 1,526-line method (execAt: the lre_exec port proper, one dispatch loop over every opcode on shared
   // locals); not cut by a pure move
   "backend/wasm/reinterp/exec-at.ts",
