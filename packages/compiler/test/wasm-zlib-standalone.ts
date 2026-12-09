@@ -5,7 +5,8 @@
  * staging cursor (0 here); inputs and outputs are staged far above it. */
 import { ModuleBuilder, I32, type ValType } from "../src/backend/wasm/module.js";
 import { Code } from "../src/backend/wasm/code.js";
-import { ZlibBuilder, ZLIB_ERRORS } from "../src/backend/wasm/zlib.js";
+import { ZlibBuilder } from "../src/backend/wasm/zlib.js";
+import { ZLIB_ERRORS } from "../src/backend/wasm/zlibb/errors.js";
 
 /** Where inputs are staged (well past the ~290 KB work area). */
 const IO_BASE = 1 << 20;

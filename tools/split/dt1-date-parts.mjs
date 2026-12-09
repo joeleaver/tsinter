@@ -109,7 +109,7 @@ export const REPOINTS = [
   // The list of split classes.
   [
     "AGENTS.md",
-    "`DcBuilder` (`backend/wasm/dc.ts`, parts under `backend/wasm/dcb/`) and\n`ChildAsyncBuilder` (`backend/wasm/childasync.ts`, parts under `backend/wasm/childasyncb/`)\nare split the same way.\n",
-    "`DcBuilder` (`backend/wasm/dc.ts`, parts under `backend/wasm/dcb/`),\n`ChildAsyncBuilder` (`backend/wasm/childasync.ts`, parts under `backend/wasm/childasyncb/`) and\n`DateBuilder` (`backend/wasm/date.ts`, parts under `backend/wasm/dateb/`)\nare split the same way.\n",
+    "`ChildAsyncBuilder` (`backend/wasm/childasync.ts`, parts under `backend/wasm/childasyncb/`) and\n`ZlibBuilder` (`backend/wasm/zlib.ts`, parts under `backend/wasm/zlibb/`)\nare split the same way.\n",
+    "`ChildAsyncBuilder` (`backend/wasm/childasync.ts`, parts under `backend/wasm/childasyncb/`),\n`ZlibBuilder` (`backend/wasm/zlib.ts`, parts under `backend/wasm/zlibb/`) and\n`DateBuilder` (`backend/wasm/date.ts`, parts under `backend/wasm/dateb/`)\nare split the same way.\n",
   ],
 ];

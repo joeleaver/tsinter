@@ -2,7 +2,7 @@
  * (zlib.ts).
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { ZLIB_ERRORS } from "../../zlib.js";
+import { ZLIB_ERRORS } from "../../zlibb/errors.js";
 import { F64, I32 } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import type { Assembler } from "../../emitter.js";
