@@ -69,11 +69,14 @@ export function bytesElemsOf(L: Lowerer, node: ts.Expression): BytesElems | stri
     if (name === "DataView") dataView = true;
     else if (name !== null && TYPED_ARRAYS.has(name)) typed = true;
     else {
-      // Only a u8 view can be a DataView.
+      // Any other type holding a view (a type parameter, ArrayBufferView,
+      // whose IR type is a union of the view kinds): only a u8 view can be
+      // a DataView.
       const m = L.mapTypeOf(p);
-      if (m?.kind !== "bytes") continue;
-      if (m.elem !== "u8") typed = true;
-      else return `a '${L.checker.typeToString(p)}' value (it may be a DataView or a typed array)`;
+      const arms = m === null ? [] : m.kind === "union" ? (L.unions.get(m.unionId)?.arms ?? []) : [m];
+      const views = arms.filter((a): a is IrType & { kind: "bytes" } => a.kind === "bytes");
+      if (views.some((a) => a.elem === "u8")) return `a '${L.checker.typeToString(p)}' value (it may be a DataView or a typed array)`;
+      if (views.length > 0) typed = true;
     }
   }
   if (dataView && typed) return `a '${L.checker.typeToString(t)}' value (it may be a DataView or a typed array)`;
