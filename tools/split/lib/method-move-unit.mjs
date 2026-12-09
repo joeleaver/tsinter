@@ -212,6 +212,10 @@ export function runMethodMoveUnit({ tag, host = ASSEMBLER_UNIT, init = null, par
       if (accessors.includes(n)) checkMovableAccessor(nodes[0], n, psf, tag, CLS);
       else checkMovableMethod(nodes[0], n, psf, tag, CLS);
       const rec = { node: nodes[0], span: span(nodes[0], false), ...refsOf(nodes[0], null) };
+      // A method that names its own class only in types (unit N1's
+      // `NetBuilder["globalsField"]`) needs no value from the class's
+      // file: the part imports the class as a type anyway.
+      if (rec.locals.has(CLS) && selfRefsTypeOnly(nodes[0], cls, checker)) rec.locals.delete(CLS);
       // A top-level value declaration left in the class's file is an
       // entry point, its state, or the class: a reference to one would be
       // a cycle. One moving to the shared module is imported from there;
@@ -474,6 +478,24 @@ function installTestText(text, parts, host, tag) {
   if (listStart < 0 || listEnd < 0 || text.indexOf(host.listStart, listStart + 1) >= 0) throw new Error(`${tag}: ${file}: no single parts list found`);
   const entries = parts.map(([, { exportName }]) => `\n    ["${exportName}", ${exportName}],`);
   return text.slice(0, listEnd) + entries.join("") + text.slice(listEnd);
+}
+
+/* Whether every reference under `root` to the class `cls` is in a type
+ * (a type reference, an indexed access, a `typeof` query): erased at run
+ * time, so a type import of the class serves it. */
+function selfRefsTypeOnly(root, cls, checker) {
+  let typeOnly = true;
+  const visit = (n) => {
+    if (!typeOnly) return;
+    if (ts.isIdentifier(n) && n.text !== "this" && checker.getSymbolAtLocation(n)?.declarations?.includes(cls)) {
+      let inType = false;
+      for (let p = n.parent; p && p !== root; p = p.parent) if (ts.isTypeNode(p)) inType = true;
+      if (!inType) typeOnly = false;
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(root);
+  return typeOnly;
 }
 
 /* Whether importPruneEdits drops the whole import `imp`: a side-effect

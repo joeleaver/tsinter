@@ -116,17 +116,17 @@ export interface TimerDeps {
    * children whose exit has not been delivered — liveness's third term. */
   childRefLive?: () => number;
   /** INC-29 U1, net modules only (instead of childRefLive): pushes an i32,
-   * nonzero while an active handle or request holds the loop (net.ts's
+   * nonzero while an active handle or request holds the loop (netb/loop.ts's
    * alive). */
   netAlive?: (c: Code) => void;
   /** INC-29 U1, net modules only: libuv's closing-handles phase, run after
-   * the check phase (net.ts's closing). */
+   * the check phase (netb/loop.ts's closing). */
   closing?: (c: Code) => void;
   /** INC-29 U1, net modules only: pushes an i32, nonzero while a closed
    * handle's callback is still to run (uv__backend_timeout answers 0). */
   closingPending?: (c: Code) => void;
   /** INC-29 U1 (review), net modules only: one uv__run_pending pass
-   * (net.ts's pending; leaves an i32 on the stack, dropped here). */
+   * (netb/loop.ts's pending; leaves an i32 on the stack, dropped here). */
   pending?: (c: Code) => void;
   /** INC-29 U1 (review), net modules only: pushes an i32, nonzero while the
    * pending queue holds a fed handle (uv__backend_timeout answers 0). */

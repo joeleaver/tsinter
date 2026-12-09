@@ -5,7 +5,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrType, SrcLoc } from "../../../../ir/nodes.js";
-import type { NetList } from "../../net.js";
+import type { NetList } from "../../netb/lists.js";
 import { Code } from "../../code.js";
 import type { WExpr } from "../../statemachine.js";
 import type { Assembler } from "../../emitter.js";
