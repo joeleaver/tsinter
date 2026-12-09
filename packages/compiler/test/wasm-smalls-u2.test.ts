@@ -440,16 +440,15 @@ test("row42 the strings array passed as an ordinary function argument", async ()
   expect(out.trimEnd()).toBe("2");
 });
 
-test("row43 S080 plain shape: `as unknown as string[]` + push succeeds and MUTATES the interned array (Node freezes; this tier does not — REGISTERED, not fixed)", async () => {
+test("row43 S080/S156 plain shape: `as unknown as string[]` + push throws, the interned array unchanged", async () => {
   const out = await runRow(
     "row43",
-    'function tag(strings: TemplateStringsArray, ...values: number[]){ return strings; } function site(){ return tag`a${1}b`; } const p=site() as unknown as string[]; p.push("EXTRA"); console.log(p.length); console.log(site().length);',
+    'function tag(strings: TemplateStringsArray, ...values: number[]){ return strings; } function site(){ return tag`a${1}b`; } const p=site() as unknown as string[]; try { p.push("EXTRA"); } catch (e) { console.log(String(e)); } console.log(p.length); console.log(site().length);',
   );
-  // Node: p.push throws "TypeError: Cannot add property 2, object is not
-  // extensible" and a second site() call still has length 2. This tier's
-  // measured (registered, S080) behavior: the push SUCCEEDS silently and
-  // the SECOND evaluation of the same site shows the MUTATION persisting.
-  expect(out.trimEnd()).toBe("3\n3");
+  // Node: the strings array is frozen, so the push throws (in sloppy code
+  // too) and the site's array keeps its two spans. Until the array was
+  // created frozen (S156), the push succeeded here and persisted.
+  expect(out.trimEnd()).toBe("TypeError: Cannot add property 2, object is not extensible\n2\n2");
 });
 
 test("row44 S080 --dynamic shape: the strings array crosses into `any` as a FROZEN view (unit H, S115) — Node's strict-mode TypeErrors, the interned original UNCHANGED", async () => {
@@ -626,10 +625,69 @@ test("row64 B-i [plain]: an invalid escape sequence in a TAGGED template (the sp
   ]);
 });
 
-test("row65 B-i [plain]: Object.isFrozen on the strings array", async () => {
-  const diags = await runRowRefuse("row65", 'function tag(strings: TemplateStringsArray, ...values: number[]){ return strings; } console.log(Object.isFrozen(tag`a${1}b`));', false);
-  // SEMANTICS.md S156: arrays carry no integrity level yet.
-  expect(diags).toEqual(["SC2020:'Object.isFrozen of an array' is part of the standard library types but has no scriptc lowering yet"]);
+test("row65 [both modes]: Object.isFrozen on the strings array — true, as Node's", async () => {
+  // SEMANTICS.md S156/S080: the strings array is created frozen. Before
+  // the typed-array amendment this refused (SC2020, no array level).
+  const src = 'function tag(strings: TemplateStringsArray, ...values: number[]){ return strings; } console.log(Object.isFrozen(tag`a${1}b`));';
+  expect(await runRow("row65", src)).toBe("true\n");
+  expect(await runRowDyn("row65dyn", src)).toBe("true\n");
+});
+
+// The strings array's writes, at its frozen level (S156's array writes),
+// through a cast: strict code throws each of Node's TypeErrors, and the
+// site's interned array is unchanged and still the same object.
+const ROW65_STRICT = 'export {}; function tag(strings: TemplateStringsArray, ...values: number[]){ return strings; } const site = () => tag`a${1}b`; const s = site(); const w = s as unknown as string[]; try { w[0] = "z"; } catch (e) { console.log(String(e)); } try { w[5] = "z"; } catch (e) { console.log(String(e)); } try { w.length = 0; } catch (e) { console.log(String(e)); } try { w.push("z"); } catch (e) { console.log(String(e)); } try { w.pop(); } catch (e) { console.log(String(e)); } try { w.sort(); } catch (e) { console.log(String(e)); } console.log(s.join("|"), s.length, Object.isFrozen(s), Object.isSealed(s), Object.isExtensible(s), site() === s);';
+const ROW65_STRICT_OUT = [
+  "TypeError: Cannot assign to read only property '0' of object '[object Array]'",
+  "TypeError: Cannot add property 5, object is not extensible",
+  "TypeError: Cannot assign to read only property 'length' of object '[object Array]'",
+  "TypeError: Cannot add property 2, object is not extensible",
+  "TypeError: Cannot delete property '1' of [object Array]",
+  "TypeError: Cannot assign to read only property '0' of object '[object Array]'",
+  "a|b 2 true true false true",
+  "",
+].join("\n");
+
+test("row65s [both modes]: strict writes and mutators on the strings array throw Node's TypeErrors", async () => {
+  expect(await runRow("row65s", ROW65_STRICT)).toBe(ROW65_STRICT_OUT);
+  expect(await runRowDyn("row65sdyn", ROW65_STRICT)).toBe(ROW65_STRICT_OUT);
+});
+
+// Sloppy code (no module syntax: Node runs the .ts as CommonJS): index
+// and length writes are skipped silently; mutators still throw.
+const ROW65_SLOPPY = 'function tag(strings: TemplateStringsArray, ...values: number[]){ return strings; } const site = () => tag`a${1}b`; const s = site(); const w = s as unknown as string[]; w[0] = "z"; w[5] = "z"; w.length = 0; try { w.push("z"); } catch (e) { console.log(String(e)); } try { w.reverse(); } catch (e) { console.log(String(e)); } console.log(s.join("|"), s.length, Object.isFrozen(s), Object.isSealed(s), Object.isExtensible(s), site() === s);';
+const ROW65_SLOPPY_OUT = [
+  "TypeError: Cannot add property 2, object is not extensible",
+  "TypeError: Cannot assign to read only property '0' of object '[object Array]'",
+  "a|b 2 true true false true",
+  "",
+].join("\n");
+
+test("row65l [both modes]: sloppy writes on the strings array are skipped, mutators throw", async () => {
+  expect(await runRow("row65l", ROW65_SLOPPY)).toBe(ROW65_SLOPPY_OUT);
+  expect(await runRowDyn("row65ldyn", ROW65_SLOPPY)).toBe(ROW65_SLOPPY_OUT);
+});
+
+test("row65r B-i: a write to `strings.raw` refuses by name (`.raw` has no lowering, row63)", async () => {
+  const src = 'export {}; function tag(strings: TemplateStringsArray, ...values: number[]){ return strings; } try { (tag`a${1}b`.raw as unknown as string[])[0] = "z"; } catch (e) { console.log(String(e)); }';
+  const raw = ["SC2020:'TemplateStringsArray.raw' is part of the standard library types but has no scriptc lowering yet"];
+  expect(await runRowRefuse("row65r", src, false)).toEqual(raw);
+  expect(await runRowRefuse("row65rdyn", src, true)).toEqual(raw);
+});
+
+// string[] frozen only by template sites does not fence its crossings
+// into dynamic code (S080 keeps their answers): an unrelated string[], and
+// the strings array held as `readonly string[]`, still build.
+test("row65x [both modes]: an unrelated string[] crossing into `any` compiles beside a typed tag", async () => {
+  const src = 'function tag(strings: TemplateStringsArray, ...values: number[]){ return strings.length; } const a: string[] = ["x"]; const d: any = a; d[0] = "y"; console.log(a[0], tag`q${1}r`);';
+  expect(await runRow("row65x", src)).toBe("y 2\n");
+  expect(await runRowDyn("row65xdyn", src)).toBe("y 2\n");
+});
+
+test("row65e [both modes]: the strings array held as `readonly string[]` beside a string[] crossing", async () => {
+  const src = 'function tag(strings: TemplateStringsArray, ...values: number[]){ return strings; } const r: readonly string[] = tag`a${1}b`; const a: string[] = ["x"]; const d: any = a; console.log(r.length, d.length);';
+  expect(await runRow("row65e", src)).toBe("2 1\n");
+  expect(await runRowDyn("row65edyn", src)).toBe("2 1\n");
 });
 
 test("row66 B-i: a tuple's toString — MODE-DEPENDENT codes (SC2011 plain, SC2001 --dynamic)", async () => {

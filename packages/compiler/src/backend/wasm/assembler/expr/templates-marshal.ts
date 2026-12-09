@@ -7,6 +7,7 @@ import { type IrType, arrayOf, STRING } from "../../../../ir/nodes.js";
 import { DK } from "../../dynb/layout.js";
 import type { WExpr } from "../../statemachine.js";
 import { mayBeSlotUndef } from "../ir-facts.js";
+import { FROZEN_SLOT } from "../integrity/typed-integrity.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";
 
@@ -111,6 +112,14 @@ export const exprTemplatesMarshalPart = {
           this.pushStrLit(s);
           code.call(this.vecs.set(vecInfo));
         });
+        // SEMANTICS.md S156/S080: Node freezes the strings array. When
+        // something observes string[]'s level (live.ts counts this site as
+        // its freeze), the array is created at level 3, frozen.
+        if (vecInfo.level !== null) {
+          code.localGet(V);
+          code.i32Const(FROZEN_SLOT);
+          code.structSet(vecInfo.struct, vecInfo.level);
+        }
         code.localGet(V);
         this.releaseScratch(this.vecs.vecRef(vecInfo), V);
         code.globalSet(g);

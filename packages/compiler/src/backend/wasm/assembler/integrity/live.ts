@@ -80,6 +80,15 @@ export function typedIntegrityLive(mod: WModule): IntegrityLive {
       const word = rec["word"];
       if (key !== null && typeof word === "number") words.set(key, Math.max(words.get(key) ?? 0, word));
     }
+    // A tagged template's strings array is created frozen (Node freezes
+    // it): its type is frozen as an Object.freeze operand's is.
+    if (kind === "templateStrings") {
+      const key = keyOf(rec["type"] as IrType);
+      if (key !== null) {
+        frozen.add(key);
+        any = true;
+      }
+    }
     for (const [k, value] of Object.entries(rec)) if (k !== "type" && k !== "loc") scan(value);
   };
   scan(mod.functions);
