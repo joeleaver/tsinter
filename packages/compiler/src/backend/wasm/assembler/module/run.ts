@@ -216,7 +216,7 @@ export const moduleRunPart = {
     this.mb.exportFunc(EXPORT_ENTRY, start);
     if (this.eventModule) this.mb.exportFunc(EXPORT_LOOP, this.timers.loop());
     else if (this.timersField !== null) this.mb.exportFunc(EXPORT_TICK, this.timersField.tick());
-    // INC-29 U2: bodies built last (http.ts's drain: its checkpoint must
+    // INC-29 U2: bodies built last (httpb/plumbing.ts's drain: its checkpoint must
     // see every queue the module ended up with).
     for (let i = 0; i < this.lateBuilds.length; i++) this.lateBuilds[i]!();
     this.lateBuildsDone = true;

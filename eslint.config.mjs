@@ -111,7 +111,6 @@ const SIZE_PENDING = [
   "backend/wasm/fs.ts",
   "backend/wasm/hostev.ts",
   "backend/wasm/http-llhttp.ts",
-  "backend/wasm/http.ts",
   // one 1096-line method (dynV: the dyn walker) whose body is one build over shared locals and closures; not cut by a
   // pure move
   "backend/wasm/inspb/dyn-walk.ts",

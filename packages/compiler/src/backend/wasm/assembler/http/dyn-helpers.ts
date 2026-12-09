@@ -5,7 +5,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "../../dynb/layout.js";
-import { ENC_NONE } from "../../http.js";
+import { ENC_NONE } from "../../httpb/encodings.js";
 import { A, Fn, type X } from "../../asm.js";
 import { F64, I32, type ValType } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
