@@ -22,7 +22,7 @@ import {
   typeEquals,
 } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
-import { typeKey } from "../../types.js";
+import { typeKey } from "../../../ir/nodes.js";
 import { NARROW_FIRST } from "../surfaces.js";
 import { lowerObjectAssignIndexShape } from "../containers/index-capture.js";
 import { lowerObjectIterOverIndexShape } from "../containers/object-iter.js";

@@ -24,7 +24,7 @@ import {
 } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { declaredOverDynamic } from "../../declared-dynamic.js";
-import { isGenericCallableMemberType } from "../../types.js";
+import { isGenericCallableMemberType } from "../../types/record-type.js";
 import { PoisonError, nodeThrowExpr } from "../lower-errors.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { armRooted } from "../dyn-arm-rooted.js";

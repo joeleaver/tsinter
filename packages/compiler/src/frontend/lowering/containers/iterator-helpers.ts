@@ -18,7 +18,7 @@ import {
   typeEquals,
 } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { typeKey } from "../../types.js";
+import { typeKey } from "../../../ir/nodes.js";
 import { concatAll, throwTypeError } from "../lower-dyn-walks.js";
 
 /* ── iterator helpers (ES2025) ─────────────────────────────────────────── */

@@ -5,7 +5,7 @@ import type { Lowerer } from "../lowerer.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, SrcLoc, UNDEFINED_T, arrayOf, typeEquals } from "../../../ir/nodes.js";
 import { lowerMemberRecv } from "../exprs/undef-guards.js";
 import { locOf } from "../../program.js";
-import { typeKey } from "../../types.js";
+import { typeKey } from "../../../ir/nodes.js";
 import { readLenStmt } from "./loop-builders.js";
 
 /** The OOB-SAFE indexed read for --npm-static package files: `xs[i]`

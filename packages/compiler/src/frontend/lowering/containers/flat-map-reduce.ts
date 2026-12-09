@@ -19,7 +19,7 @@ import { bindOnce, droppableStatic } from "../exprs/operands.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { undefFnArgGuard, lowerMemberRecv } from "../exprs/undef-guards.js";
 import { locOf } from "../../program.js";
-import { typeKey } from "../../types.js";
+import { typeKey } from "../../../ir/nodes.js";
 import { hofCallbackArg, arrayHofHelper } from "./hof.js";
 import { readLenStmt, getElemExpr, presentAt, countedForLoop } from "./loop-builders.js";
 

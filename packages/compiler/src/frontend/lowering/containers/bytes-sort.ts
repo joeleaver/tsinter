@@ -19,7 +19,7 @@ import { droppableStatic } from "../exprs/operands.js";
 import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { lowerMemberRecv } from "../exprs/undef-guards.js";
 import { locOf } from "../../program.js";
-import { typeKey } from "../../types.js";
+import { typeKey } from "../../../ir/nodes.js";
 import { lowerStaticallyUndefinedArg } from "./default-args.js";
 import { undefinedArgEffects, isUndefinedTyped, SORT_ANSWERS, lowerBadSortComparator } from "./sort-args.js";
 

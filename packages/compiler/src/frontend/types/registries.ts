@@ -1,0 +1,257 @@
+/* The shape and union registries: the interned record shapes and union
+ * definitions the type mapper builds and the backend emits. */
+import * as ts from "../ts7/adapter.js";
+import { type IrRecordShape, type IrType, type IrUnionDef, typeKey } from "../../ir/nodes.js";
+
+/** The frontend's record-shape interner. Records are monomorphic structural
+ * shapes: fields sorted by name form the canonical identity, and two types
+ * with the same canonical field list share one shapeId (and later one C
+ * struct). Owned by the Lowerer; `mapType` needs it to intern the object
+ * types it encounters, which is why it is threaded through as a parameter. */
+export class ShapeRegistry {
+  private readonly byKey = new Map<string, string>();
+  private readonly byId = new Map<string, IrRecordShape>();
+  /** All interned shapes in first-seen (`r0`, `r1`, ...) order. */
+  readonly shapes: IrRecordShape[] = [];
+  /** ts.Types currently being mapped — a BACK-REFERENCE to one of these is
+   * the recursive knot (`interface TreeNode { children: TreeNode[] }`):
+   * mapType answers a NAMED RECURSIVE SHAPE (recursiveRef) whose fields
+   * fill in when the outer frame completes. */
+  readonly inProgress = new Set<ts.Type>();
+  /** RECURSIVE shape ids, keyed by CHECKER TYPE identity: one shapeId per
+   * declaration site (the checker canonicalizes interface/alias types per
+   * declaration, and caches generic instantiations, so the same spelling
+   * is the same ts.Type). Cross-declaration structural unification exists
+   * only through the byKey registration finalizeRecursive performs — a
+   * one-level unfolding that references the same knot (`{ next: T }` where
+   * `type T = { next: T }`) folds into the knot's id; two INDEPENDENT
+   * structurally identical recursive declarations intern as distinct
+   * shapes, so values of one fence at the other's slots with the ordinary
+   * shape-mismatch diagnostic (tsc admits the assignment; the exact-shape
+   * stance reports it — the documented v1 width/assignability consequence
+   * of per-declaration identity). */
+  private readonly recIds = new Map<ts.Type, string>();
+  /** Placeholder ids minted but not yet finalized: mid-construction, or
+   * permanently pending when the outer mapping failed (such shapes are
+   * referenced by nothing reachable and prune at module assembly). */
+  private readonly pendingRec = new Set<string>();
+
+  /** The interning key of a canonical field list — shared by intern and
+   * finalizeRecursive so the two registration paths can never disagree. */
+  private keyOf(fields: { name: string; type: IrType; internal?: true }[], tuple: boolean, indexValue?: IrType): string {
+    return (
+      (tuple ? "tuple!" : "") +
+      (indexValue ? `idx<${typeKey(indexValue)}>!` : "") +
+      // GH #131: an internal slot is identity — a user-spelled "%call"
+      // never collapses into the hybrid shape (nor "%dtype" into Dirent).
+      JSON.stringify(fields.map((f) => (f.internal === true ? [f.name, typeKey(f.type), "internal"] : [f.name, typeKey(f.type)])))
+    );
+  }
+
+  /** The shape id a back-reference to an in-progress type resolves to:
+   * reuses the type's persistent recursive id or mints a PLACEHOLDER
+   * entry (empty fields) the outer frame finalizes. */
+  recursiveRef(t: ts.Type): string {
+    let id = this.recIds.get(t);
+    if (id === undefined) {
+      id = `r${this.shapes.length}`;
+      const shape: IrRecordShape = { id, fields: [] };
+      this.byId.set(id, shape);
+      this.shapes.push(shape);
+      this.recIds.set(t, id);
+      this.pendingRec.add(id);
+    }
+    return id;
+  }
+
+  /** Forgets the placeholder minted for `t` (a recursive group's mapping
+   * failed): the empty entry stays pending — referenced by nothing
+   * finalized, it prunes at module assembly — and a later mapping of `t`
+   * mints afresh. */
+  abandonRecursive(t: ts.Type): void {
+    const id = this.recIds.get(t);
+    if (id !== undefined && this.pendingRec.has(id)) this.recIds.delete(t);
+  }
+
+  /** The shape for `shapeId`, or undefined while it is a PENDING
+   * recursive placeholder (empty fields until finalized): structural
+   * questions (dyn-subsumable, island-marshalable) must not read a
+   * placeholder's emptiness as the shape's. */
+  settled(shapeId: string): IrRecordShape | undefined {
+    return this.pendingRec.has(shapeId) ? undefined : this.byId.get(shapeId);
+  }
+
+  /** The FINALIZED recursive shape for a checker type — undefined while
+   * never mapped, mid-construction, or permanently failed. */
+  recursiveShapeFor(t: ts.Type): string | undefined {
+    const id = this.recIds.get(t);
+    return id !== undefined && !this.pendingRec.has(id) ? id : undefined;
+  }
+
+  /** True when a back-reference minted a placeholder for `t` that the
+   * outer frame has not (yet) finalized. */
+  recursivePending(t: ts.Type): boolean {
+    const id = this.recIds.get(t);
+    return id !== undefined && this.pendingRec.has(id);
+  }
+
+  /** Completes a recursive placeholder with its computed field list and
+   * registers the structural key (first writer wins — the key may already
+   * belong to a structurally identical shape; the recursive id stays
+   * authoritative for its own checker type either way). */
+  finalizeRecursive(t: ts.Type, fields: { name: string; type: IrType; optional?: true; internal?: true }[], indexValue?: IrType, declaredOrder?: string[], memberOrder?: string[], literalKeys?: true): string {
+    const id = this.recIds.get(t);
+    if (id === undefined) throw new Error("shape registry bug: finalizeRecursive without a placeholder");
+    if (this.pendingRec.has(id)) {
+      const shape = this.byId.get(id)!;
+      shape.fields = fields;
+      if (indexValue) shape.indexValue = indexValue;
+      if (declaredOrder) shape.declaredOrder = declaredOrder;
+      if (memberOrder) shape.memberOrder = memberOrder;
+      const key = this.keyOf(fields, false, indexValue);
+      // GH #235: like declaredOrder, first construction wins — a shape
+      // never gains the order slot after code was lowered against it.
+      if (literalKeys === true && !this.byKey.has(key)) shape.literalKeys = true;
+      this.pendingRec.delete(id);
+      if (!this.byKey.has(key)) this.byKey.set(key, id);
+    }
+    return id;
+  }
+
+  /** Interns a canonical (name-sorted) field list, returning its shapeId.
+   * `tuple` shapes (fields "0".."n-1" from a tuple type) intern SEPARATELY
+   * from structurally identical numeric-keyed object records: the flag is
+   * part of the identity because the two serialize differently (a tuple is
+   * a JSON array, an object a JSON object). A string index signature's
+   * value type (`indexValue`) is part of the identity too: the same
+   * declared fields with and without an overflow portion — or with
+   * differently-typed ones — are different structs. */
+  intern(fields: { name: string; type: IrType; optional?: true; internal?: true }[], tuple = false, indexValue?: IrType, declaredOrder?: string[], memberOrder?: string[], literalKeys?: true): string {
+    const key = this.keyOf(fields, tuple, indexValue);
+    let id = this.byKey.get(key);
+    if (id !== undefined) this.mergeOptional(id, fields);
+    if (id === undefined) {
+      id = `r${this.shapes.length}`;
+      const shape: IrRecordShape = {
+        id,
+        fields,
+        ...(tuple ? { tuple: true as const } : {}),
+        ...(indexValue ? { indexValue } : {}),
+        // First-seen declaration order — metadata, NOT identity (see the
+        // IrRecordShape doc): a later structurally-equal type keeps the
+        // first one's order.
+        ...(declaredOrder ? { declaredOrder } : {}),
+        ...(memberOrder ? { memberOrder } : {}),
+        // GH #235: first construction wins, like declaredOrder.
+        ...(literalKeys === true && !tuple ? { literalKeys: true as const } : {}),
+      };
+      this.byKey.set(key, id);
+      this.byId.set(id, shape);
+      this.shapes.push(shape);
+    }
+    return id;
+  }
+
+  get(shapeId: string): IrRecordShape | undefined {
+    return this.byId.get(shapeId);
+  }
+
+  /** Board #178: a structurally identical contribution's `?` flags OR into
+   * the interned shape (optionality is not identity — see IrRecordShape). */
+  private mergeOptional(id: string, fields: { name: string; optional?: true }[]): void {
+    const shape = this.byId.get(id);
+    if (!shape) return;
+    for (const f of fields) {
+      if (f.optional !== true) continue;
+      const mine = shape.fields.find((x) => x.name === f.name);
+      if (mine !== undefined && mine.optional !== true) mine.optional = true;
+    }
+  }
+}
+
+/** The frontend's union interner — mirrors ShapeRegistry. A union's
+ * canonical identity is its typeKey-sorted arm list; two ts unions whose
+ * arms map to the same IR types share one unionId (and later one runtime
+ * tag numbering: an arm's index in the canonical list IS its tag). Owned by
+ * the Lowerer; threaded through mapType exactly like ShapeRegistry. */
+export class UnionRegistry {
+  private readonly byKey = new Map<string, string>();
+  private readonly byId = new Map<string, IrUnionDef>();
+  /** All interned unions in first-seen (`u0`, `u1`, ...) order. */
+  readonly unions: IrUnionDef[] = [];
+  /** ts.Types currently being mapped — a back-reference to one is the
+   * recursive knot passing through a union (`type Tree = Leaf | Branch`
+   * whose Branch arm carries `Tree[]`, the optional field `a?: A` of a
+   * mutually recursive pair): mapType answers a NAMED RECURSIVE UNION
+   * (recursiveRef) whose arms fill in when the outer frame completes. */
+  readonly inProgress = new Set<ts.Type>();
+  /** Recursive union ids, keyed by checker type identity — the
+   * ShapeRegistry.recIds story exactly (per-declaration identity, byKey
+   * folding one-level unfoldings in). */
+  private readonly recIds = new Map<ts.Type, string>();
+  private readonly pendingRec = new Set<string>();
+
+  /** The union id a back-reference to an in-progress union resolves to:
+   * reuses the type's persistent recursive id or mints a PLACEHOLDER
+   * entry (empty arms) the outer frame finalizes. */
+  recursiveRef(t: ts.Type): string {
+    let id = this.recIds.get(t);
+    if (id === undefined) {
+      id = `u${this.unions.length}`;
+      const def: IrUnionDef = { id, arms: [] };
+      this.byId.set(id, def);
+      this.unions.push(def);
+      this.recIds.set(t, id);
+      this.pendingRec.add(id);
+    }
+    return id;
+  }
+
+  /** The FINALIZED recursive union for a checker type — undefined while
+   * never mapped, mid-construction, or permanently failed. */
+  recursiveUnionFor(t: ts.Type): string | undefined {
+    const id = this.recIds.get(t);
+    return id !== undefined && !this.pendingRec.has(id) ? id : undefined;
+  }
+
+  /** True when a back-reference minted a placeholder for `t` that the
+   * outer frame has not (yet) finalized. */
+  recursivePending(t: ts.Type): boolean {
+    const id = this.recIds.get(t);
+    return id !== undefined && this.pendingRec.has(id);
+  }
+
+  /** Completes a recursive placeholder with its canonical arm list and
+   * registers the structural key (first writer wins, like shapes). */
+  finalizeRecursive(t: ts.Type, arms: IrType[]): string {
+    const id = this.recIds.get(t);
+    if (id === undefined) throw new Error("union registry bug: finalizeRecursive without a placeholder");
+    if (this.pendingRec.has(id)) {
+      const def = this.byId.get(id)!;
+      def.arms.push(...arms);
+      this.pendingRec.delete(id);
+      const key = JSON.stringify(arms.map(typeKey));
+      if (!this.byKey.has(key)) this.byKey.set(key, id);
+    }
+    return id;
+  }
+
+  /** Interns a canonical (typeKey-sorted, deduplicated) arm list, returning
+   * its unionId. */
+  intern(arms: IrType[]): string {
+    const key = JSON.stringify(arms.map(typeKey));
+    let id = this.byKey.get(key);
+    if (id === undefined) {
+      id = `u${this.unions.length}`;
+      const def: IrUnionDef = { id, arms };
+      this.byKey.set(key, id);
+      this.byId.set(id, def);
+      this.unions.push(def);
+    }
+    return id;
+  }
+
+  get(unionId: string): IrUnionDef | undefined {
+    return this.byId.get(unionId);
+  }
+}

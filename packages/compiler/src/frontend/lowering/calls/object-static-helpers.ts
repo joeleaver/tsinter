@@ -16,7 +16,7 @@ import {
   arrayOf,
 } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { typeKey } from "../../types.js";
+import { typeKey } from "../../../ir/nodes.js";
 import { isTypedComposite } from "../island-views.js";
 import { declaredFields, orderedFieldStmts, orderedShape } from "../record-order.js";
 import { plainFieldPresent } from "../exprs/holes.js";

@@ -6,7 +6,7 @@ import { isDynNode } from "../lower-objmodel.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, IrType } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
-import { typeKey } from "../../types.js";
+import { typeKey } from "../../../ir/nodes.js";
 import { PoisonError } from "../lower-errors.js";
 import { blockedBindingUseDiag } from "../../../diagnostics/diagnostic.js";
 import { nsPathPrefix } from "../lower-namespaces.js";

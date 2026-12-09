@@ -5,7 +5,7 @@ import { BOOL, BYTES_U8, DYN, F64, IrExpr, IrType, STRING, SrcLoc, arrayOf, type
 import { undefElse, isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import { locOf } from "../../program.js";
-import { typeKey } from "../../types.js";
+import { typeKey } from "../../../ir/nodes.js";
 import { withEsFnName } from "../fn-names.js";
 import { bufEncoding } from "./buffer-instance.js";
 import { arrayBufferView } from "./bytes-new.js";
