@@ -21,7 +21,7 @@ import { lowerSearchParamsNew, lowerUrlBaseArgs } from "../builtins/url.js";
 import { fencedValue } from "../class-views.js";
 import { requiresDynamicPackageDiag } from "../../../diagnostics/diagnostic.js";
 import { lowerStreamNew } from "../lower-stream.js";
-import { lowerHttpAgentNew, lowerHttpServerNew } from "../lower-server.js";
+import { lowerHttpAgentNew, lowerHttpServerNew } from "../server/http-server.js";
 import { ambientNsRootOf, ambientUndefReadType, fenceEarlyAliasUse, fenceEarlyNsMemberRef, nsMemberIdentOf, nsUndefRead } from "../lower-namespaces.js";
 import { builtinStreamInfoOf } from "./builtin-bases.js";
 import { propertyAssignedClassInfoOf } from "./class-expressions.js";
@@ -186,13 +186,13 @@ export function lowerNew(L: Lowerer, expr: ts.NewExpression): IrExpr {
     }
     // `new http.Server([options][, handler])` — the constructor spelling
     // of http.createServer (Node's Server class IS the factory's
-    // product); routed to lower-server ahead of the stdlib-ctor fences.
+    // product); routed to server/http-server.ts ahead of the stdlib-ctor fences.
     {
       const httpServer = lowerHttpServerNew(L, expr);
       if (httpServer) return httpServer;
     }
     // `new http.Agent(opts?)` / `new https.Agent(opts?)` — the Agent
-    // handle (lower-server): getName/destroy/counters through the dyn
+    // handle (server/http-server.ts): getName/destroy/counters through the dyn
     // handle ops, requests thread it via the agent option.
     {
       const agent = lowerHttpAgentNew(L, expr);

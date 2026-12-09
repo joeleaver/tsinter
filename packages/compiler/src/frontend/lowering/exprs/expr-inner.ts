@@ -92,7 +92,7 @@ import {
 } from "../lower-namespaces.js";
 import { lowerAmbientGlobalTypeof, lowerAmbientGlobalUse } from "../ambient-globals.js";
 import { expandoMemberRead } from "../lower-expando.js";
-import { lowerTlsRootCertificates } from "../lower-server.js";
+import { lowerTlsRootCertificates } from "../server/tls.js";
 import { lowerStaticFieldRead } from "../classes/statics.js";
 import { lowerTaggedTemplate } from "../calls/tagged-template.js";
 import { v8SpreadSpelling } from "../calls/v8-spelling.js";

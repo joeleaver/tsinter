@@ -1,5 +1,5 @@
 /* The dgram/dns-surface lowering (node:dgram + node:dns — a spoke module
- * like lower-server.ts): module-function calls (dgram createSocket, dns
+ * like server/): module-function calls (dgram createSocket, dns
  * lookup), method calls on dgramSocket receivers (bind/connect/send/
  * address/close/unref/ref and the message/listening/close/connect/error
  * events), and the AddressInfo record materialization behind address().
@@ -25,7 +25,7 @@ export const DNS_MODULE_FNS: ReadonlySet<string> = new Set(["lookup"]);
 
 /** VOID-result socket calls are usable as statements and as concise arrow
  * bodies; anything consuming the result (Node returns `this` where this
- * surface returns void) is fenced — the lower-server stance. */
+ * surface returns void) is fenced — the server/ stance. */
 function requireStatementPosition(L: Lowerer, call: ts.CallExpression, what: string): void {
   if (ts.isExpressionStatement(call.parent) || ts.isArrowFunction(call.parent)) return;
   L.unsupported(
@@ -37,7 +37,7 @@ function requireStatementPosition(L: Lowerer, call: ts.CallExpression, what: str
 
 /** Lowers a listener/callback argument, pinning the closure shape: void
  * return, at most `maxParams` parameters, each parameter's IR kind
- * satisfying `paramOk` (indexed). The lower-server helper's shape,
+ * satisfying `paramOk` (indexed). The server/shared.ts helper's shape,
  * re-stated here so the spoke stays self-contained. */
 function lowerCallbackArg(
   L: Lowerer,
@@ -50,7 +50,7 @@ function lowerCallbackArg(
   let cb = L.lowerExpr(node);
   // A checked-dynamic callback (test/common's mustCall wrapper — a dyn
   // value): the zero-parameter slots adapt through the dynCheck function
-  // boundary, the lower-server listen-callback precedent.
+  // boundary, the server/net-server.ts listen-callback precedent.
   if (cb.type.kind === "dyn" && maxParams === 0) {
     cb = { kind: "dynCheck", value: cb, type: funcOf([], VOID), loc: locOf(node) };
   }

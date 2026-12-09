@@ -23,7 +23,7 @@ import { PoisonError } from "../lower-errors.js";
 import { typedInstanceOfDyn } from "../typed-ctor-value.js";
 import { classUnionInstanceOf } from "../lower-class-unions.js";
 import { fenceEarlyNsMemberRef, nsMemberIdentOf } from "../lower-namespaces.js";
-import { lowerSocketInstanceOf } from "../lower-server.js";
+import { lowerSocketInstanceOf } from "../server/http-req.js";
 import type { ClassInfo } from "../classes/class-info.js";
 import { staticKindTest } from "../calls/type-tests.js";
 import { declaredClassOverDynamic } from "../../declared-dynamic.js";
@@ -148,7 +148,7 @@ function primitiveInstanceofFalse(e: IrExpr, loc: SrcLoc): IrExpr | null {
       if (!(e instanceof PoisonError)) throw e;
     }
     // `x instanceof net.Socket` over a union with a netSocket arm — the
-    // h2 compat 'connect' narrowing (lower-server.ts): a union tag test.
+    // h2 compat 'connect' narrowing (server/http-req.ts): a union tag test.
     const sockTest = lowerSocketInstanceOf(L, expr, loc);
     if (sockTest !== null) return sockTest;
     // An ISLAND class as the RHS (`v instanceof Boom` on a package-
