@@ -4,8 +4,9 @@
  * JsonBuilder (json.ts, parts under jsonb/), InspectBuilder (inspect.ts,
  * parts under inspb/), NetBuilder (net.ts, parts under netb/),
  * PathBuilder (path.ts, parts under pathb/), HttpBuilder (http.ts, parts
- * under httpb/) and FsBuilder (fs.ts, parts under fsb/). installPart
- * itself: wasm-install-part.test.ts. */
+ * under httpb/), FsBuilder (fs.ts, parts under fsb/) and HostEvBuilder
+ * (hostev.ts, parts under hostevb/). installPart itself:
+ * wasm-install-part.test.ts. */
 import { describe, expect, test } from "vitest";
 import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
 import { StreamBuilder } from "../src/backend/wasm/stream.js";
@@ -139,6 +140,17 @@ import { fsFdSyncPart } from "../src/backend/wasm/fsb/fd-sync.js";
 import { fsFileHandlePart } from "../src/backend/wasm/fsb/filehandle.js";
 import { fsStatPart } from "../src/backend/wasm/fsb/stat.js";
 import { fsRealpathPart } from "../src/backend/wasm/fsb/realpath.js";
+import { HostEvBuilder } from "../src/backend/wasm/hostev.js";
+import { hevPlumbingPart } from "../src/backend/wasm/hostevb/plumbing.js";
+import { hevTypeAccessorsPart } from "../src/backend/wasm/hostevb/type-accessors.js";
+import { hevSignalsPart } from "../src/backend/wasm/hostevb/signals.js";
+import { hevWatchPart } from "../src/backend/wasm/hostevb/watch.js";
+import { hevStdinListsPart } from "../src/backend/wasm/hostevb/stdin-lists.js";
+import { hevStdinFlowPart } from "../src/backend/wasm/hostevb/stdin-flow.js";
+import { hevReadlinePart } from "../src/backend/wasm/hostevb/readline.js";
+import { hevReadlineLinesPart } from "../src/backend/wasm/hostevb/readline-lines.js";
+import { hevStdinEventsPart } from "../src/backend/wasm/hostevb/stdin-events.js";
+import { hevLoopPart } from "../src/backend/wasm/hostevb/loop.js";
 
 describe("the StreamBuilder's parts", () => {
   const streamParts: [string, object][] = [
@@ -532,5 +544,58 @@ describe("the FsBuilder's parts", () => {
     // Control: the instance carries the class's fields as own properties.
     expect(Object.hasOwn(fb, "fns")).toBe(true);
     expect(Object.hasOwn(fb, "deps")).toBe(true);
+  });
+});
+
+describe("the HostEvBuilder's parts", () => {
+  const hevParts: [string, object][] = [
+    ["hevPlumbingPart", hevPlumbingPart],
+    ["hevTypeAccessorsPart", hevTypeAccessorsPart],
+    ["hevSignalsPart", hevSignalsPart],
+    ["hevWatchPart", hevWatchPart],
+    ["hevStdinListsPart", hevStdinListsPart],
+    ["hevStdinFlowPart", hevStdinFlowPart],
+    ["hevReadlinePart", hevReadlinePart],
+    ["hevReadlineLinesPart", hevReadlineLinesPart],
+    ["hevStdinEventsPart", hevStdinEventsPart],
+    ["hevLoopPart", hevLoopPart],
+  ];
+
+  test("the parts listed here are exactly the parts hostev.ts installs", () => {
+    const listed = hevParts.flatMap(([, part]) => Object.keys(part));
+    expect([...installedPartMethods(HostEvBuilder)].sort()).toEqual(listed.sort());
+  });
+
+  test("every method and accessor of every part is on HostEvBuilder.prototype, as installed, not enumerable", () => {
+    for (const [name, part] of hevParts) {
+      const keys = Object.keys(part);
+      expect(keys.length, name).toBeGreaterThan(0);
+      for (const key of keys) {
+        // Read descriptors, never the property: a part's getter run with
+        // the part as `this` would build on the wrong object.
+        const d = Object.getOwnPropertyDescriptor(HostEvBuilder.prototype, key);
+        const own = Object.getOwnPropertyDescriptor(part, key);
+        if (own?.get !== undefined) {
+          expect(d?.get, `${name}.${key}`).toBe(own.get);
+          expect(d?.set, `${name}.${key}`).toBeUndefined();
+        } else expect(d?.value, `${name}.${key}`).toBe(own?.value);
+        expect(d?.enumerable, `${name}.${key}`).toBe(false);
+      }
+    }
+  });
+
+  // As for the Assembler: a field named like a part member would be an
+  // own property of every instance and hide the member.
+  test("a HostEvBuilder instance has no own property named like a member installPart put on its prototype", () => {
+    // The constructor only stores its arguments.
+    const mb = {} as ConstructorParameters<typeof HostEvBuilder>[0];
+    const deps = {} as ConstructorParameters<typeof HostEvBuilder>[1];
+    const hb = new HostEvBuilder(mb, deps);
+    const names = installedPartMethods(HostEvBuilder);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((n) => Object.hasOwn(hb, n))).toEqual([]);
+    // Control: the instance carries the class's fields as own properties.
+    expect(Object.hasOwn(hb, "fns")).toBe(true);
+    expect(Object.hasOwn(hb, "deps")).toBe(true);
   });
 });
