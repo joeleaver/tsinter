@@ -85,8 +85,9 @@ is outside the class body); the class is not exported from the package.
 `RegexCompilerBuilder` (`backend/wasm/regex-compiler.ts`, parts under `backend/wasm/rxc/`),
 `HostEvBuilder` (`backend/wasm/hostev.ts`, parts under `backend/wasm/hostevb/`),
 `EventsBuilder` (`backend/wasm/events.ts`, parts under `backend/wasm/eventsb/`),
-`DcBuilder` (`backend/wasm/dc.ts`, parts under `backend/wasm/dcb/`) and
-`ChildAsyncBuilder` (`backend/wasm/childasync.ts`, parts under `backend/wasm/childasyncb/`)
+`DcBuilder` (`backend/wasm/dc.ts`, parts under `backend/wasm/dcb/`),
+`ChildAsyncBuilder` (`backend/wasm/childasync.ts`, parts under `backend/wasm/childasyncb/`) and
+`TlsBuilder` (`backend/wasm/tls.ts`, parts under `backend/wasm/tlsb/`)
 are split the same way.
 Each class's parts are listed, and checked against what its file installs,
 in one of `packages/compiler/test/wasm-install-part-*.test.ts` (a split

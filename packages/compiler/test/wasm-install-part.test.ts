@@ -9,8 +9,9 @@
  * interpreter, the WHATWG URL engine, the resumable-function lowering
  * and the regex compiler), wasm-install-part-events.test.ts (the
  * node:events registry), wasm-install-part-dc.test.ts
- * (diagnostics_channel and AsyncLocalStorage) and
- * wasm-install-part-child.test.ts (the child_process builders). */
+ * (diagnostics_channel and AsyncLocalStorage),
+ * wasm-install-part-child.test.ts (the child_process builders) and
+ * wasm-install-part-tls.test.ts (the node:tls builder). */
 import { describe, expect, test } from "vitest";
 import { installPart, installedPartMethods, type PartAccessors, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";
 
