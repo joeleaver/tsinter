@@ -9,7 +9,7 @@ import { DK, DYN_KIND, DYN_REF } from "../../dynb/layout.js";
 import { icCacheableKey } from "../../ic-read.js";
 import { emitFlatCast } from "../../strings.js";
 import { Code } from "../../code.js";
-import type { WExpr } from "../../statemachine.js";
+import type { WExpr } from "../../smb/wir.js";
 import { FLAT_STRING_EXPRS } from "../consts/surfaces.js";
 import { mayBeSlotUndef, canonicalBool } from "../ir-facts.js";
 import { VIEW_PRODUCER_METHODS } from "../string-prescan.js";

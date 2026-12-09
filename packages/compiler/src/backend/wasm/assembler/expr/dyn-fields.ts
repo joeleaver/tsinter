@@ -10,7 +10,7 @@ import { callCacheableName } from "../../ic-call.js";
 import { emitFlatCast } from "../../strings.js";
 import { checksNarrowing } from "../../../../ir/class-unions.js";
 import { F64, I32, type ValType } from "../../module.js";
-import type { WExpr } from "../../statemachine.js";
+import type { WExpr } from "../../smb/wir.js";
 import { EXC_F64, EXC_BOOL, EXC_STR, EXC_OBJ, DYNTHEN_THEN, DYNTHEN_CATCH, DYNTHEN_FINALLY } from "../consts/layout.js";
 import { PROMISE_REACTION_METHODS, DYN_TEST_KINDS } from "../consts/surfaces.js";
 import type { Assembler } from "../../emitter.js";

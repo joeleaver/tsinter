@@ -165,14 +165,8 @@ import { usesClassUnions } from "../../ir/class-unions.js";
 import { resetZeroTailTypes, setCanonNaNFunc, setCharsType, setTrapHook } from "./code.js";
 import { Ieee754 } from "./ieee754.js";
 import { F64, I32, I64, ModuleBuilder, type FieldType, type ValType } from "./module.js";
-import {
-  asIrModule,
-  lowerResumableFunctions,
-  type Refuse,
-  type WExpr,
-  type WFunction,
-  type WModule,
-} from "./statemachine.js";
+import { lowerResumableFunctions, type Refuse } from "./statemachine.js";
+import { asIrModule, type WExpr, type WFunction, type WModule } from "./smb/wir.js";
 import { WasmUnsupportedError } from "./unsupported.js";
 import { planI32, type I32Plan, type Range } from "./i32.js";
 import { inlineArrayCallbacks } from "./inline-hof.js";

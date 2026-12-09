@@ -6,7 +6,7 @@
 import { type SrcLoc, type IrWasmLibClass, wasmLibListElemSize } from "../../../../ir/nodes.js";
 import { Code } from "../../code.js";
 import { F64, I32, I64, type ValType } from "../../module.js";
-import type { WExpr } from "../../statemachine.js";
+import type { WExpr } from "../../smb/wir.js";
 import { MEMORY_MODULE, isPointerCls } from "../consts/library.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";

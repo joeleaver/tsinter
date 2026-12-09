@@ -5,7 +5,7 @@
 import { RUNTIME_ERROR_CLASSES } from "../../../../ir/nodes.js";
 import { CI_POST, CI_PRE, CLASSOBJ_CTOR, CLASS_VT, VTT_SLOT0 } from "../../classes.js";
 import { I32, type ValType } from "../../module.js";
-import type { WExpr } from "../../statemachine.js";
+import type { WExpr } from "../../smb/wir.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";
 

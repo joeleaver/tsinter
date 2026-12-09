@@ -8,7 +8,7 @@ import { DK, DYN_KIND, DYN_REF } from "../../../dynb/layout.js";
 import { UNDEF_F64_BITS } from "../../../undef.js";
 import { Code } from "../../../code.js";
 import { F64, I32 } from "../../../module.js";
-import type { WExpr } from "../../../statemachine.js";
+import type { WExpr } from "../../../smb/wir.js";
 import { CANONICAL_NAN } from "../../consts/layout.js";
 import { MATH_LIB_FNS } from "../../consts/surfaces.js";
 import { mayBeSlotUndef } from "../../ir-facts.js";

@@ -6,7 +6,7 @@
 import { type IrType, type SrcLoc, isUnitType } from "../../../../ir/nodes.js";
 import { PROM_F64, PROM_KIND, PROM_OBSERVED, PROM_PRE, PROM_REF, PROM_STATE } from "../../promises.js";
 import { Code } from "../../code.js";
-import type { WExpr } from "../../statemachine.js";
+import type { WExpr } from "../../smb/wir.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";
 

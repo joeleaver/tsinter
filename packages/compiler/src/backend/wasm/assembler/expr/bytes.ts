@@ -2,7 +2,7 @@
  * and intrinsics.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import type { WExpr } from "../../statemachine.js";
+import type { WExpr } from "../../smb/wir.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";
 

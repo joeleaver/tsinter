@@ -7,7 +7,7 @@ import { type IrType, type SrcLoc, arrayOf, STRING, BYTES_U8 } from "../../../..
 import type { VecInfo } from "../../arrays.js";
 import { Code } from "../../code.js";
 import type { ValType } from "../../module.js";
-import type { WExpr } from "../../statemachine.js";
+import type { WExpr } from "../../smb/wir.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";
 

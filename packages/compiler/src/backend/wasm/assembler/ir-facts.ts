@@ -3,7 +3,7 @@
  * self-capturing initializers, reserved symbol keys, identity keys, the
  * object model's nodes, zone-free date literals and JavaScript sources. */
 import { type IrType, type SrcLoc, isPrimitiveMapKey } from "../../../ir/nodes.js";
-import type { WExpr, WModule } from "../statemachine.js";
+import type { WExpr, WModule } from "../smb/wir.js";
 
 /** Unit U: can this expression's value be its slot kind's undefined? False
  * for fresh values — literals, arithmetic, comparisons, conversions. */

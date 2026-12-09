@@ -21,7 +21,7 @@ import { UnionBuilder } from "../../unions.js";
 import { UnionClasses } from "../../union-classes.js";
 import { UNDEF_UNION_TAG } from "../../undef.js";
 import { F64, type ValType } from "../../module.js";
-import { asIrModule } from "../../statemachine.js";
+import { asIrModule } from "../../smb/wir.js";
 import { STR_VAL } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartAccessors } from "../install-part.js";

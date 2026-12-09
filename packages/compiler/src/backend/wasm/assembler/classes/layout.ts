@@ -9,7 +9,7 @@ import { ERR_IR_FIELDS, type ClassInfo } from "../../classes.js";
 import { emitInInterval } from "../../union-classes.js";
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
-import type { WFunction } from "../../statemachine.js";
+import type { WFunction } from "../../smb/wir.js";
 import { valKey } from "../code-helpers.js";
 import { EQ_HEAP } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";

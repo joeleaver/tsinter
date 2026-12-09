@@ -2,7 +2,7 @@
  * keys, the spawnSync may-throw view, the cpCall keys, event modules and
  * piped child output. */
 import { moduleUsesBigint } from "../../../../ir/nodes.js";
-import { asIrModule, type WModule } from "../../statemachine.js";
+import { asIrModule, type WModule } from "../../smb/wir.js";
 import { reachableFunctionNames } from "./core.js";
 import { netModuleReachable, libCallWhere, isTlsKey } from "./net.js";
 import { hasStrConcat } from "../string-prescan.js";

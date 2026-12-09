@@ -22,7 +22,7 @@
  * the emitter turns the live array types into the vector keys that carry
  * the slot (liveVecKeys). */
 import { typeKey, type IrType } from "../../../../ir/nodes.js";
-import type { WModule } from "../../statemachine.js";
+import type { WModule } from "../../smb/wir.js";
 
 /** The live representations: record shape ids and class hierarchy roots. */
 export interface IntegrityLive {

@@ -5,7 +5,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { Code } from "../../code.js";
 import type { ValType } from "../../module.js";
-import type { WFunction } from "../../statemachine.js";
+import type { WFunction } from "../../smb/wir.js";
 import { EQ_REF } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";

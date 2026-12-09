@@ -6,7 +6,7 @@
 import type { SrcLoc } from "../../../../ir/nodes.js";
 import type { NetList } from "../../netb/lists.js";
 import { I32, type ValType } from "../../module.js";
-import type { WExpr } from "../../statemachine.js";
+import type { WExpr } from "../../smb/wir.js";
 import { EQ_HEAP } from "../consts/layout.js";
 import { isTlsKey } from "../reach/net.js";
 import type { Assembler } from "../../emitter.js";

@@ -6,7 +6,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrExpr } from "../../../../ir/nodes.js";
 import { F64, I32 } from "../../module.js";
-import type { WExpr } from "../../statemachine.js";
+import type { WExpr } from "../../smb/wir.js";
 import { exprRange, inInt32, type Range } from "../../i32.js";
 import { NO_I32 } from "../consts/env-flags.js";
 import type { Assembler } from "../../emitter.js";

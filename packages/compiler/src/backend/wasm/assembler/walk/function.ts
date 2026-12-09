@@ -5,7 +5,7 @@
 import type { IrLocal } from "../../../../ir/nodes.js";
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
-import type { WFunction, WStmt } from "../../statemachine.js";
+import type { WFunction, WStmt } from "../../smb/wir.js";
 import type { Range } from "../../i32.js";
 import { flatReadIds, windowReadIds, accumulatingIds } from "../string-prescan.js";
 import type { Assembler } from "../../emitter.js";

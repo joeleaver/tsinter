@@ -6,7 +6,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { Code } from "../../code.js";
 import { F64, I32, I64 } from "../../module.js";
-import type { WExpr } from "../../statemachine.js";
+import type { WExpr } from "../../smb/wir.js";
 import { LIB_CODE_FENCE } from "../consts/library.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";
