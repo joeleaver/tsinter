@@ -6,15 +6,9 @@ import { compileLibArchive } from "../backend/cc/lib-archive.js";
 import { emitModule } from "../backend/emission/emitter.js";
 import { nativeRegexLiteralRefusal } from "../backend/regex-native.js";
 import { emitLlvmModule, LlvmUnsupportedError } from "../backend/llvm/emitter.js";
-import {
-  checkerPanicDiag,
-  libAsyncSurfaceDiag,
-  libIntBoundaryDiag,
-  libNpmIneligibleDiag,
-  iceDiag,
-  isCheckerPanic,
-  type ScrDiagnostic,
-} from "../diagnostics/diagnostic.js";
+import { checkerPanicDiag, iceDiag, isCheckerPanic } from "../diagnostics/registry/process.js";
+import { libAsyncSurfaceDiag, libIntBoundaryDiag, libNpmIneligibleDiag } from "../diagnostics/registry/library.js";
+import { type ScrDiagnostic } from "../diagnostics/registry/diagnostic.js";
 import { checkLibraryIntegerSlots, hasIntSlots } from "../library/int-infer.js";
 import { loadLibraryProfile } from "../library/profile.js";
 import { decorateLibraryRefusals, evaluateLibraryFences } from "../library/fence-eval.js";

@@ -6,7 +6,7 @@
 import { A, type X } from "../asm.js";
 import { I32 } from "../module.js";
 import { NET_SOCK_HTTP } from "../netb/layout.js";
-import { HPE_NAMES, HPE_OK, HPE_PAUSED_UPGRADE, HPE_USER } from "../http-llhttp.js";
+import { HPE_NAMES, HPE_OK, HPE_PAUSED_UPGRADE, HPE_USER } from "../llhttpb/constants.js";
 import {
   EQ_HEAP,
   EQ_REF,

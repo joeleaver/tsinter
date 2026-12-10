@@ -1,7 +1,8 @@
 /* Node's evaluation order over the module edges, and the startup crash its
  * resolution phase reports. */
 
-import { type ScrDiagnostic, unsupportedDiag } from "../../diagnostics/diagnostic.js";
+import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
+import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import * as ts from "../ts7/adapter.js";
 import type { StartupCrash } from "./load-result.js";
 import { makeCycleAdmission } from "./cycle-admission.js";

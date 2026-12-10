@@ -1,6 +1,6 @@
 /* Preflight's walk of a JavaScript file's require() calls. */
 
-import { unsupportedDiag } from "../../diagnostics/diagnostic.js";
+import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import * as ts from "../ts7/adapter.js";
 import { probeNodeRequireRefusal } from "../npm.js";
 import { isNpmStaticPackage } from "../npm-static.js";

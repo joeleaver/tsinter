@@ -3,7 +3,7 @@
  * the result (LowerResult) with its statement statistics (LowerStats,
  * and stmtUsesIsland, which classifies a lowered statement for them). */
 import * as ts from "../ts7/adapter.js";
-import type { ScrDiagnostic } from "../../diagnostics/diagnostic.js";
+import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import type { NarrowingAssertStats } from "./narrowing-assert.js";
 import type { NarrowingFacts } from "../narrowing/index.js";
 import type { OverlayStats } from "../overlay/index.js";

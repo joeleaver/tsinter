@@ -1,7 +1,7 @@
 /* rea (tests/real-apps-top10) step 3: a value of a RECURSIVE union type (the
  * JSON value type: an arm holding an array of the union itself, an index
  * signature of it) crossing into an `any` slot. The view's check for a Node
- * class instance inside the value (nestsNodeClassShape, island-views.ts)
+ * class instance inside the value (nestsNodeClassShape, frontend/lowering/island-views/view-of.ts)
  * guarded records only, so the union recursed until the compiler's stack
  * overflowed (RangeError: an internal crash, rea's first compile past the
  * gate). It now visits each type once.

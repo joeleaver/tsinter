@@ -17,7 +17,8 @@ import { locOf, requireSpecOf } from "../program.js";
 import { stubBuiltinModuleOf, unsupportedModuleFeatureOf } from "../shared.js";
 import { stubDeclaredModuleOfSym } from "../stub-types.js";
 import { STUB_BUILTIN_EXPORTS } from "../stub-builtin-exports.js";
-import { unsupportedDiag, type ScrDiagnostic } from "../../diagnostics/diagnostic.js";
+import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
+import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import type { IrExpr, IrType } from "../../ir/nodes.js";
 
 export interface StubIndex {

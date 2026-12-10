@@ -5,7 +5,7 @@ import type { Lowerer } from "../lowerer.js";
 import { BOOL, F64, IrExpr, STRING, isUnitType } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { typeKey } from "../../../ir/nodes.js";
-import { lowerNumberToStringRadix } from "../lower-stdlib-members.js";
+import { lowerNumberToStringRadix } from "../stdlib-members/numbers.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { droppableStatic } from "../exprs/operands.js";
 import { undefRecvGuard } from "../exprs/undef-guards.js";
@@ -179,7 +179,7 @@ import { findGenericMethodOn } from "../classes/hierarchy.js";
       if (operand.type.kind !== "f64" && operand.type.kind !== "bool") return null;
       return { kind: "toString", operand, type: STRING, loc };
     }
-    // `n.toString(radix)` — Step 2B (lower-stdlib-members.ts).
+    // `n.toString(radix)` — Step 2B (stdlib-members/numbers.ts).
     if (L.undefSlots && name === "toString" && recvKind === "f64" && call.arguments.length === 1 &&
         !ts.isSpreadElement(call.arguments[0]!)) {
       const operand = undefRecvGuard(L, L.lowerExpr(recv), name, loc);

@@ -31,7 +31,7 @@
  * dynamic copy takes the level, or stops by name where it cannot. */
 import * as ts from "../ts7/adapter.js";
 import { BOOL, typeKey, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
-import { unsupportedDiag } from "../../diagnostics/diagnostic.js";
+import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { isStrictCodeAt } from "./calls/fn-decls.js";
 import { mayHoldSlotUndef } from "./exprs/undef-values.js";
 import { pureReemittable } from "./exprs/operands.js";
@@ -167,7 +167,7 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
   const frozenClass = (className: string): boolean => frozen.roots.has(classRootOf(L, className)?.def.name ?? className);
   const frozenArray = (t: IrType): t is IrType & { kind: "array" } => t.kind === "array" && frozen.arrays.has(typeKey(t));
   const anyFrozen = frozen.shapes.size > 0 || frozen.roots.size > 0 || frozen.arrays.size > 0;
-  // The FROZEN view factories (island-views.ts viewFactory), by name.
+  // The FROZEN view factories (island-views/view-factory.ts viewFactory), by name.
   const frozenViews = new Set([...L.jsinHelpers].filter(([key]) => key.startsWith("viewfrozen:")).map(([, name]) => name));
   // Views of frozen types answer dynamic code's integrity questions and
   // take its freezes (integrity-views.ts).

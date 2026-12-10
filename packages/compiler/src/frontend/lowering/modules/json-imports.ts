@@ -3,7 +3,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
-import { invalidJsonModuleDiag } from "../../../diagnostics/diagnostic.js";
+import { invalidJsonModuleDiag } from "../../../diagnostics/registry/process.js";
 import { BOOL, DYN, IrExpr, IrGlobal, IrType, JSVAL, STRING, VOID, typeEquals } from "../../../ir/nodes.js";
 import { PoisonError } from "../lower-errors.js";
 import type { FileParts } from "./files.js";

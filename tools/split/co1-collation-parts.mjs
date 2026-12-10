@@ -63,14 +63,14 @@ export const REPOINTS = [
   // Where each split class's parts are checked.
   [
     "packages/compiler/test/wasm-install-part.test.ts",
-    " * wasm-install-part-promises.test.ts (the promise runtime's builder) and\n * wasm-install-part-bigint.test.ts (the BigInt builder). */",
-    " * wasm-install-part-promises.test.ts (the promise runtime's builder),\n * wasm-install-part-bigint.test.ts (the BigInt builder) and\n * wasm-install-part-collation.test.ts (the localeCompare builder). */",
+    " * wasm-install-part-dgram.test.ts (the node:dgram builder) and\n * wasm-install-part-llhttp.test.ts (the llhttp parser's builder). */",
+    " * wasm-install-part-dgram.test.ts (the node:dgram builder),\n * wasm-install-part-llhttp.test.ts (the llhttp parser's builder) and\n * wasm-install-part-collation.test.ts (the localeCompare builder). */",
   ],
   // The list of split classes.
   [
     "AGENTS.md",
-    "`PromiseBuilder` (`backend/wasm/promises.ts`, parts under `backend/wasm/promisesb/`) and\n`BigBuilder` (`backend/wasm/bigint.ts`, parts under `backend/wasm/bigintb/`)\nare split the same way.\n",
-    "`PromiseBuilder` (`backend/wasm/promises.ts`, parts under `backend/wasm/promisesb/`),\n`BigBuilder` (`backend/wasm/bigint.ts`, parts under `backend/wasm/bigintb/`) and\n`CollationBuilder` (`backend/wasm/collation.ts`, parts under `backend/wasm/collationb/`)\nare split the same way.\n",
+    "`DgramBuilder` (`backend/wasm/dgram.ts`, parts under `backend/wasm/dgramb/`) and\n`LlhttpBuilder` (`backend/wasm/http-llhttp.ts`, parts under `backend/wasm/llhttpb/`)\nare split the same way.\n",
+    "`DgramBuilder` (`backend/wasm/dgram.ts`, parts under `backend/wasm/dgramb/`),\n`LlhttpBuilder` (`backend/wasm/http-llhttp.ts`, parts under `backend/wasm/llhttpb/`) and\n`CollationBuilder` (`backend/wasm/collation.ts`, parts under `backend/wasm/collationb/`)\nare split the same way.\n",
   ],
   // markQuirks now lives in collationb/quirks.ts.
   [

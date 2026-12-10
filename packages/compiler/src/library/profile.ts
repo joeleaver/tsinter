@@ -93,7 +93,8 @@
  * surface beyond the three ask-5 keys. */
 import { readFileSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
-import { libProfileDiag, type ScrDiagnostic } from "../diagnostics/diagnostic.js";
+import { libProfileDiag } from "../diagnostics/registry/library.js";
+import { type ScrDiagnostic } from "../diagnostics/registry/diagnostic.js";
 import { resolveLibraryFences, type LibraryFenceDecl, type ResolvedLibraryFence } from "./fence-eval.js";
 
 /** Marshalling classes legal in PARAMETER position: the v1 classes plus

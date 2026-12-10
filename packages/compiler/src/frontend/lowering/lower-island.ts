@@ -10,7 +10,7 @@ import type { Lowerer } from "./lowerer.js";
 import { BOOL, DYN, F64, FN_PROTO_STUB, IrExpr, IrStmt, IrType, JSVAL, MAX_ISLAND_CALLBACK_ARITY, STRING, VOID, canMarshalTypedFuncIntoIsland, islandPromisePayloadTag, isUnitType } from "../../ir/nodes.js";
 import { ISLAND_SURFACE, IslandFnEntry, boundaryIntoIslandMsg } from "./surfaces/island.js";
 import { MATH_CONSTANTS, STATIC_MATH_FNS } from "./surfaces/math-number.js";
-import { npmDeclaredOnlyDiag, requiresDynamicApiDiag, requiresDynamicPackageDiag } from "../../diagnostics/diagnostic.js";
+import { npmDeclaredOnlyDiag, requiresDynamicApiDiag, requiresDynamicPackageDiag } from "../../diagnostics/registry/dynamic.js";
 import { isDtsMirrorPath } from "../npm-static.js";
 import { classLiftIn, fencedValue, flushUnviewableClasses } from "./class-views.js";
 import { isCjsJsFile, isJsSourceFile, locOf, npmPackageNameOf } from "../program.js";

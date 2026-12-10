@@ -3,7 +3,7 @@
  * llhttp fields included), $agent, $amap, $od, $hent and $hv, and the
  * eq heap type. */
 import type { ValType } from "../module.js";
-import type { LlFields } from "../http-llhttp.js";
+import type { LlFields } from "../llhttpb/deps.js";
 
 export const EQ_HEAP = -0x13;
 export const EQ_REF: ValType = { kind: "ref", nullable: true, typeIndex: EQ_HEAP };
