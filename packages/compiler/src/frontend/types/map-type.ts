@@ -2,7 +2,7 @@
  * budgets and memo state, the main dispatch (mapTypeInner), and the
  * record-mapping driver with its recursive-group walk: every function
  * that assigns the module-level counters and flags declared here. */
-import { foreignDtsDecl } from "./program-dts.js";
+import { isDtsMirrorPath } from "../npm-static.js";
 import {
   declaredClassOverDynamic,
   declaredInterfaceOverDynamic,
@@ -479,9 +479,8 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   // rule fires only when the type's own identity is declaration-file-
   // declared — interfaces, classes, type literals, and aliases from the
   // .d.ts. The standard library's declaration files are carved out (their
-  // surfaces have static lowerings), and so is a declaration file the
-  // program owns (no JS beside it, not a package's: program-dts.ts), whose
-  // values the program makes in TypeScript. Without --dynamic it stays
+  // surfaces have static lowerings), and the program's own compiled
+  // modules are never declaration files. Without --dynamic it stays
   // unmapped; badType reports the per-package requires-dynamic diagnostic
   // for node_modules types and the generic story otherwise.
   const npmSym = widened.getAliasSymbol() ?? widened.getSymbol();
@@ -493,7 +492,7 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
       const sf = d.getSourceFile();
       // (SEMANTICS.md S133: a compiled package's declared surface is the
       // program's vocabulary, mapped like the program's own types.)
-      return !ctx.isStdlibFile(sf) && foreignDtsDecl(d, ctx.isStdlibFile);
+      return sf.isDeclarationFile && !ctx.isStdlibFile(sf) && !isDtsMirrorPath(sf.fileName);
     })
   ) {
     return (ctx.engine ?? ctx.dynamic) ? JSVAL : null;
