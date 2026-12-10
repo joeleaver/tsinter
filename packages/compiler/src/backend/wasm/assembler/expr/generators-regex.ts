@@ -485,7 +485,7 @@ export const exprGeneratorsRegexPart = {
           case "split":
           case "splitLimit": {
             // Symbol.split over any regex value (board #301: a regex held
-            // in a variable no longer refuses) — regex-state.ts's split,
+            // in a variable no longer refuses) — regex-stateb/split.ts's split,
             // capture splicing included (S066). The regex's lastIndex is
             // untouched (the spec splits with a clone).
             this.walkExpr(e.receiver);
@@ -504,7 +504,7 @@ export const exprGeneratorsRegexPart = {
           case "replaceAll":
           case "collect":
           case "collectAll": {
-            // Symbol.replace (regex-state.ts): a global regex starts from
+            // Symbol.replace (regex-stateb/replace.ts): a global regex starts from
             // lastIndex 0 (and ends there); a sticky one reads and writes
             // it. collect/collectAll are the function-replacer form's
             // collection phase. JS order: subject, regex, then the

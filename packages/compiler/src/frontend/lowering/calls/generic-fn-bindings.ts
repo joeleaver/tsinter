@@ -9,7 +9,7 @@ import { isGenericCallableMemberType } from "../../types/record-type.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import { exactInstanceClassOf, findGenericMethodOn } from "../classes/hierarchy.js";
 import { lowerClassGenericMethodCall } from "../classes/generics.js";
-import { nsPathPrefix } from "../lower-namespaces.js";
+import { nsPathPrefix } from "../namespaces/collect.js";
 import { type GenericFnInfo, genericFnOf, genericCallInstance } from "./generic-instances.js";
 import { arrowReadsThis } from "./lambdas.js";
 import { bindingNeverReassigned, stripValueWrappers } from "./nullish-bindings.js";

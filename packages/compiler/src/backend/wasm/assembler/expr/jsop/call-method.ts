@@ -380,7 +380,7 @@ export const jsOpCallMethodPart = {
                 if (this.dyn.regexLive) {
                   // A RegExp separator held in a dynamic value (a typed
                   // RegExp shared into dynamic code): Symbol.split with the
-                  // typed matcher (regex-state.ts), never its text.
+                  // typed matcher (regex-stateb/split.ts), never its text.
                   const rowVec = this.vecInfoFor(arrayOf(STRING) as IrType & { kind: "array" }, undefined)!;
                   if (rowVec.struct !== vecInfo.struct) throw new Error("wasm emitter bug: regex split rows are not the string vector");
                   const reT: ValType = { kind: "ref", nullable: true, typeIndex: this.regex.regexType };

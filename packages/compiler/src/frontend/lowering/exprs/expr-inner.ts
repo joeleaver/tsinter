@@ -61,18 +61,9 @@ import { lowerProcessVersionsProbe } from "../builtins/process-properties.js";
 import { stubBuiltinModuleOf, unsupportedModuleFeatureOf } from "../../shared.js";
 import { stubModuleOf, stubTouch } from "../stub-builtins.js";
 import { fenceEnumObjectValue, lowerEnumAccess } from "../lower-enums.js";
-import {
-  ambientNsRootOf,
-  ambientUndefReadType,
-  ambientUndefVarRootOf,
-  ambientUndefinedFnSymbolOf,
-  contextualUndefReadType,
-  fenceEarlyAliasUse,
-  fenceEarlyNsMemberRef,
-  lowerNsIdentifierValue,
-  nsMemberIdentOf,
-  nsUndefRead,
-} from "../lower-namespaces.js";
+import { ambientNsRootOf, ambientUndefReadType, ambientUndefVarRootOf, ambientUndefinedFnSymbolOf, contextualUndefReadType, nsUndefRead } from "../namespaces/ambient-reads.js";
+import { fenceEarlyAliasUse, fenceEarlyNsMemberRef } from "../namespaces/order-fences.js";
+import { lowerNsIdentifierValue, nsMemberIdentOf } from "../namespaces/references.js";
 import { lowerAmbientGlobalTypeof, lowerAmbientGlobalUse } from "../ambient-globals.js";
 import { lowerGlobalObjectAssign } from "../global-object-assign.js";
 import { lowerArrayExtrasRead } from "../array-extras/members.js";
@@ -83,7 +74,7 @@ import { lowerTaggedTemplate } from "../calls/tagged-template.js";
 import { v8SpreadSpelling } from "../calls/v8-spelling.js";
 import { nullishGenericBindingUnitOf } from "../calls/nullish-bindings.js";
 import { mixinFnOfCallee } from "../lower-mixins.js";
-import { lowerExecCompanionRead } from "../lower-regex.js";
+import { lowerExecCompanionRead } from "../regex/exec-companion.js";
 import { underConstAssertion } from "../../types/const-assertion.js";
 import { unitOnlyUnion } from "../../types/type-queries.js";
 import { lowerYield } from "../lower-generators.js";
@@ -1282,7 +1273,7 @@ export function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
       }
       // `import x = N.y` aliases resolve transparently through globalOf/
       // fnSigOf below; their source-order guards live here (a no-op for
-      // every non-import= binding — see lower-namespaces.ts).
+      // every non-import= binding — see namespaces/order-fences.ts).
       fenceEarlyAliasUse(L, expr, expr);
       const g = L.globalOf(expr);
       // Unit U2b (dyn-arm-spec.ts): a module-scope speculative binding read
@@ -2058,7 +2049,7 @@ export function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
       // Node's undefined when the pattern has no named groups) — see
       // lowerMatchGroupsRead.
       // Board #301: `.index` / `.input` / `.groups` of an exec/match result
-      // binding with hidden companions (lower-regex.ts).
+      // binding with hidden companions (regex/exec-companion.ts).
       {
         const c = lowerExecCompanionRead(L, expr);
         if (c !== null) return c;
@@ -2244,7 +2235,7 @@ export function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
       // chains): the member is a compile-time-known declaration of a
       // lowered namespace block — it resolves exactly like a bare
       // identifier reference (globals, function values, classes), guarded
-      // by the namespace source-order fences (lower-namespaces.ts).
+      // by the namespace source-order fences (namespaces/order-fences.ts).
       if (!expr.questionDotToken) {
         const nsMember = nsMemberIdentOf(L, expr);
         if (nsMember) {

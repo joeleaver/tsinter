@@ -9,7 +9,7 @@ import { isJsSourceFile } from "../../program.js";
 import { dynFallbackType, jsMixedObjectUnion } from "../binding-types.js";
 import { dynArmResultType } from "../dyn-arm.js";
 import { mixinFnShapeOf } from "../lower-mixins.js";
-import { nsPathPrefix } from "../lower-namespaces.js";
+import { nsPathPrefix } from "../namespaces/collect.js";
 import { declSymbolOf } from "../modules/file-init.js";
 import { checkFunctionDeclBinding } from "./fn-decls.js";
 import { implicitMonoFile, implicitAnyParamSymbolsOf } from "./implicit-instances.js";

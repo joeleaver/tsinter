@@ -14,7 +14,7 @@ import { enforceLibBoundary } from "../lib-boundary.js";
 import { declaredSymbolsOf, onlyStubTouches } from "../stub-builtins.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { UNSUPPORTED_STMT } from "../surfaces/syntax.js";
-import { lowerImportEquals } from "../lower-namespaces.js";
+import { lowerImportEquals } from "../namespaces/references.js";
 import { lowerEnumDeclaration } from "../lower-enums.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { aliasTypeofNarrows } from "../exprs/typeof.js";
@@ -474,7 +474,7 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
 
     // `import a = A` / `export import a = N.y` (entity form): pure alias
     // plumbing — references resolve through the checker; the require form
-    // and mutable-target aliases fence (lower-namespaces.ts).
+    // and mutable-target aliases fence (namespaces/references.ts).
     if (ts.isImportEqualsDeclaration(stmt)) return lowerImportEquals(L, stmt);
 
     if (ts.isClassDeclaration(stmt) && stmt.name !== undefined && isDynClassDecl(L, stmt)) {

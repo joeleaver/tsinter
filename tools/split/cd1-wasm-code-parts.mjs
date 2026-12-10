@@ -102,14 +102,14 @@ export const REPOINTS = [
   // Where each split class's parts are checked.
   [
     "packages/compiler/test/wasm-install-part.test.ts",
-    " * wasm-install-part-collation.test.ts (the localeCompare builder) and\n * wasm-install-part-idna.test.ts (the URL domain-to-ASCII builder). */",
-    " * wasm-install-part-collation.test.ts (the localeCompare builder),\n * wasm-install-part-idna.test.ts (the URL domain-to-ASCII builder) and\n * wasm-install-part-code.test.ts (the instruction emitter). */",
+    " * wasm-install-part-idna.test.ts (the URL domain-to-ASCII builder) and\n * wasm-install-part-regex-state.test.ts (the stateful-regex builder). */",
+    " * wasm-install-part-idna.test.ts (the URL domain-to-ASCII builder),\n * wasm-install-part-regex-state.test.ts (the stateful-regex builder) and\n * wasm-install-part-code.test.ts (the instruction emitter). */",
   ],
   // The list of split classes.
   [
     "AGENTS.md",
-    "`CollationBuilder` (`backend/wasm/collation.ts`, parts under `backend/wasm/collationb/`) and\n`IdnaBuilder` (`backend/wasm/url-idna.ts`, parts under `backend/wasm/idnab/`)\nare split the same way.\n",
-    "`CollationBuilder` (`backend/wasm/collation.ts`, parts under `backend/wasm/collationb/`),\n`IdnaBuilder` (`backend/wasm/url-idna.ts`, parts under `backend/wasm/idnab/`) and\n`Code` (`backend/wasm/code.ts`, the instruction emitter, parts under `backend/wasm/codeb/`)\nare split the same way.\n",
+    "`IdnaBuilder` (`backend/wasm/url-idna.ts`, parts under `backend/wasm/idnab/`) and\n`RegexStateBuilder` (`backend/wasm/regex-state.ts`, parts under `backend/wasm/regex-stateb/`)\nare split the same way.\n",
+    "`IdnaBuilder` (`backend/wasm/url-idna.ts`, parts under `backend/wasm/idnab/`),\n`RegexStateBuilder` (`backend/wasm/regex-state.ts`, parts under `backend/wasm/regex-stateb/`) and\n`Code` (`backend/wasm/code.ts`, the instruction emitter, parts under `backend/wasm/codeb/`)\nare split the same way.\n",
   ],
   // Comments elsewhere that named code.ts for what now lives in codeb/
   // name the part or state.ts that holds it. (Comments that name the

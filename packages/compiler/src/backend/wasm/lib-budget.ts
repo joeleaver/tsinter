@@ -52,7 +52,8 @@ export interface BudgetDeps {
 const IDENT = "[A-Za-z_$][\\w$]*";
 const BARE_FN = new RegExp(`^${IDENT}$`);
 const MODULE_FN = new RegExp(`^%m\\d+\\.(${IDENT})$`);
-/** A namespace member function (lower-namespaces.ts nsPathPrefix): its
+/** A namespace member function (lowering/namespaces/collect.ts
+ * nsPathPrefix): its
  * namespace path, segments joined by '%', a non-exported segment or member
  * carrying `%<source position>`, then `.name`; another module's carries its
  * file tag (`%m0.`) first. */

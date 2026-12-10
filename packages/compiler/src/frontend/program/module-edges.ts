@@ -108,7 +108,7 @@ export function collectModuleEdges(
       if (ts.isImportEqualsDeclaration(stmt)) {
         // The ENTITY form (`import a = A`, `import x = N.y`) is namespace
         // alias plumbing — the lowerer resolves references through it and
-        // fences what it cannot honor (lower-namespaces.ts). Only the
+        // fences what it cannot honor (lowering/namespaces/). Only the
         // require form is a module edge, and its RUNTIME form stays fenced
         // (under the forced ESNext module world tsc itself rejects it, so
         // only nested/namespace-internal sites can reach the lowering's

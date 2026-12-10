@@ -280,8 +280,8 @@ export function scanImport(scan: FileScan, stmt: ts.ImportDeclaration): void {
     if (clause.namedBindings && ts.isNamespaceImport(clause.namedBindings)) {
       // `import * as ns from "./m"` of a RESOLVED user module lowers:
       // ns.member accesses resolve statically through the checker to
-      // the exporter's own registrations (lower-namespaces.ts's
-      // module-namespace paths); the ns OBJECT as a first-class value
+      // the exporter's own registrations (lowering/namespaces/
+      // references.ts's module-namespace paths); the ns OBJECT as a first-class value
       // fences per site. What keeps a fence here: JSON modules (their
       // namespace object has no static story — default imports bake
       // the data), CommonJS JS modules (Node builds their namespace
