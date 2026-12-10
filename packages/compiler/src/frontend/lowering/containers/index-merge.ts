@@ -18,7 +18,8 @@ import {
   shapeHasReservedFields,
   typeEquals,
 } from "../../../ir/nodes.js";
-import { orderedFieldStmts, orderedShape } from "../record-order.js";
+import { orderedFieldStmts } from "../record-order/key-walk.js";
+import { orderedShape } from "../record-order/shape.js";
 import { WidthLift } from "../width-lift.js";
 
 /** One contributor of a pure-index-record MERGE literal: a full spread of

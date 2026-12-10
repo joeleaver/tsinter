@@ -17,7 +17,8 @@ import {
   isUnitType,
   typeEquals,
 } from "../../../ir/nodes.js";
-import { orderedFieldStmts, orderedShape } from "../record-order.js";
+import { orderedFieldStmts } from "../record-order/key-walk.js";
+import { orderedShape } from "../record-order/shape.js";
 import { undefToObjectGuard } from "../exprs/undef-guards.js";
 import { plainFieldPresent } from "../exprs/holes.js";
 import { locOf } from "../../program.js";

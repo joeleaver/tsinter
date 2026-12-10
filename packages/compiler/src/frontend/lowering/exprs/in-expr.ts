@@ -2,7 +2,7 @@
 import * as ts from "../../ts7/adapter.js";
 import { symbolKeyOf } from "../objmodel/keys.js";
 import type { Lowerer } from "../lowerer.js";
-import { orderedPresence } from "../record-order.js";
+import { orderedPresence } from "../record-order/key-walk.js";
 import {
   BOOL,
   accessorSlotProp,

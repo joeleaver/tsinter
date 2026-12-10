@@ -30,7 +30,7 @@ import { typeKey } from "../../../ir/nodes.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { lowerObjectAssignIndexShape } from "../containers/index-capture.js";
 import { lowerObjectIterOverIndexShape } from "../containers/object-iter.js";
-import { orderedFieldStmts } from "../record-order.js";
+import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { evaluateArgsFirst, droppableStatic } from "../exprs/operands.js";
 import { undefToObjectGuard } from "../exprs/undef-guards.js";
 import { probeLower, probeLowerDyn } from "../exprs/probes.js";

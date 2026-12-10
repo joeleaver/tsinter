@@ -150,7 +150,7 @@ let ts = `/* GENERATED from Node v24.18.1's vendored ada (deps/ada/ada.cpp and a
  * on deps/ada from the nodejs/node tag v24.18.1. Do not edit by hand.
  *
  * Every table is ada's own C array, packed little-endian and base64-wrapped
- * so this file stays small; url-whatwg.ts and url-idna.ts intern each one
+ * so this file stays small; url-whatwg.ts and idnab/tables.ts intern each one
  * into the module's data segment and unpack it on first use. Packings:
  * u8 / u24 / u32 (a code point never needs more than 24 bits), and
  * "rowdelta" for the two 67 x 257 u16 normalization blocks, whose rows

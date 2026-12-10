@@ -3,7 +3,9 @@
  * spelled key order (withLiteralOrder). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { orderNoteLiteral, orderNoteSpread, orderedShape, spreadSnapshots, type SpreadPart } from "../record-order.js";
+import { orderNoteLiteral, orderNoteSpread, type SpreadPart } from "../record-order/literals.js";
+import { orderedShape } from "../record-order/shape.js";
+import { spreadSnapshots } from "../record-order/copies.js";
 import {
   IrExpr,
   IrRecordShape,
@@ -265,7 +267,7 @@ export function literalUnionArmOf(
 
 /** GH #132: an object literal of a shape that keeps its own order. Node
  * gives every spelled key its place in spelling order, an undefined value
- * included; record-order.ts decides when the record must carry that order
+ * included; record-order/literals.ts decides when the record must carry that order
  * (a spelling out of declared order, a spelled optional field holding
  * undefined at run time, a left-out optional dynamic field, any spread).
  * Plain property lists and spreads of record-typed bindings only — a

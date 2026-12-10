@@ -18,7 +18,8 @@ import {
 import { locOf } from "../../program.js";
 import { typeKey } from "../../../ir/nodes.js";
 import { isTypedComposite } from "../island-views/shared.js";
-import { declaredFields, orderedFieldStmts, orderedShape } from "../record-order.js";
+import { declaredFields, orderedShape } from "../record-order/shape.js";
+import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { plainFieldPresent } from "../exprs/holes.js";
 import { orderedRecordWrite } from "../exprs/element-write.js";
 import { droppableStatic } from "../exprs/operands.js";
