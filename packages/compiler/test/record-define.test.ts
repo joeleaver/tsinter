@@ -136,6 +136,14 @@ const REFUSALS: { row: Row; expected: string }[] = [
     row: row("RD-R5 a record with attributes crossing into dynamic code refuses by name (SEMANTICS.md S160)", `const r: Record<string, number> = {};\nObject.defineProperty(r, "b", { value: 2, enumerable: true });\nconst x: unknown = r;\nconsole.log(x);\n`),
     expected: "a record that Object.defineProperty gave attributes, crossing into dynamic code",
   },
+  {
+    row: row("RD-R6 util.format %o (showHidden) over a record with attributes refuses by name (SEMANTICS.md S160)", `const r: Record<string, number> = { a: 1 };\nObject.defineProperty(r, "h", { value: 7 });\nconsole.log("%o", r);\n`),
+    expected: "util.format %o over a record that Object.defineProperty gave attributes",
+  },
+  {
+    row: row("RD-R7 a class instance holding a record with attributes crossing into dynamic code refuses by name (SEMANTICS.md S160)", `class Box {\n  r: Record<string, number> = {};\n}\nconst b = new Box();\nObject.defineProperty(b.r, "h", { value: 7 });\nconst x: unknown = b;\nconsole.log(x);\n`),
+    expected: "crossing into dynamic code",
+  },
 ];
 
 describe("Object.defineProperty onto index-signature records (S160)", () => {

@@ -14517,7 +14517,8 @@ level does not carry. Refused at build time by name (SC1090): an accessor
 descriptor (`get` or `set`), a descriptor that is not an object literal,
 a key whose static type is not a string, and a record with attributes
 crossing into dynamic code (a view or a dynamic copy would show its keys
-as plain assigned ones). Playweft defines fresh keys of fresh records
+as plain assigned ones), and `util.format`/`console.log`'s `%o` over one
+(Node's showHidden rendering prints a hidden key as `[k]`). Playweft defines fresh keys of fresh records
 (`stdlib/matched.ts`'s heard events), none of which meets these stops.
 
 **Tested by:** corpus `3120`–`3122` (`record-define-*`: Playweft's heard

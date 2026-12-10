@@ -81,9 +81,9 @@ function guardHelper(L: Lowerer, t: IrType & { kind: "record" }, op: "w" | "d", 
   );
 }
 
-/** Does a value of `t` reach a record with attributes (itself, a field,
+/** Does a value of `t` reach a record with attributes (itself, a record or class field,
  * an element, an arm)? */
-function reachesAttrs(L: Lowerer, t: IrType, seen = new Set<string>()): boolean {
+export function reachesAttrs(L: Lowerer, t: IrType, seen = new Set<string>()): boolean {
   const key = typeKey(t);
   if (seen.has(key)) return false;
   seen.add(key);
@@ -102,6 +102,8 @@ function reachesAttrs(L: Lowerer, t: IrType, seen = new Set<string>()): boolean 
       return go(t.key) || go(t.value);
     case "set":
       return go(t.elem);
+    case "object":
+      return (L.classes.get(t.className)?.def.fields ?? []).some((f) => go(f.type));
     default:
       return false;
   }
