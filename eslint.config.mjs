@@ -105,7 +105,6 @@ const SIZE_PENDING = [
   // one 1,526-line method (execAt: the lre_exec port proper, one dispatch loop over every opcode on shared
   // locals); not cut by a pure move
   "backend/wasm/reinterp/exec-at.ts",
-  "backend/wasm/ropes.ts",
   // one 818-line function (lowerBuiltinModuleCall); cut in a later refactor unit, not a pure move
   "frontend/lowering/builtins/module-call.ts",
   // one 1708-line function (lowerCallInner); cut in a later refactor unit, not a pure move
