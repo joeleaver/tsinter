@@ -19,7 +19,8 @@ import {
 } from "../../../ir/nodes.js";
 import { plainFieldPresent, holeFenceStmt } from "../exprs/holes.js";
 import { isUndefExpr } from "../exprs/undef-values.js";
-import { orderFields, orderedFieldStmts, orderedShape } from "../record-order.js";
+import { orderFields, orderedShape } from "../record-order/shape.js";
+import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { isNumberFlag, inspectExpr, undefGuard, holdsDynamicSlot, typeReachesItself } from "./render-expr.js";
 import { str, num, boolLit, concatAll, inspectKey } from "./shared.js";
 
@@ -294,7 +295,7 @@ export function inspectHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
       // (L.markPresence decides once the shape's flags are final); every
       // other field renders whatever it holds (SEMANTICS.md S091).
       // GH #132 / S091 (d): a shape that keeps its own key order tracks every
-      // explicit undefined (record-order.ts), so its fast path prints by the
+      // explicit undefined (record-order/), so its fast path prints by the
       // key rule — an optional field holding undefined has no key there.
       const keyRule = orderedShape(L, t.shapeId) !== null;
       const presence = (fname: string, ft: IrType): IrExpr | null => {
@@ -367,7 +368,7 @@ export function inspectHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
       if (shape.indexValue) {
         // A hybrid (GH #227): every own key in Node's order — the index added
         // keys, then the declared fields and the named added keys as created
-        // (record-order.ts's merged walk), each added key through insp.key
+        // (record-order/key-walk.ts's merged walk), each added key through insp.key
         // and the keyed get.
         const iv = shape.indexValue;
         const ksT: IrType = { kind: "array", elem: STRING };

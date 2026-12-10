@@ -1,0 +1,200 @@
+/* GH #132's order notes on object literals: a literal's spelled key
+ * order, and the order a literal with spreads takes from its
+ * contributors. */
+import type { Lowerer } from "../lowerer.js";
+import { F64, isArrayIndexKey, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
+import {
+  NUMS,
+  type Field,
+  num,
+  ref,
+  isUndef,
+  not,
+  or,
+  bin,
+  ifThen,
+  arrLen,
+  at,
+  assign,
+  decl,
+  ret,
+  whileLoop,
+  getF,
+  ordOf,
+  MARKER,
+  setOrd,
+  emptyOrder,
+} from "./ir.js";
+import { dispatch } from "./key-walk.js";
+import { testable, undefTest, orderedShape, orderFields, fastPresent, lift } from "./shape.js";
+import { addKey, materializeHelper } from "./writes.js";
+
+/** The order an object literal's own keys take when the literal spells
+ * `names` in that order: integer keys ascending first, then as spelled. */
+function spelledOrder(fields: Field[], names: string[]): number[] {
+  const idx = names.map((n) => fields.findIndex((f) => f.name === n)).filter((i) => i >= 0);
+  const seen = new Set<number>();
+  const uniq = idx.filter((i) => (seen.has(i) ? false : (seen.add(i), true)));
+  const ints = uniq.filter((i) => isArrayIndexKey(fields[i]!.name)).sort((a, b) => a - b);
+  return [...ints, ...uniq.filter((i) => !isArrayIndexKey(fields[i]!.name))];
+}
+
+/** An object literal of an ordered shape spelling `names` (no spreads):
+ * Node gives every spelled key its place in spelling order, an undefined
+ * value included. The record takes the literal's order when the spelling
+ * is not the fast path's (statically: a spelling out of declared order, or
+ * an optional dynamic field left out), or when a spelled optional field in
+ * `maybeUndef` holds undefined at run time. Answers `lit` itself, through
+ * an interned `%ord.<n>(t) -> t`, or `lit` unchanged when nothing can need
+ * it. */
+export function orderNoteLiteral(L: Lowerer, lit: IrExpr, shapeId: string, names: string[], maybeUndef: string[], loc: SrcLoc): IrExpr {
+  const shape = orderedShape(L, shapeId);
+  if (shape === null) return lit;
+  const fields = orderFields(shape);
+  const order = spelledOrder(fields, names);
+  const fastOrder = fields.map((_, i) => i).filter((i) => order.includes(i));
+  const leftOutDyn = fields.some((f, i) => f.optional === true && (f.type.kind === "dyn" || f.type.kind === "jsval") && !order.includes(i));
+  // GH #227: on a hybrid, a spelled added key (non-index) is a marker at its
+  // first spelling; the fast path holds only while every declared key is
+  // spelled before every added one.
+  const seq: number[] = [...order];
+  if (shape.indexValue !== undefined) {
+    const firstAdded = names.findIndex((n) => !fields.some((f) => f.name === n) && !isArrayIndexKey(n));
+    const seen = new Set<string>();
+    const markers: { at: number }[] = [];
+    names.forEach((n, k) => {
+      if (fields.some((f) => f.name === n) || isArrayIndexKey(n) || seen.has(n)) return;
+      seen.add(n);
+      markers.push({ at: k });
+    });
+    if (firstAdded >= 0) {
+      // rebuild the sequence in spelling order: declared field numbers (as
+      // spelledOrder ranks them: index fields first) and markers
+      const ints = order.filter((i) => isArrayIndexKey(fields[i]!.name));
+      const rest: number[] = [];
+      const placed = new Set<number>();
+      const mset = new Set(markers.map((m) => m.at));
+      names.forEach((n, k) => {
+        const i = fields.findIndex((f) => f.name === n);
+        if (i >= 0 && !isArrayIndexKey(n) && !placed.has(i)) {
+          placed.add(i);
+          rest.push(i);
+        } else if (mset.has(k)) rest.push(MARKER);
+      });
+      seq.length = 0;
+      seq.push(...ints, ...rest);
+    }
+  }
+  const hybridReorders = seq.some((v, k) => v === MARKER && seq.slice(k + 1).some((x) => x !== MARKER)) ||
+    (shape.indexValue !== undefined && names.some((n) => isArrayIndexKey(n) && !fields.some((f) => f.name === n)));
+  const always = leftOutDyn || hybridReorders || order.some((v, k) => v !== fastOrder[k]);
+  const tested = always ? [] : maybeUndef.map((nm) => fields.find((f) => f.name === nm)).filter((f): f is Field => f !== undefined && f.optional === true);
+  if (!always && tested.length === 0) return lit;
+  const recT: IrType = { kind: "record", shapeId };
+  const vec: IrExpr = {
+    kind: "arrayLit",
+    elems: [...fields.map((_, i) => num(order.includes(i) ? 1 : 0, loc)), ...seq.map((i) => num(i, loc))],
+    type: NUMS,
+    loc,
+  };
+  const helper = lift(L, `ord.lit:${shapeId}:${seq.join(",")}:${always ? "*" : tested.map((f) => f.name).join(",")}`, [{ id: "t.0", type: recT }], [], recT, loc, () => {
+    const t = ref("t.0", recT, loc);
+    if (always) return [setOrd(t, shapeId, vec, loc), ret(t, loc)];
+    const cond = tested.map((f) => undefTest(getF(t, shapeId, f, loc), loc)).reduce((x, y) => or(x, y, loc));
+    return [ifThen(cond, [setOrd(t, shapeId, vec, loc)], loc), ret(t, loc)];
+  });
+  return { kind: "call", callee: helper, args: [lit], type: recT, loc };
+}
+
+/** An object literal with spreads (`{ ...o, k: v }`) of an ordered shape:
+ * Node's result has the contributors' keys in contribution order — each
+ * spread source's own keys in ITS order, each property's name — a key
+ * keeping its first position, an undefined value included. The result
+ * always takes that order (a spread copies anyway). Spread sources are
+ * records (`shapeId`, a pure read); a source key the result shape lacks
+ * drops, the spread's width rule. */
+export type SpreadPart = { name: string } | { spread: IrExpr; shapeId: string; snap?: true };
+
+export function orderNoteSpread(L: Lowerer, lit: IrExpr, shapeId: string, parts: SpreadPart[], loc: SrcLoc, fastSkip = false, risky: string[] = []): IrExpr {
+  const shape = orderedShape(L, shapeId);
+  if (shape === null) return lit;
+  const fields = orderFields(shape);
+  const n = fields.length;
+  const recT: IrType = { kind: "record", shapeId };
+  const spreads = parts.filter((x): x is { spread: IrExpr; shapeId: string; snap?: true } => "spread" in x);
+  const params = [{ id: "t.0", type: recT }, ...spreads.map((x, k) => ({ id: `s${k}.0`, type: x.snap === true ? NUMS : { kind: "record", shapeId: x.shapeId } as IrType }))];
+  const key = `ord.spr:${shapeId}:${parts.map((x) => ("name" in x ? x.name : `...${x.snap === true ? "#" : ""}${x.shapeId}`)).join(",")}${fastSkip ? `:skip:${risky.join(",")}` : ""}`;
+  const helper = lift(L, key, params,
+    [{ id: "a.0", type: NUMS }, { id: "ks.0", type: NUMS }, { id: "k.0", type: F64 }, { id: "v.0", type: F64 }, { id: "c.0", type: F64 }, { id: "j.0", type: F64 }], recT, loc, () => {
+      const t = ref("t.0", recT, loc);
+      const a = ref("a.0", NUMS, loc);
+      const ks = ref("ks.0", NUMS, loc);
+      const k = ref("k.0", F64, loc);
+      const v = ref("v.0", F64, loc);
+      const add = (i: number): IrStmt[] => addKey(n, a, num(i, loc), num(isArrayIndexKey(fields[i]!.name) ? 1 : 0, loc), "c.0", "j.0", loc);
+      const body: IrStmt[] = [];
+      if (fastSkip) {
+        // every source on the fast path: the copy's fast path already
+        // answers its keys in Node's order
+        // (a copy's sources are records, never snapshots)
+        const anyOrdered = spreads
+          .map((x, k) => (orderedShape(L, x.shapeId) === null ? null : not(isUndef(ordOf(ref(`s${k}.0`, params[k + 1]!.type, loc), x.shapeId, loc), loc), loc)))
+          .filter((e): e is IrExpr => e !== null);
+        // a source field holding undefined that the copy makes optional:
+        // only an order keeps its key
+        for (const name of risky) {
+          const srcShape = L.shapes.get(spreads[0]!.shapeId)!;
+          const sf = srcShape.fields.find((f) => f.name === name);
+          if (sf !== undefined && testable(sf.type)) anyOrdered.push(undefTest(getF(ref("s0.0", params[1]!.type, loc), spreads[0]!.shapeId, sf, loc), loc));
+        }
+        if (anyOrdered.length === 0) return [ret(t, loc)];
+        body.push(ifThen(not(anyOrdered.reduce((x, y) => or(x, y, loc)), loc), [ret(t, loc)], loc));
+      }
+      body.push(decl("a.0", emptyOrder(n, loc), loc));
+      let sj = 0;
+      for (const part of parts) {
+        if ("name" in part) {
+          const i = fields.findIndex((f) => f.name === part.name);
+          if (i >= 0) body.push(...add(i));
+          continue;
+        }
+        const srcShape = L.shapes.get(part.shapeId)!;
+        const srcFields = orderFields(srcShape);
+        const src = ref(`s${sj}.0`, params[sj + 1]!.type, loc);
+        const srcOrdered = part.snap === true || orderedShape(L, part.shapeId) !== null;
+        // the source's keys: the snapshot taken at the spread, its order, or
+        // the fast path's materialized
+        if (srcOrdered) {
+          body.push(
+            ...(part.snap === true
+              ? [assign("ks.0", src, loc)]
+              : [
+                  assign("ks.0", ordOf(src, part.shapeId, loc), loc),
+                  ifThen(isUndef(ks, loc), [assign("ks.0", { kind: "call", callee: materializeHelper(L, srcShape, loc), args: [src], type: NUMS, loc }, loc)], loc),
+                ]),
+            assign("k.0", num(srcFields.length, loc), loc),
+            whileLoop(bin("<", k, arrLen(ks, loc), loc), [
+              assign("v.0", at(ks, k, loc), loc),
+              assign("k.0", bin("+", k, num(1, loc), loc), loc),
+              ifThen(bin(">=", v, num(0, loc), loc), dispatch(v, srcFields.length, (si) => {
+                const ti = fields.findIndex((f) => f.name === srcFields[si]!.name);
+                return ti >= 0 ? add(ti) : [];
+              }, loc), loc),
+            ], loc),
+          );
+        } else {
+          // a source that keeps no order: its declared fields, S091 rule
+          srcFields.forEach((sf) => {
+            const ti = fields.findIndex((f) => f.name === sf.name);
+            if (ti < 0) return;
+            const has = fastPresent(sf, src, part.shapeId, loc);
+            body.push(...(has === null ? add(ti) : [ifThen(has, add(ti), loc)]));
+          });
+        }
+        sj++;
+      }
+      body.push(setOrd(t, shapeId, a, loc), ret(t, loc));
+      return body;
+    });
+  return { kind: "call", callee: helper, args: [lit, ...spreads.map((x) => x.spread)], type: recT, loc };
+}

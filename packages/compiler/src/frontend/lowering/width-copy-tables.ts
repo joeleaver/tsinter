@@ -51,7 +51,7 @@ export const PRINT_HELPER = /^%(util\.|assert\.)/;
 
 export const KEYS_HELPER = /^%(obj\.(keys|values|entries|hasOwn)\.|rec\.haskey\.|in\.)/;
 
-/** GH #132's own-key order bookkeeping (record-order.ts): it reads its
+/** GH #132's own-key order bookkeeping (record-order/): it reads its
  * records' fields and keys to keep a record's order — part of the write
  * or the copy it rides, never an observation of its own. */
 export const ORDER_HELPER = /^%ord\.\d+$/;

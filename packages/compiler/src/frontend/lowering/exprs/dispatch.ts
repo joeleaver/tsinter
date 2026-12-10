@@ -168,7 +168,7 @@ export function stdlibAnyArgument(L: Lowerer, expr: ts.Expression): boolean {
 }
 
 /** GH #132: a record field write that keeps the record's own-key order
- * Node's (record-order.ts) — the write itself, preceded by the order note
+ * Node's (record-order/writes.ts) — the write itself, preceded by the order note
  * when the field is optional on an ordered shape. `receiverGuard` wraps it
  * in Unit U's undefined-receiver throw (the dot spelling's). */
 /** GH #245: the names an Error-family constructor answers `in` for

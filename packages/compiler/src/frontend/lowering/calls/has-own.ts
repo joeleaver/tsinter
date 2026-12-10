@@ -17,7 +17,7 @@ import {
 } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { recordHasOwnIndexHelper } from "../stdlib-members/object-statics.js";
-import { orderedPresence } from "../record-order.js";
+import { orderedPresence } from "../record-order/key-walk.js";
 import { OBJECT_PROTO_NAMES, protoMissCall } from "../exprs/in-proto.js";
 import { forInArrayKey } from "../exprs/element-access.js";
 import { holeFencedArray, plainFieldPresent } from "../exprs/holes.js";

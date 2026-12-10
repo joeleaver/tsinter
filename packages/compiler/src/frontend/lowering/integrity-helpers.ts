@@ -23,7 +23,8 @@ import {
 import type { ClassInfo } from "./classes/class-info.js";
 import { plainFieldPresent } from "./exprs/holes.js";
 import type { Lowerer } from "./lowerer.js";
-import { orderedPresence, orderedShape } from "./record-order.js";
+import { orderedPresence } from "./record-order/key-walk.js";
+import { orderedShape } from "./record-order/shape.js";
 import {
   S091_STOP, addMessage, defineMessage, deleteMessage, readOnlyMessage, redefineMessage, str,
 } from "./integrity-messages.js";
