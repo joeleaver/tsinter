@@ -1091,6 +1091,7 @@ const CLAIM_FLOOR: string[] = [
   "3040-typed-freeze-arrays.ts",
   "3041-typed-freeze-arrays-sloppy/main.ts",
   "3042-template-strings-frozen-dyn.ts",
+  "3060-program-dts-records/main.ts",
   "3080-globalthis-write-dts/main.ts",
   "3081-object-assign-globalthis-dts/main.ts",
   // Iterable records: a [Symbol.iterator]() member on a record type drives
