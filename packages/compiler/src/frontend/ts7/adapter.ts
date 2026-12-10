@@ -14,10 +14,10 @@
  * TWO-WORLD DISCIPLINE. typescript@7.0.2 is the REAL "typescript"
  * dependency; typescript@5.9.3 stays installed under the "typescript5"
  * alias for the parser/transpile islands only (npm/module-specifiers.ts's module edge scan
- * over node_modules JS — 7.0.2 ships no client-side parser — cjs-lexer.ts's
+ * over node_modules JS — 7.0.2 ships no client-side parser — cjs-lexer/lex.ts's
  * merve-port lex over CJS source text, and lower-comptime's
  * transpileModule). Nothing may hand a 5.9.3 node, type, symbol, or enum
- * value to this world or back (cjs-lexer.ts's exports take and answer
+ * value to this world or back (cjs-lexer/lex.ts's exports take and answer
  * strings and name sets only — its 5.9.3 parse is an implementation
  * detail behind that boundary):
  *   - Mixing OBJECTS is a compile-time error: every node interface carries

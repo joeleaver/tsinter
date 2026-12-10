@@ -251,6 +251,12 @@ export function importLines(users, imports, importDecls, dir, self, moduleOf, by
       lines.push(`import ${ns[1].typeOnly ? "type " : ""}* as ${ns[0]} from "${repath(dir, source, base)}";`);
       continue;
     }
+    const def = names.find(([, i]) => i.kind === "default");
+    if (def) {
+      if (names.length !== 1) throw new Error(`${tag}: default import ${source} mixed with named`);
+      lines.push(`import ${def[1].typeOnly ? "type " : ""}${def[0]} from "${repath(dir, source, base)}";`);
+      continue;
+    }
     const allType = names.every(([, i]) => i.typeOnly);
     const els = names.map(([n, i]) => `${!allType && i.typeOnly ? "type " : ""}${i.imported !== n ? `${i.imported} as ` : ""}${n}`);
     lines.push(importLine(allType, els, repath(dir, source, base)));
@@ -432,8 +438,10 @@ export function oneFileHost(sf) {
 /* The original imports (local name → { source, imported, typeOnly, kind,
  * node }), the import sources in order, the top-level declarations, the
  * Assembler class, and the `installPart(Assembler, <part>);` statements
- * (the export names, in order). `className` names the host class
- * (Assembler by default); a module-function split (a file of top-level
+ * (the export names, in order). An import's `kind` is "named", "ns" (a
+ * `* as` import) or "default" (a lone default import, `imported` then
+ * "default"). `className` names the host class (Assembler by default);
+ * a module-function split (a file of top-level
  * functions, no host class) passes `{ requireClass: false }`, and `cls`
  * is then null. With `{ localReexports: true }` a local export list of
  * imported names (`import { a } from "../x.js"; export { a };`, a facade
@@ -451,6 +459,14 @@ export function collect(sf, tag, { className = "Assembler", requireClass = true,
       const source = s.moduleSpecifier.text;
       if (!importDecls.includes(source)) importDecls.push(source);
       const clause = s.importClause;
+      // A lone default import (`import ts from "typescript5";`); a default
+      // beside named or namespace bindings is not handled.
+      if (clause && clause.name && !clause.namedBindings) {
+        const name = clause.name.text;
+        if (imports.has(name)) throw new Error(`${tag}: ${name} imported twice`);
+        imports.set(name, { source, imported: "default", typeOnly: clause.isTypeOnly, kind: "default", node: clause });
+        continue;
+      }
       if (!clause || clause.name || !clause.namedBindings) throw new Error(`${tag}: unexpected import shape: ${s.getText(sf)}`);
       const nb = clause.namedBindings;
       if (ts.isNamespaceImport(nb)) {

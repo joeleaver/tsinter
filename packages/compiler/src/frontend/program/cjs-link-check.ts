@@ -8,7 +8,7 @@ import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { resolveProjectImport } from "../resolve.js";
 import { isNpmStaticPackage, reportNpmStaticOffender } from "../npm-static.js";
-import { cjsLexerVisibleNames } from "../cjs-lexer.js";
+import { cjsLexerVisibleNames } from "../cjs-lexer/lex.js";
 import { STUB_BUILTIN_EXPORTS } from "../stub-builtin-exports.js";
 import { isRelativeSpecifier, stubBuiltinModuleOf } from "../shared.js";
 import type { StartupCrash } from "./load-result.js";
@@ -17,7 +17,7 @@ import { resolveImport7, resolveNpmImport7, npmStaticDepSf7 } from "./import-tar
 import { isStrippedEsmSource, namesErasedExport } from "./stripped-exports.js";
 
 /* ── the CJS named-import link check ─────────────────────────────────────
- * Node builds a CommonJS module's ESM facade from its LEXER (cjs-lexer.ts
+ * Node builds a CommonJS module's ESM facade from its LEXER (cjs-lexer/lex.ts
  * mirrors it), never from execution — so a named import the checker binds
  * happily can still fail Node's instantiate phase with a SyntaxError,
  * thrown before ANY module in the graph evaluates. The checker's word is
@@ -90,7 +90,7 @@ export function cjsNamedImportLinkCheck(
     // `default` is the module.exports binding itself — always provided; a
     // JSON module provides nothing else.
     dep.fileName.endsWith(".json") ? name === "default" :
-    // (cjs-lexer.ts lexes SOURCE TEXT — only strings cross into the
+    // (cjs-lexer/lex.ts lexes SOURCE TEXT — only strings cross into the
     // typescript5 island; the SourceFile is just the memo/resolve handle.)
     name === "default" || cjsLexerVisibleNames(dep, (d) => d.text, resolveCjsDep, lexMemo).has(name);
 

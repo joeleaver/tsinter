@@ -2,7 +2,7 @@
  * from them. */
 
 import { dirname, join, resolve as resolvePath } from "node:path";
-import { cjsLexedExportsOf, cjsLexerVisibleNames } from "../cjs-lexer.js";
+import { cjsLexedExportsOf, cjsLexerVisibleNames } from "../cjs-lexer/lex.js";
 import { resolveExports } from "../npm.js";
 import { currentWorld } from "../world/source-world.js";
 

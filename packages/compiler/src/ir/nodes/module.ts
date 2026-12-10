@@ -35,7 +35,7 @@ export interface IrModule {
     /** `esm` (CommonJS modules only) is the synthesized ESM facade the
      * island loader evaluates when an ES module imports the CJS file:
      * default plus the named exports LEXED from the source at build time
-     * (cjs-lexer.ts — the compiler's port of Node's vendored CJS lexer). */
+     * (cjs-lexer/lex.ts — the compiler's port of Node's vendored CJS lexer). */
     modules: { key: string; source: string; format: "esm" | "cjs" | "json"; esm?: string }[];
     /** `kind` picks Node's "exports" condition set per CALL FORM: one
      * (from, specifier) can name a dual package's ESM entry behind an
