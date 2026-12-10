@@ -7,7 +7,7 @@
  * Installed on HttpBuilder.prototype by installPart (http.ts). */
 import { A, type X } from "../asm.js";
 import { F64, I32 } from "../module.js";
-import { HPE_USER, HTTP_REQUEST } from "../http-llhttp.js";
+import { HPE_USER, HTTP_REQUEST } from "../llhttpb/constants.js";
 import {
   H_CONNS,
   H_CONNS_N,

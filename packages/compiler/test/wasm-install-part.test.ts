@@ -21,8 +21,9 @@
  * wasm-install-part-timers.test.ts (the timer runtime builder),
  * wasm-install-part-fetch.test.ts (the fetch() builder),
  * wasm-install-part-fs-ladders.test.ts (the fs argument-validation
- * ladders' builder) and
- * wasm-install-part-promises.test.ts (the promise runtime's builder). */
+ * ladders' builder),
+ * wasm-install-part-promises.test.ts (the promise runtime's builder) and
+ * wasm-install-part-llhttp.test.ts (the llhttp parser's builder). */
 import { describe, expect, test } from "vitest";
 import { installPart, installedPartMethods, type PartAccessors, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";
 
