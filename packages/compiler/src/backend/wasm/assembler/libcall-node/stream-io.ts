@@ -366,7 +366,7 @@ export const libcallStreamIoPart = {
         code.localGet(recv);
         code.localGet(n);
         // ABSENT = isNaN(n), i.e. n !== n — Node's own absent-size
-        // sentinel (lower-stream.ts's `f64Lit(NaN, ...)` for a bare
+        // sentinel (lowering/stream/methods.ts's `f64Lit(NaN, ...)` for a bare
         // `.read()`), NOT `n < 0` (D1: the old sentinel collided with a
         // real negative `.read(-1)`, wrongly answering the whole buffer
         // instead of null — a real negative size is never NaN, so this

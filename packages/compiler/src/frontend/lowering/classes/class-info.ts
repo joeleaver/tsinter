@@ -70,7 +70,7 @@ export interface ClassInfo {
   /** Runtime-provided node:stream class (Readable/Writable/Duplex/
    * Transform/PassThrough — emitter-rooted): no bodies lower, `new`
    * becomes a stream constructor libCall, the stream method/property
-   * surface lowers through lower-stream.ts, and the emitter surface rides
+   * surface lowers through stream/, and the emitter surface rides
    * the base chain. The value names which SIDES the class carries. User
    * `extends` of these classes is fenced at the declaration (phase 1). */
   builtinStream?: "r" | "w" | "rw";

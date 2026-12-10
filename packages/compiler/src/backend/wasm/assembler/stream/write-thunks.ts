@@ -408,7 +408,7 @@ export const streamWriteThunksPart = {
     c.refCast(thisT.typeIndex);
     if (t.params.length >= 2) {
       // The lifted `_destroy(err, cb)`'s `err` parameter is `errorOrNull`
-      // (lower-stream.ts's `cbTuples`) — a real 2-arm TAGGED union
+      // (lowering/stream/callbacks.ts's `cbTuples`) — a real 2-arm TAGGED union
       // (Error-rooted object | nullT), not a bare nullable ref, so the
       // runtime's plain `errRef` (destroyThunkSig's own param) must be
       // BOXED into that shape before this call — the readable.read()

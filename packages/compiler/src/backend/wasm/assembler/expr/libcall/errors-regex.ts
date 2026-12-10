@@ -115,7 +115,7 @@ export const libCallErrorsRegexPart = {
           // PASS 2b (stream increment 22, board #26): the compiler-
           // resolved ERR_INVALID_ARG_TYPE throw with a RUNTIME-rendered
           // "Received" tail — lowerStreamArg's argTypeThrow closure
-          // (lower-stream.ts, pipeline/finished's stage-arg ladders) and
+          // (lowering/stream/module-calls.ts, pipeline/finished's stage-arg ladders) and
           // lower-emitter.ts's EventEmitter target-type check are both
           // reachable here; lowering/server/net-module.ts's two call sites sit behind
           // Joe's standing net.* deferral and have never reached this

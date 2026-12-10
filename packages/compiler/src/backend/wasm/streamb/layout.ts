@@ -86,7 +86,7 @@ export const FE_ROLE = 4;
  * listener closures pipelineRegisterCore builds). No LAST_STAGE field:
  * `STAGES[N-1]` already holds it, and Node's own contract IS the final
  * destination stage, no separate bookkeeping needed. FINAL_THUNK reuses
- * `destroyThunkSig()`'s exact ABI, same as FE_THUNK — lower-stream.ts's
+ * `destroyThunkSig()`'s exact ABI, same as FE_THUNK — lowering/stream/module-calls.ts's
  * own `lowerEosCallback` tuple is `[errorOrNull(L)]` for pipeline's
  * callback exactly like finished()'s (confirmed by reading the actual
  * lowering, not assumed), so the lifted closure never has more than one

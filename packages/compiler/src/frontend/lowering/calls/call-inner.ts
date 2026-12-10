@@ -57,7 +57,7 @@ import { httpClientFnBindingOf, lowerHttpClientFnCall } from "../server/client-f
 import { dynArrayTarget, isStdlibArrayCallee, lowerDynArrayNew } from "../dyn-array-make.js";
 import { lowerStaticMethodCall } from "../classes/statics.js";
 import { lowerConsoleCall } from "../lower-console.js";
-import { lowerStreamModuleCall, lowerStreamStaticCall } from "../lower-stream.js";
+import { lowerStreamModuleCall, lowerStreamStaticCall } from "../stream/module-calls.js";
 import {
   ambientNsRootOf,
   ambientUndefReadType,
