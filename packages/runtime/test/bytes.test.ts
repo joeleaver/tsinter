@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, expect, test } from "vitest";
 // the vendored zlib recipe every native build uses — one definition
-import { ZLIB_SOURCES, zlibDefines } from "../../compiler/src/backend/cc.js";
+import { ZLIB_SOURCES, zlibDefines } from "../../compiler/src/backend/cc/vendor-objects.js";
 
 const execFileAsync = promisify(execFile);
 const testDir = import.meta.dirname;

@@ -116,7 +116,7 @@ export const libCallErrorsRegexPart = {
           // resolved ERR_INVALID_ARG_TYPE throw with a RUNTIME-rendered
           // "Received" tail — lowerStreamArg's argTypeThrow closure
           // (lowering/stream/module-calls.ts, pipeline/finished's stage-arg ladders) and
-          // lower-emitter.ts's EventEmitter target-type check are both
+          // lowering/events/methods.ts's EventEmitter target-type check are both
           // reachable here; lowering/server/net-module.ts's two call sites sit behind
           // Joe's standing net.* deferral and have never reached this
           // arm in practice. Same mechanics as error.nodeThrow just

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "vitest";
 import { emitModule } from "../src/backend/emission/emitter.js";
-import { compileC } from "../src/backend/cc.js";
+import { compileC } from "../src/backend/cc/compile.js";
 import { validateModule } from "../src/ir/validate/module.js";
 import { fibModule } from "./fixtures/fib-ir.js";
 import { BOOL, F64, STRING, VOID, type IrExpr, type IrModule } from "../src/ir/nodes.js";

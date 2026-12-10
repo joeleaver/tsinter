@@ -8,7 +8,7 @@ import type { Lowerer } from "./lowerer.js";
 import { typeReachesItself } from "./inspect/render-expr.js";
 import { recordFieldOwnTest } from "./calls/has-own.js";
 import { holeFenceStmt } from "./exprs/holes.js";
-import { BOOL, F64, IrExpr, IrStmt, IrType, SrcLoc, VOID, accessorSlotProp, isOpaqueBuiltinShape, isUnitType, shapeHasIteratorSlot, typeEquals, typeKey } from "../../ir/nodes.js";
+import { BOOL, F64, IrExpr, IrStmt, IrType, SrcLoc, VOID, accessorSlotProp, isOpaqueBuiltinShape, isUnitType, typeEquals, typeKey } from "../../ir/nodes.js";
 
 /* ── deep equality (deepStrictEqual / notDeepStrictEqual) ──────────────── */
 
@@ -35,11 +35,6 @@ export function deepUnsupportedReason(L: Lowerer, t: IrType, visiting: Set<strin
       if (isOpaqueBuiltinShape(shape)) return null;
       if (shape.indexValue !== undefined) {
         return "index-signature records have no deep comparison (their key sets are dynamic)";
-      }
-      // An iterable record's [Symbol.iterator] is an own SYMBOL key, which
-      // Node's strict comparison compares and its failure message prints.
-      if (shapeHasIteratorSlot(shape)) {
-        return "records carrying a [Symbol.iterator] method have no deep comparison yet (Node compares and prints the symbol-keyed member)";
       }
       for (const f of shape.fields) {
         const why = deepUnsupportedReason(L, f.type, visiting);

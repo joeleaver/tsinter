@@ -9058,24 +9058,6 @@
     "<repo>/tests/fixtures/node-types/stream-capture.ts"
    ],
    "diags": []
-  },
-  "<repo>/tests/corpus/3075-iterable-record-forof.ts": {
-   "order": [
-    "<repo>/tests/corpus/3075-iterable-record-forof.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/3076-iterable-record-spread.ts": {
-   "order": [
-    "<repo>/tests/corpus/3076-iterable-record-spread.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/3077-iterable-record-nested.ts": {
-   "order": [
-    "<repo>/tests/corpus/3077-iterable-record-nested.ts"
-   ],
-   "diags": []
   }
  }
 }

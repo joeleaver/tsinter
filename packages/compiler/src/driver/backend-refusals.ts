@@ -1,6 +1,6 @@
 /* A backend's refusals as diagnostics. */
 
-import { CcCompileError } from "../backend/cc.js";
+import { CcCompileError } from "../backend/cc/options.js";
 import { LlvmUnsupportedError } from "../backend/llvm/emitter.js";
 import { WasmUnsupportedError } from "../backend/wasm/emitter.js";
 import type { ScrDiagnostic } from "../diagnostics/diagnostic.js";

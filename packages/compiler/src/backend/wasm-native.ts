@@ -23,7 +23,8 @@ import { chmod, copyFile, mkdir, mkdtemp, readFile, rename, rm, stat, utimes, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { type CcDriver, ensureZlibObjects, resolveCc, runtimeSrcDir, targetPlatform } from "./cc.js";
+import { type CcDriver, resolveCc, runtimeSrcDir, targetPlatform } from "./cc/toolchain.js";
+import { ensureZlibObjects } from "./cc/vendor-objects.js";
 import { ensureOpensslArchive, opensslIncludeArgs, opensslTargetFor, opensslTreeDigest } from "./openssl-build.js";
 import {
   IMPORT_CHDIR,

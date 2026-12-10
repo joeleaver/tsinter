@@ -64,10 +64,9 @@
  * unobservable and they are skipped. */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import { BOOL, IrExpr, IrLocal, IrStmt, IrType, SrcLoc, VOID, typeEquals, typeKey } from "../../ir/nodes.js";
+import { BOOL, DYN, IrExpr, IrLocal, IrStmt, IrType, SrcLoc, UNDEFINED_T, VOID, typeEquals, typeKey } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { genResultRecord } from "../types/generators.js";
-import { iteratorChannelsOf, stdlibTypeName } from "../types/iterator-slot.js";
 import { accessorCall, findMethodOn } from "./classes/hierarchy.js";
 import { extractYieldValue } from "./lower-generators.js";
 
@@ -76,8 +75,13 @@ type RecordType = IrType & { kind: "record" };
 
 /* ── the method's signature ───────────────────────────────────────────── */
 
+/** The stdlib interface or alias a checker type names (null for user and
+ * anonymous types). */
 function stdlibName(L: Lowerer, t: ts.Type): string | null {
-  return stdlibTypeName(t, L.checker, (sf) => L.isStdlibFile(sf));
+  const sym = t.getAliasSymbol() ?? t.getSymbol();
+  if (!sym) return null;
+  const decls = L.checker.declarationsOf(sym);
+  return decls.length > 0 && decls.every((d) => L.isStdlibFile(d.getSourceFile())) ? sym.name : null;
 }
 
 /** A non-generator `[Symbol.iterator]()` whose result type has no mapping
@@ -114,10 +118,29 @@ export function prepareIteratorMethod(L: Lowerer, member: ts.MethodDeclaration):
  * carries no value; TNext is any (dyn) or void/undefined, as the
  * generator mapping normalizes them. Anything else refuses by name. */
 function iteratorChannels(L: Lowerer, t: ts.Type, blame: ts.Node): GenType {
-  const genT = iteratorChannelsOf(t, L.checker, (x) => L.mapTypeOf(x), L.shapes, L.unions);
-  if (typeof genT === "string") {
-    return L.unsupported("SC1090", blame, `[Symbol.iterator]() answering '${L.checker.typeToString(t)}' (${genT})`);
+  const [yieldTs, retTs, nextTs] = L.checker.getTypeArguments(t as ts.TypeReference);
+  const ANYISH = ts.TypeFlags.Any | ts.TypeFlags.Unknown;
+  const UNITISH = ts.TypeFlags.Void | ts.TypeFlags.Undefined | ts.TypeFlags.Never;
+  const shown = L.checker.typeToString(t);
+  const refuse = (why: string): never =>
+    L.unsupported("SC1090", blame, `[Symbol.iterator]() answering '${shown}' (${why})`);
+  if (!yieldTs || (yieldTs.flags & (ANYISH | ts.TypeFlags.Never)) !== 0) {
+    refuse("an iterator over any, unknown or never values has no static element type — declare its element type");
   }
+  const yieldT = L.mapTypeOf(yieldTs!);
+  if (!yieldT || yieldT.kind === "void" || yieldT.kind === "dyn") refuse("its element type has no lowering");
+  if (retTs !== undefined && (retTs.flags & (ANYISH | UNITISH)) === 0) {
+    refuse("an iterator with a declared return value — the for-of protocol never reads it; drop the second type argument");
+  }
+  let nextT: IrType = UNDEFINED_T;
+  if (nextTs !== undefined && (nextTs.flags & UNITISH) === 0) {
+    if ((nextTs.flags & ANYISH) === 0) {
+      refuse("an iterator whose next() takes a value — the for-of protocol never sends one; drop the third type argument");
+    }
+    nextT = DYN;
+  }
+  const genT: GenType = { kind: "generator", yieldT: yieldT!, retT: VOID, nextT };
+  if (!genResultRecord(genT.yieldT, genT.retT, L.shapes, L.unions)) refuse("its element type has no IteratorResult record");
   return genT;
 }
 

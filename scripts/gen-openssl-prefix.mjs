@@ -37,7 +37,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const outPath = join(root, "packages/runtime/src/scr_ossl_prefix.h");
 const args = process.argv.slice(2);
 const check = args.includes("--check");
-const { resolveCc } = await import(join(root, "packages/compiler/dist/backend/cc.js"));
+const { resolveCc } = await import(join(root, "packages/compiler/dist/backend/cc/toolchain.js"));
 const { OPENSSL_PREFIX_TARGETS, definedGlobals, ensureOpensslArchive, opensslTargetFor } = await import(join(root, "packages/compiler/dist/backend/openssl-build.js"));
 const { OPENSSL_VERSION, OPENSSL_NODE_TAG } = await import(join(root, "packages/compiler/dist/backend/openssl-sources.js"));
 

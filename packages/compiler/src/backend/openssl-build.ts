@@ -46,7 +46,7 @@ import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "
 import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { type CcDriver, runtimeSrcDir, targetPlatform } from "./cc.js";
+import { type CcDriver, runtimeSrcDir, targetPlatform } from "./cc/toolchain.js";
 import {
   OPENSSL_COMMON_INCLUDE_DIRS,
   OPENSSL_COMMON_SOURCES,

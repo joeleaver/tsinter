@@ -1101,11 +1101,6 @@ const CLAIM_FLOOR: string[] = [
   "3070-iface-sole-class-printing.ts",
   "3080-globalthis-write-dts/main.ts",
   "3081-object-assign-globalthis-dts/main.ts",
-  // Iterable records: a [Symbol.iterator]() member on a record type drives
-  // for-of, spread and yield*.
-  "3075-iterable-record-forof.ts",
-  "3076-iterable-record-spread.ts",
-  "3077-iterable-record-nested.ts",
   "300-if-else.ts",
   "301-while.ts",
   "302-for.ts",

@@ -2,7 +2,7 @@
  * non-literal event name anywhere in an EventEmitter class family puts
  * the whole family in dynamic mode — one general table keyed by the
  * run-time name string ('error' included), listeners registered as
- * dynamic values, emitted arguments boxed (lower-emitter.ts's
+ * dynamic values, emitted arguments boxed (lowering/events/dynamic.ts's
  * "dynamic-mode emitters" block). Rows run under Node and on both WasmGC
  * lanes and must match byte for byte; the stop rows pin GH #208's named
  * stops (listeners()/rawListeners() and the leak warning) and the

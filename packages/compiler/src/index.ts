@@ -14,7 +14,9 @@ export type {
 
 export const VERSION = "0.0.1";
 
-export { compileC, runtimeSrcDir, type CcOptions } from "./backend/cc.js";
+export { compileC } from "./backend/cc/compile.js";
+export { runtimeSrcDir } from "./backend/cc/toolchain.js";
+export { type CcOptions } from "./backend/cc/options.js";
 export { emitModule } from "./backend/emission/emitter.js";
 export type { ScrDiagnostic } from "./diagnostics/diagnostic.js";
 export { renderAll, renderDiagnostic } from "./diagnostics/render.js";
