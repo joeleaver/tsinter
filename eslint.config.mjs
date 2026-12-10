@@ -119,7 +119,6 @@ const SIZE_PENDING = [
   "frontend/lowering/exprs/binary.ts",
   // one 840-line function (collectGlobals); cut in a later refactor unit, not a pure move
   "frontend/lowering/modules/globals.ts",
-  "frontend/ts7/checker.ts",
   // one 2100-line function (mapTypeInner) and the five functions that assign its module-level counters with it (an ES module binding is assigned only in its own module); cut in a later refactor unit, not a pure move
   "frontend/types/map-type.ts",
 ];
