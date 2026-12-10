@@ -18,7 +18,7 @@ import {
   typeEquals,
 } from "../../../ir/nodes.js";
 import { isCjsExportTableLiteral, isJsSourceFile, locOf } from "../../program.js";
-import { NARROW_FIRST } from "../surfaces.js";
+import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { PoisonError } from "../lower-errors.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { IndexMergeContributor, lowerIndexMergeHelper } from "../containers/index-merge.js";

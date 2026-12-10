@@ -5,7 +5,7 @@ import { type Lowerer } from "../lowerer.js";
 import { PoisonError } from "../lower-errors.js";
 import { BOOL, DYN, IrExpr, IrGlobal, IrStmt, JSVAL, STRING, isUnitType } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
-import { stdlibGlobalNameOf } from "../surfaces.js";
+import { stdlibGlobalNameOf } from "../surfaces/provenance.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { builtinTokenUseOk } from "../exprs/builtin-tokens.js";

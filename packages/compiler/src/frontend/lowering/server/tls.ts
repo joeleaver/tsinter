@@ -19,12 +19,8 @@ import {
   SrcLoc,
   VOID,
 } from "../../../ir/nodes.js";
-import {
-  builtinFenceHintOf,
-  fenceOrDropOptionKey,
-  sideEffectFreeOptionValue,
-  TLS_SERVER_DOCUMENTED_OPTIONS,
-} from "../surfaces.js";
+import { builtinFenceHintOf } from "../surfaces/module-lookup.js";
+import { fenceOrDropOptionKey, sideEffectFreeOptionValue, TLS_SERVER_DOCUMENTED_OPTIONS } from "../surfaces/options.js";
 import { lowerCallbackArg } from "./shared.js";
 
 /** The cert/key PEM option of tls.createServer / https.createServer: an

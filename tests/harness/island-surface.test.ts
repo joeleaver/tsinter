@@ -1,4 +1,4 @@
-/* The ISLAND_SURFACE table (frontend/lowering/surfaces.ts) and the standard library
+/* The ISLAND_SURFACE table (frontend/lowering/surfaces/island.ts) and the standard library
  * types promise each other "every entry is declared surface": the table
  * decides what lowers to engine ops, the lib (plus the shipped scriptc.d.ts
  * divergence overrides) decides what typechecks. Nothing at runtime ties

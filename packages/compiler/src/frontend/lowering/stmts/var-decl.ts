@@ -7,7 +7,7 @@ import { dynFallbackType, dynUndefinedExpr, importCallHandleType, neverTaintedJs
 import { DYN, F64, IrExpr, IrStmt, IrType, JSVAL, UNDEFINED_T, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { onlyStubTouches } from "../stub-builtins.js";
 import { isJsSourceFile, locOf } from "../../program.js";
-import { stdlibGlobalAliasDecl, bindingNeverWritten } from "../surfaces.js";
+import { stdlibGlobalAliasDecl, bindingNeverWritten } from "../surfaces/provenance.js";
 import { nsUndefRead, trapDeclRootOf } from "../lower-namespaces.js";
 import { bindingContextualGenericFnNodeOf, bindingGenericFnAliasInfoOf, bindingGenericFnInfoOf, bindingGenericFnNodeOf, bindingRestFnInfoOf, bindingRestFnNodeOf } from "../calls/generic-fn-bindings.js";
 import { deadUnmappableBinding, nullishGenericBindingUnitOf } from "../calls/nullish-bindings.js";

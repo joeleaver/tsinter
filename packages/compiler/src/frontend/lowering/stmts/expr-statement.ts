@@ -5,7 +5,7 @@ import type { Lowerer } from "../lowerer.js";
 import { lowerYieldStarStatement } from "../lower-generators.js";
 import { BOOL, DYN, F64, IrExpr, IrStmt, STRING, VOID, isUnitType } from "../../../ir/nodes.js";
 import { cjsExportAssignmentOf, isCjsJsFile, isJsSourceFile, locOf, requireSpecOf } from "../../program.js";
-import { COMPOUND_ASSIGN_OPS } from "../surfaces.js";
+import { COMPOUND_ASSIGN_OPS } from "../surfaces/syntax.js";
 import { ambientUndefVarRootOf, nsUndefRead, nsWritableTarget } from "../lower-namespaces.js";
 import { lowerAmbientGlobalAssign } from "../ambient-globals.js";
 import { expandoWritableTarget, lowerExpandoAssignStmt } from "../lower-expando.js";

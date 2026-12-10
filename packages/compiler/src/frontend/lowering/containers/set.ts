@@ -15,7 +15,7 @@ import {
   funcOf,
   typeEquals,
 } from "../../../ir/nodes.js";
-import { SET_COMBINE_METHODS, SET_METHODS } from "../surfaces.js";
+import { SET_COMBINE_METHODS, SET_METHODS } from "../surfaces/methods.js";
 import { undefFnArgGuard, lowerMemberRecv } from "../exprs/undef-guards.js";
 import { probeLower } from "../exprs/probes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
