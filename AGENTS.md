@@ -91,6 +91,7 @@ is outside the class body); the class is not exported from the package.
 `ZlibBuilder` (`backend/wasm/zlib.ts`, parts under `backend/wasm/zlibb/`),
 `DateBuilder` (`backend/wasm/date.ts`, parts under `backend/wasm/dateb/`),
 `TlsBuilder` (`backend/wasm/tls.ts`, parts under `backend/wasm/tlsb/`),
+`X509Builder` (`backend/wasm/tls-x509.ts`, parts under `backend/wasm/tls-x509b/`),
 `FnGen` (`backend/wasm/csubset.ts`, parts under `backend/wasm/csubsetb/`),
 `StrBuilder` (`backend/wasm/strings.ts`, parts under `backend/wasm/stringsb/`),
 `ProcessBuilder` (`backend/wasm/process.ts`, parts under `backend/wasm/processb/`),

@@ -12,7 +12,7 @@
  * (diagnostics_channel and AsyncLocalStorage),
  * wasm-install-part-child.test.ts (the child_process builders),
  * wasm-install-part-zlib.test.ts (the node:zlib builder),
- * wasm-install-part-tls.test.ts (the node:tls builder),
+ * wasm-install-part-tls.test.ts (the node:tls builders),
  * wasm-install-part-csubset.test.ts (the C-subset function compiler),
  * wasm-install-part-strings.test.ts (the string-method builder),
  * wasm-install-part-process.test.ts (the process builder),
