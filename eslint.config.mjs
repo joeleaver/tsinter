@@ -127,7 +127,6 @@ const SIZE_PENDING = [
   "backend/wasm/strings.ts",
   "backend/wasm/timers.ts",
   "backend/wasm/tls-x509.ts",
-  "backend/wasm/uri.ts",
   "backend/wasm/url-idna.ts",
   "diagnostics/diagnostic.ts",
   "frontend/cjs-lexer.ts",
