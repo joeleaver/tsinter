@@ -20,7 +20,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, test } from "vitest";
-import { compileC, resolveCc } from "../src/backend/cc.js";
+import { compileC } from "../src/backend/cc/compile.js";
+import { resolveCc } from "../src/backend/cc/toolchain.js";
 import { LEGACY_LANES } from "../../../tests/harness/legacy-lanes.js";
 
 const execFileAsync = promisify(execFile);
