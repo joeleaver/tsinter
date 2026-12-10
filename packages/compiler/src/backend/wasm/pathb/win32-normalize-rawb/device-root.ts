@@ -1,0 +1,195 @@
+/* %w.path.w32NormalizeRaw's device roots: the `\\.\` / `\\?\` root inside
+ * unc-root.ts's open device-root `if`, and the colon-based root of a path
+ * without a leading separator (pathb/win32-normalize-raw.ts runs them in
+ * order around unc-root.ts's emitUncRoot). */
+import { CH_BACKSLASH, CH_QUESTION } from "../chars.js";
+import type { PathBuilder } from "../../path.js";
+import type { Win32NormalizeRawFrame } from "./frame.js";
+
+/** A `\\.\` or `\\?\` device root, built into DEV and ROOTEND. */
+export function emitDeviceRoot(this: PathBuilder, f: Win32NormalizeRawFrame): void {
+  const { c, strT, PATH, ROOTEND, HASDEV, FPSTART, FPLEN, DEV, CI, PDLEN, DEVSCRATCH } = f;
+  // a device root (\\.\ or \\?\)
+  c.i32Const(4);
+  c.localGet(FPLEN);
+  c.i32Add();
+  c.arrayNewDefault(strT);
+  c.localSet(DEVSCRATCH);
+  c.localGet(DEVSCRATCH);
+  c.i32Const(0);
+  c.i32Const(CH_BACKSLASH);
+  c.arraySet(strT);
+  c.localGet(DEVSCRATCH);
+  c.i32Const(1);
+  c.i32Const(CH_BACKSLASH);
+  c.arraySet(strT);
+  c.localGet(DEVSCRATCH);
+  c.i32Const(2);
+  c.localGet(PATH);
+  c.localGet(FPSTART);
+  c.localGet(FPLEN);
+  c.arrayCopy(strT, strT);
+  c.i32Const(2);
+  c.localGet(FPLEN);
+  c.i32Add();
+  c.arrayNewDefault(strT);
+  c.localSet(DEV);
+  c.localGet(DEV);
+  c.i32Const(0);
+  c.localGet(DEVSCRATCH);
+  c.i32Const(0);
+  c.localGet(DEV);
+  c.arrayLen();
+  c.arrayCopy(strT, strT);
+  c.i32Const(1);
+  c.localSet(HASDEV);
+  c.i32Const(4);
+  c.localSet(ROOTEND);
+  c.localGet(PATH);
+  c.i32Const(0);
+  c.call(this.w32ColonIndexHelper());
+  c.localSet(CI);
+  c.localGet(CI);
+  c.i32Const(4);
+  c.i32GeS();
+  c.ifVoid();
+  c.localGet(CI);
+  c.i32Const(1);
+  c.i32Add();
+  c.i32Const(4);
+  c.i32Sub();
+  c.localSet(PDLEN);
+  c.i32Const(4);
+  c.localGet(PDLEN);
+  c.i32Add();
+  c.arrayNewDefault(strT);
+  c.localSet(DEVSCRATCH);
+  c.localGet(DEVSCRATCH);
+  c.i32Const(0);
+  c.localGet(PATH);
+  c.i32Const(4);
+  c.localGet(PDLEN);
+  c.arrayCopy(strT, strT);
+  c.localGet(DEVSCRATCH);
+  c.localGet(PDLEN);
+  c.i32Const(1);
+  c.i32Sub();
+  c.call(this.w32IsReservedHelper());
+  c.ifVoid();
+  c.i32Const(4);
+  c.localGet(PDLEN);
+  c.i32Add();
+  c.arrayNewDefault(strT);
+  c.localSet(DEV);
+  c.localGet(DEV);
+  c.i32Const(0);
+  c.i32Const(CH_BACKSLASH);
+  c.arraySet(strT);
+  c.localGet(DEV);
+  c.i32Const(1);
+  c.i32Const(CH_BACKSLASH);
+  c.arraySet(strT);
+  c.localGet(DEV);
+  c.i32Const(2);
+  c.i32Const(CH_QUESTION);
+  c.arraySet(strT);
+  c.localGet(DEV);
+  c.i32Const(3);
+  c.i32Const(CH_BACKSLASH);
+  c.arraySet(strT);
+  c.localGet(DEV);
+  c.i32Const(4);
+  c.localGet(PATH);
+  c.i32Const(4);
+  c.localGet(PDLEN);
+  c.arrayCopy(strT, strT);
+  c.i32Const(4);
+  c.localGet(PDLEN);
+  c.i32Add();
+  c.localSet(ROOTEND);
+  c.end();
+  c.end();
+}
+
+/** The leading-separator branch's else: the colon-based device / reserved
+ * check; closes the branch. */
+export function emitColonRoot(this: PathBuilder, f: Win32NormalizeRawFrame): void {
+  const { c, strT, PATH, LEN, ROOTEND, HASDEV, ISABS, CODE, DEV, CI } = f;
+  c.else_();
+  // ── not a leading separator: colon-based device/reserved check ──
+  c.localGet(PATH);
+  c.i32Const(0);
+  c.call(this.w32ColonIndexHelper());
+  c.localSet(CI);
+  c.localGet(CI);
+  c.i32Const(0);
+  c.i32GtS();
+  c.ifVoid();
+  c.localGet(CODE);
+  c.call(this.w32IsDeviceRootHelper());
+  c.localGet(CI);
+  c.i32Const(1);
+  c.i32Eq();
+  c.i32And();
+  c.ifVoid();
+  c.i32Const(2);
+  c.arrayNewDefault(strT);
+  c.localSet(DEV);
+  c.localGet(DEV);
+  c.i32Const(0);
+  c.localGet(PATH);
+  c.i32Const(0);
+  c.i32Const(2);
+  c.arrayCopy(strT, strT);
+  c.i32Const(1);
+  c.localSet(HASDEV);
+  c.i32Const(2);
+  c.localSet(ROOTEND);
+  // len>2 && is_sep(path[2]) — the right operand INDEXES path[2],
+  // unsafe when len<=2 (e.g. the bare "C:" input): nested if, not
+  // a bare i32.and (the exact audit-flagged shape, design §5.4).
+  c.localGet(LEN);
+  c.i32Const(2);
+  c.i32GtS();
+  c.ifVoid();
+  c.localGet(PATH);
+  c.i32Const(2);
+  c.arrayGetU(strT);
+  c.i32Const(1);
+  c.call(this.isSepHelper());
+  c.ifVoid();
+  c.i32Const(1);
+  c.localSet(ISABS);
+  c.i32Const(3);
+  c.localSet(ROOTEND);
+  c.end();
+  c.end();
+  c.else_();
+  c.localGet(PATH);
+  c.localGet(CI);
+  c.call(this.w32IsReservedHelper());
+  c.ifVoid();
+  c.localGet(CI);
+  c.i32Const(1);
+  c.i32Add();
+  c.arrayNewDefault(strT);
+  c.localSet(DEV);
+  c.localGet(DEV);
+  c.i32Const(0);
+  c.localGet(PATH);
+  c.i32Const(0);
+  c.localGet(CI);
+  c.i32Const(1);
+  c.i32Add();
+  c.arrayCopy(strT, strT);
+  c.i32Const(1);
+  c.localSet(HASDEV);
+  c.localGet(CI);
+  c.i32Const(1);
+  c.i32Add();
+  c.localSet(ROOTEND);
+  c.end();
+  c.end();
+  c.end();
+  c.end();
+}

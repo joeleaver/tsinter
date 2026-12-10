@@ -12,6 +12,7 @@ import { unitOnlyUnion } from "../../types/type-queries.js";
 import { lowerTernary } from "./conditional.js";
 import { bindOnce } from "./operands.js";
 import { undefIterGuard } from "./undef-guards.js";
+import { freshLiteralSlotType } from "../../types/fresh-literal-slot.js";
 import { genDrainCall } from "../gen-drain.js";
 import { genIterableOpenCall } from "../lower-iterables.js";
 
@@ -26,7 +27,9 @@ import { genIterableOpenCall } from "../lower-iterables.js";
   export function lowerArrayLiteral(L: Lowerer, expr: ts.ArrayLiteralExpression,
     expected?: (IrType & { kind: "array" }) | (IrType & { kind: "record" }),): IrExpr {
     const loc = locOf(expr);
-    const ctxType = L.checker.getContextualType(expr);
+    // A fresh literal passed through an identity call builds as the slot
+    // the call's result flows into (fresh-literal-slot.ts).
+    const ctxType = freshLiteralSlotType(L.checker, L.isStdlibFile, expr) ?? L.checker.getContextualType(expr);
     const tsType = ctxType ?? L.typeOf(expr);
     let mapped = expected ?? L.mapTypeOf(tsType);
     // S014's U1b amendment (the JSDoc-union rule): a contextual array of

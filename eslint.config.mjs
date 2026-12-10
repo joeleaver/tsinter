@@ -95,9 +95,6 @@ const SIZE_PENDING = [
   // one 879-line method (cfValue: assert's failure-message printer) whose body is one build over shared locals and
   // closures; not cut by a pure move
   "backend/wasm/inspb/cf-value.ts",
-  // one 841-line method (w32NormalizeRaw: win32 normalize's core) whose body is one build over shared locals; not cut
-  // by a pure move
-  "backend/wasm/pathb/win32-normalize-raw.ts",
   // one 1,526-line method (execAt: the lre_exec port proper, one dispatch loop over every opcode on shared
   // locals); not cut by a pure move
   "backend/wasm/reinterp/exec-at.ts",
@@ -105,8 +102,6 @@ const SIZE_PENDING = [
   "frontend/lowering/builtins/module-call.ts",
   // one 1708-line function (lowerCallInner); cut in a later refactor unit, not a pure move
   "frontend/lowering/calls/call-inner.ts",
-  // one 732-line function (lowerObjectStaticCall); cut in a later refactor unit, not a pure move
-  "frontend/lowering/calls/object-static.ts",
   // one 2480-line function (lowerExprInner); cut in a later refactor unit, not a pure move
   "frontend/lowering/exprs/expr-inner.ts",
   // one 1234-line function (lowerObjectLiteralCore); cut in a later refactor unit, not a pure move

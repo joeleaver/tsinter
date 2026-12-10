@@ -3136,7 +3136,7 @@ const TIER_FLOOR: string[] = [
   // tier's last divergence from ===): (x!=x && y!=y) | (bits(x)==bits(y)),
   // a direct port of unions.ts's own already-tested union-payload
   // SameValue shape. Reached only for a statically-both-f64 operand pair
-  // (lowering/calls/object-static.ts's lowerObjectStaticCall); every other kind pair
+  // (lowering/calls/object-static-is.ts's lowerObjectIs); every other kind pair
   // already compiled before this pass. No register entry: the tier now
   // matches Node exactly on Object.is over every kind. 820 -> 821.
   "2561-object-is.ts",
@@ -3808,6 +3808,17 @@ const TIER_FLOOR: string[] = [
   "3096-array-iface-define-strict.ts",
   "3097-array-iface-define-sloppy/main.ts",
   "3098-array-iface-values-entries.ts",
+  // Getters as data members (PR 1): a get/set accessor satisfying an
+  // interface's data member stays live, accessor entries print/list/
+  // serialize like Node's, a fresh literal frozen into its slot, and a
+  // tuple read or written by a union of literal indices.
+  "3100-dual-member-dispatch.ts",
+  "3101-dual-member-sloppy/main.ts",
+  "3102-accessor-print.ts",
+  "3103-accessor-keys-json.ts",
+  "3104-fresh-literal-freeze.ts",
+  "3105-tuple-union-index.ts",
+  "3106-dual-member-integrity.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",

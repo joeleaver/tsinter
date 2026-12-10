@@ -15,6 +15,7 @@ import {
   UNDEFINED_T,
   arrayOf,
   isUnitType,
+  shapeHasAccessorSlots,
   typeKey,
 } from "../../../ir/nodes.js";
 import { plainFieldPresent, holeFenceStmt } from "../exprs/holes.js";
@@ -24,6 +25,7 @@ import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { isNumberFlag, inspectExpr, undefGuard, holdsDynamicSlot, typeReachesItself } from "./render-expr.js";
 import { str, num, boolLit, concatAll, inspectKey } from "./shared.js";
 import { extrasEntries, noExtras } from "../array-extras/inspect.js";
+import { accessorInspectEntries } from "./accessor-record.js";
 
 /* ── the interned per-type helper ────────────────────────────────────── */
 
@@ -309,6 +311,12 @@ export function inspectHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
       }
       if (shape.fields.length === 0) {
         body = [ret(str("{}", loc))];
+        break;
+      }
+      if (shapeHasAccessorSlots(shape)) {
+        // Accessor labels in member order (accessor-record.ts).
+        body = [depthGate("[Object]"), ...begin(), ...accessorInspectEntries(shape, { get, entry, child, loc })];
+        body.push(ret(end(str("", loc), str("{", loc), str("}", loc), false, boolLit(false, loc))));
         break;
       }
       // Object.keys' declared order (SEMANTICS.md 36's stance).

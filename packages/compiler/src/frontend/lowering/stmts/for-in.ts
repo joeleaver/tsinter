@@ -1,4 +1,5 @@
 /* for-in: the entry, over record keys, and over arrays. */
+import { accessorEnumBlocker } from "../accessor-members.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, F64, IrExpr, IrStmt, IrType, JSVAL, STRING, arrayOf, shapeHasAccessorSlots } from "../../../ir/nodes.js";
@@ -114,17 +115,10 @@ import { arrayExtrasForIn } from "../array-extras/keys.js";
         const rShape = L.shapes.get(receiver.type.shapeId);
         if (!rShape) throw new Error(`lowerer bug: unknown shape ${receiver.type.shapeId}`);
         fenceNodeClassKeyWalk(L, receiver.type, stmt.expression, "for-in");
-        // Accessor-carrying shapes: Node's for-in visits the accessor
-        // NAMES (own enumerable properties) — the static key walk omits
-        // them (accessor slots live outside declaredOrder), so the loop
-        // fences rather than silently skip keys.
-        if (shapeHasAccessorSlots(rShape)) {
-          L.unsupported(
-            "SC1090",
-            stmt.expression,
-            "for-in over a shape carrying get/set accessor properties (Node visits the accessor names — the static key walk cannot; read the properties explicitly)",
-          );
-        }
+        // Accessor-carrying shapes: the keys walk lists the members
+        // (accessor-members.ts) where every key is always present.
+        const accessorWhy = shapeHasAccessorSlots(rShape) ? accessorEnumBlocker(rShape) : null;
+        if (accessorWhy !== null) L.unsupported("SC1090", stmt.expression, `for-in over ${accessorWhy} (read the properties explicitly)`);
         const keysT: IrType & { kind: "array" } = { kind: "array", elem: STRING };
         if (rShape.indexValue && rShape.fields.length === 0) {
           // PURE index-signature shape — the one record kind whose keys

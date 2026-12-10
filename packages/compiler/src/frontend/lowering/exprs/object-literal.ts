@@ -1,4 +1,6 @@
 /* Object literals with a static shape (lowerObjectLiteral). */
+import { dualLiteralAbsent } from "../dual-shape.js";
+import { freshLiteralSlotType } from "../../types/fresh-literal-slot.js";
 import { checkedExecEncodingLiteral } from "../child-options/encoding.js";
 import * as ts from "../../ts7/adapter.js";
 import { recordShapeMismatchDiag } from "../../../diagnostics/registry/type-rules.js";
@@ -150,7 +152,9 @@ function lowerObjectLiteralCore(L: Lowerer, expr: ts.ObjectLiteralExpression): I
       if (ts.isMethodDeclaration(prop)) L.rejectThisInObjectMethod(prop.body ?? prop);
     }
 
-    let tsType = L.checker.getContextualType(expr) ?? L.typeOf(expr);
+    // A fresh literal passed through an identity call (`Object.freeze`)
+    // builds as the slot the call's result flows into (fresh-literal-slot.ts).
+    let tsType = freshLiteralSlotType(L.checker, L.isStdlibFile, expr) ?? L.checker.getContextualType(expr) ?? L.typeOf(expr);
     // `lit satisfies T` is TYPE-LEVEL only: the expression's checker type —
     // and therefore the shape every downstream consumer sees — is the
     // literal's OWN type (T still contextually types members, so inferred
@@ -1267,7 +1271,7 @@ function lowerObjectLiteralCore(L: Lowerer, expr: ts.ObjectLiteralExpression): I
         // property reads as undefined in Node, and a dyn slot holds
         // exactly that (the options-record call shape against
         // `{ plugins: unknown, ... }` — a JS caller the checker admits).
-        const absent = L.wrappedUndefined(f.type, loc) ?? (f.type.kind === "dyn" ? dynUndefinedExpr(loc) : null);
+        const absent = L.wrappedUndefined(f.type, loc) ?? (f.type.kind === "dyn" ? dynUndefinedExpr(loc) : null) ?? dualLiteralAbsent(shape, provided, f.name, loc);
         if (!absent) throw shapeMismatch(expr); // only optional (undefined-armed) and 'unknown' fields may be omitted
         fields.push({ name: f.name, value: absent });
       }

@@ -9137,6 +9137,48 @@
     "<repo>/tests/corpus/3098-array-iface-values-entries.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/3100-dual-member-dispatch.ts": {
+   "order": [
+    "<repo>/tests/corpus/3100-dual-member-dispatch.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3101-dual-member-sloppy/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3101-dual-member-sloppy/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3102-accessor-print.ts": {
+   "order": [
+    "<repo>/tests/corpus/3102-accessor-print.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3103-accessor-keys-json.ts": {
+   "order": [
+    "<repo>/tests/corpus/3103-accessor-keys-json.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3104-fresh-literal-freeze.ts": {
+   "order": [
+    "<repo>/tests/corpus/3104-fresh-literal-freeze.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3105-tuple-union-index.ts": {
+   "order": [
+    "<repo>/tests/corpus/3105-tuple-union-index.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3106-dual-member-integrity.ts": {
+   "order": [
+    "<repo>/tests/corpus/3106-dual-member-integrity.ts"
+   ],
+   "diags": []
   }
  }
 }
