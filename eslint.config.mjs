@@ -91,7 +91,6 @@ const SIZE_PENDING = [
   "backend/cc.ts",
   "backend/wasm/abi.ts",
   "backend/wasm/bigint.ts",
-  "backend/wasm/casing.ts",
   "backend/wasm/childproc.ts",
   "backend/wasm/code.ts",
   "backend/wasm/collation.ts",
