@@ -13,7 +13,7 @@ import {
   HOST_STR_KIND_OS_USERINFO_USERNAME,
 } from "../../../abi.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF, ENTRY_KEY, ENTRY_VALUE, OBJ_ENTRIES, OBJ_LEN } from "../../../dynb/layout.js";
-import { emitFlatCast } from "../../../strings.js";
+import { emitFlatCast } from "../../../stringsb/flat.js";
 import { Code } from "../../../code.js";
 import { I32, type ValType } from "../../../module.js";
 import type { WExpr } from "../../../smb/wir.js";

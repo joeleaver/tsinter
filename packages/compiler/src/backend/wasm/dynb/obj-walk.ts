@@ -3,7 +3,7 @@
  * Installed on DynBuilder.prototype by installPart (dyn.ts). */
 import { Code } from "../code.js";
 import { emitArrPresent } from "../dyn-array.js";
-import { emitFlatCast } from "../strings.js";
+import { emitFlatCast } from "../stringsb/flat.js";
 import { F64, I32 } from "../module.js";
 import { DK, DYN_KIND, DYN_REF, FN_CLOS } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";

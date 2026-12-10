@@ -7,7 +7,7 @@ import { RUNTIME_ERROR_CLASSES } from "../../../../ir/nodes.js";
 import { bridgeStop } from "../../../../ir/checked-narrowing.js";
 import { DK, DYN_KIND } from "../../dynb/layout.js";
 import { callCacheableName } from "../../ic-call.js";
-import { emitFlatCast } from "../../strings.js";
+import { emitFlatCast } from "../../stringsb/flat.js";
 import { checksNarrowing } from "../../../../ir/class-unions.js";
 import { F64, I32, type ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";

@@ -4,7 +4,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { DYN_NUM, DYN_REF } from "../../../dynb/layout.js";
-import { emitFlatCast } from "../../../strings.js";
+import { emitFlatCast } from "../../../stringsb/flat.js";
 import { Code } from "../../../code.js";
 import { F64, I32, type ValType } from "../../../module.js";
 import type { WExpr } from "../../../smb/wir.js";

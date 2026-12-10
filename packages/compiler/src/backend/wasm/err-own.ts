@@ -40,7 +40,7 @@
 import type { DynBuilder } from "./dyn.js";
 import { DYN_REF, ENTRY_KEY } from "./dynb/layout.js";
 import { Code } from "./code.js";
-import { emitFlatCast } from "./strings.js";
+import { emitFlatCast } from "./stringsb/flat.js";
 import { I32, type ValType } from "./module.js";
 import { ERR_MSG_UNSURE, ERR_OWN_NAME, ERRV_PROBE } from "../../ir/nodes.js";
 

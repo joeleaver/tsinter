@@ -9,7 +9,7 @@ import { HttpBuilder } from "../../http.js";
 import { ENC_NAMES as HTTP_ENC_NAMES, ENC_NONE, ENC_UTF8 } from "../../httpb/encodings.js";
 import { HL } from "../../httpb/lists.js";
 import type { X } from "../../asm.js";
-import { emitFlatCast } from "../../strings.js";
+import { emitFlatCast } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
 import { EQ_REF } from "../consts/layout.js";

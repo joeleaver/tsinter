@@ -7,7 +7,7 @@ import { CI_PRE, CLASS_VT } from "../../classes.js";
 import { DK, DYN_KIND, DYN_REF } from "../../dynb/layout.js";
 import { PEM_ASN1, PEM_ASN1_FIELD_MISSING, PEM_ASN1_HEADER, PEM_ASN1_TOO_LONG, PEM_ASN1_WRONG_TAG, PEM_BAD_BASE64, PEM_BAD_END_LINE, PEM_NONCANON, PEM_TRAILING, PEM_UNSUPPORTED } from "../../tls-x509b/codes.js";
 import { X509_BAD_TIME, X509_NO_START } from "../../crypto.js";
-import { emitFlatCast } from "../../strings.js";
+import { emitFlatCast } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";

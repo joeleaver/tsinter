@@ -7,7 +7,7 @@ import { DK, DYN_KIND, DYN_REF, ENTRY_VALUE, FN_CLOS, FN_PROTO } from "../dynb/l
 import { Code } from "../code.js";
 import { emitArrPresent } from "../dyn-array.js";
 import { FN_PROTO_STUB } from "../../../ir/nodes.js";
-import { emitFlatCast } from "../strings.js";
+import { emitFlatCast } from "../stringsb/flat.js";
 import { I32 } from "../module.js";
 import { SYM_HAS_INSTANCE, F_RO, F_NC, F_HID, A_E } from "./layout.js";
 import type { ObjModel } from "../objmodel.js";

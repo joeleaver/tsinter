@@ -14,7 +14,7 @@
 import type { DynBuilder } from "./dyn.js";
 import { DK, DYN_KIND, DYN_REF } from "./dynb/layout.js";
 import { Code } from "./code.js";
-import { emitFlatCast } from "./strings.js";
+import { emitFlatCast } from "./stringsb/flat.js";
 import { I32, type ValType } from "./module.js";
 
 /** `$dynTpl`'s `raw` field: the strings array's raw companion, the

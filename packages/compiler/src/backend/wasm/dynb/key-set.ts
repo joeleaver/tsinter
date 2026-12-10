@@ -4,7 +4,7 @@
 import { Code } from "../code.js";
 import { emitTypedKeySet } from "../dyn-typed.js";
 import { arrGrow, arrTruncate } from "../dyn-array.js";
-import { emitFlatCast } from "../strings.js";
+import { emitFlatCast } from "../stringsb/flat.js";
 import { RE_F_LAST_INDEX } from "../regex-value.js";
 import { F64, I32 } from "../module.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF, FN_CLOS } from "./layout.js";

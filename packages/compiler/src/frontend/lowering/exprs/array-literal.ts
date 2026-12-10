@@ -12,6 +12,8 @@ import { unitOnlyUnion } from "../../types/type-queries.js";
 import { lowerTernary } from "./conditional.js";
 import { bindOnce } from "./operands.js";
 import { undefIterGuard } from "./undef-guards.js";
+import { genDrainCall } from "../gen-drain.js";
+import { genIterableOpenCall } from "../lower-iterables.js";
 
 /** `[a, b, c]`. The element type comes from the contextual type when tsc
    * has one (`const a: number[] = []`, arguments, nested literals) and from
@@ -226,6 +228,14 @@ import { undefIterGuard } from "./undef-guards.js";
         // spread machinery copies like any array source.
         if (src.type.kind === "object") {
           const drained = L.classIteratorDrainCall(src, locOf(el), type.elem);
+          if (drained) src = drained;
+        }
+        // `[...gen()]`, and `[...it]` over a class or record whose
+        // [Symbol.iterator]() answers a generator: the protocol runs to
+        // exhaustion into a fresh array (gen-drain.ts).
+        if (src.type.kind === "generator" || src.type.kind === "object" || src.type.kind === "record") {
+          const opened = src.type.kind === "generator" ? (src as IrExpr & { type: IrType & { kind: "generator" } }) : genIterableOpenCall(L, src, locOf(el));
+          const drained = opened ? genDrainCall(L, opened, type.elem, locOf(el)) : null;
           if (drained) src = drained;
         }
         // `[...s]` on a STRING spreads its code-point characters (the

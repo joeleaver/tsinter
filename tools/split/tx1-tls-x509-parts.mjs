@@ -87,13 +87,13 @@ export const REPOINTS = [
   // Where each split class's parts are checked.
   [
     "packages/compiler/test/wasm-install-part.test.ts",
-    " * wasm-install-part-tls.test.ts (the node:tls builder) and\n",
-    " * wasm-install-part-tls.test.ts (the node:tls builders) and\n",
+    " * wasm-install-part-tls.test.ts (the node:tls builder),\n",
+    " * wasm-install-part-tls.test.ts (the node:tls builders),\n",
   ],
   // The list of split classes.
   [
     "AGENTS.md",
-    "`TlsBuilder` (`backend/wasm/tls.ts`, parts under `backend/wasm/tlsb/`) and\n",
-    "`TlsBuilder` (`backend/wasm/tls.ts`, parts under `backend/wasm/tlsb/`),\n`X509Builder` (`backend/wasm/tls-x509.ts`, parts under `backend/wasm/tls-x509b/`) and\n",
+    "`TlsBuilder` (`backend/wasm/tls.ts`, parts under `backend/wasm/tlsb/`),\n",
+    "`TlsBuilder` (`backend/wasm/tls.ts`, parts under `backend/wasm/tlsb/`),\n`X509Builder` (`backend/wasm/tls-x509.ts`, parts under `backend/wasm/tls-x509b/`),\n",
   ],
 ];
