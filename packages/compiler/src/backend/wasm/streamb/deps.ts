@@ -157,7 +157,7 @@ export interface StreamDeps {
   /** The array argument's VecInfo pieces (arrays.ts) for `readable.
    * fromArr` — struct/bufType/elemVal for whichever of the two concrete
    * shapes (array<string>, array<bytes<u8>>) the call site has, decided
-   * at compile time by the `strings` boolLit lower-stream.ts always
+   * at compile time by the `strings` boolLit lowering/stream/module-calls.ts always
    * supplies. */
   vecStruct: (strings: boolean) => number;
   vecBufType: (strings: boolean) => number;

@@ -14,7 +14,7 @@ import { deadUnmappableBinding, nullishGenericBindingUnitOf } from "../calls/nul
 import { implicitLocalFnInfoOf, implicitLocalFnNodeOf } from "../calls/implicit-instances.js";
 import { isMixinFnBinding, mixinResultBindingClassOf } from "../lower-mixins.js";
 import { genericIfaceBindingKeepsClass } from "../classes/generics.js";
-import { streamClassAliasDecl } from "../lower-stream.js";
+import { streamClassAliasDecl } from "../stream/module-calls.js";
 import { builtinMemberRequireDecl } from "../builtins/imports.js";
 import { createRequireBindingDecl, createRequireNamespaceDecl } from "../builtins/create-require.js";
 import { isUnitOnlyTsType, unitOnlyUnion } from "../../types/type-queries.js";

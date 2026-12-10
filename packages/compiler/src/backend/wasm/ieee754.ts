@@ -7,7 +7,9 @@
  * __kernel_sin, __kernel_cos, __ieee754_rem_pio2 -> __kernel_rem_pio2 -> scalbn),
  * so a program pays only for the members it reaches. */
 
-import { CCompiler, parseC, type CUnit } from "./csubset.js";
+import { CCompiler } from "./csubset.js";
+import { parseC } from "./csubsetb/parse.js";
+import type { CUnit } from "./csubsetb/ast.js";
 import { IEEE754_CC } from "./ieee754-src.js";
 import type { ModuleBuilder } from "./module.js";
 

@@ -1181,6 +1181,11 @@ const NODE24_GLOBALS: readonly string[] = [
   "Float16Array", "SharedArrayBuffer", "WebAssembly", "Navigator", "navigator",
 ];
 
+/** Is `name` one of Node's own global-object properties (NODE24_GLOBALS)? */
+export function isNodeGlobalName(name: string): boolean {
+  return NODE24_GLOBALS.includes(name);
+}
+
 /** Is this identifier a standard-library `Error` / `Object` /
  * `globalThis` in a position that takes the value itself (not a call,
  * `new`, `instanceof`, `typeof`, a heritage clause or a static member the

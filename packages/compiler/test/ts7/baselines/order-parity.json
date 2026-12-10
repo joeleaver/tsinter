@@ -6477,6 +6477,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3080-globalthis-write-dts/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3080-globalthis-write-dts/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3081-object-assign-globalthis-dts/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3081-object-assign-globalthis-dts/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/400-fib.ts": {
    "order": [
     "<repo>/tests/corpus/400-fib.ts"
