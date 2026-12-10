@@ -1,5 +1,5 @@
 /* Step 2B (round-3 survey, `stdlib:js`): the standard-library members
- * lowered in lower-stdlib-members.ts and their neighbours — string
+ * lowered in lowering/stdlib-members/ and their neighbours — string
  * startsWith/endsWith with a position, split with a limit, lastIndexOf with
  * a fromIndex, substr, concat, codePointAt, String.fromCodePoint; array
  * unshift, reverse, splice with items, fill, join(), new Array(n);

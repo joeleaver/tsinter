@@ -12,7 +12,7 @@
 import { dirname, relative } from "node:path";
 import * as ts from "../ts7/adapter.js";
 import type { SrcLoc } from "../../ir/nodes.js";
-import type { ScrDiagnostic } from "../../diagnostics/diagnostic.js";
+import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import type { Lowerer } from "./lowerer.js";
 
 /** What was tried at the site: the dynamic arm (U2a, A4) or S125 (a)'s

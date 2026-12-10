@@ -3,7 +3,7 @@
  * chokepoint for member reads and method calls on one. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { npmDeclaredOnlyDiag, requiresDynamicPackageDiag } from "../../../diagnostics/diagnostic.js";
+import { npmDeclaredOnlyDiag, requiresDynamicPackageDiag } from "../../../diagnostics/registry/dynamic.js";
 import { isDtsMirrorPath } from "../../npm-static.js";
 import { locOf, npmPackageNameOf } from "../../program.js";
 import { PoisonError } from "../lower-errors.js";

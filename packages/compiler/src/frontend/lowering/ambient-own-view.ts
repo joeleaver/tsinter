@@ -13,7 +13,7 @@ import type { Lowerer } from "./lowerer.js";
 import type { IrExpr, IrType, SrcLoc } from "../../ir/nodes.js";
 import { typeKey } from "../../ir/nodes/type-rules.js";
 import { classUnionExitHelper, classUnview, viewableClass } from "./class-views.js";
-import { unviewWhat } from "./island-views.js";
+import { unviewWhat } from "./island-views/exits.js";
 import { soleValueArm, unitArmsExitHelper } from "./unit-arm-exit.js";
 
 /** A heap type the own-view exit takes as itself. */

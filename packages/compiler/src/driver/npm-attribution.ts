@@ -1,6 +1,6 @@
 /* Which opted-in package a preflight diagnostic belongs to. */
 
-import type { ScrDiagnostic } from "../diagnostics/diagnostic.js";
+import type { ScrDiagnostic } from "../diagnostics/registry/diagnostic.js";
 import { npmStaticPackageOfPath } from "../frontend/npm-static.js";
 
 /** One diagnostic's identity across loads of the same program (a type error

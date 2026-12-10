@@ -2,7 +2,8 @@
  * require() calls, with the form fences and the refusals Node's resolution
  * reports. */
 
-import { type ScrDiagnostic, unsupportedDiag } from "../../diagnostics/diagnostic.js";
+import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
+import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { pathToFileURL } from "node:url";
 import * as ts from "../ts7/adapter.js";
 import { nodePackageTypeOf } from "../node-conditions.js";

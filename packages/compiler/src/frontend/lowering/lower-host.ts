@@ -9,7 +9,7 @@ import type { Lowerer } from "./lowerer.js";
 import { PoisonError } from "./lower-errors.js";
 import { locOf } from "../program.js";
 import { typeEquals, VOID, WASMLIB_MEMORY_FNS, wasmLibClassType, wasmLibListClass, type IrExpr, type IrType, type IrWasmLibClass } from "../../ir/nodes.js";
-import { wasmLibSignatureDiag, wasmLibUnboundDiag } from "../../diagnostics/diagnostic.js";
+import { wasmLibSignatureDiag, wasmLibUnboundDiag } from "../../diagnostics/registry/wasm-library.js";
 import { libHost, MEMORY_MODULE, type HostImport } from "../lib-host.js";
 
 /** The host module and function a callee resolves to, or null. */

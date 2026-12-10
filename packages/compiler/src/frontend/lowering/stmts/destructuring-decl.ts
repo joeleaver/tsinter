@@ -10,7 +10,7 @@ import { asDynOperand } from "../exprs/unary.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { builtinTokenUseOk } from "../exprs/builtin-tokens.js";
 import { isMatchSliceType, lowerGroupsProjection, matchResultNamedGroupsOf } from "../exprs/regex-groups.js";
-import { requiresDynamicDiag } from "../../../diagnostics/diagnostic.js";
+import { requiresDynamicDiag } from "../../../diagnostics/registry/dynamic.js";
 import { checkerStringSource, staticStringPattern, destructureNullishMessage, undefDestrCheck, patternKeyNameOf } from "./destructure-common.js";
 import { isVarDeclared } from "./hoisting.js";
 import { enginePatternSpec } from "./jsval-patterns.js";

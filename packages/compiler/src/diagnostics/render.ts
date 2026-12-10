@@ -2,7 +2,7 @@
  * of context and a ^~~~ underline sized to the span, optional hint line,
  * and the optional attributed profile-note line after it.
  */
-import type { ScrDiagnostic } from "./diagnostic.js";
+import type { ScrDiagnostic } from "./registry/diagnostic.js";
 
 export interface RenderOptions {
   color?: boolean;

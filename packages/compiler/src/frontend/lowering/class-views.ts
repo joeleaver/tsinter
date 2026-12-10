@@ -8,7 +8,7 @@
  * and hands them to callbacks through `fn.apply(this, args)`; every npm
  * class library does the same.
  *
- * The view is unit H's record view (island-views.ts viewFactory) over the
+ * The view is unit H's record view (island-views/view-factory.ts viewFactory) over the
  * instance's own fields, plus its prototype's methods:
  *   - keys(): the instance's own fields, base class first (super() runs
  *     first in JS), in assignment order;

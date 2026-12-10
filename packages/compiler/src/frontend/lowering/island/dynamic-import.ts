@@ -14,7 +14,7 @@ import {
   canMarshalTypedFuncIntoIsland,
   isUnitType,
 } from "../../../ir/nodes.js";
-import { requiresDynamicApiDiag } from "../../../diagnostics/diagnostic.js";
+import { requiresDynamicApiDiag } from "../../../diagnostics/registry/dynamic.js";
 import { isCjsJsFile, locOf } from "../../program.js";
 import { PoisonError } from "../lower-errors.js";
 import { newFnCtx } from "../fn-ctx.js";

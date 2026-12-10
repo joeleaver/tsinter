@@ -19,7 +19,7 @@ import { implicitDefaultInstance } from "./calls/implicit-instances.js";
 import { type GenericInstance } from "./calls/generic-instances.js";
 import { sharedAncestorOf, thisAsOf, thisMembersOf } from "./this-uses.js";
 import { BOOL, DYN, JSVAL, typeEquals, type IrExpr, type IrFunction, type IrGlobal, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
-import type { ScrDiagnostic } from "../../diagnostics/diagnostic.js";
+import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 
 /** An implicit-any method's all-dynamic instance (the one a function value
  * of it names), with its declaring class. */
