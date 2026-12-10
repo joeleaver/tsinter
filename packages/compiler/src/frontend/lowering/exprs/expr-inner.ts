@@ -1,6 +1,6 @@
 /* lowerExprInner: the expression dispatch, one arm per expression kind. */
 import { stubByDefinition } from "../lower-island.js";
-import { lowerExecErrorMember } from "../lower-child-options.js";
+import { lowerExecErrorMember } from "../child-options/exec-error.js";
 import * as ts from "../../ts7/adapter.js";
 import {
   UNSUPPORTED,
