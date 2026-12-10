@@ -255,8 +255,9 @@ import { patternBindingType } from "./destructure-common.js";
    * binding never reach the source). A member a get accessor satisfies on
    * the source (a dual member, dual-pass.ts) copies its VALUE: the read
    * goes through the getter, and the rest's own accessor slots stay
-   * empty, so the rest holds plain data as Node's copy does. Index-signature rest types keep a named fence:
-   * their entries would need overflow packing, not field reads. */
+   * empty, so the rest holds plain data as Node's copy does.
+   * Index-signature rest types keep a named fence: their entries would
+   * need overflow packing, not field reads. */
   export function objectRestValue(L: Lowerer, el: ts.BindingElement,
     srcRef: () => IrExpr,
     srcType: IrType & { kind: "record" },
