@@ -4,7 +4,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { noteRecordRest } from "../class-rest.js";
 import { orderNoteCopy } from "../record-order/copies.js";
-import { BOOL, DYN, F64, IrExpr, IrStmt, IrType, UNDEFINED_T, isUnitType, shapeFieldCopy, typeEquals } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, IrExpr, IrStmt, IrType, UNDEFINED_T, accessorSlotProp, isUnitType, shapeFieldCopy, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { mayHoldSlotUndef, undefinedAsAbsent } from "../exprs/undef-values.js";
 import { patternBindingType } from "./destructure-common.js";
@@ -252,8 +252,10 @@ import { patternBindingType } from "./destructure-common.js";
    * checker's rest type names exactly the unconsumed fields, and each
    * copies out of the source at destructure time (JS's CopyDataProperties
    * is a fresh object of copied values too, so mutations through the rest
-   * binding never reach the source — and records have no getters to make
-   * the copy observable). Index-signature rest types keep a named fence:
+   * binding never reach the source). A member a get accessor satisfies on
+   * the source (a dual member, dual-pass.ts) copies its VALUE: the read
+   * goes through the getter, and the rest's own accessor slots stay
+   * empty, so the rest holds plain data as Node's copy does. Index-signature rest types keep a named fence:
    * their entries would need overflow packing, not field reads. */
   export function objectRestValue(L: Lowerer, el: ts.BindingElement,
     srcRef: () => IrExpr,
@@ -317,6 +319,7 @@ import { patternBindingType } from "./destructure-common.js";
       L.unsupported("SC1031", el, "rest bindings over index-signature shapes (the undeclared entries would need overflow packing)");
     }
     const fields = restShape.fields.map((f) => {
+      if (accessorSlotProp(f.name) !== null) return { name: f.name, value: { kind: "slotUndef", type: f.type, loc } satisfies IrExpr };
       const srcField = shape.fields.find((s) => s.name === f.name);
       if (!srcField) {
         L.unsupported("SC1031", el, `the rest field '${f.name}' the source's shape does not carry`);

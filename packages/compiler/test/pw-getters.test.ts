@@ -78,6 +78,38 @@ const cell = (r: 0 | 1, c: 0 | 1): number => grid[r][c];
 console.log(cell(0, 1), cell(1, 0));
 `,
   ),
+  row(
+    "PWG-07 (review) an object rest over a dual record copies the getter's value, not the getter; later changes do not reach it",
+    `interface Knob { scale: number; label: string }
+let n = 2;
+const g: Knob = { scale: 0, label: "g" };
+const k: Knob = { get scale() { return n; }, label: "k" };
+const { label, ...rest } = k;
+const { label: l2, ...rest2 } = g;
+n = 9;
+console.log(label, rest, rest.scale, JSON.stringify(rest), l2, rest2, k.scale);
+`,
+  ),
+  row(
+    "PWG-08 (review) assert.deepStrictEqual compares a dual member's value and a pure getter's answer, never the closures",
+    `import assert from "node:assert";
+interface Knob { scale: number; label: string }
+let n = 2;
+const g: Knob = { get scale() { return 2; }, label: "g" };
+const g2: Knob = { get scale() { return n; }, label: "g" };
+const h: Knob = { scale: 2, label: "g" };
+const eq = (a: Knob, b: Knob): string => { try { assert.deepStrictEqual(a, b); return "eq"; } catch { return "neq"; } };
+console.log(eq(g, g2), eq(g, h), eq(h, g2));
+n = 3;
+console.log(eq(g, g2), eq(g, h));
+const p = { get v() { return n; }, w: 1 };
+const q = { get v() { return 3; }, w: 1 };
+const peq = (a: typeof p, b: typeof p): string => { try { assert.deepStrictEqual(a, b); return "eq"; } catch { return "neq"; } };
+console.log(peq(p, q));
+n = 4;
+console.log(peq(p, q));
+`,
+  ),
 ];
 
 const REFUSALS: { row: Row; expected: string }[] = [

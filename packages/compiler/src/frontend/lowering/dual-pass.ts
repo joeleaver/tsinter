@@ -31,7 +31,7 @@ import { strictAt } from "./integrity-writes.js";
 import type { Lowerer } from "./lowerer.js";
 
 /** Function-name prefixes whose bodies handle dual members themselves. */
-const RAW_PREFIXES = ["%dual.", "%rec.width.", "%util.insp.", "%dualjson."];
+const RAW_PREFIXES = ["%dual.", "%rec.width.", "%util.insp."];
 
 const ref = (localId: string, type: IrType, loc: SrcLoc): IrExpr => ({ kind: "varRef", localId, type, loc });
 const isUndef = (operand: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "isUndef", operand, type: BOOL, loc });
