@@ -130,7 +130,7 @@ function mixedStrings(count: number, seed: number): [string, string][] {
  * supplementary planes, the BMP and the Tibetan vowels, then optionally a
  * starter, paired with a canonically equivalent or shuffled twin — the
  * shapes where ICU re-reads raw text after a failed contraction lookahead
- * (collation.ts markQuirks). */
+ * (collationb/quirks.ts markQuirks). */
 function starterMarkStrings(count: number, seed: number): [string, string][] {
   const r = rng(seed);
   const D = collationTables();

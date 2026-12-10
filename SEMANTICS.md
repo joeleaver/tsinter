@@ -10836,7 +10836,7 @@ it on), `-1`, `0` or `1`. Canonically equivalent spellings mostly compare
 equal, and where ICU's own iterator makes them differ this tier does the
 same (or stops by name, (c)): after a contraction starter (и, ྲ, ཱ, …) whose lookahead matches
 nothing, a run of combining marks ending in a BMP mark right after a
-supplementary one is re-read in its raw order (`collation.ts`,
+supplementary one is re-read in its raw order (`collationb/quirks.ts`,
 markQuirks), so `"и\u{10AE5}\u3099"` and `"и\u3099\u{10AE5}"` differ, as
 in Node. On the WasmGC lanes that is the whole of Unicode — case and
 accents ordered by level, contractions and the prefix rule, Hangul, Han in
