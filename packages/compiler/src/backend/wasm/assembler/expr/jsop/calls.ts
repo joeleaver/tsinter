@@ -153,7 +153,7 @@ export const jsOpCallsPart = {
             if (callee.kind === "jsOp" && callee.op === "globalGet" && callee.name === "RegExp") {
               // Unit F1: the island's `new RegExp(source, flags)` — the
               // boundary's own synthesis for a regex crossing into `any`
-              // (lower-island.ts) and the plain spelling — over strings
+              // (lowering/island/marshal-in.ts islandRegexpOf) and the plain spelling — over strings
               // known at compile time (literals, or `.source`/`.flags` of
               // a const regex literal): compiled like a static literal
               // and boxed as an island RegExp (dyn.ts's objRegex). A

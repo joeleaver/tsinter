@@ -195,7 +195,7 @@ export function isObjModelNode(rec: Record<string, unknown>): boolean {
 }
 
 /** Unit A2: the island's `Object.create(...)` call — jsOp callMethod
- * "create" over globalGet("Object"), the shape lower-island.ts builds. */
+ * "create" over globalGet("Object"), the shape lowering/calls/object-static.ts builds. */
 export function isIslandObjectCreate(rec: Record<string, unknown>): boolean {
   if (rec["kind"] !== "jsOp" || rec["op"] !== "callMethod" || rec["name"] !== "create") return false;
   const args = rec["args"];

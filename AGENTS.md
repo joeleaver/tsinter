@@ -101,8 +101,9 @@ is outside the class body); the class is not exported from the package.
 `FetchBuilder` (`backend/wasm/fetch.ts`, parts under `backend/wasm/fetchb/`),
 `FsLaddersBuilder` (`backend/wasm/fs-ladders.ts`, parts under `backend/wasm/fsl/`),
 `PromiseBuilder` (`backend/wasm/promises.ts`, parts under `backend/wasm/promisesb/`),
-`BigBuilder` (`backend/wasm/bigint.ts`, parts under `backend/wasm/bigintb/`) and
-`DgramBuilder` (`backend/wasm/dgram.ts`, parts under `backend/wasm/dgramb/`)
+`BigBuilder` (`backend/wasm/bigint.ts`, parts under `backend/wasm/bigintb/`),
+`DgramBuilder` (`backend/wasm/dgram.ts`, parts under `backend/wasm/dgramb/`) and
+`LlhttpBuilder` (`backend/wasm/http-llhttp.ts`, parts under `backend/wasm/llhttpb/`)
 are split the same way.
 Each class's parts are listed, and checked against what its file installs,
 in one of `packages/compiler/test/wasm-install-part-*.test.ts` (a split

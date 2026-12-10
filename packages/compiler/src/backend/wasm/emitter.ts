@@ -2789,7 +2789,7 @@ export class Assembler {
 
   /* ── the import bridge's promise machinery (increment 21, stage C) ────
    *
-   * `Promise.resolve().then(builder)` (lower-island.ts:365–380) and
+   * `Promise.resolve().then(builder)` (lowering/island/dynamic-import.ts lowerOwnModuleImport) and
    * `jsBridgePromise` both need ONE new reaction shape beyond Promise.all
    * /race's: "run a handler closure with the settled value, then settle a
    * DESTINATION promise with whatever it returns — adopting a thenable
@@ -2903,7 +2903,7 @@ export class Assembler {
    * finalizeDynProm chooses: today's two instructions in an ungated module,
    * a dyn-box test falling back to %w.dynprom.view in a gated one.
    *
-   * THE IMPORT SPINE IS HELD FIXED. lower-island.ts's lowerOwnModuleImport
+   * THE IMPORT SPINE IS HELD FIXED. lowering/island/dynamic-import.ts's lowerOwnModuleImport
    * synthesizes `jsBridgePromise(jsOp then(jsOp resolve(globalGet
    * "Promise"), builder))`; isImportSpineThen recognizes exactly that IR
    * shape and keeps the original thenRx + copying bridge for it. Its
