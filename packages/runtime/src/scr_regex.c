@@ -984,7 +984,7 @@ static double scr_rx_to_uint32(double x) {
  * whole code points, so a search hit between the halves of a surrogate
  * pair is no split point (S066). Captures splice into the result (S066),
  * a nonparticipating one as "" (S064). The wasm tier's split is the same
- * algorithm (regex-state.ts). */
+ * algorithm (regex-stateb/split.ts). */
 static ScrArr *scr_regex_split_core(ScrStr *s, ScrRegex *re, double raw, bool has) {
   scr_rx_enter(re);
   double lim = has ? scr_rx_to_uint32(raw) : 4294967295.0;

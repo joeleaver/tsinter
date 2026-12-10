@@ -35,8 +35,8 @@ export const reInterpExecPart = {
    * array: the start of the subject (^, \b, lookbehind, a backward
    * step) is `begin`, its end `end`, and every position — the start
    * index, the captures — is an ABSOLUTE index into the array. exec sets
-   * the window to the whole array; execW (regex-state.ts's view entry
-   * points) to a view's span, so a view is matched in place and never
+   * the window to the whole array; execW (regex-stateb/views.ts's view
+   * entry points) to a view's span, so a view is matched in place and never
    * copied. The window lives in two module globals (the matcher never
    * re-enters: nothing it calls runs user code or another match — the
    * shared backtrack stack's own invariant). An unwindowed matcher (the
