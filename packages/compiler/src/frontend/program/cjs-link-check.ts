@@ -4,7 +4,8 @@
  * record does not have it). */
 
 import * as ts from "../ts7/adapter.js";
-import { type ScrDiagnostic, unsupportedDiag } from "../../diagnostics/diagnostic.js";
+import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
+import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { resolveProjectImport } from "../resolve.js";
 import { isNpmStaticPackage, reportNpmStaticOffender } from "../npm-static.js";
 import { cjsLexerVisibleNames } from "../cjs-lexer.js";

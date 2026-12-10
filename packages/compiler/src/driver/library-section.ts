@@ -1,14 +1,7 @@
 /* A library build's IR section, resolved from its profile. */
 
-import {
-  libAsyncExportDiag,
-  libExportUnresolvedDiag,
-  libGenericExportDiag,
-  libUnmappableSignatureDiag,
-  LIB_INBOUND_BYTES_TRAP_CODE,
-  LIB_RUNTIME_TRAP_CODES,
-  type ScrDiagnostic,
-} from "../diagnostics/diagnostic.js";
+import { libAsyncExportDiag, libExportUnresolvedDiag, libGenericExportDiag, libUnmappableSignatureDiag, LIB_INBOUND_BYTES_TRAP_CODE, LIB_RUNTIME_TRAP_CODES } from "../diagnostics/registry/library.js";
+import { type ScrDiagnostic } from "../diagnostics/registry/diagnostic.js";
 import { profileRemediation, profileTeaching, type LibraryProfile } from "../library/profile.js";
 import { assembleTrapTeaching } from "../library/trap-teaching.js";
 import type { EntryExportInfo } from "../frontend/lib-exports.js";

@@ -20,7 +20,8 @@
  * pointer ownership needs an allocator/free contract, not a guess. */
 import { readFileSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { ffiProfileDiag, type ScrDiagnostic } from "../diagnostics/diagnostic.js";
+import { ffiProfileDiag } from "../diagnostics/registry/ffi.js";
+import { type ScrDiagnostic } from "../diagnostics/registry/diagnostic.js";
 
 export const FFI_PARAM_CLASSES = [
   "f64",

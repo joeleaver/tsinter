@@ -1,6 +1,6 @@
 /* The options and results of the package's entry points. */
 
-import type { ScrDiagnostic } from "../diagnostics/diagnostic.js";
+import type { ScrDiagnostic } from "../diagnostics/registry/diagnostic.js";
 import type { CoverageInput } from "../coverage/report.js";
 import type { NarrowingAssertStats } from "../frontend/lowering/narrowing-assert.js";
 import type { OverlayStats } from "../frontend/overlay/index.js";

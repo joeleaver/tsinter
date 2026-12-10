@@ -223,8 +223,8 @@ dyn runtime
 - boxed builders: dynFrom 19330/19476, dynArrLit 32922, arrLit jsval 35577, templates 35024/36815, 42777, 54968, 55993, fs-ladders 364/431, events 638/644, stream 3094/4933/6088, emitter 15428/44798/45389. Dense. 
 
 Static arrays, including [vd]
-- `new Array(n)`: FE lower-stdlib-members.ts:947 pushes slotUndef n times (ref.null for a jsval element) and raises the flag with an empty `holes` literal. Called from FE lower-classes.ts:5728 only if the type maps to an array.
-- `a.length = n` on typed arrays: FE lower-stdlib-members.ts lowerArrayLengthWrite; growth pushes slotUndef, raises the flag; shrink is splice.
+- `new Array(n)`: FE stdlib-members/array-length-fill.ts lowerNewArrayLength pushes slotUndef n times (ref.null for a jsval element) and raises the flag with an empty `holes` literal. Called from FE lower-classes.ts:5728 only if the type maps to an array.
+- `a.length = n` on typed arrays: FE stdlib-members/array-length-fill.ts lowerArrayLengthWrite; growth pushes slotUndef, raises the flag; shrink is splice.
 - Elisions `[1,,2]`: emitter 25450 (flag).
 - Array.from({length:n}) with no mapper: FE lower-containers.ts:3410 -> arrayNewLen 25490 (null slots; only unions filled; no flag). With mapper: pushes.
 - set past the end: arrays.ts setGrow/growGap 640-747 (fills null for dyn elements, sets flag).

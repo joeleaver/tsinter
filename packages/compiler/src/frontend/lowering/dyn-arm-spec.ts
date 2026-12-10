@@ -25,7 +25,7 @@ import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { BOOL, JSVAL, typeEquals, type IrExpr, type IrGlobal, type IrLocal, type IrStmt, type IrType } from "../../ir/nodes.js";
 import { PoisonError } from "./lower-errors.js";
-import { exitIsFresh } from "./island-views.js";
+import { exitIsFresh } from "./island-views/freshness.js";
 import { locOf } from "../program.js";
 import { dynArmKey, stripParens } from "./dyn-arm.js";
 

@@ -18,7 +18,7 @@ export { compileC } from "./backend/cc/compile.js";
 export { runtimeSrcDir } from "./backend/cc/toolchain.js";
 export { type CcOptions } from "./backend/cc/options.js";
 export { emitModule } from "./backend/emission/emitter.js";
-export type { ScrDiagnostic } from "./diagnostics/diagnostic.js";
+export type { ScrDiagnostic } from "./diagnostics/registry/diagnostic.js";
 export { renderAll, renderDiagnostic } from "./diagnostics/render.js";
 export { renderCoverage, type CoverageInput } from "./coverage/report.js";
 export {

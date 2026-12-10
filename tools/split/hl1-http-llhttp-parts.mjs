@@ -105,13 +105,13 @@ export const REPOINTS = [
   // Where each split class's parts are checked.
   [
     "packages/compiler/test/wasm-install-part.test.ts",
-    " * ladders' builder) and\n * wasm-install-part-promises.test.ts (the promise runtime's builder). */",
-    " * ladders' builder),\n * wasm-install-part-promises.test.ts (the promise runtime's builder) and\n * wasm-install-part-llhttp.test.ts (the llhttp parser's builder). */",
+    " * wasm-install-part-bigint.test.ts (the BigInt builder) and\n * wasm-install-part-dgram.test.ts (the node:dgram builder). */",
+    " * wasm-install-part-bigint.test.ts (the BigInt builder),\n * wasm-install-part-dgram.test.ts (the node:dgram builder) and\n * wasm-install-part-llhttp.test.ts (the llhttp parser's builder). */",
   ],
   // The list of split classes.
   [
     "AGENTS.md",
-    "`FsLaddersBuilder` (`backend/wasm/fs-ladders.ts`, parts under `backend/wasm/fsl/`) and\n`PromiseBuilder` (`backend/wasm/promises.ts`, parts under `backend/wasm/promisesb/`)\nare split the same way.\n",
-    "`FsLaddersBuilder` (`backend/wasm/fs-ladders.ts`, parts under `backend/wasm/fsl/`),\n`PromiseBuilder` (`backend/wasm/promises.ts`, parts under `backend/wasm/promisesb/`) and\n`LlhttpBuilder` (`backend/wasm/http-llhttp.ts`, parts under `backend/wasm/llhttpb/`)\nare split the same way.\n",
+    "`BigBuilder` (`backend/wasm/bigint.ts`, parts under `backend/wasm/bigintb/`) and\n`DgramBuilder` (`backend/wasm/dgram.ts`, parts under `backend/wasm/dgramb/`)\nare split the same way.\n",
+    "`BigBuilder` (`backend/wasm/bigint.ts`, parts under `backend/wasm/bigintb/`),\n`DgramBuilder` (`backend/wasm/dgram.ts`, parts under `backend/wasm/dgramb/`) and\n`LlhttpBuilder` (`backend/wasm/http-llhttp.ts`, parts under `backend/wasm/llhttpb/`)\nare split the same way.\n",
   ],
 ];

@@ -3,7 +3,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrType, SrcLoc } from "../../../../ir/nodes.js";
-import { DGRAM_LISTS } from "../../dgram.js";
+import { DGRAM_LISTS } from "../../dgramb/layout.js";
 import { Code } from "../../code.js";
 import { F64, type ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";

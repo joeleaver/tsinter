@@ -49,7 +49,8 @@
  * `note`, always prefixed with the profile's name — the tool's message
  * stays the tool's. */
 import { generateSurfaceManifest, type SurfaceEntryKind, type SurfaceManifestEntry } from "../coverage/surface-manifest.js";
-import { libFenceDiag, type ScrDiagnostic } from "../diagnostics/diagnostic.js";
+import { libFenceDiag } from "../diagnostics/registry/library.js";
+import { type ScrDiagnostic } from "../diagnostics/registry/diagnostic.js";
 import { AMBIENT_SURFACE_FNS } from "../frontend/lowering/surfaces/ambient.js";
 import { BUILTIN_MODULE_CONSTS } from "../frontend/lowering/surfaces/module-lookup.js";
 import { BUILTIN_MODULE_FNS, BUILTIN_MODULE_FN_ALIASES } from "../frontend/lowering/surfaces/module-fns.js";

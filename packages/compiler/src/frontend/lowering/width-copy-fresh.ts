@@ -47,7 +47,7 @@ export function isWritten(cx: WidthCx, t: IrType, fields: string[] | undefined, 
   const counts = (key: string): boolean =>
     (cx.written.get(key) ?? []).some((w) =>
       // Judging a dynamic crossing (S125 (c)): a view accessor's own write
-      // (island-views.ts) runs only for a store through that view, which
+      // (island-views/view-factory.ts) runs only for a store through that view, which
       // is noted as a dynamic write on its receiver where it is made.
       !((cx.judgingDyn || !cx.viewWritesLive) && /^%view\./.test(w.fn)) &&
       !(deadAfter !== null && w.fn === deadAfter.fn && w.top > deadAfter.top) &&

@@ -2,7 +2,8 @@
  * applies to a program's pre-emit diagnostics. */
 
 import { directiveCovers } from "../ts-directives.js";
-import { type ScrDiagnostic, tscPassthroughDiag } from "../../diagnostics/diagnostic.js";
+import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
+import { tscPassthroughDiag } from "../../diagnostics/registry/process.js";
 import * as ts from "../ts7/adapter.js";
 import { isNodeModulesPath } from "../resolve.js";
 import { npmStaticPackageOfPath } from "../npm-static.js";

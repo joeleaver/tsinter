@@ -12,7 +12,7 @@
 import type * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { PoisonError } from "./lower-errors.js";
-import { unsupportedDiag } from "../../diagnostics/diagnostic.js";
+import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { nodeClassLabel, type IrType, type SrcLoc } from "../../ir/nodes.js";
 
 /** Refuse `surface` (a key walk: "Object.keys", "for-in", "Object.hasOwn",

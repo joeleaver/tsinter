@@ -15,7 +15,8 @@ import {
 } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { PoisonError } from "../lower-errors.js";
-import { ffiBindingDiag, ffiSignatureDiag, type ScrDiagnostic } from "../../../diagnostics/diagnostic.js";
+import { ffiBindingDiag, ffiSignatureDiag } from "../../../diagnostics/registry/ffi.js";
+import { type ScrDiagnostic } from "../../../diagnostics/registry/diagnostic.js";
 
 function ffiTypeForClass(
   cls: IrFfiImport["params"][number] | IrFfiImport["returns"],

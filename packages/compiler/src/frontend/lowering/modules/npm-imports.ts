@@ -9,7 +9,8 @@ import { NpmGraphBuilder, packageNameOfPath, probeNodeImportRefusal, probeNodeRe
 import { isNpmStaticPackage } from "../../npm-static.js";
 import { isJsSourceFileName, isRelativeSpecifier } from "../../shared.js";
 import { canonicalBuiltinModule, locOf, resolveNpmImport } from "../../program.js";
-import { npmEmbedFailedDiag, requiresDynamicImportDiag, unsupportedDiag } from "../../../diagnostics/diagnostic.js";
+import { npmEmbedFailedDiag, requiresDynamicImportDiag } from "../../../diagnostics/registry/dynamic.js";
+import { unsupportedDiag } from "../../../diagnostics/registry/unsupported.js";
 import { IrExpr, IrStmt, JSVAL, STRING } from "../../../ir/nodes.js";
 import { createRequireSpecOf } from "../builtins/create-require.js";
 import type { FileParts } from "./files.js";

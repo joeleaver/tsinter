@@ -1,5 +1,5 @@
 /* SEMANTICS.md S156: a typed value's integrity level, seen and raised
- * through its live VIEW (island-views.ts viewFactory, class-views.ts
+ * through its live VIEW (island-views/view-factory.ts viewFactory, class-views.ts
  * classViewFactory) in dynamic code.
  *
  * `Object.isFrozen`, `isSealed` and `isExtensible` of a dynamic value lower

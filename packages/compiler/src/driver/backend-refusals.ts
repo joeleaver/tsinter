@@ -3,7 +3,7 @@
 import { CcCompileError } from "../backend/cc/options.js";
 import { LlvmUnsupportedError } from "../backend/llvm/emitter.js";
 import { WasmUnsupportedError } from "../backend/wasm/emitter.js";
-import type { ScrDiagnostic } from "../diagnostics/diagnostic.js";
+import type { ScrDiagnostic } from "../diagnostics/registry/diagnostic.js";
 import { firstBigintSite, moduleUsesBigint, type IrModule, type SrcLoc } from "../ir/nodes.js";
 
 /** An alternate backend's tier refusal as a diagnostic — LLVM's and

@@ -2,7 +2,7 @@
  * refuse. */
 
 import * as ts from "../ts7/adapter.js";
-import type { ScrDiagnostic } from "../../diagnostics/diagnostic.js";
+import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import type { AdoptedOptions } from "../package-options.js";
 
 export interface LoadResult {

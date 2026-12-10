@@ -26,7 +26,7 @@
  *   }
  */
 import { readFileSync } from "node:fs";
-import type { ScrDiagnostic } from "../diagnostics/diagnostic.js";
+import type { ScrDiagnostic } from "../diagnostics/registry/diagnostic.js";
 
 /** The scalar classes (one wasm value each). */
 export const SCALAR_CLASSES = ["bool", "s8", "u8", "s16", "u16", "s32", "u32", "s64", "u64", "f32", "f64"] as const;

@@ -6,7 +6,7 @@
  * code and ordered by impact. Built entirely from what the lowerer already
  * collects — the diagnostics registry is the coverage taxonomy.
  */
-import type { Milestone, ScrDiagnostic } from "../diagnostics/diagnostic.js";
+import type { Milestone, ScrDiagnostic } from "../diagnostics/registry/diagnostic.js";
 import { renderAll } from "../diagnostics/render.js";
 import type { LowerStats } from "../frontend/lowering/lower-api.js";
 import type { NpmBuiltinUse, NpmLazyTrap } from "../frontend/npm.js";

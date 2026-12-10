@@ -17,7 +17,7 @@ import * as ts from "../ts7/adapter.js";
 import { basename } from "node:path";
 import type { Lowerer } from "./lowerer.js";
 import { PoisonError } from "./lower-errors.js";
-import { unsupportedDiag } from "../../diagnostics/diagnostic.js";
+import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import type { IrType, SrcLoc } from "../../ir/nodes.js";
 
 const where = (n: ts.Node): string => {
