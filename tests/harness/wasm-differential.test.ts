@@ -3795,6 +3795,13 @@ const TIER_FLOOR: string[] = [
   // Unit IT4 (S115 ambient-global note): an ambient global of a record,
   // array or class type hands back the program's own value by reference.
   "3061-ambient-global-own-views/main.ts",
+  // S157: an interface implemented by one program class is that class.
+  "3065-iface-sole-class-basics.ts",
+  "3066-iface-sole-class-subclass.ts",
+  "3067-iface-sole-class-containers.ts",
+  "3068-iface-sole-class-gameobject.ts",
+  "3069-iface-sole-class-extends.ts",
+  "3070-iface-sole-class-printing.ts",
   // The program installs globals: `globalThis.k = v` and
   // `Object.assign(globalThis, { k, … })` write the global object.
   "3080-globalthis-write-dts/main.ts",

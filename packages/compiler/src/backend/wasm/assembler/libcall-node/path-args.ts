@@ -2,7 +2,7 @@
  * packed join / resolve list) and the one-path resolve url.ts uses.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { emitFlatCast } from "../../strings.js";
+import { emitFlatCast } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
 import { I32 } from "../../module.js";
 import type { Assembler } from "../../emitter.js";

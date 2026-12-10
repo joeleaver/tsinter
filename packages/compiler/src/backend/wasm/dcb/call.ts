@@ -3,7 +3,7 @@
  *
  * Installed on DcBuilder.prototype by installPart (dc.ts). */
 import { Code } from "../code.js";
-import { emitFlatCast } from "../strings.js";
+import { emitFlatCast } from "../stringsb/flat.js";
 import { DK, DYN_NUM, DYN_REF, OBJ_PROTO, OBJ_PROTO_PLAIN } from "../dynb/layout.js";
 import { I32 } from "../module.js";
 import type { DcBuilder } from "../dc.js";

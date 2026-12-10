@@ -3,7 +3,7 @@
  * Installed on InspectBuilder.prototype by installPart (inspect.ts). */
 import { Code } from "../code.js";
 import { emitCfItem } from "../inspect-arr-items.js";
-import { emitFlatCast } from "../strings.js";
+import { emitFlatCast } from "../stringsb/flat.js";
 import {
   BYTES_PAYLOAD_IS_BUFFER,
   DK,

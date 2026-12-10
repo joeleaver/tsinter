@@ -3,7 +3,7 @@
  * by.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { emitFlat, emitFlatInline, emitIfFlat } from "../../strings.js";
+import { emitFlat, emitFlatInline, emitIfFlat } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
 import { I32 } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";

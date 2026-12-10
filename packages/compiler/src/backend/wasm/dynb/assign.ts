@@ -2,7 +2,7 @@
  *
  * Installed on DynBuilder.prototype by installPart (dyn.ts). */
 import { Code } from "../code.js";
-import { emitFlatCast } from "../strings.js";
+import { emitFlatCast } from "../stringsb/flat.js";
 import { assignArr } from "../dyn-arr-assign.js";
 import { emitObjMemberWalk, ownEnumWalkLocalTypes, ownEnumWalkLocalsAt } from "../dyn-assign-walk.js";
 import { I32 } from "../module.js";
