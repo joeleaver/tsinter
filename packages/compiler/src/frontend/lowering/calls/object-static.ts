@@ -2,6 +2,7 @@
 import { lowerObjectIntegrity } from "../lower-integrity.js";
 import { lowerArrayExtrasAssign } from "../array-extras/members.js";
 import { lowerArrayExtrasDefine } from "../array-extras/define.js";
+import { lowerRecordAttrsDefine } from "../record-attrs/define.js";
 import { lowerArrayExtrasKeys } from "../array-extras/keys.js";
 import { lowerArrayExtrasValues } from "../array-extras/values.js";
 import * as ts from "../../ts7/adapter.js";
@@ -66,6 +67,11 @@ import { v8SpreadSpelling } from "./v8-spelling.js";
       // Object.defineProperty onto an array or tuple (array-extras/).
       const xd = lowerArrayExtrasDefine(L, call, member);
       if (xd !== null) return xd;
+    }
+    {
+      // Object.defineProperty onto an index-signature record (record-attrs/).
+      const rd = lowerRecordAttrsDefine(L, call, member);
+      if (rd !== null) return rd;
     }
     // Object.is — the spec's SameValue over the static kinds. Number
     // pairs take the runtime SameValue (NaN equals NaN, +0 differs from

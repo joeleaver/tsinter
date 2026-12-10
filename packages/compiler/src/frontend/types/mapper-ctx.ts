@@ -95,6 +95,11 @@ export interface TypeMapperCtx {
    * `unknown` and `object` map to jsval too — the island value is the
    * only user-visible dynamic representation. */
   sharedDynamic?: boolean;
+  /** The index value types (stableTypeKey) some Object.defineProperty onto
+   * an index-signature record names, found by a previous lowering pass:
+   * the shapes with those index values whose named members fit map to the
+   * keyed representation (keyed-index.ts). */
+  keyedLive?: ReadonlySet<string>;
   /** Units U3 + U4 (lowering/objmodel/es5-analysis.ts): the program's JavaScript reaches
    * the object model, so a JavaScript empty object literal's type is a
    * dynamic object, not the empty record. */

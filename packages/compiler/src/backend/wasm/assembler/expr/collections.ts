@@ -502,8 +502,19 @@ export const exprCollectionsPart = {
           return;
         }
         this.walkExpr(e.obj);
+        // An attribute-carrying record lists its enumerable keys unless
+        // the node asks for all of them (assembler/extras/attr-keys.ts).
+        const shape = this.recordShapes.get(objT.shapeId)!;
+        const attrs = e.all !== true && this.recordAttrSlot(shape) !== null;
+        const recT = { kind: "ref" as const, nullable: true, typeIndex: info.struct };
+        const rec = attrs ? this.acquireScratch(recT) : -1;
+        if (attrs) code.localTee(rec);
         code.structGet(info.struct, info.fieldIndex.size);
         code.call(this.maps.keysJsOrder(info.overflow, vecInfo.struct, vecInfo.bufType));
+        if (attrs) {
+          this.emitVisibleOvfKeys(code, vecInfo, shape, info.struct, () => code.localGet(rec));
+          this.releaseScratch(recT, rec);
+        }
         if (e.part !== undefined) code.call(this.ovfKeysPartHelper(vecInfo, e.part));
         return;
       }

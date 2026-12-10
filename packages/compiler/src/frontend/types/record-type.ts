@@ -28,6 +28,7 @@ import { contextResolutions, mapRecordStack, mapType } from "./map-type.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
 import { isNodeOptionRecordType, isNodeOptionMember, nodeOptionMemberSlot, slotOfMember } from "./node-options.js";
 import { isCjsExportLiteral } from "./provenance.js";
+import { keyedIndexShape } from "./keyed-index.js";
 import { hookDepth, frameHookDepth } from "./record-groups.js";
 import { esOwnKeyOrder, unitOnlyUnion, isUnitOnlyTsType } from "./type-queries.js";
 
@@ -262,6 +263,10 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
   // Node option records (NODE_OPTION_RECORDS) are data shapes by contract.
   const optionRecord = isNodeOptionRecordType(widened, ctx);
   if (!recordProvenanceOk(widened, checker, ctx) && !pureIndexShape && !anonymousEmpty && !optionRecord) return null;
+  // A program string-index shape whose named members all fit its index value is
+  // one plain keyed object (keyed-index.ts).
+  const keyed = keyedIndexShape(widened, indexValue, ctx);
+  if (keyed !== null) return keyed;
   // Checker-computed shapes (no user declaration) need two extra fences in
   // the member walk below; see the comments there.
   const computed = widened.isIntersectionType() || isMappedShape(widened);

@@ -211,6 +211,7 @@ import { lowerExprStatement } from "./stmts/expr-statement.js";
 import { lowerForOf } from "./stmts/for-of.js";
 import { classUnionInto, nearestClassArm } from "./lower-class-unions.js";
 import { typedIntegrityPass } from "./integrity-writes.js";
+import { recordAttrsPass } from "./record-attrs/writes.js";
 import { hybridWritePass } from "./record-order/hybrid-writes.js";
 import { orderNoteCopy } from "./record-order/copies.js";
 import { orderedFieldStmts } from "./record-order/key-walk.js";
@@ -850,6 +851,8 @@ export class Lowerer {
   readonly classUnionChecks: boolean;
   /** LowererMode.extrasLive: the cores whose values may carry named members. */
   readonly extrasLive: ReadonlySet<string>;
+  /** LowererMode.keyedLive: the index values whose shapes are keyed. */
+  readonly keyedLive: ReadonlySet<string>;
   /** LowererMode.narrowingFacts: assert mode's marks and counts, or null. */
   readonly narrowingAssert: NarrowingAssert | null;
   /** LowererMode.sharedDynamic: one dynamic world (wasm lanes) — `any`,
@@ -944,6 +947,7 @@ export class Lowerer {
     this.undefSlots = mode.undefSlots ?? false;
     this.classUnionChecks = mode.classUnionChecks ?? false;
     this.extrasLive = mode.extrasLive ?? new Set();
+    this.keyedLive = mode.keyedLive ?? new Set();
     this.narrowingAssert = mode.narrowingFacts ? new NarrowingAssert(mode.narrowingFacts, mode.narrowingMarks ?? true) : null;
     this.startupCrash = mode.startupCrash ?? null;
     this.ffiImports = mode.ffiImports ?? [];
@@ -978,6 +982,7 @@ export class Lowerer {
       dynamic: this.dynamic,
       engine: this.engine,
       sharedDynamic: this.sharedDynamic,
+      ...(mode.keyedLive !== undefined ? { keyedLive: mode.keyedLive } : {}),
       hostFetch: this.hostFetch,
       // fileTag is filled just below; the hook is only ever CALLED during
       // lowering, long after the constructor completes.
@@ -1918,6 +1923,13 @@ export class Lowerer {
     islandViewPass(this, [...functions, ...this.implicitFns]);
     functions.push(...this.liftedFns);
     functions.push(...this.implicitFns);
+    // SEMANTICS.md S160: keyed writes and deletes honor the attributes
+    // Object.defineProperty gave an index-signature record.
+    {
+      const liftedBefore = this.liftedFns.length;
+      recordAttrsPass(this, functions);
+      functions.push(...this.liftedFns.slice(liftedBefore));
+    }
     // SEMANTICS.md S156: writes to a frozen typed representation are guarded.
     {
       const liftedBefore = this.liftedFns.length;

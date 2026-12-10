@@ -481,7 +481,7 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
       }
       const ksT = arrayOf(STRING);
       body.push(
-        { kind: "varDecl", localId: "ks.0", init: { kind: "recordOvfKeys", obj: r, shapeId: recvT.shapeId, type: ksT, loc }, loc },
+        { kind: "varDecl", localId: "ks.0", init: { kind: "recordOvfKeys", obj: r, shapeId: recvT.shapeId, all: true, type: ksT, loc }, loc },
         {
           kind: "for",
           init: { kind: "varDecl", localId: "i.0", init: num(0), loc },

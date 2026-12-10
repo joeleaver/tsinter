@@ -224,8 +224,11 @@ export type IrExprDyn =
    * them from the shape). Never throws. With `part` (GH #227, WasmGC
    * lanes only): "index" lists only the canonical array-index keys (the
    * ascending prefix), "named" only the rest, in insertion order — the
-   * keys an order vector's markers stand for. */
-  | { kind: "recordOvfKeys"; obj: IrExpr; shapeId: string; part?: "index" | "named"; type: IrType; loc: SrcLoc }
+   * keys an order vector's markers stand for. On a shape whose values
+   * carry property attributes (Object.defineProperty onto an index-
+   * signature record, WasmGC lanes), only the enumerable keys are listed
+   * unless `all` is set (a presence test lists every own key). */
+  | { kind: "recordOvfKeys"; obj: IrExpr; shapeId: string; part?: "index" | "named"; all?: true; type: IrType; loc: SrcLoc }
   /** GH #132: a record's own-key ORDER, as V8 keeps it — a number[] laid
    * out as one presence flag per field of recordOrderFields(shape) (1 =
    * own key) followed by the field numbers of its own keys in creation

@@ -225,6 +225,10 @@ export interface LowererMode {
   /** The core types (typeKeys) a previous pass gave named members
    * (array-extras/live.ts): their printers and key lists read the table. */
   extrasLive?: ReadonlySet<string>;
+  /** The index value types (types/keyed-index.ts stableTypeKey) a previous
+   * pass's Object.defineProperty onto an index-signature record named
+   * (record-attrs/live.ts): their shapes take the keyed layout. */
+  keyedLive?: ReadonlySet<string>;
   /** LowerOptions.narrowingAssert / narrowingOverlay: the analysis'
    * facts, for the emit passes only (discovery's IR is discarded). */
   narrowingFacts?: NarrowingFacts | null;

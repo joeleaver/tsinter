@@ -49,7 +49,7 @@ export const throwType = (message: IrExpr, loc: SrcLoc): IrStmt => ({
 export const tableOf = (v: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "arrExtras", value: v, type: JSVAL, loc });
 
 /** `Object.hasOwn(tbl, key)` over a table local that may hold undefined. */
-function hasOwn(tbl: IrExpr, key: string | IrExpr, loc: SrcLoc): IrExpr {
+export function hasOwn(tbl: IrExpr, key: string | IrExpr, loc: SrcLoc): IrExpr {
   const d: IrExpr = { kind: "dynFromJsval", value: tbl, type: DYN, loc };
   const k = typeof key === "string" ? str(key, loc) : key;
   return and(truthy(tbl, loc), { kind: "libCall", fn: "dyn.hasOwn", args: [d, k], type: BOOL, loc }, loc);

@@ -17,7 +17,7 @@
  * and an optional one on any other shape that holds undefined stops by name
  * (S091: absent and undefined are one state there). */
 import {
-  BOOL, F64, STRING, arrayOf, isUnitType,
+  BOOL, F64, JSVAL, STRING, arrayOf, isUnitType, typeKey,
   type IrExpr, type IrRecordShape, type IrStmt, type IrType, type SrcLoc,
 } from "../../ir/nodes.js";
 import type { ClassInfo } from "./classes/class-info.js";
@@ -124,6 +124,19 @@ export function lift(L: Lowerer, key: string, params: { id: string; type: IrType
   return name;
 }
 
+/** On a record whose keys Object.defineProperty gave attributes
+ * (record-attrs/), a key's attributes are not its record's level: a
+ * non-extensible or sealed record with keys and attributes stops by name
+ * before its integrity is answered from the level (SEMANTICS.md S160). */
+function attrPresenceStop(o: IrExpr, n: IrExpr, loc: SrcLoc): IrStmt {
+  const lv: IrExpr = { kind: "typedLevel", value: o, type: F64, loc };
+  const between: IrExpr = { kind: "logical", op: "&&", left: { kind: "bin", op: ">=", left: lv, right: num(1, loc), type: BOOL, loc }, right: { kind: "bin", op: "<", left: lv, right: num(3, loc), type: BOOL, loc }, type: BOOL, loc };
+  const table: IrExpr = { kind: "jsOp", op: "truthy", args: [{ kind: "arrExtras", value: o, type: JSVAL, loc }], type: BOOL, loc } as IrExpr;
+  const cond: IrExpr = { kind: "logical", op: "&&", left: { kind: "logical", op: "&&", left: between, right: table, type: BOOL, loc }, right: { kind: "bin", op: ">", left: n, right: num(0, loc), type: BOOL, loc }, type: BOOL, loc };
+  const message = `Object.isFrozen/isSealed of a sealed or non-extensible index-signature record that Object.defineProperty gave attributes (SEMANTICS.md S160) is not supported yet [SC1090 at ${loc.file}]`;
+  return ifThen(cond, [{ kind: "runtimeFence", code: "SC1090", message, loc } as IrStmt], loc);
+}
+
 /** `%ti` presence helper of record shape `shapeId`: (o) → 0 | 1 | 2. */
 export function presenceHelper(L: Lowerer, shapeId: string, loc: SrcLoc): string {
   const shape = L.shapes.get(shapeId);
@@ -140,8 +153,9 @@ export function presenceHelper(L: Lowerer, shapeId: string, loc: SrcLoc): string
       body.push(ifThen(p.present, [ret(num(2, loc), loc)], loc));
     }
     if (shape.indexValue !== undefined) {
-      const keys: IrExpr = { kind: "recordOvfKeys", obj: o, shapeId, type: arrayOf(STRING), loc };
+      const keys: IrExpr = { kind: "recordOvfKeys", obj: o, shapeId, all: true, type: arrayOf(STRING), loc };
       const n: IrExpr = { kind: "arrIntrinsic", method: "length", receiver: keys, args: [], type: F64, loc };
+      if (shape.tuple !== true && L.sharedDynamic && L.extrasLive.has(typeKey(recT))) body.push(attrPresenceStop(o, n, loc));
       body.push(ifThen({ kind: "bin", op: ">", left: n, right: num(0, loc), type: BOOL, loc }, [ret(num(2, loc), loc)], loc));
     }
     body.push(ret(num(shape.fields.some((f) => isAccessorSlot(f.name)) ? 1 : 0, loc), loc));
@@ -241,7 +255,7 @@ export function writeHelper(L: Lowerer, site: WriteSite, loc: SrcLoc): string {
         body.push(ifThen({ kind: "strEq", negated: false, left: k, right: str(f.name, loc), type: BOOL, loc }, forField(f, str(f.name, loc)), loc));
       }
     }
-    const keys: IrExpr = { kind: "recordOvfKeys", obj: o, shapeId: shape.id, type: arrayOf(STRING), loc };
+    const keys: IrExpr = { kind: "recordOvfKeys", obj: o, shapeId: shape.id, all: true, type: arrayOf(STRING), loc };
     const at: IrExpr = { kind: "arrIntrinsic", method: "indexOf", receiver: keys, args: [k], type: F64, loc };
     return [...body, ...decide(ge(at, 0, loc), k)];
   });
