@@ -1091,6 +1091,7 @@ const CLAIM_FLOOR: string[] = [
   "3040-typed-freeze-arrays.ts",
   "3041-typed-freeze-arrays-sloppy/main.ts",
   "3042-template-strings-frozen-dyn.ts",
+  "3060-program-dts-records/main.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",
