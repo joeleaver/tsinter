@@ -3,7 +3,7 @@
  *
  * Installed on DynBuilder.prototype by installPart (dyn.ts). */
 import { Code } from "../code.js";
-import { emitFlatCast } from "../strings.js";
+import { emitFlatCast } from "../stringsb/flat.js";
 import { I32, type ValType } from "../module.js";
 import { DK, DYN_KIND, DYN_REF, FN_CLOS, EQ_HEAP } from "./layout.js";
 import { OBJPROTO_METHODS } from "./names.js";

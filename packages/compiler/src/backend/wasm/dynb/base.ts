@@ -6,7 +6,7 @@
 import { Code } from "../code.js";
 import { noteDynType } from "../ic-stats.js";
 import { VEC_LEN, emitArrGet, emitArrHas, emitArrMove, emitArrOwn, emitArrSet, type OwnReason } from "../dyn-array.js";
-import { emitFlatCast } from "../strings.js";
+import { emitFlatCast } from "../stringsb/flat.js";
 import { F64, I32, type ValType } from "../module.js";
 import { DK, DYN_KIND, DYN_REF, EQ_HEAP } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";

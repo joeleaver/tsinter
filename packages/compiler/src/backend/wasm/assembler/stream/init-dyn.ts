@@ -5,7 +5,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrExpr } from "../../../../ir/nodes.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "../../dynb/layout.js";
-import { emitFlatCast } from "../../strings.js";
+import { emitFlatCast } from "../../stringsb/flat.js";
 import { RS_AUTO_DESTROY, RS_EMIT_CLOSE, RS_SIDES } from "../../streamb/state.js";
 import { FIN_SIDE_R } from "../../streamb/layout.js";
 import { Code } from "../../code.js";

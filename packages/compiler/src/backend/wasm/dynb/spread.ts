@@ -5,7 +5,7 @@
 import { Code } from "../code.js";
 import { emitTypedNameReturn } from "../dyn-typed.js";
 import { dataViewPayloadT } from "../dyn-typed-ctor.js";
-import { emitFlatCast } from "../strings.js";
+import { emitFlatCast } from "../stringsb/flat.js";
 import { I32 } from "../module.js";
 import { DK, DYN_KIND, DYN_REF, BYTES_PAYLOAD_IS_BUFFER } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";

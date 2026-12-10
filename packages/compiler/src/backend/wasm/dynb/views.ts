@@ -5,7 +5,7 @@
  * Installed on DynBuilder.prototype by installPart (dyn.ts). */
 import { Code } from "../code.js";
 import { VEC_LEN } from "../dyn-array.js";
-import { emitFlatCast } from "../strings.js";
+import { emitFlatCast } from "../stringsb/flat.js";
 import { I32 } from "../module.js";
 import {
   DK,
