@@ -10,7 +10,7 @@ import { ambientUndefVarRootOf, nsUndefRead, nsWritableTarget } from "../lower-n
 import { lowerAmbientGlobalAssign } from "../ambient-globals.js";
 import { expandoWritableTarget, lowerExpandoAssignStmt } from "../lower-expando.js";
 import { nullishExprUnitOf, nullishGenericBindingUnitOf } from "../calls/nullish-bindings.js";
-import { lowerStreamUnderscoreAssign } from "../lower-stream.js";
+import { lowerStreamUnderscoreAssign } from "../stream/subclass.js";
 import { lowerHttpResPropertyAssignment } from "../server/http-res.js";
 import { lowerServerCloseOverrideAssignment } from "../server/net-server.js";
 import { createRequireCalleeFileOf, createRequireSpecOf } from "../builtins/create-require.js";

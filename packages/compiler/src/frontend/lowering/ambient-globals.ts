@@ -81,6 +81,7 @@ import { isStrictCodeAt } from "./calls/fn-decls.js";
 import { v8CallSpelling, v8SpreadSpelling } from "./calls/v8-spelling.js";
 import { declLeavesBinding, isTypeWorldDecl } from "../program/strip-model.js";
 import { crossesAsOwnView, ownViewExit } from "./ambient-own-view.js";
+import { stdlibGlobalNameOf } from "./surfaces.js";
 
 /** Object.prototype's own names: an ambient global spelled like one would
  * read the prototype's member in Node (the global object inherits it). */
@@ -157,26 +158,38 @@ export function ambientGlobalSymbolOf(L: Lowerer, ident: ts.Identifier): ts.Symb
   } finally {
     L.collecting = wasCollecting;
   }
-  if (sym === null || L.isStdlibSymbol(sym) || L.trapBindings.has(sym)) return null;
+  return sym !== null && isAmbientGlobalSymbol(L, sym) ? sym : null;
+}
+
+/** Is `sym` an ambient global binding (ambientGlobalSymbolOf's test, on a
+ * symbol already resolved: a bare name's, or the member symbol of
+ * `globalThis.k`, which for a `declare var`/`declare function` global is
+ * the same symbol)? */
+export function isAmbientGlobalSymbol(L: Lowerer, sym: ts.Symbol): boolean {
+  if (!omActive(L) || L.isStdlibSymbol(sym) || L.trapBindings.has(sym)) return false;
   let saw = false;
   for (const d of L.checker.declarationsOf(sym)) {
     if (isTypeWorldDecl(d)) continue;
-    if (declLeavesBinding(d)) return null;
+    if (declLeavesBinding(d)) return false;
     if (ts.isVariableDeclaration(d)) {
-      if (!ts.isIdentifier(d.name)) return null;
+      if (!ts.isIdentifier(d.name)) return false;
     } else if (!ts.isFunctionDeclaration(d)) {
-      return null;
+      return false;
     }
-    if (!ambientGlobalDeclSite(L, d)) return null;
+    if (!ambientGlobalDeclSite(L, d)) return false;
     saw = true;
   }
-  return saw ? sym : null;
+  return saw;
 }
 
 /* ── chains ─────────────────────────────────────────────────────────── */
 
 type Chain =
   | { kind: "root"; id: ts.Identifier }
+  /** `globalThis.k` (or `global.k`) naming an ambient global: a property
+   * read of the global object, so a name nothing defined reads undefined
+   * (no ReferenceError, unlike the bare name). `id` is the member name. */
+  | { kind: "gprop"; node: ts.PropertyAccessExpression; id: ts.Identifier }
   | { kind: "get"; node: ts.PropertyAccessExpression; name: string; base: Chain }
   | { kind: "call"; node: ts.CallExpression; base: Chain };
 
@@ -187,6 +200,7 @@ function chainOf(L: Lowerer, e: ts.Expression): Chain | null {
   if (ts.isIdentifier(x)) return ambientGlobalSymbolOf(L, x) !== null ? { kind: "root", id: x } : null;
   if (ts.isPropertyAccessExpression(x)) {
     if (x.questionDotToken !== undefined || !ts.isIdentifier(x.name)) return null;
+    if (globalThisAmbientMember(L, x)) return { kind: "gprop", node: x, id: x.name };
     const base = chainOf(L, x.expression);
     return base === null ? null : { kind: "get", node: x, name: x.name.text, base };
   }
@@ -199,7 +213,23 @@ function chainOf(L: Lowerer, e: ts.Expression): Chain | null {
 }
 
 function rootOf(c: Chain): ts.Identifier {
-  return c.kind === "root" ? c.id : rootOf(c.base);
+  return c.kind === "root" || c.kind === "gprop" ? c.id : rootOf(c.base);
+}
+
+/** Is `e` the global object itself, spelled `globalThis` or `global` (or a
+ * local alias of it), on a lane that models the global object? */
+export function isGlobalThisRef(L: Lowerer, e: ts.Expression): boolean {
+  const x = stripAssertions(e);
+  return omActive(L) && ts.isIdentifier(x) && stdlibGlobalNameOf(L, x) === "globalThis";
+}
+
+/** Is `pa` (`globalThis.k`) a member access naming an ambient global
+ * (isAmbientGlobalSymbol): a `declare var`/`declare function` global the
+ * program owns, which `typeof globalThis` lists as its own member? */
+export function globalThisAmbientMember(L: Lowerer, pa: ts.PropertyAccessExpression): boolean {
+  if (pa.questionDotToken !== undefined || !ts.isIdentifier(pa.name) || !isGlobalThisRef(L, pa.expression)) return false;
+  const sym = L.checker.getSymbolAtLocation(pa.name);
+  return sym !== undefined && isAmbientGlobalSymbol(L, sym);
 }
 
 /** The ambient global `e`'s evaluation reads first (the root of a
@@ -341,6 +371,7 @@ export function refuseProtoName(L: Lowerer, name: string, node: ts.Node): boolea
 
 function lowerChain(L: Lowerer, c: Chain): IrExpr {
   if (c.kind === "root") return globalRead(c.id.text, locOf(c.id));
+  if (c.kind === "gprop") return { kind: "jsOp", op: "getProp", name: c.id.text, args: [globalObjectValue(locOf(c.node))], type: JSVAL, loc: locOf(c.node) };
   if (c.kind === "get") return { kind: "jsOp", op: "getProp", name: c.name, args: [lowerChain(L, c.base)], type: JSVAL, loc: locOf(c.node) };
   const loc = locOf(c.node);
   const callee = stripAssertions(c.node.expression);
@@ -374,9 +405,14 @@ export function lowerAmbientGlobalUse(L: Lowerer, e: ts.Identifier | ts.Property
  * reference is "undefined", never the ReferenceError. */
 export function lowerAmbientGlobalTypeof(L: Lowerer, expr: ts.TypeOfExpression): IrExpr | null {
   const x = stripAssertions(expr.expression);
+  const loc = locOf(expr);
+  if (ts.isPropertyAccessExpression(x) && globalThisAmbientMember(L, x)) {
+    // `typeof globalThis.k`: the property's own typeof, undefined included
+    refuseProtoName(L, x.name.text, x.name);
+    return { kind: "jsOp", op: "typeof", args: [lowerChain(L, { kind: "gprop", node: x, id: x.name as ts.Identifier })], type: STRING, loc };
+  }
   if (!ts.isIdentifier(x) || ambientGlobalSymbolOf(L, x) === null) return null;
   refuseProtoName(L, x.text, x);
-  const loc = locOf(expr);
   return {
     kind: "ternary",
     cond: definedTest(x.text, loc),
@@ -415,6 +451,13 @@ export function lowerAmbientGlobalAssign(L: Lowerer, expr: ts.BinaryExpression):
     };
   }
   if (!ts.isPropertyAccessExpression(left) || left.questionDotToken !== undefined || !ts.isIdentifier(left.name)) return null;
+  if (globalThisAmbientMember(L, left)) {
+    // `globalThis.k = v`: [[Set]] on the global object, which creates the
+    // property when nothing defined it (a property write, never the
+    // bare name's ReferenceError); the receiver has no effects to order.
+    refuseProtoName(L, left.name.text, left.name);
+    return globalObjectSet(left.name.text, L.jsvalIn(L.lowerExpr(expr.right), expr.right), loc);
+  }
   const c = chainOf(L, left.expression);
   if (c === null) return null;
   refuseProtoName(L, rootOf(c).text, rootOf(c));
@@ -429,6 +472,11 @@ export function lowerAmbientGlobalAssign(L: Lowerer, expr: ts.BinaryExpression):
     ],
     loc,
   };
+}
+
+/** `globalThis[name] = value` as a statement ([[Set]] on the global object). */
+export function globalObjectSet(name: string, value: IrExpr, loc: SrcLoc): IrStmt {
+  return { kind: "exprStmt", expr: { kind: "jsOp", op: "setProp", name, args: [globalObjectValue(loc), value], type: VOID, loc }, loc };
 }
 
 /** The never-defined lowering's throw (`read`, a global.undefRead of

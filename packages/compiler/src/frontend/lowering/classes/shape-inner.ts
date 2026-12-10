@@ -13,7 +13,7 @@ import { isGenericCallableMemberType } from "../../types/record-type.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { npmStaticPackageOfPath } from "../../npm-static.js";
 import { uniqueSymbolKeyOf } from "../exprs/field-target.js";
-import { STREAM_API_MEMBERS, STREAM_PROP_MEMBERS, UNDERSCORE_METHODS, streamCtorShape } from "../lower-stream.js";
+import { STREAM_API_MEMBERS, STREAM_PROP_MEMBERS, UNDERSCORE_METHODS, streamCtorShape } from "../stream/shared.js";
 import { emitOverrideShapeReason, type EmitOverrideRec } from "../lower-emitter.js";
 import { declSymbolOf } from "../modules/file-init.js";
 import { fenceEarlyNsMemberRef, nsMemberIdentOf } from "../lower-namespaces.js";

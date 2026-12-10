@@ -8,7 +8,7 @@ import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, arrayOf, typeEquals 
 import { isJsSourceFile, locOf } from "../../program.js";
 import { ForOfIterProjection, lowerForOfArrayIter, lowerForOfSearchParams } from "../containers/for-of-iters.js";
 import { lowerForOfMap, lowerForOfSet } from "../containers/for-of-map-set.js";
-import { streamSidesOf } from "../lower-stream.js";
+import { streamSidesOf } from "../stream/shared.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { probeLower } from "../exprs/probes.js";

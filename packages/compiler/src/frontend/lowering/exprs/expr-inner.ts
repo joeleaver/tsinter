@@ -91,6 +91,7 @@ import {
   nsUndefRead,
 } from "../lower-namespaces.js";
 import { lowerAmbientGlobalTypeof, lowerAmbientGlobalUse } from "../ambient-globals.js";
+import { lowerGlobalObjectAssign } from "../global-object-assign.js";
 import { expandoMemberRead } from "../lower-expando.js";
 import { lowerTlsRootCertificates } from "../server/tls.js";
 import { lowerStaticFieldRead } from "../classes/statics.js";
@@ -103,7 +104,7 @@ import { underConstAssertion } from "../../types/const-assertion.js";
 import { unitOnlyUnion } from "../../types/type-queries.js";
 import { lowerYield } from "../lower-generators.js";
 import { lowerBigIntLiteral } from "../lower-bigint.js";
-import { lowerStreamStateProperty } from "../lower-stream.js";
+import { lowerStreamStateProperty } from "../stream/properties.js";
 import { dtsAwaitedResult } from "../lower-dts.js";
 import { arraySpreadSpelling } from "./array-literal.js";
 import { builtinConvFnValue, requireBuiltinTokenUse } from "./builtin-tokens.js";
@@ -510,6 +511,11 @@ export function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
     // ... and the Object statics that list, copy, describe or seal it
     // (`Object.assign({}, globalThis)`): some lower statically over the
     // checker's `typeof globalThis`, so they stop here, by name.
+    // `Object.assign(globalThis, { k, … })` installs globals (global-object-assign.ts).
+    if (ts.isCallExpression(expr)) {
+      const installs = lowerGlobalObjectAssign(L, expr);
+      if (installs !== null) return installs;
+    }
     if (ts.isCallExpression(expr) && ts.isPropertyAccessExpression(expr.expression) && ts.isIdentifier(expr.expression.expression) &&
         expr.expression.expression.text === "Object" && GLOBAL_REFLECT_STATICS.has(expr.expression.name.text) &&
         expr.arguments.some((a) => isGlobalBox(L, a)) && L.isStdlibGlobal(expr.expression.expression, "Object")) {

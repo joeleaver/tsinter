@@ -19,7 +19,7 @@
  * pin) without this file needing to touch nexttick.ts's queue struct
  * directly — the scr_st_tick / scr_stream_dispatch_one split, ported.
  *
- * THE EMITDATA ABI DECISION (unpinned by the frontend — lower-stream.ts's
+ * THE EMITDATA ABI DECISION (unpinned by the frontend — lowering/stream/shared.ts's
  * IR-level 'data' tuple is always a single `bytes` value; nothing forces
  * a two-slot shape at the wasm boundary). This file boxes the delivered
  * chunk through dyn.ts's ordinary `boxBytes`/the general emitter dispatch
