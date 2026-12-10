@@ -154,7 +154,7 @@ import { lowerEnvToPairsHelper } from "./containers/index-merge.js";
 import { lowerSetMethodCall, lowerSetForEachCall, buildSetForEachFn } from "./containers/set.js";
 import { lowerRegexMethodCall, lowerStringMethodCall } from "./containers/string-regex.js";
 import { companionRejectionReason, execCompanionFor, type ExecCompanionEntry, type ExecCompanionUse } from "./lower-regex.js";
-import { lowerStreamModuleCall } from "./lower-stream.js";
+import { lowerStreamModuleCall } from "./stream/module-calls.js";
 import { lowerEmitOverrideSpec, type EmitSpecCtx, type EmitSpecRequest } from "./lower-emitter.js";
 import { builtinImportOf, stripTypeCasts, fencedBuiltinImportOf } from "./builtins/imports.js";
 import { createRequireBindingDecl, createRequireNamespaceDecl, createRequireSpecOf } from "./builtins/create-require.js";

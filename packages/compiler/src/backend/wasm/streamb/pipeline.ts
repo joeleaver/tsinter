@@ -307,14 +307,14 @@ export const sbPipelinePart = {
    * schedulePipelineFinal/dispatchPipelineFinal's own extra-hop tick
    * queue, probe12's own extra hop). Dispatches on PCTX_FINAL_KIND
    * exactly like fireOneFin dispatches on FE_KIND, but `this` is fixed
-   * to the LAST stage (STAGES[N-1] — lower-stream.ts's own `thisType =
+   * to the LAST stage (STAGES[N-1] — lowering/stream/module-calls.ts's own `thisType =
    * last.type` contract) rather than ROOT: pipeline()'s callback/promise
    * resolves against the destination stream, not any one watcher's own
    * stream.
    *
    * FIN_KIND_CB: PCTX_FINAL_THUNK is a `finThunkFor(...)`-built adapter,
    * the SAME destroyThunkSig() ABI fireOneFin's own CB branch calls
-   * through — finThunkFor is reused VERBATIM (lower-stream.ts's own
+   * through — finThunkFor is reused VERBATIM (lowering/stream/module-calls.ts's own
    * contract: pipeline's callback tuple is `[errorOrNull(L)]`, IDENTICAL
    * to finished()'s own shape, so no second thunk-building function was
    * needed).

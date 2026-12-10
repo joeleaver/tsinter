@@ -265,7 +265,7 @@ export const libcallStreamFlowPart = {
       }
       /* ── PASS 2 ─────────────────────────────────────────────────────── */
       case "readable.fromArr": {
-        // `Readable.from(array)` — lower-stream.ts's own single-source
+        // `Readable.from(array)` — lowering/stream/module-calls.ts's own single-source
         // special case (a bare string/Buffer) already arrives here
         // pre-wrapped as a one-element array, so this ONE path serves
         // both. `strings` is always a compile-time boolLit (lower-
@@ -294,7 +294,7 @@ export const libcallStreamFlowPart = {
         return true;
       }
       case "readable.setEncoding": {
-        // Always a compile-time strLit (lower-stream.ts's own
+        // Always a compile-time strLit (lowering/stream/'s own
         // construction, both the construction-chaining and method-call
         // forms) — dispatched HERE, by literal value, rather than at
         // runtime: utf8 and hex are the two ported encodings (1744's own
@@ -340,7 +340,7 @@ export const libcallStreamFlowPart = {
       }
       case "readable.pushStrEnc": {
         // `push(str, enc)`'s explicit per-call encoding — always a
-        // compile-time literal (lower-stream.ts:1519's own construction).
+        // compile-time literal (lowering/stream/methods.ts's own construction, lowerStreamMethodCall).
         const encArg = e.args[2]!;
         if (encArg.kind !== "strLit") {
           this.refuse("libCall:readable.pushStrEnc:dynamic-encoding", e.loc);
@@ -375,7 +375,7 @@ export const libcallStreamFlowPart = {
         // ONLY constructible stream-rooted class (every other root still
         // refuses at construction — pass 1's own scope note), so a
         // stream-sided "object" type here is always %Readable-compatible;
-        // anything else (a dyn/jsval receiver — lower-stream.ts admits
+        // anything else (a dyn/jsval receiver — lowering/stream/methods.ts admits
         // those too, per its own streamSidesOf check) has no lowering yet.
         if (e.args[0]!.type.kind !== "object") {
           this.refuse(`libCall:${e.fn}:non-static-stream-type`, e.loc);
@@ -431,7 +431,7 @@ export const libcallStreamFlowPart = {
       case "stream.pipeline":
       case "stream.pipelineDyn": {
         // args: [count(numLit), stage_0, ..., stage_{n-1}, cb] —
-        // lower-stream.ts's own convention (`f64Lit(streams.length,
+        // lowering/stream/module-calls.ts's own convention (`f64Lit(streams.length,
         // loc)`, count ALWAYS a compile-time literal — validate.ts's own
         // structural check already enforces `n >= 2` and the exact
         // arity, so this trusts it the same way stream.finished trusts
@@ -460,7 +460,7 @@ export const libcallStreamFlowPart = {
           }
           // finThunkFor is REUSED VERBATIM — pipeline's callback tuple is
           // `[errorOrNull(L)]`, IDENTICAL to finished()'s own shape
-          // (lower-stream.ts's own contract), so no second thunk-
+          // (lowering/stream/module-calls.ts's own contract), so no second thunk-
           // building function was needed.
           thunkIdx = this.finThunkFor(cbExpr.type, e.loc);
           if (thunkIdx === null) {
@@ -497,7 +497,7 @@ export const libcallStreamFlowPart = {
         code.localGet(ctxLocal);
         code.call(this.stream.pipelineRegisterCore());
         // Return value: the destination (last) stage — Node's own
-        // pipeline() return, lower-stream.ts's own `type: last.type`.
+        // pipeline() return, lowering/stream/module-calls.ts's own `type: last.type`.
         // Re-read from the SAME stagesLocal rather than keeping a
         // separate live copy of the last-walked stage.
         code.localGet(stagesLocal);

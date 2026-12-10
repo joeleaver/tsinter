@@ -1098,6 +1098,8 @@ const CLAIM_FLOOR: string[] = [
   "3068-iface-sole-class-gameobject.ts",
   "3069-iface-sole-class-extends.ts",
   "3070-iface-sole-class-printing.ts",
+  "3080-globalthis-write-dts/main.ts",
+  "3081-object-assign-globalthis-dts/main.ts",
   "300-if-else.ts",
   "301-while.ts",
   "302-for.ts",

@@ -826,7 +826,7 @@ export const BUILTIN_MODULE_FNS: Record<string, Record<string, BuiltinModuleFn |
   // exists so unlowered members fence module-qualified.
   test: {},
   // node:stream/promises lowers through the stream spoke too
-  // (lower-stream.ts — finished/pipeline's promise forms special-case
+  // (stream/module-calls.ts — finished/pipeline's promise forms special-case
   // their stream arguments exactly like the callback forms); the key
   // exists so unlowered members fence module-qualified.
   "stream/promises": {},
