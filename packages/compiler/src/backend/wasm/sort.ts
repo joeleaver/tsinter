@@ -10,7 +10,9 @@
  * emitter (static arrays) and dyn.ts (dynamic ones). */
 
 import { Code } from "./code.js";
-import { CCompiler, parseC, type CUnit } from "./csubset.js";
+import { CCompiler } from "./csubset.js";
+import { parseC } from "./csubsetb/parse.js";
+import type { CUnit } from "./csubsetb/ast.js";
 import { F64, I32, type ModuleBuilder, type ValType } from "./module.js";
 import type { VecInfo } from "./arrays.js";
 import { BUF, LEN } from "./vec/layout.js";
