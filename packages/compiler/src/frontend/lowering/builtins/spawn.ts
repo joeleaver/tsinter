@@ -4,7 +4,8 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
 import { conditionalSpreadOf } from "../exprs/object-literal-members.js";
-import { lowerOptionsValue, spawnValueCall } from "../lower-child-options.js";
+import { lowerOptionsValue } from "../child-options/shared.js";
+import { spawnValueCall } from "../child-options/spawn.js";
 import { BOOL, CHILD_T, F64, IrExpr, SPAWNRES_T, STRING, SrcLoc, arrayOf } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
 import { spawnOptionsAtRuntime } from "./exec-file.js";
@@ -242,7 +243,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
     const argsNode = expr.arguments.length === 3 ? expr.arguments[1] : undefined;
     const optsNode = expr.arguments[expr.arguments.length - 1];
     // The WasmGC lanes: an options VALUE (a typed SpawnOptions, a spread
-    // with overrides) is read at run time (lower-child-options.ts).
+    // with overrides) is read at run time (child-options/spawn.ts).
     if (L.undefSlots === true && optsNode && expr.arguments.length >= 2 && spawnOptionsAtRuntime(L, optsNode)) {
       const opts = lowerOptionsValue(L, optsNode, "spawn");
       return spawnValueCall(L, cmd, L.lowerChildArgsArg(argsNode, loc), opts, optsNode, loc);

@@ -1,5 +1,5 @@
 /* Object literals with a static shape (lowerObjectLiteral). */
-import { checkedExecEncodingLiteral } from "../lower-child-options.js";
+import { checkedExecEncodingLiteral } from "../child-options/encoding.js";
 import * as ts from "../../ts7/adapter.js";
 import { recordShapeMismatchDiag } from "../../../diagnostics/diagnostic.js";
 import type { Lowerer } from "../lowerer.js";

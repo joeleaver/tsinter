@@ -265,7 +265,8 @@ export type IrLibFnBufferProcess =
    * checks THROW (timeout, kill signal, file, args, cwd, env); after
    * them it never throws — the frontend's %execFileAsync helper reads
    * the result (spawnRes.errName/errno/status/signal) and builds Node's
-   * rejection with its properties (lower-child-options.ts). `raw`
+   * rejection with its properties
+   * (lowering/child-options/exec-file-async.ts). `raw`
    * captures stdout/stderr as latin1 strings, one code unit per byte. */
   | "cp.execFileRun"
   /** The result's errno as Node's code: "" when the child spawned,
