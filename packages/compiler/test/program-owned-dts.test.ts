@@ -6,7 +6,7 @@
  * 3060-program-dts-records runs the owned case end to end. */
 import { describe, expect, test } from "vitest";
 import { siblingJsCandidates } from "../src/frontend/types/program-dts.js";
-import { checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
+import { checkFenced, checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 
 const scratch = scratchDir("program-owned-dts");
 
@@ -46,12 +46,61 @@ const MTS_OVER_MJS: Row = {
   },
 };
 
+const HOOK_DTS = `declare var hook: ((n: number) => string) | undefined;
+declare var cb: ((s: string) => number) | null;
+`;
+
+const FUNC_OR_UNIT: Row = {
+  id: "PDTS-06 an owned .d.ts global typed function-or-undefined/null reads undefined, null and the live function in their arms",
+  files: {
+    "g.d.ts": HOOK_DTS,
+    "main.ts": `/// <reference path="./g.d.ts" />
+const G = globalThis as unknown as Record<string, unknown>;
+G.hook = undefined;
+G.cb = null;
+function report(tag: string): void {
+  if (typeof globalThis.hook === "function") console.log(tag, "hook", hook!(2));
+  else console.log(tag, "no hook", hook === undefined);
+  const c = cb;
+  console.log(tag, c === null ? "no cb" : c("four"));
+}
+report("before");
+let calls = 0;
+globalThis.hook = (n: number): string => \`hooked \${n} \${++calls}\`;
+G.cb = (s: string): number => s.length;
+report("after");
+const h = hook;
+if (h !== undefined) console.log(h(7), calls);
+`,
+  },
+};
+
+const FUNC_OR_UNIT_OTHER: Row = {
+  id: "PDTS-07 a function-or-undefined global holding a value of another kind stops by name",
+  files: {
+    "g.d.ts": HOOK_DTS,
+    "main.ts": `/// <reference path="./g.d.ts" />
+(globalThis as unknown as Record<string, unknown>).hook = 5;
+console.log("before");
+const h = hook;
+console.log(h === undefined);
+`,
+  },
+};
+
 const ISLAND = "values of type 'Pt' have no static representation";
 
 describe("program-owned declaration files", () => {
   test(OWNED.id, async () => {
     await checkRow(scratch, OWNED, "wasm");
     await checkRow(scratch, OWNED, "wasm-native");
+  });
+  test(FUNC_OR_UNIT.id, async () => {
+    await checkRow(scratch, FUNC_OR_UNIT, "wasm");
+    await checkRow(scratch, FUNC_OR_UNIT, "wasm-native");
+  });
+  test(FUNC_OR_UNIT_OTHER.id, async () => {
+    await checkFenced(scratch, FUNC_OR_UNIT_OTHER, "wasm-native", "before\n", "expected function at $, got number [SC1100]");
   });
   for (const row of [BESIDE_JS, AMBIENT_MODULE, MTS_OVER_MJS]) {
     test(row.id, async () => {
