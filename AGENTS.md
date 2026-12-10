@@ -90,7 +90,8 @@ is outside the class body); the class is not exported from the package.
 `ChildProcBuilder` (`backend/wasm/childproc.ts`, parts under `backend/wasm/childprocb/`),
 `ZlibBuilder` (`backend/wasm/zlib.ts`, parts under `backend/wasm/zlibb/`),
 `DateBuilder` (`backend/wasm/date.ts`, parts under `backend/wasm/dateb/`),
-`TlsBuilder` (`backend/wasm/tls.ts`, parts under `backend/wasm/tlsb/`) and
+`TlsBuilder` (`backend/wasm/tls.ts`, parts under `backend/wasm/tlsb/`),
+`X509Builder` (`backend/wasm/tls-x509.ts`, parts under `backend/wasm/tls-x509b/`) and
 `FnGen` (`backend/wasm/csubset.ts`, parts under `backend/wasm/csubsetb/`)
 are split the same way.
 Each class's parts are listed, and checked against what its file installs,

@@ -4,7 +4,7 @@
  * Installed on TlsBuilder.prototype by installPart (tls.ts). */
 import { A, type X } from "../asm.js";
 import { I32 } from "../module.js";
-import { PEM_ASN1, PEM_BAD_BASE64, PEM_BAD_END_LINE, PEM_NONCANON } from "../tls-x509.js";
+import { PEM_ASN1, PEM_BAD_BASE64, PEM_BAD_END_LINE, PEM_NONCANON } from "../tls-x509b/codes.js";
 import { TLS_ROOTS_COUNT, tlsRootsBytes } from "../tls-roots.js";
 import { OP_CA_STORE } from "./abi.js";
 import { K_STR, K_ARR, K_BYTES } from "./layout.js";
