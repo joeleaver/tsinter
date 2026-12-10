@@ -1,0 +1,96 @@
+/* %w.path.win32Resolve's closing step (pathb/win32-resolve.ts runs it after
+ * the scan loop): normalize the tail and build the result. */
+import { CH_BACKSLASH, CH_DOT } from "../chars.js";
+import type { PathBuilder } from "../../path.js";
+import type { Win32ResolveFrame } from "./frame.js";
+
+/** After the loop: normalizes the tail and joins dev, the separator and it
+ * into the result string ("." when empty). */
+export function emitJoinResult(this: PathBuilder, f: Win32ResolveFrame): void {
+  const { c, strT, DEV, TAIL, RESOLVEDABS, NORM, OUT } = f;
+  c.localGet(TAIL);
+  c.arrayLen();
+  c.arrayNewDefault(strT);
+  c.localSet(NORM);
+  c.localGet(NORM);
+  c.i32Const(0);
+  c.localGet(TAIL);
+  c.i32Const(0);
+  c.localGet(TAIL);
+  c.arrayLen();
+  c.arrayCopy(strT, strT);
+  c.localGet(NORM);
+  c.localGet(RESOLVEDABS);
+  c.i32Eqz();
+  c.i32Const(1);
+  c.call(this.normalizeStringHelper());
+  c.localSet(NORM);
+
+  c.localGet(RESOLVEDABS);
+  c.ifResult(this.strRef());
+  c.i32Const(1);
+  c.localGet(DEV);
+  c.arrayLen();
+  c.i32Add();
+  c.localGet(NORM);
+  c.arrayLen();
+  c.i32Add();
+  c.arrayNewDefault(strT);
+  c.localSet(OUT);
+  c.localGet(OUT);
+  c.i32Const(0);
+  c.localGet(DEV);
+  c.i32Const(0);
+  c.localGet(DEV);
+  c.arrayLen();
+  c.arrayCopy(strT, strT);
+  c.localGet(OUT);
+  c.localGet(DEV);
+  c.arrayLen();
+  c.i32Const(CH_BACKSLASH);
+  c.arraySet(strT);
+  c.localGet(OUT);
+  c.localGet(DEV);
+  c.arrayLen();
+  c.i32Const(1);
+  c.i32Add();
+  c.localGet(NORM);
+  c.i32Const(0);
+  c.localGet(NORM);
+  c.arrayLen();
+  c.arrayCopy(strT, strT);
+  c.localGet(OUT);
+  c.else_();
+  c.localGet(DEV);
+  c.arrayLen();
+  c.localGet(NORM);
+  c.arrayLen();
+  c.i32Add();
+  c.arrayNewDefault(strT);
+  c.localSet(OUT);
+  c.localGet(OUT);
+  c.i32Const(0);
+  c.localGet(DEV);
+  c.i32Const(0);
+  c.localGet(DEV);
+  c.arrayLen();
+  c.arrayCopy(strT, strT);
+  c.localGet(OUT);
+  c.localGet(DEV);
+  c.arrayLen();
+  c.localGet(NORM);
+  c.i32Const(0);
+  c.localGet(NORM);
+  c.arrayLen();
+  c.arrayCopy(strT, strT);
+  c.localGet(OUT);
+  c.arrayLen();
+  c.i32Eqz();
+  c.ifResult(this.strRef());
+  c.i32Const(CH_DOT);
+  c.arrayNewFixed(strT, 1);
+  c.else_();
+  c.localGet(OUT);
+  c.end();
+  c.end();
+}

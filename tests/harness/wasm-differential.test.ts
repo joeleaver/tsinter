@@ -3136,7 +3136,7 @@ const TIER_FLOOR: string[] = [
   // tier's last divergence from ===): (x!=x && y!=y) | (bits(x)==bits(y)),
   // a direct port of unions.ts's own already-tested union-payload
   // SameValue shape. Reached only for a statically-both-f64 operand pair
-  // (lowering/calls/object-static.ts's lowerObjectStaticCall); every other kind pair
+  // (lowering/calls/object-static-is.ts's lowerObjectIs); every other kind pair
   // already compiled before this pass. No register entry: the tier now
   // matches Node exactly on Object.is over every kind. 820 -> 821.
   "2561-object-is.ts",
