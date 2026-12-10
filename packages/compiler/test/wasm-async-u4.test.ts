@@ -564,9 +564,18 @@ test("G15 GEN: B-i: return inside a generator's finally", async () => {
   expect(diagnostics).toEqual(["SC1090:'return' out of a 'finally' block (it would replace the pending completion — restructure so the finally only cleans up) is not supported yet"]);
 });
 
-test("G16 GEN: B-i: spreading a generator of closures", async () => {
+// Spreading a generator lowers (the %gen.drain helper; corpus 3076 spreads
+// a generator of closures). What still refuses here is the closure capturing
+// a per-iteration loop binding inside the generator, the same backend fence
+// a for-of over this generator meets.
+test("G16 GEN: B-i: a generator of closures over a per-iteration loop binding", async () => {
   const { diagnostics, survey } = await refuseRow("G16", "function* g(): Generator<() => number, void, unknown> {\n  for (let i = 0; i < 3; i++) { const k = i; yield () => k; }\n}\nconst fs = [...g()];\nconsole.log(fs.map((f) => f()).join(\",\"));", "ts");
-  expect(diagnostics).toEqual(["SC1090:spreading 'Generator<() => number, void, unknown>' into a '(() => number)[]' literal (only a same-element-type array spreads) is not supported yet"]);
+  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (fn:async:boxed-in-loop); build with the LLVM backend (the default) or the reference C backend (--backend c)"]);
+});
+
+test("G16b GEN: B-i: the same generator of closures driven by for-of", async () => {
+  const { diagnostics } = await refuseRow("G16b", "function* g(): Generator<() => number, void, unknown> {\n  for (let i = 0; i < 3; i++) { const k = i; yield () => k; }\n}\nconst fs: (() => number)[] = [];\nfor (const f of g()) fs.push(f);\nconsole.log(fs.map((f) => f()).join(\",\"));", "ts");
+  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (fn:async:boxed-in-loop); build with the LLVM backend (the default) or the reference C backend (--backend c)"]);
 });
 
 test("G17 GEN: B-i: a void yield as a call operand", async () => {

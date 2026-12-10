@@ -3579,6 +3579,14 @@ the delegate is the method's generator, and an outer `.return()` or
 `finally` once for each, and here neither logs. Only a delegate that
 suspends inside a `try` with a `finally` (or a `catch`) can observe it.
 
+**Iterable records (SC2011 PR 3).** `yield*` over a record whose
+`[Symbol.iterator]()` member is an iterator-object method or a generator
+method delegates exactly as over the class forms above, so the same two
+cases apply: an outer `.return()` or `.throw()` (including the close a
+`break` out of `for (x of outer())` sends) does not reach the record's
+iterator `return()` or its generator member's `finally`. Same row, same
+cause: no new mechanism.
+
 ## S040 — A consumer `return`/`throw`, or a labeled `break`/`continue` leaving the loop, abandoning a `for-of` over a generator does not `IteratorClose` (only a `break` ending that loop does) *(frontend desugar, shared by all three lanes)*
 
 Node's `for-of` protocol calls `IteratorClose` (`.return()` on the
@@ -3668,8 +3676,13 @@ so by construction every lane (C, LLVM, WasmGC and wasm-native) agrees:
   iterator, under any loop head): `return` and `throw` compile and skip
   the close, as above. A labeled `break`/`continue` leaving the loop is
   REFUSED with SC1090 at the jump ("a labeled break leaving a for-of over a
-  class iterable ..."), whether or not that iterator has anything to
+  class or record iterable ..."), whether or not that iterator has anything to
   close, so these programs stop by name as they did before #170.
+- An iterable record (a record type declaring `[Symbol.iterator]()`, filled
+  by an object literal's method or generator method; SC2011 PR 3): the
+  same as a class iterable. `return` and `throw` compile and skip the
+  close; a labeled `break`/`continue` leaving the loop is REFUSED with
+  SC1090 ("... a for-of over a class or record iterable ...").
 
 **No corpus program can exercise the wrong case and pass, on any lane.**
 A program whose generator has an observable `finally` (or any other
