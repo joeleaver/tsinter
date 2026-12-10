@@ -2,7 +2,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
-import { isChildSurfaceMember } from "../surfaces.js";
+import { isChildSurfaceMember } from "../surfaces/provenance.js";
 import { BOOL, IrExpr, IrType, STRING, VOID } from "../../../ir/nodes.js";
 
 /** Method calls on ChildProcess receivers: `child.on("exit"|"error", cb)`

@@ -4,7 +4,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, IrExpr, IrType, REF_TRUTHY_KINDS, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { NARROW_FIRST } from "../surfaces.js";
+import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { decidedKeeping } from "../lower-class-unions.js";
 import { pureReemittable } from "./operands.js";
 import { aliasTypeofNarrows } from "./typeof.js";

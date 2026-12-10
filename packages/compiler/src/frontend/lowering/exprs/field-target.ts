@@ -4,7 +4,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, VOID, typeEquals } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
-import { CompoundOp } from "../surfaces.js";
+import { CompoundOp } from "../surfaces/syntax.js";
 import { classUnionReceiver, lowerClassReceiver } from "../lower-class-unions.js";
 import { bigArith, bigLitOf } from "../lower-bigint.js";
 import { keySetReceiver, orderedRecordWrite, undefWriteGuard } from "./element-write.js";

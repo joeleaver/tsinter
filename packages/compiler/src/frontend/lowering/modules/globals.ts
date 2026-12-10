@@ -24,7 +24,7 @@ import { implicitLocalFnInfoOf, implicitLocalFnNodeOf } from "../calls/implicit-
 import { isVarDeclared } from "../stmts/hoisting.js";
 import { numericIteratorSourceOf, provenanceElidedConstDecl } from "../stmts/var-statement.js";
 import { streamClassAliasDecl } from "../stream/module-calls.js";
-import { bindingNeverWritten, stdlibGlobalAliasDecl } from "../surfaces.js";
+import { bindingNeverWritten, stdlibGlobalAliasDecl } from "../surfaces/provenance.js";
 import { nsPathPrefix, trapDeclRootOf } from "../lower-namespaces.js";
 import { collectExpandoMembers } from "../lower-expando.js";
 import { isUnitOnlyTsType, unitOnlyUnion } from "../../types/type-queries.js";

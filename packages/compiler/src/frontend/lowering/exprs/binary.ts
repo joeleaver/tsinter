@@ -20,7 +20,7 @@ import {
 } from "../../../ir/nodes.js";
 import { viewableClass } from "../class-views.js";
 import { isJsSourceFile, locOf } from "../../program.js";
-import { NARROW_FIRST } from "../surfaces.js";
+import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { nsWritableTarget } from "../lower-namespaces.js";
 import { expandoWritableTarget } from "../lower-expando.js";
 import { lowerBigBinary } from "../lower-bigint.js";

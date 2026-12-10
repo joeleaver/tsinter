@@ -8,7 +8,9 @@ import { BOOL, DYN, F64, IrExpr, IrJsOp, IrStmt, IrType, JSVAL, STRING, VOID, is
 import { lowerObjModelDelete } from "../lower-objmodel.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { bigArith, bigLitOf } from "../lower-bigint.js";
-import { CompoundOp, isStdlibMember, sideEffectFreeOptionValue, stdlibGlobalNameOf } from "../surfaces.js";
+import { CompoundOp } from "../surfaces/syntax.js";
+import { isStdlibMember, stdlibGlobalNameOf } from "../surfaces/provenance.js";
+import { sideEffectFreeOptionValue } from "../surfaces/options.js";
 import { boundTargetParts } from "../exprs/dispatch.js";
 import { lowerAnyIncDec } from "../exprs/unary.js";
 import { droppableStatic } from "../exprs/operands.js";
