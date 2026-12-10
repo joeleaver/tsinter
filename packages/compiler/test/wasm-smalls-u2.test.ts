@@ -697,7 +697,7 @@ test("row65i [plain]: Object.isFrozen/isSealed/isExtensible of the strings array
 
 test("row65j [plain]: a JavaScript tag's dynamic COPY of the strings array refuses (it would be extensible)", async () => {
   // A strict JavaScript tag with an ordinary parameter takes a dynamic
-  // copy (island-views.ts); Node answers "true true false".
+  // copy (frontend/lowering/island-views/pass.ts); Node answers "true true false".
   const src = "'use strict'; function tag(s, ...v) { console.log(Object.isFrozen(s), Object.isSealed(s), Object.isExtensible(s)); return s; } tag`a${1}b`;";
   expect(await runRowRefuse("row65j", src, false, "cjs")).toEqual([
     "SC1090:a non-extensible, sealed or frozen array crossing into dynamic code as a copy (a dynamic array keeps no integrity level, GH #362 — SEMANTICS.md S156) is not supported yet",
