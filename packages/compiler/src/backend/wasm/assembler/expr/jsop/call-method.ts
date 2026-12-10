@@ -5,7 +5,7 @@
 import { type IrType, arrayOf, STRING } from "../../../../../ir/nodes.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "../../../dynb/layout.js";
 import { callCacheableName } from "../../../ic-call.js";
-import { emitFlatCast } from "../../../strings.js";
+import { emitFlatCast } from "../../../stringsb/flat.js";
 import { F64, I32, type ValType } from "../../../module.js";
 import type { WExpr } from "../../../smb/wir.js";
 import { EXC_REF, DYNTHEN_THEN, DYNTHEN_CATCH, DYNTHEN_FINALLY } from "../../consts/layout.js";

@@ -3,7 +3,7 @@
  *
  * Installed on StreamBuilder.prototype by installPart (stream.ts). */
 import { Code } from "../code.js";
-import { emitFlatCast } from "../strings.js";
+import { emitFlatCast } from "../stringsb/flat.js";
 import { I32, type ValType } from "../module.js";
 import { DK, DYN_KIND, DYN_REF } from "../dynb/layout.js";
 import { RS_PIPE_DEST, RS_PIPE_ONDATA, RS_PIPE_ONDRAIN, RS_PIPE_ONEND } from "./state.js";

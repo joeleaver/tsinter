@@ -3,7 +3,7 @@
  *
  * Installed on ObjModel.prototype by installPart (objmodel.ts). */
 import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, FN_CLOS, FN_PROTO, OBJ_ENTRIES, OBJ_LEN } from "../dynb/layout.js";
-import { emitFlatCast } from "../strings.js";
+import { emitFlatCast } from "../stringsb/flat.js";
 import { I32 } from "../module.js";
 import { MARK_SHIFT } from "./layout.js";
 import type { ObjModel } from "../objmodel.js";

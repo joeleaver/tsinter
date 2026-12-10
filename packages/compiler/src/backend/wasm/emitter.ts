@@ -138,7 +138,8 @@ import {
 import {
   GeneratorBuilder,
 } from "./generators.js";
-import { StrBuilder, setFlatCrossing } from "./strings.js";
+import { StrBuilder } from "./strings.js";
+import { setFlatCrossing } from "./stringsb/flat.js";
 import { ArraySort, type SortInstance } from "./sort.js";
 import { Ropes } from "./ropes.js";
 import { Slices } from "./slices.js";

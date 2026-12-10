@@ -3,7 +3,7 @@
  *
  * Installed on StreamBuilder.prototype by installPart (stream.ts). */
 import { Code } from "../code.js";
-import { emitFlat } from "../strings.js";
+import { emitFlat } from "../stringsb/flat.js";
 import { I32, type ValType } from "../module.js";
 import { LEN, BUF } from "../vec/layout.js";
 import {

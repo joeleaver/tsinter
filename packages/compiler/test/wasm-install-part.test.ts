@@ -11,8 +11,9 @@
  * (the node:events registry), wasm-install-part-dc.test.ts
  * (diagnostics_channel and AsyncLocalStorage),
  * wasm-install-part-child.test.ts (the child_process builders),
- * wasm-install-part-zlib.test.ts (the node:zlib builder) and
- * wasm-install-part-tls.test.ts (the node:tls builder). */
+ * wasm-install-part-zlib.test.ts (the node:zlib builder),
+ * wasm-install-part-tls.test.ts (the node:tls builder) and
+ * wasm-install-part-strings.test.ts (the string-method builder). */
 import { describe, expect, test } from "vitest";
 import { installPart, installedPartMethods, type PartAccessors, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";
 
