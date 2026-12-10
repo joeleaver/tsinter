@@ -217,7 +217,7 @@ export function collationElements(str: string, asDelivered = false): CE[] {
     cps.push(...(D.decomp.get(c) ?? [c]));
   }
   rawAt.push(cps.length);
-  /* ICU's supplementary-mark quirk (collation.ts markQuirks). For each
+  /* ICU's supplementary-mark quirk (collationb/quirks.ts markQuirks). For each
    * maximal run R of raw non-starters after a raw code point P (or the
    * start): R out of canonical order whose last two raw code points are a
    * supplementary mark and a BMP mark (not a possible Tibetan composite
