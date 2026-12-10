@@ -83,62 +83,62 @@ export function lowerModuleTableCall(
   loc: SrcLoc,
   name: string,
 ): IrExpr {
-const required = fn.params.length - (fn.defaults?.length ?? 0);
-if (expr.arguments.length < required || expr.arguments.length > fn.params.length) {
-  L.noLowering(
-    `${name} with ${expr.arguments.length} argument${expr.arguments.length === 1 ? "" : "s"}`,
-    expr,
-    bi.member === "readFileSync" || bi.member === "readFile"
-      ? `pass the encoding: ${bi.member}(path, "utf8") — Buffer reads and options objects have no lowering`
-      : `the supported form takes ${fn.params.length} argument${fn.params.length === 1 ? "" : "s"} (no options objects)`,
-  );
-}
-if (bi.module === "url" && bi.member === "fileURLToPath") {
-  // Node accepts a URL value or a URL string — one libFn per receiver
-  // form, picked by the argument's static type. Unions (URL |
-  // undefined, ...) must narrow first, like everywhere else.
-  const argNode = expr.arguments[0]!;
-  const arg = L.lowerExpr(argNode);
-  if (arg.type.kind === "url") {
-    return { kind: "libCall", fn: "url.fileURLToPathUrl", args: [arg], type: STRING, loc };
-  }
-  if (arg.type.kind === "string") {
-    return { kind: "libCall", fn: "url.fileURLToPathStr", args: [arg], type: STRING, loc };
-  }
-  L.noLowering(
-    `fileURLToPath of '${L.fmt(arg.type)}' values`,
-    argNode,
-    "pass a URL value or a URL string (narrow unions first)",
-  );
-}
-if ((bi.module === "fs" && bi.member === "readFileSync") ||
-    (bi.module === "fs/promises" && bi.member === "readFile")) {
-  // The runtime reads utf8 unconditionally; any other encoding would
-  // silently decode wrong, so the ARGUMENT'S TYPE must be the literal
-  // "utf8" — or Node's "utf-8" alias, the same decoder (the fallback
-  // declaration enforces the pair at typecheck; @types/node accepts
-  // every BufferEncoding).
-  const enc = L.typeOf(expr.arguments[1]!);
-  if (!(enc.isStringLiteralType() && (enc.value === "utf8" || enc.value === "utf-8"))) {
+  const required = fn.params.length - (fn.defaults?.length ?? 0);
+  if (expr.arguments.length < required || expr.arguments.length > fn.params.length) {
     L.noLowering(
-      `${bi.member} with a non-"utf8" encoding`,
-      expr.arguments[1]!,
-      `only utf8 reads are supported: ${bi.member}(path, "utf8")`,
+      `${name} with ${expr.arguments.length} argument${expr.arguments.length === 1 ? "" : "s"}`,
+      expr,
+      bi.member === "readFileSync" || bi.member === "readFile"
+        ? `pass the encoding: ${bi.member}(path, "utf8") — Buffer reads and options objects have no lowering`
+        : `the supported form takes ${fn.params.length} argument${fn.params.length === 1 ? "" : "s"} (no options objects)`,
     );
   }
-}
-const paramNames = isPathModule(bi.module) ? PATH_PARAMS[bi.member] : bi.module === "fs" ? FS_PARAMS[bi.member] : undefined;
-const args = expr.arguments.map((a, i) => {
-  if (bi.module === "fs" && i === 1 && (bi.member === "writeFileSync" || bi.member === "appendFileSync")) {
-    return checkedStrParam(L, a, "data", FS_DATA_TEXT, true);
+  if (bi.module === "url" && bi.member === "fileURLToPath") {
+    // Node accepts a URL value or a URL string — one libFn per receiver
+    // form, picked by the argument's static type. Unions (URL |
+    // undefined, ...) must narrow first, like everywhere else.
+    const argNode = expr.arguments[0]!;
+    const arg = L.lowerExpr(argNode);
+    if (arg.type.kind === "url") {
+      return { kind: "libCall", fn: "url.fileURLToPathUrl", args: [arg], type: STRING, loc };
+    }
+    if (arg.type.kind === "string") {
+      return { kind: "libCall", fn: "url.fileURLToPathStr", args: [arg], type: STRING, loc };
+    }
+    L.noLowering(
+      `fileURLToPath of '${L.fmt(arg.type)}' values`,
+      argNode,
+      "pass a URL value or a URL string (narrow unions first)",
+    );
   }
-  const pn = paramNames?.[i];
-  if (pn === undefined) return L.lowerExprExpecting(a, fn.params[i]);
-  return bi.module === "fs" ? checkedStrParam(L, a, pn, FS_PATH_TEXT, FS_FD_MEMBERS.has(bi.member) ? "fd" : true) : checkedStrParam(L, a, pn, "of type string", false);
-});
-for (let i = args.length; i < fn.params.length; i++) {
-  const dflt = fn.defaults![i - required]!;
-  args.push({ kind: "strLit", value: dflt, type: STRING, loc });
-}
-return deferArgChecks(L, args, loc, (args) => ({ kind: "libCall", fn: fn.fn, args, type: fn.result, loc }));
+  if ((bi.module === "fs" && bi.member === "readFileSync") ||
+      (bi.module === "fs/promises" && bi.member === "readFile")) {
+    // The runtime reads utf8 unconditionally; any other encoding would
+    // silently decode wrong, so the ARGUMENT'S TYPE must be the literal
+    // "utf8" — or Node's "utf-8" alias, the same decoder (the fallback
+    // declaration enforces the pair at typecheck; @types/node accepts
+    // every BufferEncoding).
+    const enc = L.typeOf(expr.arguments[1]!);
+    if (!(enc.isStringLiteralType() && (enc.value === "utf8" || enc.value === "utf-8"))) {
+      L.noLowering(
+        `${bi.member} with a non-"utf8" encoding`,
+        expr.arguments[1]!,
+        `only utf8 reads are supported: ${bi.member}(path, "utf8")`,
+      );
+    }
+  }
+  const paramNames = isPathModule(bi.module) ? PATH_PARAMS[bi.member] : bi.module === "fs" ? FS_PARAMS[bi.member] : undefined;
+  const args = expr.arguments.map((a, i) => {
+    if (bi.module === "fs" && i === 1 && (bi.member === "writeFileSync" || bi.member === "appendFileSync")) {
+      return checkedStrParam(L, a, "data", FS_DATA_TEXT, true);
+    }
+    const pn = paramNames?.[i];
+    if (pn === undefined) return L.lowerExprExpecting(a, fn.params[i]);
+    return bi.module === "fs" ? checkedStrParam(L, a, pn, FS_PATH_TEXT, FS_FD_MEMBERS.has(bi.member) ? "fd" : true) : checkedStrParam(L, a, pn, "of type string", false);
+  });
+  for (let i = args.length; i < fn.params.length; i++) {
+    const dflt = fn.defaults![i - required]!;
+    args.push({ kind: "strLit", value: dflt, type: STRING, loc });
+  }
+  return deferArgChecks(L, args, loc, (args) => ({ kind: "libCall", fn: fn.fn, args, type: fn.result, loc }));
 }
