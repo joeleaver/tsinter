@@ -1,6 +1,7 @@
 /* util.inspect's type support gate: which static types have an inspect
  * lowering (inspectSupport, the deepUnsupportedReason twin) and the
  * error-hierarchy gate (errorRenderable, isErrorClass). */
+import { accessorInspectBlocker, accessorInspectedFields } from "./accessor-record.js";
 import type { Lowerer } from "../lowerer.js";
 import { nodeClassLabel, IrType, RUNTIME_ERROR_CLASSES, shapeHasAccessorSlots, shapeHasIteratorSlot } from "../../../ir/nodes.js";
 import type { ClassInfo } from "../classes/class-info.js";
@@ -59,17 +60,22 @@ export function inspectSupport(L: Lowerer, t: IrType, visiting: Set<string>, out
       if (nodeClass !== null) {
         return `${nodeClass} instances have no inspect lowering (Node prints the class's own form)`;
       }
-      // Accessor-carrying shapes: Node prints the accessor names as
-      // `x: [Getter]` / `[Setter]` / `[Getter/Setter]` in insertion order
-      // — a position the static field walk does not track (accessor slots
-      // live outside declaredOrder), so the render fences by name.
       // An iterable record: Node prints its own SYMBOL key
       // (`[Symbol(Symbol.iterator)]: [Function: [Symbol.iterator]]`).
       if (shapeHasIteratorSlot(shape)) {
         return "records carrying a [Symbol.iterator] method have no inspect lowering yet (Node prints the symbol-keyed member — read the properties explicitly)";
       }
       if (shapeHasAccessorSlots(shape)) {
-        return "shapes carrying get/set accessor properties have no inspect lowering yet (Node prints the accessor names as [Getter]/[Setter] in insertion order — read the properties explicitly)";
+        // accessor-record.ts: labels for the accessors, the data fields
+        // rendered as usual.
+        const blocker = accessorInspectBlocker(shape);
+        if (blocker !== null) return blocker;
+        for (const f of accessorInspectedFields(shape)) {
+          const why = inspectSupport(L, f.type, visiting, out);
+          if (why !== null) return why;
+        }
+        visiting.delete(t.shapeId);
+        return null;
       }
       if (shape.indexValue !== undefined) {
         // PURE index-signature shapes (Record<string, V> — no declared

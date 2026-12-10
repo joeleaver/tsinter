@@ -1,4 +1,5 @@
 /* Element writes, ordered record writes and the undefined-receiver write guard. */
+import { lowerTupleUnionWrite, tupleUnionIndices } from "./tuple-union-index.js";
 import { wideIndex } from "../big-widen.js";
 import * as ts from "../../ts7/adapter.js";
 import { symbolKeyOf } from "../objmodel/keys.js";
@@ -213,6 +214,8 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
       }
       if (shape?.tuple) {
         const idx = tupleLiteralIndex(target.argumentExpression);
+        const union = idx === null ? tupleUnionIndices(L, target.argumentExpression, shape) : null;
+        if (union !== null) return lowerTupleUnionWrite(L, expr, target, shape, union);
         if (idx === null) {
           L.unsupported(
             "SC1090",
