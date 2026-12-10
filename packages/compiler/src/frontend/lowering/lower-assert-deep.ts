@@ -194,6 +194,18 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
       }
       for (const f of shape.fields) {
         if (isUnitType(f.type)) continue; // a unit field is equal by type
+        // Accessor slots hold closures, not values. A dual member's data
+        // field read (below) already dispatches to its getter (dual-pass.ts),
+        // so its slots are skipped; a pure get accessor compares what the
+        // getter answers, as Node's comparison reads the property; a
+        // setter alone reads undefined on both sides.
+        const slot = accessorSlotProp(f.name);
+        if (slot !== null) {
+          if (slot.kind === "set" || shape.fields.some((d) => d.name === slot.prop) || f.type.kind !== "func") continue;
+          const call = (o: IrExpr): IrExpr => ({ kind: "callValue", callee: get(o, f.name, f.type), args: [], type: (f.type as IrType & { kind: "func" }).ret, loc });
+          body.push(bailIf(not(deq(f.type.ret, call(a()), call(b())))));
+          continue;
+        }
         body.push(bailIf(not(deq(f.type, get(a(), f.name, f.type), get(b(), f.name, f.type)))));
       }
       body.push(ret(boolLit(true)));
