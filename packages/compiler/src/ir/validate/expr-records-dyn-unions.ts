@@ -143,6 +143,18 @@ export function checkRecordDynUnionExprs(cx: CheckCx, e: IrExpr): void {
         if (e.kind === "typedLevel" && e.word !== undefined && (e.defined === undefined || !Number.isInteger(e.word) || e.word < 1)) err(`typedLevel word ${e.word} needs a defined mask and a spill word >= 1`, e.loc);
         break;
       }
+      case "arrExtras": {
+        checkExpr(e.value);
+        if (e.table !== undefined) checkExpr(e.table);
+        if (!undefSlots) err("arrExtras outside an undefSlots module", e.loc);
+        const vk = e.value.type.kind;
+        if (vk !== "array" && !(vk === "record" && records.get((e.value.type as { shapeId: string }).shapeId)?.tuple === true)) {
+          err(`arrExtras on a ${vk} value: only an array or a tuple has an extras table`, e.loc);
+        }
+        if (e.table !== undefined && e.table.type.kind !== "jsval") err("arrExtras table must be a jsval", e.loc);
+        if (e.type.kind !== (e.table === undefined ? "jsval" : "void")) err(`arrExtras must be ${e.table === undefined ? "a jsval" : "void"}`, e.loc);
+        break;
+      }
       case "typedDefined": {
         checkExpr(e.value);
         if (!undefSlots) err("typedDefined outside an undefSlots module (SEMANTICS.md S156)", e.loc);

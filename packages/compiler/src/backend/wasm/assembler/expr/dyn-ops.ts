@@ -282,6 +282,22 @@ export const exprDynOpsPart = {
           this.close();
           this.releaseScratch(I32, typedK);
         }
+        if (this.dyn.viewExtrasOn() && e.key !== "length" && arrIdx === null) {
+          // an array-extending interface's named member (dynb/view-extras.ts)
+          const xt = this.acquireScratch(this.dyn.dynRef());
+          this.dyn.viewExtras(code, (c) => c.localGet(d));
+          code.localTee(xt);
+          code.refIsNull();
+          code.ifResult(I32);
+          code.i32Const(0);
+          code.else_();
+          code.localGet(xt);
+          this.pushStrLit(e.key);
+          code.call(this.dyn.hasOwn());
+          code.end();
+          code.i32Or();
+          this.releaseScratch(this.dyn.dynRef(), xt);
+        }
         if (e.negated === true) code.i32Eqz();
         this.releaseScratch(this.dyn.dynRef(), d);
         if (handleIn) this.emitPendingCheck();

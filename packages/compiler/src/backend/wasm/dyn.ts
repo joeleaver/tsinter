@@ -175,6 +175,7 @@ import { dynDispatchPart } from "./dynb/dispatch.js";
 import { dynInvokeRawPart } from "./dynb/invoke-raw.js";
 import { dynStrReplacePart } from "./dynb/str-replace.js";
 import { dynAccessorsPart } from "./dynb/accessors.js";
+import { dynViewExtrasPart } from "./dynb/view-extras.js";
 
 export class DynBuilder {
   dynType: number | null = null;
@@ -478,3 +479,4 @@ installPart(DynBuilder, dynDispatchPart);
 installPart(DynBuilder, dynInvokeRawPart);
 installPart(DynBuilder, dynStrReplacePart);
 installPart(DynBuilder, dynAccessorsPart);
+installPart(DynBuilder, dynViewExtrasPart);

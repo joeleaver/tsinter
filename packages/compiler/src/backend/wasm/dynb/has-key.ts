@@ -39,6 +39,7 @@ export const dynHasKeyPart = {
       const IDX = 3;
       const FP = 4;
       const R = 5;
+      const XT = 6; // view-extras.ts' table
       c.localGet(0);
       c.structGet(dynT, DYN_KIND);
       c.localSet(K);
@@ -46,6 +47,22 @@ export const dynHasKeyPart = {
       this.symFence(c, K, "'in' or Object.hasOwn on");
       this.typedArm(c, 0, K, () => this.typedFence(c, "'in' or Object.hasOwn on", (x) => x.i32Const(0))); // Unit I
       this.errProtoGuard(c, (x) => x.localGet(0), "'in', Object.hasOwn or hasOwnProperty on"); // GH #238 (review)
+      if (this.viewExtrasOn()) {
+        // an array-extending interface's named member (view-extras.ts)
+        this.viewExtras(c, (x) => x.localGet(0));
+        c.localTee(XT);
+        c.refIsNull();
+        c.i32Eqz();
+        c.ifVoid();
+        c.localGet(XT);
+        c.localGet(1);
+        c.call(idx);
+        c.ifVoid();
+        c.i32Const(1);
+        c.return_();
+        c.end();
+        c.end();
+      }
       this.arm(c, K, [DK.UNDEF, DK.NULL], () => {
         this.pushToObjectFail(c);
         c.i32Const(0);
@@ -252,7 +269,13 @@ export const dynHasKeyPart = {
       c.i32Const(0);
       this.mb.setBody(
         idx,
-        [I32 /* K=2 */, I32 /* IDX=3 */, { kind: "ref", nullable: true, typeIndex: this.fnPropsT() } /* FP=4 */, I32 /* R=5 */],
+        [
+          I32 /* K=2 */,
+          I32 /* IDX=3 */,
+          { kind: "ref", nullable: true, typeIndex: this.fnPropsT() } /* FP=4 */,
+          I32 /* R=5 */,
+          ...(this.viewExtrasOn() ? [this.dynRef() /* XT=6 */] : []),
+        ],
         c.bytes(),
       );
     });
@@ -358,6 +381,16 @@ export const dynHasKeyPart = {
       this.symFence(c, K, "'in' on");
       this.errProtoGuard(c, (x) => x.localGet(0), "'in' on");
       this.typedArm(c, 0, K, () => this.typedFence(c, "'in' on", (x) => x.i32Const(0)));
+      if (this.viewExtrasOn()) {
+        // an array-extending interface's named member (view-extras.ts)
+        c.localGet(0);
+        c.localGet(1);
+        c.call(this.hasOwn());
+        c.ifVoid();
+        c.i32Const(1);
+        c.return_();
+        c.end();
+      }
       this.arm(c, K, [DK.UNDEF, DK.NULL, DK.BOOL, DK.NUM, DK.STR], () => {
         this.deps.throwTypeError(c, (x) => {
           this.deps.lit(x, "Cannot use 'in' operator to search for '");

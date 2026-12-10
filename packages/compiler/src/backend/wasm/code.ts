@@ -46,8 +46,9 @@ function guardChars(typeIndex: number): void {
 /** The struct types whose LAST fields are i32 slots that start 0, and how
  * many: the identity-hash slot (`idh`; docs/design/object-keys.md) of
  * vectors, records and errT, and the S156 integrity level of a live record
- * or $bytes. Every `struct.new` of one pushes the zeros here, so no
- * allocation site spells them. Set per emission, like `charsType`. */
+ * or $bytes — and, flagged (addNullTailType), a last `(ref null eq)`
+ * slot that starts null. Every `struct.new` of one pushes the zeros here,
+ * so no allocation site spells them. Set per emission, like `charsType`. */
 let zeroTail: Map<number, number> = new Map();
 
 export function resetZeroTailTypes(): void {
@@ -62,9 +63,20 @@ export function swapZeroTailTypes(s: Map<number, number>): Map<number, number> {
   return old;
 }
 
+/** The zeroTail flag of a type whose very last field, past its zero i32
+ * slots, is a nullable `eq` ref that starts null: an array-extending
+ * interface's extras table (assembler/extras/extras.ts). */
+const NULL_TAIL = 1 << 16;
+
 /** Type `t` ends in `count` zero-started i32 slots. */
 export function addZeroTailType(t: number, count = 1): void {
-  zeroTail.set(t, count);
+  zeroTail.set(t, (zeroTail.get(t) ?? 0) & NULL_TAIL | count);
+}
+
+/** Type `t` ends in one null-started `(ref null eq)` slot, after its zero
+ * i32 slots (if any). */
+export function addNullTailType(t: number): void {
+  zeroTail.set(t, (zeroTail.get(t) ?? 0) | NULL_TAIL);
 }
 
 /** The engine's memory (memory 0 of an engine-carrying module). */
@@ -745,9 +757,14 @@ export class Code {
   }
   structNew(typeIndex: number): void {
     countDynAlloc(this, typeIndex); // SCRIPTC_WASM_IC_STATS=1 only (ic-stats.ts)
-    for (let n = zeroTail.get(typeIndex) ?? 0; n > 0; n--) {
+    const tail = zeroTail.get(typeIndex) ?? 0;
+    for (let n = tail & (NULL_TAIL - 1); n > 0; n--) {
       this.w.u8(0x41); // i32.const 0 — an idh or level slot (zeroTail)
       this.w.sleb(0);
+    }
+    if ((tail & NULL_TAIL) !== 0) {
+      this.w.u8(0xd0); // ref.null eq — an extras table slot (addNullTailType)
+      this.w.sleb(-0x13);
     }
     this.w.u8(0xfb);
     this.w.uleb(0x00);

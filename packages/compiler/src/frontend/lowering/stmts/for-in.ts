@@ -14,6 +14,7 @@ import { protoMissCall } from "../exprs/in-proto.js";
 import { emptyArrayOf, undefElse } from "../exprs/undef-values.js";
 import { holeFencedArray } from "../exprs/holes.js";
 import { forOfVarTarget } from "./hoisting.js";
+import { arrayExtrasForIn } from "../array-extras/keys.js";
 
 /** for-in loops. The key set is Node's own-enumerable-keys walk, lowered
    * per receiver kind:
@@ -97,6 +98,11 @@ import { forOfVarTarget } from "./hoisting.js";
         const loop = lowerForInOverKeys(L, stmt, keys, labels, guard);
         return { kind: "block", body: [{ kind: "varDecl", localId: recv.id, init: omRecv, loc }, loop], loc };
       }
+    }
+    // An array-extending interface: indices, then its named members.
+    {
+      const x = arrayExtrasForIn(L, stmt);
+      if (x !== null) return { kind: "block", body: [x.decl, lowerForInOverKeys(L, stmt, x.keys, labels, x.guard)], loc };
     }
     const recvT = L.mapTypeOf(L.typeOf(stmt.expression));
     if (recvT?.kind === "array") return lowerForInArray(L, stmt, labels);

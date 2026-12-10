@@ -6,7 +6,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrRecordShape, type IrType, type SrcLoc, arrayOf, F64 as IR_F64 } from "../../../../ir/nodes.js";
 import type { MapInfo } from "../../maps.js";
-import { addZeroTailType } from "../../code.js";
+import { addNullTailType, addZeroTailType } from "../../code.js";
 import { F64, I32, type ValType } from "../../module.js";
 import { FRAME_SHAPE_PREFIX } from "../consts/layout.js";
 import { type RecordInfo, recordOrderSlot } from "../state.js";
@@ -134,12 +134,14 @@ export const recordLayoutPart = {
       }
       if (recordOrderSlot(shape) !== null) fields.push({ storage: this.mapTypeSoft(arrayOf(IR_F64)), mutable: true }, { storage: F64, mutable: true });
       this.pushRecordTail(shape, fields);
+      this.pushRecordExtras(shape, fields);
       built.push({ id, fields, overflow });
     }
     for (const { id, fields } of built) {
       this.mb.defineType(this.recordReserved.get(id)!, { kind: "struct", fields });
       const tail = this.recordTailN(this.recordShapes.get(id)!);
       if (tail > 0) addZeroTailType(this.recordReserved.get(id)!, tail);
+      if (this.recordExtrasSlot(this.recordShapes.get(id)!) !== null) addNullTailType(this.recordReserved.get(id)!);
     }
     this.mb.endRecGroup();
     this.recGroupOpen = false;
@@ -247,6 +249,7 @@ export const recordLayoutPart = {
     }
     if (recordOrderSlot(shape) !== null) fields.push({ storage: this.mapTypeSoft(arrayOf(IR_F64)), mutable: true }, { storage: F64, mutable: true });
     this.pushRecordTail(shape, fields);
+    this.pushRecordExtras(shape, fields);
     this.recordInFlight.delete(shapeId);
     // A self-recursive shape poisoned its own cache entry while its
     // fields mapped — keep the refusal, never the placeholder struct.
@@ -273,11 +276,13 @@ export const recordLayoutPart = {
     // never carry an index signature — resumable-function frames are
     // compiler-synthesized, never derived from a TS index-signature type
     // — so `overflow` is always null on this branch in practice.)
+    const extras = this.recordExtrasSlot(shape) !== null;
     const struct = shapeId.startsWith(FRAME_SHAPE_PREFIX)
       ? this.mb.subStructType(`frame:${shapeId}`, fields, this.frameBaseType())
-      : this.recordTailN(shape) > 0 ? this.mb.idSlotStructType(fields, this.recordTailN(shape)) : this.mb.structType(fields);
+      : this.recordTailN(shape) > 0 || extras ? this.mb.idSlotStructType(fields, this.recordTailN(shape), extras) : this.mb.structType(fields);
     const made: RecordInfo = { struct, fieldIndex: new Map(shape.fields.map((f, i) => [f.name, i])), overflow, order: recordOrderSlot(shape), idh: this.recordIdhSlot(shape), level: this.recordLevelSlot(shape) };
     if (this.recordTailN(shape) > 0) addZeroTailType(struct, this.recordTailN(shape));
+    if (extras) addNullTailType(struct);
     this.recordInfos.set(shapeId, made);
     return made;
   },

@@ -9083,6 +9083,36 @@
     "<repo>/tests/corpus/3077-iterable-record-nested.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/3090-array-iface-contacts.ts": {
+   "order": [
+    "<repo>/tests/corpus/3090-array-iface-contacts.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3091-array-iface-writes-strict.ts": {
+   "order": [
+    "<repo>/tests/corpus/3091-array-iface-writes-strict.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3092-array-iface-writes-sloppy/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3092-array-iface-writes-sloppy/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3093-array-iface-print-keys.ts": {
+   "order": [
+    "<repo>/tests/corpus/3093-array-iface-print-keys.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3094-array-iface-dyn.ts": {
+   "order": [
+    "<repo>/tests/corpus/3094-array-iface-dyn.ts"
+   ],
+   "diags": []
   }
  }
 }

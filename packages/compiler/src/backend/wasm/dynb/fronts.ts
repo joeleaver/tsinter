@@ -399,11 +399,17 @@ export const dynFrontsPart = {
     const OT = 6;
     const OV = 7;
     const walker = VIEW_WALKERS.has(method);
+    const ownTest = this.viewOwnTestMethod(method);
     return this.viewFront(
       `invokeV:${method}`,
       [this.dynRef(), this.arrRef(), this.deps.strRef()],
       [this.dynRef()],
-      [this.dynRef(), this.dynRef(), this.arrRef(), ...(walker ? [{ kind: "ref", nullable: true, typeIndex: EQ_HEAP } as ValType, this.arrRef()] : [])],
+      [
+        this.dynRef(), this.dynRef(), this.arrRef(),
+        ...(walker ? [{ kind: "ref", nullable: true, typeIndex: EQ_HEAP } as ValType, this.arrRef()] : []),
+        // the key of an own-key test answered by the view (view-extras.ts)
+        ...(ownTest ? [this.deps.strRef()] : []),
+      ],
       () => this.invokeRaw(method),
       (c) => {
         const dynT = this.dynT();
@@ -483,6 +489,7 @@ export const dynFrontsPart = {
           c.call(this.viewPop());
           c.return_();
         }
+        if (ownTest) this.viewOwnTest(c, method, walker ? 8 : 6);
         c.localGet(0);
         c.call(this.viewArrSnap());
         c.localSet(V);
