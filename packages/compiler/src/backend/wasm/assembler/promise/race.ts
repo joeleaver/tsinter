@@ -4,7 +4,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrExpr, type IrType, type SrcLoc, isUnitType, typeEquals, typeKey } from "../../../../ir/nodes.js";
-import { PROM_REF, PROM_STATE, RACEE_DST, RACEE_SRC } from "../../promises.js";
+import { PROM_REF, PROM_STATE, RACEE_DST, RACEE_SRC } from "../../promisesb/fields.js";
 import { Code } from "../../code.js";
 import type { ValType } from "../../module.js";
 import { EXC_REF } from "../consts/layout.js";
