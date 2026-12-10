@@ -59,6 +59,46 @@ export const dynViewExtrasPart = {
     c.end();
   },
 
+  /** In viewKeySet's table arm: a write to a read-only named member (an
+   * Object.defineProperty without `writable`, or a frozen value's) is
+   * rejected here with Node's receiver, the ARRAY ("... of object
+   * '[object Array]'"), where the table's own [[Set]] would name the
+   * table ('#<Object>'); a TypeError in strict code, nothing in sloppy
+   * code (om.set's rule: the write's strictness flag, cleared after).
+   * Returns from the setter when it rejects. `T` holds the table, `K` the
+   * key. Nothing without the object model: no member can be read-only. */
+  viewExtrasReadOnly(c: Code, T: number, K: number): void {
+    if (!this.objModelLive) return;
+    c.localGet(T);
+    c.localGet(K);
+    c.call(this.hasOwn());
+    c.ifResult(I32);
+    c.localGet(T);
+    c.localGet(K);
+    c.call(this.om.ownDesc());
+    this.deps.lit(c, "writable");
+    c.i32Const(0);
+    c.call(this.keyGet());
+    c.call(this.truthy());
+    c.i32Eqz();
+    c.else_();
+    c.i32Const(0);
+    c.end();
+    c.ifVoid();
+    const concat = this.deps.concat();
+    this.om.reject(c, (x) => {
+      this.deps.lit(x, "Cannot assign to read only property '");
+      x.localGet(K);
+      x.call(concat);
+      this.deps.lit(x, "' of object '[object Array]'");
+      x.call(concat);
+    });
+    c.i32Const(0);
+    c.globalSet(this.om.sloppyGlobal());
+    c.return_();
+    c.end();
+  },
+
   /** Does `invoke:<method>` on an array view answer through the view
    * itself rather than its element snapshot (which has no table)? The
    * own-key tests only, where some core carries a table. */
@@ -137,6 +177,7 @@ declare module "../dyn.js" {
     viewExtras: (typeof dynViewExtrasPart)["viewExtras"];
     viewExtrasFence: (typeof dynViewExtrasPart)["viewExtrasFence"];
     viewOwnTestMethod: (typeof dynViewExtrasPart)["viewOwnTestMethod"];
+    viewExtrasReadOnly: (typeof dynViewExtrasPart)["viewExtrasReadOnly"];
     viewOwnTest: (typeof dynViewExtrasPart)["viewOwnTest"];
   }
 }

@@ -14396,7 +14396,8 @@ sloppy writes, hidden members, run-time keys, `Object.values`/`entries`)
 on both lanes against Node, and
 `packages/compiler/test/array-iface-define.test.ts` (the run-time stop for
 `length`, an index and a method name; each build-time refusal and its
-message).
+message; strict and sloppy writes through a dynamic view to a read-only
+member; the hole stops of `Object.values`/`entries`/`keys`).
 
 ## S159 — A named member of an array-extending interface is checked against its declared type when static code reads it, not when dynamic code writes it *(wasm and wasm-native)*
 
@@ -14442,11 +14443,17 @@ tuple it is.
 then its enumerable named members, each converted to the result's element
 type (the checker's, given as a type argument where its inference has
 none: `Object.values<number | string>(v)`). A member whose declared type
-that element type does not hold refuses at build time (SC1090); a member
-the declaration does not name (added by `Object.defineProperty` under a
-run-time key, S158, or by dynamic code through the view) is checked as it
-is listed, as a static read is, and one that does not fit stops by name
-where Node runs on.
+that element type does not hold refuses at build time (SC1090). Every
+member is checked as it is listed, as a static read is: when a member
+holds a value the result's element type cannot hold (one the declaration
+does not name, added by `Object.defineProperty` under a run-time key,
+S158, or by dynamic code through the view; or a declared one that dynamic
+code wrote with another type, as above), the call stops the program by
+name (SC1090, exit 1) where Node lists the value. Node skips an array's
+holes in these walks (and in `Object.keys` and `for…in`); this tier
+stores a hole as the element's undefined, so once the program has made a
+hole and the array holds an undefined element, the walk stops by name
+(SEMANTICS.md S119's hole fence) rather than list it.
 
 The shapes this tier does not represent refuse at build time with SC2009,
 naming the reason: a generic interface, a method or accessor member, a

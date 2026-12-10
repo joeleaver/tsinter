@@ -66,7 +66,7 @@ const helpersOf = new WeakMap<Lowerer, Map<string, string>>();
  * keys hook): null when `arg` cannot carry named members. */
 export function lowerArrayExtrasValues(L: Lowerer, call: ts.CallExpression, member: string, arg: ts.Expression): IrExpr | null {
   if (member !== "values" && member !== "entries") return null;
-  const v = extrasReceiver(L, arg);
+  const v = extrasReceiver(L, arg, `Object.${member}`);
   if (v === null) return null;
   const loc = at(call);
   const resultT = L.irTypeOf(call);

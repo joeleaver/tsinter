@@ -180,6 +180,7 @@ export const dynViewOpsPart = {
         c.refIsNull();
         c.i32Eqz();
         c.ifVoid();
+        this.viewExtrasReadOnly(c, T, 1);
         c.localGet(T);
         c.localGet(1);
         c.localGet(2);
