@@ -112,7 +112,6 @@ const SIZE_PENDING = [
   "backend/wasm/reinterp/exec-at.ts",
   "backend/wasm/regex-state.ts",
   "backend/wasm/ropes.ts",
-  "backend/wasm/url-idna.ts",
   "frontend/cjs-lexer.ts",
   "frontend/lowering/island-views.ts",
   // one 818-line function (lowerBuiltinModuleCall); cut in a later refactor unit, not a pure move
