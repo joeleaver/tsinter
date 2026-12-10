@@ -26,8 +26,8 @@
  *     charCodeAt / charAt / `s[i]` / the string iterator's step,
  *     startsWith, endsWith, indexOf / includes here, and the regex
  *     matcher's subject (regex-interpreter.ts takes an offset window over
- *     the base; regex-state.ts the W entry points). Every other reader
- *     goes through the flatten crossing (strings.ts emitFlat), which
+ *     the base; regex-stateb/views.ts the W entry points). Every other
+ *     reader goes through the flatten crossing (strings.ts emitFlat), which
  *     MATERIALISES a view: one exact copy, cached by re-pointing the view
  *     at it (ropes.ts materialise), so a second read is O(1) and the
  *     parent is released.

@@ -104,8 +104,9 @@ is outside the class body); the class is not exported from the package.
 `BigBuilder` (`backend/wasm/bigint.ts`, parts under `backend/wasm/bigintb/`),
 `DgramBuilder` (`backend/wasm/dgram.ts`, parts under `backend/wasm/dgramb/`),
 `LlhttpBuilder` (`backend/wasm/http-llhttp.ts`, parts under `backend/wasm/llhttpb/`),
-`CollationBuilder` (`backend/wasm/collation.ts`, parts under `backend/wasm/collationb/`) and
-`IdnaBuilder` (`backend/wasm/url-idna.ts`, parts under `backend/wasm/idnab/`)
+`CollationBuilder` (`backend/wasm/collation.ts`, parts under `backend/wasm/collationb/`),
+`IdnaBuilder` (`backend/wasm/url-idna.ts`, parts under `backend/wasm/idnab/`) and
+`RegexStateBuilder` (`backend/wasm/regex-state.ts`, parts under `backend/wasm/regex-stateb/`)
 are split the same way.
 Each class's parts are listed, and checked against what its file installs,
 in one of `packages/compiler/test/wasm-install-part-*.test.ts` (a split

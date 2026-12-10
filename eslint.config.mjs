@@ -108,7 +108,6 @@ const SIZE_PENDING = [
   // one 1,526-line method (execAt: the lre_exec port proper, one dispatch loop over every opcode on shared
   // locals); not cut by a pure move
   "backend/wasm/reinterp/exec-at.ts",
-  "backend/wasm/regex-state.ts",
   "backend/wasm/ropes.ts",
   "frontend/cjs-lexer.ts",
   // one 818-line function (lowerBuiltinModuleCall); cut in a later refactor unit, not a pure move
@@ -125,7 +124,6 @@ const SIZE_PENDING = [
   "frontend/lowering/exprs/binary.ts",
   // one 840-line function (collectGlobals); cut in a later refactor unit, not a pure move
   "frontend/lowering/modules/globals.ts",
-  "frontend/lowering/lower-regex.ts",
   "frontend/ts7/checker.ts",
   // one 2100-line function (mapTypeInner) and the five functions that assign its module-level counters with it (an ES module binding is assigned only in its own module); cut in a later refactor unit, not a pure move
   "frontend/types/map-type.ts",

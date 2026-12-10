@@ -60,7 +60,12 @@ import { evalSafetyProblems, importerEvalProblems, repointedImporters, sizePendi
  * whose top-level `void <name>;` line (a statement that only keeps an
  * otherwise unused import referenced) is dropped before the split, since
  * each module imports only what its declarations use (each must be an
- * import of the source, its line found exactly once). */
+ * import of the source, its line found exactly once); `importComments`:
+ * import specifiers (as the source writes them) whose import declaration's
+ * leading comments (an eslint-disable line and its reason, say) are
+ * carried verbatim onto the import line of every module that imports from
+ * it (each must be one import declaration of the source with a leading
+ * comment, and at least one module must import from it). */
 /* `body` (the text of `node` from its start, as makeSpan cuts it) with
  * every relative import-type specifier re-pathed from `base` to `out`. */
 function repathedImportTypes(node, body, psf, base, out, tag) {
@@ -88,8 +93,19 @@ function repathedImportTypes(node, body, psf, base, out, tag) {
   return next;
 }
 
+/* The leading comments of the one import declaration of `source` in
+ * `psf`, verbatim from the first comment to the end of the last. */
+function leadingImportComment(psf, text, source, tag) {
+  const found = psf.statements.filter((s) => ts.isImportDeclaration(s) &&
+    ts.isStringLiteral(s.moduleSpecifier) && s.moduleSpecifier.text === source);
+  if (found.length !== 1) throw new Error(`${tag}: importComments: ${found.length} import declarations of ${source}, expected 1`);
+  const ranges = ts.getLeadingCommentRanges(text, found[0].getFullStart()) ?? [];
+  if (ranges.length === 0) throw new Error(`${tag}: importComments: the import of ${source} has no leading comment`);
+  return text.slice(ranges[0].pos, ranges[ranges.length - 1].end);
+}
+
 export function runModuleSplit({ tag, base, src, out, modules, oversizeReasons, repoints, safeSources,
-  importerRoots = ["packages", "tests"], sizeConfigFile = "eslint.config.mjs", voidReads = [] }) {
+  importerRoots = ["packages", "tests"], sizeConfigFile = "eslint.config.mjs", voidReads = [], importComments = [] }) {
   const srcName = basename(src);
   if (!existsSync(src)) {
     if (existsSync(out)) {
@@ -120,6 +136,7 @@ export function runModuleSplit({ tag, base, src, out, modules, oversizeReasons, 
   const byName = new Map(decls.map((d) => [d.name, d]));
   const refsOf = makeRefs(checker, psf, imports, declOfNode);
   const span = makeSpan(text, psf, tag);
+  const importComment = new Map(importComments.map((source) => [source, leadingImportComment(psf, text, source, tag)]));
 
   // Each declaration in exactly one module.
   const moduleOf = new Map();
@@ -149,12 +166,25 @@ export function runModuleSplit({ tag, base, src, out, modules, oversizeReasons, 
 
   // The modules: declarations in their original order.
   const rendered = [];
+  const carried = new Set();
   for (const [mod, { header }] of Object.entries(modules)) {
     const members = decls.filter((d) => moduleOf.get(d.name) === mod).map((d) => recs.get(d.name));
     const lines = [`/* ${header} */`, ...importLines(members, imports, importDecls, out, mod, moduleOf, byName, tag, { base, out })];
+    for (const [source, comment] of importComment) {
+      const from = ` from "${repath(out, source, base)}";`;
+      for (let i = 0; i < lines.length; i++) {
+        if (lines[i].endsWith(from)) {
+          lines[i] = `${comment}\n${lines[i]}`;
+          carried.add(source);
+        }
+      }
+    }
     const bodies = members.map((r) => r.span.lead + (needsExport.has(r.name) && !r.exported ? "export " : "") +
       repathedImportTypes(r.node, r.span.body, psf, base, out, tag));
     rendered.push([join(out, `${mod}.ts`), lines.join("\n") + "\n\n" + bodies.join("\n\n") + "\n", Boolean(oversizeReasons[mod])]);
+  }
+  for (const source of importComment.keys()) {
+    if (!carried.has(source)) throw new Error(`${tag}: importComments: no module imports from ${source}`);
   }
   for (const [file, body, oversize] of rendered) {
     const n = lineCount(body);

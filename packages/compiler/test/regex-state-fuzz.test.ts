@@ -11,8 +11,8 @@
  * negatives, NaN, past the end). The function replacers run regexes
  * themselves — a shared global regex whose lastIndex carries across calls,
  * the outer regex's own lastIndex, a nested replace — which is what the
- * matcher's re-entrancy rests on (backend/wasm/regex-state.ts: the replacer
- * runs only after every match is collected).
+ * matcher's re-entrancy rests on (backend/wasm/regex-stateb/replace.ts:
+ * the replacer runs only after every match is collected).
  *
  * Required: wasm, c and llvm print exactly Node's output. The printing
  * steers clear of the registered divergences the rows are not about: a
