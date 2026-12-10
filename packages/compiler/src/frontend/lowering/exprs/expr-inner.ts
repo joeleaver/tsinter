@@ -75,6 +75,7 @@ import {
 } from "../lower-namespaces.js";
 import { lowerAmbientGlobalTypeof, lowerAmbientGlobalUse } from "../ambient-globals.js";
 import { lowerGlobalObjectAssign } from "../global-object-assign.js";
+import { lowerArrayExtrasRead } from "../array-extras/members.js";
 import { expandoMemberRead } from "../lower-expando.js";
 import { lowerTlsRootCertificates } from "../server/tls.js";
 import { lowerStaticFieldRead } from "../classes/statics.js";
@@ -2314,6 +2315,8 @@ export function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
         L.lowerErrorCodeProperty(expr) ??
         L.lowerNumberStaticProperty(expr) ??
         L.lowerMathProperty(expr) ??
+        // An array-extending interface's named member (array-extras/).
+        lowerArrayExtrasRead(L, expr) ??
         L.lowerIntrinsicProperty(expr) ??
         // The _readableState/_writableState scalar READS (the suite's
         // asserts) — checked before the generic stream property surface:

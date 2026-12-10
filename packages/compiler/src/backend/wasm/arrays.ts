@@ -24,8 +24,9 @@
  * one buffer type, one helper family per distinct element type, interned.
  * The emitter injects what element formatting needs (strEq for string
  * equality, f64ToStr and literal pushing for join). */
-import { addZeroTailType, Code } from "./code.js";
+import { addNullTailType, addZeroTailType, Code } from "./code.js";
 import { I32, ModuleBuilder, type FieldType, type StorageType, type ValType } from "./module.js";
+import { EQ_HEAP } from "./dynb/layout.js";
 import type { DynElemHooks } from "./dyn-array.js";
 import { installPart } from "./assembler/install-part.js";
 import { vecReadPart } from "./vec/read.js";
@@ -91,6 +92,10 @@ export interface VecDeps {
    * this element representation is both frozen and observed)? Asked once
    * per key, when its types are first interned. Absent: none does. */
   levelLive?: (key: string) => boolean;
+  /** Array-extending interfaces (assembler/extras/extras.ts): does the
+   * vector of `key` carry an extras-table slot (some array type of this
+   * element representation is given named properties)? Absent: none does. */
+  extrasLive?: (key: string) => boolean;
 }
 
 /** How elements compare (===/SameValueZero) and format (join). */
@@ -109,6 +114,9 @@ export interface VecInfo {
    * or at 2 without it), or null on a vector nothing both freezes and
    * observes. */
   level: number | null;
+  /** The extras table's `(ref null eq)` field (the struct's last), or null
+   * on a vector no array type gives named properties. */
+  extras: number | null;
 }
 
 export class VecBuilder {
@@ -125,6 +133,7 @@ export class VecBuilder {
     const existing = this.infos.get(key);
     if (existing !== undefined) return existing;
     const level = this.deps.levelLive?.(key) === true;
+    const extras = this.deps.extrasLive?.(key) === true;
     // Answering may have interned this very key (a function element's
     // vector names its signature's types).
     const interned = this.infos.get(key);
@@ -138,11 +147,15 @@ export class VecBuilder {
       // S156's integrity level slot, each zeroed at every struct.new by
       // code.ts's zero-tail rule.
       ...Array.from({ length: tail }, () => ({ storage: I32, mutable: true })),
+      // The extras table (a dynamic object, null until the first named
+      // property), last, null at every struct.new by the same rule.
+      ...(extras ? [{ storage: { kind: "ref" as const, nullable: true, typeIndex: EQ_HEAP }, mutable: true }] : []),
     ];
     // Interned apart (module.ts idSlotStructType) so the zero tail rewrites
     // no other struct.new of an identical layout.
-    const struct = tail > 0 ? this.mb.idSlotStructType(fields, tail) : this.mb.structType(fields);
+    const struct = tail > 0 || extras ? this.mb.idSlotStructType(fields, tail, extras) : this.mb.structType(fields);
     if (tail > 0) addZeroTailType(struct, tail);
+    if (extras) addNullTailType(struct);
     const made: VecInfo = {
       key,
       struct,
@@ -151,7 +164,8 @@ export class VecBuilder {
       elemVal,
       elemKind,
       refElem: elemVal.kind === "ref",
-      level: level ? fields.length - 1 : null,
+      level: level ? 2 + tail - 1 : null,
+      extras: extras ? fields.length - 1 : null,
     };
     this.infos.set(key, made);
     return made;

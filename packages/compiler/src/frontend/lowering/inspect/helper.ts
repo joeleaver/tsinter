@@ -23,6 +23,7 @@ import { orderFields, orderedShape } from "../record-order/shape.js";
 import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { isNumberFlag, inspectExpr, undefGuard, holdsDynamicSlot, typeReachesItself } from "./render-expr.js";
 import { str, num, boolLit, concatAll, inspectKey } from "./shared.js";
+import { extrasEntries, noExtras } from "../array-extras/inspect.js";
 
 /* ── the interned per-type helper ────────────────────────────────────── */
 
@@ -83,6 +84,28 @@ export function inspectHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
     loc,
   });
   const child = (elemT: IrType, value: IrExpr): IrExpr => inspectExpr(L, elemT, value, rPlus1(), d(), loc);
+  // An array or tuple whose values may carry named members prints them
+  // after its elements (array-extras/inspect.ts).
+  const andNoExtras = (empty: IrExpr): IrExpr => {
+    const none = noExtras(L, t, v(), loc);
+    return none === null ? empty : { kind: "logical", op: "&&", left: empty, right: none, type: BOOL, loc };
+  };
+  // Node's grid leaves the last entry out once the output (elements,
+  // "more items" and named members) outgrows maxArrayLength (100).
+  let extrasCount: (() => IrExpr) | null = null;
+  const extras = (): IrStmt[] => {
+    const x = extrasEntries(L, t, v, entry, (value) => child(DYN, value), loc);
+    if (x === null) return [];
+    locals.push(...x.locals);
+    extrasCount = x.count;
+    return x.stmts;
+  };
+  const outgrew = (more: IrExpr, shown: IrExpr): IrExpr => {
+    const count = extrasCount as (() => IrExpr) | null;
+    if (count === null) return more;
+    const total: IrExpr = { kind: "bin", op: "+", left: shown, right: count(), type: F64, loc };
+    return { kind: "logical", op: "||", left: more, right: { kind: "bin", op: ">", left: total, right: num(100, loc), type: BOOL, loc }, type: BOOL, loc };
+  };
 
   const locals: { id: string; name: string; type: IrType; mutable: boolean }[] = [
     { id: "v.0", name: "v", type: t, mutable: false },
@@ -169,7 +192,7 @@ export function inspectHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
         { kind: "varDecl", localId: "n.0", init: len(), loc },
         {
           kind: "if",
-          cond: { kind: "bin", op: "===", left: n(), right: num(0, loc), type: BOOL, loc },
+          cond: andNoExtras({ kind: "bin", op: "===", left: n(), right: num(0, loc), type: BOOL, loc }),
           then: [ret(str("[]", loc))],
           else_: null,
           loc,
@@ -203,7 +226,8 @@ export function inspectHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
           else_: null,
           loc,
         },
-        ret(end(str("", loc), str("[", loc), str("]", loc), true, hasMore())),
+        ...extras(),
+        ret(end(str("", loc), str("[", loc), str("]", loc), true, outgrew(hasMore(), shown()))),
       ];
       break;
     }
@@ -221,7 +245,8 @@ export function inspectHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
         for (const f of shape.fields) {
           body.push(entry(child(f.type, get(f.name, f.type)), isNumberFlag(L, f.type, () => get(f.name, f.type), loc)));
         }
-        body.push(ret(end(str("", loc), str("[", loc), str("]", loc), true, boolLit(false, loc))));
+        body.push(...extras());
+        body.push(ret(end(str("", loc), str("[", loc), str("]", loc), true, outgrew(boolLit(false, loc), num(shape.fields.length, loc)))));
         break;
       }
       if (shape.indexValue && shape.fields.length === 0) {

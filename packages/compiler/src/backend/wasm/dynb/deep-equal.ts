@@ -87,6 +87,9 @@ export const dynDeepEqualPart = {
       c.i32Const(1);
       c.return_();
       c.end();
+      // an array-extending interface's value (view-extras.ts)
+      this.viewExtrasFence(c, A, "deep equality");
+      this.viewExtrasFence(c, B, "deep equality");
 
       c.localGet(A);
       c.structGet(dynT, DYN_KIND);

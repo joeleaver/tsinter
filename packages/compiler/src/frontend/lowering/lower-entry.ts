@@ -1,6 +1,7 @@
 /* lowerToIr, the lowering's entry point: the narrowing set-up, then
  * the discovery, emit (arm rounds) and coverage-remainder passes, each a
  * fresh Lowerer over the same program. */
+import { extrasCoreKeys, extrasGrew } from "./array-extras/live.js";
 import * as ts from "../ts7/adapter.js";
 import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
@@ -133,10 +134,12 @@ function lowerSetUp(narrowing: NarrowingSetup, entry: ts.SourceFile, moduleOrder
     // the emitter checks class unions is known only from the lowered
     // program, and every fold already happened in it.
     let classUnionChecks = false;
+    let extrasLive: ReadonlySet<string> = new Set();
     for (;;) {
       const l = new Lowerer(program, entry, moduleOrder, dynamic, {
         reachable,
         classUnionChecks,
+        extrasLive,
         narrowingFacts,
         narrowingMarks: narrowing.marks,
         targetPlatform,
@@ -172,6 +175,15 @@ function lowerSetUp(narrowing: NarrowingSetup, entry: ts.SourceFile, moduleOrder
         classUnionChecks = true;
         continue;
       }
+      // A core given named members that this pass's printers and key
+      // lists did not know (array-extras/live.ts): lower again with it.
+      if (lowered !== null && sharedDynamic === true) {
+        const found = extrasCoreKeys(lowered);
+        if (extrasGrew(extrasLive, found)) {
+          extrasLive = new Set([...extrasLive, ...found]);
+          continue;
+        }
+      }
       // A pass that took either arm must also validate: an IR mismatch it
       // made falls back like a refusal.
       const took = dynArmSites.size > 0 || l.specKeys.size > 0 || noSpec.size > 0 || exactSites.size > 0;
@@ -186,6 +198,7 @@ function lowerSetUp(narrowing: NarrowingSetup, entry: ts.SourceFile, moduleOrder
     remainder: true,
     alreadyFlushed: emit.flushedSymbols,
     classUnionChecks: emit.classUnionChecks,
+    extrasLive: emit.extrasLive,
     targetPlatform,
     hostFetch,
     undefSlots,

@@ -8,6 +8,7 @@ import { cjsExportAssignmentOf, isCjsJsFile, isJsSourceFile, locOf, requireSpecO
 import { COMPOUND_ASSIGN_OPS } from "../surfaces/syntax.js";
 import { ambientUndefVarRootOf, nsUndefRead, nsWritableTarget } from "../lower-namespaces.js";
 import { lowerAmbientGlobalAssign } from "../ambient-globals.js";
+import { lowerArrayExtrasWrite } from "../array-extras/members.js";
 import { expandoWritableTarget, lowerExpandoAssignStmt } from "../lower-expando.js";
 import { nullishExprUnitOf, nullishGenericBindingUnitOf } from "../calls/nullish-bindings.js";
 import { lowerStreamUnderscoreAssign } from "../stream/subclass.js";
@@ -238,6 +239,11 @@ import { lowerJsvalDestructuringChain } from "./jsval-patterns.js";
       {
         const amb = lowerAmbientGlobalAssign(L, expr);
         if (amb) return amb;
+      }
+      // An array-extending interface's named member (array-extras/).
+      {
+        const xw = lowerArrayExtrasWrite(L, expr);
+        if (xw) return xw;
       }
       // Board #301: `re.lastIndex = v` (and `+=`/`-=`).
       {

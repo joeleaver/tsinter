@@ -34,6 +34,7 @@ export const dynObjWalkPart = {
       const CELL = 18; // unit A2, only where accessors are live
       this.globalReflectGuard(c, (x) => x.localGet(0));
       const SYMS = this.accessorsLive ? 19 : 18;
+      const XT = SYMS + (this.symLive ? 1 : 0); // view-extras.ts' table
       if (this.symLive) {
         // mode bit 8: the symbol-keyed entries too, after the string keys
         c.localGet(MODE);
@@ -124,6 +125,19 @@ export const dynObjWalkPart = {
         c.br(0);
         c.end();
         c.end();
+        if (this.viewExtrasOn()) {
+          // an array-extending interface's named members, after the
+          // indices (view-extras.ts)
+          this.viewExtras(c, (x) => x.localGet(0));
+          c.localTee(XT);
+          c.refIsNull();
+          c.i32Eqz();
+          c.ifVoid();
+          this.objPayload(c, (x) => x.localGet(XT));
+          c.localSet(O);
+          this.walkOrderedEntries(c, O, N, I, E, BEST, BESTV, LAST, IV, MODE, OUT, PAIR, undefined, this.symLive ? SYMS : undefined);
+          c.end();
+        }
         this.boxArr(c, (x) => x.localGet(OUT));
       });
       // BYTES lists its byte indices, ARR's arm with the element source
@@ -243,6 +257,7 @@ export const dynObjWalkPart = {
           { kind: "ref", nullable: true, typeIndex: this.fnPropsT() } /* FP=17 */,
           ...(this.accessorsLive ? [this.dynRef() /* CELL=18 */] : []),
           ...(this.symLive ? [I32 /* SYMS */] : []),
+          ...(this.viewExtrasOn() ? [this.dynRef() /* XT */] : []),
         ],
         c.bytes(),
       );
