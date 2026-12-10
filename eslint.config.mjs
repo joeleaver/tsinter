@@ -88,7 +88,6 @@ const SIZE_PENDING = [
   // one 1089-line function (lowerNew); split in unit X1, not a pure move
   "frontend/lowering/classes/new.ts",
   // The later waves:
-  "backend/wasm/bigint.ts",
   "backend/wasm/code.ts",
   "backend/wasm/collation.ts",
   "backend/wasm/dgram.ts",
