@@ -7120,7 +7120,7 @@ over.** The native lanes' `split()` now splices capture values into the
 result like the wasm tier (nonparticipating slots "" per S064 on the
 native lanes), so the
 TypeError arm above is retired and board #118 is closed. Both sides run
-the same algorithm (`backend/wasm/regex-state.ts`'s split, `scr_regex.c`'s
+the same algorithm (`backend/wasm/regex-stateb/split.ts`'s split, `scr_regex.c`'s
 `scr_regex_split_core`): Symbol.split with the limit argument (ToUint32;
 `split(re, limit)` lowers on every lane now), and the regex's own
 lastIndex untouched; a regex held in a VARIABLE splits on the wasm tier
