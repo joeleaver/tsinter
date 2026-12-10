@@ -103,7 +103,7 @@ import type { ClassInfo } from "./class-info.js";
    * lowering. Each roots at the emitter through its base chain, so the
    * EventEmitter method surface, upcasts, and instanceof intervals apply
    * unchanged; the stream method/property surface lowers through
-   * lower-stream.ts. No decl, no lowerable bodies, empty field lists —
+   * stream/. No decl, no lowerable bodies, empty field lists —
    * every instance is runtime-allocated (user `extends` is fenced). */
   export function registerBuiltinStreamClasses(L: Lowerer): void {
     const loc = { file: "<builtin>", start: 0, end: 0 };

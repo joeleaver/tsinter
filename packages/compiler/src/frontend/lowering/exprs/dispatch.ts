@@ -8,7 +8,8 @@ import type { ModuleTdz } from "../module-tdz.js";
 import { BOOL, F64, IrExpr, IrFunction, STRING, SrcLoc, funcOf } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { stubExprFence, stubMissingExport, stubTouchCheck } from "../stub-builtins.js";
-import { lowerStreamProperty, streamSidesOf } from "../lower-stream.js";
+import { lowerStreamProperty } from "../stream/properties.js";
+import { streamSidesOf } from "../stream/shared.js";
 import { captureAssignValue } from "./assign-capture.js";
 import { lowerExprInner } from "./expr-inner.js";
 import { asDynOperand } from "./unary.js";
@@ -181,7 +182,7 @@ export const ERR_CTOR_CHAIN_KEYS = new Set([
 ]);
 
 /** Stream-rooted receivers' property surface (readableEnded, destroyed,
- * ...): the receiver's mapped class dispatches into lower-stream.ts.
+ * ...): the receiver's mapped class dispatches into stream/properties.ts.
  * Null off the stream hierarchy or for names the spoke does not own. */
 export function lowerStreamObjectProperty(L: Lowerer, expr: ts.PropertyAccessExpression): IrExpr | null {
   if (expr.questionDotToken && !L.chainHandled.has(expr)) return null;

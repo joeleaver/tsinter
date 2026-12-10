@@ -78,7 +78,7 @@ export const streamReadThunksPart = {
     // `dyn.callFn()` dispatch here, wasm exit 1 with EMPTY stderr — a
     // bare trap, no "wrapped:" log ever printing, meaning the failure
     // was BEFORE the JS-level closure ever ran). `lowerStreamCallbackValue`
-    // (lower-stream.ts) wraps the raw dyn value in a `dynCheck` targeting
+    // (lowering/stream/callbacks.ts) wraps the raw dyn value in a `dynCheck` targeting
     // `adapterT = funcOf([DYN], VOID)` (a FUNC-kind type — `read`'s own
     // tuple arity is 1, cbTuples' own table). `dynCheck`'s FUNC arm
     // (emitDynCheckBody, `case "func"`) MINTS A REAL CLOSURE via

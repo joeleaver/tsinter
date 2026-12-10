@@ -1,7 +1,7 @@
 /* dyn.ts's specificType() — determineSpecificType (internal/errors.js)
  * ported verbatim, board #26/P2b's renderer for error.argTypeThrow's
  * "Received ..." tail. Two reachable frontend call sites exist today:
- * lower-stream.ts's pipeline()/finished() stage-arg ladders (2634, the
+ * lowering/stream/module-calls.ts's pipeline()/finished() stage-arg ladders (2634, the
  * named claim) and lower-emitter.ts's EventEmitter.setMaxListeners
  * per-target validation — this file's own durable table-driven sweep,
  * one row per BUILT arm, each independently measured against a live

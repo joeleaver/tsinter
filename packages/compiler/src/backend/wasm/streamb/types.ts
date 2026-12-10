@@ -33,7 +33,7 @@ export const sbTypesPart = {
    * `(clos: eq, this: root, size: f64) -> void`. Compiler-generated glue
    * calling a stored slot (no dyn box — events.ts's errThunkSig precedent
    * for a non-JS-listener signature), but UNLIKE errThunkFor's listener
-   * thunks, `_read`'s closure comes from lower-stream.ts's
+   * thunks, `_read`'s closure comes from lowering/stream/subclass.ts's
    * streamMethodWrapper, which lifts the override into a `(this,
    * ...prefix) => ret` closure — the receiver is a REAL declared
    * parameter of the closure's own signature, not captured in its
@@ -80,7 +80,7 @@ export const sbTypesPart = {
    * mirroring `writeThunkFor`) builds it directly. May declare a 0-arg
    * prefix (no `this`-only form exists for option callbacks — every
    * stream callback's OWN first bound parameter is always `this` itself,
-   * per lower-stream.ts's uniform shape; the declared-prefix axis is the
+   * per lowering/stream/callbacks.ts's uniform shape; the declared-prefix axis is the
    * completion callback alone here, which is never itself a DECLARED
    * parameter of `finalThunkSig` — it is built fresh by the adapter). */
   finalThunkSig(): number {
@@ -124,7 +124,7 @@ export const sbTypesPart = {
    * indices above). `WREQ_CB_CLOS` is the user's own `write(chunk, cb)`
    * callback, nullable (a callback-less `write(chunk)` is common) —
    * exactly `this.deps.voidClos().clos`, which needs NO adapter/thunk
-   * beside it: lower-stream.ts fences any write/end callback declaring
+   * beside it: lowering/stream/methods.ts fences any write/end callback declaring
    * the error parameter ("write completion callbacks taking the error
    * argument" has no lowering — `() => void` is the only supported
    * shape), so calling one back is a direct `structGet(clos, code);
@@ -270,7 +270,7 @@ export const sbTypesPart = {
 
   /** STAGE D P2 `$w.rs.pipelineStages` — a fixed-length GC array of stage
    * roots, sized N at construction (`array.new_fixed`, N always a
-   * compile-time literal per lower-stream.ts's own `f64Lit(streams.
+   * compile-time literal per lowering/stream/module-calls.ts's own `f64Lit(streams.
    * length, loc)` convention — no runtime-variable sizing needed).
    * Immutable elements: the stage list never changes after `pipeline()`
    * itself returns. PUBLIC (not `private`, unlike this file's other type

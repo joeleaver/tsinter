@@ -71,7 +71,7 @@ export const RS_READING_MORE = 20; // i32 bool
  * defaultEncoding = Buffer.from(str,enc), stateless, already covered by
  * typed/from-string.ts's fromStrHelper). Any other encoding name refuses BY
  * NAME at the emitter dispatch site (readable.setEncoding's second
- * argument is always a compile-time strLit — lower-stream.ts's own
+ * argument is always a compile-time strLit — lowering/stream/'s own
  * construction — so the refusal is a compile-time name, never a runtime
  * branch guessing at an unported encoding). */
 export const RS_ENCODING = 21; // i32 bool (utf8 on/off)
@@ -186,7 +186,7 @@ export const RS_FIELD_COUNT = 31;
  * writableHighWaterMark; RS_HWM is the readable-side default 65536,
  * duplicated here rather than shared because Readable/Writable hwm are
  * INDEPENDENTLY defaultable — a Duplex may set readableHighWaterMark and
- * writableHighWaterMark to different values, lower-stream.ts's own
+ * writableHighWaterMark to different values, lowering/stream/construct.ts's own
  * `streamCtorArgs` head shape already carries them as two separate
  * arguments for the duplex-shaped constructors). */
 export const WS_HWM = 31; // f64
@@ -257,7 +257,7 @@ export const RS_DESTROY_THUNK = 49; // destroyThunkSig ref, nullable
  * "_write one / err / close / cb one / cb two"). The error itself is
  * NOT threaded through the call — every callback this tier can compile
  * for `write(chunk, cb)` is the frontend's own zero-arg `() => void`
- * shape (lower-stream.ts fences any callback declaring the error
+ * shape (lowering/stream/methods.ts fences any callback declaring the error
  * parameter), so Node's real `cb(err)` and this tier's `cb()` agree on
  * every OBSERVABLE a zero-arg JS callback could read (none) — a
  * dyn-valued (JS-lane, checked-dynamic) write callback is a DIFFERENT

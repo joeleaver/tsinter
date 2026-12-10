@@ -154,7 +154,6 @@ const SIZE_PENDING = [
   "frontend/lowering/lower-objmodel.ts",
   "frontend/lowering/lower-regex.ts",
   "frontend/lowering/lower-stdlib-members.ts",
-  "frontend/lowering/lower-stream.ts",
   "frontend/lowering/record-order.ts",
   "frontend/lowering/surfaces.ts",
   "frontend/ts7/checker.ts",
