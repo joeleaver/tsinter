@@ -50,7 +50,8 @@
 import { A, Fn, type X } from "./asm.js";
 import type { Code } from "./code.js";
 import { F64, I32, type ModuleBuilder, type ValType } from "./module.js";
-import { type Ropes, SL_BASE, SL_LEN, SL_OFF } from "./ropes.js";
+import type { Ropes } from "./ropes.js";
+import { SL_BASE, SL_LEN, SL_OFF } from "./ropesb/layout.js";
 import type { StrBuilder } from "./strings.js";
 
 /** V8's SlicedString::kMinLength: a substring shorter than this is a
