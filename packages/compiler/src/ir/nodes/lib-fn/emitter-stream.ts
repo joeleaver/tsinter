@@ -68,7 +68,7 @@ export type IrLibFnEmitterStream =
   | "emitter.emitError"
   | "emitter.count"
   | "emitter.countFn"
-  /** Dynamic-mode emitters (lower-emitter.ts's family rule): one general
+  /** Dynamic-mode emitters (lowering/events/dynamic.ts's family rule): one general
    * table keyed by the name string, 'error' included. onGen: (recv, name,
    * cb dyn, self dyn, once, prepend) — checkListener already ran; offGen:
    * (recv, name, cb dyn); emitGen: (recv, name, ...dyn args), VARIADIC;

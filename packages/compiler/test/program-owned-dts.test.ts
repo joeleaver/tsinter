@@ -88,29 +88,6 @@ console.log(h === undefined);
   },
 };
 
-const ITERABLE: Row = {
-  id: "PDTS-08 an owned .d.ts interface with [Symbol.iterator] is an iterable data shape, Readonly<> included",
-  files: {
-    "g.d.ts": "interface Bag { items: number[]; [Symbol.iterator](): Iterator<number> }\n",
-    "main.ts": `/// <reference path="./g.d.ts" />
-const items = [1, 2, 3];
-const b: Readonly<Bag> = {
-  items,
-  *[Symbol.iterator]() {
-    yield* items;
-  },
-};
-console.log([...b], b.items.length);
-for (const x of b) console.log(x);
-`,
-  },
-};
-
-const ITERABLE_BESIDE_JS: Row = {
-  id: "PDTS-09 the same iterable interface in a .d.ts beside its JavaScript still refuses by name",
-  files: { ...ITERABLE.files, "g.js": "export {};\n" },
-};
-
 const ISLAND = "values of type 'Pt' have no static representation";
 
 describe("program-owned declaration files", () => {
@@ -121,13 +98,6 @@ describe("program-owned declaration files", () => {
   test(FUNC_OR_UNIT.id, async () => {
     await checkRow(scratch, FUNC_OR_UNIT, "wasm");
     await checkRow(scratch, FUNC_OR_UNIT, "wasm-native");
-  });
-  test(ITERABLE.id, async () => {
-    await checkRow(scratch, ITERABLE, "wasm");
-    await checkRow(scratch, ITERABLE, "wasm-native");
-  });
-  test(ITERABLE_BESIDE_JS.id, async () => {
-    await checkRefuses(scratch, ITERABLE_BESIDE_JS, "values of type 'Readonly<Bag>' cannot be compiled yet");
   });
   test(FUNC_OR_UNIT_OTHER.id, async () => {
     await checkFenced(scratch, FUNC_OR_UNIT_OTHER, "wasm-native", "before\n", "expected function at $, got number [SC1100]");

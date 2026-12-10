@@ -16,7 +16,7 @@
  * the dyn args array via dynCheckHelper, which THROWS on a kind mismatch
  * — but that throw is structurally UNREACHABLE for every entry this
  * registry ever builds. The frontend's mergeListener/lowerListenerArg
- * (lower-emitter.ts) enforce byte-exact typeEquals between a listener's
+ * (lowering/events/) enforce byte-exact typeEquals between a listener's
  * declared prefix and the program-unified event tuple's corresponding
  * positions, and every emit site boxes tuple[i] through
  * dynFromHelper(tuple[i]) — the SAME type on both sides of every box/
