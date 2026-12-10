@@ -7,7 +7,7 @@ import { A, type X } from "../asm.js";
 import { F64, I32 } from "../module.js";
 import { NET_LISTS } from "../netb/lists.js";
 import { NET_SOCK_HTTP } from "../netb/layout.js";
-import { HTTP_RESPONSE } from "../http-llhttp.js";
+import { HTTP_RESPONSE } from "../llhttpb/constants.js";
 import {
   EQ_HEAP,
   EQ_REF,
