@@ -5,7 +5,7 @@
  * Installed on MapBuilder.prototype by installPart (maps.ts). */
 import { BUF, LEN } from "../vec/layout.js";
 import { Code } from "../code.js";
-import { emitFlat } from "../strings.js";
+import { emitFlat } from "../stringsb/flat.js";
 import { F64, I32, type ValType } from "../module.js";
 import { NENTRIES, NLIVE, KEYS, LIVE } from "./layout.js";
 import type { MapBuilder, MapInfo } from "../maps.js";

@@ -56,7 +56,7 @@
  * this.emitPendingCheck();` immediately after") — never calling unwind
  * itself. */
 import { Code } from "./code.js";
-import { emitFlatCast } from "./strings.js";
+import { emitFlatCast } from "./stringsb/flat.js";
 import { F64, I32, ModuleBuilder, type FieldType, type ValType } from "./module.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF, OBJ_LEN, OBJ_ENTRIES, ENTRY_KEY, ENTRY_VALUE, BYTES_PAYLOAD_REF } from "./dynb/layout.js";
 

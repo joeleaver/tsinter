@@ -14,7 +14,7 @@ import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, ENTRY_VALUE } from "./dynb/layout.js"
 import { emitOwnEnumWalk, ownEnumWalkLocalTypes, ownEnumWalkLocalsAt, type OwnEnumWalkLocals } from "./dyn-assign-walk.js";
 import { Code } from "./code.js";
 import { I32, type ValType } from "./module.js";
-import { emitFlatCast } from "./strings.js";
+import { emitFlatCast } from "./stringsb/flat.js";
 
 /** The function locals the copy uses (the caller's frame: param 0 is the
  * target, param 1 the source). */

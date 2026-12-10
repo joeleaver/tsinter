@@ -6,7 +6,7 @@
 import { recordOrderFields, type IrType, type SrcLoc, isUnitType, typeKey } from "../../../../ir/nodes.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF, ENTRY_KEY, ENTRY_VALUE, FN_CLOS, FN_SIG, OBJ_ENTRIES, OBJ_LEN } from "../../dynb/layout.js";
 import { emitTypedExit } from "../../dyn-typed.js";
-import { emitFlatCast } from "../../strings.js";
+import { emitFlatCast } from "../../stringsb/flat.js";
 import { I32, type ValType } from "../../module.js";
 import type { WalkerCtx } from "../state.js";
 import type { Assembler } from "../../emitter.js";

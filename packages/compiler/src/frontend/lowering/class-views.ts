@@ -75,7 +75,13 @@ export function classViewOf(L: Lowerer, e: IrExpr, loc: SrcLoc): IrExpr {
  * instance a view of it holds, subclasses included). */
 export function classUnview(L: Lowerer, v: IrExpr, t: IrType & { kind: "object" }, loc: SrcLoc): IrExpr {
   const name = t.className.replace(/^%m\d+\./, "").replace(/^%/, "");
-  return { kind: "jsUnview", value: v, typeKey: typeKey(t), what: `a '${name}' slot (it holds only '${name}' instances)`, classTest: true, type: t, loc };
+  // An interface represented as its one implementing class (SEMANTICS.md
+  // S157) names the interface: a JavaScript look-alike stops here.
+  const ifaces = [...(L.typeCtx.soleClass?.represented.get(t.className) ?? [])].map((s) => `'${s.name}'`);
+  const what = ifaces.length > 0
+    ? `an interface ${ifaces.join(", ")} slot (it holds only '${name}' instances, the interface's one implementing class: SEMANTICS.md S157)`
+    : `a '${name}' slot (it holds only '${name}' instances)`;
+  return { kind: "jsUnview", value: v, typeKey: typeKey(t), what, classTest: true, type: t, loc };
 }
 
 /** `%cexit.union.<n>(v: jsval): U` — a dynamic value leaving into a union
