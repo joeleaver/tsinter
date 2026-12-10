@@ -2,7 +2,7 @@
  * lowering (inspectSupport, the deepUnsupportedReason twin) and the
  * error-hierarchy gate (errorRenderable, isErrorClass). */
 import type { Lowerer } from "../lowerer.js";
-import { nodeClassLabel, IrType, RUNTIME_ERROR_CLASSES, shapeHasAccessorSlots } from "../../../ir/nodes.js";
+import { nodeClassLabel, IrType, RUNTIME_ERROR_CLASSES, shapeHasAccessorSlots, shapeHasIteratorSlot } from "../../../ir/nodes.js";
 import type { ClassInfo } from "../classes/class-info.js";
 
 /* ── type support ────────────────────────────────────────────────────── */
@@ -63,6 +63,11 @@ export function inspectSupport(L: Lowerer, t: IrType, visiting: Set<string>, out
       // `x: [Getter]` / `[Setter]` / `[Getter/Setter]` in insertion order
       // — a position the static field walk does not track (accessor slots
       // live outside declaredOrder), so the render fences by name.
+      // An iterable record: Node prints its own SYMBOL key
+      // (`[Symbol(Symbol.iterator)]: [Function: [Symbol.iterator]]`).
+      if (shapeHasIteratorSlot(shape)) {
+        return "records carrying a [Symbol.iterator] method have no inspect lowering yet (Node prints the symbol-keyed member — read the properties explicitly)";
+      }
       if (shapeHasAccessorSlots(shape)) {
         return "shapes carrying get/set accessor properties have no inspect lowering yet (Node prints the accessor names as [Getter]/[Setter] in insertion order — read the properties explicitly)";
       }

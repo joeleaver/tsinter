@@ -17,7 +17,7 @@ import type { DynBuilder } from "./dyn.js";
 import { DYN_REF, ENTRY_KEY, OBJ_ENTRIES, OBJ_LEN } from "./dynb/layout.js";
 import { Code } from "./code.js";
 import { I32, type ValType } from "./module.js";
-import { emitFlatCast } from "./strings.js";
+import { emitFlatCast } from "./stringsb/flat.js";
 
 /** The function locals the walk uses, in the caller's frame. */
 export interface OwnEnumWalkLocals {

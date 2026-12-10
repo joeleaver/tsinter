@@ -62,7 +62,7 @@ import { DK, DYN_KIND, DYN_REF, OBJ_LEN, OBJ_PROTO, OBJ_PROTO_NULL, OBJ_PROTO_PL
 import { Code } from "./code.js";
 import { countShape } from "./ic-stats.js";
 import { I32, type ValType } from "./module.js";
-import { emitFlatCast } from "./strings.js";
+import { emitFlatCast } from "./stringsb/flat.js";
 
 /** `$shape`'s field indices. */
 export const SHAPE_PARENT = 0;

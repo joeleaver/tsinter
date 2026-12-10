@@ -4,7 +4,7 @@
  * Installed on DynBuilder.prototype by installPart (dyn.ts). */
 import { Code } from "../code.js";
 import { deepEqSlots } from "../dyn-array.js";
-import { emitFlatCast } from "../strings.js";
+import { emitFlatCast } from "../stringsb/flat.js";
 import { RE_F_LAST_INDEX } from "../regex-value.js";
 import { F64, I32 } from "../module.js";
 import {
