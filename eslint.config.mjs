@@ -80,8 +80,6 @@ const SIZE_PENDING = [
   // walkExprValue's routing switch (244) and the facade (~55); constructor and fields are not cut by a pure move
   // (tools/split/e12-emitter-core.mjs says why)
   "backend/wasm/emitter.ts",
-  // one 787-line method (shapeEndHelper) whose body is one build over shared locals and closures; not cut by a pure move
-  "backend/wasm/assembler/assert/shape-end.ts",
   "frontend/lowering/lowerer.ts",
   // one 1721-line function (collectClassShapeInner); split in unit X2, not a pure move
   "frontend/lowering/classes/shape-inner.ts",
