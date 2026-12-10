@@ -94,9 +94,6 @@ const SIZE_PENDING = [
   // one 1096-line method (dynV: the dyn walker) whose body is one build over shared locals and closures; not cut by a
   // pure move
   "backend/wasm/inspb/dyn-walk.ts",
-  // one 879-line method (cfValue: assert's failure-message printer) whose body is one build over shared locals and
-  // closures; not cut by a pure move
-  "backend/wasm/inspb/cf-value.ts",
   // one 1,526-line method (execAt: the lre_exec port proper, one dispatch loop over every opcode on shared
   // locals); not cut by a pure move
   "backend/wasm/reinterp/exec-at.ts",
