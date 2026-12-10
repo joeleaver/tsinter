@@ -92,6 +92,12 @@ export interface InspectDeps {
    * over a dyn value), so the walker carries the showHidden arms. Absent,
    * every module keeps its bytes. */
   showHidden?: true;
+  /** Array-extending interfaces (frontend array-extras/): where some core
+   * carries an extras table, `of` is `(eqref) → (ref null $dyn)`, the
+   * table of the static value a view's token names (null: none), and
+   * `count` `(eqref) → i32`, its named-member count. Absent, every module
+   * keeps its bytes. */
+  extras?: { of: () => number; count: () => number };
   /** fs/promises FileHandle: push the error's own `syscall` (a string,
    * or null) — printed after `code` (Node's own key order). */
   syscall?: (c: Code, errLocal: number) => void;

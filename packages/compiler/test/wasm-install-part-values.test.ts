@@ -38,6 +38,7 @@ import { dynFuncPart } from "../src/backend/wasm/dynb/func.js";
 import { dynReceiverConstsPart } from "../src/backend/wasm/dynb/receiver-consts.js";
 import { dynViewsPart } from "../src/backend/wasm/dynb/views.js";
 import { dynViewOpsPart } from "../src/backend/wasm/dynb/view-ops.js";
+import { dynViewExtrasPart } from "../src/backend/wasm/dynb/view-extras.js";
 import { dynFrontsPart } from "../src/backend/wasm/dynb/fronts.js";
 import { dynEqualityPart } from "../src/backend/wasm/dynb/equality.js";
 import { dynDeepEqualPart } from "../src/backend/wasm/dynb/deep-equal.js";
@@ -154,6 +155,7 @@ describe("the DynBuilder's parts", () => {
     ["dynReceiverConstsPart", dynReceiverConstsPart],
     ["dynViewsPart", dynViewsPart],
     ["dynViewOpsPart", dynViewOpsPart],
+    ["dynViewExtrasPart", dynViewExtrasPart],
     ["dynFrontsPart", dynFrontsPart],
     ["dynEqualityPart", dynEqualityPart],
     ["dynDeepEqualPart", dynDeepEqualPart],

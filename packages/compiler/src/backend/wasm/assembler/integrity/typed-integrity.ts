@@ -42,7 +42,7 @@ import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../install-part.js";
 
 /** Where the level starts in the slot; the bits below it hold the count. */
-const LEVEL_SHIFT = 30;
+export const LEVEL_SHIFT = 30;
 const DEFINED_MASK = (1 << LEVEL_SHIFT) - 1;
 /** A level slot holding level 3, frozen, over no presence bits. */
 export const FROZEN_SLOT = (3 << LEVEL_SHIFT) | 0;
@@ -53,7 +53,7 @@ const vecKeys = new WeakMap<object, Set<string>>();
 
 /** Can `t`'s vector key be named without interning a type (vecKeyFor's
  * func and classval arms map the type first)? */
-function plainVecKey(t: IrType): boolean {
+export function plainVecKey(t: IrType): boolean {
   switch (t.kind) {
     case "func":
     case "classval":
@@ -153,7 +153,10 @@ export const typedIntegrityPart = {
   emitTypedIntegrity(e: WExpr & { kind: "typedIntegrity" }): void {
     const c = this.fn.code;
     const slot = this.levelSlotOf(e.value);
+    const extras = this.extrasSlotOf(e.value);
     this.walkExpr(e.value);
+    // An array-extending interface's value raises its extras table with it.
+    if (extras !== null) this.raiseExtrasTable(e.value, extras, e.level);
     if (slot === null) return;
     const t = this.mapType(e.value.type, e.loc);
     if (t === null) throw new Error("wasm emitter bug: typedIntegrity on a live representation with no storage");

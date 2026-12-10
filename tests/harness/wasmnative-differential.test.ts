@@ -1093,6 +1093,13 @@ const CLAIM_FLOOR: string[] = [
   "3042-template-strings-frozen-dyn.ts",
   "3060-program-dts-records/main.ts",
   "3061-ambient-global-own-views/main.ts",
+  // Array-extending interfaces (PR 1): named members in an extras table
+  // beside the array or tuple core.
+  "3090-array-iface-contacts.ts",
+  "3091-array-iface-writes-strict.ts",
+  "3092-array-iface-writes-sloppy/main.ts",
+  "3093-array-iface-print-keys.ts",
+  "3094-array-iface-dyn.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",
