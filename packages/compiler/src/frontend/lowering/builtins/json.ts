@@ -1,4 +1,5 @@
 /* `JSON.parse`/`JSON.stringify` calls and `JSON` property reads. */
+import { accessorJsonValue } from "./accessor-json.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { nodeThrowExpr } from "../lower-errors.js";
@@ -73,7 +74,9 @@ import { BOOL, DYN, IrExpr, JSVAL, STRING } from "../../../ir/nodes.js";
       // One world (U1a): an island value is the \$dyn value the dyn ROOT
       // arm below serializes — with S119's undefined result for a dropped
       // root (GH #102), where the engine arm answers the text.
-      const value = L.sharedDynamic ? asDynOperand(value0) : value0;
+      // A record carrying get/set accessors reads into a plain record first
+      // (accessor-json.ts).
+      const value = accessorJsonValue(L, L.sharedDynamic ? asDynOperand(value0) : value0, loc);
       // An ISLAND value (`JSON.stringify(err)` on a package handle — the
       // island error-inspection idiom): the ENGINE's own JSON.stringify
       // runs, so key order, nesting, toJSON, and getters match Node by

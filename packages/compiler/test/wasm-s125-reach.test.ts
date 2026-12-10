@@ -376,8 +376,8 @@ f();` },
   console.log(g());
 }
 f();` },
-  { id: "S125-J-42 a getter satisfying an interface's data property refuses by name where it enters the record slot", entry: "main.ts",
-    refused: /SC1090 a get\/set accessor satisfying the data property 't'/,
+  { id: "S125-J-42 a getter literal and a class both satisfying an interface's data property refuse by name (S157: the class instance cannot become the record)", entry: "main.ts",
+    refused: /SC1090 class K where interface 'HasT' is expected \(SEMANTICS\.md S157/,
     src: `interface HasT { readonly t: readonly [string, string]; }
 const viaLit: HasT = { get t() { console.log("iface lit get"); return ["a", "b"] as const; } };
 console.log(viaLit.t.length);

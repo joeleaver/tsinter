@@ -1,4 +1,5 @@
 /* Element reads (`a[i]`, `o[k]`), island element reads and tuple indexes. */
+import { lowerTupleUnionRead, tupleUnionIndices } from "./tuple-union-index.js";
 import { wideIndex } from "../big-widen.js";
 import * as ts from "../../ts7/adapter.js";
 import { isGlobalBox } from "../objmodel/builtin-box.js";
@@ -238,6 +239,8 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
           if (key) return checkedDynKeyGet(L, { kind: "dynKeyGet", key, value: obj, type: DYN, loc: locOf(expr) });
         }
         const idx = tupleLiteralIndex(expr.argumentExpression);
+        const union = idx === null ? tupleUnionIndices(L, expr.argumentExpression, shape) : null;
+        if (union !== null) return lowerTupleUnionRead(L, expr, obj, shape, union);
         if (idx === null) {
           L.unsupported(
             "SC1090",
