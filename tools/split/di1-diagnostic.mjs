@@ -18,13 +18,16 @@
  * The source's file comment (the code-band map of the whole registry)
  * would go with its import line, so it becomes the header of
  * registry/diagnostic.ts (the module of the diagnostic type), verbatim but
- * for HEADER_EDITS: its "below"s name the sibling module meant.
+ * for HEADER_EDITS: its "below"s name the sibling module meant. Likewise
+ * FENCE_DOC_EDIT: FENCE_CODES's doc comment, which moves to
+ * registry/unsupported.ts, said its codes' factories were "below"; they
+ * are in the sibling registry modules.
  *
  * Run from the repo root, on a fresh origin/develop checkout:
  *   node tools/split/di1-diagnostic.mjs
  * On a tree where the split is already applied (diagnostic.ts gone,
  * registry/ present) it does nothing. */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { replacedOnce } from "./lib/method-move-unit.mjs";
 import { runModuleSplit } from "./lib/module-split-unit.mjs";
@@ -44,6 +47,18 @@ const HEADER_EDITS = [
   ["(wasmLib* below)", "(wasmLib* in wasm-library.ts)"],
 ];
 
+/* [file it moves to, exact text, replacement] in FENCE_CODES's doc
+ * comment. The text must occur exactly once in the source (checked before
+ * the split writes anything) and in the module it moves to (edited after). */
+const FENCE_DOC_EDIT = [
+  join(DIAGNOSTICS, "registry", "unsupported.ts"),
+  "codes MINTED BY FACTORY FUNCTIONS below (never keys\n" +
+    " * of UNSUPPORTED): the other half of the enumerable code registry, indexed\n",
+  "codes MINTED BY FACTORY FUNCTIONS in the\n" +
+    " * sibling registry modules (never keys of UNSUPPORTED): the other half of\n" +
+    " * the enumerable code registry, indexed\n",
+];
+
 /* The source's file comment, edited, without its `/* ` and ` *\/` (the
  * module header is written inside them). */
 function fileComment() {
@@ -59,7 +74,10 @@ function fileComment() {
   return comment.slice("/* ".length, -" */".length);
 }
 
-const modules = existsSync(SRC)
+const applying = existsSync(SRC);
+if (applying) replacedOnce(readFileSync(SRC, "utf8"), SRC, FENCE_DOC_EDIT[1], FENCE_DOC_EDIT[2], "di1");
+
+const modules = applying
   ? { ...MODULES, diagnostic: { ...MODULES.diagnostic, header: fileComment() } }
   : MODULES;
 
@@ -76,3 +94,8 @@ runModuleSplit({
    * import while their module evaluates. */
   safeSources: [],
 });
+
+if (applying) {
+  const [file, from, to] = FENCE_DOC_EDIT;
+  writeFileSync(file, replacedOnce(readFileSync(file, "utf8"), file, from, to, "di1"));
+}

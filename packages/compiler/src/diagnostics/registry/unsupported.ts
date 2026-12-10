@@ -156,8 +156,9 @@ export const UNSUPPORTED: Record<string, UnsupportedEntry> = {
   },
 };
 
-/** The construct-fence codes MINTED BY FACTORY FUNCTIONS below (never keys
- * of UNSUPPORTED): the other half of the enumerable code registry, indexed
+/** The construct-fence codes MINTED BY FACTORY FUNCTIONS in the
+ * sibling registry modules (never keys of UNSUPPORTED): the other half of
+ * the enumerable code registry, indexed
  * so the surface manifest (coverage/surface-manifest.ts) can catalog every
  * refusal code a program's constructs can meet. `status` says what the
  * refusal means for the construct: "dynamic-only" codes mark constructs
