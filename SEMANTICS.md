@@ -14269,8 +14269,9 @@ or a value of another interface that holds C's instances (`c satisfies I`
 only checks, and is no conversion). An interface no
 instance of C ever enters keeps its record, so a program that only stores
 records in it runs as before. A conversion the compiler does not see this
-way (inferred through a generic call) keeps the record too, and that
-conversion refuses as a copy, as before S157. A program interface declared
+way (inferred through a generic call, a shorthand property `{ c }`, or an
+operand of `satisfies`) keeps the record too, and that conversion refuses
+as a copy, as before S157. A program interface declared
 in a `.d.ts` file is covered once that file is the program's own.
 
 The divergences, all stops by name where Node runs on:
