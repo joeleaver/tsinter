@@ -5,17 +5,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrExpr, type IrType, JSVAL } from "../../../../ir/nodes.js";
 import type { VecInfo } from "../../arrays.js";
-import {
-  ALL_REMAINING,
-  ALL_RESULT,
-  ALL_VALUES,
-  ALLE_INDEX,
-  ALLE_SRC,
-  ALLE_STATE,
-  PROM_F64,
-  PROM_REF,
-  PROM_STATE,
-} from "../../promises.js";
+import { ALL_REMAINING, ALL_RESULT, ALL_VALUES, ALLE_INDEX, ALLE_SRC, ALLE_STATE, PROM_F64, PROM_REF, PROM_STATE } from "../../promisesb/fields.js";
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
 import { EXC_REF, ANY_HEAP } from "../consts/layout.js";

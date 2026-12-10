@@ -41,13 +41,9 @@ import { lowerCreateRequireCall } from "../builtins/create-require.js";
 import { lowerDirentMethodCall, lowerWatcherMethodCall } from "../builtins/fs-watch-dirent.js";
 import { lowerPerfHooksCall } from "../builtins/fn-values.js";
 import { lowerReflectApplyCall } from "../builtins/reflect-apply.js";
-import {
-  lowerArrayCopyWithin,
-  lowerArrayFill,
-  lowerArrayMemberExtra,
-  lowerStringFromCodePoint,
-  lowerStringMemberExtra,
-} from "../lower-stdlib-members.js";
+import { lowerArrayCopyWithin, lowerArrayFill } from "../stdlib-members/array-length-fill.js";
+import { lowerArrayMemberExtra } from "../stdlib-members/arrays.js";
+import { lowerStringFromCodePoint, lowerStringMemberExtra } from "../stdlib-members/strings.js";
 import { boolCanon, boolToNumber, toNumberCanon, undefinedAsText } from "../exprs/undef-values.js";
 import { undefFnParamGuard, undefIterGuard } from "../exprs/undef-guards.js";
 import { lowerPromiseAllTupleCall, lowerPromiseRejectCall } from "../exprs/promise-calls.js";
@@ -1469,7 +1465,7 @@ export function lowerCallInner(L: Lowerer, expr: ts.CallExpression): IrExpr {
         L.lowerTextCodecCall(expr, expr.expression) ??
         L.lowerStringStaticCall(expr, expr.expression) ??
         // Step 2B: string and array members with no intrinsic of their
-        // own, desugared onto existing ones (lower-stdlib-members.ts).
+        // own, desugared onto existing ones (stdlib-members/).
         lowerStringFromCodePoint(L, expr, expr.expression) ??
         lowerStringMemberExtra(L, expr, expr.expression) ??
         lowerArrayMemberExtra(L, expr, expr.expression) ??

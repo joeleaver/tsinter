@@ -5,7 +5,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrRecordShape, type IrType, type SrcLoc, isUnitType } from "../../../../ir/nodes.js";
 import { DK } from "../../dynb/layout.js";
-import { PROM_CONV } from "../../promises.js";
+import { PROM_CONV } from "../../promisesb/fields.js";
 import { I32 } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import { PS_TAG_STDOUT, EQ_HEAP } from "../consts/layout.js";

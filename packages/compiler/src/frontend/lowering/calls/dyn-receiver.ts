@@ -8,7 +8,7 @@ import { declaredOverDynamic } from "../../declared-dynamic.js";
 import { bufEncoding } from "../containers/buffer-instance.js";
 import { dynStringReceiver, lowerDynArrayFilterCall, lowerDynArrayFlatMapCall } from "../containers/dyn-receivers.js";
 import { lowerRegexMethodCall, lowerStringMethodCall } from "../containers/string-regex.js";
-import { codePointAtOn } from "../lower-stdlib-members.js";
+import { codePointAtOn } from "../stdlib-members/strings.js";
 import { lowerDynObjectLiteral } from "../exprs/dyn-object-literal.js";
 import { probeLowerHeld, holdProbe } from "../exprs/probes.js";
 import { asDynOperand } from "../exprs/unary.js";

@@ -3,7 +3,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { typeKey } from "../../../../ir/nodes.js";
-import { PROM_OBSERVED, PROM_STATE } from "../../promises.js";
+import { PROM_OBSERVED, PROM_STATE } from "../../promisesb/fields.js";
 import { GEN_DONE, GEN_SUSPENDED, INJECT_GENRET } from "../../generators.js";
 import type { ValType } from "../../module.js";
 import type { WStmt } from "../../smb/wir.js";

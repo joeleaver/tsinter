@@ -25,7 +25,7 @@ import type { Lowerer } from "./lowerer.js";
 import { locOf } from "../program.js";
 import { BOOL, DYN, F64, typeEquals, type IrExpr, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import { mayHoldNumber } from "./dyn-array-make.js";
-import { lowerNewArrayLength } from "./lower-stdlib-members.js";
+import { lowerNewArrayLength } from "./stdlib-members/array-length-fill.js";
 
 type ArrayT = IrType & { kind: "array" };
 

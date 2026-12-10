@@ -17,7 +17,7 @@ import {
   bytesOf,
   typeEquals,
 } from "../../../ir/nodes.js";
-import { optionalNumber } from "../lower-stdlib-members.js";
+import { optionalNumber } from "../stdlib-members/shared.js";
 import { droppableStatic } from "../exprs/operands.js";
 import { isGlobalUndefined, isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { locOf } from "../../program.js";
