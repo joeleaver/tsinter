@@ -62,7 +62,7 @@ function exitAs(L: Lowerer, raw: IrExpr, elemT: IrType): IrExpr {
 
 const helpersOf = new WeakMap<Lowerer, Map<string, string>>();
 
-/** The Object.values / Object.entries hook (object-static.ts, beside the
+/** The Object.values / Object.entries hook (object-static-keys.ts, beside the
  * keys hook): null when `arg` cannot carry named members. */
 export function lowerArrayExtrasValues(L: Lowerer, call: ts.CallExpression, member: string, arg: ts.Expression): IrExpr | null {
   if (member !== "values" && member !== "entries") return null;
