@@ -101,7 +101,7 @@ function bump(c: Code, name: Counter): void {
   c.globalSet(g);
 }
 
-/** code.ts structNew: before a `struct.new` of `typeIndex`, add one to the
+/** codeb/gc.ts structNew: before a `struct.new` of `typeIndex`, add one to the
  * box counter when that is the box type. The operands already on the
  * stack are untouched. */
 export function countDynAlloc(c: Code, typeIndex: number): void {

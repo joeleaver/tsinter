@@ -6,7 +6,8 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { LlClassMeta } from "../../../llvm/classes.js";
 import { CI_PRE, CLASS_VT, type ClassInfo } from "../../classes.js";
-import { Code, addZeroTailType } from "../../code.js";
+import { Code } from "../../code.js";
+import { addZeroTailType } from "../../codeb/state.js";
 import { F64, I32, type FieldType, type ValType } from "../../module.js";
 import { EXC_STR, EXC_OBJ, ANY_HEAP, ANY_REF, EQ_REF } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
@@ -48,7 +49,7 @@ export const errorsExceptionsPart = {
         ...(this.idKeys ? [{ storage: I32, mutable: true } as FieldType] : []),
       ];
       const errT = this.mb.openStructType("class:err", errFields);
-      // Object keys: every struct.new of errT itself zeroes ERR_IDH (code.ts
+      // Object keys: every struct.new of errT itself zeroes ERR_IDH (codeb/gc.ts
       // zero tail); its subtypes (domex, fetchCause, user error classes)
       // spell the zero after ERR_BOX.
       if (this.idKeys) addZeroTailType(errT);

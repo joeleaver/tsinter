@@ -186,7 +186,18 @@ export function importerEdits(srcFile, outDir, moduleOf, tag) {
     const visit = (n) => {
       if (ts.isExportDeclaration(n) && isTarget(n.moduleSpecifier)) throw new Error(`${tag}: ${file} re-exports from ${base}; not handled`);
       if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword && isTarget(n.arguments[0])) {
-        throw new Error(`${tag}: ${file} imports ${base} dynamically; not handled`);
+        // `const { a, b } = await import(...)` naming no moved declaration
+        // (unit CD1: a test that loads Code lazily) needs no edit; any
+        // other dynamic import refuses.
+        const decl = ts.isAwaitExpression(n.parent) ? n.parent.parent : null;
+        const pattern = decl && ts.isVariableDeclaration(decl) && decl.initializer === n.parent ? decl.name : null;
+        const names = pattern && ts.isObjectBindingPattern(pattern)
+          ? pattern.elements.map((el) => (el.dotDotDotToken ? null : el.propertyName ?? el.name)).map((k) => (k && ts.isIdentifier(k) ? k.text : null))
+          : [null];
+        if (names.some((k) => k === null || moduleOf.has(k))) {
+          throw new Error(`${tag}: ${file} imports ${base} dynamically; not handled`);
+        }
+        return;
       }
       if (ts.isImportDeclaration(n) && isTarget(n.moduleSpecifier)) {
         const clause = n.importClause;

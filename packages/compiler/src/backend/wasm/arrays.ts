@@ -24,7 +24,8 @@
  * one buffer type, one helper family per distinct element type, interned.
  * The emitter injects what element formatting needs (strEq for string
  * equality, f64ToStr and literal pushing for join). */
-import { addNullTailType, addZeroTailType, Code } from "./code.js";
+import { Code } from "./code.js";
+import { addNullTailType, addZeroTailType } from "./codeb/state.js";
 import { I32, ModuleBuilder, type FieldType, type StorageType, type ValType } from "./module.js";
 import { EQ_HEAP } from "./dynb/layout.js";
 import type { DynElemHooks } from "./dyn-array.js";
@@ -145,7 +146,7 @@ export class VecBuilder {
       { storage: { kind: "ref", nullable: false, typeIndex: bufType }, mutable: true },
       // Object keys: the identity-hash slot (VEC_IDH), then SEMANTICS.md
       // S156's integrity level slot, each zeroed at every struct.new by
-      // code.ts's zero-tail rule.
+      // codeb/gc.ts structNew's zero-tail rule.
       ...Array.from({ length: tail }, () => ({ storage: I32, mutable: true })),
       // The extras table (a dynamic object, null until the first named
       // property), last, null at every struct.new by the same rule.

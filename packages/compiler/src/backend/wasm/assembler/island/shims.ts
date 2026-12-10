@@ -4,7 +4,8 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { TZ_OP_NAME } from "../../abi.js";
 import { RANDOM_CHUNK } from "../../crypto.js";
-import { Code, ENGINE_MEMORY } from "../../code.js";
+import { Code } from "../../code.js";
+import { ENGINE_MEMORY } from "../../codeb/state.js";
 import { EngineFormatError, type EngineImage } from "../../engine.js";
 import { F64, I32, type ValType } from "../../module.js";
 import type { Assembler } from "../../emitter.js";

@@ -6,7 +6,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrRecordShape, type IrType, type SrcLoc, arrayOf, F64 as IR_F64 } from "../../../../ir/nodes.js";
 import type { MapInfo } from "../../maps.js";
-import { addNullTailType, addZeroTailType } from "../../code.js";
+import { addNullTailType, addZeroTailType } from "../../codeb/state.js";
 import { F64, I32, type ValType } from "../../module.js";
 import { FRAME_SHAPE_PREFIX } from "../consts/layout.js";
 import { type RecordInfo, recordOrderSlot } from "../state.js";

@@ -56,7 +56,8 @@
  * wrap-mod-256 numeric-fill arm. */
 import { bytesElemSize, type IrBytesElem } from "../../ir/nodes.js";
 import type { VecInfo } from "./arrays.js";
-import { addZeroTailType, Code } from "./code.js";
+import { Code } from "./code.js";
+import { addZeroTailType } from "./codeb/state.js";
 import { I32, ModuleBuilder, type FieldType, type ValType } from "./module.js";
 import { BYTES_LEVEL } from "./typed/bytes-fields.js";
 import { installPart } from "./assembler/install-part.js";
@@ -171,7 +172,7 @@ export class BytesBuilder {
         ? this.mb.openStructType("bytes", this.bytesFields())
         : this.mb.structType(this.bytesFields());
       // The integrity level starts 0 (extensible): every `struct.new` of
-      // $bytes pushes it in code.ts, so no allocation site spells it.
+      // $bytes pushes it in codeb/gc.ts structNew, so no allocation site spells it.
       if (this.levelLive) addZeroTailType(this.structField);
     }
     return this.structField;
