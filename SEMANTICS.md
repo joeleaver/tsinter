@@ -3668,8 +3668,13 @@ so by construction every lane (C, LLVM, WasmGC and wasm-native) agrees:
   iterator, under any loop head): `return` and `throw` compile and skip
   the close, as above. A labeled `break`/`continue` leaving the loop is
   REFUSED with SC1090 at the jump ("a labeled break leaving a for-of over a
-  class iterable ..."), whether or not that iterator has anything to
+  class or record iterable ..."), whether or not that iterator has anything to
   close, so these programs stop by name as they did before #170.
+- An iterable record (a record type declaring `[Symbol.iterator]()`, filled
+  by an object literal's method or generator method; SC2011 PR 3): the
+  same as a class iterable. `return` and `throw` compile and skip the
+  close; a labeled `break`/`continue` leaving the loop is REFUSED with
+  SC1090 ("... a for-of over a class or record iterable ...").
 
 **No corpus program can exercise the wrong case and pass, on any lane.**
 A program whose generator has an observable `finally` (or any other

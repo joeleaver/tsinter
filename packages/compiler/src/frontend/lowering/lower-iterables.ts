@@ -30,7 +30,7 @@
 import * as ts from "../ts7/adapter.js";
 import type { FnCtx } from "./fn-ctx.js";
 import type { Lowerer } from "./lowerer.js";
-import { IrExpr, IrStmt, IrType, STRING, SrcLoc, VOID, typeEquals, typeKey } from "../../ir/nodes.js";
+import { ITERATOR_SLOT, IrExpr, IrStmt, IrType, STRING, SrcLoc, VOID, iteratorSlotOf, typeEquals, typeKey } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { accessorCall, findMethodOn } from "./classes/hierarchy.js";
 import { iteratorObjectReturn } from "./lower-iterator-objects.js";
@@ -66,6 +66,35 @@ export function classGenIteratorOpenCall(L: Lowerer, cgi: ClassGenIterator, recv
   return accessorCall(L, cgi.className, "sym:iterator", recv, [], cgi.genT, loc) as IrExpr & { type: GenType };
 }
 
+/** A RECORD whose shape carries the `[Symbol.iterator]()` slot
+ * (types/iterator-slot.ts): the generator its closure answers, or null. */
+export function recordGenIteratorOf(L: Lowerer, t: IrType): GenType | null {
+  if (t.kind !== "record") return null;
+  const shape = L.shapes.get(t.shapeId);
+  const slot = shape ? iteratorSlotOf(shape) : null;
+  return slot !== null && slot.params.length === 0 && slot.ret.kind === "generator" ? (slot.ret as GenType) : null;
+}
+
+/** GetIterator over a GENERATOR-BACKED iterable — a class whose
+ * `[Symbol.iterator]()` answers a generator (classGenIteratorOf), or an
+ * iterable record (recordGenIteratorOf): the method call answering the
+ * generator the protocol then drives. `recv` is evaluated once. Null for
+ * any other value. */
+export function genIterableOpenCall(L: Lowerer, recv: IrExpr, loc: SrcLoc): (IrExpr & { type: GenType }) | null {
+  const cgi = classGenIteratorOf(L, recv.type);
+  if (cgi) return classGenIteratorOpenCall(L, cgi, recv, loc);
+  const genT = recordGenIteratorOf(L, recv.type);
+  if (genT === null || recv.type.kind !== "record") return null;
+  const slotT = iteratorSlotOf(L.shapes.get(recv.type.shapeId)!)!;
+  return {
+    kind: "callValue",
+    callee: { kind: "recordGet", obj: recv, shapeId: recv.type.shapeId, field: ITERATOR_SLOT, type: slotT, loc },
+    args: [],
+    type: genT,
+    loc,
+  } as IrExpr & { type: GenType };
+}
+
 /** The first labeled `break`/`continue` in a for-of's body whose target
  * lies OUTSIDE the loop (neither one of the loop's own `labels` nor a label
  * declared inside the body), or null. Nested functions and classes are
@@ -91,7 +120,7 @@ function labeledExitLeaving(stmt: ts.ForOfStatement, labels: readonly string[]):
   return visit(stmt.statement);
 }
 
-/** A for-of over a generator-backed class iterable (a generator method,
+/** A for-of over a generator-backed class or record iterable (a generator method,
  * an `Iterator<T>` object or iterator-class adapter, an array's values())
  * left by a labeled `break`/`continue` targeting a statement outside it:
  * the jump skips the desugar's IteratorClose, so the iterator's return()
@@ -108,7 +137,7 @@ export function refuseLabeledExitFromClassIterable(L: Lowerer, stmt: ts.ForOfSta
   L.unsupported(
     "SC1090",
     jump,
-    `a labeled ${kw} leaving a for-of over a class iterable (the iterator close on that exit is not lowered, so its return() or finally would not run — SEMANTICS.md S040; restructure without a labeled jump out of this loop)`,
+    `a labeled ${kw} leaving a for-of over a class or record iterable (the iterator close on that exit is not lowered, so its return() or finally would not run — SEMANTICS.md S040; restructure without a labeled jump out of this loop)`,
   );
 }
 
@@ -203,6 +232,19 @@ const iteratorMethodCtxs = new WeakSet<FnCtx>();
 
 export function markIteratorMethodCtx(ctx: FnCtx): void {
   iteratorMethodCtxs.add(ctx);
+}
+
+/** An object literal's non-generator `[Symbol.iterator]()` function
+ * (its method, or a function/arrow value), marked before lowerLambda
+ * builds it so its body's context is marked like a class method's. */
+const iteratorLambdas = new WeakSet<ts.Node>();
+
+export function markIteratorLambda(node: ts.Node): void {
+  iteratorLambdas.add(node);
+}
+
+export function isIteratorLambda(node: ts.Node): boolean {
+  return iteratorLambdas.has(node);
 }
 
 /** A `return` inside a marked `[Symbol.iterator]()` body: for
