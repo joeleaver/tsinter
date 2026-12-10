@@ -4,16 +4,16 @@
  * Installed on StrBuilder.prototype by installPart (strings.ts). */
 import { Code } from "../code.js";
 import { F64, I32 } from "../module.js";
-import { MAX_STRING_LENGTH } from "../ropes.js";
+import { MAX_STRING_LENGTH } from "../ropesb/layout.js";
 import type { StrBuilder } from "../strings.js";
 import type { PartMethods } from "../assembler/install-part.js";
 
 export const strResizePart = {
   /** %w.str.repeat — (s, f64 count) → str. A negative or infinite count
    * throws Node's RangeError ("Invalid count value: <count>"); a result
-   * longer than V8's String::kMaxLength (ropes.ts MAX_STRING_LENGTH) throws
-   * "Invalid string length" (GH #93). Both leave the exception pending and
-   * answer "": the caller checks. */
+   * longer than V8's String::kMaxLength (ropesb/layout.ts
+   * MAX_STRING_LENGTH) throws "Invalid string length" (GH #93). Both
+   * leave the exception pending and answer "": the caller checks. */
   repeat(): number {
     return this.cached("repeat", () => {
       const idx = this.mb.declareFunc(
