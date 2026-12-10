@@ -72,6 +72,9 @@ function mixedMismatch(L: Lowerer, actual: IrType, expected: IrType): string | n
   if (expected.kind !== "record" || actual.kind !== "object") return null;
   const iface = L.typeCtx.soleClass?.mixedShapes.get(expected.shapeId);
   if (iface === undefined) return null;
+  // Where the instance's width copy serves (S125: the record holds only
+  // members the class keeps as plain fields, or none), the copy stays.
+  if (L.objToRecordPlan(actual.className, expected.shapeId) !== null) return null;
   const src = describeSource(L, actual);
   return (
     `${src} where interface '${iface.name}' is expected (SEMANTICS.md S157: an interface is represented as its one ` +
