@@ -127,7 +127,7 @@ export class A {
   }
   /** A string recovered from generic (anyref/eqref) storage made flat
    * `$chars`, trapping on null (strings.ts emitFlatCast) — never
-   * `cast(strType, …)`, which code.ts refuses. */
+   * `cast(strType, …)`, which codeb/gc.ts refCast refuses. */
   flatCast(strType: number, o: X): X {
     return () => {
       o();

@@ -26,7 +26,7 @@ export const bytesBufferFloatPart = {
    * narrows an f64 input to f32 first (JS numbers are always f64), which
    * DOES quiet a signaling NaN — but that happens during the SAME
    * f64->f32 narrowing conversion `Float32Array` element writes already
-   * perform, so f32DemoteF64/f64PromoteF32 (stage A, code.ts) are reused
+   * perform, so f32DemoteF64/f64PromoteF32 (stage A, codeb/numeric.ts) are reused
    * as-is here rather than re-derived. */
   parseFloatNumKind(kind: string): { width: number; le: boolean } {
     if (kind === "f32be") return { width: 4, le: false };

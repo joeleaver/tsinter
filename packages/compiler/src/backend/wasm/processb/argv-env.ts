@@ -99,7 +99,7 @@ export const processArgvEnvPart = {
       c.end();
       // Build the result string and copy LEN code units in from the
       // staging cursor via i32.load16_u — this file's first INBOUND read
-      // (code.ts's own note: every prior caller only ever wrote memory).
+      // (codeb/memory.ts i32Load16U's own note: every prior caller only ever wrote memory).
       c.localGet(LEN);
       c.arrayNewDefault(this.strType());
       c.localSet(RESULT);

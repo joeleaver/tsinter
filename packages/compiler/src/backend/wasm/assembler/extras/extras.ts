@@ -3,7 +3,7 @@
  * builds everything Node does with it).
  *
  * The slot is the core struct's last field, a `(ref null eq)` that starts
- * null (code.ts addNullTailType): a vector's past its idh and level
+ * null (codeb/state.ts addNullTailType): a vector's past its idh and level
  * slots (arrays.ts VecBuilder.info), a tuple record's past its own tail
  * (record/layout.ts). It holds the table, a dynamic object (jsval), once
  * the value has a named property. `arrExtras` reads it (undefined when

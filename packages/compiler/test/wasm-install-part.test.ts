@@ -27,8 +27,9 @@
  * wasm-install-part-dgram.test.ts (the node:dgram builder),
  * wasm-install-part-llhttp.test.ts (the llhttp parser's builder),
  * wasm-install-part-collation.test.ts (the localeCompare builder),
- * wasm-install-part-idna.test.ts (the URL domain-to-ASCII builder) and
- * wasm-install-part-regex-state.test.ts (the stateful-regex builder). */
+ * wasm-install-part-idna.test.ts (the URL domain-to-ASCII builder),
+ * wasm-install-part-regex-state.test.ts (the stateful-regex builder) and
+ * wasm-install-part-code.test.ts (the instruction emitter). */
 import { describe, expect, test } from "vitest";
 import { installPart, installedPartMethods, type PartAccessors, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";
 
