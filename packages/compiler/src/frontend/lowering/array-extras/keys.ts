@@ -112,10 +112,17 @@ function keysOf(L: Lowerer, v: IrExpr, loc: SrcLoc): IrExpr {
   return { kind: "call", callee: name, args: [v], type: keysT, loc };
 }
 
-/** The lowered receiver when `node` is an array-extending interface's
- * value, else null. */
+/** The lowered receiver when `node` may hold named members: an
+ * array-extending interface's value, or a value of a core that some
+ * interface's values share (LowererMode.extrasLive: a plain `number[]` or
+ * tuple binding can hold the same value), else null. */
 function receiver(L: Lowerer, node: ts.Expression): IrExpr | null {
-  if (!L.sharedDynamic || arrayIfaceOfType(L, L.typeOf(node)) === null) return null;
+  if (!L.sharedDynamic) return null;
+  const tsT = L.typeOf(node);
+  if (arrayIfaceOfType(L, tsT) === null) {
+    const t = L.extrasLive.size === 0 ? null : L.mapTypeOf(tsT);
+    if (t === null || !L.extrasLive.has(typeKey(t))) return null;
+  }
   const v = L.lowerExpr(node);
   return coreValue(L, v) ? v : null;
 }

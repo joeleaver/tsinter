@@ -1,5 +1,6 @@
 /* Own-key tests: hasOwnProperty and Object.hasOwn on records, arrays and
  * classes, and the record presence helpers behind them. */
+import { extrasHasOwn } from "../array-extras/table.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { fenceNodeClassKeyWalk } from "../node-class-fence.js";
@@ -119,23 +120,34 @@ import { calleeSpelling } from "./call.js";
     const len: IrExpr = { kind: "arrIntrinsic", method: "length", receiver: arr, args: [], type: F64, loc };
     const num = (v: number): IrExpr => ({ kind: "numLit", value: v, type: F64, loc });
     const and = (l: IrExpr, r: IrExpr): IrExpr => ({ kind: "logical", op: "&&", left: l, right: r, type: BOOL, loc });
+    // the named members of an array-extending interface's value
+    // (array-extras/table.ts), when some value of this core carries them
+    const extra = (key: IrExpr): IrExpr | null => extrasHasOwn(L, arr, key, loc);
+    const or = (l: IrExpr, r: IrExpr | null): IrExpr => (r === null ? l : { kind: "logical", op: "||", left: l, right: r, type: BOOL, loc });
     let result: IrExpr;
     if (literal !== null) {
       L.lowerExpr(keyNode); // a literal: nothing to evaluate
       if (literal === "length") result = { kind: "boolLit", value: true, type: BOOL, loc };
       else if (/^(0|[1-9][0-9]*)$/.test(literal) && Number(literal) <= 2 ** 32 - 2) {
         result = { kind: "bin", op: "<", left: num(Number(literal)), right: len, type: BOOL, loc };
-      } else result = { kind: "boolLit", value: false, type: BOOL, loc };
+      } else result = extra({ kind: "strLit", value: literal, type: STRING, loc }) ?? { kind: "boolLit", value: false, type: BOOL, loc };
     } else {
       let k = L.lowerExpr(keyNode);
-      if (k.type.kind === "string") k = { kind: "libCall", fn: "num.fromString", args: [k], type: F64, loc: k.loc };
+      let named: IrExpr | null = null;
+      if (k.type.kind === "string") {
+        k = bind(k, "%hop.s");
+        named = extra(k);
+        k = { kind: "libCall", fn: "num.fromString", args: [k], type: F64, loc: k.loc };
+      }
       if (k.type.kind !== "f64") return null;
       k = bind(k, "%hop.k");
+      if (named === null) named = extra({ kind: "toString", operand: k, type: STRING, loc } as IrExpr);
       // An integer in [0, length): -0 is "0"; NaN and fractions are not indices.
       result = and(
         and({ kind: "bin", op: ">=", left: k, right: num(0), type: BOOL, loc }, { kind: "bin", op: "<", left: k, right: len, type: BOOL, loc }),
         { kind: "bin", op: "===", left: { kind: "bin", op: "%", left: k, right: num(1), type: F64, loc }, right: num(0), type: BOOL, loc },
       );
+      result = or(result, named);
     }
     return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: BOOL, loc };
   }

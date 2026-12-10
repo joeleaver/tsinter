@@ -63,6 +63,28 @@ try { l.j = 3; } catch (e) { console.log((e as Error).message); }
 console.log(l.k, l.j, Object.isSealed(l), Object.isFrozen(l));
 `,
   ),
+  row(
+    "AIX-08 a plain array binding holding the value sees its named members: for-in and hasOwnProperty",
+    `interface Tagged extends Array<number> { tag: string }
+const t: Tagged = Object.assign([1, 2], { tag: "a" });
+const plain: number[] = t;
+for (const k in plain) console.log("in", k, plain.hasOwnProperty(k));
+function show(x: readonly number[]) { for (const k in x) console.log("x", k); }
+show(t);
+console.log(t.hasOwnProperty("tag"), plain.hasOwnProperty("tag"), t.hasOwnProperty("nope"), t.hasOwnProperty(1), t.hasOwnProperty("length"));
+`,
+  ),
+  row(
+    "AIX-09 dynamic hasOwnProperty and propertyIsEnumerable answer the named members through the view",
+    `interface Tagged extends Array<number> { tag: string }
+const t: Tagged = Object.assign([1, 2], { tag: "a" });
+const d: any = t;
+console.log(d.hasOwnProperty("tag"), d.hasOwnProperty("0"), d.hasOwnProperty("zz"), d.hasOwnProperty("length"), d.hasOwnProperty());
+console.log(d.propertyIsEnumerable("tag"), d.propertyIsEnumerable("length"), d.propertyIsEnumerable("1"));
+const e: any = [5];
+console.log(e.hasOwnProperty("0"), e.propertyIsEnumerable("length"));
+`,
+  ),
 ];
 
 const REFUSALS: { row: Row; expected: string }[] = [
@@ -94,6 +116,31 @@ const REFUSALS: { row: Row; expected: string }[] = [
     row: row("AIX-R7 a fixed length that does not match the declared indices refuses by name", `interface P extends ReadonlyArray<number> { readonly 0: number; readonly length: 2; readonly w: number }\nconst p = [1, 2] as unknown as P;\nconsole.log(p.length);\n`),
     expected: "whose fixed length does not match its declared indices",
   },
+  {
+    row: row("AIX-R8 an 'unknown' element core refuses by name", `interface U extends Array<unknown> { tag: string }\nconst u = [1, "x"] as U;\nconsole.log(u.length);\n`),
+    expected: "over 'any' or 'unknown' elements is not supported yet",
+  },
+];
+
+/* What the table cannot reach on this tier stops by name (SEMANTICS.md
+ * S159): a dynamic array holds no named members, so a copy or a walk
+ * over elements only would answer without them. */
+const STOPS: { row: Row; out: string; fence: string }[] = [
+  {
+    row: row("AIX-10 structuredClone of a value with named members stops by name", `interface T extends Array<number> { tag: string }\nconst t: T = Object.assign([1], { tag: "a" });\nconsole.log("before");\nconsole.log(structuredClone(t));\n`),
+    out: "before\n",
+    fence: "a dynamic copy of an array with named members is not supported yet",
+  },
+  {
+    row: row("AIX-11 structuredClone through a dynamic value stops by name", `interface T extends Array<number> { tag: string }\nconst t: T = Object.assign([1], { tag: "a" });\nconst d: any = [t];\nconsole.log("before");\nconsole.log(structuredClone(d));\n`),
+    out: "before\n",
+    fence: "structuredClone of an array with named members is not supported yet",
+  },
+  {
+    row: row("AIX-12 dynamic deep equality over a value with named members stops by name", `import { deepStrictEqual } from "node:assert";\ninterface T extends Array<number> { tag?: string }\nconst t: T = Object.assign([1], { tag: "a" });\nconst a: unknown = t;\nconst b: unknown = [1];\nconsole.log("before");\ntry { deepStrictEqual(a, b); console.log("equal"); } catch { console.log("differ"); }\n`),
+    out: "before\n",
+    fence: "deep equality over an array with named members is not supported yet",
+  },
 ];
 
 describe("array-extending interfaces: named members beside the core", () => {
@@ -121,6 +168,11 @@ console.log(l.label.length);
       "expected string, got number",
     );
   });
+  for (const { row: r, out, fence } of STOPS) {
+    test(r.id, async () => {
+      await checkFenced(scratch, r, "wasm-native", out, fence);
+    });
+  }
   for (const { row: r, expected } of REFUSALS) {
     test(r.id, async () => {
       await checkRefuses(scratch, r, expected);

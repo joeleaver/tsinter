@@ -25,7 +25,7 @@
  *     extensible), so the core's level answers for both. */
 import * as ts from "../../ts7/adapter.js";
 import { locOf } from "../../program.js";
-import { BOOL, DYN, F64, JSVAL, STRING, VOID, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, JSVAL, STRING, VOID, typeKey, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import type { Lowerer } from "../lowerer.js";
 import { crossesAsOwnView, ownViewExit } from "../ambient-own-view.js";
 import { addMessage, readOnlyMessage, str } from "../integrity-messages.js";
@@ -48,9 +48,20 @@ const throwType = (message: IrExpr, loc: SrcLoc): IrStmt => ({
 export const tableOf = (v: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "arrExtras", value: v, type: JSVAL, loc });
 
 /** `Object.hasOwn(tbl, key)` over a table local that may hold undefined. */
-function hasOwn(tbl: IrExpr, key: string, loc: SrcLoc): IrExpr {
+function hasOwn(tbl: IrExpr, key: string | IrExpr, loc: SrcLoc): IrExpr {
   const d: IrExpr = { kind: "dynFromJsval", value: tbl, type: DYN, loc };
-  return and(truthy(tbl, loc), { kind: "libCall", fn: "dyn.hasOwn", args: [d, str(key, loc)], type: BOOL, loc }, loc);
+  const k = typeof key === "string" ? str(key, loc) : key;
+  return and(truthy(tbl, loc), { kind: "libCall", fn: "dyn.hasOwn", args: [d, k], type: BOOL, loc }, loc);
+}
+
+/** Is `key` (a string without effects) an own named member of the core
+ * value `v` (an expression without effects)? Null when no value of
+ * `v`'s core carries a table (LowererMode.extrasLive), so the caller's
+ * own answer stands. A plain array or tuple binding holding an
+ * array-extending interface's value asks this too. */
+export function extrasHasOwn(L: Lowerer, v: IrExpr, key: IrExpr, loc: SrcLoc): IrExpr | null {
+  if (!L.sharedDynamic || !L.extrasLive.has(typeKey(v.type))) return null;
+  return hasOwn(tableOf(v, loc), key, loc);
 }
 
 /** The named member `key` of the core value `v` (an expression without

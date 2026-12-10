@@ -14371,10 +14371,27 @@ as in Node, and the first STATIC read of that member, whose type is the
 declared one, stops by name ("expected string, got number", SC1100). Node
 runs on with the value as written.
 
+A dynamic array holds no named members on this tier, so what would have to
+copy the members into one, or compares only a dynamic array's elements,
+stops by name where the value has any (SC1090), and Node runs on:
+
+- **a dynamic copy:** `structuredClone`, and any other static-to-dynamic
+  copy of the core ("a dynamic copy of an array with named members is not
+  supported yet"), or `structuredClone` reaching the value inside a
+  dynamic one ("structuredClone of an array with named members …");
+- **dynamic deep equality** (`assert.deepStrictEqual` and its relatives
+  over `unknown` or `any` operands: "deep equality over an array with named
+  members …"). Over static operands of such a core the comparison refuses
+  at build time.
+
+A value with no named members passes all of these as the plain array or
+tuple it is.
+
 The shapes this tier does not represent refuse at build time with SC2009,
 naming the reason: a generic interface, a method or accessor member, a
 member that shadows an `Array.prototype` or `Object.prototype` name, an
 index signature, a fixed length that does not match its indices, an empty
-or variadic tuple core, and a callable one. A compound assignment or an
+or variadic tuple core, a core over `any` or `unknown` elements, and a
+callable one. A compound assignment or an
 optional-chain read of a named member, and `Object.assign` onto an array or
 tuple from anything but an object literal, refuse with SC1090.

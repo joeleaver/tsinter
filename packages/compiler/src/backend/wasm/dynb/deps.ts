@@ -307,8 +307,9 @@ export interface DynDeps {
    * $dyn)`, the table of the static value a view's token names (null:
    * none); `ensure` the same, but a value of a core that carries one and
    * has none yet gets an empty one first (at the core's integrity level);
-   * dynb/view-extras.ts reads them. */
-  extras?: { of: () => number; ensure: () => number };
+   * dynb/view-extras.ts reads them; `count` is `(eqref) → i32`, how many
+   * named members the value has. */
+  extras?: { of: () => number; ensure: () => number; count: () => number };
   /** Unit A2: present ONLY in a module that builds an island object with
    * a prototype LINK (`Object.create(proto)` pattern-served on the
    * island), so OBJ readers walk a chain only there. `refuse` is the

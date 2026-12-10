@@ -10,7 +10,7 @@
  * null) or, with `table`, stores one.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import type { IrRecordShape } from "../../../../ir/nodes.js";
+import type { IrRecordShape, IrType } from "../../../../ir/nodes.js";
 import { recordOrderSlot } from "../state.js";
 import { EQ_HEAP } from "../../dynb/layout.js";
 import { I32, type FieldType } from "../../module.js";
@@ -284,6 +284,30 @@ export const extrasPart = {
     this.mb.setBody(idx, [dyn.dynRef()], c.bytes());
     return idx;
   },
+
+  /** Does a value of static type `t` carry an extras slot (an array or a
+   * tuple record whose representation is extras-live)? */
+  typeCarriesExtras(t: IrType): boolean {
+    if (t.kind === "array") return this.extrasLive.arrays.size > 0 && this.vecInfoFor(t, undefined)?.extras != null;
+    if (t.kind !== "record" || !this.extrasLive.shapes.has(t.shapeId)) return false;
+    const shape = this.recordShapes.get(t.shapeId);
+    return shape !== undefined && this.recordExtrasSlot(shape) !== null;
+  },
+
+  /** In a static→dyn copy of a value of type `t` (param 0, dyn/from.ts):
+   * a value with named members stops by name. A dynamic array holds no
+   * named members on this tier, so the copy (structuredClone,
+   * assert.deepStrictEqual, …) could not keep them, where Node's would
+   * (SEMANTICS.md S159). Nothing for a type that carries no table. */
+  emitExtrasCopyFence(c: Code, t: IrType): void {
+    if (!this.typeCarriesExtras(t)) return;
+    c.localGet(0);
+    c.call(this.extrasCountHelper());
+    c.ifVoid();
+    this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, "a dynamic copy of an array with named members is not supported yet (SEMANTICS.md S159)"), null);
+    c.unreachable();
+    c.end();
+  },
 } satisfies ThisType<Assembler> & PartMethods;
 
 declare module "../../emitter.js" {
@@ -298,5 +322,7 @@ declare module "../../emitter.js" {
     extrasOfHelper: (typeof extrasPart)["extrasOfHelper"];
     extrasCountHelper: (typeof extrasPart)["extrasCountHelper"];
     extrasEnsureHelper: (typeof extrasPart)["extrasEnsureHelper"];
+    typeCarriesExtras: (typeof extrasPart)["typeCarriesExtras"];
+    emitExtrasCopyFence: (typeof extrasPart)["emitExtrasCopyFence"];
   }
 }

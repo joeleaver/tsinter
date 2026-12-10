@@ -15,13 +15,9 @@ import type { IrExpr, IrStmt } from "../../../ir/nodes.js";
 import { JSVAL, typeKey } from "../../../ir/nodes.js";
 import type { Lowerer } from "../lowerer.js";
 import { isStrictCodeAt } from "../calls/fn-decls.js";
-import { arrayIfaceOf, type ArrayIface } from "../../types/array-iface.js";
+import { PROTO_NAMES, arrayIfaceOf, type ArrayIface } from "../../types/array-iface.js";
 import { at, bindLocal, coreValue, extraGet, extraSet } from "./table.js";
 
-const PROTO_NAMES: ReadonlySet<string> = new Set([
-  ...Object.getOwnPropertyNames(Array.prototype),
-  ...Object.getOwnPropertyNames(Object.prototype),
-]);
 
 /** The array-extending interface `t` is, or null (a refusal included:
  * mapType has already refused those types). */

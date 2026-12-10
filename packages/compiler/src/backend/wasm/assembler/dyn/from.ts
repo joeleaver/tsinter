@@ -27,6 +27,8 @@ export const dynFromPart = {
       c.return_();
       c.end();
     }
+    // an array-extending interface's value with named members
+    this.emitExtrasCopyFence(c, t);
     switch (t.kind) {
       case "f64":
         dyn.boxNum(c, (x) => x.localGet(0));

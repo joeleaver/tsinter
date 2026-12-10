@@ -17,6 +17,11 @@ import { BOOL, F64, IrExpr, IrStmt, IrType, SrcLoc, VOID, accessorSlotProp, isOp
  * miscompare. Recursive record shapes terminate through `visiting`
  * (a shape being checked is assumed fine; its own walk decides). */
 export function deepUnsupportedReason(L: Lowerer, t: IrType, visiting: Set<string>): string | null {
+  // A core an array-extending interface's values share may hold named
+  // members (array-extras/), which Node's comparison compares.
+  if ((t.kind === "array" || t.kind === "record") && L.extrasLive.has(typeKey(t))) {
+    return "an array or tuple that may hold named members (an interface extending Array) has no deep comparison yet";
+  }
   switch (t.kind) {
     case "f64":
     case "string":

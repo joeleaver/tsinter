@@ -42,7 +42,7 @@ export interface ArrayIfaceCtx {
 /** The names an extra must not take: Array.prototype's and
  * Object.prototype's own members, the ones a Node array value inherits
  * (an own extra spelled like one would shadow the core's behavior). */
-const PROTO_NAMES: ReadonlySet<string> = new Set([
+export const PROTO_NAMES: ReadonlySet<string> = new Set([
   ...Object.getOwnPropertyNames(Array.prototype),
   ...Object.getOwnPropertyNames(Object.prototype),
 ]);
@@ -172,8 +172,13 @@ export function arrayIfaceOf(t: ts.Type, c: ArrayIfaceCtx): ArrayIfaceAnswer {
     }
     extras.set(p.name, p);
   }
-  if ("refuse" in core) return core;
+  // no named members: the plain array or tuple it was before this tier
   if (extras.size === 0) return undefined;
+  if ("refuse" in core) return core;
+  // An `any` or `unknown` element makes the core a dynamic array, which
+  // holds no named members on this tier.
+  const dynamicElem = (e: ts.Type): boolean => (e.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0;
+  if (core.kind === "array" ? dynamicElem(core.elem) : core.elems.some(dynamicElem)) return { refuse: "dynamic-element" };
   return { core, extras };
 }
 
@@ -197,6 +202,8 @@ export function arrayIfaceRefusal(t: ts.Type, c: ArrayIfaceCtx): string | null {
       return `${what} and a string index signature is not supported yet`;
     case "arity":
       return `${what} whose fixed length does not match its declared indices is not supported yet`;
+    case "dynamic-element":
+      return `${what} over 'any' or 'unknown' elements is not supported yet (declare the element type)`;
     case "intersection":
       return `an intersection of more than one array or tuple with named members is not supported yet`;
     case "member-collision":
