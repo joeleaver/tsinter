@@ -33,6 +33,10 @@
  * parts name the part (COMMENT_EDITS below): collation.ts's header, and
  * HAN_BASE's note on prim (now in collationb/layout.ts).
  *
+ * Three import lines are tidied (IMPORT_EDITS below): unpack.ts and
+ * elements.ts import A as `type A` (they use it only in types), and
+ * collation.ts's pruned import from collation-tables.ts is one line.
+ *
  * Then collation.ts leaves eslint.config.mjs's SIZE_PENDING, AGENTS.md and
  * wasm-install-part.test.ts's header name CollationBuilder and its test
  * file with the other split classes, and three comments naming
@@ -162,6 +166,34 @@ for (const [file, from, to] of COMMENT_EDITS) {
   const text = readFileSync(file, "utf8");
   if (text.includes(from)) writeFileSync(file, replacedOnce(text, file, from, to, TAG));
   else replacedOnce(text, file, to, to, TAG);
+}
+
+// Import lines the move leaves in a form a hand-written file would not
+// have: unpack.ts and elements.ts copy collation.ts's value import of A,
+// which they use only in types (collation.ts value-imports it for its own
+// code), so A becomes `type A` there; and collation.ts's import from
+// collation-tables.ts, pruned to one name, goes back on one line. Each
+// line is replaced once, or (a re-run) is gone and its replacement is
+// there once; anything else refuses. Import-line changes only.
+const IMPORT_EDITS = [
+  [join(HOST.out, "unpack.ts"),
+    'import { A, I32, type X } from "../asm.js";\n',
+    'import { type A, I32, type X } from "../asm.js";\n'],
+  [join(HOST.out, "elements.ts"),
+    'import { A, I32, type X } from "../asm.js";\n',
+    'import { type A, I32, type X } from "../asm.js";\n'],
+  [HOST.src,
+    'import {\n  collDataBytes,\n} from "./collation-tables.js";\n',
+    'import { collDataBytes } from "./collation-tables.js";\n'],
+];
+for (const [file, from, to] of IMPORT_EDITS) {
+  const text = readFileSync(file, "utf8");
+  const next = text.includes(from) ? replacedOnce(text, file, from, to, TAG) : replacedOnce(text, file, to, to, TAG);
+  if (next !== text) writeFileSync(file, next);
+  const after = readFileSync(file, "utf8");
+  if (after.includes(from) || after.split(to).length !== 2) {
+    throw new Error(`${TAG}: ${file}: the import edit ${JSON.stringify(to.slice(0, 60))} has not landed`);
+  }
 }
 
 // Each bookkeeping edit has landed: its new text is in its file (or, for a

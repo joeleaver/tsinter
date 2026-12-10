@@ -3,7 +3,7 @@
  * writes into the two tries.
  *
  * Installed on CollationBuilder.prototype by installPart (collation.ts). */
-import { A, I32, type X } from "../asm.js";
+import { type A, I32, type X } from "../asm.js";
 import {
   COLL_CE_BLOCKS,
   COLL_CTR_LEN,

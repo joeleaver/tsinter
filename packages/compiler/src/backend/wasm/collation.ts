@@ -36,9 +36,7 @@
  * test/wasm-collation.test.ts holds it to Node's ICU over every code
  * point and runs compiled programs on both lanes against Node. */
 import { A, Fn, I32, type X } from "./asm.js";
-import {
-  collDataBytes,
-} from "./collation-tables.js";
+import { collDataBytes } from "./collation-tables.js";
 import type { Code } from "./code.js";
 import type { ModuleBuilder, ValType } from "./module.js";
 import { installPart } from "./assembler/install-part.js";

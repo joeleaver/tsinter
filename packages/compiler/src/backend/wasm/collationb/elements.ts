@@ -2,7 +2,7 @@
  * decomposition) and appending collation elements to a buffer.
  *
  * Installed on CollationBuilder.prototype by installPart (collation.ts). */
-import { A, I32, type X } from "../asm.js";
+import { type A, I32, type X } from "../asm.js";
 import { COLL_R, COLL_R1, COLL_R2 } from "../collation-tables.js";
 import { HAN_BASE, MID_BASE, IMPLICIT_BASE, HIGH_BASE, COMMON_ST } from "./layout.js";
 import type { CollationBuilder } from "../collation.js";
