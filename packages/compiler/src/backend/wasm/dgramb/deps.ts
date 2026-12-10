@@ -1,9 +1,9 @@
 /* What dgram.ts's DgramBuilder needs from the emitter that owns it:
  * DgramDeps. */
-import { Code } from "../code.js";
+import type { Code } from "../code.js";
 import type { DynArrX } from "../dyn-array.js";
 import type { ValType } from "../module.js";
-import { NetBuilder } from "../net.js";
+import type { NetBuilder } from "../net.js";
 
 export interface DgramDeps {
   /** GH #86: end the program at a runtime fence (a construct this build

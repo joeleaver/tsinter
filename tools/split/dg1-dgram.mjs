@@ -36,6 +36,11 @@
  * literals and concatenation, the exception return, errors, the fence and
  * the trap), and the installPart calls.
  *
+ * The decls step copies each import as the original wrote it, so
+ * dgramb/deps.ts would value-import Code and NetBuilder, which DgramDeps
+ * uses only as types (dgram.ts value-imports them): the run makes those
+ * lines `import type` (DEPS_TYPE_IMPORTS below), an import-line change only.
+ *
  * Then dgram.ts leaves eslint.config.mjs's SIZE_PENDING, and AGENTS.md and
  * wasm-install-part.test.ts's header name DgramBuilder and its test file
  * with the other split classes (REPOINTS).
@@ -150,6 +155,22 @@ try {
   if (!outExisted && existsSync(HOST.out) && readdirSync(HOST.out).length === 0) rmdirSync(HOST.out);
   if (backup.size || created.length) console.error(`${TAG}: refused; the earlier steps' writes are undone`);
   throw err;
+}
+
+// dgramb/deps.ts uses Code and NetBuilder only in types (DgramDeps'
+// signatures), so its imports of them are type-only. Refuses if a line is
+// in neither form.
+const DEPS_FILE = join(HOST.out, "deps.ts");
+const DEPS_TYPE_IMPORTS = [
+  ['import { Code } from "../code.js";\n', 'import type { Code } from "../code.js";\n'],
+  ['import { NetBuilder } from "../net.js";\n', 'import type { NetBuilder } from "../net.js";\n'],
+];
+for (const [from, to] of DEPS_TYPE_IMPORTS) {
+  const text = readFileSync(DEPS_FILE, "utf8");
+  if (text.split(from).length === 2) writeFileSync(DEPS_FILE, text.replace(from, to));
+  else if (text.split(to).length !== 2) throw new Error(`${TAG}: ${DEPS_FILE} has no single line ${JSON.stringify(from.trim())}`);
+  const after = readFileSync(DEPS_FILE, "utf8");
+  if (after.includes(from) || after.split(to).length !== 2) throw new Error(`${TAG}: ${DEPS_FILE}: ${JSON.stringify(to.trim())} has not landed`);
 }
 
 // Each bookkeeping edit has landed: its new text is in its file (or, for a

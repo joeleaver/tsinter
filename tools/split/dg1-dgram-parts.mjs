@@ -116,13 +116,13 @@ export const REPOINTS = [
   // Where each split class's parts are checked.
   [
     "packages/compiler/test/wasm-install-part.test.ts",
-    " * wasm-install-part-timers.test.ts (the timer runtime builder) and\n * wasm-install-part-fetch.test.ts (the fetch() builder). */",
-    " * wasm-install-part-timers.test.ts (the timer runtime builder),\n * wasm-install-part-fetch.test.ts (the fetch() builder) and\n * wasm-install-part-dgram.test.ts (the node:dgram builder). */",
+    " * wasm-install-part-promises.test.ts (the promise runtime's builder) and\n * wasm-install-part-bigint.test.ts (the BigInt builder). */",
+    " * wasm-install-part-promises.test.ts (the promise runtime's builder),\n * wasm-install-part-bigint.test.ts (the BigInt builder) and\n * wasm-install-part-dgram.test.ts (the node:dgram builder). */",
   ],
   // The list of split classes.
   [
     "AGENTS.md",
-    "`TimerBuilder` (`backend/wasm/timers.ts`, parts under `backend/wasm/timersb/`) and\n`FetchBuilder` (`backend/wasm/fetch.ts`, parts under `backend/wasm/fetchb/`)\nare split the same way.\n",
-    "`TimerBuilder` (`backend/wasm/timers.ts`, parts under `backend/wasm/timersb/`),\n`FetchBuilder` (`backend/wasm/fetch.ts`, parts under `backend/wasm/fetchb/`) and\n`DgramBuilder` (`backend/wasm/dgram.ts`, parts under `backend/wasm/dgramb/`)\nare split the same way.\n",
+    "`PromiseBuilder` (`backend/wasm/promises.ts`, parts under `backend/wasm/promisesb/`) and\n`BigBuilder` (`backend/wasm/bigint.ts`, parts under `backend/wasm/bigintb/`)\nare split the same way.\n",
+    "`PromiseBuilder` (`backend/wasm/promises.ts`, parts under `backend/wasm/promisesb/`),\n`BigBuilder` (`backend/wasm/bigint.ts`, parts under `backend/wasm/bigintb/`) and\n`DgramBuilder` (`backend/wasm/dgram.ts`, parts under `backend/wasm/dgramb/`)\nare split the same way.\n",
   ],
 ];
