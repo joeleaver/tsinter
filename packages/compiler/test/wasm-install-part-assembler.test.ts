@@ -190,7 +190,6 @@ import { buildersTextPart } from "../src/backend/wasm/assembler/builders/text.js
 import { buildersHostPart } from "../src/backend/wasm/assembler/builders/host.js";
 import { buildersNetPart } from "../src/backend/wasm/assembler/builders/net.js";
 import { extrasPart } from "../src/backend/wasm/assembler/extras/extras.js";
-import { recordAttrKeysPart } from "../src/backend/wasm/assembler/extras/attr-keys.js";
 
 describe("the Assembler's parts", () => {
   const parts: [string, object][] = [
@@ -377,7 +376,6 @@ describe("the Assembler's parts", () => {
     ["buildersHostPart", buildersHostPart],
     ["buildersNetPart", buildersNetPart],
     ["extrasPart", extrasPart],
-    ["recordAttrKeysPart", recordAttrKeysPart],
   ];
 
   test("the parts listed here are exactly the parts emitter.ts installs", () => {

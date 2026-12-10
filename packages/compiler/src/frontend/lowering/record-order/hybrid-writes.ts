@@ -81,7 +81,7 @@ function kpreHelper(L: Lowerer, shape: IrRecordShape, overflowOnly: boolean, loc
       body.push(
         ifThen(isUndef(ordOf(o, shape.id, loc), loc), [ret(num(-2, loc), loc)], loc),
         // -1: not an added key yet (one key snapshot; index keys included)
-        ret({ kind: "arrIntrinsic", method: "indexOf", receiver: { kind: "recordOvfKeys", obj: o, shapeId: shape.id, all: true, type: STRS, loc } as IrExpr, args: [k], type: F64, loc }, loc),
+        ret({ kind: "arrIntrinsic", method: "indexOf", receiver: { kind: "recordOvfKeys", obj: o, shapeId: shape.id, type: STRS, loc } as IrExpr, args: [k], type: F64, loc }, loc),
       );
       return body;
     });

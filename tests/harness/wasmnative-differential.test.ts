@@ -1117,11 +1117,6 @@ const CLAIM_FLOOR: string[] = [
   "3104-fresh-literal-freeze.ts",
   "3105-tuple-union-index.ts",
   "3106-dual-member-integrity.ts",
-  // SEMANTICS.md S160: Object.defineProperty onto index-signature records
-  // (Playweft's heard events), strict and sloppy.
-  "3120-record-define-heard.ts",
-  "3121-record-define-strict.ts",
-  "3122-record-define-sloppy/main.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",

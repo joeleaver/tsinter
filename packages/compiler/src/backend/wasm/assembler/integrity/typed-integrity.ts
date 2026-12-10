@@ -156,12 +156,7 @@ export const typedIntegrityPart = {
     const extras = this.extrasSlotOf(e.value);
     this.walkExpr(e.value);
     // An array-extending interface's value raises its extras table with it.
-    // An index-signature record's table holds attributes, not members: its
-    // level stays in the record's own slot, which the define reads
-    // (frontend/lowering/record-attrs/define.ts).
-    const shape = e.value.type.kind === "record" ? this.recordShapes.get(e.value.type.shapeId) : undefined;
-    const attrs = shape !== undefined && this.recordAttrSlot(shape) !== null;
-    if (extras !== null && !attrs) this.raiseExtrasTable(e.value, extras, e.level);
+    if (extras !== null) this.raiseExtrasTable(e.value, extras, e.level);
     if (slot === null) return;
     const t = this.mapType(e.value.type, e.loc);
     if (t === null) throw new Error("wasm emitter bug: typedIntegrity on a live representation with no storage");

@@ -113,7 +113,7 @@ const DATA_FIELDS = new Set(["value", "writable", "enumerable", "configurable"])
 
 /** The members of a data-descriptor literal, in source order, or the
  * reason it is out of tier. */
-export function descriptorMembers(desc: ts.Expression): { key: string; value: ts.Expression }[] | string {
+function descriptorMembers(desc: ts.Expression): { key: string; value: ts.Expression }[] | string {
   while (ts.isParenthesizedExpression(desc)) desc = desc.expression;
   if (!ts.isObjectLiteralExpression(desc)) return "a descriptor that is not an object literal";
   const out: { key: string; value: ts.Expression }[] = [];
@@ -134,7 +134,7 @@ export function descriptorMembers(desc: ts.Expression): { key: string; value: ts
 }
 
 /** The literal text of a key expression, or null for a run-time key. */
-export function literalKey(e: ts.Expression): string | null {
+function literalKey(e: ts.Expression): string | null {
   while (ts.isParenthesizedExpression(e)) e = e.expression;
   if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) return e.text;
   if (ts.isNumericLiteral(e)) return String(Number(e.text));
