@@ -14296,7 +14296,7 @@ the look-alike stop (Playweft's engine only hands out its own instances).
 The IR validator's exact store typing backs the conversion check: a value
 of another type stored in a C slot is an IR error.
 
-**Tested by:** corpus `3065`–`3071` (`iface-sole-class-*`: overloads,
+**Tested by:** corpus `3065`–`3070` (`iface-sole-class-*`: overloads,
 generic methods, getters, private fields and a frozen constructor, arrays,
 record fields, Maps and nullable unions of the interface, identity,
 subclasses, interface inheritance, printing, and a PwObject-shaped class),
