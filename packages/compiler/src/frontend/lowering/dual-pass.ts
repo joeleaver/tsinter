@@ -1,0 +1,244 @@
+/* The dual-member pass (types/dual-members.ts): over the finished function
+ * list, before the integrity pass (SEMANTICS.md S156).
+ *
+ * A dual member `x` keeps a data field and two closure slots, `%get:x` and
+ * `%set:x`, each holding its slot's undefined when the value has no such
+ * accessor. Every read and write of the field, wherever the lowering made
+ * it (a dot access, destructuring, a spread, a default, a compound
+ * assignment), goes through one helper per (shape, member):
+ *
+ *   read:  getter set?  call it.  Otherwise read the field.
+ *   write: setter set?  call it.  Getter set?  throw Node's TypeError
+ *          (strict code; sloppy code skips the write).  Otherwise write
+ *          the field.
+ *
+ * The integrity pass then guards the helper's field write like any other,
+ * so a frozen value refuses the field write and still runs a setter, as in
+ * Node. The helpers read and write the slots themselves (raw), and so do
+ * the functions that copy or print a dual shape knowing its layout (width
+ * copies, the inspect helpers): those are skipped by name.
+ *
+ * Keyed reads and writes by a run-time key, and a delete, of a dual
+ * member stop by name (SC1090): they reach the field without the
+ * dispatch. */
+import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
+import {
+  BOOL, STRING, VOID,
+  type IrExpr, type IrFunction, type IrRecordShape, type IrStmt, type IrType, type SrcLoc,
+} from "../../ir/nodes.js";
+import { dualMembersOf } from "./dual-shape.js";
+import { strictAt } from "./integrity-writes.js";
+import type { Lowerer } from "./lowerer.js";
+
+/** Function-name prefixes whose bodies handle dual members themselves. */
+const RAW_PREFIXES = ["%dual.", "%rec.width.", "%util.insp.", "%dualjson."];
+
+const ref = (localId: string, type: IrType, loc: SrcLoc): IrExpr => ({ kind: "varRef", localId, type, loc });
+const isUndef = (operand: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "isUndef", operand, type: BOOL, loc });
+const not = (operand: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "unary", op: "!", operand, type: BOOL, loc });
+
+/** The pass's per-run state. */
+interface DualCx {
+  L: Lowerer;
+  /** Dual member names by shape id (empty sets cached too). */
+  duals: Map<string, Set<string>>;
+  strict: Map<string, boolean>;
+  reported: Set<string>;
+}
+
+function dualsOf(cx: DualCx, shapeId: string): Set<string> {
+  let hit = cx.duals.get(shapeId);
+  if (hit === undefined) {
+    const shape = cx.L.shapes.get(shapeId);
+    hit = shape === undefined ? new Set() : dualMembersOf(shape);
+    cx.duals.set(shapeId, hit);
+  }
+  return hit;
+}
+
+function refuse(cx: DualCx, loc: SrcLoc, what: string): void {
+  const at = `${loc.file}:${loc.start}`;
+  if (cx.reported.has(at)) return;
+  cx.reported.add(at);
+  cx.L.pushDiag(unsupportedDiag("SC1090", loc, what));
+}
+
+/** Interns a helper under `key` (a lifted function named `%dual.<n>`). */
+function lift(L: Lowerer, key: string, params: { id: string; type: IrType }[], retT: IrType, loc: SrcLoc, build: () => IrStmt[]): string {
+  const hit = L.retagHelpers.get(key);
+  if (hit !== undefined) return hit;
+  const name = `%dual.${L.retagHelpers.size}`;
+  L.retagHelpers.set(key, name);
+  L.liftedFns.push({
+    name,
+    params: params.map((p) => ({ localId: p.id, name: p.id.split(".")[0]!, type: p.type })),
+    returnType: retT,
+    locals: params.map((p) => ({ id: p.id, name: p.id.split(".")[0]!, type: p.type, mutable: true })),
+    body: build(),
+    loc,
+  });
+  return name;
+}
+
+function slotOf(shape: IrRecordShape, name: string): IrType & { kind: "func" } {
+  const f = shape.fields.find((x) => x.name === name);
+  if (f === undefined || f.type.kind !== "func") throw new Error(`lowerer bug: dual slot ${name} missing on ${shape.id}`);
+  return f.type as IrType & { kind: "func" };
+}
+
+/** `(o) => o.%get:x is set ? o.%get:x() : o.x`. A receiver holding its
+ * slot's undefined reads the field itself, which throws Node's TypeError
+ * naming `x`. */
+function readHelper(cx: DualCx, shapeId: string, field: string, type: IrType, loc: SrcLoc): string {
+  const shape = cx.L.shapes.get(shapeId)!;
+  const recT: IrType = { kind: "record", shapeId };
+  return lift(cx.L, `dual.r:${shapeId}:${field}`, [{ id: "o.0", type: recT }], type, loc, () => {
+    const o = ref("o.0", recT, loc);
+    const getT = slotOf(shape, `%get:${field}`);
+    const getter: IrExpr = { kind: "recordGet", obj: o, shapeId, field: `%get:${field}`, type: getT, loc };
+    const data: IrExpr = { kind: "recordGet", obj: o, shapeId, field, type, loc };
+    return [
+      { kind: "if", cond: isUndef(o, loc), then: [{ kind: "return", value: data, loc }], else_: null, loc },
+      {
+        kind: "if",
+        cond: not(isUndef(getter, loc), loc),
+        then: [{ kind: "return", value: { kind: "callValue", callee: getter, args: [], type, loc }, loc }],
+        else_: null,
+        loc,
+      },
+      { kind: "return", value: data, loc },
+    ];
+  });
+}
+
+/** `(o, v) => setter set ? setter(v) : getter set ? throw : o.x = v`. */
+function writeHelper(cx: DualCx, shapeId: string, field: string, type: IrType, sloppy: boolean, loc: SrcLoc): string {
+  const shape = cx.L.shapes.get(shapeId)!;
+  const recT: IrType = { kind: "record", shapeId };
+  const params = [{ id: "o.0", type: recT }, { id: "v.0", type }];
+  return lift(cx.L, `dual.w:${shapeId}:${field}:${sloppy ? "s" : "x"}`, params, VOID, loc, () => {
+    const o = ref("o.0", recT, loc);
+    const v = ref("v.0", type, loc);
+    const setter: IrExpr = { kind: "recordGet", obj: o, shapeId, field: `%set:${field}`, type: slotOf(shape, `%set:${field}`), loc };
+    const getter: IrExpr = { kind: "recordGet", obj: o, shapeId, field: `%get:${field}`, type: slotOf(shape, `%get:${field}`), loc };
+    const message: IrExpr = { kind: "strLit", value: `Cannot set property ${field} of #<Object> which has only a getter`, type: STRING, loc };
+    const refused: IrStmt = sloppy
+      ? { kind: "return", value: null, loc }
+      : { kind: "throw", value: { kind: "libCall", fn: "error.new", args: [message], type: { kind: "object", className: "%TypeError" }, loc }, loc };
+    return [
+      {
+        kind: "if",
+        cond: not(isUndef(setter, loc), loc),
+        then: [
+          { kind: "exprStmt", expr: { kind: "callValue", callee: setter, args: [v], type: VOID, loc }, loc },
+          { kind: "return", value: null, loc },
+        ],
+        else_: null,
+        loc,
+      },
+      { kind: "if", cond: not(isUndef(getter, loc), loc), then: [refused], else_: null, loc },
+      { kind: "recordSet", obj: o, shapeId, field, value: v, loc },
+    ];
+  });
+}
+
+/** The replacement for an expression node, or null to keep it. */
+function rewriteExpr(cx: DualCx, r: Record<string, unknown>): IrExpr | null {
+  switch (r["kind"]) {
+    case "recordGet": {
+      const e = r as unknown as IrExpr & { kind: "recordGet" };
+      if (!dualsOf(cx, e.shapeId).has(e.field)) return null;
+      return { kind: "call", callee: readHelper(cx, e.shapeId, e.field, e.type, e.loc), args: [e.obj], type: e.type, loc: e.loc };
+    }
+    case "recordKeyGet": {
+      const e = r as unknown as IrExpr & { kind: "recordKeyGet" };
+      if (e.obj.type.kind !== "record" || e.overflowOnly === true || dualsOf(cx, e.obj.type.shapeId).size === 0) return null;
+      refuse(cx, e.loc, "a keyed read of a record whose members a get accessor may satisfy (the read would skip the getter — read the member by name)");
+      return null;
+    }
+    case "unionDisc":
+    case "unionKeyGet": {
+      const e = r as unknown as IrExpr & { kind: "unionDisc" | "unionKeyGet"; unionId: string };
+      const field = e.kind === "unionDisc" ? (e as { field: string }).field : null;
+      const arms = cx.L.unions.get(e.unionId)?.arms ?? [];
+      const hit = arms.some((a) => a.kind === "record" && (field === null ? dualsOf(cx, a.shapeId).size > 0 : dualsOf(cx, a.shapeId).has(field)));
+      if (hit) refuse(cx, e.loc, "a read through a union whose record arm's member a get accessor may satisfy (narrow to the arm first)");
+      return null;
+    }
+    default:
+      return null;
+  }
+}
+
+/** The replacement statements for a statement node, or null to keep it. */
+function rewriteStmt(cx: DualCx, r: Record<string, unknown>): IrStmt[] | null {
+  switch (r["kind"]) {
+    case "recordSet": {
+      const s = r as unknown as IrStmt & { kind: "recordSet" };
+      if (!dualsOf(cx, s.shapeId).has(s.field)) return null;
+      if ((s as { delete?: true }).delete === true) {
+        refuse(cx, s.loc, `a delete of '${s.field}', which a get/set accessor may satisfy`);
+        return null;
+      }
+      const sloppy = !strictAt(cx.L, s.loc, cx.strict);
+      const callee = writeHelper(cx, s.shapeId, s.field, s.value.type, sloppy, s.loc);
+      return [{ kind: "exprStmt", expr: { kind: "call", callee, args: [s.obj, s.value], type: VOID, loc: s.loc }, loc: s.loc }];
+    }
+    case "recordKeySet":
+    case "recordKeyDelete": {
+      const s = r as unknown as { obj: IrExpr; loc: SrcLoc; overflowOnly?: true };
+      if (s.obj.type.kind !== "record" || s.overflowOnly === true || dualsOf(cx, s.obj.type.shapeId).size === 0) return null;
+      refuse(cx, s.loc, "a keyed write of a record whose members a get/set accessor may satisfy (write the member by name)");
+      return null;
+    }
+    default:
+      return null;
+  }
+}
+
+/** Applies the pass to `functions`; the helpers it lifts land in
+ * `L.liftedFns` (the caller appends them). */
+export function dualMemberPass(L: Lowerer, functions: IrFunction[], anyDual: boolean): void {
+  if (!L.undefSlots || !anyDual) return;
+  const cx: DualCx = { L, duals: new Map(), strict: new Map(), reported: new Set() };
+  const visit = (node: unknown): void => {
+    if (node === null || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (let i = 0; i < node.length; i++) {
+        const el = node[i] as unknown;
+        if (el !== null && typeof el === "object" && "kind" in el) {
+          const stmts = rewriteStmt(cx, el as Record<string, unknown>);
+          if (stmts !== null) {
+            node.splice(i, 1, ...stmts);
+            for (const s of stmts) visit(s);
+            i += stmts.length - 1;
+            continue;
+          }
+          const rep = rewriteExpr(cx, el as Record<string, unknown>);
+          if (rep !== null) node[i] = rep;
+        }
+        visit(node[i]);
+      }
+      return;
+    }
+    const r = node as Record<string, unknown>;
+    for (const key of Object.keys(r)) {
+      if (key === "type" || key === "loc") continue;
+      const child = r[key];
+      if (child !== null && typeof child === "object" && !Array.isArray(child) && "kind" in child) {
+        const stmts = rewriteStmt(cx, child as Record<string, unknown>);
+        if (stmts !== null) r[key] = stmts.length === 1 ? stmts[0] : { kind: "block", body: stmts, loc: (child as unknown as { loc: SrcLoc }).loc };
+        else {
+          const rep = rewriteExpr(cx, child as Record<string, unknown>);
+          if (rep !== null) r[key] = rep;
+        }
+      }
+      visit(r[key]);
+    }
+  };
+  for (const fn of functions) {
+    if (RAW_PREFIXES.some((p) => fn.name.startsWith(p))) continue;
+    visit(fn.body);
+  }
+}
+

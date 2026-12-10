@@ -120,7 +120,7 @@ function reachesFrozen(L: Lowerer, frozen: Frozen, t: IrType, seen = new Set<str
 
 /** Is the code at `loc` strict (S042 1a: module syntax, 'use strict', a
  * class body)? A location outside the program's sources is strict. */
-function strictAt(L: Lowerer, loc: SrcLoc, cache: Map<string, boolean>): boolean {
+export function strictAt(L: Lowerer, loc: SrcLoc, cache: Map<string, boolean>): boolean {
   const at = `${loc.file}:${loc.start}`;
   const hit = cache.get(at);
   if (hit !== undefined) return hit;

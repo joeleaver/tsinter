@@ -1,4 +1,5 @@
 /* lowerObjectStaticCall: the Object.* static calls. */
+import { accessorEnumBlocker } from "../accessor-members.js";
 import { lowerObjectIntegrity } from "../lower-integrity.js";
 import { lowerArrayExtrasAssign } from "../array-extras/members.js";
 import { lowerArrayExtrasDefine } from "../array-extras/define.js";
@@ -572,16 +573,12 @@ import { v8SpreadSpelling } from "./v8-spelling.js";
     const shape = L.shapes.get(argIr.shapeId);
     if (!shape || shape.tuple) return null; // tuple → the fence
     fenceNodeClassKeyWalk(L, argIr, argNode, `Object.${member}`);
-    // Accessor-carrying shapes: Node's answer includes the accessor NAMES
-    // (own enumerable properties) and — for values/entries — the getter
-    // RESULTS, invoked in key order. The static field walk models neither
-    // (accessor slots live outside declaredOrder), so the surface fences.
+    // Accessor-carrying shapes: keys lists the members (accessor-members.ts);
+    // values/entries would invoke the getters in key order, which the
+    // static field walk does not model.
     if (shapeHasAccessorSlots(shape)) {
-      L.unsupported(
-        "SC1090",
-        call,
-        `Object.${member} over a shape carrying get/set accessor properties (Node lists the accessor names${member === "keys" ? "" : " and invokes the getters"} — the static key walk cannot; read the properties explicitly)`,
-      );
+      const why = member === "keys" ? accessorEnumBlocker(shape) : "values and entries of records carrying get/set accessors (Node invokes the getters in key order)";
+      if (why !== null) L.unsupported("SC1090", call, `Object.${member} over ${why} (read the properties explicitly)`);
     }
     if (shape.indexValue) {
       // Index-signature (overflow-carrying) shapes: the runtime walk —
