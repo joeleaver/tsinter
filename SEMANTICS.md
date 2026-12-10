@@ -14242,3 +14242,65 @@ an out-of-range write, both crossing directions), on both lanes against
 Node, and `packages/compiler/test/wasm-typed-integrity-containers.test.ts`
 (the stops, a sloppy script, unions and undefined slots, byte identity,
 and where the level lives).
+
+## S157 — An interface implemented by one program class is that class; a JavaScript look-alike in its slot stops by name *(wasm and wasm-native)*
+
+An interface type maps to a structural record, and a class instance reaches
+a record slot as a copy of its fields (S125). A copy cannot hold what a
+class carries: methods (an overloaded or generic one above all), getters,
+`#private` state, the instance's identity and its integrity level. So when a
+program interface's only implementation is one program class C (with C's
+subclasses), the interface type is represented as C's instance type, and a
+value in such a slot is the instance itself, as in Node: calls go to C's
+methods (an overload set resolves to the implementation, a generic method
+specialises per call site), and identity (`===`), `this`, getters, private
+fields, `instanceof`, printing and freezing are the instance's own.
+
+Which class: the program classes whose `implements` clause names the
+interface, or an interface that extends it; the roots among them (no
+ancestor class implements it too) must be exactly one, a non-generic class.
+The rule applies only where the record copy cannot serve: C satisfies some
+member of the interface through a method or an accessor. A data-only
+interface over plain fields keeps its record. A program interface declared
+in a `.d.ts` file is covered once that file is the program's own.
+
+The divergences, all stops by name where Node runs on:
+
+- **A JavaScript look-alike.** A value from dynamic code (the global
+  object, a JavaScript module, `any`) reaching such a slot crosses through
+  the class unview (S115's class amendment): an instance of C passes, with
+  its identity, and anything else ends the program by name: "Cannot store
+  object into an interface 'I' slot (it holds only 'C' instances, the
+  interface's one implementing class: SEMANTICS.md S157)". Node accepts any
+  object with the right members. A use of an ambient global (`declare const
+  g: I`) whose type is a program class now crosses this way, where it was
+  refused as a copy.
+- **Another implementation in TypeScript** refuses at build time, at the
+  site of the conversion, listing the implementations (SC1090): an object
+  literal or an instance of a class outside C's family converting to the
+  interface, directly or inside an array, record field or union.
+- **Mixed implementations** are not represented (a tagged union of classes
+  and shapes would be; it is not built). Where the program also builds the
+  interface from object literals (a literal whose contextual type is the
+  interface) and the interface has a record form, the record stays, and C's
+  instances converting to it refuse by name as a second implementation.
+  Where two unrelated classes implement an interface that has no record
+  form (overloaded members), values of the interface refuse by name.
+
+**Rationale:** Playweft's author API is interfaces (PwObject, PwRigidBody,
+PwVehicle, ...) each implemented by one stdlib class with private state,
+overloads, generic methods and getters; none of that survives a copy, and
+the instance is what Node hands around. Joe's rulings (2026-12-09): build
+the one-class case only, mixed implementations refuse by name, and accept
+the look-alike stop (Playweft's engine only hands out its own instances).
+The IR validator's exact store typing backs the conversion check: a value
+of another type stored in a C slot is an IR error.
+
+**Tested by:** corpus `3065`–`3071` (`iface-sole-class-*`: overloads,
+generic methods, getters, private fields and a frozen constructor, arrays,
+record fields, Maps and nullable unions of the interface, identity,
+subclasses, interface inheritance, printing, and a PwObject-shaped class),
+on both lanes against Node, and
+`packages/compiler/test/wasm-sole-class-iface.test.ts` (each refusal and
+its message, the look-alike stop after a real instance crossed with its
+identity, on both lanes, and the validator row).
