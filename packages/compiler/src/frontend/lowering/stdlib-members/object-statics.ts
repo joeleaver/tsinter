@@ -59,7 +59,7 @@ export function recordHasOwnIndexHelper(L: Lowerer, shapeId: string, loc: SrcLoc
         body.push(ifThen(eq, [ret(answer, loc)], loc));
       }
       body.push(
-        decl("ks.0", { kind: "recordOvfKeys", obj: r, shapeId, type: ksT, loc }, loc),
+        decl("ks.0", { kind: "recordOvfKeys", obj: r, shapeId, all: true, type: ksT, loc }, loc),
         decl("i.0", num(0, loc), loc),
         whileLoop(bin("<", i, arrLen(ks, loc), loc), [
           ifThen({ kind: "strEq", negated: false, left: k, right: { kind: "arrayGet", arr: ks, index: i, type: STRING, loc }, type: BOOL, loc }, [ret(t, loc)], loc),

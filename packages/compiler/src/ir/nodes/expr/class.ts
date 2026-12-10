@@ -156,7 +156,9 @@ export type IrExprClass =
    * has none. With `table` (a jsval object), stores that as its table
    * instead (void). WasmGC lanes only; a representation carries the slot
    * only where some arrExtras node names its type
-   * (backend/wasm/assembler/extras/live.ts). */
+   * (backend/wasm/assembler/extras/live.ts). On an index-signature
+   * record the table holds its keys' attributes instead
+   * (frontend/lowering/record-attrs/table.ts). */
   | { kind: "arrExtras"; value: IrExpr; table?: IrExpr; type: IrType; loc: SrcLoc }
   /** Field read `obj.f`. Refcounted fields come out retained (+1). */
   | { kind: "fieldGet"; obj: IrExpr; className: string; field: string; type: IrType; loc: SrcLoc }
