@@ -6,7 +6,6 @@ import { DYN, IrExpr, IrFunction, IrParam, IrStmt, IrType, UNDEFINED_T, VOID } f
 import { isJsSourceFile, locOf } from "../../program.js";
 import { PoisonError } from "../lower-errors.js";
 import { THIS_BINDING, lexThisEntry, newFnCtx } from "../fn-ctx.js";
-import { isIteratorLambda, markIteratorMethodCtx } from "../lower-iterables.js";
 import { dynArmResultType } from "../dyn-arm.js";
 import { enforceLibBoundary } from "../lib-boundary.js";
 import { isStreamUndefCallExpr } from "../server/http-req.js";
@@ -337,9 +336,6 @@ function lowerLambdaInner(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpres
     if (isGenerator && funcType.ret.kind === "generator") {
       fnCtx.generator = { yieldT: funcType.ret.yieldT, nextT: funcType.ret.nextT };
     }
-    // An iterable record's `[Symbol.iterator]()` (object-literal-iterator.ts):
-    // its returns adapt iterator objects, as a class method's do.
-    if (!isGenerator && funcType.ret.kind === "generator" && isIteratorLambda(node)) markIteratorMethodCtx(fnCtx);
     const diagsBefore = L.diags.length;
     const fencesBefore = L.runtimeFences.length;
     L.fnStack.push(fnCtx);

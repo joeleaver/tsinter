@@ -3,7 +3,6 @@
  * is the original fresh (nothing else holds it), and what the copy's and
  * the original's bindings do with it. */
 import type { IrExpr, IrType } from "../../ir/nodes.js";
-import { shapeHasIteratorSlot } from "../../ir/nodes.js";
 import { BUILDER, isScalar, KEYS, tkey, UNKNOWN } from "./width-copy-tables.js";
 import type { Binding, Site, WidthCx } from "./width-cx.js";
 import { orderNoted } from "./fresh-literal-keys.js";
@@ -97,20 +96,10 @@ export function keysDiffer(cx: WidthCx, from: IrType, to: IrType): boolean {
   return !same(b.declared.filter((n) => a.declared.includes(n)), a.declared);
 }
 
-/** Does printing tell them apart — their keys, or a class's name? Node's
- * inspection also lists own SYMBOL keys, so a copy that drops an iterable
- * record's `[Symbol.iterator]` (types/iterator-slot.ts) prints apart. */
+/** Does printing tell them apart — their keys, or a class's name? */
 export function printDiffer(cx: WidthCx, from: IrType, to: IrType): boolean {
-  return keysDiffer(cx, from, to) || iteratorSlotDropped(cx, from, to) || (from.kind === "object") !== (to.kind === "object") ||
+  return keysDiffer(cx, from, to) || (from.kind === "object") !== (to.kind === "object") ||
     (from.kind === "object" && to.kind === "object" && from.className !== to.className);
-}
-
-function iteratorSlotDropped(cx: WidthCx, from: IrType, to: IrType): boolean {
-  const has = (t: IrType): boolean => {
-    const sh = t.kind === "record" ? cx.L.shapes.get(t.shapeId) : undefined;
-    return sh !== undefined && shapeHasIteratorSlot(sh);
-  };
-  return has(from) && !has(to);
 }
 
 export function fresh(cx: WidthCx, e: IrExpr | undefined): boolean {
