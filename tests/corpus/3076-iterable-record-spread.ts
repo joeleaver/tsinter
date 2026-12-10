@@ -78,6 +78,19 @@ function* framed(): Generator<number | string> {
 }
 console.log([...framed()].join(" "));
 
+// A generator of closures spreads into an array of functions; each keeps
+// its own captures, and a partly consumed generator spreads what is left.
+function* adders(base: number): Generator<(n: number) => number, void, unknown> {
+  yield (n) => n + base;
+  yield (n) => n * base;
+  const last = (n: number): number => n - base;
+  yield last;
+}
+console.log([...adders(3)].map((f) => f(10)).join(","));
+const rest = adders(2);
+rest.next();
+console.log([...rest].map((f) => f(5)).join(","), [...rest].length);
+
 // A spread after a throwing step: the error propagates and nothing is built.
 const broken: Range = {
   lo: 0,
