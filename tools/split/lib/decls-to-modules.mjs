@@ -156,8 +156,11 @@ export function declsToModules({ tag, host, modules: modulesSpec, backup = null 
   if (newImports.length) edits.push([lastImport.end, lastImport.end, newImports.map((l) => `\n${l}`).join("")]);
   const out = applyEdits(text, edits, tag);
 
-  // The importers.
-  const staged = importerEdits(SRC_FILE, OUT_DIR, moduleOf, tag);
+  // The importers. When no moved declaration was exported (unit CK1:
+  // ts7/checker.ts's helpers), a re-export from the class's file names
+  // none of them, `export *` included, and stays as it is.
+  const noneExported = [...moduleOf.keys()].every((n) => !byName.get(n).exported);
+  const staged = importerEdits(SRC_FILE, OUT_DIR, moduleOf, tag, { reexportsUnaffected: noneExported });
 
   for (const [file, t] of rendered) writeOut(file, t, tag);
   if (backup) for (const file of [SRC_FILE, ...staged.keys()]) if (!backup.has(file)) backup.set(file, readFileSync(file, "utf8"));
@@ -171,8 +174,10 @@ export function declsToModules({ tag, host, modules: modulesSpec, backup = null 
 /* file → its new text, for every file under packages/ and tests/ that
  * imports a moved name from `srcFile` (`moduleOf`: name → module path
  * under `outDir`, without its extension). lib/class-to-module.mjs uses it
- * too. */
-export function importerEdits(srcFile, outDir, moduleOf, tag) {
+ * too. A re-export from `srcFile` refuses, unless the caller knows it
+ * cannot name a moved declaration (`reexportsUnaffected`: none of them
+ * was exported), when it needs no edit. */
+export function importerEdits(srcFile, outDir, moduleOf, tag, { reexportsUnaffected = false } = {}) {
   const target = srcFile.replace(/\.ts$/, ".js");
   const base = target.split("/").at(-1);
   const staged = new Map();
@@ -184,7 +189,10 @@ export function importerEdits(srcFile, outDir, moduleOf, tag) {
     const isTarget = (n) => n && ts.isStringLiteral(n) && n.text.startsWith(".") && join(dirname(file), n.text) === target;
     const edits = [];
     const visit = (n) => {
-      if (ts.isExportDeclaration(n) && isTarget(n.moduleSpecifier)) throw new Error(`${tag}: ${file} re-exports from ${base}; not handled`);
+      if (ts.isExportDeclaration(n) && isTarget(n.moduleSpecifier)) {
+        if (reexportsUnaffected) return;
+        throw new Error(`${tag}: ${file} re-exports from ${base}; not handled`);
+      }
       if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword && isTarget(n.arguments[0])) {
         // `const { a, b } = await import(...)` naming no moved declaration
         // (unit CD1: a test that loads Code lazily) needs no edit; any

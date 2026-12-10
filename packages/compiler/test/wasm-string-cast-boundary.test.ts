@@ -1,7 +1,7 @@
 /* Strings unit S2: a string VALUE may be a concatenation node, so the only
  * crossing from a value to the flat `$chars` array is strings.ts
- * emitFlat/emitFlatCast (ropes.ts and strings.ts themselves use
- * codeb/gc.ts castChars). Three guards pin that:
+ * emitFlat/emitFlatCast (ropes.ts with its parts under ropesb/, and
+ * strings.ts, themselves use codeb/gc.ts castChars). Three guards pin that:
  *
  *  1. a source lint: no `refCast`/`refCastNull`/`$.cast` naming a string
  *     array type by any of the names the backend gives it, outside
