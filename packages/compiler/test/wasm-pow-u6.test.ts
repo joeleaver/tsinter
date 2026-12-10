@@ -1,5 +1,5 @@
 /* INC-27 unit U6 — `**`, all of it. Rows for the helper %w.jsPow and its core
- * (assembler/scalar/pow.ts jsPowHelper, pow.ts, pow-tables.ts; SEMANTICS.md S079):
+ * (assembler/scalar/pow.ts jsPowHelper, pow.ts, powb/, pow-tables.ts; SEMANTICS.md S079):
  *   - the ECMA-262 special-value ladder for every finite exponent (x = ±0,
  *     ±Infinity, ±1; a negative base with a non-integer exponent);
  *   - V8's two exponent pre-cases, y = 2 → x*x and y = 0.5 → sqrt(x + 0),
@@ -14,7 +14,8 @@
  *     pinned by an input that depends on it;
  *   - the any/dyn route, the literal fold against the same operands at run
  *     time, the static shapes (`**`, `**=`, a generic, a method), the
- *     lockstep of the two transcriptions in pow.ts, and what stays refused.
+ *     lockstep of the two transcriptions (pow.ts's TypeScript core, powb/'s
+ *     WebAssembly emitters), and what stays refused.
  *
  * Every expected output below is an INLINED literal: the stdout of a Node v24
  * run (`node --experimental-transform-types`) of the SAME source, byte for
@@ -27,7 +28,7 @@
  * tests/corpus through a relative path. Row classes, in file order: CORPUS,
  * LADDER, V8PRE, CORE, FMA, DYN, FOLD, LOCKSTEP, STATIC, NOT-LIFTED. */
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -86,21 +87,35 @@ async function runCorpusRow(id: string, relPath: string): Promise<{ stdout: stri
   return { stdout: String(run.stdout), stderr: String(run.stderr), exitCode: run.exitCode };
 }
 
-/** pow.ts's tokens (the repo's own TypeScript scanner: comments and strings
- * are single tokens, never matched by text). */
-function powTokens(): { kind: ts.SyntaxKind; text: string; pos: number }[] {
-  const path = fileURLToPath(new URL("../src/backend/wasm/pow.ts", import.meta.url));
-  const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.Standard, readFileSync(path, "utf8"));
+/** The core's sources: pow.ts (the TypeScript transcription, and buildPowCore)
+ * and every WebAssembly emitter module in powb/, as paths relative to
+ * src/backend/wasm/. */
+function powSources(): string[] {
+  const powb = readdirSync(fileURLToPath(new URL("../src/backend/wasm/powb/", import.meta.url))).filter((f) => f.endsWith(".ts"));
+  expect(powb.length, "powb/ holds the WebAssembly emitters").toBeGreaterThan(0);
+  return ["pow.ts", ...powb.sort().map((f) => `powb/${f}`)];
+}
+
+/** The text of one core source (a path relative to src/backend/wasm/). */
+function powSourceText(rel: string): string {
+  return readFileSync(fileURLToPath(new URL(`../src/backend/wasm/${rel}`, import.meta.url)), "utf8");
+}
+
+/** One core source's tokens (the repo's own TypeScript scanner: comments and
+ * strings are single tokens, never matched by text). */
+function powTokens(rel: string): { kind: ts.SyntaxKind; text: string; pos: number }[] {
+  const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.Standard, powSourceText(rel));
   const out: { kind: ts.SyntaxKind; text: string; pos: number }[] = [];
   for (let k = scanner.scan(); k !== ts.SyntaxKind.EndOfFileToken; k = scanner.scan()) out.push({ kind: k, text: scanner.getTokenText(), pos: scanner.getTokenPos() });
   return out;
 }
 
-/** The (wrapper, site) pairs `<wrapper> ( SITE . <id>` between the tokens `function <from>` and the next `function <to>`. */
-function sitePairs(tokens: { kind: ts.SyntaxKind; text: string }[], from: string, to: string | null): string[] {
-  const start = tokens.findIndex((t, i) => t.text === "function" && tokens[i + 1]?.text === from);
+/** The (wrapper, site) pairs `<wrapper> ( SITE . <id>` between the tokens `function <from>` and the next `function <to>`
+ * (from the first token when `from` is null, to the last when `to` is null). */
+function sitePairs(tokens: { kind: ts.SyntaxKind; text: string }[], from: string | null, to: string | null): string[] {
+  const start = from === null ? -2 : tokens.findIndex((t, i) => t.text === "function" && tokens[i + 1]?.text === from);
   const end = to === null ? tokens.length : tokens.findIndex((t, i) => i > start && t.text === "function" && tokens[i + 1]?.text === to);
-  expect(start, `function ${from} not found`).toBeGreaterThanOrEqual(0);
+  if (from !== null) expect(start, `function ${from} not found`).toBeGreaterThanOrEqual(0);
   expect(end, `function ${to} not found`).toBeGreaterThan(start);
   const pairs: string[] = [];
   for (let i = start + 2; i < end - 3; i++) {
@@ -481,13 +496,18 @@ test("X03 FOLD: a module whose only ** are literal-literal still folds (no pow h
 // ----------------------------------------------------------------------
 // LOCKSTEP and the fold's host independence
 
-test("Z01 LOCKSTEP: the TypeScript core and the WebAssembly builder in pow.ts reach every SITE through the same wrapper kind, and that kind is the SITE list's (fused below 100, unfused above), read by the TypeScript scanner", () => {
-  const tokens = powTokens();
+test("Z01 LOCKSTEP: the TypeScript core (pow.ts) and the WebAssembly builder (pow.ts's buildPowCore and powb/) reach every SITE through the same wrapper kind, and that kind is the SITE list's (fused below 100, unfused above), read by the TypeScript scanner", () => {
+  const tokens = powTokens("pow.ts");
   const ids = Object.keys(SITE).sort();
   expect(ids.length).toBe(25);
   const fused = (id: string): boolean => (SITE as Record<string, number>)[id]! < 100;
   const tsPairs = sitePairs(tokens, "makeCore", "powCoreValue");
-  const wasmPairs = sitePairs(tokens, "buildPowCore", null);
+  const wasmPairs = [
+    ...sitePairs(tokens, "buildPowCore", null),
+    ...powSources()
+      .filter((f) => f.startsWith("powb/"))
+      .flatMap((f) => sitePairs(powTokens(f), null, null)),
+  ].sort();
   expect(tsPairs).toEqual(ids.map((id) => `${fused(id) ? "fmaAt" : "mulAdd"} ${id}`).sort());
   expect(wasmPairs).toEqual(ids.map((id) => `${fused(id) ? "emitFmaAt" : "emitMulAdd"} ${id}`).sort());
   // known-fail: one site swapped between the wrappers in one transcription is seen
@@ -495,9 +515,8 @@ test("Z01 LOCKSTEP: the TypeScript core and the WebAssembly builder in pow.ts re
   expect(swapped).not.toEqual(ids.map((id) => `${fused(id) ? "fmaAt" : "mulAdd"} ${id}`).sort());
 });
 
-test("Z02 FOLD: the fold never reaches the host's pow — no `**` operator and no Math other than abs/sqrt/trunc in pow.ts or in tryFoldFloatConst, read by the TypeScript scanner (known-fails both ways)", () => {
-  const pow = readFileSync(fileURLToPath(new URL("../src/backend/wasm/pow.ts", import.meta.url)), "utf8");
-  expect(hostPowUses(pow)).toEqual([]);
+test("Z02 FOLD: the fold never reaches the host's pow — no `**` operator and no Math other than abs/sqrt/trunc in pow.ts, powb/ or tryFoldFloatConst, read by the TypeScript scanner (known-fails both ways)", () => {
+  for (const f of powSources()) expect(hostPowUses(powSourceText(f)), f).toEqual([]);
   const fold = tryFoldFloatConstText();
   expect(fold).toContain("jsPowValue(l, r)");
   expect(hostPowUses(fold)).toEqual([]);
