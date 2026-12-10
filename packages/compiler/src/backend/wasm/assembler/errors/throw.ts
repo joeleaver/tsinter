@@ -18,7 +18,7 @@ import {
   PEM_UNSUPPORTED,
 } from "../../tls-x509.js";
 import { X509_BAD_TIME, X509_NO_START } from "../../crypto.js";
-import { emitFlatCast } from "../../strings.js";
+import { emitFlatCast } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";

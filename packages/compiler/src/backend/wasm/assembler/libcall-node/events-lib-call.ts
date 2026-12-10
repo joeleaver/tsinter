@@ -49,7 +49,7 @@ export const libcallEventsPart = {
         code.drop();
         return true;
       }
-      // emitter.onData: lower-emitter.ts's OWN special case for a
+      // emitter.onData: lowering/events/methods.ts's OWN special case for a
       // stream-rooted receiver's 'data' listener (a chunk param typed
       // `bytes<u8>` or `string`, never the general dyn-array tuple) —
       // args are the IDENTICAL [receiver, "data" strLit, cb, once,
@@ -200,7 +200,7 @@ export const libcallEventsPart = {
         return true;
       }
       /* ── DYN-ADAPTER PHASE: listeners()/rawListeners() ─────────────────
-       * lower-emitter.ts's own header: BOTH members lower to this ONE
+       * lowering/events/methods.ts's own comment: BOTH members lower to this ONE
        * libCall (`entryIdentity()` answers the SAME thing for either —
        * events.ts's `listenersOf` header has the Draft B / SEMANTICS.md
        * story). SCOPED to the general bucket (matching `listenersOf`'s

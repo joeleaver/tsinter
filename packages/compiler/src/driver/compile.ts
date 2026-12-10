@@ -2,7 +2,8 @@
 
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { CcCompileError, compileC } from "../backend/cc.js";
+import { CcCompileError } from "../backend/cc/options.js";
+import { compileC } from "../backend/cc/compile.js";
 import { emitModule } from "../backend/emission/emitter.js";
 import { nativeRegexLiteralRefusal } from "../backend/regex-native.js";
 import { emitLlvmModule, LlvmUnsupportedError } from "../backend/llvm/emitter.js";

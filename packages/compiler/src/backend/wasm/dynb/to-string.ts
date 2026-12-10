@@ -4,7 +4,7 @@
  * Installed on DynBuilder.prototype by installPart (dyn.ts). */
 import { Code } from "../code.js";
 import { FN_PROTO_SRC_TS } from "../../../ir/nodes.js";
-import { emitFlatCast } from "../strings.js";
+import { emitFlatCast } from "../stringsb/flat.js";
 import { F64, I32 } from "../module.js";
 import {
   DK,

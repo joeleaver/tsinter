@@ -13,7 +13,11 @@
  * wasm-install-part-child.test.ts (the child_process builders),
  * wasm-install-part-zlib.test.ts (the node:zlib builder),
  * wasm-install-part-tls.test.ts (the node:tls builder),
- * wasm-install-part-csubset.test.ts (the C-subset function compiler) and
+ * wasm-install-part-csubset.test.ts (the C-subset function compiler),
+ * wasm-install-part-strings.test.ts (the string-method builder),
+ * wasm-install-part-process.test.ts (the process builder),
+ * wasm-install-part-uri.test.ts (the URI-codec and base64 builder),
+ * wasm-install-part-casing.test.ts (the case-conversion builder) and
  * wasm-install-part-timers.test.ts (the timer runtime builder). */
 import { describe, expect, test } from "vitest";
 import { installPart, installedPartMethods, type PartAccessors, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";

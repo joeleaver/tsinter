@@ -7,7 +7,7 @@
 import { type IrExpr, type IrType, type SrcLoc, typeKey, DYN } from "../../../../ir/nodes.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "../../dynb/layout.js";
 import { PROM_KIND, PROM_STATE, RACEE_DST, RACEE_SRC } from "../../promises.js";
-import { emitFlatCast } from "../../strings.js";
+import { emitFlatCast } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
 import { F64, I32, type ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";

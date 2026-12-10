@@ -3,7 +3,7 @@
  * accepted connection.
  *
  * Installed on NetBuilder.prototype by installPart (net.ts). */
-import { emitFlatCast } from "../strings.js";
+import { emitFlatCast } from "../stringsb/flat.js";
 import { F64, I32 } from "../module.js";
 import { OP_NODELAY } from "./abi.js";
 import {

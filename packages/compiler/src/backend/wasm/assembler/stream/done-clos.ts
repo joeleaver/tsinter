@@ -6,7 +6,7 @@
 import { type IrType, type SrcLoc, typeKey } from "../../../../ir/nodes.js";
 import { LEN } from "../../vec/layout.js";
 import { DK, DYN_KIND, DYN_REF } from "../../dynb/layout.js";
-import { emitFlatCast } from "../../strings.js";
+import { emitFlatCast } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
 import { I32, type FieldType, type ValType } from "../../module.js";
 import type { Assembler } from "../../emitter.js";

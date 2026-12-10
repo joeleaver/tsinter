@@ -28,7 +28,7 @@ export const evAddPart = {
       // A dynamic-mode entry (its clos is a listener env) carries the
       // listener as a dyn value: Node's (eventName, listener) pair. Every
       // other entry is a typed/static registration whose meta listeners
-      // take at most the name (lower-emitter.ts's own fence).
+      // take at most the name (lowering/events/listeners.ts's own fence).
       c.localGet(CLOS);
       c.refTest(envT);
       c.ifVoid();
@@ -57,7 +57,7 @@ export const evAddPart = {
     });
   },
 
-  /* ── dynamic-mode listeners (lower-emitter.ts's family rule) ────────── */
+  /* ── dynamic-mode listeners (lowering/events/dynamic.ts's family rule) ────────── */
 
   /** `$eeLenv {fn: dyn, self: dyn}` — the closure a dynamic-mode
    * registration stores as its entry's `clos`: the listener as a dyn

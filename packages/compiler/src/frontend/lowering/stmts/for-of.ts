@@ -3,7 +3,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { lowerForOfGenerator } from "../lower-generators.js";
-import { classGenIteratorOf, classGenIteratorOpenCall, refuseLabeledExitFromClassIterable } from "../lower-iterables.js";
+import { classGenIteratorOf, classGenIteratorOpenCall, genIterableOpenCall, refuseLabeledExitFromClassIterable } from "../lower-iterables.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, arrayOf, typeEquals } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { ForOfIterProjection, lowerForOfArrayIter, lowerForOfSearchParams } from "../containers/for-of-iters.js";
@@ -394,6 +394,15 @@ import { numericIteratorSourceOf } from "./var-statement.js";
             stmt.expression,
             `for-of over this [Symbol.iterator] shape (the method must take no parameters and answer a generator (write it as *[Symbol.iterator]() or declare it IterableIterator<T>), be declared Iterator<T> and return an iterator object or iterator-class instance, or return an instance of a class whose zero-parameter next() returns a { value, done? } record with a boolean done; an undeclared method returning an iterator class with a return()/throw() stays out — declare it Iterator<T> so the protocol adapter closes it)`,
           );
+        }
+      }
+      if (iterable.type.kind === "record") {
+        // An iterable RECORD (`[Symbol.iterator]()` — types/iterator-slot.ts):
+        // GetIterator calls its slot, then the generator protocol drives.
+        const opened = genIterableOpenCall(L, iterable, locOf(stmt.expression));
+        if (opened) {
+          refuseLabeledExitFromClassIterable(L, stmt, labels);
+          return lowerForOfGenerator(L, stmt, opened, labels);
         }
       }
       if (

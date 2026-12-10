@@ -5,7 +5,7 @@ import * as ts from "../../ts7/adapter.js";
 import { IrClassDef, IrType } from "../../../ir/nodes.js";
 import type { GenericFnInfo } from "../calls/generic-instances.js";
 import type { ParamShape } from "../calls/params.js";
-import type { EmitOverrideRec } from "../lower-emitter.js";
+import type { EmitOverrideRec } from "../events/emit-overrides.js";
 import type { MixinInstanceInfo } from "../lower-mixins.js";
 
 export interface ClassInfo {
@@ -64,7 +64,7 @@ export interface ClassInfo {
   builtinError?: true;
   /** Runtime-provided node:events EventEmitter: no bodies lower, `new` and
    * super() become emitter.* libCalls, and the whole method surface
-   * (on/emit/...) lowers through lower-emitter.ts over any class rooted
+   * (on/emit/...) lowers through events/ over any class rooted
    * here. Subclass structs embed the ScrEmitter prefix. */
   builtinEmitter?: true;
   /** Runtime-provided node:stream class (Readable/Writable/Duplex/
@@ -78,7 +78,7 @@ export interface ClassInfo {
    * EventEmitter member a subclass may re-declare): never in `methods` —
    * emit calls keep routing through the emitter spoke, which lowers the
    * body once per event name as the specialization method `emit:<event>`
-   * (lower-emitter.ts's emit-overrides block has the whole story). */
+   * (events/emit-overrides.ts's emit-overrides block has the whole story). */
   emitOverride?: EmitOverrideRec;
   ctor: ts.ConstructorDeclaration | null;
   /** PARAMETER PROPERTIES (`constructor(public x: number)`), in parameter

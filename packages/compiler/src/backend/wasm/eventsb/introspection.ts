@@ -75,7 +75,7 @@ export const evIntrospectionPart = {
 
   /** DYN-ADAPTER PHASE: `listeners(name)`/`rawListeners(name)` — the
    * frontend already unifies both into ONE libCall (`emitter.listeners`,
-   * lower-emitter.ts's own header: "Both members answer the ORIGINALS")
+   * lowering/events/methods.ts's own comment: "Both members answer the ORIGINALS")
    * because `entryIdentity()` (above) is what BOTH would read regardless
    * — the once-wrapper is runtime-internal on this tier (events.ts's own
    * file header), so there is nothing DIFFERENT for `rawListeners` to

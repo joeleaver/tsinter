@@ -5,7 +5,7 @@
  * Installed on InspectBuilder.prototype by installPart (inspect.ts). */
 import { Code } from "../code.js";
 import { ERR_MSG_UNSURE, ERR_OWN_NAME } from "../../../ir/nodes.js";
-import { emitFlatCast } from "../strings.js";
+import { emitFlatCast } from "../stringsb/flat.js";
 import { DK, DYN_KIND, DYN_REF } from "../dynb/layout.js";
 import { F64, I32, type ValType } from "../module.js";
 import type { InspectBuilder } from "../inspect.js";

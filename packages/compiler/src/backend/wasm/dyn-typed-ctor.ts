@@ -41,7 +41,7 @@ import type { DynBuilder } from "./dyn.js";
 import { TYPED_ELEMS } from "./dynb/names.js";
 import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF, FN_NAME, FN_SIG } from "./dynb/layout.js";
 import { F64, I32, type ValType } from "./module.js";
-import { emitFlatCast } from "./strings.js";
+import { emitFlatCast } from "./stringsb/flat.js";
 
 /** The abstract `eq` heap type (a thunk's closure parameter). */
 const EQ_HEAP = -0x13;

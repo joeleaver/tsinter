@@ -3579,6 +3579,14 @@ the delegate is the method's generator, and an outer `.return()` or
 `finally` once for each, and here neither logs. Only a delegate that
 suspends inside a `try` with a `finally` (or a `catch`) can observe it.
 
+**Iterable records (SC2011 PR 3).** `yield*` over a record whose
+`[Symbol.iterator]()` member is an iterator-object method or a generator
+method delegates exactly as over the class forms above, so the same two
+cases apply: an outer `.return()` or `.throw()` (including the close a
+`break` out of `for (x of outer())` sends) does not reach the record's
+iterator `return()` or its generator member's `finally`. Same row, same
+cause: no new mechanism.
+
 ## S040 — A consumer `return`/`throw`, or a labeled `break`/`continue` leaving the loop, abandoning a `for-of` over a generator does not `IteratorClose` (only a `break` ending that loop does) *(frontend desugar, shared by all three lanes)*
 
 Node's `for-of` protocol calls `IteratorClose` (`.return()` on the
@@ -3668,8 +3676,13 @@ so by construction every lane (C, LLVM, WasmGC and wasm-native) agrees:
   iterator, under any loop head): `return` and `throw` compile and skip
   the close, as above. A labeled `break`/`continue` leaving the loop is
   REFUSED with SC1090 at the jump ("a labeled break leaving a for-of over a
-  class iterable ..."), whether or not that iterator has anything to
+  class or record iterable ..."), whether or not that iterator has anything to
   close, so these programs stop by name as they did before #170.
+- An iterable record (a record type declaring `[Symbol.iterator]()`, filled
+  by an object literal's method or generator method; SC2011 PR 3): the
+  same as a class iterable. `return` and `throw` compile and skip the
+  close; a labeled `break`/`continue` leaving the loop is REFUSED with
+  SC1090 ("... a for-of over a class or record iterable ...").
 
 **No corpus program can exercise the wrong case and pass, on any lane.**
 A program whose generator has an observable `finally` (or any other
@@ -5274,7 +5287,7 @@ array of original identities (`entryIdentity()`'s `orig ?? clos`, the
 SAME helper `listenerCount`/`removeListener` already used before this
 phase — reused, not reimplemented), so the frontend lowers both
 methods to the identical libCall (`emitter.listeners`,
-lower-emitter.ts's own header) rather than merely computing an equal
+lowering/events/methods.ts's lowerEmitterMethodCall) rather than merely computing an equal
 answer by coincidence.
 
 Two further boundaries this same mechanism names rather than silently
@@ -5324,7 +5337,7 @@ for an ADAPTED entry (registered `.on` with a narrower signature — board
 #75's shape, not the once-wrapper); the ONCE-registered half rides
 1677's own `listeners("evt")[2] === bare` (corpus line 25, claimed).
 Both methods lower to the single `emitter.listeners` libCall
-(lower-emitter.ts), so the two halves compose to cover this entry's
+(lowering/events/methods.ts), so the two halves compose to cover this entry's
 claim. 1677-emitter-listeners.ts is CLAIMED (stage D P3,
 `libCall:assert.deepResult` + the board #75 adapter both landed) and
 exercises the adjacent surface — `listeners()`/`rawListeners()` over a
@@ -13409,7 +13422,7 @@ Node's `emit('error', er)` with no 'error' listener throws `er` itself
 when it is an Error; otherwise it throws `ERR_UNHANDLED_ERROR`
 ("Unhandled error. (<inspect(er)>)", an `Error` with that `code`) and
 sets the thrown error's `context` property to `er`. An emitter whose
-class family uses dynamic event names (lower-emitter.ts's family rule)
+class family uses dynamic event names (lowering/events/dynamic.ts's family rule)
 throws the same error with the same name, code and message, but without
 `context`: reading `e.context` answers `undefined` where Node answers the
 emitted value. Everything else about the throw (an Error argument thrown
@@ -14242,3 +14255,76 @@ an out-of-range write, both crossing directions), on both lanes against
 Node, and `packages/compiler/test/wasm-typed-integrity-containers.test.ts`
 (the stops, a sloppy script, unions and undefined slots, byte identity,
 and where the level lives).
+
+## S157 — An interface implemented by one program class is that class; a JavaScript look-alike in its slot stops by name *(wasm and wasm-native)*
+
+An interface type maps to a structural record, and a class instance reaches
+a record slot as a copy of its fields (S125). A copy cannot hold what a
+class carries: methods (an overloaded or generic one above all), getters,
+`#private` state, the instance's identity and its integrity level. So when a
+program interface's only implementation is one program class C (with C's
+subclasses), the interface type is represented as C's instance type, and a
+value in such a slot is the instance itself, as in Node: calls go to C's
+methods (an overload set resolves to the implementation, a generic method
+specialises per call site), and identity (`===`), `this`, getters, private
+fields, `instanceof`, printing and freezing are the instance's own.
+
+Which class: the program classes whose `implements` clause names the
+interface, or an interface that extends it; the roots among them (no
+ancestor class implements it too) must be exactly one, a non-generic class.
+The rule applies only where the record copy cannot serve: C satisfies some
+member of the interface through a method or an accessor. A data-only
+interface over plain fields keeps its record. And where the interface has a
+record form, the rule applies only when the program converts an instance of
+C (or a subclass) into the interface somewhere: an argument, initializer,
+return, array element or assignment whose contextual type is the interface,
+or a value of another interface that holds C's instances (`c satisfies I`
+only checks, and is no conversion). An interface no
+instance of C ever enters keeps its record, so a program that only stores
+records in it runs as before. A conversion the compiler does not see this
+way (inferred through a generic call, a shorthand property `{ c }`, or an
+operand of `satisfies`) keeps the record too, and that conversion refuses
+as a copy, as before S157. A program interface declared
+in a `.d.ts` file is covered once that file is the program's own.
+
+The divergences, all stops by name where Node runs on:
+
+- **A JavaScript look-alike.** A value from dynamic code (the global
+  object, a JavaScript module, `any`) reaching such a slot crosses through
+  the class unview (S115's class amendment): an instance of C passes, with
+  its identity, and anything else ends the program by name: "Cannot store
+  object into an interface 'I' slot (it holds only 'C' instances, the
+  interface's one implementing class: SEMANTICS.md S157)". Node accepts any
+  object with the right members. A use of an ambient global (`declare const
+  g: I`) whose type is a program class now crosses this way, where it was
+  refused as a copy.
+- **Another implementation in TypeScript** refuses at build time, at the
+  site of the conversion, listing the implementations (SC1090): an object
+  literal or an instance of a class outside C's family converting to the
+  interface, directly or inside an array, record field or union.
+- **Mixed implementations** are not represented (a tagged union of classes
+  and shapes would be; it is not built). Where the program also builds the
+  interface from object literals (a literal whose contextual type is the
+  interface) and the interface has a record form, the record stays, and C's
+  instances converting to it refuse by name as a second implementation.
+  Where two unrelated classes implement an interface that has no record
+  form (overloaded members), values of the interface refuse by name.
+
+**Rationale:** Playweft's author API is interfaces (PwObject, PwRigidBody,
+PwVehicle, ...) each implemented by one stdlib class with private state,
+overloads, generic methods and getters; none of that survives a copy, and
+the instance is what Node hands around. Joe's rulings (2026-12-09): build
+the one-class case only, mixed implementations refuse by name, and accept
+the look-alike stop (Playweft's engine only hands out its own instances).
+The IR validator's exact store typing backs the conversion check: a value
+of another type stored in a C slot is an IR error.
+
+**Tested by:** corpus `3065`–`3070` (`iface-sole-class-*`: overloads,
+generic methods, getters, private fields and a frozen constructor, arrays,
+record fields, Maps and nullable unions of the interface, identity,
+subclasses, interface inheritance, printing, and a PwObject-shaped class),
+on both lanes against Node, and
+`packages/compiler/test/wasm-sole-class-iface.test.ts` (each refusal and
+its message, the look-alike stop after a real instance crossed with its
+identity, on both lanes, the validator row, and a records-only program
+that keeps the record).

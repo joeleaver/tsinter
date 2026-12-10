@@ -329,3 +329,23 @@ export function recordOrderFields(shape: IrRecordShape): IrRecordShape["fields"]
 export function shapeHasAccessorSlots(shape: IrRecordShape): boolean {
   return shape.fields.some((f) => accessorSlotProp(f.name) !== null);
 }
+
+/** The reserved internal slot holding an iterable RECORD's
+ * `[Symbol.iterator]()` method (frontend/types/iterator-slot.ts): a
+ * zero-parameter closure answering the generator the protocol drives. */
+export const ITERATOR_SLOT = "%sym:iterator";
+
+/** The iterator slot's closure type when `shape` is an iterable record,
+ * else null. */
+export function iteratorSlotOf(shape: IrRecordShape): (IrType & { kind: "func" }) | null {
+  const f = shape.fields.find((x) => x.name === ITERATOR_SLOT && x.internal === true);
+  return f !== undefined && f.type.kind === "func" ? (f.type as IrType & { kind: "func" }) : null;
+}
+
+/** True when the shape carries a `[Symbol.iterator]` method: an own
+ * SYMBOL-keyed property in Node, which the surfaces that list or copy
+ * symbol keys (inspection, deep equality, structured clone, width views)
+ * would see — they fence by name. */
+export function shapeHasIteratorSlot(shape: IrRecordShape): boolean {
+  return iteratorSlotOf(shape) !== null;
+}

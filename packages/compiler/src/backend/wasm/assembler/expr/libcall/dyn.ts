@@ -7,7 +7,7 @@ import { RUNTIME_ERROR_CLASSES } from "../../../../../ir/nodes.js";
 import { CI_PRE } from "../../../classes.js";
 import { DK, DYN_KIND, DYN_REF, OBJ_PROTO } from "../../../dynb/layout.js";
 import { icCacheableKey } from "../../../ic-read.js";
-import { emitFlatCast } from "../../../strings.js";
+import { emitFlatCast } from "../../../stringsb/flat.js";
 import { Code } from "../../../code.js";
 import { F64, I32, type ValType } from "../../../module.js";
 import type { WExpr } from "../../../smb/wir.js";

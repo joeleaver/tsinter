@@ -4,7 +4,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { FD_STDERR } from "../../abi.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "../../dynb/layout.js";
-import { emitFlatCast } from "../../strings.js";
+import { emitFlatCast } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
 import { I32 } from "../../module.js";
 import { EXC_F64, EXC_BOOL, EXC_STR, EXC_REF, EXC_OBJ, ERR_NAME, ERR_MESSAGE, ANY_REF } from "../consts/layout.js";

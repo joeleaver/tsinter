@@ -28,7 +28,7 @@
  * emitter where the census lives. */
 import { Code } from "./code.js";
 import { UNDEF_UNION_TAG } from "./undef.js";
-import { emitFlat } from "./strings.js";
+import { emitFlat } from "./stringsb/flat.js";
 import { isUnitType, UNDEFINED_T, type IrType } from "../../ir/nodes.js";
 import { F64, I32, type FieldType, ModuleBuilder, type ValType } from "./module.js";
 

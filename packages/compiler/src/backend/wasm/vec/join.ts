@@ -4,7 +4,7 @@
  * Installed on VecBuilder.prototype by installPart (arrays.ts). */
 import { Code } from "../code.js";
 import { F64, I32, type ValType } from "../module.js";
-import { emitFlat } from "../strings.js";
+import { emitFlat } from "../stringsb/flat.js";
 import { MAX_STRING_LENGTH } from "../ropes.js";
 import { UNDEF_BOOL, UNDEF_F64_BITS } from "../undef.js";
 import { LEN, BUF } from "./layout.js";
