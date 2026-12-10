@@ -89,7 +89,6 @@ const SIZE_PENDING = [
   "frontend/lowering/classes/new.ts",
   // The later waves:
   "backend/wasm/bigint.ts",
-  "backend/wasm/casing.ts",
   "backend/wasm/code.ts",
   "backend/wasm/collation.ts",
   "backend/wasm/dgram.ts",
