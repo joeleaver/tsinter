@@ -33,7 +33,7 @@ export interface StubIndex {
 
 /** `import process from "node:process"` and `const process =
  * require("node:process")` are the global process object, lowered as
- * `process` (surfaces.ts's stdlib alias) — never stubs. */
+ * `process` (surfaces/provenance.ts's stdlib alias) — never stubs. */
 function isProcessModuleObject(spec: string): boolean {
   return spec === "process" || spec === "node:process";
 }

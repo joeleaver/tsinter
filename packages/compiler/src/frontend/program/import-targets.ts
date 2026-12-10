@@ -232,7 +232,7 @@ export function npmStaticProgramDep(
 /** `const process = require('node:process')` (identifier binding) and the
  * bare side-effect `require('node:process')`: Node's process module IS
  * the global process object, so the binding is a stdlib-global alias
- * (surfaces.ts registers it; reads lower through the process surface) and
+ * (lowering/surfaces/provenance.ts registers it; reads lower through the process surface) and
  * the bare load is a no-op. These forms are exempt from the SC1010
  * builtin fence; every other shape (destructuring, subpath) keeps it. */
 export function processModuleAliasRequire7(spec: string, decl: ts.VariableDeclaration | null): boolean {

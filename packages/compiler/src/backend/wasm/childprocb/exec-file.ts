@@ -156,7 +156,7 @@ export const cpExecFilePart = {
 
   /** `%w.cp.execFileRun(file, argv, cwd, hasEnv, pairs, timeout, killName,
    * killNum, raw) -> spawnRes` — the promisified execFile's child for
-   * option VALUES (lower-child-options.ts): Node's synchronous checks in
+   * option VALUES (lowering/child-options/): Node's synchronous checks in
    * its execFile order (the timeout, the kill signal — `killNum` is NaN
    * unless the option was a number, else `killName` is the name, "" for
    * the SIGTERM default — then spawn's file, args, cwd and env), each a

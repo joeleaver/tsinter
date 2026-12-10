@@ -1131,7 +1131,8 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   // child_process.ExecException and its ExecFileException alias (the exec
   // family's rejections): the %Error root, like ErrnoException. Their own
   // members (cmd, killed, code, signal, stdout, stderr) read off the
-  // error's dynamic value (lower-child-options.ts lowerExecErrorMember).
+  // error's dynamic value (lowering/child-options/exec-error.ts,
+  // lowerExecErrorMember).
   {
     const execSym = widened.getAliasSymbol() ?? psym;
     if (

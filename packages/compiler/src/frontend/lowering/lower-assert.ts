@@ -56,7 +56,7 @@ function canonicalAssertMember(module: string, member: string): string {
 /** The module-function dispatch — the spoke's entry, called from both the
  * named-import and namespace/default-import call paths. Null for other
  * modules and for members with no lowering (the module tables' fence
- * takes over, module-qualified with the surfaces.ts hints). */
+ * takes over, module-qualified with the surfaces/fence-hints.ts hints). */
 export function lowerAssertModuleCall(
   L: Lowerer,
   expr: ts.CallExpression,

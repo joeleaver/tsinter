@@ -19,7 +19,7 @@ import {
   SrcLoc,
   VOID,
 } from "../../../ir/nodes.js";
-import { AGENT_DOCUMENTED_OPTIONS, fenceOrDropOptionKey, HTTP_SERVER_DOCUMENTED_OPTIONS } from "../surfaces.js";
+import { AGENT_DOCUMENTED_OPTIONS, fenceOrDropOptionKey, HTTP_SERVER_DOCUMENTED_OPTIONS } from "../surfaces/options.js";
 import { lowerHttpClientCall } from "./http-client.js";
 import { stripParensAndCasts } from "./http2-module.js";
 import { voidizedCallback } from "./shared.js";

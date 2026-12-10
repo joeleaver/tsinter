@@ -4,7 +4,7 @@ import { symbolKeyOf } from "../lower-objmodel.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, IrExpr, IrLocal, IrStmt, IrType, JSVAL, STRING, VOID, funcOf } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
-import { stdlibGlobalNameOf } from "../surfaces.js";
+import { stdlibGlobalNameOf } from "../surfaces/provenance.js";
 import { PoisonError } from "../lower-errors.js";
 import { fnProtoOfValueNode } from "../fn-box-facts.js";
 import { esDefinedFuncNameOf, jsFuncNameOf } from "../fn-names.js";

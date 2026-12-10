@@ -16,7 +16,7 @@ import { lowerHasOwnCall } from "./calls/has-own.js";
 import { v8CallSpelling } from "./calls/v8-spelling.js";
 import { isJsSourceFileName } from "../shared.js";
 import { typedErrorAsJsval } from "./typed-error-dyn.js";
-import { stdlibGlobalNameOf } from "./surfaces.js";
+import { stdlibGlobalNameOf } from "./surfaces/provenance.js";
 import { declaredDynamicSymbol } from "../types/provenance.js";
 
 /** The object model serves the one-world WasmGC lowering (not the
@@ -1193,7 +1193,7 @@ export function isNodeGlobalName(name: string): boolean {
 export function builtinBoxPosition(L: Lowerer, id: ts.Identifier): string | null {
   if (!omActive(L)) return null;
   // Node's `global` is the same object as globalThis, and so is a local
-  // alias of it (`const g = globalThis`, surfaces.ts
+  // alias of it (`const g = globalThis`, surfaces/provenance.ts
   // stdlibGlobalAliasDecl): the same box.
   const name = id.text === "Error" || id.text === "Object" || id.text === "globalThis"
     ? id.text

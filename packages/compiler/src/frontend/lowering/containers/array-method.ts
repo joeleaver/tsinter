@@ -18,7 +18,7 @@ import {
   isUnitType,
   typeEquals,
 } from "../../../ir/nodes.js";
-import { ARRAY_METHODS } from "../surfaces.js";
+import { ARRAY_METHODS } from "../surfaces/methods.js";
 import { mayHoldSlotUndef, undefinedAsAbsent } from "../exprs/undef-values.js";
 import { undefCallSpreadGuard, lowerMemberRecv } from "../exprs/undef-guards.js";
 import { holeFencedCall } from "../exprs/holes.js";

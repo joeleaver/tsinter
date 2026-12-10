@@ -7,7 +7,7 @@ import type { ClassInfo } from "../classes/class-info.js";
 import { classInstanceRestValue } from "../class-rest.js";
 import { BOOL, DYN, F64, IrExpr, IrStmt, IrType, STRING, isUnitType } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
-import { STR_METHODS } from "../surfaces.js";
+import { STR_METHODS } from "../surfaces/methods.js";
 import { applyBindingDefault, objectRestValue } from "./binding-defaults.js";
 import { patternBindingType, patternKeyNameOf } from "./destructure-common.js";
 

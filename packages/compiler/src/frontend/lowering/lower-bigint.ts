@@ -9,7 +9,7 @@ import type { Lowerer } from "./lowerer.js";
 import { BIGINT_T, BOOL, F64, STRING, type IrExpr, type IrLibFn, type IrStmt, type SrcLoc } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { nodeThrowExpr } from "./lower-errors.js";
-import type { CompoundOp } from "./surfaces.js";
+import type { CompoundOp } from "./surfaces/syntax.js";
 
 export function bigCall(fn: IrLibFn, args: IrExpr[], loc: SrcLoc): IrExpr {
   const type = fn === "big.eq" || fn === "big.cmp" || fn === "big.cmpNum" || fn === "big.numCmp" || fn === "big.eqNum" || fn === "big.truthy"

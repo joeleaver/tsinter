@@ -351,7 +351,7 @@ export function lowerExecCompanionDecl(L: Lowerer, decl: ts.VariableDeclaration)
 }
 
 /** Why a `.index` / `.input` / `.groups` read on a match result found no
- * companion — the refusal hint's second half (surfaces.ts). */
+ * companion — the refusal hint's second half (surfaces/provenance.ts). */
 export function companionRejectionReason(L: Lowerer, recv: ts.Expression, member: string): string {
   let r: ts.Expression = recv;
   while (ts.isParenthesizedExpression(r) || ts.isNonNullExpression(r)) r = r.expression;

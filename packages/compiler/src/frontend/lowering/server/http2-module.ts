@@ -15,7 +15,8 @@ import {
   STRING,
   SrcLoc,
 } from "../../../ir/nodes.js";
-import { builtinFenceHintOf, fenceOrDropOptionKey, HTTP2_SECURE_SERVER_DOCUMENTED_OPTIONS } from "../surfaces.js";
+import { builtinFenceHintOf } from "../surfaces/module-lookup.js";
+import { fenceOrDropOptionKey, HTTP2_SECURE_SERVER_DOCUMENTED_OPTIONS } from "../surfaces/options.js";
 import { lowerRequestHandlerArg } from "./http-server.js";
 import { lowerCallbackArg } from "./shared.js";
 

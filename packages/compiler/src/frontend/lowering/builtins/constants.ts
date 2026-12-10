@@ -5,7 +5,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { own } from "../own.js";
 import { canonicalBuiltinModule, locOf, requireSpecOf } from "../../program.js";
-import { builtinConstLit } from "../surfaces.js";
+import { builtinConstLit } from "../surfaces/module-lookup.js";
 import { HTTP2_CONSTANTS } from "../http2-constants.js";
 import { CRYPTO_CONSTANTS } from "../crypto-tables.js";
 import { F64, IrExpr } from "../../../ir/nodes.js";

@@ -89,7 +89,6 @@ const SIZE_PENDING = [
   "frontend/lowering/classes/new.ts",
   // The later waves:
   "backend/wasm/bigint.ts",
-  "backend/wasm/casing.ts",
   "backend/wasm/code.ts",
   "backend/wasm/collation.ts",
   "backend/wasm/dgram.ts",
@@ -120,7 +119,6 @@ const SIZE_PENDING = [
   "backend/wasm/reinterp/exec-at.ts",
   "backend/wasm/regex-state.ts",
   "backend/wasm/ropes.ts",
-  "backend/wasm/timers.ts",
   "backend/wasm/tls-x509.ts",
   "backend/wasm/url-idna.ts",
   "diagnostics/diagnostic.ts",
@@ -132,7 +130,6 @@ const SIZE_PENDING = [
   "frontend/lowering/calls/call-inner.ts",
   // one 732-line function (lowerObjectStaticCall); cut in a later refactor unit, not a pure move
   "frontend/lowering/calls/object-static.ts",
-  "frontend/lowering/lower-child-options.ts",
   // one 2480-line function (lowerExprInner); cut in a later refactor unit, not a pure move
   "frontend/lowering/exprs/expr-inner.ts",
   // one 1234-line function (lowerObjectLiteralCore); cut in a later refactor unit, not a pure move
@@ -147,7 +144,6 @@ const SIZE_PENDING = [
   "frontend/lowering/lower-regex.ts",
   "frontend/lowering/lower-stdlib-members.ts",
   "frontend/lowering/record-order.ts",
-  "frontend/lowering/surfaces.ts",
   "frontend/ts7/checker.ts",
   // one 2100-line function (mapTypeInner) and the five functions that assign its module-level counters with it (an ES module binding is assigned only in its own module); cut in a later refactor unit, not a pure move
   "frontend/types/map-type.ts",

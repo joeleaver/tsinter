@@ -82,7 +82,7 @@ export const libCallChildProcessPart = {
         }
         if (e.fn === "cp.execFileRun") {
           // (cmd, argv, cwd, hasEnv, envPairs, timeout, killName, killNum,
-          // raw) — lower-child-options.ts builds the rejection.
+          // raw) — lowering/child-options/exec-file-async.ts builds the rejection.
           for (const k of [0, 1, 2, 3, 4, 5, 6, 7, 8]) this.walkExpr(e.args[k]!);
           code.call(this.cp.execFileRunHelper());
           this.emitPendingCheck();
@@ -208,7 +208,7 @@ export const libCallChildProcessPart = {
         if (e.fn === "cp.spawnOptsRt") {
           // cp.spawnOpts over RUN-TIME modes, each 0 (ignore), 1 (inherit)
           // or 2 (fd): the front end's option-value reader
-          // (lower-child-options.ts) fences "pipe", so none of the
+          // (lowering/child-options/spawn.ts) fences "pipe", so none of the
           // static pipe checks below apply.
           this.walkExpr(e.args[0]!);
           this.walkExpr(e.args[1]!);
