@@ -3789,6 +3789,13 @@ const TIER_FLOOR: string[] = [
   // S080's 2026-12-08 amendment: the strings array answers frozen in
   // dynamic code (its view's integ accessor).
   "3042-template-strings-frozen-dyn.ts",
+  // S157: an interface implemented by one program class is that class.
+  "3065-iface-sole-class-basics.ts",
+  "3066-iface-sole-class-subclass.ts",
+  "3067-iface-sole-class-containers.ts",
+  "3068-iface-sole-class-gameobject.ts",
+  "3069-iface-sole-class-extends.ts",
+  "3070-iface-sole-class-printing.ts",
   // The program installs globals: `globalThis.k = v` and
   // `Object.assign(globalThis, { k, … })` write the global object.
   "3080-globalthis-write-dts/main.ts",
