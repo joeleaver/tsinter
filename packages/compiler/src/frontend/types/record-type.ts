@@ -328,7 +328,7 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
       // lib's type world, not a data shape — the per-member provenance rule
       // below, applied here too.
       if (isIteratorMember(p, ctx)) {
-        const libMember = computed && checker.declarationsOf(p).some((d) => d.getSourceFile().isDeclarationFile && !isDtsMirrorPath(d.getSourceFile().fileName));
+        const libMember = computed && checker.declarationsOf(p).some((d) => foreignDtsDecl(d, ctx.isStdlibFile));
         const slotT = indexValue === undefined && !libMember ? iteratorSlotType(p, ctx) : null;
         if (slotT === null) return null;
         fields.push({ name: ITERATOR_SLOT, type: slotT, internal: true });
