@@ -100,8 +100,6 @@ const SIZE_PENDING = [
   // one 841-line method (w32NormalizeRaw: win32 normalize's core) whose body is one build over shared locals; not cut
   // by a pure move
   "backend/wasm/pathb/win32-normalize-raw.ts",
-  // one 722-line method (win32Resolve) whose body is one build over shared locals; not cut by a pure move
-  "backend/wasm/pathb/win32-resolve.ts",
   // one 1,526-line method (execAt: the lre_exec port proper, one dispatch loop over every opcode on shared
   // locals); not cut by a pure move
   "backend/wasm/reinterp/exec-at.ts",
