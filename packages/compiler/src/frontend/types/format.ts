@@ -1,6 +1,6 @@
 /* formatIrType: an IR type written as TypeScript-like text for diagnostics,
  * with its expansion and length caps. */
-import { type IrType, ITERATOR_SLOT, VOID, accessorSlotProp, bytesElemCtorName } from "../../ir/nodes.js";
+import { type IrType, VOID, accessorSlotProp, bytesElemCtorName } from "../../ir/nodes.js";
 import { ShapeRegistry, UnionRegistry } from "./registries.js";
 
 /** Human-readable rendering of an IrType for diagnostics (records expand to
@@ -98,10 +98,6 @@ function formatIrTypeInner(t: IrType, shapes: ShapeRegistry, unions: UnionRegist
             return slot.kind === "get"
               ? `get ${slot.prop}(): ${formatIrType(f.type.ret, shapes, unions, seen)}`
               : `set ${slot.prop}(${formatIrType(f.type.params[0] ?? VOID, shapes, unions, seen)})`;
-          }
-          // An iterable record's iterator slot prints as its TS member.
-          if (f.name === ITERATOR_SLOT && f.internal === true && f.type.kind === "func") {
-            return `[Symbol.iterator](): ${formatIrType(f.type.ret, shapes, unions, seen)}`;
           }
           return `${f.name}: ${formatIrType(f.type, shapes, unions, seen)}`;
         });
