@@ -42,8 +42,9 @@ const HEADER_EDITS = [
     " * flattened), flattens instantiated bodies into the file's parts and\n" +
     " * names their members (nsPathPrefix). Qualified references and\n" +
     " * `import x = N.y` live in references.ts, the ReferenceError reads of\n" +
-    " * ambient roots in ambient-reads.ts, and the honesty guards in\n" +
-    " * order-fences.ts. */"],
+    " * ambient roots in ambient-reads.ts, and the source-order fences in\n" +
+    " * order-fences.ts (the fence on a mutable `import x = N.y` target\n" +
+    " * stays with lowerImportEquals in references.ts). */"],
 ];
 
 /* The source's file comment, edited, without its `/* ` and ` *\/` (the
@@ -57,7 +58,7 @@ function fileComment() {
     throw new Error("ln1: lower-namespaces.ts's file comment is not followed by its first import");
   }
   for (const [from, to] of HEADER_EDITS) comment = replacedOnce(comment, SRC, from, to, "ln1");
-  if (!comment.endsWith(" order-fences.ts. */")) {
+  if (!comment.endsWith(" lowerImportEquals in references.ts). */")) {
     throw new Error("ln1: lower-namespaces.ts's edited file comment does not end with its closing paragraph");
   }
   return comment.slice("/* ".length, -" */".length);

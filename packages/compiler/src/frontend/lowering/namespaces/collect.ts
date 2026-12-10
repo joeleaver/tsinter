@@ -41,8 +41,9 @@
  * flattened), flattens instantiated bodies into the file's parts and
  * names their members (nsPathPrefix). Qualified references and
  * `import x = N.y` live in references.ts, the ReferenceError reads of
- * ambient roots in ambient-reads.ts, and the honesty guards in
- * order-fences.ts. */
+ * ambient roots in ambient-reads.ts, and the source-order fences in
+ * order-fences.ts (the fence on a mutable `import x = N.y` target
+ * stays with lowerImportEquals in references.ts). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import type { FileParts } from "../modules/files.js";
