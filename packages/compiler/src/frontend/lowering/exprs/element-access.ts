@@ -1,7 +1,8 @@
 /* Element reads (`a[i]`, `o[k]`), island element reads and tuple indexes. */
 import { wideIndex } from "../big-widen.js";
 import * as ts from "../../ts7/adapter.js";
-import { isGlobalBox, symbolKeyOf } from "../lower-objmodel.js";
+import { isGlobalBox } from "../objmodel/builtin-box.js";
+import { symbolKeyOf } from "../objmodel/keys.js";
 import type { Lowerer } from "../lowerer.js";
 import {
   DYN,
@@ -136,7 +137,7 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
       const target = symbolFieldTarget(L, expr);
       if (target) return L.maybeNarrow(L.fieldGetExpr(target, locOf(expr), expr), expr);
       // A dynamic receiver: the symbol's reserved key, through the keyed
-      // read (lower-objmodel.ts symbolKeyOf; stream-chain's `o?.[sym]`).
+      // read (objmodel/keys.ts symbolKeyOf; stream-chain's `o?.[sym]`).
       if (L.sharedDynamic && !L.engine) {
         const rIr = L.mapTypeOf(L.typeOf(expr.expression));
         if (rIr === null || rIr.kind === "dyn" || rIr.kind === "jsval") {

@@ -5,7 +5,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { orderNoteDelete, orderedShape } from "../record-order.js";
 import { BOOL, DYN, F64, IrExpr, IrJsOp, IrStmt, IrType, JSVAL, STRING, VOID, isUnitType, shapeHasAccessorSlots } from "../../../ir/nodes.js";
-import { lowerObjModelDelete } from "../lower-objmodel.js";
+import { lowerObjModelDelete } from "../objmodel/operators.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { bigArith, bigLitOf } from "../lower-bigint.js";
 import { CompoundOp } from "../surfaces/syntax.js";

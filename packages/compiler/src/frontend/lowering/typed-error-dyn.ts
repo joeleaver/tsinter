@@ -23,7 +23,7 @@ import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { DYN, JSVAL, STRING, VOID, type IrExpr, type IrStmt } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
-import { omActive } from "./lower-objmodel.js";
+import { omActive } from "./objmodel/shared.js";
 
 /** Builtin Error members whose write is an ordinary own property in Node
  * and has no typed slot here: they live in the encoding. */

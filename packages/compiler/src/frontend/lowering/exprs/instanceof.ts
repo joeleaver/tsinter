@@ -1,6 +1,7 @@
 /* The instanceof operator. */
 import * as ts from "../../ts7/adapter.js";
-import { builtinBoxOperand, lowerObjModelInstanceof } from "../lower-objmodel.js";
+import { builtinBoxOperand } from "../objmodel/builtin-box.js";
+import { lowerObjModelInstanceof } from "../objmodel/operators.js";
 import type { Lowerer } from "../lowerer.js";
 import {
   BOOL,
@@ -134,7 +135,7 @@ function primitiveInstanceofFalse(e: IrExpr, loc: SrcLoc): IrExpr | null {
 
   export function lowerInstanceOf(L: Lowerer, expr: ts.BinaryExpression, loc: SrcLoc): IrExpr {
     {
-      // Unit U4: a dynamic constructor on the right (lower-objmodel.ts).
+      // Unit U4: a dynamic constructor on the right (objmodel/operators.ts).
       const io = lowerObjModelInstanceof(L, expr);
       if (io !== null) return io;
     }
@@ -162,7 +163,7 @@ function primitiveInstanceofFalse(e: IrExpr, loc: SrcLoc): IrExpr | null {
     // jsvalIn's honest fences.
     if (L.isIslandExpr(expr.right) && !L.caughtLocalOf(expr.left)) {
       const left = L.jsvalIn(L.lowerExpr(expr.left), expr.left);
-      // Units U3 + U4: `Error` here is its dynamic value (lower-objmodel.ts).
+      // Units U3 + U4: `Error` here is its dynamic value (objmodel/builtin-box.ts).
       const right = builtinBoxOperand(L, expr.right) ?? L.lowerExpr(expr.right);
       return { kind: "jsOp", op: "instanceOf", args: [left, right], type: BOOL, loc };
     }

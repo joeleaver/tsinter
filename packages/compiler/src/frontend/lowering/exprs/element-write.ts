@@ -1,7 +1,7 @@
 /* Element writes, ordered record writes and the undefined-receiver write guard. */
 import { wideIndex } from "../big-widen.js";
 import * as ts from "../../ts7/adapter.js";
-import { symbolKeyOf } from "../lower-objmodel.js";
+import { symbolKeyOf } from "../objmodel/keys.js";
 import type { Lowerer } from "../lowerer.js";
 import { orderNoteKeyedWrite, orderNoteWrite, orderedShape } from "../record-order.js";
 import {
