@@ -24,6 +24,7 @@ import {
 import { isJsSourceFile } from "../program.js";
 import { ITERATOR_SLOT, isIteratorMember, iteratorSlotType } from "./iterator-slot.js";
 import { constAssertedEmptyArrayProp } from "./const-assertion.js";
+import { dualSlotFields } from "./dual-members.js";
 import { contextResolutions, mapRecordStack, mapType } from "./map-type.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
 import { isNodeOptionRecordType, isNodeOptionMember, nodeOptionMemberSlot, slotOfMember } from "./node-options.js";
@@ -461,6 +462,8 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
       pt = slotOfMember(fieldTs, pt, ctx);
       if (pt.kind === "jsval") return JSVAL;
       fields.push({ name: p.name, type: pt, ...((p.flags & ts.SymbolFlags.Optional) !== 0 ? { optional: true as const } : {}) });
+      // A DUAL member (dual-members.ts) also carries its closure slots.
+      if (indexValue === undefined && ctx.dualMembers?.isDual(p) === true) fields.push(...dualSlotFields(p.name, pt));
     }
     // getPropertiesOfType yields DECLARATION order (interface/alias/literal
     // source order) — captured before the canonical sort so Object.keys/

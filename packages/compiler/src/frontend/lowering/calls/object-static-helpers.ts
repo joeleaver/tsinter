@@ -8,12 +8,15 @@ import {
   F64,
   IrExpr,
   IrLocal,
+  IrRecordShape,
   IrStmt,
   IrType,
   STRING,
   SrcLoc,
   UNDEFINED_T,
+  accessorSlotProp,
   arrayOf,
+  shapeHasAccessorSlots,
 } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { typeKey } from "../../../ir/nodes.js";
@@ -23,6 +26,7 @@ import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { plainFieldPresent } from "../exprs/holes.js";
 import { orderedRecordWrite } from "../exprs/element-write.js";
 import { droppableStatic } from "../exprs/operands.js";
+import { accessorMemberOrder } from "../accessor-members.js";
 
   /** The interned keys-array helper over a FIXED record shape: a call of a
    * lifted helper whose body pushes each declared field name in first-seen
@@ -40,7 +44,7 @@ import { droppableStatic } from "../exprs/operands.js";
     L: Lowerer,
     receiver: IrExpr,
     argIr: IrType & { kind: "record" },
-    shape: { declaredOrder?: string[]; fields: { name: string; type: IrType }[] },
+    shape: IrRecordShape,
     loc: SrcLoc,
   ): IrExpr {
     const resultT = arrayOf(STRING);
@@ -53,7 +57,9 @@ import { droppableStatic } from "../exprs/operands.js";
       const body: IrStmt[] = [
         { kind: "varDecl", localId: "out.0", init: { kind: "arrayLit", elems: [], type: resultT, loc }, loc },
       ];
-      const order = shape.declaredOrder ?? shape.fields.map((f) => f.name);
+      // An accessor-carrying shape's keys are its members (accessor-members.ts).
+      const accessors = shapeHasAccessorSlots(shape);
+      const order = accessors ? accessorMemberOrder(shape) : shape.declaredOrder ?? shape.fields.map((f) => f.name);
       const fast: IrStmt[] = [];
       const pushName = (name: string): IrStmt => ({
         kind: "exprStmt",
@@ -61,7 +67,12 @@ import { droppableStatic } from "../exprs/operands.js";
         loc,
       });
       for (const name of order) {
-        const f = shape.fields.find((x) => x.name === name)!;
+        const f = shape.fields.find((x) => x.name === name);
+        if (f === undefined || (accessors && shape.fields.some((x) => accessorSlotProp(x.name)?.prop === name))) {
+          // An accessor (or a dual member): an own key whatever it holds.
+          fast.push(pushName(name));
+          continue;
+        }
         const pushStmt: IrStmt = {
           kind: "exprStmt",
           expr: {

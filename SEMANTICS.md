@@ -3971,6 +3971,20 @@ shape order, and the checked conversions above (a `structuredClone` of one inclu
 declared order. **Tested by:**
 `packages/compiler/test/wasm-gh235-literal-key-order.test.ts` (wasm and wasm-native).
 
+**Amendment (Playweft getters, PR 1; wasm and wasm-native): accessor entries take the same one order.**
+A record carrying get/set accessors (an object literal spelling them, or a record of an interface whose
+data member a get/set accessor satisfies, a "dual member") answers `util.inspect` / `console.log`
+(`[Getter]`, `[Setter]`, `[Getter/Setter]`, or a dual member's data value), `Object.keys`, `for...in` and
+`JSON.stringify` (which calls each getter) in its shape's ONE member order, the accessor at its member's
+position — this entry's rule, unchanged. So `interface Knob { scale: number; label: string }` with `const
+k: Knob = { label: "k", get scale() { return 1; } }` answers `[ 'scale', 'label' ]` (Node: the literal's
+spelling, `[ 'label', 'scale' ]`), exactly as a data literal `{ label: "k", scale: 1 }` of the same type
+does. GH #132's creation-order slot does not reach these records: a shape carrying accessors and an
+optional member (or an index signature) refuses every key surface by name (SC1090), so no record of
+such a shape answers in an order the slot would have fixed. `Object.values` / `Object.entries` over
+accessor records refuse by name (Node calls the getters in key order). **Tested by:** corpus 3102 and
+3103, `packages/compiler/test/pw-getters.test.ts`.
+
 ## S042 — Bare `this` in a dyn-called plain function binds only through the MODELED dispatch set *(inherited; newly observable on the wasm tier)*
 
 The ambient-receiver bracket — the stack `dyn.this` reads (C:

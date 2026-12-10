@@ -89,6 +89,9 @@ import { carriesAccessors, viewOf } from "./island-views/view-of.js";
 import { isTypedComposite } from "./island-views/shared.js";
 import { islandViewPass } from "./island-views/pass.js";
 import type { ClassRest } from "./class-rest.js";
+import { buildDualMemberIndex, type DualMemberIndex } from "../types/dual-members.js";
+import { dualWidthGate } from "./dual-shape.js";
+import { dualMemberPass } from "./dual-pass.js";
 import { widthCopyPass } from "./width-copies.js";
 import { bigWidenTypeOf, programHoldsBigint } from "./big-widen.js";
 import { collectDynArmSyms, dynArmDecl, dynArmLet, dynArmKey, dynArmResultType } from "./dyn-arm.js";
@@ -1007,6 +1010,9 @@ export class Lowerer {
     // that class. Built before anything maps a type, so no interface is
     // memoized in its record form first.
     (this.typeCtx as { soleClass?: SoleClassIndex }).soleClass = buildSoleClassIndex(this.checker, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
+    // Dual members (types/dual-members.ts): data members a program literal
+    // satisfies with an accessor. Built before anything maps a type.
+    if (this.undefSlots) (this.typeCtx as { dualMembers?: DualMemberIndex }).dualMembers = buildDualMemberIndex(this.checker, this.isStdlibFile, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
     this.registerBuiltinErrorClasses();
     registerBuiltinEmitterClass(this);
     registerBuiltinStreamClasses(this);
@@ -1923,6 +1929,14 @@ export class Lowerer {
     islandViewPass(this, [...functions, ...this.implicitFns]);
     functions.push(...this.liftedFns);
     functions.push(...this.implicitFns);
+    // Dual members (dual-pass.ts): reads and writes of a member an
+    // accessor may satisfy dispatch at run time. Before the integrity pass,
+    // which then guards the helpers' field writes.
+    {
+      const liftedBefore = this.liftedFns.length;
+      dualMemberPass(this, functions, this.typeCtx.dualMembers?.any === true);
+      functions.push(...this.liftedFns.slice(liftedBefore));
+    }
     // SEMANTICS.md S160: keyed writes and deletes honor the attributes
     // Object.defineProperty gave an index-signature record.
     {
@@ -4920,7 +4934,7 @@ export class Lowerer {
    * lift, or null when the pair isn't width-coercible. Callers that must
    * validate a WHOLE plan before interning anything (the retag helper's
    * per-arm width lifts) probe with this. */
-  recordWidthPlan(fromId: string, toId: string): Map<string, { src: IrType; lift: WidthLift } | { absent: true; utag: number } | { absentDyn: true }> | null {
+  recordWidthPlan(fromId: string, toId: string): Map<string, { src: IrType; lift: WidthLift } | { absent: true; utag: number } | { absentDyn: true } | { slotUndef: true }> | null {
     const from = this.shapes.get(fromId);
     const to = this.shapes.get(toId);
     // INDEX-SIGNATURE sources narrow like any wider record — the target
@@ -4937,12 +4951,21 @@ export class Lowerer {
     // Recursive shapes: an in-progress pair re-entered through its own
     // fields answers "assume coercible" — see widthPlanning.
     if (this.widthPlanning.has(key)) return new Map();
+    // Dual members (dual-shape.ts): a target's closure slots over a plain
+    // data source hold their slot's undefined; a member dual on one side
+    // only refuses.
+    const dual = dualWidthGate(from, to);
+    if (dual === "refuse") return null;
     this.widthPlanning.add(key);
     try {
-      type FieldLift = { src: IrType; lift: WidthLift } | { absent: true; utag: number } | { absentDyn: true };
+      type FieldLift = { src: IrType; lift: WidthLift } | { absent: true; utag: number } | { absentDyn: true } | { slotUndef: true };
       const plan = new Map<string, FieldLift>();
       for (const tf of to.fields) {
         const ff = from.fields.find((f) => f.name === tf.name);
+        if (!ff && dual.fill.has(tf.name)) {
+          plan.set(tf.name, { slotUndef: true });
+          continue;
+        }
         if (!ff) {
           // A target field MISSING on the source: legal exactly when it is
           // optional-flavored (an undefined-armed union) — the unset field
@@ -4991,6 +5014,7 @@ export class Lowerer {
     if (!from || !to) return null;
     const nodeClass = nodeClassCrossingLabel(this, fromId, { kind: "record", shapeId: toId });
     if (nodeClass !== null) return `a ${nodeClass} instance keeps its state in internal slots and has no own keys; it never reshapes into another record`;
+    if (dualWidthGate(from, to) === "refuse") return "a member one side satisfies with a get/set accessor is plain data (or missing) on the other; a copy would freeze one getter answer";
     if (to.indexValue) {
       // The overflow CAPTURE's gates (lowerRecordOvfCaptureHelper).
       if (from.tuple || to.tuple) return "a tuple cannot reshape into an index-signature record";
@@ -5097,6 +5121,7 @@ export class Lowerer {
             kind: "recordLit",
             fields: to.fields.map((f) => {
               const lift = plan.get(f.name)!;
+              if ("slotUndef" in lift) return { name: f.name, value: { kind: "slotUndef", type: f.type, loc } satisfies IrExpr };
               if ("absentDyn" in lift) {
                 // The unset 'unknown' field: the dyn undefined — exactly
                 // the absent-property read's answer.

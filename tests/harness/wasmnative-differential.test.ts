@@ -1106,6 +1106,17 @@ const CLAIM_FLOOR: string[] = [
   "3096-array-iface-define-strict.ts",
   "3097-array-iface-define-sloppy/main.ts",
   "3098-array-iface-values-entries.ts",
+  // Getters as data members (PR 1): a get/set accessor satisfying an
+  // interface's data member stays live, accessor entries print/list/
+  // serialize like Node's, a fresh literal frozen into its slot, and a
+  // tuple read or written by a union of literal indices.
+  "3100-dual-member-dispatch.ts",
+  "3101-dual-member-sloppy/main.ts",
+  "3102-accessor-print.ts",
+  "3103-accessor-keys-json.ts",
+  "3104-fresh-literal-freeze.ts",
+  "3105-tuple-union-index.ts",
+  "3106-dual-member-integrity.ts",
   // SEMANTICS.md S160: Object.defineProperty onto index-signature records
   // (Playweft's heard events), strict and sloppy.
   "3120-record-define-heard.ts",
