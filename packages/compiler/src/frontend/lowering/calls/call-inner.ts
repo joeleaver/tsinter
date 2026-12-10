@@ -2,7 +2,7 @@
 import { classUnionReceiver } from "../lower-class-unions.js";
 import { lowerFileHandleMethodCall } from "../lower-filehandle.js";
 import * as ts from "../../ts7/adapter.js";
-import { usesThis } from "../lower-objmodel.js";
+import { usesThis } from "../objmodel/es5-analysis.js";
 import type { Lowerer } from "../lowerer.js";
 import { lowerIntlDtfCall } from "../lower-intl-dtf.js";
 import { lowerWeakRefCall } from "../lower-weakref.js";

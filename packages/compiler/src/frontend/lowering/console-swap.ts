@@ -34,7 +34,7 @@ import { PoisonError } from "./lower-errors.js";
 import { locOf } from "../program.js";
 import { unsupportedDiag } from "../../diagnostics/diagnostic.js";
 import { BOOL, JSVAL, STRING, VOID, type IrExpr, type IrStmt, type SrcLoc } from "../../ir/nodes.js";
-import { builtinBoxPosition } from "./lower-objmodel.js";
+import { builtinBoxPosition } from "./objmodel/builtin-box.js";
 import { evaluateArgsFirst } from "./exprs/operands.js";
 
 const maySwap = new WeakMap<Lowerer, boolean>();

@@ -20,7 +20,9 @@ import { isDtsMirrorPath, npmStaticPackageOfPath } from "../npm-static.js";
 import { thisAsTypeOf, type ThisAs } from "./this-uses.js";
 import { buildErrorViews, noteErrorViewEdges } from "./class-error-views.js";
 import { classFuncBox, classLiftIn, flushUnviewableClasses, finishConstructorNames, fencedValue, classUnionExitHelper, classUnview, classViewOf, viewableClass } from "./class-views.js";
-import { builtinBoxPosition, collectEs5, es5TypeOf, type Es5Info } from "./lower-objmodel.js";
+import { builtinBoxPosition } from "./objmodel/builtin-box.js";
+import { collectEs5, type Es5Info } from "./objmodel/es5-analysis.js";
+import { es5TypeOf } from "./objmodel/es5-types.js";
 import type { ScrDiagnostic } from "../../diagnostics/diagnostic.js";
 import { FenceLedger } from "./fence-accounting.js";
 import { NarrowingAssert } from "./narrowing-assert.js";
@@ -1003,7 +1005,7 @@ export class Lowerer {
       (this.typeCtx as { es5EmptyDyn?: boolean }).es5EmptyDyn = true;
       (this.typeCtx as { es5DynSymbol?: (s: ts.Symbol) => boolean }).es5DynSymbol = (s) => ctors.has(s);
     }
-    // Symbol keys (lower-objmodel.ts): a program string LITERAL spelled with
+    // Symbol keys (objmodel/keys.ts): a program string LITERAL spelled with
     // the reserved U+D800 '@@' prefix refuses by name, wherever it appears
     // in the whole program — a key, a value later used as one, a JSON text.
     // (A string the program BUILDS at run time is the object store's check,
@@ -1021,7 +1023,7 @@ export class Lowerer {
     }
   }
 
-  /** Units U3 + U4 (lower-objmodel.ts): what the program's JavaScript
+  /** Units U3 + U4 (objmodel/es5-analysis.ts): what the program's JavaScript
    * sources make dynamic. */
   es5: Es5Info | null = null;
 
@@ -2762,7 +2764,7 @@ export class Lowerer {
     if (ts.isIdentifier(node) && (node.text === "Error" || node.text === "Object" || node.text === "globalThis" || node.text === "global" || this.stdlibGlobalAliases.size > 0) && builtinBoxPosition(this, node) !== null) {
       return this.checker.getAnyType();
     }
-    // Symbol keys (lower-objmodel.ts): `Object.getOwnPropertySymbols(o)`
+    // Symbol keys (objmodel/statics.ts): `Object.getOwnPropertySymbols(o)`
     // answers a dynamic array of symbols (dyn.ownSymbols) — its reads take
     // the dynamic paths, whatever `symbol[]` the checker spelled.
     if (this.sharedDynamic && !this.engine) {

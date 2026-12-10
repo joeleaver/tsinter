@@ -8,20 +8,11 @@ import {
   requiresDynamicPackageDiag,
   unsupportedDiag,
 } from "../../../diagnostics/diagnostic.js";
-import {
-  isDynClassDecl,
-  isGlobalBox,
-  lowerBuiltinBox,
-  lowerBuiltinBoxCall,
-  lowerDynClass,
-  lowerCodegenSite,
-  lowerHasOwnPropertyCall,
-  lowerEs5Ref,
-  lowerObjModelDelete,
-  lowerObjModelInstanceof,
-  lowerObjModelNew,
-  lowerObjectPrototypeRead,
-} from "../lower-objmodel.js";
+import { isDynClassDecl, lowerDynClass } from "../objmodel/dyn-class.js";
+import { isGlobalBox, lowerBuiltinBox, lowerBuiltinBoxCall } from "../objmodel/builtin-box.js";
+import { lowerCodegenSite } from "../objmodel/codegen.js";
+import { lowerHasOwnPropertyCall, lowerObjectPrototypeRead } from "../objmodel/statics.js";
+import { lowerEs5Ref, lowerObjModelDelete, lowerObjModelInstanceof, lowerObjModelNew } from "../objmodel/operators.js";
 import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Lowerer } from "../lowerer.js";
@@ -251,7 +242,7 @@ export function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
     if (chainRecv) return { ...chainRecv, loc };
 
     if (ts.isBigIntLiteral(expr)) return lowerBigIntLiteral(expr);
-    // SEMANTICS.md S132 and units U3 + U4 (lower-objmodel.ts).
+    // SEMANTICS.md S132 and units U3 + U4 (objmodel/).
     if (ts.isIdentifier(expr) || ts.isNewExpression(expr) || ts.isCallExpression(expr) || ts.isPropertyAccessExpression(expr) || ts.isElementAccessExpression(expr)) {
       const cg = lowerCodegenSite(L, expr);
       if (cg !== null) return cg;
@@ -529,7 +520,7 @@ export function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
         // copy-out idiom — and enters a typed slot as a fresh value,
         // element- / field-checked by the exit.
         // Units U3 + U4: a JavaScript literal the object model reaches
-        // (lower-objmodel.ts collectEs5) is a dynamic object.
+        // (objmodel/es5-analysis.ts collectEs5) is a dynamic object.
         // (One with a runtime computed key — a symbol key — builds through
         // the runtime-keyed dynamic literal below instead: the island
         // literal has no computed-key form.)

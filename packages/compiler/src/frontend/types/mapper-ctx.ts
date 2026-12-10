@@ -95,13 +95,13 @@ export interface TypeMapperCtx {
    * `unknown` and `object` map to jsval too — the island value is the
    * only user-visible dynamic representation. */
   sharedDynamic?: boolean;
-  /** Units U3 + U4 (lower-objmodel.ts): the program's JavaScript reaches
+  /** Units U3 + U4 (lowering/objmodel/es5-analysis.ts): the program's JavaScript reaches
    * the object model, so a JavaScript empty object literal's type is a
    * dynamic object, not the empty record. */
   es5EmptyDyn?: boolean;
   es5DynSymbol?: (s: ts.Symbol) => boolean;
   /** docs/design/vue-object-model.md D1: program interfaces some `as` cast
-   * targets (collected before lowering, lower-objmodel.ts). */
+   * targets (collected before lowering, lowering/objmodel/es5-analysis.ts). */
   castCallableIfaces?: Set<ts.Symbol>;
   /** SEMANTICS.md S133 (l): does the program's own source construct,
    * extend or implement the class this declaration declares? */

@@ -9,7 +9,7 @@ import { stmtUsesIsland } from "../lower-api.js";
 import { iteratorMethodReturn } from "../lower-iterables.js";
 import { BOOL, DYN, IrExpr, IrStmt, JSVAL, isUnitType } from "../../../ir/nodes.js";
 import { lowerSpecDecl, lowerSpecSplit } from "../dyn-arm-spec.js";
-import { isDynClassDecl, lowerDynClass } from "../lower-objmodel.js";
+import { isDynClassDecl, lowerDynClass } from "../objmodel/dyn-class.js";
 import { enforceLibBoundary } from "../lib-boundary.js";
 import { declaredSymbolsOf, onlyStubTouches } from "../stub-builtins.js";
 import { isJsSourceFile, locOf } from "../../program.js";
