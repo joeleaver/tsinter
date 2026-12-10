@@ -36,7 +36,9 @@
  *
  * Then code.ts leaves eslint.config.mjs's SIZE_PENDING, and AGENTS.md and
  * wasm-install-part.test.ts's header name Code and its test file with the
- * other split classes (REPOINTS).
+ * other split classes, and comments elsewhere that named code.ts for
+ * what now lives in codeb/ name the part or state.ts holding it
+ * (REPOINTS).
  *
  * Run from the repo root, on a fresh checkout of the base:
  *   node tools/split/cd1-wasm-code.mjs

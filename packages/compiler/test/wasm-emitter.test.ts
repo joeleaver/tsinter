@@ -6711,7 +6711,7 @@ test("bin: a variable-sourced division is NOT folded away — proves no over-fol
   // never be mistaken for the instruction — closing the exact class of
   // fragility this finding exposed, rather than just re-tuning the
   // expected number for one particular module-wide shift.
-  // C1 amendment D-P4-1a/R15 (g): rebuilt from a DIRECT read of code.ts's
+  // C1 amendment D-P4-1a/R15 (g): rebuilt from a DIRECT read of codeb/*.ts's
   // own emission methods (every `this.w.u8(0xNN)` call cross-checked
   // against whatever immediate write follows it — not a generic/assumed
   // GC-opcode table), which found THREE real gaps in the walker's own
@@ -6726,8 +6726,8 @@ test("bin: a variable-sourced division is NOT folded away — proves no over-fol
   // this fix, undetected because nothing checked `p` against `bodyEnd`).
   // rev-25's own claim that this backend emits an 0xfc-prefixed
   // instruction (P3's "trunc_sat") does NOT hold under direct measurement
-  // (grep of every `u8(0x...)` call site in code.ts) — no 0xfc or 0xfd
-  // byte is ever pushed as an opcode anywhere in this file (the few
+  // (grep of every `u8(0x...)` call site in codeb/*.ts) — no 0xfc or 0xfd
+  // byte is ever pushed as an opcode anywhere in those files (the few
   // `0xfc`-looking bytes in the source are unrelated: `i32Const(0xfc00)`
   // operand VALUES in jsonb/buffer.ts/emitter.ts/strings.ts/typedarrays.ts, and
   // literal DATA in casing-tables.ts/regex-unicode-tables.ts) — recorded
@@ -6763,8 +6763,8 @@ test("bin: a variable-sourced division is NOT folded away — proves no over-fol
       }
       uleb(); // a positive s33 type index (multi-value blocktype)
     };
-    // Every opcode this backend's code.ts emits with ZERO immediate bytes
-    // (confirmed directly: every `this.w.u8(0xNN)` call site in code.ts
+    // Every opcode this backend's codeb/*.ts emit with ZERO immediate bytes
+    // (confirmed directly: every `this.w.u8(0xNN)` call site in codeb/*.ts
     // for these values has no `uleb`/`sleb`/`f64` write immediately
     // after it) — comparisons, arithmetic, conversions, reinterprets,
     // drop/else/end/return/unreachable, and the zero-immediate ref ops.
@@ -6776,7 +6776,7 @@ test("bin: a variable-sourced division is NOT folded away — proves no over-fol
       0xb8, 0xb9, 0xba, 0xbb, 0xbc, 0xbd, 0xbe, 0xbf, 0xd1, 0xd3, 0xd4,
     ]);
     // 0xfb sub-opcode -> extra uleb-shaped immediate count (each entry is
-    // the EXACT set code.ts's own GC methods emit — structNew/
+    // the EXACT set codeb/gc.ts's GC methods emit — structNew/
     // structNewDefault(1), structGet(2), structSet(2, the sub-5 gap
     // above), arrayNewFixed(2), arrayNewDefault(1), arrayNewData(2),
     // arrayGet(1, the sub-11 gap above), arrayGetU(1), arraySet(1),

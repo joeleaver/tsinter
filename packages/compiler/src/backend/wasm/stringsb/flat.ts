@@ -9,7 +9,7 @@ import type { ValType } from "../module.js";
  * flat array type and the rope-aware helpers (ropes.ts) behind emitFlat
  * and emitFlatCast. Set by the Assembler as it starts a module — one
  * module is emitted at a time, synchronously from construction to
- * finish (code.ts's `ourMem` has the same lifetime) — and cleared when
+ * finish (codeb/state.ts's `ourMem` has the same lifetime) — and cleared when
  * it ends. A body built while a DIFFERENT string type's crossing is live
  * fails loudly instead of calling the wrong helper.
  *

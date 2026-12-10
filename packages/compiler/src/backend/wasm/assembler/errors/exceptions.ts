@@ -49,7 +49,7 @@ export const errorsExceptionsPart = {
         ...(this.idKeys ? [{ storage: I32, mutable: true } as FieldType] : []),
       ];
       const errT = this.mb.openStructType("class:err", errFields);
-      // Object keys: every struct.new of errT itself zeroes ERR_IDH (code.ts
+      // Object keys: every struct.new of errT itself zeroes ERR_IDH (codeb/gc.ts
       // zero tail); its subtypes (domex, fetchCause, user error classes)
       // spell the zero after ERR_BOX.
       if (this.idKeys) addZeroTailType(errT);

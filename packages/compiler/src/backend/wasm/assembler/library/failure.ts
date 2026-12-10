@@ -91,8 +91,8 @@ export const libFailurePart = {
     this.mb.setBody(this.libWriteFunc!, [I32], c.bytes());
   },
 
-  /** `%lib.trap()`: every trap of a library module runs it first (code.ts
-   * setTrapHook). Report, mark stopped, trap. */
+  /** `%lib.trap()`: every trap of a library module runs it first (codeb/state.ts
+   * setTrapHook, read by codeb/control.ts unreachable). Report, mark stopped, trap. */
   libBuildTrap(lib: IrWasmLib): void {
     const c = new Code();
     c.noTrapHook = true;

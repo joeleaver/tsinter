@@ -3,7 +3,7 @@
  *
  * A live representation (live.ts) carries the level in one i32 slot: a
  * record's is its struct's last field (past the identity-hash slot, both
- * zeroed by code.ts's zero tail), a class instance's sits in its
+ * zeroed by codeb/gc.ts's zero tail), a class instance's sits in its
  * hierarchy's prefix, past `vt` and `idh` (classes.ts), and an array's is
  * its vector's last field (arrays.ts VecBuilder.info, past VEC_IDH). An
  * array's level belongs to its vector type, which every array type of one

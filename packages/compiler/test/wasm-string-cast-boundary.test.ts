@@ -1,12 +1,12 @@
 /* Strings unit S2: a string VALUE may be a concatenation node, so the only
  * crossing from a value to the flat `$chars` array is strings.ts
  * emitFlat/emitFlatCast (ropes.ts and strings.ts themselves use
- * code.ts castChars). Three guards pin that:
+ * codeb/gc.ts castChars). Three guards pin that:
  *
  *  1. a source lint: no `refCast`/`refCastNull`/`$.cast` naming a string
  *     array type by any of the names the backend gives it, outside
  *     strings.ts and ropes.ts;
- *  2. code.ts refuses a raw ref.cast to the string type while a module is
+ *  2. codeb/gc.ts refuses a raw ref.cast to the string type while a module is
  *     being emitted (the runtime half — it catches a cast through a
  *     generic type variable the lint cannot see);
  *  3. the review's repro shape compiles: a typed string[] holding a node
@@ -48,7 +48,7 @@ test("lint: no raw cast to the flat string type outside strings.ts/ropes.ts", ()
   expect(hits).toEqual([]);
 });
 
-test("code.ts refuses a raw ref.cast to the string type during an emission; castChars is the sanctioned spelling", () => {
+test("codeb/gc.ts refuses a raw ref.cast to the string type during an emission; castChars is the sanctioned spelling", () => {
   setCharsType(7);
   try {
     expect(() => new Code().refCast(7)).toThrow(/raw ref\.cast to the flat string type/);

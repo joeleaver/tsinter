@@ -21,8 +21,8 @@ export const codeMemoryPart = {
 
   /** i32.load16_u — zero-extends a 16-bit little-endian read from linear
    * memory to i32. INC-26 P1's first INBOUND read: every prior instruction
-   * in this file only ever WRITES to memory (the host reads it back on the
-   * JS side); hostStr's contract is the host WRITING UTF-16 code units into
+   * of Code (code.ts, now codeb/) only ever WRITES to memory (the host
+   * reads it back on the JS side); hostStr's contract is the host WRITING UTF-16 code units into
    * memory for the module to read back, which needs an actual load for the
    * first time. Alignment 0 (no alignment claimed), matching i32Store8's
    * own conservative stance — the dynamic address this pairs with is not

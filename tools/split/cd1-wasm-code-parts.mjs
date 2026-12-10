@@ -92,6 +92,9 @@ export const TEST_FILE_HEAD =
   'import { describe, expect, test } from "vitest";\n' +
   'import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";\n';
 
+const W = "packages/compiler/src/backend/wasm";
+const T = "packages/compiler/test";
+
 export const REPOINTS = [
   // code.ts ends within the 700-line limit, so it leaves the list of
   // files still to be split (the guard fails lint until it does).
@@ -108,4 +111,50 @@ export const REPOINTS = [
     "`CollationBuilder` (`backend/wasm/collation.ts`, parts under `backend/wasm/collationb/`) and\n`IdnaBuilder` (`backend/wasm/url-idna.ts`, parts under `backend/wasm/idnab/`)\nare split the same way.\n",
     "`CollationBuilder` (`backend/wasm/collation.ts`, parts under `backend/wasm/collationb/`),\n`IdnaBuilder` (`backend/wasm/url-idna.ts`, parts under `backend/wasm/idnab/`) and\n`Code` (`backend/wasm/code.ts`, the instruction emitter, parts under `backend/wasm/codeb/`)\nare split the same way.\n",
   ],
+  // Comments elsewhere that named code.ts for what now lives in codeb/
+  // name the part or state.ts that holds it. (Comments that name the
+  // class, or a past read of the file, stay as written.)
+  [`${W}/ic-stats.ts`, "/** code.ts structNew: before", "/** codeb/gc.ts structNew: before"],
+  [`${W}/asm.ts`, "`cast(strType, …)`, which code.ts refuses. */", "`cast(strType, …)`, which codeb/gc.ts refCast refuses. */"],
+  [`${W}/arrays.ts`, "      // code.ts's zero-tail rule.\n", "      // codeb/gc.ts structNew's zero-tail rule.\n"],
+  [`${W}/regex-engine-module.ts`, "zero-tail types (code.ts).", "zero-tail types (codeb/state.ts)."],
+  [
+    `${W}/module.ts`,
+    "   * tier emits names it (code.ts). Without this call nothing changes — a\n" +
+      "   * module that never reaches the engine is byte-identical to a build\n" +
+      "   * that has no engine support at all. */\n",
+    "   * tier emits names it (codeb/memory.ts, through Code's memarg).\n" +
+      "   * Without this call nothing changes — a module that never reaches the\n" +
+      "   * engine is byte-identical to a build that has no engine support at\n" +
+      "   * all. */\n",
+  ],
+  [`${W}/module.ts`, "   * code.ts's zero tail rewrites struct.new for.", "   * codeb/gc.ts's zero tail rewrites struct.new for."],
+  [`${W}/module.ts`, "   * (code.ts addNullTailType). */", "   * (codeb/state.ts addNullTailType). */"],
+  [`${W}/emitter.ts`, "(code.ts castChars).", "(codeb/gc.ts castChars)."],
+  [`${W}/typedarrays.ts`, "$bytes pushes it in code.ts,", "$bytes pushes it in codeb/gc.ts structNew,"],
+  [`${W}/assembler/errors/exceptions.ts`, "zeroes ERR_IDH (code.ts\n", "zeroes ERR_IDH (codeb/gc.ts\n"],
+  [`${W}/assembler/extras/extras.ts`, "(code.ts addNullTailType)", "(codeb/state.ts addNullTailType)"],
+  [`${W}/assembler/integrity/typed-integrity.ts`, "zeroed by code.ts's zero tail)", "zeroed by codeb/gc.ts's zero tail)"],
+  [`${W}/assembler/library/failure.ts`, "runs it first (code.ts\n   * setTrapHook).", "runs it first (codeb/state.ts\n   * setTrapHook, read by codeb/control.ts unreachable)."],
+  [`${W}/stringsb/flat.ts`, "(code.ts's `ourMem`", "(codeb/state.ts's `ourMem`"],
+  [`${W}/typed/buffer-float.ts`, "(stage A, code.ts)", "(stage A, codeb/numeric.ts)"],
+  [`${W}/processb/argv-env.ts`, "      // (code.ts's own note:", "      // (codeb/memory.ts i32Load16U's own note:"],
+  [
+    `${W}/codeb/memory.ts`,
+    "every prior instruction\n   * in this file only ever WRITES to memory (the host reads it back on the\n   * JS side);",
+    "every prior instruction\n   * of Code (code.ts, now codeb/) only ever WRITES to memory (the host\n   * reads it back on the JS side);",
+  ],
+  [`${T}/wasm-string-cast-boundary.test.ts`, " * code.ts castChars). Three guards", " * codeb/gc.ts castChars). Three guards"],
+  [`${T}/wasm-string-cast-boundary.test.ts`, " *  2. code.ts refuses a raw ref.cast", " *  2. codeb/gc.ts refuses a raw ref.cast"],
+  [`${T}/wasm-string-cast-boundary.test.ts`, 'test("code.ts refuses a raw ref.cast', 'test("codeb/gc.ts refuses a raw ref.cast'],
+  [`${T}/wasm-regex-canonicalize-sweep.test.ts`, "(code.ts's arrayNewFixed,", "(codeb/gc.ts's arrayNewFixed,"],
+  [`${T}/wasm-emitter.test.ts`, "DIRECT read of code.ts's\n", "DIRECT read of codeb/*.ts's\n"],
+  [
+    `${T}/wasm-emitter.test.ts`,
+    "call site in code.ts) — no 0xfc or 0xfd\n  // byte is ever pushed as an opcode anywhere in this file",
+    "call site in codeb/*.ts) — no 0xfc or 0xfd\n  // byte is ever pushed as an opcode anywhere in those files",
+  ],
+  [`${T}/wasm-emitter.test.ts`, "this backend's code.ts emits with ZERO", "this backend's codeb/*.ts emit with ZERO"],
+  [`${T}/wasm-emitter.test.ts`, "call site in code.ts\n", "call site in codeb/*.ts\n"],
+  [`${T}/wasm-emitter.test.ts`, "the EXACT set code.ts's own GC methods emit", "the EXACT set codeb/gc.ts's GC methods emit"],
 ];

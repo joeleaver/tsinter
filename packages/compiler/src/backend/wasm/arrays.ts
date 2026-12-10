@@ -146,7 +146,7 @@ export class VecBuilder {
       { storage: { kind: "ref", nullable: false, typeIndex: bufType }, mutable: true },
       // Object keys: the identity-hash slot (VEC_IDH), then SEMANTICS.md
       // S156's integrity level slot, each zeroed at every struct.new by
-      // code.ts's zero-tail rule.
+      // codeb/gc.ts structNew's zero-tail rule.
       ...Array.from({ length: tail }, () => ({ storage: I32, mutable: true })),
       // The extras table (a dynamic object, null until the first named
       // property), last, null at every struct.new by the same rule.

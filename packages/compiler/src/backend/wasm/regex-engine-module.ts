@@ -36,7 +36,7 @@ export function regexEngineModule(): RegexEngineModule {
   // whose memory index (1 in a module that carries the island engine) a
   // fresh ModuleBuilder and its emit() reset to 0: restore it.
   const ourMem = currentOurMemoryIndex();
-  // Likewise the program's identity-hash zero-tail types (code.ts).
+  // Likewise the program's identity-hash zero-tail types (codeb/state.ts).
   const tails = swapZeroTailTypes(new Map());
   try {
     return buildModule();

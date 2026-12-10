@@ -172,7 +172,7 @@ export class BytesBuilder {
         ? this.mb.openStructType("bytes", this.bytesFields())
         : this.mb.structType(this.bytesFields());
       // The integrity level starts 0 (extensible): every `struct.new` of
-      // $bytes pushes it in code.ts, so no allocation site spells it.
+      // $bytes pushes it in codeb/gc.ts structNew, so no allocation site spells it.
       if (this.levelLive) addZeroTailType(this.structField);
     }
     return this.structField;

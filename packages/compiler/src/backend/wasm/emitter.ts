@@ -789,7 +789,7 @@ export class Assembler {
     // require it — strings stay immutable by discipline: nothing outside
     // the concat builder may write an element.
     this.strType = this.mb.arrayType("i16", true);
-    // No raw ref.cast to it from here on (code.ts castChars).
+    // No raw ref.cast to it from here on (codeb/gc.ts castChars).
     setCharsType(this.strType);
     // Strings unit S2: concatenation nodes (ropes.ts), and the flatten
     // crossing every code-unit reader goes through (strings.ts emitFlat).

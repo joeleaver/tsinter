@@ -24,7 +24,7 @@
  *
  * ONE wasm module, two exported test-runner functions, each building
  * its OWN tiny bytecode + one-code-unit subject array via
- * array.new_fixed FROM RUNTIME PARAMETERS (code.ts's arrayNewFixed,
+ * array.new_fixed FROM RUNTIME PARAMETERS (codeb/gc.ts's arrayNewFixed,
  * already precedented elsewhere in this file's own sibling tests) —
  * only i32 primitives cross the JS/wasm boundary per call, so 65,960 +
  * 187,638 + 571,392 = 824,990 calls stay cheap in-process. No new

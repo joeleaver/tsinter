@@ -123,9 +123,10 @@ export class ModuleBuilder {
   /** Must be called BEFORE any instruction is built when the module will
    * carry the island engine: the engine's code addresses memory 0, so the
    * module's own memory moves to index 1 and every memory instruction the
-   * tier emits names it (code.ts). Without this call nothing changes — a
-   * module that never reaches the engine is byte-identical to a build
-   * that has no engine support at all. */
+   * tier emits names it (codeb/memory.ts, through Code's memarg).
+   * Without this call nothing changes — a module that never reaches the
+   * engine is byte-identical to a build that has no engine support at
+   * all. */
   constructor() {
     // A fresh module starts on memory 0 whatever an earlier builder in
     // this process did (a walk that threw out of an engine module never
@@ -226,13 +227,13 @@ export class ModuleBuilder {
 
   /** structType, interned apart from every plain structType request: the
    * object-keys identity-hash structs (records, vectors), whose type index
-   * code.ts's zero tail rewrites struct.new for. Sharing an index with an
+   * codeb/gc.ts's zero tail rewrites struct.new for. Sharing an index with an
    * internal struct of the same layout would hand that struct an extra
    * operand (an invalid module). Identical layouts canonicalize to one
    * runtime type either way, so nothing else changes. `tail` is how many
    * zero-started i32 slots end it (2: an idh and an S156 level);
    * `nullTail`, that a null-started extras table slot follows them
-   * (code.ts addNullTailType). */
+   * (codeb/state.ts addNullTailType). */
   idSlotStructType(fields: FieldType[], tail = 1, nullTail = false): number {
     const key = `idslot${tail === 1 ? "" : tail}${nullTail ? "x" : ""}|s:${fields.map((f) => `${storageKey(f.storage)}:${f.mutable ? "m" : "c"}`).join(",")}`;
     return this.internType(key, { kind: "struct", fields });
