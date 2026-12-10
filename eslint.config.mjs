@@ -104,7 +104,6 @@ const SIZE_PENDING = [
   // one 879-line method (cfValue: assert's failure-message printer) whose body is one build over shared locals and
   // closures; not cut by a pure move
   "backend/wasm/inspb/cf-value.ts",
-  "backend/wasm/numfmt.ts",
   // one 841-line method (w32NormalizeRaw: win32 normalize's core) whose body is one build over shared locals; not cut
   // by a pure move
   "backend/wasm/pathb/win32-normalize-raw.ts",
