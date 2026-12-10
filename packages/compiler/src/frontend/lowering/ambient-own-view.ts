@@ -43,7 +43,8 @@ export function crossesAsOwnView(L: Lowerer, t: IrType): boolean {
     arms.every((a) => viewableClass(L, a) !== null || a.kind === "undefinedT" || a.kind === "nullT" || a.kind === "string" || a.kind === "f64" || a.kind === "bool");
 }
 
-/** `jsUnview` of a record or array: its own view of exactly `t`, else the fence. */
+/** The own-view unwrap of a record, an array (`jsUnview`) or a class
+ * instance (`classUnview`): its own view of exactly `t`, else the fence. */
 function unview(L: Lowerer, value: IrExpr, t: IrType, loc: SrcLoc): IrExpr {
   if (t.kind === "object") return classUnview(L, value, t, loc);
   return { kind: "jsUnview", value, typeKey: typeKey(t), what: unviewWhat(L, t), type: t, loc };

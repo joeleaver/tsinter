@@ -10199,15 +10199,19 @@ ambient global (`declare const pw: Api`, read off the global object:
 value lands in a record, array or viewable-class slot, or a union of one
 with `undefined`/`null` (`const f: Field = pw.field(…)`, `const hit =
 pw.ray(…)`, `const p = pw`), takes only (d)'s OWN-VIEW exit: a typed composite the program shared
-with dynamic code comes back as itself, by reference, and `undefined` as
-the slot's undefined (S119) or its union's `undefined`/`null` arm. Any other value (one dynamic code built, a
-view of another type) ends the program at this entry's fence (S122:
+with dynamic code comes back as itself, by reference. `undefined` and `null` take the union's arm of that name;
+`undefined` into a record, array or class-instance slot (alone, or a
+record or array in a union with no `undefined` arm) is that slot's
+undefined (S119), as Node holds it. A `null` with no `null` arm,
+`undefined` into a class union with no `undefined` arm, and any other
+value (one dynamic code built, a view of another type) end the program at
+this entry's fence (S122:
 `tsinter: unsupported: Cannot store … (SEMANTICS.md S115) [SC1090]`)
 where the U1a amendment would take a judged copy: the global object still
 holds the value, so a copy is never taken there. Before IT4 every such use
 stopped by name when the global was defined. **Tested by:** corpus
 `3061-ambient-global-own-views`;
-`packages/compiler/test/ambient-global-own-views.test.ts` (AGV-01..04).
+`packages/compiler/test/ambient-global-own-views.test.ts` (AGV-01..06).
 
 ## S117 — The wasm-native lane runs the wasm module natively; it parts from Node where the native lanes do (argv, execPath, versions, a real clock), in its stack depth, its heap limit and the text of a trap, and where its own host answers for the event sources (its TLS engine and trust store, its fetch client) *(wasm-native lane)*
 

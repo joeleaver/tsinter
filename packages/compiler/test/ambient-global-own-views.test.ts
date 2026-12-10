@@ -1,6 +1,6 @@
 /* An ambient global's record, array or class-instance use takes only the
  * own-view exit (SEMANTICS.md S115, ambient-global note): the program's own
- * shared value comes back by reference (corpus 3061 runs that end to end),
+ * shared value comes back by reference (corpus 3061 runs that end to end; AGV-02, -03, -05),
  * and anything else stops at S115's named fence, never a copy. */
 import { describe, test } from "vitest";
 import { checkFenced, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
@@ -79,6 +79,56 @@ console.log(n === null ? "none" : n.name);
   },
 };
 
+const CLASSES: Row = {
+  id: "AGV-05 class-instance globals and class-or-unit unions: the instance itself, undefined and null in their places",
+  files: {
+    "g.ts": `export class Cnt {
+  n = 0;
+  bump(): number {
+    return ++this.n;
+  }
+}
+export class Sub extends Cnt {}
+declare global {
+  const one: Cnt;
+  const maybe: Cnt | null;
+  const opt: Cnt | undefined;
+}
+`,
+    "main.ts": `import { Cnt, Sub } from "./g.ts";
+const G = globalThis as unknown as Record<string, unknown>;
+const c = new Cnt();
+const s = new Sub();
+G.one = undefined;
+G.maybe = null;
+G.opt = undefined;
+const u: Cnt = one;
+console.log(u === undefined, maybe === null, opt === undefined);
+G.one = c;
+G.maybe = s;
+G.opt = c;
+one.bump();
+const m = maybe;
+if (m !== null) m.bump();
+console.log(one === c, m === s, m !== null && m instanceof Sub, opt === c, c.n, s.n);
+`,
+  },
+};
+
+const OTHER_TYPE: Row = {
+  id: "AGV-06 a record global holding the program's record of another type stops by name, never reads through it",
+  files: {
+    "g.d.ts": SLOT_DTS,
+    "main.ts": `/// <reference path="./g.d.ts" />
+const other: { label: string } = { label: "z" };
+(globalThis as unknown as Record<string, unknown>).slotG = other;
+console.log("before");
+const s: Slot = slotG;
+console.log(s.name, s.count);
+`,
+  },
+};
+
 describe("ambient globals of heap types take the own-view exit", () => {
   test(PARSED.id, async () => {
     await checkFenced(scratch, PARSED, "wasm-native", "before\n", FENCE);
@@ -86,7 +136,10 @@ describe("ambient globals of heap types take the own-view exit", () => {
   test(UNION_PARSED.id, async () => {
     await checkFenced(scratch, UNION_PARSED, "wasm-native", "before\n", FENCE);
   });
-  for (const row of [OWN, UNITS]) {
+  test(OTHER_TYPE.id, async () => {
+    await checkFenced(scratch, OTHER_TYPE, "wasm-native", "before\n", "Cannot store object into a '{ name: string; count: number }' slot");
+  });
+  for (const row of [OWN, UNITS, CLASSES]) {
     test(row.id, async () => {
       await checkRow(scratch, row, "wasm");
       await checkRow(scratch, row, "wasm-native");
