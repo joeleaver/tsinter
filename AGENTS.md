@@ -87,6 +87,7 @@ is outside the class body); the class is not exported from the package.
 `EventsBuilder` (`backend/wasm/events.ts`, parts under `backend/wasm/eventsb/`),
 `DcBuilder` (`backend/wasm/dc.ts`, parts under `backend/wasm/dcb/`),
 `ChildAsyncBuilder` (`backend/wasm/childasync.ts`, parts under `backend/wasm/childasyncb/`),
+`ChildProcBuilder` (`backend/wasm/childproc.ts`, parts under `backend/wasm/childprocb/`),
 `ZlibBuilder` (`backend/wasm/zlib.ts`, parts under `backend/wasm/zlibb/`),
 `DateBuilder` (`backend/wasm/date.ts`, parts under `backend/wasm/dateb/`),
 `TlsBuilder` (`backend/wasm/tls.ts`, parts under `backend/wasm/tlsb/`) and

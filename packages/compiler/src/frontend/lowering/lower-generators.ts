@@ -11,7 +11,7 @@ import type { Lowerer } from "./lowerer.js";
 import { BOOL, DYN, IrExpr, IrStmt, IrType, SrcLoc, UNDEFINED_T, VOID, isUnitType, typeEquals } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { genResultRecord } from "../types/generators.js";
-import { classGenIteratorOf, classGenIteratorOpenCall, lowerYieldStarArray, protocolForOfHead } from "./lower-iterables.js";
+import { genIterableOpenCall, lowerYieldStarArray, protocolForOfHead } from "./lower-iterables.js";
 
 type GenType = IrType & { kind: "generator" };
 
@@ -361,8 +361,8 @@ export function lowerYieldStarStatement(L: Lowerer, expr: ts.Expression): IrStmt
   // generator — GetIterator is the method call.
   const arrayDelegation = lowerYieldStarArray(L, expr, delegate);
   if (arrayDelegation) return arrayDelegation;
-  const cgi = classGenIteratorOf(L, delegate.type);
-  if (cgi) delegate = classGenIteratorOpenCall(L, cgi, delegate, loc);
+  const opened = genIterableOpenCall(L, delegate, loc);
+  if (opened) delegate = opened;
   if (delegate.type.kind !== "generator") {
     L.unsupported(
       "SC1071",
