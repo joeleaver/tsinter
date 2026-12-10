@@ -10,10 +10,11 @@
  * reference (`jsUnview`), takes `undefined`/`null` as their arms, and ends
  * the program at S115's named fence for anything else. */
 import type { Lowerer } from "./lowerer.js";
-import { BOOL, JSVAL, STRING, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
+import type { IrExpr, IrType, SrcLoc } from "../../ir/nodes.js";
 import { typeKey } from "../../ir/nodes/type-rules.js";
 import { classUnionExitHelper, classUnview, viewableClass } from "./class-views.js";
 import { unviewWhat } from "./island-views.js";
+import { soleValueArm, unitArmsExitHelper } from "./unit-arm-exit.js";
 
 /** A heap type the own-view exit takes as itself. */
 function isViewArm(L: Lowerer, t: IrType): boolean {
@@ -23,11 +24,8 @@ function isViewArm(L: Lowerer, t: IrType): boolean {
 /** The one record/array arm of a union whose other arms are `undefined`
  * and `null` only, or null. */
 function soleViewArm(L: Lowerer, unionId: string): IrType | null {
-  const arms = L.unions.get(unionId)?.arms;
-  if (arms === undefined) return null;
-  const heap = arms.filter((a) => a.kind === "record" || a.kind === "array");
-  if (heap.length !== 1) return null;
-  return arms.every((a) => a === heap[0] || a.kind === "undefinedT" || a.kind === "nullT") ? heap[0]! : null;
+  const arm = soleValueArm(L, unionId);
+  return arm !== null && (arm.kind === "record" || arm.kind === "array") ? arm : null;
 }
 
 /** Does a use landing in `t` cross through the own-view exit? Only on the
@@ -55,42 +53,11 @@ export function ownViewExit(L: Lowerer, value: IrExpr, t: IrType): IrExpr {
   const loc = value.loc;
   if (t.kind !== "union") return unview(L, value, t, loc);
   const arm = soleViewArm(L, t.unionId);
-  const helper = arm !== null ? soleArmExitHelper(L, t.unionId, arm, loc) : classUnionExitHelper(L, t.unionId, loc);
+  // A record/array arm with `undefined`/`null` (unit-arm-exit.ts): unit
+  // values take their arms, anything else the arm's own-view exit.
+  const helper = arm !== null
+    ? unitArmsExitHelper(L, t.unionId, arm, "aexit", (v) => unview(L, v, arm, loc), loc)
+    : classUnionExitHelper(L, t.unionId, loc);
   if (helper === null) throw new Error("lowerer bug: an own-view union exit crossesAsOwnView accepted has no helper");
   return { kind: "call", callee: helper, args: [value], type: t, loc };
-}
-
-/** `%aexit.union.<n>(v: jsval): U` for a union of one record/array arm with
- * `undefined`/`null`: those values take their arms, anything else the
- * record/array arm's own-view exit (which fences on a mismatch). */
-function soleArmExitHelper(L: Lowerer, unionId: string, arm: IrType, loc: SrcLoc): string {
-  const key = `aexit:${unionId}`;
-  const hit = L.jsinHelpers.get(key);
-  if (hit) return hit;
-  const name = `%aexit.union.${L.jsinHelpers.size}`;
-  L.jsinHelpers.set(key, name);
-  const ut: IrType = { kind: "union", unionId };
-  const arms = L.unions.get(unionId)!.arms;
-  const v = (): IrExpr => ({ kind: "varRef", localId: "v.0", type: JSVAL, loc });
-  const wrap = (tag: number, value: IrExpr): IrStmt => ({ kind: "return", value: { kind: "unionWrap", unionId, tag, value, type: ut, loc }, loc });
-  const body: IrStmt[] = [];
-  arms.forEach((a, tag) => {
-    if (a.kind === "undefinedT") {
-      const isUndef: IrExpr = { kind: "strEq", negated: false, left: { kind: "jsOp", op: "typeof", args: [v()], type: STRING, loc }, right: { kind: "strLit", value: "undefined", type: STRING, loc }, type: BOOL, loc };
-      body.push({ kind: "if", cond: isUndef, then: [wrap(tag, { kind: "unitLit", unit: "undefined", type: a, loc } as IrExpr)], else_: null, loc });
-    } else if (a.kind === "nullT") {
-      const isNull: IrExpr = { kind: "jsOp", op: "eq", args: [v(), { kind: "jsOp", op: "nullLit", args: [], type: JSVAL, loc }], type: BOOL, loc };
-      body.push({ kind: "if", cond: isNull, then: [wrap(tag, { kind: "unitLit", unit: "null", type: a, loc } as IrExpr)], else_: null, loc });
-    }
-  });
-  body.push(wrap(arms.indexOf(arm), unview(L, v(), arm, loc)));
-  L.liftedFns.push({
-    name,
-    params: [{ localId: "v.0", name: "v", type: JSVAL }],
-    returnType: ut,
-    locals: [{ id: "v.0", name: "v", type: JSVAL, mutable: true }],
-    body,
-    loc,
-  });
-  return name;
 }
