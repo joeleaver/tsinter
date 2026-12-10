@@ -8,10 +8,12 @@
  * name on a mismatch. The exit is a lifted helper per union and exit kind,
  * `%<kind>.union.<n>(v: jsval): U`.
  *
- * The function arm's exit is the checked function exit (`dynCheck`, the
+ * Two exits use it: the checked function exit (`dynCheck`, the
  * checked-dynamic function boundary's OUT direction) a bare function slot
- * takes (funcUnionExit below): an ambient global or `globalThis.k` typed
- * `((n: number) => void) | undefined` reads that way. */
+ * takes, for a function arm (funcUnionExit below: an ambient global or
+ * `globalThis.k` typed `((n: number) => void) | undefined`), and the
+ * own-view exit of an ambient global's record or array arm
+ * (ambient-own-view.ts, SEMANTICS.md S115's ambient-global note). */
 import type { Lowerer } from "./lowerer.js";
 import { BOOL, DYN, JSVAL, STRING, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import { canAdaptDynFuncTo } from "../../ir/nodes/dyn.js";

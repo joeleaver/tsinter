@@ -3792,6 +3792,9 @@ const TIER_FLOOR: string[] = [
   // Unit IT1: a program-owned .d.ts (no JS beside it, not a package's)
   // maps its interfaces like .ts — records, Readonly<>, intersections.
   "3060-program-dts-records/main.ts",
+  // Unit IT4 (S115 ambient-global note): an ambient global of a record,
+  // array or class type hands back the program's own value by reference.
+  "3061-ambient-global-own-views/main.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",
