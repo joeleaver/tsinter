@@ -102,4 +102,23 @@ export const REPOINTS = [
     "`BigBuilder` (`backend/wasm/bigint.ts`, parts under `backend/wasm/bigintb/`) and\n`DgramBuilder` (`backend/wasm/dgram.ts`, parts under `backend/wasm/dgramb/`)\nare split the same way.\n",
     "`BigBuilder` (`backend/wasm/bigint.ts`, parts under `backend/wasm/bigintb/`),\n`DgramBuilder` (`backend/wasm/dgram.ts`, parts under `backend/wasm/dgramb/`) and\n`IdnaBuilder` (`backend/wasm/url-idna.ts`, parts under `backend/wasm/idnab/`)\nare split the same way.\n",
   ],
+  // The tables' header names who interns them: the table methods are in
+  // idnab/tables.ts now. url-tables.ts is generated, so its generator's
+  // template says the same, and the two stay equal.
+  [
+    "packages/compiler/src/backend/wasm/url-tables.ts",
+    " * so this file stays small; url-whatwg.ts and url-idna.ts intern each one\n",
+    " * so this file stays small; url-whatwg.ts and idnab/tables.ts intern each one\n",
+  ],
+  [
+    "packages/compiler/test/gen-url-tables.mjs",
+    " * so this file stays small; url-whatwg.ts and url-idna.ts intern each one\n",
+    " * so this file stays small; url-whatwg.ts and idnab/tables.ts intern each one\n",
+  ],
+  // url-idna.ts's header says where its methods went.
+  [
+    "packages/compiler/src/backend/wasm/url-idna.ts",
+    " * non-NSM character — Node runs exactly this code. */\n",
+    " * non-NSM character — Node runs exactly this code.\n *\n * The methods live in parts under idnab/, one per ada source file plus the\n * tables and the code-point buffers (assembler/install-part.ts). */\n",
+  ],
 ];

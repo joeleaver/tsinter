@@ -9,7 +9,10 @@
  * Every quirk of ada's code is kept, not the spec's: map() answers an
  * empty string on a disallowed code point, is_label_valid's ZWNJ/ZWJ
  * ContextJ checks return early, and its LTR loop stops before the last
- * non-NSM character — Node runs exactly this code. */
+ * non-NSM character — Node runs exactly this code.
+ *
+ * The methods live in parts under idnab/, one per ada source file plus the
+ * tables and the code-point buffers (assembler/install-part.ts). */
 import { A, Fn } from "./asm.js";
 import { I32, ModuleBuilder, type ValType } from "./module.js";
 import type { Pack } from "./idnab/table-specs.js";

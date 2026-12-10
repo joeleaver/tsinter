@@ -35,7 +35,10 @@
  *
  * Then url-idna.ts leaves eslint.config.mjs's SIZE_PENDING, and AGENTS.md
  * and wasm-install-part.test.ts's header name IdnaBuilder and its test
- * file with the other split classes (REPOINTS).
+ * file with the other split classes, url-tables.ts's header (and the
+ * template in gen-url-tables.mjs that generates it) names idnab/tables.ts
+ * as what interns the tables, and url-idna.ts's header says its methods
+ * live in idnab/ (REPOINTS).
  *
  * Run from the repo root, on a fresh checkout of the base:
  *   node tools/split/ui1-url-idna.mjs
