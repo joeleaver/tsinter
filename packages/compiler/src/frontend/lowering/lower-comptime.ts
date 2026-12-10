@@ -6,7 +6,7 @@ import ts5 from "typescript5";
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { IrExpr, IrType } from "../../ir/nodes.js";
-import { comptimeFailedDiag } from "../../diagnostics/diagnostic.js";
+import { comptimeFailedDiag } from "../../diagnostics/registry/process.js";
 import { locOf } from "../program.js";
 import { PoisonError } from "./lower-errors.js";
 

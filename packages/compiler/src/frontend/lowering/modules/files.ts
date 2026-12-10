@@ -12,7 +12,7 @@ import {
   resolveImport,
   type CycleEdge,
 } from "../../program.js";
-import { unsupportedDiag } from "../../../diagnostics/diagnostic.js";
+import { unsupportedDiag } from "../../../diagnostics/registry/unsupported.js";
 import { duplicateFnSyntaxErrors } from "../calls/fn-decls.js";
 import { collectNamespaceStmt } from "../lower-namespaces.js";
 

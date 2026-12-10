@@ -31,7 +31,7 @@
  * dynamic copy takes the level, or stops by name where it cannot. */
 import * as ts from "../ts7/adapter.js";
 import { BOOL, typeKey, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
-import { unsupportedDiag } from "../../diagnostics/diagnostic.js";
+import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { isStrictCodeAt } from "./calls/fn-decls.js";
 import { mayHoldSlotUndef } from "./exprs/undef-values.js";
 import { pureReemittable } from "./exprs/operands.js";

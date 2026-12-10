@@ -1,7 +1,8 @@
 /* The tsc gate, and the per-package type-shaping check (SEMANTICS.md S136)
  * that rides its errors. */
 
-import { type ScrDiagnostic, packageTypingDiag } from "../../diagnostics/diagnostic.js";
+import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
+import { packageTypingDiag } from "../../diagnostics/registry/process.js";
 import { resolve } from "node:path";
 import * as ts from "../ts7/adapter.js";
 import { appendDynamicImportModules } from "../lowering/modules/files.js";

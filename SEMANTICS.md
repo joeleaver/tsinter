@@ -7486,7 +7486,7 @@ The wasm tier FENCES instead: a NAMED, CATCHABLE `Error` (S043's stance — a re
 throws loudly rather than answering silently wrong), never NaN, never an uncatchable trap. Message: `date.
 parseGetTime: this string is not one of the two modelled date formats (SEMANTICS.md S069) — the
 certificate-validity form ("Mon D HH:MM:SS YYYY GMT") or the strict ECMA date-time string format
-("YYYY[-MM[-DD]][THH:mm[:ss[.sss]]](Z|±HH:MM)")`. `.code` "SC1090" — diagnostic.ts's own "generic fallback;
+("YYYY[-MM[-DD]][THH:mm[:ss[.sss]]](Z|±HH:MM)")`. `.code` "SC1090" — diagnostics/registry/unsupported.ts's own "generic fallback;
 message names the construct" family, already shared across every other unmodelled-construct fence in this
 backend; no more specific code fits an unmodelled runtime VALUE shape.
 

@@ -1,6 +1,6 @@
 /* Preflight's walk of one `export … from` statement. */
 
-import { unsupportedDiag } from "../../diagnostics/diagnostic.js";
+import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import * as ts from "../ts7/adapter.js";
 import { resolveProjectImport } from "../resolve.js";
 import { isNpmStaticPackage, reportNpmStaticOffender } from "../npm-static.js";

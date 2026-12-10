@@ -29,7 +29,7 @@ import { PoisonError, nodeThrowExpr } from "../lower-errors.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { armRooted } from "../dyn-arm-rooted.js";
 import { builtinFenceHintOf, builtinModuleFnOf } from "../surfaces/module-lookup.js";
-import { requiresDynamicDiag } from "../../../diagnostics/diagnostic.js";
+import { requiresDynamicDiag } from "../../../diagnostics/registry/dynamic.js";
 import { lowerBigIntGlobalCall, lowerBigIntMethodCall, lowerBigIntStaticCall } from "../lower-bigint.js";
 import { lowerArrayFromCall, lowerTypedArrayFromCall } from "../containers/array-from.js";
 import { lowerGroupByStaticCall } from "../containers/group-by.js";

@@ -1,6 +1,6 @@
 /* The machine-readable surface manifest: what the static tier compiles at
  * this compiler version, projected MECHANICALLY from the tables that
- * already decide support — the diagnostics registry (diagnostic.ts), the
+ * already decide support — the diagnostics registry (diagnostics/registry/), the
  * unsupported-syntax dispatch tables and stdlib/builtin lowering tables
  * (lowering/surfaces/ambient.ts), and the supported-builtin-module list
  * (frontend/shared.ts). Nothing here is hand-maintained: adding a table
@@ -37,7 +37,7 @@
  * harness asserts refusals match entry codes. renderSurfaceManifest is
  * byte-deterministic: entries sort by id, keys are emitted in one fixed
  * order, and the output carries no timestamps or absolute paths. */
-import { FENCE_CODES, UNSUPPORTED } from "../diagnostics/diagnostic.js";
+import { FENCE_CODES, UNSUPPORTED } from "../diagnostics/registry/unsupported.js";
 import { SUPPORTED_BUILTIN_MODULES, SUPPORTED_NODE_MODULES } from "../frontend/shared.js";
 import { AMBIENT_SURFACE_FNS } from "../frontend/lowering/surfaces/ambient.js";
 import { ARRAY_METHODS, MAP_METHODS, SET_COMBINE_METHODS, SET_METHODS, STR_METHODS } from "../frontend/lowering/surfaces/methods.js";

@@ -2,12 +2,9 @@
 import { stubByDefinition } from "../lower-island.js";
 import { lowerExecErrorMember } from "../child-options/exec-error.js";
 import * as ts from "../../ts7/adapter.js";
-import {
-  UNSUPPORTED,
-  blockedBindingUseDiag,
-  requiresDynamicPackageDiag,
-  unsupportedDiag,
-} from "../../../diagnostics/diagnostic.js";
+import { UNSUPPORTED, unsupportedDiag } from "../../../diagnostics/registry/unsupported.js";
+import { blockedBindingUseDiag } from "../../../diagnostics/registry/type-rules.js";
+import { requiresDynamicPackageDiag } from "../../../diagnostics/registry/dynamic.js";
 import { isDynClassDecl, lowerDynClass } from "../objmodel/dyn-class.js";
 import { isGlobalBox, lowerBuiltinBox, lowerBuiltinBoxCall } from "../objmodel/builtin-box.js";
 import { lowerCodegenSite } from "../objmodel/codegen.js";

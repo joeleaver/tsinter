@@ -2,7 +2,7 @@
  * program could observe, and every typed function boxed into a dynamic
  * value whose crossings it could observe, refuses by name (SC1090). */
 import type { IrExpr, IrType } from "../../ir/nodes.js";
-import { unsupportedDiag } from "../../diagnostics/diagnostic.js";
+import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { npmStaticPackageOfPath } from "../npm-static.js";
 import { fencedValue } from "./class-views.js";
 import * as ts from "../ts7/adapter.js";

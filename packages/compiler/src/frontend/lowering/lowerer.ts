@@ -25,30 +25,14 @@ import { funcUnionExit } from "./unit-arm-exit.js";
 import { builtinBoxPosition } from "./objmodel/builtin-box.js";
 import { collectEs5, type Es5Info } from "./objmodel/es5-analysis.js";
 import { es5TypeOf } from "./objmodel/es5-types.js";
-import type { ScrDiagnostic } from "../../diagnostics/diagnostic.js";
+import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
+import { anyOpRequiresDynamicDiag, requiresDynamicApiDiag, requiresDynamicPackageDiag } from "../../diagnostics/registry/dynamic.js";
+import { blockedBindingUseDiag, componentTypeDiag, genericSignatureTypeDiag, indexSignatureTypeDiag, intersectionTypeDiag, noLoweringDiag, overloadedSignatureTypeDiag, recordShapeMismatchDiag, requiresDynamicTypeDiag, unionMismatchDiag, unsupportedTypeDiag } from "../../diagnostics/registry/type-rules.js";
+import { checkerPanicDiag, isCheckerPanic } from "../../diagnostics/registry/process.js";
+import { UNSUPPORTED, unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { FenceLedger } from "./fence-accounting.js";
 import { NarrowingAssert } from "./narrowing-assert.js";
 import { memberClassType, perArmMember } from "./narrowing-checked.js";
-import {
-  anyOpRequiresDynamicDiag,
-  blockedBindingUseDiag,
-  checkerPanicDiag,
-  componentTypeDiag,
-  isCheckerPanic,
-  genericSignatureTypeDiag,
-  indexSignatureTypeDiag,
-  intersectionTypeDiag,
-  noLoweringDiag,
-  overloadedSignatureTypeDiag,
-  recordShapeMismatchDiag,
-  requiresDynamicApiDiag,
-  requiresDynamicPackageDiag,
-  requiresDynamicTypeDiag,
-  unionMismatchDiag,
-  UNSUPPORTED,
-  unsupportedDiag,
-  unsupportedTypeDiag,
-} from "../../diagnostics/diagnostic.js";
 import type {
   IrClassDef,
   IrExpr,

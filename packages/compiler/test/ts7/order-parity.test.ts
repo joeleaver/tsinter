@@ -49,7 +49,7 @@ import { afterAll, describe, expect, test } from "vitest";
 import { checkPreflightTs7 as checkPreflightTs7Raw } from "../../src/frontend/program.js";
 import { inSourceWorld } from "../source-world.js";
 import { Ts7Host } from "../../src/frontend/ts7/program.js";
-import type { ScrDiagnostic } from "../../src/diagnostics/diagnostic.js";
+import type { ScrDiagnostic } from "../../src/diagnostics/registry/diagnostic.js";
 
 const checkPreflightTs7 = inSourceWorld(checkPreflightTs7Raw);
 

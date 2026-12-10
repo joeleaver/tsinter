@@ -5,7 +5,7 @@
  * reach-only stops. */
 import * as ts from "../ts7/adapter.js";
 import { fencedValue } from "./class-views.js";
-import { noLoweringDiag } from "../../diagnostics/diagnostic.js";
+import { noLoweringDiag } from "../../diagnostics/registry/type-rules.js";
 import { type IrExpr, type IrStmt, type IrType, type SrcLoc, F64, STRING, VOID } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import type { Lowerer } from "./lowerer.js";

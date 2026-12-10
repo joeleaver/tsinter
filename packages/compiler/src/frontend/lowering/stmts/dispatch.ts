@@ -18,7 +18,8 @@ import { lowerImportEquals } from "../lower-namespaces.js";
 import { lowerEnumDeclaration } from "../lower-enums.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { aliasTypeofNarrows } from "../exprs/typeof.js";
-import { UNSUPPORTED, checkerPanicDiag, isCheckerPanic } from "../../../diagnostics/diagnostic.js";
+import { UNSUPPORTED } from "../../../diagnostics/registry/unsupported.js";
+import { checkerPanicDiag, isCheckerPanic } from "../../../diagnostics/registry/process.js";
 import { lowerLabeled, noteNeverReturn } from "./control-flow.js";
 import { lowerForIn } from "./for-in.js";
 
