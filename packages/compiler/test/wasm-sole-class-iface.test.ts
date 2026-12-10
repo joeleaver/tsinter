@@ -1,11 +1,12 @@
 /* SEMANTICS.md S157: an interface implemented by one program class is
  * represented as that class (frontend/types/sole-class.ts). The corpus
- * (3065-3074) pins what matches Node; these rows pin the rest:
+ * (3065-3070) pins what matches Node; these rows pin the rest:
  *   - every other implementation refuses at its own site, by name, listing
  *     the implementations (sole-class-diags.ts);
  *   - a JavaScript look-alike reaching such a slot stops by name when the
  *     program runs, after a real instance crossed the same way;
- *   - the IR validator rejects a value of another class stored in the slot. */
+ *   - the IR validator rejects a value of another class stored in the slot;
+ *   - an interface no class instance ever enters keeps its record form. */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -98,7 +99,8 @@ console.log(xs.length);`,
 class Other { index = 3; label(): string { return "other"; } }
 const os: Other[] = [new Other()];
 const ts: Thing[] = os;
-console.log(new Impl(1).label(), ts.length);`,
+const one: Thing = new Impl(1);
+console.log(one.label(), ts.length);`,
     message: /^SC1090 class Other where interface 'Thing' is expected \(SEMANTICS\.md S157: .*here 'Impl'/,
   },
 ];
@@ -114,6 +116,19 @@ describe("S157 other implementations refuse by name", () => {
 
 const ROWS: Row[] = [
   {
+    // The class implements Thing but no instance of it ever becomes a
+    // Thing: the interface keeps its record form, so a program that holds
+    // only records in it runs as it did before S157 (matches Node).
+    id: "k01-records-only-keep-record",
+    src: `${THING}
+function use(t: Thing): string {
+  return t.label() + ":" + t.index;
+}
+const lit = { index: 2, label: () => "lit" };
+const xs = [lit, { index: 3, label: () => "arr" }];
+console.log(use(lit), xs.map(use).join(" "), new Impl(4).label());`,
+  },
+  {
     // A real instance placed on the global object by dynamic code passes
     // and keeps its identity; a look-alike stops by name (Node runs it).
     id: "d01-global-look-alike",
@@ -121,7 +136,7 @@ const ROWS: Row[] = [
 declare const real: Thing;
 declare const fake: Thing;
 const G = globalThis as unknown as Record<string, unknown>;
-const made = new Impl(7);
+const made: Thing = new Impl(7);
 G.real = made;
 G.fake = { index: 2, label: () => "look-alike" };
 const r: Thing = real;

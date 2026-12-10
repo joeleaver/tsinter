@@ -38,6 +38,75 @@ import { walkPreorder } from "../ts7/ast.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
 
 /** What the program says implements one interface. */
+/** Expression kinds that can carry a class instance into a slot typed by
+ * the interface (an argument, initializer, return, element, assignment). */
+const CONVERSION_SOURCES = new Set<ts.SyntaxKind>([
+  ts.SyntaxKind.Identifier,
+  ts.SyntaxKind.ThisKeyword,
+  ts.SyntaxKind.NewExpression,
+  ts.SyntaxKind.CallExpression,
+  ts.SyntaxKind.PropertyAccessExpression,
+  ts.SyntaxKind.ElementAccessExpression,
+  ts.SyntaxKind.ParenthesizedExpression,
+  ts.SyntaxKind.ConditionalExpression,
+  ts.SyntaxKind.AsExpression,
+  ts.SyntaxKind.NonNullExpression,
+  ts.SyntaxKind.AwaitExpression,
+]);
+
+/** The symbols a type is built from: itself, its union arms, and the
+ * elements of arrays and tuples (a few levels deep). */
+function typeSymbols(checker: ts.TypeChecker, t: ts.Type, depth: number, out: Set<ts.Symbol>): Set<ts.Symbol> {
+  if (depth === 0) return out;
+  if (t.isUnionType()) {
+    for (const a of t.getTypes()) typeSymbols(checker, a, depth - 1, out);
+    return out;
+  }
+  if (checker.isArrayType(t) || checker.isTupleType(t)) {
+    for (const a of checker.getTypeArguments(t as ts.TypeReference)) typeSymbols(checker, a, depth - 1, out);
+    return out;
+  }
+  const s = t.getSymbol();
+  if (s !== undefined) out.add(s);
+  return out;
+}
+
+/** Records the interfaces `n` converts an implementing class's instance
+ * into: its contextual type names the interface (directly, as a union arm
+ * or an array element) and its own type names the class or a subclass. */
+function noteConversion(
+  checker: ts.TypeChecker,
+  implementers: Map<ts.Symbol, ts.ClassLikeDeclaration[]>,
+  n: ts.Expression,
+  converted: Set<ts.Symbol>,
+  edges: Map<ts.Symbol, Set<ts.Symbol>>,
+): void {
+  const ct = checker.getContextualType(n);
+  if (ct === undefined) return;
+  const targets = [...typeSymbols(checker, ct, 4, new Set())].filter((s) => implementers.has(s) && !converted.has(s));
+  if (targets.length === 0) return;
+  const classes: ts.ClassLikeDeclaration[] = [];
+  for (const s of typeSymbols(checker, checker.getTypeAtLocation(n), 4, new Set())) {
+    // A value of another implemented interface converts a class instance
+    // exactly when that interface itself holds one (resolved afterwards).
+    if (implementers.has(s)) {
+      for (const t of targets) if (t !== s) edges.set(s, (edges.get(s) ?? new Set()).add(t));
+      continue;
+    }
+    if ((s.flags & ts.SymbolFlags.Class) === 0) continue;
+    const d = checker.valueDeclarationOf(s);
+    if (d !== undefined && (ts.isClassDeclaration(d) || ts.isClassExpression(d))) classes.push(d);
+  }
+  for (const iface of targets) {
+    const impls = implementers.get(iface)!;
+    const hit = classes.some((c) => {
+      for (let k: ts.ClassLikeDeclaration | undefined = c; k !== undefined; k = baseClass(checker, k)) if (impls.includes(k)) return true;
+      return false;
+    });
+    if (hit) converted.add(iface);
+  }
+}
+
 export interface IfaceImplementations {
   /** The root implementing classes (no ancestor implements it too), in
    * source order. */
@@ -45,14 +114,23 @@ export interface IfaceImplementations {
   /** Object literals whose contextual type is the interface (or one that
    * extends it). */
   literals: ts.ObjectLiteralExpression[];
+  /** Whether the program converts an implementing class's instance (or
+   * a subclass's) into the interface somewhere: an argument, initializer,
+   * return, element or assignment whose contextual type is the interface.
+   * Without one, an interface that has a record form keeps it, so
+   * programs that only ever hold records in it are unchanged. */
+  converted: boolean;
 }
 
 /** The whole-program index (Lowerer construction builds it). */
 export interface SoleClassIndex {
   /** Undefined for an interface no program class implements. */
   of(iface: ts.Symbol): IfaceImplementations | undefined;
-  /** IR class name → the interfaces mapped to it (filled as mapType
-   * decides), for the conversion diagnostics. */
+  /** IR class name → the interfaces mapped to it, for the conversion
+   * diagnostics, the unview message and overload narrowing. Filled as
+   * mapType decides, so a reader sees an interface only once its type has
+   * been mapped: every reader asks about a value already typed by it (a
+   * call's receiver, a slot's expected type), which mapping came first. */
   readonly represented: Map<string, Set<ts.Symbol>>;
   /** Record shapeId → the interface whose record it is while a class also
    * implements it with methods or accessors (the mixed case). */
@@ -110,9 +188,12 @@ export function buildSoleClassIndex(checker: ts.TypeChecker, files: readonly ts.
       }
     });
   }
+  const converted = new Set<ts.Symbol>();
+  const edges = new Map<ts.Symbol, Set<ts.Symbol>>();
   if (implementers.size > 0) {
     for (const sf of sources) {
       walkPreorder(sf, (n) => {
+        if (CONVERSION_SOURCES.has(n.kind)) noteConversion(checker, implementers, n as ts.Expression, converted, edges);
         if (!ts.isObjectLiteralExpression(n)) return;
         const ct = checker.getContextualType(n);
         if (ct === undefined) return;
@@ -129,6 +210,16 @@ export function buildSoleClassIndex(checker: ts.TypeChecker, files: readonly ts.
       });
     }
   }
+  // Close over interface-to-interface conversions: J receives a class
+  // instance when an I value flows into it and I holds one.
+  const work = [...converted];
+  for (let s = work.pop(); s !== undefined; s = work.pop()) {
+    for (const t of edges.get(s) ?? []) {
+      if (converted.has(t)) continue;
+      converted.add(t);
+      work.push(t);
+    }
+  }
   const memo = new Map<ts.Symbol, IfaceImplementations>();
   return {
     of(iface) {
@@ -141,7 +232,7 @@ export function buildSoleClassIndex(checker: ts.TypeChecker, files: readonly ts.
         for (let b = baseClass(checker, c); b !== undefined; b = baseClass(checker, b)) if (set.has(b)) return false;
         return true;
       });
-      const answer = { roots, literals: literals.get(iface) ?? [] };
+      const answer = { roots, literals: literals.get(iface) ?? [], converted: converted.has(iface) };
       memo.set(iface, answer);
       return answer;
     },
@@ -198,6 +289,9 @@ export function soleClassInterfaceType(
     return s !== undefined && carriesBehavior(checker, widened, checker.getDeclaredTypeOfSymbol(s));
   });
   if (behaving.length === 0) return undefined;
+  // No class instance ever enters the interface: where a record can hold
+  // it, the interface stays the record it always was.
+  if (!impls.converted && mapRecord(widened) !== null) return undefined;
   const mixed = (): IrType | null | undefined => {
     const rec = mapRecord(widened);
     if (rec !== null && rec.kind === "record") index.mixedShapes.set(rec.shapeId, iface);

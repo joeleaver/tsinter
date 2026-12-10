@@ -14261,7 +14261,15 @@ interface, or an interface that extends it; the roots among them (no
 ancestor class implements it too) must be exactly one, a non-generic class.
 The rule applies only where the record copy cannot serve: C satisfies some
 member of the interface through a method or an accessor. A data-only
-interface over plain fields keeps its record. A program interface declared
+interface over plain fields keeps its record. And where the interface has a
+record form, the rule applies only when the program converts an instance of
+C (or a subclass) into the interface somewhere: an argument, initializer,
+return, array element or assignment whose contextual type is the interface,
+or a value of another interface that holds C's instances. An interface no
+instance of C ever enters keeps its record, so a program that only stores
+records in it runs as before. A conversion the compiler does not see this
+way (inferred through a generic call) keeps the record too, and that
+conversion refuses as a copy, as before S157. A program interface declared
 in a `.d.ts` file is covered once that file is the program's own.
 
 The divergences, all stops by name where Node runs on:
@@ -14303,4 +14311,5 @@ subclasses, interface inheritance, printing, and a PwObject-shaped class),
 on both lanes against Node, and
 `packages/compiler/test/wasm-sole-class-iface.test.ts` (each refusal and
 its message, the look-alike stop after a real instance crossed with its
-identity, on both lanes, and the validator row).
+identity, on both lanes, the validator row, and a records-only program
+that keeps the record).

@@ -989,13 +989,15 @@ export class Lowerer {
       this.fileTag.set(sf, sf === entry ? "" : `%m${i}.`);
     });
     if (this.moduleOrder.length === 0) this.fileTag.set(entry, "");
+    // SEMANTICS.md S157: an interface implemented by one program class is
+    // that class. Built before anything maps a type, so no interface is
+    // memoized in its record form first.
+    (this.typeCtx as { soleClass?: SoleClassIndex }).soleClass = buildSoleClassIndex(this.checker, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
     this.registerBuiltinErrorClasses();
     registerBuiltinEmitterClass(this);
     registerBuiltinStreamClasses(this);
     collectDynArmSyms(this);
     this.es5 = collectEs5(this, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
-    // SEMANTICS.md S157: an interface implemented by one program class is that class.
-    (this.typeCtx as { soleClass?: SoleClassIndex }).soleClass = buildSoleClassIndex(this.checker, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
     if (this.es5 !== null) {
       const ctors = this.es5.ctors;
       (this.typeCtx as { es5EmptyDyn?: boolean }).es5EmptyDyn = true;
