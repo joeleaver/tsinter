@@ -118,7 +118,6 @@ const SIZE_PENDING = [
   "backend/wasm/reinterp/exec-at.ts",
   "backend/wasm/regex-state.ts",
   "backend/wasm/ropes.ts",
-  "backend/wasm/tls-x509.ts",
   "backend/wasm/url-idna.ts",
   "diagnostics/diagnostic.ts",
   "frontend/cjs-lexer.ts",
