@@ -5,7 +5,7 @@
 import { Code } from "../code.js";
 import { F64, I32, type ValType } from "../module.js";
 import { emitFlat } from "../stringsb/flat.js";
-import { MAX_STRING_LENGTH } from "../ropes.js";
+import { MAX_STRING_LENGTH } from "../ropesb/layout.js";
 import { UNDEF_BOOL, UNDEF_F64_BITS } from "../undef.js";
 import { LEN, BUF } from "./layout.js";
 import type { VecBuilder, VecInfo } from "../arrays.js";

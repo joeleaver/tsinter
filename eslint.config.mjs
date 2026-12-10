@@ -88,8 +88,6 @@ const SIZE_PENDING = [
   // one 1089-line function (lowerNew); split in unit X1, not a pure move
   "frontend/lowering/classes/new.ts",
   // The later waves:
-  // one 712-line method (keyGetRaw: the keyed read) whose body is one build over shared locals; not cut by a pure move
-  "backend/wasm/dynb/key-get.ts",
   // one 1452-line method (invokeRaw: the per-name prototype-method ladder) whose body is one build over shared locals
   // and closures (argAt, bailIfPending, loadArr, forLoop, ...); not cut by a pure move
   "backend/wasm/dynb/invoke-raw.ts",
@@ -107,7 +105,6 @@ const SIZE_PENDING = [
   // one 1,526-line method (execAt: the lre_exec port proper, one dispatch loop over every opcode on shared
   // locals); not cut by a pure move
   "backend/wasm/reinterp/exec-at.ts",
-  "backend/wasm/ropes.ts",
   // one 818-line function (lowerBuiltinModuleCall); cut in a later refactor unit, not a pure move
   "frontend/lowering/builtins/module-call.ts",
   // one 1708-line function (lowerCallInner); cut in a later refactor unit, not a pure move

@@ -278,8 +278,8 @@ export const scalarStringsPart = {
 
   /** %w.str.tooLong() — fills the exception cell with Node's
    * `RangeError: Invalid string length` (a concatenation past V8's
-   * String::kMaxLength, ropes.ts MAX_STRING_LENGTH); the concatenation
-   * site's pending check unwinds. */
+   * String::kMaxLength, ropesb/layout.ts MAX_STRING_LENGTH); the
+   * concatenation site's pending check unwinds. */
   strTooLongHelper(): number {
     if (this.strTooLongFunc !== null) return this.strTooLongFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([], []), "%w.str.tooLong");
