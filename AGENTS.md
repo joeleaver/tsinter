@@ -98,8 +98,9 @@ is outside the class body); the class is not exported from the package.
 `UriBuilder` (`backend/wasm/uri.ts`, parts under `backend/wasm/urib/`),
 `CasingBuilder` (`backend/wasm/casing.ts`, parts under `backend/wasm/casingb/`),
 `TimerBuilder` (`backend/wasm/timers.ts`, parts under `backend/wasm/timersb/`),
-`FetchBuilder` (`backend/wasm/fetch.ts`, parts under `backend/wasm/fetchb/`) and
-`FsLaddersBuilder` (`backend/wasm/fs-ladders.ts`, parts under `backend/wasm/fsl/`)
+`FetchBuilder` (`backend/wasm/fetch.ts`, parts under `backend/wasm/fetchb/`),
+`FsLaddersBuilder` (`backend/wasm/fs-ladders.ts`, parts under `backend/wasm/fsl/`) and
+`PromiseBuilder` (`backend/wasm/promises.ts`, parts under `backend/wasm/promisesb/`)
 are split the same way.
 Each class's parts are listed, and checked against what its file installs,
 in one of `packages/compiler/test/wasm-install-part-*.test.ts` (a split

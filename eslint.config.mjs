@@ -110,7 +110,6 @@ const SIZE_PENDING = [
   // one 722-line method (win32Resolve) whose body is one build over shared locals; not cut by a pure move
   "backend/wasm/pathb/win32-resolve.ts",
   "backend/wasm/pow.ts",
-  "backend/wasm/promises.ts",
   // one 1,526-line method (execAt: the lre_exec port proper, one dispatch loop over every opcode on shared
   // locals); not cut by a pure move
   "backend/wasm/reinterp/exec-at.ts",
