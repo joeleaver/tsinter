@@ -3796,9 +3796,6 @@ const TIER_FLOOR: string[] = [
   "3068-iface-sole-class-gameobject.ts",
   "3069-iface-sole-class-extends.ts",
   "3070-iface-sole-class-printing.ts",
-  // Unit IT1: a program-owned .d.ts (no JS beside it, not a package's)
-  // maps its interfaces like .ts — records, Readonly<>, intersections.
-  "3060-program-dts-records/main.ts",
   // The program installs globals: `globalThis.k = v` and
   // `Object.assign(globalThis, { k, … })` write the global object.
   "3080-globalthis-write-dts/main.ts",

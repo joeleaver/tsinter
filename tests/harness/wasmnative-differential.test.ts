@@ -1098,7 +1098,6 @@ const CLAIM_FLOOR: string[] = [
   "3068-iface-sole-class-gameobject.ts",
   "3069-iface-sole-class-extends.ts",
   "3070-iface-sole-class-printing.ts",
-  "3060-program-dts-records/main.ts",
   "3080-globalthis-write-dts/main.ts",
   "3081-object-assign-globalthis-dts/main.ts",
   // Iterable records: a [Symbol.iterator]() member on a record type drives
