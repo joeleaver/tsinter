@@ -13,6 +13,7 @@
  * Installed on DynBuilder.prototype by installPart (dyn.ts). */
 import type { Code } from "../code.js";
 import { VIEW_TOKEN } from "./layout.js";
+import { I32 } from "../module.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../assembler/install-part.js";
 
@@ -67,8 +68,9 @@ export const dynViewExtrasPart = {
 
   /** In invoke's array-view arm, for a viewOwnTestMethod: when the view's
    * value has a table, answers `recv.<method>(args[0])` from the view's
-   * own keys (hasOwn sees the indices, `length` and the table; a named
-   * member and an index are enumerable, `length` is not) and returns;
+   * own keys (hasOwn sees the indices, `length` and the table; an index
+   * is enumerable, `length` is not, and a named member is as its table
+   * entry says: Object.defineProperty may have hidden it) and returns;
    * else falls through to the snapshot. Params 0 (the view) and 1 (the
    * args); `K` is a string local. */
   viewOwnTest(c: Code, method: string, K: number): void {
@@ -93,7 +95,7 @@ export const dynViewExtrasPart = {
     c.refNull(dynT);
     c.return_();
     c.end();
-    this.boxBool(c, (x) => {
+    const viewKeyTest = (x: Code): void => {
       x.localGet(0);
       x.localGet(K);
       x.call(this.hasOwn());
@@ -102,6 +104,27 @@ export const dynViewExtrasPart = {
         x.i32Eqz();
         x.i32And();
       }
+    };
+    this.boxBool(c, (x) => {
+      if (method !== "propertyIsEnumerable" || !this.objModelLive) {
+        viewKeyTest(x);
+        return;
+      }
+      // a named member answers its own enumerable attribute
+      this.viewExtras(x, (y) => y.localGet(0));
+      x.localGet(K);
+      x.call(this.hasOwn());
+      x.ifResult(I32);
+      this.viewExtras(x, (y) => y.localGet(0));
+      x.localGet(K);
+      x.call(this.om.ownDesc());
+      this.deps.lit(x, "enumerable");
+      x.i32Const(0);
+      x.call(this.keyGet());
+      x.call(this.truthy());
+      x.else_();
+      viewKeyTest(x);
+      x.end();
     });
     c.return_();
     c.end();

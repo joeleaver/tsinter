@@ -1,7 +1,7 @@
 /* lowerToIr, the lowering's entry point: the narrowing set-up, then
  * the discovery, emit (arm rounds) and coverage-remainder passes, each a
  * fresh Lowerer over the same program. */
-import { extrasCoreKeys, extrasGrew } from "./array-extras/live.js";
+import { extrasCoreKeys, extrasGrew, notedExtrasCores } from "./array-extras/live.js";
 import * as ts from "../ts7/adapter.js";
 import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
@@ -177,8 +177,8 @@ function lowerSetUp(narrowing: NarrowingSetup, entry: ts.SourceFile, moduleOrder
       }
       // A core given named members that this pass's printers and key
       // lists did not know (array-extras/live.ts): lower again with it.
-      if (lowered !== null && sharedDynamic === true) {
-        const found = extrasCoreKeys(lowered);
+      if (sharedDynamic === true) {
+        const found = new Set([...(lowered !== null ? extrasCoreKeys(lowered) : []), ...notedExtrasCores(l)]);
         if (extrasGrew(extrasLive, found)) {
           extrasLive = new Set([...extrasLive, ...found]);
           continue;

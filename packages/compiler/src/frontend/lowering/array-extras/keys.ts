@@ -116,7 +116,7 @@ function keysOf(L: Lowerer, v: IrExpr, loc: SrcLoc): IrExpr {
  * array-extending interface's value, or a value of a core that some
  * interface's values share (LowererMode.extrasLive: a plain `number[]` or
  * tuple binding can hold the same value), else null. */
-function receiver(L: Lowerer, node: ts.Expression): IrExpr | null {
+export function extrasReceiver(L: Lowerer, node: ts.Expression): IrExpr | null {
   if (!L.sharedDynamic) return null;
   const tsT = L.typeOf(node);
   if (arrayIfaceOfType(L, tsT) === null) {
@@ -129,7 +129,7 @@ function receiver(L: Lowerer, node: ts.Expression): IrExpr | null {
 
 /** `Object.keys(v)` over an array-extending interface's value. */
 export function lowerArrayExtrasKeys(L: Lowerer, arg: ts.Expression): IrExpr | null {
-  const v = receiver(L, arg);
+  const v = extrasReceiver(L, arg);
   if (v === null) return null;
   const loc = at(arg);
   return keysOf(L, v, loc);
@@ -141,7 +141,7 @@ export function arrayExtrasForIn(
   L: Lowerer,
   stmt: ts.ForInStatement,
 ): { decl: IrStmt; keys: IrExpr; guard: ((k: IrExpr) => IrExpr) | undefined } | null {
-  const v = receiver(L, stmt.expression);
+  const v = extrasReceiver(L, stmt.expression);
   if (v === null) return null;
   const loc = at(stmt);
   const [decl, get] = bindLocal(L, v, "%xkv");
