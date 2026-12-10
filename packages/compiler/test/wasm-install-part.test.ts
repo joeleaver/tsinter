@@ -24,8 +24,9 @@
  * ladders' builder),
  * wasm-install-part-promises.test.ts (the promise runtime's builder),
  * wasm-install-part-bigint.test.ts (the BigInt builder),
- * wasm-install-part-dgram.test.ts (the node:dgram builder) and
- * wasm-install-part-llhttp.test.ts (the llhttp parser's builder). */
+ * wasm-install-part-dgram.test.ts (the node:dgram builder),
+ * wasm-install-part-llhttp.test.ts (the llhttp parser's builder) and
+ * wasm-install-part-collation.test.ts (the localeCompare builder). */
 import { describe, expect, test } from "vitest";
 import { installPart, installedPartMethods, type PartAccessors, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";
 
