@@ -91,7 +91,7 @@ export interface EventsDeps {
    * project's own board #20 class), so finalization is unconditional
    * once the function was ever referenced. */
   listenerUnwrap: () => number;
-  /** DYNAMIC-MODE EMITTERS (lower-emitter.ts's family rule): the dyn
+  /** DYNAMIC-MODE EMITTERS (lowering/events/dynamic.ts's family rule): the dyn
    * value reference type, the ambient-receiver push/pop (dyn.this) and
    * the checked-dynamic call (`(fn, args, what) -> dyn`) — what the
    * listener-env thunk calls a dynamic listener through. */

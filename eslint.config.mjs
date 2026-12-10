@@ -139,7 +139,6 @@ const SIZE_PENDING = [
   // one 732-line function (lowerObjectStaticCall); cut in a later refactor unit, not a pure move
   "frontend/lowering/calls/object-static.ts",
   "frontend/lowering/lower-child-options.ts",
-  "frontend/lowering/lower-emitter.ts",
   // one 2480-line function (lowerExprInner); cut in a later refactor unit, not a pure move
   "frontend/lowering/exprs/expr-inner.ts",
   // one 1234-line function (lowerObjectLiteralCore); cut in a later refactor unit, not a pure move

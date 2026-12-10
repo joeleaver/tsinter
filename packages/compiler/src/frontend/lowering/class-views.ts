@@ -32,7 +32,7 @@
 import type { Lowerer } from "./lowerer.js";
 import * as ts from "../ts7/adapter.js";
 import { isUndefExpr } from "./exprs/undef-values.js";
-import { emitterRooted } from "./lower-emitter.js";
+import { emitterRooted } from "./events/shared.js";
 import { EMITTER_API_MEMBERS } from "./classes/builtin-bases.js";
 import { type ClassInfo } from "./classes/class-info.js";
 import { boundMethodFn, exitArg, implicitMethodOf, liftOut, methodCall, methodFnGlobal } from "./class-view-calls.js";

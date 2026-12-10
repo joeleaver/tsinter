@@ -16,8 +16,8 @@ export const libcallEventsDynPart = {
   emitEmitterDynCall(e: Extract<IrExpr, { kind: "libCall" }>): boolean {
     const code = this.fn.code;
     switch (e.fn) {
-      // emitter.onDataDyn: PASS 2 (stream increment 22) — lower-emitter.
-      // ts:356's own stream-'data' special case for a checked-dynamic
+      // emitter.onDataDyn: PASS 2 (stream increment 22) — lowering/events/
+      // listeners.ts's own stream-'data' special case for a checked-dynamic
       // listener (an unannotated `.on('data', cb)` in a JS source): the
       // SAME registration body as onDyn (below), plus the stream-rooted
       // onDataAdded/onReadableAdded side effect `emitter.on`/`emitter.
@@ -94,7 +94,7 @@ export const libcallEventsDynPart = {
         this.emitPendingCheck(); // a newListener meta handler may have thrown
         // PASS 2 CORRECTION (found via execution, not assumed): unlike
         // the plain `emitter.on`/`onData` path, `nameArgD` here is NEVER
-        // a strLit — lower-emitter.ts's `lowerDynListenerCall` compiles
+        // a strLit — lowering/events/listeners.ts's `lowerDynListenerCall` compiles
         // ONE lifted helper function PER (receiver, adapter) type SHAPE,
         // shared across every literal event name that shape reaches, so
         // the name arrives as a plain runtime string parameter (`n.0`)
@@ -130,11 +130,11 @@ export const libcallEventsDynPart = {
         this.releaseScratch(this.dyn.dynRef(), cbLocalD);
         return true;
       }
-      /* ── DYNAMIC-MODE EMITTERS (lower-emitter.ts's family rule) ───────
+      /* ── DYNAMIC-MODE EMITTERS (lowering/events/dynamic.ts's family rule) ───────
        * A class family with any computed event name keeps ONE general
        * table keyed by the name string — 'error' included (no dedicated
        * bucket), which is why every arm below ignores the name's value.
-       * The lifted helpers (lower-emitter.ts) already ran checkListener
+       * The lifted helpers (lowering/events/dynamic.ts) already ran checkListener
        * and the root-receiver stream guard; the 'error' no-listener throw
        * is theirs too. */
       case "emitter.onGen": {

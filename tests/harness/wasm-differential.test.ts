@@ -2652,7 +2652,7 @@ const TIER_FLOOR: string[] = [
   // needed — the minimal repro came from bisecting the ORIGINAL
   // concurrent-loops probe down to nothing, not from guessing.
   //
-  // listeners()/rawListeners(): lower-emitter.ts ALREADY unifies both
+  // listeners()/rawListeners(): lowering/events/methods.ts ALREADY unifies both
   // into one libCall (`emitter.listeners`) because `entryIdentity()`
   // (pre-existing, `listenerCount`/`removeListener`'s own `orig ??
   // clos`) answers the same thing for either — Draft B's own core claim
@@ -2743,7 +2743,7 @@ const TIER_FLOOR: string[] = [
   // pins each with a sentinel global written immediately before the
   // specificType() call so the trap is tied to THAT call rather than
   // merely "the run threw something". Same-session frontend fix
-  // alongside the renderer: lower-emitter.ts's EventEmitter.
+  // alongside the renderer: lowering/events/methods.ts's EventEmitter.
   // setMaxListeners per-target argTypeThrow construction was dropping
   // every FUNC target's name (a bare dynFrom node with no fnName field);
   // threaded jsFuncNameOf through it, mirroring assert/equal.ts's own
@@ -2752,7 +2752,7 @@ const TIER_FLOOR: string[] = [
   // that same call site diverging from Node's real property-read crash,
   // confirmed live on the already-shipping LLVM lane too before this
   // session touched anything — pre-existing, not introduced by board
-  // #26) is RESOLVED for THIS lane: lower-emitter.ts now excludes a
+  // #26) is RESOLVED for THIS lane: lowering/events/methods.ts now excludes a
   // unitLit target from the argTypeThrow-admitting condition, falling
   // through to the SAME generic noLowering("EventEmitter.setMaxListeners
   // with N arguments", ...) every other unhandled setMaxListeners shape

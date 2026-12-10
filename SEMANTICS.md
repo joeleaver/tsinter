@@ -5274,7 +5274,7 @@ array of original identities (`entryIdentity()`'s `orig ?? clos`, the
 SAME helper `listenerCount`/`removeListener` already used before this
 phase — reused, not reimplemented), so the frontend lowers both
 methods to the identical libCall (`emitter.listeners`,
-lower-emitter.ts's own header) rather than merely computing an equal
+lowering/events/methods.ts's lowerEmitterMethodCall) rather than merely computing an equal
 answer by coincidence.
 
 Two further boundaries this same mechanism names rather than silently
@@ -5324,7 +5324,7 @@ for an ADAPTED entry (registered `.on` with a narrower signature — board
 #75's shape, not the once-wrapper); the ONCE-registered half rides
 1677's own `listeners("evt")[2] === bare` (corpus line 25, claimed).
 Both methods lower to the single `emitter.listeners` libCall
-(lower-emitter.ts), so the two halves compose to cover this entry's
+(lowering/events/methods.ts), so the two halves compose to cover this entry's
 claim. 1677-emitter-listeners.ts is CLAIMED (stage D P3,
 `libCall:assert.deepResult` + the board #75 adapter both landed) and
 exercises the adjacent surface — `listeners()`/`rawListeners()` over a
@@ -13409,7 +13409,7 @@ Node's `emit('error', er)` with no 'error' listener throws `er` itself
 when it is an Error; otherwise it throws `ERR_UNHANDLED_ERROR`
 ("Unhandled error. (<inspect(er)>)", an `Error` with that `code`) and
 sets the thrown error's `context` property to `er`. An emitter whose
-class family uses dynamic event names (lower-emitter.ts's family rule)
+class family uses dynamic event names (lowering/events/dynamic.ts's family rule)
 throws the same error with the same name, code and message, but without
 `context`: reading `e.context` answers `undefined` where Node answers the
 emitted value. Everything else about the throw (an Error argument thrown

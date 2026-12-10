@@ -153,7 +153,7 @@ import { lowerSetMethodCall, lowerSetForEachCall, buildSetForEachFn } from "./co
 import { lowerRegexMethodCall, lowerStringMethodCall } from "./containers/string-regex.js";
 import { companionRejectionReason, execCompanionFor, type ExecCompanionEntry, type ExecCompanionUse } from "./lower-regex.js";
 import { lowerStreamModuleCall } from "./stream/module-calls.js";
-import { lowerEmitOverrideSpec, type EmitSpecCtx, type EmitSpecRequest } from "./lower-emitter.js";
+import { lowerEmitOverrideSpec, type EmitSpecCtx, type EmitSpecRequest } from "./events/emit-overrides.js";
 import { builtinImportOf, stripTypeCasts, fencedBuiltinImportOf } from "./builtins/imports.js";
 import { createRequireBindingDecl, createRequireNamespaceDecl, createRequireSpecOf } from "./builtins/create-require.js";
 import { lowerBuiltinModuleCall } from "./builtins/module-call.js";
@@ -386,7 +386,7 @@ export class Lowerer {
   /** Synthetic array-HOF loop functions (map/filter/forEach desugar),
    * interned per method + element/callback-result type: key → fn name. */
   readonly arrHofHelpers = new Map<string, string>();
-  /** Emit-override specializations (`%C.emit:<event>` — lower-emitter.ts's
+  /** Emit-override specializations (`%C.emit:<event>` — events/emit-overrides.ts's
    * emit-overrides block): interned names, the drive-loop queue, and the
    * currently-lowering specialization's context (the super-forward
    * interception reads it). */
