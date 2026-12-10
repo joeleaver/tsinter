@@ -3579,6 +3579,14 @@ the delegate is the method's generator, and an outer `.return()` or
 `finally` once for each, and here neither logs. Only a delegate that
 suspends inside a `try` with a `finally` (or a `catch`) can observe it.
 
+**Iterable records (SC2011 PR 3).** `yield*` over a record whose
+`[Symbol.iterator]()` member is an iterator-object method or a generator
+method delegates exactly as over the class forms above, so the same two
+cases apply: an outer `.return()` or `.throw()` (including the close a
+`break` out of `for (x of outer())` sends) does not reach the record's
+iterator `return()` or its generator member's `finally`. Same row, same
+cause: no new mechanism.
+
 ## S040 — A consumer `return`/`throw`, or a labeled `break`/`continue` leaving the loop, abandoning a `for-of` over a generator does not `IteratorClose` (only a `break` ending that loop does) *(frontend desugar, shared by all three lanes)*
 
 Node's `for-of` protocol calls `IteratorClose` (`.return()` on the

@@ -11,12 +11,13 @@
  * a zero-parameter closure answering the GENERATOR the protocol drives (the
  * same IR result a class's `[Symbol.iterator]()` has — see
  * lower-iterator-objects.ts for why a generator is exact through the
- * protocol). for-of, spread, array destructuring and `yield*` call the slot
- * (GetIterator) and drive the generator.
+ * protocol). for-of, array spread and `yield*` call the slot (GetIterator)
+ * and drive the generator; array destructuring refuses (SC1031).
  *
  * Being INTERNAL, the slot stays out of every string-key surface, as the
- * symbol stays out of them in Node (Object.keys/entries/values, for-in,
- * JSON.stringify); the surfaces that DO see own symbol properties
+ * symbol stays out of them in Node (Object.keys/entries/values, for-in;
+ * JSON.stringify of such a record still refuses, as for any record with a
+ * function member); the surfaces that DO see own symbol properties
  * (inspection, deep equality, spread copies, structured clone, width
  * views that would drop it) fence by name (shapeHasIteratorSlot). */
 import * as ts from "../ts7/adapter.js";
