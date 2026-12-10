@@ -17,7 +17,7 @@ import {
   funcOf,
   typeEquals,
 } from "../../../ir/nodes.js";
-import { MAP_METHODS } from "../surfaces.js";
+import { MAP_METHODS } from "../surfaces/methods.js";
 import { undefFnArgGuard, lowerMemberRecv } from "../exprs/undef-guards.js";
 import { locOf } from "../../program.js";
 import { typeKey } from "../../../ir/nodes.js";

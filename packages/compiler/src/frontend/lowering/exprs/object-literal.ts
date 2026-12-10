@@ -7,6 +7,7 @@ import { spreadSnapshotEntry } from "../record-order.js";
 import {
   BOOL,
   DYN,
+  ITERATOR_SLOT,
   shapeFieldCopy,
   IrExpr,
   IrType,
@@ -17,7 +18,7 @@ import {
   typeEquals,
 } from "../../../ir/nodes.js";
 import { isCjsExportTableLiteral, isJsSourceFile, locOf } from "../../program.js";
-import { NARROW_FIRST } from "../surfaces.js";
+import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { PoisonError } from "../lower-errors.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { IndexMergeContributor, lowerIndexMergeHelper } from "../containers/index-merge.js";
@@ -27,6 +28,7 @@ import { lowerDeclaredSpreadMerge } from "./declared-spread-merge.js";
 import { jsLiteralBuildsDynamic, lowerDynObjectLiteral, fenceClosureProbe } from "./dyn-object-literal.js";
 import { spreadFieldPresent } from "./holes.js";
 import { settledDropNames, literalComputedKey, propNameText } from "./object-literal-keys.js";
+import { isIteratorLiteralMember, lowerIteratorLiteralMember } from "./object-literal-iterator.js";
 import {
   refuseSpreadDrop,
   fenceAccessorSpreadSource,
@@ -393,7 +395,8 @@ function lowerObjectLiteralCore(L: Lowerer, expr: ts.ObjectLiteralExpression): I
       !ts.isSpreadAssignment(p) &&
       p.name !== undefined &&
       ts.isComputedPropertyName(p.name) &&
-      literalComputedKey(L, p.name) === null;
+      literalComputedKey(L, p.name) === null &&
+      !isIteratorLiteralMember(L, p);
     if (
       shape.indexValue &&
       shape.fields.length === 0 &&
@@ -1092,6 +1095,10 @@ function lowerObjectLiteralCore(L: Lowerer, expr: ts.ObjectLiteralExpression): I
         const closure = L.coerceInto(prop, L.lowerLambda(prop), slotT);
         if (!typeEquals(closure.type, slotT)) L.badType(prop, L.typeOf(prop));
         fields.push({ name: slotName, value: closure });
+        continue;
+      }
+      if (isIteratorLiteralMember(L, prop)) {
+        lowerIteratorLiteralMember(L, prop as ts.MethodDeclaration | ts.PropertyAssignment, fieldTypes.get(ITERATOR_SLOT), type, fields);
         continue;
       }
       const name = propNameText(L, prop.name!); // key-form-checked above

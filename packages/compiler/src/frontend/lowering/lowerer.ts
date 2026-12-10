@@ -105,7 +105,11 @@ import { collectDynArmSyms, dynArmDecl, dynArmLet, dynArmKey, dynArmResultType }
 import { armInitDecl, armPatternSyms, armRooted, dynArmTypeOf } from "./dyn-arm-rooted.js";
 import { type SpecBinding } from "./dyn-arm-spec.js";
 import { exitFromArm, noteDynArmExit } from "./dyn-arm-exits.js";
-import { CompoundOp, IslandFnEntry, boundaryIntoIslandMsg, boundaryOutOfIslandMsg, BuiltinModuleFn, builtinModuleConstExprOf, builtinModulesArrayLit, builtinFenceHintOf, builtinModuleFnOf, stdlibMemberFence, isStdlibMember, isStdlibSymbol, isStdlibGlobal, stdlibGlobalMember, nodeTypesOnlySymbol } from "./surfaces.js";
+import { CompoundOp } from "./surfaces/syntax.js";
+import { IslandFnEntry, boundaryIntoIslandMsg, boundaryOutOfIslandMsg } from "./surfaces/island.js";
+import { BuiltinModuleFn } from "./surfaces/module-fns.js";
+import { builtinModuleConstExprOf, builtinModulesArrayLit, builtinFenceHintOf, builtinModuleFnOf } from "./surfaces/module-lookup.js";
+import { stdlibMemberFence, isStdlibMember, isStdlibSymbol, isStdlibGlobal, stdlibGlobalMember, nodeTypesOnlySymbol } from "./surfaces/provenance.js";
 import { FileParts, splitFiles } from "./modules/files.js";
 import { collectProgram } from "./modules/collect-program.js";
 import { collectNpmImports } from "./modules/npm-imports.js";
@@ -835,7 +839,7 @@ export class Lowerer {
   readonly alreadyFlushed: ReadonlySet<ts.Symbol>;
   /** The build's target platform ("win32" | "darwin" | "linux" | ...):
    * selects the platform-keyed builtin surfaces (builtinModuleFnsOf /
-   * builtinModuleConstOf in surfaces.ts). */
+   * builtinModuleConstOf in surfaces/module-lookup.ts). */
   readonly targetPlatform: string;
   /** LowererMode.hostFetch: the fetch slice lowers without --dynamic. */
   readonly hostFetch: boolean;

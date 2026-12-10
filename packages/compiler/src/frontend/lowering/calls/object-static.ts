@@ -23,7 +23,7 @@ import {
 } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { typeKey } from "../../../ir/nodes.js";
-import { NARROW_FIRST } from "../surfaces.js";
+import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { lowerObjectAssignIndexShape } from "../containers/index-capture.js";
 import { lowerObjectIterOverIndexShape } from "../containers/object-iter.js";
 import { orderedFieldStmts } from "../record-order.js";

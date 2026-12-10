@@ -13,7 +13,7 @@
  *
  * The loose forms (deepEqual / notDeepEqual from node:assert) compare
  * Float32/Float64 arrays element by element with == instead; those fence at
- * the frontend (surfaces.ts's ASSERT_LOOSE_HINT), so no loose comparison
+ * the frontend (lowering/surfaces/fence-hints.ts's ASSERT_LOOSE_HINT), so no loose comparison
  * is ever built here. */
 import { Code } from "./code.js";
 import { I32, type ModuleBuilder, type ValType } from "./module.js";

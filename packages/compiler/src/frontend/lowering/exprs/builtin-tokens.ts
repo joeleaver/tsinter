@@ -5,7 +5,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, F64, IrExpr, STRING } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { stdlibGlobalNameOf } from "../surfaces.js";
+import { stdlibGlobalNameOf } from "../surfaces/provenance.js";
 
 /** The IDENTITY uses a builtin global's token may meet (GH #74). A
  * JavaScript source's stdlib global (or builtin-module member) taken as a

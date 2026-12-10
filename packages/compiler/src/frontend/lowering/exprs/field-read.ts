@@ -18,7 +18,7 @@ import {
 } from "../../../ir/nodes.js";
 import { classViewOf, viewableClass } from "../class-views.js";
 import { isJsSourceFile, locOf } from "../../program.js";
-import { NARROW_FIRST } from "../surfaces.js";
+import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { classUnionMember } from "../lower-class-unions.js";
 import { lowerTupleLength } from "../tuple-length.js";
 import { npmStaticPackageOfPath } from "../../npm-static.js";

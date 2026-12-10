@@ -5,7 +5,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { JSVAL, STRING, type IrExpr, type SrcLoc } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { stdlibGlobalNameOf } from "../surfaces.js";
+import { stdlibGlobalNameOf } from "../surfaces/provenance.js";
 import { omActive, strip, js, lib } from "./shared.js";
 
 /* ── builtins as dynamic values: Error, Object, globalThis ─────────── */
@@ -57,7 +57,7 @@ export function isNodeGlobalName(name: string): boolean {
 export function builtinBoxPosition(L: Lowerer, id: ts.Identifier): string | null {
   if (!omActive(L)) return null;
   // Node's `global` is the same object as globalThis, and so is a local
-  // alias of it (`const g = globalThis`, surfaces.ts
+  // alias of it (`const g = globalThis`, surfaces/provenance.ts
   // stdlibGlobalAliasDecl): the same box.
   const name = id.text === "Error" || id.text === "Object" || id.text === "globalThis"
     ? id.text

@@ -73,7 +73,8 @@ export {
 } from "./library/sidecar.js";
 export { validateSidecar } from "./library/sidecar-validate.js";
 export { BUILD_ID_SEED, SOURCE_HASH_SEED, hex16, lengthPrefixedStream, wyhash64 } from "./library/wyhash.js";
-export { ISLAND_SURFACE, MATH_CONSTANTS, STATIC_MATH_FNS, type IslandFnEntry } from "./frontend/lowering/surfaces.js";
+export { ISLAND_SURFACE, type IslandFnEntry } from "./frontend/lowering/surfaces/island.js";
+export { MATH_CONSTANTS, STATIC_MATH_FNS } from "./frontend/lowering/surfaces/math-number.js";
 export { ambientDtsPath, overridesDtsPath } from "./frontend/program.js";
 export { resolveProvenanceSources } from "./frontend/provenance.js";
 export {

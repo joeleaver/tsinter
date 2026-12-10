@@ -5,7 +5,7 @@ import { BOOL, DYN, F64, IrExpr, IrStmt, IrType, JSVAL, STRING, arrayOf, shapeHa
 import { isGlobalBox } from "../objmodel/builtin-box.js";
 import { lowerObjModelForInKeysOf, lowerObjModelForInReceiver } from "../objmodel/operators.js";
 import { locOf } from "../../program.js";
-import { stdlibGlobalNameOf } from "../surfaces.js";
+import { stdlibGlobalNameOf } from "../surfaces/provenance.js";
 import { objectIterOverIndexShape } from "../containers/object-iter.js";
 import { recordForInLiveHelper } from "../calls/has-own.js";
 import { recordKeysArrayCall } from "../calls/object-static-helpers.js";

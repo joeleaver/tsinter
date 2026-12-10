@@ -4,7 +4,7 @@ import { lowerBigIntStatsProperty, lowerPlainStatsNumber } from "../lower-bigint
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
-import { isChildSurfaceMember } from "../surfaces.js";
+import { isChildSurfaceMember } from "../surfaces/provenance.js";
 import { CHILDSTREAM_T, DYN, F64, IrExpr, IrType, STRING } from "../../../ir/nodes.js";
 import { lowerBuiltinFnValue } from "./fn-values.js";
 import { isStringDecoderTyped } from "./readline-decoder.js";

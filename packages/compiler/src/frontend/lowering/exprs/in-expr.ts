@@ -16,7 +16,8 @@ import {
   UNDEFINED_T,
   arrayOf,
 } from "../../../ir/nodes.js";
-import { NARROW_FIRST, sideEffectFreeOptionValue } from "../surfaces.js";
+import { NARROW_FIRST } from "../surfaces/syntax.js";
+import { sideEffectFreeOptionValue } from "../surfaces/options.js";
 import { isTimerHandleTyped } from "../builtins/timers-console.js";
 import { assignsThisMemberConditionally, classInstanceMemberNames } from "../classes/shape.js";
 import { fenceNodeClassKeyWalk } from "../node-class-fence.js";
