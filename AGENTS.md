@@ -94,8 +94,9 @@ is outside the class body); the class is not exported from the package.
 `FnGen` (`backend/wasm/csubset.ts`, parts under `backend/wasm/csubsetb/`),
 `StrBuilder` (`backend/wasm/strings.ts`, parts under `backend/wasm/stringsb/`),
 `ProcessBuilder` (`backend/wasm/process.ts`, parts under `backend/wasm/processb/`),
-`UriBuilder` (`backend/wasm/uri.ts`, parts under `backend/wasm/urib/`) and
-`CasingBuilder` (`backend/wasm/casing.ts`, parts under `backend/wasm/casingb/`)
+`UriBuilder` (`backend/wasm/uri.ts`, parts under `backend/wasm/urib/`),
+`CasingBuilder` (`backend/wasm/casing.ts`, parts under `backend/wasm/casingb/`) and
+`TimerBuilder` (`backend/wasm/timers.ts`, parts under `backend/wasm/timersb/`)
 are split the same way.
 Each class's parts are listed, and checked against what its file installs,
 in one of `packages/compiler/test/wasm-install-part-*.test.ts` (a split
