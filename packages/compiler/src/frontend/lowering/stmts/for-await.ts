@@ -246,7 +246,7 @@ import { locOf } from "../../program.js";
       };
       // `stream.destroyAborted(recv)` — a for-await-only sibling of the
       // `stream.destroy` libCall a user-written bare `.destroy()` lowers
-      // to (lower-stream.ts). NOT plain `stream.destroy`: Node's real
+      // to (stream/methods.ts). NOT plain `stream.destroy`: Node's real
       // async-iterator destroy stores a SYNTHESIZED AbortError as the
       // stream's own error (measured directly — `stream.errored` reads
       // an AbortError immediately after break, and an attached 'error'

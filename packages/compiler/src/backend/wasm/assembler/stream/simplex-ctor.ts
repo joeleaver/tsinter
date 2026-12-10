@@ -100,7 +100,7 @@ export const streamSimplexCtorPart = {
         const st = this.acquireScratch(this.stream.stateRef());
         code.localSet(st);
         code.localGet(st);
-        // hwm: lower-stream.ts's OWN "no explicit highWaterMark" sentinel
+        // hwm: lowering/stream/construct.ts's OWN "no explicit highWaterMark" sentinel
         // is -1 (measured: the head's hwm slot carries -1 when the
         // options record omits the field) — this file resolves it to
         // Node's real default (65536 on non-Windows since node#52037,

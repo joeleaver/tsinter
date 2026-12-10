@@ -8,7 +8,7 @@ import { newFnCtx } from "../fn-ctx.js";
 import { IrExpr, IrFunction, IrLocal, IrParam, IrStmt, IrType, VOID, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { unsupportedDiag } from "../../../diagnostics/diagnostic.js";
-import { lowerStreamSuperCall } from "../lower-stream.js";
+import { lowerStreamSuperCall } from "../stream/subclass.js";
 import type { ClassInfo } from "./class-info.js";
 import { withInstanceBindings } from "./generics.js";
 import { superBaseOf } from "./hierarchy.js";

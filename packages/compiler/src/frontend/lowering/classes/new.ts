@@ -20,7 +20,7 @@ import { dynArrayTarget, lowerDynArrayNew } from "../dyn-array-make.js";
 import { lowerSearchParamsNew, lowerUrlBaseArgs } from "../builtins/url.js";
 import { fencedValue } from "../class-views.js";
 import { requiresDynamicPackageDiag } from "../../../diagnostics/diagnostic.js";
-import { lowerStreamNew } from "../lower-stream.js";
+import { lowerStreamNew } from "../stream/construct.js";
 import { lowerHttpAgentNew, lowerHttpServerNew } from "../server/http-server.js";
 import { ambientNsRootOf, ambientUndefReadType, fenceEarlyAliasUse, fenceEarlyNsMemberRef, nsMemberIdentOf, nsUndefRead } from "../lower-namespaces.js";
 import { builtinStreamInfoOf } from "./builtin-bases.js";

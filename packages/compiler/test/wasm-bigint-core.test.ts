@@ -7,7 +7,8 @@
  * limbs, or a Knuth-D correction step, is cheap to reach here). */
 import { describe, expect, test } from "vitest";
 import { BIGINT_C } from "../src/backend/wasm/bigint-src.js";
-import { CCompiler, parseC } from "../src/backend/wasm/csubset.js";
+import { CCompiler } from "../src/backend/wasm/csubset.js";
+import { parseC } from "../src/backend/wasm/csubsetb/parse.js";
 import { Code } from "../src/backend/wasm/code.js";
 import { I32, ModuleBuilder } from "../src/backend/wasm/module.js";
 

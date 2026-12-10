@@ -5,7 +5,7 @@ import type { Lowerer } from "../lowerer.js";
 import { IrExpr, IrLocal, IrStmt, SrcLoc, VOID } from "../../../ir/nodes.js";
 import { genericCallInstance } from "../calls/generic-instances.js";
 import { locOf } from "../../program.js";
-import { lowerStreamSuperCall } from "../lower-stream.js";
+import { lowerStreamSuperCall } from "../stream/subclass.js";
 import { emitSpecSuperForward, emitterRooted, lowerEmitterSuperCall } from "../lower-emitter.js";
 import { EMITTER_API_MEMBERS } from "./builtin-bases.js";
 import type { ClassInfo } from "./class-info.js";

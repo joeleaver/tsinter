@@ -94,7 +94,6 @@ const SIZE_PENDING = [
   "backend/wasm/casing.ts",
   "backend/wasm/code.ts",
   "backend/wasm/collation.ts",
-  "backend/wasm/csubset.ts",
   "backend/wasm/dgram.ts",
   // one 712-line method (keyGetRaw: the keyed read) whose body is one build over shared locals; not cut by a pure move
   "backend/wasm/dynb/key-get.ts",
@@ -127,7 +126,6 @@ const SIZE_PENDING = [
   "backend/wasm/strings.ts",
   "backend/wasm/timers.ts",
   "backend/wasm/tls-x509.ts",
-  "backend/wasm/tls.ts",
   "backend/wasm/uri.ts",
   "backend/wasm/url-idna.ts",
   "diagnostics/diagnostic.ts",
@@ -154,7 +152,6 @@ const SIZE_PENDING = [
   "frontend/lowering/lower-objmodel.ts",
   "frontend/lowering/lower-regex.ts",
   "frontend/lowering/lower-stdlib-members.ts",
-  "frontend/lowering/lower-stream.ts",
   "frontend/lowering/record-order.ts",
   "frontend/lowering/surfaces.ts",
   "frontend/ts7/checker.ts",
