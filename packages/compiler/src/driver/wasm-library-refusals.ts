@@ -1,6 +1,7 @@
 /* What a WasmGC library module may not contain. */
 
-import { type ScrDiagnostic, wasmLibCapabilityDiag } from "../diagnostics/diagnostic.js";
+import { type ScrDiagnostic } from "../diagnostics/registry/diagnostic.js";
+import { wasmLibCapabilityDiag } from "../diagnostics/registry/wasm-library.js";
 import type { IrModule, SrcLoc } from "../ir/nodes.js";
 import type { WasmLibProfile } from "../library/wasm-profile.js";
 

@@ -90,7 +90,6 @@ const SIZE_PENDING = [
   // The later waves:
   "backend/wasm/code.ts",
   "backend/wasm/collation.ts",
-  "backend/wasm/dgram.ts",
   // one 712-line method (keyGetRaw: the keyed read) whose body is one build over shared locals; not cut by a pure move
   "backend/wasm/dynb/key-get.ts",
   // one 1452-line method (invokeRaw: the per-name prototype-method ladder) whose body is one build over shared locals
@@ -114,7 +113,6 @@ const SIZE_PENDING = [
   "backend/wasm/regex-state.ts",
   "backend/wasm/ropes.ts",
   "backend/wasm/url-idna.ts",
-  "diagnostics/diagnostic.ts",
   "frontend/cjs-lexer.ts",
   // one 818-line function (lowerBuiltinModuleCall); cut in a later refactor unit, not a pure move
   "frontend/lowering/builtins/module-call.ts",
@@ -133,7 +131,6 @@ const SIZE_PENDING = [
   "frontend/lowering/modules/globals.ts",
   "frontend/lowering/lower-namespaces.ts",
   "frontend/lowering/lower-regex.ts",
-  "frontend/lowering/lower-stdlib-members.ts",
   "frontend/lowering/record-order.ts",
   "frontend/ts7/checker.ts",
   // one 2100-line function (mapTypeInner) and the five functions that assign its module-level counters with it (an ES module binding is assigned only in its own module); cut in a later refactor unit, not a pure move

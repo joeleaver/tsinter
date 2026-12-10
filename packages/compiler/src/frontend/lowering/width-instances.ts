@@ -7,7 +7,7 @@
  * ordinary judged copy; M0 (arm-failures.ts) records why at the site. */
 import * as ts from "../ts7/adapter.js";
 import { DYN, IrExpr, IrFunction, IrType, JSVAL, SrcLoc, typeEquals } from "../../ir/nodes.js";
-import type { ScrDiagnostic } from "../../diagnostics/diagnostic.js";
+import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { isJsSourceFile, locOf } from "../program.js";
 import { typeKey } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";

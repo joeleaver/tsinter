@@ -1,7 +1,7 @@
 /* The state preflight's module-edge scan (module-edges.ts) shares with its
  * per-statement walks. */
 
-import type { ScrDiagnostic } from "../../diagnostics/diagnostic.js";
+import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import * as ts from "../ts7/adapter.js";
 import type { StartupCrash } from "./load-result.js";
 import type { CycleEdge } from "./cycle-admission.js";

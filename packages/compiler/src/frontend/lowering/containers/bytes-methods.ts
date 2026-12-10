@@ -13,7 +13,7 @@ import {
   VOID,
   typeEquals,
 } from "../../../ir/nodes.js";
-import { optionalNumber } from "../lower-stdlib-members.js";
+import { optionalNumber } from "../stdlib-members/shared.js";
 import { lowerMemberRecv } from "../exprs/undef-guards.js";
 import { typedSetSource } from "../typed-set-source.js";
 import { locOf } from "../../program.js";

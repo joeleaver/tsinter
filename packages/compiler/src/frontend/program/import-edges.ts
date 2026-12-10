@@ -1,7 +1,8 @@
 /* Preflight's walk of one import declaration. */
 
 import { libHost } from "../lib-host.js";
-import { wasmLibCapabilityDiag, unsupportedDiag } from "../../diagnostics/diagnostic.js";
+import { wasmLibCapabilityDiag } from "../../diagnostics/registry/wasm-library.js";
+import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { dirname, resolve } from "node:path";
 import * as ts from "../ts7/adapter.js";
 import { nearestPkgJsonPath, resolveProjectImport, resolveRelativeModule } from "../resolve.js";

@@ -14,12 +14,12 @@ import { bufEncoding } from "../containers/buffer-instance.js";
 import { lowerMapSeedArrayNew } from "../containers/map-seed.js";
 import { pureReemittable } from "../exprs/operands.js";
 import { undefinedAsAbsent } from "../exprs/undef-values.js";
-import { lowerSetFromIterable } from "../lower-stdlib-members.js";
+import { lowerSetFromIterable } from "../stdlib-members/iterables.js";
 import { lowerTypedNewArray } from "../typed-new-array.js";
 import { dynArrayTarget, lowerDynArrayNew } from "../dyn-array-make.js";
 import { lowerSearchParamsNew, lowerUrlBaseArgs } from "../builtins/url.js";
 import { fencedValue } from "../class-views.js";
-import { requiresDynamicPackageDiag } from "../../../diagnostics/diagnostic.js";
+import { requiresDynamicPackageDiag } from "../../../diagnostics/registry/dynamic.js";
 import { lowerStreamNew } from "../stream/construct.js";
 import { lowerHttpAgentNew, lowerHttpServerNew } from "../server/http-server.js";
 import { ambientNsRootOf, ambientUndefReadType, fenceEarlyAliasUse, fenceEarlyNsMemberRef, nsMemberIdentOf, nsUndefRead } from "../lower-namespaces.js";
@@ -774,7 +774,7 @@ export function lowerNew(L: Lowerer, expr: ts.NewExpression): IrExpr {
             return { kind: "setNew", seed, type: setT, loc };
           }
         }
-        // Step 2B: any other iterable seed [...x] reads (lower-stdlib-members.ts).
+        // Step 2B: any other iterable seed [...x] reads (stdlib-members/iterables.ts).
         if (mapped?.kind === "set" && (expr.arguments?.length ?? 0) === 1) {
           const fromIter = lowerSetFromIterable(L, expr.arguments![0]!, mapped, loc);
           if (fromIter) return fromIter;

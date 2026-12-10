@@ -2,7 +2,8 @@
  * discipline and the module evaluation order, in that order. */
 
 import { hasSuppression, suppressedWriteSites } from "../ts-directives.js";
-import { type ScrDiagnostic, unsupportedDiag } from "../../diagnostics/diagnostic.js";
+import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
+import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { dirname } from "node:path";
 import * as ts from "../ts7/adapter.js";
 import { isNodeModulesPath } from "../resolve.js";

@@ -1,7 +1,7 @@
 /* Probe lowering: lowering an expression to see whether it would lower,
  * and held probes a method chain reuses. */
 import * as ts from "../../ts7/adapter.js";
-import type { ScrDiagnostic } from "../../../diagnostics/diagnostic.js";
+import type { ScrDiagnostic } from "../../../diagnostics/registry/diagnostic.js";
 import type { Lowerer } from "../lowerer.js";
 import { IrExpr } from "../../../ir/nodes.js";
 import { PoisonError } from "../lower-errors.js";

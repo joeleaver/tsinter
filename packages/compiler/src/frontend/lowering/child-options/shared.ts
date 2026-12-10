@@ -27,7 +27,7 @@
  * are the other modules of this directory. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { noLoweringDiag } from "../../../diagnostics/diagnostic.js";
+import { noLoweringDiag } from "../../../diagnostics/registry/type-rules.js";
 import {
   BOOL,
   DYN,

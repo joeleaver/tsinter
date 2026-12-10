@@ -26,7 +26,8 @@
  *     (lowering/erased-default-export.ts). */
 
 import * as ts from "../ts7/adapter.js";
-import { type ScrDiagnostic, unsupportedDiag } from "../../diagnostics/diagnostic.js";
+import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
+import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import type { RefusalCandidate } from "./edge-scan.js";
 import { erasedTypeOnlyImport, erasedTypeOnlyReexport, locOf7, requireSpecOf7 } from "./module-forms.js";
 import { exportLeavesBinding, isStrippedEsmSource, unboundLocalExport } from "./strip-model.js";

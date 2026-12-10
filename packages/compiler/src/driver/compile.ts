@@ -11,13 +11,9 @@ import { emitWasmModule, surveyWasmModule, WasmUnsupportedError } from "../backe
 import { EngineFormatError } from "../backend/wasm/engine.js";
 import { compileWasmNative, nativeTargetOs, translateForNativeRunner } from "../backend/wasm-native.js";
 import { Wasm2cHostImportError } from "../backend/wasm2c.js";
-import {
-  checkerPanicDiag,
-  ffiNativeBuildDiag,
-  iceDiag,
-  isCheckerPanic,
-  type ScrDiagnostic,
-} from "../diagnostics/diagnostic.js";
+import { checkerPanicDiag, iceDiag, isCheckerPanic } from "../diagnostics/registry/process.js";
+import { ffiNativeBuildDiag } from "../diagnostics/registry/ffi.js";
+import { type ScrDiagnostic } from "../diagnostics/registry/diagnostic.js";
 import {
   moduleEmbedsBuiltin,
   moduleEmbedsCompressedNpm,

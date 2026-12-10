@@ -70,7 +70,7 @@ static const char *scr_library_entry_symbol = NULL;
 /* Detected-trap classification: the runtime's trap sites self-classify
  * through their message conventions (the exact bytes the executable lane
  * prints), so the kind → code mapping keys on those prefixes. The codes are
- * the compiler registry's runtime family (diagnostics/diagnostic.ts —
+ * the compiler registry's runtime family (diagnostics/registry/library.ts —
  * documented beside SC4012); SC4019 is the family's residual for detected
  * traps outside the named kinds (environment failures, unsupported
  * operations, the RC audit). */

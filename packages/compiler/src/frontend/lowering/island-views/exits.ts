@@ -4,7 +4,8 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, typeKey, type IrExpr, type IrType, type SrcLoc } from "../../../ir/nodes.js";
-import { UNSUPPORTED, type ScrDiagnostic } from "../../../diagnostics/diagnostic.js";
+import { UNSUPPORTED } from "../../../diagnostics/registry/unsupported.js";
+import type { ScrDiagnostic } from "../../../diagnostics/registry/diagnostic.js";
 import { unwrapTs, partsShared, isStdCall } from "./freshness.js";
 import { fmtS } from "./shared.js";
 

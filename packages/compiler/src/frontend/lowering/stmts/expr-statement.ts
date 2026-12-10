@@ -18,7 +18,7 @@ import { lowerProcessExitCodeWrite } from "../builtins/process-properties.js";
 import { boundTargetParts, abstractPropertyDeclOf } from "../exprs/dispatch.js";
 import { probeLower } from "../exprs/probes.js";
 import { symbolFieldInfo } from "../exprs/field-target.js";
-import { lowerArrayLengthWrite } from "../lower-stdlib-members.js";
+import { lowerArrayLengthWrite } from "../stdlib-members/array-length-fill.js";
 import { canonicalBuiltinModule, isRelativeSpecifier, stubBuiltinModuleOf } from "../../shared.js";
 import { probeNodeRequireRefusal } from "../../npm.js";
 import { lowerRegexLastIndexIncDec, lowerRegexLastIndexWrite } from "../lower-regex.js";
