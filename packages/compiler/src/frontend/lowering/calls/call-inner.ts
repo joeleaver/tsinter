@@ -54,17 +54,9 @@ import { dynArrayTarget, isStdlibArrayCallee, lowerDynArrayNew } from "../dyn-ar
 import { lowerStaticMethodCall } from "../classes/statics.js";
 import { lowerConsoleCall } from "../lower-console.js";
 import { lowerStreamModuleCall, lowerStreamStaticCall } from "../stream/module-calls.js";
-import {
-  ambientNsRootOf,
-  ambientUndefReadType,
-  ambientUndefVarRootOf,
-  ambientUndefinedFnSymbolOf,
-  contextualUndefReadType,
-  fenceEarlyAliasUse,
-  fenceEarlyNsMemberRef,
-  nsMemberIdentOf,
-  nsUndefRead,
-} from "../lower-namespaces.js";
+import { ambientNsRootOf, ambientUndefReadType, ambientUndefVarRootOf, ambientUndefinedFnSymbolOf, contextualUndefReadType, nsUndefRead } from "../namespaces/ambient-reads.js";
+import { fenceEarlyAliasUse, fenceEarlyNsMemberRef } from "../namespaces/order-fences.js";
+import { nsMemberIdentOf } from "../namespaces/references.js";
 import { lowerAmbientGlobalUse } from "../ambient-globals.js";
 import { expandoMemberRead } from "../lower-expando.js";
 import { fencedValue, liftClassReceiver } from "../class-views.js";
@@ -1303,7 +1295,7 @@ export function lowerCallInner(L: Lowerer, expr: ts.CallExpression): IrExpr {
     // import= alias chains): the member resolves like a bare identifier —
     // the direct path when a signature exists (generic instantiation
     // included), the ordinary call-through-value otherwise. Guarded by the
-    // namespace source-order fences (lower-namespaces.ts).
+    // namespace source-order fences (namespaces/order-fences.ts).
     if (
       ts.isPropertyAccessExpression(expr.expression) &&
       !expr.expression.questionDotToken &&

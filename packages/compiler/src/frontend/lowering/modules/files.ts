@@ -14,7 +14,7 @@ import {
 } from "../../program.js";
 import { unsupportedDiag } from "../../../diagnostics/registry/unsupported.js";
 import { duplicateFnSyntaxErrors } from "../calls/fn-decls.js";
-import { collectNamespaceStmt } from "../lower-namespaces.js";
+import { collectNamespaceStmt } from "../namespaces/collect.js";
 
 /** One file's declarations, split for collection and init-body lowering. */
 export interface FileParts {
@@ -48,7 +48,7 @@ export interface FileParts {
         // Namespaces: ambient/type-only ones are zero-runtime and skip;
         // instantiated bodies FLATTEN into this file's parts (functions/
         // classes hoist under namespace-qualified names, statements join
-        // the init body in source order) — lower-namespaces.ts.
+        // the init body in source order) — namespaces/collect.ts.
         else if (ts.isModuleDeclaration(stmt)) collectNamespaceStmt(L, stmt, fp);
         else if (
           ts.isInterfaceDeclaration(stmt) ||

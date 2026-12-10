@@ -21,7 +21,7 @@ import {
 import { viewableClass } from "../class-views.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
-import { nsWritableTarget } from "../lower-namespaces.js";
+import { nsWritableTarget } from "../namespaces/references.js";
 import { expandoWritableTarget } from "../lower-expando.js";
 import { lowerBigBinary } from "../lower-bigint.js";
 import { lowerMemberAssignValue, seqExprSafeStmt } from "./assign-capture.js";

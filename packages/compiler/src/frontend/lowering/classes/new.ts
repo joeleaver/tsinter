@@ -22,7 +22,9 @@ import { fencedValue } from "../class-views.js";
 import { requiresDynamicPackageDiag } from "../../../diagnostics/registry/dynamic.js";
 import { lowerStreamNew } from "../stream/construct.js";
 import { lowerHttpAgentNew, lowerHttpServerNew } from "../server/http-server.js";
-import { ambientNsRootOf, ambientUndefReadType, fenceEarlyAliasUse, fenceEarlyNsMemberRef, nsMemberIdentOf, nsUndefRead } from "../lower-namespaces.js";
+import { ambientNsRootOf, ambientUndefReadType, nsUndefRead } from "../namespaces/ambient-reads.js";
+import { fenceEarlyAliasUse, fenceEarlyNsMemberRef } from "../namespaces/order-fences.js";
+import { nsMemberIdentOf } from "../namespaces/references.js";
 import { builtinStreamInfoOf } from "./builtin-bases.js";
 import { propertyAssignedClassInfoOf } from "./class-expressions.js";
 import type { ClassInfo } from "./class-info.js";
@@ -89,7 +91,7 @@ export function lowerNew(L: Lowerer, expr: ts.NewExpression): IrExpr {
       // `new N.C(...)` / `new a.Point(...)` — construction through a
       // USER namespace qualifier (import= alias chains included): the
       // member resolves to the registered program class, guarded by the
-      // namespace source-order fences (lower-namespaces.ts).
+      // namespace source-order fences (namespaces/order-fences.ts).
       if (!expr.expression.questionDotToken && nsMemberIdentOf(L, expr.expression)) {
         if (memberSym) fenceEarlyNsMemberRef(L, expr.expression, memberSym);
         // resolveValueSymbol (not the bare alias chase): the reference

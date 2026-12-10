@@ -6,7 +6,7 @@ import { type Lowerer } from "../lowerer.js";
 import { PoisonError } from "../lower-errors.js";
 import { F64, IrExpr } from "../../../ir/nodes.js";
 import { isJsSourceFile } from "../../program.js";
-import { nsUndefRead } from "../lower-namespaces.js";
+import { nsUndefRead } from "../namespaces/ambient-reads.js";
 import type { ClassInfo } from "./class-info.js";
 import { refuseLegacyDecorators, decoratorNodesOf, guaranteedDecorationThrow } from "./decorators.js";
 import { classValueRef } from "./statics.js";

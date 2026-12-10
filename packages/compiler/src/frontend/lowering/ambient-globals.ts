@@ -47,7 +47,7 @@
  *
  * A use whose finished value has no checked conversion (an interface of
  * methods held as a value, an unregistered class) keeps the never-defined
- * lowering of lower-namespaces.ts (nsUndefRead), guarded here: when the
+ * lowering of namespaces/ambient-reads.ts (nsUndefRead), guarded here: when the
  * name IS defined at run time, that use stops by name (SC1090) instead of
  * throwing a ReferenceError Node would not throw. The same guard covers the
  * other ambient roots that lowering serves (namespaces, classes, enums,

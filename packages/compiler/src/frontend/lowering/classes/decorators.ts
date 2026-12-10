@@ -7,7 +7,7 @@ import { PoisonError } from "../lower-errors.js";
 import { F64, IrExpr, IrStmt, IrType } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { ambientGlobalRootOf } from "../ambient-globals.js";
-import { ambientUndefVarRootOf, ambientUndefinedFnSymbolOf, nsUndefRead } from "../lower-namespaces.js";
+import { ambientUndefVarRootOf, ambientUndefinedFnSymbolOf, nsUndefRead } from "../namespaces/ambient-reads.js";
 import { legacyDecoratorsFor } from "../../package-options.js";
 import type { ClassInfo, ClassDecorationInfo } from "./class-info.js";
 import { isSubclassOf } from "./hierarchy.js";
