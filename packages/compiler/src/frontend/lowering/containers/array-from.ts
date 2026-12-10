@@ -22,7 +22,7 @@ import {
   isRefCounted,
   typeEquals,
 } from "../../../ir/nodes.js";
-import { lowerArrayFromIterable } from "../lower-stdlib-members.js";
+import { lowerArrayFromIterable } from "../stdlib-members/iterables.js";
 import { undefIterGuard } from "../exprs/undef-guards.js";
 import { locOf } from "../../program.js";
 import { typeKey } from "../../../ir/nodes.js";
@@ -129,7 +129,7 @@ export function lowerTypedArrayFromCall(L: Lowerer, call: ts.CallExpression, acc
     if (call.questionDotToken || access.questionDotToken) return null;
     if (!L.isStdlibGlobal(access.expression, "Array")) return null;
     if (access.name.text !== "from") return null;
-    // Step 2B: iterable sources, with or without a mapper (lower-stdlib-members.ts).
+    // Step 2B: iterable sources, with or without a mapper (stdlib-members/iterables.ts).
     if (call.arguments.length >= 1 && !ts.isObjectLiteralExpression(call.arguments[0]!)) {
       const fromIter = lowerArrayFromIterable(L, call);
       if (fromIter) return fromIter;
