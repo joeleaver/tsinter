@@ -476,7 +476,7 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
     // lists its keys in the key union's order, not the order any value
     // spells them; and so does a type built from one (a rest object, a
     // spread's result), wherever a key without a declaration of its own
-    // lands. Such a shape keeps each record's own order (record-order.ts),
+    // lands. Such a shape keeps each record's own order (lowering/record-order/),
     // so a literal answers its spelling, as Node does.
     const literalKeys = indexValue === undefined && keyed.length > 1 &&
       fields.every((f) => accessorSlotProp(f.name) === null) &&

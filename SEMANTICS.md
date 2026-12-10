@@ -3901,7 +3901,7 @@ what this entry registers instead.
 **Amendment (GH #132): one record's keys follow their creation order, on the wasm and wasm-native lanes.**
 A record whose shape is a plain declared record with an optional field (no tuple, no index signature)
 carries an own-key ORDER once its keys stop being created in the shape's order
-(`frontend/lowering/record-order.ts`): every key surface — Object.keys / values / entries, for-in, `in`,
+(`frontend/lowering/record-order/`): every key surface — Object.keys / values / entries, for-in, `in`,
 Object.hasOwn, JSON.stringify, util.inspect / console.log, object spread, Object.assign, a width copy into
 another record type, rest destructuring and the shared dynamic view — then answers its keys in Node's
 creation order (integer-index keys ascending first, as V8 does). So `type R = { xx?: number; b: number };
@@ -8621,7 +8621,7 @@ cells pinned with Node's output beside them); the llvm and c lanes are measured,
 **Amendment (GH #132 and GH #143): a plain declared record keeps its own keys, so (a) and (b) close on the
 wasm and wasm-native lanes.** A record whose shape has an optional field (no index signature, no tuple)
 carries an own-key ORDER once a write or a literal would part it from the rules above
-(`frontend/lowering/record-order.ts`, S041's GH #132 amendment): an explicit `undefined` stored into an
+(`frontend/lowering/record-order/`, S041's GH #132 amendment): an explicit `undefined` stored into an
 optional field — written, spelled in an object literal (decided at run time, so `{ a: 1, w: arr[5] }`
 counts), spelled after a spread, or written by dynamic code through the shared view — keeps its key;
 `delete` removes it; and from then on that record's own keys are exactly its stored ones at every key

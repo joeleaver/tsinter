@@ -3,7 +3,8 @@
  * increment/decrement targets, and dropped pure stdlib calls. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { orderNoteDelete, orderedShape } from "../record-order.js";
+import { orderNoteDelete } from "../record-order/writes.js";
+import { orderedShape } from "../record-order/shape.js";
 import { BOOL, DYN, F64, IrExpr, IrJsOp, IrStmt, IrType, JSVAL, STRING, VOID, isUnitType, shapeHasAccessorSlots } from "../../../ir/nodes.js";
 import { lowerObjModelDelete } from "../objmodel/operators.js";
 import { isJsSourceFile, locOf } from "../../program.js";
