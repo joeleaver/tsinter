@@ -7,7 +7,7 @@ import type { Lowerer } from "../lowerer.js";
 import { ISLAND_SURFACE, IslandFnEntry } from "../surfaces/island.js";
 import { requiresDynamicApiDiag } from "../../../diagnostics/registry/dynamic.js";
 import { isJsSourceFile, locOf } from "../../program.js";
-import { moduleNsSourceFileOf } from "../lower-namespaces.js";
+import { moduleNsSourceFileOf } from "../namespaces/references.js";
 import { PoisonError } from "../lower-errors.js";
 import { own } from "../own.js";
 

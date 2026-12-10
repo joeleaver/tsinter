@@ -245,7 +245,9 @@ import { lowerFieldRead, lowerUnionProperty } from "./exprs/field-read.js";
 import { foldedStringKeyOf } from "./exprs/object-literal-keys.js";
 import type { ExpandoMember } from "./lower-expando.js";
 import { absentArg, admitFunctionValue, cleanFuncAdaptable, surplusParamsAbsent } from "./fn-value-arity.js";
-import { fenceCrossBlockNsRef, moduleNsSourceFileOf, nsPathPrefix } from "./lower-namespaces.js";
+import { fenceCrossBlockNsRef } from "./namespaces/order-fences.js";
+import { moduleNsSourceFileOf } from "./namespaces/references.js";
+import { nsPathPrefix } from "./namespaces/collect.js";
 import { fenceNodeClassCrossing, nodeClassCrossingLabel } from "./node-class-fence.js";
 import { isTypedCtorValueName, typedCtorValue, typedNewFromDyn } from "./typed-ctor-value.js";
 import { markBufferCall } from "./bytes-view-mark.js";
@@ -707,7 +709,7 @@ export class Lowerer {
    * parts (members resolve statically); "typeOnly" — a skipped
    * non-instantiated one (its only value members are import= aliases,
    * still resolved statically). Ambient blocks never register — their
-   * members keep the ReferenceError/fence paths (lower-namespaces.ts). */
+   * members keep the ReferenceError/fence paths (namespaces/). */
   readonly nsBlocks = new Map<ts.Node, "flattened" | "typeOnly">();
   /** File → its %init function name, filled by prepareModuleInits before
    * any body lowers: import headers and inline require statements call
@@ -1132,7 +1134,7 @@ export class Lowerer {
     if (!symbol) return null;
     // Bare references across MERGED-namespace blocks fence here (Node's
     // transform throws ReferenceError where tsc's emit would qualify —
-    // lower-namespaces.ts); a no-op for programs without namespaces.
+    // namespaces/order-fences.ts); a no-op for programs without namespaces.
     fenceCrossBlockNsRef(this, ident, symbol);
     if (symbol.flags & ts.SymbolFlags.Alias) {
       this.fenceCjsInteropDefault(ident, symbol);

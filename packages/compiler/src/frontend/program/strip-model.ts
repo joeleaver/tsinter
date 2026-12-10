@@ -32,7 +32,7 @@
  * exportLeavesBinding). */
 
 import * as ts from "../ts7/adapter.js";
-import { nsZeroRuntime } from "../lowering/lower-namespaces.js";
+import { nsZeroRuntime } from "../lowering/namespaces/collect.js";
 import { isNodeEsmFile7 } from "./module-forms.js";
 
 /** Is `sf` TypeScript source Node type-strips (not a declaration file)? */

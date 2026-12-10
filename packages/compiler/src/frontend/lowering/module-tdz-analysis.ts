@@ -6,7 +6,7 @@ import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import type { FileParts } from "./modules/files.js";
 import { locOf, makeInertPredicates, nonInertTopLevel, orderedImportsOf } from "../program.js";
-import { nsSymbolRuntimeKind } from "./lower-namespaces.js";
+import { nsSymbolRuntimeKind } from "./namespaces/collect.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { ModuleTdz, isAmbient, isUnit, type Occurrence, type TdzBinding } from "./module-tdz.js";
 import { analyzeFile, clusterRefs, type ClusterRefs } from "./module-tdz-file.js";
