@@ -4,7 +4,7 @@
  * Installed on ObjModel.prototype by installPart (objmodel.ts). */
 import { DK, DYN_KIND, DYN_REF, ENTRY_VALUE } from "../dynb/layout.js";
 import { Code } from "../code.js";
-import { emitFlatCast } from "../strings.js";
+import { emitFlatCast } from "../stringsb/flat.js";
 import { I32 } from "../module.js";
 import { F_RO, OF_NONEXT } from "./layout.js";
 import type { ObjModel } from "../objmodel.js";

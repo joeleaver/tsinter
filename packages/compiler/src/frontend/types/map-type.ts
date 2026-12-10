@@ -75,6 +75,7 @@ import {
   DiscoverAbort,
 } from "./record-groups.js";
 import { type RecordShapeParts, mapRecordTypeWalk, mapRecordTypeInner } from "./record-type.js";
+import { soleClassInterfaceType } from "./sole-class.js";
 import { ShapeRegistry, UnionRegistry } from "./registries.js";
 import { bodyReadsArgumentsLocal, unitOnlyUnion, isUnitOnlyTsType, withUndefinedArm } from "./type-queries.js";
 
@@ -2152,6 +2153,9 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   }
   if (flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection) && callSigs.length === 0) {
     if (declaredInterfaceOverDynamic(widened, ctx) || declaredPickOverDynamic(widened, ctx)) return JSVAL;
+    // An interface implemented by one program class is that class (sole-class.ts, S157).
+    const sole = soleClassInterfaceType(widened, ctx, (t) => mapRecordType(t, ctx), (t) => mapTypeStep(t, ctx));
+    if (sole !== undefined) return sole;
     const viaAlias = mapGenericUtilityAlias(widened, ctx);
     if (viaAlias) return viaAlias;
     const record = mapRecordType(widened, ctx);

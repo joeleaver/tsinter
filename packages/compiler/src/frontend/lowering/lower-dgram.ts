@@ -12,13 +12,13 @@ import type { Lowerer } from "./lowerer.js";
 import { ladderFenceExpr } from "./lower-errors.js";
 import { isJsSourceFile, locOf } from "../program.js";
 import { BOOL, canBoxFuncIntoDyn, DGRAMSOCK_T, DYN, F64, funcOf, IrExpr, IrLibFn, IrType, SrcLoc, STRING, UNDEFINED_T, VOID } from "../../ir/nodes.js";
-import { DNS_LOOKUP_DOCUMENTED_OPTIONS, fenceOrDropOptionKey } from "./surfaces.js";
+import { DNS_LOOKUP_DOCUMENTED_OPTIONS, fenceOrDropOptionKey } from "./surfaces/options.js";
 
 const DGRAM_SURFACE_HINT =
   "bind, connect, send, address, close, unref/ref, and on/once of " +
   "message/listening/close/connect/error are the supported dgram.Socket members";
 
-/** The lowered value members of the dgram/dns modules — the surfaces.ts
+/** The lowered value members of the dgram/dns modules — the surfaces/module-fns.ts
  * tables' spoke-side twins (call shapes are all special-cased here). */
 export const DGRAM_MODULE_FNS: ReadonlySet<string> = new Set(["createSocket"]);
 export const DNS_MODULE_FNS: ReadonlySet<string> = new Set(["lookup"]);

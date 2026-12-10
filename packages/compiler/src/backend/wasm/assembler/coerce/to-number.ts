@@ -4,7 +4,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "../../dynb/layout.js";
-import { emitFlatCast } from "../../strings.js";
+import { emitFlatCast } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
 import { F64, I32 } from "../../module.js";
 import { CANONICAL_NAN } from "../consts/layout.js";
@@ -13,7 +13,7 @@ import type { PartMethods } from "../install-part.js";
 
 export const toNumberPart = {
   /** %w.parseFloat(s) → f64 — Number.parseFloat/global parseFloat (the
-   * spec ALIASES them — surfaces.ts's own note, and 1421's measured
+   * spec ALIASES them — lowering/surfaces/island.ts's own note, and 1421's measured
    * corpus need is the `Number.parseFloat` spelling specifically, byte-
    * compared against Node). Leading-whitespace trim only (`strs.trim
    * ("start")` — a trailing-whitespace need never arises: the greedy

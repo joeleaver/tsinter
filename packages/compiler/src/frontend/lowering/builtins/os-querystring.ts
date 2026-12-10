@@ -1,7 +1,7 @@
 /* os.userInfo / os.networkInterfaces, and querystring parse/stringify. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { QS_PARSE_DOCUMENTED_OPTIONS, QS_STRINGIFY_DOCUMENTED_OPTIONS, fenceOrDropOptionKey } from "../surfaces.js";
+import { QS_PARSE_DOCUMENTED_OPTIONS, QS_STRINGIFY_DOCUMENTED_OPTIONS, fenceOrDropOptionKey } from "../surfaces/options.js";
 import { DYN, F64, IrExpr, IrType, STRING, SrcLoc } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
 

@@ -108,7 +108,7 @@ export type IrType =
    * `.buffer` stays frontend-fenced (peeled away syntactically at `new
    * DataView(x.buffer, ...)`/`Buffer.from(x.buffer, ...)` call sites —
    * ArrayBuffer/SharedArrayBuffer bare values are name-fenced by the
-   * frontend, lowerer.ts:2548-2549 + surfaces.ts:1407-1412 +
+   * frontend, lowerer.ts:2548-2549 + lowering/surfaces/fence-hints.ts + surfaces/provenance.ts +
    * lowering/exprs/expr-inner.ts, so no free-standing ArrayBuffer value ever
    * reaches a backend and none needs a representation OR a refusal).
    * Element reads widen to f64; writes coerce JS-exactly (ToUint8/

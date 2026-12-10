@@ -3,6 +3,7 @@
 import * as ts from "../ts7/adapter.js";
 import type { IrType } from "../../ir/nodes.js";
 import { ShapeRegistry, UnionRegistry } from "./registries.js";
+import type { SoleClassIndex } from "./sole-class.js";
 
 /** ts.Type → IrType. Returns null for anything outside the supported
  * surface; the caller (badType) classifies the shape and reports the
@@ -117,6 +118,10 @@ export interface TypeMapperCtx {
    * would ICE the validator. Such instance types stay unmapped (null):
    * callers fence them like any other unsupported type. */
   isProgramFile: (sf: ts.SourceFile) => boolean;
+  /** SEMANTICS.md S157 (sole-class.ts): which program classes implement
+   * each program interface, so an interface with one implementing class
+   * maps to that class. */
+  soleClass?: SoleClassIndex;
   /** Unit U2 (dyn-arm.ts): the dynamic type a function literal's result
    * takes on the dynamic arm (its signature's declaration), or null. Every
    * mapping of the literal's function type agrees with its lowered ABI. */

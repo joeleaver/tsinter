@@ -7,7 +7,7 @@
 import { type IrType, arrayOf, STRING } from "../../../../../ir/nodes.js";
 import { DYN_REF } from "../../../dynb/layout.js";
 import { STAT_RAW } from "../../../fsb/tables.js";
-import { emitFlatCast } from "../../../strings.js";
+import { emitFlatCast } from "../../../stringsb/flat.js";
 import { Code } from "../../../code.js";
 import { F64, I32 } from "../../../module.js";
 import type { WExpr } from "../../../smb/wir.js";

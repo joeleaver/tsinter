@@ -5,7 +5,7 @@
 import { Code } from "../code.js";
 import { emitArrInvoke } from "../dyn-arr-invoke.js";
 import { arrValues } from "../dyn-array.js";
-import { emitFlatCast } from "../strings.js";
+import { emitFlatCast } from "../stringsb/flat.js";
 import { F64, I32 } from "../module.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF, OBJ_PROTO, BYTES_PAYLOAD_IS_BUFFER } from "./layout.js";
 import {
@@ -849,7 +849,7 @@ export const dynInvokeRawPart = {
             if (method === "at") {
               // Mirrors the ARRAY "at" arm above exactly (idxArg's
               // relative-index resolve, negative-wraps-from-end,
-              // out-of-range → undefined — surfaces.ts's own note: the
+              // out-of-range → undefined — lowering/surfaces/island.ts's own note: the
               // validated exit throws Node's catchable TypeError for
               // THAT case, not this op), reading a UTF-16 code UNIT
               // slice instead of an array element (1113's measured
@@ -944,7 +944,7 @@ export const dynInvokeRawPart = {
               return;
             }
             if (method === "replace" || method === "replaceAll") {
-              // surfaces.ts's ISLAND_SURFACE table declares both STRING-
+              // lowering/surfaces/island.ts's ISLAND_SURFACE table declares both STRING-
               // only (`args: [STRING, STRING]`, no regex form) — the
               // island-surface call sites (1113/1114) always marshal
               // real strings; a non-STR argument is not a reachable

@@ -3,7 +3,7 @@
  *
  * Installed on JsonBuilder.prototype by installPart (json.ts). */
 import { Code } from "../code.js";
-import { emitFlatCast } from "../strings.js";
+import { emitFlatCast } from "../stringsb/flat.js";
 import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF } from "../dynb/layout.js";
 import { emitArrGetLive } from "../dyn-array.js";
 import { I32 } from "../module.js";

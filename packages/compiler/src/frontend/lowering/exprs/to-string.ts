@@ -3,7 +3,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { nodeClassLabel, IrExpr, STRING, isUnitType } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { NARROW_FIRST } from "../surfaces.js";
+import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { asDynOperand } from "./unary.js";
 import { undefElse, undefinedAsText } from "./undef-values.js";
 

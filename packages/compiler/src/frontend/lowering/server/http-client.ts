@@ -15,7 +15,7 @@ import {
   UNDEFINED_T,
   SrcLoc,
 } from "../../../ir/nodes.js";
-import { fenceOrDropOptionKey, HTTP_CLIENT_DOCUMENTED_OPTIONS, HTTPS_CLIENT_DOCUMENTED_OPTIONS } from "../surfaces.js";
+import { fenceOrDropOptionKey, HTTP_CLIENT_DOCUMENTED_OPTIONS, HTTPS_CLIENT_DOCUMENTED_OPTIONS } from "../surfaces/options.js";
 import { conditionalSpreadOf } from "../exprs/object-literal-members.js";
 import type { HttpClientFnBinding } from "./client-fn.js";
 import { staticHeaderKeyOf } from "./h2-headers.js";

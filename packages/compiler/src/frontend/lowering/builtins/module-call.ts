@@ -3,12 +3,8 @@ import { lowerStatCall } from "../lower-bigint.js";
 import { lowerFspOpenCall } from "../lower-filehandle.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import {
-  BuiltinModuleFn,
-  FS_WRITE_FILE_DOCUMENTED_OPTIONS,
-  READLINE_DOCUMENTED_OPTIONS,
-  fenceOrDropOptionKey,
-} from "../surfaces.js";
+import { BuiltinModuleFn } from "../surfaces/module-fns.js";
+import { FS_WRITE_FILE_DOCUMENTED_OPTIONS, READLINE_DOCUMENTED_OPTIONS, fenceOrDropOptionKey } from "../surfaces/options.js";
 import { undefinedAsText } from "../exprs/undef-values.js";
 import { checkedFileMode, fspCheckedFileMode } from "../containers/node-validators.js";
 import { BOOL, BYTES_U8, DYN, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, VOID, arrayOf } from "../../../ir/nodes.js";

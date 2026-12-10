@@ -2,7 +2,7 @@
  * ported verbatim, board #26/P2b's renderer for error.argTypeThrow's
  * "Received ..." tail. Two reachable frontend call sites exist today:
  * lowering/stream/module-calls.ts's pipeline()/finished() stage-arg ladders (2634, the
- * named claim) and lower-emitter.ts's EventEmitter.setMaxListeners
+ * named claim) and lowering/events/methods.ts's EventEmitter.setMaxListeners
  * per-target validation — this file's own durable table-driven sweep,
  * one row per BUILT arm, each independently measured against a live
  * Node oracle (node v24.18.1) rather than transcribed from prose.

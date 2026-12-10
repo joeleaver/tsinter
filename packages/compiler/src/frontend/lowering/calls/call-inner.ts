@@ -28,7 +28,7 @@ import { isGenericCallableMemberType } from "../../types/record-type.js";
 import { PoisonError, nodeThrowExpr } from "../lower-errors.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { armRooted } from "../dyn-arm-rooted.js";
-import { builtinFenceHintOf, builtinModuleFnOf } from "../surfaces.js";
+import { builtinFenceHintOf, builtinModuleFnOf } from "../surfaces/module-lookup.js";
 import { requiresDynamicDiag } from "../../../diagnostics/diagnostic.js";
 import { lowerBigIntGlobalCall, lowerBigIntMethodCall, lowerBigIntStaticCall } from "../lower-bigint.js";
 import { lowerArrayFromCall, lowerTypedArrayFromCall } from "../containers/array-from.js";

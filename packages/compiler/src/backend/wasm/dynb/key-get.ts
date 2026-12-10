@@ -5,7 +5,7 @@
 import { Code } from "../code.js";
 import { TYPED_CTOR_SIG } from "../dyn-typed-ctor.js";
 import { FN_PROTO_GENERATOR } from "../../../ir/nodes.js";
-import { emitFlatCast } from "../strings.js";
+import { emitFlatCast } from "../stringsb/flat.js";
 import { F64, I32 } from "../module.js";
 import {
   DK,

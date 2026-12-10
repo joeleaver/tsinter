@@ -113,13 +113,13 @@ export const REPOINTS = [
   // Where each split class's parts are checked.
   [
     "packages/compiler/test/wasm-install-part.test.ts",
-    " * wasm-install-part-tls.test.ts (the node:tls builder) and\n * wasm-install-part-csubset.test.ts (the C-subset function compiler). */",
-    " * wasm-install-part-tls.test.ts (the node:tls builder),\n * wasm-install-part-csubset.test.ts (the C-subset function compiler) and\n * wasm-install-part-fetch.test.ts (the fetch() builder). */",
+    " * wasm-install-part-casing.test.ts (the case-conversion builder) and\n * wasm-install-part-timers.test.ts (the timer runtime builder). */",
+    " * wasm-install-part-casing.test.ts (the case-conversion builder),\n * wasm-install-part-timers.test.ts (the timer runtime builder) and\n * wasm-install-part-fetch.test.ts (the fetch() builder). */",
   ],
   // The list of split classes.
   [
     "AGENTS.md",
-    "`TlsBuilder` (`backend/wasm/tls.ts`, parts under `backend/wasm/tlsb/`) and\n`FnGen` (`backend/wasm/csubset.ts`, parts under `backend/wasm/csubsetb/`)\nare split the same way.\n",
-    "`TlsBuilder` (`backend/wasm/tls.ts`, parts under `backend/wasm/tlsb/`),\n`FnGen` (`backend/wasm/csubset.ts`, parts under `backend/wasm/csubsetb/`) and\n`FetchBuilder` (`backend/wasm/fetch.ts`, parts under `backend/wasm/fetchb/`)\nare split the same way.\n",
+    "`CasingBuilder` (`backend/wasm/casing.ts`, parts under `backend/wasm/casingb/`) and\n`TimerBuilder` (`backend/wasm/timers.ts`, parts under `backend/wasm/timersb/`)\nare split the same way.\n",
+    "`CasingBuilder` (`backend/wasm/casing.ts`, parts under `backend/wasm/casingb/`),\n`TimerBuilder` (`backend/wasm/timers.ts`, parts under `backend/wasm/timersb/`) and\n`FetchBuilder` (`backend/wasm/fetch.ts`, parts under `backend/wasm/fetchb/`)\nare split the same way.\n",
   ],
 ];
