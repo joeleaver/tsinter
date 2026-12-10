@@ -23,6 +23,9 @@ const blueprints = new Map<string, Blueprint>();
 blueprints.set("coin", { blueprint: "Coin" });
 blueprints.set("duck", { blueprint: "Duck", id: "d1" });
 for (const [k, b] of blueprints) console.log(k, b.blueprint, b.id ?? "-", "id" in b);
+const frozen: Readonly<Blueprint> = { blueprint: "Gem", id: "g1" };
+const tagged: Blueprint & Sound = { blueprint: "Bell", sound: "Ding" };
+console.log(frozen.blueprint, frozen.id, tagged.blueprint + "/" + tagged.sound, Object.keys(tagged));
 
 let t = 0;
 const clock: Clock = {
