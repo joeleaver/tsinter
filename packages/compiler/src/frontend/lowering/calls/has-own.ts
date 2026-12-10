@@ -16,7 +16,7 @@ import {
   shapeHasAccessorSlots,
 } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { recordHasOwnIndexHelper } from "../lower-stdlib-members.js";
+import { recordHasOwnIndexHelper } from "../stdlib-members/object-statics.js";
 import { orderedPresence } from "../record-order.js";
 import { OBJECT_PROTO_NAMES, protoMissCall } from "../exprs/in-proto.js";
 import { forInArrayKey } from "../exprs/element-access.js";
@@ -349,7 +349,7 @@ export function lowerHasOwnCall(L: Lowerer, call: ts.CallExpression, recvNode: t
     if (key.type.kind !== "string") return null;
     key = undefinedAsText(L, key, locOf(keyNode)); // GH #104: ToPropertyKey of undefined is "undefined"
     // Index-signature shapes (Step 2B): own membership is the declared
-    // names plus the overflow keys (lower-stdlib-members.ts).
+    // names plus the overflow keys (stdlib-members/object-statics.ts).
     const helper = shape.indexValue ? recordHasOwnIndexHelper(L, receiver.type.shapeId, loc) : recordHasOwnHelper(L, receiver.type.shapeId, loc);
     return { kind: "call", callee: helper, args: [receiver, key], type: BOOL, loc };
   
