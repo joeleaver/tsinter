@@ -56,7 +56,11 @@ import { evalSafetyProblems, importerEvalProblems, repointedImporters, sizePendi
  * `repoints`: comment edits; `safeSources`: import specifiers (as the
  * source writes them) a top-level statement may read while its module
  * evaluates; `importerRoots`: where to look for importers;
- * `sizeConfigFile`: the file holding SIZE_PENDING. */
+ * `sizeConfigFile`: the file holding SIZE_PENDING; `voidReads`: names
+ * whose top-level `void <name>;` line (a statement that only keeps an
+ * otherwise unused import referenced) is dropped before the split, since
+ * each module imports only what its declarations use (each must be an
+ * import of the source, its line found exactly once). */
 /* `body` (the text of `node` from its start, as makeSpan cuts it) with
  * every relative import-type specifier re-pathed from `base` to `out`. */
 function repathedImportTypes(node, body, psf, base, out, tag) {
@@ -85,7 +89,7 @@ function repathedImportTypes(node, body, psf, base, out, tag) {
 }
 
 export function runModuleSplit({ tag, base, src, out, modules, oversizeReasons, repoints, safeSources,
-  importerRoots = ["packages", "tests"], sizeConfigFile = "eslint.config.mjs" }) {
+  importerRoots = ["packages", "tests"], sizeConfigFile = "eslint.config.mjs", voidReads = [] }) {
   const srcName = basename(src);
   if (!existsSync(src)) {
     if (existsSync(out)) {
@@ -96,7 +100,12 @@ export function runModuleSplit({ tag, base, src, out, modules, oversizeReasons, 
   }
   if (existsSync(out)) throw new Error(`${tag}: ${out} exists beside ${srcName}; start from a fresh checkout`);
 
-  const text = readFileSync(src, "utf8");
+  let text = readFileSync(src, "utf8");
+  for (const name of voidReads) {
+    const line = `\nvoid ${name};\n`;
+    if (text.split(line).length !== 2) throw new Error(`${tag}: \`void ${name};\` is not one top-level line of ${srcName}`);
+    text = text.replace(line, "\n");
+  }
   const sf = ts.createSourceFile(src, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const program = ts.createProgram({
     rootNames: [src],
@@ -106,6 +115,7 @@ export function runModuleSplit({ tag, base, src, out, modules, oversizeReasons, 
   const checker = program.getTypeChecker();
   const psf = program.getSourceFile(src);
   const { imports, importDecls, decls, reexports } = collect(psf, tag, { requireClass: false, localReexports: true });
+  for (const name of voidReads) if (!imports.has(name)) throw new Error(`${tag}: void ${name}: not an import of ${srcName}`);
   const declOfNode = new Map(decls.map((d) => [d.node, d]));
   const byName = new Map(decls.map((d) => [d.name, d]));
   const refsOf = makeRefs(checker, psf, imports, declOfNode);

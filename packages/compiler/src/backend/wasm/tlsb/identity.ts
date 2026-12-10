@@ -3,7 +3,7 @@
  *
  * Installed on TlsBuilder.prototype by installPart (tls.ts). */
 import { I32 } from "../module.js";
-import { XI_BAD, XI_CN, XI_CN_N, XI_DNS, XI_DNS_N, XI_IPS, XI_IPS_N, XI_SAN } from "../tls-x509.js";
+import { XI_BAD, XI_CN, XI_CN_N, XI_DNS, XI_DNS_N, XI_IPS, XI_IPS_N, XI_SAN } from "../tls-x509b/layout.js";
 import type { TlsBuilder } from "../tls.js";
 import type { PartMethods } from "../assembler/install-part.js";
 

@@ -22,7 +22,7 @@ import { isDeclaredInAmbientModule } from "./provenance.js";
  * Members whose declared type has no data representation get a slot
  * type from NODE_OPTION_MEMBER_SLOTS; the call lowerings read every
  * member at run time and fence the ones they do not implement by name
- * when present (lower-child-options.ts). Keyed by ambient module. */
+ * when present (lowering/child-options/). Keyed by ambient module. */
 const NODE_OPTION_RECORDS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   [
     "child_process",

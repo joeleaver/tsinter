@@ -784,7 +784,7 @@ function fieldType(L: Lowerer, t: IrType, name: string): IrType | null {
   return f ? f.type : s?.indexValue ?? null;
 }
 
-/* Freshness is proven by PROVENANCE, never by spelling (surfaces.ts's
+/* Freshness is proven by PROVENANCE, never by spelling (surfaces/provenance.ts's
  * rule): a callee counts only when its resolved symbol is the standard
  * library's own, on a receiver whose static type is the builtin itself,
  * and a user function only when it cannot be replaced or overridden. */

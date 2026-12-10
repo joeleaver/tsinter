@@ -70,13 +70,13 @@ export const REPOINTS = [
   // Where each split class's parts are checked.
   [
     "packages/compiler/test/wasm-install-part.test.ts",
-    " * wasm-install-part-process.test.ts (the process builder) and\n * wasm-install-part-uri.test.ts (the URI-codec and base64 builder). */",
-    " * wasm-install-part-process.test.ts (the process builder),\n * wasm-install-part-uri.test.ts (the URI-codec and base64 builder) and\n * wasm-install-part-fs-ladders.test.ts (the fs argument-validation\n * ladders' builder). */",
+    " * wasm-install-part-timers.test.ts (the timer runtime builder) and\n * wasm-install-part-fetch.test.ts (the fetch() builder). */",
+    " * wasm-install-part-timers.test.ts (the timer runtime builder),\n * wasm-install-part-fetch.test.ts (the fetch() builder) and\n * wasm-install-part-fs-ladders.test.ts (the fs argument-validation\n * ladders' builder). */",
   ],
   // The list of split classes.
   [
     "AGENTS.md",
-    "`ProcessBuilder` (`backend/wasm/process.ts`, parts under `backend/wasm/processb/`) and\n`UriBuilder` (`backend/wasm/uri.ts`, parts under `backend/wasm/urib/`)\nare split the same way.\n",
-    "`ProcessBuilder` (`backend/wasm/process.ts`, parts under `backend/wasm/processb/`),\n`UriBuilder` (`backend/wasm/uri.ts`, parts under `backend/wasm/urib/`) and\n`FsLaddersBuilder` (`backend/wasm/fs-ladders.ts`, parts under `backend/wasm/fsl/`)\nare split the same way.\n",
+    "`TimerBuilder` (`backend/wasm/timers.ts`, parts under `backend/wasm/timersb/`) and\n`FetchBuilder` (`backend/wasm/fetch.ts`, parts under `backend/wasm/fetchb/`)\nare split the same way.\n",
+    "`TimerBuilder` (`backend/wasm/timers.ts`, parts under `backend/wasm/timersb/`),\n`FetchBuilder` (`backend/wasm/fetch.ts`, parts under `backend/wasm/fetchb/`) and\n`FsLaddersBuilder` (`backend/wasm/fs-ladders.ts`, parts under `backend/wasm/fsl/`)\nare split the same way.\n",
   ],
 ];

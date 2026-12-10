@@ -12,11 +12,14 @@
  * (diagnostics_channel and AsyncLocalStorage),
  * wasm-install-part-child.test.ts (the child_process builders),
  * wasm-install-part-zlib.test.ts (the node:zlib builder),
- * wasm-install-part-tls.test.ts (the node:tls builder),
+ * wasm-install-part-tls.test.ts (the node:tls builders),
  * wasm-install-part-csubset.test.ts (the C-subset function compiler),
  * wasm-install-part-strings.test.ts (the string-method builder),
  * wasm-install-part-process.test.ts (the process builder),
- * wasm-install-part-uri.test.ts (the URI-codec and base64 builder) and
+ * wasm-install-part-uri.test.ts (the URI-codec and base64 builder),
+ * wasm-install-part-casing.test.ts (the case-conversion builder),
+ * wasm-install-part-timers.test.ts (the timer runtime builder),
+ * wasm-install-part-fetch.test.ts (the fetch() builder) and
  * wasm-install-part-fs-ladders.test.ts (the fs argument-validation
  * ladders' builder). */
 import { describe, expect, test } from "vitest";

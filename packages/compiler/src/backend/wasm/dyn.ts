@@ -421,7 +421,7 @@ export class DynBuilder {
   fnPropsHeadGlobal: number | null = null;
 
   /* ── increment 21 stage B, gate 2: String.prototype.replace/replaceAll
-   * (STRING patterns only — surfaces.ts's ISLAND_SURFACE table declares
+   * (STRING patterns only — lowering/surfaces/island.ts's ISLAND_SURFACE table declares
    * no regex form) and Number.prototype.toFixed, over the SAME `invoke`
    * ladder above. Oracle-measured corners (scratchpad/oracle2/
    * replace.mjs): `replace` takes the FIRST match only; `replaceAll`

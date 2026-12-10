@@ -2,7 +2,7 @@
  * provenance checks), the walk that runs it in a hook frame, and the
  * mapped-shape and generic-callable-member tests it shares with the
  * blocker descriptions. */
-import { isDtsMirrorPath } from "../npm-static.js";
+import { foreignDtsDecl, isProgramOwnedDtsDecl } from "./program-dts.js";
 import * as ts from "../ts7/adapter.js";
 import {
   type IrType,
@@ -22,6 +22,7 @@ import {
   accessorSlotProp,
 } from "../../ir/nodes.js";
 import { isJsSourceFile } from "../program.js";
+import { ITERATOR_SLOT, isIteratorMember, iteratorSlotType } from "./iterator-slot.js";
 import { constAssertedEmptyArrayProp } from "./const-assertion.js";
 import { contextResolutions, mapRecordStack, mapType } from "./map-type.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
@@ -50,7 +51,7 @@ export function isMappedShape(t: ts.Type): boolean {
  * field walk instead; an intersection passes when every part is itself an
  * ordinary provenance-passing object type (class parts keep their nominal
  * identity and never flatten into a struct). */
-function recordProvenanceOk(t: ts.Type, checker: ts.TypeChecker): boolean {
+function recordProvenanceOk(t: ts.Type, checker: ts.TypeChecker, ctx: TypeMapperCtx): boolean {
   if (t.isIntersectionType()) {
     return t.getTypes().every(
       (part) => {
@@ -59,7 +60,7 @@ function recordProvenanceOk(t: ts.Type, checker: ts.TypeChecker): boolean {
           !(partSym && partSym.flags & ts.SymbolFlags.Class) &&
           checker.getCallSignatures(part).length === 0 &&
           checker.getConstructSignatures(part).length === 0 &&
-          recordProvenanceOk(part, checker);
+          recordProvenanceOk(part, checker, ctx);
       },
     );
   }
@@ -67,7 +68,7 @@ function recordProvenanceOk(t: ts.Type, checker: ts.TypeChecker): boolean {
   const tSym = t.getSymbol();
   const decls = tSym ? checker.declarationsOf(tSym) : undefined;
   if (!decls || decls.length === 0) return false;
-  return !decls.some((d) => d.getSourceFile().isDeclarationFile && !isDtsMirrorPath(d.getSourceFile().fileName));
+  return !decls.some((d) => foreignDtsDecl(d, ctx.isStdlibFile));
 }
 
 /** A GENERIC-callable member type (`m<T>(x: T): T` / `f: <T>(x: T) => T` in
@@ -96,7 +97,7 @@ export function isGenericCallableMemberType(t: ts.Type, checker: ts.TypeChecker)
  * placeholder for the type mid-construction, to finalize INTO that
  * placeholder (the named-recursive-shape knot). */
 export interface RecordShapeParts {
-  fields: { name: string; type: IrType; optional?: true }[];
+  fields: { name: string; type: IrType; optional?: true; internal?: true }[];
   indexValue?: IrType;
   declaredOrder?: string[];
   memberOrder?: string[];
@@ -260,7 +261,7 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
     checker.getPropertiesOfType(widened).length === 0;
   // Node option records (NODE_OPTION_RECORDS) are data shapes by contract.
   const optionRecord = isNodeOptionRecordType(widened, ctx);
-  if (!recordProvenanceOk(widened, checker) && !pureIndexShape && !anonymousEmpty && !optionRecord) return null;
+  if (!recordProvenanceOk(widened, checker, ctx) && !pureIndexShape && !anonymousEmpty && !optionRecord) return null;
   // Checker-computed shapes (no user declaration) need two extra fences in
   // the member walk below; see the comments there.
   const computed = widened.isIntersectionType() || isMappedShape(widened);
@@ -320,8 +321,19 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
     ) {
       return ctx.sharedDynamic === true ? JSVAL : DYN;
     }
-    const fields: { name: string; type: IrType; optional?: true }[] = [];
+    const fields: { name: string; type: IrType; optional?: true; internal?: true }[] = [];
     for (const p of props) {
+      // `[Symbol.iterator]()`: the reserved iterator slot (iterator-slot.ts).
+      // A computed shape over a lib type (`Readonly<Set<number>>`) is the
+      // lib's type world, not a data shape — the per-member provenance rule
+      // below, applied here too.
+      if (isIteratorMember(p, ctx)) {
+        const libMember = computed && checker.declarationsOf(p).some((d) => foreignDtsDecl(d, ctx.isStdlibFile));
+        const slotT = indexValue === undefined && !libMember ? iteratorSlotType(p, ctx) : null;
+        if (slotT === null) return null;
+        fields.push({ name: ITERATOR_SLOT, type: slotT, internal: true });
+        continue;
+      }
       if (p.flags & (ts.SymbolFlags.GetAccessor | ts.SymbolFlags.SetAccessor)) {
         // OBJECT-LITERAL get/set accessors (TS sources): the property has
         // no data slot — the shape carries reserved closure fields instead
@@ -347,7 +359,7 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
               (ts.isObjectLiteralExpression(d.parent) ||
                 ts.isInterfaceDeclaration(d.parent) ||
                 d.parent.kind === ts.SyntaxKind.TypeLiteral) &&
-              !d.getSourceFile().isDeclarationFile &&
+              (!d.getSourceFile().isDeclarationFile || isProgramOwnedDtsDecl(d, ctx.isStdlibFile)) &&
               // JS-file literals keep their paths — except, on the WasmGC
               // lanes, an npm package's own literal (@clack/prompts'
               // spinner result `{ start, …, get isCancelled() {} }`): its
@@ -393,7 +405,7 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
       const optionMember = isNodeOptionMember(p, ctx);
       if (
         computed && !optionMember &&
-        checker.declarationsOf(p).some((d) => d.getSourceFile().isDeclarationFile && !isDtsMirrorPath(d.getSourceFile().fileName))
+        checker.declarationsOf(p).some((d) => foreignDtsDecl(d, ctx.isStdlibFile))
       ) {
         return null;
       }
@@ -454,9 +466,11 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
     // indices, from folded numeric computed keys and quoted numeric keys)
     // enumerate FIRST ascending, then string keys in insertion order
     // (OrdinaryOwnPropertyKeys) — Object.keys/JSON/inspect all read it.
-    const declaredOrder = esOwnKeyOrder(fields.filter((f) => accessorSlotProp(f.name) === null).map((f) => f.name));
-    const hasAccessors = fields.some((f) => accessorSlotProp(f.name) !== null);
-    const memberOrder = hasAccessors ? [...new Set(fields.map((f) => accessorSlotProp(f.name)?.prop ?? f.name))] : undefined;
+    // The iterator slot is a SYMBOL key: no string-key order holds it.
+    const keyed = fields.filter((f) => f.internal !== true);
+    const declaredOrder = esOwnKeyOrder(keyed.filter((f) => accessorSlotProp(f.name) === null).map((f) => f.name));
+    const hasAccessors = keyed.some((f) => accessorSlotProp(f.name) !== null);
+    const memberOrder = hasAccessors ? [...new Set(keyed.map((f) => accessorSlotProp(f.name)?.prop ?? f.name))] : undefined;
     // GH #235: a mapped type over literal keys (`Record<"gmail" | "drive",
     // V>`, `Readonly<...>` of one) has no declaration order — the checker
     // lists its keys in the key union's order, not the order any value
@@ -464,7 +478,7 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
     // spread's result), wherever a key without a declaration of its own
     // lands. Such a shape keeps each record's own order (record-order.ts),
     // so a literal answers its spelling, as Node does.
-    const literalKeys = indexValue === undefined && fields.length > 1 &&
+    const literalKeys = indexValue === undefined && keyed.length > 1 &&
       fields.every((f) => accessorSlotProp(f.name) === null) &&
       props.some((p) => checker.declarationsOf(p).length === 0);
     fields.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
