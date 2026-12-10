@@ -14381,8 +14381,10 @@ stops by name where the value has any (SC1090), and Node runs on:
   dynamic one ("structuredClone of an array with named members …");
 - **dynamic deep equality** (`assert.deepStrictEqual` and its relatives
   over `unknown` or `any` operands: "deep equality over an array with named
-  members …"). Over static operands of such a core the comparison refuses
-  at build time.
+  members …"). Over static operands the comparison refuses at build time
+  whenever their core is one such values use: in a program that declares
+  `interface T extends Array<number> { tag: string }`, a deep comparison of
+  two plain `number[]` values refuses too, since either may be a `T`.
 
 A value with no named members passes all of these as the plain array or
 tuple it is.
