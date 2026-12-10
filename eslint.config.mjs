@@ -129,7 +129,6 @@ const SIZE_PENDING = [
   "frontend/lowering/exprs/object-literal.ts",
   // one 942-line function (lowerBinary); cut in a later refactor unit, not a pure move
   "frontend/lowering/exprs/binary.ts",
-  "frontend/lowering/lower-island.ts",
   // one 840-line function (collectGlobals); cut in a later refactor unit, not a pure move
   "frontend/lowering/modules/globals.ts",
   "frontend/lowering/lower-namespaces.ts",
