@@ -187,7 +187,7 @@ export const jsOpValuesPart = {
             // fence: every objLit key is statically known here (every
             // producer builds it as `jsMarshal(strLit(name))` — lower-
             // exprs.ts's pushProp, lowerer.ts's recordToJsvalHelper,
-            // lower-island.ts's namespace/object-literal builders, all
+            // lowering/island/'s namespace/object-literal builders, all
             // four checked), so the earliest possible loudness applies,
             // and it collapses the read-side asymmetry a runtime-only
             // fence would leave (`{__proto__:5}.__proto__` vs
@@ -197,7 +197,7 @@ export const jsOpValuesPart = {
             // The COMPUTED-key variant (`{[k]: v}` where the checker
             // cannot see the key's runtime value at all, "__proto__"
             // included) already refuses upstream, at the frontend
-            // (SC1090, lowering/exprs/expr-inner.ts and lower-island.ts's own "this
+            // (SC1090, lowering/exprs/expr-inner.ts and lowering/island/fetch.ts's own "this
             // property form" fences on non-identifier/non-string-literal
             // keys) — this is the LITERAL-key sibling of that same
             // boundary, just enforced here because the literal form
@@ -326,7 +326,7 @@ export const jsOpValuesPart = {
             // ToNumber with the object protocol (%w.dyn.toNumber: an own
             // valueOf/toString is called, its throw propagates) -- the
             // conversion a Math member's island argument rides too
-            // (lower-island.ts lowerMathArgs, board #263).
+            // (lowering/island/method-calls.ts lowerMathArgs, board #263).
             this.walkExpr(e.args[0]!);
             const a = this.acquireScratch(this.dyn.dynRef());
             code.localSet(a);

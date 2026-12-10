@@ -175,7 +175,12 @@ import { lowerTextCodecCall, checkTextCodecCtor } from "./builtins/text-codec.js
 import { lowerFsConstantsProperty, lowerBuiltinConstantsProperty, builtinConstantBindingOf, builtinConstantsDestructureDecl } from "./builtins/constants.js";
 import { lowerStringStaticCall, lowerStringLastIndexOfCall } from "./builtins/string-statics.js";
 import { lowerPromiseStaticCall } from "./builtins/promise-statics.js";
-import { isIslandExpr, islandFuncValueFence, islandRegexpOf, jsvalIn, requireDynamicApi, islandGlobalFnOf, lowerDynamicImportCall, lowerFetchCall, lowerIslandMethodCall, lowerMathProperty, npmPackageOf, npmMemberFence, npmPackageOfSymbol } from "./lower-island.js";
+import { isIslandExpr, requireDynamicApi, islandGlobalFnOf } from "./island/detect.js";
+import { islandFuncValueFence, islandRegexpOf, jsvalIn } from "./island/marshal-in.js";
+import { lowerDynamicImportCall } from "./island/dynamic-import.js";
+import { lowerFetchCall } from "./island/fetch.js";
+import { lowerIslandMethodCall, lowerMathProperty } from "./island/method-calls.js";
+import { npmPackageOf, npmMemberFence, npmPackageOfSymbol } from "./island/npm-fences.js";
 import { lowerHttpHeadersElement } from "./server/http-req.js";
 import { lowerNetModuleCall } from "./server/net-module.js";
 import { lowerServerMethodCall } from "./server/net-server.js";

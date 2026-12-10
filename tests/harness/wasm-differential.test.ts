@@ -1814,7 +1814,7 @@ const TIER_FLOOR: string[] = [
   // Increment 21, stage C (the import bridge — the closing stage): the
   // TLA/dynamic-import family's `jsBridgePromise` needs, plus the two
   // (PROMISE, method) invoke arms the spine's own synthesis calls
-  // (lower-island.ts:365–380 — `globalGet("Promise")` →
+  // (lowering/island/dynamic-import.ts lowerOwnModuleImport — `globalGet("Promise")` →
   // `callMethod("resolve")` → `jsMarshal(builder closure)` →
   // `callMethod("then")`, wrapped in `jsBridgePromise`). New machinery:
   // (1) `dynFromHelper`'s "promise" arm now direct-boxes an inner
