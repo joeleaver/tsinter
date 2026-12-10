@@ -90,7 +90,7 @@ function literalMembers(src: ts.Expression): { key: string; value: ts.Expression
   return out;
 }
 
-/** The Object.assign hook (object-static.ts, before its own forms). */
+/** The Object.assign hook (object-static-assign.ts, before its own forms). */
 export function lowerArrayExtrasAssign(L: Lowerer, call: ts.CallExpression): IrExpr | null {
   if (!L.sharedDynamic || call.arguments.length !== 2 || call.arguments.some((a) => ts.isSpreadElement(a))) return null;
   const [targetNode, srcNode] = call.arguments as unknown as [ts.Expression, ts.Expression];

@@ -325,7 +325,7 @@ export const libCallMathStringPart = {
         // register), bits second (splits +0 from -0, which compare
         // equal under f64.eq but differ under i64.reinterpret_f64).
         // Only ever reached for a statically-both-f64 pair
-        // (lowering/calls/object-static.ts's lowerObjectStaticCall, `lk==="f64" &&
+        // (lowering/calls/object-static-is.ts's lowerObjectIs, `lk==="f64" &&
         // rk==="f64"`); every other operand-kind pair is a DIFFERENT
         // IR node and never reaches here.
         if (e.fn === "num.sameValue") {
