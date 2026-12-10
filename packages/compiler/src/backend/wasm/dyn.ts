@@ -292,7 +292,7 @@ export class DynBuilder {
    * payload instead of the kind's vector / entry table: the static value
    * itself as the identity TOKEN, the interned type-key SIG (jsUnview's
    * check), the type's LABEL for the messages, and the compiled accessor
-   * closures the frontend built per static type (island-views.ts) — for
+   * closures the frontend built per static type (lowering/island-views/view-factory.ts) — for
    * an array or tuple [len, get, set, trunc], for a record [keys, get,
    * set] — every lane runs the same accessors.
    *
