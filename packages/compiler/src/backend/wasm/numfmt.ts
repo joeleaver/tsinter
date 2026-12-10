@@ -13,10 +13,12 @@
  * copy into an exact-length result. All output characters are ASCII, so
  * the result is ordinary UTF-16 string storage.
  *
- * Code layout: this file declares everything (types, data, globals,
- * functions) in one fixed order, interning the pow5 tables itself; each
- * function's body is emitted by its own module in numfmtb/, which gets
- * the shared declarations as a NumfmtCtx (numfmtb/ctx.ts).
+ * Code layout: this file declares the types, the pow5 table data, the
+ * globals and the functions in one fixed order; each function's body is
+ * emitted by its own module in numfmtb/, which gets the shared
+ * declarations as a NumfmtCtx (numfmtb/ctx.ts). f64ToStr's literal
+ * strings are interned by its body emitter (numfmtb/f64-to-str.ts) as the
+ * body is generated.
  *
  * Correctness bar: byte-exact against Node — S001's fuzz gate pins the
  * emitted formatter over 10^5 doubles plus the edge corpus in the wasm

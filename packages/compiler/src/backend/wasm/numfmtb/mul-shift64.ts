@@ -20,8 +20,8 @@ export function emitMulShift64(cx: NumfmtCtx, mulShift64: number): void {
   const HIGH1 = 5; // i64
   const HIGH0 = 6; // i64
   const T = 7; // i64 scratch for umul128 internals
-  // umul128(a, b) leaving (pLo → stack? no —) writes pLo into `loDst`
-  // and pHi into `hiDst`.
+  // umul128(a, b): writes pHi into `hiDst` and, unless `loDst` is null
+  // (high half only), pLo into `loDst`.
   const umul128 = (aLocal: number, bLocal: number, loDst: number | null, hiDst: number): void => {
     // b00 = aLo*bLo; b01 = aLo*bHi; b10 = aHi*bLo; b11 = aHi*bHi.
     // mid1 = b10 + (b00>>32); mid2 = b01 + (mid1 & M32);
