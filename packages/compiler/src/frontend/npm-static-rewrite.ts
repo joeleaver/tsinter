@@ -5,7 +5,7 @@
  * `Object.defineProperty(exports, 'n', { get })` family, and the
  * transpiler star re-exports (`__exportStar(require('./x'), exports)`,
  * `__reExport(target, require('./x'), module.exports)`). Node's CJS lexer
- * SEES those named exports (cjs-lexer.ts mirrors it exactly), so named
+ * SEES those named exports (cjs-lexer/lex.ts mirrors it exactly), so named
  * imports link under Node — but the inferred surface the opted-in
  * resolution feeds the checker is an opaque object, and every import site
  * reports "X has no exported member" (the SC0001 storm that used to gate
@@ -36,7 +36,7 @@
  *     runtime export object never carries).
  *
  * LEXER PARITY IS THE CONTRACT: the rewritten text must answer the SAME
- * name set to cjs-lexer.ts that the original answers to Node — named
+ * name set to cjs-lexer/lex.ts that the original answers to Node — named
  * imports must link exactly where Node's would. The table is formatted
  * for merve's byte rules (`name: IDENT,` — value ident runs directly
  * followed by ','), star re-exports ride spread entries (recorded as
@@ -74,7 +74,7 @@
  * offender attribution degrades the PACKAGE to the island with a note. */
 
 import ts from "typescript5";
-import { cjsLexedExportsOf } from "./cjs-lexer.js";
+import { cjsLexedExportsOf } from "./cjs-lexer/lex.js";
 import {
   isExportsIdent,
   isModuleExports,

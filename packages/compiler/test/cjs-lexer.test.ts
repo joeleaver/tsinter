@@ -2,13 +2,13 @@
  * Node v24.15.0 (import the CJS from ESM, read the namespace's own keys —
  * the lexed set materializes as bindings whether or not evaluation ever
  * assigns them), and the expectations below are Node's answers byte for
- * byte. The battery exists to keep cjs-lexer.ts pinned to the ORACLE, not
+ * byte. The battery exists to keep cjs-lexer/ pinned to the ORACLE, not
  * to any npm lexer: cjs-module-lexer 2.2.0 disagrees with Node on several
  * of these (the phantom "get" for identifier-named table getters, missed
  * `k: require(…)` value reexports, defineProperty poisoning, `require (`
  * spacing) and each disagreement is called out inline. */
 import { describe, expect, test } from "vitest";
-import { cjsLexedExportsOf, cjsLexerVisibleNames } from "../src/frontend/cjs-lexer.js";
+import { cjsLexedExportsOf, cjsLexerVisibleNames } from "../src/frontend/cjs-lexer/lex.js";
 
 interface Case {
   name: string;

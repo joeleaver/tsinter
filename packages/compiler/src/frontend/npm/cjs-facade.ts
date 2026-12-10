@@ -7,7 +7,7 @@
  * `Object.defineProperty(exports, "x", …)`, `module.exports = require(…)`
  * re-export forwarding, and the tsc/babel star-copy patterns. scriptc
  * holds every embedded CJS source at BUILD time, so the same detection
- * runs here through cjs-lexer.ts — the compiler's probed port of merve,
+ * runs here through cjs-lexer/lex.ts — the compiler's probed port of merve,
  * Node v24.15.0's vendored lexer. The npm package cjs-module-lexer is NOT
  * that lexer anymore and disagrees with it (a phantom "get" export for
  * `{ get a() {…} }` tables, missed `k: require(…)` value reexports), so

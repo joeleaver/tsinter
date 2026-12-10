@@ -23,7 +23,7 @@
  * read node_modules at runtime. Each CommonJS module additionally embeds a
  * synthesized ESM FACADE — default plus the named exports lexed from its
  * source with the compiler's quirk-faithful port of Node's vendored CJS
- * lexer (cjs-lexer.ts, the merve port program.ts also answers with) — so
+ * lexer (cjs-lexer/lex.ts, the merve port program.ts also answers with) — so
  * ES modules inside the graph named-import CJS files exactly like under
  * Node, including the failures: a name Node's lexer cannot see is absent
  * from the facade and the embedded import fails at engine link time just

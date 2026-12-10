@@ -108,7 +108,6 @@ const SIZE_PENDING = [
   // locals); not cut by a pure move
   "backend/wasm/reinterp/exec-at.ts",
   "backend/wasm/ropes.ts",
-  "frontend/cjs-lexer.ts",
   // one 818-line function (lowerBuiltinModuleCall); cut in a later refactor unit, not a pure move
   "frontend/lowering/builtins/module-call.ts",
   // one 1708-line function (lowerCallInner); cut in a later refactor unit, not a pure move
@@ -208,7 +207,10 @@ assertNoSizeGuardDirectives();
  * a style problem. */
 const TS5_ISLANDS = [
   "packages/compiler/src/frontend/npm/module-specifiers.ts",
-  "packages/compiler/src/frontend/cjs-lexer.ts",
+  "packages/compiler/src/frontend/cjs-lexer/tokens.ts",
+  "packages/compiler/src/frontend/cjs-lexer/named-exports.ts",
+  "packages/compiler/src/frontend/cjs-lexer/star-reexports.ts",
+  "packages/compiler/src/frontend/cjs-lexer/lex.ts",
   "packages/compiler/src/frontend/lowering/lower-comptime.ts",
   "packages/compiler/src/frontend/ts7/world-check.ts",
   // The provenance prescan parses files BEFORE any program world exists
@@ -217,7 +219,7 @@ const TS5_ISLANDS = [
   "packages/compiler/src/frontend/provenance.ts",
   // The bundler-emitted-CJS export rewrite runs inside the fs shadow,
   // BEFORE the 7.0.2 program reads the file — a text→text parser island
-  // beside cjs-lexer.ts (only strings cross its boundary).
+  // beside cjs-lexer/lex.ts (only strings cross its boundary).
   "packages/compiler/src/frontend/npm-static-rewrite.ts",
   "packages/compiler/src/frontend/npm-static-rewrite/cjs-shapes.ts",
   "packages/compiler/src/frontend/npm-static-rewrite/to-esm-interop.ts",

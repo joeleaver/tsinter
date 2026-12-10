@@ -1,7 +1,7 @@
 /* The walk that builds the npm runtime graph (npm.ts). */
 
 import { dirname, extname, resolve } from "node:path";
-import { cjsLexedExportsOf } from "../cjs-lexer.js";
+import { cjsLexedExportsOf } from "../cjs-lexer/lex.js";
 import {
   type EmbeddedFormat,
   type EmbeddedModule,
@@ -239,7 +239,7 @@ export class NpmGraphBuilder {
     return key;
   }
 
-  /** The cjs-lexer.ts pass over every embedded CommonJS module: lex the
+  /** The cjs-lexer/lex.ts pass over every embedded CommonJS module: lex the
    * export names exactly as Node's vendored lexer would, follow the
    * re-export forms (`module.exports = require(…)`, table spreads/values,
    * the tsc/babel star patterns) through the ALREADY-RESOLVED edges
