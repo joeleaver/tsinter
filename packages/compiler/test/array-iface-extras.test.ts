@@ -182,9 +182,11 @@ console.log(l.label.length);
 
 /* The table lives only where some core carries one: a program of plain
  * arrays and tuples, viewed from dynamic code, printed, frozen and
- * walked, builds none of its machinery (the struct slot, the lookups, the
- * dynamic hooks). The PR that added it checked the whole corpus's
- * modules byte for byte against the commit before it. */
+ * walked, and one that defines onto a dynamic object and lists a
+ * record's values, builds none of its machinery (the struct slot, the
+ * lookups, the dynamic hooks, PR 2's define and values helpers). Each PR
+ * checked the whole corpus's modules byte for byte against the commit
+ * before it (scripts/split-equiv.mjs). */
 test("AIX-06 a program without named members carries none of the extras machinery", async () => {
   const dir = join(scratch, "no-extras");
   mkdirSync(dir, { recursive: true });
@@ -198,9 +200,15 @@ console.log(d, Object.keys(d[0]), "0" in d[1], d[1][1]);
 Object.freeze(a);
 for (const k in a) console.log(k);
 console.log(Object.isFrozen(a), JSON.stringify(d));
+const o: any = {};
+Object.defineProperty(o, "x", { value: 1, enumerable: true });
+const r = { p: 1, q: 2 };
+console.log(o, Object.values(r), Object.entries(r), d.propertyIsEnumerable("0"));
 `,
   );
   const res = await compile(join(dir, "main.ts"), { outPath: join(dir, "p.wasm"), outDir: dir, backend: "wasm" });
   expect(res.ok).toBe(true);
-  expect(readFileSync(join(dir, "p.wasm")).includes("%w.extras")).toBe(false);
+  const bytes = readFileSync(join(dir, "p.wasm"));
+  // PR 1's slot and lookups; PR 2's define guard, key test and values walk
+  for (const name of ["%w.extras", "%xdg", "%xdk", "%xvals"]) expect(bytes.includes(name), name).toBe(false);
 });

@@ -29,6 +29,7 @@ import { BOOL, DYN, F64, JSVAL, STRING, VOID, typeKey, type IrExpr, type IrStmt,
 import type { Lowerer } from "../lowerer.js";
 import { crossesAsOwnView, ownViewExit } from "../ambient-own-view.js";
 import { addMessage, readOnlyMessage, str } from "../integrity-messages.js";
+import { noteExtrasCore } from "./live.js";
 
 const ref = (localId: string, type: IrType, loc: SrcLoc): IrExpr => ({ kind: "varRef", localId, type, loc });
 const js = (op: string, args: IrExpr[], loc: SrcLoc, extra: Record<string, unknown> = {}, type: IrType = JSVAL): IrExpr =>
@@ -38,7 +39,7 @@ const not = (e: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "unary", op: "!", opera
 const and = (left: IrExpr, right: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "logical", op: "&&", left, right, type: BOOL, loc });
 const ge = (left: IrExpr, n: number, loc: SrcLoc): IrExpr =>
   ({ kind: "bin", op: ">=", left, right: { kind: "numLit", value: n, type: F64, loc }, type: BOOL, loc }) as IrExpr;
-const throwType = (message: IrExpr, loc: SrcLoc): IrStmt => ({
+export const throwType = (message: IrExpr, loc: SrcLoc): IrStmt => ({
   kind: "exprStmt",
   expr: { kind: "libCall", fn: "error.nodeThrow", args: [{ kind: "numLit", value: 1, type: F64, loc }, str("", loc), message], type: VOID, loc },
   loc,
@@ -54,6 +55,19 @@ function hasOwn(tbl: IrExpr, key: string | IrExpr, loc: SrcLoc): IrExpr {
   return and(truthy(tbl, loc), { kind: "libCall", fn: "dyn.hasOwn", args: [d, k], type: BOOL, loc }, loc);
 }
 
+/** Is `key` a present member of the table local `tbl` (which may hold
+ * undefined) whose descriptor says it is not writable? */
+function readOnlyMember(tbl: IrExpr, key: string, loc: SrcLoc): IrExpr {
+  const desc: IrExpr = {
+    kind: "libCall",
+    fn: "om.getOwnPropertyDescriptor",
+    args: [tbl, { kind: "jsMarshal", value: str(key, loc), type: JSVAL, loc } as IrExpr],
+    type: JSVAL,
+    loc,
+  };
+  return and(hasOwn(tbl, key, loc), not(truthy(js("getProp", [desc], loc, { name: "writable" }), loc), loc), loc);
+}
+
 /** Is `key` (a string without effects) an own named member of the core
  * value `v` (an expression without effects)? Null when no value of
  * `v`'s core carries a table (LowererMode.extrasLive), so the caller's
@@ -67,6 +81,7 @@ export function extrasHasOwn(L: Lowerer, v: IrExpr, key: IrExpr, loc: SrcLoc): I
 /** The named member `key` of the core value `v` (an expression without
  * effects: a local), converted to the static type `t`. */
 export function extraGet(L: Lowerer, v: IrExpr, key: string, t: IrType, loc: SrcLoc): IrExpr {
+  noteExtrasCore(L, v.type);
   const tbl = L.declareHiddenLocal("%xt", JSVAL);
   const raw: IrExpr = {
     kind: "ternary",
@@ -85,6 +100,7 @@ export function extraGet(L: Lowerer, v: IrExpr, key: string, t: IrType, loc: Src
  * strict code and Object.assign throw Node's TypeError; sloppy code skips
  * a refused write. */
 export function extraSet(L: Lowerer, v: IrExpr, key: string, value: IrExpr, throwing: boolean, loc: SrcLoc): IrStmt {
+  noteExtrasCore(L, v.type);
   const tbl = L.declareHiddenMutableLocal("%xs", JSVAL);
   const t = (): IrExpr => ref(tbl.id, JSVAL, loc);
   const level: IrExpr = { kind: "typedLevel", value: v, type: F64, loc };
@@ -126,7 +142,8 @@ export function extraSet(L: Lowerer, v: IrExpr, key: string, value: IrExpr, thro
           // Not extensible (1) or sealed (2): only a present key takes it.
           cond: and(ge(l(), 1, loc), not(hasOwn(t(), key, loc), loc), loc),
           then: refuse(addMessage(str(key, loc), loc)),
-          else_: write,
+          // A member Object.defineProperty made read-only (define.ts).
+          else_: [{ kind: "if", cond: readOnlyMember(t(), key, loc), then: refuse(readOnlyMessage(str(key, loc), recv, loc)), else_: write, loc }],
           loc,
         }],
         loc,

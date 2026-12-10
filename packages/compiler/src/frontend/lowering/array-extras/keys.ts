@@ -9,6 +9,7 @@
 import * as ts from "../../ts7/adapter.js";
 import { BOOL, DYN, F64, STRING, arrayOf, typeKey, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import type { Lowerer } from "../lowerer.js";
+import { holeFencedArray } from "../exprs/holes.js";
 import { arrayIfaceOfType } from "./members.js";
 import { at, bindLocal, coreValue, tableOf } from "./table.js";
 
@@ -115,8 +116,13 @@ function keysOf(L: Lowerer, v: IrExpr, loc: SrcLoc): IrExpr {
 /** The lowered receiver when `node` may hold named members: an
  * array-extending interface's value, or a value of a core that some
  * interface's values share (LowererMode.extrasLive: a plain `number[]` or
- * tuple binding can hold the same value), else null. */
-function receiver(L: Lowerer, node: ts.Expression): IrExpr | null {
+ * tuple binding can hold the same value), else null. Every walk of the
+ * elements skips holes in Node, and this tier stores a hole as the
+ * element's undefined, so an array receiver passes through the hole
+ * fence (SEMANTICS.md S119) under `what`: once the program has made a
+ * hole and the array holds an undefined element, the walk stops by name
+ * instead of listing it. */
+export function extrasReceiver(L: Lowerer, node: ts.Expression, what: string): IrExpr | null {
   if (!L.sharedDynamic) return null;
   const tsT = L.typeOf(node);
   if (arrayIfaceOfType(L, tsT) === null) {
@@ -124,12 +130,12 @@ function receiver(L: Lowerer, node: ts.Expression): IrExpr | null {
     if (t === null || !L.extrasLive.has(typeKey(t))) return null;
   }
   const v = L.lowerExpr(node);
-  return coreValue(L, v) ? v : null;
+  return coreValue(L, v) ? holeFencedArray(L, v, what, at(node)) : null;
 }
 
 /** `Object.keys(v)` over an array-extending interface's value. */
 export function lowerArrayExtrasKeys(L: Lowerer, arg: ts.Expression): IrExpr | null {
-  const v = receiver(L, arg);
+  const v = extrasReceiver(L, arg, "Object.keys");
   if (v === null) return null;
   const loc = at(arg);
   return keysOf(L, v, loc);
@@ -141,7 +147,7 @@ export function arrayExtrasForIn(
   L: Lowerer,
   stmt: ts.ForInStatement,
 ): { decl: IrStmt; keys: IrExpr; guard: ((k: IrExpr) => IrExpr) | undefined } | null {
-  const v = receiver(L, stmt.expression);
+  const v = extrasReceiver(L, stmt.expression, "for-in");
   if (v === null) return null;
   const loc = at(stmt);
   const [decl, get] = bindLocal(L, v, "%xkv");

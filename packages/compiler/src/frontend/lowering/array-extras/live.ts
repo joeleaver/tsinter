@@ -8,8 +8,27 @@
  * previous pass found (LowererMode.extrasLive): lower-entry.ts lowers
  * again with the larger set when a pass finds a core it did not know.
  * A program with no named member never emits the node and lowers once,
- * as it did before. */
+ * as it did before. A pass that refused builds no module to scan, yet a
+ * refusal may be one the larger set lifts (`Object.keys` of a plain
+ * `number[]` that a define gave a member), so the sites that make the
+ * node also note their core here (noteExtrasCore) and lower-entry.ts
+ * reads the notes of a failed pass. */
 import { typeKey, type IrModule, type IrType } from "../../../ir/nodes.js";
+
+const noted = new WeakMap<object, Set<string>>();
+
+/** Records that a site of the pass `L` (a Lowerer) made `arrExtras` over
+ * a value of core type `t`. */
+export function noteExtrasCore(L: object, t: IrType): void {
+  let s = noted.get(L);
+  if (s === undefined) noted.set(L, (s = new Set()));
+  s.add(typeKey(t));
+}
+
+/** The cores the pass `L` noted (empty when it noted none). */
+export function notedExtrasCores(L: object): ReadonlySet<string> {
+  return noted.get(L) ?? new Set();
+}
 
 /** The typeKeys of the `arrExtras` operands in `mod`. */
 export function extrasCoreKeys(mod: IrModule): Set<string> {

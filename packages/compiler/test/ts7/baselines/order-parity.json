@@ -9113,6 +9113,30 @@
     "<repo>/tests/corpus/3094-array-iface-dyn.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/3095-array-iface-define-contacts.ts": {
+   "order": [
+    "<repo>/tests/corpus/3095-array-iface-define-contacts.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3096-array-iface-define-strict.ts": {
+   "order": [
+    "<repo>/tests/corpus/3096-array-iface-define-strict.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3097-array-iface-define-sloppy/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3097-array-iface-define-sloppy/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3098-array-iface-values-entries.ts": {
+   "order": [
+    "<repo>/tests/corpus/3098-array-iface-values-entries.ts"
+   ],
+   "diags": []
   }
  }
 }
