@@ -5,7 +5,7 @@
  * one, or a delete moves it to its own stored order, which every key
  * surface reads — Object.keys/values/entries, for-in, JSON.stringify,
  * util.inspect, `in`, Object.hasOwn, spread, Object.assign and the shared
- * dynamic view (frontend/lowering/record-order.ts).
+ * dynamic view (frontend/lowering/record-order/).
  *
  * Every row equals Node (spawned at test time), on the wasm lane and, in
  * the second describe, on the wasm-native lane. */

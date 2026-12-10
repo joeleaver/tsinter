@@ -234,7 +234,7 @@ export type IrExprDyn =
    * keys take no marker, JS lists them first) — or the array slot's
    * undefined while the record is on the
    * FAST PATH, whose own keys are the declared order filtered by the
-   * SEMANTICS.md S091 key rule (lowering/record-order.ts). With `hi`, the
+   * SEMANTICS.md S091 key rule (lowering/record-order/). With `hi`, the
    * fast path's high-water mark instead (f64: 0 unknown, else 2 + the
    * highest field number holding a non-index key, or 1 for none).
    * `undefSlots` modules only. Borrowed; never throws. */

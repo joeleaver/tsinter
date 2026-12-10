@@ -13,7 +13,7 @@ import { lowerEs5Ref, lowerObjModelDelete, lowerObjModelInstanceof, lowerObjMode
 import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Lowerer } from "../lowerer.js";
-import { forgetSpreadSnapshots } from "../record-order.js";
+import { forgetSpreadSnapshots } from "../record-order/copies.js";
 import {
   BOOL,
   FN_PROTO_STUB,

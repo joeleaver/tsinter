@@ -3,7 +3,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { classInstanceRestValue, noteRecordRest } from "../class-rest.js";
-import { orderNoteCopy } from "../record-order.js";
+import { orderNoteCopy } from "../record-order/copies.js";
 import { DYN, F64, IrExpr, IrStmt, IrType, JSVAL, STRING, SrcLoc, isUnitType, shapeFieldCopy } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { STR_METHODS } from "../surfaces/methods.js";

@@ -120,7 +120,7 @@ function collectLiterals(cx: WidthCx, e: IrExpr, k: string, out: FoundLit[], ord
   }
 }
 
-/** GH #132's `%ord.<n>(lit) -> lit` (record-order.ts orderNoteLiteral):
+/** GH #132's `%ord.<n>(lit) -> lit` (record-order/literals.ts orderNoteLiteral):
  * the literal itself, with its spelling noted as its key order. Answers
  * the noted value, or null when `e` is not such a note. */
 export function orderNoted(e: IrExpr): IrExpr | null {
