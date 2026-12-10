@@ -4,15 +4,8 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrType, arrayOf, STRING } from "../../../../../ir/nodes.js";
-import {
-  CP_CODES,
-  SR_ERR_CODE,
-  SR_HAS_STATUS,
-  SR_SIGNAL,
-  SR_STATUS,
-  SR_STDERR,
-  SR_STDOUT,
-} from "../../../childproc.js";
+import { CP_CODES } from "../../../childprocb/abi.js";
+import { SR_ERR_CODE, SR_HAS_STATUS, SR_SIGNAL, SR_STATUS, SR_STDERR, SR_STDOUT } from "../../../childprocb/layout.js";
 import { errnoIndex } from "../../../os-names.js";
 import { CH_CODE, CH_ERR, CH_HAS_PID, CH_KILLED, CH_OUT, CH_PID, CH_SIGNAL, CH_STATE } from "../../../childasyncb/layout.js";
 import { Code } from "../../../code.js";
