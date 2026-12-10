@@ -15,7 +15,7 @@ import {
 } from "../exprs/undef-values.js";
 import { lowerMemberRecv } from "../exprs/undef-guards.js";
 import { isRequireMainFilename } from "../exprs/module-reads.js";
-import { lowerReplaceCall } from "../lower-regex.js";
+import { lowerReplaceCall } from "../regex/replace.js";
 import { locOf } from "../../program.js";
 import { own } from "../own.js";
 
@@ -63,7 +63,7 @@ import { own } from "../own.js";
     // undefined on the WasmGC lanes, "" on c/llvm — S064), reading
     // and writing lastIndex on a global or sticky regex (board #301). A
     // result bound to a local keeps its `.index`/`.input` in hidden
-    // companions (lower-regex.ts execCompanionFor).
+    // companions (regex/exec-companion.ts execCompanionFor).
     if (receiverKind === "regex" && name === "exec") {
       if (call.arguments.length !== 1) return null; // exec takes exactly the subject
       const companion = L.execCompanionFor(call);
@@ -163,7 +163,7 @@ import { own } from "../own.js";
       (name === "replace" || name === "replaceAll" || name === "split")
     ) {
       // Board #301: function replacers (either pattern kind) and the
-      // string-pattern template forms — lower-regex.ts.
+      // string-pattern template forms — regex/replace.ts.
       if (name !== "split" && dynReceiver === undefined) {
         const r = lowerReplaceCall(L, call, access, lowerReceiver);
         if (r !== null) return r;

@@ -10,7 +10,7 @@ import { isJsSourceFile, locOf, requireSpecOf } from "../../program.js";
 import { isProvenanceSourceFile } from "../../provenance-registry.js";
 import { builtinNamespaceDestructureModuleOf } from "../builtins/imports.js";
 import { canonicalBuiltinModule } from "../../shared.js";
-import { lowerExecCompanionDecl } from "../lower-regex.js";
+import { lowerExecCompanionDecl } from "../regex/exec-companion.js";
 import { directMatchAllCallOf } from "./for-of-iterators.js";
 
 /** `const X = /* @__PURE__ *\/ makeX()` at a module's top level: every

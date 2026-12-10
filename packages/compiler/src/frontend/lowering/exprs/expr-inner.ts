@@ -83,7 +83,7 @@ import { lowerTaggedTemplate } from "../calls/tagged-template.js";
 import { v8SpreadSpelling } from "../calls/v8-spelling.js";
 import { nullishGenericBindingUnitOf } from "../calls/nullish-bindings.js";
 import { mixinFnOfCallee } from "../lower-mixins.js";
-import { lowerExecCompanionRead } from "../lower-regex.js";
+import { lowerExecCompanionRead } from "../regex/exec-companion.js";
 import { underConstAssertion } from "../../types/const-assertion.js";
 import { unitOnlyUnion } from "../../types/type-queries.js";
 import { lowerYield } from "../lower-generators.js";
@@ -2058,7 +2058,7 @@ export function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
       // Node's undefined when the pattern has no named groups) — see
       // lowerMatchGroupsRead.
       // Board #301: `.index` / `.input` / `.groups` of an exec/match result
-      // binding with hidden companions (lower-regex.ts).
+      // binding with hidden companions (regex/exec-companion.ts).
       {
         const c = lowerExecCompanionRead(L, expr);
         if (c !== null) return c;

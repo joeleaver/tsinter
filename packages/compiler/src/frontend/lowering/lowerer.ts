@@ -149,7 +149,7 @@ import { lowerRecordOvfCaptureHelper } from "./containers/index-capture.js";
 import { lowerEnvToPairsHelper } from "./containers/index-merge.js";
 import { lowerSetMethodCall, lowerSetForEachCall, buildSetForEachFn } from "./containers/set.js";
 import { lowerRegexMethodCall, lowerStringMethodCall } from "./containers/string-regex.js";
-import { companionRejectionReason, execCompanionFor, type ExecCompanionEntry, type ExecCompanionUse } from "./lower-regex.js";
+import { companionRejectionReason, execCompanionFor, type ExecCompanionEntry, type ExecCompanionUse } from "./regex/exec-companion.js";
 import { lowerStreamModuleCall } from "./stream/module-calls.js";
 import { lowerEmitOverrideSpec, type EmitSpecCtx, type EmitSpecRequest } from "./events/emit-overrides.js";
 import { builtinImportOf, stripTypeCasts, fencedBuiltinImportOf } from "./builtins/imports.js";
@@ -485,7 +485,7 @@ export class Lowerer {
    * walk falls back to the plain array walk and the fence). */
   readonly matchAllDrainIndexes = new Map<ts.Symbol, { idxsLocalId: string; ctx: FnCtx }>();
   /** Board #301: exec/match result bindings whose `.index` / `.input` /
-   * `.groups` live in hidden companions (lower-regex.ts): every write to
+   * `.groups` live in hidden companions (regex/exec-companion.ts): every write to
    * the binding is a direct exec/match call (or null) in the declaring
    * function, so the companions always describe the current value. */
   readonly execCompanions = new Map<ts.Symbol, ExecCompanionEntry>();
