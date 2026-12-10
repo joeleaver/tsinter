@@ -34,7 +34,7 @@ export function noteWrite(cx: WidthCx, key: string): void {
 }
 
 /** `view`: the value escapes only as the argument of a view factory
- * (island-views.ts) — dynamic code reaches it through the view, whose
+ * (island-views/view-factory.ts) — dynamic code reaches it through the view, whose
  * stores are noted as dynamic writes where they are made. */
 export function escape(cx: WidthCx, t: IrType, w: boolean, view = false, spec = false): void {
   const k = `${w ? "w" : "r"}${view ? "v" : ""}${spec ? "s" : ""}${tkey(t)}`;
@@ -44,7 +44,7 @@ export function escape(cx: WidthCx, t: IrType, w: boolean, view = false, spec = 
 }
 
 export function noteDynWrite(cx: WidthCx, recv: IrExpr | null, method?: string, key?: string): void {
-  // A view's own accessors (island-views.ts) write only the fresh
+  // A view's own accessors (island-views/view-factory.ts) write only the fresh
   // values they build (a keys list, a snapshot); their stores into the
   // typed value are typed writes, noted as such.
   if (/^%view\./.test(cx.curFn)) return;

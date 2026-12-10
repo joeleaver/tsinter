@@ -366,8 +366,8 @@ export const dynFromPart = {
         // adapter, is representation-safe for this inner shape exactly
         // as it already is for literal "dyn". This is what the dynamic-
         // import bridge's own ASYNC builder closures need: their
-        // declared return is ALWAYS `promise<jsval>` (lower-island.ts:
-        // 371), boxed through THIS helper by their FUNC thunk's return
+        // declared return is ALWAYS `promise<jsval>` (lowering/island/
+        // dynamic-import.ts lowerOwnModuleImport), boxed through THIS helper by their FUNC thunk's return
         // conversion — exercised by every async member of the ten
         // TLA/import claims below.
         //

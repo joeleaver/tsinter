@@ -1,0 +1,249 @@
+/* The island method-call surface: `Math.<fn>(...)` and the number/string
+ * methods the static runtime does not implement, `Math.PI` and the other
+ * value properties, and a Math member's ToNumber'd arguments. */
+import { boolToNumber, toNumberCanon } from "../exprs/undef-values.js";
+import { undefCallSpreadGuard } from "../exprs/undef-guards.js";
+import * as ts from "../../ts7/adapter.js";
+import type { Lowerer } from "../lowerer.js";
+import { BOOL, DYN, F64, IrExpr, JSVAL, STRING } from "../../../ir/nodes.js";
+import { ISLAND_SURFACE, IslandFnEntry } from "../surfaces/island.js";
+import { MATH_CONSTANTS, STATIC_MATH_FNS } from "../surfaces/math-number.js";
+import { locOf } from "../../program.js";
+import { own } from "../own.js";
+
+/** Method calls on the island-backed ambient surface: `Math.<fn>(...)`
+   * (the engine's own Math object executes) and the number/string methods
+   * the static runtime doesn't implement (`x.toPrecision(2)`,
+   * `s.replace("a", "b")`, ...). Each site is self-contained — the receiver
+   * and arguments marshal in, the engine executes with JS-exact semantics,
+   * and the result exits (validated) to the DECLARED static return type,
+   * so no jsval leaks into the program's types. tsc has already checked
+   * receiver, arity, and argument types against ambient/scriptc.d.ts; an
+   * ambient member missing from ISLAND_SURFACE returns null into the
+   * existing generic rejections. */
+  export function lowerIslandMethodCall(L: Lowerer, call: ts.CallExpression,
+    access: ts.PropertyAccessExpression,): IrExpr | null {
+    if (L.chainBlocked(access, call)) return null;
+    const name = access.name.text;
+    const loc = locOf(call);
+    const finish = (receiver: IrExpr, entry: IslandFnEntry): IrExpr => {
+      const args = call.arguments.map((a) => L.jsvalIn(L.lowerExpr(a), a));
+      const result: IrExpr = {
+        kind: "jsOp", op: "callMethod", name, args: [receiver, ...args], type: JSVAL, loc,
+      };
+      return { kind: "jsExit", value: result, type: entry.ret, loc };
+    };
+    // `AbortSignal.timeout(ms)` / `.abort(reason?)` / `.any(signals)` —
+    // the fetch-cancellation ambient: the engine's own AbortSignal mints
+    // the signal, which stays a HANDLE (its checker type, AbortSignal,
+    // maps to jsval — see ISLAND_AMBIENT_TYPES) so it can ride a
+    // RequestInit literal into fetch without a JSON detour. The prelude
+    // implements all three statics.
+    {
+      const sigMember = L.stdlibGlobalMember(access, "AbortSignal");
+      if (
+        (sigMember === "timeout" || sigMember === "abort" || sigMember === "any") &&
+        call.arguments.length <= 1 &&
+        (sigMember === "abort" || call.arguments.length === 1)
+      ) {
+        if (!L.hostFetch) L.requireDynamicApi(`'AbortSignal.${sigMember}'`, call);
+        const args = call.arguments.map((a) => L.jsvalIn(L.lowerExpr(a), a));
+        const signalGlobal: IrExpr = {
+          kind: "jsOp", op: "globalGet", name: "AbortSignal", args: [], type: JSVAL, loc,
+        };
+        return {
+          kind: "jsOp", op: "callMethod", name: sigMember,
+          args: [signalGlobal, ...args], type: JSVAL, loc,
+        };
+      }
+    }
+    const isMath = L.stdlibGlobalMember(access, "Math") !== null;
+    // Math is STATIC on every lane (SEMANTICS.md S100): each member is one
+    // libCall that IS the JS operation -- no island, no --dynamic. The
+    // tabled arity (any plain arity for the variadic min/max/hypot) with
+    // plain (non-spread) arguments takes this path; other forms fall
+    // through to the spread fold below or the lib fence.
+    const staticMath = isMath ? own(STATIC_MATH_FNS, name) : undefined;
+    if (
+      staticMath &&
+      call.arguments.every((a) => !ts.isSpreadElement(a)) &&
+      (staticMath.variadic === true || call.arguments.length === staticMath.arity)
+    ) {
+      // Math.max/Math.min at ANY plain arity — Node's are variadic. The
+      // spec's reduction is a left fold of the same NaN-poisoning
+      // ±0-ordered scalar compare the two-arg form lowers to, so n
+      // arguments nest n-1 scalar calls (arguments still evaluate left to
+      // right, before any compare that involves them). One argument is
+      // compared with the fold's seed, and zero arguments are the seed
+      // itself: -Infinity for max, +Infinity for min, exactly Node.
+      if (name === "max" || name === "min") {
+        if (call.arguments.length === 0) {
+          return { kind: "numLit", value: name === "max" ? -Infinity : Infinity, type: F64, loc };
+        }
+        const args = lowerMathArgs(L, name, call);
+        // One argument folds against the seed too (V8 does: a NaN answer is
+        // then the compare's NaN -- 0xfff8000000000000 on x86-64 -- not
+        // the argument's own bits).
+        let acc: IrExpr =
+          args.length === 1
+            ? {
+                kind: "libCall",
+                fn: staticMath.fn,
+                args: [{ kind: "numLit", value: name === "max" ? -Infinity : Infinity, type: F64, loc }, args[0]!],
+                type: F64,
+                loc,
+              }
+            : args[0]!;
+        for (let i = 1; i < args.length; i++) {
+          acc = { kind: "libCall", fn: staticMath.fn, args: [acc, args[i]!], type: F64, loc };
+        }
+        return acc;
+      }
+      return { kind: "libCall", fn: staticMath.fn, args: lowerMathArgs(L, name, call), type: F64, loc };
+    }
+    // `Math.max(...xs)` / `Math.min(...xs)` over a number[]: a STATIC
+    // runtime fold (JS-exact: NaN poisons, ±0 order by the JS rules, the
+    // empty array yields ∓Infinity like the zero-arg calls). Only the
+    // exact one-spread form lowers; mixed spread/positional argument lists
+    // keep the nest-calls fence.
+    if (
+      isMath &&
+      (name === "max" || name === "min") &&
+      call.arguments.length === 1 &&
+      ts.isSpreadElement(call.arguments[0]!)
+    ) {
+      const spread = call.arguments[0]! as ts.SpreadElement;
+      const src = undefCallSpreadGuard(L, L.lowerExpr(spread.expression), spread.expression, locOf(spread));
+      if (src.type.kind !== "array" || src.type.elem.kind !== "f64") {
+        L.unsupported(
+          "SC1090",
+          spread,
+          `spreading '${L.fmt(src.type)}' into Math.${name} (only a number[] spreads)`,
+        );
+      }
+      const folded: IrExpr = {
+        kind: "libCall",
+        fn: name === "max" ? "math.maxArr" : "math.minArr",
+        args: [src],
+        type: F64,
+        loc,
+      };
+      // Unit U (SEMANTICS.md S119): an undefined element is NaN to the fold.
+      return L.undefSlots ? toNumberCanon(L, folded) : folded;
+    }
+    const kind = L.mapTypeOf(L.typeOf(access.expression))?.kind;
+    const entry =
+      kind === "f64"
+        ? own(ISLAND_SURFACE.number, name)
+        : kind === "string"
+          ? own(ISLAND_SURFACE.string, name)
+          : undefined;
+    if (!entry || call.arguments.length !== entry.args.length) return null;
+    if (!L.isStdlibMember(access)) return null;
+    L.requireDynamicApi(
+      `'.${name}()' on ${kind === "f64" ? "numbers" : "strings"}`,
+      call,
+    );
+    return finish(L.jsvalIn(L.lowerExpr(access.expression), access.expression), entry);
+  }
+
+/** `Math.PI` / `Math.E` and the other value properties: each folds to its
+   * number (MATH_CONSTANTS -- the same bits on every engine), on every lane.
+   * Math methods referenced without a call are rejected specifically (no
+   * value form exists). Null for non-Math receivers (the property chain
+   * keeps trying). */
+  export function lowerMathProperty(L: Lowerer, expr: ts.PropertyAccessExpression): IrExpr | null {
+    const member = L.stdlibGlobalMember(expr, "Math");
+    if (member === null) return null;
+    const loc = locOf(expr);
+    const value = own(MATH_CONSTANTS, member);
+    if (value !== undefined) return { kind: "numLit", value, type: F64, loc };
+    if (own(STATIC_MATH_FNS, member) !== undefined) {
+      L.unsupported("SC1090", expr, `Math methods as values (call '${member}' directly)`);
+    }
+    return null; // declared-but-untabled members fall through generically
+  }
+
+/** A Math member's arguments, each converted with ECMA-262 ToNumber (the
+   * spec's first step in every Math function -- board #263, SEMANTICS.md
+   * S104): a number is itself; a string converts by StringToNumber and a
+   * boolean to 0/1; an `undefined` / `null` literal is NaN / 0; a
+   * checked-dynamic `any` value goes through dyn.toNumber and an island
+   * value through the engine's own unary plus -- both call an object's
+   * valueOf/toString -- and any other JSON-safe type (a union with unit
+   * arms, a unit-typed expression) crosses into a dyn value first. Node
+   * evaluates EVERY argument before converting any, and a conversion that
+   * can run user code (a dynamic argument's valueOf) can change what a
+   * later argument reads, so when a dynamic argument precedes a
+   * non-literal one each non-literal argument is first evaluated, left to
+   * right, into a hidden local, and only then converted (sequenced through
+   * the first argument's position: an always-true condition that performs
+   * the stores). */
+  function lowerMathArgs(L: Lowerer, _name: string, call: ts.CallExpression): IrExpr[] {
+    const isLiteral = (e: IrExpr): boolean => e.kind === "numLit" || e.kind === "strLit" || e.kind === "boolLit";
+    const raw = call.arguments.map((a, i): IrExpr => {
+      const e = L.lowerExpr(a);
+      switch (e.type.kind) {
+        case "f64": case "string": case "bool": case "dyn": case "jsval":
+          return e;
+        default:
+          if (e.kind === "unitLit") {
+            return { kind: "numLit", value: e.unit === "null" ? 0 : NaN, type: F64, loc: e.loc };
+          }
+          if (L.dynConvertible(e.type)) return { kind: "dynFrom", value: e, type: DYN, loc: e.loc };
+          return L.coerceInto(call.arguments[i]!, e, F64);
+      }
+    });
+    const convert = (e: IrExpr): IrExpr => {
+      const loc = e.loc;
+      switch (e.type.kind) {
+        case "string":
+          return { kind: "libCall", fn: "num.fromString", args: [e], type: F64, loc };
+        case "bool":
+          return boolToNumber(L, e, loc);
+        case "f64":
+          // Unit U (SEMANTICS.md S119): ToNumber of an undefined number.
+          return toNumberCanon(L, e);
+        case "dyn":
+          return { kind: "libCall", fn: "dyn.toNumber", args: [e], type: F64, loc };
+        case "jsval":
+          return {
+            kind: "jsExit",
+            value: { kind: "jsOp", op: "plus", args: [e], type: JSVAL, loc },
+            type: F64,
+            loc,
+          };
+        default:
+          return e;
+      }
+    };
+    const firstDynamic = raw.findIndex((e) => e.type.kind === "dyn" || e.type.kind === "jsval");
+    if (firstDynamic < 0 || !raw.some((e, j) => j > firstDynamic && !isLiteral(e))) return raw.map(convert);
+    // Evaluate first, convert after: every non-literal argument into a hidden local.
+    const stores: IrExpr[] = [];
+    const reads = raw.map((e): IrExpr => {
+      if (isLiteral(e)) return e;
+      const loc = e.loc;
+      const t = L.declareHiddenMutableLocal("%mathArg", e.type);
+      const store: IrExpr = { kind: "assignExpr", localId: t.id, value: e, type: e.type, loc };
+      // A side-effect-free boolean over the stored value, so the store runs exactly once.
+      const test: IrExpr =
+        e.type.kind === "f64"
+          ? { kind: "bin", op: "<", left: store, right: { kind: "numLit", value: 0, type: F64, loc }, type: BOOL, loc }
+          : e.type.kind === "string"
+            ? { kind: "strEq", negated: false, left: store, right: { kind: "strLit", value: "", type: STRING, loc }, type: BOOL, loc }
+            : e.type.kind === "bool"
+              ? store
+              : e.type.kind === "dyn"
+                ? { kind: "dynTest", test: "null", value: store, type: BOOL, loc }
+                : { kind: "jsOp", op: "truthy", args: [store], type: BOOL, loc };
+      stores.push({ kind: "logical", op: "||", left: test, right: { kind: "boolLit", value: true, type: BOOL, loc }, type: BOOL, loc });
+      return { kind: "varRef", localId: t.id, type: e.type, loc };
+    });
+    const out = reads.map(convert);
+    const loc = out[0]!.loc;
+    let cond = stores[0]!;
+    for (let i = 1; i < stores.length; i++) cond = { kind: "logical", op: "&&", left: cond, right: stores[i]!, type: BOOL, loc };
+    out[0] = { kind: "ternary", cond, then: out[0]!, else_: { kind: "numLit", value: NaN, type: F64, loc }, type: F64, loc };
+    return out;
+  }

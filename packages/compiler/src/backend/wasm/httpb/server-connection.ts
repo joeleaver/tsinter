@@ -8,7 +8,7 @@ import { A, type X } from "../asm.js";
 import { F64, I32 } from "../module.js";
 import { NET_LISTS } from "../netb/lists.js";
 import { NET_SOCK_HTTP } from "../netb/layout.js";
-import { HTTP_REQUEST } from "../http-llhttp.js";
+import { HTTP_REQUEST } from "../llhttpb/constants.js";
 import { kEndEmitted, kResumeScheduled } from "./bits.js";
 import {
   EQ_HEAP,

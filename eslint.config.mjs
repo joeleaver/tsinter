@@ -95,7 +95,6 @@ const SIZE_PENDING = [
   // one 1452-line method (invokeRaw: the per-name prototype-method ladder) whose body is one build over shared locals
   // and closures (argAt, bailIfPending, loadArr, forLoop, ...); not cut by a pure move
   "backend/wasm/dynb/invoke-raw.ts",
-  "backend/wasm/http-llhttp.ts",
   // one 1096-line method (dynV: the dyn walker) whose body is one build over shared locals and closures; not cut by a
   // pure move
   "backend/wasm/inspb/dyn-walk.ts",
@@ -114,7 +113,6 @@ const SIZE_PENDING = [
   "backend/wasm/ropes.ts",
   "backend/wasm/url-idna.ts",
   "frontend/cjs-lexer.ts",
-  "frontend/lowering/island-views.ts",
   // one 818-line function (lowerBuiltinModuleCall); cut in a later refactor unit, not a pure move
   "frontend/lowering/builtins/module-call.ts",
   // one 1708-line function (lowerCallInner); cut in a later refactor unit, not a pure move
@@ -127,7 +125,6 @@ const SIZE_PENDING = [
   "frontend/lowering/exprs/object-literal.ts",
   // one 942-line function (lowerBinary); cut in a later refactor unit, not a pure move
   "frontend/lowering/exprs/binary.ts",
-  "frontend/lowering/lower-island.ts",
   // one 840-line function (collectGlobals); cut in a later refactor unit, not a pure move
   "frontend/lowering/modules/globals.ts",
   "frontend/lowering/lower-namespaces.ts",

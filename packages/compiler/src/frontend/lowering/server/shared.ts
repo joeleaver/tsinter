@@ -1,5 +1,5 @@
 /* The server-surface lowering (node:net, node:http, node:https,
- * node:http2, node:tls — the spoke-module pattern, like lower-island.ts):
+ * node:http2, node:tls — the spoke-module pattern, like island/):
  * the helpers its modules share. Listener/callback arguments (pinned
  * closure shapes, discarded return values, dyn callbacks), statement-
  * position checks for void-result calls, and handle-kind receivers.
