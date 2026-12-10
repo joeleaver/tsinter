@@ -325,7 +325,7 @@ export const MAY_THROW_BYTES_METHODS: ReadonlySet<IrBytesIntrinsicMethod> = new 
  * `replace`/`replaceAll`/`split` take a STRING receiver with args[0] the
  * regex and (for the replaces) args[1] the replacement template. A
  * FUNCTION replacement lowers through `collect`/`collectAll` plus a lifted
- * loop the frontend builds (lower-regex.ts), so no backend calls user
+ * loop the frontend builds (lowering/regex/replace.ts), so no backend calls user
  * code from inside a match. `replaceAll` THROWS Node's TypeError when the
  * regex lacks /g (catchable, every lane). `split` SPLICES capture groups'
  * values into the result on every lane (S066). Backends' may-throw

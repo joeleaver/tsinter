@@ -22,7 +22,7 @@ import { isChildSurfaceMember } from "../surfaces/provenance.js";
 import { neverTaintedJsType } from "../binding-types.js";
 import { own } from "../own.js";
 import { typedCtorOfStatic } from "../typed-ctor-value.js";
-import { lowerRegexMemberRead } from "../lower-regex.js";
+import { lowerRegexMemberRead } from "../regex/members.js";
 import { lowerBigIntStatsProperty } from "../lower-bigint.js";
 import { undefRecvGuardFor } from "./undef-guards.js";
 
