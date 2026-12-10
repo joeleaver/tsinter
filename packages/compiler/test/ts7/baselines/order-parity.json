@@ -6470,6 +6470,13 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3060-program-dts-records/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3060-program-dts-records/setup.ts",
+    "<repo>/tests/corpus/3060-program-dts-records/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/400-fib.ts": {
    "order": [
     "<repo>/tests/corpus/400-fib.ts"
