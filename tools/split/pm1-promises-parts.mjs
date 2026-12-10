@@ -80,13 +80,13 @@ export const REPOINTS = [
   // Where each split class's parts are checked.
   [
     "packages/compiler/test/wasm-install-part.test.ts",
-    " * wasm-install-part-uri.test.ts (the URI-codec and base64 builder) and\n * wasm-install-part-casing.test.ts (the case-conversion builder). */",
-    " * wasm-install-part-uri.test.ts (the URI-codec and base64 builder),\n * wasm-install-part-casing.test.ts (the case-conversion builder) and\n * wasm-install-part-promises.test.ts (the promise runtime's builder). */",
+    " * wasm-install-part-fetch.test.ts (the fetch() builder) and\n * wasm-install-part-fs-ladders.test.ts (the fs argument-validation\n * ladders' builder). */",
+    " * wasm-install-part-fetch.test.ts (the fetch() builder),\n * wasm-install-part-fs-ladders.test.ts (the fs argument-validation\n * ladders' builder) and\n * wasm-install-part-promises.test.ts (the promise runtime's builder). */",
   ],
   // The list of split classes.
   [
     "AGENTS.md",
-    "`UriBuilder` (`backend/wasm/uri.ts`, parts under `backend/wasm/urib/`) and\n`CasingBuilder` (`backend/wasm/casing.ts`, parts under `backend/wasm/casingb/`)\nare split the same way.\n",
-    "`UriBuilder` (`backend/wasm/uri.ts`, parts under `backend/wasm/urib/`),\n`CasingBuilder` (`backend/wasm/casing.ts`, parts under `backend/wasm/casingb/`) and\n`PromiseBuilder` (`backend/wasm/promises.ts`, parts under `backend/wasm/promisesb/`)\nare split the same way.\n",
+    "`FetchBuilder` (`backend/wasm/fetch.ts`, parts under `backend/wasm/fetchb/`) and\n`FsLaddersBuilder` (`backend/wasm/fs-ladders.ts`, parts under `backend/wasm/fsl/`)\nare split the same way.\n",
+    "`FetchBuilder` (`backend/wasm/fetch.ts`, parts under `backend/wasm/fetchb/`),\n`FsLaddersBuilder` (`backend/wasm/fs-ladders.ts`, parts under `backend/wasm/fsl/`) and\n`PromiseBuilder` (`backend/wasm/promises.ts`, parts under `backend/wasm/promisesb/`)\nare split the same way.\n",
   ],
 ];

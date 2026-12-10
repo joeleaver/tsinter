@@ -91,11 +91,15 @@ is outside the class body); the class is not exported from the package.
 `ZlibBuilder` (`backend/wasm/zlib.ts`, parts under `backend/wasm/zlibb/`),
 `DateBuilder` (`backend/wasm/date.ts`, parts under `backend/wasm/dateb/`),
 `TlsBuilder` (`backend/wasm/tls.ts`, parts under `backend/wasm/tlsb/`),
+`X509Builder` (`backend/wasm/tls-x509.ts`, parts under `backend/wasm/tls-x509b/`),
 `FnGen` (`backend/wasm/csubset.ts`, parts under `backend/wasm/csubsetb/`),
 `StrBuilder` (`backend/wasm/strings.ts`, parts under `backend/wasm/stringsb/`),
 `ProcessBuilder` (`backend/wasm/process.ts`, parts under `backend/wasm/processb/`),
 `UriBuilder` (`backend/wasm/uri.ts`, parts under `backend/wasm/urib/`),
-`CasingBuilder` (`backend/wasm/casing.ts`, parts under `backend/wasm/casingb/`) and
+`CasingBuilder` (`backend/wasm/casing.ts`, parts under `backend/wasm/casingb/`),
+`TimerBuilder` (`backend/wasm/timers.ts`, parts under `backend/wasm/timersb/`),
+`FetchBuilder` (`backend/wasm/fetch.ts`, parts under `backend/wasm/fetchb/`),
+`FsLaddersBuilder` (`backend/wasm/fs-ladders.ts`, parts under `backend/wasm/fsl/`) and
 `PromiseBuilder` (`backend/wasm/promises.ts`, parts under `backend/wasm/promisesb/`)
 are split the same way.
 Each class's parts are listed, and checked against what its file installs,

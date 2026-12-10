@@ -4,7 +4,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { DynBuilder } from "../../dyn.js";
 import { InspectBuilder } from "../../inspect.js";
-import { FETCH_CLASS_NAMES } from "../../fetch.js";
+import { FETCH_CLASS_NAMES } from "../../fetchb/layout.js";
 import { JsonBuilder } from "../../json.js";
 import { Code } from "../../code.js";
 import { I32 } from "../../module.js";

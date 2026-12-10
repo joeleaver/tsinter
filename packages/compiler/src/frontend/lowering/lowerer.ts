@@ -20,7 +20,10 @@ import { isDtsMirrorPath, npmStaticPackageOfPath } from "../npm-static.js";
 import { thisAsTypeOf, type ThisAs } from "./this-uses.js";
 import { buildErrorViews, noteErrorViewEdges } from "./class-error-views.js";
 import { classFuncBox, classLiftIn, flushUnviewableClasses, finishConstructorNames, fencedValue, classUnionExitHelper, classUnview, classViewOf, viewableClass } from "./class-views.js";
-import { builtinBoxPosition, collectEs5, es5TypeOf, type Es5Info } from "./lower-objmodel.js";
+import { funcUnionExit } from "./unit-arm-exit.js";
+import { builtinBoxPosition } from "./objmodel/builtin-box.js";
+import { collectEs5, type Es5Info } from "./objmodel/es5-analysis.js";
+import { es5TypeOf } from "./objmodel/es5-types.js";
 import type { ScrDiagnostic } from "../../diagnostics/diagnostic.js";
 import { FenceLedger } from "./fence-accounting.js";
 import { NarrowingAssert } from "./narrowing-assert.js";
@@ -103,7 +106,11 @@ import { collectDynArmSyms, dynArmDecl, dynArmLet, dynArmKey, dynArmResultType }
 import { armInitDecl, armPatternSyms, armRooted, dynArmTypeOf } from "./dyn-arm-rooted.js";
 import { type SpecBinding } from "./dyn-arm-spec.js";
 import { exitFromArm, noteDynArmExit } from "./dyn-arm-exits.js";
-import { CompoundOp, IslandFnEntry, boundaryIntoIslandMsg, boundaryOutOfIslandMsg, BuiltinModuleFn, builtinModuleConstExprOf, builtinModulesArrayLit, builtinFenceHintOf, builtinModuleFnOf, stdlibMemberFence, isStdlibMember, isStdlibSymbol, isStdlibGlobal, stdlibGlobalMember, nodeTypesOnlySymbol } from "./surfaces.js";
+import { CompoundOp } from "./surfaces/syntax.js";
+import { IslandFnEntry, boundaryIntoIslandMsg, boundaryOutOfIslandMsg } from "./surfaces/island.js";
+import { BuiltinModuleFn } from "./surfaces/module-fns.js";
+import { builtinModuleConstExprOf, builtinModulesArrayLit, builtinFenceHintOf, builtinModuleFnOf } from "./surfaces/module-lookup.js";
+import { stdlibMemberFence, isStdlibMember, isStdlibSymbol, isStdlibGlobal, stdlibGlobalMember, nodeTypesOnlySymbol } from "./surfaces/provenance.js";
 import { FileParts, splitFiles } from "./modules/files.js";
 import { collectProgram } from "./modules/collect-program.js";
 import { collectNpmImports } from "./modules/npm-imports.js";
@@ -833,7 +840,7 @@ export class Lowerer {
   readonly alreadyFlushed: ReadonlySet<ts.Symbol>;
   /** The build's target platform ("win32" | "darwin" | "linux" | ...):
    * selects the platform-keyed builtin surfaces (builtinModuleFnsOf /
-   * builtinModuleConstOf in surfaces.ts). */
+   * builtinModuleConstOf in surfaces/module-lookup.ts). */
   readonly targetPlatform: string;
   /** LowererMode.hostFetch: the fetch slice lowers without --dynamic. */
   readonly hostFetch: boolean;
@@ -1003,7 +1010,7 @@ export class Lowerer {
       (this.typeCtx as { es5EmptyDyn?: boolean }).es5EmptyDyn = true;
       (this.typeCtx as { es5DynSymbol?: (s: ts.Symbol) => boolean }).es5DynSymbol = (s) => ctors.has(s);
     }
-    // Symbol keys (lower-objmodel.ts): a program string LITERAL spelled with
+    // Symbol keys (objmodel/keys.ts): a program string LITERAL spelled with
     // the reserved U+D800 '@@' prefix refuses by name, wherever it appears
     // in the whole program — a key, a value later used as one, a JSON text.
     // (A string the program BUILDS at run time is the object store's check,
@@ -1021,7 +1028,7 @@ export class Lowerer {
     }
   }
 
-  /** Units U3 + U4 (lower-objmodel.ts): what the program's JavaScript
+  /** Units U3 + U4 (objmodel/es5-analysis.ts): what the program's JavaScript
    * sources make dynamic. */
   es5: Es5Info | null = null;
 
@@ -2762,7 +2769,7 @@ export class Lowerer {
     if (ts.isIdentifier(node) && (node.text === "Error" || node.text === "Object" || node.text === "globalThis" || node.text === "global" || this.stdlibGlobalAliases.size > 0) && builtinBoxPosition(this, node) !== null) {
       return this.checker.getAnyType();
     }
-    // Symbol keys (lower-objmodel.ts): `Object.getOwnPropertySymbols(o)`
+    // Symbol keys (objmodel/statics.ts): `Object.getOwnPropertySymbols(o)`
     // answers a dynamic array of symbols (dyn.ownSymbols) — its reads take
     // the dynamic paths, whatever `symbol[]` the checker spelled.
     if (this.sharedDynamic && !this.engine) {
@@ -4173,6 +4180,9 @@ export class Lowerer {
       if (this.sharedDynamic && expected.kind === "union") {
         const helper = classUnionExitHelper(this, expected.unionId, expr.loc);
         if (helper !== null) return { kind: "call", callee: helper, args: [expr], type: expected, loc: expr.loc };
+        // A function arm beside `undefined`/`null`: the function exit below, per arm.
+        const fnExit = funcUnionExit(this, expr, expected.unionId, expr.loc);
+        if (fnExit !== null) return fnExit;
       }
       // One world (U1b): an island value leaving into a FUNCTION slot
       // takes the checked-dynamic function boundary's OUT direction (the

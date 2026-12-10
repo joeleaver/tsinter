@@ -33,7 +33,7 @@ export const jsOpCallsPart = {
           case "callFn": {
             // globalGet's CLOSED TABLE, continued: `Number.parseFloat`/
             // `Number.parseInt` ARE the global `parseFloat`/`parseInt`
-            // functions (the spec aliases them — surfaces.ts's own
+            // functions (the spec aliases them — lowering/surfaces/island.ts's own
             // note) — the frontend's member-access rewrite always
             // routes THIS spelling through the island bridge (1421's
             // measured shape, byte-compared against Node), regardless

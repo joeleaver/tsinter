@@ -23,7 +23,8 @@
  * SEMANTICS.md S093 registers where this tier and Node part. */
 import { A, Fn, type X } from "./asm.js";
 import { I32, ModuleBuilder, type ValType } from "./module.js";
-import { PEM_NONCANON, type X509Builder } from "./tls-x509.js";
+import type { X509Builder } from "./tls-x509.js";
+import { PEM_NONCANON } from "./tls-x509b/codes.js";
 
 export interface CryptoDeps {
   strRef: () => ValType;

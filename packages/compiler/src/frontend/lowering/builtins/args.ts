@@ -4,7 +4,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { isJsSourceFile, locOf } from "../../program.js";
-import { BuiltinModuleFn } from "../surfaces.js";
+import { BuiltinModuleFn } from "../surfaces/module-fns.js";
 import { droppableStatic } from "../exprs/operands.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";

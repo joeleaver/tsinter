@@ -3,7 +3,8 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { conditionalSpreadOf } from "../exprs/object-literal-members.js";
-import { execSyncValueCall, lowerOptionsValue } from "../lower-child-options.js";
+import { execSyncValueCall } from "../child-options/exec-sync.js";
+import { lowerOptionsValue } from "../child-options/shared.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, UNDEFINED_T, arrayOf } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
 import { execSyncOptionsAtRuntime } from "./exec-file.js";
@@ -92,7 +93,7 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
 
     // The WasmGC lanes: an options VALUE other than the interned
     // exec-options record below (a typed ExecSyncOptions, a spread with
-    // overrides) is read at run time (lower-child-options.ts).
+    // overrides) is read at run time (child-options/exec-sync.ts).
     if (L.undefSlots === true && optsNode && execSyncOptionsAtRuntime(L, optsNode)) {
       const opts = lowerOptionsValue(L, optsNode, shell ? "execSync" : "execFileSync");
       return execSyncValueCall(L, expr, cmdArg, argvExpr, shell, opts, optsNode, loc);

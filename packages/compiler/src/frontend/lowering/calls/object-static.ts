@@ -1,7 +1,7 @@
 /* lowerObjectStaticCall: the Object.* static calls. */
 import { lowerObjectIntegrity } from "../lower-integrity.js";
 import * as ts from "../../ts7/adapter.js";
-import { lowerObjModelStatic } from "../lower-objmodel.js";
+import { lowerObjModelStatic } from "../objmodel/statics.js";
 import type { Lowerer } from "../lowerer.js";
 import { fenceNodeClassKeyWalk } from "../node-class-fence.js";
 import {
@@ -23,7 +23,7 @@ import {
 } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { typeKey } from "../../../ir/nodes.js";
-import { NARROW_FIRST } from "../surfaces.js";
+import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { lowerObjectAssignIndexShape } from "../containers/index-capture.js";
 import { lowerObjectIterOverIndexShape } from "../containers/object-iter.js";
 import { orderedFieldStmts } from "../record-order.js";

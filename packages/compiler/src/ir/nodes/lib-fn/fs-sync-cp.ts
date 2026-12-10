@@ -117,7 +117,7 @@ export type IrLibFnFsSyncCp =
   | "cp.spawnOpts"
   /** cp.spawnOpts over run-time stdio modes (each 0 ignore, 1 inherit or 2
    * fd — never "pipe", which the option-value reader fences): a spawn
-   * whose options are a record VALUE (lower-child-options.ts). */
+   * whose options are a record VALUE (lowering/child-options/spawn.ts). */
   | "cp.spawnOptsRt"
   /** Atomics.wait(int32Array, idx, expected, timeoutMs) → "not-equal"
    * when the element differs from `expected`, else a real nanosleep for

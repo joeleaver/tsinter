@@ -5,7 +5,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { jsFuncNameOf } from "../fn-names.js";
-import { NARROW_FIRST } from "../surfaces.js";
+import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { deepEqHelper, deepUnsupportedReason } from "../lower-assert-deep.js";
 import {
   BOOL,

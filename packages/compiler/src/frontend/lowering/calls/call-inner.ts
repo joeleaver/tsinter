@@ -2,7 +2,7 @@
 import { classUnionReceiver } from "../lower-class-unions.js";
 import { lowerFileHandleMethodCall } from "../lower-filehandle.js";
 import * as ts from "../../ts7/adapter.js";
-import { usesThis } from "../lower-objmodel.js";
+import { usesThis } from "../objmodel/es5-analysis.js";
 import type { Lowerer } from "../lowerer.js";
 import { lowerIntlDtfCall } from "../lower-intl-dtf.js";
 import { lowerWeakRefCall } from "../lower-weakref.js";
@@ -28,7 +28,7 @@ import { isGenericCallableMemberType } from "../../types/record-type.js";
 import { PoisonError, nodeThrowExpr } from "../lower-errors.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { armRooted } from "../dyn-arm-rooted.js";
-import { builtinFenceHintOf, builtinModuleFnOf } from "../surfaces.js";
+import { builtinFenceHintOf, builtinModuleFnOf } from "../surfaces/module-lookup.js";
 import { requiresDynamicDiag } from "../../../diagnostics/diagnostic.js";
 import { lowerBigIntGlobalCall, lowerBigIntMethodCall, lowerBigIntStaticCall } from "../lower-bigint.js";
 import { lowerArrayFromCall, lowerTypedArrayFromCall } from "../containers/array-from.js";

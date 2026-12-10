@@ -2,7 +2,7 @@
  * this compiler version, projected MECHANICALLY from the tables that
  * already decide support — the diagnostics registry (diagnostic.ts), the
  * unsupported-syntax dispatch tables and stdlib/builtin lowering tables
- * (lowering/surfaces.ts), and the supported-builtin-module list
+ * (lowering/surfaces/ambient.ts), and the supported-builtin-module list
  * (frontend/shared.ts). Nothing here is hand-maintained: adding a table
  * row changes the manifest on the next generation, and the staleness test
  * (tests/harness/surface-manifest.test.ts) fails until the committed file
@@ -39,24 +39,14 @@
  * order, and the output carries no timestamps or absolute paths. */
 import { FENCE_CODES, UNSUPPORTED } from "../diagnostics/diagnostic.js";
 import { SUPPORTED_BUILTIN_MODULES, SUPPORTED_NODE_MODULES } from "../frontend/shared.js";
-import {
-  AMBIENT_SURFACE_FNS,
-  ARRAY_METHODS,
-  BUILTIN_MODULE_CONSTS,
-  BUILTIN_MODULE_FENCE_HINTS,
-  BUILTIN_MODULE_FNS,
-  COMPOUND_ASSIGN_OPS,
-  ISLAND_SURFACE,
-  MAP_METHODS,
-  MATH_CONSTANTS,
-  SET_COMBINE_METHODS,
-  SET_METHODS,
-  STATIC_MATH_FNS,
-  STATIC_NUMBER_METHODS,
-  STR_METHODS,
-  UNSUPPORTED_EXPR,
-  UNSUPPORTED_STMT,
-} from "../frontend/lowering/surfaces.js";
+import { AMBIENT_SURFACE_FNS } from "../frontend/lowering/surfaces/ambient.js";
+import { ARRAY_METHODS, MAP_METHODS, SET_COMBINE_METHODS, SET_METHODS, STR_METHODS } from "../frontend/lowering/surfaces/methods.js";
+import { BUILTIN_MODULE_CONSTS } from "../frontend/lowering/surfaces/module-lookup.js";
+import { BUILTIN_MODULE_FENCE_HINTS } from "../frontend/lowering/surfaces/fence-hints.js";
+import { BUILTIN_MODULE_FNS } from "../frontend/lowering/surfaces/module-fns.js";
+import { COMPOUND_ASSIGN_OPS, UNSUPPORTED_EXPR, UNSUPPORTED_STMT } from "../frontend/lowering/surfaces/syntax.js";
+import { ISLAND_SURFACE } from "../frontend/lowering/surfaces/island.js";
+import { MATH_CONSTANTS, STATIC_MATH_FNS, STATIC_NUMBER_METHODS } from "../frontend/lowering/surfaces/math-number.js";
 
 export type SurfaceEntryKind = "syntax" | "stdlib" | "node-builtin" | "diagnostic-fence";
 
