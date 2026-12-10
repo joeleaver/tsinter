@@ -41,10 +41,18 @@ export interface ArrayIfaceCtx {
 
 /** The names an extra must not take: Array.prototype's and
  * Object.prototype's own members, the ones a Node array value inherits
- * (an own extra spelled like one would shadow the core's behavior). */
+ * (an own extra spelled like one would shadow the core's behavior). A
+ * fixed list, as Node 24 (the version .node-version pins for CI) has them, so the
+ * compiler's answer never depends on the Node it runs under;
+ * test/array-iface-define.test.ts compares it with that Node's own. */
 export const PROTO_NAMES: ReadonlySet<string> = new Set([
-  ...Object.getOwnPropertyNames(Array.prototype),
-  ...Object.getOwnPropertyNames(Object.prototype),
+  "__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__", "__proto__",
+  "at", "concat", "constructor", "copyWithin", "entries", "every", "fill", "filter", "find",
+  "findIndex", "findLast", "findLastIndex", "flat", "flatMap", "forEach", "hasOwnProperty",
+  "includes", "indexOf", "isPrototypeOf", "join", "keys", "lastIndexOf", "length", "map", "pop",
+  "propertyIsEnumerable", "push", "reduce", "reduceRight", "reverse", "shift", "slice", "some",
+  "sort", "splice", "toLocaleString", "toReversed", "toSorted", "toSpliced", "toString",
+  "unshift", "valueOf", "values", "with",
 ]);
 
 const isIndexName = (name: string): boolean => /^(0|[1-9][0-9]*)$/.test(name);

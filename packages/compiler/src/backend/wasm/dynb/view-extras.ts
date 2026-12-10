@@ -13,6 +13,7 @@
  * Installed on DynBuilder.prototype by installPart (dyn.ts). */
 import type { Code } from "../code.js";
 import { VIEW_TOKEN } from "./layout.js";
+import { I32 } from "../module.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../assembler/install-part.js";
 
@@ -58,6 +59,46 @@ export const dynViewExtrasPart = {
     c.end();
   },
 
+  /** In viewKeySet's table arm: a write to a read-only named member (an
+   * Object.defineProperty without `writable`, or a frozen value's) is
+   * rejected here with Node's receiver, the ARRAY ("... of object
+   * '[object Array]'"), where the table's own [[Set]] would name the
+   * table ('#<Object>'); a TypeError in strict code, nothing in sloppy
+   * code (om.set's rule: the write's strictness flag, cleared after).
+   * Returns from the setter when it rejects. `T` holds the table, `K` the
+   * key. Nothing without the object model: no member can be read-only. */
+  viewExtrasReadOnly(c: Code, T: number, K: number): void {
+    if (!this.objModelLive) return;
+    c.localGet(T);
+    c.localGet(K);
+    c.call(this.hasOwn());
+    c.ifResult(I32);
+    c.localGet(T);
+    c.localGet(K);
+    c.call(this.om.ownDesc());
+    this.deps.lit(c, "writable");
+    c.i32Const(0);
+    c.call(this.keyGet());
+    c.call(this.truthy());
+    c.i32Eqz();
+    c.else_();
+    c.i32Const(0);
+    c.end();
+    c.ifVoid();
+    const concat = this.deps.concat();
+    this.om.reject(c, (x) => {
+      this.deps.lit(x, "Cannot assign to read only property '");
+      x.localGet(K);
+      x.call(concat);
+      this.deps.lit(x, "' of object '[object Array]'");
+      x.call(concat);
+    });
+    c.i32Const(0);
+    c.globalSet(this.om.sloppyGlobal());
+    c.return_();
+    c.end();
+  },
+
   /** Does `invoke:<method>` on an array view answer through the view
    * itself rather than its element snapshot (which has no table)? The
    * own-key tests only, where some core carries a table. */
@@ -67,8 +108,9 @@ export const dynViewExtrasPart = {
 
   /** In invoke's array-view arm, for a viewOwnTestMethod: when the view's
    * value has a table, answers `recv.<method>(args[0])` from the view's
-   * own keys (hasOwn sees the indices, `length` and the table; a named
-   * member and an index are enumerable, `length` is not) and returns;
+   * own keys (hasOwn sees the indices, `length` and the table; an index
+   * is enumerable, `length` is not, and a named member is as its table
+   * entry says: Object.defineProperty may have hidden it) and returns;
    * else falls through to the snapshot. Params 0 (the view) and 1 (the
    * args); `K` is a string local. */
   viewOwnTest(c: Code, method: string, K: number): void {
@@ -93,7 +135,7 @@ export const dynViewExtrasPart = {
     c.refNull(dynT);
     c.return_();
     c.end();
-    this.boxBool(c, (x) => {
+    const viewKeyTest = (x: Code): void => {
       x.localGet(0);
       x.localGet(K);
       x.call(this.hasOwn());
@@ -102,6 +144,27 @@ export const dynViewExtrasPart = {
         x.i32Eqz();
         x.i32And();
       }
+    };
+    this.boxBool(c, (x) => {
+      if (method !== "propertyIsEnumerable" || !this.objModelLive) {
+        viewKeyTest(x);
+        return;
+      }
+      // a named member answers its own enumerable attribute
+      this.viewExtras(x, (y) => y.localGet(0));
+      x.localGet(K);
+      x.call(this.hasOwn());
+      x.ifResult(I32);
+      this.viewExtras(x, (y) => y.localGet(0));
+      x.localGet(K);
+      x.call(this.om.ownDesc());
+      this.deps.lit(x, "enumerable");
+      x.i32Const(0);
+      x.call(this.keyGet());
+      x.call(this.truthy());
+      x.else_();
+      viewKeyTest(x);
+      x.end();
     });
     c.return_();
     c.end();
@@ -114,6 +177,7 @@ declare module "../dyn.js" {
     viewExtras: (typeof dynViewExtrasPart)["viewExtras"];
     viewExtrasFence: (typeof dynViewExtrasPart)["viewExtrasFence"];
     viewOwnTestMethod: (typeof dynViewExtrasPart)["viewOwnTestMethod"];
+    viewExtrasReadOnly: (typeof dynViewExtrasPart)["viewExtrasReadOnly"];
     viewOwnTest: (typeof dynViewExtrasPart)["viewOwnTest"];
   }
 }

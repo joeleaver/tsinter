@@ -14349,6 +14349,56 @@ its message, the look-alike stop after a real instance crossed with its
 identity, on both lanes, the validator row, and a records-only program
 that keeps the record).
 
+## S158 — Object.defineProperty onto an array or tuple with a run-time key that names an element or an inherited member stops by name *(wasm and wasm-native)*
+
+`Object.defineProperty(t, key, { value, enumerable?, writable?,
+configurable? })` onto a typed array or tuple (including an array-extending
+interface's value, S159) defines a named member in the value's extras
+table, through the object model's own define. Node's defaults (not
+writable, not enumerable, not configurable unless the descriptor says so),
+its redefinition rules and its TypeErrors ("Cannot redefine property: k",
+"Cannot define property k, object is not extensible") all match, and a
+later write to a read-only member throws Node's "Cannot assign to read only
+property 'k' of object '[object Array]'" in strict code and is skipped in
+sloppy code. A member defined non-enumerable stays out of printing,
+`Object.keys`, `for…in`, `Object.values`/`entries` and dynamic
+`propertyIsEnumerable`, as in Node. The call answers `t` itself.
+
+The table holds named members only. A key that is an array index (a
+canonical non-negative integer below 2^32 − 1, such as `"0"` or `"17"`),
+`length`, or the name of any other `Array.prototype` or `Object.prototype`
+member (`map`, `push`, `toString`, `__proto__`, …) is not one: Node would
+define or redefine the element, change the length, or shadow the
+inherited member for every later call on the value. On this tier:
+
+- a **literal** key of that kind (`Object.defineProperty(a, "0", …)`,
+  `"length"`, `1`) refuses at build time with SC1090 naming the key;
+- a key known only at **run time** (a parameter, as in a generic
+  `defineField(o, key, value)` helper) is checked when the call runs, and
+  one that turns out to be of that kind stops the program by name (SC1090,
+  "Object.defineProperty onto an array or tuple with a key that is an array
+  index or the name of an Array.prototype or Object.prototype member (such
+  as 'length') (SEMANTICS.md S158) is not supported yet [SC1090 at
+  <file>:<line>]", exit 1) where Node runs on.
+
+Also refused at build time by name (SC1090): an accessor descriptor (`get`
+or `set`), a descriptor that is not an object literal (a variable, a
+spread, a computed key, a member other than the four data fields, or a
+method), and a key whose static type is not a string. Joe accepted the
+stop on 2026-12-10 (design note `pw-array-interfaces-design.md`,
+decision 3): Playweft's keys are fixed names (`impulse`, `speed`,
+`surfaces`).
+
+**Tested by:** corpus `3095`–`3098` (`array-iface-define-*` and
+`array-iface-values-entries`: Playweft's contacts pattern through its
+generic `asserts` helper, defaults, redefinition, integrity, strict and
+sloppy writes, hidden members, run-time keys, `Object.values`/`entries`)
+on both lanes against Node, and
+`packages/compiler/test/array-iface-define.test.ts` (the run-time stop for
+`length`, an index and a method name; each build-time refusal and its
+message; strict and sloppy writes through a dynamic view to a read-only
+member; the hole stops of `Object.values`/`entries`/`keys`).
+
 ## S159 — A named member of an array-extending interface is checked against its declared type when static code reads it, not when dynamic code writes it *(wasm and wasm-native)*
 
 An interface that extends `Array<E>` or `ReadonlyArray<E>` and adds named
@@ -14388,6 +14438,22 @@ stops by name where the value has any (SC1090), and Node runs on:
 
 A value with no named members passes all of these as the plain array or
 tuple it is.
+
+`Object.values` and `Object.entries` over such a value list the elements,
+then its enumerable named members, each converted to the result's element
+type (the checker's, given as a type argument where its inference has
+none: `Object.values<number | string>(v)`). A member whose declared type
+that element type does not hold refuses at build time (SC1090). Every
+member is checked as it is listed, as a static read is: when a member
+holds a value the result's element type cannot hold (one the declaration
+does not name, added by `Object.defineProperty` under a run-time key,
+S158, or by dynamic code through the view; or a declared one that dynamic
+code wrote with another type, as above), the call stops the program by
+name (SC1090, exit 1) where Node lists the value. Node skips an array's
+holes in these walks (and in `Object.keys` and `for…in`); this tier
+stores a hole as the element's undefined, so once the program has made a
+hole and the array holds an undefined element, the walk stops by name
+(SEMANTICS.md S119's hole fence) rather than list it.
 
 The shapes this tier does not represent refuse at build time with SC2009,
 naming the reason: a generic interface, a method or accessor member, a

@@ -1100,6 +1100,12 @@ const CLAIM_FLOOR: string[] = [
   "3092-array-iface-writes-sloppy/main.ts",
   "3093-array-iface-print-keys.ts",
   "3094-array-iface-dyn.ts",
+  // Array-extending interfaces (PR 2): Object.defineProperty onto arrays
+  // and tuples (S158), and Object.values/entries over them.
+  "3095-array-iface-define-contacts.ts",
+  "3096-array-iface-define-strict.ts",
+  "3097-array-iface-define-sloppy/main.ts",
+  "3098-array-iface-values-entries.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",

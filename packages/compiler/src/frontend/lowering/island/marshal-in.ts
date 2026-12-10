@@ -22,7 +22,7 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { PoisonError } from "../lower-errors.js";
 import { boxFactsOf, evaluatedOnce, fnDefinitionOf } from "../fn-box-facts.js";
 import { esFuncNameOf } from "../fn-names.js";
-import { regexCrossingChecked } from "../lower-regex.js";
+import { regexCrossingChecked } from "../regex/crossing.js";
 
 /** Marshal a static value into the island (--dynamic): primitives by
    * value, JSON-safe composites as a deep copy (the documented aliasing

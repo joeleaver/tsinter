@@ -77,14 +77,14 @@ export const REPOINTS = [
   // Where each split class's parts are checked.
   [
     "packages/compiler/test/wasm-install-part.test.ts",
-    " * wasm-install-part-llhttp.test.ts (the llhttp parser's builder) and\n * wasm-install-part-collation.test.ts (the localeCompare builder). */",
-    " * wasm-install-part-llhttp.test.ts (the llhttp parser's builder),\n * wasm-install-part-collation.test.ts (the localeCompare builder) and\n * wasm-install-part-regex-state.test.ts (the stateful-regex builder). */",
+    " * wasm-install-part-collation.test.ts (the localeCompare builder) and\n * wasm-install-part-idna.test.ts (the URL domain-to-ASCII builder). */",
+    " * wasm-install-part-collation.test.ts (the localeCompare builder),\n * wasm-install-part-idna.test.ts (the URL domain-to-ASCII builder) and\n * wasm-install-part-regex-state.test.ts (the stateful-regex builder). */",
   ],
   // The list of split classes.
   [
     "AGENTS.md",
-    "`LlhttpBuilder` (`backend/wasm/http-llhttp.ts`, parts under `backend/wasm/llhttpb/`) and\n`CollationBuilder` (`backend/wasm/collation.ts`, parts under `backend/wasm/collationb/`)\nare split the same way.\n",
-    "`LlhttpBuilder` (`backend/wasm/http-llhttp.ts`, parts under `backend/wasm/llhttpb/`),\n`CollationBuilder` (`backend/wasm/collation.ts`, parts under `backend/wasm/collationb/`) and\n`RegexStateBuilder` (`backend/wasm/regex-state.ts`, parts under `backend/wasm/regex-stateb/`)\nare split the same way.\n",
+    "`CollationBuilder` (`backend/wasm/collation.ts`, parts under `backend/wasm/collationb/`) and\n`IdnaBuilder` (`backend/wasm/url-idna.ts`, parts under `backend/wasm/idnab/`)\nare split the same way.\n",
+    "`CollationBuilder` (`backend/wasm/collation.ts`, parts under `backend/wasm/collationb/`),\n`IdnaBuilder` (`backend/wasm/url-idna.ts`, parts under `backend/wasm/idnab/`) and\n`RegexStateBuilder` (`backend/wasm/regex-state.ts`, parts under `backend/wasm/regex-stateb/`)\nare split the same way.\n",
   ],
   // The W entry points now live in regex-stateb/views.ts.
   [

@@ -109,7 +109,6 @@ const SIZE_PENDING = [
   // locals); not cut by a pure move
   "backend/wasm/reinterp/exec-at.ts",
   "backend/wasm/ropes.ts",
-  "backend/wasm/url-idna.ts",
   "frontend/cjs-lexer.ts",
   // one 818-line function (lowerBuiltinModuleCall); cut in a later refactor unit, not a pure move
   "frontend/lowering/builtins/module-call.ts",
@@ -126,7 +125,6 @@ const SIZE_PENDING = [
   // one 840-line function (collectGlobals); cut in a later refactor unit, not a pure move
   "frontend/lowering/modules/globals.ts",
   "frontend/lowering/lower-namespaces.ts",
-  "frontend/lowering/lower-regex.ts",
   "frontend/ts7/checker.ts",
   // one 2100-line function (mapTypeInner) and the five functions that assign its module-level counters with it (an ES module binding is assigned only in its own module); cut in a later refactor unit, not a pure move
   "frontend/types/map-type.ts",

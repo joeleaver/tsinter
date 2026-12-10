@@ -22,7 +22,7 @@ import { symbolFieldInfo } from "../exprs/field-target.js";
 import { lowerArrayLengthWrite } from "../stdlib-members/array-length-fill.js";
 import { canonicalBuiltinModule, isRelativeSpecifier, stubBuiltinModuleOf } from "../../shared.js";
 import { probeNodeRequireRefusal } from "../../npm.js";
-import { lowerRegexLastIndexIncDec, lowerRegexLastIndexWrite } from "../lower-regex.js";
+import { lowerRegexLastIndexIncDec, lowerRegexLastIndexWrite } from "../regex/members.js";
 import { lowerTypedErrorExpandoWrite } from "../typed-error-dyn.js";
 import { lowerCjsExportStatement, isEsModuleStamp } from "./cjs-exports.js";
 import { lowerDestructuringAssignParts } from "./destructuring-assign.js";
