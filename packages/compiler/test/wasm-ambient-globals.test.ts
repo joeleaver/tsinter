@@ -84,9 +84,10 @@ async function runOn(lane: Lane, file: string, traps: boolean): Promise<Out> {
   }
 }
 
-const FENCE = (line: number): string =>
-  "tsinter: unsupported: using the ambient global 'pw' here once the global object defines it " +
-  `(its declared type has no checked crossing from a dynamic value at this use) is not supported yet [SC1090 at <ROW>:${line}]\n`;
+/* A record-typed use takes only the program's own view (SEMANTICS.md S115,
+ * ambient-global note): a value dynamic code built stops at S115's fence. */
+const SHARED_FENCE = (t: string): string =>
+  `tsinter: unsupported: Cannot store object into a '${t}' slot (it takes only a value shared from a typed '${t}') (SEMANTICS.md S115) [SC1090]\n`;
 
 interface RunRow {
   id: string;
@@ -97,7 +98,8 @@ interface RunRow {
 // main.ts line numbers count the `/// <reference>` line writeRow adds.
 const RUN_ROWS: RunRow[] = [
   {
-    // Defined: the whole-value use stops by name.
+    // Defined by a value the program did not share as a 'PwApi': the
+    // whole-value use stops by name (no copy is taken).
     id: "defined-fence",
     src: `(globalThis as unknown as Record<string, unknown>).pw = { count: 1 };
 console.log("before", pw.count);
@@ -108,7 +110,7 @@ try {
   console.log("caught", (e as Error).message);
 }
 `,
-    expect: { stdout: "before 1\n", stderr: FENCE(5), exitCode: 1 },
+    expect: { stdout: "before 1\n", stderr: SHARED_FENCE("{ count: number }"), exitCode: 1 },
   },
   {
     // Never defined: the same use throws Node's ReferenceError, which the
@@ -125,9 +127,10 @@ console.log("end", typeof pw);
     expect: { stdout: "caught ReferenceError pw is not defined\nend undefined\n", stderr: "", exitCode: 0 },
   },
   {
-    // A record-typed whole value would be a copy of the object the global
-    // object still holds (S115): defined, it stops by name; its members
-    // (a primitive leaf) still read live.
+    // A record-typed whole value is taken only as the program's own view
+    // (S115): a copy of the object the global object still holds is never
+    // taken, so this one stops by name; its members (a primitive leaf)
+    // still read live.
     id: "record-defined-fence",
     src: `declare const cfg: { x: number };
 (globalThis as unknown as Record<string, unknown>).cfg = { x: 4 };
@@ -135,7 +138,7 @@ console.log("member", cfg.x);
 const c = cfg;
 console.log("after", c.x);
 `,
-    expect: { stdout: "member 4\n", stderr: FENCE(5).replace("'pw'", "'cfg'"), exitCode: 1 },
+    expect: { stdout: "member 4\n", stderr: SHARED_FENCE("{ x: number }"), exitCode: 1 },
   },
   {
     // Not a corpus row because the corpus runs as ES modules: here, with no

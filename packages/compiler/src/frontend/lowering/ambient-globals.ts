@@ -34,10 +34,19 @@
  * S009 (a checked cast validates) as amended by S122 (the failed check
  * ends the program), not a new divergence.
  *
+ * A use whose finished value is a typed heap value (a record, an array, an
+ * instance of a viewable class, or one of them or `undefined`/`null`:
+ * ambient-own-view.ts) never copies it: such a value is one the
+ * program shared with dynamic code (SEMANTICS.md S115: a typed composite
+ * handed to dynamic code is its live view), so the crossing takes the
+ * program's own view of exactly that type back by reference, `undefined`
+ * as the slot's undefined (S119), and ends the program at S115's named
+ * fence for anything else (a value dynamic code built, a view of another
+ * type): the same exit every dynamic value takes into such a slot, never a
+ * copy that writes or identity tests could tell from the original.
+ *
  * A use whose finished value has no checked conversion (an interface of
- * methods held as a value, an unregistered class), or whose conversion
- * would copy a heap value the global object still holds (a record, an
- * array: SEMANTICS.md S115; crossesByValue), keeps the never-defined
+ * methods held as a value, an unregistered class) keeps the never-defined
  * lowering of lower-namespaces.ts (nsUndefRead), guarded here: when the
  * name IS defined at run time, that use stops by name (SC1090) instead of
  * throwing a ReferenceError Node would not throw. The same guard covers the
@@ -71,6 +80,7 @@ import { globalObjectValue, omActive } from "./lower-objmodel.js";
 import { isStrictCodeAt } from "./calls/fn-decls.js";
 import { v8CallSpelling, v8SpreadSpelling } from "./calls/v8-spelling.js";
 import { declLeavesBinding, isTypeWorldDecl } from "../program/strip-model.js";
+import { crossesAsOwnView, ownViewExit } from "./ambient-own-view.js";
 
 /** Object.prototype's own names: an ambient global spelled like one would
  * read the prototype's member in Node (the global object inherits it). */
@@ -209,12 +219,14 @@ export function ambientGlobalRootOf(L: Lowerer, e: ts.Expression): ts.Identifier
 /** The type a claimed use crosses into: null when its value is discarded
  * (an expression statement, or a void result: the dynamic value stands, as
  * for any dynamic call), undefined when no checked conversion reaches the
- * use's type. A type whose own identity a local .d.ts declares (a
- * `declare function`'s type, an interface) has no mapping of its own
- * (types.ts: its values are the dynamic world's); such a use crosses into
- * the slot it lands in, its contextual type (`const f: (a: number) =>
- * number = hostAdd`), when that maps. */
-function useTypeOf(L: Lowerer, e: ts.Expression): IrType | null | undefined {
+ * use's type. A type whose own identity a foreign .d.ts declares (one
+ * beside the JavaScript it describes, or a package's: a `declare
+ * function`'s type, an interface) has no mapping of its own (map-type.ts,
+ * program-dts.ts: its values are the dynamic world's); such a use crosses
+ * into the slot it lands in, its contextual type (`const f: (a: number) =>
+ * number = hostAdd`), when that maps. A program-owned .d.ts's types map
+ * like the program's own. */
+function useTypeOf(L: Lowerer, e: ts.Expression, ownView = true): IrType | null | undefined {
   const p = parentOf(e);
   if (p !== undefined && ts.isExpressionStatement(p)) return null;
   const t = L.typeOf(e);
@@ -226,6 +238,7 @@ function useTypeOf(L: Lowerer, e: ts.Expression): IrType | null | undefined {
   }
   if (mapped === null || mapped.kind === "void") return undefined;
   if (mapped.kind === "jsval" || mapped.kind === "dyn") return mapped;
+  if (crossesAsOwnView(L, mapped)) return ownView ? mapped : undefined;
   if (!crossesByValue(L, mapped)) return undefined;
   const probe = L.coerceToExpected({ kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc: locOf(e) }, mapped);
   return probe.type.kind === "jsval" ? undefined : mapped;
@@ -233,8 +246,8 @@ function useTypeOf(L: Lowerer, e: ts.Expression): IrType | null | undefined {
 
 /** Does a dynamic value cross into `t` as a value, with nothing shared?
  * Primitives, their unions with undefined/null, and functions (a checked
- * adapter calls the live function). A record, array, class instance or
- * other heap shape would be a COPY of a value the global object still
+ * adapter calls the live function). Any other heap shape (a union with a
+ * record arm, a Map) would be a COPY of a value the global object still
  * holds (SEMANTICS.md S115: the sharing judges refuse such crossings), so
  * a use landing in one is not claimed: it keeps the never-defined
  * lowering, guarded (guardAmbientThrow). */
@@ -274,9 +287,12 @@ export function ambientGlobalReadable(L: Lowerer, e: ts.Expression): boolean {
       else if (ts.isTaggedTemplateExpression(r)) r = stripAssertions(r.tag);
       else break;
     }
-    return ts.isIdentifier(r) && r !== stripAssertions(e) && ambientGlobalSymbolOf(L, r) !== null && useTypeOf(L, r) !== undefined;
+    return ts.isIdentifier(r) && r !== stripAssertions(e) && ambientGlobalSymbolOf(L, r) !== null && useTypeOf(L, r, false) !== undefined;
   }
-  return useTypeOf(L, stripAssertions(e)) !== undefined || useTypeOf(L, rootOf(c)) !== undefined;
+  // A root composed over (its chain's ordinary lowering on the typed root)
+  // crosses by value only: a heap-typed root's own-view exit serves the
+  // uses this module claims, not chains it leaves to the typed lowering.
+  return useTypeOf(L, stripAssertions(e)) !== undefined || useTypeOf(L, rootOf(c), false) !== undefined;
 }
 
 /* ── the global object's property ───────────────────────────────────── */
@@ -350,7 +366,8 @@ export function lowerAmbientGlobalUse(L: Lowerer, e: ts.Identifier | ts.Property
   const root = rootOf(c);
   refuseProtoName(L, root.text, root);
   const value = lowerChain(L, c);
-  return t === null ? value : L.coerceToExpected(value, t);
+  if (t === null) return value;
+  return crossesAsOwnView(L, t) ? ownViewExit(L, value, t) : L.coerceToExpected(value, t);
 }
 
 /** `typeof k` on an ambient global: Node's answer for an unresolvable
