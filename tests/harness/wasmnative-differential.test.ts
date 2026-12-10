@@ -1091,6 +1091,14 @@ const CLAIM_FLOOR: string[] = [
   "3040-typed-freeze-arrays.ts",
   "3041-typed-freeze-arrays-sloppy/main.ts",
   "3042-template-strings-frozen-dyn.ts",
+  "3060-program-dts-records/main.ts",
+  // S157: an interface implemented by one program class is that class.
+  "3065-iface-sole-class-basics.ts",
+  "3066-iface-sole-class-subclass.ts",
+  "3067-iface-sole-class-containers.ts",
+  "3068-iface-sole-class-gameobject.ts",
+  "3069-iface-sole-class-extends.ts",
+  "3070-iface-sole-class-printing.ts",
   "3080-globalthis-write-dts/main.ts",
   "3081-object-assign-globalthis-dts/main.ts",
   // Iterable records: a [Symbol.iterator]() member on a record type drives

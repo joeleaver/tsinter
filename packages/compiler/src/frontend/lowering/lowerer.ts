@@ -20,6 +20,7 @@ import { isDtsMirrorPath, npmStaticPackageOfPath } from "../npm-static.js";
 import { thisAsTypeOf, type ThisAs } from "./this-uses.js";
 import { buildErrorViews, noteErrorViewEdges } from "./class-error-views.js";
 import { classFuncBox, classLiftIn, flushUnviewableClasses, finishConstructorNames, fencedValue, classUnionExitHelper, classUnview, classViewOf, viewableClass } from "./class-views.js";
+import { funcUnionExit } from "./unit-arm-exit.js";
 import { builtinBoxPosition, collectEs5, es5TypeOf, type Es5Info } from "./lower-objmodel.js";
 import type { ScrDiagnostic } from "../../diagnostics/diagnostic.js";
 import { FenceLedger } from "./fence-accounting.js";
@@ -86,6 +87,8 @@ import {
 } from "../program.js";
 import { containsRecord, containsUnion, isUnitOnlyTsType, withUndefinedArm as withUndefinedArmCanonical } from "../types/type-queries.js";
 import { describeComponentBlocker, describeRecordMemberBlocker } from "../types/blockers.js";
+import { buildSoleClassIndex, type SoleClassIndex } from "../types/sole-class.js";
+import { soleClassCoerceCheck, soleClassMixedTypeMessage, soleClassShapeCheck } from "./sole-class-diags.js";
 import { formatIrType } from "../types/format.js";
 import { ISLAND_AMBIENT_TYPES } from "../types/provenance.js";
 import { mapType, MAP_TYPE_STEP_BUDGET, MapTypeBudgetError } from "../types/map-type.js";
@@ -101,7 +104,11 @@ import { collectDynArmSyms, dynArmDecl, dynArmLet, dynArmKey, dynArmResultType }
 import { armInitDecl, armPatternSyms, armRooted, dynArmTypeOf } from "./dyn-arm-rooted.js";
 import { type SpecBinding } from "./dyn-arm-spec.js";
 import { exitFromArm, noteDynArmExit } from "./dyn-arm-exits.js";
-import { CompoundOp, IslandFnEntry, boundaryIntoIslandMsg, boundaryOutOfIslandMsg, BuiltinModuleFn, builtinModuleConstExprOf, builtinModulesArrayLit, builtinFenceHintOf, builtinModuleFnOf, stdlibMemberFence, isStdlibMember, isStdlibSymbol, isStdlibGlobal, stdlibGlobalMember, nodeTypesOnlySymbol } from "./surfaces.js";
+import { CompoundOp } from "./surfaces/syntax.js";
+import { IslandFnEntry, boundaryIntoIslandMsg, boundaryOutOfIslandMsg } from "./surfaces/island.js";
+import { BuiltinModuleFn } from "./surfaces/module-fns.js";
+import { builtinModuleConstExprOf, builtinModulesArrayLit, builtinFenceHintOf, builtinModuleFnOf } from "./surfaces/module-lookup.js";
+import { stdlibMemberFence, isStdlibMember, isStdlibSymbol, isStdlibGlobal, stdlibGlobalMember, nodeTypesOnlySymbol } from "./surfaces/provenance.js";
 import { FileParts, splitFiles } from "./modules/files.js";
 import { collectProgram } from "./modules/collect-program.js";
 import { collectNpmImports } from "./modules/npm-imports.js";
@@ -153,7 +160,7 @@ import { lowerSetMethodCall, lowerSetForEachCall, buildSetForEachFn } from "./co
 import { lowerRegexMethodCall, lowerStringMethodCall } from "./containers/string-regex.js";
 import { companionRejectionReason, execCompanionFor, type ExecCompanionEntry, type ExecCompanionUse } from "./lower-regex.js";
 import { lowerStreamModuleCall } from "./stream/module-calls.js";
-import { lowerEmitOverrideSpec, type EmitSpecCtx, type EmitSpecRequest } from "./lower-emitter.js";
+import { lowerEmitOverrideSpec, type EmitSpecCtx, type EmitSpecRequest } from "./events/emit-overrides.js";
 import { builtinImportOf, stripTypeCasts, fencedBuiltinImportOf } from "./builtins/imports.js";
 import { createRequireBindingDecl, createRequireNamespaceDecl, createRequireSpecOf } from "./builtins/create-require.js";
 import { lowerBuiltinModuleCall } from "./builtins/module-call.js";
@@ -386,7 +393,7 @@ export class Lowerer {
   /** Synthetic array-HOF loop functions (map/filter/forEach desugar),
    * interned per method + element/callback-result type: key → fn name. */
   readonly arrHofHelpers = new Map<string, string>();
-  /** Emit-override specializations (`%C.emit:<event>` — lower-emitter.ts's
+  /** Emit-override specializations (`%C.emit:<event>` — events/emit-overrides.ts's
    * emit-overrides block): interned names, the drive-loop queue, and the
    * currently-lowering specialization's context (the super-forward
    * interception reads it). */
@@ -831,7 +838,7 @@ export class Lowerer {
   readonly alreadyFlushed: ReadonlySet<ts.Symbol>;
   /** The build's target platform ("win32" | "darwin" | "linux" | ...):
    * selects the platform-keyed builtin surfaces (builtinModuleFnsOf /
-   * builtinModuleConstOf in surfaces.ts). */
+   * builtinModuleConstOf in surfaces/module-lookup.ts). */
   readonly targetPlatform: string;
   /** LowererMode.hostFetch: the fetch slice lowers without --dynamic. */
   readonly hostFetch: boolean;
@@ -987,6 +994,10 @@ export class Lowerer {
       this.fileTag.set(sf, sf === entry ? "" : `%m${i}.`);
     });
     if (this.moduleOrder.length === 0) this.fileTag.set(entry, "");
+    // SEMANTICS.md S157: an interface implemented by one program class is
+    // that class. Built before anything maps a type, so no interface is
+    // memoized in its record form first.
+    (this.typeCtx as { soleClass?: SoleClassIndex }).soleClass = buildSoleClassIndex(this.checker, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
     this.registerBuiltinErrorClasses();
     registerBuiltinEmitterClass(this);
     registerBuiltinStreamClasses(this);
@@ -2473,6 +2484,11 @@ export class Lowerer {
 
   badType(node: ts.Node, type: ts.Type): never {
     const widened = this.checker.getBaseTypeOfLiteralType(type);
+    {
+      // An interface with several implementations and no record form (SEMANTICS.md S157).
+      const mixed = soleClassMixedTypeMessage(this, widened);
+      if (mixed !== null) this.unsupported("SC1090", node, mixed);
+    }
     // Types declared by the ADOPTED @types/node (Buffer, NodeJS.Timeout,
     // the undici Response, ...) are supported-surface provenance, not npm
     // packages — their values never lower, so the honest blame is the
@@ -3784,6 +3800,7 @@ export class Lowerer {
    * validator ICEs on them as the usual backstop. */
   requireExactShape(node: ts.Node, actual: IrType, expected: IrType): void {
     if (typeEquals(actual, expected)) return;
+    soleClassShapeCheck(this, node, actual, expected);
     // dyn mismatches first. A dyn ('unknown') value flowing into a typed
     // slot needs a CHECKED cast — the hint points at `as <type>`; tsc
     // usually rejects this before we do, so the fence is mostly defensive.
@@ -3977,6 +3994,8 @@ export class Lowerer {
     // S125 A4: a declared function crossing into a dynamic slot boxes its
     // boxed instance (dynboxClosure).
     const expr = (expected.kind === "dyn" || expected.kind === "jsval") && expr0.kind === "closure" ? dynboxClosure(this, expr0) : expr0;
+    // SEMANTICS.md S157: another implementation of a class-represented interface refuses here, by name.
+    soleClassCoerceCheck(this, expr.type, expected, expr.loc);
     // `await Promise.all([p, q])` / `await Promise.allSettled([p, q])` over
     // a uniform literal: the combinator builds a fresh ARRAY of the one
     // element type (lowerPromiseStaticCall), where the checker types the
@@ -4159,6 +4178,9 @@ export class Lowerer {
       if (this.sharedDynamic && expected.kind === "union") {
         const helper = classUnionExitHelper(this, expected.unionId, expr.loc);
         if (helper !== null) return { kind: "call", callee: helper, args: [expr], type: expected, loc: expr.loc };
+        // A function arm beside `undefined`/`null`: the function exit below, per arm.
+        const fnExit = funcUnionExit(this, expr, expected.unionId, expr.loc);
+        if (fnExit !== null) return fnExit;
       }
       // One world (U1b): an island value leaving into a FUNCTION slot
       // takes the checked-dynamic function boundary's OUT direction (the

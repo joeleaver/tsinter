@@ -32,7 +32,7 @@
  *     distinct trace).
  *
  * Detectors derive MECHANICALLY from the same lowering tables the
- * manifest projects from (frontend/lowering/surfaces.ts), so a table row
+ * manifest projects from (frontend/lowering/surfaces/ambient.ts), so a table row
  * added later grows the fenceable surface without hand maintenance. Two
  * aliased-lowering facts are inherited from the tables and deliberate:
  * string trimLeft/trimRight share trimStart/trimEnd's IR method, and
@@ -50,16 +50,11 @@
  * stays the tool's. */
 import { generateSurfaceManifest, type SurfaceEntryKind, type SurfaceManifestEntry } from "../coverage/surface-manifest.js";
 import { libFenceDiag, type ScrDiagnostic } from "../diagnostics/diagnostic.js";
-import {
-  AMBIENT_SURFACE_FNS,
-  BUILTIN_MODULE_CONSTS,
-  BUILTIN_MODULE_FNS,
-  BUILTIN_MODULE_FN_ALIASES,
-  MATH_CONSTANTS,
-  STATIC_MATH_FNS,
-  STATIC_NUMBER_METHODS,
-  STR_METHODS,
-} from "../frontend/lowering/surfaces.js";
+import { AMBIENT_SURFACE_FNS } from "../frontend/lowering/surfaces/ambient.js";
+import { BUILTIN_MODULE_CONSTS } from "../frontend/lowering/surfaces/module-lookup.js";
+import { BUILTIN_MODULE_FNS, BUILTIN_MODULE_FN_ALIASES } from "../frontend/lowering/surfaces/module-fns.js";
+import { MATH_CONSTANTS, STATIC_MATH_FNS, STATIC_NUMBER_METHODS } from "../frontend/lowering/surfaces/math-number.js";
+import { STR_METHODS } from "../frontend/lowering/surfaces/methods.js";
 import type { IrModule, SrcLoc } from "../ir/nodes.js";
 import { compilerReleaseVersion } from "./sidecar.js";
 

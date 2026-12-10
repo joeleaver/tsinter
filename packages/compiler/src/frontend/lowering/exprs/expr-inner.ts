@@ -1,6 +1,6 @@
 /* lowerExprInner: the expression dispatch, one arm per expression kind. */
 import { stubByDefinition } from "../lower-island.js";
-import { lowerExecErrorMember } from "../lower-child-options.js";
+import { lowerExecErrorMember } from "../child-options/exec-error.js";
 import * as ts from "../../ts7/adapter.js";
 import {
   UNSUPPORTED,
@@ -56,15 +56,10 @@ import {
   isNodeEsmFile,
   locOf,
 } from "../../program.js";
-import {
-  builtinFenceHintOf,
-  builtinModuleConstExprOf,
-  builtinModulesArrayLit,
-  builtinModuleFnOf,
-  UNSUPPORTED_EXPR,
-  sideEffectFreeOptionValue,
-  stdlibGlobalNameOf,
-} from "../surfaces.js";
+import { builtinFenceHintOf, builtinModuleConstExprOf, builtinModulesArrayLit, builtinModuleFnOf } from "../surfaces/module-lookup.js";
+import { UNSUPPORTED_EXPR } from "../surfaces/syntax.js";
+import { sideEffectFreeOptionValue } from "../surfaces/options.js";
+import { stdlibGlobalNameOf } from "../surfaces/provenance.js";
 import { PoisonError, nodeThrowExpr } from "../lower-errors.js";
 import { boxFactsOf, evaluatedOnce, fnDefinitionOf } from "../fn-box-facts.js";
 import { neverTaintedJsType } from "../binding-types.js";

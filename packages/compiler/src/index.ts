@@ -14,7 +14,9 @@ export type {
 
 export const VERSION = "0.0.1";
 
-export { compileC, runtimeSrcDir, type CcOptions } from "./backend/cc.js";
+export { compileC } from "./backend/cc/compile.js";
+export { runtimeSrcDir } from "./backend/cc/toolchain.js";
+export { type CcOptions } from "./backend/cc/options.js";
 export { emitModule } from "./backend/emission/emitter.js";
 export type { ScrDiagnostic } from "./diagnostics/diagnostic.js";
 export { renderAll, renderDiagnostic } from "./diagnostics/render.js";
@@ -71,7 +73,8 @@ export {
 } from "./library/sidecar.js";
 export { validateSidecar } from "./library/sidecar-validate.js";
 export { BUILD_ID_SEED, SOURCE_HASH_SEED, hex16, lengthPrefixedStream, wyhash64 } from "./library/wyhash.js";
-export { ISLAND_SURFACE, MATH_CONSTANTS, STATIC_MATH_FNS, type IslandFnEntry } from "./frontend/lowering/surfaces.js";
+export { ISLAND_SURFACE, type IslandFnEntry } from "./frontend/lowering/surfaces/island.js";
+export { MATH_CONSTANTS, STATIC_MATH_FNS } from "./frontend/lowering/surfaces/math-number.js";
 export { ambientDtsPath, overridesDtsPath } from "./frontend/program.js";
 export { resolveProvenanceSources } from "./frontend/provenance.js";
 export {

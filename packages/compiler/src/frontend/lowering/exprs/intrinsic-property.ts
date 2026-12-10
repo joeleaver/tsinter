@@ -16,14 +16,9 @@ import {
   UNDEFINED_T,
 } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import {
-  ARRAY_METHODS,
-  ISLAND_SURFACE,
-  isChildSurfaceMember,
-  MAP_METHODS,
-  SET_METHODS,
-  STR_METHODS,
-} from "../surfaces.js";
+import { ARRAY_METHODS, MAP_METHODS, SET_METHODS, STR_METHODS } from "../surfaces/methods.js";
+import { ISLAND_SURFACE } from "../surfaces/island.js";
+import { isChildSurfaceMember } from "../surfaces/provenance.js";
 import { neverTaintedJsType } from "../binding-types.js";
 import { own } from "../own.js";
 import { typedCtorOfStatic } from "../typed-ctor-value.js";

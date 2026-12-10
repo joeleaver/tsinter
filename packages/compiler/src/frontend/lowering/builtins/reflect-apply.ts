@@ -2,7 +2,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
-import { builtinModuleFnOf } from "../surfaces.js";
+import { builtinModuleFnOf } from "../surfaces/module-lookup.js";
 import { IrExpr, STRING, arrayOf } from "../../../ir/nodes.js";
 
 /** Reflect.apply(target, thisArg, argsList) where the TARGET is a builtin

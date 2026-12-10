@@ -68,10 +68,11 @@ import { locOf } from "../program.js";
 import { unsupportedDiag } from "../../diagnostics/diagnostic.js";
 import { BOOL, DYN, JSVAL, STRING, VOID, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import { globalObjectValue, omActive } from "./lower-objmodel.js";
+import { viewableClass } from "./class-views.js";
 import { isStrictCodeAt } from "./calls/fn-decls.js";
 import { v8CallSpelling, v8SpreadSpelling } from "./calls/v8-spelling.js";
 import { declLeavesBinding, isTypeWorldDecl } from "../program/strip-model.js";
-import { stdlibGlobalNameOf } from "./surfaces.js";
+import { stdlibGlobalNameOf } from "./surfaces/provenance.js";
 
 /** Object.prototype's own names: an ambient global spelled like one would
  * read the prototype's member in Node (the global object inherits it). */
@@ -263,11 +264,14 @@ function useTypeOf(L: Lowerer, e: ts.Expression): IrType | null | undefined {
 
 /** Does a dynamic value cross into `t` as a value, with nothing shared?
  * Primitives, their unions with undefined/null, and functions (a checked
- * adapter calls the live function). A record, array, class instance or
- * other heap shape would be a COPY of a value the global object still
- * holds (SEMANTICS.md S115: the sharing judges refuse such crossings), so
- * a use landing in one is not claimed: it keeps the never-defined
- * lowering, guarded (guardAmbientThrow). */
+ * adapter calls the live function). An instance of a program class crosses
+ * as itself: the class unview (class-views.ts) hands back the instance the
+ * global object holds, identity kept, and stops anything else by name
+ * (SEMANTICS.md S115's class amendment; S157 for an interface represented
+ * as its class). A record, array or other heap shape would be a COPY of a
+ * value the global object still holds (S115: the sharing judges refuse
+ * such crossings), so a use landing in one is not claimed: it keeps the
+ * never-defined lowering, guarded (guardAmbientThrow). */
 function crossesByValue(L: Lowerer, t: IrType): boolean {
   switch (t.kind) {
     case "f64":
@@ -280,6 +284,8 @@ function crossesByValue(L: Lowerer, t: IrType): boolean {
     case "jsval":
     case "dyn":
       return true;
+    case "object":
+      return viewableClass(L, t) !== null;
     case "union": {
       const arms = L.unions.get(t.unionId)?.arms;
       return arms !== undefined && arms.every((a) => crossesByValue(L, a));

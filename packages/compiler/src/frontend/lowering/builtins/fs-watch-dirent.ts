@@ -2,7 +2,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
-import { FS_READDIR_DOCUMENTED_OPTIONS, FS_WATCH_DOCUMENTED_OPTIONS, fenceOrDropOptionKey } from "../surfaces.js";
+import { FS_READDIR_DOCUMENTED_OPTIONS, FS_WATCH_DOCUMENTED_OPTIONS, fenceOrDropOptionKey } from "../surfaces/options.js";
 import { BOOL, F64, FSWATCHER_T, IrExpr, STRING, SrcLoc, VOID } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
 

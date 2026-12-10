@@ -6,13 +6,13 @@ import type { Lowerer } from "../lowerer.js";
 import { ladderFenceExpr } from "../lower-errors.js";
 import { isJsSourceFile } from "../../program.js";
 import { DYN, F64, IrExpr, IrType, NETSERVER_T, NETSOCKET_T, STRING, SrcLoc } from "../../../ir/nodes.js";
-import { builtinModuleFnOf } from "../surfaces.js";
+import { builtinModuleFnOf } from "../surfaces/module-lookup.js";
 import { lowerHttpModuleCall, lowerHttpsModuleCall } from "./http-server.js";
 import { lowerHttp2ModuleCall } from "./http2-module.js";
 import { lowerCallbackArg } from "./shared.js";
 import { lowerTlsModuleCall } from "./tls.js";
 
-/** The lowered value members of the net module — the surfaces.ts table's
+/** The lowered value members of the net module — the surfaces/module-fns.ts table's
  * spoke-side twin (the call SHAPES are all special-cased here, so the
  * entries carry no param/result rows). */
 export const NET_MODULE_FNS: ReadonlySet<string> = new Set([
@@ -34,7 +34,7 @@ export function lowerNetModuleCall(L: Lowerer, expr: ts.CallExpression,
   if (bi.module === "tls") return lowerTlsModuleCall(L, expr, bi, loc);
   if (bi.module === "http2") return lowerHttp2ModuleCall(L, expr, bi, loc);
   if (bi.module !== "net") return null;
-  // Members with ordinary surfaces.ts table entries (the autoselect
+  // Members with ordinary surfaces/module-fns.ts table entries (the autoselect
   // budget pair) ride the generic path — null hands the dispatch back.
   if (builtinModuleFnOf(L, "net", bi.member)) return null;
   const args = expr.arguments;

@@ -13,7 +13,7 @@ import { isDynClassDecl, lowerDynClass } from "../lower-objmodel.js";
 import { enforceLibBoundary } from "../lib-boundary.js";
 import { declaredSymbolsOf, onlyStubTouches } from "../stub-builtins.js";
 import { isJsSourceFile, locOf } from "../../program.js";
-import { UNSUPPORTED_STMT } from "../surfaces.js";
+import { UNSUPPORTED_STMT } from "../surfaces/syntax.js";
 import { lowerImportEquals } from "../lower-namespaces.js";
 import { lowerEnumDeclaration } from "../lower-enums.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";

@@ -2,7 +2,7 @@
  * budgets and memo state, the main dispatch (mapTypeInner), and the
  * record-mapping driver with its recursive-group walk: every function
  * that assigns the module-level counters and flags declared here. */
-import { isDtsMirrorPath } from "../npm-static.js";
+import { foreignDtsDecl } from "./program-dts.js";
 import {
   declaredClassOverDynamic,
   declaredInterfaceOverDynamic,
@@ -75,6 +75,7 @@ import {
   DiscoverAbort,
 } from "./record-groups.js";
 import { type RecordShapeParts, mapRecordTypeWalk, mapRecordTypeInner } from "./record-type.js";
+import { soleClassInterfaceType } from "./sole-class.js";
 import { ShapeRegistry, UnionRegistry } from "./registries.js";
 import { bodyReadsArgumentsLocal, unitOnlyUnion, isUnitOnlyTsType, withUndefinedArm } from "./type-queries.js";
 
@@ -479,8 +480,9 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   // rule fires only when the type's own identity is declaration-file-
   // declared — interfaces, classes, type literals, and aliases from the
   // .d.ts. The standard library's declaration files are carved out (their
-  // surfaces have static lowerings), and the program's own compiled
-  // modules are never declaration files. Without --dynamic it stays
+  // surfaces have static lowerings), and so is a declaration file the
+  // program owns (no JS beside it, not a package's: program-dts.ts), whose
+  // values the program makes in TypeScript. Without --dynamic it stays
   // unmapped; badType reports the per-package requires-dynamic diagnostic
   // for node_modules types and the generic story otherwise.
   const npmSym = widened.getAliasSymbol() ?? widened.getSymbol();
@@ -492,7 +494,7 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
       const sf = d.getSourceFile();
       // (SEMANTICS.md S133: a compiled package's declared surface is the
       // program's vocabulary, mapped like the program's own types.)
-      return sf.isDeclarationFile && !ctx.isStdlibFile(sf) && !isDtsMirrorPath(sf.fileName);
+      return !ctx.isStdlibFile(sf) && foreignDtsDecl(d, ctx.isStdlibFile);
     })
   ) {
     return (ctx.engine ?? ctx.dynamic) ? JSVAL : null;
@@ -1129,7 +1131,8 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   // child_process.ExecException and its ExecFileException alias (the exec
   // family's rejections): the %Error root, like ErrnoException. Their own
   // members (cmd, killed, code, signal, stdout, stderr) read off the
-  // error's dynamic value (lower-child-options.ts lowerExecErrorMember).
+  // error's dynamic value (lowering/child-options/exec-error.ts,
+  // lowerExecErrorMember).
   {
     const execSym = widened.getAliasSymbol() ?? psym;
     if (
@@ -2152,6 +2155,9 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   }
   if (flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection) && callSigs.length === 0) {
     if (declaredInterfaceOverDynamic(widened, ctx) || declaredPickOverDynamic(widened, ctx)) return JSVAL;
+    // An interface implemented by one program class is that class (sole-class.ts, S157).
+    const sole = soleClassInterfaceType(widened, ctx, (t) => mapRecordType(t, ctx), (t) => mapTypeStep(t, ctx));
+    if (sole !== undefined) return sole;
     const viaAlias = mapGenericUtilityAlias(widened, ctx);
     if (viaAlias) return viaAlias;
     const record = mapRecordType(widened, ctx);

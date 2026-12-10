@@ -2652,7 +2652,7 @@ const TIER_FLOOR: string[] = [
   // needed — the minimal repro came from bisecting the ORIGINAL
   // concurrent-loops probe down to nothing, not from guessing.
   //
-  // listeners()/rawListeners(): lower-emitter.ts ALREADY unifies both
+  // listeners()/rawListeners(): lowering/events/methods.ts ALREADY unifies both
   // into one libCall (`emitter.listeners`) because `entryIdentity()`
   // (pre-existing, `listenerCount`/`removeListener`'s own `orig ??
   // clos`) answers the same thing for either — Draft B's own core claim
@@ -2743,7 +2743,7 @@ const TIER_FLOOR: string[] = [
   // pins each with a sentinel global written immediately before the
   // specificType() call so the trap is tied to THAT call rather than
   // merely "the run threw something". Same-session frontend fix
-  // alongside the renderer: lower-emitter.ts's EventEmitter.
+  // alongside the renderer: lowering/events/methods.ts's EventEmitter.
   // setMaxListeners per-target argTypeThrow construction was dropping
   // every FUNC target's name (a bare dynFrom node with no fnName field);
   // threaded jsFuncNameOf through it, mirroring assert/equal.ts's own
@@ -2752,7 +2752,7 @@ const TIER_FLOOR: string[] = [
   // that same call site diverging from Node's real property-read crash,
   // confirmed live on the already-shipping LLVM lane too before this
   // session touched anything — pre-existing, not introduced by board
-  // #26) is RESOLVED for THIS lane: lower-emitter.ts now excludes a
+  // #26) is RESOLVED for THIS lane: lowering/events/methods.ts now excludes a
   // unitLit target from the argTypeThrow-admitting condition, falling
   // through to the SAME generic noLowering("EventEmitter.setMaxListeners
   // with N arguments", ...) every other unhandled setMaxListeners shape
@@ -3789,6 +3789,16 @@ const TIER_FLOOR: string[] = [
   // S080's 2026-12-08 amendment: the strings array answers frozen in
   // dynamic code (its view's integ accessor).
   "3042-template-strings-frozen-dyn.ts",
+  // Unit IT1: a program-owned .d.ts (no JS beside it, not a package's)
+  // maps its interfaces like .ts — records, Readonly<>, intersections.
+  "3060-program-dts-records/main.ts",
+  // S157: an interface implemented by one program class is that class.
+  "3065-iface-sole-class-basics.ts",
+  "3066-iface-sole-class-subclass.ts",
+  "3067-iface-sole-class-containers.ts",
+  "3068-iface-sole-class-gameobject.ts",
+  "3069-iface-sole-class-extends.ts",
+  "3070-iface-sole-class-printing.ts",
   // The program installs globals: `globalThis.k = v` and
   // `Object.assign(globalThis, { k, … })` write the global object.
   "3080-globalthis-write-dts/main.ts",

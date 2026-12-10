@@ -13,7 +13,7 @@ import type { PartMethods } from "../install-part.js";
 
 export const toNumberPart = {
   /** %w.parseFloat(s) → f64 — Number.parseFloat/global parseFloat (the
-   * spec ALIASES them — surfaces.ts's own note, and 1421's measured
+   * spec ALIASES them — lowering/surfaces/island.ts's own note, and 1421's measured
    * corpus need is the `Number.parseFloat` spelling specifically, byte-
    * compared against Node). Leading-whitespace trim only (`strs.trim
    * ("start")` — a trailing-whitespace need never arises: the greedy

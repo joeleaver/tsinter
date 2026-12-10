@@ -7,6 +7,7 @@ import { releaseHeldProbe } from "../exprs/probes.js";
 import { isDtsMirrorPath } from "../../npm-static.js";
 import { dtsCallResult } from "../lower-dts.js";
 import { lowerCallInner } from "./call-inner.js";
+import { soleClassMethodSignature } from "../../types/sole-class.js";
 
 /** SEMANTICS.md S133: a call the checker resolved against an npm package's
  * DECLARED surface (a mirrored .d.ts signature) whose implementation is
@@ -70,7 +71,13 @@ export function lowerCall(L: Lowerer, expr: ts.CallExpression): IrExpr {
   export function reconcileOverloadReturn(L: Lowerer, expr: ts.CallExpression | ts.TaggedTemplateExpression, call: IrExpr): IrExpr {
     const rsig = L.checker.getResolvedSignature(expr);
     const rdecl = rsig ? L.checker.signatureDeclaration(rsig) : undefined;
-    if (!rsig || !rdecl || !(ts.isFunctionDeclaration(rdecl) || ts.isMethodDeclaration(rdecl)) || rdecl.body) {
+    // A method signature of an interface represented by its one class
+    // (SEMANTICS.md S157) resolves like the class's own overloads: the
+    // call runs the class's implementation.
+    const overloadDecl =
+      rdecl !== undefined &&
+      (ts.isFunctionDeclaration(rdecl) || ts.isMethodDeclaration(rdecl) || soleClassMethodSignature(L.typeCtx.soleClass, L.checker, rdecl));
+    if (!rsig || !rdecl || !overloadDecl || ("body" in rdecl && rdecl.body)) {
       return call;
     }
     // A declared npm surface (SEMANTICS.md S133) crosses at lowerCall's

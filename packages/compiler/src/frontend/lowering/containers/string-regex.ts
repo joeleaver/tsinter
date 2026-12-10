@@ -2,7 +2,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, F64, IrExpr, IrType, STRING, arrayOf, isUnitType, typeEquals } from "../../../ir/nodes.js";
-import { STR_METHODS } from "../surfaces.js";
+import { STR_METHODS } from "../surfaces/methods.js";
 import { bindOnce } from "../exprs/operands.js";
 import {
   undefTextSubject,

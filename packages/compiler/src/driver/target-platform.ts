@@ -1,6 +1,6 @@
 /* The platform a build targets. */
 
-import { resolveCc, targetPlatform } from "../backend/cc.js";
+import { resolveCc, targetPlatform } from "../backend/cc/toolchain.js";
 
 /** The platform the BUILD is for — the SCRIPTC_TARGET triple's OS under a
  * cross compile, the host's otherwise. The frontend needs it too (the

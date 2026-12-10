@@ -22,7 +22,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { resolveCc, runtimeSrcDir } from "../src/backend/cc.js";
+import { resolveCc, runtimeSrcDir } from "../src/backend/cc/toolchain.js";
 import {
   definedGlobals,
   joinLineMacroInvocations,

@@ -1,5 +1,5 @@
 /* Object literals with a static shape (lowerObjectLiteral). */
-import { checkedExecEncodingLiteral } from "../lower-child-options.js";
+import { checkedExecEncodingLiteral } from "../child-options/encoding.js";
 import * as ts from "../../ts7/adapter.js";
 import { recordShapeMismatchDiag } from "../../../diagnostics/diagnostic.js";
 import type { Lowerer } from "../lowerer.js";
@@ -18,7 +18,7 @@ import {
   typeEquals,
 } from "../../../ir/nodes.js";
 import { isCjsExportTableLiteral, isJsSourceFile, locOf } from "../../program.js";
-import { NARROW_FIRST } from "../surfaces.js";
+import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { PoisonError } from "../lower-errors.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { IndexMergeContributor, lowerIndexMergeHelper } from "../containers/index-merge.js";
