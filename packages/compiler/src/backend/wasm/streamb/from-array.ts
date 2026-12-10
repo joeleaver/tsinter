@@ -50,7 +50,7 @@ export const sbFromArrayPart = {
    * Pushes array[idx] (one whole element — Node's own "one chunk per
    * array element" special case, already the ONLY shape `readable.
    * fromArr` is called with: `Readable.from(str)`/`Readable.from(buf)`
-   * arrive here pre-wrapped as a one-element array by lower-stream.ts
+   * arrive here pre-wrapped as a one-element array by lowering/stream/module-calls.ts
    * itself, so this function needs no separate single-value path) and
    * advances the index, or push(null) once exhausted. */
   fromArrReadThunk(strings: boolean): number {

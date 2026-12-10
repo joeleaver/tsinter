@@ -46,7 +46,7 @@ import { type ClassInfo } from "./classes/class-info.js";
 import { isJsSourceFile, locOf } from "../program.js";
 import { arrayOf, BOOL, canBoxFuncIntoDyn, canConvertToDyn, DYN, F64, IrExpr, IrFunction, IrLocal, IrParam, IrStmt, IrType, isUnitType, STRING, SrcLoc, typeEquals, typeKey, UNDEFINED_T, VOID } from "../../ir/nodes.js";
 import { undefFnParamGuard } from "./exprs/undef-guards.js";
-import { streamForcedTuple, streamSidesOf } from "./lower-stream.js";
+import { streamForcedTuple, streamSidesOf } from "./stream/shared.js";
 
 /** True when the class descends from (or is) the runtime emitter. */
 export function emitterRooted(L: Lowerer, info: ClassInfo | undefined | null): boolean {
@@ -187,7 +187,7 @@ function emitterEvents(L: Lowerer): Map<string, EventSig> {
       const name = nameT.value;
       if (META_EVENTS.has(name) || name === "error") return; // forced tuples
       // Stream receivers' runtime-emitted events carry PER-BASE forced
-      // tuples (lower-stream.ts) — their sites never join the program-
+      // tuples (stream/shared.ts) — their sites never join the program-
       // global table, so a stream's 'data' cannot collide with a user
       // event named 'data' on a plain emitter.
       if (streamForcedTuple(L, L.classes.get(recvT.className), name) !== null) return;

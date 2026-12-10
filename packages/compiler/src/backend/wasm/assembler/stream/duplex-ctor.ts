@@ -33,7 +33,7 @@ export const streamDuplexCtorPart = {
         const readableSideArg = e.args[base + 5]!;
         const writableSideArg = e.args[base + 6]!;
         // readableSide/writableSide are ALWAYS compile-time literals
-        // (lower-stream.ts's own `boolean`-typed parse, never a general
+        // (lowering/stream/construct.ts's own `boolean`-typed parse, never a general
         // expression — only Duplex even parses these, the frontend's own
         // "Duplex option toggles: compile-time literals only" gate).
         // `{readable: false}`/`{writable: false}` (a one-sided Duplex) is

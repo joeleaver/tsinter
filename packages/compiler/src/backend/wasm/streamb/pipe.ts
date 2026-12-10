@@ -145,7 +145,7 @@ export const sbPipePart = {
   /** `(root: src, dst, endFlag) -> root` — `pipe()` itself: registers the
    * shared closure's three internal listeners, emits 'pipe' on `dst`
    * synchronously (Node's own order — before the first byte can flow),
-   * and returns `dst` (Node's `pipe()` return value, lower-stream.ts's
+   * and returns `dst` (Node's `pipe()` return value, lowering/stream/methods.ts's
    * own `type: dst.type`). S050 (registered before this landed): a
    * SECOND simultaneous pipe destination TRAPS rather than silently
    * overwriting or fanning out — this tier tracks one relationship per
@@ -212,7 +212,7 @@ export const sbPipePart = {
         c.localGet(CLOS);
         c.structSet(this.stateT(), RS_PIPE_ONDRAIN);
         // 'end' on the source, ONCE — only when the caller asked for it
-        // (the default; lower-stream.ts's own `end` argument, always a
+        // (the default; lowering/stream/methods.ts's own `end` argument, always a
         // compile-time literal per its lowering — a literal `false`
         // refuses at the emitter dispatch site, never reaches here).
         c.localGet(ENDFLAG);
@@ -248,7 +248,7 @@ export const sbPipePart = {
    * state — a no-op when not currently piping, or when `dst` is given
    * and does not match the active destination (Node's own semantics: an
    * unpipe naming an uninvolved stream does nothing). Always returns
-   * `src` (lower-stream.ts's own `type: receiver.type`). */
+   * `src` (lowering/stream/methods.ts's own `type: receiver.type`). */
   unpipeCore(): number {
     return this.cachedRecursive(
       "unpipeCore",

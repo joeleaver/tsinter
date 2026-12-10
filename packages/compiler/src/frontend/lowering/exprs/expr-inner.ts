@@ -103,7 +103,7 @@ import { underConstAssertion } from "../../types/const-assertion.js";
 import { unitOnlyUnion } from "../../types/type-queries.js";
 import { lowerYield } from "../lower-generators.js";
 import { lowerBigIntLiteral } from "../lower-bigint.js";
-import { lowerStreamStateProperty } from "../lower-stream.js";
+import { lowerStreamStateProperty } from "../stream/properties.js";
 import { dtsAwaitedResult } from "../lower-dts.js";
 import { arraySpreadSpelling } from "./array-literal.js";
 import { builtinConvFnValue, requireBuiltinTokenUse } from "./builtin-tokens.js";
