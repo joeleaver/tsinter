@@ -28,6 +28,11 @@
  * (bigRef, iaRef, c, def, small, v, isSmall, bothSmall, throwRange), and
  * the installPart calls.
  *
+ * The decls step copies each import as the original wrote it, so
+ * bigintb/deps.ts would value-import Code, which BigDeps uses only as a
+ * type (bigint.ts value-imports it for `new Code()`): the run makes that
+ * line `import type` (DEPS_CODE_IMPORT below), an import-line change only.
+ *
  * Then bigint.ts leaves eslint.config.mjs's SIZE_PENDING, and AGENTS.md and
  * wasm-install-part.test.ts's header name BigBuilder and its test file
  * with the other split classes (REPOINTS).
@@ -123,6 +128,19 @@ try {
   if (!outExisted && existsSync(HOST.out) && readdirSync(HOST.out).length === 0) rmdirSync(HOST.out);
   if (backup.size || created.length) console.error(`${TAG}: refused; the earlier steps' writes are undone`);
   throw err;
+}
+
+// bigintb/deps.ts uses Code only in types (BigDeps' signatures), so its
+// import of Code is type-only. Refuses if the line is in neither form.
+const DEPS_FILE = join(HOST.out, "deps.ts");
+const DEPS_CODE_IMPORT = ['import { Code } from "../code.js";\n', 'import type { Code } from "../code.js";\n'];
+{
+  const text = readFileSync(DEPS_FILE, "utf8");
+  const [from, to] = DEPS_CODE_IMPORT;
+  if (text.split(from).length === 2) writeFileSync(DEPS_FILE, text.replace(from, to));
+  else if (text.split(to).length !== 2) throw new Error(`${TAG}: ${DEPS_FILE} has no single import of Code from ../code.js`);
+  const after = readFileSync(DEPS_FILE, "utf8");
+  if (after.includes(from) || after.split(to).length !== 2) throw new Error(`${TAG}: ${DEPS_FILE}: the type-only import of Code has not landed`);
 }
 
 // Each bookkeeping edit has landed: its new text is in its file (or, for a

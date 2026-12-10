@@ -4,7 +4,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { EXPORT_STATUS } from "../../abi.js";
-import { PROM_STATE } from "../../promises.js";
+import { PROM_STATE } from "../../promisesb/fields.js";
 import { Code } from "../../code.js";
 import { I32 } from "../../module.js";
 import type { Assembler } from "../../emitter.js";

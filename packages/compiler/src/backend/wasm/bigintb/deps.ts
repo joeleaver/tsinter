@@ -1,6 +1,6 @@
 /* What bigint.ts's BigBuilder needs from the emitter that owns it:
  * BigDeps. */
-import { Code } from "../code.js";
+import type { Code } from "../code.js";
 import type { ValType } from "../module.js";
 
 export interface BigDeps {

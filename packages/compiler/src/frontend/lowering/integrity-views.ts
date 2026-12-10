@@ -4,7 +4,7 @@
  *
  * `Object.isFrozen`, `isSealed` and `isExtensible` of a dynamic value lower
  * to `om.isIntegrity`, `Object.freeze`, `seal` and `preventExtensions` to
- * `om.integrity`, and `delete` to `om.delete` (lower-objmodel.ts). None of
+ * `om.integrity`, and `delete` to `om.delete` (objmodel/operators.ts). None of
  * them knows a typed value's level: a view reads as a snapshot, which
  * would answer as a fresh extensible object. So the view of a type whose
  * level dynamic code can meet carries an integrity accessor (`jsView.integ`,

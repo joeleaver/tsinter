@@ -4,7 +4,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrType, type SrcLoc, isUnitType } from "../../../../ir/nodes.js";
-import { PROM_F64, PROM_KIND, PROM_OBSERVED, PROM_PRE, PROM_REF, PROM_STATE } from "../../promises.js";
+import { PROM_F64, PROM_KIND, PROM_OBSERVED, PROM_PRE, PROM_REF, PROM_STATE } from "../../promisesb/fields.js";
 import { Code } from "../../code.js";
 import type { WExpr } from "../../smb/wir.js";
 import type { Assembler } from "../../emitter.js";

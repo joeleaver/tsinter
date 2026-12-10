@@ -869,7 +869,7 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   // --disallow-code-generation-from-strings EvalError.
   if (ctx.sharedDynamic === true && isStdlibInterface("FunctionConstructor")) return JSVAL;
   // Units U3 + U4: the Error constructor as a value (`const E = Error`) is
-  // its dynamic value (lower-objmodel.ts builtinBoxPosition). (Object's
+  // its dynamic value (lowering/objmodel/builtin-box.ts builtinBoxPosition). (Object's
   // stays unmapped: `Object.keys(...)` and kin lower statically.)
   if (ctx.sharedDynamic === true && isStdlibInterface("ErrorConstructor")) return JSVAL;
   // The lib's `Object` interface is a TOP type: tsc admits every

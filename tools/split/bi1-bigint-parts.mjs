@@ -80,13 +80,13 @@ export const REPOINTS = [
   // Where each split class's parts are checked.
   [
     "packages/compiler/test/wasm-install-part.test.ts",
-    " * wasm-install-part-timers.test.ts (the timer runtime builder) and\n * wasm-install-part-fetch.test.ts (the fetch() builder). */",
-    " * wasm-install-part-timers.test.ts (the timer runtime builder),\n * wasm-install-part-fetch.test.ts (the fetch() builder) and\n * wasm-install-part-bigint.test.ts (the BigInt builder). */",
+    " * ladders' builder) and\n * wasm-install-part-promises.test.ts (the promise runtime's builder). */",
+    " * ladders' builder),\n * wasm-install-part-promises.test.ts (the promise runtime's builder) and\n * wasm-install-part-bigint.test.ts (the BigInt builder). */",
   ],
   // The list of split classes.
   [
     "AGENTS.md",
-    "`TimerBuilder` (`backend/wasm/timers.ts`, parts under `backend/wasm/timersb/`) and\n`FetchBuilder` (`backend/wasm/fetch.ts`, parts under `backend/wasm/fetchb/`)\nare split the same way.\n",
-    "`TimerBuilder` (`backend/wasm/timers.ts`, parts under `backend/wasm/timersb/`),\n`FetchBuilder` (`backend/wasm/fetch.ts`, parts under `backend/wasm/fetchb/`) and\n`BigBuilder` (`backend/wasm/bigint.ts`, parts under `backend/wasm/bigintb/`)\nare split the same way.\n",
+    "`FsLaddersBuilder` (`backend/wasm/fs-ladders.ts`, parts under `backend/wasm/fsl/`) and\n`PromiseBuilder` (`backend/wasm/promises.ts`, parts under `backend/wasm/promisesb/`)\nare split the same way.\n",
+    "`FsLaddersBuilder` (`backend/wasm/fs-ladders.ts`, parts under `backend/wasm/fsl/`),\n`PromiseBuilder` (`backend/wasm/promises.ts`, parts under `backend/wasm/promisesb/`) and\n`BigBuilder` (`backend/wasm/bigint.ts`, parts under `backend/wasm/bigintb/`)\nare split the same way.\n",
   ],
 ];

@@ -6,17 +6,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrType, type SrcLoc, typeKey } from "../../../../ir/nodes.js";
 import { DK } from "../../dynb/layout.js";
-import {
-  PROM_CONV,
-  PROM_DYNVIEW,
-  PROM_F64,
-  PROM_KIND,
-  PROM_PRE,
-  PROM_REF,
-  PROM_STATE,
-  RACEE_DST,
-  RACEE_SRC,
-} from "../../promises.js";
+import { PROM_CONV, PROM_DYNVIEW, PROM_F64, PROM_KIND, PROM_PRE, PROM_REF, PROM_STATE, RACEE_DST, RACEE_SRC } from "../../promisesb/fields.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";

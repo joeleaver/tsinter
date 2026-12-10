@@ -2,7 +2,7 @@
  * binds to the caller's types, the instances of calls, tagged templates and
  * defaults, and local function bindings compiled the same way. */
 import * as ts from "../../ts7/adapter.js";
-import { isDynNode } from "../lower-objmodel.js";
+import { isDynNode } from "../objmodel/shared.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, IrType } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";

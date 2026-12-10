@@ -7,7 +7,7 @@
  * the host) put there is what the use sees; a name nothing put there throws
  * Node's catchable `ReferenceError: <name> is not defined`. This module
  * lowers exactly that, on the lanes that model the global object
- * (lower-objmodel.ts omActive):
+ * (objmodel/shared.ts omActive):
  *
  *   - a READ (`k`, `pw.field`, `pw.a.b`) is the global object's property,
  *     read live at each use: each member step reads the live object too,
@@ -76,7 +76,8 @@ import type { Lowerer } from "./lowerer.js";
 import { locOf } from "../program.js";
 import { unsupportedDiag } from "../../diagnostics/diagnostic.js";
 import { BOOL, DYN, JSVAL, STRING, VOID, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
-import { globalObjectValue, omActive } from "./lower-objmodel.js";
+import { globalObjectValue } from "./objmodel/builtin-box.js";
+import { omActive } from "./objmodel/shared.js";
 import { viewableClass } from "./class-views.js";
 import { isStrictCodeAt } from "./calls/fn-decls.js";
 import { v8CallSpelling, v8SpreadSpelling } from "./calls/v8-spelling.js";
