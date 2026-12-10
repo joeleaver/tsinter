@@ -4,7 +4,9 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
 import { conditionalSpreadOf } from "../exprs/object-literal-members.js";
-import { execFileAsyncValueCall, execNormLiteral, lowerOptionsValue } from "../lower-child-options.js";
+import { execFileAsyncValueCall } from "../child-options/exec-file-async.js";
+import { execNormLiteral } from "../child-options/exec-file-norm.js";
+import { lowerOptionsValue } from "../child-options/shared.js";
 import { registerHttpClientFnBinding } from "../server/client-fn.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, SPAWNRES_T, STRING, SrcLoc, arrayOf } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
@@ -95,8 +97,9 @@ import { optionMember } from "./args.js";
     let timeout: IrExpr = num(0);
     // The WasmGC lanes: an options VALUE (a typed record, a spread with
     // overrides, a literal using members the literal checks below do not
-    // take) is read at run time (lower-child-options.ts), and every call
-    // settles through that module's helper, so the rejection carries
+    // take) is read at run time (child-options/exec-file-norm.ts), and
+    // every call settles through child-options/exec-file-async.ts's
+    // helper, so the rejection carries
     // Node's properties either way (SEMANTICS.md S134).
     if (L.undefSlots === true && optsNode && execFileOptionsAtRuntime(L, optsNode)) {
       const opts = lowerOptionsValue(L, optsNode, "the promisified execFile");

@@ -3789,6 +3789,9 @@ const TIER_FLOOR: string[] = [
   // S080's 2026-12-08 amendment: the strings array answers frozen in
   // dynamic code (its view's integ accessor).
   "3042-template-strings-frozen-dyn.ts",
+  // Unit IT1: a program-owned .d.ts (no JS beside it, not a package's)
+  // maps its interfaces like .ts — records, Readonly<>, intersections.
+  "3060-program-dts-records/main.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",

@@ -20,6 +20,7 @@ import { isDtsMirrorPath, npmStaticPackageOfPath } from "../npm-static.js";
 import { thisAsTypeOf, type ThisAs } from "./this-uses.js";
 import { buildErrorViews, noteErrorViewEdges } from "./class-error-views.js";
 import { classFuncBox, classLiftIn, flushUnviewableClasses, finishConstructorNames, fencedValue, classUnionExitHelper, classUnview, classViewOf, viewableClass } from "./class-views.js";
+import { funcUnionExit } from "./unit-arm-exit.js";
 import { builtinBoxPosition } from "./objmodel/builtin-box.js";
 import { collectEs5, type Es5Info } from "./objmodel/es5-analysis.js";
 import { es5TypeOf } from "./objmodel/es5-types.js";
@@ -4179,6 +4180,9 @@ export class Lowerer {
       if (this.sharedDynamic && expected.kind === "union") {
         const helper = classUnionExitHelper(this, expected.unionId, expr.loc);
         if (helper !== null) return { kind: "call", callee: helper, args: [expr], type: expected, loc: expr.loc };
+        // A function arm beside `undefined`/`null`: the function exit below, per arm.
+        const fnExit = funcUnionExit(this, expr, expected.unionId, expr.loc);
+        if (fnExit !== null) return fnExit;
       }
       // One world (U1b): an island value leaving into a FUNCTION slot
       // takes the checked-dynamic function boundary's OUT direction (the
