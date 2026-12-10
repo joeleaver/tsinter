@@ -4,7 +4,7 @@
  * bytes stay exactly what the equivalent straight-line Code calls emit.
  * Nothing here knows any runtime type; it only spells instructions. */
 import { Code } from "./code.js";
-import { emitFlat, emitFlatCast } from "./strings.js";
+import { emitFlat, emitFlatCast } from "./stringsb/flat.js";
 import { F64, I32, I64, type ValType } from "./module.js";
 
 /** A value: pushes its result(s) onto the stack when called. */

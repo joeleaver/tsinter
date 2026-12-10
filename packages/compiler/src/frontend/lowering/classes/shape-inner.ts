@@ -14,7 +14,7 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { npmStaticPackageOfPath } from "../../npm-static.js";
 import { uniqueSymbolKeyOf } from "../exprs/field-target.js";
 import { STREAM_API_MEMBERS, STREAM_PROP_MEMBERS, UNDERSCORE_METHODS, streamCtorShape } from "../stream/shared.js";
-import { emitOverrideShapeReason, type EmitOverrideRec } from "../lower-emitter.js";
+import { emitOverrideShapeReason, type EmitOverrideRec } from "../events/emit-overrides.js";
 import { declSymbolOf } from "../modules/file-init.js";
 import { fenceEarlyNsMemberRef, nsMemberIdentOf } from "../lower-namespaces.js";
 import { mixinResultBindingClassOf } from "../lower-mixins.js";
@@ -632,7 +632,7 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
         // override is fenced rather than silently split-brained — with ONE
         // exception: `emit` in the forwarding shape on a plain (non-
         // stream) emitter-rooted class monomorphizes per event name
-        // (lower-emitter.ts's emit-overrides block). Stream-rooted classes
+        // (events/emit-overrides.ts's emit-overrides block). Stream-rooted classes
         // keep the fence for emit too: the runtime stream machinery emits
         // 'data'/'end'/... internally, which could never route through
         // the override.

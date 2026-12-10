@@ -7,7 +7,7 @@ import { DK, DYN_KIND, DYN_NUM, DYN_REF, BUILTIN_OBJ_PROTO } from "../../dynb/la
 import { emitDynArrLit } from "../../dyn-arr-lit.js";
 import { DIRECT_MAX } from "../../ic-call.js";
 import { icCacheableKey } from "../../ic-read.js";
-import { emitFlatCast } from "../../strings.js";
+import { emitFlatCast } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
 import { F64, I32 } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";

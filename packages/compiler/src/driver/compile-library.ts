@@ -2,7 +2,7 @@
 
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { compileLibArchive } from "../backend/cc.js";
+import { compileLibArchive } from "../backend/cc/lib-archive.js";
 import { emitModule } from "../backend/emission/emitter.js";
 import { nativeRegexLiteralRefusal } from "../backend/regex-native.js";
 import { emitLlvmModule, LlvmUnsupportedError } from "../backend/llvm/emitter.js";

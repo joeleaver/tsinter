@@ -47,13 +47,13 @@ export const REPOINTS = [
   // Where each split class's parts are checked.
   [
     "packages/compiler/test/wasm-install-part.test.ts",
-    " * wasm-install-part-tls.test.ts (the node:tls builder) and\n * wasm-install-part-csubset.test.ts (the C-subset function compiler). */",
-    " * wasm-install-part-tls.test.ts (the node:tls builder),\n * wasm-install-part-csubset.test.ts (the C-subset function compiler) and\n * wasm-install-part-casing.test.ts (the case-conversion builder). */",
+    " * wasm-install-part-process.test.ts (the process builder) and\n * wasm-install-part-uri.test.ts (the URI-codec and base64 builder). */",
+    " * wasm-install-part-process.test.ts (the process builder),\n * wasm-install-part-uri.test.ts (the URI-codec and base64 builder) and\n * wasm-install-part-casing.test.ts (the case-conversion builder). */",
   ],
   // The list of split classes.
   [
     "AGENTS.md",
-    "`TlsBuilder` (`backend/wasm/tls.ts`, parts under `backend/wasm/tlsb/`) and\n`FnGen` (`backend/wasm/csubset.ts`, parts under `backend/wasm/csubsetb/`)\nare split the same way.\n",
-    "`TlsBuilder` (`backend/wasm/tls.ts`, parts under `backend/wasm/tlsb/`),\n`FnGen` (`backend/wasm/csubset.ts`, parts under `backend/wasm/csubsetb/`) and\n`CasingBuilder` (`backend/wasm/casing.ts`, parts under `backend/wasm/casingb/`)\nare split the same way.\n",
+    "`ProcessBuilder` (`backend/wasm/process.ts`, parts under `backend/wasm/processb/`) and\n`UriBuilder` (`backend/wasm/uri.ts`, parts under `backend/wasm/urib/`)\nare split the same way.\n",
+    "`ProcessBuilder` (`backend/wasm/process.ts`, parts under `backend/wasm/processb/`),\n`UriBuilder` (`backend/wasm/uri.ts`, parts under `backend/wasm/urib/`) and\n`CasingBuilder` (`backend/wasm/casing.ts`, parts under `backend/wasm/casingb/`)\nare split the same way.\n",
   ],
 ];

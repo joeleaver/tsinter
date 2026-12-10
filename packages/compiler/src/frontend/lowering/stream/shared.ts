@@ -1,5 +1,5 @@
 /* The node:stream lowering (the spoke-module pattern, like
- * lower-emitter.ts): construction of the five runtime stream classes
+ * events/): construction of the five runtime stream classes
  * (`new Readable({ read() {} })` et al — the OPTIONS-OBJECT form), user
  * subclasses (`class My extends Readable { _read() {...} }` — the
  * underscore-override form: super(options) lowers to a stream.init

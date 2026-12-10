@@ -161,10 +161,14 @@ function importersOf(src, roots, tag) {
 
 /* Problems (strings) with the importers of `src`: none may read a name
  * it imports from `src` while its own module evaluates (the name's new
- * module may sit later in a cycle). */
+ * module may sit later in a cycle). A test file (`*.test.ts`) that no
+ * file under `roots` imports is exempt: the runner loads it as an entry,
+ * so it is the root of its module graph, in no cycle, and every module
+ * it imports has finished evaluating before its own body runs. */
 export function importerEvalProblems(src, roots, tag) {
   const problems = [];
   for (const { file, sf, decls } of importersOf(src, roots, tag)) {
+    if (file.endsWith(".test.ts") && importersOf(file, roots, tag).length === 0) continue;
     const names = new Set();
     for (const s of decls) {
       const nb = s.importClause?.namedBindings;

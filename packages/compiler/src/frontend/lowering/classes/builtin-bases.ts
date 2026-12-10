@@ -72,7 +72,7 @@ import type { ClassInfo } from "./class-info.js";
    * the moment an emitter type appears, so the info must exist before any
    * lowering. No decl, no lowerable bodies — `new`/super() reach it
    * through emitter.* libCalls, the method surface lowers through
-   * lower-emitter.ts, and user classes extend it like any base (the
+   * events/, and user classes extend it like any base (the
    * emitted subclass struct embeds ScrEmitter's registry/name prefix —
    * carried by the BACKEND, not by IR fields, so the fields list stays
    * empty and subclass field layout starts right after the prefix). */
@@ -238,7 +238,7 @@ import type { ClassInfo } from "./class-info.js";
 
 /** The instance-method surface the runtime EventEmitter owns — subclass
  * members with these names are fenced (collectClassShapeInner) and calls
- * to them on emitter-rooted receivers lower through lower-emitter.ts. */
+ * to them on emitter-rooted receivers lower through events/. */
 export const EMITTER_API_MEMBERS: ReadonlySet<string> = new Set([
   "on", "addListener", "once", "prependListener", "prependOnceListener",
   "off", "removeListener", "removeAllListeners", "emit", "listenerCount",

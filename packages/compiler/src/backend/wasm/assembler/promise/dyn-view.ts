@@ -17,7 +17,7 @@ import {
   RACEE_DST,
   RACEE_SRC,
 } from "../../promises.js";
-import { emitFlatCast } from "../../strings.js";
+import { emitFlatCast } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
 import { EXC_F64, EXC_BOOL, EXC_STR, EXC_REF, EXC_OBJ, ANY_REF } from "../consts/layout.js";
