@@ -30,7 +30,9 @@
  *    IPC only for enum-ish and union types. isTupleType answers shape-true
  *    and non-object-false locally and round-trips (memoized) only for
  *    object types. Both verified against the raw checker AND against 5.9.3
- *    by the adapter's suites. */
+ *    by the adapter's suites.
+ *
+ * Helpers: checker-batch.ts (batching), dead-duplicates.ts (GH #111). */
 
 import type { Node, SourceFile } from "typescript/unstable/ast";
 import type {
@@ -43,94 +45,9 @@ import type {
   TypePredicate,
   TypeReference,
 } from "typescript/unstable/sync";
-import { walkPreorder } from "./ast.js";
-import { SignatureKind, SymbolFlags, SyntaxKind, TypeFlags } from "./enums.js";
-
-/** Array-overload chunk size: large enough that per-request overhead
- * vanishes, small enough to keep any single JSON-RPC payload modest. */
-const BATCH_CHUNK = 2048;
-
-/** The bisecting panic fence for batch queries. The prefetch sweeps query
- * nodes/symbols the lowering itself may never ask about, and tsgo can PANIC
- * on some of them (a server-side failure the sync channel surfaces as a
- * thrown Error, server intact). A batch must not turn a node nobody needs
- * into a build crash: on failure, bisect — healthy items keep their real
- * answers, and the panicking ITEM alone memoizes undefined (anyType through
- * the facade), which is exactly what the pinned type-position finding maps
- * such answers to. */
-function withPanicFence<I, O>(
-  chunk: readonly I[],
-  call: (chunk: I[]) => readonly (O | undefined)[],
-): (O | undefined)[] {
-  try {
-    return [...call(chunk as I[])];
-  } catch {
-    if (chunk.length === 1) return [undefined];
-    const mid = chunk.length >> 1;
-    return [
-      ...withPanicFence(chunk.slice(0, mid), call),
-      ...withPanicFence(chunk.slice(mid), call),
-    ];
-  }
-}
-
-function chunked<T, R>(items: readonly T[], fetch: (chunk: readonly T[]) => readonly R[]): R[] {
-  const out: R[] = [];
-  for (let i = 0; i < items.length; i += BATCH_CHUNK) {
-    out.push(...fetch(items.slice(i, i + BATCH_CHUNK)));
-  }
-  return out;
-}
-
-/** The prefetch sweep's depth floor. The lowering fences expressions at 200
- * nesting levels (SC1090) and never queries below its fence, so nodes much
- * deeper than that can only belong to a program the build is about to
- * refuse — and batch-querying them is where a pathological file's cost
- * lives (the ~6500-term binderBinaryExpressionStress chains spent minutes
- * in server-side per-node queries). Skipped subtrees stay CORRECT: any
- * query the lowering does make below the floor falls through to a direct,
- * memoized per-node call. */
-const PREFETCH_MAX_DEPTH = 512;
-
-/** Preorder sweep of the whole file, ITERATIVE (walkPreorder): the obvious
- * recursive forEachChild walk overflowed the stack HERE, in the prefetch
- * sweep, on the binderBinaryExpressionStress chains — before lowering could
- * answer with its SC1090 nesting fence. */
-function collectNodes(sf: SourceFile): Node[] {
-  const nodes: Node[] = [];
-  walkPreorder(sf, (n, depth) => {
-    nodes.push(n);
-    if (depth >= PREFETCH_MAX_DEPTH) return "skip";
-    return undefined;
-  });
-  return nodes;
-}
-
-function isBodiedFunctionDeclaration(n: Node): boolean {
-  return n.kind === SyntaxKind.FunctionDeclaration && (n as unknown as { body?: Node }).body !== undefined;
-}
-
-/** The statement list a function declaration is declared in, as a scope:
- * its parent, or a switch's case block for a declaration in a clause (one
- * scope for every clause). Declarations of one symbol in DIFFERENT scopes
- * (two script files' globals) are never duplicates of each other. */
-function declScopeOf(n: Node): Node | undefined {
-  const p = n.parent;
-  if (p !== undefined && (p.kind === SyntaxKind.CaseClause || p.kind === SyntaxKind.DefaultClause)) return p.parent;
-  return p;
-}
-
-/** GH #111: the declarations of `decls` that are DEAD — a bodied function
- * declaration followed by another of the same symbol in the same scope. */
-function deadDuplicates(decls: readonly Node[]): Set<Node> {
-  const dead = new Set<Node>();
-  const bodied = decls.filter(isBodiedFunctionDeclaration);
-  if (bodied.length < 2) return dead;
-  for (const d of bodied) {
-    if (bodied.some((o) => o !== d && declScopeOf(o) === declScopeOf(d) && o.pos > d.pos)) dead.add(d);
-  }
-  return dead;
-}
+import { SignatureKind, SymbolFlags, TypeFlags } from "./enums.js";
+import { withPanicFence, chunked, collectNodes } from "./checker-batch.js";
+import { isBodiedFunctionDeclaration, declScopeOf, deadDuplicates } from "./dead-duplicates.js";
 
 export class CheckerFacade {
   /** Node-keyed memos. `undefined` results are represented by map presence
