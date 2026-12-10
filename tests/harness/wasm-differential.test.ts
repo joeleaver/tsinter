@@ -3789,6 +3789,10 @@ const TIER_FLOOR: string[] = [
   // S080's 2026-12-08 amendment: the strings array answers frozen in
   // dynamic code (its view's integ accessor).
   "3042-template-strings-frozen-dyn.ts",
+  // The program installs globals: `globalThis.k = v` and
+  // `Object.assign(globalThis, { k, … })` write the global object.
+  "3080-globalthis-write-dts/main.ts",
+  "3081-object-assign-globalthis-dts/main.ts",
 ];
 
 interface RunResult {
