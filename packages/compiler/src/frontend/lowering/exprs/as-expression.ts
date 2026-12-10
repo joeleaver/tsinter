@@ -19,15 +19,8 @@ import { isDynArmSite } from "../dyn-arm.js";
 import { armCast, armRetCast } from "../dyn-arm-rooted.js";
 import { noteDynArmExit } from "../dyn-arm-exits.js";
 import { tupleCastToArray } from "../tuple-array-casts.js";
-import {
-  exitIsConsumedCopy,
-  exitIsFresh,
-  judgedExit,
-  exitIsOwnView,
-  exitRefusal,
-  s115Diag,
-  unviewWhat,
-} from "../island-views.js";
+import { exitIsConsumedCopy, judgedExit, exitIsOwnView, exitRefusal, s115Diag, unviewWhat } from "../island-views/exits.js";
+import { exitIsFresh } from "../island-views/freshness.js";
 import { isConstAssertionTypeNode } from "../../types/const-assertion.js";
 import { unitOnlyUnion } from "../../types/type-queries.js";
 import { refuseStatsRecast } from "../lower-bigint.js";

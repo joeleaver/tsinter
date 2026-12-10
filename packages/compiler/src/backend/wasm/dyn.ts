@@ -175,6 +175,7 @@ import { dynDispatchPart } from "./dynb/dispatch.js";
 import { dynInvokeRawPart } from "./dynb/invoke-raw.js";
 import { dynStrReplacePart } from "./dynb/str-replace.js";
 import { dynAccessorsPart } from "./dynb/accessors.js";
+import { dynViewExtrasPart } from "./dynb/view-extras.js";
 
 export class DynBuilder {
   dynType: number | null = null;
@@ -291,7 +292,7 @@ export class DynBuilder {
    * payload instead of the kind's vector / entry table: the static value
    * itself as the identity TOKEN, the interned type-key SIG (jsUnview's
    * check), the type's LABEL for the messages, and the compiled accessor
-   * closures the frontend built per static type (island-views.ts) — for
+   * closures the frontend built per static type (lowering/island-views/view-factory.ts) — for
    * an array or tuple [len, get, set, trunc], for a record [keys, get,
    * set] — every lane runs the same accessors.
    *
@@ -478,3 +479,4 @@ installPart(DynBuilder, dynDispatchPart);
 installPart(DynBuilder, dynInvokeRawPart);
 installPart(DynBuilder, dynStrReplacePart);
 installPart(DynBuilder, dynAccessorsPart);
+installPart(DynBuilder, dynViewExtrasPart);

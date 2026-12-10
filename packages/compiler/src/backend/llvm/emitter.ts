@@ -6836,6 +6836,7 @@ class LlEmitter {
       case "typedIntegrity": // SEMANTICS.md S156
       case "typedLevel":
       case "typedDefined":
+      case "arrExtras":
         // Unit U: undefSlots modules exist only on the WasmGC lanes
         // (compile() sets the option for --backend wasm / wasm-native);
         // the native lanes keep SEMANTICS.md S003/S006/S032.

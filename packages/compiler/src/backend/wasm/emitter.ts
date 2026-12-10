@@ -285,6 +285,8 @@ import { keysHashEqPart } from "./assembler/keys/hash-eq.js";
 import { typedIntegrityPart } from "./assembler/integrity/typed-integrity.js";
 import { typedContainersPart } from "./assembler/integrity/typed-containers.js";
 import { type IntegrityLive, NO_INTEGRITY_LIVE, typedIntegrityLive } from "./assembler/integrity/live.js";
+import { type ExtrasLive, NO_EXTRAS_LIVE, extrasLiveOf } from "./assembler/extras/live.js";
+import { extrasPart } from "./assembler/extras/extras.js";
 import { keysDynUnionPart } from "./assembler/keys/dyn-union.js";
 import { keysMapInfoPart } from "./assembler/keys/map-info.js";
 import { opsIntegerPart } from "./assembler/ops/integer.js";
@@ -501,6 +503,9 @@ export class Assembler {
   readonly idKeys: boolean;
   /** SEMANTICS.md S156: the representations carrying an integrity level. */
   readonly integrityLive: IntegrityLive;
+  /** Array-extending interfaces: the representations carrying an extras
+   * table slot (assembler/extras/live.ts). */
+  readonly extrasLive: ExtrasLive;
   /** S119 (i): a value here can reach typed storage from dynamic code, so
    * a record may lack a key. A wholly typed module pays nothing. */
   readonly undefMarksLive: boolean;
@@ -805,6 +810,7 @@ export class Assembler {
     resetZeroTailTypes();
     this.idKeys = moduleHasIdentityKeys(mod);
     this.integrityLive = this.undefSlots ? typedIntegrityLive(mod) : NO_INTEGRITY_LIVE;
+    this.extrasLive = this.undefSlots ? extrasLiveOf(mod) : NO_EXTRAS_LIVE;
     this.undefMarksLive = this.undefSlots && moduleCanLackKey(mod as unknown as { functions: unknown });
     setFlatCrossing(this.nodesLive ? { strType: this.strType, flat: () => this.ropes.flat(), flatCast: () => this.ropes.flatCast() } : null);
     // Phase 2 E0/E1: a module that reaches the island engine carries it
@@ -2205,6 +2211,8 @@ export class Assembler {
         return this.emitTypedLevel(e);
       case "typedDefined":
         return this.emitTypedDefined(e);
+      case "arrExtras":
+        return this.emitArrExtras(e);
       case "dynInvoke":
       case "caughtToDyn":
       case "dynTest":
@@ -2781,7 +2789,7 @@ export class Assembler {
 
   /* ── the import bridge's promise machinery (increment 21, stage C) ────
    *
-   * `Promise.resolve().then(builder)` (lower-island.ts:365–380) and
+   * `Promise.resolve().then(builder)` (lowering/island/dynamic-import.ts lowerOwnModuleImport) and
    * `jsBridgePromise` both need ONE new reaction shape beyond Promise.all
    * /race's: "run a handler closure with the settled value, then settle a
    * DESTINATION promise with whatever it returns — adopting a thenable
@@ -2895,7 +2903,7 @@ export class Assembler {
    * finalizeDynProm chooses: today's two instructions in an ungated module,
    * a dyn-box test falling back to %w.dynprom.view in a gated one.
    *
-   * THE IMPORT SPINE IS HELD FIXED. lower-island.ts's lowerOwnModuleImport
+   * THE IMPORT SPINE IS HELD FIXED. lowering/island/dynamic-import.ts's lowerOwnModuleImport
    * synthesizes `jsBridgePromise(jsOp then(jsOp resolve(globalGet
    * "Promise"), builder))`; isImportSpineThen recognizes exactly that IR
    * shape and keeps the original thenRx + copying bridge for it. Its
@@ -3105,6 +3113,7 @@ installPart(Assembler, libcallTimersPart);
 installPart(Assembler, libcallDiagnosticsChannelPart);
 installPart(Assembler, keysHashEqPart);
 installPart(Assembler, typedIntegrityPart);
+installPart(Assembler, extrasPart);
 installPart(Assembler, typedContainersPart);
 installPart(Assembler, keysDynUnionPart);
 installPart(Assembler, keysMapInfoPart);

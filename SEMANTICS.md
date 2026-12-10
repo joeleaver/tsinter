@@ -10836,7 +10836,7 @@ it on), `-1`, `0` or `1`. Canonically equivalent spellings mostly compare
 equal, and where ICU's own iterator makes them differ this tier does the
 same (or stops by name, (c)): after a contraction starter (и, ྲ, ཱ, …) whose lookahead matches
 nothing, a run of combining marks ending in a BMP mark right after a
-supplementary one is re-read in its raw order (`collation.ts`,
+supplementary one is re-read in its raw order (`collationb/quirks.ts`,
 markQuirks), so `"и\u{10AE5}\u3099"` and `"и\u3099\u{10AE5}"` differ, as
 in Node. On the WasmGC lanes that is the whole of Unicode — case and
 accents ordered by level, contractions and the prefix rule, Hangul, Han in
@@ -14348,3 +14348,52 @@ on both lanes against Node, and
 its message, the look-alike stop after a real instance crossed with its
 identity, on both lanes, the validator row, and a records-only program
 that keeps the record).
+
+## S159 — A named member of an array-extending interface is checked against its declared type when static code reads it, not when dynamic code writes it *(wasm and wasm-native)*
+
+An interface that extends `Array<E>` or `ReadonlyArray<E>` and adds named
+data members (`interface Pair extends ReadonlyArray<Obj> { impulse: number }`)
+is represented as its core, an array or (when its length is fixed) a tuple,
+plus a per-value table of the named members. The table is an object-model
+object: writes go through [[Set]] with Node's TypeErrors (frozen, sealed,
+non-extensible, in strict and sloppy code), printing lists the members after
+the elements, `Object.keys` and `for…in` give the indices and then the
+members, `JSON.stringify` ignores them, and freeze, seal and
+preventExtensions cover them. All of that matches Node.
+
+The value crosses into dynamic code as its S115 live view, and through it
+dynamic code can add or replace any named member (the table is made on the
+first such write if the value has none yet). S115 fences a view's write that
+does not fit the declared type at the write. The table does not know the
+declared types, so a member written through the view with a value of
+another type is stored as written: dynamic code reads it back as written,
+as in Node, and the first STATIC read of that member, whose type is the
+declared one, stops by name ("expected string, got number", SC1100). Node
+runs on with the value as written.
+
+A dynamic array holds no named members on this tier, so what would have to
+copy the members into one, or compares only a dynamic array's elements,
+stops by name where the value has any (SC1090), and Node runs on:
+
+- **a dynamic copy:** `structuredClone`, and any other static-to-dynamic
+  copy of the core ("a dynamic copy of an array with named members is not
+  supported yet"), or `structuredClone` reaching the value inside a
+  dynamic one ("structuredClone of an array with named members …");
+- **dynamic deep equality** (`assert.deepStrictEqual` and its relatives
+  over `unknown` or `any` operands: "deep equality over an array with named
+  members …"). Over static operands the comparison refuses at build time
+  whenever their core is one such values use: in a program that declares
+  `interface T extends Array<number> { tag: string }`, a deep comparison of
+  two plain `number[]` values refuses too, since either may be a `T`.
+
+A value with no named members passes all of these as the plain array or
+tuple it is.
+
+The shapes this tier does not represent refuse at build time with SC2009,
+naming the reason: a generic interface, a method or accessor member, a
+member that shadows an `Array.prototype` or `Object.prototype` name, an
+index signature, a fixed length that does not match its indices, an empty
+or variadic tuple core, a core over `any` or `unknown` elements, and a
+callable one. A compound assignment or an
+optional-chain read of a named member, and `Object.assign` onto an array or
+tuple from anything but an object literal, refuse with SC1090.

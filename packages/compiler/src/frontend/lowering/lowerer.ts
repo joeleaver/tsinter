@@ -12,6 +12,7 @@
  * - Lexical scoping is resolved here: locals get function-unique ids
  *   ("x.0", "x.1" for shadowing); the IR is scope-flat.
  */
+import { arrayIfaceRefusal } from "../types/array-iface.js";
 import { lowerHostCall } from "./lower-host.js";
 import { isJsSourceFileName, isRelativeSpecifier } from "../shared.js";
 import * as ts from "../ts7/adapter.js";
@@ -82,7 +83,11 @@ import { withMapperHook } from "../types/record-groups.js";
 import { ShapeRegistry, UnionRegistry } from "../types/registries.js";
 import { typeKey } from "../../ir/nodes.js";
 import { type TypeMapperCtx } from "../types/mapper-ctx.js";
-import { exitIsConsumedCopy, exitIsFresh, judgedExit, fnReturnsFresh, fnReturnsFreshArray, exitIsOwnView, isTemplateStrings, exitRefusal, carriesAccessors, isTypedComposite, islandViewPass, s115Diag, unviewWhat, viewOf } from "./island-views.js";
+import { exitIsConsumedCopy, judgedExit, exitIsOwnView, isTemplateStrings, exitRefusal, s115Diag, unviewWhat } from "./island-views/exits.js";
+import { exitIsFresh, fnReturnsFresh, fnReturnsFreshArray } from "./island-views/freshness.js";
+import { carriesAccessors, viewOf } from "./island-views/view-of.js";
+import { isTypedComposite } from "./island-views/shared.js";
+import { islandViewPass } from "./island-views/pass.js";
 import type { ClassRest } from "./class-rest.js";
 import { widthCopyPass } from "./width-copies.js";
 import { bigWidenTypeOf, programHoldsBigint } from "./big-widen.js";
@@ -171,7 +176,12 @@ import { lowerTextCodecCall, checkTextCodecCtor } from "./builtins/text-codec.js
 import { lowerFsConstantsProperty, lowerBuiltinConstantsProperty, builtinConstantBindingOf, builtinConstantsDestructureDecl } from "./builtins/constants.js";
 import { lowerStringStaticCall, lowerStringLastIndexOfCall } from "./builtins/string-statics.js";
 import { lowerPromiseStaticCall } from "./builtins/promise-statics.js";
-import { isIslandExpr, islandFuncValueFence, islandRegexpOf, jsvalIn, requireDynamicApi, islandGlobalFnOf, lowerDynamicImportCall, lowerFetchCall, lowerIslandMethodCall, lowerMathProperty, npmPackageOf, npmMemberFence, npmPackageOfSymbol } from "./lower-island.js";
+import { isIslandExpr, requireDynamicApi, islandGlobalFnOf } from "./island/detect.js";
+import { islandFuncValueFence, islandRegexpOf, jsvalIn } from "./island/marshal-in.js";
+import { lowerDynamicImportCall } from "./island/dynamic-import.js";
+import { lowerFetchCall } from "./island/fetch.js";
+import { lowerIslandMethodCall, lowerMathProperty } from "./island/method-calls.js";
+import { npmPackageOf, npmMemberFence, npmPackageOfSymbol } from "./island/npm-fences.js";
 import { lowerHttpHeadersElement } from "./server/http-req.js";
 import { lowerNetModuleCall } from "./server/net-module.js";
 import { lowerServerMethodCall } from "./server/net-server.js";
@@ -833,6 +843,8 @@ export class Lowerer {
   /** LowererMode.classUnionChecks: class-union narrowings are checks,
    * never dropped. */
   readonly classUnionChecks: boolean;
+  /** LowererMode.extrasLive: the cores whose values may carry named members. */
+  readonly extrasLive: ReadonlySet<string>;
   /** LowererMode.narrowingFacts: assert mode's marks and counts, or null. */
   readonly narrowingAssert: NarrowingAssert | null;
   /** LowererMode.sharedDynamic: one dynamic world (wasm lanes) — `any`,
@@ -926,6 +938,7 @@ export class Lowerer {
     this.hostFetch = mode.hostFetch ?? false;
     this.undefSlots = mode.undefSlots ?? false;
     this.classUnionChecks = mode.classUnionChecks ?? false;
+    this.extrasLive = mode.extrasLive ?? new Set();
     this.narrowingAssert = mode.narrowingFacts ? new NarrowingAssert(mode.narrowingFacts, mode.narrowingMarks ?? true) : null;
     this.startupCrash = mode.startupCrash ?? null;
     this.ffiImports = mode.ffiImports ?? [];
@@ -2635,6 +2648,14 @@ export class Lowerer {
     if (!stdlibNominal && this.checker.getCallSignatures(widened).length > 1) {
       this.pushDiag(overloadedSignatureTypeDiag(this.checker.typeToString(type), locOf(node)));
       throw new PoisonError();
+    }
+    // An array-extending interface this tier refuses names its reason.
+    {
+      const why = arrayIfaceRefusal(widened, { checker: this.checker, isStdlibFile: this.isStdlibFile });
+      if (why !== null) {
+        this.pushDiag(componentTypeDiag(this.checker.typeToString(type), why, locOf(node)));
+        throw new PoisonError();
+      }
     }
     // INTERSECTIONS that resolved to no lowering (SC2008). The ones that
     // compile never get here: member intersections intern through the

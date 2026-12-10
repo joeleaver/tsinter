@@ -86,7 +86,7 @@ export const libCallMathStringPart = {
         // C's fmin/fmax (which drop NaN and leave ±0 unspecified — the
         // negative control this key's pin exists to redden). The
         // frontend already desugars n-ary Math.max/min into nested
-        // BINARY math.max/math.min libCalls (lower-island.ts's fold, one
+        // BINARY math.max/math.min libCalls (lowering/island/method-calls.ts's fold, one
         // per pair, left to right), so this arm's only job is the two-
         // operand instruction; argument evaluation ORDER (args[0] before
         // args[1], the axis 2445's pin discriminates) is exactly the

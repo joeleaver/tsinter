@@ -85,7 +85,7 @@ export const jsOpCallMethodPart = {
             }
             if (globalGetName === "Promise" && name === "resolve") {
               // The import bridge's spine (increment 21 stage C,
-              // lower-island.ts:365–366): `Promise.resolve()`, ALWAYS
+              // lowering/island/dynamic-import.ts lowerOwnModuleImport): `Promise.resolve()`, ALWAYS
               // zero-arg — the compiler's own synthesis never calls it
               // any other way (a user-visible `Promise.resolve(x)` never
               // reaches jsOp at all: lowering/calls/promise-methods.ts's own coercion routes
@@ -533,7 +533,7 @@ export const jsOpCallMethodPart = {
               return;
             }
             // then: the import bridge's OTHER spine half
-            // (lower-island.ts:379) — `Promise.resolve().then(builder)`.
+            // (lowering/island/dynamic-import.ts lowerOwnModuleImport) — `Promise.resolve().then(builder)`.
             // Since boards #177/#182 ONLY the spine reaches this arm (the
             // block above takes every other then/catch/finally).
             // Reached with a RUNTIME-kind check (not a static globalGet

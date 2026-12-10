@@ -5,7 +5,7 @@
  * Installed on HttpBuilder.prototype by installPart (http.ts). */
 import { I32 } from "../module.js";
 import { NET_SOCK_HTTP, NET_SRV_HTTP } from "../netb/layout.js";
-import { HTTP_REQUEST } from "../http-llhttp.js";
+import { HTTP_REQUEST } from "../llhttpb/constants.js";
 import {
   EQ_HEAP,
   EQ_REF,

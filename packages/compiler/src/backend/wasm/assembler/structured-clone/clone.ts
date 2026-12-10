@@ -3,7 +3,7 @@
  * error becomes.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, ENTRY_VALUE, FN_SRC, OBJ_ENTRIES, OBJ_LEN, OBJ_PROTO, OBJ_PROTO_MAP, OBJ_PROTO_WEAKMAP, OBJ_PROTO_WEAKSET } from "../../dynb/layout.js";
+import { DK, DYN_KIND, DYN_REF, VIEW_TOKEN, ENTRY_KEY, ENTRY_VALUE, FN_SRC, OBJ_ENTRIES, OBJ_LEN, OBJ_PROTO, OBJ_PROTO_MAP, OBJ_PROTO_WEAKMAP, OBJ_PROTO_WEAKSET } from "../../dynb/layout.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
@@ -209,6 +209,23 @@ export const structuredClonePart = {
     c.ifVoid();
     c.unreachable();
     c.end();
+    // An array-extending interface's value with named members
+    // (dynb/view-extras.ts): a dynamic array holds no named members on
+    // this tier, so the clone could not keep them (SEMANTICS.md S159).
+    if (dyn.viewExtrasOn()) {
+      dyn.viewExtras(c, (x) => x.localGet(0));
+      c.refIsNull();
+      c.i32Eqz();
+      c.ifVoid();
+      dyn.viewField(c, (x) => x.localGet(0), VIEW_TOKEN);
+      c.call(this.extrasCountHelper());
+      c.ifVoid();
+      this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, "structuredClone of an array with named members is not supported yet (SEMANTICS.md S159)"), null);
+      c.refNull(dynT);
+      ret();
+      c.end();
+      c.end();
+    }
     // ARR or OBJ: the memo first.
     dyn.arrLen(c, (x) => x.localGet(1));
     c.localSet(N);

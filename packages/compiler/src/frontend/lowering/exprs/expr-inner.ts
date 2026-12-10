@@ -1,5 +1,5 @@
 /* lowerExprInner: the expression dispatch, one arm per expression kind. */
-import { stubByDefinition } from "../lower-island.js";
+import { stubByDefinition } from "../island/marshal-in.js";
 import { lowerExecErrorMember } from "../child-options/exec-error.js";
 import * as ts from "../../ts7/adapter.js";
 import { UNSUPPORTED, unsupportedDiag } from "../../../diagnostics/registry/unsupported.js";
@@ -75,6 +75,7 @@ import {
 } from "../lower-namespaces.js";
 import { lowerAmbientGlobalTypeof, lowerAmbientGlobalUse } from "../ambient-globals.js";
 import { lowerGlobalObjectAssign } from "../global-object-assign.js";
+import { lowerArrayExtrasRead } from "../array-extras/members.js";
 import { expandoMemberRead } from "../lower-expando.js";
 import { lowerTlsRootCertificates } from "../server/tls.js";
 import { lowerStaticFieldRead } from "../classes/statics.js";
@@ -671,7 +672,7 @@ export function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
             L.program.getSourceFile(first.loc.file) ?? expr.getSourceFile(),
             first.loc.start,
           );
-          // One stub per definition (lower-island.ts stubByDefinition): the
+          // One stub per definition (island/marshal-in.ts stubByDefinition): the
           // member's own function object, shared with every other crossing
           // of it.
           const defKey = fnDefinitionOf(L, valueNode);
@@ -2314,6 +2315,8 @@ export function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
         L.lowerErrorCodeProperty(expr) ??
         L.lowerNumberStaticProperty(expr) ??
         L.lowerMathProperty(expr) ??
+        // An array-extending interface's named member (array-extras/).
+        lowerArrayExtrasRead(L, expr) ??
         L.lowerIntrinsicProperty(expr) ??
         // The _readableState/_writableState scalar READS (the suite's
         // asserts) — checked before the generic stream property surface:

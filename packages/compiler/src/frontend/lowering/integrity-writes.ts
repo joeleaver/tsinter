@@ -167,7 +167,7 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
   const frozenClass = (className: string): boolean => frozen.roots.has(classRootOf(L, className)?.def.name ?? className);
   const frozenArray = (t: IrType): t is IrType & { kind: "array" } => t.kind === "array" && frozen.arrays.has(typeKey(t));
   const anyFrozen = frozen.shapes.size > 0 || frozen.roots.size > 0 || frozen.arrays.size > 0;
-  // The FROZEN view factories (island-views.ts viewFactory), by name.
+  // The FROZEN view factories (island-views/view-factory.ts viewFactory), by name.
   const frozenViews = new Set([...L.jsinHelpers].filter(([key]) => key.startsWith("viewfrozen:")).map(([, name]) => name));
   // Views of frozen types answer dynamic code's integrity questions and
   // take its freezes (integrity-views.ts).
