@@ -1,4 +1,4 @@
-/* Helpers of the Object.* static calls (calls/object-static.ts): keys over
+/* Helpers of the Object.* static calls (calls/object-static*.ts): keys over
  * records, Object.assign, Object.is over disjoint kinds. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
