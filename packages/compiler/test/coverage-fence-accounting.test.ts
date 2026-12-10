@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, test, vi } from "vitest";
-import type { ScrDiagnostic } from "../src/diagnostics/diagnostic.js";
+import type { ScrDiagnostic } from "../src/diagnostics/registry/diagnostic.js";
 import { FenceLedger } from "../src/frontend/lowering/fence-accounting.js";
 import type * as ts from "../src/frontend/ts7/adapter.js";
 import { analyze, compile, renderCoverage } from "../src/index.js";

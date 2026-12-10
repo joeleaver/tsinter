@@ -2,7 +2,8 @@
  * the discovery, emit (arm rounds) and coverage-remainder passes, each a
  * fresh Lowerer over the same program. */
 import * as ts from "../ts7/adapter.js";
-import { type ScrDiagnostic, unsupportedDiag } from "../../diagnostics/diagnostic.js";
+import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
+import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { FenceLedger } from "./fence-accounting.js";
 import { setUpNarrowing, type NarrowingSetup } from "./narrowing-setup.js";
 import { isJsSourceFile } from "../program.js";

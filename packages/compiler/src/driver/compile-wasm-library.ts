@@ -3,18 +3,9 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { emitWasmModule, surveyWasmModule, WasmUnsupportedError } from "../backend/wasm/emitter.js";
-import {
-  checkerPanicDiag,
-  iceDiag,
-  isCheckerPanic,
-  type ScrDiagnostic,
-  wasmLibArityDiag,
-  wasmLibAsyncExportDiag,
-  wasmLibCapabilityDiag,
-  wasmLibExportUnresolvedDiag,
-  wasmLibGenericExportDiag,
-  wasmLibSignatureDiag,
-} from "../diagnostics/diagnostic.js";
+import { checkerPanicDiag, iceDiag, isCheckerPanic } from "../diagnostics/registry/process.js";
+import { type ScrDiagnostic } from "../diagnostics/registry/diagnostic.js";
+import { wasmLibArityDiag, wasmLibAsyncExportDiag, wasmLibCapabilityDiag, wasmLibExportUnresolvedDiag, wasmLibGenericExportDiag, wasmLibSignatureDiag } from "../diagnostics/registry/wasm-library.js";
 import {
   type IrType,
   type SrcLoc,

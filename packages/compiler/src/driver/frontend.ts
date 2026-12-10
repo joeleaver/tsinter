@@ -1,6 +1,7 @@
 /* The frontend pipeline every entry point runs, with the --npm-static reloads. */
 
-import { entryLoadDiag, type ScrDiagnostic } from "../diagnostics/diagnostic.js";
+import { entryLoadDiag } from "../diagnostics/registry/process.js";
+import { type ScrDiagnostic } from "../diagnostics/registry/diagnostic.js";
 import { entryConstantExports, entryFunctionExports, type EntryExportInfo } from "../frontend/lib-exports.js";
 import { entryContractFacts, type ContractFacts } from "../frontend/lib-contract.js";
 import type { SrcLoc } from "../ir/nodes.js";

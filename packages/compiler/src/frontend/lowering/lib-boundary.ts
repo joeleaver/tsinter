@@ -41,7 +41,8 @@ import { type Lowerer } from "./lowerer.js";
 import { padOmittedArgs } from "./fn-value-arity.js";
 import { canAdaptDynFuncTo, canMarshalTypedFuncIntoIsland, DYN, IrExpr, IrType, JSVAL, SrcLoc, STRING, isUnitType, typeEquals } from "../../ir/nodes.js";
 import { LIB_FN_SIGS, REGEX_INTRINSIC_SIGS, STR_INTRINSIC_SIGS } from "../../ir/validate/sigs.js";
-import { unionMismatchDiag, unsupportedDiag } from "../../diagnostics/diagnostic.js";
+import { unionMismatchDiag } from "../../diagnostics/registry/type-rules.js";
+import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 
 /** What a dynCheck can validate — coerceToExpected's dyn→typed domain,
  * kept in lockstep with the wrap it emits there. Adaptable FUNCTION

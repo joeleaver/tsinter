@@ -2,7 +2,9 @@
  * `export *` sources share, and names only the declarations export. */
 
 import * as ts from "../ts7/adapter.js";
-import { type ScrDiagnostic, unsupportedDiag, npmDeclaredOnlyDiag } from "../../diagnostics/diagnostic.js";
+import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
+import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
+import { npmDeclaredOnlyDiag } from "../../diagnostics/registry/dynamic.js";
 import { isNodeModulesPath } from "../resolve.js";
 import { isUnmappedDeclaredExport } from "../dts-bridge.js";
 import { isDtsMirrorPath, npmStaticDtsViews } from "../npm-static.js";

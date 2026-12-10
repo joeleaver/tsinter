@@ -3,7 +3,7 @@
  * UNSUPPORTED_EXPR), the narrow-first hint every union fence shares, and
  * the compound-assignment operator table. */
 import * as ts from "../../ts7/adapter.js";
-import { UNSUPPORTED } from "../../../diagnostics/diagnostic.js";
+import { UNSUPPORTED } from "../../../diagnostics/registry/unsupported.js";
 
 /** Statement-level constructs rejected wholesale, keyed by syntax kind. */
 export const UNSUPPORTED_STMT: Partial<Record<ts.SyntaxKind, { code: keyof typeof UNSUPPORTED; feature?: string }>> = {

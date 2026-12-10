@@ -5,7 +5,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
-import { unsupportedDiag } from "../../../diagnostics/diagnostic.js";
+import { unsupportedDiag } from "../../../diagnostics/registry/unsupported.js";
 import { isJsSourceFileName } from "../../shared.js";
 import { declaredDynamicSymbol } from "../../types/provenance.js";
 import { isDynClassDecl } from "./dyn-class.js";

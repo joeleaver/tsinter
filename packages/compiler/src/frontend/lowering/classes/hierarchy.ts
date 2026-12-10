@@ -8,7 +8,7 @@ import { PoisonError } from "../lower-errors.js";
 import { IrExpr, IrType, SrcLoc } from "../../../ir/nodes.js";
 import type { GenericFnInfo } from "../calls/generic-instances.js";
 import type { ParamShape } from "../calls/params.js";
-import { unsupportedDiag } from "../../../diagnostics/diagnostic.js";
+import { unsupportedDiag } from "../../../diagnostics/registry/unsupported.js";
 import type { ClassInfo } from "./class-info.js";
 
 /** The nearest declaration of static member `name` at or above `info` —

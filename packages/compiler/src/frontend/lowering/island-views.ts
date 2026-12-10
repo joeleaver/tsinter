@@ -34,7 +34,8 @@ import {
   BOOL, DYN, F64, JSVAL, STRING, VOID, arrayOf, canExitIslandToType, isNodeClassShape, isReservedField, isUnitType, shapeHasReservedFields, typeKey,
   type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc,
 } from "../../ir/nodes.js";
-import { UNSUPPORTED, type ScrDiagnostic } from "../../diagnostics/diagnostic.js";
+import { UNSUPPORTED } from "../../diagnostics/registry/unsupported.js";
+import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 
 /** Does a value of this IR type cross the island boundary as typed
  * storage (an array, a tuple or record, or a union carrying one)? */

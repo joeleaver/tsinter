@@ -2,7 +2,7 @@
  * island spread into a declared record shape, that the program could
  * observe refuses by name (SC1090). */
 import type { IrType } from "../../ir/nodes.js";
-import { unsupportedDiag } from "../../diagnostics/diagnostic.js";
+import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { armFailureNote } from "./arm-failures.js";
 import { freshLiteralKeysDiffer } from "./fresh-literal-keys.js";
 import { readonlyCopyUnobserved } from "./readonly-copies.js";

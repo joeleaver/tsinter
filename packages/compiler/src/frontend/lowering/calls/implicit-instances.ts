@@ -8,7 +8,7 @@ import { DYN, IrType } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { typeKey } from "../../../ir/nodes.js";
 import { PoisonError } from "../lower-errors.js";
-import { blockedBindingUseDiag } from "../../../diagnostics/diagnostic.js";
+import { blockedBindingUseDiag } from "../../../diagnostics/registry/type-rules.js";
 import { nsPathPrefix } from "../lower-namespaces.js";
 import { npmStaticPackageOfPath } from "../../npm-static.js";
 import {
