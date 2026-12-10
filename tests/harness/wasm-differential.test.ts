@@ -3789,6 +3789,15 @@ const TIER_FLOOR: string[] = [
   // S080's 2026-12-08 amendment: the strings array answers frozen in
   // dynamic code (its view's integ accessor).
   "3042-template-strings-frozen-dyn.ts",
+  // The program installs globals: `globalThis.k = v` and
+  // `Object.assign(globalThis, { k, … })` write the global object.
+  "3080-globalthis-write-dts/main.ts",
+  "3081-object-assign-globalthis-dts/main.ts",
+  // Iterable records: a [Symbol.iterator]() member on a record type drives
+  // for-of, spread and yield*.
+  "3075-iterable-record-forof.ts",
+  "3076-iterable-record-spread.ts",
+  "3077-iterable-record-nested.ts",
 ];
 
 interface RunResult {

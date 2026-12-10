@@ -4,7 +4,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { SrcLoc } from "../../../../ir/nodes.js";
 import { PROM_F64, PROM_KIND, PROM_PRE, PROM_REF } from "../../promises.js";
-import { emitFlatCast } from "../../strings.js";
+import { emitFlatCast } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
 import { I32 } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";

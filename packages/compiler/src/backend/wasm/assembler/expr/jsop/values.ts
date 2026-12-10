@@ -7,7 +7,7 @@ import type { IrExpr } from "../../../../../ir/nodes.js";
 import { DK, DYN_KIND, DYN_REF } from "../../../dynb/layout.js";
 import { emitDynArrLit } from "../../../dyn-arr-lit.js";
 import { icCacheableKey } from "../../../ic-read.js";
-import { emitFlatCast } from "../../../strings.js";
+import { emitFlatCast } from "../../../stringsb/flat.js";
 import { I32 } from "../../../module.js";
 import type { WExpr } from "../../../smb/wir.js";
 import type { Assembler } from "../../../emitter.js";

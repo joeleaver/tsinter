@@ -4,7 +4,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { isUnitType, typeEquals } from "../../../../ir/nodes.js";
 import { bridgeStop } from "../../../../ir/checked-narrowing.js";
-import { emitFlatCast } from "../../strings.js";
+import { emitFlatCast } from "../../stringsb/flat.js";
 import { checksNarrowing, isClassUnion } from "../../../../ir/class-unions.js";
 import { UNDEF_BOOL } from "../../undef.js";
 import { I32 } from "../../module.js";

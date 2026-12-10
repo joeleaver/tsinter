@@ -6,7 +6,7 @@
 import type { IrExpr } from "../../../../ir/nodes.js";
 import { FD_STDERR, HOST_NUM_KIND_PID } from "../../abi.js";
 import { DK, DYN_KIND, DYN_REF } from "../../dynb/layout.js";
-import { emitFlatCast } from "../../strings.js";
+import { emitFlatCast } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
 import { EQ_HEAP } from "../consts/layout.js";

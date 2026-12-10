@@ -6470,6 +6470,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3080-globalthis-write-dts/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3080-globalthis-write-dts/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3081-object-assign-globalthis-dts/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/3081-object-assign-globalthis-dts/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/400-fib.ts": {
    "order": [
     "<repo>/tests/corpus/400-fib.ts"
@@ -9037,6 +9049,24 @@
   "<repo>/tests/fixtures/node-types/stream-capture.ts": {
    "order": [
     "<repo>/tests/fixtures/node-types/stream-capture.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3075-iterable-record-forof.ts": {
+   "order": [
+    "<repo>/tests/corpus/3075-iterable-record-forof.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3076-iterable-record-spread.ts": {
+   "order": [
+    "<repo>/tests/corpus/3076-iterable-record-spread.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3077-iterable-record-nested.ts": {
+   "order": [
+    "<repo>/tests/corpus/3077-iterable-record-nested.ts"
    ],
    "diags": []
   }

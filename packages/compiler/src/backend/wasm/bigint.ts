@@ -31,7 +31,8 @@
  * 128 MB (SEMANTICS.md S137). */
 import { Code } from "./code.js";
 import { BIGINT_C } from "./bigint-src.js";
-import { CCompiler, parseC } from "./csubset.js";
+import { CCompiler } from "./csubset.js";
+import { parseC } from "./csubsetb/parse.js";
 import { F64, I32, I64, type ModuleBuilder, type ValType } from "./module.js";
 
 export interface BigDeps {
