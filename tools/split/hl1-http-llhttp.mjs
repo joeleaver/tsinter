@@ -33,6 +33,10 @@
  * type (http-llhttp.ts value-imports it): the run makes that line
  * `import type` (DEPS_CODE_IMPORT below), an import-line change only.
  *
+ * Three comments that pointed "below" or at "this file" for code now in
+ * the parts name the part (COMMENT_EDITS below): http-llhttp.ts's header,
+ * twice, and LlDeps' note on llhttp_should_keep_alive, in llhttpb/deps.ts.
+ *
  * Then http-llhttp.ts leaves eslint.config.mjs's SIZE_PENDING, and
  * AGENTS.md and wasm-install-part.test.ts's header name LlhttpBuilder and
  * its test file with the other split classes (REPOINTS).
@@ -44,7 +48,7 @@ import { existsSync, readFileSync, rmSync, rmdirSync, readdirSync, writeFileSync
 import { join } from "node:path";
 import { WASM } from "./lib/assembler-parts.mjs";
 import { declsToModules } from "./lib/decls-to-modules.mjs";
-import { runMethodMoveUnit } from "./lib/method-move-unit.mjs";
+import { replacedOnce, runMethodMoveUnit } from "./lib/method-move-unit.mjs";
 import { DECLS, PARTS, REPOINTS, TEST_FILE, TEST_FILE_HEAD } from "./hl1-http-llhttp-parts.mjs";
 
 const TAG = "hl1";
@@ -99,6 +103,30 @@ const INIT = {
   testBlock: TEST_BLOCK,
 };
 
+/* [file it ends in, exact text, replacement]: comments that said "below"
+ * or "this file" for code the move puts in a part. Each text occurs exactly
+ * once in http-llhttp.ts before the move (checked before anything is
+ * written) and in its file after it, where it is replaced. */
+const COMMENT_EDITS = [
+  [HOST.src,
+    " * block; this file turns the data back into code \u2014 one wasm function with\n" +
+    " * a br_table dispatch over the state ids, every `goto` a jump back to the\n" +
+    " * dispatch, every `return <state>` a suspension the next execute resumes\n" +
+    " * from, exactly where the C resumes. The few parts llhttp writes by hand\n" +
+    " * (src/api.c's execute / finish / pause, src/http.c's header and message\n" +
+    " * hooks) are transcribed below as functions of their own.\n",
+    " * block; llhttpb/exprs.ts and states.ts turn the data back into code \u2014\n" +
+    " * one wasm function with a br_table dispatch over the state ids, every\n" +
+    " * `goto` a jump back to the dispatch, every `return <state>` a suspension\n" +
+    " * the next execute resumes from, exactly where the C resumes. The few\n" +
+    " * parts llhttp writes by hand (src/api.c's execute / finish / pause,\n" +
+    " * src/http.c's header and message hooks) are transcribed as functions of\n" +
+    " * their own, in llhttpb/api.ts and hooks.ts.\n"],
+  [join(HOST.out, "deps.ts"),
+    "  /** llhttp_should_keep_alive is used by the hooks below and by Node. */\n",
+    "  /** llhttp_should_keep_alive is used by the hooks in hooks.ts and by Node. */\n"],
+];
+
 // The test file is new: created before the move (the lib requires it to
 // exist), only on a tree where http-llhttp.ts installs no parts yet. A tree that
 // has it without the installs is half converted.
@@ -107,6 +135,11 @@ if (existsSync(TEST_FILE) && !installs && readFileSync(TEST_FILE, "utf8") !== TE
   throw new Error(`${TAG}: ${TEST_FILE} exists but http-llhttp.ts installs no parts; start from a fresh checkout`);
 }
 if (installs && !existsSync(TEST_FILE)) throw new Error(`${TAG}: http-llhttp.ts installs parts but ${TEST_FILE} is missing`);
+
+if (!installs) {
+  const src = readFileSync(HOST.src, "utf8");
+  for (const [, from] of COMMENT_EDITS) replacedOnce(src, HOST.src, from, "", TAG);
+}
 
 // The steps; if one refuses, the files the earlier ones wrote get their
 // text back, the files they created are removed, and so is llhttpb/ if
@@ -140,6 +173,14 @@ const DEPS_CODE_IMPORT = ['import { Code } from "../code.js";\n', 'import type {
   else if (text.split(to).length !== 2) throw new Error(`${TAG}: ${DEPS_FILE} has no single import of Code from ../code.js`);
   const after = readFileSync(DEPS_FILE, "utf8");
   if (after.includes(from) || after.split(to).length !== 2) throw new Error(`${TAG}: ${DEPS_FILE}: the type-only import of Code has not landed`);
+}
+
+// The comment edits: each text is replaced once, or (a re-run) is gone
+// and its replacement is there once.
+for (const [file, from, to] of COMMENT_EDITS) {
+  const text = readFileSync(file, "utf8");
+  if (text.includes(from)) writeFileSync(file, replacedOnce(text, file, from, to, TAG));
+  else replacedOnce(text, file, to, to, TAG);
 }
 
 // Each bookkeeping edit has landed: its new text is in its file (or, for a

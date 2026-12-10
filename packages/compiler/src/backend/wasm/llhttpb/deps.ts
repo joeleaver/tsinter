@@ -41,5 +41,5 @@ export interface LlDeps {
   spanCb: (name: string) => number | null;
   /** Node's plain callbacks: `(parser) -> i32` by C name (null = NULL). */
   plainCb: (name: string) => number | null;
-  /** llhttp_should_keep_alive is used by the hooks below and by Node. */
+  /** llhttp_should_keep_alive is used by the hooks in hooks.ts and by Node. */
 }

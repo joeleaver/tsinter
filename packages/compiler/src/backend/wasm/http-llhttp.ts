@@ -4,12 +4,13 @@
  * llhttp's parser proper is generated C (llparse): one function,
  * llhttp__internal__run, whose labelled blocks are the parser's states.
  * llhttp-tables.ts carries that function converted to data, block for
- * block; this file turns the data back into code — one wasm function with
- * a br_table dispatch over the state ids, every `goto` a jump back to the
- * dispatch, every `return <state>` a suspension the next execute resumes
- * from, exactly where the C resumes. The few parts llhttp writes by hand
- * (src/api.c's execute / finish / pause, src/http.c's header and message
- * hooks) are transcribed below as functions of their own.
+ * block; llhttpb/exprs.ts and states.ts turn the data back into code —
+ * one wasm function with a br_table dispatch over the state ids, every
+ * `goto` a jump back to the dispatch, every `return <state>` a suspension
+ * the next execute resumes from, exactly where the C resumes. The few
+ * parts llhttp writes by hand (src/api.c's execute / finish / pause,
+ * src/http.c's header and message hooks) are transcribed as functions of
+ * their own, in llhttpb/api.ts and hooks.ts.
  *
  * The parser state is llhttp__internal_t's fields, kept in the http
  * parser struct (http.ts owns the struct and hands this builder its field
