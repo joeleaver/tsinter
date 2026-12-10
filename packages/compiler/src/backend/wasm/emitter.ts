@@ -285,6 +285,8 @@ import { keysHashEqPart } from "./assembler/keys/hash-eq.js";
 import { typedIntegrityPart } from "./assembler/integrity/typed-integrity.js";
 import { typedContainersPart } from "./assembler/integrity/typed-containers.js";
 import { type IntegrityLive, NO_INTEGRITY_LIVE, typedIntegrityLive } from "./assembler/integrity/live.js";
+import { type ExtrasLive, NO_EXTRAS_LIVE, extrasLiveOf } from "./assembler/extras/live.js";
+import { extrasPart } from "./assembler/extras/extras.js";
 import { keysDynUnionPart } from "./assembler/keys/dyn-union.js";
 import { keysMapInfoPart } from "./assembler/keys/map-info.js";
 import { opsIntegerPart } from "./assembler/ops/integer.js";
@@ -501,6 +503,9 @@ export class Assembler {
   readonly idKeys: boolean;
   /** SEMANTICS.md S156: the representations carrying an integrity level. */
   readonly integrityLive: IntegrityLive;
+  /** Array-extending interfaces: the representations carrying an extras
+   * table slot (assembler/extras/live.ts). */
+  readonly extrasLive: ExtrasLive;
   /** S119 (i): a value here can reach typed storage from dynamic code, so
    * a record may lack a key. A wholly typed module pays nothing. */
   readonly undefMarksLive: boolean;
@@ -805,6 +810,7 @@ export class Assembler {
     resetZeroTailTypes();
     this.idKeys = moduleHasIdentityKeys(mod);
     this.integrityLive = this.undefSlots ? typedIntegrityLive(mod) : NO_INTEGRITY_LIVE;
+    this.extrasLive = this.undefSlots ? extrasLiveOf(mod) : NO_EXTRAS_LIVE;
     this.undefMarksLive = this.undefSlots && moduleCanLackKey(mod as unknown as { functions: unknown });
     setFlatCrossing(this.nodesLive ? { strType: this.strType, flat: () => this.ropes.flat(), flatCast: () => this.ropes.flatCast() } : null);
     // Phase 2 E0/E1: a module that reaches the island engine carries it
@@ -2205,6 +2211,8 @@ export class Assembler {
         return this.emitTypedLevel(e);
       case "typedDefined":
         return this.emitTypedDefined(e);
+      case "arrExtras":
+        return this.emitArrExtras(e);
       case "dynInvoke":
       case "caughtToDyn":
       case "dynTest":
@@ -3105,6 +3113,7 @@ installPart(Assembler, libcallTimersPart);
 installPart(Assembler, libcallDiagnosticsChannelPart);
 installPart(Assembler, keysHashEqPart);
 installPart(Assembler, typedIntegrityPart);
+installPart(Assembler, extrasPart);
 installPart(Assembler, typedContainersPart);
 installPart(Assembler, keysDynUnionPart);
 installPart(Assembler, keysMapInfoPart);

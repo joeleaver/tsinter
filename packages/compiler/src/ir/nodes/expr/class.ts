@@ -150,6 +150,14 @@ export type IrExprClass =
    * With `word` (n > 0), the store goes to the n-th spill word instead
    * (`typedLevel`). Nothing where nothing reads the level. */
   | { kind: "typedDefined"; value: IrExpr; set: number; keep: number; word?: number; guarded?: true; type: IrType; loc: SrcLoc }
+  /** Array-extending interfaces (frontend/lowering/array-extras/): the
+   * EXTRAS TABLE of the array or tuple `value` (borrowed), the dynamic
+   * object holding its named properties, as a jsval: undefined while it
+   * has none. With `table` (a jsval object), stores that as its table
+   * instead (void). WasmGC lanes only; a representation carries the slot
+   * only where some arrExtras node names its type
+   * (backend/wasm/assembler/extras/live.ts). */
+  | { kind: "arrExtras"; value: IrExpr; table?: IrExpr; type: IrType; loc: SrcLoc }
   /** Field read `obj.f`. Refcounted fields come out retained (+1). */
   | { kind: "fieldGet"; obj: IrExpr; className: string; field: string; type: IrType; loc: SrcLoc }
   /** Record literal `{ a: 1, b: "x" }`. `type` is the record type; `fields`

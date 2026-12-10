@@ -230,9 +230,11 @@ export class ModuleBuilder {
    * internal struct of the same layout would hand that struct an extra
    * operand (an invalid module). Identical layouts canonicalize to one
    * runtime type either way, so nothing else changes. `tail` is how many
-   * zero-started i32 slots end it (2: an idh and an S156 level). */
-  idSlotStructType(fields: FieldType[], tail = 1): number {
-    const key = `idslot${tail === 1 ? "" : tail}|s:${fields.map((f) => `${storageKey(f.storage)}:${f.mutable ? "m" : "c"}`).join(",")}`;
+   * zero-started i32 slots end it (2: an idh and an S156 level);
+   * `nullTail`, that a null-started extras table slot follows them
+   * (code.ts addNullTailType). */
+  idSlotStructType(fields: FieldType[], tail = 1, nullTail = false): number {
+    const key = `idslot${tail === 1 ? "" : tail}${nullTail ? "x" : ""}|s:${fields.map((f) => `${storageKey(f.storage)}:${f.mutable ? "m" : "c"}`).join(",")}`;
     return this.internType(key, { kind: "struct", fields });
   }
 

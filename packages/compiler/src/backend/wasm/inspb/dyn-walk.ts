@@ -3,6 +3,7 @@
  * Installed on InspectBuilder.prototype by installPart (inspect.ts). */
 import { Code } from "../code.js";
 import { emitArrItems, emitNumAt } from "../inspect-arr-items.js";
+import { andNoExtras, emitExtrasEntries } from "./extras-entries.js";
 import { emitFlatCast } from "../stringsb/flat.js";
 import {
   BYTES_PAYLOAD_IS_BUFFER,
@@ -457,6 +458,7 @@ export const inspDynWalkPart = {
         // needs a slot to hold it.
         c.localGet(N);
         c.i32Eqz();
+        andNoExtras(this, c, OID);
         if (this.deps.showHidden === true) {
           // With showHidden the hidden `length` key keeps an empty array
           // off Node's empty shortcut: it is a frame like any other (its
@@ -535,6 +537,14 @@ export const inspDynWalkPart = {
           c.localSet(MORE);
           c.end();
         }
+        // An array-extending interface's named members (extras-entries.ts).
+        emitExtrasEntries(this, {
+          c, OID, ENTS, V, N, I, E, P, KS, VS, MARK, OC, DEPTH, idx, deeper, bailIfPending, MORE,
+          beyondOC: (x) => {
+            if (this.deps.showHidden === true) x.globalGet(this.hidden());
+            else x.i32Const(0);
+          },
+        });
         this.deps.lit(c, "");
         this.deps.lit(c, "[");
         this.deps.lit(c, "]");

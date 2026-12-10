@@ -14348,3 +14348,33 @@ on both lanes against Node, and
 its message, the look-alike stop after a real instance crossed with its
 identity, on both lanes, the validator row, and a records-only program
 that keeps the record).
+
+## S159 — A named member of an array-extending interface is checked against its declared type when static code reads it, not when dynamic code writes it *(wasm and wasm-native)*
+
+An interface that extends `Array<E>` or `ReadonlyArray<E>` and adds named
+data members (`interface Pair extends ReadonlyArray<Obj> { impulse: number }`)
+is represented as its core, an array or (when its length is fixed) a tuple,
+plus a per-value table of the named members. The table is an object-model
+object: writes go through [[Set]] with Node's TypeErrors (frozen, sealed,
+non-extensible, in strict and sloppy code), printing lists the members after
+the elements, `Object.keys` and `for…in` give the indices and then the
+members, `JSON.stringify` ignores them, and freeze, seal and
+preventExtensions cover them. All of that matches Node.
+
+The value crosses into dynamic code as its S115 live view, and through it
+dynamic code can add or replace any named member (the table is made on the
+first such write if the value has none yet). S115 fences a view's write that
+does not fit the declared type at the write. The table does not know the
+declared types, so a member written through the view with a value of
+another type is stored as written: dynamic code reads it back as written,
+as in Node, and the first STATIC read of that member, whose type is the
+declared one, stops by name ("expected string, got number", SC1100). Node
+runs on with the value as written.
+
+The shapes this tier does not represent refuse at build time with SC2009,
+naming the reason: a generic interface, a method or accessor member, a
+member that shadows an `Array.prototype` or `Object.prototype` name, an
+index signature, a fixed length that does not match its indices, an empty
+or variadic tuple core, and a callable one. A compound assignment or an
+optional-chain read of a named member, and `Object.assign` onto an array or
+tuple from anything but an object literal, refuse with SC1090.

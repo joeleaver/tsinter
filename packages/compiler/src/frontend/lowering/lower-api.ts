@@ -222,6 +222,9 @@ export interface LowererMode {
    * union construct: one main refused, whose class unions the emitter
    * checks. */
   classUnionChecks?: boolean;
+  /** The core types (typeKeys) a previous pass gave named members
+   * (array-extras/live.ts): their printers and key lists read the table. */
+  extrasLive?: ReadonlySet<string>;
   /** LowerOptions.narrowingAssert / narrowingOverlay: the analysis'
    * facts, for the emit passes only (discovery's IR is discarded). */
   narrowingFacts?: NarrowingFacts | null;

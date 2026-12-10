@@ -302,6 +302,13 @@ export interface DynDeps {
    * (it fills the exception cell, reports it as uncaught, and never
    * returns — the nullProtoToStr shape). */
   accessors?: { refuse: (c: Code) => void };
+  /** Array-extending interfaces (frontend array-extras/): present only
+   * where some core carries an extras table. `of` is `(eqref) → (ref null
+   * $dyn)`, the table of the static value a view's token names (null:
+   * none); `ensure` the same, but a value of a core that carries one and
+   * has none yet gets an empty one first (at the core's integrity level);
+   * dynb/view-extras.ts reads them. */
+  extras?: { of: () => number; ensure: () => number };
   /** Unit A2: present ONLY in a module that builds an island object with
    * a prototype LINK (`Object.create(proto)` pattern-served on the
    * island), so OBJ readers walk a chain only there. `refuse` is the

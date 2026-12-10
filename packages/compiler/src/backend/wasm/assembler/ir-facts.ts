@@ -180,6 +180,11 @@ export function zoneFreeDateLiteral(arg: unknown): boolean {
 export function isObjModelNode(rec: Record<string, unknown>): boolean {
   if (rec["kind"] === "libCall" && typeof rec["fn"] === "string" && rec["fn"].startsWith("om.")) return true;
   if (rec["kind"] === "jsOp" && rec["op"] === "instanceOf") return true;
+  // An array-extending interface's extras table (a dynamic object) takes
+  // integrity levels with its value: its writes need the object model.
+  // An array-extending interface's table is an object-model object, made
+  // by static code or by a write through a view (dynb/view-extras.ts).
+  if (rec["kind"] === "arrExtras") return true;
   if (rec["kind"] === "jsOp" && rec["op"] === "construct") {
     const args = rec["args"];
     if (!Array.isArray(args) || args.length === 0) return false;

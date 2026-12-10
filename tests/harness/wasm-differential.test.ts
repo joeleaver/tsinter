@@ -3795,6 +3795,13 @@ const TIER_FLOOR: string[] = [
   // Unit IT4 (S115 ambient-global note): an ambient global of a record,
   // array or class type hands back the program's own value by reference.
   "3061-ambient-global-own-views/main.ts",
+  // Array-extending interfaces (PR 1): named members in an extras table
+  // beside the array or tuple core.
+  "3090-array-iface-contacts.ts",
+  "3091-array-iface-writes-strict.ts",
+  "3092-array-iface-writes-sloppy/main.ts",
+  "3093-array-iface-print-keys.ts",
+  "3094-array-iface-dyn.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",

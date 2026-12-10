@@ -80,6 +80,25 @@ export const dynViewOpsPart = {
       c.end();
       c.return_();
       c.end();
+      if (this.viewExtrasOn()) {
+        // an array-extending interface's named member (view-extras.ts)
+        this.viewExtras(c, (x) => x.localGet(0));
+        c.localTee(R);
+        c.refIsNull();
+        c.i32Eqz();
+        c.ifVoid();
+        c.localGet(R);
+        c.localGet(1);
+        c.call(this.hasOwn());
+        c.ifVoid();
+        c.localGet(R);
+        c.localGet(1);
+        c.i32Const(0);
+        c.call(this.keyGetRaw());
+        c.return_();
+        c.end();
+        c.end();
+      }
       this.boxArr(c, (x) => {
         x.localGet(0);
         x.call(this.viewArrSnap());
@@ -102,6 +121,7 @@ export const dynViewOpsPart = {
       const c = new Code();
       const I = 3;
       const F = 4;
+      const T = 5;
       c.localGet(0);
       c.structGet(dynT, DYN_KIND);
       c.i32Const(DK.OBJ);
@@ -152,6 +172,21 @@ export const dynViewOpsPart = {
       c.call(this.viewSetI());
       c.return_();
       c.end();
+      if (this.viewExtrasOn()) {
+        // an array-extending interface's value: its table's [[Set]],
+        // the table made first if need be (view-extras.ts)
+        this.viewExtras(c, (x) => x.localGet(0), true);
+        c.localTee(T);
+        c.refIsNull();
+        c.i32Eqz();
+        c.ifVoid();
+        c.localGet(T);
+        c.localGet(1);
+        c.localGet(2);
+        c.call(this.keySetRaw());
+        c.return_();
+        c.end();
+      }
       this.deps.fence(c, (x) => {
         this.deps.lit(x, "Cannot add property '");
         x.localGet(1);
@@ -163,7 +198,7 @@ export const dynViewOpsPart = {
         this.deps.lit(x, " shared from typed code has a fixed shape (SEMANTICS.md S115)");
         x.call(concat);
       });
-      this.mb.setBody(idx, [I32, F64], c.bytes());
+      this.mb.setBody(idx, [I32, F64, ...(this.viewExtrasOn() ? [this.dynRef()] : [])], c.bytes());
     });
   },
 

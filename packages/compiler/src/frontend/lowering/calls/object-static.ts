@@ -1,5 +1,7 @@
 /* lowerObjectStaticCall: the Object.* static calls. */
 import { lowerObjectIntegrity } from "../lower-integrity.js";
+import { lowerArrayExtrasAssign } from "../array-extras/members.js";
+import { lowerArrayExtrasKeys } from "../array-extras/keys.js";
 import * as ts from "../../ts7/adapter.js";
 import { lowerObjModelStatic } from "../objmodel/statics.js";
 import type { Lowerer } from "../lowerer.js";
@@ -245,6 +247,9 @@ import { v8SpreadSpelling } from "./v8-spelling.js";
     // `Object.assign(fn, { props })` whose RESULT type maps to the hybrid
     // (function-with-properties) record: the chalk-shape CONSTRUCTOR.
     if (member === "assign") {
+      // Named members onto an array or tuple (array-extras/).
+      const xa = lowerArrayExtrasAssign(L, call);
+      if (xa !== null) return xa;
       const hybrid = lowerObjectAssignHybrid(L, call);
       if (hybrid) return hybrid;
       // `Object.assign({}, lit)` — an EMPTY fresh-literal target and one
@@ -517,6 +522,10 @@ import { v8SpreadSpelling } from "./v8-spelling.js";
     if (member !== "keys" && member !== "values" && member !== "entries") return null;
     if (call.arguments.length !== 1 || ts.isSpreadElement(call.arguments[0]!)) return null;
     const argNode = call.arguments[0]!;
+    if (member === "keys") {
+      const xk = lowerArrayExtrasKeys(L, argNode);
+      if (xk !== null) return xk;
+    }
     // A CHECKED-DYNAMIC argument — the checker may still spell a record
     // type (the JS file-scope object-literal identity story stores the
     // dyn object), so the LOWERED value's kind is the dispatch: the

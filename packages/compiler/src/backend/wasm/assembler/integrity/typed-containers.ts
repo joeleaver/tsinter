@@ -95,6 +95,9 @@ export const typedContainersPart = {
   bytesLevelLive(mod: WModule): boolean {
     const reach = (fn: string): boolean => this.libCallReachable(mod, [fn]);
     if (reach("om.integrity")) return true;
+    // An extras table rises with its value through %w.om.integrity
+    // (assembler/extras/extras.ts raiseExtrasTable).
+    if (this.extrasLive.arrays.size > 0 || this.extrasLive.shapes.size > 0) return true;
     const live = this.integrityLive;
     return live.bytes || (live.bytesFrozen && reach("om.isIntegrity"));
   },

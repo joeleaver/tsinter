@@ -1,0 +1,125 @@
+/* The named members of array-extending interfaces on the one-world lanes:
+ * the read, write and Object.assign hooks (table.ts has the IR).
+ *
+ *   - `c.first` where `c`'s type declares `first` as an extra: the
+ *     table's [[Get]] converted to the declared type.
+ *   - `c.first = v` (statement position, `=`): [[Set]] with Node's
+ *     TypeErrors in strict code.
+ *   - `Object.assign(t, { k: v, … })` where `t` lowers to an array or a
+ *     tuple and the source is an object literal of plain data members:
+ *     the values in source order, then a [[Set]] per key (always
+ *     throwing, as Object.assign does); the result is `t` itself. Every
+ *     other Object.assign form keeps its refusal. */
+import * as ts from "../../ts7/adapter.js";
+import type { IrExpr, IrStmt } from "../../../ir/nodes.js";
+import { JSVAL, typeKey } from "../../../ir/nodes.js";
+import type { Lowerer } from "../lowerer.js";
+import { isStrictCodeAt } from "../calls/fn-decls.js";
+import { arrayIfaceOf, type ArrayIface } from "../../types/array-iface.js";
+import { at, bindLocal, coreValue, extraGet, extraSet } from "./table.js";
+
+const PROTO_NAMES: ReadonlySet<string> = new Set([
+  ...Object.getOwnPropertyNames(Array.prototype),
+  ...Object.getOwnPropertyNames(Object.prototype),
+]);
+
+/** The array-extending interface `t` is, or null (a refusal included:
+ * mapType has already refused those types). */
+export function arrayIfaceOfType(L: Lowerer, t: ts.Type): ArrayIface | null {
+  const a = arrayIfaceOf(t, { checker: L.checker, isStdlibFile: L.isStdlibFile });
+  return a === undefined || "refuse" in a ? null : a;
+}
+
+/** `recv.name` when `name` is a named member of `recv`'s array-extending
+ * interface type. */
+function extraOf(L: Lowerer, recv: ts.Expression, name: string): ArrayIface | null {
+  if (!L.sharedDynamic) return null;
+  const a = arrayIfaceOfType(L, L.typeOf(recv));
+  return a !== null && a.extras.has(name) ? a : null;
+}
+
+/** The read hook (property access, before the intrinsic members). */
+export function lowerArrayExtrasRead(L: Lowerer, expr: ts.PropertyAccessExpression): IrExpr | null {
+  if (extraOf(L, expr.expression, expr.name.text) === null) return null;
+  const loc = at(expr);
+  if (expr.questionDotToken !== undefined) {
+    L.unsupported("SC1090", expr, `an optional-chain read of the named member '${expr.name.text}' of an array-extending interface`);
+  }
+  const recv = L.lowerExpr(expr.expression);
+  if (!coreValue(L, recv)) return null;
+  const [decl, v] = bindLocal(L, recv, "%xr");
+  const read = extraGet(L, v(), expr.name.text, L.irTypeOf(expr), loc);
+  return { kind: "seqExpr", stmts: [decl], result: read, type: read.type, loc };
+}
+
+/** The write hook: `recv.name = value` as a statement. */
+export function lowerArrayExtrasWrite(L: Lowerer, expr: ts.BinaryExpression): IrStmt | null {
+  let left: ts.Expression = expr.left;
+  while (ts.isParenthesizedExpression(left)) left = left.expression;
+  if (!ts.isPropertyAccessExpression(left) || extraOf(L, left.expression, left.name.text) === null) return null;
+  const name = left.name.text;
+  if (expr.operatorToken.kind !== ts.SyntaxKind.EqualsToken) {
+    L.unsupported("SC1090", expr, `a compound assignment to the named member '${name}' of an array-extending interface (read it, then assign with '=')`);
+  }
+  const loc = at(expr);
+  const recv = L.lowerExpr(left.expression);
+  if (!coreValue(L, recv)) return null;
+  const [declR, v] = bindLocal(L, recv, "%xr");
+  const [declV, value] = bindLocal(L, L.jsvalIn(L.lowerExpr(expr.right), expr.right), "%xv");
+  return { kind: "block", body: [declR, declV, extraSet(L, v(), name, value(), isStrictCodeAt(expr), loc)], loc };
+}
+
+/** The data members of an object literal Object.assign copies, in source
+ * order, or a reason it is out of tier. */
+function literalMembers(src: ts.Expression): { key: string; value: ts.Expression; node: ts.Node }[] | string {
+  while (ts.isParenthesizedExpression(src)) src = src.expression;
+  if (!ts.isObjectLiteralExpression(src)) return "a source that is not an object literal";
+  const out: { key: string; value: ts.Expression; node: ts.Node }[] = [];
+  for (const p of src.properties) {
+    let key: string;
+    let value: ts.Expression;
+    if (ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name))) {
+      key = p.name.text;
+      value = p.initializer;
+    } else if (ts.isShorthandPropertyAssignment(p) && p.objectAssignmentInitializer === undefined) {
+      const id = p.name as ts.Identifier;
+      key = id.text;
+      value = id;
+    } else {
+      return "a source member that is not a plain 'key: value' (spread, method, accessor or computed key)";
+    }
+    if (/^(0|[1-9][0-9]*)$/.test(key) || PROTO_NAMES.has(key)) return `the key '${key}' (an index or an Array.prototype/Object.prototype member)`;
+    out.push({ key, value, node: p });
+  }
+  return out;
+}
+
+/** The Object.assign hook (object-static.ts, before its own forms). */
+export function lowerArrayExtrasAssign(L: Lowerer, call: ts.CallExpression): IrExpr | null {
+  if (!L.sharedDynamic || call.arguments.length !== 2 || call.arguments.some((a) => ts.isSpreadElement(a))) return null;
+  const [targetNode, srcNode] = call.arguments as unknown as [ts.Expression, ts.Expression];
+  const result = arrayIfaceOfType(L, L.typeOf(call));
+  if (result === null) return null;
+  const members = literalMembers(srcNode);
+  if (typeof members === "string") {
+    L.unsupported("SC1090", srcNode, `Object.assign onto an array or tuple with ${members}`);
+  }
+  const loc = at(call);
+  const target = L.lowerExpr(targetNode);
+  const resultT = L.irTypeOf(call);
+  if (!coreValue(L, target) || typeKey(target.type) !== typeKey(resultT)) {
+    L.unsupported("SC1090", call, `Object.assign onto a value whose representation is not its result's core ('${L.fmt(target.type)}' into '${L.fmt(resultT)}')`);
+  }
+  const [declT, t] = bindLocal(L, target, "%xa");
+  const stmts: IrStmt[] = [declT];
+  const values: (() => IrExpr)[] = [];
+  for (const m of members) {
+    const [d, v] = bindLocal(L, L.jsvalIn(L.lowerExpr(m.value), m.value), "%xv");
+    stmts.push(d);
+    values.push(v);
+  }
+  members.forEach((m, i) => stmts.push(extraSet(L, t(), m.key, values[i]!(), true, loc)));
+  return { kind: "seqExpr", stmts, result: t(), type: target.type, loc };
+}
+
+export { JSVAL };
