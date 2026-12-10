@@ -5,7 +5,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, F64, JSVAL, IrExpr, IrStmt, IrType, STRING, SrcLoc } from "../../../ir/nodes.js";
-import { noLoweringDiag } from "../../../diagnostics/diagnostic.js";
+import { noLoweringDiag } from "../../../diagnostics/registry/type-rules.js";
 import type { ClassInfo } from "../classes/class-info.js";
 import { afterArgs, evaluateArgsFirst, pureReemittable } from "../exprs/operands.js";
 import { mayHoldSlotUndef, undefElse } from "../exprs/undef-values.js";

@@ -3,7 +3,8 @@
 
 import { dirname, resolve } from "node:path";
 import * as ts from "../ts7/adapter.js";
-import { type ScrDiagnostic, strictNullChecksFloorDiag, tscPassthroughDiag } from "../../diagnostics/diagnostic.js";
+import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
+import { strictNullChecksFloorDiag, tscPassthroughDiag } from "../../diagnostics/registry/process.js";
 import { isNodeModulesPath, projectDtsRuntimeSibling, resolveTypeDirective } from "../resolve.js";
 import { SURFACE_LIB, SURFACE_TYPES, type AdoptedOptions } from "../package-options.js";
 import { ADOPTED_OPTIONS, isNodeTypesPath } from "../shared.js";

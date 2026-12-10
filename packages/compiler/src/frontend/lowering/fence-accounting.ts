@@ -40,7 +40,8 @@
  *   array that may hold holes, a cast checked when it runs: SC1100).
  * A failed count can also be too high: a statement a probe lowers again
  * counts once per copy (GH #296). */
-import { type ScrDiagnostic, unsupportedDiag } from "../../diagnostics/diagnostic.js";
+import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
+import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { locOf } from "../program.js";
 import type * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";

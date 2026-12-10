@@ -2,7 +2,8 @@
  * namespace bindings. */
 
 import * as ts from "../ts7/adapter.js";
-import { type ScrDiagnostic, unsupportedDiag } from "../../diagnostics/diagnostic.js";
+import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
+import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { requireSpecOf7, isRequireStatement7 } from "./module-forms.js";
 
 /** True for top-level statements that cannot run user code: directives,
