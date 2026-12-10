@@ -129,6 +129,16 @@ const xs = [lit, { index: 3, label: () => "arr" }];
 console.log(use(lit), xs.map(use).join(" "), new Impl(4).label());`,
   },
   {
+    // `satisfies` checks the class against the interface without making
+    // a Thing of it: the record form stays (matches Node).
+    id: "k02-satisfies-keeps-record",
+    src: `${THING}
+const lit = { index: 2, label: () => "lit" };
+const own = new Impl(5) satisfies Thing;
+const b: Thing = lit;
+console.log(b.label(), own.label(), own.index);`,
+  },
+  {
     // A real instance placed on the global object by dynamic code passes
     // and keeps its identity; a look-alike stops by name (Node runs it).
     id: "d01-global-look-alike",

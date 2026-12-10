@@ -14265,7 +14265,8 @@ interface over plain fields keeps its record. And where the interface has a
 record form, the rule applies only when the program converts an instance of
 C (or a subclass) into the interface somewhere: an argument, initializer,
 return, array element or assignment whose contextual type is the interface,
-or a value of another interface that holds C's instances. An interface no
+or a value of another interface that holds C's instances (`c satisfies I`
+only checks, and is no conversion). An interface no
 instance of C ever enters keeps its record, so a program that only stores
 records in it runs as before. A conversion the compiler does not see this
 way (inferred through a generic call) keeps the record too, and that

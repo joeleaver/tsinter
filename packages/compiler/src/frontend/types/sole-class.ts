@@ -37,7 +37,6 @@ import type { IrType } from "../../ir/nodes.js";
 import { walkPreorder } from "../ts7/ast.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
 
-/** What the program says implements one interface. */
 /** Expression kinds that can carry a class instance into a slot typed by
  * the interface (an argument, initializer, return, element, assignment). */
 const CONVERSION_SOURCES = new Set<ts.SyntaxKind>([
@@ -81,6 +80,13 @@ function noteConversion(
   converted: Set<ts.Symbol>,
   edges: Map<ts.Symbol, Set<ts.Symbol>>,
 ): void {
+  // A name (a declaration's, or the member in `a.b`) is no value, and
+  // `x satisfies I` checks x against I without converting it.
+  const p = n.parent;
+  if (n.kind === ts.SyntaxKind.Identifier && (p as { name?: ts.Node }).name === n) return;
+  let outer: ts.Node = n;
+  while (outer.parent.kind === ts.SyntaxKind.ParenthesizedExpression) outer = outer.parent;
+  if (outer.parent.kind === ts.SyntaxKind.SatisfiesExpression) return;
   const ct = checker.getContextualType(n);
   if (ct === undefined) return;
   const targets = [...typeSymbols(checker, ct, 4, new Set())].filter((s) => implementers.has(s) && !converted.has(s));
@@ -107,6 +113,7 @@ function noteConversion(
   }
 }
 
+/** What the program says implements one interface. */
 export interface IfaceImplementations {
   /** The root implementing classes (no ancestor implements it too), in
    * source order. */
