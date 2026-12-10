@@ -1,7 +1,7 @@
 /* Keyed reads of records and dynamic values: record keys, checked
  * dynamic gets, and the inherited-key helper. */
 import * as ts from "../../ts7/adapter.js";
-import { guardDynKeyLoc } from "../lower-objmodel.js";
+import { guardDynKeyLoc } from "../objmodel/keys.js";
 import type { Lowerer } from "../lowerer.js";
 import {
   BOOL,
@@ -217,7 +217,7 @@ const INHERITED_BY_KIND: [("array" | "string" | "function" | "number" | "boolean
  * they are. */
 export function checkedDynKeyGet(L: Lowerer, e0: IrExpr): IrExpr {
   // A program's runtime string key: the reserved symbol-key prefix stops
-  // by name (lower-objmodel.ts guardDynKey; a symbol's own key passes).
+  // by name (objmodel/keys.ts guardDynKey; a symbol's own key passes).
   let e = e0;
   if (e.kind === "dynKeyGet" && L.sharedDynamic && !(e.key.kind === "libCall" && e.key.fn === "sym.keyStr")) {
     const guarded = guardDynKeyLoc(L, e.key);

@@ -494,7 +494,7 @@ export const dynKeysOrderPart = {
   keyGuard(): number {
     return this.cached("keyGuard", [this.deps.strRef()], [this.deps.strRef()], (idx) => {
       // (the frontend emits the guard only in a program that names Symbol
-      // in some module — lower-objmodel.ts guardDynKey — and well-known
+      // in some module — lowering/objmodel/keys.ts guardDynKey — and well-known
       // keys such as U3's Symbol.hasInstance need no symbol value here,
       // so the check is unconditional)
       const c = new Code();

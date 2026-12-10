@@ -1,7 +1,7 @@
 /* `Object.freeze` / `seal` / `preventExtensions` and `Object.isFrozen` /
  * `isSealed` / `isExtensible` on statically typed values (SEMANTICS.md
  * S156). Calls whose operand is dynamic were answered before this
- * (lower-objmodel.ts, units U3 + U4).
+ * (objmodel/, units U3 + U4).
  *
  * On the WasmGC lanes a record, a tuple, a program class instance or an
  * array carries an integrity level (0 extensible, 1 not extensible, 2 sealed, 3 frozen;

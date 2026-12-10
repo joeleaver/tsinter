@@ -30,7 +30,7 @@ import { locOf } from "../program.js";
 import { JSVAL, type IrExpr } from "../../ir/nodes.js";
 import { declLeavesBinding } from "../program/strip-model.js";
 import { globalRead, refuseProtoName } from "./ambient-globals.js";
-import { omActive } from "./lower-objmodel.js";
+import { omActive } from "./objmodel/shared.js";
 
 function strip(e: ts.Expression): ts.Expression {
   let x = e;

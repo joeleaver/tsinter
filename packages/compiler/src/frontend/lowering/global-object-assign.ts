@@ -26,7 +26,7 @@ import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { locOf } from "../program.js";
 import { JSVAL, type IrExpr, type IrStmt } from "../../ir/nodes.js";
-import { globalObjectValue, isGlobalBox, isNodeGlobalName } from "./lower-objmodel.js";
+import { globalObjectValue, isGlobalBox, isNodeGlobalName } from "./objmodel/builtin-box.js";
 import { globalObjectSet, isAmbientGlobalSymbol, refuseProtoName } from "./ambient-globals.js";
 
 /** A canonical array index spelled as a string ("0", "17"): such keys come

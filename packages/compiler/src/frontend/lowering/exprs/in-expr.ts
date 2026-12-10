@@ -1,6 +1,6 @@
 /* The `in` operator: static keys, runtime keys and the undefined receiver. */
 import * as ts from "../../ts7/adapter.js";
-import { symbolKeyOf } from "../lower-objmodel.js";
+import { symbolKeyOf } from "../objmodel/keys.js";
 import type { Lowerer } from "../lowerer.js";
 import { orderedPresence } from "../record-order.js";
 import {

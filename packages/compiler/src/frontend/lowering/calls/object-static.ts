@@ -1,7 +1,7 @@
 /* lowerObjectStaticCall: the Object.* static calls. */
 import { lowerObjectIntegrity } from "../lower-integrity.js";
 import * as ts from "../../ts7/adapter.js";
-import { lowerObjModelStatic } from "../lower-objmodel.js";
+import { lowerObjModelStatic } from "../objmodel/statics.js";
 import type { Lowerer } from "../lowerer.js";
 import { fenceNodeClassKeyWalk } from "../node-class-fence.js";
 import {
