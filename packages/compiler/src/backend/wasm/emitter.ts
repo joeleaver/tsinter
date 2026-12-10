@@ -163,7 +163,7 @@ import { BigBuilder } from "./bigint.js";
 import { UnionBuilder } from "./unions.js";
 import { UnionClasses } from "./union-classes.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
-import { resetZeroTailTypes, setCanonNaNFunc, setCharsType, setTrapHook } from "./code.js";
+import { resetZeroTailTypes, setCanonNaNFunc, setCharsType, setTrapHook } from "./codeb/state.js";
 import { Ieee754 } from "./ieee754.js";
 import { F64, I32, I64, ModuleBuilder, type FieldType, type ValType } from "./module.js";
 import { lowerResumableFunctions, type Refuse } from "./statemachine.js";

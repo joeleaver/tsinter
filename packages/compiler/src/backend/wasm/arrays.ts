@@ -24,7 +24,8 @@
  * one buffer type, one helper family per distinct element type, interned.
  * The emitter injects what element formatting needs (strEq for string
  * equality, f64ToStr and literal pushing for join). */
-import { addNullTailType, addZeroTailType, Code } from "./code.js";
+import { Code } from "./code.js";
+import { addNullTailType, addZeroTailType } from "./codeb/state.js";
 import { I32, ModuleBuilder, type FieldType, type StorageType, type ValType } from "./module.js";
 import { EQ_HEAP } from "./dynb/layout.js";
 import type { DynElemHooks } from "./dyn-array.js";

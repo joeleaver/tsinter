@@ -56,7 +56,8 @@
  * wrap-mod-256 numeric-fill arm. */
 import { bytesElemSize, type IrBytesElem } from "../../ir/nodes.js";
 import type { VecInfo } from "./arrays.js";
-import { addZeroTailType, Code } from "./code.js";
+import { Code } from "./code.js";
+import { addZeroTailType } from "./codeb/state.js";
 import { I32, ModuleBuilder, type FieldType, type ValType } from "./module.js";
 import { BYTES_LEVEL } from "./typed/bytes-fields.js";
 import { installPart } from "./assembler/install-part.js";

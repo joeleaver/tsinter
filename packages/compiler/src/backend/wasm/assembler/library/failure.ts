@@ -7,7 +7,8 @@
 import type { IrWasmLib } from "../../../../ir/nodes.js";
 import { LibBudget } from "../../lib-budget.js";
 import { FD_STDERR } from "../../abi.js";
-import { Code, setCanonNaNFunc, setTrapHook } from "../../code.js";
+import { Code } from "../../code.js";
+import { setCanonNaNFunc, setTrapHook } from "../../codeb/state.js";
 import { F64, I32 } from "../../module.js";
 import {
   LIB_ERR_BASE,

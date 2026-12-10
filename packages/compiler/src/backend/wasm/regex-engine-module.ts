@@ -16,7 +16,7 @@
  * So the wasm tier's run-time compiler, its build time and the native
  * lanes all decide a pattern with one code base. */
 import { A, Fn, I32, type X } from "./asm.js";
-import { currentOurMemoryIndex, setOurMemoryIndex, swapZeroTailTypes } from "./code.js";
+import { currentOurMemoryIndex, setOurMemoryIndex, swapZeroTailTypes } from "./codeb/state.js";
 import { ModuleBuilder, type ValType } from "./module.js";
 import { RegexCompilerBuilder } from "./regex-compiler.js";
 import { RegexInterpreterBuilder } from "./regex-interpreter.js";

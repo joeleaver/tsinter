@@ -4,7 +4,8 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { FD_STDERR } from "../../abi.js";
-import { Code, ENGINE_MEMORY } from "../../code.js";
+import { Code } from "../../code.js";
+import { ENGINE_MEMORY } from "../../codeb/state.js";
 import { loadEngine } from "../../engine.js";
 import { I32 } from "../../module.js";
 import { EXC_STR, EXC_OBJ, EQ_HEAP } from "../consts/layout.js";

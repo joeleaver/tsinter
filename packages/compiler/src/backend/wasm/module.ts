@@ -34,7 +34,7 @@
  * later entry may still reference a group member freely — the backward
  * rule is unchanged outside the span. */
 import { ByteWriter } from "./bytes.js";
-import { currentOurMemoryIndex, setOurMemoryIndex } from "./code.js";
+import { currentOurMemoryIndex, setOurMemoryIndex } from "./codeb/state.js";
 import { writeUleb5, type EngineImage } from "./engine.js";
 
 import { storageKey, valTypeKey, writeStorage, writeValType, type StorageType, type ValType } from "./valtypes.js";

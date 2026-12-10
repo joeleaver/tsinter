@@ -19,7 +19,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { compile } from "../src/index.js";
-import { Code, setCharsType } from "../src/backend/wasm/code.js";
+import { Code } from "../src/backend/wasm/code.js";
+import { setCharsType } from "../src/backend/wasm/codeb/state.js";
 
 const wasmDir = join(import.meta.dirname, "../src/backend/wasm");
 
