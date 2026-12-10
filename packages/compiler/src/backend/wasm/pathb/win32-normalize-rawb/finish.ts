@@ -1,0 +1,80 @@
+/* %w.path.w32NormalizeRaw's last step (pathb/win32-normalize-raw.ts runs it
+ * after guards.ts): the joined result. */
+import { CH_BACKSLASH } from "../chars.js";
+import type { PathBuilder } from "../../path.js";
+import type { Win32NormalizeRawFrame } from "./frame.js";
+
+/** Leaves the result on the stack: dev, an optional `\`, then the tail. */
+export function emitJoinResult(this: PathBuilder, f: Win32NormalizeRawFrame): void {
+  const { c, strT, HASDEV, ISABS, DEV, TAIL, RESULT, OUTLEN, POS } = f;
+  c.localGet(HASDEV);
+  c.i32Eqz();
+  c.ifResult(this.strRef());
+  c.localGet(ISABS);
+  c.ifResult(this.strRef());
+  c.localGet(TAIL);
+  c.arrayLen();
+  c.i32Const(1);
+  c.i32Add();
+  c.arrayNewDefault(strT);
+  c.localSet(RESULT);
+  c.localGet(RESULT);
+  c.i32Const(0);
+  c.i32Const(CH_BACKSLASH);
+  c.arraySet(strT);
+  c.localGet(RESULT);
+  c.i32Const(1);
+  c.localGet(TAIL);
+  c.i32Const(0);
+  c.localGet(TAIL);
+  c.arrayLen();
+  c.arrayCopy(strT, strT);
+  c.localGet(RESULT);
+  c.else_();
+  c.localGet(TAIL);
+  c.end();
+  c.else_();
+  c.localGet(ISABS);
+  c.localSet(OUTLEN); // borrow OUTLEN as a plain i32 (0/1) accumulator
+  c.localGet(DEV);
+  c.arrayLen();
+  c.localGet(OUTLEN);
+  c.i32Add();
+  c.localGet(TAIL);
+  c.arrayLen();
+  c.i32Add();
+  c.arrayNewDefault(strT);
+  c.localSet(RESULT);
+  c.localGet(RESULT);
+  c.i32Const(0);
+  c.localGet(DEV);
+  c.i32Const(0);
+  c.localGet(DEV);
+  c.arrayLen();
+  c.arrayCopy(strT, strT);
+  c.i32Const(0);
+  c.localSet(POS);
+  c.localGet(DEV);
+  c.arrayLen();
+  c.localSet(POS);
+  c.localGet(ISABS);
+  c.ifVoid();
+  c.localGet(RESULT);
+  c.localGet(POS);
+  c.i32Const(CH_BACKSLASH);
+  c.arraySet(strT);
+  c.localGet(POS);
+  c.i32Const(1);
+  c.i32Add();
+  c.localSet(POS);
+  c.end();
+  c.localGet(RESULT);
+  c.localGet(POS);
+  c.localGet(TAIL);
+  c.i32Const(0);
+  c.localGet(TAIL);
+  c.arrayLen();
+  c.arrayCopy(strT, strT);
+  c.localGet(RESULT);
+  c.end();
+}
