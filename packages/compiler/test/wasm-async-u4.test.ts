@@ -573,6 +573,11 @@ test("G16 GEN: B-i: a generator of closures over a per-iteration loop binding", 
   expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (fn:async:boxed-in-loop); build with the LLVM backend (the default) or the reference C backend (--backend c)"]);
 });
 
+test("G16b GEN: B-i: the same generator of closures driven by for-of", async () => {
+  const { diagnostics } = await refuseRow("G16b", "function* g(): Generator<() => number, void, unknown> {\n  for (let i = 0; i < 3; i++) { const k = i; yield () => k; }\n}\nconst fs: (() => number)[] = [];\nfor (const f of g()) fs.push(f);\nconsole.log(fs.map((f) => f()).join(\",\"));", "ts");
+  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (fn:async:boxed-in-loop); build with the LLVM backend (the default) or the reference C backend (--backend c)"]);
+});
+
 test("G17 GEN: B-i: a void yield as a call operand", async () => {
   // Unit U1a lifts B-i: a void value enters 'unknown' as undefined, after its effects (Node's answer).
   const { stdout, stderr, exitCode } = await runRow("G17", "function show(x: unknown): void { console.log(\"show\", x); }\nfunction* g(): Generator<number, void, void> { show(yield 1); console.log(\"end\"); }\nconst it = g();\nit.next(); it.next();", "ts");
