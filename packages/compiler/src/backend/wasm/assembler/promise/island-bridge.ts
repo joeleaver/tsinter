@@ -351,7 +351,7 @@ export const promiseIslandBridgePart = {
    * rejection alike (a thrown reason is never checked against the
    * fulfilment type). This is the ONLY inner shape the ten TLA/import
    * claims below need — the whole spine hardcodes `inner: JSVAL`
-   * (lower-island.ts:318, :380).
+   * (lowering/island/fetch.ts lowerFetchCall, lowering/island/dynamic-import.ts).
    *
    * `array<jsval>` (2633's `Promise<any[]>` shape) landed in unit P: the
    * port of scr_island.c's `isl_bridge_settle` SCR_ISLP_JSVAL_ARR arm —

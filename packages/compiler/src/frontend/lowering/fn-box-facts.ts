@@ -148,7 +148,7 @@ export function evaluatedOnce(def: ts.Node): boolean {
  * function declaration, or a const / let / var the program never rebinds,
  * through import aliases), a namespace import's member. A property read
  * off an ordinary object is not (it can be overwritten). Identity comes
- * from this: one box per definition (lower-island.ts). */
+ * from this: one box per definition (island/marshal-in.ts). */
 export function fnDefinitionOf(L: Lowerer, node: ts.Node, trail?: ts.Symbol[]): ts.Node | undefined {
   const isFn = (n: ts.Node): boolean =>
     ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n) || ts.isMethodDeclaration(n);

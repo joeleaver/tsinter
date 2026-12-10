@@ -859,7 +859,7 @@ function buildReplaceHelper(
 /* ── a regex value crossing into dynamically-typed code ───────────────── */
 
 /** The island boundary rebuilds a static regex as a FRESH engine RegExp
- * from its source and flags (lower-island.ts islandRegexpOf), where Node
+ * from its source and flags (island/marshal-in.ts islandRegexpOf), where Node
  * passes the same object: lastIndex neither crosses nor comes back. That
  * was unobservable while this tier had no lastIndex (board #301 gave it
  * one), so a VALUE crossing (a literal crossing directly is a fresh object

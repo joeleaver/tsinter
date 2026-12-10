@@ -4,8 +4,8 @@
 /* ── increment 21 stage B, gate 3: the Function-eval recognizer ──────────
  * (design note: scratchpad/function-helper-decision.md, Option A —
  * approved). `construct(globalGet("Function"), ...strLit-marshals)` is
- * the compiler's OWN synthesis (lower-island.ts's destructuring helpers
- * and trap-fn producer) for a CLOSED, fully-derivable grammar — every
+ * the compiler's OWN synthesis (lowering/stmts/jsval-patterns.ts's destructuring
+ * helpers and lowering/island/dynamic-import.ts's trap-fn producer) for a CLOSED, fully-derivable grammar — every
  * leaf is a fixed keyword, a JSON.stringify-quoted string, or a digit-
  * indexed `__N`/`__dN` identifier. Since every arg here is a compile-
  * time strLit constant (never a runtime value), this parser is ORDINARY
