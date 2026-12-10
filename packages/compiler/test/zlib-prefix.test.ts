@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { compile, compileLibrary } from "../src/index.js";
-import { runtimeSrcDir } from "../src/backend/cc.js";
+import { runtimeSrcDir } from "../src/backend/cc/toolchain.js";
 import { LEGACY_LANES, modernLanes } from "../../../tests/harness/legacy-lanes.js";
 
 const execFileAsync = promisify(execFile);
