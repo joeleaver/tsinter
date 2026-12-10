@@ -1,5 +1,5 @@
 /* GH #143: an optional record field shared into `any`. Since GH #132 a
- * record keeps its own keys (record-order.ts): an optional field set to
+ * record keeps its own keys (lowering/record-order/): an optional field set to
  * undefined explicitly keeps its key, through the shared view too, while
  * one the program left out has none — Node's answers both.
  *

@@ -3,7 +3,8 @@ import { wideIndex } from "../big-widen.js";
 import * as ts from "../../ts7/adapter.js";
 import { symbolKeyOf } from "../objmodel/keys.js";
 import type { Lowerer } from "../lowerer.js";
-import { orderNoteKeyedWrite, orderNoteWrite, orderedShape } from "../record-order.js";
+import { orderNoteKeyedWrite, orderNoteWrite } from "../record-order/writes.js";
+import { orderedShape } from "../record-order/shape.js";
 import {
   DYN,
   F64,

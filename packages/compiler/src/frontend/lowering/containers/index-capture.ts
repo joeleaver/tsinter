@@ -17,7 +17,9 @@ import {
   shapeHasReservedFields,
   typeEquals,
 } from "../../../ir/nodes.js";
-import { orderFromKeys, orderedFieldStmts, orderedShape, ownKeysHelper } from "../record-order.js";
+import { orderFromKeys, ownKeysHelper } from "../record-order/own-keys.js";
+import { orderedFieldStmts } from "../record-order/key-walk.js";
+import { orderedShape } from "../record-order/shape.js";
 import { afterArgs, evaluateArgsFirst } from "../exprs/operands.js";
 import { locOf } from "../../program.js";
 import { WidthLift } from "../width-lift.js";

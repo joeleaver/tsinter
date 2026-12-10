@@ -1,7 +1,9 @@
 /* lowerObjectStaticCall: the Object.* static calls. */
 import { lowerObjectIntegrity } from "../lower-integrity.js";
 import { lowerArrayExtrasAssign } from "../array-extras/members.js";
+import { lowerArrayExtrasDefine } from "../array-extras/define.js";
 import { lowerArrayExtrasKeys } from "../array-extras/keys.js";
+import { lowerArrayExtrasValues } from "../array-extras/values.js";
 import * as ts from "../../ts7/adapter.js";
 import { lowerObjModelStatic } from "../objmodel/statics.js";
 import type { Lowerer } from "../lowerer.js";
@@ -28,7 +30,7 @@ import { typeKey } from "../../../ir/nodes.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { lowerObjectAssignIndexShape } from "../containers/index-capture.js";
 import { lowerObjectIterOverIndexShape } from "../containers/object-iter.js";
-import { orderedFieldStmts } from "../record-order.js";
+import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { evaluateArgsFirst, droppableStatic } from "../exprs/operands.js";
 import { undefToObjectGuard } from "../exprs/undef-guards.js";
 import { probeLower, probeLowerDyn } from "../exprs/probes.js";
@@ -59,6 +61,11 @@ import { v8SpreadSpelling } from "./v8-spelling.js";
       // SEMANTICS.md S156: the integrity statics over a typed operand.
       const ti = lowerObjectIntegrity(L, call, member);
       if (ti !== null) return ti;
+    }
+    {
+      // Object.defineProperty onto an array or tuple (array-extras/).
+      const xd = lowerArrayExtrasDefine(L, call, member);
+      if (xd !== null) return xd;
     }
     // Object.is — the spec's SameValue over the static kinds. Number
     // pairs take the runtime SameValue (NaN equals NaN, +0 differs from
@@ -522,8 +529,9 @@ import { v8SpreadSpelling } from "./v8-spelling.js";
     if (member !== "keys" && member !== "values" && member !== "entries") return null;
     if (call.arguments.length !== 1 || ts.isSpreadElement(call.arguments[0]!)) return null;
     const argNode = call.arguments[0]!;
-    if (member === "keys") {
-      const xk = lowerArrayExtrasKeys(L, argNode);
+    {
+      // A value that may carry named members (array-extras/).
+      const xk = member === "keys" ? lowerArrayExtrasKeys(L, argNode) : lowerArrayExtrasValues(L, call, member, argNode);
       if (xk !== null) return xk;
     }
     // A CHECKED-DYNAMIC argument — the checker may still spell a record

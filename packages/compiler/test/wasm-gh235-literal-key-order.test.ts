@@ -1,6 +1,6 @@
 /* GH #235: a mapped type over literal keys (`Record<"gmail" | "drive", V>`)
  * lists its keys in the checker's key-union order, which no value spells;
- * such a shape keeps each record's own key order (record-order.ts), so an
+ * such a shape keeps each record's own key order (lowering/record-order/), so an
  * object literal answers its spelling on every key surface, as in Node.
  * paperclip's google-workspace-connectors.ts builds two at module load
  * (its Object.fromEntries values are stdlib batch 2's; plain helpers here).

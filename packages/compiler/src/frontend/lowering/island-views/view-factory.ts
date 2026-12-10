@@ -4,7 +4,8 @@
 import { isUndefExpr } from "../exprs/undef-values.js";
 import { orderedRecordWrite } from "../exprs/element-write.js";
 import { plainFieldPresent } from "../exprs/holes.js";
-import { orderedFieldStmts, orderedShape } from "../record-order.js";
+import { orderedFieldStmts } from "../record-order/key-walk.js";
+import { orderedShape } from "../record-order/shape.js";
 import type { Lowerer } from "../lowerer.js";
 import {
   BOOL,
