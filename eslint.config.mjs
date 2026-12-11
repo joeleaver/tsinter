@@ -81,8 +81,6 @@ const SIZE_PENDING = [
   // (tools/split/e12-emitter-core.mjs says why)
   "backend/wasm/emitter.ts",
   "frontend/lowering/lowerer.ts",
-  // one 1721-line function (collectClassShapeInner); split in unit X2, not a pure move
-  "frontend/lowering/classes/shape-inner.ts",
   // The later waves:
   // one 1708-line function (lowerCallInner); cut in a later refactor unit, not a pure move
   "frontend/lowering/calls/call-inner.ts",
