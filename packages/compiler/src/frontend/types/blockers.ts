@@ -35,7 +35,7 @@ const STDLIB_CONTAINERS: Record<string, { role: (i: number) => string }> = {
   AsyncGenerator: { role: (i) => ["yield", "return", "next"][i] ?? "channel" },
 };
 
-/** The `string | object`-family collapse domain (mapTypeInner's union
+/** The `string | object`-family collapse domain (mapUnionType's union
  * rule): arms the checked-dynamic representation holds FAITHFULLY, so a
  * union carrying a dyn arm beside only these maps to DYN wholesale.
  * Scalars and units are the checked-dynamic tree's own kinds (value-exact ===/typeof);
@@ -64,7 +64,7 @@ export function dynSubsumableUnionArm(arm: IrType, ctx: TypeMapperCtx): boolean 
   }
 }
 
-/** Arm kinds with no home in a compiled union (mapTypeInner's union rule):
+/** Arm kinds with no home in a compiled union (mapUnionType's union rule):
  * no runtime narrowing test exists against sibling data arms. */
 /** A union part that is the stdlib interface `name` (ArrayBuffer or
  * SharedArrayBuffer). */
@@ -175,7 +175,7 @@ export function describeComponentBlocker(widened: ts.Type, ctx: TypeMapperCtx): 
     const dataArms = parts.filter((p) => (p.flags & UNIT) === 0);
     // A union carrying an 'object'/'unknown'-flavored arm rides the
     // checked-dynamic representation WHOLESALE when every sibling is
-    // dyn-subsumable (mapTypeInner's collapse) — so when such a union
+    // dyn-subsumable (mapUnionType's collapse) — so when such a union
     // still failed, the story is the sibling that CANNOT ride the
     // collapse, never the dyn arm itself.
     const mappedArms = dataArms.map((p) => ({ p, mapped: mapType(p, ctx) }));

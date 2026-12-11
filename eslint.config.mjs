@@ -81,20 +81,7 @@ const SIZE_PENDING = [
   // (tools/split/e12-emitter-core.mjs says why)
   "backend/wasm/emitter.ts",
   "frontend/lowering/lowerer.ts",
-  // one 1721-line function (collectClassShapeInner); split in unit X2, not a pure move
-  "frontend/lowering/classes/shape-inner.ts",
   // The later waves:
-  // one 1,526-line method (execAt: the lre_exec port proper, one dispatch loop over every opcode on shared
-  // locals); not cut by a pure move
-  "backend/wasm/reinterp/exec-at.ts",
-  // one 1708-line function (lowerCallInner); cut in a later refactor unit, not a pure move
-  "frontend/lowering/calls/call-inner.ts",
-  // one 2480-line function (lowerExprInner); cut in a later refactor unit, not a pure move
-  "frontend/lowering/exprs/expr-inner.ts",
-  // one 1234-line function (lowerObjectLiteralCore); cut in a later refactor unit, not a pure move
-  "frontend/lowering/exprs/object-literal.ts",
-  // one 2100-line function (mapTypeInner) and the five functions that assign its module-level counters with it (an ES module binding is assigned only in its own module); cut in a later refactor unit, not a pure move
-  "frontend/types/map-type.ts",
 ];
 
 /* Lines as the max-lines rule counts them: ESLint's line split, without

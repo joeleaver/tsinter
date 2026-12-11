@@ -355,7 +355,7 @@ export function lowerTestDirectCall(L: Lowerer, expr: ts.CallExpression, loc: Sr
   return lowerRegistration(L, expr, "test(...)", loc, 0, null);
 }
 
-/** Method-position node:test calls — one entry in calls/call-inner.ts's
+/** Method-position node:test calls — one entry in calls/call-method.ts's
  * intrinsic chain: skip/todo/only twins on NAMED import bindings
  * (`test.skip(...)` where `test` came from `{ test }`), the TestContext
  * surface (t.test/t.skip/t.todo/t.diagnostic), and t.assert.* (delegated
@@ -450,7 +450,7 @@ export function lowerTestMethodCall(
   );
 }
 
-/** `t.name` as a VALUE — one entry in exprs/expr-inner.ts's property chain. Null
+/** `t.name` as a VALUE — one entry in exprs/expr-member.ts's property chain. Null
  * for other receivers/members (the chain keeps trying); unlowered
  * TestContext members fence member-qualified. */
 export function lowerTestCtxProperty(L: Lowerer, expr: ts.PropertyAccessExpression): IrExpr | null {

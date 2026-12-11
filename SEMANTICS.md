@@ -3023,7 +3023,7 @@ identical computation, because the spec never promised they'd agree.
 
 The "does NOT fold" row for the `Infinity` global is the arbitrary-
 looking but ORACLE-CONFIRMED half of this boundary: `Infinity` and `NaN`
-lower to the exact same IR shape (a bare `numLit`, `lowering/exprs/expr-inner.ts`) with
+lower to the exact same IR shape (a bare `numLit`, `lowering/exprs/expr-ident.ts`) with
 no provenance marker distinguishing "the global" from "a literal-derived
 value of the same magnitude" — yet V8 folds `NaN`-involving expressions
 and does NOT fold `Infinity`-involving ones. Re-measured independently
@@ -3036,7 +3036,7 @@ folds `1e999 - 1e999` to the canonical NaN, exactly like the ordinary
 literal-arithmetic rows above, NOT like the `Infinity`-global rows. But
 at the IR level this tier receives, an overflowed literal and the
 `Infinity` global are the SAME THING: both lower to a bare `numLit` with
-value `Infinity` and no further marker (`lowering/exprs/expr-inner.ts`), so this tier's
+value `Infinity` and no further marker (`lowering/exprs/expr-ident.ts`), so this tier's
 leaf-poisons-on-Infinity rule cannot tell them apart and treats `1e999`
 the same as the `Infinity` global — incorrectly, for this one row. The
 distinction V8 is actually making lives at a RAW-SOURCE level (was this

@@ -1,7 +1,7 @@
 /* The expression dispatch's entry: lowerExpr (the recursion-depth guard,
  * module TDZ checks and captured assignment values around
  * lowerExprInner) and the small predicates and leaf lowerings only the
- * dispatch (exprs/expr-inner.ts) calls. */
+ * dispatch (exprs/expr-inner.ts and its expr-*.ts lowerers) calls. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import type { ModuleTdz } from "../module-tdz.js";

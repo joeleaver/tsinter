@@ -109,7 +109,7 @@ export type IrType =
    * DataView(x.buffer, ...)`/`Buffer.from(x.buffer, ...)` call sites —
    * ArrayBuffer/SharedArrayBuffer bare values are name-fenced by the
    * frontend, lowerer.ts:2548-2549 + lowering/surfaces/fence-hints.ts + surfaces/provenance.ts +
-   * lowering/exprs/expr-inner.ts, so no free-standing ArrayBuffer value ever
+   * lowering/exprs/expr-ident.ts, so no free-standing ArrayBuffer value ever
    * reaches a backend and none needs a representation OR a refusal).
    * Element reads widen to f64; writes coerce JS-exactly (ToUint8/
    * ToUint32 modular truncation, double→float rounding). OOB element
@@ -274,7 +274,7 @@ export type IrType =
    * thunk builds per call. `params` stays the DECLARED (non-rest) list
    * (fn.length semantics). Rest-marked values are only ever CALLED
    * through the dyn boundary (boxed thunks); direct static calls box
-   * first (lowering/calls/call-inner.ts). */
+   * first (lowering/calls/call-value.ts). */
   | { kind: "func"; params: IrType[]; ret: IrType; rest?: true; restAbi?: "jsval" }
   | { kind: "object"; className: string } // heap, refcounted class instance
   /** The class STATIC side as a value — `typeof C`, the type of the class

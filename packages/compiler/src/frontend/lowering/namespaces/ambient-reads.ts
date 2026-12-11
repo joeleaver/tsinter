@@ -149,7 +149,7 @@ export function ambientUndefVarRootOf(L: Lowerer, e: ts.Expression): ts.Identifi
  * t1 = t1 + 42` — the literal-widening corpus shape). The writes still
  * never RUN either way — module init unwinds at the declaration's throw,
  * which the initializer READ lowers to through the ordinary chain walk
- * (exprs/expr-inner.ts) — so runtime semantics are identical; only the binding's
+ * (exprs/expr-member-fallback.ts) — so runtime semantics are identical; only the binding's
  * storage story changes.
  *
  * The decline is exactly as wide as its rationale: it only buys anything

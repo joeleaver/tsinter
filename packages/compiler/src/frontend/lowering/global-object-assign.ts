@@ -18,7 +18,7 @@
  * names) unless it is an ambient global the program owns
  * (isAmbientGlobalSymbol); an Object.prototype name is refused by name,
  * and so is an entry outside the claimed form. A source that is not an
- * object literal keeps the reflection refusal of expr-inner.ts. Values
+ * object literal keeps the reflection refusal of expr-literals.ts. Values
  * cross into the global object through the tier's checked conversion
  * (Lowerer.jsvalIn), as the other writes' do: SEMANTICS.md S115/S122, no
  * new divergence. */
@@ -78,7 +78,7 @@ function installableKey(L: Lowerer, globalType: ts.Type, key: string): boolean {
 /** `Object.assign(globalThis, lit, …)` with object-literal sources in the
  * claimed form, as the global-object writes. Null for a call that is not
  * Object.assign over globalThis with only object-literal sources (the
- * reflection refusal of expr-inner.ts stands); such a call with an entry
+ * reflection refusal of expr-literals.ts stands); such a call with an entry
  * or key outside the claimed form refuses here, naming it. */
 export function lowerGlobalObjectAssign(L: Lowerer, call: ts.CallExpression): IrExpr | null {
   const callee = call.expression;

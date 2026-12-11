@@ -3248,7 +3248,7 @@ test("dyn invoke: FUNC apply/call, and an object's OWN member", async () => {
 
 test("dyn.this: the ambient receiver — OBJ dispatch, apply/call, nesting, throw-restore", async () => {
   // `this` in a plain (non-arrow, non-method) function in a JS source
-  // file is the checked-dynamic AMBIENT receiver (lowering/exprs/expr-inner.ts's
+  // file is the checked-dynamic AMBIENT receiver (lowering/exprs/expr-function-forms.ts's
   // dyn.this libCall, scr_dyn_this_get ported): empty stack answers the
   // strict-mode plain-call undefined; the OBJ-dispatch and FUNC
   // apply/call arms of dyn.invoke (the ONLY wasm-reachable push sites —
