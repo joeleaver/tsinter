@@ -127,6 +127,9 @@ export const recordKeyWalkPart = {
       c.localGet(0);
       c.structGet(info.struct, info.fieldIndex.size);
       c.call(this.maps.keysJsOrder(info.overflow!, keysVec!.struct, keysVec!.bufType));
+      // Only the enumerable keys of an attribute-carrying record
+      // (assembler/extras/attr-keys.ts).
+      this.emitVisibleOvfKeys(c, keysVec!, shape, info.struct, () => c.localGet(0));
       c.localTee(keys);
       c.structGet(keysVec!.struct, 0);
       c.localSet(kn);

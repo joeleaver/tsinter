@@ -2,7 +2,7 @@
  * fields, and reading, writing and compound-assigning through it. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { DYN, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, VOID, typeEquals } from "../../../ir/nodes.js";
+import { DYN, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, VOID } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { CompoundOp } from "../surfaces/syntax.js";
 import { classUnionReceiver, lowerClassReceiver } from "../lower-class-unions.js";
@@ -13,6 +13,7 @@ import { probeLowerDyn } from "./probes.js";
 import { ensureConcatString } from "./to-string.js";
 import { asDynOperand } from "./unary.js";
 import { undefPlusGuard } from "./undef-values.js";
+import { fitsIndexValue, isDataProperty } from "../../types/keyed-index.js";
 
 /** An assignable `obj.field` target — a class field, a record field, or a
  * class ACCESSOR property (reads become getter calls, writes setter calls;
@@ -151,21 +152,15 @@ function isWriteTarget(access: ts.PropertyAccessExpression): boolean {
         // declaration whose own type fits within the index value. METHOD
         // members (`toString` — the lib's inherited surface) keep their
         // fences: JS finds the prototype function, never an overflow miss.
+        // The keyed representation (types/keyed-index.ts) does the same
+        // for a program shape's named members, a mapped type's synthetic
+        // ones (`asserts o is R & { readonly [P in K]: V }`) included.
         const canonicalized = (): boolean => {
-          if (!nameSym) return false;
+          if (!nameSym || !isDataProperty(nameSym)) return false;
           const nameDecls = L.checker.declarationsOf(nameSym);
-          if (!nameDecls.length) return false;
-          if (!nameDecls.every((d) => ts.isPropertySignature(d))) return false;
+          if (nameDecls.some((d) => !ts.isPropertySignature(d) && !ts.isPropertyAssignment(d) && !ts.isShorthandPropertyAssignment(d))) return false;
           const declared = L.mapTypeOf(L.typeOf(access));
-          if (!declared) return false;
-          const iv = shape.indexValue!;
-          if (typeEquals(declared, iv)) return true;
-          if (iv.kind !== "union") return false;
-          const ivArms = L.unions.get(iv.unionId)?.arms;
-          if (!ivArms) return false;
-          const declaredArms =
-            declared.kind === "union" ? (L.unions.get(declared.unionId)?.arms ?? [declared]) : [declared];
-          return declaredArms.every((a) => ivArms.some((b) => typeEquals(a, b)));
+          return declared !== null && declared !== undefined && fitsIndexValue(declared, shape.indexValue!, (id) => L.unions.get(id)?.arms);
         };
         if (!nameSym || nameSym.name === ts.InternalSymbolName.Index || canonicalized()) {
           const obj = keySetReceiver(L, L.lowerExpr(access.expression), receiverIr, access);

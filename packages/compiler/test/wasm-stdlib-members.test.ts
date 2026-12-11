@@ -120,6 +120,8 @@ const ROWS: Row[] = [
   },
   // SEMANTICS.md S156: a builtin's record result keeps its integrity level.
   { id: "freeze-builtin-result", src: "const g = Object.freeze(Object.fromEntries([[\"a\", 1]]));\nconsole.log(g, Object.isFrozen(g));" },
+  // SEMANTICS.md S160: Object.defineProperty onto a Record (a hidden key).
+  { id: "define-property", src: "const o: Record<string, number> = {};\nObject.defineProperty(o, \"a\", { value: 1 });\nconsole.log(o, o[\"a\"], Object.keys(o));" },
 ];
 
 /** Forms that stay compile refusals, each by name. */
@@ -128,7 +130,9 @@ const REFUSALS: { id: string; src: string; message: RegExp }[] = [
   { id: "array-from-set-mapper", src: "const s = new Set([1, 2]);\nconsole.log(Array.from(s, (x) => x * 2));", message: /'Array\.from with this argument shape'/ },
   { id: "array-from-generator", src: "function* g() { yield 1; }\nconsole.log(Array.from(g()));", message: /'Array\.from with this argument shape'/ },
   { id: "concat-spread", src: "const parts = [\"x\"];\nconsole.log(\"\".concat(...parts));", message: /'string\.concat'/ },
-  { id: "define-property", src: "const o: Record<string, number> = {};\nObject.defineProperty(o, \"a\", { value: 1 });\nconsole.log(o);", message: /'Object\.defineProperty'/ },
+  // SEMANTICS.md S160: a data descriptor onto a record runs (ROWS); an
+  // accessor descriptor stays refused by name.
+  { id: "define-property-accessor", src: "const o: Record<string, number> = {};\nObject.defineProperty(o, \"a\", { get() { return 1; } });\nconsole.log(o);", message: /Object\.defineProperty onto an index-signature record with an accessor descriptor/ },
   { id: "codepointat-as-value", src: "const s = \"abc\";\nconst f = s.codePointAt;\nconsole.log(typeof f);", message: /'string\.codePointAt'/ },
   // GH #109 (S125): a width copy the new members make, observed by a write.
   { id: "x1-width-unshift-write", src: "class P { constructor(public n: number) {} }\nconst rs: { n: number }[] = [];\nconst p = new P(1);\nrs.unshift(p);\np.n = 9;\nconsole.log(rs[0]!.n);", message: /would hold a COPY where JavaScript shares the object.*SEMANTICS\.md S125/ },
