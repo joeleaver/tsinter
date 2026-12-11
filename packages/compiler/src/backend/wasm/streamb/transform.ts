@@ -89,7 +89,7 @@ export const sbTransformPart = {
    * prefinish)`, a backward-compat shim for pre-`_flush` code that
    * overrode `_final` directly. `prefinish()`'s body — `if (this._final
    * !== final) { final.call(this); }` — is PROVABLY dead in this tier
-   * (classes/shape-inner.ts's own underscore-method fence hard-refuses any
+   * (classes/shape-member.ts's own underscore-method fence hard-refuses any
    * Transform/PassThrough subclass declaring `_final`, since "final" is
    * not in either class's `accepted` list, SC1090) — so this thunk does
    * nothing at all, ever; it exists ONLY so eventNames()/listenerCount/
