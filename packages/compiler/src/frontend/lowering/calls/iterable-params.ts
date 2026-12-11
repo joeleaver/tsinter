@@ -23,7 +23,7 @@ import { isJsSourceFile } from "../../program.js";
 import { PoisonError } from "../lower-errors.js";
 import type { GenericFnInfo } from "./generic-instances.js";
 import { bodyReadsArguments } from "./lambdas.js";
-import { paramWrittenInBody } from "./implicit-instances.js";
+import { castsParam, paramWrittenInBody } from "./implicit-instances.js";
 
 /** Is `t` the standard library's own `Iterable<T>` interface (an alias of
  * it included — the type's symbol is the lib interface either way)? */
@@ -36,8 +36,8 @@ export function isLibIterableType(L: Lowerer, t: ts.Type): boolean {
 /** The implicit-type-parameter slots of a TypeScript function-like whose
  * parameters include one typed `Iterable<T>`: parallel to decl.parameters,
  * the parameter's SYMBOL where the slot is such a parameter (identifier
- * named, annotated, not rest/optional/defaulted, never written in the
- * body), null elsewhere. Null overall when no slot qualifies, and for the
+ * named, annotated, not rest/optional/defaulted, never written or
+ * type-asserted in the body), null elsewhere. Null overall when no slot qualifies, and for the
  * forms the per-call-site instance does not cover: JavaScript (its own
  * implicit-any story), ambient or body-less declarations, generic,
  * generator and async functions, and a body reading `arguments`. Those
@@ -58,6 +58,9 @@ export function iterableParamSymbolsOf(
     if (!isLibIterableType(L, L.checker.getTypeAtLocation(param.name))) return null;
     const sym = L.checker.getSymbolAtLocation(param.name);
     if (sym === undefined || paramWrittenInBody(L, decl.body!, sym, param.name.text)) return null;
+    // A body asserting the parameter to a type (`xs as number[]`) assumes
+    // a representation the argument may not have (a Set): no instance.
+    if (castsParam(L, decl.body!, sym, param.name.text)) return null;
     any = true;
     return sym;
   });

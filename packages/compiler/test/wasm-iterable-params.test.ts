@@ -160,6 +160,9 @@ nested();` },
   { id: "ITER-09 a spread argument refuses by name", entry: "main.ts",
     src: `${TOTAL}\nconst args: [number[]] = [[1, 2]];\nconsole.log(total(...args));`,
     refused: /SC1090 a spread argument into the 'Iterable' parameter 'xs'/ },
+  { id: "ITER-11 a body asserting the parameter to a type gets no per-call instance and keeps its refusal", entry: "main.ts",
+    src: `function len(xs: Iterable<number>): number { return (xs as number[]).length; }\nconsole.log(len([1, 2]), len(new Set([1])));`,
+    refused: /SC2020 'Iterable<number>' is part of the standard library types but has no scriptc lowering yet/ },
 ]);
 
 defineRows("TypeScript's evolving array", [
@@ -220,6 +223,41 @@ early();` },
   console.log(ys.length, ys[1]);
 }
 late();` },
+  { id: "EVOLVE-04 an index write or a length assignment (holes) keeps the checked-dynamic array, and runs as Node", entry: "main.ts",
+    src: `function holes(): void {
+  const xs = [];
+  xs.push(1);
+  xs[4] = 5;
+  console.log(xs.length, xs[2], xs.join("-"), 2 in xs);
+  const zs = [];
+  zs.push(1);
+  zs.length = 3;
+  console.log(zs.length, 1 in zs, zs.join());
+}
+holes();` },
+  { id: "EVOLVE-05 a read flowing into a wider slot keeps the checked-dynamic array, and runs as Node", entry: "main.ts",
+    src: `const addAny = (a: any[]): void => { a.push("s"); };
+function viaAny(): void {
+  const xs = [];
+  xs.push(1);
+  addAny(xs);
+  console.log(xs.join(), xs.length);
+}
+viaAny();
+function viaWider(): void {
+  const ys = [];
+  ys.push("a");
+  const zs: (string | number)[] = ys;
+  zs.push(3);
+  console.log(ys.join(), zs === ys);
+}
+viaWider();
+function wider(): readonly (number | string)[] {
+  const xs = [];
+  xs.push(1);
+  return xs;
+}
+console.log(wider().join());` },
 ]);
 
 describe("Iterable<T> parameters in library mode", () => {

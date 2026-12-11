@@ -14,14 +14,31 @@
  * `const` inside a function or block (never file scope) with no
  * annotation, initialized by a bare `[]`; at least one
  * read; every read typed by the SAME evolved array type `E[]` (no read in
- * mid-evolution, before a later push widens it); and every push, unshift
- * or index write storing a value whose type is already part of `E`. Any
- * other shape keeps the declaration's checked-dynamic array (null). */
+ * mid-evolution, before a later push widens it); every push or unshift
+ * storing a value whose type is already part of `E`; and no index write,
+ * `delete` or `length` assignment (`xs[4] = 5` past the end leaves holes,
+ * which the checked-dynamic array keeps and a static array has none of).
+ *
+ * Every read must also FLOW where `E[]` is exactly the type expected
+ * (the narrowing of Joe's ruling 1, 2026-12-11): a typed slot of that
+ * array type, readonly or not (`take(xs)`, an annotated `return xs`); an
+ * `Iterable` parameter (iterable-params.ts binds it to `E[]`); a
+ * standard-library `any` argument (`console.log(xs)`); an unannotated
+ * binding (`const keep = xs`: the checker declares it `E[]` itself); or
+ * a use that hands nothing on: a member or element read, `for…of`, a
+ * spread, a template span, an equality operand, `typeof`. A read flowing
+ * into a WIDER slot (`(a: any[]) => a.push("s")`, `const zs:
+ * (string|number)[] = xs`) would see the object JavaScript shares as
+ * another type, and a read whose destination has no stated type (an
+ * unannotated return, an object literal's field) is not checked here:
+ * either keeps the declaration's checked-dynamic array, as before this
+ * rule. Any other shape does too (null). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { type IrType, typeEquals } from "../../../ir/nodes.js";
 import { isJsSourceFile } from "../../program.js";
 import { PoisonError } from "../lower-errors.js";
+import { isLibIterableType } from "../calls/iterable-params.js";
 
 interface Evolved {
   ts: ts.Type;
@@ -116,6 +133,7 @@ function evolvedArrayTsType(L: Lowerer, decl: ts.VariableDeclaration): Evolved |
   if (ts.isSourceFile(scope) || ts.isModuleBlock(scope)) return null;
   let evolved: Evolved | null = null;
   const stored: ts.Type[] = [];
+  const reads: ts.Identifier[] = [];
   let ok = true;
   const visit = (n: ts.Node): void => {
     if (!ok) return;
@@ -130,6 +148,7 @@ function evolvedArrayTsType(L: Lowerer, decl: ts.VariableDeclaration): Evolved |
         const rt = L.checker.getTypeAtLocation(n);
         const elem = L.checker.isArrayType(rt) ? L.checker.getTypeArguments(rt as ts.TypeReference)[0] : undefined;
         const ir = elem === undefined || (elem.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.Never)) !== 0 ? null : irOf(L, rt);
+        reads.push(n);
         if (ir === null || ir.kind !== "array") ok = false;
         else if (evolved === null) evolved = { ts: rt, ir };
         else if (!typeEquals(evolved.ir, ir)) ok = false;
@@ -153,7 +172,69 @@ function evolvedArrayTsType(L: Lowerer, decl: ts.VariableDeclaration): Evolved |
     if (typeEquals(ir, elem)) return true;
     return arms(ir).every((a) => elemArms.some((e) => typeEquals(a, e)));
   };
-  return stored.every(fits) ? evolved : null;
+  if (!stored.every(fits)) return null;
+  const ev = evolved as Evolved;
+  return reads.every((r) => readFlowsAsIs(L, r, ev.ir)) ? ev : null;
+}
+
+/** Does the read `n` hand the array on only where its evolved type `ir`
+ * is exactly what is expected (see the header)? */
+function readFlowsAsIs(L: Lowerer, n: ts.Identifier, ir: IrType): boolean {
+  let e: ts.Expression = n;
+  while (ts.isParenthesizedExpression(e.parent) || ts.isNonNullExpression(e.parent)) e = e.parent;
+  const p = e.parent;
+  // uses that hand nothing on
+  if ((ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p)) && p.expression === e) return true;
+  if (ts.isForOfStatement(p) && p.expression === e) return true;
+  // an unannotated binding takes the read's own type, `E[]` itself
+  if (ts.isVariableDeclaration(p) && p.initializer === e && p.type === undefined) return true;
+  if (ts.isSpreadElement(p) || ts.isTemplateSpan(p) || ts.isTypeOfExpression(p)) return true;
+  if (ts.isBinaryExpression(p)) {
+    const k = p.operatorToken.kind;
+    if (k === ts.SyntaxKind.EqualsEqualsEqualsToken || k === ts.SyntaxKind.ExclamationEqualsEqualsToken ||
+        k === ts.SyntaxKind.EqualsEqualsToken || k === ts.SyntaxKind.ExclamationEqualsToken) return true;
+  }
+  // a destination with a stated type
+  const ctx = L.checker.getContextualType(e);
+  if (ctx === undefined) return false;
+  if (isLibIterableType(L, ctx)) return true;
+  if ((ctx.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0) {
+    if (!(ts.isCallExpression(p) || ts.isNewExpression(p)) || !(p.arguments ?? []).some((a) => a === e)) return false;
+    const sig = L.checker.getResolvedSignature(p);
+    const decl = sig ? L.checker.signatureDeclaration(sig) : undefined;
+    return decl !== undefined && L.isStdlibFile(decl.getSourceFile());
+  }
+  const want = irOf(L, ctx);
+  return want !== null && typeEquals(want, ir);
+}
+
+/** Is element access or member `p` written (assigned, compound-assigned,
+ * incremented, deleted, or a destructuring/for…of target)? */
+function isWriteTarget(p: ts.Expression): boolean {
+  let e: ts.Node = p;
+  for (;;) {
+    const q = e.parent;
+    if (ts.isParenthesizedExpression(q) || ts.isNonNullExpression(q)) {
+      e = q;
+      continue;
+    }
+    if (ts.isBinaryExpression(q) && q.left === e) {
+      const k = q.operatorToken.kind;
+      return k >= ts.SyntaxKind.FirstAssignment && k <= ts.SyntaxKind.LastAssignment;
+    }
+    if (ts.isPrefixUnaryExpression(q) || ts.isPostfixUnaryExpression(q)) {
+      return q.operator === ts.SyntaxKind.PlusPlusToken || q.operator === ts.SyntaxKind.MinusMinusToken;
+    }
+    if (ts.isDeleteExpression(q)) return true;
+    if ((ts.isForOfStatement(q) || ts.isForInStatement(q)) && q.initializer === e) return true;
+    // inside a pattern: climb to see whether it is a destructuring target
+    if (ts.isArrayLiteralExpression(q) || ts.isObjectLiteralExpression(q) || ts.isSpreadElement(q) ||
+        ts.isSpreadAssignment(q) || (ts.isPropertyAssignment(q) && q.initializer === e)) {
+      e = q;
+      continue;
+    }
+    return false;
+  }
 }
 
 function irOf(L: Lowerer, t: ts.Type): IrType | null {
@@ -166,9 +247,9 @@ function irOf(L: Lowerer, t: ts.Type): IrType | null {
 }
 
 /** The types an evolving operation at reference `n` stores into the array
- * (`n.push(a, b)`, `n.unshift(a)`, `n[i] = v`; none for `n.length`), null
- * when `n` is a read,
- * or "bad" for a store this rule cannot see through (a spread argument). */
+ * (`n.push(a, b)`, `n.unshift(a)`; none for a `n.length` read), null
+ * when `n` is a read, or "bad" for a store this rule does not take: a
+ * spread argument, an index write, `delete`, a `length` assignment. */
 function storedTypes(L: Lowerer, n: ts.Identifier): ts.Type[] | "bad" | null {
   const p = n.parent;
   const base = (e: ts.Expression): ts.Type => L.checker.getBaseTypeOfLiteralType(L.checker.getTypeAtLocation(e));
@@ -181,10 +262,8 @@ function storedTypes(L: Lowerer, n: ts.Identifier): ts.Type[] | "bad" | null {
   // `n.length` is one of tsc's evolving-array operations too: it reads (or
   // truncates) without fixing the element type, which the checker reports
   // as the declared `any[]` there. Neither a read nor a store here.
-  if (ts.isPropertyAccessExpression(p) && p.expression === n && p.name.text === "length") return [];
-  if (ts.isElementAccessExpression(p) && p.expression === n) {
-    const q = p.parent;
-    if (ts.isBinaryExpression(q) && q.left === p && q.operatorToken.kind === ts.SyntaxKind.EqualsToken) return [base(q.right)];
-  }
+  if (ts.isPropertyAccessExpression(p) && p.expression === n && p.name.text === "length") return isWriteTarget(p) ? "bad" : [];
+  // An index write can store past the end (holes), and `delete` makes one.
+  if (ts.isElementAccessExpression(p) && p.expression === n && isWriteTarget(p)) return "bad";
   return null;
 }

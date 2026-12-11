@@ -3829,6 +3829,7 @@ const TIER_FLOOR: string[] = [
   "3140-iterable-param-protocol.ts",
   "3141-iterable-param-sources.ts",
   "3142-evolving-array-ts.ts",
+  "3143-evolving-array-flows.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",
