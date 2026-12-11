@@ -43,7 +43,7 @@ function fenceObjectLiteralMembers(L: Lowerer, expr: ts.ObjectLiteralExpression)
       // `...(c ? {k: v} : {})` — the optional-field idiom tsc types as
       // `k?: ...` — which desugar to one conditional field at the
       // spread's own position (any position: they introduce one fresh
-      // name, collision-fenced below). Everything else stays fenced.
+      // name, collision-fenced in lowerConditionalSpreadMember). Everything else stays fenced.
       const cs = conditionalSpreadOf(prop.expression);
       if (cs === "unsupported" || (cs && cs.props.length !== 1)) {
         L.unsupported(
@@ -52,7 +52,7 @@ function fenceObjectLiteralMembers(L: Lowerer, expr: ts.ObjectLiteralExpression)
           "conditional spreads beyond `...(c ? { field: v } : {})` (exactly one property against an empty arm — spell other shapes as optional fields)",
         );
       }
-      // Spread ORDER is fenced in the field-by-field desugar below, not
+      // Spread ORDER is fenced in the field-by-field desugar (lowerSpreadMember), not
       // here: the index-signature merge path supports any order (keyed
       // last-write-wins writes), so `{ K: v, ...extra }` into a pure
       // Record shape compiles — the buildServiceEnv pattern.
@@ -82,7 +82,7 @@ function fenceObjectLiteralMembers(L: Lowerer, expr: ts.ObjectLiteralExpression)
     // encodes what C can't spell), NUMERIC-LITERAL keys in their
     // canonical string spelling (`{ 0: v }` stores "0", `{ 0x10: v }`
     // stores "16" — JS's ToPropertyKey; the checker names the property
-    // symbol the same way), and FOLDABLE computed keys (above).
+    // symbol the same way), and FOLDABLE computed keys (the runtime-keyed check in lowerObjectLiteralCore).
     if (
       !prop.name ||
       !(

@@ -14,12 +14,15 @@
 //    narrows only after the loop, the field map, the accumulators and the
 //    shape-mismatch thrower) is one ObjectLiteralBuild record; each lowerer
 //    destructures the members it reads under their original names;
-//  - the spread arm's `disjointFromEarlier` IIFE becomes a function called in its place.
+//  - the spread arm's `disjointFromEarlier` IIFE becomes a function called in its place;
+//  - the core's member syntax-fence loop (base lines 89-153) becomes the void
+//    function fenceObjectLiteralMembers, called in its place; its `continue`s are of
+//    its own loop and stay.
 // Non-verbatim pieces (all named here):
 //  - the merge path's guard `shape.indexValue &&` becomes the type predicate
 //    `isIndexSignatureShape(shape) &&` (same truth value), so the merge lowering sees
 //    `shape.indexValue` defined through its parameter type, as the inline code did;
-//  - EDITS: eight comments whose "above"/"below"/"the property loop" pointed at code
+//  - EDITS: eleven comments whose "above"/"below"/"the property loop" pointed at code
 //    that is now in another function name that function;
 //  - the file's header comment names the siblings.
 // Run from the repo root: node tools/split/ol1-object-literal.mjs
@@ -55,6 +58,12 @@ const expect = (n, text) => {
 // Declared edits to base lines (each checked against the base text): the comment
 // repoints, and the merge path's guard.
 const EDITS = [
+  [98, "        // name, collision-fenced below). Everything else stays fenced.",
+    "        // name, collision-fenced in lowerConditionalSpreadMember). Everything else stays fenced."],
+  [107, "        // Spread ORDER is fenced in the field-by-field desugar below, not",
+    "        // Spread ORDER is fenced in the field-by-field desugar (lowerSpreadMember), not"],
+  [137, "      // symbol the same way), and FOLDABLE computed keys (above).",
+    "      // symbol the same way), and FOLDABLE computed keys (the runtime-keyed check in lowerObjectLiteralCore)."],
   [216, "    // generic-callable members) belongs to the drop paths below, and",
     "    // generic-callable members) belongs to the drop paths of lowerPlainMember, and"],
   [405, "      shape.indexValue &&", "      isIndexSignatureShape(shape) &&"],
