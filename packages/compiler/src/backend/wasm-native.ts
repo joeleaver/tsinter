@@ -94,10 +94,13 @@ export const NATIVE_HOST_IMPORTS: ReadonlyMap<string, HostImportSig> = new Map([
  * runner's C host is Linux's so far: a macOS or Windows target refuses by
  * name (wasm-native:target) — the host's port is not built yet. */
 export type NativeOs = "linux";
+/** The target is an OS the runner's host is not ported to (a toolchain
+ * that cannot be resolved throws resolveCc's own error instead). */
+export class NativeTargetUnportedError extends Error {}
 export function nativeTargetOs(driver: CcDriver = resolveCc()): NativeOs {
   const os = targetPlatform(driver);
   if (os === "linux") return os;
-  throw new Error(`the wasm-native runner's host is not yet ported to ${os} (${driver.target ?? "host"})`);
+  throw new NativeTargetUnportedError(`the wasm-native runner's host is not yet ported to ${os} (${driver.target ?? "host"})`);
 }
 
 const WA = (globalThis as unknown as { WebAssembly: { validate: (b: Uint8Array) => boolean } }).WebAssembly;

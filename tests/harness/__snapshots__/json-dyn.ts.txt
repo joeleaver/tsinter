@@ -1,29 +1,16 @@
-json-dyn.ts:12:9 - error SC1100: switch statements on 'unknown' values are not supported yet
-
-  11 | console.log(`value: ${JSON.parse("3")}`);
-  12 | switch (JSON.parse("5")) {
-     |         ^~~~~~~~~~~~~~~
-  13 |   case 5:
-
-  hint: validate with 'as <type>' first — the cast checks the dynamic value at runtime and a mismatch ends the program
-
-json-dyn.ts:21:35 - error SC1101: converting typed values to 'unknown' is not supported yet
+json-dyn.ts:21:35 - error SC1090: passing a value of type 'Map<string, number>' into dynamically-executed ('any'-typed) code (only numbers, strings, booleans, typed arrays, URLs, undefined/null-armed unions, and JSON-safe records/arrays/unions can cross the boundary) is not supported yet
 
   20 | // dyn representation (Maps, classes, bytes).
   21 | const typedIntoUnknown: unknown = new Map<string, number>();
      |                                   ^~~~~~~~~~~~~~~~~~~~~~~~~
   22 | function wantsUnknown(x: unknown): void {}
 
-  hint: numbers, strings, booleans, JSON-safe records/arrays/unions (a deep copy — the 'unknown' value never aliases the original), and functions over those (boxed, identity preserved) convert into 'unknown' slots; this value's type has no dynamic representation yet
-
-json-dyn.ts:23:14 - error SC1101: converting typed values to 'unknown' is not supported yet
+json-dyn.ts:23:14 - error SC1090: passing a value of type 'Map<string, number>' into dynamically-executed ('any'-typed) code (only numbers, strings, booleans, typed arrays, URLs, undefined/null-armed unions, and JSON-safe records/arrays/unions can cross the boundary) is not supported yet
 
   22 | function wantsUnknown(x: unknown): void {}
   23 | wantsUnknown(new Map<string, number>());
      |              ^~~~~~~~~~~~~~~~~~~~~~~~~
   24 | const stringifyClosure = JSON.stringify((x: number) => x + 1);
-
-  hint: numbers, strings, booleans, JSON-safe records/arrays/unions (a deep copy — the 'unknown' value never aliases the original), and functions over those (boxed, identity preserved) convert into 'unknown' slots; this value's type has no dynamic representation yet
 
 json-dyn.ts:24:41 - error SC1090: JSON.stringify of '(number) => number' values (only number, string, boolean, records, arrays, unions of those, and 'unknown' stringify) are not supported yet
 
@@ -38,13 +25,6 @@ json-dyn.ts:28:19 - error SC1090: a checked cast of 'unknown' to 'Point' (a dyna
   28 | const intoClass = JSON.parse("{}") as Point;
      |                   ^~~~~~~~~~~~~~~~~~~~~~~~~
   29 | // (casts of unknown to ADAPTABLE function types compile now — the kind
-
-json-dyn.ts:38:3 - error SC1090: 'unknown'-typed class fields are not supported yet
-
-  37 | class Holder {
-  38 |   data: unknown = JSON.parse("{}");
-     |   ^~~~
-  39 | }
 
 json-dyn.ts:42:7 - error SC2007: values of type '{ (text: string, reviver?: ((this: any, key: string, value: any) => any) | undefined): any; (text: string): unknown; }' cannot be compiled: the type declares multiple call signatures (overloads), and a compiled function value is always one concrete signature
 
@@ -68,10 +48,3 @@ json-dyn.ts:51:39 - error SC1090: JSON.stringify of 'string | undefined' values 
   51 | const stringifyUndef = JSON.stringify(mkMaybe());
      |                                       ^~~~~~~~~
   52 | 
-
-json-dyn.ts:59:1 - error SC1090: constructing through a class value whose class has no lowering (the class declaration itself was rejected — see its own diagnostic) is not supported yet
-
-  58 | // them relevant; these references are what makes them count.
-  59 | new Holder();
-     | ^~~~~~~~~~~~
-  60 | 

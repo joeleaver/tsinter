@@ -338,7 +338,7 @@ test("R23 DOMEX: not lifted: writing name or message of a DOMException is a name
   const src = "'use strict';\nconst e = new DOMException(\"m\", \"AbortError\");\ntry { e.name = \"NotFoundError\"; console.log(\"wrote\", e.name, e.code); } catch (x) { console.log(x.name, x.message); }\ntry { e.message = \"z\"; console.log(\"wrote\", e.message); } catch (x) { console.log(x.name, x.message); }\n";
   const { diagnostics, survey } = await refuseRow("R23", src, "cjs");
   expect(survey).toEqual(["fieldSet:domexception:message","fieldSet:domexception:name"]);
-  expect(diagnostics).toEqual(["SC3001: the wasm backend does not support this construct yet (fieldSet:domexception:name); build with the LLVM backend (the default) or the reference C backend (--backend c)"]);
+  expect(diagnostics).toEqual(["SC3001: the wasm backend does not support this construct yet (fieldSet:domexception:name)"]);
 });
 
 test("R26 DOMEX: SEMANTICS.md S007: an uncaught DOMException traps with the tier's report line", async () => {

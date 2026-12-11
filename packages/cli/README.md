@@ -22,7 +22,7 @@ $ scriptc build fib.ts -o fib && ./fib
 $ npm install -g scriptc
 ```
 
-Requires clang on the PATH (Xcode Command Line Tools on macOS, `clang` package on Linux).
+Requires clang on the PATH (the `clang` package). The native build runs on Linux; on other hosts `--backend wasm` builds a WebAssembly module instead.
 
 ## Commands
 
@@ -32,6 +32,6 @@ Requires clang on the PATH (Xcode Command Line Tools on macOS, `clang` package o
 
 No annotations, no dialect, no special stdlib: the same TypeScript you run on Node, type-checked by the real TypeScript compiler. Programs outside the static tier can opt into `--dynamic`, which embeds a small JavaScript engine (~620KB) for the parts that can't be static; everything else fails the build with a specific error code and usually a rewrite hint.
 
-Native code can be called through an explicit, link-time C ABI manifest: declare the function signature in TypeScript, bind it to a C symbol, and build with `--ffi <manifest.json>`. See the [Native FFI guide](https://scriptc.dev/ffi).
+The native build compiles the program to a WebAssembly module, translates the module to C and links it with a native runner; the module and its C translation are kept beside the executable. `--backend wasm` stops at the module. A program outside the supported tier fails the build with an error naming the construct.
 
 Docs: [scriptc.dev](https://scriptc.dev)

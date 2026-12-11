@@ -1,6 +1,7 @@
 export { compile } from "./driver/compile.js";
 export { analyze } from "./driver/analyze.js";
 export { compileLibrary } from "./driver/compile-library.js";
+export { FORMAT1_PROFILE_REMOVED } from "./library/wasm-profile.js";
 export { buildTargetPlatform } from "./driver/target-platform.js";
 export type {
   CompileOptions,

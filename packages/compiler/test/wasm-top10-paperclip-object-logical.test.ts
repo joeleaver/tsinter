@@ -12,10 +12,7 @@
  * Rows run under Node and on both WasmGC lanes, from TypeScript and from
  * an untyped JavaScript module, with side-effecting operands to pin the
  * evaluation order. */
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { describe, expect, test } from "vitest";
-import { compile } from "../src/index.js";
+import { describe, test } from "vitest";
 import { checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 
 const scratch = scratchDir("pc-object-logical");
@@ -100,19 +97,5 @@ describe("paperclip: a mixed-kind || over a maybe-missing read refuses by name",
   ];
   test.for(refusals)("%s", async ([id, src, text]) => {
     await checkRefuses(scratch, { id, files: { "main.ts": src } }, text);
-  });
-});
-
-// The c lane has no run-time test for a missing read (no typed-slot
-// undefined): the maybe-missing shapes refuse there by name rather than
-// fold.
-describe("paperclip: the c lane refuses a maybe-missing read under || by name", () => {
-  test("PC14-C1", async () => {
-    const dir = join(scratch, "PC14-C1");
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "main.ts"), `const m: { [k: string]: string[] } = {};\nconsole.log(m["x"] || ["dflt"]);\n`);
-    const res = await compile(join(dir, "main.ts"), { outPath: join(dir, "program"), outDir: dir, backend: "c" });
-    expect(res.ok).toBe(false);
-    expect(res.diagnostics.map((d) => d.message).join("\n")).toContain("logical operators on mixed operand types");
   });
 });

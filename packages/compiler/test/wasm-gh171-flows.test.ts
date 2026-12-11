@@ -199,9 +199,8 @@ describe("GH #171: class-union flows (wasm-native lane vs Node)", () => {
   }, 600_000);
 });
 
-/** Refused as before, in the same words. `backend`: the WasmGC lane, or the
- * legacy one, whose unions box a class as its static type names it. */
-const REFUSED: { id: string; src: string; says: RegExp; backend?: "c" }[] = [
+/** Refused as before, in the same words, on the WasmGC lane. */
+const REFUSED: { id: string; src: string; says: RegExp }[] = [
   {
     id: "GH171-52 a member only the classes themselves declare is not called through their base",
     src: `class Base { n = 1; }
@@ -252,23 +251,14 @@ const f = (v: A | B | number[]): boolean => v instanceof L;
 console.log(f(new A()), f([1]));`,
     says: /^'instanceof' on values other than class instances/,
   },
-  {
-    id: "GH171-65 instanceof a class union on the legacy lanes",
-    src: `class A { a = 1; }
-class B { b = 2; }
-const f = (v: A | B): boolean => v instanceof A;
-console.log(f(new A()), f(new B()));`,
-    says: /^'instanceof' on values other than class instances/,
-    backend: "c",
-  },
 ];
 
-describe("GH #171: kept refusals (wasm lane and legacy)", () => {
+describe("GH #171: kept refusals (wasm lane)", () => {
   test.for(REFUSED.map((r) => [r.id, r] as const))("%s", async ([, row]) => {
     const dir = mkdtempSync(join(tmpdir(), "gh171-refused-"));
     const entry = join(dir, "main.ts");
     writeFileSync(entry, row.src);
-    const res = await compile(entry, { outPath: join(dir, "p.wasm"), outDir: dir, backend: row.backend ?? "wasm" });
+    const res = await compile(entry, { outPath: join(dir, "p.wasm"), outDir: dir, backend: "wasm" });
     expect(res.ok ? [] : res.diagnostics.map((x) => x.message)).toEqual([expect.stringMatching(row.says)]);
   });
 });

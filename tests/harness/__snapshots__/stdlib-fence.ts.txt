@@ -48,24 +48,6 @@ stdlib-fence.ts:20:13 - error SC1090: constructing values other than classes dec
      |             ^~~~~~~~~~~~~~~~~~~~~~~
   21 | 
 
-stdlib-fence.ts:23:7 - error SC2020: 'Date' is part of the standard library types but has no scriptc lowering yet
-
-  22 | // Constructors.
-  23 | const d = new Date();
-     |       ^
-  24 | const wm = new WeakMap();
-
-  hint: the type checker sees the full standard library, but only the supported surface compiles (https://scriptc.dev/limitations)
-
-stdlib-fence.ts:23:11 - error SC2020: 'new Date' is part of the standard library types but has no scriptc lowering yet
-
-  22 | // Constructors.
-  23 | const d = new Date();
-     |           ^~~~~~~~~~
-  24 | const wm = new WeakMap();
-
-  hint: Date values have no representation — Date.now() and the composed new Date(ms?).toISOString() form compile
-
 stdlib-fence.ts:24:7 - error SC2020: 'WeakMap<WeakKey, any>' is part of the standard library types but has no scriptc lowering yet
 
   23 | const d = new Date();
@@ -92,24 +74,6 @@ stdlib-fence.ts:25:12 - error SC2020: 'new Proxy' is part of the standard librar
   26 | const buf = new ArrayBuffer(8);
 
   hint: property-access metaprogramming has no static lowering (every property read must resolve at compile time)
-
-stdlib-fence.ts:26:7 - error SC2020: 'ArrayBuffer' is part of the standard library types but has no scriptc lowering yet
-
-  25 | const px = new Proxy({ a: 1 }, {});
-  26 | const buf = new ArrayBuffer(8);
-     |       ^~~
-  27 | const st = new Set(new Map([[1, 2]])); // array/Set/iterable seeds lower (Step 2B); a Map's entries are no legal elements
-
-  hint: no free-standing ArrayBuffer value exists — typed arrays own their storage (new Uint8Array(n) allocates; new Uint8Array(new ArrayBuffer(n)) erases the buffer into the view)
-
-stdlib-fence.ts:26:13 - error SC2020: 'new ArrayBuffer' is part of the standard library types but has no scriptc lowering yet
-
-  25 | const px = new Proxy({ a: 1 }, {});
-  26 | const buf = new ArrayBuffer(8);
-     |             ^~~~~~~~~~~~~~~~~~
-  27 | const st = new Set(new Map([[1, 2]])); // array/Set/iterable seeds lower (Step 2B); a Map's entries are no legal elements
-
-  hint: no free-standing ArrayBuffer value exists — typed arrays own their storage: allocate the view directly (new Uint8Array(n)), or erase a fresh buffer into one (new Uint8Array(new ArrayBuffer(n)), new DataView(new ArrayBuffer(n), ...))
 
 stdlib-fence.ts:27:12 - error SC2020: 'new Set(values)' is part of the standard library types but has no scriptc lowering yet
 

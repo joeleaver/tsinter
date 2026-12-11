@@ -61,14 +61,12 @@ npm-imports/main.ts:13:13 - error SC2013: values from the 'mathkit' package run 
 
   hint: build with --dynamic to run npm package code in the embedded engine (adds ~620KB to the binary); static builds never include it
 
-npm-imports/main.ts:14:13 - error SC2013: values from the '@acme/units' package run in the embedded dynamic engine, which this build does not include
+npm-imports/main.ts:14:13 - error SC1090: the reference to 'convert' (a binding form with no lowering) is not supported yet
 
   13 | console.log(calc.value());
   14 | console.log(convert(3, "km"));
      |             ^~~~~~~
   15 | console.log(origin.x);
-
-  hint: build with --dynamic to run npm package code in the embedded engine (adds ~620KB to the binary); static builds never include it
 
 npm-imports/main.ts:15:13 - error SC2013: values from the 'mathkit' package run in the embedded dynamic engine, which this build does not include
 

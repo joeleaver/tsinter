@@ -496,7 +496,7 @@ test("SP02 SPINE: 2685 a synchronous imported module throwing inside the spine's
 
 test("SP03 SPINE: NOT-LIFTED: the spine's copying bridge in a gated module beside a typed same-type Promise.race still refuses by name", async () => {
   const { diagnostics, survey } = await refuseRowDir("SP03", { "m.ts": "export const v = 3;", "main.ts": "// @dynamic\nasync function n(): Promise<number> { return 7; }\nasync function k(): Promise<number> { return 8; }\nfunction id(v: unknown): unknown { return v; }\nconst x: any = id(n());\nimport(\"./m.ts\").then((ns: any) => console.log(`imported ${ns.v}`));\nPromise.race([n(), k()]).then((w) => console.log(`race ${w}`));\nconsole.log(`sync ${typeof x}`);" });
-  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (dynFrom:promise:race-copy); build with the LLVM backend (the default) or the reference C backend (--backend c)"]);
+  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (dynFrom:promise:race-copy)"]);
   expect(survey).toEqual(["dynFrom:promise:race-copy"]);
 });
 

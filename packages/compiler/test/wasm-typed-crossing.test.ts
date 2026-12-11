@@ -17,8 +17,7 @@
  * a Float64Array crosses like the other kinds, so the wrong kind at a
  * Float64Array slot, or a Float64Array at another kind's slot, meets the
  * same SC1100 fence, and Float64Array's statics off a constructor value
- * stop by name as Float32Array's do. The legacy C lane has no Float64Array
- * and refuses it at build time (SC2020).
+ * stop by name as Float32Array's do.
  *
  * PR 2 (the constructors as values; corpus 3015 and 3016 pin what matches
  * Node): `new Kind(x)` over a source Node walks or reads with user code
@@ -356,15 +355,6 @@ console.log(make(Float32Array, new ArrayBuffer(8)).length);`, "wasm");
     const res = await compile(file, { outPath: join(file, "..", "p.wasm"), outDir: join(file, ".."), backend: "wasm" });
     expect(res.ok).toBe(false);
     expect(res.diagnostics.some((d) => d.code === "SC1090" && d.message.includes("'ArrayBuffer' into dynamically-executed")), JSON.stringify(res.diagnostics.map((d) => d.message))).toBe(true);
-  });
-
-  test("TC-24 the legacy C lane has no Float64Array: it refuses at build time", async () => {
-    const file = write("TC-24", `const d = new Float64Array(2);
-d[0] = 0.5;
-console.log(d[0]);`, "wasm");
-    const res = await compile(file, { outPath: join(file, "..", "p"), outDir: join(file, ".."), backend: "c" });
-    expect(res.ok).toBe(false);
-    expect(res.diagnostics.some((d) => d.code === "SC2020" && d.message.includes("'new Float64Array' is part of the standard library types but has no scriptc lowering yet")), JSON.stringify(res.diagnostics.map((d) => d.message))).toBe(true);
   });
 
   test("TC-07 the IR gates admit Uint32Array/Int32Array/Float32Array/Float64Array only on the one-world lanes", () => {

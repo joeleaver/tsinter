@@ -52,15 +52,6 @@ fenced.ts:21:1 - error SC2020: 'AbortController.abort' is typed by @types/node b
 
   hint: the type checker sees everything @types/node declares, but only the supported surface compiles (https://scriptc.dev/limitations)
 
-fenced.ts:22:1 - error SC2012: 'fetch' runs in the embedded dynamic engine, which this build does not include
-
-  21 | controller.abort();
-  22 | fetch("https://example.invalid/");
-     | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-  23 | /* Members of SUPPORTED builtin modules beyond the lowered tables: they
-
-  hint: build with --dynamic to run this call in the embedded engine (adds ~620KB to the binary); static builds never include it
-
 fenced.ts:29:1 - error SC2020: 'fs.watchFile' is typed by @types/node but has no scriptc lowering yet
 
   28 | import { win32 } from "path";

@@ -8890,18 +8890,14 @@ test("increment 21 stage B gate 3: the frontend fixture pin — enginePatternSpe
         "",
       ].join("\n"),
     );
-    // This pattern's rest clause refused on wasm when this pin was
-    // written (fnEval:objectRest, gate 3's own scoped-out surface), and the
-    // wasm lane then wrote the IR file only on a successful build, so the
-    // pin uses the DEFAULT backend (native, LLVM-or-C fallback) instead —
-    // the FRONTEND lowering
-    // that builds the `construct(Function, ...)` synthesis is identical
-    // regardless of which backend consumes the resulting IR afterward, and
-    // the native lanes accept this pattern today (they execute it through
-    // the real engine, which is the whole reason this synthesis exists).
+    // The FRONTEND lowering that builds the `construct(Function, ...)`
+    // synthesis is identical whichever backend consumes the IR afterward.
+    // (When this pin was written the wasm lane refused the rest clause and
+    // the pin rode the legacy native default.)
     const res = await compile(entry, {
-      outPath: join(scratchDir, "fneval-fixture"),
+      outPath: join(scratchDir, "fneval-fixture.wasm"),
       outDir: scratchDir,
+      backend: "wasm",
       dynamic: true,
       emitIr: true,
     });

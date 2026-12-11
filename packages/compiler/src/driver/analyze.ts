@@ -3,7 +3,6 @@
 import { provenanceSources } from "../frontend/provenance-registry.js";
 import { loadFfiProfile, type FfiProfile } from "../ffi/profile.js";
 import type { AnalyzeResult, AnalyzeOptions } from "./options.js";
-import { buildTargetPlatform } from "./target-platform.js";
 import { frontendOrGate } from "./frontend.js";
 
 /** Analysis without codegen: how much of the program compiles statically.
@@ -26,7 +25,10 @@ export function analyze(entryPath: string, opts: AnalyzeOptions = {}): AnalyzeRe
     }
     ffi = loaded.profile;
   }
-  const fe = frontendOrGate(entryPath, opts.npmStatic, opts.backend === "wasm" || opts.backend === "wasm-native");
+  // Both WasmGC lanes (the only ones since N4) lower the same way: the
+  // frontend's wasm-lane gate, one dynamic world, undefined slots, the
+  // host's fetch. `opts.backend` names which of the two the caller means.
+  const fe = frontendOrGate(entryPath, opts.npmStatic, true);
   if (!("preflight" in fe)) {
     return {
       coverage: {
@@ -69,12 +71,13 @@ export function analyze(entryPath: string, opts: AnalyzeOptions = {}): AnalyzeRe
     // reaches, but the analysis additionally lowers the unreached remainder
     // (throwaway) so the report covers everything the source declares — with
     // the unreached share in its own group.
-    const wasmGc = opts.backend === "wasm" || opts.backend === "wasm-native";
     const lowered = fe.lower({
       dynamic: opts.dynamic ?? false,
       coverage: true,
-      targetPlatform: wasmGc ? "host" : buildTargetPlatform(),
-      ...(wasmGc ? { hostFetch: true, undefSlots: true, sharedDynamic: true } : {}),
+      targetPlatform: "host",
+      hostFetch: true,
+      undefSlots: true,
+      sharedDynamic: true,
       ...(ffi !== null ? { ffiImports: ffi.functions } : {}),
     });
     const provenance = provenanceSources();

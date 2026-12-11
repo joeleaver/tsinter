@@ -10,8 +10,7 @@
  * build refuses), so the expected output is pinned here: everything the
  * program printed before the fence, then the fence line, exit 1. The wasm
  * rows run in this package's host; the wasm-native rows also see the
- * runner's own trap text (S117 (d)); the c and llvm rows cover the
- * deferred compile fence on the native lanes. */
+ * runner's own trap text (S117 (d)). */
 import { execFile } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,7 +30,7 @@ interface Out {
   exitCode: number;
 }
 
-type Lane = "wasm" | "wasm-native" | "c" | "llvm";
+type Lane = "wasm" | "wasm-native";
 
 async function runOn(lane: Lane, id: string, file: string): Promise<Out> {
   const dir = join(scratch, `${id}-${lane}`);
@@ -58,7 +57,6 @@ async function runOn(lane: Lane, id: string, file: string): Promise<Out> {
   }
 }
 
-const SC2011_ONE_WORLD = ": dynamic ('any'/'unknown') values are compiled on this lane, and this construct has no compiled form for them yet";
 const SC2011 = (line: number): string =>
   // (U1b: the one-world wording of the same named fence.)
   `tsinter: unsupported: the '|' operator on 'any'-typed values: dynamic ('any'/'unknown') values are compiled on this lane, and this construct has no compiled form for them yet [SC2011 at <ROW>:${line}]\n`;
@@ -72,9 +70,6 @@ interface Row {
   src: string;
   stdout: string;
   stderr: string;
-  /** the c and llvm lanes run this row too (a deferred compile fence; the
-   * S119 fences are WasmGC-only) */
-  native?: true;
 }
 
 const ROWS: Row[] = [
@@ -94,7 +89,6 @@ try {
 console.log("result", r);`,
     stdout: "",
     stderr: SC2011(2),
-    native: true,
   },
   {
     // finally and an 'exit' listener do not run either
@@ -114,7 +108,6 @@ try {
 console.log("end");`,
     stdout: "before\n",
     stderr: SC2011(1),
-    native: true,
   },
   {
     // an async function's fence never becomes a rejection a handler sees
@@ -126,7 +119,6 @@ Promise.resolve().then(() => console.log("microtask"));
 console.log("sync end");`,
     stdout: "sync end\n",
     stderr: SC2011(1),
-    native: true,
   },
   {
     // tests/real-apps-round2/silent/05 inside a try: the S119 hole fence
@@ -184,18 +176,4 @@ describe("GH #86: the same rows on the wasm-native lane", () => {
       exitCode: 1,
     });
   }, 600_000);
-});
-
-describe("GH #86: the deferred compile fence on the c and llvm lanes", () => {
-  const native = ROWS.filter((r) => r.native === true);
-  for (const lane of ["c", "llvm"] as const) {
-    test.for(native.map((r) => [r.id, r] as const))(`${lane}: %s`, async ([id, row]) => {
-      const file = join(scratch, `${id}-${lane}.${row.ext}`);
-      writeFileSync(file, row.src + "\n");
-      // (The legacy lanes have no one dynamic world: their SC2011 keeps the
-      // engine wording.)
-      const stderr = row.stderr.split(SC2011_ONE_WORLD).join(" runs in the embedded dynamic engine, which this build does not include");
-      expect(await runOn(lane, id, file)).toEqual({ stdout: row.stdout, stderr, exitCode: 1 });
-    }, 600_000);
-  }
 });

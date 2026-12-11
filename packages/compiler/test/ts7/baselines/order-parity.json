@@ -7431,12 +7431,6 @@
    ],
    "diags": []
   },
-  "<repo>/tests/diagnostics/any.ts": {
-   "order": [
-    "<repo>/tests/diagnostics/any.ts"
-   ],
-   "diags": []
-  },
   "<repo>/tests/diagnostics/arguments-length-escapes.ts": {
    "order": [
     "<repo>/tests/diagnostics/arguments-length-escapes.ts"
@@ -7607,12 +7601,6 @@
     }
    ]
   },
-  "<repo>/tests/diagnostics/dataview.ts": {
-   "order": [
-    "<repo>/tests/diagnostics/dataview.ts"
-   ],
-   "diags": []
-  },
   "<repo>/tests/diagnostics/deep-binary-nesting.ts": {
    "order": [
     "<repo>/tests/diagnostics/deep-binary-nesting.ts"
@@ -7680,18 +7668,6 @@
    "order": [
     "<repo>/tests/diagnostics/dynamic-import/helper.ts",
     "<repo>/tests/diagnostics/dynamic-import/main.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/diagnostics/dynamic-representable-types.ts": {
-   "order": [
-    "<repo>/tests/diagnostics/dynamic-representable-types.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/diagnostics/dynamic-surface.ts": {
-   "order": [
-    "<repo>/tests/diagnostics/dynamic-surface.ts"
    ],
    "diags": []
   },
@@ -7766,12 +7742,6 @@
   "<repo>/tests/diagnostics/expressions.ts": {
    "order": [
     "<repo>/tests/diagnostics/expressions.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/diagnostics/fetch-static.ts": {
-   "order": [
-    "<repo>/tests/diagnostics/fetch-static.ts"
    ],
    "diags": []
   },
@@ -8087,12 +8057,6 @@
   "<repo>/tests/diagnostics/json-module-comment/main.ts": {
    "order": [
     "<repo>/tests/diagnostics/json-module-comment/main.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/diagnostics/json-shape/main.ts": {
-   "order": [
-    "<repo>/tests/diagnostics/json-shape/main.ts"
    ],
    "diags": []
   },
@@ -8543,12 +8507,6 @@
   "<repo>/tests/diagnostics/utility-types.ts": {
    "order": [
     "<repo>/tests/diagnostics/utility-types.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/diagnostics/var-fences.ts": {
-   "order": [
-    "<repo>/tests/diagnostics/var-fences.ts"
    ],
    "diags": []
   },

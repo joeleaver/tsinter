@@ -11,6 +11,9 @@ Usage:
   scriptc run <file.ts|.js> [options]       compile and run
   scriptc coverage <file.ts|.js>            how much compiles statically, and why not
   scriptc coverage <file.ts|.js> --dynamic  what a --dynamic build compiles, and what still blocks it
+  scriptc build <entry.ts> --lib [--profile <p.json>]
+                                            library mode: a WebAssembly module
+                                            exporting the entry's functions
 ```
 
 ## scriptc build
@@ -23,7 +26,7 @@ $ ./fib
 832040
 ```
 
-Without `-o`, the executable lands in `.scriptc/<name>` next to the input, and the generated C translation unit is kept beside it (see `--keep-c`):
+Without `-o`, the executable lands in `.scriptc/<name>` next to the input. The WebAssembly module it was made from (`<name>.wasm`) and that module's C translation (`<name>.c`, see `--keep-c`) sit beside it:
 
 ```console
 $ scriptc build fib.ts --emit-ir
@@ -31,7 +34,10 @@ $ ls .scriptc/
 fib
 fib.c
 fib.ir.json
+fib.wasm
 ```
+
+The native build runs on Linux hosts and targets. Elsewhere it fails with diagnostic SC3001 (`wasm-native:target`); `--backend wasm` builds the module on every host.
 
 ## scriptc run
 
@@ -57,11 +63,8 @@ Analyzes the program without producing a binary and reports, statement by statem
   <dt><code>--dynamic</code></dt>
   <dd>Embed the dynamic engine (~620KB) so npm dependencies and <code>any</code>-typed code can run. Static stays the default — without this flag, dynamic-tier sites are per-site compile errors. See <a href="/dependencies">npm Dependencies</a>.</dd>
 
-  <dt><code>--ffi &lt;file&gt;</code></dt>
-  <dd>Bind signature-only TypeScript declarations to native C ABI symbols and link the manifest's archive, object, and system-library inputs. See <a href="/ffi">Native FFI</a>.</dd>
-
-  <dt><code>--backend &lt;c|llvm&gt;</code></dt>
-  <dd>Code generator: <code>llvm</code> (default — emits LLVM IR text, compiled by the same clang) or <code>c</code> (the readable reference backend). Unset, the build tries LLVM and falls back to the C backend when the program is outside the LLVM tier — a one-line stderr note says so, and program behavior is identical either way. An explicit <code>--backend llvm</code> fails with a diagnostic instead of falling back (the debugging/CI pin); <code>--backend c</code> pins the reference backend.</dd>
+  <dt><code>--backend &lt;wasm-native|wasm&gt;</code></dt>
+  <dd>Code generator. <code>wasm-native</code> (the default) compiles the program to a WebAssembly module, translates it to C and links it with the native runner into an executable. <code>wasm</code> writes the module itself (<code>&lt;name&gt;.wasm</code>): no clang, no link, for any host that instantiates it; <code>run</code> refuses it, since the CLI ships no host. A construct outside the tier fails the build with diagnostic SC3001 naming it; there is no fallback lane.</dd>
 
   <dt><code>--npm-static &lt;pkg[,pkg…]|auto&gt;</code></dt>
   <dd>EXPERIMENTAL. Compile the named npm packages' shipped JS statically as program modules instead of embedding them for the engine (repeatable; <code>auto</code> opts in every eligible direct import). A package the preflight refuses falls back to the island with a coverage-report note. See <a href="/dependencies">npm Dependencies</a> for maturity notes.</dd>
@@ -70,16 +73,16 @@ Analyzes the program without producing a binary and reports, statement by statem
   <dd>EXPERIMENTAL. Compile npm dependencies from their provenance-attested source, fetched at the attested commit, as static program modules; packages without a usable attestation keep the engine path (a note, never a failure).</dd>
 
   <dt><code>--sanitize</code></dt>
-  <dd>Build with AddressSanitizer plus the runtime reference-count audit — the same lane the compiler's own test corpus runs under. Useful when a program misbehaves and you want leaks or memory errors to be loud.</dd>
+  <dd>Link the native build with UndefinedBehaviorSanitizer, so undefined behavior in the runner or the translation stops the program with a report.</dd>
 
   <dt><code>--emit-ir</code></dt>
   <dd>Also write the typed IR as JSON (<code>&lt;name&gt;.ir.json</code>) next to the executable.</dd>
 
   <dt><code>--keep-c</code> / <code>--no-keep-c</code></dt>
-  <dd>Keep (default) or delete the generated program translation unit next to the executable — the <code>.ll</code> file under the default LLVM backend, or the <code>.c</code> under <code>--backend c</code> (and when the default build fell back). The generated C is readable and annotated with source lines.</dd>
+  <dd>Keep (default) or delete the module's C translation (<code>&lt;name&gt;.c</code>) next to the executable.</dd>
 
-  <dt><code>--from-c</code></dt>
-  <dd>Treat the input as a C (or <code>.ll</code>) file. Toolchain plumbing and debugging.</dd>
+  <dt><code>--lib</code>, <code>--profile &lt;p.json&gt;</code></dt>
+  <dd>Library mode: build the entry as a WebAssembly module whose exports are its <code>export function</code>s and whose imports are its host modules, with its boundary contract beside it (<code>&lt;module&gt;.lib.json</code>). The profile is optional and must be format 2.</dd>
 
   <dt><code>-h, --help</code></dt>
   <dd>Show usage.</dd>
@@ -92,7 +95,7 @@ Analyzes the program without producing a binary and reports, statement by statem
   <dd>The C compiler to invoke. <code>zigcc</code> selects zig's bundled clang, which enables cross-compilation with its bundled sysroots.</dd>
 
   <dt><code>SCRIPTC_TARGET</code></dt>
-  <dd>Target triple for cross-compilation, e.g. <code>aarch64-linux-gnu.2.36</code> or <code>x86_64-windows-gnu</code>. See <a href="/platforms">Platform Support</a>.</dd>
+  <dd>Target triple for cross-compilation, e.g. <code>aarch64-linux-gnu.2.36</code>. The native runner is ported to Linux only so far, so a macOS or Windows target fails with SC3001 (<code>wasm-native:target</code>). See <a href="/platforms">Platform Support</a>.</dd>
 </dl>
 
 ```console
@@ -101,23 +104,11 @@ $ file fib-linux
 fib-linux: ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, for GNU/Linux 2.0.0, with debug_info, not stripped
 ```
 
-## Backends
+## Removed flags
 
-The default backend emits textual LLVM IR, compiled by the same clang that links the runtime. It covers most of the supported surface; a program outside that tier is never miscompiled — the build falls back to the C backend transparently and says so in one stderr line:
+The C and LLVM backends have been removed, with what only they built. Each of these flags now fails with an error naming it, never a silent stand-in, because what the build makes differs:
 
-```console
-$ scriptc build cli-tool.ts --dynamic -o cli-tool
-scriptc: backend c (llvm refused: npmEmbedding)
-```
-
-The C backend is the reference, forever: deliberately readable, source-line-annotated output, and byte-identical program behavior wherever the two backends overlap — every release verifies that. Pin it when you want to read what your program became:
-
-```console
-$ scriptc build fib.ts --backend c -o fib
-$ ./fib
-832040
-$ head -1 fib.c
-/* Generated by scriptc from fib.ts. Do not edit. */
-```
-
-An explicit <code>--backend llvm</code> pins the LLVM backend and fails with diagnostic SC3001, naming the unsupported construct, instead of falling back — useful for CI lanes that must notice tier changes.
+- `--backend c` and `--backend llvm`: the native build is `wasm-native`, the default.
+- `--from-c`: there is no C runtime to link a C or `.ll` file against.
+- `--ffi`: outbound native FFI belonged to the C and LLVM backends.
+- `--lib` with a format-1 profile (the C static archive): `--lib` builds the WebAssembly library mode, whose profile is format 2.

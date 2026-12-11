@@ -4,7 +4,7 @@ import { readFileSync, rmSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { analyze, compile, compileC, compileLibrary, renderAll, renderCoverage, resolveProvenanceSources, setProvenanceSources } from "@tsinter/compiler";
+import { analyze, compile, FORMAT1_PROFILE_REMOVED, renderAll, renderCoverage, resolveProvenanceSources, setProvenanceSources } from "@tsinter/compiler";
 import { defaultExecutableName } from "./paths.js";
 
 const USAGE = `scriptc — TypeScript/JavaScript to native executables (experimental)
@@ -14,47 +14,29 @@ Usage:
   scriptc run <file.ts|.js> [options]       compile and run
   scriptc coverage <file.ts|.js>            how much compiles statically, and why not
   scriptc coverage <file.ts|.js> --dynamic  what a --dynamic build compiles, and what still blocks it
-  scriptc coverage <file> --backend wasm    the same analysis for a WasmGC lane
-  scriptc build <entry.ts> --backend wasm --lib [--profile <p.json>]
-                                            library mode on the WasmGC lane: a
-                                            module whose exports are the entry's
+  scriptc build <entry.ts> --lib [--profile <p.json>]
+                                            library mode: a WebAssembly module
+                                            whose exports are the entry's
                                             export functions and whose imports
                                             are its host modules, plus its
-                                            contract (<module>.lib.json)
-  scriptc build --lib --profile <p.json>    library mode: compile the profile's entry
-                                            module to a linkable static archive
-                                            (<name>.lib.a) exporting the
-                                            profile-declared C symbols; a profile
-                                            with a sidecar section also gets the
-                                            contract sidecar JSON beside the archive
+                                            contract (<module>.lib.json); the
+                                            profile, if any, is format 2
 
 Options:
-  -o, --out <path>   output executable path (default: .scriptc/<name>)
-      --backend <b>  code generator. llvm is the default and the output that
-                     ships; c emits readable C for inspecting what the
-                     compiler produced, and program behavior is identical
-                     either way. A program outside the LLVM tier still
-                     builds — the default lane emits C for it and a one-line
-                     stderr note names the construct — while an explicit
-                     --backend llvm fails with that construct named.
-                     wasm emits a WebAssembly module (.wasm) instead of a
-                     native executable — no clang, no link — and is an
-                     explicit pin only: it never joins the fallback chain,
-                     and a construct outside its tier always fails with
-                     that construct named. wasm-native is that same module
-                     made a native executable (translated to C and linked
-                     with the native runner) — an explicit pin, the third
-                     native lane while it grows
-      --from-c       treat input as a C (or .ll) file (toolchain plumbing/debugging)
-      --keep-c       keep the generated program TU next to the executable
-                     (default; the .ll — or the .c under --backend=c or
-                     when the build fell back)
-      --no-keep-c    delete the generated program TU after compiling
-      --emit-ir      also write the IR as JSON next to the executable
-      --sanitize     build with ASan + runtime RC audit
-      --dynamic      embed the dynamic engine (adds ~620KB; static stays the default)
-      --ffi <file>   bind signature-only TypeScript declarations to native
-                     C symbols and link the manifest's archives/libraries
+  -o, --out <path>   output path (default: .scriptc/<name>)
+      --backend <b>  wasm-native (the default): the program compiles to a
+                     WebAssembly module, translated to C and linked with
+                     the native runner into an executable; Linux hosts and
+                     targets only so far. wasm: the module itself (.wasm),
+                     no clang, no link, for any host that instantiates it.
+                     A construct outside the tier fails the build with that
+                     construct named; there is no fallback lane
+      --keep-c       keep the module's C translation (<name>.c) next to the
+                     executable (default; the module <name>.wasm is always kept)
+      --no-keep-c    delete the C translation after linking
+      --emit-ir      also write the IR as JSON next to the output
+      --sanitize     link the native build with UBSan
+      --dynamic      embed the dynamic engine (static stays the default)
       --npm-static <pkg[,pkg…]|auto>
                      compile the named npm packages' shipped JS statically as
                      program modules (repeatable; "auto" opts in every eligible
@@ -70,7 +52,19 @@ Options:
                      a failure)
   -h, --help         show this help
   -v, --version      print the version
+
+Removed at N4 (native), each an error naming it: --backend c, --backend llvm,
+--from-c, --ffi, and --lib with a format-1 profile (the C static archive).
 `;
+
+/** The flags N4 (native) removed with the C and LLVM backends (design D5):
+ * each is a hard error naming it, never an alias, since what a build
+ * makes differs. Still declared to parseArgs so the error can name them. */
+const REMOVED_BACKENDS: Record<string, string> = {
+  c: "the C backend",
+  llvm: "the LLVM backend",
+};
+const removed = (what: string, why: string): string => `scriptc: ${what} was removed at N4 (native): ${why}`;
 
 /** The version of the installed package. Read from the manifest rather than
  * baked in by the build, so a stamped release and a source checkout answer
@@ -120,8 +114,9 @@ function parseCli(): ReturnType<typeof parseArgs<{ options: typeof CLI_OPTIONS; 
 const CLI_OPTIONS = {
   out: { type: "string", short: "o" },
   // No parseArgs default: unset means the compiler's default lane
-  // (LLVM with the transparent C fallback); an explicit value pins.
+  // (wasm-native); an explicit value pins.
   backend: { type: "string" },
+  // Removed (REMOVED_BACKENDS above): declared only to be named.
   "from-c": { type: "boolean", default: false },
   "keep-c": { type: "boolean", default: true },
   "emit-ir": { type: "boolean", default: false },
@@ -135,6 +130,16 @@ const CLI_OPTIONS = {
   help: { type: "boolean", short: "h", default: false },
   version: { type: "boolean", short: "v", default: false },
 } as const;
+
+/** A --profile's `profile_format`, or undefined when it cannot be read
+ * (compile() reports an unreadable profile with its own diagnostic). */
+function profileFormat(path: string): unknown {
+  try {
+    return (JSON.parse(readFileSync(path, "utf8")) as { profile_format?: unknown }).profile_format;
+  } catch {
+    return undefined;
+  }
+}
 
 async function main(): Promise<number> {
   const { values, positionals } = parseCli();
@@ -153,23 +158,30 @@ async function main(): Promise<number> {
   if (command !== "build" && command !== "run" && command !== "coverage") {
     fail(`unknown command "${command}"\n\n${USAGE}`);
   }
-  // A format-2 profile is the WasmGC library mode's, whatever --backend says
-  // (absent included); format 1 stays the legacy C-archive mode's.
-  const wasmProfile = values.lib && values.profile !== undefined && (() => {
-    try {
-      return (JSON.parse(readFileSync(resolve(values.profile!), "utf8")) as { profile_format?: unknown }).profile_format === 2;
-    } catch {
-      return false;
-    }
-  })();
-  if (values.lib && (values.backend === "wasm" || (values.backend === undefined && wasmProfile))) {
-    // LIBRARY mode on the WasmGC lane (docs/design/wasm-library-mode.md):
+  const backend = values.backend;
+  if (backend !== undefined && Object.hasOwn(REMOVED_BACKENDS, backend)) {
+    fail(removed(`--backend ${backend}`, `${REMOVED_BACKENDS[backend]} is gone; the native build is wasm-native (the default), and --backend takes wasm or wasm-native`));
+  }
+  if (backend !== undefined && backend !== "wasm" && backend !== "wasm-native") {
+    fail(`unknown backend "${backend}" (supported: wasm-native, the default, and wasm)\n\n${USAGE}`);
+  }
+  if (values["from-c"]) fail(removed("--from-c", "it linked a C or .ll file against the C runtime, which is gone with the C and LLVM backends"));
+  if (values.ffi !== undefined) fail(removed("--ffi", "outbound native FFI belonged to the C and LLVM backends; the WasmGC lanes have none"));
+  if (values.lib) {
+    // LIBRARY mode, the WasmGC lane's (docs/design/wasm-library-mode.md):
     // the entry's `export function`s become the module's exports and its
     // host modules its imports; the format-2 profile is optional. The
     // module's boundary contract is written beside it as <module>.lib.json.
-    if (command !== "build") fail(`--lib is a build mode (scriptc build <entry.ts> --backend wasm --lib [--profile <p.json>])\n\n${USAGE}`);
-    if (!inputArg) fail(`scriptc build --backend wasm --lib needs the entry module\n\n${USAGE}`);
-    if (values.dynamic || values.ffi !== undefined) fail("scriptc build --backend wasm --lib takes no --dynamic/--ffi: a library module is static code with a closed import world");
+    // A format-1 profile is refused first, by name, whatever else the
+    // command line says: its mode took no entry positional, so the usual
+    // "needs the entry module" would not name what is wrong.
+    if (values.profile !== undefined && profileFormat(resolve(values.profile)) === 1) fail(`scriptc: ${FORMAT1_PROFILE_REMOVED}`);
+    if (backend === "wasm-native") {
+      fail("SC4026 library mode on --backend wasm-native is not available in library mode: library mode builds one WebAssembly module for --backend wasm; the same module runs on every host");
+    }
+    if (command !== "build") fail(`--lib is a build mode (scriptc build <entry.ts> --lib [--profile <p.json>])\n\n${USAGE}`);
+    if (!inputArg) fail(`scriptc build --lib needs the entry module\n\n${USAGE}`);
+    if (values.dynamic) fail("scriptc build --lib takes no --dynamic: a library module is static code with a closed import world");
     const input = resolve(inputArg);
     const stem = basename(input).replace(/\.(ts|js|mjs|cjs)$/, "");
     const outPath = values.out ? resolve(values.out) : join(dirname(input), ".scriptc", `${stem}.wasm`);
@@ -190,57 +202,8 @@ async function main(): Promise<number> {
     process.stdout.write(`${result.binaryPath}\n`);
     return 0;
   }
-  if (values.lib && values.backend !== undefined && values.backend !== "wasm") {
-    fail(`SC4026 library mode on --backend ${values.backend} is not available in library mode: library mode builds one WebAssembly module for --backend wasm; the same module runs on every host`);
-  }
-  if (values.lib) {
-    // LIBRARY mode: the profile names the entry module and pins the
-    // emission; the executable lane's mode flags have no meaning here
-    // (library artifacts are static-tier only, and there is no fallback
-    // concept — bare npm specifiers are static-or-refuse: the npm-static
-    // eligibility bar runs automatically, eligible packages compile into
-    // the graph, ineligible ones refuse with SC4013).
-    if (command !== "build") fail(`--lib is a build mode (scriptc build --lib --profile <p.json>)\n\n${USAGE}`);
-    const profileArg = values.profile;
-    if (!profileArg) fail(`scriptc build --lib needs --profile <profile.json>\n\n${USAGE}`);
-    if (inputArg) {
-      fail("scriptc build --lib takes no input positional: the profile names the entry module");
-    }
-    if (values.dynamic || values.backend !== undefined || values.ffi !== undefined || (values["npm-static"] ?? []).length > 0) {
-      fail(
-        "scriptc build --lib takes no --dynamic/--backend/--npm-static/--ffi: the profile pins the emission, npm imports are judged automatically, and outbound FFI currently belongs to executable builds",
-      );
-    }
-    const profilePath = resolve(profileArg);
-    const libOutDir = values.out ? dirname(resolve(values.out)) : join(dirname(profilePath), ".scriptc");
-    const result = await compileLibrary({
-      profilePath,
-      outDir: libOutDir,
-      ...(values.out ? { outPath: resolve(values.out) } : {}),
-      emitIr: values["emit-ir"],
-      sanitize: values.sanitize,
-    });
-    if (!result.ok) {
-      const color = process.stderr.isTTY ?? false;
-      process.stderr.write(renderAll(result.diagnostics, result.sourceTexts, { color }) + "\n");
-      const n = result.diagnostics.length;
-      process.stderr.write(`\n${n} error${n === 1 ? "" : "s"}.\n`);
-      return 1;
-    }
-    if (!values["keep-c"]) rmSync(result.cPath, { force: true });
-    process.stdout.write(`${result.archivePath}\n`);
-    // The contract sidecar rides the same invocation when the profile
-    // declares one — name it so the embedder's tooling knows where to look.
-    if (result.sidecarPath !== undefined) process.stdout.write(`${result.sidecarPath}\n`);
-    return 0;
-  }
   if (!inputArg) fail(`missing input file\n\n${USAGE}`);
   const input = resolve(inputArg);
-  const ffiProfilePath = values.ffi !== undefined ? resolve(values.ffi) : undefined;
-  const backend = values.backend;
-  if (backend !== undefined && backend !== "c" && backend !== "llvm" && backend !== "wasm" && backend !== "wasm-native") {
-    fail(`unknown backend "${backend}" (supported: c, llvm, wasm, wasm-native)\n\n${USAGE}`);
-  }
   // `run` spawns the build's output as a process; a wasm module needs a
   // host to instantiate it and this CLI ships none, so the combination is
   // rejected up front rather than failing at spawn with an exec error.
@@ -276,14 +239,10 @@ async function main(): Promise<number> {
   }
 
   if (command === "coverage") {
-    // --backend picks the lane the analysis lowers for (the WasmGC lanes
-    // lower ArrayBuffer values, undefined slots and the shared dynamic
-    // world the default llvm lane does not).
     const { coverage, sourceTexts } = analyze(input, {
       dynamic: values.dynamic,
-      ...(backend === "wasm" || backend === "wasm-native" ? { backend } : {}),
+      ...(backend !== undefined ? { backend } : {}),
       ...(npmStatic !== undefined ? { npmStatic } : {}),
-      ...(ffiProfilePath !== undefined ? { ffiProfilePath } : {}),
     });
     const color = process.stdout.isTTY ?? false;
     process.stdout.write(renderCoverage(coverage, { color, sourceTexts }) + "\n");
@@ -291,17 +250,10 @@ async function main(): Promise<number> {
   }
 
   const outDir = values.out ? dirname(resolve(values.out)) : join(dirname(input), ".scriptc");
-  const stem = basename(input).replace(/\.(ts|js|mjs|cjs|c|ll)$/, "");
+  const stem = basename(input).replace(/\.(ts|js|mjs|cjs)$/, "");
   const outPath = values.out ? resolve(values.out) : join(outDir, defaultExecutableName(stem));
 
   const build = async (): Promise<string> => {
-    if (values["from-c"]) {
-      if (ffiProfilePath !== undefined) {
-        fail("--ffi is a TypeScript/JavaScript compiler feature and cannot be combined with --from-c");
-      }
-      await compileC({ cPath: input, outPath, sanitize: values.sanitize, dynamic: values.dynamic });
-      return outPath;
-    }
     const result = await compile(input, {
       outPath,
       outDir,
@@ -310,7 +262,6 @@ async function main(): Promise<number> {
       dynamic: values.dynamic,
       ...(backend !== undefined ? { backend } : {}),
       ...(npmStatic !== undefined ? { npmStatic } : {}),
-      ...(ffiProfilePath !== undefined ? { ffiProfilePath } : {}),
     });
     if (!result.ok) {
       const color = process.stderr.isTTY ?? false;
@@ -319,17 +270,9 @@ async function main(): Promise<number> {
       process.stderr.write(`\n${n} error${n === 1 ? "" : "s"}.\n`);
       throw new CliExit(1);
     }
-    // The lane-change note: the ONLY case where silence would be dishonest
-    // is the default lane quietly building through C — one stderr line
-    // names the refusal. A successful LLVM build is the documented default
-    // (and the kept .ll next to the binary is the durable record), and an
-    // explicit --backend was the user's own choice — neither gets a line.
-    if (result.llvmRefusal !== undefined) {
-      process.stderr.write(`scriptc: backend c (llvm refused: ${result.llvmRefusal})\n`);
-    }
-    // --no-keep-c drops the generated program TU. Under the wasm backend
-    // the module IS the artifact — cPath and binaryPath name the same file
-    // — so the structural test keeps the flag from deleting the output.
+    // --no-keep-c drops the C translation. Under --backend wasm the module
+    // IS the artifact — cPath and binaryPath name the same file — so the
+    // structural test keeps the flag from deleting the output.
     if (!values["keep-c"] && result.cPath !== result.binaryPath) {
       rmSync(result.cPath, { force: true });
     }

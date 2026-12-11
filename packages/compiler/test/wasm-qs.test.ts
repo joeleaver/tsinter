@@ -235,18 +235,16 @@ s(d({ k: ['ok', 'b\\ud800'] }));
   }, 60000);
 });
 
-describe("qs.stringify of an object literal with accessors refuses by name (every lane)", () => {
+describe("qs.stringify of an object literal with accessors refuses by name", () => {
   const WHAT = "get/set accessors in a querystring.stringify object literal";
-  test("QS-S-04 a get accessor in the literal refuses where its value would silently drop (Node: g=got&a=1): at compile time in TypeScript on wasm and c, as the deferred JS fence in CommonJS — SINGLE-EDIT: lowerQuerystringStringifyCall's accessor check", async () => {
+  test("QS-S-04 a get accessor in the literal refuses where its value would silently drop (Node: g=got&a=1): at compile time in TypeScript, as the deferred JS fence in CommonJS — SINGLE-EDIT: lowerQuerystringStringifyCall's accessor check", async () => {
     const ts = `import * as qs from "node:querystring";\nconsole.log(qs.stringify({ get g() { return "got"; }, a: 1 }));\n`;
     expect(querystring.stringify({ get g() { return "got"; }, a: 1 })).toBe("g=got&a=1");
-    for (const backend of ["wasm", "c"] as const) {
-      const file = join(scratch, `p${seq++}.ts`);
-      await writeFile(file, ts);
-      const res = await compile(file, { outPath: `${file}.${backend}`, outDir: scratch, dynamic: false, backend });
-      expect(res.ok).toBe(false);
-      expect(res.diagnostics.map((d) => `${d.code} ${d.message}`)).toEqual([`SC1090 ${WHAT} is not supported yet`]);
-    }
+    const file = join(scratch, `p${seq++}.ts`);
+    await writeFile(file, ts);
+    const refused = await compile(file, { outPath: `${file}.wasm`, outDir: scratch, dynamic: false, backend: "wasm" });
+    expect(refused.ok).toBe(false);
+    expect(refused.diagnostics.map((d) => `${d.code} ${d.message}`)).toEqual([`SC1090 ${WHAT} is not supported yet`]);
     const res = await build(`'use strict';\nconst qs = require('querystring');\nconsole.log('before');\nconsole.log(qs.stringify({ get g() { return 'got'; }, a: 1 }));\n`, "cjs");
     if (!res.ok) throw new Error(`refused: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}`);
     // The fence ends the program (GH #86, SEMANTICS.md S122): its line, then the trap.

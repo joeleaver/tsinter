@@ -17,16 +17,11 @@ import { expect, test } from "vitest";
 import { analyze, compile, renderAll } from "@tsinter/compiler";
 import { LEGACY_LANES } from "./legacy-lanes.js";
 
-/* Every compile below deliberately carries NO backend pin: this suite is
- * the user-adoption path, so it must see exactly what a flagless
- * `scriptc build` produces — the LLVM backend where the tier claims the
- * program, the transparent C fallback where it refuses. A failure here
- * that a `backend: "c"` pin would hide is a release-default bug.
- *
- * Except: that flagless default is a legacy lane (legacy-lanes.ts), so by
- * default the programs that compile AND RUN build wasm-native (`runLane`);
- * the ones that must fail stay flagless — they fail in the frontend, before
- * any backend. SCRIPTC_LEGACY_LANES=1 restores the flagless builds. */
+/* This suite is the user-adoption path, so it must see exactly what a
+ * flagless `scriptc build` produces: wasm-native since N4. The programs
+ * that must fail stay flagless (that IS the default build); the ones that
+ * compile and run pin wasm-native (`runLane`), which is the same lane. A
+ * failure here that a pin would hide is a release-default bug. */
 const execFileAsync = promisify(execFile);
 const repoRoot = join(import.meta.dirname, "../..");
 const fixture = (name: string) => join(repoRoot, "tests/fixtures/strictness", name);
