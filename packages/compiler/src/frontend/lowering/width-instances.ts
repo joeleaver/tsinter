@@ -24,6 +24,25 @@ import { carriesFields } from "./calls/filter-narrow.js";
 /** M0: why a failed instance failed, for the later sites that reuse it. */
 const failures = new WeakMap<GenericInstance, FailureText>();
 
+/** Unit U2a (dyn-arm.ts): the shape of an instance's parameter `param`
+ * when its argument `arg` is on the dynamic arm and the declared slot
+ * `shape` would copy it — the parameter then holds the dynamic value
+ * itself (S125 (a)'s vehicle, the argument's own type being `any`: `dyn`
+ * in a JavaScript source, `jsval` otherwise) — or null. (K) A defaulted
+ * parameter binds the same way and picks its default on the dynamic
+ * undefined (declareParams' omittable prologue), the default then being
+ * the dynamic value too. */
+export function armParamShape(L: Lowerer, arg: ts.Expression | undefined, param: ts.ParameterDeclaration, shape: ParamShape, js: boolean): ParamShape | null {
+  if (arg === undefined || !L.dynArmActive) return null;
+  const defaulted = param.initializer !== undefined && shape.mode === "omittable";
+  if (shape.mode !== "required" && !defaulted) return null;
+  if (!ts.isIdentifier(param.name) || param.dotDotDotToken || param.questionToken || (!defaulted && param.initializer) || isThisParameter(param)) return null;
+  if (!L.copiesOnCrossing(defaulted ? shape.bodyType ?? shape.type : shape.type)) return null;
+  if (!armRooted(L, arg) && !isDynArmSite(L, stripParens(arg))) return null;
+  const t = js ? DYN : JSVAL;
+  return defaulted ? { type: t, mode: "omittable", bodyType: t } : { type: t, mode: "required" };
+}
+
 /** GH #109 (SEMANTICS.md S125): a direct call of a plain TypeScript
  * function passing a CLASS INSTANCE or a WIDER RECORD where a parameter
  * is typed by a record (`bump(p)` against `function bump(o: { n: number
@@ -62,21 +81,14 @@ export function widthSpecializedCall(L: Lowerer, expr: ts.CallExpression, sig: F
     const arg = expr.arguments[i];
     const shape = sig.params[i]!;
     // Unit U2a (dyn-arm.ts): a dynamic-arm argument into a typed composite
-    // parameter — the instance's parameter holds the dynamic value itself
-    // (S125 (a)'s vehicle, the argument's own type being `any`).
-    // (K) A defaulted parameter binds the same way and picks its default
-    // on the dynamic undefined (declareParams' omittable prologue), the
-    // default then being the dynamic value too.
-    const defaulted = param.initializer !== undefined && shape.mode === "omittable";
-    if (arg && L.dynArmActive && (shape.mode === "required" || defaulted) && L.copiesOnCrossing(defaulted ? shape.bodyType ?? shape.type : shape.type) &&
-        (armRooted(L, arg) || isDynArmSite(L, stripParens(arg))) &&
-        ts.isIdentifier(param.name) && !param.dotDotDotToken && !param.questionToken && (defaulted || !param.initializer) && !isThisParameter(param)) {
+    // parameter (armParamShape).
+    const armed = armParamShape(L, arg, param, shape, js);
+    if (armed !== null) {
       const psym = L.checker.getSymbolAtLocation(param.name);
       if (psym) {
         bindings.set(psym, L.checker.getAnyType());
-        const t = js ? DYN : JSVAL;
-        shapes[i] = defaulted ? { type: t, mode: "omittable", bodyType: t } : { type: t, mode: "required" };
-        tried.push({ arg, kind: "arm" });
+        shapes[i] = armed;
+        tried.push({ arg: arg!, kind: "arm" });
       }
       return;
     }
@@ -193,8 +205,14 @@ export function dynboxClosure(L: Lowerer, e: IrExpr): IrExpr {
  * support — `JSON.stringify` of an instance, say): the call then keeps its
  * ordinary path, whose copy widthCopyPass judges. Nothing the failed
  * attempt reported survives it. */
-function widthInstance(L: Lowerer, info: GenericFnInfo, shapes: ParamShape[], argTypes: Map<ts.Symbol, ts.Type>, retOverride: IrType | undefined, onFail: (why: FailureText) => void): GenericInstance | null {
-  const key = shapes.map((s) => typeKey(s.type)).join(",") + (retOverride !== undefined ? `|ret=${typeKey(retOverride)}` : "");
+export function widthInstance(L: Lowerer, info: GenericFnInfo, shapes: ParamShape[], argTypes: Map<ts.Symbol, ts.Type>, retOverride: IrType | undefined, onFail: (why: FailureText) => void, typeBindings: Map<ts.Symbol, IrType> = new Map()): GenericInstance | null {
+  // (a generic function's arm instance, arm-generic-calls.ts: its type
+  // parameters' bindings join the key)
+  const bound = info.typeParams.map((tp) => {
+    const b = typeBindings.get(tp);
+    return b === undefined ? "" : typeKey(b);
+  });
+  const key = shapes.map((s) => typeKey(s.type)).join(",") + (retOverride !== undefined ? `|ret=${typeKey(retOverride)}` : "") + (bound.length > 0 ? `|tp=${bound.join(",")}` : "");
   const existing = info.instances.get(key);
   if (existing) {
     if (existing.implicitState === "failed") {
@@ -205,9 +223,9 @@ function widthInstance(L: Lowerer, info: GenericFnInfo, shapes: ParamShape[], ar
     if (existing.implicitState === "lowering") existing.returnPinned = true;
     return existing;
   }
-  const bound = instanceBoundExceeded(info, "width");
-  if (bound !== null) {
-    onFail({ text: bound });
+  const exceeded = instanceBoundExceeded(info, "width");
+  if (exceeded !== null) {
+    onFail({ text: exceeded });
     return null;
   }
   const rendered = shapes.map((s) => L.fmt(s.type)).join(", ");
@@ -219,7 +237,7 @@ function widthInstance(L: Lowerer, info: GenericFnInfo, shapes: ParamShape[], ar
     ...instanceParent(),
     params: shapes,
     returnType: declared,
-    bindings: new Map(),
+    bindings: typeBindings,
     typeArgsText: `(${rendered.length > 80 ? rendered.slice(0, 77) + "..." : rendered})`,
     implicitArgTypes: argTypes,
     implicitState: "lowering",

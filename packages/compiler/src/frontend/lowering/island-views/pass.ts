@@ -8,6 +8,7 @@ import { DYN, JSVAL, type IrExpr, type IrFunction, type IrStmt, type IrType, typ
 import { s115Diag, exitRefusal } from "./exits.js";
 import { isTypedComposite, fmtS } from "./shared.js";
 import { viewOf } from "./view-of.js";
+import { recordFieldArm } from "./field-arm.js";
 import { viewResultFactory } from "./wrappers.js";
 
 /* ── the post-pass ───────────────────────────────────────────────────── */
@@ -50,6 +51,10 @@ export function islandViewPass(L: Lowerer, functions: IrFunction[]): void {
         const loc = node["loc"] as SrcLoc;
         if (ft.params.some((p) => isTypedComposite(L, p)) ||
             (ft.rest === true && isTypedComposite(L, ft.ret))) {
+          // A viewed record's function field: the next arm round puts the
+          // field's composite parameters on the dynamic arm (field-arm.ts);
+          // this pass's refusal stands where nothing could be armed.
+          recordFieldArm(L, value, ft);
           L.pushDiag(s115Diag(loc,
             `a function crossing into dynamic code with a typed '${fmtS(L, ft)}' signature: its typed-composite parameters would receive COPIES of the dynamic arguments (SEMANTICS.md S115) — type them 'any' so they share the caller's values, or copy explicitly inside the function with [...x] / { ...x }`));
         } else if (isTypedComposite(L, ft.ret) && !L.checkedHostMarshals.has(node)) {

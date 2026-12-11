@@ -12,6 +12,7 @@ import { fenceEarlyAliasUse, fenceEarlyNsMemberRef } from "../namespaces/order-f
 import { nsMemberIdentOf } from "../namespaces/references.js";
 import { expandoMemberRead } from "../lower-expando.js";
 import { widthSpecializedCall } from "../width-instances.js";
+import { armBindingCall } from "./arm-binding-calls.js";
 import { reconcileOverloadReturn } from "./call.js";
 import { omittedArgFor } from "./params.js";
 import { spreadNeedsRuntimeArity } from "./spread-args.js";
@@ -106,6 +107,10 @@ export function lowerDeclaredFnCall(L: Lowerer, expr: ts.CallExpression, loc: Sr
     {
       const generic = L.genericFnOf(expr.expression);
       if (generic && !(jsSpreadArgs && generic.implicitParams)) return L.lowerGenericCall(expr, generic);
+      // U2a: a `const`-bound function literal called with an argument on
+      // the dynamic arm (arm-binding-calls.ts).
+      const armed = armBindingCall(L, expr, loc);
+      if (armed !== null) return armed;
     }
   }
   return undefined;
