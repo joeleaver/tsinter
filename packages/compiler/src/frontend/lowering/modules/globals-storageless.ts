@@ -86,7 +86,7 @@ export function collectStoragelessDecl(
       }
       // A NULLISH generic binding at file scope (`export const Mixin:
       // MixinHelperFunc = null as any`): no storage — reads know the
-      // value (exprs/expr-inner.ts and calls/call-early.ts claim them); the statement
+      // value (exprs/expr-member-fallback.ts and calls/call-early.ts claim them); the statement
       // lowering emits nothing by the same test.
       if (
         ts.isIdentifier(decl.name) &&

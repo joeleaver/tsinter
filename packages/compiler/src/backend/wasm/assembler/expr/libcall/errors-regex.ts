@@ -280,7 +280,7 @@ export const libCallErrorsRegexPart = {
           // erases the declaration entirely, so the access throws Node's
           // own catchable ReferenceError "<name> is not defined". args[0]
           // is always a compile-time strLit (the four frontend sites
-          // that construct this libCall — lowering/exprs/expr-inner.ts, lower-
+          // that construct this libCall — lowering/exprs/expr-ident.ts, lower-
           // namespaces.ts's nsUndefRead, lower-enums.ts's two sites —
           // never build it any other way). Exactly the TDZ site's shape
           // (:9121) at a different message: emitSetCellErrorLit + a

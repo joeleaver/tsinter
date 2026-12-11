@@ -12,7 +12,7 @@ import { jsPowValue } from "./wasm/pow.js";
  * general partial evaluator:
  *  - a `numLit` folds to its value, UNLESS that value is EXACTLY
  *    +/-Infinity: `Infinity`/`NaN` as source globals lower to a BARE
- *    numLit with no other marker (lowering/exprs/expr-inner.ts), so a numLit holding
+ *    numLit with no other marker (lowering/exprs/expr-ident.ts), so a numLit holding
  *    +/-Infinity AT A LEAF POSITION is, in this IR, indistinguishable from
  *    the bare `Infinity` global — which V8 measurably does NOT
  *    constant-fold (`Infinity-Infinity`, `0*Infinity`: the runtime/hardware

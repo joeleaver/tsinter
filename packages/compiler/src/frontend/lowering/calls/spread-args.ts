@@ -8,7 +8,7 @@ import { v8SpreadSpelling, v8CallSpelling } from "./v8-spelling.js";
 
 /** An island call result the .d.ts DECLARES as a primitive exits eagerly
  * to that static type — the member-read rule's call sibling (see the
- * getProp lowering in exprs/expr-inner.ts): primitives copy by value, every
+ * getProp lowering in exprs/expr-member.ts): primitives copy by value, every
  * static consumer works on the result, and a lying declaration throws the
  * catchable TypeError. Chain-handled forms stay jsval (the optChain's
  * unit path is the engine's undefined). */
