@@ -276,6 +276,48 @@ function alias2(): void {
   console.log(xs.join(), xs.length);
 }
 alias2();` },
+  { id: "EVOLVE-06 a method returning the array itself (reverse), its result kept in an any[] slot, keeps the checked-dynamic array", entry: "main.ts",
+    src: `function take(a: readonly number[]): number { return a.length; }
+function f(): void {
+  const xs = [];
+  xs.push(1);
+  xs.push(2);
+  const ys: any[] = xs.reverse();
+  ys.push("s");
+  console.log(take(xs), xs, ys === xs);
+}
+f();` },
+  { id: "EVOLVE-07 a callback's array parameter stored in an any[] keeps the checked-dynamic array", entry: "main.ts",
+    src: `function f(): void {
+  const xs = [];
+  xs.push(1);
+  const hold: any[] = [];
+  xs.forEach((v, i, a) => { if (i === 0) hold.push(a); });
+  hold[0].push("s");
+  console.log(xs.length, xs);
+}
+f();` },
+  { id: "EVOLVE-08 an overloaded callee whose implementation takes any keeps the checked-dynamic array", entry: "main.ts",
+    src: `function g(a: number[]): void;
+function g(a: string): void;
+function g(a: any): void { if (typeof a !== "string") a.push("s"); }
+function f(): void {
+  const xs = [];
+  xs.push(1);
+  g(xs);
+  console.log(xs.length, xs);
+}
+f();` },
+  { id: "EVOLVE-09 a callback typing its array parameter any[] keeps the checked-dynamic array", entry: "main.ts",
+    src: `function take(a: readonly number[]): number { return a.length; }
+function f(): void {
+  const xs = [];
+  xs.push(1);
+  xs.push(2);
+  xs.forEach((v, i, a: any[]) => { if (i === 0) a.push("s"); });
+  console.log(take(xs), xs.length, xs);
+}
+f();` },
 ]);
 
 describe("Iterable<T> parameters in library mode", () => {

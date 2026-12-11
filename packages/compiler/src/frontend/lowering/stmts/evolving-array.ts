@@ -19,27 +19,16 @@
  * `delete` or `length` assignment (`xs[4] = 5` past the end leaves holes,
  * which the checked-dynamic array keeps and a static array has none of).
  *
- * Every read must also FLOW where `E[]` is exactly the type expected
- * (the narrowing of Joe's ruling 1, 2026-12-11): a typed slot of that
- * array type, readonly or not (`take(xs)`, an annotated `return xs`); an
- * `Iterable` parameter (iterable-params.ts binds it to `E[]`); a
- * `console` method's `any` argument (`console.log(xs)`); an unannotated
- * binding (`const keep = xs`: the checker declares it `E[]` itself, and
- * its own references are held to these same rules); or
- * a use that hands nothing on: a member or element read, `for…of`, a
- * spread, a template span, an equality operand, `typeof`. A read flowing
- * into a WIDER slot (`(a: any[]) => a.push("s")`, `const zs:
- * (string|number)[] = xs`) would see the object JavaScript shares as
- * another type, and a read whose destination has no stated type (an
- * unannotated return, an object literal's field) is not checked here:
- * either keeps the declaration's checked-dynamic array, as before this
- * rule. Any other shape does too (null). */
+ * Every read must also FLOW where nothing can see the array as another
+ * type (the narrowing of Joe's ruling 1, 2026-12-11): an exact typed slot
+ * or a use on an allowlist that hands the array on nowhere. The rules are
+ * in evolving-array-flow.ts. Any other read keeps the declaration's
+ * checked-dynamic array, as before this rule (null). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { type IrType, typeEquals } from "../../../ir/nodes.js";
 import { isJsSourceFile } from "../../program.js";
-import { PoisonError } from "../lower-errors.js";
-import { isLibIterableType } from "../calls/iterable-params.js";
+import { irOf, isWriteTarget, readFlow } from "./evolving-array-flow.js";
 
 interface Evolved {
   ts: ts.Type;
@@ -126,7 +115,7 @@ function evolvedArrayTsType(L: Lowerer, decl: ts.VariableDeclaration): Evolved |
   const name = decl.name.text;
   // The binding's scope: the block (or file) declaring it.
   let scope: ts.Node = decl.parent;
-  while (!ts.isBlock(scope) && !ts.isSourceFile(scope) && !ts.isModuleBlock(scope) && !ts.isCaseClause(scope) && !ts.isDefaultClause(scope)) {
+  while (!ts.isBlock(scope) && !ts.isSourceFile(scope) && !ts.isModuleBlock(scope) && !ts.isCaseBlock(scope)) {
     scope = scope.parent;
   }
   // A file-scope binding keeps its own path (modules/globals-bindings.ts):
@@ -176,112 +165,13 @@ function evolvedArrayTsType(L: Lowerer, decl: ts.VariableDeclaration): Evolved |
   if (!stored.every(fits)) return null;
   const ev = evolved as Evolved;
   const seen = new Set<ts.Symbol>([sym]);
-  return reads.every((r) => readFlowsAsIs(L, r, ev.ir, seen)) ? ev : null;
-}
-
-/** Does the read `n` hand the array on only where its evolved type `ir`
- * is exactly what is expected (see the header)? */
-function readFlowsAsIs(L: Lowerer, n: ts.Identifier, ir: IrType, seen: Set<ts.Symbol>): boolean {
-  let e: ts.Expression = n;
-  while (ts.isParenthesizedExpression(e.parent) || ts.isNonNullExpression(e.parent)) e = e.parent;
-  const p = e.parent;
-  // uses that hand nothing on
-  if ((ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p)) && p.expression === e) return true;
-  if (ts.isForOfStatement(p) && p.expression === e) return true;
-  // An unannotated binding takes the read's own type, `E[]` itself: the
-  // same object under another name, so ITS reads must flow as is too (and
-  // it may not be index-written either). A destructuring reads elements.
-  if (ts.isVariableDeclaration(p) && p.initializer === e && p.type === undefined) {
-    return ts.isIdentifier(p.name) ? aliasFlowsAsIs(L, p.name, ir, seen) : true;
+  let slot = false;
+  for (const r of reads) {
+    const f = readFlow(L, r, ev.ir, seen);
+    if (f === false) return null;
+    if (f === "slot") slot = true;
   }
-  if (ts.isSpreadElement(p) || ts.isTemplateSpan(p) || ts.isTypeOfExpression(p)) return true;
-  if (ts.isBinaryExpression(p)) {
-    const k = p.operatorToken.kind;
-    if (k === ts.SyntaxKind.EqualsEqualsEqualsToken || k === ts.SyntaxKind.ExclamationEqualsEqualsToken ||
-        k === ts.SyntaxKind.EqualsEqualsToken || k === ts.SyntaxKind.ExclamationEqualsToken) return true;
-  }
-  // a destination with a stated type
-  const ctx = L.checker.getContextualType(e);
-  if (ctx === undefined) return false;
-  // An `Iterable` parameter of any element type: only the per-call-site
-  // instance compiles one (iterable-params.ts binds it to `E[]` itself);
-  // every other function with such a parameter is refused (SC2020).
-  if (isLibIterableType(L, ctx)) return true;
-  if ((ctx.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0) {
-    // Only the console's own methods, which print and keep nothing: other
-    // `any` parameters, the standard library's included, may store the
-    // array (`holder.push(xs)` on an `any[]`) where it is later written as
-    // another type.
-    if (!ts.isCallExpression(p) || !p.arguments.some((a) => a === e)) return false;
-    const callee = p.expression;
-    if (!ts.isPropertyAccessExpression(callee) || !ts.isIdentifier(callee.expression) || callee.expression.text !== "console") return false;
-    const csym = L.checker.getSymbolAtLocation(callee.expression);
-    return csym !== undefined && L.checker.declarationsOf(csym).some((d) => L.isStdlibFile(d.getSourceFile()));
-  }
-  const want = irOf(L, ctx);
-  return want !== null && typeEquals(want, ir);
-}
-
-/** Every reference to the unannotated alias `name` (bound to the evolved
- * array) reads it in a position `readFlowsAsIs` accepts, and none writes
- * an element or the length through it. */
-function aliasFlowsAsIs(L: Lowerer, name: ts.Identifier, ir: IrType, seen: Set<ts.Symbol>): boolean {
-  const sym = L.checker.getSymbolAtLocation(name);
-  if (sym === undefined) return false;
-  if (seen.has(sym)) return true;
-  seen.add(sym);
-  let ok = true;
-  const visit = (n: ts.Node): void => {
-    if (!ok) return;
-    if (ts.isIdentifier(n) && n !== name && n.text === name.text && L.checker.getSymbolAtLocation(n) === sym) {
-      const p = n.parent;
-      const member = (ts.isElementAccessExpression(p) || (ts.isPropertyAccessExpression(p) && p.name.text === "length")) && p.expression === n;
-      if (member && isWriteTarget(p)) ok = false;
-      else if (!readFlowsAsIs(L, n, ir, seen)) ok = false;
-      return;
-    }
-    n.forEachChild(visit);
-  };
-  name.getSourceFile().forEachChild(visit);
-  return ok;
-}
-
-/** Is element access or member `p` written (assigned, compound-assigned,
- * incremented, deleted, or a destructuring/for…of target)? */
-function isWriteTarget(p: ts.Expression): boolean {
-  let e: ts.Node = p;
-  for (;;) {
-    const q = e.parent;
-    if (ts.isParenthesizedExpression(q) || ts.isNonNullExpression(q)) {
-      e = q;
-      continue;
-    }
-    if (ts.isBinaryExpression(q) && q.left === e) {
-      const k = q.operatorToken.kind;
-      return k >= ts.SyntaxKind.FirstAssignment && k <= ts.SyntaxKind.LastAssignment;
-    }
-    if (ts.isPrefixUnaryExpression(q) || ts.isPostfixUnaryExpression(q)) {
-      return q.operator === ts.SyntaxKind.PlusPlusToken || q.operator === ts.SyntaxKind.MinusMinusToken;
-    }
-    if (ts.isDeleteExpression(q)) return true;
-    if ((ts.isForOfStatement(q) || ts.isForInStatement(q)) && q.initializer === e) return true;
-    // inside a pattern: climb to see whether it is a destructuring target
-    if (ts.isArrayLiteralExpression(q) || ts.isObjectLiteralExpression(q) || ts.isSpreadElement(q) ||
-        ts.isSpreadAssignment(q) || (ts.isPropertyAssignment(q) && q.initializer === e)) {
-      e = q;
-      continue;
-    }
-    return false;
-  }
-}
-
-function irOf(L: Lowerer, t: ts.Type): IrType | null {
-  try {
-    return L.mapTypeOf(t);
-  } catch (e) {
-    if (!(e instanceof PoisonError)) throw e;
-    return null;
-  }
+  return slot ? ev : null;
 }
 
 /** The types an evolving operation at reference `n` stores into the array
