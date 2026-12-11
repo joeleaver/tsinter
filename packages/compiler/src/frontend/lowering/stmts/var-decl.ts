@@ -12,6 +12,7 @@ import { nsUndefRead, trapDeclRootOf } from "../namespaces/ambient-reads.js";
 import { bindingContextualGenericFnNodeOf, bindingGenericFnAliasInfoOf, bindingGenericFnInfoOf, bindingGenericFnNodeOf, bindingRestFnInfoOf, bindingRestFnNodeOf } from "../calls/generic-fn-bindings.js";
 import { deadUnmappableBinding, nullishGenericBindingUnitOf } from "../calls/nullish-bindings.js";
 import { implicitLocalFnInfoOf, implicitLocalFnNodeOf } from "../calls/implicit-instances.js";
+import { evolvedArrayType } from "./evolving-array.js";
 import { isMixinFnBinding, mixinResultBindingClassOf } from "../lower-mixins.js";
 import { genericIfaceBindingKeepsClass } from "../classes/generics.js";
 import { streamClassAliasDecl } from "../stream/module-calls.js";
@@ -326,8 +327,11 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
     // later references to this name don't produce cascading errors.
     let init: IrExpr;
     const initDiagsBefore = L.diags.length;
+    // A TypeScript evolving-array const (`const xs = []` then pushes) holds
+    // the type tsc evolves it to (stmts/evolving-array.ts).
+    const evolved = evolvedArrayType(L, decl);
     try {
-      init = L.lowerExpr(decl.initializer);
+      init = evolved !== null ? L.lowerExprExpecting(decl.initializer, evolved) : L.lowerExpr(decl.initializer);
     } catch (e) {
       // R2 (S129): no salvage after a stub touch — the binding's uses are
       // the SC2004 cascade, which defers with the touch's fence.
@@ -411,6 +415,7 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
         }
       }
     }
+    if (evolved !== null) type = evolved;
     // A JS binding holding an OOB-SAFE indexed read (`elem | undefined` —
     // the --npm-static last-element probe) where the checker spells the
     // bare element: the binding adopts the union — the idiom's next line
