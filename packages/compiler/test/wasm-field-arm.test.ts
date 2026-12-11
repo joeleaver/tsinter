@@ -141,6 +141,49 @@ console.log(String(liveness(o)));
 o.addOnce({ comp: 1, name: "hp" }, 2);`,
     refused: { code: "SC1090" },
   },
+  {
+    id: "FA-08 a field typed through a function-type alias is not reached by the arm and keeps its refusal",
+    src: `interface Field { readonly name: string }
+type Cb = (f: Field, n: number) => void;
+interface Side { addOnce: Cb }
+const lit: Side = { addOnce: (f, n) => { console.log(f.name, n); } };
+const d: any = { lit };
+d.lit.addOnce({ name: "a" }, 1);`,
+    refused: { code: "SC1090", text: /function crossing into dynamic code with a typed/ },
+  },
+  {
+    id: "FA-09 a field inherited through extends is not reached by the arm and keeps its refusal",
+    src: `interface Field { readonly name: string }
+interface Base { addOnce(f: Field, n: number): void }
+interface Side extends Base { who: string }
+const lit: Side = { who: "x", addOnce(f, n) { console.log(f.name, n); } };
+const d: any = { lit };
+d.lit.addOnce({ name: "a" }, 1);`,
+    refused: { code: "SC1090", text: /function crossing into dynamic code with a typed/ },
+  },
+  {
+    id: "FA-10 a compound write through a key on the arm stops by name (S125 amendment (N))",
+    src: `interface Field { readonly name: string; readonly comp: number }
+interface Side { addOnce(f: Field, n: number): void }
+const counts: number[] = [0, 0];
+const lit: Side = { addOnce(f, n) { counts[f.comp] += n; } };
+const d: any = { lit };
+d.lit.addOnce({ name: "a", comp: 0 }, 1);
+console.log(counts);`,
+    refused: { code: "SC1090", text: /compound array-element assignment/ },
+  },
+  {
+    id: "FA-11 a tuple read by a key on the arm past its end reads undefined, as in Node",
+    src: `interface Field { readonly name: string; readonly comp: number }
+interface Side { show(f: Field): void }
+const tup: [number, string] = [1, "one"];
+const lit: Side = { show(f) { const v = tup[f.comp]; console.log(f.name, v, typeof v); } };
+const d: any = { lit };
+d.lit.show({ name: "a", comp: 1 });
+d.lit.show({ name: "b", comp: 2 });
+d.lit.show({ name: "c", comp: -1 });
+lit.show({ name: "d", comp: 0 });`,
+  },
 ];
 
 function write(row: Row, backend: string): string {

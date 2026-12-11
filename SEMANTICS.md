@@ -9974,7 +9974,7 @@ typed slot" diagnostic. A class's method is not a field and keeps (d)'s
 callback-parameter refusal. So do fields the arm does not reach: one typed
 through a function-type alias (`add: Cb`), one inherited through `extends`,
 and one with a computed or numeric name. **Tested by:**
-`packages/compiler/test/wasm-field-arm.test.ts` (FA-01 to FA-07, on
+`packages/compiler/test/wasm-field-arm.test.ts` (FA-01 to FA-09, on
 wasm and wasm-native) and `tests/corpus/3123-field-arm-contacts.ts`.
 Measured against Node v24.18.1.
 
@@ -12059,8 +12059,10 @@ cover three more callees:
   apart. Callees outside these shapes keep S125's copy refusal by name.
   **Tested by:** U2F-BIND-01, U2F-GEN-01, U2F-LOCAL-01, U2F-KEY-01,
   U2F-KEY-02 and U2F-MIX-01 in
-  `packages/compiler/test/wasm-u2-maybe-dynamic.test.ts` (both lanes), and
-  corpus 3123-field-arm-contacts.
+  `packages/compiler/test/wasm-u2-maybe-dynamic.test.ts` (both lanes),
+  FA-10 (the compound-write stop) and FA-11 (a tuple read past its end) in
+  `packages/compiler/test/wasm-field-arm.test.ts`, and corpus
+  3123-field-arm-contacts.
 **Tested by:** `packages/compiler/test/wasm-s125-share.test.ts` (S125-*,
 both lanes); `packages/compiler/test/wasm-s125-frozen.test.ts` (S125-Z-*,
 both lanes); `packages/compiler/test/wasm-s125-fstw-options.test.ts` (S125-O-*,
