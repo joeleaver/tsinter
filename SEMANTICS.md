@@ -9957,6 +9957,25 @@ when it has exactly the type's shape, else the dynamic value too (S128
 only where S128 lists them. Fields, elements and returns keep (d) as the
 U1a amendment says.
 
+**Amendment (the field arm — PR B of the iterable-params unit, wasm and
+wasm-native; Joe's ruling B1, 2026-12-11).** A function stored in a FIELD
+of a record shape that dynamic code views, whose parameter is a typed
+composite, no longer refuses as a callback parameter: every function
+literal stored into that field of that shape (an object literal's method,
+arrow or function-expression member, wherever the program builds one of
+that shape) is compiled with that parameter on U2's dynamic arm, exactly
+as S128 (a) treats a function literal's own parameter. A typed caller
+passes its value's live view and a dynamic caller passes its own value,
+so the callee sees the caller's object either way: identity, writes and
+printing agree with Node. A function stored into such a field that is
+not a literal of it (a named function, `{ addOnce: named }`) still
+refuses by name, at the store, with S115's "'any' value flowing into a
+typed slot" diagnostic. A class's method is not a field and keeps (d)'s
+callback-parameter refusal. **Tested by:**
+`packages/compiler/test/wasm-field-arm.test.ts` (FA-01 to FA-07, on
+wasm and wasm-native) and `tests/corpus/3123-field-arm-contacts.ts`.
+Measured against Node v24.18.1.
+
 Joe's ruling D2 as approved 2026-10-26 (follow-up unit H, boards
 #259/#268). Node has one object on both sides of every assignment; this
 tier keeps typed composites (`string[]`, `number[]`, records, tuples, and
