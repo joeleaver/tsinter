@@ -20,6 +20,7 @@ import {
 import { bodyReadsArguments } from "./lambdas.js";
 import { bindingNeverReassigned } from "./nullish-bindings.js";
 import type { ParamShape } from "./params.js";
+import { iterableParamSymbolsOf, iterableSlotBinding, refuseIterableFnValue } from "./iterable-params.js";
 
 /* ── implicit-any monomorphization (npm-static JS) ─────────────────────
  *
@@ -278,6 +279,12 @@ import type { ParamShape } from "./params.js";
         }
         return;
       }
+      if (info.iterableParams) {
+        const b = iterableSlotBinding(L, call, arg, param);
+        argTypes.set(sym, b.ts);
+        shapes.push({ type: b.ir, mode: "required" });
+        return;
+      }
       let bound: IrType = DYN;
       if (arg && !ts.isSpreadElement(arg)) {
         // The argument's own checker type, literal-widened ('add' binds
@@ -308,6 +315,7 @@ import type { ParamShape } from "./params.js";
    * substitution's widened checker type — implicitCallInstance's rules over
    * the tag's argument list. */
   export function implicitTagInstance(L: Lowerer, expr: ts.TaggedTemplateExpression, info: GenericFnInfo, values: readonly ts.Expression[]): GenericInstance {
+    if (info.iterableParams) refuseIterableFnValue(L, expr, info);
     const shapes: ParamShape[] = [];
     const argTypes = new Map<ts.Symbol, ts.Type>();
     info.decl.parameters.forEach((param, i) => {
@@ -335,6 +343,7 @@ import type { ParamShape } from "./params.js";
    * VALUE reference of an implicit-any function names (indirect calls
    * carry no per-site types to bind). */
   export function implicitDefaultInstance(L: Lowerer, blame: ts.Node, info: GenericFnInfo): GenericInstance {
+    if (info.iterableParams) refuseIterableFnValue(L, blame, info);
     // A defaulted JavaScript parameter with no annotation (`references(ref,
     // config = {})`) takes whatever dynamic callers pass, its default when
     // that is undefined: the dynamic slot, never its initializer's type.
@@ -506,7 +515,9 @@ export function castsParam(L: Lowerer, body: ts.Node, sym: ts.Symbol, name: stri
    * initializer function-like when the WHOLE declaration qualifies for
    * implicit monomorphization, else null — non-qualifying shapes keep
    * today's closure story silently (never a fence: the flag must not make
-   * working code worse). Qualification: an npm-static JS file, a const (or
+   * working code worse). Qualification: an npm-static JS file (or a
+   * TypeScript one whose initializer has `Iterable<T>` parameters,
+   * iterable-params.ts), a const (or
    * never-reassigned, never-redeclared) identifier binding, an
    * arrow/function-expression initializer with bindable implicit-any
    * params, and a body with NO captures — no `this`/`super`, and no
@@ -517,13 +528,12 @@ export function castsParam(L: Lowerer, body: ts.Node, sym: ts.Symbol, name: stri
     const cached = L.implicitLocalFns.get(decl);
     if (cached !== undefined) return cached ? (cached.decl as ts.FunctionExpression | ts.ArrowFunction) : null;
     const probe = (): ts.FunctionExpression | ts.ArrowFunction | null => {
-      if (!implicitMonoFile(decl.getSourceFile())) return null;
       if (!ts.isIdentifier(decl.name) || decl.initializer === undefined) return null;
       let init: ts.Expression = decl.initializer;
       while (ts.isParenthesizedExpression(init)) init = init.expression;
       if (!ts.isArrowFunction(init) && !ts.isFunctionExpression(init)) return null;
       if (init.typeParameters !== undefined || init.body === undefined) return null;
-      if (!implicitAnyParamSymbolsOf(L, init)) return null;
+      if (!implicitSlotsOf(L, decl, init)) return null;
       const sym = L.checker.getSymbolAtLocation(decl.name);
       if (!sym) return null;
       const isConst = (ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const) !== 0;
@@ -587,7 +597,7 @@ export function castsParam(L: Lowerer, body: ts.Node, sym: ts.Symbol, name: stri
     const name = (decl.name as ts.Identifier).text;
     const sym = L.checker.getSymbolAtLocation(decl.name);
     if (!sym) L.unsupported("SC1090", decl.name, "this binding form");
-    const implicit = implicitAnyParamSymbolsOf(L, fnNode);
+    const implicit = implicitSlotsOf(L, decl, fnNode);
     if (!implicit) L.unsupported("SC1090", fnNode, "this function form"); // defensive: the probe proved it
     const stmt = decl.parent.parent;
     const info: GenericFnInfo = {
@@ -597,6 +607,7 @@ export function castsParam(L: Lowerer, body: ts.Node, sym: ts.Symbol, name: stri
       typeParams: [],
       instances: new Map(),
       implicitParams: implicit,
+      ...(implicitMonoFile(decl.getSourceFile()) ? {} : { iterableParams: true as const }),
     };
     L.implicitLocalFns.set(decl, info);
     L.genericFnsBySymbol.set(sym, info);
@@ -606,3 +617,10 @@ export function castsParam(L: Lowerer, body: ts.Node, sym: ts.Symbol, name: stri
     }
     return info;
   }
+
+/** A function-value binding's implicit slots: implicit-any parameters in
+ * an opted-in npm-static JavaScript file, `Iterable<T>` parameters in a
+ * TypeScript one (iterable-params.ts), null otherwise. */
+function implicitSlotsOf(L: Lowerer, decl: ts.VariableDeclaration, init: ts.FunctionExpression | ts.ArrowFunction): (ts.Symbol | null)[] | null {
+  return implicitMonoFile(decl.getSourceFile()) ? implicitAnyParamSymbolsOf(L, init) : iterableParamSymbolsOf(L, init);
+}

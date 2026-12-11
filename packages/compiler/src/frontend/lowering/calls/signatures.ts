@@ -13,6 +13,7 @@ import { nsPathPrefix } from "../namespaces/collect.js";
 import { declSymbolOf } from "../modules/file-init.js";
 import { checkFunctionDeclBinding } from "./fn-decls.js";
 import { implicitMonoFile, implicitAnyParamSymbolsOf } from "./implicit-instances.js";
+import { iterableParamSymbolsOf } from "./iterable-params.js";
 import { bodyReadsArguments } from "./lambdas.js";
 
 /** The BODY-facing return type of a (possibly async) function: an async
@@ -252,6 +253,26 @@ export function collectSignatureInner(L: Lowerer, decl: ts.FunctionDeclaration):
           typeParams: [],
           instances: new Map(),
           implicitParams: implicit,
+        });
+        return;
+      }
+    }
+    // An `Iterable<T>` parameter (iterable-params.ts): the same per-call-site
+    // instances, each binding the slot to its argument's own type. An
+    // overloaded implementation keeps its one ABI (and its refusal).
+    {
+      const symbol = declSymbolOf(L, decl);
+      const iterable = symbol !== undefined && L.checker.declarationsOf(symbol).length === 1 ? iterableParamSymbolsOf(L, decl) : null;
+      if (iterable && symbol) {
+        const nameText = decl.name?.text ?? "%default";
+        L.genericFnsBySymbol.set(symbol, {
+          decl,
+          baseName: nameText,
+          qualifiedName: L.qualify(decl.getSourceFile(), nsPathPrefix(decl) + nameText),
+          typeParams: [],
+          instances: new Map(),
+          implicitParams: iterable,
+          iterableParams: true,
         });
         return;
       }
