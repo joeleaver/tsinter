@@ -82,8 +82,6 @@ const SIZE_PENDING = [
   "backend/wasm/emitter.ts",
   "frontend/lowering/lowerer.ts",
   // The later waves:
-  // one 2480-line function (lowerExprInner); cut in a later refactor unit, not a pure move
-  "frontend/lowering/exprs/expr-inner.ts",
 ];
 
 /* Lines as the max-lines rule counts them: ESLint's line split, without
