@@ -9155,6 +9155,30 @@
     "<repo>/tests/corpus/3122-record-define-sloppy/main.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/3140-iterable-param-protocol.ts": {
+   "order": [
+    "<repo>/tests/corpus/3140-iterable-param-protocol.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3141-iterable-param-sources.ts": {
+   "order": [
+    "<repo>/tests/corpus/3141-iterable-param-sources.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3142-evolving-array-ts.ts": {
+   "order": [
+    "<repo>/tests/corpus/3142-evolving-array-ts.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3143-evolving-array-flows.ts": {
+   "order": [
+    "<repo>/tests/corpus/3143-evolving-array-flows.ts"
+   ],
+   "diags": []
   }
  }
 }
