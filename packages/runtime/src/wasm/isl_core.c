@@ -50,9 +50,8 @@
  * would find the checked-in copy beside this file first. */
 #include <node_globals.h>
 /* The web-platform globals — the SAME text the native island evaluates
- * (packages/runtime/src/scr_web_prelude.h; the build puts that directory
- * on the include path). */
-#include "scr_web_prelude.h"
+ * (packages/runtime/src/shared/scr_web_prelude.h). */
+#include "../shared/scr_web_prelude.h"
 
 #define ISL_EXPORT(n) __attribute__((export_name(n)))
 
@@ -107,8 +106,8 @@ double scr_tz_local_to_utc(double local) {
 #define SCR_JSMATH_POW(x, y) isl_host_pow(x, y)
 #define SCR_JSMATH_NAN
 #define SCR_JSMATH_LIB
-#include "scr_jsmath.h"
-#include "scr_island_math.h"
+#include "../shared/scr_jsmath.h"
+#include "../shared/scr_island_math.h"
 
 /* The engine's stack-overflow budget, in bytes of the C (shadow) stack.
  * The shadow stack lives in linear memory, but every engine C frame is

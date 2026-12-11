@@ -31,7 +31,7 @@
 #include <string.h>
 /* the vendored codec's header, under our scr_z_ symbol prefix (the
  * objects compile with the same prefix — zlibDefines in cc.ts) */
-#include "scr_zlib_prefix.h"
+#include "shared/scr_zlib_prefix.h"
 #include "zlib.h"
 
 /* Node's default chunkSize (zlib.constants.Z_DEFAULT_CHUNK). */

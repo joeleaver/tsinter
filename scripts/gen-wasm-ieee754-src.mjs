@@ -5,7 +5,7 @@
 // The output is checked in (the gen-wasm-casing-tables.mjs rationale: the
 // compiler package must not read the runtime package's vendor tree at build
 // or run time). ieee754.cc exists ONCE in the repository -- the vendored copy,
-// which the native lanes compile as C++ (packages/runtime/src/scr_ieee754.cc)
+// which the native lanes compile as C++ (packages/runtime/src/shared/scr_ieee754.cc)
 // -- and the wasm tier's text is this generator's output over it. The drift
 // test (packages/compiler/test/wasm-ieee754-src-drift.test.ts) imports
 // `renderIeee754Src` from here, renders the SAME vendored file, and requires
@@ -48,7 +48,7 @@ export function renderIeee754Src(cc) {
  * https://chromium.googlesource.com/v8/v8/+/refs/tags/13.6.233.17/src/base/ieee754.cc,
  * sha256 ${VENDORED_SHA256}). The file is vendored ONCE, under
  * packages/runtime/vendor/v8-ieee754/, and every lane computes from it: the native
- * lanes compile it as C++ (packages/runtime/src/scr_ieee754.cc), and ieee754.ts
+ * lanes compile it as C++ (packages/runtime/src/shared/scr_ieee754.cc), and ieee754.ts
  * compiles THIS text -- the vendored file with the two edits the generator makes --
  * to WebAssembly with the C-subset compiler in csubset.ts (SEMANTICS.md S100). The
  * edits, both outside any code: upstream lines ${first + 1}-${last + 1} (\`namespace legacy\`,

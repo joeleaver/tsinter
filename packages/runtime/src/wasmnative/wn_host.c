@@ -49,7 +49,7 @@
 #include <unistd.h>
 
 #include "wn_rt.h"
-#include "../scr_zone_names.h"
+#include "../shared/scr_zone_names.h"
 #include "wn_os_names.h"
 
 extern char **environ;
