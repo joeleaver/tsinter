@@ -84,9 +84,6 @@ const SIZE_PENDING = [
   // one 1721-line function (collectClassShapeInner); split in unit X2, not a pure move
   "frontend/lowering/classes/shape-inner.ts",
   // The later waves:
-  // one 1452-line method (invokeRaw: the per-name prototype-method ladder) whose body is one build over shared locals
-  // and closures (argAt, bailIfPending, loadArr, forLoop, ...); not cut by a pure move
-  "backend/wasm/dynb/invoke-raw.ts",
   // one 1,526-line method (execAt: the lre_exec port proper, one dispatch loop over every opcode on shared
   // locals); not cut by a pure move
   "backend/wasm/reinterp/exec-at.ts",
