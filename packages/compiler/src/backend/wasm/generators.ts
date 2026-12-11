@@ -171,7 +171,7 @@ export class GeneratorBuilder {
       genT.yieldT.kind === "dyn" || genT.retT.kind === "dyn" ? this.deps.dynRef() : this.deps.unionBaseRef();
     const outArms = computeGenResultArms(genT.yieldT, genT.retT, this.deps.unionArms);
     if (outArms === null) {
-      // Unreachable in practice: mapType's own generator arm (frontend/types/map-type.ts)
+      // Unreachable in practice: mapType's own generator arm (frontend/types/map-type-stdlib-data.ts)
       // already calls genResultRecord and stays unmapped on null, so a
       // generator IrType reaching this builder at all is proof the SAME
       // algorithm already succeeded once, upstream, on the identical

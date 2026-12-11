@@ -28,7 +28,7 @@ import { markBytesView } from "../bytes-view-mark.js";
 
 /** The element kind of a typed-array constructor with a runtime
  * representation on this lane, by lib interface name: Float64Array only on
- * the WasmGC lanes (frontend/types/map-type.ts maps it there alone). The other
+ * the WasmGC lanes (frontend/types/map-type-stdlib.ts maps it there alone). The other
  * TypedArray flavors (Int8Array, DataView, ...) are undefined and fall
  * through to the generic stdlib-constructor fence. */
 export function bytesCtorElem(L: Lowerer, name: string): IrBytesElem | undefined {
