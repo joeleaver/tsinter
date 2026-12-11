@@ -42,8 +42,7 @@ export type Flow = "slot" | "inert" | false;
  * against `E` (an alias is declared `E[]` itself; on the binding, push and
  * unshift are the evolving stores, held to the element type). */
 const INERT_MEMBERS = new Set([
-  "length", "join", "indexOf", "includes", "at", "slice", "concat",
-  "keys", "values", "entries", "toReversed", "toSorted", "toSpliced", "with",
+  "length", "join", "at", "slice", "concat", "toReversed", "toSorted", "toSpliced", "with",
   "push", "unshift", "pop", "shift", "splice",
 ]);
 /** Methods that return the receiver itself: inert only when the result is discarded. */
@@ -124,6 +123,8 @@ function memberFlow(p: ts.PropertyAccessExpression): Flow {
   const call = p.parent;
   if (!ts.isCallExpression(call) || call.expression !== p) return false; // a method taken as a value
   if (INERT_MEMBERS.has(name)) return "inert";
+  // the static array lowers these without a `fromIndex` only
+  if ((name === "indexOf" || name === "includes") && call.arguments.length === 1) return "inert";
   if (SELF_RETURNING.has(name)) return ts.isExpressionStatement(call.parent) ? "inert" : false;
   const safe = CALLBACK_SAFE_PARAMS.get(name);
   if (safe === undefined) return false;
