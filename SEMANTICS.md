@@ -12037,6 +12037,30 @@ the miscompile (C) names and corrects.
   amendment): a copy of a frozen record or class instance answers frozen
   there. A copy whose parts may be frozen, and a copy of a leveled array
   or tuple, stop by name (S156's stops).
+**Amendment (N) — the field arm's callees (2026-12-11, PR B of the
+iterable-params unit; Joe approved option 1).** S125 (a)'s per-call-site
+instances, which shared a dynamic-arm argument (S128 (a), S115's field-arm
+amendment) only with a direct call of a plain function declaration, also
+cover three more callees:
+  - a module-level `const` bound to an arrow or function expression;
+  - a local closure, lowered again with that parameter on the arm and
+    sharing the original closure's captured bindings, so a write either
+    makes is seen by both, and the callee expression is evaluated first,
+    as in Node;
+  - a generic function whose parameter of type `T` takes the dynamic
+    value, with `T` bound to the dynamic type for that instance.
+  A typed array or tuple read with a key on the arm (`scope[f.comp]`) is
+  the dynamic read through the array's live view (S115 (a)), so its result
+  is on the arm. An index, a numeric string, `length` and an index past
+  the end read as in Node. A key naming an array method (`"map"`) traps, as
+  the island view's keyed read already did. Compound assignment, `++`,
+  `in` and `delete` with such a key stop by name. Each instance runs the
+  same source as the typed original, so the program cannot tell them
+  apart. Callees outside these shapes keep S125's copy refusal by name.
+  **Tested by:** U2F-BIND-01, U2F-GEN-01, U2F-LOCAL-01, U2F-KEY-01,
+  U2F-KEY-02 and U2F-MIX-01 in
+  `packages/compiler/test/wasm-u2-maybe-dynamic.test.ts` (both lanes), and
+  corpus 3123-field-arm-contacts.
 **Tested by:** `packages/compiler/test/wasm-s125-share.test.ts` (S125-*,
 both lanes); `packages/compiler/test/wasm-s125-frozen.test.ts` (S125-Z-*,
 both lanes); `packages/compiler/test/wasm-s125-fstw-options.test.ts` (S125-O-*,
