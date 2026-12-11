@@ -1111,7 +1111,7 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
     if (args.length !== 2) return null;
     // An `any`- or default-(`WeakKey`-)keyed weak table is an untyped `new
     // WeakMap()` (JavaScript's, or TypeScript's without type arguments) — the
-    // opaque stand-in (classes/new.ts), not a typed table.
+    // opaque stand-in (classes/new-collections.ts), not a typed table.
     if (weakMap && ((args[0]!.flags & ts.TypeFlags.Any) !== 0 || checker.typeToString(args[0]!) === "WeakKey")) return null;
     const key = mapType(args[0]!, ctx);
     if (!key || !isSupportedMapKey(key)) return null;
