@@ -84,8 +84,6 @@ const SIZE_PENDING = [
   // one 1721-line function (collectClassShapeInner); split in unit X2, not a pure move
   "frontend/lowering/classes/shape-inner.ts",
   // The later waves:
-  // one 1708-line function (lowerCallInner); cut in a later refactor unit, not a pure move
-  "frontend/lowering/calls/call-inner.ts",
   // one 2480-line function (lowerExprInner); cut in a later refactor unit, not a pure move
   "frontend/lowering/exprs/expr-inner.ts",
   // one 2100-line function (mapTypeInner) and the five functions that assign its module-level counters with it (an ES module binding is assigned only in its own module); cut in a later refactor unit, not a pure move

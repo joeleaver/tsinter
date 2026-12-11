@@ -140,7 +140,7 @@ export function lowerHttpClientMethodCall(L: Lowerer, call: ts.CallExpression,
 
 /** True when `node` is the h2-only stream/session CALL shape —
  * `req.stream.destroy()` / `req.session.m(...)` on an identifier
- * receiver mapped httpReq (the calls/call-inner.ts streamUndefCall precedent's
+ * receiver mapped httpReq (the calls/call-early.ts streamUndefCall precedent's
  * predicate, shared): on this lowering the member is always undefined,
  * so the CALL always throws — a concise arrow over it (`() =>
  * req.stream.destroy()`) is a throw-only body whose declared return type

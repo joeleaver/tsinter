@@ -293,13 +293,13 @@ export const libCallErrorsRegexPart = {
           // (the callee throws before its call's arguments evaluate)
           // needs no special handling here either, but not for the
           // reason a first read of callValue suggests: for a call
-          // rooted at an ambient name (`mystery(arg())`), lowering/calls/call-inner.ts
-          // ambientUndefVarRootOf's check at the TOP of lowerCallInner
+          // rooted at an ambient name (`mystery(arg())`), lowering/calls/call-early.ts
+          // ambientUndefVarRootOf's check near the TOP of lowerCallInner
           // fires FIRST and replaces the WHOLE call expression
           // with this libCall directly — `arg()` is never lowered into
           // IR at all, so there is no argument-walking code for the
           // backend to ever run (measured directly: disabling the
-          // LATER ambientUndefinedFnSymbolOf shortcut in lowering/calls/call-inner.ts
+          // LATER ambientUndefinedFnSymbolOf shortcut in lowering/calls/call-declared.ts
           // changes nothing, because ambientUndefVarRootOf already
           // claimed the call before that point is ever reached).
           const nameArg = e.args[0]!;
