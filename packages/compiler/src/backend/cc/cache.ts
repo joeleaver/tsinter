@@ -81,7 +81,9 @@ function ccacheAvailable(): Promise<boolean> {
   return ccacheMemo;
 }
 
-/** Content hash of every .c/.h in the runtime src dir plus the vendor pin —
+/** Content hash of every .c/.h in the runtime src dir and its shared/
+ * subdir (the headers the C runtime shares with the WasmGC side) plus the
+ * vendor pin —
  * everything a binary links that the emitted C bytes don't already cover
  * (npm-embedded C rides inside the emitted C; the engine archive and lre
  * objects are pinned by QJS_COMMIT, the same trust their own caches use).
@@ -89,7 +91,11 @@ function ccacheAvailable(): Promise<boolean> {
 let rtFingerprintMemo: { sig: string; hash: string } | null = null;
 
 export async function runtimeFingerprint(rtDir: string): Promise<string> {
-  const names = (await readdir(rtDir)).filter((n) => n.endsWith(".c") || n.endsWith(".h")).sort();
+  const cOrH = (n: string): boolean => n.endsWith(".c") || n.endsWith(".h");
+  const names = [
+    ...(await readdir(rtDir)).filter(cOrH),
+    ...(await readdir(join(rtDir, "shared"))).filter(cOrH).map((n) => `shared/${n}`),
+  ].sort();
   const stats = await Promise.all(names.map((n) => stat(join(rtDir, n))));
   const sig = stats.map((s, i) => `${names[i] ?? ""}:${s.size}:${s.mtimeMs}`).join("|");
   if (rtFingerprintMemo !== null && rtFingerprintMemo.sig === sig) return rtFingerprintMemo.hash;

@@ -63,7 +63,7 @@ import {
   moduleUsesSymbol,
   type IrWasmLib,
 } from "../../ir/nodes.js";
-import { computeMayThrow } from "../emission/may-throw.js";
+import { computeMayThrow } from "../shared/may-throw.js";
 import { LibBudget } from "./lib-budget.js";
 import {
   ClassBuilder,

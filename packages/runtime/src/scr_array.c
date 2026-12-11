@@ -186,7 +186,7 @@ double scr_arr_len(ScrArr *a) { return (double)a->len; }
 /* scr_math_minmax_nan, the NaN V8's Float64Min/Max answer: scr_jsmath.h's
  * (shared with the wasm engine). */
 #define SCR_JSMATH_NAN
-#include "scr_jsmath.h"
+#include "shared/scr_jsmath.h"
 
 double scr_math_max_arr(ScrArr *a) {
   double best = -INFINITY;

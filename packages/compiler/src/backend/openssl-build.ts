@@ -16,7 +16,7 @@
  *
  * Symbols: every global the archive defines is scr_ossl_*, so an embedder
  * that links its own OpenSSL or BoringSSL never collides with it. The name
- * list is generated (packages/runtime/src/scr_ossl_prefix.h, by
+ * list is generated (packages/runtime/src/shared/scr_ossl_prefix.h, by
  * scripts/gen-openssl-prefix.mjs: nm over a "raw" build). OpenSSL's own TUs
  * are NOT preprocessed with it: a macro rename changes what OpenSSL's
  * preprocessor sees (`#ifndef md4_block_data_order` guards a definition;
@@ -63,7 +63,7 @@ export function vendorOpensslDir(): string {
 
 /** The generated symbol-prefix header (scripts/gen-openssl-prefix.mjs). */
 export function opensslPrefixHeader(): string {
-  return join(runtimeSrcDir(), "scr_ossl_prefix.h");
+  return join(runtimeSrcDir(), "shared", "scr_ossl_prefix.h");
 }
 
 /** The cross triples the prefix header is measured over besides the host

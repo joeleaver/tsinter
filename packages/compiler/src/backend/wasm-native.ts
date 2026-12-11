@@ -151,9 +151,9 @@ const RUNNER_INPUTS = [
   ...RUNNER_SOURCES.map((s) => `wasmnative/${s}`),
   "wasmnative/wn_os_names.h",
   "wasmnative/uv_errno.h",
-  "scr_zone_names.h",
-  "scr_zlib_prefix.h",
-  "scr_ossl_prefix.h",
+  "shared/scr_zone_names.h",
+  "shared/scr_zlib_prefix.h",
+  "shared/scr_ossl_prefix.h",
 ];
 
 let inputsHashMemo: Promise<string> | null = null;

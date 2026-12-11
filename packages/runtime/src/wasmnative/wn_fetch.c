@@ -54,7 +54,7 @@
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
 
-#include "scr_zlib_prefix.h"
+#include "../shared/scr_zlib_prefix.h"
 #include "zlib.h"
 
 #include "wn_host.h"

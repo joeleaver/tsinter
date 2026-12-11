@@ -1,6 +1,6 @@
 /* One ieee754.cc for every lane (SEMANTICS.md S100): the native lanes compile
  * the vendored V8 file (packages/runtime/vendor/v8-ieee754/src/base/ieee754.cc,
- * through packages/runtime/src/scr_ieee754.cc), and the WasmGC tier compiles
+ * through packages/runtime/src/shared/scr_ieee754.cc), and the WasmGC tier compiles
  * backend/wasm/ieee754-src.ts, which scripts/gen-wasm-ieee754-src.mjs renders
  * from that same file. This pins the two together: the vendored file is the
  * pinned V8 13.6.233.17 text (sha256), and the checked-in TypeScript is
@@ -36,7 +36,7 @@ describe("ieee754.cc exists once", () => {
   });
 
   test("the native wrapper compiles the vendored file itself", () => {
-    const wrapper = readFileSync(join(root, "packages/runtime/src/scr_ieee754.cc"), "utf8");
+    const wrapper = readFileSync(join(root, "packages/runtime/src/shared/scr_ieee754.cc"), "utf8");
     expect(wrapper).toContain('#include "src/base/ieee754.cc"');
   });
 });

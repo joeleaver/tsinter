@@ -2,7 +2,7 @@
  * function names, and the host imports, timers, Math.random, Date.now and
  * performance.now that reachable code calls. */
 import type { IrFunction } from "../../../../ir/nodes.js";
-import { buildClassGraph } from "../../../llvm/classes.js";
+import { buildClassGraph } from "../../../shared/class-graph.js";
 import { asIrModule, type WModule } from "../../smb/wir.js";
 
 /** The entry's transitive closure over function-name references — the

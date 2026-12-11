@@ -1,4 +1,4 @@
-/* The vendored zlib's symbol prefix (packages/runtime/src/scr_zlib_prefix.h):
+/* The vendored zlib's symbol prefix (packages/runtime/src/shared/scr_zlib_prefix.h):
  * every zlib and cpu_features global the native lanes link is scr_z_*, never
  * a plain zlib name (a system libz another library loads) and never
  * Chromium's Cr_z_* (a host that links Chromium's own zlib — an
@@ -68,7 +68,7 @@ console.log(zip(new Uint8Array([1, 2, 3])).length);
 
 describe("the vendored zlib's own symbol prefix", () => {
   test("ZP-01 scr_zlib_prefix.h is chromeconf.h's rename list respelled scr_z_ (gzgetc aside) plus the three cpu_features globals", async () => {
-    const hdr = await readFile(join(runtimeSrcDir(), "scr_zlib_prefix.h"), "utf8");
+    const hdr = await readFile(join(runtimeSrcDir(), "shared", "scr_zlib_prefix.h"), "utf8");
     const ours = [...hdr.matchAll(/^#define (\S+) scr_z_(\S+)$/gm)].map((m) => {
       expect(m[2]).toBe(m[1]);
       return m[1]!;
