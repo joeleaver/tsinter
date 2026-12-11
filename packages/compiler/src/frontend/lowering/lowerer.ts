@@ -77,6 +77,7 @@ import { describeComponentBlocker, describeRecordMemberBlocker } from "../types/
 import { buildSoleClassIndex, type SoleClassIndex } from "../types/sole-class.js";
 import { soleClassCoerceCheck, soleClassMixedTypeMessage, soleClassShapeCheck } from "./sole-class-diags.js";
 import { formatIrType } from "../types/format.js";
+import { evolvedArrayRead } from "./stmts/evolving-array.js";
 import { ISLAND_AMBIENT_TYPES } from "../types/provenance.js";
 import { mapType, MAP_TYPE_STEP_BUDGET, MapTypeBudgetError } from "../types/map-type.js";
 import { withMapperHook } from "../types/record-groups.js";
@@ -348,6 +349,9 @@ export class Lowerer {
    * them whatever the checker declared. */
   readonly widthSpecInfos = new Map<ts.Node, GenericFnInfo>();
   readonly widthBoundParams = new Set<ts.Symbol>();
+  /** stmts/evolving-array.ts: each TypeScript `const xs = []` binding's
+   * evolved static array type (null: the rule does not apply). */
+  readonly evolvedArrayTypes = new Map<ts.VariableDeclaration, { ts: ts.Type; ir: IrType } | null>();
   /** S125 share-vs-copy, A4 (the boxed declared function): a declared
    * function's declaration and signature by its IR name (lazily indexed). */
   private declByFnNameIndex: Map<string, { decl: ts.FunctionDeclaration; sig: FnSig }> | null = null;
@@ -2798,6 +2802,10 @@ export class Lowerer {
     if (this.thisAs !== null) {
       const t = thisAsTypeOf(this.thisAs, node);
       if (t !== null) return t;
+    }
+    if (ts.isIdentifier(node)) {
+      const evolved = evolvedArrayRead(this, node);
+      if (evolved !== null) return evolved;
     }
     // The checked residual (unit N2, narrowing-checked.ts): a member use of
     // a checked class narrowing is the class the member needs.

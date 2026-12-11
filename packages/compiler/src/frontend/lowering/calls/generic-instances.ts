@@ -117,6 +117,10 @@ export interface GenericFnInfo {
    * checker types key an instantiation, exactly the generic machinery —
    * the untyped params ARE the type parameters (see implicitCallInstance). */
   implicitParams?: (ts.Symbol | null)[];
+  /** The implicit slots are TypeScript parameters typed `Iterable<T>`
+   * (iterable-params.ts), not implicit-any ones: an argument binds its own
+   * static type or refuses by name, and no all-dyn default instance exists. */
+  iterableParams?: true;
 }
 
 export interface GenericInstance {

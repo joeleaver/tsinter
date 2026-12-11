@@ -10261,6 +10261,37 @@ stopped by name when the global was defined. **Tested by:** corpus
 `3061-ambient-global-own-views`;
 `packages/compiler/test/ambient-global-own-views.test.ts` (AGV-01..06).
 
+**Amendment (PR A, wasm and wasm-native, TypeScript sources; Joe's ruling
+of 2026-12-11).** TypeScript lets you write `const xs = []` with no
+annotation and then push into it. tsc declares that binding `any[]`, but
+it types each read by what the pushes before it have evolved the array
+into (`number[]` after `xs.push(1)`). Until now such a binding was a
+dynamic array, so a typed slot it reached got the U1a amendment's checked
+copy (S125), or refused. It is now the typed array `E[]` that tsc checks
+it as, when all of these hold: it is a block-scoped `const`; every read
+has one evolved type, and every push fits that type; there is no index
+write, `delete` or `length` assignment; some read reaches a slot declared
+exactly `E[]` (or `readonly E[]`) or `Iterable<T>`; and every other read
+hands the array on nowhere (the rules are in
+`frontend/lowering/stmts/evolving-array-flow.ts`). The binding is then a
+typed composite like `const xs: number[] = []`, and this entry applies to
+it from that slot on. If typed code later widens the array to `any[]` and
+a write does not fit, the program ends at this entry's fence, where Node,
+and the dynamic array this binding used to be, would store the value:
+
+```ts
+function g(): number[] { const xs = []; xs.push(1); return xs; }
+const h: any[] = g(); h.push("s"); // Node: [1, "s"]; tsinter: S115 fence, exit 1
+```
+
+Such a program ran as Node does before this amendment; it now stops by
+name, exactly as the same program does with `const xs: number[] = []`. A
+binding that no typed slot sees keeps the dynamic array, and nothing
+changes for it. **Tested by:** corpus `3142-evolving-array-ts`,
+`3143-evolving-array-flows`;
+`packages/compiler/test/wasm-iterable-params.test.ts` (EVOLVE-01..16;
+EVOLVE-16 pins the fence).
+
 ## S117 — The wasm-native lane runs the wasm module natively; it parts from Node where the native lanes do (argv, execPath, versions, a real clock), in its stack depth, its heap limit and the text of a trap, and where its own host answers for the event sources (its TLS engine and trust store, its fetch client) *(wasm-native lane)*
 
 The wasm-native lane (`backend: "wasm-native"`, native-runner phase N0) is

@@ -3827,6 +3827,12 @@ const TIER_FLOOR: string[] = [
   // SEMANTICS.md S115 field-arm and S125 (N) amendments (Playweft's
   // matched.ts contact sides).
   "3123-field-arm-contacts.ts",
+  // Iterable<T> parameters compile per call site; TypeScript's evolving
+  // `const xs = []` takes its evolved type.
+  "3140-iterable-param-protocol.ts",
+  "3141-iterable-param-sources.ts",
+  "3142-evolving-array-ts.ts",
+  "3143-evolving-array-flows.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",
