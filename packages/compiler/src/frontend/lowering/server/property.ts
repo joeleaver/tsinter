@@ -86,7 +86,7 @@ export function lowerServerProperty(L: Lowerer, expr: ts.PropertyAccessExpressio
     if (name === "stream" || name === "session") {
       // Http2ServerRequest's h2-only members. On the allowHTTP1 lowering
       // every connection is HTTP/1.1, where Node answers undefined for
-      // both — the CALL forms lower in calls/call-inner.ts (guarded ?. no-ops,
+      // both — the CALL forms lower in calls/call-early.ts (guarded ?. no-ops,
       // unguarded throws Node's exact TypeError); a bare read in any
       // other position has no undefined-typed value form here, so the
       // fence names the compiling shapes.
