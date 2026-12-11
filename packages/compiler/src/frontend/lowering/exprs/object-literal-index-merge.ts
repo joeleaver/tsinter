@@ -1,0 +1,150 @@
+/* Object literals into a pure index-signature target, as one merge-helper call
+ * (exprs/object-literal.ts's lowerObjectLiteralCore lowers them here). */
+import * as ts from "../../ts7/adapter.js";
+import type { Lowerer } from "../lowerer.js";
+import {
+  IrExpr,
+  IrType,
+  STRING,
+  IrRecordShape,
+  SrcLoc,
+} from "../../../ir/nodes.js";
+import { locOf } from "../../program.js";
+import { NARROW_FIRST } from "../surfaces/syntax.js";
+import { IndexMergeContributor, lowerIndexMergeHelper } from "../containers/index-merge.js";
+import { literalComputedKey, propNameText } from "./object-literal-keys.js";
+import { fenceAccessorSpreadSource, conditionalSpreadOf } from "./object-literal-members.js";
+import { undefinedAsText } from "./undef-values.js";
+
+/** A record shape with an index signature: the merge path's target. */
+export type IndexSignatureShape = IrRecordShape & { readonly indexValue: IrType };
+
+/** The core's merge-path guard `shape.indexValue` (truthy), as a predicate. */
+export function isIndexSignatureShape(shape: IrRecordShape): shape is IndexSignatureShape {
+  return !!shape.indexValue;
+}
+
+// A pure index-signature target with spreads or runtime-keyed properties (the
+// core's guard names the case): ONE interned merge-helper call over the
+// literal's contributors in order. Undefined when a member is none of the
+// forms the merge takes (the core then keeps to the field-by-field desugar).
+export function lowerIndexSignatureMergeLiteral(
+  L: Lowerer,
+  expr: ts.ObjectLiteralExpression,
+  type: IrType & { kind: "record" },
+  shape: IndexSignatureShape,
+  loc: SrcLoc,
+): IrExpr | undefined {
+  const contributors: IndexMergeContributor[] = [];
+  let mergeable = true;
+  for (const prop of expr.properties) {
+    if (ts.isSpreadAssignment(prop)) {
+      const cs = conditionalSpreadOf(prop.expression);
+      if (cs === "unsupported" || (cs && cs.props.length !== 1)) {
+        L.unsupported(
+          "SC1090",
+          prop,
+          "conditional spreads beyond `...(c ? { field: v } : {})` (exactly one property against an empty arm)",
+        );
+      }
+      if (cs) {
+        const absent = L.wrappedUndefined(shape.indexValue, locOf(prop));
+        if (!absent) {
+          L.unsupported(
+            "SC1090",
+            prop,
+            `conditional spreads into '${L.fmt(shape.indexValue)}'-valued index-signature keys (the empty arm needs an undefined arm to hold — write the key in an if statement instead)`,
+          );
+        }
+        const csProp = cs.props[0]!;
+        const cond = L.lowerCondition(cs.cond);
+        const vNode: ts.Node = ts.isPropertyAssignment(csProp) ? csProp.initializer : csProp;
+        const v = L.intoIndexValueSlot(
+          ts.isPropertyAssignment(csProp) ? L.lowerExpr(csProp.initializer) : L.lowerShorthandValue(csProp),
+          shape.indexValue,
+          vNode,
+        );
+        contributors.push({
+          kind: "field",
+          name: csProp.name.text,
+          value: {
+            kind: "ternary",
+            cond,
+            then: cs.whenTrue ? v : absent,
+            else_: cs.whenTrue ? absent : v,
+            type: shape.indexValue,
+            loc: locOf(prop),
+          },
+        });
+        continue;
+      }
+      const src = L.lowerExpr(prop.expression);
+      if (src.type.kind !== "record") {
+        L.unsupported(
+          "SC1090",
+          prop,
+          `object spread of '${L.fmt(src.type)}' sources into an index-signature shape (only index-signature records merge — ${NARROW_FIRST})`,
+        );
+      }
+      fenceAccessorSpreadSource(L, prop, L.shapes.get(src.type.shapeId));
+      contributors.push({ kind: "spread", shapeId: src.type.shapeId, value: src });
+      continue;
+    }
+    if (
+      (ts.isPropertyAssignment(prop) || ts.isShorthandPropertyAssignment(prop)) &&
+      prop.name &&
+      (ts.isIdentifier(prop.name) ||
+        ts.isStringLiteral(prop.name) ||
+        ts.isNumericLiteral(prop.name) ||
+        (ts.isComputedPropertyName(prop.name) && literalComputedKey(L, prop.name) !== null))
+    ) {
+      const value = ts.isPropertyAssignment(prop)
+        ? L.intoIndexValueSlot(L.lowerExpr(prop.initializer), shape.indexValue, prop.initializer)
+        : L.intoIndexValueSlot(L.lowerShorthandValue(prop), shape.indexValue, prop);
+      contributors.push({ kind: "field", name: propNameText(L, prop.name), value });
+      continue;
+    }
+    // A RUNTIME-keyed property (`{ ...m, ["a" + "b"]: "" }`, `{ [K]:
+    // v }` where K is a runtime string): the key evaluates before its
+    // value (JS's per-property order — both are helper arguments) and
+    // writes through the signature exactly like a spread's keys.
+    // Number/boolean/unknown keys stringify (ToPropertyKey).
+    if (ts.isPropertyAssignment(prop) && ts.isComputedPropertyName(prop.name)) {
+      let k = L.lowerExpr(prop.name.expression);
+      if (k.type.kind === "f64" || k.type.kind === "bool" || k.type.kind === "dyn") {
+        k = { kind: "toString", operand: k, type: STRING, loc: locOf(prop.name) };
+      }
+      if (k.type.kind !== "string") {
+        L.unsupported(
+          "SC1090",
+          prop.name,
+          `'${L.fmt(k.type)}'-typed computed property keys (string, number, boolean, and unknown keys stringify)`,
+        );
+      }
+      k = undefinedAsText(L, k, locOf(prop.name));
+      const value = L.intoIndexValueSlot(L.lowerExpr(prop.initializer), shape.indexValue, prop.initializer);
+      contributors.push({ kind: "keyedField", key: k, value });
+      continue;
+    }
+    mergeable = false;
+    break;
+  }
+  if (mergeable) {
+    const helper = lowerIndexMergeHelper(L, type.shapeId, contributors, loc);
+    if (helper === null) {
+      L.unsupported(
+        "SC1090",
+        expr,
+        `object spread into '${L.fmt(type)}' from these source shapes (spread sources must be index-signature records whose value type is, or lifts into, the target's)`,
+      );
+    }
+    return {
+      kind: "call",
+      callee: helper,
+      args: contributors.flatMap((c) => (c.kind === "keyedField" ? [c.key, c.value] : [c.value])),
+      type,
+      loc,
+    };
+  }
+  return undefined;
+}
