@@ -2,7 +2,6 @@
  * the discovery, emit (arm rounds) and coverage-remainder passes, each a
  * fresh Lowerer over the same program. */
 import { extrasCoreKeys, extrasGrew, notedExtrasCores } from "./array-extras/live.js";
-import { notedKeyedIndex } from "./record-attrs/live.js";
 import * as ts from "../ts7/adapter.js";
 import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
@@ -136,13 +135,11 @@ function lowerSetUp(narrowing: NarrowingSetup, entry: ts.SourceFile, moduleOrder
     // program, and every fold already happened in it.
     let classUnionChecks = false;
     let extrasLive: ReadonlySet<string> = new Set();
-    let keyedLive: ReadonlySet<string> = new Set();
     for (;;) {
       const l = new Lowerer(program, entry, moduleOrder, dynamic, {
         reachable,
         classUnionChecks,
         extrasLive,
-        keyedLive,
         narrowingFacts,
         narrowingMarks: narrowing.marks,
         targetPlatform,
@@ -186,13 +183,6 @@ function lowerSetUp(narrowing: NarrowingSetup, entry: ts.SourceFile, moduleOrder
           extrasLive = new Set([...extrasLive, ...found]);
           continue;
         }
-        // An index value Object.defineProperty met that this pass's
-        // shapes did not key (record-attrs/live.ts): lower again with it.
-        const keyed = notedKeyedIndex(l);
-        if (extrasGrew(keyedLive, keyed)) {
-          keyedLive = new Set([...keyedLive, ...keyed]);
-          continue;
-        }
       }
       // A pass that took either arm must also validate: an IR mismatch it
       // made falls back like a refusal.
@@ -209,7 +199,6 @@ function lowerSetUp(narrowing: NarrowingSetup, entry: ts.SourceFile, moduleOrder
     alreadyFlushed: emit.flushedSymbols,
     classUnionChecks: emit.classUnionChecks,
     extrasLive: emit.extrasLive,
-    keyedLive: emit.keyedLive,
     targetPlatform,
     hostFetch,
     undefSlots,

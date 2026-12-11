@@ -12,7 +12,6 @@ import { mayHoldSlotUndef, undefElse } from "../exprs/undef-values.js";
 import { formatValueExpr } from "./console-value.js";
 import { inspectExpr } from "./render-expr.js";
 import { lowerRuntimeFormat } from "./runtime-format.js";
-import { reachesAttrs } from "../record-attrs/writes.js";
 import { str, num, concatAll } from "./shared.js";
 import { isErrorClass, inspectSupport } from "./support.js";
 
@@ -103,13 +102,6 @@ function formatOArg(L: Lowerer, node: ts.Expression, value: IrExpr, depth: numbe
       "util.format %o over arrays",
       node,
       "%o renders with showHidden (arrays gain a hidden [length] entry) — use %O for the default rendering",
-    );
-  }
-  if (depth === 4 && reachesAttrs(L, value.type)) {
-    L.noLowering(
-      "util.format %o over a record that Object.defineProperty gave attributes",
-      node,
-      "%o renders with showHidden (non-enumerable keys appear as [k]), which has no lowering (SEMANTICS.md S160) — use %O for the default rendering",
     );
   }
   return inspectExpr(L, value.type, value, num(0, loc), num(depth, loc), loc);
