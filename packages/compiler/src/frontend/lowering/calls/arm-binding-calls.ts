@@ -174,7 +174,10 @@ function localLiteralCall(L: Lowerer, expr: ts.CallExpression, fn: Literal, loc:
   if (armed === null) return null;
   const syms = armed.params.map((p) => L.checker.getSymbolAtLocation(p.name)!);
   const added = syms.filter((s) => !L.dynArmSyms.has(s));
-  for (const p of armed.params) L.scopedArmParams.add(p);
+  // Only what this call added is taken back: a recursive call re-enters
+  // here while the outer lowering still needs its parameters armed.
+  const addedParams = armed.params.filter((p) => !L.scopedArmParams.has(p));
+  for (const p of addedParams) L.scopedArmParams.add(p);
   for (const s of added) L.dynArmSyms.add(s);
   // The literal's own closure stays the one its binding crosses as
   // (Lowerer.constLambdaClosure).
@@ -191,7 +194,7 @@ function localLiteralCall(L: Lowerer, expr: ts.CallExpression, fn: Literal, loc:
     if (!(e instanceof PoisonError)) throw e;
   } finally {
     L.diagSink = savedSink;
-    for (const p of armed.params) L.scopedArmParams.delete(p);
+    for (const p of addedParams) L.scopedArmParams.delete(p);
     for (const s of added) L.dynArmSyms.delete(s);
     if (own !== undefined) L.lambdaClosures.set(fn, own);
     else L.lambdaClosures.delete(fn);

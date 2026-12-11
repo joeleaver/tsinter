@@ -38,6 +38,7 @@ import type { Lowerer } from "../lowerer.js";
 import { DYN, JSVAL, type IrExpr, type IrType } from "../../../ir/nodes.js";
 import { isJsSourceFile } from "../../program.js";
 import { dynArmKey } from "../dyn-arm.js";
+import { PoisonError } from "../lower-errors.js";
 import { isTypedComposite } from "./shared.js";
 
 /** The site key of a parameter on the field arm. */
@@ -96,8 +97,14 @@ function programDeclared(L: Lowerer, sf: ts.SourceFile): boolean {
 /** Does `t` map to the record shape `shapeId`? */
 function mapsTo(L: Lowerer, t: ts.Type | undefined, shapeId: string): boolean {
   if (t === undefined) return false;
-  const ir = L.mapTypeOf(t);
-  return ir !== null && ir.kind === "record" && ir.shapeId === shapeId;
+  try {
+    const ir = L.mapTypeOf(t);
+    return ir !== null && ir.kind === "record" && ir.shapeId === shapeId;
+  } catch (e) {
+    // A type with no lowering is not the shape: the walk goes on.
+    if (e instanceof PoisonError) return false;
+    throw e;
+  }
 }
 
 /** The view pass met `value` — a function-typed field read of a viewed

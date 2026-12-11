@@ -9971,7 +9971,9 @@ printing agree with Node. A function stored into such a field that is
 not a literal of it (a named function, `{ addOnce: named }`) still
 refuses by name, at the store, with S115's "'any' value flowing into a
 typed slot" diagnostic. A class's method is not a field and keeps (d)'s
-callback-parameter refusal. **Tested by:**
+callback-parameter refusal. So do fields the arm does not reach: one typed
+through a function-type alias (`add: Cb`), one inherited through `extends`,
+and one with a computed or numeric name. **Tested by:**
 `packages/compiler/test/wasm-field-arm.test.ts` (FA-01 to FA-07, on
 wasm and wasm-native) and `tests/corpus/3123-field-arm-contacts.ts`.
 Measured against Node v24.18.1.
