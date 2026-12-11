@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* Generates packages/runtime/src/scr_ossl_prefix.h — the vendored
+/* Generates packages/runtime/src/shared/scr_ossl_prefix.h — the vendored
  * OpenSSL's symbol prefix: one `#define X scr_ossl_X` for every global
  * symbol the no-asm libssl + libcrypto build defines. The archive
  * backend/openssl-build.ts builds renames exactly these names in every
@@ -34,7 +34,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const outPath = join(root, "packages/runtime/src/scr_ossl_prefix.h");
+const outPath = join(root, "packages/runtime/src/shared/scr_ossl_prefix.h");
 const args = process.argv.slice(2);
 const check = args.includes("--check");
 const { resolveCc } = await import(join(root, "packages/compiler/dist/backend/cc/toolchain.js"));

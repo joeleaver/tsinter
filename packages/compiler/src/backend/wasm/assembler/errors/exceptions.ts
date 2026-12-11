@@ -4,7 +4,7 @@
  * highWaterMark, an unknown encoding), and the named traps and refusals.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import type { LlClassMeta } from "../../../llvm/classes.js";
+import type { LlClassMeta } from "../../../shared/class-graph.js";
 import { CI_PRE, CLASS_VT, type ClassInfo } from "../../classes.js";
 import { Code } from "../../code.js";
 import { addZeroTailType } from "../../codeb/state.js";

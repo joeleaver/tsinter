@@ -30,7 +30,7 @@
 
 /* The prelude: the shared text (scr_web_prelude.h — the wasm engine
  * embeds the same bytes), called with the host object built below. */
-#include "scr_web_prelude.h"
+#include "shared/scr_web_prelude.h"
 
 /* ── island timers (AbortSignal.timeout) ──────────────────────────────
  * One-shot engine callbacks on the loop's monotonic clock, armed by the
@@ -252,7 +252,7 @@ static JSValue web_host_uuid(JSContext *ctx, JSValueConst this_val, int argc,
  * scr_tz_resolve). A zone the table does not name gets ICU's fallback for
  * an unknown zone, "GMT±hh:mm" of its offset (Node: TZ=Invalid/Zone prints
  * "(GMT+00:00)"). */
-#include "scr_zone_names.h"
+#include "shared/scr_zone_names.h"
 
 static long long web_days_from_civil(long long y, int m, int d) {
   y -= m <= 2;

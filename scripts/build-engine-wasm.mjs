@@ -8,7 +8,7 @@
  * engine.ts), re-indexing it in place through the relocation sections, so
  * a compile never needs clang or wasi-libc. This script is the maintainer
  * half: run it after changing isl_core.c, the island sources it shares with
- * the native island (packages/runtime/src/scr_web_prelude.h — the web
+ * the native island (packages/runtime/src/shared/scr_web_prelude.h — the web
  * globals; wasm-island-engine.test.ts goes red when the artifact's copy is
  * stale — scr_island_math.h, scr_jsmath.h, scr_ieee754.cc), or bumping the
  * vendored engine or vendor/v8-ieee754.
@@ -57,7 +57,7 @@ const vendor = join(root, "packages/runtime/vendor/quickjs-ng");
 const outDir = join(root, "packages/runtime/vendor/quickjs-ng-wasm");
 const coreDir = join(root, "packages/runtime/src/wasm");
 const coreSrc = join(coreDir, "isl_core.c");
-// The shared web prelude (scr_web_prelude.h) lives beside the native runtime.
+// The shared web prelude (shared/scr_web_prelude.h) lives in the runtime src dir.
 const runtimeSrc = join(root, "packages/runtime/src");
 const ieeeVendor = join(root, "packages/runtime/vendor/v8-ieee754");
 const CLANG = "/usr/bin/clang-21";
@@ -161,7 +161,7 @@ function build(dir) {
       "-ffile-prefix-map=" + root + "=.",
       "-I", join(ieeeVendor, "shim"),
       "-I", ieeeVendor,
-      "-c", join(runtimeSrc, "scr_ieee754.cc"),
+      "-c", join(runtimeSrc, "shared", "scr_ieee754.cc"),
       "-o", ieeeObj,
     ],
     { env, stdio: "inherit" },

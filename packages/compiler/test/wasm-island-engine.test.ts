@@ -506,8 +506,8 @@ describe("E1: __island_eval through the engine", () => {
   });
 });
 
-const PRELUDE_JS = join(dirname(engineArtifactPath()), "../../src/scr_web_prelude.js");
-const PRELUDE_H = join(dirname(engineArtifactPath()), "../../src/scr_web_prelude.h");
+const PRELUDE_JS = join(dirname(engineArtifactPath()), "../../src/shared/scr_web_prelude.js");
+const PRELUDE_H = join(dirname(engineArtifactPath()), "../../src/shared/scr_web_prelude.h");
 
 describe("E2: the web globals are the native island's own text", () => {
   test("scr_web_prelude.h is the generator's rendering of scr_web_prelude.js (a hand-edited header goes red here)", () => {
