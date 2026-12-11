@@ -101,8 +101,6 @@ const SIZE_PENDING = [
   "frontend/lowering/exprs/expr-inner.ts",
   // one 1234-line function (lowerObjectLiteralCore); cut in a later refactor unit, not a pure move
   "frontend/lowering/exprs/object-literal.ts",
-  // one 942-line function (lowerBinary); cut in a later refactor unit, not a pure move
-  "frontend/lowering/exprs/binary.ts",
   // one 2100-line function (mapTypeInner) and the five functions that assign its module-level counters with it (an ES module binding is assigned only in its own module); cut in a later refactor unit, not a pure move
   "frontend/types/map-type.ts",
 ];
