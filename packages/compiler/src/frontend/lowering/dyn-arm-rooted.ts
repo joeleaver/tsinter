@@ -9,6 +9,7 @@ import type { IrType } from "../../ir/nodes.js";
 import { PoisonError } from "./lower-errors.js";
 import { dynArmResult, isDynArmSite, stripParens } from "./dyn-arm.js";
 import { armBag } from "./dyn-arm-bag.js";
+import { armKeyedRead } from "./dyn-arm-keyed.js";
 import { armForOfLiteral } from "./dyn-arm-forof.js";
 import { armableLiteralMethod, armMethodCall } from "./dyn-arm-method.js";
 
@@ -185,7 +186,9 @@ export function armRooted(L: Lowerer, node: ts.Node): boolean {
   if (!ts.isExpression(node)) return false;
   if (ts.isAsExpression(node) || ts.isTypeAssertion(node)) return isDynArmSite(L, node) || armCast(L, node);
   if (ts.isParenthesizedExpression(node) || ts.isNonNullExpression(node)) return armRooted(L, node.expression);
-  if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) return armRooted(L, node.expression);
+  if (ts.isPropertyAccessExpression(node)) return armRooted(L, node.expression);
+  // (a typed array or tuple read with a key on the arm, dyn-arm-keyed.ts)
+  if (ts.isElementAccessExpression(node)) return armRooted(L, node.expression) || armKeyedRead(L, node);
   if (ts.isCallExpression(node)) return armRooted(L, stripParens(node.expression)) || armResultCall(L, node) || armMethodCall(L, node);
   // (L) `await f(…)` of an async function on the result arm (dyn-arm-async.ts).
   if (ts.isAwaitExpression(node)) {
