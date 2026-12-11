@@ -46,7 +46,7 @@ export function cjsScalarLiteral(e: ts.Expression): boolean {
  * typed-but-unmappable initializers keep the %init-local adoption). */
 /** GH #183/#185: an untyped `new Map()` / `new WeakMap()` / `new WeakSet()`
  * (no arguments, the standard library's class): the dynamic container
- * object classes/new.ts builds. */
+ * object classes/new-collections.ts builds. */
 export function untypedContainerNew(L: Lowerer, init: ts.Expression | undefined): boolean {
   if (init === undefined) return false;
   let e: ts.Expression = init;

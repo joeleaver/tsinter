@@ -18,7 +18,7 @@
  * (Node's "past times" shape — the row pins TYPE only, never the exact
  * value); everything else throws Node's exact ERR_INVALID_ARG_TYPE, with
  * its own typo ("an Time in seconds") preserved verbatim. Node's Date arm
- * is UNREACHABLE BY CONSTRUCTION here (classes/new.ts refuses
+ * is UNREACHABLE BY CONSTRUCTION here (classes/new-builtins.ts refuses
  * `new Date(...)`; no "date" kind in DYN_HANDLE_KINDS) — no arm, no entry.
  *
  * fs.existsChk (:381) — cb must be a function (the ONE throwing arm);
