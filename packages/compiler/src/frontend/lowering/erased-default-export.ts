@@ -10,8 +10,9 @@
  * every expression default is), and a name nothing put there throws Node's
  * `ReferenceError: <name> is not defined` at the statement.
  *
- * Collection (modules/globals.ts collectGlobals) therefore registers the
- * default's own snapshot storage for such a default instead of the alias
+ * Collection (modules/globals-exports.ts collectDefaultExportGlobal)
+ * therefore registers the default's own snapshot storage for such a
+ * default instead of the alias
  * plumbing an entity-name default of a real binding gets, and the
  * statement assigns it (lowerDefaultExport):
  *
