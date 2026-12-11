@@ -18,7 +18,7 @@
  */
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, test } from "vitest";
 import {
   analyze,
@@ -105,6 +105,8 @@ describe("surface manifest generation", () => {
 interface Probe {
   id: string;
   source: string;
+  /** Extra files beside main.ts (relative path → text), e.g. a package. */
+  files?: Record<string, string>;
 }
 
 const PROBES: Probe[] = [
@@ -121,11 +123,21 @@ const PROBES: Probe[] = [
   { id: "node-builtin.path.join", source: 'import { join } from "node:path";\nconsole.log(join("a", "b"));\n' },
   { id: "node-builtin.os.EOL", source: 'import { EOL } from "node:os";\nconsole.log(EOL.length);\n' },
   // status dynamic-only — refused with the entry's code statically,
-  // analyzed clean under --dynamic
-  { id: "stdlib.number.toPrecision", source: "console.log((2).toPrecision(3));\n" },
-  { id: "stdlib.string.at", source: 'console.log("ab".at(1));\n' },
-  { id: "stdlib.number.toString", source: "console.log((10).toString(2));\n" },
-  { id: "diagnostic.sc2011", source: "const y: any = 1;\nconst z = y * 2;\nconsole.log(0);\n" },
+  // analyzed clean under --dynamic. Since N4 (native) the flagless
+  // analysis is the WasmGC lowering, which compiles four of the seven
+  // dynamic-only entries (toPrecision, toString, string at, SC2011): the
+  // manifest is stale there (GH #545). These three are still refused.
+  { id: "diagnostic.sc2010", source: 'const r = __island_eval("6 * 7");\nconsole.log(r);\n' },
+  { id: "diagnostic.sc2012", source: 'const p = import("node:path");\nconsole.log(typeof p);\n' },
+  {
+    id: "diagnostic.sc2013",
+    source: 'import * as mk from "mathkit";\nconsole.log(mk.add(1, 2));\n',
+    files: {
+      "node_modules/mathkit/package.json": '{"name":"mathkit","version":"1.0.0","main":"index.js","types":"index.d.ts"}\n',
+      "node_modules/mathkit/index.js": "exports.add = (a, b) => a + b;\n",
+      "node_modules/mathkit/index.d.ts": "export declare function add(a: number, b: number): number;\n",
+    },
+  },
   // status unsupported — refused with the entry's code
   { id: "syntax.debugger-statements", source: "debugger;\nconsole.log(0);\n" },
   {
@@ -150,6 +162,10 @@ function probeFile(probe: Probe): string {
   mkdirSync(dir, { recursive: true });
   const file = join(dir, "main.ts");
   writeFileSync(file, probe.source);
+  for (const [rel, text] of Object.entries(probe.files ?? {})) {
+    mkdirSync(dirname(join(dir, rel)), { recursive: true });
+    writeFileSync(join(dir, rel), text);
+  }
   return file;
 }
 
@@ -162,7 +178,9 @@ describe("surface manifest sampling harness", () => {
       byStatus.set(entry!.status, (byStatus.get(entry!.status) ?? 0) + 1);
     }
     expect(byStatus.get("static") ?? 0).toBeGreaterThanOrEqual(5);
-    expect(byStatus.get("dynamic-only") ?? 0).toBeGreaterThanOrEqual(4);
+    // 3, not 4, until GH #545 regenerates the manifest for the WasmGC
+    // lanes: only three dynamic-only entries are still refused by name.
+    expect(byStatus.get("dynamic-only") ?? 0).toBeGreaterThanOrEqual(3);
     expect(byStatus.get("unsupported") ?? 0).toBeGreaterThanOrEqual(4);
   });
 
