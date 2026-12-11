@@ -371,6 +371,13 @@ function f(): void {
   console.log(take(xs), xs);
 }
 f();` },
+  { id: "EVOLVE-16 S115 (PR A amendment): an evolved binding returned as number[], widened to any[] by typed code, stops at the fence on a write that does not fit", entry: "main.ts",
+    src: `function g(): number[] { const xs = []; xs.push(1); return xs; }
+console.log("before");
+const h: any[] = g();
+h.push("s");
+console.log(h);`,
+    fence: { text: /Cannot store a value that is not a number into a 'number\[\]' element shared from typed code \(it holds numbers only — SEMANTICS\.md S115\)/, stdout: "before\n" } },
 ]);
 
 describe("Iterable<T> parameters in library mode", () => {
