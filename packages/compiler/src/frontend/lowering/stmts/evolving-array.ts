@@ -23,8 +23,9 @@
  * (the narrowing of Joe's ruling 1, 2026-12-11): a typed slot of that
  * array type, readonly or not (`take(xs)`, an annotated `return xs`); an
  * `Iterable` parameter (iterable-params.ts binds it to `E[]`); a
- * standard-library `any` argument (`console.log(xs)`); an unannotated
- * binding (`const keep = xs`: the checker declares it `E[]` itself); or
+ * `console` method's `any` argument (`console.log(xs)`); an unannotated
+ * binding (`const keep = xs`: the checker declares it `E[]` itself, and
+ * its own references are held to these same rules); or
  * a use that hands nothing on: a member or element read, `for…of`, a
  * spread, a template span, an equality operand, `typeof`. A read flowing
  * into a WIDER slot (`(a: any[]) => a.push("s")`, `const zs:
@@ -174,20 +175,25 @@ function evolvedArrayTsType(L: Lowerer, decl: ts.VariableDeclaration): Evolved |
   };
   if (!stored.every(fits)) return null;
   const ev = evolved as Evolved;
-  return reads.every((r) => readFlowsAsIs(L, r, ev.ir)) ? ev : null;
+  const seen = new Set<ts.Symbol>([sym]);
+  return reads.every((r) => readFlowsAsIs(L, r, ev.ir, seen)) ? ev : null;
 }
 
 /** Does the read `n` hand the array on only where its evolved type `ir`
  * is exactly what is expected (see the header)? */
-function readFlowsAsIs(L: Lowerer, n: ts.Identifier, ir: IrType): boolean {
+function readFlowsAsIs(L: Lowerer, n: ts.Identifier, ir: IrType, seen: Set<ts.Symbol>): boolean {
   let e: ts.Expression = n;
   while (ts.isParenthesizedExpression(e.parent) || ts.isNonNullExpression(e.parent)) e = e.parent;
   const p = e.parent;
   // uses that hand nothing on
   if ((ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p)) && p.expression === e) return true;
   if (ts.isForOfStatement(p) && p.expression === e) return true;
-  // an unannotated binding takes the read's own type, `E[]` itself
-  if (ts.isVariableDeclaration(p) && p.initializer === e && p.type === undefined) return true;
+  // An unannotated binding takes the read's own type, `E[]` itself: the
+  // same object under another name, so ITS reads must flow as is too (and
+  // it may not be index-written either). A destructuring reads elements.
+  if (ts.isVariableDeclaration(p) && p.initializer === e && p.type === undefined) {
+    return ts.isIdentifier(p.name) ? aliasFlowsAsIs(L, p.name, ir, seen) : true;
+  }
   if (ts.isSpreadElement(p) || ts.isTemplateSpan(p) || ts.isTypeOfExpression(p)) return true;
   if (ts.isBinaryExpression(p)) {
     const k = p.operatorToken.kind;
@@ -197,15 +203,47 @@ function readFlowsAsIs(L: Lowerer, n: ts.Identifier, ir: IrType): boolean {
   // a destination with a stated type
   const ctx = L.checker.getContextualType(e);
   if (ctx === undefined) return false;
+  // An `Iterable` parameter of any element type: only the per-call-site
+  // instance compiles one (iterable-params.ts binds it to `E[]` itself);
+  // every other function with such a parameter is refused (SC2020).
   if (isLibIterableType(L, ctx)) return true;
   if ((ctx.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0) {
-    if (!(ts.isCallExpression(p) || ts.isNewExpression(p)) || !(p.arguments ?? []).some((a) => a === e)) return false;
-    const sig = L.checker.getResolvedSignature(p);
-    const decl = sig ? L.checker.signatureDeclaration(sig) : undefined;
-    return decl !== undefined && L.isStdlibFile(decl.getSourceFile());
+    // Only the console's own methods, which print and keep nothing: other
+    // `any` parameters, the standard library's included, may store the
+    // array (`holder.push(xs)` on an `any[]`) where it is later written as
+    // another type.
+    if (!ts.isCallExpression(p) || !p.arguments.some((a) => a === e)) return false;
+    const callee = p.expression;
+    if (!ts.isPropertyAccessExpression(callee) || !ts.isIdentifier(callee.expression) || callee.expression.text !== "console") return false;
+    const csym = L.checker.getSymbolAtLocation(callee.expression);
+    return csym !== undefined && L.checker.declarationsOf(csym).some((d) => L.isStdlibFile(d.getSourceFile()));
   }
   const want = irOf(L, ctx);
   return want !== null && typeEquals(want, ir);
+}
+
+/** Every reference to the unannotated alias `name` (bound to the evolved
+ * array) reads it in a position `readFlowsAsIs` accepts, and none writes
+ * an element or the length through it. */
+function aliasFlowsAsIs(L: Lowerer, name: ts.Identifier, ir: IrType, seen: Set<ts.Symbol>): boolean {
+  const sym = L.checker.getSymbolAtLocation(name);
+  if (sym === undefined) return false;
+  if (seen.has(sym)) return true;
+  seen.add(sym);
+  let ok = true;
+  const visit = (n: ts.Node): void => {
+    if (!ok) return;
+    if (ts.isIdentifier(n) && n !== name && n.text === name.text && L.checker.getSymbolAtLocation(n) === sym) {
+      const p = n.parent;
+      const member = (ts.isElementAccessExpression(p) || (ts.isPropertyAccessExpression(p) && p.name.text === "length")) && p.expression === n;
+      if (member && isWriteTarget(p)) ok = false;
+      else if (!readFlowsAsIs(L, n, ir, seen)) ok = false;
+      return;
+    }
+    n.forEachChild(visit);
+  };
+  name.getSourceFile().forEachChild(visit);
+  return ok;
 }
 
 /** Is element access or member `p` written (assigned, compound-assigned,

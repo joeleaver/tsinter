@@ -235,7 +235,7 @@ late();` },
   console.log(zs.length, 1 in zs, zs.join());
 }
 holes();` },
-  { id: "EVOLVE-05 a read flowing into a wider slot keeps the checked-dynamic array, and runs as Node", entry: "main.ts",
+  { id: "EVOLVE-05 a read flowing into a wider slot (directly, through an alias, or stored by a standard-library any parameter) keeps the checked-dynamic array, and runs as Node", entry: "main.ts",
     src: `const addAny = (a: any[]): void => { a.push("s"); };
 function viaAny(): void {
   const xs = [];
@@ -257,7 +257,25 @@ function wider(): readonly (number | string)[] {
   xs.push(1);
   return xs;
 }
-console.log(wider().join());` },
+console.log(wider().join());
+function viaArr(): void {
+  const xs = [];
+  xs.push(1);
+  const holder: any[] = [];
+  holder.push(xs);
+  holder[0].push("s");
+  console.log(xs.join(), xs.length);
+}
+viaArr();
+function alias2(): void {
+  const xs = [];
+  xs.push(1);
+  const keep = xs;
+  const zs: (string | number)[] = keep;
+  zs.push("s");
+  console.log(xs.join(), xs.length);
+}
+alias2();` },
 ]);
 
 describe("Iterable<T> parameters in library mode", () => {

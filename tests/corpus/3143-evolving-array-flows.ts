@@ -31,3 +31,21 @@ function wider(): readonly (number | string)[] {
   return xs;
 }
 console.log(wider().join());
+function viaArr(): void {
+  const xs = [];
+  xs.push(1);
+  const holder: any[] = [];
+  holder.push(xs);
+  holder[0].push("s");
+  console.log(xs.join(), xs.length);
+}
+viaArr();
+function alias2(): void {
+  const xs = [];
+  xs.push(1);
+  const keep = xs;
+  const zs: (string | number)[] = keep;
+  zs.push("s");
+  console.log(xs.join(), xs.length);
+}
+alias2();
