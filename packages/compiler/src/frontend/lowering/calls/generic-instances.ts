@@ -9,6 +9,7 @@ import { typeKey } from "../../../ir/nodes.js";
 import type { ClassInfo } from "../classes/class-info.js";
 import { keyofConstrainedTypeParams } from "./generic-bindings.js";
 import { implicitCallInstance } from "./implicit-instances.js";
+import { armGenericCall } from "./arm-generic-calls.js";
 import type { ParamShape } from "./params.js";
 import { fenceGenericSignatureResult } from "./signatures.js";
 
@@ -179,6 +180,10 @@ export function genericFnOf(L: Lowerer, ident: ts.Identifier): GenericFnInfo | n
    * `<qualifiedName>%<n>`, and every call lowers to a direct `call` of that
    * instance. */
   export function lowerGenericCall(L: Lowerer, expr: ts.CallExpression, info: GenericFnInfo): IrExpr {
+    // U2a: an argument on the dynamic arm at a `T`-typed parameter binds T
+    // to the dynamic value (arm-generic-calls.ts).
+    const armed = armGenericCall(L, expr, info);
+    if (armed !== null) return armed;
     const loc = locOf(expr);
     const instance = info.implicitParams
       ? implicitCallInstance(L, expr, info)
@@ -208,36 +213,7 @@ export function genericFnOf(L: Lowerer, ident: ts.Identifier): GenericFnInfo | n
     if (!rsig || rsig.getParameters().length !== info.decl.parameters.length) {
       L.unsupported("SC1090", expr, "this call form");
     }
-    // Per-param shapes from the RESOLVED signature (types substituted) plus
-    // the declaration's modes: rest stays the resolved array, a default's
-    // ABI union is synthesized over the resolved body type — exactly the
-    // paramShape rules, applied to post-substitution types.
-    const params: ParamShape[] = [];
-    rsig.getParameters().forEach((p, i) => {
-      const declParam = info.decl.parameters[i]!;
-      const pt = L.checker.getTypeOfSymbol(p);
-      const mapped = L.mapTypeOf(pt);
-      if (!mapped || mapped.kind === "void") L.badType(expr.arguments[i] ?? expr, pt);
-      if (declParam.dotDotDotToken) {
-        if (mapped.kind !== "array") L.badType(expr.arguments[i] ?? expr, pt);
-        params.push({ type: mapped, mode: "rest" });
-      } else if (declParam.initializer) {
-        if (mapped.kind === "dyn" || mapped.kind === "jsval") {
-          // Dynamic-tier default: the slot holds its tier's undefined
-          // directly (paramShape's rule — declareParams tests at runtime).
-          params.push({ type: mapped, mode: "omittable", bodyType: mapped });
-        } else {
-          const bodyType = L.stripUndefinedArm(mapped);
-          L.checkDefaultParamBodyType(declParam, bodyType);
-          params.push({ type: L.withUndefinedArm(bodyType), mode: "omittable", bodyType });
-        }
-      } else {
-        if (declParam.questionToken && !L.bareUndefinedArmedUnion(mapped)) {
-          L.unsupported("SC1090", declParam, `optional parameters of type '${L.fmt(mapped)}'`);
-        }
-        params.push({ type: mapped, mode: declParam.questionToken ? "omittable" : "required" });
-      }
-    });
+    const params = instanceParamShapes(L, expr, info, rsig.getParameters().map((p) => L.checker.getTypeOfSymbol(p)));
     const retTs = L.checker.getReturnTypeOfSignature(rsig);
     const returnType = L.mapTypeOf(retTs);
     if (!returnType) {
@@ -274,6 +250,39 @@ export function genericFnOf(L: Lowerer, ident: ts.Identifier): GenericFnInfo | n
     return internGenericInstance(L, expr, info, params, returnType, (tsBindings) =>
       L.inferTypeParamBindings(expr, info, rsig, tsBindings),
     );
+  }
+
+/** Per-param shapes of an instance whose parameters have the (substituted)
+   * types `types`, plus the declaration's modes: rest stays the resolved
+   * array, a default's ABI union is synthesized over the resolved body type
+   * — exactly the paramShape rules, applied to post-substitution types. */
+  export function instanceParamShapes(L: Lowerer, expr: ts.CallExpression, info: GenericFnInfo, types: readonly ts.Type[]): ParamShape[] {
+    const params: ParamShape[] = [];
+    types.forEach((pt, i) => {
+      const declParam = info.decl.parameters[i]!;
+      const mapped = L.mapTypeOf(pt);
+      if (!mapped || mapped.kind === "void") L.badType(expr.arguments[i] ?? expr, pt);
+      if (declParam.dotDotDotToken) {
+        if (mapped.kind !== "array") L.badType(expr.arguments[i] ?? expr, pt);
+        params.push({ type: mapped, mode: "rest" });
+      } else if (declParam.initializer) {
+        if (mapped.kind === "dyn" || mapped.kind === "jsval") {
+          // Dynamic-tier default: the slot holds its tier's undefined
+          // directly (paramShape's rule — declareParams tests at runtime).
+          params.push({ type: mapped, mode: "omittable", bodyType: mapped });
+        } else {
+          const bodyType = L.stripUndefinedArm(mapped);
+          L.checkDefaultParamBodyType(declParam, bodyType);
+          params.push({ type: L.withUndefinedArm(bodyType), mode: "omittable", bodyType });
+        }
+      } else {
+        if (declParam.questionToken && !L.bareUndefinedArmedUnion(mapped)) {
+          L.unsupported("SC1090", declParam, `optional parameters of type '${L.fmt(mapped)}'`);
+        }
+        params.push({ type: mapped, mode: declParam.questionToken ? "omittable" : "required" });
+      }
+    });
+    return params;
   }
 
 /** The one instance table both instantiation routes share: key identity IS

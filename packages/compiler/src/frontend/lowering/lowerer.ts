@@ -583,6 +583,9 @@ export class Lowerer {
    * engine handle (a dynamic import's namespace object) — paramShape's
    * early-out. */
   readonly jsvalParamOverrides = new Set<ts.ParameterDeclaration>();
+  /** The parameters a call site's armed closure holds on the dynamic arm
+   * while it lowers (calls/arm-binding-calls.ts; dyn-arm.ts dynArmParam). */
+  readonly scopedArmParams = new Set<ts.ParameterDeclaration>();
   /** Unit U2a (dyn-arm.ts): the crossings this pass lowers on the DYNAMIC
    * ARM (keys of the casts, initializers and `param:` parameters a
    * previous pass's S125 (c) judgement refused). */

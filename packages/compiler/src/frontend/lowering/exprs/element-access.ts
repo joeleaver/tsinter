@@ -28,6 +28,7 @@ import { expandoMemberRead } from "../lower-expando.js";
 import { lowerUnionKeyedRead } from "./field-read.js";
 import { symbolFieldTarget } from "./field-target.js";
 import { checkedDynKeyGet, inheritedKeyReadHelper } from "./keyed-reads.js";
+import { armKeyedRead } from "../dyn-arm-keyed.js";
 import { bindOnce } from "./operands.js";
 import { chainTailClaimed, chainGuardedByQuestionDot } from "./optional-chain.js";
 import { asDynOperand } from "./unary.js";
@@ -166,6 +167,11 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
     const receiverIr = neverTaintedJsType(L, expr.expression, L.typeOf(expr.expression))
       ? null
       : L.mapTypeOf(L.typeOf(expr.expression));
+    // U2: a typed array or tuple read with a key on the dynamic arm reads
+    // off the array's live view (dyn-arm-keyed.ts).
+    if (receiverIr !== null && armKeyedRead(L, expr)) {
+      return islandElementRead(L, expr, L.jsvalIn(L.lowerExpr(expr.expression), expr.expression));
+    }
     if (receiverIr?.kind === "jsval") {
       // Dispatch follows the RUNTIME world (383(d)): a checker-'any'
       // receiver whose value LOWERED checked-dynamic (`bag.list[0]` where

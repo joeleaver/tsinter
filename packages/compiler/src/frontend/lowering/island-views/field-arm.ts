@@ -28,8 +28,11 @@
  *   its store into the armed field is the refused copy S115 (d) names (the
  *   adapter would copy each dynamic argument into typed storage).
  *
- * Where the field has no declaration or literal the program declares (a
- * library type), nothing is armed and the view's refusal stands. */
+ * The declarations walked are the program's own: its modules and its
+ * ambient declaration files (an engine's `declare interface` the program's
+ * literals implement). Where the field has no declaration or literal the
+ * program declares (a standard-library or npm package type), nothing is
+ * armed and the view's refusal stands. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, JSVAL, type IrExpr, type IrType } from "../../../ir/nodes.js";
@@ -81,6 +84,15 @@ function memberParams(m: ts.Node, name: string): ts.NodeArray<ts.ParameterDeclar
   return null;
 }
 
+/** A file whose declarations are the program's own: one of its modules, or
+ * an ambient declaration file of the project (`declare interface …` that
+ * the program's literals implement) — not the standard library's, and not
+ * an npm package's. */
+function programDeclared(L: Lowerer, sf: ts.SourceFile): boolean {
+  if (L.fileTag.has(sf)) return true;
+  return sf.isDeclarationFile && !L.isStdlibFile(sf) && !L.isNpmFile(sf) && !sf.fileName.includes("/node_modules/");
+}
+
 /** Does `t` map to the record shape `shapeId`? */
 function mapsTo(L: Lowerer, t: ts.Type | undefined, shapeId: string): boolean {
   if (t === undefined) return false;
@@ -105,7 +117,7 @@ export function recordFieldArm(L: Lowerer, value: IrExpr, ft: IrType & { kind: "
     }
   };
   for (const sf of L.program.getSourceFiles()) {
-    if (!L.fileTag.has(sf)) continue;
+    if (!programDeclared(L, sf)) continue;
     ts.walkPreorder(sf, (n) => {
       const members =
         ts.isObjectLiteralExpression(n) ? n.properties

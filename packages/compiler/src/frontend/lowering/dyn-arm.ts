@@ -287,6 +287,9 @@ export function dynArmForOf(L: Lowerer, id: ts.Node): boolean {
 
 /** A function literal's parameter that takes the dynamic arm. */
 export function dynArmParam(L: Lowerer, param: ts.ParameterDeclaration): boolean {
+  // A parameter of the closure a call site builds with it on the arm
+  // (calls/arm-binding-calls.ts), while that closure lowers.
+  if (L.scopedArmParams.size > 0 && L.scopedArmParams.has(param)) return true;
   if (L.dynArmSites.size === 0) return false;
   const k = dynArmKey(param);
   // `fparam:` — the field arm (island-views/field-arm.ts): a parameter of a
