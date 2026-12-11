@@ -19,7 +19,7 @@
 //  - the merge path's guard `shape.indexValue &&` becomes the type predicate
 //    `isIndexSignatureShape(shape) &&` (same truth value), so the merge lowering sees
 //    `shape.indexValue` defined through its parameter type, as the inline code did;
-//  - EDITS: seven comments whose "above"/"below"/"the property loop" pointed at code
+//  - EDITS: eight comments whose "above"/"below"/"the property loop" pointed at code
 //    that is now in another function name that function;
 //  - the file's header comment names the siblings.
 // Run from the repo root: node tools/split/ol1-object-literal.mjs
