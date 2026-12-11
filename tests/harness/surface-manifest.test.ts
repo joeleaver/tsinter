@@ -178,8 +178,11 @@ describe("surface manifest sampling harness", () => {
       byStatus.set(entry!.status, (byStatus.get(entry!.status) ?? 0) + 1);
     }
     expect(byStatus.get("static") ?? 0).toBeGreaterThanOrEqual(5);
-    // 3, not 4, until GH #545 regenerates the manifest for the WasmGC
-    // lanes: only three dynamic-only entries are still refused by name.
+    // TEMPORARY floor of 3 (was 4). The manifest still projects the legacy
+    // lowering, and on the WasmGC lanes only three of its dynamic-only
+    // entries are still refused by name. GH #545 regenerates the manifest
+    // from the WasmGC lowering and brings this floor back to the full set
+    // of reachable entries.
     expect(byStatus.get("dynamic-only") ?? 0).toBeGreaterThanOrEqual(3);
     expect(byStatus.get("unsupported") ?? 0).toBeGreaterThanOrEqual(4);
   });
