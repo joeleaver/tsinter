@@ -1122,6 +1122,9 @@ const CLAIM_FLOOR: string[] = [
   "3120-record-define-heard.ts",
   "3121-record-define-strict.ts",
   "3122-record-define-sloppy/main.ts",
+  // SEMANTICS.md S115 field-arm and S125 (N) amendments (Playweft's
+  // matched.ts contact sides).
+  "3123-field-arm-contacts.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",
