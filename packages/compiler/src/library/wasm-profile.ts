@@ -74,6 +74,13 @@ export function wasmProfileDiag(path: string, detail: string): ScrDiagnostic {
 
 const NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
+/** A format-1 profile's refusal (N4 (native), design D3/D5): the C
+ * static-archive library mode it configured is gone, and the format-2
+ * mode is the only library mode. The CLI says the same before it reads
+ * anything else. */
+export const FORMAT1_PROFILE_REMOVED =
+  "a format-1 profile (the C static-archive library mode) was removed at N4 (native); --lib builds the WasmGC library mode (--backend wasm), whose profile is format 2 (docs/design/wasm-library-mode.md)";
+
 export function loadWasmProfile(path: string): { ok: true; profile: WasmLibProfile } | { ok: false; diagnostics: ScrDiagnostic[] } {
   const bad = (detail: string) => ({ ok: false as const, diagnostics: [wasmProfileDiag(path, detail)] });
   let raw: unknown;
@@ -84,6 +91,7 @@ export function loadWasmProfile(path: string): { ok: true; profile: WasmLibProfi
   }
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return bad("the top level must be an object");
   const o = raw as Record<string, unknown>;
+  if (o["profile_format"] === 1) return bad(FORMAT1_PROFILE_REMOVED);
   const known = new Set(["profile_format", "emission", "name", "report", "alloc", "max_import_params", "max_depth", "budget", "exports", "imports"]);
   for (const k of Object.keys(o)) if (!known.has(k)) return bad(`unknown key '${k}'`);
   if (o["profile_format"] !== 2) return bad("'profile_format' must be 2");

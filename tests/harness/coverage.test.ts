@@ -2,7 +2,6 @@ import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { analyze, renderCoverage } from "@tsinter/compiler";
-import { LEGACY_LANES } from "./legacy-lanes.js";
 import { shardSelect, shardSuffix } from "./shard.js";
 
 const repoRoot = join(import.meta.dirname, "../..");
@@ -20,8 +19,10 @@ test("mixed program: percentage and grouped blockers", async () => {
 });
 
 test("dynamic-capable blockers split from static rejections", async () => {
-  // SC2010/SC2011/SC2012 sites group under "runs with --dynamic";
-  // constructs no flag fixes stay under "blockers".
+  // SC2010-family sites group under "runs with --dynamic"; constructs no
+  // flag fixes stay under "blockers". (On the WasmGC lowering, the
+  // default since N4, the fixture's `any` arithmetic and the .at() /
+  // .toPrecision() calls compile statically; __island_eval stays.)
   await expect(report(fixture("dynamic-mix.ts"))).toMatchFileSnapshot(
     "__snapshots__/coverage-dynamic-mix.txt",
   );
@@ -182,10 +183,3 @@ function sweepCorpus(opts: { backend?: "wasm" }): void {
 const SWEEP_TIMEOUT = 900_000;
 
 test(`every corpus program is 100% static (corpus and coverage agree${shardSuffix()})`, () => sweepCorpus({ backend: "wasm" }), SWEEP_TIMEOUT);
-
-// The same sweep on the legacy c/llvm settings (no backend named), off unless
-// SCRIPTC_LEGACY_LANES=1 (legacy-lanes.ts). Five programs are red there, all
-// true native refusals the WasmGC lanes do not have (GH #266): 911 and 2486
-// (SC1090, S125 copies), 2961 (SC2012, toString(radix)), 2964 (SC2011, any[])
-// and 2567 (a deferred fence: a concise lambda calling a const-bound lambda).
-(LEGACY_LANES ? test : test.skip)(`legacy lanes: every corpus program is 100% static${shardSuffix()}`, () => sweepCorpus({}), SWEEP_TIMEOUT);

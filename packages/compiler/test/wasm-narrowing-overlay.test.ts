@@ -124,13 +124,4 @@ describe("N3 narrowing overlay: no stale narrowed read", () => {
     };
     expect((await build(true)).equals(await build(false))).toBe(true);
   }, 120_000);
-
-  test("the overlay is the WasmGC lanes' only", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "overlay-lane-"));
-    const entry = join(dir, "main.ts");
-    writeFileSync(entry, "console.log(1);\n");
-    const r = await compile(entry, { outPath: join(dir, "p"), outDir: dir, backend: "c", narrowingOverlay: true });
-    expect(r.ok).toBe(false);
-    expect(r.ok ? "" : r.diagnostics.map((d) => `${d.code} ${d.message}`).join(" ")).toMatch(/^SC3001 .*\(narrowing-overlay:lane\)$/);
-  });
 });

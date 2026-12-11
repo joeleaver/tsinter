@@ -77,14 +77,14 @@ intl.ts:19:17 - error SC2020: 'Number.prototype.toLocaleString with an options b
 
   hint: the embedded data covers DEFAULT options only (decimal notation, up to 3 fraction digits, grouping) — x.toLocaleString("en-US")
 
-intl.ts:22:14 - error SC2020: 'DateTimeFormat.format' is part of the standard library types but has no scriptc lowering yet
+intl.ts:22:14 - error SC2020: 'new Intl.DateTimeFormat beyond the built-in form' is part of the standard library types but has no scriptc lowering yet
 
   21 | // The rest of Intl keeps the ICU story.
   22 | const when = new Intl.DateTimeFormat("en-US").format();
-     |              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     |              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   23 | const dur = new Intl.DurationFormat("en-US").format({ hours: 1, minutes: 23 });
 
-  hint: locale- and ICU-backed behavior lives outside the static runtime (no locale data beyond localeCompare's root collation) — what lowers: a.localeCompare(b), the composed new Intl.NumberFormat("en-US").format(x) and x.toLocaleString("en-US") with default options; format with template literals, toFixed, and toString otherwise
+  hint: the built-in form is new Intl.DateTimeFormat("en-US", { year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "UTC", timeZoneName: "short" }) — other locales and options are ICU data the binary does not carry
 
 intl.ts:23:13 - error SC2020: 'DurationFormat.format' is part of the standard library types but has no scriptc lowering yet
 

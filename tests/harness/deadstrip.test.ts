@@ -76,8 +76,8 @@ test.skipIf(!LEGACY_LANES)("unreached bodies leave no trace in the emitted C", a
 
 /** Compiles an in-repo fixture and returns its diagnostics codes+messages.
  * Deliberately NO backend pin: every program here fails during lowering,
- * before any backend runs — the default is irrelevant by construction, and
- * pinning would claim otherwise. */
+ * before any backend runs, so this is what a flagless (wasm-native) build
+ * reports. */
 async function diagnosticsOf(file: string): Promise<string[]> {
   const outDir = join(cacheDir, "deadstrip-reached");
   const result = await compile(join(repoRoot, file), {

@@ -2,8 +2,8 @@
  * docs/design/narrowing-after-calls.md): the build reports what it checks,
  * a read that is not what the checker narrowed it to stops on the WasmGC
  * lane (SC9003 where the analysis proved it fresh, SC9004 where it called
- * it stale), the legacy lanes refuse the mode by name, and the mode off
- * leaves the module byte for byte as it was. */
+ * it stale), and the mode off leaves the module byte for byte as it
+ * was. */
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,10 +20,10 @@ afterAll(async () => {
   await rm(scratch, { recursive: true, force: true });
 });
 
-async function build(name: string, source: string, narrowingAssert: boolean, backend: "wasm" | "c" = "wasm") {
+async function build(name: string, source: string, narrowingAssert: boolean) {
   const entry = join(scratch, `${name}.ts`);
   await writeFile(entry, source);
-  return compile(entry, { outPath: join(scratch, `${name}-${narrowingAssert}.${backend === "wasm" ? "wasm" : "bin"}`), outDir: join(scratch, `${name}-${narrowingAssert}`), backend, narrowingAssert });
+  return compile(entry, { outPath: join(scratch, `${name}-${narrowingAssert}.wasm`), outDir: join(scratch, `${name}-${narrowingAssert}`), backend: "wasm", narrowingAssert });
 }
 
 /** Runs a module: what it printed, and whether it ended by a trap. */
@@ -155,14 +155,6 @@ if (u.k === "a") { w(); console.log(u.k); console.log(u.v); }
   expect(out.trapped).toBe(true);
   expect(out.stdout).toBe("b\n");
   expect(out.stderr).toMatch(/^tsinter: unsupported: 'u' was narrowed to '\{ k: "a"; v: number; \}', and a write the checker did not track \(such as one inside a called function\) replaced it with a value this use cannot read as .* \[SC9004 at .*stale\.ts:5\]\n$/);
-});
-
-test("the legacy lanes refuse the mode by name", async () => {
-  const r = await build("lane", ORDINARY, true, "c");
-  expect(r.ok).toBe(false);
-  if (r.ok) return;
-  expect(r.diagnostics.map((d) => d.code)).toEqual(["SC3001"]);
-  expect(r.diagnostics[0]!.message).toContain("(narrowing-assert:lane)");
 });
 
 // The mode lowers as main lowers: a spread whose source is a narrowed

@@ -30,6 +30,24 @@ mixins.ts:26:13 - error SC1090: constructing through a class value whose class h
      |             ^~~~~~~
   27 | 
 
+mixins.ts:31:7 - error SC2008: values of type '{ new (...args: any[]): M.(Anonymous class); prototype: M.(Anonymous class); } & typeof Base' cannot be compiled: this intersection resolves to no runtime shape
+
+  30 | // bindings stay unmapped rather than guess.
+  31 | const A1 = M(Base);
+     |       ^~
+  32 | const A2 = M(Base);
+
+  hint: restate the intersection as a single interface or type literal with the combined members; mixin-produced intersections compile where the mixin chain pins one instantiation
+
+mixins.ts:32:7 - error SC2008: values of type '{ new (...args: any[]): M.(Anonymous class); prototype: M.(Anonymous class); } & typeof Base' cannot be compiled: this intersection resolves to no runtime shape
+
+  31 | const A1 = M(Base);
+  32 | const A2 = M(Base);
+     |       ^~
+  33 | const a = new A1();
+
+  hint: restate the intersection as a single interface or type literal with the combined members; mixin-produced intersections compile where the mixin chain pins one instantiation
+
 mixins.ts:33:7 - error SC2008: values of type 'M.(Anonymous class) & Base' cannot be compiled: this intersection resolves to no runtime shape
 
   32 | const A2 = M(Base);

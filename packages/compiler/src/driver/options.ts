@@ -19,32 +19,25 @@ export interface CompileOptions {
    * island constructs are diagnostics and nothing about codegen or linking
    * changes. */
   dynamic?: boolean;
-  /** Code generator for the program TU. Unset (the release default): the
-   * LLVM backend emits LLVM IR text (.ll) that rides the SAME clang
-   * command line in the program-TU seat, and a program outside the LLVM
-   * tier falls back to the reference C backend transparently — the IR is
-   * backend-agnostic, so only the emit retries; CompileResult records the
-   * lane (`backend`, plus `llvmRefusal` when the fallback engaged). ONLY a
-   * tier refusal (LlvmUnsupportedError) falls back — every real diagnostic
-   * and every ICE fails the build on either lane. Explicit `llvm` is the
-   * debugging/CI pin and keeps the fail-loudly contract: an out-of-tier
-   * program is diagnostic SC3001 naming the first unsupported construct,
-   * never a silent lane change. Explicit `c` pins the C backend.
+  /** Code generator. Unset (the default since N4 (native)): `wasm-native`,
+   * or `wasm` for a `library` build. Neither WasmGC lane has a fallback:
+   * an out-of-tier program is diagnostic SC3001 naming the construct.
    *
-   * `wasm` is an EXPLICIT PIN ONLY and joins no fallback chain in either
-   * direction: it emits a WebAssembly module (.wasm bytes at outPath) and
-   * skips clang and the link entirely, so there is no native executable
-   * for the C backend to stand in for and nothing it could fall back to.
-   * Every out-of-tier program is SC3001, unconditionally.
+   * `wasm` emits a WebAssembly module (.wasm bytes at outPath) and skips
+   * clang and the link entirely.
    *
-   * `wasm-native` (native-runner phase N0, an explicit pin, no fallback) is
-   * the wasm module itself made native: the SAME module `wasm` emits,
+   * `wasm-native` is the native build: the SAME module `wasm` emits,
    * translated to C by backend/wasm2c.ts and linked with the native runner
    * (packages/runtime/src/wasmnative: collector, C host, driver) into an
-   * executable at outPath. Out of tier is SC3001 exactly as for `wasm`;
-   * a module the translator or the runner's host cannot take (an import
-   * the host lacks — `host:<import>` — or an instruction outside the
-   * translator's subset — `wasm2c:...`) is SC3001 too, by name. */
+   * executable at outPath. A module the translator or the runner's host
+   * cannot take (an import the host lacks — `host:<import>` — or an
+   * instruction outside the translator's subset — `wasm2c:...`) is SC3001
+   * too, by name, and so is a target the runner's host is not ported to
+   * (`wasm-native:target`: everything but Linux so far).
+   *
+   * `c` and `llvm` are the legacy backends, reachable only by this explicit
+   * pin (the CLI refuses them) until N4 PR 3 deletes them: `llvm` emits a
+   * .ll and refuses out-of-tier programs, `c` emits the reference C. */
   backend?: "c" | "llvm" | "wasm" | "wasm-native";
   /** --npm-static: package names whose shipped, unminified JS compiles
    * STATICALLY as program modules (inference types the bodies; statements
@@ -105,12 +98,12 @@ export interface WasmLibContract {
 }
 
 export type CompileResult =
-  /** `cPath` is the generated program TU next to the binary: the .ll under
-   * the LLVM backend (the default lane), the .c under the C backend (same
-   * seat, same lifecycle — --keep-c in the CLI governs both). `backend` is
-   * the code generator that ACTUALLY emitted the TU; `llvmRefusal` is
-   * present iff the default lane fell back to C, carrying the tier
-   * refusal's machine-readable kind tag ("npmEmbedding", "stmt:...", ...).
+  /** `cPath` is the generated program TU next to the binary: under
+   * wasm-native (the default) the module's C translation, under the
+   * legacy pins the .ll (llvm) or .c (c) — --keep-c in the CLI governs
+   * it. `backend` is the code generator that ACTUALLY emitted the TU;
+   * `llvmRefusal` belongs to the legacy unset-backend fallback, which no
+   * longer runs (unset is wasm-native), and goes with it at N4 PR 3.
    * Under the wasm backend the module IS the artifact: `binaryPath` and
    * `cPath` name the same .wasm file (no separate TU, no link step), which
    * is also how `--no-keep-c` knows there is nothing to delete. */
@@ -144,10 +137,9 @@ export interface AnalyzeOptions {
   npmStatic?: readonly string[] | "auto";
   /** Analyze with the outbound native bindings from this FFI manifest. */
   ffiProfilePath?: string;
-  /** Lower as this backend's build does: "wasm"/"wasm-native" take the
-   * WasmGC lanes' lowering (one dynamic world, undefined slots, the host's
-   * fetch) so the report names what those builds would; default: the
-   * legacy lanes' lowering, as before. */
+  /** The lane whose build the report describes. Both WasmGC lanes take
+   * the same lowering (one dynamic world, undefined slots, the host's
+   * fetch); default: wasm-native, the native build (N4). */
   backend?: "wasm" | "wasm-native";
 }
 

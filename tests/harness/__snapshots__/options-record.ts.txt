@@ -7,14 +7,14 @@ options-record.ts:16:7 - error SC2020: 'AgentOptions' is part of the standard li
 
   hint: the type checker sees the full standard library, but only the supported surface compiles (https://scriptc.dev/limitations)
 
-options-record.ts:17:30 - error SC2020: 'new http.Agent with a non-literal options value' is part of the standard library types but has no scriptc lowering yet
+options-record.ts:17:19 - error SC2020: 'http.Agent' is part of the standard library types but has no scriptc lowering yet
 
   16 | const agentOpts: http.AgentOptions = { maxSockets: 1 };
   17 | const agent = new http.Agent(agentOpts);
-     |                              ^~~~~~~~~
+     |                   ^~~~~~~~~~
   18 | http.get({ port: 80, agent }, () => {});
 
-  hint: spell the options as an object literal at the construction site
+  hint: the type checker sees the full standard library, but only the supported surface compiles (https://scriptc.dev/limitations)
 
 options-record.ts:22:23 - error SC2020: 'get mixing agent: false with createConnection' is part of the standard library types but has no scriptc lowering yet
 

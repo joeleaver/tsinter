@@ -19,7 +19,8 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const NEVER = "if (process.argv.length > 99)";
 const lineOf = (src: string, at: number): number => src.slice(0, at).split("\n").length;
 
-type Lane = "wasm" | "legacy";
+// "default": a flagless analyze(), which lowers for wasm-native.
+type Lane = "wasm" | "default";
 const coverageOf = (file: string, lane: Lane = "wasm") => analyze(file, lane === "wasm" ? { backend: "wasm" } : {}).coverage;
 
 /** [total, failed, island] and the lines of the ledger's fences. */
@@ -125,7 +126,7 @@ describe("a rejection no counted statement answers for", () => {
     ["a statement inside a failed statement's discarded copy", `${GENERIC}  const a = [1].map((y) => {\n    const k = \`\${x}\`;\n    return k;\n  }).join(\`\${x}\`);\n  return a;\n}\n${USE("f")}`, [9, 0, 0], [4, 4, 6], [6]],
     ["a method parameter's default", `class P { m(a = (() => ["x"].includes(Math))()) { return a; } }\n${NEVER} console.log(new P().m());\n`, [3, 0, 0], [1], [1]],
   ];
-  describe.each(["wasm", "legacy"] as const)("%s lane", (lane) => {
+  describe.each(["wasm", "default"] as const)("%s lane", (lane) => {
     test.each(UNCOUNTED)("%s", (name, src, stats, fences, unreached) => {
       const file = join(scratch, `uncounted-${name.replace(/\W+/g, "-")}.js`);
       writeFileSync(file, src);

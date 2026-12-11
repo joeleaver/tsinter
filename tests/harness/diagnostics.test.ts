@@ -32,10 +32,10 @@ describe(`diagnostics corpus (${files.length} programs)`, () => {
       const dynamic = /^\/\/ @dynamic\s*$/.test(
         readFileSync(file, "utf8").split("\n", 1)[0] ?? "",
       );
-      // Deliberately NO backend pin: every program here must fail before
-      // any backend runs (that is the suite's contract), so the default
-      // lane is irrelevant by construction — and riding it proves the
-      // fallback machinery never turns a diagnostic into a build.
+      // Deliberately NO backend pin: the suite renders what a flagless
+      // build reports, and the flagless build is wasm-native (N4). The
+      // programs that only the legacy c/llvm lowering refused (their
+      // constructs compile on the WasmGC lanes) left this corpus at N4.
       const result = await compile(file, { outPath: join(outDir, "never"), outDir, dynamic });
       if (result.ok) {
         expect.unreachable(`${name} compiled successfully but must produce diagnostics`);

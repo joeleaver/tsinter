@@ -508,7 +508,7 @@ test("G06 GEN: a for-of consumer", async () => {
 
 test("G07 GEN: NOT-LIFTED: a generator loop box with an early break still refuses (board #179)", async () => {
   const { diagnostics, survey } = await refuseRow("G07", "function* g(): Generator<number, void, unknown> {\n  const fs: (() => number)[] = [];\n  try {\n    for (let i = 0; i < 5; i++) { const k = i; fs.push(() => k); yield i; }\n  } finally { console.log(fs.map((f) => f()).join(\",\")); }\n}\nfor (const x of g()) { if (x === 2) break; }\nconsole.log(\"after\");", "ts");
-  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (fn:async:boxed-in-loop); build with the LLVM backend (the default) or the reference C backend (--backend c)"]);
+  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (fn:async:boxed-in-loop)"]);
   expect(survey).toEqual(["expr:yieldExpr", "fn:async:boxed-in-loop", "fn:generator"]);
 });
 
@@ -521,13 +521,13 @@ test("G08 GEN: a void yield between side effects", async () => {
 
 test("G09 GEN: NOT-LIFTED: generator loop boxes held across yields still refuse (board #179)", async () => {
   const { diagnostics, survey } = await refuseRow("G09", "function* g(): Generator<number, void, unknown> {\n  const fs: (() => number)[] = [];\n  for (let i = 0; i < 3; i++) { const k = i * 2; fs.push(() => k); yield i; }\n  console.log(fs.map((f) => f()).join(\",\"));\n}\nfor (const x of g()) console.log(\"y\", x);", "ts");
-  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (fn:async:boxed-in-loop); build with the LLVM backend (the default) or the reference C backend (--backend c)"]);
+  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (fn:async:boxed-in-loop)"]);
   expect(survey).toEqual(["expr:yieldExpr", "fn:async:boxed-in-loop", "fn:generator"]);
 });
 
 test("G10 GEN: NOT-LIFTED: a generator while-loop box still refuses (board #179)", async () => {
   const { diagnostics, survey } = await refuseRow("G10", "function* g(): Generator<number, void, unknown> {\n  const fs: (() => number)[] = [];\n  let i = 0;\n  while (i < 3) { const k = i; fs.push(() => k); yield i; i++; }\n  console.log(fs.map((f) => f()).join(\",\"));\n}\nfor (const x of g()) console.log(\"y\", x);", "ts");
-  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (fn:async:boxed-in-loop); build with the LLVM backend (the default) or the reference C backend (--backend c)"]);
+  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (fn:async:boxed-in-loop)"]);
   expect(survey).toEqual(["expr:yieldExpr", "fn:async:boxed-in-loop", "fn:generator"]);
 });
 
@@ -570,12 +570,12 @@ test("G15 GEN: B-i: return inside a generator's finally", async () => {
 // a for-of over this generator meets.
 test("G16 GEN: B-i: a generator of closures over a per-iteration loop binding", async () => {
   const { diagnostics, survey } = await refuseRow("G16", "function* g(): Generator<() => number, void, unknown> {\n  for (let i = 0; i < 3; i++) { const k = i; yield () => k; }\n}\nconst fs = [...g()];\nconsole.log(fs.map((f) => f()).join(\",\"));", "ts");
-  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (fn:async:boxed-in-loop); build with the LLVM backend (the default) or the reference C backend (--backend c)"]);
+  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (fn:async:boxed-in-loop)"]);
 });
 
 test("G16b GEN: B-i: the same generator of closures driven by for-of", async () => {
   const { diagnostics } = await refuseRow("G16b", "function* g(): Generator<() => number, void, unknown> {\n  for (let i = 0; i < 3; i++) { const k = i; yield () => k; }\n}\nconst fs: (() => number)[] = [];\nfor (const f of g()) fs.push(f);\nconsole.log(fs.map((f) => f()).join(\",\"));", "ts");
-  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (fn:async:boxed-in-loop); build with the LLVM backend (the default) or the reference C backend (--backend c)"]);
+  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (fn:async:boxed-in-loop)"]);
 });
 
 test("G17 GEN: B-i: a void yield as a call operand", async () => {
@@ -609,25 +609,25 @@ test("G20 GEN: async twin of G10: a while-loop box written after the await", asy
 
 test("G21 GEN: NOT-LIFTED: a generator for-let head variable captured, with a guard (board #179)", async () => {
   const { diagnostics, survey } = await refuseRow("G21", "function* gen(): Generator<number, void, unknown> {\n  const fns: (() => number)[] = [];\n  let guard = 0;\n  for (let i = 0; i < 3; i++) { fns.push(() => i); yield i; if (++guard > 6) { console.log(\"RUNAWAY i\", i); return; } }\n  console.log(fns.map((f) => f()).join(\",\"));\n}\nfor (const v of gen()) console.log(\"y\", v);", "ts");
-  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (fn:async:boxed-in-loop); build with the LLVM backend (the default) or the reference C backend (--backend c)"]);
+  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (fn:async:boxed-in-loop)"]);
   expect(survey).toEqual(["expr:yieldExpr", "fn:async:boxed-in-loop", "fn:generator"]);
 });
 
 test("G22 GEN: NOT-LIFTED: a generator body box written after the yield (board #179)", async () => {
   const { diagnostics, survey } = await refuseRow("G22", "function* gen(): Generator<number, void, unknown> {\n  const fns: (() => number)[] = [];\n  let k = 0;\n  while (k < 3) { let c = k; fns.push(() => c); yield c; c += 100; k++; }\n  console.log(fns.map((f) => f()).join(\",\"));\n}\nfor (const v of gen()) console.log(\"y\", v);", "ts");
-  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (fn:async:boxed-in-loop); build with the LLVM backend (the default) or the reference C backend (--backend c)"]);
+  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (fn:async:boxed-in-loop)"]);
   expect(survey).toEqual(["expr:yieldExpr", "fn:async:boxed-in-loop", "fn:generator"]);
 });
 
 test("G23 GEN: NOT-LIFTED: a generator for-of binding read after the yield (board #179)", async () => {
   const { diagnostics, survey } = await refuseRow("G23", "function* gen(): Generator<string, void, unknown> {\n  const fns: (() => string)[] = [];\n  for (const s of [\"a\", \"b\"]) { fns.push(() => s); yield s; console.log(\"after yield sees\", s); }\n  console.log(fns.map((f) => f()).join(\",\"));\n}\nfor (const v of gen()) console.log(\"y\", v);", "ts");
-  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (fn:async:boxed-in-loop); build with the LLVM backend (the default) or the reference C backend (--backend c)"]);
+  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (fn:async:boxed-in-loop)"]);
   expect(survey).toEqual(["expr:yieldExpr", "fn:async:boxed-in-loop", "fn:generator"]);
 });
 
 test("G24 GEN: NOT-LIFTED: a generator body box read after the yield (board #179)", async () => {
   const { diagnostics, survey } = await refuseRow("G24", "function* gen(): Generator<number, void, unknown> {\n  let k = 0;\n  const fns: (() => number)[] = [];\n  while (k < 3) { const c = k * 10; fns.push(() => c); yield 0; console.log(\"c after yield\", c); k++; }\n  console.log(fns.map((f) => f()).join(\",\"));\n}\nfor (const v of gen()) console.log(\"y\", v);", "ts");
-  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (fn:async:boxed-in-loop); build with the LLVM backend (the default) or the reference C backend (--backend c)"]);
+  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (fn:async:boxed-in-loop)"]);
   expect(survey).toEqual(["expr:yieldExpr", "fn:async:boxed-in-loop", "fn:generator"]);
 });
 
@@ -672,7 +672,7 @@ test("H04 HOISTVOID: a dropped record field holding a void await, in a try", asy
 
 test("H05 HOISTVOID: NOT-LIFTED: a void await in a ternary arm", async () => {
   const { diagnostics, survey } = await refuseRow("H05", "async function v(): Promise<void> {}\nasync function f(c: boolean): Promise<void> { const x = c ? await v() : 1; console.log(\"x\", x); }\nf(true); f(false);\nconsole.log(\"sync\");", "ts");
-  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (fn:async:await-conditional); build with the LLVM backend (the default) or the reference C backend (--backend c)"]);
+  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (fn:async:await-conditional)"]);
   expect(survey).toEqual(["expr:awaitExpr", "fn:async", "fn:async:await-conditional"]);
 });
 
@@ -1240,19 +1240,19 @@ test("D18 DYNPROMISE: typed and dyn reactions on one promise keep one order", as
 
 test("D19 DYNPROMISE: NOT-LIFTED: an Error-class fulfilment keeps refusing", async () => {
   const { diagnostics, survey } = await refuseRow("D19", "'use strict';\n// a promise whose fulfilment is an Error object, crossing into dyn, plus a string and a bool inner\nfunction id(v) { return v; }\nasync function e() { return new Error('as value'); }\nasync function s() { return 'str'; }\nasync function b() { return false; }\nid(e()).then((v) => console.log('err', v instanceof Error, v.message));\nid(s()).then((v) => console.log('str', v, typeof v));\nid(b()).then((v) => console.log('bool', v, typeof v));\nconsole.log('sync');", "cjs");
-  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (dynFrom:promise:adapt); build with the LLVM backend (the default) or the reference C backend (--backend c)"]);
+  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (dynFrom:promise:adapt)"]);
   expect(survey).toEqual(["dynFrom:promise:adapt"]);
 });
 
 test("D20 DYNPROMISE: NOT-LIFTED: a byte-array fulfilment keeps refusing", async () => {
   const { diagnostics, survey } = await refuseRow("D20", "'use strict';\nfunction id(v) { return v; }\nasync function f() { return new Uint8Array([1, 2]); }\nid(f()).then((v) => console.log('bytes', v.length));\nconsole.log('sync');", "cjs");
-  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (dynFrom:promise:adapt); build with the LLVM backend (the default) or the reference C backend (--backend c)"]);
+  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (dynFrom:promise:adapt)"]);
   expect(survey).toEqual(["dynFrom:promise:adapt"]);
 });
 
 test("D21 DYNPROMISE: NOT-LIFTED: a function fulfilment keeps refusing", async () => {
   const { diagnostics, survey } = await refuseRow("D21", "'use strict';\nfunction id(v) { return v; }\nasync function f() { return () => 3; }\nid(f()).then((v) => console.log('fn', v()));\nconsole.log('sync');", "cjs");
-  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (dynFrom:promise:adapt); build with the LLVM backend (the default) or the reference C backend (--backend c)"]);
+  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (dynFrom:promise:adapt)"]);
   expect(survey).toEqual(["dynFrom:promise:adapt"]);
 });
 

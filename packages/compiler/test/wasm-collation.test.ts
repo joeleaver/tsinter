@@ -14,8 +14,8 @@
  *   2. the RUNTIME: generated programs compiled for the wasm and
  *      wasm-native lanes (one module, one routine) against Node running
  *      the same source — thousands of comparisons and a sort;
- *   3. the c / llvm lanes' ASCII table (scr_string.c) against the model,
- *      and the refusals by name.
+ *   3. the refusals by name (wasm), and the c / llvm lanes' ASCII table
+ *      (scr_string.c) against the model.
  *
  * Node, the oracle, runs with the harness's environment; its default
  * locale's collation must be root's for these rows to mean anything, so
@@ -468,11 +468,9 @@ describe("refusals by name", () => {
     test(id, async () => {
       const file = join(scratch, `refuse-${id}.ts`);
       writeFileSync(file, src + "\n");
-      for (const backend of ["wasm", "c"] as const) {
-        const res = await compile(file, { outPath: join(scratch, `refuse-${id}-${backend}`), outDir: scratch, backend });
-        expect(res.ok).toBe(false);
-        expect(res.diagnostics.map((d) => `${d.code} ${d.message}`).join("\n")).toMatch(want);
-      }
+      const res = await compile(file, { outPath: join(scratch, `refuse-${id}-wasm`), outDir: scratch, backend: "wasm" });
+      expect(res.ok).toBe(false);
+      expect(res.diagnostics.map((d) => `${d.code} ${d.message}`).join("\n")).toMatch(want);
     }, 120_000);
   }
 });

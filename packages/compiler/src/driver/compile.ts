@@ -58,7 +58,11 @@ import { frontendOrGate } from "./frontend.js";
 import { compileWasmLibrary } from "./compile-wasm-library.js";
 
 /** The whole pipeline: load → preflight → lower → validate → emit C → clang. */
-export async function compile(entryPath: string, opts: CompileOptions): Promise<CompileResult> {
+export async function compile(entryPath: string, options: CompileOptions): Promise<CompileResult> {
+  // N4 (native): an unset backend is wasm-native, the native build; a
+  // library build is the WasmGC library mode's, which emits for `wasm`.
+  // c and llvm are reached only by an explicit pin (no CLI path does).
+  const opts: CompileOptions = { ...options, backend: options.backend ?? (options.library !== undefined ? "wasm" : "wasm-native") };
   const wasmLane = opts.backend === "wasm" || opts.backend === "wasm-native" || opts.library !== undefined;
   if (opts.narrowingAssert === true && !wasmLane) {
     // Only the WasmGC emitter builds the checks (backend/wasm/emitter.ts).
@@ -150,10 +154,10 @@ export async function compile(entryPath: string, opts: CompileOptions): Promise<
   await mkdir(opts.outDir, { recursive: true });
   const stem = basename(entryPath).replace(/\.(ts|js|mjs|cjs)$/, "");
 
-  // The wasm lane leaves the pipeline here: its artifact is a WebAssembly
-  // module, so there is no program TU, no clang command line, and no link
-  // — and no fallback either way (an explicit pin is the only way to
-  // reach this, and a refusal is SC3001, never a silent lane change).
+  // The WasmGC lanes (wasm-native, the default, and wasm) leave the
+  // pipeline here: the artifact is a WebAssembly module (wasm-native then
+  // translates and links it), and a refusal is SC3001, never a silent lane
+  // change.
   if (opts.backend === "wasm" || opts.backend === "wasm-native") {
     // The executable path becomes the module path: .exe (the Windows
     // default name) is not what a .wasm is called, and a caller that
@@ -218,7 +222,7 @@ export async function compile(entryPath: string, opts: CompileOptions): Promise<
         if (!(err instanceof Error)) throw err;
         return {
           ok: false,
-          diagnostics: [{ code: "SC3001", message: `${err.message} (wasm-native:target)`, loc: { file: entryPath, start: 0, end: 0 } }],
+          diagnostics: [{ code: "SC3001", message: `${err.message}; the native build needs a Linux host or target, and --backend wasm builds a WebAssembly module on every host (wasm-native:target)`, loc: { file: entryPath, start: 0, end: 0 } }],
           sourceTexts,
           ...irField,
         };

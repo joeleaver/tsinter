@@ -284,24 +284,3 @@ describe("bigint-src.ts against the host BigInt", () => {
     }
   });
 });
-
-describe("the legacy C/LLVM lanes refuse BigInt by name (SC3003), never an internal error", () => {
-  test.for(["c", "llvm"] as const)("--backend %s", async (backend) => {
-    const { compile } = await import("../src/index.js");
-    const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
-    const { tmpdir } = await import("node:os");
-    const { join } = await import("node:path");
-    const dir = mkdtempSync(join(tmpdir(), "tsinter-bigint-legacy-"));
-    try {
-      const file = join(dir, "main.ts");
-      writeFileSync(file, "const n = 2;\nconst b: bigint = 2n ** 70n;\nconsole.log(n, b);\n");
-      const res = await compile(file, { outPath: join(dir, "out"), outDir: dir, backend });
-      expect(res.ok).toBe(false);
-      expect(res.diagnostics.map((d) => d.code)).toEqual(["SC3003"]);
-      expect(res.diagnostics[0]!.message).toContain("are not supported on the legacy C and LLVM backends");
-      expect(res.diagnostics[0]!.loc.start).toBeGreaterThan(0);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});

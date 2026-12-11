@@ -70,10 +70,12 @@ v0.0.18). What we keep, and what changes:
 | Output | native binaries | **standalone wasm modules** |
 | Node platform APIs (fs, net, http…) | supported | out of scope — refused with named diagnostics |
 
-The native backends and C runtime are still present in-tree during the
-transition (they serve as an executable semantics reference and enable
-three-way differential testing: Node vs native vs wasm). They will be removed
-once the wasm lane stands alone.
+The wasm lane now stands alone: a flagless build is `wasm-native` (the wasm
+module translated to C and linked with a native runner), `--backend wasm`
+writes the module itself, and `--backend c|llvm`, `--from-c`, `--ffi` and
+format-1 `--lib` profiles are removed (each is an error naming it). The old
+C and LLVM backends and their C runtime leave the tree in the following
+N4 (native) changes.
 
 ## License
 

@@ -26,7 +26,7 @@ private-members.ts:32:15 - error SC1090: bound method references (call '#m' dire
      |               ^~~~~~~
   33 |     return f;
 
-private-members.ts:44:51 - error SC1090: '#v in …' on 'unknown' receivers (only class-instance receivers — and unions of classes below or beside the declarer — have a static brand answer; narrow first) are not supported yet
+private-members.ts:44:51 - error SC1090: '#v in …' on 'any' receivers (only class-instance receivers — and unions of classes below or beside the declarer — have a static brand answer; narrow first) are not supported yet
 
   43 |   static probe(o: unknown): boolean {
   44 |     return typeof o === "object" && o !== null && #v in o;
