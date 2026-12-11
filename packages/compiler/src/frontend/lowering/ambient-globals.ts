@@ -253,7 +253,7 @@ export function ambientGlobalRootOf(L: Lowerer, e: ts.Expression): ts.Identifier
  * for any dynamic call), undefined when no checked conversion reaches the
  * use's type. A type whose own identity a foreign .d.ts declares (one
  * beside the JavaScript it describes, or a package's: a `declare
- * function`'s type, an interface) has no mapping of its own (map-type.ts,
+ * function`'s type, an interface) has no mapping of its own (map-type-structural.ts,
  * program-dts.ts: its values are the dynamic world's); such a use crosses
  * into the slot it lands in, its contextual type (`const f: (a: number) =>
  * number = hostAdd`), when that maps. A program-owned .d.ts's types map
