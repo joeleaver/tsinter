@@ -1,7 +1,7 @@
 /* Program-owned declaration files: a `.d.ts` that is the program's own
  * vocabulary, not a description of JavaScript someone else wrote.
  *
- * The type mapper's rule for declaration files (map-type.ts, the
+ * The type mapper's rule for declaration files (map-type-structural.ts, the
  * declaration-file fence; record-type.ts, record provenance and the
  * accessor/computed member walks) is that a type declared ONLY in a
  * declaration file is a package's or a JS module's: its values are made by

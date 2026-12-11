@@ -82,8 +82,6 @@ const SIZE_PENDING = [
   "backend/wasm/emitter.ts",
   "frontend/lowering/lowerer.ts",
   // The later waves:
-  // one 2100-line function (mapTypeInner) and the five functions that assign its module-level counters with it (an ES module binding is assigned only in its own module); cut in a later refactor unit, not a pure move
-  "frontend/types/map-type.ts",
 ];
 
 /* Lines as the max-lines rule counts them: ESLint's line split, without

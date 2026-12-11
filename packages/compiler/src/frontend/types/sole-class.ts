@@ -273,7 +273,7 @@ function programInterface(widened: ts.Type, ctx: TypeMapperCtx): ts.Symbol | und
   return ok ? sym : undefined;
 }
 
-/** mapType's interface rule (map-type.ts, before the record mapping):
+/** mapType's interface rule (map-type-callable.ts, before the record mapping):
  * C's instance type when the interface is represented by its sole class,
  * the interface's record in the mixed case (noting its shape), or
  * undefined to continue with the ordinary mapping. `mapRecord` is the
