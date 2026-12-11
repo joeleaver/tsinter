@@ -318,6 +318,59 @@ function f(): void {
   console.log(take(xs), xs.length, xs);
 }
 f();` },
+  { id: "EVOLVE-10 a tagged template hands the array to its tag: keeps the checked-dynamic array", entry: "main.ts",
+    src: `function take(a: readonly number[]): number { return a.length; }
+function tag(s: TemplateStringsArray, ...v: any[]): string { v[0].push("s"); return "t"; }
+function f(): void {
+  const xs = [];
+  xs.push(1);
+  tag\`a\${xs}b\`;
+  console.log(take(xs), xs);
+}
+f();` },
+  { id: "EVOLVE-11 flat() (no static-array lowering) keeps the checked-dynamic array", entry: "main.ts",
+    src: `function take(a: readonly number[]): number { return a.length; }
+function f(): void {
+  const xs = []; xs.push(3); xs.push(1); xs.push(2);
+  console.log(xs.flat(), xs.flat(2));
+  console.log(take(xs), xs);
+}
+f();` },
+  { id: "EVOLVE-12 lastIndexOf() keeps the checked-dynamic array", entry: "main.ts",
+    src: `function take(a: readonly number[]): number { return a.length; }
+function f(): void {
+  const xs = []; xs.push(3); xs.push(1); xs.push(2);
+  console.log(xs.lastIndexOf(2));
+  console.log(take(xs), xs);
+}
+f();` },
+  { id: "EVOLVE-13 toString() keeps the checked-dynamic array", entry: "main.ts",
+    src: `function take(a: readonly number[]): number { return a.length; }
+function f(): void {
+  const xs = []; xs.push(3); xs.push(1); xs.push(2);
+  console.log(xs.join("-"), xs.indexOf(1), xs.includes(3), xs.toString());
+  console.log(take(xs), xs);
+}
+f();` },
+  { id: "EVOLVE-14 a string-keyed element read (xs[\"length\"]) keeps the checked-dynamic array", entry: "main.ts",
+    src: `function take(a: readonly number[]): number { return a.length; }
+function f(): void {
+  const xs = []; xs.push(3); xs.push(1); xs.push(2);
+  console.log(xs["length"]);
+  console.log(take(xs), xs);
+}
+f();` },
+  { id: "EVOLVE-15 a method reached by a string key (xs[\"reverse\"]()) keeps the checked-dynamic array", entry: "main.ts",
+    src: `function take(a: readonly number[]): number { return a.length; }
+function f(): void {
+  const xs = [];
+  xs.push(1); xs.push(2);
+  const h: any[] = [];
+  h.push(xs["reverse"]());
+  h[0].push("s");
+  console.log(take(xs), xs);
+}
+f();` },
 ]);
 
 describe("Iterable<T> parameters in library mode", () => {

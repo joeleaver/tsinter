@@ -16,11 +16,13 @@
  *    itself). An overload signature, a method (an override may take
  *    `any[]`), a function-typed value or a `let`-bound function is not
  *    enough: the body that runs may declare the parameter wider.
- *  - "inert": it hands the array on nowhere: an element read; a member
- *    read on the allowlist below (a callback method only with an inline
- *    arrow that has no parameter for the array; a method returning the
- *    array itself only with its result discarded); for…of; a spread; a
- *    template span; `typeof`; an equality operand; a `console` method's
+ *  - "inert": it hands the array on nowhere: an element read by a
+ *    numeric index (a string key may name a method); a member read on
+ *    the allowlist below, each one the static array lowers (a callback
+ *    method only with an inline arrow that has no parameter for the
+ *    array; a method returning the array itself only with its result
+ *    discarded); for…of; a spread; an untagged template span (a tag
+ *    receives the value itself); `typeof`; an equality operand; a `console` method's
  *    argument; an unannotated alias, whose own references are held to the
  *    same rules.
  *  - false: anything else.
@@ -40,8 +42,8 @@ export type Flow = "slot" | "inert" | false;
  * against `E` (an alias is declared `E[]` itself; on the binding, push and
  * unshift are the evolving stores, held to the element type). */
 const INERT_MEMBERS = new Set([
-  "length", "join", "indexOf", "lastIndexOf", "includes", "at", "slice", "concat", "toString",
-  "toLocaleString", "keys", "values", "entries", "toReversed", "toSorted", "toSpliced", "with", "flat",
+  "length", "join", "indexOf", "includes", "at", "slice", "concat",
+  "keys", "values", "entries", "toReversed", "toSorted", "toSpliced", "with",
   "push", "unshift", "pop", "shift", "splice",
 ]);
 /** Methods that return the receiver itself: inert only when the result is discarded. */
@@ -68,10 +70,16 @@ export function readFlow(L: Lowerer, n: ts.Identifier, ir: IrType, seen: Set<ts.
   let e: ts.Expression = n;
   while (ts.isParenthesizedExpression(e.parent) || ts.isNonNullExpression(e.parent)) e = e.parent;
   const p = e.parent;
-  if (ts.isElementAccessExpression(p) && p.expression === e) return isWriteTarget(p) ? false : "inert";
+  // an element read by a numeric index (a string key may name a method: `xs["reverse"]()`)
+  if (ts.isElementAccessExpression(p) && p.expression === e) {
+    const k = L.checker.getTypeAtLocation(p.argumentExpression);
+    return !isWriteTarget(p) && (k.flags & ts.TypeFlags.NumberLike) !== 0 ? "inert" : false;
+  }
   if (ts.isPropertyAccessExpression(p) && p.expression === e) return memberFlow(p);
   if (ts.isForOfStatement(p) && p.expression === e) return "inert";
-  if (ts.isSpreadElement(p) || ts.isTemplateSpan(p) || ts.isTypeOfExpression(p)) return "inert";
+  if (ts.isSpreadElement(p) || ts.isTypeOfExpression(p)) return "inert";
+  // a template span stringifies the array, unless a tag receives it as a value
+  if (ts.isTemplateSpan(p)) return ts.isTaggedTemplateExpression(p.parent.parent) ? false : "inert";
   if (ts.isBinaryExpression(p)) {
     const k = p.operatorToken.kind;
     if (k === ts.SyntaxKind.EqualsEqualsEqualsToken || k === ts.SyntaxKind.ExclamationEqualsEqualsToken ||
