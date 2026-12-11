@@ -94,6 +94,7 @@ import { dualWidthGate } from "./dual-shape.js";
 import { dualMemberPass } from "./dual-pass.js";
 import { widthCopyPass } from "./width-copies.js";
 import { bigWidenTypeOf, programHoldsBigint } from "./big-widen.js";
+import { fieldArmParamType } from "./island-views/field-arm.js";
 import { collectDynArmSyms, dynArmDecl, dynArmLet, dynArmKey, dynArmResultType } from "./dyn-arm.js";
 import { armInitDecl, armPatternSyms, armRooted, dynArmTypeOf } from "./dyn-arm-rooted.js";
 import { type SpecBinding } from "./dyn-arm-spec.js";
@@ -991,6 +992,7 @@ export class Lowerer {
       // lowering, long after the constructor completes.
       isProgramFile: (sf) => this.fileTag.has(sf),
       dynArmResultType: (decl) => withMapperHook(() => dynArmResultType(this, decl)),
+      dynArmParamType: (decl) => withMapperHook(() => fieldArmParamType(this, decl)),
       programBuiltClassDecl: (decl) => {
         const n = (decl as { name?: ts.Node }).name;
         return n !== undefined && ts.isIdentifier(n) && this.programBuiltClassNames().has(n.text);

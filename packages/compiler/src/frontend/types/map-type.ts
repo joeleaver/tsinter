@@ -411,6 +411,7 @@ function discoverRecordGraph(root: ts.Type, ctx: TypeMapperCtx): Map<ts.Type, ts
     ...(ctx.resolveTypeParam ? { resolveTypeParam: () => ((sensitive = true), null) } : {}),
     ...(ctx.resolveTypeParamTs ? { resolveTypeParamTs: () => ((sensitive = true), null) } : {}),
     ...(ctx.dynArmResultType ? { dynArmResultType: () => ((sensitive = true), null) } : {}),
+    ...(ctx.dynArmParamType ? { dynArmParamType: () => ((sensitive = true), null) } : {}),
   };
   const standIn: IrType = { kind: "record", shapeId: shapes.intern([], false) };
   const saved = {

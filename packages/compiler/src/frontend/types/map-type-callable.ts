@@ -83,6 +83,8 @@ export function mapCallableOrRecordType(
         ts.isParameter(decl) &&
         (decl.questionToken !== undefined || decl.initializer !== undefined);
       let pt = mapType(checker.getTypeOfSymbol(p), ctx);
+      const armP = decl !== undefined && ts.isParameter(decl) && ctx.dynArmParamType !== undefined ? ctx.dynArmParamType(decl) : null;
+      if (armP !== null && pt !== null) pt = armP;
       // A DESTRUCTURED options parameter of an npm package's own JavaScript
       // whose inferred object type does not map (@clack/prompts' spinner:
       // `{ output: n = process.stdout, …, ...I } = {}` infers its `output`

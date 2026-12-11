@@ -287,7 +287,11 @@ export function dynArmForOf(L: Lowerer, id: ts.Node): boolean {
 
 /** A function literal's parameter that takes the dynamic arm. */
 export function dynArmParam(L: Lowerer, param: ts.ParameterDeclaration): boolean {
-  return L.dynArmSites.size > 0 && L.dynArmSites.has(`param:${dynArmKey(param)}`);
+  if (L.dynArmSites.size === 0) return false;
+  const k = dynArmKey(param);
+  // `fparam:` — the field arm (island-views/field-arm.ts): a parameter of a
+  // function stored into a record field dynamic code views.
+  return L.dynArmSites.has(`param:${k}`) || L.dynArmSites.has(`fparam:${k}`);
 }
 
 /** A function literal whose result takes the dynamic arm: it crossed into
@@ -326,7 +330,7 @@ export function dynArmResultType(L: Lowerer, fn: ts.Node): IrType | null {
  * binding's statement may reference it). */
 export function collectDynArmSyms(L: Lowerer): void {
   if (L.dynArmSites.size === 0) return;
-  const files = new Set([...L.dynArmSites].map((k) => k.replace(/^(param|dparam|ret|dret|forof|let|pat):/, "").replace(/:\d+:\d+$/, "")));
+  const files = new Set([...L.dynArmSites].map((k) => k.replace(/^(param|fparam|dparam|ret|dret|forof|let|pat):/, "").replace(/:\d+:\d+$/, "")));
   for (const sf of L.program.getSourceFiles()) {
     if (sf.isDeclarationFile || !files.has(sf.fileName)) continue;
     const visit = (n: ts.Node): void => {
