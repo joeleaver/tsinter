@@ -31,8 +31,8 @@ Options:
                      no clang, no link, for any host that instantiates it.
                      A construct outside the tier fails the build with that
                      construct named; there is no fallback lane
-      --keep-c       keep the module's C translation (<name>.c) and the
-                     module (<name>.wasm) next to the executable (default)
+      --keep-c       keep the module's C translation (<name>.c) next to the
+                     executable (default; the module <name>.wasm is always kept)
       --no-keep-c    delete the C translation after linking
       --emit-ir      also write the IR as JSON next to the output
       --sanitize     link the native build with UBSan
@@ -159,7 +159,7 @@ async function main(): Promise<number> {
     fail(`unknown command "${command}"\n\n${USAGE}`);
   }
   const backend = values.backend;
-  if (backend !== undefined && REMOVED_BACKENDS[backend] !== undefined) {
+  if (backend !== undefined && Object.hasOwn(REMOVED_BACKENDS, backend)) {
     fail(removed(`--backend ${backend}`, `${REMOVED_BACKENDS[backend]} is gone; the native build is wasm-native (the default), and --backend takes wasm or wasm-native`));
   }
   if (backend !== undefined && backend !== "wasm" && backend !== "wasm-native") {

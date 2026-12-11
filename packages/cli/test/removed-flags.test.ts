@@ -52,10 +52,10 @@ test("a format-1 --lib profile is refused by name, before the entry positional i
   });
 });
 
-test("an unknown backend names the two that remain", async () => {
-  const r = await cli(["build", "x.ts", "--backend", "js"]);
+test.each(["js", "toString", "__proto__"])("an unknown backend (%s) names the two that remain", async (b) => {
+  const r = await cli(["build", "x.ts", "--backend", b]);
   expect(r.code).toBe(1);
-  expect(r.stderr.split("\n")[0]).toBe('unknown backend "js" (supported: wasm-native, the default, and wasm)');
+  expect(r.stderr.split("\n")[0]).toBe(`unknown backend "${b}" (supported: wasm-native, the default, and wasm)`);
 });
 
 test("--help documents wasm-native as the default and lists what was removed", async () => {

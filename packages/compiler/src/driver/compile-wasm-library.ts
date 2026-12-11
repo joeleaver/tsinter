@@ -30,7 +30,7 @@ export async function compileWasmLibrary(entryPath: string, opts: CompileOptions
   if (opts.backend !== "wasm") {
     return {
       ok: false,
-      diagnostics: [wasmLibCapabilityDiag(`library mode on --backend ${opts.backend ?? "llvm"}`, "library mode builds one WebAssembly module for --backend wasm; the same module runs on every host", entryLoc)],
+      diagnostics: [wasmLibCapabilityDiag(`library mode on --backend ${opts.backend ?? "wasm-native"}`, "library mode builds one WebAssembly module for --backend wasm; the same module runs on every host", entryLoc)],
       sourceTexts: new Map(),
     };
   }

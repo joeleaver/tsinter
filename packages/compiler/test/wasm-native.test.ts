@@ -426,7 +426,7 @@ describe("the wasm-native lane under a cross target", () => {
       for (const t of ["aarch64-macos", "x86_64-windows-gnu"]) {
         const r = await withTarget(t, () => compile(file, { outPath: join(dir, t, "p"), outDir: join(dir, t), backend: "wasm-native" }));
         expect(r.ok).toBe(false);
-        if (!r.ok) expect(r.diagnostics[0]!.message).toMatch(/runner's host is not yet ported to (darwin|win32) .*\(wasm-native:target\)$/);
+        if (!r.ok) expect(r.diagnostics[0]!.message).toMatch(/runner's host is not yet ported to (darwin|win32) .*; the native build needs a Linux host or target, and --backend wasm builds a WebAssembly module on every host \(wasm-native:target\)$/);
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });

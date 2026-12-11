@@ -4,8 +4,8 @@ Install the CLI from npm and compile your first binary in a couple of minutes.
 
 ## Prerequisites
 
-- **macOS arm64** is the primary platform ([Linux and Windows](/platforms) are cross-compilation targets).
-- **clang** — preinstalled with the Xcode Command Line Tools.
+- **Linux** for the default native build (wasm-native). On any other host, `--backend wasm` builds a WebAssembly module instead.
+- **clang** — to link the native build (not needed for `--backend wasm`).
 - **Node ≥ 20** — to run the compiler. The binaries it produces need no Node at all.
 
 ## Install

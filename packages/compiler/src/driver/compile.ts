@@ -9,7 +9,7 @@ import { nativeRegexLiteralRefusal } from "../backend/regex-native.js";
 import { emitLlvmModule, LlvmUnsupportedError } from "../backend/llvm/emitter.js";
 import { emitWasmModule, surveyWasmModule, WasmUnsupportedError } from "../backend/wasm/emitter.js";
 import { EngineFormatError } from "../backend/wasm/engine.js";
-import { compileWasmNative, nativeTargetOs, translateForNativeRunner } from "../backend/wasm-native.js";
+import { compileWasmNative, NativeTargetUnportedError, nativeTargetOs, translateForNativeRunner } from "../backend/wasm-native.js";
 import { Wasm2cHostImportError } from "../backend/wasm2c.js";
 import { checkerPanicDiag, iceDiag, isCheckerPanic } from "../diagnostics/registry/process.js";
 import { ffiNativeBuildDiag } from "../diagnostics/registry/ffi.js";
@@ -57,7 +57,8 @@ import { buildTargetPlatform } from "./target-platform.js";
 import { frontendOrGate } from "./frontend.js";
 import { compileWasmLibrary } from "./compile-wasm-library.js";
 
-/** The whole pipeline: load → preflight → lower → validate → emit C → clang. */
+/** The whole pipeline: load → preflight → lower → validate → emit (the
+ * WasmGC module; wasm-native translates it and links it with the runner). */
 export async function compile(entryPath: string, options: CompileOptions): Promise<CompileResult> {
   // N4 (native): an unset backend is wasm-native, the native build; a
   // library build is the WasmGC library mode's, which emits for `wasm`.
@@ -220,9 +221,13 @@ export async function compile(entryPath: string, options: CompileOptions): Promi
         nativeTargetOs();
       } catch (err) {
         if (!(err instanceof Error)) throw err;
+        // Only an unported target gets the --backend wasm advice; a toolchain
+        // that cannot be resolved (SCRIPTC_CC, a cross target without zig)
+        // is named as itself.
+        const advice = err instanceof NativeTargetUnportedError ? "; the native build needs a Linux host or target, and --backend wasm builds a WebAssembly module on every host" : "";
         return {
           ok: false,
-          diagnostics: [{ code: "SC3001", message: `${err.message}; the native build needs a Linux host or target, and --backend wasm builds a WebAssembly module on every host (wasm-native:target)`, loc: { file: entryPath, start: 0, end: 0 } }],
+          diagnostics: [{ code: "SC3001", message: `${err.message}${advice} (wasm-native:target)`, loc: { file: entryPath, start: 0, end: 0 } }],
           sourceTexts,
           ...irField,
         };
@@ -275,9 +280,10 @@ export async function compile(entryPath: string, options: CompileOptions): Promi
     };
   }
 
+  // Legacy lanes (explicit backend c|llvm pins only, deleted at N4 PR3).
   // Both native backends hang off the same in-memory IrModule (never the JSON
   // dump); the LLVM backend's .ll takes the .c's seat on the exact clang
-  // command line below — compileC accepts either. The default lane tries
+  // command line below — compileC accepts either. The llvm pin tries
   // LLVM first; a tier refusal retries ONLY the emit with the C backend
   // (the frontend ran once, the IR is backend-agnostic — nothing recompiles).
   // A regex literal the one regex compiler refuses refuses on the native
