@@ -14477,3 +14477,69 @@ or variadic tuple core, a core over `any` or `unknown` elements, and a
 callable one. A compound assignment or an
 optional-chain read of a named member, and `Object.assign` onto an array or
 tuple from anything but an object literal, refuse with SC1090.
+
+## S160 — Object.defineProperty onto an index-signature record: a key naming a member with its own struct slot stops by name, and what the attributes cannot carry stops by name too *(wasm and wasm-native)*
+
+`Object.defineProperty(r, key, { value?, writable?, enumerable?,
+configurable? })` onto a typed record with a string index signature (a
+`Record<string, V>`, an interface such as Playweft's `PwHeard`, the
+instance of a generic `defineField<T, K, V>(o, key, value): asserts o is
+T & { readonly [P in K]: V }` helper) defines the key as Node does: the
+value goes where an assigned key's value goes, and the key's attributes
+into the record's attribute table, through the object model's own define.
+Node's defaults (not writable, not enumerable, not configurable unless the
+descriptor says so), its redefinition rules (a locked key takes its own
+value again, compared by SameValue, so `NaN` is itself and `-0` is not
+`0`) and its TypeErrors ("Cannot redefine property: k", "Cannot define
+property k, object is not extensible") all match, with Object.freeze,
+seal and preventExtensions (S156) before or after. A later write to a
+read-only key throws "Cannot assign to read only property 'k' of object
+'#<Object>'" in strict code and is skipped in sloppy code; a delete of a
+non-configurable key throws "Cannot delete property 'k' of #<Object>" or
+is skipped. A key defined non-enumerable stays out of printing,
+`Object.keys`/`values`/`entries`, `for…in`, spread and `JSON.stringify`,
+and is still read, tested (`Object.hasOwn`) and redefined by name. A key
+keeps its insertion place when it is redefined. The call answers `r`.
+
+Where the program defines properties onto such records, a shape whose
+named members all fit the index value (TypeScript requires each to be
+assignable to it) is represented as the plain keyed object it is, so
+`Object.freeze(one)` of a `Record` built this way flows into the
+interface type that declares `name` and `seat` beside the signature with
+no copy and in insertion order. Other programs keep the layout they had.
+
+A member the record's type declares in its own struct slot (one that does
+not fit the index value, such as a record-typed member narrower than the
+signature's) is not a key of the record's overflow. On this tier:
+
+- a **literal** key naming such a member refuses at build time with SC1090
+  naming the key;
+- a key known only at **run time** that turns out to name one stops the
+  program by name (SC1090, "Object.defineProperty onto an index-signature
+  record with a key that is a member the record's type declares beside
+  its index signature (SEMANTICS.md S160) is not supported yet [SC1090 at
+  <file>:<line>]", exit 1) where Node runs on.
+
+Also stopped by name at run time (SC1090, exit 1) where Node runs on:
+redefining the value of a key that is already read-only and
+non-configurable when the index value's type has no typed SameValue (a
+class instance, a record, a mixed union); a define with no `value` member
+that adds a key whose `undefined` the index value's type cannot hold; and
+`Object.isFrozen`/`isSealed` of a non-extensible or sealed (not frozen)
+record whose keys have attributes, whose answer the record's integrity
+level does not carry. Refused at build time by name (SC1090): an accessor
+descriptor (`get` or `set`), a descriptor that is not an object literal,
+a key whose static type is not a string, and a record with attributes
+crossing into dynamic code (a view or a dynamic copy would show its keys
+as plain assigned ones), and `util.format`/`console.log`'s `%o` over one
+(Node's showHidden rendering prints a hidden key as `[k]`). Playweft defines fresh keys of fresh records
+(`stdlib/matched.ts`'s heard events), none of which meets these stops.
+
+**Tested by:** corpus `3120`–`3122` (`record-define-*`: Playweft's heard
+events through its generic `asserts` helper, then frozen into the
+interface type; defaults, redefinition, SameValue, hidden keys in every
+walk, run-time keys, sealed and frozen records, strict and sloppy writes
+and deletes) on both lanes against Node, and
+`packages/compiler/test/record-define.test.ts` (each run-time stop and
+each build-time refusal with its message, a hybrid record's other keys,
+the integrity queries the level answers).

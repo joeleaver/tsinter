@@ -148,8 +148,11 @@ export function checkRecordDynUnionExprs(cx: CheckCx, e: IrExpr): void {
         if (e.table !== undefined) checkExpr(e.table);
         if (!undefSlots) err("arrExtras outside an undefSlots module", e.loc);
         const vk = e.value.type.kind;
-        if (vk !== "array" && !(vk === "record" && records.get((e.value.type as { shapeId: string }).shapeId)?.tuple === true)) {
-          err(`arrExtras on a ${vk} value: only an array or a tuple has an extras table`, e.loc);
+        const rec = vk === "record" ? records.get((e.value.type as { shapeId: string }).shapeId) : undefined;
+        // An index-signature record's table holds its keys' attributes
+        // (frontend/lowering/record-attrs/).
+        if (vk !== "array" && rec?.tuple !== true && rec?.indexValue === undefined) {
+          err(`arrExtras on a ${vk} value: only an array, a tuple or an index-signature record has an extras table`, e.loc);
         }
         if (e.table !== undefined && e.table.type.kind !== "jsval") err("arrExtras table must be a jsval", e.loc);
         if (e.type.kind !== (e.table === undefined ? "jsval" : "void")) err(`arrExtras must be ${e.table === undefined ? "a jsval" : "void"}`, e.loc);
