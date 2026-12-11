@@ -561,7 +561,7 @@ function lowerNetServerMethodCall(L: Lowerer, call: ts.CallExpression,
 }
 
 /** The method-call dispatch for both server-surface receiver kinds — one
- * entry in calls/call-inner.ts's intrinsic chain (the lowerChildMethodCall
+ * entry in calls/call-method.ts's intrinsic chain (the lowerChildMethodCall
  * slot). Null when the receiver is neither. */
 export function lowerServerMethodCall(L: Lowerer, call: ts.CallExpression,
   access: ts.PropertyAccessExpression,): IrExpr | null {

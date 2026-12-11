@@ -65,7 +65,7 @@ export const ISLAND_SURFACE = {
     replaceAll: { args: [STRING, STRING], ret: STRING },
     at: { args: [F64], ret: STRING },
   } as Record<string, IslandFnEntry | undefined>,
-  /** Global functions: parseInt and isNaN are STATIC (calls/call-inner.ts →
+  /** Global functions: parseInt and isNaN are STATIC (calls/call-ident-builtins.ts →
    * num.parseInt/num.isNaN), and parseFloat/isFinite lower statically
    * over EXACTLY-typed arguments (a string for parseFloat, a number for
    * isFinite — num.parseFloat/number.isFinite); these island entries

@@ -82,8 +82,6 @@ const SIZE_PENDING = [
   "backend/wasm/emitter.ts",
   "frontend/lowering/lowerer.ts",
   // The later waves:
-  // one 1708-line function (lowerCallInner); cut in a later refactor unit, not a pure move
-  "frontend/lowering/calls/call-inner.ts",
   // one 2480-line function (lowerExprInner); cut in a later refactor unit, not a pure move
   "frontend/lowering/exprs/expr-inner.ts",
 ];

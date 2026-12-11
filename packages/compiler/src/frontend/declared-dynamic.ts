@@ -5,7 +5,7 @@
  * program holds that value itself, never a copy: member reads and calls
  * dispatch dynamically, and results cross into the declared member types
  * at the use. The type mapper (types.ts) answers these types JSVAL, and the
- * call lowering (lowering/calls/call-inner.ts) routes their member calls through the
+ * call lowering (lowering/calls/call-island.ts) routes their member calls through the
  * implementation's own members by the same predicates. */
 import { isDtsMirrorPath } from "./npm-static.js";
 import * as ts from "./ts7/adapter.js";
