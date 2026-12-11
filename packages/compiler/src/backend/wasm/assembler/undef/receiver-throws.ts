@@ -4,7 +4,7 @@
  * undefined` TypeErrors.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { presentLocals, provenPresent } from "../../../emission/may-throw.js";
+import { presentLocals, provenPresent } from "../../../shared/may-throw.js";
 import { Code } from "../../code.js";
 import { F64 } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";

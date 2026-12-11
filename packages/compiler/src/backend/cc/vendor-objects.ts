@@ -51,7 +51,7 @@ export function zlibDefines(platform: string): string[] {
   return [
     "-DCPU_NO_SIMD",
     ...(platform === "win32" ? [] : ["-DHAVE_HIDDEN"]),
-    "-include", join(runtimeSrcDir(), "scr_zlib_prefix.h"),
+    "-include", join(runtimeSrcDir(), "shared", "scr_zlib_prefix.h"),
   ];
 }
 
@@ -75,7 +75,7 @@ export async function ensureZlibObjects(sanitize: boolean, driver: CcDriver): Pr
   const defines = zlibDefines(targetPlatform(driver));
   const recipe = createHash("sha256")
     .update(defines.join("\0"))
-    .update(await readFile(join(runtimeSrcDir(), "scr_zlib_prefix.h")))
+    .update(await readFile(join(runtimeSrcDir(), "shared", "scr_zlib_prefix.h")))
     .digest("hex")
     .slice(0, 12);
   const cacheDir = join(cacheRoot, `zlib-${ZLIB_VERSION}-${recipe}-${flavor}`);
@@ -121,7 +121,7 @@ function vendorIeee754Dir(): string {
  * hash keys the object cache (and, through the object's path, the binary
  * cache), so an edit to any of them rebuilds. */
 const IEEE754_INPUTS = [
-  "src/scr_ieee754.cc",
+  "src/shared/scr_ieee754.cc",
   "vendor/v8-ieee754/src/base/ieee754.cc",
   "vendor/v8-ieee754/src/base/ieee754.h",
   "vendor/v8-ieee754/src/base/overflowing-math.h",
@@ -190,7 +190,7 @@ export async function ensureIeee754Object(sanitize: boolean, driver: CcDriver): 
         "-fno-math-errno",
         "-I", join(vendor, "shim"),
         "-I", vendor,
-        "-c", join(runtimeSrcDir(), "scr_ieee754.cc"),
+        "-c", join(runtimeSrcDir(), "shared", "scr_ieee754.cc"),
         "-o", join(buildDir, "scr_ieee754.o"),
       ],
       { cwd: buildDir },

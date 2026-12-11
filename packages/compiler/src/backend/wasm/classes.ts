@@ -24,7 +24,7 @@
  * trick). Standalone classes — no base, no children — carry NO vt, exactly
  * C's layout: their instanceof is statically decided and never reaches IR.
  * The numbering itself is IMPORTED (buildClassGraph / vtEntriesFor from
- * ../llvm/classes.js, pure IR functions) and never re-derived: the wasm
+ * ../shared/class-graph.js, pure IR functions) and never re-derived: the wasm
  * lane's intervals must be the same integers the other two lanes compute.
  *
  * THE REC-GROUP SPAN. Class structs reference each other through fields,
@@ -69,7 +69,7 @@ import {
   RUNTIME_STREAM_CLASSES,
   STRING,
 } from "../../ir/nodes.js";
-import { buildClassGraph, vtEntriesFor, type LlClassMeta, type LlVtSlot } from "../llvm/classes.js";
+import { buildClassGraph, vtEntriesFor, type LlClassMeta, type LlVtSlot } from "../shared/class-graph.js";
 import { type FieldType, I32, ModuleBuilder, type ValType } from "./module.js";
 
 /** `vt`'s slot on a HIERARCHY class: field 0, ahead of the flattened

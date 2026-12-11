@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* Generates packages/runtime/src/scr_zone_names.h — the native lanes' table
+/* Generates packages/runtime/src/shared/scr_zone_names.h — the native lanes' table
  * of the zone names Node prints in Date#toString ("(Central Standard
  * Time)"), SEMANTICS.md S113. Node's name is ICU's long display name of the
  * zone for standard or daylight time (V8's ICUTimezoneCache::LocalTimezone,
@@ -31,7 +31,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const outPath = join(root, "packages/runtime/src/scr_zone_names.h");
+const outPath = join(root, "packages/runtime/src/shared/scr_zone_names.h");
 const check = process.argv.includes("--check");
 
 for (const v of ["LC_ALL", "LC_MESSAGES", "LANG"]) {

@@ -2580,7 +2580,7 @@ void scr_fs_scandir_free(ScrScandir *s) {
 
 /* min, max and round are scr_jsmath.h's (shared with the wasm engine). */
 #define SCR_JSMATH_LIB
-#include "scr_jsmath.h"
+#include "shared/scr_jsmath.h"
 
 double scr_math_random(void) {
   uint64_t r;

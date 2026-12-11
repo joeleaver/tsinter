@@ -14,7 +14,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const root = join(import.meta.dirname, "..");
-const JS_PATH = join(root, "packages/runtime/src/scr_web_prelude.js");
+const JS_PATH = join(root, "packages/runtime/src/shared/scr_web_prelude.js");
 const BEGIN = "  /* BEGIN GENERATED string-width table */\n";
 const END = "  /* END GENERATED string-width table */\n";
 

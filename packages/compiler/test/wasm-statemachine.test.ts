@@ -16,7 +16,7 @@ import { BOOL, CAUGHT, DYN, F64, STRING, UNDEFINED_T, VOID } from "../src/ir/nod
 import { lowerResumableFunctions } from "../src/backend/wasm/statemachine.js";
 import { FunctionLowering } from "../src/backend/wasm/smb/function-lowering.js";
 import { asIrModule, FRAME_BASE, type WFunction, type WModule } from "../src/backend/wasm/smb/wir.js";
-import { computeMayThrow } from "../src/backend/emission/may-throw.js";
+import { computeMayThrow } from "../src/backend/shared/may-throw.js";
 import { emitWasmModule, surveyWasmModule } from "../src/backend/wasm/emitter.js";
 import { compile } from "../src/index.js";
 import { computeGenResultArms, genResultRecord } from "../src/frontend/types/generators.js";

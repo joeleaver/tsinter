@@ -4,7 +4,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrType, SrcLoc } from "../../../../ir/nodes.js";
-import type { LlClassMeta, LlVtSlot } from "../../../llvm/classes.js";
+import type { LlClassMeta, LlVtSlot } from "../../../shared/class-graph.js";
 import { ERR_IR_FIELDS, type ClassInfo } from "../../classes.js";
 import { emitInInterval } from "../../union-classes.js";
 import { Code } from "../../code.js";
