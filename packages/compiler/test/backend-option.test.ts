@@ -1,15 +1,31 @@
 /* compile() and analyze() refuse a backend N4 (native) removed, by name,
- * instead of building wasm for it (driver/backend-option.ts). */
-import { mkdtempSync, writeFileSync } from "node:fs";
+ * instead of building wasm for it (driver/backend-option.ts): compile()
+ * as an SC3001 diagnostic result, analyze() by throwing. */
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { analyze, compile } from "../src/index.js";
-import { checkBackendOption } from "../src/driver/backend-option.js";
 
 const dir = mkdtempSync(join(tmpdir(), "tsinter-backend-option-"));
 const entry = join(dir, "main.ts");
 writeFileSync(entry, 'console.log("hi");\n');
+
+type CompileOpts = Parameters<typeof compile>[1];
+const withBackend = (name: string, backend: unknown): CompileOpts =>
+  ({ outPath: join(dir, `out-${name}`), outDir: dir, backend }) as unknown as CompileOpts;
+
+/** compile()'s one diagnostic for a refused backend; fails the test if the
+ * build did not refuse. */
+async function refusal(name: string, backend: unknown): Promise<string> {
+  const res = await compile(entry, withBackend(name, backend));
+  expect(res.ok).toBe(false);
+  if (res.ok) return "";
+  expect(res.diagnostics).toHaveLength(1);
+  expect(res.diagnostics[0]!.code).toBe("SC3001");
+  expect(existsSync(join(dir, `out-${name}`))).toBe(false);
+  return res.diagnostics[0]!.message;
+}
 
 describe("the backend option", () => {
   for (const [backend, what] of [
@@ -17,9 +33,8 @@ describe("the backend option", () => {
     ["llvm", "the LLVM backend"],
   ] as const) {
     test(`compile refuses backend "${backend}" by name`, async () => {
-      const opts = { outPath: join(dir, `out-${backend}`), outDir: dir, backend } as unknown as Parameters<typeof compile>[1];
-      await expect(compile(entry, opts)).rejects.toThrow(
-        `scriptc: backend "${backend}" was removed at N4 (native): ${what} is gone; the native build is wasm-native (the default), and backend takes wasm or wasm-native`,
+      expect(await refusal(backend, backend)).toBe(
+        `scriptc: backend "${backend}" was removed at N4 (native): ${what} is gone; the native build is wasm-native (the default), and backend takes wasm or wasm-native (backend:removed)`,
       );
     });
 
@@ -29,11 +44,18 @@ describe("the backend option", () => {
   }
 
   test("an unknown backend is refused", async () => {
-    const opts = { outPath: join(dir, "out-x"), outDir: dir, backend: "js" } as unknown as Parameters<typeof compile>[1];
-    await expect(compile(entry, opts)).rejects.toThrow('scriptc: unknown backend "js" (supported: wasm-native, the default, and wasm)');
+    expect(await refusal("js", "js")).toBe('scriptc: unknown backend "js" (supported: wasm-native, the default, and wasm) (backend:unknown)');
   });
 
-  test("undefined, wasm and wasm-native pass", () => {
-    for (const b of [undefined, "wasm", "wasm-native"]) expect(() => checkBackendOption(b)).not.toThrow();
+  test("a symbol or a bigint backend is named, not mangled or thrown on", async () => {
+    expect(await refusal("sym", Symbol("x"))).toContain("unknown backend Symbol(x) ");
+    expect(await refusal("big", 10n)).toContain("unknown backend 10 ");
+    expect(() => analyze(entry, { backend: 10n } as unknown as Parameters<typeof analyze>[1])).toThrow("unknown backend 10 ");
+  });
+
+  test("an accepted backend builds", async () => {
+    const res = await compile(entry, { outPath: join(dir, "ok.wasm"), outDir: dir, backend: "wasm" });
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(existsSync(res.binaryPath)).toBe(true);
   });
 });
