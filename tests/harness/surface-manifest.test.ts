@@ -9,12 +9,15 @@
  *   the result committed);
  * - schema and determinism: unique sorted ids, valid kind/status values,
  *   a code on every non-static entry, identical output across generations;
- * - the sampling harness: N probe programs per status class, checked
- *   against the compiler itself — listed-static entries COMPILE, and for
- *   every sampled non-static entry the refusal's diagnostic code equals
- *   the entry's code (dynamic-only entries additionally analyze clean
- *   under --dynamic). The probes don't exercise every entry; they exist
- *   to catch the manifest lying.
+ * - the sampling harness: probe programs checked against the compiler
+ *   itself — listed-static entries COMPILE, and for every sampled
+ *   non-static entry the refusal's diagnostic code equals the entry's code
+ *   (dynamic-only entries additionally analyze clean under --dynamic, and
+ *   unsupported entries are refused under --dynamic too).
+ *   The probes don't exercise every entry; they exist to catch the
+ *   manifest lying. Two classes are probed in full, because they are where
+ *   the legacy lowering and the default build disagree (GH #545): every
+ *   dynamic-only entry, and every island-backed number/string method.
  */
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,11 +27,18 @@ import {
   analyze,
   compile,
   generateSurfaceManifest,
+  ISLAND_SURFACE,
   renderAll,
   renderSurfaceManifest,
   type SurfaceManifest,
 } from "@tsinter/compiler";
 import { LEGACY_LANES } from "./legacy-lanes.js";
+import {
+  measureDynamicWitness,
+  DYNAMIC_FENCE_EVIDENCE,
+  probeDynamicFence,
+  SurfaceProber,
+} from "../../packages/compiler/src/coverage/surface-probes.js";
 
 const repoRoot = join(import.meta.dirname, "../..");
 const manifestPath = join(repoRoot, "packages/compiler/surface-manifest.json");
@@ -115,27 +125,34 @@ const PROBES: Probe[] = [
   { id: "stdlib.map.has", source: 'const m = new Map<string, number>();\nm.set("a", 1);\nconsole.log(m.has("a"));\n' },
   { id: "stdlib.date.now", source: "console.log(Date.now() > 0);\n" },
   { id: "stdlib.number.toFixed", source: "const n = 1.2345;\nconsole.log(n.toFixed(2));\n" },
+  // The island-backed methods (ISLAND_SURFACE), one probe each. The legacy
+  // lowering ran them in the embedded engine (dynamic-only, SC2012); the
+  // default build lowers them, so a manifest that went back to the legacy
+  // view fails these.
+  { id: "stdlib.number.toPrecision", source: "console.log((2).toPrecision(3));\n" },
+  { id: "stdlib.number.toString", source: "console.log((10).toString(2));\n" },
+  { id: "stdlib.string.at", source: 'console.log("ab".at(1));\n' },
+  { id: "stdlib.string.replace", source: 'console.log("ab".replace("a", "c"));\n' },
+  { id: "stdlib.string.replaceAll", source: 'console.log("aba".replaceAll("a", "c"));\n' },
   { id: "node-builtin.process.pid", source: "console.log(process.pid > 0);\n" },
   { id: "node-builtin.perf_hooks.performance.now", source: "console.log(performance.now() >= 0);\n" },
   { id: "node-builtin.path.join", source: 'import { join } from "node:path";\nconsole.log(join("a", "b"));\n' },
   { id: "node-builtin.os.EOL", source: 'import { EOL } from "node:os";\nconsole.log(EOL.length);\n' },
-  // status dynamic-only — refused with the entry's code statically,
-  // analyzed clean under --dynamic. Since N4 (native) the flagless
-  // analysis is the WasmGC lowering, which compiles four of the seven
-  // dynamic-only entries (toPrecision, toString, string at, SC2011): the
-  // manifest is stale there (GH #545). These three are still refused.
-  { id: "diagnostic.sc2010", source: 'const r = __island_eval("6 * 7");\nconsole.log(r);\n' },
-  { id: "diagnostic.sc2012", source: 'const p = import("node:path");\nconsole.log(typeof p);\n' },
-  {
-    id: "diagnostic.sc2013",
-    source: 'import * as mk from "mathkit";\nconsole.log(mk.add(1, 2));\n',
-    files: {
-      "node_modules/mathkit/package.json": '{"name":"mathkit","version":"1.0.0","main":"index.js","types":"index.d.ts"}\n',
-      "node_modules/mathkit/index.js": "exports.add = (a, b) => a + b;\n",
-      "node_modules/mathkit/index.d.ts": "export declare function add(a: number, b: number): number;\n",
-    },
-  },
-  // status unsupported — refused with the entry's code
+  // The dynamic family's witnesses (DYNAMIC_FENCE_EVIDENCE), one probe
+  // each, read from the generator's own evidence table so the two can't
+  // drift. Whatever status the manifest lists for them is checked below:
+  // dynamic-only entries must analyze clean under --dynamic, unsupported
+  // ones must be refused under --dynamic too. Every dynamic-only entry has
+  // its probe here (the coverage test checks the two sets are equal).
+  // SC2011 is a dynamic-family code, but on the default build --dynamic
+  // does not compile its sites either, so it is measured unsupported.
+  ...Object.entries(DYNAMIC_FENCE_EVIDENCE).flatMap(([code, evidence]): Probe[] =>
+    evidence !== undefined && "witness" in evidence
+      ? [{ id: `diagnostic.${code.toLowerCase()}`, ...evidence.witness }]
+      : [],
+  ),
+  // status unsupported — refused with the entry's code, with and without
+  // --dynamic
   { id: "syntax.debugger-statements", source: "debugger;\nconsole.log(0);\n" },
   {
     id: "syntax.delete-expressions",
@@ -175,13 +192,29 @@ describe("surface manifest sampling harness", () => {
       byStatus.set(entry!.status, (byStatus.get(entry!.status) ?? 0) + 1);
     }
     expect(byStatus.get("static") ?? 0).toBeGreaterThanOrEqual(5);
-    // TEMPORARY floor of 3 (was 4). The manifest still projects the legacy
-    // lowering, and on the WasmGC lanes only three of its dynamic-only
-    // entries are still refused by name. GH #545 regenerates the manifest
-    // from the WasmGC lowering and brings this floor back to the full set
-    // of reachable entries.
-    expect(byStatus.get("dynamic-only") ?? 0).toBeGreaterThanOrEqual(3);
     expect(byStatus.get("unsupported") ?? 0).toBeGreaterThanOrEqual(4);
+  });
+
+  test("every dynamic-only entry has its own probe", () => {
+    // Set equality, not a count: an entry the manifest newly lists as
+    // dynamic-only fails here until a probe proves the default build
+    // refuses it with that code. Entries already probed fail in their own
+    // test below when their status changes — the legacy view's island
+    // methods fail as static probes, and SC2011 listed dynamic-only fails
+    // its --dynamic check.
+    const listed = manifest.entries.filter((e) => e.status === "dynamic-only").map((e) => e.id).sort();
+    const probed = PROBES.map((p) => p.id).filter((id) => entryById.get(id)?.status === "dynamic-only").sort();
+    expect(probed).toEqual(listed);
+    expect(listed.length).toBeGreaterThan(0);
+  });
+
+  test("every island-backed number and string method has its own probe", () => {
+    const probed = new Set(PROBES.map((p) => p.id));
+    for (const receiver of ["number", "string"] as const) {
+      for (const name of Object.keys(ISLAND_SURFACE[receiver])) {
+        expect(probed.has(`stdlib.${receiver}.${name}`), `no probe for stdlib.${receiver}.${name}`).toBe(true);
+      }
+    }
   });
 
   test.for(PROBES.map((p) => [p.id, p] as const))("%s", async ([, probe]) => {
@@ -217,6 +250,77 @@ describe("surface manifest sampling harness", () => {
         `${probe.id}: dynamic-only entries must analyze clean under --dynamic`,
       ).toEqual([]);
       expect(dyn.stats.statementsFailed).toBe(0);
+    }
+    if (entry!.status === "unsupported") {
+      // Refused both ways — else it is dynamic-only, and the manifest
+      // demoted it.
+      const dyn = analyze(file, { dynamic: true }).coverage;
+      expect(
+        dyn.diagnostics.length > 0 || dyn.stats.statementsFailed > 0,
+        `${probe.id}: unsupported entries must be refused under --dynamic too`,
+      ).toBe(true);
+    }
+  });
+
+  test("every witnessed dynamic-family entry listed unsupported is refused under --dynamic", () => {
+    // The generator's evidence table, independent of PROBES: a witness
+    // whose entry the manifest lists unsupported must not compile under
+    // --dynamic, or the entry is really dynamic-only.
+    const prober = new SurfaceProber();
+    try {
+      for (const [code, evidence] of Object.entries(DYNAMIC_FENCE_EVIDENCE)) {
+        if (evidence === undefined || !("witness" in evidence)) continue;
+        const entry = entryById.get(`diagnostic.${code.toLowerCase()}`);
+        if (entry?.status !== "unsupported") continue;
+        expect(
+          prober.verdict(evidence.witness, true).lowered,
+          `${entry.id} is listed unsupported, but --dynamic compiles its witness`,
+        ).toBe(false);
+      }
+    } finally {
+      prober.dispose();
+    }
+  });
+});
+
+/* ── the generator's own guards (surface-probes.ts) ──────────────────────
+ * Generation must fail, not drift, when its evidence stops holding. */
+describe("surface manifest probe guards", () => {
+  test("a witness the default build no longer refuses fails generation", () => {
+    const prober = new SurfaceProber();
+    try {
+      // Lowers cleanly: it witnesses nothing.
+      expect(() => measureDynamicWitness(prober, "SC2012", { source: "console.log(1);\n" })).toThrow(
+        /the SC2012 witness no longer witnesses it — the default build lowered it/,
+      );
+      // Refused, but by another code than the one it claims.
+      expect(() =>
+        measureDynamicWitness(prober, "SC2013", { source: 'const p = import("node:path");\nconsole.log(typeof p);\n' }),
+      ).toThrow(/the SC2013 witness no longer witnesses it — the default build refused it with \[SC2012\]/);
+    } finally {
+      prober.dispose();
+    }
+  });
+
+  test("a dynamic-only code with no evidence fails generation", () => {
+    const prober = new SurfaceProber();
+    try {
+      expect(() => probeDynamicFence(prober, "SC2099")).toThrow(/SC2099 has no witness or unreached reason/);
+    } finally {
+      prober.dispose();
+    }
+  });
+
+  test("each evidence row shows in the manifest: a witnessed entry, or a coverage note", () => {
+    // The generator projects the dynamic family's codes through
+    // DYNAMIC_FENCE_EVIDENCE: a witnessed code is an entry (dynamic-only or
+    // unsupported, as measured), an unreached one is named in a coverage
+    // note — never silently absent.
+    for (const code of Object.keys(DYNAMIC_FENCE_EVIDENCE)) {
+      const evidence = DYNAMIC_FENCE_EVIDENCE[code]!;
+      const entry = entryById.get(`diagnostic.${code.toLowerCase()}`);
+      if ("witness" in evidence) expect(entry?.code, `${code} has a witness but no entry`).toBe(code);
+      else expect(manifest.coverage.some((n) => n.startsWith(`${code} `)), `${code} is unreached but unexplained`).toBe(true);
     }
   });
 });
