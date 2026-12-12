@@ -18,6 +18,7 @@ import {
 import { locOf } from "../../program.js";
 import { isJsSourceFileName } from "../../shared.js";
 import { undefinedAsText } from "./undef-values.js";
+import { lowerRecordUnionRead, recordUnionKeys } from "./record-union-key.js";
 
 /** `r[k]` over a (non-tuple) record shape. A LITERAL key naming a declared
    * field is the bracket spelling of field access (the ONLY spelling tsc
@@ -81,6 +82,13 @@ import { undefinedAsText } from "./undef-values.js";
         return L.maybeNarrow(get, expr);
       }
     }
+    // A key whose TYPE is a union of literals naming declared fields reads
+    // the named field (record-union-key.ts), whatever the other fields'
+    // types. (A record of another shape behind a cast has other fields:
+    // it keeps the paths below.)
+    const ownShape = obj.type.kind === "record" && obj.type.shapeId === shapeId;
+    const unionKeys = litKey === null && ownShape ? recordUnionKeys(L, keyNode, shape) : null;
+    if (unionKeys !== null) return lowerRecordUnionRead(L, expr, obj, shape, unionKeys);
     let key =
       litKey !== null
         ? ({ kind: "strLit", value: litKey, type: STRING, loc: locOf(keyNode) } satisfies IrExpr)
