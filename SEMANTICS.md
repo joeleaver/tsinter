@@ -9564,7 +9564,8 @@ the rest — are retired with that model (follow-up unit H).
 H-B2, H-S2 and H-S2b ((f), wasm), the "delete through a view"
 stop in `wasm-dyn-array-holes-matrix.test.ts` ((f), wasm and wasm-native), H-S3, H-S110c (wasm),
 H-INSPECT-01, H-VIEW-INSPECT ((e) for views); `tests/harness/dyncheck.test.ts`
-((e)). Measured against Node
+((e)); the `wasm-emitter.test.ts` jsExit pins (the wasm exits the U1a/U1b/U2
+amendments below build on). Measured against Node
 v24.18.1.
 
 **U3+U4 amendment (2026-11-12): `Error.captureStackTrace` in tsinter's
