@@ -90,7 +90,8 @@ export function unionArmsToString(
  * assembler's unionNarrow bridge, SEMANTICS.md S122); assert mode names it
  * SC9003, as its other checks of proven reads. */
 function deadArmStop(L: Lowerer, loc: SrcLoc): string {
-  const key = "ustr:dead";
+  // One helper per site: the stop names the conversion that read it.
+  const key = `ustr:dead:${loc.file}:${loc.start}:${loc.end}`;
   let name = L.retagHelpers.get(key);
   if (name) return name;
   name = `%ustr.dead.${L.retagHelpers.size}`;
