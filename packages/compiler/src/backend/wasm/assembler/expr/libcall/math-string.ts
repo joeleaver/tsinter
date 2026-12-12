@@ -13,7 +13,7 @@ import { CANONICAL_NAN } from "../../consts/layout.js";
 import { MATH_LIB_FNS } from "../../consts/surfaces.js";
 import { mayBeSlotUndef } from "../../ir-facts.js";
 import type { Assembler } from "../../../emitter.js";
-import type { PartMethods } from "../../install-part.js";
+import type { PartMethods } from "../../../../../partial-class/install-part.js";
 
 export const libCallMathStringPart = {
   /** walkExprValue's libCall arms for Math, Number and the numeric

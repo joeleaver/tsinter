@@ -5,7 +5,7 @@ import type { IrExpr } from "../../../../ir/nodes.js";
 import { F64, type ValType } from "../../module.js";
 import { TIMER_SCHEDULE_FNS } from "../consts/surfaces.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const libcallTimersPart = {
   /* ── the timer surface (timers.ts) ────────────────────────────────────

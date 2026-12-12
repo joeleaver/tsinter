@@ -9,7 +9,7 @@ import { emitTypedIntegrityHook } from "../dyn-typed-integrity.js";
 import { F64 as F64T, I32 } from "../module.js";
 import { F_RO, F_NC, OF_NONEXT } from "./layout.js";
 import type { ObjModel } from "../objmodel.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const omIntegrityPart = {
   /** S080: a tag call's frozen strings array (or its frozen raw — a

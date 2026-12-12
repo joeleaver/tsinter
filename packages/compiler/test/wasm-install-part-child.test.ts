@@ -4,7 +4,7 @@
  * ChildProcBuilder (childproc.ts, parts under childprocb/). installPart
  * itself: wasm-install-part.test.ts. */
 import { describe, expect, test } from "vitest";
-import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { ChildAsyncBuilder } from "../src/backend/wasm/childasync.js";
 import { cpaTypeAccessorsPart } from "../src/backend/wasm/childasyncb/type-accessors.js";
 import { cpaTypesPart } from "../src/backend/wasm/childasyncb/types.js";

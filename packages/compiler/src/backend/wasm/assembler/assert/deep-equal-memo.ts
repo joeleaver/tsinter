@@ -7,7 +7,7 @@ import { Code } from "../../code.js";
 import { F64, I32, type ValType } from "../../module.js";
 import { EQ_HEAP, EQ_REF } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const assertDeepEqualMemoPart = {
   deqArrType(): number {

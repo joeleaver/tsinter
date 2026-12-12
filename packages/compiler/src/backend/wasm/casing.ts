@@ -68,7 +68,7 @@ import {
   UNICODE_PROP_CASE_IGNORABLE_INDEX,
   UNICODE_PROP_CASE_IGNORABLE_TABLE,
 } from "./casing-tables.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { casingPredicatesPart } from "./casingb/predicates.js";
 import { casingCodePointPart } from "./casingb/code-point.js";
 import { casingStringPart } from "./casingb/string.js";
@@ -240,7 +240,7 @@ export class CasingBuilder {
   }
 }
 
-/* CasingBuilder's methods that live in part files (casingb/, assembler/install-part.ts). */
+/* CasingBuilder's methods that live in part files (casingb/, partial-class/install-part.ts). */
 installPart(CasingBuilder, casingPredicatesPart);
 installPart(CasingBuilder, casingCodePointPart);
 installPart(CasingBuilder, casingStringPart);

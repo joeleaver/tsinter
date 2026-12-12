@@ -57,7 +57,7 @@
  * itself. */
 import { Code } from "./code.js";
 import { ModuleBuilder, type ValType } from "./module.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { fslTimestampPart } from "./fsl/timestamp.js";
 import { fslExistsPart } from "./fsl/exists.js";
 import { fslEncodingPart } from "./fsl/encoding.js";
@@ -232,7 +232,7 @@ export class FsLaddersBuilder {
   }
 }
 
-/* FsLaddersBuilder's methods that live in part files (fsl/, assembler/install-part.ts). */
+/* FsLaddersBuilder's methods that live in part files (fsl/, partial-class/install-part.ts). */
 installPart(FsLaddersBuilder, fslTimestampPart);
 installPart(FsLaddersBuilder, fslExistsPart);
 installPart(FsLaddersBuilder, fslEncodingPart);

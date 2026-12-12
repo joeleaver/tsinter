@@ -35,7 +35,7 @@ import {
 import { ENC_ASCII } from "./encodings.js";
 import { HL } from "./lists.js";
 import type { HttpBuilder } from "../http.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const httpbServerResponsePart = {
   /* ── ServerResponse (lib/_http_server.js) ────────────────────────── */

@@ -51,7 +51,7 @@ import {
   E_N,
   type Env,
 } from "./tlsb/layout.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { tlsHostPart } from "./tlsb/host.js";
 import { tlsSecureContextPart } from "./tlsb/secure-context.js";
 import { tlsServerPart } from "./tlsb/server.js";
@@ -358,7 +358,7 @@ export class TlsBuilder {
   }
 }
 
-/* TlsBuilder's methods that live in part files (tlsb/, assembler/install-part.ts). */
+/* TlsBuilder's methods that live in part files (tlsb/, partial-class/install-part.ts). */
 installPart(TlsBuilder, tlsHostPart);
 installPart(TlsBuilder, tlsSecureContextPart);
 installPart(TlsBuilder, tlsServerPart);

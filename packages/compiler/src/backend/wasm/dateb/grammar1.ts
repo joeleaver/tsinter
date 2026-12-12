@@ -6,7 +6,7 @@ import { Code } from "../code.js";
 import { F64, I32, type ValType } from "../module.js";
 import { MONTHS } from "./months.js";
 import type { DateBuilder } from "../date.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dateGrammar1Part = {
   /** `%w.date.tryGrammar1(s) -> (ok, value)` — the ASN1_TIME_print shape

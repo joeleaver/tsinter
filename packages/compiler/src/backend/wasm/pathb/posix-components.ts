@@ -6,7 +6,7 @@ import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import { CH_SLASH, CH_DOT } from "./chars.js";
 import type { PathBuilder } from "../path.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const pathPosixComponentsPart = {
   /* ── posix (one-for-one with scr_path_*) ──────────────────────────────── */

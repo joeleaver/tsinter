@@ -17,7 +17,7 @@ import { REOP_SIZE } from "../regex-opcodes.js";
 import { GC_NAME_ROWS, GC_TABLE } from "../regex-unicode-tables.js";
 import { opcodeClasses } from "./constants.js";
 import type { RegexCompilerBuilder } from "../regex-compiler.js";
-import type { PartAccessors } from "../assembler/install-part.js";
+import type { PartAccessors } from "../../../partial-class/install-part.js";
 
 export const rxcPatternAccessPart = {
   /* ── tables ─────────────────────────────────────────────────────── */

@@ -5,7 +5,7 @@
 import { Code } from "../code.js";
 import { F64, I32, type ValType } from "../module.js";
 import type { StrBuilder } from "../strings.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const strSlicePart = {
   /** One slice() boundary out of the f64 in local X (already through

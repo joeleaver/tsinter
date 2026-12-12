@@ -9,7 +9,7 @@ import { ENC_NONE } from "../../httpb/encodings.js";
 import { A, Fn, type X } from "../../asm.js";
 import { F64, I32, type ValType } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const httpDynHelpersPart = {
   /* ── INC-29 U2 — the checked-dynamic HANDLE surface of node:http ─────

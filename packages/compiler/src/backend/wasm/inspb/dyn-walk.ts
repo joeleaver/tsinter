@@ -19,7 +19,7 @@ import { emitArrArm } from "./dyn-walkb/arr.js";
 import { emitObjArm } from "./dyn-walkb/obj.js";
 import { emitBytesArm } from "./dyn-walkb/bytes.js";
 import type { InspectBuilder } from "../inspect.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const inspDynWalkPart = {
   /** `%w.insp.dynV(d, recurse, depth)` → the walk itself, answering a

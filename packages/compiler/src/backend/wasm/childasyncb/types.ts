@@ -6,7 +6,7 @@
 import { F64, I32, type ValType } from "../module.js";
 import { EV_FIRST_CAPACITY } from "./abi.js";
 import type { ChildAsyncBuilder } from "../childasync.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const cpaTypesPart = {
   cached(name: string, params: ValType[], results: ValType[], build: (idx: number) => void): number {

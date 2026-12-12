@@ -9,7 +9,7 @@ import { I32, I64 } from "../module.js";
 import type { Code } from "../code.js";
 import { SET_C0 } from "./layout.js";
 import type { UrlEngine } from "../url-whatwg.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const urlwHostPart = {
   /** checkers::try_parse_ipv4_fast succeeded (pure dotted decimal). */

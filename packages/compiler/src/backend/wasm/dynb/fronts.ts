@@ -19,7 +19,7 @@ import {
 } from "./layout.js";
 import { isIndexName, VIEW_MUTATORS, VIEW_WALKERS, VIEW_LIVE_WALKERS, BUILTIN_METHODS } from "./names.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynFrontsPart = {
   /* ── the view-aware fronts (unit H) — only where views are live ───── */

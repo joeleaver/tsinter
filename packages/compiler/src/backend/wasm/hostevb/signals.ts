@@ -7,7 +7,7 @@ import { F64, I32 } from "../module.js";
 import { EV_FIRST_CAPACITY, SIG_START, SIG_STOP, SIG_TABLE_LEN } from "./abi.js";
 import { E_CB, E_ONCE, E_FIRED, SG_HANDLE, SG_N, SG_LIST } from "./layout.js";
 import type { HostEvBuilder } from "../hostev.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const hevSignalsPart = {
   g(): { cap: number; sigTab: number } {

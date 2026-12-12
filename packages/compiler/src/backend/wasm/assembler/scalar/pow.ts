@@ -7,7 +7,7 @@ import { buildPowCore } from "../../pow.js";
 import { F64, I32 } from "../../module.js";
 import { CANONICAL_NAN } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const powPart = {
   /** %w.powCore(x, y: f64) → f64 — glibc's pow (pow.ts), declared once per

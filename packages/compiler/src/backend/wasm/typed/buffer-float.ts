@@ -6,7 +6,7 @@ import { Code } from "../code.js";
 import { F64, I32, I64 } from "../module.js";
 import { STORAGE, OFF, BLEN, emitNotUndefBits } from "./bytes-fields.js";
 import type { BytesBuilder } from "../typedarrays.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const bytesBufferFloatPart = {
   /* ── round B4: the float numeric kinds (f32be/f32le/f64be/f64le) and

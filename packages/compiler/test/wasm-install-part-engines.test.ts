@@ -7,7 +7,7 @@
  * under dateb/). installPart itself:
  * wasm-install-part.test.ts. */
 import { describe, expect, test } from "vitest";
-import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { ModuleBuilder } from "../src/backend/wasm/module.js";
 import { RegexInterpreterBuilder } from "../src/backend/wasm/regex-interpreter.js";
 import { reInterpSupportPart } from "../src/backend/wasm/reinterp/support.js";

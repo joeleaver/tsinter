@@ -7,7 +7,7 @@ import { I32 } from "../asm.js";
 import { CAPTURE_COUNT_MAX } from "../regex-opcodes.js";
 import { C } from "./constants.js";
 import type { RegexCompilerBuilder } from "../regex-compiler.js";
-import type { PartAccessors } from "../assembler/install-part.js";
+import type { PartAccessors } from "../../../partial-class/install-part.js";
 
 export const rxcCapturesPart = {
   /* ── group names ────────────────────────────────────────────────── */

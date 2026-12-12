@@ -7,7 +7,7 @@ import { Code } from "../code.js";
 import { F64 } from "../module.js";
 import { REG_MAX, EMITTER_REG } from "./layout.js";
 import type { EventsBuilder } from "../events.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const evMaxListenersPart = {
   /* ── maxListeners ──────────────────────────────────────────────────────

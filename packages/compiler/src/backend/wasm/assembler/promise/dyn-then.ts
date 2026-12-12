@@ -10,7 +10,7 @@ import { Code } from "../../code.js";
 import { I32 } from "../../module.js";
 import { EXC_REF, DYNTHEN_CATCH, DYNTHEN_FINALLY } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const promiseDynThenPart = {
   /** `%w.dynthen.entry` — one trio reaction's frame. */

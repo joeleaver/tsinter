@@ -2,7 +2,7 @@
  * generator (statemachine.ts's header has the design;
  * lowerResumableFunctions there runs it per function). Its fields and
  * constructor live here; its methods live in parts under smb/,
- * installed below (assembler/install-part.ts). */
+ * installed below (partial-class/install-part.ts). */
 import {
   type IrFunction,
   type IrLocal,
@@ -15,7 +15,7 @@ import {
 import { FRAME_BASE, widenType, type WStmt } from "./wir.js";
 import type { JumpScope } from "./box-sites.js";
 import type { Refuse } from "../statemachine.js";
-import { installPart } from "../assembler/install-part.js";
+import { installPart } from "../../../partial-class/install-part.js";
 import { smbEntryPart } from "./entry.js";
 import { smbHoistPart } from "./hoist.js";
 import { smbPositionsPart } from "./positions.js";
@@ -167,7 +167,7 @@ export class FunctionLowering {
   }
 }
 
-/* FunctionLowering's methods that live in part files (smb/, assembler/install-part.ts). */
+/* FunctionLowering's methods that live in part files (smb/, partial-class/install-part.ts). */
 installPart(FunctionLowering, smbEntryPart);
 installPart(FunctionLowering, smbHoistPart);
 installPart(FunctionLowering, smbPositionsPart);

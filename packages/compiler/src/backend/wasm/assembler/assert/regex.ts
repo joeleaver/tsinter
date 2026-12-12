@@ -8,7 +8,7 @@ import { RE_HEADER_REGISTER_COUNT } from "../../regex-opcodes.js";
 import { I32, type ValType } from "../../module.js";
 import { ERR_NAME, ERR_MESSAGE } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const assertRegexPart = {
   /** node:assert with a RegExp, the last segment of emitAssertLibCall:

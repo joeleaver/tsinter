@@ -6,7 +6,7 @@ import type { X } from "../asm.js";
 import { I32 } from "../module.js";
 import { T_FILE, U_TYPE, U_PATH } from "./layout.js";
 import type { UrlEngine } from "../url-whatwg.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const urlwFileUrlsPart = {
   /* ── file URLs (getPathFromURLPosix, pathToFileURL) ───────────────── */

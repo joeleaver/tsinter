@@ -11,7 +11,7 @@ import { FIN_SIDE_R } from "../../streamb/layout.js";
 import { Code } from "../../code.js";
 import { F64, I32 } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const streamInitDynPart = {
   /** i32 TRUE iff the dyn value `pushVal` produces is null, DK.UNDEF, or

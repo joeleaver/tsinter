@@ -3,7 +3,7 @@
  * (http-llhttp.ts, parts under llhttpb/). installPart itself:
  * wasm-install-part.test.ts. */
 import { describe, expect, test } from "vitest";
-import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { ModuleBuilder } from "../src/backend/wasm/module.js";
 import { LlhttpBuilder } from "../src/backend/wasm/http-llhttp.js";
 import { llExprsPart } from "../src/backend/wasm/llhttpb/exprs.js";

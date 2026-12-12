@@ -5,7 +5,7 @@
  * Installed on UrlEngine.prototype by installPart (url-whatwg.ts). */
 import { I32, type ValType } from "../module.js";
 import type { UrlEngine } from "../url-whatwg.js";
-import type { PartAccessors } from "../assembler/install-part.js";
+import type { PartAccessors } from "../../../partial-class/install-part.js";
 
 export const urlwTypeAccessorsPart = {
   get B8(): number {

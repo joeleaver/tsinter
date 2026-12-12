@@ -6,7 +6,7 @@
 import { F64, I32, I64 } from "../module.js";
 import { MAG, MAX_BITS, BIGINT_SIZE_MSG } from "./layout.js";
 import type { BigBuilder } from "../bigint.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const bigFixedWidthPart = {
   /** BigInt.asIntN(bits, a) (sgn 1) / BigInt.asUintN(bits, a) (sgn 0), with

@@ -6,7 +6,7 @@
 import { Code } from "../../code.js";
 import { F64, I32, I64 } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const mathRandomPart = {
   /** MurmurHash3's 64-bit finalizer, byte-exact (random-number-generator.

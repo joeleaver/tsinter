@@ -18,7 +18,7 @@ import {
   W_NEXT,
 } from "./fields.js";
 import type { PromiseBuilder } from "../promises.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const promiseSettlePart = {
   /** %w.async.settleFrom(dst, src) — copy a settled promise's WHOLE

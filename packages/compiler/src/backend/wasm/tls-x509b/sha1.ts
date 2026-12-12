@@ -5,7 +5,7 @@
 import type { X } from "../asm.js";
 import { I32 } from "../module.js";
 import type { X509Builder } from "../tls-x509.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const x509Sha1Part = {
   /* ── SHA-1 ────────────────────────────────────────────────────────── */

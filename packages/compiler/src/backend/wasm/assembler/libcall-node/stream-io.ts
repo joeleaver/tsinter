@@ -5,7 +5,7 @@
 import type { IrExpr } from "../../../../ir/nodes.js";
 import { F64, I32 } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const libcallStreamIoPart = {
   /** node:stream's data path, a segment of emitStreamLibCall: write, cork

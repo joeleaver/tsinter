@@ -9,7 +9,7 @@ import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "../../dynb/layout.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const libcallEventsMaxListenersPart = {
   /** node:events' max-listeners surface, a segment of emitEmitterLibCall:

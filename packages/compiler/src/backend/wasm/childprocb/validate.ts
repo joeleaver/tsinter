@@ -6,7 +6,7 @@
 import { Code } from "../code.js";
 import { F64, I32 } from "../module.js";
 import type { ChildProcBuilder } from "../childproc.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const cpValidatePart = {
   /* ── validation (Node's own text; each check writes the pending cell and

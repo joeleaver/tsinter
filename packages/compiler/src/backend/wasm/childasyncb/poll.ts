@@ -7,7 +7,7 @@ import { I32 } from "../module.js";
 import { OP_RELEASE, EV_HEADER_BYTES } from "./abi.js";
 import { CH_HANDLE, CH_STATE, CH_CODE, CH_SIGNAL, CH_REFFED, CH_CONSUMED, CH_EXIT_LIST, CH_EXIT_N } from "./layout.js";
 import type { ChildAsyncBuilder } from "../childasync.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const cpaPollPart = {
   /* ── the poll phase ────────────────────────────────────────────────── */

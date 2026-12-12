@@ -6,7 +6,7 @@
  * (objmodel.ts, parts under om/). installPart itself:
  * wasm-install-part.test.ts. */
 import { describe, expect, test } from "vitest";
-import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { BytesBuilder, type BytesDeps } from "../src/backend/wasm/typedarrays.js";
 import { ModuleBuilder } from "../src/backend/wasm/module.js";
 import { bytesElementPart } from "../src/backend/wasm/typed/element.js";

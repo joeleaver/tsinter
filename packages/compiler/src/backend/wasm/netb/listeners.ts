@@ -9,7 +9,7 @@ import { EQ_HEAP, EQ_REF, T_SOCK, T_SRV, T_ERR, T_X, T_N } from "./layout.js";
 import type { ListSpec } from "./lists.js";
 import { Fn } from "./fn.js";
 import type { NetBuilder } from "../net.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const netbListenersPart = {
   /* ── listeners (lib/events.js's on / once / emit, for these lists) ─── */

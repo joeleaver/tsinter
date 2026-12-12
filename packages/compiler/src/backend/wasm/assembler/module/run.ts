@@ -10,7 +10,7 @@ import { Code } from "../../code.js";
 import type { WModule } from "../../smb/wir.js";
 import { reachableFunctionNames, perfNowReachable } from "../reach/core.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const moduleRunPart = {
   /** Does any reachable function reach a libCall named in `fns`? The

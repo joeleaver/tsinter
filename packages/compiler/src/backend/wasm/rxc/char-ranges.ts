@@ -7,7 +7,7 @@ import { I32, type X } from "../asm.js";
 import { classRangeDSW, GC_LL_BIT, GC_LU_BIT } from "../regex-compiler-tables.js";
 import { C, CR_SUB, CR_UNION } from "./constants.js";
 import type { RegexCompilerBuilder } from "../regex-compiler.js";
-import type { PartAccessors } from "../assembler/install-part.js";
+import type { PartAccessors } from "../../../partial-class/install-part.js";
 
 export const rxcCharRangesPart = {
   /* ── CharRange algebra (libunicode.c cr_op :455 / cr_invert :522; u32 points) ──────── */

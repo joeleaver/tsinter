@@ -19,7 +19,7 @@ import {
   initI32,
 } from "./layout.js";
 import type { TimerBuilder } from "../timers.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const timersPumpPart = {
   /* ── the pump ──────────────────────────────────────────────────────── */

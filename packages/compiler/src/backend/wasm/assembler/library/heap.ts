@@ -6,7 +6,7 @@ import { Code } from "../../code.js";
 import { I32, I64 } from "../../module.js";
 import { LIB_STAGE_BASE, LIB_CODE_FENCE, LIB_MEM_CAP_PAGES, LIB_TAG_LIVE, LIB_TAG_FREE } from "../consts/library.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const libHeapPart = {
   /** `%lib.grow(top: i64)`: linear memory reaches at least `top` bytes, or

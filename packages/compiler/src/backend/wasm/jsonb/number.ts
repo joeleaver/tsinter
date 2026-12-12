@@ -7,7 +7,7 @@
 import { Code } from "../code.js";
 import { F64, I32, I64 } from "../module.js";
 import type { JsonBuilder } from "../json.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const jbNumberPart = {
   /** `unit` is an ASCII digit. */

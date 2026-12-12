@@ -23,7 +23,7 @@ import {
   OP_WRAPPED,
 } from "./layout.js";
 import type { DcBuilder } from "../dc.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dcRunStoresPart = {
   /* ── runStores ────────────────────────────────────────────────────── */

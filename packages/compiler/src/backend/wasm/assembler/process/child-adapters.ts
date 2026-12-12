@@ -6,7 +6,7 @@ import type { IrType, SrcLoc } from "../../../../ir/nodes.js";
 import { Code } from "../../code.js";
 import { F64, I32, type ValType } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const processChildAdaptersPart = {
   exitAdapterFor(cbType: IrType & { kind: "func" }, loc: SrcLoc | undefined): { fn: number; env: number } | null {

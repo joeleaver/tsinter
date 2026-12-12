@@ -20,7 +20,7 @@ import { RegexCompilerBuilder } from "../../regex-compiler.js";
 import { StrdecBuilder } from "../../strdec.js";
 import { EXC_STR } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartAccessors } from "../install-part.js";
+import type { PartAccessors } from "../../../../partial-class/install-part.js";
 
 export const buildersTextPart = {
   /** increment 23 P3, rider 2's own builder (a fresh file, per the lead's

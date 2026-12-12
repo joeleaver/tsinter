@@ -6,7 +6,7 @@ import { Code } from "../code.js";
 import { I32, I64, type ValType } from "../module.js";
 import { STAT_RAW } from "./tables.js";
 import type { FsBuilder } from "../fs.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const fsStatPart = {
   /** The stats struct's own type index — field order is the ABI (append-

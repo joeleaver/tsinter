@@ -6,7 +6,7 @@
 import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import type { NetBuilder } from "../net.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const netbErrorsPart = {
   /* ── errors (lib/internal/errors.js) ───────────────────────────────── */

@@ -7,7 +7,7 @@ import { I32 } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import { flatReadIds, accumulatingIds } from "../string-prescan.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const walkBindingsPart = {
   /** A local or global write — `assign` and non-boxed varDecl share it.

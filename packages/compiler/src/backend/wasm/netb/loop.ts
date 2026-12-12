@@ -7,7 +7,7 @@ import { I32 } from "../module.js";
 import { SRC_NET, EV_HEADER_BYTES } from "./abi.js";
 import { EQ_REF, S_H, S_CONNECTING, S_READING, S_WPEND, S_SPEND, S_UNREF } from "./layout.js";
 import type { NetBuilder } from "../net.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const netbLoopPart = {
   /** `%w.net.poll()` — the POLL phase: every queued host event, oldest

@@ -18,7 +18,7 @@ import {
   CH_CASE_DELTA,
 } from "./chars.js";
 import type { PathBuilder } from "../path.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const pathWin32PredicatesPart = {
   /* ── win32 internal predicates (mirror scr_path_w32_* exactly) ────────── */

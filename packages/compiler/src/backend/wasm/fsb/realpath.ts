@@ -5,7 +5,7 @@ import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import { OP_TABLE } from "./tables.js";
 import type { FsBuilder } from "../fs.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const fsRealpathPart = {
   /** `%w.fs.realpathSync(path) -> str` (op 4) — B-3/B-4/E-P5-2: the ONE op

@@ -11,7 +11,7 @@ import { F64, I32 } from "../../module.js";
 import { EQ_HEAP } from "../consts/layout.js";
 import { OBJECT_STATICS } from "../consts/surfaces.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const objmodelBuiltinValuesPart = {
   /** Units U3 + U4: the standard library's Error, Object and globalThis

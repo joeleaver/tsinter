@@ -7,7 +7,7 @@ import { fenceId, RX } from "../regex-compiler-tables.js";
 import { CAPTURE_COUNT_MAX, REOP } from "../regex-opcodes.js";
 import { C, K_ATOM, K_LOOK_Q, K_LOOK_NQ } from "./constants.js";
 import type { RegexCompilerBuilder } from "../regex-compiler.js";
-import type { PartAccessors } from "../assembler/install-part.js";
+import type { PartAccessors } from "../../../partial-class/install-part.js";
 
 export const rxcGroupsPart = {
   /** A capturing group (named when `named`, its name in nameStr). */

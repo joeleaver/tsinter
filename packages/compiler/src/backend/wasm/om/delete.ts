@@ -6,7 +6,7 @@ import { emitDeleteElement } from "../dyn-array.js";
 import { I32 } from "../module.js";
 import { F_NC } from "./layout.js";
 import type { ObjModel } from "../objmodel.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const omDeletePart = {
   /* ── delete ─────────────────────────────────────────────────────────── */

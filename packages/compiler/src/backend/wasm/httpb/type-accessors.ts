@@ -9,7 +9,7 @@ import { NetBuilder } from "../net.js";
 import { LlhttpBuilder } from "../http-llhttp.js";
 import { EQ_REF, LL } from "./layout.js";
 import type { HttpBuilder } from "../http.js";
-import type { PartAccessors } from "../assembler/install-part.js";
+import type { PartAccessors } from "../../../partial-class/install-part.js";
 
 export const httpbTypeAccessorsPart = {
   get net(): NetBuilder {

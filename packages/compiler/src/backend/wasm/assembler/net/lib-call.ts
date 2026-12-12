@@ -8,7 +8,7 @@ import { Code } from "../../code.js";
 import { F64, I32 } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const netLibCallPart = {
   /** node:net's libCalls (net.ts; abi.ts netCall). Answers false for a key

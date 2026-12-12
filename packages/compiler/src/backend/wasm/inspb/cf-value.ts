@@ -16,7 +16,7 @@ import { emitBytesArm } from "./cf-valueb/bytes.js";
 import { emitArrArm } from "./cf-valueb/arr.js";
 import { emitObjArm } from "./cf-valueb/obj.js";
 import type { InspectBuilder } from "../inspect.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const inspCfValuePart = {
   /** `%w.assert.cfValue(d, indent, rt) -> void` — increment 23 P2a's

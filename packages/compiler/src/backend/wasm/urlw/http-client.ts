@@ -6,7 +6,7 @@ import type { X } from "../asm.js";
 import { F64, I32 } from "../module.js";
 import { T_HTTP, T_HTTPS, U_SCHEME, U_TYPE, U_USER, U_PASS, U_PORT } from "./layout.js";
 import type { UrlEngine } from "../url-whatwg.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const urlwHttpClientPart = {
   /* ── the http client's URL argument (_http_client.js) ─────────────── */

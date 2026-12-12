@@ -26,7 +26,7 @@ import { Code } from "../../code.js";
 import { I32 } from "../../module.js";
 import { EQ_HEAP } from "../../dynb/layout.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 /** Per Assembler: `%w.rec.ovfVisible` per key vector. */
 const visibleFns = new WeakMap<object, Map<string, number>>();

@@ -6,7 +6,7 @@ import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import { EISDIR_CODE } from "./tables.js";
 import type { FsBuilder } from "../fs.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const fsRmPart = {
   /** rmSync (op 14, recursive=0 force=0) — the S-1 key (D10-shaped: BUILT,

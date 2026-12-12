@@ -6,7 +6,7 @@
 import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import type { FsBuilder } from "../fs.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const fsFdSyncPart = {
   /** `%w.fs.fsyncSync(fd) -> void` (op 28, y = 0): shape "no". */

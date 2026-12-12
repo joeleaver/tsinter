@@ -11,7 +11,7 @@ import { I32, type ValType } from "../../module.js";
 import { ERR_NAME } from "../consts/layout.js";
 import { RUNTIME_PLAIN_ERROR_TAGS, FOREIGN_ERROR_TAG } from "../consts/surfaces.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const errorsInspectHeadsPart = {
   /** GH #137: `(err) -> str | null` — the JS name of the class an error was

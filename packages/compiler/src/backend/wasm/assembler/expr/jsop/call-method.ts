@@ -11,7 +11,7 @@ import type { WExpr } from "../../../smb/wir.js";
 import { EXC_REF, DYNTHEN_THEN, DYNTHEN_CATCH, DYNTHEN_FINALLY } from "../../consts/layout.js";
 import { PROMISE_REACTION_METHODS } from "../../consts/surfaces.js";
 import type { Assembler } from "../../../emitter.js";
-import type { PartMethods } from "../../install-part.js";
+import type { PartMethods } from "../../../../../partial-class/install-part.js";
 
 export const jsOpCallMethodPart = {
   /** walkExprValue's jsOp arms for method calls on a dyn receiver: a

@@ -6,7 +6,7 @@
 import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import type { FsBuilder } from "../fs.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const fsAccessModePart = {
   /** accessSync (op 20, [STRING, F64] mode — converted to i32 at the

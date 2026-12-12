@@ -230,7 +230,7 @@ import {
   hasStrConcat,
   hasStrView,
 } from "./assembler/string-prescan.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { radixIntPart } from "./assembler/coerce/radix-int.js";
 import { radixScanPart } from "./assembler/coerce/radix-scan.js";
 import { decimalScanPart } from "./assembler/coerce/decimal-scan.js";
@@ -3060,7 +3060,7 @@ export class Assembler {
   strTooLongFunc: number | null = null;
 }
 
-/* Assembler's methods that live in part files (assembler/install-part.ts). */
+/* Assembler's methods that live in part files (partial-class/install-part.ts). */
 installPart(Assembler, radixIntPart);
 installPart(Assembler, radixScanPart);
 installPart(Assembler, decimalScanPart);

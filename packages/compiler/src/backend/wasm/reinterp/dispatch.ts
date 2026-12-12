@@ -5,7 +5,7 @@
 import { I32 } from "../module.js";
 import { Code } from "../code.js";
 import type { RegexInterpreterBuilder } from "../regex-interpreter.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const reInterpDispatchPart = {
   /** The br_table dispatch shape, hand-traced to this exact formula in

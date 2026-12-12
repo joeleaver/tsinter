@@ -6,7 +6,7 @@ import { Code } from "../code.js";
 import { F64, I32, type ValType } from "../module.js";
 import { STORAGE, OFF, BLEN } from "./bytes-fields.js";
 import type { BytesBuilder } from "../typedarrays.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const bytesConcatPart = {
   bytesVecRef(): ValType {

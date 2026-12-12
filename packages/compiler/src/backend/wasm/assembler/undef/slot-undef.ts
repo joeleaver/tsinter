@@ -13,7 +13,7 @@ import type { WExpr } from "../../smb/wir.js";
 import { CANONICAL_NAN, STR_VAL } from "../consts/layout.js";
 import { mayBeSlotUndef } from "../ir-facts.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const undefSlotUndefPart = {
   /* ── unit U: the undefined of a typed slot (SEMANTICS.md S119) ────────

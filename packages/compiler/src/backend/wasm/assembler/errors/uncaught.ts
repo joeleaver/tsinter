@@ -10,7 +10,7 @@ import { I32 } from "../../module.js";
 import { EXC_F64, EXC_BOOL, EXC_STR, EXC_REF, EXC_OBJ, ERR_NAME, ERR_MESSAGE, ANY_REF } from "../consts/layout.js";
 import { LIB_CODE_UNCAUGHT } from "../consts/library.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const errorsUncaughtPart = {
   /** %w.err.reportUncaught() — the wasm tier's missing half of S010's

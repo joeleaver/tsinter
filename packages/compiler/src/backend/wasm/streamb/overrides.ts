@@ -16,7 +16,7 @@ import {
 } from "./state.js";
 import { EQ_REF } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const sbOverridesPart = {
   /** `(root) -> void` — sets the `_destroy` override/option binding

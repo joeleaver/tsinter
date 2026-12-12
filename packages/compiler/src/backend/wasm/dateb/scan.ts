@@ -6,7 +6,7 @@
 import { Code } from "../code.js";
 import { I32, type ValType } from "../module.js";
 import type { DateBuilder } from "../date.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dateScanPart = {
   /* ── date.parseGetTime (scr_date_parse_get_time + scr_date_ms_of,

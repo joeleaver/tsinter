@@ -28,7 +28,7 @@ import type { LlDeps } from "./llhttpb/deps.js";
 import {
   FIELD_BITS,
 } from "./llhttpb/constants.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { llExprsPart } from "./llhttpb/exprs.js";
 import { llStatesPart } from "./llhttpb/states.js";
 import { llHooksPart } from "./llhttpb/hooks.js";
@@ -169,7 +169,7 @@ export class LlhttpBuilder {
   curTable = -1;
 }
 
-/* LlhttpBuilder's methods that live in part files (llhttpb/, assembler/install-part.ts). */
+/* LlhttpBuilder's methods that live in part files (llhttpb/, partial-class/install-part.ts). */
 installPart(LlhttpBuilder, llExprsPart);
 installPart(LlhttpBuilder, llStatesPart);
 installPart(LlhttpBuilder, llHooksPart);

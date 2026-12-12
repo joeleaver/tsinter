@@ -5,7 +5,7 @@
 import { Code } from "../../code.js";
 import { EXC_OBJ, EQ_HEAP } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const errorsSetCellPart = {
   /** Build a builtin error instance from literals and store it into the

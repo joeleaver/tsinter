@@ -6,7 +6,7 @@ import { F64, I32 } from "../module.js";
 import { OP_KILL, OP_UNREF } from "./abi.js";
 import { CH_HANDLE, CH_KILLED, CH_REFFED, CH_CONSUMED } from "./layout.js";
 import type { ChildAsyncBuilder } from "../childasync.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const cpaKillPart = {
   /* ── kill ──────────────────────────────────────────────────────────── */

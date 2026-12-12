@@ -7,7 +7,7 @@ import { F64, I32, type ValType } from "../module.js";
 import { EQ_REF, S_LOOKUP, S_FREEGUARD, V_FLAGS, V_NODELAY } from "./layout.js";
 import type { NetList } from "./lists.js";
 import type { NetBuilder } from "../net.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const netbTypesPart = {
   /** type:netServer. */

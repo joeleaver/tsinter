@@ -9,7 +9,7 @@ import { F64, type ValType } from "../../module.js";
 import { EQ_HEAP } from "../consts/layout.js";
 import { DUPLEX_RESERVED } from "../consts/stream-reserved.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const streamDuplexCtorPart = {
   /** node:stream's Duplex, Transform and PassThrough construction, a

@@ -1,4 +1,8 @@
-/* Partial classes: a class too large for one file keeps its fields, its
+/* partial-class/: the machinery shared by every class split into parts,
+ * frontend and backend alike. It sits outside both directories, which
+ * eslint fences from each other (the IR is their only interface).
+ *
+ * Partial classes: a class too large for one file keeps its fields, its
  * constructor and some methods in its own body, and the rest of its methods
  * live in part files. A part file exports an object of methods, written
  * exactly as they would be in the class body:

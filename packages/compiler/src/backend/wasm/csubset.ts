@@ -63,7 +63,7 @@ import type {
   Frame,
   CExt,
 } from "./csubsetb/codegen-support.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { fnGenScopePart } from "./csubsetb/scope.js";
 import { fnGenStmtsPart } from "./csubsetb/stmts.js";
 import { fnGenTypingPart } from "./csubsetb/typing.js";
@@ -195,7 +195,7 @@ export class FnGen {
   }
 }
 
-/* FnGen's methods that live in part files (csubsetb/, assembler/install-part.ts). */
+/* FnGen's methods that live in part files (csubsetb/, partial-class/install-part.ts). */
 installPart(FnGen, fnGenScopePart);
 installPart(FnGen, fnGenStmtsPart);
 installPart(FnGen, fnGenTypingPart);

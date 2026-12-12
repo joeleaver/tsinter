@@ -18,7 +18,7 @@ import {
   EMITTER_REG,
 } from "./layout.js";
 import type { EventsBuilder } from "../events.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const evErrorOpsPart = {
   /** `(root) -> i32` — is there at least one 'error' listener right now

@@ -13,7 +13,7 @@ import {
   LRE_FLAG_UNICODE_SETS,
 } from "../regex-opcodes.js";
 import type { RegexInterpreterBuilder } from "../regex-interpreter.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const reInterpExecPart = {
   /** A module-level nullable ref global (null-initialized), one per name —

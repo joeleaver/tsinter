@@ -12,7 +12,7 @@ import { EXC_F64, EXC_BOOL, EXC_STR, STR_VAL } from "../consts/layout.js";
 import { mayBeSlotUndef } from "../ir-facts.js";
 import { VIEW_PRODUCER_METHODS, VIEW_READER_METHODS } from "../string-prescan.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const exprCaughtBoundaryPart = {
   /** walkExprValue's arms for the string intrinsics, caught-value tests,

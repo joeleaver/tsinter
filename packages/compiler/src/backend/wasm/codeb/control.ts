@@ -5,7 +5,7 @@
 import type { ValType } from "../module.js";
 import { trapHook } from "./state.js";
 import type { Code } from "../code.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const codeControlPart = {
   unreachable(): void {

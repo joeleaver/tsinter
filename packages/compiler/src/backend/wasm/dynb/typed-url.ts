@@ -9,7 +9,7 @@ import { F64, I32, type ValType } from "../module.js";
 import { DK, DYN_REF, OBJ_PROTO_PLAIN, BYTES_PAYLOAD_REF } from "./layout.js";
 import { URL_FENCED, TYPED_ELEMS, TYPED_PROTO_FNS } from "./names.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynTypedUrlPart = {
   /** Unit I: `$dynObjUrl <: $dynObj` — a URL held in a dynamic value: an

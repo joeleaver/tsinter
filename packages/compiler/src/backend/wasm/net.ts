@@ -51,7 +51,7 @@
  * SEMANTICS.md S087 registers where this tier and Node part. */
 import { ModuleBuilder } from "./module.js";
 import type { NetDeps } from "./netb/deps.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { netbPlumbingPart } from "./netb/plumbing.js";
 import { netbTypeAccessorsPart } from "./netb/type-accessors.js";
 import { netbTypesPart } from "./netb/types.js";
@@ -113,7 +113,7 @@ export class NetBuilder {
   ) {}
 }
 
-/* NetBuilder's methods that live in part files (netb/, assembler/install-part.ts). */
+/* NetBuilder's methods that live in part files (netb/, partial-class/install-part.ts). */
 installPart(NetBuilder, netbPlumbingPart);
 installPart(NetBuilder, netbTypeAccessorsPart);
 installPart(NetBuilder, netbTypesPart);

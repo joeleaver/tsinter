@@ -8,7 +8,7 @@ import { ERRV_PROBE } from "../../../ir/nodes.js";
 import { F64, I32 } from "../module.js";
 import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, ENTRY_VALUE, OBJ_LEN, OBJ_ENTRIES } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynErrorUserPart = {
   /** %w.dyn.objWalk(d, mode) → the fresh dyn array behind Object.keys

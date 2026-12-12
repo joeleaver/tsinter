@@ -4,7 +4,7 @@
  * Installed on FnGen.prototype by installPart (csubset.ts). */
 import type { CT, Expr } from "./ast.js";
 import type { FnGen } from "../csubset.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const fnGenCallPart = {
   call(this: FnGen, e: Extract<Expr, { k: "call" }>): CT {

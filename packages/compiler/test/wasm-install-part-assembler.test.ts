@@ -2,7 +2,7 @@
  * backend/wasm/assembler/), and a real Assembler instance, whose fields
  * must not hide them. installPart itself: wasm-install-part.test.ts. */
 import { describe, expect, test } from "vitest";
-import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { Assembler } from "../src/backend/wasm/emitter.js";
 import { inlineArrayCallbacks } from "../src/backend/wasm/inline-hof.js";
 import { lowerResumableFunctions } from "../src/backend/wasm/statemachine.js";

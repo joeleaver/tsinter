@@ -5,7 +5,7 @@
  * Installed on CollationBuilder.prototype by installPart (collation.ts). */
 import { I32, type X } from "../asm.js";
 import type { CollationBuilder } from "../collation.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const collQuirksPart = {
   /** ICU's supplementary-mark quirk, part one. After a contraction starter

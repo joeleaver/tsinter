@@ -5,7 +5,7 @@
 import { Code } from "../code.js";
 import { F64, I32 } from "../module.js";
 import type { BytesBuilder } from "../typedarrays.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const bytesErrorsPart = {
   /* ── numeric bounds/error rendering (scr_bytes.c:1282-1389) — shared by

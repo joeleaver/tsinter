@@ -6,7 +6,7 @@ import { DK, DYN_KIND, DYN_REF } from "../dynb/layout.js";
 import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import type { ObjModel } from "../objmodel.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const omCellsPart = {
   /* ── accessor cells ─────────────────────────────────────────────────── */

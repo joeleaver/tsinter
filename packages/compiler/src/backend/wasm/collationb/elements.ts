@@ -6,7 +6,7 @@ import { type A, I32, type X } from "../asm.js";
 import { COLL_R, COLL_R1, COLL_R2 } from "../collation-tables.js";
 import { HAN_BASE, MID_BASE, IMPLICIT_BASE, HIGH_BASE, COMMON_ST } from "./layout.js";
 import type { CollationBuilder } from "../collation.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const collElementsPart = {
   /* ── lookups ──────────────────────────────────────────────────────── */

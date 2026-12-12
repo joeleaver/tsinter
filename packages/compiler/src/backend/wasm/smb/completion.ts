@@ -17,7 +17,7 @@ import {
   PENDING_GENRET,
 } from "./frame-names.js";
 import type { FunctionLowering } from "./function-lowering.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const smbCompletionPart = {
   /** Fulfil my own completion channel with `value` and leave resume —

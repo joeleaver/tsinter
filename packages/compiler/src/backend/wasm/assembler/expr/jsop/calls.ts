@@ -10,7 +10,7 @@ import type { WExpr } from "../../../smb/wir.js";
 import { CANONICAL_NAN } from "../../consts/layout.js";
 import { parseFnEvalConstruct } from "../../fn-eval/parser.js";
 import type { Assembler } from "../../../emitter.js";
-import type { PartMethods } from "../../install-part.js";
+import type { PartMethods } from "../../../../../partial-class/install-part.js";
 
 export const jsOpCallsPart = {
   /** walkExprValue's jsOp arms for function calls, construction, spread

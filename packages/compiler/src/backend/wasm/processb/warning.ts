@@ -6,7 +6,7 @@
 import { Code } from "../code.js";
 import type { ValType } from "../module.js";
 import type { ProcessBuilder } from "../process.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const processWarningPart = {
   warnListHeadG(): number {

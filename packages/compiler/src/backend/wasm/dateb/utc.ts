@@ -5,7 +5,7 @@
 import { Code } from "../code.js";
 import { F64, I32, type ValType } from "../module.js";
 import type { DateBuilder } from "../date.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dateUtcPart = {
   /** Pushes 1 (i32) if the f64 already on top of the stack is NaN or

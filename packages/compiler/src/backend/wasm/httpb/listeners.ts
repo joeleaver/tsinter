@@ -10,7 +10,7 @@ import { EQ_HEAP, EQ_REF } from "./layout.js";
 import type { HList } from "./lists.js";
 import { T_A, T_B, T_C, T_D, T_N, T_X, type Env, type Parts } from "./env.js";
 import type { HttpBuilder } from "../http.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const httpbListenersPart = {
   /* ── listener lists (lib/events.js's on / once / emit / remove) ────── */

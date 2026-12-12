@@ -17,7 +17,7 @@ import {
   slotOf,
 } from "./frame-names.js";
 import type { FunctionLowering } from "./function-lowering.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const smbFramePart = {
   /* ── the frame shape ─────────────────────────────────────────────────── */

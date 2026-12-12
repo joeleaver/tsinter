@@ -119,7 +119,7 @@
 import { InspBuffer } from "./inspect-buffer.js";
 import { ModuleBuilder, type ValType } from "./module.js";
 import type { InspectDeps } from "./inspb/deps.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { inspBufferPart } from "./inspb/buffer.js";
 import { inspWidthPart } from "./inspb/width.js";
 import { inspQuotePart } from "./inspb/quote.js";
@@ -221,7 +221,7 @@ export class InspectBuilder {
   eqArrT: number | null = null;
 }
 
-/* InspectBuilder's methods that live in part files (inspb/, assembler/install-part.ts). */
+/* InspectBuilder's methods that live in part files (inspb/, partial-class/install-part.ts). */
 installPart(InspectBuilder, inspBufferPart);
 installPart(InspectBuilder, inspWidthPart);
 installPart(InspectBuilder, inspQuotePart);

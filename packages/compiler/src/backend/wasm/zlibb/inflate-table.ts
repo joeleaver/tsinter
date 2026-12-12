@@ -5,7 +5,7 @@ import type { X } from "../asm.js";
 import { I32 } from "../module.js";
 import { I, ENOUGH_LENS, ENOUGH_DISTS, CODES, LENS, DISTS } from "./area.js";
 import type { ZlibBuilder } from "../zlib.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const zlInflateTablePart = {
   /* ══ inflate ═══════════════════════════════════════════════════════ */

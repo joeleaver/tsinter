@@ -8,7 +8,7 @@ import { RX } from "../regex-compiler-tables.js";
 import { REOP } from "../regex-opcodes.js";
 import { C, K_ATOM } from "./constants.js";
 import type { RegexCompilerBuilder } from "../regex-compiler.js";
-import type { PartAccessors } from "../assembler/install-part.js";
+import type { PartAccessors } from "../../../partial-class/install-part.js";
 
 export const rxcAtomsPart = {
   /* ── terms ──────────────────────────────────────────────────────── */
