@@ -2,13 +2,13 @@
   "schemaVersion": 1,
   "compilerVersion": "0.0.18",
   "coverage": [
-    "Entries are projected mechanically from the compiler's own decision tables: the diagnostics registry, the unsupported-syntax dispatch tables, the stdlib and node-builtin lowering tables, and the supported-builtin-module list. Nothing is hand-maintained; the manifest regenerates byte-identically from the source tree at this version.",
+    "Entries describe the default build (the WasmGC lanes, wasm-native and wasm), projected mechanically from the compiler's own decision tables: the diagnostics registry, the unsupported-syntax dispatch tables, the stdlib and node-builtin lowering tables, and the supported-builtin-module list. The statuses of the island-backed number and string methods and of the dynamic-family diagnostic codes (SC2010-SC2013) are measured instead, by probe programs run through the compiler's own analysis. Nothing is hand-maintained; the manifest regenerates byte-identically from the source tree at this version.",
     "Absence from this manifest means 'not projected', never 'unsupported'. Surfaces lowered through dedicated code paths rather than tables are not yet projected: console, JSON, Promise/async and the timer surface, the net/http/tls/https/dgram/dns/assert/test/stream/readline module member surfaces, template literals, the regex slice, global functions (parseInt, parseFloat, isNaN, isFinite), and the process surface outside its ambient slice.",
-    "The ambient-nondeterminism and ambient-authority surfaces the library sidecar's determinism attestation scans ARE projected even where they lower through dedicated code paths — the Date compositions (stdlib.date.*), perf_hooks' performance.now, and the process global's ambient reads and authority calls (node-builtin.process.*) — so a determinism fence can name every surface the attestation demotes on.",
+    "The ambient-nondeterminism and ambient-authority surfaces ARE projected even where they lower through dedicated code paths — the Date compositions (stdlib.date.*), perf_hooks' performance.now, and the process global's ambient reads and authority calls (node-builtin.process.*) — so a determinism or authority policy can name each of them.",
     "stdlib and node-builtin member entries name surface whose LOWERED call forms are constrained (arity, argument shapes); declared call forms outside the lowered set are refused per site, with code SC2020 for standard-library and node-builtin surface.",
     "Entries with status 'unsupported' or 'dynamic-only' describe where the named code is raised: forms of the construct outside the supported subset are refused with that code — not that every form of the named feature is refused. Supported forms appear as their own static entries where a table projects them.",
     "Entries with status 'dynamic-only' compile when the build embeds the dynamic engine (--dynamic); without the flag each use site is refused with the entry's code.",
-    "Process-level diagnostic codes are not surface entries: SC0001-SC0006 are preflight gates, SC1110 is a comptime evaluation failure, SC3001 is the alternate-backend tier refusal, SC9001/SC9002/SC9003/SC9004 are internal errors.",
+    "Process-level diagnostic codes are not surface entries: SC0001-SC0006 are preflight gates, SC1110 is a comptime evaluation failure, SC3001 is the WasmGC backend's refusal of a construct it does not compile yet or of a build option, SC9001/SC9002/SC9003/SC9004 are internal errors.",
     "No scheduling metadata is published; entry ids are the stable diff keys across releases."
   ],
   "entries": [
@@ -266,8 +266,9 @@
       "id": "diagnostic.sc2011",
       "kind": "diagnostic-fence",
       "name": "'any'-typed values and the operations on them",
-      "status": "dynamic-only",
-      "code": "SC2011"
+      "status": "unsupported",
+      "code": "SC2011",
+      "note": "the default build raises SC2011 where a value or an operation has no compiled form, and --dynamic does not compile those forms either (it refuses them with SC2001)"
     },
     {
       "id": "diagnostic.sc2012",
@@ -2470,15 +2471,15 @@
       "id": "stdlib.number.toPrecision",
       "kind": "stdlib",
       "name": "number.prototype.toPrecision",
-      "status": "dynamic-only",
-      "code": "SC2012"
+      "status": "static",
+      "note": "the lowered call form takes exactly 1 argument"
     },
     {
       "id": "stdlib.number.toString",
       "kind": "stdlib",
       "name": "number.prototype.toString",
-      "status": "dynamic-only",
-      "code": "SC2012"
+      "status": "static",
+      "note": "the lowered call form takes 0 to 1 arguments"
     },
     {
       "id": "stdlib.set.add",
@@ -2563,8 +2564,8 @@
       "id": "stdlib.string.at",
       "kind": "stdlib",
       "name": "string.prototype.at",
-      "status": "dynamic-only",
-      "code": "SC2012"
+      "status": "static",
+      "note": "the lowered call form takes exactly 1 argument"
     },
     {
       "id": "stdlib.string.charAt",

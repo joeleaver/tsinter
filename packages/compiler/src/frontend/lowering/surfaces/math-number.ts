@@ -70,12 +70,8 @@ export const MATH_CONSTANTS: Record<string, number | undefined> = {
   LOG2E: Math.LOG2E, PI: Math.PI, SQRT1_2: Math.SQRT1_2, SQRT2: Math.SQRT2,
 };
 
-/** Number prototype methods with dedicated STATIC lowering paths. The
- * libCall spellings are also the compiled-graph witnesses used by library
- * fences, while the arity range is the surface manifest's support claim. */
-export const STATIC_NUMBER_METHODS: Record<
-  string,
-  { fns: readonly IrLibFn[]; minArgs: number; maxArgs: number } | undefined
-> = {
-  toFixed: { fns: ["num.toFixed0", "num.toFixed"], minArgs: 0, maxArgs: 1 },
+/** Number prototype methods with dedicated STATIC lowering paths; the
+ * arity range is the surface manifest's support claim. */
+export const STATIC_NUMBER_METHODS: Record<string, { minArgs: number; maxArgs: number } | undefined> = {
+  toFixed: { minArgs: 0, maxArgs: 1 },
 };
