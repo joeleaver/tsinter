@@ -12,7 +12,8 @@
  * - the sampling harness: probe programs checked against the compiler
  *   itself — listed-static entries COMPILE, and for every sampled
  *   non-static entry the refusal's diagnostic code equals the entry's code
- *   (dynamic-only entries additionally analyze clean under --dynamic).
+ *   (dynamic-only entries additionally analyze clean under --dynamic, and
+ *   unsupported entries are refused under --dynamic too).
  *   The probes don't exercise every entry; they exist to catch the
  *   manifest lying. Two classes are probed in full, because they are where
  *   the legacy lowering and the default build disagree (GH #545): every
@@ -137,28 +138,21 @@ const PROBES: Probe[] = [
   { id: "node-builtin.perf_hooks.performance.now", source: "console.log(performance.now() >= 0);\n" },
   { id: "node-builtin.path.join", source: 'import { join } from "node:path";\nconsole.log(join("a", "b"));\n' },
   { id: "node-builtin.os.EOL", source: 'import { EOL } from "node:os";\nconsole.log(EOL.length);\n' },
-  // status dynamic-only — refused with the entry's code statically,
-  // analyzed clean under --dynamic. Every dynamic-only entry has its probe
-  // here (the coverage test checks the two sets are equal).
-  { id: "diagnostic.sc2010", source: 'const r = __island_eval("6 * 7");\nconsole.log(r);\n' },
-  { id: "diagnostic.sc2012", source: 'const p = import("node:path");\nconsole.log(typeof p);\n' },
-  {
-    id: "diagnostic.sc2013",
-    source: 'import * as mk from "mathkit";\nconsole.log(mk.add(1, 2));\n',
-    files: {
-      "node_modules/mathkit/package.json": '{"name":"mathkit","version":"1.0.0","main":"index.js","types":"index.d.ts"}\n',
-      "node_modules/mathkit/index.js": "exports.add = (a, b) => a + b;\n",
-      "node_modules/mathkit/index.d.ts": "export declare function add(a: number, b: number): number;\n",
-    },
-  },
-  // status unsupported — refused with the entry's code
+  // The dynamic family's witnesses (DYNAMIC_FENCE_EVIDENCE), one probe
+  // each, read from the generator's own evidence table so the two can't
+  // drift. Whatever status the manifest lists for them is checked below:
+  // dynamic-only entries must analyze clean under --dynamic, unsupported
+  // ones must be refused under --dynamic too. Every dynamic-only entry has
+  // its probe here (the coverage test checks the two sets are equal).
   // SC2011 is a dynamic-family code, but on the default build --dynamic
-  // does not compile its sites either, so it is measured unsupported (a
-  // manifest listing it dynamic-only fails the --dynamic check).
-  {
-    id: "diagnostic.sc2011",
-    source: 'class P {\n  x = 1;\n  toString(): string {\n    return "P" + this.x;\n  }\n}\nconst p = new P();\nconsole.log(String(p));\n',
-  },
+  // does not compile its sites either, so it is measured unsupported.
+  ...Object.entries(DYNAMIC_FENCE_EVIDENCE).flatMap(([code, evidence]): Probe[] =>
+    evidence !== undefined && "witness" in evidence
+      ? [{ id: `diagnostic.${code.toLowerCase()}`, ...evidence.witness }]
+      : [],
+  ),
+  // status unsupported — refused with the entry's code, with and without
+  // --dynamic
   { id: "syntax.debugger-statements", source: "debugger;\nconsole.log(0);\n" },
   {
     id: "syntax.delete-expressions",
@@ -223,7 +217,6 @@ describe("surface manifest sampling harness", () => {
     }
   });
 
-
   test.for(PROBES.map((p) => [p.id, p] as const))("%s", async ([, probe]) => {
     const entry = entryById.get(probe.id);
     expect(entry, `probe id ${probe.id} is not in the manifest`).toBeDefined();
@@ -257,6 +250,35 @@ describe("surface manifest sampling harness", () => {
         `${probe.id}: dynamic-only entries must analyze clean under --dynamic`,
       ).toEqual([]);
       expect(dyn.stats.statementsFailed).toBe(0);
+    }
+    if (entry!.status === "unsupported") {
+      // Refused both ways — else it is dynamic-only, and the manifest
+      // demoted it.
+      const dyn = analyze(file, { dynamic: true }).coverage;
+      expect(
+        dyn.diagnostics.length > 0 || dyn.stats.statementsFailed > 0,
+        `${probe.id}: unsupported entries must be refused under --dynamic too`,
+      ).toBe(true);
+    }
+  });
+
+  test("every witnessed dynamic-family entry listed unsupported is refused under --dynamic", () => {
+    // The generator's evidence table, independent of PROBES: a witness
+    // whose entry the manifest lists unsupported must not compile under
+    // --dynamic, or the entry is really dynamic-only.
+    const prober = new SurfaceProber();
+    try {
+      for (const [code, evidence] of Object.entries(DYNAMIC_FENCE_EVIDENCE)) {
+        if (evidence === undefined || !("witness" in evidence)) continue;
+        const entry = entryById.get(`diagnostic.${code.toLowerCase()}`);
+        if (entry?.status !== "unsupported") continue;
+        expect(
+          prober.verdict(evidence.witness, true).lowered,
+          `${entry.id} is listed unsupported, but --dynamic compiles its witness`,
+        ).toBe(false);
+      }
+    } finally {
+      prober.dispose();
     }
   });
 });

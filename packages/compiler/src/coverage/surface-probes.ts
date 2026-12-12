@@ -12,8 +12,10 @@
  * So the generator MEASURES those statuses: it writes small probe programs
  * and runs them through analyze(), the flagless build's own lowering.
  *   - An island row's status is that of its call at full arity: static
- *     when it lowers, otherwise the status of the one registry code it is
- *     refused with. A static row's note is the arity range that lowers.
+ *     when it lowers; otherwise it must be refused with one surface code,
+ *     and it is dynamic-only when --dynamic compiles the call, unsupported
+ *     when --dynamic refuses it too. A static row's note is the arity
+ *     range that lowers.
  *   - A dynamic-family fence code is projected only with evidence: a
  *     witness program that the flagless build refuses with exactly that
  *     code. It is dynamic-only when the witness analyzes clean under
@@ -101,9 +103,13 @@ function argLiteral(t: IrType, row: string): string {
 
 export type IslandRowStatus =
   | { status: "static"; minArgs: number; maxArgs: number }
-  | { status: "dynamic-only" | "unsupported"; code: string };
+  | { status: "dynamic-only"; code: string }
+  | { status: "unsupported"; code: string; dynamicCodes: string[] };
 
-/** The measured status of one ISLAND_SURFACE method row. */
+/** The measured status of one ISLAND_SURFACE method row: static when its
+ * full-arity call lowers; otherwise refused with one surface code, and
+ * dynamic-only when --dynamic compiles the call, unsupported when
+ * --dynamic refuses it too (with `dynamicCodes`). */
 export function probeIslandMethod(
   prober: SurfaceProber,
   receiver: "number" | "string",
@@ -119,11 +125,18 @@ export function probeIslandMethod(
   const full = prober.verdict(call(entry.args.length));
   if (!full.lowered) {
     const code = full.codes.length === 1 ? full.codes[0]! : undefined;
-    const status = code !== undefined ? statusOfCode(code) : null;
-    if (full.preflight || code === undefined || status === null) {
+    if (full.preflight || code === undefined || statusOfCode(code) === null) {
       throw new Error(`surface probe: the island row ${row} probe ${describeVerdict(full)}, not with one surface code`);
     }
-    return { status, code };
+    // The registry status of `code` is what the code is FOR, not what this
+    // row does: measure --dynamic too. The row is dynamic-only only when
+    // --dynamic compiles it.
+    const dynamic = prober.verdict(call(entry.args.length), true);
+    if (dynamic.lowered) return { status: "dynamic-only", code };
+    if (dynamic.preflight) {
+      throw new Error(`surface probe: the island row ${row} probe failed preflight under --dynamic with [${dynamic.codes.join(", ")}]`);
+    }
+    return { status: "unsupported", code, dynamicCodes: dynamic.codes };
   }
   // The lowest arity that also lowers (the declared optional parameters
   // may or may not have a lowered form without their argument).

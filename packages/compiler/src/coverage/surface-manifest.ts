@@ -242,7 +242,18 @@ function projectSurface(compilerVersion: string, prober: SurfaceProber): Surface
     const prose = Object.hasOwn(ISLAND_STATIC_NOTES, id) ? ISLAND_STATIC_NOTES[id] : undefined;
     if (measured.status !== "static") {
       if (prose !== undefined) throw new Error(`manifest entry ${id} has a static note but measured ${measured.status} (${measured.code})`);
-      add({ id, kind: "stdlib", name: `${receiver}.prototype.${name}`, status: measured.status, code: measured.code });
+      add({
+        id,
+        kind: "stdlib",
+        name: `${receiver}.prototype.${name}`,
+        status: measured.status,
+        code: measured.code,
+        ...(measured.status === "unsupported"
+          ? {
+              note: `the default build refuses this call with ${measured.code}, and --dynamic does not compile it either (it refuses it with ${measured.dynamicCodes.join(", ")})`,
+            }
+          : {}),
+      });
       return;
     }
     add({
