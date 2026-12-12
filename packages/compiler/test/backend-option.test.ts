@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { analyze, compile } from "../src/index.js";
+import { backendOptionRefusal } from "../src/driver/backend-option.js";
 
 const dir = mkdtempSync(join(tmpdir(), "tsinter-backend-option-"));
 const entry = join(dir, "main.ts");
@@ -51,6 +52,12 @@ describe("the backend option", () => {
     expect(await refusal("sym", Symbol("x"))).toContain("unknown backend Symbol(x) ");
     expect(await refusal("big", 10n)).toContain("unknown backend 10 ");
     expect(() => analyze(entry, { backend: 10n } as unknown as Parameters<typeof analyze>[1])).toThrow("unknown backend 10 ");
+  });
+
+  test("undefined, wasm and wasm-native pass the guard", () => {
+    for (const backend of [undefined, "wasm", "wasm-native"]) expect(backendOptionRefusal(backend)).toBeNull();
+    expect(() => analyze(entry, {})).not.toThrow();
+    expect(() => analyze(entry, { backend: "wasm-native" })).not.toThrow();
   });
 
   test("an accepted backend builds", async () => {
