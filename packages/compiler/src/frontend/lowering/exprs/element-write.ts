@@ -1,5 +1,6 @@
 /* Element writes, ordered record writes and the undefined-receiver write guard. */
 import { lowerTupleUnionWrite, tupleUnionIndices } from "./tuple-union-index.js";
+import { lowerRecordUnionWrite, recordUnionKeys } from "./record-union-key.js";
 import { wideIndex } from "../big-widen.js";
 import * as ts from "../../ts7/adapter.js";
 import { symbolKeyOf } from "../objmodel/keys.js";
@@ -261,6 +262,11 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
             return orderedRecordWrite(L, { kind: "recordSet", obj, shapeId: receiverIr.shapeId, field: litKey, value, loc: locOf(expr) }, false);
           }
         }
+        // A key whose TYPE is a union of literals naming declared fields
+        // (`out[k] = v`, `k: "step" | "snap"`) cannot miss: one static field
+        // write per key, whatever the other fields' types.
+        const unionKeys = litKey === null ? recordUnionKeys(L, target.argumentExpression, shape) : null;
+        if (unionKeys !== null) return lowerRecordUnionWrite(L, expr, target, shape, unionKeys);
         if (!shape.indexValue) {
           // A SIGNATURE-FREE shape whose declared fields share ONE type
           // writes through the same per-shape dispatch (the mockable-clock
