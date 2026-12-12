@@ -42,12 +42,8 @@ export * from "./nodes/expr.js";
 export * from "./nodes/island.js";
 // isUndefinedArmedUnion, isJsonSafeType, DYN_HANDLE_KINDS, canConvertToDyn, canDynCheckTo, canBoxFuncIntoDyn, canAdaptDynFuncTo
 export * from "./nodes/dyn.js";
-// moduleUsesRegex … moduleUsesInspect, NPM_COMPRESS_MIN, IR_IEEE754_FNS
-export * from "./nodes/link-switches.js";
-// moduleUsesNet … moduleUsesTlsCa, firstBigintSite, moduleHasDynValues, moduleHasJsvalValues
-export * from "./nodes/link-switches-node.js";
-// moduleLibAsyncSurface, LIB_NONDETERMINISTIC_PREFIXES, moduleLibNondeterministicSurface
-export * from "./nodes/lib-surfaces.js";
+// moduleUsesSymbol, moduleUsesBigint, moduleHasDynValues, moduleHasJsvalValues
+export * from "./nodes/module-scans.js";
 // MAY_THROW_LIB_FNS
 export * from "./nodes/lib-may-throw.js";
 

@@ -1,20 +1,12 @@
 /* INC-26 pass P2 (brief-p2-v2.md 89fd68aa §3D; design-host-v7.txt cccf7d6e
- * §10(i)) — THE THREE-WAY ORACLE. For every case in BOTH committed files
+ * §10(i)) — THE PATH ORACLE. For every case in BOTH committed files
  * (packages/runtime/test/path-cases.txt, the win32 corpus, and
  * path-cases-posix.txt, the posix corpus this pass landed in 3C):
  *   column 1 = Node's path.posix/path.win32, computed IN-PROCESS, right
  *              here, from the DECODED case-file arguments — never the
- *              C's answer and never the case file's own expected column
- *              (the same circularity one step removed, rev-26's own
+ *              case file's own expected column (rev-26's circularity
  *              framing). The case files supply INPUTS only.
- *   column 2 = the C driver's answer (a NEW print-all driver, embedded
- *              below and compiled to a throwaway scratch binary at test
- *              time — never committed to the repo; it is NOT test_path.c,
- *              which stays hard-coded to its own N-over-N assertion per
- *              brief §3C and cannot be reused here since its `check()`
- *              caps printed detail at 40 mismatches, far short of the
- *              ~78k cases this file drives).
- *   column 3 = the EMITTED MODULE's answer, from a REAL wasm binary
+ *   column 2 = the EMITTED MODULE's answer, from a REAL wasm binary
  *              compiled through this package's own `compile()` (backend:
  *              "wasm") — the same PathBuilder this pass built in 3A.
  *
@@ -49,20 +41,15 @@
  * read whatever the HOST reports at instantiation time, not a constant
  * baked from the "/" instantiation every other row in this file uses.
  */
-import { execFile } from "node:child_process";
 import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as nodePosix from "node:path/posix";
 import * as nodeWin32 from "node:path/win32";
-import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
-import { LEGACY_LANES } from "../../../tests/harness/legacy-lanes.js";
 
-const execFileAsync = promisify(execFile);
 const runtimeTestDir = join(import.meta.dirname, "../../runtime/test");
-const runtimeSrcDir = join(import.meta.dirname, "../../runtime/src");
 
 let scratch: string;
 beforeAll(async () => {
@@ -135,9 +122,8 @@ function parseCaseFile(text: string): CaseRow[] {
  * absolute (it only touches cwd through its own internal two resolve()
  * calls), so pre-resolving both sides under "/" and handing relative()
  * the now-absolute results is the same trick applied twice.
- * win32.toNamespacedPath ALSO resolves internally (scr_path.c's
- * scr_path_win32_to_namespaced_path); posix's does not (a pure
- * passthrough, scr_path_to_namespaced_path). */
+ * win32.toNamespacedPath ALSO resolves internally; posix's does not (a
+ * pure passthrough). */
 const FORCED_CWD = "/";
 
 /** win32.toNamespacedPath, computed under FORCED_CWD instead of the real
@@ -204,189 +190,7 @@ function nodeAnswer(ns: typeof nodePosix, op: string, args: readonly string[]): 
   }
 }
 
-/* ── column 2: the C driver — a NEW print-all program, never committed.
- * Reuses test_path.c's own hex codec (a ~15-line utility, not scr_path.c
- * itself) and the SAME op dispatch shape as test_path_both.c's `p:` arm,
- * but PRINTS every result unconditionally instead of asserting against
- * an expected field — test_path.c's check() caps detail at 40 mismatches
- * by design (brief §3C's own driver, unchanged), which cannot serve a
- * three-way diff over ~78k combined cases. */
-function cDriverSource(): string {
-  return `
-#include "${join(runtimeSrcDir, "scr_runtime.h")}"
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <unistd.h>
-
-#define MAX_FIELD 8192
-#define MAX_ARGS 8
-
-static int hex_val(char c) {
-  if (c >= '0' && c <= '9') return c - '0';
-  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-  return -1;
-}
-static size_t hex_decode(const char *hex, char *out) {
-  if (strcmp(hex, "-") == 0) return 0;
-  size_t n = strlen(hex);
-  if (n % 2 != 0 || n / 2 > MAX_FIELD) return (size_t)-1;
-  for (size_t i = 0; i < n; i += 2) {
-    int hi = hex_val(hex[i]), lo = hex_val(hex[i + 1]);
-    if (hi < 0 || lo < 0) return (size_t)-1;
-    out[i / 2] = (char)((hi << 4) | lo);
-  }
-  return n / 2;
-}
-static void hex_print(const char *bytes, size_t len) {
-  if (len == 0) { fputc('-', stdout); return; }
-  for (size_t i = 0; i < len; i++) printf("%02x", (unsigned char)bytes[i]);
-}
-static ScrArr *pack_args(ScrStr **args, int argc) {
-  ScrArr *arr = scr_arr_new(SCR_ELEM_STR, argc);
-  for (int i = 0; i < argc; i++) scr_arr_push_ref(arr, scr_str_retain(args[i]));
-  return arr;
-}
-
-int main(int argc, char **argv) {
-  if (argc < 2) { fputs("usage: oracle_driver <cases-file>\\n", stderr); return 2; }
-  FILE *f = fopen(argv[1], "r");
-  if (!f) { perror("fopen"); return 2; }
-  if (chdir("/") != 0) { fputs("chdir failed\\n", stderr); return 2; }
-  char line[MAX_FIELD * 2 * (MAX_ARGS + 2)];
-  while (fgets(line, sizeof line, f)) {
-    size_t linelen = strlen(line);
-    while (linelen > 0 && (line[linelen - 1] == '\\n' || line[linelen - 1] == '\\r')) line[--linelen] = 0;
-    if (linelen == 0) continue;
-    char *fields[MAX_ARGS + 2];
-    int nfields = 0;
-    char *cursor = line;
-    while (nfields < MAX_ARGS + 2) {
-      fields[nfields++] = cursor;
-      char *tab = strchr(cursor, '\\t');
-      if (!tab) break;
-      *tab = 0;
-      cursor = tab + 1;
-    }
-    if (nfields < 2) { fprintf(stderr, "bad line: %s\\n", line); return 2; }
-    const char *op = fields[0];
-    int nargs = nfields - 2; /* the last field is the case file's expected column, IGNORED here */
-    static char argbuf[MAX_ARGS][MAX_FIELD];
-    ScrStr *args[MAX_ARGS];
-    int badhex = 0;
-    for (int i = 0; i < nargs; i++) {
-      size_t n = hex_decode(fields[1 + i], argbuf[i]);
-      if (n == (size_t)-1) { badhex = 1; n = 0; }
-      args[i] = scr_str_new(argbuf[i], n);
-    }
-    if (badhex) { fprintf(stderr, "bad hex arg on line\\n"); return 2; }
-
-    ScrStr *result = NULL;
-    int posix = 0;
-    if (op[0] == 'p' && op[1] == ':') { posix = 1; op += 2; }
-    if (posix) {
-      if (strcmp(op, "normalize") == 0) result = scr_path_normalize(args[0]);
-      else if (strcmp(op, "dirname") == 0) result = scr_path_dirname(args[0]);
-      else if (strcmp(op, "basename") == 0) {
-        ScrStr *empty = scr_str_new("", 0);
-        result = scr_path_basename(args[0], empty);
-        scr_str_release(empty);
-      } else if (strcmp(op, "basenameSuffix") == 0) result = scr_path_basename(args[0], args[1]);
-      else if (strcmp(op, "extname") == 0) result = scr_path_extname(args[0]);
-      else if (strcmp(op, "toNamespacedPath") == 0) result = scr_path_to_namespaced_path(args[0]);
-      else if (strcmp(op, "isAbsolute") == 0) {
-        const char *s = scr_path_is_absolute(args[0]) ? "true" : "false";
-        hex_print(s, strlen(s));
-        fputc('\\n', stdout);
-        for (int i = 0; i < nargs; i++) scr_str_release(args[i]);
-        continue;
-      } else if (strncmp(op, "join", 4) == 0) {
-        ScrArr *pack = pack_args(args, nargs);
-        result = scr_path_join(pack);
-        scr_arr_release(pack);
-      } else if (strncmp(op, "resolve", 7) == 0) {
-        ScrArr *pack = pack_args(args, nargs);
-        result = scr_path_resolve(pack);
-        scr_arr_release(pack);
-      } else if (strcmp(op, "relative") == 0) result = scr_path_relative(args[0], args[1]);
-      else { fprintf(stderr, "unknown posix op: %s\\n", op); return 2; }
-    } else {
-      if (strcmp(op, "normalize") == 0) result = scr_path_win32_normalize(args[0]);
-      else if (strcmp(op, "dirname") == 0) result = scr_path_win32_dirname(args[0]);
-      else if (strcmp(op, "basename") == 0) {
-        ScrStr *empty = scr_str_new("", 0);
-        result = scr_path_win32_basename(args[0], empty);
-        scr_str_release(empty);
-      } else if (strcmp(op, "basenameSuffix") == 0) result = scr_path_win32_basename(args[0], args[1]);
-      else if (strcmp(op, "extname") == 0) result = scr_path_win32_extname(args[0]);
-      else if (strcmp(op, "toNamespacedPath") == 0) result = scr_path_win32_to_namespaced_path(args[0]);
-      else if (strcmp(op, "isAbsolute") == 0) {
-        const char *s = scr_path_win32_is_absolute(args[0]) ? "true" : "false";
-        hex_print(s, strlen(s));
-        fputc('\\n', stdout);
-        for (int i = 0; i < nargs; i++) scr_str_release(args[i]);
-        continue;
-      } else if (strncmp(op, "join", 4) == 0) {
-        ScrArr *pack = pack_args(args, nargs);
-        result = scr_path_win32_join(pack);
-        scr_arr_release(pack);
-      } else if (strncmp(op, "resolve", 7) == 0) {
-        ScrArr *pack = pack_args(args, nargs);
-        result = scr_path_win32_resolve(pack);
-        scr_arr_release(pack);
-      } else if (strcmp(op, "relative") == 0) result = scr_path_win32_relative(args[0], args[1]);
-      else { fprintf(stderr, "unknown op: %s\\n", op); return 2; }
-    }
-    if (result != NULL) {
-      hex_print(result->data, result->len);
-      scr_str_release(result);
-    } else {
-      fputc('-', stdout);
-    }
-    fputc('\\n', stdout);
-    for (int i = 0; i < nargs; i++) scr_str_release(args[i]);
-  }
-  fclose(f);
-  return 0;
-}
-`;
-}
-
-// The C driver links the legacy C runtime (scr_path.c): built and compared only
-// when SCRIPTC_LEGACY_LANES=1 (tests/harness/legacy-lanes.ts); otherwise the
-// oracle is two-way, Node against the emitted module.
-let cDriverBin: string;
-beforeAll(async () => {
-  if (!LEGACY_LANES) return;
-  const cPath = join(scratch, "oracle_driver.c");
-  await writeFile(cPath, cDriverSource());
-  cDriverBin = join(scratch, "oracle_driver");
-  await execFileAsync("clang", [
-    "-std=c11", "-O2", "-Wall", "-Wextra",
-    "-o", cDriverBin,
-    cPath,
-    join(runtimeSrcDir, "scr_path.c"),
-    join(runtimeSrcDir, "scr_string.c"),
-    join(runtimeSrcDir, "scr_number.c"),
-    join(runtimeSrcDir, "scr_array.c"),
-    join(runtimeSrcDir, "scr_bytes.c"),
-    join(runtimeSrcDir, "scr_error.c"),
-    join(runtimeSrcDir, "scr_exception.c"),
-    join(runtimeSrcDir, "scr_object.c"),
-    join(runtimeSrcDir, "scr_cycle.c"),
-    ...(process.platform === "linux" ? ["-D_GNU_SOURCE", "-lm"] : []),
-  ]);
-});
-
-async function runCDriver(casesFilePath: string): Promise<string[]> {
-  const { stdout } = await execFileAsync(cDriverBin, [casesFilePath], { maxBuffer: 1 << 28 });
-  const lines = stdout.split("\n");
-  if (lines[lines.length - 1] === "") lines.pop();
-  return lines.map(hexToBytesStr);
-}
-
-/* ── column 3: the emitted module — compiled ONCE per family ──────────── */
+/* ── column 2: the emitted module — compiled ONCE per family ──────────── */
 
 const DRIVER_PREAMBLE = `
 function hexDigit(n: number): string {
@@ -539,7 +343,7 @@ async function runBatch(binaryPath: string, argv: readonly string[], cwd: string
   return lines.map(fromArgvHex);
 }
 
-/* ── the three-way run, per family ─────────────────────────────────────── */
+/* ── the oracle run, per family ────────────────────────────────────────── */
 
 interface Tally {
   count: number;
@@ -547,7 +351,7 @@ interface Tally {
   fail: number;
 }
 
-async function threeWay(
+async function oracleRun(
   familyName: "posix" | "win32",
   casesFilePath: string,
   ns: typeof nodePosix,
@@ -556,11 +360,6 @@ async function threeWay(
 ): Promise<{ tallies: Map<string, Tally>; mismatches: string[] }> {
   const text = await readFile(casesFilePath, "utf8");
   const rows = parseCaseFile(text);
-
-  // column 2: the C driver, one pass over the whole file (no batching —
-  // it never uses check()'s capped MISMATCH path, so nothing throttles it).
-  const cAnswers = LEGACY_LANES ? await runCDriver(casesFilePath) : null;
-  if (cAnswers !== null) expect(cAnswers.length, `C driver: exactly one output line per input line (${familyName})`).toBe(rows.length);
 
   const tallies = new Map<string, Tally>();
   const mismatches: string[] = [];
@@ -586,16 +385,14 @@ async function threeWay(
     for (let k = 0; k < batch.length; k++) {
       const row = batch[k]!;
       const expected = nodeAnswer(ns, row.op, row.args);
-      const c = cAnswers === null ? expected : cAnswers[start + k]!;
       const m = moduleAnswers[k]!;
-      const ok = c === expected && m === expected;
+      const ok = m === expected;
       bump(row.rawOp, ok);
       if (!ok && mismatches.length < 40) {
         // Trap #3 (rev-26): every mismatch prints op + fields in hex.
         mismatches.push(
           `line ${row.lineNo} ${row.rawOp}(${row.args.map(toArgvHex).join(",")}) ` +
             `node=${JSON.stringify(expected)}/${toArgvHex(expected)} ` +
-            `c=${JSON.stringify(c)}/${toArgvHex(c)} ` +
             `module=${JSON.stringify(m)}/${toArgvHex(m)}`,
         );
       }
@@ -613,7 +410,7 @@ function formatReport(familyName: string, tallies: Map<string, Tally>): string {
   return lines.join("\n");
 }
 
-describe("wasm path.ts three-way oracle (Node in-process vs C driver vs emitted module)", () => {
+describe("wasm path.ts oracle (Node in-process vs emitted module)", () => {
   let posixModule: string;
   let win32Module: string;
   beforeAll(async () => {
@@ -622,9 +419,9 @@ describe("wasm path.ts three-way oracle (Node in-process vs C driver vs emitted 
   }, 60_000);
 
   test(
-    "posix: every path-cases-posix.txt row agrees Node == C == module",
+    "posix: every path-cases-posix.txt row agrees Node == module",
     async () => {
-      const { tallies, mismatches } = await threeWay(
+      const { tallies, mismatches } = await oracleRun(
         "posix",
         join(runtimeTestDir, "path-cases-posix.txt"),
         nodePosix,
@@ -643,9 +440,9 @@ describe("wasm path.ts three-way oracle (Node in-process vs C driver vs emitted 
   );
 
   test(
-    "win32: every path-cases.txt row agrees Node == C == module",
+    "win32: every path-cases.txt row agrees Node == module",
     async () => {
-      const { tallies, mismatches } = await threeWay(
+      const { tallies, mismatches } = await oracleRun(
         "win32",
         join(runtimeTestDir, "path-cases.txt"),
         nodeWin32,

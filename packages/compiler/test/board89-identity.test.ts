@@ -1,14 +1,14 @@
 /* Board #89 — durable pins for funcCoerceAdapter's remaining identity-
- * transparency classes: (b) param/return coercion, (c) stranded/trap-only
- * wrappers, and the 85-D4 native refcounted-arity-drop trampoline. Board
+ * transparency classes: (b) param/return coercion and (c) stranded/trap-only
+ * wrappers. Board
  * #85 covers the PURE arity-drop subset (arityWiden) separately in
  * board85-arity-widen.test.ts; this file is everything funcCoerceAdapter
  * STILL mints a real wrapper for (identityOriginal makes the mint
  * identity-transparent without changing calling behavior at all).
  *
  * PROVENANCE, PER-CELL (89-D3's own directive: port with attribution).
- * P1/P2/P3/P4/P5/P6 are rev-89's own probes (fix-89-rev/probes/, files
- * rA/rB/rD/rH/rF/rK), reproduced here — NOT re-runs of the implementer's
+ * P1/P2/P3/P5 are rev-89's own probes (fix-89-rev/probes/, files
+ * rA/rB/rD/rF), reproduced here — NOT re-runs of the implementer's
  * b17/b18/b19/p2/p3/d1/d2, which were a DIFFERENT construction of the same
  * mechanisms and are not durable. P7/P8/P9 are rev-89's rI/rE/rG. P10 is
  * the implementer's own immortal-original cell (fix-89/probes/
@@ -19,19 +19,14 @@
  * PROGRAM against the Node oracle (node --experimental-transform-types)
  * during this round — never hand-derived — matching this project's
  * measure-before-transcribing discipline. */
-import { execFile } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test } from "vitest";
 import { compile } from "../src/index.js";
 import { validateModule } from "../src/ir/validate/module.js";
 import { F64, type IrModule } from "../src/ir/nodes.js";
 import { runWasm } from "./wasm-host.js";
-import { LEGACY_LANES, modernLanes } from "../../../tests/harness/legacy-lanes.js";
-
-const execFileAsync = promisify(execFile);
 
 let scratch: string;
 beforeAll(async () => {
@@ -40,20 +35,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await rm(scratch, { recursive: true, force: true });
 });
-
-async function buildNative(
-  name: string,
-  source: string,
-  backend: "llvm" | "c",
-  sanitize: boolean,
-): Promise<string> {
-  const entry = join(scratch, name);
-  await writeFile(entry, source);
-  const outPath = join(scratch, `${name}.${backend}.${sanitize ? "san" : "plain"}`);
-  const res = await compile(entry, { outPath, outDir: scratch, backend, sanitize });
-  if (!res.ok) throw new Error(`refused (${backend}, sanitize=${sanitize}): ${res.diagnostics[0]?.message}`);
-  return res.binaryPath;
-}
 
 async function buildWasm(name: string, source: string): Promise<string> {
   const entry = join(scratch, name);
@@ -64,15 +45,9 @@ async function buildWasm(name: string, source: string): Promise<string> {
   return res.binaryPath;
 }
 
-/** Runs `source` on all three lanes and asserts each matches `expected`
- * exactly — the standard shape for a pure-identity cell with no sanitize
- * requirement. */
-async function expectAllLanes(name: string, source: string, expected: string): Promise<void> {
-  for (const backend of modernLanes(["llvm", "c"] as const)) {
-    const bin = await buildNative(`${name}-${backend}.ts`, source, backend, false);
-    const { stdout } = await execFileAsync(bin);
-    expect(stdout, `${name} (${backend})`).toBe(expected);
-  }
+/** Runs `source` on the wasm lane and asserts it matches `expected`
+ * exactly — the standard shape for a pure-identity cell. */
+async function expectWasm(name: string, source: string, expected: string): Promise<void> {
   const wasmBin = await buildWasm(`${name}-wasm.ts`, source);
   const run = await runWasm(wasmBin);
   expect(run.stdout, `${name} (wasm)`).toBe(expected);
@@ -80,14 +55,14 @@ async function expectAllLanes(name: string, source: string, expected: string): P
 }
 
 /* ══════════════════════════════════════════════════════════════════════
- * MUST — P1-P6: one per distinct mechanism this unit fixes. A regression
+ * MUST — P1-P5: one per distinct mechanism this unit fixes. A regression
  * in any of these is a SILENT wrong answer (identity), not a loud
  * failure — the class of bug this whole unit exists to close.
  * ══════════════════════════════════════════════════════════════════════ */
 
 /* P1 — param coercion + return coercion (funcCoerceAdapter's headline
- * disposition), all three lanes. Reads identity BEFORE the wrapper is
- * ever called, BETWEEN two calls, and AFTER — proving no lane caches or
+ * disposition). Reads identity BEFORE the wrapper is
+ * ever called, BETWEEN two calls, and AFTER — proving the lane never caches or
  * mutates identity state at call time — plus operand symmetry, !== as
  * the exact complement of ===, and a different-function negative control
  * so a blanket "everything compares equal" bug cannot pass silently. */
@@ -136,14 +111,14 @@ const P1_EXPECTED =
   "complement (!== must be false): false\n";
 
 test("board #89 P1: param + return coercion identity, before/between/after calls, symmetry, complement, negative control", async () => {
-  await expectAllLanes("p1-coerce", P1_SOURCE, P1_EXPECTED);
+  await expectWasm("p1-coerce", P1_SOURCE, P1_EXPECTED);
 });
 
 /* P2 — stranded/trap-only wrapper identity. Deliberately NEVER called (a
  * stranded wrapper's whole point is that calling it throws — b18b's own
  * class — so this cell stays call-free to keep testing pure identity).
  * Includes TWO separate stranded wrappers over the SAME original: both
- * are distinct minted values in the compiled lanes but must compare
+ * are distinct minted values in the compiled module but must compare
  * equal to each other AND to the original, exactly as they would in
  * Node (where neither one is a new value at all). */
 const P2_SOURCE = `
@@ -185,7 +160,7 @@ const P2_EXPECTED =
   "second strand vs original: true\n";
 
 test("board #89 P2: stranded/trap-only wrapper identity, incl. two wrappers over one original", async () => {
-  await expectAllLanes("p2-strand", P2_SOURCE, P2_EXPECTED);
+  await expectWasm("p2-strand", P2_SOURCE, P2_EXPECTED);
 });
 
 /* P3 — EventEmitter off()/listenerCount() in ALL THREE directions
@@ -193,17 +168,14 @@ test("board #89 P2: stranded/trap-only wrapper identity, incl. two wrappers over
  * Highest value per line in the whole unit: direction 2 already passed
  * at base on bare pointer equality (the stored entry and the removal
  * argument are the SAME wrapper reference), so a one-direction pin would
- * have looked green while directions 1 and 3 were both silently wrong on
- * both native lanes (listenerCount-by-original read 0; the listener was
- * never removed and kept firing). Covers scr_emitter_off AND
- * scr_emitter_listener_count_fn together. [rev-89, A3]
+ * have looked green while directions 1 and 3 were both silently wrong
+ * (listenerCount-by-original read 0; the listener was never removed and
+ * kept firing). Covers off() AND listenerCount(fn) together. [rev-89, A3]
  *
  * PROBE-SHAPE CAVEAT (rev-89's own note, carried verbatim — required):
  * this cell exercises an ARITY-DROP wrapper only (the trailing dropped
- * param is REFCOUNTED — a string — so on the native lanes this is
- * precisely the 85-D4 trampoline that populates trueOrig, and on wasm it
- * is the arityWiden marker; same identity plumbing, reached through a
- * shape the tier accepts). A CONVERSION-BEARING wrapper (param/return
+ * param is a string, so on wasm it is the arityWiden marker; the same
+ * identity plumbing, reached through a shape the tier accepts). A CONVERSION-BEARING wrapper (param/return
  * coercion, funcCoerceAdapter's OWN headline disposition) registered
  * directly on an EventEmitter listener is NOT currently expressible in
  * tier: the event-name argument-type fence rejects a union-typed event
@@ -275,66 +247,7 @@ const P3_EXPECTED =
   "NEGATIVE count (must still be 1): 1\n";
 
 test("board #89 P3: EventEmitter off()/listenerCount(), all three removal directions", async () => {
-  await expectAllLanes("p3-ee", P3_SOURCE, P3_EXPECTED);
-});
-
-/* P4 — 85-D4 absorbing trampoline over MULTI-refcounted-param drops:
- * tails of 1, 2, 3, and a MIXED refcounted/scalar/refcounted tail. The
- * whole D4 story is that the removed wrapper's params WERE the release
- * path and callValue transfers ownership per the WIDE signature, so the
- * number of dropped OWNED params is the axis that decides how many
- * releases the trampoline owes — the implementer's own cells only ever
- * dropped ONE. The mixed tail is what a position-based (rather than
- * kind-based) release gets wrong. Native lanes only: wasm's marker
- * family was already correct here via a completely different (GC)
- * mechanism, unaffected by this axis. All values COMPUTED (never
- * literal — literals are interned/immortal here and would test
- * nothing). */
-const P4_SOURCE = `
-function mk(tag: string, i: number): string {
-  return tag + "-" + String(i) + "-payload";
-}
-let acc = 0;
-
-function one(a: number): void { acc += a; }
-const wide1: (a: number, b: string) => void = one;
-console.log("drop1 identity:", wide1 === (one as unknown as typeof wide1));
-wide1(1, mk("one", 1));
-
-function two(a: number): void { acc += a * 2; }
-const wide2: (a: number, b: string, c: string) => void = two;
-console.log("drop2 identity:", wide2 === (two as unknown as typeof wide2));
-wide2(2, mk("two", 1), mk("two", 2));
-
-function three(a: number): void { acc += a * 3; }
-const wide3: (a: number, b: string, c: string, d: string) => void = three;
-console.log("drop3 identity:", wide3 === (three as unknown as typeof wide3));
-wide3(3, mk("three", 1), mk("three", 2), mk("three", 3));
-
-function mixed(a: number): void { acc += a * 5; }
-const wideM: (a: number, b: string, c: number, d: string) => void = mixed;
-console.log("dropMixed identity:", wideM === (mixed as unknown as typeof wideM));
-wideM(4, mk("mix", 1), 99, mk("mix", 2));
-
-for (let i = 0; i < 50; i++) {
-  wide1(i, mk("loop1", i));
-  wide2(i, mk("loop2", i), mk("loop2b", i));
-  wide3(i, mk("loop3", i), mk("loop3b", i), mk("loop3c", i));
-  wideM(i, mk("loopM", i), i, mk("loopMb", i));
-}
-console.log("acc", acc);
-`;
-const P4_EXPECTED =
-  "drop1 identity: true\ndrop2 identity: true\ndrop3 identity: true\ndropMixed identity: true\nacc 13509\n";
-
-describe.skipIf(!LEGACY_LANES)("board #89 P4: 85-D4 trampoline, multi-refcounted-param drops (1/2/3/mixed tails)", () => {
-  for (const backend of ["llvm", "c"] as const) {
-    test(`${backend}: identity + correct release across all four tail shapes`, async () => {
-      const bin = await buildNative(`p4-multidrop-${backend}.ts`, P4_SOURCE, backend, false);
-      const { stdout } = await execFileAsync(bin);
-      expect(stdout).toBe(P4_EXPECTED);
-    });
-  }
+  await expectWasm("p3-ee", P3_SOURCE, P3_EXPECTED);
 });
 
 /* P5 — depth-THREE mixed chain: a pure arity drop, then a param
@@ -380,72 +293,7 @@ const P5_EXPECTED =
   "depth3 NEGATIVE (must be false): false\n";
 
 test("board #89 P5: depth-3 mixed chain (arity drop -> param coercion -> arity drop)", async () => {
-  await expectAllLanes("p5-depth3", P5_SOURCE, P5_EXPECTED);
-});
-
-/* P6 — the LEAK cell under the SANITIZED lane, with COMPUTED (never
- * literal) refcounted values through each mechanism. The only cell that
- * can catch a trueOrig ownership regression; literals are interned/
- * immortal here and would mask it entirely. [rev-89, A3, carried
- * verbatim] Four mechanisms x 100 computed-value iterations each: (1)
- * param coercion — fresh wrapper over a fresh closure; (2) stranded —
- * fresh wrapper, never called (its trueOrig must still be released at
- * teardown); (3) D4 single drop — one refcounted trailing param; (4) D4
- * double drop — two refcounted trailing params (the sibling the
- * implementer's own leak probe never varied). Native lanes only
- * (sanitize is a native-lane flag). A leak here surfaces as a nonzero
- * exit under ASan, which execFileAsync turns into a rejected promise —
- * this test fails automatically on a leak, no separate assertion
- * needed. */
-const P6_SOURCE = `
-type Handler = { handle(x: string | number): void };
-class Shape { area(): number { return 1; } }
-class Square extends Shape { side(): number { return 2; } }
-type Sink = { take(s: Shape): void };
-
-let acc = 0;
-
-for (let i = 0; i < 100; i++) {
-  const tag = "coerce-" + String(i) + "-tail";
-  const only = (x: string): void => { acc += x.length + tag.length; };
-  const h: Handler = { handle: only };
-  h.handle("hi");
-}
-
-for (let i = 0; i < 100; i++) {
-  const tag = "strand-" + String(i) + "-tail";
-  const sq = (s: Square): void => { acc += s.side() + tag.length; };
-  const sink: Sink = { take: sq };
-  if (sink.take === (sq as unknown as (s: Shape) => void)) acc += 1;
-}
-
-for (let i = 0; i < 100; i++) {
-  const dropped = "drop1-" + String(i) + "-payload";
-  const narrow = (n: number): void => { acc += n; };
-  const wide: (n: number, extra: string) => void = narrow;
-  wide(i, dropped);
-}
-
-for (let i = 0; i < 100; i++) {
-  const d1 = "drop2a-" + String(i) + "-payload";
-  const d2 = "drop2b-" + String(i) + "-payload";
-  const narrow = (n: number): void => { acc += n * 2; };
-  const wide: (n: number, a: string, b: string) => void = narrow;
-  wide(i, d1, d2);
-}
-
-console.log("done", acc);
-`;
-const P6_EXPECTED = "done 16540\n";
-
-describe.skipIf(!LEGACY_LANES)("board #89 P6: LEAK axis, sanitized (ASan), computed values, 4 mechanisms x 100 iterations", () => {
-  for (const backend of ["llvm", "c"] as const) {
-    test(`${backend}, sanitized: no leak across param-coercion/stranded/D4-single/D4-double`, async () => {
-      const bin = await buildNative(`p6-leak-${backend}.ts`, P6_SOURCE, backend, true);
-      const { stdout } = await execFileAsync(bin);
-      expect(stdout).toBe(P6_EXPECTED);
-    });
-  }
+  await expectWasm("p5-depth3", P5_SOURCE, P5_EXPECTED);
 });
 
 /* ══════════════════════════════════════════════════════════════════════
@@ -504,7 +352,7 @@ const P7_EXPECTED =
   "  f0 a\n  f9 b\n  f5 c\n";
 
 test("board #89 P7: cascade-of-10 distinct env types, neighbour discrimination", async () => {
-  await expectAllLanes("p7-cascade10", P7_SOURCE, P7_EXPECTED);
+  await expectWasm("p7-cascade10", P7_SOURCE, P7_EXPECTED);
 });
 
 /* P8 — assert.strictEqual/notStrictEqual/deepStrictEqual over wrapped
@@ -568,7 +416,7 @@ const P8_EXPECTED =
   "deepStrictEqual NEGATIVE held (must be true): true\n";
 
 test("board #89 P8: assert strict/deepStrictEqual over arrays, nested arrays, records, records-in-arrays", async () => {
-  await expectAllLanes("p8-assert", P8_SOURCE, P8_EXPECTED);
+  await expectWasm("p8-assert", P8_SOURCE, P8_EXPECTED);
 });
 
 /* P9 — Object.is over wrapped functions (both operand orders), PLUS the
@@ -617,18 +465,14 @@ const P9_EXPECTED =
   "site3 vs site1 (must be false): false\n";
 
 test("board #89 P9: Object.is both orders, same function wrapped at two sites, third site over a different original", async () => {
-  await expectAllLanes("p9-objectis", P9_SOURCE, P9_EXPECTED);
+  await expectWasm("p9-objectis", P9_SOURCE, P9_EXPECTED);
 });
 
 /* P10 — the wrapped ORIGINAL is an IMMORTAL, zero-capture, top-level
- * declared function (rc == SIZE_MAX in C/LLVM). Exercises the NULL
- * initialization in BOTH hand-rolled struct mirrors (emission/
- * emitter.ts's anonymous struct, llvm/emitter.ts's global initializer)
- * — precisely the shape whose missing field caused this unit's own bug
- * 2 SIGSEGV during the build round. Looped so any accidental rc-touch on
- * an immortal (which should never happen — scr_closure_retain/_release
- * both skip immortals by their own rc!=SIZE_MAX guard) would surface as
- * either a crash or, under the sanitized cell below, a leak report. */
+ * declared function — the shape whose missing field caused this unit's
+ * own bug 2 SIGSEGV during the build round (on the since-retired C/LLVM
+ * lanes). Looped: every wrapper minted over it must still compare equal
+ * to it. */
 const P10_SOURCE = `
 function topLevel(x: string): void { /* no-op; identity + count matter here */ }
 type Handler = { handle(x: string | number): void };
@@ -643,17 +487,7 @@ console.log("matches", n, "of 50");
 const P10_EXPECTED = "matches 50 of 50\n";
 
 test("board #89 P10: immortal-original — wrapper's true original is a top-level interned closure", async () => {
-  await expectAllLanes("p10-immortal", P10_SOURCE, P10_EXPECTED);
-});
-
-describe.skipIf(!LEGACY_LANES)("board #89 P10b: immortal-original, sanitized — trueOrig retain/release on an immortal is a harmless no-op", () => {
-  for (const backend of ["llvm", "c"] as const) {
-    test(`${backend}, sanitized: no leak, no crash`, async () => {
-      const bin = await buildNative(`p10b-immortal-san-${backend}.ts`, P10_SOURCE, backend, true);
-      const { stdout } = await execFileAsync(bin);
-      expect(stdout).toBe(P10_EXPECTED);
-    });
-  }
+  await expectWasm("p10-immortal", P10_SOURCE, P10_EXPECTED);
 });
 
 /* ══════════════════════════════════════════════════════════════════════

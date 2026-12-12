@@ -2253,7 +2253,6 @@ export class Assembler {
       case "tplStringsDyn":
       case "templateStrings":
       case "unitLit":
-      case "ffiCall":
       case "yieldExpr":
       case "awaitExpr":
       case "awaitUnionExpr":

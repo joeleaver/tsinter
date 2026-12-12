@@ -4,7 +4,6 @@ import type {
   IrExpr,
   IrFunction,
   IrGlobal,
-  IrModule,
   IrRecordShape,
   IrStmt,
   IrType,
@@ -19,7 +18,6 @@ import type {
 export interface CheckCx {
   fn: IrFunction;
   functions: Map<string, IrFunction>;
-  ffiByName: Map<string, NonNullable<IrModule["ffiImports"]>[number]>;
   classes: Map<string, IrClassDef>;
   records: Map<string, IrRecordShape>;
   unions: Map<string, IrUnionDef>;

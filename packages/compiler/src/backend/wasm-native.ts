@@ -88,7 +88,7 @@ export const NATIVE_HOST_IMPORTS: ReadonlyMap<string, HostImportSig> = new Map([
 ]);
 
 /** The OS a wasm-native executable is built for: the produced binary's
- * (cc.ts targetPlatform — the SCRIPTC_TARGET triple's, else the
+ * (cc/toolchain.ts targetPlatform — the SCRIPTC_TARGET triple's, else the
  * host's). The MODULE is the same for every OS (its OS is a run-time answer
  * of the host — SEMANTICS.md S118); only the runner differs, and the
  * runner's C host is Linux's so far: a macOS or Windows target refuses by

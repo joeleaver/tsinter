@@ -1,17 +1,16 @@
-/* The ambient-authority surface: one row per stdlib or node-builtin
- * surface whose reach the determinism attestation and the fence
- * detector witness (AMBIENT_SURFACE_FNS), each projecting one
- * surface-manifest entry. */
+/* The ambient-authority surface (AMBIENT_SURFACE_FNS): one row per
+ * stdlib or node-builtin surface, each projecting one surface-manifest
+ * entry. */
 import { IrLibFn } from "../../../ir/nodes.js";
 
 /** Ambient surfaces lowered through DEDICATED code paths (no lowering-table
  * row): the Date compositions, perf_hooks' performance.now, and the process
- * global's ambient reads and authority calls. These are the determinism
- * attestation's ground (ir/nodes.ts's LIB_NONDETERMINISTIC_PREFIXES), so
- * each row projects one surface-manifest entry — a permanent, fenceable id
- * — and carries the libCall spellings that witness the surface's reach in
- * a compiled graph (the fence detector and the attestation must agree; the
- * parity test in tests/harness/surface-manifest.test.ts holds them to it). */
+ * global's ambient reads and authority calls. Each row projects one
+ * surface-manifest entry — a permanent id — and carries the libCall
+ * spellings that witness the surface's reach in a compiled graph. Those
+ * spellings fed the legacy library mode's fence detector and determinism
+ * attestation, deleted at N4; the manifest reads only id, kind, name and
+ * note. */
 export interface AmbientSurfaceRow {
   /** The manifest entry id (stable diff key — permanent API). */
   id: string;

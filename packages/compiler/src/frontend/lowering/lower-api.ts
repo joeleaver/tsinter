@@ -7,7 +7,7 @@ import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import type { NarrowingAssertStats } from "./narrowing-assert.js";
 import type { NarrowingFacts } from "../narrowing/index.js";
 import type { OverlayStats } from "../overlay/index.js";
-import type { IrFfiImport, IrModule, IrStmt } from "../../ir/nodes.js";
+import type { IrModule, IrStmt } from "../../ir/nodes.js";
 import type { NpmBuiltinUse, NpmLazyTrap } from "../npm.js";
 import type { StartupCrash } from "../program.js";
 import type { ArmFailures } from "./arm-failures.js";
@@ -157,11 +157,6 @@ export interface LowerOptions {
    * OUTSIDE the graph, so discovery seeds them alongside the init
    * bodies. Names are the entry file's unqualified declaration names. */
   libRoots?: readonly string[];
-  /** Outbound native FFI declarations from a validated format-1 manifest.
-   * Calls of their exact ambient TypeScript bindings lower to direct C ABI
-   * imports; without this option ambient declarations keep Node's ordinary
-   * ReferenceError behavior. */
-  ffiImports?: readonly IrFfiImport[];
   /** Narrowing assert mode (CompileOptions.narrowingAssert, the WasmGC
    * lanes only): the narrowing analysis runs once, and the emit pass marks
    * every narrowing bridge over a read it proves fresh for a run-time
@@ -199,11 +194,6 @@ export interface LowererMode {
    * module init — Node refuses the whole graph before anything evaluates,
    * so nothing runs. */
   startupCrash?: StartupCrash | null;
-  /** The build's outbound native FFI declarations. */
-  ffiImports?: readonly IrFfiImport[];
-  /** Program-validated ambient declaration symbols for each FFI name.
-   * Undefined in discovery's legacy call-local validation path. */
-  ffiBindingSymbols?: ReadonlyMap<string, ReadonlySet<ts.Symbol>>;
   /** Unit U2a: the crossings lowered on the dynamic arm (dyn-arm.ts). */
   dynArmSites?: ReadonlySet<string>;
   /** Unit U2b: the speculative bindings this pass binds eagerly instead. */

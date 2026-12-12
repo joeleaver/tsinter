@@ -27,8 +27,7 @@ import { isUndefExpr } from "./undef-values.js";
    * engine executes them, replace templates resolve `$<name>` at
    * runtime, and `.groups` reads desugar at their access sites
    * (matchResultNamedGroupsOf). The pattern itself is judged at build
-   * time by the one regex compiler on every lane (the wasm emitter, and
-   * backend/regex-native.ts for the native lanes): a literal it refuses
+   * time by the one regex compiler (the wasm emitter's): a literal it refuses
    * refuses the build by its key (SEMANTICS.md S065, S102). */
   export function lowerRegexLiteral(L: Lowerer, expr: ts.RegularExpressionLiteral): IrExpr {
     const text = expr.text;

@@ -3,8 +3,6 @@
 import { entryLoadDiag } from "../diagnostics/registry/process.js";
 import { type ScrDiagnostic } from "../diagnostics/registry/diagnostic.js";
 import { entryConstantExports, entryFunctionExports, type EntryExportInfo } from "../frontend/lib-exports.js";
-import { entryContractFacts, type ContractFacts } from "../frontend/lib-contract.js";
-import type { SrcLoc } from "../ir/nodes.js";
 import {
   npmStaticDtsViewRefusalOf,
   npmStaticHasDtsView,
@@ -29,41 +27,26 @@ import { diagKey, sc0001Keys, packagesNamedByDiag } from "./npm-attribution.js";
  * Frontend shape. */
 interface Frontend {
   preflight: ScrDiagnostic[];
-  /** The entry source file's text (emitModule's header comment input). */
-  entryText: () => string;
   /** Library mode's resolution input: the entry file's exported function
    * declarations (call before dispose — it reads the ts7 AST). */
   entryExports: () => Map<string, EntryExportInfo>;
   /** Library mode (WasmGC): the entry's constant exports (lib-exports.ts). */
   entryConstantExports: () => Map<string, number | string | boolean>;
-  /** The contract sidecar's projection input: the entry file's exported
-   * function signatures and convention consts, plus the whole graph's
-   * exported type declarations, in declaration order (call before
-   * dispose — it reads the ts7 AST). */
-  entryContract: () => ContractFacts;
   sourceTexts: () => Map<string, string>;
   lower: (opts: LowerOptions) => LowerResult;
   /** --npm-static: each requested (or auto-detected) package's outcome —
    * compiled statically, or fallen back with the first refusal reason. */
   npmStatic: NpmStaticStatus[];
-  /** Library mode only (empty otherwise): each judged npm package's first
-   * import site, the anchor for the SC4020 static-or-refuse teaching. */
-  npmImportSites: ReadonlyMap<string, SrcLoc>;
   /** Releases the frontend's resources (the spawned tsgo server). Call
    * exactly once, after the last lower(). */
   dispose: () => void;
 }
 
-/** The one frontend, three npm postures: `undefined`/explicit package
- * lists and `"auto"` are the executable lane's (--npm-static; fallback =
- * island). `"lib"` is library mode's mandatory auto twin — the same
- * eligibility bar and the same opt-in machinery, but every fallback
- * status the shared loops record becomes compileLibrary's SC4020
- * static-or-refuse teaching, and the detection closes over the opted-in
- * packages' own bare edges (no island exists to serve a dep from). */
+/** The one frontend, two npm postures: `undefined`/explicit package
+ * lists and `"auto"` (--npm-static). */
 /** runFrontend, with an entry the checker's program does not contain
  * answered as the SC0005 gate instead of a thrown error. */
-export function frontendOrGate(entryPath: string, npmStatic?: readonly string[] | "auto" | "lib", wasmGc = false): Frontend | ScrDiagnostic {
+export function frontendOrGate(entryPath: string, npmStatic?: readonly string[] | "auto", wasmGc = false): Frontend | ScrDiagnostic {
   const world = new SourceWorld();
   try {
     return runFrontend(entryPath, npmStatic, wasmGc, world);
@@ -78,7 +61,7 @@ export function frontendOrGate(entryPath: string, npmStatic?: readonly string[] 
  * again, so the lowering reads the same world the loads did. */
 export function runFrontend(
   entryPath: string,
-  npmStatic?: readonly string[] | "auto" | "lib",
+  npmStatic?: readonly string[] | "auto",
   wasmGc = false,
   world: SourceWorld = new SourceWorld(),
 ): Frontend {
@@ -110,22 +93,18 @@ function enteredFrontend(world: SourceWorld, fe: Frontend): Frontend {
  * exists (a package left out of --npm-static is a build-time refusal, never
  * a working --dynamic fallback). Auto's transitive pass and its minified
  * exemption (SEMANTICS.md S133 (m)) apply there only. */
-function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "auto" | "lib", wasmGc = false): Frontend {
+function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "auto", wasmGc = false): Frontend {
   const statuses: NpmStaticStatus[] = [];
-  const npmSites = new Map<string, SrcLoc>();
   const judged = new Set<string>();
   let requested: string[] = [];
   // The base program's own type errors (SC0001 keys, no package opted in):
   // the scout's, or loaded once if the solo probes need it.
   let baseSC0001: Set<string> | null = null;
-  if (npmStatic === "auto" || npmStatic === "lib") {
+  if (npmStatic === "auto") {
     const scout = loadProgram(entryPath);
     try {
       baseSC0001 = sc0001Keys(checkPreflight(scout, wasmGc));
-      requested =
-        npmStatic === "lib"
-          ? detectAutoPackages(scout, statuses, "lib", judged, npmSites)
-          : detectAutoPackages(scout, statuses, "auto", judged, undefined, wasmGc);
+      requested = detectAutoPackages(scout, statuses, "auto", judged, wasmGc);
     } finally {
       scout.dispose();
     }
@@ -154,32 +133,16 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
   // attempt, not a broken build.
   let load = loadProgram(entryPath, { npmStatic: requested });
   let preflight = checkPreflight(load, wasmGc);
-  // Library mode's fixpoint: the opted-in packages' files joined the
-  // program just now, and THEIR bare edges (import statements and
-  // top-level requires) name packages the scout could not see. Judge each
-  // by the same bar — eligible ones join the set and the frontend
-  // reloads; ineligible ones record the fallback status compileLibrary
-  // refuses on. Bounded by the dependency count (every iteration settles
-  // at least one new package for good).
-  if (npmStatic === "lib") {
-    for (;;) {
-      const grown = detectAutoPackages(load, statuses, "lib", judged, npmSites);
-      if (grown.length === 0) break;
-      requested = [...requested, ...grown];
-      load.dispose();
-      load = loadProgram(entryPath, { npmStatic: requested });
-      preflight = checkPreflight(load, wasmGc);
-    }
-  }
   // Auto's transitive pass (SEMANTICS.md S133 (m)): a package an opted-in
   // package's JavaScript imports (@clack/prompts importing @clack/core) is
   // judged by auto's own bar and joins when eligible, so the importer's
   // declarations type against it and its JS compiles with the importer's.
-  // Bounded like the library fixpoint above.
+  // Bounded by the dependency count (every iteration settles at least one
+  // new package for good).
   if (npmStatic === "auto" && wasmGc) {
     let grewAny = false;
     for (;;) {
-      const grown = detectAutoPackages(load, statuses, "deps", judged, undefined, true);
+      const grown = detectAutoPackages(load, statuses, "deps", judged, true);
       if (grown.length === 0) break;
       grewAny = true;
       requested = [...requested, ...grown];
@@ -220,7 +183,7 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
         const viewRefusal = npmStaticDtsViewRefusalOf(pkg);
         reasons.set(
           pkg,
-          `${viewRefusal !== undefined ? `no declared-surface view: ${viewRefusal}; ` : ""}its inferred export surface breaks ${count} import site${count === 1 ? "" : "s"} in program files${npmStatic === "lib" ? "" : " — the package serves from the island instead"} (bundler-emitted surfaces type only as far as inference reaches)`,
+          `${viewRefusal !== undefined ? `no declared-surface view: ${viewRefusal}; ` : ""}its inferred export surface breaks ${count} import site${count === 1 ? "" : "s"} in program files — the package serves from the island instead (bundler-emitted surfaces type only as far as inference reaches)`,
         );
       }
     }
@@ -280,12 +243,10 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
         package: p,
         status: "fallback",
         detail: viewRefusal !== undefined
-          ? `no declared-surface view: ${viewRefusal}${npmStatic === "auto" || npmStatic === "lib" ? "" : " — the package serves from the island instead"}`
+          ? `no declared-surface view: ${viewRefusal}${npmStatic === "auto" ? "" : " — the package serves from the island instead"}`
           : npmStatic === "auto"
             ? "auto: the program does not typecheck against its inferred surface"
-            : npmStatic === "lib"
-              ? "the program does not typecheck against its inferred surface (type-only declarations and .d.ts type guards have no JS value inference can chase)"
-              : "the program does not typecheck against its inferred surface (type-only declarations and .d.ts type guards have no JS value inference can chase) — the package serves from the island instead",
+            : "the program does not typecheck against its inferred surface (type-only declarations and .d.ts type guards have no JS value inference can chase) — the package serves from the island instead",
       });
     };
     // Attribute per package by probing each SOLO (culprits are almost
@@ -319,24 +280,8 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
   const finalLoad = load;
   return {
     preflight,
-    entryText: () => finalLoad.entry.text,
     entryExports: () => entryFunctionExports(finalLoad.entry),
     entryConstantExports: () => entryConstantExports(finalLoad.entry, finalLoad.program.getTypeChecker()),
-    // The contract scans the PROGRAM's source files, not the runtime
-    // module order: a type-only module (nothing but exported types) has no
-    // runtime edge and never joins moduleOrder, yet its declarations are
-    // contract surface. Declaration files (default libs, @types) stay out,
-    // and so do statically-compiled npm packages' files: their .d.ts is
-    // dropped by construction (inference types the bodies), so no npm
-    // declaration can name a wire-contract type — the contract vocabulary
-    // is authored program surface only, and a workspace-linked package's
-    // shipped .ts must not smuggle same-name declarations into the type
-    // table.
-    entryContract: () =>
-      entryContractFacts(
-        finalLoad.entry,
-        finalLoad.program.getSourceFiles().filter((sf) => !sf.isDeclarationFile && npmStaticPackageOfPath(sf.fileName) === null),
-      ),
     // Runtime evaluation order first, then any type-only program modules
     // (no runtime edge, so absent from moduleOrder — but they are contract
     // surface now, and the library identity hashes cover the WHOLE module
@@ -352,7 +297,6 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
       ),
     lower: (opts) => lowerToIr(finalLoad.program, finalLoad.entry, finalLoad.moduleOrder, { ...opts, startupCrash: finalLoad.startupCrash ?? null }),
     npmStatic: statuses,
-    npmImportSites: npmSites,
     dispose: finalLoad.dispose,
   };
 }

@@ -18,7 +18,7 @@ import tseslint from "typescript-eslint";
  * all (which disables every rule, max-lines included), or an inline
  * `eslint` config comment that sets max-lines.
  *
- * Three lists hold the files the rule skips, each checked here, at config
+ * Two lists hold the files the rule skips, each checked here, at config
  * load, so a list can only shrink: a file in one that no longer belongs
  * there fails `pnpm lint` until its entry is removed. Paths are relative
  * to packages/compiler/src (every listed file is in the compiler). */
@@ -48,27 +48,6 @@ const SIZE_EXEMPT = [
   "frontend/stub-builtin-exports.ts",
 ];
 
-/* The legacy C and LLVM backends and library mode, deleted whole at
- * milestone N4 (AGENTS.md, "The legacy C and LLVM lanes"). Splitting code
- * that is about to be deleted buys nothing. Only the files over the
- * ceiling are listed; each entry goes when its file is deleted (or, if
- * one shrinks under the ceiling first, then). backend/cc/ is not here:
- * the wasm-native lane links through it, so it outlives N4. */
-const SIZE_LEGACY_N4 = [
-  "backend/emission/emit-async.ts",
-  "backend/emission/emit-exprs.ts",
-  "backend/emission/emit-shapes.ts",
-  "backend/emission/emit-stmts.ts",
-  "backend/emission/emit-walkers.ts",
-  "backend/emission/emitter.ts",
-  "backend/llvm/dyn.ts",
-  "backend/llvm/emitter.ts",
-  "backend/llvm/shapes.ts",
-  "backend/llvm/walkers.ts",
-  "library/int-infer.ts",
-  "library/sidecar.ts",
-];
-
 /* Files over the ceiling that are still to be split (the oversize-split
  * plan of 2026-12-03). A unit that brings one under the ceiling removes
  * its entry in the same PR; the check below fails lint until it does, so
@@ -91,12 +70,12 @@ function lineCount(text) {
   return lines.length > 1 && lines.at(-1) === "" ? lines.length - 1 : lines.length;
 }
 
-/* Validates the three lists against the files on disk and returns the
+/* Validates the two lists against the files on disk and returns the
  * repo-relative paths the size rule skips. Throws (failing every lint
  * run) on the first list entry that no longer belongs. */
 function sizeGuardSkips() {
   const problems = [];
-  const lists = { SIZE_EXEMPT, SIZE_LEGACY_N4, SIZE_PENDING };
+  const lists = { SIZE_EXEMPT, SIZE_PENDING };
   const seen = new Map();
   for (const [name, list] of Object.entries(lists)) {
     for (const rel of list) {

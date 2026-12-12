@@ -8,7 +8,7 @@ import type { OverlayStats } from "../frontend/overlay/index.js";
 export interface CompileOptions {
   /** Output executable path. Default: <outDir>/<stem>. */
   outPath: string;
-  /** Where intermediates (program.c, program.ir.json) land. */
+  /** Where intermediates (program.wasm, program.c, program.ir.json) land. */
   outDir: string;
   /** Write the lowered IR as JSON to <outDir>/<stem>.ir.json and name it
    * in the result's irPath. On the WasmGC lanes it is written whenever the
@@ -20,7 +20,7 @@ export interface CompileOptions {
    * changes. */
   dynamic?: boolean;
   /** Code generator. Unset (the default since N4 (native)): `wasm-native`,
-   * or `wasm` for a `library` build. Neither WasmGC lane has a fallback:
+   * or `wasm` for a `library` build. Neither lane has a fallback:
    * an out-of-tier program is diagnostic SC3001 naming the construct.
    *
    * `wasm` emits a WebAssembly module (.wasm bytes at outPath) and skips
@@ -33,12 +33,8 @@ export interface CompileOptions {
    * cannot take (an import the host lacks — `host:<import>` — or an
    * instruction outside the translator's subset — `wasm2c:...`) is SC3001
    * too, by name, and so is a target the runner's host is not ported to
-   * (`wasm-native:target`: everything but Linux so far).
-   *
-   * `c` and `llvm` are the legacy backends, reachable only by this explicit
-   * pin (the CLI refuses them) until N4 PR 3 deletes them: `llvm` emits a
-   * .ll and refuses out-of-tier programs, `c` emits the reference C. */
-  backend?: "c" | "llvm" | "wasm" | "wasm-native";
+   * (`wasm-native:target`: everything but Linux so far). */
+  backend?: "wasm" | "wasm-native";
   /** --npm-static: package names whose shipped, unminified JS compiles
    * STATICALLY as program modules (inference types the bodies; statements
    * the lowering cannot prove become runtime fences). "auto" opts in every
@@ -49,10 +45,6 @@ export interface CompileOptions {
    * — never a silent misbuild. Off by default: nothing changes without
    * the flag. */
   npmStatic?: readonly string[] | "auto";
-  /** Outbound native FFI manifest. Its signature-only TypeScript bindings
-   * lower to direct C ABI calls, and its archive/system-library inputs are
-   * appended to the executable link. */
-  ffiProfilePath?: string;
   /** Library mode on the WasmGC lane (docs/design/wasm-library-mode.md):
    * the module exports the entry's `export function`s and imports its host
    * modules instead of running a program. The profile (format 2) is
@@ -65,9 +57,8 @@ export interface CompileOptions {
    * that never held: a lying type predicate or assertion, a dynamic value
    * with another discriminant); one it calls stale, with SC9004 (the
    * replacement it warned of). The result
-   * counts what was checked (`narrowingAssert`). The WasmGC lanes only:
-   * on `c`/`llvm` (or no backend) it is SC3001, by name. Off, nothing
-   * about the build changes. */
+   * counts what was checked (`narrowingAssert`). Off, nothing about the
+   * build changes. */
   narrowingAssert?: boolean;
   /** The narrowing overlay (docs/design/narrowing-after-calls.md, unit
    * N3), an internal switch until N4 turns it on: the checker is asked
@@ -76,8 +67,7 @@ export interface CompileOptions {
    * generic instantiation, a callback parameter, a closure) keeps the
    * stale narrowing. A read the checker needs narrowed is put back, and is
    * checked at run time (the checked residual, SC1100). The result counts
-   * what the overlay did (`narrowingOverlay`). The WasmGC lanes only: on
-   * `c`/`llvm` it is SC3001, by name. A program with no stale narrowed
+   * what the overlay did (`narrowingOverlay`). A program with no stale narrowed
    * read builds byte for byte as with the switch off. */
   narrowingOverlay?: boolean;
 }
@@ -99,15 +89,12 @@ export interface WasmLibContract {
 
 export type CompileResult =
   /** `cPath` is the generated program TU next to the binary: under
-   * wasm-native (the default) the module's C translation, under the
-   * legacy pins the .ll (llvm) or .c (c) — --keep-c in the CLI governs
-   * it. `backend` is the code generator that ACTUALLY emitted the TU;
-   * `llvmRefusal` belongs to the legacy unset-backend fallback, which no
-   * longer runs (unset is wasm-native), and goes with it at N4 PR 3.
+   * wasm-native (the default) the module's C translation — --keep-c in
+   * the CLI governs it. `backend` is the code generator that emitted it.
    * Under the wasm backend the module IS the artifact: `binaryPath` and
    * `cPath` name the same .wasm file (no separate TU, no link step), which
    * is also how `--no-keep-c` knows there is nothing to delete. */
-  | { ok: true; binaryPath: string; cPath: string; irPath?: string; backend: "c" | "llvm" | "wasm" | "wasm-native"; llvmRefusal?: string; library?: WasmLibContract;
+  | { ok: true; binaryPath: string; cPath: string; irPath?: string; backend: "wasm" | "wasm-native"; library?: WasmLibContract;
       /** CompileOptions.narrowingAssert only: what assert mode checked. */
       narrowingAssert?: NarrowingAssertStats;
       /** CompileOptions.narrowingOverlay only: what the overlay widened. */
@@ -135,35 +122,8 @@ export interface AnalyzeOptions {
    * opted-in packages' JS as program modules and the coverage report
    * carries each package's static/fallback status. */
   npmStatic?: readonly string[] | "auto";
-  /** Analyze with the outbound native bindings from this FFI manifest. */
-  ffiProfilePath?: string;
   /** The lane whose build the report describes. Both WasmGC lanes take
    * the same lowering (one dynamic world, undefined slots, the host's
    * fetch); default: wasm-native, the native build (N4). */
   backend?: "wasm" | "wasm-native";
 }
-
-/* ── library emission mode ───────────────────────────────────────────────
- * `scriptc build --lib --profile <file>`: compile the profile's ONE entry module
- * to a linkable static archive (<name>.lib.a) exporting exactly the
- * profile-declared C-ABI symbols — no main, no event loop, no signal
- * handlers, traps to the host's registered sink. The profile pins the
- * emission; there is no fallback concept on this path (an out-of-tier
- * program under emission "llvm" is SC3001, fail-loudly). */
-
-export interface CompileLibraryOptions {
-  profilePath: string;
-  /** Where the archive and the kept program TU land. */
-  outDir: string;
-  /** Archive path. Default: <outDir>/<stem>.lib.a. */
-  outPath?: string;
-  emitIr?: boolean;
-  sanitize?: boolean;
-}
-
-export type CompileLibraryResult =
-  /** `sidecarPath` is present exactly when the profile declares a
-   * `sidecar` section: the contract JSON written beside the archive by
-   * the same invocation (ask 2). */
-  | { ok: true; archivePath: string; cPath: string; backend: "c" | "llvm"; irPath?: string; sidecarPath?: string }
-  | { ok: false; diagnostics: ScrDiagnostic[]; sourceTexts: Map<string, string> };

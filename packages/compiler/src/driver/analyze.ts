@@ -1,30 +1,12 @@
 /* analyze(): the frontend's verdict on a program, without a build. */
 
 import { provenanceSources } from "../frontend/provenance-registry.js";
-import { loadFfiProfile, type FfiProfile } from "../ffi/profile.js";
 import type { AnalyzeResult, AnalyzeOptions } from "./options.js";
 import { frontendOrGate } from "./frontend.js";
 
 /** Analysis without codegen: how much of the program compiles statically.
  * Unlike compile(), lowering diagnostics are data here, not failure. */
 export function analyze(entryPath: string, opts: AnalyzeOptions = {}): AnalyzeResult {
-  let ffi: FfiProfile | null = null;
-  if (opts.ffiProfilePath !== undefined) {
-    const loaded = loadFfiProfile(opts.ffiProfilePath);
-    if (!loaded.ok) {
-      return {
-        coverage: {
-          file: entryPath,
-          dynamic: opts.dynamic ?? false,
-          stats: { statementsTotal: 0, statementsFailed: 0, statementsIsland: 0, functionsSkipped: 0 },
-          diagnostics: loaded.diagnostics,
-          preflightFailed: true,
-        },
-        sourceTexts: new Map(),
-      };
-    }
-    ffi = loaded.profile;
-  }
   // Both WasmGC lanes (the only ones since N4) lower the same way: the
   // frontend's wasm-lane gate, one dynamic world, undefined slots, the
   // host's fetch. `opts.backend` names which of the two the caller means.
@@ -78,7 +60,6 @@ export function analyze(entryPath: string, opts: AnalyzeOptions = {}): AnalyzeRe
       hostFetch: true,
       undefSlots: true,
       sharedDynamic: true,
-      ...(ffi !== null ? { ffiImports: ffi.functions } : {}),
     });
     const provenance = provenanceSources();
     return {

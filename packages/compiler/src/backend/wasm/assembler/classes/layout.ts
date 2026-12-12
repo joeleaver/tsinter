@@ -4,7 +4,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrType, SrcLoc } from "../../../../ir/nodes.js";
-import type { LlClassMeta, LlVtSlot } from "../../../shared/class-graph.js";
+import type { ClassMeta, VtSlot } from "../../../shared/class-graph.js";
 import { ERR_IR_FIELDS, type ClassInfo } from "../../classes.js";
 import { emitInInterval } from "../../union-classes.js";
 import { Code } from "../../code.js";
@@ -119,7 +119,7 @@ export const classesLayoutPart = {
   /** A slot's (closure, func) type pair. The `this` parameter is the
    * DECLARER's — not `slot.fn`'s, which for an ABSTRACT declarer is some
    * concrete descendant's function and would spell a narrower receiver. */
-  vtSlotPair(slot: LlVtSlot): { clos: number; fn: number } {
+  vtSlotPair(slot: VtSlot): { clos: number; fn: number } {
     const recv: IrType = { kind: "object", className: slot.declarer.def.name };
     const params = [
       this.mapTypeSoft(recv),
@@ -133,7 +133,7 @@ export const classesLayoutPart = {
    * own func type already IS the slot's (impl declares the slot), an
    * adapter otherwise. Null when the method has no reachable function —
    * see ClassBuilder.vtGlobal for why that slot is unreachable too. */
-  vtSlotEntry(slot: LlVtSlot, impl: LlClassMeta): number | null {
+  vtSlotEntry(slot: VtSlot, impl: ClassMeta): number | null {
     const name = `%${impl.def.name}.${slot.method}`;
     const fn = this.funcByName.get(name);
     const index = this.funcIndexByName.get(name);
@@ -295,8 +295,7 @@ export const classesLayoutPart = {
    * back from a field no constructor has assigned yet — and a base
    * constructor's virtual call really can observe a derived field that
    * early — while a null there would trap the first union helper to
-   * touch it. (The native lanes seed the same slots in their allocator;
-   * llvm/classes.ts's undefFieldInits.) */
+   * touch it. */
   emitFieldSeed(c: Code, t: IrType): void {
     const code = c;
     if (t.kind === "dyn" || t.kind === "jsval") {

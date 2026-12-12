@@ -11,8 +11,8 @@
  * once per process through the host's WebAssembly (WasmGC) and called per
  * pattern. What a program embeds for a constant pattern is therefore
  * exactly what it would compute for the same texts at run time; there is
- * no second code base to drift. The native lanes run that same module,
- * translated to C (backend/regex-native.ts, follow-up unit D).
+ * no second code base to drift. wasm-native runs the same module inside
+ * the program it translates.
  *
  * The outcome is data: the regex value's fields (source, canonical flags,
  * bytecode, capture count, group names), a V8 SyntaxError message (the

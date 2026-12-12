@@ -11,13 +11,6 @@ export type IrExprCall =
   /** Call of a user function declared in this module, by name. */
   /** `keepThis`: callValue's flag of that name (an async body's start). */
   | { kind: "call"; callee: string; args: IrExpr[]; type: IrType; keepThis?: true; loc: SrcLoc }
-  /** Direct call of a manifest-bound native C symbol. Arguments are
-   * borrowed (native code may inspect but never retain string/bytes
-   * pointers); scalar results return by value. The import's ABI signature
-   * lives once on IrModule.ffiImports and the validator checks this call
-   * against it. Native code is outside scriptc's exception protocol: it
-   * must return normally and must not retain or mutate borrowed storage. */
-  | { kind: "ffiCall"; import: string; args: IrExpr[]; type: IrType; loc: SrcLoc }
   /** Library mode (WasmGC): a call of a host import, `module`.`name`, one
    * of IrModule.wasmLib.imports. The arguments are TS values in the IR
    * types of the import's classes (wasmLibClassType); the backend applies

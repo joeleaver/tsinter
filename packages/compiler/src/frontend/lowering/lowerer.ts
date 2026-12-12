@@ -36,7 +36,6 @@ import { memberClassType, perArmMember } from "./narrowing-checked.js";
 import type {
   IrClassDef,
   IrExpr,
-  IrFfiImport,
   IrFunction,
   IrGlobal,
   IrLocal,
@@ -136,7 +135,6 @@ import { bodyReturnType, declaredReturnType, collectSignature, collectSignatureI
 import { lowerGenericFnValue, lowerGenericInstance } from "./calls/generic-bodies.js";
 import { inferTypeParamBindings } from "./calls/generic-bindings.js";
 import { lowerCall, isTopLevelFnSymbol } from "./calls/call.js";
-import { lowerFfiCall } from "./calls/ffi.js";
 import { lowerTimersMemberCall } from "./calls/timers.js";
 import { lowerPromiseMethodCall } from "./calls/promise-methods.js";
 import { lowerFilterNarrowCall } from "./calls/filter-narrow.js";
@@ -877,10 +875,6 @@ export class Lowerer {
   /** LowererMode.startupCrash — buildMain opens %main with the throw. */
   readonly startupCrash: StartupCrash | null;
   /** Outbound native bindings by their source-level ambient name. */
-  readonly ffiImports: readonly IrFfiImport[];
-  readonly ffiImportsByName: ReadonlyMap<string, IrFfiImport>;
-  /** Non-null after whole-program FFI declaration validation. */
-  readonly ffiBindingSymbols: ReadonlyMap<string, ReadonlySet<ts.Symbol>> | null;
   /** Symbols a POISONED declaration statement would have bound: the
    * declaration's own diagnostic is already recorded, and no local/global
    * registered, so later references fall through every resolution step —
@@ -961,9 +955,6 @@ export class Lowerer {
     this.keyedLive = mode.keyedLive ?? new Set();
     this.narrowingAssert = mode.narrowingFacts ? new NarrowingAssert(mode.narrowingFacts, mode.narrowingMarks ?? true) : null;
     this.startupCrash = mode.startupCrash ?? null;
-    this.ffiImports = mode.ffiImports ?? [];
-    this.ffiImportsByName = new Map(this.ffiImports.map((entry) => [entry.name, entry]));
-    this.ffiBindingSymbols = mode.ffiBindingSymbols ?? null;
     this.dynArmSites = mode.dynArmSites ?? new Set();
     this.noSpec = mode.noSpec ?? new Set();
     this.exactSites = mode.exactSites ?? new Set();
@@ -2095,7 +2086,6 @@ export class Lowerer {
             globals: this.globalsList,
             ...(this.npmEmbedded ? { embedded: this.npmEmbedded } : {}),
             entry: ENTRY_NAME,
-            ...(this.ffiImports.length > 0 ? { ffiImports: [...this.ffiImports] } : {}),
             ...(this.undefSlots ? { undefSlots: true as const } : {}),
             ...(this.classUnionChecks ? { classUnionChecks: true as const } : {}),
             ...(this.sharedDynamic ? { sharedDynamic: true as const } : {}),
@@ -9241,7 +9231,6 @@ export class Lowerer {
     // `import` is a keyword callee no identifier path matches).
     return (
       lowerHostCall(this, expr) ??
-      lowerFfiCall(this, expr) ??
       lowerFetchCall(this, expr) ??
       lowerDynamicImportCall(this, expr) ??
       lowerCall(this, expr)

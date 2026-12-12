@@ -44,9 +44,9 @@ Corpus programs are differential tests against Node: every program runs under No
 lines and comments count; aim for 700). Tests (`tests/`,
 `packages/*/test`) and the runtime's C (`packages/runtime/src`) are not
 covered. Split a file that nears the limit by responsibility, into
-well-named modules. The exceptions are three lists at the top of
-`eslint.config.mjs`: generated files, the legacy C/LLVM files that go at
-N4, and the files still waiting to be split. The lists can only shrink:
+well-named modules. The exceptions are two lists at the top of
+`eslint.config.mjs`: generated files and the files still waiting to be
+split. The lists can only shrink:
 lint fails on an entry that no longer needs to be there. No inline
 directive can switch the rule off either: lint fails on a covered file with
 an `eslint-disable` naming `max-lines` (or naming no rule) or an inline
@@ -187,8 +187,8 @@ nobody waits on them.
 
 | Tier | Runs on | Workflow → check | Checks |
 |---|---|---|---|
-| **PR** | every PR (into `develop` or `main`) | `ci-pr.yml` → `PR tier` | `pnpm lint`; `pnpm typecheck` (tsc `--noEmit`, compiler and CLI); the CI shard-list guard (`tests/harness/ci-shard-list.test.ts`); the native regex engine drift guard (`native-regex-engine-drift.test.ts`: the C runtime's generated `scr_regex_engine.h` is a fresh rendering); the wasm census (`wasm-differential.test.ts` with `SCRIPTC_WASM_REFUSALS=1`, split by case over 3 jobs); every test file the PR adds or modifies, whole; the part-registry tests (`packages/compiler/test/wasm-install-part*.test.ts`) when the PR touches `packages/compiler/src/backend/wasm/`; the Linux host-clang static-build regression (`cc-driver.test.ts`, the runner's own clang) |
-| **Landing** | every push to `develop`; every PR into `main`; on demand | `ci-landing.yml` → `Landing tier` (required on `main`) | the full suite, `SCRIPTC_NO_CACHE=1 vitest run`, on Linux x64 with the toolchain of `scripts/cloud-setup.sh` (Node 24.18.1, clang 21.1.8, wasmtime 47), 3 shards; the host-clang regression again |
+| **PR** | every PR (into `develop` or `main`) | `ci-pr.yml` → `PR tier` | `pnpm lint`; `pnpm typecheck` (tsc `--noEmit`, compiler and CLI); the CI shard-list guard (`tests/harness/ci-shard-list.test.ts`); the wasm census (`wasm-differential.test.ts` with `SCRIPTC_WASM_REFUSALS=1`, split by case over 3 jobs); every test file the PR adds or modifies, whole; the part-registry tests (`packages/compiler/test/wasm-install-part*.test.ts`) when the PR touches `packages/compiler/src/backend/wasm/` |
+| **Landing** | every push to `develop`; every PR into `main`; on demand | `ci-landing.yml` → `Landing tier` (required on `main`) | the full suite, `SCRIPTC_NO_CACHE=1 vitest run`, on Linux x64 with the toolchain of `scripts/cloud-setup.sh` (Node 24.18.1, clang 21.1.8, wasmtime 47), 3 shards |
 | **Release** | every push to `main` (promotion); nightly on `develop`; on demand; PRs that edit `ci-release.yml` | `ci-release.yml` → `Release tier`; `release.yml` publishes only a `main` commit this passed on | the Windows CLI smoke (path regressions, the Sandbox path row, `tsinter run` through zig). No macOS jobs: see below |
 
 "Tests of what changed" in the PR tier means the PR's own test files plus the
@@ -212,7 +212,7 @@ macOS suite had not passed since 2026-07-30. GH #83 records what it failed on.
 The port puts the macOS plain and ASan shards back into the release tier.
 
 The Linux tiers run Node 24.18.1 and pnpm 10 from `scripts/cloud-setup.sh`,
-the same as nico. The Windows lane and the host-clang job run the
+the same as nico. The Windows lane runs the
 `.node-version` Node (24.15.0) with pnpm 11, so a byte-exact Node answer that
 changed between those versions can differ between tiers.
 

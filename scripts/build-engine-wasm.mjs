@@ -140,7 +140,7 @@ function build(dir) {
   }
   // V8's ieee754.cc — the ONE vendored copy every lane runs (SEMANTICS.md
   // S100) — through the native lanes' own wrapper, scr_ieee754.cc, with
-  // cc.ts ensureIeee754Object's C++ flags (no C++ library: the shims stand
+  // the native lanes' C++ flags (no C++ library: the shims stand
   // in for the headers it includes; -ffp-contract=off), at -Oz.
   const ieeeObj = join(dir, "scr_ieee754.o");
   execFileSync(

@@ -1,6 +1,5 @@
 /* The module and its top-level definitions: IrModule, wasm-library
- * classes, FFI imports, library-mode exports, trap overlays, sections and
- * identity, union definitions, functions, parameters, globals and locals. */
+ * classes, union definitions, functions, parameters, globals and locals. */
 import type { IrClassDef, IrRecordShape } from "./classes.js";
 import type { IrStmt } from "./stmts.js";
 import { bytesElemSize, type IrBytesElem, type IrType, F64, VOID, STRING, BYTES_U8, BOOL, BIGINT_T, type SrcLoc } from "./types.js";
@@ -61,17 +60,6 @@ export interface IrModule {
   /** GH #191: the error-mirror helpers (class-views.ts buildErrorViews),
    * roots of reachability: the backend's error encoding calls them. */
   errViews?: { kind: string; get: string; set: string; keys: string };
-  /** Outbound native FFI declarations used by `ffiCall` expressions.
-   * These are link-time C ABI imports, not runtime dynamic-library handles:
-   * executable builds resolve their symbols from the manifest's archive
-   * and system-library inputs. Absent when the build has no FFI manifest. */
-  ffiImports?: IrFfiImport[];
-  /** LIBRARY mode: the profile's resolved export map plus the
-   * mode-provided symbol names, landed ON the IR so both backends emit the
-   * external-linkage wrappers and entries from the same facts — the two
-   * emissions stay conformance-identical by construction. Absent on every
-   * executable build (the backends emit main() exactly as always). */
-  lib?: IrLibSection;
   /** Library mode on the WasmGC lane (docs/design/wasm-library-mode.md):
    * the module's boundary. Absent on every executable build. */
   wasmLib?: IrWasmLib;
@@ -199,102 +187,6 @@ export function wasmLibClassType(cls: IrWasmLibClass): IrType {
 export function wasmLibListElemSize(cls: IrWasmLibClass): number | null {
   const t = wasmLibClassType(cls);
   return t.kind === "bytes" ? bytesElemSize(t.elem) : null;
-}
-
-/** One outbound native FFI declaration, copied from the validated format-1
- * manifest onto the IR so both backends emit the same C ABI. `string` and
- * `bytes` parameters each expand to `(const uint8_t *, size_t)`; their
- * storage is borrowed only until the native call returns. Integer inputs
- * use JavaScript's ToUint32/ToInt32 coercions before narrowing. */
-export interface IrFfiImport {
-  /** The signature-only ambient TypeScript binding name. */
-  name: string;
-  /** The external C symbol. */
-  symbol: string;
-  params: ("f64" | "bool" | "u8" | "u32" | "i32" | "string" | "bytes")[];
-  returns: "f64" | "bool" | "u8" | "u32" | "i32" | "void";
-}
-
-/** One export-map entry, resolved: the external ccc symbol, the IR
- * function it wraps, and the marshalling class of each parameter and the
- * return (already validated against the function's IR types — SC4003 ran
- * before this landed on the module). */
-export interface IrLibExport {
-  symbol: string;
-  /** IR function name (entry-file top-level, so unqualified). */
-  fnName: string;
-  /** i64/u64 (ask 4): int64_t/uint64_t at the C edge — inbound values
-   * range-check in the wrapper (`inboundIntTrap`), internal call sites
-   * and returns are compile-time proven before this lands on the IR. */
-  params: ("f64" | "bool" | "string" | "bytes" | "u8" | "u32" | "i32" | "i64" | "u64")[];
-  returns: "f64" | "bool" | "string" | "bytes" | "void" | "i64" | "u64";
-  /** The exact sink-message bytes this wrapper passes to the inbound-bytes
-   * marshalling helper's trap — present exactly when a parameter is
-   * bytes-classed. Already the assembled structured trap-teaching form
-   * (library/trap-teaching.ts): 0x01, teaching text, 0x1F, SC4012, 0x1F,
-   * this export's C symbol, and the profile's remediation behind one more
-   * 0x1F when supplied. Assembled ONCE at export resolution so both
-   * backends emit identical bytes by construction. */
-  inboundBytesTrap?: string;
-  /** The sibling message for the inbound INTEGER host-contract trap
-   * (ask 4): present exactly when a parameter is i64/u64-classed, passed
-   * to the scr_library_i64_in/u64_in helpers, which trap when the inbound
-   * value cannot ride f64 exactly (|v| past 2^53−1). Same assembled
-   * structured form and the same SC4012 code — one host-contract story. */
-  inboundIntTrap?: string;
-}
-
-/** One runtime-trap overlay row: the profile's teaching (replaces the
- * baseline human line as field 0) and/or remediation (the optional fourth
- * field) for one runtime detected-trap code. At least one of the two is
- * present, or the row is not emitted. Text is profile-validated free of
- * the encoding's reserved bytes (SC4001). */
-export interface IrLibTrapOverlay {
-  code: string;
-  teaching?: string;
-  remediation?: string;
-}
-
-export interface IrLibSection {
-  /** The profile's identity string (artifact header comments only). */
-  profileName: string;
-  /** Symbol-space hygiene: every external definition below carries it. */
-  prefix: string;
-  initSymbol: string;
-  sinkRegisterSymbol: string;
-  /** The mode-provided collect entry (cycle collector + arena reset), or
-   * null when the profile declares none. */
-  collectSymbol: string | null;
-  /** The declared result-arena reset entry; null selects the auto-reset
-   * posture (every entry prologue resets the arena). */
-  resultResetSymbol: string | null;
-  exports: IrLibExport[];
-  /** Profile-declared teaching/remediation overlays for the runtime
-   * detected-trap code family (SC4013–SC4019, diagnostics registry): both
-   * backends emit these as the program TU's overlay table
-   * (scr_library_trap_overlays — flat code/teaching/remediation triples)
-   * that the library trap funnel consults when it assembles a detected
-   * trap's structured sink message. Only declared codes appear, in the
-   * registry family's order, so the two emissions' data is identical by
-   * construction. */
-  trapOverlays: IrLibTrapOverlay[];
-  /** The ask-2 identity getters (present exactly when the profile
-   * declares a sidecar): pure data returns emitted with NO entry
-   * prologue — exempt from the poisoned guard and every runtime touch
-   * (ratified), so a host can read them before init and after a trap. */
-  identity?: IrLibIdentity;
-}
-
-/** The profile-declared identity getters' facts, landed on the IR so both
- * backends emit the same constants the sidecar records (V12's identity
- * coherence is one-value-two-writes by construction). */
-export interface IrLibIdentity {
-  buildIdSymbol: string;
-  abiVersionSymbol: string;
-  /** The build_id u64 as exactly 16 lowercase hex digits (the sidecar's
-   * encoding; backends parse it back to emit the integer constant). */
-  buildId: string;
-  abiVersion: number;
 }
 
 export interface IrUnionDef {
