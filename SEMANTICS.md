@@ -943,15 +943,13 @@ every non-nullish receiver, and `toLocaleString` on an object, answer as in
 Node — `JSON.parse('{"a":1}').hasOwnProperty("a")` is `true` — while an own
 member of the same name still shadows them and a null-prototype object has
 none. `toLocaleString`
-answers the object's ToString conversion, which on the tree ignores an own
-`toString` member (`o.toString = () => "X"` still gives "[object Object]",
-the same answer `String(o)` gives) — the c and llvm lanes' answer until
-N4; the GH #134 amendment below retires this sentence and the next one's
-"still ignores" on the wasm and wasm-native lanes. On the wasm tier one shape does have a
-chain (unit A2): an island object built by `Object.create(proto)` reads,
-calls methods and answers `in` through its prototype objects, live, as in
-Node — its conversion still ignores a `toString` member, own or inherited,
-the same way. (The ARITHMETIC and RELATIONAL operators on an island value
+answers the object's ToString conversion, which calls the object's own
+`toString` member as Node does (`o.toString = () => "X"` gives "X", the
+same answer `String(o)` gives; see the GH #134 amendment below). One shape
+does have a chain (unit A2): an island object built by
+`Object.create(proto)` reads, calls methods and answers `in` through its
+prototype objects, live, as in Node — and its conversion finds a
+`toString` member on that chain, own or inherited (the same amendment). (The ARITHMETIC and RELATIONAL operators on an island value
 are not this conversion: they run ToPrimitive over the object's
 `valueOf` and `toString` — own, else through the prototype link, a
 function's own too — on every lane: S104, board #251.) **Rationale:** inherited
@@ -5562,7 +5560,10 @@ the mutation check on the FOUND BUG above (`dynNeqFailHelper`'s early
 `hasMsg` return, reverted and re-confirmed both instruments red, then
 green again).
 
-## S055 — `MaxListenersExceededWarning`: the wasm tier does not print it at all yet *(wasm tier since N4 deleted the native lanes' synchronous print; filed at the increment-22 close from the stage-A draft)*
+## S055 — `MaxListenersExceededWarning` is not printed yet *(wasm and wasm-native)*
+
+Filed at the increment-22 close. Until N4 the deleted c and llvm lanes
+printed the warning synchronously; the wasm tier has never printed it.
 
 Node's leak warning ("(node:pid) MaxListenersExceededWarning: Possible
 EventEmitter memory leak detected. 11 evt listeners added to
@@ -8117,7 +8118,7 @@ race, divergent cell + agreeing `.mjs` twin) in `packages/compiler/test/wasm-fun
 CommonJS-mode `.ts` cell is MEASURED, not pinned by a row. Measured
 against Node v24.18.1 and this tier's own wasm lane.
 
-## S083 — a typed `.finally` handler's returned promise is not waited for, and a dynamic `import()` evaluates its module at a different microtask position than Node, on every tsinter lane *(wasm)*
+## S083 — a typed `.finally` handler's returned promise is not waited for, and a dynamic `import()` evaluates its module at a different microtask position than Node *(wasm and wasm-native)*
 
 A typed `.finally` handler that RETURNS a promise: Node waits for the returned promise (and then the
 adoption jobs) before settling the derived promise. Beside a chain of observers `o1 … o5` (`|` separates
@@ -9521,7 +9522,7 @@ throw were measured by hand on wasm, c and llvm (the crossing:
 Node 3, every lane the named Error). (c) is measured, not pinned (a
 corpus program cannot pin a divergence it fails on by construction).
 
-## S110 — island values print; island-array edge cases *(wasm under `--dynamic`; (c) and (d) retired at N4)*
+## S110 — island values print; island-array edge cases *(wasm and wasm-native under `--dynamic`; (c) and (d) retired at N4)*
 
 `any[]` and the composites holding `any` ARE island values and never copy
 (S014's unit-H amendment). How TYPED composites (`string[]`, `number[]`,
@@ -9563,7 +9564,7 @@ the rest — are retired with that model (follow-up unit H).
 H-B2, H-S2 and H-S2b ((f), wasm), the "delete through a view"
 stop in `wasm-dyn-array-holes-matrix.test.ts` ((f), wasm and wasm-native), H-S3, H-S110c (wasm),
 H-INSPECT-01, H-VIEW-INSPECT ((e) for views); `tests/harness/dyncheck.test.ts`
-((e)); the `wasm-emitter.test.ts` jsExit pin ((d)). Measured against Node
+((e)). Measured against Node
 v24.18.1.
 
 **U3+U4 amendment (2026-11-12): `Error.captureStackTrace` in tsinter's

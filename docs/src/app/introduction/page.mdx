@@ -16,13 +16,19 @@ $ scriptc build fib.ts -o fib && ./fib
 832040
 ```
 
-The result is a self-contained executable in the ~320KB size class that starts in a few milliseconds and links against nothing but the system C library:
+On Linux the default build is wasm-native: scriptc compiles your program to a WebAssembly module, translates it to C with wasm2c, and links it with a small C runner. The result is a self-contained executable of under 200KB (this one is 177640 bytes on Linux x86-64) that needs no Node and links against nothing but the system C and math libraries:
 
 ```console
-$ otool -L fib
-fib:
-        /usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+$ ls -la fib
+-rwxrwxr-x 1 you you 177640 fib
+$ ldd fib
+        linux-vdso.so.1
+        libm.so.6 => /usr/lib/x86_64-linux-gnu/libm.so.6
+        libc.so.6 => /usr/lib/x86_64-linux-gnu/libc.so.6
+        /lib64/ld-linux-x86-64.so.2
 ```
+
+On macOS and Windows the native build is not available yet: a plain `scriptc build` refuses with `SC3001 wasm-native:target`. Build with `--backend wasm` instead and run the resulting WebAssembly module with Node.
 
 ## The idea: staticness you can see
 

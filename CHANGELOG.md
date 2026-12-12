@@ -6,7 +6,7 @@ All notable changes to scriptc will be documented in this file.
 
 ### Breaking changes
 
-- **The default native build is wasm-native.** `scriptc build`, `run` and `coverage` without `--backend` compile the program to a WebAssembly module, translate the module to C and link it with the native runner. The executable is written as before, with the module (`<name>.wasm`) and its C translation (`<name>.c`) beside it. A program outside the supported tier now fails the build with a diagnostic naming the construct; there is no longer a fallback to another backend.
+- **The default native build is wasm-native.** `scriptc build` and `run` without `--backend` compile the program to a WebAssembly module, translate the module to C and link it with the native runner. The executable is written as before, with the module (`<name>.wasm`) and its C translation (`<name>.c`) beside it. A program outside the supported tier now fails the build with a diagnostic naming the construct; there is no longer a fallback to another backend.
 - **Native builds run on Linux only for now.** On macOS and Windows a native build fails with SC3001 `wasm-native:target`; `--backend wasm` builds the WebAssembly module on every host.
 - **The C and LLVM backends are removed.** `--backend` takes `wasm-native` (the default) or `wasm`. `--backend c`, `--backend llvm` and `--from-c` fail with an error naming the flag.
 - **Native FFI is removed.** `--ffi` fails with an error naming it; the WasmGC backends have no outbound FFI.

@@ -44,7 +44,7 @@ const points = [
   },
   {
     title: "Small and fast",
-    body: "A hello-world binary is ~320KB, starts in about 4ms, and links against nothing but libSystem. Node needs a ~120MB runtime and ~35ms to print the same line.",
+    body: "On Linux, a hello-world binary is about 180KB, starts in under a millisecond, and links against nothing but the system C and math libraries. Node takes about 28ms to print the same line.",
   },
   {
     title: "Measured coverage",
@@ -52,7 +52,7 @@ const points = [
   },
   {
     title: "Differentially tested",
-    body: "Every corpus program runs under Node and as a native binary; stdout, stderr, and exit codes must match byte-for-byte. The whole corpus re-runs under AddressSanitizer.",
+    body: "Every corpus program runs under Node and as a native binary; stdout, stderr, and exit codes must match byte-for-byte. The whole corpus re-runs with the native build under UBSan (-fsanitize=undefined).",
   },
 ];
 
