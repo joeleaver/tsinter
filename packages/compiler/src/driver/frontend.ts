@@ -46,10 +46,10 @@ interface Frontend {
  * lists and `"auto"` (--npm-static). */
 /** runFrontend, with an entry the checker's program does not contain
  * answered as the SC0005 gate instead of a thrown error. */
-export function frontendOrGate(entryPath: string, npmStatic?: readonly string[] | "auto", wasmGc = false): Frontend | ScrDiagnostic {
+export function frontendOrGate(entryPath: string, npmStatic?: readonly string[] | "auto"): Frontend | ScrDiagnostic {
   const world = new SourceWorld();
   try {
-    return runFrontend(entryPath, npmStatic, wasmGc, world);
+    return runFrontend(entryPath, npmStatic, world);
   } catch (e) {
     if (!(e instanceof EntryLoadError)) throw e;
     return entryLoadDiag(entryPath, world.exists(entryPath));
@@ -62,12 +62,11 @@ export function frontendOrGate(entryPath: string, npmStatic?: readonly string[] 
 export function runFrontend(
   entryPath: string,
   npmStatic?: readonly string[] | "auto",
-  wasmGc = false,
   world: SourceWorld = new SourceWorld(),
 ): Frontend {
   return world.run(() => {
     try {
-      return enteredFrontend(world, runFrontendLoads(entryPath, npmStatic, wasmGc));
+      return enteredFrontend(world, runFrontendLoads(entryPath, npmStatic));
     } finally {
       // The reloads are over: the memo's file texts need not outlive them.
       clearImportEdgeMemo();
@@ -89,11 +88,11 @@ function enteredFrontend(world: SourceWorld, fe: Frontend): Frontend {
   return out as unknown as Frontend;
 }
 
-/** `wasmGc`: the build targets the WasmGC lanes, where no island engine
- * exists (a package left out of --npm-static is a build-time refusal, never
- * a working --dynamic fallback). Auto's transitive pass and its minified
- * exemption (SEMANTICS.md S133 (m)) apply there only. */
-function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "auto", wasmGc = false): Frontend {
+/** The loads for one compile. No island engine exists (a package left out
+ * of --npm-static is a build-time refusal, never a working --dynamic
+ * fallback), so auto runs its transitive pass and its minified exemption
+ * (SEMANTICS.md S133 (m)). */
+function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "auto"): Frontend {
   const statuses: NpmStaticStatus[] = [];
   const judged = new Set<string>();
   let requested: string[] = [];
@@ -103,8 +102,8 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
   if (npmStatic === "auto") {
     const scout = loadProgram(entryPath);
     try {
-      baseSC0001 = sc0001Keys(checkPreflight(scout, wasmGc));
-      requested = detectAutoPackages(scout, statuses, "auto", judged, wasmGc);
+      baseSC0001 = sc0001Keys(checkPreflight(scout));
+      requested = detectAutoPackages(scout, statuses, "auto", judged);
     } finally {
       scout.dispose();
     }
@@ -132,23 +131,23 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
   // exactly like auto's — "the user asked for these packages" buys the
   // attempt, not a broken build.
   let load = loadProgram(entryPath, { npmStatic: requested });
-  let preflight = checkPreflight(load, wasmGc);
+  let preflight = checkPreflight(load);
   // Auto's transitive pass (SEMANTICS.md S133 (m)): a package an opted-in
   // package's JavaScript imports (@clack/prompts importing @clack/core) is
   // judged by auto's own bar and joins when eligible, so the importer's
   // declarations type against it and its JS compiles with the importer's.
   // Bounded by the dependency count (every iteration settles at least one
   // new package for good).
-  if (npmStatic === "auto" && wasmGc) {
+  if (npmStatic === "auto") {
     let grewAny = false;
     for (;;) {
-      const grown = detectAutoPackages(load, statuses, "deps", judged, true);
+      const grown = detectAutoPackages(load, statuses, "deps", judged);
       if (grown.length === 0) break;
       grewAny = true;
       requested = [...requested, ...grown];
       load.dispose();
       load = loadProgram(entryPath, { npmStatic: requested });
-      preflight = checkPreflight(load, wasmGc);
+      preflight = checkPreflight(load);
     }
     // The opt-in list in Node's evaluation order (each package's first
     // module in the loaded program's module order: dependencies first, a
@@ -160,7 +159,7 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
         requested = ordered;
         load.dispose();
         load = loadProgram(entryPath, { npmStatic: requested });
-        preflight = checkPreflight(load, wasmGc);
+        preflight = checkPreflight(load);
       }
     }
   }
@@ -195,7 +194,7 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
     }
     load.dispose();
     load = loadProgram(entryPath, { npmStatic: effective });
-    preflight = checkPreflight(load, wasmGc);
+    preflight = checkPreflight(load);
   }
   // The last resort, ALL modes: an opt-in can change the PROGRAM's OWN
   // typecheck through errors that name no package at all (the inferred
@@ -227,7 +226,7 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
   if (inferredOnly.length > 0 && preflight.some((d) => d.code === "SC0001") && baseSC0001 === null) {
     const baseLoad = loadProgram(entryPath, { npmStatic: [] });
     try {
-      baseSC0001 = sc0001Keys(checkPreflight(baseLoad, wasmGc));
+      baseSC0001 = sc0001Keys(checkPreflight(baseLoad));
     } finally {
       baseLoad.dispose();
     }
@@ -255,7 +254,7 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
     // that still fail drop everything left.
     const newErrorsOf = (pkgs: string[]): number => {
       const probe = loadProgram(entryPath, { npmStatic: pkgs });
-      const n = beyondBase(checkPreflight(probe, wasmGc), base).length;
+      const n = beyondBase(checkPreflight(probe), base).length;
       probe.dispose();
       return n;
     };
@@ -264,13 +263,13 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
     }
     load.dispose();
     load = loadProgram(entryPath, { npmStatic: effective });
-    preflight = checkPreflight(load, wasmGc);
+    preflight = checkPreflight(load);
     const left = inferredOnly.filter((p) => effective.has(p));
     if (beyondBase(preflight, base).length > 0 && left.length > 0) {
       for (const p of left) dropWithNote(p);
       load.dispose();
       load = loadProgram(entryPath, { npmStatic: effective });
-      preflight = checkPreflight(load, wasmGc);
+      preflight = checkPreflight(load);
     }
   }
   for (const p of requested) {

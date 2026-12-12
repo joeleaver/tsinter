@@ -335,7 +335,7 @@ import { tupleArrayElem, tupleCopyUnobservable } from "./tuple-receivers.js";
       });
       // Unit U (SEMANTICS.md S119): indexOf skips holes in Node (includes
       // reads them as undefined) — fenced once the program made one.
-      if (name === "indexOf" && mayHoldSlotUndef(L, needle) && ["f64", "string", "bool", "record", "object", "array"].includes(needle.type.kind)) {
+      if (name === "indexOf" && mayHoldSlotUndef(needle) && ["f64", "string", "bool", "record", "object", "array"].includes(needle.type.kind)) {
         // (a helper call shape, so holeFencedCall can guard the receiver;
         // only an undefined needle can tell a hole from undefined)
         const helper = indexOfHelper(L, elem, receiverIr, loc);

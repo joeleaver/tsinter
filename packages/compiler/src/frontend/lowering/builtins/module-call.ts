@@ -42,10 +42,10 @@ import { checkZlibDataArg, lowerVariadicPackCall, lowerModuleTableCall } from ".
       if (probe !== null) return probe;
     }
     // realpathSync ToStrings its argument: `p += ""`, as Node's own does.
-    if (L.undefSlots && bi.module === "fs" && bi.member === "realpathSync" && expr.arguments.length === 1) {
+    if (bi.module === "fs" && bi.member === "realpathSync" && expr.arguments.length === 1) {
       const raw = lowerArgLoose(L, expr.arguments[0]!);
       if (raw.type.kind === "dyn") return { kind: "libCall", fn: fn.fn, args: [{ kind: "libCall", fn: "dyn.toStringCoerce", args: [raw], type: STRING, loc }], type: fn.result, loc };
-      if (raw.type.kind === "string") return { kind: "libCall", fn: fn.fn, args: [undefinedAsText(L, raw, loc)], type: fn.result, loc };
+      if (raw.type.kind === "string") return { kind: "libCall", fn: fn.fn, args: [undefinedAsText(raw, loc)], type: fn.result, loc };
     }
     if (bi.module === "child_process" && bi.member === "spawnSync") {
       return L.lowerSpawnSyncCall(expr, loc);

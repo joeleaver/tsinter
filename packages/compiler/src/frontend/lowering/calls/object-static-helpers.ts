@@ -35,8 +35,8 @@ import { accessorMemberOrder } from "../accessor-members.js";
    * never made it into the object). ONE
    * construction, interned per shape, shared by Object.keys and for-in —
    * for-in iterates exactly the keys Object.keys answers. */
-  export function guardPlainField(L: Lowerer, read: IrExpr, stmt: IrStmt, loc: SrcLoc): IrStmt {
-    const cond = plainFieldPresent(L, read, loc);
+  export function guardPlainField(read: IrExpr, stmt: IrStmt, loc: SrcLoc): IrStmt {
+    const cond = plainFieldPresent(read, loc);
     return cond === null ? stmt : { kind: "if", cond, then: [stmt], else_: null, loc };
   }
 
@@ -111,7 +111,7 @@ import { accessorMemberOrder } from "../accessor-members.js";
                 else_: null,
                 loc,
               }
-            : guardPlainField(L, { kind: "recordGet", obj: ref, shapeId: argIr.shapeId, field: f.name, type: f.type, loc }, pushStmt, loc),
+            : guardPlainField({ kind: "recordGet", obj: ref, shapeId: argIr.shapeId, field: f.name, type: f.type, loc }, pushStmt, loc),
         );
       }
       // GH #132: off the fast path the record's own order decides.
@@ -171,7 +171,7 @@ import { accessorMemberOrder } from "../accessor-members.js";
       const set: IrStmt = copyOf(f);
       const utag = f.type.kind === "union" ? L.armTag(f.type.unionId, UNDEFINED_T) : -1;
       // S119 (i): a missing key copies nothing.
-      const plainPresent = utag >= 0 ? null : plainFieldPresent(L, get, loc);
+      const plainPresent = utag >= 0 ? null : plainFieldPresent(get, loc);
       if (plainPresent !== null) {
         fast.push({ kind: "if", cond: plainPresent, then: [set], else_: null, loc });
         continue;

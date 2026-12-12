@@ -129,7 +129,7 @@ export function copyCarryingLevel(cx: CopyCx, e: IrExpr & { kind: "dynFrom" }): 
   const copy: IrExpr = { ...e, value: vRef };
   cx.done(copy);
   let has: IrExpr = leveled(vRef, loc);
-  if (mayHoldSlotUndef(cx.L, e.value)) {
+  if (mayHoldSlotUndef(e.value)) {
     has = { kind: "logical", op: "&&", left: { kind: "unary", op: "!", operand: { kind: "isUndef", operand: vRef, type: BOOL, loc }, type: BOOL, loc }, right: has, type: BOOL, loc };
   }
   const keep: IrStmt = arrayLike

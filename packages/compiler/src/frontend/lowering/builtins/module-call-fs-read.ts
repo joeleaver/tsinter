@@ -83,7 +83,7 @@ export function lowerFsReadFileSyncDyn(
   const pathV = lowerArgLoose(L, expr.arguments[0]!);
   if (pathV.type.kind === "string" || pathV.type.kind === "dyn") {
     const pathArg: IrExpr = pathV.type.kind === "dyn"
-      ? (L.undefSlots ? checkedStrParam(L, expr.arguments[0]!, "path", FS_PATH_TEXT, FS_FD_MEMBERS.has(bi.member) ? "fd" : true) : { kind: "dynCheck", value: pathV, type: STRING, loc })
+      ? checkedStrParam(L, expr.arguments[0]!, "path", FS_PATH_TEXT, FS_FD_MEMBERS.has(bi.member) ? "fd" : true)
       : pathV;
     if (expr.arguments.length === 1) {
       return { kind: "libCall", fn: "fs.readFileSyncBuf", args: [pathArg], type: BYTES_U8, loc };

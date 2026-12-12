@@ -82,10 +82,10 @@ import {
       );
     }
     // GH #86 review: Node ToString's the input (new URL(5) is ERR_INVALID_URL)
-    const input0 = L.undefSlots ? L.lowerExpr(args[0]!) : null;
-    const input: IrExpr = input0 !== null && input0.type.kind === "dyn"
+    const input0 = L.lowerExpr(args[0]!);
+    const input: IrExpr = input0.type.kind === "dyn"
       ? { kind: "libCall", fn: "dyn.toStringCoerce", args: [input0], type: STRING, loc }
-      : L.undefSlots ? undefinedAsText(L, L.lowerExprExpecting(args[0]!, STRING), loc) : L.lowerExprExpecting(args[0]!, STRING);
+      : undefinedAsText(L.lowerExprExpecting(args[0]!, STRING), loc);
     const baseNode = args[1];
     if (!baseNode) return noBase(input);
     const baseT = L.mapTypeOf(L.typeOf(baseNode));
@@ -93,7 +93,7 @@ import {
       const base = L.lowerExpr(baseNode);
       // GH #104 (SEMANTICS.md S119): a base holding undefined is an absent
       // base — both arguments evaluate first, in order.
-      if (mayHoldSlotUndef(L, base)) {
+      if (mayHoldSlotUndef(base)) {
         return bindOnce(L, input, loc, (inRead) => bindOnce(L, base, loc, (bRead) => {
           const yes = noBase(inRead);
           return { kind: "ternary", cond: isUndefExpr(bRead, false, loc), then: yes, else_: withBase(inRead, bRead), type: yes.type, loc };

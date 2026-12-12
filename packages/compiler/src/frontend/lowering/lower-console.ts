@@ -98,8 +98,8 @@ export function lowerConsoleBuiltin(L: Lowerer, expr: ts.CallExpression, console
     // Unit U (SEMANTICS.md S119): a string slot holding undefined
     // prints `undefined` — and, as a first argument, is no format
     // string (the text has no '%', so the runtime scan splices nothing).
-    if (lowered.type.kind === "string" && mayHoldSlotUndef(L, lowered)) {
-      return { node: a, value: undefinedAsText(L, lowered, loc) };
+    if (lowered.type.kind === "string" && mayHoldSlotUndef(lowered)) {
+      return { node: a, value: undefinedAsText(lowered, loc) };
     }
     return { node: a, value: lowered };
   });

@@ -25,7 +25,7 @@ import { IrExpr, STRING, arrayOf } from "../../../ir/nodes.js";
     }
     const targetNode = call.arguments[0]!;
     const bi = ts.isPropertyAccessExpression(targetNode) ? L.builtinMemberOf(targetNode) : null;
-    const fn = bi ? builtinModuleFnOf(L, bi.module, bi.member) : null;
+    const fn = bi ? builtinModuleFnOf(bi.module, bi.member) : null;
     if (!fn || fn.variadicPack !== true) {
       L.noLowering(
         `Reflect.apply of '${targetNode.getText()}'`,

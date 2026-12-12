@@ -63,7 +63,7 @@ import { checkedBufferSize } from "./node-validators.js";
             const encName = encNode ? bufEncoding(L, "Buffer.from", encNode) : "utf8";
             const s = L.lowerExprExpecting(argNode, STRING);
             const enc: IrExpr = { kind: "strLit", value: encName, type: STRING, loc };
-            if (L.undefSlots && mayHoldSlotUndef(L, s)) {
+            if (mayHoldSlotUndef(s)) {
               // Unit U (SEMANTICS.md S119): a string slot holding undefined
               // is Node's type error, not a read of a null.
               const tmp = L.declareHiddenLocal("%bufFromStr", STRING);

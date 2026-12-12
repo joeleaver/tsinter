@@ -57,7 +57,7 @@ import { lowerOptionalDefaultArg } from "./default-args.js";
     if (!L.isStdlibMember(access)) return null;
     const loc = locOf(call);
     const nArgs = call.arguments.length;
-    if (L.undefSlots && (name === "sort" || name === "toSorted")) {
+    if (name === "sort" || name === "toSorted") {
       return lowerWasmBytesSortCall(L, call, access, receiverIr, name);
     }
     if (receiverIr.elem === "u8" && name === "toSorted") {

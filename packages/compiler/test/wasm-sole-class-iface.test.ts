@@ -175,9 +175,9 @@ class Other { index = 3; label(): string { return "other"; } }
 const a: Thing = new Impl(1);
 const o = new Other();
 console.log(a.label(), o.label());`);
-    const fe = runFrontend(entry, undefined, true);
+    const fe = runFrontend(entry);
     try {
-      const lowered = fe.lower({ dynamic: false, targetPlatform: "host", hostFetch: true, undefSlots: true, sharedDynamic: true });
+      const lowered = fe.lower({ dynamic: false });
       const mod = lowered.module!;
       expect(validateModule(mod)).toEqual([]);
       // Store the Other instance into the Thing-typed slot, as a missed

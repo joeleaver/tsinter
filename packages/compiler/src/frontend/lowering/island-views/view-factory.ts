@@ -196,7 +196,7 @@ export function viewFactory(L: Lowerer, t: IrType, loc: SrcLoc, frozen = false):
         });
       } else {
         // S119 (i): a missing key is no own key of the view either.
-        const present = plainFieldPresent(L, { kind: "recordGet", obj: x(), shapeId: shape.id, field: f.name, type: ft, loc }, loc);
+        const present = plainFieldPresent({ kind: "recordGet", obj: x(), shapeId: shape.id, field: f.name, type: ft, loc }, loc);
         fastKeys.push(present === null ? push : { kind: "if", cond: present, then: [push], else_: null, loc });
       }
     }
@@ -398,15 +398,13 @@ export function viewFactory(L: Lowerer, t: IrType, loc: SrcLoc, frozen = false):
       // Unit U (S119): a typed slot holding `undefined` crosses as the
       // dynamic undefined — there is no value to view (an absent element
       // reaching Array.isArray, inspect, a spread or a checked exit).
-      ...(L.undefSlots
-        ? [{
-          kind: "if" as const,
-          cond: isUndefExpr(x(), false, loc),
-          then: [{ kind: "return" as const, value: { kind: "jsOp" as const, op: "undefLit" as const, args: [], type: JSVAL, loc }, loc }],
-          else_: null,
-          loc,
-        }]
-        : []),
+      {
+        kind: "if" as const,
+        cond: isUndefExpr(x(), false, loc),
+        then: [{ kind: "return" as const, value: { kind: "jsOp" as const, op: "undefLit" as const, args: [], type: JSVAL, loc }, loc }],
+        else_: null,
+        loc,
+      },
       {
         kind: "return",
         value: { kind: "jsView", value: x(), typeKey: typeKey(t), record: !arrayLike, label: what, fns, type: JSVAL, loc },

@@ -435,7 +435,7 @@ export function orderedRecordWrite(L: Lowerer, write: IrStmt & { kind: "recordSe
   const note = orderNoteWrite(L, o, write.shapeId, write.field, value, loc);
   if (note.length > 0) {
     // A receiver holding undefined throws in the write itself, below.
-    stmts.push(...(mayHoldSlotUndef(L, o) ? [{ kind: "if", cond: isUndefExpr(o, true, loc), then: note, else_: null, loc } as IrStmt] : note));
+    stmts.push(...(mayHoldSlotUndef(o) ? [{ kind: "if", cond: isUndefExpr(o, true, loc), then: note, else_: null, loc } as IrStmt] : note));
   }
   stmts.push(wrap({ ...write, obj: o, value }));
   return { kind: "block", body: stmts, writePrefix, loc };
@@ -447,12 +447,11 @@ export function orderedRecordWrite(L: Lowerer, write: IrStmt & { kind: "recordSe
  * V8 does. `this` never holds it. The test is inline; the throw is an
  * interned helper per key spelling (a run-time key's helper takes it). */
 export function undefWriteGuard(L: Lowerer, write: IrStmt): IrStmt {
-  if (!L.undefSlots) return write;
   if (write.kind !== "arraySet" && write.kind !== "recordSet" && write.kind !== "fieldSet" && write.kind !== "recordKeySet") return write;
   // ToPropertyKey of a key holding undefined is the text "undefined".
-  if (write.kind === "recordKeySet") write = { ...write, key: undefinedAsText(L, write.key, write.loc) };
+  if (write.kind === "recordKeySet") write = { ...write, key: undefinedAsText(write.key, write.loc) };
   const obj = write.kind === "arraySet" ? write.arr : write.obj;
-  if (!mayHoldSlotUndef(L, obj)) return write;
+  if (!mayHoldSlotUndef(obj)) return write;
   // The current function's OWN this-binding, looked up without
   // resolveThis's capture threading: a write through `this` already
   // resolved it while lowering `obj`. A speculative resolveThis from a

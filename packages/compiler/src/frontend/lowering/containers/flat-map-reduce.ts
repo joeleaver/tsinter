@@ -182,7 +182,7 @@ import { readLenStmt, getElemExpr, presentAt, countedForLoop } from "./loop-buil
     const helper = reduceHelper(L, method, elem, accT, arity, hasInit, loc);
     const init = hasInit ? L.lowerExprExpecting(call.arguments[1]!, accT) : null;
     const build = (f: IrExpr, z: IrExpr | null): IrExpr => ({ kind: "call", callee: helper, args: z === null ? [receiver, f] : [receiver, f, z], type: accT, loc });
-    if (!mayHoldSlotUndef(L, fnArg)) return build(fnArg, init);
+    if (!mayHoldSlotUndef(fnArg)) return build(fnArg, init);
     if (init === null || droppableStatic(init)) return build(undefFnArgGuard(L, fnArg, loc), init);
     // The receiver evaluates before both arguments (JS order).
     return bindOnce(L, receiver, loc, (rv) => bindOnce(L, fnArg, loc, (f) => bindOnce(L, init, loc, (z) =>

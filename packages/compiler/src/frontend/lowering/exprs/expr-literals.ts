@@ -97,7 +97,7 @@ export function lowerLiteralOrWrapper(L: Lowerer, expr: ts.Expression, loc: SrcL
         }
       });
       if (pieces.length === 0) return { kind: "strLit", value: "", type: STRING, loc };
-      if (pieces.length === 1) return afterArgs(bound.stmts, undefinedAsText(L, pieces[0]!, loc), loc);
+      if (pieces.length === 1) return afterArgs(bound.stmts, undefinedAsText(pieces[0]!, loc), loc);
       return afterArgs(bound.stmts, pieces.reduce((acc, p) => ({ kind: "strConcat", left: acc, right: p, type: STRING, loc })), loc);
     }
     return lowerTaggedTemplate(L, expr);

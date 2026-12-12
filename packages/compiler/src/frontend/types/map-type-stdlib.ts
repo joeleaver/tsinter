@@ -367,7 +367,7 @@ export function mapStdlibCollectionType(
         ctx.isStdlibFile(d.getSourceFile()),
     )
   ) {
-    return ctx.dynamic || ctx.hostFetch === true ? JSVAL : null;
+    return JSVAL;
   }
   // ReadonlyMap/ReadonlySet are the SAME runtime values as Map/Set — the
   // readonly-ness is a checker-only view (no mutating members on the

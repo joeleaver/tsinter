@@ -94,7 +94,7 @@ import { findGenericMethodOn } from "../classes/hierarchy.js";
     // have nothing to evaluate; pureObjectToStringReceiver widens
     // pureReceiverNode with the empty object literal.
     const lowered = L.lowerExpr(access.expression);
-    const mayUndef = mayHoldSlotUndef(L, lowered);
+    const mayUndef = mayHoldSlotUndef(lowered);
     if (pureObjectToStringReceiver(access.expression) && !mayUndef) return constant;
     const recv = undefRecvGuard(L, lowered, "toString", loc);
     const key = `objToStr:${typeKey(recv.type)}`;
@@ -180,7 +180,7 @@ import { findGenericMethodOn } from "../classes/hierarchy.js";
       return { kind: "toString", operand, type: STRING, loc };
     }
     // `n.toString(radix)` — Step 2B (stdlib-members/numbers.ts).
-    if (L.undefSlots && name === "toString" && recvKind === "f64" && call.arguments.length === 1 &&
+    if (name === "toString" && recvKind === "f64" && call.arguments.length === 1 &&
         !ts.isSpreadElement(call.arguments[0]!)) {
       const operand = undefRecvGuard(L, L.lowerExpr(recv), name, loc);
       if (operand.type.kind !== "f64") return null;

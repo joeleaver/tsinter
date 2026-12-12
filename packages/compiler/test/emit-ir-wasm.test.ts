@@ -111,11 +111,11 @@ void main();
 async function emitAround(name: string, src: string) {
   const { dir, res } = await build(`around-${name}`, src, true);
   const entry = join(dir, "main.ts");
-  const fe = frontendOrGate(entry, undefined, true);
+  const fe = frontendOrGate(entry);
   if (!("preflight" in fe)) throw new Error(`frontend gate: ${fe.message}`);
   try {
     expect(fe.preflight).toEqual([]);
-    const lowered = fe.lower({ dynamic: false, targetPlatform: "host", hostFetch: true, undefSlots: true, sharedDynamic: true });
+    const lowered = fe.lower({ dynamic: false });
     if (lowered.module === null) throw new Error(`lowering failed: ${lowered.diagnostics.map((d) => d.message).join("; ")}`);
     const before = serializeModule(lowered.module);
     expect(res.irPath).toBeDefined();

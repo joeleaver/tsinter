@@ -45,7 +45,7 @@ export async function compileWasmLibrary(entryPath: string, opts: CompileOptions
   let lowered: LowerResult;
   let sourceTexts: Map<string, string>;
   try {
-    const fe = frontendOrGate(entryPath, opts.npmStatic, true);
+    const fe = frontendOrGate(entryPath, opts.npmStatic);
     if (!("preflight" in fe)) return { ok: false, diagnostics: [fe], sourceTexts: new Map() };
     try {
       const fail = (diagnostics: ScrDiagnostic[]): CompileResult => ({ ok: false, diagnostics, sourceTexts: fe.sourceTexts() });
@@ -71,10 +71,6 @@ export async function compileWasmLibrary(entryPath: string, opts: CompileOptions
       try {
         lowered = fe.lower({
           dynamic: false,
-          targetPlatform: "host",
-          hostFetch: true,
-          undefSlots: true,
-          sharedDynamic: true,
           libRoots: exportNames,
           ...(opts.narrowingAssert === true ? { narrowingAssert: true } : {}),
           ...(opts.narrowingOverlay === true ? { narrowingOverlay: true } : {}),

@@ -1,18 +1,17 @@
 /* The builtin-module lookups: the module constants (BUILTIN_MODULE_CONSTS
- * and their win32-target overrides), url's per-target tables, the
- * per-target bindings of the function and constant tables
- * (builtinModuleFnsOf, builtinModuleFnOf, builtinModuleConstOf, ...),
- * the fence-hint lookup, and node:module's builtinModules list. */
-import type { Lowerer } from "../lowerer.js";
+ * and their win32 values), url's run-time-dispatching table, the bindings
+ * of the function and constant tables (builtinModuleFnsOf,
+ * builtinModuleFnOf, builtinModuleConstOf, ...), the fence-hint lookup,
+ * and node:module's builtinModules list. */
 import { BOOL, F64, IrExpr, STRING, URL_T, arrayOf } from "../../../ir/nodes.js";
 import { BUILTIN_MODULE_FENCE_HINTS } from "./fence-hints.js";
 import { type BuiltinModuleFn, PATH_HOST_MODULE_FNS, BUILTIN_MODULE_FNS } from "./module-fns.js";
 
 /** Builtin-module CONSTANTS (value reads of named imports): each lowers to
- * a literal of its value's kind. The bare-module values are the TARGET
- * platform's (builtinModuleConstOf swaps the win32 values in under a win32
- * triple — Node's own platform conditionals); the named namespaces answer
- * THEIR platform's constants everywhere. worker_threads/cluster carry the
+ * a literal of its value's kind. The bare-module values that differ per OS
+ * are chosen at run time (builtinModuleConstExprOf — Node's own platform
+ * conditionals); the named namespaces answer THEIR platform's constants
+ * everywhere. worker_threads/cluster carry the
  * main-thread truths: a compiled binary IS the main thread (no JS-engine
  * thread machinery) and never runs as a cluster worker (cluster forks the
  * node binary itself) — Node's own answers for a directly-run script. */
@@ -25,21 +24,12 @@ export const BUILTIN_MODULE_CONSTS: Record<string, Record<string, string | numbe
   cluster: { isPrimary: true, isMaster: true, isWorker: false },
 };
 
-/** The win32-target overrides of the bare modules' constants: path's
+/** The win32 values of the bare modules' constants: path's
  * constants ARE the path/win32 namespace's, and os.EOL is CRLF (Node's
  * `isWindows ? '\r\n' : '\n'`). */
-const WIN32_TARGET_CONSTS: Record<string, Record<string, string | number | boolean | undefined> | undefined> = {
+const WIN32_CONSTS: Record<string, Record<string, string | number | boolean | undefined> | undefined> = {
   path: BUILTIN_MODULE_CONSTS["path/win32"],
   os: { EOL: "\r\n" },
-};
-
-/** url's win32-target table: fileURLToPath is receiver-form-special-cased
- * either way, and pathToFileURL swaps to its win32 IR flavor (the same
- * runtime call, but in the may-throw seed — Node's win32 arm raises UNC
- * TypeErrors where the posix arm never throws). */
-const URL_WIN32_MODULE_FNS: Record<string, BuiltinModuleFn | undefined> = {
-  fileURLToPath: { fn: "url.fileURLToPathStr", params: [STRING], result: STRING },
-  pathToFileURL: { fn: "url.pathToFileURLWin32", params: [STRING], result: URL_T },
 };
 
 /** url's "host" table (S118): pathToFileURL picks its flavor at run time. */
@@ -48,39 +38,29 @@ const URL_HOST_MODULE_FNS: Record<string, BuiltinModuleFn | undefined> = {
   pathToFileURL: { fn: "url.pathToFileURLHost", params: [STRING], result: URL_T },
 };
 
-/** BUILTIN_MODULE_FNS with the platform-conditional modules bound per
- * TARGET: a win32 triple compiles Node-on-Windows semantics — `path` is
- * path.win32 and url's bridge takes the win32 flavors. A "host" build (the
- * WasmGC tier — SEMANTICS.md S118) binds the run-time-dispatching tables:
- * the module learns its OS from the host. Fence wording is unaffected —
- * callers keep naming the module the source spelled. */
-export function builtinModuleFnsOf(L: Lowerer, module: string): Record<string, BuiltinModuleFn | undefined> | undefined {
-  if (L.targetPlatform === "win32") {
-    if (module === "path") return BUILTIN_MODULE_FNS["path/win32"];
-    if (module === "url") return URL_WIN32_MODULE_FNS;
-  }
-  if (L.targetPlatform === "host") {
-    if (module === "path") return PATH_HOST_MODULE_FNS;
-    if (module === "url") return URL_HOST_MODULE_FNS;
-  }
+/** BUILTIN_MODULE_FNS with the platform-conditional modules bound to the
+ * run-time-dispatching tables (SEMANTICS.md S118): the module learns its OS
+ * from the host. Fence wording is unaffected — callers keep naming the
+ * module the source spelled. */
+export function builtinModuleFnsOf(module: string): Record<string, BuiltinModuleFn | undefined> | undefined {
+  if (module === "path") return PATH_HOST_MODULE_FNS;
+  if (module === "url") return URL_HOST_MODULE_FNS;
   return ownEntry(BUILTIN_MODULE_FNS, module);
 }
 
 /** A builtin-module constant as an IR expression: the baked literal, or —
- * under a "host" build (S118) — for a constant whose value is the OS's
- * (path.sep, path.delimiter, os.EOL), the posix or win32 value chosen at
- * run time. undefined when the member is no constant. */
-export function builtinModuleConstExprOf(L: Lowerer, module: string, member: string, loc: { file: string; start: number; end: number }): IrExpr | undefined {
-  if (L.targetPlatform === "host") {
-    const w = ownEntry(WIN32_TARGET_CONSTS, module);
-    const win = w ? ownEntry(w, member) : undefined;
-    const posix = ownEntry(BUILTIN_MODULE_CONSTS, module);
-    const pv = posix ? ownEntry(posix, member) : undefined;
-    if (typeof win === "string" && typeof pv === "string" && win !== pv) {
-      return { kind: "libCall", fn: "os.hostChoice", args: [builtinConstLit(pv, loc), builtinConstLit(win, loc)], type: STRING, loc };
-    }
+ * for a constant whose value is the OS's (path.sep, path.delimiter, os.EOL;
+ * S118) — the posix or win32 value chosen at run time. undefined when the
+ * member is no constant. */
+export function builtinModuleConstExprOf(module: string, member: string, loc: { file: string; start: number; end: number }): IrExpr | undefined {
+  const w = ownEntry(WIN32_CONSTS, module);
+  const win = w ? ownEntry(w, member) : undefined;
+  const posix = ownEntry(BUILTIN_MODULE_CONSTS, module);
+  const pv = posix ? ownEntry(posix, member) : undefined;
+  if (typeof win === "string" && typeof pv === "string" && win !== pv) {
+    return { kind: "libCall", fn: "os.hostChoice", args: [builtinConstLit(pv, loc), builtinConstLit(win, loc)], type: STRING, loc };
   }
-  const c = builtinModuleConstOf(L, module, member);
+  const c = builtinModuleConstOf(module, member);
   return c !== undefined ? builtinConstLit(c, loc) : undefined;
 }
 
@@ -95,8 +75,8 @@ function ownEntry<T>(table: Record<string, T | undefined>, key: string): T | und
 
 /** One MEMBER's table entry, own-property-safe (`path.toString` must not
  * answer Object.prototype.toString as a BuiltinModuleFn). */
-export function builtinModuleFnOf(L: Lowerer, module: string, member: string): BuiltinModuleFn | undefined {
-  const mod = builtinModuleFnsOf(L, module);
+export function builtinModuleFnOf(module: string, member: string): BuiltinModuleFn | undefined {
+  const mod = builtinModuleFnsOf(module);
   return mod ? ownEntry(mod, member) : undefined;
 }
 
@@ -107,14 +87,9 @@ export function builtinFenceHintOf(module: string, member: string): string | und
   return mod ? ownEntry(mod, member) : undefined;
 }
 
-/** BUILTIN_MODULE_CONSTS with the win32-target overrides applied — the
- * constants twin of builtinModuleFnsOf. */
-export function builtinModuleConstOf(L: Lowerer, module: string, member: string): string | number | boolean | undefined {
-  if (L.targetPlatform === "win32") {
-    const mod = ownEntry(WIN32_TARGET_CONSTS, module);
-    const w = mod ? ownEntry(mod, member) : undefined;
-    if (w !== undefined) return w;
-  }
+/** One BUILTIN_MODULE_CONSTS entry, own-property-safe — the posix value of
+ * an OS-keyed constant (builtinModuleConstExprOf picks per OS at run time). */
+export function builtinModuleConstOf(module: string, member: string): string | number | boolean | undefined {
   const mod = ownEntry(BUILTIN_MODULE_CONSTS, module);
   return mod ? ownEntry(mod, member) : undefined;
 }

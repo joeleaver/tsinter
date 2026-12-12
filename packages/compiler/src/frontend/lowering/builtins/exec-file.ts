@@ -101,7 +101,7 @@ import { optionMember } from "./args.js";
     // every call settles through child-options/exec-file-async.ts's
     // helper, so the rejection carries
     // Node's properties either way (SEMANTICS.md S134).
-    if (L.undefSlots === true && optsNode && execFileOptionsAtRuntime(L, optsNode)) {
+    if (optsNode && execFileOptionsAtRuntime(L, optsNode)) {
       const opts = lowerOptionsValue(L, optsNode, "the promisified execFile");
       return execFileAsyncValueCall(L, expr, cmd, argv, opts, optsNode, loc);
     }
@@ -198,16 +198,7 @@ import { optionMember } from "./args.js";
         }
       }
     }
-    if (L.undefSlots === true) {
-      return execFileAsyncValueCall(L, expr, cmd, argv, execNormLiteral(L, cwd, env, helper.envShapeId, timeout, loc), expr, loc);
-    }
-    return {
-      kind: "call",
-      callee: helper.name,
-      args: [cmd, argv, cwd, env, timeout],
-      type: { kind: "promise", inner: { kind: "record", shapeId: helper.shapeId } },
-      loc,
-    };
+    return execFileAsyncValueCall(L, expr, cmd, argv, execNormLiteral(L, cwd, env, helper.envShapeId, timeout, loc), expr, loc);
   }
 
   /** The WasmGC lanes' choice for an execSync/execFileSync options

@@ -23,7 +23,7 @@ import { patternBindingType } from "./destructure-common.js";
     // (or a union with no undefined arm) can still hold undefined — the
     // default fires then, lazily, as in JS.
     const noArm = value.type.kind !== "union" || L.armTag(value.type.unionId, UNDEFINED_T) < 0;
-    if (noArm && mayHoldSlotUndef(L, value)) {
+    if (noArm && mayHoldSlotUndef(value)) {
       const t = value.type;
       return undefinedAsAbsent(L, value, L.lowerExprExpecting(el.initializer!, t));
     }
@@ -45,9 +45,7 @@ import { patternBindingType } from "./destructure-common.js";
     if (undefTag < 0) return value;
     const loc = value.loc;
     // Unit U: isUndef also sees the reserved-tag undefined (an array hole).
-    const isUndef: IrExpr = L.undefSlots
-      ? { kind: "isUndef", operand: value, type: BOOL, loc }
-      : { kind: "unionIsTag", unionId: fieldType.unionId, tag: undefTag, negated: false, value, type: BOOL, loc };
+    const isUndef: IrExpr = { kind: "isUndef", operand: value, type: BOOL, loc };
     if (typeEquals(bodyT, fieldType)) {
       // The default may ITSELF be undefined-armed: the binding keeps the
       // full union, present values pass through unchanged.
@@ -156,7 +154,7 @@ import { patternBindingType } from "./destructure-common.js";
     // plain-typed element can still hold undefined (a regex row's
     // nonparticipating capture, a hole's gap) — the default fires for it
     // too, as in JS.
-    if (L.undefSlots && mayHoldSlotUndef(L, read)) {
+    if (mayHoldSlotUndef(read)) {
       const tmp = L.declareHiddenLocal("%delem", elemT);
       out.push({
         kind: "varDecl",

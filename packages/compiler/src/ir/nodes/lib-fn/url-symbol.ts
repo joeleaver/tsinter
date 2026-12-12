@@ -58,11 +58,6 @@ export type IrLibFnUrlSymbol =
   | "url.fileURLToPathUrl"
   | "url.fileURLToPathStr"
   | "url.pathToFileURL"
-  /** pathToFileURL under a win32 TARGET: the same scr_url_from_path call
-   * (the runtime selects the win32 arm by _WIN32), but a distinct IR name
-   * because that arm THROWS for malformed UNC inputs — may-throw seeds on
-   * it while posix pathToFileURL emission stays byte-identical. */
-  | "url.pathToFileURLWin32"
   /** S118: the WasmGC tier's pathToFileURL — the posix or the win32
    * flavor by the host's platform at run time. */
   | "url.pathToFileURLHost"

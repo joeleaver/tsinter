@@ -421,10 +421,8 @@ import { isUndefExpr } from "./undef-values.js";
           return;
         }
         // Duplicates: the participating occurrence (at most one
-        // participates). On the WasmGC lanes (undefSlots) a
-        // nonparticipating slot is undefined, so the test is exact; on
-        // the c/llvm lanes it is "" (SEMANTICS.md S064), so the first
-        // non-"" occurrence answers and all-"" answers "".
+        // participates). A nonparticipating slot is undefined, so the
+        // test is exact.
         const id = `g${i}.0`;
         locals.push({ id, name: `g${i}`, type: STRING, mutable: true });
         body.push({ kind: "varDecl", localId: id, init: elem(idxs[0]!), loc });
@@ -432,9 +430,7 @@ import { isUndefExpr } from "./undef-values.js";
         for (const idx of idxs.slice(1)) {
           body.push({
             kind: "if",
-            cond: L.undefSlots
-              ? isUndefExpr(gRef, false, loc)
-              : { kind: "strEq", negated: false, left: gRef, right: { kind: "strLit", value: "", type: STRING, loc }, type: BOOL, loc },
+            cond: isUndefExpr(gRef, false, loc),
             then: [{ kind: "assign", localId: id, value: elem(idx), loc }],
             else_: null,
             loc,

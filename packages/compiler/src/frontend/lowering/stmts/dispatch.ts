@@ -365,7 +365,7 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
       // GH #104 (SEMANTICS.md S119): a plain slot holding undefined throws
       // undefined itself — the dynamic undefined, which a catch binding
       // reads back as Node's.
-      if (value.type.kind !== "dyn" && value.type.kind !== "union" && mayHoldSlotUndef(L, value)) {
+      if (value.type.kind !== "dyn" && value.type.kind !== "union" && mayHoldSlotUndef(value)) {
         const loc = locOf(stmt);
         const t = L.declareHiddenLocal("%thrown", value.type);
         const read: IrExpr = { kind: "varRef", localId: t.id, type: value.type, loc };
@@ -417,15 +417,13 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
           // undefined (an array hole, a fall-off return), which is none of
           // its arms — it throws the dynamic undefined, as Node throws
           // undefined.
-          if (L.undefSlots) {
-            chain = {
-              kind: "if",
-              cond: { kind: "isUndef", operand: read(), type: BOOL, loc },
-              then: [{ kind: "throw", value: dynUndefinedExpr(loc), loc }],
-              else_: [chain],
-              loc,
-            };
-          }
+          chain = {
+            kind: "if",
+            cond: { kind: "isUndef", operand: read(), type: BOOL, loc },
+            then: [{ kind: "throw", value: dynUndefinedExpr(loc), loc }],
+            else_: [chain],
+            loc,
+          };
           return { kind: "block", body: [{ kind: "varDecl", localId: t.id, init: value, loc }, chain], loc };
         }
       }

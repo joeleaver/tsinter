@@ -355,14 +355,12 @@ export function lowerStreamModuleCall(L: Lowerer, call: ts.CallExpression,
   const args = call.arguments;
 
   if (bi.member === "getDefaultHighWaterMark") {
-    // Node 24: 65536 bytes / 16 objects — compile-time literals only.
-    // The byte default is platform-split at Node's source
-    // (lib/internal/streams/state.js: win32 keeps 16 KiB), so the fold
-    // follows the TARGET platform like the path-module binding.
+    // Node 24: 65536 bytes / 16 objects. The byte default is
+    // platform-split at Node's source (lib/internal/streams/state.js:
+    // win32 keeps 16 KiB), so it is asked of the host at run time, like
+    // the path-module binding (SEMANTICS.md S118).
     if (args.length === 1 && args[0]!.kind === ts.SyntaxKind.FalseKeyword) {
-      // a "host" build (the WasmGC tier, SEMANTICS.md S118) asks at run time
-      if (L.targetPlatform === "host") return { kind: "libCall", fn: "stream.hostDefaultHwm", args: [], type: F64, loc };
-      return f64Lit(L.targetPlatform === "win32" ? 16384 : 65536, loc);
+      return { kind: "libCall", fn: "stream.hostDefaultHwm", args: [], type: F64, loc };
     }
     if (args.length === 1 && args[0]!.kind === ts.SyntaxKind.TrueKeyword) return f64Lit(16, loc);
     L.noLowering("getDefaultHighWaterMark with a non-literal argument", call, "the objectMode flag must be a compile-time boolean");

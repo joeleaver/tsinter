@@ -330,7 +330,7 @@ import { presentAt } from "./loop-builders.js";
     if (existing) return existing;
     const name = `%arr.${method}.${L.arrHofHelpers.size}`;
     L.arrHofHelpers.set(key, name);
-    L.liftedFns.push(buildArrayHofFn(L, name, method, elem, fnRet, arity, loc));
+    L.liftedFns.push(buildArrayHofFn(name, method, elem, fnRet, arity, loc));
     return name;
   }
 
@@ -345,7 +345,7 @@ import { presentAt } from "./loop-builders.js";
    * `arity` is the callback's declared parameter count (1–3): the loop
    * passes the index and the receiver itself after the element when the
    * callback names them, exactly the arguments JS supplies. */
-  export function buildArrayHofFn(L: Lowerer, name: string,
+  export function buildArrayHofFn(name: string,
     method: "map" | "filter" | "forEach",
     elem: IrType,
     fnRet: IrType,
@@ -421,14 +421,11 @@ import { presentAt } from "./loop-builders.js";
       // length is the walk's): this tier stores the hole as the element's
       // undefined and raises the module's holes flag, so every observer
       // that tells a hole from undefined keeps its fence (SEMANTICS.md
-      // S119). Without undefined slots the hole has no representation —
-      // a named stop.
-      const absent: IrStmt[] = L.undefSlots
-        ? [
-            { kind: "exprStmt", expr: { kind: "arrayLit", elems: [], holes: true, type: outT, loc }, loc },
-            push(outT, fnRet.kind === "jsval" ? { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc } : fnRet.kind === "dyn" ? dynUndefinedExpr(loc) : { kind: "slotUndef", type: fnRet, loc }),
-          ]
-        : [{ kind: "runtimeFence", code: "SC1090", message: "Array.prototype.map over an array its callback shrank (Node leaves a hole in the result)", loc }];
+      // S119).
+      const absent: IrStmt[] = [
+        { kind: "exprStmt", expr: { kind: "arrayLit", elems: [], holes: true, type: outT, loc }, loc },
+        push(outT, fnRet.kind === "jsval" ? { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc } : fnRet.kind === "dyn" ? dynUndefinedExpr(loc) : { kind: "slotUndef", type: fnRet, loc }),
+      ];
       body = [
         { kind: "varDecl", localId: "out.0", init: { kind: "arrayLit", elems: [], type: outT, loc }, loc },
         readLen,

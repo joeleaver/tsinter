@@ -60,7 +60,7 @@ import { F64, IrExpr, STRING, arrayOf, typeEquals } from "../../../ir/nodes.js";
         const v = bound.values[i + 1]!;
         // GH #104 (SEMANTICS.md S119): a substitution holding undefined
         // is the text "undefined".
-        if (v.type.kind === "string") return undefinedAsText(L, v, loc);
+        if (v.type.kind === "string") return undefinedAsText(v, loc);
         if (v.type.kind === "record") return ensureString(L, v, a);
         if (v.type.kind === "f64" || v.type.kind === "bool") {
           return { kind: "toString", operand: v, type: STRING, loc };

@@ -54,13 +54,6 @@ export function refuseDeclaredDynamicClassInstanceof(L: Lowerer, expr: ts.Binary
   );
 }
 
-/** Unit U (SEMANTICS.md S119): on the WasmGC lanes (undefSlots) a value
- * TypeScript types as a plain `T` can still hold its slot kind's
- * undefined — an array read past the end, a missing record key, a
- * destructured element past the end. True when `e` might: the build has
- * undefSlots, the kind has a plain-slot undefined, and `e` is not a
- * fresh value that never is one (literals, arithmetic, comparisons,
- * conversions, fresh allocations). */
 /** Could the class (or an ancestor) carry a static `[Symbol.hasInstance]`?
  * Its `instanceof` answer is that member's, never the prototype walk's,
  * so the primitive fold below must not decide it. Conservatively: any
@@ -282,7 +275,7 @@ function primitiveInstanceofFalse(e: IrExpr, loc: SrcLoc): IrExpr | null {
           }
         }
         if (left.type.kind === "regex" && left.kind === "varRef" && ts.isIdentifier(expr.left)) {
-          if (mayHoldSlotUndef(L, left)) return isUndefExpr(left, true, loc);
+          if (mayHoldSlotUndef(left)) return isUndefExpr(left, true, loc);
           return { kind: "boolLit", value: true, type: BOOL, loc };
         }
         // A dynamic value on the one-world lanes: a run-time test for an
@@ -331,7 +324,7 @@ function primitiveInstanceofFalse(e: IrExpr, loc: SrcLoc): IrExpr | null {
           // GH #101: a slot holding undefined is no instance (the class
           // value is a pure read, so evaluating it on one arm only is
           // unobservable).
-          if (mayHoldSlotUndef(L, left) && pureReemittable(classValue)) {
+          if (mayHoldSlotUndef(left) && pureReemittable(classValue)) {
             return undefElse(L, left, loc, () => ({ kind: "boolLit", value: false, type: BOOL, loc }), (read) => ({ kind: "instanceOfValue", value: read, classValue, type: BOOL, loc }));
           }
           return { kind: "instanceOfValue", value: left, classValue, type: BOOL, loc };
@@ -343,7 +336,7 @@ function primitiveInstanceofFalse(e: IrExpr, loc: SrcLoc): IrExpr | null {
         const value =
           left.type.className === targetInfo.def.name ||
           L.isSubclassOf(left.type.className, targetInfo.def.name);
-        if (value && mayHoldSlotUndef(L, left) && (ts.isIdentifier(expr.right) || expr.right.kind === ts.SyntaxKind.ThisKeyword)) {
+        if (value && mayHoldSlotUndef(left) && (ts.isIdentifier(expr.right) || expr.right.kind === ts.SyntaxKind.ThisKeyword)) {
           return isUndefExpr(left, true, loc);
         }
         if (left.kind === "varRef" && (ts.isIdentifier(expr.right) || expr.right.kind === ts.SyntaxKind.ThisKeyword)) {
@@ -457,7 +450,7 @@ function primitiveInstanceofFalse(e: IrExpr, loc: SrcLoc): IrExpr | null {
     // GH #101 (SEMANTICS.md S119): a class slot holding undefined is no
     // instance — tested on the value, evaluated once (the read handed on
     // is a pure one, so the static answer folds over it).
-    if (mayHoldSlotUndef(L, left)) {
+    if (mayHoldSlotUndef(left)) {
       const hier = L.inHierarchy(lhsInfo) && L.inHierarchy(target);
       return undefElse(L, left, loc, () => ({ kind: "boolLit", value: false, type: BOOL, loc }), (read) =>
         hier ? { kind: "instanceOf", value: read, className: target.def.name, type: BOOL, loc } : { kind: "boolLit", value, type: BOOL, loc },
