@@ -12721,8 +12721,9 @@ program types against the declarations, so mangled internal names never
 reach it. JavaScript in such a package that does not compile is refused by
 name at build time (an `arguments` use) or becomes an S122 runtime fence at
 the construct (a module.exports method entry, a non-literal require), as in
-any opted-in package. Library mode keeps the
-minified check and auto's direct-imports-only selection.
+any opted-in package. The WasmGC library mode follows the same rules (the
+C-archive library mode, which kept the minified check and auto's
+direct-imports-only selection, was deleted at N4).
 **Tested by:** `packages/compiler/test/npm-dts-chain.test.ts` (DCH-01..03).
 
 **Amendment (n) — a namespace import of a viewed package (2026-11-16).**
