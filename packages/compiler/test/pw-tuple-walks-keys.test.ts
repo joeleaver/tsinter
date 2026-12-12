@@ -97,7 +97,7 @@ const s: [string, string, string] = ["a", "b", "c"];
 const k = "b";
 console.log(s.join("+"), s.indexOf(k), s.includes("z"), s.at(0), s.concat(["d"]), s.slice(1));
 const n: [number, number] = [1, 2];
-console.log(n.join(), n.includes(2), n.indexOf(3), n.at(-1), n.concat(n));
+console.log(n.join(), n.includes(2), n.indexOf(3), n.at(-1), n.concat([3]));
 `,
   ),
   row(
@@ -151,6 +151,10 @@ const key = (): "step" | "snap" => { log.push("key"); return "snap"; };
 const val = (): number => { log.push("val"); return 11; };
 rec()[key()] = val();
 console.log(log.join(","), out.snap, out.step, rec()[key()], log.length);
+let o: Q = { solid: false, step: 3, snap: 4 };
+const o2: Q = { solid: true, step: 30, snap: 40 };
+const kk: "step" | "solid" = Math.random() > 2 ? "solid" : "step";
+console.log(o[(o = o2, kk)], o.step);
 `,
   ),
   row(
@@ -204,6 +208,13 @@ const REFUSALS: { row: Row; expected: string }[] = [
       `class C { constructor(public n: number) {} toString(): string { return "c"; } }\nconst t: [C, C] = [new C(1), new C(2)];\nconsole.log(t.join(","));\n`,
     ),
     expected: "'[C, C].join'",
+  },
+  {
+    row: row(
+      "PWT-R6 a flatMap callback returning a tuple stays refused (Node flattens it)",
+      `const t: [number, number] = [1, 2];\nconsole.log(t.flatMap((x): [number, number] => [x, x * 10]));\n`,
+    ),
+    expected: "SC1090 '.flatMap' callbacks returning a tuple",
   },
   {
     row: row(

@@ -157,6 +157,10 @@ function checkCallbackReturn(L: Lowerer, call: ts.CallExpression, argNode: ts.Ex
     if (!truthyRet) L.badType(argNode, L.typeOf(argNode));
   } else if (accT !== null) {
     if (!typeEquals(fnRet, accT)) L.badType(argNode, L.typeOf(argNode));
+  } else if (name === "flatMap" && callbackReturnsTuple(L, argNode)) {
+    // A tuple value is an array at run time and flattens, but lowers to
+    // a fixed record here, which a push would keep whole.
+    L.unsupported("SC1090", argNode, "'.flatMap' callbacks returning a tuple (Node flattens it; return an array type instead)");
   } else if (name === "flatMap" && fnRet.kind === "union" && (L.unions.get(fnRet.unionId)?.arms ?? []).some((a) => a.kind === "array")) {
     L.unsupported(
       "SC1090",
@@ -166,6 +170,17 @@ function checkCallbackReturn(L: Lowerer, call: ts.CallExpression, argNode: ts.Ex
   } else if ((name === "map" || name === "flatMap") && (fnRet.kind === "void" || fnRet.kind === "func")) {
     L.badType(call, L.typeOf(call));
   }
+}
+
+/** Whether the callback's declared return type is, or has an arm that
+ * is, a tuple. */
+function callbackReturnsTuple(L: Lowerer, argNode: ts.Expression): boolean {
+  const sigs = L.checker.getCallSignatures(L.typeOf(argNode));
+  return sigs.some((sig) => {
+    const ret = L.checker.getReturnTypeOfSignature(sig);
+    const parts: readonly ts.Type[] = ret.isUnionType() ? ret.getTypes() : [ret];
+    return parts.some((p) => L.checker.isTupleType(p));
+  });
 }
 
 /** every/some/find/findIndex/findLast/findLastIndex: one test per

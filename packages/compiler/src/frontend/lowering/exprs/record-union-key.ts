@@ -14,7 +14,7 @@ import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
 import { BOOL, F64, type IrExpr, type IrRecordShape, type IrStmt, STRING, type SrcLoc, shapeHasAccessorSlots, typeEquals } from "../../../ir/nodes.js";
 import { keySetReceiver, orderedRecordWrite } from "./element-write.js";
-import { bindOnce } from "./operands.js";
+import { bindOnce, pureReemittable } from "./operands.js";
 
 /** The keys a union-of-literals key names, all of them declared data
  * fields of `shape`, and whether they are numbers (else strings). */
@@ -74,7 +74,15 @@ export function lowerRecordUnionRead(L: Lowerer, expr: ts.ElementAccessExpressio
   const loc = locOf(expr);
   const resultT = L.irTypeOf(expr);
   const key = lowerKey(L, expr.argumentExpression, keys);
-  return bindOnce(L, obj, loc, (o) => bindOnce(L, key, loc, (k) => {
+  // The receiver is read before the key runs: a variable the key
+  // reassigns (`o[(o = p, k)]`) is read into a local first.
+  const fixed = (e: IrExpr, f: (read: IrExpr) => IrExpr): IrExpr => {
+    if (pureReemittable(key)) return bindOnce(L, e, loc, f);
+    const t = L.declareHiddenLocal("%rko", e.type);
+    const result = f({ kind: "varRef", localId: t.id, type: e.type, loc });
+    return { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: t.id, init: e, loc }], result, type: result.type, loc };
+  };
+  return fixed(obj, (o) => bindOnce(L, key, loc, (k) => {
     const field = (j: number): IrExpr => {
       const f = shape.fields.find((x) => x.name === keys.names[j])!;
       return L.coerceInto(expr, { kind: "recordGet", obj: o, shapeId: shape.id, field: f.name, type: f.type, loc }, resultT);
