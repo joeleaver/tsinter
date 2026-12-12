@@ -6,8 +6,8 @@
  * ICU does not know, an unset and an empty TZ, and the TZ shapes ICU reads
  * differently from the C library (prefixes, fixed names, POSIX strings).
  *
- * Lanes: Node (the oracle, a child with the TZ); the c and llvm binaries (a
- * child with the TZ — the C library's zone); the WasmGC module, run in this
+ * Lanes: Node (the oracle, a child with the TZ); the wasm-native binary (a
+ * child with the TZ, its runner's host answering tzCall); the WasmGC module, run in this
  * process by the shared test host, whose tzCall answers from this process's
  * own Date — so this file sets process.env.TZ around each wasm run (Node
  * re-reads its zone on the assignment) and puts it back.
@@ -26,7 +26,6 @@ import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { compile } from "@tsinter/compiler";
 import { runWasm } from "../../packages/compiler/test/wasm-host.js";
-import { modernLanes } from "./legacy-lanes.js";
 
 const execFileAsync = promisify(execFile);
 const repoRoot = join(import.meta.dirname, "../..");
@@ -101,9 +100,9 @@ out.join("\\\\n");
 `;
 
 let work: string;
-const bins: Record<string, Partial<Record<"c" | "llvm" | "wasm", string>>> = {};
+const bins: Record<string, Partial<Record<"wasm-native" | "wasm", string>>> = {};
 
-async function build(name: string, src: string, dynamic: boolean, lanes: ("c" | "llvm" | "wasm")[]): Promise<void> {
+async function build(name: string, src: string, dynamic: boolean, lanes: ("wasm-native" | "wasm")[]): Promise<void> {
   const file = join(work, `${name}.ts`);
   writeFileSync(file, src);
   bins[name] = {};
@@ -155,8 +154,8 @@ async function runWasmUnder(path: string, tz: string): Promise<string> {
 
 beforeAll(async () => {
   work = mkdtempSync(join(tmpdir(), "tsinter-tz-matrix-"));
-  await build("static", STATIC_SRC, false, modernLanes(["c", "llvm", "wasm"] as const));
-  await build("engine", ENGINE_SRC, true, modernLanes(["c", "llvm", "wasm"] as const));
+  await build("static", STATIC_SRC, false, ["wasm-native", "wasm"]);
+  await build("engine", ENGINE_SRC, true, ["wasm-native", "wasm"]);
 }, 600_000);
 
 afterAll(() => {

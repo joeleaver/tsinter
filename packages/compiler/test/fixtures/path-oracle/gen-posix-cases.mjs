@@ -1,5 +1,5 @@
 // M-19: generate path.POSIX oracle cases with NODE as the oracle, in the exact
-// wire format packages/runtime/test/test_path.c reads, with every op prefixed
+// wire format the legacy C runtime's path test read, with every op prefixed
 // "p:" so my extended driver routes it to the scr_path_* (posix) family.
 // The repo's committed path-cases.txt is win32-ONLY — this is the missing half.
 // Both sides chdir("/") so the cwd-consulting ops are deterministic.
