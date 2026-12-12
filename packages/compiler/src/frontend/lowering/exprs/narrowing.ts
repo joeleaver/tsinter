@@ -2,7 +2,8 @@
  * narrowing or a cast owes. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, IrExpr, IrStmt, STRING, SrcLoc, isUnitType } from "../../../ir/nodes.js";
+import { BOOL, IrExpr, IrStmt, IrType, STRING, SrcLoc, isUnitType } from "../../../ir/nodes.js";
+import { dynExitToClassSlot } from "../dyn-class-exit.js";
 import { checkedBridge } from "../narrowing-checked.js";
 import { asDynOperand } from "./unary.js";
 
@@ -25,7 +26,8 @@ import { asDynOperand } from "./unary.js";
     // machinery — rather than a trusted one. After the guard the check
     // never fires; a read smuggled past it throws a catchable TypeError
     // instead of misreading the payload (the dyn boundary's usual stance).
-    // Object/array narrowings stay dyn-typed and keep their fences.
+    // Object/array narrowings stay dyn-typed and keep their fences; a
+    // narrowing to a program class unwraps its view (dynClassNarrow).
     if (expr.type.kind === "dyn") {
       const narrowed = L.mapTypeOf(L.typeOf(node));
       if (
@@ -50,7 +52,7 @@ import { asDynOperand } from "./unary.js";
         L.narrowingAssert?.noteValidated(node);
         return { kind: "dynCheck", value: expr, type: narrowed, loc: expr.loc };
       }
-      return expr;
+      return dynClassNarrow(L, expr, narrowed, node);
     }
     // One world (U1a): an island value narrowed by `instanceof Error` takes
     // the checked-dynamic arm's validated %Error extraction above (the
@@ -61,7 +63,7 @@ import { asDynOperand } from "./unary.js";
         L.narrowingAssert?.noteValidated(node);
         return { kind: "dynCheck", value: asDynOperand(expr), type: narrowed, loc: expr.loc };
       }
-      return expr;
+      return dynClassNarrow(L, expr, narrowed, node);
     }
     // instanceof narrowing for classes: tsc types this USE as a subclass of
     // the IR value's class (only a dynamic instanceof test narrows a class
@@ -133,6 +135,20 @@ import { asDynOperand } from "./unary.js";
       loc: expr.loc,
     });
   }
+
+/** A dynamic read tsc narrowed to a program class (`o instanceof G`, or
+ * `#x in o` with G declaring `#x`): the instance the value's view holds
+ * (the class exit, dyn-class-exit.ts), so the guarded arm reads it as a G.
+ * The exit is validated — after the guard it never stops; a read smuggled
+ * past it stops by name (SEMANTICS.md S115's class amendment (i)). Any
+ * other narrowing leaves the read dynamic. */
+function dynClassNarrow(L: Lowerer, expr: IrExpr, narrowed: IrType | null, node: ts.Node): IrExpr {
+  if (narrowed?.kind !== "object") return expr;
+  const exit = dynExitToClassSlot(L, expr, narrowed, expr.loc);
+  if (exit === null) return expr;
+  L.narrowingAssert?.noteValidated(node);
+  return exit;
+}
 
 /** Narrowing assert mode (narrowing-assert.ts): the bridge, marked for a
  * run-time check when the analysis proves its read fresh, and the checked

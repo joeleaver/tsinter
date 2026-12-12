@@ -10,6 +10,7 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { moduleNsSourceFileOf } from "../namespaces/references.js";
 import { PoisonError } from "../lower-errors.js";
 import { own } from "../own.js";
+import { viewableClass } from "../class-views.js";
 
 /** True iff the checker's type for this node maps to jsval ('any') —
    * the island test in front of every engine-op lowering (receivers,
@@ -64,6 +65,10 @@ import { own } from "../own.js";
     }
     const mapped = L.mapTypeOf(L.typeOf(node));
     if (mapped?.kind === "jsval") return true;
+    // A dynamic binding tsc has narrowed to a program class (`o instanceof
+    // G`, `#x in o`): its read unwraps the instance the view holds
+    // (maybeNarrow's dynClassNarrow), so the class's own lowerings answer.
+    if (L.sharedDynamic && mapped?.kind === "object" && viewableClass(L, mapped) !== null && ts.isIdentifier(node)) return false;
     if (mapped?.kind !== "promise" && ts.isIdentifier(node)) {
       const local = L.peekLocal(node);
       if (local?.type.kind === "jsval") return true;

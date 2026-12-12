@@ -102,7 +102,29 @@ function primitiveInstanceofFalse(e: IrExpr, loc: SrcLoc): IrExpr | null {
    * static-kind `instanceof Uint8Array` answer must know it is not one). */
   const NOT_DATAVIEW_CLASSES = new Set([...BYTES_ELEMS.map(bytesElemCtorName), "ArrayBuffer", "SharedArrayBuffer", "Buffer"]);
 
-  /** Whether every value of `t` is known not to be a DataView: each union
+  /** Is the dynamic value `left` (dyn or jsval) an instance of the program
+ * class `target`, subclasses included — the runtime test `v instanceof C`
+ * and `#x in v` (C declaring `#x`) share on the one-world lanes; null
+ * where no runtime test answers (the caller keeps its fence). A program
+ * Error subclass answers through the error's class (errors cross as
+ * errors, never as views); any other viewable class asks whether the
+ * value is a view of an instance of it (class-views.ts). Everything else
+ * is no instance. */
+export function dynInstanceOfProgramClass(L: Lowerer, left: IrExpr, target: ClassInfo, loc: SrcLoc): IrExpr | null {
+  if ((left.type.kind !== "dyn" && left.type.kind !== "jsval") || !L.sharedDynamic) return null;
+  const errorClass = target.decl !== null && (() => { for (let b = target.base; b; b = b.base) if (b.builtinError) return true; return false; })();
+  if (errorClass) {
+    const d: IrExpr = left.type.kind === "dyn" ? left : { kind: "dynFromJsval", value: left, type: DYN, loc } as IrExpr;
+    return { kind: "libCall", fn: "dyn.errInstanceofClass", args: [d, { kind: "strLit", value: target.def.name, type: STRING, loc }], type: BOOL, loc };
+  }
+  if (viewableClass(L, { kind: "object", className: target.def.name })) {
+    const v: IrExpr = left.type.kind === "dyn" ? { kind: "jsMarshal", value: left, type: JSVAL, loc } : left;
+    return { kind: "jsViewOfClass", value: v, className: target.def.name, type: BOOL, loc };
+  }
+  return null;
+}
+
+/** Whether every value of `t` is known not to be a DataView: each union
    * part a primitive or one of NOT_DATAVIEW_CLASSES (stdlib provenance); a
    * type parameter by its declared constraint (none: unknown). Anything
    * else — DataView, ArrayBufferView, an intersection, a user type — is
@@ -405,19 +427,8 @@ function primitiveInstanceofFalse(e: IrExpr, loc: SrcLoc): IrExpr | null {
         loc,
       };
     }
-    // A program's own Error subclass on a dynamic value: an error's encoding
-    // answers through its error's class (the vtable's interval); any other
-    // value is no instance.
-    if ((left.type.kind === "dyn" || left.type.kind === "jsval") && L.sharedDynamic && target.decl !== null && (() => { for (let b = target.base; b; b = b.base) if (b.builtinError) return true; return false; })()) {
-      const d: IrExpr = left.type.kind === "dyn" ? left : { kind: "dynFromJsval", value: left, type: DYN, loc } as IrExpr;
-      return { kind: "libCall", fn: "dyn.errInstanceofClass", args: [d, { kind: "strLit", value: target.def.name, type: STRING, loc }], type: BOOL, loc };
-    }
-    // A dynamic value against a program class: is it a view of an instance
-    // of that class (class-views.ts)? Everything else is no instance.
-    if ((left.type.kind === "dyn" || left.type.kind === "jsval") && L.sharedDynamic && viewableClass(L, { kind: "object", className: target.def.name })) {
-      const v: IrExpr = left.type.kind === "dyn" ? { kind: "jsMarshal", value: left, type: JSVAL, loc } : left;
-      return { kind: "jsViewOfClass", value: v, className: target.def.name, type: BOOL, loc };
-    }
+    const dynTest = dynInstanceOfProgramClass(L, left, target, loc);
+    if (dynTest !== null) return dynTest;
     if (left.type.kind === "dyn") {
       L.unsupported(
         "SC1090",

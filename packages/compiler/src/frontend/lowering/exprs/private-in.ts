@@ -1,7 +1,10 @@
 /* `#x in obj` (lowerPrivateIn). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, IrExpr, SrcLoc } from "../../../ir/nodes.js";
+import { BOOL, DYN, IrExpr, IrStmt, STRING, SrcLoc } from "../../../ir/nodes.js";
+import type { ClassInfo } from "../classes/class-info.js";
+import { dynInstanceOfProgramClass } from "./instanceof.js";
+import { asDynOperand } from "./unary.js";
 
 /** `#name in obj` — the ergonomic brand check. In this closed world a
    * brand is held by exactly the instances of the declaring class
@@ -14,8 +17,9 @@ import { BOOL, IrExpr, SrcLoc } from "../../../ir/nodes.js";
    * narrowing use; tsc types the true branch at the class, and reads
    * bridge through maybeNarrow's downcast exactly like instanceof). tsc
    * confines the spelling to the declaring class's body and rejects
-   * primitive/unknown receivers, so Node's in-operator TypeError is
-   * unreachable in compilable programs. Timing residue: JS installs
+   * primitive/unknown receivers; a dynamic receiver (`unknown` narrowed to
+   * object, or `any`) asks instanceof's run-time test (dynPrivateIn), and
+   * only an `any` receiver can reach Node's in-operator TypeError. Timing residue: JS installs
    * brands DURING construction, so a check reachable from a base
    * constructor can observe false mid-construction where this answers
    * true (SEMANTICS.md). */
@@ -139,6 +143,10 @@ import { BOOL, IrExpr, SrcLoc } from "../../../ir/nodes.js";
         );
       }
     }
+    // A dynamic receiver (`o: unknown` narrowed to object, or `any`): the
+    // brand is the declaring class's run-time instance test.
+    const dynBrand = dynPrivateIn(L, expr, pname, recv, info, loc);
+    if (dynBrand !== null) return dynBrand;
     if (recv.type.kind !== "object") {
       L.unsupported(
         "SC1090",
@@ -163,3 +171,65 @@ import { BOOL, IrExpr, SrcLoc } from "../../../ir/nodes.js";
       `statically-decided '${pname} in …' on computed operands (bind the value to a variable first)`,
     );
   }
+
+/** `#x in v` on a dynamic value (one-world lanes): the brand is held by
+ * exactly the declaring class's instances and its subclasses' (see
+ * lowerPrivateIn), so the test is instanceof's run-time test against the
+ * declarer — a view of such an instance, or (an Error subclass) an error
+ * of that class; a plain object, another class's instance answers false.
+ * tsc admits a non-object right side only through `any`: there Node's
+ * TypeError ("Cannot use 'in' operator to search for '#x' in 5") comes
+ * first. Null where no run-time test answers. */
+function dynPrivateIn(L: Lowerer, expr: ts.BinaryExpression, pname: string, recv: IrExpr, info: ClassInfo, loc: SrcLoc): IrExpr | null {
+  if (recv.type.kind !== "dyn" && recv.type.kind !== "jsval") return null;
+  const mayBePrimitive = (L.typeOf(expr.right).flags & ts.TypeFlags.Any) !== 0;
+  if (!mayBePrimitive) return dynInstanceOfProgramClass(L, recv, info, loc);
+  const guarded: IrExpr = { kind: "call", callee: inOperandGuard(L, pname, loc), args: [asDynOperand(recv)], type: DYN, loc };
+  return dynInstanceOfProgramClass(L, guarded, info, loc);
+}
+
+/** `%privin.guard.<n>(x: dyn): dyn` — `x`, or Node's TypeError when it is
+ * no object (or function) to search for `pname` in. */
+function inOperandGuard(L: Lowerer, pname: string, loc: SrcLoc): string {
+  const key = `privin:${pname}`;
+  let name = L.retagHelpers.get(key);
+  if (name) return name;
+  name = `%privin.guard.${L.retagHelpers.size}`;
+  L.retagHelpers.set(key, name);
+  const x: IrExpr = { kind: "varRef", localId: "x.0", type: DYN, loc };
+  const isObj: IrExpr = {
+    kind: "logical",
+    op: "||",
+    // typeof null is "object", but null is no object to search.
+    left: {
+      kind: "logical",
+      op: "&&",
+      left: { kind: "dynTest", test: "object", value: x, type: BOOL, loc },
+      right: { kind: "dynTest", test: "null", negated: true, value: x, type: BOOL, loc },
+      type: BOOL,
+      loc,
+    },
+    right: { kind: "dynTest", test: "function", value: x, type: BOOL, loc },
+    type: BOOL,
+    loc,
+  };
+  const message: IrExpr = {
+    kind: "strConcat",
+    left: { kind: "strLit", value: `Cannot use 'in' operator to search for '${pname}' in `, type: STRING, loc },
+    right: { kind: "toString", operand: x, type: STRING, loc },
+    type: STRING,
+    loc,
+  };
+  const body: IrStmt[] = [
+    {
+      kind: "if",
+      cond: { kind: "unary", op: "!", operand: isObj, type: BOOL, loc } as IrExpr,
+      then: [{ kind: "throw", value: { kind: "libCall", fn: "error.new", args: [message], type: { kind: "object", className: "%TypeError" }, loc }, loc }],
+      else_: null,
+      loc,
+    },
+    { kind: "return", value: x, loc },
+  ];
+  L.liftedFns.push({ name, params: [{ localId: "x.0", name: "x", type: DYN }], returnType: DYN, locals: [{ id: "x.0", name: "x", type: DYN, mutable: false }], body, loc });
+  return name;
+}

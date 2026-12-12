@@ -10155,7 +10155,9 @@ leaving into typed storage follows (d)). So:
   in (b)), its methods and getters answer through it — dispatched on the
   instance's runtime class, called directly (`o.m(x)`) or read first —
   `in` finds its fields, methods and getters, `instanceof` the program's
-  classes answers on it, `===` is the instance's identity, and `String(o)`,
+  classes answers on it (and `#x in v` the brand of the class declaring
+  `#x`, held by its instances and its subclasses' alone), `===` is the
+  instance's identity, and `String(o)`,
   a template, `+` and `join` convert it through its own `toString` /
   `valueOf` (Object.prototype's otherwise), `JSON.stringify` through its
   own `toJSON`. A user error class (a class over `Error`) keeps the error
@@ -10222,7 +10224,26 @@ leaving into typed storage follows (d)). So:
   rule (S014's U1b amendment), a store that used to be typed can now be
   dynamic and stop by name where Node runs it: `h.v = foo; h.v.items =
   [9, 9]` through a JSDoc `(Foo|string)` field, which matched Node before
-  (CMDR2-23).
+  (CMDR2-23). **Amendment (Playweft boundSet PR 1, wasm and wasm-native,
+  2026-12-12; Joe's ruling "stop at cast").** Two more crossings take
+  this bullet's rules. An EXPLICIT cast of a dynamic value to a class, `v
+  as C` (or to a union carrying class arms, `v as C | undefined`), is an
+  exit into a class slot: it unwraps the instance a view of a `C` holds (a
+  subclass instance included), and any other value ends the program at
+  the cast, by (i)'s stop — `Cannot store object into a 'C' slot (it
+  holds only 'C' instances)` — where Node checks nothing at a cast and
+  lets the value flow on (a later read of a member it lacks gives
+  `undefined`, or nothing goes wrong at all). Before, such a cast refused
+  at compile time. A read tsc has narrowed to a class (`v instanceof C ?
+  v.m() : …`, `#x in v ? v.#x : …`) takes the same exit, which the guard
+  has already proved. And a class instance (or a union carrying some)
+  STORED under an `unknown`-valued index signature (`const bag: { [k:
+  string]: unknown } = { exclude: g }`) enters as its live view, identity
+  kept, like every other `unknown` slot; it refused at compile time
+  before. Tested by `packages/compiler/test/wasm-dyn-class-exits.test.ts`
+  (DCX-CAST-01..02 the cast and the store, DCX-CAST-03 the stop at the
+  cast, DCX-PIN-01..04 and DCX-IOF-01 the brand test and the narrowed
+  reads).
 
 **Tested by:** `packages/compiler/test/wasm-any-array-shared.test.ts` —
 H-VIEW-01..09 ((a), wasm and c against Node), H-VERR-01..08 ((b), wasm and
