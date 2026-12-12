@@ -52,7 +52,10 @@ function armHasText(L: Lowerer, t: IrType): boolean {
       return true;
     case "record": {
       const shape = L.shapes.get(t.shapeId);
-      return shape !== undefined && !shape.tuple && nodeClassLabel(shape) === null && !shape.fields.some((f) => f.name === "toString");
+      // A record's own toString (String, templates) or valueOf (`+`)
+      // would answer in Node: no "[object Object]" for it.
+      return shape !== undefined && !shape.tuple && nodeClassLabel(shape) === null &&
+        !shape.fields.some((f) => f.name === "toString" || f.name === "valueOf");
     }
     case "array":
       return joinable(L, t.elem);

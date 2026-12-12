@@ -5,6 +5,7 @@ import { BOOL, DYN, IrExpr, IrStmt, STRING, SrcLoc } from "../../../ir/nodes.js"
 import type { ClassInfo } from "../classes/class-info.js";
 import { dynInstanceOfProgramClass } from "./instanceof.js";
 import { asDynOperand } from "./unary.js";
+import { privateNameOwner } from "../dyn-class-guard.js";
 
 /** `#name in obj` — the ergonomic brand check. In this closed world a
    * brand is held by exactly the instances of the declaring class
@@ -25,25 +26,9 @@ import { asDynOperand } from "./unary.js";
    * true (SEMANTICS.md). */
   export function lowerPrivateIn(L: Lowerer, expr: ts.BinaryExpression, priv: ts.PrivateIdentifier, loc: SrcLoc): IrExpr {
     const pname = priv.text;
-    // The declaring class: the nearest enclosing class declaring the name
-    // (JS scoping — an inner class's spelling shadows an outer one's).
-    let classDecl: ts.ClassLikeDeclaration | null = null;
-    let staticBrand = false;
-    for (let n: ts.Node | undefined = priv.parent; n; n = n.parent) {
-      if (ts.isClassDeclaration(n) || ts.isClassExpression(n)) {
-        const owner = n.members.find((m) => {
-          const name = (m as { name?: ts.PropertyName }).name;
-          return name !== undefined && ts.isPrivateIdentifier(name) && name.text === pname;
-        });
-        if (owner) {
-          classDecl = n;
-          staticBrand =
-            ts.canHaveModifiers(owner) &&
-            ts.getModifiers(owner)?.some((m) => m.kind === ts.SyntaxKind.StaticKeyword) === true;
-          break;
-        }
-      }
-    }
+    const owner = privateNameOwner(priv);
+    const classDecl = owner?.decl ?? null;
+    const staticBrand = owner?.isStatic === true;
     // tsc rejects the spelling outside a declaring class body; defensive.
     if (!classDecl) L.unsupported("SC1090", expr, `'${pname} in …' outside a class declaring '${pname}'`);
     if (staticBrand) {

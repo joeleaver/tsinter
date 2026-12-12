@@ -5,7 +5,9 @@
  *   - `#x in v` on a dynamic value is the declaring class's run-time
  *     instance test, and a read tsc narrowed to a class (`#x in v`,
  *     `v instanceof C`) unwraps the instance its view holds
- *     (exprs/private-in.ts, exprs/narrowing.ts dynClassNarrow);
+ *     (exprs/private-in.ts, exprs/narrowing.ts dynClassNarrow) — only
+ *     where that test proved the narrowing (dyn-class-guard.ts): a type
+ *     predicate or an assertion function leaves the read dynamic;
  *   - an explicit cast `v as C` and the store of a class instance under an
  *     `unknown`-valued index signature take S115's class amendment's
  *     exit and entrance (dyn-class-exit.ts) — a failing cast stops at the
@@ -58,6 +60,16 @@ console.log(g(new TypeError("bad")), g("plain"), g(undefined));
 let calls = 0;
 const mk = (): R | undefined => { calls++; return calls > 1 ? { k: calls } : undefined; };
 console.log(String(mk()), String(mk()), calls);`,
+  },
+  {
+    id: "DCX-STR-03 a value replaced after the narrowing holds an arm narrowed away: it stops by name (S122)",
+    src: `interface H { w: number }
+let h: H | null | undefined = undefined;
+const put = (): void => { h = { w: 1 }; };
+const f = (): string => { if (!h) { put(); return String(h); } return "set"; };
+console.log("before");
+console.log(f());`,
+    fence: { text: /a value narrowed to one member of a union holds another member/, stdout: "before\n" },
   },
   {
     id: "DCX-PIN-01 #x in a dynamic value narrowed to object, then a private call (Playweft object.ts)",
@@ -118,6 +130,38 @@ console.log(f(keep), f(new H(5)), f({ n: 1 }), f(null), f("x"));
 const bump = (o: unknown): void => { if (o instanceof G) o.n += 10; };
 bump(keep);
 console.log(keep.n);`,
+  },
+  {
+    id: "DCX-IOF-02 an early exit on a failed instanceof proves the rest of the block (private call after it)",
+    src: `class G {
+  #k = 2;
+  #scale(v: number): number { return v * this.#k; }
+  static run(o: unknown, v: number): number {
+    if (!(o instanceof G)) return -1;
+    return o.#scale(v);
+  }
+}
+class H extends G {}
+console.log(G.run(new G(), 5), G.run(new H(), 6), G.run({ k: 2 }, 7), G.run(undefined, 8));`,
+  },
+  {
+    id: "DCX-PRED-01 a user type predicate narrows to a class but tests nothing: the read stays dynamic",
+    src: `class G { n = 1; }
+function isG(v: unknown): v is G { return typeof v === "object" && v !== null && "n" in v; }
+const show = (x: unknown): string => (isG(x) ? String(x.n) : "no");
+console.log(show(JSON.parse('{"n":7}')), show(new G()), show(5));
+const y: unknown = { n: 3 };
+if (isG(y)) console.log(y.n + 1);`,
+  },
+  {
+    id: "DCX-PRED-02 an assertion function narrows to a class but tests nothing: the read stays dynamic",
+    src: `class G { n = 1; }
+function assertG(v: unknown): asserts v is G {
+  if (typeof v !== "object" || v === null) throw new Error("not an object");
+}
+const read = (x: unknown): number => { assertG(x); return x.n; };
+console.log(read(JSON.parse('{"n":8}')), read(new G()));
+try { read(4); } catch (e) { console.log((e as Error).message); }`,
   },
   {
     id: "DCX-CAST-01 (bag.k as G).index after storing a G under an unknown-valued index signature (Playweft physics.ts)",
@@ -228,9 +272,10 @@ async function check(row: Row, backend: "wasm" | "wasm-native", narrowingAssert 
 }
 
 /** Arms with no honest text keep the union's fence: a tuple arm, a record
- * whose own `toString` field Node would call. */
+ * whose own `toString` or `valueOf` field Node would call. */
 const FENCED_UNIONS: { id: string; src: string }[] = [
   { id: "a tuple arm", src: `const t = (u: [number, number] | null): string => String(u);\nconsole.log(t([1, 2]));` },
+  { id: "a record arm with its own valueOf", src: `interface V { valueOf: () => number }\nconst t = (u: V | null): string => "" + u;\nconsole.log(t({ valueOf: () => 4 }));` },
   { id: "a record arm with its own toString", src: `interface S { toString: () => string }\nconst t = (u: S | undefined): string => \`\${u}\`;\nconsole.log(t({ toString: () => "s" }));` },
 ];
 
@@ -241,7 +286,7 @@ describe("dynamic class exits and union text (wasm lane vs Node)", () => {
 
   // Narrowing assert mode checks the arms the checker narrowed away (a
   // stop, SC9003) instead of trusting them: the rows still match Node.
-  test.for(ROWS.filter((r) => r.id.startsWith("DCX-STR") || r.id.startsWith("DCX-PIN-01") || r.id.startsWith("DCX-IOF")).map((r) => [r.id, r] as const))("narrowing assert: %s", async ([, row]) => {
+  test.for(ROWS.filter((r) => (r.id.startsWith("DCX-STR") && r.fence === undefined) || r.id.startsWith("DCX-PIN-01") || r.id.startsWith("DCX-IOF")).map((r) => [r.id, r] as const))("narrowing assert: %s", async ([, row]) => {
     await check(row, "wasm", true);
   }, 120_000);
 

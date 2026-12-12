@@ -10234,16 +10234,21 @@ leaving into typed storage follows (d)). So:
   holds only 'C' instances)` — where Node checks nothing at a cast and
   lets the value flow on (a later read of a member it lacks gives
   `undefined`, or nothing goes wrong at all). Before, such a cast refused
-  at compile time. A read tsc has narrowed to a class (`v instanceof C ?
-  v.m() : …`, `#x in v ? v.#x : …`) takes the same exit, which the guard
-  has already proved. And a class instance (or a union carrying some)
+  at compile time. A read tsc has narrowed to a class by that class's
+  own run-time test (`v instanceof C ? v.m() : …`, `#x in v ? v.#x : …`,
+  or after `if (!(v instanceof C)) return;`) takes the same exit, which
+  the test has already proved, so it never stops there. A narrowing no
+  such test proved (a user type predicate `isC(v)`, an assertion function
+  `assertC(v)`) is not an exit: the read stays dynamic and answers what
+  the value holds, as Node does. And a class instance (or a union carrying some)
   STORED under an `unknown`-valued index signature (`const bag: { [k:
   string]: unknown } = { exclude: g }`) enters as its live view, identity
   kept, like every other `unknown` slot; it refused at compile time
   before. Tested by `packages/compiler/test/wasm-dyn-class-exits.test.ts`
   (DCX-CAST-01..02 the cast and the store, DCX-CAST-03 the stop at the
   cast, DCX-PIN-01..04 and DCX-IOF-01 the brand test and the narrowed
-  reads).
+  reads, DCX-PRED-01..02 the predicate and assertion narrowings that stay
+  dynamic).
 
 **Tested by:** `packages/compiler/test/wasm-any-array-shared.test.ts` —
 H-VIEW-01..09 ((a), wasm and c against Node), H-VERR-01..08 ((b), wasm and
@@ -11095,7 +11100,9 @@ own error path where Node runs on:
   REPLACED the one the test looked at stops the same way, with no lie
   anywhere: a call that assigns the variable (`if (x !== null) { put();
   console.log(x); }`), a field written by an awaited method or through an
-  alias. The stop comes where the read needs the member's own
+  alias, or a string conversion of the narrowed value (`String(h)` after
+  `if (!h)`, which converts the members left arm by arm, Playweft boundSet
+  PR 1, DCX-STR-03). The stop comes where the read needs the member's own
   representation, whether or not Node's answer would have needed it: Node
   prints the new value for that read, answers a field both members have,
   gives `undefined` for a field only the old one has, and throws a

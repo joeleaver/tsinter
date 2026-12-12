@@ -4,6 +4,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, IrExpr, IrStmt, IrType, STRING, SrcLoc, isUnitType } from "../../../ir/nodes.js";
 import { dynExitToClassSlot } from "../dyn-class-exit.js";
+import { classGuardProven } from "../dyn-class-guard.js";
 import { checkedBridge } from "../narrowing-checked.js";
 import { asDynOperand } from "./unary.js";
 
@@ -140,10 +141,11 @@ import { asDynOperand } from "./unary.js";
  * `#x in o` with G declaring `#x`): the instance the value's view holds
  * (the class exit, dyn-class-exit.ts), so the guarded arm reads it as a G.
  * The exit is validated — after the guard it never stops; a read smuggled
- * past it stops by name (SEMANTICS.md S115's class amendment (i)). Any
- * other narrowing leaves the read dynamic. */
+ * past it stops by name (SEMANTICS.md S115's class amendment (i)). A
+ * narrowing no such test proved (a type predicate, an assertion function:
+ * dyn-class-guard.ts) leaves the read dynamic. */
 function dynClassNarrow(L: Lowerer, expr: IrExpr, narrowed: IrType | null, node: ts.Node): IrExpr {
-  if (narrowed?.kind !== "object") return expr;
+  if (narrowed?.kind !== "object" || !classGuardProven(L, node)) return expr;
   const exit = dynExitToClassSlot(L, expr, narrowed, expr.loc);
   if (exit === null) return expr;
   L.narrowingAssert?.noteValidated(node);

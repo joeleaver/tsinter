@@ -7,9 +7,11 @@
  * that kind's named fence. Arms the checker has narrowed away at the
  * converted read (`if (!h) return String(h)` leaves only the unit arms;
  * maybeNarrow keeps a partial narrowing typed as the whole union) are
- * dead: they get no arm and no fence, the same trust-the-checker contract
- * as maybeNarrow's unchecked unionNarrow. Under narrowing assert mode the
- * dead arms stop with SC9003 instead of being trusted. */
+ * dead: they get no conversion and no fence. Every live arm is then
+ * tested, and a value holding a dead arm (one replaced after the
+ * narrowing, by a call the checker did not follow) stops by name: SC1100,
+ * the stop of a narrowed union read holding another member (SEMANTICS.md
+ * S122), or SC9003 under narrowing assert mode. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, IrExpr, IrStmt, IrType, NULL_T, STRING, SrcLoc, UNDEFINED_T, isUnitType } from "../../../ir/nodes.js";
@@ -55,7 +57,7 @@ export function unionArmsToString(
   const tags = arms.flatMap((_, i) => (live === null || live.has(i) ? [i] : []));
   if (tags.length === 0 || tags.some((i) => !isUnitType(arms[i]!) && !canConvert(arms[i]!))) return null;
   const loc = e.loc;
-  const assert = L.narrowingAssert !== null && tags.length < arms.length;
+  const pruned = tags.length < arms.length;
   return bindOnce(L, e, loc, (v) => {
     const text = (tag: number): IrExpr => {
       const arm = arms[tag]!;
@@ -65,11 +67,11 @@ export function unionArmsToString(
       return armToString({ kind: "unionNarrow", unionId, tag, value: v, type: arm, loc });
     };
     const isTag = (tag: number): IrExpr => ({ kind: "unionIsTag", unionId, tag, negated: false, value: v, type: BOOL, loc });
-    // The last live arm is the untested default, unless assert mode
-    // checks that the value holds no dead arm.
+    // The last live arm is the untested default, unless some arm is dead:
+    // then the value is checked to hold none.
     let chain: IrExpr;
     let rest = tags;
-    if (assert) {
+    if (pruned) {
       chain = { kind: "call", callee: deadArmStop(L, loc), args: [], type: STRING, loc };
     } else {
       chain = text(tags[tags.length - 1]!);
@@ -82,19 +84,28 @@ export function unionArmsToString(
   });
 }
 
-/** `%ustr.dead()`: narrowing assert mode's stop for a value holding an arm
- * the checker narrowed away (a statement, so a lifted function: an
- * expression holds no control flow). */
+/** `%ustr.dead()`: the stop for a value holding an arm the checker
+ * narrowed away (a statement, so a lifted function: an expression holds no
+ * control flow). The message is the narrowed-union stop's (the wasm
+ * assembler's unionNarrow bridge, SEMANTICS.md S122); assert mode names it
+ * SC9003, as its other checks of proven reads. */
 function deadArmStop(L: Lowerer, loc: SrcLoc): string {
   const key = "ustr:dead";
   let name = L.retagHelpers.get(key);
   if (name) return name;
   name = `%ustr.dead.${L.retagHelpers.size}`;
   L.retagHelpers.set(key, name);
+  const assert = L.narrowingAssert !== null;
   const body: IrStmt[] = [
-    { kind: "runtimeFence", code: "SC9003", message: "a string conversion read a union arm the checker had narrowed away", loc },
+    { kind: "runtimeFence", code: assert ? "SC9003" : "SC1100", message: assert ? ASSERT_MESSAGE : NARROWED_MESSAGE, loc },
     { kind: "return", value: { kind: "strLit", value: "", type: STRING, loc }, loc },
   ];
   L.liftedFns.push({ name, params: [], returnType: STRING, locals: [], body, loc });
   return name;
 }
+
+const ASSERT_MESSAGE = "a string conversion read a union arm the checker had narrowed away";
+const NARROWED_MESSAGE =
+  "a value narrowed to one member of a union holds another member (the member the type checker narrowed to is not " +
+  "the one the value holds: a write the checker did not track, such as one inside a called function, replaced it — " +
+  "SEMANTICS.md S122)";
