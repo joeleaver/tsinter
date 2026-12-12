@@ -256,7 +256,8 @@ before the factory` (island-views.js) on rimraf's ESM entry.
 - **Analysis** (`plan.mjs`, `plan-repo.mjs`, `worker.mjs`, `run.mjs`): `analyze()` from this worktree's
   `packages/compiler/dist`, called in-process with two in-memory load hooks. The repo is not modified:
   1. `analyze()` lowers as the WasmGC lanes do (`undefSlots`, `hostFetch`, `targetPlatform: "host"`). Stock
-     `analyze()` lowers for the C/LLVM lanes.
+     `analyze()` lowers for the C/LLVM lanes. (Since N4 PR5 these options no longer exist: `analyze()` always
+     lowers as the WasmGC lanes do, and the harnesses apply no lowering patch.)
   2. `node:vm` is stubbed so `comptime()` can never evaluate third-party code.
 
   Each package's runtime file closure is found by parsing every module edge, conditional `require()` included.
@@ -324,6 +325,8 @@ wasm lanes. So the per-file sweep still lowers `any`/`unknown` in the old checke
 only in each package's first entry, which runs the real `compile({backend: "wasm"})`. The U1b run had the same
 limitation. A pass with `sharedDynamic: true` added to the hook, at 76ad09bd and at 7aff51dd, was queued and
 then stopped before it got the heavy lock: **not measured**. The same hook is in `tests/real-apps-top10/harness/sites.mjs`.
+(Historical: since N4 PR5 the lowering options are gone and `analyze()` lowers in the one dynamic world itself, so
+neither harness patches them.)
 
 | | d4a95a74 (302) | U2 7aff51dd (302) | U1b cbd34df1 (73) | U2 on the same 73 |
 |---|---|---|---|---|

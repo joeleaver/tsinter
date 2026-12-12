@@ -5,6 +5,12 @@ import type { Lowerer } from "../lowerer.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, isUnitType } from "../../../ir/nodes.js";
 import { droppableStatic, bindOnce, pureReemittable } from "./operands.js";
 
+/** Unit U (SEMANTICS.md S119): a value TypeScript types as a plain `T`
+ * can still hold its slot kind's undefined — an array read past the end,
+ * a missing record key, a destructured element past the end. True when
+ * `e` might: the kind has a plain-slot undefined, and `e` is not a fresh
+ * value that never is one (literals, arithmetic, comparisons,
+ * conversions, fresh allocations). */
 export function mayHoldSlotUndef(e: IrExpr): boolean {
   if (definedReads.has(e)) return false;
   const k = e.type.kind;

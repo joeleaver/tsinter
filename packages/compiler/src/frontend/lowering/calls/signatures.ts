@@ -75,10 +75,11 @@ import { bodyReadsArguments } from "./lambdas.js";
       }
       // no undefined arm: the trap below stands in, exactly like non-unions
     }
-    // GH #126 (SEMANTICS.md S119): every plain slot has an undefined, so a body the checker proved always returns but that
-    // completes anyway — an exhaustive switch over a discriminant a checked
-    // dynamic value lied about (`JSON.parse('{"kind":"c"}') as S`) — answers
-    // undefined, as Node's function does, instead of the trap.
+    // GH #126 (SEMANTICS.md S119): every plain slot has an undefined, so a
+    // body the checker proved always returns but that completes anyway — an
+    // exhaustive switch over a discriminant a checked dynamic value lied
+    // about (`JSON.parse('{"kind":"c"}') as S`) — answers undefined, as
+    // Node's function does, instead of the trap.
     if (bodyReturn.kind !== "caught" && !isUnitType(bodyReturn)) {
       body.push({ kind: "return", value: { kind: "slotUndef", type: bodyReturn, loc }, loc });
       return;
