@@ -7,10 +7,8 @@
  * tlsca, http2, http, net. */
 
 export type IrLibFnTlsHttp2 =
-  /** node:tls + node:https (scr_tls.c over scr_net.c/scr_http.c, with
-   * the vendored mbedTLS archive — linked only when one of these appears
-   * on the IR; moduleUsesTls is the switch, and every tls/https libCall
-   * also counts as net AND http use so both units link and install).
+  /** node:tls + node:https (the C runtime's counterpart: scr_tls.c over
+   * scr_net.c/scr_http.c, with the vendored mbedTLS archive).
    * tls.createServer takes (cert, key[, handler]) — cert/key are PEM
    * strings or Buffers (the emitter passes data+len for either); the
    * handler is Node's 'secureConnection' (fires post-handshake with a
@@ -67,9 +65,8 @@ export type IrLibFnTlsHttp2 =
    * set, then the trailing compiler-rendered fence — ALWAYS THROWS (the
    * error.nodeThrow polymorphic-result carve-out). May-throw seed. */
   | "tls.caCertsChk"
-  /** The CA-store introspection surface (scr_tls_ca.c — its own unit and
-   * link gate, "tlsca." NOT "tls.", so a getCACertificates-only binary
-   * never pulls mbedTLS): tlsca.get is tls.getCACertificates(type) — the
+  /** The CA-store introspection surface (its own prefix, "tlsca." NOT
+   * "tls."; the C runtime's counterpart: scr_tls_ca.c): tlsca.get is tls.getCACertificates(type) — the
    * cached per-type string[] of PEM blocks (identity-stable across calls,
    * Node's caching; an unknown type throws Node's ERR_INVALID_ARG_VALUE
    * TypeError); tlsca.root is the tls.rootCertificates value read;

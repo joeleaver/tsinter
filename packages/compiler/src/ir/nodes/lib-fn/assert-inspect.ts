@@ -8,8 +8,8 @@
  * strdec, rl, tp, dc, timers, async, als, process. */
 
 export type IrLibFnAssertInspect =
-  /** node:assert (scr_assert.c; assert.match in scr_regex.c — every call
-   * site carries a regex value, so the regex link switch is already on).
+  /** node:assert (the C runtime's counterpart: scr_assert.c; assert.match
+   * in scr_regex.c).
    * Failures throw a catchable AssertionError — a runtime %Error whose
    * name is "AssertionError" and whose code slot is "ERR_ASSERTION" — so
    * `instanceof Error`, `.name`, `.message`, and `.code` all answer like
@@ -39,8 +39,7 @@ export type IrLibFnAssertInspect =
    * of the assert.throws(fn, ErrorClass) form. assert.eqSym:
    * (a, b, negated, deep, msg, hasMsg) — strict equality over symbol
    * values, pointer identity with v24's "Symbol(desc)" stacked-diff
-   * messages (scr_symbol.c, the assert.match pattern — symbol-typed
-   * slots already flip the symbol link switch). assert.eqDyn:
+   * messages (scr_symbol.c, the assert.match pattern). assert.eqDyn:
    * (a, b, negated, deep, msg, hasMsg) — the whole quartet over
    * checked-dynamic operands (both slots dyn; the frontend boxes a
    * static side with dynFrom first): SameValue for the strict pair over
@@ -52,9 +51,8 @@ export type IrLibFnAssertInspect =
    * The assert.throws(fn, {name/code/message}) shape check
    * (expectedException over the static error surface): shapeBegin
    * stashes the caught error, shapeStr/shapeRe add one expected key each
-   * (key ids 0 code / 1 message / 2 name; shapeRe lives in scr_regex.c —
-   * its regex argument flips the regex link switch — and tests eagerly
-   * so scr_assert.c stays libregexp-free), then shapeEnd throws Node's
+   * (key ids 0 code / 1 message / 2 name; shapeRe lives in scr_regex.c
+   * and tests eagerly so scr_assert.c stays libregexp-free), then shapeEnd throws Node's
    * deep-equal Comparison diff BYTE-EXACTLY (the bounded key set makes
    * the rendering enumerable) or the custom message.
    * assert.throwsRegex: (regex, error, msg, hasMsg) — the
@@ -142,7 +140,7 @@ export type IrLibFnAssertInspect =
   | "assert.refEqBytes"
   | "assert.refEqFn"
   | "assert.bytesDeepEq"
-  /** util.inspect (scr_inspect.c — its own link switch, moduleUsesInspect):
+  /** util.inspect (the C runtime's counterpart: scr_inspect.c):
    * the runtime half of the static rendering. Scalar formatters return +1
    * strings (insp.f64: JS ToString except -0; insp.str: the quoting
    * ladder + line splitting; insp.regex: /source/flags; insp.buffer:
@@ -197,8 +195,8 @@ export type IrLibFnAssertInspect =
   | "strdec.write"
   | "strdec.next"
   | "strdec.end"
-  /** node:readline's question/close slice (scr_readline.c, linked under
-   * the events gate — these fns imply moduleUsesProcessEvents). The
+  /** node:readline's question/close slice (the C runtime's counterpart:
+   * scr_readline.c). The
    * interface value is an f64 handle (the Timeout-id precedent).
    * rl.create: [hasOutput bool, crlfDelay f64] → f64 —
    * createInterface({ input: process.stdin, output?: process.stdout,

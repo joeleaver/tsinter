@@ -282,13 +282,12 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
     preflight,
     entryExports: () => entryFunctionExports(finalLoad.entry),
     entryConstantExports: () => entryConstantExports(finalLoad.entry, finalLoad.program.getTypeChecker()),
-    // Runtime evaluation order first, then any type-only program modules
-    // (no runtime edge, so absent from moduleOrder — but they are contract
-    // surface now, and the library identity hashes cover the WHOLE module
-    // graph; the Map dedups by fileName). Statically-compiled npm modules
-    // are in moduleOrder like any program module, so their bytes join the
-    // library identity hashes (source_hash/build_id) — compiled code is
-    // identity, whatever directory it came from.
+    // The texts diagnostics are rendered against, and a backend-built
+    // fence reads its source line from (emitWasmModule): runtime evaluation
+    // order first, then any type-only program modules (no runtime edge, so
+    // absent from moduleOrder, but a diagnostic can point into one); the
+    // Map dedups by fileName. Statically-compiled npm modules are in
+    // moduleOrder like any program module.
     sourceTexts: () =>
       new Map<string, string>(
         [finalLoad.entry, ...finalLoad.moduleOrder, ...finalLoad.program.getSourceFiles().filter((sf) => !sf.isDeclarationFile)].map(

@@ -45,7 +45,7 @@ export const IR_STMT_KINDS = new Set([
 ]);
 
 /** True when a lowered statement's OWN expressions contain island
- * constructs — a generic JSON walk (like moduleUsesRegex): `kind`
+ * constructs — a generic JSON walk (like moduleUsesSymbol): `kind`
  * discriminants live only on IR objects, so user string values can never
  * false-positive. Nested statements are skipped (counted separately). */
 export function stmtUsesIsland(stmts: IrStmt | IrStmt[]): boolean {

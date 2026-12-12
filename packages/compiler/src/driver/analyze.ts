@@ -3,10 +3,12 @@
 import { provenanceSources } from "../frontend/provenance-registry.js";
 import type { AnalyzeResult, AnalyzeOptions } from "./options.js";
 import { frontendOrGate } from "./frontend.js";
+import { checkBackendOption } from "./backend-option.js";
 
 /** Analysis without codegen: how much of the program compiles statically.
  * Unlike compile(), lowering diagnostics are data here, not failure. */
 export function analyze(entryPath: string, opts: AnalyzeOptions = {}): AnalyzeResult {
+  checkBackendOption(opts.backend);
   // Both WasmGC lanes (the only ones since N4) lower the same way: the
   // frontend's wasm-lane gate, one dynamic world, undefined slots, the
   // host's fetch. `opts.backend` names which of the two the caller means.

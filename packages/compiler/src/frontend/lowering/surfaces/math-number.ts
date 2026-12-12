@@ -15,7 +15,7 @@ import { IrLibFn } from "../../../ir/nodes.js";
  *    folds, random arc4random-backed on native and V8's xorshift128+ on
  *    wasm (the per-lane sequence split is S068);
  *  - the twenty transcendentals are V8 13.6's src/base/ieee754.cc, vendored
- *    once and compiled for every lane (IR_IEEE754_FNS);
+ *    once (the WasmGC tier compiles it, ieee754.ts);
  *  - pow is `**` (V8's math::pow, S079), hypot V8's math.tq MathHypot,
  *    and sqrt/sign/fround/f16round/clz32/imul V8's one-operation builtins.
  * Unioned with MATH_CONSTANTS for the methods-as-values fence

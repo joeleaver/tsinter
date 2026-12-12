@@ -104,7 +104,7 @@ export type IrLibFnUrlSymbol =
   | "sp.toString"
   | "sp.keyAt"
   | "sp.valAt"
-  /** node:querystring (scr_qs.c — link-gated by moduleUsesQs; NOT
+  /** node:querystring (the C runtime's counterpart: scr_qs.c; NOT
    * URLSearchParams: the legacy codec's escaping and '+' rules differ).
    * qs.escape is Node's qsEscape, which encodes exactly the component
    * unreserved set — it emits the always-linked
@@ -129,7 +129,8 @@ export type IrLibFnUrlSymbol =
   | "qs.stringify"
   | "qs.escape"
   | "qs.unescape"
-  /** ES Symbol values (scr_symbol.c — link-gated by moduleUsesSymbol).
+  /** ES Symbol values (the C runtime's counterpart: scr_symbol.c; the
+   * WasmGC backend's symbol switch is moduleUsesSymbol).
    * sym.new: `Symbol(desc)` — a fresh runtime-unique identity (+1) whose
    * one arg is the description string (borrowed); sym.newAnon is the
    * description-less `Symbol()` form. sym.for: the Symbol.for global

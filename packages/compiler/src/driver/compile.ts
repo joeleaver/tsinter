@@ -15,10 +15,12 @@ import type { CompileOptions, CompileResult } from "./options.js";
 import { backendRefusalDiag } from "./backend-refusals.js";
 import { frontendOrGate } from "./frontend.js";
 import { compileWasmLibrary } from "./compile-wasm-library.js";
+import { checkBackendOption } from "./backend-option.js";
 
 /** The whole pipeline: load → preflight → lower → validate → emit (the
  * WasmGC module; wasm-native translates it and links it with the runner). */
 export async function compile(entryPath: string, options: CompileOptions): Promise<CompileResult> {
+  checkBackendOption(options.backend);
   // N4 (native): an unset backend is wasm-native, the native build; a
   // library build is the WasmGC library mode's, which emits for `wasm`.
   const opts: CompileOptions = { ...options, backend: options.backend ?? (options.library !== undefined ? "wasm" : "wasm-native") };

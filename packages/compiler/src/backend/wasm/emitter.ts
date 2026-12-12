@@ -28,7 +28,7 @@
  * every refused corpus program.
  *
  * REFUSAL AT USE, NOT AT DECLARATION. The IR's declaration sections
- * (records, unions, classes, globals, FFI imports) are deliberately NOT
+ * (records, unions, classes, globals) are deliberately NOT
  * gated: every module carries the five synthesized runtime error classes
  * (%Error, %TypeError, %RangeError, %SyntaxError, %DOMException) and a
  * per-file `%loaded` global whether the program mentions them or not, so
