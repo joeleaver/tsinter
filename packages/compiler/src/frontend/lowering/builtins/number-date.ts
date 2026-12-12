@@ -108,7 +108,7 @@ const NUMBER_CONSTANTS: Record<string, number | undefined> = {
         if (member === "parseInt" && (call.arguments.length === 1 || call.arguments.length === 2)) {
           // GH #104 (SEMANTICS.md S119): ToString of a slot holding
           // undefined is the text "undefined" (NaN).
-          const s = undefinedAsText(L, L.lowerExprExpecting(call.arguments[0]!, STRING), loc);
+          const s = undefinedAsText(L.lowerExprExpecting(call.arguments[0]!, STRING), loc);
           const radix: IrExpr = call.arguments[1]
             ? L.lowerExprExpecting(call.arguments[1], F64)
             : { kind: "numLit", value: 0, type: F64, loc };
@@ -119,7 +119,7 @@ const NUMBER_CONSTANTS: Record<string, number | undefined> = {
         if (member === "parseFloat" && call.arguments.length === 1) {
           const probed = probeLower(L, call.arguments[0]!);
           if (probed?.type.kind === "string") {
-            return { kind: "libCall", fn: "num.parseFloat", args: [undefinedAsText(L, probed, loc)], type: F64, loc };
+            return { kind: "libCall", fn: "num.parseFloat", args: [undefinedAsText(probed, loc)], type: F64, loc };
           }
         }
       }

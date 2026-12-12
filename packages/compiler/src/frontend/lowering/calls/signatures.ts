@@ -32,16 +32,16 @@ import { bodyReadsArguments } from "./lambdas.js";
    * throws (deeper always-returning control flow keeps the appended return
    * as dead code — harmless).
    *
-   * Every OTHER non-void body gets a trailing UNREACHABLE trap instead:
-   * tsc's reachability can prove completions the validator's conservative
-   * alwaysReturns cannot (an exhaustive `switch (typeof x)` with a return
-   * in every case — signature 16), and those bodies end without a terminal
-   * statement of their own. The trap satisfies the must-return rule as the
-   * dead code it is; it can only fire if the checker's proof was violated,
-   * which would be a lowering bug — hence the please-report wording. On
-   * the WasmGC lanes (undefSlots) the completion returns the slot's
-   * undefined instead: there the proof can also fail on a lying value
-   * (GH #126), and Node's function answers undefined. */
+   * Every OTHER non-void body gets a trailing return of its slot's
+   * undefined (Unit U, S119): tsc's reachability can prove completions the
+   * validator's conservative alwaysReturns cannot (an exhaustive `switch
+   * (typeof x)` with a return in every case — signature 16), and those
+   * bodies end without a terminal statement of their own; the proof can
+   * also fail on a lying value (GH #126), and Node's function answers
+   * undefined. A `caught` or unit return type, which has no slot
+   * undefined, gets an UNREACHABLE trap instead: it can only fire if the
+   * checker's proof was violated, which would be a lowering bug — hence
+   * the please-report wording. */
   export function appendImplicitUndefinedReturn(L: Lowerer, body: IrStmt[],
     bodyReturn: IrType, loc: SrcLoc,): void {
     if (bodyReturn.kind === "void") return;
@@ -75,12 +75,12 @@ import { bodyReadsArguments } from "./lambdas.js";
       }
       // no undefined arm: the trap below stands in, exactly like non-unions
     }
-    // GH #126 (SEMANTICS.md S119): on the WasmGC lanes every plain slot has
-    // an undefined, so a body the checker proved always returns but that
-    // completes anyway — an exhaustive switch over a discriminant a checked
-    // dynamic value lied about (`JSON.parse('{"kind":"c"}') as S`) — answers
-    // undefined, as Node's function does, instead of the trap.
-    if (L.undefSlots && bodyReturn.kind !== "caught" && !isUnitType(bodyReturn)) {
+    // GH #126 (SEMANTICS.md S119): every plain slot has an undefined, so a
+    // body the checker proved always returns but that completes anyway — an
+    // exhaustive switch over a discriminant a checked dynamic value lied
+    // about (`JSON.parse('{"kind":"c"}') as S`) — answers undefined, as
+    // Node's function does, instead of the trap.
+    if (bodyReturn.kind !== "caught" && !isUnitType(bodyReturn)) {
       body.push({ kind: "return", value: { kind: "slotUndef", type: bodyReturn, loc }, loc });
       return;
     }

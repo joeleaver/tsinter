@@ -199,7 +199,7 @@ function rewriteStmt(cx: DualCx, r: Record<string, unknown>): IrStmt[] | null {
 /** Applies the pass to `functions`; the helpers it lifts land in
  * `L.liftedFns` (the caller appends them). */
 export function dualMemberPass(L: Lowerer, functions: IrFunction[], anyDual: boolean): void {
-  if (!L.undefSlots || !anyDual) return;
+  if (!anyDual) return;
   const cx: DualCx = { L, duals: new Map(), strict: new Map(), reported: new Set() };
   const visit = (node: unknown): void => {
     if (node === null || typeof node !== "object") return;

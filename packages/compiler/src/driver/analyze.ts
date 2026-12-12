@@ -9,10 +9,9 @@ import { checkBackendOption } from "./backend-option.js";
  * Unlike compile(), lowering diagnostics are data here, not failure. */
 export function analyze(entryPath: string, opts: AnalyzeOptions = {}): AnalyzeResult {
   checkBackendOption(opts.backend);
-  // Both WasmGC lanes (the only ones since N4) lower the same way: the
-  // frontend's wasm-lane gate, one dynamic world, undefined slots, the
-  // host's fetch. `opts.backend` names which of the two the caller means.
-  const fe = frontendOrGate(entryPath, opts.npmStatic, true);
+  // Both WasmGC lanes (the only ones since N4) lower the same way;
+  // `opts.backend` names which of the two the caller means.
+  const fe = frontendOrGate(entryPath, opts.npmStatic);
   if (!("preflight" in fe)) {
     return {
       coverage: {
@@ -58,10 +57,6 @@ export function analyze(entryPath: string, opts: AnalyzeOptions = {}): AnalyzeRe
     const lowered = fe.lower({
       dynamic: opts.dynamic ?? false,
       coverage: true,
-      targetPlatform: "host",
-      hostFetch: true,
-      undefSlots: true,
-      sharedDynamic: true,
     });
     const provenance = provenanceSources();
     return {

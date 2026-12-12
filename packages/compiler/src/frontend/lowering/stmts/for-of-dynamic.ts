@@ -272,7 +272,7 @@ import { forOfVarTarget } from "./hoisting.js";
     // The one-world lanes have no engine iterator: every island source
     // takes this walk (a non-Array drains through the checked-dynamic pack,
     // the for-of the default build ran for these values).
-    const arrayMode = (L.sharedDynamic) || L.checker.isArrayType(L.typeOf(stmt.expression)) || L.checker.isTupleType(L.typeOf(stmt.expression));
+    const arrayMode = L.sharedDynamic || L.checker.isArrayType(L.typeOf(stmt.expression)) || L.checker.isTupleType(L.typeOf(stmt.expression));
     const valueOf: IrExpr = arrayMode ? rRef : { kind: "jsOp", op: "getProp", name: "value", args: [rRef], type: JSVAL, loc };
     L.scopes.push(new Map());
     try {

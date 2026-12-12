@@ -254,7 +254,7 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
     // null/undefined (`this.parent.name` on a `Command | null` field —
     // nothing in JS narrows it first): Node's TypeError on the unit arms,
     // the field read otherwise.
-    if (L.undefSlots && isJsSourceFile(expr.getSourceFile())) {
+    if (isJsSourceFile(expr.getSourceFile())) {
       const dataArms = def.arms.flatMap((a, i) => (isUnitType(a) ? [] : [{ a, i }]));
       const only = dataArms.length === 1 ? dataArms[0]! : null;
       const ft = only === null ? undefined

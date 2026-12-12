@@ -36,7 +36,7 @@ export function lowerNetModuleCall(L: Lowerer, expr: ts.CallExpression,
   if (bi.module !== "net") return null;
   // Members with ordinary surfaces/module-fns.ts table entries (the autoselect
   // budget pair) ride the generic path — null hands the dispatch back.
-  if (builtinModuleFnOf(L, "net", bi.member)) return null;
+  if (builtinModuleFnOf("net", bi.member)) return null;
   const args = expr.arguments;
   if (bi.member === "createServer") {
     if (args.length === 0) {

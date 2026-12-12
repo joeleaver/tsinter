@@ -220,7 +220,7 @@ import { typeKey } from "../../../ir/nodes.js";
             elseUndef = [{ kind: "if", cond: L.requiredFieldFlag(argIr.shapeId, f.name, loc), then: [push(undefPushed)], else_: null, loc }];
           }
         }
-        if (guard === null) guard = plainFieldPresent(L, raw, loc);
+        if (guard === null) guard = plainFieldPresent(raw, loc);
         declared.push(guard !== null ? { kind: "if", cond: guard, then: [push(pushed)], else_: elseUndef, loc } : push(pushed));
         // Off the fast path the field is an own key whatever it holds: a
         // narrowed push still needs its undefined answer.

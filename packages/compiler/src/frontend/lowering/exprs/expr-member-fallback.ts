@@ -274,7 +274,7 @@ export function lowerMemberLastResort(L: Lowerer, expr: ts.PropertyAccessExpress
       // undefined.
       L.keyObservedTypes.push(recvLowered.type);
       const undef: IrExpr = { kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc };
-      if (recvLowered.kind === "varRef" && !mayHoldSlotUndef(L, recvLowered)) return undef;
+      if (recvLowered.kind === "varRef" && !mayHoldSlotUndef(recvLowered)) return undef;
       const checked = undefRecvGuard(L, recvLowered, expr.name.text, loc);
       return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: checked, loc }], result: undef, type: UNDEFINED_T, loc };
     }

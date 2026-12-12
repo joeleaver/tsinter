@@ -103,7 +103,7 @@ export function lowerIslandLiteral(L: Lowerer, expr: ts.Expression, loc: SrcLoc)
             loc,
           });
         } else {
-          if (ts.isOmittedExpression(el) && L.undefSlots) {
+          if (ts.isOmittedExpression(el)) {
             // A hole after a spread (GH #214 H3): the length steps past
             // it, as the literal's evaluation does (the next element, or
             // nothing, then lands after it).

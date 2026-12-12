@@ -216,7 +216,7 @@ export function primitiveCtorClosure(
     const s: IrExpr = { kind: "varRef", localId: "v.0", type: STRING, loc };
     const value: IrExpr =
       name === "String"
-        ? undefinedAsText(L, s, loc)
+        ? undefinedAsText(s, loc)
         : name === "Number"
           ? { kind: "libCall", fn: "num.fromString", args: [s], type: F64, loc }
           : { kind: "strEq", negated: true, left: s, right: { kind: "strLit", value: "", type: STRING, loc }, type: BOOL, loc };

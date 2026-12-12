@@ -57,7 +57,7 @@ export function lowerWasmBytesSortCall(
       L.badType(argNode, L.typeOf(argNode));
     }
   }
-  const guarded = fnArg !== null && mayHoldSlotUndef(L, fnArg);
+  const guarded = fnArg !== null && mayHoldSlotUndef(fnArg);
   const key = `w${method}:${typeKey(bytesT)}:${fnArg === null ? "default" : typeKey(fnArg.type)}:${guarded}`;
   let helper = L.arrHofHelpers.get(key);
   const fnT = fnArg?.type;

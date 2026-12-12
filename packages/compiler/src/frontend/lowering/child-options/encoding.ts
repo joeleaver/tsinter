@@ -52,7 +52,7 @@ export function checkedExecEncodingLiteral(
   const prop = expr.properties.find(
     (p) => (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) && ts.isIdentifier(p.name) && p.name.text === "encoding",
   );
-  if (prop === undefined || L.undefSlots !== true) return lower(L, expr);
+  if (prop === undefined) return lower(L, expr);
   const valueNode = ts.isPropertyAssignment(prop) ? prop.initializer : (prop as ts.ShorthandPropertyAssignment).name;
   if (!mayBeUndefined(L.typeOf(valueNode))) return lower(L, expr);
   const ctx = L.checker.getContextualType(expr);

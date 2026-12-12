@@ -29,7 +29,7 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
     }
     if (other.type.kind === "union") {
       const tag = L.armTag(other.type.unionId, unit.type);
-      if (tag < 0 && unit.unit === "undefined" && L.undefSlots) {
+      if (tag < 0 && unit.unit === "undefined") {
         // Unit U (SEMANTICS.md S119): a union with no undefined arm still
         // holds undefined on the WasmGC lanes — its reserved tag.
         return isUndefExpr(other, negated, loc);
@@ -54,7 +54,7 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
       }
       // Unit U (SEMANTICS.md S119): an undefined-armed union can also hold
       // the reserved-tag undefined (an array's hole) — isUndef tests both.
-      if (unit.unit === "undefined" && L.undefSlots) return isUndefExpr(other, negated, loc);
+      if (unit.unit === "undefined") return isUndefExpr(other, negated, loc);
       return {
         kind: "unionIsTag",
         unionId: other.type.unionId,
@@ -85,7 +85,7 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
     if (other.type.kind === "void") return null;
     // Unit U (SEMANTICS.md S119): on the WasmGC lanes a plain-typed value
     // can hold undefined (never null) — test it at run time.
-    if (unit.unit === "undefined" && mayHoldSlotUndef(L, other)) return isUndefExpr(other, negated, loc);
+    if (unit.unit === "undefined" && mayHoldSlotUndef(other)) return isUndefExpr(other, negated, loc);
     // Non-union operand: it can never hold undefined/null at runtime (the
     // checker narrowed it to a concrete arm), so `=== unit` is false and
     // `!== unit` is true — after the operand evaluates (board #204).
@@ -174,7 +174,7 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
       const def = L.unions.get(ut.unionId);
       if (!def) L.badType(otherNode, L.typeOf(otherNode));
       const tags = def.arms.flatMap((a, i) => (isUnitType(a) ? [i] : []));
-      if (L.undefSlots && !def.arms.some((a) => a.kind === "undefinedT")) {
+      if (!def.arms.some((a) => a.kind === "undefinedT")) {
         // Unit U (SEMANTICS.md S119): no undefined arm, so undefined is
         // the reserved tag on the WasmGC lanes; a null arm joins it.
         const nullTag = def.arms.findIndex((a) => a.kind === "nullT");
@@ -230,7 +230,7 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
     }
     // Unit U (SEMANTICS.md S119): a plain-typed value can hold undefined
     // on the WasmGC lanes, and undefined == null.
-    if (mayHoldSlotUndef(L, other)) return isUndefExpr(other, negated, loc);
+    if (mayHoldSlotUndef(other)) return isUndefExpr(other, negated, loc);
     // A non-nullable operand (tsc allows the comparison as a guard):
     // `== null` is statically false, `!= null` statically true — after the
     // operand evaluates (board #204).

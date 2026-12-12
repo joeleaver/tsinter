@@ -91,7 +91,7 @@ import { omittedArgFor } from "./params.js";
       // callback field, `this._handler = null` then a closure): Node's
       // `<expr> is not a function` TypeError on the unit arms, the call
       // through the function otherwise.
-      if (fieldType?.kind === "union" && L.undefSlots && !call.arguments.some((a) => ts.isSpreadElement(a))) {
+      if (fieldType?.kind === "union" && !call.arguments.some((a) => ts.isSpreadElement(a))) {
         const arms = L.unions.get(fieldType.unionId)?.arms ?? [];
         const fnArms = arms.flatMap((a, i) => (a.kind === "func" ? [{ a, i }] : []));
         if (fnArms.length === 1 && arms.every((a) => a.kind === "func" || isUnitType(a))) {

@@ -648,9 +648,7 @@ import { writeCallbackThunk } from "./process-properties.js";
       const code: IrExpr =
         arg !== undefined
           ? L.lowerExprExpecting(arg, F64)
-          : L.undefSlots
-            ? { kind: "libCall", fn: "process.exitCodeOr0", args: [], type: F64, loc }
-            : { kind: "numLit", value: 0, type: F64, loc };
+          : { kind: "libCall", fn: "process.exitCodeOr0", args: [], type: F64, loc };
       return { kind: "libCall", fn: "process.exit", args: [code], type: VOID, loc };
     }
     return null; // process.argv(...) etc. are tsc errors before lowering

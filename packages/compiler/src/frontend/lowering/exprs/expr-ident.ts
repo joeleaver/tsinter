@@ -175,7 +175,7 @@ export function lowerIdentBindingRead(L: Lowerer, expr: ts.Identifier, loc: SrcL
   {
     const bi = L.builtinImportOf(expr);
     if (bi) {
-      const c = builtinModuleConstExprOf(L, bi.module, bi.member, loc);
+      const c = builtinModuleConstExprOf(bi.module, bi.member, loc);
       if (c !== undefined) return c;
       // module.builtinModules — the baked Node v24 list, a fresh
       // string[] per read.
@@ -197,7 +197,7 @@ export function lowerIdentBindingRead(L: Lowerer, expr: ts.Identifier, loc: SrcL
         requireBuiltinTokenUse(L, expr, `${bi.module}.${bi.member}`);
         return { kind: "strLit", value: `[builtin ${bi.module}.${bi.member}]`, type: STRING, loc };
       }
-      if (builtinModuleFnOf(L, bi.module, bi.member)) {
+      if (builtinModuleFnOf(bi.module, bi.member)) {
         L.unsupported(
           "SC1090",
           expr,

@@ -44,7 +44,7 @@ import { undefinedAsText } from "../exprs/undef-values.js";
         L.noLowering(`Symbol.for with ${call.arguments.length} arguments`, call);
       }
       // GH #104 (SEMANTICS.md S119): ToString of a key holding undefined.
-      const key = undefinedAsText(L, L.lowerExprExpecting(call.arguments[0]!, STRING), loc);
+      const key = undefinedAsText(L.lowerExprExpecting(call.arguments[0]!, STRING), loc);
       return { kind: "libCall", fn: "sym.for", args: [key], type: SYMBOL_T, loc };
     }
     if (member === "keyFor") {

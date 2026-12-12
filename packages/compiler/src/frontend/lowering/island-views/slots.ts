@@ -37,9 +37,7 @@ export function convertIn(
       cond: { kind: "strEq", negated: true, left: tyOf, right: str(tag, loc), type: BOOL, loc },
       // Unit U (SEMANTICS.md S119): the slot holds undefined, so writing it
       // is no mismatch on the WasmGC lanes.
-      then: L.undefSlots
-        ? [{ kind: "if", cond: { kind: "strEq", negated: true, left: tyOf, right: str("undefined", loc), type: BOOL, loc }, then: [refuse(tag, expected)], else_: null, loc }]
-        : [refuse(tag, expected)],
+      then: [{ kind: "if", cond: { kind: "strEq", negated: true, left: tyOf, right: str("undefined", loc), type: BOOL, loc }, then: [refuse(tag, expected)], else_: null, loc }],
       else_: null,
       loc,
     }],

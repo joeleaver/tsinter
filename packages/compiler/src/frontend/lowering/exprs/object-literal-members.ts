@@ -289,8 +289,8 @@ export function withLiteralOrder(L: Lowerer, expr: ts.ObjectLiteralExpression, l
     if (v === undefined) return true;
     const t = v.type;
     if (isUnitType(t) || t.kind === "dyn" || t.kind === "jsval") return true;
-    if (t.kind === "union") return L.armTag(t.unionId, UNDEFINED_T) >= 0 || mayHoldSlotUndef(L, v);
-    return mayHoldSlotUndef(L, v);
+    if (t.kind === "union") return L.armTag(t.unionId, UNDEFINED_T) >= 0 || mayHoldSlotUndef(v);
+    return mayHoldSlotUndef(v);
   };
   for (const p of expr.properties) {
     let name: string | null = null;

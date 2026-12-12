@@ -124,10 +124,10 @@ import { textCodecClassOf } from "./text-codec.js";
     const receiver = L.lowerExpr(expr.expression);
     // ErrnoException's syscall/errno (the FileHandle's closed-handle Error
     // carries Node's syscall; see the libCall's doc).
-    if (member === "syscall" && (L.sharedDynamic || !L.undefSlots)) {
+    if (member === "syscall" && L.sharedDynamic) {
       return { kind: "libCall", fn: "error.syscall", args: [receiver], type: L.envValueType(), loc: locOf(expr) };
     }
-    if (member === "errno" && (L.sharedDynamic || !L.undefSlots)) {
+    if (member === "errno" && L.sharedDynamic) {
       const type = L.withUndefinedArmOf(F64);
       if (type !== null) return { kind: "libCall", fn: "error.errno", args: [receiver], type, loc: locOf(expr) };
     }

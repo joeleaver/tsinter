@@ -44,7 +44,6 @@ import { dynToNumber } from "./dyn-to-number.js";
  * expression's own type; a JavaScript site with no static element type
  * takes the checked-dynamic storage, as its binding does. */
 export function dynArrayTarget(L: Lowerer, expr: ts.Expression): IrType | null {
-  if (!L.undefSlots) return null;
   const ctx = L.checker.getContextualType(expr);
   const fromCtx = ctx ? L.mapTypeOf(ctx) : null;
   const own = L.mapTypeOf(L.typeOf(expr));
@@ -203,7 +202,7 @@ export function isStdlibArrayCallee(L: Lowerer, callee: ts.Expression): boolean 
  * on the lanes whose dynamic array keeps them. Elsewhere an elision
  * reaches lowerExpr's syntax fence, as before. */
 export function islandLitElems(L: Lowerer, elements: readonly ts.Expression[]): { args: IrExpr[]; holes?: readonly number[] } {
-  const holes = L.undefSlots ? litHolesOf(elements, ts.isOmittedExpression) : undefined;
+  const holes = litHolesOf(elements, ts.isOmittedExpression);
   const present = holes === undefined ? elements : elements.filter((el) => !ts.isOmittedExpression(el));
   const args = present.map((el) => L.jsvalIn(L.lowerExpr(el), el));
   return holes === undefined ? { args } : { args, holes };
@@ -230,7 +229,7 @@ export function islandHoleStep(acc: IrExpr, loc: SrcLoc): IrStmt {
  * HOLES on the lanes whose dynamic array keeps them (GH #214 H3);
  * elsewhere one reaches lowerExpr's syntax fence. */
 export function lowerDynArrLit(L: Lowerer, expr: ts.ArrayLiteralExpression): IrExpr {
-  const holes = L.undefSlots ? litHolesOf(expr.elements, ts.isOmittedExpression) : undefined;
+  const holes = litHolesOf(expr.elements, ts.isOmittedExpression);
   const present = holes === undefined ? expr.elements : expr.elements.filter((el) => !ts.isOmittedExpression(el));
   const elems = present.map((el): IrExpr => {
     if (ts.isSpreadElement(el)) {

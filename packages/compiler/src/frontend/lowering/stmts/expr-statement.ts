@@ -566,7 +566,7 @@ import { lowerJsvalDestructuringChain } from "./jsval-patterns.js";
         if (!target) L.rejectUnresolved(expr.left, `assignment to '${expr.left.text}' (not a writable local or module global)`);
         const loc = locOf(expr);
         const unitFree = target.type.kind !== "union" || !(L.unions.get(target.type.unionId)?.arms.some(isUnitType) ?? true);
-        if (unitFree && L.undefSlots && target.type.kind !== "dyn" && target.type.kind !== "jsval") {
+        if (unitFree && target.type.kind !== "dyn" && target.type.kind !== "jsval") {
           // Unit U (SEMANTICS.md S119): a plain-typed variable can hold
           // undefined on the WasmGC lanes — `x ??= e` writes e then (lazily).
           const read: IrExpr = { kind: "varRef", localId: target.id, type: target.type, loc: locOf(expr.left) };

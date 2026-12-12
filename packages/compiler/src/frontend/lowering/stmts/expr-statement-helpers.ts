@@ -63,10 +63,10 @@ import { mayHoldSlotUndef, undefPlusGuard, undefinedAsText } from "../exprs/unde
     if (obj0.type.kind === "record") {
       const shape = L.shapes.get(obj0.type.shapeId);
       if (shape?.indexValue && shape.fields.length === 0 && !shape.tuple) {
-        const key = undefinedAsText(L, lowerKey(), locOf(expr));
+        const key = undefinedAsText(lowerKey(), locOf(expr));
         // GH #101 (SEMANTICS.md S119): ToObject of a receiver holding
         // undefined throws Node's TypeError — after the key evaluated.
-        if (mayHoldSlotUndef(L, obj0) && !droppableStatic(key)) {
+        if (mayHoldSlotUndef(obj0) && !droppableStatic(key)) {
           const o = L.declareHiddenLocal("%delobj", obj0.type);
           const k = L.declareHiddenLocal("%delkey", STRING);
           const oRef: IrExpr = { kind: "varRef", localId: o.id, type: obj0.type, loc };
@@ -186,7 +186,7 @@ export function lowerMemberNullishAssign(L: Lowerer, expr: ts.BinaryExpression):
       }
     });
     if (tests.length === 0) {
-      if (!mayHoldSlotUndef(L, read)) return { kind: "block", body: [], loc };
+      if (!mayHoldSlotUndef(read)) return { kind: "block", body: [], loc };
       cond = { kind: "isUndef", operand: read, type: BOOL, loc };
     } else if (tests.length === 1) cond = tests[0]!;
     else return null; // both units: the read would evaluate twice
@@ -195,7 +195,7 @@ export function lowerMemberNullishAssign(L: Lowerer, expr: ts.BinaryExpression):
   } else {
     // The checker says never nullish; a plain slot can still hold
     // undefined on the WasmGC lanes (S119).
-    if (!mayHoldSlotUndef(L, read)) return { kind: "block", body: [], loc };
+    if (!mayHoldSlotUndef(read)) return { kind: "block", body: [], loc };
     cond = { kind: "isUndef", operand: read, type: BOOL, loc };
   }
   let write: IrStmt;

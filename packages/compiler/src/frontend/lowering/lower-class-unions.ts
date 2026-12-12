@@ -54,7 +54,7 @@ function overOnce(L: Lowerer, value: IrExpr, f: (read: IrExpr) => IrExpr | null)
  * in TypeScript, on a WasmGC lane (the legacy C and LLVM emitters box a
  * class arm as the static type names it). Null otherwise. */
 function classUnionArms(L: Lowerer, t: IrType | null, loc: SrcLoc): readonly IrType[] | null {
-  if (t?.kind !== "union" || L.undefSlots !== true || /\.[cm]?jsx?$/.test(loc.file)) return null;
+  if (t?.kind !== "union" || /\.[cm]?jsx?$/.test(loc.file)) return null;
   const arms = L.unions.get(t.unionId)?.arms;
   return arms !== undefined && isClassUnion(arms) ? arms : null;
 }

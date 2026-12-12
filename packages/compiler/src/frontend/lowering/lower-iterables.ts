@@ -203,7 +203,7 @@ export function protocolForOfHead(L: Lowerer, stmt: ts.ForOfStatement, elemT: Ir
     const v = hidden("%destr");
     const binds: IrStmt[] = [];
     // Unit U: V8 names a for-of's source '.for'.
-    if (L.undefSlots && ts.isObjectBindingPattern(decl.name) && (elemT.kind === "record" || elemT.kind === "object")) {
+    if (ts.isObjectBindingPattern(decl.name) && (elemT.kind === "record" || elemT.kind === "object")) {
       binds.push(undefDestrCheck(refOf(v), destructurePatternMessage(decl.name, ".for", "undefined"), loc));
     }
     L.lowerBindingPattern(decl.name, () => refOf(v), elemT, isLet, binds);

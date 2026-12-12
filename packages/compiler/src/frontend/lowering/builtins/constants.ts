@@ -130,9 +130,7 @@ import { builtinImportOf } from "./imports.js";
     const o = own(O_FLAGS, expr.name.text);
     if (o !== undefined) {
       const lit = (value: number): IrExpr => ({ kind: "numLit", value, type: F64, loc });
-      if (L.targetPlatform === "linux") return lit(o[0]);
-      if (L.targetPlatform === "darwin") return lit(o[1]);
-      if (L.targetPlatform === "host") return { kind: "libCall", fn: "fs.oFlag", args: [lit(o[0]), lit(o[1]), lit(o[2])], type: F64, loc };
+      return { kind: "libCall", fn: "fs.oFlag", args: [lit(o[0]), lit(o[1]), lit(o[2])], type: F64, loc };
     }
     const value = own(MODES, expr.name.text);
     if (value === undefined) {

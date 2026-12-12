@@ -109,7 +109,7 @@ export function lowerTypeofExpr(L: Lowerer, expr: ts.Expression, loc: SrcLoc): I
     ) {
       const handle = L.lowerExpr(expr.expression);
       const obj: IrExpr = { kind: "strLit", value: "object", type: STRING, loc };
-      if (mayHoldSlotUndef(L, handle)) {
+      if (mayHoldSlotUndef(handle)) {
         return bindOnce(L, handle, loc, (read) => ({
           kind: "ternary",
           cond: isUndefExpr(read, false, loc),
@@ -172,7 +172,7 @@ export function lowerTypeofExpr(L: Lowerer, expr: ts.Expression, loc: SrcLoc): I
     // types.ts's chalk shape) is a record carrying its callable in the
     // reserved `%call` slot — but the JS value is the function.
     const folded = L.hybridCallUnwrap(operand) !== operand ? "function" : FOLD[operand.type.kind];
-    if (folded && mayHoldSlotUndef(L, operand)) {
+    if (folded && mayHoldSlotUndef(operand)) {
       // Unit U (SEMANTICS.md S119): a plain-typed value may still hold
       // undefined on the WasmGC lanes — ask it at run time.
       return bindOnce(L, operand, loc, (read) => ({
@@ -218,7 +218,7 @@ export function lowerTypeofExpr(L: Lowerer, expr: ts.Expression, loc: SrcLoc): I
         // Unit U (SEMANTICS.md S119): a union with no undefined arm
         // still holds undefined on the WasmGC lanes (its reserved tag,
         // which no arm test above matches).
-        if (L.undefSlots && !def.arms.some((a) => a.kind === "undefinedT")) {
+        if (!def.arms.some((a) => a.kind === "undefinedT")) {
           result = { kind: "ternary", cond: isUndefExpr(operand, false, loc), then: { kind: "strLit", value: "undefined", type: STRING, loc }, else_: result, type: STRING, loc };
         }
         return result;

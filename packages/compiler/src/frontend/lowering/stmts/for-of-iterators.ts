@@ -539,7 +539,7 @@ import { forOfVarTarget } from "./hoisting.js";
           // Unit U (SEMANTICS.md S119 (a)): a string slot holding undefined
           // is not iterable — V8's TypeError, spelled from the source
           // (a named fence where V8's spelling is not modelled).
-          ...(L.undefSlots && mayHoldSlotUndef(L, iterable) ? [notIterableCheck(sRef(), stmt.expression, loc)] : []),
+          ...(mayHoldSlotUndef(iterable) ? [notIterableCheck(sRef(), stmt.expression, loc)] : []),
           { kind: "varDecl", localId: i.id, init: { kind: "numLit", value: 0, type: F64, loc }, loc },
           {
             kind: "while",
