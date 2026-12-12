@@ -93,9 +93,8 @@ export type IrSetIntrinsicMethod =
   | "toArray";
 
 /** The complete string method/property surface (mirrors ambient/scriptc.d.ts).
- * toLowerCase/toUpperCase are the one lre-backed pair (ECMA Default Case
- * Conversion via libunicode's tables — scr_regex.c): their presence sets
- * the regex LINK flag like a regex literal does (moduleUsesRegex).
+ * toLowerCase/toUpperCase are ECMA Default Case Conversion over
+ * libunicode's tables (the WasmGC tier's casing-tables.ts).
  * `split` is the STRING-separator form (regex separators are
  * regexIntrinsic), no limit: args[0] the separator, result a fresh +1
  * string[] — the empty separator splits per UTF-16 code unit (astral

@@ -1,10 +1,10 @@
 /* Unit H (boards #259/#268, Joe's ruling D2 as approved 2026-10-26):
- * `any[]` IS the island array on every lane, so crossings between `any[]`
+ * `any[]` IS the island array, so crossings between `any[]`
  * and `any` share one array (SEMANTICS.md S014's unit-H amendment); a
  * TYPED composite entering an `any` slot is a live VIEW of the static
  * value (S115 (a)/(b)), and an island value enters typed storage only when
- * it is fresh — every other exit refuses at compile time, the same
- * diagnostic on every lane (S115 (d)). Rows expecting output pin Node's
+ * it is fresh — every other exit refuses at compile time with a named
+ * diagnostic (S115 (d)). Rows expecting output pin Node's
  * answer (each measured against Node v24.18.1 when written). */
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -13,7 +13,6 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { compile } from "../src/index.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
-import { LEGACY_LANES, modernLanes } from "../../../tests/harness/legacy-lanes.js";
 
 let scratch = "";
 beforeAll(async () => {
@@ -32,25 +31,14 @@ async function runRow(id: string, src: string): Promise<{ stdout: string; stderr
   return { stdout: String(run.stdout), stderr: String(run.stderr), exitCode: run.exitCode };
 }
 
-/** A row expected to refuse: the diagnostics, from the wasm AND the C
- * backend (the check is the front end's, so the lanes must agree). */
+/** A row expected to refuse: the wasm backend's diagnostics (the check is
+ * the front end's). */
 async function refuseRow(id: string, src: string): Promise<string> {
   const entry = join(scratch, `${id}.ts`);
   await writeFile(entry, `${src}\n`);
-  const lanes: string[] = [];
-  // c is a legacy lane, off unless SCRIPTC_LEGACY_LANES=1 (tests/harness/legacy-lanes.ts)
-  for (const backend of modernLanes(["wasm", "c"] as const)) {
-    const res = await compile(entry, {
-      outPath: join(scratch, `${id}.${backend}.out`),
-      outDir: scratch,
-      backend,
-      dynamic: true,
-    });
-    if (res.ok) throw new Error(`${id} compiled on ${backend} but was expected to refuse`);
-    lanes.push(res.diagnostics.map((d) => `${d.code}:${d.message}`).join("\n"));
-  }
-  for (const other of lanes.slice(1)) expect(other).toBe(lanes[0]);
-  return lanes[0]!;
+  const res = await compile(entry, { outPath: join(scratch, `${id}.wasm.out`), outDir: scratch, backend: "wasm", dynamic: true });
+  if (res.ok) throw new Error(`${id} compiled on wasm but was expected to refuse`);
+  return res.diagnostics.map((d) => `${d.code}:${d.message}`).join("\n");
 }
 
 // ── sharing: the reviewer's repros (rev-p2/pa, pb) ──────────────────────
@@ -104,59 +92,22 @@ test("H-INSPECT-01 console.log and format specifiers over an island array print 
   expect(r.stdout).toBe("[ 1, 'a', { b: [ 2, [Object] ] }, [], {} ]\n[ 1, [length]: 1 ]|7\n");
 });
 
-/** Build on the C backend and run: the native lanes' island answers. */
-async function runC(id: string, src: string): Promise<{ stdout: string; exitCode: number }> {
-  const entry = join(scratch, `${id}.ts`);
-  await writeFile(entry, `${src}\n`);
-  const res = await compile(entry, { outPath: join(scratch, `${id}.c.out`), outDir: scratch, backend: "c", dynamic: true });
-  if (!res.ok) throw new Error(`${id} refused: ${res.diagnostics.map((d) => d.message).join(" | ")}`);
-  const { execFile } = await import("node:child_process");
-  return await new Promise((resolve) => {
-    execFile(res.binaryPath, [], { encoding: "utf8" }, (err, stdout) => {
-      const code = err ? (err as { code?: unknown }).code : 0;
-      resolve({ stdout, exitCode: typeof code === "number" ? code : 1 });
-    });
-  });
-}
-
-/** runC with stderr too: the fence rows compare the fence line. */
-async function runCFull(id: string, src: string): Promise<{ stdout: string; stderr: string; exitCode: number }> {
-  const entry = join(scratch, `${id}.ts`);
-  await writeFile(entry, `${src}\n`);
-  const res = await compile(entry, { outPath: join(scratch, `${id}.c.out`), outDir: scratch, backend: "c", dynamic: true });
-  if (!res.ok) throw new Error(`${id} refused: ${res.diagnostics.map((d) => d.message).join(" | ")}`);
-  const { execFile } = await import("node:child_process");
-  return await new Promise((resolve) => {
-    execFile(res.binaryPath, [], { encoding: "utf8" }, (err, stdout, stderr) => {
-      const code = err ? (err as { code?: unknown }).code : 0;
-      resolve({ stdout, stderr, exitCode: typeof code === "number" ? code : 1 });
-    });
-  });
-}
-
-/** A row both lanes must answer identically (wasm, and c for the native
- * island's Proxy views): the wasm stdout, after checking c agrees. */
 /** An observable exit refuses by name: S115 (d)'s text, or — unit U1a's
  * amendment on the WasmGC lanes (SEMANTICS.md S115) — S125 (c)'s, which
  * judges every exit as a checked copy and refuses the observable ones. */
 const EXIT_REFUSED = /^SC1090:(an '(any|unknown)' value flowing into a typed .*\(SEMANTICS\.md S115\)|(a dynamic \('unknown', 'any' or 'object'\) value checked into|a function crossing into a dynamic value,) .*it would be a COPY where JavaScript shares the object, and .*\(SEMANTICS\.md S125\))/m;
 
-/** A unit-U2 row: the WasmGC lanes' dynamic arm (the c lane keeps its
- * refusal, SEMANTICS.md S128). */
+/** A unit-U2 row: the WasmGC lanes' dynamic arm (SEMANTICS.md S128). */
 async function armRow(id: string, src: string): Promise<string> {
   const w = await runRow(`${id}-w`, src);
   expect(w.exitCode).toBe(0);
   return w.stdout;
 }
 
-async function bothRow(id: string, src: string): Promise<string> {
+/** A row that must run to completion: the wasm stdout. */
+async function wasmRow(id: string, src: string): Promise<string> {
   const w = await runRow(`${id}-w`, src);
   expect(w.exitCode).toBe(0);
-  if (LEGACY_LANES) {
-    const c = await runC(`${id}-c`, src);
-    expect(c.stdout).toBe(w.stdout);
-    expect(c.exitCode).toBe(0);
-  }
   return w.stdout;
 }
 
@@ -165,52 +116,52 @@ async function bothRow(id: string, src: string): Promise<string> {
 // copy analysis refused or registered before now answer as Node does.
 
 test("H-VIEW-01 an array view: identity, length, index reads and writes both ways, Array methods, JSON and printing", async () => {
-  const out = await bothRow("H-VIEW-01", "// @dynamic\nconst nums: number[] = [1, 2, 3];\nconst a: any = nums;\nconst b: any = nums;\nconsole.log(a === b, Array.isArray(a), a.length, a[1]);\na[0] = 10;\na.push(4);\nconsole.log(nums, nums.length);\nnums.push(5);\nconsole.log(a.length, a[4], JSON.stringify(a));\nconsole.log(a);\na.length = 2;\nconsole.log(nums);\nconsole.log(a.map((x: number) => x * 2), a.indexOf(2), a.includes(10), a.join(\"-\"));");
+  const out = await wasmRow("H-VIEW-01", "// @dynamic\nconst nums: number[] = [1, 2, 3];\nconst a: any = nums;\nconst b: any = nums;\nconsole.log(a === b, Array.isArray(a), a.length, a[1]);\na[0] = 10;\na.push(4);\nconsole.log(nums, nums.length);\nnums.push(5);\nconsole.log(a.length, a[4], JSON.stringify(a));\nconsole.log(a);\na.length = 2;\nconsole.log(nums);\nconsole.log(a.map((x: number) => x * 2), a.indexOf(2), a.includes(10), a.join(\"-\"));");
   expect(out).toBe("true true 3 2\n[ 10, 2, 3, 4 ] 4\n5 5 [10,2,3,4,5]\n[ 10, 2, 3, 4, 5 ]\n[ 10, 2 ]\n[ 20, 4 ] 1 true 10-2\n");
 });
 
 test("H-VIEW-02 mutating Array methods through a view land in the typed array (push/unshift/splice/sort/reverse/pop/shift)", async () => {
-  const out = await bothRow("H-VIEW-02", "// @dynamic\nfunction touch(x: any): void {\n  x.push(100);\n  x.unshift(-1, -2);\n  x.splice(1, 1, 7, 8, 9);\n  x.sort((p: number, q: number) => p - q);\n  x.reverse();\n}\nconst xs: number[] = [3, 1, 2];\ntouch(xs);\nconsole.log(xs.join(\",\"), xs.length);\nconst v: any[] = xs;\nlet sum = 0;\nfor (const e of v) { const n: number = e; sum = sum + n; }\nconsole.log(sum, [...v].length, v.filter((e: number) => e > 5).join(\",\"), v.slice(1, 3).join(\",\"), v.at(-1));\nconsole.log(v.pop(), v.shift(), xs.join(\",\"));\nconst words: string[] = [\"b\", \"a\"];\nconst w: any = words;\nconsole.log(w.sort() === w, words.join(\",\"), w.concat([\"c\"]).join(\",\"), typeof w);");
+  const out = await wasmRow("H-VIEW-02", "// @dynamic\nfunction touch(x: any): void {\n  x.push(100);\n  x.unshift(-1, -2);\n  x.splice(1, 1, 7, 8, 9);\n  x.sort((p: number, q: number) => p - q);\n  x.reverse();\n}\nconst xs: number[] = [3, 1, 2];\ntouch(xs);\nconsole.log(xs.join(\",\"), xs.length);\nconst v: any[] = xs;\nlet sum = 0;\nfor (const e of v) { const n: number = e; sum = sum + n; }\nconsole.log(sum, [...v].length, v.filter((e: number) => e > 5).join(\",\"), v.slice(1, 3).join(\",\"), v.at(-1));\nconsole.log(v.pop(), v.shift(), xs.join(\",\"));\nconst words: string[] = [\"b\", \"a\"];\nconst w: any = words;\nconsole.log(w.sort() === w, words.join(\",\"), w.concat([\"c\"]).join(\",\"), typeof w);");
   expect(out).toBe("100,9,8,7,3,2,1,-1 8\n129 8 100,9,8,7 9,8 -1\n-1 100 9,8,7,3,2,1\ntrue a,b a,b,c object\n");
 });
 
 test("H-VIEW-03 records, nested records and arrays of records: writes from either side are one object", async () => {
-  const out = await bothRow("H-VIEW-03", "// @dynamic\ntype Cfg = { name: string; opts: { depth: number; tags: string[] }; extra?: number };\nconst cfg: Cfg = { name: \"c\", opts: { depth: 1, tags: [\"a\"] } };\nfunction tweak(x: any): void {\n  x.opts.depth = x.opts.depth + 1;\n  x.opts.tags.push(\"b\");\n  x.extra = 42;\n  x.name = x.name.toUpperCase();\n}\ntweak(cfg);\nconsole.log(cfg.name, cfg.opts.depth, cfg.opts.tags.join(\",\"), cfg.extra);\nconst items: { id: number; tags: string[] }[] = [{ id: 1, tags: [\"x\"] }, { id: 2, tags: [] }];\nconst it: any = items;\nit[0].tags.push(\"y\");\nit[0].id = it[0].id + 10;\nconsole.log(JSON.stringify(it));\nconsole.log(it);\nconst keep: any = items[0];\nitems[0].id = 99;\nconsole.log(keep.id, it[0] === keep, it[0] === it[1]);");
+  const out = await wasmRow("H-VIEW-03", "// @dynamic\ntype Cfg = { name: string; opts: { depth: number; tags: string[] }; extra?: number };\nconst cfg: Cfg = { name: \"c\", opts: { depth: 1, tags: [\"a\"] } };\nfunction tweak(x: any): void {\n  x.opts.depth = x.opts.depth + 1;\n  x.opts.tags.push(\"b\");\n  x.extra = 42;\n  x.name = x.name.toUpperCase();\n}\ntweak(cfg);\nconsole.log(cfg.name, cfg.opts.depth, cfg.opts.tags.join(\",\"), cfg.extra);\nconst items: { id: number; tags: string[] }[] = [{ id: 1, tags: [\"x\"] }, { id: 2, tags: [] }];\nconst it: any = items;\nit[0].tags.push(\"y\");\nit[0].id = it[0].id + 10;\nconsole.log(JSON.stringify(it));\nconsole.log(it);\nconst keep: any = items[0];\nitems[0].id = 99;\nconsole.log(keep.id, it[0] === keep, it[0] === it[1]);");
   expect(out).toBe("C 2 a,b 42\n[{\"id\":11,\"tags\":[\"x\",\"y\"]},{\"id\":2,\"tags\":[]}]\n[ { id: 11, tags: [ 'x', 'y' ] }, { id: 2, tags: [] } ]\n99 true false\n");
 });
 
 test("H-VIEW-04 index-signature records, tuples and a union-typed array share too", async () => {
-  const out = await bothRow("H-VIEW-04", "// @dynamic\nconst counts: Record<string, number> = { a: 1 };\nconst cv: any = counts;\ncv.b = 2;\ncv[\"a\"] = cv[\"a\"] + 10;\nconsole.log(counts[\"a\"], counts[\"b\"], JSON.stringify(cv));\nconst pair: [string, number[]] = [\"p\", [1]];\nconst pv: any = pair;\npv[1].push(2);\npv[0] = \"q\";\nconsole.log(pair[0], pair[1].length, JSON.stringify(pv), Array.isArray(pv), pv.length);\nconst maybe: string[] | null = [\"m\"];\nconst mv: any = maybe;\nmv.push(\"n\");\nconsole.log(maybe === null ? 0 : maybe.length);");
+  const out = await wasmRow("H-VIEW-04", "// @dynamic\nconst counts: Record<string, number> = { a: 1 };\nconst cv: any = counts;\ncv.b = 2;\ncv[\"a\"] = cv[\"a\"] + 10;\nconsole.log(counts[\"a\"], counts[\"b\"], JSON.stringify(cv));\nconst pair: [string, number[]] = [\"p\", [1]];\nconst pv: any = pair;\npv[1].push(2);\npv[0] = \"q\";\nconsole.log(pair[0], pair[1].length, JSON.stringify(pv), Array.isArray(pv), pv.length);\nconst maybe: string[] | null = [\"m\"];\nconst mv: any = maybe;\nmv.push(\"n\");\nconsole.log(maybe === null ? 0 : maybe.length);");
   expect(out).toBe("11 2 {\"a\":11,\"b\":2}\nq 2 [\"q\",[1,2]] true 2\n2\n");
 });
 
 test("H-VIEW-05 the review's lift shapes now answer Node's output (field lift, any parameter, any return, any[] field, island literal)", async () => {
-  const out = await bothRow("H-VIEW-05", "// @dynamic\nclass C { xs: number[] = [1]; }\nconst c = new C();\nconst h: any = { xs: c.xs };\nc.xs.push(2);\nconsole.log(h.xs.length, c.xs.length);\nfunction f(x: any) { x.n = 5; }\nconst r = { n: 1 };\nf(r);\nconsole.log(r.n);\nconst t: number[] = [1];\nfunction wrap(): any { return t; }\nconst w2 = wrap(); w2.push(2);\nconsole.log(t.length);\nconst strs: string[] = [\"a\"];\nclass H { xs: any[] = []; }\nconst hh = new H(); hh.xs = strs; hh.xs.push(\"b\");\nconsole.log(strs.length);\nconst s: string[] = [\"a\"];\nconst box: any[] = [s];\nbox[0].push(\"b\");\nconsole.log(s.length, box[0] === s, (h.xs === c.xs));\nfunction srt(list: any) { list.sort(); }\nconst n3: number[] = [3, 1, 2];\nsrt(n3);\nconsole.log(n3.join(\",\"));");
+  const out = await wasmRow("H-VIEW-05", "// @dynamic\nclass C { xs: number[] = [1]; }\nconst c = new C();\nconst h: any = { xs: c.xs };\nc.xs.push(2);\nconsole.log(h.xs.length, c.xs.length);\nfunction f(x: any) { x.n = 5; }\nconst r = { n: 1 };\nf(r);\nconsole.log(r.n);\nconst t: number[] = [1];\nfunction wrap(): any { return t; }\nconst w2 = wrap(); w2.push(2);\nconsole.log(t.length);\nconst strs: string[] = [\"a\"];\nclass H { xs: any[] = []; }\nconst hh = new H(); hh.xs = strs; hh.xs.push(\"b\");\nconsole.log(strs.length);\nconst s: string[] = [\"a\"];\nconst box: any[] = [s];\nbox[0].push(\"b\");\nconsole.log(s.length, box[0] === s, (h.xs === c.xs));\nfunction srt(list: any) { list.sort(); }\nconst n3: number[] = [3, 1, 2];\nsrt(n3);\nconsole.log(n3.join(\",\"));");
   expect(out).toBe("2 2\n5\n2\n2\n2 true true\n1,2,3\n");
 });
 
 test("H-VIEW-06 Object.assign copies a typed source's members as JS does (nested composites by reference)", async () => {
-  const out = await bothRow("H-VIEW-06", "// @dynamic\nconst typed = { xs: [1] };\nconst h: any = Object.assign({}, typed);\ntyped.xs.push(2);\nh.xs.push(3);\nconsole.log(h.xs.length, typed.xs.length, h.xs === typed.xs);");
+  const out = await wasmRow("H-VIEW-06", "// @dynamic\nconst typed = { xs: [1] };\nconst h: any = Object.assign({}, typed);\ntyped.xs.push(2);\nh.xs.push(3);\nconsole.log(h.xs.length, typed.xs.length, h.xs === typed.xs);");
   expect(out).toBe("3 3 true\n");
 });
 
 test("H-VIEW-07 a callback writing the array a method walks sees Node's live answers", async () => {
-  const out = await bothRow("H-VIEW-07", "// @dynamic\nconst ys: number[] = [1, 2, 3];\nconst w: any = ys;\nw.forEach((x: number, i: number) => { if (i === 0) w[2] = 30; });\nconsole.log(\"walk\", ys.join(\",\"));\nw.forEach((x: number, i: number) => { w[i] = x * 2; });\nconsole.log(\"double\", ys.join(\",\"));\nconst seen = w.map((x: number, i: number) => { if (i === 0) w[1] = -1; return x; });\nconsole.log(\"map\", seen.join(\",\"), ys.join(\",\"));\nconst total = w.reduce((a: number, x: number, i: number) => { if (i === 0) w.push(100); return a + x; }, 0);\nconsole.log(\"reduce\", total, ys.join(\",\"));");
+  const out = await wasmRow("H-VIEW-07", "// @dynamic\nconst ys: number[] = [1, 2, 3];\nconst w: any = ys;\nw.forEach((x: number, i: number) => { if (i === 0) w[2] = 30; });\nconsole.log(\"walk\", ys.join(\",\"));\nw.forEach((x: number, i: number) => { w[i] = x * 2; });\nconsole.log(\"double\", ys.join(\",\"));\nconst seen = w.map((x: number, i: number) => { if (i === 0) w[1] = -1; return x; });\nconsole.log(\"map\", seen.join(\",\"), ys.join(\",\"));\nconst total = w.reduce((a: number, x: number, i: number) => { if (i === 0) w.push(100); return a + x; }, 0);\nconsole.log(\"reduce\", total, ys.join(\",\"));");
   expect(out).toBe("walk 1,2,30\ndouble 2,4,60\nmap 2,-1,60 2,-1,60\nreduce 61 2,-1,60,100\n");
 });
 
 test("H-VIEW-08 a view inside a fresh island array, and an island array holding views, keep identity", async () => {
-  const out = await bothRow("H-VIEW-08", "// @dynamic\nconst arr2: number[] = [5, 6, 7];\nconst holder: any = { arr2 };\nholder.arr2.splice(0, 1);\nconsole.log(arr2.join(\",\"), holder.arr2.length);\nconst st: any[] = [arr2, arr2];\nconsole.log(st[0] === st[1], st.indexOf(arr2 as any), st.includes(arr2 as any));\nconst list: { id: number }[] = [{ id: 1 }];\nconst lv: any = list;\nlv.push(lv[0]);\nlist[1].id = 4;\nconsole.log(list.length, list[0].id, lv[0] === lv[1]);");
+  const out = await wasmRow("H-VIEW-08", "// @dynamic\nconst arr2: number[] = [5, 6, 7];\nconst holder: any = { arr2 };\nholder.arr2.splice(0, 1);\nconsole.log(arr2.join(\",\"), holder.arr2.length);\nconst st: any[] = [arr2, arr2];\nconsole.log(st[0] === st[1], st.indexOf(arr2 as any), st.includes(arr2 as any));\nconst list: { id: number }[] = [{ id: 1 }];\nconst lv: any = list;\nlv.push(lv[0]);\nlist[1].id = 4;\nconsole.log(list.length, list[0].id, lv[0] === lv[1]);");
   expect(out).toBe("6,7 2\ntrue 0 true\n2 4 true\n");
 });
 
 test("H-VIEW-09 a compiled function's typed result reaches dynamic code as its view (one value per static value)", async () => {
-  const out = await bothRow("H-VIEW-09", "// @dynamic\nconst state = { items: [1, 2] as number[], label: \"s\" };\nfunction getItems(): number[] { return state.items; }\nconst api: any = { getItems, fresh: (): number[] => [9], obj: () => state };\nconst got = api.getItems();\ngot.push(3);\nconsole.log(state.items.join(\",\"), got === api.getItems(), api.fresh().length);\napi.obj().label = \"t\";\nconsole.log(state.label, api.obj() === api.obj());");
+  const out = await wasmRow("H-VIEW-09", "// @dynamic\nconst state = { items: [1, 2] as number[], label: \"s\" };\nfunction getItems(): number[] { return state.items; }\nconst api: any = { getItems, fresh: (): number[] => [9], obj: () => state };\nconst got = api.getItems();\ngot.push(3);\nconsole.log(state.items.join(\",\"), got === api.getItems(), api.fresh().length);\napi.obj().label = \"t\";\nconsole.log(state.label, api.obj() === api.obj());");
   expect(out).toBe("1,2,3 true 1\nt true\n");
 });
 
 test("H-UNVIEW-01 a view returning to its own static type unwraps to the same value (no copy)", async () => {
-  const out = await bothRow("H-UNVIEW-01", "// @dynamic\ninterface P { x: number; y: number }\nconst point: P = { x: 1.5, y: -2 };\nconst d: any = point;\nd.x = d.x * 2;\nconst back = d as P;\nback.y = 7;\nconsole.log(back === point, point.x, d.y);");
+  const out = await wasmRow("H-UNVIEW-01", "// @dynamic\ninterface P { x: number; y: number }\nconst point: P = { x: 1.5, y: -2 };\nconst d: any = point;\nd.x = d.x * 2;\nconst back = d as P;\nback.y = 7;\nconsole.log(back === point, point.x, d.y);");
   expect(out).toBe("true 3 7\n");
 });
 
@@ -218,8 +169,8 @@ test("H-UNVIEW-01 a view returning to its own static type unwraps to the same va
 
 // GH #86 review (SEMANTICS.md S115, S122): a refused view write is a check
 // Node never makes (Node stores whatever it is given), so each one ENDS the
-// program at its named fence — one program per case, on wasm and on c; the
-// line before the write prints, nothing after it.
+// program at its named fence — one program per case; the line before the
+// write prints, nothing after it.
 const VERR_PRE =
   "// @dynamic\nconst xs: number[] = [1, 2, 3];\nconst v: any = xs;\nconst tup: [string, number] = [\"a\", 1];\nconst t: any = tup;\ntype R = { x: number; y?: string };\nconst rec: R = { x: 1 };\nconst r: any = rec;\nconsole.log(\"before\");\n";
 const AT = " [SC1090 at a write from dynamic code]";
@@ -230,8 +181,6 @@ const VERR_ROWS: [string, string, string | RegExp][] = [
     "Writing past the end of a 'number[]' shared from typed code would leave holes, which typed storage cannot hold (SEMANTICS.md S115)" + AT],
   ["H-VERR-03 growing length", "try { v.length = 9; } catch (e) { console.log(\"caught\"); }",
     "Growing the length of a 'number[]' shared from typed code would leave holes, which typed storage cannot hold (SEMANTICS.md S115)" + AT],
-  // wasm only: on c the native island's Proxy trap throws this one inside
-  // the engine, where it stays catchable (S122's c/llvm island residue)
   ["H-VERR-04 a non-index member on an array view", "try { v.foo = 1; } catch (e) { console.log(\"caught\"); }",
     "Cannot add property 'foo': a 'number[]' shared from typed code has a fixed shape (SEMANTICS.md S115) [SC1090]"],
   ["H-VERR-05 a tuple's length is fixed", "try { t.push(2); } catch (e) { console.log(\"caught\"); }",
@@ -244,24 +193,14 @@ const VERR_ROWS: [string, string, string | RegExp][] = [
     "Cannot store object into a 'number[][]' element (a 'number[]' slot takes only a value shared from a typed 'number[]') (SEMANTICS.md S115) [SC1090]"],
 ];
 
-/** Both lanes end the program at the same fence line, after "before". */
-async function bothFence(id: string, src: string): Promise<string> {
+/** The program ends at its fence line, after "before": the line's message. */
+async function fenceRow(id: string, src: string): Promise<string> {
   const entry = join(scratch, `${id}-w.ts`);
   await writeFile(entry, `${src}\n`);
   const res = await compile(entry, { outPath: join(scratch, `${id}-w.wasm`), outDir: scratch, backend: "wasm", dynamic: true });
   if (!res.ok) throw new Error(`${id} refused: ${res.diagnostics.map((d) => d.message).join(" | ")}`);
   const w = await runWasmToTrap(res.binaryPath);
   expect(String(w.stdout)).toBe("before\n");
-  if (LEGACY_LANES) {
-    const c = await runCFull(`${id}-c`, src);
-    if (id === "H-VERR-04") {
-      expect(c).toEqual({ stdout: "before\ncaught\n", stderr: "", exitCode: 0 });
-    } else {
-      expect(c.stdout).toBe("before\n");
-      expect(c.exitCode).toBe(1);
-      expect(c.stderr).toBe(String(w.stderr));
-    }
-  }
   const line = String(w.stderr);
   expect(line.startsWith("tsinter: unsupported: ")).toBe(true);
   expect(line.endsWith("\n")).toBe(true);
@@ -269,31 +208,30 @@ async function bothFence(id: string, src: string): Promise<string> {
 }
 
 for (const [id, body, want] of VERR_ROWS) {
-  test(`${id}: ends the program at its named fence, identically on wasm and c (GH #86 review, S122)`, async () => {
-    const msg = await bothFence(id.split(" ")[0]!, VERR_PRE + body);
+  test(`${id}: ends the program at its named fence (GH #86 review, S122)`, async () => {
+    const msg = await fenceRow(id.split(" ")[0]!, VERR_PRE + body);
     if (typeof want === "string") expect(msg).toBe(want);
     else expect(msg).toMatch(want);
   });
 }
 
 test("H-VERR-09 shrinking a view works, and the writes that fit land", async () => {
-  const out = await bothRow("H-VERR-09", VERR_PRE + "v.length = 1;\nr.y = \"set\";\nconsole.log(xs.join(\",\"), JSON.stringify(r));");
+  const out = await wasmRow("H-VERR-09", VERR_PRE + "v.length = 1;\nr.y = \"set\";\nconsole.log(xs.join(\",\"), JSON.stringify(r));");
   expect(out).toBe("before\n1 {\"x\":1,\"y\":\"set\"}\n");
 });
 
-test("H-VWASM-01 callback walkers walk a view LIVE on every lane: writes through the third argument, straight to the typed array, and shrinking it answer Node's (S115 (c))", async () => {
+test("H-VWASM-01 callback walkers walk a view LIVE: writes through the third argument, straight to the typed array, and shrinking it answer Node's (S115 (c))", async () => {
   const src = "// @dynamic\nconst ys: number[] = [1, 2, 3];\nconst w: any = ys;\nw.forEach((x: number, i: number, arr: any) => { if (i === 0) arr[1] = 5; });\nconsole.log(\"third arg\", ys.join(\",\"));\nw.forEach((x: number, i: number) => { if (i === 0) w.pop(); });\nconsole.log(\"pop\", ys.join(\",\"));\nconst seen = w.map((x: number, i: number) => { if (i === 0) ys[1] = 20; return x; });\nconsole.log(\"direct\", seen.join(\",\"));\nconsole.log(w.filter((x: number, i: number, a: any) => a === w).length, w.find((x: number) => x > 10), w.findLastIndex((x: number) => x < 10), w.some((x: number) => x === 20), w.every((x: number) => x > 0));";
-  expect(await bothRow("H-VWASM-01", src)).toBe("third arg 1,5,3\npop 1,5\ndirect 1,20\n2 20 0 true true\n");
+  expect(await wasmRow("H-VWASM-01", src)).toBe("third arg 1,5,3\npop 1,5\ndirect 1,20\n2 20 0 true true\n");
 });
 
 test("H-VIEW-INSPECT console.log of nested views prints the static values as Node does", async () => {
-  const out = await bothRow("H-VIEW-INSPECT", "// @dynamic\nconst m: { k: string; rows: number[][] } = { k: \"m\", rows: [[1, 2], [3]] };\nconst a: any = m;\nconsole.log(a);\nconsole.log([a.rows, a] as any[]);");
+  const out = await wasmRow("H-VIEW-INSPECT", "// @dynamic\nconst m: { k: string; rows: number[][] } = { k: \"m\", rows: [[1, 2], [3]] };\nconst a: any = m;\nconsole.log(a);\nconsole.log([a.rows, a] as any[]);");
   expect(out).toBe("{ k: 'm', rows: [ [ 1, 2 ], [ 3 ] ] }\n[ [ [ 1, 2 ], [ 3 ] ], { k: 'm', rows: [ [Array], [Array] ] } ]\n");
 });
 
 // ── EXITS: only fresh island values enter typed storage (S115 (d)) ───────
-// Every other exit refuses at compile time with the same SC1090 text on
-// every lane (refuseRow compares the wasm and c diagnostics).
+// Every other exit refuses at compile time with a named SC1090 text.
 
 const EXIT_ROWS: [string, string][] = [
   ["H-EXIT-01 a01-field-exit", "// @dynamic\nclass Box { items: string[] = []; }\nconst o: any = { list: [\"a\"] };\nconst b = new Box();\nb.items = o.list;\nb.items.push(\"b\");\nconsole.log(o.list.length, b.items.length);"],
@@ -307,22 +245,22 @@ const EXIT_ROWS: [string, string][] = [
 ];
 
 for (const [name, src] of EXIT_ROWS) {
-  test(`${name} refuses by name, identically on wasm and c`, async () => {
+  test(`${name} refuses by name`, async () => {
     const d = await refuseRow(name.split(" ")[0]!, src);
     expect(d).toMatch(EXIT_REFUSED);
   });
 }
 
 test("H-EXIT-17 an unmutated read-only exit refuses too — unit U1a: a judged copy nothing can tell apart runs (S115 (d) amendment), matching Node", async () => {
-  expect(await bothRow("H-EXIT-17", "// @dynamic\nconst o: any = { list: [\"x\", \"y\"] };\nconst names: string[] = o.list;\nconsole.log(names.join(\",\"));")).toBe("x,y\n");
+  expect(await wasmRow("H-EXIT-17", "// @dynamic\nconst o: any = { list: [\"x\", \"y\"] };\nconst names: string[] = o.list;\nconsole.log(names.join(\",\"));")).toBe("x,y\n");
 });
 
 test("H-EXIT-18 a JSON.parse result held in a binding first — unit U1a: a judged copy nothing can tell apart runs (S115 (d) amendment), matching Node", async () => {
-  expect(await bothRow("H-EXIT-18", "// @dynamic\nconst parsed: any = JSON.parse(\"[3,1,2]\");\nconst arr: number[] = parsed;\nconsole.log(arr.join(\",\"));")).toBe("3,1,2\n");
+  expect(await wasmRow("H-EXIT-18", "// @dynamic\nconst parsed: any = JSON.parse(\"[3,1,2]\");\nconst arr: number[] = parsed;\nconsole.log(arr.join(\",\"));")).toBe("3,1,2\n");
 });
 
 test("H-EXIT-19 an 'as' cast is an exit too — unit U1a: a judged copy nothing can tell apart runs (S115 (d) amendment), matching Node", async () => {
-  expect(await bothRow("H-EXIT-19", "// @dynamic\nconst o: any = { rows: [1] };\nconst r = o.rows as number[];\nconsole.log(r.length);")).toBe("1\n");
+  expect(await wasmRow("H-EXIT-19", "// @dynamic\nconst o: any = { rows: [1] };\nconst r = o.rows as number[];\nconsole.log(r.length);")).toBe("1\n");
 });
 
 test("H-EXIT-12 a29-length-write — unit U2a: the binding is the dynamic value (the dynamic arm), so its length write is Node's", async () => {
@@ -359,35 +297,35 @@ test("H-EXIT-20 a typed-composite callback parameter dynamic code passes data in
 });
 
 test("H-EXIT-20c the explicit copy inside an `any` callback is the working spelling", async () => {
-  const out = await bothRow("H-EXIT-20c", "// @dynamic\nconst api: any = { each(f: any) { const o = { name: \"a\", tags: [\"x\"] }; const r = f(o); o.tags.push(\"y\"); return r; } };\nconsole.log(api.each((o: any) => { const tags: string[] = [...o.tags]; const c: { name: string } = { ...o }; return `${c.name}:${tags.join(\",\")}`; }));");
+  const out = await wasmRow("H-EXIT-20c", "// @dynamic\nconst api: any = { each(f: any) { const o = { name: \"a\", tags: [\"x\"] }; const r = f(o); o.tags.push(\"y\"); return r; } };\nconsole.log(api.each((o: any) => { const tags: string[] = [...o.tags]; const c: { name: string } = { ...o }; return `${c.name}:${tags.join(\",\")}`; }));");
   expect(out).toBe("a:x\n");
 });
 
 test("H-FRESH-01 fresh island values enter typed storage (JSON.parse, literals, map results, fresh-returning functions)", async () => {
-  const out = await bothRow("H-FRESH-01", "// @dynamic\ntype P = { x: number; y: number };\nconst src: any = JSON.parse('[{\"x\":1,\"y\":2}]');\nconst a: P[] = JSON.parse('[{\"x\":1,\"y\":2}]');\nconst b: number[] = [1, 2].map((n) => n * 2);\nconst c: P = { x: src[0].x, y: 3 };\nconst d: number[] = [...src.map((p: any) => p.x)];\nfunction mk(): any { return [1, 2, 3]; }\nconst e: number[] = mk();\na[0].x = 5;\nconsole.log(a, b, c, d, e, src[0].x);");
+  const out = await wasmRow("H-FRESH-01", "// @dynamic\ntype P = { x: number; y: number };\nconst src: any = JSON.parse('[{\"x\":1,\"y\":2}]');\nconst a: P[] = JSON.parse('[{\"x\":1,\"y\":2}]');\nconst b: number[] = [1, 2].map((n) => n * 2);\nconst c: P = { x: src[0].x, y: 3 };\nconst d: number[] = [...src.map((p: any) => p.x)];\nfunction mk(): any { return [1, 2, 3]; }\nconst e: number[] = mk();\na[0].x = 5;\nconsole.log(a, b, c, d, e, src[0].x);");
   expect(out).toBe("[ { x: 5, y: 2 } ] [ 2, 4 ] { x: 1, y: 3 } [ 1 ] [ 1, 2, 3 ] 1\n");
 });
 
 // ── review round 3: provenance, unknown, host results, copy idioms ──────
 
 test("H-HOST-01a a typed result handed to dynamic code shares its parts (s11d-hostcb-objlit.ts)", async () => {
-  expect(await bothRow("H-HOST-01a", "// @dynamic\ninterface P { n: number }\nconst p: P = { n: 1 };\nconst lib: any = { run(f: any) { const r = f(); r.inner.n = 9; return r; } };\nlib.run(() => ({ inner: p }));\nconsole.log(p.n);")).toBe("9\n");
+  expect(await wasmRow("H-HOST-01a", "// @dynamic\ninterface P { n: number }\nconst p: P = { n: 1 };\nconst lib: any = { run(f: any) { const r = f(); r.inner.n = 9; return r; } };\nlib.run(() => ({ inner: p }));\nconsole.log(p.n);")).toBe("9\n");
 });
 
 test("H-HOST-01b a typed result handed to dynamic code shares its parts (s11e-hostcb-arrlit.ts)", async () => {
-  expect(await bothRow("H-HOST-01b", "// @dynamic\ninterface P { n: number }\nconst p: P = { n: 1 };\nconst lib: any = { run(f: any) { const r = f(); r[0].n = 9; return r; } };\nlib.run(() => [p]);\nconsole.log(p.n);")).toBe("9\n");
+  expect(await wasmRow("H-HOST-01b", "// @dynamic\ninterface P { n: number }\nconst p: P = { n: 1 };\nconst lib: any = { run(f: any) { const r = f(); r[0].n = 9; return r; } };\nlib.run(() => [p]);\nconsole.log(p.n);")).toBe("9\n");
 });
 
 test("H-HOST-01c a typed result handed to dynamic code shares its parts (s11h-typed-fn-returning-slice.ts)", async () => {
-  expect(await bothRow("H-HOST-01c", "// @dynamic\ninterface P { n: number }\nconst ps: P[] = [{ n: 1 }];\nfunction get(): P[] { return ps.slice(); }\nconst lib: any = { run(f: any) { const r = f(); r[0].n = 9; return r; } };\nlib.run(get);\nconsole.log(ps[0].n);")).toBe("9\n");
+  expect(await wasmRow("H-HOST-01c", "// @dynamic\ninterface P { n: number }\nconst ps: P[] = [{ n: 1 }];\nfunction get(): P[] { return ps.slice(); }\nconst lib: any = { run(f: any) { const r = f(); r[0].n = 9; return r; } };\nlib.run(get);\nconsole.log(ps[0].n);")).toBe("9\n");
 });
 
 test("H-HOST-01d a typed result handed to dynamic code shares its parts (s11-hostcb-typed-slice.ts)", async () => {
-  expect(await bothRow("H-HOST-01d", "// @dynamic\ninterface P { n: number }\nconst ps: P[] = [{ n: 1 }];\nconst lib: any = { run(f: any) { const r = f(); r[0].n = 9; r.push({ n: 3 }); return r; } };\nconst out = lib.run(() => ps.slice());\nconsole.log(ps[0].n, ps.length, out.length);")).toBe("9 1 2\n");
+  expect(await wasmRow("H-HOST-01d", "// @dynamic\ninterface P { n: number }\nconst ps: P[] = [{ n: 1 }];\nconst lib: any = { run(f: any) { const r = f(); r[0].n = 9; r.push({ n: 3 }); return r; } };\nconst out = lib.run(() => ps.slice());\nconsole.log(ps[0].n, ps.length, out.length);")).toBe("9 1 2\n");
 });
 
 test("H-HOST-01e a typed result handed to dynamic code shares its parts (s11b-hostcb-typed-map.ts)", async () => {
-  expect(await bothRow("H-HOST-01e", "// @dynamic\ninterface P { n: number }\nconst ps: P[] = [{ n: 1 }];\nconst lib: any = { run(f: any) { const r = f(); r[0].n = 9; return r; } };\nlib.run(() => ps.map((p) => p));\nconsole.log(ps[0].n);")).toBe("9\n");
+  expect(await wasmRow("H-HOST-01e", "// @dynamic\ninterface P { n: number }\nconst ps: P[] = [{ n: 1 }];\nconst lib: any = { run(f: any) { const r = f(); r[0].n = 9; return r; } };\nlib.run(() => ps.map((p) => p));\nconsole.log(ps[0].n);")).toBe("9\n");
 });
 
 test("H-FRESH-02a freshness is proven by provenance, not spelling: s02-custom-map.ts — unit U2a: not fresh, so the binding takes the dynamic arm (the value itself), matching Node", async () => {
@@ -419,27 +357,27 @@ test("H-FRESH-02g freshness is proven by provenance, not spelling: s12-custom-so
 });
 
 test("H-FRESH-03a the copy-out idioms compile as checked fresh copies (f01-config-spread.ts)", async () => {
-  expect(await bothRow("H-FRESH-03a", "// @dynamic\ninterface Config { name: string; tags: string[]; retries: number }\nconst raw: any = JSON.parse('{\"name\":\"svc\",\"tags\":[\"a\",\"b\"],\"retries\":3}');\nfunction load(o: any): Config { return { name: o.name, tags: [...o.tags], retries: o.retries }; }\nconst cfg = load(raw);\ncfg.tags.push(\"c\");\nconsole.log(cfg.name, cfg.tags.join(\",\"), cfg.retries);")).toBe("svc a,b,c 3\n");
+  expect(await wasmRow("H-FRESH-03a", "// @dynamic\ninterface Config { name: string; tags: string[]; retries: number }\nconst raw: any = JSON.parse('{\"name\":\"svc\",\"tags\":[\"a\",\"b\"],\"retries\":3}');\nfunction load(o: any): Config { return { name: o.name, tags: [...o.tags], retries: o.retries }; }\nconst cfg = load(raw);\ncfg.tags.push(\"c\");\nconsole.log(cfg.name, cfg.tags.join(\",\"), cfg.retries);")).toBe("svc a,b,c 3\n");
 });
 
 test("H-FRESH-03b the copy-out idioms compile as checked fresh copies (f03-normalize.ts)", async () => {
-  expect(await bothRow("H-FRESH-03b", "// @dynamic\nfunction normalize(input: any): string[] {\n  const xs: string[] = Array.isArray(input) ? [...input] : [String(input)];\n  return xs.map((s) => s.trim()).filter((s) => s.length > 0);\n}\nconsole.log(normalize([\" a \", \"\", \"b\"]).join(\"|\"), normalize(5).join(\"|\"));")).toBe("a|b 5\n");
+  expect(await wasmRow("H-FRESH-03b", "// @dynamic\nfunction normalize(input: any): string[] {\n  const xs: string[] = Array.isArray(input) ? [...input] : [String(input)];\n  return xs.map((s) => s.trim()).filter((s) => s.length > 0);\n}\nconsole.log(normalize([\" a \", \"\", \"b\"]).join(\"|\"), normalize(5).join(\"|\"));")).toBe("a|b 5\n");
 });
 
 test("H-FRESH-03c the copy-out idioms compile as checked fresh copies (f05-record-spread.ts)", async () => {
-  expect(await bothRow("H-FRESH-03c", "// @dynamic\nconst o: any = JSON.parse('{\"a\":1,\"b\":\"x\"}');\nconst r: { a: number; b: string } = { ...o };\nr.a = 5;\nconsole.log(r.a, o.a);")).toBe("5 1\n");
+  expect(await wasmRow("H-FRESH-03c", "// @dynamic\nconst o: any = JSON.parse('{\"a\":1,\"b\":\"x\"}');\nconst r: { a: number; b: string } = { ...o };\nr.a = 5;\nconsole.log(r.a, o.a);")).toBe("5 1\n");
 });
 
 test("H-FRESH-03d the copy-out idioms compile as checked fresh copies (f13-for-of-typed.ts)", async () => {
-  expect(await bothRow("H-FRESH-03d", "// @dynamic\nconst payload: any = JSON.parse('{\"items\":[1,2,3]}');\nlet s = 0;\nfor (const x of payload.items as number[]) s += x;\nconsole.log(s);")).toBe("6\n");
+  expect(await wasmRow("H-FRESH-03d", "// @dynamic\nconst payload: any = JSON.parse('{\"items\":[1,2,3]}');\nlet s = 0;\nfor (const x of payload.items as number[]) s += x;\nconsole.log(s);")).toBe("6\n");
 });
 
 test("H-FRESH-03e the copy-out idioms compile as checked fresh copies (g03-objassign-fresh.ts)", async () => {
-  expect(await bothRow("H-FRESH-03e", "// @dynamic\nconst o: any = JSON.parse('{\"a\":1,\"b\":\"x\"}');\nconst r: { a: number; b: string } = Object.assign({}, o);\nr.a = 5;\nconsole.log(r.a, o.a);")).toBe("5 1\n");
+  expect(await wasmRow("H-FRESH-03e", "// @dynamic\nconst o: any = JSON.parse('{\"a\":1,\"b\":\"x\"}');\nconst r: { a: number; b: string } = Object.assign({}, o);\nr.a = 5;\nconsole.log(r.a, o.a);")).toBe("5 1\n");
 });
 
 test("H-FRESH-03f a typed-composite-element spread — unit U1a: its judged copy nothing can tell apart runs, matching Node", async () => {
-  expect(await bothRow("H-FRESH-03f", "// @dynamic\nconst o: any = JSON.parse('{\"a\":[1]}');\nconst r: { a: number[] } = { ...o };\nconsole.log(r.a.length);")).toBe("1\n");
+  expect(await wasmRow("H-FRESH-03f", "// @dynamic\nconst o: any = JSON.parse('{\"a\":[1]}');\nconst r: { a: number[] } = { ...o };\nconsole.log(r.a.length);")).toBe("1\n");
 });
 
 test("H-UNK-01a an 'unknown' value leaving into typed storage follows S115 (d): u01-unknown-cast.ts — unit U2a: not fresh, so the binding takes the dynamic arm (the value itself), matching Node", async () => {
@@ -458,7 +396,7 @@ test("H-UNK-01d an 'unknown' value leaving into typed storage follows S115 (d): 
 });
 
 test("H-UNK-01e a typed value crossing into 'unknown' is its view (l03-unknown-lift)", async () => {
-  expect(await bothRow("H-UNK-01e", "// @dynamic\nconst xs: number[] = [1];\nconst u: unknown = xs;\nconst a: any = u;\na.push(2);\nconsole.log(xs.length);")).toBe("2\n");
+  expect(await wasmRow("H-UNK-01e", "// @dynamic\nconst xs: number[] = [1];\nconst u: unknown = xs;\nconst a: any = u;\na.push(2);\nconsole.log(xs.length);")).toBe("2\n");
 });
 
 // ── the island array's own edge cases (S110) ───────────────────────────
@@ -511,16 +449,11 @@ test("H-S2 a write past an island array's length leaves holes, as in Node (GH #2
   if (!res.ok) throw new Error("H-S2 refused");
   const t = await runWasm(res.binaryPath);
   expect(String(t.stdout)).toBe("5 false 0,1,4\n");
-  if (LEGACY_LANES) {
-    const c = await runC("H-S2c", "// @dynamic\nconst xs: any[] = [1, 2];\nxs[4] = 5;\nconsole.log(xs.length);");
-    expect(c.stdout).toBe("5\n");
-  }
 });
 
-test("H-S110c Array.prototype errors on an island array spell V8's texts on the native lanes too", async () => {
+test("H-S110c Array.prototype errors on an island array spell V8's texts", async () => {
   const want = "TypeError Reduce of empty array with no initial value\nTypeError Reduce of empty array with no initial value\nRangeError Invalid index : 7\nTypeError The comparison function must be either a function or undefined: 1\nTypeError The comparison function must be either a function or undefined: #<Object>\n4 3,9 1,3\n";
   expect((await runRow("H-S110c-w", "// @dynamic\nconst xs: any[] = [3, 1];\ntry { ([] as any[]).reduce((a: any) => a); } catch (e) { console.log((e as Error).name, (e as Error).message); }\ntry { ([] as any[]).reduceRight((a: any) => a); } catch (e) { console.log((e as Error).name, (e as Error).message); }\ntry { xs.with(\"7\" as any, 1); } catch (e) { console.log((e as Error).name, (e as Error).message); }\ntry { xs.toSorted(1 as any); } catch (e) { console.log((e as Error).name, (e as Error).message); }\ntry { xs.sort({} as any); } catch (e) { console.log((e as Error).name, (e as Error).message); }\nconsole.log(xs.reduce((a: any, b: any) => a + b), xs.with(-1, 9).join(\",\"), xs.toSorted().join(\",\"));")).stdout).toBe(want);
-  if (LEGACY_LANES) expect((await runC("H-S110c-c", "// @dynamic\nconst xs: any[] = [3, 1];\ntry { ([] as any[]).reduce((a: any) => a); } catch (e) { console.log((e as Error).name, (e as Error).message); }\ntry { ([] as any[]).reduceRight((a: any) => a); } catch (e) { console.log((e as Error).name, (e as Error).message); }\ntry { xs.with(\"7\" as any, 1); } catch (e) { console.log((e as Error).name, (e as Error).message); }\ntry { xs.toSorted(1 as any); } catch (e) { console.log((e as Error).name, (e as Error).message); }\ntry { xs.sort({} as any); } catch (e) { console.log((e as Error).name, (e as Error).message); }\nconsole.log(xs.reduce((a: any, b: any) => a + b), xs.with(-1, 9).join(\",\"), xs.toSorted().join(\",\"));")).stdout).toBe(want);
 });
 
 test("H-S2b shrinking an island array's length truncates; growing it again leaves holes, never the old values (GH #214 H2)", async () => {

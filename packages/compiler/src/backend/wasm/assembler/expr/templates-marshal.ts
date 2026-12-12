@@ -1,5 +1,5 @@
 /* Assembler part: walkExprValue's arms for template strings, the
- * expressions that refuse or widen (unit, ffi, yield, await), the JS
+ * expressions that refuse or widen (unit, yield, await), the JS
  * bridge's promises and jsval reads, and marshalling into an island.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
@@ -13,7 +13,7 @@ import type { PartMethods } from "../install-part.js";
 
 export const exprTemplatesMarshalPart = {
   /** walkExprValue's arms for template strings, the expressions that
-   * refuse or widen (unit, ffi, yield, await), the JS bridge's promises
+   * refuse or widen (unit, yield, await), the JS bridge's promises
    * and jsval reads, and marshalling into an island: a segment of its
    * switch (unit E10 cut it into ordered segments). walkExprValue routes
    * each of this switch's labels here. */
@@ -130,8 +130,6 @@ export const exprTemplatesMarshalPart = {
       /* Unit values exist only inside unions (unionWrap intercepts them
        * before the walk, so a reached unitLit is refused loudly). */
       case "unitLit":
-      /* Native FFI — a link-time C ABI, nothing to link against here. */
-      case "ffiCall":
       /* Async. yieldExpr never reaches here in a function the lowering
        * accepted — it is what the pass consumes; one that survives
        * belongs to a REFUSED async function and reports as `fn:async`

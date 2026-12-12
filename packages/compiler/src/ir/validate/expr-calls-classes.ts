@@ -9,7 +9,7 @@ import {
   VOID,
 } from "../nodes.js";
 import type { CheckCx } from "./context.js";
-import { callSiteReturnType, ffiClassType } from "./helpers.js";
+import { callSiteReturnType } from "./helpers.js";
 import { hostImports } from "./module.js";
 
 /** checkExpr's calls, closures and classes (call … virtualCall). */
@@ -17,7 +17,6 @@ export function checkCallClassExprs(cx: CheckCx, e: IrExpr): void {
   const {
     fn,
     functions,
-    ffiByName,
     classes,
     locals,
     err,
@@ -76,34 +75,6 @@ export function checkCallClassExprs(cx: CheckCx, e: IrExpr): void {
         });
         const want = imp.result === null ? VOID : wasmLibClassType(imp.result);
         if (!typeEquals(e.type, want)) err(`host call ${e.module}.${e.name} type ${e.type.kind} != its result class`, e.loc);
-        break;
-      }
-      case "ffiCall": {
-        for (const arg of e.args) checkExpr(arg);
-        const entry = ffiByName.get(e.import);
-        if (!entry) {
-          err(`FFI call to undeclared import "${e.import}"`, e.loc);
-          break;
-        }
-        if (entry.params.length !== e.args.length) {
-          err(
-            `FFI call ${e.import}: ${e.args.length} args, expected ${entry.params.length}`,
-            e.loc,
-          );
-        }
-        e.args.forEach((arg, i) => {
-          const cls = entry.params[i];
-          if (cls !== undefined) {
-            expectType(arg, ffiClassType(cls), `FFI call ${e.import} arg ${i}`);
-          }
-        });
-        const expected = ffiClassType(entry.returns);
-        if (!typeEquals(e.type, expected)) {
-          err(
-            `FFI call ${e.import} type ${e.type.kind} != return class ${entry.returns}`,
-            e.loc,
-          );
-        }
         break;
       }
       case "closure": {

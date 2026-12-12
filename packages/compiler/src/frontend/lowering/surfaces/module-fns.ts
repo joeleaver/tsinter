@@ -1,8 +1,7 @@
 /* The node builtin-module FUNCTION tables: the lowerable surface of each
  * supported module keyed by canonical module name (BUILTIN_MODULE_FNS,
- * with node:path's per-platform tables) and the alternate libCall
- * spellings of tabled members (BUILTIN_MODULE_FN_ALIASES). Bound per
- * target by module-lookup.ts. */
+ * with node:path's per-platform tables). Bound per target by
+ * module-lookup.ts. */
 import {
   BOOL,
   BYTES_U8,
@@ -119,8 +118,7 @@ export const BUILTIN_MODULE_FNS: Record<string, Record<string, BuiltinModuleFn |
     // realpath(3) — Node's realpathSync (failures spell syscall "lstat",
     // Node's own message shape).
     realpathSync: { fn: "fs.realpathSync", params: [STRING], result: STRING },
-    // Paperclip's stdlib batch 3 (WasmGC lanes; the legacy lanes refuse
-    // them, SC3003): the two-path ops, readlink and fsync. symlinkSync's
+    // Paperclip's stdlib batch 3: the two-path ops, readlink and fsync. symlinkSync's
     // third (type) argument is special-cased (lowerBuiltinModuleCall).
     renameSync: { fn: "fs.renameSync", params: [STRING, STRING], result: VOID },
     linkSync: { fn: "fs.linkSync", params: [STRING, STRING], result: VOID },
@@ -207,7 +205,6 @@ export const BUILTIN_MODULE_FNS: Record<string, Record<string, BuiltinModuleFn |
   zlib: {
     // Buffer in, Buffer out, Node's default options; string inputs fence
     // per site (see the zlib special case in lowerBuiltinModuleCall).
-    // cc.ts links the vendored zlib only when these appear on the IR.
     deflateSync: { fn: "zlib.deflateSync", params: [BYTES_U8], result: BYTES_U8 },
     inflateSync: { fn: "zlib.inflateSync", params: [BYTES_U8], result: BYTES_U8 },
   },
@@ -339,63 +336,5 @@ export const BUILTIN_MODULE_FNS: Record<string, Record<string, BuiltinModuleFn |
     // The string form's canonical shape; the collection form (an object
     // literal of five Channels) is special-cased in lowerBuiltinModuleCall.
     tracingChannel: { fn: "dc.tracingChannel", params: [STRING], result: F64 },
-  },
-};
-
-/** ALTERNATE libCall spellings of tabled builtin members: lowerings the
- * dispatch special-cases around the table row (Buffer/fd/options forms,
- * the JS checked-validation variants) still ARE the member's surface —
- * the sidecar's determinism attestation demotes on them by prefix, so the
- * member's fence detector must witness them too (fencing one spelling
- * fences the operation, the trimLeft/trimStart rule). Keyed like
- * BUILTIN_MODULE_FNS; consumed by the fence taxonomy
- * (library/fence-eval.ts) and the attestation-parity test. */
-export const BUILTIN_MODULE_FN_ALIASES: Record<string, Record<string, readonly IrLibFn[] | undefined> | undefined> = {
-  fs: {
-    // The Buffer form (no encoding), the fd forms (readFileSync(fd[,
-    // "utf8"])), and the checked-dynamic encoding form.
-    readFileSync: ["fs.readFileSyncBuf", "fs.readFileSyncBytes", "fs.readFileSyncDyn", "fs.readFdSync", "fs.readFdSyncBytes"],
-    // The bytes-data form and the { mode } options form.
-    writeFileSync: ["fs.writeFileSyncBytes", "fs.writeFileModeSync", "fs.writeFileExclModeSync"],
-    // The { recursive, mode } option lowerings.
-    mkdirSync: ["fs.mkdirModeSync", "fs.mkdirRecursiveSync", "fs.mkdirRecursiveModeSync"],
-    // The { recursive, force } and maxRetries/retryDelay option lowerings.
-    rmSync: ["fs.rmOptsSync", "fs.rmRetrySync"],
-    // The { withFileTypes: true } Dirent form.
-    readdirSync: ["fs.readdirTypesSync"],
-    // The mode-argument forms (paperclip's stdlib batch 3).
-    openSync: ["fs.openSyncMode"],
-    copyFileSync: ["fs.copyFileExclSync"],
-    // The JS-source validation-ladder variant (lowerFsLadderCall): the
-    // real mkdtemp runs when the options leave utf8 semantics.
-    mkdtempSync: ["fs.mkdtempSyncChk"],
-    // lchmodSync is chmod's no-follow spelling, JS-ladder only (TypeScript
-    // callers fence per site); the ladder runs the REAL lchmod on APPLE,
-    // so the chmod fence witnesses it — fencing one spelling fences the
-    // operation.
-    chmodSync: ["fs.lchmodSyncChk"],
-    // The two-argument listener form.
-    watch: ["fs.watchCb"],
-    // The { bigint: true } forms (lowerStatCall): one spelling for both,
-    // its kind an argument.
-    statSync: ["fs.statBig"],
-    lstatSync: ["fs.statBig"],
-  },
-  "fs/promises": {
-    // stat's { bigint: true } form shares lstat's spelling (lowerStatCall).
-    stat: ["fsp.statBig"],
-    // The Buffer form (no encoding).
-    readFile: ["fsp.readFileBytes"],
-    // The options form ({ mode?, flag?: "w" | "wx", encoding?: "utf8" }).
-    writeFile: ["fsp.writeFileMode", "fsp.writeFileExclMode"],
-  },
-  crypto: {
-    // The composed randomBytes(n).toString(enc) chain keeps its one-libCall
-    // lowering (lowerCryptoComposedCall) — same surface, no Buffer.
-    randomBytes: ["crypto.randomBytesToString"],
-  },
-  os: {
-    // lowerOsUserInfoCall assembles the record from scalar libCalls.
-    userInfo: ["os.userHomedir", "os.userShell"],
   },
 };

@@ -6,7 +6,6 @@ import {
   type IrExpr,
   type IrFunction,
   type IrGlobal,
-  type IrModule,
   type IrRecordShape,
   type IrStmt,
   type IrType,
@@ -34,7 +33,6 @@ import { checkStoreStmts } from "./stmt-stores.js";
 export function validateFunction(
   fn: IrFunction,
   functions: Map<string, IrFunction>,
-  ffiByName: Map<string, NonNullable<IrModule["ffiImports"]>[number]>,
   classes: Map<string, IrClassDef>,
   records: Map<string, IrRecordShape>,
   unions: Map<string, IrUnionDef>,
@@ -163,7 +161,6 @@ export function validateFunction(
   const cx: CheckCx = {
     fn,
     functions,
-    ffiByName,
     classes,
     records,
     unions,
@@ -233,7 +230,6 @@ export function validateFunction(
         return;
       case "call":
       case "hostCall":
-      case "ffiCall":
       case "closure":
       case "callValue":
       case "selfRef":

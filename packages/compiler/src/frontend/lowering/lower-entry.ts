@@ -11,7 +11,6 @@ import { setUpNarrowing, type NarrowingSetup } from "./narrowing-setup.js";
 import { isJsSourceFile } from "../program.js";
 import { validateModule } from "../../ir/validate/module.js";
 import { appendDynamicImportModules } from "./modules/files.js";
-import { validateFfiImports } from "./calls/ffi.js";
 import { runArmRounds, type ArmPassFn } from "./arm-rounds.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
@@ -100,32 +99,15 @@ function lowerSetUp(narrowing: NarrowingSetup, entry: ts.SourceFile, moduleOrder
       );
     });
   }
-  const ffiImports = options.ffiImports ?? [];
   const narrowingFacts = narrowing.facts;
-  const validation = new Lowerer(program, entry, moduleOrder, dynamic, {
-    targetPlatform,
-    hostFetch,
-    undefSlots,
-    sharedDynamic,
-    ffiImports,
-  });
-  const ffiValidation = validateFfiImports(validation);
-  // Discovery must use the same exact-symbol ownership as emit. Otherwise a
-  // local function shadowing a configured ambient name is mistaken for FFI
-  // while computing reachability, even though emit would correctly lower it
-  // as ordinary TypeScript. FFI-free builds reuse the validation lowerer
-  // (validation is an immediate no-op there), retaining the historical
-  // two-pass construction cost.
   const discovery = (): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
     targetPlatform,
     hostFetch,
     undefSlots,
     sharedDynamic,
-    ffiImports,
-    ...(ffiImports.length === 0 ? {} : { ffiBindingSymbols: ffiValidation.symbolsByName }),
   });
   const reachRoots = [...(options.libRoots ?? [])];
-  let reachable = (ffiImports.length === 0 ? validation : discovery()).discover(reachRoots);
+  let reachable = discovery().discover(reachRoots);
   const armFailures: ArmFailures = new Map();
   const pass: ArmPassFn = (dynArmSites, noSpec, exactSites) => {
     // GH #171 (SEMANTICS.md S122): a program is lowered as main lowered it
@@ -150,15 +132,12 @@ function lowerSetUp(narrowing: NarrowingSetup, entry: ts.SourceFile, moduleOrder
         undefSlots,
         sharedDynamic,
         startupCrash,
-        ffiImports,
-        ffiBindingSymbols: ffiValidation.symbolsByName,
         dynArmSites,
         noSpec,
         exactSites,
         armFailures,
       });
       for (const d of dynamicCycleDiags) l.pushDiag(d);
-      for (const d of ffiValidation.diagnostics) l.pushDiag(d);
       const r = l.run();
       // The pass referenced a body discovery never reached: discovery
       // lowers with no arm, so a class instance stored into an armed slot
@@ -214,8 +193,6 @@ function lowerSetUp(narrowing: NarrowingSetup, entry: ts.SourceFile, moduleOrder
     hostFetch,
     undefSlots,
     sharedDynamic,
-    ffiImports,
-    ffiBindingSymbols: ffiValidation.symbolsByName,
     dynArmSites,
     noSpec,
     exactSites,

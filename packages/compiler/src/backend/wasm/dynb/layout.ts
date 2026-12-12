@@ -3,8 +3,8 @@
  * toStr's named refusal. What dyn.ts's DynBuilder, its parts (dynb/)
  * and the modules that build or read dynamic values share. */
 
-/** ScrDynKind's numeric values (scr_runtime.h), shared verbatim with
- * `backend/llvm/dyn.ts`'s `DK` and the C runtime. A CROSS-LANE CONTRACT —
+/** ScrDynKind's numeric values (scr_runtime.h), shared verbatim with the
+ * C runtime. A CROSS-LANE CONTRACT —
  * see the header: never renumber, never insert. */
 export const DK = {
   NULL: 0,

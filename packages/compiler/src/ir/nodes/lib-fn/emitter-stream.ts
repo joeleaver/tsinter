@@ -15,8 +15,7 @@ export type IrLibFnEmitterStream =
    * "(?:)" for an empty pattern, canonical .flags), V8's catchable
    * SyntaxError with V8's text, or S102's named fence Error with its
    * `code`. Both args borrowed strings (the lowering completes an absent
-   * flags to ""); result +1. The result TYPE is the regex kind, so the
-   * link switch pulls the engine exactly like a literal.
+   * flags to ""); result +1. The result TYPE is the regex kind.
    *
    * WASM (SEMANTICS.md S065 and S102 are the full picture): a COMPILE-TIME CONSTANT
    * pattern/flags (a literal, a strConcat chain, a provably-const
@@ -37,8 +36,8 @@ export type IrLibFnEmitterStream =
    * lowered directly (the list's values need no dyn representation to
    * fail). */
   | "dyn.cloneTransferFail"
-  /** node:events EventEmitter (scr_events_emitter.c, link-gated by
-   * moduleUsesEmitter). The receiver of every instance form is a borrowed
+  /** node:events EventEmitter (the C runtime's counterpart:
+   * scr_events_emitter.c). The receiver of every instance form is a borrowed
    * emitter-hierarchy object (`%EventEmitter` or a user subclass — the
    * backend reinterprets to ScrEmitter*, the identical prefix); event
    * names are borrowed strings (compile-time literals — the frontend
@@ -96,9 +95,8 @@ export type IrLibFnEmitterStream =
   | "emitter.emitData"
   | "emitter.setDefaultMax"
   | "emitter.getDefaultMax"
-  /** node:stream (scr_stream.c, link-gated by moduleUsesStream — which
-   * implies the emitter unit: stream events dispatch through the embedded
-   * ScrEmitter registry). Receivers are borrowed stream-class objects
+  /** node:stream (the C runtime's counterpart: scr_stream.c; stream
+   * events dispatch through the embedded emitter registry). Receivers are borrowed stream-class objects
    * (`%Readable`/`%Writable`/`%Duplex`/`%Transform`/`%PassThrough` — one
    * runtime layout, reinterpreted by side).
    *

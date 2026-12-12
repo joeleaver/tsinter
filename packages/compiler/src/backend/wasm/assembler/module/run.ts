@@ -45,11 +45,8 @@ export const moduleRunPart = {
   },
 
   run(): void {
-    // The two whole-module emission modes: library mode replaces main with
-    // the profile's exported symbols, and the island's embedded npm graph
-    // is an engine embedding. Neither has a use-site construct to refuse
-    // at, so both are gated here.
-    if (this.mod.lib !== undefined) this.refuse("module:lib");
+    // The island's embedded npm graph is an engine embedding: it has no
+    // use-site construct to refuse at, so it is gated here.
     if (this.mod.embedded !== undefined) this.refuse("module:embedded");
 
     // Only REACHABLE functions exist for this backend — declaration-side

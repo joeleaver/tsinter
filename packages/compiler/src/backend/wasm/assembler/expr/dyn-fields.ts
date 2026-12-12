@@ -455,9 +455,7 @@ export const exprDynFieldsPart = {
           // `unknown` (an implicit-any JS class-field assignment,
           // lowering/exprs/field-target.ts's own gate) — the field NAME is still
           // always statically resolved (property or symbol-keyed
-          // access), never a computed key. LLVM reference (llvm/
-          // emitter.ts's fieldIncDec fieldDyn arm): dynCheck the
-          // number OUT (catchable TypeError — the SAME dynCheckHelper
+          // access), never a computed key. dynCheck the number OUT (catchable TypeError — the SAME dynCheckHelper
           // S009's two prior amendments already use), ±1, box back.
           // No manual release: WasmGC's own GC owns the old box.
           if (RUNTIME_ERROR_CLASSES.has(e.className)) {

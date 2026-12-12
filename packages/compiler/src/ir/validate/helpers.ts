@@ -1,17 +1,12 @@
 /* Small pure helpers of the validator: builtin errors, call-site return
- * types, FFI classes, and the all-paths-return / break-at-this-level scans. */
+ * types, and the all-paths-return / break-at-this-level scans. */
 import {
   type IrExpr,
   type IrFunction,
   type IrStmt,
   type IrType,
   type IrUnionDef,
-  BOOL,
-  BYTES_U8,
-  F64,
   RUNTIME_ERROR_CLASSES,
-  STRING,
-  VOID,
 } from "../nodes.js";
 
 /** True for an object type naming a runtime-provided error class. */
@@ -30,23 +25,6 @@ export function callSiteReturnType(fn: IrFunction): IrType {
     return { kind: "generator", yieldT: fn.generator.yieldT, retT: fn.returnType, nextT: fn.generator.nextT };
   }
   return fn.returnType;
-}
-
-/** IR type carried by one native FFI marshalling class. Integer classes
- * are represented as f64 inside scriptc and narrow only at the C edge. */
-export function ffiClassType(cls: string): IrType {
-  switch (cls) {
-    case "bool":
-      return BOOL;
-    case "string":
-      return STRING;
-    case "bytes":
-      return BYTES_U8;
-    case "void":
-      return VOID;
-    default:
-      return F64;
-  }
 }
 
 /** Conservative "all paths return" — mirrors what tsc already guarantees. */

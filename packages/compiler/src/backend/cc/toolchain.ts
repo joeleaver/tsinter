@@ -25,28 +25,10 @@ export function runtimeSrcDir(): string {
  * in the triple (e.g. aarch64-linux-gnu.2.36) so the binary runs on the
  * differential container's distro (see docs/linux-port.md).
  *
- * Fetch is NATIVE everywhere (scr_fetch.c over the socket units — no
- * libcurl), so it cross-compiles wherever net/http/tls do, win32
- * included. The retired curl reference (SCRIPTC_FETCH_CURL=1) keeps the
- * historical host -lcurl link and the linux-gnu import-STUB arm (soname
- * libcurl.so.4 — see ensureCurlStub). The event-loop units
- * (net/http/dgram/watch) cross-compile to Linux: the readiness poller is
- * the scr_platform.h contract with kqueue and epoll backends; libregexp,
- * zlib, mbedTLS, and the engine archive (--dynamic) build per target
- * (ensureLreObjects / ensureZlibObjects / ensureTlsArchive /
- * buildEngineArchiveCross — zlib builds the same vendored objects on
- * hosts too).
- * Windows triples (x86_64-windows-gnu, mingw-w64 headers and CRT via zig)
- * have no gates left: events, net/http, fetch, watch, zlib, dgram/dns,
- * tls, and the engine archive (--dynamic) all build per target through
- * their win32 arms (mbedTLS compiles unchanged for the triple — its own _WIN32
- * port covers entropy and timing; the archive link adds -lbcrypt for
- * BCryptGenRandom there). They additionally compile
- * scr_win.c, the win32 libc shim TU (stpcpy, arc4random_buf — see the
- * _WIN32 block in scr_runtime.h), linking -ladvapi32 for its CSPRNG
- * (RtlGenRandom) and GetUserNameA. Native zigcc builds (no SCRIPTC_TARGET)
- * support everything: same platform, same archives, just a different
- * driver binary. */
+ * The wasm-native lane compiles its translated program and the native
+ * runner (backend/wasm-native.ts) through this driver, so SCRIPTC_TARGET
+ * cross-builds it; the vendored zlib objects build per target
+ * (vendor-objects.ts ensureZlibObjects). */
 export interface CcDriver {
   /** The compiler argv prefix: ["clang"] (default) or ["zig", "cc"]. */
   argv: string[];

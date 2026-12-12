@@ -1,9 +1,9 @@
 /* The legacy C and LLVM lanes are not tested by default.
  *
- * The C and LLVM backends and their C runtime (packages/runtime/src/scr_*,
- * `--backend c|llvm`, the flagless default build, library mode, FFI) are
- * transitional: they are deleted at milestone N4, and until then they may
- * break without blocking anything (Joe, 2026-11-02). The suite tests the
+ * The C and LLVM backends, the legacy library mode and FFI were deleted
+ * from the compiler at milestone N4 (PR 3); their C runtime
+ * (packages/runtime/src/scr_*) and the files below go in a later N4 PR.
+ * Until then they may break without blocking anything (Joe, 2026-11-02). The suite tests the
  * WasmGC lanes (wasm, wasm-native) and the frontend.
  *
  * This file is the ONE place that says what that means:
@@ -22,14 +22,6 @@ export const LEGACY_ONLY: Readonly<Record<string, string>> = {
   // ── tests/harness ──────────────────────────────────────────────────────
   "tests/harness/differential.test.ts": "the corpus on the C-reference lane (--backend c)",
   "tests/harness/llvm-differential.test.ts": "the corpus on the LLVM lane",
-  "tests/harness/linux-differential.test.ts": "C-lane cross builds run in a Linux container (env-gated, SCRIPTC_LINUX)",
-  "tests/harness/windows-differential.test.ts": "C-lane cross builds run on the Windows box (env-gated, SCRIPTC_WIN)",
-  "tests/harness/library-cross.test.ts": "library-mode archives (c/llvm emission) cross-built per target (env-gated, SCRIPTC_CROSS)",
-  "tests/harness/library-mode.test.ts": "library mode emits c/llvm archives only (the K fixtures)",
-  "tests/harness/library-contract.test.ts": "library mode's contract sidecar over c/llvm archives",
-  "tests/harness/library-int.test.ts": "library mode's i64/u64 slots over c/llvm archives",
-  "tests/harness/library-asyncfree.test.ts": "library mode's async_free gate, built through --backend c",
-  "tests/harness/ffi.test.ts": "outbound native FFI links into c/llvm binaries only",
   "tests/harness/server.test.ts": "net/http server fixtures as default-lane (llvm/c) binaries",
   "tests/harness/fetch.test.ts": "fetch fixtures as default-lane (llvm/c) binaries; the wasm lanes run them in wasm-differential and wasmnative-host-rows",
   "tests/harness/node-test.test.ts": "node:test fixtures on the C lane (spec-reporter pins written against it)",
@@ -38,11 +30,6 @@ export const LEGACY_ONLY: Readonly<Record<string, string>> = {
   "tests/harness/prettier-e2e.test.ts": "the real prettier CLI as a default-lane --dynamic binary (also needs a local install)",
   "tests/harness/island.test.ts": "the C runtime's island bridge, fibers and emitted-C size classes",
   "tests/harness/inheritance.test.ts": "greps the emitted C for vtable machinery",
-  // ── packages/compiler/test ─────────────────────────────────────────────
-  "packages/compiler/test/emit-c.test.ts": "the C emitter over hand-built IR",
-  "packages/compiler/test/llvm-runtime-abi.test.ts": "LLVM declares against the C runtime's scr_runtime.h",
-  "packages/compiler/test/url-base-native.test.ts": "S096's URL-base gap on the c and llvm lanes",
-  "packages/compiler/test/native-regex-engine.test.ts": "the C runtime's scr_regex_engine.h against the wasm engine",
   // ── packages/runtime/test: the C runtime's own unit tests ──────────────
   "packages/runtime/test/array.test.ts": "C runtime unit test (scr_array.c)",
   "packages/runtime/test/bytes.test.ts": "C runtime unit test (scr_bytes.c, scr_zlib.c)",
@@ -78,18 +65,6 @@ export const LEGACY_MIXED: Readonly<Record<string, string>> = {
   "tests/harness/npm-static.test.ts": "nothing: the pilots build wasm-native instead of --backend c / the flagless default",
   "tests/harness/provenance.test.ts": "the island builds (the wasm tier embeds no npm package yet); the source-static build runs on wasm-native",
   "tests/harness/surface-manifest.test.ts": "nothing: listed-static probes build --backend wasm, a backend tier refusal (SC3xxx) counting as lowered",
-  // ── packages/compiler/test ─────────────────────────────────────────────
-  "packages/compiler/test/board85-arity-widen.test.ts": "the llvm/c binaries; the wasm rows run, and the refusal and IR-disposition rows build wasm",
-  "packages/compiler/test/board89-identity.test.ts": "the llvm/c binaries (and the ASan leak rows); the wasm rows run",
-  "packages/compiler/test/math-ieee754.test.ts": "the c and llvm lanes (and LINK's nm of a c binary); the wasm lane runs",
-  "packages/compiler/test/native-regex-lanes.test.ts": "the c and llvm lanes; the wasm lane runs against Node",
-  "packages/compiler/test/regex-state-fuzz.test.ts": "the c and llvm lanes; the wasm lane runs against Node",
-  "packages/compiler/test/zlib-lanes.test.ts": "the c and llvm lanes; the wasm lane runs against Node",
-  "packages/compiler/test/zlib-prefix.test.ts": "the c/llvm executables and the library archive; the header drift check runs",
-  "packages/compiler/test/cc-driver.test.ts": "the C-runtime builds (compileC); the resolveCc driver pins run",
-  "packages/compiler/test/wasm-emitter.test.ts": "the reference-C cross-checks inside six rows; the wasm assertions run",
-  "packages/compiler/test/wasm-any-array-shared.test.ts": "the c-lane halves of its both-lane rows; the wasm halves run",
-  "packages/compiler/test/wasm-path-oracle.test.ts": "the C driver column (scr_path.c); Node vs the module runs",
 };
 
 /** A lane list with the legacy lanes ("c", "llvm") dropped unless SCRIPTC_LEGACY_LANES=1. */

@@ -8,13 +8,13 @@
  *
  *   - the build time (regex-buildtime.ts) instantiates it through the
  *     host's WebAssembly and compiles every constant pattern with it;
- *   - the native lanes compile the SAME module translated to C
- *     (backend/wasm2c.ts → packages/runtime/src/scr_regex_engine.h, held
- *     equal by native-regex-engine-drift.test.ts), so a native program's
- *     `new RegExp` and its matching are this compiler and this matcher.
+ *   - the legacy C runtime's regex engine
+ *     (packages/runtime/src/scr_regex_engine.h) is this module translated
+ *     by backend/wasm2c.ts's regex profile; it goes with the C runtime.
  *
- * So the wasm tier's run-time compiler, its build time and the native
- * lanes all decide a pattern with one code base. */
+ * A program's own run-time `new RegExp` runs the same compiler and
+ * matcher inside its module (wasm-native runs that module translated), so
+ * the run time and the build time decide a pattern with one code base. */
 import { A, Fn, I32, type X } from "./asm.js";
 import { currentOurMemoryIndex, setOurMemoryIndex, swapZeroTailTypes } from "./codeb/state.js";
 import { ModuleBuilder, type ValType } from "./module.js";

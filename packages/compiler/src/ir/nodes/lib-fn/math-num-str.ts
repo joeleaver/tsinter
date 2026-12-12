@@ -60,9 +60,8 @@ export type IrLibFnMathNumStr =
    * computes it:
    *  - the twenty transcendentals (math.atan2 takes y, x) are V8 13.6's
    *    src/base/ieee754.cc, vendored once (packages/runtime/vendor/
-   *    v8-ieee754): the native lanes call scr_ieee754_<fn>, the object
-   *    compiled from it as C++ (IR_IEEE754_FNS gates its link); the WasmGC
-   *    tier compiles the same text with csubset.ts (ieee754.ts);
+   *    v8-ieee754): the WasmGC tier compiles it with csubset.ts
+   *    (ieee754.ts);
    *  - math.pow is `**` (V8's math::pow: scr_js_pow / %w.jsPow, S079);
    *  - math.hypot takes ANY number of f64 arguments (V8's math.tq
    *    MathHypot; zero answers 0);

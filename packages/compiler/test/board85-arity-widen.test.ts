@@ -7,15 +7,11 @@
  * IR node for this subset instead of routing through funcCoerceAdapter's
  * wrapper-minting `%fn.adapt.N` path.
  *
- * Per-backend mechanism (full grounding: the lowerer's pureArityDrop doc,
- * ir/nodes.ts's arityWiden doc, and each backend's own "arityWiden" case):
- * - C/LLVM: every func value is ONE uniformly-typed opaque representation
- *   (ScrClosure* / ptr) whose callable code is cast to the desired
- *   signature FRESH at each call site — a pure arity-drop widening is a
- *   literal same-pointer relabel, zero runtime cost.
- * - wasm: WasmGC closure struct/func-ref pairs are exact-arity-typed (no
- *   subtype relation across arities), so a thin marker wrapper is
- *   unavoidable — this generalizes board #75's listener-snapshot adapter
+ * The wasm mechanism (full grounding: the lowerer's pureArityDrop doc,
+ * ir/nodes.ts's arityWiden doc, and the wasm backend's "arityWiden" case):
+ * WasmGC closure struct/func-ref pairs are exact-arity-typed (no subtype
+ * relation across arities), so a thin marker wrapper is unavoidable —
+ * this generalizes board #75's listener-snapshot adapter
  *   family (listenerAdapterBase/listenerAdapterFn/universalUnwrapFn),
  *   making the wrapper fully identity-transparent at every site already
  *   consulting the universal unwrap (bin ===/!==, assert.refEqFn, and —
@@ -23,12 +19,8 @@
  *   function-element arrays).
  *
  * Three groups of pins:
- *  1. The minimal cross-lane repro (rev-p3's b9/b11 shape), PLUS the
- *     mixed-SysV-register-class ABI requirement (board #85 gate 1): the
- *     widened call's UNREAD trailing arguments deliberately span integer,
- *     SSE/double, and pointer/string register classes, on BOTH native
- *     lanes under BOTH plain and SANITIZED (ASan) flags — the real
- *     generated-code twin of gate1/abi-probe.c's standalone measurement.
+ *  1. The minimal repro (rev-p3's b9/b11 shape): the widened call's
+ *     UNREAD trailing arguments are ignored and identity is preserved.
  *  2. 2557-width-field-lifts.ts's own two arity-drop shapes, replicated
  *     here (corpus texts are immutable — this is the identity observation
  *     the corpus program itself never makes), covering BOTH producer
@@ -40,21 +32,12 @@
  *     funcCoerceAdapter's `%fn.adapt.N` — never arityWiden — confirming
  *     the fix does not over-apply. Board #89 tracks their own residual
  *     identity loss; not fixed here. */
-import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
 import { runWasm } from "./wasm-host.js";
-import { LEGACY_LANES, modernLanes } from "../../../tests/harness/legacy-lanes.js";
-
-/** The refusal and IR-disposition rows (groups 2 and 3) are the frontend's:
- * they build llvm as written, wasm off the legacy lanes (legacy-lanes.ts). */
-const frontendLane = LEGACY_LANES ? "llvm" : "wasm";
-
-const execFileAsync = promisify(execFile);
 
 let scratch: string;
 beforeAll(async () => {
@@ -63,20 +46,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await rm(scratch, { recursive: true, force: true });
 });
-
-async function buildNative(
-  name: string,
-  source: string,
-  backend: "llvm" | "c",
-  sanitize: boolean,
-): Promise<string> {
-  const entry = join(scratch, name);
-  await writeFile(entry, source);
-  const outPath = join(scratch, `${name}.${backend}.${sanitize ? "san" : "plain"}`);
-  const res = await compile(entry, { outPath, outDir: scratch, backend, sanitize });
-  if (!res.ok) throw new Error(`refused (${backend}, sanitize=${sanitize}): ${res.diagnostics[0]?.message}`);
-  return res.binaryPath;
-}
 
 async function buildWasm(name: string, source: string): Promise<string> {
   const entry = join(scratch, name);
@@ -87,34 +56,7 @@ async function buildWasm(name: string, source: string): Promise<string> {
   return res.binaryPath;
 }
 
-/* ── group 1: identity + mixed-register-class ABI safety ────────────── *
- *
- * 85-D4 SPLIT, and why this group is now THREE shapes, not one: the
- * plain relabel (C/LLVM) only fires when EVERY dropped trailing param
- * is a plain SCALAR (f64/bool/procStream — the ONLY non-refcounted IR
- * kinds) — in this system EVERY heap type (string included) is
- * refcounted, so there is no such thing as a "pointer register class"
- * dropped argument on the relabel path anymore: any pointer-class drop
- * routes to the absorbing trampoline instead (85-D4's own fix). The
- * ORIGINAL version of this group's single IDENTITY_SOURCE had a
- * trailing `string` param — meaning it was ALREADY exercising the
- * trampoline, not the relabel, and its "identity preserved" claim was
- * consequently WRONG the moment the trampoline landed (caught by this
- * group's own re-run, not asserted blindly — see FINDINGS.txt). Split
- * into: (1) RELABEL_SOURCE — genuinely all-scalar trailing drops
- * (int/SSE register classes only, the only classes reachable on this
- * path), identity PRESERVED; (2)/(3) TRAMPOLINE_*_SOURCE — refcounted
- * trailing drops, identity LOST (matches this lane's own pre-#85
- * behavior exactly — board #89's residual, not a regression), audit-
- * clean under sanitize:true. LESSON recorded here because it bit this
- * pin file directly: string LITERALS are compile-time interned/
- * immortal in this compiler (retain/release are no-ops on them), so a
- * refcount-sensitive pin that only ever passes literals can pass clean
- * while genuinely leaking — TRAMPOLINE_STRING_SOURCE below deliberately
- * COMPUTES its trailing string (Math.random()-derived) rather than
- * using a literal, precisely to avoid silently testing nothing (this
- * is exactly what board #85's own gate-round leak escaped through
- * once already). */
+/* ── group 1: identity, extra trailing arguments ignored ──────────── */
 
 const RELABEL_SOURCE = `
 function real(a: string, b: number): void {
@@ -122,74 +64,19 @@ function real(a: string, b: number): void {
 }
 type Wide = (a: string, b: number, c: boolean, d: number, e: boolean) => void;
 const w: Wide = real;
-// Scalars are never refcounted, so literal-vs-computed makes no
-// difference to THIS path's correctness (nothing is ever retained/
-// released for a dropped scalar either way) — unlike the trampoline-
-// path pins below, where it is load-bearing. Plain literals here.
+// The dropped trailing arguments are plain scalar literals.
 w("hello", 42, true, 3.14159, false);
 console.log("identity", w === real);
 `;
 const RELABEL_EXPECTED = "real hello 42\nidentity true\n";
 
-describe("board #85: pure relabel path — all-scalar trailing drops (int/SSE register classes), identity preserved", () => {
-  for (const backend of modernLanes(["llvm", "c"] as const)) {
-    for (const sanitize of [false, true]) {
-      test(`${backend}, ${sanitize ? "sanitized (ASan)" : "plain"}: identity preserved, extra scalar trailing args ignored safely`, async () => {
-        const bin = await buildNative(`relabel-${backend}-${sanitize}.ts`, RELABEL_SOURCE, backend, sanitize);
-        const { stdout } = await execFileAsync(bin);
-        expect(stdout).toBe(RELABEL_EXPECTED);
-      });
-    }
-  }
-
+describe("board #85: all-scalar trailing drops, identity preserved", () => {
   test("wasm: identity preserved, extra scalar trailing args ignored safely", async () => {
     const bin = await buildWasm("relabel-wasm.ts", RELABEL_SOURCE);
     const run = await runWasm(bin);
     expect(run.stdout).toBe(RELABEL_EXPECTED);
     expect(run.exitCode).toBe(0);
   });
-});
-
-const TRAMPOLINE_UNION_SOURCE = `
-type Callback = (x?: string) => void;
-let seen = "";
-const cb: Callback = function () { seen += "ran;"; };
-cb("ignored");
-cb();
-console.log(seen);
-`;
-const TRAMPOLINE_UNION_EXPECTED = "ran;ran;\n";
-
-const TRAMPOLINE_STRING_SOURCE = `
-function real(a: string): void { console.log("real", a); }
-type Wide = (a: string, extra: string) => void;
-const w: Wide = real;
-const computed: string = "unread-" + Math.random().toString().slice(0, 1);
-w("hello", computed);
-`;
-const TRAMPOLINE_STRING_EXPECTED = "real hello\n";
-
-describe.skipIf(!LEGACY_LANES)("board #85: absorbing trampoline path — refcounted trailing drops, audit-clean, identity lost (board #89, matches base)", () => {
-  for (const backend of ["llvm", "c"] as const) {
-    test(`${backend}, sanitized (ASan): union/optional trailing param (2253's own Callback shape) — no leak`, async () => {
-      const bin = await buildNative(`trampoline-union-${backend}.ts`, TRAMPOLINE_UNION_SOURCE, backend, true);
-      const { stdout } = await execFileAsync(bin);
-      expect(stdout).toBe(TRAMPOLINE_UNION_EXPECTED);
-    });
-    test(`${backend}, sanitized (ASan): computed (non-literal) heap string trailing param — no leak`, async () => {
-      const bin = await buildNative(`trampoline-string-${backend}.ts`, TRAMPOLINE_STRING_SOURCE, backend, true);
-      const { stdout } = await execFileAsync(bin);
-      expect(stdout).toBe(TRAMPOLINE_STRING_EXPECTED);
-    });
-  }
-});
-
-test.skipIf(!LEGACY_LANES)("board #85: 2253-union-coercions.ts itself, sanitized (ASan) — no leak (the shape that surfaced 85-D4)", async () => {
-  const repoRoot = join(import.meta.dirname, "../../..");
-  const source = await readFile(join(repoRoot, "tests/corpus/2253-union-coercions.ts"), "utf8");
-  const bin = await buildNative("2253-sanitized.ts", source, "llvm", true);
-  const { stdout } = await execFileAsync(bin);
-  expect(stdout).toContain("ran;ran;");
 });
 
 /* ── group 2: 2557's own shapes, both producer paths ─────────────────── */
@@ -208,13 +95,6 @@ console.log(narrowed.inner.calc(99), narrowed.inner.calc === outer.inner.calc);
 const RECORD_WIDTH_EXPECTED = "7 true\n6 true\n";
 
 describe("board #85: 2557's own record-width-lift shapes (top-level + nested)", () => {
-  for (const backend of modernLanes(["llvm", "c"] as const)) {
-    test(`${backend}: identity survives record-field width lift, both depths`, async () => {
-      const bin = await buildNative(`recwidth-${backend}.ts`, RECORD_WIDTH_SOURCE, backend, false);
-      const { stdout } = await execFileAsync(bin);
-      expect(stdout).toBe(RECORD_WIDTH_EXPECTED);
-    });
-  }
   test("wasm: identity survives record-field width lift, both depths", async () => {
     const bin = await buildWasm("recwidth-wasm.ts", RECORD_WIDTH_SOURCE);
     const run = await runWasm(bin);
@@ -223,7 +103,8 @@ describe("board #85: 2557's own record-width-lift shapes (top-level + nested)", 
   });
 });
 
-/* ── group 2b: 2253's own coerceToExpected-direct shape ──────────────── */
+/* ── group 2b: 2253's own coerceToExpected-direct shape (group 3 reads
+ * its IR) ───────────────────────────────────────────────────────────── */
 
 const CALLBACK_ARITY_DROP_SOURCE = `
 type Callback = (x?: string) => void;
@@ -233,16 +114,8 @@ cb("ignored");
 cb();
 console.log(seen, cb === cb);
 `;
-const CALLBACK_ARITY_DROP_EXPECTED = "ran;ran; true\n";
-
-test.skipIf(!LEGACY_LANES)("board #85: 2253's own cb/Callback shape (coerceToExpected direct path) calls correctly", async () => {
-  const bin = await buildNative("cb-aritydrop.ts", CALLBACK_ARITY_DROP_SOURCE, "llvm", false);
-  const { stdout } = await execFileAsync(bin);
-  expect(stdout).toBe(CALLBACK_ARITY_DROP_EXPECTED);
-});
-
 /* ── group 4: CHAINED widening (rev-85's F1 finding) — depth 2 AND 3,
- * every arm of the wasm loop, all three lanes ─────────────────────────
+ * every arm of the wasm loop ──────────────────────────────────────────
  *
  * narrow -> mid -> wide, each step its own genuine pureArityDrop (the
  * shape rev-85 found: base wasm answered the INTERMEDIATE marker for
@@ -252,9 +125,7 @@ test.skipIf(!LEGACY_LANES)("board #85: 2253's own cb/Callback shape (coerceToExp
  * depths, plus an unrelated plainA/plainB comparison AFTER the chain —
  * i.e. in a module where >=2 marker bases already exist — to exercise
  * the cascade's NO-MATCH passthrough with bases.length > 0 (not just
- * the trivially-always-covered zero-bases edge). Native lanes get this
- * as a REGRESSION pin (they were already correct — relabeling composes
- * for free); wasm is the one this unit's F1 fix changes. */
+ * the trivially-always-covered zero-bases edge). */
 const CHAIN_SOURCE = `
 function narrow(a: string): void { console.log("narrow", a); }
 type Mid = (a: string, b: number) => void;
@@ -277,13 +148,6 @@ const CHAIN_EXPECTED =
   "plainA===plainA true\nplainA===plainB false\n";
 
 describe("board #85 F1: chained (depth-2/3) arity-drop identity, every loop arm", () => {
-  for (const backend of modernLanes(["llvm", "c"] as const)) {
-    test(`${backend}: depth-3 chain identity + no-match-with-bases (regression pin, was already correct)`, async () => {
-      const bin = await buildNative(`chain-${backend}.ts`, CHAIN_SOURCE, backend, false);
-      const { stdout } = await execFileAsync(bin);
-      expect(stdout).toBe(CHAIN_EXPECTED);
-    });
-  }
   test("wasm: depth-3 chain identity + no-match-with-bases (rev-85's F1 fix)", async () => {
     const bin = await buildWasm("chain-wasm.ts", CHAIN_SOURCE);
     const run = await runWasm(bin);
@@ -303,7 +167,7 @@ describe("board #85 F1: chained (depth-2/3) arity-drop identity, every loop arm"
  * compiled calling convention yet") the moment it's used as a value
  * binding's type at all — independent of what's being assigned. BOTH
  * fire strictly BEFORE coerceToExpected or widthLiftPlan ever consult
- * pureArityDrop/funcCoerceAdapter, on EITHER lane. These two pins lock
+ * pureArityDrop/funcCoerceAdapter. These two pins lock
  * in that upstream fencing so a future change to either upstream check
  * can't silently make pureArityDrop's own rest guard the only thing
  * standing between a rest-shaped pair and a miscompile — mutation-
@@ -324,7 +188,7 @@ h("x", 1, 2);
 `,
     );
     const outPath = join(scratch, "rest-src");
-    const res = await compile(entry, { outPath, outDir: scratch, backend: frontendLane });
+    const res = await compile(entry, { outPath, outDir: scratch, backend: "wasm" });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.diagnostics[0]?.code).toBe("SC1090");
   });
@@ -341,7 +205,7 @@ h("x", 1, 2, 3);
 `,
     );
     const outPath = join(scratch, "rest-dst");
-    const res = await compile(entry, { outPath, outDir: scratch, backend: frontendLane });
+    const res = await compile(entry, { outPath, outDir: scratch, backend: "wasm" });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.diagnostics[0]?.code).toBe("SC2009");
   });
@@ -353,7 +217,7 @@ async function emittedIrText(name: string, source: string): Promise<string> {
   const entry = join(scratch, name);
   await writeFile(entry, source);
   const outPath = join(scratch, name.replace(/\.ts$/, ""));
-  const res = await compile(entry, { outPath: frontendLane === "wasm" ? `${outPath}.wasm` : outPath, outDir: scratch, backend: frontendLane, emitIr: true });
+  const res = await compile(entry, { outPath: `${outPath}.wasm`, outDir: scratch, backend: "wasm", emitIr: true });
   if (!res.ok) throw new Error(`refused: ${res.diagnostics[0]?.message}`);
   if (!res.irPath) throw new Error("compile ok but no irPath (emitIr not honored)");
   return readFile(res.irPath, "utf8");
@@ -400,7 +264,7 @@ console.log(String(make()));
     const entry = join(scratch, "2470-retrace.js");
     await writeFile(entry, source);
     const outPath = join(scratch, "2470-retrace");
-    const res = await compile(entry, { outPath: frontendLane === "wasm" ? `${outPath}.wasm` : outPath, outDir: scratch, backend: frontendLane, emitIr: true });
+    const res = await compile(entry, { outPath: `${outPath}.wasm`, outDir: scratch, backend: "wasm", emitIr: true });
     if (!res.ok) throw new Error(`refused: ${res.diagnostics[0]?.message}`);
     if (!res.irPath) throw new Error("compile ok but no irPath");
     const ir = await readFile(res.irPath, "utf8");
@@ -493,13 +357,6 @@ const ADDENDUM_SHAPES: { name: string; source: string; expected: string }[] = [
 
 describe("board #85 85-D3/D4 addendum: rev-85's F1-blast-radius shapes (ported, provenance cited)", () => {
   for (const shape of ADDENDUM_SHAPES) {
-    for (const backend of modernLanes(["llvm", "c"] as const)) {
-      test(`${backend}: ${shape.name}`, async () => {
-        const bin = await buildNative(`${shape.name}-${backend}.ts`, shape.source, backend, false);
-        const { stdout } = await execFileAsync(bin);
-        expect(stdout).toBe(shape.expected);
-      });
-    }
     test(`wasm: ${shape.name}`, async () => {
       const bin = await buildWasm(`${shape.name}-wasm.ts`, shape.source);
       const run = await runWasm(bin);

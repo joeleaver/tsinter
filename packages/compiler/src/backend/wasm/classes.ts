@@ -69,7 +69,7 @@ import {
   RUNTIME_STREAM_CLASSES,
   STRING,
 } from "../../ir/nodes.js";
-import { buildClassGraph, vtEntriesFor, type LlClassMeta, type LlVtSlot } from "../shared/class-graph.js";
+import { buildClassGraph, vtEntriesFor, type ClassMeta, type VtSlot } from "../shared/class-graph.js";
 import { type FieldType, I32, ModuleBuilder, type ValType } from "./module.js";
 
 /** `vt`'s slot on a HIERARCHY class: field 0, ahead of the flattened
@@ -101,7 +101,7 @@ export const ERR_IR_FIELDS = 3;
 
 /** One emitted class's wasm shape. */
 export interface ClassInfo {
-  meta: LlClassMeta;
+  meta: ClassMeta;
   /** The class's struct type index. */
   struct: number;
   /** Field name → struct field index — the flattened position, shifted
@@ -136,12 +136,12 @@ export interface ClassDeps {
    * signature. The emitter owns it because it must be the SAME interned
    * index a method function is declared with, or a directly-stored
    * funcref would not call_ref. */
-  slotFnType: (slot: LlVtSlot) => number;
+  slotFnType: (slot: VtSlot) => number;
   /** The function index to store in `slot` for `impl` — the method itself
    * when its `this` already IS the slot's, an adapter when the override
    * narrowed it. Null when no implementation function exists (see
    * vtGlobal's comment on unreachable slots). */
-  slotEntry: (slot: LlVtSlot, impl: LlClassMeta) => number | null;
+  slotEntry: (slot: VtSlot, impl: ClassMeta) => number | null;
   /** The shared builtin-error struct and its field declaration. The five
    * builtins ARE this struct (their class id became their vt, so one
    * declaration still covers the whole builtin hierarchy), and a user
@@ -175,7 +175,7 @@ export interface ClassDeps {
 }
 
 export class ClassBuilder {
-  private readonly metaMap: Map<string, LlClassMeta>;
+  private readonly metaMap: Map<string, ClassMeta>;
   private readonly infos = new Map<string, ClassInfo | null>();
   private readonly ciGlobals = new Map<string, number>();
   private readonly vtGlobals = new Map<string, number>();
@@ -227,7 +227,7 @@ export class ClassBuilder {
     return index;
   }
 
-  private newCiGlobal(meta: LlClassMeta): number {
+  private newCiGlobal(meta: ClassMeta): number {
     const ci = this.ci();
     return this.mb.addGlobal({ kind: "ref", nullable: false, typeIndex: ci }, false, (w) => {
       // Operands in field order: CI_PRE then CI_POST.
@@ -247,7 +247,7 @@ export class ClassBuilder {
 
   /** The class graph node — the SHARED numbering, and the slot lists a
    * virtual dispatch resolves against. */
-  meta(className: string): LlClassMeta | undefined {
+  meta(className: string): ClassMeta | undefined {
     return this.metaMap.get(className);
   }
 
@@ -275,7 +275,7 @@ export class ClassBuilder {
    * keying breakage from being silent is the upcast site's index
    * assertion (a compile-time check on the type-section indices, which
    * the key does distinguish), not the wasm type system. */
-  classObjType(meta: LlClassMeta, abiKey: string, thunkFn: number, strRef: ValType): number {
+  classObjType(meta: ClassMeta, abiKey: string, thunkFn: number, strRef: ValType): number {
     return this.mb.subStructType(
       `class:objT:${meta.root.def.name}:${abiKey}`,
       [
@@ -291,9 +291,8 @@ export class ClassBuilder {
   /** The interval a class OBJECT carries. A generic instantiation's class
    * object answers for its whole FAMILY — JS has one `Box` at runtime, so
    * `x instanceof Box` is true for every instantiation — while
-   * construction still runs the instantiation's own thunk. The native
-   * lanes take the same split (llvm/classes.ts's emitClassObjDefs). */
-  classObjInterval(meta: LlClassMeta): { pre: number; post: number } {
+   * construction still runs the instantiation's own thunk. */
+  classObjInterval(meta: ClassMeta): { pre: number; post: number } {
     const family = meta.def.genericOf === undefined ? undefined : this.metaMap.get(meta.def.genericOf);
     if (meta.def.genericOf !== undefined && family === undefined) {
       throw new Error(`wasm emitter bug: ${meta.def.name} names unknown generic family ${meta.def.genericOf}`);
@@ -314,7 +313,7 @@ export class ClassBuilder {
   /** Every errT-shaped class of the program (the builtin error classes and
    * the user classes rooted in one), in preorder — what an error's `vt`
    * interval can name (GH #135: `e.constructor` read off a dynamic error). */
-  errorClasses(): LlClassMeta[] {
+  errorClasses(): ClassMeta[] {
     return [...this.metaMap.values()].filter((m) => this.rootKind(m) === "error").sort((a, b) => a.pre - b.pre);
   }
 
@@ -354,7 +353,7 @@ export class ClassBuilder {
    * repeated (so an instance's vt still reads as a plain interval — see
    * `vtGlobal`), then one nullable funcref per slot in `root.slots`
    * order. Final: nothing subtypes a vtable. */
-  vttType(root: LlClassMeta): number {
+  vttType(root: ClassMeta): number {
     const fields: FieldType[] = [
       { storage: I32, mutable: false }, // CI_PRE
       { storage: I32, mutable: false }, // CI_POST
@@ -412,7 +411,7 @@ export class ClassBuilder {
     return index;
   }
 
-  private newVtGlobal(meta: LlClassMeta): number {
+  private newVtGlobal(meta: ClassMeta): number {
     const vtt = this.vttType(meta.root);
     const entries = vtEntriesFor(meta).map(({ slot, impl }) => ({
       fn: impl === null ? null : this.deps.slotEntry(slot, impl),
@@ -485,8 +484,8 @@ export class ClassBuilder {
    * at either call site. Every stream class's base chain also passes
    * through %EventEmitter further up still — never reached for the same
    * reason once the stream check has already answered. */
-  private rootKind(meta: LlClassMeta): "user" | "error" | "emitter" | "stream" | "runtime" {
-    for (let m: LlClassMeta | null = meta; m !== null; m = m.base) {
+  private rootKind(meta: ClassMeta): "user" | "error" | "emitter" | "stream" | "runtime" {
+    for (let m: ClassMeta | null = meta; m !== null; m = m.base) {
       if (RUNTIME_ERROR_CLASSES.has(m.def.name)) return "error";
       if (RUNTIME_STREAM_CLASSES.has(m.def.name)) return "stream";
       if (m.def.name === RUNTIME_EMITTER_CLASS) return "emitter";
@@ -508,7 +507,7 @@ export class ClassBuilder {
   /** Reserve, publish, map, define — in that order, so a field that
    * cycles back into this class (directly or through a vec/record) finds
    * a reserved index instead of recursing. */
-  private plan(meta: LlClassMeta): ClassInfo {
+  private plan(meta: ClassMeta): ClassInfo {
     const name = meta.def.name;
     // STAGE C: `%Writable` is the ONE runtime stream root whose OWN base
     // chain (RUNTIME_STREAM_CLASSES' `base` field, nodes.ts) does NOT
@@ -650,7 +649,7 @@ export class ClassBuilder {
    * field that cycles back up) AND takes the builtin-error path when the
    * base is one — planning %Error would mint a SECOND struct beside errT,
    * and the two would then disagree at every cast. */
-  private classOf(meta: LlClassMeta): ClassInfo {
+  private classOf(meta: ClassMeta): ClassInfo {
     const got = this.info(meta.def.name, undefined, true);
     if (got === null) {
       throw new Error(`wasm emitter bug: ${meta.def.name} is an emitted class's base but has no shape`);

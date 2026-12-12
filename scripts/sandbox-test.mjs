@@ -39,11 +39,8 @@ const caseShardedFiles = [...laneCaseShardedFiles, ...invariantCaseShardedFiles]
 const invariantRemoteFiles = [
   "packages/cli/test/flush.test.ts",
   "packages/cli/test/paths.test.ts",
-  "packages/compiler/src/library/int-infer.test.ts",
   "packages/compiler/test/cjs-lexer.test.ts",
-  "packages/compiler/test/emit-c.test.ts",
   "packages/compiler/test/ir.test.ts",
-  "packages/compiler/test/llvm-runtime-abi.test.ts",
   "packages/compiler/test/ts7/bench.test.ts",
   "packages/compiler/test/ts7/coverage.test.ts",
   "packages/compiler/test/ts7/facade.test.ts",
@@ -61,16 +58,12 @@ const invariantRemoteFiles = [
   "packages/runtime/test/path.test.ts",
   "packages/runtime/test/regex.test.ts",
   "tests/harness/island-surface.test.ts",
-  "tests/harness/library-mode.test.ts",
-  "tests/harness/library-profile.test.ts",
-  "tests/harness/linux-differential.test.ts",
   "tests/harness/oci-manifest.test.ts",
   "tests/harness/sandbox-config.test.ts",
   "tests/harness/sandbox-platform.test.ts",
   "tests/harness/shard.test.ts",
   "tests/harness/smoke.test.ts",
   "tests/harness/surface-manifest.test.ts",
-  "tests/harness/windows-differential.test.ts",
   "tests/harness/worktree-files.test.ts",
 ];
 
@@ -97,7 +90,6 @@ const remoteWorkspaceReset = workspaceResetCommand("/workspace");
 // Non-Darwin hosts retain the full portable remote suites without trying
 // to execute these macOS-specific contracts locally.
 const hostLaneContractFiles = [
-  "tests/harness/ffi.test.ts",
   "tests/harness/island.test.ts",
   "tests/harness/differential.test.ts",
   "tests/harness/server.test.ts",
@@ -105,8 +97,6 @@ const hostLaneContractFiles = [
   "tests/harness/event-loop.test.ts",
 ];
 const hostLaneContractPattern = [
-  "calls the manifest-bound archive across every v1 ABI class",
-  "a missing FFI symbol is an SC5004 diagnostic",
   "deep island recursion on a fiber is a catchable RangeError",
   "net-echo",
   "udp-loopback-pair",
@@ -116,16 +106,10 @@ const hostLaneContractPattern = [
 ].join("|");
 const hostInvariantContractFiles = [
   "tests/harness/island.test.ts",
-  "tests/harness/library-mode.test.ts",
   "tests/harness/regex.test.ts",
 ];
 const hostInvariantContractPattern = [
   "static hello-world stays in its size class",
-  "K1/K2/K8: scalar round-trips, symbol exactness, ambient audit",
-  "K3: buffer round-trips \\+ lifetime, auto-reset posture",
-  "K5: a trap delivers to the sink exactly once, host survives",
-  "K10: K4 under ASan \\+ RC audit",
-  "K10: K5/K7 under ASan",
   "regex-free programs never reference the regex runtime",
 ].join("|");
 

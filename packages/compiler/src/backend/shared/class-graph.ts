@@ -1,47 +1,43 @@
-/* The class graph shared by the WasmGC lanes (and, until milestone N4
- * deletes them, the C/LLVM ones): base/children links, the whole-program
+/* The WasmGC lanes' class graph: base/children links, the whole-program
  * preorder numbering behind O(1) instanceof, hierarchy membership and the
- * per-hierarchy virtual slot lists. Pure IR functions; lifted out of
- * backend/llvm/classes.ts unchanged (N4 PR 1). */
+ * per-hierarchy virtual slot lists. Pure IR functions. */
 import type { IrClassDef, IrFunction, IrModule } from "../../ir/nodes.js";
 
 /** One virtual method slot of a hierarchy: the ROOT-MOST declaring class
  * owns the slot; its declaration's IrFunction fixes the slot's ABI (the
  * frontend's override exactness makes every implementation identical). */
-export interface LlVtSlot {
+export interface VtSlot {
   method: string;
-  declarer: LlClassMeta;
+  declarer: ClassMeta;
   fn: IrFunction;
 }
 
-/** Per-class node of the class graph — the CEmitter ClassMeta shape. */
-export interface LlClassMeta {
+/** Per-class node of the class graph. */
+export interface ClassMeta {
   def: IrClassDef;
-  base: LlClassMeta | null;
-  children: LlClassMeta[];
-  root: LlClassMeta;
+  base: ClassMeta | null;
+  children: ClassMeta[];
+  root: ClassMeta;
   pre: number;
   post: number;
   hierarchy: boolean;
   /** Root classes: the hierarchy's slots in DFS-declaration order. */
-  slots: LlVtSlot[];
+  slots: VtSlot[];
 }
 
 /** The class graph: link base/children, number the forest in preorder
- * (roots and children in module class order — the SAME numbering the C
- * backend computes, so instanceof agrees between backends and with the
- * runtime's stamped error vtables), and compute each hierarchy's virtual
+ * (roots and children in module class order, so instanceof agrees between
+ * the WasmGC lanes and with the runtime's stamped error classes), and compute each hierarchy's virtual
  * slots — a class's method gets a slot iff no ancestor declares it AND some
- * strict descendant redeclares it (whole-program devirtualization).
- * Ported from the CEmitter constructor. */
-export function buildClassGraph(mod: IrModule, fnByName: Map<string, IrFunction>): Map<string, LlClassMeta> {
-  const metaMap = new Map<string, LlClassMeta>();
+ * strict descendant redeclares it (whole-program devirtualization). */
+export function buildClassGraph(mod: IrModule, fnByName: Map<string, IrFunction>): Map<string, ClassMeta> {
+  const metaMap = new Map<string, ClassMeta>();
   for (const cls of mod.classes ?? []) {
     metaMap.set(cls.name, {
       def: cls,
       base: null,
       children: [],
-      root: undefined as unknown as LlClassMeta,
+      root: undefined as unknown as ClassMeta,
       pre: 0,
       post: 0,
       hierarchy: false,
@@ -51,12 +47,12 @@ export function buildClassGraph(mod: IrModule, fnByName: Map<string, IrFunction>
   for (const meta of metaMap.values()) {
     if (meta.def.base === undefined) continue;
     const base = metaMap.get(meta.def.base);
-    if (!base) throw new Error(`llvm emitter bug: undeclared base class ${meta.def.base}`);
+    if (!base) throw new Error(`class graph bug: undeclared base class ${meta.def.base}`);
     meta.base = base;
     base.children.push(meta);
   }
   let preCounter = 0;
-  const number = (meta: LlClassMeta, root: LlClassMeta): void => {
+  const number = (meta: ClassMeta, root: ClassMeta): void => {
     meta.root = root;
     meta.pre = preCounter++;
     for (const c of meta.children) number(c, root);
@@ -66,10 +62,10 @@ export function buildClassGraph(mod: IrModule, fnByName: Map<string, IrFunction>
     if (meta.base === null) number(meta, meta);
     meta.hierarchy = meta.base !== null || meta.children.length > 0;
   }
-  const declares = (m: LlClassMeta, method: string): boolean => m.def.methods?.includes(method) ?? false;
-  const declaredBelow = (m: LlClassMeta, method: string): boolean =>
+  const declares = (m: ClassMeta, method: string): boolean => m.def.methods?.includes(method) ?? false;
+  const declaredBelow = (m: ClassMeta, method: string): boolean =>
     m.children.some((c) => declares(c, method) || declaredBelow(c, method));
-  const collectSlots = (m: LlClassMeta, root: LlClassMeta): void => {
+  const collectSlots = (m: ClassMeta, root: ClassMeta): void => {
     for (const method of m.def.methods ?? []) {
       let inherited = false;
       for (let a = m.base; a; a = a.base) inherited ||= declares(a, method);
@@ -79,7 +75,7 @@ export function buildClassGraph(mod: IrModule, fnByName: Map<string, IrFunction>
           // Abstract declarer: the slot ABI comes from any concrete
           // descendant implementation; none anywhere means the slot can
           // never dispatch (only abstract classes declare it) — skip.
-          const findImpl = (c: LlClassMeta): IrFunction | undefined => {
+          const findImpl = (c: ClassMeta): IrFunction | undefined => {
             for (const child of c.children) {
               const f = declares(child, method) && !child.def.abstractMethods?.includes(method)
                 ? fnByName.get(`%${child.def.name}.${method}`)
@@ -92,7 +88,7 @@ export function buildClassGraph(mod: IrModule, fnByName: Map<string, IrFunction>
           fn = findImpl(m);
           if (!fn) continue;
         }
-        if (!fn) throw new Error(`llvm emitter bug: missing method function %${m.def.name}.${method}`);
+        if (!fn) throw new Error(`class graph bug: missing method function %${m.def.name}.${method}`);
         root.slots.push({ method, declarer: m, fn });
       }
     }
@@ -107,17 +103,17 @@ export function buildClassGraph(mod: IrModule, fnByName: Map<string, IrFunction>
 /** The root's slot list as seen by one class: the implementation the class
  * dispatches to, or null outside the slot's declaring subtree / on a
  * fully-abstract chain (vtEntriesFor, ported). */
-export function vtEntriesFor(meta: LlClassMeta): { slot: LlVtSlot; impl: LlClassMeta | null }[] {
+export function vtEntriesFor(meta: ClassMeta): { slot: VtSlot; impl: ClassMeta | null }[] {
   return meta.root.slots.map((slot) => {
     if (!(slot.declarer.pre <= meta.pre && meta.pre <= slot.declarer.post)) {
       return { slot, impl: null };
     }
-    for (let c: LlClassMeta | null = meta; c; c = c.base) {
+    for (let c: ClassMeta | null = meta; c; c = c.base) {
       if (c.def.methods?.includes(slot.method) && !c.def.abstractMethods?.includes(slot.method)) {
         return { slot, impl: c };
       }
     }
     if (meta.def.abstract === true) return { slot, impl: null };
-    throw new Error(`llvm emitter bug: no implementation of ${slot.method} for ${meta.def.name}`);
+    throw new Error(`class graph bug: no implementation of ${slot.method} for ${meta.def.name}`);
   });
 }

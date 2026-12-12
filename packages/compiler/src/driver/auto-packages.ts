@@ -1,11 +1,9 @@
-/* Which npm packages --npm-static=auto and library mode compile. */
+/* Which npm packages --npm-static=auto compiles. */
 
-import type { SrcLoc } from "../ir/nodes.js";
 import { npmStaticIneligibleReason, npmStaticPackageOfPath, runtimeOfTypesTwin } from "../frontend/npm-static.js";
 import {
   canonicalBuiltinModule,
   isNodeTypesPath,
-  locOf,
   requiresOf,
   resolveNpmImport,
   type LoadResult,
@@ -14,30 +12,17 @@ import { resolveBareModule } from "../frontend/resolve.js";
 import { isJsSourceFileName, isRelativeSpecifier, npmPackageNameOf } from "../frontend/shared.js";
 import type { NpmStaticStatus } from "../coverage/report.js";
 
-/** --npm-static=auto (and library mode's mandatory twin): one throwaway
- * load finds every bare npm import the program's own modules make, then
- * the eligibility heuristics (npm-static.ts) pick the packages whose
- * shipped JS is worth attempting. Rejected candidates report their reason
- * so the coverage output says why auto skipped them.
- *
- * "lib" widens the scan to the STATIC-OR-REFUSE posture (a fallback
- * status is a build-stopping SC4020 there, never an island note):
- *   - opted-in packages' OWN files are scanned too — import statements
- *     and top-level requires alike — so runFrontend's fixpoint loop
- *     judges every bare edge the growing graph exposes (the executable
- *     lane leaves a package's deps to the island; the library lane has
- *     no island);
- *   - a bare specifier no TYPES resolution answers but whose runtime JS
- *     resolves (a package with no own .d.ts) is judged instead of
- *     skipped — it fails the bar by name, not as a generic import fence;
- *   - `judged` dedups across fixpoint iterations and `sites` records
- *     each package's first import site, the SC4020 anchor. */
+/** --npm-static=auto: one throwaway load finds every bare npm import the
+ * program's own modules make, then the eligibility heuristics
+ * (npm-static.ts) pick the packages whose shipped JS is worth attempting.
+ * Rejected candidates report their reason so the coverage output says why
+ * auto skipped them. Mode "deps" is auto's transitive pass over the
+ * opted-in packages' own files; `judged` dedups across its iterations. */
 export function detectAutoPackages(
   load: LoadResult,
   statuses: NpmStaticStatus[],
-  mode: "auto" | "lib" | "deps" = "auto",
+  mode: "auto" | "deps" = "auto",
   judged?: Set<string>,
-  sites?: Map<string, SrcLoc>,
   wasmGc = false,
 ): string[] {
   // package → the resolved types file AND the file whose import found it:
@@ -51,43 +36,31 @@ export function detectAutoPackages(
     // Auto's transitive pass (SEMANTICS.md S133 (m)): only the files of a
     // package already opted in, whose own imports Node follows.
     if (mode === "deps" && npmStaticPackageOfPath(sf.fileName) === null) continue;
-    const edges: { spec: string; loc: SrcLoc }[] = [];
+    const edges: string[] = [];
     for (const stmt of sf.statements) {
       if (ts7IsImportWithStringSpec(stmt)) {
-        edges.push({ spec: (stmt as { moduleSpecifier: { text: string } }).moduleSpecifier.text, loc: locOf(stmt) });
-      } else if (mode === "lib" || mode === "deps") {
+        edges.push((stmt as { moduleSpecifier: { text: string } }).moduleSpecifier.text);
+      } else if (mode === "deps") {
         // CJS packages spell their dep edges as top-level requires; the
         // import-statement scan alone would miss every one of them.
-        for (const req of requiresOf(stmt)) edges.push({ spec: req.spec, loc: locOf(req.node) });
+        for (const req of requiresOf(stmt)) edges.push(req.spec);
       }
     }
-    for (const { spec, loc } of edges) {
+    for (const spec of edges) {
       if (isRelativeSpecifier(spec) || spec.startsWith("node:") || spec.startsWith("#")) continue;
       // Bare builtin names ("fs", "path") are the builtin machinery's
-      // business (and the SC4005 async_free gate's, in library mode) —
-      // never npm candidates. Auto keeps its original path (the
+      // business — never npm candidates. Auto keeps its original path (the
       // @types/node answer skips them below), byte-for-byte.
       if (mode !== "auto" && canonicalBuiltinModule(spec) !== null) continue;
       const npm = resolveNpmImport(sf.fileName, spec);
       if (npm !== null && isNodeTypesPath(npm.typesFile)) continue;
-      if (npm === null) {
-        if (mode !== "lib") continue;
-        const js = resolveBareModule(sf.fileName, spec, "js-only");
-        if (js === null || judged!.has(js.packageName)) continue;
-        judged!.add(js.packageName);
-        sites!.set(js.packageName, loc);
-        statuses.push({ package: js.packageName, status: "fallback", detail: "it ships no own .d.ts declaration surface" });
-        continue;
-      }
+      if (npm === null) continue;
       // An import typed by its @types twin (`js-yaml` → @types/js-yaml)
       // is judged as the RUNTIME package it describes: that package's JS
       // is what would compile, and the twin is its declared surface (S133).
       const pkgName = runtimeOfTypesTwin(npm.packageName) ?? npm.packageName;
       if (judged?.has(pkgName)) continue;
-      if (!seen.has(pkgName)) {
-        seen.set(pkgName, { typesFile: npm.typesFile, fromFile: sf.fileName });
-        sites?.set(pkgName, loc);
-      }
+      if (!seen.has(pkgName)) seen.set(pkgName, { typesFile: npm.typesFile, fromFile: sf.fileName });
     }
   }
   const chosen: string[] = [];
@@ -98,13 +71,13 @@ export function detectAutoPackages(
       pkg,
       typesFile,
       jsEntry !== null && isJsSourceFileName(jsEntry.typesFile) ? jsEntry.typesFile : null,
-      mode !== "lib" && wasmGc,
+      wasmGc,
     );
     if (reason === null) chosen.push(pkg);
     // (A transitive dependency auto judges ineligible stays where it was —
     // its importer's JS loads it from the island — with no status line of
     // its own: the program never imports it.)
-    else if (mode !== "deps") statuses.push({ package: pkg, status: "fallback", detail: mode === "lib" ? reason : `auto: ${reason}` });
+    else if (mode !== "deps") statuses.push({ package: pkg, status: "fallback", detail: `auto: ${reason}` });
   }
   return chosen;
 }

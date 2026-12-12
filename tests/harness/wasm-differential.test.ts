@@ -10581,37 +10581,34 @@ describe("#227 fetch rows", () => {
     }
   }, 60000);
 
-  test("F-HOST-01 a fetch module imports evPoll and, last, tsinter.fetch and exports _loop; a module without fetch, or with only the AbortSignal statics, imports neither; the native lanes keep refusing a static fetch (SC2012)", async () => {
+  test("F-HOST-01 a fetch module imports evPoll and, last, tsinter.fetch and exports _loop; a module without fetch, or with only the AbortSignal statics, imports neither", async () => {
     const dir = mkdtempSync(join(tmpdir(), "fetch-host-"));
     try {
-      const build = async (src: string, backend: "wasm" | "c"): Promise<Awaited<ReturnType<typeof compile>>> => {
+      const build = async (src: string): Promise<Awaited<ReturnType<typeof compile>>> => {
         const path = join(dir, "main.ts");
         writeFileSync(path, src);
-        return compile(path, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "p"), outDir: dir, dynamic: false, backend });
+        return compile(path, { outPath: join(dir, "p.wasm"), outDir: dir, dynamic: false, backend: "wasm" });
       };
       const fetchSrc = "async function main(): Promise<void> {\n  try {\n    const r = await fetch(\"http://127.0.0.1:1/\");\n    console.log(`${r.status}`);\n  } catch {\n    console.log(\"failed\");\n  }\n}\nmain();\n";
-      const res = await build(fetchSrc, "wasm");
+      const res = await build(fetchSrc);
       if (!res.ok) throw new Error(`refused: ${res.diagnostics.map((d) => d.message).join("; ")}`);
       const mod = await WebAssembly.compile(readFileSync(res.binaryPath));
       const imports = WebAssembly.Module.imports(mod).map((i) => `${i.module}.${i.name}`);
       expect(imports.at(-1)).toBe("tsinter.fetch");
       expect(imports).toContain("tsinter.evPoll");
       expect(WebAssembly.Module.exports(mod).map((e) => e.name)).toContain("_loop");
-      const plain = await build("console.log(1);\n", "wasm");
+      const plain = await build("console.log(1);\n");
       if (!plain.ok) throw new Error("refused");
       const plainImports = WebAssembly.Module.imports(await WebAssembly.compile(readFileSync(plain.binaryPath))).map((i) => i.name);
       expect(plainImports).not.toContain("fetch");
       expect(plainImports).not.toContain("evPoll");
       // Only the AbortSignal statics: the values, no import and no loop.
-      const sigOnly = await build("const s = AbortSignal.timeout(5);\nconsole.log(`${s.aborted}`);\n", "wasm");
+      const sigOnly = await build("const s = AbortSignal.timeout(5);\nconsole.log(`${s.aborted}`);\n");
       if (!sigOnly.ok) throw new Error(`refused: ${sigOnly.diagnostics.map((d) => d.message).join("; ")}`);
       const sigImports = WebAssembly.Module.imports(await WebAssembly.compile(readFileSync(sigOnly.binaryPath))).map((i) => i.name);
       expect(sigImports).not.toContain("fetch");
       expect(sigImports).not.toContain("evPoll");
       expect((await runWasm(sigOnly.binaryPath)).stdout.toString("utf8")).toBe("false\n");
-      const native = await build(fetchSrc, "c");
-      expect(native.ok).toBe(false);
-      expect(native.ok ? [] : native.diagnostics.map((d) => d.code)).toContain("SC2012");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -1,15 +1,13 @@
-/* Math on every lane (SEMANTICS.md S100): every Math member, bit for bit
- * against the live Node that runs this suite, on the wasm, c and llvm lanes.
- * Every lane computes from ONE copy of V8's own code: the transcendentals are
- * V8 13.6's src/base/ieee754.cc, vendored once (packages/runtime/vendor/
- * v8-ieee754) -- the native lanes compile it as C++ (scr_ieee754.cc), the
- * WasmGC tier compiles the text generated from it (ieee754-src.ts, csubset.ts;
- * the drift test pins the two together) -- and the members V8 computes in its
- * builtins (pow, hypot, sign, f16round, ...) are ported once per runtime from
- * V8's source.
+/* Math on the wasm lane (SEMANTICS.md S100): every Math member, bit for bit
+ * against the live Node that runs this suite. The lane computes from V8's
+ * own code: the transcendentals are V8 13.6's src/base/ieee754.cc, vendored
+ * once (packages/runtime/vendor/v8-ieee754), which the WasmGC tier compiles
+ * from the text generated from it (ieee754-src.ts, csubset.ts; the drift
+ * test pins the two together) -- and the members V8 computes in its builtins
+ * (pow, hypot, sign, f16round, ...) are ported from V8's source.
  *
- * Each row class compiles ONE program per lane (a plain build: Math needs no
- * engine anywhere) and runs the SAME source under this process's Node
+ * Each row class compiles ONE program (a plain build: Math needs no
+ * engine) and runs the SAME source under this process's Node
  * (`--experimental-transform-types`); the stdouts must be equal byte for
  * byte. No expected value is typed by hand: the oracle is Node itself, so a
  * Node whose V8 computes other bits (a libm-trig build, an FMA-contracted
@@ -29,17 +27,17 @@
  * 1 ± 1e-3 and the function's own domain. The trig rows add multiples of pi/2,
  * near and far, and inputs that need __kernel_rem_pio2's long reduction.
  *
- * Row classes, per lane: IEEE (the 19 one-argument ieee754.cc members), ATAN2
+ * Row classes: IEEE (the 19 one-argument ieee754.cc members), ATAN2
  * (its sign/quadrant cross product), HYPOT (math.tq, arities 0 to 6), EXACT
  * (sqrt, sign, fround, f16round, clz32, imul, pow), DYN (dynamic arguments
  * through ToNumber), NAN (each NaN-returning path's bits, and the registered
  * number[] divergence), DISC (inputs on which a system libm or the original
  * fdlibm answers differently from Node -- the negative controls), DYNAMIC
  * (every member in a --dynamic build, which lowers them the same static way).
- * Per lane class: ENGINE (c, llvm, wasm: the embedded engine's OWN Math,
- * which scr_island_math.h points at the same functions), LINK (c: the ieee754 object is
- * linked exactly when a transcendental is called), LAZY (wasm: a module
- * carries only the C functions its Math members reach), CSUB (csubset.ts
+ * ENGINE (the embedded engine's OWN Math, which scr_island_math.h points
+ * at the same functions), ORDER and JS (argument evaluation and conversion
+ * order), LAZY (a module carries only the C functions its Math members
+ * reach), CSUB (csubset.ts
  * refuses, by name, the C it does not model, rather than compile it wrongly). */
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -54,7 +52,6 @@ import { CSubsetError } from "../src/backend/wasm/csubsetb/error.js";
 import { parseC } from "../src/backend/wasm/csubsetb/parse.js";
 import { ModuleBuilder } from "../src/backend/wasm/module.js";
 import { runWasm } from "./wasm-host.js";
-import { LEGACY_LANES, modernLanes } from "../../../tests/harness/legacy-lanes.js";
 
 let scratch: string;
 beforeAll(async () => {
@@ -214,9 +211,8 @@ function program(call: string, arity: number, inputs: number[]): string {
   ].join("\n");
 }
 
-type Lane = "wasm" | "c" | "llvm";
-// c and llvm are legacy lanes, off unless SCRIPTC_LEGACY_LANES=1 (tests/harness/legacy-lanes.ts).
-const LANES: Lane[] = modernLanes<Lane>(["wasm", "c", "llvm"]);
+const LANES = ["wasm"] as const;
+type Lane = (typeof LANES)[number];
 const execFileAsync = promisify(execFile);
 
 let serial = 0;
@@ -236,7 +232,7 @@ function onNode(src: string, entry: string): Promise<string> {
 }
 
 /** Compiles `src` for `lane` (a --dynamic build when `dynamic`) and runs it; runs the same source
- * under Node; returns both, and the wasm module or native binary path. */
+ * under Node; returns both, and the wasm module path. */
 async function onLane(
   lane: Lane,
   src: string,
@@ -246,20 +242,13 @@ async function onLane(
   const entry = join(scratch, `${id}.ts`);
   const text = (dynamic ? "// @dynamic\n" : "") + src;
   await writeFile(entry, text);
-  const binary = join(scratch, lane === "wasm" ? `${id}.wasm` : id);
+  const binary = join(scratch, `${id}.wasm`);
   const res = await compile(entry, { outPath: binary, outDir: scratch, backend: lane, dynamic });
   if (!res.ok) throw new Error(`${id} (${lane}) refused: ${res.diagnostics.map((d) => `${d.code}: ${d.message}`).join(" | ")}`);
-  let out: string;
-  if (lane === "wasm") {
-    const run = await runWasm(res.binaryPath);
-    expect(String(run.stderr)).toBe("");
-    expect(run.exitCode).toBe(0);
-    out = String(run.stdout);
-  } else {
-    const run = await execFileAsync(res.binaryPath, [], { encoding: "utf8", maxBuffer: 64 << 20 });
-    expect(run.stderr).toBe("");
-    out = run.stdout;
-  }
+  const run = await runWasm(res.binaryPath);
+  expect(String(run.stderr)).toBe("");
+  expect(run.exitCode).toBe(0);
+  const out = String(run.stdout);
   return { out, node: await onNode(text, entry), binary: res.binaryPath };
 }
 
@@ -403,8 +392,8 @@ describe.for(LANES)("EXACT: sqrt, sign, fround, f16round, clz32, imul, pow [%s]"
   ];
   test.for(cases)("EXACT %s", async ([name, call, arity, make]) => {
     const inputs = make();
-    // pow and `**` NaNs included: the native lanes run V8's math::pow over the C library pow Node
-    // calls, and the wasm tier computes the negative-base NaN the way that path does (board #158).
+    // pow and `**` NaNs included: the wasm tier computes the negative-base NaN the way V8's
+    // math::pow over the C library pow Node calls does (board #158).
     const { out, node } = await onLane(lane, program(call, arity, inputs));
     expectRows(name, inputs, arity, out, node);
   });
@@ -434,7 +423,7 @@ describe.for(LANES)("DYN [%s]", (lane) => {
   test("DYN: dynamic (any) arguments convert with ToNumber before the computation, as Node's Math does", async () => {
     const plain = await onLane(lane, DYN_SRC);
     expect(plain.out).toBe(plain.node);
-    // under --dynamic an `any` is an island value: the same conversion, through the engine on native
+    // under --dynamic an `any` is an island value: the same conversion
     const dynamic = await onLane(lane, DYN_SRC, true);
     expect(dynamic.out).toBe(dynamic.node);
   });
@@ -565,16 +554,15 @@ describe.for(LANES)("DYNAMIC [%s]", (lane) => {
   });
 });
 
-/* ── ENGINE: the embedded engine's own Math (native --dynamic) ──────────── */
+/* ── ENGINE: the embedded engine's own Math (--dynamic) ─────────────────── */
 
 /* Code the embedded engine evaluates itself (packages, a Math object reached as
- * a value, __island_eval) calls the ENGINE's Math members. scr_island.c points
- * them at the same functions the compiled program calls, so they answer
- * Node's bits too. Node runs the same JavaScript text through eval. The wasm
- * lane's engine (phase 2) runs the SAME override (scr_island_math.h) over the
- * same ieee754.cc compiled into engine.wasm, its pow bound to the module's
- * own %w.jsPow. */
-describe.for(modernLanes(["c", "llvm", "wasm"] as const))("ENGINE [%s]", (lane) => {
+ * a value, __island_eval) calls the ENGINE's Math members. The wasm lane's
+ * engine runs an override (scr_island_math.h) that points them at the same
+ * ieee754.cc compiled into engine.wasm, its pow bound to the module's own
+ * %w.jsPow, so they answer Node's bits too. Node runs the same JavaScript
+ * text through eval. */
+describe.for(LANES)("ENGINE [%s]", (lane) => {
   test("ENGINE: Math evaluated by the embedded engine answers Node's bits", async () => {
     const next = xorshift(0x2468ace013579bdfn);
     const xs: number[] = [...EDGES, ...nanInputs()];
@@ -599,12 +587,9 @@ describe.for(modernLanes(["c", "llvm", "wasm"] as const))("ENGINE [%s]", (lane) 
     const id = `e${serial++}`;
     const entry = join(scratch, `${id}.ts`);
     await writeFile(entry, src);
-    const res = await compile(entry, { outPath: join(scratch, lane === "wasm" ? `${id}.wasm` : id), outDir: scratch, backend: lane, dynamic: true });
+    const res = await compile(entry, { outPath: join(scratch, `${id}.wasm`), outDir: scratch, backend: lane, dynamic: true });
     if (!res.ok) throw new Error(`${id} refused: ${res.diagnostics.map((d) => `${d.code}: ${d.message}`).join(" | ")}`);
-    const run =
-      lane === "wasm"
-        ? { stdout: String((await runWasm(res.binaryPath)).stdout) }
-        : await execFileAsync(res.binaryPath, [], { encoding: "utf8", maxBuffer: 64 << 20 });
+    const run = { stdout: String((await runWasm(res.binaryPath)).stdout) };
     const nodeEntry = join(scratch, `${id}-node.mjs`);
     await writeFile(nodeEntry, nodeSrc);
     const node = await execFileAsync(process.execPath, [nodeEntry], { encoding: "utf8", maxBuffer: 64 << 20 });
@@ -616,29 +601,11 @@ describe.for(modernLanes(["c", "llvm", "wasm"] as const))("ENGINE [%s]", (lane) 
     // answer is bit-exact.
     const isNaNHex = (h: string | undefined): boolean => h !== undefined && /^[7f]ff/.test(h) && !/^[7f]ff0000000000000$/.test(h);
     const same = (g: string, w: string | undefined): boolean =>
-      g === w || (lane === "wasm" && isNaNHex(w) && g === "7ff8000000000000");
+      g === w || (isNaNHex(w) && g === "7ff8000000000000");
     const bad = got.map((g, i) => (same(g, want[i]) ? null : `#${i} engine=${g} node=${want[i]}`)).filter((x) => x !== null);
     expect(bad.slice(0, 5), "engine-evaluated Math answers that differ from Node").toEqual([]);
     expect(got.length).toBe(want.length);
   });
-});
-
-/* ── LINK: the ieee754 object joins a native link exactly when used ─────── */
-
-test.skipIf(!LEGACY_LANES)("LINK: a native binary carries V8's ieee754 code exactly when it calls a transcendental (or embeds the engine)", async () => {
-  const syms = async (bin: string): Promise<string[]> => {
-    const r = await execFileAsync("nm", [bin], { encoding: "utf8", maxBuffer: 64 << 20 });
-    return [...new Set([...r.stdout.matchAll(/\bscr_ieee754_[a-z0-9]+\b/g)].map((m) => m[0]))].sort();
-  };
-  const plain = await onLane("c", "const x: number = JSON.parse('2');\nconsole.log(Math.sqrt(x), Math.hypot(x, x), Math.floor(x / 3), x ** 0.5);\n");
-  expect(plain.out).toBe(plain.node);
-  expect(await syms(plain.binary)).toEqual([]);
-  const sin = await onLane("c", "const x: number = JSON.parse('2');\nconsole.log(Math.sin(x));\n");
-  expect(sin.out).toBe(sin.node);
-  expect(await syms(sin.binary)).toContain("scr_ieee754_sin");
-  const dyn = await onLane("c", "const x: number = JSON.parse('2');\nconsole.log(x + 1);\n", true);
-  expect(dyn.out).toBe(dyn.node);
-  expect(await syms(dyn.binary)).toContain("scr_ieee754_cbrt");
 });
 
 /* ── ORDER: every argument is evaluated before any is converted ───────── */
@@ -687,10 +654,10 @@ describe.for(LANES)("JS [%s]", (lane) => {
       const id = `js${serial++}`;
       const entry = join(scratch, `${id}.js`);
       await writeFile(entry, src);
-      const binary = join(scratch, lane === "wasm" ? `${id}.wasm` : id);
+      const binary = join(scratch, `${id}.wasm`);
       const res = await compile(entry, { outPath: binary, outDir: scratch, backend: lane, dynamic });
       if (!res.ok) throw new Error(`${id} refused: ${res.diagnostics.map((d) => `${d.code}: ${d.message}`).join(" | ")}`);
-      const out = lane === "wasm" ? String((await runWasm(res.binaryPath)).stdout) : (await execFileAsync(res.binaryPath, [], { encoding: "utf8" })).stdout;
+      const out = String((await runWasm(res.binaryPath)).stdout);
       const node = (await execFileAsync(process.execPath, [entry], { encoding: "utf8" })).stdout;
       expect(out, dynamic ? "--dynamic" : "plain").toBe(node);
     }

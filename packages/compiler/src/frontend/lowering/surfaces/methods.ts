@@ -105,9 +105,8 @@ export const STR_METHODS: Record<
   // lowering completes the default (lowerStringMethodCall).
   padStart: { method: "padStart", result: STRING, minArgs: 1, maxArgs: 2 },
   padEnd: { method: "padEnd", result: STRING, minArgs: 1, maxArgs: 2 },
-  // The lre-backed pair (ECMA Default Case Conversion, final sigma
-  // included — scr_regex.c): static now, no island needed; their presence
-  // flips the regex LINK switch (moduleUsesRegex).
+  // ECMA Default Case Conversion, final sigma included: static, no
+  // island needed.
   toLowerCase: { method: "toLowerCase", result: STRING, minArgs: 0, maxArgs: 0 },
   toUpperCase: { method: "toUpperCase", result: STRING, minArgs: 0, maxArgs: 0 },
   // The ES2024 well-formedness pair — no-ops over the runtime's

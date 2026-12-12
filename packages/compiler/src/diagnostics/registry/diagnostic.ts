@@ -14,54 +14,33 @@
  *            lowering cannot rely on (SC0006, SEMANTICS.md S136)
  *   SC1xxx  supported-TypeScript-not-yet: valid TS outside the current subset
  *   SC2xxx  scriptc type rules (types we cannot compile yet)
- *   SC3xxx  backend coverage: the program is compilable (the C backend
- *            builds it) but the selected alternate backend's tier does not
- *            include some IR construct yet (SC3001 — the LLVM backend's
- *            refusal, minted in driver/backend-refusals.ts from LlvmUnsupportedError);
- *            SC3002 — the WasmGC backend's island engine artifact
+ *   SC3xxx  backend coverage: the program is valid but the WasmGC tier
+ *            does not include some IR construct yet (SC3001 — minted in
+ *            driver/backend-refusals.ts from WasmUnsupportedError, and by
+ *            driver/compile.ts for what the wasm-native translator, the
+ *            runner's host or the target cannot take); SC3002 — the WasmGC
+ *            backend's island engine artifact
  *            (vendor/quickjs-ng-wasm/engine.wasm) failed its sha256 or
  *            shape check (engine.ts EngineFormatError): an installation
- *            fault, not a program one; SC3003 — a bigint on the legacy
- *            C/LLVM lanes (driver/backend-refusals.ts legacyBigintRefusal: only the WasmGC
- *            lanes represent BigInt)
- *   SC4xxx  library-mode/profile refusals (the library-emission mode): profile
- *            malformed (SC4001), export unresolved (SC4002), unmappable
- *            signature (SC4003), async/generator export (SC4004), the
- *            async_free graph requirement (SC4005), island/dynamic on the
- *            library path (SC4006), generic export signatures (SC4007),
- *            contract-sidecar projection (SC4009), multi-site type
- *            declarations feeding a tabled type (SC4010), conditional/
- *            mapped types producing a tabled type (SC4011), the
- *            inbound-bytes host-contract runtime trap (SC4012 — a
- *            structured trap-teaching code, not a refusal), the
- *            runtime detected-trap family SC4013–SC4019 (RUNTIME codes
- *            like SC4012, classified by the library trap funnel —
- *            LIB_RUNTIME_TRAP_CODES in library.ts), and npm packages a library
- *            graph imports that fail the npm-static eligibility bar
- *            (SC4020 — static-or-refuse; eligible packages compile
- *            statically instead), the ask-5 determinism fence
- *            denial (SC4008 — a profile-fenced manifest surface reached
- *            by the compiled library module graph), and the ask-4
- *            integer-boundary refusals — one code per failed obligation,
- *            the catch-all-split convention (distinct user stories get
- *            distinct codes): representability (SC4021 — the literal's
- *            source spelling does not round-trip f64), wholeness
- *            (SC4022 — may-be-NaN or may-be-fractional at a declared
- *            i64/u64 slot), and range (SC4023 — the proven interval does
- *            not fit ±(2^53 − 1), or is negative at a u64 slot)
- *            Library mode on the WasmGC lane (docs/design/wasm-library-
- *            mode.md) reuses SC4002/SC4003/SC4004/SC4007 with its own texts
- *            (wasmLib* in wasm-library.ts) and adds: an ambient binding nothing defines
- *            (SC4024), an import over the profile's wasm-arity cap
+ *            fault, not a program one. SC3003 (a bigint on the legacy
+ *            C/LLVM lanes) — retired at N4 with those lanes, do not reuse.
+ *   SC4xxx  library mode (docs/design/wasm-library-mode.md, the WasmGC
+ *            lane's): export unresolved (SC4002), a boundary signature
+ *            that does not fit its classes (SC4003), an async/generator
+ *            export (SC4004), a generic export signature (SC4007) — texts
+ *            are wasmLib* in wasm-library.ts — an ambient binding nothing
+ *            defines (SC4024), an import over the profile's wasm-arity cap
  *            (SC4025), a capability the closed import world refuses
  *            (SC4026 — a clock, entropy, timers, process, node:*, the
  *            console, GC-timed surface, top-level await, the dynamic
- *            engine), and a malformed format-2 profile (SC4027)
- *   SC5xxx  native FFI: malformed manifests (SC5001), a configured
- *            binding that is not an ambient function declaration
- *            (SC5002), and a TypeScript signature that does not match its
- *            declared native ABI classes (SC5003), and native toolchain
- *            failures while applying a valid profile (SC5004)
+ *            engine), and a malformed format-2 profile (SC4027).
+ *            SC4001, SC4005, SC4006 and SC4008–SC4023 belonged to the
+ *            legacy C-archive library mode (format-1 profiles, the
+ *            contract sidecar, its runtime trap codes and integer slots)
+ *            — retired at N4 with it, do not reuse. SC4002/SC4003/SC4004/
+ *            SC4007 keep only their WasmGC library-mode meaning.
+ *   SC5xxx  native FFI (SC5001–SC5004) — retired at N4 with the C/LLVM
+ *            lanes and FFI, do not reuse the band's codes.
  *   SC9xxx  internal compiler errors (still source-anchored): SC9001 a
  *            compiler bug found at compile time, SC9002 a body's missing
  *            return reached at run time, SC9003 a narrowing assert mode's

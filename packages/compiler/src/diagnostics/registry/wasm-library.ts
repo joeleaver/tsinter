@@ -2,7 +2,14 @@
  * its texts for SC4002/SC4003/SC4004/SC4007, and its own codes SC4024
  * (an ambient binding nothing defines), SC4025 (an import over the
  * wasm-arity cap) and SC4026 (a capability the closed import world
- * refuses). */
+ * refuses).
+ *
+ * Retired at N4 with the legacy C-archive library mode (library.ts, deleted),
+ * do not reuse: SC4001 (malformed format-1 profile), SC4005 (async_free
+ * graph), SC4006 (island on the library path), SC4008 (determinism fence),
+ * SC4009–SC4011 (contract sidecar), SC4012–SC4019 (runtime trap codes),
+ * SC4020 (npm static-or-refuse), SC4021–SC4023 (integer slots). The FFI
+ * band SC5001–SC5004 (ffi.ts, deleted) is retired with FFI. */
 import type { SrcLoc } from "../../ir/nodes.js";
 import type { ScrDiagnostic } from "./diagnostic.js";
 

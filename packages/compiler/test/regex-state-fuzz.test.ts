@@ -1,4 +1,4 @@
-/* Board #301: the stateful regex surface, fuzzed against Node on every lane.
+/* Board #301: the stateful regex surface, fuzzed against Node.
  *
  * A seeded generator writes ONE program: per row, a regex LITERAL (so a
  * function replacer's parameters are positional at compile time), a
@@ -14,17 +14,14 @@
  * matcher's re-entrancy rests on (backend/wasm/regex-stateb/replace.ts:
  * the replacer runs only after every match is collected).
  *
- * Required: wasm, c and llvm print exactly Node's output. The printing
- * steers clear of the registered divergences the rows are not about: a
- * capture that did not participate in an exec/match ROW prints through
- * `?? ""` (S064 — "" on the c and llvm lanes, undefined in Node and on
- * the WasmGC lanes; replacers get
- * Node's exact undefined and print it), and on a subject holding astral
- * characters slices print as lengths (the native lanes' strings cannot hold
- * a lone surrogate — S002's native arm).
+ * Required: wasm prints exactly Node's output. The printing dates from
+ * when the retired C and LLVM lanes ran too, and still steers clear of the
+ * divergences they had: a capture that did not participate in an
+ * exec/match ROW prints through `?? ""` (S064), replacers get Node's exact
+ * undefined and print it, and on a subject holding astral characters slices
+ * print as lengths (S002's native arm).
  *
- * REGEX_STATE_ROWS / REGEX_STATE_SEED widen or move the sweep;
- * SCRIPTC_SAN=1 builds the native lanes with ASan + the RC audit. */
+ * REGEX_STATE_ROWS / REGEX_STATE_SEED widen or move the sweep. */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -32,9 +29,6 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
 import { runWasm } from "./wasm-host.js";
-import { modernLanes } from "../../../tests/harness/legacy-lanes.js";
-
-const SAN = process.env["SCRIPTC_SAN"] === "1";
 
 /** mulberry32 */
 function rng(seed: number): () => number {
@@ -185,8 +179,8 @@ function genProgram(rows: number, seed: number): string {
   return out.join("\n") + "\n";
 }
 
-describe("board #301: stateful regex methods, every lane = Node", () => {
-  test("generated rows: wasm = c = llvm = Node", async () => {
+describe("board #301: stateful regex methods, wasm = Node", () => {
+  test("generated rows: wasm = Node", async () => {
     const rows = Number(process.env["REGEX_STATE_ROWS"] ?? 400);
     const seed = Number(process.env["REGEX_STATE_SEED"] ?? 0x301);
     const dir = mkdtempSync(join(tmpdir(), "tsinter-regex-state-"));
@@ -194,15 +188,9 @@ describe("board #301: stateful regex methods, every lane = Node", () => {
     writeFileSync(entry, genProgram(rows, seed));
     if (process.env["REGEX_STATE_DUMP"]) writeFileSync(process.env["REGEX_STATE_DUMP"], genProgram(rows, seed));
     const node = execFileSync(process.execPath, [entry], { maxBuffer: 1 << 30 }).toString();
-    const outs: Record<string, string> = {};
-    // c and llvm are legacy lanes, off unless SCRIPTC_LEGACY_LANES=1 (tests/harness/legacy-lanes.ts)
-    const lanes = modernLanes(["wasm", "c", "llvm"] as const);
-    for (const lane of lanes) {
-      const outPath = join(dir, lane === "wasm" ? "regex-state.wasm" : `regex-state-${lane}`);
-      const res = await compile(entry, { outPath, outDir: join(dir, `out-${lane}`), backend: lane, sanitize: lane !== "wasm" && SAN });
-      if (!res.ok) throw new Error(`${lane}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}`);
-      outs[lane] = lane === "wasm" ? (await runWasm(res.binaryPath)).stdout : execFileSync(res.binaryPath, { maxBuffer: 1 << 30 }).toString();
-    }
+    const res = await compile(entry, { outPath: join(dir, "regex-state.wasm"), outDir: join(dir, "out-wasm"), backend: "wasm" });
+    if (!res.ok) throw new Error(`wasm: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}`);
+    const wasm = (await runWasm(res.binaryPath)).stdout;
     rmSync(dir, { recursive: true, force: true });
     const firstDiff = (a: string, b: string): string | null => {
       if (a === b) return null;
@@ -214,6 +202,6 @@ describe("board #301: stateful regex methods, every lane = Node", () => {
     const lines = node.split("\n").length;
     console.log(`regex state fuzz: ${rows} rows, seed ${seed}, ${lines} output lines`);
     expect(lines).toBeGreaterThan(rows);
-    for (const lane of lanes) expect(firstDiff(node, outs[lane]!), lane).toBe(null);
+    expect(firstDiff(node, wasm), "wasm").toBe(null);
   }, 1_800_000);
 });

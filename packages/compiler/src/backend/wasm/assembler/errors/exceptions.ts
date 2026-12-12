@@ -4,7 +4,7 @@
  * highWaterMark, an unknown encoding), and the named traps and refusals.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import type { LlClassMeta } from "../../../shared/class-graph.js";
+import type { ClassMeta } from "../../../shared/class-graph.js";
 import { CI_PRE, CLASS_VT, type ClassInfo } from "../../classes.js";
 import { Code } from "../../code.js";
 import { addZeroTailType } from "../../codeb/state.js";
@@ -134,7 +134,7 @@ export const errorsExceptionsPart = {
    * with no relation to C at all (an ordinary user class thrown into a
    * handler asking about Error); the interval simply answers false.
    * Leaves an i32. Shared by caughtTest's instanceof and caughtCheck. */
-  emitCaughtIsClass(meta: LlClassMeta, c: number): void {
+  emitCaughtIsClass(meta: ClassMeta, c: number): void {
     const exc = this.exc();
     const code = this.fn.code;
     code.localGet(c);

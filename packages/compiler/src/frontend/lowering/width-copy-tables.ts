@@ -42,7 +42,7 @@ export const PURE_LIB = /^(math|num|number|string|str|insp|json|path|date|sym|bu
 
 /** Node kinds that cross into the runtime, the host or the embedded engine
  * with a program value that may be (or hold) a function. */
-export const RUNTIME_KINDS = new Set(["dynCall", "dynInvoke", "jsMarshal", "jsExit", "jsView", "jsUnview", "jsBridgePromise", "ffiCall", "hostCall", "newPromise", "promiseWithResolvers", "dynFrom", "dynCheck"]);
+export const RUNTIME_KINDS = new Set(["dynCall", "dynInvoke", "jsMarshal", "jsExit", "jsView", "jsUnview", "jsBridgePromise", "hostCall", "newPromise", "promiseWithResolvers", "dynFrom", "dynCheck"]);
 
 /** Pass-through checks: they answer their argument unchanged. */
 export const PASS_THROUGH = /^%(undef\.(fence|recv|iter)|in\.undefrecv|u2\.exact)\./;
