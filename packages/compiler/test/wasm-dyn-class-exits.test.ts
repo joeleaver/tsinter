@@ -334,6 +334,19 @@ console.log("before");
 console.log(G.k(new G()));`,
   },
   {
+    id: "DCX-PRV-09 a field path or compound update narrowed to a subclass still takes a base instance",
+    src: `class G {
+  #k = 3;
+  #m(): number { return this.#k; }
+  static isH(v: unknown): v is H { return typeof v === "object" && v !== null; }
+  static k(b: { v: unknown }): number { if (G.isH(b.v)) { return b.v.#k + b.v.#m(); } return -1; }
+  static bump(v: unknown): number { if (G.isH(v)) { v.#k += 1; return v.#k; } return -1; }
+}
+class H extends G { h = 1; }
+console.log(G.k({ v: new G() }), G.k({ v: new H() }), G.bump(new G()), G.bump(new H()));
+try { G.k({ v: {} }); } catch (e) { console.log((e as Error).name, (e as Error).message); }`,
+  },
+  {
     id: "DCX-CAST-01 (bag.k as G).index after storing a G under an unknown-valued index signature (Playweft physics.ts)",
     src: `class G { index = 7; }
 const bag: { readonly [k: string]: unknown } = { exclude: new G() };

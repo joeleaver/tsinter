@@ -70,11 +70,10 @@ export function privateReceiverGuard(L: Lowerer, expr: ts.Expression, out: IrExp
   // (A plain assignment is lowered whole by lowerDynPrivateAssign; one
   // reaching here is a form it does not serve.)
   if (use === "write") L.unsupported("SC1090", access, `assigning '${m.name}' of a dynamic value in this position (assign it as a statement or an expression of its own)`);
-  const slot = L.mapTypeOf(L.typeOf(top as ts.Expression));
-  if (slot?.kind !== "object") {
-    L.unsupported("SC1090", access, `${use === "update" ? "updating" : "using"} '${m.name}' of a value typed '${L.checker.typeToString(L.typeOf(top))}' this way (read, assign or call it, or narrow the value to its class first)`);
-  }
-  return privateGuard(L, out, m, use, slot, access, locOf(access));
+  // Into the declaring class, whatever tsc narrowed the value to (a
+  // subclass, a union of classes): the brand is all the access needs, and
+  // a base-class instance holds it.
+  return privateGuard(L, out, m, use, { kind: "object", className: m.info.def.name }, access, locOf(access));
 }
 
 /** The receiver of a read or call the island test claims, lowered and
