@@ -62,8 +62,9 @@ jobs:
   # The PR's own rows: every vitest file the PR adds or modifies, whole.
   # The checkout is the PR's merge commit, so its first parent is the base
   # tip and the diff between them is exactly what the PR changes.
-  # Plus the part registries: a PR that touches the wasm backend's source
-  # or installPart's (packages/compiler/src/partial-class/) also runs every wasm-install-part*.test.ts. Those check that each builder's
+  # Plus the part registries: a PR that touches the wasm backend's source or
+  # installPart's (packages/compiler/src/partial-class/) also runs every
+  # wasm-install-part*.test.ts. Those check that each builder's
   # parts are installed on its prototype, so a PR that adds a part without
   # registering it breaks them without editing them (#452 reached develop so).
   changed:
@@ -98,7 +99,7 @@ jobs:
             echo "Part-registry tests (the PR touches packages/compiler/src/backend/wasm/ or partial-class/):"
             cat "$RUNNER_TEMP/registry-tests.txt"
           else
-            echo "No part-registry tests: the PR does not touch packages/compiler/src/backend/wasm/."
+            echo "No part-registry tests: the PR touches neither packages/compiler/src/backend/wasm/ nor partial-class/."
           fi
       - uses: ./.github/actions/linux-toolchain
       # --passWithNoTests: a legacy-only file (tests/harness/legacy-lanes.ts)

@@ -55,7 +55,16 @@ const OTHER = [
   // The PR tier runs the part-registry tests when a PR touches the
   // backend; installPart itself now lives outside it, so a change to it
   // must trigger them too.
-  [".github/workflows/ci-pr.yml", "  # Plus the part registries: a PR that touches the wasm backend's source\n  # also runs", "  # Plus the part registries: a PR that touches the wasm backend's source\n  # or installPart's (packages/compiler/src/partial-class/) also runs"],
+  [
+    ".github/workflows/ci-pr.yml",
+    "  # Plus the part registries: a PR that touches the wasm backend's source\n  # also runs every wasm-install-part*.test.ts. Those check that each builder's\n",
+    "  # Plus the part registries: a PR that touches the wasm backend's source or\n  # installPart's (packages/compiler/src/partial-class/) also runs every\n  # wasm-install-part*.test.ts. Those check that each builder's\n",
+  ],
+  [
+    ".github/workflows/ci-pr.yml",
+    'echo "No part-registry tests: the PR does not touch packages/compiler/src/backend/wasm/."',
+    'echo "No part-registry tests: the PR touches neither packages/compiler/src/backend/wasm/ nor partial-class/."',
+  ],
   [".github/workflows/ci-pr.yml", "| grep '^packages/compiler/src/backend/wasm/' > /dev/null; then", "| grep -E '^packages/compiler/src/(backend/wasm|partial-class)/' > /dev/null; then"],
   [".github/workflows/ci-pr.yml", 'echo "Part-registry tests (the PR touches packages/compiler/src/backend/wasm/):"', 'echo "Part-registry tests (the PR touches packages/compiler/src/backend/wasm/ or partial-class/):"'],
   ["AGENTS.md", "when the PR touches `packages/compiler/src/backend/wasm/` |", "when the PR touches `packages/compiler/src/backend/wasm/` or `packages/compiler/src/partial-class/` |"],
