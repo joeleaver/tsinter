@@ -189,7 +189,7 @@ nobody waits on them.
 |---|---|---|---|
 | **PR** | every PR (into `develop` or `main`) | `ci-pr.yml` → `PR tier` | `pnpm lint`; `pnpm typecheck` (tsc `--noEmit`, compiler and CLI); the CI shard-list guard (`tests/harness/ci-shard-list.test.ts`); the wasm census (`wasm-differential.test.ts` with `SCRIPTC_WASM_REFUSALS=1`, split by case over 3 jobs); every test file the PR adds or modifies, whole; the part-registry tests (`packages/compiler/test/wasm-install-part*.test.ts`) when the PR touches `packages/compiler/src/backend/wasm/` |
 | **Landing** | every push to `develop`; every PR into `main`; on demand | `ci-landing.yml` → `Landing tier` (required on `main`) | the full suite, `SCRIPTC_NO_CACHE=1 vitest run`, on Linux x64 with the toolchain of `scripts/cloud-setup.sh` (Node 24.18.1, clang 21.1.8, wasmtime 47), 3 shards |
-| **Release** | every push to `main` (promotion); nightly on `develop`; on demand; PRs that edit `ci-release.yml` | `ci-release.yml` → `Release tier`; `release.yml` publishes only a `main` commit this passed on | the Windows CLI smoke (path regressions, the Sandbox path row, `tsinter run` through zig). No macOS jobs: see below |
+| **Release** | every push to `main` (promotion); nightly on `develop`; on demand; PRs that edit `ci-release.yml` | `ci-release.yml` → `Release tier`; `release.yml` publishes only a `main` commit this passed on | the Windows CLI smoke (path regressions, the Sandbox path row, a `--backend wasm` build run under Node, and the flagless native build's named SC3001 `wasm-native:target` refusal). No macOS jobs: see below |
 
 "Tests of what changed" in the PR tier means the PR's own test files plus the
 census, plus the part-registry tests for any change to the wasm backend's
