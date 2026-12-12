@@ -2,8 +2,9 @@
  * class arms (SEMANTICS.md S115's class amendment): the instance a
  * class-instance view holds, subclasses included, or a stop by name. One
  * rule for every exit — the implicit coercion into a typed slot
- * (coerceInto), an explicit cast `v as C` (lowerDynCastTo) and a read
- * tsc narrowed to the class (maybeNarrow) — so they cannot drift. */
+ * (coerceInto), an explicit cast `v as C` (lowerDynCastTo) and the
+ * instance a private member access checked the brand of
+ * (exprs/private-guard.ts) — so they cannot drift. */
 import type { Lowerer } from "./lowerer.js";
 import { JSVAL, isUnitType, type IrExpr, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import { classUnionExitHelper, classUnview, viewableClass } from "./class-views.js";

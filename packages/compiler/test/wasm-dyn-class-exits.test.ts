@@ -3,11 +3,12 @@
  *   - `String(h)` on a union with an object arm converts arm by arm, the
  *     arms the checker narrowed away skipped (exprs/union-to-string.ts);
  *   - `#x in v` on a dynamic value is the declaring class's run-time
- *     instance test, and a read tsc narrowed to a class (`#x in v`,
- *     `v instanceof C`) unwraps the instance its view holds
- *     (exprs/private-in.ts, exprs/narrowing.ts dynClassNarrow) — only
- *     where that test proved the narrowing (dyn-class-guard.ts): a type
- *     predicate or an assertion function leaves the read dynamic;
+ *     instance test (exprs/private-in.ts); a narrowing to a class leaves a
+ *     dynamic value dynamic, its public members reached through its view;
+ *   - a private member read, written or called through a dynamic value
+ *     (narrowed by `instanceof`, `#x in`, a predicate or an assertion, or
+ *     typed `any`) makes Node's own brand check where Node makes it, with
+ *     Node's TypeError (exprs/private-guard.ts, exprs/private-dyn.ts);
  *   - an explicit cast `v as C` and the store of a class instance under an
  *     `unknown`-valued index signature take S115's class amendment's
  *     exit and entrance (dyn-class-exit.ts) — a failing cast stops at the
@@ -164,6 +165,175 @@ console.log(read(JSON.parse('{"n":8}')), read(new G()));
 try { read(4); } catch (e) { console.log((e as Error).message); }`,
   },
   {
+    id: "DCX-PRED-03 a value reassigned after instanceof, then narrowed again by a predicate (early exit too): its read stays dynamic",
+    src: `class G { n = 1; }
+function isG(v: unknown): v is G { return typeof v === "object" && v !== null && "n" in v; }
+let o: unknown = new G();
+if (o instanceof G) { o = JSON.parse('{"n":7}'); if (isG(o)) console.log(o.n); }
+const early = (start: unknown): number => {
+  let v: unknown = start;
+  if (!(v instanceof G)) return -1;
+  v = JSON.parse('{"n":8}');
+  if (!isG(v)) return -2;
+  return v.n;
+};
+console.log(early(new G()), early(5));`,
+  },
+  {
+    id: "DCX-PRED-04 an early exit on instanceof, a reassignment, then an assertion function: the read stays dynamic",
+    src: `class G { n = 1; }
+function assertG(v: unknown): asserts v is G {
+  if (typeof v !== "object" || v === null) throw new Error("not an object");
+}
+const f = (start: unknown): number => {
+  let v: unknown = start;
+  if (!(v instanceof G)) return -1;
+  v = { n: 9 };
+  assertG(v);
+  return v.n + 1;
+};
+console.log(f(new G()), f("x"));`,
+  },
+  {
+    id: "DCX-PRV-01 x.#k and x.#m() on a predicate-narrowed value: Node's brand check at the access (instance, subclass, plain object, primitive)",
+    src: `class G {
+  #k = 3;
+  #m(): number { return this.#k + 1; }
+  static get(x: unknown): number { return G.isG(x) ? x.#k : -1; }
+  static call(x: unknown): number { return G.isG(x) ? x.#m() : -1; }
+  static isG(v: unknown): v is G { return typeof v === "object" && v !== null; }
+}
+console.log(G.get(new G()), G.call(new G()));
+try { console.log(G.get({})); } catch (e) { console.log((e as Error).name, (e as Error).message); }
+try { console.log(G.call({})); } catch (e) { console.log((e as Error).name, (e as Error).message); }`,
+  },
+  {
+    id: "DCX-PRV-02 read and call through a predicate: subclass instances pass, plain objects, primitives and null throw Node's TypeErrors",
+    src: `class G {
+  #k = 3;
+  #m(d: number): number { return this.#k + d; }
+  static get(x: unknown): number { return G.isG(x) ? x.#k : -1; }
+  static call(x: unknown): number { return G.isG(x) ? x.#m(10) : -1; }
+  static isG(v: unknown): v is G { return typeof v === "object" && v !== null; }
+}
+class H extends G {}
+const probe = (f: () => number): void => {
+  try { console.log(f()); } catch (e) { console.log((e as Error).name + ": " + (e as Error).message); }
+};
+probe(() => G.get(new G())); probe(() => G.get(new H())); probe(() => G.get({})); probe(() => G.get(null));
+probe(() => G.call(new G())); probe(() => G.call(new H())); probe(() => G.call({ k: 3 })); probe(() => G.call(5));`,
+  },
+  {
+    id: "DCX-PRV-03 private writes on a predicate-narrowed value: field, setter, compound and ++, assignment as a value; the check runs after the right side",
+    src: `class G {
+  #k = 3;
+  set #s(v: number) { this.#k = v * 2; }
+  static isG(v: unknown): v is G { return v !== undefined; }
+  static put(x: unknown, v: number): number {
+    if (!G.isG(x)) return -1;
+    x.#k = (console.log("rhs", v), v);
+    return G.read(x);
+  }
+  static viaSetter(x: unknown, v: number): number {
+    if (!G.isG(x)) return -1;
+    x.#s = v;
+    return G.read(x);
+  }
+  static bump(x: unknown): number {
+    if (!G.isG(x)) return -1;
+    x.#k += 5;
+    x.#k++;
+    return G.read(x);
+  }
+  static read(x: G): number { return x.#k; }
+  static asValue(r: unknown): number { if (G.isG(r)) { const y = (r.#k = 40); return y + 1; } return 0; }
+}
+const probe = (f: () => number): void => {
+  try { console.log(f()); } catch (e) { console.log((e as Error).name + ": " + (e as Error).message); }
+};
+const g = new G();
+probe(() => G.put(g, 4)); probe(() => G.put({}, 5)); probe(() => G.put(null, 6));
+probe(() => G.viaSetter(g, 7)); probe(() => G.viaSetter([], 8)); probe(() => G.viaSetter(null, 8));
+probe(() => G.bump(g)); probe(() => G.bump({ k: 1 }));
+probe(() => G.asValue(g)); probe(() => G.asValue({}));
+probe(() => G.read(g));`,
+  },
+  {
+    id: "DCX-PRV-04 private read, update and call through 'any' and through a narrowed field path",
+    src: `class G {
+  #k = 3;
+  slot: unknown = null;
+  #twice(): number { return this.#k * 2; }
+  static viaAny(x: any): number { if (x instanceof G) { x.#k++; return x.#k + x.#twice(); } return -1; }
+  static viaPath(g: G): number { const s = g.slot; if (G.isG(g.slot)) { const old = g.slot.#k++; return old * 100 + g.slot.#k + (s === g.slot ? 1000 : 0); } return -1; }
+  static isG(v: unknown): v is G { return typeof v === "object"; }
+}
+const probe = (f: () => number): void => {
+  try { console.log(f()); } catch (e) { console.log((e as Error).name + ": " + (e as Error).message); }
+};
+probe(() => G.viaAny(new G())); probe(() => G.viaAny({}));
+const g = new G(); g.slot = new G();
+probe(() => G.viaPath(g));
+g.slot = { k: 1 };
+probe(() => G.viaPath(g));
+g.slot = null;
+probe(() => G.viaPath(g));`,
+  },
+  {
+    id: "DCX-PRV-05 an Error subclass's private field through a predicate: the error itself passes, a plain Error throws",
+    src: `class AppError extends Error {
+  #code = 7;
+  static isApp(v: unknown): v is AppError { return v instanceof Error; }
+  static codeOf(v: unknown): number { return AppError.isApp(v) ? v.#code : -1; }
+}
+const probe = (f: () => number): void => {
+  try { console.log(f()); } catch (e) { console.log((e as Error).name + ": " + (e as Error).message); }
+};
+probe(() => AppError.codeOf(new AppError("m"))); probe(() => AppError.codeOf(new Error("x"))); probe(() => AppError.codeOf(3));`,
+  },
+  {
+    id: "DCX-PRV-06 every private member kind through 'any' on every kind of value: Node's TypeError texts",
+    src: `class G {
+  #k = 3;
+  #m(): number { return 1; }
+  get #a(): number { return 1; }
+  set #a(v: number) {}
+  static rk(x: any) { return x.#k; }
+  static wk(x: any) { x.#k = 1; }
+  static cm(x: any) { return x.#m(); }
+  static ra(x: any) { return x.#a; }
+  static wa(x: any) { x.#a = 1; }
+}
+const fs: [string, (x: any) => unknown][] = [["rk", G.rk], ["wk", G.wk], ["cm", G.cm], ["ra", G.ra], ["wa", G.wa]];
+const vals: any[] = [undefined, null, 5, "s", true, {}, []];
+for (const [n, f] of fs) for (const v of vals) {
+  try { f(v); console.log(n, "ok"); } catch (e) { console.log(n, String(v).slice(0, 8), (e as Error).name, (e as Error).message); }
+}`,
+  },
+  {
+    id: "DCX-PRV-07 evaluation order: a write checks after its right side, a call before its arguments",
+    src: `class G {
+  #k = 3;
+  #m(a: number): number { return a + this.#k; }
+  set #s(v: number) { this.#k = v; }
+  static w(x: any): unknown { x.#k = (console.log("rhs"), 1); return 0; }
+  static c(x: any): unknown { return x.#m((console.log("arg"), 1)); }
+  static s(x: any): unknown { x.#s = (console.log("rhs-s"), 1); return 0; }
+  static e(x: any): unknown { const r = (x.#k = (console.log("rhs-e"), 5)); return r; }
+}
+for (const f of [G.w, G.c, G.s, G.e]) for (const v of [new G(), {}, null]) {
+  try { console.log(f(v)); } catch (e) { console.log((e as Error).message); }
+}`,
+  },
+  {
+    id: "DCX-PRV-08 a value narrowed to a subclass reads the base's private field",
+    src: `class G { #k = 3; static isH(v: unknown): v is H { return typeof v === "object" && v !== null; } static k(v: unknown): number { return G.isH(v) ? v.#k : -1; } }
+class H extends G { h = 1; }
+console.log(G.k(new H()));
+console.log("before");
+console.log(G.k(new G()));`,
+  },
+  {
     id: "DCX-CAST-01 (bag.k as G).index after storing a G under an unknown-valued index signature (Playweft physics.ts)",
     src: `class G { index = 7; }
 const bag: { readonly [k: string]: unknown } = { exclude: new G() };
@@ -286,7 +456,7 @@ describe("dynamic class exits and union text (wasm lane vs Node)", () => {
 
   // Narrowing assert mode checks the arms the checker narrowed away (a
   // stop, SC9003) instead of trusting them: the rows still match Node.
-  test.for(ROWS.filter((r) => (r.id.startsWith("DCX-STR") && r.fence === undefined) || r.id.startsWith("DCX-PIN-01") || r.id.startsWith("DCX-IOF")).map((r) => [r.id, r] as const))("narrowing assert: %s", async ([, row]) => {
+  test.for(ROWS.filter((r) => (r.id.startsWith("DCX-STR") && r.fence === undefined) || r.id.startsWith("DCX-PIN-01") || r.id.startsWith("DCX-IOF") || r.id.startsWith("DCX-PRED") || r.id.startsWith("DCX-PRV")).map((r) => [r.id, r] as const))("narrowing assert: %s", async ([, row]) => {
     await check(row, "wasm", true);
   }, 120_000);
 

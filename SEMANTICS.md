@@ -10234,21 +10234,40 @@ leaving into typed storage follows (d)). So:
   holds only 'C' instances)` — where Node checks nothing at a cast and
   lets the value flow on (a later read of a member it lacks gives
   `undefined`, or nothing goes wrong at all). Before, such a cast refused
-  at compile time. A read tsc has narrowed to a class by that class's
-  own run-time test (`v instanceof C ? v.m() : …`, `#x in v ? v.#x : …`,
-  or after `if (!(v instanceof C)) return;`) takes the same exit, which
-  the test has already proved, so it never stops there. A narrowing no
-  such test proved (a user type predicate `isC(v)`, an assertion function
-  `assertC(v)`) is not an exit: the read stays dynamic and answers what
-  the value holds, as Node does. And a class instance (or a union carrying some)
+  at compile time. A narrowing to a class (`v instanceof C`, `#x in v`,
+  a user type predicate `isC(v)`, an assertion function `assertC(v)`) is
+  not an exit: the value stays dynamic, its public members reached through
+  its view, and a later reassignment of the variable is never mistaken for
+  the class. A private member read, written or called through a dynamic
+  value (so narrowed, or typed `any`) makes Node's own brand check where
+  Node makes it — a write after its right side, a call before its
+  arguments, a compound update before its right side — and throws Node's
+  own TypeError when the value lacks the brand (`Cannot read private
+  member #k from an object whose class did not declare it`, `Cannot write
+  private member #k …`, `Receiver must be an instance of class C`, and
+  for `null`/`undefined` `Cannot read properties of null (reading '#k')`,
+  `Cannot set properties of null (setting '#k')`, `… (reading 'C')` for a
+  method or accessor); a value holding the brand (a subclass instance
+  included) is used as the instance it is. No divergence there. Forms
+  this build does not serve refuse at compile time by name: a private
+  member of a dynamic value as a destructuring or `for…of` target, a
+  compound update or private-method read as a value through `any`, a
+  call through `any` with spread arguments, and a static or generic
+  class's private member through a dynamic value. (tsc itself rejects a
+  private name in an optional chain.) Before, a narrowed read unwrapped
+  the instance at the narrowing, which a reassignment after the
+  narrowing broke (a stop where Node prints the value) and which a
+  predicate's narrowing could not honour (a silent wrong answer on a
+  private access). And a class instance (or a union carrying some)
   STORED under an `unknown`-valued index signature (`const bag: { [k:
   string]: unknown } = { exclude: g }`) enters as its live view, identity
   kept, like every other `unknown` slot; it refused at compile time
   before. Tested by `packages/compiler/test/wasm-dyn-class-exits.test.ts`
   (DCX-CAST-01..02 the cast and the store, DCX-CAST-03 the stop at the
-  cast, DCX-PIN-01..04 and DCX-IOF-01 the brand test and the narrowed
-  reads, DCX-PRED-01..02 the predicate and assertion narrowings that stay
-  dynamic).
+  cast, DCX-PIN-01..04 and DCX-IOF-01..02 the brand test and the
+  narrowed reads, DCX-PRED-01..04 narrowings that stay dynamic, a
+  reassignment after one included, DCX-PRV-01..08 the private-member
+  brand checks, their TypeErrors and their order).
 
 **Tested by:** `packages/compiler/test/wasm-any-array-shared.test.ts` —
 H-VIEW-01..09 ((a), wasm and c against Node), H-VERR-01..08 ((b), wasm and

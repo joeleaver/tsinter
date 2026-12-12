@@ -5,7 +5,7 @@ import { BOOL, DYN, IrExpr, IrStmt, STRING, SrcLoc } from "../../../ir/nodes.js"
 import type { ClassInfo } from "../classes/class-info.js";
 import { dynInstanceOfProgramClass } from "./instanceof.js";
 import { asDynOperand } from "./unary.js";
-import { privateNameOwner } from "../dyn-class-guard.js";
+import { privateNameOwner } from "./private-guard.js";
 
 /** `#name in obj` — the ergonomic brand check. In this closed world a
    * brand is held by exactly the instances of the declaring class
