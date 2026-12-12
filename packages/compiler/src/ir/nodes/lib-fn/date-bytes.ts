@@ -162,6 +162,6 @@ export type IrLibFnDateBytes =
    * COMPOSED `new TextDecoder().decode(bytes)` form lowers — decoder
    * values have no representation. TextEncoder.encode needs no libFn:
    * `new TextEncoder().encode(s)` lowers to buffer.fromStr(s, "utf8")
-   * (identical bytes — ScrStr storage is well-formed UTF-8). Borrowed
+   * (identical bytes: both encode the string as well-formed UTF-8). Borrowed
    * arg; owned (+1) string; never throws. */
   | "text.decode";

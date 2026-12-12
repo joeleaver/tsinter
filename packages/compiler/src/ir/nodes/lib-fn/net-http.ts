@@ -7,7 +7,7 @@
  * net, dgram, dns, test, http, https. */
 
 export type IrLibFnNetHttp =
-  /** node:net (the C runtime's counterpart: scr_net.c).
+  /** node:net (the deleted C runtime's counterpart was scr_net.c).
    * Receivers are borrowed; CALLBACKS MOVE into the handle's listener
    * registry and are released at settlement (the child.onExit story).
    * All listener registrations carry a trailing BOOL once-flag (`on` vs
@@ -114,8 +114,8 @@ export type IrLibFnNetHttp =
   | "net.sockOnClose"
   | "net.sockOnError"
   | "net.sockOnConnect"
-  /** node:dgram + node:dns (the C runtime's counterpart: scr_dgram.c;
-   * dns.lookup rides the same unit).
+  /** node:dgram + node:dns (the deleted C runtime's counterpart was
+   * scr_dgram.c, dns.lookup included).
    * The net listener discipline verbatim: receivers borrowed, CALLBACKS
    * MOVE into the handle's registry and release at settlement, `on` vs
    * `once` is the trailing bool, registrations are void. bind/connect
@@ -156,7 +156,7 @@ export type IrLibFnNetHttp =
   | "dgram.onClose"
   | "dgram.onConnect"
   | "dns.lookup"
-  /** node:test (the C runtime's counterpart: scr_test.c; the run's
+  /** node:test (the deleted C runtime's counterpart was scr_test.c; the run's
    * outcome decides the process's exit status). Strings are
    * BORROWED, callbacks MOVE. register/suite/hook attach to the runner
    * tree (register: name, mode 0|1|2 run/skip/todo, directive message ""
@@ -177,8 +177,8 @@ export type IrLibFnNetHttp =
   | "test.ctxTodo"
   | "test.ctxDiagnostic"
   | "test.ctxName"
-  /** node:http, the server slice (the C runtime's counterpart: scr_http.c
-   * over scr_net.c). http.createServer's handler MOVES in and takes
+  /** node:http, the server slice (the deleted C runtime's counterpart was
+   * scr_http.c over scr_net.c). http.createServer's handler MOVES in and takes
    * the runtime adapters for its (req, res) / (req) / () shapes; req
    * body listeners follow the net.sockOnData story (bytes chunks, once
    * flags); reqHeader answers the interned `string | undefined` union

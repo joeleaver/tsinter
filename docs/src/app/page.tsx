@@ -79,7 +79,7 @@ export default function Home() {
       <section className="relative overflow-hidden">
         <div className="relative mx-auto max-w-[1200px] px-6 pt-16 text-center sm:pt-24">
           <p className="font-mono text-[11px] font-medium uppercase tracking-[0.18em] text-gray-900 sm:text-xs sm:tracking-[0.25em]">
-            macOS · Linux · Windows
+            Native on Linux · WebAssembly everywhere
           </p>
           <h1 className="mx-auto mt-4 max-w-5xl heading-40 text-gray-1000 sm:heading-64 lg:heading-72">
             TypeScript-to-Native <br className="hidden sm:block" />

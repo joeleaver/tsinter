@@ -47,30 +47,23 @@ Run `scriptc build` on a file to get the full, current list for that program —
 
 A static-tier program otherwise produces byte-identical stdout and the same exit code as Node. Every known divergence is deliberate and pinned by the differential test suite; these are the ones with real consequences:
 
-**Arrays are dense — invalid indices trap.** scriptc arrays have no holes and no `undefined` elements. Where JS would produce `undefined` (out-of-bounds read, `pop()` on empty), the runtime prints a `RangeError` message and aborts. This catches real bugs — but it means `process.argv[2]` with no third argument is a trap, not `undefined`:
+**Typed arrays and Buffers trap on an invalid index.** Plain arrays behave as in Node: an index past the end reads `undefined` and `pop()` on an empty array answers `undefined`. A typed-array or Buffer element read or write outside `[0, length)`, or at a non-integer index, ends the program instead of reading `undefined` or being ignored, because an unboxed element has no `undefined` to hold.
 
-```ts
-// JS habit — traps when argv[2] doesn't exist:
-const who = process.argv[2] ?? "world";
-// scriptc-safe (the length check is explicit instead of implied):
-const who = process.argv.length > 2 ? process.argv[2] : "world";
-```
-
-**Runtime traps are not catchable.** User `throw` is fully catchable, and runtime failures Node models as exceptions (JSON parse errors, checked-cast failures, fs errors, regex errors) throw real error objects — but the hard-trap set (array index violations and friends) aborts the process rather than throwing.
+**Runtime traps are not catchable.** User `throw` is fully catchable, and runtime failures Node models as exceptions (JSON parse errors, checked-cast failures, fs errors, regex errors) throw real error objects — but the hard-trap set (typed-array index violations and friends) ends the process rather than throwing.
 
 **A lying cast on dynamic data throws instead of corrupting memory** — the headline divergence, and the point. `JSON.parse(s) as Config` with mismatched data throws a catchable error naming the offending path (`expected number at $.port, got string`) where JS would silently hand you garbage.
 
-**Structural width subtyping copies.** A record flowing into a strict field-subset shape is copied, not aliased: mutations through the narrower reference are invisible to the original. Same stance at the dynamic boundary: values cross by copy, never by reference.
+**Structural width subtyping copies.** A record flowing into a strict field-subset shape is copied, not aliased: mutations through the narrower reference are invisible to the original (a direct call of a plain function shares it instead). At the dynamic boundary it is the other way round: a typed array, record or tuple handed to `any` or `unknown` code is shared as a live view, and a write through it must fit the declared types.
 
 **`Object.keys`/`values`/`entries` and `JSON.stringify` report a record's declaration order**, not per-object insertion order. Identical to Node whenever objects are built in declaration order (the overwhelmingly common case).
 
-**Strings are stored as UTF-8.** Invisible through `.length` and the string methods (which compute UTF-16 semantics) — except relational comparison (`<`, `>`), which uses code-point order, and surrogate-splitting operations, which produce U+FFFD.
+**String relational comparison is code-point order.** Strings are UTF-16 as in JS, so `.length`, indexing and the string methods match Node exactly. Only `<`, `<=`, `>` and `>=` between strings compare by code point, which differs from Node when a character above U+FFFF meets one in U+E000–U+FFFF. Sorting is unaffected.
 
-**Memory is reference-counted.** Acyclic values free deterministically; reference cycles are collected at deterministic collection points, not by a concurrent GC. Cycles that cross the static/island boundary are uncollectable by either side.
+**A `WeakMap` or `WeakSet` holds its keys strongly.** Memory is garbage-collected (by the wasm engine's collector for `--backend wasm`, by the native runner's collector for native builds), but an entry lives as long as its table, where Node lets a collected key's entry go.
 
-**Process shape** — `process.argv[0]` is `"scriptc"` and `argv[1]` is the binary's path (positions line up with Node; `argv[2]` onward are your args). The uncaught-exception stderr line reads `Uncaught <value>` instead of Node's stack-trace block (exit code and pre-throw stdout are identical). Runtime errors carry `message` and Node's `code`, but not `errno`/`syscall`/`path`.
+**Process shape** — `process.argv[0]` and `argv[1]` hold different strings than Node's (positions line up with Node; `argv[2]` onward are your args). An uncaught exception exits with Node's exit code and the same stdout before it, but its stderr report is not Node's stack-trace block. Runtime errors carry `message` and Node's `code`, but not `errno`/`syscall`/`path`.
 
-**`sort`, `toSorted` and `localeCompare` depend on the backend.** On `--backend wasm` and `wasm-native`, sorting is V8's own algorithm, so a comparator sees exactly Node's calls in Node's order, and `localeCompare` collates by ICU's root collation whatever the host's locale. On the `c` and `llvm` backends, sorted results are byte-identical for consistent comparators but the call sequence differs (an insertion sort for typed values, a merge sort for dynamic ones), and `localeCompare` collates ASCII only and stops by name on anything else.
+**`sort`, `toSorted` and `localeCompare` match V8.** Sorting is V8's own algorithm, so a comparator sees exactly Node's calls in Node's order, and `localeCompare` collates by ICU's root collation whatever the host's locale.
 
 ## Dynamic-tier limits
 
@@ -79,11 +72,10 @@ const who = process.argv.length > 2 ? process.argv[2] : "world";
 - **Island microtask interleaving**: static fibers drain first, then the engine's jobs at loop quiescence — a static `await` racing a package promise resolves in a documented, deterministic order that can differ from Node's interleaving.
 - **Top-level `await` in embedded ESM packages** is not supported yet. It does compile in your program's own ESM graph and in npm packages compiled through `--npm-static`; the remaining limit is package code running inside the `--dynamic` island.
 - **`--npm-static` and `--provenance-sources` are experimental** — see [npm Dependencies](/dependencies) for the maturity notes.
-- **Cross-compiled `--dynamic` binaries are not supported yet** — the engine archive is host-native today.
 
 ## Tooling gaps
 
 - `scriptc run` does not forward extra CLI arguments to the program — `build` and invoke the binary directly.
-- Native FFI is a direct, manifest-declared C ABI link surface. It does not yet support callbacks, variadic calls, structs by value, owned pointer/string/byte returns, runtime dynamic-library loading, or library-mode builds. See [Native FFI](/ffi).
+- There is no native FFI: `--ffi` was removed with the C and LLVM backends, and `scriptc build --ffi` fails with an error naming it.
 - Numbers are JS-exact f64 everywhere. Integer inference and ownership analysis — the systems-language performance ceiling — are roadmap, not shipped.
-- No Windows servers or `child_process` yet — see [Platform Support](/platforms).
+- Native builds run on Linux only; on macOS and Windows, `--backend wasm` builds a WebAssembly module — see [Platform Support](/platforms).

@@ -3,8 +3,10 @@
 ## The pipeline
 
 ```
-TypeScript ──tsc: parse + typecheck──▶ lowering ──▶ typed IR ──▶ LLVM IR ──clang──▶ native executable
-                                                        └─────▶ C ────┘
+TypeScript ──tsc: parse + typecheck──▶ lowering ──▶ typed IR ──▶ WasmGC module (.wasm)
+                                                                     │  --backend wasm stops here
+                                                                     ▼
+                                          C translation ──clang + native runner──▶ native executable
 ```
 
 1. **Frontend** — the real TypeScript compiler parses and type-checks your program against `es2025` (plus `@types/node` when your project has it), honoring your `tsconfig.json` for checker strictness. The frontend then lowers the checked AST into a typed intermediate representation, using tsc's own type and narrowing answers to drive every decision. A construct with no lowering is a precise diagnostic at this stage — never a miscompile later.
@@ -25,24 +27,25 @@ fib.wasm
 
 ## The runtime
 
-- **Memory** — values are reference-counted; an acyclic value is freed the moment its last reference drops. Reference cycles are collected at deterministic points by a cycle collector, not a concurrent GC. There are no GC pauses and no tracing heap.
-- **Concurrency** — `async`/`await` runs on stackful fibers with JS-exact scheduling: microtasks drain in the same order Node's do, timers fire in the same order, and the event loop (kqueue on macOS, epoll on Linux) has no external dependencies.
-- **The server stack** — `net`, `http`, `https`, `tls` (vendored mbedTLS), `dgram`, `dns` are native implementations on that same loop.
-- **Numbers** — JS-exact f64 semantics, including shortest-roundtrip number-to-string formatting fuzz-verified against Node's output.
-- **Regular expressions** — the same ECMAScript-exact bytecode interpreter QuickJS uses, linked only into regex-using binaries.
+The module carries its own runtime: strings, arrays, maps, number formatting, regular expressions, `async` scheduling and the Node API surface are all WebAssembly code emitted into it. What it needs from the operating system — files, sockets, the clock, child processes, signals — it asks its host for through a small set of imports. The native runner is the host for native builds; for `--backend wasm` it is whatever instantiates the module.
+
+- **Memory** — values live on a garbage-collected heap: the wasm engine's own collector for `--backend wasm`, and for native builds the runner's mark-sweep collector, exact on the heap and conservative on the C stack.
+- **Concurrency** — `async`/`await` and generators compile to state machines with JS-exact scheduling: microtasks drain in the same order Node's do and timers fire in the same order. In native builds the runner's event loop waits on epoll.
+- **The server stack** — `net`, `http`, `https`, `tls`, `dgram` and `fetch` are compiled into the module; the native runner supplies the sockets, and TLS through Node's own OpenSSL.
+- **Numbers** — JS-exact f64 semantics, including shortest-roundtrip number-to-string formatting and Math functions that answer the bits of V8's own code.
+- **Regular expressions** — an ECMAScript-exact regex compiler and interpreter in the module.
 
 ## The correctness story: differential testing
 
-scriptc's correctness claim is not "we implemented the spec" — it is "we ran your semantics against Node's and they matched." Two lanes enforce it on every change:
+scriptc's correctness claim is not "we implemented the spec" — it is "we ran your semantics against Node's and they matched." The differential corpus enforces it on every change: every corpus program runs under Node *and* through both lanes — as a WebAssembly module and as a native executable — and stdout, stderr, and exit codes must match **byte-for-byte**.
 
-- **The differential corpus** — every corpus program runs under Node *and* as a compiled binary; stdout, stderr, and exit codes must match **byte-for-byte**. Servers are exercised by live client drivers against both implementations. Number formatting was additionally fuzz-verified against Node's `String(x)` on a million random doubles.
-- **The memory-safety lane** — the entire corpus re-runs under AddressSanitizer with a reference-count audit at exit; a leak or use-after-free anywhere is a build failure. The same lane is available for your programs as `scriptc build --sanitize`.
+`scriptc build --sanitize` links the native build with UndefinedBehaviorSanitizer, so undefined behavior in the runner or the translation stops the program with a report.
 
-Where matching Node byte-for-byte is impossible or deliberately not the goal (timing internals, error-object internals, aliasing at the dynamic boundary), the divergence is **documented and numbered** — see [Limitations](/limitations). Empty divergence space is load-bearing: the verified-identical list records what has been verified, not merely assumed.
+Where matching Node byte-for-byte is impossible or deliberately not the goal (timing internals, error-object internals), the divergence is **documented and numbered** — see [Limitations](/limitations).
 
 ## The dynamic island
 
-`--dynamic` embeds quickjs-ng for [npm dependencies](/dependencies) and `any`-typed code. Architecturally, the island is a second world with its own heap and its own microtask queue; the boundary between the worlds copies values and validates every dynamic → static crossing at runtime. Static code never trusts the island — a lying type is a catchable `TypeError`, not corruption.
+`--dynamic` embeds quickjs-ng, compiled into the module, for [npm dependencies](/dependencies) and `any`-typed code. A typed array, record or tuple handed to dynamic code is shared as a live view whose writes must fit its declared types, and every dynamic → static crossing is checked at runtime. Static code never trusts the island — a lying type is a catchable error, not corruption.
 
 ## Repository layout
 
@@ -56,11 +59,11 @@ Where matching Node byte-for-byte is impossible or deliberately not the goal (ti
   <tbody>
     <tr>
       <td><code>packages/compiler</code></td>
-      <td>The frontend (tsc API → IR), the typed IR with validator and serializer, the C and LLVM backends, the coverage analyzer.</td>
+      <td>The frontend (tsc API → IR), the typed IR with validator and serializer, the WasmGC backend and its C translator, the coverage analyzer.</td>
     </tr>
     <tr>
       <td><code>packages/runtime</code></td>
-      <td>The C runtime: refcounted values with a cycle collector, fibers and the event loop, the server stack, JS-exact number formatting, the island glue.</td>
+      <td>The native runner (garbage collector, event loop, the host for the module's imports) and the embedded engine's C, built into WebAssembly for <code>--dynamic</code>.</td>
     </tr>
     <tr>
       <td><code>packages/cli</code></td>
@@ -69,4 +72,4 @@ Where matching Node byte-for-byte is impossible or deliberately not the goal (ti
   </tbody>
 </table>
 
-The repository README covers the development workflow.
+The C and LLVM backends and their reference-counted C runtime were removed in December 2026 (milestone N4). The repository README covers the development workflow.

@@ -32,13 +32,13 @@ export type IrLibFnUrlSymbol =
   | "url.new"
   /** `new URL(input, base)` with a defined base — both borrowed strings
    * (a URL base arrives as its href). Node parses the base first: either
-   * failing THROWS the catchable "Invalid URL" TypeError. The wasm tier
-   * resolves; the native lanes check the base, then THROW a named
-   * catchable Error (SEMANTICS.md S096). url.parse / url.parseBase are
+   * failing THROWS the catchable "Invalid URL" TypeError; the WasmGC tier
+   * resolves as Node does. url.parse / url.parseBase are
    * `URL.parse(input, base?)`: the interned `URL | null` union, null on
    * failure. url.canParse / url.canParseBase are `URL.canParse`: a bool.
-   * The statics never throw on wasm; the native lanes throw S096's named
-   * Error for every one of them, so all five seed may-throw. */
+   * The statics never throw on the WasmGC tier. All five seed may-throw, a
+   * rule written when the c and llvm lanes threw a named Error for them
+   * (SEMANTICS.md S096, retired with those lanes at N4). */
   | "url.newBase"
   | "url.parse"
   | "url.parseBase"
@@ -66,8 +66,7 @@ export type IrLibFnUrlSymbol =
   /** S118: the WasmGC tier's pathToFileURL — the posix or the win32
    * flavor by the host's platform at run time. */
   | "url.pathToFileURLHost"
-  /** URLSearchParams (scr_url.c — always linked with the url unit).
-   * Construction: sp.new (empty), sp.parse (one borrowed init string —
+  /** URLSearchParams. Construction: sp.new (empty), sp.parse (one borrowed init string —
    * a single leading '?' strips, Node's constructor), sp.copy (snapshot
    * of another list), sp.fromPairs (a string[][] value — THROWS Node's
    * ERR_INVALID_TUPLE TypeError on a non-[name, value] row; the one
@@ -104,7 +103,7 @@ export type IrLibFnUrlSymbol =
   | "sp.toString"
   | "sp.keyAt"
   | "sp.valAt"
-  /** node:querystring (the C runtime's counterpart: scr_qs.c; NOT
+  /** node:querystring (the deleted C runtime's counterpart was scr_qs.c; NOT
    * URLSearchParams: the legacy codec's escaping and '+' rules differ).
    * qs.escape is Node's qsEscape, which encodes exactly the component
    * unreserved set — it emits the always-linked
@@ -129,7 +128,7 @@ export type IrLibFnUrlSymbol =
   | "qs.stringify"
   | "qs.escape"
   | "qs.unescape"
-  /** ES Symbol values (the C runtime's counterpart: scr_symbol.c; the
+  /** ES Symbol values (the deleted C runtime's counterpart was scr_symbol.c; the
    * WasmGC backend's symbol switch is moduleUsesSymbol).
    * sym.new: `Symbol(desc)` — a fresh runtime-unique identity (+1) whose
    * one arg is the description string (borrowed); sym.newAnon is the

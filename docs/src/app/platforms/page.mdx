@@ -1,44 +1,27 @@
 # Platform Support
 
-## macOS (arm64)
+A build has two possible outputs. The default, `--backend wasm-native`, compiles the program to a WebAssembly module, translates the module to C and links it with a native runner into an executable. `--backend wasm` stops at the module.
 
-The primary platform. clang — preinstalled with the Xcode Command Line Tools — is the only system dependency for producing binaries. The full surface is supported: the language, the stdlib, the Node API surface including the server stack, `--dynamic`, and the sanitizer lane.
+## The WebAssembly module (any host)
 
-## Cross-compilation via zig
+`--backend wasm` writes a standalone `.wasm` module (WasmGC). The compiler is pure TypeScript, so this build works on every host that runs Node, macOS and Windows included. The module's operating-system surface is a small set of host imports, so the same module runs under any host that provides them.
 
-scriptc cross-compiles from macOS using zig's bundled clang and sysroots. Install [zig](https://ziglang.org), then select it with two environment variables:
+## Native executables (Linux)
+
+The default native build needs clang on the PATH. The native runner's host (the C that answers the module's imports: the event loop, files, sockets, TLS, child processes, timers and the clock) is written for Linux, so the native build runs on Linux only for now.
+
+On macOS and Windows a native build fails with SC3001 `wasm-native:target`, naming the operating system, and the message points at `--backend wasm`. Ports of the runner's host to those systems are planned but not built yet.
+
+## Cross-compiling to other Linux targets
+
+The native build can target another Linux architecture through zig's bundled clang and sysroots. Install [zig](https://ziglang.org), then select it with two environment variables:
 
 <dl>
   <dt><code>SCRIPTC_CC=zigcc</code></dt>
   <dd>Use zig's clang as the C compiler.</dd>
   <dt><code>SCRIPTC_TARGET=&lt;triple&gt;</code></dt>
-  <dd>The target triple, including a glibc version for Linux targets.</dd>
+  <dd>The target triple, with a glibc version, for example <code>aarch64-linux-gnu.2.36</code> or <code>x86_64-linux-gnu.2.36</code>. A macOS or Windows triple is refused as above.</dd>
 </dl>
-
-### Linux (arm64, x86_64)
-
-```console
-$ SCRIPTC_CC=zigcc SCRIPTC_TARGET=aarch64-linux-gnu.2.36 scriptc build fib.ts -o fib-linux
-$ file fib-linux
-fib-linux: ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /lib/ld-linux-aarch64.so.1, for GNU/Linux 2.0.0, with debug_info, not stripped
-```
-
-The runtime has native Linux backends throughout: the event loop is epoll (kqueue on macOS), the server stack and TLS (with distro CA-bundle probing) and `fs.watch` all have Linux implementations, verified against Linux Node in a container-based differential lane. `x86_64-linux-gnu.2.36` works the same way.
-
-### Windows (x86_64)
-
-```console
-$ SCRIPTC_CC=zigcc SCRIPTC_TARGET=x86_64-windows-gnu scriptc build fib.ts -o fib.exe
-$ file fib.exe
-fib.exe: PE32+ executable (console) x86-64, for MS Windows
-```
-
-The language, stdlib, `fs`, and async surfaces pass a differential lane against Windows Node. **Not ported yet:** the socket/server stack (`net`/`http`/`https`/`tls`/`dgram`) and `child_process`.
-
-## What doesn't cross-compile yet
-
-- **`--dynamic` binaries are host-native only.** The embedded engine archive is built per target; cross-compiling a `--dynamic` build is not supported today. Static programs cross-compile fully.
-- `--sanitize` is a host-build lane.
 
 ## Summary
 
@@ -46,25 +29,27 @@ The language, stdlib, `fs`, and async surfaces pass a differential lane against 
   <thead>
     <tr>
       <th>Platform</th>
-      <th>How</th>
-      <th>Status</th>
+      <th>Native build (default)</th>
+      <th><code>--backend wasm</code></th>
     </tr>
   </thead>
   <tbody>
     <tr>
-      <td>macOS arm64</td>
-      <td>native</td>
-      <td>Primary: full surface, <code>--dynamic</code>, sanitizer lane</td>
+      <td>Linux arm64 / x86_64</td>
+      <td>Yes (clang; other Linux targets through <code>SCRIPTC_CC=zigcc</code>)</td>
+      <td>Yes</td>
     </tr>
     <tr>
-      <td>Linux arm64 / x86_64</td>
-      <td><code>SCRIPTC_CC=zigcc SCRIPTC_TARGET=&lt;arch&gt;-linux-gnu.2.36</code></td>
-      <td>Static surface incl. servers, TLS, fs.watch; verified against Linux Node</td>
+      <td>macOS</td>
+      <td>No: refused with SC3001 <code>wasm-native:target</code></td>
+      <td>Yes</td>
     </tr>
     <tr>
       <td>Windows x86_64</td>
-      <td><code>SCRIPTC_CC=zigcc SCRIPTC_TARGET=x86_64-windows-gnu</code></td>
-      <td>Language, stdlib, fs, async; no servers or child_process yet</td>
+      <td>No: refused with SC3001 <code>wasm-native:target</code></td>
+      <td>Yes</td>
     </tr>
   </tbody>
 </table>
+
+The C and LLVM backends, which built native executables for macOS and Windows, were removed in December 2026 (milestone N4).

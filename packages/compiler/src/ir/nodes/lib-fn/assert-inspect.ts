@@ -8,8 +8,8 @@
  * strdec, rl, tp, dc, timers, async, als, process. */
 
 export type IrLibFnAssertInspect =
-  /** node:assert (the C runtime's counterpart: scr_assert.c; assert.match
-   * in scr_regex.c).
+  /** node:assert (the deleted C runtime's counterpart was scr_assert.c;
+   * assert.match was in scr_regex.c).
    * Failures throw a catchable AssertionError — a runtime %Error whose
    * name is "AssertionError" and whose code slot is "ERR_ASSERTION" — so
    * `instanceof Error`, `.name`, `.message`, and `.code` all answer like
@@ -51,8 +51,8 @@ export type IrLibFnAssertInspect =
    * The assert.throws(fn, {name/code/message}) shape check
    * (expectedException over the static error surface): shapeBegin
    * stashes the caught error, shapeStr/shapeRe add one expected key each
-   * (key ids 0 code / 1 message / 2 name; shapeRe lives in scr_regex.c
-   * and tests eagerly so scr_assert.c stays libregexp-free), then shapeEnd throws Node's
+   * (key ids 0 code / 1 message / 2 name; shapeRe tests eagerly), then
+   * shapeEnd throws Node's
    * deep-equal Comparison diff BYTE-EXACTLY (the bounded key set makes
    * the rendering enumerable) or the custom message.
    * assert.throwsRegex: (regex, error, msg, hasMsg) — the
@@ -140,7 +140,7 @@ export type IrLibFnAssertInspect =
   | "assert.refEqBytes"
   | "assert.refEqFn"
   | "assert.bytesDeepEq"
-  /** util.inspect (the C runtime's counterpart: scr_inspect.c):
+  /** util.inspect (the deleted C runtime's counterpart was scr_inspect.c):
    * the runtime half of the static rendering. Scalar formatters return +1
    * strings (insp.f64: JS ToString except -0; insp.str: the quoting
    * ladder + line splitting; insp.regex: /source/flags; insp.buffer:
@@ -195,8 +195,8 @@ export type IrLibFnAssertInspect =
   | "strdec.write"
   | "strdec.next"
   | "strdec.end"
-  /** node:readline's question/close slice (the C runtime's counterpart:
-   * scr_readline.c). The
+  /** node:readline's question/close slice (the deleted C runtime's
+   * counterpart was scr_readline.c). The
    * interface value is an f64 handle (the Timeout-id precedent).
    * rl.create: [hasOutput bool, crlfDelay f64] → f64 —
    * createInterface({ input: process.stdin, output?: process.stdout,
@@ -249,7 +249,7 @@ export type IrLibFnAssertInspect =
    * event channels, an f64 handle like Channel (types.ts). tcSubscribe/
    * tcUnsubscribe walk a dyn handlers object's five event keys (truthy
    * non-function slots throw the per-channel ERR_INVALID_ARG_TYPE);
-   * tcTraceSync/tcTraceCallback/tcTracePromise run Node's publish choreography in C over
+   * tcTraceSync/tcTraceCallback/tcTracePromise run Node's publish choreography over
    * dyn values (fn, ctx, thisArg, args-array) with thisArg bound as the
    * ambient receiver — the traced call's throw and any subscriber throw
    * both propagate (MAY THROW). tcTraceCallback wraps args[position] in a

@@ -3,8 +3,11 @@
 Status: written 2026-11-03 against main `72cfa8fd`. Built since: U0
 (`2570365b`), U1a (`40350319`), U1b (`cbd34df1`), U2a + U2b (one unit,
 2026-11-06 — see §4.3's "As built" note; SEMANTICS.md S128).
-Scope: the `wasm` and `wasm-native` lanes. The c and llvm lanes are ungated and
-retire at N4 (AGENTS.md), so nothing here is constrained by them.
+Scope: the `wasm` and `wasm-native` lanes. The c and llvm lanes were ungated when
+this was written and were deleted at N4 (December 2026), so nothing here is
+constrained by them. Mentions of them below ("keep as c/llvm-only", "until N4")
+describe the plan at the time; those parts of the register were retired with
+the lanes.
 
 Every claim below is either pointed at code, measured by a probe (section 9),
 or marked **guess**.

@@ -116,9 +116,7 @@ export type IrLibFnBufferProcess =
   | "fs.readFileSyncBytes"
   | "fs.writeFileSyncBytes"
   | "fsp.readFileBytes"
-  /** node:zlib (scr_zlib.c — cc.ts compiles/links it ONLY when these
-   * appear on the IR, the regex/libcurl gating precedent): deflateSync/
-   * inflateSync over u8 bytes with Node's default options. deflate never
+  /** node:zlib: deflateSync/inflateSync over u8 bytes with Node's default options. deflate never
    * throws (OOM aborts); inflate of corrupt input THROWS Node's error
    * catchably. */
   | "zlib.deflateSync"
@@ -138,8 +136,8 @@ export type IrLibFnBufferProcess =
   | "fsp.mkdirRecursive"
   | "fsp.mkdirRecursiveMode"
   /** fs.promises.writeFile(p, data, { mode?, flag?: "w" | "wx" }): the
-   * writeFileSync options matrix behind a settled promise (WasmGC lanes;
-   * the C runtime has no exclusive open). Failures reject. */
+   * writeFileSync options matrix behind a settled promise (WasmGC lanes).
+   * Failures reject. */
   | "fsp.writeFileMode"
   | "fsp.writeFileExclMode"
   | "fsp.unlink"

@@ -52,8 +52,8 @@ export type IrLibFnFsSyncCp =
   | "fs.openSync"
   | "fs.readSync"
   | "fs.closeSync"
-  /** fs.watch(path, listener?) → an FSWatcher handle (the C runtime's
-   * counterpart: scr_watch.c). The path opens NOW —
+  /** fs.watch(path, listener?) → an FSWatcher handle (the deleted C
+   * runtime's counterpart was scr_watch.c). The path opens NOW —
    * failure throws Node's fs error synchronously ("ENOENT: ..., watch
    * 'x'", the polling-fallback catch shape) — and the unit's kqueue
    * (EVFILT_VNODE) delivers "rename"/"change" through the loop's watch

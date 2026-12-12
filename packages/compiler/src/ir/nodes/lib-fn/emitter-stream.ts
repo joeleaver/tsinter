@@ -8,10 +8,9 @@
  * sc, error. */
 
 export type IrLibFnEmitterStream =
-  /** `new RegExp(pattern, flags?)`: NATIVE (scr_regex.c) — a heap regex
-   * compiled EAGERLY by the wasm tier's own regex compiler, translated to
-   * C (scr_regex_engine.h; SEMANTICS.md S065/S102, follow-up unit D), so
-   * every lane's outcome is the same: the value (V8's escaped .source,
+  /** `new RegExp(pattern, flags?)`: a heap regex compiled by the wasm
+   * tier's own regex compiler (SEMANTICS.md S065/S102), so both lanes'
+   * outcome is the same: the value (V8's escaped .source,
    * "(?:)" for an empty pattern, canonical .flags), V8's catchable
    * SyntaxError with V8's text, or S102's named fence Error with its
    * `code`. Both args borrowed strings (the lowering completes an absent
@@ -25,10 +24,10 @@ export type IrLibFnEmitterStream =
    * approximates: an invalid flags string or pattern throws V8's exact
    * SyntaxError text (a constant pattern whose error the build-time
    * pipeline cannot word goes through the run-time compiler), and a
-   * pattern outside the tier throws S102's named Error at the call. The
-   * native lanes compile even a constant at run time — the same compiler,
-   * so the same outcome at the same point. Neither lane interns
-   * (`new RegExp("a") !== new RegExp("a")`, matching Node). */
+   * pattern outside the tier throws S102's named Error at the call.
+   * wasm-native runs the same module, so the same outcome at the same
+   * point. Neither lane interns (`new RegExp("a") !== new RegExp("a")`,
+   * matching Node). */
   | "regex.new"
   /** structuredClone with a NON-EMPTY transfer array of static values:
    * nothing static is transferable, so the call always throws Node's
@@ -36,7 +35,7 @@ export type IrLibFnEmitterStream =
    * lowered directly (the list's values need no dyn representation to
    * fail). */
   | "dyn.cloneTransferFail"
-  /** node:events EventEmitter (the C runtime's counterpart:
+  /** node:events EventEmitter (the deleted C runtime's counterpart was
    * scr_events_emitter.c). The receiver of every instance form is a borrowed
    * emitter-hierarchy object (`%EventEmitter` or a user subclass — the
    * backend reinterprets to ScrEmitter*, the identical prefix); event
@@ -95,7 +94,7 @@ export type IrLibFnEmitterStream =
   | "emitter.emitData"
   | "emitter.setDefaultMax"
   | "emitter.getDefaultMax"
-  /** node:stream (the C runtime's counterpart: scr_stream.c; stream
+  /** node:stream (the deleted C runtime's counterpart was scr_stream.c; stream
    * events dispatch through the embedded emitter registry). Receivers are borrowed stream-class objects
    * (`%Readable`/`%Writable`/`%Duplex`/`%Transform`/`%PassThrough` — one
    * runtime layout, reinterpreted by side).
