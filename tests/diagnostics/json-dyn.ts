@@ -22,10 +22,10 @@ const typedIntoUnknown: unknown = new Map<string, number>();
 function wantsUnknown(x: unknown): void {}
 wantsUnknown(new Map<string, number>());
 const stringifyClosure = JSON.stringify((x: number) => x + 1);
-class Point {
-  x: number = 0;
-}
-const intoClass = JSON.parse("{}") as Point;
+// (A cast to a program class takes the class exit now — the instance a
+// view holds, or a stop by name at the cast: SEMANTICS.md S115's class
+// amendment. A Map has neither a JSON form nor a view to unwrap.)
+const intoMap = JSON.parse("{}") as Map<string, number>;
 // (casts of unknown to ADAPTABLE function types compile now — the kind
 // check throws at runtime on non-function values; dyncheck.test.ts.
 // Function-LOCAL dyn values captured by nested closures compile too —

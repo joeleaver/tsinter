@@ -19,7 +19,7 @@ import {
   wasmLibValTypes,
 } from "../consts/library.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const libRunPart = {
   /** The poisoned-instance check at an export's entry. */

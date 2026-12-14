@@ -11,7 +11,7 @@ import { addZeroTailType } from "../../codeb/state.js";
 import { F64, I32, type FieldType, type ValType } from "../../module.js";
 import { EXC_STR, EXC_OBJ, ANY_HEAP, ANY_REF, EQ_REF } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const errorsExceptionsPart = {
   exc(): NonNullable<typeof this.excField> {

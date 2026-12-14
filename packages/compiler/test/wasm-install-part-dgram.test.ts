@@ -3,7 +3,7 @@
  * DgramBuilder (dgram.ts, parts under dgramb/). installPart itself:
  * wasm-install-part.test.ts. */
 import { describe, expect, test } from "vitest";
-import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { DgramBuilder } from "../src/backend/wasm/dgram.js";
 import { dgramListenersPart } from "../src/backend/wasm/dgramb/listeners.js";
 import { dgramClosuresPart } from "../src/backend/wasm/dgramb/closures.js";

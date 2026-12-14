@@ -9,7 +9,7 @@ import type { ValType } from "../../module.js";
 import { MT_FRAME_SHAPE_ID, MT_CLOS_TYPE } from "../consts/microtask.js";
 import type { RecordInfo } from "../state.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const promiseMicrotaskPart = {
   mtFrameInfo(): RecordInfo {

@@ -29,7 +29,7 @@ import {
   P_DRAINS,
 } from "./layout.js";
 import type { HttpBuilder } from "../http.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const httpbParserPart = {
   /** `new HTTPParser()` then cleanParser (the FreeList's constructor). */

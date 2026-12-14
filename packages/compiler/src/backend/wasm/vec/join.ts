@@ -9,7 +9,7 @@ import { MAX_STRING_LENGTH } from "../ropesb/layout.js";
 import { UNDEF_BOOL, UNDEF_F64_BITS } from "../undef.js";
 import { LEN, BUF } from "./layout.js";
 import type { VecBuilder, VecInfo } from "../arrays.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const vecJoinPart = {
   /** %w.vec.flatBuf:<key> — (vec) → a fresh `(array (mut (ref null

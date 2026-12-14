@@ -19,7 +19,7 @@ import {
 import { S_RS, S_RLEN, S_RBUF, S_RHEAD, S_RN } from "./layout.js";
 import { L_DATA } from "./lists.js";
 import type { NetBuilder } from "../net.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const netbReadableReadPart = {
   /** howMuchToRead(n, state) */

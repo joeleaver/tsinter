@@ -21,7 +21,7 @@ import {
 } from "./state.js";
 import { CHUNK_BYTES, CHUNK_OFF, CHUNK_NEXT, BYTES_STORAGE, BYTES_OFF, BYTES_LEN } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const sbReadPart = {
   /** `(state, f64 take) -> bytes` — takes exactly `take` bytes off the

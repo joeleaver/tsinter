@@ -9,7 +9,7 @@ import type { WExpr } from "../../smb/wir.js";
 import { mayBeSlotUndef } from "../ir-facts.js";
 import { FROZEN_SLOT } from "../integrity/typed-integrity.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const exprTemplatesMarshalPart = {
   /** walkExprValue's arms for template strings, the expressions that

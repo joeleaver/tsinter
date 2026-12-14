@@ -16,7 +16,7 @@ import {
   OBJ_PROTO_NULL,
 } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynObjPart = {
   /* ── the OBJ payload ────────────────────────────────────────────────── */

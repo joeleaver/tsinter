@@ -6,7 +6,7 @@ import { Code } from "../../code.js";
 import type { ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const objmodelLibCallPart = {
   /** Units U3 + U4: the `om.*` libCalls (objmodel.ts). */

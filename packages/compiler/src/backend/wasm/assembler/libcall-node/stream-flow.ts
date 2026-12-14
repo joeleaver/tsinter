@@ -7,7 +7,7 @@ import type { IrExpr } from "../../../../ir/nodes.js";
 import { encTagOf, SC_KIND_TEXT, SC_KIND_BUFFER, SC_KIND_JSON, FIN_KIND_CB, FIN_KIND_DYN, FIN_KIND_PROMISE } from "../../streamb/layout.js";
 import { I32, type ValType } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const libcallStreamFlowPart = {
   /** node:stream's flow and state, the last segment of emitStreamLibCall:

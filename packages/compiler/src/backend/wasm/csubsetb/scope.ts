@@ -7,7 +7,7 @@ import type { CT, Stmt } from "./ast.js";
 import { constOf } from "./parse.js";
 import type { Sym, Frame } from "./codegen-support.js";
 import type { FnGen } from "../csubset.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const fnGenScopePart = {
   err(line: number, msg: string): never {

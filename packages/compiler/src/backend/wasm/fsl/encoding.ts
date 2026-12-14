@@ -7,7 +7,7 @@ import { emitFlatCast } from "../stringsb/flat.js";
 import { I32 } from "../module.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "../dynb/layout.js";
 import type { FsLaddersBuilder } from "../fs-ladders.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const fslEncodingPart = {
   /** assertEncoding(opts) -> i32 (1 = pass, 0 = fail + the cell already

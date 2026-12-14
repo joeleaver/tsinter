@@ -6,7 +6,7 @@ import { Code } from "../code.js";
 import { F64, I32 } from "../module.js";
 import { NENTRIES, NLIVE, ITERDEPTH, KEYS, VALS, LIVE } from "./layout.js";
 import type { MapBuilder, MapInfo } from "../maps.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const mapIterPart = {
   /** %w.map.iterCount — (map) -> f64 (dense count INCLUDING tombstones;

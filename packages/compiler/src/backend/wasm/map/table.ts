@@ -7,7 +7,7 @@ import { Code } from "../code.js";
 import { F64, I32, type ValType } from "../module.js";
 import { NENTRIES, NBUCKETS, KEYS, VALS, LIVE, BUCKETS, EMPTY, NO_MAPMEMO } from "./layout.js";
 import type { MapBuilder, MapInfo } from "../maps.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const mapTablePart = {
   /** %w.map.new — () -> map, all four arrays allocated at zero length (no

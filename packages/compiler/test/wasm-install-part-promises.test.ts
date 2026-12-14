@@ -3,7 +3,7 @@
  * PromiseBuilder (promises.ts, parts under promisesb/). installPart
  * itself: wasm-install-part.test.ts. */
 import { describe, expect, test } from "vitest";
-import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { PromiseBuilder } from "../src/backend/wasm/promises.js";
 import { promiseWaitersPart } from "../src/backend/wasm/promisesb/waiters.js";
 import { promiseHandledPart } from "../src/backend/wasm/promisesb/handled.js";

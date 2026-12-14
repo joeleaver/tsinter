@@ -8,7 +8,7 @@ import { emitInInterval } from "../../union-classes.js";
 import { Code } from "../../code.js";
 import { I32 } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const dynViewClassPart = {
   /** GH #300: the view in dyn local `d` (already known to be a view) to

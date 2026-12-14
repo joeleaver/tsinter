@@ -113,7 +113,7 @@ import { Code } from "./code.js";
 import { CasingBuilder } from "./casing.js";
 import { classRangeDSW } from "./regex-compiler-tables.js";
 import type { FixedRangeTable } from "./reinterp/range-table.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { reInterpSupportPart } from "./reinterp/support.js";
 import { reInterpCapturesPart } from "./reinterp/captures.js";
 import { reInterpCharsPart } from "./reinterp/chars.js";
@@ -221,7 +221,7 @@ export class RegexInterpreterBuilder {
   windowLocals: { code: Code; begin: number; end: number } | null = null;
 }
 
-/* RegexInterpreterBuilder's methods that live in part files (reinterp/, assembler/install-part.ts). */
+/* RegexInterpreterBuilder's methods that live in part files (reinterp/, partial-class/install-part.ts). */
 installPart(RegexInterpreterBuilder, reInterpSupportPart);
 installPart(RegexInterpreterBuilder, reInterpCapturesPart);
 installPart(RegexInterpreterBuilder, reInterpCharsPart);

@@ -7,7 +7,7 @@ import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import type { FsCodeOverrides } from "./tables.js";
 import type { FsBuilder } from "../fs.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const fsReadOpsPart = {
   /* ── read-length ops: readFileSync (op 1), readdirSync (op 2, raw JSON

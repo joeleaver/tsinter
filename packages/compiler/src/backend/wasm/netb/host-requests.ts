@@ -6,7 +6,7 @@ import { I32 } from "../module.js";
 import { OP_LISTEN, OP_CONNECT, OP_RESOLVE } from "./abi.js";
 import { EQ_REF, V_PORT, V_FAMILY, V_ADDR } from "./layout.js";
 import type { NetBuilder } from "../net.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const netbHostRequestsPart = {
   /* ── host requests ─────────────────────────────────────────────────── */

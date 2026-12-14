@@ -23,7 +23,7 @@ import { basename, dirname, join, relative } from "node:path";
 export const WASM = "packages/compiler/src/backend/wasm";
 export const SRC = join(WASM, "emitter.ts");
 export const OUT = join(WASM, "assembler");
-export const INSTALL_FILE = join(OUT, "install-part.ts");
+export const INSTALL_FILE = "packages/compiler/src/partial-class/install-part.ts";
 export const MAX_LINES = 700;
 
 /* The Assembler split: every helper's default host. */

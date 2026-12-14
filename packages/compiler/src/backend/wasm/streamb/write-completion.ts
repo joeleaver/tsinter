@@ -8,7 +8,7 @@ import { I32, type ValType } from "../module.js";
 import { RS_DESTROYED, WS_LENGTH, WS_SYNC, WS_NEED_DRAIN, WS_SYNC_ERRORED } from "./state.js";
 import { WCT_ROOT, WCT_ERR, WCT_CB_CLOS, WCT_NEXT } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const sbWriteCompletionPart = {
   /* STAGE C PASS 2, Transform's `_transform` completion-callback landing

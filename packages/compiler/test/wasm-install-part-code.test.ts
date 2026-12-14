@@ -3,7 +3,7 @@
  * (code.ts, parts under codeb/). installPart itself:
  * wasm-install-part.test.ts. */
 import { describe, expect, test } from "vitest";
-import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { Code } from "../src/backend/wasm/code.js";
 import { codeControlPart } from "../src/backend/wasm/codeb/control.js";
 import { codeMemoryPart } from "../src/backend/wasm/codeb/memory.js";

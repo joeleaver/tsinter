@@ -37,7 +37,7 @@ import {
   P_DRAINS,
 } from "./layout.js";
 import type { HttpBuilder } from "../http.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const httpbParserCallbacksPart = {
   /* ── the HTTP parser: src/node_http_parser.cc's Parser over llhttp ─── */

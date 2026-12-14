@@ -7,7 +7,7 @@ import { F64, I32 } from "../module.js";
 import { OP_CTX_ADD_CA, OP_CTX_SET_CERT, OP_CTX_SET_KEY } from "./abi.js";
 import { K_BOOL, K_NUM, K_STR, K_ARR, K_OBJ, K_UNDEF, K_BYTES, K_FUNC } from "./layout.js";
 import type { TlsBuilder } from "../tls.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const tlsSecureContextPart = {
   /** A version option's toV: -1 for an invalid value (thrown), 0 for the

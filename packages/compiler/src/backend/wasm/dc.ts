@@ -50,7 +50,7 @@ import type { ByteWriter } from "./bytes.js";
 import type { DynBuilder } from "./dyn.js";
 import { I32, ModuleBuilder, type ValType } from "./module.js";
 import type { DcDeps } from "./dcb/deps.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { dcTypesPart } from "./dcb/types.js";
 import { dcCodePart } from "./dcb/code.js";
 import { dcCallPart } from "./dcb/call.js";
@@ -156,7 +156,7 @@ export class DcBuilder {
   }
 }
 
-/* DcBuilder's methods that live in part files (dcb/, assembler/install-part.ts). */
+/* DcBuilder's methods that live in part files (dcb/, partial-class/install-part.ts). */
 installPart(DcBuilder, dcTypesPart);
 installPart(DcBuilder, dcCodePart);
 installPart(DcBuilder, dcCallPart);

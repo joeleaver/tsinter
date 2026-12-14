@@ -7,7 +7,7 @@ import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import { MAX_STRING_LENGTH, MIN_LINE_LENGTH, BREAK_LENGTH } from "./consts.js";
 import type { InspectBuilder } from "../inspect.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const inspLeavesPart = {
   /* ── the leaf renderings ────────────────────────────────────────────── */

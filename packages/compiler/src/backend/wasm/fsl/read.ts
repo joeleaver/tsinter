@@ -6,7 +6,7 @@ import { Code } from "../code.js";
 import { F64, I32 } from "../module.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF, BYTES_PAYLOAD_REF } from "../dynb/layout.js";
 import type { FsLaddersBuilder } from "../fs-ladders.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const fslReadPart = {
   /** fs.readChk(fd, buffer, offset, length, position, fence) -> void

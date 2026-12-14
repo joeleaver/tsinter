@@ -7,7 +7,7 @@ import { F64, I32, type ValType } from "../../module.js";
 import type { WExpr, WStmt } from "../../smb/wir.js";
 import { ANY_REF } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const stmtStoresThrowPart = {
   /** walkStmt's arms for record, field and byte stores, runtime fences,

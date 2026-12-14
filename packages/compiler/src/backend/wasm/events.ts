@@ -63,7 +63,7 @@
  * reported claimed. */
 import { ModuleBuilder } from "./module.js";
 import type { EventsDeps } from "./eventsb/deps.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { evTypesPart } from "./eventsb/types.js";
 import { evRegistryPart } from "./eventsb/registry.js";
 import { evAddPart } from "./eventsb/add.js";
@@ -92,7 +92,7 @@ export class EventsBuilder {
   defaultMaxG: number | null = null;
 }
 
-/* EventsBuilder's methods that live in part files (eventsb/, assembler/install-part.ts). */
+/* EventsBuilder's methods that live in part files (eventsb/, partial-class/install-part.ts). */
 installPart(EventsBuilder, evTypesPart);
 installPart(EventsBuilder, evRegistryPart);
 installPart(EventsBuilder, evAddPart);

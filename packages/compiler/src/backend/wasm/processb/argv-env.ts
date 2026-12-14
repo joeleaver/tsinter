@@ -14,7 +14,7 @@ import {
   HOST_STR_KIND_ENV_VALUE,
 } from "../abi.js";
 import type { ProcessBuilder } from "../process.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const processArgvEnvPart = {
   /* ── globals, allocated lazily on first use ───────────────────────────── */

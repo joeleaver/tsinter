@@ -23,7 +23,7 @@ import {
 import { S_H, S_RS, S_WS, S_RLEN, S_CONNECTING, S_READING, S_HAS_HANDLE, S_HALFOPEN } from "./layout.js";
 import { L_END, L_CONNECT, L_PAUSE, L_RESUME } from "./lists.js";
 import type { NetBuilder } from "../net.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const netbReadableFlowPart = {
   /** endReadable(stream) */

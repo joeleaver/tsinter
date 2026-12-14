@@ -8,7 +8,7 @@ import { Code } from "../code.js";
 import { A, Fn, type X } from "../asm.js";
 import { F64, I32, type ValType } from "../module.js";
 import type { HttpBuilder } from "../http.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const httpbPlumbingPart = {
   /* ── plumbing ─────────────────────────────────────────────────────── */

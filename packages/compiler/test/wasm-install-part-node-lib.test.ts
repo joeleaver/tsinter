@@ -8,7 +8,7 @@
  * (hostev.ts, parts under hostevb/). installPart itself:
  * wasm-install-part.test.ts. */
 import { describe, expect, test } from "vitest";
-import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { StreamBuilder } from "../src/backend/wasm/stream.js";
 import { sbTypesPart } from "../src/backend/wasm/streamb/types.js";
 import { sbTickPart } from "../src/backend/wasm/streamb/tick.js";

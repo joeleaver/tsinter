@@ -17,7 +17,7 @@ import { HttpBuilder } from "../../http.js";
 import { F64, type ValType } from "../../module.js";
 import { EXC_STR, EXC_REF, EXC_OBJ, EQ_HEAP } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartAccessors } from "../install-part.js";
+import type { PartAccessors } from "../../../../partial-class/install-part.js";
 
 export const buildersNetPart = {
   /** #227's builder (fetch.ts): fetch(), its values and its poll phase. */

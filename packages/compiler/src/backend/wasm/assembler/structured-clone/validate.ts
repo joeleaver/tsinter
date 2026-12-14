@@ -6,7 +6,7 @@ import { DK, DYN_KIND } from "../../dynb/layout.js";
 import { Code } from "../../code.js";
 import { I32 } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const structuredCloneValidatePart = {
   /** %w.sc.validate(options) — Node's option checks, in its order:

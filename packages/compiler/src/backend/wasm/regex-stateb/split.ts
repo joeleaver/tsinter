@@ -8,7 +8,7 @@ import { F64, I32 } from "../module.js";
 import { LRE_FLAG_STICKY } from "../regex-opcodes.js";
 import { F_BC, F_CAPS, F_LAST, V_LEN } from "./fields.js";
 import type { RegexStateBuilder } from "../regex-state.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const reStateSplitPart = {
   /** 1 when `x` is what V8 holds as a non-negative Smi — an integer in

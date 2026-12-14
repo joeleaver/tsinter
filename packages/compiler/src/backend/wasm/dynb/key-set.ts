@@ -9,7 +9,7 @@ import { RE_F_LAST_INDEX } from "../regex-value.js";
 import { F64, I32 } from "../module.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF, FN_CLOS } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynKeySetPart = {
   /** %w.dyn.keySet(d, k, v) — `d[k] = v`, `scr_dyn_key_set` ported. OBJ

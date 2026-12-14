@@ -8,7 +8,7 @@ import { I32 } from "../module.js";
 import { LRE_FLAG_GLOBAL } from "../regex-opcodes.js";
 import { F_CAPS, F_NAMES, F_LAST, V_LEN } from "./fields.js";
 import type { RegexStateBuilder } from "../regex-state.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const reStateReplacePart = {
   /** The shared Symbol.replace loop. Each result calls `onMatch` with the

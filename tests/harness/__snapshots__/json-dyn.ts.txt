@@ -17,13 +17,13 @@ json-dyn.ts:24:41 - error SC1090: JSON.stringify of '(number) => number' values 
   23 | wantsUnknown(new Map<string, number>());
   24 | const stringifyClosure = JSON.stringify((x: number) => x + 1);
      |                                         ^~~~~~~~~~~~~~~~~~~~
-  25 | class Point {
+  25 | // (A cast to a program class takes the class exit now — the instance a
 
-json-dyn.ts:28:19 - error SC1090: a checked cast of 'unknown' to 'Point' (a dynamic value can only be validated against JSON-representable types: number, string, boolean, records, arrays, and unions of those) is not supported yet
+json-dyn.ts:28:17 - error SC1090: a checked cast of 'unknown' to 'Map<string, number>' (a dynamic value can only be validated against JSON-representable types: number, string, boolean, records, arrays, and unions of those) is not supported yet
 
-  27 | }
-  28 | const intoClass = JSON.parse("{}") as Point;
-     |                   ^~~~~~~~~~~~~~~~~~~~~~~~~
+  27 | // amendment. A Map has neither a JSON form nor a view to unwrap.)
+  28 | const intoMap = JSON.parse("{}") as Map<string, number>;
+     |                 ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   29 | // (casts of unknown to ADAPTABLE function types compile now — the kind
 
 json-dyn.ts:42:7 - error SC2007: values of type '{ (text: string, reviver?: ((this: any, key: string, value: any) => any) | undefined): any; (text: string): unknown; }' cannot be compiled: the type declares multiple call signatures (overloads), and a compiled function value is always one concrete signature

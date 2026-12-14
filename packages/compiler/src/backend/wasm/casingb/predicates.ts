@@ -7,7 +7,7 @@ import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import { UNICODE_PROP_CASED1_INDEX, UNICODE_PROP_CASE_IGNORABLE_INDEX } from "../casing-tables.js";
 import type { CasingBuilder } from "../casing.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const casingPredicatesPart = {
   /** %w.str.caseGetLe24(table, entryIdx) → i32 — get_le24 over an i8

@@ -23,7 +23,7 @@ import {
   BYTES_PAYLOAD_IS_BUFFER,
 } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynDeepEqualPart = {
   /** %w.dyn.deepEqDyn(a, b) → i32 — B.2's kind-wise deep walk

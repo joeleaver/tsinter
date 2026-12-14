@@ -676,7 +676,7 @@ test("B-i gate 6 (a symbol under Record<string, unknown>) — mode-invariant, wi
   for (const dynamic of [false, true]) {
     const codes = await compileDiag(`bi-g6-${dynamic ? "dyn" : "plain"}`, sym, dynamic);
     expect(codes).toEqual([
-      "SC1100:storing 'symbol' values under an 'unknown'-valued index signature (only numbers, strings, booleans, and JSON-safe records/arrays/unions convert) is not supported yet",
+      "SC1100:storing 'symbol' values under an 'unknown'-valued index signature (only numbers, strings, booleans, JSON-safe records/arrays/unions and class instances convert) is not supported yet",
     ]);
     await compileOk(`bi-g6-num-${dynamic ? "dyn" : "plain"}`, num, dynamic);
   }

@@ -7,7 +7,7 @@ import { type IrType, type SrcLoc, typeKey, JSVAL } from "../../../../ir/nodes.j
 import type { MapInfo, MapValKind } from "../../maps.js";
 import type { StorageType, ValType } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const keysMapInfoPart = {
   /** The VALUE representation for a map value / set element type (a Set

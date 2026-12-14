@@ -24,7 +24,7 @@ import {
 } from "./state.js";
 import { ENC_NAMES, OP_READABLE, OP_END, OP_READMORE, BYTES_LEN } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const sbPushPart = {
   /* ── push family ───────────────────────────────────────────────────── */

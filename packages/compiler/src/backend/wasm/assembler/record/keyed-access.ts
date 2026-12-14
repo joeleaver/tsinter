@@ -7,7 +7,7 @@ import { type IrType, type SrcLoc, typeEquals, typeKey } from "../../../../ir/no
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const recordKeyedAccessPart = {
   /** Surfaces a value of type `vt` (already on the stack via `pushRaw`)

@@ -7,7 +7,7 @@ import { I32 } from "../module.js";
 import { Code } from "../code.js";
 import { RE_EXEC_STATE_LOOKAHEAD } from "./exec-state.js";
 import type { RegexInterpreterBuilder } from "../regex-interpreter.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const reInterpBacktrackPart = {
   /** popBacktrackEntry(stack, sp, bp, captureOut) -> (pc, cptr, newBp,

@@ -8,7 +8,7 @@ import { I32 } from "../asm.js";
 import { fenceId } from "../regex-compiler-tables.js";
 import { C } from "./constants.js";
 import type { RegexCompilerBuilder } from "../regex-compiler.js";
-import type { PartAccessors } from "../assembler/install-part.js";
+import type { PartAccessors } from "../../../partial-class/install-part.js";
 
 export const rxcAnnexBPart = {
   /* ── Annex-B family classification (a tier policy, no libregexp counterpart) ───────── */

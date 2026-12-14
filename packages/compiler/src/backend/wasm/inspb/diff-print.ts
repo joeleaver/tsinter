@@ -4,7 +4,7 @@
 import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import type { InspectBuilder } from "../inspect.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const inspDiffPrintPart = {
   /** `%w.assert.printMyersDiff(strA, offA, strB, offB, ops, sides, idxs,

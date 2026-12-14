@@ -6,7 +6,7 @@ import { type IrType, arrayOf, STRING } from "../../../../ir/nodes.js";
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const stringsSubstitutionPart = {
   /** GetSubstitution (ECMA-262 21.2.5.11), transcribed directly from

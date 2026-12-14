@@ -3,7 +3,7 @@
  * (strings.ts, parts under stringsb/). installPart itself:
  * wasm-install-part.test.ts. */
 import { describe, expect, test } from "vitest";
-import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { StrBuilder } from "../src/backend/wasm/strings.js";
 import { strSupportPart } from "../src/backend/wasm/stringsb/support.js";
 import { strUnitsPart } from "../src/backend/wasm/stringsb/units.js";

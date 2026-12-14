@@ -9,7 +9,7 @@ import { Code } from "../../code.js";
 import { I32 } from "../../module.js";
 import type { RecordInfo, WalkerCtx } from "../state.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const recordKeyWalkPart = {
   /** GH #227: `%w.rec.ovfPart:<part>(keys) -> keys` — of an overflow key

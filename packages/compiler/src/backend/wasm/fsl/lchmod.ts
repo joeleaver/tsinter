@@ -4,7 +4,7 @@
  * Installed on FsLaddersBuilder.prototype by installPart (fs-ladders.ts). */
 import { Code } from "../code.js";
 import type { FsLaddersBuilder } from "../fs-ladders.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const fslLchmodPart = {
   /** fs.lchmodChk(path, mode, cb, fence) -> void (scr_fs_lchmod_chk,

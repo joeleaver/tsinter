@@ -7,7 +7,7 @@ import { I32 } from "../module.js";
 import { L_CODES, D_CODES, BL_CODES, HEAP_SIZE, END_BLOCK, MAX_BITS } from "./constants.js";
 import { D } from "./area.js";
 import type { ZlibBuilder } from "../zlib.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const zlTreesBuildPart = {
   /* ── trees.c ──────────────────────────────────────────────────────── */

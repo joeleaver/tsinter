@@ -24,7 +24,7 @@ import { F64, type ValType } from "../../module.js";
 import { asIrModule } from "../../smb/wir.js";
 import { STR_VAL } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartAccessors } from "../install-part.js";
+import type { PartAccessors } from "../../../../partial-class/install-part.js";
 
 export const buildersValuesPart = {
   /** errT's ERR_IDH slot count (1 in a module with identity keys): the

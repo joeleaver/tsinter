@@ -5,7 +5,7 @@
 import { Code } from "../code.js";
 import { CODES, type FsCodeOverrides } from "./tables.js";
 import type { FsBuilder } from "../fs.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const fsThrowStatusPart = {
   /* ── the error table, rendered at runtime from a numeric status ─────────

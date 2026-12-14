@@ -17,7 +17,7 @@ import { I32, type FieldType } from "../../module.js";
 import { Code } from "../../code.js";
 import type { WExpr } from "../../smb/wir.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 import { LEVEL_SHIFT, plainVecKey } from "../integrity/typed-integrity.js";
 
 /** Per Assembler: the vector keys that carry an extras slot, as far as

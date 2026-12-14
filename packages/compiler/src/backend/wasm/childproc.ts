@@ -28,7 +28,7 @@
  * captured reads "" (SEMANTICS.md S085). */
 import { ModuleBuilder } from "./module.js";
 import type { ChildProcDeps } from "./childprocb/deps.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { cpTypesPart } from "./childprocb/types.js";
 import { cpRecordsPart } from "./childprocb/records.js";
 import { cpRunPart } from "./childprocb/run.js";
@@ -49,7 +49,7 @@ export class ChildProcBuilder {
 
 }
 
-/* ChildProcBuilder's methods that live in part files (childprocb/, assembler/install-part.ts). */
+/* ChildProcBuilder's methods that live in part files (childprocb/, partial-class/install-part.ts). */
 installPart(ChildProcBuilder, cpTypesPart);
 installPart(ChildProcBuilder, cpRecordsPart);
 installPart(ChildProcBuilder, cpRunPart);

@@ -22,7 +22,7 @@ import { emitNumArm } from "./invoke-rawb/num.js";
 import { emitBytesAndHandleArms } from "./invoke-rawb/bytes.js";
 import { emitInheritedArms } from "./invoke-rawb/inherited.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynInvokeRawPart = {
   /** %w.dyn.invoke:&lt;method&gt;(recv, args, what) → the call's result, or

@@ -18,7 +18,7 @@ import {
 import { FIN_SIDE_R } from "./layout.js";
 import { FAC_VEC, FAC_IDX } from "./from-array-fields.js";
 import type { StreamBuilder } from "../stream.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const sbFromArrayPart = {
   /* ── PASS 2: Readable.from(array) ──────────────────────────────────────

@@ -3,7 +3,7 @@
  * RegexStateBuilder (regex-state.ts, parts under regex-stateb/).
  * installPart itself: wasm-install-part.test.ts. */
 import { describe, expect, test } from "vitest";
-import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { RegexStateBuilder, type RegexStateDeps } from "../src/backend/wasm/regex-state.js";
 import { reStateCorePart } from "../src/backend/wasm/regex-stateb/core.js";
 import { reStateViewsPart } from "../src/backend/wasm/regex-stateb/views.js";

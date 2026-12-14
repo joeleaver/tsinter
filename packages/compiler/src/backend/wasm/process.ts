@@ -36,7 +36,7 @@
  * ever wrapped it. */
 import { ModuleBuilder, type ValType } from "./module.js";
 import type { ProcessDeps } from "./processb/deps.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { processArgvEnvPart } from "./processb/argv-env.js";
 import { processExitPart } from "./processb/exit.js";
 import { processUnhandledRejectionPart } from "./processb/unhandled-rejection.js";
@@ -145,7 +145,7 @@ export class ProcessBuilder {
   pendingWarnTailGlobal: number | null = null;
 }
 
-/* ProcessBuilder's methods that live in part files (processb/, assembler/install-part.ts). */
+/* ProcessBuilder's methods that live in part files (processb/, partial-class/install-part.ts). */
 installPart(ProcessBuilder, processArgvEnvPart);
 installPart(ProcessBuilder, processExitPart);
 installPart(ProcessBuilder, processUnhandledRejectionPart);

@@ -33,7 +33,7 @@ import type { ModuleBuilder, ValType } from "./module.js";
 import type { RegexInterpreterBuilder } from "./regex-interpreter.js";
 import type { RegexBuilder } from "./regex-value.js";
 import type { VecBuilder, VecInfo } from "./arrays.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { reStateCorePart } from "./regex-stateb/core.js";
 import { reStateViewsPart } from "./regex-stateb/views.js";
 import { reStateMatchPart } from "./regex-stateb/match.js";
@@ -120,7 +120,7 @@ export class RegexStateBuilder {
   }
 }
 
-/* RegexStateBuilder's methods that live in part files (regex-stateb/, assembler/install-part.ts). */
+/* RegexStateBuilder's methods that live in part files (regex-stateb/, partial-class/install-part.ts). */
 installPart(RegexStateBuilder, reStateCorePart);
 installPart(RegexStateBuilder, reStateViewsPart);
 installPart(RegexStateBuilder, reStateMatchPart);

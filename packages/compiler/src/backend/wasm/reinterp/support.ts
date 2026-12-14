@@ -10,7 +10,7 @@ import { Code } from "../code.js";
 import type { CharRange } from "../regex-compiler-tables.js";
 import type { FixedRangeTable } from "./range-table.js";
 import type { RegexInterpreterBuilder } from "../regex-interpreter.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const reInterpSupportPart = {
   /** Builds a FIXED range table for REOP_space/REOP_not_space (see

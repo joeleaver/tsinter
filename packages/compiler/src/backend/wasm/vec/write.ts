@@ -9,7 +9,7 @@ import { emitVecCopy } from "../dyn-array.js";
 import { emitCapClamp, emitDoubledCap, emitGrowNeedCheck, type VecGrowLimit } from "../vec-grow.js";
 import { LEN, BUF } from "./layout.js";
 import type { VecBuilder, VecInfo } from "../arrays.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const vecWritePart = {
   /** if (slot L is beyond capacity) → fresh buffer at max(4, 2*cap), old

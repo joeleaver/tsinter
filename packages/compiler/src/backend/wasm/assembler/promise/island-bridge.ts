@@ -10,7 +10,7 @@ import { Code } from "../../code.js";
 import type { ValType } from "../../module.js";
 import { EXC_REF, ANY_HEAP, ANY_REF } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const promiseIslandBridgePart = {
   /** The island → static `any[]` exit's refusal, shared by jsExit's

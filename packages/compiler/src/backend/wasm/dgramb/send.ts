@@ -6,7 +6,7 @@ import { F64, I32 } from "../module.js";
 import { OP_UDP_SEND } from "./codes.js";
 import { U_H, U_BIND, U_CONN } from "./layout.js";
 import type { DgramBuilder } from "../dgram.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dgramSendPart = {
   /** send(bytes, port, address) after the ladder: the healthCheck, the

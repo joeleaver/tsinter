@@ -3,7 +3,7 @@
  * EventsBuilder (events.ts, parts under eventsb/). installPart itself:
  * wasm-install-part.test.ts. */
 import { describe, expect, test } from "vitest";
-import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { EventsBuilder } from "../src/backend/wasm/events.js";
 import { evTypesPart } from "../src/backend/wasm/eventsb/types.js";
 import { evRegistryPart } from "../src/backend/wasm/eventsb/registry.js";

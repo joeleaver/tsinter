@@ -99,7 +99,7 @@ import {
   NO_MAPMEMO,
   MAP_IDH,
 } from "./map/layout.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { mapHashPart } from "./map/hash.js";
 import { mapTablePart } from "./map/table.js";
 import { mapInsertPart } from "./map/insert.js";
@@ -292,7 +292,7 @@ export class MapBuilder {
   }
 }
 
-/* MapBuilder's methods that live in part files (map/, assembler/install-part.ts). */
+/* MapBuilder's methods that live in part files (map/, partial-class/install-part.ts). */
 installPart(MapBuilder, mapHashPart);
 installPart(MapBuilder, mapTablePart);
 installPart(MapBuilder, mapInsertPart);

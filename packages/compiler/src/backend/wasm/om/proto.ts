@@ -6,7 +6,7 @@
 import { DK, DYN_KIND, DYN_REF, OBJ_PROTO, OBJ_PROTO_NULL } from "../dynb/layout.js";
 import { I32, type ValType } from "../module.js";
 import type { ObjModel } from "../objmodel.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const omProtoPart = {
   /** %w.om.protoBox(box) → the OBJ box an OBJ's own prototype link holds,

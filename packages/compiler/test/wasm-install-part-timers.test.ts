@@ -3,7 +3,7 @@
  * TimerBuilder (timers.ts, parts under timersb/). installPart itself:
  * wasm-install-part.test.ts. */
 import { describe, expect, test } from "vitest";
-import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { TimerBuilder } from "../src/backend/wasm/timers.js";
 import { timersHeapPart } from "../src/backend/wasm/timersb/heap.js";
 import { timersTimeoutsPart } from "../src/backend/wasm/timersb/timeouts.js";

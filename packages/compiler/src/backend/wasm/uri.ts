@@ -32,7 +32,7 @@
  * refusing, not trap). */
 import { Code } from "./code.js";
 import { ModuleBuilder, type ValType } from "./module.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { uriEncodePart } from "./urib/encode.js";
 import { uriDecodePart } from "./urib/decode.js";
 import { uriBase64AlphabetPart } from "./urib/base64-alphabet.js";
@@ -108,7 +108,7 @@ export class UriBuilder {
   }
 }
 
-/* UriBuilder's methods that live in part files (urib/, assembler/install-part.ts). */
+/* UriBuilder's methods that live in part files (urib/, partial-class/install-part.ts). */
 installPart(UriBuilder, uriEncodePart);
 installPart(UriBuilder, uriDecodePart);
 installPart(UriBuilder, uriBase64AlphabetPart);

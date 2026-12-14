@@ -94,7 +94,7 @@
  * destroy-on-exit, frontend-only; #76 repro derivation) + close-out. */
 import { ModuleBuilder } from "./module.js";
 import type { StreamDeps } from "./streamb/deps.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { sbTypesPart } from "./streamb/types.js";
 import { sbTickPart } from "./streamb/tick.js";
 import { sbEncodingPart } from "./streamb/encoding.js";
@@ -146,7 +146,7 @@ export class StreamBuilder {
   finCleanupFnField: number | null = null;
 }
 
-/* StreamBuilder's methods that live in part files (streamb/, assembler/install-part.ts). */
+/* StreamBuilder's methods that live in part files (streamb/, partial-class/install-part.ts). */
 installPart(StreamBuilder, sbTypesPart);
 installPart(StreamBuilder, sbTickPart);
 installPart(StreamBuilder, sbEncodingPart);

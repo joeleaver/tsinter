@@ -6,7 +6,7 @@ import { I32 } from "../module.js";
 import { LEN } from "../vec/layout.js";
 import { CH_SLASH, CH_DOT } from "./chars.js";
 import type { PathBuilder } from "../path.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const pathPosixNormalizeJoinPart = {
   /** `%w.path.normalizeRaw(path) -> str` — scr_path_normalize_raw. Every

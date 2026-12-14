@@ -63,7 +63,7 @@ refusal) for every module the wasm lane emits. Its base must include U0's
 A class too large for one file is split into parts: the wasm emitter's
 `Assembler` (`backend/wasm/emitter.ts`) keeps its fields, constructor and
 remaining methods, and part files under `backend/wasm/assembler/` each export
-an object of methods that `installPart` (`assembler/install-part.ts`, whose
+an object of methods that `installPart` (`packages/compiler/src/partial-class/install-part.ts`, whose
 header shows the pattern) puts on the prototype. Members are public (a part
 is outside the class body); the class is not exported from the package.
 `BytesBuilder` (`backend/wasm/typedarrays.ts`, parts under `backend/wasm/typed/`),
@@ -107,8 +107,11 @@ is outside the class body); the class is not exported from the package.
 `CollationBuilder` (`backend/wasm/collation.ts`, parts under `backend/wasm/collationb/`),
 `IdnaBuilder` (`backend/wasm/url-idna.ts`, parts under `backend/wasm/idnab/`),
 `RegexStateBuilder` (`backend/wasm/regex-state.ts`, parts under `backend/wasm/regex-stateb/`),
-`Code` (`backend/wasm/code.ts`, the instruction emitter, parts under `backend/wasm/codeb/`) and
-`Ropes` (`backend/wasm/ropes.ts`, the string concatenation nodes, parts under `backend/wasm/ropesb/`)
+`Code` (`backend/wasm/code.ts`, the instruction emitter, parts under `backend/wasm/codeb/`),
+`Ropes` (`backend/wasm/ropes.ts`, the string concatenation nodes, parts under `backend/wasm/ropesb/`) and
+the frontend's `Lowerer` (`frontend/lowering/lowerer.ts`, parts under `frontend/lowering/lowererb/`;
+its field initializers that need no `this` live in state base classes there, see
+`tools/split/f5-lowerer.mjs`)
 are split the same way.
 Each class's parts are listed, and checked against what its file installs,
 in one of `packages/compiler/test/wasm-install-part-*.test.ts` (a split
@@ -187,13 +190,13 @@ nobody waits on them.
 
 | Tier | Runs on | Workflow → check | Checks |
 |---|---|---|---|
-| **PR** | every PR (into `develop` or `main`) | `ci-pr.yml` → `PR tier` | `pnpm lint`; `pnpm typecheck` (tsc `--noEmit`, compiler and CLI); the CI shard-list guard (`tests/harness/ci-shard-list.test.ts`); the wasm census (`wasm-differential.test.ts` with `SCRIPTC_WASM_REFUSALS=1`, split by case over 3 jobs); every test file the PR adds or modifies, whole; the part-registry tests (`packages/compiler/test/wasm-install-part*.test.ts`) when the PR touches `packages/compiler/src/backend/wasm/` |
+| **PR** | every PR (into `develop` or `main`) | `ci-pr.yml` → `PR tier` | `pnpm lint`; `pnpm typecheck` (tsc `--noEmit`, compiler and CLI); the CI shard-list guard (`tests/harness/ci-shard-list.test.ts`); the wasm census (`wasm-differential.test.ts` with `SCRIPTC_WASM_REFUSALS=1`, split by case over 3 jobs); every test file the PR adds or modifies, whole; the part-registry tests (`packages/compiler/test/wasm-install-part*.test.ts`) when the PR touches `packages/compiler/src/backend/wasm/`, `packages/compiler/src/frontend/lowering/lowerer.ts` or `lowererb/`, or `packages/compiler/src/partial-class/` |
 | **Landing** | every push to `develop`; every PR into `main`; on demand | `ci-landing.yml` → `Landing tier` (required on `main`) | the full suite, `SCRIPTC_NO_CACHE=1 vitest run`, on Linux x64 with the toolchain of `scripts/cloud-setup.sh` (Node 24.18.1, clang 21.1.8, wasmtime 47), 3 shards |
 | **Release** | every push to `main` (promotion); nightly on `develop`; on demand; PRs that edit `ci-release.yml` | `ci-release.yml` → `Release tier`; `release.yml` publishes only a `main` commit this passed on | the Windows CLI smoke (path regressions, the Sandbox path row, a `--backend wasm` build run under Node, and the flagless native build's named SC3001 `wasm-native:target` refusal). No macOS jobs: see below |
 
 "Tests of what changed" in the PR tier means the PR's own test files plus the
 census, plus the part-registry tests for any change to the wasm backend's
-source. Those check that every builder's parts are installed on its
+source, the frontend lowerer's or installPart's. Those check that every builder's parts are installed on its
 prototype, so a new part that isn't registered breaks them even though the PR
 never edits them: #452 reached `develop` that way. A change to source, a
 corpus program or a test helper with no test file of its own is covered by

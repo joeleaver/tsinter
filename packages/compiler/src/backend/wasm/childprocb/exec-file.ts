@@ -6,7 +6,7 @@ import { Code } from "../code.js";
 import { F64, I32 } from "../module.js";
 import { SR_HAS_STATUS, SR_STATUS, SR_ERR_CODE, SR_STDERR } from "./layout.js";
 import type { ChildProcBuilder } from "../childproc.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const cpExecFilePart = {
   /** `%w.cp.execCapture(file, argv, cwd, hasEnv, pairs, timeout) ->

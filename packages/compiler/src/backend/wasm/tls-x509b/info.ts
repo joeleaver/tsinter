@@ -6,7 +6,7 @@ import type { X } from "../asm.js";
 import { I32 } from "../module.js";
 import { XI_SAN, XI_DNS, XI_DNS_N, XI_IPS, XI_IPS_N, XI_CN, XI_CN_N, XI_BAD } from "./layout.js";
 import type { X509Builder } from "../tls-x509.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const x509InfoPart = {
   /* ── the fields checkServerIdentity reads ─────────────────────────── */

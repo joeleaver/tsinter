@@ -8,7 +8,7 @@ import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF } from "../dynb
 import { emitArrGetLive } from "../dyn-array.js";
 import { I32 } from "../module.js";
 import type { JsonBuilder } from "../json.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const jbPutDynPart = {
   /** `%w.json.putDyn(d)` → 1 when the value serialized, 0 when it is

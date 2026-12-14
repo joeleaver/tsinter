@@ -8,7 +8,7 @@ import type { ValType } from "../../module.js";
 import type { WFunction } from "../../smb/wir.js";
 import { valKey } from "../code-helpers.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const closuresTypesPart = {
   /** The (closure struct, function type) pair for a wasm-level signature. */

@@ -7,7 +7,7 @@
 import type { IrBytesElem, IrExpr } from "../../../../ir/nodes.js";
 import { I32 } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 /** The element kind of a bytes-typed assert operand (refEqBytes /
  * bytesDeepEq take two operands of one static bytes type). */

@@ -4,7 +4,7 @@
 import { I32, I64 } from "../module.js";
 import { MAX_BITS, BIGINT_SIZE_MSG } from "./layout.js";
 import type { BigBuilder } from "../bigint.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const bigBitwisePart = {
   /** a << b (left 1) and a >> b (left 0): a negative count shifts the

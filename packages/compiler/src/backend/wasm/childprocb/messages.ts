@@ -8,7 +8,7 @@ import { I32 } from "../module.js";
 import { CP_CODES } from "./abi.js";
 import { SR_ERR_CODE, SR_FILE } from "./layout.js";
 import type { ChildProcBuilder } from "../childproc.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const cpMessagesPart = {
   /* ── strings for messages ───────────────────────────────────────────── */

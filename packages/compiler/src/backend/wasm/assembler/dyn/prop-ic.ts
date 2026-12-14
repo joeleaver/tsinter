@@ -25,7 +25,7 @@ import {
 } from "../consts/proto-members.js";
 import { mayBeSlotUndef } from "../ir-facts.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const dynPropIcPart = {
   /** The receiver is ALREADY on the stack — dispatches to the closed

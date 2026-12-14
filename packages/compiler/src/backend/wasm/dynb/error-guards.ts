@@ -7,7 +7,7 @@ import { ERRV_PROBE } from "../../../ir/nodes.js";
 import { F64, I32 } from "../module.js";
 import { DK, DYN_KIND, EQ_HEAP } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynErrorGuardsPart = {
   /** %w.dyn.errStackReset(err): `Error.captureStackTrace` over a typed

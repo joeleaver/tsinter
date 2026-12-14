@@ -10,7 +10,7 @@ import { EXC_OBJ, ANY_HEAP } from "../consts/layout.js";
 import { OPEN_FLAG_CODES } from "../consts/surfaces.js";
 import type { RecordInfo } from "../state.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const fsPromisesPart = {
   /** Push 1 when the f64 in `local` is not an integer (Number.isInteger

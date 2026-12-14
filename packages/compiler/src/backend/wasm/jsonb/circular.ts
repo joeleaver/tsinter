@@ -7,7 +7,7 @@ import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import { EQ_REF, SEEN_PTR, SEEN_IS_ARRAY, SEEN_PROP, SEEN_INDEX } from "./layout.js";
 import type { JsonBuilder } from "../json.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const jbCircularPart = {
   /** Set when `jbEnter` fills the cell with the CIRCULAR TypeError, as

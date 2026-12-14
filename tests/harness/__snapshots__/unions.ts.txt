@@ -28,23 +28,23 @@ unions.ts:48:13 - error SC1090: '.includes()' on union-element arrays (union val
      |             ^~~~~~~~~~~~~~~~~~~~~
   49 | // Unions may contain function arms beside data arms now (typeof narrows,
 
-unions.ts:61:22 - error SC1090: string conversions of unions with object arms (narrow first: check a discriminant field, or compare with '!== undefined'/'!== null' for unit arms) are not supported yet
+unions.ts:65:22 - error SC1090: string conversions of unions with object arms (narrow first: check a discriminant field, or compare with '!== undefined'/'!== null' for unit arms) are not supported yet
 
-  60 | // honest text (JS prints "[object Object]") and stays fenced.
-  61 | const templated = `${mkAB()}`;
-     |                      ^~~~~~
-  62 | 
+  64 | }
+  65 | const templated = `${mkPair()}`;
+     |                      ^~~~~~~~
+  66 | 
 
-unions.ts:69:19 - error SC1090: '== null' / '!= null' on a 'null | string | undefined' value that isn't a plain read (both unit arms need the operand twice — bind it to a const first) is not supported yet
+unions.ts:73:19 - error SC1090: '== null' / '!= null' on a 'null | string | undefined' value that isn't a plain read (both unit arms need the operand twice — bind it to a const first) is not supported yet
 
-  68 | }
-  69 | const looseCall = mkNullish() == null;
+  72 | }
+  73 | const looseCall = mkNullish() == null;
      |                   ^~~~~~~~~~~~~~~~~~~
-  70 | 
+  74 | 
 
-unions.ts:100:10 - error SC1090: '?.' on 'number | string | undefined' (the guarded receiver is a sub-union; check a discriminant field first) is not supported yet
+unions.ts:104:10 - error SC1090: '?.' on 'number | string | undefined' (the guarded receiver is a sub-union; check a discriminant field first) is not supported yet
 
-   99 | function chainSubUnion(x: number | string | undefined): number {
-  100 |   return x?.valueOf === undefined ? 0 : 1;
+  103 | function chainSubUnion(x: number | string | undefined): number {
+  104 |   return x?.valueOf === undefined ? 0 : 1;
       |          ^~~~~~~~~~
-  101 | }
+  105 | }

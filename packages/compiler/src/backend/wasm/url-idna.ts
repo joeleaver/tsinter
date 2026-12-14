@@ -12,11 +12,11 @@
  * non-NSM character — Node runs exactly this code.
  *
  * The methods live in parts under idnab/, one per ada source file plus the
- * tables and the code-point buffers (assembler/install-part.ts). */
+ * tables and the code-point buffers (partial-class/install-part.ts). */
 import { A, Fn } from "./asm.js";
 import { I32, ModuleBuilder, type ValType } from "./module.js";
 import type { Pack } from "./idnab/table-specs.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { idnaTablesPart } from "./idnab/tables.js";
 import { idnaCpbufPart } from "./idnab/cpbuf.js";
 import { idnaTranscodingPart } from "./idnab/transcoding.js";
@@ -80,7 +80,7 @@ export class IdnaBuilder {
   }
 }
 
-/* IdnaBuilder's methods that live in part files (idnab/, assembler/install-part.ts). */
+/* IdnaBuilder's methods that live in part files (idnab/, partial-class/install-part.ts). */
 installPart(IdnaBuilder, idnaTablesPart);
 installPart(IdnaBuilder, idnaCpbufPart);
 installPart(IdnaBuilder, idnaTranscodingPart);

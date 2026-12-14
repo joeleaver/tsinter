@@ -11,7 +11,7 @@ import { I32 } from "../../module.js";
 import { EXC_STR, ERR_NAME, ERR_MESSAGE, ERR_CODE, ERR_BOX, FETCH_CAUSE } from "../consts/layout.js";
 import { NULL_PROTO_TOSTR_REFUSAL, ACCESSOR_READ_REFUSAL, PROTO_LINK_REFUSAL } from "../consts/limits.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartAccessors } from "../install-part.js";
+import type { PartAccessors } from "../../../../partial-class/install-part.js";
 
 export const buildersDynPart = {
   get dyn(): DynBuilder {

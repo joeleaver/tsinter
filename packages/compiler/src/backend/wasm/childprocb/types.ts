@@ -4,7 +4,7 @@
  * Installed on ChildProcBuilder.prototype by installPart (childproc.ts). */
 import { F64, I32, type ValType } from "../module.js";
 import type { ChildProcBuilder } from "../childproc.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const cpTypesPart = {
   strRef(): ValType {

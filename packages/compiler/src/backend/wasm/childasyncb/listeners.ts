@@ -7,7 +7,7 @@ import { Code } from "../code.js";
 import { I32, type ValType } from "../module.js";
 import { CH_EXIT_LIST, CH_EXIT_N, CH_ERR_LIST, CH_ERR_N } from "./layout.js";
 import type { ChildAsyncBuilder } from "../childasync.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const cpaListenersPart = {
   /* ── listeners ─────────────────────────────────────────────────────── */

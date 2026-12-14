@@ -5,7 +5,7 @@
 import { countDynAlloc } from "../ic-stats.js";
 import { guardChars, zeroTail, NULL_TAIL } from "./state.js";
 import type { Code } from "../code.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const codeGcPart = {
   refFunc(funcIndex: number): void {

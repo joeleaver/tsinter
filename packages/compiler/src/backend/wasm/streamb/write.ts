@@ -22,7 +22,7 @@ import {
 } from "./state.js";
 import { WREQ_BYTES, WREQ_NEXT, OP_FIRE_DISCARDED, BYTES_LEN } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const sbWritePart = {
   /* ══════════════════════════════════════════════════════════════════════

@@ -138,7 +138,7 @@ import { Shapes } from "./shapes.js";
 import { ProtoIc } from "./proto-ic.js";
 import { ModuleBuilder } from "./module.js";
 import type { DynDeps } from "./dynb/deps.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { dynBasePart } from "./dynb/base.js";
 import { dynObjPart } from "./dynb/obj.js";
 import { dynBuiltinMethodsPart } from "./dynb/builtin-methods.js";
@@ -442,7 +442,7 @@ export class DynBuilder {
   getSubstitutionFunc: number | null = null;
 }
 
-/* DynBuilder's methods and accessors that live in part files (dynb/, assembler/install-part.ts). */
+/* DynBuilder's methods and accessors that live in part files (dynb/, partial-class/install-part.ts). */
 installPart(DynBuilder, dynBasePart);
 installPart(DynBuilder, dynObjPart);
 installPart(DynBuilder, dynBuiltinMethodsPart);

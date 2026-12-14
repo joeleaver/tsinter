@@ -7,7 +7,7 @@ import { emitFlatCast } from "../stringsb/flat.js";
 import { F64, I32 } from "../module.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "../dynb/layout.js";
 import type { FsLaddersBuilder } from "../fs-ladders.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const fslTimestampPart = {
   /** fs._toUnixTimestamp(t) -> f64 (scr_fs_to_unix_timestamp, :241).

@@ -6,7 +6,7 @@
 import { I32 } from "../module.js";
 import { MAG, MIN_I64 } from "./layout.js";
 import type { BigBuilder } from "../bigint.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const bigFormsPart = {
   /** The literal `<value>n`: an immutable global, built once per module per

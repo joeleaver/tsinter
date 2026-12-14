@@ -8,7 +8,7 @@ import { VEC_LEN, emitArrGetLive } from "../dyn-array.js";
 import { I32 } from "../module.js";
 import { DK, DYN_KIND, DYN_REF, OBJ_PROTO } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynToStringUserPart = {
   /** Local `m` = the member `name` OrdinaryToPrimitive consults on the

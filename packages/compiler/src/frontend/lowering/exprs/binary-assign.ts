@@ -15,6 +15,7 @@ import { nsWritableTarget } from "../namespaces/references.js";
 import { expandoWritableTarget } from "../lower-expando.js";
 import { lowerMemberAssignValue } from "./assign-capture.js";
 import { probeLower } from "./probes.js";
+import { lowerDynPrivateAssign } from "./private-dyn.js";
 
 // `x = e` and the compound assignments in VALUE position: the variable,
 // module-property, member and destructuring targets that yield a value;
@@ -25,6 +26,12 @@ export function lowerAssignmentExpr(
   op: ts.SyntaxKind,
   loc: SrcLoc,
 ): IrExpr {
+  // `o.#k = v` through a dynamic value: Node's brand check, after the
+  // right side (private-dyn.ts).
+  const privateWrite = lowerDynPrivateAssign(L, expr);
+  if (privateWrite !== null) {
+    return { kind: "seqExpr", stmts: privateWrite.stmts, result: privateWrite.value, type: privateWrite.value.type, loc };
+  }
   // `x = e` in EXPRESSION position (`while ((idx = s.indexOf("\n")) !== -1)`,
   // `f(x = v)`): evaluate e once, write the binding, yield the assigned
   // value — JS evaluation order. Variable targets only (locals and module

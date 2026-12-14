@@ -5,7 +5,7 @@
 import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import type { UriBuilder } from "../uri.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const uriAtobPart = {
   /** %w.uri.isAtobWs(ch: i32) -> i32 bool — EXACTLY the five ASCII

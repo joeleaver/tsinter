@@ -6,7 +6,7 @@ import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import { EV_HEADER_BYTES, SRC_SIGNAL, SRC_WATCH, SRC_STDIN } from "./abi.js";
 import type { HostEvBuilder } from "../hostev.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const hevLoopPart = {
   /* ── the foreign-source dispatcher and the poll phase ──────────────── */

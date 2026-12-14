@@ -26,7 +26,7 @@ import {
 import { EQ_HEAP, I_RLEN, I_RERR, I_SOCK, I_COMPLETE, I_ABORTED, I_DUMPED, I_PIPEUNPIPESRC } from "./layout.js";
 import { HL } from "./lists.js";
 import type { HttpBuilder } from "../http.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const httpbIncomingEndPart = {
   /** endReadable(stream) */

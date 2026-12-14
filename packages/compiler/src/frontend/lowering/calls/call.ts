@@ -7,6 +7,7 @@ import { releaseHeldProbe } from "../exprs/probes.js";
 import { isDtsMirrorPath } from "../../npm-static.js";
 import { dtsCallResult } from "../lower-dts.js";
 import { lowerCallInner } from "./call-inner.js";
+import { lowerDynPrivateCall } from "../exprs/private-dyn.js";
 import { soleClassMethodSignature } from "../../types/sole-class.js";
 
 /** SEMANTICS.md S133: a call the checker resolved against an npm package's
@@ -19,7 +20,8 @@ import { soleClassMethodSignature } from "../../types/sole-class.js";
  * reaches, anything else converts where the types differ. */
 export function lowerCall(L: Lowerer, expr: ts.CallExpression): IrExpr {
   try {
-    return dtsCallResult(L, expr, lowerCallInner(L, expr));
+    // A private method of an `any` value checks its brand first (exprs/private-dyn.ts).
+    return dtsCallResult(L, expr, lowerDynPrivateCall(L, expr) ?? lowerCallInner(L, expr));
   } finally {
     // A receiver probe this call held and no lowering took ends with it.
     if (ts.isPropertyAccessExpression(expr.expression)) releaseHeldProbe(L, expr, expr.expression.expression);

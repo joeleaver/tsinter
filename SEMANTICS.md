@@ -10155,7 +10155,9 @@ leaving into typed storage follows (d)). So:
   in (b)), its methods and getters answer through it — dispatched on the
   instance's runtime class, called directly (`o.m(x)`) or read first —
   `in` finds its fields, methods and getters, `instanceof` the program's
-  classes answers on it, `===` is the instance's identity, and `String(o)`,
+  classes answers on it (and `#x in v` the brand of the class declaring
+  `#x`, held by its instances and its subclasses' alone), `===` is the
+  instance's identity, and `String(o)`,
   a template, `+` and `join` convert it through its own `toString` /
   `valueOf` (Object.prototype's otherwise), `JSON.stringify` through its
   own `toJSON`. A user error class (a class over `Error`) keeps the error
@@ -10222,7 +10224,50 @@ leaving into typed storage follows (d)). So:
   rule (S014's U1b amendment), a store that used to be typed can now be
   dynamic and stop by name where Node runs it: `h.v = foo; h.v.items =
   [9, 9]` through a JSDoc `(Foo|string)` field, which matched Node before
-  (CMDR2-23).
+  (CMDR2-23). **Amendment (Playweft boundSet PR 1, wasm and wasm-native,
+  2026-12-12; Joe's ruling "stop at cast").** Two more crossings take
+  this bullet's rules. An EXPLICIT cast of a dynamic value to a class, `v
+  as C` (or to a union carrying class arms, `v as C | undefined`), is an
+  exit into a class slot: it unwraps the instance a view of a `C` holds (a
+  subclass instance included), and any other value ends the program at
+  the cast, by (i)'s stop — `Cannot store object into a 'C' slot (it
+  holds only 'C' instances)` — where Node checks nothing at a cast and
+  lets the value flow on (a later read of a member it lacks gives
+  `undefined`, or nothing goes wrong at all). Before, such a cast refused
+  at compile time. A narrowing to a class (`v instanceof C`, `#x in v`,
+  a user type predicate `isC(v)`, an assertion function `assertC(v)`) is
+  not an exit: the value stays dynamic, its public members reached through
+  its view, and a later reassignment of the variable is never mistaken for
+  the class. A private member read, written or called through a dynamic
+  value (so narrowed, or typed `any`) makes Node's own brand check where
+  Node makes it — a write after its right side, a call before its
+  arguments, a compound update before its right side — and throws Node's
+  own TypeError when the value lacks the brand (`Cannot read private
+  member #k from an object whose class did not declare it`, `Cannot write
+  private member #k …`, `Receiver must be an instance of class C`, and
+  for `null`/`undefined` `Cannot read properties of null (reading '#k')`,
+  `Cannot set properties of null (setting '#k')`, `… (reading 'C')` for a
+  method or accessor); a value holding the brand (a subclass instance
+  included) is used as the instance it is. No divergence there. Forms
+  this build does not serve refuse at compile time by name: a private
+  member of a dynamic value as a destructuring or `for…of` target, a
+  compound update or private-method read as a value through `any`, a
+  call through `any` with spread arguments, and a static or generic
+  class's private member through a dynamic value. (tsc itself rejects a
+  private name in an optional chain.) Before, a narrowed read unwrapped
+  the instance at the narrowing, which a reassignment after the
+  narrowing broke (a stop where Node prints the value) and which a
+  predicate's narrowing could not honour (a silent wrong answer on a
+  private access). And a class instance (or a union carrying some)
+  STORED under an `unknown`-valued index signature (`const bag: { [k:
+  string]: unknown } = { exclude: g }`) enters as its live view, identity
+  kept, like every other `unknown` slot; it refused at compile time
+  before. Tested by `packages/compiler/test/wasm-dyn-class-exits.test.ts`
+  (DCX-CAST-01..02 the cast and the store, DCX-CAST-03 the stop at the
+  cast, DCX-PIN-01..04 and DCX-IOF-01..02 the brand test and the
+  narrowed reads, DCX-PRED-01..04 narrowings that stay dynamic, a
+  reassignment after one included, DCX-PRV-01..08 the private-member
+  brand checks, their TypeErrors and their order).
 
 **Tested by:** `packages/compiler/test/wasm-any-array-shared.test.ts` —
 H-VIEW-01..09 ((a), wasm and c against Node), H-VERR-01..08 ((b), wasm and
@@ -11074,7 +11119,9 @@ own error path where Node runs on:
   REPLACED the one the test looked at stops the same way, with no lie
   anywhere: a call that assigns the variable (`if (x !== null) { put();
   console.log(x); }`), a field written by an awaited method or through an
-  alias. The stop comes where the read needs the member's own
+  alias, or a string conversion of the narrowed value (`String(h)` after
+  `if (!h)`, which converts the members left arm by arm, Playweft boundSet
+  PR 1, DCX-STR-03). The stop comes where the read needs the member's own
   representation, whether or not Node's answer would have needed it: Node
   prints the new value for that read, answers a field both members have,
   gives `undefined` for a field only the old one has, and throws a

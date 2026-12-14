@@ -9,7 +9,7 @@ import { FIN_SIDE_R, FIN_SIDE_W } from "../../streamb/layout.js";
 import { F64, I32, type ValType } from "../../module.js";
 import { READABLE_RESERVED, WRITABLE_RESERVED } from "../consts/stream-reserved.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const streamSimplexCtorPart = {
   /** node:stream's Readable and Writable construction, static and dyn
