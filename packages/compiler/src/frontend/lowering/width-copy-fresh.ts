@@ -195,6 +195,25 @@ function freshUnionArg(cx: WidthCx, e: IrExpr | undefined, depth = 0): boolean {
   }
 }
 
+/** A function's returned value for GH #118's fresh-result rule: fresh,
+ * or a scalar or unit value (which holds no reference), through the
+ * union wraps and conditionals that choose between them. Unlike
+ * freshUnionArg, a leaf of any other type (a class instance, a dynamic
+ * value) is not fresh. */
+function freshReturnArm(cx: WidthCx, e: IrExpr | undefined, depth = 0): boolean {
+  if (!e || depth > 8) return false;
+  if (deepFresh(cx, e) || fresh(cx, e)) return true;
+  switch (e.kind) {
+    case "unionWrap":
+    case "upcast":
+      return freshReturnArm(cx, e.value, depth + 1);
+    case "ternary":
+      return freshReturnArm(cx, e.then, depth + 1) && freshReturnArm(cx, e.else_, depth + 1);
+    default:
+      return e.kind === "unitLit" || isScalar(e.type);
+  }
+}
+
 /** A `%union.retag.N` helper every call of which (they are all direct)
  * passes a value nothing else holds. */
 export function retagArgsFresh(cx: WidthCx, name: string): boolean {
@@ -282,7 +301,7 @@ function returnsFresh(cx: WidthCx, name: string): boolean {
     // A union-building return (`i === 0 ? null : i === 1 ? "model" :
     // { … }`): each arm fresh, a scalar or a unit — none references
     // anything another holder could reach.
-    if (!freshUnionArg(cx, v)) return false;
+    if (!freshReturnArm(cx, v)) return false;
   }
   // Every reference to an owned local: a receiver of a method that does
   // not answer it, an element/field read or write, a loop over it, a
@@ -347,7 +366,9 @@ export function sourceBinding(cx: WidthCx, s: Site): Binding | null {
 function tagTest(u: UseSite): boolean {
   if (u.scalarArm) return true;
   const k = u.up["kind"];
-  if (k === "unionIsTag" || k === "unionDisc" || k === "toBool" || k === "isUndef") return true;
+  // (Not `unionDisc`: that reads a field the record arms share, which a
+  // write through the copy changes.)
+  if (k === "unionIsTag" || k === "toBool" || k === "isUndef") return true;
   if (k !== "bin" && k !== "unionEq") return false;
   const other = (u.key === "left" ? u.up["right"] : u.up["left"]) as IrExpr | undefined;
   if (other === undefined) return false;

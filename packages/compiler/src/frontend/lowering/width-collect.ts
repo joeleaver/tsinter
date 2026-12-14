@@ -61,6 +61,8 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
     i = forwardFrom(cx, i);
     const [up, upKey] = cx.stack[i]!;
     const b = binding(cx, bkey(cx, cx.curFn, r["localId"] as string));
+    // (`uses[i]` and `useAt[i]` describe the same use: they are pushed
+    // together here and nowhere else — width-copy-fresh.ts pairs them.)
     b.uses.push(useOf(cx, up, upKey));
     const scalarArm = cx.stack.slice(i + 1).some(([n]) => n["kind"] === "unionNarrow" && isScalar(n["type"] as IrType));
     b.useAt.push({ fn: cx.curFn, up, key: upKey, child: i + 1 < cx.stack.length ? cx.stack[i + 1]![0] : r, ...(scalarArm ? { scalarArm: true as const } : {}) });

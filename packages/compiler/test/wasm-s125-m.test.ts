@@ -483,4 +483,9 @@ console.log(c(1), shared.normals, c(2));`) },
 const read = (i: number): Found | null | "model" => i === 0 ? null : i === 1 ? "model" : { positions: [i], normals: [1] };`,
       `const c = (i: number): number => { const found = read(i); if (found === null || found === "model" || found === other) return 0; return take(found); };
 console.log(c(2), other.normals);`) },
+  { id: "S125-P07 a read of a field the record arms share (unionDisc) after the copy keeps the copy's refusal (review of PR 3)", entry: "main.ts", refused: REC,
+    src: meshRead(`type Other = { positions: number[]; normals: number[]; tag: string };
+const read = (i: number): Found | Other => i === 0 ? { positions: [0], normals: [0], tag: "o" } : { positions: [i], normals: [1] };`,
+      `const c = (i: number): string => { const found = read(i); const n = "tag" in found ? 0 : take(found); return n + ":" + found.normals; };
+console.log(c(1));`) },
 ]);
