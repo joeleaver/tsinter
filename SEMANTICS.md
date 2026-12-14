@@ -9409,7 +9409,11 @@ transition's type there, as glibc does: Chicago stays on CDT from that June on.
   time by a change of flag alone, and Vancouver's -7:00 from 2026-11-01 on, daylight time in ICU and
   standard time in tzdata in either format). ICU's flag is taken there wherever the zone's file has
   ICU's offset, so a main-format file and a rearguard one, of any release, name those days as Node
-  does; where the data sets' offsets differ, the names follow the file's data ((a)). What remains is
+  does; where the data sets' offsets differ, the names follow the file's data ((a)). Where the data
+  sets' RULES differ but an instant's offset agrees, the name follows the file's flag too, and differs from
+  Node's: on this box's tzdata 2026f, America/Edmonton on 2027-07-15 at -6:00 prints "Mountain Standard
+  Time" where Node (ICU 2026b) prints "Mountain Daylight Time", and America/Winnipeg likewise (Central),
+  from the Canadian provinces' post-2026 rules ((a)'s data difference). What remains beyond those is
   the language: Node's names follow the locale (`LANG=de_DE.UTF-8` prints "(Mitteleuropäische
   Normalzeit)"), the native lanes print the en-US name under every locale, because the runner
   carries CLDR's en-US zone names only (`scr_zone_names.h`); every locale's would be CLDR's whole
