@@ -10,6 +10,16 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { moduleNsSourceFileOf } from "../namespaces/references.js";
 import { PoisonError } from "../lower-errors.js";
 import { own } from "../own.js";
+import { isLibArrayLikeType } from "../../types/array-like.js";
+
+/** A property or element read whose checker type is the standard
+ * library's `ArrayLike<T>` (`parts.positions`): a dyn slot. */
+export function isArrayLikeMember(L: Lowerer, node: ts.Expression): boolean {
+  let e: ts.Expression = node;
+  while (ts.isParenthesizedExpression(e)) e = e.expression;
+  if (!ts.isPropertyAccessExpression(e) && !ts.isElementAccessExpression(e)) return false;
+  return isLibArrayLikeType(L.checker.getNonNullableType(L.typeOf(e)), L.typeCtx);
+}
 
 /** True iff the checker's type for this node maps to jsval ('any') —
    * the island test in front of every engine-op lowering (receivers,
@@ -49,7 +59,10 @@ import { own } from "../own.js";
     // a per-site instance — `merge(target, source)` instantiated with
     // (number[], number[])), and a member of one, are that typed value:
     // its own lowerings answer, as on main.
-    if (L.sharedDynamic && (isJsSourceFile(node.getSourceFile()) || !L.engine)) {
+    // (A member typed the standard library's `ArrayLike<T>` is not that
+    // case: its slot holds the dynamic value whatever the base's type,
+    // types/array-like.ts.)
+    if (L.sharedDynamic && (isJsSourceFile(node.getSourceFile()) || !L.engine) && !isArrayLikeMember(L, node)) {
       let base: ts.Expression = node;
       while (ts.isParenthesizedExpression(base)) base = base.expression;
       if (ts.isPropertyAccessExpression(base) || ts.isElementAccessExpression(base)) {

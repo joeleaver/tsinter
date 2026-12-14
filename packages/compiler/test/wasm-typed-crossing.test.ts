@@ -33,6 +33,11 @@
  * freezes (where `$bytes` has no level), a DataView (no elements, so
  * freeze and seal work) and a Buffer.
  *
+ * Playweft's mesh.ts (corpus 3144 and 3145 pin what matches Node): a cast
+ * `x as Float32Array` of a dynamic value, an `ArrayLike<number>` included,
+ * meets the same fence for the wrong kind (TC-25, TC-26), and Array.from
+ * over an `ArrayLike` value refuses at build time (TC-27).
+ *
  * The runtime rows run on wasm (this package's host) and wasm-native. */
 import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -244,6 +249,28 @@ console.log(new C(2).length);`,
       },
     ];
   }),
+  // Playweft's mesh.ts: an explicit cast of a dynamic value to a typed
+  // array is the same checked exit as a typed binding (S014's item-10
+  // clause), so the wrong kind meets the same fence, never a
+  // reinterpretation, and an `ArrayLike<number>` parameter holding the
+  // wrong kind reaches it too.
+  {
+    id: "TC-25 an unknown value holding a Uint32Array cast to Float32Array (Node runs on with it)",
+    src: `const u: unknown = new Uint32Array([1, 2]);
+const f: unknown = new Float32Array(1);
+console.log((f as Float32Array).length);
+console.log((u as Float32Array).length);`,
+    stdout: "1\n",
+    fence: "tsinter: unsupported: expected Float32Array at $, got Uint32Array [SC1100]",
+  },
+  {
+    id: "TC-26 an ArrayLike<number> parameter holding an Int32Array cast to Float64Array",
+    src: `const first = (xs: ArrayLike<number>): number => (xs as Float64Array)[0]!;
+console.log(first(new Float64Array([0.5])));
+console.log(first(new Int32Array([3])));`,
+    stdout: "0.5\n",
+    fence: "tsinter: unsupported: expected Float64Array at $, got Int32Array [SC1100]",
+  },
 ];
 
 /** A row that runs to completion, printing what Node prints (measured on
@@ -355,6 +382,14 @@ console.log(make(Float32Array, new ArrayBuffer(8)).length);`, "wasm");
     const res = await compile(file, { outPath: join(file, "..", "p.wasm"), outDir: join(file, ".."), backend: "wasm" });
     expect(res.ok).toBe(false);
     expect(res.diagnostics.some((d) => d.code === "SC1090" && d.message.includes("'ArrayBuffer' into dynamically-executed")), JSON.stringify(res.diagnostics.map((d) => d.message))).toBe(true);
+  });
+
+  test("TC-27 Array.from over an ArrayLike value refuses by name (Node iterates a typed array or string, indexes an array-like object)", async () => {
+    const file = write("TC-27", `const take = (xs: ArrayLike<number>): number[] => Array.from(xs);
+console.log(take(new Float32Array([1, 2])).length);`, "wasm");
+    const res = await compile(file, { outPath: join(file, "..", "p.wasm"), outDir: join(file, ".."), backend: "wasm" });
+    expect(res.ok).toBe(false);
+    expect(res.diagnostics.some((d) => d.code === "SC1090" && d.message.startsWith("Array.from over an 'ArrayLike' value")), JSON.stringify(res.diagnostics.map((d) => d.message))).toBe(true);
   });
 
   test("TC-07 the IR gates admit Uint32Array/Int32Array/Float32Array/Float64Array only on the one-world lanes", () => {
