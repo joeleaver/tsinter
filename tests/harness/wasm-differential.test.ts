@@ -3832,6 +3832,10 @@ const TIER_FLOOR: string[] = [
   "3141-iterable-param-sources.ts",
   "3142-evolving-array-ts.ts",
   "3143-evolving-array-flows.ts",
+  // Playweft's mesh.ts: `ArrayLike<T>` holds the caller's object, and the
+  // typed-array constructors are values for a constructor-typed parameter.
+  "3144-array-like-params.ts",
+  "3145-typed-ctor-generic-value.ts",
   // SEMANTICS.md S115 field-arm amendment: a record function field whose
   // signature names its own record (Playweft's mesh.slice).
   "3160-record-fn-self-signature.ts",

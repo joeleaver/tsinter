@@ -840,17 +840,17 @@ test("HO03 HOLES: new Array(n) of numbers holds holes read as undefined (Step 2B
 
 test("HO04 HOLES: B-i: Array.from of numbers", async () => {
   const { diagnostics, survey } = await refuseRow("HO04", "const a = Array.from<number>({ length: 2 } as ArrayLike<number>);\nconsole.log(a.length, a[0]);", "ts");
-  expect(diagnostics).toEqual(["SC2020:'Array.from with this argument shape' is part of the standard library types but has no scriptc lowering yet"]);
+  expect(diagnostics).toEqual(["SC1090:Array.from over an 'ArrayLike' value (read it by index, or build a typed array with new Float32Array(xs)) is not supported yet"]);
 });
 
 test("HO05 HOLES: B-i: Array.from of strings", async () => {
   const { diagnostics, survey } = await refuseRow("HO05", "const a = Array.from<string>({ length: 2 } as ArrayLike<string>);\nconsole.log(a.length, a[0]);", "ts");
-  expect(diagnostics).toEqual(["SC2020:'Array.from with this argument shape' is part of the standard library types but has no scriptc lowering yet"]);
+  expect(diagnostics).toEqual(["SC1090:Array.from over an 'ArrayLike' value (read it by index, or build a typed array with new Float32Array(xs)) is not supported yet"]);
 });
 
 test("HO06 HOLES: B-i: Array.from of a union without undefined", async () => {
   const { diagnostics, survey } = await refuseRow("HO06", "const a = Array.from<string | number>({ length: 2 } as ArrayLike<string | number>);\nconsole.log(a.length, typeof a[0]);", "ts");
-  expect(diagnostics).toEqual(["SC1090:typeof expressions on statically-typed values are not supported yet", "SC2020:'Array.from with this argument shape' is part of the standard library types but has no scriptc lowering yet"]);
+  expect(diagnostics).toEqual(["SC1090:Array.from over an 'ArrayLike' value (read it by index, or build a typed array with new Float32Array(xs)) is not supported yet", "SC1090:typeof expressions on statically-typed values are not supported yet"]);
 });
 
 test("HO07 HOLES: new Array(n) of a union with undefined (Step 2B, S119)", async () => {
