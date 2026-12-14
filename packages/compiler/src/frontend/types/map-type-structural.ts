@@ -334,7 +334,8 @@ export function mapClassType(
   {
     const ctorSigs = checker.getConstructSignatures(widened);
     if (ctorSigs.length === 1 && checker.getCallSignatures(widened).length === 0) {
-      const inst = mapType(checker.getReturnTypeOfSignature(ctorSigs[0]!), ctx);
+      const instTs = checker.getReturnTypeOfSignature(ctorSigs[0]!);
+      const inst = mapType(instTs, ctx);
       if (
         inst?.kind === "object" &&
         !RUNTIME_ERROR_CLASSES.has(inst.className) &&
@@ -348,8 +349,23 @@ export function mapClassType(
       // holds the typed-array constructor's box (typed-ctor-value.ts):
       // the dynamic value, so `new Kind(list)` is the dynamic construct
       // (backend/wasm/dyn-typed-ctor.ts), exiting into the bytes type.
-      if (inst?.kind === "bytes" && ctx.sharedDynamic === true) return JSVAL;
+      // Only the five typed-array kinds have such a box: a DataView or a
+      // Buffer is a bytes type too, but `DataView` itself (its lib
+      // constructor interface has one construct signature) is not a box.
+      if (inst?.kind === "bytes" && ctx.sharedDynamic === true && isLibTypedArrayType(instTs, ctx)) return JSVAL;
     }
   }
   return undefined;
+}
+
+/** The typed-array kinds whose constructors are values on the one-world
+ * lanes (S043's item-10 PR 2 clause): the lib's own interfaces only. */
+const TYPED_ARRAY_CTOR_NAMES: ReadonlySet<string> = new Set([
+  "Uint8Array", "Uint32Array", "Int32Array", "Float32Array", "Float64Array",
+]);
+
+function isLibTypedArrayType(t: ts.Type, ctx: TypeMapperCtx): boolean {
+  const sym = t.getSymbol();
+  if (sym === undefined || !TYPED_ARRAY_CTOR_NAMES.has(sym.name)) return false;
+  return ctx.checker.declarationsOf(sym).some((d) => ts.isInterfaceDeclaration(d) && ctx.isStdlibFile(d.getSourceFile()));
 }
