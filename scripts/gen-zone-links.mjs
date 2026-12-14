@@ -1,65 +1,141 @@
 #!/usr/bin/env node
-/* Generates packages/runtime/src/shared/scr_zone_links.h — the IANA links
- * (tzdata.zi's `L target link` lines), each to the zone it finally names,
- * SEMANTICS.md S113. Node's ICU carries every link in its own data, so a
- * link name such as US/Eastern is a zone in Node on every machine; a C
- * library's zoneinfo may lack the link's file (Debian and Ubuntu moved the
- * `backward` links to tzdata-legacy from tzdata 2024a on), and the
- * wasm-native runner then reads the target's file instead (wn_tz.c).
+/* Generates packages/runtime/src/wasmnative/wn_zone_links.h — ICU's own
+ * zone tables that the wasm-native runner's zone choice needs (wn_tz.c;
+ * SEMANTICS.md S113), taken from the ICU that the pinned Node carries:
+ *
+ * - its LINKS: every zone id ICU knows whose rules are another zone's
+ *   (zoneinfo64.res, read out of the Node binary by lib/icu-data.mjs), each
+ *   to that zone. That covers the IANA links (US/Eastern, EST5EDT, CET,
+ *   US/Pacific-New, which tzdata dropped in 2020 and ICU keeps) and ICU's
+ *   own Java-era aliases (ACT, IST, PST, ...). ICU carries every one of
+ *   them in its data, so a link is its zone in Node whatever the machine's
+ *   zoneinfo holds; the runner reads the target's file.
+ * - its remapShortTimeZone table (putil.cpp, OFFSET_ZONE_MAPPINGS): the C
+ *   library's abbreviations, standard offset and DST months that name a
+ *   zone when the system zone has no name. It is compiled into ICU's code,
+ *   not its data, so it is read from ICU's source for the version Node
+ *   reports, fetched from ICU's repository (or the file ICU_PUTIL names)
+ *   and checked against the digest pinned below.
  *
  *   node scripts/gen-zone-links.mjs           # rewrite the header
  *   node scripts/gen-zone-links.mjs --check   # require byte-identity
  *
- * Reads /usr/share/zoneinfo/tzdata.zi, or the file named by TZDATA_ZI. */
-import { readFileSync, writeFileSync } from "node:fs";
+ * Run it with the pinned Node (v24.18.1). Nothing is read from the
+ * machine's tzdata, so --check answers the same on every machine. */
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { icuZoneinfo } from "./lib/icu-data.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const outPath = join(root, "packages/runtime/src/shared/scr_zone_links.h");
-const zi = readFileSync(process.env["TZDATA_ZI"] ?? "/usr/share/zoneinfo/tzdata.zi", "utf8");
-const version = /^# version (\S+)/m.exec(zi)?.[1] ?? "unknown";
+const outPath = join(root, "packages/runtime/src/wasmnative/wn_zone_links.h");
+const icuVersion = process.versions.icu;
 
-const zones = new Set();
-const links = new Map();
-for (const line of zi.split("\n")) {
-  const f = line.split(/\s+/);
-  if (f[0] === "Z") zones.add(f[1]);
-  else if (f[0] === "L") links.set(f[2], f[1]);
-}
-const rows = [];
-for (const [link, first] of links) {
-  let target = first;
-  for (let hops = 0; links.has(target); hops++) {
-    if (hops > 16) throw new Error(`link loop at ${link}`);
-    target = links.get(target);
+/* putil.cpp of each ICU release this table has been generated from */
+const PUTIL_SHA256 = {
+  "78.3": "273b2d51249908744815a91004751ab81ac852eeadbdaee0de59c29cf14cb032",
+};
+
+async function putilSource() {
+  const want = PUTIL_SHA256[icuVersion];
+  if (want === undefined) throw new Error(`no pinned putil.cpp digest for ICU ${icuVersion}: add one to PUTIL_SHA256 after reviewing that release's OFFSET_ZONE_MAPPINGS`);
+  const cache = join(process.env["XDG_CACHE_HOME"] || join(homedir(), ".cache"), "tsinter", `icu-${icuVersion}-putil.cpp`);
+  const path = process.env["ICU_PUTIL"] ?? cache;
+  let text;
+  if (existsSync(path)) text = readFileSync(path);
+  else {
+    const url = `https://raw.githubusercontent.com/unicode-org/icu/release-${icuVersion}/icu4c/source/common/putil.cpp`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+    text = Buffer.from(await res.arrayBuffer());
   }
-  if (!zones.has(target)) throw new Error(`link ${link} names no zone (${target})`);
-  rows.push([link, target]);
+  const got = createHash("sha256").update(text).digest("hex");
+  if (got !== want) throw new Error(`${path}: sha256 ${got}, want ${want}`);
+  if (!existsSync(path)) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+  }
+  return text.toString("utf8");
 }
-rows.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 
+// ── the links ──────────────────────────────────────────────────────────
+const zi = icuZoneinfo();
+const links = [];
+for (const [id, e] of zi.zones) {
+  if (e.target === undefined) continue;
+  if (zi.zones.get(e.target).target !== undefined) throw new Error(`ICU link ${id} names another link`);
+  links.push([id, e.target]);
+}
+links.sort((a, b) => Buffer.compare(Buffer.from(a[0]), Buffer.from(b[0])));
+
+// ── the remap table ────────────────────────────────────────────────────
+const putil = await putilSource();
+const body = /static const struct OffsetZoneMapping OFFSET_ZONE_MAPPINGS\[\] = \{([\s\S]*?)\n\};/.exec(putil);
+if (body === null) throw new Error("putil.cpp: no OFFSET_ZONE_MAPPINGS");
+const remap = [];
+for (const line of body[1].split("\n")) {
+  const code = line.replace(/\/\*.*?\*\//g, "").trim();
+  if (code === "") continue;
+  const m = /^\{(-?\d+), ([012]), "([^"]*)", "([^"]*)", "([^"]*)"\},?$/.exec(code);
+  if (m === null) throw new Error(`putil.cpp: unread OFFSET_ZONE_MAPPINGS row: ${code}`);
+  if (!zi.zones.has(m[5])) throw new Error(`putil.cpp: ${m[5]} is no zone ICU knows`);
+  remap.push({ west: Number(m[1]), daylight: Number(m[2]), std: m[3], dst: m[4], id: m[5] });
+}
+// The table must be the one in this Node's own ICU: each of its strings is
+// in the binary (as a C string, or the tail of one: a linker merges them).
+const binary = readFileSync(process.execPath);
+for (const r of remap) {
+  for (const s of [r.std, r.dst, r.id]) {
+    if (binary.indexOf(Buffer.from(`${s}\0`, "latin1")) < 0) throw new Error(`"${s}" (OFFSET_ZONE_MAPPINGS) is not in ${process.execPath}`);
+  }
+}
+
+const q = (s) => JSON.stringify(s);
 const out = `/* GENERATED by scripts/gen-zone-links.mjs — do not edit.
- * tzdata ${version}: ${rows.length} links, each to the zone it names
- * (SEMANTICS.md S113). Sorted by link name (strcmp order). */
-#ifndef SCR_ZONE_LINKS_H
-#define SCR_ZONE_LINKS_H
+ * Node ${process.version}'s ICU ${icuVersion} (tz ${zi.version}): its zone links (zoneinfo64.res)
+ * and its remapShortTimeZone table (putil.cpp, OFFSET_ZONE_MAPPINGS), for
+ * the wasm-native runner's zone choice (wn_tz.c; SEMANTICS.md S113).
+ * Derived from ICU data and source: © Unicode, Inc. and others, under the
+ * Unicode License v3 (https://www.unicode.org/license.txt). */
+#ifndef WN_ZONE_LINKS_H
+#define WN_ZONE_LINKS_H
 
+#include <stdint.h>
+
+/* ${links.length} zone ids whose rules are another zone's, each to that zone.
+ * Sorted by link (strcmp order) for bsearch. */
 typedef struct {
   const char *link, *zone;
-} ScrZoneLink;
+} WnZoneLink;
 
-static const ScrZoneLink scr_zone_links[${rows.length}] = {
-${rows.map(([l, z]) => `  {${JSON.stringify(l)}, ${JSON.stringify(z)}},`).join("\n")}
+static const WnZoneLink wn_zone_links[${links.length}] = {
+${links.map(([l, z]) => `    {${q(l)}, ${q(z)}},`).join("\n")}
+};
+
+/* remapShortTimeZone: the C library's standard and DST abbreviations, its
+ * standard offset (seconds WEST of UTC) and when it keeps DST (0 never, 1
+ * in June, 2 in December) name a zone. ICU's order: the first match wins. */
+typedef struct {
+  int32_t west;
+  int daylight;
+  const char *std, *dst, *id;
+} WnZoneRemap;
+
+static const WnZoneRemap wn_zone_remap[${remap.length}] = {
+${remap.map((r) => `    {${r.west}, ${r.daylight}, ${q(r.std)}, ${q(r.dst)}, ${q(r.id)}},`).join("\n")}
 };
 
 #endif
 `;
 if (process.argv.includes("--check")) {
-  if (readFileSync(outPath, "utf8") !== out) {
+  if (!existsSync(outPath) || readFileSync(outPath, "utf8") !== out) {
     console.error(`${outPath} is stale: run node scripts/gen-zone-links.mjs`);
     process.exit(1);
   }
+  console.log(`${outPath} reproduces byte-identically`);
 } else {
   writeFileSync(outPath, out);
+  console.log(`wrote ${outPath}: ${links.length} links, ${remap.length} remap rows`);
 }

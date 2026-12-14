@@ -1,11 +1,13 @@
 /* The wasm-native runner's tzCall (wn_tz.c; SEMANTICS.md S113) on its own,
  * through a small driver (tests/fixtures/wn-tz-host/host.c) that stands in
- * for the module: what it answers when the zone's file cannot be read, and
- * for instants outside the contract's range. tz-matrix.test.ts is the
+ * for the module: what it answers when the zone's file cannot be read, for
+ * instants outside the contract's range, for the ids ICU keeps or fixes by
+ * its own raw offset, and for TZ rule strings with fields out of range. The
+ * driver is built with ASan and UBSan. tz-matrix.test.ts is the
  * end-to-end check against Node; wasmnative-tzfile.test.ts checks the
  * reader underneath. */
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -15,6 +17,10 @@ const runtime = join(repoRoot, "packages/runtime/src/wasmnative");
 const chicago = join(repoRoot, "tests/fixtures/wn-tz-oracle/plain/America/Chicago");
 /* 2020-07-01T12:00Z: Chicago is on CDT */
 const JULY = 1593604800000;
+/* 2026-01-15T12:00Z and 2026-07-15T12:00Z */
+const WINTER = 1768478400000;
+const SUMMER = 1784116800000;
+const dublin = join(repoRoot, "tests/fixtures/wn-tz-oracle/plain/Europe/Dublin");
 
 let work: string;
 let host: string;
@@ -135,5 +141,138 @@ describe("the runner's tzCall (S113, GH #570)", () => {
     expect(ninf).toBe(lo);
     expect(inf).toBe(hi);
     expect(past).toBe(hi);
+  });
+});
+
+/** Node's offset (ms east) and zone name at WINTER and SUMMER under tz (null:
+ * unset), with env added; through `wrap` (a command prefix) when given. */
+function nodeYear(tz: string | null, env: NodeJS.ProcessEnv = {}, wrap: string[] = []): string[] {
+  const src = `for (const t of [${WINTER}, ${SUMMER}]) { const d = new Date(t); console.log(String(-d.getTimezoneOffset() * 60000)); console.log(/\\((.*)\\)$/.exec(String(d))[1]); }`;
+  const e: NodeJS.ProcessEnv = { ...process.env, ...env, LC_ALL: "C" };
+  if (tz === null) delete e["TZ"];
+  else e["TZ"] = tz;
+  const cmd = [...wrap, process.execPath, "-e", src];
+  return execFileSync(cmd[0]!, cmd.slice(1), { encoding: "utf8", env: e }).trimEnd().split("\n");
+}
+/** The runner's answers to the same, the TZ value coming from the
+ * environment (null: unset), as at start-up. */
+function runnerYear(tz: string | null, env: NodeJS.ProcessEnv = {}, wrap: string[] = []): string[] {
+  const e: NodeJS.ProcessEnv = { ...process.env, ...env };
+  if (tz === null) delete e["TZ"];
+  else e["TZ"] = tz;
+  const cmd = [...wrap, host];
+  const lines = [`O ${WINTER}`, `N ${WINTER}`, `O ${SUMMER}`, `N ${SUMMER}`];
+  return execFileSync(cmd[0]!, cmd.slice(1), { input: lines.join("\n") + "\n", encoding: "utf8", env: e }).trimEnd().split("\n");
+}
+
+/* ICU keeps a 3- or 4-letter id only where its own raw offset for it is
+ * the C library's standard offset (TimeZone::detectHostTimeZone); else the
+ * zone is fixed at the C library's offset, printed with the id's standard
+ * name. The raw offset is ICU's, not the zone file's: Dublin's is 0 in
+ * ICU's (rearguard) data, +1:00 in the main format's file, where Irish
+ * Standard Time is standard and GMT a negative DST. */
+describe("ICU's raw offset decides a 3- or 4-letter id (S113)", () => {
+  test("TZ=Eire over a main-format Dublin file is a fixed +01:00, Greenwich Mean Time", () => {
+    const dir = join(work, "eire");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "Eire"), readFileSync(dublin));
+    mkdirSync(join(dir, "Europe"), { recursive: true });
+    writeFileSync(join(dir, "Europe/Dublin"), readFileSync(dublin));
+    const want = nodeYear("Eire", { TZDIR: dir });
+    expect(want).toEqual(["3600000", "Greenwich Mean Time", "3600000", "Greenwich Mean Time"]);
+    expect(runnerYear("Eire", { TZDIR: dir })).toEqual(want);
+    // Europe/Dublin is not 3 or 4 letters long: ICU keeps the zone
+    expect(nodeYear("Europe/Dublin", { TZDIR: dir })).toEqual(["0", "Greenwich Mean Time", "3600000", "Irish Standard Time"]);
+    expect(runnerYear("Europe/Dublin", { TZDIR: dir })).toEqual(nodeYear("Europe/Dublin", { TZDIR: dir }));
+  });
+
+  /* Every 3- and 4-letter id ICU knows (the name table lists them all),
+   * over this machine's zoneinfo: ICU's aliases that no tzdata ships (PST,
+   * IST), links (EST, CET, Eire), zones (UTC, GMT). */
+  test("every 3- and 4-letter id ICU knows answers as in Node", () => {
+    const names = readFileSync(join(repoRoot, "packages/runtime/src/shared/scr_zone_names.h"), "utf8");
+    const ids = [...names.matchAll(/^ {2}\{"([^"]{3,4})", /gm)].map((m) => m[1]!);
+    expect(ids).toContain("Eire");
+    expect(ids).toContain("PST");
+    for (const id of ids) expect([id, ...runnerYear(id)]).toEqual([id, ...nodeYear(id)]);
+  });
+});
+
+/* The system zone, in a user and mount namespace whose /etc is this one's
+ * but for its localtime (a copy of `copy`, or none when null), as
+ * tz-matrix.test.ts sets it up; null where the machine refuses one. */
+function etcNamespace(copy: string | null): string[] | null {
+  const probe = spawnSync("unshare", ["--user", "--map-root-user", "--mount", "true"], { encoding: "utf8" });
+  if (probe.status !== 0) return null;
+  const script = [
+    "set -e",
+    'w=$(mktemp -d); mkdir "$w/orig" "$w/etc"',
+    'mount --bind /etc "$w/orig"',
+    'for e in /etc/* /etc/.[!.]*; do [ -e "$e" ] || [ -L "$e" ] || continue; n=${e#/etc/}; [ "$n" = localtime ] && continue; ln -s "$w/orig/$n" "$w/etc/$n"; done',
+    'if [ -n "$1" ]; then cp "$1" "$w/etc/localtime"; fi',
+    'mount --bind "$w/etc" /etc',
+    'shift; exec "$@"',
+  ].join("\n");
+  return ["unshare", "--user", "--map-root-user", "--mount", "sh", "-c", script, "sh", copy ?? ""];
+}
+
+/* /etc/localtime a copy of Dublin's file: ICU names it after the first
+ * zoneinfo file with the same bytes, Eire on this kind of machine, and
+ * then keeps or fixes it by ICU's raw offset against the C library's
+ * standard offset for the TZ value (none for an unset TZ: the file's,
+ * +1:00). Measured under Node v24.18.1: TZ=EST5EDT,... a fixed -05:00 and
+ * TZ unset a fixed +01:00, both "Greenwich Mean Time"; TZ=GMT0BST,...
+ * the Dublin zone. */
+describe("a copied /etc/localtime is kept or fixed by ICU's raw offset (S113)", () => {
+  const sysDublin = "/usr/share/zoneinfo/Europe/Dublin";
+  for (const tz of ["EST5EDT,M3.2.0,M11.1.0", "GMT0BST,M3.5.0/1,M10.5.0", null]) {
+    test(`/etc/localtime a copy of Europe/Dublin, TZ=${tz === null ? "(unset)" : JSON.stringify(tz)}`, (ctx) => {
+      if (!existsSync(sysDublin)) return ctx.skip("no /usr/share/zoneinfo/Europe/Dublin");
+      const ns = etcNamespace(sysDublin);
+      if (ns === null) return ctx.skip("this machine refuses an unprivileged user namespace");
+      const want = nodeYear(tz, {}, ns);
+      expect(runnerYear(tz, {}, ns)).toEqual(want);
+    });
+  }
+});
+
+/* A TZ rule string whose fields are out of range: glibc refuses the date
+ * (parse_rule) but keeps what it read and computes with it; the runner
+ * works out the same DST flags for ICU's 2007 probes without reading past
+ * a table (this driver runs under ASan and UBSan). A month glibc itself
+ * reads outside its table for (M0 in a common year, M26 on) has no defined
+ * answer there; the runner takes standard time (S113 (g)). With a system
+ * zone to name, none of this shows; without one (no /etc/localtime), the
+ * flags pick a zone from ICU's remap table. */
+describe("TZ rule strings with fields out of range (S113)", () => {
+  const defined = [
+    "EST5EDT,M13.1.0,M3.1.0",
+    "EST5EDT,M3.1.0,M13.1.0",
+    "EST5EDT,M25.2.0,M3.1.0",
+    "EST5EDT,M3.0.0,M11.1.0",
+    "EST5EDT,M3.6.0,M11.1.0",
+    "EST5EDT,M3.2.7,M11.1.0",
+    "EST5EDT,M3.65537.0,M11.1.0",
+    "EST5EDT,J0,J100",
+    "EST5EDT,J366,J100",
+    "EST5EDT,366,100",
+    "EST5EDT,M3.2.0/-200,M11.1.0",
+    "EST5EDT,M3.2.0,M11.1.0/65535:59:59",
+    "EST99EDT,M3.2.0,M11.1.0",
+    "EST5:99EDT,M3.2.0,M11.1.0",
+    "EST5EDT,M3.2.-1,M11.1.0",
+  ];
+  const undefinedInGlibc = ["EST5EDT,M0.1.0,M3.1.0", "EST5EDT,M3.1.0,M0.1.0", "EST5EDT,M-1.1.0,M3.1.0", "EST5EDT,M3.2.0,M", "EST5EDT,M65535.1.0,M3.1.0"];
+  test("with the system zone, every one answers as Node", () => {
+    for (const tz of [...defined, ...undefinedInGlibc]) expect([tz, ...runnerYear(tz)]).toEqual([tz, ...nodeYear(tz)]);
+  });
+  test("with no /etc/localtime, ICU's remap table reads glibc's flags", (ctx) => {
+    const ns = etcNamespace(null);
+    if (ns === null) return ctx.skip("this machine refuses an unprivileged user namespace");
+    for (const tz of defined) expect([tz, ...runnerYear(tz, {}, ns)]).toEqual([tz, ...nodeYear(tz, {}, ns)]);
+    // M3.1.0,M13.1.0: DST from March to past the year's end, so December
+    // 2007 keeps it, and EST/EDT -5:00 with December DST is in no remap row:
+    // the zone is ICU's EST (America/Panama)
+    expect(nodeYear("EST5EDT,M3.1.0,M13.1.0", {}, ns)).toEqual(["-18000000", "Eastern Standard Time", "-18000000", "Eastern Standard Time"]);
   });
 });

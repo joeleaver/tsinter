@@ -20,21 +20,21 @@
 
 #include "wn_host.h"
 #include "wn_tzfile.h"
-#include "../shared/scr_zone_links.h"
+#include "wn_zone_links.h"
 #include "../shared/scr_zone_names.h"
 
 #define ZONEINFO "/usr/share/zoneinfo"
 
 enum { TZ_ZONE = 1, TZ_FIXED = 2 };
 static int tz_ready, tz_mode;
-/* tz_id: the zone's name, for the name table: the zone read (TZ_ZONE), or
- * the name ICU gave a fixed zone (TZ_FIXED, with tz_named when ICU knows
- * that name, so that it prints the name's own); tz_zone: the zone's rules
- * (TZ_ZONE); tz_raw_s: the fixed zone's offset east (TZ_FIXED) */
-static char tz_id[256];
-static int tz_named;
+/* tz_row: the name table's row for the id ICU took (TZ_ZONE: the zone's
+ * names, by its DST flag); tz_zone: the zone's rules (TZ_ZONE); tz_raw_s:
+ * the fixed zone's offset east (TZ_FIXED); tz_fixed_name: the fixed zone's
+ * name, NULL for ICU's GMT format (TZ_FIXED) */
+static const ScrZoneName *tz_row;
 static WnTz tz_zone;
 static long tz_raw_s;
+static const char *tz_fixed_name;
 /* the program's own TZ once it has assigned (tz_prog_set 1, tz_prog its
  * value) or deleted (tz_prog_set 1, tz_prog NULL) process.env.TZ */
 static int tz_prog_set;
@@ -64,86 +64,25 @@ static int tz_zone_file(const char *dir, const char *id, char *out) {
 static const char *tz_strip_prefix(const char *id) {
   return strncmp(id, "posix/", 6) == 0 || strncmp(id, "right/", 6) == 0 ? id + 6 : id;
 }
-/* A link name (scr_zone_links.h, from tzdata.zi) is read as the zone it
- * names, from the target's file, when `dir` has it. Node's ICU carries
+/* A zone id ICU links to another zone (wn_zone_links.h, from Node's ICU:
+ * the IANA links and ICU's own aliases such as JST and IST) is read as the
+ * zone it names, from the target's file, when `dir` has it. ICU carries
  * every link in its own data, so the link is that zone in Node whatever
  * the machine's zoneinfo holds: a C library's tzdata may lack the link's
  * file (Ubuntu 24.04 ships US/Eastern and the other `backward` links only
- * in tzdata-legacy), or keep an old zone under the name (Debian and Ubuntu
- * kept EST5EDT, EST, CET, MET, EET and WET as zones after tz 2024b made
- * them links: no local mean time before 1883 for EST5EDT, no history at
- * all for EST, none before 1977 for CET). */
-static int link_cmp(const void *key, const void *elem) { return strcmp((const char *)key, ((const ScrZoneLink *)elem)->link); }
+ * in tzdata-legacy; no tzdata ships ICU's aliases), or keep another zone
+ * under the name (Debian and Ubuntu kept EST5EDT, EST, CET, MET, EET and
+ * WET as zones after tz 2024b made them links; a tzdata built with
+ * backzone keeps Europe/Oslo's history, where ICU's Oslo is Berlin). */
+static int link_cmp(const void *key, const void *elem) { return strcmp((const char *)key, ((const WnZoneLink *)elem)->link); }
 static const char *tz_icu_link(const char *dir, const char *id) {
-  const ScrZoneLink *l = bsearch(id, scr_zone_links, sizeof scr_zone_links / sizeof scr_zone_links[0], sizeof scr_zone_links[0], link_cmp);
+  const WnZoneLink *l = bsearch(id, wn_zone_links, sizeof wn_zone_links / sizeof wn_zone_links[0], sizeof wn_zone_links[0], link_cmp);
   return l != NULL && tz_zone_file(dir, l->zone, NULL) ? l->zone : id;
-}
-/* Names ICU knows that the IANA data does not: its Java-era 3-letter
- * aliases (measured under Node v24.18.1: every 3- and 4-letter capitals
- * name Intl accepts that tzdata.zi lacks, less case-insensitive matches of
- * tzdata names, which ICU's own lookup refuses), each read as the zone it
- * stands for. Sorted by name. */
-static const char *tz_icu_alias(const char *id) {
-  static const char *const aliases[][2] = {
-      {"ACT", "Australia/Darwin"},    {"AET", "Australia/Sydney"},     {"AGT", "America/Argentina/Buenos_Aires"},
-      {"ART", "Africa/Cairo"},        {"AST", "America/Anchorage"},    {"BET", "America/Sao_Paulo"},
-      {"BST", "Asia/Dhaka"},          {"CAT", "Africa/Maputo"},        {"CNT", "America/St_Johns"},
-      {"CST", "America/Chicago"},     {"CTT", "Asia/Shanghai"},        {"EAT", "Africa/Nairobi"},
-      {"ECT", "Europe/Paris"},        {"IET", "America/Indiana/Indianapolis"}, {"IST", "Asia/Kolkata"},
-      {"JST", "Asia/Tokyo"},          {"MIT", "Pacific/Apia"},         {"NET", "Asia/Yerevan"},
-      {"NST", "Pacific/Auckland"},    {"PLT", "Asia/Karachi"},         {"PNT", "America/Phoenix"},
-      {"PRT", "America/Puerto_Rico"}, {"PST", "America/Los_Angeles"},  {"SST", "Pacific/Guadalcanal"},
-      {"VST", "Asia/Ho_Chi_Minh"},
-  };
-  for (size_t i = 0; i < sizeof aliases / sizeof aliases[0]; i++)
-    if (strcmp(id, aliases[i][0]) == 0) return aliases[i][1];
-  return NULL;
 }
 static int zone_cmp(const void *key, const void *elem) { return strcmp((const char *)key, ((const ScrZoneName *)elem)->id); }
 static const ScrZoneName *tz_name_row(const char *id) {
   return bsearch(id, scr_zone_names, sizeof scr_zone_names / sizeof scr_zone_names[0], sizeof scr_zone_names[0], zone_cmp);
 }
-
-/* ICU's remapShortTimeZone table (putil.cpp, OFFSET_ZONE_MAPPINGS): the C
- * library's standard and DST abbreviations, its standard offset (seconds
- * WEST of UTC) and when it keeps DST (0 never, 1 in June, 2 in December)
- * name a zone. Kept in ICU's order: the first match wins. */
-static const struct {
-  int32_t west;
-  int daylight;
-  const char *std, *dst, *id;
-} tz_remap[] = {
-    {-45900, 2, "CHAST", "CHADT", "Pacific/Chatham"},   {-43200, 1, "PETT", "PETST", "Asia/Kamchatka"},
-    {-43200, 2, "NZST", "NZDT", "Pacific/Auckland"},    {-43200, 1, "ANAT", "ANAST", "Asia/Anadyr"},
-    {-39600, 1, "MAGT", "MAGST", "Asia/Magadan"},       {-37800, 2, "LHST", "LHST", "Australia/Lord_Howe"},
-    {-36000, 2, "EST", "EST", "Australia/Sydney"},      {-36000, 1, "SAKT", "SAKST", "Asia/Sakhalin"},
-    {-36000, 1, "VLAT", "VLAST", "Asia/Vladivostok"},   {-34200, 2, "CST", "CST", "Australia/South"},
-    {-32400, 1, "YAKT", "YAKST", "Asia/Yakutsk"},       {-32400, 1, "CHOT", "CHOST", "Asia/Choibalsan"},
-    {-31500, 2, "CWST", "CWST", "Australia/Eucla"},     {-28800, 1, "IRKT", "IRKST", "Asia/Irkutsk"},
-    {-28800, 1, "ULAT", "ULAST", "Asia/Ulaanbaatar"},   {-28800, 2, "WST", "WST", "Australia/West"},
-    {-25200, 1, "HOVT", "HOVST", "Asia/Hovd"},          {-25200, 1, "KRAT", "KRAST", "Asia/Krasnoyarsk"},
-    {-21600, 1, "NOVT", "NOVST", "Asia/Novosibirsk"},   {-21600, 1, "OMST", "OMSST", "Asia/Omsk"},
-    {-18000, 1, "YEKT", "YEKST", "Asia/Yekaterinburg"}, {-14400, 1, "SAMT", "SAMST", "Europe/Samara"},
-    {-14400, 1, "AMT", "AMST", "Asia/Yerevan"},         {-14400, 1, "AZT", "AZST", "Asia/Baku"},
-    {-10800, 1, "AST", "ADT", "Asia/Baghdad"},          {-10800, 1, "MSK", "MSD", "Europe/Moscow"},
-    {-10800, 1, "VOLT", "VOLST", "Europe/Volgograd"},   {-7200, 0, "EET", "CEST", "Africa/Tripoli"},
-    {-7200, 1, "EET", "EEST", "Europe/Athens"},         {-7200, 1, "IST", "IDT", "Asia/Jerusalem"},
-    {-3600, 0, "CET", "WEST", "Africa/Algiers"},        {-3600, 2, "WAT", "WAST", "Africa/Windhoek"},
-    {0, 1, "GMT", "IST", "Europe/Dublin"},              {0, 1, "GMT", "BST", "Europe/London"},
-    {0, 0, "WET", "WEST", "Africa/Casablanca"},         {0, 0, "WET", "WET", "Africa/El_Aaiun"},
-    {3600, 1, "AZOT", "AZOST", "Atlantic/Azores"},      {3600, 1, "EGT", "EGST", "America/Scoresbysund"},
-    {10800, 1, "PMST", "PMDT", "America/Miquelon"},     {10800, 2, "UYT", "UYST", "America/Montevideo"},
-    {10800, 1, "WGT", "WGST", "America/Godthab"},       {10800, 2, "BRT", "BRST", "Brazil/East"},
-    {12600, 1, "NST", "NDT", "America/St_Johns"},       {14400, 1, "AST", "ADT", "Canada/Atlantic"},
-    {14400, 2, "AMT", "AMST", "America/Cuiaba"},        {14400, 2, "CLT", "CLST", "Chile/Continental"},
-    {14400, 2, "FKT", "FKST", "Atlantic/Stanley"},      {14400, 2, "PYT", "PYST", "America/Asuncion"},
-    {18000, 1, "CST", "CDT", "America/Havana"},         {18000, 1, "EST", "EDT", "US/Eastern"},
-    {21600, 2, "EAST", "EASST", "Chile/EasterIsland"},  {21600, 0, "CST", "MDT", "Canada/Saskatchewan"},
-    {21600, 0, "CST", "CDT", "America/Guatemala"},      {21600, 1, "CST", "CDT", "US/Central"},
-    {25200, 1, "MST", "MDT", "US/Mountain"},            {28800, 0, "PST", "PST", "Pacific/Pitcairn"},
-    {28800, 1, "PST", "PDT", "US/Pacific"},             {32400, 1, "AKST", "AKDT", "US/Alaska"},
-    {36000, 1, "HAST", "HADT", "US/Aleutian"},
-};
 
 /* ICU's searchForTZFile: the first file under /usr/share/zoneinfo/, in
  * directory order, whose bytes are /etc/localtime's (`want`), skipping
@@ -235,37 +174,39 @@ static int tz_system_name(char *dir, char *id) {
 }
 
 /* TimeZone::detectHostTimeZone with host name `id` and the C library's
- * standard offset `raw` (seconds east): the zone ICU knows by that name,
- * unless a 3- or 4-letter name's standard offset is not `raw` (an
- * abbreviation, ICU reckons); else a zone fixed at `raw`, under that name.
- * ICU knows a name here when the runner has its file in `dir` (TZif) and
- * Node's name table lists it, or it is one of ICU's own aliases. An empty name is ICU's unknown zone: UTC,
- * unnamed. */
+ * standard offset `raw` (seconds east). ICU knows the id when its data
+ * has it, which the name table (every id of Node's ICU) says; it keeps
+ * that zone unless the id is 3 or 4 letters long and ICU's own raw offset
+ * for it is not `raw` (an abbreviation, ICU reckons). Otherwise the zone is
+ * fixed at `raw`, under the id: printed with the id's standard name where
+ * ICU knows the id, else ICU's GMT format. An empty id is ICU's unknown
+ * zone: UTC, unnamed.
+ *
+ * A zone ICU keeps is read from its file in `dir` (TZif), the target's
+ * for a link; where that file is missing or unreadable, Node still has the
+ * zone from ICU's data, and here it is fixed at `raw`, in ICU's GMT format,
+ * for want of rules (SEMANTICS.md S113 (c)). */
 static void tz_pick(const char *dir, const char *id, long raw) {
-  tz_named = 0;
-  if (strlen(id) >= sizeof tz_id) id = "";
+  tz_row = NULL;
+  tz_fixed_name = NULL;
+  tz_mode = TZ_FIXED;
+  tz_raw_s = raw;
   if (id[0] == '\0') {
-    tz_mode = TZ_FIXED;
     tz_raw_s = 0;
-    tz_id[0] = '\0';
+    return;
+  }
+  const ScrZoneName *row = tz_name_row(id);
+  if (row == NULL) return;
+  size_t len = strlen(id);
+  if (len >= 3 && len <= 4 && row->icu_raw != raw) {
+    if (row->fixed_name != SCR_ZONE_NO_NAME) tz_fixed_name = scr_zone_name_strs[row->fixed_name];
     return;
   }
   char file[PATH_MAX];
-  const char *alias = tz_icu_alias(id);
-  const char *zid = alias != NULL ? alias : tz_icu_link(dir, id);
-  if ((alias != NULL || tz_name_row(id) != NULL) && tz_zone_file(dir, zid, file) && wn_tz_load_file(file, &tz_zone)) {
-    size_t len = strlen(id);
-    if (len < 3 || len > 4 || tz_zone.c_std_off == raw) {
-      tz_mode = TZ_ZONE;
-      strcpy(tz_id, zid);
-      return;
-    }
-    wn_tz_free(&tz_zone);
-    tz_named = 1;
+  if (tz_zone_file(dir, tz_icu_link(dir, id), file) && wn_tz_load_file(file, &tz_zone)) {
+    tz_mode = TZ_ZONE;
+    tz_row = row;
   }
-  tz_mode = TZ_FIXED;
-  tz_raw_s = raw;
-  strcpy(tz_id, tz_named ? zid : id);
 }
 
 /* Picks the zone as ICU does (putil.cpp uprv_tzname, timezone.cpp
@@ -297,9 +238,9 @@ static void tz_resolve(void) {
    * the C library's offset after its DST probes */
   int daylight = g.dst_dec ? 2 : g.dst_june ? 1 : 0;
   const char *pick = g.name[0];
-  for (size_t i = 0; i < sizeof tz_remap / sizeof tz_remap[0]; i++)
-    if (tz_remap[i].west == -g.raw_probed && tz_remap[i].daylight == daylight && strcmp(tz_remap[i].std, g.name[0]) == 0 && strcmp(tz_remap[i].dst, g.name[1]) == 0) {
-      pick = tz_remap[i].id;
+  for (size_t i = 0; i < sizeof wn_zone_remap / sizeof wn_zone_remap[0]; i++)
+    if (wn_zone_remap[i].west == -g.raw_probed && wn_zone_remap[i].daylight == daylight && strcmp(wn_zone_remap[i].std, g.name[0]) == 0 && strcmp(wn_zone_remap[i].dst, g.name[1]) == 0) {
+      pick = wn_zone_remap[i].id;
       break;
     }
   tz_pick(tzdir, pick, g.raw_probed);
@@ -333,19 +274,19 @@ double host_tzCall(int32_t op, double ms, int32_t ptr, int32_t len) {
   if (op == 0) return tz_offset_ms(ms);
   if (op == 1) {
     if (!tz_ready) tz_resolve();
-    /* a zone, or a fixed zone under a name ICU knows, prints that name's
-     * (a fixed one, its standard name); any other fixed zone ICU's GMT
-     * format, which fails (an empty name) at 24 hours or more */
-    const ScrZoneName *row = tz_mode == TZ_ZONE || tz_named ? tz_name_row(tz_id) : NULL;
+    /* a zone prints its name for its DST flag; a fixed zone its name, or
+     * ICU's GMT format, which fails (an empty name) at 24 hours or more */
     char buf[64];
     const char *name;
-    if (row != NULL) {
+    if (tz_mode == TZ_ZONE) {
       int32_t off;
       int dst;
       tz_local(tz_seconds(ms), &off, &dst);
-      name = scr_zone_name_strs[dst ? row->dst_name : row->std_name];
+      name = scr_zone_name_strs[dst ? tz_row->dst_name : tz_row->std_name];
+    } else if (tz_fixed_name != NULL) {
+      name = tz_fixed_name;
     } else {
-      long east = (long)(tz_offset_ms(ms) / 1000.0);
+      long east = tz_raw_s;
       long a = east < 0 ? -east : east;
       if (a >= 86400) buf[0] = '\0';
       else if (a % 60 != 0) snprintf(buf, sizeof buf, "GMT%c%02ld:%02ld:%02ld", east < 0 ? '-' : '+', a / 3600, a / 60 % 60, a % 60);

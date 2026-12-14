@@ -130,6 +130,26 @@ const RULES = [
   "EST5EDT4,M3.2.0/,J0",
   // a DST name and no rules: posixrules' changes
   "EST5EDT4",
+  // dates glibc refuses but computes with (parse_rule keeps the fields it
+  // read): a month, week, weekday or Julian day out of range, a rule time
+  // past a day; a month glibc reads beside its table for (M0 in 2007) has
+  // no defined answer and is left out (S113 (g))
+  "EST5EDT,M13.1.0,M3.1.0",
+  "EST5EDT,M3.1.0,M13.1.0",
+  "EST5EDT,M25.2.0,M3.1.0",
+  "EST5EDT,M3.1.0,M25.5.6",
+  "EST5EDT,M65549.1.0,M3.1.0",
+  "EST5EDT,M3.0.0,M11.1.0",
+  "EST5EDT,M3.6.0,M11.1.0",
+  "EST5EDT,M3.65537.0,M11.1.0",
+  "EST5EDT,M3.-1.0,M11.1.0",
+  "EST5EDT,M3.2.7,M11.1.0",
+  "EST5EDT,M3.2.-1,M11.1.0",
+  "EST5EDT,J0,J100",
+  "EST5EDT,J366,J100",
+  "EST5EDT,366,100",
+  "EST5EDT,M3.2.0/-200,M11.1.0",
+  "EST5EDT,M3.2.0,M11.1.0/65535:59:59",
   "AAA3BBB,",
   "garbage,",
   ",,,",

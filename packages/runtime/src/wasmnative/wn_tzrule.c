@@ -175,8 +175,23 @@ int wn_tz_parse_rule(const char *s, WnTzRule *r) {
 /* ── glibc's DST flag (compute_change, __tz_compute) ──────────────────── */
 static int is_leap(int64_t y) { return y % 4 == 0 && (y % 100 != 0 || y % 400 == 0); }
 static const int month_days[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+/* glibc's __mon_yday[2][13] (days before each month, then a leap year's),
+ * laid out as glibc's compiler lays it out: one run of 26 */
+static const int mon_yday[26] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365,
+                                 0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335, 366};
 
-static int64_t glibc_change(const WnTzDate *d, int32_t off, int64_t year) {
+/* The second change d makes in year y (its local time read at offset off),
+ * as compute_change works it out; 0 where glibc's answer is undefined.
+ *
+ * A date glibc refuses still leaves the fields it read (parse_rule stores
+ * them before it checks their range), and __tz_compute uses them: a Julian
+ * day keeps 0, which is defined, as are a week or weekday out of range; a
+ * month out of range is not. glibc reads days-before-month at
+ * __mon_yday[leap] + month and one before, unchecked: inside the array
+ * still for months 13 to 25 of a common year and month 0 or 13 of a leap
+ * year (the other row's numbers), outside it otherwise. That last case
+ * has no defined answer (SEMANTICS.md S113 (e)). */
+static int glibc_change(const WnTzDate *d, int32_t off, int64_t year, int64_t *out) {
   int64_t t = 0;
   if (year > 1970) t = ((year - 1970) * 365 + ((year - 1) / 4 - 1970 / 4) - ((year - 1) / 100 - 1970 / 100) + ((year - 1) / 400 - 1970 / 400)) * 86400;
   if (d->kind == WN_TZ_JULIAN1) {
@@ -185,9 +200,9 @@ static int64_t glibc_change(const WnTzDate *d, int32_t off, int64_t year) {
   } else if (d->kind == WN_TZ_JULIAN0)
     t += (int64_t)d->day * 86400;
   else {
-    int before = 0;
-    for (int m = 1; m < d->month; m++) before += month_days[m - 1] + (m == 2 && is_leap(year));
-    int len = month_days[d->month - 1] + (d->month == 2 && is_leap(year));
+    int at = (is_leap(year) ? 13 : 0) + d->month;
+    if (at < 1 || at > 25) return 0;
+    int before = mon_yday[at - 1], len = mon_yday[at] - mon_yday[at - 1];
     t += (int64_t)before * 86400;
     /* Zeller's congruence: the weekday of the month's first day */
     int m1 = (d->month + 9) % 12 + 1;
@@ -203,7 +218,8 @@ static int64_t glibc_change(const WnTzDate *d, int32_t off, int64_t year) {
     }
     t += (int64_t)day * 86400;
   }
-  return t - off + d->secs;
+  *out = t - off + d->secs;
+  return 1;
 }
 
 static int64_t floor_div(int64_t a, int64_t b) { return a / b - (a % b != 0 && (a < 0) != (b < 0)); }
@@ -211,7 +227,10 @@ static int64_t year_of_day(int64_t z);
 
 int wn_tz_posix_isdst(const WnTzPosix *p, int64_t t) {
   int64_t year = year_of_day(floor_div(t, 86400));
-  int64_t c0 = glibc_change(&p->date[0], p->off[0], year), c1 = glibc_change(&p->date[1], p->off[1], year);
+  int64_t c0, c1;
+  /* where glibc's answer is undefined (a month off its table), standard
+   * time (SEMANTICS.md S113 (e)) */
+  if (!glibc_change(&p->date[0], p->off[0], year, &c0) || !glibc_change(&p->date[1], p->off[1], year, &c1)) return 0;
   /* the southern hemisphere: DST ends in the next year */
   return c0 > c1 ? (t < c1 || t >= c0) : (t >= c0 && t < c1);
 }
