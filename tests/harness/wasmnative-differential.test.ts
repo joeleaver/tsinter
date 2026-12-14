@@ -1131,6 +1131,9 @@ const CLAIM_FLOOR: string[] = [
   "3141-iterable-param-sources.ts",
   "3142-evolving-array-ts.ts",
   "3143-evolving-array-flows.ts",
+  // S161: prototype-literal methods.
+  "3150-proto-literal-methods.ts",
+  "3151-proto-literal-assign.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",
