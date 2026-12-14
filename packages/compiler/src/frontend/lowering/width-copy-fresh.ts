@@ -394,16 +394,17 @@ function tagTest(cx: WidthCx, u: UseSite): boolean {
  * in a loop the assignment is outside of, after an assignment only some
  * passes run — `if (k === 0) found = read()` — or in another function
  * reading a module-level binding, copies one original again and again: a
- * write through one copy is missing from the next.) A module-level
- * binding counts only when its assignment is in a module initializer,
- * which runs once: a function assigning one may be re-entered (a
- * recursive call between the assignment and the copy) and reassign it,
- * where each call has its own locals. */
-function onceUse(b: Binding, global: boolean, u: UseSite): boolean {
+ * write through one copy is missing from the next.) A binding shared
+ * across calls — module-level (`global`), or captured from an enclosing
+ * function (`shared`) — may be reassigned by a re-entering call (a
+ * recursive call between the assignment and the copy), where each call
+ * has its own locals: a captured one never counts, a module-level one
+ * only when a module initializer, which runs once, assigns it. */
+function onceUse(b: Binding, shared: "global" | "captured" | null, u: UseSite): boolean {
   const at = b.assignAt;
-  if (at === undefined || at.length !== 1 || b.assigns.length !== 1) return false;
+  if (shared === "captured" || at === undefined || at.length !== 1 || b.assigns.length !== 1) return false;
   const a = at[0]!;
-  if (global && !/^%init\.\d+$/.test(a.fn)) return false;
+  if (shared === "global" && !/^%init\.\d+$/.test(a.fn)) return false;
   if (u.fn !== a.fn || a.list === null || u.loops.length !== a.loops.length || !u.loops.every((l, i) => l === a.loops[i])) return false;
   // The statement of that list the use lies in: the use's top-level
   // statement for the function body, else the parent's child on its path.
@@ -424,8 +425,10 @@ export function soleCopyUse(cx: WidthCx, s: Site): boolean {
   if (b === null || b.useAt.length !== b.uses.length) return false;
   const copies = b.useAt.filter((u) => !tagTest(cx, u));
   const arg = s.arg?.kind === "unionNarrow" ? s.arg.value : s.arg;
-  const global = arg?.kind === "varRef" && cx.globals.has(arg.localId);
-  return copies.length === 1 && onceUse(b, global, copies[0]!);
+  if (arg?.kind !== "varRef" || b.captured) return false;
+  const id = arg.localId;
+  const shared = cx.globals.has(id) ? "global" : (cx.byName.get(s.where)?.captures ?? []).some((c) => c.localId === id) ? "captured" : null;
+  return copies.length === 1 && onceUse(b, shared, copies[0]!);
 }
 
 /** Nothing else holds the original: its binding was assigned once, from a
