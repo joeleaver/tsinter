@@ -12173,12 +12173,14 @@ a host import's result (never fresh: the host may keep it).
   order, so every pass reaching the copy has just run the assignment). A
   copy in a loop the binding was assigned outside of, after an assignment
   only some passes run (`if (k === 0) found = read()`, a `var` declared
-  inside an `if`), or in another function reading a module-level binding,
-  copies one original again and again, and a write
+  inside an `if`), in another function reading a module-level binding, or
+  after a module-level binding's assignment in a function a recursive call
+  re-enters before the copy (a module-level binding counts only when a
+  module initializer assigns it), copies one original again and again, and a write
   through one copy is missing from the next (`const f = read(); for (…)
   take(f)` printed `0 0` where Node prints `0 1`). It now refuses by
   name, as any observable copy does.
-  **Tested by:** S125-P01 to S125-P15 in
+  **Tested by:** S125-P01 to S125-P16 in
   `packages/compiler/test/wasm-s125-m.test.ts` (both lanes).
 **Tested by:** `packages/compiler/test/wasm-s125-share.test.ts` (S125-*,
 both lanes); `packages/compiler/test/wasm-s125-frozen.test.ts` (S125-Z-*,

@@ -394,17 +394,27 @@ function tagTest(cx: WidthCx, u: UseSite): boolean {
  * in a loop the assignment is outside of, after an assignment only some
  * passes run — `if (k === 0) found = read()` — or in another function
  * reading a module-level binding, copies one original again and again: a
- * write through one copy is missing from the next.) */
-function onceUse(b: Binding, u: UseSite): boolean {
+ * write through one copy is missing from the next.) A module-level
+ * binding counts only when its assignment is in a module initializer,
+ * which runs once: a function assigning one may be re-entered (a
+ * recursive call between the assignment and the copy) and reassign it,
+ * where each call has its own locals. */
+function onceUse(b: Binding, global: boolean, u: UseSite): boolean {
   const at = b.assignAt;
   if (at === undefined || at.length !== 1 || b.assigns.length !== 1) return false;
   const a = at[0]!;
+  if (global && !/^%init\.\d+$/.test(a.fn)) return false;
   if (u.fn !== a.fn || a.list === null || u.loops.length !== a.loops.length || !u.loops.every((l, i) => l === a.loops[i])) return false;
-  // The statement of that list the use lies in: the top-level statement
-  // for the function body, else the parent's child on the use's path.
-  const j = a.parent === null ? -1 : u.anc.indexOf(a.parent);
-  if ((a.parent !== null && j < 0) || j + 1 >= u.anc.length) return false;
-  return a.list.indexOf(u.anc[j + 1]) > a.idx;
+  // The statement of that list the use lies in: the use's top-level
+  // statement for the function body, else the parent's child on its path.
+  let stmt: unknown;
+  if (a.parent === null) stmt = u.anc[0];
+  else {
+    const j = u.anc.indexOf(a.parent);
+    if (j < 0) return false;
+    stmt = u.anc[j + 1];
+  }
+  return stmt !== undefined && a.list.indexOf(stmt) > a.idx;
 }
 
 /** The copy is the source binding's one use, beside tests of which value
@@ -413,7 +423,9 @@ export function soleCopyUse(cx: WidthCx, s: Site): boolean {
   const b = sourceBinding(cx, s);
   if (b === null || b.useAt.length !== b.uses.length) return false;
   const copies = b.useAt.filter((u) => !tagTest(cx, u));
-  return copies.length === 1 && onceUse(b, copies[0]!);
+  const arg = s.arg?.kind === "unionNarrow" ? s.arg.value : s.arg;
+  const global = arg?.kind === "varRef" && cx.globals.has(arg.localId);
+  return copies.length === 1 && onceUse(b, global, copies[0]!);
 }
 
 /** Nothing else holds the original: its binding was assigned once, from a

@@ -547,4 +547,14 @@ main();`) },
   }
 }
 main();`) },
+  { id: "S125-P16 a module-level binding a function assigns, re-entered by a recursive call before the copy, keeps the copy's refusal", entry: "main.ts", refused: REC,
+    src: meshRead(`function read(i: number): Found | null | "model" { if (i === 0) return null; if (i === 1) return "model"; return { positions: [i], normals: [i, i] }; }`,
+      `let found: Found | null | "model";
+function c(i: number, deep: boolean): string {
+  found = read(i);
+  const inner = deep ? c(i, false) : "";
+  if (!found || typeof found === "string") return "x";
+  return inner + take(found);
+}
+console.log(c(3, true));`) },
 ]);
