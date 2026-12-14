@@ -33,6 +33,7 @@ import { bindOnce } from "./operands.js";
 import { chainTailClaimed, chainGuardedByQuestionDot } from "./optional-chain.js";
 import { asDynOperand } from "./unary.js";
 import { undefIndexRecv } from "./undef-guards.js";
+import { isArrayLikeMember } from "../island/detect.js";
 
 /** A template piece's RAW text (String.raw's contract: escapes stay
  * characters). 7's client AST ships no rawText at runtime (the typing
@@ -180,6 +181,11 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
       // engine element; a jsval-lowered receiver keeps the island read.
       const recv = L.lowerExpr(expr.expression);
       if (recv.type.kind !== "dyn") return islandElementRead(L, expr, recv);
+      // An `ArrayLike<T>` member's dyn slot (`parts.positions[i]`): the
+      // value is the caller's array or typed array itself, read as the
+      // parameter of that type reads it (an index past the end is
+      // undefined, as in Node; types/array-like.ts).
+      if (isArrayLikeMember(L, expr.expression)) return islandElementRead(L, expr, L.jsvalIn(recv, expr.expression));
       const rawKey = L.lowerExpr(expr.argumentExpression);
       // One world in JS sources (U1b): bool and dynamic keys stringify
       // (ToPropertyKey), exactly the checked-dynamic receiver branch below.

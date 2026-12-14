@@ -28,6 +28,7 @@ import { locOf } from "../../program.js";
 import { typeKey } from "../../../ir/nodes.js";
 import { dynArrayTarget, lowerDynArrayFromLength } from "../dyn-array-make.js";
 import { bytesCtorElem } from "./bytes-new.js";
+import { isLibArrayLikeType } from "../../types/array-like.js";
 
 /** `Uint8Array.from(src, mapfn?)` (and the other typed-array classes,
  * stdlib provenance): %TypedArray%.from collects the source's values
@@ -129,6 +130,19 @@ export function lowerTypedArrayFromCall(L: Lowerer, call: ts.CallExpression, acc
     if (call.questionDotToken || access.questionDotToken) return null;
     if (!L.isStdlibGlobal(access.expression, "Array")) return null;
     if (access.name.text !== "from") return null;
+    // An `ArrayLike<T>` source (types/array-like.ts) holds an array, a
+    // typed array, a string or a `{ length }` object: Node's Array.from
+    // iterates the first three and indexes the last. A dynamic typed array
+    // is not iterable here yet, and the array path's checked copy would
+    // stop on one, so the form refuses by name.
+    if (call.arguments.length >= 1 && !ts.isSpreadElement(call.arguments[0]!) &&
+        isLibArrayLikeType(L.checker.getNonNullableType(L.typeOf(call.arguments[0]!)), L.typeCtx)) {
+      L.unsupported(
+        "SC1090",
+        call.arguments[0]!,
+        "Array.from over an 'ArrayLike' value (read it by index, or build a typed array with new Float32Array(xs))",
+      );
+    }
     // Step 2B: iterable sources, with or without a mapper (stdlib-members/iterables.ts).
     if (call.arguments.length >= 1 && !ts.isObjectLiteralExpression(call.arguments[0]!)) {
       const fromIter = lowerArrayFromIterable(L, call);

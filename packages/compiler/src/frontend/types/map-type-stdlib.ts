@@ -74,6 +74,9 @@ export function mapRuntimeClassType(
   // and calls, `.call`/`.apply`/`.bind`/`.name`/`.length` are the dynamic
   // function's own (docs/design/function-type.md).
   if (isStdlibInterface("Function")) return ctx.sharedDynamic === true ? JSVAL : DYN;
+  // The lib's `ArrayLike<T>`: the dynamic value, so the caller's array,
+  // typed array or string is shared as its live view (array-like.ts).
+  if (ctx.sharedDynamic === true && isStdlibInterface("ArrayLike")) return JSVAL;
   // events.EventEmitter: the runtime-provided emitter base class (the
   // Error-hierarchy precedent — user subclasses resolved through the
   // class-instance branch, mapClassType). Both type layers declare it in the
