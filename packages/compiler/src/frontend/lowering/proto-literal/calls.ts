@@ -17,6 +17,7 @@ import { STRING, VOID, type IrExpr, type IrType } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { v8MemberSpelling } from "../calls/v8-spelling.js";
 import type { CallThroughMember } from "../calls/call-callee.js";
+import type { FnSig } from "../calls/params.js";
 import { isObjectStatic, type ProtoLiteral } from "../../types/proto-literal.js";
 import { protoIndex, protoMethodSig, protoRecordType } from "./methods.js";
 import { protoCheckedCallee, protoSetCallee } from "./guards.js";
@@ -59,6 +60,9 @@ function lowerReceiver(L: Lowerer, lit: ProtoLiteral, recv: ts.Expression, what:
   return v as IrExpr & { type: IrType & { kind: "record" } };
 }
 
+/** A method signature's calling convention, for comparing two literals'. */
+const abiOf = (sig: FnSig): string => JSON.stringify([sig.params.map((p) => [p.type, p.mode]), sig.returnType]);
+
 /** `x.m(…)` for P's method m. */
 function lowerProtoMethodCall(L: Lowerer, expr: CallThroughMember, lit: ProtoLiteral, name: string): IrExpr {
   const access = expr.expression;
@@ -72,8 +76,20 @@ function lowerProtoMethodCall(L: Lowerer, expr: CallThroughMember, lit: ProtoLit
   const loc = locOf(expr);
   const recv = lowerReceiver(L, lit, access.expression, `a call of the prototype-literal method '${name}'`);
   L.noteEdge(sig.name);
+  // Another literal whose records share the layout may be x's prototype
+  // (I's records are assignable to each other's interfaces): its m runs.
+  const alts = protoRecordsOf(L, access.expression)
+    .filter((o) => o !== lit && o.methods.has(name))
+    .map((o) => {
+      const other = protoMethodSig(L, o, name);
+      if (other.mismatch || abiOf(other.sig) !== abiOf(sig)) {
+        L.unsupported("SC1090", expr, `a call of '${lit.iface.name}.${name}' on a record that may have the prototype literal of '${o.iface.name}', whose '${name}' has another signature ${S161}`);
+      }
+      L.noteEdge(other.sig.name);
+      return { lit: o, sig: other.sig };
+    });
   const spelled = v8MemberSpelling(access);
-  const callee = protoCheckedCallee(L, lit, sig, recv.type, loc, spelled === undefined ? expr : undefined);
+  const callee = protoCheckedCallee(L, lit, sig, alts, recv.type, loc, spelled === undefined ? expr : undefined);
   const args = L.completeArgs(expr.arguments, sig.params, loc, expr);
   const message: IrExpr[] = spelled === undefined ? [] : [{ kind: "strLit", value: `${spelled} is not a function`, type: STRING, loc }];
   return { kind: "call", callee, args: [recv, ...args, ...message], type: sig.returnType, loc };

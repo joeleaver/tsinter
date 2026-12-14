@@ -62,7 +62,7 @@ console.log(Object.isFrozen(late), (late as Thing).get());
 `,
   ),
   row(
-    "PL-03 two prototype literals whose interfaces share a data shape: each record calls its own methods, and in answers by its own prototype",
+    "PL-03 two prototype literals whose interfaces share a data shape: each record calls its own methods, through either interface, and in answers by its own prototype",
     `interface A { readonly n: number; twice(): number }
 interface B { readonly n: number; thrice(): number; twice(): number }
 const PA = Object.freeze({ twice(this: A): number { return this.n * 2; } });
@@ -84,6 +84,13 @@ const viewA: unknown = a;
 const viewB: unknown = b;
 console.log("thrice" in (viewA as object), "thrice" in (viewB as object));
 for (const key in viewB as object) console.log("key", key);
+const asA: A = b;
+const cast = b as unknown as A;
+console.log(asA.twice(), cast.twice(), a.twice());
+const mixed: A[] = [a, b, mkA({ n: 7 })];
+console.log(mixed.map((r) => r.twice()).join(","));
+const fromView: A[] = [viewB as A];
+console.log(fromView[0]!.twice());
 `,
   ),
 ];

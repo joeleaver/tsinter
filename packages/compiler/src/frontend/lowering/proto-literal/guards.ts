@@ -3,7 +3,9 @@
  * hold the `if … throw` each needs.
  *
  *   - `%proto.<id>.<m>.checked(x, …args, message)`: x's prototype is P →
- *     P's method m with x as `this`; otherwise Node's TypeError, carrying
+ *     P's method m with x as `this` (or another literal's m, where its
+ *     records share x's layout and x has its prototype); otherwise Node's
+ *     TypeError, carrying
  *     the call site's own "<x>.m is not a function". The arguments are
  *     already evaluated by then, as on Node (the callee is read, the
  *     arguments run, then the call finds no function).
@@ -29,29 +31,45 @@ const typeError = (message: IrExpr, loc: SrcLoc): IrStmt => ({
 
 const ref = (id: string, type: IrType, loc: SrcLoc): IrExpr => ({ kind: "varRef", localId: id, type, loc });
 
-/** The checked wrapper of P's method `sig`, interned per method; its last
- * parameter is the call site's message. With `fence` (a call site whose
+/** The checked wrapper of P's method `sig`, interned per method (and per
+ * set of `alts`); its last parameter is the call site's message. `alts`
+ * are the methods of the same name of the other prototype literals whose
+ * records share the receiver's layout, with P's signature: a record with
+ * one of their prototypes calls that literal's method, as Node's lookup
+ * does. With `fence` (a call site whose
  * receiver V8's spelling is not rendered: v8MemberSpelling), a wrapper of
  * that site's own that stops by name instead, as S043's unrendered
  * sources do, rather than name the receiver wrongly. */
-export function protoCheckedCallee(L: Lowerer, lit: ProtoLiteral, sig: FnSig, recT: IrType, loc: SrcLoc, fence?: ts.Node): string {
+export function protoCheckedCallee(
+  L: Lowerer,
+  lit: ProtoLiteral,
+  sig: FnSig,
+  alts: readonly { lit: ProtoLiteral; sig: FnSig }[],
+  recT: IrType,
+  loc: SrcLoc,
+  fence?: ts.Node,
+): string {
   const line = fence === undefined ? 0 : ts.getLineAndCharacterOfPosition(fence.getSourceFile(), fence.getStart()).line + 1;
-  const key = fence === undefined ? `protochecked:${sig.name}` : `protofenced:${sig.name}:${loc.file}:${loc.start}`;
+  const altIds = alts.map((a) => a.lit.id).join(",");
+  const key = fence === undefined ? `protochecked:${sig.name}:${altIds}` : `protofenced:${sig.name}:${loc.file}:${loc.start}`;
   const known = L.retagHelpers.get(key);
   if (known !== undefined) return known;
-  const name = fence === undefined ? `${sig.name}.checked` : `${sig.name}.fenced.${L.retagHelpers.size}`;
+  const name = fence === undefined ? `${sig.name}.checked${alts.length === 0 ? "" : `.${L.retagHelpers.size}`}` : `${sig.name}.fenced.${L.retagHelpers.size}`;
   L.retagHelpers.set(key, name);
   const params = [
     { localId: "x.0", name: "x", type: recT },
     ...sig.params.map((p, i) => ({ localId: `a.${i}`, name: `a${i}`, type: p.type })),
     ...(fence === undefined ? [{ localId: "m.0", name: "message", type: STRING as IrType }] : []),
   ];
-  const call: IrExpr = {
-    kind: "call",
-    callee: sig.name,
-    args: params.slice(0, sig.params.length + 1).map((p) => ref(p.localId, p.type, loc)),
-    type: sig.returnType,
-    loc,
+  const call = (callee: string): IrStmt => {
+    const e: IrExpr = {
+      kind: "call",
+      callee,
+      args: params.slice(0, sig.params.length + 1).map((p) => ref(p.localId, p.type, loc)),
+      type: sig.returnType,
+      loc,
+    };
+    return sig.returnType.kind === "void" ? { kind: "exprStmt", expr: e, loc } : { kind: "return", value: e, loc };
   };
   let miss: IrStmt;
   if (fence === undefined) {
@@ -61,17 +79,13 @@ export function protoCheckedCallee(L: Lowerer, lit: ProtoLiteral, sig: FnSig, re
     L.runtimeFences.record("ladder", d);
     miss = { kind: "runtimeFence", code: "SC1090", message: `${d.message} [SC1090 at ${loc.file}:${line}]`, loc };
   }
+  // A record with an alternative's prototype calls its method; any other
+  // takes P's test: P's method, or the miss.
+  const hit = (callee: string): IrStmt[] => (sig.returnType.kind === "void" ? [call(callee), { kind: "return", value: null, loc }] : [call(callee)]);
   const body: IrStmt[] = [
-    {
-      kind: "if",
-      cond: { kind: "recordProto", value: ref("x.0", recT, loc), proto: lit.id, type: BOOL, loc },
-      then: [],
-      else_: [miss],
-      loc,
-    },
-    sig.returnType.kind === "void"
-      ? { kind: "exprStmt", expr: call, loc }
-      : { kind: "return", value: call, loc },
+    ...alts.map((a): IrStmt => ({ kind: "if", cond: { kind: "recordProto", value: ref("x.0", recT, loc), proto: a.lit.id, type: BOOL, loc }, then: hit(a.sig.name), else_: null, loc })),
+    { kind: "if", cond: { kind: "recordProto", value: ref("x.0", recT, loc), proto: lit.id, type: BOOL, loc }, then: [], else_: [miss], loc },
+    call(sig.name),
   ];
   L.liftedFns.push({
     name,

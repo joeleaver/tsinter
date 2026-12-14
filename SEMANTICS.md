@@ -14696,7 +14696,9 @@ Node:
 - `"m" in x` (a literal or const key) is true exactly when x's prototype
   is a literal that has m. Two interfaces with the same data members share
   one record layout, so a record of it may carry either literal: each
-  record calls and answers by its own prototype. Printing,
+  record calls and answers by its own prototype, whichever of the
+  interfaces it is typed as (a call where the two literals' methods of one
+  name have different signatures is refused at build time). Printing,
   `Object.keys`/`values`/`entries`, `JSON.stringify`, `Object.hasOwn`,
   `Object.isFrozen` and the other integrity queries see the record's own
   data only, as on Node.
@@ -14731,8 +14733,10 @@ Stopped by name at run time (SC1090, exit 1) where Node runs on:
   own or inherited: the typed copy would lose it ("Dynamic code handing
   typed code a value that has the method 'm' of a prototype literal, as a
   record of its shape (the typed copy would lose it), is not supported yet
-  (SEMANTICS.md S161) [SC1090]"). A value without them copies as before,
-  with no prototype, so calling m on it throws Node's own TypeError;
+  (SEMANTICS.md S161) [SC1090]"). The test is by key: a value whose key
+  of that name holds data stops too, into the data type that shares the
+  layout as well. A value without them copies as before, with no
+  prototype, so calling m on it throws Node's own TypeError;
 - `x.m(…)` on a record whose prototype is not P, where V8's spelling of the
   receiver is not one this tier renders (a conditional receiver such as
   `(c ? a : b).m()`, which V8 prints as "(intermediate value)…"): the
