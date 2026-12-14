@@ -358,7 +358,11 @@ function lowerDynCastTo(L: Lowerer, expr: ts.AsExpression | ts.TypeAssertion, in
       }
       // Uint8Array targets: the checked-dynamic tree carries a bytes kind now (converted
       // stdin chunks) — the extraction validates the kind and copies out.
-      if (target.kind === "bytes" && target.elem === "u8") {
+      // The other typed-array kinds (`u as Float32Array`, Playweft's
+      // mesh.ts) are the `$dynTyped` exit (backend/wasm/dyn-typed.ts): a
+      // value of the same element kind hands back the very typed array,
+      // identity kept; any other value stops at the checked boundary.
+      if (target.kind === "bytes") {
         return { kind: "dynCheck", value: inner, type: target, loc: locOf(expr) };
       }
       // ADAPTABLE function targets (`u as (x: number) => number` — the

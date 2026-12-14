@@ -343,6 +343,12 @@ export function mapClassType(
       ) {
         return { kind: "classval", className: inst.className };
       }
+      // A constructor type building a typed array (`Kind: new (list:
+      // ArrayLike<number>) => A` with A a Float32Array, Playweft's mesh.ts)
+      // holds the typed-array constructor's box (typed-ctor-value.ts):
+      // the dynamic value, so `new Kind(list)` is the dynamic construct
+      // (backend/wasm/dyn-typed-ctor.ts), exiting into the bytes type.
+      if (inst?.kind === "bytes" && ctx.sharedDynamic === true) return JSVAL;
     }
   }
   return undefined;
