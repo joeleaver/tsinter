@@ -103,6 +103,8 @@ jobs:
             echo "No part-registry tests: the PR touches none of packages/compiler/src/backend/wasm/, the lowerer, partial-class/."
           fi
       - uses: ./.github/actions/linux-toolchain
+        with:
+          openssl: "true"
       - name: Run them
         run: |
           if [ ! -s "$RUNNER_TEMP/changed-tests.txt" ]; then
