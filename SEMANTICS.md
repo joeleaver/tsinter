@@ -4533,6 +4533,33 @@ when it reached dynamic code inside a record, Array or union.
 **Tested by:** corpus 3015 and 3016 (both one-world lanes, claimed);
 TC-08..TC-22 in `packages/compiler/test/wasm-typed-crossing.test.ts`.
 
+**Amendment (Playweft mesh.ts, PR 2): `ArrayLike<T>` and constructor-typed
+parameters.** On the one-world WasmGC lanes the standard library's
+`ArrayLike<T>` is the dynamic value wherever it is written: a parameter,
+binding or result maps to it, and a record or class member to the
+dynamic slot an `unknown` member takes (`frontend/types/array-like.ts`).
+So the caller's Array, typed array or string is held as itself, S115
+(a)'s live view: a later write or `push` on the caller's side is seen
+through the member, `===` holds on the way back, `.length` and `[i]` are
+dynamic reads (an index past the end is `undefined`), exactly as in Node.
+A constructor type with one construct signature that builds a typed
+array (`Kind: new (list: ArrayLike<number>) => A`, instantiated with
+Float32Array) holds the constructor's box, so passing `Float32Array`,
+`Uint32Array`, `Int32Array`, `Uint8Array` or `Float64Array` there and
+calling `new Kind(list)` builds the array this clause describes; the
+"constructor read into a typed slot" refusal above keeps the rest (a
+`Float32ArrayConstructor` parameter, `const F = Float32Array`). A cast
+`x as Float32Array` of a dynamic value, an `ArrayLike<number>` one
+included, is S014's item-10 exit for every kind, not only Uint8Array:
+the same kind hands back the very array, and another kind meets its
+SC1100 fence (`expected Float32Array at $, got Uint32Array`), never a
+reinterpretation. No new divergence. Still refused by name at build
+time: `Array.from` over an `ArrayLike` value (SC1090; Node iterates a
+typed array or string and indexes an array-like object, and a typed
+array held in a dynamic value is not iterable here yet). **Tested by:**
+corpus 3144 and 3145 (both one-world lanes, claimed); TC-25..TC-27 in
+`packages/compiler/test/wasm-typed-crossing.test.ts`.
+
 **Amendment (GH #382): integrity levels are answered.** `Object.freeze`,
 `seal` and `preventExtensions` of a typed array, Buffer or DataView held
 in a dynamic value, and `Object.isFrozen`, `isSealed` and `isExtensible`
