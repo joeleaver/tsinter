@@ -3,7 +3,7 @@
  * (zlib.ts, parts under zlibb/). installPart itself:
  * wasm-install-part.test.ts. */
 import { describe, expect, test } from "vitest";
-import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { ZlibBuilder } from "../src/backend/wasm/zlib.js";
 import { zlIoPart } from "../src/backend/wasm/zlibb/io.js";
 import { zlWindowPart } from "../src/backend/wasm/zlibb/window.js";

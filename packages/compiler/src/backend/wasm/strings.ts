@@ -26,7 +26,7 @@
  * the emitter refuses them by member. */
 import { ModuleBuilder } from "./module.js";
 import type { StrDeps } from "./stringsb/deps.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { strSupportPart } from "./stringsb/support.js";
 import { strUnitsPart } from "./stringsb/units.js";
 import { strSearchPart } from "./stringsb/search.js";
@@ -45,7 +45,7 @@ export class StrBuilder {
   ) {}
 }
 
-/* StrBuilder's methods that live in part files (stringsb/, assembler/install-part.ts). */
+/* StrBuilder's methods that live in part files (stringsb/, partial-class/install-part.ts). */
 installPart(StrBuilder, strSupportPart);
 installPart(StrBuilder, strUnitsPart);
 installPart(StrBuilder, strSearchPart);

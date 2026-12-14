@@ -26,7 +26,7 @@ import {
 import { D, deflateBlob } from "./area.js";
 import { K } from "./kernel.js";
 import type { ZlibBuilder } from "../zlib.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const zlDeflatePart = {
   /** putShortMSB */

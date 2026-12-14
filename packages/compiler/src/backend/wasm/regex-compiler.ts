@@ -47,7 +47,7 @@ import {
   C,
   FM,
 } from "./rxc/constants.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { rxcInlinePart } from "./rxc/inline.js";
 import { rxcPatternAccessPart } from "./rxc/pattern-access.js";
 import { rxcBytecodePart } from "./rxc/bytecode.js";
@@ -435,7 +435,7 @@ export class RegexCompilerBuilder {
   }
 }
 
-/* RegexCompilerBuilder's methods that live in part files (rxc/, assembler/install-part.ts). */
+/* RegexCompilerBuilder's methods that live in part files (rxc/, partial-class/install-part.ts). */
 installPart(RegexCompilerBuilder, rxcInlinePart);
 installPart(RegexCompilerBuilder, rxcPatternAccessPart);
 installPart(RegexCompilerBuilder, rxcBytecodePart);

@@ -218,7 +218,6 @@ describe("dyn-array access (GH #214)", () => {
   // would unpair them silently, and the scan above would miss reads.
   test("every installPart call in the backend names a part from a parts directory", () => {
     const calls = files
-      .filter((f) => f !== "assembler/install-part.ts")
       .flatMap((f) => installPartCalls(f, src.get(f)!).map((c) => ({ f, ...c })));
     expect(calls.length).toBeGreaterThan(0);
     expect(calls.filter((c) => c.dir === null).map((c) => `${c.f}: ${c.call}`)).toEqual([]);

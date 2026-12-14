@@ -10,7 +10,7 @@ import { EV_FIRST_CAPACITY } from "./abi.js";
 import { kEndEmitted, kDestroyed, kErrored, kErrorEmitted, wEnding, wEnded } from "./bits.js";
 import { S_RS, S_WS } from "./layout.js";
 import type { NetBuilder } from "../net.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const netbFieldsPart = {
   g(): NonNullable<NetBuilder["globalsField"]> {

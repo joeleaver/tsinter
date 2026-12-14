@@ -8,7 +8,7 @@ import { Code } from "../code.js";
 import { F64, I32, I64, type ValType } from "../module.js";
 import { STORAGE, OFF, BLEN, emitNotUndefBits } from "./bytes-fields.js";
 import type { BytesBuilder, BytesElem } from "../typedarrays.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const bytesElementPart = {
   /** The extra locals an element READ of `elem` needs past the caller's

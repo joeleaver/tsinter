@@ -9,7 +9,7 @@ import type { MapKeyFns, MapKeyKind } from "../../maps.js";
 import { F64, I32, type ValType } from "../../module.js";
 import { valKey } from "../code-helpers.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const typesContainersPart = {
   /** The ARR payload's vector info — the SAME interning a static

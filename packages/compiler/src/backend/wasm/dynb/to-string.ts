@@ -21,7 +21,7 @@ import {
   BYTES_PAYLOAD_IS_BUFFER,
 } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynToStringPart = {
   /** %w.dyn.truthy(d) → i32 — ToBoolean over a dyn value, `scr_dyn_truthy`

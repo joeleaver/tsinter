@@ -24,7 +24,7 @@
 import type { DynBuilder } from "./dyn.js";
 import { Code } from "./code.js";
 import type { ValType } from "./module.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { omKitPart } from "./om/kit.js";
 import { omEntriesPart } from "./om/entries.js";
 import { omCellsPart } from "./om/cells.js";
@@ -86,7 +86,7 @@ export class ObjModel {
   dynClassType: number | null = null;
 }
 
-/* ObjModel's methods that live in part files (om/, assembler/install-part.ts). */
+/* ObjModel's methods that live in part files (om/, partial-class/install-part.ts). */
 installPart(ObjModel, omKitPart);
 installPart(ObjModel, omEntriesPart);
 installPart(ObjModel, omCellsPart);

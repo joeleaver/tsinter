@@ -8,7 +8,7 @@ import { emitFlatCast } from "../stringsb/flat.js";
 import { I32, type ValType } from "../module.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF, OBJ_PROTO, OBJ_PROTO_MAP } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynIterProtocolPart = {
   /** %w.dyn.iterFail(d) — GetIterator's refusal in its VALUE-DESCRIBING

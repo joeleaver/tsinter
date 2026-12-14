@@ -6,7 +6,7 @@ import { emitFlatCast } from "../stringsb/flat.js";
 import { I32 } from "../module.js";
 import { DK, DYN_KIND, DYN_REF, OBJ_LEN, OBJ_ENTRIES, ENTRY_KEY, ENTRY_VALUE } from "../dynb/layout.js";
 import type { FsLaddersBuilder } from "../fs-ladders.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const fslMkdtempPart = {
   /** fs.mkdtempChk(prefix, cb, fence) -> void (scr_fs_mkdtemp_chk, :413).

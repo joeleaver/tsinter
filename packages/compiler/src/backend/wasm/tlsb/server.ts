@@ -10,7 +10,7 @@ import { NET_SOCK_HTTP } from "../netb/layout.js";
 import { OP_SECURE } from "./abi.js";
 import { X_MODE, X_CTX, X_SECURE, X_CTRL, X_SNI, X_PEER, X_HADERR, X_SOCK, X_SRV, TS_CTX } from "./layout.js";
 import type { TlsBuilder } from "../tls.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const tlsServerPart = {
   /* ── the server ───────────────────────────────────────────────────── */

@@ -11,7 +11,7 @@ import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
 import { EXC_REF, PROM_KIND_ADOPTING, ANY_REF } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const promiseDynAdoptPart = {
   needSettleAdopt(): void {

@@ -8,7 +8,7 @@ import { I32 } from "../module.js";
 import { ENC_UTF8, ENC_NAMES } from "./encodings.js";
 import { STATUS_CODES } from "./tables.js";
 import type { HttpBuilder } from "../http.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const httpbStringsPart = {
   /* ── strings ──────────────────────────────────────────────────────── */

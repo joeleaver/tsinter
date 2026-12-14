@@ -19,7 +19,7 @@ import {
 } from "./state.js";
 import { SC_KIND_TEXT, SC_KIND_BUFFER } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const sbConsumersPart = {
   /** `(root) -> void` — if a `nextChunkDyn` continuation is parked

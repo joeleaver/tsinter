@@ -26,7 +26,7 @@ import {
 } from "./layout.js";
 import { RESPONSE_METHODS, HEADERS_METHODS, FENCED_METHODS } from "./members.js";
 import type { FetchBuilder } from "../fetch.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const fetchSurfacePart = {
   /* ── the handle surface (dyn keyGet / invoke) ──────────────────────── */

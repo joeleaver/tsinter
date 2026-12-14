@@ -7,7 +7,7 @@ import { Code } from "../code.js";
 import { F64, I32 } from "../module.js";
 import { COMPACT, EQ_REF } from "./consts.js";
 import type { InspectBuilder } from "../inspect.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const inspEndPart = {
   /** `%w.insp.end(base, b0, b1, recurse, arrayExtras, trailingMore)` →

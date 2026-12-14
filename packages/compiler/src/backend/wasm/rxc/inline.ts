@@ -9,7 +9,7 @@ import type { ValType } from "../module.js";
 import { REOP } from "../regex-opcodes.js";
 import { RA } from "./control.js";
 import type { RegexCompilerBuilder } from "../regex-compiler.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const rxcInlinePart = {
   ch($: RA, i: X): X {

@@ -7,7 +7,7 @@ import { TZ_OP_ZONE } from "../../abi.js";
 import { Code } from "../../code.js";
 import { F64, I32 } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const processEnvPerfPart = {
   /** The mutable f64 global `perf.now`'s T0 lives in (C-2) — allocated

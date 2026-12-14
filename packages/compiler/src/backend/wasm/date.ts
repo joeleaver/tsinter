@@ -98,7 +98,7 @@
  * `emitUnwind`) `emitPendingCheck()` is itself built from. */
 import { ModuleBuilder } from "./module.js";
 import type { DateDeps } from "./dateb/deps.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { dateSupportPart } from "./dateb/support.js";
 import { dateCivilPart } from "./dateb/civil.js";
 import { dateIsoPart } from "./dateb/iso.js";
@@ -126,7 +126,7 @@ export class DateBuilder {
   ) {}
 }
 
-/* DateBuilder's methods that live in part files (dateb/, assembler/install-part.ts). */
+/* DateBuilder's methods that live in part files (dateb/, partial-class/install-part.ts). */
 installPart(DateBuilder, dateSupportPart);
 installPart(DateBuilder, dateCivilPart);
 installPart(DateBuilder, dateIsoPart);

@@ -23,7 +23,7 @@ import {
   EQ_HEAP,
 } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynViewsPart = {
   /** The view a callback-walking Array method is walking (its token) and

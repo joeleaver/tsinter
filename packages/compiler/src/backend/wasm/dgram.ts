@@ -28,7 +28,7 @@ import {
   EQ_REF,
 } from "./dgramb/layout.js";
 import type { DgramDeps } from "./dgramb/deps.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { dgramListenersPart } from "./dgramb/listeners.js";
 import { dgramClosuresPart } from "./dgramb/closures.js";
 import { dgramMemoryPart } from "./dgramb/memory.js";
@@ -175,7 +175,7 @@ export class DgramBuilder {
   }
 }
 
-/* DgramBuilder's methods that live in part files (dgramb/, assembler/install-part.ts). */
+/* DgramBuilder's methods that live in part files (dgramb/, partial-class/install-part.ts). */
 installPart(DgramBuilder, dgramListenersPart);
 installPart(DgramBuilder, dgramClosuresPart);
 installPart(DgramBuilder, dgramMemoryPart);

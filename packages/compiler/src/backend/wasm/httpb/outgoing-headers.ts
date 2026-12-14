@@ -26,7 +26,7 @@ import {
   V_ARR_N,
 } from "./layout.js";
 import type { HttpBuilder } from "../http.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const httpbOutgoingHeadersPart = {
   /* ── OutgoingMessage (lib/_http_outgoing.js) ──────────────────────── */

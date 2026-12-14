@@ -8,7 +8,7 @@ import { VEC_LEN } from "../dyn-array.js";
 import { I32, type FieldType, type ValType } from "../module.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF, FN_CLOS, FN_THUNK, FN_SIG, FN_NAME, FN_PROTO, EQ_HEAP } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynFuncPart = {
   /* ── the FUNC payload ───────────────────────────────────────────────── */

@@ -7,7 +7,7 @@ import { I32 } from "../module.js";
 import { FLOW_NULL } from "./layout.js";
 import { Fn } from "./fn.js";
 import type { HostEvBuilder } from "../hostev.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const hevStdinListsPart = {
   /* ── stdin and readline (G2) ───────────────────────────────────────── */

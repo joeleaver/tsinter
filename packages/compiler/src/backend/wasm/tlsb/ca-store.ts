@@ -9,7 +9,7 @@ import { TLS_ROOTS_COUNT, tlsRootsBytes } from "../tls-roots.js";
 import { OP_CA_STORE } from "./abi.js";
 import { K_STR, K_ARR, K_BYTES } from "./layout.js";
 import type { TlsBuilder } from "../tls.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const tlsCaStorePart = {
   /* ── the CA store ─────────────────────────────────────────────────── */

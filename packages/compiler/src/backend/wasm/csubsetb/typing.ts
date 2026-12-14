@@ -5,7 +5,7 @@
 import type { CT, Expr } from "./ast.js";
 import { isInt, is64, isUnsigned, usual } from "./codegen-support.js";
 import type { FnGen } from "../csubset.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const fnGenTypingPart = {
   /* ── expressions ── */

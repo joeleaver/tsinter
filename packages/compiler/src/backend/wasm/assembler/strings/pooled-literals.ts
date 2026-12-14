@@ -7,7 +7,7 @@ import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
 import { NO_LITPOOL, LIT_CHECK } from "../consts/env-flags.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const stringsPooledLiteralsPart = {
   pushStrLit(value: string): void {

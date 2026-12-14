@@ -4,7 +4,7 @@
  * Installed on DateBuilder.prototype by installPart (date.ts). */
 import type { ValType } from "../module.js";
 import type { DateBuilder } from "../date.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dateSupportPart = {
   strRef(): ValType {

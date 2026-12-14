@@ -7,7 +7,7 @@ import { Code } from "../code.js";
 import { I32, type ValType } from "../module.js";
 import { EISDIR_CODE } from "./tables.js";
 import type { FsBuilder } from "../fs.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const fsSimpleOpsPart = {
   /* ── simple ops: single path (+ up to two i32 options), VOID result ──── */

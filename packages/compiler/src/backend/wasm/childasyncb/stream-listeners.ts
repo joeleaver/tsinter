@@ -18,7 +18,7 @@ import {
   S_RESUME_PENDING,
 } from "./layout.js";
 import type { ChildAsyncBuilder } from "../childasync.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const cpaStreamListenersPart = {
   /* ── INC-28 U3: child output streams ─────────────────────────────────

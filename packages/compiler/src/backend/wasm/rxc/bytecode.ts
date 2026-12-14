@@ -8,7 +8,7 @@ import { I32 } from "../asm.js";
 import { REGISTER_COUNT_MAX, REOP } from "../regex-opcodes.js";
 import { OPC_UNKNOWN, OPC_RANGE16, OPC_RANGE32, OPC_CONSUME, OPC_BACKREF } from "./constants.js";
 import type { RegexCompilerBuilder } from "../regex-compiler.js";
-import type { PartAccessors } from "../assembler/install-part.js";
+import type { PartAccessors } from "../../../partial-class/install-part.js";
 
 export const rxcBytecodePart = {
   /* ── the bytecode buffer (DynBuf) ───────────────────────────────── */

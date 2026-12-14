@@ -39,7 +39,7 @@ import { type FieldType, I32 } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import { recordOrderSlot } from "../state.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 /** Where the level starts in the slot; the bits below it hold the count. */
 export const LEVEL_SHIFT = 30;

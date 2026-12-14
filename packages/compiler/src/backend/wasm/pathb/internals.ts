@@ -7,7 +7,7 @@ import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import { CH_SLASH, CH_BACKSLASH, CH_DOT } from "./chars.js";
 import type { PathBuilder } from "../path.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const pathInternalsPart = {
   /* ── shared internals (mirror scr_path.c's own shared internals) ─────── */

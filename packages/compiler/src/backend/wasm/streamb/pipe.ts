@@ -9,7 +9,7 @@ import { DK, DYN_KIND, DYN_REF } from "../dynb/layout.js";
 import { RS_PIPE_DEST, RS_PIPE_ONDATA, RS_PIPE_ONDRAIN, RS_PIPE_ONEND } from "./state.js";
 import { EQ_HEAP, PIPE_SRC, PIPE_DST } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const sbPipePart = {
   /* ── pipe() (STAGE C PASS 2) ──────────────────────────────────────── */

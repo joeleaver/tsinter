@@ -8,7 +8,7 @@ import { I32 } from "../module.js";
 import { RS_LENGTH, RS_HEAD, RS_TAIL, RS_ENCODING, RS_DEC_PENDING } from "./state.js";
 import { CHUNK_NEXT, BYTES_STORAGE, BYTES_OFF, BYTES_LEN } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const sbEncodingPart = {
   /* ── the chunk list ────────────────────────────────────────────────── */

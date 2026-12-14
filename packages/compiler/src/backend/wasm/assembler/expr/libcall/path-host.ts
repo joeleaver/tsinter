@@ -22,7 +22,7 @@ import { Code } from "../../../code.js";
 import { F64 } from "../../../module.js";
 import type { WExpr } from "../../../smb/wir.js";
 import type { Assembler } from "../../../emitter.js";
-import type { PartMethods } from "../../install-part.js";
+import type { PartMethods } from "../../../../../partial-class/install-part.js";
 
 export const libCallPathHostPart = {
   /** walkExprValue's libCall arms for path (posix and win32), the host

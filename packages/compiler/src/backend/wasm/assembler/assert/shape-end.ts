@@ -16,7 +16,7 @@ import { emitDiffLines, emitFinalizeLines } from "./shape-endb/lines.js";
 import { emitLcsTable } from "./shape-endb/lcs.js";
 import { emitWalk } from "./shape-endb/walk.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const assertShapeEndPart = {
   /** %w.assert.shapeEnd(msg, hasMsg) → void — Node's expectedException

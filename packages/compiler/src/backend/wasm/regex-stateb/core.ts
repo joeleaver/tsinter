@@ -8,7 +8,7 @@ import { F64, I32, type ValType } from "../module.js";
 import { LRE_FLAG_GLOBAL, LRE_FLAG_STICKY, RE_HEADER_FLAGS, RE_HEADER_REGISTER_COUNT } from "../regex-opcodes.js";
 import { F_BC, F_CAPS, F_LAST } from "./fields.js";
 import type { RegexStateBuilder } from "../regex-state.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const reStateCorePart = {
   /* ── small pieces ─────────────────────────────────────────────────── */

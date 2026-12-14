@@ -9,7 +9,7 @@ import { UNDEF_BOOL, UNDEF_F64_BITS } from "../undef.js";
 import { emitVecRead } from "../dyn-array.js";
 import { LEN, BUF } from "./layout.js";
 import type { VecBuilder, VecInfo } from "../arrays.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const vecReadPart = {
   /** buf[i] with the storage-appropriate get, plus the absent-slot trap

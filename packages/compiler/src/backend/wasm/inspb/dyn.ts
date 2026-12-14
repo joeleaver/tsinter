@@ -9,7 +9,7 @@ import { emitFlatCast } from "../stringsb/flat.js";
 import { DK, DYN_KIND, DYN_REF } from "../dynb/layout.js";
 import { F64 } from "../module.js";
 import type { InspectBuilder } from "../inspect.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const inspDynPart = {
   /* ── the dyn walker ───────────────────────────────────────────────────

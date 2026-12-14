@@ -7,7 +7,7 @@ import { F64, I32 } from "../module.js";
 import { K_NULL, K_BOOL, K_NUM, K_STR, K_ARR, K_UNDEF, K_BYTES, K_FUNC } from "./codes.js";
 import { EQ_HEAP, U_CONN } from "./layout.js";
 import type { DgramBuilder } from "../dgram.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dgramSendCheckPart = {
   /* ── send's checked-dynamic ladder (Socket.prototype.send) ────────── */

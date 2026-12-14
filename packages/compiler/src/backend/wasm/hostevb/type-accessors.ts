@@ -7,7 +7,7 @@
 import { F64, I32, type ValType } from "../module.js";
 import { REF_EQ } from "./layout.js";
 import type { HostEvBuilder } from "../hostev.js";
-import type { PartAccessors } from "../assembler/install-part.js";
+import type { PartAccessors } from "../../../partial-class/install-part.js";
 
 export const hevTypeAccessorsPart = {
   /* ── types and globals ─────────────────────────────────────────────── */

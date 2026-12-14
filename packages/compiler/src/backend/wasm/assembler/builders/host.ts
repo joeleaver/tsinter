@@ -20,7 +20,7 @@ import { Code } from "../../code.js";
 import { F64, I32 } from "../../module.js";
 import { EXC_STR, EXC_REF, EXC_OBJ, DYNTHEN_THEN, ANY_REF, EQ_HEAP } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartAccessors } from "../install-part.js";
+import type { PartAccessors } from "../../../../partial-class/install-part.js";
 
 export const buildersHostPart = {
   get os(): OsTablesBuilder {

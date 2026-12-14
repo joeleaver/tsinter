@@ -1,4 +1,4 @@
-/* installPart (backend/wasm/assembler/install-part.ts): a part's methods
+/* installPart (partial-class/install-part.ts): a part's methods
  * land on the prototype exactly as class methods do, and a part can never
  * shadow a member. Each split class's own parts, as its file installs them,
  * and a real instance, whose fields must not hide them, are checked in
@@ -32,7 +32,7 @@
  * wasm-install-part-code.test.ts (the instruction emitter) and
  * wasm-install-part-ropes.test.ts (the string-concatenation-node builder). */
 import { describe, expect, test } from "vitest";
-import { installPart, installedPartMethods, type PartAccessors, type PartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { installPart, installedPartMethods, type PartAccessors, type PartMethods } from "../src/partial-class/install-part.js";
 
 class Probe {
   base(): number {

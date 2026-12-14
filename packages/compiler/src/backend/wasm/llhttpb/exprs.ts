@@ -7,7 +7,7 @@ import { I32, I64 } from "../module.js";
 import { LL_HELPERS, type LlExpr } from "../llhttp-tables.js";
 import { SPAN_CB } from "./constants.js";
 import type { LlhttpBuilder } from "../http-llhttp.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const llExprsPart = {
   /** Is this expression 64-bit (content_length involved)? */

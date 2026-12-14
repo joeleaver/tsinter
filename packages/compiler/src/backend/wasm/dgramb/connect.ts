@@ -6,7 +6,7 @@ import { F64, I32 } from "../module.js";
 import { OP_UDP_CONNECT } from "./codes.js";
 import { U_H, U_BIND, U_CONN, U_CLOSED, DGRAM_LISTS } from "./layout.js";
 import type { DgramBuilder } from "../dgram.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dgramConnectPart = {
   /** Socket.prototype.connect(port, address[, cb]) -> 1 / 0 (error pending). */

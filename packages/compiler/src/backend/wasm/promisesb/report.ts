@@ -9,7 +9,7 @@ import { FD_STDERR } from "../abi.js";
 import { I32 } from "../module.js";
 import { PROM_STATE, PROM_KIND, PROM_F64, PROM_REF, PROM_OBSERVED, P_NEXT, PROM_PRE } from "./fields.js";
 import type { PromiseBuilder } from "../promises.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const promiseReportPart = {
   /** The rejection line itself: `Unhandled promise rejection: <reason>` to

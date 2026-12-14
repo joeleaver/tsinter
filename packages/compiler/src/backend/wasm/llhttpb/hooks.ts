@@ -22,7 +22,7 @@ import {
   HTTP_FINISH_SAFE,
 } from "./constants.js";
 import type { LlhttpBuilder } from "../http-llhttp.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const llHooksPart = {
   /* ── src/http.c ─────────────────────────────────────────────────── */

@@ -6,7 +6,7 @@ import { I32 } from "../module.js";
 import { EV_HEADER_BYTES, STDIN_EV_DATA, STDIN_EV_EOF, STDIN_EV_ERROR, STDIN_READ_ERROR } from "./abi.js";
 import { FLOW_ON, D_CB, D_RL, D_ONCE, D_FIRED } from "./layout.js";
 import type { HostEvBuilder } from "../hostev.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const hevStdinEventsPart = {
   /** `%w.hev.stdinData(base, plen)` — a DATA record: flowing, the 'data'

@@ -8,7 +8,7 @@ import { emitVecCopy, emitVecRead } from "../dyn-array.js";
 import { emitGrowNeedCheck } from "../vec-grow.js";
 import { LEN, BUF } from "./layout.js";
 import type { VecBuilder, VecInfo } from "../arrays.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const vecCopyPart = {
   /** Pushes trunc+relative+clamped i32 from the f64 in local X: negative

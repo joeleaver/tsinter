@@ -18,7 +18,7 @@ import {
 } from "./constants.js";
 import { D } from "./area.js";
 import type { ZlibBuilder } from "../zlib.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const zlWindowPart = {
   /** insert_string (Chromium's hash): `(str) -> previous head` */

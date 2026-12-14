@@ -8,7 +8,7 @@ import { I32, type ValType } from "../module.js";
 import { DK, DYN_KIND, DYN_REF, FN_CLOS, EQ_HEAP } from "./layout.js";
 import { OBJPROTO_METHODS } from "./names.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynFnPropsPart = {
   /** `$fnProps` — one cache entry: the function's closure identity, its

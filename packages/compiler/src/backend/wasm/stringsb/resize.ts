@@ -6,7 +6,7 @@ import { Code } from "../code.js";
 import { F64, I32 } from "../module.js";
 import { MAX_STRING_LENGTH } from "../ropesb/layout.js";
 import type { StrBuilder } from "../strings.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const strResizePart = {
   /** %w.str.repeat — (s, f64 count) → str. A negative or infinite count

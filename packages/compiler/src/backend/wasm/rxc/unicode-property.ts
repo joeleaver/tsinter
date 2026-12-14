@@ -7,7 +7,7 @@ import { I32, type X } from "../asm.js";
 import { fenceId, RX } from "../regex-compiler-tables.js";
 import { C } from "./constants.js";
 import type { RegexCompilerBuilder } from "../regex-compiler.js";
-import type { PartAccessors } from "../assembler/install-part.js";
+import type { PartAccessors } from "../../../partial-class/install-part.js";
 
 export const rxcUnicodePropertyPart = {
   /** A General_Category alias spelled by pattern[s..e) -> its row, or -1. */

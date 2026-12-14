@@ -12,7 +12,7 @@ import { F64, I32, type ValType } from "../../module.js";
 import { valKey } from "../code-helpers.js";
 import { ERR_IDH, EQ_REF } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const keysHashEqPart = {
   keyFn(name: string, params: ValType[], locals: ValType[], body: (c: Code) => void): number {

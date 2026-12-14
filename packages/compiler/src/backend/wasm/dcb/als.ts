@@ -7,7 +7,7 @@ import { Code } from "../code.js";
 import { F64, I32, type ValType } from "../module.js";
 import { ANY_HEAP, ANY_REF, FR_IDS, FR_VALS } from "./layout.js";
 import type { DcBuilder } from "../dc.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dcAlsPart = {
   /* ── AsyncLocalStorage ────────────────────────────────────────────── */

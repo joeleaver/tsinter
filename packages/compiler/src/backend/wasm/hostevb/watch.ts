@@ -6,7 +6,7 @@ import { I32, type ValType } from "../module.js";
 import { EV_HEADER_BYTES, WATCH_STOP, WATCH_EV_CHANGE, WATCH_EV_ERROR, UV_RENAME, UV_CHANGE } from "./abi.js";
 import { W_HANDLE, W_CB, W_SHAPE, REF_EQ } from "./layout.js";
 import type { HostEvBuilder } from "../hostev.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const hevWatchPart = {
   /* ── fs.watch (G3) ─────────────────────────────────────────────────── */

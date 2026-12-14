@@ -8,7 +8,7 @@ import { E } from "./errors.js";
 import { CHUNK } from "./constants.js";
 import { I, CODES, LENS, DISTS, inflateBlob } from "./area.js";
 import type { ZlibBuilder } from "../zlib.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const zlInflatePart = {
   /** `(bytes<u8>) -> bytes<u8> | null` — zlib.inflateSync(data): one

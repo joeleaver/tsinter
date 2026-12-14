@@ -60,7 +60,7 @@ import { Code } from "./code.js";
 import { addZeroTailType } from "./codeb/state.js";
 import { I32, ModuleBuilder, type FieldType, type ValType } from "./module.js";
 import { BYTES_LEVEL } from "./typed/bytes-fields.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { bytesElementPart } from "./typed/element.js";
 import { bytesArrayBufferPart } from "./typed/array-buffer.js";
 import { bytesConstructPart } from "./typed/construct.js";
@@ -232,7 +232,7 @@ export class BytesBuilder {
   }
 }
 
-/* BytesBuilder's methods that live in part files (typed/, assembler/install-part.ts). */
+/* BytesBuilder's methods that live in part files (typed/, partial-class/install-part.ts). */
 installPart(BytesBuilder, bytesElementPart);
 installPart(BytesBuilder, bytesArrayBufferPart);
 installPart(BytesBuilder, bytesConstructPart);

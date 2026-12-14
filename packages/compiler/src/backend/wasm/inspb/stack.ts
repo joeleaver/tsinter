@@ -6,7 +6,7 @@
 import { Code } from "../code.js";
 import { F64, I32, type ValType } from "../module.js";
 import type { InspectBuilder } from "../inspect.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const inspStackPart = {
   /** `(array (mut i32))` — public since increment 23 P2b: `splitLines`'s

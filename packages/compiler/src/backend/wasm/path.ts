@@ -41,7 +41,7 @@ import { Code } from "./code.js";
 import { I32, ModuleBuilder, type ValType } from "./module.js";
 import type { VecInfo } from "./arrays.js";
 import { HOST_STR_KIND_CWD } from "./abi.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { pathInternalsPart } from "./pathb/internals.js";
 import { pathPosixComponentsPart } from "./pathb/posix-components.js";
 import { pathPosixNormalizeJoinPart } from "./pathb/posix-normalize-join.js";
@@ -209,7 +209,7 @@ export class PathBuilder {
   }
 }
 
-/* PathBuilder's methods that live in part files (pathb/, assembler/install-part.ts). */
+/* PathBuilder's methods that live in part files (pathb/, partial-class/install-part.ts). */
 installPart(PathBuilder, pathInternalsPart);
 installPart(PathBuilder, pathPosixComponentsPart);
 installPart(PathBuilder, pathPosixNormalizeJoinPart);

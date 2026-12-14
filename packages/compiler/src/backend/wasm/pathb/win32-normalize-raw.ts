@@ -18,7 +18,7 @@ import { emitNormalizeTail, emitTailFixups } from "./win32-normalize-rawb/tail.j
 import { emitCveGuard, emitReservedPrefix } from "./win32-normalize-rawb/guards.js";
 import { emitJoinResult } from "./win32-normalize-rawb/finish.js";
 import type { PathBuilder } from "../path.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const pathWin32NormalizeRawPart = {
   /** `%w.path.w32NormalizeRaw(path) -> str` — scr_path_w32_normalize_raw,

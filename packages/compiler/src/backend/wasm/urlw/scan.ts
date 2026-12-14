@@ -9,7 +9,7 @@ import { I32 } from "../module.js";
 import { URL_PCT_SETS, urlTableBytes } from "../url-tables.js";
 import { T_NOT_SPECIAL, SCHEMES, SET_USERINFO } from "./layout.js";
 import type { UrlEngine } from "../url-whatwg.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const urlwScanPart = {
   /* ── percent-encoding (ada::character_sets, ada::unicode) ─────────── */

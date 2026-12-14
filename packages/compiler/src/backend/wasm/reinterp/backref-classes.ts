@@ -6,7 +6,7 @@
 import { I32 } from "../module.js";
 import { Code } from "../code.js";
 import type { RegexInterpreterBuilder } from "../regex-interpreter.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const reInterpBackrefClassesPart = {
   /** backRefCompare(subject, cptr, capStart, capEnd, isUnicode,

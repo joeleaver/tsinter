@@ -5,7 +5,7 @@
 import { I32 } from "../module.js";
 import { I_RAWH, I_HCOUNT, I_JOINDUP } from "./layout.js";
 import type { HttpBuilder } from "../http.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const httpbIncomingHeadersPart = {
   /* ── the headers object (IncomingMessage's `headers` getter) ──────── */

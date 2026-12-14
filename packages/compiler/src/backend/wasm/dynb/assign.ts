@@ -8,7 +8,7 @@ import { emitObjMemberWalk, ownEnumWalkLocalTypes, ownEnumWalkLocalsAt } from ".
 import { I32 } from "../module.js";
 import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, ENTRY_VALUE, FN_CLOS, OBJ_PROTO, OBJ_PROTO_PLAIN } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynAssignPart = {
   /** %w.dyn.assign(target, src) → the target — `Object.assign` over dyn

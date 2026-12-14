@@ -17,7 +17,7 @@ import {
   W_CTX,
 } from "./fields.js";
 import type { PromiseBuilder } from "../promises.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const promiseWaitersPart = {
   /** %w.async.mint() → a fresh PENDING promise (every field's default). */

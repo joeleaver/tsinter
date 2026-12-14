@@ -7,7 +7,7 @@
 import { F64, I32, type ValType } from "../module.js";
 import { EQ_REF } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const sbTypesPart = {
   cached(name: string, build: () => number): number {

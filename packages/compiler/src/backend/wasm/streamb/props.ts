@@ -28,7 +28,7 @@ import {
 } from "./state.js";
 import { WREQ_NEXT, CHUNK_BYTES, CHUNK_OFF, CHUNK_NEXT, BYTES_LEN } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const sbPropsPart = {
   /* ── the scalar property surface ──────────────────────────────────── */

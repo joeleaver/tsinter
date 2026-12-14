@@ -7,7 +7,7 @@ import { A, Fn, type X } from "../asm.js";
 import { F64, I32 } from "../module.js";
 import { EQ_HEAP, EQ_REF, E_A, E_B, E_C, E_N, E_X, type Env } from "./layout.js";
 import type { DgramBuilder } from "../dgram.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dgramClosuresPart = {
   /* ── closures ─────────────────────────────────────────────────────── */

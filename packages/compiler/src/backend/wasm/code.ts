@@ -5,7 +5,7 @@
  * codeb/, and the settings they read in codeb/state.ts. */
 import { ByteWriter } from "./bytes.js";
 import { ourMem } from "./codeb/state.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { codeControlPart } from "./codeb/control.js";
 import { codeMemoryPart } from "./codeb/memory.js";
 import { codeNumericPart } from "./codeb/numeric.js";
@@ -37,7 +37,7 @@ export class Code {
   returnHook: ((c: Code) => void) | null = null;
 }
 
-/* Code's methods that live in part files (codeb/, assembler/install-part.ts). */
+/* Code's methods that live in part files (codeb/, partial-class/install-part.ts). */
 installPart(Code, codeControlPart);
 installPart(Code, codeMemoryPart);
 installPart(Code, codeNumericPart);

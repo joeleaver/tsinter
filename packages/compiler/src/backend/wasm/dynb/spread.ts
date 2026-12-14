@@ -9,7 +9,7 @@ import { emitFlatCast } from "../stringsb/flat.js";
 import { I32 } from "../module.js";
 import { DK, DYN_KIND, DYN_REF, BYTES_PAYLOAD_IS_BUFFER } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynSpreadPart = {
   /** %w.dyn.spreadPush(vec, src, what, iterPath) — one spread source

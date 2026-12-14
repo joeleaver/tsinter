@@ -10,7 +10,7 @@ import { F64, I32, type ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import { EXC_GENRET, STR_VAL } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const exprGeneratorsRegexPart = {
   /** walkExprValue's arms for the generator helpers and resumption, and

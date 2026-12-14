@@ -8,7 +8,7 @@ import { fenceId, RX } from "../regex-compiler-tables.js";
 import { REOP } from "../regex-opcodes.js";
 import { C, CR_UNION } from "./constants.js";
 import type { RegexCompilerBuilder } from "../regex-compiler.js";
-import type { PartAccessors } from "../assembler/install-part.js";
+import type { PartAccessors } from "../../../partial-class/install-part.js";
 
 export const rxcEscapesClassesPart = {
   /* ── escapes, atoms, classes ────────────────────────────────────── */

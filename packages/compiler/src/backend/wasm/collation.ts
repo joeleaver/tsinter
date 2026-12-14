@@ -39,7 +39,7 @@ import { A, Fn, I32, type X } from "./asm.js";
 import { collDataBytes } from "./collation-tables.js";
 import type { Code } from "./code.js";
 import type { ModuleBuilder, ValType } from "./module.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { collUnpackPart } from "./collationb/unpack.js";
 import { collElementsPart } from "./collationb/elements.js";
 import { collQuirksPart } from "./collationb/quirks.js";
@@ -143,7 +143,7 @@ export class CollationBuilder {
   }
 }
 
-/* CollationBuilder's methods that live in part files (collationb/, assembler/install-part.ts). */
+/* CollationBuilder's methods that live in part files (collationb/, partial-class/install-part.ts). */
 installPart(CollationBuilder, collUnpackPart);
 installPart(CollationBuilder, collElementsPart);
 installPart(CollationBuilder, collQuirksPart);

@@ -14,7 +14,7 @@ import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
 import { EQ_REF } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const httpDynHandlePart = {
   /** `(d, key) -> dyn` — an http handle's property read (tags 3..6). */

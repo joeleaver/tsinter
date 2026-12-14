@@ -3,7 +3,7 @@
  * (process.ts, parts under processb/). installPart itself:
  * wasm-install-part.test.ts. */
 import { describe, expect, test } from "vitest";
-import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { ProcessBuilder } from "../src/backend/wasm/process.js";
 import { processArgvEnvPart } from "../src/backend/wasm/processb/argv-env.js";
 import { processExitPart } from "../src/backend/wasm/processb/exit.js";

@@ -19,7 +19,7 @@ import {
 import { D, D_BUF, L_BUF } from "./area.js";
 import { K } from "./kernel.js";
 import type { ZlibBuilder } from "../zlib.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const zlTreesSendPart = {
   /** scan_tree(tree, max_code) */

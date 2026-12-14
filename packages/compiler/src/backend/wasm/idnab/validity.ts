@@ -7,7 +7,7 @@ import { I32 } from "../module.js";
 import { URL_JOIN_D, URL_JOIN_L, URL_JOIN_R, URL_VIRAMA } from "../url-tables.js";
 import { D_BN, D_CS, D_ES, D_ON, D_EN, D_L, D_R, D_NSM, D_AL, D_AN, D_ET } from "./layout.js";
 import type { IdnaBuilder } from "../url-idna.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const idnaValidityPart = {
   /* ── validity.cpp ─────────────────────────────────────────────────── */

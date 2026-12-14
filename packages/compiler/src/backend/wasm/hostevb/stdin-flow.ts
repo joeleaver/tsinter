@@ -8,7 +8,7 @@ import { I32 } from "../module.js";
 import { STDIN_READ_START, STDIN_READ_STOP, STDIN_START_FAILED } from "./abi.js";
 import { FLOW_ON, FLOW_OFF } from "./layout.js";
 import type { HostEvBuilder } from "../hostev.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const hevStdinFlowPart = {
   /** `%w.hev.stdinSync()` — read while not ended and (flowing, or a chunk

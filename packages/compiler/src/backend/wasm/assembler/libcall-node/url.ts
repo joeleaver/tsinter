@@ -6,7 +6,7 @@ import { type IrExpr, STRING } from "../../../../ir/nodes.js";
 import { PLATFORM_ID_WIN32 } from "../../abi.js";
 import { UrlEngine } from "../../url-whatwg.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const libcallUrlPart = {
   /** node:url and the WHATWG URL / URLSearchParams classes — INC-29 U3

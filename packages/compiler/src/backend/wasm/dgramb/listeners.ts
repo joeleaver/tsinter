@@ -6,7 +6,7 @@ import { A, type X } from "../asm.js";
 import { F64, I32, type ValType } from "../module.js";
 import { EQ_REF, U_QUEUE, U_QN, U_QSET, U_LSUCC, type UList, DGRAM_LISTS } from "./layout.js";
 import type { DgramBuilder } from "../dgram.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dgramListenersPart = {
   /* ── listener lists (lib/events.js's on / once / emit / remove) ────── */

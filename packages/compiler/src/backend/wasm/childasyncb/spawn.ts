@@ -8,7 +8,7 @@ import { I32 } from "../module.js";
 import { OP_SPAWN, SPAWN_HEADER_BYTES, EMIT_LATER_ERRNOS } from "./abi.js";
 import { CH_STATE, CH_CODE, CH_CONSUMED, CH_FILE, CH_OPEN } from "./layout.js";
 import type { ChildAsyncBuilder } from "../childasync.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const cpaSpawnPart = {
   /* ── the failed spawn's nextTick ───────────────────────────────────── */

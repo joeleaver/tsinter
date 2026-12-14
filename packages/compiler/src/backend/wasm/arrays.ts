@@ -29,7 +29,7 @@ import { addNullTailType, addZeroTailType } from "./codeb/state.js";
 import { I32, ModuleBuilder, type FieldType, type StorageType, type ValType } from "./module.js";
 import { EQ_HEAP } from "./dynb/layout.js";
 import type { DynElemHooks } from "./dyn-array.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { vecReadPart } from "./vec/read.js";
 import { vecWritePart } from "./vec/write.js";
 import { vecJoinPart } from "./vec/join.js";
@@ -185,7 +185,7 @@ export class VecBuilder {
   }
 }
 
-/* VecBuilder's methods that live in part files (vec/, assembler/install-part.ts). */
+/* VecBuilder's methods that live in part files (vec/, partial-class/install-part.ts). */
 installPart(VecBuilder, vecReadPart);
 installPart(VecBuilder, vecWritePart);
 installPart(VecBuilder, vecJoinPart);

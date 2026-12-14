@@ -3,7 +3,7 @@
  * IdnaBuilder (url-idna.ts, parts under idnab/). installPart itself:
  * wasm-install-part.test.ts. */
 import { describe, expect, test } from "vitest";
-import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { ModuleBuilder } from "../src/backend/wasm/module.js";
 import { IdnaBuilder } from "../src/backend/wasm/url-idna.js";
 import { idnaTablesPart } from "../src/backend/wasm/idnab/tables.js";

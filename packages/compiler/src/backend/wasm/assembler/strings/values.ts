@@ -11,7 +11,7 @@ import { FLAT_CHECK } from "../consts/env-flags.js";
 import { STR_VAL } from "../consts/layout.js";
 import type { FnState } from "../state.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const stringsValuesPart = {
   /** Flatten-if-needed: the value on the stack (any string value — eqref

@@ -11,7 +11,7 @@ import type { WExpr } from "../../smb/wir.js";
 import { PS_TAG_STDOUT, EQ_HEAP } from "../consts/layout.js";
 import type { WalkerCtx } from "../state.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const dynFromPart = {
   emitDynFromBody(w: WalkerCtx, t: IrType, loc: SrcLoc | undefined): boolean {

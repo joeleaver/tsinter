@@ -7,7 +7,7 @@
 import { F64, I32 } from "../module.js";
 import { EV_FIRST_CAPACITY } from "./abi.js";
 import type { FetchBuilder } from "../fetch.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const fetchTypesPart = {
   /* ── types ─────────────────────────────────────────────────────────── */

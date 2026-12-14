@@ -10,7 +10,7 @@ import { UNDEF_UNION_TAG } from "../../undef.js";
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const keysDynUnionPart = {
   /** `%w.key.dynHash(d)` — a dynamic key's hash, consistent with svZero:

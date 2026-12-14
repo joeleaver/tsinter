@@ -3,7 +3,7 @@
  * must not hide them: DcBuilder (dc.ts, parts under dcb/). installPart
  * itself: wasm-install-part.test.ts. */
 import { describe, expect, test } from "vitest";
-import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { DcBuilder } from "../src/backend/wasm/dc.js";
 import { dcTypesPart } from "../src/backend/wasm/dcb/types.js";
 import { dcCodePart } from "../src/backend/wasm/dcb/code.js";

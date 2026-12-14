@@ -8,7 +8,7 @@ import { widenBody } from "./wir.js";
 import { hasSuspension } from "./predicates.js";
 import { escapes } from "./box-sites.js";
 import type { FunctionLowering } from "./function-lowering.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const smbControlFlowPart = {
   /* ── exploded control flow ───────────────────────────────────────────── */

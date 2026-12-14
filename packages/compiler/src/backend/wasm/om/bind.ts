@@ -7,7 +7,7 @@ import { emitFlatCast } from "../stringsb/flat.js";
 import { F64, I32 } from "../module.js";
 import { EQ_HEAP } from "./layout.js";
 import type { ObjModel } from "../objmodel.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const omBindPart = {
   /** %w.om.concatArgs(a, b) → a fresh vector of a's elements then b's. */

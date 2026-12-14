@@ -6,7 +6,7 @@ import type { IrExpr } from "../../../../ir/nodes.js";
 import { ENTRY_KEY, ENTRY_VALUE, OBJ_ENTRIES, OBJ_LEN } from "../../dynb/layout.js";
 import { I32 } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const assertDynPart = {
   /** node:assert over dyn operands, a segment of emitAssertLibCall: dyn

@@ -4,7 +4,7 @@
 import { Code } from "../code.js";
 import { F64, I32 } from "../module.js";
 import type { ProcessBuilder } from "../process.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const processKillPart = {
   // ── end INC-26 P2 (path lives in path.ts) ───────────────────────────

@@ -6,7 +6,7 @@ import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import { DK, DYN_KIND } from "../dynb/layout.js";
 import type { FsLaddersBuilder } from "../fs-ladders.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const fslPathOptsPart = {
   /** fs.readFileChk(path, opts, cb, fence) -> void (scr_fs_read_file_chk,
