@@ -59,7 +59,6 @@ const SIZE_PENDING = [
   // walkExprValue's routing switch (244) and the facade (~55); constructor and fields are not cut by a pure move
   // (tools/split/e12-emitter-core.mjs says why)
   "backend/wasm/emitter.ts",
-  "frontend/lowering/lowerer.ts",
   // The later waves:
 ];
 
