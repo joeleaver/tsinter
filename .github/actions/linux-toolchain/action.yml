@@ -14,6 +14,14 @@ inputs:
       column. "false" for jobs that only lint and type-check.
     required: false
     default: "true"
+  openssl:
+    description: >-
+      "true" also restores the wasm-native lane's vendored OpenSSL archive
+      from the Actions cache, building it (and saving it) on a miss, before
+      any test runs: cold, it is about 1100 C files, minutes on this runner,
+      and a test that built it lazily ran out of time. Needs compilers.
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
@@ -61,3 +69,31 @@ runs:
         fi
         printf '%s\n' "$prefix" | tr ':' '\n' | tac >> "$GITHUB_PATH"
         echo "COREPACK_ENABLE_DOWNLOAD_PROMPT=0" >> "$GITHUB_ENV"
+
+    # The cache key is the archive's own cache directory name
+    # (scripts/openssl-archive.mjs --dir-name, the code's key: the vendored
+    # tree's digest, the recipe, the clang and archiver identity). Restore
+    # and save are separate so a miss is saved as soon as it is built, even
+    # when a test later fails.
+    - name: OpenSSL archive cache key
+      id: ossl
+      if: inputs.openssl == 'true'
+      shell: bash
+      run: echo "dir=$(node scripts/openssl-archive.mjs --dir-name)" >> "$GITHUB_OUTPUT"
+    - name: Restore the OpenSSL archive
+      id: ossl-restore
+      if: inputs.openssl == 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: packages/runtime/vendor/.cache/${{ steps.ossl.outputs.dir }}
+        key: tsinter-${{ runner.os }}-${{ runner.arch }}-${{ steps.ossl.outputs.dir }}
+    - name: Build the OpenSSL archive
+      if: inputs.openssl == 'true' && steps.ossl-restore.outputs.cache-hit != 'true'
+      shell: bash
+      run: node scripts/openssl-archive.mjs --build
+    - name: Save the OpenSSL archive
+      if: inputs.openssl == 'true' && steps.ossl-restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: packages/runtime/vendor/.cache/${{ steps.ossl.outputs.dir }}
+        key: tsinter-${{ runner.os }}-${{ runner.arch }}-${{ steps.ossl.outputs.dir }}

@@ -33,19 +33,28 @@ const VALUE_FLAGS = new Set([
   "--environment", "--outputFile.json",
 ]);
 
-function isFullSuiteRun() {
-  const argv = process.argv.slice(2);
-  if (argv[0] !== "run") return false; // watch/list/bench sessions never hold the lock
+/** The vitest CLI's selection: whether this is a `vitest run`, its
+ * positional file filters, and whether a -t name pattern narrows it.
+ * openssl-prebuild.ts reads it too. */
+export function cliSelection(argv = process.argv.slice(2)) {
+  const filters = [];
+  let namePattern = false;
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "-t" || a.startsWith("--testNamePattern")) return false;
+    if (a === "-t" || a.startsWith("--testNamePattern")) namePattern = true;
     if (a.startsWith("-")) {
       if (VALUE_FLAGS.has(a)) i++; // skip the flag's value token
       continue;
     }
-    return false; // a positional file filter
+    filters.push(a);
   }
-  return true;
+  return { run: argv[0] === "run", filters, namePattern };
+}
+
+function isFullSuiteRun() {
+  const sel = cliSelection();
+  // watch/list/bench sessions never hold the lock
+  return sel.run && sel.filters.length === 0 && !sel.namePattern;
 }
 
 function holderPid() {
