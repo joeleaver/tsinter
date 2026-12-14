@@ -100,6 +100,12 @@ export const dynAccessorsPart = {
     return this.deps.viewInteg === true;
   },
 
+  /** SEMANTICS.md S161: does some record view carry inherited keys
+   * (VIEW_F5, a prototype literal's methods)? */
+  get viewInhLive(): boolean {
+    return this.deps.viewInh === true;
+  },
+
   /** GH #191: does this module mirror any user Error subclass? */
   get errViewLive(): boolean {
     return this.deps.errView !== undefined;
@@ -130,6 +136,7 @@ declare module "../dyn.js" {
     readonly builtinTablesLive: (typeof dynAccessorsPart)["builtinTablesLive"];
     readonly viewsLive: (typeof dynAccessorsPart)["viewsLive"];
     readonly viewIntegLive: (typeof dynAccessorsPart)["viewIntegLive"];
+    readonly viewInhLive: (typeof dynAccessorsPart)["viewInhLive"];
     readonly errViewLive: (typeof dynAccessorsPart)["errViewLive"];
     readonly symLive: (typeof dynAccessorsPart)["symLive"];
   }

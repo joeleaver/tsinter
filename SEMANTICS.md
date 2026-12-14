@@ -14673,3 +14673,59 @@ and deletes) on both lanes against Node, and
 `packages/compiler/test/record-define.test.ts` (each run-time stop and
 each build-time refusal with its message, a hybrid record's other keys,
 the integrity queries the level answers).
+
+## S161 — Prototype-literal methods: a record's prototype set to a frozen object literal of methods; what version 1 does not carry stops by name *(wasm and wasm-native)*
+
+A prototype literal is a module-level `const P = Object.freeze({ m(this: I,
+…) {…}, … })` (or the same literal unfrozen) whose members are all
+methods with the explicit receiver `this: I`, for one interface I whose
+methods are exactly P's and whose other members are data. P's only uses
+are `Object.setPrototypeOf(x, P)` statements, no class implements I, and
+no object literal typed I writes one of P's methods itself (Playweft's
+`stdlib/mesh.ts` builds its meshes this way). Such a program runs as on
+Node:
+
+- I is laid out as its data record (the same record as the data type `x`
+  had, so `x as I` is free), plus a hidden prototype id. The setPrototypeOf
+  statement sets the id; on a frozen, sealed or non-extensible record
+  whose prototype is not already P it throws Node's "#<Object> is not
+  extensible", and on one that has it, it does nothing.
+- `x.m(…)` calls P's method with x as `this` when x's prototype is P.
+  Otherwise it throws Node's own `TypeError: <x>.m is not a function`,
+  after the arguments ran, with the receiver spelled as V8 spells it.
+- `"m" in x` is true exactly when x's prototype is P. Printing,
+  `Object.keys`/`values`/`entries`, `JSON.stringify`, `Object.hasOwn`,
+  `Object.isFrozen` and the other integrity queries see the record's own
+  data only, as on Node.
+- A copy (spread, `Object.assign` onto `{}`, `structuredClone`) is a plain
+  object: it has no prototype id, so its methods are gone, as on Node.
+- Through a live view (S115), dynamic code sees the record's own keys as
+  before, and its `in` and for-in see P's methods too, in P's order, when
+  the record's prototype is P.
+
+On this tier, refused at build time by name (SC1090): reading a P method
+as a value (`const f = x.m`, `x.m === y.m`, `typeof x.m`, `x["m"]`),
+`Object.getPrototypeOf` of such a record, `x.m.call`/`apply`/`bind`, a
+for-in loop over such a record, an `in` test whose key is not a literal,
+an optional call `x?.m()`, the result of the setPrototypeOf call used as a
+value, and a call through a value whose type is not exactly I.
+
+Stopped by name at run time (SC1090, exit 1) where Node runs on:
+
+- dynamic code that reads one of P's methods through a live view, to call
+  it or as a value ("Dynamic code reading the prototype-literal method
+  'I.m' through a value shared from typed code is not supported yet
+  (SEMANTICS.md S161) [SC1090 at a read from dynamic code]");
+- `x.m(…)` on a record whose prototype is not P, where V8's spelling of the
+  receiver is not one this tier renders (a conditional receiver such as
+  `(c ? a : b).m()`, which V8 prints as "(intermediate value)…"): the
+  stop names the method and the line instead of a guessed message.
+
+**Tested by:** corpus `3150`–`3151` (`proto-literal-*`: calls, printing,
+keys, JSON, `in`, hasOwn, frozen state, spread, `Object.assign` and
+structuredClone copies, arrays, parameters, an unfrozen literal, the
+prototype set before and after a freeze) on both lanes against Node;
+`packages/compiler/test/proto-literal.test.ts` (the live view's own and
+inherited keys, setPrototypeOf on frozen, sealed and non-extensible
+records, each run-time stop); and `tests/diagnostics/proto-literal-fences.ts`
+(each build-time refusal).

@@ -4,6 +4,7 @@ import * as ts from "../ts7/adapter.js";
 import type { IrType } from "../../ir/nodes.js";
 import { ShapeRegistry, UnionRegistry } from "./registries.js";
 import type { SoleClassIndex } from "./sole-class.js";
+import type { ProtoLiteralIndex } from "./proto-literal.js";
 import type { DualMemberIndex } from "./dual-members.js";
 
 /** ts.Type → IrType. Returns null for anything outside the supported
@@ -124,6 +125,9 @@ export interface TypeMapperCtx {
    * each program interface, so an interface with one implementing class
    * maps to that class. */
   soleClass?: SoleClassIndex;
+  /** SEMANTICS.md S161 (proto-literal.ts): the prototype literals, so an
+   * interface whose methods one of them supplies maps to its data record. */
+  protoLiterals?: ProtoLiteralIndex;
   /** The data members some program literal satisfies with an accessor
    * (dual-members.ts): they keep their field and gain nullable closure
    * slots. WasmGC lanes only. */

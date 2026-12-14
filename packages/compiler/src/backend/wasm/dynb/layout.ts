@@ -100,6 +100,11 @@ export const VIEW_F3 = 6;
  * SEMANTICS.md S156): om.isIntegrity's answer, om.integrity's raise and
  * om.delete's check. */
 export const VIEW_F4 = 7;
+/** A record view's inherited enumerable keys, inh() → a JS array (null
+ * unless its record's prototype may be a prototype literal: frontend
+ * proto-literal/views.ts, SEMANTICS.md S161): `in` and for-in through the
+ * view see them, as Node's prototype walk does. */
+export const VIEW_F5 = 8;
 
 /** `$dynObj`'s field indices. `proto` is the prototype code C carries as
  * its nullProto flag beside the kind — it rides the PAYLOAD here (the

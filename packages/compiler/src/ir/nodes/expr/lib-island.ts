@@ -146,7 +146,10 @@ export type IrExprLibIsland =
    * is the view's integrity accessor integ(q, k) (SEMANTICS.md S156,
    * frontend integrity-views.ts): present where dynamic code can ask or
    * raise the typed value's integrity level. */
-  | { kind: "jsView"; value: IrExpr; typeKey: string; record: boolean; label: string; fns: IrExpr[]; integ?: IrExpr; type: IrType; loc: SrcLoc }
+  | { kind: "jsView"; value: IrExpr; typeKey: string; record: boolean; label: string; fns: IrExpr[]; integ?: IrExpr;
+      /** A record view's inherited enumerable keys, inh() → a JS array
+       * (frontend proto-literal/views.ts, SEMANTICS.md S161). */
+      inherited?: IrExpr; type: IrType; loc: SrcLoc }
   /** The reverse of jsView: an island value that IS a view of a `type`
    * static value (same typeKey) answers that static value itself (+1); any
    * other value throws the catchable named TypeError carrying `what`. */

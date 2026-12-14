@@ -19,6 +19,7 @@ import { recordAttrsPass } from "../record-attrs/writes.js";
 import { hybridWritePass } from "../record-order/hybrid-writes.js";
 import { ENTRY_NAME, type LowerResult } from "../lower-api.js";
 import { PoisonError } from "../lower-errors.js";
+import { lowerProtoMethods } from "../proto-literal/methods.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -62,6 +63,8 @@ export const lwLowerProgramPart = {
         else if (this.countsSkips()) this.stats.functionsSkipped++;
       }
     }
+    // SEMANTICS.md S161: prototype literals' methods (proto-literal/).
+    functions.push(...lowerProtoMethods(this, (name) => this.wantBody(name)));
 
     // Each file's top-level statements form its run-once init function.
     // %main calls only the ENTRY's init: each init's hoisted import header

@@ -32,6 +32,7 @@ import { lowerDestructuringAssignParts } from "../stmts/destructuring-assign.js"
 import { lowerBindingPattern } from "../stmts/binding-pattern.js";
 import { lowerJsvalBindingPattern, bindPatternTarget } from "../stmts/jsval-patterns.js";
 import { lowerVarDecl } from "../stmts/var-decl.js";
+import { isProtoLiteralDecl } from "../proto-literal/methods.js";
 import { lowerSwitch } from "../stmts/switch.js";
 import { lowerExprStatement } from "../stmts/expr-statement.js";
 import { lowerForOf } from "../stmts/for-of.js";
@@ -293,6 +294,8 @@ export const lwStatementsPart = {
   },
 
   lowerVarDecl(this: Lowerer, decl: ts.VariableDeclaration, isLet: boolean): IrStmt | null {
+    // SEMANTICS.md S161: a prototype literal lowers to nothing, on any arm.
+    if (isProtoLiteralDecl(this, decl)) return null;
     // Unit U2a (dyn-arm.ts): a binding on the dynamic arm holds the
     // dynamic value itself (a jsval local), shared as in Node.
     // A local initialized from a value already on the arm joins it, for as
