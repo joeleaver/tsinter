@@ -11107,8 +11107,8 @@ promise reaction, `'uncaughtException'` or `'exit'` listener runs after it
 — on the WasmGC lanes the module traps (this tier emits no exception-
 handling opcodes, so a trap is uncatchable — abi.ts; the wasm-native
 runner then also prints its trap text, `RuntimeError: unreachable`, S117
-(d)), and on the c and llvm lanes `scr_fence_fatal` exits without
-unwinding. Where an entry here still describes one of these as throwing a
+(d)). The c and llvm lanes, which N4 removed, ended through
+`scr_fence_fatal` without unwinding. Where an entry here still describes one of these as throwing a
 "named", "loud" or "catchable" `Error`, read "ends the program, as S122
 says".
 

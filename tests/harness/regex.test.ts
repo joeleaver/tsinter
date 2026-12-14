@@ -255,10 +255,17 @@ try {
     // its size class. Plain (non-sanitized) builds, measured on nico-top
     // 2026-12-14 (clang 21.1.8): the wasm modules 847 bytes regex-free and
     // 52,100 regex-using; the wasm-native executables 165,120 and 237,552.
-    // The bounds sit at about 1.5x the regex-using sizes.
+    // The regex-using bounds sit at about 1.5x the measured sizes; the
+    // regex-free ones, below the regex-using sizes, catch an engine that
+    // leaks in under a name the filter does not know.
     const plainSrc = `console.log("hello", "world");\n`;
     const regexSrc = `console.log("a-b c".replace(/[-\\s]/g, "_"), /\\p{L}+/u.test("héllo"));\n`;
-    const engineNames = (bytes: Uint8Array): string[] => wasmFunctionNames(bytes).filter((n) => n.startsWith("%w.re."));
+    // The engine is the matcher (%w.re.*) and the run-time compiler
+    // (%w.rec.*, regex-compiler.ts); %w.rec.ovfPart:* is the record
+    // key walk's, not the engine's.
+    const isEngine = (n: string): boolean =>
+      n.startsWith("%w.re.") || (n.startsWith("%w.rec.") && !n.startsWith("%w.rec.ovfPart:"));
+    const engineNames = (bytes: Uint8Array): string[] => wasmFunctionNames(bytes).filter(isEngine);
 
     const [plainWasm, regexWasm, plainNative, regexNative] = await Promise.all([
       buildOn("wasm", "size-plain", plainSrc),
@@ -278,6 +285,8 @@ try {
     const size = (p: string): number => statSync(p).size;
     expect(size(regexWasm.binaryPath)).toBeLessThan(80_000);
     expect(size(regexNative.binaryPath)).toBeLessThan(360_000);
+    expect(size(plainWasm.binaryPath)).toBeLessThan(4_000);
+    expect(size(plainNative.binaryPath)).toBeLessThan(200_000);
     expect(size(plainWasm.binaryPath)).toBeLessThan(size(regexWasm.binaryPath));
     expect(size(plainNative.binaryPath)).toBeLessThan(size(regexNative.binaryPath));
   });
