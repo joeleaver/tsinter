@@ -9,9 +9,15 @@
 #
 # America/New_York, the link target, is copied from tzdata 2026f's
 # tzdata.zi (with the "u" and "NY" rules it uses) so the target exists under
-# the same TZDIR.
+# the same TZDIR, with one change that marks it as this directory's copy:
+# from 1900-01-01 to 1901-01-01 it is -3:33:33 "XMT" where the real zone is
+# -5:00 EST. The rows' programs print no instant in 1900, so they still
+# print New York's history as Node does; the marker program prints
+# 1900-07-01T12:00 local, which only this copy reads as 15:33:33Z. A runner
+# that read another America/New_York (the system's) prints 17:00:00Z there.
 #
-# Regenerate (zic from tzcode, any version since 2014):
+# Regenerate from the repository root (zic from tzcode, any version since
+# 2014; then check the marker with zdump -v on the absolute file path):
 #   zic -b fat -d tests/fixtures/tz-legacy-est5edt tests/fixtures/tz-legacy-est5edt/legacy.zi
 R u 1918 1919 - Mar lastSu 2 1 D
 R u 1918 1919 - O lastSu 2 0 S
@@ -32,6 +38,8 @@ R NY 1921 1966 - Ap lastSu 2 1 D
 R NY 1921 1954 - S lastSu 2 0 S
 R NY 1955 1966 - O lastSu 2 0 S
 Z America/New_York -4:56:2 - LMT 1883 N 18 17u
+-5 - EST 1900
+-3:33:33 - XMT 1901
 -5 u E%sT 1920
 -5 NY E%sT 1942
 -5 u E%sT 1946
