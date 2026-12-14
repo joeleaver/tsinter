@@ -10,3 +10,8 @@ zones without and with leap seconds, so the leap-second row has files to
 read on machines whose tzdata ships no `right/` directory. Chicago and
 London have DST transitions on whole hours, Lord Howe on half hours with a
 half-hour DST.
+
+`right-expiring/America/Chicago` is the same zone from Ubuntu 24.04's
+`tzdata-legacy` 2026f-0ubuntu0.24.04.1: its zic ends a leap-second file
+at the leap-second table's expiry (2027-06-28) with an empty footer, so the
+file says nothing past that, where its plain twin goes on with the rules.

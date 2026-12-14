@@ -7,7 +7,18 @@
  *                      (glibc moves every rule change before 1971 to 1970)
  *   T <tz>             only glibc's `timezone` for TZ value tz
  *   R <plain> <right>  a leap-second file against its plain twin (the
- *                      reader alone: both must answer alike everywhere)
+ *                      reader alone: both must answer alike everywhere;
+ *                      for a file with a footer rule, which the C library
+ *                      applies to times that still count leap seconds)
+ *   L <right>          a leap-second file against the C library, which
+ *                      counts leap seconds in time_t: its answer for file
+ *                      second T is compared at the POSIX second that T's
+ *                      civil time names (for a file with an empty footer,
+ *                      which zic writes when the leap-second table
+ *                      expires: past the last transition both keep its
+ *                      type, where the plain twin goes on with the rules)
+ *   B <path>           a malformed file: the reader must refuse it and
+ *                      leave the zone UTC
  *   X <t> <off> <dst> <tz>  the reader alone: TZ value tz at second t
  *                      must be offset off with DST flag dst (where glibc is
  *                      not the oracle, as for a rule that keeps DST all
@@ -46,6 +57,41 @@ static State ask_glibc(void *ctx, int64_t t) {
     s.off = (int32_t)tm.tm_gmtoff;
     s.dst = tm.tm_isdst > 0;
   }
+  return s;
+}
+/* POSIX seconds of a broken-down civil time, by arithmetic: glibc's own
+ * timegm counts the leap seconds of the zone in force too (Hinnant's
+ * days_from_civil; an inserted second's :60 lands on the next second) */
+static int64_t civil_seconds(const struct tm *tm) {
+  int64_t y = (int64_t)tm->tm_year + 1900 - (tm->tm_mon < 2);
+  int64_t era = (y >= 0 ? y : y - 399) / 400;
+  int64_t yoe = y - era * 400;
+  int64_t m = tm->tm_mon + 1;
+  int64_t doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + tm->tm_mday - 1;
+  int64_t doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  int64_t days = era * 146097 + doe - 719468;
+  return days * 86400 + tm->tm_hour * 3600 + tm->tm_min * 60 + tm->tm_sec;
+}
+/* glibc on a leap-second file: the T whose civil time, less the offset,
+ * is POSIX second p (leap_guess carries the correction found last time;
+ * at an inserted second two file seconds name the same p, both in the
+ * same state unless a transition falls on it) */
+static int64_t leap_guess;
+static int leap_lost;
+static State ask_glibc_leap(void *ctx, int64_t p) {
+  (void)ctx;
+  State s = {0, 0};
+  for (int i = 0; i < 8; i++) {
+    time_t tt = (time_t)(p + leap_guess);
+    struct tm tm;
+    if (localtime_r(&tt, &tm) == NULL) break;
+    s.off = (int32_t)tm.tm_gmtoff;
+    s.dst = tm.tm_isdst > 0;
+    int64_t q = civil_seconds(&tm) - s.off;
+    if (q == p) return s;
+    leap_guess += p - q;
+  }
+  leap_lost = 1;
   return s;
 }
 static int same(State a, State b) { return a.off == b.off && a.dst == b.dst; }
@@ -133,6 +179,31 @@ int main(void) {
       zone_bad = 0;
       if (!same(got, want)) report(arg + at, t, got, want);
       wn_tz_free(&z);
+    } else if (line[0] == 'L') {
+      if (!wn_tz_load_file(arg, &z)) {
+        printf("%s: the reader refused it\n", arg);
+        disagreements++;
+        continue;
+      }
+      glibc_tz(arg);
+      leap_guess = 0;
+      leap_lost = 0;
+      compare(arg, ask_mine, &z, ask_glibc_leap, NULL, y1800, y2150);
+      if (leap_lost) {
+        printf("%s: a POSIX second glibc's civil times never name\n", arg);
+        disagreements++;
+      }
+      wn_tz_free(&z);
+    } else if (line[0] == 'B') {
+      z.ntrans = 1;
+      if (wn_tz_load_file(arg, &z)) {
+        printf("%s: the reader took a malformed file\n", arg);
+        disagreements++;
+        wn_tz_free(&z);
+      } else if (z.ntrans != 0 || z.ntypes != 0 || z.has_rule || z.trans != NULL) {
+        printf("%s: refused, but the zone is not left UTC\n", arg);
+        disagreements++;
+      }
     } else if (line[0] == 'R') {
       char plain[4096];
       const char *sp = strchr(arg, ' ');
