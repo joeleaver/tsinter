@@ -8,7 +8,7 @@ import type { BytesBuilder } from "../typedarrays.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const bytesErrorsPart = {
-  /* ── numeric bounds/error rendering (scr_bytes.c:1282-1389) — shared by
+  /* ── numeric bounds/error rendering — shared by
    * readNum/writeNum's bounds errors AND validateOff's ladder (board #149,
    * ~line 2286: compareBuf/fill/fillNum/copy/writeStr's own offset checks);
    * built once, here, since both need Node's ERR_OUT_OF_RANGE "Received"

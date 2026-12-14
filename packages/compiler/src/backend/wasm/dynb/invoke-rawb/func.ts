@@ -72,7 +72,7 @@ export function emitFnMethods(this: DynBuilder, f: InvokeFrame): void {
       if (method === "apply") {
         // `f.apply(thisArg, argsArray)` — thisArg (`args[0]`, or
         // undefined absent) binds the ambient receiver for the
-        // call window, C's scr_dyn_invoke.c:370-390 exactly: both
+        // call window, exactly as the former C runtime did: both
         // the nullish/absent-argsArray branch below and the real
         // array branch further down push it before their own
         // `callFn()` and pop after, R staging the result across
@@ -155,7 +155,7 @@ export function emitFnMethods(this: DynBuilder, f: InvokeFrame): void {
       }
       // `f.call(thisArg, ...rest)` — the tail, repacked. thisArg
       // (`args[0]`, or undefined absent) binds the ambient
-      // receiver exactly like apply's, C's scr_dyn_invoke.c:392-396.
+      // receiver exactly like apply's, as the former C runtime did.
       this.pushNewArr(c);
       c.localSet(OUT);
       c.i32Const(1);

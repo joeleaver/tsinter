@@ -15,10 +15,10 @@ import type { PartMethods } from "../../../../partial-class/install-part.js";
 export const promiseIslandBridgePart = {
   /** The island → static `any[]` exit's refusal, shared by jsExit's
    * array arm and the `Promise<any[]>` bridge's reaction: the catchable
-   * TypeError "expected an array, got <typeof>" (scr_island.c's
-   * isl_exit_fail text, S009's footing — Node has no boundary here) set
-   * into the exception cell from the dyn value in local `d`. The caller
-   * unwinds or settles. */
+   * TypeError "expected an array, got <typeof>" (the former
+   * C runtime's island-exit text, S009's footing — Node has no boundary
+   * here) set into the exception cell from the dyn value in local `d`. The
+   * caller unwinds or settles. */
   emitArrExitFail(c: Code, d: number): void {
     // GH #86 review (SEMANTICS.md S122): Node has no boundary here, so the
     // check is tsinter's own — it ENDS the program.
@@ -354,9 +354,9 @@ export const promiseIslandBridgePart = {
    * (lowering/island/fetch.ts lowerFetchCall, lowering/island/dynamic-import.ts).
    *
    * `array<jsval>` (2633's `Promise<any[]>` shape) landed in unit P: the
-   * port of scr_island.c's `isl_bridge_settle` SCR_ISLP_JSVAL_ARR arm —
+   * port of the former C runtime's island-bridge settle, jsval-array arm —
    * Array.isArray-gated, the vector BY REFERENCE (S044), a non-array
-   * fulfilment rejecting with `isl_exit_fail`'s "expected an array, got
+   * fulfilment rejecting with the island exit's "expected an array, got
    * <typeof>" (S009's footing) — through %w.jsval.bridgeArrSettle, run
    * the moment the source settles (at the bridge, or from settle's
    * epilogue, %w.jsval.bridgeSettled), so Node's queue order holds. `void` (a `Promise<void>`-typed

@@ -127,8 +127,8 @@ export function lowerNetSocketMethodCall(L: Lowerer, call: ts.CallExpression,
     return { kind: "libCall", fn: "net.sockSetTimeout", args: [receiver, ms], type: VOID, loc };
   }
   if (name === "pause" || name === "resume") {
-    // Flow control (the struct's flag comments in scr_net.c): pause holds
-    // reads off — kernel/TCP backpressure is the buffer; resume flows
+    // Flow control (the former C runtime's socket-flag comments): pause
+    // holds reads off — kernel/TCP backpressure is the buffer; resume flows
     // (and discards sans listeners, so 'end' is reachable). Both answer
     // the socket, Node's chaining.
     if (args.length !== 0) {
@@ -254,9 +254,9 @@ export function lowerNetSocketMethodCall(L: Lowerer, call: ts.CallExpression,
     }
     if (event === "secureConnect") {
       // The TLS client's post-handshake event: on a TLS socket the
-      // 'connect' list already fires at establishment (scr_net.c's
-      // transport pump); the runtime gates on the transport so a plain
-      // socket's registration never fires — Node's exact split.
+      // 'connect' list already fires at establishment (the former C
+      // runtime's transport pump); the runtime gates on the transport so a
+      // plain socket's registration never fires — Node's exact split.
       const { cb } = lowerCallbackArg(L, args[1]!, "secureConnect listeners", 0, () => false, "use ()", []);
       return { kind: "libCall", fn: "tls.sockOnSecureConnect", args: [receiver, cb, once], type: VOID, loc };
     }

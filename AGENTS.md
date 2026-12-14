@@ -24,6 +24,19 @@ the format-1 (C archive) library mode were deleted at milestone N4
 (December 2026); `--backend c|llvm`, `--from-c`, `--ffi` and a format-1
 `--lib` profile are refused with a named error. Their code can be read at
 commit `16658d6d`, the last `develop` commit before the deletion began.
+Every harness file builds through the WasmGC backend; there is no legacy-lane
+switch. The sanitized lane (`SCRIPTC_SAN=1`) links the wasm-native
+executables a harness builds with UBSan, as the CLI's `--sanitize` does.
+Fixture suites the tier cannot fully build yet (`server`, `fetch`,
+`node-test`, `npm`) pin each fixture it refuses to its exact refusal through
+`tests/harness/refusal-pins.ts`, exact both ways: a pinned fixture that starts
+to build fails until its pin is removed and it runs against Node. A vitest
+global setup (`tests/harness/openssl-prebuild.ts`) builds the vendored
+OpenSSL archive the wasm-native TLS host links once, before any test and
+outside test timeouts; CI restores and saves that archive with
+`actions/cache` (the linux-toolchain action's `openssl` input). mbedTLS
+survives only as a test fixture, `tests/fixtures/tls-review/mbedtls`. The
+details are in [tests/harness/README.md](tests/harness/README.md).
 
 `SCRIPTC_TEST_WORKERS` caps the vitest worker pool so concurrent agents don't
 contend for cores; full local suites also queue behind an advisory lock per

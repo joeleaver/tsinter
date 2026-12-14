@@ -8,8 +8,8 @@
  * strdec, rl, tp, dc, timers, async, als, process. */
 
 export type IrLibFnAssertInspect =
-  /** node:assert (the deleted C runtime's counterpart was scr_assert.c;
-   * assert.match was in scr_regex.c).
+  /** node:assert (a port of the deleted C runtime's assert module;
+   * assert.match was in its regex module).
    * Failures throw a catchable AssertionError — a runtime %Error whose
    * name is "AssertionError" and whose code slot is "ERR_ASSERTION" — so
    * `instanceof Error`, `.name`, `.message`, and `.code` all answer like
@@ -39,7 +39,7 @@ export type IrLibFnAssertInspect =
    * of the assert.throws(fn, ErrorClass) form. assert.eqSym:
    * (a, b, negated, deep, msg, hasMsg) — strict equality over symbol
    * values, pointer identity with v24's "Symbol(desc)" stacked-diff
-   * messages (scr_symbol.c, the assert.match pattern). assert.eqDyn:
+   * messages (the assert.match pattern). assert.eqDyn:
    * (a, b, negated, deep, msg, hasMsg) — the whole quartet over
    * checked-dynamic operands (both slots dyn; the frontend boxes a
    * static side with dynFrom first): SameValue for the strict pair over
@@ -130,7 +130,7 @@ export type IrLibFnAssertInspect =
    * rejects second argument): walk the expected dyn error's keys (name,
    * message, code — the %error marker skipped) and deep-compare each
    * against the caught value's; a mismatch throws the deep-equal
-   * AssertionError (scr_assert.c). MAY THROW by design. */
+   * AssertionError. MAY THROW by design. */
   | "assert.expectsErrDyn"
   | "assert.ifErrorErr"
   | "assert.ifErrorF64"
@@ -140,7 +140,7 @@ export type IrLibFnAssertInspect =
   | "assert.refEqBytes"
   | "assert.refEqFn"
   | "assert.bytesDeepEq"
-  /** util.inspect (the deleted C runtime's counterpart was scr_inspect.c):
+  /** util.inspect (a port of the deleted C runtime's inspect module):
    * the runtime half of the static rendering. Scalar formatters return +1
    * strings (insp.f64: JS ToString except -0; insp.str: the quoting
    * ladder + line splitting; insp.regex: /source/flags; insp.buffer:
@@ -183,7 +183,7 @@ export type IrLibFnAssertInspect =
   | "insp.refWrap"
   | "insp.circular"
   | "insp.end"
-  /** node:string_decoder's utf8 StringDecoder (scr_string.c): the decoder
+  /** node:string_decoder's utf8 StringDecoder: the decoder
    * value is a one-field record whose f64 PACKS the pending partial
    * sequence (count + up to 3 raw bytes — Node buffers at most 3 for
    * every encoding); the frontend's interned %strdec helpers thread it,
@@ -195,9 +195,8 @@ export type IrLibFnAssertInspect =
   | "strdec.write"
   | "strdec.next"
   | "strdec.end"
-  /** node:readline's question/close slice (the deleted C runtime's
-   * counterpart was scr_readline.c). The
-   * interface value is an f64 handle (the Timeout-id precedent).
+  /** node:readline's question/close slice. The interface value is an
+   * f64 handle (the Timeout-id precedent).
    * rl.create: [hasOutput bool, crlfDelay f64] → f64 —
    * createInterface({ input: process.stdin, output?: process.stdout,
    * crlfDelay? }) (crlfDelay 0 when absent; Node's effective delay is
@@ -217,16 +216,15 @@ export type IrLibFnAssertInspect =
   | "rl.question"
   | "rl.close"
   | "rl.onClose"
-  /** node:timers/promises — the promisified pair (scr_async.c, beside
-   * the timer heap they ride): tp.setTimeout: [ms] → a pending void
+  /** node:timers/promises — the promisified pair (riding the
+   * timer heap): tp.setTimeout: [ms] → a pending void
    * promise a one-shot heap timer fulfills (the loop's timer phase, FIFO
    * against equal deadlines like Node); tp.setImmediate: [] → the same
    * through the immediate queue (fires before due timers of later loop
    * turns, Node's check phase). Neither throws. */
   | "tp.setTimeout"
   | "tp.setImmediate"
-  /** node:diagnostics_channel (scr_dc.c, linked when any dc.* appears —
-   * the zlib gating precedent): a process-global name→channel registry;
+  /** node:diagnostics_channel: a process-global name→channel registry;
    * channel values are f64 handles (types.ts maps Channel to F64, the
    * readline.Interface pattern). Subscribers are dyn function values —
    * identity-compared by unsubscribe, called (message, name) by publish
@@ -256,7 +254,7 @@ export type IrLibFnAssertInspect =
    * native error/result + asyncStart/asyncEnd publisher and throws Node's
    * TypeError when that slot is not callable. tracingChannelOf is the
    * five-Channel collection form of the constructor. */
-  /** setImmediate as a first-class dyn value (scr_async.c): a minted dyn
+  /** setImmediate as a first-class dyn value: a minted dyn
    * callable scheduling args[0](args[1..]) on the immediate queue — the
    * Node-suite traceCallback shape (`traceCallback(setImmediate, ...)`).
    * Calling it validates the callback (the dyn call machinery); minting
@@ -264,8 +262,8 @@ export type IrLibFnAssertInspect =
   | "timers.setImmediateFnValue"
   /** `new Promise(setImmediate)` (the Node-suite early-exit shape): a
    * fresh promise an immediate fulfills with the undefined dyn value —
-   * the executor IS setImmediate, so resolve rides the immediate queue
-   * (scr_async.c). Never throws. */
+   * the executor IS setImmediate, so resolve rides the immediate queue.
+   * Never throws. */
   | "timers.immediatePromise"
   | "dc.tracingChannel"
   | "dc.tracingChannelOf"
@@ -275,21 +273,21 @@ export type IrLibFnAssertInspect =
   | "dc.tcUnsubscribe"
   | "dc.tcTraceSync"
   | "dc.tcTraceCallback"
-  /** tracePromise (scr_dc.c): start publish, the traced call, a wrap of
+  /** tracePromise: start publish, the traced call, a wrap of
    * non-promise results, the end publish, and a REACTION FIBER that
    * awaits the traced promise and publishes asyncStart/asyncEnd (error
    * first on rejection) before settling the returned promise<dyn> with
    * the passed-through outcome. MAY THROW (the traced call and the
    * synchronous publishes). */
   | "dc.tcTracePromise"
-  /** AsyncLocalStorage (node:async_hooks — scr_async.c): stores are f64
+  /** AsyncLocalStorage (node:async_hooks): stores are f64
    * handles; contexts are immutable fiber-carried snapshots (spawned
    * fibers inherit the spawner's — Node's init-time capture). run/exit
    * enter (or clear) the store, call the dyn function with forwarded
    * arguments, and restore (the finally); getStore answers the current
    * dyn value or undefined; enterWith installs with no restore point.
    * run/exit MAY THROW (the callback's own throws propagate). */
-  /** `await v` over a checked-dynamic VALUE (scr_async.c): a dyn promise
+  /** `await v` over a checked-dynamic VALUE: a dyn promise
    * adopts (rejections re-throw — MAY THROW), anything else takes JS's
    * one-microtask non-thenable await and answers itself. Only emitted
    * inside async bodies (the frontend's isAsync gate). */
@@ -304,7 +302,7 @@ export type IrLibFnAssertInspect =
   | "als.exitRun"
   | "als.enterWith"
   | "als.disable"
-  /** Channel.bindStore/unbindStore/runStores (scr_dc.c): the
+  /** Channel.bindStore/unbindStore/runStores: the
    * AsyncLocalStorage integration — set-semantics bindings per store,
    * runStores entering every bound store with transform(data) around the
    * publish and the callback (MAY THROW: transforms, subscribers, and
@@ -312,7 +310,7 @@ export type IrLibFnAssertInspect =
   | "dc.chanBindStore"
   | "dc.chanUnbindStore"
   | "dc.chanRunStores"
-  /** process warnings (scr_lib.c): onWarning/offWarning register dyn
+  /** process warnings: onWarning/offWarning register dyn
    * listeners; emitWarning applies Node's full argument grammar over the
    * call's dyn argument vector (ERR_INVALID_ARG_TYPE TypeErrors — MAY
    * THROW; a listener throw propagates too) and always prints Node's
@@ -322,7 +320,7 @@ export type IrLibFnAssertInspect =
   | "process.emitWarning"
   /** process.on/once('unhandledRejection', fn): registers a dyn listener
    * the checkpoint report dispatches per never-observed rejection —
-   * (reason, promise) — instead of printing and exiting 1 (scr_async.c).
+   * (reason, promise) — instead of printing and exiting 1.
    * The bool second arg is `once` (auto-removed after one delivery,
    * Node's once); off/removeListener remove by closure identity, the
    * offWarning stance. Throws Node's ERR_INVALID_ARG_TYPE on a

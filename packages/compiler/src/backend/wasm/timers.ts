@@ -1,6 +1,6 @@
 /* The timer runtime and the event loop the host pumps: a min-heap of
- * armed timers, a FIFO of immediates, and `%w.tick` — one turn of
- * scr_async.c's `scr_loop_run` with the sleep taken OUT and handed to the
+ * armed timers, a FIFO of immediates, and `%w.tick` — one turn of the
+ * deleted C runtime's event loop with the sleep taken OUT and handed to the
  * embedder (abi.ts's `_tick` contract). Emitted lazily, like every other
  * helper family here: a module that neither arms a timer nor starts an
  * asynchronous child gets none of this, and exports neither `_tick` nor
@@ -22,8 +22,8 @@
  * checkpoint → due timers → check phase), and the return value is exactly
  * the `due` the C loop would have slept until.
  *
- * PORTED EXACTLY (scr_async.c, and Node's lib/internal/timers.js behind
- * it), because these are the observable rules:
+ * PORTED EXACTLY (the deleted C runtime's loop, and Node's
+ * lib/internal/timers.js behind it), because these are the observable rules:
  *
  *   - DELAY COERCION. `!(ms >= 1)` (NaN, negative, sub-millisecond) and
  *     anything past TIMEOUT_MAX (2^31-1, +Infinity included) become 1;
@@ -55,10 +55,10 @@
  *     setImmediate chain cannot starve timers. Microtasks drain fully
  *     between callbacks.
  *
- * ONE PLACE THIS FOLLOWS NODE AND NOT scr_async.c. The C loop decides
+ * ONE PLACE THIS FOLLOWS NODE AND NOT THE C RUNTIME. The C loop decided
  * unhandled rejections at the top of a checkpoint, and its timers phase
- * only returns there when a callback left MICROTASKS ready (:2079) — so a
- * rejection raised by a timer with no waiters lets the next same-deadline
+ * only returned there when a callback left MICROTASKS ready — so a
+ * rejection raised by a timer with no waiters let the next same-deadline
  * timer run first. Node's `runNextTicks` runs after EVERY timer callback
  * and processes rejections there, so the program dies before that second
  * callback. `_tick` checkpoints after every callback, which is Node's
@@ -213,8 +213,8 @@ export class TimerBuilder {
    * (measured), so the REFFED counters (not the armed/total counts) are
    * exactly the right ones: `timeoutReffedG` (armed, ref'd Timeouts) plus
    * `firingReffedG`/`firingClearedG` (a FIRING, uncleared Timeout counts
-   * as active too — Node's own Timeout lifetime, scr_async.c's own
-   * mirror), and `immediateReffedG` (queued, ref'd, unfired Immediates —
+   * as active too — Node's own Timeout lifetime, as the C runtime
+   * mirrored it), and `immediateReffedG` (queued, ref'd, unfired Immediates —
    * a FIRED immediate no longer counts). Calling this on a module that
    * never otherwise touches a timer/immediate lazily allocates these
    * globals for the first time (`g()`/`i()`'s own idiom) — harmless dead

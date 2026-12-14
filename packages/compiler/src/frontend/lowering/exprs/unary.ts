@@ -42,7 +42,7 @@ export function lowerPrefixUnary(L: Lowerer, expr: ts.PrefixUnaryExpression): Ir
         const operand = L.lowerExpr(expr.operand);
         // Unary + is ToNumber; on an already-number operand it's identity,
         // and a STRING operand runs the runtime's ECMA-exact StringToNumber
-        // (num.fromString — Number(aString)'s lowering, scr_string.c).
+        // (num.fromString — Number(aString)'s lowering).
         if (operand.type.kind === "jsval") {
           return { kind: "jsOp", op: "plus", args: [operand], type: JSVAL, loc };
         }

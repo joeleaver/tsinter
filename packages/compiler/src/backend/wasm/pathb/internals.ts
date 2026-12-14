@@ -1,5 +1,5 @@
-/* PathBuilder part: the internals posix and win32 share (scr_path.c's
- * own): the separator test (isSep) and normalizeString, the
+/* PathBuilder part: the internals posix and win32 share (the deleted C
+ * runtime's own): the separator test (isSep) and normalizeString, the
  * dot-segment walk.
  *
  * Installed on PathBuilder.prototype by installPart (path.ts). */
@@ -10,7 +10,7 @@ import type { PathBuilder } from "../path.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const pathInternalsPart = {
-  /* ── shared internals (mirror scr_path.c's own shared internals) ─────── */
+  /* ── shared internals (as the deleted C runtime's path port) ─ */
 
   /** `%w.path.isSep(code, win32) -> i32 bool` — scr_path_is_sep/
    * scr_path_w32_is_sep: win32 recognizes both slashes, posix only '/'. */
@@ -52,9 +52,9 @@ export const pathInternalsPart = {
    * single case that can exceed a strict input-length bound is the
    * synthetic end-of-string separator (the `i == len` iteration can
    * inject one separator not present in `path`), bounded at +1.
-   * SHORT-CIRCUIT AUDIT (findings-p2.txt cites each by scr_path.c line):
-   * the `POPPED` flag below unifies the C's two `continue` statements
-   * (scr_path.c ~L125/~L132) with the res->len==0 fall-through into ONE
+   * SHORT-CIRCUIT AUDIT (findings-p2.txt cited each by line of the C
+   * runtime's path port): the `POPPED` flag below unifies the C's two
+   * `continue` statements with the res->len==0 fall-through into ONE
    * shape (set POPPED, then gate the `..`-append on `!POPPED`) — this is
    * a MEANING-PRESERVING restructuring, not a short-circuit translation
    * choice: `continue` in C's `for` loop still runs the increment, and

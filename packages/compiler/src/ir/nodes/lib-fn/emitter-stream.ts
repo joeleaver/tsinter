@@ -35,8 +35,8 @@ export type IrLibFnEmitterStream =
    * lowered directly (the list's values need no dyn representation to
    * fail). */
   | "dyn.cloneTransferFail"
-  /** node:events EventEmitter (the deleted C runtime's counterpart was
-   * scr_events_emitter.c). The receiver of every instance form is a borrowed
+  /** node:events EventEmitter (a port of the deleted C runtime's
+   * emitter). The receiver of every instance form is a borrowed
    * emitter-hierarchy object (`%EventEmitter` or a user subclass — the
    * backend reinterprets to ScrEmitter*, the identical prefix); event
    * names are borrowed strings (compile-time literals — the frontend
@@ -94,7 +94,7 @@ export type IrLibFnEmitterStream =
   | "emitter.emitData"
   | "emitter.setDefaultMax"
   | "emitter.getDefaultMax"
-  /** node:stream (the deleted C runtime's counterpart was scr_stream.c; stream
+  /** node:stream (a port of the deleted C runtime's streams; stream
    * events dispatch through the embedded emitter registry). Receivers are borrowed stream-class objects
    * (`%Readable`/`%Writable`/`%Duplex`/`%Transform`/`%PassThrough` — one
    * runtime layout, reinterpreted by side).

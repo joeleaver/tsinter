@@ -17,7 +17,7 @@ function litUnits(s: string): Uint8Array {
 
 /** ── %w.f64ToStr(x) → (ref null str) ─────────────────────────────────
  * ECMA-262 Number::toString placement over the Ryū digits, exactly
- * scr_number.c's scr_f64_to_str.
+ * as the deleted C runtime's f64-to-string did.
  *
  * Emits the body of the already-declared `fns.f64ToStr`, calling
  * `fns.ensureTables` first and `fns.d2d` for the digits. */
@@ -73,7 +73,7 @@ export function emitF64ToStr(
   // Lazy one-time materialization of tables and scratch.
   c.call(ensureTables);
 
-  // Specials, in scr_number.c's order.
+  // Specials, in the deleted C runtime's order.
   c.localGet(X);
   c.localGet(X);
   c.f64Ne();

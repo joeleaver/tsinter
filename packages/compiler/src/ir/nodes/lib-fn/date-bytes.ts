@@ -7,7 +7,7 @@
  * number, date, ab, fs, process, undef, string, text. */
 
 export type IrLibFnDateBytes =
-  /** The Number statics with a static C implementation (scr_lib.c): one
+  /** The Number statics with a static implementation: one
    * f64 arg → bool, JS-exact BY CONSTRUCTION — Number.isFinite/isNaN/
    * isInteger/isSafeInteger never coerce, and the frontend routes only
    * f64-typed arguments here (other static types fence). None throws. */
@@ -15,7 +15,7 @@ export type IrLibFnDateBytes =
   | "number.isNaN"
   | "number.isInteger"
   | "number.isSafeInteger"
-  /** Date, the composed slice (scr_lib.c). Date VALUES have no
+  /** Date, the composed slice. Date VALUES have no
    * representation — exactly `Date.now()` and the composed
    * `new Date(ms?).toISOString()` forms lower. date.now is Node's integer
    * milliseconds since epoch (never throws); date.toISOString formats one
@@ -81,7 +81,7 @@ export type IrLibFnDateBytes =
    * map to 1900+year, out-of-range months/dates roll over, non-finite
    * parts and out-of-range results answer NaN. Never throws. */
   | "date.utc"
-  /** The fs option forms and friends (scr_lib.c), all throwing catchably
+  /** The fs option forms and friends, all throwing catchably
    * like the rest of sync fs. mkdirRecursiveSync is Node's recursive
    * algorithm (try mkdir, EEXIST-dir is fine, ENOENT creates the parent
    * first — errors report Node's errno at Node's path, EEXIST at a file
@@ -136,7 +136,7 @@ export type IrLibFnDateBytes =
    * yields the undefined arm, exactly Node's missing `.columns`. Never
    * throws. */
   | "process.columns"
-  /** String surface with scr_lib.c implementations. fromCharCode takes
+  /** String surface with library implementations. fromCharCode takes
    * ONE f64[] arg (the frontend packs plain arguments into an array
    * literal, or forwards a whole-array spread — the path.join
    * convention) and builds the string from UTF-16 code units: each code
@@ -152,10 +152,10 @@ export type IrLibFnDateBytes =
    * read off the template record) interleaved with the PRE-STRINGIFIED
    * substitutions (the frontend applies the static ToString and packs
    * them into one string[] literal) — extra substitutions drop, missing
-   * ones skip, the spec's loop exactly (scr_array.c). Borrowed args;
+   * ones skip, the spec's loop exactly. Borrowed args;
    * +1 string; never throws. */
   | "string.raw"
-  /** WHATWG TextDecoder.decode over u8 bytes (scr_bytes.c): utf-8 with
+  /** WHATWG TextDecoder.decode over u8 bytes: utf-8 with
    * default options — the same maximal-subpart replacement decode as
    * Buffer.toString("utf8"), with the leading BOM stripped (the one
    * behavioral difference; ignoreBOM defaults to false). Only the

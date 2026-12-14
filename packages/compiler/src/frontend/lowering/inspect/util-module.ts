@@ -6,9 +6,10 @@
  *
  * The division of labor: the synthesized helpers own the TRAVERSAL the
  * static type dictates (fields, elements, entries, union arms, depth
- * bookkeeping); scr_inspect.c owns everything the type cannot know —
- * scalar formatting (-0, the quoting ladder, string splitting), Buffer
- * hex, and the layout engine (frames, break-length, grid grouping).
+ * bookkeeping); the runtime inspector (backend/wasm/inspect.ts) owns
+ * everything the type cannot know — scalar formatting (-0, the quoting
+ * ladder, string splitting), Buffer hex, and the layout engine (frames,
+ * break-length, grid grouping).
  * Checked-dynamic values render ENTIRELY in the runtime (the dyn
  * carries its own shape); island `any` values render their scalar kinds
  * and throw catchably on composites (the runtime tag is all there is).
@@ -26,7 +27,7 @@
  * CYCLIC runtime data renders Node's exact `<ref *N>`/`[Circular *N]`
  * markers: helpers over cycle-capable composites (typeReachesItself)
  * drive the runtime seen/circular protocol (insp.circCheck/seenPush/
- * refWrap — scr_inspect.c), numbering in discovery order per top-level
+ * refWrap — the runtime inspector), numbering in discovery order per top-level
  * value, exactly formatValue's ctx.seen/ctx.circular.
  *
  * Known-divergence corners (SEMANTICS.md): errors render the STACKLESS

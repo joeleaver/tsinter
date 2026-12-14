@@ -21,7 +21,7 @@ export type IrLibFnUrlSymbol =
    * spawned children, exactly Node. Statement position only (JS's boolean
    * result is constant true there). Borrows the name; never throws. */
   | "process.envUnset"
-  /** node:url + the URL class (scr_url.c). url.new parses one absolute
+  /** node:url + the URL class. url.new parses one absolute
    * URL string into an immutable URL value (+1) — invalid input THROWS a
    * catchable TypeError ("Invalid URL"), like Node's constructor. The
    * getters (borrowed receiver, +1 string) never throw; url.href doubles
@@ -98,7 +98,7 @@ export type IrLibFnUrlSymbol =
   | "sp.toString"
   | "sp.keyAt"
   | "sp.valAt"
-  /** node:querystring (the deleted C runtime's counterpart was scr_qs.c; NOT
+  /** node:querystring (NOT
    * URLSearchParams: the legacy codec's escaping and '+' rules differ).
    * qs.escape is Node's qsEscape, which encodes exactly the component
    * unreserved set — it emits the always-linked
@@ -123,7 +123,7 @@ export type IrLibFnUrlSymbol =
   | "qs.stringify"
   | "qs.escape"
   | "qs.unescape"
-  /** ES Symbol values (the deleted C runtime's counterpart was scr_symbol.c; the
+  /** ES Symbol values (the
    * WasmGC backend's symbol switch is moduleUsesSymbol).
    * sym.new: `Symbol(desc)` — a fresh runtime-unique identity (+1) whose
    * one arg is the description string (borrowed); sym.newAnon is the

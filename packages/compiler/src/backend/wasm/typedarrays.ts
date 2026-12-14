@@ -32,8 +32,8 @@
  * signed f64.convert_i32_s; f32 f64.promote_f32 after f32.reinterpret_i32
  * assembles the 4 LE bytes' bit pattern). Element write coerces JS-exactly:
  * integer kinds reuse %w.toInt32 (ECMA ToInt32/ToUint32's shared modular
- * truncation — verified bit-identical to scr_bytes_to_u32's NaN/Inf→0,
- * trunc, mod 2^32 wrap against scr_bytes.c:108-116: both compute
+ * truncation — verified bit-identical to the C runtime's u32
+ * conversion (NaN/Inf→0, trunc, mod 2^32 wrap): both compute
  * trunc(v) mod 2^32 taking the [0,2^32) representative; ToUint8 is that
  * pattern's low byte, which array.set onto i8-packed storage takes
  * automatically — no explicit `& 0xFF` needed); f32 via f32.demote_f64

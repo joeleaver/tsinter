@@ -7,7 +7,7 @@
  * first appearance: fs, watcher, crypto, stats, cp, spawnRes, atomics. */
 
 export type IrLibFnFsSyncCp =
-  /** The wider sync fs slice (scr_lib.c), all throwing catchably with
+  /** The wider sync fs slice, all throwing catchably with
    * Node's errno message shapes and `.code` stamped like the rest of
    * sync fs. unlink/chmod/chown wrap the syscalls 1:1 (Node reports the
    * syscall's own name). copyFileSync copies contents into a fresh (or
@@ -52,8 +52,8 @@ export type IrLibFnFsSyncCp =
   | "fs.openSync"
   | "fs.readSync"
   | "fs.closeSync"
-  /** fs.watch(path, listener?) → an FSWatcher handle (the deleted C
-   * runtime's counterpart was scr_watch.c). The path opens NOW —
+  /** fs.watch(path, listener?) → an FSWatcher handle (the wasm-native
+   * runner's host is wn_watch.c). The path opens NOW —
    * failure throws Node's fs error synchronously ("ENOENT: ..., watch
    * 'x'", the polling-fallback catch shape) — and the unit's kqueue
    * (EVFILT_VNODE) delivers "rename"/"change" through the loop's watch
@@ -65,13 +65,13 @@ export type IrLibFnFsSyncCp =
   | "fs.watchCb"
   | "watcher.close"
   /** The composed `new crypto.X509Certificate(data).fingerprint` read
-   * (scr_lib.c — no certificate handle exists): the SHA-1 of the DER,
+   * (no certificate handle exists): the SHA-1 of the DER,
    * uppercase colon-separated, over PEM or raw-DER Buffer input; other
    * inputs throw Node's ERR_OSSL_PEM_NO_START_LINE Error (may-throw). */
   | "crypto.x509Fingerprint"
   | "crypto.x509FingerprintStr"
   /** The certificate's Validity window (validFrom / validTo reads —
-   * scr_lib.c's minimal ASN.1 walk to the TBSCertificate validity
+   * a minimal ASN.1 walk to the TBSCertificate validity
    * SEQUENCE): UTCTime and GeneralizedTime render in Node's exact
    * ASN1_TIME_print shape ("Jul  1 00:00:00 2026 GMT" — %2d space-padded
    * day). Same input contract and PEM error as the fingerprint pair
@@ -86,7 +86,7 @@ export type IrLibFnFsSyncCp =
   | "fs.writeFileExclModeSync"
   | "fs.mkdirModeSync"
   | "fs.mkdirRecursiveModeSync"
-  /** spawnSync with options (scr_child.c): the cp.spawnSync core plus the
+  /** spawnSync with options (wn_cp.c in wasm-native): the cp.spawnSync core plus the
    * option slice portless-class CLIs pass — timeout (killSignal fires at
    * the deadline and the result carries error: ETIMEDOUT + the signal,
    * Node's shape), killSignal (a signal NAME; "" = the SIGTERM default),
@@ -104,7 +104,7 @@ export type IrLibFnFsSyncCp =
    * killSignal, stdio). Never throws, like the other spawnSync forms. */
   | "cp.spawnSyncStdioStr"
   | "spawnRes.signal"
-  /** spawn with options (scr_child.c): the cp.spawn core plus PER-SLOT
+  /** spawn with options (wn_cp.c in wasm-native): the cp.spawn core plus PER-SLOT
    * stdio — args are (cmd, argv, inMode, outMode, errMode, outFd, errFd,
    * detached, hasEnv, envPairs, cwd); modes 0 ignore (/dev/null), 1
    * inherit, 2 fd (out/err only — the fd dup2s into the child's slot,
@@ -120,7 +120,7 @@ export type IrLibFnFsSyncCp =
   | "cp.spawnOptsRt"
   /** Atomics.wait(int32Array, idx, expected, timeoutMs) → "not-equal"
    * when the element differs from `expected`, else a real nanosleep for
-   * the timeout and "timed-out" (scr_lib.c). scriptc has no threads —
+   * the timeout and "timed-out". scriptc has no threads —
    * no other agent can ever notify, so for every compilable program this
    * IS the spec's behavior, and "ok" is unreachable; the frontend
    * REQUIRES the timeout argument (an infinite wait here is a certain

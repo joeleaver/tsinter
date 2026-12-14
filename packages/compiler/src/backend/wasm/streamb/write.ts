@@ -26,8 +26,8 @@ import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const sbWritePart = {
   /* ══════════════════════════════════════════════════════════════════════
-   * STAGE C — the writable side (scr_stream.c's "── writable internals ──"
-   * section ported). Shares this file's state struct/tick FIFO/scheduler
+   * STAGE C — the writable side (the deleted C runtime's "── writable
+   * internals ──" stream section ported). Shares this file's state struct/tick FIFO/scheduler
    * wholesale (this file's own header explains why: one struct, one
    * dispatcher, for every stream-rooted class regardless of which sides
    * it has). The queue (`$wReq`, WS_HEAD/WS_TAIL) represents EVERY

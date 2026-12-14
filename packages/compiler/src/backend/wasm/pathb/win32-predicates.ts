@@ -24,7 +24,7 @@ export const pathWin32PredicatesPart = {
   /* ── win32 internal predicates (mirror scr_path_w32_* exactly) ────────── */
 
   /** `%w.path.w32IsDeviceRoot(code) -> i32 bool` — both operands PURE
-   * (scr_path.c:480 — bare i32.and/i32.or is the audit's own answer). */
+   * (as in the C source — bare i32.and/i32.or is the audit's own answer). */
   w32IsDeviceRootHelper(): number {
     return this.cached("w32IsDeviceRoot", [I32], [I32], (idx) => {
       const c = new Code();

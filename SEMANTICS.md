@@ -6885,9 +6885,11 @@ does).
 lanes no longer compile with libregexp. They run the wasm tier's own
 regex engine — the module regex-engine-module.ts builds (the one
 compiler, the matcher, the regex value), translated to C by
-`backend/wasm2c.ts` into `packages/runtime/src/scr_regex_engine.h`
-(generated; `native-regex-engine-drift.test.ts` holds it equal to a
-fresh translation) — so this entry's native arms are retired and its
+`backend/wasm2c.ts` (into a generated header the c and llvm lanes
+linked, held equal to a fresh translation by a drift test; both were
+deleted with those lanes at N4, and the wasm-native lane carries the
+same engine inside each program's own module, which wasm2c translates
+whole) — so this entry's native arms are retired and its
 wasm arms are every lane's: (1) a regex LITERAL is compiled at build time
 by the same compiler on every lane, and one it refuses refuses the native
 build too, by the same key (`expr:regexLit:<key>`, SC3001 — a pattern
@@ -6905,7 +6907,8 @@ rows, the 403 holding a lone surrogate left out because the native
 lanes' strings cannot carry one) prints the same bytes on all three,
 equal to Node's on every row but S102's fenced ones; and the translation
 equals the module it came from over the whole pool and 395,402 exec
-rows (`native-regex-engine.test.ts`), plain and under ASan + UBSan.
+rows (`native-regex-engine.test.ts`, deleted at N4 with the header it
+checked), plain and under ASan + UBSan.
 Board #117 is closed by this unit.
 
 ## S066 — `split()` with capture groups: the WASM tier SPLICES as Node does; the NATIVE lanes throw a `TypeError` *(per-lane split until board #301: every lane splices now — see its amendment)*
@@ -8725,9 +8728,12 @@ arm.
 
 **Amendment (follow-up unit D): every lane.** The native lanes run this
 compiler and the wasm tier's matcher, translated to C
-(`packages/runtime/src/scr_regex_engine.h`, generated from the module
-`regex-engine-module.ts` builds by `backend/wasm2c.ts`; S065's unit D
-amendment), so everything above holds on c and llvm word for word: the
+(by `backend/wasm2c.ts`, from the module `regex-engine-module.ts`
+builds, into a generated header those lanes linked; S065's unit D
+amendment — the header went with the c and llvm lanes at N4, and on
+wasm-native the engine is part of the program's own module), so
+everything above held on c and llvm word for word, and holds on
+wasm-native: the
 same fences by the same keys, messages and `code`s, the same V8
 SyntaxError texts and precedence, the same canonical `.flags` and
 escaped `.source` (`new RegExp("a/b").source` is `a\/b`, a line
@@ -10006,8 +10012,10 @@ and H-CORPUS-2788; corpus `2787-any-array-shared.ts`,
 `2050-dynamic-import-own-module` (a namespace member's unwrap) on both
 WasmGC lanes; `wasm-gh131-percent-keys.test.ts` (the SC1090 refusal of a
 crossing into an `any` slot) and `wasm-top10-rea-recursive-view.test.ts`
-(a recursive record's view). The c lane's rows and the C island's harness
-pins were deleted with those lanes at N4. Measured against Node v24.18.1.
+(a recursive record's view); `tests/harness/npm.test.ts` ("a typed record
+callback parameter is refused at compile time, by name", built wasm-native).
+The c lane's rows and the C island's harness (`island.test.ts`) were deleted
+with those lanes at N4. Measured against Node v24.18.1.
 
 **Ambient-global note (unit IT4, wasm and wasm-native).** A use of an
 ambient global (`declare const pw: Api`, read off the global object:

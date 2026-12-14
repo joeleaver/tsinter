@@ -1,4 +1,4 @@
-/* node:stream's Readable over WasmGC — scr_stream.c's readable-side state
+/* node:stream's Readable over WasmGC — the C runtime's readable-side state
  * machine ported (PASS 1: construction, push/read, pause/resume/flow with
  * the direct-emit fast path, destroy's default path, the underscore _read
  * dispatch, and the scalar/flowing/errored property surface). Mirrors

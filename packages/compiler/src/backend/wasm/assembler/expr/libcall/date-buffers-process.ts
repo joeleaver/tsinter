@@ -261,7 +261,8 @@ export const libCallDateBuffersProcessPart = {
           code.i32Const(fd);
           code.call(helpers.flush);
           // Node's constant backpressure answer for this synchronous
-          // runtime — scr_lib.c's own stance, nodes.ts:3049's doc comment.
+          // runtime — the former C runtime's own stance, nodes.ts:3049's doc
+          // comment.
           code.i32Const(1);
           return;
         }

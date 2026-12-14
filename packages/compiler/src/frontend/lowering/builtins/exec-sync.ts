@@ -128,10 +128,10 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
       // stdio member: a single string ("pipe"/"ignore"/"inherit") sets all
       // three, a 3-tuple literal sets each fd. Parsed first so an explicit
       // stderr turns off the echo. "inherit" hands the child the parent's
-      // fd (stdout mode 2 / stderr mode 3 / stdin as stdout's bit 4 —
-      // scr_runtime.h); nothing captures on an inherited stream, so the
-      // call's RESULT is "" where Node answers null (SEMANTICS.md — the
-      // mutate-the-terminal spelling discards it).
+      // fd (stdout mode 2 / stderr mode 3 / stdin as stdout's bit 4);
+      // nothing captures on an inherited stream, so the call's RESULT is
+      // "" where Node answers null (SEMANTICS.md — the mutate-the-terminal
+      // spelling discards it).
       const applyStdio = (node: ts.Expression): void => {
         const modeOf = (v: string, fd: 0 | 1 | 2): void => {
           if (v === "pipe") {

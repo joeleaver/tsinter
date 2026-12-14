@@ -7,7 +7,7 @@
  * fs.toUnixTimestamp and fs.existsChk (the timer arm) — the other ten
  * follow in later checkpoints, IN THE C's ORDER of checks unless §0 names
  * a measured Node correction (rule 9): transcribed from
- * packages/runtime/src/scr_bytes_io.c:234-665 (region 92ed64ec), Node
+ * the deleted C runtime's bytes-io unit (region 92ed64ec), Node
  * wins wherever the brief says so, and a C divergence the brief does not
  * name is a board (#153/#154), never copied and never "fixed" under
  * packages/runtime/src/.

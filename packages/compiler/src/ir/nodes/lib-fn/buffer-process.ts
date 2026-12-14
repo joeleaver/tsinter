@@ -8,7 +8,7 @@
  * net, cp, spawnRes. */
 
 export type IrLibFnBufferProcess =
-  /** fs/promises (scr_lib.c over scr_async.c's settled minting): the SAME
+  /** fs/promises (settled-promise minting over the sync calls): the SAME
    * sync syscalls, wrapped in an ALREADY-SETTLED promise — failure
    * REJECTS (catchable at the await) instead of throwing, so none of
    * these are in the may-throw seed. readFile is utf8-fenced like
@@ -50,7 +50,7 @@ export type IrLibFnBufferProcess =
    * zero-padded to the total. THROWS Node's 'length' RangeError on a
    * negative/non-integer total (may-throw seed). */
   | "buffer.concatLen"
-  /** The checked-dynamic compare/equals validators (scr_bytes_io.c) —
+  /** The checked-dynamic compare/equals validators —
    * the lowered form when an argument is NOT statically bytes<u8> (the
    * invalid-input probes; a dyn from an untyped JS helper): Node's own
    * argument ladders run at runtime — ERR_INVALID_ARG_TYPE with the
@@ -241,11 +241,11 @@ export type IrLibFnBufferProcess =
   | "process.kill"
   | "process.killNum"
   /** execFileSync/execSync as ONE entry (args: cmd, argv, shell, input,
-   * cwd, hasEnv, envPairs, timeoutMs, stdoutMode, stderrMode — see
-   * scr_runtime.h). Throws Node's exact errors: "Command failed: <cmd>"
-   * (+ captured stderr) on non-zero exit or signal death, "spawnSync
-   * <file> ENOENT" on spawn failure, "spawnSync <file> ETIMEDOUT" after
-   * the SIGTERM timeout. Result is the captured utf8 stdout (+1). */
+   * cwd, hasEnv, envPairs, timeoutMs, stdoutMode, stderrMode). Throws
+   * Node's exact errors: "Command failed: <cmd>" (+ captured stderr)
+   * on non-zero exit or signal death, "spawnSync <file> ENOENT" on spawn
+   * failure, "spawnSync <file> ETIMEDOUT" after the SIGTERM timeout.
+   * Result is the captured utf8 stdout (+1). */
   | "cp.execSync"
   /** The promisified-execFile capture (args: cmd, argv, cwd, hasEnv,
    * envPairs, timeoutMs): the same exec core in the async shape — both
