@@ -18,21 +18,18 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, test } from "vitest";
 import { compile } from "@tsinter/compiler";
-import { LEGACY_LANES } from "./legacy-lanes.js";
 
 const execFileAsync = promisify(execFile);
 const repoRoot = join(import.meta.dirname, "../..");
 const cacheDir = join(repoRoot, "node_modules/.cache/scriptc-tests");
 const sanitize = process.env["SCRIPTC_SAN"] === "1";
 
-/** The c lane is legacy (legacy-lanes.ts): by default these programs build
- * wasm-native, whose runner follows a fence or an uncaught throw with its
- * trap text `RuntimeError: unreachable` (SEMANTICS.md S117 (d), S122) — set
- * aside before any stderr expectation. Every row holds on both lanes.
- * SCRIPTC_LEGACY_LANES=1 runs everything on the c lane, as before. */
-const lane = LEGACY_LANES ? "c" : "wasm-native";
+/** These programs build wasm-native, whose runner follows a fence or an
+ * uncaught throw with its trap text `RuntimeError: unreachable`
+ * (SEMANTICS.md S117 (d), S122) — set aside before any stderr expectation. */
+const lane = "wasm-native";
 function stripTrapText(s: string): string {
-  return lane === "wasm-native" ? s.replace(/RuntimeError: unreachable\n$/, "") : s;
+  return s.replace(/RuntimeError: unreachable\n$/, "");
 }
 
 interface RunResult {
@@ -56,7 +53,7 @@ async function compileAndRun(
     .update(source)
     .update(JSON.stringify(extraFiles))
     .update(sanitize ? "san" : "plain")
-    .update(lane === "c" ? "" : lane)
+    .update(lane)
     .digest("hex")
     .slice(0, 16);
   // Multi-module programs live OUTSIDE node_modules: the cache dir sits
@@ -77,10 +74,8 @@ async function compileAndRun(
   // for runtime-fence shapes only mixed dynamic graphs can spell (the
   // diagnostics suite's directive, applied to the run-and-observe lane).
   const dynamic = /^\/\/ @dynamic\s*$/.test(source.split("\n", 1)[0] ?? "");
-  // Pinned: the uncaught-STDERR line shape (SEMANTICS.md divergence 11) is
-  // pinned against the C reference; the LLVM lane's uncaught epilogue is
-  // llvm-differential's parity job, not this suite's. Off the legacy lanes
-  // the same programs build wasm-native (`lane` above).
+  // Pinned: the uncaught-STDERR line shape (SEMANTICS.md divergence 11) on
+  // the native build (`lane` above).
   const result = await compile(file, { outPath: join(outDir, name), outDir, sanitize, backend: lane, dynamic });
   if (!result.ok) {
     throw new Error(

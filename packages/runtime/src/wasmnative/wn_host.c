@@ -1485,11 +1485,13 @@ int32_t host_fsCall(int32_t op, int32_t aPtr, int32_t aLen, int32_t bPtr, int32_
   return rc;
 }
 
-/* ── tzCall: the zone Node would pick (ICU's choice; SEMANTICS.md S113),
- * the native lanes' scr_lib.c rule ─────────────────────────────────────── */
+/* ── tzCall: the zone Node would pick (ICU's choice; SEMANTICS.md S113) ── */
 enum { TZ_SYSTEM = 0, TZ_ZONE = 1, TZ_FIXED = 2 };
-static int tz_ready, tz_mode, tz_swap;
-static char tz_id[256], tz_env[260];
+static int tz_ready, tz_mode;
+/* tz_id: the zone picked (its name, for the name table); tz_env: "TZ=" and
+ * the absolute path of that zone's file, the one environment the C library
+ * sees while it answers for a TZ_ZONE. */
+static char tz_id[256], tz_env[PATH_MAX + 4];
 static long tz_raw_s;
 
 static int tz_valid_olson(const char *id) {
@@ -1499,52 +1501,84 @@ static int tz_valid_olson(const char *id) {
   while (i < max && id[i] >= '0' && id[i] <= '9') i++;
   return id[i] == '\0' || strcmp(id, "PST8PDT") == 0 || strcmp(id, "MST7MDT") == 0 || strcmp(id, "CST6CDT") == 0 || strcmp(id, "EST5EDT") == 0;
 }
-static int tz_zone_file(const char *id) {
+/* Whether zone `id` has a file in zoneinfo directory `dir`; with `out`
+ * (PATH_MAX bytes), also that file's absolute path. */
+static int tz_zone_file(const char *dir, const char *id, char *out) {
   if (id[0] == '\0' || id[0] == '/' || strstr(id, "..") != NULL) return 0;
-  const char *dir = getenv("TZDIR");
-  if (dir == NULL || dir[0] == '\0') dir = "/usr/share/zoneinfo";
   char path[PATH_MAX];
   if ((size_t)snprintf(path, sizeof path, "%s/%s", dir, id) >= sizeof path) return 0;
   struct stat st;
-  return stat(path, &st) == 0 && S_ISREG(st.st_mode);
+  if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) return 0;
+  return out == NULL || realpath(path, out) != NULL;
 }
+/* ICU drops these prefixes from a zone name, from TZ and from
+ * /etc/localtime's path alike (measured under Node v24.18.1). */
+static const char *tz_strip_prefix(const char *id) {
+  return strncmp(id, "posix/", 6) == 0 || strncmp(id, "right/", 6) == 0 ? id + 6 : id;
+}
+/* The names ICU's zone data (tz 2024b on) makes links, read as their
+ * targets when `dir` has the target. A C library whose tzdata keeps them as
+ * their own zones (Debian and Ubuntu do) would otherwise give their old
+ * rules: no local mean time before 1883 for EST5EDT, no history at all for
+ * EST, none before 1977 for CET, MET, EET and WET. Sorted by name. */
+static const char *tz_icu_link(const char *dir, const char *id) {
+  static const char *const links[][2] = {
+      {"CET", "Europe/Brussels"},     {"CST6CDT", "America/Chicago"},   {"EET", "Europe/Athens"},
+      {"EST", "America/Panama"},      {"EST5EDT", "America/New_York"},  {"HST", "Pacific/Honolulu"},
+      {"MET", "Europe/Brussels"},     {"MST", "America/Phoenix"},       {"MST7MDT", "America/Denver"},
+      {"PST8PDT", "America/Los_Angeles"}, {"WET", "Europe/Lisbon"},
+  };
+  for (size_t i = 0; i < sizeof links / sizeof links[0]; i++)
+    if (strcmp(id, links[i][0]) == 0 && tz_zone_file(dir, links[i][1], NULL)) return links[i][1];
+  return id;
+}
+/* Picks the zone, and the file its offsets come from. A zone named by TZ is
+ * looked up where the C library looks (TZDIR, else /usr/share/zoneinfo);
+ * the system zone, with TZ unset or a POSIX rule string, in the zoneinfo
+ * directory /etc/localtime resolves into. Either name may have lost a
+ * prefix or been read as its link target, so the C library is never left
+ * to find the file itself: tz_localtime hands it this file's absolute
+ * path, which needs neither TZDIR nor the name it was found by. */
 static void tz_resolve(void) {
   tz_ready = 1;
   tz_mode = TZ_SYSTEM;
-  tz_swap = 0;
   tzset();
   const char *tz = getenv("TZ");
-  const char *id = NULL;
-  char link[PATH_MAX];
+  const char *id;
+  char file[PATH_MAX];
   if (tz != NULL && tz_valid_olson(tz)) {
+    const char *dir = getenv("TZDIR");
+    if (dir == NULL || dir[0] == '\0') dir = "/usr/share/zoneinfo";
     if (*tz == ':') tz++;
-    if (strncmp(tz, "posix/", 6) == 0 || strncmp(tz, "right/", 6) == 0) tz += 6;
-    if (strlen(tz) >= sizeof tz_id) return;
-    strcpy(tz_id, tz);
-    if (!tz_zone_file(tz)) {
+    id = tz_icu_link(dir, tz_strip_prefix(tz));
+    if (strlen(id) >= sizeof tz_id) return;
+    strcpy(tz_id, id);
+    if (!tz_zone_file(dir, id, file)) {
       tz_mode = TZ_FIXED;
       tz_raw_s = -timezone;
       return;
     }
-    id = tz_id;
-  } else if (realpath("/etc/localtime", link) != NULL) {
-    const char *tail = strstr(link, "/zoneinfo/");
-    if (tail != NULL && tz_valid_olson(tail + 10) && tz_zone_file(tail + 10) && strlen(tail + 10) < sizeof tz_id) {
-      strcpy(tz_id, tail + 10);
-      id = tz_id;
-    }
+  } else {
+    char link[PATH_MAX];
+    if (realpath("/etc/localtime", link) == NULL) return;
+    char *tail = strstr(link, "/zoneinfo/");
+    if (tail == NULL) return;
+    tail[9] = '\0'; /* link is now the zoneinfo directory, tail + 10 the name */
+    const char *name = tz_strip_prefix(tail + 10);
+    if (!tz_valid_olson(name)) return;
+    id = tz_icu_link(link, name);
+    if (strlen(id) >= sizeof tz_id || !tz_zone_file(link, id, file)) return;
+    strcpy(tz_id, id);
   }
-  if (id == NULL) return;
   tz_mode = TZ_ZONE;
-  const char *real = getenv("TZ");
-  if (real != NULL && strcmp(real, id) != 0) {
-    snprintf(tz_env, sizeof tz_env, "TZ=%s", id);
-    tz_swap = 1;
-  }
+  snprintf(tz_env, sizeof tz_env, "TZ=%s", file);
 }
 static int tz_localtime(time_t s, struct tm *tm) {
   if (!tz_ready) tz_resolve();
-  if (tz_swap) {
+  if (tz_mode == TZ_ZONE) {
+    /* Only TZ, so nothing else in the environment (TZDIR included) can
+     * change which file the C library reads; environ is restored before
+     * anything else runs, so process.env never sees it. */
     char *envp[2] = {tz_env, NULL};
     char **saved = environ;
     environ = envp;

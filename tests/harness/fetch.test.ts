@@ -14,9 +14,11 @@
  * connection-refused rejection (TypeError "fetch failed", Node's
  * message).
  *
- * SCRIPTC_SAN=1 rebuilds with ASan + the RC audit: transfer/socket handle
- * hygiene and the island's zero-live-allocations teardown audit run over
- * every case.
+ * The programs build wasm-native, the native build. Fixtures that embed
+ * npm code are refused by the WasmGC tier today (module:embedded) and
+ * pinned by that refusal (WASM_NATIVE_REFUSED, refusal-pins.ts): exact
+ * both ways, so a fixture the tier learns to build fails until it joins
+ * the differential.
  */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -29,6 +31,7 @@ import { compile } from "@tsinter/compiler";
 // the IDENTICAL routes standalone inside its container.
 // eslint-disable-next-line import/no-relative-packages
 import { startFetchServers } from "../fixtures/fetch/servers.mjs";
+import { expectPinsNameFixtures, expectRefusal } from "./refusal-pins.js";
 
 const execFileAsync = promisify(execFile);
 const repoRoot = join(import.meta.dirname, "../..");
@@ -51,10 +54,10 @@ beforeAll(async () => {
 
   // Every child below inherits POISONED proxy env pointing at the refused
   // port: Node's fetch ignores http_proxy/https_proxy without the
-  // NODE_USE_ENV_PROXY=1 opt-in, and the embedded runtime must match
-  // (libcurl's default is to honor them) — so every case in this file
-  // doubles as the regression test for that parity, and any fixture that
-  // DID consult the env would fail loudly instead of leaving the machine.
+  // NODE_USE_ENV_PROXY=1 opt-in, and the native build must match — so
+  // every case in this file doubles as the regression test for that
+  // parity, and any fixture that DID consult the env would fail loudly
+  // instead of leaving the machine.
   process.env["http_proxy"] = refusedUrl;
   process.env["https_proxy"] = refusedUrl;
   process.env["HTTP_PROXY"] = refusedUrl;
@@ -91,7 +94,18 @@ async function runBinary(
   }
 }
 
-async function build(entry: string): Promise<string> {
+/** The fixtures the wasm-native build refuses today, with the refusal
+ * each draws (refusal-pins.ts). Until N4 they ran on the legacy c lane. */
+const WASM_NATIVE_REFUSED: Record<string, string> = {
+  "abort-signal": "SC3001 module:embedded",
+  "fetch-cause": "SC3001 module:embedded",
+  "fetch-suite": "SC3001 module:embedded",
+  "island-http": "SC3001 module:embedded",
+  "patched-global-fetch": "SC3001 module:embedded",
+  "sse-eventsource": "SC3001 module:embedded",
+};
+
+async function compileFixture(entry: string): ReturnType<typeof compile> {
   const hash = createHash("sha256");
   const inputs = [
     entry,
@@ -106,11 +120,15 @@ async function build(entry: string): Promise<string> {
     outDir,
     sanitize,
     dynamic: true,
-    // Pinned: real-socket fixtures — the compiled lane stays the C
-    // reference so a diff is fetch behavior, never a backend-lane change
-    // (npm.test.ts rides the default and covers the fallback at scale).
-    backend: "c",
+    // Pinned: real-socket fixtures — the compiled lane stays fixed so a
+    // diff is fetch behavior, never a backend-lane change.
+    backend: "wasm-native",
   });
+  return result;
+}
+
+async function build(entry: string): Promise<string> {
+  const result = await compileFixture(entry);
   if (!result.ok) {
     throw new Error(
       "fetch fixture failed to compile:\n" +
@@ -123,6 +141,10 @@ async function build(entry: string): Promise<string> {
 const cases = globSync(join(fixturesRoot, "cases/*/main.ts"))
   .sort()
   .map((entry) => ({ name: entry.split("/").at(-2)!, entry }));
+
+test("every WASM_NATIVE_REFUSED pin names a fetch fixture", () => {
+  expectPinsNameFixtures(WASM_NATIVE_REFUSED, cases.map((c) => c.name));
+});
 
 describe(`proxy env opt-in (NODE_USE_ENV_PROXY${sanitize ? ", sanitized" : ""})`, () => {
   // The other half of the proxy parity: WITH NODE_USE_ENV_PROXY=1 both
@@ -152,6 +174,11 @@ describe(`proxy env opt-in (NODE_USE_ENV_PROXY${sanitize ? ", sanitized" : ""})`
 
 describe(`fetch differential (${cases.length} programs${sanitize ? ", sanitized" : ""})`, () => {
   test.for(cases.map((c) => [c.name, c] as const))("%s", async ([, c]) => {
+    const refusal = WASM_NATIVE_REFUSED[c.name];
+    if (refusal !== undefined) {
+      expectRefusal(await compileFixture(c.entry), refusal, c.name);
+      return;
+    }
     const binary = await build(c.entry);
     const argv = [baseUrl, refusedUrl];
     const [nodeRes, nativeRes] = await Promise.all([

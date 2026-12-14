@@ -15,7 +15,7 @@
  *      failure, and the flag never changes a flagless build.
  *
  * The flag defaults OFF: nothing here touches the production npm/island
- * lanes (npm.test.ts, vercel-e2e.test.ts pin those). */
+ * lanes (npm.test.ts pins those). */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { globSync, mkdirSync, readFileSync } from "node:fs";
@@ -23,7 +23,6 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, test } from "vitest";
 import { analyze, compile } from "@tsinter/compiler";
-import { LEGACY_LANES } from "./legacy-lanes.js";
 import { runWasm } from "../../packages/compiler/test/wasm-host.js";
 
 const execFileAsync = promisify(execFile);
@@ -32,10 +31,8 @@ const fixturesRoot = join(repoRoot, "tests/fixtures");
 const pilotRoot = join(fixturesRoot, "npm-static");
 const cacheDir = join(repoRoot, "node_modules/.cache/scriptc-tests");
 const sanitize = process.env["SCRIPTC_SAN"] === "1";
-/** The c lane (and the flagless default) is legacy (legacy-lanes.ts): by
- * default the pilots build wasm-native. SCRIPTC_LEGACY_LANES=1 restores the
- * c-pinned builds and the flagless workspace build. */
-const lane = LEGACY_LANES ? "c" : "wasm-native";
+/** The pilots build wasm-native, the native build. */
+const lane = "wasm-native";
 
 interface RunResult {
   stdout: Buffer;
@@ -71,7 +68,7 @@ async function buildStatic(entry: string, npmStatic: string[] | "auto"): Promise
   const key = hash
     .update(npmStatic === "auto" ? "auto" : npmStatic.join(","))
     .update(sanitize ? "san" : "plain")
-    .update(lane === "c" ? "" : lane)
+    .update(lane)
     .digest("hex")
     .slice(0, 16);
   const outDir = join(cacheDir, `npm-static-${key}`);
@@ -344,9 +341,9 @@ describe(`npm-static pilots${sanitize ? " (sanitized)" : ""}`, () => {
     // Flavor-split like every fixed-name build dir: the other flavor's
     // concurrent suite runs this same test (with a different sanitize
     // flag, even) and must not share the dir.
-    const outDir = join(cacheDir, `npm-static-workspace-${sanitize ? "san" : "plain"}${LEGACY_LANES ? "" : "-wn"}`);
+    const outDir = join(cacheDir, `npm-static-workspace-${sanitize ? "san" : "plain"}-wn`);
     mkdirSync(outDir, { recursive: true });
-    const result = await compile(entry, { outPath: join(outDir, "program"), outDir, sanitize, npmStatic: ["wslinked"], ...(LEGACY_LANES ? {} : { backend: "wasm-native" as const }) });
+    const result = await compile(entry, { outPath: join(outDir, "program"), outDir, sanitize, npmStatic: ["wslinked"], backend: lane });
     if (!result.ok) throw new Error(result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
     const [nodeRes, nativeRes] = await Promise.all([
       runBinary("node", [entry]),
