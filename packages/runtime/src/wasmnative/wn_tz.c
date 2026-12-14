@@ -274,15 +274,12 @@ double host_tzCall(int32_t op, double ms, int32_t ptr, int32_t len) {
   if (op == 0) return tz_offset_ms(ms);
   if (op == 1) {
     if (!tz_ready) tz_resolve();
-    /* a zone prints its name for its DST flag; a fixed zone its name, or
+    /* a zone prints its name for ICU's DST flag; a fixed zone its name, or
      * ICU's GMT format, which fails (an empty name) at 24 hours or more */
     char buf[64];
     const char *name;
     if (tz_mode == TZ_ZONE) {
-      int32_t off;
-      int dst;
-      tz_local(tz_seconds(ms), &off, &dst);
-      name = scr_zone_name_strs[dst ? tz_row->dst_name : tz_row->std_name];
+      name = scr_zone_name_strs[wn_tz_name_dst(&tz_zone, tz_seconds(ms)) ? tz_row->dst_name : tz_row->std_name];
     } else if (tz_fixed_name != NULL) {
       name = tz_fixed_name;
     } else {

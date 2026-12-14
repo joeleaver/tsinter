@@ -17,6 +17,14 @@ DST, so the C library's standard offset is +01:00 where ICU's (which reads
 the rearguard format) is 0. `wasmnative-tzhost.test.ts` reads it under the
 name `Eire`, which ICU keeps only when the two agree.
 
+`plain/Africa/Windhoek`, `plain/Africa/Casablanca` and `plain/Europe/Prague`
+are from the same package, all main format (negative DST in Windhoek
+1994-2017, in Morocco's Ramadan months since 2018, in Prague's winter
+1946-47). `rearguard/` holds the same four zones from Ubuntu 24.04's
+`tzdata` 2026f-0ubuntu0.24.04.1, which ships the rearguard format, ICU's:
+no negative DST, GMT Dublin's standard time. `wasmnative-tzhost.test.ts`
+checks the zone names the runner prints from either against Node.
+
 `right-expiring/America/Chicago` is the same zone from Ubuntu 24.04's
 `tzdata-legacy` 2026f-0ubuntu0.24.04.1: its zic ends a leap-second file
 at the leap-second table's expiry (2027-06-28) with an empty footer, so the

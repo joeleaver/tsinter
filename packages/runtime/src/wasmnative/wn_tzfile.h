@@ -78,6 +78,8 @@ typedef struct {
   /* the C library's standard offset for this zone (glibc's -timezone):
    * the last standard type a transition starts */
   int32_t c_std_off;
+  /* ICU's DST flag for each transition's period (wn_tz_name_dst) */
+  uint8_t *name_dst;
 } WnTz;
 
 /* Reads the TZif file at `path` into *z. Answers 0 (and leaves *z UTC) when
@@ -89,6 +91,14 @@ int wn_tz_load_named(const char *name, WnTz *z);
 void wn_tz_free(WnTz *z);
 /* The offset east of UTC and the DST flag in force at POSIX second t. */
 void wn_tz_lookup(const WnTz *z, int64_t t, int32_t *utoff, int *isdst);
+/* The DST flag ICU's data gives zone z at POSIX second t, which picks the
+ * name Node prints (SEMANTICS.md S113). ICU's zones come from tzdata's
+ * rearguard format, which has no negative DST: where a main-format file
+ * says standard time is the summer offset and the winter one is DST
+ * (Europe/Dublin since 1971, Africa/Windhoek 1994-2017, Morocco's Ramadan
+ * months), this answers the flags the other way round, as ICU has them. A
+ * rearguard file's flags are answered as they are. */
+int wn_tz_name_dst(const WnTz *z, int64_t t);
 
 /* POSIX TZ strings (wn_tzrule.c). */
 void wn_tz_parse_posix(const char *s, WnTzPosix *p);

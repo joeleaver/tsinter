@@ -27,6 +27,7 @@ void wn_tz_free(WnTz *z) {
   free(z->types);
   free(z->abbrs);
   free(z->glibc_spec);
+  free(z->name_dst);
   tz_utc(z);
 }
 
@@ -96,6 +97,66 @@ static int64_t leap_corr(const uint8_t *leaps, size_t nleap, size_t tw, int64_t 
     corr = (int32_t)be32(p + tw);
   }
   return corr;
+}
+
+/* Footer rule r has negative DST: its DST offset is behind its standard
+ * one (main-format Dublin's "IST-1GMT0,M10.5.0,M3.5.0/1"). */
+static int rule_negative(const WnTzRule *r) {
+  return r->has_dst && r->dst_off < r->std_off;
+}
+
+/* z->name_dst (wn_tz_name_dst). A DST period is negative DST when the
+ * nearest standard periods on both sides of it (the footer's standard time
+ * past the last transition) are both ahead of it: rearguard makes that
+ * dip the standard time. A standard period between two negative DST
+ * periods (the footer's DST counting after the last transition) is then
+ * rearguard's DST. A standard period beside only one dip keeps its flag:
+ * a zone's standard offset changing (Dublin's IST as standard time from
+ * 1968 to 1971, before its first negative winter) is standard time in
+ * both formats. */
+static void name_flags(WnTz *z) {
+  size_t n = z->ntrans;
+  z->name_dst = malloc(n ? n : 1);
+  uint8_t *neg = calloc(n ? n : 1, 1);
+  int32_t *next_std = malloc((n ? n : 1) * sizeof *next_std);
+  uint8_t *has_next = malloc(n ? n : 1);
+  if (!z->name_dst || !neg || !next_std || !has_next) abort();
+  /* the nearest standard period after each transition's */
+  int have = z->has_rule;
+  int32_t std = z->rule.std_off;
+  for (size_t k = n; k-- > 0;) {
+    has_next[k] = (uint8_t)have;
+    next_std[k] = std;
+    const WnTzType *ty = &z->types[z->idx[k]];
+    if (!ty->isdst) {
+      have = 1;
+      std = ty->utoff;
+    }
+  }
+  /* the nearest standard period before (type 0 before the first) */
+  have = n > 0 && !z->types[0].isdst;
+  std = n > 0 ? z->types[0].utoff : 0;
+  for (size_t k = 0; k < n; k++) {
+    const WnTzType *ty = &z->types[z->idx[k]];
+    if (ty->isdst) {
+      neg[k] = (uint8_t)(have && has_next[k] && std > ty->utoff && next_std[k] > ty->utoff);
+    } else {
+      have = 1;
+      std = ty->utoff;
+    }
+  }
+  for (size_t k = 0; k < n; k++) {
+    const WnTzType *ty = &z->types[z->idx[k]];
+    if (ty->isdst) z->name_dst[k] = !neg[k];
+    else {
+      int before = k > 0 && neg[k - 1];
+      int after = k + 1 < n ? neg[k + 1] : z->has_rule && rule_negative(&z->rule);
+      z->name_dst[k] = (uint8_t)(before && after);
+    }
+  }
+  free(neg);
+  free(next_std);
+  free(has_next);
 }
 
 int wn_tz_load_file(const char *path, WnTz *z) {
@@ -184,6 +245,7 @@ int wn_tz_load_file(const char *path, WnTz *z) {
     }
   }
   free(b);
+  name_flags(z);
   return 1;
 bad_z:
   wn_tz_free(z);
@@ -229,4 +291,24 @@ void wn_tz_lookup(const WnTz *z, int64_t t, int32_t *utoff, int *isdst) {
   }
   *utoff = z->types[ty].utoff;
   *isdst = z->types[ty].isdst;
+}
+
+int wn_tz_name_dst(const WnTz *z, int64_t t) {
+  if (z->ntrans == 0 || t >= z->trans[z->ntrans - 1]) {
+    if (z->has_rule) {
+      int32_t off;
+      int dst;
+      wn_tz_rule_lookup(&z->rule, t, &off, &dst);
+      return dst ^ rule_negative(&z->rule);
+    }
+    if (z->ntypes == 0) return 0;
+  }
+  if (z->ntrans == 0 || t < z->trans[0]) return z->types[0].isdst;
+  size_t lo = 0, hi = z->ntrans; /* trans[lo] <= t < trans[hi] */
+  while (hi - lo > 1) {
+    size_t mid = lo + (hi - lo) / 2;
+    if (t < z->trans[mid]) hi = mid;
+    else lo = mid;
+  }
+  return z->name_dst[lo];
 }

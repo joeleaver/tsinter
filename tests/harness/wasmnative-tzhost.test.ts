@@ -2,7 +2,8 @@
  * through a small driver (tests/fixtures/wn-tz-host/host.c) that stands in
  * for the module: what it answers when the zone's file cannot be read, for
  * instants outside the contract's range, for the ids ICU keeps or fixes by
- * its own raw offset, and for TZ rule strings with fields out of range. The
+ * its own raw offset, for zone names in either tzdata format, and for TZ
+ * rule strings with fields out of range. The
  * driver is built with ASan and UBSan. tz-matrix.test.ts is the
  * end-to-end check against Node; wasmnative-tzfile.test.ts checks the
  * reader underneath. */
@@ -196,6 +197,46 @@ describe("ICU's raw offset decides a 3- or 4-letter id (S113)", () => {
     expect(ids).toContain("PST");
     for (const id of ids) expect([id, ...runnerYear(id)]).toEqual([id, ...nodeYear(id)]);
   });
+});
+
+/* Node names a zone by ICU's DST flag, from ICU's own data, which tzdata's
+ * rearguard format makes: no negative DST. A main-format file (Europe/
+ * Dublin's GMT a negative DST since 1971; Windhoek's WAT 1994-2017;
+ * Morocco's Ramadan months since 2018) carries the flags the other way
+ * round, and the runner turns them back (wn_tz_name_dst). Every day 1970-
+ * 2025 (the fixtures are tzdata 2026f, Node's ICU 2026b: their 2026 rules
+ * differ), main format (plain/, Ubuntu 26.04) and rearguard (rearguard/,
+ * Ubuntu 24.04), against Node. Two runs of days the main format cannot
+ * tell apart (S113): it changes Windhoek's flag at 2017-09-03 where
+ * rearguard does on 10-24, and makes Casablanca's winter 2018-19 standard
+ * time after a flag-only change, as Dublin's 1968-71 is. */
+describe("zone names follow ICU's DST flag in either data format (S113)", () => {
+  const unsettled: Record<string, [string, string]> = {
+    "plain Africa/Windhoek": ["2017-09-03", "2017-10-23"],
+    "plain Africa/Casablanca": ["2018-10-28", "2019-05-04"],
+  };
+  const days: number[] = [];
+  for (let t = Date.UTC(1970, 0, 1, 12); t < Date.UTC(2026, 0, 1); t += 86400000) days.push(t);
+  for (const format of ["plain", "rearguard"]) {
+    for (const zone of ["Europe/Dublin", "Africa/Windhoek", "Africa/Casablanca", "Europe/Prague"]) {
+      test(`${format} ${zone}`, () => {
+        const dir = join(repoRoot, "tests/fixtures/wn-tz-oracle", format);
+        const src = `for (let t = ${days[0]}; t < ${days[days.length - 1] + 1}; t += 86400000) { const d = new Date(t); console.log(String(-d.getTimezoneOffset() * 60000)); console.log(/\\((.*)\\)$/.exec(String(d))[1]); }`;
+        const node = execFileSync(process.execPath, ["-e", src], { encoding: "utf8", maxBuffer: 1 << 26, env: { ...process.env, TZ: zone, TZDIR: dir, LC_ALL: "C" } }).trimEnd().split("\n");
+        const runner = ask([`Z ${zone}`, ...days.flatMap((t) => [`O ${t}`, `N ${t}`])], { TZDIR: dir }).slice(1);
+        expect(runner.length).toBe(node.length);
+        const differ: string[] = [];
+        for (let i = 0; i < days.length; i++) {
+          const day = new Date(days[i]!).toISOString().slice(0, 10);
+          expect([day, runner[2 * i]]).toEqual([day, node[2 * i]]);
+          if (runner[2 * i + 1] !== node[2 * i + 1]) differ.push(day);
+        }
+        const run = unsettled[`${format} ${zone}`];
+        const want = run === undefined ? [] : days.map((t) => new Date(t).toISOString().slice(0, 10)).filter((d) => d >= run[0] && d <= run[1]);
+        expect(differ).toEqual(want);
+      });
+    }
+  }
 });
 
 /* The system zone, in a user and mount namespace whose /etc is this one's

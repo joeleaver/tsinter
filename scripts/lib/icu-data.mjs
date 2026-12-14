@@ -193,5 +193,21 @@ export function icuZoneinfo(items = loadIcuItems()) {
     for (let k = 0; k < e.trans.length && e.trans[k] <= t; k++) type = e.typeMap[k];
     return e.typeOffsets[type * 2];
   };
-  return { version: z.TZVersion, ids: z.Names, zones, rawAt };
+  /* rawAt at each of `secs` (ascending POSIX seconds), in one pass */
+  const rawSeries = (id, secs) => {
+    const e = data(id);
+    const finalStart = e.finalRule !== undefined ? Date.UTC(e.finalYear, 0, 1) / 1000 : Infinity;
+    const lastTrans = e.trans.length === 0 ? -Infinity : e.trans[e.trans.length - 1];
+    const out = new Array(secs.length);
+    let k = 0;
+    let type = 0;
+    for (let i = 0; i < secs.length; i++) {
+      const t = secs[i];
+      if (i > 0 && t < secs[i - 1]) throw new Error("rawSeries: instants out of order");
+      while (k < e.trans.length && e.trans[k] <= t) type = e.typeMap[k++];
+      out[i] = e.finalRule !== undefined && t >= finalStart && t >= lastTrans ? e.finalRaw : e.typeOffsets[type * 2];
+    }
+    return out;
+  };
+  return { version: z.TZVersion, ids: z.Names, zones, rawAt, rawSeries };
 }

@@ -9305,8 +9305,9 @@ and the `GMT±hhmm` field. Its `Date#toString` name is Node's (board #283): V8 p
 standard or daylight name by ICU's DST flag, after mapping an instant before 1970 or past 2^31 seconds
 to the "equivalent" instant in 2008-2035 with the same leap-ness and January-1 weekday — which is why
 Node prints Chicago in July 1800 as "(Central Daylight Time)" at a local-mean-time offset — and the
-native lanes read the C library's DST flag at that same equivalent instant and look the name up in
-`scr_zone_names.h`, generated from Node by `scripts/gen-zone-names.mjs`.
+native lanes read ICU's DST flag from the zone file at that same equivalent instant (the file's flag,
+turned back where a main-format file has negative DST: (b)) and look the name up in
+`scr_zone_names.h`, generated from Node and its ICU data by `scripts/gen-zone-names.mjs`.
 
 **Which zone a TZ value selects** is ICU's choice (TimeZone::detectHostTimeZone), not the C library's,
 and both the native lanes (scr_lib.c `scr_tz_resolve`, offsets and names alike) and the harness's wasm
@@ -9395,10 +9396,17 @@ transition's type there, as glibc does: Chicago stays on CDT from that June on.
   Africa/Casablanca's and Africa/El_Aaiun's; two instants of America/Havana's), and ICU's seven
   `SystemV/` zones without DST, which no tzdata ships ((c)). A leap-second file with an empty footer
   keeps its last type past its last transition (above), where ICU's zone goes on with the rules.
-- **(b) Names follow the C library's DST flag (native).** Where it differs from ICU's for an instant,
-  the other of the zone's two names prints: negative DST in the main data format (Europe/Dublin
-  1970-1971, Africa/Windhoek before 2017, Africa/Casablanca), and tzdata version differences — 13 zones
-  in the measurement above, counted per zone in the generated header. The names are English: Node's
+- **(b) Names follow ICU's DST flag as the zone file shows it (native).** ICU's data is tzdata's
+  rearguard format, which has no negative DST; the runner reads the file's flag and turns it back
+  where a main-format file has negative DST (wn_tzfile.c `wn_tz_name_dst`: Europe/Dublin's GMT since
+  1971, Africa/Windhoek's WAT 1994-2017, Morocco's Ramadan months), so a main-format file and a
+  rearguard one name the same days alike. Where the file cannot tell, the other of the zone's two
+  names prints: the main format moves Windhoek's flag on 2017-09-03 where rearguard does on 10-24, and
+  makes Casablanca's and El Aaiun's 2018-10-28 to 2019-05-04 standard time after a change of flag
+  alone, as Dublin's 1968-1971 is; and where the two data sets' rules differ ((a): the Canadian
+  provinces after 2026, Morocco's 2026). Measured over every day 1970-2037 of the 594 ids longer than
+  four letters on this box's tzdata (2026f, main format), on the days whose offsets agree: names
+  differ in those zones on those days only. The names are English: Node's
   follow the locale (`LANG=de_DE.UTF-8` prints "(Mitteleuropäische Normalzeit)"), the native lanes
   print the en-US name under every locale.
 - **(c) Zone CHOICE (native).** A TZ that ICU takes as a zone id whose file this machine lacks (and
@@ -9440,7 +9448,9 @@ glibc, for every zone name and the TZ values glibc reads as rules, half-parsed o
 `wasmnative-tzhost.test.ts` (its tzCall over an unreadable zone file and over files cut inside their
 footer, against Node over the same bytes, NaN and out-of-range instants, every 3- and 4-letter id ICU
 knows, `TZ=Eire` over a main-format Dublin file, `/etc/localtime` a copy of Dublin's file under three
-TZ values, and TZ rule strings with fields out of range, with and without `/etc/localtime`; its driver
+TZ values, the names of every day 1970-2025 of Dublin, Windhoek, Casablanca and Prague from
+main-format and rearguard files, and TZ rule strings with fields out of range, with and without
+`/etc/localtime`; its driver
 runs under ASan and UBSan) and `wasmnative-no-env-write.test.ts` (no runner source writes
 the environment), with the fetch case `tz-concurrent` (local time while a lookup thread runs). Broken once by
 hand: the max of the two offsets turned into a min (static rows red, wasm included), the engine hook
