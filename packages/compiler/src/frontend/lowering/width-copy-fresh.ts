@@ -386,16 +386,23 @@ function tagTest(cx: WidthCx, u: UseSite): boolean {
   return unit && (op === "===" || op === "!==" || op === "==" || op === "!=");
 }
 
-/** Does the use run at most once per value the binding is given: in the
- * function of its one assignment, under exactly the loops that repeat
- * that assignment? (A copy in a loop the assignment is outside of, or in
- * another function reading a module-level binding, copies one original
- * again and again: a write through one copy is missing from the next.) */
+/** Does the use run at most once per value the binding is given? Its one
+ * assignment is a statement of a list, the use lies inside a LATER
+ * statement of that same list, in the same function, under exactly the
+ * loops that repeat the assignment. Statements of a list run in order, so
+ * every pass that reaches the use has just run the assignment. (A copy
+ * in a loop the assignment is outside of, after an assignment only some
+ * passes run — `if (k === 0) found = read()` — or in another function
+ * reading a module-level binding, copies one original again and again: a
+ * write through one copy is missing from the next.) */
 function onceUse(b: Binding, u: UseSite): boolean {
   const at = b.assignAt;
   if (at === undefined || at.length !== 1 || b.assigns.length !== 1) return false;
   const a = at[0]!;
-  return u.fn === a.fn && u.loops.length === a.loops.length && u.loops.every((l, i) => l === a.loops[i]);
+  if (u.fn !== a.fn || a.list === null || u.loops.length !== a.loops.length || !u.loops.every((l, i) => l === a.loops[i])) return false;
+  const j = u.anc.indexOf(a.parent);
+  if (j < 0 || j + 1 >= u.anc.length) return false;
+  return a.list.indexOf(u.anc[j + 1]) > a.idx;
 }
 
 /** The copy is the source binding's one use, beside tests of which value

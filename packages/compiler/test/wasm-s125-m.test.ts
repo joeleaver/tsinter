@@ -531,4 +531,20 @@ for (let k = 0; k < 4; k++) {
   out.push(take(found));
 }
 console.log(out.join(" "));`) },
+  { id: "S125-P14 an assignment only some loop passes run (`if (k === 0) found = read()`) keeps the copy's refusal", entry: "main.ts", refused: REC,
+    src: meshRead(`function read(): Found { return { positions: [1], normals: [1] }; }`,
+      `function main(): void {
+  let found!: Found;
+  for (let k = 0; k < 2; k++) { if (k === 0) found = read(); console.log(take(found)); }
+}
+main();`) },
+  { id: "S125-P15 a 'var' declared inside an 'if' and copied after it keeps the copy's refusal", entry: "main.ts", refused: REC,
+    src: meshRead(`function read(): Found { return { positions: [1], normals: [1] }; }`,
+      `function main(): void {
+  for (let k = 0; k < 2; k++) {
+    if (k === 0) { var found = read(); }
+    console.log(take(found!));
+  }
+}
+main();`) },
 ]);

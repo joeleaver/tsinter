@@ -65,7 +65,7 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
     // together here and nowhere else — width-copy-fresh.ts pairs them.)
     b.uses.push(useOf(cx, up, upKey));
     const scalarArm = cx.stack.slice(i + 1).some(([n]) => n["kind"] === "unionNarrow" && isScalar(n["type"] as IrType));
-    b.useAt.push({ fn: cx.curFn, up, key: upKey, child: i + 1 < cx.stack.length ? cx.stack[i + 1]![0] : r, loops: repeatLoops(cx), ...(scalarArm ? { scalarArm: true as const } : {}) });
+    b.useAt.push({ fn: cx.curFn, up, key: upKey, child: i + 1 < cx.stack.length ? cx.stack[i + 1]![0] : r, loops: repeatLoops(cx), anc: cx.stack.map(([n]) => n), ...(scalarArm ? { scalarArm: true as const } : {}) });
     if (up["kind"] === "recordSet" && upKey === "obj") b.fieldWrites = (b.fieldWrites ?? 0) + 1;
     // A chain of reads off the binding: the part it ends at, and that
     // part's own use.
@@ -123,14 +123,14 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
   let rest: Mode = PRINT_KINDS.has(k) || KEYS_KINDS.has(k) ? "r" : "w";
   switch (k) {
     case "varDecl":
-      if (r["init"]) noteAssign(cx, r["localId"] as string, r["init"] as IrExpr);
+      if (r["init"]) noteAssign(cx, r, r["localId"] as string, r["init"] as IrExpr);
       break;
     case "assign":
     case "assignExpr":
-      noteAssign(cx, r["localId"] as string, r["value"] as IrExpr);
+      noteAssign(cx, r, r["localId"] as string, r["value"] as IrExpr);
       break;
     case "incDec":
-      noteAssign(cx, r["localId"] as string, r as unknown as IrExpr);
+      noteAssign(cx, r, r["localId"] as string, r as unknown as IrExpr);
       break;
     case "closure":
       for (const c of (r["captures"] as string[] | undefined) ?? []) binding(cx, bkey(cx, cx.curFn, c)).captured = true;
@@ -296,10 +296,13 @@ function repeatLoops(cx: WidthCx): unknown[] {
 }
 
 /** A binding's assignment and where it runs. */
-function noteAssign(cx: WidthCx, localId: string, value: IrExpr): void {
+function noteAssign(cx: WidthCx, stmt: Record<string, unknown>, localId: string, value: IrExpr): void {
   const b = binding(cx, bkey(cx, cx.curFn, localId));
   b.assigns.push(value);
-  (b.assignAt ??= []).push({ fn: cx.curFn, loops: repeatLoops(cx) });
+  const [parent, key] = cx.stack[cx.stack.length - 1] ?? [null, ""];
+  const held = parent !== null ? parent[key] : undefined;
+  const list = Array.isArray(held) && held.includes(stmt) ? (held as unknown[]) : null;
+  (b.assignAt ??= []).push({ fn: cx.curFn, loops: repeatLoops(cx), parent, list, idx: list !== null ? list.indexOf(stmt) : -1 });
 }
 
 /** GH #307: a record's rest (noteRecordRest) and where it lands. */

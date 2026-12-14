@@ -12168,13 +12168,17 @@ a host import's result (never fresh: the host may keep it).
   The copy must also RUN once per value the binding is given, which (b)
   did not check before and which this amendment corrects for every
   fresh-result copy: in the function of the binding's one assignment,
-  under exactly the loops that repeat that assignment. A copy in a loop
-  the binding was assigned outside of, or in another function reading a
-  module-level binding, copies one original again and again, and a write
+  in a later statement of the statement list holding that assignment,
+  under exactly the loops that repeat it (statements of a list run in
+  order, so every pass reaching the copy has just run the assignment). A
+  copy in a loop the binding was assigned outside of, after an assignment
+  only some passes run (`if (k === 0) found = read()`, a `var` declared
+  inside an `if`), or in another function reading a module-level binding,
+  copies one original again and again, and a write
   through one copy is missing from the next (`const f = read(); for (…)
   take(f)` printed `0 0` where Node prints `0 1`). It now refuses by
   name, as any observable copy does.
-  **Tested by:** S125-P01 to S125-P13 in
+  **Tested by:** S125-P01 to S125-P15 in
   `packages/compiler/test/wasm-s125-m.test.ts` (both lanes).
 **Tested by:** `packages/compiler/test/wasm-s125-share.test.ts` (S125-*,
 both lanes); `packages/compiler/test/wasm-s125-frozen.test.ts` (S125-Z-*,

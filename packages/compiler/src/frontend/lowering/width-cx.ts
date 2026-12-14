@@ -69,6 +69,8 @@ export interface UseSite {
   /** The loops whose repeated parts (a body, a condition, an update)
    * enclose the use, outermost first (repeatLoops). */
   loops: readonly unknown[];
+  /** The IR nodes enclosing the use, outermost first. */
+  anc: readonly unknown[];
 }
 
 export interface Binding {
@@ -80,9 +82,11 @@ export interface Binding {
    * `b[i]`): the part's type and how that part is used. */
   parts: { t: IrType; use: Use; via?: string }[];
   assigns: IrExpr[];
-  /** Where each of `assigns` runs, in step with it: its function and the
-   * loops that repeat it (repeatLoops). */
-  assignAt?: { fn: string; loops: readonly unknown[] }[];
+  /** Where each of `assigns` runs, in step with it: its function, the
+   * loops that repeat it (repeatLoops), and the statement list holding it
+   * (`parent`'s list) with its index there (null: not a statement of a
+   * list). */
+  assignAt?: { fn: string; loops: readonly unknown[]; parent: unknown; list: readonly unknown[] | null; idx: number }[];
   captured: boolean;
   /** How many of the "other" uses are a field write ON the value
    * (`b.f = v`: the receiver of a recordSet), which neither prints it nor
