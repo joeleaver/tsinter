@@ -84,8 +84,8 @@ export interface Binding {
   assigns: IrExpr[];
   /** Where each of `assigns` runs, in step with it: its function, the
    * loops that repeat it (repeatLoops), and the statement list holding it
-   * (`parent`'s list) with its index there (null: not a statement of a
-   * list). */
+   * (`parent`'s list; `parent` null: the function body itself) with its
+   * index there (`list` null: not a statement of a list). */
   assignAt?: { fn: string; loops: readonly unknown[]; parent: unknown; list: readonly unknown[] | null; idx: number }[];
   captured: boolean;
   /** How many of the "other" uses are a field write ON the value
@@ -184,6 +184,8 @@ export interface WidthCx {
   curThis: string | null;
   /** The top-level statement of the function being visited. */
   curTop: number;
+  /** The body (statement list) of the function being visited. */
+  curBody: readonly unknown[];
   /** The function being visited builds a fresh value (BUILDER) or is an
    * array helper whose write is noted at its call (ARG_MUTATOR): its own
    * writes are not noted. */
@@ -281,6 +283,7 @@ export function newWidthCx(L: Lowerer, functions: IrFunction[], byName: Map<stri
     curFn: "",
     curThis: null,
     curTop: 0,
+    curBody: [],
     building: false,
     stack: [],
     foldedKeys: new Set<string>(),

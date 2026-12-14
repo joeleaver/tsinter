@@ -299,8 +299,11 @@ function repeatLoops(cx: WidthCx): unknown[] {
 function noteAssign(cx: WidthCx, stmt: Record<string, unknown>, localId: string, value: IrExpr): void {
   const b = binding(cx, bkey(cx, cx.curFn, localId));
   b.assigns.push(value);
+  // The statement list holding it: an `if`/block/loop body (its node's
+  // array member — only statement lists hold assignments), or, at the
+  // top of the function, the function's own body.
   const [parent, key] = cx.stack[cx.stack.length - 1] ?? [null, ""];
-  const held = parent !== null ? parent[key] : undefined;
+  const held = parent !== null ? parent[key] : cx.curBody;
   const list = Array.isArray(held) && held.includes(stmt) ? (held as unknown[]) : null;
   (b.assignAt ??= []).push({ fn: cx.curFn, loops: repeatLoops(cx), parent, list, idx: list !== null ? list.indexOf(stmt) : -1 });
 }
@@ -552,6 +555,7 @@ export function collectUses(cx: WidthCx): void {
     cx.curFn = f.name;
     cx.curThis = f.name.endsWith(".constructor") ? (f.params[0]?.localId ?? null) : null;
     cx.building = BUILDER.test(f.name) || ARG_MUTATOR.test(f.name);
+    cx.curBody = f.body;
     f.body.forEach((st, i) => {
       cx.curTop = i;
       visit(cx, st, "t", null, "");

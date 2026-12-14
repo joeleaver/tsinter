@@ -400,8 +400,10 @@ function onceUse(b: Binding, u: UseSite): boolean {
   if (at === undefined || at.length !== 1 || b.assigns.length !== 1) return false;
   const a = at[0]!;
   if (u.fn !== a.fn || a.list === null || u.loops.length !== a.loops.length || !u.loops.every((l, i) => l === a.loops[i])) return false;
-  const j = u.anc.indexOf(a.parent);
-  if (j < 0 || j + 1 >= u.anc.length) return false;
+  // The statement of that list the use lies in: the top-level statement
+  // for the function body, else the parent's child on the use's path.
+  const j = a.parent === null ? -1 : u.anc.indexOf(a.parent);
+  if ((a.parent !== null && j < 0) || j + 1 >= u.anc.length) return false;
   return a.list.indexOf(u.anc[j + 1]) > a.idx;
 }
 
