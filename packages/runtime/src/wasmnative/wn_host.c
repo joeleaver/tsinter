@@ -1485,8 +1485,7 @@ int32_t host_fsCall(int32_t op, int32_t aPtr, int32_t aLen, int32_t bPtr, int32_
   return rc;
 }
 
-/* ── tzCall: the zone Node would pick (ICU's choice; SEMANTICS.md S113),
- * the native lanes' scr_lib.c rule ─────────────────────────────────────── */
+/* ── tzCall: the zone Node would pick (ICU's choice; SEMANTICS.md S113) ── */
 enum { TZ_SYSTEM = 0, TZ_ZONE = 1, TZ_FIXED = 2 };
 static int tz_ready, tz_mode, tz_swap;
 static char tz_id[256], tz_env[260];
@@ -1508,6 +1507,20 @@ static int tz_zone_file(const char *id) {
   struct stat st;
   return stat(path, &st) == 0 && S_ISREG(st.st_mode);
 }
+/* The names ICU's zone data (tz 2024b on) makes links, read as their
+ * targets. A C library whose tzdata keeps them as their own zones (Debian
+ * and Ubuntu do) would otherwise give their old rules: no local mean time
+ * before 1883 for EST5EDT, no history at all for EST. */
+static const char *tz_icu_link(const char *id) {
+  static const char *const links[][2] = {
+      {"CST6CDT", "America/Chicago"}, {"EST", "America/Panama"},        {"EST5EDT", "America/New_York"},
+      {"HST", "Pacific/Honolulu"},    {"MST", "America/Phoenix"},       {"MST7MDT", "America/Denver"},
+      {"PST8PDT", "America/Los_Angeles"},
+  };
+  for (size_t i = 0; i < sizeof links / sizeof links[0]; i++)
+    if (strcmp(id, links[i][0]) == 0 && tz_zone_file(links[i][1])) return links[i][1];
+  return id;
+}
 static void tz_resolve(void) {
   tz_ready = 1;
   tz_mode = TZ_SYSTEM;
@@ -1519,6 +1532,7 @@ static void tz_resolve(void) {
   if (tz != NULL && tz_valid_olson(tz)) {
     if (*tz == ':') tz++;
     if (strncmp(tz, "posix/", 6) == 0 || strncmp(tz, "right/", 6) == 0) tz += 6;
+    tz = tz_icu_link(tz);
     if (strlen(tz) >= sizeof tz_id) return;
     strcpy(tz_id, tz);
     if (!tz_zone_file(tz)) {
@@ -1529,8 +1543,9 @@ static void tz_resolve(void) {
     id = tz_id;
   } else if (realpath("/etc/localtime", link) != NULL) {
     const char *tail = strstr(link, "/zoneinfo/");
-    if (tail != NULL && tz_valid_olson(tail + 10) && tz_zone_file(tail + 10) && strlen(tail + 10) < sizeof tz_id) {
-      strcpy(tz_id, tail + 10);
+    const char *sys = tail == NULL ? NULL : tz_icu_link(tail + 10);
+    if (sys != NULL && tz_valid_olson(sys) && tz_zone_file(sys) && strlen(sys) < sizeof tz_id) {
+      strcpy(tz_id, sys);
       id = tz_id;
     }
   }

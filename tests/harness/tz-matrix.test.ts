@@ -58,7 +58,10 @@ const ZONES = [
   "JST-9",
   "<+0330>-3:30",
   "EST5EDT,M3.2.0,M11.1.0",
+  // Names ICU's data (tz 2024b on) makes links — EST5EDT to New York, EST
+  // to Panama — where Debian's and Ubuntu's tzdata keep the old rules.
   "EST5EDT",
+  "EST",
   "Asia/Tokyo/",
 ];
 
