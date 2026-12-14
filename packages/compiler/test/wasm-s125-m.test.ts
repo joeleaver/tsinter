@@ -489,7 +489,7 @@ const read = (i: number): Found | Other => i === 0 ? { positions: [0], normals: 
       `const c = (i: number): string => { const found = read(i); const n = "tag" in found ? 0 : take(found); return n + ":" + found.normals; };
 console.log(c(1));`) },
   { id: "S125-P08 an `in` test after the copy (a record arm's tag test, which reads keys) keeps the copy's refusal (review of PR 3)", entry: "main.ts",
-    refused: /SC1090 a '\{ positions: number\[\] \}' value where '\{ positions: number\[\]; tag\?: string \}' is expected: the slot would hold a COPY where JavaScript shares the object.*SEMANTICS\.md S125/,
+    refused: /SC1090 a '\{ positions: number\[\] \}' value where '\{ positions: number\[\]; tag: string \| undefined \}' is expected: the slot would hold a COPY where JavaScript shares the object.*SEMANTICS\.md S125/,
     src: `interface R { positions: number[]; tag?: string }
 type Found = { positions: number[] };
 type Other = { positions: number[]; tag: string };
