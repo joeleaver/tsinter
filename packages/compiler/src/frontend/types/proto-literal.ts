@@ -243,8 +243,19 @@ export function buildProtoLiteralIndex(
         if (ts.isIdentifier(n)) {
           const named = byName.get(n.text);
           if (named === undefined) return;
+          // `{ P }` names the property's symbol, and `export { P }` the
+          // export's: both still hand P on, so they read as references.
+          const parent = n.parent;
+          const shorthand = ts.isShorthandPropertyAssignment(parent) && parent.name === n;
+          const exported = ts.isExportSpecifier(parent) && ts.isExportDeclaration(parent.parent.parent) && parent.parent.parent.moduleSpecifier === undefined && (parent.propertyName ?? parent.name) === n;
+          const sym = shorthand ? checker.getShorthandAssignmentValueSymbol(parent) : checker.getSymbolAtLocation(n);
           for (const c of named) {
-            if (n === c.decl.name || checker.getSymbolAtLocation(n) !== c.symbol) continue;
+            if (n === c.decl.name) continue;
+            if (exported && n.getSourceFile() === c.decl.getSourceFile()) {
+              c.ok = false;
+              continue;
+            }
+            if (sym !== c.symbol) continue;
             const call: ts.Node = n.parent;
             if (ts.isCallExpression(call) && call.arguments.length === 2 && call.arguments[1] === n && isObjectStatic(checker, isStdlib, call, "setPrototypeOf")) {
               c.setSites.add(call);

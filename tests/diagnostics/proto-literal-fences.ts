@@ -38,3 +38,23 @@ const maybe: Thing | undefined = process.argv.length > 99 ? undefined : t;
 console.log(maybe?.get()); // optional call
 const r = Object.setPrototypeOf({ a: 2 } as Data, THING); // result as a value
 console.log(f, bound, r);
+
+// Element reads whose key may spell a method name: a const, a union of
+// literals, and a second literal whose records share Thing's data shape.
+const k = "add";
+console.log(typeof t[k]); // a const key
+const which: "a" | "get" = process.argv.length > 99 ? "a" : "get";
+console.log(t[which]); // a union key with a method arm
+interface Other {
+  readonly a: number;
+  peek(): number;
+}
+const OTHER = Object.freeze({
+  peek(this: Other): number {
+    return this.a;
+  },
+});
+const e: Data = { a: 3 };
+Object.setPrototypeOf(e, OTHER);
+const o = e as Other;
+console.log(o.peek(), typeof o["peek"]); // the second literal's method

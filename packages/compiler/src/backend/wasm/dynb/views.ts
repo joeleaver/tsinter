@@ -400,6 +400,28 @@ export const dynViewsPart = {
     });
   },
 
+  /** %w.dyn.viewInhSet(d) → i32: is d a record view whose record's
+   * prototype is a prototype literal (its VIEW_F5 accessor lists keys).
+   * Only where viewInhLive. */
+  viewInhSet(): number {
+    return this.cached("viewInhSet", [this.dynRef()], [I32], (idx) => {
+      const c = new Code();
+      const D = 1;
+      c.localGet(0);
+      c.call(this.viewInhKeys());
+      c.localTee(D);
+      c.refIsNull();
+      c.ifVoid();
+      c.i32Const(0);
+      c.return_();
+      c.end();
+      this.arrLen(c, (x) => this.arrPayload(x, (y) => y.localGet(D)));
+      c.i32Const(0);
+      c.i32Ne();
+      this.mb.setBody(idx, [this.dynRef()], c.bytes());
+    });
+  },
+
   /** %w.dyn.viewKeys(d) → a fresh ARR of a record view's own keys. */
   viewKeys(): number {
     return this.cached("viewKeys", [this.dynRef()], [this.dynRef()], (idx) => {
@@ -575,6 +597,7 @@ declare module "../dyn.js" {
     viewKeys: (typeof dynViewsPart)["viewKeys"];
     viewInhHas: (typeof dynViewsPart)["viewInhHas"];
     viewInhKeys: (typeof dynViewsPart)["viewInhKeys"];
+    viewInhSet: (typeof dynViewsPart)["viewInhSet"];
     viewGetK: (typeof dynViewsPart)["viewGetK"];
     viewSetK: (typeof dynViewsPart)["viewSetK"];
     viewArrSnap: (typeof dynViewsPart)["viewArrSnap"];

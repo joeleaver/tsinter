@@ -19,7 +19,7 @@ import { recordAttrsPass } from "../record-attrs/writes.js";
 import { hybridWritePass } from "../record-order/hybrid-writes.js";
 import { ENTRY_NAME, type LowerResult } from "../lower-api.js";
 import { PoisonError } from "../lower-errors.js";
-import { lowerProtoMethods } from "../proto-literal/methods.js";
+import { lowerProtoMethods, stampProtoMethods } from "../proto-literal/methods.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -295,7 +295,7 @@ export const lwLowerProgramPart = {
             sourceFile: this.entry.fileName,
             functions,
             classes: artifacts.classes,
-            records: artifacts.records,
+            records: stampProtoMethods(this, artifacts.records),
             unions: artifacts.unions,
             globals: this.globalsList,
             ...(this.npmEmbedded ? { embedded: this.npmEmbedded } : {}),

@@ -40,7 +40,7 @@ proto-literal-fences.ts:33:15 - error SC1090: 'bind' on the prototype-literal me
      |               ^~~~~~~~~~~~~
   34 | for (const k in t) console.log(k); // for-in
 
-proto-literal-fences.ts:34:17 - error SC1090: a for-in loop over a 'Thing', whose prototype may be a prototype literal with enumerable methods (SEMANTICS.md S161) are not supported yet
+proto-literal-fences.ts:34:17 - error SC1090: a for-in loop over a 'Thing' (its prototype may be a prototype literal, whose methods are enumerable) (SEMANTICS.md S161) is not supported yet
 
   33 | const bound = t.get.bind(t);
   34 | for (const k in t) console.log(k); // for-in
@@ -67,3 +67,24 @@ proto-literal-fences.ts:39:11 - error SC1090: the result of Object.setPrototypeO
   39 | const r = Object.setPrototypeOf({ a: 2 } as Data, THING); // result as a value
      |           ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   40 | console.log(f, bound, r);
+
+proto-literal-fences.ts:45:20 - error SC1090: the prototype-literal method 'Thing.add' read as a value (method extraction or identity; call it directly) (SEMANTICS.md S161) is not supported yet
+
+  44 | const k = "add";
+  45 | console.log(typeof t[k]); // a const key
+     |                    ^~~~
+  46 | const which: "a" | "get" = process.argv.length > 99 ? "a" : "get";
+
+proto-literal-fences.ts:47:13 - error SC1090: the prototype-literal method 'Thing.get' read as a value (method extraction or identity; call it directly) (SEMANTICS.md S161) is not supported yet
+
+  46 | const which: "a" | "get" = process.argv.length > 99 ? "a" : "get";
+  47 | console.log(t[which]); // a union key with a method arm
+     |             ^~~~~~~~
+  48 | interface Other {
+
+proto-literal-fences.ts:60:30 - error SC1090: the prototype-literal method 'Other.peek' read as a value (method extraction or identity; call it directly) (SEMANTICS.md S161) is not supported yet
+
+  59 | const o = e as Other;
+  60 | console.log(o.peek(), typeof o["peek"]); // the second literal's method
+     |                              ^~~~~~~~~
+  61 | 

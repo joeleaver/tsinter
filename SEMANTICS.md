@@ -14693,7 +14693,10 @@ Node:
 - `x.m(…)` calls P's method with x as `this` when x's prototype is P.
   Otherwise it throws Node's own `TypeError: <x>.m is not a function`,
   after the arguments ran, with the receiver spelled as V8 spells it.
-- `"m" in x` is true exactly when x's prototype is P. Printing,
+- `"m" in x` (a literal or const key) is true exactly when x's prototype
+  is a literal that has m. Two interfaces with the same data members share
+  one record layout, so a record of it may carry either literal: each
+  record calls and answers by its own prototype. Printing,
   `Object.keys`/`values`/`entries`, `JSON.stringify`, `Object.hasOwn`,
   `Object.isFrozen` and the other integrity queries see the record's own
   data only, as on Node.
@@ -14704,9 +14707,11 @@ Node:
   the record's prototype is P.
 
 On this tier, refused at build time by name (SC1090): reading a P method
-as a value (`const f = x.m`, `x.m === y.m`, `typeof x.m`, `x["m"]`),
-`Object.getPrototypeOf` of such a record, `x.m.call`/`apply`/`bind`, a
-for-in loop over such a record, an `in` test whose key is not a literal,
+as a value (`const f = x.m`, `x.m === y.m`, `typeof x.m`, `x["m"]`, and
+`x[k]` where k is a const spelling m, a union of literals with an m arm,
+or any string), `Object.getPrototypeOf` of such a record, `x.m.call`/`apply`/`bind`, a
+for-in loop over such a record, an `in` test whose key is neither a
+literal nor a const,
 an optional call `x?.m()`, the result of the setPrototypeOf call used as a
 value, and a call through a value whose type is not exactly I.
 
@@ -14716,6 +14721,18 @@ Stopped by name at run time (SC1090, exit 1) where Node runs on:
   it or as a value ("Dynamic code reading the prototype-literal method
   'I.m' through a value shared from typed code is not supported yet
   (SEMANTICS.md S161) [SC1090 at a read from dynamic code]");
+- dynamic code asking for the prototype of such a record through a live
+  view, while it has one (`Object.getPrototypeOf`; the view's snapshot
+  would answer Object.prototype) ("Dynamic code reading the prototype of a
+  value shared from typed code, whose prototype is a prototype literal, is
+  not supported yet (SEMANTICS.md S161) [SC1090]");
+- a dynamic value checked into a record of such a layout (`x as I`, an
+  `any` element of an `I[]`, …) that has one of the literals' method names,
+  own or inherited: the typed copy would lose it ("Dynamic code handing
+  typed code a value that has the method 'm' of a prototype literal, as a
+  record of its shape (the typed copy would lose it), is not supported yet
+  (SEMANTICS.md S161) [SC1090]"). A value without them copies as before,
+  with no prototype, so calling m on it throws Node's own TypeError;
 - `x.m(…)` on a record whose prototype is not P, where V8's spelling of the
   receiver is not one this tier renders (a conditional receiver such as
   `(c ? a : b).m()`, which V8 prints as "(intermediate value)…"): the
@@ -14727,5 +14744,6 @@ structuredClone copies, arrays, parameters, an unfrozen literal, the
 prototype set before and after a freeze) on both lanes against Node;
 `packages/compiler/test/proto-literal.test.ts` (the live view's own and
 inherited keys, setPrototypeOf on frozen, sealed and non-extensible
-records, each run-time stop); and `tests/diagnostics/proto-literal-fences.ts`
+records, two literals sharing a layout, each run-time stop); and
+`tests/diagnostics/proto-literal-fences.ts`
 (each build-time refusal).

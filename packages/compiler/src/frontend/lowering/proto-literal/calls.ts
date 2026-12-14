@@ -37,13 +37,16 @@ export function protoMethodOf(L: Lowerer, access: ts.PropertyAccessExpression): 
   return undefined;
 }
 
-/** The prototype literal whose records a value's type is, or undefined. */
-export function protoRecordOf(L: Lowerer, e: ts.Expression): ProtoLiteral | undefined {
+/** The prototype literals whose records have a value's record shape (two
+ * interfaces with the same data members share one shape, so a record of
+ * that shape may have either prototype), in source order; empty when
+ * none. */
+export function protoRecordsOf(L: Lowerer, e: ts.Expression): ProtoLiteral[] {
   const index = protoIndex(L);
-  if (index === undefined || index.all.length === 0) return undefined;
+  if (index === undefined || index.all.length === 0) return [];
   const t = L.mapTypeOf(L.typeOf(e));
-  if (t === null || t.kind !== "record") return undefined;
-  return index.all.find((lit) => protoRecordType(L, lit)?.shapeId === t.shapeId);
+  if (t === null || t.kind !== "record") return [];
+  return index.all.filter((lit) => protoRecordType(L, lit)?.shapeId === t.shapeId);
 }
 
 /** The receiver lowered as `lit`'s record, or a refusal naming `what`. */
@@ -99,7 +102,7 @@ export function lowerProtoLiteralCall(L: Lowerer, expr: CallThroughMember): IrEx
     return lit === undefined ? undefined : lowerSetProto(L, expr, lit);
   }
   if (isObjectStatic(L.checker, isStdlib, expr, "getPrototypeOf") && expr.arguments.length === 1) {
-    const lit = protoRecordOf(L, expr.arguments[0]!);
+    const lit = protoRecordsOf(L, expr.arguments[0]!)[0];
     if (lit !== undefined) L.unsupported("SC1090", expr, `Object.getPrototypeOf of a '${lit.iface.name}', whose prototype is a prototype literal ${S161}`);
     return undefined;
   }

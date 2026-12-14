@@ -61,6 +61,31 @@ tryProto("frozen after", late);
 console.log(Object.isFrozen(late), (late as Thing).get());
 `,
   ),
+  row(
+    "PL-03 two prototype literals whose interfaces share a data shape: each record calls its own methods, and in answers by its own prototype",
+    `interface A { readonly n: number; twice(): number }
+interface B { readonly n: number; thrice(): number; twice(): number }
+const PA = Object.freeze({ twice(this: A): number { return this.n * 2; } });
+const PB = Object.freeze({
+  thrice(this: B): number { return this.n * 3; },
+  twice(this: B): number { return this.n * 20; },
+});
+function mkA(d: { n: number }): A { Object.setPrototypeOf(d, PA); return d as A; }
+function mkB(d: { n: number }): B { Object.setPrototypeOf(d, PB); return d as B; }
+const a = mkA({ n: 2 });
+const b = mkB({ n: 5 });
+console.log(a.twice(), b.thrice(), b.twice());
+console.log("twice" in a, "thrice" in a, "thrice" in b, "twice" in b);
+const plain = { n: 1 };
+console.log("twice" in (plain as A), "thrice" in (plain as B));
+const k = "thrice";
+console.log(k in b, k in a);
+const viewA: unknown = a;
+const viewB: unknown = b;
+console.log("thrice" in (viewA as object), "thrice" in (viewB as object));
+for (const key in viewB as object) console.log("key", key);
+`,
+  ),
 ];
 
 /* SEMANTICS.md S161: what stops by name where Node runs on. */
@@ -99,6 +124,47 @@ console.log("unreached");
     ),
     out: "1\n",
     fence: "a call of the prototype-literal method 'Thing.get' on a value whose prototype is not that literal, where V8's spelling of the receiver is not rendered (SEMANTICS.md S161) is not supported yet",
+  },
+  {
+    row: row(
+      "PL-S3 dynamic code asking for the prototype of a record shared through a live view stops by name",
+      `${THING}const d: Data = { a: 1 };
+const before: any = d;
+console.log(Object.getPrototypeOf(before) === Object.prototype);
+Object.setPrototypeOf(d, THING);
+const x: any = d;
+console.log("get" in x);
+console.log(Object.getPrototypeOf(x) === Object.prototype);
+console.log("unreached");
+`,
+    ),
+    out: "true\ntrue\n",
+    fence: "Dynamic code reading the prototype of a value shared from typed code, whose prototype is a prototype literal, is not supported yet (SEMANTICS.md S161)",
+  },
+  {
+    row: row(
+      "PL-S4 a dynamic value that has one of a prototype literal's method names, checked into a record of its shape, stops by name",
+      `${THING}function show(t: Thing): void {
+  console.log(t.a, t.get());
+}
+const d: Data = { a: 1 };
+Object.setPrototypeOf(d, THING);
+show(d as Thing);
+const own: any = { a: 2 };
+const plain: Thing[] = [own];
+try {
+  show(plain[0]!);
+} catch (e) {
+  console.log(String(e));
+}
+const withMethod: any = { a: 3, get(): number { return 30; } };
+const typed: Thing[] = [withMethod];
+show(typed[0]!);
+console.log("unreached");
+`,
+    ),
+    out: "1 1\nTypeError: t.get is not a function\n",
+    fence: "Dynamic code handing typed code a value that has the method 'get' of a prototype literal, as a record of its shape (the typed copy would lose it), is not supported yet (SEMANTICS.md S161)",
   },
 ];
 

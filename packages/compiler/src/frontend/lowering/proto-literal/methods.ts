@@ -5,7 +5,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { PoisonError } from "../lower-errors.js";
 import { newFnCtx } from "../fn-ctx.js";
-import type { IrFunction, IrParam, IrType } from "../../../ir/nodes.js";
+import type { IrFunction, IrParam, IrRecordShape, IrType } from "../../../ir/nodes.js";
 import { appendImplicitUndefinedReturn } from "../calls/signatures.js";
 import { blockBodyOf } from "../calls/fn-decls.js";
 import type { FnSig } from "../calls/params.js";
@@ -104,4 +104,23 @@ export function protoMethodUnits(L: Lowerer, units: Map<string, () => IrFunction
  * never a value)? */
 export function isProtoLiteralDecl(L: Lowerer, decl: ts.VariableDeclaration): boolean {
   return protoIndex(L)?.ofDecl(decl) !== undefined;
+}
+
+/** The module's record shapes, those prototype literals' records have
+ * stamped with the literals' method names (IrRecordShape.protoMethods);
+ * the same array where the program has no prototype literal. */
+export function stampProtoMethods(L: Lowerer, records: IrRecordShape[]): IrRecordShape[] {
+  const byShape = new Map<string, string[]>();
+  for (const lit of protoIndex(L)?.all ?? []) {
+    const t = protoRecordType(L, lit);
+    if (t === null) continue;
+    const names = byShape.get(t.shapeId) ?? [];
+    for (const name of lit.methods.keys()) if (!names.includes(name)) names.push(name);
+    byShape.set(t.shapeId, names);
+  }
+  if (byShape.size === 0) return records;
+  return records.map((r) => {
+    const names = byShape.get(r.id);
+    return names === undefined ? r : { ...r, protoMethods: names };
+  });
 }
