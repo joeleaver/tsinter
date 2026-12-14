@@ -5,7 +5,7 @@
 import type { IrExpr, IrType } from "../../ir/nodes.js";
 import { shapeHasIteratorSlot } from "../../ir/nodes.js";
 import { BUILDER, isScalar, KEYS, tkey, UNKNOWN } from "./width-copy-tables.js";
-import type { Binding, Site, WidthCx } from "./width-cx.js";
+import type { Binding, Site, UseSite, WidthCx } from "./width-cx.js";
 import { orderNoted } from "./fresh-literal-keys.js";
 import { reachType } from "./width-reach.js";
 import { bkey, hasRef, rootOf } from "./width-uses.js";
@@ -279,7 +279,10 @@ function returnsFresh(cx: WidthCx, name: string): boolean {
       locals.add(v.localId);
       continue;
     }
-    if (!fresh(cx, v)) return false;
+    // A union-building return (`i === 0 ? null : i === 1 ? "model" :
+    // { … }`): each arm fresh, a scalar or a unit — none references
+    // anything another holder could reach.
+    if (!freshUnionArg(cx, v)) return false;
   }
   // Every reference to an owned local: a receiver of a method that does
   // not answer it, an element/field read or write, a loop over it, a
@@ -327,8 +330,40 @@ function returnsFresh(cx: WidthCx, name: string): boolean {
 
 /** The source binding when the copy reads a plain binding. */
 export function sourceBinding(cx: WidthCx, s: Site): Binding | null {
-  if (s.arg?.kind !== "varRef") return null;
-  return cx.bindings.get(bkey(cx, s.where, s.arg.localId)) ?? null;
+  // A checked narrowing of a union binding to the record arm answers the
+  // payload itself (`if (found === null) return; take(found)`).
+  const arg = s.arg?.kind === "unionNarrow" ? s.arg.value : s.arg;
+  if (arg?.kind !== "varRef") return null;
+  return cx.bindings.get(bkey(cx, s.where, arg.localId)) ?? null;
+}
+
+/** Does the use `u` of a binding observe only which value it holds —
+ * its union arm, its truthiness, whether it is a given scalar or unit, or
+ * the payload of a scalar arm it is narrowed to — never a field or
+ * element? A write through a copy of the value cannot change what such a
+ * use answers, so it is not a use that could tell the copy from the
+ * original (a narrowing before the copy, `if (found === null || found ===
+ * "model") return 0; take(found)`). */
+function tagTest(u: UseSite): boolean {
+  if (u.scalarArm) return true;
+  const k = u.up["kind"];
+  if (k === "unionIsTag" || k === "unionDisc" || k === "toBool" || k === "isUndef") return true;
+  if (k !== "bin" && k !== "unionEq") return false;
+  const other = (u.key === "left" ? u.up["right"] : u.up["left"]) as IrExpr | undefined;
+  if (other === undefined) return false;
+  const plain = other.kind === "unionWrap" ? other.value : other;
+  if (k === "unionEq") return plain.kind === "unitLit" || isScalar(plain.type);
+  const op = u.up["op"];
+  const unit = plain.kind === "unitLit" || plain.type.kind === "undefinedT" || plain.type.kind === "nullT";
+  return unit && (op === "===" || op === "!==" || op === "==" || op === "!=");
+}
+
+/** The copy is the source binding's one use, beside tests of which value
+ * it holds (tagTest). */
+export function soleCopyUse(cx: WidthCx, s: Site): boolean {
+  const b = sourceBinding(cx, s);
+  if (b === null || b.useAt.length !== b.uses.length) return false;
+  return b.useAt.filter((u) => !tagTest(u)).length === 1;
 }
 
 /** Nothing else holds the original: its binding was assigned once, from a
@@ -337,7 +372,7 @@ export function sourceIsSole(cx: WidthCx, s: Site): boolean {
   if (fresh(cx, s.arg)) return true;
   const b = sourceBinding(cx, s);
   if (!b || b.captured || b.assigns.length !== 1 || !fresh(cx, b.assigns[0])) return false;
-  return b.uses.every((u) => u === "read" || u === "copy" || u === "keys" || u === "print");
+  return b.uses.every((u, i) => u === "read" || u === "copy" || u === "keys" || u === "print" || (b.useAt.length === b.uses.length && tagTest(b.useAt[i]!)));
 }
 
 /** The copy's own binding, when every use of the copy is one of it. */

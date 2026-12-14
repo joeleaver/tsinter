@@ -2,7 +2,7 @@
  * every function body records the copy sites, dynamic crossings, writes,
  * identity tests, escapes and binding uses into the pass state. */
 import type { IrExpr, IrType, SrcLoc } from "../../ir/nodes.js";
-import { ARG_MUTATOR, BUILDER, closedRecordArms, DYN_IDENTITY, DYN_MUTATING, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, isPatternHelper, JS_READING_METHODS, JS_WRITING_OPS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, READING_ARR, spreadMayCarryExtra, spreadsIn, staticReadsArgs, tkey, TRANSPARENT } from "./width-copy-tables.js";
+import { ARG_MUTATOR, BUILDER, closedRecordArms, DYN_IDENTITY, DYN_MUTATING, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, isPatternHelper, isScalar, JS_READING_METHODS, JS_WRITING_OPS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, READING_ARR, spreadMayCarryExtra, spreadsIn, staticReadsArgs, tkey, TRANSPARENT } from "./width-copy-tables.js";
 import type { Mode, Site, WidthCx } from "./width-cx.js";
 import { atReturn, binding, bkey, consumedAt, dynUseAt, escape, exposedParts, forwardFrom, hasRef, holderAt, noteDynWrite, noteWrite, ownUseAt, refsOf, rootOf, transparentCallee, typedOwnUseAt, useOf } from "./width-uses.js";
 
@@ -62,7 +62,8 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
     const [up, upKey] = cx.stack[i]!;
     const b = binding(cx, bkey(cx, cx.curFn, r["localId"] as string));
     b.uses.push(useOf(cx, up, upKey));
-    b.useAt.push({ fn: cx.curFn, up, key: upKey, child: i + 1 < cx.stack.length ? cx.stack[i + 1]![0] : r });
+    const scalarArm = cx.stack.slice(i + 1).some(([n]) => n["kind"] === "unionNarrow" && isScalar(n["type"] as IrType));
+    b.useAt.push({ fn: cx.curFn, up, key: upKey, child: i + 1 < cx.stack.length ? cx.stack[i + 1]![0] : r, ...(scalarArm ? { scalarArm: true as const } : {}) });
     if (up["kind"] === "recordSet" && upKey === "obj") b.fieldWrites = (b.fieldWrites ?? 0) + 1;
     // A chain of reads off the binding: the part it ends at, and that
     // part's own use.

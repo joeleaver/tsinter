@@ -18,6 +18,11 @@
  * writes through, and an async method, keep the copy's refusal; a
  * receiver that is either of two literals whose methods differ stops by
  * name where the call runs.
+ * Amendment (P): GH #118's fresh-result rule also takes a return that is
+ * a union of fresh values, scalars and units (`i === 0 ? null : … : {…}`),
+ * and a narrowing test of the binding (its arm, a unit or a scalar) is no
+ * use that could tell its copy from the original (Playweft mesh.ts:208's
+ * shape, with a program function in place of the host call).
  * Each row runs against Node on both lanes. */
 import { defineRows } from "./u3u4-rows.js";
 
@@ -428,4 +433,54 @@ console.log(o.get() === o.get(), x === shared, shared);
 const y = o.frozen();
 y.p.push(1);
 console.log(y === o.frozen(), y === sealed, Object.isFrozen(y), sealed);` },
+]);
+
+
+/** The record copy's refusal (S125 (b)) the amendment (P) rows keep. */
+const REC = /SC1090 a '\{ normals: number\[\]; positions: number\[\] \}' value where '\{ normals: number\[\] \| undefined; positions: number\[\] \}' is expected: the slot would hold a COPY where JavaScript shares the object.*SEMANTICS\.md S125/;
+
+/** A program function answering a record, null or "model" (mesh.ts:208's
+ * `meshRead` shape), `take` writing through the wider slot it is copied
+ * into, and `body` the caller under test. */
+const meshRead = (ret: string, body: string): string => `interface R { positions: number[]; normals?: number[] }
+type Found = { positions: number[]; normals: number[] };
+const take = (r: R): number => { r.normals = undefined; return r.positions.length + (r.normals === undefined ? 10 : 0); };
+${ret}
+${body}`;
+
+defineRows("S125-M (P): a fresh result beside scalar and unit arms", [
+  { id: "S125-P01 a const arrow answering null, \"model\" or a fresh record; the caller narrows, then copies (mesh.ts:208)", entry: "main.ts",
+    src: meshRead(`const read = (i: number): Found | null | "model" => i === 0 ? null : i === 1 ? "model" : { positions: [i, i], normals: [1] };`,
+      `const c = (i: number): number => { const found = read(i); if (found === null || found === "model") return 0; return take(found); };
+console.log(c(0), c(1), c(2));`) },
+  { id: "S125-P02 a function declaration with statement returns; truthiness and typeof narrowing; the scalar arm returned", entry: "main.ts",
+    src: meshRead(`function read(i: number): Found | null | "model" {
+  if (i === 0) return null;
+  if (i === 1) return "model";
+  return { positions: [i], normals: [i, i] };
+}`, `function c(i: number): number {
+  const found = read(i);
+  if (!found || typeof found === "string") return -1;
+  return take(found);
+}
+const d = (i: number): string => { const found = read(i); if (found !== null && found !== "model") return "n" + take(found); return found === null ? "null" : found; };
+console.log(c(0), c(1), c(3), d(0), d(1), d(4));`) },
+  { id: "S125-P03 a narrowing test after the copy cannot see it either", entry: "main.ts",
+    src: meshRead(`const read = (i: number): Found | null | "model" => i === 0 ? null : i === 1 ? "model" : { positions: [i], normals: [] };`,
+      `const c = (i: number): string => { const found = read(i); const n = found === null || found === "model" ? -1 : take(found); return n + ":" + (found === null) + (found !== "model") + !found; };
+console.log(c(0), c(1), c(2));`) },
+  { id: "S125-P04 the narrowed binding read after the copy keeps the copy's refusal (the read would show the write missing)", entry: "main.ts", refused: REC,
+    src: meshRead(`const read = (i: number): Found | null | "model" => i === 0 ? null : i === 1 ? "model" : { positions: [i], normals: [1] };`,
+      `const c = (i: number): number => { const found = read(i); if (found === null || found === "model") return 0; take(found); return found.normals.length; };
+console.log(c(2));`) },
+  { id: "S125-P05 a return arm the function shares (a module-level record) keeps the copy's refusal", entry: "main.ts", refused: REC,
+    src: meshRead(`const shared: Found = { positions: [7], normals: [7] };
+const read = (i: number): Found | null | "model" => i === 0 ? null : i === 1 ? shared : { positions: [i], normals: [1] };`,
+      `const c = (i: number): number => { const found = read(i); if (found === null || found === "model") return 0; return take(found); };
+console.log(c(1), shared.normals, c(2));`) },
+  { id: "S125-P06 an identity compare with another record keeps the copy's refusal", entry: "main.ts", refused: REC,
+    src: meshRead(`const other: Found = { positions: [7], normals: [7] };
+const read = (i: number): Found | null | "model" => i === 0 ? null : i === 1 ? "model" : { positions: [i], normals: [1] };`,
+      `const c = (i: number): number => { const found = read(i); if (found === null || found === "model" || found === other) return 0; return take(found); };
+console.log(c(2), other.normals);`) },
 ]);

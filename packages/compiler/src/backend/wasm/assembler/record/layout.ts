@@ -14,15 +14,22 @@ import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const recordLayoutPart = {
-  /** The shapes a type embeds STRUCTURALLY — through record fields and
-   * array elements only. Unions, promises, closures and dyn all route
-   * through a shared struct, so they end the walk. */
+  /** The shapes a type's wasm representation NAMES — through record
+   * fields, array elements and a function type's signature (a closure's
+   * function type spells its parameters' and result's refs, so a record
+   * whose function field takes or returns the record itself is on a
+   * cycle: `slice(): R`). Unions, promises and dyn route through a shared
+   * struct, so they end the walk. */
   structRefs(t: IrType, out: Set<string>): void {
     if (t.kind === "record") {
       out.add(t.shapeId);
       return;
     }
     if (t.kind === "array") this.structRefs(t.elem, out);
+    if (t.kind === "func") {
+      for (const p of t.params) this.structRefs(p, out);
+      this.structRefs(t.ret, out);
+    }
   },
 
   /** Every shape reachable from `shapeId` along those edges. */
@@ -99,7 +106,17 @@ export const recordLayoutPart = {
         const refs = new Set<string>();
         this.structRefs(t, refs);
         const reachesScc = [...refs].some((r) => scc.has(r) || [...this.structReach(r)].some((s) => scc.has(s)));
-        if (!reachesScc) this.mapTypeSoft(t);
+        if (!reachesScc) {
+          this.mapTypeSoft(t);
+          return;
+        }
+        // A function type on the cycle: its closure pair interns inside
+        // the span (it names a member), but the parts of its signature
+        // that do not reach the SCC still resolve outside it.
+        if (t.kind === "func") {
+          for (const p of t.params) preResolve(p);
+          if (t.ret.kind !== "void") preResolve(t.ret);
+        }
       };
       for (const f of shape.fields) preResolve(f.type);
       if (shape.indexValue !== undefined) preResolve(shape.indexValue);

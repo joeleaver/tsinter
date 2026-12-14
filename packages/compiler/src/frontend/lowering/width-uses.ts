@@ -4,7 +4,7 @@
  * its child — the binding uses, exposed parts, dynamic and ownership uses
  * the judgements read. */
 import type { IrExpr, IrType } from "../../ir/nodes.js";
-import { DYN_IDENTITY, DYN_MUTATING, DYN_READER, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, JS_SCALAR_METHODS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, PURE_LIB, SPINE_READS, tkey, TRANSPARENT_HELPER } from "./width-copy-tables.js";
+import { DYN_IDENTITY, DYN_MUTATING, DYN_READER, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, JS_SCALAR_METHODS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, isScalar, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, PURE_LIB, SPINE_READS, tkey, TRANSPARENT_HELPER } from "./width-copy-tables.js";
 import type { Binding, Use, WidthCx } from "./width-cx.js";
 
 /** A program function of any module: the entry's are bare names, every
@@ -170,6 +170,16 @@ export function useOf(cx: WidthCx, parent: Record<string, unknown>, key: string)
       const other = (key === "left" ? parent["right"] : parent["left"]) as IrExpr;
       const unit = other.type.kind === "undefinedT" || other.type.kind === "nullT" || other.kind === "unitLit";
       return (op === "===" || op === "!==" || op === "==" || op === "!=") && unit ? "read" : "other";
+    }
+    // `u === "model"` over a union (always strict): the plain side wraps
+    // into the union. Against a scalar or unit, a composite arm is never
+    // equal, so the compare cannot tell a copy from its original and
+    // keeps no reference — a narrowing test, a read. Against another
+    // reference it compares identity, which a copy changes.
+    case "unionEq": {
+      const other = (key === "left" ? parent["right"] : parent["left"]) as IrExpr;
+      const plain = other.kind === "unionWrap" ? other.value : other;
+      return (key === "left" || key === "right") && (plain.kind === "unitLit" || isScalar(plain.type)) ? "read" : "other";
     }
     case "call": {
       const callee = parent["callee"] as string;

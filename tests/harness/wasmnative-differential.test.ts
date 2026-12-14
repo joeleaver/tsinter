@@ -1131,6 +1131,9 @@ const CLAIM_FLOOR: string[] = [
   "3141-iterable-param-sources.ts",
   "3142-evolving-array-ts.ts",
   "3143-evolving-array-flows.ts",
+  // SEMANTICS.md S115 field-arm amendment: a record function field whose
+  // signature names its own record (Playweft's mesh.slice).
+  "3160-record-fn-self-signature.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",

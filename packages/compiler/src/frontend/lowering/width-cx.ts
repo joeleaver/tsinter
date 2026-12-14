@@ -63,6 +63,9 @@ export interface UseSite {
   up: Record<string, unknown>;
   key: string;
   child: unknown;
+  /** A pass-through step on the path narrowed the binding to a scalar
+   * arm: the use sees that scalar payload only, never a reference. */
+  scalarArm?: true;
 }
 
 export interface Binding {

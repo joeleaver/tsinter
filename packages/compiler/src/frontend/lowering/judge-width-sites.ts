@@ -6,7 +6,7 @@ import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { armFailureNote } from "./arm-failures.js";
 import { freshLiteralKeysDiffer } from "./fresh-literal-keys.js";
 import { readonlyCopyUnobserved } from "./readonly-copies.js";
-import { copiedFields, deepFresh, destBinding, fresh, isWritten, judgeValue, keysDiffer, printDiffer, retagArgsFresh, sourceBinding, sourceIsSole } from "./width-copy-fresh.js";
+import { copiedFields, deepFresh, destBinding, fresh, isWritten, judgeValue, keysDiffer, printDiffer, retagArgsFresh, soleCopyUse, sourceIsSole } from "./width-copy-fresh.js";
 import { IDENTITY, isComposite, KEYS, tkey, UNKNOWN, WRITE_FROM, WRITE_TO } from "./width-copy-tables.js";
 import type { WidthCx } from "./width-cx.js";
 import { callReach, pairsOf } from "./width-reach.js";
@@ -51,7 +51,7 @@ export function judgeWidthSites(cx: WidthCx): void {
     // The copy is the ONLY reference left: the source is fresh, or a sole
     // binding this copy is the one use of. Writes and identity cannot
     // tell then; only the copy's keys can.
-    const unique = fresh(cx, s.arg) || (sole && sourceBinding(cx, s)?.uses.length === 1) ||
+    const unique = fresh(cx, s.arg) || (sole && soleCopyUse(cx, s)) ||
       // A union retag helper's arm, when every caller hands it a fresh
       // value (moment's `(minutes <= 1 && ['m']) || ...`): the copy of the
       // narrowed arm is the only reference left.

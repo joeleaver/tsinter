@@ -161,11 +161,12 @@
  * base struct is deliberately empty.
  *
  * THE RESUME CLOSURE IS NOT IN THE FRAME. The obvious layout gives the
- * frame a `%resume` field typed `(frame) => void`, and it does not work:
- * recordInfo maps a shape's fields with mapTypeSoft, a func-typed field
- * maps its SIGNATURE, and the signature names the frame — so the shape is
- * in-flight when its own field asks for it and the recursion guard poisons
- * it into `record:recursive`. Typing the field `() => void` instead would
+ * frame a `%resume` field typed `(frame) => void`. When this was written
+ * that did not work: recordInfo mapped a shape's fields with mapTypeSoft,
+ * a func-typed field mapped its SIGNATURE, and the signature named the
+ * frame, so the recursion guard poisoned the shape into
+ * `record:recursive`. (record/layout.ts now builds such a shape and its
+ * signature as one rec group.) Typing the field `() => void` instead would
  * be a lie closSigFor turns into a mismatched call_ref. So the resume
  * closure is MATERIALIZED at each suspend site (and once in the wrapper)
  * as a `closure` node over `%f.resume`, and rides the suspend ops as an
