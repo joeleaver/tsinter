@@ -1,0 +1,155 @@
+/* The native runner's zone reader (packages/runtime/src/wasmnative/
+ * wn_tzfile.c, wn_tzrule.c) against the C library's own (glibc), for
+ * tests/harness/wasmnative-tzfile.test.ts. One question per stdin line:
+ *
+ *   F <path>           the TZif file at path, 1800-2150
+ *   S <tz>             TZ value tz as the C library reads it, 1971-2150
+ *                      (glibc moves every rule change before 1971 to 1970)
+ *   T <tz>             only glibc's `timezone` for TZ value tz
+ *   R <plain> <right>  a leap-second file against its plain twin (the
+ *                      reader alone: both must answer alike everywhere)
+ *   X <t> <off> <dst> <tz>  the reader alone: TZ value tz at second t
+ *                      must be offset off with DST flag dst (where glibc is
+ *                      not the oracle, as for a rule that keeps DST all
+ *                      year, which glibc ends for the first hours of each
+ *                      UTC year)
+ *
+ * Each zone is sampled weekly; wherever either side changes between two
+ * samples, the change is bisected to its second and both sides are compared
+ * there and a second before. Prints one line per disagreement (at most 5
+ * per zone) and a closing "checked <n> zones, <m> disagreements". */
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "wn_tzfile.h"
+
+typedef struct {
+  int32_t off;
+  int dst;
+} State;
+typedef State (*Ask)(void *ctx, int64_t t);
+
+static State ask_mine(void *ctx, int64_t t) {
+  State s;
+  wn_tz_lookup((const WnTz *)ctx, t, &s.off, &s.dst);
+  return s;
+}
+static State ask_glibc(void *ctx, int64_t t) {
+  (void)ctx;
+  time_t tt = (time_t)t;
+  struct tm tm;
+  State s = {0, 0};
+  if (localtime_r(&tt, &tm) != NULL) {
+    s.off = (int32_t)tm.tm_gmtoff;
+    s.dst = tm.tm_isdst > 0;
+  }
+  return s;
+}
+static int same(State a, State b) { return a.off == b.off && a.dst == b.dst; }
+
+static long disagreements;
+static int zone_bad;
+static void report(const char *zone, int64_t t, State a, State b) {
+  disagreements++;
+  if (zone_bad++ < 5) printf("%s at %lld: reader %d/%d, oracle %d/%d\n", zone, (long long)t, a.off, a.dst, b.off, b.dst);
+}
+
+/* the first second in (lo, hi] where ask's answer differs from at lo */
+static int64_t change_in(Ask ask, void *ctx, int64_t lo, int64_t hi) {
+  State s = ask(ctx, lo);
+  while (hi - lo > 1) {
+    int64_t mid = lo + (hi - lo) / 2;
+    if (same(ask(ctx, mid), s)) lo = mid;
+    else hi = mid;
+  }
+  return hi;
+}
+static void compare_at(const char *zone, Ask a, void *ca, Ask b, void *cb, int64_t t) {
+  State x = a(ca, t), y = b(cb, t);
+  if (!same(x, y)) report(zone, t, x, y);
+}
+static void compare(const char *zone, Ask a, void *ca, Ask b, void *cb, int64_t from, int64_t to) {
+  zone_bad = 0;
+  const int64_t week = 7 * 86400;
+  for (int64_t t = from; t < to; t += week) {
+    State a0 = a(ca, t), b0 = b(cb, t), a1 = a(ca, t + week), b1 = b(cb, t + week);
+    if (!same(a0, b0)) report(zone, t, a0, b0);
+    if (!same(a0, a1)) {
+      int64_t c = change_in(a, ca, t, t + week);
+      compare_at(zone, a, ca, b, cb, c - 1);
+      compare_at(zone, a, ca, b, cb, c);
+    }
+    if (!same(b0, b1)) {
+      int64_t c = change_in(b, cb, t, t + week);
+      compare_at(zone, a, ca, b, cb, c - 1);
+      compare_at(zone, a, ca, b, cb, c);
+    }
+  }
+}
+
+static void glibc_tz(const char *v) {
+  setenv("TZ", v, 1);
+  tzset();
+}
+
+int main(void) {
+  /* 1800-01-01, 1971-01-01, 2150-01-01 */
+  const int64_t y1800 = -5364662400, y1971 = 31536000, y2150 = 5680281600;
+  char line[8192];
+  long zones = 0;
+  while (fgets(line, sizeof line, stdin)) {
+    line[strcspn(line, "\n")] = 0;
+    if (line[0] == 0 || line[1] != ' ') continue;
+    const char *arg = line + 2;
+    WnTz z;
+    zones++;
+    if (line[0] == 'F') {
+      if (!wn_tz_load_file(arg, &z)) {
+        printf("%s: the reader refused it\n", arg);
+        disagreements++;
+        continue;
+      }
+      glibc_tz(arg);
+      compare(arg, ask_mine, &z, ask_glibc, NULL, y1800, y2150);
+      wn_tz_free(&z);
+    } else if (line[0] == 'S' || line[0] == 'T') {
+      wn_tz_load_c(arg, &z);
+      glibc_tz(arg);
+      if (z.c_std_off != -timezone) {
+        printf("TZ=\"%s\": reader's standard offset %d, glibc's timezone %ld\n", arg, z.c_std_off, -timezone);
+        disagreements++;
+      }
+      if (line[0] == 'S') compare(arg, ask_mine, &z, ask_glibc, NULL, y1971, y2150);
+      wn_tz_free(&z);
+    } else if (line[0] == 'X') {
+      long long t;
+      int off, dst, at;
+      if (sscanf(arg, "%lld %d %d %n", &t, &off, &dst, &at) != 3) continue;
+      wn_tz_load_c(arg + at, &z);
+      State want = {off, dst}, got = ask_mine(&z, t);
+      zone_bad = 0;
+      if (!same(got, want)) report(arg + at, t, got, want);
+      wn_tz_free(&z);
+    } else if (line[0] == 'R') {
+      char plain[4096];
+      const char *sp = strchr(arg, ' ');
+      if (!sp || (size_t)(sp - arg) >= sizeof plain) continue;
+      memcpy(plain, arg, (size_t)(sp - arg));
+      plain[sp - arg] = 0;
+      WnTz r;
+      if (!wn_tz_load_file(plain, &z) || !wn_tz_load_file(sp + 1, &r)) {
+        printf("%s: the reader refused it\n", arg);
+        disagreements++;
+        continue;
+      }
+      compare(sp + 1, ask_mine, &r, ask_mine, &z, y1800, y2150);
+      wn_tz_free(&z);
+      wn_tz_free(&r);
+    }
+  }
+  printf("checked %ld zones, %ld disagreements\n", zones, disagreements);
+  return disagreements != 0;
+}

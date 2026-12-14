@@ -7540,7 +7540,7 @@ answer moves.
 NaN — it is LOCAL time on every lane.** `"2026-07-17T12:00:00"`, `"2026-07-17T12:00"`, `"2020T12:00"` and every
 other grammar-2 date-time with no `Z` or `±HH:MM` answer Node's value: V8's ParseDateTimeString bounds the
 local value to ±(8.64e15 + 10 days), converts it with ToUTC under the host's zone (S113: the wasm tier asks
-its host through `tsinter.tzCall`, the native lanes ask the C library), then TimeClips. The native lanes'
+its host through `tsinter.tzCall`, the native lanes read the C library's zone data), then TimeClips. The native lanes'
 silent NaN for this form (this entry's "outside both grammars" paragraph listed it) is gone, and the fence
 message now spells the offset as optional: `("YYYY[-MM[-DD]][THH:mm[:ss[.sss]][Z|±HH:MM]]")`. Every other
 fenced shape above — the legacy forms, the lenient ISO shapes, the reinterpretation classes — is unchanged:
@@ -9267,7 +9267,7 @@ taken — where Node evaluates nothing and throws nothing, this tier throws the
 ReferenceError. Statement-level `void late;` is exact. Measured against Node
 v24.18.1; pinned by packages/compiler/test/module-tdz.test.ts and corpus 2765.
 
-## S113 — Local time follows the HOST's zone: the wasm tier asks its host through `tsinter.tzCall`, the native lanes ask the C library; where the host's zone data, zone choice or DST flag differs from Node's ICU, the answers differ *(every lane; (b), (c) and (d) native only)*
+## S113 — Local time follows the HOST's zone: the wasm tier asks its host through `tsinter.tzCall`, the native lanes read the C library's zone data; where the host's zone data, zone choice or DST flag differs from Node's ICU, the answers differ *(every lane; (b), (c) and (d) native only)*
 
 **The contract.** One OS-level import, `tsinter.tzCall(op, ms, ptr, len) -> f64` (abi.ts), answers three
 questions about the host's local time zone: OFFSET — the zone's offset from UTC at a UTC instant, in
@@ -9275,7 +9275,8 @@ milliseconds with seconds kept (Chicago before 1883 is -5:50:36, not -5:51); NAM
 name at an instant, as Node's `Date#toString` prints it without the parentheses; ZONE — the program set
 or deleted its TZ variable, so answer for that zone from now on (Node re-reads its zone whenever
 `process.env.TZ` is assigned). A browser implements it in a few lines with its own `Date` and `Intl`, a C
-host with `localtime_r` / `tm_gmtoff` and `setenv` + `tzset`; a host that will not answer does not supply
+host by reading the zone's rules itself (the wasm-native runner does, below: a C library's own zone state
+follows the TZ variable, and rewriting the environment is unsafe once any thread may read it); a host that will not answer does not supply
 the import, and the module fails to instantiate with a LinkError naming it (S004's precedent); an answer
 that is not an integer is the uncatchable named trap `tzCall: host failure`. Every Node rule lives in the
 module (date.ts): V8's ParseDateTimeString range (a local value beyond ±(8.64e15 + 10 days) is NaN) and
@@ -9325,10 +9326,19 @@ natively for 25 TZ shapes:
   or `right/` prefix (measured under Node v24.18.1: a system zone at `.../zoneinfo/posix/Asia/Tokyo` or
   `.../zoneinfo/right/Asia/Tokyo` is Tokyo, without the leap seconds the `right/` file counts).
 The native lanes look a chosen zone up where the C library would: a TZ name under TZDIR (else
-/usr/share/zoneinfo), the system zone in the zoneinfo directory `/etc/localtime` resolves into. They read
-its offsets by pointing the C library at that zone file's absolute path for the moment of each question
-(tzset over a private environment holding only that TZ, so neither TZDIR nor a stripped prefix or link
-name can send it to another file), and `process.env.TZ` itself is never rewritten.
+/usr/share/zoneinfo), the system zone in the zoneinfo directory `/etc/localtime` resolves into. The
+wasm-native runner then reads that zone file itself, by its absolute path (`wn_tz.c`, `wn_tzfile.c`,
+`wn_tzrule.c`: TZif versions 1 to 4 per RFC 8536, local time type 0 before the first transition, the
+footer's POSIX rule past the last), so neither TZDIR nor a stripped prefix or link name can send it to
+another file. It never writes the process environment, at start-up or later (GH #570: it once pointed
+`environ` at a private `TZ=` array around each `tzset`, which fetch's lookup thread, reading the
+environment in `getaddrinfo`, could see half-done or after it went out of scope). A program's
+`process.env.TZ` assignment or deletion reaches it as ZONE, and the runner keeps that value itself;
+until then it reads TZ from the environment. Where no zone file is picked, it reads TZ as glibc's tzset
+would (a file, absolute or under TZDIR; unset, `/etc/localtime`; failing that a POSIX rule string), and a
+fixed zone takes glibc's `timezone` for that value. A leap-second (`right/`) file read this way, as the
+system zone's copy or under a TZDIR pointing into `right/`, answers at the same civil instants as its plain
+twin, without the leap seconds (Node counts none; glibc moved each change by the correction in force).
 
 **The divergences registered.**
 - **(a) Zone DATA is the host's.** Node's offsets come from its bundled ICU (tz 2026b in v24.18.1); the
@@ -9348,8 +9358,13 @@ name can send it to another file), and `process.env.TZ` itself is never rewritte
   C library's zone directory has but ICU lacks (or the reverse) — the native lanes decide "known" by the
   zone FILE (TZDIR, else /usr/share/zoneinfo; for the system zone, `/etc/localtime`'s directory), ICU by
   its own list; an `/etc/localtime` that is a copy
-  rather than a link, where ICU searches zoneinfo for the matching file and the native lanes keep the C
-  library's zone with a `GMT±hh:mm` name; and ICU's 3-4-letter abbreviation check (a known short name whose
+  rather than a link, where ICU searches zoneinfo for the matching file and the native lanes read the
+  zone as the C library would (above) with a `GMT±hh:mm` name — that file, or with TZ a POSIX rule string,
+  the string, by POSIX's meaning rather than glibc's quirks: a rule holds in every year (glibc computed each
+  change before 1971 in 1970), a DST name with no rule takes the US rules `M3.2.0,M11.1.0` (glibc took the
+  history of its `posixrules` file), a DST part that does not parse leaves standard time all year, and a
+  rule that keeps DST all year (`J1/0,J365/25`) keeps it through each UTC year's first hours, which glibc
+  gives to standard time; and ICU's 3-4-letter abbreviation check (a known short name whose
   standard offset disagrees with the C library's is dropped), not modelled.
 - **(d) Windows (native).** The CRT's zone: TZ is not IANA-shaped and there is no history before 1970
   (offset 0 there). Corpus 2771 is on the Windows lane's skip list.

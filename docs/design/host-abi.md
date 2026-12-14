@@ -1378,8 +1378,11 @@ cut: Node validates it and throws, and so does the module).
     modules, or one that will not touch its process's environment from
     another thread) keeps the selected zone with the module instead of
     calling setenv/tzset process-wide; nothing in the contract needs the
-    process's own TZ to change. A C host: setenv / unsetenv, then tzset
-    (or a per-module zone as just said). Node: `process.env.TZ = s`
+    process's own TZ to change. A C host with threads must not
+    setenv / unsetenv (or swap environ) to steer tzset: another thread
+    may be reading the environment (getaddrinfo does). The wasm-native
+    runner keeps the value and reads the zone's file itself (wn_tz.c,
+    GH #570). Node: `process.env.TZ = s`
     (Node re-reads its zone). A browser has no TZ to set; it keeps the
     name and answers through Intl — about ten lines:
 

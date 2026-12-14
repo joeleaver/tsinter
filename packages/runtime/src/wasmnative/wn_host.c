@@ -13,13 +13,13 @@
  * subpart with U+FFFD (V8's and WHATWG's rule), encoding replaces a lone
  * surrogate with U+FFFD (what Node does to a path or a string it writes).
  *
- * This unit provides the process, clock, randomness, file-system, zone and
- * sleep imports; what a native process answers differently from Node (argv,
+ * This unit provides the process, clock, randomness, file-system and sleep
+ * imports (the zone import is wn_tz.c's); what a native process answers differently from Node (argv,
  * execPath, versions, a real clock) is SEMANTICS.md S117 (a). The event
  * sources (phase N1) are the other units' — wn_ev.c (evPoll, sigCall,
  * watchCall, stdinCall), wn_cp.c (cpCall), wn_net.c (netCall), wn_tls.c
- * (tlsCall), wn_fetch.c (fetch) — over the shared declarations in
- * wn_host.h. */
+ * (tlsCall), wn_fetch.c (fetch), wn_tz.c (tzCall) — over the shared
+ * declarations in wn_host.h. */
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <errno.h>
@@ -49,7 +49,6 @@
 #include <unistd.h>
 
 #include "wn_rt.h"
-#include "../shared/scr_zone_names.h"
 #include "wn_os_names.h"
 
 extern char **environ;
@@ -198,6 +197,7 @@ static int32_t put_utf8(const char *s, size_t n, uint32_t ptr, uint32_t cap) {
   return (int32_t)len;
 }
 static int32_t put_str(const char *s, uint32_t ptr, uint32_t cap) { return put_utf8(s, strlen(s), ptr, cap); }
+int32_t wn_put_str(const char *s, uint32_t ptr, uint32_t cap) { return put_str(s, ptr, cap); }
 
 /* ── write / clocks / randomness / exit / sleep ───────────────────────── */
 void host_write(int32_t fd, int32_t ptr, int32_t len) {
@@ -1483,154 +1483,4 @@ int32_t host_fsCall(int32_t op, int32_t aPtr, int32_t aLen, int32_t bPtr, int32_
   }
   free(path);
   return rc;
-}
-
-/* ── tzCall: the zone Node would pick (ICU's choice; SEMANTICS.md S113) ── */
-enum { TZ_SYSTEM = 0, TZ_ZONE = 1, TZ_FIXED = 2 };
-static int tz_ready, tz_mode;
-/* tz_id: the zone picked (its name, for the name table); tz_env: "TZ=" and
- * the absolute path of that zone's file, the one environment the C library
- * sees while it answers for a TZ_ZONE. */
-static char tz_id[256], tz_env[PATH_MAX + 4];
-static long tz_raw_s;
-
-static int tz_valid_olson(const char *id) {
-  size_t i = 0;
-  while (id[i] != '\0' && !(id[i] >= '0' && id[i] <= '9') && id[i] != ',') i++;
-  size_t max = i + 2;
-  while (i < max && id[i] >= '0' && id[i] <= '9') i++;
-  return id[i] == '\0' || strcmp(id, "PST8PDT") == 0 || strcmp(id, "MST7MDT") == 0 || strcmp(id, "CST6CDT") == 0 || strcmp(id, "EST5EDT") == 0;
-}
-/* Whether zone `id` has a file in zoneinfo directory `dir`; with `out`
- * (PATH_MAX bytes), also that file's absolute path. */
-static int tz_zone_file(const char *dir, const char *id, char *out) {
-  if (id[0] == '\0' || id[0] == '/' || strstr(id, "..") != NULL) return 0;
-  char path[PATH_MAX];
-  if ((size_t)snprintf(path, sizeof path, "%s/%s", dir, id) >= sizeof path) return 0;
-  struct stat st;
-  if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) return 0;
-  return out == NULL || realpath(path, out) != NULL;
-}
-/* ICU drops these prefixes from a zone name, from TZ and from
- * /etc/localtime's path alike (measured under Node v24.18.1). */
-static const char *tz_strip_prefix(const char *id) {
-  return strncmp(id, "posix/", 6) == 0 || strncmp(id, "right/", 6) == 0 ? id + 6 : id;
-}
-/* The names ICU's zone data (tz 2024b on) makes links, read as their
- * targets when `dir` has the target. A C library whose tzdata keeps them as
- * their own zones (Debian and Ubuntu do) would otherwise give their old
- * rules: no local mean time before 1883 for EST5EDT, no history at all for
- * EST, none before 1977 for CET, MET, EET and WET. Sorted by name. */
-static const char *tz_icu_link(const char *dir, const char *id) {
-  static const char *const links[][2] = {
-      {"CET", "Europe/Brussels"},     {"CST6CDT", "America/Chicago"},   {"EET", "Europe/Athens"},
-      {"EST", "America/Panama"},      {"EST5EDT", "America/New_York"},  {"HST", "Pacific/Honolulu"},
-      {"MET", "Europe/Brussels"},     {"MST", "America/Phoenix"},       {"MST7MDT", "America/Denver"},
-      {"PST8PDT", "America/Los_Angeles"}, {"WET", "Europe/Lisbon"},
-  };
-  for (size_t i = 0; i < sizeof links / sizeof links[0]; i++)
-    if (strcmp(id, links[i][0]) == 0 && tz_zone_file(dir, links[i][1], NULL)) return links[i][1];
-  return id;
-}
-/* Picks the zone, and the file its offsets come from. A zone named by TZ is
- * looked up where the C library looks (TZDIR, else /usr/share/zoneinfo);
- * the system zone, with TZ unset or a POSIX rule string, in the zoneinfo
- * directory /etc/localtime resolves into. Either name may have lost a
- * prefix or been read as its link target, so the C library is never left
- * to find the file itself: tz_localtime hands it this file's absolute
- * path, which needs neither TZDIR nor the name it was found by. */
-static void tz_resolve(void) {
-  tz_ready = 1;
-  tz_mode = TZ_SYSTEM;
-  tzset();
-  const char *tz = getenv("TZ");
-  const char *id;
-  char file[PATH_MAX];
-  if (tz != NULL && tz_valid_olson(tz)) {
-    const char *dir = getenv("TZDIR");
-    if (dir == NULL || dir[0] == '\0') dir = "/usr/share/zoneinfo";
-    if (*tz == ':') tz++;
-    id = tz_icu_link(dir, tz_strip_prefix(tz));
-    if (strlen(id) >= sizeof tz_id) return;
-    strcpy(tz_id, id);
-    if (!tz_zone_file(dir, id, file)) {
-      tz_mode = TZ_FIXED;
-      tz_raw_s = -timezone;
-      return;
-    }
-  } else {
-    char link[PATH_MAX];
-    if (realpath("/etc/localtime", link) == NULL) return;
-    char *tail = strstr(link, "/zoneinfo/");
-    if (tail == NULL) return;
-    tail[9] = '\0'; /* link is now the zoneinfo directory, tail + 10 the name */
-    const char *name = tz_strip_prefix(tail + 10);
-    if (!tz_valid_olson(name)) return;
-    id = tz_icu_link(link, name);
-    if (strlen(id) >= sizeof tz_id || !tz_zone_file(link, id, file)) return;
-    strcpy(tz_id, id);
-  }
-  tz_mode = TZ_ZONE;
-  snprintf(tz_env, sizeof tz_env, "TZ=%s", file);
-}
-static int tz_localtime(time_t s, struct tm *tm) {
-  if (!tz_ready) tz_resolve();
-  if (tz_mode == TZ_ZONE) {
-    /* Only TZ, so nothing else in the environment (TZDIR included) can
-     * change which file the C library reads; environ is restored before
-     * anything else runs, so process.env never sees it. */
-    char *envp[2] = {tz_env, NULL};
-    char **saved = environ;
-    environ = envp;
-    tzset();
-    environ = saved;
-  }
-  return localtime_r(&s, tm) != NULL;
-}
-static time_t tz_seconds(double t) {
-  if (t < -8640000000000000.0) t = -8640000000000000.0;
-  if (t > 8640000000000000.0) t = 8640000000000000.0;
-  return (time_t)floor(t / 1000.0);
-}
-static double tz_offset_ms(double t) {
-  if (!tz_ready) tz_resolve();
-  if (tz_mode == TZ_FIXED) return (double)tz_raw_s * 1000.0;
-  struct tm tm;
-  if (!tz_localtime(tz_seconds(t), &tm)) return 0;
-  return (double)tm.tm_gmtoff * 1000.0;
-}
-static int zone_cmp(const void *key, const void *elem) { return strcmp((const char *)key, ((const ScrZoneName *)elem)->id); }
-
-double host_tzCall(int32_t op, double ms, int32_t ptr, int32_t len) {
-  if (op == 0) return tz_offset_ms(ms);
-  if (op == 1) {
-    if (!tz_ready) tz_resolve();
-    const ScrZoneName *row = tz_mode != TZ_ZONE ? NULL : bsearch(tz_id, scr_zone_names, sizeof scr_zone_names / sizeof scr_zone_names[0], sizeof scr_zone_names[0], zone_cmp);
-    char buf[64];
-    const char *name;
-    if (row != NULL) {
-      struct tm tm;
-      int dst = tz_localtime(tz_seconds(ms), &tm) && tm.tm_isdst > 0;
-      name = scr_zone_name_strs[dst ? row->dst_name : row->std_name];
-    } else {
-      long east = (long)(tz_offset_ms(ms) / 1000.0);
-      long a = east < 0 ? -east : east;
-      if (a % 60 != 0) snprintf(buf, sizeof buf, "GMT%c%02ld:%02ld:%02ld", east < 0 ? '-' : '+', a / 3600, a / 60 % 60, a % 60);
-      else snprintf(buf, sizeof buf, "GMT%c%02ld:%02ld", east < 0 ? '-' : '+', a / 3600, a / 60 % 60);
-      name = buf;
-    }
-    return put_str(name, (uint32_t)ptr, (uint32_t)len);
-  }
-  if (op == 2) {
-    if (len < 0) unsetenv("TZ");
-    else {
-      char *z = wn_utf16_to_8((uint32_t)ptr, (uint32_t)len, NULL);
-      setenv("TZ", z, 1);
-      free(z);
-    }
-    tz_resolve();
-    return 0;
-  }
-  fprintf(stderr, "native runner: tzCall op %d is not part of the host contract\n", op);
-  exit(70);
 }
