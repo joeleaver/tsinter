@@ -1,11 +1,13 @@
 /* The native runner's zone reader (packages/runtime/src/wasmnative/
- * wn_tzfile.c, wn_tzrule.c) against the C library's own (glibc), for
+ * wn_tzfile.c, wn_tzrule.c, wn_tzglibc.c) against the C library's own (glibc), for
  * tests/harness/wasmnative-tzfile.test.ts. One question per stdin line:
  *
  *   F <path>           the TZif file at path, 1800-2150
- *   S <tz>             TZ value tz as the C library reads it, 1971-2150
- *                      (glibc moves every rule change before 1971 to 1970)
- *   T <tz>             only glibc's `timezone` for TZ value tz
+ *   G <tz>             the C library's state for TZ value tz as ICU reads
+ *                      it (wn_tzglibc.c): `timezone` after tzset; then,
+ *                      after localtime_r at ICU's two 2007 probes, the DST
+ *                      flag at each, tzname and `timezone`
+ *   U                  the same with TZ unset
  *   R <plain> <right>  a leap-second file against its plain twin (the
  *                      reader alone: both must answer alike everywhere;
  *                      for a file with a footer rule, which the C library
@@ -19,11 +21,11 @@
  *                      type, where the plain twin goes on with the rules)
  *   B <path>           a malformed file: the reader must refuse it and
  *                      leave the zone UTC
- *   X <t> <off> <dst> <tz>  the reader alone: TZ value tz at second t
+ *   X <t> <off> <dst> <rule>  the reader alone: a footer's rule at second t
  *                      must be offset off with DST flag dst (where glibc is
  *                      not the oracle, as for a rule that keeps DST all
  *                      year, which glibc ends for the first hours of each
- *                      UTC year)
+ *                      UTC year; RFC 8536 3.3.1)
  *
  * Each zone is sampled weekly; wherever either side changes between two
  * samples, the change is bisected to its second and both sides are compared
@@ -137,17 +139,41 @@ static void compare(const char *zone, Ask a, void *ca, Ask b, void *cb, int64_t 
 }
 
 static void glibc_tz(const char *v) {
-  setenv("TZ", v, 1);
+  if (v == NULL) unsetenv("TZ");
+  else setenv("TZ", v, 1);
   tzset();
 }
 
+/* G and U: wn_tz_glibc against glibc itself, probed as ICU probes it */
+static void check_glibc_state(const char *v) {
+  WnTzGlibc mine;
+  wn_tz_glibc(v, &mine);
+  glibc_tz(v);
+  long raw = -timezone;
+  const time_t june = 1182478260, dec = 1198332540;
+  struct tm a, b;
+  localtime_r(&june, &a);
+  localtime_r(&dec, &b);
+  long raw_probed = -timezone;
+  int dj = a.tm_isdst > 0, dd = b.tm_isdst > 0;
+  if (mine.raw != raw || mine.raw_probed != raw_probed || mine.dst_june != dj || mine.dst_dec != dd || strcmp(mine.name[0], tzname[0]) != 0 || strcmp(mine.name[1], tzname[1]) != 0) {
+    printf("TZ=%s%s%s: reader %d %d %d %d [%s] [%s], glibc %ld %ld %d %d [%s] [%s]\n", v ? "\"" : "", v ? v : "(unset)", v ? "\"" : "", mine.raw, mine.raw_probed, mine.dst_june, mine.dst_dec, mine.name[0], mine.name[1], raw, raw_probed, dj, dd, tzname[0], tzname[1]);
+    disagreements++;
+  }
+}
+
 int main(void) {
-  /* 1800-01-01, 1971-01-01, 2150-01-01 */
-  const int64_t y1800 = -5364662400, y1971 = 31536000, y2150 = 5680281600;
+  /* 1800-01-01, 2150-01-01 */
+  const int64_t y1800 = -5364662400, y2150 = 5680281600;
   char line[8192];
   long zones = 0;
   while (fgets(line, sizeof line, stdin)) {
     line[strcspn(line, "\n")] = 0;
+    if (line[0] == 'U' && line[1] == 0) {
+      zones++;
+      check_glibc_state(NULL);
+      continue;
+    }
     if (line[0] == 0 || line[1] != ' ') continue;
     const char *arg = line + 2;
     WnTz z;
@@ -161,24 +187,17 @@ int main(void) {
       glibc_tz(arg);
       compare(arg, ask_mine, &z, ask_glibc, NULL, y1800, y2150);
       wn_tz_free(&z);
-    } else if (line[0] == 'S' || line[0] == 'T') {
-      wn_tz_load_c(arg, &z);
-      glibc_tz(arg);
-      if (z.c_std_off != -timezone) {
-        printf("TZ=\"%s\": reader's standard offset %d, glibc's timezone %ld\n", arg, z.c_std_off, -timezone);
-        disagreements++;
-      }
-      if (line[0] == 'S') compare(arg, ask_mine, &z, ask_glibc, NULL, y1971, y2150);
-      wn_tz_free(&z);
+    } else if (line[0] == 'G') {
+      check_glibc_state(arg);
     } else if (line[0] == 'X') {
       long long t;
       int off, dst, at;
       if (sscanf(arg, "%lld %d %d %n", &t, &off, &dst, &at) != 3) continue;
-      wn_tz_load_c(arg + at, &z);
-      State want = {off, dst}, got = ask_mine(&z, t);
+      WnTzRule r;
+      State want = {off, dst}, got = {0, 0};
+      if (wn_tz_parse_rule(arg + at, &r)) wn_tz_rule_lookup(&r, t, &got.off, &got.dst);
       zone_bad = 0;
       if (!same(got, want)) report(arg + at, t, got, want);
-      wn_tz_free(&z);
     } else if (line[0] == 'L') {
       if (!wn_tz_load_file(arg, &z)) {
         printf("%s: the reader refused it\n", arg);

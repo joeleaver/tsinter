@@ -1360,8 +1360,8 @@ cut: Node validates it and throws, and so does the module).
                                    every later OFFSET and NAME for the
                                    zone that TZ value selects.
     WHICH ZONE a TZ value selects, as Node does it (ICU's
-    detectHostTimeZone; measured, SEMANTICS.md S113 — the native lanes'
-    scr_lib.c scr_tz_resolve is this rule in C):
+    detectHostTimeZone; measured, SEMANTICS.md S113 — the wasm-native
+    runner's wn_tz.c tz_resolve is this rule in C):
       - a value with no digit or comma before its end, except at most two
         trailing digits ("UTC+3", "GMT-2", "JST-9", "UTC0"), or one of
         PST8PDT MST7MDT CST6CDT EST5EDT, names the zone, less a leading
@@ -1373,7 +1373,11 @@ cut: Node validates it and throws, and so does the module).
         that TZ, POSIX's sign included ("UTC+3" is -03:00, "GMT-2"
         +02:00, "Invalid/Zone" and "" +00:00), named "GMT±hh:mm";
       - any other value ("EST5EDT,M3.2.0,M11.1.0", "<+0330>-3:30",
-        "UTC-05:30"), and a removal, selects the system's own zone.
+        "UTC-05:30"), and a removal, selects the system's own zone, and
+        is never read as rules: the zone /etc/localtime names (a link's
+        path below /zoneinfo/, or the zoneinfo file with its bytes), and
+        failing that the zone ICU maps the C library's abbreviations,
+        standard offset and 2007 DST flags to (S113 has the whole rule).
     A host holding a zone per module (an engine host running several
     modules, or one that will not touch its process's environment from
     another thread) keeps the selected zone with the module instead of

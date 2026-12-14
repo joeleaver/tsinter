@@ -5,19 +5,22 @@
  * driver (tests/fixtures/wn-tz-oracle/oracle.c) links the reader and asks
  * both, for every zone file this machine has, sampled weekly from 1800 to
  * 2150 with every change either side sees bisected to its second (the
- * footer's rule past each file's last transition included), and for the TZ
- * values the C library reads as rules or as a fixed offset (glibc's
- * `timezone`, which a zone name with no file is fixed at).
+ * footer's rule past each file's last transition included).
+ *
+ * Node never reads a TZ value as rules; ICU's host-zone detection reads the
+ * C library's state for it instead (its standard offset, tzname, and the
+ * DST flag at two instants of 2007), which wn_tzglibc.c works out without
+ * tzset. Those rows check it against glibc itself, for every zone name and
+ * for TZ values glibc reads as rules, half-parsed ones included.
  *
  * Where glibc is not the oracle, the rows say what the reader must answer
  * instead: a leap-second (`right/`) file with a footer rule answers as its
  * plain twin does, at the same civil instants (Node's ICU counts no leap
  * seconds; one with an empty footer is checked against glibc, below); a
- * rule that keeps DST all year keeps it through the first hours of each
- * UTC year, which glibc gives to standard time; a rule's changes run on
- * across the year's turn as tzcode lays them out, where glibc keeps each
- * year's DST inside that year. A malformed file is refused.
- * tz-matrix.test.ts is the end-to-end check against Node. */
+ * footer rule that keeps DST all year keeps it through the first hours of
+ * each UTC year, which glibc gives to standard time. A malformed file is
+ * refused where glibc refuses it. tz-matrix.test.ts is the end-to-end check
+ * against Node. */
 import { execFileSync } from "node:child_process";
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -44,6 +47,7 @@ beforeAll(() => {
     join(repoRoot, "tests/fixtures/wn-tz-oracle/oracle.c"),
     join(runtime, "wn_tzfile.c"),
     join(runtime, "wn_tzrule.c"),
+    join(runtime, "wn_tzglibc.c"),
     "-o",
     oracle,
   ]);
@@ -101,8 +105,7 @@ function zoneFiles(dir: string, rel = ""): string[] {
 
 const zones = existsSync(zoneinfo) ? zoneFiles(zoneinfo) : [];
 
-/* TZ values the C library reads as rules (S113's system-zone fallback),
- * from 1971: glibc computes every rule change before 1971 in 1970. */
+/* TZ values the C library reads as rules, whole or in part. */
 const RULES = [
   "EST5EDT,M3.2.0,M11.1.0",
   "<+0330>-3:30",
@@ -116,9 +119,23 @@ const RULES = [
   "EST5EDT,J60/1:30,J300/-1",
   "EST5EDT4M3.2.0,M11.1.0",
   "<+1030>-10:30<+11>-11,M10.1.0,M4.1.0",
+  "EST5EDT,M2.5.4,M2.5.5",
+  "EST5EDT,0,365",
+  "WART4WARST,J1/0,J365/25",
+  "XXX3EDT4,0/0,J365/25",
+  // a DST part that does not parse: glibc keeps the half-parsed rule
+  "EST5EDTM3.2.0M11.1.0",
+  "EST5EDT,M3.2.0,M11.1.",
+  "EST5ab",
+  "EST5EDT4,M3.2.0/,J0",
+  // a DST name and no rules: posixrules' changes
+  "EST5EDT4",
+  "AAA3BBB,",
+  "garbage,",
+  ",,,",
+  "GMT+111",
 ];
-/* TZ values whose C-library standard offset a fixed zone takes (S113:
- * names ICU takes as zones that have no file). */
+/* TZ values that are zone names, or files, or nothing glibc can read. */
 const FIXED = [
   "UTC+3",
   "GMT-2",
@@ -136,41 +153,17 @@ const FIXED = [
   "XYZ25",
   "AB5",
   "EST5:30:99",
-  "EST5EDT4",
   "posix/Foo",
   "<A1B>5",
 ];
-/* A rule that keeps DST all year (RFC 8536 3.3.1's form), at the first
- * second of a UTC year, a second before it, and mid-year: DST each time.
- * And a DST part that does not parse (the DST name swallows the M, then
- * ".2.0" is no offset or rule): standard time all year, where glibc keeps
- * a half-parsed rule with both changes on January 1. */
-const READER_ONLY = [
-  "1593000000 -18000 0 EST5EDTM3.2.0M11.1.0",
+/* A footer rule that keeps DST all year (RFC 8536 3.3.1's form), at the
+ * first second of a UTC year, a second before it, and mid-year: DST each
+ * time, where glibc gives each UTC year's first hours to standard time. */
+const FOOTER_ONLY = [
   "31536000 -10800 1 WART4WARST,J1/0,J365/25",
   "31535999 -10800 1 WART4WARST,J1/0,J365/25",
   "1593000000 -10800 1 WART4WARST,J1/0,J365/25",
   "4102444800 -14400 1 XXX3EDT4,0/0,J365/25",
-  /* A rule whose start and end swap order from year to year: DST runs from
-   * one year's start to the next end, as tzcode's localtime.c lays a
-   * rule's changes out year after year; glibc keeps each year's DST inside
-   * that year (EDT on 1974-01-01, EST on 1975-01-15). 1973: Feb 22-23;
-   * 1974: from Feb 28 (its last Friday, Feb 22, came first); 1975: to Feb
-   * 28. */
-  "99230400 -14400 1 EST5EDT,M2.5.4,M2.5.5",
-  "126273600 -18000 0 EST5EDT,M2.5.4,M2.5.5",
-  "131371200 -14400 1 EST5EDT,M2.5.4,M2.5.5",
-  "159019200 -14400 1 EST5EDT,M2.5.4,M2.5.5",
-  "162820800 -18000 0 EST5EDT,M2.5.4,M2.5.5",
-  /* An n-form end past December 31 (day 365 of a common year) falls in the
-   * next year: 1971's DST runs to 1972-01-01 06:00Z, an hour of EST, then
-   * 1972's from 07:00Z; glibc starts each UTC year in EST. 1972 is a leap
-   * year, so its DST ends on December 31. */
-  "63091800 -14400 1 EST5EDT,0,365",
-  "63095400 -18000 0 EST5EDT,0,365",
-  "63099000 -14400 1 EST5EDT,0,365",
-  "94651200 -18000 0 EST5EDT,0,365",
-  "94714200 -18000 0 EST5EDT,0,365",
 ];
 
 describe("the runner's zone reader answers as the C library did (S113, GH #570)", () => {
@@ -180,27 +173,29 @@ describe("the runner's zone reader answers as the C library did (S113, GH #570)"
     expect(out).toBe(`checked ${zones.length} zones, 0 disagreements\n`);
   }, 120_000);
 
-  test.skipIf(zones.length === 0)("every zone NAME as a TZ value: glibc's `timezone`", () => {
-    const out = ask(zones.map((z) => `T ${z}`));
+  test.skipIf(zones.length === 0)("every zone NAME as a TZ value: the C library's state as ICU reads it", () => {
+    const out = ask(zones.map((z) => `G ${z}`));
     expect(out).toBe(`checked ${zones.length} zones, 0 disagreements\n`);
   }, 120_000);
 
-  test("TZ values read as rules, and fixed offsets", () => {
-    const lines = [...RULES.map((r) => `S ${r}`), ...FIXED.map((r) => `T ${r}`)];
+  test("TZ values read as rules, names and files: the C library's state as ICU reads it", () => {
+    const lines = [...RULES.map((r) => `G ${r}`), ...FIXED.map((r) => `G ${r}`), "U"];
     const out = ask(lines);
     expect(out).toBe(`checked ${lines.length} zones, 0 disagreements\n`);
   });
 
-  test("a rule that keeps DST all year keeps it at each year's turn; a broken one has none; a rule's changes run on across the year's turn", () => {
-    const out = ask(READER_ONLY.map((l) => `X ${l}`));
-    expect(out).toBe(`checked ${READER_ONLY.length} zones, 0 disagreements\n`);
+  test("a footer rule that keeps DST all year keeps it at each year's turn", () => {
+    const out = ask(FOOTER_ONLY.map((l) => `X ${l}`));
+    expect(out).toBe(`checked ${FOOTER_ONLY.length} zones, 0 disagreements\n`);
   });
 
   /* Malformed files, made from the fixture's plain Chicago (version 2: a
    * 32-bit block, a 64-bit block, the footer "\nCST6CDT,M3.2.0,M11.1.0\n"):
-   * the reader refuses each and leaves the zone UTC. What the runner does
-   * then — the zone counts as having no file — is checked end to end in
-   * wasmnative-tzhost's rows. */
+   * the reader refuses each and leaves the zone UTC, as glibc refuses each
+   * (a footer needs two bytes, its opening newline and one more). What the
+   * runner does then — the zone counts as having no file — is checked end
+   * to end in wasmnative-tzhost's rows, and the files cut inside their
+   * footer, which glibc and the reader both read, there too. */
   test("a malformed zone file is refused", () => {
     const good = readFileSync(join(repoRoot, "tests/fixtures/wn-tz-oracle/plain/America/Chicago"));
     const v2at = 44 + blockLen(good, 0, 4);
@@ -218,7 +213,6 @@ describe("the runner's zone reader answers as the C library did (S113, GH #570)"
       "64-bit header cut short": good.subarray(0, v2at + 20),
       "64-bit block cut mid-way": good.subarray(0, footer - 100),
       "no footer": good.subarray(0, footer),
-      "footer not ended": good.subarray(0, good.length - 1),
       "footer newline only": good.subarray(0, footer + 1),
       "32-bit transition count past any file": withCount(0, 3, 0x7fffffff),
       "64-bit transition count past the data": withCount(v2at, 3, good.readUInt32BE(v2at + 32) + 1000),
@@ -235,6 +229,20 @@ describe("the runner's zone reader answers as the C library did (S113, GH #570)"
     expect(ask(lines)).toBe(`checked ${lines.length} zones, 0 disagreements\n`);
     // and the good file still reads, through the same row machinery
     expect(ask([`F ${join(repoRoot, "tests/fixtures/wn-tz-oracle/plain/America/Chicago")}`])).toBe("checked 1 zones, 0 disagreements\n");
+    // a file cut inside its footer, or whose footer lacks its opening
+    // newline, still reads, and the C library's state for it is glibc's
+    const cut: Record<string, Buffer> = {
+      "footer cut 1": good.subarray(0, good.length - 1),
+      "footer cut 10": good.subarray(0, good.length - 10),
+      "footer cut to its name": good.subarray(0, footer + 3),
+      "footer without its newline": Buffer.concat([good.subarray(0, footer), Buffer.from("XCST6CDT,M3.2.0,M11.1.0\n")]),
+    };
+    const gLines = Object.entries(cut).map(([name, bytes]) => {
+      const path = join(work, `cut-${name.replace(/[^a-z0-9]+/gi, "-")}`);
+      writeFileSync(path, bytes);
+      return `G ${path}`;
+    });
+    expect(ask(gLines)).toBe(`checked ${gLines.length} zones, 0 disagreements\n`);
   });
 
   /* A leap-second file whose footer has a rule answers as its plain twin

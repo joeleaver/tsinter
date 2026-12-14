@@ -120,7 +120,7 @@ export function wasmNativeRuntimeDir(): string {
 }
 
 /** The runner's C units, compiled once per flavor into objects. */
-const RUNNER_SOURCES = ["wn_gc.c", "wn_host.c", "wn_fs.c", "wn_fspath.c", "wn_tz.c", "wn_tzfile.c", "wn_tzrule.c", "wn_main.c", "wn_ev.c", "wn_watch.c", "wn_audit.c", "wn_cp.c", "wn_net.c", "wn_tls.c", "wn_fetch.c", "wn_trust.c", "wn_x509.c"];
+const RUNNER_SOURCES = ["wn_gc.c", "wn_host.c", "wn_fs.c", "wn_fspath.c", "wn_tz.c", "wn_tzfile.c", "wn_tzrule.c", "wn_tzglibc.c", "wn_main.c", "wn_ev.c", "wn_watch.c", "wn_audit.c", "wn_cp.c", "wn_net.c", "wn_tls.c", "wn_fetch.c", "wn_trust.c", "wn_x509.c"];
 /** The OS libraries the runner links after every object. */
 function osLinkArgs(): string[] {
   return ["-lpthread", "-lm"];
@@ -153,6 +153,7 @@ const RUNNER_INPUTS = [
   ...RUNNER_SOURCES.map((s) => `wasmnative/${s}`),
   "wasmnative/wn_os_names.h",
   "wasmnative/uv_errno.h",
+  "shared/scr_zone_links.h",
   "shared/scr_zone_names.h",
   "shared/scr_zlib_prefix.h",
   "shared/scr_ossl_prefix.h",

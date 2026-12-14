@@ -5,9 +5,9 @@
  * end-to-end check against Node; wasmnative-tzfile.test.ts checks the
  * reader underneath. */
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 const repoRoot = join(import.meta.dirname, "../..");
@@ -33,6 +33,7 @@ beforeAll(() => {
     join(runtime, "wn_tz.c"),
     join(runtime, "wn_tzfile.c"),
     join(runtime, "wn_tzrule.c"),
+    join(runtime, "wn_tzglibc.c"),
     "-lm",
     "-o",
     host,
@@ -48,11 +49,14 @@ function ask(lines: string[], env: NodeJS.ProcessEnv = {}): string[] {
   return out.trimEnd().split("\n");
 }
 
-/** A zoneinfo directory whose America/Chicago is `bytes`. */
+/** A zoneinfo directory whose America/Chicago, and Corrupt/Zone (a name
+ * ICU does not know), are `bytes`. */
 function zoneDir(name: string, bytes: Buffer): string {
   const dir = join(work, name);
-  mkdirSync(join(dir, "America"), { recursive: true });
-  writeFileSync(join(dir, "America/Chicago"), bytes);
+  for (const zone of ["America/Chicago", "Corrupt/Zone"]) {
+    mkdirSync(join(dir, dirname(zone)), { recursive: true });
+    writeFileSync(join(dir, zone), bytes);
+  }
   return dir;
 }
 
@@ -70,11 +74,22 @@ describe("the runner's tzCall (S113, GH #570)", () => {
     expect(ask(["Z America/Chicago", `O ${JULY}`, `N ${JULY}`], { TZDIR: dir })).toEqual(["0", "-18000000", "Central Daylight Time"]);
   });
 
-  /* A zone file the reader refuses counts as no file at all: the zone is
-   * fixed at the C library's standard offset for the TZ value, named
-   * GMT±hh:mm, which is what Node answers for a zone name it does not
-   * know (ICU reads its own data, so for a name it knows Node still
-   * answers that zone: S113 (c)). */
+  /* A link name whose file the machine lacks (Ubuntu 24.04 ships the
+   * `backward` links such as US/Central only in tzdata-legacy) is still the
+   * zone it names, as in Node, whose ICU carries every link: the runner
+   * reads the target's file. */
+  test("a link name without its own file reads the zone it names", () => {
+    const dir = zoneDir("no-links", Buffer.from(readFileSync(chicago)));
+    const want = nodeAnswers("US/Central", dir);
+    expect(want).toEqual(["-18000000", "Central Daylight Time"]);
+    expect(ask(["Z US/Central", `O ${JULY}`, `N ${JULY}`], { TZDIR: dir })).toEqual(["0", ...want]);
+  });
+
+  /* A zone file the reader refuses (where glibc refuses it) counts as no
+   * file at all: the zone is fixed at the C library's standard offset for
+   * the TZ value, named GMT±hh:mm, which is what Node answers for a zone
+   * name it does not know over the same bytes (ICU reads its own data, so
+   * for a name it knows Node still answers that zone: S113 (c)). */
   const good = readFileSync(chicago);
   const malformed: Record<string, Buffer> = {
     "header cut short": good.subarray(0, 30),
@@ -92,17 +107,31 @@ describe("the runner's tzCall (S113, GH #570)", () => {
     });
   }
 
+  /* A file cut inside its footer still reads, as glibc reads it: a name
+   * ICU knows answers its zone, Node's own; one it does not know is fixed
+   * at the standard offset glibc reads from the file. */
+  for (const cut of [1, 10]) {
+    test(`a zone file cut ${cut} bytes into its footer still reads`, () => {
+      const dir = zoneDir(`cut-${cut}`, Buffer.from(good.subarray(0, good.length - cut)));
+      for (const tz of ["America/Chicago", "Corrupt/Zone"]) {
+        const want = nodeAnswers(tz, dir);
+        expect([tz, ...ask([`Z ${tz}`, `O ${JULY}`, `N ${JULY}`], { TZDIR: dir })]).toEqual([tz, "0", ...want]);
+      }
+      expect(nodeAnswers("America/Chicago", dir)).toEqual(["-18000000", "Central Daylight Time"]);
+      expect(nodeAnswers("Corrupt/Zone", dir)).toEqual(["-21600000", "GMT-06:00"]);
+    });
+  }
+
   /* The module asks about integers in ±8.64e15 only (host-abi.md); an
    * instant outside that is pinned into it, NaN to the epoch, rather than
    * converted with undefined behavior (this driver runs under UBSan). */
   test("an instant outside the contract's range has a defined answer", () => {
-    copyFileSync(chicago, join(work, "Chicago"));
-    const env = { TZDIR: work };
-    const [, epoch, nan, nanName, epochName] = ask(["Z Chicago", "O 0", "O nan", "N nan", "N 0"], env);
+    const env = { TZDIR: zoneDir("range", readFileSync(chicago)) };
+    const [, epoch, nan, nanName, epochName] = ask(["Z America/Chicago", "O 0", "O nan", "N nan", "N 0"], env);
     expect(epoch).toBe("-21600000");
     expect(nan).toBe(epoch);
     expect(nanName).toBe(epochName);
-    const [, lo, ninf, hi, inf, past] = ask(["Z Chicago", "O -8.64e15", "O -inf", "O 8.64e15", "O inf", "O 1e300"], env);
+    const [, lo, ninf, hi, inf, past] = ask(["Z America/Chicago", "O -8.64e15", "O -inf", "O 8.64e15", "O inf", "O 1e300"], env);
     expect(ninf).toBe(lo);
     expect(inf).toBe(hi);
     expect(past).toBe(hi);

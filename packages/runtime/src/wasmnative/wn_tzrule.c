@@ -1,15 +1,19 @@
-/* POSIX TZ strings for the native runner's zones (wn_tzfile.h): the
- * footer of a TZif file, which answers past its last transition, and a TZ
- * value the C library would have read as a rule.
+/* POSIX TZ strings for the native runner's zones (wn_tzfile.h).
  *
- * The grammar is glibc's (time/tzset.c, the parser behind its tzset), so a
- * value reads as the C library read it: names, offsets and the clamping of
- * their fields. What a rule MEANS is POSIX's (and RFC 8536's): it applies
- * to every year, proleptic Gregorian, and a change late in one year may
- * fall in the next, which is how a footer like "EST5EDT,0/0,J365/25" says
- * DST all year. */
+ * The grammar is glibc's (time/tzset.c, __tzset_parse_tz), state for
+ * state: wn_tz_parse_posix leaves what glibc leaves, half-parsed rules
+ * included, because ICU's host-zone detection reads the C library's
+ * abbreviations, standard offset and DST flags for a TZ value (wn_tzglibc.c;
+ * SEMANTICS.md S113), and wn_tz_posix_isdst is glibc's DST flag.
+ *
+ * A footer of a TZif file, which answers past its last transition, is read
+ * with the same grammar, but what its rule MEANS is POSIX's (and RFC
+ * 8536's): it applies to every year, proleptic Gregorian, and a change late
+ * in one year may fall in the next, which is how a footer like
+ * "EST5EDT,0/0,J365/25" says DST all year. */
 #include <ctype.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "wn_tzfile.h"
 
@@ -24,7 +28,8 @@ static int scan_hu(const char **p, unsigned *out) {
   return 1;
 }
 
-/* hh[:mm[:ss]], each field optional after the first, as "%hu:%hu:%hu" */
+/* "%hu%n:%hu%n:%hu%n": hh[:mm[:ss]], each field optional after the first;
+ * *p moves past the last field read */
 static int scan_hms(const char **p, unsigned *hh, unsigned *mm, unsigned *ss) {
   const char *q = *p;
   if (!scan_hu(&q, hh)) return 0;
@@ -41,44 +46,56 @@ static int scan_hms(const char **p, unsigned *hh, unsigned *mm, unsigned *ss) {
   return 1;
 }
 
-/* a zone abbreviation: three letters or more, or <three or more of
- * letters, digits, + and -> */
-static int parse_name(const char **p) {
-  const char *s = *p;
+/* parse_tzname: three letters or more, or <three or more of letters,
+ * digits, + and -> */
+static int parse_name(const char **p, char *out) {
+  const char *start = *p, *s = start;
   while ((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z')) s++;
-  if (s - *p >= 3) {
-    *p = s;
-    return 1;
+  size_t len = (size_t)(s - start);
+  if (len < 3) {
+    s = *p;
+    if (*s++ != '<') return 0;
+    start = s;
+    while ((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || (*s >= '0' && *s <= '9') || *s == '+' || *s == '-') s++;
+    len = (size_t)(s - start);
+    if (*s++ != '>' || len < 3) return 0;
   }
-  s = *p;
-  if (*s++ != '<') return 0;
-  const char *start = s;
-  while ((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || (*s >= '0' && *s <= '9') || *s == '+' || *s == '-') s++;
-  if (*s != '>' || s - start < 3) return 0;
-  *p = s + 1;
-  return 1;
-}
-
-/* [+-]hh[:mm[:ss]], west of UTC positive (POSIX); answered east of UTC.
- * glibc clamps hours to 24 and minutes and seconds to 59. */
-static int parse_offset(const char **p, int32_t *east) {
-  const char *s = *p;
-  int sign = -1;
-  if (*s == '-' || *s == '+') sign = *s++ == '-' ? 1 : -1;
-  unsigned hh, mm = 0, ss = 0;
-  if (!scan_hms(&s, &hh, &mm, &ss)) return 0;
-  if (hh > 24) hh = 24;
-  if (mm > 59) mm = 59;
-  if (ss > 59) ss = 59;
-  *east = sign * (int32_t)(hh * 3600 + mm * 60 + ss);
+  size_t keep = len < WN_TZ_NAME_MAX - 1 ? len : WN_TZ_NAME_MAX - 1;
+  memcpy(out, start, keep);
+  out[keep] = '\0';
   *p = s;
   return 1;
 }
 
-/* ,date[/time]: Jn, n or Mm.w.d; the time defaults to 02:00. glibc lets
- * the comma go (early POSIX printings left it out) and reads the time's
- * fields unclamped. */
-static int parse_date(const char **p, WnTzDate *d) {
+/* parse_offset: [+-]hh[:mm[:ss]], west of UTC positive (POSIX), kept east
+ * of UTC; hours clamped to 24, minutes and seconds to 59. Standard time
+ * needs a sign or a digit; a DST offset that does not parse is standard
+ * plus an hour. */
+static int parse_offset(const char **p, WnTzPosix *t, int which) {
+  const char *s = *p;
+  if (which == 0 && *s != '+' && *s != '-' && !isdigit((unsigned char)*s)) return 0;
+  int sign = -1;
+  if (*s == '-' || *s == '+') sign = *s++ == '-' ? 1 : -1;
+  *p = s;
+  unsigned hh, mm = 0, ss = 0;
+  if (scan_hms(p, &hh, &mm, &ss)) {
+    if (hh > 24) hh = 24;
+    if (mm > 59) mm = 59;
+    if (ss > 59) ss = 59;
+    t->off[which] = sign * (int32_t)(hh * 3600 + mm * 60 + ss);
+  } else if (which == 0) {
+    t->off[0] = 0;
+    return 0;
+  } else
+    t->off[1] = t->off[0] + 3600;
+  return 1;
+}
+
+/* parse_rule: ,date[/time] — Jn, n or Mm.w.d, the US rules for an empty
+ * one; the comma may go (early POSIX printings left it out); the time
+ * defaults to 02:00, and its fields are not clamped. Fields are stored as
+ * glibc stores them, so a date that fails keeps what it read. */
+static int parse_date(const char **p, WnTzDate *d, int which) {
   const char *s = *p;
   s += *s == ',';
   if (*s == 'J' || isdigit((unsigned char)*s)) {
@@ -90,58 +107,116 @@ static int parse_date(const char **p, WnTzDate *d) {
     d->day = (int)n;
     s = end;
   } else if (*s == 'M') {
-    unsigned m, w, wd;
-    s++;
-    if (!scan_hu(&s, &m) || *s++ != '.' || !scan_hu(&s, &w) || *s++ != '.' || !scan_hu(&s, &wd)) return 0;
-    if (m < 1 || m > 12 || w < 1 || w > 5 || wd > 6) return 0;
+    unsigned v;
     d->kind = WN_TZ_MONTH;
-    d->month = (int)m;
-    d->week = (int)w;
-    d->day = (int)wd;
+    s++;
+    if (!scan_hu(&s, &v)) return 0;
+    d->month = (int)v;
+    if (*s++ != '.' || !scan_hu(&s, &v)) return 0;
+    d->week = (int)v;
+    if (*s++ != '.' || !scan_hu(&s, &v)) return 0;
+    d->day = (int)v;
+    if (d->month < 1 || d->month > 12 || d->week < 1 || d->week > 5 || d->day > 6) return 0;
+  } else if (*s == '\0') {
+    d->kind = WN_TZ_MONTH;
+    d->month = which == 0 ? 3 : 11;
+    d->week = which == 0 ? 2 : 1;
+    d->day = 0;
   } else
     return 0;
   if (*s != '\0' && *s != '/' && *s != ',') return 0;
-  d->secs = 2 * 3600;
   if (*s == '/') {
     s++;
+    if (*s == '\0') return 0;
     int neg = *s == '-';
     s += neg;
     unsigned hh = 2, mm = 0, ss = 0;
-    if (!scan_hms(&s, &hh, &mm, &ss)) return 0;
+    scan_hms(&s, &hh, &mm, &ss);
     d->secs = (neg ? -1 : 1) * (int32_t)(hh * 3600 + mm * 60 + ss);
-  }
+  } else
+    d->secs = 2 * 3600;
   *p = s;
   return 1;
 }
 
-int wn_tz_parse_rule(const char *s, WnTzRule *r, int *std_ok) {
-  r->std_off = r->dst_off = 0;
-  r->has_dst = 0;
-  *std_ok = 0;
-  if (!parse_name(&s) || !parse_offset(&s, &r->std_off)) {
-    r->std_off = 0;
-    return 0;
+void wn_tz_parse_posix(const char *s, WnTzPosix *p) {
+  memset(p, 0, sizeof *p);
+  if (!parse_name(&s, p->name[0]) || !parse_offset(&s, p, 0)) return;
+  p->std_ok = 1;
+  if (*s == '\0') {
+    strcpy(p->name[1], p->name[0]);
+    p->off[1] = p->off[0];
+    return;
   }
-  *std_ok = 1;
-  r->dst_off = r->std_off;
-  if (*s == '\0') return 1;
-  if (!parse_name(&s)) return 0;
-  int32_t dst = r->std_off + 3600;
-  if (*s != '\0' && *s != ',' && !parse_offset(&s, &dst)) return 0;
-  WnTzDate start = {WN_TZ_MONTH, 0, 3, 2, 2 * 3600}, end = {WN_TZ_MONTH, 0, 11, 1, 2 * 3600};
-  if (!(s[0] == '\0' || (s[0] == ',' && s[1] == '\0'))) {
-    if (!parse_date(&s, &start) || !parse_date(&s, &end)) return 0;
+  p->dst_part = 1;
+  if (parse_name(&s, p->name[1])) {
+    p->has_dst = 1;
+    parse_offset(&s, p, 1);
+    p->no_rule = s[0] == '\0' || (s[0] == ',' && s[1] == '\0');
   }
-  r->dst_off = dst;
+  p->rules_ok = parse_date(&s, &p->date[0], 0) && parse_date(&s, &p->date[1], 1);
+}
+
+int wn_tz_parse_rule(const char *s, WnTzRule *r) {
+  WnTzPosix p;
+  wn_tz_parse_posix(s, &p);
+  memset(r, 0, sizeof *r);
+  if (!p.std_ok) return 0;
+  r->std_off = r->dst_off = p.off[0];
+  if (!p.dst_part) return 1;
+  if (!p.has_dst || !p.rules_ok) return 0;
+  r->dst_off = p.off[1];
   r->has_dst = 1;
-  r->start = start;
-  r->end = end;
+  r->start = p.date[0];
+  r->end = p.date[1];
   return 1;
 }
 
-/* ── what a rule says at an instant ───────────────────────────────────── */
-static int64_t floor_div(int64_t a, int64_t b) { return a / b - (a % b != 0 && (a < 0) != (b < 0)); }
+/* ── glibc's DST flag (compute_change, __tz_compute) ──────────────────── */
 static int is_leap(int64_t y) { return y % 4 == 0 && (y % 100 != 0 || y % 400 == 0); }
+static const int month_days[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+
+static int64_t glibc_change(const WnTzDate *d, int32_t off, int64_t year) {
+  int64_t t = 0;
+  if (year > 1970) t = ((year - 1970) * 365 + ((year - 1) / 4 - 1970 / 4) - ((year - 1) / 100 - 1970 / 100) + ((year - 1) / 400 - 1970 / 400)) * 86400;
+  if (d->kind == WN_TZ_JULIAN1) {
+    t += (int64_t)(d->day - 1) * 86400;
+    if (d->day >= 60 && is_leap(year)) t += 86400;
+  } else if (d->kind == WN_TZ_JULIAN0)
+    t += (int64_t)d->day * 86400;
+  else {
+    int before = 0;
+    for (int m = 1; m < d->month; m++) before += month_days[m - 1] + (m == 2 && is_leap(year));
+    int len = month_days[d->month - 1] + (d->month == 2 && is_leap(year));
+    t += (int64_t)before * 86400;
+    /* Zeller's congruence: the weekday of the month's first day */
+    int m1 = (d->month + 9) % 12 + 1;
+    int64_t yy0 = d->month <= 2 ? year - 1 : year;
+    int64_t yy1 = yy0 / 100, yy2 = yy0 % 100;
+    int dow = (int)(((26 * m1 - 2) / 10 + 1 + yy2 + yy2 / 4 + yy1 / 4 - 2 * yy1) % 7);
+    if (dow < 0) dow += 7;
+    int day = d->day - dow;
+    if (day < 0) day += 7;
+    for (int i = 1; i < d->week; i++) {
+      if (day + 7 >= len) break;
+      day += 7;
+    }
+    t += (int64_t)day * 86400;
+  }
+  return t - off + d->secs;
+}
+
+static int64_t floor_div(int64_t a, int64_t b) { return a / b - (a % b != 0 && (a < 0) != (b < 0)); }
+static int64_t year_of_day(int64_t z);
+
+int wn_tz_posix_isdst(const WnTzPosix *p, int64_t t) {
+  int64_t year = year_of_day(floor_div(t, 86400));
+  int64_t c0 = glibc_change(&p->date[0], p->off[0], year), c1 = glibc_change(&p->date[1], p->off[1], year);
+  /* the southern hemisphere: DST ends in the next year */
+  return c0 > c1 ? (t < c1 || t >= c0) : (t >= c0 && t < c1);
+}
+
+/* ── what a rule says at an instant ───────────────────────────────────── */
 /* days from 1970-01-01 to y-m-d, proleptic Gregorian (Hinnant's) */
 static int64_t days_from_civil(int64_t y, int m, int d) {
   y -= m <= 2;
@@ -160,7 +235,6 @@ static int64_t year_of_day(int64_t z) {
   int64_t mp = (5 * doy + 2) / 153;
   return yoe + era * 400 + (mp >= 10);
 }
-static const int month_days[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
 
 /* the UTC second of change d in year y, its local time read at offset off */
 static int64_t change_at(const WnTzDate *d, int64_t y, int32_t off) {
@@ -187,9 +261,9 @@ void wn_tz_rule_lookup(const WnTzRule *r, int64_t t, int32_t *utoff, int *isdst)
    * end. That is tzcode's reading (localtime.c lays the changes out year
    * after year, so a year whose end comes first stays in DST from its start
    * into the next year, and an n-form end past December 31 falls in the
-   * next year), not glibc's, which keeps each year's DST inside that year
-   * (SEMANTICS.md S113 (c)). A rule time may sit days away from midnight,
-   * so the years either side of t's own are asked too. */
+   * next year), which RFC 8536 gives a footer; glibc's (wn_tz_posix_isdst)
+   * keeps each year's DST inside that year. A rule time may sit days away
+   * from midnight, so the years either side of t's own are asked too. */
   int64_t y = year_of_day(floor_div(t, 86400));
   for (int64_t k = y - 2; k <= y + 1; k++) {
     int64_t s = change_at(&r->start, k, r->std_off);

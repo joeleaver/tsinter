@@ -1,7 +1,8 @@
-/* TZif files for the native runner's zones (wn_tzfile.h; RFC 8536), and
- * the C library's way of turning a TZ value into a zone, done here instead
- * of by tzset so that no zone choice ever needs the environment rewritten
- * (GH #570). */
+/* TZif files for the native runner's zones (wn_tzfile.h; RFC 8536), read
+ * here instead of through tzset so that no zone ever needs the environment
+ * rewritten (GH #570). A file is refused where glibc's __tzfile_read
+ * refuses it (time/tzfile.c), so that the C library's state for a TZ value
+ * (wn_tzglibc.c) and the zone the runner reads agree on which files count. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -24,6 +25,8 @@ void wn_tz_free(WnTz *z) {
   free(z->trans);
   free(z->idx);
   free(z->types);
+  free(z->abbrs);
+  free(z->glibc_spec);
   tz_utc(z);
 }
 
@@ -119,12 +122,17 @@ int wn_tz_load_file(const char *path, WnTz *z) {
   z->trans = malloc((c.time ? c.time : 1) * sizeof *z->trans);
   z->idx = malloc(c.time ? c.time : 1);
   z->types = malloc(c.type * sizeof *z->types);
-  if (!z->trans || !z->idx || !z->types) abort();
+  z->abbrs = malloc(c.chr + 1);
+  if (!z->trans || !z->idx || !z->types || !z->abbrs) abort();
+  memcpy(z->abbrs, types + c.type * 6, c.chr);
+  z->abbrs[c.chr] = '\0';
+  z->nabbrs = c.chr;
   for (size_t i = 0; i < c.type; i++) {
     const uint8_t *p = types + i * 6;
     if (p[4] > 1 || p[5] > c.chr) goto bad_z;
     z->types[i].utoff = (int32_t)be32(p);
     z->types[i].isdst = p[4];
+    z->types[i].abbr = p[5];
   }
   for (size_t i = 0; i < c.time; i++) {
     int64_t t = tw == 8 ? be64(times + i * 8) : (int64_t)(int32_t)be32(times + i * 4);
@@ -145,20 +153,34 @@ int wn_tz_load_file(const char *path, WnTz *z) {
       }
   }
   if (tw == 8) {
-    /* the footer, which a version 2+ file must end with (RFC 8536 3.3):
-     * "\n<POSIX TZ string>\n"; an empty one says nothing past the last
-     * transition. A file cut off before it, or inside it, is refused. */
+    /* The footer (RFC 8536 3.3): "\n<POSIX TZ string>\n", an empty one
+     * saying nothing past the last transition. glibc refuses a file with
+     * fewer than two bytes after the data; with no opening newline it
+     * reads the file without a footer. The runner reads the string up to
+     * its closing newline or the end of the file, so a file cut short in
+     * its footer still reads (glibc takes the bytes up to the file's last
+     * one, which a cut file loses from its string: that copy is kept for
+     * wn_tzglibc.c). */
     const char *f = (const char *)b + at + block_len(&c, 8);
     const char *endp = (const char *)b + n;
-    if (f >= endp || *f != '\n') goto bad_z;
-    const char *nl = memchr(f + 1, '\n', (size_t)(endp - f - 1));
-    if (nl == NULL) goto bad_z;
-    if (nl > f + 1) {
-      char *spec = strndup(f + 1, (size_t)(nl - f - 1));
-      if (!spec) abort();
-      int std_ok;
-      z->has_rule = wn_tz_parse_rule(spec, &z->rule, &std_ok);
-      free(spec);
+    if (endp - f < 2) goto bad_z;
+    if (*f == '\n') {
+      const char *nl = memchr(f + 1, '\n', (size_t)(endp - f - 1));
+      const char *e = nl != NULL ? nl : endp;
+      if (e > f + 1) {
+        char *spec = strndup(f + 1, (size_t)(e - f - 1));
+        if (!spec) abort();
+        z->has_rule = wn_tz_parse_rule(spec, &z->rule);
+        free(spec);
+      }
+      if (endp - f > 2) {
+        z->glibc_spec = strndup(f + 1, (size_t)(endp - f - 2));
+        if (!z->glibc_spec) abort();
+        if (strlen(z->glibc_spec) == 0) {
+          free(z->glibc_spec);
+          z->glibc_spec = NULL;
+        }
+      }
     }
   }
   free(b);
@@ -170,31 +192,15 @@ bad:
   return 0;
 }
 
-void wn_tz_load_c(const char *tz, WnTz *z) {
-  tz_utc(z);
-  if (tz != NULL && *tz == '\0') tz = "Universal";
-  if (tz != NULL && *tz == ':') tz++;
-  if (tz == NULL) tz = "/etc/localtime";
-  if (*tz == '\0') return;
-  char *path = NULL;
-  if (*tz != '/') {
-    const char *dir = getenv("TZDIR");
-    if (dir == NULL || *dir == '\0') dir = "/usr/share/zoneinfo";
-    if (asprintf(&path, "%s/%s", dir, tz) < 0) abort();
-  }
-  int ok = wn_tz_load_file(path ? path : tz, z);
+int wn_tz_load_named(const char *name, WnTz *z) {
+  if (*name == '/') return wn_tz_load_file(name, z);
+  const char *dir = getenv("TZDIR");
+  if (dir == NULL || *dir == '\0') dir = "/usr/share/zoneinfo";
+  char *path;
+  if (asprintf(&path, "%s/%s", dir, name) < 0) abort();
+  int ok = wn_tz_load_file(path, z);
   free(path);
-  if (ok || strcmp(tz, "/etc/localtime") == 0) return;
-  /* not a file: a POSIX TZ string; a value whose standard part parses but
-   * whose DST part does not is standard time all year */
-  WnTzRule r;
-  int std_ok;
-  int full = wn_tz_parse_rule(tz, &r, &std_ok);
-  if (!std_ok) return;
-  if (!full) r.has_dst = 0;
-  z->has_rule = 1;
-  z->rule = r;
-  z->c_std_off = r.std_off;
+  return ok;
 }
 
 void wn_tz_lookup(const WnTz *z, int64_t t, int32_t *utoff, int *isdst) {
