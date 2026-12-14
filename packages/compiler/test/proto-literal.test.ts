@@ -173,6 +173,26 @@ console.log("unreached");
     out: "1 1\nTypeError: t.get is not a function\n",
     fence: "Dynamic code handing typed code a value that has the method 'get' of a prototype literal, as a record of its shape (the typed copy would lose it), is not supported yet (SEMANTICS.md S161)",
   },
+  {
+    row: row(
+      "PL-S5 a call through one interface on a record whose prototype is another literal of its layout, whose method of that name has another signature, stops by name; calls that do not mix them run",
+      `interface A { readonly n: number; label(): number }
+interface B { readonly n: number; label(): string }
+const PA = Object.freeze({ label(this: A): number { return this.n * 2; } });
+const PB = Object.freeze({ label(this: B): string { return "b" + this.n; } });
+function mkA(d: { n: number }): A { Object.setPrototypeOf(d, PA); return d as A; }
+function mkB(d: { n: number }): B { Object.setPrototypeOf(d, PB); return d as B; }
+const a = mkA({ n: 1 });
+const b = mkB({ n: 10 });
+console.log(a.label(), b.label());
+const crossed = b as unknown as A;
+console.log(crossed.label());
+console.log("unreached");
+`,
+    ),
+    out: "2 b10\n",
+    fence: "a call of 'A.label' on a record whose prototype is the literal of 'B', whose 'label' has another signature (SEMANTICS.md S161) is not supported yet",
+  },
 ];
 
 describe("prototype-literal methods (S161)", () => {

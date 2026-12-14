@@ -34,32 +34,35 @@ const ref = (id: string, type: IrType, loc: SrcLoc): IrExpr => ({ kind: "varRef"
 /** The checked wrapper of P's method `sig`, interned per method (and per
  * set of `alts`); its last parameter is the call site's message. `alts`
  * are the methods of the same name of the other prototype literals whose
- * records share the receiver's layout, with P's signature: a record with
- * one of their prototypes calls that literal's method, as Node's lookup
- * does. With `fence` (a call site whose
- * receiver V8's spelling is not rendered: v8MemberSpelling), a wrapper of
- * that site's own that stops by name instead, as S043's unrendered
- * sources do, rather than name the receiver wrongly. */
+ * records share the receiver's layout: a record with one of their
+ * prototypes calls that literal's method, as Node's lookup does, or, where
+ * that method's signature is not P's (sig null), stops by name at the
+ * call site (`site`). With `unrendered` (a call site whose receiver V8's
+ * spelling is not rendered: v8MemberSpelling), the miss stops by name
+ * there instead, as S043's unrendered sources do, rather than name the
+ * receiver wrongly. A helper that stops by name is the site's own. */
 export function protoCheckedCallee(
   L: Lowerer,
   lit: ProtoLiteral,
   sig: FnSig,
-  alts: readonly { lit: ProtoLiteral; sig: FnSig }[],
+  alts: readonly { lit: ProtoLiteral; sig: FnSig | null }[],
   recT: IrType,
   loc: SrcLoc,
-  fence?: ts.Node,
+  site: ts.Node,
+  unrendered: boolean,
 ): string {
-  const line = fence === undefined ? 0 : ts.getLineAndCharacterOfPosition(fence.getSourceFile(), fence.getStart()).line + 1;
   const altIds = alts.map((a) => a.lit.id).join(",");
-  const key = fence === undefined ? `protochecked:${sig.name}:${altIds}` : `protofenced:${sig.name}:${loc.file}:${loc.start}`;
+  const perSite = unrendered || alts.some((a) => a.sig === null);
+  const line = ts.getLineAndCharacterOfPosition(site.getSourceFile(), site.getStart()).line + 1;
+  const key = perSite ? `protofenced:${sig.name}:${loc.file}:${loc.start}` : `protochecked:${sig.name}:${altIds}`;
   const known = L.retagHelpers.get(key);
   if (known !== undefined) return known;
-  const name = fence === undefined ? `${sig.name}.checked${alts.length === 0 ? "" : `.${L.retagHelpers.size}`}` : `${sig.name}.fenced.${L.retagHelpers.size}`;
+  const name = perSite ? `${sig.name}.fenced.${L.retagHelpers.size}` : `${sig.name}.checked${alts.length === 0 ? "" : `.${L.retagHelpers.size}`}`;
   L.retagHelpers.set(key, name);
   const params = [
     { localId: "x.0", name: "x", type: recT },
     ...sig.params.map((p, i) => ({ localId: `a.${i}`, name: `a${i}`, type: p.type })),
-    ...(fence === undefined ? [{ localId: "m.0", name: "message", type: STRING as IrType }] : []),
+    ...(!unrendered ? [{ localId: "m.0", name: "message", type: STRING as IrType }] : []),
   ];
   const call = (callee: string): IrStmt => {
     const e: IrExpr = {
@@ -71,19 +74,20 @@ export function protoCheckedCallee(
     };
     return sig.returnType.kind === "void" ? { kind: "exprStmt", expr: e, loc } : { kind: "return", value: e, loc };
   };
-  let miss: IrStmt;
-  if (fence === undefined) {
-    miss = typeError(ref("m.0", STRING, loc), loc);
-  } else {
-    const d = unsupportedDiag("SC1090", loc, `a call of the prototype-literal method '${lit.iface.name}.${sig.name.slice(sig.name.lastIndexOf(".") + 1)}' on a value whose prototype is not that literal, where V8's spelling of the receiver is not rendered ${S161}`);
+  const method = sig.name.slice(sig.name.lastIndexOf(".") + 1);
+  const stop = (what: string): IrStmt => {
+    const d = unsupportedDiag("SC1090", loc, what);
     L.runtimeFences.record("ladder", d);
-    miss = { kind: "runtimeFence", code: "SC1090", message: `${d.message} [SC1090 at ${loc.file}:${line}]`, loc };
-  }
+    return { kind: "runtimeFence", code: "SC1090", message: `${d.message} [SC1090 at ${loc.file}:${line}]`, loc };
+  };
+  const miss = unrendered
+    ? stop(`a call of the prototype-literal method '${lit.iface.name}.${method}' on a value whose prototype is not that literal, where V8's spelling of the receiver is not rendered ${S161}`)
+    : typeError(ref("m.0", STRING, loc), loc);
   // A record with an alternative's prototype calls its method; any other
   // takes P's test: P's method, or the miss.
   const hit = (callee: string): IrStmt[] => (sig.returnType.kind === "void" ? [call(callee), { kind: "return", value: null, loc }] : [call(callee)]);
   const body: IrStmt[] = [
-    ...alts.map((a): IrStmt => ({ kind: "if", cond: { kind: "recordProto", value: ref("x.0", recT, loc), proto: a.lit.id, type: BOOL, loc }, then: hit(a.sig.name), else_: null, loc })),
+    ...alts.map((a): IrStmt => ({ kind: "if", cond: { kind: "recordProto", value: ref("x.0", recT, loc), proto: a.lit.id, type: BOOL, loc }, then: a.sig === null ? [stop(`a call of '${lit.iface.name}.${method}' on a record whose prototype is the literal of '${a.lit.iface.name}', whose '${method}' has another signature ${S161}`)] : hit(a.sig.name), else_: null, loc })),
     { kind: "if", cond: { kind: "recordProto", value: ref("x.0", recT, loc), proto: lit.id, type: BOOL, loc }, then: [], else_: [miss], loc },
     call(sig.name),
   ];

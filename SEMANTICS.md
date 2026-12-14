@@ -14697,8 +14697,7 @@ Node:
   is a literal that has m. Two interfaces with the same data members share
   one record layout, so a record of it may carry either literal: each
   record calls and answers by its own prototype, whichever of the
-  interfaces it is typed as (a call where the two literals' methods of one
-  name have different signatures is refused at build time). Printing,
+  interfaces it is typed as. Printing,
   `Object.keys`/`values`/`entries`, `JSON.stringify`, `Object.hasOwn`,
   `Object.isFrozen` and the other integrity queries see the record's own
   data only, as on Node.
@@ -14737,6 +14736,9 @@ Stopped by name at run time (SC1090, exit 1) where Node runs on:
   of that name holds data stops too, into the data type that shares the
   layout as well. A value without them copies as before, with no
   prototype, so calling m on it throws Node's own TypeError;
+- `x.m(…)` through I on a record whose prototype is another literal of its
+  layout, whose method m has another signature (reached through a cast):
+  the stop names both interfaces and the line;
 - `x.m(…)` on a record whose prototype is not P, where V8's spelling of the
   receiver is not one this tier renders (a conditional receiver such as
   `(c ? a : b).m()`, which V8 prints as "(intermediate value)…"): the
