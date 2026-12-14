@@ -19,11 +19,9 @@ export function vendorZlibDir(): string {
 }
 
 /** The vendored zlib TUs every native zlib build links: the codec core
- * scr_zlib.c and scr_fetch.c's gzip decoder reach (deflate/inflate,
+ * the native runner's zlib and fetch gzip decoder reach (deflate/inflate,
  * checksums, the scalar cpu_features stub). The gzFile, infback and
- * compress/uncompress units are not vendored — nothing calls them.
- * Exported with zlibDefines for packages/runtime/test/bytes.test.ts, which
- * links the same set by hand. */
+ * compress/uncompress units are not vendored — nothing calls them. */
 export const ZLIB_SOURCES = ["adler32.c", "cpu_features.c", "crc32.c", "deflate.c", "inffast.c", "inflate.c", "inftrees.c", "trees.c", "zutil.c"];
 
 /** The defines Node's zlib.gyp gives its `zlib` target on a target with
@@ -36,8 +34,8 @@ export const ZLIB_SOURCES = ["adler32.c", "cpu_features.c", "crc32.c", "deflate.
  * so neither a system libz another library drags in nor a host that links
  * Chromium's own Cr_z_ zlib (an engine-plugin embedder of a library
  * archive) can collide with it. Symbol names only: no generated code
- * changes. scr_zlib.c / scr_fetch.c include the same header before
- * zlib.h. */
+ * changes. The native runner's C (wn_fetch.c) includes the same header
+ * before zlib.h. */
 export function zlibDefines(platform: string): string[] {
   return [
     "-DCPU_NO_SIMD",

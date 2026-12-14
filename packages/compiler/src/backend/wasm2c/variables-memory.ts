@@ -10,7 +10,7 @@ export function translateVariablesMemory(tx: BodyTx, op: number): boolean {
     case 0x20: {
       const k = tx.r.uleb();
       const e: SE = { c: tx.lname(k), t: tx.localTypes[k]!, locals: new Set([k]), glob: false, mem: false };
-      if (tx.whole && tx.localNN[k]) e.nn = true;
+      if (tx.localNN[k]) e.nn = true;
       tx.stack.push(e);
       break;
     }
@@ -22,7 +22,7 @@ export function translateVariablesMemory(tx: BodyTx, op: number): boolean {
       tx.emit(`${tx.lname(k)} = ${v.c};`);
       if (op === 0x22) {
         const e: SE = { c: tx.lname(k), t: tx.localTypes[k]!, locals: new Set([k]), glob: false, mem: false };
-        if (tx.whole && (tx.localNN[k] || v.nn)) e.nn = true;
+        if (tx.localNN[k] || v.nn) e.nn = true;
         tx.stack.push(e);
       }
       break;
@@ -30,7 +30,7 @@ export function translateVariablesMemory(tx: BodyTx, op: number): boolean {
     case 0x23: {
       const g = tx.r.uleb();
       const e: SE = { c: `${tx.P}g${g}`, t: tx.m.globals[g]!.t, locals: NO_LOCALS, glob: true, mem: false };
-      if (tx.whole && tx.m.globals[g]!.nn) e.nn = true;
+      if (tx.m.globals[g]!.nn) e.nn = true;
       tx.stack.push(e);
       break;
     }
@@ -44,12 +44,12 @@ export function translateVariablesMemory(tx: BodyTx, op: number): boolean {
     case 0x25: {
       // table.get
       const tb = tx.r.uleb();
-      const tab = tx.W!.m.tables[tb]!;
+      const tab = tx.W.m.tables[tb]!;
       const i = tx.pop();
       tx.pushEffect(`(WObj *)w_tbl_at(w_tbl${tb}, ${Math.max(1, tab.min)}u, ${i.c})`, "ref");
       break;
     }
-    // ── linear memory (whole-program)
+    // ── linear memory
     case 0x28:
       tx.load("i32", "w_ld_i32");
       break;
@@ -128,7 +128,7 @@ export function translateVariablesMemory(tx: BodyTx, op: number): boolean {
       const mi = tx.r.uleb();
       const d = tx.pop();
       tx.flushIf((e) => e.glob || e.mem);
-      const mx = tx.W!.m.mems[mi]!.max ?? 65536;
+      const mx = tx.W.m.mems[mi]!.max ?? 65536;
       tx.pushEffect(`w_mem_grow(&w_mem${mi}, &w_mem${mi}_pages, ${d.c}, ${mx}u)`, "i32");
       tx.emit(`w_mem${mi}_len = (uint64_t)w_mem${mi}_pages << 16;`);
       break;

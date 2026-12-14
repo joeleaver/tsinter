@@ -1,8 +1,8 @@
 /* The partition function's contract: the union of the n shards is the whole
  * list with every item EXACTLY once (no drops, no duplicates), assignment
  * depends only on the item's key (list growth never moves an existing item),
- * and no spec means everything. differential/llvm-differential/npm/server
- * lean on these properties for CI sharding — see shard.ts. */
+ * and no spec means everything. wasm-differential, wasmnative-differential,
+ * npm and server lean on these properties for CI sharding — see shard.ts. */
 import { globSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -66,7 +66,7 @@ describe("shardSelect", () => {
   });
 
   test("the real corpus partitions completely under 3 shards", () => {
-    // The exact list differential.test.ts globs, keyed the same way.
+    // The corpus list (every program and main.* entry), keyed by name.
     const files = ["ts", "js", "mjs", "cjs"]
       .flatMap((ext) => [
         ...globSync(join(corpusDir, `*.${ext}`)),

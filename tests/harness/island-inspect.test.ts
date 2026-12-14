@@ -5,8 +5,8 @@
  * console.table, errors, proxies, promises, class instances, null
  * prototypes, circular structures, holes, truncation and line breaking.
  *
- * Every row runs on every lane — the c and llvm lanes' island and the
- * wasm lane's engine — and must print the SAME bytes on all of them
+ * Every row runs on every lane — the wasm lane's engine and the
+ * wasm-native lane's (the same module, translated) — and must print the SAME bytes on all of them
  * (stdout and stderr, engine stack frames included: the engines are one
  * quickjs-ng and the eval names one file). Against Node the rows compare
  * byte for byte with the engine's stack-frame lines set aside (S114: a
@@ -20,7 +20,7 @@
  * locale methods it lacks) have no Node oracle; their named errors are
  * stated here, identical on every lane.
  *
- * SCRIPTC_SAN=1 runs the native lanes only (sanitizing is a native
+ * SCRIPTC_SAN=1 runs the native lane only (sanitizing is a native
  * concept). */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -30,17 +30,14 @@ import { promisify } from "node:util";
 import { describe, expect, test } from "vitest";
 import { compile } from "@tsinter/compiler";
 import { runWasm } from "../../packages/compiler/test/wasm-host.js";
-import { modernLanes } from "./legacy-lanes.js";
 
 const execFileAsync = promisify(execFile);
 const repoRoot = join(import.meta.dirname, "../..");
 const cacheDir = join(repoRoot, "node_modules/.cache/scriptc-tests");
 const sanitize = process.env["SCRIPTC_SAN"] === "1";
 
-type Lane = "c" | "llvm" | "wasm";
-// c and llvm are legacy lanes, off unless SCRIPTC_LEGACY_LANES=1
-// (legacy-lanes.ts); a sanitized run without them has no lane left and skips.
-const lanes: Lane[] = modernLanes<Lane>(sanitize ? ["c", "llvm"] : ["c", "llvm", "wasm"]);
+type Lane = "wasm-native" | "wasm";
+const lanes: Lane[] = sanitize ? ["wasm-native"] : ["wasm-native", "wasm"];
 
 interface Out { stdout: string; stderr: string; exitCode: number }
 
@@ -285,7 +282,7 @@ const RESIDUE: { name: string; js: string; node: (s: string) => string }[] = [
 const marked = (group: Row[]): string =>
   group.map((r) => `console.log(${JSON.stringify(`--- ${r.name}`)}); try { ${r.js}\n} catch (e) { console.log('THREW', e && e.message); }`).join("\n");
 
-describe.skipIf(lanes.length === 0)(`island util.inspect = Node's (${lanes.join(", ")}${sanitize ? ", sanitized" : ""})`, () => {
+describe(`island util.inspect = Node's (${lanes.join(", ")}${sanitize ? ", sanitized" : ""})`, () => {
   rows.forEach((group, gi) => {
     test(`group ${gi}: ${group.map((r) => r.name).join(", ")}`, async () => {
       const js = marked(group);
