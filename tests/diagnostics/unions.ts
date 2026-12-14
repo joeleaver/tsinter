@@ -56,9 +56,13 @@ const bareU = undefined;
 const bareN = null;
 
 // Whole-union string conversion lowers for primitive/unit arms (the
-// per-union ToString helper — `${mk()}` compiles); an OBJECT arm has no
-// honest text (JS prints "[object Object]") and stays fenced.
-const templated = `${mkAB()}`;
+// per-union ToString helper — `${mk()}` compiles), and arm by arm for
+// object arms (a plain record prints "[object Object]", `${mkAB()}`
+// compiles); a TUPLE arm prints its elements in JS and stays fenced.
+function mkPair(): [number, number] | undefined {
+  return [1, 2];
+}
+const templated = `${mkPair()}`;
 
 // `x == null` lowers as the null-or-undefined tag test — but a union with
 // BOTH unit arms needs the operand twice, so an effectful operand (a call)

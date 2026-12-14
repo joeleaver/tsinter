@@ -20,7 +20,8 @@ import { dtsCallResult, dtsPropertyRead, getterRecordIntoDynamic } from "./lower
 import { isDtsMirrorPath, npmStaticPackageOfPath } from "../npm-static.js";
 import { thisAsTypeOf, type ThisAs } from "./this-uses.js";
 import { buildErrorViews, noteErrorViewEdges } from "./class-error-views.js";
-import { classFuncBox, classLiftIn, flushUnviewableClasses, finishConstructorNames, fencedValue, classUnionExitHelper, classUnview, classViewOf, viewableClass } from "./class-views.js";
+import { classFuncBox, classLiftIn, flushUnviewableClasses, finishConstructorNames, fencedValue, classViewOf, viewableClass } from "./class-views.js";
+import { dynExitToClassSlot, entersAsClassView } from "./dyn-class-exit.js";
 import { funcUnionExit } from "./unit-arm-exit.js";
 import { builtinBoxPosition } from "./objmodel/builtin-box.js";
 import { collectEs5, type Es5Info } from "./objmodel/es5-analysis.js";
@@ -4109,12 +4110,8 @@ export class Lowerer {
       }
       // A union carrying class instances (beside units and scalars): each
       // arm lifts as itself, an instance as its view.
-      if (this.sharedDynamic && expr.type.kind === "union") {
-        const arms = this.unions.get(expr.type.unionId)?.arms ?? [];
-        if (arms.some((a) => viewableClass(this, a) !== null) &&
-            arms.every((a) => viewableClass(this, a) !== null || isUnitType(a) || a.kind === "string" || a.kind === "f64" || a.kind === "bool")) {
-          return { kind: "call", callee: this.unionToJsvalHelper(expr.type.unionId, expr.loc), args: [expr], type: JSVAL, loc: expr.loc };
-        }
+      if (expr.type.kind === "union" && entersAsClassView(this, expr.type)) {
+        return { kind: "call", callee: this.unionToJsvalHelper(expr.type.unionId, expr.loc), args: [expr], type: JSVAL, loc: expr.loc };
       }
       // The one-world lanes without the engine: jsvalIn's rule — a
       // function crosses as the checked-dynamic box, and a typed value the
@@ -4200,12 +4197,9 @@ export class Lowerer {
       }
       // A class slot takes the instance a view holds (class-views.ts); a
       // union of class, unit and scalar arms tests the value's kind.
-      if (this.sharedDynamic && expected.kind === "object" && viewableClass(this, expected)) {
-        return classUnview(this, expr, expected, expr.loc);
-      }
+      const classExit = dynExitToClassSlot(this, expr, expected, expr.loc);
+      if (classExit !== null) return classExit;
       if (this.sharedDynamic && expected.kind === "union") {
-        const helper = classUnionExitHelper(this, expected.unionId, expr.loc);
-        if (helper !== null) return { kind: "call", callee: helper, args: [expr], type: expected, loc: expr.loc };
         // A function arm beside `undefined`/`null`: the function exit below, per arm.
         const fnExit = funcUnionExit(this, expr, expected.unionId, expr.loc);
         if (fnExit !== null) return fnExit;
@@ -4331,14 +4325,7 @@ export class Lowerer {
         return { kind: "dynCheck", value: expr, type: expected, loc: expr.loc };
       }
       // A class slot takes the instance a view holds (class-views.ts).
-      if (this.sharedDynamic && expected.kind === "object" && viewableClass(this, expected)) {
-        return classUnview(this, { kind: "jsMarshal", value: expr, type: JSVAL, loc: expr.loc }, expected, expr.loc);
-      }
-      if (this.sharedDynamic && expected.kind === "union") {
-        const helper = classUnionExitHelper(this, expected.unionId, expr.loc);
-        if (helper !== null) return { kind: "call", callee: helper, args: [{ kind: "jsMarshal", value: expr, type: JSVAL, loc: expr.loc }], type: expected, loc: expr.loc };
-      }
-      return expr;
+      return dynExitToClassSlot(this, expr, expected, expr.loc) ?? expr;
     }
     // A HYBRID (function-with-properties) record flowing into a plain
     // func slot extracts its reserved %call field — the chalk shape's
@@ -7448,7 +7435,8 @@ export class Lowerer {
    * literal entry, a dynamic-keyed record write). dyn slots (`unknown`
    * signatures — ModelPricing's) take a dyn conversion: dyn values pass
    * through, JSON-safe static values convert with dynFrom (a deep copy —
-   * the jsMarshal aliasing stance), everything else keeps the dyn-boundary
+   * the jsMarshal aliasing stance), anything else the one-world island
+   * admits enters through jsvalIn, and the rest keeps the dyn-boundary
    * fence. Typed slots ride the ordinary coercion path (union slots wrap
    * arm values, exactness enforced). */
   intoIndexValueSlot(value: IrExpr, indexValue: IrType, node: ts.Node): IrExpr {
@@ -7464,14 +7452,14 @@ export class Lowerer {
     if (value.type.kind === "jsval") {
       return { kind: "dynFromJsval", value, type: DYN, loc: value.loc };
     }
-    if (!this.dynConvertible(value.type)) {
-      this.unsupported(
-        "SC1100",
-        node,
-        `storing '${this.fmt(value.type)}' values under an 'unknown'-valued index signature (only numbers, strings, booleans, and JSON-safe records/arrays/unions convert)`,
-      );
+    if (this.dynConvertible(value.type)) return { kind: "dynFrom", value, type: DYN, loc: value.loc };
+    // One world: a class instance (or a union carrying some) enters as its
+    // live view, identity kept — SEMANTICS.md S115's class amendment,
+    // which names this store — as in every other `unknown` slot.
+    if (!entersAsClassView(this, value.type)) {
+      this.unsupported("SC1100", node, `storing '${this.fmt(value.type)}' values under an 'unknown'-valued index signature (only numbers, strings, booleans, JSON-safe records/arrays/unions and class instances convert)`);
     }
-    return { kind: "dynFrom", value, type: DYN, loc: value.loc };
+    return { kind: "dynFromJsval", value: this.coerceToExpected(value, JSVAL), type: DYN, loc: value.loc };
   }
 
   /** IR-level `t | undefined` through the shared canonicalizer — the

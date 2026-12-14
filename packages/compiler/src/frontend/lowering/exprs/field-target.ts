@@ -57,6 +57,14 @@ function isWriteTarget(access: ts.PropertyAccessExpression): boolean {
    * known class instance OR a record, and the member is a field or (class
    * receivers) a declared accessor property. Returns the pieces of a
    * fieldSet/recordSet/accessor-call (minus value/kind) or null. */
+  /** The class a member access reads through: the checker's, except for a
+   * private member of a dynamic value narrowed to a subclass, whose brand
+   * check (private-dyn.ts) yields the declaring class's instance (a base
+   * instance holds the brand): the access reads it as that class. */
+  function privateOwnerOf(access: ts.PropertyAccessExpression, obj: IrExpr, checkerClass: string): string {
+    return ts.isPrivateIdentifier(access.name) && obj.type.kind === "object" ? obj.type.className : checkerClass;
+  }
+
   export function fieldTarget(L: Lowerer, access: ts.PropertyAccessExpression): FieldTarget | null {
     if (L.chainBlocked(access)) return null;
     const mappedIr = L.mapTypeOf(L.typeOf(access.expression));
@@ -74,7 +82,7 @@ function isWriteTarget(access: ts.PropertyAccessExpression): boolean {
       const fieldType = info.fields.get(access.name.text);
       if (fieldType) {
         const obj = lowerClassReceiver(L, access.expression, receiverIr);
-        return { container: "class", obj, className: receiverIr.className, field: access.name.text, fieldType };
+        return { container: "class", obj, className: privateOwnerOf(access, obj, receiverIr.className), field: access.name.text, fieldType };
       }
       // Accessor property: either half declared anywhere on the chain
       // makes the name an accessor target (fields and accessors share a
@@ -86,7 +94,7 @@ function isWriteTarget(access: ts.PropertyAccessExpression): boolean {
         return {
           container: "accessor",
           obj,
-          className: receiverIr.className,
+          className: privateOwnerOf(access, obj, receiverIr.className),
           field: access.name.text,
           fieldType: getF ? getF.sig.ret : setF!.sig.params[0]!.type,
         };
