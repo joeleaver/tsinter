@@ -15,7 +15,6 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "vitest";
 import { analyze, compile, renderAll } from "@tsinter/compiler";
-import { LEGACY_LANES } from "./legacy-lanes.js";
 
 /* This suite is the user-adoption path, so it must see exactly what a
  * flagless `scriptc build` produces: wasm-native since N4. The programs
@@ -27,7 +26,7 @@ const repoRoot = join(import.meta.dirname, "../..");
 const fixture = (name: string) => join(repoRoot, "tests/fixtures/strictness", name);
 const nodeTypesDir = join(repoRoot, "tests/fixtures/node-types");
 const sanitize = process.env["SCRIPTC_SAN"] === "1";
-const runLane = LEGACY_LANES ? {} : { backend: "wasm-native" as const };
+const runLane = { backend: "wasm-native" as const };
 
 function outDirFor(name: string): string {
   return mkdtempSync(join(tmpdir(), `scriptc-config-${name}-`));
@@ -79,14 +78,13 @@ test("node-types: the supported process surface lowers statically under @types/n
   expect(stdout).toBe("2\nalpha\nbeta\nhi from env\nwritten without newline <- flushed in order\n");
 });
 
-// Legacy: the WasmGC tier refuses the procStream scalar (type:procStream), so
-// this one runs only on the flagless default (legacy-lanes.ts).
-test.skipIf(!LEGACY_LANES)("node-types: captured NodeJS.WritableStream values write through the procStream scalar", async () => {
+test("node-types: captured NodeJS.WritableStream values write through the procStream scalar", async () => {
   const outDir = outDirFor("node-stream-capture");
   const result = await compile(join(nodeTypesDir, "stream-capture.ts"), {
     outPath: join(outDir, "stream-capture"),
     outDir,
     sanitize,
+    ...runLane,
   });
   expect(result.ok, !result.ok ? JSON.stringify(result.diagnostics, null, 2) : "").toBe(true);
   if (!result.ok) return;

@@ -9,9 +9,12 @@
  * real commander for the acceptance CLI). Binaries embed the package
  * sources at build time — nothing here reads node_modules at runtime.
  *
- * SCRIPTC_SAN=1 rebuilds everything with ASan + the runtime RC audit; the
- * island's counting allocator asserts zero live engine allocations at
- * teardown.
+ * The programs build wasm-native, the native build, which does not embed
+ * npm packages in an island yet: every program here draws the WasmGC
+ * tier's module:embedded refusal, pinned exactly (EMBEDDING_REFUSAL,
+ * refusal-pins.ts). Until N4 they ran on the legacy c lane. The day the
+ * tier embeds packages each row fails until its pin goes and the
+ * assertions below it run again.
  */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -21,6 +24,7 @@ import { promisify } from "node:util";
 import { describe, expect, test } from "vitest";
 import { compile } from "@tsinter/compiler";
 import { npmCases } from "./npm-cases.js";
+import { expectRefusal } from "./refusal-pins.js";
 import { shardSelect, shardSuffix } from "./shard.js";
 
 const execFileAsync = promisify(execFile);
@@ -56,9 +60,19 @@ async function runBinary(cmd: string, args: string[]): Promise<RunResult> {
   }
 }
 
+/** What every --dynamic npm build draws on wasm-native today. */
+const EMBEDDING_REFUSAL = "SC3001 module:embedded";
+
+/** True when `entry`'s build is the pinned embedding refusal (asserted
+ * exactly); the row then has nothing to run. */
+async function refusedAsPinned(entry: string): Promise<boolean> {
+  expectRefusal(await compileFixture(entry), EMBEDDING_REFUSAL, entry);
+  return true;
+}
+
 /** Compile once per (entry, lane); the cache key hashes the program AND
  * the fixture packages so edits to either rebuild. */
-async function build(entry: string): Promise<string> {
+async function compileFixture(entry: string): ReturnType<typeof compile> {
   const hash = createHash("sha256");
   const fixtureDir = join(entry, "../..");
   const inputs = [
@@ -69,17 +83,18 @@ async function build(entry: string): Promise<string> {
   const key = hash.update(sanitize ? "san" : "plain").digest("hex").slice(0, 16);
   const outDir = join(cacheDir, `npm-${key}`);
   mkdirSync(outDir, { recursive: true });
-  // Deliberately NO backend pin: this suite rides the release default.
-  // Every --dynamic npm embedding is outside the LLVM tier today
-  // (npmEmbedding), so these builds exercise the transparent C fallback
-  // at scale — the binaries stay C-emitted (the historical lane) while
-  // proving a flagless user build of npm programs keeps working verbatim.
-  const result = await compile(entry, {
+  // Deliberately NO backend pin: this suite rides the release default
+  // (wasm-native), the build a user gets.
+  return compile(entry, {
     outPath: join(outDir, "program"),
     outDir,
     sanitize,
     dynamic: true,
   });
+}
+
+async function build(entry: string): Promise<string> {
+  const result = await compileFixture(entry);
   if (!result.ok) {
     throw new Error(
       "npm fixture failed to compile:\n" +
@@ -96,6 +111,7 @@ describe(`typed-callback boundary (scriptc-only${sanitize ? ", sanitized" : ""})
   // tier's own, so since GH #86 review it is a fence the package cannot
   // catch — SEMANTICS.md S122) — asserted directly, never differentially.
   test("a lying engine argument ends the program before the body runs", async () => {
+    if (await refusedAsPinned(join(fixturesRoot, "npm/divergent/main.ts"))) return;
     const binary = await build(join(fixturesRoot, "npm/divergent/main.ts"));
     const res = await runBinary(binary, []);
     expect(res.stdout.toString("utf8")).toBe("");
@@ -118,6 +134,7 @@ describe(`typed-callback boundary (scriptc-only${sanitize ? ", sanitized" : ""})
   // error AT THE CALL. Node would LOAD core net here, so this program
   // is asserted directly, never differentially.
   test("require of an unshimmed builtin throws the island's lazy error at the call", async () => {
+    if (await refusedAsPinned(join(fixturesRoot, "npm/divergent/lazybuiltin.ts"))) return;
     const binary = await build(join(fixturesRoot, "npm/divergent/lazybuiltin.ts"));
     const res = await runBinary(binary, []);
     expect(res.stdout.toString("utf8")).toBe(
@@ -135,6 +152,7 @@ describe(`typed-callback boundary (scriptc-only${sanitize ? ", sanitized" : ""})
   // no cache entry), ".node" in the require extension candidates, and the
   // island's exact message.
   test("require of a .node native addon throws ERR_DLOPEN_FAILED at the call", async () => {
+    if (await refusedAsPinned(join(fixturesRoot, "npm/divergent/nativeaddon.ts"))) return;
     const binary = await build(join(fixturesRoot, "npm/divergent/nativeaddon.ts"));
     const res = await runBinary(binary, []);
     const addonKey = realpathSync(join(fixturesRoot, "npm/node_modules/nativezoo/addon.node"));
@@ -157,6 +175,7 @@ describe(`typed-callback boundary (scriptc-only${sanitize ? ", sanitized" : ""})
   // Error subclasses (Emscripten's abort path constructs a working
   // RuntimeError), and validate() answers false.
   test("WebAssembly is a rejecting stub with real error classes", async () => {
+    if (await refusedAsPinned(join(fixturesRoot, "npm/divergent/wasm.ts"))) return;
     const binary = await build(join(fixturesRoot, "npm/divergent/wasm.ts"));
     const res = await runBinary(binary, []);
     expect(res.stdout.toString("utf8")).toBe(
@@ -170,6 +189,7 @@ describe(`typed-callback boundary (scriptc-only${sanitize ? ", sanitized" : ""})
 
 describe(`npm differential (${cases.length} programs${sanitize ? ", sanitized" : ""}${shardSuffix()})`, () => {
   test.for(cases.map((c) => [c.name, c] as const))("%s", async ([, c]) => {
+    if (await refusedAsPinned(c.entry)) return;
     const binary = await build(c.entry);
     for (const argv of c.argvs ?? [[]]) {
       const [nodeRes, nativeRes] = await Promise.all([
@@ -192,6 +212,7 @@ describe("the island console in an npm build (board #306)", () => {
   // to Node byte for byte here.
   test("console-npm: stderr matches Node too", async () => {
     const entry = join(fixturesRoot, "npm/cases/console-npm/main.ts");
+    if (await refusedAsPinned(entry)) return;
     const binary = await build(entry);
     const run = async (cmd: string, args: string[]): Promise<Buffer> => {
       const pending = execFileAsync(cmd, args, { encoding: "buffer" });

@@ -5,16 +5,15 @@
  * shape — run here, where the harness controls what flows into the pipe
  * and when. Node stays the oracle: same program, same stdin script, same
  * stdout bytes and exit code. SCRIPTC_SAN=1 sanitizes the native side like
- * the corpus. Each case runs on the c lane and on the wasm-native lane
- * (native-runner phase N1: the wasm module's stdin over the runner's host),
- * the timed writes reaching each as a real pipe. */
+ * the corpus. Each case runs on the wasm-native lane (native-runner phase
+ * N1: the wasm module's stdin over the runner's host), the timed writes
+ * reaching it as a real pipe. */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { compile } from "@tsinter/compiler";
-import { modernLanes } from "./legacy-lanes.js";
 import { eventLoopCases, type StdinScript } from "./event-loop-cases.js";
 
 const repoRoot = join(import.meta.dirname, "../..");
@@ -50,10 +49,9 @@ function runWithStdin(cmd: string, args: string[], script: StdinScript): Promise
   });
 }
 
-/** The lanes each case runs on: the c lane (the reference these fixtures
- * were written against) and the wasm-native lane. */
-const BACKENDS = modernLanes(["c", "wasm-native"] as const);
-type Backend = "c" | "wasm-native";
+/** The lane each case runs on: wasm-native, the native build. */
+const BACKENDS = ["wasm-native"] as const;
+type Backend = (typeof BACKENDS)[number];
 
 /** Cases the wasm-native lane does not yet match, pinned as failing (a
  * fix makes the case pass and this test fail until the entry goes): the
@@ -72,7 +70,7 @@ async function compileFixture(name: string, backend: Backend): Promise<string> {
     .update(file)
     .update(readFileSync(file))
     .update(sanitize ? "san" : "plain")
-    .update(backend === "c" ? "" : backend)
+    .update(backend)
     .digest("hex")
     .slice(0, 16);
   const outDir = join(cacheDir, key);
@@ -81,9 +79,6 @@ async function compileFixture(name: string, backend: Backend): Promise<string> {
     outPath: join(outDir, "program"),
     outDir,
     sanitize,
-    // Pinned: piped-stdin timing fixtures were written against the C
-    // lane; lane identity stays fixed so a diff means the stdin/event-loop
-    // story changed, never that the default backend moved.
     backend,
   });
   if (!result.ok) {
@@ -110,7 +105,7 @@ describe("event loop: piped stdin (differential)", () => {
   // identical fixtures with the identical stdin scripts in-container.
   const runs: [string, (typeof eventLoopCases)[number], Backend][] = BACKENDS.flatMap((b) => eventLoopCases.map((c): [string, (typeof eventLoopCases)[number], Backend] => [`${c.title} [${b}]`, c, b]));
   test.for(runs)("%s", { timeout: 120_000 }, async ([, c, b]) => {
-    if (b === "wasm-native" && c.title in WASM_NATIVE_KNOWN) {
+    if (c.title in WASM_NATIVE_KNOWN) {
       await expect(differential(c.fixture, c.script, b)).rejects.toThrow();
       return;
     }
