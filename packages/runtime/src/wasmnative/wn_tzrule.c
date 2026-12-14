@@ -190,7 +190,7 @@ static const int mon_yday[26] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 30
  * __mon_yday[leap] + month and one before, unchecked: inside the array
  * still for months 13 to 25 of a common year and month 0 or 13 of a leap
  * year (the other row's numbers), outside it otherwise. That last case
- * has no defined answer (SEMANTICS.md S113 (e)). */
+ * has no defined answer (SEMANTICS.md S113 (g)). */
 static int glibc_change(const WnTzDate *d, int32_t off, int64_t year, int64_t *out) {
   int64_t t = 0;
   if (year > 1970) t = ((year - 1970) * 365 + ((year - 1) / 4 - 1970 / 4) - ((year - 1) / 100 - 1970 / 100) + ((year - 1) / 400 - 1970 / 400)) * 86400;
@@ -229,7 +229,7 @@ int wn_tz_posix_isdst(const WnTzPosix *p, int64_t t) {
   int64_t year = year_of_day(floor_div(t, 86400));
   int64_t c0, c1;
   /* where glibc's answer is undefined (a month off its table), standard
-   * time (SEMANTICS.md S113 (e)) */
+   * time (SEMANTICS.md S113 (g)) */
   if (!glibc_change(&p->date[0], p->off[0], year, &c0) || !glibc_change(&p->date[1], p->off[1], year, &c1)) return 0;
   /* the southern hemisphere: DST ends in the next year */
   return c0 > c1 ? (t < c1 || t >= c0) : (t >= c0 && t < c1);

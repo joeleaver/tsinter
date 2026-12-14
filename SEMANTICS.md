@@ -9267,7 +9267,7 @@ taken — where Node evaluates nothing and throws nothing, this tier throws the
 ReferenceError. Statement-level `void late;` is exact. Measured against Node
 v24.18.1; pinned by packages/compiler/test/module-tdz.test.ts and corpus 2765.
 
-## S113 — Local time follows the HOST's zone: the wasm tier asks its host through `tsinter.tzCall`, the native lanes read the C library's zone data; where the host's zone data, zone choice or DST flag differs from Node's ICU, the answers differ *(every lane; (b), (c), (d) and (g) native only)*
+## S113 — Local time follows the HOST's zone: the wasm tier asks its host through `tsinter.tzCall`, the native lanes read the C library's zone data; where the host's zone data or zone choice differs from Node's ICU, the answers differ, and native names are English *(every lane; (b), (c), (d) and (g) native only)*
 
 **The contract.** One OS-level import, `tsinter.tzCall(op, ms, ptr, len) -> f64` (abi.ts), answers three
 questions about the host's local time zone: OFFSET — the zone's offset from UTC at a UTC instant, in
@@ -9295,10 +9295,11 @@ under the same rules as the native engine below), and `date.parseGetTime`'s offs
 amendment): the import is minted in every module whose parse may see one — every parse site except a
 string literal that carries its zone (`Z`, `±HH:MM`, ` GMT`), has no time, or has no digit, so a module
 parsing only such literals needs no zone from its host — and a module that also writes `process.env`
-sends ZONE when the key is `TZ`. The native lanes read the C library's zone directly
-(scr_lib.c `scr_tz_offset_ms`, `scr_tz_local_to_utc`; `process.env.TZ` writes and deletes call `tzset`),
-in their static parse and in their engine: the vendored quickjs-ng carries a second local patch
-(vendor/README.md) routing its Date's local time through those two functions — milliseconds instead of
+sends ZONE when the key is `TZ`. The wasm-native lane is that module with the native runner as its
+host: its tzCall is the runner's (wn_tz.c `host_tzCall`), which reads the zone's file itself (below),
+for the static parse and the engine alike. The engine reaches it through two functions (isl_core.c
+`scr_tz_offset_ms`, `scr_tz_local_to_utc`, over tzCall): the vendored quickjs-ng carries a second local
+patch (vendor/README.md) routing its Date's local time through those two functions — milliseconds instead of
 whole minutes (board #290's 07:14:20 vs 07:13:24), V8's ToUTC instead of a single lookup at the local
 time (Lord Howe's half-hour gap and overlap), and V8's truncation toward zero for `getTimezoneOffset`
 and the `GMT±hhmm` field. Its `Date#toString` name is Node's (board #283): V8 picks the zone's long
@@ -9306,11 +9307,12 @@ standard or daylight name by ICU's DST flag, after mapping an instant before 197
 to the "equivalent" instant in 2008-2035 with the same leap-ness and January-1 weekday — which is why
 Node prints Chicago in July 1800 as "(Central Daylight Time)" at a local-mean-time offset — and the
 native lanes read ICU's DST flag from the zone file at that same equivalent instant (the file's flag,
-turned back where a main-format file has negative DST: (b)) and look the name up in
-`scr_zone_names.h`, generated from Node and its ICU data by `scripts/gen-zone-names.mjs`.
+turned back where a main-format file has negative DST, and ICU's own where the file cannot show it:
+(b)) and look the name up in `scr_zone_names.h`, generated from Node and its ICU data by
+`scripts/gen-zone-names.mjs`.
 
 **Which zone a TZ value selects** is ICU's choice (TimeZone::detectHostTimeZone), not the C library's,
-and both the native lanes (scr_lib.c `scr_tz_resolve`, offsets and names alike) and the harness's wasm
+and both the native lanes (wn_tz.c `tz_resolve`, offsets and names alike) and the harness's wasm
 host (Node itself) follow it; abi.ts states it for every host. Measured under Node v24.18.1 (ICU 78.3,
 glibc 2.43) and matched by the wasm-native runner:
 - A value ICU takes as a zone name — no digit or comma before its end except at most two trailing digits,
@@ -9396,19 +9398,22 @@ transition's type there, as glibc does: Chicago stays on CDT from that June on.
   Africa/Casablanca's and Africa/El_Aaiun's; two instants of America/Havana's), and ICU's seven
   `SystemV/` zones without DST, which no tzdata ships ((c)). A leap-second file with an empty footer
   keeps its last type past its last transition (above), where ICU's zone goes on with the rules.
-- **(b) Names follow ICU's DST flag as the zone file shows it (native).** ICU's data is tzdata's
-  rearguard format, which has no negative DST; the runner reads the file's flag and turns it back
+- **(b) Names are English (native).** A zone prints its name for ICU's DST flag, and the runner
+  answers ICU's flag on every day V8 asks a name at (1970 to 2038): the zone file's flag, turned back
   where a main-format file has negative DST (wn_tzfile.c `wn_tz_name_dst`: Europe/Dublin's GMT since
-  1971, Africa/Windhoek's WAT 1994-2017, Morocco's Ramadan months), so a main-format file and a
-  rearguard one name the same days alike. Where the file cannot tell, the other of the zone's two
-  names prints: the main format moves Windhoek's flag on 2017-09-03 where rearguard does on 10-24, and
-  makes Casablanca's and El Aaiun's 2018-10-28 to 2019-05-04 standard time after a change of flag
-  alone, as Dublin's 1968-1971 is; and where the two data sets' rules differ ((a): the Canadian
-  provinces after 2026, Morocco's 2026). Measured over every day 1970-2037 of the 594 ids longer than
-  four letters on this box's tzdata (2026f, main format), on the days whose offsets agree: names
-  differ in those zones on those days only. The names are English: Node's
-  follow the locale (`LANG=de_DE.UTF-8` prints "(Mitteleuropäische Normalzeit)"), the native lanes
-  print the en-US name under every locale.
+  1971, Africa/Windhoek's WAT 1994-2017, Morocco's Ramadan months), and ICU's own flag where no file
+  can show it (`wn_zone_dst.h`, generated by `scripts/gen-zone-dst.mjs`: tzdata at ICU's release,
+  compiled in the main and rearguard formats, against Node, every zone of ICU's data at every
+  transition of either; it finds main-format Windhoek's flag changing on 2017-09-03 where ICU's does
+  on 10-24, main-format Casablanca and El Aaiun making 2018-10-28 to 2019-05-05 02:00Z standard
+  time by a change of flag alone, and Vancouver's -7:00 from 2026-11-01 on, daylight time in ICU and
+  standard time in tzdata in either format). ICU's flag is taken there wherever the zone's file has
+  ICU's offset, so a main-format file and a rearguard one, of any release, name those days as Node
+  does; where the data sets' offsets differ, the names follow the file's data ((a)). What remains is
+  the language: Node's names follow the locale (`LANG=de_DE.UTF-8` prints "(Mitteleuropäische
+  Normalzeit)"), the native lanes print the en-US name under every locale, because the runner
+  carries CLDR's en-US zone names only (`scr_zone_names.h`); every locale's would be CLDR's whole
+  zone-name data in every binary.
 - **(c) Zone CHOICE (native).** A TZ that ICU takes as a zone id whose file this machine lacks (and
   cannot reach as a link) or cannot read is that zone in Node, from ICU's own data, and a zone fixed at
   glibc's standard offset here, printed in ICU's GMT format (`TZ=America/Chicago` over a file cut inside
@@ -9429,10 +9434,16 @@ transition's type there, as glibc does: Chicago stays on CDT from that June on.
   numbers), outside it otherwise (`M0` in 2007, `M26` on, and an `M` with no number, which leaves month
   0), where its 2007 DST flags depend on whatever lies beside the table. The runner takes standard time
   there. It shows only with no system zone to name (no `/etc/localtime`), where the flags pick a zone
-  from ICU's remap table: Node may then pick another zone than the runner.
+  from ICU's remap table: Node may then pick another zone than the runner. Measured under Node
+  v24.18.1 (glibc 2.43): `TZ=NZST-12NZDT,M0.1.0,M4.1.0/3` with no `/etc/localtime` is Pacific/Auckland
+  in Node (January 2026 "New Zealand Daylight Time" at +13:00), because the bytes glibc reads before
+  its table make December 2007 DST, and a fixed +12:00 "GMT+12:00" in the runner. It cannot be
+  matched: `__mon_yday` is a hidden symbol of glibc's (not reachable through `dlsym`), and what lies
+  beside it is whatever that glibc build put there, so no reading of it by the runner would be
+  glibc's on another build.
 
-**Tested by:** `tests/harness/tz-matrix.test.ts` (a static program and an engine program, each on c,
-llvm and wasm, against Node, under 23 TZ values: Chicago, Kolkata, Lord Howe, London, UTC,
+**Tested by:** `tests/harness/tz-matrix.test.ts` (a static program and an engine program, on the wasm
+and wasm-native lanes, against Node, under 23 TZ values: Chicago, Kolkata, Lord Howe, London, UTC,
 St John's, Chatham, Kathmandu, an invalid name, the empty string, unset, and the shapes of the choice
 above — `posix/` and `right/` and `:` prefixes, `:/etc/localtime`, a zoneinfo path, `UTC+3`, `GMT-2`,
 `JST-9`, `<+0330>-3:30`, a POSIX rule string, `EST5EDT`, `Asia/Tokyo/`; and, on wasm-native, eleven
@@ -9440,7 +9451,10 @@ TZ values that are not zone names, rule strings included, in a namespace whose `
 copy matching no zone, missing, or a copy of Asia/Tokyo); `packages/compiler/test/
 wasm-date.test.ts` (local rows against this process's Date under seven zones, the import-section pins —
 a zoned or date-only literal imports nothing — the OFFSET bound and integer traps, the ZONE answer trap,
-the ZONE op's order, a 200,000-unit TZ value); corpus 2771 (the program sets its own zones); for the
+the ZONE op's order, a 200,000-unit TZ value); `packages/compiler/test/wasm-island-engine.test.ts` (the
+embedded engine's Date under set zones, against this process's Date);
+`packages/compiler/test/wasm-top10-deepseek-tz-offset.test.ts` (`getTimezoneOffset` under zones the
+rows set, on both WasmGC lanes against Node); corpus 2771 (the program sets its own zones); for the
 wasm-native runner, `tests/harness/wasmnative-tzfile.test.ts` (its zone reader against glibc over every
 zone file on the machine, leap-second files against their plain twins or, with an empty footer, against
 glibc, malformed files refused where glibc refuses them; and the C library's state ICU reads, against
@@ -9448,10 +9462,10 @@ glibc, for every zone name and the TZ values glibc reads as rules, half-parsed o
 `wasmnative-tzhost.test.ts` (its tzCall over an unreadable zone file and over files cut inside their
 footer, against Node over the same bytes, NaN and out-of-range instants, every 3- and 4-letter id ICU
 knows, `TZ=Eire` over a main-format Dublin file, `/etc/localtime` a copy of Dublin's file under three
-TZ values, the names of every day 1970-2025 of Dublin, Windhoek, Casablanca and Prague from
-main-format and rearguard files, and TZ rule strings with fields out of range, with and without
-`/etc/localtime`; its driver
-runs under ASan and UBSan) and `wasmnative-no-env-write.test.ts` (no runner source writes
+TZ values, the names of every day 1970-2025 of Dublin, Windhoek, Casablanca, El Aaiun and Prague
+from main-format and rearguard files, each run of `wn_zone_dst.h` at its edges and on every day
+inside from files in both formats, and TZ rule strings with fields out of range, with and without
+`/etc/localtime`; its driver runs under ASan and UBSan) and `wasmnative-no-env-write.test.ts` (no runner source writes
 the environment), with the fetch case `tz-concurrent` (local time while a lookup thread runs). Broken once by
 hand: the max of the two offsets turned into a min (static rows red, wasm included), the engine hook
 rounded to minutes and the name table's daylight column ignored (engine rows red), the `posix/` strip

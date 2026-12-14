@@ -206,19 +206,13 @@ describe("ICU's raw offset decides a 3- or 4-letter id (S113)", () => {
  * round, and the runner turns them back (wn_tz_name_dst). Every day 1970-
  * 2025 (the fixtures are tzdata 2026f, Node's ICU 2026b: their 2026 rules
  * differ), main format (plain/, Ubuntu 26.04) and rearguard (rearguard/,
- * Ubuntu 24.04), against Node. Two runs of days the main format cannot
- * tell apart (S113): it changes Windhoek's flag at 2017-09-03 where
- * rearguard does on 10-24, and makes Casablanca's winter 2018-19 standard
- * time after a flag-only change, as Dublin's 1968-71 is. */
+ * Ubuntu 24.04), against Node. */
+const formats = ["plain", "rearguard"];
 describe("zone names follow ICU's DST flag in either data format (S113)", () => {
-  const unsettled: Record<string, [string, string]> = {
-    "plain Africa/Windhoek": ["2017-09-03", "2017-10-23"],
-    "plain Africa/Casablanca": ["2018-10-28", "2019-05-04"],
-  };
   const days: number[] = [];
   for (let t = Date.UTC(1970, 0, 1, 12); t < Date.UTC(2026, 0, 1); t += 86400000) days.push(t);
-  for (const format of ["plain", "rearguard"]) {
-    for (const zone of ["Europe/Dublin", "Africa/Windhoek", "Africa/Casablanca", "Europe/Prague"]) {
+  for (const format of formats) {
+    for (const zone of ["Europe/Dublin", "Africa/Windhoek", "Africa/Casablanca", "Africa/El_Aaiun", "Europe/Prague"]) {
       test(`${format} ${zone}`, () => {
         const dir = join(repoRoot, "tests/fixtures/wn-tz-oracle", format);
         const src = `for (let t = ${days[0]}; t < ${days[days.length - 1] + 1}; t += 86400000) { const d = new Date(t); console.log(String(-d.getTimezoneOffset() * 60000)); console.log(/\\((.*)\\)$/.exec(String(d))[1]); }`;
@@ -231,9 +225,48 @@ describe("zone names follow ICU's DST flag in either data format (S113)", () => 
           expect([day, runner[2 * i]]).toEqual([day, node[2 * i]]);
           if (runner[2 * i + 1] !== node[2 * i + 1]) differ.push(day);
         }
-        const run = unsettled[`${format} ${zone}`];
-        const want = run === undefined ? [] : days.map((t) => new Date(t).toISOString().slice(0, 10)).filter((d) => d >= run[0] && d <= run[1]);
-        expect(differ).toEqual(want);
+        expect(differ).toEqual([]);
+      });
+    }
+  }
+});
+
+/* Where a zone file cannot show ICU's flag at all, the runner takes it
+ * from wn_zone_dst.h (scripts/gen-zone-dst.mjs, from ICU's data): main-
+ * format Windhoek changes its flag on 2017-09-03 where ICU does on 10-24;
+ * main-format Casablanca and El Aaiun make 2018-10-28 to 2019-05-05
+ * standard time by a change of flag alone; ICU counts Vancouver's -7:00
+ * from 2026-11-01 on as daylight time, where tzdata in either format has
+ * it as standard time. Each run of the table, from files in both formats,
+ * against Node: a second before it, its first second, a day in, noon of
+ * each day inside, its last second and the second after (the last two up
+ * to V8's kMaxInt seconds, past which V8 never asks a name). */
+describe("ICU's DST flag where a zone file cannot show it (S113 (b))", () => {
+  const table = readFileSync(join(runtime, "wn_zone_dst.h"), "utf8");
+  const runs = [...table.matchAll(/^ {4}\{"([^"]+)", (\d+), (\d+), (-?\d+), ([01])\},/gm)].map((m) => ({ zone: m[1]!, from: Number(m[2]), to: Number(m[3]) }));
+  test("the table names the runs this test was written for", () => {
+    expect(runs.map((r) => `${r.zone} ${new Date(r.from * 1000).toISOString()} ${new Date(r.to * 1000).toISOString()}`)).toEqual([
+      "Africa/Casablanca 2018-10-28T02:00:00.000Z 2019-05-05T02:00:00.000Z",
+      "Africa/El_Aaiun 2018-10-28T02:00:00.000Z 2019-05-05T02:00:00.000Z",
+      "Africa/Windhoek 2017-09-03T01:00:00.000Z 2017-10-23T22:00:00.000Z",
+      "America/Vancouver 2026-11-01T09:00:00.000Z 2038-01-19T03:14:08.000Z",
+    ]);
+  });
+  const KMAXINT = 2 ** 31 - 1;
+  for (const format of formats) {
+    for (const r of runs) {
+      test(`${format} ${r.zone} ${new Date(r.from * 1000).toISOString().slice(0, 10)}`, () => {
+        const dir = join(repoRoot, "tests/fixtures/wn-tz-oracle", format);
+        expect(existsSync(join(dir, r.zone))).toBe(true);
+        const secs = [r.from - 1, r.from, r.from + 86400];
+        for (let t = Math.ceil((r.from - 43200) / 86400) * 86400 + 43200; t < r.to; t += 86400) if (t > r.from + 86400) secs.push(t);
+        for (const t of [r.to - 1, r.to]) if (t <= KMAXINT) secs.push(t);
+        const ms = [...new Set(secs)].sort((a, b) => a - b).map((t) => t * 1000);
+        const src = `for (const t of ${JSON.stringify(ms)}) { const d = new Date(t); console.log(String(-d.getTimezoneOffset() * 60000)); console.log(/\\((.*)\\)$/.exec(String(d))[1]); }`;
+        const node = execFileSync(process.execPath, ["-e", src], { encoding: "utf8", maxBuffer: 1 << 26, env: { ...process.env, TZ: r.zone, TZDIR: dir, LC_ALL: "C" } }).trimEnd().split("\n");
+        const runner = ask([`Z ${r.zone}`, ...ms.flatMap((t) => [`O ${t}`, `N ${t}`])], { TZDIR: dir }).slice(1);
+        const at = (i: number) => new Date(ms[i]!).toISOString();
+        expect(ms.map((_, i) => [at(i), runner[2 * i], runner[2 * i + 1]])).toEqual(ms.map((_, i) => [at(i), node[2 * i], node[2 * i + 1]]));
       });
     }
   }

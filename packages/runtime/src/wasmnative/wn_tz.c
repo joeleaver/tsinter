@@ -20,6 +20,7 @@
 
 #include "wn_host.h"
 #include "wn_tzfile.h"
+#include "wn_zone_dst.h"
 #include "wn_zone_links.h"
 #include "../shared/scr_zone_names.h"
 
@@ -78,6 +79,22 @@ static int link_cmp(const void *key, const void *elem) { return strcmp((const ch
 static const char *tz_icu_link(const char *dir, const char *id) {
   const WnZoneLink *l = bsearch(id, wn_zone_links, sizeof wn_zone_links / sizeof wn_zone_links[0], sizeof wn_zone_links[0], link_cmp);
   return l != NULL && tz_zone_file(dir, l->zone, NULL) ? l->zone : id;
+}
+/* ICU's DST flag for the zone of name-table row `row` at POSIX second s,
+ * where the zone's file says `file_dst` (wn_tz_name_dst) and has offset
+ * `utoff`: the file's answer, except in a run of wn_zone_dst.h (from ICU's
+ * data, scripts/gen-zone-dst.mjs) where the file has ICU's offset but
+ * cannot show ICU's flag (SEMANTICS.md S113 (b)): main-format Windhoek's
+ * flag changes on 2017-09-03 where ICU's does on 10-24, for one. A link is
+ * looked up as the zone ICU links it to. */
+static int tz_icu_dst(const ScrZoneName *row, int64_t s, int32_t utoff, int file_dst) {
+  const WnZoneLink *l = bsearch(row->id, wn_zone_links, sizeof wn_zone_links / sizeof wn_zone_links[0], sizeof wn_zone_links[0], link_cmp);
+  const char *zone = l != NULL ? l->zone : row->id;
+  for (unsigned i = 0; i < wn_zone_dst_count; i++) {
+    const WnZoneDst *r = &wn_zone_dst[i];
+    if (s >= r->from && s < r->to && r->utoff == utoff && strcmp(r->zone, zone) == 0) return r->dst;
+  }
+  return file_dst;
 }
 static int zone_cmp(const void *key, const void *elem) { return strcmp((const char *)key, ((const ScrZoneName *)elem)->id); }
 static const ScrZoneName *tz_name_row(const char *id) {
@@ -279,7 +296,12 @@ double host_tzCall(int32_t op, double ms, int32_t ptr, int32_t len) {
     char buf[64];
     const char *name;
     if (tz_mode == TZ_ZONE) {
-      name = scr_zone_name_strs[wn_tz_name_dst(&tz_zone, tz_seconds(ms)) ? tz_row->dst_name : tz_row->std_name];
+      int64_t s = tz_seconds(ms);
+      int32_t off;
+      int dst;
+      wn_tz_lookup(&tz_zone, s, &off, &dst);
+      dst = tz_icu_dst(tz_row, s, off, wn_tz_name_dst(&tz_zone, s));
+      name = scr_zone_name_strs[dst ? tz_row->dst_name : tz_row->std_name];
     } else if (tz_fixed_name != NULL) {
       name = tz_fixed_name;
     } else {

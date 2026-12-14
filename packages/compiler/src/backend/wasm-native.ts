@@ -150,6 +150,7 @@ const RUNNER_INPUTS = [
   "wasmnative/wn_x509.h",
   "wasmnative/wn_tzfile.h",
   "wasmnative/wn_zone_links.h",
+  "wasmnative/wn_zone_dst.h",
   "wasmnative/wn_fs.h",
   ...RUNNER_SOURCES.map((s) => `wasmnative/${s}`),
   "wasmnative/wn_os_names.h",

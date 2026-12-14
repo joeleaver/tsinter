@@ -25,6 +25,13 @@ are from the same package, all main format (negative DST in Windhoek
 no negative DST, GMT Dublin's standard time. `wasmnative-tzhost.test.ts`
 checks the zone names the runner prints from either against Node.
 
+`plain/Africa/El_Aaiun` and `plain/America/Vancouver` (Ubuntu 26.04's
+`tzdata` 2026f-0ubuntu0.26.04.1, main format) and `rearguard/Africa/El_Aaiun`
+and `rearguard/America/Vancouver` (Ubuntu 24.04's 2026f-0ubuntu0.24.04.1,
+rearguard) join them for the runs of `wn_zone_dst.h`, where no file shows
+ICU's DST flag: `wasmnative-tzhost.test.ts` checks each run, at its edges
+and inside, from files in both formats.
+
 `right-expiring/America/Chicago` is the same zone from Ubuntu 24.04's
 `tzdata-legacy` 2026f-0ubuntu0.24.04.1: its zic ends a leap-second file
 at the leap-second table's expiry (2027-06-28) with an empty footer, so the

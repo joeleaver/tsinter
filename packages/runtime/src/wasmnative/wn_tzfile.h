@@ -97,7 +97,8 @@ void wn_tz_lookup(const WnTz *z, int64_t t, int32_t *utoff, int *isdst);
  * says standard time is the summer offset and the winter one is DST
  * (Europe/Dublin since 1971, Africa/Windhoek 1994-2017, Morocco's Ramadan
  * months), this answers the flags the other way round, as ICU has them. A
- * rearguard file's flags are answered as they are. */
+ * rearguard file's flags are answered as they are. Where no file can show
+ * ICU's flag, wn_tz.c corrects this answer from ICU's data (wn_zone_dst.h). */
 int wn_tz_name_dst(const WnTz *z, int64_t t);
 
 /* POSIX TZ strings (wn_tzrule.c). */
