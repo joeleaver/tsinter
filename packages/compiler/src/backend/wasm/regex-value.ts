@@ -80,9 +80,8 @@ export class RegexBuilder {
     private readonly mb: ModuleBuilder,
     private readonly strType: number,
     /** Board #301: the output module's regex values carry lastIndex; the
-     * standalone engine module (regex-engine-module.ts — the build time and
-     * the native lanes, which keep lastIndex on their own ScrRegex) does
-     * not, so its translation to C stays f64-free. */
+     * standalone engine module (regex-engine-module.ts, the build time's
+     * engine) does not: the build time never reads lastIndex. */
     readonly hasLastIndex = true,
   ) {
     // MUTABLE element types (unit P1, the run-time compiler): an

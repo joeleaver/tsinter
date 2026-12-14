@@ -3,17 +3,19 @@
  * block, a loop and the function frame, if/else with results, a loop with
  * a result, multi-value blocks and calls, return from inside nested
  * blocks, dead code after a branch — plus traps and the local.tee
- * ordering hazard. Each function is hand-assembled, translated to C,
- * compiled with clang and run beside the same module in Node's
+ * ordering hazard. Each function is hand-assembled, translated to C (the
+ * whole-program profile, wasmModuleToC), compiled with clang against the
+ * native runner's headers and run beside the same module in Node's
  * WebAssembly over a set of arguments: every result (or trap) must agree.
- * And the subset's edge: an instruction outside it throws in the
- * translator, never yields C. */
+ * (The subset's edge — an instruction outside it throws, never yields C —
+ * is wasm2c-whole.test.ts's last row.) */
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { wasmToC } from "../src/backend/wasm2c.js";
+import { wasmNativeCflags } from "../src/backend/wasm-native.js";
+import { wasmModuleToC } from "../src/backend/wasm2c.js";
 import { I32, ModuleBuilder } from "../src/backend/wasm/module.js";
 
 const sleb = (n: number): number[] => {
@@ -111,6 +113,8 @@ const FNS: Fn[] = [
 
 const ARGS = [-1, 0, 1, 2, 3, 5];
 
+const RT = join(import.meta.dirname, "..", "..", "runtime", "src", "wasmnative");
+
 function buildModule(): Uint8Array {
   const mb = new ModuleBuilder();
   const pairType = mb.funcType([], [I32, I32]);
@@ -124,7 +128,7 @@ function buildModule(): Uint8Array {
   return mb.emit();
 }
 
-describe("wasm2c: control shapes with values, traps, and the subset's edge", () => {
+describe("wasm2c: control shapes with values, and traps", () => {
   test("every function, every argument: the C translation answers what the wasm does", () => {
     const bytes = buildModule();
     const WA = (globalThis as unknown as { WebAssembly: { Module: new (b: Uint8Array) => object; Instance: new (m: object, i: object) => { exports: Record<string, (p: number) => number | number[]> } } }).WebAssembly;
@@ -141,44 +145,45 @@ describe("wasm2c: control shapes with values, traps, and the subset's edge", () 
         }
         expected.push(`${f.name} ${p} ${r}`);
       }
-    const { c: tr } = wasmToC(bytes, { prefix: "t_", exportName: (n) => `t_x_${n}` });
+    const tr = wasmModuleToC(bytes, { hostImports: new Map() });
+    // The whole-program profile names function i `f<i>` (no imports here),
+    // in FNS order.
     const calls: string[] = [];
-    for (const f of FNS)
+    FNS.forEach((f, i) => {
       for (const p of ARGS) {
-        const call = `t_x_${f.name}(${p})`;
-        const print = f.results === 1 ? `printf("${f.name} ${p} %d\\n", ${call});` : `{ t_res_ii r = ${call}; printf("${f.name} ${p} %d,%d\\n", r.v0, r.v1); }`;
+        const call = `f${i}(${p})`;
+        const print = f.results === 1 ? `printf("${f.name} ${p} %d\\n", ${call});` : `{ w_res_ii r = ${call}; printf("${f.name} ${p} %d,%d\\n", r.v0, r.v1); }`;
         calls.push(`  if (setjmp(jb)) printf("${f.name} ${p} TRAP\\n"); else ${print}`);
       }
-    const src = `#include <setjmp.h>
-#include <stdint.h>
+    });
+    // The runner's pieces a memory-less, GC-free module reaches: the trap
+    // (longjmp back to the driver) and the linear-memory hooks w_init's
+    // declarations name.
+    const src = `#define _GNU_SOURCE
+#include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
+#include "mod.c"
+uint8_t *w_hostmem;
 static jmp_buf jb;
-${tr}
-static _Noreturn void t_trap(void) { longjmp(jb, 1); }
-static _Noreturn void t_oom(void) { abort(); }
+_Noreturn void w_trap(int kind) { (void)kind; longjmp(jb, 1); }
+uint8_t *w_mem_reserve(uint32_t pages) { (void)pages; abort(); }
+int32_t w_mem_grow(uint8_t **base, uint32_t *pages, int32_t delta, uint32_t max) { (void)base; (void)pages; (void)delta; (void)max; abort(); }
 int main(void) {
+  w_init();
 ${calls.join("\n")}
   return 0;
 }
 `;
     const dir = mkdtempSync(join(tmpdir(), "tsinter-wasm2c-"));
     try {
+      writeFileSync(join(dir, "mod.c"), tr);
       writeFileSync(join(dir, "t.c"), src);
-      execFileSync("clang", ["-std=c11", "-O2", "-fno-strict-aliasing", "-Wno-unused-function", join(dir, "t.c"), "-o", join(dir, "t")]);
+      execFileSync("clang", [...wasmNativeCflags(false), `-I${RT}`, join(dir, "t.c"), "-o", join(dir, "t"), "-lm"]);
       const got = execFileSync(join(dir, "t")).toString().trimEnd().split("\n");
       expect(got).toEqual(expected);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
-
-  test("an instruction outside the subset throws, naming it", () => {
-    const mb = new ModuleBuilder();
-    const f = mb.declareFunc(mb.funcType([I32], [I32]), "f");
-    mb.setBody(f, [], Uint8Array.from([...lg(0), 0x67])); // i32.clz
-    mb.exportFunc("f", f);
-    expect(() => wasmToC(mb.emit(), { prefix: "t_", exportName: (n) => n })).toThrow(/instruction 0x67 is outside the subset/);
   });
 });

@@ -289,7 +289,7 @@ export function readExpr(r: Reader): Uint8Array {
       depth++;
       continue;
     }
-    skipImmediates(op, r, true);
+    skipImmediates(op, r);
   }
 }
 
@@ -487,9 +487,8 @@ export function decodeModule(bytes: Uint8Array): Module {
 }
 
 /** Skips an instruction's immediates (unreachable code and constant
- * expressions are decoded, never translated). `whole`: the whole-program
- * instruction set; otherwise the regex subset's. */
-export function skipImmediates(op: number, r: Reader, whole: boolean): void {
+ * expressions are decoded, never translated). */
+export function skipImmediates(op: number, r: Reader): void {
   const memarg = (): void => {
     const a = r.uleb();
     if (a & 0x40) r.uleb();
@@ -515,8 +514,7 @@ export function skipImmediates(op: number, r: Reader, whole: boolean): void {
       r.sleb();
       return;
     case 0xd0:
-      if (whole) readHeapType(r);
-      else r.sleb();
+      readHeapType(r);
       return;
     case 0xfb: {
       const sub = r.uleb();
@@ -551,7 +549,6 @@ export function skipImmediates(op: number, r: Reader, whole: boolean): void {
         case 0x15:
         case 0x16:
         case 0x17:
-          if (!whole) break;
           readHeapType(r);
           return;
         default:
@@ -561,9 +558,8 @@ export function skipImmediates(op: number, r: Reader, whole: boolean): void {
     }
     default:
       if ((op >= 0x45 && op <= 0x76) || op === 0x00 || op === 0x01 || op === 0x0f || op === 0x1a || op === 0xd1) return;
-      if (!whole) throw new Error(`wasm2c: instruction 0x${op.toString(16)} is outside the subset`);
   }
-  // the whole-program set's remaining immediates
+  // the remaining immediates
   switch (op) {
     case 0x11:
       r.uleb();
@@ -638,7 +634,7 @@ export function directCallees(code: Uint8Array): number[] {
       continue;
     }
     if (op === 0x05 || op === 0x0b) continue;
-    skipImmediates(op, r, true);
+    skipImmediates(op, r);
   }
   return out;
 }

@@ -134,20 +134,16 @@ export function translateNumeric(tx: BodyTx, op: number): boolean {
       tx.i32bin((a, b) => S(`${U(a)} * ${U(b)}`));
       break;
     case 0x6d:
-      if (tx.whole) tx.effBin("i32", (a, b) => `w_div_s(${a}, ${b})`);
-      else tx.i32bin((a, b) => `${tx.P}div_s(${a}, ${b})`);
+      tx.effBin("i32", (a, b) => `w_div_s(${a}, ${b})`);
       break;
     case 0x6e:
-      if (tx.whole) tx.effBin("i32", (a, b) => `w_div_u(${a}, ${b})`);
-      else tx.i32bin((a, b) => `${tx.P}div_u(${a}, ${b})`);
+      tx.effBin("i32", (a, b) => `w_div_u(${a}, ${b})`);
       break;
     case 0x6f:
-      if (tx.whole) tx.effBin("i32", (a, b) => `w_rem_s(${a}, ${b})`);
-      else tx.i32bin((a, b) => `${tx.P}rem_s(${a}, ${b})`);
+      tx.effBin("i32", (a, b) => `w_rem_s(${a}, ${b})`);
       break;
     case 0x70:
-      if (tx.whole) tx.effBin("i32", (a, b) => `w_rem_u(${a}, ${b})`);
-      else tx.i32bin((a, b) => `${tx.P}rem_u(${a}, ${b})`);
+      tx.effBin("i32", (a, b) => `w_rem_u(${a}, ${b})`);
       break;
     case 0x71:
       tx.i32bin((a, b) => `(${a} & ${b})`);

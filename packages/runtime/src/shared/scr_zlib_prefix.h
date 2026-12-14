@@ -1,7 +1,7 @@
 /* GENERATED from packages/runtime/vendor/zlib-chromium/chromeconf.h (every
  * `#define X Cr_z_X` respelled `#define X scr_z_X`) plus the cpu_features
  * globals chromeconf.h leaves unprefixed — do not edit by hand; the drift
- * check is packages/runtime/test/zlib-prefix.test.ts.
+ * check is packages/compiler/test/zlib-prefix.test.ts.
  *
  * The vendored zlib's symbol prefix. Chromium renames every zlib symbol
  * Cr_z_* (chromeconf.h); Node's copy of zconf.h comments that include out.

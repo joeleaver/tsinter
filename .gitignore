@@ -23,7 +23,6 @@ dist/
 .scriptc/
 *.log
 .DS_Store
-packages/runtime/test/build/
 # lazily built engine archives for --dynamic (see packages/runtime/vendor/README.md)
 packages/runtime/vendor/.cache/
 # fs corpus scratch directories (created in the test cwd, removed on clean runs)

@@ -6,7 +6,6 @@ import { type Ctx, BodyTx, DEPTH_LEAVE } from "./body-state.js";
 import { translateControl } from "./control.js";
 import { translateReference } from "./gc.js";
 import { translateNumeric } from "./numeric.js";
-import { REGEX_OPS } from "./regex-subset.js";
 import { translateVariablesMemory } from "./variables-memory.js";
 
 /** Translates one function body. `fi` is its function index (-1: a
@@ -31,11 +30,10 @@ export function translateBody(m: Module, fi: number, body: Body, sigText: string
       }
       if (op === 0x05 && deadDepth > 0) continue;
       if (op !== 0x0b && op !== 0x05) {
-        skipImmediates(op, tx.r, tx.whole);
+        skipImmediates(op, tx.r);
         continue;
       }
     }
-    if (!tx.whole && !REGEX_OPS.has(op)) throw new Error(`wasm2c: instruction 0x${op.toString(16)} is outside the subset (function ${fi})`);
     if (translateControl(tx, op, f) || translateVariablesMemory(tx, op) || translateNumeric(tx, op) || translateReference(tx, op)) continue;
     throw new Error(`wasm2c: instruction 0x${op.toString(16)} is outside the subset (${tx.where})`);
   }
@@ -47,14 +45,14 @@ export function translateBody(m: Module, fi: number, body: Body, sigText: string
   });
   // A value function whose end is unreachable still needs a C ending (the
   // trap never returns).
-  if (tx.ft.results.length > 0 && tx.lastDead) kept.push(tx.whole ? `  w_trap(W_TRAP_UNREACHABLE);` : `  ${tx.P}trap();`);
-  // The stack-depth limit (whole-program, SEMANTICS.md S117 (b)): a
+  if (tx.ft.results.length > 0 && tx.lastDead) kept.push(`  w_trap(W_TRAP_UNREACHABLE);`);
+  // The stack-depth limit (SEMANTICS.md S117 (b)): a
   // function that calls a translated function counts its frame on entry
   // and leaves the count at every return, so the limit is a number of wasm
   // frames, the same on every machine and C compiler (and no sibling call
   // turns an unbounded recursion into a loop). A leaf adds at most one
   // frame and is not counted.
-  const counted = tx.whole && fi >= 0 && tx.calls;
+  const counted = fi >= 0 && tx.calls;
   const lines2 = kept.map((l) => l.replace(DEPTH_LEAVE, counted ? "w_depth--; " : ""));
   if (counted) lines2.unshift(`  if (W_UNLIKELY(++w_depth > W_DEPTH_MAX)) w_trap(W_TRAP_STACK);`);
   return `${sigText} {\n${tx.decls.join("\n")}${tx.decls.length > 0 ? "\n" : ""}${lines2.join("\n")}\n}`;
