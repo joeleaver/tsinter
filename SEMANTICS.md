@@ -9336,9 +9336,15 @@ environment in `getaddrinfo`, could see half-done or after it went out of scope)
 `process.env.TZ` assignment or deletion reaches it as ZONE, and the runner keeps that value itself;
 until then it reads TZ from the environment. Where no zone file is picked, it reads TZ as glibc's tzset
 would (a file, absolute or under TZDIR; unset, `/etc/localtime`; failing that a POSIX rule string), and a
-fixed zone takes glibc's `timezone` for that value. A leap-second (`right/`) file read this way, as the
+fixed zone takes glibc's `timezone` for that value. A zone file that is not valid TZif (cut short, counts
+that run past its data, a version 2+ file without its footer) counts as no file: a TZ name is then fixed as
+above, and a system zone falls to the reading of TZ. A leap-second (`right/`) file read this way, as the
 system zone's copy or under a TZDIR pointing into `right/`, answers at the same civil instants as its plain
-twin, without the leap seconds (Node counts none; glibc moved each change by the correction in force).
+twin where its footer has a rule, without the leap seconds (Node counts none; glibc applied the footer's
+rule to times that still count them). One whose footer is empty — zic writes that when the leap-second
+table expires, ending the file at the expiry (Ubuntu 24.04's `right/` tree, tzdata 2026f: 2027-06-28) —
+says nothing past its last transition, and the runner keeps that transition's type there, as glibc does:
+Chicago stays on CDT from that June on.
 
 **The divergences registered.**
 - **(a) Zone DATA is the host's.** Node's offsets come from its bundled ICU (tz 2026b in v24.18.1); the
@@ -9364,7 +9370,16 @@ twin, without the leap seconds (Node counts none; glibc moved each change by the
   change before 1971 in 1970), a DST name with no rule takes the US rules `M3.2.0,M11.1.0` (glibc took the
   history of its `posixrules` file), a DST part that does not parse leaves standard time all year, and a
   rule that keeps DST all year (`J1/0,J365/25`) keeps it through each UTC year's first hours, which glibc
-  gives to standard time; and ICU's 3-4-letter abbreviation check (a known short name whose
+  gives to standard time; a rule whose start and end swap order from year to year (`EST5EDT,M2.5.4,M2.5.5`)
+  keeps DST from one year's start to the next end, as tzcode's localtime.c lays a rule out, where glibc
+  keeps each year's DST inside that year (EDT on 1974-01-01, EST on 1975-01-15); and an `n`-form end past
+  December 31 (`EST5EDT,0,365` in a common year) falls in the next year, so DST runs on to 06:00Z on
+  January 1, where glibc starts each UTC year in standard time. Node reads none of these strings: it
+  selects the system zone for them (measured under v24.18.1: both print America/Denver's times on this
+  box). A zone FILE the runner cannot read as TZif counts as missing, where ICU, which reads its own data,
+  still answers the zone: `TZ=America/Chicago` over a truncated file is a fixed +00:00 named "GMT+00:00".
+  A leap-second file with an empty footer keeps its last type past its last transition (above), where
+  ICU's zone goes on with the rules. And ICU's 3-4-letter abbreviation check (a known short name whose
   standard offset disagrees with the C library's is dropped), not modelled.
 - **(d) Windows (native).** The CRT's zone: TZ is not IANA-shaped and there is no history before 1970
   (offset 0 there). Corpus 2771 is on the Windows lane's skip list.
@@ -9384,7 +9399,13 @@ above — `posix/` and `right/` and `:` prefixes, `:/etc/localtime`, a zoneinfo 
 `JST-9`, `<+0330>-3:30`, a POSIX rule string, `EST5EDT`, `Asia/Tokyo/`); `packages/compiler/test/
 wasm-date.test.ts` (local rows against this process's Date under seven zones, the import-section pins —
 a zoned or date-only literal imports nothing — the OFFSET bound and integer traps, the ZONE answer trap,
-the ZONE op's order, a 200,000-unit TZ value); corpus 2771 (the program sets its own zones). Broken once by
+the ZONE op's order, a 200,000-unit TZ value); corpus 2771 (the program sets its own zones); for the
+wasm-native runner, `tests/harness/wasmnative-tzfile.test.ts` (its zone reader against glibc over every
+zone file on the machine and the TZ values glibc reads as rules, leap-second files against their plain
+twins or, with an empty footer, against glibc, the rule families above pinned, malformed files refused),
+`wasmnative-tzhost.test.ts` (its tzCall over an unreadable zone file, against Node's answer for a name it
+lacks, and NaN and out-of-range instants) and `wasmnative-no-env-write.test.ts` (no runner source writes
+the environment), with the fetch case `tz-concurrent` (local time while a lookup thread runs). Broken once by
 hand: the max of the two offsets turned into a min (static rows red, wasm included), the engine hook
 rounded to minutes and the name table's daylight column ignored (engine rows red), the `posix/` strip
 dropped (the `posix/` and `right/` rows red).

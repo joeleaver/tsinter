@@ -145,18 +145,20 @@ int wn_tz_load_file(const char *path, WnTz *z) {
       }
   }
   if (tw == 8) {
-    /* the footer: "\n<POSIX TZ string>\n"; an empty one says nothing */
+    /* the footer, which a version 2+ file must end with (RFC 8536 3.3):
+     * "\n<POSIX TZ string>\n"; an empty one says nothing past the last
+     * transition. A file cut off before it, or inside it, is refused. */
     const char *f = (const char *)b + at + block_len(&c, 8);
     const char *endp = (const char *)b + n;
-    if (f < endp && *f == '\n') {
-      const char *nl = memchr(f + 1, '\n', (size_t)(endp - f - 1));
-      if (nl != NULL && nl > f + 1) {
-        char *spec = strndup(f + 1, (size_t)(nl - f - 1));
-        if (!spec) abort();
-        int std_ok;
-        z->has_rule = wn_tz_parse_rule(spec, &z->rule, &std_ok);
-        free(spec);
-      }
+    if (f >= endp || *f != '\n') goto bad_z;
+    const char *nl = memchr(f + 1, '\n', (size_t)(endp - f - 1));
+    if (nl == NULL) goto bad_z;
+    if (nl > f + 1) {
+      char *spec = strndup(f + 1, (size_t)(nl - f - 1));
+      if (!spec) abort();
+      int std_ok;
+      z->has_rule = wn_tz_parse_rule(spec, &z->rule, &std_ok);
+      free(spec);
     }
   }
   free(b);

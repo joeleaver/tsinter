@@ -77,8 +77,10 @@ static const char *tz_icu_link(const char *dir, const char *id) {
  * directory /etc/localtime resolves into. Either name may have lost a
  * prefix or been read as its link target, so the zone is read from the
  * file found here, by its absolute path, never looked up again by name. A
- * name with no file is fixed at the standard offset the C library reads
- * from TZ; with no zone picked, the C library's reading of TZ answers. */
+ * name with no file, or whose file is not TZif, is fixed at the standard
+ * offset the C library reads from TZ; with no zone picked (a system zone
+ * whose file is not TZif included), the C library's reading of TZ
+ * answers. */
 static void tz_resolve(void) {
   tz_ready = 1;
   tz_mode = TZ_SYSTEM;
@@ -93,7 +95,9 @@ static void tz_resolve(void) {
     id = tz_icu_link(dir, tz_strip_prefix(name));
     if (strlen(id) >= sizeof tz_id) goto system;
     strcpy(tz_id, id);
-    if (!tz_zone_file(dir, id, file)) {
+    /* a file that is not TZif counts as no file (S113 (c)) */
+    if (!tz_zone_file(dir, id, file) || !wn_tz_load_file(file, &tz_zone)) {
+      wn_tz_free(&tz_zone);
       wn_tz_load_c(tz, &tz_zone);
       tz_mode = TZ_FIXED;
       tz_raw_s = tz_zone.c_std_off;
@@ -109,11 +113,10 @@ static void tz_resolve(void) {
     const char *name = tz_strip_prefix(tail + 10);
     if (!tz_valid_olson(name)) goto system;
     id = tz_icu_link(link, name);
-    if (strlen(id) >= sizeof tz_id || !tz_zone_file(link, id, file)) goto system;
+    if (strlen(id) >= sizeof tz_id || !tz_zone_file(link, id, file) || !wn_tz_load_file(file, &tz_zone)) goto system;
     strcpy(tz_id, id);
   }
   tz_mode = TZ_ZONE;
-  wn_tz_load_file(file, &tz_zone);
   return;
 system:
   wn_tz_load_c(tz, &tz_zone);
@@ -128,7 +131,11 @@ static void tz_local(int64_t s, int32_t *utoff, int *isdst) {
   }
   wn_tz_lookup(&tz_zone, s, utoff, isdst);
 }
+/* The module asks about integers in [-8.64e15, 8.64e15] only (host-abi.md,
+ * OFFSET and NAME); anything else is pinned into that range, NaN to the
+ * epoch, so that the conversion below is always defined. */
 static int64_t tz_seconds(double t) {
+  if (isnan(t)) return 0;
   if (t < -8640000000000000.0) t = -8640000000000000.0;
   if (t > 8640000000000000.0) t = 8640000000000000.0;
   return (int64_t)floor(t / 1000.0);

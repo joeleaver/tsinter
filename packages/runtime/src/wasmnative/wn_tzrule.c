@@ -184,8 +184,12 @@ void wn_tz_rule_lookup(const WnTzRule *r, int64_t t, int32_t *utoff, int *isdst)
   if (!r->has_dst) return;
   /* DST of year k runs from its start to its end, or, where the end comes
    * first in the calendar (the southern hemisphere), to the next year's
-   * end. A rule time may sit days away from midnight, so the years either
-   * side of t's own are asked too. */
+   * end. That is tzcode's reading (localtime.c lays the changes out year
+   * after year, so a year whose end comes first stays in DST from its start
+   * into the next year, and an n-form end past December 31 falls in the
+   * next year), not glibc's, which keeps each year's DST inside that year
+   * (SEMANTICS.md S113 (c)). A rule time may sit days away from midnight,
+   * so the years either side of t's own are asked too. */
   int64_t y = year_of_day(floor_div(t, 86400));
   for (int64_t k = y - 2; k <= y + 1; k++) {
     int64_t s = change_at(&r->start, k, r->std_off);
