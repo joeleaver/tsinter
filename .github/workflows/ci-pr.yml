@@ -103,13 +103,16 @@ jobs:
             echo "No part-registry tests: the PR touches none of packages/compiler/src/backend/wasm/, the lowerer, partial-class/."
           fi
       - uses: ./.github/actions/linux-toolchain
+      # --passWithNoTests: a legacy-only file (tests/harness/legacy-lanes.ts)
+      # is excluded by vitest.config.ts, so a PR touching only those has no
+      # file left to run here — by the project's rule, not by accident.
       - name: Run them
         run: |
           if [ ! -s "$RUNNER_TEMP/changed-tests.txt" ]; then
             echo "This PR changes no test file."
             exit 0
           fi
-          xargs -a "$RUNNER_TEMP/changed-tests.txt" pnpm exec vitest run
+          xargs -a "$RUNNER_TEMP/changed-tests.txt" pnpm exec vitest run --passWithNoTests
 
   # The one check a PR needs green to merge into develop.
   pr:

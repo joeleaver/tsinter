@@ -22,6 +22,8 @@ import {
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const laneCaseShardedFiles = [
+  "tests/harness/differential.test.ts",
+  "tests/harness/llvm-differential.test.ts",
   "tests/harness/npm.test.ts",
   "tests/harness/server.test.ts",
 ];
@@ -46,6 +48,15 @@ const invariantRemoteFiles = [
   "packages/compiler/test/ts7/parity.test.ts",
   "packages/compiler/test/ts7/program.test.ts",
   "packages/compiler/test/ts7/resolver-parity.test.ts",
+  // These C runtime units compile with ASan + SCR_RC_AUDIT themselves.
+  "packages/runtime/test/array.test.ts",
+  "packages/runtime/test/bytes.test.ts",
+  "packages/runtime/test/closure.test.ts",
+  "packages/runtime/test/inspect.test.ts",
+  "packages/runtime/test/json.test.ts",
+  "packages/runtime/test/map.test.ts",
+  "packages/runtime/test/path.test.ts",
+  "packages/runtime/test/regex.test.ts",
   "tests/harness/island-surface.test.ts",
   "tests/harness/oci-manifest.test.ts",
   "tests/harness/sandbox-config.test.ts",
@@ -61,6 +72,12 @@ const invariantRemoteFiles = [
 // already explicitly sanitized where useful, so a second flavor is identical.
 const hostInvariantFiles = [
   "packages/compiler/test/cc-driver.test.ts",
+  "packages/runtime/test/lib.test.ts",
+  "packages/runtime/test/number.test.ts",
+  "packages/runtime/test/runtime.test.ts",
+  "packages/runtime/test/string.test.ts",
+  "packages/runtime/test/tonumber.test.ts",
+  "packages/runtime/test/url.test.ts",
 ];
 const hostSchedule = sandboxHostSchedule(process.platform, hostInvariantFiles);
 const nativeHostInvariantFiles = hostSchedule.localInvariantFiles;
@@ -68,19 +85,39 @@ const remoteWorkspaceReset = workspaceResetCommand("/workspace");
 
 // The full portable behavior of these suites runs remotely. A compact
 // host-native contract additionally pins the places Darwin can disagree:
-// the kqueue event-loop arms under both ordinary and Apple-ASan builds.
+// object/archive ABI, Mach-O size classes, linker diagnostics, ucontext,
+// and the kqueue event-loop arms under both ordinary and Apple-ASan builds.
 // Non-Darwin hosts retain the full portable remote suites without trying
 // to execute these macOS-specific contracts locally.
 const hostLaneContractFiles = [
+  "tests/harness/island.test.ts",
+  "tests/harness/differential.test.ts",
   "tests/harness/server.test.ts",
   "tests/harness/dgram.test.ts",
   "tests/harness/event-loop.test.ts",
 ];
 const hostLaneContractPattern = [
+  "deep island recursion on a fiber is a catchable RangeError",
   "net-echo",
   "udp-loopback-pair",
+  "1564-fs-watch.ts",
+  "1470-child-lifecycle.ts",
   "read-all: chunked writes with delays, then EOF",
 ].join("|");
+const hostInvariantContractFiles = [
+  "tests/harness/island.test.ts",
+  "tests/harness/regex.test.ts",
+];
+const hostInvariantContractPattern = [
+  "static hello-world stays in its size class",
+  "regex-free programs never reference the regex runtime",
+].join("|");
+
+// Logically portable acceptance suites whose oracle lives in an external
+// worktree that is intentionally not uploaded. Run them locally in both
+// flavors, sharding suites whose individual cases are independently addressable.
+const localLaneFiles = ["tests/harness/prettier-e2e.test.ts"];
+const localCaseShardedFiles = ["tests/harness/vercel-e2e.test.ts"];
 
 const { values } = parseArgs({
   options: {
@@ -103,7 +140,8 @@ Environment:
   SCRIPTC_SANDBOX_VCPUS     vCPUs per sandbox (default: 8)
   SCRIPTC_SANDBOX_TIMEOUT   sandbox and command timeout (default: 45m)
   SCRIPTC_TEST_WORKERS      Vitest workers per sandbox (default: 4)
-  SCRIPTC_LOCAL_TEST_WORKERS Vitest workers per local lane (default: 2)`);
+  SCRIPTC_LOCAL_TEST_WORKERS Vitest workers per local lane (default: 2)
+  SCRIPTC_LOCAL_CASE_SHARDS local shards per external suite lane (default: 2)`);
   process.exit(0);
 }
 
@@ -112,6 +150,7 @@ const {
   vcpus,
   testWorkers,
   localTestWorkers,
+  localCaseShards,
   sandboxTimeout,
 } = sandboxRunnerConfig();
 
@@ -130,11 +169,17 @@ if (!Number.isInteger(remoteWorkerCount) || remoteWorkerCount < 1) {
 }
 const caseWorkers = String(Math.max(1, remoteWorkerCount - 1));
 const fileWorkers = "1";
+const localCaseShardCount = Number(localCaseShards);
+if (!Number.isInteger(localCaseShardCount) || localCaseShardCount < 1) {
+  throw new Error(`SCRIPTC_LOCAL_CASE_SHARDS must be a positive integer (got ${localCaseShards})`);
+}
 const onceLane = lanes.includes("plain") ? "plain" : lanes[0];
 const specialFiles = [
   ...caseShardedFiles,
   ...invariantRemoteFiles,
   ...hostInvariantFiles,
+  ...localLaneFiles,
+  ...localCaseShardedFiles,
 ];
 if (new Set(specialFiles).size !== specialFiles.length) {
   throw new Error("a test file cannot belong to more than one execution path");
@@ -574,6 +619,8 @@ try {
             `--shard=${worker.shard}/${shardCount}`,
             ...caseShardedFiles.map((file) => `--exclude=${file}`),
             ...nativeHostInvariantFiles.map((file) => `--exclude=${file}`),
+            ...localLaneFiles.map((file) => `--exclude=${file}`),
+            ...localCaseShardedFiles.map((file) => `--exclude=${file}`),
             ...(worker.lane === onceLane
               ? []
               : [
@@ -594,6 +641,31 @@ try {
         await Promise.all([cases(), files()]);
       }
     });
+
+    if (hostSchedule.remoteArtifactContracts) {
+      const contractWorker = workers.find(
+        (worker) => worker.lane === onceLane && worker.shard === 1,
+      );
+      if (!contractWorker) throw new Error("could not select a host artifact contract worker");
+      console.log("\nTesting host artifact contracts in a Linux Sandbox...");
+      await execIn(
+        contractWorker,
+        "pnpm",
+        [
+          "test",
+          "--reporter=dot",
+          "-t",
+          hostInvariantContractPattern,
+          ...hostInvariantContractFiles,
+        ],
+        {
+          CI: "1",
+          ASAN_OPTIONS: "detect_leaks=0",
+          SCRIPTC_TEST_WORKERS: fileWorkers,
+        },
+        "host artifact contracts",
+      );
+    }
   })();
 
   const local = values["remote-only"]
@@ -612,6 +684,10 @@ try {
           ...(hostSchedule.darwinContracts
             ? ["compact Darwin platform contracts"]
             : []),
+          ...(hostSchedule.localArtifactContracts
+            ? ["compact host artifact contracts"]
+            : []),
+          `${localLaneFiles.length + localCaseShardedFiles.length} external suites`,
         ];
         console.log(
           `\nBuilding and testing ${localWork.join(", ")} locally...`,
@@ -633,6 +709,31 @@ try {
                       SCRIPTC_TEST_WORKERS: localTestWorkers,
                     },
                     label: `local ${onceLane} ${hostName}`,
+                  },
+                ),
+              ];
+        const artifactContractTasks =
+          !hostSchedule.localArtifactContracts
+            ? []
+            : [
+                run(
+                  "pnpm",
+                  [
+                    "test",
+                    "--reporter=dot",
+                    "-t",
+                    hostInvariantContractPattern,
+                    ...hostInvariantContractFiles,
+                  ],
+                  {
+                    env: {
+                      ...sandboxLaneEnv(onceLane),
+                      ...(process.platform === "linux"
+                        ? { ASAN_OPTIONS: "detect_leaks=0" }
+                        : {}),
+                      SCRIPTC_TEST_WORKERS: localTestWorkers,
+                    },
+                    label: `local ${onceLane} ${hostName} artifact contract`,
                   },
                 ),
               ];
@@ -658,10 +759,45 @@ try {
                   },
                 ),
               );
+        const laneFileTasks = lanes.map((lane) =>
+          run(
+            "pnpm",
+            ["test", "--reporter=dot", ...localLaneFiles],
+            {
+              env: {
+                ...sandboxLaneEnv(lane),
+                SCRIPTC_TEST_RUN_ID: nonce,
+                SCRIPTC_TEST_WORKERS: "1",
+              },
+              label: `local ${lane} external files`,
+            },
+          ),
+        );
+        const caseTasks = lanes.flatMap((lane) =>
+          Array.from({ length: localCaseShardCount }, (_, offset) => {
+            const shard = offset + 1;
+            return run(
+              "pnpm",
+              ["test", "--reporter=dot", ...localCaseShardedFiles],
+              {
+                env: {
+                  ...sandboxLaneEnv(lane),
+                  SCRIPTC_TEST_SHARD: `${shard}/${localCaseShardCount}`,
+                  SCRIPTC_TEST_RUN_ID: nonce,
+                  SCRIPTC_TEST_WORKERS: "1",
+                },
+                label: `local ${lane} external ${shard}/${localCaseShardCount}`,
+              },
+            );
+          }),
+        );
         const results = await Promise.allSettled(
           [
             ...nativeHostTasks,
+            ...artifactContractTasks,
             ...darwinContractTasks,
+            ...laneFileTasks,
+            ...caseTasks,
           ],
         );
         const failures = results.filter((result) => result.status === "rejected");

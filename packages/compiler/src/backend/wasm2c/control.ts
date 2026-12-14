@@ -9,7 +9,7 @@ import { type BodyTx, type Frame, type SE, atom, nnc, merge } from "./body-state
 export function translateControl(tx: BodyTx, op: number, f: Frame): boolean {
   switch (op) {
     case 0x00: // unreachable
-      tx.emit(`w_trap(W_TRAP_UNREACHABLE);`);
+      tx.emit(tx.whole ? `w_trap(W_TRAP_UNREACHABLE);` : `${tx.P}trap();`);
       f.dead = true;
       tx.stack.length = f.height;
       break;
@@ -73,7 +73,7 @@ export function translateControl(tx: BodyTx, op: number, f: Frame): boolean {
         tx.labelUses.set(`E${f.id}e`, (tx.labelUses.get(`E${f.id}e`) ?? 0) + 1);
       }
       if (f.kind !== "loop") tx.lines.push(`E${f.id}x:;`);
-      for (let k = 0; k < f.results.length; k++) tx.stack.push(atom(f.resultVars[k]!, f.results[k]!, f.resultNN[k]));
+      for (let k = 0; k < f.results.length; k++) tx.stack.push(atom(f.resultVars[k]!, f.results[k]!, tx.whole ? f.resultNN[k] : undefined));
       break;
     }
     case 0x0c: {
@@ -140,7 +140,7 @@ export function translateControl(tx: BodyTx, op: number, f: Frame): boolean {
       break;
     case 0x10: {
       const callee = tx.r.uleb();
-      if (callee >= tx.W.nImp) tx.calls = true;
+      if (tx.whole && callee >= tx.W!.nImp) tx.calls = true;
       const cft = tx.cx.ftOf(tx.m.funcTypes[callee]!);
       const args = cft.params.map(() => tx.pop()).reverse();
       tx.flushIf((e) => e.glob || e.mem);
@@ -156,12 +156,12 @@ export function translateControl(tx: BodyTx, op: number, f: Frame): boolean {
       const idx = tx.pop();
       const args = cft.params.map(() => tx.pop()).reverse();
       tx.flushIf((e) => e.glob || e.mem);
-      const tab = tx.W.m.tables[tb];
+      const tab = tx.W!.m.tables[tb];
       if (tab === undefined) throw new Error("wasm2c: call_indirect names a missing table");
-      const c = tx.W.C.cid[ti]!;
+      const c = tx.W!.C.cid[ti]!;
       const fp = tx.temp("ref");
-      tx.emit(`${fp} = (WObj *)w_tbl_get(w_tbl${tb}, w_tblt${tb}, ${Math.max(1, tab.min)}u, ${idx.c}, ${c}u, ${tx.W.depth[c]}u);`);
-      tx.callResults(cft, `((${tx.W.fnPtrType(cft)})(void *)${fp})(${args.map((a) => a.c).join(", ")})`);
+      tx.emit(`${fp} = (WObj *)w_tbl_get(w_tbl${tb}, w_tblt${tb}, ${Math.max(1, tab.min)}u, ${idx.c}, ${c}u, ${tx.W!.depth[c]}u);`);
+      tx.callResults(cft, `((${tx.W!.fnPtrType(cft)})(void *)${fp})(${args.map((a) => a.c).join(", ")})`);
       break;
     }
     case 0x14: {
@@ -172,7 +172,7 @@ export function translateControl(tx: BodyTx, op: number, f: Frame): boolean {
       const fpe = tx.pop();
       const args = cft.params.map(() => tx.pop()).reverse();
       tx.flushIf((e) => e.glob || e.mem);
-      tx.callResults(cft, `((${tx.W.fnPtrType(cft)})(void *)${nnc(fpe)})(${args.map((a) => a.c).join(", ")})`);
+      tx.callResults(cft, `((${tx.W!.fnPtrType(cft)})(void *)${nnc(fpe)})(${args.map((a) => a.c).join(", ")})`);
       break;
     }
     case 0x1a: {

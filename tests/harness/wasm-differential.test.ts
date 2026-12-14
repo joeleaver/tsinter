@@ -1,5 +1,6 @@
 /* The wasm backend's differential: tier membership is AUTO-DISCOVERED by
- * attempting the wasm build on every corpus program. A program the tier claims runs IN-PROCESS
+ * attempting the wasm build on every corpus program, exactly like
+ * llvm-differential.test.ts. A program the tier claims runs IN-PROCESS
  * through the abi.ts host contract (instantiate the .wasm, service its
  * `tsinter.write` import, drive `_start`) and must match the Node oracle
  * byte for byte; a program outside the tier must REFUSE loudly under the
@@ -3883,7 +3884,7 @@ function programInputs(file: string): string[] {
   ].sort();
 }
 
-/* ── the Node oracle ────────────────── */
+/* ── the Node oracle (llvm-differential.test.ts's twin) ────────────────── */
 
 const comptimeShim = pathToFileURL(join(import.meta.dirname, "comptime-shim.mjs")).href;
 const islandShim = pathToFileURL(join(import.meta.dirname, "island-shim.mjs")).href;
@@ -6990,7 +6991,7 @@ describe(`wasm differential corpus (${files.length} programs${shardSuffix()})`, 
   // mechanism is comparing B's real OS fd against A's — but this is now safe under
   // every reader in the repo: fixturesP5Dir sits outside tests/corpus/ entirely (not
   // merely in an unglobbed subdirectory of it), so neither the wasm lane's own
-  // `test.for` bulk loop NOR the wasm-native lane's own equivalent can ever
+  // `test.for` bulk loop NOR the llvm-differential lane's own equivalent can ever
   // discover these files and Node-oracle-compare that raw, non-deterministic number.
   test("M-4: a two-program fd-table leak check — B's fd must equal A's fd", async () => {
     const resA = await build(join(fixturesP5Dir, "m04-fdleak/a.ts"));

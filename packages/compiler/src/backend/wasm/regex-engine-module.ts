@@ -4,9 +4,13 @@
  * `%w.rec.compile`), the matcher (regex-interpreter.ts, `%w.re.exec`) and
  * the regex value they build (regex-value.ts), emitted by the same
  * builders the output module uses, plus a few accessor exports for a host
- * that cannot read GC objects itself. The build time (regex-buildtime.ts)
- * instantiates it through the host's WebAssembly and compiles every
- * constant pattern with it.
+ * that cannot read GC objects itself. Two hosts run it:
+ *
+ *   - the build time (regex-buildtime.ts) instantiates it through the
+ *     host's WebAssembly and compiles every constant pattern with it;
+ *   - the legacy C runtime's regex engine
+ *     (packages/runtime/src/scr_regex_engine.h) is this module translated
+ *     by backend/wasm2c.ts's regex profile; it goes with the C runtime.
  *
  * A program's own run-time `new RegExp` runs the same compiler and
  * matcher inside its module (wasm-native runs that module translated), so

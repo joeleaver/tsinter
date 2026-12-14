@@ -56,20 +56,32 @@ Math's transcendental functions as Node computes them (SEMANTICS.md S100), kept 
 
 The object builds lazily on the first build that calls a transcendental (or any --dynamic build) into `.cache/v8-ieee754-<input hash>-<flavor>/` next to this file (cc.ts, ensureIeee754Object) — `-std=c++17 -ffp-contract=off -fno-exceptions -fno-rtti`, one flavor per driver/target/lane.
 
-## mbedtls/ (moved to tests/fixtures/tls-review/mbedtls)
+## curl/
+
+- Project: https://curl.se/ (Debian bookworm's libcurl4-openssl-dev 7.88.1, the exact library the Linux lane's pinned container image ships)
+- Version: 7.88.1 (headers copied byte-for-byte from `node:24.15.0-bookworm`'s `/usr/include/aarch64-linux-gnu/curl/`; the arch-specific include dir is Debian multiarch layout — the headers themselves are architecture-independent, `system.h` selects per-arch typedefs at preprocessing time)
+- License: curl (see curl/COPYRIGHT — the Debian machine-readable copyright file for the package the headers came from)
+
+HEADERS ONLY — no curl C source is vendored and none is ever compiled. These headers now serve ONLY the RETIRED curl reference implementation of fetch (packages/runtime/src/scr_fetch_curl.c, selected by `SCRIPTC_FETCH_CURL=1`; kept compilable for one release as the native flip's reference — see scr_fetch.c, the default, which rides scr_net/scr_tls/scr_http/zlib and touches nothing here). Under the flag: host builds link the system `-lcurl` (macOS ships libcurl), and linux-gnu CROSS builds compile scr_fetch_curl.c against these headers, then link against a generated STUB `libcurl.so` (soname `libcurl.so.4`, empty definitions of exactly the symbols scr_fetch_curl.c calls — see CURL_STUB_SYMBOLS in packages/compiler/src/backend/cc.ts) so the produced binary records a plain `DT_NEEDED libcurl.so.4` that the TARGET system's real libcurl satisfies at load time, the standard cross-link import-stub technique. The 7.88.1 pin is a floor, not a lock: scr_fetch_curl.c's newest requirement is CURLOPT_PROTOCOLS_STR (7.85.0) and the unversioned symbol references bind to any libcurl.so.4. This whole directory leaves with scr_fetch_curl.c when the reference retires for good.
+
+The stub builds lazily on the first flag-selected fetch cross compile into `.cache/curl-stub-<flavor>/` next to this file (the zlib-objects pattern). Default builds never see any of this, and no build ever compiles curl itself.
+
+## mbedtls/
 
 - Project: https://github.com/Mbed-TLS/mbedtls
-- Version: mbedtls-3.6.7 (the 3.6 LTS line)
-- License: Apache-2.0 (see tests/fixtures/tls-review/mbedtls/LICENSE)
+- Version: mbedtls-3.6.7 (the 3.6 LTS line — 4.x moved the crypto core into the separate TF-PSA-Crypto repository; the self-contained LTS is what a vendored tree wants)
+- License: Apache-2.0 (see mbedtls/LICENSE)
 
-Test data only, and no longer part of this package: the C runtime's TLS provider until milestone N4 deleted that runtime; it now builds only the test server tests/fixtures/tls-review/esrv.c (board #332's rows in tests/harness/wasmnative-host-rows.test.ts), which must load certificate chains OpenSSL refuses. Only `include/` and `library/` are vendored (LICENSE beside them). One vendored file carries a guarded patch — `library/x509_crt.c`'s `TSINTER_X509_KEEP_CRITICAL`, which esrv's build defines. To update, re-fetch the release tarball, copy the same two directories, and re-apply that patch.
+The TLS provider behind node:tls/node:https (see the design note atop packages/runtime/src/scr_tls.c for why mbedTLS over SecureTransport/BoringSSL/libtls). Only `include/` and `library/` are vendored (LICENSE beside them) — tests, docs, programs, scripts, and CMake machinery are not. One vendored file carries a guarded patch — `library/x509_crt.c`'s `TSINTER_X509_KEEP_CRITICAL`, defined only for the test server tests/fixtures/tls-review/esrv.c (board #332's rows), which must load chains mbedTLS would refuse; every product build is upstream's code — and no custom config is applied (the stock `mbedtls_config.h` builds every `library/*.c` standalone with clang); to update, re-fetch the release tarball, copy the same two directories, and bump `MBEDTLS_VERSION` in packages/compiler/src/backend/cc.ts.
+
+The archive (libmbedtls.a) is built lazily on the first TLS-using compile into `.cache/mbedtls-<version>-<flavor>/` next to this file — one flavor per lane (plain, asan), the libqjs.a pattern. TLS-free binaries never compile or link any of this.
 
 ## openssl/
 
 - Project: OpenSSL exactly as Node bundles it — Node v24.18.1's `deps/openssl` (https://github.com/nodejs/node/tree/v24.18.1/deps/openssl, commit 9623d9ad85d37d2f0610ec4a82b48182cf2c6061), OpenSSL 3.5.7 (`process.versions.openssl`)
 - License: Apache-2.0 (openssl/openssl/LICENSE.txt); Node's LICENSE (its OpenSSL section and Node's own terms) is openssl/LICENSE.node
 
-The TLS and X.509 engine of the wasm-native lane's C host (units O1-O3: verdicts, error codes and texts, parsing quirks and defaults are Node's by construction).
+The TLS and X.509 engine of the wasm-native lane's C host (units O1-O3: verdicts, error codes and texts, parsing quirks and defaults are Node's by construction; the lane links nothing of mbedtls/, which the c and llvm lanes keep until they retire).
 
 The tree mirrors Node's `deps/openssl` paths, every file byte-identical to the tag, pruned to what the no-asm build of libssl + libcrypto reads: the `.c` files the targets' `config/archs/<target>/no-asm/openssl.gypi` list, the `.c` files those `#include`, every `.h`/`.inc` under `openssl/{include,crypto,ssl,providers,engines}`, the generated per-target headers and C under `config/archs/<target>/no-asm/` for linux-x86_64, linux-aarch64 (Android maps to these two, as in Node's gyp), darwin64-x86_64-cc, darwin64-arm64-cc and VC-WIN64A, and Node's `openssl.gyp`, `openssl_common.gypi`, `openssl_no_asm.gypi` (where the recipe's defines come from). Not vendored: Node's `config/*.h` dispatch headers (they pick an arch by predefined macros a mingw or cross clang does not define) — the recipe puts the target's arch include directory first, so the forwarding headers under `openssl/include` are never reached, and if one were the build would fail on the missing file. No vendored file is modified. `node scripts/vendor-openssl.mjs` re-fetches the tag (a blobless sparse clone) and rewrites the tree and packages/compiler/src/backend/openssl-sources.ts (the per-target source lists, defines and include dirs, parsed from the gypi files); `--check` requires both to be byte-identical to the tag's derivation, file set included. To update: bump `NODE_TAG`/`NODE_COMMIT` in the script to the new Node, re-run it, then `scripts/gen-openssl-prefix.mjs` (below), and re-run packages/compiler/test/openssl-vendor.test.ts (it asserts the vendored version equals the running Node's `process.versions.openssl`).
 

@@ -1,6 +1,6 @@
 /* INC-26 pass P2 (brief-p2-v2.md 89fd68aa §3D; design-host-v7.txt cccf7d6e
  * §10(i)) — THE PATH ORACLE. For every case in BOTH committed files
- * (fixtures/path-oracle/path-cases.txt, the win32 corpus, and
+ * (packages/runtime/test/path-cases.txt, the win32 corpus, and
  * path-cases-posix.txt, the posix corpus this pass landed in 3C):
  *   column 1 = Node's path.posix/path.win32, computed IN-PROCESS, right
  *              here, from the DECODED case-file arguments — never the
@@ -49,7 +49,7 @@ import * as nodeWin32 from "node:path/win32";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
 
-const runtimeTestDir = join(import.meta.dirname, "fixtures/path-oracle");
+const runtimeTestDir = join(import.meta.dirname, "../../runtime/test");
 
 let scratch: string;
 beforeAll(async () => {

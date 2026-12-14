@@ -17,17 +17,15 @@
  * ephemeral port (bind 0, close, connect) since a static build has no
  * string→number conversion for an argv port.
  *
- * The programs build wasm-native, the native build. Fixtures outside the
- * WasmGC tier are pinned by the refusal they draw (WASM_NATIVE_REFUSED,
- * refusal-pins.ts): exact both ways, so a fixture the tier learns to build
- * fails until it joins the differential. */
+ * SCRIPTC_SAN=1 rebuilds with ASan + the RC audit: socket/server handle
+ * hygiene runs over every case. This file is the template the TLS and
+ * http2 lanes inherit (the design note atop scr_net.c has the story). */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, globSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { compile } from "@tsinter/compiler";
-import { expectPinsNameFixtures, expectRefusal } from "./refusal-pins.js";
 import { shardSelect, shardSuffix } from "./shard.js";
 
 const repoRoot = join(import.meta.dirname, "../..");
@@ -92,41 +90,7 @@ function runLane(cmd: string, args: string[], driver: string | null): Promise<Pr
   });
 }
 
-/** The fixtures the wasm-native build refuses today, with the refusal
- * each draws (refusal-pins.ts). Until N4 they ran on the legacy c lane. */
-const WASM_NATIVE_REFUSED: Record<string, string> = {
-  "h2-tls-alpn": "SC3001 libCall:http2.createSecureServerH2",
-  "h2-tls-hello": "SC3001 libCall:http2.createSecureServerH2",
-  "h2-tls-options-record": "SC3001 libCall:http2.createSecureServerDynCb",
-  "h2c-compat-js": "SC1090",
-  "h2c-compat": "SC3001 libCall:http2.createServerReq",
-  "h2c-hello": "SC3001 libCall:http2.createServer",
-  "h2c-js": "SC1090",
-  "h2c-multiplex": "SC3001 libCall:http2.createServer",
-  "h2c-rst": "SC3001 libCall:http2.sessionClose",
-  "h2c-settings": "SC3001 libCall:http2.getDefaultSettings",
-  "h2c-status": "SC3001 libCall:http2.createServer",
-  "http-client-createconnection": "SC3001 libCall:http.requestConnCb",
-  "http-proxy-pipe": "SC3001 libCall:http.requestConnCb",
-  "http2-connect": "SC3001 libCall:http2.streamUndefCall",
-  "http2-demux": "SC3001 libCall:net.sockEncrypted",
-  "http2-hello": "SC3001 libCall:http2.createSecureServer",
-  "http2-sni": "SC3001 libCall:http2.createSecureServerSni",
-  "http2-stream-unguarded": "SC3001 libCall:http2.createSecureServer",
-  "https-ca-default": "SC3001 libCall:https.requestAgentCb",
-  "https-request-fn": "SC3001 libCall:https.requestFnCb",
-  "js-dyn-server": "SC3001 dynCheck:netServer",
-  "js-this-receiver": "SC3001 libCall:http.reqSetEncoding",
-  "js-tls-runtime-options": "SC3001 libCall:tls.sockOnSession",
-  "net-connect-lookup": "SC2020",
-  "net-pipe-proxy": "SC3001 libCall:net.sockPipe",
-  "net-sock-members": "SC3001 libCall:net.sockSetTimeout",
-  "tls-connect-basic": "SC3001 libCall:net.sockSetEncoding",
-  "tls-demux": "SC3001 libCall:net.sockRead",
-  "upgrade-both": "SC3001 libCall:http.serverOnUpgrade",
-};
-
-async function compileFixture(entry: string): ReturnType<typeof compile> {
+async function build(entry: string): Promise<string> {
   const hash = createHash("sha256");
   hash.update(entry).update(readFileSync(entry));
   const key = hash.update(sanitize ? "san" : "plain").digest("hex").slice(0, 16);
@@ -136,15 +100,11 @@ async function compileFixture(entry: string): ReturnType<typeof compile> {
     outPath: join(outDir, "program"),
     outDir,
     sanitize,
-    // Pinned: keeping lane identity fixed keeps a three-leg diff meaning
+    // Pinned: the listening-process differential was written against the
+    // C lane; keeping lane identity fixed keeps a three-leg diff meaning
     // "server behavior changed", never "the default backend moved".
-    backend: "wasm-native",
+    backend: "c",
   });
-  return result;
-}
-
-async function build(entry: string): Promise<string> {
-  const result = await compileFixture(entry);
   if (!result.ok) {
     throw new Error(
       "server fixture failed to compile:\n" +
@@ -158,26 +118,19 @@ async function build(entry: string): Promise<string> {
 // server surface (the ambient receiver, the dyn-binding handle) — both
 // lanes run the identical three-leg comparison. SCRIPTC_TEST_SHARD (CI's
 // matrix) keeps only this shard's slice, keyed by case name.
-const allCases = [...globSync(join(fixturesRoot, "cases/*/main.ts")), ...globSync(join(fixturesRoot, "cases/*/main.js"))]
-  .sort()
-  .map((entry) => ({
-    name: entry.split("/").at(-2)!,
-    entry,
-    driver: existsSync(join(entry, "../driver.mjs")) ? join(entry, "../driver.mjs") : null,
-  }));
-const cases = shardSelect(allCases, (c) => c.name);
-
-test("every WASM_NATIVE_REFUSED pin names a server fixture", () => {
-  expectPinsNameFixtures(WASM_NATIVE_REFUSED, allCases.map((c) => c.name));
-});
+const cases = shardSelect(
+  [...globSync(join(fixturesRoot, "cases/*/main.ts")), ...globSync(join(fixturesRoot, "cases/*/main.js"))]
+    .sort()
+    .map((entry) => ({
+      name: entry.split("/").at(-2)!,
+      entry,
+      driver: existsSync(join(entry, "../driver.mjs")) ? join(entry, "../driver.mjs") : null,
+    })),
+  (c) => c.name,
+);
 
 describe(`server differential (${cases.length} programs${sanitize ? ", sanitized" : ""}${shardSuffix()})`, () => {
   test.for(cases.map((c) => [c.name, c] as const))("%s", async ([, c]) => {
-    const refusal = WASM_NATIVE_REFUSED[c.name];
-    if (refusal !== undefined) {
-      expectRefusal(await compileFixture(c.entry), refusal, c.name);
-      return;
-    }
     const binary = await build(c.entry);
     // Sequential, not parallel: both lanes bind ephemeral ports and drive
     // real sockets — parallelism buys little and interleaves kernel state.

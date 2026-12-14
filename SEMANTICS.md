@@ -9321,14 +9321,10 @@ natively for 25 TZ shapes:
   `TZ=:/etc/localtime` — the system zone's STANDARD offset all year (this box: a fixed -07:00, "GMT-07:00",
   where the C library follows America/Denver with DST; the native lanes now print Node's).
 - Any other value — a POSIX rule string (`EST5EDT,M3.2.0,M11.1.0`, `<+0330>-3:30`, `UTC-05:30`) — and an
-  unset TZ select the system zone, `/etc/localtime`'s resolved path below `/zoneinfo/`, less a `posix/`
-  or `right/` prefix (measured under Node v24.18.1: a system zone at `.../zoneinfo/posix/Asia/Tokyo` or
-  `.../zoneinfo/right/Asia/Tokyo` is Tokyo, without the leap seconds the `right/` file counts).
-The native lanes look a chosen zone up where the C library would: a TZ name under TZDIR (else
-/usr/share/zoneinfo), the system zone in the zoneinfo directory `/etc/localtime` resolves into. They read
-its offsets by pointing the C library at that zone file's absolute path for the moment of each question
-(tzset over a private environment holding only that TZ, so neither TZDIR nor a stripped prefix or link
-name can send it to another file), and `process.env.TZ` itself is never rewritten.
+  unset TZ select the system zone, `/etc/localtime`'s resolved path below `/zoneinfo/`.
+The native lanes read a chosen zone whose name differs from TZ by pointing the C library at it for the
+moment of each question (tzset over a private one-entry environment), so `process.env.TZ` itself is never
+rewritten.
 
 **The divergences registered.**
 - **(a) Zone DATA is the host's.** Node's offsets come from its bundled ICU (tz 2026b in v24.18.1); the
@@ -9346,8 +9342,7 @@ name can send it to another file), and `process.env.TZ` itself is never rewritte
   print the en-US name under every locale.
 - **(c) Zone CHOICE (native), what remains.** The choice above is mirrored; what is not: a zone name the
   C library's zone directory has but ICU lacks (or the reverse) — the native lanes decide "known" by the
-  zone FILE (TZDIR, else /usr/share/zoneinfo; for the system zone, `/etc/localtime`'s directory), ICU by
-  its own list; an `/etc/localtime` that is a copy
+  zone FILE (TZDIR, else /usr/share/zoneinfo), ICU by its own list; an `/etc/localtime` that is a copy
   rather than a link, where ICU searches zoneinfo for the matching file and the native lanes keep the C
   library's zone with a `GMT±hh:mm` name; and ICU's 3-4-letter abbreviation check (a known short name whose
   standard offset disagrees with the C library's is dropped), not modelled.

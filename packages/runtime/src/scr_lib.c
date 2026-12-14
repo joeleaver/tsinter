@@ -1,0 +1,4193 @@
+/* Standard library: the process global + synchronous node:fs (scr_runtime.h
+ * has the API contract). Everything here is called through compiler-emitted
+ * `libCall` IR.
+ *
+ * - process.argv is ONE interned array, built lazily on first read and
+ *   retained per read — identity (`process.argv === process.argv`) and
+ *   mutation persistence match Node's stable process.argv. The atexit
+ *   cleanup registered by scr_lib_init releases the interned values before
+ *   the RC audit runs (atexit is LIFO; scr_init registered the audit
+ *   first), so they never count as leaks.
+ * - fs failures THROW through the exception cell (scr_throw_error — the
+ *   payload is a catchable Error instance whose message is shaped like
+ *   Node's fs error messages) and return a dummy; the compiler emits
+ *   pending checks after every fs call (the MAY_THROW_LIB_FNS seed).
+ *   scr_fs_exists never throws, like Node's existsSync.
+ */
+#include "scr_runtime.h"
+
+#include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <math.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+
+#ifdef _WIN32
+/* ── the Windows arm's system surface ─────────────────────────────────
+ * mingw-w64's CRT covers most of sync fs (open/read/write/stat/dirent —
+ * the seams below note what it lacks: d_type, lstat, two-arg mkdir,
+ * mkdtemp, O_SYNC) and the Win32 API covers the process/os surface
+ * (GetTempPathA, GetUserNameA, RtlGetVersion, GetConsoleScreenBufferInfo).
+ * What has NO arm yet is stubbed honestly at its seam: process.kill and
+ * getuid/getgid (needs-design: OpenProcess/TerminateProcess vs Node's
+ * uv_kill; no uids exist on Windows — Node omits the members there),
+ * setRawMode's raw arm (mechanical: SetConsoleMode).
+ * os.networkInterfaces HAS its arm: GetAdaptersAddresses below, libuv's
+ * exact row selection. */
+#include <direct.h>  /* _mkdir */
+#include <io.h>      /* _isatty, _access, open/read/write/close */
+#include <process.h> /* getpid */
+#include <unistd.h>  /* mingw-w64 ships one: getcwd, access, isatty, ... */
+#include <winsock2.h> /* BEFORE windows.h (which pulls winsock 1 otherwise) */
+#include <ws2tcpip.h> /* inet_ntop, sockaddr_in6 */
+#include <iphlpapi.h> /* GetAdaptersAddresses (os.networkInterfaces) */
+#include <windows.h>
+#include <lmcons.h>  /* UNLEN for GetUserNameA */
+
+
+/* CRT stat has no symlink view — lstat degrades to stat (divergence: a
+ * compiled binary never reports isSymbolicLink() true on Windows; Node
+ * does for real symlinks/junctions). Mechanical fix: GetFileAttributesW +
+ * FILE_ATTRIBUTE_REPARSE_POINT. */
+#define lstat stat
+
+/* Windows has no directory mode bits; the CRT mkdir takes one argument. */
+#define scr_sys_mkdir(p, m) ((void)(m), mkdir(p))
+
+/* openSync's "rs"/"sa" flags: no O_SYNC on the CRT — degrade to non-sync
+ * opens (Node on Windows maps O_SYNC to FILE_FLAG_WRITE_THROUGH; the
+ * difference is durability, not observable output). */
+#define O_SYNC 0
+
+#ifndef INET6_ADDRSTRLEN
+#define INET6_ADDRSTRLEN 46 /* ws2tcpip.h's value; only sizes the row bufs */
+#endif
+
+#else /* !_WIN32 */
+
+#include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#include <pwd.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <sys/utsname.h>
+#include <termios.h>
+#include <unistd.h>
+#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
+#include <net/if_dl.h>
+#elif defined(__linux__)
+#include <netpacket/packet.h>
+#endif
+
+#define scr_sys_mkdir(p, m) mkdir((p), (m))
+
+extern char **environ; /* env snapshot (scr_env_pairs) */
+
+#endif /* _WIN32 */
+
+/* O_BINARY: Windows-only (CRT text mode would translate \n on fd writes);
+ * zero elsewhere so the POSIX open flags are unchanged. */
+#ifndef O_BINARY
+#define O_BINARY 0
+#endif
+
+/* ── process ─────────────────────────────────────────────────────────── */
+
+static int scr_lib_argc = 0;
+static char **scr_lib_argv = NULL;
+static ScrArr *scr_argv_arr = NULL;    /* interned process.argv */
+static ScrStr *scr_platform_str = NULL; /* interned process.platform */
+static ScrStr *scr_exec_path_str = NULL; /* interned process.execPath */
+static ScrStr *scr_arch_str = NULL;      /* interned process.arch */
+static ScrStr *scr_versions_node_str = NULL; /* interned process.versions.node */
+static ScrStr *scr_versions_openssl_str = NULL; /* interned process.versions.openssl */
+
+static void scr_lib_cleanup(void) {
+  scr_arr_release(scr_argv_arr);
+  scr_argv_arr = NULL;
+  scr_str_release(scr_platform_str);
+  scr_platform_str = NULL;
+  scr_str_release(scr_exec_path_str);
+  scr_exec_path_str = NULL;
+  scr_str_release(scr_arch_str);
+  scr_arch_str = NULL;
+  scr_str_release(scr_versions_node_str);
+  scr_versions_node_str = NULL;
+  scr_str_release(scr_versions_openssl_str);
+  scr_versions_openssl_str = NULL;
+}
+
+#ifndef SCR_LIB
+/* Executable lane only: a library artifact has no argv and registers no
+ * atexit handlers (the emitted library init never calls this; keeping it out
+ * the archive's objects free of any atexit reference — the K8 ambient
+ * audit's bar). */
+void scr_lib_init(int argc, char **argv) {
+  scr_lib_argc = argc;
+  scr_lib_argv = argv;
+  atexit(scr_lib_cleanup);
+}
+#endif /* !SCR_LIB */
+
+#ifdef SCR_LIB
+/* Library builds never call scr_lib_init (a library artifact has no argv and registers no
+ * atexit handlers); the interned process values above still intern lazily
+ * on first read, so the library reset seam releases them here instead —
+ * scr_library_reset (scr_library.c) calls this every session reset. */
+void scr_lib_session_cleanup(void) { scr_lib_cleanup(); }
+#endif
+
+/* Raw argv accessors for the island's process shim (scr_island.c): the
+ * island's process.argv must match the static world's ["scriptc",
+ * argv[0], ...] shape exactly, so both build from the same stash. */
+int scr_lib_arg_count(void) { return scr_lib_argc; }
+const char *scr_lib_arg(int i) { return scr_lib_argv[i]; }
+
+ScrArr *scr_process_argv(void) {
+  if (!scr_argv_arr) {
+    /* ["scriptc", argv[0], argv[1], ...]: positions and length line up
+     * with Node's [node-path, script-path, ...args]; the argv[0]/argv[1]
+     * VALUES diverge (SEMANTICS.md S070). */
+    scr_argv_arr = scr_arr_new(SCR_ELEM_STR, (size_t)scr_lib_argc + 1);
+    scr_arr_push_ref(scr_argv_arr, scr_str_new("scriptc", 7));
+    for (int i = 0; i < scr_lib_argc; i++) {
+      const char *a = scr_lib_argv[i];
+      scr_arr_push_ref(scr_argv_arr, scr_str_new(a, strlen(a)));
+    }
+  }
+  return scr_arr_retain(scr_argv_arr);
+}
+
+ScrStr *scr_process_platform(void) {
+  if (!scr_platform_str) {
+#if defined(__APPLE__)
+    scr_platform_str = scr_str_new("darwin", 6);
+#elif defined(__linux__)
+    scr_platform_str = scr_str_new("linux", 5);
+#elif defined(_WIN32)
+    scr_platform_str = scr_str_new("win32", 5);
+#else
+    scr_platform_str = scr_str_new("unknown", 7);
+#endif
+  }
+  return scr_str_retain(scr_platform_str);
+}
+
+/* process.arch — the compiled binary's OWN architecture, spelled the way
+ * Node spells its own build's arch. Interned like process.platform. */
+ScrStr *scr_process_arch(void) {
+  if (!scr_arch_str) {
+#if defined(__aarch64__) || defined(_M_ARM64)
+    scr_arch_str = scr_str_new("arm64", 5);
+#elif defined(__x86_64__) || defined(_M_X64)
+    scr_arch_str = scr_str_new("x64", 3);
+#else
+    scr_arch_str = scr_str_new("unknown", 7);
+#endif
+  }
+  return scr_str_retain(scr_arch_str);
+}
+
+/* process.versions.node — the runtime's Node COMPATIBILITY TARGET. There
+ * is no Node under a compiled binary; this is the version whose semantics
+ * SEMANTICS.md verifies the runtime against (S072, the execPath
+ * stance: answer for the world that actually exists). */
+#define SCR_NODE_COMPAT_VERSION "24.0.0"
+ScrStr *scr_process_versions_node(void) {
+  if (!scr_versions_node_str) {
+    scr_versions_node_str =
+        scr_str_new(SCR_NODE_COMPAT_VERSION, sizeof(SCR_NODE_COMPAT_VERSION) - 1);
+  }
+  return scr_str_retain(scr_versions_node_str);
+}
+
+/* process.versions.openssl — the compat target's crypto-provider version
+ * string (the versions.node stance): Boolean(process.versions.openssl) is
+ * Node's own "is crypto available" idiom, and the runtime DOES ship a
+ * crypto module (mbedTLS-backed; unsupported members fence at their call
+ * sites). Reading undefined here made every hasCrypto test self-skip —
+ * measuring nothing (SEMANTICS.md; the divergence entry documents that
+ * the string names the compat target's OpenSSL, not a linked library). */
+#define SCR_OPENSSL_COMPAT_VERSION "3.5.5"
+ScrStr *scr_process_versions_openssl(void) {
+  if (!scr_versions_openssl_str) {
+    scr_versions_openssl_str =
+        scr_str_new(SCR_OPENSSL_COMPAT_VERSION, sizeof(SCR_OPENSSL_COMPAT_VERSION) - 1);
+  }
+  return scr_str_retain(scr_versions_openssl_str);
+}
+
+/* process.execPath — the running binary's own resolved absolute path,
+ * exactly what Node computes for ITS executable (uv_exepath + realpath):
+ * _NSGetExecutablePath on macOS, /proc/self/exe on Linux, argv[0] as the
+ * last resort. Interned like process.platform; +1 per read. */
+ScrStr *scr_process_exec_path(void) {
+  if (!scr_exec_path_str) {
+    char raw[4096];
+    raw[0] = '\0';
+#if defined(__APPLE__)
+    uint32_t size = sizeof(raw);
+    extern int _NSGetExecutablePath(char *buf, uint32_t *bufsize);
+    if (_NSGetExecutablePath(raw, &size) != 0) raw[0] = '\0';
+#elif defined(__linux__)
+    ssize_t got = readlink("/proc/self/exe", raw, sizeof(raw) - 1);
+    if (got > 0) raw[got] = '\0';
+    else raw[0] = '\0';
+#elif defined(_WIN32)
+    /* uv_exepath's source of truth on Windows; already absolute, and
+     * spelled with backslashes like Node's own execPath there. */
+    DWORD got = GetModuleFileNameA(NULL, raw, sizeof(raw) - 1);
+    raw[got < sizeof(raw) ? got : 0] = '\0';
+#endif
+    if (raw[0] == '\0' && scr_lib_argc > 0) {
+      snprintf(raw, sizeof(raw), "%s", scr_lib_argv[0]);
+    }
+    char resolved[PATH_MAX];
+#ifdef _WIN32
+    const char *use = _fullpath(resolved, raw, sizeof resolved) != NULL ? resolved : raw;
+#else
+    const char *use = realpath(raw, resolved) != NULL ? resolved : raw;
+#endif
+    scr_exec_path_str = scr_str_new(use, strlen(use));
+  }
+  return scr_str_retain(scr_exec_path_str);
+}
+
+ScrStr *scr_env_get(const ScrStr *name) {
+  /* ScrStr data is NUL-terminated (like the fs paths below). A fresh copy
+   * per read: getenv's buffer is not ours to alias, and Node's process.env
+   * reads snapshot the value too. Absent → NULL (the compiler's undefined
+   * arm), never a throw. */
+#ifdef _WIN32
+  /* The WIN32 environment, not the CRT's startup snapshot — libuv's choice
+   * too, and the one CreateProcess children inherit. Case-insensitive,
+   * like Node's process.env on Windows. */
+  DWORD need = GetEnvironmentVariableA(name->data, NULL, 0);
+  if (need == 0) return NULL; /* absent (an empty value still needs its NUL) */
+  char *buf = malloc(need);
+  if (!buf) {
+    scr_trap("scriptc: out of memory\n");
+  }
+  DWORD got = GetEnvironmentVariableA(name->data, buf, need);
+  ScrStr *s = scr_str_new(buf, got);
+  free(buf);
+  return s;
+#else
+  const char *v = getenv(name->data);
+  return v ? scr_str_new(v, strlen(v)) : NULL;
+#endif
+}
+
+/* process.env.NAME = v — setenv(3): later scr_env_get reads and spawned
+ * children (posix_spawn inherits environ) observe the write, like Node.
+ * Both args borrowed (NUL-terminated ScrStr data); setenv copies. */
+void scr_env_set(const ScrStr *name, const ScrStr *value) {
+#ifdef _WIN32
+  /* The WIN32 environment (see scr_env_get): an empty value stays a
+   * present-but-empty variable, and children inherit the write. */
+  SetEnvironmentVariableA(name->data, value->data);
+#else
+  setenv(name->data, value->data, 1);
+#endif
+  /* Node re-reads its zone when TZ is assigned (SEMANTICS.md S113). */
+  if (strcmp(name->data, "TZ") == 0) scr_tz_changed();
+}
+
+/* `delete process.env.NAME` — unsetenv(3): later reads answer absent and
+ * spawned children lose the variable, like Node. Borrowed. */
+void scr_env_unset(const ScrStr *name) {
+#ifdef _WIN32
+  SetEnvironmentVariableA(name->data, NULL);
+#else
+  unsetenv(name->data);
+#endif
+  if (strcmp(name->data, "TZ") == 0) scr_tz_changed();
+}
+
+/* The whole environment as one fresh string[] of alternating
+ * [k0, v0, k1, v1, ...] entries in environ order — the raw material of the
+ * compiler's process.env snapshot record (insertion order = environ order,
+ * which is Node's own Object.keys(process.env) order). Entries without '='
+ * (not producible by setenv) are skipped; the value is everything after
+ * the FIRST '='. +1 array. */
+ScrArr *scr_env_pairs(void) {
+  ScrArr *out = scr_arr_new(SCR_ELEM_STR, 0);
+#ifdef _WIN32
+  /* The WIN32 environment block (see scr_env_get): NUL-separated
+   * "K=V" entries, double-NUL terminated. Entries whose first byte is
+   * '=' are the hidden per-drive cwd variables ("=C:=..."), which libuv
+   * (and so Node's process.env) also skips. */
+  char *block = GetEnvironmentStringsA();
+  if (block != NULL) {
+    for (char *e = block; *e != '\0'; e += strlen(e) + 1) {
+      const char *eq = strchr(e, '=');
+      if (!eq || eq == e) continue;
+      scr_arr_push_ref(out, scr_str_new(e, (size_t)(eq - e)));
+      scr_arr_push_ref(out, scr_str_new(eq + 1, strlen(eq + 1)));
+    }
+    FreeEnvironmentStringsA(block);
+  }
+#else
+  for (char **e = environ; *e != NULL; e++) {
+    const char *eq = strchr(*e, '=');
+    if (!eq || eq == *e) continue;
+    scr_arr_push_ref(out, scr_str_new(*e, (size_t)(eq - *e)));
+    scr_arr_push_ref(out, scr_str_new(eq + 1, strlen(eq + 1)));
+  }
+#endif
+  return out;
+}
+
+/* ── process.pid / process.getuid / process.kill ─────────────────────── */
+
+double scr_process_pid(void) { return (double)getpid(); }
+
+#ifdef _WIN32
+/* No uids/gids exist on Windows: Node's process object simply has no
+ * getuid/getgid members there, so a call is the property-access TypeError
+ * below — thrown catchably, exactly what `process.getuid()` does under
+ * Windows Node. */
+double scr_process_getuid(void) {
+  scr_throw_error_msg(SCR_ERR_TYPE, "process.getuid is not a function", 32);
+  return 0;
+}
+
+double scr_process_getgid(void) {
+  scr_throw_error_msg(SCR_ERR_TYPE, "process.getgid is not a function", 32);
+  return 0;
+}
+#else
+double scr_process_getuid(void) { return (double)getuid(); }
+
+double scr_process_getgid(void) { return (double)getgid(); }
+#endif
+
+/* Node's signal-name table (the names uv exposes), resolved to the HOST's
+ * numbers via the POSIX constants. Node accepts names with the SIG prefix
+ * only. On Windows the C runtime defines only the ANSI six (INT, ILL,
+ * ABRT, FPE, SEGV, TERM) plus SIGBREAK — libuv fills in the numbers below
+ * for the handful more it emulates, and Node's os.constants.signals shows
+ * exactly that union, so the same defines keep the two tables' Windows
+ * rows Node-identical; every other row #ifdefs away like SIGIO/SIGINFO
+ * always did. */
+#ifdef _WIN32
+#define SIGHUP 1    /* uv's emulated numbers (uv-win.h) */
+#define SIGQUIT 3
+#define SIGKILL 9
+#define SIGWINCH 28
+#endif
+
+static int scr_signal_by_name(const char *name) {
+  static const struct { const char *name; int sig; } SIGS[] = {
+      {"SIGHUP", SIGHUP},   {"SIGINT", SIGINT},       {"SIGQUIT", SIGQUIT},
+      {"SIGILL", SIGILL},   {"SIGABRT", SIGABRT},
+      {"SIGIOT", SIGABRT},  {"SIGFPE", SIGFPE},
+      {"SIGKILL", SIGKILL}, {"SIGSEGV", SIGSEGV},
+      {"SIGTERM", SIGTERM}, {"SIGWINCH", SIGWINCH},
+#ifdef SIGTRAP
+      {"SIGTRAP", SIGTRAP},
+#endif
+#ifdef SIGBUS
+      {"SIGBUS", SIGBUS},
+#endif
+#ifdef SIGUSR1
+      {"SIGUSR1", SIGUSR1}, {"SIGUSR2", SIGUSR2},
+#endif
+#ifdef SIGPIPE
+      {"SIGPIPE", SIGPIPE},
+#endif
+#ifdef SIGALRM
+      {"SIGALRM", SIGALRM},
+#endif
+#ifdef SIGCHLD
+      {"SIGCHLD", SIGCHLD}, {"SIGCONT", SIGCONT},
+      {"SIGSTOP", SIGSTOP}, {"SIGTSTP", SIGTSTP},     {"SIGTTIN", SIGTTIN},
+      {"SIGTTOU", SIGTTOU}, {"SIGURG", SIGURG},       {"SIGXCPU", SIGXCPU},
+      {"SIGXFSZ", SIGXFSZ}, {"SIGVTALRM", SIGVTALRM}, {"SIGPROF", SIGPROF},
+      {"SIGSYS", SIGSYS},
+#endif
+#ifdef SIGBREAK
+      {"SIGBREAK", SIGBREAK},
+#endif
+#ifdef SIGIO
+      {"SIGIO", SIGIO},
+#endif
+#ifdef SIGINFO
+      {"SIGINFO", SIGINFO},
+#endif
+  };
+  for (size_t i = 0; i < sizeof SIGS / sizeof SIGS[0]; i++) {
+    if (strcmp(SIGS[i].name, name) == 0) return SIGS[i].sig;
+  }
+  return -1;
+}
+
+/* The table above for other units (scr_child.c's child.kill shares Node's
+ * one signal-name story): the resolved number, or -1 for unknown names. */
+int scr_signal_from_name(const ScrStr *signal) {
+  return scr_signal_by_name(signal->data);
+}
+
+/* The reverse walk, for spawnSync's result.signal: the FIRST name with
+ * the number wins (SIGABRT precedes its SIGIOT alias — Node's spelling),
+ * NULL for numbers outside the table. Static storage; never freed. */
+const char *scr_signal_name(int sig) {
+  static const struct { const char *name; int signo; } SIGS[] = {
+      {"SIGHUP", SIGHUP},   {"SIGINT", SIGINT},       {"SIGQUIT", SIGQUIT},
+      {"SIGILL", SIGILL},
+#ifdef SIGTRAP
+      {"SIGTRAP", SIGTRAP},
+#endif
+      {"SIGABRT", SIGABRT},
+#ifdef SIGBUS
+      {"SIGBUS", SIGBUS},
+#endif
+      {"SIGFPE", SIGFPE},   {"SIGKILL", SIGKILL},
+#ifdef SIGUSR1
+      {"SIGUSR1", SIGUSR1},
+#endif
+      {"SIGSEGV", SIGSEGV},
+#ifdef SIGUSR2
+      {"SIGUSR2", SIGUSR2},
+#endif
+#ifdef SIGPIPE
+      {"SIGPIPE", SIGPIPE},
+#endif
+#ifdef SIGALRM
+      {"SIGALRM", SIGALRM},
+#endif
+      {"SIGTERM", SIGTERM},
+#ifdef SIGCHLD
+      {"SIGCHLD", SIGCHLD}, {"SIGCONT", SIGCONT},     {"SIGSTOP", SIGSTOP},
+      {"SIGTSTP", SIGTSTP}, {"SIGTTIN", SIGTTIN},     {"SIGTTOU", SIGTTOU},
+      {"SIGURG", SIGURG},   {"SIGXCPU", SIGXCPU},     {"SIGXFSZ", SIGXFSZ},
+      {"SIGVTALRM", SIGVTALRM}, {"SIGPROF", SIGPROF},
+#endif
+      {"SIGWINCH", SIGWINCH},
+#ifdef SIGSYS
+      {"SIGSYS", SIGSYS},
+#endif
+#ifdef SIGBREAK
+      {"SIGBREAK", SIGBREAK},
+#endif
+#ifdef SIGIO
+      {"SIGIO", SIGIO},
+#endif
+#ifdef SIGINFO
+      {"SIGINFO", SIGINFO},
+#endif
+  };
+  for (size_t i = 0; i < sizeof SIGS / sizeof SIGS[0]; i++) {
+    if (SIGS[i].signo == sig) return SIGS[i].name;
+  }
+  return NULL;
+}
+
+/* Node validates the pid as an int32 BEFORE kill(2) and throws the
+ * ERR_INVALID_ARG_TYPE TypeError with this exact (odd) wording. */
+static bool scr_kill_pid_check(double pid) {
+  if (pid >= -2147483648.0 && pid <= 2147483647.0 && pid == (double)(long long)pid) {
+    return true; /* NaN fails both range comparisons */
+  }
+  char num[32];
+  scr_f64_to_str(pid, num);
+  char msg[96];
+  int len = snprintf(msg, sizeof msg,
+                     "The \"pid\" argument must be of type number. "
+                     "Received type number (%s)",
+                     num);
+  scr_throw_error_msg(SCR_ERR_TYPE, msg, (size_t)len);
+  return false;
+}
+
+/* The shared kill(2) tail: signal 0 probes; failure throws Node's terse
+ * `kill ESRCH` / `kill EPERM` Error. Returns Node's constant true.
+ * Windows: uv_kill's behavior — signal 0 opens the process to probe
+ * liveness, anything else is TerminateProcess (no signal exists to
+ * deliver; the target dies with exit code 1, exactly Node-on-Windows's
+ * process.kill). ESRCH/EPERM map from the open failure. */
+#ifdef _WIN32
+static int scr_win_kill(int pid, int sig) {
+  HANDLE h = OpenProcess(
+      sig == 0 ? PROCESS_QUERY_LIMITED_INFORMATION : PROCESS_TERMINATE,
+      FALSE, (DWORD)pid);
+  if (h == NULL) {
+    errno = GetLastError() == ERROR_ACCESS_DENIED ? EPERM : ESRCH;
+    return -1;
+  }
+  BOOL ok = sig == 0 ? TRUE : TerminateProcess(h, 1);
+  CloseHandle(h);
+  if (!ok) {
+    errno = EPERM;
+    return -1;
+  }
+  return 0;
+}
+#define scr_sys_kill(pid, sig) scr_win_kill((int)(pid), (sig))
+#else
+#define scr_sys_kill(pid, sig) kill((pid_t)(pid), (sig))
+#endif
+
+static bool scr_kill_send(int pid, int sig) {
+  if (scr_sys_kill(pid, sig) == 0) return true;
+  const char *name = errno == ESRCH   ? "ESRCH"
+                     : errno == EPERM ? "EPERM"
+                     : errno == EINVAL ? "EINVAL"
+                                       : NULL;
+  char msg[32];
+  int len;
+  if (name) {
+    len = snprintf(msg, sizeof msg, "kill %s", name);
+    /* Node's errnoException carries code = the errno name. */
+    scr_throw_error_msg_code(SCR_ERR_ERROR, msg, (size_t)len, name);
+  } else {
+    len = snprintf(msg, sizeof msg, "kill E%d", errno);
+    scr_throw_error_msg(SCR_ERR_ERROR, msg, (size_t)len);
+  }
+  return false;
+}
+
+/* P5 R-B (board #143, measured against a LIVE CHILD, p5-kill-sig0-nan.out
+ * f6b5a212): the unguarded `(int)signum` cast is UNDEFINED BEHAVIOUR for
+ * NaN and silently wrong for anything out of int32 range — Node's own
+ * gate, in Node's own precedence order: 0 (and -0, `==` already treats
+ * them equal) probes, delivering nothing; an INTEGRAL value inside int32
+ * range passes RAW; NaN defaults to SIGTERM (Node's own documented
+ * default when no usable signal was given); anything else (non-integral,
+ * or integral but outside int32) is Node's ERR_UNKNOWN_SIGNAL TypeError,
+ * the number rendered through scr_f64_to_str (scr_kill_pid_check's own
+ * in-file precedent for this exact rendering). */
+bool scr_process_kill(double pid, double signum) {
+  if (!scr_kill_pid_check(pid)) return false;
+  int sig;
+  if (signum == 0) {
+    sig = 0;
+  } else if (signum >= -2147483648.0 && signum <= 2147483647.0 &&
+             signum == (double)(long long)signum) {
+    sig = (int)signum;
+  } else if (signum != signum) { /* NaN */
+    sig = SIGTERM;
+  } else {
+    char num[32];
+    size_t nlen = scr_f64_to_str(signum, num);
+    char msg[64];
+    int len = snprintf(msg, sizeof msg, "Unknown signal: %.*s", (int)nlen, num);
+    scr_throw_error_msg_code(SCR_ERR_TYPE, msg, (size_t)len, "ERR_UNKNOWN_SIGNAL");
+    return false;
+  }
+  return scr_kill_send((int)pid, sig);
+}
+
+bool scr_process_kill_named(double pid, const ScrStr *signal) {
+  if (!scr_kill_pid_check(pid)) return false;
+  int sig = scr_signal_by_name(signal->data);
+  if (sig < 0) {
+    /* Node's ERR_UNKNOWN_SIGNAL TypeError. */
+    size_t cap = 16 + signal->len + 1;
+    char *msg = malloc(cap);
+    if (!msg) {
+      scr_trap("scriptc: out of memory\n");
+    }
+    int len = snprintf(msg, cap, "Unknown signal: %s", signal->data);
+    scr_throw_error_msg(SCR_ERR_TYPE, msg, (size_t)len);
+    free(msg);
+    return false;
+  }
+  return scr_kill_send((int)pid, sig);
+}
+
+ScrStr *scr_process_cwd(void) {
+  char buf[4096];
+  if (!getcwd(buf, sizeof buf)) {
+    scr_trap("scriptc: process.cwd() failed\n");
+  }
+  return scr_str_new(buf, strlen(buf));
+}
+
+/* The raw byte writes use the SAME stdio stream as console, and each call
+ * flushes before returning so live consumers see Node's source order without
+ * an observable C buffering delay. The boolean is Node's backpressure signal
+ * — this synchronous runtime has no queued backpressure, so it is constantly
+ * true. */
+bool scr_process_stdout_write(const ScrStr *data) {
+  scr_stdio_write(1, data->data, data->len);
+  return true;
+}
+
+bool scr_process_stderr_write(const ScrStr *data) {
+  scr_stdio_write(2, data->data, data->len);
+  return true;
+}
+
+/* The FIRST-CLASS stream write (`output.write(line)` where output is a
+ * WritableStream-typed value — the prefixStream idiom): the value is the
+ * stream's fd (1 or 2, minted by the process.stdout/stderr reads), and
+ * the write dispatches onto the exact stdout/stderr paths above so
+ * prompt submission and ordering stay identical. */
+bool scr_proc_stream_write(double fd, const ScrStr *data) {
+  return (int)fd == 2 ? scr_process_stderr_write(data) : scr_process_stdout_write(data);
+}
+
+/* ── os ──────────────────────────────────────────────────────────────
+ * os.platform() lowers to scr_process_platform (one implementation).
+ * homedir/tmpdir follow libuv's POSIX rules, which Node delegates to.
+ */
+
+#ifdef _WIN32
+/* uv_os_homedir on Windows: %USERPROFILE% first, then the profile
+ * directory API. The env var covers every real session; abort matches
+ * the POSIX arm's stance on the unreachable failure. */
+ScrStr *scr_os_homedir(void) {
+  const char *home = getenv("USERPROFILE");
+  if (home && home[0] != '\0') return scr_str_new(home, strlen(home));
+  scr_trap("scriptc: os.homedir() failed\n");
+}
+
+ScrStr *scr_os_user_name(void) {
+  char buf[UNLEN + 1];
+  DWORD n = sizeof buf;
+  if (!GetUserNameA(buf, &n) || n == 0) {
+    scr_trap("scriptc: os.userInfo() failed\n");
+  }
+  return scr_str_new(buf, n - 1); /* n counts the NUL */
+}
+
+ScrStr *scr_os_user_shell(void) {
+  /* Node's userInfo().shell is null on Windows; the scriptc surface types
+   * it string, so the closest honest spelling is "" (divergence noted in
+   * the windows report). */
+  return scr_str_new("", 0);
+}
+
+ScrStr *scr_os_user_homedir(void) {
+  return scr_os_homedir(); /* uv_os_get_passwd reuses uv_os_homedir on win */
+}
+
+ScrStr *scr_os_release(void) {
+  /* uv_os_uname on Windows: RtlGetVersion (the un-lied-to GetVersionEx),
+   * rendered "major.minor.build" — Node answers e.g. "10.0.26100". */
+  typedef LONG(WINAPI * RtlGetVersionFn)(PRTL_OSVERSIONINFOW);
+  RTL_OSVERSIONINFOW info;
+  memset(&info, 0, sizeof info);
+  info.dwOSVersionInfoSize = sizeof info;
+  HMODULE ntdll = GetModuleHandleA("ntdll.dll");
+  RtlGetVersionFn fn =
+      ntdll ? (RtlGetVersionFn)(void *)GetProcAddress(ntdll, "RtlGetVersion") : NULL;
+  if (fn == NULL || fn(&info) != 0) {
+    scr_trap("scriptc: os.release() failed\n");
+  }
+  char buf[64];
+  int len = snprintf(buf, sizeof buf, "%lu.%lu.%lu", (unsigned long)info.dwMajorVersion,
+                     (unsigned long)info.dwMinorVersion, (unsigned long)info.dwBuildNumber);
+  return scr_str_new(buf, (size_t)len);
+}
+
+ScrStr *scr_os_type(void) {
+  /* uv_os_uname's sysname on Windows is the constant "Windows_NT". */
+  return scr_str_new("Windows_NT", 10);
+}
+
+double scr_os_totalmem(void) {
+  MEMORYSTATUSEX ms;
+  memset(&ms, 0, sizeof ms);
+  ms.dwLength = sizeof ms;
+  if (!GlobalMemoryStatusEx(&ms)) return 0;
+  return (double)ms.ullTotalPhys;
+}
+
+ScrStr *scr_os_tmpdir(void) {
+  /* GetTempPathA is libuv's source (TMP → TEMP → USERPROFILE → windir),
+   * with Node's one-trailing-separator trim. */
+  char buf[MAX_PATH + 2];
+  DWORD n = GetTempPathA(sizeof buf, buf);
+  if (n == 0 || n >= sizeof buf) {
+    scr_trap("scriptc: os.tmpdir() failed\n");
+  }
+  size_t len = n;
+  if (len > 1 && (buf[len - 1] == '\\' || buf[len - 1] == '/')) len--;
+  return scr_str_new(buf, len);
+}
+#else
+ScrStr *scr_os_homedir(void) {
+  /* uv_os_homedir: $HOME when set (even empty is "set" only if non-NULL;
+   * libuv requires non-empty), else the passwd entry. */
+  const char *home = getenv("HOME");
+  if (home && home[0] != '\0') return scr_str_new(home, strlen(home));
+  struct passwd pw;
+  struct passwd *result = NULL;
+  char buf[8192];
+  if (getpwuid_r(getuid(), &pw, buf, sizeof buf, &result) != 0 || !result || !result->pw_dir) {
+    scr_trap("scriptc: os.homedir() failed\n");
+  }
+  return scr_str_new(result->pw_dir, strlen(result->pw_dir));
+}
+
+/* The os.userInfo() field trio — uv_os_get_passwd's slices. One passwd
+ * lookup per call (three calls per userInfo record — cheap, no caching
+ * to invalidate). Failure aborts: Node throws a system error there, but
+ * no compiled program path reaches it for the running uid. */
+static const struct passwd *scr_os_passwd(char *buf, size_t cap, struct passwd *pw) {
+  struct passwd *result = NULL;
+  if (getpwuid_r(getuid(), pw, buf, cap, &result) != 0 || !result) {
+    scr_trap("scriptc: os.userInfo() failed\n");
+  }
+  return result;
+}
+
+ScrStr *scr_os_user_name(void) {
+  struct passwd pw;
+  char buf[8192];
+  const struct passwd *r = scr_os_passwd(buf, sizeof buf, &pw);
+  return scr_str_new(r->pw_name, strlen(r->pw_name));
+}
+
+ScrStr *scr_os_user_shell(void) {
+  struct passwd pw;
+  char buf[8192];
+  const struct passwd *r = scr_os_passwd(buf, sizeof buf, &pw);
+  const char *sh = r->pw_shell ? r->pw_shell : "";
+  return scr_str_new(sh, strlen(sh));
+}
+
+ScrStr *scr_os_user_homedir(void) {
+  /* The PASSWD home (pw_dir) — Node's userInfo().homedir, distinct from
+   * os.homedir()'s $HOME-first cascade. */
+  struct passwd pw;
+  char buf[8192];
+  const struct passwd *r = scr_os_passwd(buf, sizeof buf, &pw);
+  return scr_str_new(r->pw_dir, strlen(r->pw_dir));
+}
+
+ScrStr *scr_os_release(void) {
+  /* uname(2)'s release field — Node's uv_os_uname()-backed answer. */
+  struct utsname u;
+  if (uname(&u) != 0) {
+    scr_trap("scriptc: os.release() failed\n");
+  }
+  return scr_str_new(u.release, strlen(u.release));
+}
+
+ScrStr *scr_os_type(void) {
+  /* uname(2)'s sysname field ("Darwin", "Linux") — Node's os.type(). */
+  struct utsname u;
+  if (uname(&u) != 0) {
+    scr_trap("scriptc: os.type() failed\n");
+  }
+  return scr_str_new(u.sysname, strlen(u.sysname));
+}
+
+double scr_os_totalmem(void) {
+  /* Total physical memory in bytes (sysconf pages × page size — Darwin
+   * and Linux both answer _SC_PHYS_PAGES). */
+  long pages = sysconf(_SC_PHYS_PAGES);
+  long psize = sysconf(_SC_PAGE_SIZE);
+  if (pages <= 0 || psize <= 0) return 0;
+  return (double)pages * (double)psize;
+}
+
+ScrStr *scr_os_tmpdir(void) {
+  /* Node's env cascade, with ONE trailing slash trimmed (never down to
+   * nothing: "/" stays "/"). */
+  const char *dir = getenv("TMPDIR");
+  if (!dir || dir[0] == '\0') dir = getenv("TMP");
+  if (!dir || dir[0] == '\0') dir = getenv("TEMP");
+  if (!dir || dir[0] == '\0') dir = "/tmp";
+  size_t len = strlen(dir);
+  if (len > 1 && dir[len - 1] == '/') len--;
+  return scr_str_new(dir, len);
+}
+#endif /* _WIN32 */
+
+/* ── os.networkInterfaces(): the getifaddrs(3) snapshot ────────────────
+ * Row selection and field semantics follow libuv (src/unix/bsd-ifaddrs.c),
+ * which Node delegates to: an entry contributes a row iff its interface is
+ * IFF_UP && IFF_RUNNING, its address is present, and its family is
+ * AF_INET/AF_INET6; `internal` is IFF_LOOPBACK; MACs come from the
+ * interface's link-level sibling entry (AF_LINK/AF_PACKET, matched by
+ * name), all-zeros when there is none; cidr is Node's lib/os.js
+ * computation — address/<contiguous netmask prefix>, null when the netmask
+ * is non-contiguous (never in practice). Row order is getifaddrs
+ * enumeration order, which is also Node's — but Node guarantees no order,
+ * so consumers should compare structurally. The emitter walks the snapshot
+ * through the accessors below and builds the typed record inline; a
+ * getifaddrs failure (effectively unreachable) yields an empty snapshot
+ * where Node would throw ERR_SYSTEM_ERROR. */
+
+typedef struct ScrIfaddrRow {
+  char name[64];
+  char address[INET6_ADDRSTRLEN];
+  char netmask[INET6_ADDRSTRLEN];
+  char cidr[INET6_ADDRSTRLEN + 5]; /* address + "/128" */
+  bool has_cidr;
+  char mac[18]; /* "aa:bb:cc:dd:ee:ff" */
+  bool internal;
+  bool ipv6;
+  double scopeid;
+} ScrIfaddrRow;
+
+struct ScrIfaddrs {
+  size_t n;
+  ScrIfaddrRow *rows;
+};
+
+#ifdef _WIN32
+/* The Windows arm mirrors libuv's uv_interface_addresses (src/win/util.c),
+ * which Node delegates to: GetAdaptersAddresses(AF_UNSPEC, INCLUDE_PREFIX
+ * + the SKIP_* flags libuv passes), an adapter contributes rows iff
+ * OperStatus == IfOperStatusUp and it has a unicast address, the row name
+ * is the adapter's FriendlyName (UTF-8), `internal` is the software-
+ * loopback interface type, MAC comes from PhysicalAddress (all-zeros when
+ * absent — the loopback), the netmask is built from each unicast
+ * address's OnLinkPrefixLength, and scopeid is the v6 sockaddr's. cidr is
+ * the shared prefix computation below (always contiguous here by
+ * construction). A snapshot failure yields the empty dict, the historical
+ * stance. */
+ScrIfaddrs *scr_os_ifaddrs(void) {
+  ScrIfaddrs *s = calloc(1, sizeof *s);
+  if (!s) scr_trap("scriptc: out of memory\n");
+  ULONG flags = GAA_FLAG_INCLUDE_PREFIX | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST |
+                GAA_FLAG_SKIP_DNS_SERVER;
+  ULONG size = 16 * 1024;
+  IP_ADAPTER_ADDRESSES *adapters = NULL;
+  for (int tries = 0; tries < 4; tries++) {
+    adapters = realloc(adapters, size);
+    if (!adapters) scr_trap("scriptc: out of memory\n");
+    ULONG rc = GetAdaptersAddresses(AF_UNSPEC, flags, NULL, adapters, &size);
+    if (rc == ERROR_SUCCESS) break;
+    if (rc != ERROR_BUFFER_OVERFLOW) {
+      free(adapters);
+      s->rows = calloc(1, sizeof *s->rows);
+      if (!s->rows) scr_trap("scriptc: out of memory\n");
+      return s; /* empty snapshot */
+    }
+  }
+  size_t count = 0;
+  for (IP_ADAPTER_ADDRESSES *a = adapters; a != NULL; a = a->Next) {
+    if (a->OperStatus != IfOperStatusUp || a->FirstUnicastAddress == NULL) continue;
+    for (IP_ADAPTER_UNICAST_ADDRESS *u = a->FirstUnicastAddress; u != NULL; u = u->Next) {
+      int fam = u->Address.lpSockaddr->sa_family;
+      if (fam == AF_INET || fam == AF_INET6) count++;
+    }
+  }
+  s->rows = calloc(count ? count : 1, sizeof *s->rows);
+  if (!s->rows) scr_trap("scriptc: out of memory\n");
+  for (IP_ADAPTER_ADDRESSES *a = adapters; a != NULL; a = a->Next) {
+    if (a->OperStatus != IfOperStatusUp || a->FirstUnicastAddress == NULL) continue;
+    char name[64] = "";
+    WideCharToMultiByte(CP_UTF8, 0, a->FriendlyName, -1, name, sizeof name - 1, NULL, NULL);
+    char mac[18];
+    if (a->PhysicalAddressLength == 6) {
+      snprintf(mac, sizeof mac, "%02x:%02x:%02x:%02x:%02x:%02x", a->PhysicalAddress[0],
+               a->PhysicalAddress[1], a->PhysicalAddress[2], a->PhysicalAddress[3],
+               a->PhysicalAddress[4], a->PhysicalAddress[5]);
+    } else {
+      snprintf(mac, sizeof mac, "00:00:00:00:00:00");
+    }
+    bool internal = a->IfType == IF_TYPE_SOFTWARE_LOOPBACK;
+    for (IP_ADAPTER_UNICAST_ADDRESS *u = a->FirstUnicastAddress; u != NULL; u = u->Next) {
+      int fam = u->Address.lpSockaddr->sa_family;
+      if (fam != AF_INET && fam != AF_INET6) continue;
+      if (s->n == count) break; /* the topology raced the two passes */
+      ScrIfaddrRow *row = &s->rows[s->n++];
+      snprintf(row->name, sizeof row->name, "%s", name);
+      memcpy(row->mac, mac, sizeof mac);
+      row->internal = internal;
+      unsigned prefix = u->OnLinkPrefixLength;
+      if (fam == AF_INET6) {
+        const struct sockaddr_in6 *sa = (const struct sockaddr_in6 *)u->Address.lpSockaddr;
+        row->ipv6 = true;
+        row->scopeid = (double)sa->sin6_scope_id;
+        inet_ntop(AF_INET6, (void *)&sa->sin6_addr, row->address, sizeof row->address);
+        unsigned char mask[16];
+        if (prefix > 128) prefix = 128;
+        for (size_t i = 0; i < 16; i++) {
+          unsigned bits = prefix > 8 * i ? prefix - 8 * i : 0;
+          mask[i] = bits >= 8 ? 0xff : (unsigned char)(0xff00 >> bits);
+        }
+        inet_ntop(AF_INET6, mask, row->netmask, sizeof row->netmask);
+        row->has_cidr = true;
+        snprintf(row->cidr, sizeof row->cidr, "%s/%u", row->address, prefix);
+      } else {
+        const struct sockaddr_in *sa = (const struct sockaddr_in *)u->Address.lpSockaddr;
+        inet_ntop(AF_INET, (void *)&sa->sin_addr, row->address, sizeof row->address);
+        if (prefix > 32) prefix = 32;
+        uint32_t mask = prefix == 0 ? 0 : 0xffffffffu << (32 - prefix);
+        struct in_addr m;
+        m.s_addr = htonl(mask);
+        inet_ntop(AF_INET, (void *)&m, row->netmask, sizeof row->netmask);
+        row->has_cidr = true;
+        snprintf(row->cidr, sizeof row->cidr, "%s/%u", row->address, prefix);
+      }
+    }
+  }
+  free(adapters);
+  return s;
+}
+#else
+/* libuv's uv__ifaddr_exclude for the address pass, plus the explicit
+ * INET/INET6 family filter (the only families Node's binding reports). */
+static bool scr_ifaddr_row_ok(const struct ifaddrs *ent) {
+  if (!((ent->ifa_flags & IFF_UP) && (ent->ifa_flags & IFF_RUNNING))) return false;
+  if (ent->ifa_addr == NULL) return false;
+  int fam = ent->ifa_addr->sa_family;
+  return fam == AF_INET || fam == AF_INET6;
+}
+
+/* Node's getCIDR (lib/os.js): the netmask's contiguous 1-bit prefix.
+ * Returns -1 for a non-contiguous mask (cidr is then null). */
+static int scr_netmask_prefix(const unsigned char *bytes, size_t len) {
+  int ones = 0;
+  bool zero_seen = false;
+  for (size_t i = 0; i < len; i++) {
+    unsigned char b = bytes[i];
+    for (int bit = 7; bit >= 0; bit--) {
+      if (b & (1u << bit)) {
+        if (zero_seen) return -1; /* a 1 after a 0: split mask */
+        ones++;
+      } else {
+        zero_seen = true;
+      }
+    }
+  }
+  return ones;
+}
+
+ScrIfaddrs *scr_os_ifaddrs(void) {
+  ScrIfaddrs *s = calloc(1, sizeof *s);
+  if (!s) scr_trap("scriptc: out of memory\n");
+  struct ifaddrs *addrs = NULL;
+  if (getifaddrs(&addrs) != 0) return s;
+  size_t count = 0;
+  for (struct ifaddrs *ent = addrs; ent != NULL; ent = ent->ifa_next) {
+    if (scr_ifaddr_row_ok(ent)) count++;
+  }
+  s->rows = calloc(count ? count : 1, sizeof *s->rows);
+  if (!s->rows) scr_trap("scriptc: out of memory\n");
+  for (struct ifaddrs *ent = addrs; ent != NULL; ent = ent->ifa_next) {
+    if (!scr_ifaddr_row_ok(ent)) continue;
+    ScrIfaddrRow *row = &s->rows[s->n++];
+    snprintf(row->name, sizeof row->name, "%s", ent->ifa_name);
+    snprintf(row->mac, sizeof row->mac, "00:00:00:00:00:00");
+    row->internal = (ent->ifa_flags & IFF_LOOPBACK) != 0;
+    unsigned char maskbytes[16];
+    size_t masklen = 0;
+    if (ent->ifa_addr->sa_family == AF_INET6) {
+      const struct sockaddr_in6 *sa = (const struct sockaddr_in6 *)ent->ifa_addr;
+      row->ipv6 = true;
+      row->scopeid = (double)sa->sin6_scope_id;
+      inet_ntop(AF_INET6, &sa->sin6_addr, row->address, sizeof row->address);
+      /* A NULL netmask stays zeroed, exactly libuv's memset — "::"/0. */
+      struct in6_addr mask;
+      memset(&mask, 0, sizeof mask);
+      if (ent->ifa_netmask != NULL) {
+        mask = ((const struct sockaddr_in6 *)ent->ifa_netmask)->sin6_addr;
+      }
+      inet_ntop(AF_INET6, &mask, row->netmask, sizeof row->netmask);
+      memcpy(maskbytes, &mask, 16);
+      masklen = 16;
+    } else {
+      const struct sockaddr_in *sa = (const struct sockaddr_in *)ent->ifa_addr;
+      inet_ntop(AF_INET, &sa->sin_addr, row->address, sizeof row->address);
+      struct in_addr mask;
+      memset(&mask, 0, sizeof mask);
+      if (ent->ifa_netmask != NULL) {
+        mask = ((const struct sockaddr_in *)ent->ifa_netmask)->sin_addr;
+      }
+      inet_ntop(AF_INET, &mask, row->netmask, sizeof row->netmask);
+      memcpy(maskbytes, &mask, 4);
+      masklen = 4;
+    }
+    int prefix = scr_netmask_prefix(maskbytes, masklen);
+    if (prefix >= 0) {
+      row->has_cidr = true;
+      snprintf(row->cidr, sizeof row->cidr, "%s/%d", row->address, prefix);
+    }
+  }
+  /* MAC pass: the link-level sibling entry, matched by interface name —
+   * every row of that interface gets its physical address. */
+  for (struct ifaddrs *ent = addrs; ent != NULL; ent = ent->ifa_next) {
+    if (!((ent->ifa_flags & IFF_UP) && (ent->ifa_flags & IFF_RUNNING))) continue;
+    if (ent->ifa_addr == NULL) continue;
+    const unsigned char *phys = NULL;
+#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
+    if (ent->ifa_addr->sa_family == AF_LINK) {
+      const struct sockaddr_dl *sdl = (const struct sockaddr_dl *)ent->ifa_addr;
+      if (sdl->sdl_alen == 6) phys = (const unsigned char *)LLADDR(sdl);
+    }
+#elif defined(__linux__)
+    if (ent->ifa_addr->sa_family == AF_PACKET) {
+      const struct sockaddr_ll *sll = (const struct sockaddr_ll *)ent->ifa_addr;
+      if (sll->sll_halen == 6) phys = sll->sll_addr;
+    }
+#endif
+    if (!phys) continue;
+    for (size_t i = 0; i < s->n; i++) {
+      if (strcmp(s->rows[i].name, ent->ifa_name) != 0) continue;
+      snprintf(s->rows[i].mac, sizeof s->rows[i].mac, "%02x:%02x:%02x:%02x:%02x:%02x",
+               phys[0], phys[1], phys[2], phys[3], phys[4], phys[5]);
+    }
+  }
+  freeifaddrs(addrs);
+  return s;
+}
+#endif /* _WIN32 */
+
+size_t scr_os_ifaddrs_count(const ScrIfaddrs *s) { return s->n; }
+ScrStr *scr_os_ifaddrs_name(const ScrIfaddrs *s, size_t i) {
+  return scr_str_new(s->rows[i].name, strlen(s->rows[i].name));
+}
+ScrStr *scr_os_ifaddrs_address(const ScrIfaddrs *s, size_t i) {
+  return scr_str_new(s->rows[i].address, strlen(s->rows[i].address));
+}
+ScrStr *scr_os_ifaddrs_netmask(const ScrIfaddrs *s, size_t i) {
+  return scr_str_new(s->rows[i].netmask, strlen(s->rows[i].netmask));
+}
+ScrStr *scr_os_ifaddrs_family(const ScrIfaddrs *s, size_t i) {
+  return s->rows[i].ipv6 ? scr_str_new("IPv6", 4) : scr_str_new("IPv4", 4);
+}
+ScrStr *scr_os_ifaddrs_mac(const ScrIfaddrs *s, size_t i) {
+  return scr_str_new(s->rows[i].mac, strlen(s->rows[i].mac));
+}
+bool scr_os_ifaddrs_internal(const ScrIfaddrs *s, size_t i) { return s->rows[i].internal; }
+bool scr_os_ifaddrs_ipv6(const ScrIfaddrs *s, size_t i) { return s->rows[i].ipv6; }
+/* +1 cidr string, or NULL for the null arm (split netmask). */
+ScrStr *scr_os_ifaddrs_cidr(const ScrIfaddrs *s, size_t i) {
+  if (!s->rows[i].has_cidr) return NULL;
+  return scr_str_new(s->rows[i].cidr, strlen(s->rows[i].cidr));
+}
+double scr_os_ifaddrs_scopeid(const ScrIfaddrs *s, size_t i) { return s->rows[i].scopeid; }
+void scr_os_ifaddrs_free(ScrIfaddrs *s) {
+  free(s->rows);
+  free(s);
+}
+
+/* The events-unit hooks (scr_events.c fills them at install; NULL in
+ * event-free binaries and in the standalone runtime C tests). */
+void (*scr_process_exit_hook)(double code) = NULL;
+void (*scr_stdin_destroy_hook)(void) = NULL;
+
+void scr_process_exit(double code) {
+  /* Node runs 'exit' listeners on explicit process.exit() too — they run
+   * HERE, synchronously, before the teardown-free exit below. The hook is
+   * non-NULL only when the events unit is linked (scr_events.c). */
+  scr_process_in_exit = true;
+  if (scr_process_exit_hook != NULL) scr_process_exit_hook(code);
+  /* _Exit skips atexit handlers on purpose: no further code runs (matching
+   * Node), and the RC audit is meaningless mid-program (live values are
+   * expected). scr_init's flush-at-exit is also skipped — flush here. */
+  fflush(stdout);
+  _Exit((int)code);
+}
+
+/* ── the process introspection statics ────────────────────────────────
+ * process.uptime/cpuUsage/threadCpuUsage/resourceUsage/availableMemory/
+ * constrainedMemory — plain reads of the process's own clocks and
+ * counters in Node's units. uptime anchors at load time (a constructor-
+ * attribute monotonic stamp — the binary's own start, which is what
+ * "the current Node.js process" means for a compiled program). */
+#ifdef _WIN32
+static double scr_uptime_t0_ms;
+static void scr_uptime_anchor_init(void) { scr_uptime_t0_ms = (double)GetTickCount64(); }
+static double scr_uptime_now_ms(void) { return (double)GetTickCount64(); }
+#else
+#include <sys/resource.h>
+#include <sys/time.h>
+#ifdef __APPLE__
+#include <mach/mach.h>
+#endif
+static double scr_uptime_t0_ms;
+static double scr_uptime_now_ms(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+}
+__attribute__((constructor)) static void scr_uptime_anchor_init(void) {
+  scr_uptime_t0_ms = scr_uptime_now_ms();
+}
+#endif
+
+double scr_process_uptime(void) {
+#ifdef _WIN32
+  if (scr_uptime_t0_ms == 0) scr_uptime_anchor_init();
+#endif
+  return (scr_uptime_now_ms() - scr_uptime_t0_ms) / 1000.0;
+}
+
+/* perf_hooks performance.now(): milliseconds since the process's own
+ * start (Node's timeOrigin anchor), fractional — the same monotonic
+ * clock and anchor as uptime, in Node's performance.now units. */
+double scr_perf_now(void) {
+#ifdef _WIN32
+  if (scr_uptime_t0_ms == 0) scr_uptime_anchor_init();
+#endif
+  return scr_uptime_now_ms() - scr_uptime_t0_ms;
+}
+
+#ifdef _WIN32
+/* GetProcessTimes/GetThreadTimes answer 100ns units; Node reports µs. */
+static double scr_filetime_us(FILETIME ft) {
+  ULARGE_INTEGER v;
+  v.LowPart = ft.dwLowDateTime;
+  v.HighPart = ft.dwHighDateTime;
+  return (double)(v.QuadPart / 10);
+}
+double scr_cpu_user(void) {
+  FILETIME c, e, k, u;
+  if (!GetProcessTimes(GetCurrentProcess(), &c, &e, &k, &u)) return 0;
+  return scr_filetime_us(u);
+}
+double scr_cpu_system(void) {
+  FILETIME c, e, k, u;
+  if (!GetProcessTimes(GetCurrentProcess(), &c, &e, &k, &u)) return 0;
+  return scr_filetime_us(k);
+}
+double scr_thread_cpu_user(void) {
+  FILETIME c, e, k, u;
+  if (!GetThreadTimes(GetCurrentThread(), &c, &e, &k, &u)) return 0;
+  return scr_filetime_us(u);
+}
+double scr_thread_cpu_system(void) {
+  FILETIME c, e, k, u;
+  if (!GetThreadTimes(GetCurrentThread(), &c, &e, &k, &u)) return 0;
+  return scr_filetime_us(k);
+}
+#else
+static double scr_tv_us(struct timeval tv) {
+  return (double)tv.tv_sec * 1e6 + (double)tv.tv_usec;
+}
+double scr_cpu_user(void) {
+  struct rusage ru;
+  if (getrusage(RUSAGE_SELF, &ru) != 0) return 0;
+  return scr_tv_us(ru.ru_utime);
+}
+double scr_cpu_system(void) {
+  struct rusage ru;
+  if (getrusage(RUSAGE_SELF, &ru) != 0) return 0;
+  return scr_tv_us(ru.ru_stime);
+}
+#if defined(RUSAGE_THREAD)
+double scr_thread_cpu_user(void) {
+  struct rusage ru;
+  if (getrusage(RUSAGE_THREAD, &ru) != 0) return 0;
+  return scr_tv_us(ru.ru_utime);
+}
+double scr_thread_cpu_system(void) {
+  struct rusage ru;
+  if (getrusage(RUSAGE_THREAD, &ru) != 0) return 0;
+  return scr_tv_us(ru.ru_stime);
+}
+#elif defined(__APPLE__)
+double scr_thread_cpu_user(void) {
+  thread_basic_info_data_t info;
+  mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
+  if (thread_info(mach_thread_self(), THREAD_BASIC_INFO, (thread_info_t)&info, &count) != KERN_SUCCESS) return 0;
+  return (double)info.user_time.seconds * 1e6 + (double)info.user_time.microseconds;
+}
+double scr_thread_cpu_system(void) {
+  thread_basic_info_data_t info;
+  mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
+  if (thread_info(mach_thread_self(), THREAD_BASIC_INFO, (thread_info_t)&info, &count) != KERN_SUCCESS) return 0;
+  return (double)info.system_time.seconds * 1e6 + (double)info.system_time.microseconds;
+}
+#else
+/* No per-thread clock on this platform: the process clocks stand in (a
+ * single-threaded binary's thread IS the process). */
+double scr_thread_cpu_user(void) { return scr_cpu_user(); }
+double scr_thread_cpu_system(void) { return scr_cpu_system(); }
+#endif
+#endif
+
+/* The prev-argument validation: Node checks prevValue.user then
+ * prevValue.system and throws the ERR_INVALID_ARG_VALUE RangeError with
+ * the received number, catchably. (The frontend guarantees numbers —
+ * non-number shapes keep compile fences.) */
+static void scr_cpu_prev_check_field(const char *name, double v) {
+  if (v >= 0 && v <= 1.7976931348623157e308 && v == v) return; /* finite, non-negative */
+  char num[32];
+  size_t nlen = scr_f64_to_str(v, num);
+  num[nlen] = 0;
+  char msg[128];
+  int len = snprintf(msg, sizeof msg, "The property 'prevValue.%s' is invalid. Received %s", name, num);
+  scr_throw_error_msg_code(SCR_ERR_RANGE, msg, (size_t)len, "ERR_INVALID_ARG_VALUE");
+}
+
+void scr_cpu_prev_validate(double user, double system) {
+  scr_cpu_prev_check_field("user", user);
+  if (scr_exc_pending()) return;
+  scr_cpu_prev_check_field("system", system);
+}
+
+double scr_cpu_user_diff(double prev) { return scr_cpu_user() - prev; }
+double scr_cpu_system_diff(double prev) { return scr_cpu_system() - prev; }
+double scr_thread_cpu_user_diff(double prev) { return scr_thread_cpu_user() - prev; }
+double scr_thread_cpu_system_diff(double prev) { return scr_thread_cpu_system() - prev; }
+
+/* process.resourceUsage(): one field by canonical index — Node's names,
+ * order, and units (CPU times in µs; maxRSS in kilobytes — uv divides
+ * Darwin's bytes by 1024; the rest are getrusage's own counters, zero
+ * where the platform never fills them). */
+double scr_process_rusage(double idx) {
+#ifdef _WIN32
+  /* uv fills only the CPU times and page-fault/maxRSS slice on Windows;
+   * everything else answers 0 — Node's own shape there. */
+  switch ((int)idx) {
+    case 0: return scr_cpu_user();
+    case 1: return scr_cpu_system();
+    default: return 0;
+  }
+#else
+  struct rusage ru;
+  if (getrusage(RUSAGE_SELF, &ru) != 0) return 0;
+  switch ((int)idx) {
+    case 0: return scr_tv_us(ru.ru_utime);      /* userCPUTime */
+    case 1: return scr_tv_us(ru.ru_stime);      /* systemCPUTime */
+    case 2:                                     /* maxRSS (kilobytes) */
+#ifdef __APPLE__
+      return (double)(ru.ru_maxrss / 1024);
+#else
+      return (double)ru.ru_maxrss;
+#endif
+    case 3: return (double)ru.ru_ixrss;         /* sharedMemorySize */
+    case 4: return (double)ru.ru_idrss;         /* unsharedDataSize */
+    case 5: return (double)ru.ru_isrss;         /* unsharedStackSize */
+    case 6: return (double)ru.ru_minflt;        /* minorPageFault */
+    case 7: return (double)ru.ru_majflt;        /* majorPageFault */
+    case 8: return (double)ru.ru_nswap;         /* swappedOut */
+    case 9: return (double)ru.ru_inblock;       /* fsRead */
+    case 10: return (double)ru.ru_oublock;      /* fsWrite */
+    case 11: return (double)ru.ru_msgsnd;       /* ipcSent */
+    case 12: return (double)ru.ru_msgrcv;       /* ipcReceived */
+    case 13: return (double)ru.ru_nsignals;     /* signalsCount */
+    case 14: return (double)ru.ru_nvcsw;        /* voluntaryContextSwitches */
+    case 15: return (double)ru.ru_nivcsw;       /* involuntaryContextSwitches */
+    default: return 0;
+  }
+#endif
+}
+
+/* process.availableMemory()/constrainedMemory() — libuv's numbers: the
+ * constrained form answers the cgroup cap where one exists (Linux) and 0
+ * everywhere else; available is the free-ish byte count. */
+double scr_constrained_memory(void) {
+#if defined(__linux__)
+  FILE *f = fopen("/sys/fs/cgroup/memory.max", "r"); /* cgroup v2 */
+  if (f == NULL) f = fopen("/sys/fs/cgroup/memory/memory.limit_in_bytes", "r"); /* v1 */
+  if (f == NULL) return 0;
+  char buf[64];
+  size_t n = fread(buf, 1, sizeof buf - 1, f);
+  fclose(f);
+  buf[n] = 0;
+  if (n == 0 || buf[0] == 'm') return 0; /* "max" = unconstrained */
+  double v = strtod(buf, NULL);
+  return v > 0 ? v : 0;
+#else
+  return 0;
+#endif
+}
+
+double scr_available_memory(void) {
+#if defined(_WIN32)
+  MEMORYSTATUSEX ms;
+  memset(&ms, 0, sizeof ms);
+  ms.dwLength = sizeof ms;
+  if (!GlobalMemoryStatusEx(&ms)) return 0;
+  return (double)ms.ullAvailPhys;
+#elif defined(__APPLE__)
+  /* uv_get_available_memory falls back to the free-memory number on
+   * Darwin (vm_statistics' free pages). */
+  vm_statistics64_data_t vm;
+  mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
+  if (host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t)&vm, &count) != KERN_SUCCESS) return 0;
+  return (double)vm.free_count * (double)vm_page_size;
+#elif defined(__linux__)
+  /* /proc/meminfo's MemAvailable — the kernel's own availability estimate
+   * (what uv reads via sysinfo lacks reclaimable cache). */
+  FILE *f = fopen("/proc/meminfo", "r");
+  if (f == NULL) return 0;
+  char line[128];
+  double kb = 0;
+  while (fgets(line, sizeof line, f) != NULL) {
+    if (sscanf(line, "MemAvailable: %lf kB", &kb) == 1) break;
+  }
+  fclose(f);
+  return kb * 1024.0;
+#else
+  return 0;
+#endif
+}
+
+/* process._exiting — true once the exit sequence began (set above and by
+ * scr_run_exit_listeners in scr_events.c; the flag lives HERE so reading
+ * it never forces the events unit into the link). */
+bool scr_process_in_exit = false;
+
+bool scr_process_exiting(void) { return scr_process_in_exit; }
+
+/* umask(2), SET form ONLY (P5 R-C, board #143): the READ form is
+ * scr_process_umask_read below, its OWN C symbol — P4's `mask < 0`
+ * sentinel collided with a real, representable negative mask input once
+ * this function started validating its argument (the same x/mode-0
+ * collision class this pass hit twice on the wasm lane's own wire
+ * protocol, board #142's own precedent), so the sentinel leaves the
+ * VALIDATING WRITE PATH — it is still PASSED (the LLVM call site's own
+ * fixed `-1.0` argument, unchanged), but now to the READ form, which
+ * IGNORES it (rev-26 3F read: the 1-ary-ignoring shape, not a 0-ary
+ * one, is the smaller change measured — no call-site shape change
+ * needed, only the symbol name). Node's own
+ * validation, INTEGER-FIRST then RANGE-SECOND (a non-integer mask throws
+ * even when ALSO out of range — mirrors the wasm lane's own
+ * process.umask arm exactly), both RangeErrors with `.code` ==
+ * ERR_OUT_OF_RANGE through the existing scr_throw_error_msg_code seam. */
+double scr_process_umask(double mask) {
+  if (mask != (double)(long long)mask) {
+    char num[32];
+    size_t nlen = scr_f64_to_str(mask, num);
+    char msg[128];
+    int len = snprintf(msg, sizeof msg,
+                        "The value of \"mask\" is out of range. It must be an integer. Received %.*s",
+                        (int)nlen, num);
+    scr_throw_error_msg_code(SCR_ERR_RANGE, msg, (size_t)len, "ERR_OUT_OF_RANGE");
+    return 0;
+  }
+  if (mask < 0 || mask > 4294967295.0) {
+    char num[32];
+    size_t nlen = scr_f64_to_str(mask, num);
+    char msg[128];
+    int len = snprintf(msg, sizeof msg,
+                        "The value of \"mask\" is out of range. It must be >= 0 && <= 4294967295. Received %.*s",
+                        (int)nlen, num);
+    scr_throw_error_msg_code(SCR_ERR_RANGE, msg, (size_t)len, "ERR_OUT_OF_RANGE");
+    return 0;
+  }
+#ifdef _WIN32
+  int prev;
+  _umask_s((int)mask, &prev);
+  return (double)prev;
+#else
+  mode_t prev = umask((mode_t)mask);
+  return (double)prev;
+#endif
+}
+
+/* umask(2), READ form (P5 R-C): Node's own no-arg umask() — set 0,
+ * restore, answer the PRIOR mask (umask(2) has no read-only form). Its
+ * OWN C symbol, never P4's `-1` sentinel through scr_process_umask
+ * above — the sentinel could not coexist with that function's new
+ * validation (a real, representable mask of -1 would previously have
+ * been silently reinterpreted as a read). The parameter is UNUSED
+ * (ignored) rather than this being 0-ary: the LLVM call site (board
+ * #142's own special case, `process.umaskRead` being 0-ary at the IR
+ * level against a symbol call that needs an argument) already emits a
+ * fixed `double -1.0` argument, and keeping the SAME 1-ary shape here
+ * means neither that call site nor its own `declare` line needs to
+ * change — only the symbol NAME it resolves to (the LIB_FN_SYMS table
+ * row, this rider's own PERMIT-HUNK) — the smaller of the two changes
+ * measured, per the brief's own instruction to choose it. */
+double scr_process_umask_read(double unused) {
+  (void)unused;
+#ifdef _WIN32
+  int prev;
+  _umask_s(0, &prev);
+  int ignored;
+  _umask_s(prev, &ignored);
+  return (double)prev;
+#else
+  mode_t prev = umask(0);
+  umask(prev);
+  return (double)prev;
+#endif
+}
+
+/* Forward declaration: the two-path builder is defined below (fs
+ * operations section) but chdir's own P5 fix (immediately below) needs
+ * it here, ahead of that section. */
+static void scr_fs_throw2(int e, const char *op, const ScrStr *src, const ScrStr *dest);
+
+/* P5 R-A (board #143, rev-umask-chdir-p3.out :19-23): Node's chdir error
+ * is TWO-PATH shaped — "<CODE>: <text>, chdir '<cwd-before>' -> '<dir>'"
+ * — never the one-path form scr_fs_throw renders. The "before" path is
+ * getcwd() taken BEFORE the chdir(2) call (scr_process_cwd's own +1
+ * ScrStr, released here either way). */
+void scr_process_chdir(ScrStr *dir) {
+  ScrStr *before = scr_process_cwd();
+#ifdef _WIN32
+  bool ok = _chdir(dir->data) == 0;
+#else
+  bool ok = chdir(dir->data) == 0;
+#endif
+  int e = errno;
+  if (!ok) scr_fs_throw2(e, "chdir", before, dir);
+  scr_str_release(before);
+}
+
+/* net's process-wide happy-eyeballs attempt budget (Node's
+ * getDefaultAutoSelectFamilyAttemptTimeout pair, default 250ms). Lives in
+ * the core unit so the knob never forces scr_net.c into the link. */
+static double scr_net_autosel_timeout_ms = 250;
+
+double scr_net_get_autosel_timeout(void) { return scr_net_autosel_timeout_ms; }
+
+/* Node's setDefaultAutoSelectFamilyAttemptTimeout: validateInt32(value,
+ * 'value', 1), then the sub-10ms floor (Node clamps small budgets to
+ * 10ms). Throws ERR_OUT_OF_RANGE catchably. */
+void scr_net_set_autosel_timeout(double ms) {
+  char recv[48], msg[160];
+  if (!(isfinite(ms) && trunc(ms) == ms)) {
+    scr_num_received(ms, recv);
+    int len = snprintf(msg, sizeof msg,
+                       "The value of \"value\" is out of range. It must be an integer. Received %s", recv);
+    scr_throw_error_msg_code(SCR_ERR_RANGE, msg, (size_t)len, "ERR_OUT_OF_RANGE");
+    return;
+  }
+  if (ms < 1 || ms > 2147483647.0) {
+    scr_num_received(ms, recv);
+    int len = snprintf(msg, sizeof msg,
+                       "The value of \"value\" is out of range. It must be >= 1 && <= 2147483647. Received %s", recv);
+    scr_throw_error_msg_code(SCR_ERR_RANGE, msg, (size_t)len, "ERR_OUT_OF_RANGE");
+    return;
+  }
+  scr_net_autosel_timeout_ms = ms < 10 ? 10 : ms;
+}
+
+/* ── fs error formatting ─────────────────────────────────────────────
+ * Node's fs errors read "<ERRNO>: <text>, <syscall> '<path>'"
+ * ("ENOENT: no such file or directory, open 'x'"). The common errnos get
+ * Node's (libuv's) exact lowercase text; anything exotic falls back to
+ * "E<num>: <strerror>, <op> '<path>'" — close enough, and the corpus can
+ * only observe messages through the runtime C tests anyway (the supported
+ * catch form is bindingless).
+ */
+
+static const char *scr_errno_name(int e, char *fallback, size_t cap) {
+  switch (e) {
+  case ENOENT: return "ENOENT";
+  case EEXIST: return "EEXIST";
+  case EACCES: return "EACCES";
+  case ENOTDIR: return "ENOTDIR";
+  case EISDIR: return "EISDIR";
+  case ENOTEMPTY: return "ENOTEMPTY";
+  case EPERM: return "EPERM";
+  case EBADF: return "EBADF";
+  default:
+    snprintf(fallback, cap, "E%d", e);
+    return fallback;
+  }
+}
+
+static const char *scr_errno_text(int e) {
+  switch (e) {
+  case ENOENT: return "no such file or directory";
+  case EEXIST: return "file already exists";
+  case EACCES: return "permission denied";
+  case ENOTDIR: return "not a directory";
+  case EISDIR: return "illegal operation on a directory";
+  case ENOTEMPTY: return "directory not empty";
+  case EPERM: return "operation not permitted";
+  case EBADF: return "bad file descriptor";
+  default: return strerror(e);
+  }
+}
+
+/* Node on WINDOWS reports fs error paths ABSOLUTIZED and backslashed
+ * (its fs binding hands the Windows API namespaced absolute paths and the
+ * error keeps that spelling): open("no.bin") fails with "... open
+ * 'C:\cwd\no.bin'". _fullpath reproduces exactly that resolution. POSIX
+ * Node reports the path as given — the passthrough arm. */
+#ifdef _WIN32
+static const char *scr_fs_err_path(const ScrStr *path, char buf[PATH_MAX]) {
+  return _fullpath(buf, path->data, PATH_MAX) != NULL ? buf : path->data;
+}
+#else
+static const char *scr_fs_err_path(const ScrStr *path, char buf[PATH_MAX]) {
+  (void)buf;
+  return path->data;
+}
+#endif
+
+/* Exported (scr_runtime.h): scr_bytes.c's fs Buffer forms share it. */
+void scr_fs_throw(int e, const char *op, const ScrStr *path) {
+#ifdef _WIN32
+  /* The CRT lands ERROR_ACCESS_DENIED in errno as EACCES; libuv's
+   * uv_translate_sys_error maps the same Win32 error to EPERM, so that
+   * is the code Node throws (a read-only file's write open, chmod on a
+   * held file). Translate at the throw seam so every fs op agrees with
+   * the Windows oracle. */
+  if (e == EACCES) e = EPERM;
+#endif
+  char namebuf[16];
+  const char *name = scr_errno_name(e, namebuf, sizeof namebuf);
+  const char *text = scr_errno_text(e);
+  char pathbuf[PATH_MAX];
+  const char *shown = scr_fs_err_path(path, pathbuf);
+  size_t cap = strlen(name) + strlen(text) + strlen(op) + strlen(shown) + 8;
+  char *msg = malloc(cap);
+  if (!msg) {
+    scr_trap("scriptc: out of memory\n");
+  }
+  int len = snprintf(msg, cap, "%s: %s, %s '%s'", name, text, op, shown);
+  /* A real Error instance (name "Error", message = Node's text) — what a
+   * typed catch's `e instanceof Error` + `e.message` observes in Node —
+   * with `code` stamped to the errno name (the exotic-errno fallback
+   * stamps its "E<num>" spelling; Node would carry the uv name there).
+   * errno/syscall/path stay unrepresented (SEMANTICS.md S073). */
+  scr_throw_error_msg_code(SCR_ERR_ERROR, msg, (size_t)len, name);
+  free(msg);
+}
+
+/* ── fs operations ───────────────────────────────────────────────────── */
+
+ScrStr *scr_fs_read_file(ScrStr *path) {
+  FILE *f = fopen(path->data, "rb");
+  if (!f) {
+    scr_fs_throw(errno, "open", path);
+    return NULL;
+  }
+  size_t cap = 4096, len = 0;
+  char *buf = malloc(cap);
+  if (!buf) {
+    scr_trap("scriptc: out of memory\n");
+  }
+  for (;;) {
+    if (cap - len < 2048) {
+      cap *= 2;
+      char *grown = realloc(buf, cap);
+      if (!grown) {
+        scr_trap("scriptc: out of memory\n");
+      }
+      buf = grown;
+    }
+    size_t n = fread(buf + len, 1, cap - len, f);
+    len += n;
+    if (n == 0) break;
+  }
+  if (ferror(f)) {
+    int e = errno;
+    fclose(f);
+    free(buf);
+    scr_fs_throw(e, "read", path);
+    return NULL;
+  }
+  fclose(f);
+  ScrStr *s = scr_str_new(buf, len);
+  free(buf);
+  return s;
+}
+
+ScrStr *scr_fs_realpath(ScrStr *path) {
+#ifdef _WIN32
+  /* _fullpath resolves . / .. and drive-relative forms (symlink-free —
+   * the honest Windows approximation); a missing path throws Node's
+   * lstat-spelled ENOENT like the POSIX arm. */
+  char buf[PATH_MAX];
+  if (_fullpath(buf, path->data, sizeof buf) == NULL) {
+    scr_fs_throw(errno ? errno : ENOENT, "lstat", path);
+    return NULL;
+  }
+  if (GetFileAttributesA(buf) == INVALID_FILE_ATTRIBUTES) {
+    scr_fs_throw(ENOENT, "lstat", path);
+    return NULL;
+  }
+  return scr_str_new(buf, strlen(buf));
+#else
+  /* realpath(3); Node's realpathSync reports failures with the "lstat"
+   * syscall in the message ("ENOENT: no such file or directory, lstat
+   * 'x'") — its own resolution walks lstat by component. */
+  char buf[PATH_MAX];
+  if (realpath(path->data, buf) == NULL) {
+    scr_fs_throw(errno, "lstat", path);
+    return NULL;
+  }
+  return scr_str_new(buf, strlen(buf));
+#endif
+}
+
+static void scr_fs_write_common(ScrStr *path, ScrStr *data, const char *mode) {
+  FILE *f = fopen(path->data, mode);
+  if (!f) {
+    scr_fs_throw(errno, "open", path);
+    return;
+  }
+  if (data->len > 0 && fwrite(data->data, 1, data->len, f) != data->len) {
+    int e = errno;
+    fclose(f);
+    scr_fs_throw(e, "write", path);
+    return;
+  }
+  if (fclose(f) != 0) scr_fs_throw(errno, "close", path);
+}
+
+void scr_fs_write_file(ScrStr *path, ScrStr *data) {
+  scr_fs_write_common(path, data, "wb");
+}
+
+/* writeFileSync(p, data, { mode }): the mode is open(2)'s O_CREAT
+ * argument — it applies at CREATION only (umask applying), and an
+ * existing file keeps its permissions, exactly Node (which never chmods
+ * here). Same error shapes as the plain form. */
+void scr_fs_write_file_mode(ScrStr *path, ScrStr *data, double mode) {
+  /* O_BINARY: zero on POSIX; on Windows it keeps the CRT from translating
+   * \n in these byte-exact writes (fopen's "wb" path already does). */
+  int fd = open(path->data, O_WRONLY | O_CREAT | O_TRUNC | O_BINARY, (mode_t)mode);
+  if (fd < 0) {
+    scr_fs_throw(errno, "open", path);
+    return;
+  }
+  size_t at = 0;
+  while (at < data->len) {
+    ssize_t wrote = write(fd, data->data + at, data->len - at);
+    if (wrote < 0) {
+      if (errno == EINTR) continue;
+      int e = errno;
+      close(fd);
+      scr_fs_throw(e, "write", path);
+      return;
+    }
+    at += (size_t)wrote;
+  }
+  if (close(fd) != 0) scr_fs_throw(errno, "close", path);
+}
+
+void scr_fs_append_file(ScrStr *path, ScrStr *data) {
+  scr_fs_write_common(path, data, "ab");
+}
+
+bool scr_fs_exists(ScrStr *path) {
+  /* Like Node's existsSync: any failure (missing, EACCES on a parent, ...)
+   * is simply false — never a throw. */
+  return access(path->data, F_OK) == 0;
+}
+
+void scr_fs_mkdir(ScrStr *path) {
+  if (scr_sys_mkdir(path->data, 0777) != 0) scr_fs_throw(errno, "mkdir", path);
+}
+
+/* mkdirSync(p, { mode }) non-recursive: mkdir(2) with the explicit mode
+ * (umask applies, exactly as in Node — mode is the syscall argument;
+ * Windows has no directory modes and drops it, like Node there). */
+void scr_fs_mkdir_mode(ScrStr *path, double mode) {
+  if (scr_sys_mkdir(path->data, (mode_t)mode) != 0) scr_fs_throw(errno, "mkdir", path);
+}
+
+void scr_fs_unlink(ScrStr *path) {
+  if (unlink(path->data) != 0) scr_fs_throw(errno, "unlink", path);
+}
+
+void scr_fs_chmod(ScrStr *path, double mode) {
+  if (chmod(path->data, (mode_t)mode) != 0) scr_fs_throw(errno, "chmod", path);
+}
+
+void scr_fs_chown(ScrStr *path, double uid, double gid) {
+#ifdef _WIN32
+  /* libuv's uv_fs_chown on Windows is an unconditional no-op success —
+   * Node's chownSync "works" and changes nothing there; same here. */
+  (void)path; (void)uid; (void)gid;
+#else
+  /* Node passes the ids straight to chown(2); -1 is the POSIX "leave
+   * unchanged" value and rides the same int cast. */
+  if (chown(path->data, (uid_t)(int64_t)uid, (gid_t)(int64_t)gid) != 0) {
+    scr_fs_throw(errno, "chown", path);
+  }
+#endif
+}
+
+/* fs.openSync(path, flags) → the raw fd (as f64) — the pair behind
+ * spawn's fd-stdio form (openSync → stdio: ["ignore", fd, fd] →
+ * closeSync). flags is Node's string grammar; an unknown flag throws
+ * Node's ERR_INVALID_ARG_VALUE TypeError text, an open(2) failure the
+ * usual Node-shaped fs error. Mode is Node's 0666 default (the numeric
+ * third argument is a compile fence). */
+double scr_fs_open(ScrStr *path, ScrStr *flags) {
+  const char *f = flags->data;
+  int of;
+  if (strcmp(f, "r") == 0) of = O_RDONLY;
+  else if (strcmp(f, "rs") == 0 || strcmp(f, "sr") == 0) of = O_RDONLY | O_SYNC;
+  else if (strcmp(f, "r+") == 0) of = O_RDWR;
+  else if (strcmp(f, "rs+") == 0 || strcmp(f, "sr+") == 0) of = O_RDWR | O_SYNC;
+  else if (strcmp(f, "w") == 0) of = O_TRUNC | O_CREAT | O_WRONLY;
+  else if (strcmp(f, "wx") == 0 || strcmp(f, "xw") == 0) of = O_TRUNC | O_CREAT | O_WRONLY | O_EXCL;
+  else if (strcmp(f, "w+") == 0) of = O_TRUNC | O_CREAT | O_RDWR;
+  else if (strcmp(f, "wx+") == 0 || strcmp(f, "xw+") == 0) of = O_TRUNC | O_CREAT | O_RDWR | O_EXCL;
+  else if (strcmp(f, "a") == 0) of = O_APPEND | O_CREAT | O_WRONLY;
+  else if (strcmp(f, "ax") == 0 || strcmp(f, "xa") == 0) of = O_APPEND | O_CREAT | O_WRONLY | O_EXCL;
+  else if (strcmp(f, "as") == 0 || strcmp(f, "sa") == 0) of = O_APPEND | O_CREAT | O_WRONLY | O_SYNC;
+  else if (strcmp(f, "a+") == 0) of = O_APPEND | O_CREAT | O_RDWR;
+  else if (strcmp(f, "ax+") == 0 || strcmp(f, "xa+") == 0) of = O_APPEND | O_CREAT | O_RDWR | O_EXCL;
+  else if (strcmp(f, "as+") == 0 || strcmp(f, "sa+") == 0) of = O_APPEND | O_CREAT | O_RDWR | O_SYNC;
+  else {
+    char msg[128];
+    int len = snprintf(msg, sizeof msg, "The argument 'flags' is invalid. Received '%s'", f);
+    scr_throw_error_msg(SCR_ERR_TYPE, msg, (size_t)len);
+    return 0;
+  }
+  int fd = open(path->data, of | O_BINARY, 0666);
+  if (fd < 0) {
+    scr_fs_throw(errno, "open", path);
+    return 0;
+  }
+  return (double)fd;
+}
+
+/* fs.closeSync(fd) — close(2); failure throws Node's path-less fs error
+ * shape ("EBADF: bad file descriptor, close"). */
+/* fs.readSync(fd, buffer, offset, length) — the 4-argument buffer form.
+ * Node validates offset/length against the buffer before reading and
+ * throws ERR_OUT_OF_RANGE; here the checks clamp to the same contract and
+ * throw the RangeError shape. Returns the byte count read(2) reports;
+ * errors carry the errno name like the other fd operations. */
+double scr_fs_read_sync(double fd, ScrBytes *buf, double offset, double length) {
+  size_t bytelen = buf->len; /* u8 buffers: elem count == byte count */
+  char msg[160];
+  int mlen;
+  /* Node's exact texts: offset validates against MAX_SAFE_INTEGER's range
+   * form, length against the remaining window (validateOffset vs the
+   * buffer-bounds check in fs.readSync). */
+  char numbuf[40];
+  if (offset < 0 || offset > (double)bytelen) {
+    numbuf[scr_f64_to_str(offset, numbuf)] = 0;
+    mlen = snprintf(msg, sizeof msg,
+                    "The value of \"offset\" is out of range. It must be >= 0 && <= 9007199254740991. Received %s",
+                    numbuf);
+    scr_throw_error_msg_code(SCR_ERR_RANGE, msg, (size_t)mlen, "ERR_OUT_OF_RANGE");
+    return 0;
+  }
+  size_t off = (size_t)offset;
+  if (length < 0 || (double)length > (double)(bytelen - off)) {
+    numbuf[scr_f64_to_str(length, numbuf)] = 0;
+    mlen = snprintf(msg, sizeof msg,
+                    "The value of \"length\" is out of range. It must be <= %zu. Received %s",
+                    bytelen - off, numbuf);
+    scr_throw_error_msg_code(SCR_ERR_RANGE, msg, (size_t)mlen, "ERR_OUT_OF_RANGE");
+    return 0;
+  }
+  size_t want = (size_t)length;
+  ssize_t n = read((int)fd, buf->data + off, want);
+  if (n < 0) {
+    int e = errno;
+    char namebuf[16];
+    const char *name = scr_errno_name(e, namebuf, sizeof namebuf);
+    const char *text = scr_errno_text(e);
+    char msg[160];
+    int len = snprintf(msg, sizeof msg, "%s: %s, read", name, text);
+    scr_throw_error_msg_code(SCR_ERR_ERROR, msg, (size_t)len, name);
+    return 0;
+  }
+  return (double)n;
+}
+
+void scr_fs_close(double fd) {
+  if (close((int)fd) != 0) {
+    int e = errno;
+    char namebuf[16];
+    const char *name = scr_errno_name(e, namebuf, sizeof namebuf);
+    const char *text = scr_errno_text(e);
+    char msg[160];
+    int len = snprintf(msg, sizeof msg, "%s: %s, close", name, text);
+    scr_throw_error_msg_code(SCR_ERR_ERROR, msg, (size_t)len, name);
+  }
+}
+
+/* The two-path fs error shape — Node's copyfile errors quote both ends:
+ * "ENOENT: no such file or directory, copyfile 'src' -> 'dest'". */
+static void scr_fs_throw2(int e, const char *op, const ScrStr *src, const ScrStr *dest) {
+  char namebuf[16];
+  const char *name = scr_errno_name(e, namebuf, sizeof namebuf);
+  const char *text = scr_errno_text(e);
+  char srcbuf[PATH_MAX], destbuf[PATH_MAX];
+  const char *shown_src = scr_fs_err_path(src, srcbuf);
+  const char *shown_dest = scr_fs_err_path(dest, destbuf);
+  size_t cap = strlen(name) + strlen(text) + strlen(op) + strlen(shown_src) + strlen(shown_dest) + 16;
+  char *msg = malloc(cap);
+  if (!msg) {
+    scr_trap("scriptc: out of memory\n");
+  }
+  int len = snprintf(msg, cap, "%s: %s, %s '%s' -> '%s'", name, text, op, shown_src, shown_dest);
+  scr_throw_error_msg_code(SCR_ERR_ERROR, msg, (size_t)len, name);
+  free(msg);
+}
+
+/* copyFileSync(src, dest): contents copied into a created-or-truncated
+ * destination carrying the SOURCE's permission bits — libuv's
+ * uv_fs_copyfile behavior behind Node's copyFileSync (umask applies at
+ * creation, like any open(2)). Every failure throws catchably with the
+ * two-path message and the syscall name Node reports ("copyfile"). */
+void scr_fs_copyfile(ScrStr *src, ScrStr *dest) {
+  int in = open(src->data, O_RDONLY | O_BINARY);
+  if (in < 0) {
+    scr_fs_throw2(errno, "copyfile", src, dest);
+    return;
+  }
+  struct stat st;
+  if (fstat(in, &st) != 0) {
+    int e = errno;
+    close(in);
+    scr_fs_throw2(e, "copyfile", src, dest);
+    return;
+  }
+  int out = open(dest->data, O_WRONLY | O_CREAT | O_TRUNC | O_BINARY, st.st_mode & 07777);
+  if (out < 0) {
+    int e = errno;
+    close(in);
+    scr_fs_throw2(e, "copyfile", src, dest);
+    return;
+  }
+  char buf[65536];
+  for (;;) {
+    ssize_t got = read(in, buf, sizeof buf);
+    if (got < 0) {
+      if (errno == EINTR) continue;
+      int e = errno;
+      close(in);
+      close(out);
+      scr_fs_throw2(e, "copyfile", src, dest);
+      return;
+    }
+    if (got == 0) break;
+    ssize_t at = 0;
+    while (at < got) {
+      ssize_t wrote = write(out, buf + at, (size_t)(got - at));
+      if (wrote < 0) {
+        if (errno == EINTR) continue;
+        int e = errno;
+        close(in);
+        close(out);
+        scr_fs_throw2(e, "copyfile", src, dest);
+        return;
+      }
+      at += wrote;
+    }
+  }
+  close(in);
+  if (close(out) != 0) scr_fs_throw2(errno, "copyfile", src, dest);
+}
+
+/* renameSync(old, new): rename(2), Node's two-path error shape ("ENOENT:
+ * no such file or directory, rename 'a' -> 'b'"). */
+void scr_fs_rename(ScrStr *oldpath, ScrStr *newpath) {
+  if (rename(oldpath->data, newpath->data) != 0) {
+    scr_fs_throw2(errno, "rename", oldpath, newpath);
+  }
+}
+
+void scr_fs_rm(ScrStr *path) {
+  /* Node's rmSync: lstat first (a missing path reports the lstat syscall),
+   * refuse directories (Node requires `recursive`, which the scriptc
+   * surface doesn't declare — the message wording diverges from Node's
+   * ERR_FS_EISDIR, see SEMANTICS.md), then unlink. */
+  struct stat st;
+  if (lstat(path->data, &st) != 0) {
+    scr_fs_throw(errno, "lstat", path);
+    return;
+  }
+  if (S_ISDIR(st.st_mode)) {
+    scr_fs_throw(EISDIR, "rm", path);
+    return;
+  }
+  if (unlink(path->data) != 0) scr_fs_throw(errno, "unlink", path);
+}
+
+void scr_fs_rmdir(ScrStr *path) {
+  if (rmdir(path->data) != 0) scr_fs_throw(errno, "rmdir", path);
+}
+
+/* ── fs option forms ─────────────────────────────────────────────────
+ * mkdirSync(p, { recursive: true }), rmSync(p, { recursive, force }),
+ * mkdtempSync(prefix), accessSync(p, mode), and the readFileSync(fd)
+ * forms — the slice real CLIs use. All throw catchably like the rest of
+ * sync fs, with Node's errno/path shapes (verified against Node). */
+
+/* Node's recursive mkdir algorithm: try mkdir; EEXIST is fine iff the
+ * path is a directory (a file target throws EEXIST at that path); ENOENT
+ * creates the parent first and retries. ENOTDIR past a file reports the
+ * FULL requested path, like Node. `path` is a NUL-terminated mutable
+ * buffer of `len` bytes. */
+/* The path separators the RECURSIVE walk recognizes: win32 targets take
+ * both slashes (the path module hands out backslashed paths there);
+ * POSIX '/' only — a backslash is an ordinary filename byte. */
+static bool scr_fs_sep(char c) {
+#ifdef _WIN32
+  if (c == '\\') return true;
+#endif
+  return c == '/';
+}
+
+static void scr_mkdir_rec(char *path, size_t len, mode_t mode) {
+  if (scr_sys_mkdir(path, mode) == 0) return;
+  int e = errno;
+  struct stat st;
+  if (e == EEXIST) {
+    if (stat(path, &st) == 0 && S_ISDIR(st.st_mode)) return;
+  } else if (e == ENOENT) {
+    /* Parent: trim trailing separators, the last component, then the
+     * separator run before it (keep "/" itself). */
+    size_t i = len;
+    while (i > 0 && scr_fs_sep(path[i - 1])) i--;
+    while (i > 0 && !scr_fs_sep(path[i - 1])) i--;
+    while (i > 1 && scr_fs_sep(path[i - 1])) i--;
+    if (i > 0 && i < len) {
+      char saved = path[i];
+      path[i] = 0;
+#ifdef _WIN32
+      /* POSIX mkdir answers ENOTDIR itself when a path component is a
+       * FILE; the CRT answers ENOENT for that too. Node on Windows still
+       * reports ENOTDIR with the full requested path — recover the
+       * distinction from the parent's stat before recursing. */
+      if (stat(path, &st) == 0 && !S_ISDIR(st.st_mode)) {
+        path[i] = saved;
+        ScrStr *full = scr_str_new(path, len);
+        scr_fs_throw(ENOTDIR, "mkdir", full);
+        scr_str_release(full);
+        return;
+      }
+#endif
+      scr_mkdir_rec(path, i, mode);
+      path[i] = saved;
+      if (scr_exc_pending()) return;
+      if (scr_sys_mkdir(path, mode) == 0) return;
+      e = errno;
+      if (e == EEXIST && stat(path, &st) == 0 && S_ISDIR(st.st_mode)) return;
+    }
+  }
+  ScrStr *p = scr_str_new(path, len);
+  scr_fs_throw(e, "mkdir", p);
+  scr_str_release(p);
+}
+
+void scr_fs_mkdir_recursive(ScrStr *path) {
+  char *buf = malloc(path->len + 1);
+  if (!buf) {
+    scr_trap("scriptc: out of memory\n");
+  }
+  memcpy(buf, path->data, path->len + 1); /* ScrStr data is NUL-terminated */
+  scr_mkdir_rec(buf, path->len, 0777);
+  free(buf);
+}
+
+/* mkdirSync(p, { recursive: true, mode }): Node passes the mode to every
+ * directory the walk creates (existing ones keep theirs). */
+void scr_fs_mkdir_recursive_mode(ScrStr *path, double mode) {
+  char *buf = malloc(path->len + 1);
+  if (!buf) {
+    scr_trap("scriptc: out of memory\n");
+  }
+  memcpy(buf, path->data, path->len + 1);
+  scr_mkdir_rec(buf, path->len, (mode_t)mode);
+  free(buf);
+}
+
+/* First failure of an rm walk, recorded instead of thrown so the retry
+ * form can decide (retryable errno + attempts left → sleep and go again)
+ * before anything reaches the exception cell. `path` is +1 when err != 0;
+ * the throwers release it after scr_fs_throw. */
+typedef struct {
+  int err;
+  const char *op;
+  ScrStr *path;
+} ScrRmFail;
+
+static void scr_rm_fail_set(ScrRmFail *f, int err, const char *op, const char *path, size_t len) {
+  if (f->err != 0) return; /* first failure wins, exactly like the old unwind */
+  f->err = err;
+  f->op = op;
+  f->path = scr_str_new(path, len);
+}
+
+/* Post-order tree removal for rmSync's recursive form. Stops at (and
+ * records) the first failure, with the failing path and syscall name. */
+static void scr_rm_tree_e(const char *path, size_t len, ScrRmFail *f) {
+  struct stat st;
+  if (lstat(path, &st) != 0) {
+    scr_rm_fail_set(f, errno, "lstat", path, len);
+    return;
+  }
+  if (!S_ISDIR(st.st_mode)) {
+    if (unlink(path) != 0) scr_rm_fail_set(f, errno, "unlink", path, len);
+    return;
+  }
+  DIR *d = opendir(path);
+  if (!d) {
+    scr_rm_fail_set(f, errno, "scandir", path, len);
+    return;
+  }
+  const struct dirent *ent;
+  while ((ent = readdir(d)) != NULL) {
+    if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
+    size_t namelen = strlen(ent->d_name);
+    char *child = malloc(len + 1 + namelen + 1);
+    if (!child) {
+      scr_trap("scriptc: out of memory\n");
+    }
+    memcpy(child, path, len);
+    child[len] = '/';
+    memcpy(child + len + 1, ent->d_name, namelen + 1);
+    scr_rm_tree_e(child, len + 1 + namelen, f);
+    free(child);
+    if (f->err != 0) {
+      closedir(d);
+      return;
+    }
+  }
+  closedir(d);
+  if (rmdir(path) != 0) scr_rm_fail_set(f, errno, "rmdir", path, len);
+}
+
+/* One rm attempt (the shared core of both option forms): lstat dispatch,
+ * force's ENOENT swallow, the non-recursive directory rejection, and the
+ * tree walk — failures recorded in `f`, never thrown. */
+static void scr_fs_rm_attempt(ScrStr *path, bool recursive, bool force, ScrRmFail *f) {
+  struct stat st;
+  if (lstat(path->data, &st) != 0) {
+    if (force && errno == ENOENT) return; /* Node: force swallows ENOENT */
+    scr_rm_fail_set(f, errno, "lstat", path->data, path->len);
+    return;
+  }
+  if (S_ISDIR(st.st_mode)) {
+    if (!recursive) {
+      /* Node throws a SystemError here (code ERR_FS_EISDIR, syscall "rm",
+       * message "Path is a directory: rm returned EISDIR (is a
+       * directory) <path>" — no "EISDIR:" prefix, path unquoted,
+       * measured) — a class and wording every non-Node lane renders as a
+       * plain Error instead (SEMANTICS.md S073's second sentence). */
+      scr_rm_fail_set(f, EISDIR, "rm", path->data, path->len);
+      return;
+    }
+    scr_rm_tree_e(path->data, path->len, f);
+    return;
+  }
+  if (unlink(path->data) != 0) scr_rm_fail_set(f, errno, "unlink", path->data, path->len);
+}
+
+void scr_fs_rm_opts(ScrStr *path, bool recursive, bool force) {
+  ScrRmFail f = {0, NULL, NULL};
+  scr_fs_rm_attempt(path, recursive, force, &f);
+  if (f.err != 0) {
+    scr_fs_throw(f.err, f.op, f.path);
+    scr_str_release(f.path);
+  }
+}
+
+/* rmSync(p, { recursive, force, maxRetries, retryDelay }): Node retries
+ * the operation on EBUSY/EMFILE/ENFILE/ENOTEMPTY/EPERM up to maxRetries
+ * times, waiting retryDelay ms LONGER on each try (linear backoff — the
+ * fs.rmSync documented semantics). Everything else throws immediately
+ * with the failing path, exactly like the plain options form. */
+void scr_fs_rm_opts_retry(ScrStr *path, bool recursive, bool force, double max_retries, double retry_delay) {
+  long tries = max_retries > 0 ? (long)max_retries : 0;
+  double delay_ms = retry_delay > 0 ? retry_delay : 0;
+  ScrRmFail f = {0, NULL, NULL};
+  for (long attempt = 0;; attempt++) {
+    f.err = 0;
+    f.op = NULL;
+    if (f.path) {
+      scr_str_release(f.path);
+      f.path = NULL;
+    }
+    scr_fs_rm_attempt(path, recursive, force, &f);
+    if (f.err == 0) return;
+    bool retryable = f.err == EBUSY || f.err == EMFILE || f.err == ENFILE ||
+                     f.err == ENOTEMPTY || f.err == EPERM;
+    if (!retryable || attempt >= tries) break;
+    double ms = delay_ms * (double)(attempt + 1);
+    if (ms > 0) {
+      struct timespec ts;
+      ts.tv_sec = (time_t)(ms / 1000.0);
+      ts.tv_nsec = (long)((ms - (double)ts.tv_sec * 1000.0) * 1000000.0);
+      nanosleep(&ts, NULL);
+    }
+  }
+  scr_fs_throw(f.err, f.op, f.path);
+  scr_str_release(f.path);
+}
+
+#ifdef _WIN32
+/* No mkdtemp in the CRT: libuv's own fallback shape — six random
+ * [a-z0-9] name characters from the CSPRNG, retried on EEXIST. */
+static char *scr_win_mkdtemp(char *tmpl) {
+  static const char cs[] = "abcdefghijklmnopqrstuvwxyz0123456789";
+  size_t len = strlen(tmpl);
+  for (int tries = 0; tries < 32; tries++) {
+    unsigned char r[6];
+    arc4random_buf(r, sizeof r);
+    for (size_t i = 0; i < 6; i++) tmpl[len - 6 + i] = cs[r[i] % 36];
+    if (mkdir(tmpl) == 0) return tmpl;
+    if (errno != EEXIST) break;
+  }
+  memcpy(tmpl + len - 6, "XXXXXX", 6); /* the error message shows the template */
+  return NULL;
+}
+#define mkdtemp scr_win_mkdtemp
+#endif
+
+ScrStr *scr_fs_mkdtemp(ScrStr *prefix) {
+  char *tmpl = malloc(prefix->len + 7);
+  if (!tmpl) {
+    scr_trap("scriptc: out of memory\n");
+  }
+  memcpy(tmpl, prefix->data, prefix->len);
+  memcpy(tmpl + prefix->len, "XXXXXX", 7);
+  if (!mkdtemp(tmpl)) {
+    /* Node reports the template, X's included: mkdtemp '/nope/x-XXXXXX' */
+    int e = errno;
+    ScrStr *shown = scr_str_new(tmpl, prefix->len + 6);
+    scr_fs_throw(e, "mkdtemp", shown);
+    scr_str_release(shown);
+    free(tmpl);
+    return NULL;
+  }
+  ScrStr *out = scr_str_new(tmpl, prefix->len + 6);
+  free(tmpl);
+  return out;
+}
+
+void scr_fs_access(ScrStr *path, double mode) {
+  int m = (int)mode;
+#ifdef _WIN32
+  /* The CRT access() rejects X_OK (there is no execute bit); Node on
+   * Windows treats X_OK as F_OK, so mask it down to the R/W bits. */
+  m &= 6;
+#endif
+  if (access(path->data, m) != 0) scr_fs_throw(errno, "access", path);
+}
+
+/* The no-path variant of the fs error shape — Node's fd reads report
+ * "EBADF: bad file descriptor, read" with no quoted path. */
+static void scr_fs_throw_nopath(int e, const char *op) {
+  char namebuf[16];
+  const char *name = scr_errno_name(e, namebuf, sizeof namebuf);
+  const char *text = scr_errno_text(e);
+  char msg[256];
+  int len = snprintf(msg, sizeof msg, "%s: %s, %s", name, text, op);
+  scr_throw_error_msg(SCR_ERR_ERROR, msg, (size_t)len);
+}
+
+/* read(2) loop to EOF from the CURRENT position — Node's
+ * readFileSync(fd) semantics for pipes and files alike (the stdin
+ * pattern: readFileSync(0, "utf8")). Returns the malloc'd buffer and
+ * its length, or NULL with the exception pending. */
+static char *scr_read_fd_all(double fd, size_t *out_len) {
+  size_t cap = 4096, len = 0;
+  char *buf = malloc(cap);
+  if (!buf) {
+    scr_trap("scriptc: out of memory\n");
+  }
+  for (;;) {
+    if (cap - len < 2048) {
+      cap *= 2;
+      char *grown = realloc(buf, cap);
+      if (!grown) {
+        scr_trap("scriptc: out of memory\n");
+      }
+      buf = grown;
+    }
+    ssize_t n = read((int)fd, buf + len, cap - len);
+    if (n < 0) {
+      if (errno == EINTR) continue;
+      int e = errno;
+      free(buf);
+      scr_fs_throw_nopath(e, "read");
+      return NULL;
+    }
+    if (n == 0) break;
+    len += (size_t)n;
+  }
+  *out_len = len;
+  return buf;
+}
+
+ScrStr *scr_fs_read_fd(double fd) {
+  size_t len;
+  char *buf = scr_read_fd_all(fd, &len);
+  if (!buf) return NULL;
+  ScrStr *s = scr_str_new(buf, len);
+  free(buf);
+  return s;
+}
+
+ScrBytes *scr_fs_read_fd_bytes(double fd) {
+  size_t len;
+  char *buf = scr_read_fd_all(fd, &len);
+  if (!buf) return NULL;
+  ScrBytes *b = scr_bytes_new(SCR_BYTES_U8, (double)len);
+  if (len > 0) memcpy(b->data, buf, len);
+  free(buf);
+  return b;
+}
+
+/* ── Atomics.wait: the synchronous-sleep idiom ───────────────────────
+ * Atomics.wait(int32Array, idx, expected, timeoutMs). scriptc has no
+ * threads: nothing can ever notify a waiter, so the spec's behavior for
+ * every compilable program is exactly "compare, then sleep out the
+ * timeout" — "not-equal" immediately when the element differs from
+ * `expected`, "timed-out" after a real nanosleep otherwise ("ok" is
+ * unreachable; the compiler requires the timeout argument, since an
+ * infinite wait here would be a certain deadlock). The sleep resumes
+ * across EINTR so signals don't shorten it. Timeout semantics follow the
+ * spec: NaN/+Infinity would be infinite (compiler-fenced by requiring
+ * the argument, but a runtime NaN clamps to 0 defensively), negatives
+ * clamp to 0. */
+ScrStr *scr_atomics_wait(ScrBytes *arr, double idx, double expected, double timeout_ms) {
+  double have = scr_bytes_get(arr, idx); /* traps out-of-range like every access */
+  /* The comparison is on the stored int32 vs ToInt32(expected). */
+  double t = expected;
+  if (t != t || isinf(t)) t = 0;
+  else {
+    t = trunc(t);
+    t = fmod(t, 4294967296.0);
+    if (t < 0) t += 4294967296.0;
+    if (t >= 2147483648.0) t -= 4294967296.0;
+  }
+  if (have != t) return scr_str_new("not-equal", 9);
+  double ms = timeout_ms;
+  if (ms != ms || ms < 0) ms = 0;
+  if (ms > 0) {
+    struct timespec left = {
+        (time_t)(ms / 1000.0),
+        (long)((ms - (double)(time_t)(ms / 1000.0) * 1000.0) * 1e6),
+    };
+    struct timespec rem;
+    while (nanosleep(&left, &rem) != 0 && errno == EINTR) left = rem;
+  }
+  return scr_str_new("timed-out", 9);
+}
+
+/* ── the tty probes ──────────────────────────────────────────────────── */
+
+bool scr_process_is_tty(double fd) { return isatty((int)fd) != 0; }
+
+/* Terminal width for process.stdout/stderr.columns: ioctl(TIOCGWINSZ) on
+ * the stream's fd, exactly Node's tty.WriteStream source of truth. A
+ * non-TTY stream, or a terminal that refuses the ioctl, answers -1 and
+ * the emitter's union construction turns that into the undefined arm —
+ * Node's missing `.columns` on non-TTY streams. */
+double scr_process_columns(double fd) {
+  if (!isatty((int)fd)) return -1;
+#ifdef _WIN32
+  /* The console buffer's window width — libuv's uv_tty_get_winsize. */
+  HANDLE h = (HANDLE)_get_osfhandle((int)fd);
+  CONSOLE_SCREEN_BUFFER_INFO info;
+  if (h == INVALID_HANDLE_VALUE || !GetConsoleScreenBufferInfo(h, &info)) return -1;
+  return (double)(info.srWindow.Right - info.srWindow.Left + 1);
+#else
+  struct winsize ws;
+  if (ioctl((int)fd, TIOCGWINSZ, &ws) != 0) return -1;
+  return (double)ws.ws_col;
+#endif
+}
+
+/* process.stdin.setRawMode(mode). TTY stdin: libuv's UV_TTY_MODE_RAW
+ * termios flag set — exactly what Node's setRawMode(true) applies — and
+ * setRawMode(false) restores the termios saved at the first raw entry
+ * (libuv's orig_termios), a no-op when raw mode was never entered.
+ * NON-TTY stdin: Node's process.stdin is a Socket with no setRawMode
+ * member at all, so the call throws Node's exact catchable TypeError. */
+#ifdef _WIN32
+static DWORD scr_stdin_cooked;
+static bool scr_stdin_cooked_saved = false;
+
+void scr_process_stdin_set_raw_mode(bool raw) {
+  if (!isatty(0)) {
+    const char msg[] = "process.stdin.setRawMode is not a function";
+    scr_throw_error_msg(SCR_ERR_TYPE, msg, sizeof msg - 1);
+    return;
+  }
+  /* libuv's uv_tty_set_mode(UV_TTY_MODE_RAW) console half: drop line
+   * buffering, echo, and Ctrl-C cooking; restore the entry mode on the
+   * way back — the termios save/restore shape, translated. */
+  HANDLE h = (HANDLE)_get_osfhandle(0);
+  DWORD mode;
+  if (h == INVALID_HANDLE_VALUE || !GetConsoleMode(h, &mode)) return;
+  if (raw) {
+    if (!scr_stdin_cooked_saved) {
+      scr_stdin_cooked = mode;
+      scr_stdin_cooked_saved = true;
+    }
+    mode &= ~(DWORD)(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT);
+    (void)SetConsoleMode(h, mode);
+  } else if (scr_stdin_cooked_saved) {
+    (void)SetConsoleMode(h, scr_stdin_cooked);
+  }
+}
+#else
+static struct termios scr_stdin_cooked;
+static bool scr_stdin_cooked_saved = false;
+
+void scr_process_stdin_set_raw_mode(bool raw) {
+  if (!isatty(0)) {
+    const char msg[] = "process.stdin.setRawMode is not a function";
+    scr_throw_error_msg(SCR_ERR_TYPE, msg, sizeof msg - 1);
+    return;
+  }
+  if (raw) {
+    struct termios t;
+    if (tcgetattr(0, &t) != 0) return;
+    if (!scr_stdin_cooked_saved) {
+      scr_stdin_cooked = t;
+      scr_stdin_cooked_saved = true;
+    }
+    /* libuv uv__tty_make_raw (UV_TTY_MODE_RAW) */
+    t.c_iflag &= (tcflag_t)~(BRKINT | ICRNL | INPCK | ISTRIP | IXON);
+    t.c_oflag |= (tcflag_t)ONLCR;
+    t.c_cflag |= (tcflag_t)CS8;
+    t.c_lflag &= (tcflag_t)~(ECHO | ICANON | IEXTEN | ISIG);
+    t.c_cc[VMIN] = 1;
+    t.c_cc[VTIME] = 0;
+    (void)tcsetattr(0, TCSADRAIN, &t);
+  } else if (scr_stdin_cooked_saved) {
+    (void)tcsetattr(0, TCSADRAIN, &scr_stdin_cooked);
+  }
+}
+#endif /* _WIN32 */
+
+/* Node's destroy() tears down the stream: the events unit (scr_events.c)
+ * drops every stdin listener, stops watching fd 0, and ends a running
+ * for-await — nothing fires after, and the loop stops keeping the
+ * process alive for stdin. With the events unit not linked there is
+ * nothing to tear down and the call is a no-op, as before. */
+void scr_process_stdin_destroy(void) {
+  if (scr_stdin_destroy_hook != NULL) scr_stdin_destroy_hook();
+}
+
+/* ── Stats values ────────────────────────────────────────────────────
+ * An immutable snapshot of stat(2) results — the slice the lowered
+ * surface exposes (isFile/isDirectory/size). statSync THROWS like the
+ * other sync fs calls; the promise form rejects (see the fsp section). */
+
+struct ScrStats {
+  size_t rc;
+  bool is_file;
+  bool is_dir;
+  bool is_symlink; /* lstat only — a followed stat never sees one */
+  double size;
+  double mtime_ms; /* milliseconds with the nanosecond fraction (Node) */
+};
+
+ScrStats *scr_stats_retain(ScrStats *s) {
+  if (s->rc != SIZE_MAX) s->rc++;
+  return s;
+}
+
+void scr_stats_release(ScrStats *s) {
+  if (!s || s->rc == SIZE_MAX) return;
+  if (--s->rc == 0) free(s);
+}
+
+void *scr_stats_retain_v(void *p) { return scr_stats_retain(p); }
+void scr_stats_release_v(void *p) { scr_stats_release(p); }
+
+bool scr_stats_is_file(ScrStats *s) { return s->is_file; }
+bool scr_stats_is_dir(ScrStats *s) { return s->is_dir; }
+bool scr_stats_is_symlink(ScrStats *s) { return s->is_symlink; }
+double scr_stats_size(ScrStats *s) { return s->size; }
+double scr_stats_mtime_ms(ScrStats *s) { return s->mtime_ms; }
+
+static ScrStats *scr_stats_of(const struct stat *st) {
+  ScrStats *s = malloc(sizeof(ScrStats));
+  if (!s) {
+    scr_trap("scriptc: out of memory\n");
+  }
+  s->rc = 1;
+  s->is_file = S_ISREG(st->st_mode);
+  s->is_dir = S_ISDIR(st->st_mode);
+#if defined(_WIN32)
+  /* CRT stat has no symlink view (lstat above degrades to stat) and no
+   * sub-second mtime — whole seconds where Node reads the FILETIME's
+   * 100ns units (divergence: mtimeMs precision; mechanical fix is
+   * GetFileAttributesEx). */
+  s->is_symlink = false;
+  s->mtime_ms = (double)st->st_mtime * 1000.0;
+#else
+  s->is_symlink = S_ISLNK(st->st_mode);
+#if defined(__APPLE__)
+  s->mtime_ms = (double)st->st_mtimespec.tv_sec * 1000.0 +
+                (double)st->st_mtimespec.tv_nsec / 1e6;
+#else
+  s->mtime_ms = (double)st->st_mtim.tv_sec * 1000.0 +
+                (double)st->st_mtim.tv_nsec / 1e6;
+#endif
+#endif
+  s->size = (double)st->st_size;
+  return s;
+}
+
+ScrStats *scr_fs_stat(ScrStr *path) {
+  struct stat st;
+  if (stat(path->data, &st) != 0) { /* follows symlinks, like Node's statSync */
+    scr_fs_throw(errno, "stat", path);
+    return NULL;
+  }
+  return scr_stats_of(&st);
+}
+
+ScrStats *scr_fs_lstat(ScrStr *path) {
+  struct stat st;
+  if (lstat(path->data, &st) != 0) { /* no follow; Node reports lstat */
+    scr_fs_throw(errno, "lstat", path);
+    return NULL;
+  }
+  return scr_stats_of(&st);
+}
+
+ScrArr *scr_fs_readdir(ScrStr *path) {
+  DIR *d = opendir(path->data);
+  if (!d) {
+    scr_fs_throw(errno, "scandir", path); /* Node reports scandir */
+    return NULL;
+  }
+  ScrArr *arr = scr_arr_new(SCR_ELEM_STR, 8);
+  const struct dirent *ent;
+  while ((ent = readdir(d)) != NULL) {
+    if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
+    scr_arr_push_ref(arr, scr_str_new(ent->d_name, strlen(ent->d_name)));
+  }
+  closedir(d);
+  return arr; /* OS order, exactly like Node (unsorted) */
+}
+
+/* ── the withFileTypes scandir snapshot ──────────────────────────────
+ * One readdir pass capturing name + entry kind for the emitter's Dirent
+ * assembly (scr_runtime.h has the contract). Kinds are libuv's UV_DIRENT
+ * encoding; DT_UNKNOWN (filesystems that don't fill d_type) falls back
+ * to lstat(2) on the joined path — Node's own getDirents rule (a failed
+ * lstat leaves 0/unknown: every is*() probe answers false, like Node's
+ * Dirent over an UNKNOWN row it could not stat). */
+
+struct ScrScandir {
+  size_t len, cap;
+  ScrStr **names;
+  unsigned char *kinds;
+};
+
+static unsigned char scr_dirent_kind_of_mode(mode_t m) {
+  if (S_ISREG(m)) return 1;
+  if (S_ISDIR(m)) return 2;
+#ifdef S_ISLNK /* no symlink/socket bits in the CRT's stat */
+  if (S_ISLNK(m)) return 3;
+#endif
+  if (S_ISFIFO(m)) return 4;
+#ifdef S_ISSOCK
+  if (S_ISSOCK(m)) return 5;
+#endif
+  if (S_ISCHR(m)) return 6;
+  if (S_ISBLK(m)) return 7;
+  return 0;
+}
+
+ScrScandir *scr_fs_scandir(ScrStr *path) {
+  DIR *d = opendir(path->data);
+  if (!d) {
+    scr_fs_throw(errno, "scandir", path); /* Node reports scandir */
+    return NULL;
+  }
+  ScrScandir *s = malloc(sizeof *s);
+  if (!s) {
+    scr_trap("scriptc: out of memory\n");
+  }
+  s->len = 0;
+  s->cap = 8;
+  s->names = malloc(s->cap * sizeof *s->names);
+  s->kinds = malloc(s->cap);
+  if (!s->names || !s->kinds) {
+    scr_trap("scriptc: out of memory\n");
+  }
+  const struct dirent *ent;
+  while ((ent = readdir(d)) != NULL) {
+    if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
+    unsigned char kind;
+#ifdef DT_REG
+    switch (ent->d_type) {
+      case DT_REG: kind = 1; break;
+      case DT_DIR: kind = 2; break;
+      case DT_LNK: kind = 3; break;
+      case DT_FIFO: kind = 4; break;
+      case DT_SOCK: kind = 5; break;
+      case DT_CHR: kind = 6; break;
+      case DT_BLK: kind = 7; break;
+      default: { /* DT_UNKNOWN: the lstat fallback */
+        char buf[4096];
+        int w = snprintf(buf, sizeof buf, "%s/%s", path->data, ent->d_name);
+        struct stat st;
+        kind = (w > 0 && (size_t)w < sizeof buf && lstat(buf, &st) == 0)
+                   ? scr_dirent_kind_of_mode(st.st_mode)
+                   : 0;
+        break;
+      }
+    }
+#else
+    { /* mingw dirent has no d_type: every row takes the stat fallback
+       * (lstat degrades to stat on Windows — see the include seam). */
+      char buf[4096];
+      int w = snprintf(buf, sizeof buf, "%s/%s", path->data, ent->d_name);
+      struct stat st;
+      kind = (w > 0 && (size_t)w < sizeof buf && lstat(buf, &st) == 0)
+                 ? scr_dirent_kind_of_mode(st.st_mode)
+                 : 0;
+    }
+#endif
+    if (s->len == s->cap) {
+      s->cap *= 2;
+      s->names = realloc(s->names, s->cap * sizeof *s->names);
+      s->kinds = realloc(s->kinds, s->cap);
+      if (!s->names || !s->kinds) {
+        scr_trap("scriptc: out of memory\n");
+      }
+    }
+    s->names[s->len] = scr_str_new(ent->d_name, strlen(ent->d_name));
+    s->kinds[s->len] = kind;
+    s->len++;
+  }
+  closedir(d);
+  return s;
+}
+
+size_t scr_fs_scandir_count(const ScrScandir *s) { return s->len; }
+
+ScrStr *scr_fs_scandir_name(const ScrScandir *s, size_t i) {
+  return scr_str_retain(s->names[i]);
+}
+
+double scr_fs_scandir_type(const ScrScandir *s, size_t i) { return (double)s->kinds[i]; }
+
+void scr_fs_scandir_free(ScrScandir *s) {
+  for (size_t i = 0; i < s->len; i++) scr_str_release(s->names[i]);
+  free(s->names);
+  free(s->kinds);
+  free(s);
+}
+
+/* ── node:crypto (the string-producing slice) ────────────────────────
+ * Buffers aren't representable, so the lowered surface is exactly the
+ * string-producing forms: randomUUID(), and the COMPOSED pattern
+ * randomBytes(n).toString("hex"|"base64") — one libCall, the Buffer never
+ * escapes. Randomness comes from arc4random_buf (the CSPRNG both macOS
+ * and modern glibc provide). */
+
+/* ── the scalar Math statics ─────────────────────────────────────────
+ * Math.min/max at two arguments: the ECMA folds — C's fmin/fmax are NOT
+ * these (they return the non-NaN operand where JS lets NaN poison, and
+ * leave the ±0 order unspecified). Math.random(): a uniform double in
+ * [0,1) at the spec's 53-bit granularity, drawn from arc4random_buf —
+ * the same CSPRNG behind the crypto lowerings. Same distribution as
+ * Node's, necessarily a different sequence (SEMANTICS.md S068); range and
+ * granularity are pinned differentially by invariant, not by bytes. */
+
+/* min, max and round are scr_jsmath.h's (shared with the wasm engine). */
+#define SCR_JSMATH_LIB
+#include "shared/scr_jsmath.h"
+
+double scr_math_random(void) {
+  uint64_t r;
+  arc4random_buf(&r, sizeof r);
+  /* The top 53 bits scaled by 2^-53: every representable k/2^53 in [0,1)
+   * is equally likely — V8's own construction. */
+  return (double)(r >> 11) * 0x1.0p-53;
+}
+
+/* ── the rest of Math, as Node computes it (SEMANTICS.md S100) ─────────
+ * The twenty transcendentals are V8's own ieee754.cc, compiled as C++
+ * (scr_ieee754.cc, the scr_ieee754_* exports). These are the members V8
+ * computes in its builtins rather than in ieee754.cc; the WasmGC tier
+ * computes the same arms (backend/wasm/assembler/scalar/math.ts: emitMath,
+ * emitHypot, f16roundHelper; scalar/pow.ts: jsPowHelper). */
+
+/* pow, hypot, sign and f16round are scr_jsmath.h's. */
+
+/* Math.fround: the binary32 rounding (ties to even) and back, the
+ * conversion instructions V8 emits. */
+double scr_math_fround(double x) { return (double)(float)x; }
+
+static uint32_t scr_to_uint32(double d);
+static double scr_bits_as_int32(uint32_t u);
+
+/* Math.clz32: the leading zeros of ToUint32(x) (32 for 0). */
+double scr_math_clz32(double x) {
+  uint32_t u = scr_to_uint32(x);
+  return u == 0 ? 32.0 : (double)__builtin_clz(u);
+}
+
+/* Math.imul: ToInt32(a) * ToInt32(b) modulo 2^32, as an Int32. */
+double scr_math_imul(double a, double b) {
+  return scr_bits_as_int32(scr_to_uint32(a) * scr_to_uint32(b));
+}
+
+ScrStr *scr_crypto_random_uuid(void) {
+  unsigned char b[16];
+  arc4random_buf(b, sizeof b);
+  b[6] = (unsigned char)((b[6] & 0x0f) | 0x40); /* version 4 */
+  b[8] = (unsigned char)((b[8] & 0x3f) | 0x80); /* variant 10xx */
+  char out[37];
+  static const char hex[] = "0123456789abcdef";
+  size_t o = 0;
+  for (size_t i = 0; i < 16; i++) {
+    if (i == 4 || i == 6 || i == 8 || i == 10) out[o++] = '-';
+    out[o++] = hex[b[i] >> 4];
+    out[o++] = hex[b[i] & 0x0f];
+  }
+  return scr_str_new(out, 36);
+}
+
+/* randomBytes(n).toString(enc): n truncates like Node's (1.5 → 1 byte);
+ * out-of-range n THROWS Node's RangeError verbatim. enc is "hex" or
+ * "base64" (the compiler fences other encodings at the call site). */
+ScrStr *scr_crypto_random_string(double n, ScrStr *enc) {
+  if (!(n >= 0 && n <= 2147483647)) {
+    char num[32];
+    size_t numlen = scr_f64_to_str(n, num);
+    char msg[128];
+    int mlen = snprintf(msg, sizeof msg,
+                        "The value of \"size\" is out of range. It must be >= 0 && <= 2147483647. Received %.*s",
+                        (int)numlen, num);
+    scr_throw_error_msg_code(SCR_ERR_RANGE, msg, (size_t)mlen, "ERR_OUT_OF_RANGE");
+    return NULL;
+  }
+  size_t size = (size_t)n;
+  unsigned char *bytes = malloc(size ? size : 1);
+  if (!bytes) {
+    scr_trap("scriptc: out of memory\n");
+  }
+  arc4random_buf(bytes, size);
+  ScrStr *out;
+  if (enc->len == 3 && memcmp(enc->data, "hex", 3) == 0) {
+    static const char hex[] = "0123456789abcdef";
+    char *buf = malloc(size * 2 + 1);
+    if (!buf) {
+      scr_trap("scriptc: out of memory\n");
+    }
+    for (size_t i = 0; i < size; i++) {
+      buf[i * 2] = hex[bytes[i] >> 4];
+      buf[i * 2 + 1] = hex[bytes[i] & 0x0f];
+    }
+    out = scr_str_new(buf, size * 2);
+    free(buf);
+  } else {
+    /* base64, standard alphabet, '=' padded — Buffer.toString("base64"). */
+    static const char b64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    size_t outlen = (size + 2) / 3 * 4;
+    char *buf = malloc(outlen + 1);
+    if (!buf) {
+      scr_trap("scriptc: out of memory\n");
+    }
+    size_t o = 0;
+    for (size_t i = 0; i < size; i += 3) {
+      unsigned v = (unsigned)bytes[i] << 16;
+      if (i + 1 < size) v |= (unsigned)bytes[i + 1] << 8;
+      if (i + 2 < size) v |= (unsigned)bytes[i + 2];
+      buf[o++] = b64[(v >> 18) & 63];
+      buf[o++] = b64[(v >> 12) & 63];
+      buf[o++] = i + 1 < size ? b64[(v >> 6) & 63] : '=';
+      buf[o++] = i + 2 < size ? b64[v & 63] : '=';
+    }
+    out = scr_str_new(buf, o);
+    free(buf);
+  }
+  free(bytes);
+  return out;
+}
+
+/* ── SHA-256 (FIPS 180-4) — the composed createHash chain ────────────
+ * createHash("sha256").update(data).digest("hex") fuses into one call in
+ * the compiler (the Hash handle never materializes), so the runtime
+ * surface is just hash-these-bytes-to-hex. Straightforward FIPS 180-4
+ * implementation; the differential corpus pins it against Node's own
+ * digests. */
+
+static const uint32_t scr_sha256_k[64] = {
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,
+    0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
+    0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
+    0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+    0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
+    0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
+
+static uint32_t scr_sha256_rotr(uint32_t x, unsigned n) {
+  return (x >> n) | (x << (32 - n));
+}
+
+static void scr_sha256_block(uint32_t h[8], const unsigned char *p) {
+  uint32_t w[64];
+  for (int i = 0; i < 16; i++) {
+    w[i] = ((uint32_t)p[i * 4] << 24) | ((uint32_t)p[i * 4 + 1] << 16) |
+           ((uint32_t)p[i * 4 + 2] << 8) | (uint32_t)p[i * 4 + 3];
+  }
+  for (int i = 16; i < 64; i++) {
+    uint32_t s0 = scr_sha256_rotr(w[i - 15], 7) ^ scr_sha256_rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+    uint32_t s1 = scr_sha256_rotr(w[i - 2], 17) ^ scr_sha256_rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+    w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+  }
+  uint32_t a = h[0], b = h[1], c = h[2], d = h[3];
+  uint32_t e = h[4], f = h[5], g = h[6], hh = h[7];
+  for (int i = 0; i < 64; i++) {
+    uint32_t s1 = scr_sha256_rotr(e, 6) ^ scr_sha256_rotr(e, 11) ^ scr_sha256_rotr(e, 25);
+    uint32_t ch = (e & f) ^ (~e & g);
+    uint32_t t1 = hh + s1 + ch + scr_sha256_k[i] + w[i];
+    uint32_t s0 = scr_sha256_rotr(a, 2) ^ scr_sha256_rotr(a, 13) ^ scr_sha256_rotr(a, 22);
+    uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
+    uint32_t t2 = s0 + maj;
+    hh = g; g = f; f = e; e = d + t1;
+    d = c; c = b; b = a; a = t1 + t2;
+  }
+  h[0] += a; h[1] += b; h[2] += c; h[3] += d;
+  h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+}
+
+/* Final block(s) shared shape: the 0x80 terminator, zero padding, 64-bit
+ * big-endian bit length (FIPS 180-4 — SHA-1 and SHA-256 pad alike). */
+static size_t scr_sha256_digest(const unsigned char *data, size_t len, unsigned char out[32]) {
+  uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+                   0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+  size_t i = 0;
+  for (; i + 64 <= len; i += 64) scr_sha256_block(h, data + i);
+  unsigned char tail[128];
+  size_t rem = len - i;
+  memcpy(tail, data + i, rem);
+  tail[rem] = 0x80;
+  size_t pad = (rem + 1 + 8 <= 64) ? 64 : 128;
+  memset(tail + rem + 1, 0, pad - rem - 1 - 8);
+  uint64_t bits = (uint64_t)len * 8;
+  for (int b = 0; b < 8; b++) tail[pad - 1 - b] = (unsigned char)(bits >> (8 * b));
+  scr_sha256_block(h, tail);
+  if (pad == 128) scr_sha256_block(h, tail + 64);
+  for (int j = 0; j < 8; j++) {
+    for (int b = 0; b < 4; b++) out[j * 4 + b] = (unsigned char)(h[j] >> (24 - 8 * b));
+  }
+  return 32;
+}
+
+/* ── SHA-1 (FIPS 180-4) — the RFC 6455 Sec-WebSocket-Accept hash ────── */
+
+static void scr_sha1_block(uint32_t h[5], const unsigned char *p) {
+  uint32_t w[80];
+  for (int i = 0; i < 16; i++) {
+    w[i] = ((uint32_t)p[i * 4] << 24) | ((uint32_t)p[i * 4 + 1] << 16) |
+           ((uint32_t)p[i * 4 + 2] << 8) | (uint32_t)p[i * 4 + 3];
+  }
+  for (int i = 16; i < 80; i++) {
+    uint32_t x = w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16];
+    w[i] = (x << 1) | (x >> 31);
+  }
+  uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
+  for (int i = 0; i < 80; i++) {
+    uint32_t f, k;
+    if (i < 20) { f = (b & c) | (~b & d); k = 0x5a827999; }
+    else if (i < 40) { f = b ^ c ^ d; k = 0x6ed9eba1; }
+    else if (i < 60) { f = (b & c) | (b & d) | (c & d); k = 0x8f1bbcdc; }
+    else { f = b ^ c ^ d; k = 0xca62c1d6; }
+    uint32_t t = ((a << 5) | (a >> 27)) + f + e + k + w[i];
+    e = d; d = c; c = ((b << 30) | (b >> 2)); b = a; a = t;
+  }
+  h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e;
+}
+
+static size_t scr_sha1_digest(const unsigned char *data, size_t len, unsigned char out[32]) {
+  uint32_t h[5] = {0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0};
+  size_t i = 0;
+  for (; i + 64 <= len; i += 64) scr_sha1_block(h, data + i);
+  unsigned char tail[128];
+  size_t rem = len - i;
+  memcpy(tail, data + i, rem);
+  tail[rem] = 0x80;
+  size_t pad = (rem + 1 + 8 <= 64) ? 64 : 128;
+  memset(tail + rem + 1, 0, pad - rem - 1 - 8);
+  uint64_t bits = (uint64_t)len * 8;
+  for (int b = 0; b < 8; b++) tail[pad - 1 - b] = (unsigned char)(bits >> (8 * b));
+  scr_sha1_block(h, tail);
+  if (pad == 128) scr_sha1_block(h, tail + 64);
+  for (int j = 0; j < 5; j++) {
+    for (int b = 0; b < 4; b++) out[j * 4 + b] = (unsigned char)(h[j] >> (24 - 8 * b));
+  }
+  return 20;
+}
+
+/* The digest's encoding: "hex" or "base64" (compiler-fenced literals). */
+static ScrStr *scr_digest_encode(const unsigned char *d, size_t n, const ScrStr *enc) {
+  if (enc->len == 3 && memcmp(enc->data, "hex", 3) == 0) {
+    static const char hex[] = "0123456789abcdef";
+    char buf[64];
+    for (size_t i = 0; i < n; i++) {
+      buf[i * 2] = hex[d[i] >> 4];
+      buf[i * 2 + 1] = hex[d[i] & 0x0f];
+    }
+    return scr_str_new(buf, n * 2);
+  }
+  /* base64, standard alphabet, '=' padded — Buffer.toString("base64"). */
+  static const char b64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  char buf[48];
+  size_t o = 0;
+  for (size_t i = 0; i < n; i += 3) {
+    unsigned v = (unsigned)d[i] << 16;
+    if (i + 1 < n) v |= (unsigned)d[i + 1] << 8;
+    if (i + 2 < n) v |= (unsigned)d[i + 2];
+    buf[o++] = b64[(v >> 18) & 63];
+    buf[o++] = b64[(v >> 12) & 63];
+    buf[o++] = i + 1 < n ? b64[(v >> 6) & 63] : '=';
+    buf[o++] = i + 2 < n ? b64[v & 63] : '=';
+  }
+  return scr_str_new(buf, o);
+}
+
+/* ── MD5 (RFC 1321) — island npm code only (the static frontend fences
+ * every non-SHA algorithm literal; published packages hash cache keys and
+ * etags with md5, so the island's createHash carries it). ─────────── */
+
+static const uint32_t scr_md5_k[64] = {
+    0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a,
+    0xa8304613, 0xfd469501, 0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be,
+    0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821, 0xf61e2562, 0xc040b340,
+    0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
+    0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8,
+    0x676f02d9, 0x8d2a4c8a, 0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c,
+    0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70, 0x289b7ec6, 0xeaa127fa,
+    0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
+    0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92,
+    0xffeff47d, 0x85845dd1, 0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1,
+    0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391};
+static const unsigned char scr_md5_r[64] = {
+    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+    5, 9,  14, 20, 5, 9,  14, 20, 5, 9,  14, 20, 5, 9,  14, 20,
+    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+    6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21};
+
+static void scr_md5_block(uint32_t h[4], const unsigned char *p) {
+  uint32_t m[16];
+  for (int i = 0; i < 16; i++) {
+    m[i] = (uint32_t)p[i * 4] | ((uint32_t)p[i * 4 + 1] << 8) |
+           ((uint32_t)p[i * 4 + 2] << 16) | ((uint32_t)p[i * 4 + 3] << 24);
+  }
+  uint32_t a = h[0], b = h[1], c = h[2], d = h[3];
+  for (int i = 0; i < 64; i++) {
+    uint32_t f, g;
+    if (i < 16) { f = (b & c) | (~b & d); g = (uint32_t)i; }
+    else if (i < 32) { f = (d & b) | (~d & c); g = (5u * i + 1) & 15; }
+    else if (i < 48) { f = b ^ c ^ d; g = (3u * i + 5) & 15; }
+    else { f = c ^ (b | ~d); g = (7u * i) & 15; }
+    uint32_t t = d;
+    d = c;
+    c = b;
+    uint32_t x = a + f + scr_md5_k[i] + m[g];
+    b = b + ((x << scr_md5_r[i]) | (x >> (32 - scr_md5_r[i])));
+    a = t;
+  }
+  h[0] += a; h[1] += b; h[2] += c; h[3] += d;
+}
+
+static size_t scr_md5_digest(const unsigned char *data, size_t len, unsigned char out[32]) {
+  uint32_t h[4] = {0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476};
+  size_t i = 0;
+  for (; i + 64 <= len; i += 64) scr_md5_block(h, data + i);
+  unsigned char tail[128];
+  size_t rem = len - i;
+  memcpy(tail, data + i, rem);
+  tail[rem] = 0x80;
+  size_t pad = (rem + 1 + 8 <= 64) ? 64 : 128;
+  memset(tail + rem + 1, 0, pad - rem - 1 - 8);
+  uint64_t bits = (uint64_t)len * 8;
+  for (int b = 0; b < 8; b++) tail[pad - 8 + b] = (unsigned char)(bits >> (8 * b));
+  scr_md5_block(h, tail);
+  if (pad == 128) scr_md5_block(h, tail + 64);
+  for (int j = 0; j < 4; j++) {
+    for (int b = 0; b < 4; b++) out[j * 4 + b] = (unsigned char)(h[j] >> (8 * b));
+  }
+  return 16;
+}
+
+/* One-shot digest by algorithm name — the island crypto shim's bridge
+ * (createHash concatenates its update() chunks JS-side). Returns the
+ * digest length, 0 for an unknown algorithm. */
+size_t scr_crypto_digest_raw(const char *alg, const unsigned char *data, size_t len,
+                             unsigned char out[32]) {
+  if (strcmp(alg, "sha256") == 0) return scr_sha256_digest(data, len, out);
+  if (strcmp(alg, "sha1") == 0) return scr_sha1_digest(data, len, out);
+  if (strcmp(alg, "md5") == 0) return scr_md5_digest(data, len, out);
+  return 0;
+}
+
+/* HMAC (RFC 2104) over the same digests — block size 64 for all three. */
+size_t scr_crypto_hmac_raw(const char *alg, const unsigned char *key, size_t keylen,
+                           const unsigned char *data, size_t len, unsigned char out[32]) {
+  unsigned char kblock[64];
+  unsigned char kd[32];
+  if (keylen > 64) {
+    size_t kn = scr_crypto_digest_raw(alg, key, keylen, kd);
+    if (kn == 0) return 0;
+    memset(kblock, 0, 64);
+    memcpy(kblock, kd, kn);
+  } else {
+    memset(kblock, 0, 64);
+    memcpy(kblock, key, keylen);
+  }
+  unsigned char *inner = malloc(64 + len);
+  if (!inner) return 0;
+  for (int i = 0; i < 64; i++) inner[i] = kblock[i] ^ 0x36;
+  memcpy(inner + 64, data, len);
+  unsigned char ih[32];
+  size_t in = scr_crypto_digest_raw(alg, inner, 64 + len, ih);
+  free(inner);
+  if (in == 0) return 0;
+  unsigned char outer[96];
+  for (int i = 0; i < 64; i++) outer[i] = kblock[i] ^ 0x5c;
+  memcpy(outer + 64, ih, in);
+  return scr_crypto_digest_raw(alg, outer, 64 + in, out);
+}
+
+static ScrStr *scr_hash_digest_raw(const ScrStr *alg, const unsigned char *data, size_t len,
+                                    const ScrStr *enc) {
+  unsigned char d[32];
+  /* sha1 or sha256 — the compiler fences every other algorithm literal. */
+  size_t n = (alg->len == 4 && memcmp(alg->data, "sha1", 4) == 0)
+                 ? scr_sha1_digest(data, len, d)
+                 : scr_sha256_digest(data, len, d);
+  return scr_digest_encode(d, n, enc);
+}
+
+/* Strings hash their UTF-8 bytes (Node's default input encoding — ScrStr
+ * storage IS utf8, so the bytes are the string's own). Borrowed; +1. */
+ScrStr *scr_crypto_hash_digest_str(ScrStr *alg, ScrStr *data, ScrStr *enc) {
+  return scr_hash_digest_raw(alg, (const unsigned char *)data->data, data->len, enc);
+}
+
+ScrStr *scr_crypto_hash_digest_bytes(ScrStr *alg, ScrBytes *data, ScrStr *enc) {
+  return scr_hash_digest_raw(alg, data->data, data->len * scr_bytes_elem_size(data->elem), enc);
+}
+
+/* The composed `new crypto.X509Certificate(data).fingerprint` read, fused
+ * by the compiler (no certificate handle exists). Node's .fingerprint IS
+ * the SHA-1 of the certificate's DER bytes, uppercase colon-separated —
+ * pinned against Node. Accepts what Node's constructor accepts from the
+ * fs.readFileSync idiom: PEM (the armor's base64 body decodes to DER,
+ * Node-leniently — whitespace skipped) or raw DER (a leading SEQUENCE
+ * tag). Anything else throws Node's exact PEM error (Error, code
+ * ERR_OSSL_PEM_NO_START_LINE). Input borrowed; result +1. */
+static ScrStr *scr_x509_fingerprint_raw(const uint8_t *in, size_t n);
+
+ScrStr *scr_crypto_x509_fingerprint(ScrBytes *data) {
+  return scr_x509_fingerprint_raw(data->data, data->len * scr_bytes_elem_size(data->elem));
+}
+
+/* The string-input form (readFileSync(path, "utf-8") — PEM text; ScrStr
+ * storage IS the bytes). */
+ScrStr *scr_crypto_x509_fingerprint_str(ScrStr *pem) {
+  return scr_x509_fingerprint_raw((const uint8_t *)pem->data, pem->len);
+}
+
+/* PEM armor → DER (or raw-DER passthrough), the shared front half of
+ * every X509Certificate member. On success `*der`/`*der_len` hold the
+ * certificate bytes and `*decoded` the malloc'd base64 buffer to free
+ * (NULL for raw-DER input); unparseable input throws Node's exact PEM
+ * error and answers false with the exception pending. */
+static bool scr_x509_der(const uint8_t *in, size_t n, const uint8_t **der, size_t *der_len,
+                          uint8_t **decoded) {
+  static const char begin[] = "-----BEGIN CERTIFICATE-----";
+  static const char end[] = "-----END CERTIFICATE-----";
+  *der = NULL;
+  *der_len = 0;
+  *decoded = NULL;
+  /* PEM: base64-decode the armor's body. */
+  const uint8_t *b = NULL;
+  for (size_t i = 0; i + sizeof begin - 1 <= n; i++) {
+    if (memcmp(in + i, begin, sizeof begin - 1) == 0) {
+      b = in + i + sizeof begin - 1;
+      break;
+    }
+  }
+  if (b != NULL) {
+    const uint8_t *stop = in + n;
+    for (const uint8_t *p = b; p + sizeof end - 1 <= in + n; p++) {
+      if (memcmp(p, end, sizeof end - 1) == 0) {
+        stop = p;
+        break;
+      }
+    }
+    uint8_t *out = malloc(((size_t)(stop - b) / 4 + 1) * 3 + 3);
+    if (!out) {
+      scr_trap("scriptc: out of memory\n");
+    }
+    size_t o = 0;
+    unsigned acc = 0;
+    int have = 0;
+    for (const uint8_t *p = b; p < stop; p++) {
+      int v;
+      uint8_t c = *p;
+      if (c >= 'A' && c <= 'Z') v = c - 'A';
+      else if (c >= 'a' && c <= 'z') v = c - 'a' + 26;
+      else if (c >= '0' && c <= '9') v = c - '0' + 52;
+      else if (c == '+') v = 62;
+      else if (c == '/') v = 63;
+      else continue; /* whitespace, '=' */
+      acc = (acc << 6) | (unsigned)v;
+      if (++have == 4) {
+        out[o++] = (uint8_t)(acc >> 16);
+        out[o++] = (uint8_t)(acc >> 8);
+        out[o++] = (uint8_t)acc;
+        acc = 0;
+        have = 0;
+      }
+    }
+    if (have == 2) out[o++] = (uint8_t)(acc >> 4);
+    else if (have == 3) {
+      out[o++] = (uint8_t)(acc >> 10);
+      out[o++] = (uint8_t)(acc >> 2);
+    }
+    *decoded = out;
+    *der = out;
+    *der_len = o;
+    return true;
+  }
+  if (n > 0 && in[0] == 0x30) {
+    /* Raw DER: the certificate SEQUENCE. */
+    *der = in;
+    *der_len = n;
+    return true;
+  }
+  scr_throw_error_msg_code(SCR_ERR_ERROR,
+                            "error:0480006C:PEM routines::no start line",
+                            42, "ERR_OSSL_PEM_NO_START_LINE");
+  return false; /* exception pending */
+}
+
+static ScrStr *scr_x509_fingerprint_raw(const uint8_t *in, size_t n) {
+  const uint8_t *der;
+  size_t der_len;
+  uint8_t *decoded;
+  if (!scr_x509_der(in, n, &der, &der_len, &decoded)) return NULL;
+  unsigned char digest[32];
+  size_t dn = scr_sha1_digest(der, der_len, digest);
+  free(decoded);
+  char buf[64];
+  static const char hex[] = "0123456789ABCDEF";
+  size_t o = 0;
+  for (size_t i = 0; i < dn; i++) {
+    if (i > 0) buf[o++] = ':';
+    buf[o++] = hex[digest[i] >> 4];
+    buf[o++] = hex[digest[i] & 0x0f];
+  }
+  return scr_str_new(buf, o);
+}
+
+/* ── the certificate's Validity window (validFrom / validTo) ─────────────
+ *
+ * A minimal DER walk to TBSCertificate.validity: Certificate ::= SEQUENCE
+ * { tbsCertificate SEQUENCE { version [0] OPTIONAL, serialNumber INTEGER,
+ * signature SEQUENCE, issuer, validity SEQUENCE { notBefore, notAfter },
+ * ... } }. Each Time is UTCTime (YYMMDDHHMMSSZ; RFC 5280's 50-year pivot)
+ * or GeneralizedTime (YYYYMMDDHHMMSSZ), rendered in Node's exact
+ * ASN1_TIME_print shape: "Jul  1 00:00:00 2026 GMT" (%2d space-padded
+ * day). Truncated/non-Zulu encodings (RFC 5280 forbids them in certs)
+ * and walk failures answer OpenSSL's "Bad time value". */
+
+/* Reads one DER TL header at p (before end): tag to *tag, content length
+ * to *len, and answers the content pointer (NULL on malformed/overlong). */
+static const uint8_t *scr_der_tl(const uint8_t *p, const uint8_t *end, uint8_t *tag, size_t *len) {
+  if (p == NULL || end - p < 2) return NULL;
+  *tag = p[0];
+  uint8_t l0 = p[1];
+  const uint8_t *content = p + 2;
+  size_t l;
+  if (l0 < 0x80) {
+    l = l0;
+  } else {
+    size_t nb = l0 & 0x7f;
+    if (nb == 0 || nb > sizeof(size_t) || end - content < (ptrdiff_t)nb) return NULL;
+    l = 0;
+    for (size_t i = 0; i < nb; i++) l = (l << 8) | content[i];
+    content += nb;
+  }
+  if ((size_t)(end - content) < l) return NULL;
+  *tag = p[0];
+  *len = l;
+  return content;
+}
+
+/* Formats one Time element (UTCTime/GeneralizedTime content bytes) in
+ * ASN1_TIME_print's shape into buf; answers the length (0 = bad value). */
+static size_t scr_x509_time_print(uint8_t tag, const uint8_t *t, size_t n, char buf[32]) {
+  static const char *mon[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+  int year, mo, day, hh, mm, ss;
+  const uint8_t *d = t;
+  size_t need = tag == 0x17 ? 13 : 15; /* ...HHMMSSZ, Zulu only */
+  if (n != need || t[n - 1] != 'Z') return 0;
+  for (size_t i = 0; i + 1 < n; i++) {
+    if (t[i] < '0' || t[i] > '9') return 0;
+  }
+#define SCR_DER_2D(p) (((p)[0] - '0') * 10 + ((p)[1] - '0'))
+  if (tag == 0x17) {
+    year = SCR_DER_2D(d);
+    year += year < 50 ? 2000 : 1900; /* RFC 5280's UTCTime pivot */
+    d += 2;
+  } else {
+    year = SCR_DER_2D(d) * 100;
+    d += 2;
+    year += SCR_DER_2D(d);
+    d += 2;
+  }
+  mo = SCR_DER_2D(d); d += 2;
+  day = SCR_DER_2D(d); d += 2;
+  hh = SCR_DER_2D(d); d += 2;
+  mm = SCR_DER_2D(d); d += 2;
+  ss = SCR_DER_2D(d);
+#undef SCR_DER_2D
+  if (mo < 1 || mo > 12) return 0;
+  int r = snprintf(buf, 32, "%s %2d %02d:%02d:%02d %d GMT", mon[mo - 1], day, hh, mm, ss, year);
+  return r > 0 ? (size_t)r : 0;
+}
+
+static ScrStr *scr_x509_validity_raw(const uint8_t *in, size_t n, bool want_to) {
+  const uint8_t *der;
+  size_t der_len;
+  uint8_t *decoded;
+  if (!scr_x509_der(in, n, &der, &der_len, &decoded)) return NULL;
+  static const char bad[] = "Bad time value";
+  const uint8_t *end = der + der_len;
+  uint8_t tag;
+  size_t len;
+  char buf[32];
+  size_t blen = 0;
+  /* Certificate SEQUENCE → tbsCertificate SEQUENCE */
+  const uint8_t *p = scr_der_tl(der, end, &tag, &len);
+  if (p && tag == 0x30) {
+    end = p + len;
+    p = scr_der_tl(p, end, &tag, &len);
+  } else {
+    p = NULL;
+  }
+  if (p && tag == 0x30) {
+    const uint8_t *tbs_end = p + len;
+    /* [0] version (optional), serialNumber, signature, issuer */
+    const uint8_t *q = p;
+    for (int skip = 0; skip < 4 && q != NULL; skip++) {
+      const uint8_t *c = scr_der_tl(q, tbs_end, &tag, &len);
+      if (!c) { q = NULL; break; }
+      if (skip == 0 && tag != 0xA0) {
+        /* no version field: this element is already serialNumber */
+        skip++;
+      }
+      q = c + len;
+    }
+    /* validity SEQUENCE { notBefore, notAfter } */
+    const uint8_t *v = scr_der_tl(q, tbs_end, &tag, &len);
+    if (v && tag == 0x30) {
+      const uint8_t *v_end = v + len;
+      const uint8_t *t1 = scr_der_tl(v, v_end, &tag, &len);
+      if (t1 && (tag == 0x17 || tag == 0x18)) {
+        if (!want_to) {
+          blen = scr_x509_time_print(tag, t1, len, buf);
+        } else {
+          const uint8_t *t2 = scr_der_tl(t1 + len, v_end, &tag, &len);
+          if (t2 && (tag == 0x17 || tag == 0x18)) {
+            blen = scr_x509_time_print(tag, t2, len, buf);
+          }
+        }
+      }
+    }
+  }
+  free(decoded);
+  if (blen == 0) return scr_str_new(bad, sizeof bad - 1);
+  return scr_str_new(buf, blen);
+}
+
+ScrStr *scr_crypto_x509_valid_from(ScrBytes *data) {
+  return scr_x509_validity_raw(data->data, data->len * scr_bytes_elem_size(data->elem), false);
+}
+
+ScrStr *scr_crypto_x509_valid_from_str(ScrStr *pem) {
+  return scr_x509_validity_raw((const uint8_t *)pem->data, pem->len, false);
+}
+
+ScrStr *scr_crypto_x509_valid_to(ScrBytes *data) {
+  return scr_x509_validity_raw(data->data, data->len * scr_bytes_elem_size(data->elem), true);
+}
+
+ScrStr *scr_crypto_x509_valid_to_str(ScrStr *pem) {
+  return scr_x509_validity_raw((const uint8_t *)pem->data, pem->len, true);
+}
+
+/* ── String surface (fromCharCode / lastIndexOf) ─────────────────────── */
+
+/* Forward declaration — scr_to_uint32 lives with the bitwise operators
+ * below (ToUint16 is its low 16 bits, per spec). */
+static uint32_t scr_to_uint32(double d);
+
+/* String.fromCharCode core over n UTF-16 code units read through
+ * `unit(src, i)` (already ToUint16'd): combine adjacent surrogate pairs,
+ * substitute U+FFFD for lone surrogates (divergence 1's storage policy —
+ * Node writing a lone surrogate to stdout produces the same replacement
+ * bytes), UTF-8 encode. */
+static ScrStr *scr_str_from_units(size_t n, uint32_t (*unit)(void *, size_t), void *src) {
+  char *out = malloc(n * 3 + 1); /* worst case: 3 bytes per UTF-16 unit */
+  if (!out) {
+    scr_trap("scriptc: out of memory\n");
+  }
+  size_t o = 0;
+  for (size_t i = 0; i < n; i++) {
+    uint32_t cp = unit(src, i);
+    if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < n) {
+      uint32_t lo = unit(src, i + 1);
+      if (lo >= 0xDC00 && lo <= 0xDFFF) {
+        cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+        i++;
+      } else {
+        cp = 0xFFFD;
+      }
+    } else if (cp >= 0xD800 && cp <= 0xDFFF) {
+      cp = 0xFFFD;
+    }
+    if (cp <= 0x7F) {
+      out[o++] = (char)cp;
+    } else if (cp <= 0x7FF) {
+      out[o++] = (char)(0xC0 | (cp >> 6));
+      out[o++] = (char)(0x80 | (cp & 0x3F));
+    } else if (cp <= 0xFFFF) {
+      out[o++] = (char)(0xE0 | (cp >> 12));
+      out[o++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+      out[o++] = (char)(0x80 | (cp & 0x3F));
+    } else {
+      out[o++] = (char)(0xF0 | (cp >> 18));
+      out[o++] = (char)(0x80 | ((cp >> 12) & 0x3F));
+      out[o++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+      out[o++] = (char)(0x80 | (cp & 0x3F));
+    }
+  }
+  ScrStr *s = scr_str_new(out, o);
+  free(out);
+  return s;
+}
+
+static uint32_t scr_fcc_arr_unit(void *src, size_t i) {
+  return scr_to_uint32(scr_arr_get_f64((ScrArr *)src, (double)i)) & 0xFFFFu;
+}
+
+/* String.fromCharCode(...codes) over ONE packed f64[]. */
+ScrStr *scr_str_from_char_code(ScrArr *codes) {
+  return scr_str_from_units(codes->len, scr_fcc_arr_unit, codes);
+}
+
+static uint32_t scr_fcc_bytes_unit(void *src, size_t i) {
+  return scr_to_uint32(scr_bytes_get((const ScrBytes *)src, (double)i)) & 0xFFFFu;
+}
+
+/* String.fromCharCode(...bytes) — a spread typed array/Buffer source (the
+ * magic-number ASCII probe: String.fromCharCode(...data.slice(4, 8))).
+ * u8 elements are plain code units; u32/f32 elements ride the same
+ * ToUint16 the packed-array form applies. */
+ScrStr *scr_str_from_char_code_bytes(ScrBytes *codes) {
+  return scr_str_from_units(codes->len, scr_fcc_bytes_unit, codes);
+}
+
+/* UTF-16 unit count of the UTF-8 prefix ending at byte offset `end`
+ * (ScrStr storage is well-formed, so lead bytes decide the advance). */
+static size_t scr_lib_u16_units(const char *s, size_t end) {
+  size_t units = 0;
+  for (size_t i = 0; i < end;) {
+    unsigned char b = (unsigned char)s[i];
+    size_t adv = b < 0x80 ? 1 : b < 0xE0 ? 2 : b < 0xF0 ? 3 : 4;
+    units += adv == 4 ? 2 : 1;
+    i += adv;
+  }
+  return units;
+}
+
+/* lastIndexOf(needle), the one-argument form: last occurrence as a UTF-16
+ * index, -1 when absent; the empty needle finds the length (per spec's
+ * clamped +Infinity fromIndex). A byte-wise reverse scan is boundary-safe:
+ * a well-formed needle's first byte is never a continuation byte. */
+double scr_str_last_index_of(ScrStr *s, ScrStr *needle) {
+  if (needle->len == 0) return (double)scr_lib_u16_units(s->data, s->len);
+  if (needle->len > s->len) return -1.0;
+  for (size_t i = s->len - needle->len + 1; i-- > 0;) {
+    if (memcmp(s->data + i, needle->data, needle->len) == 0) {
+      return (double)scr_lib_u16_units(s->data, i);
+    }
+  }
+  return -1.0;
+}
+
+/* ── Date, the composed slice ──────────────────────────────────────────
+ * Date values have no representation — the compiled surface is exactly
+ * Date.now() and the composed new Date(ms?).toISOString(). */
+
+double scr_date_now(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_REALTIME, &ts);
+  /* Node's Date.now() is integer milliseconds. */
+  return floor((double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6);
+}
+
+/* Node's Date.prototype.toISOString over a millisecond time value:
+ * TimeClip's ToInteger truncation, proleptic Gregorian civil-from-days
+ * (Howard Hinnant's algorithm), YYYY-MM-DDTHH:mm:ss.sssZ with expanded
+ * ±YYYYYY years outside 0–9999, and Node's "Invalid time value"
+ * RangeError on NaN / out-of-range values — verified against Node over
+ * epoch, negative, fractional, boundary (±8.64e15), and expanded-year
+ * inputs. */
+ScrStr *scr_date_to_iso(double ms) {
+  if (!(fabs(ms) <= 8640000000000000.0)) { /* NaN and out of range */
+    scr_throw_error_msg(SCR_ERR_RANGE, "Invalid time value", 18);
+    return NULL;
+  }
+  double t = trunc(ms);
+  double dayd = floor(t / 86400000.0);
+  long long msday = (long long)(t - dayd * 86400000.0);
+  long long z = (long long)dayd + 719468;
+  long long era = (z >= 0 ? z : z - 146096) / 146097;
+  unsigned long long doe = (unsigned long long)(z - era * 146097);
+  unsigned long long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  long long y = (long long)yoe + era * 400;
+  unsigned long long doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  unsigned long long mp = (5 * doy + 2) / 153;
+  unsigned long long d = doy - (153 * mp + 2) / 5 + 1;
+  unsigned long long m = mp < 10 ? mp + 3 : mp - 9;
+  if (m <= 2) y += 1;
+  int hh = (int)(msday / 3600000), mi = (int)(msday / 60000 % 60),
+      ss = (int)(msday / 1000 % 60), sss = (int)(msday % 1000);
+  char buf[40];
+  int len;
+  if (y < 0) {
+    len = snprintf(buf, sizeof buf, "-%06lld-%02llu-%02lluT%02d:%02d:%02d.%03dZ", -y, m, d, hh, mi, ss, sss);
+  } else if (y > 9999) {
+    len = snprintf(buf, sizeof buf, "+%06lld-%02llu-%02lluT%02d:%02d:%02d.%03dZ", y, m, d, hh, mi, ss, sss);
+  } else {
+    len = snprintf(buf, sizeof buf, "%04lld-%02llu-%02lluT%02d:%02d:%02d.%03dZ", y, m, d, hh, mi, ss, sss);
+  }
+  return scr_str_new(buf, (size_t)len);
+}
+
+/* ── new Date(dateString).getTime() ──────────────────────────────────────
+ *
+ * The BOUNDED date-string parse (documented divergence — V8's parser
+ * accepts far more): two grammars answer a time value, everything else is
+ * NaN (Node's invalid-date getTime).
+ *
+ *   1. The ASN1_TIME_print shape X509Certificate.validFrom/validTo answer
+ *      ("Jul  1 00:00:00 2026 GMT", "Jul 17 17:52:11 2026 GMT") — the
+ *      portless cert-expiry read. Month names match case-insensitively;
+ *      one or two spaces precede the day (%2d's padding).
+ *   2. ECMA's own date-time string format: YYYY[-MM[-DD]] date-only
+ *      forms (UTC, per the spec) and full date-times
+ *      YYYY-MM-DDTHH:mm[:ss[.sss]] ending in Z or ±HH:MM — or in nothing:
+ *      an offset-less date-time is LOCAL time (scr_tz_local_to_utc,
+ *      SEMANTICS.md S113).
+ */
+
+/* ── the local time zone (SEMANTICS.md S113) ─────────────────────────────
+ *
+ * The zone Node would pick, asked one instant at a time — what the WasmGC
+ * tier asks its host through tzCall OFFSET. Every Node rule lives in the
+ * callers: scr_tz_local_to_utc is V8's ToUTC, and the engine's Date
+ * (quickjs.c's tsinter zone hooks) and Date#toString's zone name (scr_web.c)
+ * read the zone from here. Seconds are kept: a local-mean-time offset
+ * (Chicago before 1883: -5:50:36) is exact, as in Node.
+ *
+ * WHICH zone is ICU's choice (TimeZone::detectHostTimeZone / uprv_tzname),
+ * measured against Node v24.18.1, not the C library's reading of TZ:
+ *   - TZ passes ICU's isValidOlsonID (no digit or comma before the end,
+ *     except at most two trailing digits — "UTC+3", "GMT-2", "JST-9" —
+ *     or one of PST8PDT MST7MDT CST6CDT EST5EDT): less a leading ':' and a
+ *     "posix/" or "right/" prefix, it names the zone. A zone file of that
+ *     name (TZDIR, else /usr/share/zoneinfo) makes it a ZONE with its full
+ *     history; any other name is a FIXED zone at the C library's standard
+ *     offset for the original TZ ("UTC+3" is -03:00 all year, ":/etc/
+ *     localtime" is the system zone's standard offset with no DST, "foo"
+ *     and "" are +00:00).
+ *   - TZ unset, or failing that check ("EST5EDT,M3.2.0,M11.1.0",
+ *     "<+0330>-3:30", "UTC-05:30"): the system zone, /etc/localtime's
+ *     resolved path below "/zoneinfo/" (ICU's realpath), a ZONE as above.
+ *   - Neither: the C library's own zone, as it reads TZ (SYSTEM).
+ * A ZONE whose name differs from TZ is read by pointing the C library at
+ * it for the moment of the question — tzset over a private one-entry
+ * environment, the real one restored at once — so process.env.TZ itself
+ * is never rewritten. localtime_r need not re-read TZ, so the choice is
+ * remade at the first use and at every process.env.TZ write or delete
+ * (Node re-reads its zone then too). */
+enum { SCR_TZ_SYSTEM = 0, SCR_TZ_ZONE = 1, SCR_TZ_FIXED = 2 };
+static bool scr_tz_ready = false;
+static int scr_tz_mode = SCR_TZ_SYSTEM;
+static char scr_tz_id[256];          /* the zone's name (SCR_TZ_ZONE / FIXED) */
+static char scr_tz_env[260];         /* "TZ=<id>" when the C library needs pointing */
+static bool scr_tz_swap = false;
+static long scr_tz_raw_s = 0;        /* SCR_TZ_FIXED: seconds east */
+
+static bool scr_tz_valid_olson(const char *id) {
+  size_t i = 0;
+  while (id[i] != '\0' && !(id[i] >= '0' && id[i] <= '9') && id[i] != ',') i++;
+  size_t max = i + 2;
+  while (i < max && id[i] >= '0' && id[i] <= '9') i++;
+  return id[i] == '\0' || strcmp(id, "PST8PDT") == 0 || strcmp(id, "MST7MDT") == 0 ||
+         strcmp(id, "CST6CDT") == 0 || strcmp(id, "EST5EDT") == 0;
+}
+
+#if !defined(_WIN32)
+static bool scr_tz_zone_file(const char *id) {
+  if (id[0] == '\0' || id[0] == '/' || strstr(id, "..") != NULL) return false;
+  const char *dir = getenv("TZDIR");
+  if (dir == NULL || dir[0] == '\0') dir = "/usr/share/zoneinfo";
+  char path[PATH_MAX];
+  if ((size_t)snprintf(path, sizeof path, "%s/%s", dir, id) >= sizeof path) return false;
+  struct stat st;
+  return stat(path, &st) == 0 && S_ISREG(st.st_mode);
+}
+
+/* ICU's uprv_timezone(): the standard offset (seconds WEST) of the zone the
+ * C library reads from the real TZ. */
+static long scr_tz_libc_west(void) {
+#if defined(__GLIBC__)
+  return timezone;
+#else
+  time_t now = time(NULL);
+  struct tm tm;
+  if (localtime_r(&now, &tm) == NULL) return 0;
+  return -(tm.tm_gmtoff - (tm.tm_isdst > 0 ? 3600 : 0));
+#endif
+}
+#endif
+
+static void scr_tz_resolve(void) {
+  scr_tz_ready = true;
+  scr_tz_mode = SCR_TZ_SYSTEM;
+  scr_tz_swap = false;
+  tzset(); /* the real TZ, as the C library reads it */
+#if !defined(_WIN32)
+  const char *tz = getenv("TZ");
+  const char *id = NULL;
+  char link[PATH_MAX];
+  if (tz != NULL && scr_tz_valid_olson(tz)) {
+    if (*tz == ':') tz++;
+    if (strncmp(tz, "posix/", 6) == 0 || strncmp(tz, "right/", 6) == 0) tz += 6;
+    if (strlen(tz) >= sizeof scr_tz_id) return;
+    strcpy(scr_tz_id, tz);
+    if (!scr_tz_zone_file(tz)) {
+      scr_tz_mode = SCR_TZ_FIXED;
+      scr_tz_raw_s = -scr_tz_libc_west();
+      return;
+    }
+    id = scr_tz_id;
+  } else if (realpath("/etc/localtime", link) != NULL) {
+    const char *tail = strstr(link, "/zoneinfo/");
+    if (tail != NULL && scr_tz_valid_olson(tail + 10) && scr_tz_zone_file(tail + 10) &&
+        strlen(tail + 10) < sizeof scr_tz_id) {
+      strcpy(scr_tz_id, tail + 10);
+      id = scr_tz_id;
+    }
+  }
+  if (id == NULL) return;
+  scr_tz_mode = SCR_TZ_ZONE;
+  /* The C library already reads this zone when TZ names it exactly, or
+   * when TZ is unset and the zone is the system's; otherwise point it. */
+  const char *real = getenv("TZ");
+  if (real != NULL && strcmp(real, id) != 0) {
+    snprintf(scr_tz_env, sizeof scr_tz_env, "TZ=%s", id);
+    scr_tz_swap = true;
+  }
+#endif
+}
+
+void scr_tz_changed(void) {
+  scr_tz_resolve();
+}
+
+/* localtime_r of the chosen zone. */
+static bool scr_tz_localtime(time_t s, struct tm *tm) {
+  if (!scr_tz_ready) scr_tz_resolve();
+#if defined(_WIN32)
+  return _localtime64_s(tm, &s) == 0;
+#else
+  if (scr_tz_swap) {
+    char *envp[2] = {scr_tz_env, NULL};
+    char **saved = environ;
+    environ = envp;
+    tzset(); /* a no-op when the C library already holds this zone */
+    environ = saved;
+  }
+  return localtime_r(&s, tm) != NULL;
+#endif
+}
+
+static time_t scr_tz_seconds(double t) {
+  /* Only instants a Date can hold are asked about (TimeClip's range). */
+  if (t < -8640000000000000.0) t = -8640000000000000.0;
+  if (t > 8640000000000000.0) t = 8640000000000000.0;
+  return (time_t)floor(t / 1000.0);
+}
+
+double scr_tz_offset_ms(double t) {
+  if (!scr_tz_ready) scr_tz_resolve();
+  if (scr_tz_mode == SCR_TZ_FIXED) return (double)scr_tz_raw_s * 1000.0;
+  time_t s = scr_tz_seconds(t);
+  struct tm tm;
+  if (!scr_tz_localtime(s, &tm)) return 0;
+#if defined(_WIN32)
+  /* The CRT's zone: no history before 1970 (localtime fails there) —
+   * SEMANTICS.md S113's Windows note. */
+  return (double)(_mkgmtime64(&tm) - s) * 1000.0;
+#else
+  return (double)tm.tm_gmtoff * 1000.0;
+#endif
+}
+
+/* Date#getTimezoneOffset (V8's DateCache::TimezoneOffset): (t - local)
+ * in whole minutes, the integer division truncating toward zero; NaN for
+ * an invalid date. */
+double scr_date_tz_offset_min(double t) {
+  if (isnan(t) || t < -8640000000000000.0 || t > 8640000000000000.0) return NAN;
+  return trunc(-scr_tz_offset_ms(t) / 60000.0) + 0.0; /* an int in V8: never -0 */
+}
+
+/* The zone's DST flag at an instant (the name's choice, scr_web.c), and
+ * the zone as chosen: SCR_TZ_ZONE with its name, SCR_TZ_FIXED, or
+ * SCR_TZ_SYSTEM (unidentified). */
+int scr_tz_isdst(double t) {
+  if (!scr_tz_ready) scr_tz_resolve();
+  if (scr_tz_mode == SCR_TZ_FIXED) return 0;
+  struct tm tm;
+  return scr_tz_localtime(scr_tz_seconds(t), &tm) && tm.tm_isdst > 0;
+}
+
+int scr_tz_zone(const char **id) {
+  if (!scr_tz_ready) scr_tz_resolve();
+  *id = scr_tz_mode == SCR_TZ_SYSTEM ? NULL : scr_tz_id;
+  return scr_tz_mode;
+}
+
+/* V8's DateCache::ToUTC for a local time value: NaN outside
+ * ±kMaxTimeBeforeUTCInMs (TimeClip's range plus ten days), else the local
+ * time minus the offset ICU answers with UCAL_TZ_LOCAL_FORMER for a skipped
+ * and a repeated local time alike — the offset in force BEFORE the
+ * transition. A local time L takes the later offset exactly when
+ * L - max(before, after) is at or past the transition, so with `before` and
+ * `after` sampled a day either side it is the offset at L - max(before,
+ * after). The caller TimeClips. Mirrored by the WasmGC tier's
+ * %w.date.localToUtc (date.ts). */
+double scr_tz_local_to_utc(double local) {
+  if (!(fabs(local) <= 8640000000000000.0 + 864000000.0)) return NAN;
+  double before = scr_tz_offset_ms(local - 86400000.0);
+  double after = scr_tz_offset_ms(local + 86400000.0);
+  return local - scr_tz_offset_ms(local - (before > after ? before : after));
+}
+
+/* Howard Hinnant's days_from_civil (the to_iso walk inverted). */
+static double scr_days_from_civil(long long y, int m, int d) {
+  y -= m <= 2;
+  long long era = (y >= 0 ? y : y - 399) / 400;
+  unsigned long long yoe = (unsigned long long)(y - era * 400);
+  unsigned long long doy = (unsigned long long)((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1);
+  unsigned long long doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  return (double)(era * 146097 + (long long)doe - 719468);
+}
+
+static double scr_date_ms_of(long long y, int mo, int d, int hh, int mi, int ss, int ms) {
+  /* V8 accepts days 1..31 in every month and ROLLS OVER past the month's
+   * end (Feb 30 → Mar 2) — days_from_civil extrapolates linearly, so the
+   * rollover falls out; day 0 and 32+ are NaN, like V8. */
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return NAN;
+  if (hh > 24 || mi > 59 || ss > 59 || (hh == 24 && (mi || ss || ms))) return NAN;
+  double t = scr_days_from_civil(y, mo, d) * 86400000.0 +
+             hh * 3600000.0 + mi * 60000.0 + ss * 1000.0 + ms;
+  if (fabs(t) > 8640000000000000.0) return NAN;
+  return t;
+}
+
+static bool scr_date_digits(const char **p, const char *end, int n, int *out) {
+  int v = 0;
+  if (end - *p < n) return false;
+  for (int i = 0; i < n; i++) {
+    char c = (*p)[i];
+    if (c < '0' || c > '9') return false;
+    v = v * 10 + (c - '0');
+  }
+  *p += n;
+  *out = v;
+  return true;
+}
+
+double scr_date_parse_get_time(ScrStr *s) {
+  const char *p = s->data;
+  const char *end = s->data + s->len;
+  static const char *mon[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+  /* Grammar 1: "MMM [D]D HH:MM:SS YYYY GMT" (ASN1_TIME_print). */
+  if (end - p > 3 && ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z'))) {
+    int mo = 0;
+    for (int i = 0; i < 12; i++) {
+      if (tolower((unsigned char)p[0]) == tolower((unsigned char)mon[i][0]) &&
+          tolower((unsigned char)p[1]) == tolower((unsigned char)mon[i][1]) &&
+          tolower((unsigned char)p[2]) == tolower((unsigned char)mon[i][2])) {
+        mo = i + 1;
+        break;
+      }
+    }
+    if (mo == 0) return NAN;
+    p += 3;
+    if (p < end && *p == ' ') p++;
+    if (p < end && *p == ' ') p++; /* %2d's padding space */
+    int d = 0, hh, mi, ss, y;
+    if (!scr_date_digits(&p, end, 1, &d)) return NAN;
+    int d2;
+    if (p < end && *p >= '0' && *p <= '9' && scr_date_digits(&p, end, 1, &d2)) d = d * 10 + d2;
+    if (p >= end || *p++ != ' ') return NAN;
+    if (!scr_date_digits(&p, end, 2, &hh) || p >= end || *p++ != ':') return NAN;
+    if (!scr_date_digits(&p, end, 2, &mi) || p >= end || *p++ != ':') return NAN;
+    if (!scr_date_digits(&p, end, 2, &ss) || p >= end || *p++ != ' ') return NAN;
+    if (!scr_date_digits(&p, end, 4, &y)) return NAN;
+    if (end - p != 4 || memcmp(p, " GMT", 4) != 0) return NAN;
+    return scr_date_ms_of(y, mo, d, hh, mi, ss, 0);
+  }
+  /* Grammar 2: ECMA's date-time string format. */
+  {
+    int y, mo = 1, d = 1, hh = 0, mi = 0, ss = 0, ms = 0;
+    bool sign_year = p < end && (*p == '+' || *p == '-');
+    long long yy;
+    if (sign_year) {
+      int y6;
+      bool neg = *p == '-';
+      p++;
+      if (!scr_date_digits(&p, end, 6, &y6)) return NAN;
+      yy = neg ? -(long long)y6 : y6;
+    } else {
+      if (!scr_date_digits(&p, end, 4, &y)) return NAN;
+      yy = y;
+    }
+    if (p < end && *p == '-') {
+      p++;
+      if (!scr_date_digits(&p, end, 2, &mo)) return NAN;
+      if (p < end && *p == '-') {
+        p++;
+        if (!scr_date_digits(&p, end, 2, &d)) return NAN;
+      }
+    }
+    if (p == end) return scr_date_ms_of(yy, mo, d, 0, 0, 0, 0); /* date-only: UTC */
+    if (*p++ != 'T') return NAN;
+    if (!scr_date_digits(&p, end, 2, &hh) || p >= end || *p++ != ':') return NAN;
+    if (!scr_date_digits(&p, end, 2, &mi)) return NAN;
+    if (p < end && *p == ':') {
+      p++;
+      if (!scr_date_digits(&p, end, 2, &ss)) return NAN;
+      if (p < end && *p == '.') {
+        p++;
+        if (!scr_date_digits(&p, end, 3, &ms)) return NAN;
+      }
+    }
+    if (p == end) {
+      /* Offset-less: LOCAL time — V8's ParseDateTimeString bounds the local
+       * value, converts it with ToUTC, then TimeClips (SEMANTICS.md S113).
+       * The field checks are scr_date_ms_of's, without its TimeClip. */
+      if (mo < 1 || mo > 12 || d < 1 || d > 31) return NAN;
+      if (hh > 24 || mi > 59 || ss > 59 || (hh == 24 && (mi || ss || ms))) return NAN;
+      double local = scr_days_from_civil(yy, mo, d) * 86400000.0 +
+                     hh * 3600000.0 + mi * 60000.0 + ss * 1000.0 + ms;
+      double t = scr_tz_local_to_utc(local);
+      if (!(fabs(t) <= 8640000000000000.0)) return NAN;
+      return t == 0 ? 0 : t;
+    }
+    double off = 0;
+    if (*p == 'Z') {
+      p++;
+    } else if (*p == '+' || *p == '-') {
+      bool neg = *p == '-';
+      int oh, om;
+      p++;
+      if (!scr_date_digits(&p, end, 2, &oh) || p >= end || *p++ != ':') return NAN;
+      if (!scr_date_digits(&p, end, 2, &om)) return NAN;
+      off = (oh * 60 + om) * 60000.0;
+      if (neg) off = -off;
+    } else {
+      return NAN;
+    }
+    if (p != end) return NAN;
+    double t = scr_date_ms_of(yy, mo, d, hh, mi, ss, ms);
+    return isnan(t) ? t : t - off;
+  }
+}
+
+/* Date.UTC(year, month, date, hours, minutes, seconds, ms) — the spec's
+ * MakeDay/MakeTime/TimeClip pipeline over ALREADY-NUMBER arguments (tsc
+ * pins them; the frontend completes omitted trailing arguments with the
+ * spec's defaults: month 0, date 1, time parts 0). ToIntegerOrInfinity is
+ * trunc on finite values; any non-finite part is NaN. Years 0–99 map to
+ * 1900+year (the spec's MakeFullYear), out-of-range months ROLL into the
+ * year (Date.UTC(2017, 13) is Feb 2018) and any integer date offsets from
+ * day 1 of that month — days_from_civil extrapolates linearly, so both
+ * rollovers fall out. V8 bounds MakeDay's year to ±1e6 (kMaxYear/kMinYear,
+ * date.h) before TimeClip can see the result, and Node answers NaN past
+ * it — matched here, and it keeps days_from_civil's long long exact.
+ * Never throws. */
+double scr_date_utc(double y, double mo, double d,
+                    double h, double mi, double s, double ms) {
+  if (!isfinite(y) || !isfinite(mo) || !isfinite(d) || !isfinite(h) ||
+      !isfinite(mi) || !isfinite(s) || !isfinite(ms)) {
+    return NAN;
+  }
+  y = trunc(y);
+  mo = trunc(mo);
+  d = trunc(d);
+  h = trunc(h);
+  mi = trunc(mi);
+  s = trunc(s);
+  ms = trunc(ms);
+  if (y >= 0 && y <= 99) y += 1900;
+  double ym = y + floor(mo / 12.0);
+  int mn = (int)(mo - floor(mo / 12.0) * 12.0); /* 0..11 */
+  if (fabs(ym) > 1000000.0) return NAN; /* V8's MakeDay year bound */
+  double days = scr_days_from_civil((long long)ym, mn + 1, 1) + (d - 1.0);
+  double t = days * 86400000.0 + h * 3600000.0 + mi * 60000.0 + s * 1000.0 + ms;
+  if (fabs(t) > 8640000000000000.0) return NAN; /* TimeClip */
+  return t == 0 ? 0 : t; /* normalize -0 (TimeClip's +0) */
+}
+
+/* ── Number statics ────────────────────────────────────────────────────
+ * JS-exact: the ES2015 Number statics never coerce (unlike the global
+ * isNaN/isFinite), and the compiler routes only number-typed arguments
+ * here, so plain C predicates are the whole story. */
+
+bool scr_num_is_finite(double x) { return isfinite(x) != 0; }
+
+/* Number.prototype.toExponential() with fractionDigits UNDEFINED — the
+ * spec's "as many digits as necessary": the shortest correctly-rounded
+ * mantissa that round-trips, formatted d[.ddd]e±X with no zero-padding of
+ * the exponent ("7e+0", "1.5e-7"). NaN → "NaN", ±Infinity → its text,
+ * ±0 → "0e+0" (the spec's x = +0 arm — the sign of -0 is dropped because
+ * -0 < 0 is false). Verified differentially against Node. */
+ScrStr *scr_num_to_exponential(double x) {
+  if (isnan(x)) return scr_str_new("NaN", 3);
+  if (isinf(x)) return x < 0 ? scr_str_new("-Infinity", 9) : scr_str_new("Infinity", 8);
+  if (x == 0) return scr_str_new("0e+0", 4);
+  char buf[64];
+  int len = 0;
+  for (int prec = 0; prec <= 17; prec++) {
+    len = snprintf(buf, sizeof buf, "%.*e", prec, x);
+    if (strtod(buf, NULL) == x) break;
+  }
+  /* Normalize C's exponent ("e+05" / "e-123") to JS's ("e+5"/"e-123"):
+   * drop leading zeros after the sign, keeping at least one digit. */
+  char out[64];
+  int o = 0;
+  const char *e = memchr(buf, 'e', (size_t)len);
+  const char *p = buf;
+  while (p < e) out[o++] = *p++;
+  out[o++] = 'e';
+  p++; /* past 'e' */
+  out[o++] = *p++; /* the sign — %e always emits one */
+  while (*p == '0' && p[1] >= '0' && p[1] <= '9') p++;
+  while (p < buf + len) out[o++] = *p++;
+  return scr_str_new(out, (size_t)o);
+}
+
+/* Number.prototype.toFixed() with fractionDigits UNDEFINED (= 0 digits) —
+ * the spec's pick of the integer n closest to x with ties toward the
+ * LARGER n on the magnitude ((2.5).toFixed() = "3", (-2.5).toFixed() =
+ * "-3" — printf's half-even would answer "2"), the "-0" result for
+ * negative fractions rounding to zero, and ToString fallback at
+ * |x| ≥ 1e21 (NaN and ±Infinity ride that arm's texts via ToString too,
+ * matching the spec's early answers). */
+ScrStr *scr_num_to_fixed0(double x) {
+  if (isnan(x)) return scr_str_new("NaN", 3);
+  if (fabs(x) >= 1e21) return scr_f64_to_scrstr(x);
+  double a = fabs(x);
+  double fl = floor(a);
+  double n = (a - fl >= 0.5) ? fl + 1 : fl; /* exact: a < 2^70, and below
+                                             * 2^52 the fraction is exact;
+                                             * at/above it a - fl == 0 */
+  ScrStr *digits = scr_f64_to_scrstr(n); /* n < 1e21 → never exponent form */
+  if (!(x < 0)) return digits;
+  size_t len = digits->len;
+  char buf[64];
+  buf[0] = '-';
+  memcpy(buf + 1, digits->data, len);
+  ScrStr *r = scr_str_new(buf, len + 1);
+  scr_str_release(digits);
+  return r;
+}
+
+/* The explicit-fraction-digits toFixed needs the exact binary value, not
+ * the shortest decimal that round-trips to it: (1.005).toFixed(2) is
+ * "1.00", for example. Represent abs(x) * 10^f as
+ *
+ *     mantissa * 5^f * 2^(binary_exponent + f)
+ *
+ * in a tiny base-2^32 integer, then shift right with the spec's
+ * round-half-up rule. The largest value handled here is below 1e21 with
+ * f=100, so the rounded integer is below 1e121 (402 bits); sixteen limbs
+ * leave comfortable headroom without heap allocation. */
+#define SCR_FIXED_LIMBS 16
+typedef struct {
+  uint32_t limb[SCR_FIXED_LIMBS]; /* little-endian */
+  int len;
+} ScrFixedInt;
+
+static void scr_fixed_normalize(ScrFixedInt *v) {
+  while (v->len > 1 && v->limb[v->len - 1] == 0) v->len--;
+}
+
+static void scr_fixed_mul5(ScrFixedInt *v) {
+  uint64_t carry = 0;
+  for (int i = 0; i < v->len; i++) {
+    uint64_t p = (uint64_t)v->limb[i] * 5 + carry;
+    v->limb[i] = (uint32_t)p;
+    carry = p >> 32;
+  }
+  if (carry != 0) v->limb[v->len++] = (uint32_t)carry;
+}
+
+static bool scr_fixed_bit(const ScrFixedInt *v, int bit) {
+  int word = bit / 32;
+  return word < v->len && ((v->limb[word] >> (bit % 32)) & 1u) != 0;
+}
+
+static void scr_fixed_shr(ScrFixedInt *v, int bits) {
+  int words = bits / 32;
+  int rem = bits % 32;
+  if (words >= v->len) {
+    v->limb[0] = 0;
+    v->len = 1;
+    return;
+  }
+  int n = v->len - words;
+  for (int i = 0; i < n; i++) {
+    uint32_t lo = v->limb[i + words] >> rem;
+    uint32_t hi =
+        rem != 0 && i + words + 1 < v->len
+            ? v->limb[i + words + 1] << (32 - rem)
+            : 0;
+    v->limb[i] = lo | hi;
+  }
+  v->len = n;
+  scr_fixed_normalize(v);
+}
+
+static void scr_fixed_shl(ScrFixedInt *v, int bits) {
+  uint32_t out[SCR_FIXED_LIMBS] = {0};
+  int words = bits / 32;
+  int rem = bits % 32;
+  for (int i = 0; i < v->len; i++) {
+    int at = i + words;
+    out[at] |= v->limb[i] << rem;
+    if (rem != 0) out[at + 1] |= v->limb[i] >> (32 - rem);
+  }
+  int n = v->len + words + (rem != 0 ? 1 : 0);
+  memcpy(v->limb, out, sizeof out);
+  v->len = n;
+  scr_fixed_normalize(v);
+}
+
+static void scr_fixed_inc(ScrFixedInt *v) {
+  uint64_t carry = 1;
+  for (int i = 0; i < v->len && carry != 0; i++) {
+    uint64_t s = (uint64_t)v->limb[i] + carry;
+    v->limb[i] = (uint32_t)s;
+    carry = s >> 32;
+  }
+  if (carry != 0) v->limb[v->len++] = (uint32_t)carry;
+}
+
+/* Divide in place by 1e9; each quotient limb still fits uint32_t because
+ * the carried remainder is below the divisor. Returns the remainder. */
+static uint32_t scr_fixed_div1e9(ScrFixedInt *v) {
+  uint64_t rem = 0;
+  for (int i = v->len - 1; i >= 0; i--) {
+    uint64_t cur = (rem << 32) | v->limb[i];
+    v->limb[i] = (uint32_t)(cur / 1000000000u);
+    rem = cur % 1000000000u;
+  }
+  scr_fixed_normalize(v);
+  return (uint32_t)rem;
+}
+
+/* Number.prototype.toFixed(fractionDigits), with the argument already
+ * number-typed by the frontend. ToIntegerOrInfinity validation precedes
+ * the receiver's non-finite arm, as ECMA-262 requires. Invalid precision
+ * raises V8's catchable RangeError text; otherwise the result is +1. */
+ScrStr *scr_num_to_fixed(double x, double fraction_digits) {
+  double fd = isnan(fraction_digits) ? 0 : trunc(fraction_digits);
+  if (!(fd >= 0 && fd <= 100)) {
+    static const char msg[] =
+        "toFixed() digits argument must be between 0 and 100";
+    scr_throw_error_msg(SCR_ERR_RANGE, msg, sizeof msg - 1);
+    return NULL;
+  }
+  int f = (int)fd;
+  if (!isfinite(x) || fabs(x) >= 1e21) return scr_f64_to_scrstr(x);
+
+  bool neg = x < 0; /* false for -0, exactly like the spec's sign arm */
+  double a = neg ? -x : x;
+  uint64_t bits;
+  memcpy(&bits, &a, sizeof bits);
+  uint64_t mantissa = bits & ((1ull << 52) - 1);
+  int ieee_exp = (int)((bits >> 52) & 0x7ffu);
+  int binary_exp;
+  if (ieee_exp == 0) {
+    binary_exp = -1074;
+  } else {
+    mantissa |= 1ull << 52;
+    binary_exp = ieee_exp - 1023 - 52;
+  }
+
+  ScrFixedInt n = {{(uint32_t)mantissa, (uint32_t)(mantissa >> 32)}, 2};
+  scr_fixed_normalize(&n);
+  for (int i = 0; i < f; i++) scr_fixed_mul5(&n);
+  int shift = binary_exp + f;
+  if (shift >= 0) {
+    scr_fixed_shl(&n, shift);
+  } else {
+    int right = -shift;
+    bool round_up = scr_fixed_bit(&n, right - 1);
+    scr_fixed_shr(&n, right);
+    if (round_up) scr_fixed_inc(&n);
+  }
+
+  /* Render the exact rounded integer through base-1e9 chunks, then place
+   * the decimal point f digits from the right (padding through zero). */
+  uint32_t chunks[SCR_FIXED_LIMBS];
+  int chunk_count = 0;
+  do {
+    chunks[chunk_count++] = scr_fixed_div1e9(&n);
+  } while (!(n.len == 1 && n.limb[0] == 0));
+
+  char digits[128];
+  int dlen = snprintf(digits, sizeof digits, "%u", chunks[chunk_count - 1]);
+  for (int i = chunk_count - 2; i >= 0; i--) {
+    dlen += snprintf(digits + dlen, sizeof digits - (size_t)dlen,
+                     "%09u", chunks[i]);
+  }
+
+  char out[128];
+  int o = 0;
+  if (neg) out[o++] = '-';
+  int padded = dlen > f + 1 ? dlen : f + 1;
+  int integer_digits = padded - f;
+  int leading_zeros = padded - dlen;
+  for (int i = 0; i < padded; i++) {
+    if (f != 0 && i == integer_digits) out[o++] = '.';
+    out[o++] = i < leading_zeros ? '0' : digits[i - leading_zeros];
+  }
+  return scr_str_new(out, (size_t)o);
+}
+
+/* Increment a decimal digit string in place. Returns true on overflow —
+ * the value becomes 1 followed by len zeros (the caller folds the zeros
+ * into its scale); an EMPTY string increments to "1" the same way (the
+ * round-up-from-nothing case: 0.0005 at 3 fraction digits). */
+static bool scr_dec_inc(char *d, int len) {
+  for (int i = len - 1; i >= 0; i--) {
+    if (d[i] != '9') {
+      d[i]++;
+      return false;
+    }
+    d[i] = '0';
+  }
+  d[0] = '1';
+  return true;
+}
+
+/* Intl.NumberFormat("en-US").format(x) / x.toLocaleString("en-US") with
+ * DEFAULT options: decimal notation, minimum 0 / maximum 3 fraction
+ * digits, "," grouping every three integer digits, "∞"/"NaN" texts, and
+ * "-0" whenever the input is negative or negative zero even after
+ * rounding to zero. Rounding is half-up ON THE SHORTEST ROUND-TRIPPING
+ * DECIMAL — ICU's rounding input, probed against Node: format(1.0005) is
+ * "1.001" although the double is 1.000499... and toFixed(3) answers
+ * "1.000"; format(1e23) prints the shortest form's trailing zeros, not
+ * the double's exact expansion. The en-US/latn symbols (",", ".", "∞",
+ * "NaN", group size 3) are the whole embedded locale surface. Verified
+ * differentially against Node. Result +1; never throws. */
+ScrStr *scr_intl_num_format_en_us(double x) {
+  if (isnan(x)) return scr_str_new("NaN", 3);
+  if (isinf(x)) {
+    return x < 0 ? scr_str_new("-\xE2\x88\x9E", 4) : scr_str_new("\xE2\x88\x9E", 3);
+  }
+  bool neg = signbit(x) != 0;
+  if (x == 0) return neg ? scr_str_new("-0", 2) : scr_str_new("0", 1);
+  double a = neg ? -x : x;
+
+  /* Shortest digits: value = 0.d × 10^n (no trailing zeros, k ≤ 17). */
+  char d[18];
+  int n;
+  int k = scr_f64_digits(a, d, &n);
+
+  /* Round at 3 fraction digits: fraction position p is digit index
+   * n+p-1, so index n+3 is the first DROPPED digit. Half-up on the
+   * decimal digits — the shortest string ends right after them, so
+   * "first dropped digit ≥ 5" IS the whole decision. */
+  int keep = n + 3;
+  if (keep < k) {
+    bool up = keep >= 0 && d[keep] >= '5';
+    k = keep < 0 ? 0 : keep;
+    if (up && scr_dec_inc(d, k)) {
+      /* Carried out (all nines, or the round-up-from-nothing 0.0005
+       * case): one leading 1, the dropped nines fold into the scale. */
+      k = 1;
+      n += 1;
+    } else if (k == 0) {
+      /* Everything rounded away: ±0 with the sign preserved. */
+      return neg ? scr_str_new("-0", 2) : scr_str_new("0", 1);
+    }
+  }
+
+  /* Assemble: integer digits (indices [0, n)), zero-padded past k, then
+   * the ≤ 3 fraction digits (indices n..n+2, '0' outside [0, k)) with
+   * trailing zeros trimmed, then commas every three integer digits. */
+  char frac[3];
+  int flen = 0;
+  for (int p = 1; p <= 3; p++) {
+    int idx = n + p - 1;
+    frac[flen++] = (idx >= 0 && idx < k) ? d[idx] : '0';
+  }
+  while (flen > 0 && frac[flen - 1] == '0') flen--;
+
+  char out[512];
+  int o = 0;
+  if (neg) out[o++] = '-';
+  if (n <= 0) {
+    out[o++] = '0';
+  } else {
+    for (int i = 0; i < n; i++) {
+      if (i > 0 && (n - i) % 3 == 0) out[o++] = ',';
+      out[o++] = (i < k) ? d[i] : '0';
+    }
+  }
+  if (flen > 0) {
+    out[o++] = '.';
+    memcpy(out + o, frac, (size_t)flen);
+    o += flen;
+  }
+  return scr_str_new(out, (size_t)o);
+}
+
+/* Object.is over two numbers — the spec's SameValue on doubles: NaN
+ * equals NaN, +0 differs from -0, everything else is ==. */
+bool scr_num_same_value(double a, double b) {
+  if (a != a) return b != b;
+  if (a == 0 && b == 0) return signbit(a) == signbit(b);
+  return a == b;
+}
+
+bool scr_num_is_nan(double x) { return isnan(x) != 0; }
+
+bool scr_num_is_integer(double x) { return isfinite(x) && trunc(x) == x; }
+
+bool scr_num_is_safe_integer(double x) {
+  return isfinite(x) && trunc(x) == x && fabs(x) <= 9007199254740991.0;
+}
+
+/* ── bitwise operators ─────────────────────────────────────────────────
+ * JS-exact (scr_runtime.h has the contract). ToUint32 is the primitive —
+ * ToInt32 and the Int32-typed results are the same 32 bits reinterpreted
+ * as two's complement, spelled portably (no implementation-defined
+ * narrowing casts, no UB shifts of signed values).
+ */
+
+static uint32_t scr_to_uint32(double d) {
+  if (!isfinite(d)) return 0; /* NaN, +Infinity, -Infinity */
+  double t = trunc(d);
+  t = fmod(t, 4294967296.0); /* exact for doubles; result in (-2^32, 2^32) */
+  if (t < 0) t += 4294967296.0;
+  return (uint32_t)t;
+}
+
+/* The 32 bits as a SIGNED (Int32) JS number. */
+static double scr_bits_as_int32(uint32_t u) {
+  return u >= UINT32_C(0x80000000)
+             ? (double)(int32_t)(u - UINT32_C(0x80000000)) + (double)INT32_MIN
+             : (double)u;
+}
+
+double scr_bit_and(double a, double b) {
+  return scr_bits_as_int32(scr_to_uint32(a) & scr_to_uint32(b));
+}
+
+double scr_bit_or(double a, double b) {
+  return scr_bits_as_int32(scr_to_uint32(a) | scr_to_uint32(b));
+}
+
+double scr_bit_xor(double a, double b) {
+  return scr_bits_as_int32(scr_to_uint32(a) ^ scr_to_uint32(b));
+}
+
+double scr_bit_shl(double a, double b) {
+  return scr_bits_as_int32(scr_to_uint32(a) << (scr_to_uint32(b) & 31u));
+}
+
+double scr_bit_shr(double a, double b) {
+  uint32_t u = scr_to_uint32(a);
+  uint32_t s = scr_to_uint32(b) & 31u;
+  uint32_t r = u >> s;
+  if ((u & UINT32_C(0x80000000)) != 0 && s != 0) {
+    r |= ~(UINT32_C(0xffffffff) >> s); /* arithmetic shift: sign-fill */
+  }
+  return scr_bits_as_int32(r);
+}
+
+double scr_bit_ushr(double a, double b) {
+  /* The one Uint32-typed result: (-1 >>> 0) === 4294967295. */
+  return (double)(scr_to_uint32(a) >> (scr_to_uint32(b) & 31u));
+}
+
+double scr_bit_not(double a) {
+  return scr_bits_as_int32(~scr_to_uint32(a));
+}
+
+/* ── checked catch-binding cast (`e as C`) ────────────────────────────
+ * The caught analog of the dyn boundary's checked casts: an OBJ payload
+ * inside the class's preorder interval extracts (retained, +1); every
+ * other payload ends the program at a named fence (S122). Node's
+ * `as` is erasure — the runtime check is the documented trust-but-verify
+ * stance for dynamic values, extended to exception payloads. */
+void *scr_caught_check_obj(const ScrCaught *c, size_t pre, size_t post,
+                            const char *cls) {
+  if (scr_caught_instanceof(c, pre, post)) return c->retain_fn(c->payload);
+  char msg[160];
+  int len = snprintf(msg, sizeof msg,
+                     "caught value is not an instance of %s (checked cast) [SC1100]",
+                     cls);
+  /* GH #86 review (SEMANTICS.md S009, S122): Node erases `as` — a failed
+   * checked cast is a check only this tier makes, so it ENDS the program. */
+  if (len < 0) len = 0;
+  if ((size_t)len >= sizeof msg) len = (int)sizeof msg - 1;
+  scr_fence_fatal(msg, (size_t)len);
+}
+
+/* ── Set → array drain ([...set]) ─────────────────────────────────────
+ * The live entries in insertion order (tombstones skipped — the forEach
+ * walk folded into one call; no user code runs mid-drain, so the
+ * live-iteration rules are moot). Borrows the set; the array is +1,
+ * string elements retained into it by the iter_key read. */
+ScrArr *scr_set_to_arr_f64(const ScrMap *s) {
+  size_t n = (size_t)scr_map_iter_count(s);
+  ScrArr *out = scr_arr_new(SCR_ELEM_F64, (size_t)scr_map_size(s));
+  for (size_t i = 0; i < n; i++) {
+    if (!scr_map_iter_live(s, (double)i)) continue;
+    scr_arr_push_f64(out, scr_map_iter_key_f64(s, (double)i));
+  }
+  return out;
+}
+
+ScrArr *scr_set_to_arr_str(const ScrMap *s) {
+  size_t n = (size_t)scr_map_iter_count(s);
+  ScrArr *out = scr_arr_new(SCR_ELEM_STR, (size_t)scr_map_size(s));
+  for (size_t i = 0; i < n; i++) {
+    if (!scr_map_iter_live(s, (double)i)) continue;
+    scr_arr_push_ref(out, scr_map_iter_key_str(s, (double)i));
+  }
+  return out;
+}
+
+ScrArr *scr_set_to_arr_ref(const ScrMap *s) {
+  size_t n = (size_t)scr_map_iter_count(s);
+  /* The elements' adapters ride from the set (no trace: handle elements
+   * are acyclic by the set's own construction rule). */
+  ScrArr *out = scr_arr_new_ref(s->key_retain, s->key_release, NULL, (size_t)scr_map_size(s));
+  for (size_t i = 0; i < n; i++) {
+    if (!scr_map_iter_live(s, (double)i)) continue;
+    scr_arr_push_ref(out, scr_map_iter_key_ref(s, (double)i));
+  }
+  return out;
+}
