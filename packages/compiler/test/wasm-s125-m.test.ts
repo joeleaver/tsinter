@@ -497,4 +497,38 @@ const take = (r: R): number => { r.tag = "x"; return 1; };
 const read = (i: number): Found | Other => i === 0 ? { positions: [0], tag: "o" } : { positions: [i] };
 const c = (i: number): string => { const found = read(i); const n = "tag" in found ? 0 : take(found); return n + ":" + ("tag" in found); };
 console.log(c(1));` },
+  { id: "S125-P09 the copy inside a loop its binding's declaration is outside of keeps the copy's refusal (it would copy one original twice)", entry: "main.ts", refused: REC,
+    src: meshRead(`function read(i: number): Found | null | "model" { if (i === 0) return null; if (i === 1) return "model"; return { positions: [i], normals: [1] }; }`,
+      `function main(): void {
+  const found = read(5);
+  if (!found || typeof found === "string") return;
+  for (let k = 0; k < 2; k++) console.log(take(found));
+}
+main();`) },
+  { id: "S125-P10 a module-level binding copied in a function called twice keeps the copy's refusal", entry: "main.ts", refused: REC,
+    src: meshRead(`function read(i: number): Found | null | "model" { if (i === 0) return null; if (i === 1) return "model"; return { positions: [i], normals: [1] }; }`,
+      `const found = read(5);
+function go(): void { if (!found || typeof found === "string") return; console.log(take(found)); }
+go(); go();`) },
+  { id: "S125-P11 a plain fresh result copied in a loop keeps the copy's refusal (GH #118 counted the one copy site, not its runs)", entry: "main.ts", refused: REC,
+    src: meshRead(`function read(): Found { return { positions: [1], normals: [1] }; }`,
+      `function main(): void {
+  const found = read();
+  for (let k = 0; k < 2; k++) console.log(take(found));
+}
+main();`) },
+  { id: "S125-P12 a plain fresh module-level result copied in a function called twice keeps the copy's refusal", entry: "main.ts", refused: REC,
+    src: meshRead(`function read(): Found { return { positions: [1], normals: [1] }; }`,
+      `const found = read();
+function go(): void { console.log(take(found)); }
+go(); go();`) },
+  { id: "S125-P13 a binding declared inside the loop, copied once per iteration, shares as Node does", entry: "main.ts",
+    src: meshRead(`function read(i: number): Found | null | "model" { if (i === 0) return null; if (i === 1) return "model"; return { positions: [i, i], normals: [1] }; }`,
+      `const out: number[] = [];
+for (let k = 0; k < 4; k++) {
+  const found = read(k);
+  if (!found || typeof found === "string") { out.push(-1); continue; }
+  out.push(take(found));
+}
+console.log(out.join(" "));`) },
 ]);

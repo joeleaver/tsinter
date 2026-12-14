@@ -12161,10 +12161,20 @@ its arm (`!x`, `typeof x`, `x === null`, `x === "model"`, a ternary
 whose result is the binding's scalar arm) still counts as used only by
 its copy: such a test reads no member and no identity of the record. Not
 followed, so the copy keeps its refusal by name: a binding read after the
-copy, a record arm that is a module-level or otherwise shared record, an
-identity comparison with another record, and a host import's result
-(never fresh: the host may keep it).
-  **Tested by:** S125-P01 to S125-P06 in
+copy, a test of a record arm (`"k" in x`, which reads keys), a read of a
+field the record arms share, a record arm that is a module-level or
+otherwise shared record, an identity comparison with another record, and
+a host import's result (never fresh: the host may keep it).
+  The copy must also RUN once per value the binding is given, which (b)
+  did not check before and which this amendment corrects for every
+  fresh-result copy: in the function of the binding's one assignment,
+  under exactly the loops that repeat that assignment. A copy in a loop
+  the binding was assigned outside of, or in another function reading a
+  module-level binding, copies one original again and again, and a write
+  through one copy is missing from the next (`const f = read(); for (…)
+  take(f)` printed `0 0` where Node prints `0 1`). It now refuses by
+  name, as any observable copy does.
+  **Tested by:** S125-P01 to S125-P13 in
   `packages/compiler/test/wasm-s125-m.test.ts` (both lanes).
 **Tested by:** `packages/compiler/test/wasm-s125-share.test.ts` (S125-*,
 both lanes); `packages/compiler/test/wasm-s125-frozen.test.ts` (S125-Z-*,

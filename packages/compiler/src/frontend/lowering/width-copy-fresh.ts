@@ -386,12 +386,25 @@ function tagTest(cx: WidthCx, u: UseSite): boolean {
   return unit && (op === "===" || op === "!==" || op === "==" || op === "!=");
 }
 
+/** Does the use run at most once per value the binding is given: in the
+ * function of its one assignment, under exactly the loops that repeat
+ * that assignment? (A copy in a loop the assignment is outside of, or in
+ * another function reading a module-level binding, copies one original
+ * again and again: a write through one copy is missing from the next.) */
+function onceUse(b: Binding, u: UseSite): boolean {
+  const at = b.assignAt;
+  if (at === undefined || at.length !== 1 || b.assigns.length !== 1) return false;
+  const a = at[0]!;
+  return u.fn === a.fn && u.loops.length === a.loops.length && u.loops.every((l, i) => l === a.loops[i]);
+}
+
 /** The copy is the source binding's one use, beside tests of which value
- * it holds (tagTest). */
+ * it holds (tagTest), and it runs once per value (onceUse). */
 export function soleCopyUse(cx: WidthCx, s: Site): boolean {
   const b = sourceBinding(cx, s);
   if (b === null || b.useAt.length !== b.uses.length) return false;
-  return b.useAt.filter((u) => !tagTest(cx, u)).length === 1;
+  const copies = b.useAt.filter((u) => !tagTest(cx, u));
+  return copies.length === 1 && onceUse(b, copies[0]!);
 }
 
 /** Nothing else holds the original: its binding was assigned once, from a

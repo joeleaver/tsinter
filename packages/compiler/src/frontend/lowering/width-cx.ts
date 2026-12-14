@@ -66,6 +66,9 @@ export interface UseSite {
   /** A pass-through step on the path narrowed the binding to a scalar
    * arm: the use sees that scalar payload only, never a reference. */
   scalarArm?: true;
+  /** The loops whose repeated parts (a body, a condition, an update)
+   * enclose the use, outermost first (repeatLoops). */
+  loops: readonly unknown[];
 }
 
 export interface Binding {
@@ -77,6 +80,9 @@ export interface Binding {
    * `b[i]`): the part's type and how that part is used. */
   parts: { t: IrType; use: Use; via?: string }[];
   assigns: IrExpr[];
+  /** Where each of `assigns` runs, in step with it: its function and the
+   * loops that repeat it (repeatLoops). */
+  assignAt?: { fn: string; loops: readonly unknown[] }[];
   captured: boolean;
   /** How many of the "other" uses are a field write ON the value
    * (`b.f = v`: the receiver of a recordSet), which neither prints it nor
