@@ -19,9 +19,9 @@
  * Children run under LC_ALL=C: Node's zone NAMES follow the locale, the
  * native lanes print the English ones (S113). */
 import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { compile } from "@tsinter/compiler";
@@ -131,9 +131,9 @@ function childEnv(tz: string): NodeJS.ProcessEnv {
   return env;
 }
 
-async function runChild(cmd: string, args: string[], tz: string): Promise<string> {
+async function runChild(cmd: string, args: string[], tz: string, extra: NodeJS.ProcessEnv = {}): Promise<string> {
   try {
-    const { stdout, stderr } = await execFileAsync(cmd, args, { encoding: "utf8", env: childEnv(tz) });
+    const { stdout, stderr } = await execFileAsync(cmd, args, { encoding: "utf8", env: { ...childEnv(tz), ...extra } });
     return stdout + stderr;
   } catch (err) {
     const e = err as { stdout?: string; stderr?: string; code?: unknown };
@@ -181,5 +181,86 @@ describe(`local time follows the zone on every lane (S113)${sanitize ? ", saniti
         }
       }, 120_000);
     }
+  }
+});
+
+/* Names ICU's data (tz 2024b on) makes links where a C library's tzdata may
+ * keep them as zones with their own rules. This machine's tzdata may already
+ * link them (then the EST5EDT and EST rows above pass with or without the
+ * runner's mapping), so these rows give the C library a zoneinfo directory
+ * whose EST5EDT is the old zone — -05:00 with the US rules, no local mean
+ * time before 1883 (tests/fixtures/tz-legacy-est5edt/legacy.zi says how it
+ * was made). Node's ICU never reads it and prints New York's history; a
+ * runner that read the old file would print -05:00 for 1880 and 1800.
+ *
+ * Only the wasm-native lane: the WasmGC lane's tzCall answers from Node's
+ * own Date, which reads no zoneinfo. */
+const legacyDir = join(repoRoot, "tests/fixtures/tz-legacy-est5edt");
+/* What only New York's history prints: 1880-01-01 local at -4:56:02. */
+const NEW_YORK_LMT: Record<string, RegExp> = { static: /1880-01-01T00:00:00 -2840123038000/, engine: /GMT-0456/ };
+const nodeArgs = (name: string): string[] => [
+  "--experimental-transform-types",
+  "--disable-warning=ExperimentalWarning",
+  "--import",
+  islandShim,
+  join(work, `${name}.ts`),
+];
+
+/* TZ unset: the zone is /etc/localtime's. The row runs in a user and mount
+ * namespace with a copy of the fixture mounted over /usr/share/zoneinfo,
+ * where this machine's zone path is a link to the old EST5EDT, so
+ * /etc/localtime resolves to .../zoneinfo/EST5EDT for the runner, for the
+ * C library and for Node's ICU alike. Where the machine cannot set that up,
+ * the row skips and says why. */
+let zoneSetup: { dir: string } | { skip: string } | undefined;
+function systemZoneSetup(): { dir: string } | { skip: string } {
+  zoneSetup ??= makeSystemZone();
+  return zoneSetup;
+}
+function makeSystemZone(): { dir: string } | { skip: string } {
+  let sys: string;
+  try {
+    sys = realpathSync("/etc/localtime");
+  } catch (e) {
+    return { skip: `/etc/localtime does not resolve (${String(e)})` };
+  }
+  const prefix = "/usr/share/zoneinfo/";
+  if (!sys.startsWith(prefix)) return { skip: `/etc/localtime is ${sys}, not a zone under ${prefix}` };
+  const rel = sys.slice(prefix.length);
+  if (rel === "EST5EDT" || rel === "America/New_York") return { skip: `the machine's zone is ${rel}, a fixture file` };
+  const dir = join(work, "zoneinfo");
+  cpSync(legacyDir, dir, { recursive: true });
+  mkdirSync(dirname(join(dir, rel)), { recursive: true });
+  symlinkSync(relative(dirname(join(dir, rel)), join(dir, "EST5EDT")), join(dir, rel));
+  return { dir };
+}
+
+async function inZoneNamespace(dir: string, cmd: string, args: string[]): Promise<string> {
+  const script = 'mount --bind "$1" /usr/share/zoneinfo && shift && exec "$@"';
+  return runChild("unshare", ["--user", "--map-root-user", "--mount", "sh", "-c", script, "sh", dir, cmd, ...args], "-");
+}
+
+describe("a link name whose zoneinfo file keeps the old rules reads as ICU's link target (S113)", () => {
+  for (const name of ["static", "engine"]) {
+    test(`${name} under TZ="EST5EDT", TZDIR at the old zone`, async () => {
+      const extra = { TZDIR: legacyDir };
+      const want = await runChild("node", nodeArgs(name), "EST5EDT", extra);
+      expect(want).not.toMatch(/\[exit/);
+      expect(want).toMatch(NEW_YORK_LMT[name]!);
+      const got = await runChild(bins[name]!["wasm-native"]!, [], "EST5EDT", extra);
+      expect(`wasm-native:\n${got}`).toBe(`wasm-native:\n${want}`);
+    }, 120_000);
+
+    test(`${name} under TZ unset, /etc/localtime at the old zone`, async (ctx) => {
+      const probe = await runChild("unshare", ["--user", "--map-root-user", "--mount", "true"], "-");
+      if (probe !== "") return ctx.skip(`this machine refuses an unprivileged user namespace: ${probe.trim()}`);
+      const setup = systemZoneSetup();
+      if ("skip" in setup) return ctx.skip(setup.skip);
+      const want = await inZoneNamespace(setup.dir, "node", nodeArgs(name));
+      expect(want).not.toMatch(/\[exit/);
+      expect(want).toMatch(NEW_YORK_LMT[name]!);
+      const got = await inZoneNamespace(setup.dir, bins[name]!["wasm-native"]!, []);
+      expect(`wasm-native:\n${got}`).toBe(`wasm-native:\n${want}`);
+    }, 120_000);
   }
 });

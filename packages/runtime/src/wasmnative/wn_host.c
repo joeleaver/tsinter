@@ -1510,12 +1510,14 @@ static int tz_zone_file(const char *id) {
 /* The names ICU's zone data (tz 2024b on) makes links, read as their
  * targets. A C library whose tzdata keeps them as their own zones (Debian
  * and Ubuntu do) would otherwise give their old rules: no local mean time
- * before 1883 for EST5EDT, no history at all for EST. */
+ * before 1883 for EST5EDT, no history at all for EST, none before 1977 for
+ * CET, MET, EET and WET. Sorted by name. */
 static const char *tz_icu_link(const char *id) {
   static const char *const links[][2] = {
-      {"CST6CDT", "America/Chicago"}, {"EST", "America/Panama"},        {"EST5EDT", "America/New_York"},
-      {"HST", "Pacific/Honolulu"},    {"MST", "America/Phoenix"},       {"MST7MDT", "America/Denver"},
-      {"PST8PDT", "America/Los_Angeles"},
+      {"CET", "Europe/Brussels"},     {"CST6CDT", "America/Chicago"},   {"EET", "Europe/Athens"},
+      {"EST", "America/Panama"},      {"EST5EDT", "America/New_York"},  {"HST", "Pacific/Honolulu"},
+      {"MET", "Europe/Brussels"},     {"MST", "America/Phoenix"},       {"MST7MDT", "America/Denver"},
+      {"PST8PDT", "America/Los_Angeles"}, {"WET", "Europe/Lisbon"},
   };
   for (size_t i = 0; i < sizeof links / sizeof links[0]; i++)
     if (strcmp(id, links[i][0]) == 0 && tz_zone_file(links[i][1])) return links[i][1];
@@ -1529,6 +1531,7 @@ static void tz_resolve(void) {
   const char *tz = getenv("TZ");
   const char *id = NULL;
   char link[PATH_MAX];
+  int renamed = 0;
   if (tz != NULL && tz_valid_olson(tz)) {
     if (*tz == ':') tz++;
     if (strncmp(tz, "posix/", 6) == 0 || strncmp(tz, "right/", 6) == 0) tz += 6;
@@ -1547,12 +1550,17 @@ static void tz_resolve(void) {
     if (sys != NULL && tz_valid_olson(sys) && tz_zone_file(sys) && strlen(sys) < sizeof tz_id) {
       strcpy(tz_id, sys);
       id = tz_id;
+      renamed = sys != tail + 10;
     }
   }
   if (id == NULL) return;
   tz_mode = TZ_ZONE;
+  /* The C library reads TZ's zone, or /etc/localtime's when TZ is unset;
+   * where that is not the file of the zone picked here (a prefix stripped,
+   * a link name read as its target), the offsets come from the picked
+   * zone's file. */
   const char *real = getenv("TZ");
-  if (real != NULL && strcmp(real, id) != 0) {
+  if (real != NULL ? strcmp(real, id) != 0 : renamed) {
     snprintf(tz_env, sizeof tz_env, "TZ=%s", id);
     tz_swap = 1;
   }
