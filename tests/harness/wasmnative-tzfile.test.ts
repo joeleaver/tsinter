@@ -98,7 +98,7 @@ const RULES = [
   "CET-1CEST,M3.5.0,M10.5.0/3",
   "EST5EDT,60,300",
   "EST5EDT,J60/1:30,J300/-1",
-  "EST5EDTM3.2.0M11.1.0",
+  "EST5EDT4M3.2.0,M11.1.0",
   "<+1030>-10:30<+11>-11,M10.1.0,M4.1.0",
 ];
 /* TZ values whose C-library standard offset a fixed zone takes (S113:
@@ -125,8 +125,12 @@ const FIXED = [
   "<A1B>5",
 ];
 /* A rule that keeps DST all year (RFC 8536 3.3.1's form), at the first
- * second of a UTC year, a second before it, and mid-year: DST each time. */
-const ALL_YEAR = [
+ * second of a UTC year, a second before it, and mid-year: DST each time.
+ * And a DST part that does not parse (the DST name swallows the M, then
+ * ".2.0" is no offset or rule): standard time all year, where glibc keeps
+ * a half-parsed rule with both changes on January 1. */
+const READER_ONLY = [
+  "1593000000 -18000 0 EST5EDTM3.2.0M11.1.0",
   "31536000 -10800 1 WART4WARST,J1/0,J365/25",
   "31535999 -10800 1 WART4WARST,J1/0,J365/25",
   "1593000000 -10800 1 WART4WARST,J1/0,J365/25",
@@ -151,14 +155,20 @@ describe("the runner's zone reader answers as the C library did (S113, GH #570)"
     expect(out).toBe(`checked ${lines.length} zones, 0 disagreements\n`);
   });
 
-  test("a rule that keeps DST all year keeps it at each year's turn", () => {
-    const out = ask(ALL_YEAR.map((l) => `X ${l}`));
-    expect(out).toBe(`checked ${ALL_YEAR.length} zones, 0 disagreements\n`);
+  test("a rule that keeps DST all year keeps it at each year's turn; a broken one has none", () => {
+    const out = ask(READER_ONLY.map((l) => `X ${l}`));
+    expect(out).toBe(`checked ${READER_ONLY.length} zones, 0 disagreements\n`);
   });
 
-  const leap = zones.filter((z) => existsSync(join(zoneinfo, "right", z)));
-  test.skipIf(leap.length === 0)("a leap-second file answers as its plain twin", () => {
-    const out = ask(leap.map((z) => `R ${zoneinfo}/${z} ${zoneinfo}/right/${z}`));
-    expect(out).toBe(`checked ${leap.length} zones, 0 disagreements\n`);
+  /* The fixture's three pairs always; this machine's whole right/ tree
+   * when its tzdata has one. */
+  const fixture = join(repoRoot, "tests/fixtures/wn-tz-oracle");
+  const pairs = [
+    ...["America/Chicago", "Europe/London", "Australia/Lord_Howe"].map((z) => `R ${fixture}/plain/${z} ${fixture}/right/${z}`),
+    ...zones.filter((z) => existsSync(join(zoneinfo, "right", z))).map((z) => `R ${zoneinfo}/${z} ${zoneinfo}/right/${z}`),
+  ];
+  test("a leap-second file answers as its plain twin", () => {
+    const out = ask(pairs);
+    expect(out).toBe(`checked ${pairs.length} zones, 0 disagreements\n`);
   }, 120_000);
 });

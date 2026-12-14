@@ -8,10 +8,15 @@
 // unordered accesses without any load, and the plain run checks every
 // answer against Node's.
 
+// Both forms ask the zone: an offset-less date-time string is local time,
+// and getTimezoneOffset answers for an instant (the composed forms S149
+// keeps static).
 function localRow(i: number): string {
-  const d = new Date(2020, i % 12, 1 + i, 12, 30);
-  const t = new Date(1583650000000 + i * 3_196_800_000);
-  return `${d.getTime()} ${d.getTimezoneOffset()} ${t.getHours()}:${t.getMinutes()} ${t.toString()}`;
+  const month = String((i % 12) + 1).padStart(2, "0");
+  const day = String(1 + (i % 28)).padStart(2, "0");
+  const local = `2020-${month}-${day}T12:30:00`;
+  const at = 1583650000000 + i * 3_196_800_000;
+  return `${local} ${new Date(local).getTime()} ${at} ${new Date(at).getTimezoneOffset()}`;
 }
 
 async function main(baseUrl: string): Promise<void> {

@@ -1,0 +1,12 @@
+# wn-tz-oracle
+
+`oracle.c` is the driver `tests/harness/wasmnative-tzfile.test.ts` builds
+against the wasm-native runner's zone reader (see its header).
+
+`plain/` and `right/` are three zones from tzdata 2026f (Ubuntu's
+`tzdata` 2026f-0ubuntu0.26.04.1, `/usr/share/zoneinfo` and
+`/usr/share/zoneinfo/right`; tzdata is in the public domain): the same
+zones without and with leap seconds, so the leap-second row has files to
+read on machines whose tzdata ships no `right/` directory. Chicago and
+London have DST transitions on whole hours, Lord Howe on half hours with a
+half-hour DST.
