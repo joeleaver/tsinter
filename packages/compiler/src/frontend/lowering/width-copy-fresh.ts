@@ -363,12 +363,19 @@ export function sourceBinding(cx: WidthCx, s: Site): Binding | null {
  * use answers, so it is not a use that could tell the copy from the
  * original (a narrowing before the copy, `if (found === null || found ===
  * "model") return 0; take(found)`). */
-function tagTest(u: UseSite): boolean {
+function tagTest(cx: WidthCx, u: UseSite): boolean {
   if (u.scalarArm) return true;
   const k = u.up["kind"];
   // (Not `unionDisc`: that reads a field the record arms share, which a
   // write through the copy changes.)
-  if (k === "unionIsTag" || k === "toBool" || k === "isUndef") return true;
+  if (k === "toBool" || k === "isUndef") return true;
+  // A tag test of a scalar or unit arm (`typeof x === "string"`, `x ===
+  // null`). Not one of a record arm: `"k" in x` lowers to that, and it
+  // reads the keys a write through the copy adds or deletes.
+  if (k === "unionIsTag") {
+    const arm = cx.L.unions.get(u.up["unionId"] as string)?.arms[u.up["tag"] as number];
+    return arm !== undefined && isScalar(arm);
+  }
   if (k !== "bin" && k !== "unionEq") return false;
   const other = (u.key === "left" ? u.up["right"] : u.up["left"]) as IrExpr | undefined;
   if (other === undefined) return false;
@@ -384,7 +391,7 @@ function tagTest(u: UseSite): boolean {
 export function soleCopyUse(cx: WidthCx, s: Site): boolean {
   const b = sourceBinding(cx, s);
   if (b === null || b.useAt.length !== b.uses.length) return false;
-  return b.useAt.filter((u) => !tagTest(u)).length === 1;
+  return b.useAt.filter((u) => !tagTest(cx, u)).length === 1;
 }
 
 /** Nothing else holds the original: its binding was assigned once, from a
@@ -393,7 +400,7 @@ export function sourceIsSole(cx: WidthCx, s: Site): boolean {
   if (fresh(cx, s.arg)) return true;
   const b = sourceBinding(cx, s);
   if (!b || b.captured || b.assigns.length !== 1 || !fresh(cx, b.assigns[0])) return false;
-  return b.uses.every((u, i) => u === "read" || u === "copy" || u === "keys" || u === "print" || (b.useAt.length === b.uses.length && tagTest(b.useAt[i]!)));
+  return b.uses.every((u, i) => u === "read" || u === "copy" || u === "keys" || u === "print" || (b.useAt.length === b.uses.length && tagTest(cx, b.useAt[i]!)));
 }
 
 /** The copy's own binding, when every use of the copy is one of it. */
