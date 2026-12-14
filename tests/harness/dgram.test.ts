@@ -15,6 +15,7 @@ import { existsSync, globSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { compile } from "@tsinter/compiler";
+import { modernLanes } from "./legacy-lanes.js";
 
 const repoRoot = join(import.meta.dirname, "../..");
 const fixturesRoot = join(repoRoot, "tests/fixtures/dgram");
@@ -78,11 +79,12 @@ function runLane(cmd: string, args: string[], driver: string | null): Promise<Pr
   });
 }
 
-/** The lane each program runs on: wasm-native (native-runner phase N1:
- * node:dgram in the wasm module over the runner's host). A program the
- * wasm tier does not build refuses there by name and is not run. */
-const BACKENDS = ["wasm-native"] as const;
-type Backend = (typeof BACKENDS)[number];
+/** The lanes each program runs on: the c lane (the reference) and the
+ * wasm-native lane (native-runner phase N1: node:dgram in the wasm module
+ * over the runner's host). A program the wasm tier does not build refuses
+ * there by name and is not run on that lane. */
+const BACKENDS = modernLanes(["c", "wasm-native"] as const);
+type Backend = "c" | "wasm-native";
 
 /** Programs the wasm-native lane does not yet match, pinned as failing (a
  * fix makes the program pass and this test fail until the entry goes). */
@@ -93,7 +95,7 @@ const WASM_NATIVE_KNOWN: Record<string, string> = {
 
 async function build(entry: string, backend: Backend): Promise<string | null> {
   const hash = createHash("sha256");
-  hash.update(entry).update(readFileSync(entry)).update(backend);
+  hash.update(entry).update(readFileSync(entry)).update(backend === "c" ? "" : backend);
   const key = hash.update(sanitize ? "san" : "plain").digest("hex").slice(0, 16);
   const outDir = join(cacheDir, `dgram-${key}`);
   mkdirSync(outDir, { recursive: true });
@@ -101,12 +103,21 @@ async function build(entry: string, backend: Backend): Promise<string | null> {
     outPath: join(outDir, "program"),
     outDir,
     sanitize,
+    // Pinned: a networking suite whose flake surface is already the
+    // sockets — the compiled lane stays the C reference so any diff is
+    // network behavior, never a backend-lane change.
     backend,
   });
-  if (!result.ok) {
+  if (!result.ok && backend === "wasm-native") {
     // out of the wasm tier: loud, exactly one SC3001 naming why
     expect(result.diagnostics.map((d) => d.code)).toEqual(["SC3001"]);
     return null;
+  }
+  if (!result.ok) {
+    throw new Error(
+      "dgram fixture failed to compile:\n" +
+        result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"),
+    );
   }
   return result.binaryPath;
 }
@@ -124,7 +135,7 @@ describe(`dgram differential (${cases.length} programs${sanitize ? ", sanitized"
   test.for(runs)("%s", { timeout: 120_000 }, async ([, c, b]) => {
     const binary = await build(c.entry, b);
     if (binary === null) return;
-    if (c.name in WASM_NATIVE_KNOWN) {
+    if (b === "wasm-native" && c.name in WASM_NATIVE_KNOWN) {
       const nodeRes = await runLane("node", [c.entry], c.driver);
       const nativeRes = await runLane(binary, [], c.driver).catch(() => null);
       expect(nativeRes !== null && nativeRes.stdout.equals(nodeRes.stdout) && nativeRes.exitCode === nodeRes.exitCode).toBe(false);

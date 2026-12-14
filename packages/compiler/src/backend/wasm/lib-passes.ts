@@ -198,7 +198,7 @@ function decodeBody(code: Uint8Array): Insn[] {
         sub = r.uleb();
         r.pos = at;
       }
-      skipImmediates(op, r);
+      skipImmediates(op, r, true);
     }
     out.push({ start, end: r.pos, op, sub });
   }

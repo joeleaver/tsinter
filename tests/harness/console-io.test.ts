@@ -6,14 +6,16 @@
  * These probes keep the child alive after writing and observe its stdout
  * pipe directly. The abrupt-death case additionally proves byte parity when
  * no exit hook can rescue retained output. SCRIPTC_SAN=1 builds the native
- * probes with the same instrumentation as the corpus. Each probe runs on
- * the wasm-native lane (native-runner phase N1). */
+ * probes with the same ASan + refcount-audit instrumentation as the corpus.
+ * Each probe runs on the c lane and on the wasm-native lane (native-runner
+ * phase N1). */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { compile } from "@tsinter/compiler";
+import { modernLanes } from "./legacy-lanes.js";
 
 const repoRoot = join(import.meta.dirname, "../..");
 const fixtureDir = join(repoRoot, "tests/fixtures/console-io");
@@ -27,8 +29,8 @@ interface ClosedChild {
   signal: NodeJS.Signals | null;
 }
 
-const BACKENDS = ["wasm-native"] as const;
-type Backend = (typeof BACKENDS)[number];
+const BACKENDS = modernLanes(["c", "wasm-native"] as const);
+type Backend = "c" | "wasm-native";
 
 async function build(name: string, backend: Backend): Promise<{ binary: string; sourceFile: string }> {
   const sourceFile = join(fixtureDir, `${name}.ts`);
@@ -36,7 +38,7 @@ async function build(name: string, backend: Backend): Promise<{ binary: string; 
     .update(sourceFile)
     .update(readFileSync(sourceFile))
     .update(sanitize ? "san" : "plain")
-    .update(backend)
+    .update(backend === "c" ? "" : backend)
     .digest("hex")
     .slice(0, 16);
   const outDir = join(cacheDir, `console-io-${key}`);

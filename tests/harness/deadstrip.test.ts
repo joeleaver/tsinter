@@ -3,8 +3,8 @@
  *
  * - The dead-strip side (a program importing a module whose UNUSED exports
  *   hold rejected constructs must build and run) is covered differentially
- *   by tests/corpus/420-dead-strip-modules. Here the same program's lowered
- *   IR is grepped: an unreached body leaves NO trace — no function, no async
+ *   by tests/corpus/420-dead-strip-modules. Here the same program's emitted
+ *   C is grepped: an unreached body leaves NO trace — no function, no async
  *   spawn wrapper, no generic instance.
  * - The failure side cannot be differential (Node runs the "reached"
  *   variants fine): the SAME constructs, reached, must fail the build with
@@ -14,9 +14,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { compile } from "@tsinter/compiler";
+import { LEGACY_LANES } from "./legacy-lanes.js";
 
 const repoRoot = join(import.meta.dirname, "../..");
 const cacheDir = join(repoRoot, "node_modules/.cache/scriptc-tests");
+const sanitize = process.env["SCRIPTC_SAN"] === "1";
 
 const REACHED = ["used", "double", "evenSteps", "oddSteps", "usedMethod", "tag"];
 const UNREACHED = ["unusedForIn", "unusedAsync", "unusedComptime", "unusedGeneric", "unusedMethod"];
@@ -37,6 +39,39 @@ test("unreached bodies leave no trace in the lowered IR", async () => {
   const ir = readFileSync(result.irPath!, "utf8");
   for (const reached of REACHED) expect(ir, `expected reached '${reached}' in the IR`).toContain(reached);
   for (const gone of UNREACHED) expect(ir, `unreached '${gone}' must leave no trace in the IR`).not.toContain(gone);
+});
+
+// The emitted C is a legacy lane's artifact (legacy-lanes.ts).
+test.skipIf(!LEGACY_LANES)("unreached bodies leave no trace in the emitted C", async () => {
+  const outDir = join(cacheDir, `deadstrip-c${sanitize ? "-san" : ""}`);
+  const result = await compile(join(repoRoot, "tests/corpus/420-dead-strip-modules/main.ts"), {
+    outPath: join(outDir, "program"),
+    outDir,
+    sanitize,
+    // Pinned: this test greps the emitted C for reached/unreached names —
+    // it measures the C backend's artifact by design.
+    backend: "c",
+  });
+  if (!result.ok) {
+    throw new Error(result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
+  }
+  const c = readFileSync(result.cPath, "utf8");
+  // Reached bodies are there (mangled names embed the source name)...
+  for (const reached of ["used", "double", "evenSteps", "oddSteps", "usedMethod", "tag"]) {
+    expect(c, `expected reached '${reached}' in the emitted C`).toContain(reached);
+  }
+  // ...unreached ones are not: no function body, no async spawn wrapper or
+  // trampoline (unusedAsync), no monomorphized instance (unusedGeneric),
+  // no vtable slot or method function (unusedMethod).
+  for (const gone of [
+    "unusedForIn",
+    "unusedAsync",
+    "unusedComptime",
+    "unusedGeneric",
+    "unusedMethod",
+  ]) {
+    expect(c, `unreached '${gone}' must leave no trace in the emitted C`).not.toContain(gone);
+  }
 });
 
 /** Compiles an in-repo fixture and returns its diagnostics codes+messages.

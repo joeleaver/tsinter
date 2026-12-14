@@ -9,6 +9,8 @@
  *   headline documented divergence (SEMANTICS.md). So mismatch programs are
  *   compiled and run here with scriptc ALONE: assert exit code 1 and that
  *   stderr carries the TypeError with the offending PATH.
+ * - Exact parse-error message strings are asserted in the runtime C tests
+ *   (packages/runtime/test/test_json.c), not here.
  *
  * SCRIPTC_SAN=1 builds these with ASan + the RC audit, turning every failure
  * path (partially-built records/arrays released mid-validation, dyn values
@@ -22,20 +24,25 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, test } from "vitest";
 import { compile } from "@tsinter/compiler";
+import { LEGACY_LANES } from "./legacy-lanes.js";
 
 const execFileAsync = promisify(execFile);
 const repoRoot = join(import.meta.dirname, "../..");
 const cacheDir = join(repoRoot, "node_modules/.cache/scriptc-tests");
 const sanitize = process.env["SCRIPTC_SAN"] === "1";
 
-/** These programs build wasm-native, whose runner follows a fence or an
- * uncaught throw with its trap text `RuntimeError: unreachable`
- * (SEMANTICS.md S117 (d), S122) — set aside before any stderr expectation.
- * Where wasm-native answers as Node does, the row runs Node too and
- * compares (`expectAsNode`). */
-const lane = "wasm-native";
+/** The c lane is legacy (legacy-lanes.ts): by default these programs build
+ * wasm-native, whose runner follows a fence or an uncaught throw with its
+ * trap text `RuntimeError: unreachable` (SEMANTICS.md S117 (d), S122) — set
+ * aside before any stderr expectation. Rows where the lanes part (GH #113:
+ * the c lane's native-handle fence texts, the c island's fences, its
+ * checked-cast failures where the value is undefined) pin each lane's own
+ * outcome; where wasm-native answers as Node does, the row runs Node too and
+ * compares (`expectAsNode`). SCRIPTC_LEGACY_LANES=1 runs everything on the c
+ * lane, as before. */
+const lane = LEGACY_LANES ? "c" : "wasm-native";
 function stripTrapText(s: string): string {
-  return s.replace(/RuntimeError: unreachable\n$/, "");
+  return lane === "wasm-native" ? s.replace(/RuntimeError: unreachable\n$/, "") : s;
 }
 
 /** Runs the same inline program under Node (the harness oracle's flags),
@@ -81,7 +88,7 @@ async function compileAndRun(name: string, source: string, ext: "ts" | "cjs" = "
     .update(source)
     .update(sanitize ? "san" : "plain")
     .update(dynamic ? "dyn" : "")
-    .update(lane)
+    .update(lane === "c" ? "" : lane)
     .digest("hex")
     .slice(0, 16);
   const outDir = join(cacheDir, `dyncheck-${key}`);
@@ -89,8 +96,9 @@ async function compileAndRun(name: string, source: string, ext: "ts" | "cjs" = "
   const file = join(outDir, `${name}.${ext}`);
   writeFileSync(file, source);
   // Pinned: the exact TypeError text and path rendering of failed checked
-  // casts; lane identity stays fixed (`lane` above) so a diff means the dyn
-  // boundary changed, never that the default backend moved.
+  // casts are C-reference pins; lane identity stays fixed so a diff means
+  // the dyn boundary changed, never that the default backend moved. Off the
+  // legacy lanes the same programs build wasm-native (`lane` above).
   const result = await compile(file, { outPath: join(outDir, name), outDir, sanitize, backend: lane, dynamic });
   if (!result.ok) {
     throw new Error(
@@ -115,17 +123,28 @@ const c = JSON.parse('{"host":"h","port":"eighty"}') as Config;
 console.log("unreachable", c.host);
 `;
     const r = await compileAndRun("wrong-type", src);
+    if (LEGACY_LANES) {
+      expect(r.exitCode).toBe(1);
+      expect(r.stdout).toBe("");
+      expect(r.stderr).toContain("tsinter: unsupported: expected number at $.port, got string");
+      return;
+    }
     // S128: the cast lands in a contained `const`, which holds the parsed value as
     // Node does (no check, no copy) on the WasmGC lanes.
     await expectAsNode(r, "wrong-type", src);
   });
 
-  test("missing field: wasm-native reads undefined as Node does (S119)", async () => {
+  test("missing field: the c lane throws as undefined; wasm-native reads undefined as Node does (S119)", async () => {
     const src = `type Config = { host: string; port: number };
 const c = JSON.parse('{"host":"h"}') as Config;
 console.log("unreachable", c.port);
 `;
     const r = await compileAndRun("missing-field", src);
+    if (LEGACY_LANES) {
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain("tsinter: unsupported: expected number at $.port, got undefined");
+      return;
+    }
     expect(r.stdout).toBe("unreachable undefined\n");
     await expectAsNode(r, "missing-field", src);
   });
@@ -139,6 +158,13 @@ const c = JSON.parse('{"host":"h","port":"eighty"}') as Cfg;
 console.log("unreachable", c.host);
 `;
     const r = await compileAndRun("optional-present-wrong", src);
+    if (LEGACY_LANES) {
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain(
+        "tsinter: unsupported: expected number | undefined at $.port, got string",
+      );
+      return;
+    }
     // S128: the cast lands in a contained `const`, which holds the parsed value as
     // Node does (no check, no copy) on the WasmGC lanes.
     await expectAsNode(r, "optional-present-wrong", src);
@@ -163,6 +189,11 @@ const x = JSON.parse('{"a": 5}') as Rec;
 console.log("unreachable", x.a === null);
 `;
     const r = await compileAndRun("null-arm-miss", src);
+    if (LEGACY_LANES) {
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain("tsinter: unsupported: expected null | string at $.a, got number");
+      return;
+    }
     // S128: the cast lands in a contained `const`, which holds the parsed value as
     // Node does (no check, no copy) on the WasmGC lanes.
     await expectAsNode(r, "null-arm-miss", src);
@@ -174,6 +205,11 @@ const s = JSON.parse('{"kind":"circle"}') as Shape; // r missing: matches NO arm
 console.log("unreachable", s.kind);
 `;
     const r = await compileAndRun("union-no-match", src);
+    if (LEGACY_LANES) {
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain("tsinter: unsupported: expected object | object at $, got object");
+      return;
+    }
     // S128: the cast lands in a contained `const`, which holds the parsed value as
     // Node does (no check, no copy) on the WasmGC lanes.
     await expectAsNode(r, "union-no-match", src);
@@ -185,6 +221,13 @@ const d = JSON.parse('{"server":{"host":"h","ports":[80,443,"oops"]}}') as Deplo
 console.log("unreachable", d.server.host);
 `;
     const r = await compileAndRun("nested-path", src);
+    if (LEGACY_LANES) {
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain(
+        "tsinter: unsupported: expected number at $.server.ports[2], got string",
+      );
+      return;
+    }
     // S128: the cast lands in a contained `const`, which holds the parsed value as
     // Node does (no check, no copy) on the WasmGC lanes.
     await expectAsNode(r, "nested-path", src);
@@ -199,6 +242,13 @@ const t = JSON.parse('{"label":"r","children":[{"label":"a","children":[{"label"
 console.log("unreachable", t.label);
 `;
     const r = await compileAndRun("recursive-path", src);
+    if (LEGACY_LANES) {
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain(
+        "tsinter: unsupported: expected string at $.children[0].children[0].label, got number",
+      );
+      return;
+    }
     // S128: the cast lands in a contained `const`, which holds the parsed value as
     // Node does (no check, no copy) on the WasmGC lanes.
     await expectAsNode(r, "recursive-path", src);
@@ -210,6 +260,11 @@ const c = JSON.parse("[1,2,3]") as Config;
 console.log("unreachable", c.port);
 `;
     const r = await compileAndRun("root-kind", src);
+    if (LEGACY_LANES) {
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain("tsinter: unsupported: expected object at $, got array");
+      return;
+    }
     // S128: the cast lands in a contained `const`, which holds the parsed value as
     // Node does (no check, no copy) on the WasmGC lanes.
     await expectAsNode(r, "root-kind", src);
@@ -242,6 +297,11 @@ const s = JSON.parse('{"a":1,"b":{"huge":[1,2,3]},"c":"ignored"}') as Slim;
 console.log(s.a, JSON.stringify(s));
 `;
     const r = await compileAndRun("width-tolerant", src);
+    if (LEGACY_LANES) {
+      expect(r.exitCode).toBe(0);
+      expect(r.stdout).toBe('1 {"a":1}\n');
+      return;
+    }
     // S128: the cast lands in a contained `const`, which holds the parsed value as
     // Node does (no check, no copy) on the WasmGC lanes.
     await expectAsNode(r, "width-tolerant", src);
@@ -252,6 +312,11 @@ console.log(s.a, JSON.stringify(s));
 console.log("unreachable", rows.length);
 `;
     const r = await compileAndRun("tuple-arity", src);
+    if (LEGACY_LANES) {
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain("tsinter: unsupported: expected array of length 2 at $[1], got array");
+      return;
+    }
     // S128: the cast lands in a contained `const`, which holds the parsed value as
     // Node does (no check, no copy) on the WasmGC lanes.
     await expectAsNode(r, "tuple-arity", src);
@@ -263,6 +328,11 @@ const s = JSON.parse('{"range":[0,"nine"]}') as Span;
 console.log("unreachable", s.range[0]);
 `;
     const r = await compileAndRun("tuple-pos", src);
+    if (LEGACY_LANES) {
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain("tsinter: unsupported: expected number at $.range[1], got string");
+      return;
+    }
     // S128: the cast lands in a contained `const`, which holds the parsed value as
     // Node does (no check, no copy) on the WasmGC lanes.
     await expectAsNode(r, "tuple-pos", src);
@@ -273,6 +343,11 @@ console.log("unreachable", s.range[0]);
 console.log("unreachable", t[1]);
 `;
     const r = await compileAndRun("tuple-kind", src);
+    if (LEGACY_LANES) {
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain("tsinter: unsupported: expected array at $, got object");
+      return;
+    }
     // S128: the cast lands in a contained `const`, which holds the parsed value as
     // Node does (no check, no copy) on the WasmGC lanes.
     await expectAsNode(r, "tuple-kind", src);
@@ -291,6 +366,12 @@ for (let i = 0; i < 100; i = i + 1) {
 console.log(recovered);
 `;
     const r = await compileAndRun("tuple-rc-failure", src);
+    if (LEGACY_LANES) {
+      expect(r.exitCode).toBe(1);
+      expect(r.stdout).toBe("");
+      expect(r.stderr).toBe("tsinter: unsupported: expected string at $[1][1], got number [SC1100]\n");
+      return;
+    }
     // S128: the cast lands in a contained `const`, which holds the parsed value as
     // Node does (no check, no copy) on the WasmGC lanes.
     await expectAsNode(r, "tuple-rc-failure", src);
@@ -318,6 +399,12 @@ for (let i = 0; i < 100; i = i + 1) {
 console.log(recovered);
 `;
     const r = await compileAndRun("rc-failure-stress", src);
+    if (LEGACY_LANES) {
+      expect(r.exitCode).toBe(1);
+      expect(r.stdout).toBe("");
+      expect(r.stderr).toBe("tsinter: unsupported: expected string at $.tags[2], got number [SC1100]\n");
+      return;
+    }
     // S128: the cast lands in a contained `const`, which holds the parsed value as
     // Node does (no check, no copy) on the WasmGC lanes.
     await expectAsNode(r, "rc-failure-stress", src);
@@ -331,6 +418,11 @@ console.log(recovered);
 console.log("unreachable", bag["a"]);
 `;
     const r = await compileAndRun("index-capture-wrong", src);
+    if (LEGACY_LANES) {
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain("tsinter: unsupported: expected string at $.b, got number");
+      return;
+    }
     // S128: the cast lands in a contained `const`, which holds the parsed value as
     // Node does (no check, no copy) on the WasmGC lanes.
     await expectAsNode(r, "index-capture-wrong", src);
@@ -418,9 +510,10 @@ console.log("unreachable");
     expect(r.stderr).toContain("tsinter: unsupported: expected number at $[0], got string");
   });
 
-  test("a MISSING argument is undefined: wasm-native passes undefined as Node does (S119)", async () => {
-    // JS arity: the thunk fills undefined. wasm-native's number param holds
-    // it (undefined in typed slots), and `x * 2` is NaN — Node's run.
+  test("a MISSING argument is undefined: the c lane fails the required param's check; wasm-native passes undefined as Node does (S119)", async () => {
+    // JS arity: the thunk fills undefined. The c lane's number param can't
+    // hold it; wasm-native's can (undefined in typed slots), and `x * 2`
+    // is NaN — Node's run.
     const src = `function twice(x: number): number { return x * 2; }
 const u: unknown = twice;
 const zero = u as () => unknown;
@@ -428,6 +521,11 @@ console.log(zero());
 console.log("unreachable");
 `;
     const r = await compileAndRun("dynfn-missing-arg", src);
+    if (LEGACY_LANES) {
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain("tsinter: unsupported: expected number at $[0], got undefined");
+      return;
+    }
     expect(r.stdout).toBe("NaN\nunreachable\n");
     await expectAsNode(r, "dynfn-missing-arg", src);
   });
@@ -615,6 +713,7 @@ console.log("recovered");
     // Under the one dynamic world a TS program's 'any' slot holds the
     // island value itself, so the write is seen through both names, as
     // in Node: "2 2".
+    // The legacy c lane keeps the copy and its refusal.
     const run = compileAndRun(
       "any-record-copy",
       `const base = { a: 1 };
@@ -623,6 +722,10 @@ boxed.a = 2;
 console.log(base.a, boxed.a);
 `,
     );
+    if (lane === "c") {
+      await expect(run).rejects.toThrow(/SC1090: a '\{ a: number \}' value converted to a dynamic .*it would be a COPY where JavaScript shares the object/);
+      return;
+    }
     expect((await run).stdout).toBe("2 2\n");
   });
 
@@ -682,7 +785,9 @@ server.listen(0, '127.0.0.1', wrap(function() {
     expect(r.exitCode).toBe(1);
     // GH #113: each lane names the fence its own way (S088 (f) on wasm).
     expect(r.stderr).toContain(
-      "tsinter: unsupported: 'writeContinue' on an http handle is not supported yet [SC1090]",
+      LEGACY_LANES
+        ? "'ServerResponse.prototype.writeContinue' on a dynamic value is not supported yet"
+        : "tsinter: unsupported: 'writeContinue' on an http handle is not supported yet [SC1090]",
     );
   });
 
@@ -698,7 +803,9 @@ server.listen(0, '127.0.0.1', wrap(function() {
     );
     expect(r.exitCode).toBe(1);
     expect(r.stderr).toContain(
-      "tsinter: unsupported: setting the property 'custom' of an http handle (to this value) is not supported yet [SC1090]",
+      LEGACY_LANES
+        ? "setting 'custom' on a dynamic IncomingMessage is not supported yet"
+        : "tsinter: unsupported: setting the property 'custom' of an http handle (to this value) is not supported yet [SC1090]",
     );
   });
 
@@ -714,17 +821,25 @@ server.listen(0, '127.0.0.1', wrap(function() {
     );
     expect(r.exitCode).toBe(1);
     expect(r.stderr).toContain(
-      "tsinter: unsupported: 'on' for the event 'nonsense' on an http handle is not supported yet [SC1090]",
+      LEGACY_LANES
+        ? "listening for 'nonsense' on a dynamic IncomingMessage is not supported yet"
+        : "tsinter: unsupported: 'on' for the event 'nonsense' on an http handle is not supported yet [SC1090]",
     );
   });
 
-  test("a handle-targeted dynCheck: the wasm tier refuses the cast by name", async () => {
+  test("a handle-targeted dynCheck failure names the class (c); the wasm tier refuses the cast by name", async () => {
     const src = `import type { IncomingMessage } from "node:http";
 const u: unknown = "not a request";
 const req = u as IncomingMessage;
 console.log("unreachable", req.url);
 `;
-    await expect(compileAndRun("handle-wrong-target", src)).rejects.toThrow(/SC3001: .*\(dynCheck:httpReq\)/);
+    if (!LEGACY_LANES) {
+      await expect(compileAndRun("handle-wrong-target", src)).rejects.toThrow(/SC3001: .*\(dynCheck:httpReq\)/);
+      return;
+    }
+    const r = await compileAndRun("handle-wrong-target", src);
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr).toContain("tsinter: unsupported: expected IncomingMessage at $, got string");
   });
 
   test("a non-function listener on a dyn handle throws Node's ERR_INVALID_ARG_TYPE", async () => {
@@ -869,7 +984,7 @@ console.log(keys(eng).length, keys(eng).join(","));
     expect(r.stdout).toBe("2 a,b\n");
   });
 
-  test("deepStrictEqual over island-held values: identity passes; structure compares as Node on wasm-native", async () => {
+  test("deepStrictEqual over island-held values: identity passes; structure fences on the c lane, compares as Node on wasm-native", async () => {
     const src = `import assert from "node:assert";
 const eng: any = { a: 1 };
 const other: any = { a: 1 };
@@ -882,11 +997,19 @@ assert.deepStrictEqual(u1, u3); // distinct values: the structural walk
 console.log("unreachable");
 `;
     const r = await compileAndRun("jsval-deepeq", src, "ts", true);
-    expect(r.stdout).toBe("identity ok\nunreachable\n");
-    await expectAsNode(r, "jsval-deepeq", src);
+    if (!LEGACY_LANES) {
+      expect(r.stdout).toBe("identity ok\nunreachable\n");
+      await expectAsNode(r, "jsval-deepeq", src);
+      return;
+    }
+    expect(r.exitCode).toBe(1);
+    expect(r.stdout).toContain("identity ok");
+    expect(r.stderr).toContain(
+      "deepStrictEqual on an island value held in 'unknown' is not supported yet",
+    );
   });
 
-  test("util.inspect (console.log) of an island-held unknown renders plain data; other engine shapes render as Node on wasm-native", async () => {
+  test("util.inspect (console.log) of an island-held unknown renders plain data; other engine shapes fence on the c lane and render as Node on wasm-native", async () => {
     // Unit H: plain engine data (dense Arrays, plain objects of enumerable
     // data members) renders through a read-only dyn snapshot — Node's own
     // output (SEMANTICS.md S110 (e)).
@@ -899,16 +1022,24 @@ console.log("unreachable");
     );
     expect(r.exitCode).toBe(0);
     expect(r.stdout).toBe("{ a: 1, list: [ 1, 2, 3 ] }\n");
-    await expectAsNode(r, "jsval-inspect", wrapPreamble + "console.log(u);\n");
-    // An accessor member is not plain data (Node prints [Getter]):
-    // wasm-native's own value renders as Node's.
+    if (!LEGACY_LANES) await expectAsNode(r, "jsval-inspect", wrapPreamble + "console.log(u);\n");
+    // An accessor member is not plain data (Node prints [Getter]): the c
+    // lane's loud fence, naming the engine typeof; wasm-native's own value
+    // renders as Node's.
     const getterSrc = `const eng: any = { get a() { return 1; } };
 const u: unknown = eng;
 console.log(u);
 `;
     const g = await compileAndRun("jsval-inspect-getter", getterSrc, "ts", true);
-    expect(g.stdout).toBe("{ a: [Getter] }\n");
-    await expectAsNode(g, "jsval-inspect-getter", getterSrc);
+    if (!LEGACY_LANES) {
+      expect(g.stdout).toBe("{ a: [Getter] }\n");
+      await expectAsNode(g, "jsval-inspect-getter", getterSrc);
+      return;
+    }
+    expect(g.exitCode).toBe(1);
+    expect(g.stderr).toContain(
+      "util.inspect of a composite 'any' value (typeof 'object') is not supported yet",
+    );
   });
 
   test("destructuring and for-of over an island-held unknown drain the engine's own iterator", async () => {
@@ -964,7 +1095,7 @@ console.log(\`\${eng.a} \${eng.fresh}\`);
     expect(r.stdout).toBe("2 x\n");
   });
 
-  test("'in' over an island-held unknown: wasm-native answers as Node", async () => {
+  test("'in' over an island-held unknown fences on the c lane (never a silent false); wasm-native answers as Node", async () => {
     const src = `/** @returns {any} */
 function mint() { return { a: 1 }; }
 const eng = mint();
@@ -973,11 +1104,16 @@ function has(bag) { return "a" in bag; }
 console.log(has(eng));
 `;
     const r = await compileAndRun("jsval-in", src, "cjs", true);
-    expect(r.stdout).toBe("true\n");
-    await expectAsNode(r, "jsval-in", src, "cjs");
+    if (!LEGACY_LANES) {
+      expect(r.stdout).toBe("true\n");
+      await expectAsNode(r, "jsval-in", src, "cjs");
+      return;
+    }
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr).toContain("'in' on an island value held in 'unknown' is not supported yet");
   });
 
-  test("a wrapped island value through catch-and-continue unwinds: wasm-native clones as Node (DataCloneError, caught)", async () => {
+  test("a wrapped island value RC-balances through catch-and-continue unwinds (c); wasm-native clones as Node (DataCloneError, caught)", async () => {
     // The engine clone's DataCloneError (a function member) is catchable;
     // the wrapped cell must release cleanly through the unwind (the SAN
     // lane's RC audit is the check). GH #113 fenced the wasm-native clone
@@ -1002,6 +1138,6 @@ console.log("done", caught);
     const r = await compileAndRun("jsval-fence-unwind", src, "ts", true);
     expect(r.exitCode).toBe(0);
     expect(r.stdout).toBe("done 100\n");
-    await expectAsNode(r, "jsval-fence-unwind", src, "ts");
+    if (!LEGACY_LANES) await expectAsNode(r, "jsval-fence-unwind", src, "ts");
   });
 });

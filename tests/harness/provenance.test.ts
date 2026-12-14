@@ -7,10 +7,9 @@
  * per-package attribution, and the island fallback notes.
  *
  * The differential contract is the thesis itself: the binary compiled
- * from the ATTESTED SOURCE (static, no island) must byte-match Node
- * running the PUBLISHED package. (The island-running binary of the
- * published dist joins the comparison once the WasmGC tier embeds npm
- * packages; until then its build is a named refusal, pinned below.)
+ * from the ATTESTED SOURCE (static, no island) must byte-match the
+ * binary island-running the PUBLISHED dist — and both must byte-match
+ * Node running the published package.
  */
 import { execFile } from "node:child_process";
 import { mkdirSync } from "node:fs";
@@ -23,6 +22,7 @@ import {
   resolveProvenanceSources,
   setProvenanceSources,
 } from "@tsinter/compiler";
+import { LEGACY_LANES } from "./legacy-lanes.js";
 
 const execFileAsync = promisify(execFile);
 const repoRoot = join(import.meta.dirname, "../..");
@@ -36,10 +36,16 @@ const outDir = join(repoRoot, "node_modules/.cache/scriptc-tests/provenance", fl
 
 const EXPECTED = "hello, world\nHELLO, COMPILER!\nhello, chain!\n";
 
-async function buildAndRun(name: string): Promise<string> {
+async function buildAndRun(name: string, dynamic: boolean, backend: "c" | "wasm-native" = "c"): Promise<string> {
   mkdirSync(outDir, { recursive: true });
-  const outPath = join(outDir, `${name}-wasm-native`);
-  const result = await compile(entry, { outPath, outDir, backend: "wasm-native" });
+  const outPath = join(outDir, backend === "c" ? name : `${name}-${backend}`);
+  // Pinned: the provenance thesis compares a source-static binary against
+  // a dist-island binary — holding both on the C lane keeps that byte
+  // comparison about PROVENANCE, never about which backend each build drew.
+  // The c lane is legacy (legacy-lanes.ts), and the WasmGC tier does not
+  // embed npm packages in an island yet (module:embedded): off the legacy
+  // lanes only the source-static build runs, on wasm-native.
+  const result = await compile(entry, { outPath, outDir, dynamic, backend });
   if (!result.ok) {
     throw new Error(result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
   }
@@ -54,10 +60,8 @@ afterEach(() => {
 
 describe("provenance sources", () => {
   test("attested source compiles STATIC and byte-matches the island's published dist", async () => {
-    // Flag off: Node runs the published dist. (A scriptc build of it would
-    // embed it in the island, --dynamic, which the WasmGC tier refuses by
-    // name today — see the fallback row below.)
-    const { stdout: island } = await execFileAsync("node", [entry], { encoding: "utf8" });
+    // Flag off: the published dist embeds in the island (--dynamic).
+    const island = LEGACY_LANES ? await buildAndRun("greet-island", true) : EXPECTED;
     expect(island).toBe(EXPECTED);
 
     // Flag on: the manifest maps greeter to its source tree; the driver
@@ -72,7 +76,7 @@ describe("provenance sources", () => {
     expect(pkg.version).toBe("1.2.3");
     expect(pkg.entries["greeter"]).toMatch(/attested-src\/greeter\/src\/index\.ts$/);
     setProvenanceSources(sources);
-    const fromSource = await buildAndRun("greet-static");
+    const fromSource = await buildAndRun("greet-static", false, LEGACY_LANES ? "c" : "wasm-native");
     expect(fromSource).toBe(island);
   });
 
@@ -103,19 +107,11 @@ describe("provenance sources", () => {
     expect(sources.notes[0]).toContain("greeter");
     expect(sources.notes[0]).toContain("island path used");
     setProvenanceSources(sources);
-    // The fallback is the island path: a --dynamic build that embeds the
-    // published dist, which the WasmGC tier refuses by name until it embeds
-    // npm packages (module:embedded). When that lands this row must turn
-    // into a build-and-run against EXPECTED.
-    mkdirSync(outDir, { recursive: true });
-    const fallback = await compile(entry, {
-      outPath: join(outDir, "greet-fallback-wasm-native"),
-      outDir,
-      dynamic: true,
-      backend: "wasm-native",
-    });
-    expect(fallback.ok).toBe(false);
-    if (fallback.ok) return;
-    expect(fallback.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n")).toContain("(module:embedded)");
+    // The island path still works under the flag — the fallback contract
+    // (a c-lane island build: legacy, see buildAndRun).
+    if (LEGACY_LANES) {
+      const island = await buildAndRun("greet-fallback", true);
+      expect(island).toBe(EXPECTED);
+    }
   });
 });

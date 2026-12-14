@@ -21,13 +21,8 @@
  * run under Node alone), while the compiled runtime reports
  * synchronously — mixed programs cannot be byte-compared against any
  * oracle. The `// @exit:` first line documents the expected exit code
- * and is asserted against BOTH lanes.
- *
- * The programs build wasm-native, the native build. The WasmGC tier
- * refuses node:test's registration today (libCall:test.register,
- * libCall:test.suite); each fixture is pinned by that refusal
- * (WASM_NATIVE_REFUSED, refusal-pins.ts): exact both ways, so a fixture
- * the tier learns to build fails until it joins the differential. */
+ * and is asserted against BOTH lanes. SCRIPTC_SAN=1 rebuilds with ASan +
+ * the RC audit over every case. */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { globSync, mkdirSync, readFileSync } from "node:fs";
@@ -35,7 +30,6 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { compile } from "@tsinter/compiler";
 import { normalizeNodeTestOutput } from "./node-test-normalize.js";
-import { expectPinsNameFixtures, expectRefusal } from "./refusal-pins.js";
 
 const repoRoot = join(import.meta.dirname, "../..");
 const fixturesRoot = join(repoRoot, "tests/fixtures/node-test");
@@ -83,22 +77,7 @@ function expectedExitCode(file: string): number {
   return m ? Number(m[1]) : 0;
 }
 
-/** The fixtures the wasm-native build refuses today, with the refusal
- * each draws (refusal-pins.ts). Until N4 they ran on the legacy c lane. */
-const WASM_NATIVE_REFUSED: Record<string, string> = {
-  "assert-dyn": "SC3001 libCall:test.register",
-  "assert-integration": "SC3001 libCall:test.register",
-  "async-bodies": "SC3001 libCall:test.register",
-  "ctx-surface": "SC3001 libCall:test.register",
-  "describe-nesting": "SC3001 libCall:test.suite",
-  "only-filter": "SC3001 libCall:test.register",
-  "skip-todo": "SC3001 libCall:test.register",
-  "subtests": "SC3001 libCall:test.register",
-  "sync-pass-fail": "SC3001 libCall:test.register",
-  "top-level-await-pending-fail": "SC3001 libCall:test.register",
-};
-
-async function compileFixture(entry: string): ReturnType<typeof compile> {
+async function build(entry: string): Promise<string> {
   const hash = createHash("sha256");
   hash.update(entry).update(readFileSync(entry));
   const key = hash.update(sanitize ? "san" : "plain").digest("hex").slice(0, 16);
@@ -108,15 +87,11 @@ async function compileFixture(entry: string): ReturnType<typeof compile> {
     outPath: join(outDir, "program"),
     outDir,
     sanitize,
-    // Pinned: lane identity stays fixed so a diff means the reporter (or
-    // Node) changed, never that the default backend moved.
-    backend: "wasm-native",
+    // Pinned: the spec-reporter normalizations here were written against
+    // the C lane; lane identity stays fixed so a diff means the reporter
+    // (or Node) changed, never that the default backend moved.
+    backend: "c",
   });
-  return result;
-}
-
-async function build(entry: string): Promise<string> {
-  const result = await compileFixture(entry);
   if (!result.ok) {
     throw new Error(
       "node:test fixture failed to compile:\n" +
@@ -130,17 +105,8 @@ const cases = globSync(join(fixturesRoot, "cases/*.ts"))
   .sort()
   .map((entry) => ({ name: entry.split("/").at(-1)!.replace(/\.ts$/, ""), entry }));
 
-test("every WASM_NATIVE_REFUSED pin names a node:test fixture", () => {
-  expectPinsNameFixtures(WASM_NATIVE_REFUSED, cases.map((c) => c.name));
-});
-
 describe(`node:test differential (${cases.length} programs${sanitize ? ", sanitized" : ""})`, () => {
   test.for(cases.map((c) => [c.name, c] as const))("%s", async ([, c]) => {
-    const refusal = WASM_NATIVE_REFUSED[c.name];
-    if (refusal !== undefined) {
-      expectRefusal(await compileFixture(c.entry), refusal, c.name);
-      return;
-    }
     const binary = await build(c.entry);
     const [nodeRes, nativeRes] = await Promise.all([
       runLane("node", [c.entry]),

@@ -1,17 +1,24 @@
-/* Reference instructions and the 0xfb (GC) prefix, in the runner's object
- * model (WObj). */
+/* Reference instructions and the 0xfb (GC) prefix, in each profile's
+ * object model (RxObj for regex, the runner's WObj for whole programs). */
 import { readHeapType } from "../wasm-decode.js";
 import { type BodyTx, atom, merge, type SE, nnc } from "./body-state.js";
 import { STORAGE_CT, STORAGE_SIZE, ACC } from "./layout.js";
+import { REGEX_GC_OPS } from "./regex-subset.js";
 
-/** Reference instructions and the 0xfb (GC) prefix, translated against
- * the runner's object model. Answers whether `op` is one of them. */
+/** Reference instructions and the 0xfb (GC) prefix, which each profile
+ * translates against its own object model. Answers whether `op` is one of
+ * them. */
 export function translateReference(tx: BodyTx, op: number): boolean {
   switch (op) {
     // ── references
     case 0xd0: {
-      readHeapType(tx.r);
-      tx.stack.push(atom("((WObj *)0)", "ref"));
+      if (!tx.whole) {
+        tx.r.sleb();
+        tx.stack.push(atom("((RxObj *)0)", "ref"));
+      } else {
+        readHeapType(tx.r);
+        tx.stack.push(atom("((WObj *)0)", "ref"));
+      }
       break;
     }
     case 0xd1: {
@@ -64,6 +71,11 @@ export function translateReference(tx: BodyTx, op: number): boolean {
     }
     case 0xfb: {
       const sub = tx.r.uleb();
+      if (!tx.whole && !REGEX_GC_OPS.has(sub)) throw new Error(`wasm2c: GC instruction 0xfb ${sub} is outside the subset (function ${tx.fi})`);
+      if (!tx.whole) {
+        translateRegexGc(tx, sub);
+        break;
+      }
       translateWholeGc(tx, sub);
       break;
     }
@@ -73,11 +85,123 @@ export function translateReference(tx: BodyTx, op: number): boolean {
   return true;
 }
 
-/** The GC instructions (the runner's object
+/** The regex profile's GC instructions (its object model, RxObj). */
+function translateRegexGc(tx: BodyTx, sub: number): void {
+  switch (sub) {
+    case 0x00: {
+      // struct.new
+      const ti = tx.r.uleb();
+      const st = tx.m.types[ti];
+      if (st === undefined || st.kind !== "struct") throw new Error("wasm2c: struct.new of a non-struct type");
+      const vals = st.fields.map(() => tx.pop()).reverse();
+      const n = tx.temp("ref");
+      tx.emit(`${n} = ${tx.P}new_struct(${ti}, ${st.fields.length});`);
+      vals.forEach((v, k) => tx.emit(st.fields[k] === "ref" ? `${tx.P}sf(${n})[${k}].r = ${v.c};` : `${tx.P}sf(${n})[${k}].i = ${v.c};`));
+      tx.stack.push(atom(n, "ref"));
+      break;
+    }
+    case 0x02: {
+      // struct.get
+      const ti = tx.r.uleb();
+      const fidx = tx.r.uleb();
+      const st = tx.m.types[ti];
+      if (st === undefined || st.kind !== "struct") throw new Error("wasm2c: struct.get of a non-struct type");
+      const a = tx.pop();
+      const fk = st.fields[fidx]!;
+      if (fk === "i8" || fk === "i16") throw new Error("wasm2c: packed struct fields are outside the subset");
+      tx.stack.push({ ...merge(`${tx.P}sf(${tx.P}nn(${a.c}))[${fidx}].${fk === "ref" ? "r" : "i"}`, fk === "ref" ? "ref" : "i32", a), mem: true });
+      break;
+    }
+    case 0x07: {
+      // array.new_default
+      const ti = tx.r.uleb();
+      const len = tx.pop();
+      tx.pushEffect(`${tx.P}new_array(${ti}, ${tx.cx.elemSize(tx.arrElem(ti))}, ${len.c})`, "ref");
+      break;
+    }
+    case 0x08: {
+      // array.new_fixed
+      const ti = tx.r.uleb();
+      const n = tx.r.uleb();
+      const e = tx.arrElem(ti);
+      const vals: SE[] = [];
+      for (let k = 0; k < n; k++) vals.push(tx.pop());
+      vals.reverse();
+      const t = tx.temp("ref");
+      tx.emit(`${t} = ${tx.P}new_array(${ti}, ${tx.cx.elemSize(e)}, ${n});`);
+      vals.forEach((v, k) => tx.emit(`${tx.P}set_${e}(${t}, ${k}, ${v.c});`));
+      tx.stack.push(atom(t, "ref"));
+      break;
+    }
+    case 0x09: {
+      // array.new_data
+      const ti = tx.r.uleb();
+      const di = tx.r.uleb();
+      const len = tx.pop();
+      const off = tx.pop();
+      const seg = tx.m.datas[di];
+      if (seg === undefined) throw new Error("wasm2c: array.new_data names a missing segment");
+      tx.pushEffect(`${tx.P}new_data(${ti}, ${tx.cx.elemSize(tx.arrElem(ti))}, ${tx.P}data${di}, ${seg.bytes.length}, ${off.c}, ${len.c})`, "ref");
+      break;
+    }
+    case 0x0b:
+    case 0x0c:
+    case 0x0d: {
+      // array.get / get_s / get_u
+      const ti = tx.r.uleb();
+      const e = tx.arrElem(ti);
+      const idx = tx.pop();
+      const a = tx.pop();
+      let fn: string;
+      if (e === "i8") fn = sub === 0x0c ? "get_s8" : "get_u8";
+      else if (e === "i16") fn = sub === 0x0c ? "get_s16" : "get_u16";
+      else fn = `get_${e}`;
+      if ((e === "i32" || e === "ref") && sub !== 0x0b) throw new Error("wasm2c: get_s/get_u on an unpacked array");
+      tx.stack.push({ ...merge(`${tx.P}${fn}(${a.c}, ${idx.c})`, e === "ref" ? "ref" : "i32", a, idx), mem: true });
+      break;
+    }
+    case 0x0e: {
+      // array.set
+      const ti = tx.r.uleb();
+      const e = tx.arrElem(ti);
+      const v = tx.pop();
+      const idx = tx.pop();
+      const a = tx.pop();
+      tx.flushIf((x) => x.mem);
+      tx.emit(`${tx.P}set_${e}(${a.c}, ${idx.c}, ${v.c});`);
+      break;
+    }
+    case 0x0f: {
+      // array.len
+      const a = tx.pop();
+      tx.stack.push(merge(`${tx.P}len(${a.c})`, "i32", a));
+      break;
+    }
+    case 0x11: {
+      // array.copy
+      const dt = tx.r.uleb();
+      const st = tx.r.uleb();
+      const n = tx.pop();
+      const si = tx.pop();
+      const s = tx.pop();
+      const di = tx.pop();
+      const d = tx.pop();
+      const de = tx.arrElem(dt);
+      if (de !== tx.arrElem(st)) throw new Error("wasm2c: array.copy between element types");
+      tx.flushIf((x) => x.mem);
+      tx.emit(`${tx.P}copy(${d.c}, ${di.c}, ${s.c}, ${si.c}, ${n.c}, ${tx.cx.elemSize(de)});`);
+      break;
+    }
+    default:
+      throw new Error(`wasm2c: GC instruction 0xfb ${sub} is outside the subset (function ${tx.fi})`);
+  }
+}
+
+/** The whole-program profile's GC instructions (the runner's object
  * model: an 8-byte header — canonical type id, array length — then the
  * fields at their natural alignment, or the elements). */
 function translateWholeGc(tx: BodyTx, sub: number): void {
-  const Wc = tx.W;
+  const Wc = tx.W!;
   switch (sub) {
     case 0x00:
     case 0x01: {

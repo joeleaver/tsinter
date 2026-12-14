@@ -45,7 +45,7 @@ env:
   # --shard: a file lands in exactly one --shard slice, so it would run only
   # that slice's third of its cases and silently drop the rest.
   # tests/harness/ci-shard-list.test.ts keeps this list complete.
-  CASE_SHARDED: "tests/harness/coverage.test.ts tests/harness/npm.test.ts tests/harness/server.test.ts tests/harness/wasm-differential.test.ts tests/harness/wasmnative-differential.test.ts"
+  CASE_SHARDED: "tests/harness/coverage.test.ts tests/harness/differential.test.ts tests/harness/llvm-differential.test.ts tests/harness/npm.test.ts tests/harness/server.test.ts tests/harness/vercel-e2e.test.ts tests/harness/wasm-differential.test.ts tests/harness/wasmnative-differential.test.ts"
 
 jobs:
   suite:
@@ -66,7 +66,8 @@ jobs:
           for f in "${files[@]}"; do excludes+=("--exclude=$f"); done
           pnpm exec vitest run --shard=${{ matrix.shard }}/3 "${excludes[@]}"
       # Runs even when the step above failed, so one red never hides the
-      # other half's verdict.
+      # other half's verdict. (Legacy-only files in the list are excluded by
+      # vitest.config.ts unless SCRIPTC_LEGACY_LANES=1.)
       - name: Tests (case-sharded, slice ${{ matrix.shard }}/3)
         if: success() || failure()
         env:

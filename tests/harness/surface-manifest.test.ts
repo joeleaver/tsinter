@@ -32,6 +32,7 @@ import {
   renderSurfaceManifest,
   type SurfaceManifest,
 } from "@tsinter/compiler";
+import { LEGACY_LANES } from "./legacy-lanes.js";
 import {
   measureDynamicWitness,
   DYNAMIC_FENCE_EVIDENCE,
@@ -222,11 +223,12 @@ describe("surface manifest sampling harness", () => {
     const file = probeFile(probe);
     if (entry!.status === "static") {
       const outDir = join(file, "..", "out");
-      // The probe builds --backend wasm, and "static" means the FRONTEND
+      // The flagless default build is a legacy lane (legacy-lanes.ts): off it,
+      // the probe builds --backend wasm, and "static" means the FRONTEND
       // lowered it — a wasm tier refusal (SC3xxx, backend coverage) still
       // counts, any other diagnostic does not.
-      const result = await compile(file, { outPath: join(outDir, "bin.wasm"), outDir, backend: "wasm" });
-      if (!result.ok && result.diagnostics.every((d) => d.code.startsWith("SC3"))) return;
+      const result = await compile(file, { outPath: join(outDir, LEGACY_LANES ? "bin" : "bin.wasm"), outDir, ...(LEGACY_LANES ? {} : { backend: "wasm" as const }) });
+      if (!result.ok && !LEGACY_LANES && result.diagnostics.every((d) => d.code.startsWith("SC3"))) return;
       if (!result.ok) {
         expect.unreachable(
           `${probe.id} is listed static but did not compile:\n` +

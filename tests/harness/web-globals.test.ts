@@ -24,6 +24,7 @@ import { promisify } from "node:util";
 import { describe, expect, test } from "vitest";
 import { compile } from "@tsinter/compiler";
 import { runWasm } from "../../packages/compiler/test/wasm-host.js";
+import { LEGACY_LANES } from "./legacy-lanes.js";
 
 const execFileAsync = promisify(execFile);
 const repoRoot = join(import.meta.dirname, "../..");
@@ -59,9 +60,10 @@ async function compileAndRun(lane: Lane, name: string, source: string): Promise<
     return { stdout: String(r.stdout), stderr: String(r.stderr), exitCode: r.exitCode };
   }
   // Deliberately NO backend pin: these are flagless-user-shaped --dynamic
-  // builds, so the suite rides the release default (wasm-native). The
-  // fence MESSAGES asserted below come from the island engine both lanes
-  // share, so they are lane-invariant by construction.
+  // builds, so the suite rides the release default (LLVM where the tier
+  // claims the program, the transparent C fallback where it refuses). The
+  // fence MESSAGES asserted below come from the island runtime the two
+  // backends share, so they are lane-invariant by construction.
   const result = await compile(file, {
     outPath: join(outDir, name),
     outDir,
@@ -92,9 +94,11 @@ async function islandEval(lane: Lane, name: string, js: string): Promise<string>
   return r.stdout.trimEnd();
 }
 
-// "native" is the flagless default build (wasm-native); the wasm lane is
-// never sanitized.
-const lanes: Lane[] = sanitize ? ["native"] : ["native", "wasm"];
+// "native" is the flagless default build, a legacy lane: off unless
+// SCRIPTC_LEGACY_LANES=1 (legacy-lanes.ts). A sanitized run without it has
+// no lane left (the wasm lane is never sanitized) and skips.
+const lanes: Lane[] = (sanitize ? (["native"] as Lane[]) : (["native", "wasm"] as Lane[])).filter((l) => LEGACY_LANES || l !== "native");
+if (lanes.length === 0) test.skip("island web globals: no lane (the wasm lane is never sanitized; the native lane is legacy)", () => {});
 
 for (const lane of lanes)
 describe(`island web globals (scriptc-only, ${lane}${sanitize ? ", sanitized" : ""})`, () => {
