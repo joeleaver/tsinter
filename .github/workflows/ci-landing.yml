@@ -59,6 +59,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/linux-toolchain
+        with:
+          openssl: "true"
       - name: Tests (file-sharded, case-sharded files excluded)
         run: |
           excludes=()

@@ -39,13 +39,19 @@
  * private directory and published by rename only once whole, and reused
  * only when the archive matches the size and digest recorded beside it at
  * publish time (board #323's rule: a truncated archive left by a crashed
- * build is rebuilt, never linked). */
+ * build is rebuilt, never linked). SCRIPTC_OSSL_CACHE_DIR moves the cache
+ * root. Concurrent callers share one build: an in-process memo and a lock
+ * file beside the cache directory (build-once.ts), so test workers that all
+ * need TLS wait for one build instead of each starting their own. The test
+ * runs build it before any test starts (tests/harness/openssl-prebuild.ts),
+ * and CI restores it from actions/cache. */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
+import { buildOnce } from "./build-once.js";
 import { type CcDriver, runtimeSrcDir, targetPlatform } from "./cc/toolchain.js";
 import {
   OPENSSL_COMMON_INCLUDE_DIRS,
@@ -508,20 +514,51 @@ export async function opensslRecipeKey(driver: CcDriver, target: OpensslTarget, 
   return h.digest("hex").slice(0, 16);
 }
 
+/** Where the archives are cached: SCRIPTC_OSSL_CACHE_DIR, else
+ * packages/runtime/vendor/.cache. */
+export function opensslCacheRoot(): string {
+  const d = process.env["SCRIPTC_OSSL_CACHE_DIR"];
+  return d !== undefined && d !== "" ? d : join(runtimeSrcDir(), "..", "vendor", ".cache");
+}
+
+/** The cache directory's name for this driver and recipe,
+ * `openssl-<version>-<key>-<flavor>` (scripts/openssl-cache-key.mjs prints
+ * it for CI's cache key). */
+export async function opensslCacheDirName(driver: CcDriver, prefix = true): Promise<string> {
+  const target = opensslTargetFor(driver);
+  const key = await opensslRecipeKey(driver, target, prefix);
+  return `openssl-${OPENSSL_VERSION}-${key}-${opensslFlavor(driver, target, prefix)}`;
+}
+
+function opensslFlavor(driver: CcDriver, target: OpensslTarget, prefix: boolean): string {
+  return `${target}${driver.target !== null ? `-${driver.target}` : ""}${driver.argv[0] === "zig" ? "-zigcc" : ""}${prefix ? "" : "-raw"}`;
+}
+
 /** The static archive for the driver's target, built on first use (about
- * 1100 TUs) and cached. */
+ * 1100 TUs) and cached. Concurrent callers, in this process or others,
+ * share one build (build-once.ts). */
 export async function ensureOpensslArchive(driver: CcDriver, opts: OpensslBuildOptions = {}): Promise<string> {
   const prefix = opts.prefix ?? true;
   const target = opensslTargetFor(driver);
-  const key = await opensslRecipeKey(driver, target, prefix);
-  const cacheRoot = join(runtimeSrcDir(), "..", "vendor", ".cache");
-  const flavor = `${target}${driver.target !== null ? `-${driver.target}` : ""}${driver.argv[0] === "zig" ? "-zigcc" : ""}${prefix ? "" : "-raw"}`;
-  const dir = join(cacheRoot, `openssl-${OPENSSL_VERSION}-${key}-${flavor}`);
+  const cacheRoot = opensslCacheRoot();
+  const dir = join(cacheRoot, await opensslCacheDirName(driver, prefix));
   const archive = join(dir, ARCHIVE);
   if (await isWholeArchive(archive)) return archive;
-
   await mkdir(cacheRoot, { recursive: true });
-  const build = await mkdtemp(join(cacheRoot, `build-openssl-${flavor}-`));
+  await buildOnce({
+    dir,
+    isDone: () => isWholeArchive(archive),
+    build: () => buildOpensslArchive(driver, target, prefix, opts.jobs, cacheRoot, dir),
+  });
+  if (!(await isWholeArchive(archive))) throw new Error(`OpenSSL (${target}): no whole archive at ${archive} after the build`);
+  return archive;
+}
+
+/** Builds the archive in a private directory under `cacheRoot` and
+ * publishes it as `dir` by rename. */
+async function buildOpensslArchive(driver: CcDriver, target: OpensslTarget, prefix: boolean, optJobs: number | undefined, cacheRoot: string, dir: string): Promise<void> {
+  const archive = join(dir, ARCHIVE);
+  const build = await mkdtemp(join(cacheRoot, `build-openssl-${opensslFlavor(driver, target, prefix)}-`));
   try {
     const v = vendorOpensslDir();
     const cflags = opensslCflags(driver, target);
@@ -563,7 +600,7 @@ export async function ensureOpensslArchive(driver: CcDriver, opts: OpensslBuildO
     const srcOf = (s: string): string[] => (lined.has(s) ? ["-iquote", dirname(join(v, s)), join(build, "lines", s)] : [join(v, s)]);
     const objName = (s: string): string => `${s.replace(/\.c$/, "").replace(/[/\\]/g, "__")}.o`;
     const envJobs = Number(process.env["SCRIPTC_OSSL_JOBS"] ?? "");
-    const jobs = Math.max(1, opts.jobs ?? (Number.isInteger(envJobs) && envJobs > 0 ? envJobs : Math.min(8, availableParallelism())));
+    const jobs = Math.max(1, optJobs ?? (Number.isInteger(envJobs) && envJobs > 0 ? envJobs : Math.min(8, availableParallelism())));
     const names = prefix ? await opensslPrefixNames() : null;
     const cc = (a: string[]): Promise<unknown> => execFileAsync(driver.argv[0] ?? "clang", [...driver.argv.slice(1), ...a], { cwd: build, maxBuffer: 64 << 20 });
     let next = 0;
@@ -624,6 +661,4 @@ export async function ensureOpensslArchive(driver: CcDriver, opts: OpensslBuildO
   } finally {
     await rm(build, { recursive: true, force: true });
   }
-  if (!(await isWholeArchive(archive))) throw new Error(`OpenSSL (${target}): no whole archive at ${archive} after the build`);
-  return archive;
 }

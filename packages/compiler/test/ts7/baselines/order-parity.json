@@ -9179,6 +9179,18 @@
     "<repo>/tests/corpus/3143-evolving-array-flows.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/3144-array-like-params.ts": {
+   "order": [
+    "<repo>/tests/corpus/3144-array-like-params.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3145-typed-ctor-generic-value.ts": {
+   "order": [
+    "<repo>/tests/corpus/3145-typed-ctor-generic-value.ts"
+   ],
+   "diags": []
   }
  }
 }

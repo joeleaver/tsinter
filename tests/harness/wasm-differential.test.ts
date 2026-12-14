@@ -3835,6 +3835,10 @@ const TIER_FLOOR: string[] = [
   // S161: prototype-literal methods.
   "3150-proto-literal-methods.ts",
   "3151-proto-literal-assign.ts",
+  // Playweft's mesh.ts: `ArrayLike<T>` holds the caller's object, and the
+  // typed-array constructors are values for a constructor-typed parameter.
+  "3144-array-like-params.ts",
+  "3145-typed-ctor-generic-value.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",
