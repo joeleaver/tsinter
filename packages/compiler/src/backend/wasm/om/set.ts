@@ -8,7 +8,7 @@ import { emitFlatCast } from "../stringsb/flat.js";
 import { I32 } from "../module.js";
 import { F_RO, OF_NONEXT } from "./layout.js";
 import type { ObjModel } from "../objmodel.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const omSetPart = {
   /* ── the receiver's printed name in V8's write errors ───────────────── */

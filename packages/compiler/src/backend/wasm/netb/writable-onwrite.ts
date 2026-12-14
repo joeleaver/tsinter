@@ -36,7 +36,7 @@ import {
 import { L_DRAIN } from "./lists.js";
 import { Fn } from "./fn.js";
 import type { NetBuilder } from "../net.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const netbWritableOnwritePart = {
   /** onwrite(stream, er) */

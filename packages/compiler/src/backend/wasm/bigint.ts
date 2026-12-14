@@ -36,7 +36,7 @@ import { parseC } from "./csubsetb/parse.js";
 import { I64, type ModuleBuilder, type ValType } from "./module.js";
 import type { BigDeps } from "./bigintb/deps.js";
 import { V, MAG } from "./bigintb/layout.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { bigFormsPart } from "./bigintb/forms.js";
 import { bigArithPart } from "./bigintb/arith.js";
 import { bigBitwisePart } from "./bigintb/bitwise.js";
@@ -121,7 +121,7 @@ export class BigBuilder {
   }
 }
 
-/* BigBuilder's methods that live in part files (bigintb/, assembler/install-part.ts). */
+/* BigBuilder's methods that live in part files (bigintb/, partial-class/install-part.ts). */
 installPart(BigBuilder, bigFormsPart);
 installPart(BigBuilder, bigArithPart);
 installPart(BigBuilder, bigBitwisePart);

@@ -14,14 +14,13 @@
  *   2. the RUNTIME: generated programs compiled for the wasm and
  *      wasm-native lanes (one module, one routine) against Node running
  *      the same source — thousands of comparisons and a sort;
- *   3. the refusals by name (wasm), and the c / llvm lanes' ASCII table
- *      (scr_string.c) against the model.
+ *   3. the refusals by name (wasm).
  *
  * Node, the oracle, runs with the harness's environment; its default
  * locale's collation must be root's for these rows to mean anything, so
  * the first test pins that. */
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -473,20 +472,4 @@ describe("refusals by name", () => {
       expect(res.diagnostics.map((d) => `${d.code} ${d.message}`).join("\n")).toMatch(want);
     }, 120_000);
   }
-});
-
-describe("the c and llvm lanes' ASCII slice (scr_string.c, SEMANTICS.md S120)", () => {
-  test("scr_ascii_coll holds the root collation's per-level order for U+0000..U+007F", () => {
-    const text = readFileSync(join(import.meta.dirname, "../../runtime/src/scr_string.c"), "utf8");
-    const body = /scr_ascii_coll\[128\]\[3\] = \{([\s\S]*?)\n\};/.exec(text)![1]!;
-    const table = [...body.matchAll(/\{(\d+),(\d+),(\d+)\}/g)].map((m) => [+m[1]!, +m[2]!, +m[3]!]);
-    expect(table.length).toBe(128);
-    const ces = Array.from({ length: 128 }, (_, c) => collationElements(String.fromCharCode(c)));
-    expect(ces.every((x) => x.length <= 1)).toBe(true); // no ASCII character expands
-    for (let lv = 0; lv < 3; lv++) {
-      const w = ces.map((x) => x[0]?.[lv] ?? 0);
-      const ranks = [...new Set(w.filter((v) => v !== 0))].sort((a, b) => a - b);
-      expect(table.map((row) => row[lv])).toEqual(w.map((v) => (v === 0 ? 0 : ranks.indexOf(v) + 1)));
-    }
-  });
 });

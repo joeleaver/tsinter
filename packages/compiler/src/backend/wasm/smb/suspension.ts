@@ -7,7 +7,7 @@ import { type WStmt, type WExpr, widenExpr } from "./wir.js";
 import type { Suspension } from "./suspensions.js";
 import { DISPATCH_LABEL, STATE_FIELD } from "./frame-names.js";
 import type { FunctionLowering } from "./function-lowering.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const smbSuspensionPart = {
   /* ── the suspension split ────────────────────────────────────────────── */

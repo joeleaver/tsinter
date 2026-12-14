@@ -11,7 +11,7 @@ import { emitFlatCast } from "../stringsb/flat.js";
 import { I32 } from "../module.js";
 import { SYM_HAS_INSTANCE, F_RO, F_NC, F_HID, A_E } from "./layout.js";
 import type { ObjModel } from "../objmodel.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const omDescriptorsPart = {
   /** %w.om.defineOn(target box, key, value, get, set, mask) → i32 ok:

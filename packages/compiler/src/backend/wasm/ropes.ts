@@ -62,7 +62,7 @@ import {
   SL_BASE,
   SL_OFF,
 } from "./ropesb/layout.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { ropesFlattenPart } from "./ropesb/flatten.js";
 import { ropesConcatPart } from "./ropesb/concat.js";
 
@@ -294,6 +294,6 @@ export class Ropes {
   }
 }
 
-/* Ropes's methods that live in part files (ropesb/, assembler/install-part.ts). */
+/* Ropes's methods that live in part files (ropesb/, partial-class/install-part.ts). */
 installPart(Ropes, ropesFlattenPart);
 installPart(Ropes, ropesConcatPart);

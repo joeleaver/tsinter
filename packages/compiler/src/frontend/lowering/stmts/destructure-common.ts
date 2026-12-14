@@ -115,8 +115,7 @@ export function destructurePatternMessage(pat: ts.ObjectBindingPattern, src: str
 /** GH #86 review: an object-pattern PARAMETER over a nullish argument
  * throws V8's destructuring TypeError in the prologue, before any member
  * read — V8 spells the source by value there: 'undefined', 'object null'. */
-export function paramPatternGuards(L: Lowerer, pattern: ts.ObjectBindingPattern, srcRef: () => IrExpr, srcType: IrType, out: IrStmt[]): void {
-  if (!L.undefSlots) return;
+export function paramPatternGuards(pattern: ts.ObjectBindingPattern, srcRef: () => IrExpr, srcType: IrType, out: IrStmt[]): void {
   const loc = locOf(pattern);
   const thrower = (msg: string): IrStmt[] => [{
     kind: "throw",
@@ -131,7 +130,7 @@ export function paramPatternGuards(L: Lowerer, pattern: ts.ObjectBindingPattern,
     out.push({ kind: "if", cond: { kind: "dynTest", test: "null", value: srcRef(), type: BOOL, loc }, then: thrower(n), else_: null, loc });
     return;
   }
-  if ((srcType.kind === "record" || srcType.kind === "object") && mayHoldSlotUndef(L, srcRef())) {
+  if ((srcType.kind === "record" || srcType.kind === "object") && mayHoldSlotUndef(srcRef())) {
     const u = destructurePatternMessage(pattern, "undefined", "undefined");
     if (u !== null) out.push({ kind: "if", cond: { kind: "isUndef", operand: srcRef(), type: BOOL, loc }, then: thrower(u), else_: null, loc });
   }

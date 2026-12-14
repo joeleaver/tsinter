@@ -15,7 +15,7 @@ import type { Code } from "../code.js";
 import { VIEW_TOKEN } from "./layout.js";
 import { I32 } from "../module.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynViewExtrasPart = {
   /** Some core carries an extras table in this module. */

@@ -7,7 +7,7 @@ import { Code } from "../code.js";
 import { F64, I32, type FieldType, type ValType } from "../module.js";
 import { REF_EQ } from "./eq.js";
 import type { ProcessBuilder } from "../process.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const processExitPart = {
   exitDrainingG(): number {

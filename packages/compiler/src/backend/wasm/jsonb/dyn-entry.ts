@@ -9,7 +9,7 @@ import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import { MAX_DEPTH } from "./layout.js";
 import type { JsonBuilder } from "../json.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const jbDynEntryPart = {
   /** `putDyn`'s CALL-CHANNEL for the two values a real extra parameter

@@ -6,7 +6,7 @@ import { F64, I32 } from "../module.js";
 import { OP_CLOSE, EV_UDP_MESSAGE, EV_UDP_ERROR } from "./codes.js";
 import { EQ_HEAP, U_H, U_UNREF, U_RECV, U_CLOSED, U_LADDR, U_LPORT, U_QSET, DGRAM_LISTS } from "./layout.js";
 import type { DgramBuilder } from "../dgram.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dgramHandlePart = {
   /** Socket.prototype.close([cb]) */

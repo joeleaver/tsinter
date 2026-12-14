@@ -27,7 +27,7 @@ import { A, Fn, type X } from "./asm.js";
 import { I32, ModuleBuilder, type ValType } from "./module.js";
 import type { X509Deps } from "./tls-x509b/deps.js";
 import { B64, ASCII2BIN } from "./tls-x509b/tables.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { x509PemWritePart } from "./tls-x509b/pem-write.js";
 import { x509Sha1Part } from "./tls-x509b/sha1.js";
 import { x509PemReadPart } from "./tls-x509b/pem-read.js";
@@ -273,7 +273,7 @@ export class X509Builder {
   }
 }
 
-/* X509Builder's methods that live in part files (tls-x509b/, assembler/install-part.ts). */
+/* X509Builder's methods that live in part files (tls-x509b/, partial-class/install-part.ts). */
 installPart(X509Builder, x509PemWritePart);
 installPart(X509Builder, x509Sha1Part);
 installPart(X509Builder, x509PemReadPart);

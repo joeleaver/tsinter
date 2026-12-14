@@ -1,4 +1,5 @@
 /* `as` casts: typed casts, casts out of a dynamic value, and JSON document copies. */
+import { dynExitToClassSlot } from "../dyn-class-exit.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import {
@@ -408,6 +409,13 @@ function lowerDynCastTo(L: Lowerer, expr: ts.AsExpression | ts.TypeAssertion, in
           return inner;
         }
       }
+      // A program class target (`u as G`, or a union carrying class
+      // arms): the class exit every dynamic value leaving into a class
+      // slot takes — the instance a view of it holds, subclasses
+      // included; any other value stops at the cast, by name (SEMANTICS.md
+      // S115's class amendment (i), which names the explicit cast).
+      const classExit = dynExitToClassSlot(L, inner, target, locOf(expr));
+      if (classExit !== null) return classExit;
       L.unsupported(
         "SC1090",
         expr,

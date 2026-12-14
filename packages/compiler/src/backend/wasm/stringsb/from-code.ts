@@ -9,7 +9,7 @@ import { BUF, LEN } from "../vec/layout.js";
 import type { BytesElem } from "../typedarrays.js";
 import { emitFlat } from "./flat.js";
 import type { StrBuilder } from "../strings.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const strFromCodePart = {
   /** ECMA ToUint16 on the f64 in local X, leaving the i32 result in OUT

@@ -126,7 +126,7 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
           }
           let k = L.lowerExpr(expr.left); // JS order: the key evaluates first
           if (k.type.kind === "f64" || k.type.kind === "string" || k.type.kind === "dyn") {
-            k = undefinedAsText(L, L.ensureString(k, expr.left), loc);
+            k = undefinedAsText(L.ensureString(k, expr.left), loc);
             const recvD0 = L.lowerExpr(expr.right);
             const recvD = L.sharedDynamic ? asDynOperand(recvD0) : recvD0;
             if (recvD.type.kind === "dyn") {
@@ -393,7 +393,7 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
       // shape — statically true, but folding may only drop a
       // side-effect-free receiver read.
       if (recv.kind === "varRef" || recv.kind === "recordGet" || recv.kind === "fieldGet" || pureRecvNode) {
-        const present = plainFieldPresent(L, { kind: "recordGet", obj: recv, shapeId: recv.type.shapeId, field: key, type: field.type, loc }, loc);
+        const present = plainFieldPresent({ kind: "recordGet", obj: recv, shapeId: recv.type.shapeId, field: key, type: field.type, loc }, loc);
         const base: IrExpr = present ?? { kind: "boolLit", value: true, type: BOOL, loc };
         // (#235 review) an ordered record's key can have been deleted
         return guardedIn(pureReemittable(recv) ? orderedPresence(L, recv, recv.type.shapeId, key, base, loc) : base);
@@ -439,7 +439,7 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
     // its text naming the key — tested at the call, through a cold helper,
     // so the presence helper itself never throws (a throwing helper costs
     // every call site its pending-exception check).
-    const keyIr = undefinedAsText(L, L.lowerExprExpecting(expr.left, STRING), loc);
+    const keyIr = undefinedAsText(L.lowerExprExpecting(expr.left, STRING), loc);
     const recv = L.lowerExprExpecting(expr.right, recvT);
     const hkey = `haskey:${recvT.shapeId}`;
     let helper = L.widthHelpers.get(hkey);
@@ -476,7 +476,7 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
                 recvT.shapeId,
                 f.name,
               )
-            : (accessor ? null : plainFieldPresent(L, { kind: "recordGet", obj: r, shapeId: recvT.shapeId, field: f.name, type: f.type, loc }, loc)) ?? { kind: "boolLit", value: true, type: BOOL, loc };
+            : (accessor ? null : plainFieldPresent({ kind: "recordGet", obj: r, shapeId: recvT.shapeId, field: f.name, type: f.type, loc }, loc)) ?? { kind: "boolLit", value: true, type: BOOL, loc };
         body.push({ kind: "if", cond: eq, then: [ret(answer)], else_: null, loc });
       }
       const ksT = arrayOf(STRING);
@@ -526,7 +526,7 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
       });
     }
     const hasKey = helper;
-    if (!mayHoldSlotUndef(L, recv)) return { kind: "call", callee: hasKey, args: [keyIr, recv], type: BOOL, loc };
+    if (!mayHoldSlotUndef(recv)) return { kind: "call", callee: hasKey, args: [keyIr, recv], type: BOOL, loc };
     return bindOnce(L, keyIr, loc, (k) => bindOnce(L, recv, loc, (r) => ({
       kind: "ternary",
       cond: isUndefExpr(r, false, loc),

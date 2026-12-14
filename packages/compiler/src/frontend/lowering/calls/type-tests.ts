@@ -64,7 +64,7 @@ import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
     if (arg.type.kind === "caught") return null;
     // GH #101 (SEMANTICS.md S119): an array slot holding undefined is no
     // array — the test is on the value, evaluated once.
-    if (arg.type.kind === "array" && mayHoldSlotUndef(L, arg)) return isUndefExpr(arg, true, loc);
+    if (arg.type.kind === "array" && mayHoldSlotUndef(arg)) return isUndefExpr(arg, true, loc);
     if (arg.kind === "varRef" || arg.kind === "recordGet" || arg.kind === "fieldGet") {
       return { kind: "boolLit", value: arg.type.kind === "array", type: BOOL, loc };
     }
@@ -129,7 +129,7 @@ import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
       L.unsupported("SC1090", argNode, `${what} on '${L.fmt(arg.type)}' values (narrow first)`);
     }
     const answer = pred(arg.type);
-    if (answer && mayHoldSlotUndef(L, arg)) return isUndefExpr(arg, true, loc);
+    if (answer && mayHoldSlotUndef(arg)) return isUndefExpr(arg, true, loc);
     if (freeRead) return { kind: "boolLit", value: answer, type: BOOL, loc };
     return {
       kind: "seqExpr",

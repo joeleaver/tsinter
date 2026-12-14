@@ -6,7 +6,7 @@ import type { X } from "../asm.js";
 import { I32 } from "../module.js";
 import { PEM_NONCANON } from "./codes.js";
 import type { X509Builder } from "../tls-x509.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const x509DerPart = {
   /* ── DER ───────────────────────────────────────────────────────────── */

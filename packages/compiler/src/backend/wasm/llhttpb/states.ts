@@ -7,7 +7,7 @@ import { I32, I64, type ValType } from "../module.js";
 import { LL_HELPERS, LL_START, LL_STATES, type LlExpr, type LlStmt } from "../llhttp-tables.js";
 import { FIELD_BITS } from "./constants.js";
 import type { LlhttpBuilder } from "../http-llhttp.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const llStatesPart = {
   /** Statements. Every C path ends in goto / return, so control never

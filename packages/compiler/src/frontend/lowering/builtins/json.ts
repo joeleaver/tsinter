@@ -40,7 +40,7 @@ import { BOOL, DYN, IrExpr, JSVAL, STRING } from "../../../ir/nodes.js";
       );
     }
     if (member === "parse") {
-      const text = undefinedAsText(L, L.lowerExprExpecting(call.arguments[0]!, STRING), loc); // GH #104: ToString (S119)
+      const text = undefinedAsText(L.lowerExprExpecting(call.arguments[0]!, STRING), loc); // GH #104: ToString (S119)
       return { kind: "libCall", fn: "json.parse", args: [text], type: DYN, loc };
     }
     if (member === "stringify") {
@@ -52,7 +52,7 @@ import { BOOL, DYN, IrExpr, JSVAL, STRING } from "../../../ir/nodes.js";
       if (condSpace !== null) {
         const v0 = L.lowerExpr(call.arguments[0]!);
         const v = L.sharedDynamic ? asDynOperand(v0) : v0;
-        if (v.type.kind === "dyn" && L.undefSlots) {
+        if (v.type.kind === "dyn") {
           return bindOnce(L, v, loc, (read) => {
             const ser = (indent: string): IrExpr =>
               indent !== "" ? Object.assign({ kind: "jsonStringify", value: read, type: STRING, loc } as IrExpr, { indent }) : { kind: "jsonStringify", value: read, type: STRING, loc };
@@ -157,7 +157,7 @@ import { BOOL, DYN, IrExpr, JSVAL, STRING } from "../../../ir/nodes.js";
       // GH #102 (SEMANTICS.md S119): on the WasmGC lanes a string slot
       // holds undefined, so a dyn root the stringify drops (undefined, a
       // function) answers the undefined VALUE, as in Node, not its text.
-      if (value.type.kind === "dyn" && L.undefSlots) {
+      if (value.type.kind === "dyn") {
         return bindOnce(L, value, loc, (read) => ({
           kind: "ternary",
           cond: {

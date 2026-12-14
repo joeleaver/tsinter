@@ -8,7 +8,7 @@ import { F64, I32 } from "../module.js";
 import { OP_ABORT } from "./abi.js";
 import { TAG_SIGNAL, R_H, R_STATE, G_ABORTED, G_REASON, G_LIS, G_LISN } from "./layout.js";
 import type { FetchBuilder } from "../fetch.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const fetchSignalPart = {
   /* ── AbortSignal ───────────────────────────────────────────────────── */

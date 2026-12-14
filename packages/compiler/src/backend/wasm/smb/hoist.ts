@@ -10,7 +10,7 @@ import { classifySuspension } from "./suspensions.js";
 import { type HoistSlot, HOIST_SLOTS, STMT_HOIST_SLOTS, CONDITIONAL_KINDS, isStable } from "./hoist-slots.js";
 import { VOID_DONE, HOIST_PREFIX } from "./frame-names.js";
 import type { FunctionLowering } from "./function-lowering.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const smbHoistPart = {
   /** Decide which boxes the wrapper pre-creates, and refuse the shapes

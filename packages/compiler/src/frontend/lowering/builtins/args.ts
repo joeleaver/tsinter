@@ -98,11 +98,10 @@ export function optionMember(p: ts.ObjectLiteralElementLike): { name: string; va
    * lowering outside the WasmGC lanes, for a value proved to be a string,
    * and for a value that cannot box. */
   export function checkedStrParam(L: Lowerer, node: ts.Expression, name: string, expected: string, wide: boolean | "fd"): IrExpr {
-    if (!L.undefSlots) return L.lowerExprExpecting(node, STRING);
     const loc = locOf(node);
     const mapped = L.mapTypeOf(L.typeOf(node));
     const raw = mapped?.kind === "string" ? L.lowerExprExpecting(node, STRING) : lowerArgLoose(L, node);
-    if (raw.type.kind === "string" && !mayHoldSlotUndef(L, raw)) return raw;
+    if (raw.type.kind === "string" && !mayHoldSlotUndef(raw)) return raw;
     // One world (U1a): an island value is the dyn value the check reads.
     const boxed: IrExpr | null = raw.type.kind === "dyn" || (raw.type.kind === "jsval" && L.sharedDynamic)
       ? asDynOperand(raw)
@@ -150,10 +149,9 @@ export function optionMember(p: ts.ObjectLiteralElementLike): { name: string; va
    * holding undefined and a dynamic non-string included. Null where the
    * value is proved a string, or cannot box. */
   export function lowerExistsProbe(L: Lowerer, node: ts.Expression, fn: BuiltinModuleFn, loc: SrcLoc): IrExpr | null {
-    if (!L.undefSlots) return null;
     const mapped = L.mapTypeOf(L.typeOf(node));
     const raw = mapped?.kind === "string" ? L.lowerExprExpecting(node, STRING) : lowerArgLoose(L, node);
-    if (raw.type.kind === "string" && !mayHoldSlotUndef(L, raw)) return null;
+    if (raw.type.kind === "string" && !mayHoldSlotUndef(raw)) return null;
     // One world (U1a): an island value is the dyn value the check reads.
     const boxed: IrExpr | null = raw.type.kind === "dyn" || (raw.type.kind === "jsval" && L.sharedDynamic)
       ? asDynOperand(raw)

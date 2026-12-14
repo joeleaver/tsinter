@@ -14,7 +14,7 @@ import type { WExpr } from "../../smb/wir.js";
 import { PROM_KIND_ADOPTING } from "../consts/layout.js";
 import type { TypedDynResolution } from "../state.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const promiseTypedAdoptPart = {
   /** The settled-value types a typed settler in this module can take:

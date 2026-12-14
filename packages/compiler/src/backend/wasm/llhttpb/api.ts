@@ -17,7 +17,7 @@ import {
   HTTP_FINISH_UNSAFE,
 } from "./constants.js";
 import type { LlhttpBuilder } from "../http-llhttp.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const llApiPart = {
   /* ── src/api.c ──────────────────────────────────────────────────── */

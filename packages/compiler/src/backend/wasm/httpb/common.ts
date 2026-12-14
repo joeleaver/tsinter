@@ -39,7 +39,7 @@ import {
 } from "./layout.js";
 import { ALL_METHODS } from "./tables.js";
 import type { HttpBuilder } from "../http.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const httpbCommonPart = {
   /* ── lib/_http_common.js ──────────────────────────────────────────── */

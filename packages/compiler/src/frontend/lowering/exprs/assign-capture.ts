@@ -85,7 +85,7 @@ export function lowerMemberAssignValue(L: Lowerer, expr: ts.BinaryExpression): I
   // validator's seqIfOk), outside async and generator bodies, whose
   // suspension rewrite splices a seqExpr as straight-line statements.
   const suspends = L.ctx.isAsync === true || (L.ctx.generator ?? null) !== null;
-  const ifOk = L.undefSlots && !suspends;
+  const ifOk = !suspends;
   const kinds: string[] = [];
   const collect = (st: IrStmt): void => {
     if (st.kind === "block") st.body.forEach(collect);

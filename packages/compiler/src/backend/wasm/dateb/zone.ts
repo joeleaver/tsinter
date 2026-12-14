@@ -8,7 +8,7 @@ import { TZ_OP_OFFSET } from "../abi.js";
 import { F64 } from "../module.js";
 import { MAX_TIME_BEFORE_UTC_MS } from "./limits.js";
 import type { DateBuilder } from "../date.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dateZonePart = {
   /** The named trap for a tzCall answer outside its contract (abi.ts). */

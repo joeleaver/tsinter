@@ -69,8 +69,8 @@ export function lowerReplaceCall(L: Lowerer, call: ts.CallExpression, access: ts
     const receiver = lowerReceiver();
     // GH #104 (SEMANTICS.md S119): a pattern or replacement holding
     // undefined is the text "undefined" (ToString).
-    const pat = undefinedAsText(L, L.lowerExpr(patNode), loc);
-    const rep = undefinedAsText(L, L.lowerExpr(repNode), loc);
+    const pat = undefinedAsText(L.lowerExpr(patNode), loc);
+    const rep = undefinedAsText(L.lowerExpr(repNode), loc);
     return { kind: "regexIntrinsic", method: isAll ? "strReplaceAll" : "strReplace", receiver, args: [pat, rep], type: STRING, loc };
   }
   return lowerFunctionReplace(L, call, isRegex, isAll, lowerReceiver);
@@ -174,7 +174,7 @@ function lowerFunctionReplace(L: Lowerer, call: ts.CallExpression, isRegex: bool
   const name = helperName(L, key, (fname) => buildReplaceHelper(L, fname, fnNode, fnT, isRegex, isAll, shape, roleOf, loc));
   // GH #104 (SEMANTICS.md S119): a replacer slot holding undefined is not
   // callable, so Node replaces with its ToString, "undefined".
-  if (fn.kind !== "closure" && mayHoldSlotUndef(L, fn)) {
+  if (fn.kind !== "closure" && mayHoldSlotUndef(fn)) {
     return bindOnce(L, receiver, loc, (r) => bindOnce(L, pat, loc, (p) => bindOnce(L, fn, loc, (f) => {
       const text: IrExpr = { kind: "strLit", value: "undefined", type: STRING, loc };
       const asText: IrExpr = isRegex
@@ -311,7 +311,7 @@ function buildReplaceHelper(
     }
   });
   // GH #104 (SEMANTICS.md S119): ToString of the replacer's result — undefined is the text "undefined".
-  loop.push(decl(r, undefinedAsText(L, L.coerceInto(blame, { kind: "callValue", callee: F, args, type: fnT.ret, loc }, STRING), loc)));
+  loop.push(decl(r, undefinedAsText(L.coerceInto(blame, { kind: "callValue", callee: F, args, type: fnT.ret, loc }, STRING), loc)));
   loop.push(push(parts, at(row, width, STRING))); // the gap before the match
   loop.push(push(parts, r));
   loop.push(assign(i, bin("+", i, num(1, loc), loc)));

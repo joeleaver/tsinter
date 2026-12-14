@@ -8,7 +8,7 @@ import { emitFlatCast } from "../stringsb/flat.js";
 import { I32, type ValType } from "../module.js";
 import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, ENTRY_VALUE, OBJ_LEN, OBJ_ENTRIES, EQ_HEAP } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynErrorEncodingPart = {
   /** `$errLink` — the marker's payload: the error, and the encoding it

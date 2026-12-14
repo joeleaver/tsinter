@@ -76,7 +76,7 @@ import { calleeSpelling } from "./call.js";
       key = { kind: "toString", operand: key, type: STRING, loc: locOf(keyNode) };
     }
     if (key.type.kind !== "string") return null;
-    key = bind(undefinedAsText(L, key, locOf(keyNode)), "%hop.k");
+    key = bind(undefinedAsText(key, locOf(keyNode)), "%hop.k");
     const recShapeId = (receiver.type as IrType & { kind: "record" }).shapeId;
     const helper = iv ? recordHasOwnIndexHelper(L, recShapeId, loc) : recordHasOwnHelper(L, recShapeId, loc);
     if (iv) {
@@ -263,7 +263,7 @@ import { calleeSpelling } from "./call.js";
     if (utag >= 0 && f.type.kind === "union") {
       return L.markPresence({ kind: "unionIsTag", unionId: f.type.unionId, tag: utag, negated: true, value: read, type: BOOL, loc }, shapeId, f.name);
     }
-    return plainFieldPresent(L, read, loc) ?? { kind: "boolLit", value: true, type: BOOL, loc };
+    return plainFieldPresent(read, loc) ?? { kind: "boolLit", value: true, type: BOOL, loc };
   }
 
   /** Object.hasOwn(r, "<f>") for a declared field `f` of a plain record
@@ -359,7 +359,7 @@ export function lowerHasOwnCall(L: Lowerer, call: ts.CallExpression, recvNode: t
       key = { kind: "toString", operand: key, type: STRING, loc: locOf(keyNode) };
     }
     if (key.type.kind !== "string") return null;
-    key = undefinedAsText(L, key, locOf(keyNode)); // GH #104: ToPropertyKey of undefined is "undefined"
+    key = undefinedAsText(key, locOf(keyNode)); // GH #104: ToPropertyKey of undefined is "undefined"
     // Index-signature shapes (Step 2B): own membership is the declared
     // names plus the overflow keys (stdlib-members/object-statics.ts).
     const helper = shape.indexValue ? recordHasOwnIndexHelper(L, receiver.type.shapeId, loc) : recordHasOwnHelper(L, receiver.type.shapeId, loc);

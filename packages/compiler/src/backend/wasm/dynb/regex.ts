@@ -9,7 +9,7 @@ import { I32 } from "../module.js";
 import { DK, DYN_KIND, OBJ_PROTO_PLAIN, EQ_HEAP } from "./layout.js";
 import { REGEX_ACCESSORS, REGEX_PROTO_FNS } from "./names.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynRegexPart = {
   /** Unit F1: `$dynObjRegex <: $dynObj` — an island RegExp: an ordinary

@@ -7,7 +7,7 @@ import { Code } from "../code.js";
 import { I32, I64 } from "../module.js";
 import { MAG, MAX_BITS, MIN_I64, BIGINT_SIZE_MSG } from "./layout.js";
 import type { BigBuilder } from "../bigint.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const bigArithPart = {
   /** The slow path of a binary operator: both operands as arrays, the C

@@ -8,7 +8,7 @@ import { DK, DYN_KIND, DYN_NUM, OBJ_PROTO } from "../../dynb/layout.js";
 import { Code } from "../../code.js";
 import { F64, I32 } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const libcallBufferPart = {
   /** Fill the cell with Node's ERR_INVALID_ARG_TYPE for argument `name`:

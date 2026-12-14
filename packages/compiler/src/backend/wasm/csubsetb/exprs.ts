@@ -5,7 +5,7 @@
 import type { CT, Expr } from "./ast.js";
 import { isInt, is64 } from "./codegen-support.js";
 import type { FnGen } from "../csubset.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const fnGenExprsPart = {
   /** Pushes an i32 that is nonzero exactly when `e` is true. */

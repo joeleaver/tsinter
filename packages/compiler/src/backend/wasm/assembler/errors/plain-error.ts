@@ -7,7 +7,7 @@ import { Code } from "../../code.js";
 import { I32 } from "../../module.js";
 import { RUNTIME_PLAIN_ERROR_TAGS, FOREIGN_ERROR_TAG } from "../consts/surfaces.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const errorsPlainErrorPart = {
   /** The runtime builds several of Node's error classes as a plain `Error`

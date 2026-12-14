@@ -4,7 +4,7 @@
 import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import type { FsBuilder } from "../fs.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const fsWatchPart = {
   /** Unit G3: `%w.fs.watchStart(path) -> i32` — fs.watch's synchronous

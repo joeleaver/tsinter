@@ -23,7 +23,7 @@ import {
   U_FRAG,
 } from "./layout.js";
 import type { UrlEngine } from "../url-whatwg.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const urlwApiPart = {
   /** scheme default port by type */

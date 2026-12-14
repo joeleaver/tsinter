@@ -7,7 +7,7 @@ import { Code } from "../code.js";
 import { F64, I32, type ValType } from "../module.js";
 import { DK, DYN_KIND, OBJ_PROTO_MAP, OBJ_PROTO_WEAKMAP, OBJ_PROTO_WEAKSET } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynForOfMapsPart = {
   /** %w.dyn.iterHoleBox() → the interned box a live Map walk answers for

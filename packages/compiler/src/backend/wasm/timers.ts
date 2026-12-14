@@ -76,7 +76,7 @@ import {
   initF64,
   initNull,
 } from "./timersb/layout.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { timersHeapPart } from "./timersb/heap.js";
 import { timersTimeoutsPart } from "./timersb/timeouts.js";
 import { timersImmediatesPart } from "./timersb/immediates.js";
@@ -248,7 +248,7 @@ export class TimerBuilder {
   }
 }
 
-/* TimerBuilder's methods that live in part files (timersb/, assembler/install-part.ts). */
+/* TimerBuilder's methods that live in part files (timersb/, partial-class/install-part.ts). */
 installPart(TimerBuilder, timersHeapPart);
 installPart(TimerBuilder, timersTimeoutsPart);
 installPart(TimerBuilder, timersImmediatesPart);

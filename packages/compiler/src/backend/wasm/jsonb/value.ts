@@ -6,7 +6,7 @@ import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import { MAX_DEPTH } from "./layout.js";
 import type { JsonBuilder } from "../json.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const jbValuePart = {
   /** Match the keyword at `pos`, or fail the way V8 does: running out of

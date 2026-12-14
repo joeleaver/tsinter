@@ -28,7 +28,7 @@
  * program observes through 'data' and 'end'. SEMANTICS.md S086 (k). */
 import { ModuleBuilder } from "./module.js";
 import type { ChildAsyncDeps } from "./childasyncb/deps.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { cpaTypeAccessorsPart } from "./childasyncb/type-accessors.js";
 import { cpaTypesPart } from "./childasyncb/types.js";
 import { cpaTablePart } from "./childasyncb/table.js";
@@ -62,7 +62,7 @@ export class ChildAsyncBuilder {
   heldArrField: number | null = null;
 }
 
-/* ChildAsyncBuilder's methods that live in part files (childasyncb/, assembler/install-part.ts). */
+/* ChildAsyncBuilder's methods that live in part files (childasyncb/, partial-class/install-part.ts). */
 installPart(ChildAsyncBuilder, cpaTypeAccessorsPart);
 installPart(ChildAsyncBuilder, cpaTypesPart);
 installPart(ChildAsyncBuilder, cpaTablePart);

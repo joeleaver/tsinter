@@ -43,7 +43,7 @@ export function iterableArray(
 ): { arr: IrExpr; fresh: boolean } | null {
   if (ts.isSpreadElement(node)) return null;
   const src = L.lowerExpr(node);
-  if (!mayHoldSlotUndef(L, src)) return convertIterable(L, src, elem, loc);
+  if (!mayHoldSlotUndef(src)) return convertIterable(L, src, elem, loc);
   let converted: { arr: IrExpr; fresh: boolean } | null = null;
   const arr = bindOnce(L, src, loc, (x) => {
     converted = convertIterable(L, x, elem, loc);

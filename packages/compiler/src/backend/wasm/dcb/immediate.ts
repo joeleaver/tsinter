@@ -5,7 +5,7 @@ import { DK, DYN_KIND } from "../dynb/layout.js";
 import { I32 } from "../module.js";
 import { ANY_HEAP, ANY_REF } from "./layout.js";
 import type { DcBuilder } from "../dc.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dcImmediatePart = {
   /* ── setImmediate as a value, new Promise(setImmediate) ───────────── */

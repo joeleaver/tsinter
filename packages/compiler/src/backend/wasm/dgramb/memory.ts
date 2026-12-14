@@ -7,7 +7,7 @@ import { A, type X } from "../asm.js";
 import { I32 } from "../module.js";
 import { U_LADDR, U_LPORT } from "./layout.js";
 import type { DgramBuilder } from "../dgram.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dgramMemoryPart = {
   /* ── linear memory ────────────────────────────────────────────────── */

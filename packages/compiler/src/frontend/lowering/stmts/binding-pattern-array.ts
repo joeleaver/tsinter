@@ -25,7 +25,7 @@ export function lowerArrayBindingPattern(
   out: IrStmt[],
   dynSpell?: string,
 ): void {
-  emitNotIterableGuard(L, pattern, srcRef, srcType, out, dynSpell);
+  emitNotIterableGuard(pattern, srcRef, srcType, out, dynSpell);
   const tupleShape =
     srcType.kind === "record" ? L.shapes.get(srcType.shapeId) : undefined;
   if (srcType.kind === "record" && tupleShape?.tuple) {
@@ -66,14 +66,13 @@ export function lowerArrayBindingPattern(
  * any position binds.
  */
 function emitNotIterableGuard(
-  L: Lowerer,
   pattern: ts.ArrayBindingPattern,
   srcRef: () => IrExpr,
   srcType: IrType,
   out: IrStmt[],
   dynSpell: string | undefined,
 ): void {
-  if (L.undefSlots && (srcType.kind === "string" || srcType.kind === "array") && mayHoldSlotUndef(L, srcRef())) {
+  if ((srcType.kind === "string" || srcType.kind === "array") && mayHoldSlotUndef(srcRef())) {
     const loc = locOf(pattern);
     out.push({
       kind: "if",

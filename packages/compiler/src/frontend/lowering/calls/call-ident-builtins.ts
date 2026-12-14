@@ -92,7 +92,7 @@ export function lowerBuiltinBindingCall(L: Lowerer, expr: CallOfIdentifier, loc:
     // bake at the call site — no runtime entry exists to table.
     const cryptoServed = L.lowerCryptoModuleCall(expr, bi, loc);
     if (cryptoServed) return cryptoServed;
-    const builtinFn = builtinModuleFnOf(L, bi.module, bi.member);
+    const builtinFn = builtinModuleFnOf(bi.module, bi.member);
     if (!builtinFn) {
       // Typed by @types/node (the fallback declarations only declare
       // what lowers, so this form is a type error there), no lowering:
@@ -216,7 +216,7 @@ export function lowerStaticGlobalFnCall(L: Lowerer, expr: CallOfIdentifier, loc:
     }
     // GH #104 (SEMANTICS.md S119): ToString of a slot holding
     // undefined is the text "undefined" (NaN).
-    const s = undefinedAsText(L, L.lowerExprExpecting(expr.arguments[0]!, STRING), loc);
+    const s = undefinedAsText(L.lowerExprExpecting(expr.arguments[0]!, STRING), loc);
     const radix: IrExpr = expr.arguments[1]
       ? L.lowerExprExpecting(expr.arguments[1], F64)
       : { kind: "numLit", value: 0, type: F64, loc };
@@ -238,7 +238,7 @@ export function lowerStaticGlobalFnCall(L: Lowerer, expr: CallOfIdentifier, loc:
     const name = expr.expression.text;
     const probed = probeLower(L, expr.arguments[0]!);
     if (name === "parseFloat" && probed?.type.kind === "string") {
-      return { kind: "libCall", fn: "num.parseFloat", args: [undefinedAsText(L, probed, loc)], type: F64, loc };
+      return { kind: "libCall", fn: "num.parseFloat", args: [undefinedAsText(probed, loc)], type: F64, loc };
     }
     if (name === "isFinite" && probed?.type.kind === "f64") {
       return { kind: "libCall", fn: "number.isFinite", args: [probed], type: BOOL, loc };
@@ -279,10 +279,10 @@ export function lowerStaticGlobalFnCall(L: Lowerer, expr: CallOfIdentifier, loc:
           "only string arguments lower (Node would ToString the value — convert it explicitly)",
         );
       }
-      return { kind: "libCall", fn: "str.decodeUriComponent", args: [L.undefSlots ? undefinedAsText(L, d, loc) : d], type: STRING, loc };
+      return { kind: "libCall", fn: "str.decodeUriComponent", args: [undefinedAsText(d, loc)], type: STRING, loc };
     }
     const raw = L.ensureString(L.lowerExpr(argNode), argNode);
-    const s = L.undefSlots ? undefinedAsText(L, raw, loc) : raw;
+    const s = undefinedAsText(raw, loc);
     return {
       kind: "libCall",
       fn: name === "encodeURIComponent" ? "str.encodeUriComponent" : "str.encodeUri",

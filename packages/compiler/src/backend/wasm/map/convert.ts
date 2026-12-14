@@ -9,7 +9,7 @@ import { emitFlat } from "../stringsb/flat.js";
 import { F64, I32, type ValType } from "../module.js";
 import { NENTRIES, NLIVE, KEYS, LIVE } from "./layout.js";
 import type { MapBuilder, MapInfo } from "../maps.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const mapConvertPart = {
   /** %w.map.addAll — (map, srcVec) -> (). `new Set(values)`: add() every

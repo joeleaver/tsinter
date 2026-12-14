@@ -7,7 +7,7 @@ import { RE_HEADER_FLAGS, LRE_FLAG_GLOBAL, LRE_FLAG_STICKY } from "../../regex-o
 import { I32, type ValType } from "../../module.js";
 import { ERR_NAME, ERR_MESSAGE } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const assertThrowsPart = {
   /** assert.throws / rejects and their expected-error shape, a segment of

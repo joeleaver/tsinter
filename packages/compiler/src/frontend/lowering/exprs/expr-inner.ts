@@ -28,6 +28,7 @@ import { lowerGlobalThisCopy, lowerLiteralOrWrapper } from "./expr-literals.js";
 import { lowerMemberLastResort } from "./expr-member-fallback.js";
 import { lowerMemberModuleOrField, lowerMemberSpecialForm } from "./expr-member.js";
 import { lowerTypeofExpr } from "./expr-typeof.js";
+import { lowerDynPrivateRead } from "./private-dyn.js";
 
 export function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
     const loc = locOf(expr);
@@ -94,7 +95,10 @@ export function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
     if (ts.isPropertyAccessExpression(expr)) {
       // Member reads: the special forms, the module and field reads
       // (expr-member.ts), then the last resorts, where a member nothing lowers is
-      // refused (expr-member-fallback.ts).
+      // refused (expr-member-fallback.ts). A private member of an `any`
+      // value checks its brand first (private-dyn.ts).
+      const dynPrivate = lowerDynPrivateRead(L, expr, loc);
+      if (dynPrivate !== undefined) return dynPrivate;
       const memberSpecial = lowerMemberSpecialForm(L, expr, loc);
       if (memberSpecial !== undefined) return memberSpecial;
       const memberModule = lowerMemberModuleOrField(L, expr, loc);

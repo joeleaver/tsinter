@@ -7,7 +7,7 @@ import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import { CASE_CONV_TABLE1 } from "../casing-tables.js";
 import type { CasingBuilder } from "../casing.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const casingCodePointPart = {
   /** %w.str.findCaseRange(cp) → idx | -1 — the case_conv_table1 bisection

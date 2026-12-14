@@ -27,7 +27,6 @@ import { locOf } from "../../program.js";
     const symbol = L.resolveValueSymbol(callee);
     if (!symbol || !L.isStdlibSymbol(symbol)) return null;
     if (call.arguments.length < 1 || call.arguments.length > 2) return null;
-    if (!L.hostFetch) L.requireDynamicApi("'fetch'", call);
     const loc = locOf(call);
     const fetchFn: IrExpr = { kind: "jsOp", op: "globalGet", name: "fetch", args: [], type: JSVAL, loc };
     // Init OBJECT LITERALS build natively in the island (the general
@@ -43,7 +42,7 @@ import { locOf } from "../../program.js";
       // The host-fetch slice (SEMANTICS.md S098): a URL input is its href
       // — what fetch's `${input}` reads — so the module's request carries
       // the string Node's would.
-      if (i === 0 && L.hostFetch && v.type.kind === "url") {
+      if (i === 0 && v.type.kind === "url") {
         return L.jsvalIn({ kind: "libCall", fn: "url.href", args: [v], type: STRING, loc: locOf(a) }, a);
       }
       return L.jsvalIn(v, a);

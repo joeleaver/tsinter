@@ -3,7 +3,7 @@
  * them: FsLaddersBuilder (fs-ladders.ts, parts under fsl/). installPart
  * itself: wasm-install-part.test.ts. */
 import { describe, expect, test } from "vitest";
-import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { FsLaddersBuilder } from "../src/backend/wasm/fs-ladders.js";
 import { fslTimestampPart } from "../src/backend/wasm/fsl/timestamp.js";
 import { fslExistsPart } from "../src/backend/wasm/fsl/exists.js";

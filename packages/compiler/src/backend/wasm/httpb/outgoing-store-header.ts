@@ -35,7 +35,7 @@ import {
 } from "./layout.js";
 import { ENC_NONE, ENC_LATIN1 } from "./encodings.js";
 import type { HttpBuilder } from "../http.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const httpbOutgoingStoreHeaderPart = {
   /** utcDate(): the cached toUTCString, cleared by an unref'd timer at the

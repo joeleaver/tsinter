@@ -35,16 +35,9 @@ class Unbound {
 }
 console.log(new Unbound().grab()());
 
-// Brand checks need a receiver whose representation can HOLD a branded
-// instance: 'unknown' values live in the checked-dynamic tree, which never carries class
-// instances — the fence points at narrowing.
-class BrandUnknown {
-  #v = 3;
-  static probe(o: unknown): boolean {
-    return typeof o === "object" && o !== null && #v in o;
-  }
-}
-console.log(BrandUnknown.probe(null));
+// (A brand check on an 'unknown' value narrowed to object compiles now:
+// the declaring class's run-time instance test, SEMANTICS.md S115's class
+// amendment — packages/compiler/test/wasm-dyn-class-exits.test.ts.)
 
 // A private STATIC's brand lives on the declaring class OBJECT, not on
 // instances — the instance-shaped test fences.

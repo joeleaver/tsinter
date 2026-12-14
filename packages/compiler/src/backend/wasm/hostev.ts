@@ -79,7 +79,7 @@
  *     itself. */
 import { ModuleBuilder } from "./module.js";
 import type { HostEvDeps } from "./hostevb/deps.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { hevPlumbingPart } from "./hostevb/plumbing.js";
 import { hevTypeAccessorsPart } from "./hostevb/type-accessors.js";
 import { hevSignalsPart } from "./hostevb/signals.js";
@@ -128,7 +128,7 @@ export class HostEvBuilder {
   ) {}
 }
 
-/* HostEvBuilder's methods that live in part files (hostevb/, assembler/install-part.ts). */
+/* HostEvBuilder's methods that live in part files (hostevb/, partial-class/install-part.ts). */
 installPart(HostEvBuilder, hevPlumbingPart);
 installPart(HostEvBuilder, hevTypeAccessorsPart);
 installPart(HostEvBuilder, hevSignalsPart);

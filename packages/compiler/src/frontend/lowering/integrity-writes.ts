@@ -142,7 +142,6 @@ export function strictAt(L: Lowerer, loc: SrcLoc, cache: Map<string, boolean>): 
 /** Applies the pass to `functions`; the helpers it lifts land in
  * `L.liftedFns` (the caller appends them). */
 export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
-  if (!L.undefSlots) return;
   const frozen = collectFrozen(L, functions);
   // Decision 2 (typed-freeze design §2.5): where dynamic code can freeze,
   // seal or prevent extensions, every type it can meet as a view is
@@ -202,7 +201,7 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
       }
       return es.map((e, i) => (keep[i] ? e : hide(e, out, true)));
     };
-    const arrays: ArrayGuardCx = { L, frozenArray, hideAll, sloppyAt, guarded, mayHoldUndef: (e) => mayHoldSlotUndef(L, e) };
+    const arrays: ArrayGuardCx = { L, frozenArray, hideAll, sloppyAt, guarded, mayHoldUndef: (e) => mayHoldSlotUndef(e) };
     /** The guard's condition for a write through `o` (`maybeUndef`: the
      * receiver may hold its slot's undefined, which the write itself
      * reports). */
@@ -243,7 +242,7 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
       const loc = s.loc;
       const out: IrStmt[] = [];
       const obj0 = s["obj"] as IrExpr;
-      const maybeUndef = mayHoldSlotUndef(L, obj0);
+      const maybeUndef = mayHoldSlotUndef(obj0);
       const o = hide(obj0, out);
       const k = "key" in s ? hide(s["key"] as IrExpr, out) : null;
       const v = "value" in s ? hide(s["value"] as IrExpr, out) : null;
@@ -283,7 +282,7 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
         guarded.add(w);
         const o = w["obj"] as IrExpr;
         const k = w.kind === "recordSet" ? null : (w["key"] as IrExpr);
-        const c = cond(o, mayHoldSlotUndef(L, o), t.op, t.field, k, s.loc, w["overflowOnly"] === true ? true : undefined);
+        const c = cond(o, mayHoldSlotUndef(o), t.op, t.field, k, s.loc, w["overflowOnly"] === true ? true : undefined);
         const body = [...s.body.slice(0, s.writePrefix), { kind: "if", cond: c, then: s.body.slice(s.writePrefix), else_: null, loc: s.loc } as IrStmt];
         const { writePrefix: _p, ...rest } = s;
         void _p;
@@ -303,7 +302,7 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
         return null;
       }
       const stmts: IrStmt[] = [];
-      const maybeUndef = mayHoldSlotUndef(L, e.obj);
+      const maybeUndef = mayHoldSlotUndef(e.obj);
       const o = hide(e.obj, stmts);
       const rmw = { ...e, obj: o };
       guarded.add(rmw);

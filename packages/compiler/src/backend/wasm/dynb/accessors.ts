@@ -11,7 +11,7 @@ import { ErrOwnKeys } from "../err-own.js";
 import { Shapes } from "../shapes.js";
 import { ProtoIc } from "../proto-ic.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartAccessors } from "../assembler/install-part.js";
+import type { PartAccessors } from "../../../partial-class/install-part.js";
 
 export const dynAccessorsPart = {
   /** Units U3 + U4: the object model, where live. */

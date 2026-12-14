@@ -8,7 +8,7 @@ import { emitFlatCast } from "../stringsb/flat.js";
 import { F64, I32 } from "../module.js";
 import { DK, DYN_KIND, DYN_REF, EQ_HEAP } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynErrorStringsPart = {
   /** %w.dyn.errStr(obj) → the ERROR encoding's text: Error.prototype

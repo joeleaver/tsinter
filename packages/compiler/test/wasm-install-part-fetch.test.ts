@@ -3,7 +3,7 @@
  * (fetch.ts, parts under fetchb/). installPart itself:
  * wasm-install-part.test.ts. */
 import { describe, expect, test } from "vitest";
-import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { FetchBuilder } from "../src/backend/wasm/fetch.js";
 import { fetchTypesPart } from "../src/backend/wasm/fetchb/types.js";
 import { fetchHostPart } from "../src/backend/wasm/fetchb/host.js";

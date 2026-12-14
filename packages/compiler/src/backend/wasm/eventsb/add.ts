@@ -7,7 +7,7 @@ import { Code } from "../code.js";
 import { F64, I32, type ValType } from "../module.js";
 import { EQ_REF, BUCKET_EHEAD, BUCKET_ETAIL, BUCKET_N, ENTRY_NEXT, LENV_FN, LENV_SELF } from "./layout.js";
 import type { EventsBuilder } from "../events.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const evAddPart = {
   /* ── the meta events ('newListener' / 'removeListener') ────────────── */

@@ -4,7 +4,7 @@
  * Installed on BigBuilder.prototype by installPart (bigint.ts). */
 import { F64, I32 } from "../module.js";
 import type { BigBuilder } from "../bigint.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const bigStringsPart = {
   /** (string) -> ia of its code units. */

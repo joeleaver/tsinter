@@ -102,7 +102,7 @@ function freshDynLiteral(L: Lowerer, lit: ts.ObjectLiteralExpression): boolean {
     if (recv.type.kind === "string") {
       // (codePointAt: a number or undefined, which an f64 slot holds on
       // the WasmGC lanes — S119.)
-      const cpAt = access.name.text === "codePointAt" && L.undefSlots && call.arguments.length === 1 && !call.arguments.some(ts.isSpreadElement) && !call.questionDotToken && !access.questionDotToken
+      const cpAt = access.name.text === "codePointAt" && call.arguments.length === 1 && !call.arguments.some(ts.isSpreadElement) && !call.questionDotToken && !access.questionDotToken
         ? codePointAtOn(L, call, recv, F64)
         : null;
       return cpAt ?? lowerRegexMethodCall(L, call, access, () => recv) ?? lowerStringMethodCall(L, call, access, () => recv);
@@ -156,7 +156,7 @@ function freshDynLiteral(L: Lowerer, lit: ts.ObjectLiteralExpression): boolean {
     // codePointAt is String.prototype's alone too; its result is a number
     // or undefined, which an f64 slot holds on the WasmGC lanes (S119).
     if (
-      access.name.text === "codePointAt" && L.undefSlots && call.arguments.length === 1 &&
+      access.name.text === "codePointAt" && call.arguments.length === 1 &&
       !call.arguments.some(ts.isSpreadElement) && !call.questionDotToken && !access.questionDotToken
     ) {
       const cp = codePointAtOn(L, call, dynStringReceiver(L, recv, access), F64);

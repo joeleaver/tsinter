@@ -113,7 +113,7 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
     }
     // Unit U (SEMANTICS.md S119): `({ x } = r)` over a record or class slot
     // holding undefined: V8's text, or a named fence.
-    if (ts.isObjectLiteralExpression(target) && (init.type.kind === "record" || init.type.kind === "object") && mayHoldSlotUndef(L, init)) {
+    if (ts.isObjectLiteralExpression(target) && (init.type.kind === "record" || init.type.kind === "object") && mayHoldSlotUndef(init)) {
       const first = target.properties[0];
       const src = rhs !== null ? renderDestrSource(rhs) : null;
       let msg: string | null = null;

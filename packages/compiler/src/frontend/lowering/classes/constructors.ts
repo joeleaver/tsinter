@@ -110,7 +110,7 @@ import { superBaseOf } from "./hierarchy.js";
   export function fieldInitStmts(L: Lowerer, info: ClassInfo, thisLocal: IrLocal): IrStmt[] {
     const out: IrStmt[] = [];
     const thisType: IrType = { kind: "object", className: info.def.name };
-    if (L.undefSlots && info.decl !== null) {
+    if (info.decl !== null) {
       // SEMANTICS.md S156: a parameter property is a field too, defined
       // (undefined) before the declared ones; the constructor body assigns
       // it later. Only its define's check remains, as for an
@@ -128,7 +128,7 @@ import { superBaseOf } from "./hierarchy.js";
       if (!f.initializer) {
         // An initializer-less declared field: the allocation seeded it, so
         // only the define's check remains (WasmGC lanes, which run the pass).
-        if (L.undefSlots && "define" in define && declaresField(info, f.name)) {
+        if ("define" in define && declaresField(info, f.name)) {
           const loc = locOf(info.decl!);
           out.push({ kind: "fieldSet", obj: { kind: "varRef", localId: thisLocal.id, type: thisType, loc }, className: info.def.name, field: f.name, value: { kind: "slotUndef", type: f.type, loc }, ...define, seedOnly: true, loc });
         }

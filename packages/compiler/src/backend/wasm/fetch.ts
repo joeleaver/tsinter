@@ -23,7 +23,7 @@ import type { DynBuilder } from "./dyn.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "./dynb/layout.js";
 import { ModuleBuilder, type ValType } from "./module.js";
 import type { FetchDeps } from "./fetchb/deps.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { fetchTypesPart } from "./fetchb/types.js";
 import { fetchHostPart } from "./fetchb/host.js";
 import { fetchRequestPart } from "./fetchb/request.js";
@@ -156,7 +156,7 @@ export class FetchBuilder {
   }
 }
 
-/* FetchBuilder's methods that live in part files (fetchb/, assembler/install-part.ts). */
+/* FetchBuilder's methods that live in part files (fetchb/, partial-class/install-part.ts). */
 installPart(FetchBuilder, fetchTypesPart);
 installPart(FetchBuilder, fetchHostPart);
 installPart(FetchBuilder, fetchRequestPart);

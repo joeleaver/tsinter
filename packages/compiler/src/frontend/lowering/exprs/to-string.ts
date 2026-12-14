@@ -1,11 +1,12 @@
 /* ToString coercion and template literals. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { nodeClassLabel, IrExpr, STRING, isUnitType } from "../../../ir/nodes.js";
+import { nodeClassLabel, IrExpr, IrType, STRING, isUnitType } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { asDynOperand } from "./unary.js";
 import { undefElse, undefinedAsText } from "./undef-values.js";
+import { unionArmsToString } from "./union-to-string.js";
 
 export function templateRawTextOf(
   node: ts.NoSubstitutionTemplateLiteral | ts.TemplateHead | ts.TemplateMiddle | ts.TemplateTail,
@@ -40,6 +41,37 @@ export function ensureString(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
     }
     return ensureStringOf(L, e, node);
   }
+
+/** Does a value of type `t`, as a union arm, have a text ensureStringOf
+ * gives without a fence? Scalars, a plain data record (no tuple, no own
+ * `toString` field, no node class), an array of joinable elements, an
+ * ArrayBuffer and the Error hierarchy; the rest keep the union's fence. */
+function armHasText(L: Lowerer, t: IrType): boolean {
+  switch (t.kind) {
+    case "string": case "f64": case "bool": case "bigint": case "arraybuffer":
+      return true;
+    case "record": {
+      const shape = L.shapes.get(t.shapeId);
+      // A record's own toString (String, templates) or valueOf (`+`)
+      // would answer in Node: no "[object Object]" for it.
+      return shape !== undefined && !shape.tuple && nodeClassLabel(shape) === null &&
+        !shape.fields.some((f) => f.name === "toString" || f.name === "valueOf");
+    }
+    case "array":
+      return joinable(L, t.elem);
+    case "object":
+      for (let c = L.classes.get(t.className) ?? null; c; c = c.base) if (c.builtinError) return true;
+      return false;
+    default:
+      return false;
+  }
+}
+
+/** Array.prototype.toString's join covers these element kinds. */
+function joinable(L: Lowerer, elem: IrType): boolean {
+  if (elem.kind === "f64" || elem.kind === "string" || elem.kind === "bool" || elem.kind === "bigint") return true;
+  return elem.kind === "union" && (L.unions.get(elem.unionId)?.arms.every((a) => a.kind === "f64" || a.kind === "string" || a.kind === "bool" || a.kind === "bigint" || isUnitType(a)) ?? false);
+}
 
 function ensureStringOf(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
     if (e.type.kind === "string") return e;
@@ -81,8 +113,7 @@ function ensureStringOf(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
       // `${u}` — the arm's ToString via a per-union interned helper
       // (sc_us_*), Node-exact per arm kind: unit arms are the known texts
       // "undefined"/"null", string arms pass through, f64/bool arms use the
-      // JS-exact formatters. Ref arms (records, arrays, ...) stay fenced:
-      // JS would print "[object Object]" and friends — narrow first.
+      // JS-exact formatters.
       const def = L.unions.get(e.type.unionId);
       const stringable = def?.arms.every(
         (a) =>
@@ -92,11 +123,11 @@ function ensureStringOf(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
       if (stringable) {
         return { kind: "toString", operand: e, type: STRING, loc: e.loc };
       }
-      L.unsupported(
-        "SC1090",
-        node,
-        `string conversions of unions with object arms (${NARROW_FIRST})`,
-      );
+      // An object arm: arm by arm, each with its own kind's rule (and
+      // fence), the arms the checker narrowed away skipped.
+      const perArm = unionArmsToString(L, e, node, (arm) => armHasText(L, arm), (arm) => ensureStringOf(L, arm, node));
+      if (perArm !== null) return perArm;
+      L.unsupported("SC1090", node, `string conversions of unions with object arms (${NARROW_FIRST})`);
     }
     if (e.type.kind === "symbol") {
       // JS splits here: `${sym}` and concatenation THROW a TypeError,
@@ -124,16 +155,7 @@ function ensureStringOf(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
       // same element kinds (f64/string/bool, unions of those with unit
       // arms printing empty). Nested arrays would need JS's recursive
       // dispatch — the join fence already tells that story.
-      const elem = e.type.elem;
-      const joinableUnion =
-        elem.kind === "union" &&
-        (L.unions
-          .get(elem.unionId)
-          ?.arms.every(
-            (a) => a.kind === "f64" || a.kind === "string" || a.kind === "bool" || a.kind === "bigint" || isUnitType(a),
-          ) ??
-          false);
-      if (elem.kind === "f64" || elem.kind === "string" || elem.kind === "bool" || elem.kind === "bigint" || joinableUnion) {
+      if (joinable(L, e.type.elem)) {
         const sep: IrExpr = { kind: "strLit", value: ",", type: STRING, loc: e.loc };
         return { kind: "arrIntrinsic", method: "join", receiver: e, args: [sep], type: STRING, loc: e.loc };
       }
@@ -201,6 +223,6 @@ export function lowerTemplate(L: Lowerer, expr: ts.TemplateExpression): IrExpr {
     }
     if (pieces.length === 0) return { kind: "strLit", value: "", type: STRING, loc };
     // Unit U (S119): a lone substitution is ToString, not the slot itself.
-    if (pieces.length === 1) return undefinedAsText(L, pieces[0]!, loc);
+    if (pieces.length === 1) return undefinedAsText(pieces[0]!, loc);
     return pieces.reduce((acc, p) => ({ kind: "strConcat", left: acc, right: p, type: STRING, loc }));
   }

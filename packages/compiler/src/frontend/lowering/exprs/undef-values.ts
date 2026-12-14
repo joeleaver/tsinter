@@ -5,8 +5,13 @@ import type { Lowerer } from "../lowerer.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, isUnitType } from "../../../ir/nodes.js";
 import { droppableStatic, bindOnce, pureReemittable } from "./operands.js";
 
-export function mayHoldSlotUndef(L: Lowerer, e: IrExpr): boolean {
-  if (!L.undefSlots) return false;
+/** Unit U (SEMANTICS.md S119): a value TypeScript types as a plain `T`
+ * can still hold its slot kind's undefined — an array read past the end,
+ * a missing record key, a destructured element past the end. True when
+ * `e` might: the kind has a plain-slot undefined, and `e` is not a fresh
+ * value that never is one (literals, arithmetic, comparisons,
+ * conversions, fresh allocations). */
+export function mayHoldSlotUndef(e: IrExpr): boolean {
   if (definedReads.has(e)) return false;
   const k = e.type.kind;
   if (isUnitType(e.type) || k === "void" || k === "dyn" || k === "jsval" || k === "caught") return false;
@@ -45,7 +50,7 @@ const definedReads = new WeakSet<IrExpr>();
  * known to hold a value, so its own lowering adds no second test. With no
  * undefined possible this is `f(e)`. */
 export function undefElse(L: Lowerer, e: IrExpr, loc: SrcLoc, onUndef: (t: IrType) => IrExpr, f: (read: IrExpr) => IrExpr): IrExpr {
-  if (!mayHoldSlotUndef(L, e)) return f(e);
+  if (!mayHoldSlotUndef(e)) return f(e);
   return bindOnce(L, e, loc, (read) => {
     const known: IrExpr = { ...read };
     definedReads.add(known);
@@ -72,7 +77,7 @@ export function emptyArrayOf(loc: SrcLoc): (t: IrType) => IrExpr {
  * every call — the tokenizer loops' linear scaling): the binding's value
  * slot is tested and the operation built once per answer. */
 export function undefTextSubject(L: Lowerer, recv: IrExpr, s: IrExpr, loc: SrcLoc, build: (recv: IrExpr, s: IrExpr) => IrExpr): IrExpr {
-  if (s.type.kind !== "string" || !mayHoldSlotUndef(L, s)) return build(recv, s);
+  if (s.type.kind !== "string" || !mayHoldSlotUndef(s)) return build(recv, s);
   // JS order: the receiver evaluates, then the subject, then the test —
   // a receiver that reassigns the subject's binding is seen (review o1/o3).
   const stmts: IrStmt[] = [];
@@ -91,8 +96,8 @@ export function undefTextSubject(L: Lowerer, recv: IrExpr, s: IrExpr, loc: SrcLo
 
 /** Unit U: a string value whose undefined reads as the text "undefined"
  * (ToString of undefined). */
-export function undefinedAsText(L: Lowerer, e: IrExpr, loc: SrcLoc): IrExpr {
-  if (!mayHoldSlotUndef(L, e)) return e;
+export function undefinedAsText(e: IrExpr, loc: SrcLoc): IrExpr {
+  if (!mayHoldSlotUndef(e)) return e;
   // ToString of a string slot: the emitter replaces its undefined (null)
   // with the text, evaluating the operand once.
   return { kind: "toString", operand: e, type: STRING, loc };
@@ -107,7 +112,7 @@ export function undefinedAsText(L: Lowerer, e: IrExpr, loc: SrcLoc): IrExpr {
  * combination concatenates as before ("undefined" + a real string). `build`
  * makes the concatenation from the (once-evaluated) operands. */
 export function undefPlusGuard(L: Lowerer, left: IrExpr, right: IrExpr, loc: SrcLoc, build: (l: IrExpr, r: IrExpr) => IrExpr): IrExpr {
-  const maybeUndefStr = (e: IrExpr): boolean => e.type.kind === "string" && mayHoldSlotUndef(L, e);
+  const maybeUndefStr = (e: IrExpr): boolean => e.type.kind === "string" && mayHoldSlotUndef(e);
   const numeric = (e: IrExpr): boolean => e.type.kind === "f64" || e.type.kind === "bool";
   // A union operand: which of its arms are NOT strings at run time (a
   // number, boolean, null or undefined arm makes `+` numeric against
@@ -162,7 +167,7 @@ function plusNaNMessage(L: Lowerer, loc: SrcLoc): string {
  * every other value passes through bit for bit (a real signaling NaN
  * included, S100). A number that cannot hold it passes through. */
 export function toNumberCanon(L: Lowerer, e: IrExpr): IrExpr {
-  if (e.type.kind !== "f64" || !mayHoldSlotUndef(L, e)) return e;
+  if (e.type.kind !== "f64" || !mayHoldSlotUndef(e)) return e;
   const loc = e.loc;
   return bindOnce(L, e, loc, (read) => ({
     kind: "ternary",
@@ -185,7 +190,7 @@ export function boolToNumber(L: Lowerer, e: IrExpr, loc: SrcLoc): IrExpr {
     type: F64,
     loc,
   });
-  if (!mayHoldSlotUndef(L, e)) return plain(e);
+  if (!mayHoldSlotUndef(e)) return plain(e);
   return bindOnce(L, e, loc, (read) => ({
     kind: "ternary",
     cond: isUndefExpr(read, false, loc),
@@ -198,8 +203,8 @@ export function boolToNumber(L: Lowerer, e: IrExpr, loc: SrcLoc): IrExpr {
 
 /** Unit U: ToBoolean of a boolean that may hold the bool slot's undefined
  * (2) — `!!b` reads it through the condition mask, answering false. */
-export function boolCanon(L: Lowerer, e: IrExpr): IrExpr {
-  if (e.type.kind !== "bool" || !mayHoldSlotUndef(L, e)) return e;
+export function boolCanon(e: IrExpr): IrExpr {
+  if (e.type.kind !== "bool" || !mayHoldSlotUndef(e)) return e;
   const loc = e.loc;
   return { kind: "unary", op: "!", operand: { kind: "unary", op: "!", operand: e, type: BOOL, loc }, type: BOOL, loc };
 }
@@ -209,7 +214,7 @@ export function boolCanon(L: Lowerer, e: IrExpr): IrExpr {
  * slices to the end) — `dflt` (the lowering's own completion of the
  * omitted argument) replaces it at run time. */
 export function undefinedAsAbsent(L: Lowerer, e: IrExpr, dflt: IrExpr): IrExpr {
-  if (!mayHoldSlotUndef(L, e)) return e;
+  if (!mayHoldSlotUndef(e)) return e;
   const loc = e.loc;
   return bindOnce(L, e, loc, (read) => ({
     kind: "ternary",

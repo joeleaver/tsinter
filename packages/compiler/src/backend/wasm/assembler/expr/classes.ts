@@ -7,7 +7,7 @@ import { CI_POST, CI_PRE, CLASSOBJ_CTOR, CLASS_VT, VTT_SLOT0 } from "../../class
 import { I32, type ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const exprClassesPart = {
   /** walkExprValue's arms for construction, instanceof, class references,

@@ -9,7 +9,7 @@ import { I32 } from "../module.js";
 import { DK, DYN_KIND, OBJ_PROTO, OBJ_PROTO_NULL, OBJ_PROTO_MAP, BUILTIN_OBJ_NAMES } from "./layout.js";
 import { BUILTIN_ARITY, BUILTIN_PROTO_NAMES_BY_CLASS, BUILTIN_METHODS } from "./names.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynBuiltinMethodsPart = {
   /** With the OBJ payload's proto code on the stack, leaves i32: is it a

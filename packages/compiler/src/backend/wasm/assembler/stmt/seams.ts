@@ -9,7 +9,7 @@ import type { ValType } from "../../module.js";
 import type { WStmt } from "../../smb/wir.js";
 import { EXC_GENRET } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const stmtSeamsPart = {
   /** walkStmt's arms for the resumable lowering's seam ops (%async.* and

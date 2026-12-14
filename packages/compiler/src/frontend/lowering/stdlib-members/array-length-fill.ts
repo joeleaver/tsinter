@@ -43,9 +43,9 @@ const NEW_ARRAY_HOLES_MAX = 16777216;
  * Invalid array length`); the n slots are HOLES, which these lanes hold as
  * the element's undefined — the representation a gap past an array's end
  * already has, so every observer that tells a hole from undefined stops by
- * name (SEMANTICS.md S119). Null on a lane without undefined slots. */
+ * name (SEMANTICS.md S119). Null unless n is a number. */
 export function lowerNewArrayLength(L: Lowerer, n: IrExpr, arrT: IrType & { kind: "array" }, loc: SrcLoc): IrExpr | null {
-  if (!L.undefSlots || n.type.kind !== "f64") return null;
+  if (n.type.kind !== "f64") return null;
   const helper = internHelper(
     L,
     `arr.ofLength:${typeKey(arrT)}`,
@@ -94,9 +94,8 @@ export function lowerNewArrayLength(L: Lowerer, n: IrExpr, arrT: IrType & { kind
  * length`); a shorter length drops the elements past it, a longer one
  * appends HOLES, held as the element's undefined exactly as `new
  * Array(n)` holds them (SEMANTICS.md S119; the holes flag rises, so every
- * observer that tells a hole from undefined stops by name). Lanes without
- * undefined slots stop by name on a growing write. Null unless the
- * receiver maps to an array and n is a number. */
+ * observer that tells a hole from undefined stops by name). Null unless
+ * the receiver maps to an array and n is a number. */
 export function lowerArrayLengthWrite(L: Lowerer, left: ts.PropertyAccessExpression, right: ts.Expression, loc: SrcLoc): IrStmt | null {
   if (left.questionDotToken || left.name.text !== "length") return null;
   const arrT = L.mapTypeOf(L.typeOf(left.expression));
@@ -106,10 +105,9 @@ export function lowerArrayLengthWrite(L: Lowerer, left: ts.PropertyAccessExpress
   const n = L.lowerExpr(right);
   if (n.type.kind !== "f64") return null;
   const t = recv.type;
-  const holes = L.undefSlots;
   const helper = internHelper(
     L,
-    `arr.setLength:${typeKey(t)}:${holes ? 1 : 0}`,
+    `arr.setLength:${typeKey(t)}:1`,
     "arr.setLength",
     [{ id: "a.0", type: t }, { id: "n.0", type: F64 }],
     [],
@@ -125,29 +123,20 @@ export function lowerArrayLengthWrite(L: Lowerer, left: ts.PropertyAccessExpress
         ifThen(bin("<", nn, arrLen(a, loc), loc), [
           exprStmt({ kind: "arrIntrinsic", method: "splice", receiver: a, args: [nn], type: t, loc }, loc),
         ], loc),
-        ifThen(bin(">", nn, arrLen(a, loc), loc), holes
-          ? [
-            ifThen(bin(">", bin("-", nn, arrLen(a, loc), loc), num(NEW_ARRAY_HOLES_MAX, loc), loc), [
-              {
-                kind: "runtimeFence",
-                code: "SC1090",
-                message: `growing an array's length by more than ${NEW_ARRAY_HOLES_MAX} (this tier allocates every hole, where Node keeps the array sparse -- SEMANTICS.md S119) [SC1090 at an array length write]`,
-                loc,
-              } as IrStmt,
-            ], loc),
-            exprStmt({ kind: "arrayLit", elems: [], holes: true, type: t, loc }, loc),
-            whileLoop(bin("<", arrLen(a, loc), nn, loc), [
-              exprStmt({ kind: "arrIntrinsic", method: "push", receiver: a, args: [{ kind: "slotUndef", type: t.elem, loc } as IrExpr], type: F64, loc }, loc),
-            ], loc),
-          ]
-          : [
+        ifThen(bin(">", nn, arrLen(a, loc), loc), [
+          ifThen(bin(">", bin("-", nn, arrLen(a, loc), loc), num(NEW_ARRAY_HOLES_MAX, loc), loc), [
             {
               kind: "runtimeFence",
               code: "SC1090",
-              message: "growing an array's length (its new slots are holes, which this lane cannot hold) [SC1090 at an array length write]",
+              message: `growing an array's length by more than ${NEW_ARRAY_HOLES_MAX} (this tier allocates every hole, where Node keeps the array sparse -- SEMANTICS.md S119) [SC1090 at an array length write]`,
               loc,
             } as IrStmt,
           ], loc),
+          exprStmt({ kind: "arrayLit", elems: [], holes: true, type: t, loc }, loc),
+          whileLoop(bin("<", arrLen(a, loc), nn, loc), [
+            exprStmt({ kind: "arrIntrinsic", method: "push", receiver: a, args: [{ kind: "slotUndef", type: t.elem, loc } as IrExpr], type: F64, loc }, loc),
+          ], loc),
+        ], loc),
       ];
     },
   );

@@ -53,7 +53,7 @@ import {
   AREA,
 } from "./zlibb/area.js";
 import { K } from "./zlibb/kernel.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { zlIoPart } from "./zlibb/io.js";
 import { zlWindowPart } from "./zlibb/window.js";
 import { zlTreesBuildPart } from "./zlibb/trees-build.js";
@@ -162,7 +162,7 @@ export class ZlibBuilder {
   }
 }
 
-/* ZlibBuilder's methods that live in part files (zlibb/, assembler/install-part.ts). */
+/* ZlibBuilder's methods that live in part files (zlibb/, partial-class/install-part.ts). */
 installPart(ZlibBuilder, zlIoPart);
 installPart(ZlibBuilder, zlWindowPart);
 installPart(ZlibBuilder, zlTreesBuildPart);

@@ -3,7 +3,7 @@
  * S156). Calls whose operand is dynamic were answered before this
  * (objmodel/, units U3 + U4).
  *
- * On the WasmGC lanes a record, a tuple, a program class instance or an
+ * A record, a tuple, a program class instance or an
  * array carries an integrity level (0 extensible, 1 not extensible, 2 sealed, 3 frozen;
  * the backend stores it only where something freezes AND something reads
  * it, assembler/integrity/live.ts). The mutators raise it (`typedIntegrity`)
@@ -26,8 +26,7 @@
  * values (their vector is the dynamic array's own, GH #362), a value that
  * may be a DataView or a typed array, classes rooted in a runtime class,
  * and JavaScript classes with a property first assigned past the
- * constructor's top level. The legacy C and LLVM lanes keep the
- * fresh-literal freeze below and nothing else. */
+ * constructor's top level. */
 import * as ts from "../ts7/adapter.js";
 import { isClassUnion } from "../../ir/class-unions.js";
 import { BOOL, F64, isUnitType, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
@@ -161,7 +160,7 @@ function compositeRaise(r: IrExpr, level: 0 | 1 | 2, loc: SrcLoc): IrStmt {
 function guardedQuery(L: Lowerer, member: string, r: IrExpr, elems: BytesElems, loc: SrcLoc): IrExpr {
   const stmts: IrStmt[] = [];
   const answer = isContainer(r.type) ? containerQuery(member, r, elems, loc) : seq(stmts, compositeQuery(L, member, r, loc, stmts));
-  if (!mayHoldSlotUndef(L, r)) return answer;
+  if (!mayHoldSlotUndef(r)) return answer;
   return ternary({ kind: "isUndef", operand: r, type: BOOL, loc }, primitiveAnswer(member, loc), answer, BOOL, loc);
 }
 
@@ -169,11 +168,11 @@ function guardedQuery(L: Lowerer, member: string, r: IrExpr, elems: BytesElems, 
  * freeze answers as it is) passed by. */
 function guardedRaise(L: Lowerer, r: IrExpr, level: 0 | 1 | 2, elems: BytesElems, loc: SrcLoc): IrStmt[] {
   const raise = containerRaise(L, r, level, elems, loc);
-  if (!mayHoldSlotUndef(L, r)) return raise;
+  if (!mayHoldSlotUndef(r)) return raise;
   return [{ kind: "if", cond: { kind: "unary", op: "!", operand: { kind: "isUndef", operand: r, type: BOOL, loc }, type: BOOL, loc }, then: raise, else_: null, loc }];
 }
 
-/** The typed lowering, WasmGC lanes. */
+/** The typed lowering. */
 function lowerTyped(L: Lowerer, call: ts.CallExpression, member: string): IrExpr {
   const loc = locOf(call);
   if (call.arguments.length !== 1 || ts.isSpreadElement(call.arguments[0]!)) {
@@ -244,76 +243,9 @@ function lowerTyped(L: Lowerer, call: ts.CallExpression, member: string): IrExpr
   return seq(stmts, answer ?? primitiveAnswer(member, loc));
 }
 
-/** Is `arg` (past parentheses and type assertions) an object or array
- * literal, a value no other reference can reach? */
-function freshLiteral(arg: ts.Expression): boolean {
-  let inner: ts.Expression = arg;
-  while (ts.isParenthesizedExpression(inner) || ts.isAsExpression(inner) || ts.isSatisfiesExpression(inner)) inner = inner.expression;
-  return ts.isObjectLiteralExpression(inner) || ts.isArrayLiteralExpression(inner);
-}
-
-/** The `as` / `<T>` cast that takes an Object.freeze(...) result to a
- * type with WRITABLE members, or null. Walks the wrappers above the call
- * (parentheses, non-null, satisfies, casts); a cast keeps readonly-ness
- * when its target is the call's own type, `as const`, a `readonly` array
- * or tuple, or a `Readonly<...>`. */
-function mutableCastOfFrozen(L: Lowerer, call: ts.CallExpression): ts.Node | null {
-  const frozenText = L.checker.typeToString(L.typeOf(call));
-  let n: ts.Node = call;
-  while (n.parent && (ts.isParenthesizedExpression(n.parent) || ts.isNonNullExpression(n.parent) ||
-    ts.isSatisfiesExpression(n.parent) || ts.isAsExpression(n.parent) || n.parent.kind === ts.SyntaxKind.TypeAssertionExpression)) {
-    const p = n.parent;
-    if (ts.isAsExpression(p) || p.kind === ts.SyntaxKind.TypeAssertionExpression) {
-      const t = (p as ts.Node & { type: ts.TypeNode }).type;
-      const isConst = ts.isTypeReferenceNode(t) && ts.isIdentifier(t.typeName) && t.typeName.text === "const";
-      const text = L.checker.typeToString(L.typeOf(p));
-      const keepsReadonly = isConst || text === frozenText || text.startsWith("readonly ") || text.startsWith("Readonly<");
-      if (!keepsReadonly) return p;
-    }
-    n = p;
-  }
-  return null;
-}
-
-/** Object.freeze of a FRESH literal where no level is kept: the result IS
- * the argument and no alias exists, so the frozen bit is unobservable while
- * every reference is typed readonly (writes are then compile errors). A
- * cast of the result to a MUTABLE type would let the program write where
- * Node throws (strict mode), so the cast refuses by name instead. */
-function legacyFreshFreeze(L: Lowerer, call: ts.CallExpression, value: IrExpr): IrExpr {
-  const cast = mutableCastOfFrozen(L, call);
-  if (cast !== null) {
-    L.noLowering(
-      "a cast of an Object.freeze result to a mutable type",
-      cast,
-      "a frozen array's writes throw in Node, and this build keeps no runtime frozen bit for it — keep the readonly type (or copy before mutating: [...frozen])",
-    );
-  }
-  return value;
-}
-
-/** The legacy C and LLVM lanes' Object.freeze: a fresh literal (above) or
- * a primitive (ES2015: freeze answers it); an aliased target refuses, as
- * its later writes would need the runtime frozen bit. */
-function lowerLegacyFreeze(L: Lowerer, call: ts.CallExpression): IrExpr {
-  if (call.arguments.length !== 1 || ts.isSpreadElement(call.arguments[0]!)) {
-    L.noLowering(`Object.freeze with ${call.arguments.length} arguments`, call);
-  }
-  const argNode = call.arguments[0]!;
-  const value = L.lowerExpr(argNode);
-  if (freshLiteral(argNode)) return legacyFreshFreeze(L, call, value);
-  if (isPrimitive(value.type)) return value;
-  L.noLowering(
-    "Object.freeze of a possibly-aliased value",
-    call,
-    "freeze of a FRESH object/array literal (and of primitives) compiles — frozen-ness is unobservable there; an aliased target's later writes would need the runtime frozen bit",
-  );
-}
-
 /** `Object.<member>(...)` over a statically typed operand, or null when
- * `member` is none of the six (or, on a legacy lane, not freeze). */
+ * `member` is none of the six. */
 export function lowerObjectIntegrity(L: Lowerer, call: ts.CallExpression, member: string): IrExpr | null {
   if (MUTATORS[member] === undefined && !QUERIES.has(member)) return null;
-  if (!L.undefSlots) return member === "freeze" ? lowerLegacyFreeze(L, call) : null;
   return lowerTyped(L, call, member);
 }

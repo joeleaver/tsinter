@@ -9,7 +9,7 @@ import { I32 } from "../module.js";
 import { BUF, LEN } from "../vec/layout.js";
 import { U_QUERY, U_SP, SP_LIST, SP_N, SP_URL } from "./layout.js";
 import type { UrlEngine } from "../url-whatwg.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const urlwSearchParamsPart = {
   /* ── URLSearchParams (lib/internal/url.js) ────────────────────────── */

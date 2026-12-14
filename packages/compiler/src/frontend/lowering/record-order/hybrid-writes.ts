@@ -161,7 +161,6 @@ function dpostHelper(L: Lowerer, shape: IrRecordShape, loc: SrcLoc): string {
 
 /** The pass: wrap every keyed write and delete on an ordered hybrid. */
 export function hybridWritePass(L: Lowerer, functions: IrFunction[]): void {
-  if (!L.undefSlots) return;
   for (const fn of functions) {
     if (fn.name.startsWith("%ord.")) continue; // the helpers' own bodies
     let n = 0;

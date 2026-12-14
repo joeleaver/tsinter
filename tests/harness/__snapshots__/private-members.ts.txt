@@ -26,51 +26,44 @@ private-members.ts:32:15 - error SC1090: bound method references (call '#m' dire
      |               ^~~~~~~
   33 |     return f;
 
-private-members.ts:44:51 - error SC1090: '#v in …' on 'any' receivers (only class-instance receivers — and unions of classes below or beside the declarer — have a static brand answer; narrow first) are not supported yet
+private-members.ts:49:12 - error SC1090: '#s in …' brand checks for private STATICS (JS brands the declaring class OBJECT, not instances — compare against the class value directly) is not supported yet
 
-  43 |   static probe(o: unknown): boolean {
-  44 |     return typeof o === "object" && o !== null && #v in o;
-     |                                                   ^~~~~~~
-  45 |   }
-
-private-members.ts:56:12 - error SC1090: '#s in …' brand checks for private STATICS (JS brands the declaring class OBJECT, not instances — compare against the class value directly) is not supported yet
-
-  55 |   check(o: StaticBrand): boolean {
-  56 |     return #s in o;
+  48 |   check(o: StaticBrand): boolean {
+  49 |     return #s in o;
      |            ^~~~~~~
-  57 |   }
+  50 |   }
 
-private-members.ts:68:12 - error SC1090: reading the private static '#origin' through a class value (JS brands the declaring class object alone — spell the declaring class's name) is not supported yet
+private-members.ts:61:12 - error SC1090: reading the private static '#origin' through a class value (JS brands the declaring class object alone — spell the declaring class's name) is not supported yet
 
-  67 |   static read(k: typeof ViaValue): number {
-  68 |     return k.#origin;
+  60 |   static read(k: typeof ViaValue): number {
+  61 |     return k.#origin;
      |            ^~~~~~~~~
-  69 |   }
+  62 |   }
 
-private-members.ts:79:12 - error SC1090: '#tag in …' inside a generic class (JS shares one brand across every instantiation; these layouts mint one class per instantiation) is not supported yet (instantiating class 'GenBrand' with <number>)
+private-members.ts:72:12 - error SC1090: '#tag in …' inside a generic class (JS shares one brand across every instantiation; these layouts mint one class per instantiation) is not supported yet (instantiating class 'GenBrand' with <number>)
 
-  78 |   same(o: GenBrand<number>): boolean {
-  79 |     return #tag in o;
+  71 |   same(o: GenBrand<number>): boolean {
+  72 |     return #tag in o;
      |            ^~~~~~~~~
-  80 |   }
+  73 |   }
 
-private-members.ts:86:3 - error SC1071: async generators (async function*) are not supported yet
+private-members.ts:79:3 - error SC1071: async generators (async function*) are not supported yet
 
-  85 | class AsyncGen {
-  86 |   async *#pump(): AsyncGenerator<number, void, undefined> {
+  78 | class AsyncGen {
+  79 |   async *#pump(): AsyncGenerator<number, void, undefined> {
      |   ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-  87 |     yield 1;
+  80 |     yield 1;
 
-private-members.ts:93:12 - error SC1090: constructing through a class value whose class has no lowering (the class declaration itself was rejected — see its own diagnostic) is not supported yet
+private-members.ts:86:12 - error SC1090: constructing through a class value whose class has no lowering (the class declaration itself was rejected — see its own diagnostic) is not supported yet
 
-  92 | }
-  93 | const ag = new AsyncGen();
+  85 | }
+  86 | const ag = new AsyncGen();
      |            ^~~~~~~~~~~~~~
-  94 | void ag.drain();
+  87 | void ag.drain();
 
-private-members.ts:94:6 - error SC1090: method calls like 'ag.drain' is not supported yet
+private-members.ts:87:6 - error SC1090: method calls like 'ag.drain' is not supported yet
 
-  93 | const ag = new AsyncGen();
-  94 | void ag.drain();
+  86 | const ag = new AsyncGen();
+  87 | void ag.drain();
      |      ^~~~~~~~~~
-  95 | 
+  88 | 

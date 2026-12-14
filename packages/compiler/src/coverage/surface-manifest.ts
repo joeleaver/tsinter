@@ -1,9 +1,13 @@
-/* The machine-readable surface manifest: what the static tier compiles at
- * this compiler version, projected MECHANICALLY from the tables that
- * already decide support — the diagnostics registry (diagnostics/registry/), the
- * unsupported-syntax dispatch tables and stdlib/builtin lowering tables
+/* The machine-readable surface manifest: what the static tier of the
+ * default (WasmGC) build compiles at this compiler version, projected
+ * MECHANICALLY from the tables that already decide support — the
+ * diagnostics registry (diagnostics/registry/), the unsupported-syntax
+ * dispatch tables and stdlib/builtin lowering tables
  * (lowering/surfaces/ambient.ts), and the supported-builtin-module list
- * (frontend/shared.ts). Nothing here is hand-maintained: adding a table
+ * (frontend/shared.ts) — and, where a table describes the legacy lowering
+ * rather than the default build (the island-backed stdlib rows and the
+ * dynamic-family fence codes), MEASURED by probe programs run through
+ * analyze() (surface-probes.ts). Nothing here is hand-maintained: adding a table
  * row changes the manifest on the next generation, and the staleness test
  * (tests/harness/surface-manifest.test.ts) fails until the committed file
  * is regenerated (`pnpm manifest`).
@@ -45,8 +49,9 @@ import { BUILTIN_MODULE_CONSTS } from "../frontend/lowering/surfaces/module-look
 import { BUILTIN_MODULE_FENCE_HINTS } from "../frontend/lowering/surfaces/fence-hints.js";
 import { BUILTIN_MODULE_FNS } from "../frontend/lowering/surfaces/module-fns.js";
 import { COMPOUND_ASSIGN_OPS, UNSUPPORTED_EXPR, UNSUPPORTED_STMT } from "../frontend/lowering/surfaces/syntax.js";
-import { ISLAND_SURFACE } from "../frontend/lowering/surfaces/island.js";
+import { ISLAND_SURFACE, type IslandFnEntry } from "../frontend/lowering/surfaces/island.js";
 import { MATH_CONSTANTS, STATIC_MATH_FNS, STATIC_NUMBER_METHODS } from "../frontend/lowering/surfaces/math-number.js";
+import { DYNAMIC_FENCE_EVIDENCE, probeDynamicFence, probeIslandMethod, SurfaceProber } from "./surface-probes.js";
 
 export type SurfaceEntryKind = "syntax" | "stdlib" | "node-builtin" | "diagnostic-fence";
 
@@ -74,13 +79,13 @@ export const MANIFEST_SCHEMA_VERSION = 1;
  * just as load-bearing — what it deliberately leaves out, so absence is
  * never read as a support claim in either direction. */
 const COVERAGE_NOTES: string[] = [
-  "Entries are projected mechanically from the compiler's own decision tables: the diagnostics registry, the unsupported-syntax dispatch tables, the stdlib and node-builtin lowering tables, and the supported-builtin-module list. Nothing is hand-maintained; the manifest regenerates byte-identically from the source tree at this version.",
+  "Entries describe the default build (the WasmGC lanes, wasm-native and wasm), projected mechanically from the compiler's own decision tables: the diagnostics registry, the unsupported-syntax dispatch tables, the stdlib and node-builtin lowering tables, and the supported-builtin-module list. The statuses of the island-backed number and string methods and of the dynamic-family diagnostic codes (SC2010-SC2013) are measured instead, by probe programs run through the compiler's own analysis. Nothing is hand-maintained; the manifest regenerates byte-identically from the source tree at this version.",
   "Absence from this manifest means 'not projected', never 'unsupported'. Surfaces lowered through dedicated code paths rather than tables are not yet projected: console, JSON, Promise/async and the timer surface, the net/http/tls/https/dgram/dns/assert/test/stream/readline module member surfaces, template literals, the regex slice, global functions (parseInt, parseFloat, isNaN, isFinite), and the process surface outside its ambient slice.",
-  "The ambient-nondeterminism and ambient-authority surfaces the library sidecar's determinism attestation scans ARE projected even where they lower through dedicated code paths — the Date compositions (stdlib.date.*), perf_hooks' performance.now, and the process global's ambient reads and authority calls (node-builtin.process.*) — so a determinism fence can name every surface the attestation demotes on.",
+  "The ambient-nondeterminism and ambient-authority surfaces ARE projected even where they lower through dedicated code paths — the Date compositions (stdlib.date.*), perf_hooks' performance.now, and the process global's ambient reads and authority calls (node-builtin.process.*) — so a determinism or authority policy can name each of them.",
   "stdlib and node-builtin member entries name surface whose LOWERED call forms are constrained (arity, argument shapes); declared call forms outside the lowered set are refused per site, with code SC2020 for standard-library and node-builtin surface.",
   "Entries with status 'unsupported' or 'dynamic-only' describe where the named code is raised: forms of the construct outside the supported subset are refused with that code — not that every form of the named feature is refused. Supported forms appear as their own static entries where a table projects them.",
   "Entries with status 'dynamic-only' compile when the build embeds the dynamic engine (--dynamic); without the flag each use site is refused with the entry's code.",
-  "Process-level diagnostic codes are not surface entries: SC0001-SC0006 are preflight gates, SC1110 is a comptime evaluation failure, SC3001 is the alternate-backend tier refusal, SC9001/SC9002/SC9003/SC9004 are internal errors.",
+  "Process-level diagnostic codes are not surface entries: SC0001-SC0006 are preflight gates, SC1110 is a comptime evaluation failure, SC3001 is the WasmGC backend's refusal of a construct it does not compile yet or of a build option, SC9001/SC9002/SC9003/SC9004 are internal errors.",
   "No scheduling metadata is published; entry ids are the stable diff keys across releases.",
 ];
 
@@ -120,7 +125,28 @@ function arityNote(min: number, max: number): string {
   return `the lowered call form takes ${min} to ${max} arguments`;
 }
 
+/** Notes for island-backed rows whose static form is richer than an
+ * arity range. Prose only: the STATUS is still measured, and a row whose
+ * probe stops lowering fails generation instead of keeping this note. */
+const ISLAND_STATIC_NOTES: Readonly<Record<string, string | undefined>> = {
+  // Board #301: a string pattern or a regex, with a string template or a
+  // function replacement (lowering/regex/replace.ts).
+  "stdlib.string.replace":
+    "compiles statically with a string or regex pattern and a string template or function replacement",
+  "stdlib.string.replaceAll":
+    "compiles statically with a string or regex pattern and a string template or function replacement",
+};
+
 export function generateSurfaceManifest(compilerVersion: string): SurfaceManifest {
+  const prober = new SurfaceProber();
+  try {
+    return projectSurface(compilerVersion, prober);
+  } finally {
+    prober.dispose();
+  }
+}
+
+function projectSurface(compilerVersion: string, prober: SurfaceProber): SurfaceManifest {
   const entries: SurfaceManifestEntry[] = [];
   const add = (e: SurfaceManifestEntry): void => {
     entries.push(e);
@@ -207,54 +233,50 @@ export function generateSurfaceManifest(compilerVersion: string): SurfaceManifes
       note: "folds to its number at compile time",
     });
   }
-  const numberNames = new Set([
-    ...Object.keys(STATIC_NUMBER_METHODS),
-    ...Object.keys(ISLAND_SURFACE.number),
-  ]);
-  for (const name of numberNames) {
-    const stat = Object.hasOwn(STATIC_NUMBER_METHODS, name)
-      ? STATIC_NUMBER_METHODS[name]
-      : undefined;
-    if (stat !== undefined) {
+  // The island-backed rows: each status is measured on the default build
+  // (surface-probes.ts) — the legacy lowering sent all of them to the
+  // embedded engine, the WasmGC lanes lower most of them statically.
+  const islandRow = (receiver: "number" | "string", name: string, entry: IslandFnEntry): void => {
+    const id = `stdlib.${receiver}.${name}`;
+    const measured = probeIslandMethod(prober, receiver, name, entry);
+    const prose = Object.hasOwn(ISLAND_STATIC_NOTES, id) ? ISLAND_STATIC_NOTES[id] : undefined;
+    if (measured.status !== "static") {
+      if (prose !== undefined) throw new Error(`manifest entry ${id} has a static note but measured ${measured.status} (${measured.code})`);
       add({
-        id: `stdlib.number.${name}`,
+        id,
         kind: "stdlib",
-        name: `number.prototype.${name}`,
-        status: "static",
-        note: arityNote(stat.minArgs, stat.maxArgs),
+        name: `${receiver}.prototype.${name}`,
+        status: measured.status,
+        code: measured.code,
+        ...(measured.status === "unsupported"
+          ? {
+              note: `the default build refuses this call with ${measured.code}, and --dynamic does not compile it either (it refuses it with ${measured.dynamicCodes.join(", ")})`,
+            }
+          : {}),
       });
-    } else {
-      add({
-        id: `stdlib.number.${name}`,
-        kind: "stdlib",
-        name: `number.prototype.${name}`,
-        status: "dynamic-only",
-        code: "SC2012",
-      });
-    }
-  }
-  for (const name of Object.keys(ISLAND_SURFACE.string)) {
-    if (name === "replace" || name === "replaceAll") {
-      // Board #301: static with a string pattern or a regex and a string
-      // template or function replacement (lowering/regex/replace.ts); only other
-      // replacement types still reach the island table under --dynamic.
-      add({
-        id: `stdlib.string.${name}`,
-        kind: "stdlib",
-        name: `string.prototype.${name}`,
-        status: "static",
-        note: "compiles statically with a string or regex pattern and a string template or function replacement",
-      });
-      continue;
+      return;
     }
     add({
-      id: `stdlib.string.${name}`,
+      id,
       kind: "stdlib",
-      name: `string.prototype.${name}`,
-      status: "dynamic-only",
-      code: "SC2012",
+      name: `${receiver}.prototype.${name}`,
+      status: "static",
+      note: prose ?? arityNote(measured.minArgs, measured.maxArgs),
+    });
+  };
+  for (const [name, stat] of Object.entries(STATIC_NUMBER_METHODS)) {
+    add({
+      id: `stdlib.number.${name}`,
+      kind: "stdlib",
+      name: `number.prototype.${name}`,
+      status: "static",
+      note: arityNote(stat!.minArgs, stat!.maxArgs),
     });
   }
+  for (const [name, entry] of Object.entries(ISLAND_SURFACE.number)) {
+    if (!Object.hasOwn(STATIC_NUMBER_METHODS, name)) islandRow("number", name, entry!);
+  }
+  for (const [name, entry] of Object.entries(ISLAND_SURFACE.string)) islandRow("string", name, entry!);
   // ISLAND_SURFACE.globals (parseFloat, isFinite) is deliberately NOT
   // projected: those globals also lower statically over exactly-typed
   // arguments through untabled call paths, so neither status would be
@@ -336,14 +358,42 @@ export function generateSurfaceManifest(compilerVersion: string): SurfaceManifes
       ...(entry.hint !== undefined ? { note: entry.hint } : {}),
     });
   }
+  // The dynamic family's statuses are measured (surface-probes.ts): a
+  // code's witness must still be refused by that code on the default
+  // build; it is dynamic-only when --dynamic compiles the witness, and
+  // unsupported when --dynamic refuses it too. A code no program reaches
+  // is left out and named, with its reason, in the coverage notes.
+  const unreachedNotes: string[] = [];
+  for (const code of Object.keys(DYNAMIC_FENCE_EVIDENCE)) {
+    if (FENCE_CODES[code]?.status !== "dynamic-only") {
+      throw new Error(`DYNAMIC_FENCE_EVIDENCE has a row for ${code}, which is not a dynamic-only fence code`);
+    }
+  }
   for (const [code, entry] of Object.entries(FENCE_CODES)) {
     if (code in UNSUPPORTED) throw new Error(`diagnostic code ${code} is in both UNSUPPORTED and FENCE_CODES`);
+    const id = `diagnostic.${code.toLowerCase()}`;
+    if (entry.status !== "dynamic-only") {
+      add({ id, kind: "diagnostic-fence", name: entry.name, status: entry.status, code });
+      continue;
+    }
+    const measured = probeDynamicFence(prober, code);
+    if ("unreached" in measured) {
+      unreachedNotes.push(
+        `${code} (${entry.name}) is not an entry: no program reaches it on the default build — ${measured.unreached}.`,
+      );
+      continue;
+    }
     add({
-      id: `diagnostic.${code.toLowerCase()}`,
+      id,
       kind: "diagnostic-fence",
       name: entry.name,
-      status: entry.status,
+      status: measured.status,
       code,
+      ...(measured.status === "unsupported"
+        ? {
+            note: `the default build raises ${code} where a value or an operation has no compiled form, and --dynamic does not compile those forms either (it refuses them with ${measured.dynamicCodes.join(", ")})`,
+          }
+        : {}),
     });
   }
 
@@ -364,7 +414,7 @@ export function generateSurfaceManifest(compilerVersion: string): SurfaceManifes
   return {
     schemaVersion: MANIFEST_SCHEMA_VERSION,
     compilerVersion,
-    coverage: COVERAGE_NOTES,
+    coverage: [...COVERAGE_NOTES, ...unreachedNotes],
     entries,
   };
 }

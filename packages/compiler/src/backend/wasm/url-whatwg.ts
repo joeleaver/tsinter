@@ -36,7 +36,7 @@
  * (Node does it lazily, on the next read — unobservable). */
 import { ModuleBuilder } from "./module.js";
 import type { UrlEngineDeps } from "./urlw/deps.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { urlwPlumbingPart } from "./urlw/plumbing.js";
 import { urlwTypeAccessorsPart } from "./urlw/type-accessors.js";
 import { urlwScanPart } from "./urlw/scan.js";
@@ -66,7 +66,7 @@ export class UrlEngine {
   obT16_: number | null = null;
 }
 
-/* UrlEngine's methods that live in part files (urlw/, assembler/install-part.ts). */
+/* UrlEngine's methods that live in part files (urlw/, partial-class/install-part.ts). */
 installPart(UrlEngine, urlwPlumbingPart);
 installPart(UrlEngine, urlwTypeAccessorsPart);
 installPart(UrlEngine, urlwScanPart);

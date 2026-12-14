@@ -3,7 +3,7 @@
  * UriBuilder (uri.ts, parts under urib/). installPart itself:
  * wasm-install-part.test.ts. */
 import { describe, expect, test } from "vitest";
-import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { UriBuilder } from "../src/backend/wasm/uri.js";
 import { uriEncodePart } from "../src/backend/wasm/urib/encode.js";
 import { uriDecodePart } from "../src/backend/wasm/urib/decode.js";

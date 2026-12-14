@@ -32,7 +32,7 @@ export async function compile(entryPath: string, options: CompileOptions): Promi
   // library build is the WasmGC library mode's, which emits for `wasm`.
   const opts: CompileOptions = { ...options, backend: options.backend ?? (options.library !== undefined ? "wasm" : "wasm-native") };
   if (opts.library !== undefined) return compileWasmLibrary(entryPath, opts, opts.library);
-  const fe = frontendOrGate(entryPath, opts.npmStatic, true);
+  const fe = frontendOrGate(entryPath, opts.npmStatic);
   if (!("preflight" in fe)) return { ok: false, diagnostics: [fe], sourceTexts: new Map() };
   let lowered: LowerResult;
   let sourceTexts: Map<string, string>;
@@ -50,19 +50,6 @@ export async function compile(entryPath: string, options: CompileOptions): Promi
     try {
       lowered = fe.lower({
         dynamic: opts.dynamic ?? false,
-        // The WasmGC tier compiles ONE module for every OS: it learns its
-        // OS from the host at run time ("host" — SEMANTICS.md S118).
-        targetPlatform: "host",
-        // The WasmGC tier's host supplies fetch (one `fetch` import,
-        // SEMANTICS.md S098): the fetch slice lowers without --dynamic.
-        hostFetch: true,
-        // Unit U: the WasmGC lanes give every typed slot an undefined
-        // (SEMANTICS.md S003/S006/S032 are retired there).
-        undefSlots: true,
-        // One dynamic world (dynamic-values design §4.1, Joe's ruling J1):
-        // the WasmGC lanes lower any/unknown/object and JS residue as the
-        // shared island value.
-        sharedDynamic: true,
         ...(opts.narrowingAssert === true ? { narrowingAssert: true } : {}),
         ...(opts.narrowingOverlay === true ? { narrowingOverlay: true } : {}),
       });

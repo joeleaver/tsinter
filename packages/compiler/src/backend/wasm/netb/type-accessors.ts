@@ -7,7 +7,7 @@
 import { I32, type ValType } from "../module.js";
 import { EQ_REF } from "./layout.js";
 import type { NetBuilder } from "../net.js";
-import type { PartAccessors } from "../assembler/install-part.js";
+import type { PartAccessors } from "../../../partial-class/install-part.js";
 
 export const netbTypeAccessorsPart = {
   get strRef(): ValType {

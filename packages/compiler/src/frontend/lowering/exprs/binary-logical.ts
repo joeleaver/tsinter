@@ -45,8 +45,8 @@ export function lowerLogicalAndOr(
   // (Lanes without typed-slot undefined — c, llvm — have no run-time
   // test for a missing read: only the provably present operands fold
   // there, and the rest take the paths below.)
-  if (REF_TRUTHY_KINDS.has(left.type.kind) && (L.undefSlots || provablyPresentOperand(L, expr.left))) {
-    if (!mayHoldSlotUndef(L, left) || provablyPresentOperand(L, expr.left)) {
+  if (REF_TRUTHY_KINDS.has(left.type.kind)) {
+    if (!mayHoldSlotUndef(left) || provablyPresentOperand(L, expr.left)) {
       if (op === ts.SyntaxKind.BarBarToken) return left;
       const r = L.lowerExpr(expr.right);
       return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: left, loc }], result: r, type: r.type, loc };

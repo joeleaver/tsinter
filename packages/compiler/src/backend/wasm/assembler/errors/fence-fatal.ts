@@ -9,7 +9,7 @@ import type { ValType } from "../../module.js";
 import { LIB_CODE_FENCE } from "../consts/library.js";
 import { FENCE_FATAL_PREFIX } from "../consts/limits.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const errorsFenceFatalPart = {
   /** %w.err.fence(message) — GH #86: a RUNTIME FENCE (a construct this

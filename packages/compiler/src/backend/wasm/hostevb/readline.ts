@@ -20,7 +20,7 @@ import {
   REF_EQ,
 } from "./layout.js";
 import type { HostEvBuilder } from "../hostev.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const hevReadlinePart = {
   /** `%w.hev.rlGet(id) -> rl` */

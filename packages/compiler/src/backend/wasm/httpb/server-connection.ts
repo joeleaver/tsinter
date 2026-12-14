@@ -65,7 +65,7 @@ import {
 import { ENC_NONE, ENC_LATIN1 } from "./encodings.js";
 import { HL } from "./lists.js";
 import type { HttpBuilder } from "../http.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const httpbServerConnectionPart = {
   /** connectionListener(socket) (this = server): the parser, the state

@@ -29,6 +29,7 @@ import { lowerCjsExportStatement, isEsModuleStamp } from "./cjs-exports.js";
 import { lowerDestructuringAssignParts } from "./destructuring-assign.js";
 import { lowerDeleteStatement, bindAssignTargetParts, lowerMemberNullishAssign, lowerCompoundToTarget, lowerIncDecToTarget, droppedPureStdlibStatement } from "./expr-statement-helpers.js";
 import { lowerJsvalDestructuringChain } from "./jsval-patterns.js";
+import { lowerDynPrivateAssign } from "../exprs/private-dyn.js";
 
 /** `c ? f() : g()` whose value nobody reads (a statement, a void
    * arrow's concise body — `(er, v) => er ? rej(er) : res(v)`), with a
@@ -65,6 +66,9 @@ import { lowerJsvalDestructuringChain } from "./jsval-patterns.js";
   export function lowerExprStatement(L: Lowerer, expr: ts.Expression): IrStmt {
     const stmtNode = expr.parent;
     while (ts.isParenthesizedExpression(expr)) expr = expr.expression;
+    // `o.#k = v` through a dynamic value: Node's brand check (exprs/private-dyn.ts).
+    const privateWrite = lowerDynPrivateAssign(L, expr);
+    if (privateWrite !== null) return { kind: "block", body: privateWrite.stmts, loc: locOf(expr) };
     // Assignment statements over the no-storage binding families:
     //   - `f1 = f2` where the RHS roots at an ambient-undefined name:
     //     Node evaluates the RHS first and dies on the root's
@@ -566,7 +570,7 @@ import { lowerJsvalDestructuringChain } from "./jsval-patterns.js";
         if (!target) L.rejectUnresolved(expr.left, `assignment to '${expr.left.text}' (not a writable local or module global)`);
         const loc = locOf(expr);
         const unitFree = target.type.kind !== "union" || !(L.unions.get(target.type.unionId)?.arms.some(isUnitType) ?? true);
-        if (unitFree && L.undefSlots && target.type.kind !== "dyn" && target.type.kind !== "jsval") {
+        if (unitFree && target.type.kind !== "dyn" && target.type.kind !== "jsval") {
           // Unit U (SEMANTICS.md S119): a plain-typed variable can hold
           // undefined on the WasmGC lanes — `x ??= e` writes e then (lazily).
           const read: IrExpr = { kind: "varRef", localId: target.id, type: target.type, loc: locOf(expr.left) };

@@ -158,7 +158,7 @@ export function convertSpecArg(L: Lowerer, spec: number, node: ts.Expression, va
   // GH #102/#104 (SEMANTICS.md S119): a plain slot holding undefined is
   // `undefined` to every specifier — NaN to the numeric ones.
   const uk = value.type.kind;
-  if ((uk === "f64" || uk === "string" || uk === "bool" || uk === "record" || uk === "array" || uk === "object") && mayHoldSlotUndef(L, value)) {
+  if ((uk === "f64" || uk === "string" || uk === "bool" || uk === "record" || uk === "array" || uk === "object") && mayHoldSlotUndef(value)) {
     const text = spec === 100 || spec === 105 || spec === 102 ? "NaN" : "undefined";
     return undefElse(L, value, loc, () => str(text, loc), (read) => convertSpecArg(L, spec, node, read, loc));
   }

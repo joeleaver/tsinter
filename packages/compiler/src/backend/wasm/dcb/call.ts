@@ -7,7 +7,7 @@ import { emitFlatCast } from "../stringsb/flat.js";
 import { DK, DYN_NUM, DYN_REF, OBJ_PROTO, OBJ_PROTO_PLAIN } from "../dynb/layout.js";
 import { I32 } from "../module.js";
 import type { DcBuilder } from "../dc.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dcCallPart = {
   /* ── calling dyn functions ────────────────────────────────────────── */

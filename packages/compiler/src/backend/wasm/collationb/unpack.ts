@@ -22,7 +22,7 @@ import {
 } from "../collation-tables.js";
 import { TRIE_SLOTS } from "./layout.js";
 import type { CollationBuilder } from "../collation.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const collUnpackPart = {
   /** zigzag decode */

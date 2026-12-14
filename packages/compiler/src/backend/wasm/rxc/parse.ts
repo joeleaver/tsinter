@@ -18,7 +18,7 @@ import {
 } from "../regex-opcodes.js";
 import { C, K_ATOM, K_ASSERT, K_LOOK_Q, K_LOOK_NQ, MAX_NESTING, FM } from "./constants.js";
 import type { RegexCompilerBuilder } from "../regex-compiler.js";
-import type { PartAccessors } from "../assembler/install-part.js";
+import type { PartAccessors } from "../../../partial-class/install-part.js";
 
 export const rxcParsePart = {
   /** re_parse_term's atom dispatch (libregexp.c:1855). Status;

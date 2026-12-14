@@ -10,7 +10,7 @@ import { declCount } from "./box-sites.js";
 import { AsyncBail } from "./bail.js";
 import { FRAME_LOCAL, FRAME_ANY_LOCAL, EXC_LOCAL, GEN_LOCAL, HOIST_PREFIX } from "./frame-names.js";
 import type { FunctionLowering } from "./function-lowering.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const smbEntryPart = {
   decline(kind: string): never {

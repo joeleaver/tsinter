@@ -10,7 +10,7 @@ import { FN_PROTO } from "../dynb/layout.js";
 import { F64, I32, type ValType } from "../module.js";
 import { EQ_HEAP, EQ_REF } from "./consts.js";
 import type { InspectBuilder } from "../inspect.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const inspCircularPart = {
   /** Board #192: 1 while `dynHidden` renders — Node's showHidden. */

@@ -9022,7 +9022,7 @@ taken — where Node evaluates nothing and throws nothing, this tier throws the
 ReferenceError. Statement-level `void late;` is exact. Measured against Node
 v24.18.1; pinned by packages/compiler/test/module-tdz.test.ts and corpus 2765.
 
-## S113 — Local time follows the HOST's zone: the wasm tier asks its host through `tsinter.tzCall`, and the wasm-native lane's host asks the C library; where the host's zone data, zone choice or DST flag differs from Node's ICU, the answers differ *(every lane; (b) and (c) the wasm-native lane's host; (d) retired at N4)*
+## S113 — Local time follows the HOST's zone: the wasm tier asks its host through `tsinter.tzCall`, the native lanes ask the C library; where the host's zone data, zone choice or DST flag differs from Node's ICU, the answers differ *(every lane; (b), (c) and (d) native only)*
 
 **The contract.** One OS-level import, `tsinter.tzCall(op, ms, ptr, len) -> f64` (abi.ts), answers three
 questions about the host's local time zone: OFFSET — the zone's offset from UTC at a UTC instant, in
@@ -9045,25 +9045,26 @@ unit's review fuzz (7,448 strings over 25 zones) found the same quirk on a secon
 
 The wasm tier reaches local time in two places: its embedded engine's Date (every engine-carrying module
 imports `tzCall`; the engine's local time and its `Date#toString` name are the host's OFFSET and NAME,
-under the same rules as the native host below), and `date.parseGetTime`'s offset-less date-time (S069's
+under the same rules as the native engine below), and `date.parseGetTime`'s offset-less date-time (S069's
 amendment): the import is minted in every module whose parse may see one — every parse site except a
 string literal that carries its zone (`Z`, `±HH:MM`, ` GMT`), has no time, or has no digit, so a module
 parsing only such literals needs no zone from its host — and a module that also writes `process.env`
-sends ZONE when the key is `TZ`. The wasm-native lane's host answers `tzCall` from the C library's zone
-(`packages/runtime/src/wasmnative/wn_host.c`, the rule the c and llvm lanes' `scr_lib.c` used until N4;
-a ZONE answer sets or unsets `TZ`). The engine's local time keeps
-milliseconds instead of whole minutes (board #290's 07:14:20 vs 07:13:24), V8's ToUTC instead of a
-single lookup at the local time (Lord Howe's half-hour gap and overlap), and V8's truncation toward zero
-for `getTimezoneOffset` and the `GMT±hhmm` field. Its `Date#toString` name is Node's (board #283): V8 picks the zone's long
+sends ZONE when the key is `TZ`. The native lanes read the C library's zone directly
+(scr_lib.c `scr_tz_offset_ms`, `scr_tz_local_to_utc`; `process.env.TZ` writes and deletes call `tzset`),
+in their static parse and in their engine: the vendored quickjs-ng carries a second local patch
+(vendor/README.md) routing its Date's local time through those two functions — milliseconds instead of
+whole minutes (board #290's 07:14:20 vs 07:13:24), V8's ToUTC instead of a single lookup at the local
+time (Lord Howe's half-hour gap and overlap), and V8's truncation toward zero for `getTimezoneOffset`
+and the `GMT±hhmm` field. Its `Date#toString` name is Node's (board #283): V8 picks the zone's long
 standard or daylight name by ICU's DST flag, after mapping an instant before 1970 or past 2^31 seconds
 to the "equivalent" instant in 2008-2035 with the same leap-ness and January-1 weekday — which is why
 Node prints Chicago in July 1800 as "(Central Daylight Time)" at a local-mean-time offset — and the
-wasm-native lane's host reads the C library's DST flag at that same equivalent instant and looks the name up in
+native lanes read the C library's DST flag at that same equivalent instant and look the name up in
 `scr_zone_names.h`, generated from Node by `scripts/gen-zone-names.mjs`.
 
 **Which zone a TZ value selects** is ICU's choice (TimeZone::detectHostTimeZone), not the C library's,
-and both the wasm-native lane's host (wn_host.c `tz_resolve`, offsets and names alike) and the harness's
-wasm host (Node itself) follow it; abi.ts states it for every host. Measured under Node v24.18.1 and matched
+and both the native lanes (scr_lib.c `scr_tz_resolve`, offsets and names alike) and the harness's wasm
+host (Node itself) follow it; abi.ts states it for every host. Measured under Node v24.18.1 and matched
 natively for 25 TZ shapes:
 - A value ICU takes as a zone name — no digit or comma before its end except at most two trailing digits,
   or one of PST8PDT MST7MDT CST6CDT EST5EDT — names the zone, less a leading `:` and a `posix/` or
@@ -9073,35 +9074,40 @@ natively for 25 TZ shapes:
   `GMT±hh:mm`: `UTC+3` is -03:00, `GMT-2` +02:00, `JST-9` +09:00, `Invalid/Zone`, `foo`, `Asia/Tokyo/` and
   `TZ=` +00:00, `/usr/share/zoneinfo/Asia/Tokyo` +09:00 for all of history, and — systemd's and Docker's
   `TZ=:/etc/localtime` — the system zone's STANDARD offset all year (this box: a fixed -07:00, "GMT-07:00",
-  where the C library follows America/Denver with DST; the wasm-native lane prints Node's).
+  where the C library follows America/Denver with DST; the native lanes now print Node's).
 - Any other value — a POSIX rule string (`EST5EDT,M3.2.0,M11.1.0`, `<+0330>-3:30`, `UTC-05:30`) — and an
-  unset TZ select the system zone, `/etc/localtime`'s resolved path below `/zoneinfo/`.
-The wasm-native lane's host reads a chosen zone whose name differs from TZ by pointing the C library at it for the
-moment of each question (tzset over a private one-entry environment), so `process.env.TZ` itself is never
-rewritten.
+  unset TZ select the system zone, `/etc/localtime`'s resolved path below `/zoneinfo/`, less a `posix/`
+  or `right/` prefix (measured under Node v24.18.1: a system zone at `.../zoneinfo/posix/Asia/Tokyo` or
+  `.../zoneinfo/right/Asia/Tokyo` is Tokyo, without the leap seconds the `right/` file counts).
+The native lanes look a chosen zone up where the C library would: a TZ name under TZDIR (else
+/usr/share/zoneinfo), the system zone in the zoneinfo directory `/etc/localtime` resolves into. They read
+its offsets by pointing the C library at that zone file's absolute path for the moment of each question
+(tzset over a private environment holding only that TZ, so neither TZDIR nor a stripped prefix or link
+name can send it to another file), and `process.env.TZ` itself is never rewritten.
 
 **The divergences registered.**
 - **(a) Zone DATA is the host's.** Node's offsets come from its bundled ICU (tz 2026b in v24.18.1); the
-  wasm-native lane's from the C library's tzdata (this box: 2026e, built with backzone history); a wasm host's
+  native lanes' from the C library's tzdata (this box: 2026e, built with backzone history); a wasm host's
   from wherever its Date gets them (the harness host IS this process's Node, so the wasm lane is Node's
   exactly). Measured with the native engine over 598 zone names x 1,255 instants from 1850 to 2100: 474
   zones identical; 120 differ in offset, only where the two data sets differ — pre-1970 history of zones
   the IANA main data folds into links (Europe/Oslo, America/Nassau, ...), Canadian provinces' rules
   after 2026 (America/Winnipeg, America/Edmonton, America/Vancouver), Africa/Casablanca's.
-- **(b) Names follow the C library's DST flag (wasm-native).** Where it differs from ICU's for an instant,
+- **(b) Names follow the C library's DST flag (native).** Where it differs from ICU's for an instant,
   the other of the zone's two names prints: negative DST in the main data format (Europe/Dublin
   1970-1971, Africa/Windhoek before 2017, Africa/Casablanca), and tzdata version differences — 13 zones
   in the measurement above, counted per zone in the generated header. The names are English: Node's
-  follow the locale (`LANG=de_DE.UTF-8` prints "(Mitteleuropäische Normalzeit)"), the wasm-native lane
-  prints the en-US name under every locale.
-- **(c) Zone CHOICE (wasm-native), what remains.** The choice above is mirrored; what is not: a zone name the
-  C library's zone directory has but ICU lacks (or the reverse) — the wasm-native host decides "known" by the
-  zone FILE (TZDIR, else /usr/share/zoneinfo), ICU by its own list; an `/etc/localtime` that is a copy
-  rather than a link, where ICU searches zoneinfo for the matching file and the wasm-native host keeps the C
+  follow the locale (`LANG=de_DE.UTF-8` prints "(Mitteleuropäische Normalzeit)"), the native lanes
+  print the en-US name under every locale.
+- **(c) Zone CHOICE (native), what remains.** The choice above is mirrored; what is not: a zone name the
+  C library's zone directory has but ICU lacks (or the reverse) — the native lanes decide "known" by the
+  zone FILE (TZDIR, else /usr/share/zoneinfo; for the system zone, `/etc/localtime`'s directory), ICU by
+  its own list; an `/etc/localtime` that is a copy
+  rather than a link, where ICU searches zoneinfo for the matching file and the native lanes keep the C
   library's zone with a `GMT±hh:mm` name; and ICU's 3-4-letter abbreviation check (a known short name whose
   standard offset disagrees with the C library's is dropped), not modelled.
-- **(d)** *Retired at N4* (it described the c and llvm lanes' Windows CRT zone; the wasm-native
-  lane does not build for Windows).
+- **(d) Windows (native).** The CRT's zone: TZ is not IANA-shaped and there is no history before 1970
+  (offset 0 there). Corpus 2771 is on the Windows lane's skip list.
 - **(e) Node's own cache.** V8 answers UTC-to-local offsets through its DateCache, which can answer a
   different offset for the same instant depending on the queries before it (measured: Europe/Riga,
   1944-10-02T01:00Z, +3:00 after a forward scan, +1:00 in a fresh process; 1944-10-13 behaves the same). Every lane answers the zone
@@ -9111,8 +9117,8 @@ rewritten.
   range's edge takes the offset at the edge, which differs from Node only if a zone transition fell in
   that day (measured: no zone of the 598 changes offset within two days of either edge in Node's data).
 
-**Tested by:** `tests/harness/tz-matrix.test.ts` (a static program and an engine program, on the
-WasmGC lanes, against Node, under 23 TZ values: Chicago, Kolkata, Lord Howe, London, UTC,
+**Tested by:** `tests/harness/tz-matrix.test.ts` (a static program and an engine program, each on c,
+llvm and wasm, against Node, under 23 TZ values: Chicago, Kolkata, Lord Howe, London, UTC,
 St John's, Chatham, Kathmandu, an invalid name, the empty string, unset, and the shapes of the choice
 above — `posix/` and `right/` and `:` prefixes, `:/etc/localtime`, a zoneinfo path, `UTC+3`, `GMT-2`,
 `JST-9`, `<+0330>-3:30`, a POSIX rule string, `EST5EDT`, `Asia/Tokyo/`); `packages/compiler/test/
@@ -9123,7 +9129,7 @@ hand: the max of the two offsets turned into a min (static rows red, wasm includ
 rounded to minutes and the name table's daylight column ignored (engine rows red), the `posix/` strip
 dropped (the `posix/` and `right/` rows red).
 
-## S108 — The island's web-platform globals are one shared set of ports of Node's own classes on every lane; what parts from Node: `console` prints through Node's own util.inspect (S114's residue aside) and fences the wall-clock and V8-stack methods, `TextDecoder` decodes UTF-8 only, the streams are a subset whose promise jobs interleave differently, MessagePort delivery and WebCrypto are fenced, Node globals outside the set are fenced by name on every lane, `performance` carries `now` and `timeOrigin` only, a throwing event listener is reported later, and the engine's own builtins differ where listed *(every lane: the wasm lane's engine)*
+## S108 — The island's web-platform globals are one shared set of ports of Node's own classes on every lane; what parts from Node: `console` prints through Node's own util.inspect (S114's residue aside) and fences the wall-clock and V8-stack methods, `TextDecoder` decodes UTF-8 only, the streams are a subset whose promise jobs interleave differently, MessagePort delivery and WebCrypto are fenced, Node globals outside the set are fenced by name on every lane, `performance` carries `now` and `timeOrigin` only, a throwing event listener is reported later, and the engine's own builtins differ where listed *(every lane: the c and llvm lanes' island and the wasm lane's engine)*
 
 The globals island code sees beyond the engine's own builtins — `console`,
 `TextEncoder`, `TextDecoder`, `TextDecoderStream`, `URLSearchParams`,
@@ -9135,11 +9141,11 @@ The globals island code sees beyond the engine's own builtins — `console`,
 `packages/runtime/src/shared/scr_web_prelude.js` (rendered into the C literal
 `scr_web_prelude.h` by `scripts/gen-web-prelude.mjs`; a unit test holds the
 two together and another fails when `engine.wasm`'s copy is stale),
-evaluated at engine boot by the wasm lane's engine (`isl_core.c`; the
-native island evaluated the same text until N4). The lane implements only
-the host functions the text calls (an fd write, entropy, the zone name,
-timers, and three internal-slot checks — is a promise, is a proxy, a
-proxy's target). The classes are ports of Node
+evaluated at engine boot by the native island (`scr_web.c`) and by the wasm
+lane's engine (`isl_core.c`). Each lane implements only the host functions
+the text calls (an fd write, entropy, the zone name, timers, and three
+internal-slot checks — is a promise, is a proxy, a proxy's target), so both
+lanes answer every row the same way. The classes are ports of Node
 v24.18.1's own code — `lib/internal/encoding.js`, `url.js` with
 `querystring.js`, `per_context/domexception.js`, `event_target.js`,
 `abort_controller.js`, `errors.js` and `validators.js` for the error
@@ -9152,7 +9158,7 @@ answers, argument checks, error classes, codes and messages,
 prototypes' members and their enumerability, and the globals' property
 shapes are Node's, except where (c), (h) and (k) say otherwise;
 `tests/harness/web-globals.test.ts` compares those rows with Node live, on
-the wasm lane, and corpus 1120 runs the encoders.
+the native and the wasm lane, and corpus 1120 runs the encoders under both.
 Where the island parts from Node, measured against Node v24.18.1:
 
 - **(a) `console` is Node's, over Node's util.inspect.** There is ONE
@@ -9216,16 +9222,21 @@ Where the island parts from Node, measured against Node v24.18.1:
   Node's.
 - **(d) Node globals outside the set are fenced by name on every lane.**
   What neither the engine nor the set (nor the build's npm or fetch boot)
-  provides is S103 (b)'s fence: in a plain
-  `__island_eval` program, S103 (b)'s 43 names, among them `URL`, `fetch`, `process`, `global`,
+  provides is S103 (b)'s fence on the native lanes too: in a plain
+  `__island_eval` program, 38 names (S103 (b)'s 43 less the four timers
+  and `Atomics`, which the native engine has), among them `URL` (until an
+  npm package or a URL value installs it), `fetch`, `process`, `global`,
   `Buffer`, `WritableStream`, `FormData`, `WebSocket`, `Intl`,
   `WebAssembly`, `navigator`, `setImmediate`, `TextEncoderStream`,
   `CompressionStream`, `CryptoKey` and the performance classes.
 - **(e) The zone name in `Date#toString`.** The text appends Node's
   parenthesised zone name to `toString` and `toTimeString` through the
-  host's `tzname`: the wasm lane's engine
+  host's `tzname`: the native lanes answer S113's name for the zone at that
+  instant (Node's own table, `scr_zone_names.h`), the wasm lane's engine
   the name its host answers through `tsinter.tzCall` (S113).
-- **(f)** *Retired at N4* (it described the c and llvm lanes' island timers). The wasm lane
+- **(f) Timers on the native lanes** share the static timer heap; the
+  returned object's `unref()` is accepted and not honoured, and its
+  primitive value is the heap's id, not Node's async id. The wasm lane
   fences the timers (S103 (b)).
 - **(g) WebCrypto is not carried.** `SubtleCrypto` has Node's shape (illegal
   to construct, its methods on the prototype, `crypto.subtle` its
@@ -9322,8 +9333,9 @@ Where the island parts from Node, measured against Node v24.18.1:
   `EventTarget`, 3 on a cloned `Blob`); the island's carry none. A
   `DOMException` has no own `stack` ((i): the engine's stack is an
   inherited accessor). `Event#timeStamp` is Node's `performance.now()` —
-  the host's monotonic clock, in ms since the process started (on the
-  wasm lane the module's `now` import, which the differential test host serves as a virtual
+  the host's monotonic clock, in ms since the process started (natively
+  the static `performance.now`'s clock; on the wasm lane the module's
+  `now` import, which the differential test host serves as a virtual
   clock that reads 0).
 - **(l) A throwing event listener** is reported after the dispatch as an
   uncaught exception thrown from an engine job (the island's uncaught
@@ -9335,18 +9347,18 @@ Where the island parts from Node, measured against Node v24.18.1:
 - **(m) `performance`** is an object with `now()` and `timeOrigin` only
   (Node's is a `Performance` with marks, measures, `toJSON`,
   `eventLoopUtilization` and more; the island's npm `node:perf_hooks`
-  adds inert ones). `now()` reads the static side's clock — the wasm
-  module's `perf_now` import — so island
+  adds inert ones). `now()` reads the static side's clock — the native
+  lanes' `scr_perf_now`, the wasm module's `perf_now` import — so island
   and static readings at the same instant agree, as in Node (the
   engine's own object counted from its context's creation); `timeOrigin`
   is that origin as an epoch time. Neither is an own enumerable key,
   as in Node.
 
 **Tested by:** `tests/harness/island-inspect.test.ts` — (a)'s inspector
-and console against Node live on the wasm lane (engine frames included;
-Node with frames set aside), with
+and console against Node live on the c, llvm and wasm lanes (every lane
+byte-identical, engine frames included; Node with frames set aside), with
 S114's residue rows and the fences; `tests/harness/web-globals.test.ts` — every row on the
-wasm lane, most compared with Node live in the test process
+native and the wasm lane, most compared with Node live in the test process
 (URLSearchParams; `structuredClone`'s kinds, identities, views, wrappers,
 prototypes, errors and refusals; `Headers`; base64, `crypto` and
 `DOMException`; the encoders and labels; `Event`/`EventTarget`/
@@ -9359,7 +9371,7 @@ against `node -e`; island jobs at the exit checkpoint), and the fences of
 npm build); the E2 rows of `packages/compiler/test/wasm-island-engine.test.ts`
 (the header and the artifact against the `.js`, `console`'s stream order,
 `crypto` through the module's `random` import, the timer fences); corpus
-1120 on the wasm lanes against Node. (c)'s interleaving, (d)'s
+1120 on the c, llvm and wasm lanes against Node. (c)'s interleaving, (d)'s
 list and (e) were measured by hand, outside the suite.
 
 ## S114 — The island's util.inspect is Node's own, ported; what parts from Node: an error prints the engine's stack frames, `%o`/showHidden lack V8's own `arguments`/`caller`/`stack` members, a null-prototype object V8 can still name after its class prints `Object` and a function's kind is read from its prototype, a Map or Set iterator and showHidden over a weak collection throw a named Error, the console never colors, and inspection gives up past 100 levels of nesting on every lane *(every lane: the wasm lane's engine)*
@@ -9867,7 +9879,9 @@ leaving into typed storage follows (d)). So:
   in (b)), its methods and getters answer through it — dispatched on the
   instance's runtime class, called directly (`o.m(x)`) or read first —
   `in` finds its fields, methods and getters, `instanceof` the program's
-  classes answers on it, `===` is the instance's identity, and `String(o)`,
+  classes answers on it (and `#x in v` the brand of the class declaring
+  `#x`, held by its instances and its subclasses' alone), `===` is the
+  instance's identity, and `String(o)`,
   a template, `+` and `join` convert it through its own `toString` /
   `valueOf` (Object.prototype's otherwise), `JSON.stringify` through its
   own `toJSON`. A user error class (a class over `Error`) keeps the error
@@ -9934,7 +9948,50 @@ leaving into typed storage follows (d)). So:
   rule (S014's U1b amendment), a store that used to be typed can now be
   dynamic and stop by name where Node runs it: `h.v = foo; h.v.items =
   [9, 9]` through a JSDoc `(Foo|string)` field, which matched Node before
-  (CMDR2-23).
+  (CMDR2-23). **Amendment (Playweft boundSet PR 1, wasm and wasm-native,
+  2026-12-12; Joe's ruling "stop at cast").** Two more crossings take
+  this bullet's rules. An EXPLICIT cast of a dynamic value to a class, `v
+  as C` (or to a union carrying class arms, `v as C | undefined`), is an
+  exit into a class slot: it unwraps the instance a view of a `C` holds (a
+  subclass instance included), and any other value ends the program at
+  the cast, by (i)'s stop — `Cannot store object into a 'C' slot (it
+  holds only 'C' instances)` — where Node checks nothing at a cast and
+  lets the value flow on (a later read of a member it lacks gives
+  `undefined`, or nothing goes wrong at all). Before, such a cast refused
+  at compile time. A narrowing to a class (`v instanceof C`, `#x in v`,
+  a user type predicate `isC(v)`, an assertion function `assertC(v)`) is
+  not an exit: the value stays dynamic, its public members reached through
+  its view, and a later reassignment of the variable is never mistaken for
+  the class. A private member read, written or called through a dynamic
+  value (so narrowed, or typed `any`) makes Node's own brand check where
+  Node makes it — a write after its right side, a call before its
+  arguments, a compound update before its right side — and throws Node's
+  own TypeError when the value lacks the brand (`Cannot read private
+  member #k from an object whose class did not declare it`, `Cannot write
+  private member #k …`, `Receiver must be an instance of class C`, and
+  for `null`/`undefined` `Cannot read properties of null (reading '#k')`,
+  `Cannot set properties of null (setting '#k')`, `… (reading 'C')` for a
+  method or accessor); a value holding the brand (a subclass instance
+  included) is used as the instance it is. No divergence there. Forms
+  this build does not serve refuse at compile time by name: a private
+  member of a dynamic value as a destructuring or `for…of` target, a
+  compound update or private-method read as a value through `any`, a
+  call through `any` with spread arguments, and a static or generic
+  class's private member through a dynamic value. (tsc itself rejects a
+  private name in an optional chain.) Before, a narrowed read unwrapped
+  the instance at the narrowing, which a reassignment after the
+  narrowing broke (a stop where Node prints the value) and which a
+  predicate's narrowing could not honour (a silent wrong answer on a
+  private access). And a class instance (or a union carrying some)
+  STORED under an `unknown`-valued index signature (`const bag: { [k:
+  string]: unknown } = { exclude: g }`) enters as its live view, identity
+  kept, like every other `unknown` slot; it refused at compile time
+  before. Tested by `packages/compiler/test/wasm-dyn-class-exits.test.ts`
+  (DCX-CAST-01..02 the cast and the store, DCX-CAST-03 the stop at the
+  cast, DCX-PIN-01..04 and DCX-IOF-01..02 the brand test and the
+  narrowed reads, DCX-PRED-01..04 narrowings that stay dynamic, a
+  reassignment after one included, DCX-PRV-01..08 the private-member
+  brand checks, their TypeErrors and their order).
 
 **Tested by:** `packages/compiler/test/wasm-any-array-shared.test.ts` —
 H-VIEW-01..09 ((a), against Node), H-VERR-01..08 ((b)), H-VWASM-01
@@ -10760,7 +10817,9 @@ own error path where Node runs on:
   REPLACED the one the test looked at stops the same way, with no lie
   anywhere: a call that assigns the variable (`if (x !== null) { put();
   console.log(x); }`), a field written by an awaited method or through an
-  alias. The stop comes where the read needs the member's own
+  alias, or a string conversion of the narrowed value (`String(h)` after
+  `if (!h)`, which converts the members left arm by arm, Playweft boundSet
+  PR 1, DCX-STR-03). The stop comes where the read needs the member's own
   representation, whether or not Node's answer would have needed it: Node
   prints the new value for that read, answers a field both members have,
   gives `undefined` for a field only the old one has, and throws a

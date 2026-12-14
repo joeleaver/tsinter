@@ -8,7 +8,7 @@ import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
 import { emitBigRel } from "../code-helpers.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const opsDynOperatorsPart = {
   /** jsOp add / sub / mul / div / mod over the two evaluated operand

@@ -8,7 +8,7 @@ import { emitArrSlot } from "../dyn-array.js";
 import { F64, I32, type ValType } from "../module.js";
 import { DK, DYN_KIND, VIEW_LABEL } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynViewOpsPart = {
   /** %w.dyn.viewKeyGet(d, k) → `view[k]`: indices and `length` (arrays)

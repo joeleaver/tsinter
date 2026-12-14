@@ -8,7 +8,7 @@ import type { ArrItemsDeps } from "../inspect-arr-items.js";
 import { F64, I32 } from "../module.js";
 import { EQ_HEAP, EQ_REF } from "./consts.js";
 import type { InspectBuilder } from "../inspect.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const inspFramesPart = {
   /** `%w.insp.begin(recurse)` — formatRaw's frame entry: `recurseTimes +=

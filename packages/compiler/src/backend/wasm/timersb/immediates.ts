@@ -6,7 +6,7 @@ import { Code } from "../code.js";
 import { F64, I32, type ValType } from "../module.js";
 import { I_CB, I_ID, I_REFFED, I_NEXT } from "./layout.js";
 import type { TimerBuilder } from "../timers.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const timersImmediatesPart = {
   /* ── immediates (Node's check phase) ───────────────────────────────── */

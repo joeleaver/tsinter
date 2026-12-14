@@ -4,7 +4,7 @@
  * Installed on StreamBuilder.prototype by installPart (stream.ts). */
 import { Code } from "../code.js";
 import type { StreamBuilder } from "../stream.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const sbTransformPart = {
   /** `(clos, this, chunk, encoding, wreq) -> void` — `writeThunkSig()`'s

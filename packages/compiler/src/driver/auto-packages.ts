@@ -23,7 +23,6 @@ export function detectAutoPackages(
   statuses: NpmStaticStatus[],
   mode: "auto" | "deps" = "auto",
   judged?: Set<string>,
-  wasmGc = false,
 ): string[] {
   // package → the resolved types file AND the file whose import found it:
   // the runtime-JS probe below must resolve from the SAME importing file,
@@ -71,7 +70,6 @@ export function detectAutoPackages(
       pkg,
       typesFile,
       jsEntry !== null && isJsSourceFileName(jsEntry.typesFile) ? jsEntry.typesFile : null,
-      wasmGc,
     );
     if (reason === null) chosen.push(pkg);
     // (A transitive dependency auto judges ineligible stays where it was —

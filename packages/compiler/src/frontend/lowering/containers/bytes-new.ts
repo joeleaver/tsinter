@@ -222,7 +222,7 @@ function viewIndexArgs(
   const v = L.lowerExpr(lenNode);
   if (v.type.kind === "f64") {
     const len = bind(v, "%abv.n");
-    return { off, hasLen: mayHoldSlotUndef(L, len) ? isUndefExpr(len, true, loc) : "present", len };
+    return { off, hasLen: mayHoldSlotUndef(len) ? isUndefExpr(len, true, loc) : "present", len };
   }
   if (v.type.kind === "union") {
     const unionId = v.type.unionId;

@@ -22,7 +22,7 @@ import {
   A_C,
 } from "./layout.js";
 import type { ObjModel } from "../objmodel.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const omDefinePart = {
   /* ── defineProperty ─────────────────────────────────────────────────── */

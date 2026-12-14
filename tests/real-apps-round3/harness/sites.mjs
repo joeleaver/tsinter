@@ -1,26 +1,13 @@
 // node sites.mjs <entry> [npmStatic,comma] > json
 // Every reached refusal site of one app (compile diagnostics D, deferred runtime fences F), with
 // file:line:col, the source line, and the survey's anonymized shape (so blockers.py can classify it
-// with tests/real-apps-round3/survey/families.py). analyze() is told to lower as the WasmGC lanes
-// do, exactly like the survey's worker.mjs (stock analyze() lowers for the legacy C/LLVM lanes).
-import { registerHooks } from "node:module";
+// with tests/real-apps-round3/survey/families.py). analyze() lowers as the WasmGC lanes do (the
+// only lanes since N4).
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "../../..");
-const ANALYZE_LOWER = "coverage: true,\n            targetPlatform: buildTargetPlatform(),";
-registerHooks({
-  load(url, ctx, next) {
-    const r = next(url, ctx);
-    if (url.endsWith("packages/compiler/dist/index.js")) {
-      const s = String(r.source);
-      if (!s.includes(ANALYZE_LOWER)) throw new Error("analyze() lowering options moved; update sites.mjs (and survey/worker.mjs)");
-      return { ...r, source: s.replace(ANALYZE_LOWER, 'coverage: true, hostFetch: true, undefSlots: true, sharedDynamic: true, targetPlatform: "host",') };
-    }
-    return r;
-  },
-});
 const { analyze } = await import(join(REPO, "packages/compiler/dist/index.js"));
 
 // survey/worker.mjs shapeOf, verbatim

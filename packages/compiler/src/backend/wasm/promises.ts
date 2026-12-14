@@ -45,7 +45,7 @@ import type { PromiseDeps } from "./promisesb/deps.js";
 import {
   PROM_REPORTED_UNHANDLED,
 } from "./promisesb/fields.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { promiseWaitersPart } from "./promisesb/waiters.js";
 import { promiseHandledPart } from "./promisesb/handled.js";
 import { promiseSettlePart } from "./promisesb/settle.js";
@@ -287,7 +287,7 @@ export class PromiseBuilder {
   settleEpilog: Uint8Array = new Uint8Array(0);
 }
 
-/* PromiseBuilder's methods that live in part files (promisesb/, assembler/install-part.ts). */
+/* PromiseBuilder's methods that live in part files (promisesb/, partial-class/install-part.ts). */
 installPart(PromiseBuilder, promiseWaitersPart);
 installPart(PromiseBuilder, promiseHandledPart);
 installPart(PromiseBuilder, promiseSettlePart);

@@ -22,7 +22,7 @@
 import { type IrType, typeKey } from "../../../../ir/nodes.js";
 import type { WExpr, WModule } from "../../smb/wir.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 /** Per Assembler: the coarse names (coarseStructName) of the live Map and
  * Set types (live.ts), named once. */

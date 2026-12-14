@@ -7,7 +7,7 @@ import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import { HASH_MIX } from "./layout.js";
 import type { MapBuilder, MapKeyKind, MapInfo } from "../maps.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const mapHashPart = {
   /** Pushes the i32 hash of the key value in local KL — NEVER mutates KL

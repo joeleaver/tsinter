@@ -7,7 +7,7 @@ import { Code } from "../../code.js";
 import { buildF64ToStr } from "../../numfmt.js";
 import { F64, I32, I64, type ValType } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const numberToStringPart = {
   /** %w.f64ToStr — the Ryū digit core + ECMA placement, built in

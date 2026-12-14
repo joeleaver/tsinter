@@ -7,7 +7,7 @@ import { F64, I32 } from "../module.js";
 import { LRE_FLAG_GLOBAL, LRE_FLAG_UNICODE, LRE_FLAG_UNICODE_SETS } from "../regex-opcodes.js";
 import { F_BC, F_CAPS, F_LAST, V_LEN } from "./fields.js";
 import type { RegexStateBuilder } from "../regex-state.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const reStateMatchPart = {
   /** Appends the match's 2*n capture positions (start, end; -1 unset). */

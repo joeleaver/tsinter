@@ -7,7 +7,7 @@ import { Code } from "../code.js";
 import { F64, I32, type ValType } from "../module.js";
 import { T_DEADLINE, T_SEQ, T_REFFED, T_DELAY } from "./layout.js";
 import type { TimerBuilder } from "../timers.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const timersTimeoutsPart = {
   /* ── the libCall surface ───────────────────────────────────────────── */

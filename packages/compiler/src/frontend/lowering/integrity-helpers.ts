@@ -100,7 +100,7 @@ export function receiverName(L: Lowerer, o: IrExpr, loc: SrcLoc): IrExpr {
  * first (the S091 stop) and the test (null: always own). */
 function fieldPresence(L: Lowerer, o: IrExpr, shape: IrRecordShape, f: Field, what: string, loc: SrcLoc): { pre: IrStmt[]; present: IrExpr | null } {
   const read: IrExpr = { kind: "recordGet", obj: o, shapeId: shape.id, field: f.name, type: f.type, loc };
-  if (f.optional !== true) return { pre: [], present: plainFieldPresent(L, read, loc) };
+  if (f.optional !== true) return { pre: [], present: plainFieldPresent(read, loc) };
   if (!testable(f.type)) return { pre: [fence(`${what} ${S091_STOP}`, loc)], present: null };
   const has = not({ kind: "isUndef", operand: read, type: BOOL, loc }, loc);
   if (orderedShape(L, shape.id) !== null) return { pre: [], present: orderedPresence(L, o, shape.id, f.name, has, loc) };

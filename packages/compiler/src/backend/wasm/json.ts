@@ -81,7 +81,7 @@
 import { Code } from "./code.js";
 import type { DynBuilder } from "./dyn.js";
 import { ModuleBuilder, type ValType } from "./module.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { jbCursorPart } from "./jsonb/cursor.js";
 import { jbErrorsPart } from "./jsonb/errors.js";
 import { jbStringPart } from "./jsonb/string.js";
@@ -332,7 +332,7 @@ export class JsonBuilder {
   jbSkipToJsonG: number | null = null;
 }
 
-/* JsonBuilder's methods that live in part files (jsonb/, assembler/install-part.ts). */
+/* JsonBuilder's methods that live in part files (jsonb/, partial-class/install-part.ts). */
 installPart(JsonBuilder, jbCursorPart);
 installPart(JsonBuilder, jbErrorsPart);
 installPart(JsonBuilder, jbStringPart);

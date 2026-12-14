@@ -22,7 +22,7 @@ import { registerForms } from "./exec-atb/registers.js";
 import { lookaheadForms } from "./exec-atb/lookahead.js";
 import { backReferenceForms } from "./exec-atb/back-reference.js";
 import type { RegexInterpreterBuilder } from "../regex-interpreter.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const reInterpExecAtPart = {
   /** The lre_exec port proper (see exec() in exec.ts for the entry point). */

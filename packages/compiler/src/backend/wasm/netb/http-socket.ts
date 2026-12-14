@@ -24,7 +24,7 @@ import {
 } from "./layout.js";
 import { L_TIMEOUT } from "./lists.js";
 import type { NetBuilder } from "../net.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const netbHttpSocketPart = {
   /* ── INC-29 U2: what an http module adds to a Socket ──────────────── */

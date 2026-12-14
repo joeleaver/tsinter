@@ -6,7 +6,7 @@
  * Installed on ChildAsyncBuilder.prototype by installPart (childasync.ts). */
 import { I32 } from "../module.js";
 import type { ChildAsyncBuilder } from "../childasync.js";
-import type { PartAccessors } from "../assembler/install-part.js";
+import type { PartAccessors } from "../../../partial-class/install-part.js";
 
 export const cpaTypeAccessorsPart = {
   /* ── types ─────────────────────────────────────────────────────────── */

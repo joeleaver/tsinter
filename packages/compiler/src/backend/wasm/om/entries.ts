@@ -9,7 +9,7 @@ import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import { F_RO, MARK_SHIFT } from "./layout.js";
 import type { ObjModel } from "../objmodel.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const omEntriesPart = {
   /* ── own-entry lookup ────────────────────────────────────────────────── */

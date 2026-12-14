@@ -32,7 +32,7 @@ import {
   TO_CA,
 } from "./layout.js";
 import type { TlsBuilder } from "../tls.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const tlsClientPart = {
   /* ── the client ───────────────────────────────────────────────────── */

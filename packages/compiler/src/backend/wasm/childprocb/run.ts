@@ -7,7 +7,7 @@ import { Code } from "../code.js";
 import { F64, I32, I64 } from "../module.js";
 import { OP_RUN, OP_META, OP_READ, OP_FREE, HEADER_BYTES, RESULT_BYTES, HOST_FAILURE } from "./abi.js";
 import type { ChildProcBuilder } from "../childproc.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const cpRunPart = {
   /** `%w.cp.readStream(h, which, len, mode, echo) -> string` — copies one

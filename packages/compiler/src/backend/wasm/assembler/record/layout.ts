@@ -11,7 +11,7 @@ import { F64, I32, type ValType } from "../../module.js";
 import { FRAME_SHAPE_PREFIX } from "../consts/layout.js";
 import { type RecordInfo, recordOrderSlot } from "../state.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const recordLayoutPart = {
   /** The shapes a type embeds STRUCTURALLY — through record fields and

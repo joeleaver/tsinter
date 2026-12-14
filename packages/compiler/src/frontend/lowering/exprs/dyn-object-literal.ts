@@ -163,7 +163,7 @@ export function jsLiteralBuildsDynamic(L: Lowerer, lit: ts.ObjectLiteralExpressi
           }
           // GH #104 (SEMANTICS.md S119): a key slot holding undefined is
           // the key "undefined".
-          key = undefinedAsText(L, k, locOf(name));
+          key = undefinedAsText(k, locOf(name));
         }
       } else if (ts.isIdentifier(name) || ts.isStringLiteral(name)) {
         key = { kind: "strLit", value: name.text, type: STRING, loc: locOf(name) };

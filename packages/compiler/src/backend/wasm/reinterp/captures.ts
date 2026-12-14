@@ -6,7 +6,7 @@
 import { I32 } from "../module.js";
 import { Code } from "../code.js";
 import type { RegexInterpreterBuilder } from "../regex-interpreter.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const reInterpCapturesPart = {
   /** newCaptureArray(count: i32) -> (array (mut i32)) of length 2*count,

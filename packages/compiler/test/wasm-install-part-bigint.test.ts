@@ -3,7 +3,7 @@
  * (bigint.ts, parts under bigintb/). installPart itself:
  * wasm-install-part.test.ts. */
 import { describe, expect, test } from "vitest";
-import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { ModuleBuilder } from "../src/backend/wasm/module.js";
 import { BigBuilder } from "../src/backend/wasm/bigint.js";
 import { bigFormsPart } from "../src/backend/wasm/bigintb/forms.js";

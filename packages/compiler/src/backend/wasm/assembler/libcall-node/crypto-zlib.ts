@@ -6,7 +6,7 @@ import { ZLIB_ERRORS } from "../../zlibb/errors.js";
 import { F64, I32 } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const libcallNodeCryptoZlibPart = {
   /** node:crypto's keys (crypto.ts). The size check of randomBytes and the

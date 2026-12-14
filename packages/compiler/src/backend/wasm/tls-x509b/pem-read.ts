@@ -20,7 +20,7 @@ import {
 } from "./codes.js";
 import { B64_ERROR, B64_EOF } from "./tables.js";
 import type { X509Builder } from "../tls-x509.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const x509PemReadPart = {
   /* ── PEM reading (OpenSSL's PEM_read_bio_X509 loop) ───────────────── */

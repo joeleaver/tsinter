@@ -22,7 +22,7 @@ import {
   S_HELD_N,
 } from "./layout.js";
 import type { ChildAsyncBuilder } from "../childasync.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const cpaStreamTicksPart = {
   /** A tick's environment: a subtype of the void closure struct holding

@@ -6,7 +6,7 @@
 import { F64, I32, I64, type FieldType, type ValType } from "../module.js";
 import { EQ_REF, O_FIELDS, LL, P_FIELDS_COUNT } from "./layout.js";
 import type { HttpBuilder } from "../http.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const httpbTypesPart = {
   /* ── types ────────────────────────────────────────────────────────── */

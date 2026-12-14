@@ -5,8 +5,8 @@
 // listed too; those sites carry gate: true, since types are degraded there).
 // Every reached refusal site of one app (compile diagnostics D, deferred runtime fences F), with
 // file:line:col, the source line, and the survey's anonymized shape (so blockers.py can classify it
-// with tests/real-apps-round3/survey/families.py). analyze() is told to lower as the WasmGC lanes
-// do, exactly like the survey's worker.mjs (stock analyze() lowers for the legacy C/LLVM lanes).
+// with tests/real-apps-round3/survey/families.py). analyze() lowers as the WasmGC lanes do (the
+// only lanes since N4).
 import { registerHooks } from "node:module";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -15,25 +15,13 @@ import { fileURLToPath } from "node:url";
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const PAST_GATE = process.env.SITES_PAST_GATE === "1";
 const FENCE_SET = 'new Set(["SC1010", "SC1012", "SC1013", "SC1014", "SC1015"])';
-const ANALYZE_LOWER = "coverage: true,\n            targetPlatform: buildTargetPlatform(),";
-const WASMGC_ANALYZE = 'const wasmGc = opts.backend === "wasm" || opts.backend === "wasm-native";';
 registerHooks({
   load(url, ctx, next) {
     const r = next(url, ctx);
-    if (url.endsWith("packages/compiler/dist/index.js")) {
-      const s = String(r.source);
-      // analyze() lowers as the WasmGC lanes do when given backend "wasm"
-      // (below); older builds needed the lowering options patched in
-      const native = s.includes(WASMGC_ANALYZE);
-      if (!native && !s.includes(ANALYZE_LOWER)) throw new Error("analyze() lowering options moved; update sites.mjs (and survey/worker.mjs)");
-      let patched = native ? s : s.replace(ANALYZE_LOWER, 'coverage: true, hostFetch: true, undefSlots: true, sharedDynamic: true, targetPlatform: "host",');
-      if (PAST_GATE) {
-        if (!patched.includes(FENCE_SET)) throw new Error("analyze() preflight gate moved; update sites.mjs (and survey/worker.mjs)");
-        patched = patched.replace(FENCE_SET, 'new Set(["SC1010", "SC1012", "SC1013", "SC1014", "SC1015", "SC0001", "SC0002"])');
-      }
-      return { ...r, source: patched };
-    }
-    return r;
+    if (!PAST_GATE || !url.endsWith("packages/compiler/dist/driver/analyze.js")) return r;
+    const s = String(r.source);
+    if (!s.includes(FENCE_SET)) throw new Error("analyze() preflight gate moved; update sites.mjs (and survey/worker.mjs)");
+    return { ...r, source: s.replace(FENCE_SET, 'new Set(["SC1010", "SC1012", "SC1013", "SC1014", "SC1015", "SC0001", "SC0002"])') };
   },
 });
 const { analyze } = await import(join(REPO, "packages/compiler/dist/index.js"));

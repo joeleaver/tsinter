@@ -5,7 +5,7 @@ import { Code } from "../code.js";
 import { F64, I32, type ValType } from "../module.js";
 import { NENTRIES, NLIVE, NBUCKETS, ITERDEPTH, KEYS, VALS, LIVE, BUCKETS, EMPTY } from "./layout.js";
 import type { MapBuilder, MapInfo } from "../maps.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const mapOpsPart = {
   /** %w.map.has — (map, key) -> i32 bool. */

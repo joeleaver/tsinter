@@ -7,7 +7,7 @@ import { I32 } from "../module.js";
 import { urlTableBytes } from "../url-tables.js";
 import { TABLES } from "./table-specs.js";
 import type { IdnaBuilder } from "../url-idna.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const idnaTablesPart = {
   /* ── tables ───────────────────────────────────────────────────────── */

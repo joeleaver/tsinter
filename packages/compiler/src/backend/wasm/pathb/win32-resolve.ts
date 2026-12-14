@@ -17,7 +17,7 @@ import { emitRootPrelude, emitSepLedRoot, emitDriveRoot } from "./win32-resolveb
 import { emitDeviceReconcile, emitTail } from "./win32-resolveb/tail.js";
 import { emitJoinResult } from "./win32-resolveb/finish.js";
 import type { PathBuilder } from "../path.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const pathWin32ResolvePart = {
   /** `%w.path.win32Resolve(parts) -> str` — scr_path_win32_resolve.

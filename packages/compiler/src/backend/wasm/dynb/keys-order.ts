@@ -8,7 +8,7 @@ import { I32 } from "../module.js";
 import { DYN_REF, ENTRY_KEY, ENTRY_VALUE, OBJ_LEN, OBJ_ENTRIES } from "./layout.js";
 import { INTERNAL_RESERVED_KEYS } from "./names.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynKeysOrderPart = {
   /** %w.dyn.canonIdx(k) → the array index `k` names, or -1 when it is not

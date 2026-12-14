@@ -91,7 +91,7 @@
  * to mark the pass boundary in this file ahead of the CP1 plan. */
 import { Code } from "./code.js";
 import { ModuleBuilder, type ValType } from "./module.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { fsStagingPart } from "./fsb/staging.js";
 import { fsThrowStatusPart } from "./fsb/throw-status.js";
 import { fsReadOpsPart } from "./fsb/read-ops.js";
@@ -214,7 +214,7 @@ export class FsBuilder {
   fhTypeCache: number | undefined;
 }
 
-/* FsBuilder's methods that live in part files (fsb/, assembler/install-part.ts). */
+/* FsBuilder's methods that live in part files (fsb/, partial-class/install-part.ts). */
 installPart(FsBuilder, fsStagingPart);
 installPart(FsBuilder, fsThrowStatusPart);
 installPart(FsBuilder, fsReadOpsPart);

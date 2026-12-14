@@ -5,7 +5,7 @@ import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import { CH_SLASH, CH_DOT } from "./chars.js";
 import type { PathBuilder } from "../path.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const pathPosixRelativePart = {
   /** `%w.path.relative(from, to) -> str` — scr_path_relative: from =

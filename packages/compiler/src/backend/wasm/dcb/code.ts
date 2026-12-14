@@ -8,7 +8,7 @@ import { Code } from "../code.js";
 import { DYN_KIND, DYN_REF } from "../dynb/layout.js";
 import type { ValType } from "../module.js";
 import type { DcBuilder } from "../dc.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dcCodePart = {
   undef(c: Code): void {

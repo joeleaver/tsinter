@@ -20,7 +20,7 @@ import { I32, type ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import { EXC_F64, EXC_BOOL, EXC_STR, EXC_REF, EXC_OBJ, ANY_REF, EQ_HEAP } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartAccessors } from "../install-part.js";
+import type { PartAccessors } from "../../../../partial-class/install-part.js";
 
 export const buildersAsyncPart = {
   get proms(): PromiseBuilder {

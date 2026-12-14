@@ -16,7 +16,7 @@ import { emitObjArm } from "./key-getb/obj-arm.js";
 import { emitArrArm, emitBytesArm, emitStrArm } from "./key-getb/indexed-arms.js";
 import { emitFuncArm } from "./key-getb/func-arm.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynKeyGetPart = {
   /** %w.dyn.keyGet(d, k, opt) → `d[k]`, the type-independent keyed read

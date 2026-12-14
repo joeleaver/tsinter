@@ -136,7 +136,7 @@ import { lowerRecordUnionRead, recordUnionKeys } from "./record-union-key.js";
       );
     }
     return L.maybeNarrow(
-      { kind: "recordKeyGet", obj, shapeId, key: undefinedAsText(L, key, loc), ...(overflowOnly ? { overflowOnly: true as const } : {}), type: declared, loc },
+      { kind: "recordKeyGet", obj, shapeId, key: undefinedAsText(key, loc), ...(overflowOnly ? { overflowOnly: true as const } : {}), type: declared, loc },
       expr,
     );
   }

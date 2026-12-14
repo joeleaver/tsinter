@@ -7,7 +7,7 @@ import { Code } from "../code.js";
 import { I32, type ValType } from "../module.js";
 import { CONS_MIN_LENGTH, TAIL_MERGE_MAX, MAX_STRING_LENGTH, EQ_REF, L, R } from "./layout.js";
 import type { Ropes } from "../ropes.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const ropesConcatPart = {
   /** %w.str.flatCat ($chars, $chars) → $chars — a concatenation read

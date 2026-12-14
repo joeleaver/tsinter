@@ -5,7 +5,7 @@
 import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import type { StrBuilder } from "../strings.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const strWellFormedPart = {
   /** %w.str.isWellFormed — (s) → i32: a REAL scan here (every surrogate

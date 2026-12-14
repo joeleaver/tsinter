@@ -3,7 +3,7 @@
  * (tls.ts, parts under tlsb/) and X509Builder (tls-x509.ts, parts under
  * tls-x509b/). installPart itself: wasm-install-part.test.ts. */
 import { describe, expect, test } from "vitest";
-import { installedPartMethods } from "../src/backend/wasm/assembler/install-part.js";
+import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { TlsBuilder } from "../src/backend/wasm/tls.js";
 import { tlsHostPart } from "../src/backend/wasm/tlsb/host.js";
 import { tlsSecureContextPart } from "../src/backend/wasm/tlsb/secure-context.js";

@@ -152,7 +152,7 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
         // element (`[, 1]` vs `[undefined, 1]` is false). This tier stores a
         // hole as the element's undefined: once the program has made a hole,
         // an array holding undefined stops at S119's named fence.
-        ...(L.undefSlots ? [holeFenceStmt(a(), "a strict deep comparison", loc), holeFenceStmt(b(), "a strict deep comparison", loc)] : []),
+        holeFenceStmt(a(), "a strict deep comparison", loc), holeFenceStmt(b(), "a strict deep comparison", loc),
         bailIf(neq(len(a()), len(b()))),
         {
           kind: "for",

@@ -8,7 +8,7 @@ import { VEC_LEN } from "../dyn-array.js";
 import { F64, I32 } from "../module.js";
 import { DK, DYN_KIND, DYN_NUM } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynDispatchPart = {
   /* ── prototype-method DISPATCH (scr_dyn_invoke) ───────────────────────

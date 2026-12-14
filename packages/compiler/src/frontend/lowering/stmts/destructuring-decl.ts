@@ -256,7 +256,7 @@ import { enginePatternSpec } from "./jsval-patterns.js";
     // Unit U (SEMANTICS.md S119): a record or class slot holding undefined
     // throws V8's destructuring text; a source V8's text does not spell
     // here meets a named fence, never the member read's text.
-    if (ts.isObjectBindingPattern(decl.name) && (init.type.kind === "record" || init.type.kind === "object") && mayHoldSlotUndef(L, init)) {
+    if (ts.isObjectBindingPattern(decl.name) && (init.type.kind === "record" || init.type.kind === "object") && mayHoldSlotUndef(init)) {
       out.push(undefDestrCheck({ kind: "varRef", localId: tmp.id, type: init.type, loc }, destructureNullishMessage(decl, "undefined"), loc));
     }
     // V8's destructuring TypeError spells STATIC sources: an identifier

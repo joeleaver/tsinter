@@ -17,7 +17,7 @@ import {
   BYTES_PAYLOAD_IS_BUFFER,
 } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynTypeCheckPart = {
   /** %w.dyn.specificType(d) → the ERR_INVALID_ARG_TYPE "Received ..."

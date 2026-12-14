@@ -5,7 +5,7 @@
 import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import type { BytesBuilder } from "../typedarrays.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const bytesFromStringPart = {
   /** %w.bytes.fromStr:<enc> — (str) → bytes<u8>; the `Buffer.from(string,

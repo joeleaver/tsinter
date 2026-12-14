@@ -4,7 +4,7 @@
  * Installed on NetBuilder.prototype by installPart (net.ts). */
 import { I32 } from "../module.js";
 import type { NetBuilder } from "../net.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const netbIpPart = {
   /* ── IP literals (lib/internal/net.js's isIPv4 / isIPv6 regexes) ──── */

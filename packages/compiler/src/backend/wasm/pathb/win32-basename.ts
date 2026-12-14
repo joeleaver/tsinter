@@ -5,7 +5,7 @@ import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import { CH_COLON } from "./chars.js";
 import type { PathBuilder } from "../path.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const pathWin32BasenamePart = {
   /** `%w.path.win32Basename(path, suffix) -> str` — scr_path_win32_

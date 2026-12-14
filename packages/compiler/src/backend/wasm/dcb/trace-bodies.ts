@@ -8,7 +8,7 @@ import { DK } from "../dynb/layout.js";
 import { I32 } from "../module.js";
 import { EV_END, EV_ASYNC_START, EV_ASYNC_END, EV_ERROR, B_TC, B_FN, B_CTX, B_THIS, B_ARGS } from "./layout.js";
 import type { DcBuilder } from "../dc.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dcTraceBodiesPart = {
   /** traceSync's body. */

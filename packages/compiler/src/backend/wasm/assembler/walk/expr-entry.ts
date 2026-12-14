@@ -14,7 +14,7 @@ import { FLAT_STRING_EXPRS } from "../consts/surfaces.js";
 import { mayBeSlotUndef, canonicalBool } from "../ir-facts.js";
 import { VIEW_PRODUCER_METHODS } from "../string-prescan.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const walkExprEntryPart = {
   /** After the key `k` was walked (top of stack): the reserved-prefix

@@ -53,7 +53,7 @@ import {
   C_PROTOCOL,
   C_REUSED,
 } from "./httpb/layout.js";
-import { installPart } from "./assembler/install-part.js";
+import { installPart } from "../../partial-class/install-part.js";
 import { httpbPlumbingPart } from "./httpb/plumbing.js";
 import { httpbTypeAccessorsPart } from "./httpb/type-accessors.js";
 import { httpbTypesPart } from "./httpb/types.js";
@@ -141,7 +141,7 @@ export class HttpBuilder {
   /* @@CONTINUE@@ */
 }
 
-/* HttpBuilder's methods that live in part files (httpb/, assembler/install-part.ts). */
+/* HttpBuilder's methods that live in part files (httpb/, partial-class/install-part.ts). */
 installPart(HttpBuilder, httpbPlumbingPart);
 installPart(HttpBuilder, httpbTypeAccessorsPart);
 installPart(HttpBuilder, httpbTypesPart);

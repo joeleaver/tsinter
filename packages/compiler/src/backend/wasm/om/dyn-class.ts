@@ -6,7 +6,7 @@ import { DK, DYN_KIND, DYN_REF, FN_NAME, FN_PROTO, FN_SIG, FN_SRC } from "../dyn
 import { I32 } from "../module.js";
 import { EQ_HEAP } from "./layout.js";
 import type { ObjModel } from "../objmodel.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const omDynClassPart = {
   /** The closure of a dynamically derived class: its base, and its own box

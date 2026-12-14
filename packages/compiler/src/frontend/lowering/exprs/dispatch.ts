@@ -12,6 +12,7 @@ import { lowerStreamProperty } from "../stream/properties.js";
 import { streamSidesOf } from "../stream/shared.js";
 import { captureAssignValue } from "./assign-capture.js";
 import { lowerExprInner } from "./expr-inner.js";
+import { privateReceiverGuard } from "./private-dyn.js";
 import { asDynOperand } from "./unary.js";
 import { undefinedAsText } from "./undef-values.js";
 
@@ -81,6 +82,9 @@ export function lowerExpr(L: Lowerer, expr: ts.Expression): IrExpr {
         if (fenced !== null) return fenced;
         throw e;
       }
+      // The receiver of a private member access, holding a dynamic value:
+      // the instance the access needs, its brand checked (private-dyn.ts).
+      out = privateReceiverGuard(L, expr, out);
       // One world in JavaScript sources (U1b): an island-typed expression
       // IS the $dyn value (one representation, the retype is free), and a
       // JS source's operations on it take the checked-dynamic arms — the
@@ -216,7 +220,7 @@ export function primitiveCtorClosure(
     const s: IrExpr = { kind: "varRef", localId: "v.0", type: STRING, loc };
     const value: IrExpr =
       name === "String"
-        ? undefinedAsText(L, s, loc)
+        ? undefinedAsText(s, loc)
         : name === "Number"
           ? { kind: "libCall", fn: "num.fromString", args: [s], type: F64, loc }
           : { kind: "strEq", negated: true, left: s, right: { kind: "strLit", value: "", type: STRING, loc }, type: BOOL, loc };

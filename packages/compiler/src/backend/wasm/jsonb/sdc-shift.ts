@@ -7,7 +7,7 @@ import { Code } from "../code.js";
 import { I32, I64 } from "../module.js";
 import { SDC_DIGITS, SDC_MAX_SHIFT } from "./sdc-bounds.js";
 import type { JsonBuilder } from "../json.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const jbSdcShiftPart = {
   sdcBuf(): { global: number; type: number } {

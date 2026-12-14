@@ -8,7 +8,7 @@ import { Ieee754, IEEE754_MEMBERS } from "../../ieee754.js";
 import { F64, I32 } from "../../module.js";
 import { CANONICAL_NAN } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
-import type { PartMethods } from "../install-part.js";
+import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const mathPart = {
   /** Math.<name>(...args) as an f64 on the stack, for a MATH_LIB_FNS

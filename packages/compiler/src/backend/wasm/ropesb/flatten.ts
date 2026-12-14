@@ -7,7 +7,7 @@ import { Code } from "../code.js";
 import { I32, type ValType } from "../module.js";
 import { STACK_SLOTS, EQ_HEAP, EQ_REF, LEN, L, R, SL_LEN, SL_BASE, SL_OFF } from "./layout.js";
 import type { Ropes } from "../ropes.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const ropesFlattenPart = {
   /** %w.str.flatten (ref $rope) → (ref $chars) — the slow path: the

@@ -6,8 +6,8 @@
  * ICU does not know, an unset and an empty TZ, and the TZ shapes ICU reads
  * differently from the C library (prefixes, fixed names, POSIX strings).
  *
- * Lanes: Node (the oracle, a child with the TZ); the c and llvm binaries (a
- * child with the TZ — the C library's zone); the WasmGC module, run in this
+ * Lanes: Node (the oracle, a child with the TZ); the wasm-native binary (a
+ * child with the TZ, its runner's host answering tzCall); the WasmGC module, run in this
  * process by the shared test host, whose tzCall answers from this process's
  * own Date — so this file sets process.env.TZ around each wasm run (Node
  * re-reads its zone on the assignment) and puts it back.
@@ -19,14 +19,13 @@
  * Children run under LC_ALL=C: Node's zone NAMES follow the locale, the
  * native lanes print the English ones (S113). */
 import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { compile } from "@tsinter/compiler";
 import { runWasm } from "../../packages/compiler/test/wasm-host.js";
-import { modernLanes } from "./legacy-lanes.js";
 
 const execFileAsync = promisify(execFile);
 const repoRoot = join(import.meta.dirname, "../..");
@@ -59,7 +58,10 @@ const ZONES = [
   "JST-9",
   "<+0330>-3:30",
   "EST5EDT,M3.2.0,M11.1.0",
+  // Names ICU's data (tz 2024b on) makes links — EST5EDT to New York, EST
+  // to Panama — where Debian's and Ubuntu's tzdata keep the old rules.
   "EST5EDT",
+  "EST",
   "Asia/Tokyo/",
 ];
 
@@ -101,9 +103,9 @@ out.join("\\\\n");
 `;
 
 let work: string;
-const bins: Record<string, Partial<Record<"c" | "llvm" | "wasm", string>>> = {};
+const bins: Record<string, Partial<Record<"wasm-native" | "wasm", string>>> = {};
 
-async function build(name: string, src: string, dynamic: boolean, lanes: ("c" | "llvm" | "wasm")[]): Promise<void> {
+async function build(name: string, src: string, dynamic: boolean, lanes: ("wasm-native" | "wasm")[]): Promise<void> {
   const file = join(work, `${name}.ts`);
   writeFileSync(file, src);
   bins[name] = {};
@@ -129,9 +131,9 @@ function childEnv(tz: string): NodeJS.ProcessEnv {
   return env;
 }
 
-async function runChild(cmd: string, args: string[], tz: string): Promise<string> {
+async function runChild(cmd: string, args: string[], tz: string, extra: NodeJS.ProcessEnv = {}): Promise<string> {
   try {
-    const { stdout, stderr } = await execFileAsync(cmd, args, { encoding: "utf8", env: childEnv(tz) });
+    const { stdout, stderr } = await execFileAsync(cmd, args, { encoding: "utf8", env: { ...childEnv(tz), ...extra } });
     return stdout + stderr;
   } catch (err) {
     const e = err as { stdout?: string; stderr?: string; code?: unknown };
@@ -155,8 +157,8 @@ async function runWasmUnder(path: string, tz: string): Promise<string> {
 
 beforeAll(async () => {
   work = mkdtempSync(join(tmpdir(), "tsinter-tz-matrix-"));
-  await build("static", STATIC_SRC, false, modernLanes(["c", "llvm", "wasm"] as const));
-  await build("engine", ENGINE_SRC, true, modernLanes(["c", "llvm", "wasm"] as const));
+  await build("static", STATIC_SRC, false, ["wasm-native", "wasm"]);
+  await build("engine", ENGINE_SRC, true, ["wasm-native", "wasm"]);
 }, 600_000);
 
 afterAll(() => {
@@ -177,6 +179,135 @@ describe(`local time follows the zone on every lane (S113)${sanitize ? ", saniti
           const got = lane === "wasm" ? await runWasmUnder(path, tz) : await runChild(path, [], tz);
           expect(`${lane}:\n${got}`).toBe(`${lane}:\n${want}`);
         }
+      }, 120_000);
+    }
+  }
+});
+
+/* Names ICU's data (tz 2024b on) makes links where a C library's tzdata may
+ * keep them as zones with their own rules. This machine's tzdata may already
+ * link them (then the EST5EDT and EST rows above pass with or without the
+ * runner's mapping), so these rows give the C library a zoneinfo directory
+ * whose EST5EDT is the old zone — -05:00 with the US rules, no local mean
+ * time before 1883 (tests/fixtures/tz-legacy-est5edt/legacy.zi says how it
+ * was made). Node's ICU never reads it and prints New York's history; a
+ * runner that read the old file would print -05:00 for 1880 and 1800.
+ *
+ * The fixture's America/New_York, the file the runner must read for the
+ * mapped name, carries a marker: 1900 is -3:33:33 there, -5:00 in the real
+ * zone. The static and engine programs print nothing in 1900, so they still
+ * match Node; the marker program prints 1900-07-01T12:00 local, and each row
+ * also checks that the runner read it from the fixture's copy, so a runner
+ * that finds the fixture's file but then reads the system's America/New_York
+ * fails.
+ *
+ * Only the wasm-native lane: the WasmGC lane's tzCall answers from Node's
+ * own Date, which reads no zoneinfo. */
+const legacyDir = join(repoRoot, "tests/fixtures/tz-legacy-est5edt");
+/* What only New York's history prints: 1880-01-01 local at -4:56:02. */
+const NEW_YORK_LMT: Record<string, RegExp> = { static: /1880-01-01T00:00:00 -2840123038000/, engine: /GMT-0456/ };
+/* The marker program's line from the fixture's America/New_York
+ * (1900-07-01T15:33:33Z); the real zone's is -2193289200000 (17:00:00Z). */
+const FIXTURE_MARKER = "1900-07-01T12:00 -2193294387000\n";
+const MARKER_SRC = `console.log("1900-07-01T12:00", new Date("1900-07-01T12:00").getTime());\n`;
+const nodeArgs = (name: string): string[] => [
+  "--experimental-transform-types",
+  "--disable-warning=ExperimentalWarning",
+  "--import",
+  islandShim,
+  join(work, `${name}.ts`),
+];
+
+beforeAll(async () => {
+  await build("marker", MARKER_SRC, false, ["wasm-native"]);
+}, 600_000);
+
+/* TZ unset: the zone is /etc/localtime's. These rows run in a user and
+ * mount namespace with a copy of the fixture mounted over
+ * /usr/share/zoneinfo, where this machine's zone path is a link to the old
+ * EST5EDT (or to a copy of it under posix/), so /etc/localtime resolves to
+ * .../zoneinfo/EST5EDT (or .../zoneinfo/posix/EST5EDT) for the runner, for
+ * the C library and for Node's ICU alike. Where the machine cannot set that
+ * up, the rows skip and say why. */
+const zoneSetups = new Map<string, { dir: string } | { skip: string }>();
+function systemZoneSetup(target: string): { dir: string } | { skip: string } {
+  let setup = zoneSetups.get(target);
+  if (setup === undefined) {
+    setup = makeSystemZone(target);
+    zoneSetups.set(target, setup);
+  }
+  return setup;
+}
+function makeSystemZone(target: string): { dir: string } | { skip: string } {
+  let sys: string;
+  try {
+    sys = realpathSync("/etc/localtime");
+  } catch (e) {
+    return { skip: `/etc/localtime does not resolve (${String(e)})` };
+  }
+  const prefix = "/usr/share/zoneinfo/";
+  if (!sys.startsWith(prefix)) return { skip: `/etc/localtime is ${sys}, not a zone under ${prefix}` };
+  const rel = sys.slice(prefix.length);
+  if (rel === "EST5EDT" || rel === "America/New_York" || rel.startsWith("posix/")) {
+    return { skip: `the machine's zone is ${rel}, a fixture file` };
+  }
+  const dir = join(work, `zoneinfo-${target.replace(/\//g, "-")}`);
+  cpSync(legacyDir, dir, { recursive: true });
+  // A copy, not a link: /etc/localtime's resolved path must end in target.
+  if (target !== "EST5EDT") {
+    mkdirSync(dirname(join(dir, target)), { recursive: true });
+    copyFileSync(join(dir, "EST5EDT"), join(dir, target));
+  }
+  mkdirSync(dirname(join(dir, rel)), { recursive: true });
+  symlinkSync(relative(dirname(join(dir, rel)), join(dir, target)), join(dir, rel));
+  return { dir };
+}
+
+async function inZoneNamespace(dir: string, cmd: string, args: string[], extra: NodeJS.ProcessEnv): Promise<string> {
+  const script = 'mount --bind "$1" /usr/share/zoneinfo && shift && exec "$@"';
+  return runChild("unshare", ["--user", "--map-root-user", "--mount", "sh", "-c", script, "sh", dir, cmd, ...args], "-", extra);
+}
+
+/* An empty zoneinfo directory: with TZ unset the C library and ICU ignore
+ * TZDIR, so the system zone's link target is looked up beside it. */
+function emptyZoneDir(): string {
+  const dir = join(work, "zoneinfo-empty");
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+describe("a link name whose zoneinfo file keeps the old rules reads as ICU's link target (S113)", () => {
+  for (const name of ["static", "engine"]) {
+    test(`${name} under TZ="EST5EDT", TZDIR at the old zone`, async () => {
+      const extra = { TZDIR: legacyDir };
+      const want = await runChild("node", nodeArgs(name), "EST5EDT", extra);
+      expect(want).not.toMatch(/\[exit/);
+      expect(want).toMatch(NEW_YORK_LMT[name]!);
+      const got = await runChild(bins[name]!["wasm-native"]!, [], "EST5EDT", extra);
+      expect(`wasm-native:\n${got}`).toBe(`wasm-native:\n${want}`);
+      const marker = await runChild(bins["marker"]!["wasm-native"]!, [], "EST5EDT", extra);
+      expect(`marker:\n${marker}`).toBe(`marker:\n${FIXTURE_MARKER}`);
+    }, 120_000);
+
+    const unset: [string, string, () => NodeJS.ProcessEnv][] = [
+      ["/etc/localtime at the old zone", "EST5EDT", () => ({})],
+      ["/etc/localtime at the old zone, TZDIR at an empty directory", "EST5EDT", () => ({ TZDIR: emptyZoneDir() })],
+      ["/etc/localtime at the old zone under posix/", "posix/EST5EDT", () => ({})],
+    ];
+    for (const [label, target, env] of unset) {
+      test(`${name} under TZ unset, ${label}`, async (ctx) => {
+        const probe = await runChild("unshare", ["--user", "--map-root-user", "--mount", "true"], "-");
+        if (probe !== "") return ctx.skip(`this machine refuses an unprivileged user namespace: ${probe.trim()}`);
+        const setup = systemZoneSetup(target);
+        if ("skip" in setup) return ctx.skip(setup.skip);
+        const extra = env();
+        const want = await inZoneNamespace(setup.dir, "node", nodeArgs(name), extra);
+        expect(want).not.toMatch(/\[exit/);
+        expect(want).toMatch(NEW_YORK_LMT[name]!);
+        const got = await inZoneNamespace(setup.dir, bins[name]!["wasm-native"]!, [], extra);
+        expect(`wasm-native:\n${got}`).toBe(`wasm-native:\n${want}`);
+        const marker = await inZoneNamespace(setup.dir, bins["marker"]!["wasm-native"]!, [], extra);
+        expect(`marker:\n${marker}`).toBe(`marker:\n${FIXTURE_MARKER}`);
       }, 120_000);
     }
   }

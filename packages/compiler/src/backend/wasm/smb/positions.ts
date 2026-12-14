@@ -7,7 +7,7 @@ import type { IrExpr, IrStmt } from "../../../ir/nodes.js";
 import { hasSuspension, hasModuleAwait } from "./predicates.js";
 import { classifySuspension } from "./suspensions.js";
 import type { FunctionLowering } from "./function-lowering.js";
-import type { PartMethods } from "../assembler/install-part.js";
+import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const smbPositionsPart = {
   /** Every suspension must sit at the ROOT of a simple statement slot.
