@@ -1,8 +1,8 @@
 /* Within-file partitioning for the corpus-driven harnesses.
  *
  * vitest's --shard is FILE-granular, and this suite's wall time is dominated
- * by a few monster files (differential.test.ts iterates the whole corpus
- * sequentially in one worker), so a naive file shard leaves one shard nearly
+ * by a few monster files (the corpus differentials iterate the whole corpus
+ * in one worker), so a naive file shard leaves one shard nearly
  * as slow as the whole suite. CI therefore sets SCRIPTC_TEST_SHARD="i/n"
  * alongside --shard=i/n, and every harness that globs a big case list runs
  * it through shardSelect below: small files distribute by file, monster

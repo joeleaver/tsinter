@@ -1419,7 +1419,7 @@ main();
 /* ── board #332: certificates OpenSSL refuses that a looser parser took ──
  * The N1 security review's third kit (rev-n1c): 55 hand-built chains
  * (tests/fixtures/tls-review/gen-malformed.py), served by esrv
- * (tests/fixtures/tls-review/esrv.c on vendored mbedTLS, which loads what
+ * (tests/fixtures/tls-review/esrv.c on mbedTLS vendored beside it, which loads what
  * OpenSSL will not; the three chains mbedTLS itself refuses by Node's https
  * server), reached through a CONNECT proxy by fetch and directly by
  * tls.connect. Before the OpenSSL units the lane's mbedTLS host accepted
@@ -1428,7 +1428,7 @@ main();
  * messages included (OpenSSL's error line opens with the thread's id, a
  * per-process value, compared as "TID"). */
 async function buildEsrv(): Promise<string> {
-  const vendor = join(repoRoot, "packages/runtime/vendor/mbedtls");
+  const vendor = join(repoRoot, "tests/fixtures/tls-review/mbedtls");
   const src = join(repoRoot, "tests/fixtures/tls-review/esrv.c");
   const lib = readdirSync(join(vendor, "library")).filter((n) => n.endsWith(".c")).sort();
   const h = createHash("sha256").update(readFileSync(src));

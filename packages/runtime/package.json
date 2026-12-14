@@ -1,7 +1,7 @@
 {
   "name": "@tsinter/runtime",
   "version": "0.0.18",
-  "description": "scriptc native runtime — C sources, compiled into every scriptc binary",
+  "description": "tsinter runtime sources: the wasm-native runner (C host, collector, driver), the island engine artifact and the vendored libraries they build from",
   "license": "Apache-2.0",
   "homepage": "https://github.com/joeleaver/tsinter",
   "repository": {

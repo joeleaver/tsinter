@@ -48,8 +48,10 @@ export interface Ctx {
   retType: (ft: FuncType) => string;
   elemSize: (e: Storage) => string;
   cType: (t: VT) => string;
-  /** the whole-program profile's context; null = the regex profile */
-  w: WholeCtx | null;
+  /** the whole-program context: the module, the canonical type ids, the
+   * struct layouts, the function-pointer types, the subtype depths and the
+   * import count */
+  w: WholeCtx;
 }
 
 const TEMP_LETTER: Record<VT, string> = { i32: "t", ref: "r", i64: "j", f32: "f", f64: "d" };
@@ -91,8 +93,7 @@ const ACCESS_BYTES: Record<string, number> = { u8: 1, i8: 1, u16: 2, i16: 2, i32
  * two GC profiles) are module-level functions over it. */
 export class BodyTx {
   readonly P: string;
-  readonly W: WholeCtx | null;
-  readonly whole: boolean;
+  readonly W: WholeCtx;
   readonly ft: FuncType;
   readonly localTypes: VT[];
   readonly localNN: boolean[];
@@ -121,7 +122,6 @@ export class BodyTx {
   ) {
     this.P = cx.P;
     this.W = cx.w;
-    this.whole = this.W !== null;
     this.ft = ftOverride ?? cx.ftOf(m.funcTypes[fi]!);
     this.localTypes = [...this.ft.params, ...body.locals];
     this.localNN = [...(this.ft.paramNN ?? this.ft.params.map(() => false)), ...body.localNN];
@@ -181,9 +181,9 @@ export class BodyTx {
     this.flushIf(() => true);
   }
 
-  /** whole-program: a folded expression that grew long becomes a temp */
+  /** a folded expression that grew long becomes a temp */
   pushPure(e: SE): void {
-    this.stack.push(this.whole && e.c.length > 300 ? this.materialize(e) : e);
+    this.stack.push(e.c.length > 300 ? this.materialize(e) : e);
   }
 
   pushEffect(c: string, t: VT, nn?: boolean): void {
@@ -196,7 +196,6 @@ export class BodyTx {
     const bt = readBlockType(r);
     if (bt.kind === "val") {
       if (bt.vt === null) return { params: [], results: [], resultNN: [] };
-      if (!this.whole && bt.vt.k !== "i32" && bt.vt.k !== "ref") throw new Error(`wasm2c: value type ${bt.vt.k} is outside the subset`);
       return { params: [], results: [bt.vt.k], resultNN: [bt.vt.nn] };
     }
     const t = this.cx.ftOf(bt.idx);
@@ -298,8 +297,8 @@ export class BodyTx {
       const t = this.m.types[ht];
       if (t === undefined) throw new Error("wasm2c: cast to a missing type");
       if (t.kind === "func") this.outside("a cast to a function type");
-      const c = this.W!.C.cid[ht]!;
-      return `w_tsub(W_TID(${x}), ${c}u, ${this.W!.depth[c]}u)`;
+      const c = this.W.C.cid[ht]!;
+      return `w_tsub(W_TID(${x}), ${c}u, ${this.W.depth[c]}u)`;
     }
     switch (ht) {
       case "any":
@@ -324,7 +323,7 @@ export class BodyTx {
       mem = r2.uleb();
     }
     const off = r2.uleb();
-    if (this.W !== null && this.W.m.mems[mem] === undefined) throw new Error("wasm2c: an access to a missing memory");
+    if (this.W.m.mems[mem] === undefined) throw new Error("wasm2c: an access to a missing memory");
     return { mem, off };
   }
 
