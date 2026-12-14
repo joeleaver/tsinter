@@ -9,6 +9,12 @@ import { ERR_NAME, ERR_MESSAGE } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
+/** The run-time fence text of a value-path global/sticky regex in an
+ * assert.throws / rejects shape key (SEMANTICS.md S003's regex
+ * amendment); emitFenceFatal appends ` [SC1090]`. */
+const SHAPE_RE_STATEFUL_FENCE =
+  "assert.throws/rejects with a shape key holding a global or sticky regex value is not supported yet (SEMANTICS.md S003)";
+
 export const assertThrowsPart = {
   /** assert.throws / rejects and their expected-error shape, a segment of
    * emitAssertLibCall: the missing and mismatched throw, the unwanted
@@ -291,19 +297,25 @@ export const assertThrowsPart = {
         this.releaseScratch(I32, isLiteralLocal);
         code.i32Eqz();
         this.openIf(); // !isLiteral -> value path, guard needed
-        // Board #301 left THIS site's trap in place (SEMANTICS.md S003's
-        // regex amendment): on a failed comparison Node's Comparison
-        // constructor runs every regex key a SECOND time, in the expected
-        // object's key order, moving a global/sticky regex's lastIndex
-        // again and changing the rendering — a value-path g/y regex here
-        // still traps rather than answer one run's verdict.
+        // Board #301 left THIS site's refusal in place (SEMANTICS.md
+        // S003's regex amendment): on a failed comparison Node's
+        // Comparison constructor runs every regex key a SECOND time, in
+        // the expected object's key order, moving a global/sticky regex's
+        // lastIndex again and changing the rendering — a value-path g/y
+        // regex here ends the program at a named run-time fence (S122)
+        // rather than answer one run's verdict. A value the frontend can
+        // see is g/y (a const bound to such a literal) refuses the build
+        // instead (lowering/assert/throws-expected.ts); this fence is for
+        // the rest (a parameter, a property, a computed value). The
+        // helper is shared across call sites, so the text names the
+        // construct but no single place.
         code.localGet(bcLocal);
         code.i32Const(RE_HEADER_FLAGS);
         code.call(this.regexInterp.readU16());
         code.i32Const(LRE_FLAG_GLOBAL | LRE_FLAG_STICKY);
         code.i32And();
         code.ifVoid();
-        code.unreachable();
+        this.emitFenceFatal(code, (c) => this.pushStrLitInto(c, SHAPE_RE_STATEFUL_FENCE));
         code.end();
         this.close();
         this.releaseScratch(bcRefT, bcLocal);

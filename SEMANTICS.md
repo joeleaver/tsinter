@@ -94,7 +94,8 @@ risk than the reader problem it would solve — but a reader arriving at S003 lo
 class-wide value-path regex trap should search this file for "Amendment (increment 24" rather than
 assume this entry's own text above is the complete account. **Board #301 retired both** (filed right
 after them: "Amendment (board #301)"): a regex value's lastIndex is modelled on every lane, and only
-`assert.throws`'s shape form still refuses a value-path g/y regex at run time.
+`assert.throws`'s shape form still refuses a value-path g/y regex, by name ("Amendment (#568, N4 PR8)",
+right after it: at build time when the value is visibly g/y, else at a run-time fence).
 
 ## S004 — Node platform APIs are refused, not emulated
 
@@ -7400,6 +7401,31 @@ one regex object, function replacers that run regexes included, on all three lan
 mutation dropping the failure-path lastIndex reset turns it red on each side); the wasm emitter pins that
 used to assert the P4/P6 traps now assert Node's stateful answers ("board #301 (was …)").
 
+**Amendment (#568, N4 PR8): the shape form refuses BY NAME, never a bare trap.** The previous amendment's
+"keeps its wasm trap" is retired: a bare `unreachable` printed only `RuntimeError: unreachable` and exit 1,
+naming nothing (CLAUDE.md rule 1), and N4 deleted the native lanes' named abort. What still refuses is
+unchanged — a global or sticky regex VALUE in an `assert.throws`/`assert.rejects` shape key (a regex literal
+spelled in the expected object is a fresh object and stays Node-exact) — but it now refuses by name, in
+one of two places:
+- **At build time, when the value is visibly global or sticky.** An identifier bound by a `const` whose
+  initializer is a regex literal with `g` or `y` (through parentheses, type assertions and an import's
+  alias) refuses the build: SC1090, `assert.throws with a shape key holding a global or sticky regex value
+  is not supported yet` (`assert.rejects …` for that surface), at the value
+  (`lowering/assert/throws-expected.ts`). The refusal does not depend on whether the callback throws, so
+  a program Node runs to completion because its callback never throws, or because the one comparison
+  passes, is refused too: the construct is out of the tier, not just its failing run.
+- **At run time, otherwise** (a parameter, a property, a `let`, a computed value — flags only the run
+  time knows): the shape key's helper ends the program at a run-time fence (S122) when the regex it is
+  handed is global or sticky, before any match runs: stdout is settled, stderr gets `tsinter: unsupported:
+  assert.throws/rejects with a shape key holding a global or sticky regex value is not supported yet
+  (SEMANTICS.md S003) [SC1090]`, the process exits 1, and no `catch` or `finally` runs. The helper is shared
+  across call sites, so the line names the construct and no place. The wasm-native runner then prints its
+  trap text, `RuntimeError: unreachable` (S117 (d)), as for every S122 fence.
+
+Node runs both programs (statefully). **Tested by:** `tests/harness/regex.test.ts` (the build refusal's code,
+text and place on wasm and wasm-native; the fence's exact stdout and stderr on wasm and wasm-native, with a
+`try`/`catch`/`finally` around it); the wasm emitter unit test "F5 (INC-24 P6, #568)".
+
 ## S068 — `Math.random`: the same distribution on every lane, deliberately different SEQUENCES; the wasm tier draws once from a host seed *(per-lane split)*
 
 Every lane answers a uniform double in [0,1) at the spec's 53-bit granularity, and no lane reproduces
@@ -11064,7 +11090,8 @@ SC2020 …, the code and the file and line in the text), the S119 hole and
 undefined fences, a runtime options record's unmodelled member (the
 SC2020 ladder fences), S102's out-of-tier `new RegExp`, S069's unmodelled
 date string, S023's unmodelled invoke pairs, S116's global-match
-`.index`/`.input` and global-or-sticky crossing, and every named "… is not
+`.index`/`.input` and global-or-sticky crossing, S003's global-or-sticky regex value in an
+`assert.throws` shape key, and every named "… is not
 supported yet" refusal of the dynamic-value, island, handle, stream, fetch,
 http, tls, dgram, diagnostics_channel, inspect and JSON surfaces.
 

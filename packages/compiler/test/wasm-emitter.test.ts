@@ -9525,7 +9525,7 @@ test("board #301 (was the P6 assert.throws() regex-form trap pin): the regex for
   expect(stdout.toString("utf8")).toBe("first ok 11\nsecond AssertionError 0\n");
 });
 
-test("F5 (INC-24 P6): assert.throws()'s shape form TRAPS for a sticky-ONLY value regex bound to a shape key's expected value — MEASURED directly that Node itself is stateful here too (the shape comparator's own regex.test(), same class), not inferred from the other three", async () => {
+test("F5 (INC-24 P6, #568): assert.throws()'s shape form ENDS THE PROGRAM at a named fence for a sticky-ONLY value regex bound to a shape key's expected value — MEASURED directly that Node itself is stateful here too (the shape comparator's own regex.test(), same class), not inferred from the other three; a const bound to a g/y literal refuses the build instead (tests/harness/regex.test.ts)", async () => {
   const res = await buildWasm(
     "f5-assert-shape-re-sticky.ts",
     [
@@ -9535,16 +9535,23 @@ test("F5 (INC-24 P6): assert.throws()'s shape form TRAPS for a sticky-ONLY value
       // different comparator from assert.throwsRegex's own (found
       // building this pin's own safe control below, a real bug in an
       // earlier draft's choice of pattern). /boom/y matches "boom" at
-      // position 0 — absent the guard, succeeds silently.
-      "const re = /boom/y;",
+      // position 0 — absent the guard, succeeds silently. A parameter's
+      // flags are known only at run time, so the fence (not the build)
+      // refuses it.
+      "function check(re: RegExp): void {",
+      '  assert.throws(() => { throw new Error("boom"); }, { message: re });',
+      "}",
       'console.log("before");',
-      'assert.throws(() => { throw new Error("boom"); }, { message: re });',
+      "check(/boom/y);",
       'console.log("after");',
     ].join("\n"),
   );
   if (!res.ok) throw new Error(`refused: ${res.diagnostics[0]?.message}`);
-  const { stdout } = await runWasmToTrap(res.binaryPath);
+  const { stdout, stderr } = await runWasmToTrap(res.binaryPath);
   expect(stdout.toString("utf8")).toBe("before\n");
+  expect(stderr.toString("utf8")).toBe(
+    "tsinter: unsupported: assert.throws/rejects with a shape key holding a global or sticky regex value is not supported yet (SEMANTICS.md S003) [SC1090]\n",
+  );
 });
 
 test("board #301 (was the P6 assert.doesNotReject() trap pin): the regex predicate is RegExpPrototypeExec, stateful for a sticky value", async () => {
@@ -9574,7 +9581,7 @@ test("F5 safe controls (INC-24 P6): LITERAL sticky regexes at ALL FOUR new sites
       'console.log("throws ok");',
       // shape form: literal /boom/y re-spelled, both PASS — the shape
       // comparator's "message" key tests the RAW err.message ("boom"),
-      // not String(error) (see the shape trap pin's own comment above).
+      // not String(error) (see the shape fence pin's own comment above).
       'assert.throws(() => { throw new Error("boom"); }, { message: /boom/y });',
       'assert.throws(() => { throw new Error("boom"); }, { message: /boom/y });',
       'console.log("shape ok");',

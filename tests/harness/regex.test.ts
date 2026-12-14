@@ -3,23 +3,29 @@
  *
  * - The one statefulness fence left after board #301 (lastIndex is
  *   modelled — corpus 2795/2796 pin it against Node): assert.throws's
- *   shape form over a global/sticky regex VALUE traps, because Node runs a
- *   shape key's regex a second time when it reports a failed comparison
- *   (SEMANTICS.md S003's regex amendment).
+ *   shape form over a global/sticky regex VALUE refuses by name, because
+ *   Node runs a shape key's regex a second time when it reports a failed
+ *   comparison (SEMANTICS.md S003's regex amendment) — at build time when
+ *   the value is visibly g/y (SC1090), else at the run-time fence (S122).
+ * - The size pins: a regex-free program carries no regex engine, and a
+ *   regex-using one stays in its size class.
  * - A match loop's memory is bounded by one exec, not the sum of all of
  *   them (review B1 of unit D).
  * - A regex literal outside the tier refuses the build by the wasm tier's
  *   own key (SEMANTICS.md S102).
  *
- * The programs build wasm-native, the native build.
+ * The programs build wasm-native, the native build; the fence and size
+ * rows build wasm too.
  */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, test } from "vitest";
 import { compile } from "@tsinter/compiler";
+import { translateForNativeRunner } from "../../packages/compiler/src/backend/wasm-native.js";
+import { runWasmToTrap } from "../../packages/compiler/test/wasm-host.js";
 
 const execFileAsync = promisify(execFile);
 const repoRoot = join(import.meta.dirname, "../..");
@@ -27,15 +33,20 @@ const cacheDir = join(repoRoot, "node_modules/.cache/scriptc-tests");
 const sanitize = process.env["SCRIPTC_SAN"] === "1";
 const platformTest = process.env["SCRIPTC_PORTABLE_ONLY"] === "1" ? test.skip : test;
 
-/** Compiles an inline program (static by default — regex needs no flag). */
-async function build(
+type Lane = "wasm" | "wasm-native";
+
+/** Compiles an inline program (static by default — regex needs no flag)
+ * on one lane. */
+async function compileOn(
+  lane: Lane,
   name: string,
   source: string,
   opts: { sanitize?: boolean } = {},
-): Promise<string> {
-  const san = opts.sanitize ?? sanitize;
+): ReturnType<typeof compile> {
+  const san = lane === "wasm-native" && (opts.sanitize ?? sanitize);
   const key = createHash("sha256")
     .update(source)
+    .update(lane)
     .update(san ? "san" : "plain")
     .digest("hex")
     .slice(0, 16);
@@ -43,42 +54,155 @@ async function build(
   mkdirSync(outDir, { recursive: true });
   const file = join(outDir, `${name}.ts`);
   writeFileSync(file, source);
-  const result = await compile(file, { outPath: join(outDir, name), outDir, sanitize: san, backend: "wasm-native" });
+  const outPath = join(outDir, lane === "wasm" ? `${name}.wasm` : name);
+  return compile(file, { outPath, outDir, sanitize: san, backend: lane });
+}
+
+/** compileOn, required to succeed. binaryPath is the executable
+ * (wasm-native) or the module (wasm); cPath is wasm-native's translation. */
+async function buildOn(
+  lane: Lane,
+  name: string,
+  source: string,
+  opts: { sanitize?: boolean } = {},
+): Promise<{ binaryPath: string; cPath: string }> {
+  const result = await compileOn(lane, name, source, opts);
   if (!result.ok) {
     throw new Error(
       "regex program failed to compile:\n" +
         result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"),
     );
   }
-  return result.binaryPath;
+  return { binaryPath: result.binaryPath, cPath: result.cPath };
 }
 
+/** The wasm-native executable of an inline program. */
+async function build(name: string, source: string, opts: { sanitize?: boolean } = {}): Promise<string> {
+  return (await buildOn("wasm-native", name, source, opts)).binaryPath;
+}
+
+/** The function names of a module's name section (the emitter always
+ * writes one: module.ts). */
+function wasmFunctionNames(bytes: Uint8Array): string[] {
+  let p = 8;
+  const uleb = (): number => {
+    let v = 0;
+    let shift = 0;
+    for (;;) {
+      const b = bytes[p++]!;
+      v += (b & 0x7f) * 2 ** shift;
+      if ((b & 0x80) === 0) return v;
+      shift += 7;
+    }
+  };
+  const text = (): string => {
+    const n = uleb();
+    const s = Buffer.from(bytes.subarray(p, p + n)).toString("utf8");
+    p += n;
+    return s;
+  };
+  while (p < bytes.length) {
+    const id = bytes[p++]!;
+    const end = uleb() + p;
+    if (id === 0 && text() === "name") {
+      while (p < end) {
+        const sub = bytes[p++]!;
+        const subEnd = uleb() + p;
+        if (sub === 1) {
+          const names: string[] = [];
+          for (let n = uleb(); n > 0; n--) {
+            uleb();
+            names.push(text());
+          }
+          return names;
+        }
+        p = subEnd;
+      }
+    }
+    p = end;
+  }
+  throw new Error("the module has no function-name section");
+}
+
+/** The fence line of a value-path g/y regex in a shape key (the wasm
+ * assembler's assert.shapeRe; SEMANTICS.md S003's regex amendment, S122). */
+const SHAPE_RE_FENCE =
+  "tsinter: unsupported: assert.throws/rejects with a shape key holding a global or sticky regex value is not supported yet (SEMANTICS.md S003) [SC1090]\n";
+
 describe("regex (scriptc-only behavior)", () => {
-  test("assert.throws's shape form traps on a global/sticky regex VALUE (board #301)", async () => {
+  test("assert.throws's shape form refuses the build by name on a regex value it can see is global/sticky (board #301)", async () => {
     // lastIndex is modelled (SEMANTICS.md S003's regex amendment), but
     // Node runs a shape key's regex a SECOND time when it reports a failed
-    // comparison — one verdict cannot reproduce that, so a value-path g/y
-    // regex in a shape key traps (the wasm tier's trap, exit 1). A literal
-    // at the call is a fresh object and stays Node-exact.
-    const bin = await build(
-      "shape-re-sticky-value",
-      `import assert from "node:assert";
+    // comparison — one verdict cannot reproduce that. A const bound to a
+    // g/y literal is visibly such a value: the build refuses, SC1090, at
+    // the value. A literal at the call is a fresh object and stays
+    // Node-exact.
+    const source = `import assert from "node:assert";
 assert.throws(() => { throw new Error("boom"); }, { message: /boom/y });
 console.log("literal ok");
 const re = /boom/y;
 assert.throws(() => { throw new Error("boom"); }, { message: re });
 console.log("unreachable");
-`,
-    );
+`;
+    for (const lane of ["wasm", "wasm-native"] as const) {
+      const result = await compileOn(lane, "shape-re-sticky-const", source);
+      expect(result.ok, lane).toBe(false);
+      if (result.ok) continue;
+      expect(
+        result.diagnostics.map((d) => ({ code: d.code, message: d.message, at: source.slice(d.loc.start, d.loc.end) })),
+        lane,
+      ).toEqual([
+        {
+          code: "SC1090",
+          message: "assert.throws with a shape key holding a global or sticky regex value is not supported yet",
+          at: "re",
+        },
+      ]);
+    }
+  });
+
+  test("assert.throws's shape form ends the program at a named fence on a run-time global/sticky regex value (board #301)", async () => {
+    // A parameter's flags are known only at run time: the shape key's
+    // helper stops the program there with the named S122 fence (stdout
+    // settled, no catch or finally runs) — never a bare trap. A non-g/y
+    // value through the same helper compares as Node does.
+    const source = `import assert from "node:assert";
+assert.throws(() => { throw new Error("boom"); }, { message: /boom/y });
+console.log("literal ok");
+function check(re: RegExp): void {
+  assert.throws(() => { throw new Error("boom"); }, { message: re });
+}
+check(/boom/);
+console.log("plain value ok");
+try {
+  check(/boom/g);
+  console.log("unreachable");
+} catch {
+  console.log("caught");
+} finally {
+  console.log("finally");
+}
+`;
+    const wasm = await buildOn("wasm", "shape-re-global-param", source);
+    const run = await runWasmToTrap(wasm.binaryPath);
+    expect({ stdout: run.stdout, stderr: run.stderr }).toEqual({
+      stdout: "literal ok\nplain value ok\n",
+      stderr: SHAPE_RE_FENCE,
+    });
+    const bin = await build("shape-re-global-param", source);
     const err = await execFileAsync(bin, []).then(
       () => {
-        throw new Error("expected the value-path sticky shape regex to trap");
+        throw new Error("expected the run-time global shape regex to end the program");
       },
       (e: Error & { code?: number; stdout?: string; stderr?: string }) => e,
     );
-    expect(err.code).toBe(1);
-    expect(err.stdout).toBe("literal ok\n");
-    expect(err.stderr).toBe("RuntimeError: unreachable\n");
+    // The wasm-native runner also prints its trap text after the fence's
+    // line (SEMANTICS.md S117 (d), S122).
+    expect({ code: err.code, stdout: err.stdout, stderr: err.stderr }).toEqual({
+      code: 1,
+      stdout: "literal ok\nplain value ok\n",
+      stderr: `${SHAPE_RE_FENCE}RuntimeError: unreachable\n`,
+    });
   });
 
   test("a literal outside the tier refuses the build by the wasm tier's key", async () => {
@@ -120,5 +244,41 @@ console.log("unreachable");
     const deep = await build("mem-deep-execs", `const s = "ab".repeat(6000);\nconst r = s.replace(/(?:a|b)*?x|a/g, "#");\nconsole.log(r.length);\n`);
     expect(await peakMb(many)).toBeLessThan(128);
     expect(await peakMb(deep)).toBeLessThan(160);
+  });
+
+  platformTest("regex-free programs never reference the regex runtime; regex use stays in its size class", async () => {
+    // The regex engine (the bytecode interpreter, %w.re.*) is emitted only
+    // for a program that uses a regex. A regex-free program's module names
+    // none of it, and its wasm-native translation is that module's
+    // (re-translated here and compared byte for byte), so neither carries
+    // the engine. A regex-USING program pays the interpreter and stays in
+    // its size class. Plain (non-sanitized) builds, measured on nico-top
+    // 2026-12-14 (clang 21.1.8): the wasm modules 847 bytes regex-free and
+    // 52,100 regex-using; the wasm-native executables 165,120 and 237,552.
+    // The bounds sit at about 1.5x the regex-using sizes.
+    const plainSrc = `console.log("hello", "world");\n`;
+    const regexSrc = `console.log("a-b c".replace(/[-\\s]/g, "_"), /\\p{L}+/u.test("héllo"));\n`;
+    const engineNames = (bytes: Uint8Array): string[] => wasmFunctionNames(bytes).filter((n) => n.startsWith("%w.re."));
+
+    const [plainWasm, regexWasm, plainNative, regexNative] = await Promise.all([
+      buildOn("wasm", "size-plain", plainSrc),
+      buildOn("wasm", "size-regex", regexSrc),
+      buildOn("wasm-native", "size-plain", plainSrc, { sanitize: false }),
+      buildOn("wasm-native", "size-regex", regexSrc, { sanitize: false }),
+    ]);
+    // The check can see an engine: the regex-using module names one.
+    expect(engineNames(readFileSync(regexWasm.binaryPath))).toContain("%w.re.exec");
+    expect(engineNames(readFileSync(plainWasm.binaryPath))).toEqual([]);
+    // wasm-native: the module beside the translation is what it translated.
+    const nativeModule = (b: { cPath: string }): Buffer => readFileSync(b.cPath.replace(/\.c$/, ".wasm"));
+    expect(engineNames(nativeModule(regexNative))).toContain("%w.re.exec");
+    expect(engineNames(nativeModule(plainNative))).toEqual([]);
+    expect(readFileSync(plainNative.cPath, "utf8")).toBe(translateForNativeRunner(nativeModule(plainNative)));
+
+    const size = (p: string): number => statSync(p).size;
+    expect(size(regexWasm.binaryPath)).toBeLessThan(80_000);
+    expect(size(regexNative.binaryPath)).toBeLessThan(360_000);
+    expect(size(plainWasm.binaryPath)).toBeLessThan(size(regexWasm.binaryPath));
+    expect(size(plainNative.binaryPath)).toBeLessThan(size(regexNative.binaryPath));
   });
 });
