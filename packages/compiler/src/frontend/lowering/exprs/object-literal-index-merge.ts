@@ -121,7 +121,7 @@ export function lowerIndexSignatureMergeLiteral(
           `'${L.fmt(k.type)}'-typed computed property keys (string, number, boolean, and unknown keys stringify)`,
         );
       }
-      k = undefinedAsText(L, k, locOf(prop.name));
+      k = undefinedAsText(k, locOf(prop.name));
       const value = L.intoIndexValueSlot(L.lowerExpr(prop.initializer), shape.indexValue, prop.initializer);
       contributors.push({ kind: "keyedField", key: k, value });
       continue;

@@ -116,12 +116,9 @@ export function lowerSpreadMember(L: Lowerer, cx: ObjectLiteralBuild, prop: ts.S
         // key, so the earlier value stays a contributor — unless it
         // has no slot in the target, which the fence below answers.
         for (const lf of L.shapes.get(lt.shapeId)?.fields ?? []) {
-          if (!L.undefSlots) laterNames.add(lf.name);
-          else {
-            const tt = fieldTypes.get(lf.name);
-            const sf = srcShape.fields.find((x) => x.name === lf.name);
-            if (tt !== undefined && sf !== undefined && !typeEquals(sf.type, tt) && L.widthLiftPlan(sf.type, tt) === null) laterNames.add(lf.name);
-          }
+          const tt = fieldTypes.get(lf.name);
+          const sf = srcShape.fields.find((x) => x.name === lf.name);
+          if (tt !== undefined && sf !== undefined && !typeEquals(sf.type, tt) && L.widthLiftPlan(sf.type, tt) === null) laterNames.add(lf.name);
         }
       }
       continue;
@@ -225,7 +222,7 @@ export function lowerSpreadMember(L: Lowerer, cx: ObjectLiteralBuild, prop: ts.S
     }
     const at = fields.findIndex((x) => x.name === f.name);
     if (at >= 0) {
-      const present = L.undefSlots && rawRead.kind === "recordGet" ? spreadFieldPresent(L, rawRead, locOf(prop)) : null;
+      const present = rawRead.kind === "recordGet" ? spreadFieldPresent(L, rawRead, locOf(prop)) : null;
       const earlier = fields[at]!.value;
       if (present !== null) {
         const lit = earlier.kind === "numLit" || earlier.kind === "strLit" || earlier.kind === "boolLit" || earlier.kind === "ternary" || earlier.kind === "seqExpr";

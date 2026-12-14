@@ -71,17 +71,14 @@ export function lowerToIr(
 function lowerSetUp(narrowing: NarrowingSetup, entry: ts.SourceFile, moduleOrder: ts.SourceFile[], options: LowerOptions): LowerResult {
   const program = narrowing.program;
   const dynamic = options.dynamic ?? false;
-  const targetPlatform = options.targetPlatform ?? process.platform;
-  const hostFetch = options.hostFetch ?? false;
-  const undefSlots = options.undefSlots ?? false;
-  // The one dynamic world (units U1a/U1b): on the WasmGC lanes `any`,
-  // `unknown` and `object` are one island value in every program,
-  // JavaScript sources included (SEMANTICS.md S014's amendments) — except
-  // under --dynamic, where a program with a JavaScript source (its own
-  // .js/.cjs/.mjs file, or an embedded npm package) keeps the pre-U1
-  // checked-dynamic world whole, as on main (S014's U1b amendment): the
-  // engine-mode JS paths were never ported to the one world.
-  const sharedDynamic = (options.sharedDynamic ?? false) && !(dynamic && programHasJsSource(program, moduleOrder));
+  // The one dynamic world (units U1a/U1b): `any`, `unknown` and `object`
+  // are one island value in every program, JavaScript sources included
+  // (SEMANTICS.md S014's amendments) — except under --dynamic, where a
+  // program with a JavaScript source (its own .js/.cjs/.mjs file, or an
+  // embedded npm package) keeps the pre-U1 checked-dynamic world whole
+  // (S014's U1b amendment): the engine-mode JS paths were never ported to
+  // the one world.
+  const sharedDynamic = !(dynamic && programHasJsSource(program, moduleOrder));
   const startupCrash = options.startupCrash ?? null;
   // --dynamic: modules reachable only through dynamic import() of the
   // program's own files join the compiled graph here, ONCE, before any
@@ -101,9 +98,6 @@ function lowerSetUp(narrowing: NarrowingSetup, entry: ts.SourceFile, moduleOrder
   }
   const narrowingFacts = narrowing.facts;
   const discovery = (): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
-    targetPlatform,
-    hostFetch,
-    undefSlots,
     sharedDynamic,
   });
   const reachRoots = [...(options.libRoots ?? [])];
@@ -127,9 +121,6 @@ function lowerSetUp(narrowing: NarrowingSetup, entry: ts.SourceFile, moduleOrder
         keyedLive,
         narrowingFacts,
         narrowingMarks: narrowing.marks,
-        targetPlatform,
-        hostFetch,
-        undefSlots,
         sharedDynamic,
         startupCrash,
         dynArmSites,
@@ -153,13 +144,13 @@ function lowerSetUp(narrowing: NarrowingSetup, entry: ts.SourceFile, moduleOrder
       // holds the reachable ones it asks about: a program it checks is
       // always one lowered for it.
       const lowered = r.module;
-      if (!classUnionChecks && undefSlots && lowered !== null && usesClassUnions(lowered, () => new Set(lowered.functions.map((f) => f.name)))) {
+      if (!classUnionChecks && lowered !== null && usesClassUnions(lowered, () => new Set(lowered.functions.map((f) => f.name)))) {
         classUnionChecks = true;
         continue;
       }
       // A core given named members that this pass's printers and key
       // lists did not know (array-extras/live.ts): lower again with it.
-      if (sharedDynamic === true) {
+      if (sharedDynamic) {
         const found = new Set([...(lowered !== null ? extrasCoreKeys(lowered) : []), ...notedExtrasCores(l)]);
         if (extrasGrew(extrasLive, found)) {
           extrasLive = new Set([...extrasLive, ...found]);
@@ -189,9 +180,6 @@ function lowerSetUp(narrowing: NarrowingSetup, entry: ts.SourceFile, moduleOrder
     classUnionChecks: emit.classUnionChecks,
     extrasLive: emit.extrasLive,
     keyedLive: emit.keyedLive,
-    targetPlatform,
-    hostFetch,
-    undefSlots,
     sharedDynamic,
     dynArmSites,
     noSpec,

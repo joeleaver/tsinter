@@ -116,37 +116,6 @@ export interface LowerOptions {
    * diagnostics and stats under `unreached` — the whole-program analysis
    * builds deliberately gave up. */
   coverage?: boolean;
-  /** The platform the build TARGETS ("win32" under a windows cross triple,
-   * the host platform otherwise — see buildTargetPlatform in driver/target-platform.ts).
-   * The whole program compiles for one platform, so the platform-keyed
-   * surfaces are compile-time constants: on win32 the bare path module
-   * binds path.win32 (Node on Windows IS path.win32) and path.sep /
-   * path.delimiter / os.EOL lower as the win32 literals; path.posix and
-   * path.win32 keep answering THEIR platform everywhere, like Node's. */
-  targetPlatform?: string;
-  /** The build's backend supplies `fetch` through its host (the WasmGC
-   * tier's one `fetch` import, SEMANTICS.md S098): the fetch slice —
-   * fetch(), the AbortSignal statics and the island-backed ambient types
-   * (ISLAND_AMBIENT_TYPES) — lowers to its island ops without --dynamic,
-   * and the module itself serves them. compile() sets it for the wasm
-   * backend only; the native lanes keep the requires-dynamic diagnostic. */
-  hostFetch?: boolean;
-  /** The build's backend gives every typed slot an `undefined` (the WasmGC
-   * lanes — unit U, Joe's 2026-10-28 ruling): undefined flowing into a
-   * plain slot lowers to `slotUndef` instead of the stranded-unit throw,
-   * and `typeof x` / `x === undefined` / `x == null` / `x ?? d` on a
-   * non-union operand test it at run time (`isUndef`) instead of folding.
-   * compile() sets it for the wasm backends only; the native lanes keep
-   * SEMANTICS.md S003/S006/S032 and their IR is unchanged. */
-  undefSlots?: boolean;
-  /** One dynamic world (the WasmGC lanes — dynamic-values design §4.1,
-   * Joe's ruling J1): `any`, `unknown`, `object` and JS inference residue
-   * all lower as the shared island value (jsval) whether or not --dynamic
-   * is set; --dynamic then means only "embed the engine for package
-   * code". compile() sets it for the wasm backends only; the c and llvm
-   * lanes keep the checked-dynamic world (SEMANTICS.md S014/S015/S016/
-   * S042) and their IR is unchanged. */
-  sharedDynamic?: boolean;
   /** Node's startup refusal (LoadResult.startupCrash — preflight's
    * resolution walk and CJS named-import link check): the program
    * compiles to that startup crash. */
@@ -180,14 +149,12 @@ export interface LowererMode {
   /** Symbols whose deferred diagnostics the emit pass already flushed —
    * the remainder must not report them a second time. */
   alreadyFlushed?: ReadonlySet<ts.Symbol>;
-  /** The build's target platform (LowerOptions.targetPlatform — lowerToIr
-   * passes it to every pass). Defaults to the host. */
-  targetPlatform?: string;
-  /** LowerOptions.hostFetch — lowerToIr passes it to every pass. */
-  hostFetch?: boolean;
-  /** LowerOptions.undefSlots — lowerToIr passes it to every pass. */
-  undefSlots?: boolean;
-  /** LowerOptions.sharedDynamic — lowerToIr passes it to every pass. */
+  /** One dynamic world (dynamic-values design §4.1, Joe's ruling J1):
+   * `any`, `unknown`, `object` and JS inference residue all lower as the
+   * shared island value (jsval). lowerToIr turns it off for one program
+   * kind only: under --dynamic, a program with a JavaScript source keeps
+   * the checked-dynamic world whole (SEMANTICS.md S014's U1b amendment) —
+   * the engine-mode JS paths were never ported to the one world. */
   sharedDynamic?: boolean;
   /** Node's startup refusal (preflight's resolution walk / CJS named-
    * import link check): %main opens with exactly this throw, before any

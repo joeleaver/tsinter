@@ -299,7 +299,6 @@ import {
  * target is not process.exitCode. */
 export function lowerProcessExitCodeWrite(L: Lowerer, left: ts.PropertyAccessExpression, right: ts.Expression, loc: SrcLoc): IrStmt | null {
   if (left.questionDotToken || L.stdlibGlobalMember(left, "process") !== "exitCode") return null;
-  if (!L.undefSlots) return null;
   const v = L.lowerExpr(right);
   if (isUnitType(v.type)) {
     return { kind: "exprStmt", expr: { kind: "libCall", fn: "process.clearExitCode", args: [], type: VOID, loc }, loc };

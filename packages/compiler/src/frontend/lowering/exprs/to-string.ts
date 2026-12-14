@@ -201,6 +201,6 @@ export function lowerTemplate(L: Lowerer, expr: ts.TemplateExpression): IrExpr {
     }
     if (pieces.length === 0) return { kind: "strLit", value: "", type: STRING, loc };
     // Unit U (S119): a lone substitution is ToString, not the slot itself.
-    if (pieces.length === 1) return undefinedAsText(L, pieces[0]!, loc);
+    if (pieces.length === 1) return undefinedAsText(pieces[0]!, loc);
     return pieces.reduce((acc, p) => ({ kind: "strConcat", left: acc, right: p, type: STRING, loc }));
   }

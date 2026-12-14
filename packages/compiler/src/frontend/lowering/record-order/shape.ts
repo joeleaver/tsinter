@@ -31,8 +31,7 @@
  * number.
  *
  * Scope: plain declared records (no tuples, no index signatures — S031 keeps
- * those) on the WasmGC lanes (`undefSlots`), the backend's `recordOrderSlot`
- * rule.
+ * those), the backend's `recordOrderSlot` rule.
  *
  * This module holds the ordered-shape rule (orderedShape), the
  * order-field numbering, the fast path's presence test and the interning
@@ -65,7 +64,6 @@ export function undefTest(read: IrExpr, loc: SrcLoc): IrExpr {
  * (a plain declared record with an optional field), on the WasmGC lanes,
  * every optional field testable for undefined. */
 export function orderedShape(L: Lowerer, shapeId: string): IrRecordShape | null {
-  if (!L.undefSlots) return null;
   const shape = L.shapes.get(shapeId);
   if (!shape || shape.tuple === true || shapeId.startsWith("%")) return null;
   const visible = shape.fields.filter((f) => f.internal !== true);

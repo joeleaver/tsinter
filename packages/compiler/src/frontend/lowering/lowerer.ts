@@ -847,14 +847,6 @@ export class Lowerer {
    * coverage remainder as alreadyFlushed). */
   readonly flushedSymbols = new Set<ts.Symbol>();
   readonly alreadyFlushed: ReadonlySet<ts.Symbol>;
-  /** The build's target platform ("win32" | "darwin" | "linux" | ...):
-   * selects the platform-keyed builtin surfaces (builtinModuleFnsOf /
-   * builtinModuleConstOf in surfaces/module-lookup.ts). */
-  readonly targetPlatform: string;
-  /** LowererMode.hostFetch: the fetch slice lowers without --dynamic. */
-  readonly hostFetch: boolean;
-  /** LowererMode.undefSlots: typed slots carry undefined (wasm lanes). */
-  readonly undefSlots: boolean;
   /** LowererMode.classUnionChecks: class-union narrowings are checks,
    * never dropped. */
   readonly classUnionChecks: boolean;
@@ -947,9 +939,6 @@ export class Lowerer {
     this.reachable = mode.reachable ?? null;
     this.remainder = mode.remainder ?? false;
     this.alreadyFlushed = mode.alreadyFlushed ?? new Set();
-    this.targetPlatform = mode.targetPlatform ?? process.platform;
-    this.hostFetch = mode.hostFetch ?? false;
-    this.undefSlots = mode.undefSlots ?? false;
     this.classUnionChecks = mode.classUnionChecks ?? false;
     this.extrasLive = mode.extrasLive ?? new Set();
     this.keyedLive = mode.keyedLive ?? new Set();
@@ -985,7 +974,6 @@ export class Lowerer {
       engine: this.engine,
       sharedDynamic: this.sharedDynamic,
       ...(mode.keyedLive !== undefined ? { keyedLive: mode.keyedLive } : {}),
-      hostFetch: this.hostFetch,
       // fileTag is filled just below; the hook is only ever CALLED during
       // lowering, long after the constructor completes.
       isProgramFile: (sf) => this.fileTag.has(sf),
@@ -1012,7 +1000,7 @@ export class Lowerer {
     (this.typeCtx as { soleClass?: SoleClassIndex }).soleClass = buildSoleClassIndex(this.checker, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
     // Dual members (types/dual-members.ts): data members a program literal
     // satisfies with an accessor. Built before anything maps a type.
-    if (this.undefSlots) (this.typeCtx as { dualMembers?: DualMemberIndex }).dualMembers = buildDualMemberIndex(this.checker, this.isStdlibFile, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
+    (this.typeCtx as { dualMembers?: DualMemberIndex }).dualMembers = buildDualMemberIndex(this.checker, this.isStdlibFile, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
     this.registerBuiltinErrorClasses();
     registerBuiltinEmitterClass(this);
     registerBuiltinStreamClasses(this);
@@ -2086,7 +2074,7 @@ export class Lowerer {
             globals: this.globalsList,
             ...(this.npmEmbedded ? { embedded: this.npmEmbedded } : {}),
             entry: ENTRY_NAME,
-            ...(this.undefSlots ? { undefSlots: true as const } : {}),
+            undefSlots: true,
             ...(this.classUnionChecks ? { classUnionChecks: true as const } : {}),
             ...(this.sharedDynamic ? { sharedDynamic: true as const } : {}),
             ...(this.es5 !== null && this.es5.tsCtors.size > 0 ? { objModel: true as const } : {}),
@@ -3361,7 +3349,6 @@ export class Lowerer {
    * CommonJS source otherwise is sloppy. The flag rides the IR node's own
    * loc, so every lowering of a keyed write is covered at one place. */
   private markSloppyWrites(roots: unknown): void {
-    if (!this.undefSlots) return;
     const hasDirective = (stmts: readonly ts.Statement[]): boolean => {
       for (const st of stmts) {
         if (!ts.isExpressionStatement(st) || !ts.isStringLiteral(st.expression)) return false;
@@ -6220,7 +6207,7 @@ export class Lowerer {
     // Unit U (SEMANTICS.md S119): on the WasmGC lanes every plain slot
     // has an undefined — the slot holds it, exactly as Node's binding
     // does. A plain slot still has no null, so null keeps the throw.
-    if (this.undefSlots && what === "undefined" && expected.kind !== "caught") {
+    if (what === "undefined" && expected.kind !== "caught") {
       return { kind: "slotUndef", type: expected, loc };
     }
     const key = `strandunit:${typeKey(expected)}:${expr.type.kind}`;
@@ -6263,7 +6250,7 @@ export class Lowerer {
       what = src.kind === "undefinedT" ? "undefined" : "null";
       // Unit U (SEMANTICS.md S119): a union with no undefined arm still
       // holds undefined on the WasmGC lanes (its reserved-tag instance).
-      if (this.undefSlots && what === "undefined") return { kind: "slotUndef", type: expected, loc };
+      if (what === "undefined") return { kind: "slotUndef", type: expected, loc };
     } else if (src.kind === "f64" || src.kind === "bool" || src.kind === "string") {
       // A SCALAR the union has no arm for (`4 as any as X`, a generic
       // dummy for an unmappable instantiation): no widening exists at
@@ -6356,7 +6343,7 @@ export class Lowerer {
       const tag = mapping[i]!;
       const cond: IrExpr = { kind: "unionIsTag", unionId: fromId, tag: i, negated: false, value: u, type: BOOL, loc };
       let then: IrStmt[];
-      if (tag < 0 && this.undefSlots && arm.kind === "undefinedT") {
+      if (tag < 0 && arm.kind === "undefinedT") {
         // Unit U (SEMANTICS.md S119): every union holds undefined on the
         // WasmGC lanes, so a cast or `!` lets it ride, as Node does.
         then = [{ kind: "return", value: { kind: "slotUndef", type: toT, loc }, loc }];
@@ -6399,11 +6386,7 @@ export class Lowerer {
     // satisfies the all-paths-return rule and keeps a corrupted tag loud.
     // On the WasmGC lanes the one tag left is the slot's undefined, which
     // stays undefined (SEMANTICS.md S119).
-    body.push(this.undefSlots ? { kind: "return", value: { kind: "slotUndef", type: toT, loc }, loc } : {
-      kind: "throw",
-      value: { kind: "strLit", value: "scriptc: internal error: invalid union tag", type: STRING, loc },
-      loc,
-    });
+    body.push({ kind: "return", value: { kind: "slotUndef", type: toT, loc }, loc });
     this.liftedFns.push({
       name,
       params: [{ localId: "u.0", name: "u", type: fromT }],
@@ -6443,7 +6426,7 @@ export class Lowerer {
       // Unit U (SEMANTICS.md S119): the plain slot holds undefined on the
       // WasmGC lanes, so `x!` / `x as T` let it ride, as Node does; only
       // the next step that needs a value throws Node's TypeError.
-      if (this.undefSlots && arm.kind === "undefinedT") {
+      if (arm.kind === "undefinedT") {
         body.push({
           kind: "if",
           cond: { kind: "unionIsTag", unionId: fromId, tag: i, negated: false, value: u, type: BOOL, loc },
@@ -6453,9 +6436,7 @@ export class Lowerer {
         });
         return;
       }
-      const what = isUnitType(arm)
-        ? (arm.kind === "undefinedT" ? "undefined" : "null")
-        : `a '${this.fmt(arm)}' value`;
+      const what = isUnitType(arm) ? "null" : `a '${this.fmt(arm)}' value`;
       // A descendant's arm holds the target's values too, where boxes sit
       // under their most derived arm (GH #171).
       const below = arm.kind === "object" && target.kind === "object" && this.isSubclassOf(arm.className, target.className);
@@ -6494,21 +6475,11 @@ export class Lowerer {
 
   /** The DEFERRED-INIT field read (`stream!: T` assigned past the
    * constructor's top level — the slot is `T | undefined`): interned
-   * `%deferred.read.<n>(u)` extracting the declared type. SCALAR arms
-   * whose JS-undefined behavior a unit default reproduces read that
-   * default — bool false (conditions are exact: undefined and false are
-   * both falsy; only printing/strict-equality could tell) and f64 NaN
-   * (arithmetic and conditions exact) — while string and REF arms keep
-   * the checked-extraction TRAP: JS itself TypeErrors the first member
-   * use of such an undefined, so the catchable TypeError at the read is
-   * the same failure, named earlier (SEMANTICS.md). */
+   * `%deferred.read.<n>(u)` extracting the declared type. Unit U
+   * (SEMANTICS.md S119): every plain slot holds undefined, so a
+   * not-yet-assigned field reads as the target's own undefined — Node's
+   * value — for every kind. */
   deferredReadHelper(fromId: string, target: IrType, loc: SrcLoc): string | null {
-    // Unit U (SEMANTICS.md S119): on the WasmGC lanes every plain slot
-    // holds undefined, so a not-yet-assigned field reads as the target's
-    // own undefined — Node's value — for every kind.
-    if (target.kind !== "bool" && target.kind !== "f64" && !this.undefSlots) {
-      return this.narrowedArmHelper(fromId, target, loc);
-    }
     const from = this.unions.get(fromId);
     const tag = this.armTag(fromId, target);
     const utag = from ? from.arms.findIndex((a) => a.kind === "undefinedT") : -1;
@@ -6520,12 +6491,7 @@ export class Lowerer {
     this.narrowHelpers.set(key, name);
     const fromT: IrType = { kind: "union", unionId: fromId };
     const u: IrExpr = { kind: "varRef", localId: "u.0", type: fromT, loc };
-    const dflt: IrExpr =
-      this.undefSlots
-        ? { kind: "slotUndef", type: target, loc }
-        : target.kind === "bool"
-          ? { kind: "boolLit", value: false, type: BOOL, loc }
-          : { kind: "numLit", value: NaN, type: F64, loc };
+    const dflt: IrExpr = { kind: "slotUndef", type: target, loc };
     this.liftedFns.push({
       name,
       params: [{ localId: "u.0", name: "u", type: fromT }],
@@ -6633,14 +6599,12 @@ export class Lowerer {
     return false;
   }
 
-  /** Does a typed RegExp cross into dynamic code BY REFERENCE — the
-   * WasmGC lanes' one dynamic world (typed-slot undefined marks them;
-   * --dynamic there embeds no engine: an island RegExp is the dyn box
-   * holding the typed value itself). Elsewhere (the legacy lanes' engine)
-   * the engine gets a fresh RegExp rebuilt from source and flags
-   * (islandRegexpOf). */
+  /** Does a typed RegExp cross into dynamic code BY REFERENCE — the one
+   * dynamic world (an island RegExp is the dyn box holding the typed value
+   * itself). Elsewhere (the checked-dynamic world) the engine gets a fresh
+   * RegExp rebuilt from source and flags (islandRegexpOf). */
   regexSharesIntoDynamic(): boolean {
-    return this.sharedDynamic && (!this.engine || this.undefSlots);
+    return this.sharedDynamic;
   }
 
   /** A jsval-typed expression carrying `e`'s value into the island —
@@ -6738,11 +6702,7 @@ export class Lowerer {
     // Unreachable when tags are exhaustive (they are, by construction);
     // satisfies the all-paths-return rule and keeps a corrupted tag loud.
     // On the WasmGC lanes the one tag left is the slot's undefined.
-    body.push(this.undefSlots ? { kind: "return", value: { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc }, loc } : {
-      kind: "throw",
-      value: { kind: "strLit", value: "scriptc: internal error: invalid union tag", type: STRING, loc },
-      loc,
-    });
+    body.push({ kind: "return", value: { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc }, loc });
     this.liftedFns.push({
       name,
       params: [{ localId: "u.0", name: "u", type: fromT }],
@@ -7708,7 +7668,7 @@ export class Lowerer {
     // before the write) starts as its slot's undefined, as in Node — not
     // the zero value 0 / false. (Every ref-typed slot starts null, which
     // is already its undefined; S119.)
-    if (this.undefSlots && (type.kind === "f64" || type.kind === "bool")) return { kind: "slotUndef", type, loc };
+    if (type.kind === "f64" || type.kind === "bool") return { kind: "slotUndef", type, loc };
     return this.wrappedUndefined(type, loc);
   }
 
@@ -8233,7 +8193,7 @@ export class Lowerer {
           srcType = pickedT;
           srcRef = () => ({ kind: "varRef", localId: src.id, type: pickedT, loc });
         } else if (ts.isObjectBindingPattern(decl.name)) {
-          paramPatternGuards(this, decl.name, srcRef, srcType, prologue);
+          paramPatternGuards(decl.name, srcRef, srcType, prologue);
         }
         jsRetype();
         this.lowerBindingPattern(decl.name, srcRef, srcType, true, prologue);
@@ -9774,7 +9734,7 @@ export class Lowerer {
       const reachOnly = fspReachOnlyStop(this, call, bi);
       if (reachOnly) return reachOnly;
     }
-    const builtinFn = builtinModuleFnOf(this, bi.module, bi.member);
+    const builtinFn = builtinModuleFnOf(bi.module, bi.member);
     if (!builtinFn) {
       this.noLowering(
         `${bi.module}.${bi.member}`,
@@ -9818,7 +9778,7 @@ export class Lowerer {
     if (bi.module === "events" && bi.member === "defaultMaxListeners") {
       return { kind: "libCall", fn: "emitter.getDefaultMax", args: [], type: F64, loc };
     }
-    const c = builtinModuleConstExprOf(this, bi.module, bi.member, loc);
+    const c = builtinModuleConstExprOf(bi.module, bi.member, loc);
     if (c !== undefined) return c;
     // module.builtinModules through a namespace binding — the baked
     // Node v24 list, a fresh string[] per read.
@@ -9835,7 +9795,7 @@ export class Lowerer {
       // A bare `fs.constants` read (not one of the baked bits above).
       this.noLowering(`fs.constants`, expr, "F_OK, R_OK, W_OK, and X_OK are the lowered constants");
     }
-    if (builtinModuleFnOf(this, bi.module, bi.member)) {
+    if (builtinModuleFnOf(bi.module, bi.member)) {
       this.unsupported(
         "SC1090",
         expr,

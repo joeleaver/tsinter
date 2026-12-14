@@ -44,7 +44,7 @@ export function inspectExpr(
   // remaining library renderers need the test here, over a pure read.
   if (
     (t.kind === "regex" || t.kind === "symbol" || t.kind === "bigint" || t.kind === "bytes" || t.kind === "object") &&
-    mayHoldSlotUndef(L, value) && pureReemittable(value)
+    mayHoldSlotUndef(value) && pureReemittable(value)
   ) {
     return {
       kind: "ternary",
@@ -60,9 +60,9 @@ export function inspectExpr(
 
 /** Unit U (SEMANTICS.md S119): a render helper's first statement — its
  * parameter `v` holding its slot kind's undefined renders `undefined`. */
-export function undefGuard(L: Lowerer, t: IrType, loc: SrcLoc): IrStmt[] {
+export function undefGuard(t: IrType, loc: SrcLoc): IrStmt[] {
   const v: IrExpr = { kind: "varRef", localId: "v.0", type: t, loc };
-  if (!mayHoldSlotUndef(L, v)) return [];
+  if (!mayHoldSlotUndef(v)) return [];
   return [{ kind: "if", cond: isUndefExpr(v, false, loc), then: [{ kind: "return", value: str("undefined", loc), loc }], else_: null, loc }];
 }
 

@@ -679,15 +679,13 @@ export function classViewFactory(L: Lowerer, className: string, loc: SrcLoc): st
   // The factory: the runtime class first (a subclass shows its own view),
   // then this class's own view.
   const body: IrStmt[] = [];
-  if (L.undefSlots) {
-    body.push({
-      kind: "if",
-      cond: isUndefExpr(x(), false, loc),
-      then: [{ kind: "return", value: undef(loc), loc }],
-      else_: null,
-      loc,
-    });
-  }
+  body.push({
+    kind: "if",
+    cond: isUndefExpr(x(), false, loc),
+    then: [{ kind: "return", value: undef(loc), loc }],
+    else_: null,
+    loc,
+  });
   if (L.inHierarchy(info)) {
     for (const sub of subclassesOf(L, className)) {
       if (!viewableClass(L, { kind: "object", className: sub.def.name })) continue;

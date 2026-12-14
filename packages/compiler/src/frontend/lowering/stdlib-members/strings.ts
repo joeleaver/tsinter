@@ -119,7 +119,7 @@ export function lowerStringMemberExtra(L: Lowerer, call: ts.CallExpression, acce
             type: resT,
             loc,
           };
-          if (!mayHoldSlotUndef(L, s)) return limited;
+          if (!mayHoldSlotUndef(s)) return limited;
           const whole: IrExpr = { kind: "ternary", cond: bin("===", l, num(0, loc), loc), then: { kind: "arrayLit", elems: [], type: resT, loc }, else_: { kind: "arrayLit", elems: [r], type: resT, loc }, type: resT, loc };
           return { kind: "ternary", cond: { kind: "isUndef", operand: s, type: BOOL, loc }, then: whole, else_: limited, type: resT, loc };
         }),
@@ -212,7 +212,7 @@ export function codePointAtOn(L: Lowerer, call: ts.CallExpression, recv: IrExpr,
   // Without strictNullChecks (a JavaScript source) the checker types the
   // result `number`: on the WasmGC lanes an f64 slot holds the miss as
   // the slot's undefined (S119), which reads back as Node's undefined.
-  const slotForm = resultT.kind === "f64" && L.undefSlots;
+  const slotForm = resultT.kind === "f64";
   if (resultT.kind !== "union" && !slotForm) return null;
   const undefTag = resultT.kind === "union" ? L.armTag(resultT.unionId, UNDEFINED_T) : -1;
   const numTag = resultT.kind === "union" ? L.armTag(resultT.unionId, F64) : -1;

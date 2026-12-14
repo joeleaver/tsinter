@@ -348,7 +348,7 @@ export function inspectHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
       };
       body = [];
       const shown = order.filter((fname) => byName.has(fname));
-      const presentOf = (fname: string, ft: IrType): IrExpr | null => presence(fname, ft) ?? plainFieldPresent(L, get(fname, ft), loc);
+      const presentOf = (fname: string, ft: IrType): IrExpr | null => presence(fname, ft) ?? plainFieldPresent(get(fname, ft), loc);
       if (shown.length > 0 && shown.every((fname) => presentOf(fname, byName.get(fname)!) !== null)) {
         // Every key may be absent: Node's empty form `{}` (before the
         // depth cutoff, like any empty object).
@@ -637,7 +637,7 @@ export function inspectHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
     ],
     returnType: STRING,
     locals,
-    body: [...undefGuard(L, t, loc), ...(L.undefSlots && t.kind === "array" ? [holeFenceStmt(v(), "printing (util.inspect)", loc)] : []), ...body],
+    body: [...undefGuard(t, loc), ...(t.kind === "array" ? [holeFenceStmt(v(), "printing (util.inspect)", loc)] : []), ...body],
     loc,
   });
   return name;

@@ -24,7 +24,7 @@ export function formatValueExpr(L: Lowerer, t: IrType, value: IrExpr, depth: num
   // Unit U (SEMANTICS.md S119): a string holding its slot's undefined
   // prints `undefined` (the emitter's ToString of a string slot); every
   // other kind answers in its renderer or helper (undefGuard).
-  if (t.kind === "string" && mayHoldSlotUndef(L, value)) {
+  if (t.kind === "string" && mayHoldSlotUndef(value)) {
     return { kind: "toString", operand: value, type: STRING, loc };
   }
   return formatValueExprRaw(L, t, value, depth, loc);
@@ -66,7 +66,7 @@ function formatUnionHelper(L: Lowerer, t: IrType & { kind: "union" }, depth: num
   const def = L.unions.get(t.unionId);
   if (!def) throw new Error(`format value over unknown union ${t.unionId}`);
   const v = (): IrExpr => ({ kind: "varRef", localId: "v.0", type: t, loc });
-  const body: IrStmt[] = [...undefGuard(L, t, loc)];
+  const body: IrStmt[] = [...undefGuard(t, loc)];
   def.arms.forEach((arm, tag) => {
     const narrowed: IrExpr = { kind: "unionNarrow", unionId: t.unionId, tag, value: v(), type: arm, loc };
     body.push({

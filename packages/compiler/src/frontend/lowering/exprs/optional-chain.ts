@@ -86,7 +86,7 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
     const recvT = L.mapTypeOf(L.typeOf(tail.expression));
     // Unit U (SEMANTICS.md S119): a plain-typed receiver can hold its
     // slot's undefined, and the whole tail short-circuits with it.
-    if (L.undefSlots && recvT !== null && recvT !== undefined &&
+    if (recvT !== null && recvT !== undefined &&
         (recvT.kind === "string" || recvT.kind === "array" || recvT.kind === "record" || recvT.kind === "object" || recvT.kind === "f64" || recvT.kind === "bool")) return true;
     if (recvT?.kind !== "union") return false;
     const def = L.unions.get(recvT.unionId);
@@ -305,7 +305,7 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
       // undefined on the WasmGC lanes (`xs[i]?.name`) — the chain then
       // short-circuits to the result slot's own undefined. The receiver
       // evaluates once, into a hidden local the member lowering reads.
-      if (mayHoldSlotUndef(L, receiver) && !L.chainRecvByNode.has(recvNode)) {
+      if (mayHoldSlotUndef(receiver) && !L.chainRecvByNode.has(recvNode)) {
         const t = L.declareHiddenLocal("%chain", receiver.type);
         const read: IrExpr = { kind: "varRef", localId: t.id, type: receiver.type, loc: receiver.loc };
         L.chainRecvByNode.set(recvNode, read);

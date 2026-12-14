@@ -269,7 +269,7 @@ export function lowerObjectKeysValuesEntries(L: Lowerer, call: ts.CallExpression
               else_: elseUndef,
               loc,
             }
-          : guardPlainField(L, raw, pushStmt, loc),
+          : guardPlainField(raw, pushStmt, loc),
       );
     }
     const extra: IrLocal[] = [];

@@ -112,10 +112,6 @@ export interface TypeMapperCtx {
   /** SEMANTICS.md S133 (l): does the program's own source construct,
    * extend or implement the class this declaration declares? */
   programBuiltClassDecl?: (decl: ts.Node) => boolean;
-  /** LowerOptions.hostFetch: the backend's host supplies fetch, so the
-   * fetch slice's ambient types (ISLAND_AMBIENT_TYPES) map to jsval
-   * without --dynamic (the module serves them — SEMANTICS.md S098). */
-  hostFetch?: boolean;
   /** True for files the Lowerer actually compiles (its module order). A
    * class type can reach the entry through the TYPE world alone — a jsdoc
    * `typeof import('./mod')` over a module never imported at value level

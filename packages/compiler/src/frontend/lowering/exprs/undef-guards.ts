@@ -24,7 +24,7 @@ export function undefToObjectGuard(L: Lowerer, operand: IrExpr, loc: SrcLoc): Ir
 
 /** The interned check: `operand`, or Node's TypeError `message`. */
 export function undefThrowGuard(L: Lowerer, operand: IrExpr, message: string, loc: SrcLoc): IrExpr {
-  if (!mayHoldSlotUndef(L, operand)) return operand;
+  if (!mayHoldSlotUndef(operand)) return operand;
   const t = operand.type;
   const key = `undefrecv:${typeKey(t)}:${message}`;
   let name = L.retagHelpers.get(key);
@@ -100,7 +100,7 @@ export function undefRecvGuardFor(L: Lowerer, access: ts.PropertyAccessExpressio
   // at every read (quadratic loops). It is MARKED instead: the backend
   // tests the binding's value slot for undefined (a plain null test, no
   // flattening) ahead of the operation and throws the same TypeError.
-  if (pureReemittable(receiver)) return markUndefRecv(L, receiver, access.name.text);
+  if (pureReemittable(receiver)) return markUndefRecv(receiver, access.name.text);
   return undefRecvGuard(L, receiver, access.name.text, locOf(access));
 }
 
@@ -110,7 +110,7 @@ export function undefRecvGuardFor(L: Lowerer, access: ts.PropertyAccessExpressio
  * spread copies anyway, so the call costs nothing in complexity); a source
  * V8's spelling does not cover meets a named fence. */
 export function undefIterGuard(L: Lowerer, src: IrExpr, spelling: string | null /* the whole V8 message */, loc: SrcLoc): IrExpr {
-  if (!mayHoldSlotUndef(L, src) || (src.type.kind !== "array" && src.type.kind !== "string" && src.type.kind !== "func")) return src;
+  if (!mayHoldSlotUndef(src) || (src.type.kind !== "array" && src.type.kind !== "string" && src.type.kind !== "func")) return src;
   if (src.kind === "closure") return src;
   const t = src.type;
   const isFn = t.kind === "func";
@@ -165,7 +165,7 @@ export function undefFnParamGuard(L: Lowerer, fn: IrExpr, param: string, loc: Sr
  * undefined and Node would answer — the named fence `message` (S122),
  * through an interned check helper. */
 export function undefFenceGuard(L: Lowerer, e: IrExpr, message: string, loc: SrcLoc): IrExpr {
-  if (e.kind === "closure" || !mayHoldSlotUndef(L, e)) return e;
+  if (e.kind === "closure" || !mayHoldSlotUndef(e)) return e;
   const t = e.type;
   const key = `undeffence:${typeKey(t)}:${message}`;
   let name = L.retagHelpers.get(key);
@@ -192,7 +192,7 @@ export function undefFenceGuard(L: Lowerer, e: IrExpr, message: string, loc: Src
  * `build(check(first), later)` where every argument evaluates before the
  * check runs — later arguments with effects bind to hidden locals first. */
 export function checkAfterArgs(L: Lowerer, first: IrExpr, later: IrExpr[], loc: SrcLoc, check: (e: IrExpr) => IrExpr, build: (first: IrExpr, later: IrExpr[]) => IrExpr): IrExpr {
-  if (!mayHoldSlotUndef(L, first) || later.every(droppableStatic)) return build(check(first), later);
+  if (!mayHoldSlotUndef(first) || later.every(droppableStatic)) return build(check(first), later);
   const stmts: IrStmt[] = [];
   const bind = (e: IrExpr): IrExpr => {
     if (droppableStatic(e)) return e;
@@ -220,7 +220,7 @@ export function undefFnArgGuard(L: Lowerer, fn: IrExpr, loc: SrcLoc): IrExpr {
  * undefined)`, with the source as V8's CallPrinter renders it; a source it
  * does not render meets the named fence. */
 export function undefCallSpreadGuard(L: Lowerer, src: IrExpr, spreadOf: ts.Expression, loc: SrcLoc): IrExpr {
-  if (!mayHoldSlotUndef(L, src)) return src;
+  if (!mayHoldSlotUndef(src)) return src;
   const spelled = v8SpreadSpelling(spreadOf.getText());
   return undefIterGuard(L, src, spelled === "" ? null : `${spelled} is not iterable (cannot read property undefined)`, loc);
 }
@@ -231,9 +231,9 @@ export function undefCallSpreadGuard(L: Lowerer, src: IrExpr, spreadOf: ts.Expre
  * through the mark or the guard; a run-time index's text is rendered by the
  * backend at the read (the mark's member "\0"). */
 export function undefIndexRecv(L: Lowerer, recv: IrExpr, index: IrExpr, loc: SrcLoc): IrExpr {
-  if (!L.undefSlots || !mayHoldSlotUndef(L, recv)) return recv;
+  if (!mayHoldSlotUndef(recv)) return recv;
   const member = index.kind === "numLit" ? String(index.value) : "\0";
-  if (pureReemittable(recv)) return markUndefRecv(L, recv, member);
+  if (pureReemittable(recv)) return markUndefRecv(recv, member);
   if (member === "\0") return recv; // the backend's arrayGet test covers a non-binding array
   return undefRecvGuard(L, recv, member, loc);
 }
@@ -241,8 +241,8 @@ export function undefIndexRecv(L: Lowerer, recv: IrExpr, index: IrExpr, loc: Src
 /** Unit U (SEMANTICS.md S119 (a)): a binding-read receiver marked for the
  * backend's undefined test (`undefRecv` = the member Node's TypeError
  * names) — the read itself is unchanged. */
-export function markUndefRecv(L: Lowerer, receiver: IrExpr, member: string): IrExpr {
-  if (!mayHoldSlotUndef(L, receiver)) return receiver;
+export function markUndefRecv(receiver: IrExpr, member: string): IrExpr {
+  if (!mayHoldSlotUndef(receiver)) return receiver;
   const k = receiver.type.kind;
   if (k !== "string" && k !== "array") return receiver;
   return { ...receiver, undefRecv: member } as unknown as IrExpr;

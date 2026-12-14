@@ -33,7 +33,7 @@ export function holeFenceStmt(arr: IrExpr, what: string, loc: SrcLoc, undefOnly?
  * `%undef.fence.<n>(a)` helper that runs the check (holeFenceStmt) and
  * answers `a`, so evaluation order and the call's own shape are kept. */
 export function holeFencedCall(L: Lowerer, call: IrExpr, what: string, loc: SrcLoc, undefOnly?: string): IrExpr {
-  if (!L.undefSlots || call.kind !== "call" || call.args.length === 0) return call;
+  if (call.kind !== "call" || call.args.length === 0) return call;
   const recv = call.args[0]!;
   if (recv.type.kind !== "array") return call;
   return { ...call, args: [holeFencedArray(L, recv, what, loc, undefOnly), ...call.args.slice(1)] };
@@ -44,7 +44,7 @@ export function holeFencedCall(L: Lowerer, call: IrExpr, what: string, loc: SrcL
  * observers: `i in a`, for-in). */
 export function holeFencedArray(L: Lowerer, recv: IrExpr, what: string, loc: SrcLoc, undefOnly?: string): IrExpr {
   const arrT = recv.type;
-  if (!L.undefSlots || arrT.kind !== "array") return recv;
+  if (arrT.kind !== "array") return recv;
   const key = `holefence:${typeKey(arrT)}:${what}:${undefOnly ?? ""}`;
   let name = L.retagHelpers.get(key);
   if (!name) {
@@ -74,9 +74,9 @@ export function holeFencedArray(L: Lowerer, recv: IrExpr, what: string, loc: Src
  * lacks, and the slot's undefined cannot tell that from an explicit one;
  * the module's two flags answer (exactly, or at a named fence). Null where
  * the question does not arise. */
-export function plainFieldPresent(L: Lowerer, read: IrExpr, loc: SrcLoc): IrExpr | null {
+export function plainFieldPresent(read: IrExpr, loc: SrcLoc): IrExpr | null {
   const k = read.type.kind;
-  if (!L.undefSlots || k === "union" || k === "dyn" || k === "jsval" || isUnitType(read.type)) return null;
+  if (k === "union" || k === "dyn" || k === "jsval" || isUnitType(read.type)) return null;
   return {
     kind: "unary",
     op: "!",
@@ -95,5 +95,5 @@ export function spreadFieldPresent(L: Lowerer, read: IrExpr & { kind: "recordGet
     const tag = L.armTag(t.unionId, UNDEFINED_T);
     return tag >= 0 ? { kind: "unionIsTag", unionId: t.unionId, tag, negated: true, value: read, type: BOOL, loc } : null;
   }
-  return plainFieldPresent(L, read, loc);
+  return plainFieldPresent(read, loc);
 }

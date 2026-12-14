@@ -244,7 +244,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
     const optsNode = expr.arguments[expr.arguments.length - 1];
     // The WasmGC lanes: an options VALUE (a typed SpawnOptions, a spread
     // with overrides) is read at run time (child-options/spawn.ts).
-    if (L.undefSlots === true && optsNode && expr.arguments.length >= 2 && spawnOptionsAtRuntime(L, optsNode)) {
+    if (optsNode && expr.arguments.length >= 2 && spawnOptionsAtRuntime(L, optsNode)) {
       const opts = lowerOptionsValue(L, optsNode, "spawn");
       return spawnValueCall(L, cmd, L.lowerChildArgsArg(argsNode, loc), opts, optsNode, loc);
     }

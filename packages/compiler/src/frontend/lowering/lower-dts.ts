@@ -238,10 +238,10 @@ function narrowUnionHelper(L: Lowerer, fromId: string, toId: string, loc: SrcLoc
     if (to.some((b) => typeEquals(b, arm))) {
       const payload: IrExpr = isUnitType(arm) ? { kind: "unitLit", type: arm, loc } as IrExpr : { kind: "unionNarrow", unionId: fromId, tag: i, value: u, type: arm, loc };
       then = [{ kind: "return", value: L.coerceToExpected(payload, toT), loc }];
-    } else if (L.undefSlots && arm.kind === "undefinedT") {
+    } else if (arm.kind === "undefinedT") {
       then = [{ kind: "return", value: { kind: "slotUndef", type: toT, loc }, loc }];
     } else {
-      const what = isUnitType(arm) ? (arm.kind === "undefinedT" ? "undefined" : "null") : `a '${L.fmt(arm)}' value`;
+      const what = isUnitType(arm) ? "null" : `a '${L.fmt(arm)}' value`;
       then = [
         { kind: "runtimeFence", code: "SC1090", message: mismatch(what), loc },
         { kind: "return", value: { kind: "slotUndef", type: toT, loc }, loc },

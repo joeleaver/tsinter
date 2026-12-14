@@ -40,11 +40,10 @@ export interface BuiltinModuleFn {
  * specifier (see builtinImportOf), so a user function named `readFileSync`
  * can never smuggle itself in. Members @types/node declares beyond these
  * tables typecheck and hit the SC2020-family fence at their use site. */
-/** node:path's POSIX members — the bare-module table on posix targets and
- * "path/posix" everywhere (Node's own aliasing: bare `path` IS the
- * target platform's implementation, and each named namespace answers ITS
- * platform's rules on any host). toNamespacedPath is the posix identity
- * (Node: a non-op on posix systems). */
+/** node:path's POSIX members — the "path/posix" namespace (each named
+ * namespace answers ITS platform's rules on any host; the bare module is
+ * the host's, PATH_HOST_MODULE_FNS). toNamespacedPath is the posix
+ * identity (Node: a non-op on posix systems). */
 const PATH_MODULE_FNS: Record<string, BuiltinModuleFn | undefined> = {
   join: { fn: "path.join", params: [STRING], result: STRING, variadicPack: true },
   resolve: { fn: "path.resolve", params: [STRING], result: STRING, variadicPack: true },
@@ -58,8 +57,7 @@ const PATH_MODULE_FNS: Record<string, BuiltinModuleFn | undefined> = {
 };
 
 /** The win32 twins (scr_path.c's Node-v24 path.win32 port, byte-for-byte):
- * "path/win32" everywhere, and the bare-module table when the build
- * TARGETS win32 — Node on Windows is path.win32. */
+ * the "path/win32" namespace. */
 const PATH_WIN32_MODULE_FNS: Record<string, BuiltinModuleFn | undefined> = {
   join: { fn: "path.win32Join", params: [STRING], result: STRING, variadicPack: true },
   resolve: { fn: "path.win32Resolve", params: [STRING], result: STRING, variadicPack: true },
@@ -72,10 +70,9 @@ const PATH_WIN32_MODULE_FNS: Record<string, BuiltinModuleFn | undefined> = {
   toNamespacedPath: { fn: "path.win32ToNamespacedPath", params: [STRING], result: STRING },
 };
 
-/** SEMANTICS.md S118 — the bare module under a "host" build (the WasmGC
- * tier: one module for every OS): each member picks the posix or the win32
- * twin by the host's platform at run time, as Node's bare `path` IS its
- * OS's implementation. */
+/** SEMANTICS.md S118 — the bare module (one build for every OS): each
+ * member picks the posix or the win32 twin by the host's platform at run
+ * time, as Node's bare `path` IS its OS's implementation. */
 export const PATH_HOST_MODULE_FNS: Record<string, BuiltinModuleFn | undefined> = {
   join: { fn: "path.hostJoin", params: [STRING], result: STRING, variadicPack: true },
   resolve: { fn: "path.hostResolve", params: [STRING], result: STRING, variadicPack: true },
@@ -162,8 +159,9 @@ export const BUILTIN_MODULE_FNS: Record<string, Record<string, BuiltinModuleFn |
     copyFile: { fn: "fsp.copyFile", params: [STRING, STRING], result: { kind: "promise", inner: VOID } },
     access: { fn: "fsp.access", params: [STRING, F64], result: { kind: "promise", inner: VOID } },
   },
-  // The bare module's POSIX-target binding; a win32 target rebinds it to
-  // the win32 table (builtinModuleFnsOf — Node on Windows IS path.win32).
+  // The bare module's members (the surface manifest lists them); a build
+  // binds the run-time-dispatching table instead (builtinModuleFnsOf,
+  // SEMANTICS.md S118 — Node on Windows IS path.win32).
   path: PATH_MODULE_FNS,
   // Real Node modules ("node:path/posix" resolves), and the receivers of
   // `path.posix.<member>` / `path.win32.<member>` through the namespace
@@ -208,6 +206,8 @@ export const BUILTIN_MODULE_FNS: Record<string, Record<string, BuiltinModuleFn |
     deflateSync: { fn: "zlib.deflateSync", params: [BYTES_U8], result: BYTES_U8 },
     inflateSync: { fn: "zlib.inflateSync", params: [BYTES_U8], result: BYTES_U8 },
   },
+  // The bare module's members (the surface manifest lists them); a build
+  // binds the run-time-dispatching table instead (builtinModuleFnsOf, S118).
   url: {
     // fileURLToPath accepts a URL value OR a string — the call lowering
     // picks the libFn by the ARGUMENT's static type (see the special case

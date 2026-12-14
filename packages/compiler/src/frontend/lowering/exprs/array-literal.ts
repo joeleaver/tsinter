@@ -389,7 +389,7 @@ import { genIterableOpenCall } from "../lower-iterables.js";
       if (!typeEquals(lowered.type, type.elem)) L.badType(el, L.typeOf(el));
       return lowered;
     });
-    const holes = L.undefSlots && expr.elements.some((el) => ts.isOmittedExpression(el));
+    const holes = expr.elements.some((el) => ts.isOmittedExpression(el));
     return { kind: "arrayLit", elems, ...(spreads.length > 0 ? { spreads } : {}), ...(holes ? { holes: true as const } : {}), type, loc };
   }
 

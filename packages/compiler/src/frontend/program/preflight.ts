@@ -26,8 +26,8 @@ import { evaluationOrder, resolutionCrash } from "./evaluation-order.js";
  * module evaluation order: fills load.moduleOrder (the SourceFiles
  * themselves — the lowering consumes them directly) and returns the
  * preflight diagnostics. The lowerer runs only on programs that pass. */
-export function checkPreflight(load: LoadResult, wasmGc = false): ScrDiagnostic[] {
-  const { diags, moduleOrder, startupCrash } = preflight7(load, wasmGc);
+export function checkPreflight(load: LoadResult): ScrDiagnostic[] {
+  const { diags, moduleOrder, startupCrash } = preflight7(load);
   load.moduleOrder = moduleOrder;
   load.startupCrash = startupCrash;
   return [...diags, ...declaredOnlyExportUses(load), ...starConflictUses(load)];
@@ -56,9 +56,7 @@ export function checkPreflightTs7(
   }
 }
 
-/** `wasmGc`: the build targets the WasmGC lanes, where a typed record,
- * tuple or class instance keeps its integrity level (SEMANTICS.md S156). */
-function preflight7(load: LoadResult, wasmGc = false): {
+function preflight7(load: LoadResult): {
   diags: ScrDiagnostic[];
   moduleOrder: ts.SourceFile[];
   startupCrash: StartupCrash | null;
@@ -101,7 +99,7 @@ function preflight7(load: LoadResult, wasmGc = false): {
     const holeChecker = program.getTypeChecker();
     for (const sf of userFiles) {
       if (!hasSuppression(sf)) continue;
-      for (const site of suppressedWriteSites(sf, holeChecker, wasmGc)) {
+      for (const site of suppressedWriteSites(sf, holeChecker)) {
         diags.push(unsupportedDiag("SC1090", locOf7(site.node), site.feature));
       }
     }

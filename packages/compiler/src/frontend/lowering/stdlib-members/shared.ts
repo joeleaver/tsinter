@@ -120,7 +120,7 @@ export function stringArg(L: Lowerer, node: ts.Expression): IrExpr | null {
   if (ts.isSpreadElement(node)) return null;
   const v = L.lowerExpr(node);
   if (v.type.kind !== "string") return null;
-  return undefinedAsText(L, v, locOf(node));
+  return undefinedAsText(v, locOf(node));
 }
 
 /** The member's receiver, a slot holding undefined throwing Node's

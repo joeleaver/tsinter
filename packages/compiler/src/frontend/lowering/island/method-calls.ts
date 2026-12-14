@@ -46,7 +46,6 @@ import { own } from "../own.js";
         call.arguments.length <= 1 &&
         (sigMember === "abort" || call.arguments.length === 1)
       ) {
-        if (!L.hostFetch) L.requireDynamicApi(`'AbortSignal.${sigMember}'`, call);
         const args = call.arguments.map((a) => L.jsvalIn(L.lowerExpr(a), a));
         const signalGlobal: IrExpr = {
           kind: "jsOp", op: "globalGet", name: "AbortSignal", args: [], type: JSVAL, loc,
@@ -129,7 +128,7 @@ import { own } from "../own.js";
         loc,
       };
       // Unit U (SEMANTICS.md S119): an undefined element is NaN to the fold.
-      return L.undefSlots ? toNumberCanon(L, folded) : folded;
+      return toNumberCanon(L, folded);
     }
     const kind = L.mapTypeOf(L.typeOf(access.expression))?.kind;
     const entry =

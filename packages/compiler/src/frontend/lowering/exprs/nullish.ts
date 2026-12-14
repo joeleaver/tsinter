@@ -73,7 +73,7 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
       // unit arm, holding its reserved undefined) can hold undefined on
       // the WasmGC lanes — the default runs then. A default the left's
       // slot cannot take keeps the historical fold.
-      const whole = mayHoldSlotUndef(L, left) ? L.mapTypeOf(L.typeOf(expr)) : null;
+      const whole = mayHoldSlotUndef(left) ? L.mapTypeOf(L.typeOf(expr)) : null;
       if (whole !== null && typeEquals(whole, left.type)) {
         const right = L.lowerExprExpecting(expr.right, left.type);
         if (typeEquals(right.type, left.type)) {

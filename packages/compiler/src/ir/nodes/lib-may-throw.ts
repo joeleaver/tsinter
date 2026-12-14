@@ -320,11 +320,6 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   "url.canParseBase",
   "url.fileURLToPathUrl",
   "url.fileURLToPathStr",
-  // The win32-target flavor of pathToFileURL (same runtime entry point —
-  // the bridge dispatches by the binary's platform): Node's win32 arm
-  // raises ERR_INVALID_ARG_VALUE TypeErrors for malformed UNC inputs, so
-  // only THIS flavor seeds may-throw — posix emission stays untouched.
-  "url.pathToFileURLWin32",
   // S118: the host-dispatched flavor runs the win32 arm on a win32 host
   "url.pathToFileURLHost",
   // URLSearchParams from a string[][]: Node's ERR_INVALID_TUPLE TypeError

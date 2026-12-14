@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Diagnostic probe: the exact refusal sites of a few surveyed packages, with each site's syntactic context.
 //   node probe.mjs <id…>               one child process per package, JSON lines on stdout
-//   SURVEY_PROBE_ANALYZE=n                    also analyze() the first n sweep entries, with and without sharedDynamic
+//   SURVEY_PROBE_ANALYZE=n                    also analyze() the first n sweep entries
 // Same safety hooks as worker.mjs: node:vm is stubbed (comptime() never evaluates third-party code) and
 // nothing is installed or run; the wasm output is written to a temp dir and deleted.
 // Output carries third-party source lines: keep it out of the repo (the scratchpad), commit only counts.
@@ -30,25 +30,10 @@ if (process.env.SURVEY_PROBE_CHILD === undefined) {
 }
 
 const VM_STUB = "data:text/javascript,const no=()=>{throw new Error('survey: compile-time evaluation disabled')};export default{Script:no,createContext:no,runInContext:no,runInNewContext:no,runInThisContext:no,compileFunction:no,isContext:no};";
-const ANALYZE_LOWER = "coverage: true,\n            targetPlatform: buildTargetPlatform(),";
 registerHooks({
   resolve(spec, ctx, next) {
     if ((spec === "node:vm" || spec === "vm") && ctx.parentURL?.includes("/packages/compiler/dist/")) return { url: VM_STUB, shortCircuit: true };
     return next(spec, ctx);
-  },
-  load(url, ctx, next) {
-    const r = next(url, ctx);
-    if (url.endsWith("packages/compiler/dist/index.js")) {
-      const s = String(r.source);
-      // analyze() moved its lowering options (it lowers for the wasm lanes
-      // itself when given a wasm backend): the build phase, which runs the
-      // real compile(), needs no patch; the optional analyze phases then
-      // lower as stock analyze() does.
-      if (!s.includes(ANALYZE_LOWER)) return r;
-      // globalThis.__probeShared toggles sharedDynamic per call.
-      return { ...r, source: s.replace(ANALYZE_LOWER, 'coverage: true, hostFetch: true, undefSlots: true, sharedDynamic: globalThis.__probeShared !== false, targetPlatform: "host",') };
-    }
-    return r;
   },
 });
 const { analyze, compile } = await import(join(REPO, "packages/compiler/dist/index.js"));
@@ -104,7 +89,6 @@ const TMP = join(CACHE, "tmp", `probe-${id}-${process.pid}`);
 mkdirSync(TMP, { recursive: true });
 const t0 = Date.now();
 try {
-  globalThis.__probeShared = true;
   const r = await compile(primary.wrapper, { backend: "wasm", outPath: join(TMP, "m.wasm"), outDir: TMP, dynamic: false, ...(npmStatic ? { npmStatic } : {}) });
   out({ phase: "compile", entry: primary.name, ok: !!r.ok, ms: Date.now() - t0, n: (r.diagnostics ?? []).length, sites: (r.diagnostics ?? []).slice(0, 400).map(site) });
 } catch (err) {
@@ -116,23 +100,19 @@ const nA = Number(process.env.SURVEY_PROBE_ANALYZE ?? 0);
 const COPY = /would (be|hold) a COPY where JavaScript shares the object/;
 for (const e of plan.entries.slice(0, nA)) {
   const row = { phase: "analyze", entry: e.name };
-  for (const shared of [false, true]) {
-    globalThis.__probeShared = shared;
-    try {
-      const { coverage: c } = analyze(e.wrapper, e.npmStatic?.length ? { npmStatic: e.npmStatic } : {});
-      const all = [...(c.diagnostics ?? []), ...(c.runtimeFences ?? [])];
-      const own = all.filter((d) => (d.loc?.file ?? "").includes(`/node_modules/${plan.name}/`));
-      row[shared ? "shared" : "old"] = { D: (c.diagnostics ?? []).length, F: (c.runtimeFences ?? []).length, copy: own.filter((d) => COPY.test(d.message)).length,
-        copySites: shared ? own.filter((d) => COPY.test(d.message)).slice(0, 60).map(site) : undefined };
-    } catch (err) {
-      row[shared ? "shared" : "old"] = { crash: String(err?.message ?? err).slice(0, 300) };
-    }
+  try {
+    const { coverage: c } = analyze(e.wrapper, e.npmStatic?.length ? { npmStatic: e.npmStatic } : {});
+    const all = [...(c.diagnostics ?? []), ...(c.runtimeFences ?? [])];
+    const own = all.filter((d) => (d.loc?.file ?? "").includes(`/node_modules/${plan.name}/`));
+    const copies = own.filter((d) => COPY.test(d.message));
+    row.shared = { D: (c.diagnostics ?? []).length, F: (c.runtimeFences ?? []).length, copy: copies.length, copySites: copies.slice(0, 60).map(site) };
+  } catch (err) {
+    row.shared = { crash: String(err?.message ?? err).slice(0, 300) };
   }
   out(row);
 }
-// SURVEY_PROBE_FENCES=1: every diagnostic and deferred fence of the first entry (sharedDynamic on).
+// SURVEY_PROBE_FENCES=1: every diagnostic and deferred fence of the first entry.
 if (process.env.SURVEY_PROBE_FENCES === "1") {
-  globalThis.__probeShared = true;
   const { coverage: c } = analyze(primary.wrapper, npmStatic ? { npmStatic } : {});
   out({ phase: "fences", D: (c.diagnostics ?? []).map(site), F: (c.runtimeFences ?? []).map(site) });
 }

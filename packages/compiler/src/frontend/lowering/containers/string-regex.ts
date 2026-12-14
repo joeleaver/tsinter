@@ -190,7 +190,7 @@ import { own } from "../own.js";
       const receiver = lowerReceiver();
       // GH #104 (SEMANTICS.md S119): a replacement holding undefined is
       // the text "undefined" (ToString).
-      const args = call.arguments.map((a, i) => (i === 1 ? undefinedAsText(L, L.lowerExpr(a), loc) : L.lowerExpr(a)));
+      const args = call.arguments.map((a, i) => (i === 1 ? undefinedAsText(L.lowerExpr(a), loc) : L.lowerExpr(a)));
       if (name !== "split" && args[1]?.type.kind !== "string") {
         L.unsupported(
           "SC1120",
@@ -221,7 +221,7 @@ import { own } from "../own.js";
     dynReceiver?: () => IrExpr,): IrExpr | null {
     if (L.chainBlocked(access, call)) return null;
     if (dynReceiver === undefined && access.name.text === "localeCompare") return lowerLocaleCompareCall(L, call, access);
-    if (dynReceiver === undefined && access.name.text === "at" && L.undefSlots && call.arguments.length === 1 &&
+    if (dynReceiver === undefined && access.name.text === "at" && call.arguments.length === 1 &&
         L.mapTypeOf(L.typeOf(access.expression))?.kind === "string" && L.isStdlibMember(access)) {
       // `s.at(i)` on the WasmGC lanes (Unit U, S119): the relative index
       // reads through charAt, out of range is `undefined`; NaN is charAt's
@@ -276,7 +276,7 @@ import { own } from "../own.js";
       // JS's ToNumber of the count (a JavaScript source can pass anything).
       const a = args[0]!;
       const aloc = locOf(call);
-      if (a.type.kind === "string") args[0] = { kind: "libCall", fn: "num.fromString", args: [undefinedAsText(L, a, aloc)], type: F64, loc: aloc };
+      if (a.type.kind === "string") args[0] = { kind: "libCall", fn: "num.fromString", args: [undefinedAsText(a, aloc)], type: F64, loc: aloc };
       else if (a.type.kind === "bool") args[0] = boolToNumber(L, a, aloc);
       else if (a.type.kind === "dyn") args[0] = { kind: "libCall", fn: "dyn.toNumber", args: [a], type: F64, loc: aloc };
     }
@@ -295,35 +295,33 @@ import { own } from "../own.js";
     if ((entry.method === "padStart" || entry.method === "padEnd") && args.length === 1) {
       args.push({ kind: "strLit", value: " ", type: STRING, loc: locOf(call) });
     }
-    if (L.undefSlots) {
-      // Unit U (SEMANTICS.md S119): an argument holding its slot's
-      // undefined — an optional one is ABSENT (slice/substring's end runs
-      // to the end, the pad fill is " "), a search string is ToString'd
-      // ("undefined"), and split(undefined) answers [s].
-      const sloc = locOf(call);
-      const m = entry.method;
-      args.forEach((a, i) => {
-        if (i === 1 && (m === "slice" || m === "substring")) {
-          args[i] = undefinedAsAbsent(L, a, { kind: "numLit", value: Infinity, type: F64, loc: sloc });
-        } else if (i === 1 && (m === "padStart" || m === "padEnd")) {
-          args[i] = undefinedAsAbsent(L, a, { kind: "strLit", value: " ", type: STRING, loc: sloc });
-        } else if (a.type.kind === "string" && m !== "split") {
-          args[i] = undefinedAsText(L, a, sloc);
-        }
-      });
-      if (m === "split" && mayHoldSlotUndef(L, args[0]!)) {
-        const sep = args[0]!;
-        return bindOnce(L, receiver, sloc, (recv) =>
-          bindOnce(L, sep, sloc, (sp) => ({
-            kind: "ternary",
-            cond: isUndefExpr(sp, false, sloc),
-            then: { kind: "arrayLit", elems: [recv], type: arrayOf(STRING), loc: sloc },
-            else_: { kind: "strIntrinsic", method: "split", receiver: recv, args: [sp], type: entry.result, loc: sloc },
-            type: entry.result,
-            loc: sloc,
-          })),
-        );
+    // Unit U (SEMANTICS.md S119): an argument holding its slot's
+    // undefined — an optional one is ABSENT (slice/substring's end runs
+    // to the end, the pad fill is " "), a search string is ToString'd
+    // ("undefined"), and split(undefined) answers [s].
+    const sloc = locOf(call);
+    const m = entry.method;
+    args.forEach((a, i) => {
+      if (i === 1 && (m === "slice" || m === "substring")) {
+        args[i] = undefinedAsAbsent(L, a, { kind: "numLit", value: Infinity, type: F64, loc: sloc });
+      } else if (i === 1 && (m === "padStart" || m === "padEnd")) {
+        args[i] = undefinedAsAbsent(L, a, { kind: "strLit", value: " ", type: STRING, loc: sloc });
+      } else if (a.type.kind === "string" && m !== "split") {
+        args[i] = undefinedAsText(a, sloc);
       }
+    });
+    if (m === "split" && mayHoldSlotUndef(args[0]!)) {
+      const sep = args[0]!;
+      return bindOnce(L, receiver, sloc, (recv) =>
+        bindOnce(L, sep, sloc, (sp) => ({
+          kind: "ternary",
+          cond: isUndefExpr(sp, false, sloc),
+          then: { kind: "arrayLit", elems: [recv], type: arrayOf(STRING), loc: sloc },
+          else_: { kind: "strIntrinsic", method: "split", receiver: recv, args: [sp], type: entry.result, loc: sloc },
+          type: entry.result,
+          loc: sloc,
+        })),
+      );
     }
     return {
       kind: "strIntrinsic",
@@ -432,7 +430,7 @@ import { own } from "../own.js";
     if (arg.type.kind !== "string") L.badType(call.arguments[0]!, L.typeOf(call.arguments[0]!));
     // Unit U (SEMANTICS.md S119): an argument holding its slot's undefined
     // is ToString'd, as Node does ("undefined").
-    if (L.undefSlots) arg = undefinedAsText(L, arg, loc);
+    arg = undefinedAsText(arg, loc);
     if (constRead === null) return { kind: "strIntrinsic", method: primary ? "localeCompareBase" : "localeCompare", receiver, args: [arg], type: F64, loc };
     // a folded const locale: receiver, argument, then the const's own read,
     // in Node's order

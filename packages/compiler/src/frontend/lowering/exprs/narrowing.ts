@@ -151,7 +151,7 @@ function checkFresh(L: Lowerer, node: ts.Node, e: Extract<IrExpr, { kind: "downc
  * null to carry past the assertion, and a record field read has no
  * catchable path, so the check runs on the union, before the narrowing. */
 export function assertedRecvGuard(L: Lowerer, node: ts.Expression, inner: IrExpr, loc: SrcLoc): IrExpr {
-  if (!L.undefSlots || inner.type.kind !== "union") return inner;
+  if (inner.type.kind !== "union") return inner;
   let n: ts.Node = node;
   while (ts.isParenthesizedExpression(n.parent) || ts.isNonNullExpression(n.parent)) n = n.parent;
   const p = n.parent;

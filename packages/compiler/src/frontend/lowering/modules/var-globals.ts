@@ -53,7 +53,7 @@ export function deferJsCollectionDiags(L: Lowerer, sf: ts.SourceFile, diagsBefor
     // memory-unsafe, not a TypeError).
     // GH #255: on the WasmGC lanes a number or boolean var holds its slot's
     // undefined from entry too (a closure may read it before the write).
-    const slotUndef = L.undefSlots && (g.type.kind === "f64" || g.type.kind === "bool");
+    const slotUndef = g.type.kind === "f64" || g.type.kind === "bool";
     if (g.type.kind !== "union" && g.type.kind !== "jsval" && g.type.kind !== "dyn" && !slotUndef) return;
     const inits = L.varGlobalEntryInits.get(sf) ?? [];
     inits.push(g);

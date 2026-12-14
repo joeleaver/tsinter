@@ -32,7 +32,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
    * (a binding, a member or literal-index chain of one), lowered once more
    * for the test; anything else meets the backend's named fence. */
   export function lowerForOf(L: Lowerer, stmt: ts.ForOfStatement): IrStmt {
-    if (!L.undefSlots || stmt.awaitModifier) return lowerForOfImpl(L, stmt);
+    if (stmt.awaitModifier) return lowerForOfImpl(L, stmt);
     const mapped = L.mapTypeOf(L.typeOf(stmt.expression));
     const k = mapped?.kind;
     // Arrays, and (Step 2B) tuples, whose positions the loop walks.
@@ -50,7 +50,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
     const spelling = iterableSpelling(stmt.expression);
     if (!pureSyntax(stmt.expression) || spelling === null) return lowerForOfImpl(L, stmt);
     const probe = L.lowerExpr(stmt.expression);
-    if (!mayHoldSlotUndef(L, probe) || (probe.type.kind !== "array" && probe.type.kind !== "record")) return lowerForOfImpl(L, stmt);
+    if (!mayHoldSlotUndef(probe) || (probe.type.kind !== "array" && probe.type.kind !== "record")) return lowerForOfImpl(L, stmt);
     const check = notIterableCheck(probe, stmt.expression, locOf(stmt.expression));
     const loop = lowerForOfImpl(L, stmt);
     return { kind: "block", body: [check, loop], loc: locOf(stmt) };
@@ -564,7 +564,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
         const tmp = L.declareHiddenLocal("%destr", elemType);
         const binds: IrStmt[] = [];
         // Unit U: V8 names a for-of's source '.for'
-        if (L.undefSlots && ts.isObjectBindingPattern(decl.name) && (elemType.kind === "record" || elemType.kind === "object")) {
+        if (ts.isObjectBindingPattern(decl.name) && (elemType.kind === "record" || elemType.kind === "object")) {
           binds.push(undefDestrCheck({ kind: "varRef", localId: tmp.id, type: elemType, loc }, destructurePatternMessage(decl.name, ".for", "undefined"), loc));
         }
         L.lowerBindingPattern(

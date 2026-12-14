@@ -55,7 +55,7 @@ export function recordHasOwnIndexHelper(L: Lowerer, shapeId: string, loc: SrcLoc
         const answer: IrExpr =
           utag >= 0 && f.type.kind === "union"
             ? L.markPresence({ kind: "unionIsTag", unionId: f.type.unionId, tag: utag, negated: true, value: get, type: BOOL, loc }, shapeId, f.name)
-            : (accessor ? null : plainFieldPresent(L, get, loc)) ?? t;
+            : (accessor ? null : plainFieldPresent(get, loc)) ?? t;
         body.push(ifThen(eq, [ret(answer, loc)], loc));
       }
       body.push(

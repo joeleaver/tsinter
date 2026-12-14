@@ -17,9 +17,7 @@
  *                       argument is.
  *   new Array(a, b...)  the elements, like a literal (a lone non-number
  *                       argument is the one element).
- *
- * Without undefined slots (the native lanes) no form that makes holes has a
- * lowering, so a possibly-number argument is refused with the count form. */
+ */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { locOf } from "../program.js";
@@ -73,8 +71,6 @@ function decidedAtRunTime(L: Lowerer, expr: ts.NewExpression, arg: ts.Expression
   if (t === null) L.badType(expr, L.typeOf(expr));
   let v = L.lowerExpr(arg);
   if (v.type.kind === "f64") return lengthForm(L, expr, v, loc);
-  // The number arm makes holes, which only the undefined-slot lanes hold.
-  if (!L.undefSlots) L.noLowering("new Array(count)", expr, COUNT_HINT);
   if (v.type.kind === "jsval" || v.type.kind === "caught") v = L.coerceToExpected(v, DYN);
   const x = L.declareHiddenLocal("%newArrArg", v.type);
   const ref: IrExpr = { kind: "varRef", localId: x.id, type: v.type, loc };

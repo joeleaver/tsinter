@@ -386,19 +386,15 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
         // element type, its out-of-range answer undefined).
         const readTs = L.typeOf(expr);
         const uncheckedString =
-          L.undefSlots &&
           readTs.isUnionType() &&
           readTs.getTypes().every((p) => (p.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.String)) !== 0) &&
           readTs.getTypes().some((p) => (p.flags & ts.TypeFlags.Undefined) !== 0);
         if (index.type.kind === "f64" && (uncheckedString || L.mapTypeOf(readTs)?.kind === "string")) {
           const rawRecv = L.lowerExpr(expr.expression);
-          if (L.undefSlots) {
-            // Unit U (SEMANTICS.md S119): past the end, a fraction or NaN
-            // names no element — `undefined`, charAt's "" is its own.
-            const wholeLit = index.kind === "numLit" && Number.isInteger(index.value);
-            return bindOnce(L, rawRecv, locOf(expr), (r) => bindOnce(L, index, locOf(expr), (i) => { const recv = undefIndexRecv(L, r, index.kind === "numLit" ? index : i, locOf(expr)); return ({ kind: "strIntrinsic", method: "charAt", receiver: recv, args: [i], undefOob: wholeLit ? "at" : "index", type: STRING, loc: locOf(expr) }); }));
-          }
-          return { kind: "strIntrinsic", method: "charAt", receiver: rawRecv, args: [index], type: STRING, loc: locOf(expr) };
+          // Unit U (SEMANTICS.md S119): past the end, a fraction or NaN
+          // names no element — `undefined`, charAt's "" is its own.
+          const wholeLit = index.kind === "numLit" && Number.isInteger(index.value);
+          return bindOnce(L, rawRecv, locOf(expr), (r) => bindOnce(L, index, locOf(expr), (i) => { const recv = undefIndexRecv(L, r, index.kind === "numLit" ? index : i, locOf(expr)); return ({ kind: "strIntrinsic", method: "charAt", receiver: recv, args: [i], undefOob: wholeLit ? "at" : "index", type: STRING, loc: locOf(expr) }); }));
         }
         L.unsupported(
           "SC1090",
