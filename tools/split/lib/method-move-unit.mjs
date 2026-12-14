@@ -1,7 +1,7 @@
 /* The run of a codemod that moves Assembler methods, and only methods,
  * out of backend/wasm/emitter.ts into part files under
  * backend/wasm/assembler/ (units E2 onward; E1 built the machinery,
- * assembler/install-part.ts). A unit's codemod names its parts and calls
+ * now partial-class/install-part.ts). A unit's codemod names its parts and calls
  * runMethodMoveUnit.
  *
  * A PURE MOVE. Every method is copied verbatim, with its leading comments

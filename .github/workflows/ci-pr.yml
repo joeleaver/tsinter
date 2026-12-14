@@ -62,9 +62,10 @@ jobs:
   # The PR's own rows: every vitest file the PR adds or modifies, whole.
   # The checkout is the PR's merge commit, so its first parent is the base
   # tip and the diff between them is exactly what the PR changes.
-  # Plus the part registries: a PR that touches the wasm backend's source or
-  # installPart's (packages/compiler/src/partial-class/) also runs every
-  # wasm-install-part*.test.ts. Those check that each builder's
+  # Plus the part registries: a PR that touches the wasm backend's source,
+  # the frontend lowerer's (packages/compiler/src/frontend/lowering/lowerer.ts
+  # and lowererb/) or installPart's (packages/compiler/src/partial-class/)
+  # also runs every wasm-install-part*.test.ts. Those check that each builder's
   # parts are installed on its prototype, so a PR that adds a part without
   # registering it breaks them without editing them (#452 reached develop so).
   changed:
@@ -85,7 +86,7 @@ jobs:
           # backend file can unregister a part too.
           : > "$RUNNER_TEMP/registry-tests.txt"
           # grep reads all its input (no -q), so git never dies of SIGPIPE.
-          if git diff --name-only HEAD^1 HEAD | grep -E '^packages/compiler/src/(backend/wasm|partial-class)/' > /dev/null; then
+          if git diff --name-only HEAD^1 HEAD | grep -E '^packages/compiler/src/(backend/wasm/|partial-class/|frontend/lowering/(lowerer\.ts$|lowererb/))' > /dev/null; then
             git ls-files 'packages/compiler/test/wasm-install-part*.test.ts' > "$RUNNER_TEMP/registry-tests.txt"
             if [ ! -s "$RUNNER_TEMP/registry-tests.txt" ]; then
               echo "No wasm-install-part*.test.ts found: update this job to name the part-registry tests." >&2
@@ -96,10 +97,10 @@ jobs:
           echo "Test files this PR adds or modifies (the census job runs wasm-differential):"
           cat "$RUNNER_TEMP/own-tests.txt"
           if [ -s "$RUNNER_TEMP/registry-tests.txt" ]; then
-            echo "Part-registry tests (the PR touches packages/compiler/src/backend/wasm/ or partial-class/):"
+            echo "Part-registry tests (the PR touches packages/compiler/src/backend/wasm/, the lowerer or partial-class/):"
             cat "$RUNNER_TEMP/registry-tests.txt"
           else
-            echo "No part-registry tests: the PR touches neither packages/compiler/src/backend/wasm/ nor partial-class/."
+            echo "No part-registry tests: the PR touches none of packages/compiler/src/backend/wasm/, the lowerer, partial-class/."
           fi
       - uses: ./.github/actions/linux-toolchain
       # --passWithNoTests: a legacy-only file (tests/harness/legacy-lanes.ts)
