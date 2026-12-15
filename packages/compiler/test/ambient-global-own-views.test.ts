@@ -129,7 +129,46 @@ console.log(s.name, s.count);
   },
 };
 
+// A call's result used directly as a receiver lands in its declared type
+// exactly as a local binding of it does (corpus 3170 runs the shared case).
+const CALL_PARSED: Row = {
+  id: "AGV-07 a record-array result dynamic code built, used directly as a receiver, stops by name as a binding of it does",
+  files: {
+    "g.d.ts": "interface Slot { name: string; count: number }\ndeclare function slotsF(): Slot[];\n",
+    "main.ts": `/// <reference path="./g.d.ts" />
+(globalThis as unknown as Record<string, unknown>).slotsF = () => JSON.parse('[{"name":"x","count":1}]') as unknown;
+console.log("before");
+console.log(slotsF().length);
+`,
+  },
+};
+
+const CALL_CLASS: Row = {
+  id: "AGV-08 a class-instance result used directly as a receiver: its methods and fields on the instance itself",
+  files: {
+    "g.ts": `export class Cnt {
+  n = 0;
+  bump(): number {
+    return ++this.n;
+  }
+}
+declare global {
+  function cntF(): Cnt;
+}
+`,
+    "main.ts": `import { Cnt } from "./g.ts";
+const c = new Cnt();
+(globalThis as unknown as Record<string, unknown>).cntF = (): Cnt => c;
+cntF().bump();
+console.log(cntF().bump(), cntF().n, cntF() === c, c.n);
+`,
+  },
+};
+
 describe("ambient globals of heap types take the own-view exit", () => {
+  test(CALL_PARSED.id, async () => {
+    await checkFenced(scratch, CALL_PARSED, "wasm-native", "before\n", "Cannot store object into a '{ count: number; name: string }[]' slot");
+  });
   test(PARSED.id, async () => {
     await checkFenced(scratch, PARSED, "wasm-native", "before\n", FENCE);
   });
@@ -139,7 +178,7 @@ describe("ambient globals of heap types take the own-view exit", () => {
   test(OTHER_TYPE.id, async () => {
     await checkFenced(scratch, OTHER_TYPE, "wasm-native", "before\n", "Cannot store object into a '{ name: string; count: number }' slot");
   });
-  for (const row of [OWN, UNITS, CLASSES]) {
+  for (const row of [OWN, UNITS, CLASSES, CALL_CLASS]) {
     test(row.id, async () => {
       await checkRow(scratch, row, "wasm");
       await checkRow(scratch, row, "wasm-native");

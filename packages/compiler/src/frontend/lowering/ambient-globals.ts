@@ -44,6 +44,9 @@
  * fence for anything else (a value dynamic code built, a view of another
  * type): the same exit every dynamic value takes into such a slot, never a
  * copy that writes or identity tests could tell from the original.
+ * A call whose result is such a value ends the chain (endsAtResult): used
+ * directly as a receiver (`f().map(cb)`), it takes the same exit as `const
+ * r = f()`, and the member access lowers on the typed value.
  *
  * A use whose finished value has no checked conversion (an interface of
  * methods held as a value, an unregistered class) keeps the never-defined
@@ -77,6 +80,7 @@ import { locOf } from "../program.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { BOOL, DYN, JSVAL, STRING, VOID, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import { globalObjectValue } from "./objmodel/builtin-box.js";
+import { soleValueArm } from "./unit-arm-exit.js";
 import { omActive } from "./objmodel/shared.js";
 import { viewableClass } from "./class-views.js";
 import { isStrictCodeAt } from "./calls/fn-decls.js";
@@ -108,6 +112,14 @@ function stripAssertions(e: ts.Expression): ts.Expression {
     }
     return x;
   }
+}
+
+/** The `.name` read whose receiver is `e` (through parens and assertions,
+ * as chainOf strips them), or null. */
+function memberOver(e: ts.Expression): ts.PropertyAccessExpression | null {
+  let p: ts.Node | undefined = e.parent;
+  while (p !== undefined && (ts.isParenthesizedExpression(p) || ts.isNonNullExpression(p) || ts.isAsExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertion(p))) p = p.parent;
+  return p !== undefined && ts.isPropertyAccessExpression(p) ? p : null;
 }
 
 function parentOf(n: ts.Node): ts.Node | undefined {
@@ -204,14 +216,33 @@ function chainOf(L: Lowerer, e: ts.Expression): Chain | null {
     if (x.questionDotToken !== undefined || !ts.isIdentifier(x.name)) return null;
     if (globalThisAmbientMember(L, x)) return { kind: "gprop", node: x, id: x.name };
     const base = chainOf(L, x.expression);
-    return base === null ? null : { kind: "get", node: x, name: x.name.text, base };
+    return base === null || endsAtResult(L, base, x) ? null : { kind: "get", node: x, name: x.name.text, base };
   }
   if (ts.isCallExpression(x)) {
     if (x.questionDotToken !== undefined || x.arguments.some(ts.isSpreadElement)) return null;
     const base = chainOf(L, x.expression);
-    return base === null ? null : { kind: "call", node: x, base };
+    return base === null || endsAtResult(L, base, null) ? null : { kind: "call", node: x, base };
   }
   return null;
+}
+
+/** Does the chain end at `base`, a call whose result is a record, an array
+ * or a viewable class instance (alone or with `undefined`/`null`), before
+ * `member` (the `.name` read on it, or null)? Such a result is a value, not
+ * a live path into the global object: it crosses into its declared type
+ * through the own-view exit (ambient-own-view.ts), exactly as when the
+ * program binds it to a local first, and the member read, method call or
+ * element access on it lowers on that typed value (SEMANTICS.md S115,
+ * ambient-global note). A record's callable member (a method signature,
+ * possibly generic, that no object literal of the program defines) keeps
+ * the live chain: the typed record has no method to call there. */
+function endsAtResult(L: Lowerer, base: Chain, member: ts.PropertyAccessExpression | null): boolean {
+  if (base.kind !== "call") return false;
+  const t = useTypeOf(L, base.node);
+  if (t === undefined || t === null || !crossesAsOwnView(L, t)) return false;
+  if (member === null) return true;
+  const arm = t.kind === "union" ? soleValueArm(L, t.unionId) : t;
+  return !(arm !== null && arm.kind === "record" && L.checker.getCallSignatures(L.typeOf(member)).length > 0);
 }
 
 function rootOf(c: Chain): ts.Identifier {
@@ -324,6 +355,11 @@ export function ambientGlobalReadable(L: Lowerer, e: ts.Expression): boolean {
     // element access, `new`, a tagged template) over a root that crosses
     let r = stripAssertions(e);
     for (;;) {
+      // a call the chain ends at (endsAtResult): that call is the claimed use
+      if (r !== stripAssertions(e) && ts.isCallExpression(r)) {
+        const rc = chainOf(L, r);
+        if (rc !== null && endsAtResult(L, rc, memberOver(r))) return true;
+      }
       if (ts.isPropertyAccessExpression(r) || ts.isElementAccessExpression(r) || ts.isCallExpression(r) || ts.isNewExpression(r)) r = stripAssertions(r.expression);
       else if (ts.isTaggedTemplateExpression(r)) r = stripAssertions(r.tag);
       else break;

@@ -9191,6 +9191,12 @@
     "<repo>/tests/corpus/3145-typed-ctor-generic-value.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/3170-ambient-call-receiver.ts": {
+   "order": [
+    "<repo>/tests/corpus/3170-ambient-call-receiver.ts"
+   ],
+   "diags": []
   }
  }
 }

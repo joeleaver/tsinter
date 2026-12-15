@@ -1138,6 +1138,9 @@ const CLAIM_FLOOR: string[] = [
   // typed-array constructors are values for a constructor-typed parameter.
   "3144-array-like-params.ts",
   "3145-typed-ctor-generic-value.ts",
+  // Playweft's mesh.ts: an ambient function's result used directly as a
+  // receiver lands in its declared type, as a binding of it does (S115).
+  "3170-ambient-call-receiver.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",
