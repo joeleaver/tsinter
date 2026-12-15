@@ -250,6 +250,6 @@ describe("S119 (a)/(h): the same rows on the wasm-native lane", () => {
   test.for(FENCED.map((r) => [r.id, r] as const))("%s (fence)", async ([id, row]) => {
     const file = join(scratch, `${id}-n.ts`);
     writeFileSync(file, row.src + "\n");
-    expect(await nativeRun(id, file)).toEqual({ stdout: row.stdout, stderr: row.stderr + "RuntimeError: unreachable\n", exitCode: 1 });
+    expect(await nativeRun(id, file)).toEqual({ stdout: row.stdout, stderr: row.stderr, exitCode: 1 });
   }, 600_000);
 });

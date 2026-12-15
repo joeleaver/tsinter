@@ -169,11 +169,8 @@ describe("GH #86: the same rows on the wasm-native lane", () => {
   test.for(ROWS.map((r) => [r.id, r] as const))("%s", async ([id, row]) => {
     const file = join(scratch, `${id}-n.${row.ext}`);
     writeFileSync(file, row.src + "\n");
-    // the runner's own trap text follows the fence line (S117 (d))
-    expect(await runOn("wasm-native", id, file)).toEqual({
-      stdout: row.stdout,
-      stderr: row.stderr + "RuntimeError: unreachable\n",
-      exitCode: 1,
-    });
+    // the fence's line is the whole report: the runner prints no trap text
+    // after it (GH #585; S117 (d) covers other traps)
+    expect(await runOn("wasm-native", id, file)).toEqual({ stdout: row.stdout, stderr: row.stderr, exitCode: 1 });
   }, 600_000);
 });

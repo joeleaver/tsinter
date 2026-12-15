@@ -288,6 +288,7 @@ export function wasmModuleToC(bytes: Uint8Array, opts: WholeOptions): string {
     ["_tick", "double", "double a0", "f64->f64"],
     ["_loop", "double", "double a0", "f64->f64"],
     ["_status", "int32_t", "void", "->i32"],
+    ["_fenced", "int32_t", "void", "->i32"],
   ];
   const has = new Set<string>();
   for (const e of m.allExports) {

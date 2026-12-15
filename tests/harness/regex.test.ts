@@ -161,6 +161,31 @@ console.log("unreachable");
     }
   });
 
+  test("the build-time g/y check sees through satisfies and a non-null ! as well as parentheses and as (GH #585)", async () => {
+    // Each wrapper leaves the same const-bound g/y regex underneath, so each
+    // refuses the build at its value — none waits for the run-time fence.
+    const source = `import assert from "node:assert";
+const g = /boom/g;
+const y = /boom/y satisfies RegExp;
+assert.throws(() => { throw new Error("boom"); }, { message: g satisfies RegExp });
+assert.throws(() => { throw new Error("boom"); }, { message: g! });
+assert.throws(() => { throw new Error("boom"); }, { message: (g as RegExp)! });
+assert.throws(() => { throw new Error("boom"); }, { message: y });
+`;
+    const message = "assert.throws with a shape key holding a global or sticky regex value is not supported yet";
+    for (const lane of ["wasm", "wasm-native"] as const) {
+      const result = await compileOn(lane, "shape-re-wrapped-const", source);
+      expect(result.ok, lane).toBe(false);
+      if (result.ok) continue;
+      expect(
+        result.diagnostics.map((d) => ({ code: d.code, message: d.message, at: source.slice(d.loc.start, d.loc.end) })),
+        lane,
+      ).toEqual(
+        ["g satisfies RegExp", "g!", "(g as RegExp)!", "y"].map((at) => ({ code: "SC1090", message, at })),
+      );
+    }
+  });
+
   test("assert.throws's shape form ends the program at a named fence on a run-time global/sticky regex value (board #301)", async () => {
     // A parameter's flags are known only at run time: the shape key's
     // helper stops the program there with the named S122 fence (stdout
@@ -196,12 +221,12 @@ try {
       },
       (e: Error & { code?: number; stdout?: string; stderr?: string }) => e,
     );
-    // The wasm-native runner also prints its trap text after the fence's
-    // line (SEMANTICS.md S117 (d), S122).
+    // The fence's line is the whole report: the wasm-native runner prints
+    // no trap text after it (SEMANTICS.md S122, GH #585).
     expect({ code: err.code, stdout: err.stdout, stderr: err.stderr }).toEqual({
       code: 1,
       stdout: "literal ok\nplain value ok\n",
-      stderr: `${SHAPE_RE_FENCE}RuntimeError: unreachable\n`,
+      stderr: SHAPE_RE_FENCE,
     });
   });
 

@@ -3,9 +3,9 @@
  * carries.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { FD_STDERR } from "../../abi.js";
+import { EXPORT_FENCED, FD_STDERR } from "../../abi.js";
 import { Code } from "../../code.js";
-import type { ValType } from "../../module.js";
+import { I32, type ValType } from "../../module.js";
 import { LIB_CODE_FENCE } from "../consts/library.js";
 import { FENCE_FATAL_PREFIX } from "../consts/limits.js";
 import type { Assembler } from "../../emitter.js";
@@ -19,7 +19,14 @@ export const errorsFenceFatalPart = {
    * (a trap is uncatchable in this tier — it emits no exception-handling
    * opcodes, abi.ts — and unlike reportUncaughtHelper this never drains
    * the exit listeners). The trap is the tier's exit 1, as for a stack
-   * overflow (SEMANTICS.md S117 (b)). Never returns. */
+   * overflow (SEMANTICS.md S117 (b)). Never returns.
+   *
+   * A program module also exports `_fenced` (abi.ts), answering 1 once the
+   * fence's line is out: a host that prints its own text for a trap (the
+   * wasm-native runner's `RuntimeError: unreachable`, S117 (d)) asks it
+   * and stays quiet, so a fence's one line is all stderr gets (GH #585).
+   * A library module reports a fence through its failure code instead
+   * (libFailureBegins) and grows no export. */
   fenceFatalHelper(): number {
     if (this.fenceFatalFunc !== null) return this.fenceFatalFunc;
     const strRef: ValType = { kind: "ref", nullable: true, typeIndex: this.strType };
@@ -36,6 +43,19 @@ export const errorsFenceFatalPart = {
     c.call(out.putc);
     c.i32Const(FD_STDERR);
     c.call(out.flush);
+    if (this.lib === null) {
+      const fenced = this.mb.addGlobal(I32, true, (w) => {
+        w.u8(0x41); // i32.const 0
+        w.sleb(0);
+      });
+      c.i32Const(1);
+      c.globalSet(fenced);
+      const read = this.mb.declareFunc(this.mb.funcType([], [I32]), "%w.fenced");
+      const r = new Code();
+      r.globalGet(fenced);
+      this.mb.setBody(read, [], r.bytes());
+      this.mb.exportFunc(EXPORT_FENCED, read);
+    }
     c.unreachable();
     this.mb.setBody(idx, [], c.bytes());
     return idx;
