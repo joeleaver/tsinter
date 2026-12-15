@@ -9270,6 +9270,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3160-record-fn-self-signature.ts": {
+   "order": [
+    "<repo>/tests/corpus/3160-record-fn-self-signature.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/diagnostics/proto-literal-fences.ts": {
    "order": [
     "<repo>/tests/diagnostics/proto-literal-fences.ts"

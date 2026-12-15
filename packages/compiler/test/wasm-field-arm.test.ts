@@ -184,6 +184,36 @@ d.lit.show({ name: "b", comp: 2 });
 d.lit.show({ name: "c", comp: -1 });
 lit.show({ name: "d", comp: 0 });`,
   },
+  {
+    id: "FA-12 mesh.ts's slice: an armed field whose signature returns its own record or null (the box path records the arm too)",
+    src: `interface R { readonly n: number; slice(p: readonly [number, number, number]): R | null }
+let seen: unknown;
+const mk = (n: number): R => ({ n, slice: (p) => { seen = p; return p[0] > n ? null : mk(n - p[0]); } });
+const ws = new WeakSet<object>();
+const a = mk(5);
+ws.add(a);
+console.log(ws.has(a), ws.has(mk(1)));
+const p: [number, number, number] = [2, 0, 0];
+const b = a.slice(p);
+console.log(b === null ? "null" : b.n, seen === p, a.slice([9, 0, 0]) === null);
+const d: any = a;
+const own = [1, 2, 3];
+const c = d.slice(own);
+console.log(c.n, typeof c.slice, seen === own, d.slice([7, 0, 0]), c.slice([4, 0, 0]).n);
+console.log(Object.keys(d).join(","), ws.has(d), ws.has(c));`,
+  },
+  {
+    id: "FA-13 an armed field whose signature returns its own record (no null arm): typed and dynamic chains",
+    src: `interface R { readonly n: number; slice(p: readonly [number, number, number]): R }
+const mk = (n: number): R => ({ n, slice: (p) => mk(n + p[0] + p[1] + p[2]) });
+const ws = new WeakSet<object>();
+const a = mk(1);
+ws.add(a);
+console.log(ws.has(a), a.slice([1, 2, 3]).slice([0, 0, 4]).n);
+const d: any = a;
+const e = d.slice([10, 0, 0]);
+console.log(e.n, e.slice([1, 1, 1]).n, ws.has(e), ws.has(d));`,
+  },
 ];
 
 function write(row: Row, backend: string): string {

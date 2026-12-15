@@ -9869,9 +9869,16 @@ refuses by name, at the store, with S115's "'any' value flowing into a
 typed slot" diagnostic. A class's method is not a field and keeps (d)'s
 callback-parameter refusal. So do fields the arm does not reach: one typed
 through a function-type alias (`add: Cb`), one inherited through `extends`,
-and one with a computed or numeric name. **Tested by:**
-`packages/compiler/test/wasm-field-arm.test.ts` (FA-01 to FA-09, on
-wasm and wasm-native) and `tests/corpus/3123-field-arm-contacts.ts`.
+and one with a computed or numeric name. A field whose signature names
+its own record (`slice(p: V3): R | null`, `next(): R`) is armed the same
+way: its result cannot cross as a JSON-safe value, so the function value
+crosses into dynamic code through its boxed form, and its composite
+parameters still take the arm. Its record is no recursive record: a
+function type in a field refers to the record without holding it (Pw
+mesh.slice, 2026-12-14). **Tested by:**
+`packages/compiler/test/wasm-field-arm.test.ts` (FA-01 to FA-09, FA-12
+and FA-13, on wasm and wasm-native), `tests/corpus/3123-field-arm-contacts.ts`
+and `tests/corpus/3160-record-fn-self-signature.ts`.
 Measured against Node v24.18.1.
 
 Joe's ruling D2 as approved 2026-10-26 (follow-up unit H, boards
@@ -12006,6 +12013,41 @@ cover three more callees:
   FA-10 (the compound-write stop) and FA-11 (a tuple read past its end) in
   `packages/compiler/test/wasm-field-arm.test.ts`, and corpus
   3123-field-arm-contacts.
+**Amendment (P) — a fresh result beside scalar arms (2026-12-14, Playweft
+mesh.ts unit PR 3).** No divergence: the amendment only accepts copies no
+run can tell from the original. GH #118's fresh-result rule in (b), and
+its `const` binding form in (M) (B), also follow a function whose
+`return`s answer a fresh record OR a value of a scalar or unit type (`null`,
+`undefined`, a string, a number, a boolean): such an arm holds no
+reference, so a copy taken out of the result's record arm is still the
+only reference left (`const found = find(); if (!found || typeof found ===
+"string") …; const r: R = found;`). A binding whose only other uses test
+its arm (`!x`, `typeof x`, `x === null`, `x === "model"`, a ternary
+whose result is the binding's scalar arm) still counts as used only by
+its copy: such a test reads no member and no identity of the record. Not
+followed, so the copy keeps its refusal by name: a binding read after the
+copy, a test of a record arm (`"k" in x`, which reads keys), a read of a
+field the record arms share, a record arm that is a module-level or
+otherwise shared record, an identity comparison with another record, and
+a host import's result (never fresh: the host may keep it).
+  The copy must also RUN once per value the binding is given, which (b)
+  did not check before and which this amendment corrects for every
+  fresh-result copy: in the function of the binding's one assignment,
+  in a later statement of the statement list holding that assignment,
+  under exactly the loops that repeat it (statements of a list run in
+  order, so every pass reaching the copy has just run the assignment). A
+  copy in a loop the binding was assigned outside of, after an assignment
+  only some passes run (`if (k === 0) found = read()`, a `var` declared
+  inside an `if`), in another function reading a module-level binding, or
+  after the assignment of a binding shared across calls in a function a
+  recursive call re-enters before the copy (a binding a closure captures
+  never counts; a module-level one only when a module initializer assigns
+  it), copies one original again and again, and a write
+  through one copy is missing from the next (`const f = read(); for (…)
+  take(f)` printed `0 0` where Node prints `0 1`). It now refuses by
+  name, as any observable copy does.
+  **Tested by:** S125-P01 to S125-P17 in
+  `packages/compiler/test/wasm-s125-m.test.ts` (both lanes).
 **Tested by:** `packages/compiler/test/wasm-s125-share.test.ts` (S125-*,
 both lanes); `packages/compiler/test/wasm-s125-frozen.test.ts` (S125-Z-*,
 both lanes); `packages/compiler/test/wasm-s125-fstw-options.test.ts` (S125-O-*,

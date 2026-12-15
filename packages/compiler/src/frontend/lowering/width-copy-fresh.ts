@@ -5,7 +5,7 @@
 import type { IrExpr, IrType } from "../../ir/nodes.js";
 import { shapeHasIteratorSlot } from "../../ir/nodes.js";
 import { BUILDER, isScalar, KEYS, tkey, UNKNOWN } from "./width-copy-tables.js";
-import type { Binding, Site, WidthCx } from "./width-cx.js";
+import type { Binding, Site, UseSite, WidthCx } from "./width-cx.js";
 import { orderNoted } from "./fresh-literal-keys.js";
 import { reachType } from "./width-reach.js";
 import { bkey, hasRef, rootOf } from "./width-uses.js";
@@ -195,6 +195,25 @@ function freshUnionArg(cx: WidthCx, e: IrExpr | undefined, depth = 0): boolean {
   }
 }
 
+/** A function's returned value for GH #118's fresh-result rule: fresh,
+ * or a scalar or unit value (which holds no reference), through the
+ * union wraps and conditionals that choose between them. Unlike
+ * freshUnionArg, a leaf of any other type (a class instance, a dynamic
+ * value) is not fresh. */
+function freshReturnArm(cx: WidthCx, e: IrExpr | undefined, depth = 0): boolean {
+  if (!e || depth > 8) return false;
+  if (deepFresh(cx, e) || fresh(cx, e)) return true;
+  switch (e.kind) {
+    case "unionWrap":
+    case "upcast":
+      return freshReturnArm(cx, e.value, depth + 1);
+    case "ternary":
+      return freshReturnArm(cx, e.then, depth + 1) && freshReturnArm(cx, e.else_, depth + 1);
+    default:
+      return e.kind === "unitLit" || isScalar(e.type);
+  }
+}
+
 /** A `%union.retag.N` helper every call of which (they are all direct)
  * passes a value nothing else holds. */
 export function retagArgsFresh(cx: WidthCx, name: string): boolean {
@@ -279,7 +298,10 @@ function returnsFresh(cx: WidthCx, name: string): boolean {
       locals.add(v.localId);
       continue;
     }
-    if (!fresh(cx, v)) return false;
+    // A union-building return (`i === 0 ? null : i === 1 ? "model" :
+    // { … }`): each arm fresh, a scalar or a unit — none references
+    // anything another holder could reach.
+    if (!freshReturnArm(cx, v)) return false;
   }
   // Every reference to an owned local: a receiver of a method that does
   // not answer it, an element/field read or write, a loop over it, a
@@ -327,8 +349,86 @@ function returnsFresh(cx: WidthCx, name: string): boolean {
 
 /** The source binding when the copy reads a plain binding. */
 export function sourceBinding(cx: WidthCx, s: Site): Binding | null {
-  if (s.arg?.kind !== "varRef") return null;
-  return cx.bindings.get(bkey(cx, s.where, s.arg.localId)) ?? null;
+  // A checked narrowing of a union binding to the record arm answers the
+  // payload itself (`if (found === null) return; take(found)`).
+  const arg = s.arg?.kind === "unionNarrow" ? s.arg.value : s.arg;
+  if (arg?.kind !== "varRef") return null;
+  return cx.bindings.get(bkey(cx, s.where, arg.localId)) ?? null;
+}
+
+/** Does the use `u` of a binding observe only which value it holds —
+ * its union arm, its truthiness, whether it is a given scalar or unit, or
+ * the payload of a scalar arm it is narrowed to — never a field or
+ * element? A write through a copy of the value cannot change what such a
+ * use answers, so it is not a use that could tell the copy from the
+ * original (a narrowing before the copy, `if (found === null || found ===
+ * "model") return 0; take(found)`). */
+function tagTest(cx: WidthCx, u: UseSite): boolean {
+  if (u.scalarArm) return true;
+  const k = u.up["kind"];
+  // (Not `unionDisc`: that reads a field the record arms share, which a
+  // write through the copy changes.)
+  if (k === "toBool" || k === "isUndef") return true;
+  // A tag test of a scalar or unit arm (`typeof x === "string"`, `x ===
+  // null`). Not one of a record arm: `"k" in x` lowers to that, and it
+  // reads the keys a write through the copy adds or deletes.
+  if (k === "unionIsTag") {
+    const arm = cx.L.unions.get(u.up["unionId"] as string)?.arms[u.up["tag"] as number];
+    return arm !== undefined && isScalar(arm);
+  }
+  if (k !== "bin" && k !== "unionEq") return false;
+  const other = (u.key === "left" ? u.up["right"] : u.up["left"]) as IrExpr | undefined;
+  if (other === undefined) return false;
+  const plain = other.kind === "unionWrap" ? other.value : other;
+  if (k === "unionEq") return plain.kind === "unitLit" || isScalar(plain.type);
+  const op = u.up["op"];
+  const unit = plain.kind === "unitLit" || plain.type.kind === "undefinedT" || plain.type.kind === "nullT";
+  return unit && (op === "===" || op === "!==" || op === "==" || op === "!=");
+}
+
+/** Does the use run at most once per value the binding is given? Its one
+ * assignment is a statement of a list, the use lies inside a LATER
+ * statement of that same list, in the same function, under exactly the
+ * loops that repeat the assignment. Statements of a list run in order, so
+ * every pass that reaches the use has just run the assignment. (A copy
+ * in a loop the assignment is outside of, after an assignment only some
+ * passes run — `if (k === 0) found = read()` — or in another function
+ * reading a module-level binding, copies one original again and again: a
+ * write through one copy is missing from the next.) A binding shared
+ * across calls — module-level (`global`), or captured from an enclosing
+ * function (`shared`) — may be reassigned by a re-entering call (a
+ * recursive call between the assignment and the copy), where each call
+ * has its own locals: a captured one never counts, a module-level one
+ * only when a module initializer, which runs once, assigns it. */
+function onceUse(b: Binding, shared: "global" | "captured" | null, u: UseSite): boolean {
+  const at = b.assignAt;
+  if (shared === "captured" || at === undefined || at.length !== 1 || b.assigns.length !== 1) return false;
+  const a = at[0]!;
+  if (shared === "global" && !/^%init\.\d+$/.test(a.fn)) return false;
+  if (u.fn !== a.fn || a.list === null || u.loops.length !== a.loops.length || !u.loops.every((l, i) => l === a.loops[i])) return false;
+  // The statement of that list the use lies in: the use's top-level
+  // statement for the function body, else the parent's child on its path.
+  let stmt: unknown;
+  if (a.parent === null) stmt = u.anc[0];
+  else {
+    const j = u.anc.indexOf(a.parent);
+    if (j < 0) return false;
+    stmt = u.anc[j + 1];
+  }
+  return stmt !== undefined && a.list.indexOf(stmt) > a.idx;
+}
+
+/** The copy is the source binding's one use, beside tests of which value
+ * it holds (tagTest), and it runs once per value (onceUse). */
+export function soleCopyUse(cx: WidthCx, s: Site): boolean {
+  const b = sourceBinding(cx, s);
+  if (b === null || b.useAt.length !== b.uses.length) return false;
+  const copies = b.useAt.filter((u) => !tagTest(cx, u));
+  const arg = s.arg?.kind === "unionNarrow" ? s.arg.value : s.arg;
+  if (arg?.kind !== "varRef" || b.captured) return false;
+  const id = arg.localId;
+  const shared = cx.globals.has(id) ? "global" : (cx.byName.get(s.where)?.captures ?? []).some((c) => c.localId === id) ? "captured" : null;
+  return copies.length === 1 && onceUse(b, shared, copies[0]!);
 }
 
 /** Nothing else holds the original: its binding was assigned once, from a
@@ -337,7 +437,7 @@ export function sourceIsSole(cx: WidthCx, s: Site): boolean {
   if (fresh(cx, s.arg)) return true;
   const b = sourceBinding(cx, s);
   if (!b || b.captured || b.assigns.length !== 1 || !fresh(cx, b.assigns[0])) return false;
-  return b.uses.every((u) => u === "read" || u === "copy" || u === "keys" || u === "print");
+  return b.uses.every((u, i) => u === "read" || u === "copy" || u === "keys" || u === "print" || (b.useAt.length === b.uses.length && tagTest(cx, b.useAt[i]!)));
 }
 
 /** The copy's own binding, when every use of the copy is one of it. */

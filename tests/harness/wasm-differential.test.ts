@@ -3839,6 +3839,9 @@ const TIER_FLOOR: string[] = [
   // typed-array constructors are values for a constructor-typed parameter.
   "3144-array-like-params.ts",
   "3145-typed-ctor-generic-value.ts",
+  // SEMANTICS.md S115 field-arm amendment: a record function field whose
+  // signature names its own record (Playweft's mesh.slice).
+  "3160-record-fn-self-signature.ts",
   // Playweft's mesh.ts: an ambient function's result used directly as a
   // receiver lands in its declared type, as a binding of it does (S115).
   "3170-ambient-call-receiver.ts",

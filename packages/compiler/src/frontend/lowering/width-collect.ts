@@ -2,7 +2,7 @@
  * every function body records the copy sites, dynamic crossings, writes,
  * identity tests, escapes and binding uses into the pass state. */
 import type { IrExpr, IrType, SrcLoc } from "../../ir/nodes.js";
-import { ARG_MUTATOR, BUILDER, closedRecordArms, DYN_IDENTITY, DYN_MUTATING, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, isPatternHelper, JS_READING_METHODS, JS_WRITING_OPS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, READING_ARR, spreadMayCarryExtra, spreadsIn, staticReadsArgs, tkey, TRANSPARENT } from "./width-copy-tables.js";
+import { ARG_MUTATOR, BUILDER, closedRecordArms, DYN_IDENTITY, DYN_MUTATING, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, isPatternHelper, isScalar, JS_READING_METHODS, JS_WRITING_OPS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, READING_ARR, spreadMayCarryExtra, spreadsIn, staticReadsArgs, tkey, TRANSPARENT } from "./width-copy-tables.js";
 import type { Mode, Site, WidthCx } from "./width-cx.js";
 import { atReturn, binding, bkey, consumedAt, dynUseAt, escape, exposedParts, forwardFrom, hasRef, holderAt, noteDynWrite, noteWrite, ownUseAt, refsOf, rootOf, transparentCallee, typedOwnUseAt, useOf } from "./width-uses.js";
 
@@ -61,8 +61,11 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
     i = forwardFrom(cx, i);
     const [up, upKey] = cx.stack[i]!;
     const b = binding(cx, bkey(cx, cx.curFn, r["localId"] as string));
+    // (`uses[i]` and `useAt[i]` describe the same use: they are pushed
+    // together here and nowhere else — width-copy-fresh.ts pairs them.)
     b.uses.push(useOf(cx, up, upKey));
-    b.useAt.push({ fn: cx.curFn, up, key: upKey, child: i + 1 < cx.stack.length ? cx.stack[i + 1]![0] : r });
+    const scalarArm = cx.stack.slice(i + 1).some(([n]) => n["kind"] === "unionNarrow" && isScalar(n["type"] as IrType));
+    b.useAt.push({ fn: cx.curFn, up, key: upKey, child: i + 1 < cx.stack.length ? cx.stack[i + 1]![0] : r, loops: repeatLoops(cx), anc: cx.stack.map(([n]) => n), ...(scalarArm ? { scalarArm: true as const } : {}) });
     if (up["kind"] === "recordSet" && upKey === "obj") b.fieldWrites = (b.fieldWrites ?? 0) + 1;
     // A chain of reads off the binding: the part it ends at, and that
     // part's own use.
@@ -120,14 +123,14 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
   let rest: Mode = PRINT_KINDS.has(k) || KEYS_KINDS.has(k) ? "r" : "w";
   switch (k) {
     case "varDecl":
-      if (r["init"]) binding(cx, bkey(cx, cx.curFn, r["localId"] as string)).assigns.push(r["init"] as IrExpr);
+      if (r["init"]) noteAssign(cx, r, r["localId"] as string, r["init"] as IrExpr);
       break;
     case "assign":
     case "assignExpr":
-      binding(cx, bkey(cx, cx.curFn, r["localId"] as string)).assigns.push(r["value"] as IrExpr);
+      noteAssign(cx, r, r["localId"] as string, r["value"] as IrExpr);
       break;
     case "incDec":
-      binding(cx, bkey(cx, cx.curFn, r["localId"] as string)).assigns.push(r as unknown as IrExpr);
+      noteAssign(cx, r, r["localId"] as string, r as unknown as IrExpr);
       break;
     case "closure":
       for (const c of (r["captures"] as string[] | undefined) ?? []) binding(cx, bkey(cx, cx.curFn, c)).captured = true;
@@ -279,6 +282,32 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
     visit(cx, r[key], kids.includes(key) ? "t" : rest, r, key);
     cx.stack.pop();
   }
+}
+
+/** The loops whose repeated parts enclose the node being visited: a
+ * `while`/`doWhile` anywhere, a `for` outside its `init`, a `forOf`
+ * outside its iterated value (which run once per loop). */
+function repeatLoops(cx: WidthCx): unknown[] {
+  return cx.stack.filter(([n, key]) => {
+    const k = n["kind"];
+    if (k === "while" || k === "doWhile") return true;
+    if (k === "for") return key !== "init";
+    if (k === "forOf") return key !== "iterable";
+    return false;
+  }).map(([n]) => n);
+}
+
+/** A binding's assignment and where it runs. */
+function noteAssign(cx: WidthCx, stmt: Record<string, unknown>, localId: string, value: IrExpr): void {
+  const b = binding(cx, bkey(cx, cx.curFn, localId));
+  b.assigns.push(value);
+  // The statement list holding it: an `if`/block/loop body (its node's
+  // array member — only statement lists hold assignments), or, at the
+  // top of the function, the function's own body.
+  const [parent, key] = cx.stack[cx.stack.length - 1] ?? [null, ""];
+  const held = parent !== null ? parent[key] : cx.curBody;
+  const list = Array.isArray(held) && held.includes(stmt) ? (held as unknown[]) : null;
+  (b.assignAt ??= []).push({ fn: cx.curFn, loops: repeatLoops(cx), parent, list, idx: list !== null ? list.indexOf(stmt) : -1 });
 }
 
 /** GH #307: a record's rest (noteRecordRest) and where it lands. */
@@ -528,6 +557,7 @@ export function collectUses(cx: WidthCx): void {
     cx.curFn = f.name;
     cx.curThis = f.name.endsWith(".constructor") ? (f.params[0]?.localId ?? null) : null;
     cx.building = BUILDER.test(f.name) || ARG_MUTATOR.test(f.name);
+    cx.curBody = f.body;
     f.body.forEach((st, i) => {
       cx.curTop = i;
       visit(cx, st, "t", null, "");
