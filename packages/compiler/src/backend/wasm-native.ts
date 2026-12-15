@@ -126,6 +126,8 @@ const RUNNER_SOURCES = ["wn_gc.c", "wn_host.c", "wn_fs.c", "wn_fspath.c", "wn_tz
 function osLinkArgs(): string[] {
   return ["-lpthread", "-lm"];
 }
+/** A translation that imports tzCall (the zone units' one entry). */
+const NEEDS_TZ = /\bhost_tzCall\(/;
 /** The units a module links only when it imports what they serve (the
  * translation declares `host_<import>` for each import it has): the TLS
  * engine (and Node's OpenSSL behind it), and the zone units. */
@@ -136,10 +138,10 @@ const OPTIONAL_UNITS: readonly { obj: string; needs: RegExp }[] = [
   // in the runner calls into them; a program with no local-time Date or
   // Intl zone use never imports tzCall and pays none of it (#574's
   // Landing: +46,472 bytes on a hello-world executable before this).
-  { obj: "wn_tz.o", needs: /\bhost_tzCall\(/ },
-  { obj: "wn_tzfile.o", needs: /\bhost_tzCall\(/ },
-  { obj: "wn_tzrule.o", needs: /\bhost_tzCall\(/ },
-  { obj: "wn_tzglibc.o", needs: /\bhost_tzCall\(/ },
+  { obj: "wn_tz.o", needs: NEEDS_TZ },
+  { obj: "wn_tzfile.o", needs: NEEDS_TZ },
+  { obj: "wn_tzrule.o", needs: NEEDS_TZ },
+  { obj: "wn_tzglibc.o", needs: NEEDS_TZ },
   { obj: "wn_tls.o", needs: /\bhost_tlsCall\(/ },
   { obj: "wn_fetch.o", needs: /\bhost_fetch\(/ },
   // Node's OpenSSL start-up and trust stores (its bundled roots:

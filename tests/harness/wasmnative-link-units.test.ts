@@ -20,7 +20,7 @@ const cacheDir = join(repoRoot, "node_modules/.cache/scriptc-tests");
 const platformTest = process.env["SCRIPTC_PORTABLE_ONLY"] === "1" ? test.skip : test;
 
 /** One symbol each zone unit defines, and the zone tables. */
-const ZONE_SYMBOLS = ["host_tzCall", "wn_tz_load_file", "wn_tz_parse_posix", "wn_tz_glibc", "scr_zone_names", "wn_zone_links"];
+const ZONE_SYMBOLS = ["host_tzCall", "wn_tz_load_file", "wn_tz_parse_posix", "wn_tz_glibc", "scr_zone_names", "wn_zone_links", "wn_zone_remap"];
 
 /** Builds an inline program wasm-native (plain) and answers its executable
  * and translation. */
