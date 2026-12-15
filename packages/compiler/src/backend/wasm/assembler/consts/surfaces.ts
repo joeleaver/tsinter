@@ -8,7 +8,7 @@ import { IEEE754_MEMBERS } from "../../ieee754.js";
 
 /** Node's open flag strings (stringToFlags, lib/internal/fs/utils.js) as
  * the host contract's small enum (abi.ts op 21): never raw O_* bits, which
- * differ per OS. The hosts map each code back (wn_fs.c open_flags, the
+ * differ per OS. The hosts map each code back (wn_host.c open_flags, the
  * harness's OPEN_FLAGS_BY_CODE). */
 export const OPEN_FLAG_CODES: Record<string, number> = {
   r: 0, "r+": 1, w: 2, wx: 3, "w+": 4, "wx+": 5, a: 6, ax: 7, "a+": 8, "ax+": 9,
