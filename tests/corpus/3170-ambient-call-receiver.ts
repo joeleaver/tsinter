@@ -72,3 +72,18 @@ try {
 } catch (e) {
   console.log((e as Error).name, (e as Error).message);
 }
+
+// a method signature further along the chain (a record holds no method to
+// call) keeps the whole chain a live read: the never-defined root throws
+// first, as in Node
+declare function deepHost(): { o: { map<U>(f: (x: number) => U): U }; arr: number[] };
+try {
+  deepHost().o.map((x) => x + 1);
+} catch (e) {
+  console.log((e as Error).name, (e as Error).message);
+}
+try {
+  console.log(deepHost().arr.length);
+} catch (e) {
+  console.log((e as Error).name, (e as Error).message);
+}

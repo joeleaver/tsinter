@@ -10198,10 +10198,13 @@ or viewable-class result takes the own-view exit above, and the member
 read, method call or element access runs on that typed value. Before, a
 member read or method call there stayed a live dynamic read of the result
 (element access already took the exit). For a value the program shared
-this changes nothing observable; a value dynamic code built now ends at
-this note's fence where `f().length` or `f().x` read it and ran on, as the
-binding form already did. A record's callable member (`f().m()` where `m`
-is a method signature) keeps the live read. **Tested by:** corpus
+this changes nothing observable. Any other value (one dynamic code built,
+or a fresh record or array that a function stored on the global object
+returned) now ends at this note's fence where `f().length` or `f().x` read
+it and ran on, as the binding form already did. Where the rest of the
+chain reads a callable member of a record (a method signature or a
+function-typed field: `f().m()`, `f().o.map(cb)`) or goes through a type
+with no typed form, the whole chain keeps the live read. **Tested by:** corpus
 `3170-ambient-call-receiver`; AGV-07, AGV-08.
 
 **Amendment (PR A, wasm and wasm-native, TypeScript sources; Joe's ruling

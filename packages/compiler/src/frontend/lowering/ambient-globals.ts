@@ -114,12 +114,18 @@ function stripAssertions(e: ts.Expression): ts.Expression {
   }
 }
 
-/** The `.name` read whose receiver is `e` (through parens and assertions,
- * as chainOf strips them), or null. */
-function memberOver(e: ts.Expression): ts.PropertyAccessExpression | null {
+/** The expression `e` is the receiver or callee of (through parens and
+ * assertions, as chainOf strips them), or undefined. */
+function outerOf(e: ts.Expression): ts.Expression | undefined {
   let p: ts.Node | undefined = e.parent;
-  while (p !== undefined && (ts.isParenthesizedExpression(p) || ts.isNonNullExpression(p) || ts.isAsExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertion(p))) p = p.parent;
-  return p !== undefined && ts.isPropertyAccessExpression(p) ? p : null;
+  let inner: ts.Node = e;
+  while (p !== undefined && (ts.isParenthesizedExpression(p) || ts.isNonNullExpression(p) || ts.isAsExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertion(p))) {
+    inner = p;
+    p = p.parent;
+  }
+  if (p === undefined) return undefined;
+  if ((ts.isPropertyAccessExpression(p) || ts.isCallExpression(p)) && p.expression === inner) return p;
+  return undefined;
 }
 
 function parentOf(n: ts.Node): ts.Node | undefined {
@@ -216,33 +222,54 @@ function chainOf(L: Lowerer, e: ts.Expression): Chain | null {
     if (x.questionDotToken !== undefined || !ts.isIdentifier(x.name)) return null;
     if (globalThisAmbientMember(L, x)) return { kind: "gprop", node: x, id: x.name };
     const base = chainOf(L, x.expression);
-    return base === null || endsAtResult(L, base, x) ? null : { kind: "get", node: x, name: x.name.text, base };
+    return base === null || endsAtResult(L, base) ? null : { kind: "get", node: x, name: x.name.text, base };
   }
   if (ts.isCallExpression(x)) {
     if (x.questionDotToken !== undefined || x.arguments.some(ts.isSpreadElement)) return null;
     const base = chainOf(L, x.expression);
-    return base === null || endsAtResult(L, base, null) ? null : { kind: "call", node: x, base };
+    return base === null || endsAtResult(L, base) ? null : { kind: "call", node: x, base };
   }
   return null;
 }
 
 /** Does the chain end at `base`, a call whose result is a record, an array
- * or a viewable class instance (alone or with `undefined`/`null`), before
- * `member` (the `.name` read on it, or null)? Such a result is a value, not
- * a live path into the global object: it crosses into its declared type
- * through the own-view exit (ambient-own-view.ts), exactly as when the
- * program binds it to a local first, and the member read, method call or
- * element access on it lowers on that typed value (SEMANTICS.md S115,
- * ambient-global note). A record's callable member (a method signature,
- * possibly generic, that no object literal of the program defines) keeps
- * the live chain: the typed record has no method to call there. */
-function endsAtResult(L: Lowerer, base: Chain, member: ts.PropertyAccessExpression | null): boolean {
+ * or a viewable class instance (alone or with `undefined`/`null`)? Such a
+ * result is a value, not a live path into the global object: it crosses
+ * into its declared type through the own-view exit (ambient-own-view.ts),
+ * exactly as when the program binds it to a local first, and the member
+ * reads, method calls and element accesses on it lower on that typed value
+ * (SEMANTICS.md S115, ambient-global note). The live chain stays when the
+ * typed lowering has nothing to run over the rest of it (liveRestAbove). */
+function endsAtResult(L: Lowerer, base: Chain): boolean {
   if (base.kind !== "call") return false;
   const t = useTypeOf(L, base.node);
   if (t === undefined || t === null || !crossesAsOwnView(L, t)) return false;
-  if (member === null) return true;
-  const arm = t.kind === "union" ? soleValueArm(L, t.unionId) : t;
-  return !(arm !== null && arm.kind === "record" && L.checker.getCallSignatures(L.typeOf(member)).length > 0);
+  return !liveRestAbove(L, base.node);
+}
+
+/** Along the `.name` reads and calls above `call` that the live chain
+ * would claim (chainOf's shapes), is there a read the typed value cannot
+ * serve: one off a receiver whose type has no typed form, or a callable
+ * member (a method signature, possibly generic, or a function-typed field)
+ * of a record, which holds no method to call? Those keep the whole chain
+ * live, as before call results ended it (corpus 2591: a never-defined
+ * global's `chain(1).map(cb)` throws Node's ReferenceError). */
+function liveRestAbove(L: Lowerer, call: ts.CallExpression): boolean {
+  let cur: ts.Expression = call;
+  for (;;) {
+    const p = outerOf(cur);
+    if (p !== undefined && ts.isPropertyAccessExpression(p) && p.questionDotToken === undefined && ts.isIdentifier(p.name)) {
+      const recv = L.mapTypeOf(L.typeOf(cur));
+      if (recv === null) return true;
+      const arm = recv.kind === "union" ? soleValueArm(L, recv.unionId) : recv;
+      if (arm !== null && arm.kind === "record" && L.checker.getCallSignatures(L.typeOf(p)).length > 0) return true;
+      cur = p;
+    } else if (p !== undefined && ts.isCallExpression(p) && p.questionDotToken === undefined && !p.arguments.some(ts.isSpreadElement)) {
+      cur = p;
+    } else {
+      return false;
+    }
+  }
 }
 
 function rootOf(c: Chain): ts.Identifier {
@@ -353,18 +380,19 @@ export function ambientGlobalReadable(L: Lowerer, e: ts.Expression): boolean {
   if (c === null) {
     // a chain shape this module does not claim (an optional link, an
     // element access, `new`, a tagged template) over a root that crosses
-    let r = stripAssertions(e);
+    const top = stripAssertions(e);
+    let r = top;
     for (;;) {
       // a call the chain ends at (endsAtResult): that call is the claimed use
-      if (r !== stripAssertions(e) && ts.isCallExpression(r)) {
+      if (r !== top && ts.isCallExpression(r)) {
         const rc = chainOf(L, r);
-        if (rc !== null && endsAtResult(L, rc, memberOver(r))) return true;
+        if (rc !== null && endsAtResult(L, rc)) return true;
       }
       if (ts.isPropertyAccessExpression(r) || ts.isElementAccessExpression(r) || ts.isCallExpression(r) || ts.isNewExpression(r)) r = stripAssertions(r.expression);
       else if (ts.isTaggedTemplateExpression(r)) r = stripAssertions(r.tag);
       else break;
     }
-    return ts.isIdentifier(r) && r !== stripAssertions(e) && ambientGlobalSymbolOf(L, r) !== null && useTypeOf(L, r, false) !== undefined;
+    return ts.isIdentifier(r) && r !== top && ambientGlobalSymbolOf(L, r) !== null && useTypeOf(L, r, false) !== undefined;
   }
   // A root composed over (its chain's ordinary lowering on the typed root)
   // crosses by value only: a heap-typed root's own-view exit serves the
