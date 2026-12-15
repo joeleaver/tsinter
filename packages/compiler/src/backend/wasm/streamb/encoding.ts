@@ -79,16 +79,16 @@ export const sbEncodingPart = {
   },
 
   /* ── PASS 2: the utf8 StringDecoder ───────────────────────────────────
-   * scr_bytes.c's `scr_strdec_*` family, minus its f64-bit-packed pending
-   * state (a real WasmGC `bytesRef` field holds 0-3 pending bytes
+   * The former C runtime's StringDecoder family, minus its f64-bit-packed
+   * pending state (a real WasmGC `bytesRef` field holds 0-3 pending bytes
    * directly — no packing trick needed) and minus the decode/encode
    * PRIMITIVES themselves (typed/to-string.ts's `toStrHelper('utf8')` /
-   * typed/from-string.ts's `fromStrHelper('utf8')` already ARE `scr_bytes_decode_utf8`'s and
-   * `scr_bytes_from_str`'s wasm ports, corpus-proven by Buffer.prototype.
+   * typed/from-string.ts's `fromStrHelper('utf8')` already ARE wasm ports
+   * of the C runtime's utf8 decode and encode, corpus-proven by Buffer.prototype.
    * toString/Buffer.from already — reused verbatim here, not
    * reimplemented). The one genuinely new algorithm is `utf8TailLen`:
-   * Node's own `utf8CheckIncomplete`'s 3-byte lookback, ported from
-   * scr_bytes.c's `scr_strdec_tail` byte-for-byte. */
+   * Node's own `utf8CheckIncomplete`'s 3-byte lookback, ported from the
+   * former C runtime's strdec tail byte-for-byte. */
 
   /** `(a, b) -> bytes` — a fresh copy of `a` followed by `b` (the
    * pending+chunk combine every decode step needs — takeFromChunks'
@@ -139,8 +139,8 @@ export const sbEncodingPart = {
     });
   },
 
-  /** `(bytes) -> i32` — Node's real `utf8CheckIncomplete`, scr_bytes.c's
-   * `scr_strdec_tail` ported verbatim: scans back up to 3 bytes; a
+  /** `(bytes) -> i32` — Node's real `utf8CheckIncomplete`, the former
+   * C runtime's strdec tail ported verbatim: scans back up to 3 bytes; a
    * continuation byte (10xxxxxx) keeps walking; a LEAD byte needing N
    * total bytes (2/3/4, by its own high bits) that hasn't seen all N yet
    * holds back exactly the bytes seen so far; an ASCII byte, an invalid

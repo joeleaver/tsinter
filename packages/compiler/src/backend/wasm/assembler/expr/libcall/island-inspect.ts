@@ -160,9 +160,9 @@ export const libCallIslandInspectPart = {
         }
         if (e.fn === "insp.regex") {
           // util.inspect/console.log of a STATICALLY-typed regex value
-          // (scr_inspect.c:618-625's own scr_insp_regex): `/source/flags`
+          // (the deleted C runtime's regex inspector): `/source/flags`
           // unconditionally — regexes "never carry extra own properties"
-          // (that file's own comment) and render fully at any depth.
+          // (that C source's own comment) and render fully at any depth.
           // Never throws.
           this.walkExpr(e.args[0]!);
           code.call(this.regex.inspectHelper());

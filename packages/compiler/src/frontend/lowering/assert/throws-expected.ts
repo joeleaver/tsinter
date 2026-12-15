@@ -10,7 +10,7 @@ import { lowerMessageArg } from "./common.js";
 /* ── assert.throws / assert.rejects / assert.doesNotReject ─────────────── */
 
 /** One key of an expected-error OBJECT shape (Node's expectedException
- * over the static error surface): ids follow scr_assert.c's slot order
+ * over the static error surface): ids follow the C runtime's slot order
  * (0 code, 1 message, 2 name); the value is the lowered string or regex
  * expression, kept in the literal's own property order so argument
  * evaluation stays source-ordered. enameBake is the compile-time
@@ -57,9 +57,49 @@ export type ThrowsExpected =
 const SHAPE_KEY_IDS: Record<string, number | undefined> = { code: 0, message: 1, name: 2 };
 
 /** inspect renders regex flags in GETTER order (dgimsuvy), not source
- * order — the same reordering scr_regex.c applies at runtime. */
+ * order — the same reordering the regex flags getter applies. */
 function regexFlagsGetterOrder(flags: string): string {
   return [..."dgimsuvy"].filter((f) => flags.includes(f)).join("");
+}
+
+/** The flags of a regex VALUE the frontend can see statically: an
+ * identifier bound by a `const` declaration whose initializer is a regex
+ * literal (through parentheses and type assertions, and through an
+ * import's alias). null when the value is anything else — a parameter, a
+ * property, a `let`, a computed value — whose flags only the run time
+ * knows. A const binding always holds the object its literal made, and a
+ * regex's flags never change, so the answer is exact. */
+function staticRegexFlagsOf(L: Lowerer, node: ts.Expression): string | null {
+  let e: ts.Expression = node;
+  while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isTypeAssertion(e)) e = e.expression;
+  if (!ts.isIdentifier(e)) return null;
+  let sym = L.resolveValueSymbol(e);
+  if (sym && sym.flags & ts.SymbolFlags.Alias) sym = L.checker.getAliasedSymbol(sym);
+  const decl = sym ? L.checker.valueDeclarationOf(sym) : undefined;
+  if (!decl || !ts.isVariableDeclaration(decl)) return null;
+  if ((ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const) === 0) return null;
+  let init = decl.initializer;
+  while (init !== undefined && (ts.isParenthesizedExpression(init) || ts.isAsExpression(init) || ts.isTypeAssertion(init))) init = init.expression;
+  if (init === undefined || !ts.isRegularExpressionLiteral(init)) return null;
+  return init.text.slice(init.text.lastIndexOf("/") + 1);
+}
+
+/** A shape key's regex VALUE that is statically global or sticky refuses
+ * the build (SEMANTICS.md S003's regex amendment): on a failed comparison
+ * Node runs a shape key's regex a second time, moving its lastIndex again,
+ * which one verdict cannot reproduce. A value whose flags only the run
+ * time knows is fenced there instead (the wasm assembler's
+ * assert.shapeRe, a named S122 fence). */
+function refuseStatefulShapeRegex(L: Lowerer, surface: string, valueNode: ts.Expression): void {
+  const flags = staticRegexFlagsOf(L, valueNode);
+  if (flags === null || !/[gy]/.test(flags)) return;
+  L.unsupported(
+    "SC1090",
+    valueNode,
+    `${surface} with a shape key holding a global or sticky regex value`,
+    "Node runs a shape key's regex a second time when it reports a failed comparison, moving its lastIndex again " +
+      "(SEMANTICS.md S003) — spell the regex as a literal in the expected object, or drop its g/y flag",
+  );
 }
 
 /** Classify the expected argument: string → message, regex value → the
@@ -137,6 +177,9 @@ function classifyThrowsExpected(
         byId.set(id, { id, kind: "str", value, enameBake: null, isLiteral: false });
       } else if (value.type.kind === "regex") {
         const isLit = ts.isRegularExpressionLiteral(valueNode);
+        // doesNotReject refuses every shape form itself (lowerAssertRejects),
+        // with Node's own reason, which this must not pre-empt.
+        if (!isLit && surface !== "assert.doesNotReject") refuseStatefulShapeRegex(L, surface, valueNode);
         let bake: string | null = null;
         if (isLit) {
           const text = valueNode.text;

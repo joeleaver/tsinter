@@ -29,7 +29,7 @@ export const mapOpsPart = {
    * itself already union-typed — see emitMapIntrinsic's `get` case doc
    * for why that split is required, not optional); this just answers the
    * raw found+value pair, matching a bare `if (found) ... else ...`
-   * rather than scr_map.c's ref/scalar representation split — WasmGC's
+   * rather than the former C map's ref/scalar representation split — WasmGC's
    * multi-value returns plus real GC (no retain to skip on a miss) make
    * that particular split unnecessary here. */
   get(m: MapInfo): number {
@@ -95,7 +95,7 @@ export const mapOpsPart = {
   /** %w.map.delete — (map, key) -> i32 bool (was it found+removed). The
    * bucket slot stays pointing at the dead entry (probe chains intact);
    * key/value slots of a REF kind are nulled so the delete releases the
-   * reference for GC the same instant scr_map.c's release calls would
+   * reference for GC the same instant the former C map's release calls did
    * (not RC bookkeeping — just not leaking a stale ref until the next
    * compact/grow happens to overwrite the slot). */
   deleteM(m: MapInfo): number {

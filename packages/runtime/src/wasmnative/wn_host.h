@@ -1,5 +1,6 @@
 /* The native runner's host, shared between its units (native-runner N1):
- * wn_host.c (process, clocks, fs, zones), wn_ev.c (the event core: the
+ * wn_host.c (process, clocks), wn_fs.c and wn_fspath.c (fs), wn_tz.c
+ * (zones), wn_ev.c (the event core: the
  * evPoll queue, the loop's wait, signals, stdin), wn_watch.c (fs.watch),
  * wn_cp.c (child processes), wn_net.c (TCP, UDP, lookups), wn_tls.c (the
  * TLS engine over Node's own OpenSSL, wn_trust.c), wn_fetch.c (fetch) and
@@ -26,6 +27,9 @@ size_t wn_utf8_to_16(const uint8_t *s, size_t n, uint16_t *out);
 /* `n` UTF-16 code units of module memory at ptr → malloc'd NUL-terminated
  * UTF-8 (a lone surrogate becomes U+FFFD) */
 char *wn_utf16_to_8(uint32_t ptr, uint32_t n, size_t *outlen);
+/* hostStr's retry contract: write the UTF-16 of UTF-8 `s` at ptr when it
+ * fits in cap code units; answer its length either way */
+int32_t wn_put_str(const char *s, uint32_t ptr, uint32_t cap);
 /* fsCall's errno carrier: -1..-14 the module's table, else -(256 + e) */
 int32_t wn_fs_err(int e);
 _Noreturn void wn_host_fail(const char *what);
@@ -44,6 +48,15 @@ static inline double wn_rdf64(uint32_t p) {
   return v;
 }
 static inline void wn_wrf64(uint32_t p, double v) { memcpy(w_hostmem + p, &v, 8); }
+
+/* ── a growable NUL-terminated string (JSON answers, paths) ───────────── */
+typedef struct {
+  char *p;
+  size_t n, cap;
+} WnStr;
+void wn_str_put(WnStr *b, const void *s, size_t n);
+void wn_str_cat(WnStr *b, const char *s);
+void wn_str_chr(WnStr *b, char c);
 
 /* ── a growable byte buffer (records, payloads) ───────────────────────── */
 typedef struct {

@@ -430,7 +430,7 @@ export function lowerHttp2ModuleCall(L: Lowerer, expr: ts.CallExpression,
       );
     }
     if (!allowHttp1) {
-      // The REAL h2-over-TLS server (scr_http2.c + scr_tls.c): ALPN
+      // The REAL h2-over-TLS server: ALPN
       // advertises h2 alone and the h2 session attaches at establishment
       // — 'stream'/'session' listeners, exactly the h2c server's surface.
       // SNI callbacks are an https-path feature; the h2 stack serves one

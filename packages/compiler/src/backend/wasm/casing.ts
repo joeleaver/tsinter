@@ -1,8 +1,8 @@
 /* ECMA-262 Default Case Conversion (String.prototype.toLowerCase /
  * toUpperCase) — a flat wasm port of the vendored quickjs-ng libunicode's
  * lre_case_conv + the two predicates (lre_is_cased, lre_is_case_ignorable)
- * over the (array (mut i16)) UTF-16 storage — the C lane's port target,
- * scr_regex.c's scr_str_case_conv/scr_final_sigma, ported again here with
+ * over the (array (mut i16)) UTF-16 storage — the former C lane's port target,
+ * its string case conversion and final-sigma rule, ported again here with
  * the UTF-8 walk replaced by surrogate-pair-aware UTF-16 stepping.
  *
  * conv_type ∈ {0 (upper), 1 (lower)} ONLY: JS never asks for case FOLDING

@@ -7,8 +7,8 @@
  * tlsca, http2, http, net. */
 
 export type IrLibFnTlsHttp2 =
-  /** node:tls + node:https (the C runtime's counterpart: scr_tls.c over
-   * scr_net.c/scr_http.c, with the vendored mbedTLS archive).
+  /** node:tls + node:https (the deleted C runtime's counterpart sat
+   * over its own net and http layers, with a vendored mbedTLS).
    * tls.createServer takes (cert, key[, handler]) — cert/key are PEM
    * strings or Buffers (the emitter passes data+len for either); the
    * handler is Node's 'secureConnection' (fires post-handshake with a
@@ -66,7 +66,7 @@ export type IrLibFnTlsHttp2 =
    * error.nodeThrow polymorphic-result carve-out). May-throw seed. */
   | "tls.caCertsChk"
   /** The CA-store introspection surface (its own prefix, "tlsca." NOT
-   * "tls."; the C runtime's counterpart: scr_tls_ca.c): tlsca.get is tls.getCACertificates(type) — the
+   * "tls."): tlsca.get is tls.getCACertificates(type) — the
    * cached per-type string[] of PEM blocks (identity-stable across calls,
    * Node's caching; an unknown type throws Node's ERR_INVALID_ARG_VALUE
    * TypeError); tlsca.root is the tls.rootCertificates value read;
@@ -107,10 +107,9 @@ export type IrLibFnTlsHttp2 =
   | "http2.createSecureServer"
   /** createSecureServer(options, handler) — the eager COMPAT handler as
    * the first 'request' listener (Node's exact route), on both literal
-   * flavors: Req is the allowHTTP1 server (scr_https_create_server with
-   * the closure — HTTP/1.1 req/res handles), H2Req the ALPN=h2 server
-   * (the compat handles over h2 streams — scr_http2.c's layer). Args are
-   * (cert, key, cb). */
+   * flavors: Req is the allowHTTP1 server (the https server with the
+   * closure — HTTP/1.1 req/res handles), H2Req the ALPN=h2 server (the
+   * compat handles over h2 streams). Args are (cert, key, cb). */
   | "http2.createSecureServerReq"
   | "http2.createSecureServerH2Req"
   /** createSecureServer with a RUNTIME options record (the divergence-66
@@ -153,8 +152,9 @@ export type IrLibFnTlsHttp2 =
    * TypeError ("Cannot read properties of undefined (reading 'on')").
    * One arg: the read member's name (a string literal). Never returns. */
   | "http2.streamUndefCall"
-  /** node:http2, the REAL h2c surface (scr_http2.c — frame codec + HPACK
-   * over the net loop; the design note atop that file has the story).
+  /** node:http2, the REAL h2c surface (frame codec + HPACK over
+   * the net loop; the design note atop the deleted C runtime's http2
+   * source, last at 16658d6d, has the story).
    * Sessions and streams are first-class handle kinds; 'stream'/'response'
    * payloads cross as flat [name, value, ...] pairs arrays and an EMITTED
    * adapter closure builds the program-side headers record (the response

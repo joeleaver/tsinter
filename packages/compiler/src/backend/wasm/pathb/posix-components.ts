@@ -13,7 +13,7 @@ export const pathPosixComponentsPart = {
 
   /** `%w.path.isAbsolute(path) -> i32 bool` — scr_path_is_absolute:
    * `path->len > 0 && path->data[0] == '/'`. The right operand INDEXES a
-   * buffer (audit: scr_path.c:279) — nested `if`, never `i32.and`. */
+   * buffer (per the audit) — nested `if`, never `i32.and`. */
   isAbsoluteHelper(): number {
     return this.cached("isAbsolute", [this.strRef()], [I32], (idx) => {
       const c = new Code();
@@ -152,8 +152,7 @@ export const pathPosixComponentsPart = {
   },
 
   /** `%w.path.extname(path) -> str` — scr_path_extname, byte-for-byte.
-   * The final disqualify test (scr_path.c:385-386, audit: all four
-   * operands PURE) is a bare `i32.or`/`i32.and` chain, matching the
+   * The final disqualify test (audit: all four operands PURE) is a bare `i32.or`/`i32.and` chain, matching the
    * audit's own disposition for that occurrence set. */
   extnameHelper(): number {
     return this.cached("extname", [this.strRef()], [this.strRef()], (idx) => {
@@ -265,7 +264,7 @@ export const pathPosixComponentsPart = {
       c.end();
       // disqualify = start_dot==-1 || end==-1 || pre_dot_state==0 ||
       //   (pre_dot_state==1 && start_dot==end-1 && start_dot==start_part+1)
-      // (scr_path.c:385-386 — all four operands PURE per the audit)
+      // (all four operands PURE per the audit)
       c.localGet(STARTDOT);
       c.i32Const(-1);
       c.i32Eq();
@@ -356,7 +355,7 @@ export const pathPosixComponentsPart = {
       c.arrayLen();
       c.localSet(SUFFIXLEN);
       // hasSuffix = suffix.len > 0 && suffix.len <= path.len (both PURE
-      // field-length reads — scr_path.c:309 — bare i32.and is safe)
+      // field-length reads — bare i32.and is safe)
       c.localGet(SUFFIXLEN);
       c.i32Const(0);
       c.i32GtS();
@@ -369,7 +368,7 @@ export const pathPosixComponentsPart = {
       c.localGet(HASSUFFIX);
       c.ifVoid();
       // suffix.len == path.len && memcmp(...)==0 -> "" (CALL on the
-      // right, scr_path.c:310 — nested if mandatory)
+      // right — nested if mandatory)
       c.localGet(SUFFIXLEN);
       c.localGet(LEN);
       c.i32Eq();

@@ -1,8 +1,8 @@
 /* The UTF-16-exact string method surface (strIntrinsic) over the wasm
- * tier's faithful (array (mut i16)) storage — scr_string.c's semantics
- * with the UTF-8 index translation deleted: code-unit indexing IS the
- * storage here, so the ports keep the ECMA clamps and edge cases and drop
- * the byte walking entirely.
+ * tier's faithful (array (mut i16)) storage — the former C
+ * runtime's semantics with the UTF-8 index translation deleted: code-unit
+ * indexing IS the storage here, so the ports keep the ECMA clamps and edge
+ * cases and drop the byte walking entirely.
  *
  * Where upstream's well-formed UTF-8 storage forced its divergence 2
  * (U+FFFD standing in for the lone surrogate halves charAt/split("")/pad

@@ -31,7 +31,7 @@ export const promiseReportPart = {
     c.localGet(p);
     c.structGet(this.promT, PROM_KIND);
     c.localSet(k);
-    // The payload's four renderable shapes, scr_async.c's report
+    // The payload's four renderable shapes, the C runtime's report
     // exactly; anything else prints "[object]" like the C default.
     c.localGet(k);
     c.i32Const(tags.f64);

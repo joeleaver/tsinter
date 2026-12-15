@@ -228,7 +228,7 @@ export function lowerConversionCall(L: Lowerer, expr: ts.CallExpression, loc: Sr
   // ToNumber where it lowers exactly: numbers pass through, booleans
   // become 1/0, and strings run the runtime's ECMA-exact
   // StringToNumber (num.fromString — the full StringNumericLiteral
-  // grammar, scr_string.c). Other argument types (unions included —
+  // grammar). Other argument types (unions included —
   // narrow first) keep the fence.
   // Provenance-checked like setTimeout; zero-arg forms are the JS
   // constants ("", false, 0). `new String(...)` (wrapper objects) stays

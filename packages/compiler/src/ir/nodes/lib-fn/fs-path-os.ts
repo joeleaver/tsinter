@@ -22,7 +22,7 @@ export type IrLibFnFsPathOs =
   | "fs.rmSync"
   | "fs.rmdirSync"
   | "fs.readdirSync"
-  /** node:path (scr_path.c ports BOTH of Node's implementations
+  /** node:path (ports BOTH of Node's implementations
    * function-by-function): the `path.*` family is posix, the
    * `path.win32*` family is Node v24's path.win32 byte-for-byte — the
    * frontend binds the bare module to the TARGET platform's family
@@ -92,7 +92,7 @@ export type IrLibFnFsPathOs =
   | "os.userHomedir"
   | "os.tmpdir"
   /** os.networkInterfaces(): getifaddrs(3) → the Dict<NetworkInterfaceInfo[]>
-   * record, built inline by the emitter from a runtime snapshot (scr_lib.c).
+   * record, built inline by the emitter from a runtime snapshot.
    * The result type is the CALL SITE's mapped @types/node shape — a pure
    * index-signature record whose value is `Info[] | undefined`, Info a
    * two-record union (IPv4: scopeid `number | undefined` holding undefined;

@@ -100,7 +100,7 @@ import { F64, IrExpr, STRING, arrayOf, typeEquals } from "../../../ir/nodes.js";
     return { kind: "libCall", fn: "string.fromCharCode", args: [packed], type: STRING, loc };
   }
 
-/** `s.lastIndexOf(needle)` on string receivers — a libCall (scr_lib.c)
+/** `s.lastIndexOf(needle)` on string receivers — a libCall
    * rather than a strIntrinsic, but the same UTF-16 index semantics as
    * indexOf. The lib's fromIndex parameter has no lowering (Node clamps
    * it with ToIntegerOrInfinity; nothing in the corpus wants it) and

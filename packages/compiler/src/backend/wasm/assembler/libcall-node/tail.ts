@@ -15,7 +15,7 @@ export const libcallTailPart = {
   /* ── unit H: the small library tail ───────────────────────────────────
    * node:timers/promises' promisified pair, WHATWG TextDecoder.decode,
    * Atomics.wait's synchronous sleep, and the checked-dynamic Buffer
-   * argument ladders (scr_bytes_io.c's validators, ported). */
+   * argument ladders (the former C runtime's validators, ported). */
   emitTailLibCall(e: Extract<IrExpr, { kind: "libCall" }>): boolean {
     const code = this.fn.code;
     const walkAll = (): void => {

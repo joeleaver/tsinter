@@ -2775,8 +2775,8 @@ export class Assembler {
    * settlement ENQUEUES its reaction rather than running it: the result
    * settles one microtask turn after the deciding entry, and an awaiter of
    * the result resumes a turn after that. Riding the waiter queue gives
-   * exactly that. (scr_async.c runs its callbacks synchronously inside
-   * settle and lands the result a turn early — measured against Node with
+   * exactly that. (The deleted C runtime ran its callbacks synchronously
+   * inside settle and landed the result a turn early — measured against Node with
    * a competing microtask chain, which no corpus program has; Node is the
    * oracle, so this lane queues. See promises.ts's reaction block.)
    *

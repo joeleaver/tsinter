@@ -22,8 +22,8 @@ export const exprJsExitUndefPart = {
        * STRICT tag reads for primitives (no coercion — a wrong-kind exit
        * throws the catchable TypeError scr_jsval_exit_f64/bool/str throw
        * natively, "expected <want>, got <typeof>" — ported verbatim, see
-       * isl_exit_fail in scr_island.c; this text has no Node oracle,
-       * scriptc-only synthetic diagnostic, same footing as S009's
+       * the deleted C runtime's island exit check; this text has no Node
+       * oracle, scriptc-only synthetic diagnostic, same footing as S009's
        * dynCheck messages), plus the array<jsval> reference exit
        * (Array.isArray-gated, the dyn ARR payload's own vector handed
        * over BY REFERENCE — vecKeyFor's jsval arm above makes that
