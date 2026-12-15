@@ -16,33 +16,40 @@ merges, and where the full suite runs, is set by the CI tiers in
 [How work lands](#how-work-lands). (`pnpm test:sandbox` is upstream's Vercel
 Sandbox gate; its credentials are not available on this fork.)
 
-**The legacy C and LLVM lanes are not tested by default.** The C and LLVM
-backends, their C runtime (`packages/runtime/src/scr_*`), and everything that
-only they build — `--backend c|llvm`, the flagless default build, library
-mode, FFI — are transitional and are deleted at milestone N4. Until then they
-may break without blocking anything, so no gate (the full run included)
-covers them: the suite tests the WasmGC lanes (wasm, wasm-native) and the
-frontend. `vitest.config.ts` excludes the legacy-only test files, and mixed
-files skip their c/llvm cases (frontend checks that used to ride the c lane
-build wasm-native or wasm instead). The one list, with a reason per file, is
-[`tests/harness/legacy-lanes.ts`](./tests/harness/legacy-lanes.ts).
-`SCRIPTC_LEGACY_LANES=1` brings every legacy file and case back, e.g.
-`SCRIPTC_LEGACY_LANES=1 pnpm exec vitest run tests/harness/differential.test.ts`.
-A new test that builds a c or llvm binary goes on that list (or gates its
-legacy cases with `LEGACY_LANES` / `modernLanes`) in the same commit.
+**Two lanes, both WasmGC.** `wasm` emits a `.wasm` module for any host;
+`wasm-native` (the default build) translates that module to C and links it
+with the native runner into a Linux executable. The suite tests these two
+lanes and the frontend. The C and LLVM backends, their C runtime, FFI and
+the format-1 (C archive) library mode were deleted at milestone N4
+(December 2026); `--backend c|llvm`, `--from-c`, `--ffi` and a format-1
+`--lib` profile are refused with a named error. Their code can be read at
+commit `16658d6d`, the last `develop` commit before the deletion began.
+Every harness file builds through the WasmGC backend; there is no legacy-lane
+switch. The sanitized lane (`SCRIPTC_SAN=1`) links the wasm-native
+executables a harness builds with UBSan, as the CLI's `--sanitize` does.
+Fixture suites the tier cannot fully build yet (`server`, `fetch`,
+`node-test`, `npm`) pin each fixture it refuses to its exact refusal through
+`tests/harness/refusal-pins.ts`, exact both ways: a pinned fixture that starts
+to build fails until its pin is removed and it runs against Node. A vitest
+global setup (`tests/harness/openssl-prebuild.ts`) builds the vendored
+OpenSSL archive the wasm-native TLS host links once, before any test and
+outside test timeouts; CI restores and saves that archive with
+`actions/cache` (the linux-toolchain action's `openssl` input). mbedTLS
+survives only as a test fixture, `tests/fixtures/tls-review/mbedtls`. The
+details are in [tests/harness/README.md](tests/harness/README.md).
 
 `SCRIPTC_TEST_WORKERS` caps the vitest worker pool so concurrent agents don't
 contend for cores; full local suites also queue behind an advisory lock per
 lane.
 
-Corpus programs are differential tests against Node: every program runs under Node and as a compiled program on each tested lane (wasm, wasm-native; the legacy c and llvm lanes only under `SCRIPTC_LEGACY_LANES=1`), and stdout, stderr, and exit codes must match byte-for-byte. A new feature lands with corpus programs that pin its behavior both ways. The wasm lane (`tests/harness/wasm-differential.test.ts`) attempts every corpus program under `--backend wasm` and histograms refusals into the work queue; out-of-tier programs must refuse loudly with a named diagnostic, never miscompile. Adding a corpus program may require re-recording `packages/compiler/test/ts7/baselines/order-parity.json` (always for `.js`/`.mjs`/`.cjs` and `*/main.ts` entries), and the full plain lane is what proves it.
+Corpus programs are differential tests against Node: every program runs under Node and as a compiled program on each lane (wasm, wasm-native), and stdout, stderr, and exit codes must match byte-for-byte. A new feature lands with corpus programs that pin its behavior both ways. The wasm lane (`tests/harness/wasm-differential.test.ts`) attempts every corpus program under `--backend wasm` and histograms refusals into the work queue; out-of-tier programs must refuse loudly with a named diagnostic, never miscompile. Adding a corpus program may require re-recording `packages/compiler/test/ts7/baselines/order-parity.json` (always for `.js`/`.mjs`/`.cjs` and `*/main.ts` entries), and the full plain lane is what proves it.
 
 ## Source file size
 
 `pnpm lint` fails on a `.ts` file under `packages/compiler/src` or
 `packages/cli/src` (the two directories it lints) over 750 lines (blank
 lines and comments count; aim for 700). Tests (`tests/`,
-`packages/*/test`) and the runtime's C (`packages/runtime/src`) are not
+`packages/*/test`) and the native runner's C (`packages/runtime/src`) are not
 covered. Split a file that nears the limit by responsibility, into
 well-named modules. The exceptions are two lists at the top of
 `eslint.config.mjs`: generated files and the files still waiting to be
@@ -130,9 +137,8 @@ our file.)
 
 ## Where things live
 
-- `packages/compiler` — the frontend (tsc API to IR), the typed IR with validator and serializer, the WasmGC backend (`src/backend/wasm`, this fork's main work), and the LLVM and C backends (transitional: kept as executable semantics references until the wasm lane stands alone).
-- `packages/runtime` — the C runtime compiled into native binaries (transitional, same caveat).
-  `packages/runtime/src/wasmnative` is the native runner: the wasm module translated to C (`backend/wasm2c.ts`) plus its collector, C host and driver — the `wasm-native` lane, `tests/harness/wasmnative-differential.test.ts`.
+- `packages/compiler` — the frontend (tsc API to IR), the typed IR with validator and serializer, and the WasmGC backend (`src/backend/wasm`), the only backend since N4.
+- `packages/runtime` — the C linked into native builds. `packages/runtime/src/wasmnative` is the native runner: the wasm module translated to C (`backend/wasm2c.ts`) plus its collector, C host and driver — the `wasm-native` lane, `tests/harness/wasmnative-differential.test.ts`. `src/wasm` is the wasm tier's embedded engine, and `src/shared` holds the headers (several generated) that both use.
 - `packages/cli` — `tsinter build | run | coverage`.
 - `tests/` — the differential corpus, diagnostics snapshots, and the harness.
 - `docs/` — the documentation site (standalone pnpm workspace); see `docs/AGENTS.md`.

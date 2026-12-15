@@ -166,7 +166,7 @@ export const pathWin32JoinPart = {
       c.localGet(O);
       c.arrayCopy(strT, strT);
 
-      // the UNC-collapse guard (scr_path.c's needs_replace/slash_count)
+      // the UNC-collapse guard (the former C runtime's needs_replace/slash_count)
       c.i32Const(1);
       c.localSet(NEEDSREPLACE);
       c.i32Const(0);

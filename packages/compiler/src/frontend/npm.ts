@@ -18,9 +18,9 @@
  *
  * Every reached module's SOURCE is embedded into the emitted C as a static
  * string keyed by its REALPATH — one physical module embeds once, however
- * many symlink aliases reach it; scr_island.c serves the engine's module
- * loader (and a CommonJS require shim) from that map, so binaries never
- * read node_modules at runtime. Each CommonJS module additionally embeds a
+ * many symlink aliases reach it; the C runtime's island served the
+ * engine's module loader (and a CommonJS require shim) from that map, so
+ * binaries never read node_modules at runtime. Each CommonJS module additionally embeds a
  * synthesized ESM FACADE — default plus the named exports lexed from its
  * source with the compiler's quirk-faithful port of Node's vendored CJS
  * lexer (cjs-lexer/lex.ts, the merve port program.ts also answers with) — so

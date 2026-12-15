@@ -107,8 +107,8 @@ export const RUNTIME_ERROR_CLASSES: ReadonlyMap<string, { lib: string; kind: num
     ["%DOMException", { lib: "DOMException", kind: 4, base: "%Error" }],
   ]);
 
-/** The runtime-provided node:events EventEmitter class (the C runtime's
- * counterpart: ScrEmitter / scr_events_emitter.c). Unlike the error
+/** The runtime-provided node:events EventEmitter class (the deleted C
+ * runtime's counterpart: ScrEmitter). Unlike the error
  * classes its def rides a module only when the program touches the
  * surface. The '%' name keeps it clear of user
  * identifiers, exactly like the error classes. Backends emit no struct/
@@ -119,8 +119,8 @@ export const RUNTIME_ERROR_CLASSES: ReadonlyMap<string, { lib: string; kind: num
  * owns listener closures, whatever the subclass fields say. */
 export const RUNTIME_EMITTER_CLASS = "%EventEmitter";
 
-/** The runtime-provided node:stream classes (the C runtime's
- * counterpart: ScrStream / scr_stream.c). They root at the
+/** The runtime-provided node:stream classes (the deleted C
+ * runtime's counterpart: ScrStream). They root at the
  * emitter class (base chains below), so the emitter method surface and
  * upcasts apply unchanged; every instance shares ONE runtime layout (the
  * ScrEmitter prefix plus a lazily-allocated stream-state pointer), so a

@@ -16,13 +16,19 @@ $ scriptc build fib.ts -o fib && ./fib
 832040
 ```
 
-The result is a self-contained executable in the ~320KB size class that starts in a few milliseconds and links against nothing but the system C library:
+On Linux the default build is wasm-native: scriptc compiles your program to a WebAssembly module, translates it to C with wasm2c, and links it with a small C runner. The result is a self-contained executable of under 200KB (this one is 177640 bytes on Linux x86-64) that needs no Node and links against nothing but the system C and math libraries:
 
 ```console
-$ otool -L fib
-fib:
-        /usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+$ ls -la fib
+-rwxrwxr-x 1 you you 177640 fib
+$ ldd fib
+        linux-vdso.so.1
+        libm.so.6 => /usr/lib/x86_64-linux-gnu/libm.so.6
+        libc.so.6 => /usr/lib/x86_64-linux-gnu/libc.so.6
+        /lib64/ld-linux-x86-64.so.2
 ```
+
+On macOS and Windows the native build is not available yet: a plain `scriptc build` refuses with `SC3001 wasm-native:target`. Build with `--backend wasm` instead: it writes a standalone WebAssembly module that runs under any host providing its imports (see [Platforms](/platforms)). The CLI ships no such host, so `scriptc run` refuses a `--backend wasm` build.
 
 ## The idea: staticness you can see
 
@@ -107,10 +113,8 @@ built 2026-07-22
 
 ## Correctness as methodology
 
-Two enforcement mechanisms run on every change:
-
-- **Differential testing** — every corpus program runs under Node *and* as a native binary; stdout, stderr, and exit codes must match byte-for-byte. Number formatting is JS-exact (shortest-roundtrip, fuzz-verified against Node). Servers are tested with live client drivers against both implementations.
-- **Memory-safety lane** — the entire corpus re-runs under AddressSanitizer with a reference-count audit; leaks and use-after-free are build failures.
+- **Differential testing** — on every change, every corpus program runs under Node *and* as a WebAssembly module and a native binary; stdout, stderr, and exit codes must match byte-for-byte. Number formatting is JS-exact (shortest-roundtrip, fuzz-verified against Node).
+- **Sanitized builds** — `scriptc build --sanitize` links a native build with UndefinedBehaviorSanitizer, so undefined behavior in the runner or the translation stops the program with a report.
 
 The deliberate divergences from Node — mostly around timing internals and error-object properties — are documented and numbered; nothing diverges silently. [How It Works](/how-it-works) covers the architecture behind this.
 

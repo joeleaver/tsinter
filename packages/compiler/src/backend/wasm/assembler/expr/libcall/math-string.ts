@@ -162,8 +162,8 @@ export const libCallMathStringPart = {
           return;
         }
         if (e.fn === "math.round") {
-          // Port of scr_math_round (packages/runtime/src/scr_lib.c:2505,
-          // SEMANTICS.md S068's registered sibling text): NaN/Infinity/
+          // Port of the former C runtime's scr_math_round
+          // (SEMANTICS.md S068's registered sibling text): NaN/Infinity/
           // zero pass through; f = floor(x); the fraction compare
           // `x - f < 0.5` decides the arm; results in (-0.5, 0] keep the
           // sign (Math.round(-0.3) is -0, pinned by the -0 row).

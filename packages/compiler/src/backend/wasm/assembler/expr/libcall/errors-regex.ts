@@ -125,9 +125,9 @@ export const libCallErrorsRegexPart = {
           // name/expected are compile-time literals (lowerStreamArg's own
           // construction — PIPELINE_STAGE_EXPECTED etc. are fixed per
           // call site); `got` is the one runtime piece, rendered by
-          // dyn.ts's specificType(). The C lane's scr_throw_arg_type is
+          // dyn.ts's specificType(). The former C runtime's arg-type throw is
           // the byte-for-byte template this ports: `The "%s" argument
-          // must be %s. Received %s` (scr_json.c).
+          // must be %s. Received %s`.
           const nameArg = e.args[0]!;
           const expectedArg = e.args[1]!;
           const gotArg = e.args[2]!;

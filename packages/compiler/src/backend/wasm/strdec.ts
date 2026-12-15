@@ -17,8 +17,8 @@
  * 4th buffered byte always completes the character).
  *
  * THE ALGORITHM is Node v24.18.1's src/string_decoder.cc (DecodeData,
- * FlushData), the judge; packages/runtime/src/scr_bytes.c's scr_strdec_*
- * is a second reading of it. Node decodes a write as (the completed
+ * FlushData), the judge; the deleted C runtime's string decoder was
+ * a second reading of it. Node decodes a write as (the completed
  * buffered character) ++ (the chunk minus a new trailing partial); this
  * file decodes the COMBINED buffer pending ++ chunk minus its trailing
  * partial in one call, which is the same string:

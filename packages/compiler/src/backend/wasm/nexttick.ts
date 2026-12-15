@@ -1,5 +1,5 @@
-/* process.nextTick's own FIFO — scr_async.c's ScrNtick (scr_next_tick,
- * scr_next_tick_raw) ported, and the SECOND queue the checkpoint now
+/* process.nextTick's own FIFO — the former C runtime's nextTick queue
+ * (plain and raw-marker pushes) ported, and the SECOND queue the checkpoint now
  * juggles beside promises.ts's microtask FIFO. Emitted lazily, like every
  * other helper family here: a module that never calls `process.nextTick`
  * (and that no internal caller ever feeds a raw marker into — see below)
@@ -104,18 +104,10 @@
  * oracle byte-for-byte (2310, 2311) by hand-simulating this exact
  * construction before it was written — see the increment's report.
  *
- * A STALE COMMENT, NOT A DIVERGENCE. scr_stream.c's module header (~:42-
- * 47) claims stream ticks "drain after the fiber ready-queue" — the
- * OPPOSITE of what scr_loop_run (:1754-1783) actually does (ticks first,
- * to exhaustion, then microtasks) and the opposite of measured Node. The
- * C IMPLEMENTATION already matches Node; only that one comment is wrong.
- * Not a semantic divergence to register — a documentation bug for
- * whoever next touches scr_stream.c (stream stage A+), left as found.
- *
- * THE RAW-MARKER SEAM (stage B's entry point, unused here). C's ScrNtick
- * is `{ cb; raw; next }` — a real closure OR a bare C function pointer,
- * because scr_stream.c pushes one raw marker per deferred stream emission
- * onto this SAME queue so stream ticks interleave with user nextTicks in
+ * THE RAW-MARKER SEAM (stage B's entry point, unused here). The former C
+ * runtime's queue entry was `{ cb; raw; next }` — a real closure OR a bare
+ * C function pointer, because its stream code pushed one raw marker per
+ * deferred stream emission onto this SAME queue so stream ticks interleave with user nextTicks in
  * true FIFO order (Node: they ARE nextTicks). `enqueueRaw` is that same
  * shape here — a bare `() -> ()` funcref, no closure, no captures — built
  * now so stage B has a queue to push onto; nothing in today's compiler

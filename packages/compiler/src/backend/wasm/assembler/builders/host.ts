@@ -88,11 +88,12 @@ export const buildersHostPart = {
     return this.procField;
   },
 
-  /** INC-26 pass P2's own builder (path.ts) — scr_path.c's posix/win32
-   * families, transcribed. Structurally new (its own `cached()` memo,
-   * its own `%w.path.*` prefix). `readHostStr` reuses process.ts's
-   * existing accessor for the ONE cwd read `resolve`/`win32Resolve`
-   * need (D2 ERRATUM 1 — path.ts owns the once-per-instantiation
+  /** INC-26 pass P2's own builder (path.ts) — the deleted C
+   * runtime's posix/win32 families, transcribed. Structurally new (its
+   * own `cached()` memo, its own `%w.path.*` prefix). `readHostStr`
+   * reuses process.ts's existing accessor for the ONE cwd read
+   * `resolve`/`win32Resolve` need (D2 ERRATUM 1 — path.ts owns the
+   * once-per-instantiation
    * memo, process.ts itself has no cwd cache); the string-vec deps are
    * the SAME `arrayOf(STRING)` VecInfo process.ts's argv already uses. */
   get path(): PathBuilder {

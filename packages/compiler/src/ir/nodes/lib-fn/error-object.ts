@@ -7,7 +7,7 @@
  * global, class, sym, om, console. */
 
 export type IrLibFnErrorObject =
-  /** The runtime-provided Error hierarchy's entry points (scr_error.c).
+  /** The runtime-provided Error hierarchy's entry points.
    * error.new: one borrowed string arg (the message), result an owned (+1)
    * builtin error instance — the result TYPE names which builtin class
    * (backends derive the runtime kind from it). error.ctor: the
@@ -49,7 +49,7 @@ export type IrLibFnErrorObject =
    * (module-tdz.ts) cannot prove the binding initialized. May-throw
    * seed. */
   | "global.tdzCheck"
-  /** `X.name` through a class VALUE (scr_object.c): args[0] is a borrowed
+  /** `X.name` through a class VALUE: args[0] is a borrowed
    * classval; the result is the class object's stored .name string,
    * retained (+1 — the string is an interned immortal, so the retain is a
    * no-op, kept for ownership uniformity). Never throws. A direct
@@ -57,7 +57,7 @@ export type IrLibFnErrorObject =
   | "class.name"
   | "error.ctor"
   | "error.toString"
-  /** `new DOMException(message?, nameOrOptions?)` (scr_error.c): both args
+  /** `new DOMException(message?, nameOrOptions?)`: both args
    * are borrowed dyn values (the lowering passes the dyn undefined for an
    * absent argument, so WebIDL's optionality lives in one place). The
    * runtime ToStrings the message ("" for absent/undefined), resolves the
@@ -67,7 +67,7 @@ export type IrLibFnErrorObject =
    * off-table). Result is an owned (+1) %DOMException. Never throws (dyn
    * ToString is total). */
   | "error.newDom"
-  /** DOMException's own read surface (scr_error.c; %DOMException receivers
+  /** DOMException's own read surface (%DOMException receivers
    * only — borrowed). domCode: the legacy numeric code. domHasCause: the
    * options form's own-property record (`'cause' in e`). domCause: the
    * cause value, +1 (the dyn undefined when absent — matching Node's
@@ -75,7 +75,7 @@ export type IrLibFnErrorObject =
   | "error.domCode"
   | "error.domHasCause"
   | "error.domCause"
-  /** structuredClone of a %DOMException receiver (scr_error.c): WebIDL
+  /** structuredClone of a %DOMException receiver: WebIDL
    * serialization — name/message copy, the legacy code re-derives, cause
    * does not serialize. args are the borrowed receiver and the borrowed
    * options dyn value (the dyn undefined when absent — the shared
@@ -84,7 +84,7 @@ export type IrLibFnErrorObject =
    * +1 %DOMException. */
   | "error.domClone"
   /** `d instanceof TypeError` (and the other BUILTIN error classes) on a
-   * checked-dynamic value (scr_json.c): the from_error cache holds the
+   * checked-dynamic value: the from_error cache holds the
    * dyn↔error identity edge, so the test resolves the runtime error and
    * asks its vtable's stamped preorder interval — exact for every error
    * that crossed the boundary. A dyn object that never came from an
@@ -113,8 +113,8 @@ export type IrLibFnErrorObject =
    * `stack` a dynamic write gave its encoding reads as undefined again.
    * Never throws. */
   | "error.stackReset"
-  /** Object.keys/values/entries over a CHECKED-DYNAMIC receiver
-   * (scr_json.c): the runtime walks the dyn node's own members in JS
+  /** Object.keys/values/entries over a CHECKED-DYNAMIC receiver:
+   * the runtime walks the dyn node's own members in JS
    * own-key order (array-index keys ascending first, then insertion
    * order) and answers a dyn array (entries: an array of [key, value]
    * pairs; values RETAIN the member nodes — reference semantics, like
@@ -151,7 +151,7 @@ export type IrLibFnErrorObject =
    * Symbol(Symbol.iterator))"). The frontend picks by position. */
   | "dyn.packPushSpreadIter"
   | "dyn.assignAll"
-  /** `Object.create(null)` (scr_json.c): a fresh NULL-PROTOTYPE dyn
+  /** `Object.create(null)`: a fresh NULL-PROTOTYPE dyn
    * dictionary. The checked-dynamic tree's OBJ dispatch is already own-member-only —
    * Node's null-proto answer — so the flag's whole job is the observations
    * that SEE the prototype: inspect's "[Object: null prototype]" prefix
@@ -190,7 +190,7 @@ export type IrLibFnErrorObject =
   | "om.dynClass"
   | "dyn.objValues"
   | "dyn.objEntries"
-  /** structuredClone over the checked-dynamic tree (scr_json.c): the JSON-safe subset plus
+  /** structuredClone over the checked-dynamic tree: the JSON-safe subset plus
    * bytes (a fresh copy — a Buffer clones as a plain Uint8Array, like
    * Node), deep. Functions and handle kinds throw the spec's catchable
    * DataCloneError; CYCLES throw the scriptc fence (the checked-dynamic tree cannot

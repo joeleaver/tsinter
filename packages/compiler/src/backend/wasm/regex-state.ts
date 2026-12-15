@@ -22,8 +22,9 @@
  *             splitter emulated by searching from q with the regex's own
  *             bytecode (sticky regexes probe per position)
  *
- * The native lanes run the same algorithms in scr_regex.c, held equal by
- * the regex differential fuzz (packages/compiler/test/regex-state-fuzz.test.ts).
+ * The retired C and LLVM lanes ran the same algorithms in their own C
+ * runtime; the regex differential fuzz now holds this lane to Node
+ * (packages/compiler/test/regex-state-fuzz.test.ts).
  * Positions are UTF-16 indices; a capture that did not participate reads
  * Node's `undefined` in a row and a split piece under undefSlots (the
  * WasmGC lanes — "" only in hand-built IR without it, S064's c/llvm

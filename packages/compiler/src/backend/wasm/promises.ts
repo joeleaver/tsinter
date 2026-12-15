@@ -28,7 +28,7 @@
  * singly-linked ledger; observing it (an await that re-throws, or a
  * subscribe that lands on it) sets `observed`. When the queue is empty and
  * `_start` is done, the report walks the ledger for the FIRST unobserved
- * rejection — scr_async.c's shape, prints once — writes Node's
+ * rejection — the former C runtime's shape, prints once — writes Node's
  * "Unhandled promise rejection: <reason>" to stderr, and TRAPS: the trap
  * is this tier's exit-1 channel (SEMANTICS.md S007, S010).
  *

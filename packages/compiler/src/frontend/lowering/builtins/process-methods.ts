@@ -257,8 +257,8 @@ import { writeCallbackThunk } from "./process-properties.js";
       const signo = event !== null ? own(SIGNALS, event) : undefined;
       // 'unhandledRejection': the listener crosses as a dyn function and
       // the completed-checkpoint report dispatches it (reason, promise) per
-      // never-observed rejection instead of printing and exiting 1
-      // (scr_async.c). `once` auto-removes after one delivery and
+      // never-observed rejection instead of printing and exiting 1.
+      // `once` auto-removes after one delivery and
       // `off`/`removeListener` remove by closure identity — the warning
       // registry's story. 'rejectionHandled' is the sibling registry:
       // a handler attached after delivery fires it once, synchronously

@@ -7,7 +7,7 @@ import { BOOL, F64, FSWATCHER_T, IrExpr, STRING, SrcLoc, VOID } from "../../../i
 import { optionMember } from "./args.js";
 
 /** `fs.watch(path[, options][, listener])` → the fs.watch libCall
-   * (scr_watch.c — kqueue EVFILT_VNODE on the opened path; an unopenable
+   * (wasm-native's host is wn_watch.c; an unopenable
    * path THROWS Node's fs error synchronously, the polling-fallback catch
    * shape). The listener fires with "rename"/"change" and takes zero
    * parameters or the eventType string — the filename parameter has no

@@ -6,8 +6,8 @@
  * builder under an existing name).
  *
  * date.toISOString and date.utc are pure arithmetic (Howard Hinnant's
- * civil-from-days / days-from-civil, shared with `scr_lib.c`'s
- * scr_date_to_iso / scr_days_from_civil / scr_date_utc — 369c379d). Both
+ * civil-from-days / days-from-civil, as the deleted C runtime's
+ * date-to-ISO / days-from-civil / UTC helpers did — 369c379d). Both
  * directions are kept in i32: the day count a millisecond time value can
  * ever produce is bounded by TimeClip to |days| <= 1e8 (scr_date_to_iso's
  * own comment), and date.utc's own pre-TimeClip safety bound (|ym| <= 1e6)

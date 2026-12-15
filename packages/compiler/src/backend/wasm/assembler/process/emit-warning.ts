@@ -260,8 +260,8 @@ export const processEmitWarningPart = {
     // %Error instance, `instanceof Error` true, `constructor === Error`,
     // through the tier's EXISTING dyn error encoding (dyn.ts's
     // `fromError()`, the SAME "%error"-marked OBJ `caughtToDyn` mints for
-    // a caught exception — rev's pre-read location, scr_async_dyn.c:
-    // 430-440's C shape). An Error warning (isPos0Err) IS ALREADY that
+    // a caught exception — rev's pre-read location, the deleted
+    // C runtime's shape). An Error warning (isPos0Err) IS ALREADY that
     // encoding (POS0 arrived boxed by `dcMessageArg`'s own error-rooted
     // `dynFrom`) — reused AS-IS, keeping its own identity and name,
     // TYPE ignored entirely (R-10). A string warning builds a FRESH

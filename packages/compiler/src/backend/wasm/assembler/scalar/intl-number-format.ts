@@ -24,9 +24,9 @@ export const intlNumberFormatPart = {
   },
 
   /** `%w.intlNumFormatEnUs(x) -> str` — `intl.numFormatEnUs`
-   * (validate.ts's `[F64]->STRING`, INC-25 P6 D-4; scr_lib.c's
-   * `scr_intl_num_format_en_us` ~3702 + `scr_dec_inc` ~3679 +
-   * `scr_f64_digits`/scr_number.c ~34, this file's own CP1 §(h)). NEVER
+   * (validate.ts's `[F64]->STRING`, INC-25 P6 D-4; the deleted C
+   * runtime's en-US formatter + its decimal increment + its shortest-
+   * digits helper, this file's own CP1 §(h)). NEVER
    * throws. Shortest digits via `%w.d2d` UNCONDITIONALLY (toExponential's
    * own precedent — never the small-int fast path), half-up rounding at
    * decimal position `n+3` with carry, ±0/NaN/±∞ special-cased first
@@ -66,8 +66,8 @@ export const intlNumberFormatPart = {
         this.pushStrLitInto(c, "NaN");
         c.return_();
         c.end();
-        // sign bit, BEFORE the zero check (scr_lib.c's own order: signbit(x)
-        // then the x==0 arm reads it — -0 must print "-0", so this cannot
+        // sign bit, BEFORE the zero check (the C runtime's order: signbit(x)
+        // then the x==0 arm read it — -0 must print "-0", so this cannot
         // reuse toExponential's own zero-drops-the-sign convention).
         c.localGet(X);
         c.i64ReinterpretF64();
@@ -356,7 +356,7 @@ export const intlNumberFormatPart = {
         // assemble: sign, integer digits (zero-padded past k, comma every
         // three), then the trimmed fraction. 512 covers the 309-digit
         // DBL_MAX row plus its ~103 commas, sign and decimal point
-        // (scr_lib.c's own `out[512]` bound).
+        // (the deleted C runtime's own `out[512]` bound).
         c.i32Const(512);
         c.arrayNewDefault(strType);
         c.localSet(OUT);

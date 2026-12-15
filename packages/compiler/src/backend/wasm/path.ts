@@ -1,9 +1,9 @@
 /* INC-26 pass P2 (brief-p2-v2.md 89fd68aa; design-host-v7.txt cccf7d6e
- * §3.1/§5; cp1-plan-p2.txt 3a5721e2) — the path family: scr_path.c's two
- * function-by-function ports (posix, win32), transcribed into the tier's
- * `(array i16)` UTF-16 string idiom. A pure TRANSCRIPTION, not a host
- * contract (uri.ts is the precedent for that shape): no new import, no
- * register entry — scr_path.c's own header says "Nothing here throws:
+ * §3.1/§5; cp1-plan-p2.txt 3a5721e2) — the path family: the deleted C
+ * runtime's two function-by-function ports (posix, win32), transcribed into
+ * the tier's `(array i16)` UTF-16 string idiom. A pure TRANSCRIPTION, not a
+ * host contract (uri.ts is the precedent for that shape): no new import, no
+ * register entry — the C runtime's path unit said "Nothing here throws:
  * these are pure string algorithms" (resolve consults getcwd like Node's,
  * modelled here by a HOST read, not a throw).
  *
@@ -28,14 +28,14 @@
  *
  * THE SHORT-CIRCUIT AUDIT (design §5.4, brief §3B): `i32.and`/`i32.or` do
  * NOT short-circuit (uri.ts's own lesson, INC-25 P5). Every `&&`/`||` in
- * scr_path.c whose right operand indexes a buffer, dereferences a pointer,
- * or calls a function is transcribed as a nested `if` (or an equivalent
- * branch/guard reordering), never a bare `i32.and`/`i32.or` — the audit
- * table (impl-p2/findings-p2.txt) enumerates all 105 occurrences (the
- * population corrected from the design's raw 106/84 by excluding one
- * PROSE occurrence inside a comment at scr_path.c:943; CP1 §4/DECISIONS.md)
- * and cites the exact site in this file that discharges (or need not
- * discharge — NOT-APPLICABLE) each one.
+ * the C runtime's path unit whose right operand indexes a buffer,
+ * dereferences a pointer, or calls a function is transcribed as a nested
+ * `if` (or an equivalent branch/guard reordering), never a bare
+ * `i32.and`/`i32.or` — the audit table (impl-p2/findings-p2.txt) enumerates
+ * all 105 occurrences (the population corrected from the design's raw
+ * 106/84 by excluding one PROSE occurrence inside a comment in that C
+ * source; CP1 §4/DECISIONS.md) and cites the exact site in this file that
+ * discharges (or need not discharge — NOT-APPLICABLE) each one.
  */
 import { Code } from "./code.js";
 import { I32, ModuleBuilder, type ValType } from "./module.js";
