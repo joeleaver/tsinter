@@ -10201,10 +10201,12 @@ member read or method call there stayed a live dynamic read of the result
 this changes nothing observable. Any other value (one dynamic code built,
 or a fresh record or array that a function stored on the global object
 returned) now ends at this note's fence where `f().length` or `f().x` read
-it and ran on, as the binding form already did. Where the rest of the
-chain reads a callable member of a record (a method signature or a
-function-typed field: `f().m()`, `f().o.map(cb)`) or goes through a type
-with no typed form, the whole chain keeps the live read. **Tested by:** corpus
+it and ran on, as the binding form already did. Where the `.name` reads
+and calls above the result (the steps a live chain takes; an optional link
+or an element access ends it, as before) read a callable member of a
+record (a method signature or a function-typed field: `f().m()`,
+`f().o.map(cb)`) or go through a type with no typed form, those steps stay
+the live read. **Tested by:** corpus
 `3170-ambient-call-receiver`; AGV-07, AGV-08.
 
 **Amendment (PR A, wasm and wasm-native, TypeScript sources; Joe's ruling
