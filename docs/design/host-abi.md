@@ -1424,7 +1424,7 @@ cut: Node validates it and throws, and so does the module).
   (export "_loop" (func (param f64) (result f64)))  [event modules only,
                                                      INSTEAD of _tick]
   (export "_status" (func (result i32)))  [top-level-await / process.exitCode modules only]
-  (export "_fenced" (func (result i32)))  [modules with a run-time fence only]
+  (export "_fenced" (func (result i32)))  [modules that contain a run-time fence only]
   (export "memory" (memory))          — where write's bytes live.
 
 THE EVENT LOOP. `_start` runs the program to its first checkpoint: the
@@ -1530,8 +1530,8 @@ it earlier answers about a program that is still running. A trap
 overrides it: the program is already dead with exit 1, and a rejected
 root traps rather than answering here.
 
-`_fenced()` exists ONLY in a program module that can reach a run-time
-fence (SEMANTICS.md S122), and answers 1 once a fence has printed its
+`_fenced()` exists ONLY in a program module that contains a run-time
+fence (SEMANTICS.md S122), reachable or not, and answers 1 once a fence has printed its
 `tsinter: unsupported: …` line and is about to trap, else 0. The trap is
 still exit 1; a host that prints text of its own for a trap (the
 wasm-native runner's V8 wording, S117 (d)) asks `_fenced()` first and

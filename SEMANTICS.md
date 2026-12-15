@@ -7256,8 +7256,9 @@ spelled in the expected object is a fresh object and stays Node-exact) — but i
 one of two places:
 - **At build time, when the value is visibly global or sticky.** An identifier bound by a `const` whose
   initializer is a regex literal with `g` or `y` (through parentheses, type assertions, `satisfies`, a
-  non-null `!` and an import's alias — GH #585) refuses the build: SC1090, `assert.throws with a shape key holding a global or sticky regex value
-  is not supported yet` (`assert.rejects …` for that surface), at the value
+  non-null `!` and an import's alias — GH #585) refuses the build: SC1090, `assert.throws with a shape
+  key holding a global or sticky regex value is not supported yet` (`assert.rejects …` for that surface),
+  at the value
   (`lowering/assert/throws-expected.ts`). The refusal does not depend on whether the callback throws, so
   a program Node runs to completion because its callback never throws, or because the one comparison
   passes, is refused too: the construct is out of the tier, not just its failing run.
@@ -10965,9 +10966,9 @@ handling opcodes, so a trap is uncatchable — abi.ts). The fence's line is
 the whole report: before trapping, the module sets its `_fenced` export
 (docs/design/host-abi.md), and the wasm-native runner, which prints V8's
 trap text for any other trap (S117 (d)), prints nothing after it (GH
-#585; until then it added `RuntimeError: unreachable`). Where an entry here still describes one of these as throwing a
-"named", "loud" or "catchable" `Error`, read "ends the program, as S122
-says".
+#585; until then it added `RuntimeError: unreachable`). Where an entry
+here still describes one of these as throwing a "named", "loud" or
+"catchable" `Error`, read "ends the program, as S122 says".
 
 **The ruling (GH #86 review, Joe as lead):** an error is catchable ONLY
 where Node also throws at that point — and then it is Node's error: the

@@ -230,6 +230,33 @@ try {
     });
   });
 
+  test("a fence that is built but never reached leaves other traps' text alone on wasm-native (GH #585)", async () => {
+    // The fence helper is in the module (check's shape key), but the
+    // program ends on an uncaught error instead: `_fenced` still answers 0,
+    // so the runner prints its trap text after the uncaught report as for
+    // any other trap (SEMANTICS.md S117 (d)).
+    const source = `import assert from "node:assert";
+function check(re: RegExp): void {
+  assert.throws(() => { throw new Error("boom"); }, { message: re });
+}
+if (process.argv.length > 99) check(/boom/g);
+console.log("before");
+throw new TypeError("m");
+`;
+    const bin = await build("shape-re-unreached-fence", source);
+    const err = await execFileAsync(bin, []).then(
+      () => {
+        throw new Error("expected the uncaught TypeError to end the program");
+      },
+      (e: Error & { code?: number; stdout?: string; stderr?: string }) => e,
+    );
+    expect(err.code).toBe(1);
+    expect(err.stdout).toBe("before\n");
+    expect(err.stderr).toContain("TypeError: m");
+    expect(err.stderr).not.toContain("tsinter: unsupported");
+    expect(err.stderr!.endsWith("\nRuntimeError: unreachable\n")).toBe(true);
+  });
+
   test("a literal outside the tier refuses the build by the wasm tier's key", async () => {
     // tsc's parser (and V8) accept 300 capture groups; the one regex
     // compiler fences captures at 255 (SEMANTICS.md S102), and the native
