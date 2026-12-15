@@ -44,6 +44,9 @@
  * fence for anything else (a value dynamic code built, a view of another
  * type): the same exit every dynamic value takes into such a slot, never a
  * copy that writes or identity tests could tell from the original.
+ * A call whose result is such a value ends the chain (endsAtResult): used
+ * directly as a receiver (`f().map(cb)`), it takes the same exit as `const
+ * r = f()`, and the member access lowers on the typed value.
  *
  * A use whose finished value has no checked conversion (an interface of
  * methods held as a value, an unregistered class) keeps the never-defined
@@ -77,6 +80,7 @@ import { locOf } from "../program.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { BOOL, DYN, JSVAL, STRING, VOID, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import { globalObjectValue } from "./objmodel/builtin-box.js";
+import { soleValueArm } from "./unit-arm-exit.js";
 import { omActive } from "./objmodel/shared.js";
 import { viewableClass } from "./class-views.js";
 import { isStrictCodeAt } from "./calls/fn-decls.js";
@@ -108,6 +112,20 @@ function stripAssertions(e: ts.Expression): ts.Expression {
     }
     return x;
   }
+}
+
+/** The expression `e` is the receiver or callee of (through parens and
+ * assertions, as chainOf strips them), or undefined. */
+function outerOf(e: ts.Expression): ts.Expression | undefined {
+  let p: ts.Node | undefined = e.parent;
+  let inner: ts.Node = e;
+  while (p !== undefined && (ts.isParenthesizedExpression(p) || ts.isNonNullExpression(p) || ts.isAsExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertion(p))) {
+    inner = p;
+    p = p.parent;
+  }
+  if (p === undefined) return undefined;
+  if ((ts.isPropertyAccessExpression(p) || ts.isCallExpression(p)) && p.expression === inner) return p;
+  return undefined;
 }
 
 function parentOf(n: ts.Node): ts.Node | undefined {
@@ -204,14 +222,54 @@ function chainOf(L: Lowerer, e: ts.Expression): Chain | null {
     if (x.questionDotToken !== undefined || !ts.isIdentifier(x.name)) return null;
     if (globalThisAmbientMember(L, x)) return { kind: "gprop", node: x, id: x.name };
     const base = chainOf(L, x.expression);
-    return base === null ? null : { kind: "get", node: x, name: x.name.text, base };
+    return base === null || endsAtResult(L, base) ? null : { kind: "get", node: x, name: x.name.text, base };
   }
   if (ts.isCallExpression(x)) {
     if (x.questionDotToken !== undefined || x.arguments.some(ts.isSpreadElement)) return null;
     const base = chainOf(L, x.expression);
-    return base === null ? null : { kind: "call", node: x, base };
+    return base === null || endsAtResult(L, base) ? null : { kind: "call", node: x, base };
   }
   return null;
+}
+
+/** Does the chain end at `base`, a call whose result is a record, an array
+ * or a viewable class instance (alone or with `undefined`/`null`)? Such a
+ * result is a value, not a live path into the global object: it crosses
+ * into its declared type through the own-view exit (ambient-own-view.ts),
+ * exactly as when the program binds it to a local first, and the member
+ * reads, method calls and element accesses on it lower on that typed value
+ * (SEMANTICS.md S115, ambient-global note). The live chain stays when the
+ * typed lowering has nothing to run over the rest of it (liveRestAbove). */
+function endsAtResult(L: Lowerer, base: Chain): boolean {
+  if (base.kind !== "call") return false;
+  const t = useTypeOf(L, base.node);
+  if (t === undefined || t === null || !crossesAsOwnView(L, t)) return false;
+  return !liveRestAbove(L, base.node);
+}
+
+/** Along the `.name` reads and calls above `call` that the live chain
+ * would claim (chainOf's shapes), is there a read the typed value cannot
+ * serve: one off a receiver whose type has no typed form, or a callable
+ * member (a method signature, possibly generic, or a function-typed field)
+ * of a record, which holds no method to call? Those keep the whole chain
+ * live, as before call results ended it (corpus 2591: a never-defined
+ * global's `chain(1).map(cb)` throws Node's ReferenceError). */
+function liveRestAbove(L: Lowerer, call: ts.CallExpression): boolean {
+  let cur: ts.Expression = call;
+  for (;;) {
+    const p = outerOf(cur);
+    if (p !== undefined && ts.isPropertyAccessExpression(p) && p.questionDotToken === undefined && ts.isIdentifier(p.name)) {
+      const recv = L.mapTypeOf(L.typeOf(cur));
+      if (recv === null) return true;
+      const arm = recv.kind === "union" ? soleValueArm(L, recv.unionId) : recv;
+      if (arm !== null && arm.kind === "record" && L.checker.getCallSignatures(L.typeOf(p)).length > 0) return true;
+      cur = p;
+    } else if (p !== undefined && ts.isCallExpression(p) && p.questionDotToken === undefined && !p.arguments.some(ts.isSpreadElement)) {
+      cur = p;
+    } else {
+      return false;
+    }
+  }
 }
 
 function rootOf(c: Chain): ts.Identifier {
@@ -322,13 +380,19 @@ export function ambientGlobalReadable(L: Lowerer, e: ts.Expression): boolean {
   if (c === null) {
     // a chain shape this module does not claim (an optional link, an
     // element access, `new`, a tagged template) over a root that crosses
-    let r = stripAssertions(e);
+    const top = stripAssertions(e);
+    let r = top;
     for (;;) {
+      // a call the chain ends at (endsAtResult): that call is the claimed use
+      if (r !== top && ts.isCallExpression(r)) {
+        const rc = chainOf(L, r);
+        if (rc !== null && endsAtResult(L, rc)) return true;
+      }
       if (ts.isPropertyAccessExpression(r) || ts.isElementAccessExpression(r) || ts.isCallExpression(r) || ts.isNewExpression(r)) r = stripAssertions(r.expression);
       else if (ts.isTaggedTemplateExpression(r)) r = stripAssertions(r.tag);
       else break;
     }
-    return ts.isIdentifier(r) && r !== stripAssertions(e) && ambientGlobalSymbolOf(L, r) !== null && useTypeOf(L, r, false) !== undefined;
+    return ts.isIdentifier(r) && r !== top && ambientGlobalSymbolOf(L, r) !== null && useTypeOf(L, r, false) !== undefined;
   }
   // A root composed over (its chain's ordinary lowering on the typed root)
   // crosses by value only: a heap-typed root's own-view exit serves the

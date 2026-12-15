@@ -10198,6 +10198,24 @@ stopped by name when the global was defined. **Tested by:** corpus
 `3061-ambient-global-own-views`;
 `packages/compiler/test/ambient-global-own-views.test.ts` (AGV-01..06).
 
+*Call results as receivers (2026-12-15, Playweft's mesh.ts).* A call's
+result used directly as a receiver (`f().map(…)`, `f().x`, `pw.ray(…).hit`)
+lands in its declared type exactly as `const r = f()` does: a record, array
+or viewable-class result takes the own-view exit above, and the member
+read, method call or element access runs on that typed value. Before, a
+member read or method call there stayed a live dynamic read of the result
+(element access already took the exit). For a value the program shared
+this changes nothing observable. Any other value (one dynamic code built,
+or a fresh record or array that a function stored on the global object
+returned) now ends at this note's fence where `f().length` or `f().x` read
+it and ran on, as the binding form already did. Where the `.name` reads
+and calls above the result (the steps a live chain takes; an optional link
+or an element access ends it, as before) read a callable member of a
+record (a method signature or a function-typed field: `f().m()`,
+`f().o.map(cb)`) or go through a type with no typed form, those steps stay
+the live read. **Tested by:** corpus
+`3170-ambient-call-receiver`; AGV-07, AGV-08.
+
 **Amendment (PR A, wasm and wasm-native, TypeScript sources; Joe's ruling
 of 2026-12-11).** TypeScript lets you write `const xs = []` with no
 annotation and then push into it. tsc declares that binding `any[]`, but

@@ -9281,6 +9281,12 @@
     "<repo>/tests/diagnostics/proto-literal-fences.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/3170-ambient-call-receiver.ts": {
+   "order": [
+    "<repo>/tests/corpus/3170-ambient-call-receiver.ts"
+   ],
+   "diags": []
   }
  }
 }
