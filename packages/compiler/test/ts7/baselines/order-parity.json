@@ -9191,6 +9191,12 @@
     "<repo>/tests/corpus/3145-typed-ctor-generic-value.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/3160-record-fn-self-signature.ts": {
+   "order": [
+    "<repo>/tests/corpus/3160-record-fn-self-signature.ts"
+   ],
+   "diags": []
   }
  }
 }
