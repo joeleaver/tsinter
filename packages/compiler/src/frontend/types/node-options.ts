@@ -5,13 +5,8 @@ import * as ts from "../ts7/adapter.js";
 import { type IrType, arrayOf, bytesOf, DYN, F64, NULL_T, STRING, typeKey, UNDEFINED_T } from "../../ir/nodes.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
 import { isDeclaredInAmbientModule } from "./provenance.js";
+import { isArrayLikeMemberType } from "./array-like.js";
 
-/** A record field, index-signature value or tuple element typed exactly
- * `unknown` or `object` on the one-world lanes: the slot keeps the
- * checked-dynamic slot type (DYN) — the shape needs a slot, and DYN and
- * jsval are one runtime value (the same \$dyn reference, shared: storing a
- * dynamic value there copies nothing). `any` members keep unit H's
- * absorb (the whole composite is the island value). */
 /** The Node OPTION RECORDS: @types/node (or shipped-fallback) interfaces
  * that are pure input option bags — the program builds them (literals,
  * spreads, typed consts and parameters) and only a lowered call of the
@@ -138,8 +133,17 @@ export function nodeOptionMemberSlot(name: string, ctx: TypeMapperCtx): IrType |
   }
 }
 
+/** A record field, index-signature value or tuple element typed exactly
+ * `unknown` or `object` on the one-world lanes: the slot keeps the
+ * checked-dynamic slot type (DYN) — the shape needs a slot, and DYN and
+ * jsval are one runtime value (the same \$dyn reference, shared: storing a
+ * dynamic value there copies nothing). `any` members keep unit H's
+ * absorb (the whole composite is the island value). A member typed the
+ * standard library's `ArrayLike<T>` (optional, or with a null arm) keeps
+ * the same slot (array-like.ts). */
 export function slotOfMember<T extends IrType | null>(memberTs: ts.Type, mapped: T, ctx: TypeMapperCtx): T | IrType {
   if (ctx.sharedDynamic !== true || mapped === null || mapped.kind !== "jsval") return mapped;
   if ((memberTs.flags & (ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive)) !== 0) return DYN;
+  if (isArrayLikeMemberType(memberTs, ctx)) return DYN;
   return mapped;
 }
