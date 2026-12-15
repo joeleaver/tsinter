@@ -5,6 +5,7 @@ import { describe, expect, test } from "vitest";
 import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { Assembler } from "../src/backend/wasm/emitter.js";
 import { ASSEMBLER_INIT_FIELDS } from "../src/backend/wasm/assembler/init.js";
+import { AssemblerConstructed } from "../src/backend/wasm/assembler/fields/constructed.js";
 import { inlineArrayCallbacks } from "../src/backend/wasm/inline-hof.js";
 import { lowerResumableFunctions } from "../src/backend/wasm/statemachine.js";
 import { VOID, type IrModule, type SrcLoc } from "../src/ir/nodes.js";
@@ -444,5 +445,11 @@ describe("an Assembler instance", () => {
     const asm = emptyAssembler();
     expect(ASSEMBLER_INIT_FIELDS.length).toBeGreaterThan(0);
     expect(ASSEMBLER_INIT_FIELDS.filter((f) => !Object.hasOwn(asm, f) || asm[f] === undefined)).toEqual([]);
+    // And the list names every field constructed.ts declares (each is an
+    // own property of a bare AssemblerConstructed under define semantics),
+    // so a new `!` field left out of initAssembler cannot pass unchecked.
+    const declared = Object.keys(new AssemblerConstructed());
+    expect(declared.length).toBeGreaterThan(0);
+    expect(declared.filter((f) => !(ASSEMBLER_INIT_FIELDS as readonly string[]).includes(f))).toEqual([]);
   });
 });

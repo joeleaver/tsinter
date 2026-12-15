@@ -232,6 +232,8 @@ export class AssemblerConstructed {
   readonly viewsLive!: boolean;
   /** SEMANTICS.md S156: some view carries an integrity accessor. */
   readonly viewIntegLive!: boolean;
+  /** SEMANTICS.md S161: some record view carries inherited keys. */
+  readonly viewInhLive!: boolean;
   /** Unit A2: the module defines an island getter (jsOp defineGetter). */
   readonly accessorsLive!: boolean;
   /** Unit A2: the module calls the island's `Object.create`. */

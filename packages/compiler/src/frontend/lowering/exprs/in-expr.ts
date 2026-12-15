@@ -30,6 +30,7 @@ import { probeLowerDyn } from "./probes.js";
 import { asDynOperand } from "./unary.js";
 import { undefThrowGuard } from "./undef-guards.js";
 import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.js";
+import { lowerProtoIn } from "../proto-literal/reads.js";
 
 /** `"key" in v` — the key-presence test. Three lowered receivers:
    * process.env (getenv(3) presence — Node-exact, an empty value still
@@ -53,6 +54,9 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
       return lowerPrivateIn(L, expr, expr.left, loc);
     }
     fenceNodeClassKeyWalk(L, L.mapTypeOf(L.typeOf(expr.right)), expr.right, "the 'in' operator");
+    // SEMANTICS.md S161: a prototype literal's method names.
+    const proto = lowerProtoIn(L, expr, loc);
+    if (proto !== undefined) return proto;
     // Compile-time-known STRING keys fold — literals, and the same
     // const/enum-literal and template folding computed property keys get
     // (foldedStringKeyOf); runtime-valued keys keep the fence.

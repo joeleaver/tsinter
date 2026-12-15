@@ -125,6 +125,9 @@ export const exprDispatchPart = {
         return this.emitTypedLevel(e);
       case "typedDefined":
         return this.emitTypedDefined(e);
+      // SEMANTICS.md S161: a prototype literal's slot (same part).
+      case "recordProto":
+        return this.emitRecordProto(e);
       case "arrExtras":
         return this.emitArrExtras(e);
       case "dynInvoke":

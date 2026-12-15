@@ -272,7 +272,11 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
   // the member walk below; see the comments there.
   const computed = widened.isIntersectionType() || isMappedShape(widened);
   {
-    const props = checker.getPropertiesOfType(widened);
+    // SEMANTICS.md S161: a prototype literal's interface is its data. Its
+    // methods live on the literal (proto-literal.ts), behind the record's
+    // hidden prototype id, so they take no field.
+    const proto = widenedSym === undefined || computed ? undefined : ctx.protoLiterals?.ofIface(widenedSym);
+    const props = checker.getPropertiesOfType(widened).filter((p) => proto === undefined || !proto.methods.has(p.name));
     // A computed shape with NO members is not a real empty record: inside a
     // generic body `Partial<T>` resolves to no members at all (keyof T is
     // still unknown there) — interning `{}` would be silently wrong. The

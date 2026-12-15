@@ -149,6 +149,14 @@ export type IrExprClass =
    * only while the level is 0 (a refused sloppy write added nothing).
    * With `word` (n > 0), the store goes to the n-th spill word instead
    * (`typedLevel`). Nothing where nothing reads the level. */
+  /** A prototype literal's hidden slot on a typed record (SEMANTICS.md
+   * S161; frontend/types/proto-literal.ts): `value` (borrowed) is a record
+   * whose shape some prototype literal's interface maps to. Without `set`,
+   * the bool "the record's prototype is literal `proto`" (ids from 1; a
+   * record no `Object.setPrototypeOf` reached holds 0). With `set`, stores
+   * `proto` (void). The id rides the record's S156 level slot, below the
+   * level (backend/wasm/assembler/integrity/typed-integrity.ts). */
+  | { kind: "recordProto"; value: IrExpr; proto: number; set?: true; type: IrType; loc: SrcLoc }
   | { kind: "typedDefined"; value: IrExpr; set: number; keep: number; word?: number; guarded?: true; type: IrType; loc: SrcLoc }
   /** Array-extending interfaces (frontend/lowering/array-extras/): the
    * EXTRAS TABLE of the array or tuple `value` (borrowed), the dynamic

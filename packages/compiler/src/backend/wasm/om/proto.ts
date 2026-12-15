@@ -168,6 +168,17 @@ export const omProtoPart = {
       c.structGet(dynT, DYN_KIND);
       c.localSet(K);
       this.k.arm(c, K, [DK.OBJ], () => {
+        // SEMANTICS.md S161: a view of a record whose prototype is a
+        // prototype literal, which dynamic code never holds as a value.
+        if (this.d.viewInhLive) {
+          c.localGet(0);
+          c.call(this.d.viewInhSet());
+          c.ifVoid();
+          this.k.deps.fence(c, (x) => this.lit(x, "Dynamic code reading the prototype of a value shared from typed code, whose prototype is a prototype literal, is not supported yet (SEMANTICS.md S161)"));
+          c.refNull(dynT);
+          c.return_();
+          c.end();
+        }
         // GH #238: an error's encoding (the GH #137 marker) answers the
         // prototype of its exact builtin kind — Error, TypeError,
         // RangeError, SyntaxError; any other class (a program's own

@@ -18,6 +18,7 @@ import {
 import { deadUnmappableBinding, nullishGenericBindingUnitOf } from "../calls/nullish-bindings.js";
 import { implicitLocalFnInfoOf, implicitLocalFnNodeOf } from "../calls/implicit-instances.js";
 import { numericIteratorSourceOf, provenanceElidedConstDecl } from "../stmts/var-statement.js";
+import { isProtoLiteralDecl } from "../proto-literal/methods.js";
 import { streamClassAliasDecl } from "../stream/module-calls.js";
 import { bindingNeverWritten, stdlibGlobalAliasDecl } from "../surfaces/provenance.js";
 import { trapDeclRootOf } from "../namespaces/ambient-reads.js";
@@ -43,6 +44,10 @@ export function collectStoragelessDecl(
   // probes below would otherwise claim the call-initializer shape
   // and put its fences on the build.
   if (provenanceElidedConstDecl(L, decl)) return true;
+  // SEMANTICS.md S161: a prototype literal is never a value. Its methods
+  // are module functions and its one use, setPrototypeOf, names it
+  // statically (proto-literal/).
+  if (isProtoLiteralDecl(L, decl)) return true;
   // A stored built-in numeric value iterator has no first-class
   // global representation. Its same-%init for-of uses are backed by
   // hidden source/cursor/done locals registered when the declaration

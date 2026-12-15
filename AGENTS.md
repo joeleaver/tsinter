@@ -70,8 +70,8 @@ refusal) for every module the wasm lane emits. Its base must include U0's
 A class too large for one file is split into parts: the wasm emitter's
 `Assembler` (`backend/wasm/emitter.ts`) keeps its constructor and a few
 fields (the others are in state base classes under
-`backend/wasm/assembler/fields/`, and its construction is `initAssembler` in
-`backend/wasm/assembler/init.ts`), and part files under `backend/wasm/assembler/` each export
+`backend/wasm/assembler/fields/`, and its construction is
+`initAssembler` in `backend/wasm/assembler/init.ts`), and part files under `backend/wasm/assembler/` each export
 an object of methods that `installPart` (`packages/compiler/src/partial-class/install-part.ts`, whose
 header shows the pattern) puts on the prototype. Members are public (a part
 is outside the class body); the class is not exported from the package.

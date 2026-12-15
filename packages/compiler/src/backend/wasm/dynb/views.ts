@@ -20,6 +20,7 @@ import {
   VIEW_F1,
   VIEW_F2,
   VIEW_F3,
+  VIEW_F5,
   EQ_HEAP,
 } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
@@ -56,14 +57,16 @@ export const dynViewsPart = {
       { storage: this.dynRef(), mutable: false },
       { storage: this.dynRef(), mutable: false },
       { storage: this.dynRef(), mutable: false },
+      // VIEW_F5, only where some view carries inherited keys
+      ...(this.viewInhLive ? [{ storage: this.dynRef(), mutable: false }] : []),
     ]);
     return this.viewType;
   },
 
   /** Box a view: the static value (`pushToken`), the type key's interned
-   * id, the label, and the accessor FUNC boxes by slot (VIEW_F0..F4; an
-   * absent one is null: a record's has, VIEW_F3, and a view's integ,
-   * VIEW_F4, where it has none). */
+   * id, the label, and the accessor FUNC boxes by slot (VIEW_F0..F5; an
+   * absent one is null: a record's has, VIEW_F3, a view's integ, VIEW_F4,
+   * and a record's inherited keys, VIEW_F5, where it has none). */
   boxView(
     c: Code,
     record: boolean,
@@ -77,7 +80,7 @@ export const dynViewsPart = {
     pushToken(c);
     c.i32Const(sig);
     pushLabel(c);
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < (this.viewInhLive ? 6 : 5); i++) {
       const f = pushFns[i];
       if (f) f(c);
       else c.refNull(this.dynT());
@@ -128,9 +131,10 @@ export const dynViewsPart = {
     c.end();
   },
 
-  /** Leaves i32: is local `d` a class-instance view (class-views.ts) whose
-   * prototype chain has the method or getter named by the string in
-   * local `k` — `k in d` beyond the own fields. */
+  /** Leaves i32: is local `d` a record view whose prototype chain has
+   * the member named by the string in local `k` — `k in d` beyond the own
+   * fields: a class instance's method or getter (class-views.ts), or a
+   * prototype literal's method (VIEW_F5, SEMANTICS.md S161). */
   classViewHasMember(c: Code, d: number, k: number): void {
     if (!this.viewsLive) {
       c.i32Const(0);
@@ -153,6 +157,12 @@ export const dynViewsPart = {
     c.call(this.viewCall(1));
     c.call(this.truthy());
     c.end();
+    if (this.viewInhLive) {
+      c.localGet(d);
+      c.localGet(k);
+      c.call(this.viewInhHas());
+      c.i32Or();
+    }
     c.else_();
     c.i32Const(0);
     c.end();
@@ -317,6 +327,98 @@ export const dynViewsPart = {
       c.call(this.viewCall(1));
       c.drop();
       this.mb.setBody(idx, [], c.bytes());
+    });
+  },
+
+  /** %w.dyn.viewInhHas(d, k) → i32: is k among record view d's inherited
+   * enumerable keys (VIEW_F5; 0 where the view has no such accessor, or
+   * the accessor threw: the caller's pending check follows). */
+  viewInhHas(): number {
+    return this.cached("viewInhHas", [this.dynRef(), this.deps.strRef()], [I32], (idx) => {
+      const c = new Code();
+      const D = 2;
+      const V = 3;
+      const I = 4;
+      c.localGet(0);
+      c.call(this.viewInhKeys());
+      c.localTee(D);
+      c.refIsNull();
+      c.ifVoid();
+      c.i32Const(0);
+      c.return_();
+      c.end();
+      this.arrPayload(c, (x) => x.localGet(D));
+      c.localSet(V);
+      c.block();
+      c.loop();
+      c.localGet(I);
+      this.arrLen(c, (x) => x.localGet(V));
+      c.i32GeU();
+      c.brIf(1);
+      this.arrOwn(c, (x) => x.localGet(V), (x) => x.localGet(I), "keys");
+      c.structGet(this.dynT(), DYN_REF);
+      emitFlatCast(c, this.deps.strType());
+      c.localGet(1);
+      c.call(this.deps.strEq());
+      c.ifVoid();
+      c.i32Const(1);
+      c.return_();
+      c.end();
+      c.localGet(I);
+      c.i32Const(1);
+      c.i32Add();
+      c.localSet(I);
+      c.br(0);
+      c.end();
+      c.end();
+      c.i32Const(0);
+      this.mb.setBody(idx, [this.dynRef(), this.arrRef(), I32], c.bytes());
+    });
+  },
+
+  /** %w.dyn.viewInhKeys(d) → record view d's inherited enumerable keys
+   * (VIEW_F5), a fresh ARR; null where d is no record view with that
+   * accessor, or with an exception pending. Only where viewInhLive. */
+  viewInhKeys(): number {
+    return this.cached("viewInhKeys", [this.dynRef()], [this.dynRef()], (idx) => {
+      const c = new Code();
+      this.isView(c, (x) => x.localGet(0));
+      c.i32Eqz();
+      c.ifVoid();
+      c.refNull(this.dynT());
+      c.return_();
+      c.end();
+      this.viewField(c, (x) => x.localGet(0), VIEW_F5);
+      c.refIsNull();
+      c.ifVoid();
+      c.refNull(this.dynT());
+      c.return_();
+      c.end();
+      this.viewField(c, (x) => x.localGet(0), VIEW_F5);
+      c.call(this.viewCall(0));
+      this.mb.setBody(idx, [], c.bytes());
+    });
+  },
+
+  /** %w.dyn.viewInhSet(d) → i32: is d a record view whose record's
+   * prototype is a prototype literal (its VIEW_F5 accessor lists keys).
+   * Only where viewInhLive. */
+  viewInhSet(): number {
+    return this.cached("viewInhSet", [this.dynRef()], [I32], (idx) => {
+      const c = new Code();
+      const D = 1;
+      c.localGet(0);
+      c.call(this.viewInhKeys());
+      c.localTee(D);
+      c.refIsNull();
+      c.ifVoid();
+      c.i32Const(0);
+      c.return_();
+      c.end();
+      this.arrLen(c, (x) => this.arrPayload(x, (y) => y.localGet(D)));
+      c.i32Const(0);
+      c.i32Ne();
+      this.mb.setBody(idx, [this.dynRef()], c.bytes());
     });
   },
 
@@ -493,6 +595,9 @@ declare module "../dyn.js" {
     viewSetI: (typeof dynViewsPart)["viewSetI"];
     viewTrunc: (typeof dynViewsPart)["viewTrunc"];
     viewKeys: (typeof dynViewsPart)["viewKeys"];
+    viewInhHas: (typeof dynViewsPart)["viewInhHas"];
+    viewInhKeys: (typeof dynViewsPart)["viewInhKeys"];
+    viewInhSet: (typeof dynViewsPart)["viewInhSet"];
     viewGetK: (typeof dynViewsPart)["viewGetK"];
     viewSetK: (typeof dynViewsPart)["viewSetK"];
     viewArrSnap: (typeof dynViewsPart)["viewArrSnap"];

@@ -431,11 +431,17 @@ const TEST_TAIL_NEW = `    expect(Object.hasOwn(asm, "mb")).toBe(true);
     const asm = emptyAssembler();
     expect(ASSEMBLER_INIT_FIELDS.length).toBeGreaterThan(0);
     expect(ASSEMBLER_INIT_FIELDS.filter((f) => !Object.hasOwn(asm, f) || asm[f] === undefined)).toEqual([]);
+    // And the list names every field constructed.ts declares (each is an
+    // own property of a bare AssemblerConstructed under define semantics),
+    // so a new \`!\` field left out of initAssembler cannot pass unchecked.
+    const declared = Object.keys(new AssemblerConstructed());
+    expect(declared.length).toBeGreaterThan(0);
+    expect(declared.filter((f) => !(ASSEMBLER_INIT_FIELDS as readonly string[]).includes(f))).toEqual([]);
   });
 });
 `;
 const TEST_IMPORT_OLD = `import { Assembler } from "../src/backend/wasm/emitter.js";\n`;
-const TEST_IMPORT_NEW = `${TEST_IMPORT_OLD}import { ASSEMBLER_INIT_FIELDS } from "../src/backend/wasm/assembler/init.js";\n`;
+const TEST_IMPORT_NEW = `${TEST_IMPORT_OLD}import { ASSEMBLER_INIT_FIELDS } from "../src/backend/wasm/assembler/init.js";\nimport { AssemblerConstructed } from "../src/backend/wasm/assembler/fields/constructed.js";\n`;
 
 const ESLINT_OLD = `const SIZE_PENDING = [
   // The six split first:
@@ -492,7 +498,7 @@ const REPOINTS = [
   [
     "AGENTS.md",
     "`Assembler` (`backend/wasm/emitter.ts`) keeps its fields, constructor and\nremaining methods, and part files",
-    "`Assembler` (`backend/wasm/emitter.ts`) keeps its constructor and a few\nfields (the others are in state base classes under\n`backend/wasm/assembler/fields/`, and its construction is `initAssembler` in\n`backend/wasm/assembler/init.ts`), and part files",
+    "`Assembler` (`backend/wasm/emitter.ts`) keeps its constructor and a few\nfields (the others are in state base classes under\n`backend/wasm/assembler/fields/`, and its construction is\n`initAssembler` in `backend/wasm/assembler/init.ts`), and part files",
   ],
 ];
 

@@ -137,6 +137,17 @@ export const dynCheckPart = {
           return true;
         }
         kindGuard(DK.OBJ);
+        // SEMANTICS.md S161: a value that has one of a prototype literal's
+        // method names would lose it in the typed copy (whose prototype
+        // id is unset): stop by name.
+        for (const name of shape.protoMethods ?? []) {
+          c.localGet(0);
+          this.pushStrLitInto(c, name);
+          c.call(dyn.hasKey());
+          c.ifVoid();
+          this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, `Dynamic code handing typed code a value that has the method '${name}' of a prototype literal, as a record of its shape (the typed copy would lose it), is not supported yet (SEMANTICS.md S161)`), "SC1090");
+          c.end();
+        }
         {
           const o = this.wlocal(w, dyn.objRef());
           const m = this.wlocal(w, dyn.dynRef());
