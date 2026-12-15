@@ -366,7 +366,7 @@ export const exprCollectionsPart = {
         code.localSet(rec);
         if (info.overflow !== null) {
           // Hybrid shape: the overflow map is ALWAYS a fresh empty map at
-          // construction (C does the same — scr_object.c's newFn), set
+          // construction (as the deleted C runtime did), set
           // BEFORE any field value evaluates (allocation itself has no
           // observable effects, so this is safe ahead of source order —
           // increment-17 stage A's mapNew seed-pair contract: "construct

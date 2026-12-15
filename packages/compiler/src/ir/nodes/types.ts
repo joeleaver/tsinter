@@ -126,7 +126,7 @@ export type IrType =
    * (tag-based narrowing); fenced out of map keys/values, set elements and
    * JSON until those hooks land. */
   | { kind: "arraybuffer" }
-  /** A WHATWG URL instance (scr_url.c): heap, refcounted, IMMUTABLE — the
+  /** A WHATWG URL instance: heap, refcounted, IMMUTABLE — the
    * parsed components are frozen at construction, so getters are pure
    * reads (the mutating lib setters are fenced). Constructed by `new URL`
    * and url.pathToFileURL libCalls. Holds only strings — never part of a
@@ -134,7 +134,7 @@ export type IrType =
    * object arms); fenced out of array elements, map keys/values, and JSON
    * like regex. */
   | { kind: "url" }
-  /** A URLSearchParams instance (scr_url.c): heap, refcounted, MUTABLE —
+  /** A URLSearchParams instance: heap, refcounted, MUTABLE —
    * an ordered list of decoded (name, value) string pairs. Standalone
    * (`new URLSearchParams(...)`) or the LIVE view of a URL's query
    * (`u.searchParams` — cached on the URL, mutations re-serialize into
@@ -143,8 +143,8 @@ export type IrType =
    * owningly) — never part of a cycle, no trace. Same container rules
    * as url: union arms fine, arrays/maps/JSON fenced. */
   | { kind: "searchParams" }
-  /** An ES symbol value (scr_symbol.c — linked only when the IR uses the
-   * symbol surface): heap, refcounted, IMMUTABLE — a runtime-unique
+  /** An ES symbol value (the C runtime linked it only when the IR used
+   * the symbol surface): heap, refcounted, IMMUTABLE — a runtime-unique
    * IDENTITY whose pointer is the identity (`===` is a pointer compare;
    * equal descriptions are still distinct symbols, JS exactly). Holds at
    * most two strings (description + Symbol.for registry key) — never part
@@ -174,14 +174,14 @@ export type IrType =
    * never part of a cycle, no trace. Same container rules as url: union
    * arms fine, arrays/maps/JSON fenced. */
   | { kind: "stats" }
-  /** A child_process.spawnSync result (scr_child.c): heap, refcounted,
+  /** A child_process.spawnSync result: heap, refcounted,
    * IMMUTABLE — the reaped child's status plus its captured utf8 stdout/
    * stderr. Holds only strings — never part of a cycle, no trace. Same
    * container rules as stats. */
   | { kind: "spawnRes" }
-  /** A child_process.spawn handle (scr_child.c): heap, refcounted, the
+  /** A child_process.spawn handle: heap, refcounted, the
    * ONE mutable builtin value kind — the event loop reaps the child and
-   * fires its registered listeners (scr_async.c polls at quiescence).
+   * fires its registered listeners (polled at quiescence).
    * Holds closures until the terminal event fires, then drops them (the
    * registry releases every listener at reap, so a listener capturing its
    * own child never cycles past reap — and every child IS reaped before
@@ -189,7 +189,7 @@ export type IrType =
    * the pre-reap closure edges are guaranteed dropped. Same container
    * rules as stats: union arms fine, arrays/maps/JSON fenced. */
   | { kind: "child" }
-  /** A node:net server handle (scr_net.c — linked only when the IR uses
+  /** A node:net server handle (the C runtime linked it only when the IR used
    * the net surface). Heap, refcounted, MUTABLE like child: the event
    * loop's net hook accepts connections and fires its listeners.
    * Listeners are held only until the handle settles ('close' fired, or
@@ -202,22 +202,22 @@ export type IrType =
   | { kind: "netSocket" }
   | { kind: "http2Session" }
   | { kind: "http2Stream" }
-  /** A node:dgram socket handle (scr_dgram.c — linked only when the IR
-   * uses the dgram/dns surface). Heap, refcounted, MUTABLE like
+  /** A node:dgram socket handle (the C runtime linked it only when the
+   * IR used the dgram/dns surface). Heap, refcounted, MUTABLE like
    * netSocket: the loop's dgram hook delivers datagrams and fires its
    * listeners. Listeners are held only until the handle settles ('close'
    * fired, or the exit-time cleanup) — the netSocket ownership story, so
    * lean allocation, no trace header. Same container rules: union arms
    * fine, arrays/maps/JSON fenced. */
   | { kind: "dgramSocket" }
-  /** A node:test TestContext handle (scr_test.c — linked only when the
-   * IR uses the node:test surface). Heap, refcounted, no cycles (the
+  /** A node:test TestContext handle (the C runtime linked it only when
+   * the IR used the node:test surface). Heap, refcounted, no cycles (the
    * runner tree owns the children; the parent edge is a borrowed
    * back-pointer): a lean handle like dgramSocket. Test bodies receive
    * it as their parameter; t.test/t.skip/t.todo/t.diagnostic lower to
    * test.* libCalls on it. */
   | { kind: "testCtx" }
-  /** A node:http server request (scr_http.c — the parsed head + the body
+  /** A node:http server request (the parsed head + the body
    * event lists; listeners drop when the body completes, the same
    * settle-releases-listeners story). http.Server itself is a netServer. */
   | { kind: "httpReq" }
@@ -231,7 +231,7 @@ export type IrType =
    * httpReq — IncomingMessage is one type in Node too. */
   | { kind: "httpClientReq" }
   /** A piped child-output stream (child.stdout / child.stderr — spawn
-   * with stdio ["ignore", "pipe", "pipe"]; scr_child.c). Heap, refcounted,
+   * with stdio ["ignore", "pipe", "pipe"]). Heap, refcounted,
    * MUTABLE like child: the loop's reap pass services the pipe and fires
    * 'data'/'end' listeners, which drop at EOF (the settle-releases-
    * listeners story), so lean allocation, no trace header. Same container
@@ -245,7 +245,7 @@ export type IrType =
    * SCR_BOX_F64. Truthiness is object-true (Node's streams are objects).
    * The lowered surface is write(string); everything else fences. */
   | { kind: "procStream" }
-  /** An fs.FSWatcher handle (scr_watch.c — linked only when the IR uses
+  /** An fs.FSWatcher handle (the C runtime linked it only when the IR used
    * fs.watch). Heap, refcounted, MUTABLE like child: the event loop's
    * watch hook drains the unit's kqueue (EVFILT_VNODE) and fires its
    * listeners. Listeners are held only until close() (or the exit-time
@@ -258,7 +258,7 @@ export type IrType =
    * WasmGC lanes only; the legacy C/LLVM lanes refuse it by name. Union
    * arms fine; arrays/maps/JSON fenced like the other handles. */
   | { kind: "fileHandle" }
-  /** A tls.SecureContext handle (scr_tls.c): heap, refcounted, IMMUTABLE —
+  /** A tls.SecureContext handle: heap, refcounted, IMMUTABLE —
    * a parsed cert/key pair (tls.createSecureContext({ cert, key })) that
    * an SNI callback answers per-servername. Holds no references — never
    * part of a cycle, no trace. Union arms fine (the `ctx?: SecureContext`
@@ -354,7 +354,7 @@ export type IrType =
    * rejects every other use with the narrowing hint. */
   | { kind: "caught" }
   | { kind: "promise"; inner: IrType } // heap, refcounted, settled-once
-  /** A sync generator object (`function*`'s result — scr_async.c's ScrGen):
+  /** A sync generator object (`function*`'s result — the C runtime's ScrGen):
    * heap, refcounted, MUTABLE — a paused fiber plus the typed value
    * channels. `yieldT` is what `yield e` sends OUT (never yields → the
    * frontend picks the channel off the declared/inferred Generator type;

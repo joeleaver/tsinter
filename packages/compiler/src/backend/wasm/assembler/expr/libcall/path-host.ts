@@ -36,12 +36,12 @@ export const libCallPathHostPart = {
         // ── end INC-26 P1 ──────────────────────────────────────────────
         // ── INC-26 pass P2 (brief-p2-v2.md 89fd68aa; design-host-v7.txt
         // cccf7d6e §3.1/§5) — the path family: the nine posix keys and
-        // their nine win32 twins, transcribed from scr_path.c. NO new
-        // import, NO register entry; resolve/win32Resolve read the cwd
-        // through P1's process.ts readHostStr accessor via PathBuilder's
-        // own snapshot cache (path.ts, NEW). Dispatch arms land here,
-        // between P1's block and the cross-file libCall fallbacks below.
-        // 871 -> 880.
+        // their nine win32 twins, transcribed from the former C runtime's
+        // path code. NO new import, NO register entry; resolve/win32Resolve
+        // read the cwd through P1's process.ts readHostStr accessor via
+        // PathBuilder's own snapshot cache (path.ts, NEW). Dispatch arms
+        // land here, between P1's block and the cross-file libCall fallbacks
+        // below. 871 -> 880.
         if (e.fn === "path.join") {
           this.walkExpr(e.args[0]!);
           code.call(this.path.joinHelper());

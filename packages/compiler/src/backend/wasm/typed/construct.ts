@@ -16,7 +16,7 @@ export const bytesConstructPart = {
    * zero-filled buffer, or Node's catchable "Invalid typed array length:
    * N" RangeError (N is the ORIGINAL argument's ToString — measured
    * against Node directly: `new Uint8Array(-1.5)` reads "...length: -1.5",
-   * NOT the truncated "-1" scr_bytes.c's message would render; see the
+   * NOT the truncated "-1" the former C runtime's message rendered; see the
    * stage-A report for the C-runtime-vs-Node correction). */
   newLen(elem: BytesElem): number {
     const esz = this.esize(elem);

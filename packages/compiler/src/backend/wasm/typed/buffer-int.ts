@@ -255,7 +255,7 @@ export const bytesBufferIntPart = {
   },
 
   /* ── round B2, slice 1: swap16/32/64 and the indexOf/lastIndexOf/
-   * includes(+Num) search family (scr_bytes.c:1032-1162). Neither group
+   * includes(+Num) search family. Neither group
    * needs validateOffHelper (search never throws; swap's only failure is
    * a constant-message length check) — the substrate-sharing methods
    * (compareBuf/fill/fillNum/fillStr/copy/writeStr) are ALL BUILT, further

@@ -139,7 +139,7 @@ export const bytesBufferSearchPart = {
         // against Node (NOT the C reference's `start += start % 2`, which
         // rounds UP for forward search and does not match: on
         // Buffer.from("aXaY","utf16le"), indexOf("a", 1, "utf16le") is 0
-        // on Node, not 4 — a genuine scr_bytes.c divergence from Node,
+        // on Node, not 4 — a genuine C-runtime divergence from Node,
         // filed on the board, not ported here). Backward already rounded
         // down and matched Node exactly at every offset tested.
         c.localGet(STEP);

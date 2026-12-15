@@ -10,7 +10,7 @@ import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dateCivilPart = {
   /* ── the shared civil-calendar arithmetic (Howard Hinnant's algorithm,
-   * both directions; scr_lib.c's scr_date_to_iso / scr_days_from_civil) ── */
+   * both directions; ported from the deleted C runtime's date code) ── */
 
   /** `%w.date.civilFromDays(days) -> (y, m, d)` — days since the epoch to
    * a proleptic-Gregorian (year, 1-based month, 1-based day). i32

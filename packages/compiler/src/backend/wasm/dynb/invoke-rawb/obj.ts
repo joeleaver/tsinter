@@ -5,12 +5,11 @@ import type { DynBuilder } from "../../dyn.js";
 import type { InvokeProtoFrame } from "./frame.js";
 
 // OBJ: the OWN member calls — own properties shadow prototypes in
-// JS too, so this arm exists for every name. C binds the
+// JS too, so this arm exists for every name. The former C runtime bound the
 // receiver through the ambient-`this` window for the call
-// (scr_dyn_invoke.c:358-363 — `scr_dyn_this_push_dyn(recv)`
-// around `scr_dyn_call`, unconditionally popped after); ported
-// below via thisPush/thisPop, R staging callFn()'s result across
-// the pop the way C's local `r` does.
+// (pushing recv onto it around the call, unconditionally popped
+// after); ported below via thisPush/thisPop, R staging callFn()'s
+// result across the pop the way the C code's local `r` did.
 /** OBJ: the receiver's own member called, else the URL / RegExp / error / Object.prototype
  * answers, else is-not-a-function. */
 export function emitObjArm(this: DynBuilder, o: InvokeProtoFrame): void {

@@ -65,17 +65,18 @@ v0.0.18). What we keep, and what changes:
 | Frontend | tsc → typed IR | **kept** (upstream tracked for fixes) |
 | IR + validator | typed, versioned, runtime-free | **kept** |
 | Test method | differential vs Node, no golden files | **kept** |
-| Backends | LLVM/C → native executables | **replaced**: WasmGC |
+| Backends | LLVM/C → native executables | **replaced**: WasmGC (LLVM/C deleted at N4) |
 | Runtime | C (refcount, fibers, kqueue, mbedTLS) | **replaced**: host GC, state-machine async |
-| Output | native binaries | **standalone wasm modules** |
+| Output | native binaries | **standalone wasm modules**, or a Linux executable translated from one (`wasm-native`, the default) |
 | Node platform APIs (fs, net, http…) | supported | out of scope — refused with named diagnostics |
 
 The wasm lane now stands alone: a flagless build is `wasm-native` (the wasm
 module translated to C and linked with a native runner), `--backend wasm`
 writes the module itself, and `--backend c|llvm`, `--from-c`, `--ffi` and
 format-1 `--lib` profiles are removed (each is an error naming it). The old
-C and LLVM backends and their C runtime leave the tree in the following
-N4 (native) changes.
+C and LLVM backends, their C runtime and FFI were deleted at N4; commit
+`16658d6d` is the last that has them. The native build runs on Linux; on
+macOS and Windows use `--backend wasm`.
 
 ## License
 

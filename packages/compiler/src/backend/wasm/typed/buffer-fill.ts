@@ -10,7 +10,7 @@ import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const bytesBufferFillPart = {
   /* ── round B2, slice 2: the validateOffHelper substrate and its first
-   * consumer, the fill family (scr_bytes.c:969-997, 1072-1117). ──────── */
+   * consumer, the fill family. ──────── */
 
   /** %w.bytes.validateOff — (str name, f64 value, f64 max) → i32 (1 =
    * valid, continue; 0 = already threw, the caller MUST bail); Node's

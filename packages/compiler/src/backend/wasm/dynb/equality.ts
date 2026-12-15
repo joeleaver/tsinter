@@ -85,8 +85,8 @@ export const dynEqualityPart = {
       });
       // FUNC: identity is the boxed CLOSURE, never the box — one closure
       // crossing the boundary twice is still ONE JS function value, and
-      // the box is a boundary artifact. C's compare exactly
-      // (scr_json.c:2292): the boxes, OR the closures they carry.
+      // the box is a boundary artifact. The former C runtime's compare
+      // exactly: the boxes, OR the closures they carry.
       this.arm(c, K, [DK.FUNC], () => {
         c.localGet(0);
         c.localGet(1);
@@ -124,10 +124,10 @@ export const dynEqualityPart = {
         this.bytesPayloadBytes(c, (x) => x.localGet(1));
         c.refEq();
       });
-      // HANDLE and JSVAL have their OWN arms in C and do NOT fall into the
-      // default: a handle compares its payload (tag + pointer,
-      // scr_json.c:2297) and an island value routes to the ENGINE's
-      // strict equality (scr_json.c:2304). Neither is constructible on
+      // HANDLE and JSVAL had their OWN arms in the C runtime and did NOT
+      // fall into the default: a handle compared its payload (tag +
+      // pointer) and an island value routed to the ENGINE's strict
+      // equality. Neither is constructible on
       // this tier, so neither may borrow the box-identity answer below —
       // that would be a wrong answer rather than a loud one.
       if (this.deps.handle !== undefined) {
@@ -162,7 +162,7 @@ export const dynEqualityPart = {
         c.refEq();
       });
       // OBJ — and ONLY that one now (BYTES and ARR have their own arms
-      // above): C's `default: return a == b` (scr_json.c:2310). Node
+      // above): the C runtime's `default: return a == b`. Node
       // identity is the dyn tree's object identity because an object is
       // never reboxed.
       c.localGet(0);

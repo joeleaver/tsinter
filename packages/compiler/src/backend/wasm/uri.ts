@@ -17,10 +17,7 @@
  * independent instruments, rev's, the lead's, and this file's own,
  * agree). The unreserved sets (82 for encodeURI, 71 for
  * encodeURIComponent, delta exactly `#$&+,/:;=?@`) are likewise
- * measured, not copied from scr_string.c (whose LIVE implementation,
- * per CP1 addendum §B4/E11, is `scr_str_encode_uri_component` — the
- * dead `scr_encode_uri_component` at scr_string.c:1147 is board #130,
- * not this pass's to fix).
+ * measured, not copied from the former C runtime's encoder.
  *
  * THIS PASS OF THE FILE builds the ENCODE direction (percentEncode,
  * encodeUriComponent, encodeUri) and the two unreserved-set predicates

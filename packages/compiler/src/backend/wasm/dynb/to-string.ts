@@ -91,8 +91,8 @@ export const dynToStringPart = {
       this.bigArm(c, K, () => this.deps.lit(c, "bigint"));
       this.symArm(c, K, () => this.deps.lit(c, "symbol"));
       this.typedArm(c, 0, K, () => this.deps.lit(c, "object")); // Unit I
-      // C tests the island kind BEFORE the switch and early-returns into
-      // the engine's own typeof (scr_json.c:1122) — so JSVAL has no answer
+      // The C runtime tested the island kind BEFORE the switch and
+      // early-returned into the engine's own typeof — so JSVAL has no answer
       // this tier can spell, and it must not fall through to the default's
       // "undefined". Unconstructible here, so it traps instead of guessing
       // (truthy's JSVAL arm, same stance, same reason).

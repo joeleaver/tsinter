@@ -20,9 +20,9 @@ import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const assertShapeEndPart = {
   /** %w.assert.shapeEnd(msg, hasMsg) → void — Node's expectedException
-   * Comparison diff over the 3-slot accumulator (scr_assert_shape_end /
-   * scr_shape_matches / scr_shape_diff_fail, scr_assert.c 1216-1394,
-   * ported verbatim including the <=5-line LCS table and its tie-break
+   * Comparison diff over the 3-slot accumulator (the former C runtime's
+   * shape-end / shape-match / shape-diff path, ported verbatim including
+   * the <=5-line LCS table and its tie-break
    * — measured against Node directly (own probes) BEYOND 1727's own
    * single shape: the walk genuinely REORDERS +/- lines relative to
    * naive per-key emission (a code-absent key plus a later

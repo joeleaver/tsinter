@@ -532,10 +532,10 @@ export class RegexBuilder {
     return idx;
   }
 
-  /** %w.re.inspect(regex) → str — `insp.regex` (design's own scr_inspect.c
-   * reference, scr_insp_regex at runtime/src/scr_inspect.c:618-625):
+  /** %w.re.inspect(regex) → str — `insp.regex` (the design's
+   * reference, the deleted C runtime's regex inspector):
    * `/source/flags`, unconditionally — RegExp.prototype.toString's own
-   * shape, and (per that file's own comment) "our regexes never carry
+   * shape, and (per that C source's own comment) "our regexes never carry
    * extra own properties," so util.inspect's usual own-property sweep
    * never applies here; a regex value renders identically at any depth.
    * `source` is ALREADY whatever text belongs in the slashes — a

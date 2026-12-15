@@ -10,7 +10,7 @@ export function emitShortPath(this: PathBuilder, f: Win32NormalizeRawFrame): voi
   c.localGet(PATH);
   c.arrayLen();
   c.localSet(LEN);
-  // len==0 -> "." (scr_path.c:552-555). THE 3D THREE-WAY ORACLE
+  // len==0 -> ".". THE 3D THREE-WAY ORACLE
   // CAUGHT A REAL BUG HERE: this pushed CH_BACKSLASH ('\\') instead
   // of CH_DOT ('.'), so path.win32.normalize("") answered "\\"
   // instead of Node's "." — none of the 9-program differential tier

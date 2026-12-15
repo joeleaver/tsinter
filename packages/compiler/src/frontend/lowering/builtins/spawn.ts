@@ -66,9 +66,9 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
     const num = (v: number): IrExpr => ({ kind: "numLit", value: v, type: F64, loc });
     let timeout: IrExpr = num(0);
     let killSignal: IrExpr = { kind: "strLit", value: "", type: STRING, loc };
-    // stdio modes (scr_child.c's core): stdin 0 = /dev/null ("pipe" with
-    // no input and "ignore" both read nothing), 2 = inherit; stdout/
-    // stderr 0 = capture, 1 = ignore, 2 = inherit.
+    // stdio modes (the C runtime's child core): stdin 0 = /dev/null
+    // ("pipe" with no input and "ignore" both read nothing), 2 = inherit;
+    // stdout/stderr 0 = capture, 1 = ignore, 2 = inherit.
     let inMode = 0, outMode = 0, errMode = 0;
     // A RUNTIME stdio string (the defaultRunner idiom: `options?.stdio ??
     // "pipe"`) — accepted when its TYPE proves every arm is a supported
@@ -252,7 +252,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
     const bool = (v: boolean): IrExpr => ({ kind: "boolLit", value: v, type: BOOL, loc });
     const numLit = (v: number): IrExpr => ({ kind: "numLit", value: v, type: F64, loc });
     const emptyStr: IrExpr = { kind: "strLit", value: "", type: STRING, loc };
-    // Per-slot stdio modes (scr_child.c: 0 ignore, 1 inherit, 2 fd) and
+    // Per-slot stdio modes (0 ignore, 1 inherit, 2 fd) and
     // the out/err fd expressions for mode 2 (the daemon-log idiom:
     // stdio: ["ignore", logFd, logFd]).
     let sawStdio = false;

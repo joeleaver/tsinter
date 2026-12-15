@@ -13,19 +13,18 @@ import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynReceiverConstsPart = {
   /* ── the ambient receiver (dyn.this) ─────────────────────────────────
-   * scr_json.c:1005-1064's push/pop/get stack, ported: a strictly nested
+   * the deleted C runtime's push/pop/get stack, ported: a strictly nested
    * stack of dyn values over the SAME buffer shape jsonb/circular.ts's `seen`
    * circular-check stack uses (nullable buffer global, doubling growth
    * from 8, a separate length global) — one array shorter, since the
    * stored value already IS the payload (no wrapper struct/entry type
    * needed the way a "seen" frame's identity+edge bookkeeping does).
    *
-   * PUSH SITES (measured against scr_dyn_invoke.c, matched exactly
-   * below): the OBJ arm's own-member call (`invoke()`'s DK.OBJ arm,
-   * scr_dyn_invoke.c:358-363 — `scr_dyn_this_push_dyn(recv)`) and FUNC's
-   * apply/call (scr_dyn_invoke.c:370-397 — the explicit thisArg,
-   * `args[0]` or undefined). C's third FUNC-kind push site — an own
-   * property on the FUNC box itself (scr_dyn_invoke.c:406-417, the
+   * PUSH SITES (measured against the deleted C runtime's dyn invoke,
+   * matched exactly below): the OBJ arm's own-member call (`invoke()`'s
+   * DK.OBJ arm — C pushed `recv`) and FUNC's apply/call (the explicit
+   * thisArg, `args[0]` or undefined). C's third FUNC-kind push site — an
+   * own property on the FUNC box itself (the
    * defineProperties-expando case) — has no wasm arm to bracket: this
    * backend's `invoke()` has no FUNC-own-property fallback at all
    * (unrelated pre-existing gap, falls to the generic not-a-function

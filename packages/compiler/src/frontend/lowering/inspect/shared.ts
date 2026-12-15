@@ -25,7 +25,7 @@ export function concatAll(parts: IrExpr[], loc: SrcLoc): IrExpr {
 
 /** strEscape's quote ladder over a COMPILE-TIME string (record field
  * names, format-string chunks never pass through here — only keys).
- * Mirrors scr_inspect.c's insp_quote_into byte-for-byte. */
+ * Mirrors the deleted C runtime's inspect quoting byte-for-byte. */
 export function inspectQuote(s: string): string {
   const hasSingle = s.includes("'");
   const quote = !hasSingle ? "'" : !s.includes('"') ? '"' : !s.includes("`") && !s.includes("${") ? "`" : "'";

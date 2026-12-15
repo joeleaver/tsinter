@@ -173,8 +173,8 @@ export function lowerBuiltinBindingCall(L: Lowerer, expr: CallOfIdentifier, loc:
  * Undefined for any other callee. */
 export function lowerStaticGlobalFnCall(L: Lowerer, expr: CallOfIdentifier, loc: SrcLoc): IrExpr | undefined {
   // STATIC parseInt/parseFloat/isNaN/isFinite (num.parseInt /
-  // num.parseFloat / num.isNaN / number.isFinite — scr_string.c,
-  // scr_lib.c; ECMA-exact, Node is the oracle). Provenance like the
+  // num.parseFloat / num.isNaN / number.isFinite;
+  // ECMA-exact, Node is the oracle). Provenance like the
   // island globals: a user function shadowing the name has a
   // different, non-stdlib symbol. parseInt's omitted radix completes
   // to 0 — the spec's "undefined" (base 10 with the 0x hex escape);
@@ -224,7 +224,7 @@ export function lowerStaticGlobalFnCall(L: Lowerer, expr: CallOfIdentifier, loc:
   }
   // STATIC parseFloat/isFinite over exactly-typed arguments —
   // parseInt's siblings (num.parseFloat is ECMA 19.2.4's decimal-
-  // literal prefix parse in scr_string.c; a number-typed isFinite IS
+  // literal prefix parse; a number-typed isFinite IS
   // Number.isFinite — the global's ToNumber coercion is the identity
   // there, ms's `isFinite(val)` guard). Other argument types fall
   // through to today's island path (--dynamic) or its SC2012 fence:
@@ -246,9 +246,8 @@ export function lowerStaticGlobalFnCall(L: Lowerer, expr: CallOfIdentifier, loc:
   }
   // STATIC encodeURIComponent/encodeURI/decodeURIComponent
   // (str.encodeUriComponent / str.encodeUri / str.decodeUriComponent —
-  // scr_string.c; ECMA-exact over the runtime's UTF-8 strings, Node
-  // is the oracle). Provenance like parseInt: a user function
-  // shadowing the name has a different, non-stdlib symbol. The
+  // ECMA-exact, Node is the oracle). Provenance like parseInt: a user
+  // function shadowing the name has a different, non-stdlib symbol. The
   // ENCODERS accept string | number | boolean — the spec ToStrings
   // first, which ensureString reproduces exactly for these types;
   // they are total (the spec's URIError is the unpaired surrogate,
@@ -291,7 +290,7 @@ export function lowerStaticGlobalFnCall(L: Lowerer, expr: CallOfIdentifier, loc:
       loc,
     };
   }
-  // STATIC atob/btoa (str.atob / str.btoa — scr_string.c; WHATWG
+  // STATIC atob/btoa (str.atob / str.btoa; WHATWG
   // forgiving-base64, Node is the oracle). The argument crosses as a
   // dyn value: WebIDL ToString runs in the runtime over the dyn kind
   // (Node's atob(null) decodes "null"), a malformed input throws the
