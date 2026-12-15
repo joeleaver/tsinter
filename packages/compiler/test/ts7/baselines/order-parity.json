@@ -9192,6 +9192,90 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3032-typed-freeze-maps-bytes.ts": {
+   "order": [
+    "<repo>/tests/corpus/3032-typed-freeze-maps-bytes.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3033-typed-array-dyn-integrity.ts": {
+   "order": [
+    "<repo>/tests/corpus/3033-typed-array-dyn-integrity.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3039-typed-array-deep-equal.ts": {
+   "order": [
+    "<repo>/tests/corpus/3039-typed-array-deep-equal.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3042-template-strings-frozen-dyn.ts": {
+   "order": [
+    "<repo>/tests/corpus/3042-template-strings-frozen-dyn.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3065-iface-sole-class-basics.ts": {
+   "order": [
+    "<repo>/tests/corpus/3065-iface-sole-class-basics.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3066-iface-sole-class-subclass.ts": {
+   "order": [
+    "<repo>/tests/corpus/3066-iface-sole-class-subclass.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3067-iface-sole-class-containers.ts": {
+   "order": [
+    "<repo>/tests/corpus/3067-iface-sole-class-containers.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3068-iface-sole-class-gameobject.ts": {
+   "order": [
+    "<repo>/tests/corpus/3068-iface-sole-class-gameobject.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3069-iface-sole-class-extends.ts": {
+   "order": [
+    "<repo>/tests/corpus/3069-iface-sole-class-extends.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3070-iface-sole-class-printing.ts": {
+   "order": [
+    "<repo>/tests/corpus/3070-iface-sole-class-printing.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3123-field-arm-contacts.ts": {
+   "order": [
+    "<repo>/tests/corpus/3123-field-arm-contacts.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3150-proto-literal-methods.ts": {
+   "order": [
+    "<repo>/tests/corpus/3150-proto-literal-methods.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3151-proto-literal-assign.ts": {
+   "order": [
+    "<repo>/tests/corpus/3151-proto-literal-assign.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/diagnostics/proto-literal-fences.ts": {
+   "order": [
+    "<repo>/tests/diagnostics/proto-literal-fences.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/3170-ambient-call-receiver.ts": {
    "order": [
     "<repo>/tests/corpus/3170-ambient-call-receiver.ts"
