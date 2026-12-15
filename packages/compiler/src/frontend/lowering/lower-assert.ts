@@ -10,9 +10,9 @@
  * catch-side reads (`instanceof Error`, `.name`, `.message`, `.code`)
  * answer exactly like Node's. Generated messages are Node-exact for the
  * scalar comparisons (the runtime reproduces assertion_error.js's scalar
- * forms; scr_assert.c's design note lists the divergences); assert.ok's
- * source-text message bakes at compile time — the frontend HAS the source
- * where Node re-reads the file at runtime.
+ * forms; the deleted C runtime's assert design note listed the
+ * divergences); assert.ok's source-text message bakes at compile time —
+ * the frontend HAS the source where Node re-reads the file at runtime.
  *
  * Deep equality is honest, never approximate: deepStrictEqual over
  * composite values synthesizes a per-type structural comparison (Node's

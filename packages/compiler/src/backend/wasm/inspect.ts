@@ -12,11 +12,11 @@
  * The dyn walker, the one runtime type whose shape lives in the value, is
  * the stage after this one.
  *
- * `scr_inspect.c` is the structural reference and NODE IS THE ORACLE. The
- * whole file was measured against Node v24.18 before it was written, and
- * three of the C's shapes dissolve or change here:
+ * The deleted C runtime's inspector was the structural reference and NODE
+ * IS THE ORACLE. The whole file was measured against Node v24.18 before it
+ * was written, and three of the C's shapes dissolve or change here:
  *
- *  1. JS `.length` IS `array.len`. C carries `insp_utf16_len`, a WTF-8
+ *  1. JS `.length` IS `array.len`. C carried `insp_utf16_len`, a WTF-8
  *     walk that adds 2 per astral code point; this tier stores code units
  *     (S002), so every length in Node's algorithm — the 10000 cap, the
  *     16-unit and breakLength gates — is the array length directly and
@@ -63,8 +63,7 @@
  *
  * The C reference does NOT itself nest InspBufs, and the earlier claim
  * here that it did was wrong: `insp_group`'s per-row `line` buffers are
- * all taken before `scr_insp_end` opens its `out` (scr_inspect.c:481 runs
- * before 482), and `scr_insp_error`'s `base` is taken before `entry` is
+ * all taken before `scr_insp_end` opens its `out`, and `scr_insp_error`'s `base` is taken before `entry` is
  * opened. Its one two-live-buffer site is `scr_insp_str`'s `out` + `val`,
  * and this port deletes it — the chunk loop quotes RANGES of the original
  * string instead of materializing a truncated copy. So the mark is
@@ -114,8 +113,8 @@
  * Width feeds ONLY grid grouping (Node calls getStringWidth from
  * groupArrayElements and nowhere else under these options — break-length
  * counts code UNITS), so an array of seven-plus short exotic entries is
- * the whole exposure. (scr_inspect.c:142-143 attributes the difference to
- * NFC alone; fixing the C is not this increment's business.) */
+ * the whole exposure. (The C runtime attributed the difference to NFC
+ * alone.) */
 import { InspBuffer } from "./inspect-buffer.js";
 import { ModuleBuilder, type ValType } from "./module.js";
 import type { InspectDeps } from "./inspb/deps.js";

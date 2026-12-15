@@ -36,8 +36,9 @@ export const outputConsolePart = {
       }
       if (t === "string" || t === "f64") {
         // Numbers format eagerly and stage as strings — via inspect's one
-        // number-ism, exactly scr_console.c: console.log distinguishes -0
-        // (String(-0) is "0", console.log(-0) prints "-0").
+        // number-ism, exactly as the former C runtime's console did:
+        // console.log distinguishes -0 (String(-0) is "0", console.log(-0)
+        // prints "-0").
         if (t === "f64") code.call(this.inspF64Helper());
         const local = this.acquireScratch({ kind: "ref", nullable: true, typeIndex: this.strType });
         code.localSet(local);

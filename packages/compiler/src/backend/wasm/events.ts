@@ -1,7 +1,7 @@
-/* The node:events EventEmitter registry over WasmGC — scr_events_emitter.c
- * ported. THE ABI DECISION (scratchpad/listener-abi-decision.md, approved
- * by the stage lead): every listener normalizes to a `{clos: eq, thunk:
- * (ref thunkSig)}` pair via the EXISTING dyn.ts machinery (thunkSig /
+/* The node:events EventEmitter registry over WasmGC — the C runtime's
+ * emitter ported. THE ABI DECISION (scratchpad/listener-abi-decision.md,
+ * approved by the stage lead): every listener normalizes to a `{clos: eq,
+ * thunk: (ref thunkSig)}` pair via the EXISTING dyn.ts machinery (thunkSig /
  * dynFnThunk / dynFromHelper — built for the unrelated JS-lane checked-
  * dynamic surface, reused wholesale here), so the registry is ONE shared
  * bucket/entry struct family for every event whose tuple is dyn-

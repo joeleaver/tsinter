@@ -40,7 +40,7 @@ export const LIB_FN_SIGS_NET = {
     argTypes: [STRING, arrayOf(STRING), F64, STRING, STRING],
     result: SPAWNRES_T,
   },
-  // node:net (scr_net.c). Listener slots are program-dependent closures —
+  // node:net. Listener slots are program-dependent closures —
   // null slots, checked in the libCall case (the child.onExit precedent);
   // the zero-param callbacks pin the exact func type here. The trailing
   // BOOL on registrations is the once flag.
@@ -84,7 +84,7 @@ export const LIB_FN_SIGS_NET = {
   "net.sockOnClose": { argTypes: [NETSOCKET_T, { kind: "func", params: [], ret: VOID }, BOOL], result: VOID },
   "net.sockOnError": { argTypes: [NETSOCKET_T, null, BOOL], result: VOID },
   "net.sockOnConnect": { argTypes: [NETSOCKET_T, { kind: "func", params: [], ret: VOID }, BOOL], result: VOID },
-  // node:dgram + node:dns (scr_dgram.c). The message/error listeners and
+  // node:dgram + node:dns. The message/error listeners and
   // dns.lookup's callback are program-dependent closures (null slots,
   // checked in the libCall case); dgram.address's record result is
   // program-dependent too (VOID here is the envGet sentinel — the libCall
@@ -108,7 +108,7 @@ export const LIB_FN_SIGS_NET = {
   "dgram.onClose": { argTypes: [DGRAMSOCK_T, { kind: "func", params: [], ret: VOID }, BOOL], result: VOID },
   "dgram.onConnect": { argTypes: [DGRAMSOCK_T, { kind: "func", params: [], ret: VOID }, BOOL], result: VOID },
   "dns.lookup": { argTypes: [STRING, F64, null], result: VOID },
-  // node:test (scr_test.c). Bodies are program-dependent closures (0 or
+  // node:test. Bodies are program-dependent closures (0 or
   // 1 testCtx param, void or Promise<void> result — the spoke pinned the
   // shape): null slots. sub's result is the settled Promise<void> the
   // await consumes.
@@ -122,7 +122,7 @@ export const LIB_FN_SIGS_NET = {
   "test.ctxTodo": { argTypes: [TESTCTX_T, STRING], result: VOID },
   "test.ctxDiagnostic": { argTypes: [TESTCTX_T, STRING], result: VOID },
   "test.ctxName": { argTypes: [TESTCTX_T], result: STRING },
-  // node:http (scr_http.c over scr_net.c). The handler and the data
+  // node:http (over node:net). The handler and the data
   // listeners are program-dependent closures (null slots, checked in the
   // libCall case); reqHeader's result is the interned string|undefined
   // union, checked like process.envGet.
@@ -252,7 +252,7 @@ export const LIB_FN_SIGS_NET = {
   "tls.createSecureContext": { argTypes: [null, null], result: SECURECTX_T },
   "tls.createSecureContextDyn": { argTypes: [DYN], result: SECURECTX_T },
   "tls.caCertsChk": { argTypes: [DYN, STRING], result: VOID },
-  // The CA-store introspection unit (scr_tls_ca.c): per-type cached PEM
+  // The CA-store introspection unit: per-type cached PEM
   // string arrays and the default-set replacement.
   "tlsca.get": { argTypes: [STRING], result: arrayOf(STRING) },
   "tlsca.root": { argTypes: [], result: arrayOf(STRING) },

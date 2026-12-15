@@ -148,7 +148,7 @@ export function mapNodeHandleType(
   ) {
     return { kind: "secureCtx" };
   }
-  // fs.FSWatcher: the fs.watch handle (scr_watch.c). Module-checked like
+  // fs.FSWatcher: the fs.watch handle. Module-checked like
   // net.Server — @types/node declares `interface FSWatcher extends
   // EventEmitter` inside `declare module "fs"`, and the shipped fallback
   // mirrors it.

@@ -44,8 +44,9 @@ export const keysMapInfoPart = {
    * Deliberately does NOT prefix the interning key with "map"/"set": a
    * `Set<T>` and a `Map<T, number>` collapse onto the SAME struct + one
    * helper family when their keys agree — maps.ts's "ONE representation"
-   * thesis taken one layer tighter than scr_map.c, which still keeps a
-   * distinct `scr_set_new_ref` entry point C doesn't need to share. */
+   * thesis taken one layer tighter than the deleted C runtime's map,
+   * which kept a distinct set constructor entry point it didn't need
+   * to share. */
   /** GH #183/#185: the table an untyped Map / WeakMap (map<jsval, jsval>)
    * or WeakSet (set<jsval>) stores its entries in. */
   builtinTableInfo(set: boolean): MapInfo {

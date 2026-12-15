@@ -1,7 +1,7 @@
 /* Board #301's regex lowering: `re.lastIndex` reads and writes, and the
  * flag accessors (`re.global` …) over `.flags`. The backends implement
  * the regex intrinsics with the spec's lastIndex rules
- * (backend/wasm/regex-state.ts, runtime scr_regex.c). */
+ * (backend/wasm/regex-state.ts). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, F64, IrExpr, IrStmt, REGEX, STRING, SrcLoc, VOID } from "../../../ir/nodes.js";

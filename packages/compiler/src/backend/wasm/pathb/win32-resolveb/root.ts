@@ -9,7 +9,7 @@ import type { Win32ResolveFrame } from "./frame.js";
  * opens the is_sep(code) arm. */
 export function emitRootPrelude(this: PathBuilder, f: Win32ResolveFrame): void {
   const { c, strT, PATHB, PLEN, ROOTEND, DEVICE, ISABS, CODE } = f;
-  // scr_path.c's `if (arg->len == 0) { ...; continue; }` (i>=0 only —
+  // The C runtime's `if (arg->len == 0) { ...; continue; }` (i>=0 only —
   // a positional argument that is the empty string skips the ENTIRE
   // rest of this iteration, never touching root_end/device/tail; the
   // i==-1 branches (cwd / per-drive env fallback) never produce an

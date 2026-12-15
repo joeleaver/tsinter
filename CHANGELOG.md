@@ -4,6 +4,20 @@ All notable changes to scriptc will be documented in this file.
 
 ## Unreleased
 
+### Breaking changes
+
+- **The default native build is wasm-native.** `scriptc build` and `run` without `--backend` compile the program to a WebAssembly module, translate the module to C and link it with the native runner. The executable is written as before, with the module (`<name>.wasm`) and its C translation (`<name>.c`) beside it. A program outside the supported tier now fails the build with a diagnostic naming the construct; there is no longer a fallback to another backend.
+- **Native builds run on Linux only for now.** On macOS and Windows a native build fails with SC3001 `wasm-native:target`; `--backend wasm` builds the WebAssembly module on every host.
+- **The C and LLVM backends are removed.** `--backend` takes `wasm-native` (the default) or `wasm`. `--backend c`, `--backend llvm` and `--from-c` fail with an error naming the flag.
+- **Native FFI is removed.** `--ffi` fails with an error naming it; the WasmGC backends have no outbound FFI.
+- **The format-1 library mode (a C static archive and sidecar) is removed.** `--lib` builds the WebAssembly library mode only, and a format-1 profile fails with an error pointing at format 2. Diagnostic codes SC3003, SC4001, SC4005, SC4006, SC4008–SC4023 and SC5001–SC5004 are retired.
+- **`--sanitize` links the native build with UndefinedBehaviorSanitizer** (it was AddressSanitizer with the C runtime's reference-count audit).
+- **`@tsinter/compiler` no longer exports** `compileC`, `compileLibrary`, `emitModule`, `CcOptions`, `resolveLibraryFences` or `validateSidecar`, and `@tsinter/runtime` no longer ships the C runtime.
+
+### Fixes
+
+- **Behaviors that differed from Node only on the C and LLVM backends are gone with them.** Among them: `pop()` on an empty array, a missing key of a record with no `undefined` arm, a nonparticipating regex capture, `new URL(input, base)` with `URL.parse`/`URL.canParse`, and `isTTY` on a non-terminal stream now answer as Node does.
+
 <!-- release:start -->
 
 ## 0.0.18

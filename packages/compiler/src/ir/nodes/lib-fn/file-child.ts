@@ -56,7 +56,8 @@ export type IrLibFnFileChild =
   | "stats.isFile"
   | "stats.isDirectory"
   | "stats.size"
-  /** child_process.spawnSync (scr_child.c): posix_spawn + waitpid + piped
+  /** child_process.spawnSync (as the former C runtime did it;
+   * wasm-native's host is wn_cp.c): posix_spawn + waitpid + piped
    * utf8 capture — cmd borrowed, args one borrowed string[] (the frontend
    * completes an omitted list to an empty literal), result an owned (+1)
    * spawnRes. NEVER throws: spawn failure (nonexistent binary, EACCES) is
@@ -76,7 +77,8 @@ export type IrLibFnFileChild =
    * call site's `Error | undefined` union, constructed type-directedly in
    * the backend (the envGet convention). Never throws. */
   | "spawnRes.error"
-  /** child_process.spawn (scr_child.c + the scr_async.c loop): posix_spawnp
+  /** child_process.spawn (as the former C runtime and its loop did
+   * it; wasm-native's host is wn_cp.c + wn_ev.c): posix_spawnp
    * with stdio "ignore" (all three fds on /dev/null — the only supported
    * stdio; "pipe"/"inherit" are frontend-fenced), the child registered
    * with the event loop, which polls waitpid(WNOHANG) at quiescence like
@@ -102,7 +104,7 @@ export type IrLibFnFileChild =
   | "cp.spawn"
   | "child.onExit"
   | "child.onError"
-  /** The ChildProcess lifecycle members (scr_child.c), Node's shapes
+  /** The ChildProcess lifecycle members, Node's shapes
    * exactly (SEMANTICS.md has the pinned matrix). child.pid is the
    * checker's `number | undefined` (undefined = spawn failure) and
    * child.exitCode its `number | null` (null while running and after a
@@ -123,7 +125,7 @@ export type IrLibFnFileChild =
   | "child.kill"
   | "child.killNum"
   | "child.unref"
-  /** The piped-output streams (stdio mode 3 — scr_child.c's stream
+  /** The piped-output streams (stdio mode 3 — the child-process stream
    * slice). child.stdout/child.stderr answer the checker's
    * `Readable | null` union (type-directed construction in the backend
    * over the +1-or-NULL runtime pair — the child.pid pattern with a ref

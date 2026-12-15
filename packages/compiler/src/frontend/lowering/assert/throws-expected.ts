@@ -10,7 +10,7 @@ import { lowerMessageArg } from "./common.js";
 /* ── assert.throws / assert.rejects / assert.doesNotReject ─────────────── */
 
 /** One key of an expected-error OBJECT shape (Node's expectedException
- * over the static error surface): ids follow scr_assert.c's slot order
+ * over the static error surface): ids follow the C runtime's slot order
  * (0 code, 1 message, 2 name); the value is the lowered string or regex
  * expression, kept in the literal's own property order so argument
  * evaluation stays source-ordered. enameBake is the compile-time
@@ -57,7 +57,7 @@ export type ThrowsExpected =
 const SHAPE_KEY_IDS: Record<string, number | undefined> = { code: 0, message: 1, name: 2 };
 
 /** inspect renders regex flags in GETTER order (dgimsuvy), not source
- * order — the same reordering scr_regex.c applies at runtime. */
+ * order — the same reordering the regex flags getter applies. */
 function regexFlagsGetterOrder(flags: string): string {
   return [..."dgimsuvy"].filter((f) => flags.includes(f)).join("");
 }

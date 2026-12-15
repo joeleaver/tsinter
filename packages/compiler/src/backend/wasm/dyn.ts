@@ -22,9 +22,9 @@
  * a cast at every site that needs it.
  *
  * THE KIND IDS ARE A CROSS-LANE CONTRACT. They are ScrDynKind's numeric
- * values (scr_runtime.h), the same table the C runtime switches on. NEVER renumber them: a value
- * built by one lane's rules and read by another's must agree, and the
- * numbers are the agreement.
+ * values (from the deleted C runtime), the same table it switched on.
+ * NEVER renumber them: a value built by one lane's rules and read by
+ * another's must agree, and the numbers are the agreement.
  *
  * PAYLOAD CONVENTIONS. NUM keeps its double in `num`. BOOL keeps 0 or 1
  * there too (so strict equality and truthiness read one slot for both

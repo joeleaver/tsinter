@@ -1,6 +1,6 @@
 /* The Node builtins the island knows, and the ones it provides. */
 
-/** Builtins the island provides shims for (scr_island.c). Both spellings
+/** Builtins the island provides shims for. Both spellings
  * resolve to the canonical "node:" key. Subpath forms ("fs/promises") are
  * NOT shimmed unless listed here explicitly. */
 export const SHIMMED_BUILTINS = new Set([
@@ -24,9 +24,10 @@ export const SHIMMED_BUILTINS = new Set([
   // ports, Worker fences at construction) and perf_hooks' performance —
   // undici requires both UNGUARDED at load.
   "worker_threads", "perf_hooks",
-  // The socket tier (scr_net_island.c + the bootstrap's shims): http/https
-  // are working CLIENTS over the socket units; net/tls load and fence
-  // their socket surfaces loudly at the call (isIP and friends are real).
+  // The socket tier (the island's socket units + the bootstrap's
+  // shims): http/https are working CLIENTS over the socket units;
+  // net/tls load and fence their socket surfaces loudly at the call
+  // (isIP and friends are real).
   "http", "https", "net", "tls",
   // Loadable with Node's surface: startupSnapshot answers for real (never
   // a snapshot build; the mutators throw Node's ERR_NOT_BUILDING_SNAPSHOT),

@@ -333,7 +333,7 @@ export const LIB_FN_SIGS_OBJECTS = {
     argTypes: [REGEX, { kind: "object", className: "%Error" }, STRING, BOOL, BOOL],
     result: VOID,
   },
-  // Symbol strict equality (pointer identity; scr_symbol.c).
+  // Symbol strict equality (pointer identity).
   "assert.eqSym": { argTypes: [{ kind: "symbol" }, { kind: "symbol" }, BOOL, BOOL, STRING, BOOL], result: VOID },
   // The equality quartet over checked-dynamic operands (the frontend
   // boxes a static side into the checked-dynamic tree first).

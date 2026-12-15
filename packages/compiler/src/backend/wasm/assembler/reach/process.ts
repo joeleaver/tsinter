@@ -14,8 +14,8 @@ import { reachableFunctionNames } from "./core.js";
  * win32Resolve" AND "path.relative"/"path.win32Relative" — the FOUR path
  * keys that read the cwd, through PathBuilder's own `cwdSnapshot()` memo
  * (D2 ERRATUM 1): `relative`/`win32Relative` call `resolve`/`win32Resolve`
- * internally on BOTH arguments (scr_path.c's own scr_path_relative/
- * scr_path_win32_relative), so a program calling ONLY `path.relative`
+ * internally on BOTH arguments (as the C runtime's relative/win32
+ * relative did), so a program calling ONLY `path.relative`
  * (never `path.resolve` directly) still reaches the cwd snapshot — caught
  * by the 3D three-way oracle as a real "tsinter.hostStr was never
  * imported" crash on `path.posix.relative("a","ab")` before this fix.
