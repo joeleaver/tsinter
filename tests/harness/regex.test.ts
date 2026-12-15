@@ -254,7 +254,9 @@ try {
     // the engine. A regex-USING program pays the interpreter and stays in
     // its size class. Plain (non-sanitized) builds, measured on nico-top
     // 2026-12-14 (clang 21.1.8): the wasm modules 847 bytes regex-free and
-    // 52,100 regex-using; the wasm-native executables 165,120 and 237,552.
+    // 52,100 regex-using; the wasm-native executables 119,344 and 191,832
+    // (since the zone units link only into programs that import tzCall,
+    // wasmnative-link-units.test.ts; 165,120 and 237,552 before).
     // The regex-using bounds sit at about 1.5x the measured sizes; the
     // regex-free ones, below the regex-using sizes, catch an engine that
     // leaks in under a name the filter does not know.
@@ -284,9 +286,9 @@ try {
 
     const size = (p: string): number => statSync(p).size;
     expect(size(regexWasm.binaryPath)).toBeLessThan(80_000);
-    expect(size(regexNative.binaryPath)).toBeLessThan(360_000);
+    expect(size(regexNative.binaryPath)).toBeLessThan(290_000);
     expect(size(plainWasm.binaryPath)).toBeLessThan(4_000);
-    expect(size(plainNative.binaryPath)).toBeLessThan(200_000);
+    expect(size(plainNative.binaryPath)).toBeLessThan(180_000);
     expect(size(plainWasm.binaryPath)).toBeLessThan(size(regexWasm.binaryPath));
     expect(size(plainNative.binaryPath)).toBeLessThan(size(regexNative.binaryPath));
   });
