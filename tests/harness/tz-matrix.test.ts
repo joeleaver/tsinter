@@ -19,7 +19,7 @@
  * Children run under LC_ALL=C: Node's zone NAMES follow the locale, the
  * native lanes print the English ones (S113). */
 import { execFile } from "node:child_process";
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { promisify } from "node:util";
@@ -311,4 +311,93 @@ describe("a link name whose zoneinfo file keeps the old rules reads as ICU's lin
       }, 120_000);
     }
   }
+});
+
+/* A TZ value that is not a zone name — a POSIX rule string — is never read
+ * as rules: Node's ICU takes the system zone, and where /etc/localtime does
+ * not name one (a copy, not a link, matching no zoneinfo file; or none at
+ * all), the zone ICU maps the C library's abbreviations, standard offset
+ * and 2007 DST flags to (putil.cpp remapShortTimeZone), else the standard
+ * abbreviation as a zone name, else a zone fixed at the standard offset.
+ * So EST5EDT,M2.5.4,M2.5.5 and EST5EDT,0,365 are America/Panama's EST
+ * there, all year: the runner once read them as rules, EDT for days or
+ * months. A copy that matches a zoneinfo file byte for byte is that zone,
+ * whatever TZ says.
+ *
+ * These rows run in a user and mount namespace whose /etc is this one's,
+ * entry for entry, but for its localtime. Only the wasm-native lane: the
+ * WasmGC lane's tzCall answers from Node's own Date. */
+const RULE_SRC = `// @dynamic
+console.log(__island_eval(\`
+[99230400000, 126273600000, 131371200000, 159019200000, 162820800000, 63091800000, 63095400000, 63099000000, 94651200000, 94714200000].map(function (t) { return String(new Date(t)); }).join("\\\\n");
+\`));
+`;
+const RULE_TZS = [
+  "EST5EDT,M2.5.4,M2.5.5",
+  "EST5EDT,0,365",
+  "EST5EDT,M3.2.0,M11.1.0",
+  "CET-1CEST,M3.5.0,M10.5.0/3",
+  "NZST-12NZDT,M9.5.0,M4.1.0/3",
+  "<+0330>-3:30",
+  "UTC-05:30",
+  "CST-8",
+  "EST5EDT4",
+  "garbage,",
+  "-",
+];
+
+beforeAll(async () => {
+  await build("rule", RULE_SRC, true, ["wasm-native"]);
+}, 600_000);
+
+/** Runs cmd in a namespace whose /etc/localtime is a copy of `copy`, or
+ * missing when `copy` is null. */
+async function inEtcNamespace(copy: string | null, cmd: string, args: string[], tz: string): Promise<string> {
+  const script = [
+    "set -e",
+    'w=$(mktemp -d); mkdir "$w/orig" "$w/etc"',
+    'mount --bind /etc "$w/orig"',
+    'for e in /etc/* /etc/.[!.]*; do [ -e "$e" ] || [ -L "$e" ] || continue; n=${e#/etc/}; [ "$n" = localtime ] && continue; ln -s "$w/orig/$n" "$w/etc/$n"; done',
+    'if [ -n "$1" ]; then cp "$1" "$w/etc/localtime"; fi',
+    'mount --bind "$w/etc" /etc',
+    'shift; exec "$@"',
+  ].join("\n");
+  return runChild("unshare", ["--user", "--map-root-user", "--mount", "sh", "-c", script, "sh", copy ?? "", cmd, ...args], tz);
+}
+
+describe("a TZ that is not a zone name is never read as rules (S113)", () => {
+  /* A zone file with a byte appended: TZif still, and no zoneinfo file's
+   * twin. Chicago, so that TZ unset maps CST/CDT back to Chicago. */
+  const unmatched = (): string => {
+    const path = join(work, "localtime-unmatched");
+    writeFileSync(path, Buffer.concat([readFileSync("/usr/share/zoneinfo/America/Chicago"), Buffer.from("x")]));
+    return path;
+  };
+  const setups: [string, () => string | null][] = [
+    ["/etc/localtime a copy matching no zone", unmatched],
+    ["no /etc/localtime", () => null],
+    ["/etc/localtime a copy of Asia/Tokyo", () => "/usr/share/zoneinfo/Asia/Tokyo"],
+  ];
+  for (const [label, copy] of setups) {
+    for (const tz of RULE_TZS) {
+      test(`TZ=${tz === "-" ? "(unset)" : JSON.stringify(tz)}, ${label}`, async (ctx) => {
+        const probe = await runChild("unshare", ["--user", "--map-root-user", "--mount", "true"], "-");
+        if (probe !== "") return ctx.skip(`this machine refuses an unprivileged user namespace: ${probe.trim()}`);
+        if (!existsSync("/usr/share/zoneinfo/America/Chicago")) return ctx.skip("no /usr/share/zoneinfo");
+        const file = copy();
+        for (const name of ["rule", "static", "engine"]) {
+          const want = await inEtcNamespace(file, "node", nodeArgs(name), tz);
+          expect(want).not.toMatch(/\[exit/);
+          const got = await inEtcNamespace(file, bins[name]!["wasm-native"]!, [], tz);
+          expect(`${name} wasm-native:\n${got}`).toBe(`${name} wasm-native:\n${want}`);
+        }
+      }, 120_000);
+    }
+  }
+  test("Node reads EST5EDT,M2.5.4,M2.5.5 as America/Panama there", async (ctx) => {
+    const probe = await runChild("unshare", ["--user", "--map-root-user", "--mount", "true"], "-");
+    if (probe !== "") return ctx.skip(`this machine refuses an unprivileged user namespace: ${probe.trim()}`);
+    const out = await inEtcNamespace(unmatched(), "node", nodeArgs("rule"), "EST5EDT,M2.5.4,M2.5.5");
+    expect(out.split("\n").filter((l) => l !== "").every((l) => / GMT-0500 \(Eastern Standard Time\)$/.test(l))).toBe(true);
+  }, 120_000);
 });
