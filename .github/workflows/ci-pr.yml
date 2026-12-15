@@ -1,9 +1,10 @@
 # Tier 1 of 3: every pull request (AGENTS.md "How work lands" has the table).
 #
 # Fast, because a PR merges into `develop` on this tier alone: lint, the type
-# check, the wasm census, and the test files the PR itself adds or changes. The
-# full Linux suite runs once per landing (ci-landing.yml); Windows runs per
-# release (ci-release.yml). macOS is unsupported until its port (GH #83).
+# check, the order-parity baseline keys, the wasm census, and the test files
+# the PR itself adds or changes. The full Linux suite runs once per landing
+# (ci-landing.yml); Windows runs per release (ci-release.yml). macOS is
+# unsupported until its port (GH #83).
 name: PR checks
 
 # Every PR, whatever its base: into develop (the normal path), into main (the
@@ -37,7 +38,9 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       # The landing and release tiers' case-sharded file lists stay complete.
-      - run: pnpm exec vitest run tests/harness/ci-shard-list.test.ts
+      # Every order-parity entry has a recorded baseline (a key lookup, no
+      # tsgo; GH #593). order-parity.test.ts itself only samples the corpus.
+      - run: pnpm exec vitest run tests/harness/ci-shard-list.test.ts packages/compiler/test/ts7/order-parity-keys.test.ts
 
   # The census: every corpus program on the wasm lane, refusals histogrammed
   # into the work queue (SCRIPTC_WASM_REFUSALS=1 prints the per-reason lists).
