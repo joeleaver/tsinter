@@ -4,6 +4,8 @@
 import { describe, expect, test } from "vitest";
 import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { Assembler } from "../src/backend/wasm/emitter.js";
+import { ASSEMBLER_INIT_FIELDS } from "../src/backend/wasm/assembler/init.js";
+import { AssemblerConstructed } from "../src/backend/wasm/assembler/fields/constructed.js";
 import { inlineArrayCallbacks } from "../src/backend/wasm/inline-hof.js";
 import { lowerResumableFunctions } from "../src/backend/wasm/statemachine.js";
 import { VOID, type IrModule, type SrcLoc } from "../src/ir/nodes.js";
@@ -191,6 +193,7 @@ import { buildersHostPart } from "../src/backend/wasm/assembler/builders/host.js
 import { buildersNetPart } from "../src/backend/wasm/assembler/builders/net.js";
 import { extrasPart } from "../src/backend/wasm/assembler/extras/extras.js";
 import { recordAttrKeysPart } from "../src/backend/wasm/assembler/extras/attr-keys.js";
+import { exprDispatchPart } from "../src/backend/wasm/assembler/expr/dispatch.js";
 
 describe("the Assembler's parts", () => {
   const parts: [string, object][] = [
@@ -378,6 +381,7 @@ describe("the Assembler's parts", () => {
     ["buildersNetPart", buildersNetPart],
     ["extrasPart", extrasPart],
     ["recordAttrKeysPart", recordAttrKeysPart],
+    ["exprDispatchPart", exprDispatchPart],
   ];
 
   test("the parts listed here are exactly the parts emitter.ts installs", () => {
@@ -410,7 +414,7 @@ describe("an Assembler instance", () => {
   // define semantics) is an own property of every instance and hides the
   // method. So construct one exactly as emitWasmModule does, over the
   // smallest real module, and look.
-  test("has no own property named like a method installPart put on Assembler.prototype", () => {
+  const emptyAssembler = (): Assembler => {
     const loc: SrcLoc = { file: "shadow.ts", start: 0, end: 0 };
     const mod: IrModule = {
       irVersion: 3,
@@ -421,12 +425,31 @@ describe("an Assembler instance", () => {
     const refuse = (kind: string): never => {
       throw new Error(`unexpected refusal: ${kind}`);
     };
-    const asm = new Assembler(inlineArrayCallbacks(lowerResumableFunctions(mod, refuse)), refuse);
+    return new Assembler(inlineArrayCallbacks(lowerResumableFunctions(mod, refuse)), refuse);
+  };
+
+  test("has no own property named like a method installPart put on Assembler.prototype", () => {
+    const asm = emptyAssembler();
     const names = installedPartMethods(Assembler);
     expect(names.length).toBeGreaterThan(0);
     expect(names.filter((n) => Object.hasOwn(asm, n))).toEqual([]);
     // Control: the instance does carry the class's fields as own
     // properties, so the check above can see a shadowing one.
     expect(Object.hasOwn(asm, "mb")).toBe(true);
+  });
+
+  // initAssembler (assembler/init.ts) sets these; assembler/fields/
+  // constructed.ts declares them `!`, as TypeScript cannot follow the
+  // assignments there, so this checks what tsc used to.
+  test("has every field initAssembler sets set", () => {
+    const asm = emptyAssembler();
+    expect(ASSEMBLER_INIT_FIELDS.length).toBeGreaterThan(0);
+    expect(ASSEMBLER_INIT_FIELDS.filter((f) => !Object.hasOwn(asm, f) || asm[f] === undefined)).toEqual([]);
+    // And the list names every field constructed.ts declares (each is an
+    // own property of a bare AssemblerConstructed under define semantics),
+    // so a new `!` field left out of initAssembler cannot pass unchecked.
+    const declared = Object.keys(new AssemblerConstructed());
+    expect(declared.length).toBeGreaterThan(0);
+    expect(declared.filter((f) => !(ASSEMBLER_INIT_FIELDS as readonly string[]).includes(f))).toEqual([]);
   });
 });

@@ -1084,12 +1084,14 @@ describe("wasm-host-fs-p5: the fsp twins — synchronous syscall, already-settle
 });
 
 describe("wasm-host-fs-p5: (f) the SOLE importFunc site — the fsp/settled machinery adds NO new host import (a static-source audit, S074's own claim)", () => {
-  test("every `.importFunc(` call site in emitter.ts sits inside the ONE prescan-guarded import block, MARKER-ANCHORED (delta-07 §D — a hardcoded line range breaks under unrelated line-count drift elsewhere in the file; INC-26 B1's own #139 widening is exactly such a drift) — SINGLE-EDIT: a NEW importFunc call added anywhere else in the file", async () => {
+  test("every `.importFunc(` call site in the Assembler's construction (assembler/init.ts) sits inside the ONE prescan-guarded import block, MARKER-ANCHORED (delta-07 §D — a hardcoded line range breaks under unrelated line-count drift elsewhere in the file; INC-26 B1's own #139 widening is exactly such a drift) — SINGLE-EDIT: a NEW importFunc call added anywhere else in the file", async () => {
     const { readFileSync } = await import("node:fs");
-    const src = readFileSync(new URL("../src/backend/wasm/emitter.ts", import.meta.url), "utf8");
+    const src = readFileSync(new URL("../src/backend/wasm/assembler/init.ts", import.meta.url), "utf8");
     // Board #139 (INC-26 B1, delta-07 §D): the predicate runs over a
     // SOURCE STRING via two purpose-built sentinel markers (added to
-    // emitter.ts's constructor, bracketing the import block — the fsp
+    // the Assembler's constructor, bracketing the import block (unit R1
+    // moved the constructor's body, block and markers, into
+    // assembler/init.ts's initAssembler) — the fsp
     // block's own pattern, matching this file's SIBLING test below). A
     // missing or inverted marker THROWS — never a vacuous pass.
     const importFuncSitesOutsideBlock = (source: string): number[] => {
@@ -1112,12 +1114,14 @@ describe("wasm-host-fs-p5: (f) the SOLE importFunc site — the fsp/settled mach
     };
     // KNOWN-PASS: the real file.
     expect(importFuncSitesOutsideBlock(src)).toEqual([]);
-    // The Assembler's other files (backend/wasm/assembler/**: its parts and
-    // the module-level code split out of emitter.ts) are outside the block
-    // by construction, so none of them may call importFunc at all.
+    // The Assembler's other files (emitter.ts, and backend/wasm/assembler/**
+    // but init.ts: its parts, its state bases and the module-level code
+    // split out of emitter.ts) are outside the block by construction, so
+    // none of them may call importFunc at all.
+    expect(readFileSync(new URL("../src/backend/wasm/emitter.ts", import.meta.url), "utf8").includes(".importFunc(")).toBe(false);
     const { readdirSync } = await import("node:fs");
     const assemblerDir = new URL("../src/backend/wasm/assembler/", import.meta.url);
-    const assemblerFiles = readdirSync(assemblerDir, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts"));
+    const assemblerFiles = readdirSync(assemblerDir, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts") && f !== "init.ts");
     expect(assemblerFiles.length).toBeGreaterThan(0);
     const assemblerSites = assemblerFiles.flatMap((f) =>
       readFileSync(new URL(f, assemblerDir), "utf8")

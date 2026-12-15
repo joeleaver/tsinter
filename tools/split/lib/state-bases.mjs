@@ -15,6 +15,18 @@
  * class's own fields, rather than at its place among them) changes
  * nothing a program can observe; the instance's own-key order and the
  * prototype chain's depth do change (the unit lists what reads them).
+ * Two more forms are inert when the unit opts in (unit R1; F5 did not):
+ * a negated number literal (`-1`) with `inert.negatedNumbers`, and the
+ * global `undefined` with `inert.undefined`.
+ *
+ * A base may instead be CONSTRUCTOR-SET (`constructorSet: true`, unit
+ * R1): it takes fields with no initializer that the constructor assigns,
+ * for a class whose constructor body then leaves the class (unit R1's
+ * init function sets them through a writable view). Each moves verbatim
+ * except for a `!` after its name: TypeScript cannot see the assignment
+ * in another function, and the unit restores that check another way.
+ * With useDefineForClassFields such a field is still an own property
+ * (undefined) from construction, as it was in the class.
  *
  * A PURE MOVE of the fields: each goes verbatim, with its leading
  * comments (and a comment trailing its last line), into its base, in
@@ -64,9 +76,12 @@ const BUILTIN_CTORS = new Set(["Map", "Set", "WeakMap", "WeakSet"]);
 
 /* `host`: { src, out, className }. `bases`: [{ module (path under `out`,
  * no extension), className, header (without the comment's opening and
- * closing), fields (names) }], root first. `inert`: { constructors, calls }
- * (identifiers). Returns the files it created. */
-export function moveToStateBases({ tag, host, bases, inert }) {
+ * closing), fields (names), constructorSet (optional) }], root first.
+ * `inert`: { constructors, calls } (identifiers), and optionally
+ * negatedNumbers and undefined (booleans). `hostOverCeiling`: the class's
+ * file may stay over MAX_LINES (a later step of the unit brings it under,
+ * and checks it). Returns the files it created. */
+export function moveToStateBases({ tag, host, bases, inert, hostOverCeiling = false }) {
   const { src: SRC_FILE, out: OUT, className: CLS } = host;
   const files = bases.map((b) => join(OUT, `${b.module}.ts`));
   const last = bases.at(-1).className;
@@ -111,6 +126,9 @@ export function moveToStateBases({ tag, host, bases, inert }) {
       return BUILTIN_CTORS.has(e.expression.text) || inert.constructors.includes(e.expression.text);
     }
     if (ts.isCallExpression(e)) return ts.isIdentifier(e.expression) && e.arguments.length === 0 && !e.typeArguments && inert.calls.includes(e.expression.text);
+    if (inert.negatedNumbers && ts.isPrefixUnaryExpression(e) && e.operator === ts.SyntaxKind.MinusToken) return ts.isNumericLiteral(e.operand);
+    // The global `undefined`: a declaration of that name in the file would resolve here instead.
+    if (inert.undefined && ts.isIdentifier(e) && e.text === "undefined") return (checker.getSymbolAtLocation(e)?.declarations ?? []).every((d) => d.getSourceFile() !== psf);
     return false;
   };
   const fieldName = (m) => (ts.isPropertyDeclaration(m) && ts.isIdentifier(m.name) ? m.name.text : null);
@@ -121,6 +139,15 @@ export function moveToStateBases({ tag, host, bases, inert }) {
     if (!m.initializer) return "it has no initializer";
     if (!isInert(m.initializer)) return "its initializer is not inert";
     if (ctorAssigned.has(m.name.text)) return "the constructor assigns it";
+    return null;
+  };
+  // A constructor-set base's field: plain, no initializer, assigned by the constructor.
+  const movableSet = (m) => {
+    if (!ts.isPropertyDeclaration(m) || !ts.isIdentifier(m.name)) return "it is not a field with a plain name";
+    for (const mod of m.modifiers ?? []) if (mod.kind !== ts.SyntaxKind.ReadonlyKeyword) return `it has the modifier ${mod.getText(psf)}`;
+    if (m.questionToken || m.exclamationToken) return "it is optional or definitely assigned";
+    if (m.initializer) return "it has an initializer";
+    if (!ctorAssigned.has(m.name.text)) return "the constructor does not assign it";
     return null;
   };
 
@@ -141,8 +168,15 @@ export function moveToStateBases({ tag, host, bases, inert }) {
       if (why === null) throw new Error(`${tag}: ${CLS}.${n} is inert but named in no base; the class keeps only the fields that cannot move`);
       continue;
     }
-    if (why !== null) throw new Error(`${tag}: ${CLS}.${n} cannot move into a state base: ${why}`);
-    const rec = { node: m, span: span(m, false), ...refsOf(m, null) };
+    const set = bases[baseOf.get(n)].constructorSet === true;
+    const whyNot = set ? movableSet(m) : why;
+    if (whyNot !== null) throw new Error(`${tag}: ${CLS}.${n} cannot move into ${set ? "a constructor-set" : "a state"} base: ${whyNot}`);
+    const s = span(m, false);
+    if (set) {
+      const at = m.name.end - m.getStart(psf);
+      s.body = `${s.body.slice(0, at)}!${s.body.slice(at)}`;
+    }
+    const rec = { node: m, span: s, ...refsOf(m, null) };
     for (const l of rec.locals) {
       if (isValueDecl(byName.get(l))) throw new Error(`${tag}: ${CLS}.${n} references ${l}, which stays in ${SRC_FILE} (an import cycle)`);
       if (!byName.get(l).exported) throw new Error(`${tag}: ${CLS}.${n} references the type ${l}, which ${SRC_FILE} does not export`);
@@ -188,7 +222,7 @@ export function moveToStateBases({ tag, host, bases, inert }) {
   const indent = /\n([ \t]*)\S/.exec(text.slice(open))?.[1] ?? "    ";
   edits.push([open, open, `\n${indent}super();`]);
   const out = applyEdits(text, edits, tag);
-  if (lineCount(out) > MAX_LINES) throw new Error(`${tag}: ${SRC_FILE} would be ${lineCount(out)} lines, over ${MAX_LINES}`);
+  if (lineCount(out) > MAX_LINES && !hostOverCeiling) throw new Error(`${tag}: ${SRC_FILE} would be ${lineCount(out)} lines, over ${MAX_LINES}`);
 
   // Load order: no base's imports may reach the class's file.
   for (const [file, baseText] of rendered) {
@@ -208,7 +242,7 @@ export function moveToStateBases({ tag, host, bases, inert }) {
  * skipped; an import whose names are only used as types also counts,
  * which can only refuse more), or null. `pending` maps files not yet
  * written to nothing: their imports are read from the rendered text. */
-function reaches(file, text, target, pending) {
+export function reaches(file, text, target, pending) {
   const seen = new Set();
   const stack = [[file, text, [file]]];
   while (stack.length) {
