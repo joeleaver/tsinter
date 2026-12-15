@@ -51,16 +51,9 @@ const SIZE_EXEMPT = [
 /* Files over the ceiling that are still to be split (the oversize-split
  * plan of 2026-12-03). A unit that brings one under the ceiling removes
  * its entry in the same PR; the check below fails lint until it does, so
- * this list is always exactly the work left. Nothing new may join it. */
-const SIZE_PENDING = [
-  // The six split first:
-  // after E10b and E12, the Assembler's shell (3235 lines): the fields with their docs (~1840), the constructor (472; it
-  // assigns readonly fields, which only the class's own constructor may), the imports (~420) and installPart calls (181),
-  // walkExprValue's routing switch (244) and the facade (~55); constructor and fields are not cut by a pure move
-  // (tools/split/e12-emitter-core.mjs says why)
-  "backend/wasm/emitter.ts",
-  // The later waves:
-];
+ * this list is always exactly the work left. Nothing new may join it.
+ * Unit R1 (issue #579) split the last one, emitter.ts: it is empty. */
+const SIZE_PENDING = [];
 
 /* Lines as the max-lines rule counts them: ESLint's line split, without
  * the empty "line" after a final newline. */
