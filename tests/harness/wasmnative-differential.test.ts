@@ -1138,6 +1138,9 @@ const CLAIM_FLOOR: string[] = [
   // typed-array constructors are values for a constructor-typed parameter.
   "3144-array-like-params.ts",
   "3145-typed-ctor-generic-value.ts",
+  // SEMANTICS.md S115 field-arm amendment: a record function field whose
+  // signature names its own record (Playweft's mesh.slice).
+  "3160-record-fn-self-signature.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",

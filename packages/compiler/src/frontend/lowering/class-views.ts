@@ -36,6 +36,8 @@ import { emitterRooted } from "./events/shared.js";
 import { EMITTER_API_MEMBERS } from "./classes/builtin-bases.js";
 import { type ClassInfo } from "./classes/class-info.js";
 import { boundMethodFn, exitArg, implicitMethodOf, liftOut, methodCall, methodFnGlobal } from "./class-view-calls.js";
+import { classFuncBox } from "./class-func-box.js";
+export { classFuncBox } from "./class-func-box.js";
 import { BOOL, DYN, JSVAL, STRING, VOID, typeKey, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 
 export const str = (value: string, loc: SrcLoc): IrExpr => ({ kind: "strLit", value, type: STRING, loc });
@@ -167,14 +169,6 @@ export function classLiftIn(L: Lowerer, e: IrExpr, loc: SrcLoc): IrExpr | null {
   return null;
 }
 
-/** Does `t` mention a class instance anywhere a function signature
- * crossing into dynamic code would need it converted? */
-function mentionsClass(L: Lowerer, t: IrType): boolean {
-  if (viewableClass(L, t) !== null || userErrorClass(L, t)) return true;
-  if (t.kind === "union") return (L.unions.get(t.unionId)?.arms ?? []).some((a) => viewableClass(L, a) !== null);
-  return false;
-}
-
 /** A program (or compiled package) class over the runtime Error — never a
  * view (viewableClass); its instances cross as the error world's dynamic
  * errors. */
@@ -219,69 +213,6 @@ export function userErrorExitHelper(L: Lowerer, t: IrType & { kind: "object" }, 
     loc,
   });
   return name;
-}
-
-/** A typed function whose parameters or result carry class instances,
- * crossing into a dynamic slot (a callback handed to JS `Array.map` over
- * an `any[]`, a hook stored in a JS array): the function boxes as an
- * adapter taking dynamic arguments — each checked into the parameter's
- * type, an instance unwrapped from its view — and answering its result
- * lifted (an instance as its view). Null when the signature has no class
- * in it, or a part has no conversion. */
-export function classFuncBox(L: Lowerer, e: IrExpr, loc: SrcLoc, force = false): IrExpr | null {
-  const ft = e.type;
-  if (ft.kind !== "func" || ft.rest === true) return null;
-  // Functions over instances, and functions whose own function-typed
-  // parameters (a `write` callback handed back in) have no direct
-  // marshal: everything else keeps its ordinary box.
-  if (!force && !ft.params.some((p) => mentionsClass(L, p) || p.kind === "func") && !mentionsClass(L, ft.ret)) return null;
-  const key = `cfbox:${typeKey(ft)}`;
-  let name = L.jsinHelpers.get(key);
-  if (!name) {
-    name = `%cfbox.${L.jsinHelpers.size}`;
-    L.jsinHelpers.set(key, name);
-    const f = (): IrExpr => ({ kind: "varRef", localId: "f.0", type: ft, loc });
-    const cap = { localId: "f.0", name: "f", type: ft as IrType };
-    const capLocal = { id: "f.0", name: "f", type: ft as IrType, mutable: false as const, boxed: true as const };
-    const params = ft.params.map((_, i) => ({ localId: `a.${i}`, name: `a${i}`, type: JSVAL as IrType }));
-    const body: IrStmt[] = [];
-    const args: IrExpr[] = [];
-    let ok = true;
-    ft.params.forEach((p, i) => {
-      const a = exitArg(L, { kind: "varRef", localId: `a.${i}`, type: JSVAL, loc }, p);
-      if (a === null) ok = false;
-      else args.push(a);
-    });
-    if (!ok) {
-      L.jsinHelpers.delete(key);
-      return null;
-    }
-    // the box is transparent: the function runs with the box call's own
-    // receiver (a dynamic method call binds it), not the plain-call bracket
-    const call: IrExpr = { kind: "callValue", callee: f(), args, type: ft.ret, keepThis: true, loc };
-    if (ft.ret.kind === "void") body.push({ kind: "exprStmt", expr: call, loc }, { kind: "return", value: undef(loc), loc });
-    else body.push({ kind: "return", value: liftOut(L, call, loc), loc });
-    const inner = `${name}.fn`;
-    L.liftedFns.push({
-      name: inner,
-      params,
-      returnType: JSVAL,
-      captures: [cap],
-      locals: [capLocal, ...params.map((p) => ({ id: p.localId, name: p.name, type: p.type, mutable: true }))],
-      body,
-      loc,
-    });
-    const innerT: IrType = { kind: "func", params: params.map(() => JSVAL), ret: JSVAL };
-    L.liftedFns.push({
-      name,
-      params: [{ localId: "f.0", name: "f", type: ft }],
-      returnType: JSVAL,
-      locals: [capLocal],
-      body: [{ kind: "return", value: { kind: "jsMarshal", value: { kind: "closure", fnName: inner, captures: ["f.0"], type: innerT, loc }, type: JSVAL, loc }, loc }],
-      loc,
-    });
-  }
-  return { kind: "call", callee: name, args: [e], type: JSVAL, loc };
 }
 
 /** `x.constructor.name` over a statically typed instance of a program class
