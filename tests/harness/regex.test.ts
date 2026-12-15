@@ -244,6 +244,9 @@ console.log("before");
 throw new TypeError("m");
 `;
     const bin = await build("shape-re-unreached-fence", source);
+    // the fence helper really is in the module: it exports `_fenced`
+    const exports = WebAssembly.Module.exports(new WebAssembly.Module(readFileSync(`${bin}.wasm`)));
+    expect(exports.map((e) => e.name)).toContain("_fenced");
     const err = await execFileAsync(bin, []).then(
       () => {
         throw new Error("expected the uncaught TypeError to end the program");
