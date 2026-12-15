@@ -4,11 +4,30 @@
  * text, span — the full structured diagnostic) and module evaluation
  * order (baselines/order-parity.json).
  *
- * The baselines were recorded from the typescript@5.9.3 program.ts lane at
- * the phase-4 flip commit — the last commit where both frontends shipped —
- * after the phase-2/3 parity sweeps held the two lanes byte-identical over
- * this same entry set. So "matches the baseline" IS "matches 5.9.3",
- * without keeping the deleted 5.9.3 pipeline alive to ask.
+ * The original baselines were recorded from the typescript@5.9.3
+ * program.ts lane at the phase-4 flip commit — the last commit where both
+ * frontends shipped — after the phase-2/3 parity sweeps held the two lanes
+ * byte-identical over this same entry set. Entries added since (#592 on)
+ * were recorded from the native lane and checked as the NEW FIXTURE steps
+ * below say, so "matches the baseline" still means "matches 5.9.3" (or
+ * what the fixture intends) without keeping the deleted 5.9.3 pipeline
+ * alive to ask.
+ *
+ * ── NEW FIXTURE ──────────────────────────────────────────────────────────
+ * Every entry allEntries() lists (order-parity-entries.ts: the corpus,
+ * tests/diagnostics, the npm, strictness and node-types fixtures) needs a
+ * recorded baseline. order-parity-keys.test.ts checks that in the PR tier
+ * (a key lookup, no tsgo); this file's default lane only samples the plain
+ * corpus, so it would not notice. A PR that adds an entry:
+ *  1. Records it from the native lane: SCRIPTC_UPDATE_BASELINES=1 pnpm exec
+ *     vitest run packages/compiler/test/ts7/order-parity.test.ts (on nico;
+ *     it re-records every entry, so the diff must ADD keys and change no
+ *     existing one — anything else is a behavior move to triage as in the
+ *     upgrade playbook's step 3).
+ *  2. Checks the new entry's recorded diagnostics and order against
+ *     TypeScript 5.9.3 (the typescript5 island that parity.test.ts uses) or,
+ *     for a diagnostics fixture, against what the fixture intends. The
+ *     native lane is the thing under test, so its answer is not proof.
  *
  * ── tsgo UPGRADE PLAYBOOK ────────────────────────────────────────────────
  * This suite (order-parity here; parity.test.ts / resolver-parity.test.ts /
@@ -42,33 +61,28 @@
  * step 2. */
 
 import { createHash } from "node:crypto";
-import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 import { checkPreflightTs7 as checkPreflightTs7Raw } from "../../src/frontend/program.js";
 import { inSourceWorld } from "../source-world.js";
 import { Ts7Host } from "../../src/frontend/ts7/program.js";
-import type { ScrDiagnostic } from "../../src/diagnostics/registry/diagnostic.js";
+import {
+  allEntries,
+  baselinePath,
+  type BaselineEntry,
+  entriesUnder,
+  readBaseline,
+  rel,
+  repoRoot,
+} from "./order-parity-entries.js";
 
 const checkPreflightTs7 = inSourceWorld(checkPreflightTs7Raw);
 
-const repoRoot = join(import.meta.dirname, "../../../..");
-const baselinePath = join(import.meta.dirname, "baselines/order-parity.json");
 const UPDATE = process.env["SCRIPTC_UPDATE_BASELINES"] === "1";
 
-interface BaselineEntry {
-  order: string[];
-  diags: ScrDiagnostic[];
-}
-
-const baseline = JSON.parse(readFileSync(baselinePath, "utf8")) as {
-  entries: Record<string, BaselineEntry>;
-};
-
-/** Machine-independent spelling: absolute repo paths become "<repo>/…" in
- * file fields AND message text (cycle messages embed paths). */
-const rel = (s: string): string => s.split(repoRoot + "/").join("<repo>/");
+const baseline = readBaseline();
 
 function nativeAnswer(host: Ts7Host, entry: string): BaselineEntry {
   const t7 = checkPreflightTs7(entry, host);
@@ -82,27 +96,7 @@ function nativeAnswer(host: Ts7Host, entry: string): BaselineEntry {
   };
 }
 
-function entriesUnder(dir: string): string[] {
-  const exts = ["ts", "js", "mjs", "cjs"];
-  return exts
-    .flatMap((ext) => [
-      ...globSync(join(repoRoot, dir, `*.${ext}`)),
-      ...globSync(join(repoRoot, dir, `*/main.${ext}`)),
-    ])
-    .sort();
-}
-
 const FULL = process.env["SCRIPTC_TS7_ALL"] === "1" || UPDATE;
-
-function allEntries(): string[] {
-  return [
-    ...entriesUnder("tests/corpus"),
-    ...entriesUnder("tests/diagnostics"),
-    ...entriesUnder("tests/fixtures/npm/cases"),
-    ...globSync(join(repoRoot, "tests/fixtures/strictness/*/main.ts")).sort(),
-    ...globSync(join(repoRoot, "tests/fixtures/node-types/*.ts")).sort(),
-  ];
-}
 
 /** Selects a stable ~1/40 slice of a list of REPO-RELATIVE paths, keyed by
  * each path's own hash — membership is a property of the path itself, not
@@ -156,7 +150,7 @@ if (UPDATE) {
     writeFileSync(baselinePath, JSON.stringify({ entries: record }, null, 1) + "\n");
   });
 } else {
-  describe(`preflight/order canary vs recorded 5.9.3 baselines (${entries.length} entries${FULL ? ", full sweep" : ""})`, () => {
+  describe(`preflight/order canary vs recorded baselines (${entries.length} entries${FULL ? ", full sweep" : ""})`, () => {
     test.for(chunks.map((c) => [`${c[0]!.slice(repoRoot.length + 1)} … +${c.length - 1}`, c] as const))(
       "%s",
       ([, chunk]) => {
@@ -165,7 +159,7 @@ if (UPDATE) {
           const recorded = baseline.entries[rel(entry)];
           expect(
             recorded,
-            `${name}: no recorded baseline — new fixture? re-record with SCRIPTC_UPDATE_BASELINES=1 (see the playbook comment)`,
+            `${name}: no recorded baseline — new fixture? see NEW FIXTURE in this file's header`,
           ).toBeDefined();
           const native = nativeAnswer(host, entry);
           expect(native.order, `${name}: module evaluation order`).toEqual(recorded!.order);
