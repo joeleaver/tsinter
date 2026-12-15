@@ -19,10 +19,17 @@ import type { IrLibFnFsSyncCp } from "./lib-fn/fs-sync-cp.js";
 
 /** The complete standard-library surface (mirrors ambient/scriptc.d.ts: the
  * `process` and `JSON` globals and `declare module "node:fs"`). A closed
- * union — every member has a signature in the validator's LIB_FN_SIGS and a
- * scr_* implementation in the runtime (scr_lib.c / scr_json.c). fs.*
- * failures and json.parse syntax errors THROW (catchable, via the runtime
- * exception cell); process.* members never throw. JSON.stringify is NOT a
+ * union — every member has a signature in the validator's LIB_FN_SIGS, and
+ * the WasmGC backend (backend/wasm) lowers the members it supports and
+ * refuses the rest by name. fs.* failures and json.parse syntax errors
+ * THROW (catchable, via the exception cell); process.* members never throw.
+ *
+ * History: these members were first written for the C runtime, and many
+ * member comments in lib-fn/ still name the `scr_*.c` unit that implemented
+ * one, or its ownership contract (borrowed / owned / +1 arguments). That
+ * runtime and the c and llvm lanes were deleted at N4; the units can be
+ * read at commit 16658d6d. They describe the semantics the member was
+ * built to, not code in this tree. JSON.stringify is NOT a
  * libCall — it lowers to the type-directed `jsonStringify` node below.
  * island.eval (the internal __island_eval testing hook) exists only in
  * --dynamic builds — the frontend rejects it otherwise, so backends may

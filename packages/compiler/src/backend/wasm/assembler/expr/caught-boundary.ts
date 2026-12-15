@@ -24,8 +24,8 @@ export const exprCaughtBoundaryPart = {
     switch (e.kind) {
 
       /* The UTF-16-exact string method surface, direct over the faithful
-       * (array i16) storage (strings.ts — scr_string.c's clamps with the
-       * UTF-8 walking deleted). toLowerCase/toUpperCase route through
+       * (array i16) storage (strings.ts — the former C runtime's clamps with
+       * the UTF-8 walking deleted). toLowerCase/toUpperCase route through
        * casing.ts — ECMA Default Case Conversion via the ported libunicode
        * tables (increment 20 stage B; stage A landed the builder gated
        * behind this same refusal, closed until the full surface's pin

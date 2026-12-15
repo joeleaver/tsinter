@@ -39,12 +39,12 @@ $ scriptc build hello.ts -o hello
 $ ./hello scriptc
 hello, scriptc
 $ ls -la hello
--rwxr-xr-x  1 you  staff  329752  hello
+-rwxrwxr-x 1 you you 182592 hello
 ```
 
-That is a self-contained native binary — no Node, no node_modules, no JavaScript engine. It starts in about 4ms where Node takes ~35ms to print the same line.
+That is a self-contained native binary — no Node, no node_modules, no JavaScript engine. It starts in under a millisecond where Node takes about 28ms to print the same line (medians of 20 runs on Linux x86-64). The build also leaves the WebAssembly module (`hello.wasm`) and its C translation (`hello.c`) beside it; `--backend wasm` builds only the module.
 
-Note the `process.argv.length` guard in `hello.ts`: scriptc arrays are dense, so an out-of-bounds read like `process.argv[2]` with no third argument is a runtime trap, not `undefined`. This is one of the documented [divergences](/limitations); the compiler and runtime tell you rather than silently differing.
+The few places where scriptc deliberately differs from Node are documented and numbered in [Limitations](/limitations); the compiler and runtime tell you rather than silently differing.
 
 ## See what compiles
 
@@ -90,5 +90,5 @@ The package's JS is embedded into the binary at build time — the executable ne
 ## Next steps
 
 - [CLI Reference](/cli) — every command and flag, including `--emit-ir`, `--backend wasm`, and `--sanitize`.
-- [Platform Support](/platforms) — cross-compiling to Linux and Windows with zig.
+- [Platform Support](/platforms) — where native builds run, and `--backend wasm` everywhere else.
 - [Limitations](/limitations) — what doesn't compile yet.

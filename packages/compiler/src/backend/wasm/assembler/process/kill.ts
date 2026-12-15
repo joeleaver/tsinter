@@ -56,7 +56,7 @@ export const processKillPart = {
    * i32 STATUS already on the stack — 0 (success, Node's constant `true`
    * pushed), -1/-2/-3 (ESRCH/EPERM/EINVAL, `Error("kill <NAME>")` with
    * `.code` = the bare name), or <= -256 (`Error("kill E<n>")`, n =
-   * -status-256, NO `.code` — scr_lib.c:550-551's own asymmetry
+   * -status-256, NO `.code` — the former C runtime's own asymmetry
    * reproduced INCLUDING its number, never merged into a later pass's fs
    * enumeration). Pushes the BOOL `true` result on the success path;
    * every failure path unwinds and never returns to the caller. */
@@ -99,8 +99,8 @@ export const processKillPart = {
     this.releaseScratch(I32, status);
   },
 
-  /** INC-26 P3 (design §3.2, scr_cpu_prev_check_field ported verbatim,
-   * scr_lib.c:1184-1196): one RangeError check for `cpuPrevValidate`'s
+  /** INC-26 P3 (design §3.2, the former C runtime's
+   * scr_cpu_prev_check_field ported verbatim): one RangeError check for `cpuPrevValidate`'s
    * `user`/`system` field. Node's own two-comparison test — `v >= 0 && v
    * <= Number.MAX_VALUE` — rejects negative values, NaN (fails both
    * comparisons under IEEE754) and +Infinity (finite upper bound, not a

@@ -1,8 +1,8 @@
 # Object keys in Set, Map, WeakMap and WeakSet (WasmGC lanes)
 
 Status: design note, 2026-11-11, written against main `7aff51dd`. Scope: the `wasm` and
-`wasm-native` lanes. The c and llvm lanes keep their string/number fence; they are ungated
-and retire at N4.
+`wasm-native` lanes. The c and llvm lanes kept their string/number fence until N4 deleted
+them (December 2026); the WasmGC lanes are now the only ones.
 
 ## Goal
 

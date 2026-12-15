@@ -8,8 +8,8 @@ import { locOf } from "../../program.js";
 
 /** USER-code `fetch(url)` / `fetch(url, init)` — the island-backed ambient
    * global (provenance, not the name: a user's own `fetch` never matches).
-   * The engine's own fetch executes (the same one embedded npm code calls —
-   * scr_fetch.c over the native net/tls stack): the url marshals in (strings; template
+   * The engine's own fetch executes (the same one embedded npm code calls):
+   * the url marshals in (strings; template
    * results), an init OBJECT LITERAL builds natively in the island through
    * the existing 'any'-contextual literal path (RequestInit maps to jsval,
    * so field values marshal individually and an AbortSignal handle passes

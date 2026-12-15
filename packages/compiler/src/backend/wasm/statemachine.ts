@@ -4,7 +4,7 @@
  *
  * WHY A PASS AND NOT AN EMISSION MODE. Upstream runs every async body on a
  * stackful fiber — a heap ucontext on POSIX, a Win32 Fiber on Windows
- * (scr_async.c) — and baseline WasmGC has no stack switching, so there is
+ * (upstream's C async runtime) — and baseline WasmGC has no stack switching, so there is
  * nothing to port and the suspension has to be MATERIALIZED. The IR is
  * structured statements, which is exactly the input regenerator-style
  * lowering wants: flatten the body to numbered states, keep the live
@@ -417,7 +417,7 @@
  * dependency that has ALREADY settled continues SYNCHRONOUSLY into the
  * importer — no promise job, no turn — while a pending one parks like any
  * other await and a rejected one propagates like any other await
- * (scr_async.c's `scr_module_await`). Both paths still go through ONE
+ * (as the former C runtime's `scr_module_await` did). Both paths still go through ONE
  * resume point, so saves/restores stay uniform:
  *
  *     frame.%await<k> = <the dependency's promise>;

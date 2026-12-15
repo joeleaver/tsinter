@@ -56,7 +56,7 @@ const PATH_MODULE_FNS: Record<string, BuiltinModuleFn | undefined> = {
   toNamespacedPath: { fn: "path.toNamespacedPath", params: [STRING], result: STRING },
 };
 
-/** The win32 twins (scr_path.c's Node-v24 path.win32 port, byte-for-byte):
+/** The win32 twins (a byte-for-byte port of Node v24's path.win32):
  * the "path/win32" namespace. */
 const PATH_WIN32_MODULE_FNS: Record<string, BuiltinModuleFn | undefined> = {
   join: { fn: "path.win32Join", params: [STRING], result: STRING, variadicPack: true },
@@ -275,7 +275,7 @@ export const BUILTIN_MODULE_FNS: Record<string, Record<string, BuiltinModuleFn |
   // member" fence wording applies.
   net: {
     // The process-wide happy-eyeballs attempt budget: one runtime double
-    // in the core unit (never links scr_net.c by itself), default 250ms
+    // in the core unit, default 250ms
     // like Node's.
     getDefaultAutoSelectFamilyAttemptTimeout: { fn: "net.getAutoSelTimeout", params: [], result: F64 },
     setDefaultAutoSelectFamilyAttemptTimeout: { fn: "net.setAutoSelTimeout", params: [F64], result: VOID },

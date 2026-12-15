@@ -7,9 +7,8 @@
  *
  * ECMA-262 Default Case Conversion tables, vendored from quickjs-ng's
  * libunicode-table.h (packages/runtime/vendor/quickjs-ng/) — the same
- * tables the C lane links against for toLowerCase/toUpperCase
- * (scr_regex.c's scr_str_case_conv). One source of truth, two encodings:
- * the C lane includes the header directly, the wasm lane embeds these as
+ * tables the deleted C lane linked against for toLowerCase/toUpperCase.
+ * The C lane included the header directly; the wasm lane embeds these as
  * passive data segments (casing.ts). Measured against Node v24.18.1
  * (ICU 78.3 / Unicode 17.0) at zero skew — see
  * increment-20-design.md / inc20/rev-preread.md for the sweep.

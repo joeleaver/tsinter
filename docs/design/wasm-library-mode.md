@@ -124,6 +124,16 @@ P6 can run alongside any of them.
   carries over where it is lane-neutral: the profile loader, export resolution,
   int-infer, fence-eval and wyhash.
 
+  *N4 note (December 2026):* N4 deleted the legacy (format-1, C archive)
+  library mode with the c and llvm lanes. As built, P1 reused little of it (see
+  §8.2's note). What stays: `frontend/lib-exports.ts` (export resolution, used
+  by the WasmGC library mode) and `library/wyhash.ts` (kept for P5's snapshot
+  build id). Deleted: `library/profile.ts`, `library/int-infer.ts`,
+  `library/fence-eval.ts`, `library/sidecar.ts`, `library/sidecar-validate.ts`,
+  `library/trap-teaching.ts` and `frontend/lib-contract.ts`. All of them can be
+  recovered from commit `16658d6d`, the last `develop` commit before the
+  deletion (N4 PR3 merged as `0a410001`).
+
 ## 2. The module contract
 
 ### 2.1 Declaring the ABI: a profile, checked against TS
@@ -860,6 +870,17 @@ Playweft sample games plus focused programs for each section above.
   for check elision), and the SC4001–SC4023 texts. Its C-specific parts (archive,
   symbols, the sidecar) are not needed. Playweft hasn't asked for a sidecar, and
   the build id goes in the snapshot header instead.
+
+  *N4 note (December 2026):* as built, P1 lifted none of this: it has its own
+  `library/wasm-profile.ts` (format 2) and `frontend/lib-host.ts`, and reuses
+  `frontend/lib-exports.ts` as it was. N4 kept `library/wyhash.ts` (120 lines,
+  lane-neutral, tested, wanted for P5's snapshot build id) and deleted
+  `library/profile.ts`, `library/fence-eval.ts` and `library/int-infer.ts`
+  rather than keep unused code. A later phase that wants int-infer's check
+  elision or fence-eval can recover them from commit `16658d6d` (the last
+  `develop` commit before N4 PR3, which merged as `0a410001`). SC4001, SC4005,
+  SC4006 and SC4008–SC4023 are retired codes; SC4002/3/4/7 stay live in the
+  WasmGC library mode.
 
 ### 8.3 Language gaps that block game code
 

@@ -299,20 +299,20 @@ export const classesLayoutPart = {
   emitFieldSeed(c: Code, t: IrType): void {
     const code = c;
     if (t.kind === "dyn" || t.kind === "jsval") {
-      // Same reasoning as the undefined-armed union below, one layer
-      // down: `undefined` is what JS reads from an unassigned field, and
-      // a null box would trap the first kind read to touch it. jsval ≡
-      // dyn (increment 21): a declared-but-unassigned `any` class field
-      // reads as the engine's own undefined on a fresh instance (Node's
-      // answer, and the native island's — scr_island.c seeds the SAME
-      // undefined cell) — this arm was previously MISSING (jsval fell
-      // through to the generic mapTypeSoft ref default, `ref.null`, a
-      // raw null the first read through it would trap on). Unreachable
-      // until stage B's coercion ops opened a real end-to-end path
-      // through a program with both an unassigned `any` field AND a
-      // consuming jsOp (1587-any-field-unassigned.ts: `String(h.x)`
-      // before `fill()` runs) — caught by an actual compile+run+diff
-      // against Node, not by tsc or a code read.
+      // Same reasoning as the undefined-armed union below, one layer down:
+      // `undefined` is what JS reads from an unassigned field, and a null box
+      // would trap the first kind read to touch it. jsval ≡ dyn (increment
+      // 21): a declared-but-unassigned `any` class field reads as the
+      // engine's own undefined on a fresh instance (Node's answer, and the
+      // native island's — the C runtime's island seeded the SAME undefined
+      // cell) — this arm was previously MISSING (jsval fell through to the
+      // generic mapTypeSoft ref default, `ref.null`, a raw null the first
+      // read through it would trap on). Unreachable until stage B's coercion
+      // ops opened a real end-to-end path through a program with both an
+      // unassigned `any` field AND a consuming jsOp
+      // (1587-any-field-unassigned.ts: `String(h.x)` before `fill()` runs) —
+      // caught by an actual compile+run+diff against Node, not by tsc or a
+      // code read.
       code.globalGet(this.dyn.undefinedGlobal());
       return;
     }

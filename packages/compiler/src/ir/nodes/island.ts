@@ -9,7 +9,7 @@ import { type IrType, isUnitType } from "./types.js";
 
 /** The island operation set. Grouped by result type — see the jsOp node
  * doc. A closed union: every member has a lowering rule in the frontend,
- * a validation rule, and a scr_jsval_* implementation in scr_island.c. */
+ * a validation rule, and a backend implementation. */
 export type IrJsOp =
   | "add" | "sub" | "mul" | "div" | "mod" | "pow"
   | "neg" | "plus"
@@ -148,7 +148,7 @@ export function canCrossIslandBoundary(
  * `(x) => x * 2` on an 'any' x infers a number return). Contextual typing
  * produces exactly this shape for callbacks passed to package APIs
  * (`.action((a, b) => ...)` against `(...args: any[]) => void`). Arity is
- * capped by the runtime's host-call argument buffer (scr_island.c). */
+ * capped by the runtime's host-call argument buffer. */
 export const MAX_ISLAND_CALLBACK_ARITY = 16;
 
 export function canMarshalFuncIntoIsland(t: IrType): boolean {

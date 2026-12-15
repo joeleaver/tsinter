@@ -343,8 +343,8 @@ export function lowerTlsModuleCall(L: Lowerer, expr: ts.CallExpression,
     }
     return { kind: "libCall", fn: "tls.createSecureContext", args: [opts.cert, opts.key], type: SECURECTX_T, loc };
   }
-  // The CA-store introspection pair (scr_tls_ca.c — its own link gate, no
-  // mbedTLS): getCACertificates(type?) answers the per-type cached PEM
+  // The CA-store introspection pair (its own link gate in the C runtime,
+  // no mbedTLS): getCACertificates(type?) answers the per-type cached PEM
   // string array (an omitted type completes to "default", Node's own
   // default; unknown strings throw Node's ERR_INVALID_ARG_VALUE at
   // runtime), and setDefaultCACertificates(certs) replaces the default

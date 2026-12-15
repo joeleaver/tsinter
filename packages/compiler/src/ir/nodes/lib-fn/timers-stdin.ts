@@ -46,7 +46,7 @@ export type IrLibFnTimersStdin =
   | "timers.immediateUnref"
   | "timers.immediateRef"
   | "timers.immediateHasRef"
-  /** queueMicrotask (scr_async.c): the callback enters the SAME FIFO
+  /** queueMicrotask: the callback enters the SAME FIFO
    * promise continuations ride — one microtask order, like V8's queue —
    * and a throw is an UNCAUGHT exception (never a rejection).
    * timers.queueMicrotask takes an owned zero-param closure and never

@@ -141,13 +141,14 @@ export const recordKeyedAccessPart = {
    * key MISS throws: `"Cannot add property '<key>' to a fixed-shape
    * object"`, `k` interpolated at RUNTIME (the message is dynamic; the
    * prefix/suffix are literals, concatenated). MEASURED against the C
-   * lane directly (Node has no analogous behavior at all here — JS would
-   * silently ADD the property — so the C lane's own inherited behavior
-   * is the match target, per the standing rule for invented divergences
-   * with no Node witness): `box.setUnchecked("nope", ...)` on a
-   * `createMockable`-shaped fixed record throws exactly `TypeError:
-   * Cannot add property 'nope' to a fixed-shape object` under
-   * `--backend c`, uncaught in Node (see SEMANTICS.md for the
+   * lane directly, before N4 deleted it (Node has no analogous behavior
+   * at all here — JS would silently ADD the property — so the C lane's
+   * own inherited behavior was the match target, per the standing rule
+   * for invented divergences with no Node witness):
+   * `box.setUnchecked("nope", ...)` on a `createMockable`-shaped fixed
+   * record threw exactly `TypeError: Cannot add property 'nope' to a
+   * fixed-shape object` on the C lane, uncaught in Node (see
+   * SEMANTICS.md for the
    * registered entry). Sets the pending-exception cell; the CALLER
    * unwinds (recordKeySetHelper's own body has nothing left to do after
    * this — a void function's implicit end is the return). */

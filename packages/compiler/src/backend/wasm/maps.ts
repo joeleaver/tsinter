@@ -1,6 +1,6 @@
-/* JS Map<K,V> and Set<T> over WasmGC: ONE compact-dict design (scr_map.c's
- * shape, ported) backs both surfaces — a Set is a Map whose value slot is
- * pinned to a constant f64 0, never read. Unlike scr_map.c's array-of-
+/* JS Map<K,V> and Set<T> over WasmGC: ONE compact-dict design (the
+ * former C runtime's map shape, ported) backs both surfaces — a Set is a
+ * Map whose value slot is pinned to a constant f64 0, never read. Unlike the C map's array-of-
  * ScrMapEntry (an allocation per entry), this backend uses PARALLEL DENSE
  * ARRAYS (keys/vals/live), the natural WasmGC translation of arrays.ts's
  * own len+buf vector shape: f64 keys/values sit UNPACKED in their arrays
@@ -13,7 +13,7 @@
  * representation.
  *
  * Struct layout (8 fields, no rc/trace/retain/release — WasmGC's real GC
- * deletes ALL of scr_map.c's C-side memory-management machinery; a map of
+ * deletes ALL of the former C map's memory-management machinery; a map of
  * cycle-capable values needs no val_trace analog, the collector traces the
  * backing arrays like any other field):
  *   0 nentries  1 nlive  2 nbuckets  3 iterDepth
@@ -26,7 +26,7 @@
  * LOCAL-only scratch typing for the two-phase grow).
  *
  * SameValueZero key handling (measured against Node directly — see the
- * increment-17 report, not assumed from scr_map.c):
+ * increment-17 report, not assumed from the C map):
  *   - -0 normalizes to +0 IN STORAGE (Node: `m.set(-0,1); [...m.keys()]`
  *     reads back `[0]`) — canonicalized once, at set()'s write site.
  *   - NaN does NOT canonicalize in storage — Node PRESERVES whichever
@@ -34,13 +34,13 @@
  *     DataView with a custom payload round-trips its own bits through
  *     `keys()`, and overwriting via set() with a DIFFERENT NaN payload
  *     keeps the ORIGINAL stored bits, matching the "overwrite touches the
- *     value only" invariant). scr_map.c's `scr_map_f64_bits` collapses
+ *     value only" invariant). The deleted C runtime's map collapsed
  *     every NaN to ONE canonical bit pattern before storing — a genuine
- *     C-lane-vs-Node divergence (undetected: no corpus program inspects
+ *     C-lane-vs-Node divergence (undetected: no corpus program inspected
  *     NaN payload bits after a Map round-trip). This backend does NOT
  *     replicate that collapse: storage keeps the caller's NaN bits as-is,
  *     only -0 is normalized. See the increment-17 report for the full
- *     writeup — flagged for the C lane, not fixed there (out of scope).
+ *     writeup — the C lane was deleted at N4 with it unfixed.
  *   - Equality (used by find()'s probe) is therefore NOT bit equality: it
  *     is `f64Eq(a,b) | (isNaN(a) & isNaN(b))` — f64Eq alone already
  *     treats -0 == +0 (IEEE), and the OR-clause makes any two NaNs equal
@@ -52,13 +52,13 @@
  *     is internal-only and never observable, so its exact bit choice is
  *     free (unlike storage, which Node's behavior pins).
  *   - String keys: a simple polynomial rolling hash over UTF-16 code
- *     units (h = h*31 + unit) — NOT scr_map.c's FNV-1a-over-UTF-8; hash
+ *     units (h = h*31 + unit) — NOT the C map's FNV-1a-over-UTF-8; hash
  *     values are never observable (iteration order is insertion order,
  *     never hash order), only bucket-consistency matters. Equality is
  *     exact code-unit content compare (strEq, borrowed dep) — the S005
  *     collation order is a DIFFERENT predicate, not used here.
  *
- * Growth/compaction ports scr_map.c's policy whole (increment-17 brief
+ * Growth/compaction ports the C map's policy whole (increment-17 brief
  * §0): entries capacity doubles from 8 (tracked via keysBuf's own
  * arrayLen(), no separate ecap field — arrays.ts's own precedent for
  * deriving capacity from the buffer rather than storing it twice);
@@ -191,8 +191,8 @@ export class MapBuilder {
    * (emitter.ts) key by meaning — mapKeyFor/vecKeyFor-style strings — the
    * SAME key for `Set<T>` and `Map<T, number>` intentionally collapses
    * them onto one struct + one helper family (the "ONE representation"
-   * thesis, one layer tighter than scr_map.c: C still has a distinct
-   * `scr_set_new_ref` entry point, but nothing here needs one). */
+   * thesis, one layer tighter than the deleted C map, which had a distinct
+   * set-constructor entry point; nothing here needs one). */
   info(
     key: string,
     keyKind: MapKeyKind,

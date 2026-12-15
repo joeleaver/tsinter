@@ -1,7 +1,7 @@
 /* JS-exact double → string, emitted as wasm: the Ryū digit core (a port
  * of the vendored packages/runtime/vendor/ryu/d2s.c — same tables, same
  * branch structure, so the two lanes cannot drift apart silently) plus
- * the ECMA-262 placement rules from scr_number.c. The port takes the
+ * the ECMA-262 placement rules from the deleted C runtime. The port takes the
  * plain-C shapes: umul128 by 32-bit halves, mulShiftAll64 as three
  * mulShift64 calls, and native i64 division/remainder where the C dodges
  * them for 32-bit-platform performance only.

@@ -1,6 +1,6 @@
 /* RegExp.escape (ES2025) — EncodeForRegExpEscape, transcribed from the
- * vendored C reference (packages/runtime/src/scr_regex.c:1001-1104,
- * scr_regexp_escape and its three classifier helpers) rather than
+ * former C runtime's reference (its regexp-escape routine and three
+ * classifier helpers, deleted at N4) rather than
  * re-derived from spec text, matching this project's own established
  * precedent (P1-P4 transcribed GetSubstitution/Symbol.replace the same
  * way). Per-CODE-POINT, not per-UTF-16-code-unit — verified against live

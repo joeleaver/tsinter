@@ -79,8 +79,8 @@ export const W_CTX = 3;
  * entry, so an entry's settlement ENQUEUES its reaction job — the result
  * promise settles one microtask turn AFTER the deciding entry, and an
  * awaiter of the result resumes a turn after that. Riding the waiter
- * queue reproduces that for free. (scr_async.c instead runs its `cbs`
- * synchronously inside settle, which lands the result a full turn early;
+ * queue reproduces that for free. (the deleted C runtime instead ran its
+ * `cbs` synchronously inside settle, which lands the result a full turn early;
  * measured against Node, that is where the C lane and this one part
  * company — Node is the oracle, so this lane queues.)
  *

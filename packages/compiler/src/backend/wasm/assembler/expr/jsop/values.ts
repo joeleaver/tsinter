@@ -373,10 +373,10 @@ export const jsOpValuesPart = {
           case "eq": case "neq": {
             // CORRECTION against the design doc's draft (which called
             // these "loose eq/neq" — WRONG, measured and now fixed):
-            // the C reference is authoritative here and unambiguous —
-            // scr_runtime.h's SCR_JSOP_EQ/NEQ are commented "strict ==="/
-            // "strict !==" verbatim, and scr_jsval_cmp/scr_jsval_eq call
-            // an engine helper closure at that op index. Empirically
+            // the C reference was authoritative here and unambiguous —
+            // the deleted C runtime's SCR_JSOP_EQ/NEQ were commented
+            // "strict ==="/"strict !==" verbatim, and its jsval compare
+            // called an engine helper closure at that op index. Empirically
             // confirmed too: `a === b` on two jsval operands lowers to
             // jsOp:eq (walkExpr dump), and every corpus program that
             // reaches "eq"/"neq" spells `===`/`!==` in source (grepped

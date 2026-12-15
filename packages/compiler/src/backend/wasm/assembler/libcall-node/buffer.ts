@@ -1,6 +1,6 @@
 /* Assembler part: node:buffer. The Buffer static libCalls
  * (typed/'s encoding surface) and the checked-dynamic argument
- * ladders (scr_bytes_io.c's validators, ported).
+ * ladders (the C runtime's validators, ported).
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrExpr } from "../../../../ir/nodes.js";

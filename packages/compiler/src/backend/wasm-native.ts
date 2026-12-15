@@ -16,7 +16,8 @@
  * lane, naming the import: a LinkError's moment, moved to build time, never
  * a stub that fails late. The TLS and fetch units link only into a module
  * that imports tlsCall / fetch, with Node's own OpenSSL behind them
- * (backend/openssl-build.ts; and, for fetch, the vendored zlib). */
+ * (backend/openssl-build.ts; and, for fetch, the vendored zlib); the zone
+ * units only into one that imports tzCall. */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
@@ -120,15 +121,27 @@ export function wasmNativeRuntimeDir(): string {
 }
 
 /** The runner's C units, compiled once per flavor into objects. */
-const RUNNER_SOURCES = ["wn_gc.c", "wn_host.c", "wn_main.c", "wn_ev.c", "wn_watch.c", "wn_audit.c", "wn_cp.c", "wn_net.c", "wn_tls.c", "wn_fetch.c", "wn_trust.c", "wn_x509.c"];
+const RUNNER_SOURCES = ["wn_gc.c", "wn_host.c", "wn_fs.c", "wn_fspath.c", "wn_tz.c", "wn_tzfile.c", "wn_tzrule.c", "wn_tzglibc.c", "wn_main.c", "wn_ev.c", "wn_watch.c", "wn_audit.c", "wn_cp.c", "wn_net.c", "wn_tls.c", "wn_fetch.c", "wn_trust.c", "wn_x509.c"];
 /** The OS libraries the runner links after every object. */
 function osLinkArgs(): string[] {
   return ["-lpthread", "-lm"];
 }
+/** A translation that imports tzCall (the zone units' one entry). */
+const NEEDS_TZ = /\bhost_tzCall\(/;
 /** The units a module links only when it imports what they serve (the
  * translation declares `host_<import>` for each import it has): the TLS
- * engine (and Node's OpenSSL behind it). */
+ * engine (and Node's OpenSSL behind it), and the zone units. */
 const OPTIONAL_UNITS: readonly { obj: string; needs: RegExp }[] = [
+  // the zone Node would pick (tzCall): its tzfile/POSIX-rule/glibc
+  // readers and ICU's zone tables (scr_zone_names, wn_zone_links), whose
+  // pointer rows cost a PIE executable a relocation each. Nothing else
+  // in the runner calls into them; a program with no local-time Date or
+  // Intl zone use never imports tzCall and pays none of it (#574's
+  // Landing: +46,472 bytes on a hello-world executable before this).
+  { obj: "wn_tz.o", needs: NEEDS_TZ },
+  { obj: "wn_tzfile.o", needs: NEEDS_TZ },
+  { obj: "wn_tzrule.o", needs: NEEDS_TZ },
+  { obj: "wn_tzglibc.o", needs: NEEDS_TZ },
   { obj: "wn_tls.o", needs: /\bhost_tlsCall\(/ },
   { obj: "wn_fetch.o", needs: /\bhost_fetch\(/ },
   // Node's OpenSSL start-up and trust stores (its bundled roots:
@@ -148,6 +161,10 @@ const RUNNER_INPUTS = [
   "wasmnative/wn_trust.h",
   "wasmnative/wn_llw.h",
   "wasmnative/wn_x509.h",
+  "wasmnative/wn_tzfile.h",
+  "wasmnative/wn_zone_links.h",
+  "wasmnative/wn_zone_dst.h",
+  "wasmnative/wn_fs.h",
   ...RUNNER_SOURCES.map((s) => `wasmnative/${s}`),
   "wasmnative/wn_os_names.h",
   "wasmnative/uv_errno.h",
@@ -479,6 +496,11 @@ export async function compileWasmNative(opts: { cPath: string; outPath: string; 
       .update(`${TLS_ROOTS_SHA256} ${UNDICI_LLHTTP_SHA256}`)
       .update("\0")
       .update(libs.map((l) => l.split("/").slice(-2).join("/")).join("\x1f"))
+      .update("\0")
+      // which runner units it links: OPTIONAL_UNITS picks them from the C
+      // bytes, but by rules that change with the compiler, so the same
+      // translation can link a different set
+      .update(objs.map((o) => o.slice(o.lastIndexOf("/") + 1)).join("\x1f"))
       .update("\0")
       .update(linkFlags.join("\x1f"))
       .update("\0")

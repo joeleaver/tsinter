@@ -6,7 +6,7 @@
  * increment's design doc for this stage — read it before changing the
  * grammar or a message.
  *
- * THE ORACLE IS NODE, NOT THE C RUNTIME. `scr_json.c`'s parser is the
+ * THE ORACLE IS NODE, NOT THE C RUNTIME. The C runtime's parser was the
  * structural reference and this is a faithful port of its GRAMMAR, but
  * its error TEXTS are self-described as "approximate fidelity" and match
  * V8 in only 4 of 18 measured cases — it omits the `(line L column C)`

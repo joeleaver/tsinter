@@ -17,6 +17,18 @@ contract, validator, and corpus rather than from their register.
 Format: `S###` numbers are permanent and never reused. An entry states the
 divergence, the rationale, and how it is tested.
 
+**The c and llvm lanes were deleted at N4 (2026-12).** tsinter now has two
+lanes, both WasmGC: `wasm` (a `.wasm` module for any host) and
+`wasm-native` (the same module translated to C and linked with the native
+runner; the default build). Entries that described only the c and llvm
+lanes are retired with their numbers kept (S006, S032, S064, S096, S121);
+entries and lettered clauses that held for those lanes as well as the
+WasmGC ones keep their WasmGC part, and a clause that applied to c/llvm
+alone reads "Retired at N4". Measurements and history that cite the C
+runtime (`scr_*.c`) or "the C lane" are kept as the record of what was
+measured; those files can be read at commit 16658d6d, the last develop
+commit before they were deleted.
+
 ---
 
 ## S001 — Numbers are f64, exactly and only *(inherited)*
@@ -41,14 +53,13 @@ divergence class is *removed*, not inherited. **Tested by:** corpus string
 programs; the wasm emitter unit test pins lone-surrogate identity through
 `charCodeAt`/`split("")`/`isWellFormed`/`toWellFormed`, and the wasm
 casing unit test pins it through `toLowerCase`/`toUpperCase` (a corpus
-program cannot cover this — the native lanes
-still carry upstream's U+FFFD substitution, so the removal is observable
-on the wasm tier only). The `toLowerCase`/`toUpperCase` case is Node-
+program could not cover this while the native lanes, deleted at N4,
+still carried upstream's U+FFFD substitution). The `toLowerCase`/`toUpperCase` case is Node-
 matching, not a divergence in itself (Node's own case conversion is also
 identity on a lone surrogate) — it rides this entry as an editorial
 addition to the tested-by list, not a new semantic claim.
 
-## S003 — Out-of-bounds array reads throw `RangeError` *(inherited; the c and llvm lanes only since unit U)*
+## S003 — Out-of-bounds typed-array and Buffer element access traps; plain arrays no longer throw `RangeError` *(inherited; the plain-array stance retired on the WasmGC lanes at unit U and with the c and llvm lanes at N4)*
 
 **Unit U (2026-10-28, Joe's ruling "typed values hold `undefined` wherever
 JavaScript produces it — match Node"): RETIRED on the wasm and wasm-native
@@ -57,16 +68,15 @@ fractional, NaN) reads the element kind's `undefined`, and a write past the
 end grows the array, leaving holes (S119 says how they are stored and which
 observers fence). The typed-array/Buffer amendment below is unchanged on
 every lane (a typed array element is still an unboxed number). The c and
-llvm lanes are transitional (they retire with N4) and keep the stance
-below: their IR is unchanged — the frontend emits unit U's shapes only for
-the wasm backends (`LowerOptions.undefSlots`).
+llvm lanes kept the plain-array stance below until they were deleted at N4,
+so it holds on no lane now; it stays here as history, because the
+typed-array amendment is defined by it.
 
-Arrays are dense; `a[i]` with `i` outside `[0, length)` throws `RangeError`
-instead of returning `undefined`. This is the static tier's largest deliberate
-semantic divergence from JS and the price of unboxed typed arrays.
-**Rationale:** returning `undefined` would force every element type to be
-`T | undefined`. **Tested by:** diagnostics fixtures + corpus programs using
-`@exit:` lanes (cannot be differential-tested against Node by definition).
+The retired plain-array stance: arrays were dense; `a[i]` with `i` outside
+`[0, length)` threw `RangeError` instead of returning `undefined` — the
+static tier's largest deliberate semantic divergence from JS and the price
+of unboxed typed arrays. **Rationale (then):** returning `undefined` would
+force every element type to be `T | undefined`.
 
 **Amendment (increment 18, typed arrays):** the SAME discipline covers typed-
 array/Buffer element access. JS typed arrays read `undefined`/silently ignore
@@ -94,7 +104,8 @@ risk than the reader problem it would solve — but a reader arriving at S003 lo
 class-wide value-path regex trap should search this file for "Amendment (increment 24" rather than
 assume this entry's own text above is the complete account. **Board #301 retired both** (filed right
 after them: "Amendment (board #301)"): a regex value's lastIndex is modelled on every lane, and only
-`assert.throws`'s shape form still refuses a value-path g/y regex at run time.
+`assert.throws`'s shape form still refuses a value-path g/y regex, by name ("Amendment (#568, N4 PR8)",
+right after it: at build time when the value is visibly g/y, else at a run-time fence).
 
 ## S004 — Node platform APIs are refused, not emulated
 
@@ -162,27 +173,9 @@ range is exotic. **Tested by:** the wasm emitter unit test pins one
 divergent-range comparison against this entry; corpus programs stay outside
 the divergent range (they must, to pass the Node differential).
 
-## S006 — `pop()` on an empty array throws `RangeError` *(inherited; the c and llvm lanes only since unit U)*
+## S006 — `pop()` on an empty array throws `RangeError` *(inherited; the c and llvm lanes only since unit U — RETIRED at N4)*
 
-**Unit U (2026-10-28): RETIRED on the wasm and wasm-native lanes** — an
-empty `pop()` answers the element kind's `undefined` and leaves the array
-as it was, as Node does (S119). The c and llvm lanes keep the stance below.
-
-`Array.prototype.pop` is typed as the ELEMENT (not `elem | undefined`), and
-popping an empty array throws `RangeError` instead of returning `undefined`
-— S003's stance extended to the one removal method whose JS result type
-would otherwise poison every element type with `| undefined`. `shift()` is
-NOT part of this divergence: it stays JS-exact (`elem | undefined`,
-`undefined` on empty) because its result already crosses the union
-representation. The C runtime's `scr_arr_pop_slot` and the wasm backend's
-pop emission share the stance; the "throw" is an UNCATCHABLE abort on both
-tiers (`scr_trap` natively, a wasm trap reported as exit 1 through the S003
-bridge) — native parity, not a temporary bridge: the may-throw analysis
-counts runtime traps as aborts, so no pending check ever observes one. **Rationale:** inherited from the upstream runtime; the
-asymmetry with shift is upstream's, kept because re-typing pop would touch
-every corpus program using it. **Tested by:** corpus array programs (pop on
-non-empty paths must match Node byte-for-byte); the wasm emitter unit test
-covers non-empty pop and empty shift.
+**Retired at N4.** A throwing empty `pop()` was a c and llvm lane behavior after unit U, and those lanes were deleted at N4; on the wasm and wasm-native lanes an empty `pop()` answers the element kind's `undefined` and leaves the array as it was, as Node does (S119).
 
 ## S007 — Wasm tier: an UNCAUGHT exception reports as a trap; stderr is not Node's
 
@@ -271,8 +264,8 @@ match. **Tested by:** `packages/compiler/test/wasm-gh155-throw-unit.test.ts`.
 negative or infinite count throws Node's catchable `RangeError: Invalid
 count value: <count>`, a result past the limit `RangeError: Invalid string
 length`, and a count of any other kind goes through ToNumber as in Node
-(`"a".repeat("x")` is `""`). What follows holds for the c and llvm lanes,
-and for `pad` and `join` on every lane.*
+(`"a".repeat("x")` is `""`). What follows holds for `pad` and `join`; its
+`repeat` part described the c and llvm lanes, deleted at N4.*
 
 `String.prototype.repeat` with a negative or infinite count traps (the
 spec's RangeError through the S003 bridge, exit 1 like Node). The SIZE
@@ -308,7 +301,7 @@ wasm-native lanes (GH #86 re-review) a dynamic `undefined` is no mismatch:
 the typed slot holds it (S119), as Node's binding does, so a cast, a
 checked read, a missing required key, an island exit and a typed parameter
 all let it through; only a value of the wrong type — and `null` where the
-slot has no null to carry — fences. The c and llvm lanes keep the check.*
+slot has no null to carry — fences.*
 
 *Unit U2 amendment (wasm and wasm-native): a cast of a dynamic value to a
 typed composite whose result stays in a contained slot (a `const`/`let`
@@ -421,8 +414,7 @@ it: numbers through ToString, booleans as `true`/`false`, strings raw,
 `Error`s as `name: message`) and then TRAPS, which the harness bridge
 reports as exit code 1 — Node's unhandled-rejection exit. Node's own stderr
 instead carries an `ERR_UNHANDLED_REJECTION` report with a stack trace.
-Only the FIRST unobserved rejection is reported, like Node and like the
-native lane. **Rationale:** S007's reasoning exactly — the artifact ABI has
+Only the FIRST unobserved rejection is reported, like Node. **Rationale:** S007's reasoning exactly — the artifact ABI has
 no exit-code channel, so the trap IS the nonzero exit, and stack traces are
 not captured on this tier. **Tested by:** the wasm async unit test (stdout
 before quiescence plus the stderr line and the trap); the differential
@@ -453,9 +445,11 @@ running (the common `t.refresh()`-inside-its-own-callback shape); but a
 one-shot that fired on an EARLIER turn is gone from the heap, and
 refreshing its handle is a silently tolerated no-op. Node revives it — a
 fired `Timeout` object is still live and `refresh()` puts it back on the
-clock. **Rationale:** inherited from the native tier (`scr_timer_refresh`),
-where a fired one-shot has released its callback closure and there is
-nothing left to re-arm; the compiled handle is an id into the heap, not an
+clock. **Rationale:** inherited from upstream's C runtime
+(`scr_timer_refresh`, deleted with the c and llvm lanes at N4) and kept by
+the WasmGC tier's timer heap (`backend/wasm/timersb/timeouts.ts`), where a
+fired one-shot has released its callback closure and there is nothing left
+to re-arm; the compiled handle is an id into the heap, not an
 object that outlives its entry, and giving every fired timeout an
 indefinite afterlife would mean retaining every callback a program ever
 armed. **Tested by:** the corpus pins the SUPPORTED shapes
@@ -486,26 +480,24 @@ compare skipped for nonzero exits) plus the wasm top-level-await unit test
 
 A JSON document nested more than 1000 levels deep throws a catchable
 `RangeError` reading `Maximum call stack size exceeded` instead of
-parsing. This diverges on EVERY lane — the C runtime's parser
-(`SCR_JSON_MAX_DEPTH`, scr_json.c), the LLVM lane that links it, and the
-emitted wasm parser all carry the same cap — and it is new to none of
-them: Node has NO depth limit, because V8's JSON parser is iterative and
+parsing. The emitted wasm parser carries the cap the C runtime's parser
+(`SCR_JSON_MAX_DEPTH`, scr_json.c, deleted with the c and llvm lanes at
+N4) had: Node has NO depth limit, because V8's JSON parser is iterative and
 nesting is bounded only by memory (100,000 levels parse fine there), so
 every lane has diverged past the cap for as long as the cap has existed.
-**Rationale:** all three parsers are recursive descent, where unbounded
-recursion smashes the native stack (or exhausts the wasm one); a
+**Rationale:** the parser is recursive descent, where unbounded
+recursion exhausts the wasm stack; a
 predictable catchable `RangeError` at a documented depth is a better
 failure than an unpredictable stack-exhaustion abort. The message is the
 one V8 produces when a *recursive* JS reviver blows the stack, which is
 the nearest true thing to say. The error is CATCHABLE through the
-exception cell on every lane (`scr_throw_error` natively) — deliberately
+exception cell — deliberately
 NOT a member of the uncatchable-trap family S003/S006/S008, which exists
 for checks the may-throw analysis counts as aborts. Removing the
 divergence means an iterative parser with an explicit value stack on
 every lane. **Tested by:** the wasm emitter unit test — 1000 levels
 parse, 1001 throws — which is the FIRST pin this boundary has ever had;
-the native lanes carry no corpus or unit coverage for it (pre-existing
-untested behavior), and no corpus program goes near the depth.
+no corpus program goes near the depth.
 
 ## S014 — Crossing the `unknown` boundary COPIES; mutations do not propagate *(inherited)*
 
@@ -516,16 +508,17 @@ Mutating the original after the conversion is invisible to the extracted
 value, and mutating the extracted value is invisible to the original.
 Node's casts are erased and hand back the SAME object, so a program that
 mutates across the boundary observes the change there and does not here.
-This is not a wasm-tier fact: the C runtime, the LLVM lane that links it,
-and the emitted wasm walkers all copy, and all three print the same
-answers. **Rationale:** inherited from the C runtime's ownership design —
-a `ScrDyn` OWNS its tree, so aliasing static storage would break the
-refcount discipline on the native lanes (a dyn value outliving the record
-it borrowed from). The wasm representation carries no such constraint —
-aliasing would be perfectly representable there (the payload slot could
-point at a static array's vec struct today) and simply WRONG, because it
-would disagree with the native lanes; cross-lane agreement, not the
-representation, is what forbids it. The copy is also what
+This was not a wasm-tier fact: the C runtime, the LLVM lane that linked
+it, and the emitted wasm walkers all copied, and all three printed the
+same answers (the first two were deleted at N4). **Rationale:** inherited
+from the C runtime's ownership design — a `ScrDyn` OWNED its tree, so
+aliasing static storage would have broken the refcount discipline on the
+native lanes (a dyn value outliving the record it borrowed from). The
+wasm representation carries no such constraint — aliasing would be
+perfectly representable there (the payload slot could point at a static
+array's vec struct today) and was WRONG while it would have disagreed
+with the native lanes; cross-lane agreement, not the representation, is
+what forbade it until N4. The copy is also what
 makes the boundary's two directions symmetric: `dynCheck` must build a
 typed value it can hand out, and it has nothing to alias if the source
 was itself parsed. Distinct from S009, which is about a lying cast being
@@ -570,10 +563,10 @@ to detect) simply does not apply to a value that can never carry a
 reference in the first place. The exception costs the cycle-detection
 story nothing because there is no cycle it could ever need to detect.
 
-**The per-lane split is deliberate, not an oversight.** The C runtime and
-the LLVM lane that links it are TRANSITIONAL — AGENTS.md's own framing:
-"kept as executable semantics references until the wasm lane stands
-alone" — so they keep copying bytes across the boundary exactly as S014's
+**The per-lane split was deliberate, not an oversight.** The C runtime and
+the LLVM lane that linked it were TRANSITIONAL (deleted at N4) — AGENTS.md's
+framing then: "kept as executable semantics references until the wasm lane
+stands alone" — so they kept copying bytes across the boundary exactly as S014's
 body describes (board #23 — closed at increment 18 — recorded this as their
 own, explicitly-accepted divergence from Node, not a bug to fix on
 those lanes). The wasm
@@ -612,9 +605,9 @@ record of why today's amendment does not need a materialize-on-extract
 fallback, not a claim that one could never become necessary.
 
 **Corpus-unpinnable, same as S014's own convention, while the native
-lanes still live.** A program whose output depends on aliasing bytes
-across `unknown` diverges between lanes (wasm aliases, C/LLVM copy) and
-so cannot be a corpus program without breaking cross-lane agreement on
+lanes still lived (until N4).** A program whose output depends on aliasing bytes
+across `unknown` diverged between lanes (wasm aliases, C/LLVM copied) and
+so could not be a corpus program without breaking cross-lane agreement on
 some OTHER lane — the identical shape as S014's own "the corpus can only
 contain programs that never look." This is unit-pinned instead:
 `wasm-emitter.test.ts` asserts a byte written through the `unknown`-typed
@@ -628,8 +621,8 @@ does). The island marshal direction reaches the same crossing through a
 second caller (increment 21 stage B: `jsMarshal` of a `bytes<u8>`-typed
 static value into an `any` slot routes through the identical dynFrom
 bytes arm) and takes the identical stance: wasm ALIASES, matching Node;
-the native island copies (`scr_jsval_from_bytes`). Same split, same
-rationale, no new entry.
+the native island copied (`scr_jsval_from_bytes`) until N4. Same split,
+same rationale, no new entry.
 
 **Amendment (census item 10, PR 1): Uint32Array, Int32Array and
 Float32Array alias in BOTH directions on the one-world WasmGC lanes
@@ -647,7 +640,7 @@ as above), and a `subarray` view stays its own array over the shared
 storage, all as in Node. `Uint8Array | null` takes the same path. The
 IR gates (`canConvertToDyn`/`canDynCheckTo`/`canBoxFuncIntoDyn` in
 `ir/nodes.ts`, their `oneWorld` flag) admit the non-u8 kinds only where
-jsval ≡ dyn; every other lane keeps refusing them at build time.
+jsval ≡ dyn; the c and llvm lanes refused them at build time until N4.
 Float64Array joined them in census item 11 (the amendment below).
 The backend is `backend/wasm/dyn-typed.ts` (`emitTypedExit`,
 `emitTypedIs`), reached from the emitter's dynCheck/dynMatch bytes arms.
@@ -684,8 +677,7 @@ source, exactly as the three kinds above: every clause of this entry and
 its item-10 amendments reads with Float64Array in the list. The wrong
 kind at a Float64Array slot, or a Float64Array at another kind's slot,
 meets the same SC1100 fence (`expected Float64Array at $[0], got
-Float32Array`). The legacy c and llvm lanes have no Float64Array and
-refuse it at build time (SC2020). **Tested by:** corpus 3034–3038 (both
+Float32Array`). **Tested by:** corpus 3034–3038 (both
 one-world lanes, claimed); TC-06, TC-16, TC-23 and TC-24 in
 `wasm-typed-crossing.test.ts`.
 
@@ -698,9 +690,9 @@ Under the wasm backend's representation decision (jsval ≡ dyn:
 `mapType(dyn)` does — there is no embedded engine on this tier, so an
 island value is an ordinary dyn payload from birth, never a wrapped
 handle), `jsMarshal` of a `dyn`-typed source is representationally the
-value already on hand. The native lanes deep-copy at this boundary (a
-`ScrJsval` is a distinct heap object from the `ScrDyn` it was built
-from); the wasm lane has nothing to copy FROM — source and "marshaled"
+value already on hand. The native lanes deep-copied at this boundary
+until N4 (a `ScrJsval` was a distinct heap object from the `ScrDyn` it
+was built from); the wasm lane has nothing to copy FROM — source and "marshaled"
 result are the same wasm value. RECORD AND ARRAY COMPOSITES ARE NOT
 COVERED: a record/array whose own static type is record/array reuses
 `dynFromHelper`'s per-typeKey walker, a real deep copy, unchanged, on
@@ -729,9 +721,8 @@ claimed programs construct it (2579 ×1, 2583 ×4, 2585 ×4, 2632 ×6 —
 instrumented) and pass the byte-for-byte differential; the
 identity-vs-copy distinction is unit-pinned in wasm-emitter.test.ts
 ("jsMarshal(dyn) aliasing": marshaled twice from one local, `===` both
-times on wasm matching Node, with the C lane's `false` pinned beside it
-so the per-lane split cannot be silently "fixed" toward the copying
-side). The reverse direction (dynFromJsval, identity by construction)
+times on wasm matching Node, so it cannot be silently "fixed" toward
+the copying side). The reverse direction (dynFromJsval, identity by construction)
 has its own pin.
 
 **Amendment (unit P): `any[]` — an array whose elements are island
@@ -743,7 +734,7 @@ vector IS an island array's payload vector (vecKeyFor interns
 array<jsval> as the dyn ARR payload's own type), so no crossing happens
 at the representation level and no new aliasing relationship can form —
 the elements were island values already. These paths ALIAS on wasm
-(Node's answer; the native lanes copy the spine, S044):
+(Node's answer; the native lanes copied the spine until N4, S044):
 - the checked exits into an `any[]` slot — jsExit's array<jsval> arm,
   the array arm of a checked union exit (an `any[] | undefined`
   parameter, `dynCheck`), and the async-return adoption cast
@@ -777,7 +768,7 @@ above named — the front end's `%jsin.arr`/`%jsin.rec` lift through an
 `any[]` (or `any[] | undefined`, or defaulted) parameter receiving an
 island array; a returned `any[]`; empty-array identity (board #268); a
 `Promise<any[]>` fulfilment, which now arrives as it is, array or not —
-SHARES one array on wasm, c and llvm, as in Node: a push through either
+SHARES one array (on wasm, c and llvm alike before N4), as in Node: a push through either
 side is seen through the other and `===` holds. S044's native spine copy
 no longer arises for `any[]` slots (no exit runs). Rest parameters typed
 `any[]` bind a fresh engine array per call (the JS `(...args)` island
@@ -789,8 +780,7 @@ every other exit refuses at compile time.
 (H-SHARE-01..04 — the review's a01/a02/a04/b04 repros — H-METHODS-01,
 H-INSPECT-01, H-CORPUS-2787), P-LIFT-01/02, P-PARAM-01, P-BRIDGE-01/13,
 P-ASYNC-03, P-IDENT-01 (now Node's answers), the increment-21 jsExit pins
-in `wasm-emitter.test.ts` (the C lane now shares too), and corpus 2787
-on every lane.
+in `wasm-emitter.test.ts`, and corpus 2787 on every lane.
 
 **Amendment (GH #120, unit U0, wasm and wasm-native): a copy the program
 could observe now refuses by name.** The body above says the copies are
@@ -944,8 +934,7 @@ named fence, where Node finds the inherited member and visits the key.
 Keys that were not deleted are visited as before.)*
 (`Object.hasOwn` is own-only by
 definition, so it agrees with Node wherever the member genuinely exists,
-string receivers included; on the c and llvm lanes it parts company
-where S016's padding invents members Node left as holes.) The named forms that DO work are
+string receivers included.) The named forms that DO work are
 the ones the runtime models directly: `length` on arrays and strings,
 canonical index reads, and prototype METHOD CALLS, which dispatch on the
 receiver's kind rather than reading a member (S023's surface). On the wasm
@@ -954,16 +943,14 @@ tier those calls include Object.prototype's own (board #191):
 every non-nullish receiver, and `toLocaleString` on an object, answer as in
 Node — `JSON.parse('{"a":1}').hasOwnProperty("a")` is `true` — while an own
 member of the same name still shadows them and a null-prototype object has
-none; the c and llvm lanes still throw "is not a function" there. `toLocaleString`
-answers the object's ToString conversion, which on the tree ignores an own
-`toString` member (`o.toString = () => "X"` still gives "[object Object]",
-the same answer `String(o)` gives) — on the c and llvm lanes only: on the
-wasm and wasm-native lanes the GH #134 amendment below retires this
-sentence and the next one's "still ignores". On the wasm tier one shape does have a
-chain (unit A2): an island object built by `Object.create(proto)` reads,
-calls methods and answers `in` through its prototype objects, live, as in
-Node — its conversion still ignores a `toString` member, own or inherited,
-the same way. (The ARITHMETIC and RELATIONAL operators on an island value
+none. `toLocaleString`
+answers the object's ToString conversion, which calls the object's own
+`toString` member as Node does (`o.toString = () => "X"` gives "X", the
+same answer `String(o)` gives; see the GH #134 amendment below). One shape
+does have a chain (unit A2): an island object built by
+`Object.create(proto)` reads, calls methods and answers `in` through its
+prototype objects, live, as in Node — and its conversion finds a
+`toString` member on that chain, own or inherited (the same amendment). (The ARITHMETIC and RELATIONAL operators on an island value
 are not this conversion: they run ToPrimitive over the object's
 `valueOf` and `toString` — own, else through the prototype link, a
 function's own too — on every lane: S104, board #251.) **Rationale:** inherited
@@ -1240,7 +1227,7 @@ every reader answers as Node does — `Object.keys(a)` is `["0","3"]` after
 `a[3] = 9` on `JSON.parse('[1]')`, `'1' in a` is false, printing shows
 `<2 empty items>`. The GH #86 and #204 amendments (the `in`/hasOwn and
 printing fences over a padded index) went with it. The c and llvm lanes
-keep the padding as this paragraph used to describe until N4. What stays:
+kept the padding until they were deleted at N4. What stays:
 the non-index keys below, and the dense limit (S152). Since GH #214 H3 a
 dynamic array is also BUILT with holes as Node builds it: the elisions of
 a literal into `any[]`/`unknown[]` (`[1, , 3]`, `[...xs, , 1]`; before H3
@@ -1254,7 +1241,7 @@ S119's holes.
 S122: on the wasm and wasm-native lanes it is a fence — `tsinter:
 unsupported: Cannot create property 'nope' on array (the checked-dynamic
 tree has no member slot for it — SEMANTICS.md S016) [SC1090]`, exit 1; the
-c and llvm lanes keep the catchable form below). A write on a string,
+catchable form below was the c and llvm lanes', deleted at N4). A write on a string,
 number or boolean is not this case: on the wasm and wasm-native lanes a
 dynamic write follows its source's strictness as Node does (GH #86 review)
 — ignored in sloppy code (a CommonJS file or a TypeScript file with no
@@ -1269,7 +1256,8 @@ Node and throws here.
 **String receivers get the wrong V8 text for the read-only cases** —
 *fixed on the wasm and wasm-native lanes by the GH #86 review (Node throws
 there, so the error must be Node's: "Cannot assign to read only property
-'<k>' of string '<s>'"); the c and llvm lanes keep what follows.* An
+'<k>' of string '<s>'"); what follows described the c and llvm lanes,
+deleted at N4.* An
 in-range index or `length` on a dyn string raises "Cannot create property
 '0' on string 'abc'" where Node raises "Cannot assign to read only
 property '0' of string 'abc'" — a different V8 message for the same
@@ -1306,8 +1294,7 @@ getter on the source sees the earlier writes; a key a getter deleted is
 skipped), and any number of sources copy left to right, `null` and
 `undefined` ones skipped (GH #214 H2 review).* Onto a string,
 number or boolean target nothing is copied, no throw and no message.
-`Object.assign(arrTarget, {k: 7})` on the c and llvm lanes still copies
-nothing. The loudness claim above is about the `d[k] = v` spelling
+The loudness claim above is about the `d[k] = v` spelling
 alone — this arm is the one place a keyed write disappears without a
 word.
 
@@ -1318,9 +1305,7 @@ the program by name (S152, GH #214 H2), where it used to trap "requested
 new array is too large" with no output. Every other growth past 2^26 —
 appending at the end, push, unshift, splice, concat, a spread append —
 ends the program by name too (S152, GH #214 H2 review), where it used to
-trap without a message. On the c and llvm lanes a large index attempts a DENSE
-allocation of everything below it and aborts with "scriptc: out of
-memory" and SIGABRT, where Node succeeds instantly with a sparse array.
+trap without a message.
 Above the band, `[2147483640, 4294967294]` — real array indices to Node
 — are not indices here; they, anything at or past 2^32-1 (which Node
 treats as an ordinary named property and writes), and every other key
@@ -1328,8 +1313,7 @@ that is not a canonical index (`-1`, `"1.5"`, `"03"`, a name) are the
 non-index keys above: on the wasm and wasm-native lanes the write ends
 the program at that fence (`Cannot create property '<k>' on array (the
 checked-dynamic tree has no member slot for it — SEMANTICS.md S016)`,
-exit 1, nothing catches it); on the c and llvm lanes it is the catchable
-"Cannot create property" throw.
+exit 1, nothing catches it).
 
 **Rationale:** inherited from the C runtime's dyn tree. An expando map
 and a sparse representation are the same missing feature: a second
@@ -1507,7 +1491,7 @@ answers Node's text or stops by name:
 different answer here.** Node's `%s` arm is `String(arg)` for anything that
 is not an object, so `format('%s', f)` prints the SOURCE, while this tier
 prints inspect's `[Function: name]` / `[Function (anonymous)]` form (on
-every lane — the C runtime's `scr_insp_dyn_s` does the same). Since the
+every lane; the deleted C runtime's `scr_insp_dyn_s` did the same). Since the
 source text is out of reach either way, the choice is between two non-Node
 answers, and the two `%s` sites share one lowering with `console.log`'s
 rest arguments — where the inspect form IS Node's answer. Splitting them
@@ -1765,8 +1749,8 @@ belongs to the register they never shipped and resolves to NOTHING on
 this file, so S021 and S022 are its replacement, verified empirically
 against both lanes rather than transcribed. The marker's other cost —
 a user object that spells `%error` itself — is S025. **Tested by:** the wasm emitter
-unit test, with Node's answers beside ours; the C lane reproduces every
-line of it, verified by running both. No corpus program can pin it — one
+unit test, with Node's answers beside ours (the C lane, deleted at N4,
+reproduced every line of it). No corpus program can pin it — one
 whose output observed the divergence would fail the differential on
 every lane by construction.
 
@@ -1811,8 +1795,7 @@ subclass's `this.name = ...`) serializes WITHOUT it, where Node prints
 the encoding cannot tell an assigned name from the class default), and a
 DOMException's derived `code` and `cause` serialize (Node's are not own
 enumerable). A user object carrying the marker loses those keys too —
-S025. Every other surface above is unchanged, and the llvm and c lanes
-still serialize the members.
+S025. Every other surface above is unchanged.
 **Tested by:** the DCALS-07 row in `tests/harness/wasm-differential.test.ts`
 (the hidden `stack` included) and `wasm-emitter.test.ts`'s "S021
 amendment" row; the assigned-`name` residue is measured, not pinned.
@@ -1913,8 +1896,8 @@ the cell carrying a per-payload to-dyn walker beside the reference — a
 type tag the throw site would have to stamp and the catch site dispatch
 on, which is a representation change rather than a fix, and one no
 corpus program has ever wanted. **Tested by:** the wasm emitter unit
-test; `1554-caught-into-unknown.ts` exercises the agreeing arms
-differentially on the native lanes (its mode 7 `throw { a: 1 }` prints
+test; `1554-caught-into-unknown.ts` exercised the agreeing arms
+differentially on the native lanes until N4 (its mode 7 `throw { a: 1 }` prints
 only "truthy other", which both worlds agree on). No corpus program can
 pin the divergence itself.
 
@@ -1930,7 +1913,7 @@ function (Node: its source text), a thrown object carrying a custom
 %Error hierarchy. Scalars and %Error-rooted payloads are exact (the
 Error arm renders through the same helper as `e.toString()` on a
 statically-typed Error, brackets included). Same representation limit,
-same rationale, shared by all three lanes. **Tested by:** the wasm
+same rationale, shared by every lane. **Tested by:** the wasm
 emitter unit test's `toString:caught` pins (the arr/fn rows pin the
 divergent texts beside a comment giving Node's answers);
 `1431-caught-tostring.ts` pins the AGREEING arms differentially —
@@ -1952,8 +1935,8 @@ Error reasons, wasm and wasm-native).
 ## S023 — The dyn INVOKE surface fences unmodeled (kind, method) pairs at RUNTIME *(inherited)*
 
 *GH #86 amendment: on the wasm and wasm-native lanes these fences END the
-program (S122) — "throws a catchable Error" below holds on the c and llvm
-lanes only.*
+program (S122) — "throws a catchable Error" below described the c and
+llvm lanes, deleted at N4.*
 
 `recv.m(...)` on a checked-dynamic receiver dispatches on the receiver's
 runtime KIND, so which pairs are implemented cannot be decided at compile
@@ -2001,9 +1984,7 @@ receiver throws "Cannot read properties of undefined (reading 'm')" —
 and throws it at the MEMBER GET, before an argument is evaluated, so
 `nul.push(sideEffect())` runs nothing before it. The implemented Array,
 String-slice and Function apply/call semantics are Node's own up to the
-divergences registered elsewhere: on the c and llvm lanes, `map`'s
-padded output slots (S016), `sort`'s comparison sequence, its
-mutating-comparator case and its comparator-result coercion (S024).
+divergences registered elsewhere.
 
 **Rationale:** mostly inherited — the C runtime fences the first three
 with exactly these texts, and the fences are TODO markers rather than
@@ -2016,7 +1997,7 @@ runtime throws CreateListFromArrayLike's TypeError for an array-like
 object as well, which reads as Node's answer and is not one, so the
 loud fence replaces it here rather than inheriting a message that
 misdescribes a case Node serves. **Tested by:** the wasm emitter unit
-test pins each text; the C lane throws the first three verbatim,
+test pins each text; the C lane threw the first three verbatim,
 verified by running both. No corpus program can pin them: a program
 reaching one would fail the differential against Node on every lane.
 
@@ -2037,10 +2018,10 @@ Object]", "9,8"). The fromIndex argument of `indexOf`, `lastIndexOf` and
 the C runtime ignores the argument entirely (`[1,2,3,1].indexOf(1, 1)`
 answers 3 here and Node, 0 there). And a NULLISH receiver throws at the
 member get, before the arguments run, where the C runtime evaluates them
-first. All five are gaps in the C lane rather than stances, and are
-tracked as such.
+first. All five were gaps in the C lane rather than stances, and went
+with it at N4.
 
-## S024 — On the c and llvm lanes `sort`'s ORDER is Node-exact and its comparison SEQUENCE is not; the WasmGC lanes and the embedded engine sort as V8 does, except for the length a shrinking comparator leaves over an array with holes *(the c and llvm lanes, retiring with them at N4; the hole case on wasm and wasm-native)*
+## S024 — The WasmGC lanes and the embedded engine sort as V8 does, except for the length a shrinking comparator leaves over an array with holes *(wasm and wasm-native; the c and llvm lanes' comparison-sequence divergence retired with them at N4)*
 
 The WasmGC lanes (wasm and wasm-native, static arrays, typed arrays and dyn
 values alike) and the embedded engine on every lane run V8's own sort:
@@ -2061,30 +2042,10 @@ Node: `const a: (number | undefined)[] = [3, , 1]`, sorted by a comparator that
 pops `a` empty, has length 3 here and 2 in Node, and `JSON.parse("[3,1]")` with
 `c[3] = 0` has 4 and 3. The engine tells a hole from undefined and is exact.
 
-The c and llvm lanes' STATIC sort and DYN sort keep their own algorithms
-until N4 deletes them. `Array.prototype.sort` over a statically typed array
-is an insertion sort there, and over a dyn receiver a stable merge sort. For every
-consistent comparator that ANSWERS IN NUMBERS OR BOOLEANS these agree with
-Node on the answer — same order, same stability, same identity
-(`a.sort() === a`). What differs:
-
-- **The sequence.** HOW MANY TIMES the comparator runs and in what pairing:
-  `[3,1,2].sort(counting)` calls it 4 times in Node and 3 on the C lane;
-  `[5,4,3,2,1]` is 4 and 7.
-- **The result coercion.** A comparator's RESULT is read from the shared
-  numeric slot, which numbers and booleans fill and no other kind does, so a
-  comparator answering anything else reads as 0 at every pair and sorts
-  NOTHING: `[3,1,2].sort((x, y) => x < y ? "-1" : "1")` answers `1,2,3` in
-  Node and `3,1,2` there, silently.
-- **A mutating comparator.** Both sort a snapshot, then write back index by
-  index for as many indices as the receiver still has, so a comparator that
-  shrinks the array keeps the shrink where V8 restores the removed elements:
-  `[5,3,9,1,7,2]` with a comparator that pops twice answers `1,2,3,5,7,9`
-  (length 6) in Node and `1,2,3,5` (length 4) there.
-- **A throwing comparator** leaves the static insertion sort's partial work in
-  the receiver, where Node leaves it untouched.
-- **The default order** lowers for string elements only (a named refusal for
-  the others), and orders dyn strings by code point (S005).
+The c and llvm lanes' own sorts (an insertion sort over static arrays, a
+merge sort over dyn receivers) agreed with Node on the order but not on the
+comparison sequence, the comparator-result coercion, or a mutating or
+throwing comparator; that part of this entry retired with those lanes at N4.
 
 **On the WasmGC lanes**, two named refusals remain, both where a sort needs a
 surface those paths do not have: the default order of an array of non-primitive
@@ -2095,8 +2056,7 @@ elements, and `sort` / `toSorted` of a typed array held in a dynamic value throw
 Error.
 
 **Rationale:** Node's comparator sequence is observable, so the WasmGC lanes
-match it (GH #80); the c and llvm lanes are transitional and porting a sort to
-them buys nothing that survives N4. **Tested by:**
+match it (GH #80). **Tested by:**
 `packages/compiler/test/wasm-sort.test.ts` — every (x, y) pair over TimSort's
 shapes and size thresholds, every element representation and entry point, what
 a comparator can do mid-sort and the engine's own sort, against Node on the
@@ -2158,8 +2118,7 @@ OBJECT identity in place of a string key, which the entry table's
 changes rather than repairs. The `%` prefix is at least not a name
 idiomatic JS data uses, which is presumably why upstream picked it; this
 entry records that "not idiomatic" is not "not reachable". **Tested by:**
-the wasm emitter unit test, with Node's answers beside ours; the C lane
-reproduces it. No corpus program can pin it — one whose output observed
+the wasm emitter unit test, with Node's answers beside ours. No corpus program can pin it — one whose output observed
 the divergence would fail the differential on every lane by
 construction.
 
@@ -2200,8 +2159,9 @@ answered a cyclic tree with the RangeError above — right that it failed,
 wrong about why. This entry named a seen stack as the fix; the dyn walker
 grew one, sharing `jbEnter` with the static path, and the gap is closed.)
 
-WHAT THE OTHER LANES DO with the same inputs, all measured rather than
-assumed. On a CYCLIC dyn tree the C runtime has no guard of either kind:
+WHAT THE OTHER LANES DID with the same inputs (the c and llvm lanes,
+deleted at N4), all measured rather than assumed. On a CYCLIC dyn tree the
+C runtime had no guard of either kind:
 recursive descent exhausts the C stack and the process dies of SIGSEGV
 after ~3.5s (`scriptc: program killed by SIGSEGV`). On a deep ACYCLIC
 value of a recursive static type C is far more forgiving than either
@@ -2212,7 +2172,7 @@ documented catchable failure at a fixed one, which is the whole argument
 for the cap.
 
 **Rationale:** the same as S013's, and the wasm stack makes it sharper
-than the native lanes need. Both walkers are recursive descent over a
+than the native lanes needed. Both walkers are recursive descent over a
 tree of unbounded depth, and V8's WASM stack is far smaller than the
 native one C gets: UNCAPPED, the static walker was measured trapping
 between 5000 and 10000 levels — and trapping UNCATCHABLY, with the
@@ -2229,8 +2189,8 @@ acyclic value of a recursive record type serializes and 1001 throws
 through the static one; a cyclic dyn tree throws the circular TypeError
 with its edge path, in the property and index forms both; and the buffer,
 seen stack and depth counter all recover for the next call. No corpus
-program can pin it: the native lanes diverge from this by construction (C
-caps neither path).
+program could pin it while the native lanes lived: they diverged from
+this by construction (C capped neither path).
 
 ## S027 — `util.inspect` of an Error renders the STACKLESS bracket form *(wasm tier)*
 
@@ -2243,8 +2203,8 @@ property Node would show alongside: `[Error: boom] { code: 'ENOENT' }`.
 This divergence is INHERITED AND WAS NEVER REGISTERED: `scr_inspect.c:655`
 calls the stack-carrying Node output "a documented divergence", but the
 register it refers to is upstream's, which was never shipped. So this entry
-is the first one, and it covers the native lanes' behavior as much as this
-tier's — they make the same choice for the same reason.
+is the first one, and it covered the native lanes' behavior (until N4) as
+much as this tier's — they made the same choice for the same reason.
 
 **This is not an invented form.** It is exactly what Node prints for an
 error whose stack is empty, which is why the bracket shape was chosen
@@ -2303,8 +2263,8 @@ the "exact" claim above — see S054 for the full boundary.
 the `code` property through the frame engine, the multi-line message
 indent, and the depth gate in both directions, each pinned against the
 Node output measured with an emptied stack. No corpus program can pin the
-top-level form: every lane prints its own base there (the C runtime makes
-the same choice for the same reason), so the corpus programs that inspect
+top-level form: every lane prints its own base there (the deleted C
+runtime made the same choice for the same reason), so the corpus programs that inspect
 errors compare wasm against Node only where the two agree.
 
 **Amendment (GH #137, wasm and wasm-native): an error held in a dynamic
@@ -2491,8 +2451,7 @@ best done for both walkers at once.
 both sides; and the engine renders correctly straight afterwards. The marker
 TEXT is also asserted against Node in the same test, by inspecting a
 20000-deep tree in the test process and matching the string. No corpus
-program can pin it: the native lanes cap nothing, and a program whose output
-observed this would fail the differential on every lane.
+program can pin it: a program whose output observed this would fail the differential on every lane.
 
 ## S030 — `util.inspect` of a dyn PROMISE fences at runtime *(wasm tier)*
 
@@ -2520,7 +2479,7 @@ unwinds without touching them. So a program that CATCHES the fence and
 inspects something else gets a correct rendering.
 
 `insp.dyn` and `insp.dynS` are may-throw seeded for this fence, which the
-native lanes need too: `scr_insp_dyn` throws the same text (and two more,
+native lanes needed too until N4: `scr_insp_dyn` threw the same text (and two more,
 for a runtime handle and an island value — neither constructible on this
 tier, both `unreachable` here), and before the seed landed nothing checked
 the cell after one, so the exception could outlive the call and surface at
@@ -2599,8 +2558,8 @@ ahead), then the declared fields and the added keys in creation order —
 `Object.keys`/`values`/`entries`, `for...in`, `JSON.stringify`,
 `console.log`/`util.inspect`, the record seen as `any`/`unknown` (the view,
 the dynamic copy), `Object.assign` from it and the copies a cast takes. The
-paragraphs above describe the c and llvm lanes, which keep the
-declared-then-overflow order. **Tested by:**
+paragraphs above describe the c and llvm lanes, which kept the
+declared-then-overflow order until they were deleted at N4. **Tested by:**
 `packages/compiler/test/wasm-hybrid-order.test.ts` (HO-01..05) and
 `packages/compiler/test/wasm-s125-share.test.ts` S125-B-01..09, against
 Node on both WasmGC lanes.
@@ -2637,53 +2596,9 @@ of. **Tested by:** the wasm emitter unit test (the record-overflow surface
 pin lives beside the ordering pin above; the dyn-object surface has no
 NEW pin since the gap predates this increment).
 
-## S032 — A dynamic-keyed record read with no representable "missing" answer TRAPS *(the c and llvm lanes only since unit U)*
+## S032 — A dynamic-keyed record read with no representable "missing" answer TRAPS *(the c and llvm lanes only since unit U — RETIRED at N4)*
 
-**Unit U (2026-10-28): RETIRED on the wasm and wasm-native lanes** — every
-typed slot now has a representable `undefined` (S119), so a missing key of
-a `Record<string, T>` / index-signature shape answers it, exactly Node's
-`undefined`. The c and llvm lanes keep the trap described below.
-
-`r[k]` on a record — hybrid (index-signature) or a signature-free shape
-whose declared fields share one common type — checks declared fields
-first, then (hybrid shapes) the overflow map. When neither answers, JS
-returns `undefined`. This tier can only do that when the CHECKER'S result
-type for the access can actually hold undefined: `unknown` (the checked-
-dynamic box has its own undefined singleton) or an undefined-armed union
-(`V | undefined`, from `noUncheckedIndexedAccess` or an explicit
-annotation). When the checker claims a bare `V` with no undefined arm,
-reading a missing key TRAPS instead of returning a value that violates its
-own claimed type — S003's out-of-bounds stance (an array read past its
-length can't answer `undefined` either, for the identical reason) applied
-to the record surface.
-
-Measured on Node 24.18 against the C lane: `interface Basic { known:
-number; [k: string]: number }`, `const r: Basic = { known: 1 };
-console.log(r.missing)` prints `undefined` on Node and traps here — C with
-`scriptc: TypeError: record has no key 'missing' (typed 'number' — no
-undefined is representable)` before aborting, wasm with a bare
-`unreachable` (S007's trap-report bridge; the differential harness skips
-the stderr comparison on a nonzero exit for exactly this reason — the two
-lanes' trap TEXT differs, only the exit code and preceding stdout need to
-match, and they do). This access is normally UNREACHABLE without an `as`
-smuggle or `noUncheckedIndexedAccess` being off: `Basic`'s index signature
-makes `keyof Basic` admit every string, so `r.missing` type-checks only
-because the checker is (soundly, by TS's own design point) not tracking
-that `missing` is absent.
-
-**Rationale:** S003's array-OOB stance, extended to the one other place a
-statically-typed read can be asked to answer a value its own type
-forbids. **Tested by:** the wasm emitter unit test — the trap fires on the
-non-representable path, and the SAME miss under an explicit `V | undefined`
-index-signature annotation (the IDENTITY branch: the checker's result type
-already carries its own undefined arm, so the emitter needs no union-WRAP
-step) correctly returns the interned undefined arm instead of trapping.
-`noUncheckedIndexedAccess` takes a DIFFERENT emitter path — the flag
-answers a bare `V` index value by wrapping it in a fresh `V | undefined`
-union rather than reading one already on the type — and while that path is
-measured to answer the same way (follow-up task #8 tracks giving it its
-own pin), no pin covers it today. No corpus program can pin the trap
-itself for the same S003 reason.
+**Retired at N4.** The trap on a missing key of a record typed with no `undefined` arm was a c and llvm lane behavior after unit U, and those lanes were deleted at N4; on the wasm and wasm-native lanes every typed slot has a representable `undefined` (S119), so a missing key of a `Record<string, T>` / index-signature shape reads `undefined`, as in Node.
 
 ## S033 — A dynamic-keyed write naming no declared field on a signature-free record throws *(wasm tier)*
 
@@ -2691,7 +2606,7 @@ itself for the same S003 reason.
 a tsinter limit — on the wasm and wasm-native lanes it ENDS the program
 (`tsinter: unsupported: Cannot add property '<k>' to a fixed-shape object
 [SC1090]`, exit 1) instead of throwing the catchable TypeError described
-below; the c and llvm lanes keep the catchable form.*
+below.*
 
 `r[k] = v` reaches this construct for a shape with NO index signature only
 when every declared field shares exactly one common type (the frontend's
@@ -3137,7 +3052,8 @@ currently measured to diverge:**
    substituted explicitly, never computed.
 
 **Cross-reference to board item #6.** The C+LLVM backend's Map storage
-has its own, separately-tracked NaN-key bug (board #6). Node's Map/Set
+had its own, separately-tracked NaN-key bug (board #6), gone with that
+backend at N4. Node's Map/Set
 use SameValueZero, under which every NaN is one key regardless of payload
 bits, so a NaN key's stored bits are unobservable AS a key on any
 backend; they only become observable once they cross a byte-exposure
@@ -3164,7 +3080,7 @@ binaries. Corpus program `1660-buffer-read-write-num.ts` pins the
 literal-fold case end-to-end through the differential harness
 (`tests/harness/wasm-differential.test.ts`'s `TIER_FLOOR`).
 
-## S037 — A `Buffer` crossing `unknown` through the generic path renders as `Uint8Array` on the far side, on every lane, including at construction *(wasm tier, shared with the LLVM lane)*
+## S037 — A `Buffer` crossing `unknown` through the generic path renders as `Uint8Array` on the far side, on every lane, including at construction *(wasm tier)*
 
 Node distinguishes `Buffer` from a plain `Uint8Array` by the constructor
 that built it — `Buffer.isBuffer`, `instanceof Buffer`,
@@ -3225,8 +3141,8 @@ numeric-keyed object form instead of `{"type":"Buffer","data":[...]}`;
 and `kindName`'s error text says "Uint8Array" where Node would say
 "Buffer".
 
-**This is not a new divergence the wasm lane introduces.** The LLVM lane's
-own generic crossing site has the identical shape: `dyn.ts`'s `case
+**This was not a new divergence the wasm lane introduced.** The LLVM lane's
+own generic crossing site (deleted at N4) had the identical shape: `dyn.ts`'s `case
 "bytes":` (backend/llvm/dyn.ts) calls `scr_dyn_new_bytes_copy`
 unconditionally — never `scr_dyn_new_buffer_copy` — for every `bytes<u8>`
 value regardless of its source. Only hardcoded, special-purpose call sites
@@ -3245,13 +3161,13 @@ u8>` → `unknown` crossing would take back all of R2's dyn-crossing work
 for the overwhelmingly common case (plain `Uint8Array`, and any `Buffer`
 crossing that a program never observes through a Buffer-specific surface
 on the far side) to guard a narrower case this tier cannot yet detect
-either way. Pinning `false` is the LLVM lane's own existing choice, not a
+either way. Pinning `false` was the LLVM lane's own existing choice, not a
 new one invented for wasm — see above.
 
 **No corpus program can exercise Buffer-flavor through the generic
 crossing and pass, on ANY lane — this is structurally clean, not
-cherry-picked.** Because the blindness is shared by wasm, LLVM, and C
-alike (the previous two sections), a corpus program that crossed a real
+cherry-picked.** Because the blindness is shared by every lane (wasm, and
+LLVM and C until N4: the previous two sections), a corpus program that crossed a real
 `Buffer` through the generic `unknown` path and then observed a
 Buffer-flavored surface would print the WRONG, Uint8Array-flavored text
 on every lane identically — which means it would never have been added as
@@ -3320,7 +3236,8 @@ on every lane), where Node's clone prints `Uint8Array(2) [ 104, 105 ]`;
 `String()`, a template literal, `JSON.stringify` and a string-typed
 argument reach existing named fences instead (SC2020 / SC1090, measured on
 every lane).
-Measured on every lane: wasm, C and LLVM print `<Buffer 68 69>` alike.
+Measured on every lane: wasm, C and LLVM printed `<Buffer 68 69>` alike
+(before N4).
 The dynamic-value clone is right: a Buffer held in `unknown` (a stream
 chunk passed through an untyped callback) clones to a value that prints
 `Uint8Array(2) [ 104, 105 ]`, as Node's does, because the clone drops the
@@ -3383,7 +3300,7 @@ TC-20 and TC-22 in `packages/compiler/test/wasm-typed-crossing.test.ts`
 (record, Array, union; both lanes); GH138-TS-04 and GH138-TS-07 in
 `wasm-gh138-buffer-ctor.test.ts`; N1-REG-03; the S037 row of
 `wasm-emitter.test.ts`; the BYTES row of `wasm-dyn-specifictype.test.ts`.
-## S038 — A `Buffer | string`-shaped union's `.toString()` treats the bytes arm as Buffer UNCONDITIONALLY, even when the runtime value is a plain `Uint8Array` *(wasm tier, shared with the LLVM and C lanes)*
+## S038 — A `Buffer | string`-shaped union's `.toString()` treats the bytes arm as Buffer UNCONDITIONALLY, even when the runtime value is a plain `Uint8Array` *(wasm tier)*
 
 Node's `.toString()`/`String(x)` on a bytes value depends on the ACTUAL
 constructor: `Buffer.prototype.toString()` UTF-8-decodes (measured:
@@ -3436,7 +3353,7 @@ CORRECT (Buffer) case — a `Buffer | string` union rendering both arms —
 directly against Node, with an explicit citation to this entry for why a
 future `Uint8Array | string` variant is not also asserted there.
 
-## S039 — `yield*` suspended inside a delegation does not forward the outer generator's `.return()`/`.throw()` into the delegate *(frontend desugar, shared by all three lanes)*
+## S039 — `yield*` suspended inside a delegation does not forward the outer generator's `.return()`/`.throw()` into the delegate *(frontend desugar, shared by every lane)*
 
 Node's `yield*` fully delegates the consumer surface, not only `.next()`:
 calling `.return(v)` or `.throw(e)` on the OUTER generator while it is
@@ -3482,7 +3399,7 @@ back into `%dele` at all. The delegate is simply abandoned: never resumed,
 never closed, its own pending `try`/`finally` at its own suspended point
 never runs.
 
-**All three lanes diverge identically.** `lowerYieldStarStatement` is a
+**Every lane diverges identically (the C and LLVM lanes did too, until N4).** `lowerYieldStarStatement` is a
 FRONTEND desugar — the IR it emits is the input every backend (C, LLVM,
 wasm) lowers, so this is not a wasm-specific gap; whichever lane first
 implements generators inherits this exact stance from the shared IR. Not
@@ -3587,7 +3504,7 @@ cases apply: an outer `.return()` or `.throw()` (including the close a
 iterator `return()` or its generator member's `finally`. Same row, same
 cause: no new mechanism.
 
-## S040 — A consumer `return`/`throw`, or a labeled `break`/`continue` leaving the loop, abandoning a `for-of` over a generator does not `IteratorClose` (only a `break` ending that loop does) *(frontend desugar, shared by all three lanes)*
+## S040 — A consumer `return`/`throw`, or a labeled `break`/`continue` leaving the loop, abandoning a `for-of` over a generator does not `IteratorClose` (only a `break` ending that loop does) *(frontend desugar, shared by every lane)*
 
 Node's `for-of` protocol calls `IteratorClose` (`.return()` on the
 iterator) whenever the loop body's completion is anything other than a
@@ -3641,7 +3558,7 @@ never reaches the close statement at all. Reaching it for those two
 completions would need the close wrapped in its own `finally` region —
 machinery this desugar does not build.
 
-**All three lanes diverge identically.** `lowerForOfGenerator` is a
+**Every lane diverges identically (the C and LLVM lanes did too, until N4).** `lowerForOfGenerator` is a
 FRONTEND desugar — every backend compiles the identical IR it emits, so C,
 LLVM, and wasm inherit this exact stance uniformly; it is not specific to
 whichever lane implements generators first. Not only by construction: the
@@ -3664,7 +3581,7 @@ times, and here it logs nothing. The close IS reached by an unlabeled
 labels declared inside `<body>` (they stay in the loop).
 
 **Exactly which exits skip the close, by source.** The desugar is shared,
-so by construction every lane (C, LLVM, WasmGC and wasm-native) agrees:
+so by construction every lane (wasm and wasm-native; C and LLVM too, until N4) agrees:
 
 - A `function*` generator value (a call such as `gen()`, or a generator
   held in a variable): `return` and `throw` out of the body, and a labeled
@@ -3773,7 +3690,7 @@ closes, exhaustion and a throwing `next()` do not, for a literal and a
 class iterator); the gap rows themselves cannot be in the corpus, per
 the paragraph above.
 
-## S041 — Structurally-identical record shapes share ONE own-key render order — first construction site wins, module-wide *(pre-existing, all three lanes; first registered here because generators are the first feature whose INTENT a collision can silently defeat)*
+## S041 — Structurally-identical record shapes share ONE own-key render order — first construction site wins, module-wide *(pre-existing, every lane; first registered here because generators are the first feature whose INTENT a collision can silently defeat)*
 
 `declaredOrder` (`IrRecordShape`, `ShapeRegistry.intern`'s 4th argument,
 types.ts) controls the own-key order every render surface uses —
@@ -3932,7 +3849,7 @@ is then Node's.
   by name (SC1090). Where that arm cannot compile, the exact-fit copy stops by name at run time (S128 (a2),
   SC1100). Later copies of a value held on the arm follow S128 the same way (a document that does not fit
   exactly stops by name). Tested by `packages/compiler/test/wasm-top10-paperclip-json-docs.test.ts` (pc-json).
-  Other lanes keep the SC2011 refusal. A document the program also uses in some other way keeps its static
+  A document the program also uses in some other way keeps its static
   record, as before;
 - index-signature records: GH #227 (S031's amendment) retires S031's declared-then-overflow order on these
   lanes — a hybrid's keys answer in Node's order, a late declared optional key included (`{ xx?: number;
@@ -3946,8 +3863,7 @@ is then Node's.
   What keeps S123's shape order is a spread whose RESULT keeps no order (a shape with no optional field,
   or an index-signature record), or whose source is an index-signature record. A computed source (`{
   ...f() }`, `{ ...arr[0] }`) and a conditional spread are refused by the spread itself (SC1090), so they
-  cannot answer wrongly;
-- the c and llvm lanes keep the shape order everywhere.
+  cannot answer wrongly.
 
 **Cost:** two slots per record of such a shape (a nullable number[] and an f64 high-water mark); a write
 that fills an optional field calls one helper per SHAPE (it compares the field's number with the
@@ -4164,16 +4080,16 @@ callbacks with `undefined` or their thisArg), where a TypeScript plain function
 here reads the ambient receiver, `undefined` -- array callbacks match, a timer
 callback reading `this` does not.
 
-## S043 — The wasm static island FENCES unmodeled surfaces at runtime, loudly, where the native island's engine is Node-exact *(wasm tier)*
+## S043 — The wasm static island FENCES unmodeled surfaces at runtime, loudly, where the native island's engine was Node-exact *(wasm tier)*
 
 The wasm tier's island has no engine (jsval ≡ dyn, increment 21), so
-surfaces the native island gets from QuickJS for free are MODELED
+surfaces the native island got from QuickJS for free are MODELED
 piecewise — and every reachable, unmodeled surface throws a loud
 catchable fence rather than answering silently wrong. S023 is the
 stance's precedent; the difference in domain is why this is its own
 entry: S023's dyn world has S015's registered leniency, while jsval's
-contract is JS-exact, and the native lanes ARE Node-exact on these
-surfaces — so a silent wrong answer here would be corpus-pinnable
+contract is JS-exact, and the native lanes WERE Node-exact on these
+surfaces (until they were deleted at N4) — so a silent wrong answer here would be corpus-pinnable
 (passes native, fails wasm only), the class this tier never ships.
 
 The fenced surfaces, all three-lane measured (wasm fences / C = Node
@@ -4197,14 +4113,14 @@ exact):
   genuinely missing key, which IS Node-exact.
 - **Non-index keyed writes on island arrays**: `a["foo"] = 7`,
   `a["1.5"] = 8`, `a[-1] = 7` throw "Cannot create property '<key>' on
-  array" where Node (and the native island's real engine array) adds an
+  array" where Node adds an
   expando — loud and catchable; UNCAUGHT, it aborts the program where
   Node runs to completion. In-range and growth writes are exact
   (`a[5] = 9` grows with holes, "1,2,3,,,9" — all three lanes agree).
 - **`__proto__` as an object-LITERAL key** refuses at COMPILE time
   (`jsOp:objLit-proto-key`): JS's literal `__proto__:` is the
   prototype-setter special form (a non-object value is a silent no-op
-  creating NO own property — Node and the native island both answer
+  creating NO own property — Node answers
   "object" for the subsequent read; storing an own entry instead would
   be a wasm-only silent divergence). The computed variant
   `{["__proto__"]: v}` already refuses at the frontend.
@@ -4343,7 +4259,8 @@ fenced). The island's "<x> is not a function" text now spells the callee
 as V8 does (`o.zz`, `o.v` for `o["v"]`, `o[16]` for `o[0x10]`,
 `o.list[0]` for `o["list"][0]`), where the wasm tier named only the
 method; a callee V8's rendering does not cover keeps the method name.
-Three shapes still differ:
+Two shapes still differ (a third, the c and llvm lanes' unbound `this`,
+went with those lanes at N4):
 - **A computed key** (`o[k](...)`, `fns[i](3)`, `table[k](1)`) — on the
   wasm and wasm-native lanes retired by the GH #133 amendment below,
   except for spread arguments — keeps the
@@ -4361,7 +4278,6 @@ Three shapes still differ:
   orders differ only when reading the member has an effect the arguments
   observe (a getter, a proxy) or an argument adds, replaces or deletes the
   member.
-  - On the c and llvm lanes it always does.
   - On the wasm and wasm-native lanes (unit U8e) the member is read first,
     except where the read before the arguments finds no member, or cannot
     look: the method is then looked up after them. Those cases are the name
@@ -4374,11 +4290,6 @@ Three shapes still differ:
     in U8e"). In all of them an argument that installs the member changes
     the call in flight, silently. Wasm-tier rows: U8e-B25 in
     `packages/compiler/test/wasm-u8e-calls.test.ts`.
-- **On the c and llvm lanes `this` never binds for a function stored on
-  an island object**: `o.m(1)`, `o["m"](1)` and both spread forms call
-  the member with `this` undefined (a member reading `this.v` with `v` = 7
-  prints `undef:1` where Node prints `7:1`). This predates the unit for
-  `o.m(1)`; the wasm tier binds `this` in all four.
 The dot form `o.m(x)` on a checked-dynamic receiver keeps S042's answer.
 `o.toString()` on an island object (plain or linked) now answers like
 `String(o)` — Object.prototype.toString through the method call, where it
@@ -4421,8 +4332,7 @@ different, each as before:
 - a symbol key on a dynamic object fences by name (SC1090), and in a
   `--dynamic` JavaScript program a computed index read of an island array
   fences by name (SC1090, "element access on non-array values") — both as
-  on main;
-- the c and llvm lanes are unchanged.
+  on main.
 **Tested by:** `packages/compiler/test/wasm-gh133-element-call.test.ts`
 (GH133-JS-01..18, GH133-TS-01..07, both lanes) and A3-MCALL-09.
 
@@ -4698,8 +4608,8 @@ differences remain, measured against Node v24.18.1:
 - **Padded slots are present** — *retired on the wasm and wasm-native
   lanes by GH #214 H2: a write past the end leaves holes and `flat`
   skips them, as Node does (`g = [[0]]; g[3] = [9]; g.flat()` is
-  `[0, 9]`).* On the c and llvm lanes a slot S016's growth write padded
-  reads as `undefined` and `flat` keeps it.
+  `[0, 9]`); the c and llvm lanes, which kept the padded slot, were
+  deleted at N4.*
 Island `Promise.all(x)` is modeled over the island's spread iteration
 (arrays element-wise, strings by code point): each element through
 PromiseResolve, Node's turn count, input order, the first rejection
@@ -4714,7 +4624,7 @@ an island argument keep refusing at compile time (`expr:jsOp`).
 **Tested by:** P-ALL-01..04, P-THEN-01 and P-FLAT-01..05 in
 `packages/compiler/test/wasm-island-a.test.ts`.
 
-## S044 — jsExit of `array<jsval>`: the SPINE aliases on the wasm tier (matching Node); the native island copies it *(per-lane split)*
+## S044 — jsExit of `array<jsval>`: the SPINE aliases on the wasm tier (matching Node); the native island copied it *(wasm tier; the native island's copy went with the c and llvm lanes at N4)*
 
 The validated exit of an `any[]`-declared slot crosses elements BY
 REFERENCE on every lane. The SPINE differs: the C island snapshots it
@@ -4724,13 +4634,12 @@ invisible through the original (`p[0] = 99` reads back "1"; `p.push(4)`
 leaves the original length 3). The wasm static island hands the dyn
 ARR payload's vector over whole — spine aliased — and matches Node on
 both probes ("99"; length 4). The wasm lane is the MORE Node-exact
-side; the split follows the S014 bytes-amendment framing (the
-transitional native lanes keep their structurally-forced copy; the
+side; the split followed the S014 bytes-amendment framing (the
+native lanes, deleted at N4, kept their structurally-forced copy; the
 wasm representation has nothing to copy). **Tested by:** the
 increment-21 unit pins covering both directions (write-through and
-push-through), with the C lane's divergent values pinned beside the
-wasm/Node values so the split is explicit and cannot be silently
-"aligned" in either direction.
+push-through); the C lane's divergent pins beside them went with that
+lane at N4.
 
 **Amendment (unit P): `any[]` crossings alias on the paths S014's
 unit-P amendment lists, and the `Promise<any[]>` bridge settles the same
@@ -4792,8 +4701,7 @@ unhandled report — P-BRIDGE-01/13, P-ASYNC-03), two reads of one island
 promise through a `Promise<any[]>` function are one promise (`true` —
 P-IDENT-01), and a non-array reaching an `any[] | undefined` parameter
 binds as it is and fails at its first use, with the engine's own text
-(`xs.push is not a function` on wasm; quickjs-ng's `not a function` on
-the native lanes — P-PARAM-01). A read the checker types as a primitive
+(`xs.push is not a function` on wasm — P-PARAM-01). A read the checker types as a primitive
 over such a value still exits validated (S110 (d)). The bridge machinery
 remains for promises of static payloads; the jsExit array<jsval> arm
 remains for the static arrays of handles the runtime still builds
@@ -4838,17 +4746,15 @@ structurally). The typeof divergence itself is corpus-unpinnable per
 the rationale; the increment-21 stage C review probes are the
 measurement of record.
 
-## S046 — `read(n)` size coercion parses the NUMBER, not Node's STRING: sub-microscopic fractional sizes diverge *(all three lanes)*
+## S046 — `read(n)` size coercion parses the NUMBER, not Node's STRING: sub-microscopic fractional sizes diverge *(wasm tier)*
 
 Node coerces a non-integer `read()` size with `parseInt(n, 10)` — which
 stringifies FIRST, so a nonzero fractional below 1e-6 goes exponential
 ("1e-7") and parses to its leading MANTISSA digit: `read(1e-7)` is
 `read(1)` in Node. This tier coerces numerically (truncate toward zero;
-±Infinity → absent), so the same call is `read(0)` → null. Both
-compiled implementations agree (the wasm readCore and
-scr_stream_read_n, the latter shared by the C and LLVM lanes — two
-implementation sites, three observable lanes, all measured); Node
-differs.
+±Infinity → absent), so the same call is `read(0)` → null (the wasm
+readCore; the C and LLVM lanes' `scr_stream_read_n` agreed until those
+lanes were deleted at N4); Node differs.
 
 The OBSERVABLE set is narrower than a bare "|n| < 1e-6" reads
 (measured, 4-byte buffer): a finite non-integer with nonzero
@@ -4890,10 +4796,10 @@ per the rationale; its boundary measurement of record (the
 leading-mantissa-digit condition, the agrees-by-accident cases, the
 negative arm's route split) was established by the increment-22
 stage-B review and is restated in full in this entry's own body — the
-entry, not a probe path, is the durable record. The in-code comments
-at both implementations' coercion sites cite this entry.
+entry, not a probe path, is the durable record. The in-code comment
+at the wasm coercion site cites this entry.
 
-## S047 — Encoded-stream `push()` backpressure return counts utf8 BYTES, not Node's UTF-16 code units *(wasm tier; native columns unmeasured)*
+## S047 — Encoded-stream `push()` backpressure return counts utf8 BYTES, not Node's UTF-16 code units *(wasm tier)*
 
 With `setEncoding('utf8')` (or the `encoding` construction option)
 active, this tier's Readable re-encodes decoded text back to utf8
@@ -5127,8 +5033,8 @@ target is the loop itself, contained within the synthetic try, never a
 crossing); `return` is unaffected too (the pending-return path, exempt
 from the break/continue crossing rule).
 
-**New native-lane note (C, measured, NOT fixed by this build — C is
-the transitional semantics reference, out of scope for a wasm-tier
+**New native-lane note (C, measured, NOT fixed by this build — C was
+the transitional semantics reference until N4, out of scope for a wasm-tier
 rider):** the C runtime picks up "destroy fires" for free — the new
 `stream.destroyAborted` libCall is aliased to plain `stream.destroy`'s
 own C codegen (`emit-exprs.ts`/`llvm/emitter.ts`), since the AbortError
@@ -5176,7 +5082,7 @@ Board #87 carries the full observer rule and the full measured record;
 not registered as an S-entry here since disposition is not this
 rider's call.
 
-## S049 — Concurrent for-await over one Readable TRAPS; Node chains via its shared cached iterator *(wasm tier traps; C lane throws — split loud shapes)*
+## S049 — Concurrent for-await over one Readable TRAPS; Node chains via its shared cached iterator *(wasm tier traps; the C lane's throw went with that lane at N4)*
 
 Node caches ONE async iterator per stream, so two concurrent `for
 await` loops over the same Readable chain/interleave and both
@@ -5189,7 +5095,7 @@ silently OVERWROTE the slot — the first loop's promise was abandoned
 unsettled and the program printed truncated output with exit 0, the
 silent-wrong-output class rule 1 forbids — replaced with the loud
 trap in the gate's fix round. The C reference lane's `next_waiter`
-model THROWS on the same shape: also loud, differently shaped, its
+model THREW on the same shape until N4: also loud, differently shaped, its
 own Node divergence (board #69's list). No claimed corpus program
 runs concurrent iteration.
 
@@ -5309,7 +5215,7 @@ value is not representable in the target union`, not this entry's own
 "non-Error completion-callback argument" message. The two pins mark
 the real edge this entry's own subject stops at.
 
-## S052 — `rawListeners()` answers the same array `listeners()` does — the once-wrapper has no separate identity here *(wasm tier; native lanes ship the same divergence)*
+## S052 — `rawListeners()` answers the same array `listeners()` does — the once-wrapper has no separate identity here *(wasm tier)*
 
 Node's `emitter.once(name, fn)` registers an internal WRAPPER closure
 (the thing that actually lives in the registry, which unregisters
@@ -5682,7 +5588,10 @@ the mutation check on the FOUND BUG above (`dynNeqFailHelper`'s early
 `hasMsg` return, reverted and re-confirmed both instruments red, then
 green again).
 
-## S055 — `MaxListenersExceededWarning`: the native lanes print it SYNCHRONOUSLY with their OWN pid; the wasm tier does not print it at all yet *(per-lane; filed at the increment-22 close from the stage-A draft)*
+## S055 — `MaxListenersExceededWarning` is not printed yet *(wasm and wasm-native)*
+
+Filed at the increment-22 close. Until N4 the deleted c and llvm lanes
+printed the warning synchronously; the wasm tier has never printed it.
 
 Node's leak warning ("(node:pid) MaxListenersExceededWarning: Possible
 EventEmitter memory leak detected. 11 evt listeners added to
@@ -5694,25 +5603,20 @@ marker logged after the 11th `.on()` and BEFORE a `setTimeout(0)`
 callback). The lanes here diverge two ways, both unavoidable or
 unbuilt:
 
-- **C/LLVM (shipping today):** the warning prints SYNCHRONOUSLY at the
-  `.on()` call that crosses the threshold — between the two markers
-  Node prints it after — and stamps THIS process's own pid (never the
-  oracle's; no two processes ever share one). Measured at filing: the
-  C binary reproduces Node's text byte-for-byte including the
-  "(node:pid)" prefix format and the "(Use `node --trace-warnings
-  ...`)" hint line; only the pid value and the position differ.
+- **C/LLVM:** *Retired at N4* (it described the c and llvm lanes, which printed
+  the warning synchronously with their own pid).
 - **wasm (current state):** the warning is UNBUILT — crossing the
   threshold prints nothing at all. When it lands, it will defer through
   the tier's OWN `nextTick` queue (S078, INC-26 P3) exactly as
   `process.emitWarning` itself now does — NOT the synchronous-print
-  stance below, which stays the C lane's alone.
+  stance below, which was the C lane's alone.
 
 **Rationale:** matching Node's pid is definitionally impossible (this
 process is never that process); matching the deferred-tick timing would
 route the warning through the stage-0 nextTick queue for zero corpus
 payoff, because NO lane can ever host a threshold-crossing corpus
 program under the byte-exact contract: the pid alone makes exit-0
-stderr matching impossible on the native lanes, and the wasm lane's
+stderr matching impossible on the native lanes (deleted at N4), and the wasm lane's
 current silence mismatches Node's stderr from the other direction. The
 C lane took the simpler synchronous print; the wasm lane inherits that
 stance when built (an `@exit:1` fixture — stderr excluded on nonzero
@@ -5725,7 +5629,8 @@ one event, markers before/after the loop and on a `setTimeout(0)`):
 Node = deferred + its pid; C binary = synchronous + its own pid, text
 otherwise byte-identical to Node's including the hint line; wasm =
 silent. `scr_events_emitter.c`'s leak-warning comment ("SEMANTICS.md
-documents both" — the pid and the timing) cites THIS entry; filing it
+documents both" — the pid and the timing) cited THIS entry until the C
+runtime was deleted at N4; filing it
 closes the leak-warning half of board #66 (the rawListeners half closed
 with S052).
 
@@ -5739,7 +5644,7 @@ prints a deferred, pid-stamped warning there and continues; the warning
 itself stays unbuilt until a workload reaches it. **Tested by:**
 `packages/compiler/test/wasm-emitter-dynamic.test.ts` (EDYN-S3).
 
-## S056 — `deepStrictEqual`'s cycle memo runs ALWAYS; Node runs it only after a stack overflow, so a fresh Node process can answer EQUAL where this tier throws on one class of terminating cyclic shape *(all three lanes)*
+## S056 — `deepStrictEqual`'s cycle memo runs ALWAYS; Node runs it only after a stack overflow, so a fresh Node process can answer EQUAL where this tier throws on one class of terminating cyclic shape *(wasm tier)*
 
 `assert.deepStrictEqual`/`notDeepStrictEqual` over cycle-capable static
 types (recursive records and their arrays/maps — `lower-assert-deep.ts`'s
@@ -5761,10 +5666,9 @@ that second pair's own walk is in progress — the four remembered
 values seed ONE Set, and from there for the rest of the comparison
 (regardless of nominal depth) the rule is: both present → EQUAL,
 exactly one present → UNEQUAL, neither → walk, then remove both. This
-tier ports that two-rule memo exactly (all three lanes, one contract —
-`packages/runtime/src/scr_assert.c`'s `scr_assert_deq_enter`/
-`scr_assert_deq_leave`, mirrored in the wasm backend's own state
-machine) but applies it UNCONDITIONALLY — Node's stack-overflow gate
+tier ports that two-rule memo exactly (the wasm backend's own state
+machine, mirroring the C runtime's `scr_assert_deq_enter`/
+`scr_assert_deq_leave`, which the c and llvm lanes ran until N4) but applies it UNCONDITIONALLY — Node's stack-overflow gate
 around the whole memo is not ported.
 
 **Where the two disagree (measured, node v24.18.1, plain objects,
@@ -5877,7 +5781,7 @@ above named depth-3 nesting as the only route, which its own mechanism
 paragraph already contradicted — corrected here, row B added).
 
 **Tested by:** `tests/corpus/2693-deep-equal-cycle-period.ts` (the six
-period shapes plus a shared-subtree case, three lanes — the F1
+period shapes plus a shared-subtree case — the F1
 regression net) and `tests/corpus/2694-deep-equal-cycle-crossed.ts`
 (the crossed shapes on a DIRECT record field, both depth-2 orders and
 both depth-3 orders, PLUS — fix round F3 — sibling shape B and its
@@ -6602,7 +6506,7 @@ advance to their predicted next refusal, not this one; census table
 unchanged by this fix round — nothing here is reachable before
 `url.href`/`process.cwd` clear).
 
-## S061 — `Object.defineProperties`: an accessor (`get`/`set`) descriptor throws a loud Error, on BOTH lanes *(inherited)*
+## S061 — `Object.defineProperties`: an accessor (`get`/`set`) descriptor throws a loud Error *(inherited)*
 
 Node accepts a `get`/`set` descriptor on any target (MEASURED: `Object.
 defineProperties(o, {x: {get: () => 42, enumerable: true}})` then `o.x`
@@ -6644,8 +6548,7 @@ are plain `value`/`enumerable` pairs).
 accessor, a getter and a setter run with the receiver, and a descriptor that
 is not one Node accepts throws Node's own TypeError ("Getter must be a
 function: 1"). The refusal above remains for a statically typed function
-target (`Object.defineProperties(g, …)` with `g` a declared function) and
-for the c/llvm lanes.
+target (`Object.defineProperties(g, …)` with `g` a declared function).
 
 ## S062 — `Object.defineProperties`: a non-enumerable property on an OBJ target refuses by name *(wasm tier)*
 
@@ -6665,10 +6568,10 @@ lane refuses instead, by name, at the `Object.defineProperties` call
 itself: a plain (non-Type) `Error`, `"Object.defineProperties: a
 non-enumerable property descriptor on a plain-object dynamic value is
 not supported yet"`. This is a WASM-TIER divergence, not an inherited
-one — the C lane takes the THIRD option Node itself does not (store the
+one — the C lane took the THIRD option Node itself does not (store the
 property visibly regardless of the flag, S016's amendment's own "C lane
-still... accepted and ignored" note), so C and wasm disagree with each
-other here as well as with Node, in two different directions.
+still... accepted and ignored" note), so until N4 deleted it C and wasm
+disagreed with each other here as well as with Node, in two different directions.
 
 **Rationale:** loud beats silent, and the corpus never reaches this —
 every one of the 1700/1701/1703 consumers this board exists for targets
@@ -6797,8 +6700,8 @@ today. The `name`-slot substitution is the smaller, already-necessary
 mechanism (assert needs SOME string for its message regardless) that
 happens to agree with Node exactly on the reachable built-in hierarchy
 and diverges only on the class of program this tier does not yet let
-users observe `constructor.name` on directly. C and LLVM share one
-runtime (`scr_assert.c`) and so trivially agree; wasm's OWN, separately
+users observe `constructor.name` on directly. C and LLVM shared one
+runtime (`scr_assert.c`, deleted at N4) and so trivially agreed; wasm's OWN, separately
 built assert machinery was MEASURED to answer identically rather than
 assumed to (the probes above), which is why this entry is *(inherited)*
 — the same observable behavior across the whole backend family — rather
@@ -6827,94 +6730,9 @@ byte-exact) — each stating BOTH the current wasm answer and, in its own
 comment, Node's differing answer for the identical program, so each is
 demonstrably a divergence guard rather than a tautology.
 
-## S064 — a NONPARTICIPATING capture reads "" where Node holds `undefined` *(the c and llvm lanes; the wasm and wasm-native lanes are Node-exact since GH #89 — see the last amendment)*
+## S064 — a NONPARTICIPATING capture reads "" where Node holds `undefined` *(the c and llvm lanes; the wasm and wasm-native lanes are Node-exact since GH #89 — RETIRED at N4)*
 
-**Lanes, today:** the c and llvm lanes only. On the WasmGC lanes a
-capture that did not participate is Node's `undefined` everywhere this
-entry lists (GH #89's amendment at the end); the text below is the
-c/llvm lanes' rule and the history of how it came to be.
-
-A capture group that did not participate in the match reads as the
-empty string in every result this tier produces — `match`'s slice,
-`matchAll`'s rows, the `.groups` projection, and `split()`'s spliced
-slots (S066) — where Node's slot holds `undefined`. This is
-UNAVOIDABLE, not a design choice with an alternative: the IR types
-these results `string[]` (`ir/validate.ts:55-76`), which has no
-representable absent element, and widening it to `(string |
-undefined)[]` would poison every consumer of every regex result in the
-language. Only an IR change could fix it, and that is out of scope —
-there is no board to track, because there is no fix to track.
-
-It COLLAPSES a distinction Node really makes: `/(a*)*/.exec("b")` is
-`["", null]` in Node and `/(a*)+/.exec("b")` is `["", ""]`; on this
-tier both render `["", ""]`. Corpus programs stay comparable by
-guarding the slot (`2608` uses `opt.tail ? opt.tail : "(none)"`,
-`1544` uses `?? ""`), which works because `""` and `undefined` are
-both falsy.
-
-**Rationale:** forced by the IR result contract (`string[]`, no
-absent-element representation); shared with the native lanes, which
-carry the identical limitation for the identical reason — all three
-lanes render `""`, only Node holds `undefined`.
-
-**Tested by:** `1544` and `2608` (the guarded spellings, which stay
-byte-exact because both empty and undefined satisfy the guard); the
-wasm emitter unit test pins the UNGUARDED slot directly, since no
-corpus program can pin it — the differential would fail by
-construction on the unguarded shape, S003's "cannot be differential-
-tested" case.
-
-**Amendment (board #301): function replacers are Node-exact; two
-readers keep this entry's "".** A FUNCTION replacer (`s.replace(re, fn)` /
-`replaceAll`) receives Node's `undefined` for a capture that did not
-participate whenever its parameter can hold it: a parameter LEFT
-UNANNOTATED (TypeScript types it `any`) is bound by the replacer's
-lowering to `string` when the capture always participates in a match —
-no alternation, zero-admitting quantifier or lookaround around it
-(`(_, c) => c.toUpperCase()` over `/-(\w)/`) — and to `string | undefined`
-otherwise (`(m, a, b) => b ?? "dflt"` over `/(a)(z)?/` answers Node's
-`dfltb`); a parameter annotated `string | undefined` or optional
-(`p?: string`) gets the same exact value, and a parameter past Node's
-arguments is `undefined`. A groups parameter annotated
-`{ [name: string]: string | undefined }` holds `undefined` for a group
-that did not participate (an unannotated one refuses by name — annotate
-it). What still reads "": a capture parameter the program ANNOTATES as
-plain `string` (its own claim that the capture is a string — this entry's
-stance; Node passes undefined there), a groups parameter annotated with
-`string` values, and an exec/match result's `.groups` read through its
-hidden companions (lower-regex.ts), the same projection as before. A
-replacer that reads `arguments` refuses by name (Node passes match,
-captures, offset, input and groups; the call through the replacer's own
-signature cannot). **Tested by:** corpus 2796 (the unannotated,
-`string | undefined`, optional and groups spellings, Node-exact) and the
-regex state fuzz (`string | undefined` captures).
-
-**Amendment (GH #89, after Unit U): the WasmGC lanes are Node-exact;
-the entry is the c and llvm lanes' only.** Unit U (S119) let a
-`string` slot hold `undefined` on the wasm and wasm-native lanes (a null
-string reference), so the rationale above — "`string[]` has no
-representable absent element" — no longer holds there, and those lanes
-give Node's `undefined` for a nonparticipating capture in every reader:
-an `exec`/`match` row and a `matchAll` row (`m[2] === undefined`,
-`typeof`, `??`, templates and `String()` print `undefined`,
-`JSON.stringify` writes `null`, `join` writes nothing, an array
-destructuring default fires for it), the `.groups` projection (a key
-whose value is `undefined`, dropped by `JSON.stringify`; with ES2025
-duplicate names the participating occurrence, exactly), `split()`'s
-spliced slots (S066), and every function-replacer capture argument
-however it is annotated (a plain `string` parameter and a
-`string`-valued groups parameter included). `/(a*)*/.exec("b")` is
-`["", undefined]` and `/(a*)+/.exec("b")` `["", ""]`, as in Node.
-`$n` / `$<name>` in a replacement STRING stay `""`, as in Node
-(GetSubstitution). What a member access on such a slot does is S119
-(a): `m[2].length` traps where Node throws a catchable `TypeError`;
-`m[2]?.length` is exact. Printing a match array keeps S116 (c). The c
-and llvm lanes keep everything above unchanged (their IR has no
-undefined string). **Tested by:** `packages/compiler/test/wasm-regex-
-undefined-captures.test.ts` (Node, wasm and wasm-native, rows run
-against Node at test time — not corpus programs, since the c and llvm
-lanes keep ""), and the element-level split/match pins in
-`wasm-emitter.test.ts`, which now expect Node's `null`/`undefined`.
+**Retired at N4.** A nonparticipating capture reading `""` was a c and llvm lane behavior, and those lanes were deleted at N4; on the WasmGC lanes it reads Node's `undefined` in every reader (since GH #89), a member access on it is S119 (a), and printing a match array is S116 (c).
 
 ## S065 — an invalid pattern: a regex literal refuses at compile time and `new RegExp` throws Node's catchable `SyntaxError` with V8's text *(every lane since follow-up unit D, below; the NATIVE lanes used to abort at first use)*
 
@@ -7095,9 +6913,11 @@ does).
 lanes no longer compile with libregexp. They run the wasm tier's own
 regex engine — the module regex-engine-module.ts builds (the one
 compiler, the matcher, the regex value), translated to C by
-`backend/wasm2c.ts` into `packages/runtime/src/scr_regex_engine.h`
-(generated; `native-regex-engine-drift.test.ts` holds it equal to a
-fresh translation) — so this entry's native arms are retired and its
+`backend/wasm2c.ts` (into a generated header the c and llvm lanes
+linked, held equal to a fresh translation by a drift test; both were
+deleted with those lanes at N4, and the wasm-native lane carries the
+same engine inside each program's own module, which wasm2c translates
+whole) — so this entry's native arms are retired and its
 wasm arms are every lane's: (1) a regex LITERAL is compiled at build time
 by the same compiler on every lane, and one it refuses refuses the native
 build too, by the same key (`expr:regexLit:<key>`, SC3001 — a pattern
@@ -7115,7 +6935,8 @@ rows, the 403 holding a lone surrogate left out because the native
 lanes' strings cannot carry one) prints the same bytes on all three,
 equal to Node's on every row but S102's fenced ones; and the translation
 equals the module it came from over the whole pool and 395,402 exec
-rows (`native-regex-engine.test.ts`), plain and under ASan + UBSan.
+rows (`native-regex-engine.test.ts`, deleted at N4 with the header it
+checked), plain and under ASan + UBSan.
 Board #117 is closed by this unit.
 
 ## S066 — `split()` with capture groups: the WASM tier SPLICES as Node does; the NATIVE lanes throw a `TypeError` *(per-lane split until board #301: every lane splices now — see its amendment)*
@@ -7183,7 +7004,7 @@ arithmetic — which send it down the slow path where this tier, seeing an
 integer, takes the fast one. Only a /u split with a zero-width match
 inside a surrogate pair can tell the paths apart. **Tested by:** corpus
 2795 (limits, capture splicing, `/$/`, the /u path pairs above) and the
-regex state fuzz, on all three lanes.
+regex state fuzz.
 
 ## S067 — `.flags`: the WASM tier renders Node's CANONICAL order; the NATIVE lanes render SOURCE order *(per-lane split until follow-up unit D: every lane renders canonical order now — the native arm is retired, see the unit D note below)*
 
@@ -7421,22 +7242,47 @@ Node's Comparison constructor runs every regex key a SECOND time, in the expecte
 moving lastIndex again and changing the generated message ("Values have same structure but are not
 reference-equal" when the second run matches) — a single verdict cannot reproduce that. The native lanes,
 which used to test such a value statelessly from index 0 (a silent divergence on a reused g/y value),
-now abort there by name too (`scr_assert_shape_re`). **Tested by:** corpus 2795 and 2796 (c, llvm, wasm against Node); the regex state
+aborted there by name too until N4 (`scr_assert_shape_re`). **Tested by:** corpus 2795 and 2796 (against Node); the regex state
 fuzz (`regex-state-fuzz.test.ts` — 400 generated rows by default, 2,500 measured, of operation sequences over
-one regex object, function replacers that run regexes included, on all three lanes against Node; a
+one regex object, function replacers that run regexes included, against Node; a
 mutation dropping the failure-path lastIndex reset turns it red on each side); the wasm emitter pins that
 used to assert the P4/P6 traps now assert Node's stateful answers ("board #301 (was …)").
 
-## S068 — `Math.random`: the same distribution on every lane, deliberately different SEQUENCES; the wasm tier draws once from a host seed *(per-lane split)*
+**Amendment (#568, N4 PR8): the shape form refuses BY NAME, never a bare trap.** The previous amendment's
+"keeps its wasm trap" is retired: a bare `unreachable` printed only `RuntimeError: unreachable` and exit 1,
+naming nothing (CLAUDE.md rule 1), and N4 deleted the native lanes' named abort. What still refuses is
+unchanged — a global or sticky regex VALUE in an `assert.throws`/`assert.rejects` shape key (a regex literal
+spelled in the expected object is a fresh object and stays Node-exact) — but it now refuses by name, in
+one of two places:
+- **At build time, when the value is visibly global or sticky.** An identifier bound by a `const` whose
+  initializer is a regex literal with `g` or `y` (through parentheses, type assertions and an import's
+  alias) refuses the build: SC1090, `assert.throws with a shape key holding a global or sticky regex value
+  is not supported yet` (`assert.rejects …` for that surface), at the value
+  (`lowering/assert/throws-expected.ts`). The refusal does not depend on whether the callback throws, so
+  a program Node runs to completion because its callback never throws, or because the one comparison
+  passes, is refused too: the construct is out of the tier, not just its failing run.
+- **At run time, otherwise** (a parameter, a property, a `let`, a computed value — flags only the run
+  time knows): the shape key's helper ends the program at a run-time fence (S122) when the regex it is
+  handed is global or sticky, before any match runs: stdout is settled, stderr gets `tsinter: unsupported:
+  assert.throws/rejects with a shape key holding a global or sticky regex value is not supported yet
+  (SEMANTICS.md S003) [SC1090]`, the process exits 1, and no `catch` or `finally` runs. The helper is shared
+  across call sites, so the line names the construct and no place. The wasm-native runner then prints its
+  trap text, `RuntimeError: unreachable` (S117 (d)), as for every S122 fence.
+
+Node runs both programs (statefully). **Tested by:** `tests/harness/regex.test.ts` (the build refusal's code,
+text and place on wasm and wasm-native; the fence's exact stdout and stderr on wasm and wasm-native, with a
+`try`/`catch`/`finally` around it); the wasm emitter unit test "F5 (INC-24 P6, #568)".
+
+## S068 — `Math.random`: the same distribution on every lane, deliberately different SEQUENCES; the wasm tier draws once from a host seed *(wasm tier)*
 
 Every lane answers a uniform double in [0,1) at the spec's 53-bit granularity, and no lane reproduces
-another's sequence. The native lanes call `arc4random_buf` PER DRAW (`scr_lib.c`'s `scr_math_random`,
-`(r >> 11) * 0x1.0p-53`), so the sequence is the platform CSPRNG's and nothing seeds it. The wasm tier has
+another's sequence. The native lanes (deleted at N4) called `arc4random_buf` PER DRAW (`scr_lib.c`'s
+`scr_math_random`, `(r >> 11) * 0x1.0p-53`), so their sequence was the platform CSPRNG's. The wasm tier has
 no CSPRNG of its own: it imports `(import "tsinter" "seed" (func (result i64)))` — present ONLY in modules
 that reach `Math.random`, the conditional shape `now` already uses for timer modules — reads it ONCE on the
 first draw, and steps V8's xorshift128+ from there. MurmurHash3 of the seed and of its complement give the
 two states; ToDouble is the top 53 bits scaled by 2^-53, which is the same value construction the C lane
-uses.
+used.
 
 THIS ENTRY PINS A V8 VERSION, DELIBERATELY. The transcription mirrors `src/numbers/math-random.cc` (with
 `src/builtins/math.tq` for the consuming side) as shipped in V8 13.6.233.17 — Node 24.18.1's V8, verified by
@@ -7480,7 +7326,7 @@ score 0 (or, for the shift, ~0) against the real oracle.
 sixth site, `tests/corpus/2709-math-static-scalar.ts:3`, is a corpus file and stays untouched — recorded as
 a residual.)
 
-## S069 — `date.parseGetTime`: outside its two modelled grammars, the wasm tier FENCES by a named catchable Error; the native lanes answer NaN silently *(per-lane split)*
+## S069 — `date.parseGetTime`: outside its two modelled grammars, the wasm tier FENCES by a named catchable Error *(wasm tier; the native lanes' silent NaN went with them at N4)*
 
 *GH #86 amendment: on the wasm and wasm-native lanes the fence ENDS the
 program (S122) instead of throwing a catchable Error.*
@@ -7504,8 +7350,8 @@ of NaN: grammar 1's seconds field past 59 is reread as a two-digit YEAR, at ever
 YEAR token at years 0001-0012 specifically. None of these three is modelled — the wasm lane fences all of
 them, per the disposition rule below.
 
-Outside both grammars, the two lanes diverge. The native lanes (`scr_date_parse_get_time`, `scr_lib.c`)
-answer NaN SILENTLY for every such string — a pre-existing divergence since the key landed, UNREGISTERED
+Outside both grammars, the two lanes diverged until N4 deleted the native lanes. The native lanes
+(`scr_date_parse_get_time`, `scr_lib.c`) answered NaN SILENTLY for every such string — a pre-existing divergence since the key landed, UNREGISTERED
 until this entry (INC-25 P6). NaN is a WRONG VALUE for a real input: `new Date("bogus 2020").getTime()`
 answers a real time in Node (V8's legacy fallback reads "bogus" as noise and "2020" as the year), never NaN.
 MANY unmodelled forms Node accepts this way are LOCAL time — INCLUDING EVERY legacy and offset-less
@@ -7518,7 +7364,7 @@ is the one v6 §5.5 gives first: unmodelled is not the same as guessed, and with
 cannot tell a real input from a NaN one — "bogus 2020" is the witness. THE RULE HOLDS IN BOTH DIRECTIONS,
 and this entry states both: for a measured minority of the fence's own domain (twelve strings, of a
 103-row table — `""`, `" "`, `"bogus"`, `"Invalid Date"`, `"20"`, `"20260717"`, `"T12:00Z"`, and five more
-lenient-ISO/legacy shapes) Node ALSO answers NaN, and the native lanes are CORRECT today — yet the wasm
+lenient-ISO/legacy shapes) Node ALSO answers NaN, and the native lanes were CORRECT there — yet the wasm
 tier still throws, because it cannot distinguish "Node also says NaN here" from "Node has a value here"
 without the same parser; fencing both uniformly, rather than guessing per string which is which, is the
 same tier contract as the "bogus 2020" direction, not a second one.
@@ -7544,7 +7390,7 @@ Board #133 (BOARDS.md): three further pre-existing defects in `scr_date_parse_ge
 unbounded `±HH:MM` offset field; TimeClip checked before the offset rather than after; the accepted
 "-000000" expanded year) — silent-wrong, native lanes only, not this entry's subject but load-bearing for
 what the wasm arm does not transcribe. Board #134 (BOARDS.md): a FOURTH, separate defect, in grammar 1 —
-on a FULLY VALID certificate-shaped string, the native lanes answer the LITERAL parsed year where Node
+on a FULLY VALID certificate-shaped string, the native lanes answered the LITERAL parsed year where Node
 applies its own two-digit-year remap (0000-0049 -> 2000-2049, 0050-0099 -> 1950-1999); this is a WRONG
 VALUE where both lanes answer a value, not a NaN-for-a-time miss, so it is NOT this entry's class (v6 §9.4:
 silent-wrong is fixed, not registered) — the wasm lane models V8's rule directly, as its own two comparisons
@@ -7567,18 +7413,17 @@ answer moves.
 NaN — it is LOCAL time on every lane.** `"2026-07-17T12:00:00"`, `"2026-07-17T12:00"`, `"2020T12:00"` and every
 other grammar-2 date-time with no `Z` or `±HH:MM` answer Node's value: V8's ParseDateTimeString bounds the
 local value to ±(8.64e15 + 10 days), converts it with ToUTC under the host's zone (S113: the wasm tier asks
-its host through `tsinter.tzCall`, the native lanes ask the C library), then TimeClips. The native lanes'
+its host through `tsinter.tzCall`), then TimeClips. The native lanes'
 silent NaN for this form (this entry's "outside both grammars" paragraph listed it) is gone, and the fence
 message now spells the offset as optional: `("YYYY[-MM[-DD]][THH:mm[:ss[.sss]][Z|±HH:MM]]")`. Every other
 fenced shape above — the legacy forms, the lenient ISO shapes, the reinterpretation classes — is unchanged:
 those need V8's legacy parser, not a zone.
 
-**Tested by:** 1572 (native lanes ONLY — it is NOT a wasm-tier member: under the per-pass stub sweep it
-refuses on `crypto.x509FingerprintStr`, a key outside this pass), plus `wasm-date.test.ts`'s genuine
+**Tested by:** `wasm-date.test.ts`'s genuine
 differential rows (the modelled grammars, computed against `new Date(x).getTime()` in-process, including
 the two-digit-year remap) and its fence-only rows (no Node expectation exists for a fence's own text; the
 test asserts the message/`.code` the wasm lane itself produces, per v6's own instruction for value
-contracts with no oracle). The amendment: 2722 (wasm census — its `new Date("bogus")` row) and
+contracts with no oracle); corpus 1572 pinned the native lanes only and went with them at N4. The amendment: 2722 (wasm census — its `new Date("bogus")` row) and
 `wasm-date.test.ts`'s digit-free row (twenty-three strings against Node in-process; "bogus 2020" and
 "Invalid Date 1" join the fence-only rows).
 
@@ -7588,17 +7433,13 @@ Node answers `[<the node executable's absolute path>, <the script's own path>]`.
 reproduces this — both give `argv[0]`/`argv[1]` a DIFFERENT, tier-specific pair, MEASURED directly rather
 than assumed:
 
-**Native (both lanes — `c` and `llvm` — identical, built and run):** `["scriptc", <the invocation string, EXACTLY
-as typed>]`. `argv[1]` is the literal command line the process was invoked with, not a resolved path:
-invoked `./prog`, `argv[1]` is `"./prog"`; invoked by absolute path, it is that absolute path; invoked
-`./renamed-prog` (after a rename), it is `"./renamed-prog"`; invoked from a subdirectory
-(`./native-default/prog`), it is `"./native-default/prog"`. `process.execPath` (S071) IS the resolved
-absolute path and follows a rename where `argv[1]` does not — the two must never be conflated.
+**Native (both lanes — `c` and `llvm`):** *Retired at N4* (it described the c and llvm lanes, which
+answered `["scriptc", <the invocation string, exactly as typed>]`).
 
 **Wasm:** the host's own two strings for `hostStr` kinds 0 (argv[0]) and 0 (argv[1] at index 1) — the ABI
 requires two non-empty strings (abi.ts §2.2/§2.4) but says nothing about their content beyond that; the
-differential harness serves `["scriptc", <the module path>]`, matching the native lanes' own shape so all
-three lanes read alike to a program that only checks length, non-emptiness, and (per 2441) mutability.
+differential harness serves `["scriptc", <the module path>]`, the shape the native lanes had, so every
+lane reads alike to a program that only checks length, non-emptiness, and (per 2441) mutability.
 
 RETIRES the two argv-values citations in the tree, both unnumbered — a single-line grep for the phrase
 finds only one; the second is line-wrapped, which is exactly why it must be re-derived by reading rather
@@ -7607,11 +7448,9 @@ header comment) and `packages/runtime/src/scr_lib.c:158-159` (`scr_process_argv`
 comment lines). Both a DEAD upstream register number the same way "divergence 12"/"60" (S071/S072) are:
 cited with no number, no prior entry naming either, until this one.
 
-**Tested by:** 990 (length 2, both non-empty, identity/mutation across all three lanes — never the VALUES,
+**Tested by:** 990 (length 2, both non-empty, identity/mutation across every lane — never the VALUES,
 which this entry is why); 2441 (the fixture explicitly overwrites `argv[0]`/`argv[1]` before printing the
-array, exactly because the values are this entry's own divergence). Native argv[0]/argv[1]/execPath
-measured directly this pass (both lanes, four invocation shapes each) rather than transcribed from an
-earlier session's numbers.
+array, exactly because the values are this entry's own divergence).
 
 ## S071 — `process.execPath`: Node answers the node executable's own path; every non-Node lane answers something ELSE, and the answers differ across lanes too *(per-lane split)*
 
@@ -7619,16 +7458,14 @@ Node's `process.execPath` is the absolute, resolved path of the `node` binary th
 script — never the SCRIPT's own path (that is `argv[1]`, S070's own subject; the two must not be
 conflated).
 
-**Native (both lanes — `c` and `llvm` — identical, measured):** the COMPILED BINARY's own resolved
-absolute path, and it FOLLOWS A RENAME where `argv[1]` does not (S070): invoked as `./prog`, `execPath`
-answers the binary's own resolved absolute path, not the literal string `"./prog"`; renamed to
-`./renamed-prog`, `execPath` follows the rename while `argv[1]` stays whatever string invoked it.
+**Native (both lanes — `c` and `llvm`):** *Retired at N4* (it described the c and llvm lanes, which
+answered the compiled binary's own resolved absolute path).
 
 **Wasm:** the host's own string, read through `hostStr` kind 12 (abi.ts §2.2) — the ABI text requires a
 non-empty, absolute-shaped string but says nothing about ITS content beyond that (the same weak-value
 stance the `wallClock` precedent already documents). The differential harness serves the MODULE'S OWN
 PATH, so a program reading `isAbsolute(execPath)` / `execPath.length > 0` / identity across two reads
-passes identically to the native lanes without ever printing the raw value (1468's own contract).
+passes on every lane without ever printing the raw value (1468's own contract).
 
 RETIRES "divergence 12" at its four source sites (each a doc-comment naming this key by the OLD phrase,
 never printing a number): `packages/runtime/src/scr_runtime.h:1990`, `packages/compiler/src/ir/
@@ -7636,9 +7473,8 @@ nodes.ts:2987`, `packages/compiler/src/frontend/lowering/lower-builtins.ts:4839`
 ambient/scriptc-node-fallback.d.ts:176` (SHIPS to users — not "only types"), plus the corpus's own
 citation at `tests/corpus/1468-exec-path.ts:2` (comment-only, never printing the number either).
 
-**Tested by:** 1468 (isAbsolute, non-empty, cross-read identity, non-empty basename — the CONTRACT all
-three lanes share, never the value); native execPath measured directly this pass (both lanes, two
-invocation shapes: as-invoked and after a rename) rather than transcribed from an earlier session.
+**Tested by:** 1468 (isAbsolute, non-empty, cross-read identity, non-empty basename — the CONTRACT every
+lane shares, never the value).
 
 ## S072 — `process.versions.node` / `process.versions.openssl`: every non-Node lane answers a fixed COMPATIBILITY TARGET, not a live version *(per-lane split)*
 
@@ -7648,7 +7484,7 @@ constants regardless of the machine or the moment: `"24.0.0"` (`versions.node`) 
 live Node v24.18.1 / OpenSSL 3.5.7 on the same machine (deliberately different from both, so no program
 could mistake one for the other).
 
-**Native (both lanes) and wasm:** identical constants on all three non-Node lanes; the wasm lane's answer
+**Wasm:** the wasm lane's answer (the native lanes answered the same constants until N4)
 crosses through `hostStr` kinds 6/7 (abi.ts §2.2), served by the differential harness as the SAME two
 literals (design §11).
 
@@ -7671,7 +7507,7 @@ parsed major, and the doctor idiom's presence-gated template literal — the DER
 uses, never the raw string) and 1639 (`typeof`/presence only, gating a "crypto-path"/"skip-path" choice
 the same way Node's own idiom does).
 
-## S073 — fs errors carry `.code` and Node's exact `.message` ONLY; `.errno`/`.syscall`/`.path` are UNREPRESENTED, and Node's own SystemError class/wording for rm-without-recursive on a directory is not modelled *(wasm tier; native lanes ship the same divergence)*
+## S073 — fs errors carry `.code` and Node's exact `.message` ONLY; `.errno`/`.syscall`/`.path` are UNREPRESENTED, and Node's own SystemError class/wording for rm-without-recursive on a directory is not modelled *(wasm tier)*
 
 Node's fs errors are decorated `Error` instances (or, for one shape below, a `SystemError`) carrying
 `.code`, `.errno`, `.syscall`, and `.path`. Every non-Node lane throws a PLAIN `Error` whose `.code` and
@@ -7702,10 +7538,9 @@ rm-without-recursive on a directory. `mkdirSync(p, {recursive: true})`'s own ret
 created directory, or `undefined`) is FENCED to statement position on every lane (no lowering exists for
 reading it) — the SAME dead number this divergence sits on, not a second one.
 
-**Native (both lanes) and wasm:** identical `.code`/`.message` construction from the SAME closed enumeration
-(`packages/runtime/src/scr_lib.c`'s `scr_fs_throw`/`scr_rm_fail_set` on the C lanes; `fs.ts`'s own hand-
-written table, independently checked against a generated-from-Node rows file, on the wasm lane) — never a
-platform errno crossing raw.
+**Wasm:** `.code`/`.message` built from a closed enumeration (`fs.ts`'s own hand-written table,
+independently checked against a generated-from-Node rows file; the C lanes' `scr_fs_throw`/`scr_rm_fail_set`
+built the same until N4) — never a platform errno crossing raw.
 
 RETIRES the dead "divergence 13" at its THREE source sites whose SUBJECT is this entry (the subject is the
 declaration a comment sits on, never a sibling stance it cites): `packages/runtime/src/scr_lib.c:1449` (the
@@ -7730,7 +7565,7 @@ runs (never transcribed from this entry or from the native C source) and indepen
 for-byte against a second, separately-written measurement; a forced row for the rm-on-directory class/wording
 above, pinning both the `SystemError`-vs-`Error` class difference and the exact unprefixed, unquoted message.
 
-## S074 — `fs/promises` runs its syscall SYNCHRONOUSLY and mints an ALREADY-SETTLED promise; I/O never interleaves with timers or other fibers *(native and wasm lanes; the same divergence, one mechanism)*
+## S074 — `fs/promises` runs its syscall SYNCHRONOUSLY and mints an ALREADY-SETTLED promise; I/O never interleaves with timers or other fibers *(wasm tier; one mechanism)*
 
 Node's real `fs/promises` schedules the syscall onto libuv's own thread pool and settles the returned
 promise from a completion callback, so other timers, immediates, and concurrently-pending promises can run
@@ -7755,7 +7590,8 @@ have let them interleave. The wasm lane's own fsp twins (`fs.readFile`/`writeFil
 `lstat`, and `stat`/`lstat` with `{ bigint }`: the full stat record of op 24, `fsp.statBig`) share this exact
 stance — `emitFspSettled` wraps the SAME sync fs.ts helpers the ordinary `fs.*Sync` calls use, via the
 module's own already-settled-promise minting (`this.proms.mint()`/`this.proms.settle()`), never new async
-machinery (design §6.5) — so one entry covers both lanes rather than a per-lane split.
+machinery (design §6.5) — so one entry covered both lanes rather than a per-lane split until N4 deleted the
+native ones.
 
 **fs/promises `open` and the FileHandle (WasmGC lanes; `fsp.open`/`fsp.openNum` and the `fh.*` libCalls,
 fsCall ops 21 and 25-30: openRaw, readAt, writeAt, fsync/fdatasync, ftruncate, fchmod).** `open()` and every
@@ -7811,7 +7647,7 @@ reaches one stops by name where Node performs it. Unpicked, not scoped out: thei
 forms (host symlink/readlink operations; the typed Dirent rows inside the settled promise)
 are the path when a workload reaches them.
 
-## S075 — `process.getActiveResourcesInfo()` reports only the resource KINDS this tier's own event loop models *(wasm tier; native lanes ship the same divergence)*
+## S075 — `process.getActiveResourcesInfo()` reports only the resource KINDS this tier's own event loop models *(wasm tier)*
 
 Node's real answer enumerates every live libuv handle by KIND — timers, sockets, file-descriptor
 requests, and more. This tier's own event loop tracks exactly two kinds — `Timeout` (the heap of armed
@@ -7928,7 +7764,7 @@ to widen.
 confirming `.code` matches Node's own name and `.errno`/`.syscall`/`.path`/`.dest` are all `undefined`; one
 forced-host row per import's UNKNOWN arm, pinning the non-Node spelling exactly as this entry states it.
 
-## S078 — `process.emitWarning`'s DISPATCH TIMING: the wasm tier is NODE-EXACT (deferred through its OWN `nextTick` queue); the native (C) lane dispatches SYNCHRONOUSLY *(per-lane split)*
+## S078 — `process.emitWarning`'s DISPATCH TIMING: the wasm tier is NODE-EXACT (deferred through its OWN `nextTick` queue) *(wasm tier; the native (C) lane's synchronous dispatch went with it at N4)*
 
 Node's `process.emitWarning` never dispatches synchronously at the call: the default report and every
 registered listener fire after the CURRENT synchronous section finishes, through `process.nextTick`
@@ -7940,8 +7776,8 @@ come out in the wrong order). Per warning, Node's own bootstrap 'warning' listen
 user code runs — fires BEFORE any user listener, and the default report it prints is unconditional: it
 never checks whether a user listener is registered.
 
-**C (native, both lanes):** dispatches SYNCHRONOUSLY, at the call — the deprecation/warning surface predates
-this tier's own nextTick queue and was never re-plumbed through it.
+**C (native, both lanes):** *Retired at N4* (it described the c and llvm lanes' synchronous dispatch at
+the call).
 
 **Wasm:** defers through the SAME `process.nextTick` queue a user's own `process.nextTick` calls use (a
 per-`emitWarning`-call raw marker posted onto the tier's own queue, `nexttick.ts`'s stage-B seam — the
@@ -7964,7 +7800,7 @@ pinning Node's own A/T/B order against a drain-all mistake's A/B/T); a forced-ho
 row per warning. Independently re-measured this pass against a live Node v24.18.1 rather than transcribed
 from the design phase's own numbers.
 
-## S079 — `**` beyond its exact cases answers the bits of ONE glibc build's `pow`: Ubuntu GLIBC 2.43-2ubuntu2.4's x86-64 FMA variant (`__ieee754_pow_fma`); Node's own last bit depends on the platform's libm, and the tier matches Node on that build *(wasm tier; the native lanes call the platform's libm `pow`, as Node does)*
+## S079 — `**` beyond its exact cases answers the bits of ONE glibc build's `pow`: Ubuntu GLIBC 2.43-2ubuntu2.4's x86-64 FMA variant (`__ieee754_pow_fma`); Node's own last bit depends on the platform's libm, and the tier matches Node on that build *(wasm tier)*
 
 Node's `**` is not one answer. V8's live entry (`v8::internal::math::pow`, with `use_std_math_pow`
 on by default in Node v24.18.1's V8) answers these cases itself: a NaN exponent → NaN; an infinite
@@ -8006,15 +7842,10 @@ its bits are `**`'s (S100; N01 plain, N02 `--dynamic`). A NaN result of the nega
 NaN is the machine's invalid-operation NaN, made at run time as Node's own path makes it (S036; board
 #158, fixed).
 
-**The native lanes (c, llvm).** `**`, `**=` and `Math.pow` call `scr_js_pow` (scr_lib.c), a line-for-line
-port of V8 13.6's `v8::internal::math::pow` (src/numbers/ieee754.cc, `use_std_math_pow` on): the two
-ECMA-262 NaN answers (`quiet_NaN()`), a NaN base quieted, `x * x` for 2, `+Infinity` / `sqrt(x + 0)` for
-0.5, and everything else the C library's `pow` — the SAME library function Node calls on the same
-machine, so the native lanes match Node there bit for bit, NaN payloads included, on every host whose
-Node links that libm (measured: this x86-64 glibc host). A literal-only `**` folds at compile time by the
-wasm tier's own rule and transcription (`backend/float-fold.ts`), as Node's parser folds it. Board #207
-(the ±1 ** ±Infinity NaN, the pre-cases, the literal fold) is fixed by this; the residue is the
-platform's libm, the same residue Node itself has.
+**The native lanes (c, llvm).** *Retired at N4* (they called `scr_js_pow`, a port of V8 13.6's
+`math::pow` over the platform's libm `pow`, as Node does; board #207 was fixed there). A literal-only `**`
+folds at compile time by the wasm tier's own rule and transcription (`backend/float-fold.ts`), as Node's
+parser folds it.
 
 **Tested by:** `packages/compiler/test/wasm-pow-u6.test.ts` — the special-value cells (L01–L07), V8's two
 pre-cases and the unit-base NaN (P01–P03), bit tables through the core (C01–C09, incl. every
@@ -8032,9 +7863,8 @@ write diverge from EACH OTHER, not just from Node:
 
 **PLAIN** (`p = site() as unknown as string[]`, then `p.push(...)` or `p[i] = ...`): the write lands on
 the SAME array object the site's global caches — later evaluations of the SAME site see the mutation.
-This is the WASM TIER's own answer; the native lanes (llvm, c) SEGFAULT on this exact shape instead of
-answering anything (a separate, pre-existing defect under board #162 — NOT licensed by this entry and
-NOT this unit's to fix). Node (ESM/strict mode, the corpus's own module mode): the write throws
+This is the WASM TIER's own answer (the native lanes, deleted at N4, segfaulted on this shape — board
+#162). Node (ESM/strict mode, the corpus's own module mode): the write throws
 (`TypeError: Cannot add property N, object is not extensible` for an out-of-bounds push, `TypeError:
 Cannot assign to read only property 'N' of object '[object Array]'` for an in-bounds index assignment —
 both measured against Node v24.18.1), and a later evaluation is unaffected (frozen, never mutated). In a
@@ -8204,8 +8034,8 @@ invalid escape (Node cooks it to `undefined`) refuses by name, as before.
 ## S081 — `arguments` inside a variadic (rest-marked) JS function is a real array on every tsinter lane: Node's Arguments exotic object is not synthesised
 
 A JS function that reads its own `arguments` binding with no declared parameters ahead of it (the sloppy-
-mode idiom this tier models internally as a rest-typed func value, restAbi absent) gets, on every lane —
-llvm, c and wasm, on both the DIRECT-call path and the VALUE path (a rest-typed function crossing a dyn
+mode idiom this tier models internally as a rest-typed func value, restAbi absent) gets, on every lane,
+on both the DIRECT-call path and the VALUE path (a rest-typed function crossing a dyn
 boundary) — a REAL, ordinary array: the same boxed rest vector `(...args)` would build. Node's
 `arguments` is a distinct exotic object (a live view over the call's bindings in sloppy non-strict mode;
 in strict mode it is UNMAPPED — not linked to the parameters — but still an ordinary writable, extensible
@@ -8279,12 +8109,11 @@ where Node shows the Arguments object, the divergence this entry already registe
 
 **LOUD REFUSALS** (not divergences, and not compile-time refusals either — each of these four constructs
 COMPILES on every lane and fails at RUN TIME with a named, deferred diagnostic, `"Uncaught Error: ...
-is not supported yet [SC1090 at file:line]"`, printed before the program stops — a trap on wasm, exit 1
-on the native lanes; never a value, never silent): `Object.prototype.toString.call(arguments)`,
+is not supported yet [SC1090 at file:line]"`, printed before the program stops — a trap on wasm; never a value, never silent): `Object.prototype.toString.call(arguments)`,
 `arguments instanceof Array`, spreading `arguments` into an `unknown[]`-typed position, and
 `arguments[Symbol.iterator]`.
 
-**Scope:** both native lanes (llvm, c) and wasm; both the DIRECT-call path and the VALUE path (a
+**Scope:** wasm; both the DIRECT-call path and the VALUE path (a
 rest-typed function crossing a dyn boundary) on wasm; module mode is strict `.cjs` for every observable
 except S081-9 (a sloppy `.js` — `.callee`'s own divergence is per-mode, stated above). Corpus
 1703-arguments-rest-props.cjs is a further direct-call proof. Board #164 owns `arguments` inside class
@@ -8314,7 +8143,7 @@ drains the **microtask queue first, then the next-tick queue** — the same two 
 before `a`. (Both queues still drain in FIFO order internally; this entry is about the queues' relative
 priority, not intra-queue order.)
 
-This tier's queues — on every lane, llvm, c and wasm — always drain in the ES-module order: microtasks
+This tier's queues — on every lane — always drain in the ES-module order: microtasks
 before next-tick callbacks, regardless of the source file's module mode (`.cjs`/`.ts`-CommonJS or
 `.mjs`) and regardless of the two calls' registration order. A same-body program run as `.cjs` and as
 `.mjs` therefore AGREES with Node on the `.mjs` twin and DIVERGES from Node on the `.cjs`/`.ts`-CommonJS
@@ -8334,7 +8163,7 @@ tick`; (every tsinter lane, every module mode) `then, micro, tick` — the `.the
 `queueMicrotask` keep their OWN relative (registration) order against each other on every lane and
 every mode; only their priority against `process.nextTick` follows this entry's rule.
 
-**Scope:** llvm, c and wasm; `.cjs`, `.mjs`, and CommonJS-mode `.ts` source files; both registration
+**Scope:** wasm; `.cjs`, `.mjs`, and CommonJS-mode `.ts` source files; both registration
 orders of the two top-level calls. Not yet fixed — board #169 owns bringing the `.cjs`/CommonJS-mode
 ordering in line with Node's; this entry registers the CURRENT (divergent) behavior, not a target.
 
@@ -8342,14 +8171,14 @@ ordering in line with Node's; this entry registers the CURRENT (divergent) behav
 (the `.mjs` agreeing twin, both registration orders), S082-nest-agree (the two nesting shapes, agreeing
 on every lane and mode — a stated non-divergence), S082-three-way (the next-tick/`.then`/`queueMicrotask`
 race, divergent cell + agreeing `.mjs` twin) in `packages/compiler/test/wasm-funcrest-u3.test.ts`. The
-CommonJS-mode `.ts` cell and the native (llvm, c) lanes are MEASURED, not pinned by a row. Measured
-against Node v24.18.1 and this tier's own llvm/c/wasm lanes.
+CommonJS-mode `.ts` cell is MEASURED, not pinned by a row. Measured
+against Node v24.18.1 and this tier's own wasm lane.
 
-## S083 — a typed `.finally` handler's returned promise is not waited for, and a dynamic `import()` evaluates its module at a different microtask position than Node, on every tsinter lane *(llvm, c and wasm)*
+## S083 — a typed `.finally` handler's returned promise is not waited for, and a dynamic `import()` evaluates its module at a different microtask position than Node *(wasm and wasm-native)*
 
 A typed `.finally` handler that RETURNS a promise: Node waits for the returned promise (and then the
 adoption jobs) before settling the derived promise. Beside a chain of observers `o1 … o5` (`|` separates
-lines; Node v24.18.1 and this tier's llvm, c and wasm lanes, which agree) Node prints
+lines; Node v24.18.1 and this tier's wasm lane, which agree) Node prints
 `o1|o2|o3|finally-adopt 3|o4|o5`. This tier does not wait for the handler's promise at all. It settles the
 derived promise from the original value and prints `o1|finally-adopt 3|o2|o3|o4|o5`. The cause is the
 front end's lowering: a typed `.finally` callback is accepted only as `() => void`, and the returned
@@ -8363,7 +8192,7 @@ async concise arrow `async () => p`, and `Promise.try`'s callback. The front end
 `return await p`. They are now ADOPTED: `p` evaluates, one microtask hop stands for
 NewPromiseResolveThenableJob, and then the await subscribes to `p` from inside that job. That is Node's two
 jobs, with Node's registration order on `p`. Every lane runs the same IR (`Lowerer.adoptPromise`). The
-formerly divergent cells now print Node's answers on llvm, c and wasm:
+formerly divergent cells now print Node's answers on wasm:
 - a `then` handler returning a promise prints `o1|o2|o3|adopted 9|o4|o5`;
 - a `catch` handler, `o1|o2|o3|catch-adopt 9|o4|o5`;
 - a handler returning `Promise.resolve(9)`, `o1|o2|o3|resolved-p 9|o4|o5`;
@@ -8384,13 +8213,11 @@ and are unaffected: `return await p` (`o1|return-await 9|o2|…`), a plain `awai
 evaluates a dynamically imported module at a different microtask position than Node relative to
 observers scheduled beside the `import()` call. A program importing a synchronous module beside
 `o1 … o5` prints (Node) `sync|o1|o2|o3|o4|m-init|o5|imported 7`, (wasm)
-`sync|m-init|o1|o2|imported 7|o3|o4|o5`, (llvm, c) `sync|o1|o2|o3|o4|o5|m-init|imported 7`; one
+`sync|m-init|o1|o2|imported 7|o3|o4|o5`; one
 importing a module that itself awaits prints (Node)
 `sync|o1|o2|o3|o4|m-start|o5|m-after-await|o6|imported 8`, (wasm)
-`sync|m-start|o1|m-after-await|o2|o3|o4|o5|imported 8|o6`, (llvm, c)
-`sync|o1|o2|o3|o4|o5|o6|m-start|m-after-await|imported 8`. The imported module's output and the imported
-values are Node's; only the interleaving differs, and the wasm lane's order also differs from the llvm
-and c lanes' order. Not yet fixed; owned by board #181.
+`sync|m-start|o1|m-after-await|o2|o3|o4|o5|imported 8|o6`. The imported module's output and the imported
+values are Node's; only the interleaving differs. Not yet fixed; owned by board #181.
 
 **A promise held in an `any` — RETIRED (boards #176, #177, #182, #184; wasm lane).** This paragraph
 registered two cells where the wasm lane's island bridge read an `any`-held promise one job off Node (an
@@ -8423,18 +8250,16 @@ own return value, inside the handler, before the derived promise's resolve funct
 fulfils with the held value (a registered divergence of this entry, wasm lane). Rows TY01–TY19 in `wasm-adopt.test.ts` (TY19 pins the
 handler cell).
 
-**Scope:** llvm, c and wasm; a typed `.finally` callback's returned promise; `import()` on every lane as
+**Scope:** wasm; a typed `.finally` callback's returned promise; `import()` on every lane as
 stated.
 
 **Tested by:** S07 and S15–S16 (the divergent cells, asserting this tier's order with Node's in a
 comment), S01–S06, S08 and S17–S29 (the retired adoption cells, now asserting Node's answers), S09–S12
 (the agreeing controls) and S13 (a late `catch` against
-`rejectionHandled`: the wasm lane prints Node's `unhandled|late catch|rejectionHandled`; the llvm and
-c lanes print `unhandled|rejectionHandled|late catch`, a native-only divergence owned by board #180 —
+`rejectionHandled`: the wasm lane prints Node's `unhandled|late catch|rejectionHandled` —
 not an adoption cell, recorded here because the row is this entry's control) in
-`packages/compiler/test/wasm-async-u4.test.ts`. The llvm and c lanes are MEASURED, not pinned by a row
-(board #170's cells re-measured on llvm and c at the retirement: every one prints Node's answer).
-Measured against Node v24.18.1 and this tier's own llvm/c/wasm lanes.
+`packages/compiler/test/wasm-async-u4.test.ts`.
+Measured against Node v24.18.1 and this tier's own wasm lane.
 
 ## S084 — a record field typed `void` is DROPPED from the object on every tsinter lane: `Object.keys` omits it and `"w" in r` answers false, where Node keeps the key holding `undefined` *(llvm, c and wasm — RETIRED by board #178)*
 
@@ -8474,23 +8299,23 @@ cells) in `packages/compiler/test/wasm-async-u4.test.ts`, each asserting this ti
 a comment. The llvm and c lanes are MEASURED, not pinned by a row. Measured against Node v24.18.1 and this
 tier's own llvm/c/wasm lanes.
 
-## S085 — child_process's synchronous surface: uncaptured outputs read `""`, errors carry name, message and code only, `spawnSync`'s `error` is fresh per read, the exec family has no maxBuffer, promisified `execFile` settles synchronously, the default echo is raw, and an explicit `cwd: ""` is the current directory *(llvm, c and wasm, per clause below)*
+## S085 — child_process's synchronous surface: uncaptured outputs read `""`, errors carry name, message and code only, `spawnSync`'s `error` is fresh per read, the exec family has no maxBuffer, promisified `execFile` settles synchronously, the default echo is raw, and an explicit `cwd: ""` is the current directory *(wasm, per clause below)*
 
 `spawnSync`, `execSync`, `execFileSync` and promisified `execFile` (`const execFileAsync = promisify(execFile)`) differ from Node in these ways, each on every lane unless the clause says otherwise:
 
-- **(a) Uncaptured and failed-spawn outputs read `""`.** A `stdout`/`stderr` that is not captured (stdio `"ignore"` or `"inherit"`) reads `""` where Node reads `null`, and `execSync`/`execFileSync` with an `encoding` RETURN `""` where Node returns `null` when stdout is not captured (without an `encoding` such a result can only be discarded: the front end refuses any other use by name); the outputs of a child that could not be spawned read `""` where Node reads `undefined`. `.output` and `.pid` are not lowered (front-end fences). A result read through `status`, `signal` or `error` is Node-exact on the wasm lane (the llvm and c lanes' cells: board #209).
-- **(b) Errors carry `name`, `message` and `code` only.** This holds for the asynchronous family too: the `'error'` event of a `spawn` that failed ("spawn <file> <CODE>") carries name, message and code on every lane; on the wasm lane so do the failures `spawn` throws at once ("spawn <CODE>") and `kill`'s ("kill <CODE>") — the llvm and c lanes do not throw the former (board #213), and the latter are shown only by a scripted host. Node's extra error properties (`status`, `signal`, `stdout`, `stderr`, `pid`, `output`, `errno`, `syscall`, `path`, `spawnargs`) are absent, so an UNCAUGHT `execSync`/`execFileSync` failure prints the tier's uncaught report (`Uncaught Error: Command failed: ...`) where Node prints its stack and those properties; and promisified `execFile`'s "Command failed" rejection has no numeric `code` (Node: the exit status, or `null` for a signal). On the wasm and wasm-native lanes, promisified `execFile`'s rejection now carries Node's members, read through @types/node's exec error types; the ErrnoException-typed `code` read is unchanged (S134 (c)). This registers the exec clause board #137 recorded as unregistered (`tests/corpus/1472-errno-code.ts`'s header); that site is retired by subject with the others below.
+- **(a) Uncaptured and failed-spawn outputs read `""`.** A `stdout`/`stderr` that is not captured (stdio `"ignore"` or `"inherit"`) reads `""` where Node reads `null`, and `execSync`/`execFileSync` with an `encoding` RETURN `""` where Node returns `null` when stdout is not captured (without an `encoding` such a result can only be discarded: the front end refuses any other use by name); the outputs of a child that could not be spawned read `""` where Node reads `undefined`. `.output` and `.pid` are not lowered (front-end fences). A result read through `status`, `signal` or `error` is Node-exact on the wasm lane.
+- **(b) Errors carry `name`, `message` and `code` only.** This holds for the asynchronous family too: the `'error'` event of a `spawn` that failed ("spawn <file> <CODE>") carries name, message and code on every lane; on the wasm lane so do the failures `spawn` throws at once ("spawn <CODE>") and `kill`'s ("kill <CODE>") — the latter shown only by a scripted host. Node's extra error properties (`status`, `signal`, `stdout`, `stderr`, `pid`, `output`, `errno`, `syscall`, `path`, `spawnargs`) are absent, so an UNCAUGHT `execSync`/`execFileSync` failure prints the tier's uncaught report (`Uncaught Error: Command failed: ...`) where Node prints its stack and those properties; and promisified `execFile`'s "Command failed" rejection has no numeric `code` (Node: the exit status, or `null` for a signal). On the wasm and wasm-native lanes, promisified `execFile`'s rejection now carries Node's members, read through @types/node's exec error types; the ErrnoException-typed `code` read is unchanged (S134 (c)). This registers the exec clause board #137 recorded as unregistered (`tests/corpus/1472-errno-code.ts`'s header); that site is retired by subject with the others below.
 - **(c) `spawnSync`'s `error` is a fresh Error on every read.** Node hands back one object, so `r.error === r.error` is `true` there and `false` here, and a property written through one read is not seen through the next.
-- **(d) The exec family has no maxBuffer.** `execSync`, `execFileSync` and promisified `execFile` capture without limit (the lowering accepts and drops `maxBuffer`; Node's default is 1 MiB, past which it throws ENOBUFS, or rejects with "stdout maxBuffer length exceeded"). `spawnSync`'s own 1 MiB default (the front end refuses a `maxBuffer` option there) is Node-exact on the wasm lane and not enforced on the llvm and c lanes (board #209).
+- **(d) The exec family has no maxBuffer.** `execSync`, `execFileSync` and promisified `execFile` capture without limit (the lowering accepts and drops `maxBuffer`; Node's default is 1 MiB, past which it throws ENOBUFS, or rejects with "stdout maxBuffer length exceeded"). `spawnSync`'s own 1 MiB default (the front end refuses a `maxBuffer` option there) is Node-exact on the wasm lane.
 - **(e) Promisified `execFile` runs the child to completion before its promise settles, with stdin at end-of-file** — Node runs it asynchronously with stdin open (S074's class, for child_process): a timer armed before the call fires after the promise settles here and before it in Node, and a child that reads stdin sees end-of-file here where Node's waits for the timeout. Its argument-validation errors (the timeout, a NUL byte, an empty file name — validated in Node's own order, timeout first) REJECT the returned promise here where Node throws them synchronously from the call: different only for a call not awaited inside a `try`.
 - **(f) The default-stdio echo is raw.** With no `stdio` option, `execSync`/`execFileSync` write the child's captured stderr to the parent's stderr before returning or throwing; this tier writes the RAW bytes, where Node with an `encoding` option writes the DECODED string (different only for invalid UTF-8: Node `EF BF BD`, here the original byte). Without an `encoding` both write the raw bytes.
 - **(g) An explicit `cwd: ""` runs the child in the current directory**, where Node fails the spawn with ENOENT (the lowering spells an absent `cwd` as `""`). The asynchronous `spawn` agrees with Node here: Node's own `spawn` runs a child given `cwd: ""` in the current directory too.
 
 This entry is what the "documented divergence" / "documented stance" citations of this subject now mean; those sites are not edited: `packages/runtime/src/scr_child.c` (the file header's parity notes, the spawnSync options core's comment, the exec core's error-properties comment); `packages/runtime/src/scr_runtime.h` (the `scr_spawn_sync`, `scr_spawn_sync_opts` and `scr_exec_sync` contracts); `packages/compiler/src/frontend/lowering/lower-builtins.ts` (`lowerSpawnSyncCall`'s doc comment, `lowerExecSyncCall`'s stdio comment, `lowerExecFileAsyncCall`'s doc and its maxBuffer comment, "divergence 50"); `packages/compiler/src/ir/nodes.ts` (the `cp.spawnSync` member's doc); `packages/compiler/ambient/scriptc-node-fallback.d.ts` (the child_process declarations' notes); and the corpus programs 1360, 1472 (its header's exec clause), 1473 ("divergence 13/50"), 1482 ("divergence 27"), 2362, 2697 and 2708.
 
-**Scope:** llvm, c and wasm, except where a clause names a lane. The llvm and c lanes differ from Node in further cells the wasm lane does not (board #209); those are not registered here.
+**Scope:** wasm, except where a clause names a lane.
 
-**Tested by:** U1-REG-01 (a), U1-REG-02 and U1-HYG-02 (b), U1-REG-03 (c), U1-REG-04 (d), U1-REG-05 and U1-REG-11 (e), U1-REG-06 (f) and U1-REG-07 (g) in `tests/harness/wasm-differential.test.ts` ("INC-28 U1 child_process rows"), each asserting this tier's answer beside Node's in its source or comment; for the asynchronous family, U2-REG-05 (b: `console.log` of a failed spawn's error shows `code` and no other property) and U2-SPN-10 ((g)'s agreeing sentence) in the same file ("INC-28 U2 child_process async rows"), and U2-FH-16 and U2-FH-17 in `packages/compiler/test/wasm-host-cp-u2.test.ts` (b's kill half, through a scripted host). The llvm and c lanes are MEASURED against the same sources, not pinned by a row. Measured against Node v24.18.1.
+**Tested by:** U1-REG-01 (a), U1-REG-02 and U1-HYG-02 (b), U1-REG-03 (c), U1-REG-04 (d), U1-REG-05 and U1-REG-11 (e), U1-REG-06 (f) and U1-REG-07 (g) in `tests/harness/wasm-differential.test.ts` ("INC-28 U1 child_process rows"), each asserting this tier's answer beside Node's in its source or comment; for the asynchronous family, U2-REG-05 (b: `console.log` of a failed spawn's error shows `code` and no other property) and U2-SPN-10 ((g)'s agreeing sentence) in the same file ("INC-28 U2 child_process async rows"), and U2-FH-16 and U2-FH-17 in `packages/compiler/test/wasm-host-cp-u2.test.ts` (b's kill half, through a scripted host). Measured against Node v24.18.1.
 
 ## S086 — child_process on the wasm lane: inherited output is written after the child exits, a grandchild holding it delays the call, a mixed inherited stream counts against `spawnSync`'s default maxBuffer, `"ignore"` and `"inherit"` stdin are an empty socket, a promisified `execFile` timeout counts the host's spawn, a `'data'` listener added while the child runs gets buffered output at the next poll, close-together children's exits and ends (and a child's exit mid-drain against its own end) follow the host's reads, and a child's first output against the first immediate follows the host's timing *(wasm lane only)*
 
@@ -8516,7 +8341,7 @@ Since INC-28 U3 a child's stdout and stderr can be `"pipe"`: `child.stdout` / `c
 - **(l) For children that exit close together, one child's `'end'` and another's `'exit'` follow the host's reads.** Node itself orders them by timing: whether a stream's end of file is read before or after its child's exit is processed depends on whether the event loop had polled since the spawn (a program that reaches its loop before its children exit prints `exit 1, end 1, exit 2, end 2`; one whose children exit during its own startup prints `exit 1, exit 2, end 1, end 2`). The host reads the pipes with its own event loop and its own timing, so for fast children (`printf` and exit) it can give either order where a given Node run gives one. Children that outlive the program's start match Node. The same holds for ONE child's `'exit'` and its own stream's `'end'` when the child exits while its pipe is still being drained (GH #124, U3-BIG-01: 1 MB through a pipe): libuv stops reading at a short read and reads the end of file in the next iteration (`uv__read`; its POLLHUP short-circuit needs POLLIN clear), while the SIGCHLD watcher runs at the end of the current one, so a child that exited before the poll phase that reads its last bytes gives `exit` before `end`. Node alone gives that order when its loop is slow to poll (Node 24.18.1, the U3-BIG-01 program with a 3 ms check phase: 32 of 100 runs; idle, 0 of 440); this host runs the module in its check phase, so on a slow machine it gives it more often than an idle Node. Each event still arrives exactly once, and the stream's bytes are all delivered first. This applies on the wasm-native lane too (S117 (f)), whose own epoll host gives the exit-first order where a given Node run gives the other (2 of 5 solo runs on a 4-core cloud VM); both lanes' U3-BIG-01 rows accept either order, each with the exit reporting all 1000000 bytes, and require Node's own run to print one of the two.
 - **(m) A child's first output against the program's first immediate follows the host's timing.** Whether a chunk the child writes at once is read in the program's first poll phase (before its first `setImmediate`) or a later one is the child's start against the program's own: Node alone prints both (Node 24.18.1, U3-ORD-01: the immediate first in 3 of 20 runs idle, 5 of 20 pinned to one core), and the wasm lane reaches its first poll phase sooner after the spawn than Node's module loader lets Node, so it reads the chunk later more often (GH #124; on a 4-core cloud VM Node printed the chunk first 5 of 5 times and this lane 0 of 3). Each callback's ticks and microtasks still run before the next event. S117 (f) records the same for the wasm-native lane.
 
-**Scope:** the wasm lane, under a host built on Node's `spawnSync` and `spawn` (the differential harness). The llvm and c lanes start children themselves and differ elsewhere (boards #209 and #213).
+**Scope:** the wasm lane, under a host built on Node's `spawnSync` and `spawn` (the differential harness).
 
 **Tested by (asynchronous clauses):** U2-REG-01 (f), U2-REG-02 (g), U2-REG-03 (h), U2-REG-04 and U2-HYG-03 (i), U2-REG-06 (j) in `tests/harness/wasm-differential.test.ts` ("INC-28 U2 child_process async rows"), each asserting this tier's answer with Node's in a comment beside it; U3-LATE-01 (k) and U3-TWO-02 (l: the Node-exact case) in the same file ("INC-28 U3 child output stream rows"), naming Node's order in their titles; (l)'s fast-child cell is timing-dependent and measured, not pinned by a row. Measured against Node v24.18.1.
 
@@ -8537,7 +8362,7 @@ On the wasm lane `net.Server` and `net.Socket` are built in the module, transcri
 - **(i) A checked-dynamic Buffer's `slice` and `at` exist only in modules that use node:net.** The two members are built where a net module needs them (a `'data'` chunk reached through a dynamic value); the same call in a module without node:net is the trap it was before this unit (exit 1, empty stderr), so one program's dynamic `buf.slice()` / `buf.at()` works or traps depending on whether node:net is reachable (board #215). (`slice` of a Buffer that crossed the generic path copies: S037's INC-29 U1 amendment.)
 - **(j) Only the shutdown completes in the pending pass; the claim is Linux's.** libuv completes three things through its pending queue that lib/net.js can reach: a shutdown with an empty write queue (modelled: 'finish' lands in the pending pass after the poll, as in Node), a connect the kernel refuses at once (uv__tcp_connect keeps the ECONNREFUSED as a delayed error and feeds the handle), and a write uv_write2 finishes synchronously after a partial try-write (uv__write_req_finish feeds the handle). The last two are not modelled: this tier delivers them as a poll-phase CONNECT or WRITE_DONE event, so on a host whose kernel refuses a loopback connect immediately, or after such a write, an immediate or a poll-phase event of the same iteration lands on the other side of the callback from where Node puts it. On Linux a non-blocking connect answers EINPROGRESS (measured on this host, loopback included), so the first path is never taken; the second needs a partial try-write followed by an immediate full write of the rest, a race the harness does not pin.
 
-**Scope:** the wasm lane, under a host built on Node's `net` (the differential harness). The llvm and c lanes build node:net themselves and differ elsewhere (board #216).
+**Scope:** the wasm lane, under a host built on Node's `net` (the differential harness).
 
 **Tested by:** N1-REG-01 (a) and N1-ERR-03 (the AggregateError's name, message and code), N1-ERR-03 and the corpus program 2599 (b: two loopback addresses in turn; N1-FH-10 and N1-FH-11 in `packages/compiler/test/wasm-host-net-u1.test.ts` script the alternation and the attempt that ends it), N1-MANY-01 (c: written so the cross-socket order is not observed), N1-UNIT-04 (c: the one-iteration-one-poll-phase rule), N1-FH-15 and N1-REG-02 (f), N1-FH-18 (g), N1-UNIT-02 (h), N1-REG-03 and the corpus program 2640 (i, inside a net module) in `tests/harness/wasm-differential.test.ts` unless named otherwise; the modelled half of (j) by N1-PEND-01/02/03 and N1-FH-19/20; (d), (e) and the unmodelled half of (j) need kernel timing or a kernel-rejected address and are measured, not pinned by a row. Measured against Node v24.18.1.
 
@@ -8557,7 +8382,7 @@ On the wasm lane node:http is built in the module (`packages/compiler/src/backen
 - **(j) A socket's write queue is the host's.** A socket's inactivity timer (`setTimeout`, which http's server and agent arm) is not refreshed by a fire while a write is outstanding: Node reads libuv's `writeQueueSize`, the bytes the kernel has not yet taken; this tier reads the bytes of the write the host has not yet reported done. The two agree whenever the kernel takes a write at once (every write the corpus makes); a timeout that fires during a write the kernel holds back can be refreshed on one side and not the other.
 - **(k) A destroyed client request's socket is awaited on its `'close'`.** When a ClientRequest is destroyed before it has a socket and the socket it then gets is destroyed rather than returned to its agent, Node's `onSocket` waits with `stream.finished(socket.destroy(err))`; this tier waits for the socket's `'close'` event. `finished` calls back on that same `'close'` for a socket destroyed this way, so the order is Node's; the clause records that `finished`'s other paths (a stream already closed, or one that errors before closing) are not modelled.
 
-**Scope:** the wasm lane, under a host built on Node's `net` (the differential harness). The llvm and c lanes build node:http themselves and are not changed by this entry.
+**Scope:** the wasm lane, under a host built on Node's `net` (the differential harness).
 
 **Tested by:** N2-REG-01 (d, e, f) and N2-REG-03 (g) in `tests/harness/wasm-differential.test.ts`, with Node's answers in comments beside them; the corpus programs 1750, 1780, 1781, 1795, 1796, 1798, 2638, 2639, 2641, 2642, 2714, 2743 and 2744 (the modelled surface, Node-exact); (a), (b), (c), (j) and (k) are measured, not pinned by a row. Measured against Node v24.18.1.
 
@@ -8570,7 +8395,7 @@ On the wasm lane `URL`, `URLSearchParams`, `fileURLToPath`, `pathToFileURL` and 
 - **(c) A statically typed record argument converts through its `toString` member alone (every lane).** The front end boxes only the record's `toString` member for the conversion, so a record whose `toString` returns an object and whose `valueOf` returns a primitive throws `TypeError: Cannot convert object to primitive value` where Node uses `valueOf`. The llvm and c lanes do the same (the IR carries no `valueOf`). Board #217.
 - **(d) A checked-dynamic URL input that is not a string throws (every lane).** `new URL(input, base?)`, `URL.parse` and `URL.canParse` take the one-argument constructor's input route: a checked-dynamic input is checked as a string, so a number or an object throws the checked conversion's `TypeError` ("expected string, got number") where Node converts it with `${input}` — `URL.canParse(5)` throws here, Node answers `false`. A base is converted as Node converts it (a checked-dynamic base with (b)'s converter).
 
-Not divergences, recorded for the reader: `new URL(input, base)`, `URL.parse(input, base?)` and `URL.canParse(input, base?)` resolve against the base as Node does (ada's NO_SCHEME, SPECIAL_RELATIVE_OR_AUTHORITY, RELATIVE_SCHEME and RELATIVE_SLASH states and its FILE / FILE_SLASH base arms, transcribed in a parser separate from the base-less one, including ada's own fall-through for an opaque-path base with an input that is more than a fragment — `new URL("x#f", "mailto:a")` is `mailto:a/x#f`); the native lanes do not resolve a base (S096); `sort()` is Node's own algorithm (a stable insertion sort below 100 list entries, a stable bottom-up merge sort from 100); a `searchParams` mutation writes the URL's query at once, where Node writes it on the URL's next read (no read can tell).
+Not divergences, recorded for the reader: `new URL(input, base)`, `URL.parse(input, base?)` and `URL.canParse(input, base?)` resolve against the base as Node does (ada's NO_SCHEME, SPECIAL_RELATIVE_OR_AUTHORITY, RELATIVE_SCHEME and RELATIVE_SLASH states and its FILE / FILE_SLASH base arms, transcribed in a parser separate from the base-less one, including ada's own fall-through for an opaque-path base with an input that is more than a fragment — `new URL("x#f", "mailto:a")` is `mailto:a/x#f`); `sort()` is Node's own algorithm (a stable insertion sort below 100 list entries, a stable bottom-up merge sort from 100); a `searchParams` mutation writes the URL's query at once, where Node writes it on the URL's next read (no read can tell).
 
 **Scope:** (a) and (b) the wasm lane; (c) and (d) every lane.
 
@@ -8593,11 +8418,11 @@ A secured socket and a dgram socket are net-lane handles for event ordering: S08
 - **(i) A tls.Server has no separate raw socket.** Node's `'connection'` event carries the raw TCP socket, then a TLSSocket wraps it; here one socket is both, and `server.on('connection')` on a TLS server is a named Error ("a 'connection' listener on a tls.Server is not supported yet").
 - **(j) Options this tier does not carry are fenced by name.** Every option is validated with Node's ladder and text first; then an option whose effect is not modelled is a named Error at the point Node would use it ("tls.createServer option 'ciphers' is not supported yet"): non-default `minVersion` / `maxVersion`, `secureProtocol`, `ciphers`, `sigalgs`, a non-`auto` `ecdhCurve`, `dhparam`, `crl`, `pfx`, a `passphrase`, key objects, more than one cert or key, engines, `allowPartialTrustChain`, a non-zero `secureOptions`, `requestCert: true`, ALPN, SNI and PSK callbacks, and the net-level members (`allowHalfOpen`, `pauseOnConnect`, `noDelay`, `keepAlive`, `highWaterMark`, ...); on `tls.connect` a `checkServerIdentity` function, `secureContext`, `session`, `socket`, `timeout`, a string port, an IP or non-string `servername` (Node warns DEP0123 or throws after the connect has started), and the net connect options. `NODE_TLS_REJECT_UNAUTHORIZED` is not consulted. `tls.checkServerIdentity` reads host names of ASCII letters, digits, `-`, `_` and `.`, and IP literals (an IPv6 literal is not a domain to Node's `domainToASCII`, so it is matched against DNS names and fails, as Node's does); other host names, `xn--` labels and IPv4 shorthands are a named Error; and a certificate whose alt names Node would quote, or that carries an othername, DirName, Registered ID, X400 or EdiParty alt name, or a CN of another string kind, is a named Error. The https server advertises no ALPN (Node's offers `http/1.1`); an https request's explicit `rejectUnauthorized: true` shares an Agent pool with the default (Node keys them apart). dgram: a host NAME as an address (a dns.lookup), a bind port outside 0..65535, send callbacks and buffer lists are named Errors; `udp6` does not lower.
 
-**Scope:** the wasm lane, under a host built on Node's `tls` and `dgram` (the differential harness). The llvm and c lanes build these modules on mbedTLS and their own sockets and are not changed by this entry.
+**Scope:** the wasm lane, under a host built on Node's `tls` and `dgram` (the differential harness).
 
 **Tested by:** the "INC-29 U4 node:tls, node:https and node:dgram rows" block of `tests/harness/wasm-differential.test.ts` (the seven corpus programs; U4-VERIFY-01 the verification codes, texts and the altnames reason; U4-TLS-01 tls.connect; U4-TLS-02 (b); U4-DGRAM-01; U4-REG-01 (h); U4-HOST-01 the declined import and the store-only module that needs none; the U4-R rows from the unit's review: writes held until the verdict, an IPv6 host, options in a variable, a runtime empty `ca`, UDP send order, the verification suffix, the empty-decoding PEM block, non-canonical DER) and `packages/compiler/test/wasm-tls-u4.test.ts` (the bundled roots, the PEM matrix against Node, U4-REG-02 (c)); (a), (d), (e), (f), (g), (i) and (j) are measured, not pinned by a row. Measured against Node v24.18.1.
 
-## S091 — record own keys: an OPTIONAL field holding `undefined` is not an own key to the key surfaces, even when the program wrote `undefined` to it explicitly, while printing and the dynamic conversion keep every field but a units-only optional one; structurally identical record types share one answer, and a record shape built by a checked conversion treats its undefined-armed fields as optional *(llvm, c and wasm)*
+## S091 — record own keys: an OPTIONAL field holding `undefined` is not an own key to the key surfaces, even when the program wrote `undefined` to it explicitly, while printing and the dynamic conversion keep every field but a units-only optional one; structurally identical record types share one answer, and a record shape built by a checked conversion treats its undefined-armed fields as optional *(wasm)*
 
 A record value has no per-key presence bit: a field slot always exists and holds a value. Which fields
 are own keys is decided from the shape (`IrRecordShape.fields[].optional`, the `?` of the declaring
@@ -8657,7 +8482,7 @@ is exact for every program that does not write `undefined` into a field that is 
 
 **Tested by:** `packages/compiler/test/wasm-silent-batch.test.ts` (PRESENCE rows: the required, optional,
 widened-literal, index-signature and checked-conversion cells with Node's answers, and the divergent
-cells pinned with Node's output beside them); the llvm and c lanes are measured, not pinned.
+cells pinned with Node's output beside them).
 
 **Amendment (GH #132 and GH #143): a plain declared record keeps its own keys, so (a) and (b) close on the
 wasm and wasm-native lanes.** A record whose shape has an optional field (no index signature, no tuple)
@@ -8673,7 +8498,7 @@ dynamic undefined): a literal leaving one out gives the record an order, since t
 absence. On these lanes the shared view of a record (U1a, U1b) is that same record, so the crossing into
 `any` answers by the KEY rule; the second rule's "conversion to a checked-dynamic value" no longer applies
 to that crossing (a class instance or a record with accessors does not cross there at all — both refuse
-with SC1090), and still describes the c and llvm lanes.
+with SC1090).
 
 **What stays, precisely (wasm and wasm-native):**
 - (c) unchanged, for literals AND writes: a field required in its own type but undefined-armed, of a shape
@@ -8705,8 +8530,7 @@ with SC1090), and still describes the c and llvm lanes.
   built, since a literal or a write that leaves such a field undefined gives the record an order;
 - `in` over a receiver that is not a re-readable read (`"w" in get()`) answers by the key rule, so an
   explicit undefined there answers `false`;
-- index-signature records keep every cell of this entry;
-- the c and llvm lanes keep every cell.
+- index-signature records keep every cell of this entry.
 
 **Tested by:** `packages/compiler/test/wasm-gh132-optional-key-order.test.ts` and
 `wasm-gh143-optional-undefined-any.test.ts` (Node-differential, wasm and wasm-native);
@@ -8739,23 +8563,23 @@ On the wasm lane the lowered node:crypto keys are computed in the module (`packa
 - **(d) A few PEM forms and validity times are fenced by name.** Each is a named fence whose message names the construct and ends "is not supported yet (SEMANTICS.md S093)", which since GH #86 ends the program (S122) — Node throws for most of these inputs, but its text is OpenSSL's reason for that particular input (`header too long`, `wrong tag`, `too long`, `field missing`, `not dek info` …), which the outer-level reader here does not decide, so no catchable error here could be Node's: a PEM block whose body is not a certificate's DER, past what its outer header decides (where that header fails, even with bytes after the first value, the tier throws Node's own error since the GH #86 review: `header too long`, `too long`, `wrong tag`, or `field missing` for an empty SEQUENCE, with their `ERR_OSSL_ASN1_*` codes; a failure deeper inside needs OpenSSL's whole template); a block with header lines, a line over 253 bytes or an empty body (as S090 (c)); a certificate whose DER OpenSSL would re-encode (as S090 (c)); bytes after the certificate inside the block, which `d2i_X509_AUX` reads as `X509_CERT_AUX` trust data (a `TRUSTED CERTIFICATE` block without them is read, as Node reads it); and a validity time other than a canonical RFC 5280 UTCTime (`YYMMDDHHMMSSZ`, 50-99 as 19xx) or GeneralizedTime (`YYYYMMDDHHMMSSZ`) with every field in range (Node prints other forms, fractions and offsets included, or "Bad time value").
 - **(e) Sizes past the engine.** `randomBytes(n)` for a size the engine cannot allocate as one array is an uncatchable trap (V8: "requested new array is too large" at 2^31 - 1 bytes), where Node allocates it; hashing a single input of 512 MiB or more is outside the SHA-1 length counter (which holds 2^29 bytes).
 
-**Scope:** the wasm lane. The llvm and c lanes run `scr_lib.c`'s own crypto slice and are not changed by this entry.
+**Scope:** the wasm lane.
 
 **Tested by:** 957, 1358, 1534, 1568, 2280 and 2722 on the wasm census; the "node:crypto core rows" block of `tests/harness/wasm-differential.test.ts` (CR-HASH-01 the padding boundaries and input forms, CR-RAND-01 the size ladder and the randomness shape, CR-X509-01 the parse forms and PEM errors against Node, CR-X509-02 the fences of (d) on their own text, CR-HOST-01 the import's presence). (a), (b) and (e) are measured, not pinned. Measured against Node v24.18.1.
 
-## S094 — Atomics.wait over a SharedArrayBuffer-backed field rebound at run time is not re-checked, the native lanes' Atomics.wait index and timeout edges differ, and `new Buffer(value, encoding)` over a string or object value is fenced by name on the wasm lane *((a) llvm, c and wasm; (b) llvm and c; (c) wasm lane only)*
+## S094 — Atomics.wait over a SharedArrayBuffer-backed field rebound at run time is not re-checked, and `new Buffer(value, encoding)` over a string or object value is fenced by name on the wasm lane *((a) wasm; (b) retired at N4; (c) wasm lane only)*
 
 `Atomics.wait(int32Array, index, expected, timeout)` lowers only when the source shows the array is backed by a SharedArrayBuffer: the expression `new Int32Array(new SharedArrayBuffer(n))` itself, or a read of a `const` or a `static readonly` class field initialized with it. Every other array refuses at compile time by name ("Atomics.wait over an Int32Array not visibly backed by a SharedArrayBuffer"), because Node throws `TypeError: [object Int32Array] is not a shared typed array.` for an unshared one and the lowered value cannot tell the two apart (the buffer is erased at construction). On the wasm lane the wait runs Node's index check (a catchable `RangeError` "Invalid atomic access index" after ToIndex), ToInt32 of `expected` and the timeout rule (NaN waits forever, a negative timeout is 0). It then answers `"not-equal"` at once, or sleeps through the host's `sleep` import (abi.ts) and answers `"timed-out"`. No thread can ever notify, so `"ok"` cannot happen; the same holds for Node's main thread with no workers. The checked-dynamic `new Buffer(value, encoding)` answers Node's TypeErrors for a number (the string arm) and for undefined, null, a boolean and a function (Buffer.from's "first argument" error). These differ:
 
 - **(a) A static readonly field rebound at run time.** TypeScript admits a write to a `static readonly` field inside the class's static block, and an `any` cast admits one anywhere. A field initialized with a shared array and then rebound to an unshared one is still admitted, and the wait sleeps where Node throws TypeError. A `const` cannot be rebound.
-- **(b) The native lanes' edges.** The llvm and c lanes trap on an out-of-range index (Node: the catchable RangeError) and treat a NaN timeout as 0 (Node: wait forever).
-- **(c) A string or object value is fenced.** `new Buffer(value, encoding)` lowers here when `value` is not typed as a string. At run time Node sends any value other than a number through `Buffer.from(value, encoding)`. That converts a string, an array or an array-like object (an own `length`, a `{ type: "Buffer", data }` record, an object whose `valueOf` answers a string or an object). It throws the same "first argument" TypeError for any other object ("Received an instance of Object", "... of Map"). This libCall does not carry the encoding, so on the wasm lane every value Node CONVERTS — a string, an array, an array-like or a `{ type, data }` record, a Buffer, an object with its own `valueOf` — is a named fence, "new Buffer(value, encoding) over a string, an array or an array-like value is not supported yet (SEMANTICS.md S094)", which ends the program (S122). A plain object with none of `length`, `buffer`, `type` or `valueOf` of its own throws Node's own catchable "first argument" TypeError ("Received an instance of Object", GH #86 review); an error object stays the fence (Node: "an instance of Error", which this tier's rendering does not spell). The native lanes throw the number arm's TypeError for every value.
+- **(b)** *Retired at N4* (it described the c and llvm lanes' Atomics.wait index and timeout edges).
+- **(c) A string or object value is fenced.** `new Buffer(value, encoding)` lowers here when `value` is not typed as a string. At run time Node sends any value other than a number through `Buffer.from(value, encoding)`. That converts a string, an array or an array-like object (an own `length`, a `{ type: "Buffer", data }` record, an object whose `valueOf` answers a string or an object). It throws the same "first argument" TypeError for any other object ("Received an instance of Object", "... of Map"). This libCall does not carry the encoding, so on the wasm lane every value Node CONVERTS — a string, an array, an array-like or a `{ type, data }` record, a Buffer, an object with its own `valueOf` — is a named fence, "new Buffer(value, encoding) over a string, an array or an array-like value is not supported yet (SEMANTICS.md S094)", which ends the program (S122). A plain object with none of `length`, `buffer`, `type` or `valueOf` of its own throws Node's own catchable "first argument" TypeError ("Received an instance of Object", GH #86 review); an error object stays the fence (Node: "an instance of Error", which this tier's rendering does not spell).
 
-**Scope:** (a) every lane; (b) the llvm and c lanes; (c) the wasm lane.
+**Scope:** (a) every lane; (b) retired at N4; (c) the wasm lane.
 
-**Tested by:** 1524 and 2570 on the wasm census; the "unit H small library tail rows" block of `tests/harness/wasm-differential.test.ts` (H-AW-01 the argument handling against Node, H-AW-03 the compile-time refusals and the admitted forms, H-BUF-02 and H-BUF-04 the TypeErrors against Node, H-BUF-03 the fence of (c)). (a) and (b) are measured, not pinned. Measured against Node v24.18.1.
+**Tested by:** 1524 and 2570 on the wasm census; the "unit H small library tail rows" block of `tests/harness/wasm-differential.test.ts` (H-AW-01 the argument handling against Node, H-AW-03 the compile-time refusals and the admitted forms, H-BUF-02 and H-BUF-04 the TypeErrors against Node, H-BUF-03 the fence of (c)). (a) is measured, not pinned. Measured against Node v24.18.1.
 
-## S095 — a timer delay that is negative, NaN or past 2^31 - 1 is clamped to 1 ms without Node's TimeoutNegativeWarning / TimeoutNaNWarning / TimeoutOverflowWarning *(llvm, c and wasm)*
+## S095 — a timer delay that is negative, NaN or past 2^31 - 1 is clamped to 1 ms without Node's TimeoutNegativeWarning / TimeoutNaNWarning / TimeoutOverflowWarning *(wasm)*
 
 Node coerces a `setTimeout` / `setInterval` delay, and the delay of `node:timers/promises`' `setTimeout`, to 1 ms when it is not in [1, 2^31 - 1]. A negative delay, a NaN delay and an overflowing one each also emit a process warning on stderr: `(node:<pid>) TimeoutNegativeWarning: -5 is a negative number.`, `TimeoutNaNWarning: NaN is not a number.` and `TimeoutOverflowWarning: 2147483648 does not fit into a 32-bit signed integer.`, each followed by `Timeout duration was set to 1.` and, the first time, Node's `--trace-warnings` hint. Every tsinter lane applies the same clamp, in the same order, and prints nothing. A delay below 1 that is not negative (0, 0.5) clamps silently in Node too.
 
@@ -8763,23 +8587,9 @@ Node coerces a `setTimeout` / `setInterval` delay, and the delay of `node:timers
 
 **Tested by:** measured, not pinned. H-TP-01 in `tests/harness/wasm-differential.test.ts` uses only the silent clamps (0 and 0.5). Measured against Node v24.18.1.
 
-## S096 — `new URL(input, base)`, `URL.parse` and `URL.canParse`: the WASM tier answers as Node does; the NATIVE lanes check a base, then throw an `Error`, and throw an `Error` for `URL.parse` / `URL.canParse` outright *(per-lane split)*
+## S096 — `new URL(input, base)`, `URL.parse` and `URL.canParse`: the WASM tier answers as Node does; the NATIVE lanes check a base, then throw an `Error`, and throw an `Error` for `URL.parse` / `URL.canParse` outright *(per-lane split — RETIRED at N4)*
 
-On `new URL("x", "http://h/a/")`: Node answers `http://h/a/x`; wasm answers the same (Node-exact, S089); the native lanes throw `Uncaught Error: resolving a URL against a base is not supported on this lane yet`, then exit 1. On `URL.canParse("http://h/")` (and every `URL.parse` / `URL.canParse` call, with or without a base): Node answers `true`; wasm answers the same; the native lanes throw `Error: URL.parse and URL.canParse are not supported on this lane yet`. Both Errors are catchable. The entry exists although the wasm tier conforms because the lanes cannot be silently aligned — S066's reason.
-
-The native base is parsed first, as Node parses it, with the native lanes' own subset parser (`packages/runtime/src/scr_url.c`), which rejects IDNA, percent-escaped and IPv6 hosts and differs from Node on some other inputs. So:
-
-- **(a)** A base it rejects throws `TypeError: Invalid URL`, Node's answer, unless the base holds a byte outside its subset (non-ASCII, `%`, `[` or `]`). For those bases the rejection says nothing about Node's answer, so the gap Error is thrown instead, even where Node too would throw Invalid URL (`http://%zz/`).
-- **(b)** A base it accepts but Node rejects (`"http://h /"`, a NUL in the host) throws the gap Error where Node throws `TypeError: Invalid URL`.
-- **(c)** `URL.parse` and `URL.canParse` never answer from this parser: its `null` / `false` / URL would be silently wrong for exactly those inputs (an IPv6 or IDNA host it rejects, a host with a space it accepts), so they throw.
-
-A base that is omitted or `undefined` is no base on every lane; `new URL(input)` keeps its existing native behavior.
-
-**Rationale:** porting ada's relative resolution and its host parsing into the native subset parser is native work about the size of the wasm transcription, for lanes that are transitional. A named Error is the honest refusal the wasm-first plan allows (S066's precedent: the more capable side conforms, the less capable side refuses rather than approximating), and no native answer here is a silently wrong value.
-
-**Scope:** the llvm and c lanes. On wasm there is no divergence.
-
-**Tested by:** `packages/compiler/test/url-base-native.test.ts` (URL-BASE-NATIVE, one row per native lane, plain and sanitized: an in-subset bad base, an IDNA and an IPv6 base, parseable bases, the statics with and without a base). No corpus program uses a base or the statics, so the corpus cannot pin either side; the wasm side is pinned by S089's URL-BASE rows. Measured against Node v24.18.1.
+**Retired at N4.** The native lanes' base check and their `Error` for `URL.parse` / `URL.canParse` were a c and llvm lane behavior, and those lanes were deleted at N4; the WasmGC lanes resolve a base and answer both statics as Node does (S089).
 
 ## S097 — process.stdin on the wasm lane: a host read error on fd 0 is a named trap, leaving a for-await over stdin early does not destroy it, and a for-await reads one chunk per step *(wasm lane only)*
 
@@ -8801,11 +8611,11 @@ On the wasm lane the global `fetch(input, init?)`, `AbortSignal.timeout(delay)` 
 - **(d) The unmodelled surface throws a named Error at run time** (S087 (f)'s stance): `Response.body` (a ReadableStream — streaming, `getReader`, SSE and TextDecoderStream are not modelled), `blob()` (Blob), `formData()` (FormData), `clone()`, any other member of a Response, Headers, AbortSignal or ArrayBuffer value, and `util.inspect`, `JSON.stringify`, `structuredClone`, `Object.assign` or `in` over one. So do a fetch input that is not a string or URL, an init that is not a plain object, an init member the module does not model (`cache`, `credentials`, `integrity`, `keepalive`, `mode`, `referrer`, `referrerPolicy`, `window`, `duplex`, `priority`, `dispatcher`), headers that are not a plain object or a Headers value, a body that is not a string, bytes, null or undefined, and a signal that is not an AbortSignal. At compile time `AbortSignal.any` (`fetch:AbortSignal.any`), `AbortSignal.abort(reason)` (`fetch:AbortSignal.abort:reason`) and fetch in a module that also reaches node:net or child_process's asynchronous spawn (`fetch:with-net-or-child`) refuse by name; `new Headers`, `new Response` and `new Request` keep the front end's fences.
 - **(e) Headers.forEach calls its callback with `this` undefined** and ignores a `thisArg`, over the header list as it stood when the call began; Node's undici passes `thisArg`, defaulting to `globalThis`. An arrow callback cannot tell.
 
-**Scope:** the wasm lane. The llvm and c lanes keep refusing a static fetch (SC2012, requires `--dynamic`); under `--dynamic` the c lane's embedded engine runs its own fetch (scr_fetch.c) and is not changed by this entry.
+**Scope:** the wasm lane.
 
-**Tested by:** the "#227 fetch rows" block of `tests/harness/wasm-differential.test.ts`, against the fetch fixtures' local servers: F-FX-01 / F-FX-01d, F-FX-02 / F-FX-02d and F-FX-03 (fetch.test.ts's user-fetch, response-surface and proxy-optin fixtures as static and `@dynamic` builds, full output against Node), F-BODY-01, F-HDR-01, F-SIG-01, F-REQ-01 (a), F-CAUSE-01 (c), F-URL-01 (each against Node), F-FENCE-01 (d at run time), F-UNH-01 (c's report), F-REF-01 (d at compile time), F-HOST-01 (the import, and the native lanes' SC2012); `packages/compiler/test/wasm-fetch.test.ts` (a body past the first poll buffer, a failure after the head, a malformed host record). (b) and (e) are measured, not pinned. Measured against Node v24.18.1.
+**Tested by:** the "#227 fetch rows" block of `tests/harness/wasm-differential.test.ts`, against the fetch fixtures' local servers: F-FX-01 / F-FX-01d, F-FX-02 / F-FX-02d and F-FX-03 (fetch.test.ts's user-fetch, response-surface and proxy-optin fixtures as static and `@dynamic` builds, full output against Node), F-BODY-01, F-HDR-01, F-SIG-01, F-REQ-01 (a), F-CAUSE-01 (c), F-URL-01 (each against Node), F-FENCE-01 (d at run time), F-UNH-01 (c's report), F-REF-01 (d at compile time), F-HOST-01 (the import); `packages/compiler/test/wasm-fetch.test.ts` (a body past the first poll buffer, a failure after the head, a malformed host record). (b) and (e) are measured, not pinned. Measured against Node v24.18.1.
 
-## S099 — a format specifier meeting an argument this tier cannot convert under it throws a named error from the call, where Node prints *(llvm, c and wasm)*
+## S099 — a format specifier meeting an argument this tier cannot convert under it throws a named error from the call, where Node prints *(wasm)*
 
 `console.log` / `info` / `debug` / `error` / `warn`, `util.format` and `util.formatWithOptions({}, ...)` with a first argument that is not a string literal and further arguments run Node's `formatWithOptions` scan at run time (board #237): which argument each `%s %d %i %f %j %o %O %c` consumes is decided by the string the program holds. Each argument converts under its specifier exactly as it would under a literal format string.
 
@@ -8816,11 +8626,11 @@ On the wasm lane the global `fetch(input, init?)`, `AbortSignal.timeout(delay)` 
 
 **Tested by:** FMT-FENCE-01 / FMT-FENCE-02 / FMT-DYN-01 in `packages/compiler/test/wasm-fmt-b237.test.ts`; corpus 2746 pins the convertible forms on every lane. Measured against Node v24.18.1.
 
-## S100 — Math answers the bits of V8 13.6's own code on every lane — `base::ieee754` (one vendored copy, compiled for every lane) in binary64 without fused multiply-add, and V8's builtins for the rest: Node's bits where Node's V8 is built that way (x86-64, measured), not claimed elsewhere; a signaling NaN a Math member returns keeps its bits when stored into a `number[]`, where V8 quiets it *(llvm, c and wasm)*
+## S100 — Math answers the bits of V8 13.6's own code on every lane — `base::ieee754` (one vendored copy, compiled for every lane) in binary64 without fused multiply-add, and V8's builtins for the rest: Node's bits where Node's V8 is built that way (x86-64, measured), not claimed elsewhere; a signaling NaN a Math member returns keeps its bits when stored into a `number[]`, where V8 quiets it *(wasm)*
 
 Node v24.18.1 (V8 13.6.233.17-node.50) computes `Math.sin cos tan asin acos atan atan2 exp expm1 log log1p log2 log10 cbrt sinh cosh tanh asinh acosh atanh` with V8's own `src/base/ieee754.cc`: fdlibm 5.3 with V8's changes (`exp(1)` answers `Math.E`; `atan2` with `x == 1` answers `atan(y)`) and FreeBSD msun's `cosh`, `tanh`, `cbrt` and `log2`. Its `sin` and `cos` would be glibc-derived only under `V8_USE_LIBM_TRIG_FUNCTIONS`, which Node's build does not set (as Chrome's does). Measured on 101,024 inputs per function: Node equals that file compiled natively, and differs from glibc 2.43 (e.g. `Math.log(3)`, `Math.cbrt(2)`), from musl, and from the original fdlibm (Java's StrictMath: e.g. `Math.exp(1)`, `Math.cosh(1)`, `Math.cbrt(0.9991103149666114)`).
 
-**What every lane does.** Every member of Node 24's Math object is STATIC on every lane: one libCall per call (`surfaces.ts` STATIC_MATH_FNS; `hypot`, `min` and `max` at any plain arity), no engine and no `--dynamic`, and the eight constants fold to their numbers. The twenty functions above are ieee754.cc ITSELF, kept ONCE: `packages/runtime/vendor/v8-ieee754/src/base/ieee754.cc`, upstream sha256 `1bf99980…a0c2`, unmodified. The native lanes compile it as C++ (`packages/runtime/src/shared/scr_ieee754.cc`, which `#include`s it and exports `scr_ieee754_<fn>`; `cc.ts` ensureIeee754Object: C++17, `-ffp-contract=off`, no exceptions/RTTI, `-nostdinc++` against small header shims, so no C++ library is needed or linked; linked when the IR calls one of them, and in every `--dynamic` build). The WasmGC tier compiles the text `scripts/gen-wasm-ieee754-src.mjs` renders from that file (`backend/wasm/ieee754-src.ts`: the file minus its unused legacy `pow`; a drift test holds the two byte for byte) with a compiler for the C subset it is written in (`csubset.ts`: C's integer types, conversions and signedness exactly; IEEE-754 binary64, round to nearest, no contraction), a function per module on first use, with what it calls (`scalbn` is musl's, exact). One native wrapper detail: `atan2` with BOTH arguments NaN answers the first NaN operand of ieee754.cc's `x + y` in Node's operand order (the C++ compiler is free to swap a commutative addition; Node's build does not). The members V8 computes in its builtins are ported from V8's source per runtime and held to the same rows: `hypot` is `math.tq` MathHypot (an infinite argument answers Infinity before a NaN one; the 3-argument compensation term; the Kahan-summed path past three arguments); `pow` is `**` (S079, V8's `math::pow`); `sqrt`, `fround`, `clz32` and `imul` are the instructions (over ToUint32/ToInt32); `sign` is V8's (±0 and NaN answer themselves); `f16round` rounds the double once, ties to even, to binary16 and back, and answers a NaN as the quiet NaN with the argument's sign; `min`/`max` answer the machine's invalid-operation NaN for any NaN operand (`fff8000000000000` on x86-64, whatever the operands' payloads, measured; one argument is compared with the fold's seed, as V8 does); `round` answers a NaN quieted. The runtime's C and the emitted C program are compiled with `-ffp-contract=off` too, so no helper's arithmetic (hypot's Kahan step, say) is contracted into a fused multiply-add on a target whose compiler would. An `any` argument is converted with ECMA-262 ToNumber (S104). Under `--dynamic` on the native lanes, the embedded engine's own Math members — what the engine itself evaluates: packages, a Math object reached as a value, `__island_eval` — are replaced at context creation (isl_install_math in `scr_island_math.h`, the vendored engine unmodified; the wasm lane's engine runs the same file, S103 (f)) by functions over the same code — the twenty transcendentals, `pow`, `hypot`, `sign`, `f16round`, `round`, `min` and `max` — so they answer the same bits (S104 (c) is what this cannot reach).
+**What every lane does.** Every member of Node 24's Math object is STATIC on every lane: one libCall per call (`surfaces.ts` STATIC_MATH_FNS; `hypot`, `min` and `max` at any plain arity), no engine and no `--dynamic`, and the eight constants fold to their numbers. The twenty functions above are ieee754.cc ITSELF, kept ONCE: `packages/runtime/vendor/v8-ieee754/src/base/ieee754.cc`, upstream sha256 `1bf99980…a0c2`, unmodified. The WasmGC tier compiles the text `scripts/gen-wasm-ieee754-src.mjs` renders from that file (`backend/wasm/ieee754-src.ts`: the file minus its unused legacy `pow`; a drift test holds the two byte for byte) with a compiler for the C subset it is written in (`csubset.ts`: C's integer types, conversions and signedness exactly; IEEE-754 binary64, round to nearest, no contraction), a function per module on first use, with what it calls (`scalbn` is musl's, exact). One native wrapper detail: `atan2` with BOTH arguments NaN answers the first NaN operand of ieee754.cc's `x + y` in Node's operand order (the C++ compiler is free to swap a commutative addition; Node's build does not). The members V8 computes in its builtins are ported from V8's source per runtime and held to the same rows: `hypot` is `math.tq` MathHypot (an infinite argument answers Infinity before a NaN one; the 3-argument compensation term; the Kahan-summed path past three arguments); `pow` is `**` (S079, V8's `math::pow`); `sqrt`, `fround`, `clz32` and `imul` are the instructions (over ToUint32/ToInt32); `sign` is V8's (±0 and NaN answer themselves); `f16round` rounds the double once, ties to even, to binary16 and back, and answers a NaN as the quiet NaN with the argument's sign; `min`/`max` answer the machine's invalid-operation NaN for any NaN operand (`fff8000000000000` on x86-64, whatever the operands' payloads, measured; one argument is compared with the fold's seed, as V8 does); `round` answers a NaN quieted. The runtime's C and the emitted C program are compiled with `-ffp-contract=off` too, so no helper's arithmetic (hypot's Kahan step, say) is contracted into a fused multiply-add on a target whose compiler would. An `any` argument is converted with ECMA-262 ToNumber (S104). Under `--dynamic` on the native lanes, the embedded engine's own Math members — what the engine itself evaluates: packages, a Math object reached as a value, `__island_eval` — are replaced at context creation (isl_install_math in `scr_island_math.h`, the vendored engine unmodified; the wasm lane's engine runs the same file, S103 (f)) by functions over the same code — the twenty transcendentals, `pow`, `hypot`, `sign`, `f16round`, `round`, `min` and `max` — so they answer the same bits (S104 (c) is what this cannot reach).
 
 NaNs: each function returns the bits Node returns, payload and sign included — ieee754.cc's `signaling_NaN()` is `7ff4000000000000` (`Math.log(-1)`, `log2`, `log1p`, `acos`, `asin`, `acosh`, `atanh` outside their domain), its `quiet_NaN()` `7ff8000000000000` (`log10`), and an arithmetic NaN is the hardware's (`Math.sin(Infinity)`, `Math.sqrt(-1)`: `fff8000000000000` on x86-64; S036's "does not fold" row).
 
@@ -8828,36 +8638,36 @@ NaNs: each function returns the bits Node returns, payload and sign included —
 - **(a) Other builds of Node.** The bits are those of ieee754.cc compiled without contraction, and of V8's builtins on x86-64. A Node whose V8 compiles that file with fused multiply-add (for example clang's default `-ffp-contract=on` on arm64), or with `V8_USE_LIBM_TRIG_FUNCTIONS`, can differ in the last bit; a non-x86 machine's invalid-operation NaN (the min/max and negative-base `**` NaNs) differs in sign. None of these is claimed; only the darwin-arm64 case below was measured. The test rows take their expectations from the Node that runs them, so such a Node reddens them rather than passing them stale. **Measured on darwin-arm64 (2026-12):** Node 24.15.0 on the GitHub `macos-15` arm64 runner differs from every lane by one ULP on some of `math-ieee754.test.ts`'s rows for `sin cos tan asin acos atan atan2 log log1p log10 expm1 sinh cosh asinh atanh` and for `pow` (S079), e.g. `Math.sin` of `3fe921fb00000000`: Node there `3fe6a09e2ae9667d`, every lane `3fe6a09e2ae9667e` (Node on Linux x64 too). The likely cause is contraction in that build's compile of ieee754.cc; not confirmed. Ruled 2026-12-07: tsinter's Math answers the SAME bits on every platform (those of Node on Linux x64), and does not follow a platform's Node build where it differs. The WasmGC module is one module for every OS (S118) and every native lane compiles with `-ffp-contract=off`, so this holds by construction; macOS is not a supported host until its port (GH #83).
 - **(b) A signaling NaN stored into a `number[]`.** V8 quiets a signaling NaN on its way into a double-elements array (`[Math.log(-1)][0]` reads back `7ffc000000000000`; a record field, a Map value or a tuple slot keeps `7ff4…`). Every lane stores the bits, so the array element reads back `7ff4000000000000`. The same already held for a signaling NaN read from bytes (`buf.readDoubleBE`), the only other in-tier source of one; Math is a new source. Board #261 measured V8's own answer per operation (Node v24.18.1, `7ff4000000000000` from bytes): an array literal, `push` (onto an empty, small-integer or double array), an index write, `map`, `concat`, spread, `slice` of a quieted array and `new Float64Array([x])` set the quiet bit (`7ffc…`; `fff4…0001` gives `fffc…0001`), while `fill` and `unshift` store the canonical `7ff8000000000000`, and an array holding a string keeps `7ff4…`. That is two rules depending on which V8 path stores the element, not one conversion, so this tier keeps the bits on every lane (c, llvm and wasm agree, measured) rather than imitating a per-method answer.
 - **(c)** (retired) `Math.pow`'s own NaN: now Node's (S036's `**` row, board #158 fixed).
-- **(e) `Math.max` / `Math.min` with a NaN argument depend on Node's JIT tier.** The builtin answers the machine's invalid-operation NaN (`fff8000000000000`) whatever the argument's payload; optimized code can answer otherwise: `Math.max(x)` returns x's own payload once hot (measured: `7ff8dead0000beef` after ~15,000 calls), and the unit's review observed `7ff8000000000000` from optimized two-argument forms (a hot two-argument loop here stayed `fff8…`). Every lane, and the native engine's own members, answer the builtin's `fff8000000000000` (S104 (b) is the same kind of row for floor/ceil/trunc).
-- **(d)** (retired) The native lanes computed these members in their embedded engine over the system libm (board #262): they compute ieee754.cc now, as above.
+- **(e) `Math.max` / `Math.min` with a NaN argument depend on Node's JIT tier.** The builtin answers the machine's invalid-operation NaN (`fff8000000000000`) whatever the argument's payload; optimized code can answer otherwise: `Math.max(x)` returns x's own payload once hot (measured: `7ff8dead0000beef` after ~15,000 calls), and the unit's review observed `7ff8000000000000` from optimized two-argument forms (a hot two-argument loop here stayed `fff8…`). Every lane answers the builtin's `fff8000000000000` (S104 (b) is the same kind of row for floor/ceil/trunc).
+- **(d)** (retired) The native lanes computed these members in their embedded engine over the system libm (board #262); they computed ieee754.cc from then until the c and llvm lanes were deleted at N4.
 
 **Scope:** every lane, every build (plain and `--dynamic`); (b) and (e) every lane.
 
-**Tested by:** `packages/compiler/test/math-ieee754.test.ts`, on the wasm, c AND llvm lanes — per function about 4,000 seeded inputs plus the edges, both sides of every high-word threshold in that function's C text, and k·π/2 near and far (IEEE, ATAN2 with every NaN-payload pair, HYPOT arities 0–6, EXACT incl. `pow` and `**`), compared bit for bit with the live Node; DYN (ToNumber, plain and `--dynamic`, an island object's valueOf/toString and their throws), NAN (the bits above, signaling NaNs through every member, min/max, literal `**`, and (b) pinned both ways), DISC (seven inputs on which glibc or the original fdlibm answers otherwise), DYNAMIC (every member in a `--dynamic` build), ENGINE (c, llvm: the embedded engine's own Math over 600+ inputs per member, min/max/round included), LINK (the ieee754 object is linked exactly when used), LAZY (a wasm module carries only what its members reach). `packages/compiler/test/wasm-ieee754-src-drift.test.ts` pins the vendored file's sha256 and the generated wasm text to it. Offline: the nineteen one-argument functions and `atan2` over 2,000,000 inputs each, natively compiled vs Node, every bit equal; the wasm text over 10,001,369 inputs each. Corpus 1110, 2755 and 2757 print raw transcendentals on every lane. Measured against Node v24.18.1 on x86-64.
+**Tested by:** `packages/compiler/test/math-ieee754.test.ts`, on the wasm tier — per function about 4,000 seeded inputs plus the edges, both sides of every high-word threshold in that function's C text, and k·π/2 near and far (IEEE, ATAN2 with every NaN-payload pair, HYPOT arities 0–6, EXACT incl. `pow` and `**`), compared bit for bit with the live Node; DYN (ToNumber, plain and `--dynamic`, an island object's valueOf/toString and their throws), NAN (the bits above, signaling NaNs through every member, min/max, literal `**`, and (b) pinned both ways), DISC (seven inputs on which glibc or the original fdlibm answers otherwise), DYNAMIC (every member in a `--dynamic` build), LINK (the ieee754 object is linked exactly when used), LAZY (a wasm module carries only what its members reach). `packages/compiler/test/wasm-ieee754-src-drift.test.ts` pins the vendored file's sha256 and the generated wasm text to it. Offline: the nineteen one-argument functions and `atan2` over 2,000,000 inputs each, natively compiled vs Node, every bit equal; the wasm text over 10,001,369 inputs each. Corpus 1110, 2755 and 2757 print raw transcendentals on every lane. Measured against Node v24.18.1 on x86-64.
 
-## S101 — zlib.deflateSync / zlib.inflateSync: errors carry name, message and code only (no `errno`), a result's `byteOffset` is 0, and sizes past the engine trap; the island's node:zlib shim carries only `level` and buffers its streams *(every lane; (e) the llvm and c lanes' island)*
+## S101 — zlib.deflateSync / zlib.inflateSync: errors carry name, message and code only (no `errno`), a result's `byteOffset` is 0, and sizes past the engine trap; the island's node:zlib shim carries only `level` and buffers its streams *(every lane; (e) retired at N4)*
 
-Every lane computes zlib with the zlib Node v24.18.1 bundles (`process.versions.zlib` "1.3.1-e00f703", Chromium's fork): deflate.c with Chromium's multiplicative `insert_string` hash, its four-byte `fill_window` insert and LIT_MEM symbol buffers, all of trees.c, and inflate.c's state machine with inftrees.c's table builder. The wasm lane computes it in the module (`packages/compiler/src/backend/wasm/zlib.ts`, a port of that source); the llvm and c lanes link that source itself (`packages/runtime/vendor/zlib-chromium`, built scalar as Node builds it on targets without SIMD, on host and cross builds alike — no system libz; `packages/runtime/src/scr_zlib.c`). Every lane drives it as Node's `processChunkSync` does (Z_FINISH with a fresh 16 KiB of output for as long as a call fills it), so deflateSync's bytes are Node's at every input, on every lane; inflateSync fails where Node's fails, with zlib's message (or Node's "Missing dictionary" and "unexpected end of file") and Node's `code` (`Z_DATA_ERROR`, `Z_NEED_DICT`, `Z_BUF_ERROR`), ignores bytes after the stream's end as Node does, and throws a plain `Error`. These differ:
+Every lane computes zlib with the zlib Node v24.18.1 bundles (`process.versions.zlib` "1.3.1-e00f703", Chromium's fork): deflate.c with Chromium's multiplicative `insert_string` hash, its four-byte `fill_window` insert and LIT_MEM symbol buffers, all of trees.c, and inflate.c's state machine with inftrees.c's table builder. The wasm lane computes it in the module (`packages/compiler/src/backend/wasm/zlib.ts`, a port of that source). Every lane drives it as Node's `processChunkSync` does (Z_FINISH with a fresh 16 KiB of output for as long as a call fills it), so deflateSync's bytes are Node's at every input, on every lane; inflateSync fails where Node's fails, with zlib's message (or Node's "Missing dictionary" and "unexpected end of file") and Node's `code` (`Z_DATA_ERROR`, `Z_NEED_DICT`, `Z_BUF_ERROR`), ignores bytes after the stream's end as Node does, and throws a plain `Error`. These differ:
 
-- **(a) An error carries name, message and code only.** Node's also has an own `errno` (-3, 2 or -5 for those codes); no lane's error model has a slot for it. `e.errno` has no lowering on any lane (a compile-time refusal), so the difference shows only where an error is inspected (S021, S027), serialized or reported uncaught (S007). `JSON.stringify(e)`: Node `{"errno":-3,"code":"Z_DATA_ERROR"}`, the wasm lane `{"code":"Z_DATA_ERROR"}`, the llvm and c lanes S021's encoding `{"%error":true,"name":"Error","message":"incorrect header check","code":"Z_DATA_ERROR"}` (measured 2026-10-26). The same shape as S073 and S093 (a).
-- **(b) A result's `byteOffset` is 0.** The result is a Buffer over its own bytes. Node's is a slice of a larger allocation its output chunks came from, at an offset that depends on earlier allocations (`deflateSync(Buffer.from("hi")).byteOffset` measured 2272 in one Node run and 1832 in another; 0 on the wasm, llvm and c lanes).
-- **(c) Sizes past the engine trap.** An input or output the lane cannot allocate as one array, on the wasm lane a work area (about 290 KB of linear memory) the module cannot grow, and on the llvm and c lanes an input over 4 GiB (one codec call's `avail_in`; the trap names it), is an uncatchable trap; Node allocates it or throws its own RangeError. Not measured at the limit.
-- **(e) The island's node:zlib shim (`--dynamic`, embedded npm code; llvm and c lanes) carries only `options.level`.** Its sync and callback codecs (`deflateSync`, `deflateRawSync`, `gzipSync`, their inverses, `unzipSync` and the callback spellings) validate `level` as Node does — undefined or NaN take the default, a non-number throws Node's `ERR_INVALID_ARG_TYPE` TypeError, ±Infinity and values outside -1..9 throw Node's `ERR_OUT_OF_RANGE` RangeError, with Node's texts — and then compute Node's bytes and errors as above. Every other option is silently ignored: `strategy` (changes the bytes at any level), `windowBits`, `memLevel`, `chunkSize` (Node's output chunk; changes level-0 bytes, where stored blocks are sized from it), `dictionary`, `finishFlush`, `maxOutputLength` and `info`; a program passing them gets the default-option result where Node's differs. The stream classes (`createDeflate`, `createGzip`, ..., and the class constructors) are BUFFERING transforms: they collect every write and compress once at flush, so their output arrives in one chunk at the end and is the one-shot result over the concatenated input, where Node compresses each write as it arrives (Z_NO_FLUSH) — Node's own multi-write output differs from its one-shot bytes (measured 34 of 120 seeded multi-write cases, levels default and 0; the unit review measured 47 of 120), and `flush()`, `params()` and `bytesWritten` timing follow from the buffering. Fixed by carrying the options and a streaming bridge; neither exists yet.
+- **(a) An error carries name, message and code only.** Node's also has an own `errno` (-3, 2 or -5 for those codes); no lane's error model has a slot for it. `e.errno` has no lowering on any lane (a compile-time refusal), so the difference shows only where an error is inspected (S021, S027), serialized or reported uncaught (S007). `JSON.stringify(e)`: Node `{"errno":-3,"code":"Z_DATA_ERROR"}`, the wasm lane `{"code":"Z_DATA_ERROR"}` (measured 2026-10-26). The same shape as S073 and S093 (a).
+- **(b) A result's `byteOffset` is 0.** The result is a Buffer over its own bytes. Node's is a slice of a larger allocation its output chunks came from, at an offset that depends on earlier allocations (`deflateSync(Buffer.from("hi")).byteOffset` measured 2272 in one Node run and 1832 in another; 0 on the wasm lane).
+- **(c) Sizes past the engine trap.** An input or output the lane cannot allocate as one array, on the wasm lane a work area (about 290 KB of linear memory) the module cannot grow, is an uncatchable trap; Node allocates it or throws its own RangeError. Not measured at the limit.
+- **(e)** *Retired at N4* (it described the c and llvm lanes' island node:zlib shim).
 
-How deflate is driven and which inflate decoder runs are not observable: the wasm port does not port `inflate_fast`, because it decodes the same codes with the same checks and the slow path reaches the same output and the same error at the same input byte (Z-ERR-02 and Z-ERR-03 below sweep this); the llvm and c lanes run zlib's own inflate, `inflate_fast` included.
+How deflate is driven and which inflate decoder runs are not observable: the wasm port does not port `inflate_fast`, because it decodes the same codes with the same checks and the slow path reaches the same output and the same error at the same input byte (Z-ERR-02 and Z-ERR-03 below sweep this).
 
 Until 2026-10-26 a clause (d) registered that the llvm and c lanes' deflate bytes were not Node's: they called the system zlib through `compress2`, whose canonical hash gave other bytes for about half of all inputs (board #257). Board #257 retired it: those lanes now link Node's zlib and drive it as Node does, and no lane's bytes differ.
 
-**Scope:** every lane ((c)'s 4 GiB clause the llvm and c lanes, its work-area clause the wasm lane; (e) the llvm and c lanes' island shim — the wasm lane does not embed npm code).
+**Scope:** every lane ((c)'s work-area clause the wasm lane; (e) retired at N4).
 
-**Tested by:** `packages/compiler/test/zlib-lanes.test.ts`, the one shared table: corpus 1404 and 2756 and the fixtures `fixtures/zlib/deflate-bytes.ts` (deflate bytes over every kind of input at every boundary size) and `fixtures/zlib/inflate-errors.ts` (every error input, every truncation of several streams, a byte flip at every offset of one, seeded mutation fuzz) compiled for the wasm, c and llvm lanes, each lane's stdout equal to Node's run of the same program (Z-LANES-01..04; replacing a system libz on the native lanes turns Z-LANES-02..04 red); 1404 and 2756 on the c, llvm and wasm differential lanes; the "zlib unit rows" block of `tests/harness/wasm-differential.test.ts` (ZL-RT-01 round trips, ZL-HEX-01 deflate bytes, ZL-ERR-01 every error kind's name, message and code, ZL-HOST-01 no import); `packages/compiler/test/wasm-zlib.test.ts` (the wasm port in-process: Z-DEF-01..03 deflate bytes at every boundary size, 300 fuzzed lengths and every level 0-9 against live Node; Z-RT-01; Z-INF-01 Node-produced streams across levels, strategies, memLevels and windowBits; Z-ERR-01 one input per error with Node's errno pinned per (a); Z-ERR-02 every truncation of seven streams; Z-ERR-03 seeded mutation fuzz); the npm case `zlib-shims` (the island's node:zlib shim on the c lane: zlib, raw and gzip bytes at levels 0, 1, default and 9, "Missing dictionary", and (e)'s level validation: NaN, 3.7, 10, -Infinity and a string). (b) is measured, not pinned; (c) is not measured. Measured against Node v24.18.1.
+**Tested by:** `packages/compiler/test/zlib-lanes.test.ts`, the one shared table: corpus 1404 and 2756 and the fixtures `fixtures/zlib/deflate-bytes.ts` (deflate bytes over every kind of input at every boundary size) and `fixtures/zlib/inflate-errors.ts` (every error input, every truncation of several streams, a byte flip at every offset of one, seeded mutation fuzz) compiled for the wasm lane, its stdout equal to Node's run of the same program (Z-LANES-01..04); 1404 and 2756 on the wasm differential lanes; the "zlib unit rows" block of `tests/harness/wasm-differential.test.ts` (ZL-RT-01 round trips, ZL-HEX-01 deflate bytes, ZL-ERR-01 every error kind's name, message and code, ZL-HOST-01 no import); `packages/compiler/test/wasm-zlib.test.ts` (the wasm port in-process: Z-DEF-01..03 deflate bytes at every boundary size, 300 fuzzed lengths and every level 0-9 against live Node; Z-RT-01; Z-INF-01 Node-produced streams across levels, strategies, memLevels and windowBits; Z-ERR-01 one input per error with Node's errno pinned per (a); Z-ERR-02 every truncation of seven streams; Z-ERR-03 seeded mutation fuzz). (b) is measured, not pinned; (c) is not measured. Measured against Node v24.18.1.
 
-## S102 — a run-time `new RegExp` pattern or flags string outside this tier, or a syntax error whose V8 wording or precedence is unmeasured, throws a catchable named Error where Node builds the regex or throws a SyntaxError *(every lane since follow-up unit D — see its amendment below; wasm lane only before it)*
+## S102 — a run-time `new RegExp` pattern or flags string outside this tier, or a syntax error whose V8 wording or precedence is unmeasured, ends the program by name (S122, since GH #86) where Node builds the regex or throws a SyntaxError *(every lane since follow-up unit D — see its amendment below; wasm lane only before it)*
 
 *GH #86 amendment: on the wasm and wasm-native lanes the named fence ENDS
 the program (S122), printing `tsinter: unsupported: <message> [<code>]`;
-"throws … catchable" below holds on the c and llvm lanes only. The
-SyntaxError arm is unchanged (it is Node's).*
+"throws … catchable" below held on the c and llvm lanes only, which were
+deleted at N4. The SyntaxError arm is unchanged (it is Node's).*
 
 *Paperclip amendment (fast-string-truncated-width): five Script values —
 `Han`/`Hani`, `Hiragana`/`Hira`, `Katakana`/`Kana`, `Hangul`/`Hang`,
@@ -8971,9 +8781,12 @@ arm.
 
 **Amendment (follow-up unit D): every lane.** The native lanes run this
 compiler and the wasm tier's matcher, translated to C
-(`packages/runtime/src/scr_regex_engine.h`, generated from the module
-`regex-engine-module.ts` builds by `backend/wasm2c.ts`; S065's unit D
-amendment), so everything above holds on c and llvm word for word: the
+(by `backend/wasm2c.ts`, from the module `regex-engine-module.ts`
+builds, into a generated header those lanes linked; S065's unit D
+amendment — the header went with the c and llvm lanes at N4, and on
+wasm-native the engine is part of the program's own module), so
+everything above held on c and llvm word for word, and holds on
+wasm-native: the
 same fences by the same keys, messages and `code`s, the same V8
 SyntaxError texts and precedence, the same canonical `.flags` and
 escaped `.source` (`new RegExp("a/b").source` is `a\/b`, a line
@@ -9020,10 +8833,10 @@ escape) and keeps its own `source`. A run-time pattern still takes the
 `annexb-extended-pattern-char` fence. **Tested by:**
 `packages/compiler/test/wasm-u3u4-es5.test.ts` (U4-ZOD-RE-01).
 
-## S103 — `__island_eval` on the wasm lane runs in the embedded engine: its recursion depth is about a tenth of Node's and some deep engine recursion overflows the host stack uncatchably, Node globals and locale methods it lacks are fenced by name, its jobs run at the checkpoint instead of in Node's microtask queue, its error messages and some limits are QuickJS's, its local time is the host's (S113; once UTC), its NaNs are canonical and its `**` operator is musl's pow, an error crossing out keeps name, message and a string code only, a rejection with an 'unhandledRejection' listener is fenced, and replacing `globalThis.eval` does not change what `__island_eval` runs *(wasm lane; (b), (c), (d) and (i) are shared with the native lanes)*
+## S103 — `__island_eval` on the wasm lane runs in the embedded engine: its recursion depth is about a tenth of Node's and some deep engine recursion overflows the host stack uncatchably, Node globals and locale methods it lacks are fenced by name, its jobs run at the checkpoint instead of in Node's microtask queue, its error messages and some limits are QuickJS's, its local time is the host's (S113; once UTC), its NaNs are canonical and its `**` operator is musl's pow, an error crossing out keeps name, message and a string code only, a rejection with an 'unhandledRejection' listener is fenced, and replacing `globalThis.eval` does not change what `__island_eval` runs *(wasm lane)*
 
 A module that reaches `__island_eval` carries the quickjs-ng engine the native
-lanes embed, at the same pin, compiled to wasm32 with wasi-libc
+lanes embedded (until N4), at the same pin, compiled to wasm32 with wasi-libc
 (`scripts/build-engine-wasm.mjs`; the artifact is
 `packages/runtime/vendor/quickjs-ng-wasm/engine.wasm`, spliced into the module
 by `packages/compiler/src/backend/wasm/engine.ts`). Such a module has TWO
@@ -9035,8 +8848,8 @@ support. The engine evaluates the source as an indirect eval — `(0,
 eval)(code)`, the corpus oracle's own shim (`tests/harness/island-shim.mjs`):
 `let`/`const` stay local to one eval, `var` and functions land on the global
 object, and globals persist for the whole run. It is the engine's own
-indirect eval entered directly ((i)), under the native lanes' file name
-`<island>`, so an engine stack reads the same on every lane (S114). The answer is
+indirect eval entered directly ((i)), under the file name `<island>`
+(the native lanes' name for it) (S114). The answer is
 `String(result)` (a symbol renders `Symbol(desc)`), numbers formatted by the
 tier's own formatter. The engine's `Math.random` is the module's own
 generator (S068), so static and island draws share one sequence, as in Node.
@@ -9066,8 +8879,7 @@ except:
   it), `flat(Infinity)` over 100,000 nested arrays. `String()` of 100,000
   nested arrays and a 100,000-deep Proxy chain are caught. No single budget
   fixes the list: swept at 64, 128 and 256 KiB, each budget catches a
-  different subset of these shapes and smaller budgets halve the depth. The
-  native lanes budget 128 KiB on a fiber and 4 MiB on the main stack.
+  different subset of these shapes and smaller budgets halve the depth.
 - **(b) Node globals and locale methods the engine does not have are
   fenced — on every lane.** Every own property name of Node's global
   object (generated from Node v24.18.1 into
@@ -9077,21 +8889,13 @@ except:
   not supported yet (SEMANTICS.md S103)` — `typeof` included — where Node
   answers its object. The fence is ONE piece of the shared web prelude
   (`internals.fenceGlobals` in `scr_web_prelude.js`), which each lane
-  calls last at boot with the same generated list: the wasm engine in
-  `isl_core.c`, the c and llvm lanes' island in `scr_island.c` after
-  every boot script of the build (the npm bootstrap, the fetch glue) has
-  defined what it carries. So the fenced set is what that build lacks: on
+  calls last at boot with the generated list: the wasm engine in
+  `isl_core.c`. So the fenced set is what that build lacks: on
   the wasm lane 43 names, recorded in
   `vendor/quickjs-ng-wasm/engine-fence.json` (among them `setTimeout`,
   `setInterval`, `clearTimeout`, `clearInterval`, `URL`, `Intl`, `Atomics`,
   `WebSocket`, `WritableStream`, `FormData`, `process`, `Buffer`, `fetch`,
-  and the performance classes); in a plain native `__island_eval` program
-  the same list less the four timers and `Atomics`, which the native
-  engine has (38 names, measured); fewer in a build that carries more
-  (`process`, `Buffer`, `global`, `setImmediate` in npm-importing
-  programs, `fetch` in fetch-using ones). `URL`, which the native lanes
-  install lazily (when an npm package or a URL value first reaches the
-  island), replaces its fence when it is installed. The island boots its
+  and the performance classes). The island boots its
   own web-platform globals first (S108: `console`, `TextEncoder`,
   `TextDecoder`, `URLSearchParams`, `btoa`/`atob`, the streams, `crypto`
   `Crypto` and `SubtleCrypto`, `structuredClone`, `performance`, the
@@ -9109,7 +8913,7 @@ except:
   records Node's enumerable global names beside the list). Without `Intl` the engine's locale-sensitive methods
   answer differently from Node (`(1234567.891).toLocaleString()` is
   `1234567.891`, Node prints `1,234,567.891`; the native engine's
-  `'a'.localeCompare('B')` compares code points where Node's ICU
+  `'a'.localeCompare('B')` compared code points where Node's ICU
   collates, and the wasm engine had no `localeCompare` at all, board
   #309), so on every lane `Number`, `BigInt` and `Date`
   `toLocaleString`, `Date` `toLocaleDateString` and
@@ -9126,23 +8930,19 @@ except:
 - **(c) Engine jobs run at the checkpoint.** A promise reaction created inside
   an eval runs after the static checkpoint drains (after every static
   microtask and tick, before the next macrotask), the station the native lanes
-  drain the engine at (`scr_island_drain_jobs`, at loop quiescence) — not in
+  drained the engine at — not in
   Node's single microtask queue. Observable through a later eval: after
   `await null`, an eval that queues `globalThis.w = 7` and, after a second
   `await null`, an eval reading `w`, prints `undefined` where Node prints `7`.
   A job the engine cannot complete prints `Uncaught <String(error)>` and exits
-  1, as native does. The native lanes run their event loop in every program
-  that reaches the engine, so jobs an eval queues — and the engine's
-  unhandled rejections — are drained and reported at the exit checkpoint
-  even when the static program has no async work of its own (board #272).
+  1.
 - **(d) Engine error messages and limits are QuickJS's.** The name is right;
   the text can differ from V8's: `null.x` is `cannot read property 'x' of
   null` (Node: `Cannot read properties of null (reading 'x')`), `undefined()`
   is `not a function` (Node: `undefined is not a function`). Engine limits
   differ too: a regex with 5,000 nested groups is a SyntaxError (Node
   matches it); a chain of 10,000 `bind`s throws RangeError when called
-  (Node answers). The native lanes run the same engine and print the same
-  texts.
+  (Node answers).
 - **(e) Local time — RESOLVED (the engine follow-up of the local time zone
   unit).** wasi-libc's `localtime_r` has no time zone, so the engine used to
   answer every local-time method and `toString` in UTC. The engine's Date now
@@ -9150,13 +8950,13 @@ except:
   hooks are defined in this build too, isl_core.c's `scr_tz_offset_ms` /
   `scr_tz_local_to_utc` ask OFFSET (through the static tier's own checked
   `%w.date.zoneOffset`), and the `Date#toString` / `#toTimeString` suffix asks
-  NAME at V8's equivalent instant — the native lanes' rules, over the host.
+  NAME at V8's equivalent instant — the rules the native lanes used, over the host.
   What remains is S113's.
   `toString` and `toTimeString` carry the suffix ` (Coordinated Universal Time)`,
   Node's under `TZ=UTC` (S108's Date patch).
 - **(f) Math inside the engine is Node's, but a NaN loses its bits and the
   `**` operator is musl's.** The engine's Math members are replaced at
-  context creation exactly as on the native lanes — the same code,
+  context creation by
   `packages/runtime/src/shared/scr_island_math.h` over `scr_jsmath.h`'s ports and
   the vendored V8 `ieee754.cc` (`scr_ieee754.cc`), all compiled into
   `engine.wasm`; `Math.pow`'s general case is the module's own `**`
@@ -9165,15 +8965,15 @@ except:
   things stay apart. The engine is a 32-bit build, so it NaN-boxes its
   values: every NaN a value holds is `7ff8000000000000` — `Math.min(NaN,
   1)` read back through a `Float64Array` is `7ff8000000000000` where Node
-  and the native lanes' 64-bit engine answer `fff8000000000000` (measured);
+  and the native lanes' 64-bit engine answered `fff8000000000000` (measured);
   only a NaN's bits differ, never whether a value is NaN. And the `**` OPERATOR (QuickJS's own,
   which no Math override reaches) is musl's `pow` without V8's `y = 2` /
   `y = 0.5` pre-cases: over 2,000 pseudo-random `a` in [0, 20), the last
   bit differs from Node for `a ** b` (b in [-3, 3)) 2 times, `a ** 2` 19
-  and `a ** 0.5` 2 (the native lanes' engine, over glibc: 0, 41 and 1 —
-  S104 (c)); `Math.pow` 0 on both. (Before the shared override, measured
+  and `a ** 0.5` 2 (the native lanes' engine, over glibc, measured 0, 41
+  and 1 before N4); `Math.pow` 0. (Before the shared override, measured
   over 2,000 inputs: sin 19, cos 25, exp 206, log 142 and log1p 1 differed.)
-- **(g) An unhandled engine rejection** prints the native lanes' line,
+- **(g) An unhandled engine rejection** prints the line the native lanes printed,
   `Unhandled promise rejection: <String(reason)>`, and exits 1 (S010's shape)
   at the checkpoint after the engine's jobs ran (a handler attached by then
   rescinds it). With an `'unhandledRejection'` listener registered, it throws
@@ -9185,15 +8985,12 @@ except:
   own property are lost: `throw Object.assign(new Error('m'), { code: 'E1',
   extra: 5 })` caught statically reads `code` `E1`, `extra` undefined and
   `stack` undefined (Node: `5` and a string); `new TypeError('t', { cause:
-  'c' })` reads `cause` undefined (Node: `c`). The native lanes also drop
-  `code`. Like every non-Error value, a thrown symbol arrives as its
+  'c' })` reads `cause` undefined (Node: `c`). Like every non-Error value, a thrown symbol arrives as its
   `String()` — the string `Symbol(desc)` — where Node's catch sees the
-  symbol itself (native: the string `Error: unrepresentable island
-  exception`).
+  symbol itself.
 - **(i) `__island_eval` is not `globalThis.eval`.** The oracle's shim calls
   whatever `globalThis.eval` is at that moment; the island enters its
-  engine directly — the wasm lane the engine's own indirect eval, the
-  native lanes a global script (`JS_Eval`) — so a program that replaces
+  engine directly — the engine's own indirect eval — so a program that replaces
   `globalThis.eval` (inside an eval: `globalThis.eval = (s) => 'mine'`)
   changes what later evals run in Node and not on any lane here.
 
@@ -9208,7 +9005,7 @@ added 176,273 of them — S108's shared web globals and (f)'s Math).
 the catchable overflow with 2,000 static frames below it and a host
 overflow, (b) the global and locale fences, the generated lists' agreement
 and the build-time refusal (and `tests/harness/island-inspect.test.ts`'s
-fence row: the same messages on the c, llvm and wasm lanes, a replaced
+fence row: the messages on the wasm lane, a replaced
 fence; `web-globals.test.ts`'s presence row on both lanes), (c) job timing against timers, (d) and (e) the
 texts and the zone, (g) the rejection line and the listener fence, (h) the
 carried code and the lost properties, the shared Math.random sequence, plus
@@ -9219,15 +9016,15 @@ zero-cost rule, the timer fences and the UTC Date suffix (E2);
 (f)'s `**` and NaN figures, the depth figures and the host-stack shapes in
 (a), and the limits in (d) were measured by hand, outside the suite. Measured against Node v24.18.1.
 
-## S104 — Math converts its arguments with ToNumber as Node does, after evaluating all of them; floor, ceil and trunc of a signaling NaN answer optimized Node's quieted bits; code the native lanes' embedded engine evaluates keeps QuickJS's `**` operator and its ToNumber error text *(llvm, c and wasm; (c) and (d) the native lanes under `--dynamic`)*
+## S104 — Math converts its arguments with ToNumber as Node does, after evaluating all of them; floor, ceil and trunc of a signaling NaN answer optimized Node's quieted bits *(wasm; (c) and (d) retired at N4)*
 
 Every Math member is static on every lane (S100). Its arguments go through ECMA-262 ToNumber first, as
 Node's Math does (board #263: `Math.abs("-7.5")` on an `any` threw "expected number" on every lane): a
 number is itself, a string StringToNumber, a boolean 0/1, an `undefined` / `null` literal NaN / 0 (the
 forms a JavaScript file can pass; any other JSON-safe type, a union with unit arms included, crosses into
 a dyn value first); a checked-dynamic `any` value goes through
-`dyn.toNumber` (`scr_dyn_to_number` on the native lanes, `%w.dyn.toNumber` on the wasm tier) and an
-island value through the unary plus — on the native lanes the engine's own conversion, on the wasm tier
+`dyn.toNumber` (`%w.dyn.toNumber` on the wasm tier) and an
+island value through the unary plus — on the wasm tier
 `%w.dyn.toNumber`, which `+v` and `-v` on an island value now use too (an own `valueOf` used to be
 ignored there: the unary half of board #251). The binary operators on island values (`+ - * / % **`
 and `< <= > >=`) now convert each operand the same way first, left operand then right, on the wasm tier
@@ -9256,26 +9053,16 @@ as in Node, so with no primitive from the other one it is the TypeError above.
   Every lane answers the quieted bits. A quiet NaN keeps its payload on every lane and in every Node
   tier. Observable only through the bytes of a double; a signaling NaN arises only from ieee754.cc's
   `signaling_NaN()` (S100) or from bytes.
-- **(c) The engine's `**` OPERATOR, native lanes under `--dynamic`.** Code the embedded engine evaluates
-  itself (packages, `__island_eval`) computes `x ** y` with quickjs-ng's `js_math_pow`: the C library's
-  `pow`, with the ±1 ** ±Infinity NaN but without V8's two pre-cases (`x * x` for 2, `sqrt(x + 0)` for
-  0.5). The vendored engine is not modified, and the operator is not a property this tier can replace
-  (its `Math.pow` is: S100). Measured on this host's glibc over 20,000,000 random bases: `pow(x, 2)`
-  differs from `x * x` on 12,896 and `pow(x, 0.5)` from `sqrt(x)` on 17,399, each by one ulp. Compiled
-  code's `**` is V8's on every lane (S079).
-- **(d) The engine's ToNumber error text, native lanes under `--dynamic`.** An island object whose
-  `valueOf` and `toString` both fail to give a primitive throws a catchable TypeError whose message is
-  quickjs-ng's ("toPrimitive"), where Node's is "Cannot convert object to primitive value"; the same
-  holds for any conversion the engine performs (`+obj`), and predates the Math unit. The wasm tier and a
-  plain build's dyn conversion answer Node's message.
+- **(c)** *Retired at N4* (it described the c and llvm lanes' embedded engine's `**` operator).
+- **(d)** *Retired at N4* (it described the c and llvm lanes' embedded engine's ToNumber error text).
 
-**Scope:** (a), (b) every lane; (c), (d) the native lanes in `--dynamic` builds.
+**Scope:** (a), (b) every lane; (c), (d) retired at N4.
 
 **Tested by:** `packages/compiler/test/math-ieee754.test.ts` — ORDER (valueOf writing a local, a field
 and an array that later arguments read; evaluation order with effects on both sides), JS (undefined,
 null, booleans, strings from a .js file, plain and `--dynamic`), DYN (every member over strings, units,
 booleans, arrays and objects, plain and `--dynamic`; island objects' valueOf/toString and their throws,
-on every lane — (d) is why that row's failing conversion checks the error's name, not its message),
+on every lane — the retired (d) is why that row's failing conversion checks the error's name, not its message),
 NAN ((b) pinned: every lane `7ffc…`, Node either), ENGINE (the engine's Math, which (c) leaves intact).
 Corpus 2757; corpus 2781 and 2786 (the binary operators on island values — own, prototype-chain, accessor and function members — board #251, every lane). Measured against Node
 v24.18.1 on x86-64.
@@ -9294,7 +9081,7 @@ taken — where Node evaluates nothing and throws nothing, this tier throws the
 ReferenceError. Statement-level `void late;` is exact. Measured against Node
 v24.18.1; pinned by packages/compiler/test/module-tdz.test.ts and corpus 2765.
 
-## S113 — Local time follows the HOST's zone: the wasm tier asks its host through `tsinter.tzCall`, the native lanes ask the C library; where the host's zone data, zone choice or DST flag differs from Node's ICU, the answers differ *(every lane; (b), (c) and (d) native only)*
+## S113 — Local time follows the HOST's zone: the wasm tier asks its host through `tsinter.tzCall`, the native lanes read the C library's zone data; where the host's zone data or zone choice differs from Node's ICU, the answers differ, and native names are English *(every lane; (b), (c), (d) and (g) native only)*
 
 **The contract.** One OS-level import, `tsinter.tzCall(op, ms, ptr, len) -> f64` (abi.ts), answers three
 questions about the host's local time zone: OFFSET — the zone's offset from UTC at a UTC instant, in
@@ -9302,7 +9089,8 @@ milliseconds with seconds kept (Chicago before 1883 is -5:50:36, not -5:51); NAM
 name at an instant, as Node's `Date#toString` prints it without the parentheses; ZONE — the program set
 or deleted its TZ variable, so answer for that zone from now on (Node re-reads its zone whenever
 `process.env.TZ` is assigned). A browser implements it in a few lines with its own `Date` and `Intl`, a C
-host with `localtime_r` / `tm_gmtoff` and `setenv` + `tzset`; a host that will not answer does not supply
+host by reading the zone's rules itself (the wasm-native runner does, below: a C library's own zone state
+follows the TZ variable, and rewriting the environment is unsafe once any thread may read it); a host that will not answer does not supply
 the import, and the module fails to instantiate with a LinkError naming it (S004's precedent); an answer
 that is not an integer is the uncatchable named trap `tzCall: host failure`. Every Node rule lives in the
 module (date.ts): V8's ParseDateTimeString range (a local value beyond ±(8.64e15 + 10 days) is NaN) and
@@ -9321,23 +9109,26 @@ under the same rules as the native engine below), and `date.parseGetTime`'s offs
 amendment): the import is minted in every module whose parse may see one — every parse site except a
 string literal that carries its zone (`Z`, `±HH:MM`, ` GMT`), has no time, or has no digit, so a module
 parsing only such literals needs no zone from its host — and a module that also writes `process.env`
-sends ZONE when the key is `TZ`. The native lanes read the C library's zone directly
-(scr_lib.c `scr_tz_offset_ms`, `scr_tz_local_to_utc`; `process.env.TZ` writes and deletes call `tzset`),
-in their static parse and in their engine: the vendored quickjs-ng carries a second local patch
-(vendor/README.md) routing its Date's local time through those two functions — milliseconds instead of
+sends ZONE when the key is `TZ`. The wasm-native lane is that module with the native runner as its
+host: its tzCall is the runner's (wn_tz.c `host_tzCall`), which reads the zone's file itself (below),
+for the static parse and the engine alike. The engine reaches it through two functions (isl_core.c
+`scr_tz_offset_ms`, `scr_tz_local_to_utc`, over tzCall): the vendored quickjs-ng carries a second local
+patch (vendor/README.md) routing its Date's local time through those two functions — milliseconds instead of
 whole minutes (board #290's 07:14:20 vs 07:13:24), V8's ToUTC instead of a single lookup at the local
 time (Lord Howe's half-hour gap and overlap), and V8's truncation toward zero for `getTimezoneOffset`
 and the `GMT±hhmm` field. Its `Date#toString` name is Node's (board #283): V8 picks the zone's long
 standard or daylight name by ICU's DST flag, after mapping an instant before 1970 or past 2^31 seconds
 to the "equivalent" instant in 2008-2035 with the same leap-ness and January-1 weekday — which is why
 Node prints Chicago in July 1800 as "(Central Daylight Time)" at a local-mean-time offset — and the
-native lanes read the C library's DST flag at that same equivalent instant and look the name up in
-`scr_zone_names.h`, generated from Node by `scripts/gen-zone-names.mjs`.
+native lanes read ICU's DST flag from the zone file at that same equivalent instant (the file's flag,
+turned back where a main-format file has negative DST, and ICU's own where the file cannot show it:
+(b)) and look the name up in `scr_zone_names.h`, generated from Node and its ICU data by
+`scripts/gen-zone-names.mjs`.
 
 **Which zone a TZ value selects** is ICU's choice (TimeZone::detectHostTimeZone), not the C library's,
-and both the native lanes (scr_lib.c `scr_tz_resolve`, offsets and names alike) and the harness's wasm
-host (Node itself) follow it; abi.ts states it for every host. Measured under Node v24.18.1 and matched
-natively for 25 TZ shapes:
+and both the native lanes (wn_tz.c `tz_resolve`, offsets and names alike) and the harness's wasm
+host (Node itself) follow it; abi.ts states it for every host. Measured under Node v24.18.1 (ICU 78.3,
+glibc 2.43) and matched by the wasm-native runner:
 - A value ICU takes as a zone name — no digit or comma before its end except at most two trailing digits,
   or one of PST8PDT MST7MDT CST6CDT EST5EDT — names the zone, less a leading `:` and a `posix/` or
   `right/` prefix: `posix/Asia/Tokyo`, `right/Asia/Tokyo` and `:Asia/Tokyo` are Tokyo (where this box's C
@@ -9347,37 +9138,104 @@ natively for 25 TZ shapes:
   `TZ=` +00:00, `/usr/share/zoneinfo/Asia/Tokyo` +09:00 for all of history, and — systemd's and Docker's
   `TZ=:/etc/localtime` — the system zone's STANDARD offset all year (this box: a fixed -07:00, "GMT-07:00",
   where the C library follows America/Denver with DST; the native lanes now print Node's).
-- Any other value — a POSIX rule string (`EST5EDT,M3.2.0,M11.1.0`, `<+0330>-3:30`, `UTC-05:30`) — and an
-  unset TZ select the system zone, `/etc/localtime`'s resolved path below `/zoneinfo/`, less a `posix/`
-  or `right/` prefix (measured under Node v24.18.1: a system zone at `.../zoneinfo/posix/Asia/Tokyo` or
-  `.../zoneinfo/right/Asia/Tokyo` is Tokyo, without the leap seconds the `right/` file counts).
+- Any other value — a POSIX rule string (`EST5EDT,M3.2.0,M11.1.0`, `<+0330>-3:30`, `UTC-05:30`,
+  `EST5EDT,M2.5.4,M2.5.5`) — and an unset TZ are never read as rules: they select the system zone (ICU's
+  `uprv_tzname`, putil.cpp). Where `/etc/localtime` is a link, its resolved path below `/zoneinfo/` (its
+  own text where the resolved path has none or ends in `posixrules`), less a `posix/` or `right/` prefix,
+  names the zone, if ICU takes it as a zone name (measured under Node v24.18.1: `.../zoneinfo/posix/
+  Asia/Tokyo` and `.../zoneinfo/right/Asia/Tokyo` are Tokyo, without the leap seconds the `right/` file
+  counts). Where it is a file, the first file under `/usr/share/zoneinfo/`, in directory order, with the
+  same bytes (`posixrules` and `localtime` skipped). Failing both — no `/etc/localtime`, a copy matching
+  no zone, a link outside any `zoneinfo/` — ICU asks the C library: its abbreviations (`tzname`), its
+  standard offset and whether it keeps DST in June or December 2007 pick a zone from ICU's own table
+  (remapShortTimeZone: `EST`/`EDT` -5:00 with June DST is US/Eastern), else the standard abbreviation
+  is taken as a zone name. A zone name ICU knows is kept only if it is not 3 or 4 letters long or
+  ICU's OWN raw offset for it is the C library's standard offset (TimeZone::detectHostTimeZone); else
+  the zone is fixed at the C library's offset, printed with that name's standard name. ICU's raw
+  offset is its data's, not the zone file's: Dublin's is 0 in ICU's (rearguard) data and +1:00 in a
+  main-format file, where Irish Standard Time is standard and GMT a negative DST, so `TZ=Eire` over
+  such a file is a fixed +01:00 "Greenwich Mean Time" all year, and so is an unset TZ with
+  `/etc/localtime` a copy of Dublin's file (named Eire by the directory search), which under
+  `EST5EDT,M3.2.0,M11.1.0` is a fixed -05:00 "Greenwich Mean Time" and under `GMT0BST,M3.5.0/1,M10.5.0`
+  the Dublin zone. So with no system zone to name, `EST5EDT,M3.2.0,M11.1.0` is New York, `EST5EDT,M2.5.4,M2.5.5`
+  and `EST5EDT,0,365` are America/Panama's EST all year (glibc keeps no DST for them in 2007),
+  `CET-1CEST,M3.5.0,M10.5.0/3` is Brussels, `UTC-05:30` a fixed +05:30 named "Coordinated Universal
+  Time", `<+0330>-3:30` a fixed +03:30 named "GMT+03:30", `GMT+111` -24:00 named "Greenwich Mean
+  Time", and an unset TZ with no `/etc/localtime` is UTC. The C library's state ICU reads is glibc's
+  for that TZ value, quirks included: a rule's changes before 1971 computed in 1970, a DST name with no
+  rule taking `posixrules`' history, a half-parsed DST part keeping what parsed, a rule date it refuses
+  (a month outside 1-12, a week outside 1-5, a weekday past 6, a Julian day past 365) keeping the
+  fields it read and still computing the 2007 flags with them (but see (g)).
 The native lanes look a chosen zone up where the C library would: a TZ name under TZDIR (else
-/usr/share/zoneinfo), the system zone in the zoneinfo directory `/etc/localtime` resolves into. They read
-its offsets by pointing the C library at that zone file's absolute path for the moment of each question
-(tzset over a private environment holding only that TZ, so neither TZDIR nor a stripped prefix or link
-name can send it to another file), and `process.env.TZ` itself is never rewritten.
+/usr/share/zoneinfo), the system zone in the zoneinfo directory `/etc/localtime` resolves into, a name
+from ICU's table or the C library's abbreviation under TZDIR (else /usr/share/zoneinfo). The
+wasm-native runner then reads that zone file itself, by its absolute path (`wn_tz.c`, `wn_tzfile.c`,
+`wn_tzrule.c`: TZif versions 1 to 4 per RFC 8536, local time type 0 before the first transition, the
+footer's POSIX rule past the last), so neither TZDIR nor a stripped prefix or link name can send it to
+another file; and it works out the C library's state for a TZ value without asking the C library
+(`wn_tzglibc.c`: glibc's tzset and tzfile reading, the two 2007 probes ICU makes, checked against
+glibc itself for every zone file on the machine). It never writes the process environment, at start-up
+or later (GH #570: it once pointed `environ` at a private `TZ=` array around each `tzset`, which
+fetch's lookup thread, reading the environment in `getaddrinfo`, could see half-done or after it went
+out of scope). A program's `process.env.TZ` assignment or deletion reaches it as ZONE, and the runner
+keeps that value itself; until then it reads TZ from the environment. ICU knows a zone name when its
+data has it: the name table (`scr_zone_names.h`, `scripts/gen-zone-names.mjs`) lists every id of Node's
+ICU (its zoneinfo64.res, read out of the Node binary), ICU's own aliases (`JST`, `IST`, `PST`, ...)
+and `SystemV/` zones included, with ICU's raw offset for each and, for a 3- or 4-letter id, the
+standard name its fixed zone prints. ICU's links and its remapShortTimeZone table come from the same
+ICU (`wn_zone_links.h`, `scripts/gen-zone-links.mjs`: the links from its data, the remap table from
+its putil.cpp for that release), so neither depends on the machine's tzdata. A link is read from its
+target's file where the zoneinfo directory has it: ICU carries every link, so `US/Central` is Chicago
+in Node on a machine without the link's file (Ubuntu 24.04 ships the `backward` links only in
+tzdata-legacy), `EST5EDT` is New York's history where a C library keeps the old zone under that name,
+`Europe/Oslo` is Berlin's history where a tzdata built with backzone keeps Oslo's, and `PST` is Los
+Angeles though no tzdata ships the name. A zone file is refused where glibc refuses it: cut short of its data, counts that run past
+it, a version 2+ file with fewer than two bytes after its data. A footer cut short, or without its
+closing newline, is read up to the end of the file (`TZ=America/Chicago` over a Chicago file cut 1 or 10
+bytes short is still Chicago, as in Node), and one without its opening newline is no footer. A refused
+file counts as none: a TZ name is then fixed at glibc's standard offset for that value, named
+`GMT±hh:mm` (an unknown name over a cut Chicago file is a fixed -06:00 "GMT-06:00", as in Node). A
+leap-second (`right/`) file read this way, under a TZDIR pointing into `right/`, answers at the same
+civil instants as its plain twin where its footer has a rule, without the leap seconds (Node counts
+none; glibc applied the footer's rule to times that still count them). One whose footer is empty — zic
+writes that when the leap-second table expires, ending the file at the expiry (Ubuntu 24.04's `right/`
+tree, tzdata 2026f: 2027-06-28) — says nothing past its last transition, and the runner keeps that
+transition's type there, as glibc does: Chicago stays on CDT from that June on.
 
 **The divergences registered.**
 - **(a) Zone DATA is the host's.** Node's offsets come from its bundled ICU (tz 2026b in v24.18.1); the
-  native lanes' from the C library's tzdata (this box: 2026e, built with backzone history); a wasm host's
+  native lanes' from the C library's tzdata (this box: 2026f, built with backzone history); a wasm host's
   from wherever its Date gets them (the harness host IS this process's Node, so the wasm lane is Node's
-  exactly). Measured with the native engine over 598 zone names x 1,255 instants from 1850 to 2100: 474
-  zones identical; 120 differ in offset, only where the two data sets differ — pre-1970 history of zones
-  the IANA main data folds into links (Europe/Oslo, America/Nassau, ...), Canadian provinces' rules
-  after 2026 (America/Winnipeg, America/Edmonton, America/Vancouver), Africa/Casablanca's.
-- **(b) Names follow the C library's DST flag (native).** Where it differs from ICU's for an instant,
-  the other of the zone's two names prints: negative DST in the main data format (Europe/Dublin
-  1970-1971, Africa/Windhoek before 2017, Africa/Casablanca), and tzdata version differences — 13 zones
-  in the measurement above, counted per zone in the generated header. The names are English: Node's
-  follow the locale (`LANG=de_DE.UTF-8` prints "(Mitteleuropäische Normalzeit)"), the native lanes
-  print the en-US name under every locale.
-- **(c) Zone CHOICE (native), what remains.** The choice above is mirrored; what is not: a zone name the
-  C library's zone directory has but ICU lacks (or the reverse) — the native lanes decide "known" by the
-  zone FILE (TZDIR, else /usr/share/zoneinfo; for the system zone, `/etc/localtime`'s directory), ICU by
-  its own list; an `/etc/localtime` that is a copy
-  rather than a link, where ICU searches zoneinfo for the matching file and the native lanes keep the C
-  library's zone with a `GMT±hh:mm` name; and ICU's 3-4-letter abbreviation check (a known short name whose
-  standard offset disagrees with the C library's is dropped), not modelled.
+  exactly). Measured with the wasm-native runner's tzCall (the `wasmnative-tzhost` driver) over the 639
+  ids of Node's ICU x 1,255 instants from 1850 to 2100: 621 identical; 18 differ in offset — where the
+  two data sets differ (Canadian provinces' rules after 2026: America/Winnipeg, America/Edmonton, ...;
+  Africa/Casablanca's and Africa/El_Aaiun's; two instants of America/Havana's), and ICU's seven
+  `SystemV/` zones without DST, which no tzdata ships ((c)). A leap-second file with an empty footer
+  keeps its last type past its last transition (above), where ICU's zone goes on with the rules.
+- **(b) Names are English (native).** A zone prints its name for ICU's DST flag, and the runner
+  answers ICU's flag on every day V8 asks a name at (1970 to 2038): the zone file's flag, turned back
+  where a main-format file has negative DST (wn_tzfile.c `wn_tz_name_dst`: Europe/Dublin's GMT since
+  1971, Africa/Windhoek's WAT 1994-2017, Morocco's Ramadan months), and ICU's own flag where no file
+  can show it (`wn_zone_dst.h`, generated by `scripts/gen-zone-dst.mjs`: tzdata at ICU's release,
+  compiled in the main and rearguard formats, against Node, every zone of ICU's data at every
+  transition of either; it finds main-format Windhoek's flag changing on 2017-09-03 where ICU's does
+  on 10-24, main-format Casablanca and El Aaiun making 2018-10-28 to 2019-05-05 02:00Z standard
+  time by a change of flag alone, and Vancouver's -7:00 from 2026-11-01 on, daylight time in ICU and
+  standard time in tzdata in either format). ICU's flag is taken there wherever the zone's file has
+  ICU's offset, so a main-format file and a rearguard one, of any release, name those days as Node
+  does; where the data sets' offsets differ, the names follow the file's data ((a)). Where the data
+  sets' RULES differ but an instant's offset agrees, the name follows the file's flag too, and differs from
+  Node's: on this box's tzdata 2026f, America/Edmonton on 2027-07-15 at -6:00 prints "Mountain Standard
+  Time" where Node (ICU 2026b) prints "Mountain Daylight Time", and America/Winnipeg likewise (Central),
+  from the Canadian provinces' post-2026 rules ((a)'s data difference). What remains beyond those is
+  the language: Node's names follow the locale (`LANG=de_DE.UTF-8` prints "(Mitteleuropäische
+  Normalzeit)"), the native lanes print the en-US name under every locale, because the runner
+  carries CLDR's en-US zone names only (`scr_zone_names.h`); every locale's would be CLDR's whole
+  zone-name data in every binary.
+- **(c) Zone CHOICE (native).** A TZ that ICU takes as a zone id whose file this machine lacks (and
+  cannot reach as a link) or cannot read is that zone in Node, from ICU's own data, and a zone fixed at
+  glibc's standard offset here, printed in ICU's GMT format (`TZ=America/Chicago` over a file cut inside
+  its data; `TZ=SystemV/AST4`, which no tzdata ships).
 - **(d) Windows (native).** The CRT's zone: TZ is not IANA-shaped and there is no history before 1970
   (offset 0 there). Corpus 2771 is on the Windows lane's skip list.
 - **(e) Node's own cache.** V8 answers UTC-to-local offsets through its DateCache, which can answer a
@@ -9388,15 +9246,45 @@ name can send it to another file), and `process.env.TZ` itself is never rewritte
 - **(f) The clamp.** The wasm tier asks about instants in ±8.64e15 only; a local time within a day of the
   range's edge takes the offset at the edge, which differs from Node only if a zone transition fell in
   that day (measured: no zone of the 598 changes offset within two days of either edge in Node's data).
+- **(g) A rule month off glibc's table (native).** For a TZ rule date with a month outside 1-12, glibc
+  reads days-before-month at `__mon_yday[leap] + month`, unchecked: inside its two-row table still for
+  months 13 to 25 of a common year and month 0 or 13 of a leap year (the runner reads the same
+  numbers), outside it otherwise (`M0` in 2007, `M26` on, and an `M` with no number, which leaves month
+  0), where its 2007 DST flags depend on whatever lies beside the table. The runner takes standard time
+  there. It shows only with no system zone to name (no `/etc/localtime`), where the flags pick a zone
+  from ICU's remap table: Node may then pick another zone than the runner. Measured under Node
+  v24.18.1 (glibc 2.43): `TZ=NZST-12NZDT,M0.1.0,M4.1.0/3` with no `/etc/localtime` is Pacific/Auckland
+  in Node (January 2026 "New Zealand Daylight Time" at +13:00), because the bytes glibc reads before
+  its table make December 2007 DST, and a fixed +12:00 "GMT+12:00" in the runner. It cannot be
+  matched: `__mon_yday` is a hidden symbol of glibc's (not reachable through `dlsym`), and what lies
+  beside it is whatever that glibc build put there, so no reading of it by the runner would be
+  glibc's on another build.
 
-**Tested by:** `tests/harness/tz-matrix.test.ts` (a static program and an engine program, each on c,
-llvm and wasm, against Node, under 23 TZ values: Chicago, Kolkata, Lord Howe, London, UTC,
+**Tested by:** `tests/harness/tz-matrix.test.ts` (a static program and an engine program, on the wasm
+and wasm-native lanes, against Node, under 23 TZ values: Chicago, Kolkata, Lord Howe, London, UTC,
 St John's, Chatham, Kathmandu, an invalid name, the empty string, unset, and the shapes of the choice
 above — `posix/` and `right/` and `:` prefixes, `:/etc/localtime`, a zoneinfo path, `UTC+3`, `GMT-2`,
-`JST-9`, `<+0330>-3:30`, a POSIX rule string, `EST5EDT`, `Asia/Tokyo/`); `packages/compiler/test/
+`JST-9`, `<+0330>-3:30`, a POSIX rule string, `EST5EDT`, `Asia/Tokyo/`; and, on wasm-native, eleven
+TZ values that are not zone names, rule strings included, in a namespace whose `/etc/localtime` is a
+copy matching no zone, missing, or a copy of Asia/Tokyo); `packages/compiler/test/
 wasm-date.test.ts` (local rows against this process's Date under seven zones, the import-section pins —
 a zoned or date-only literal imports nothing — the OFFSET bound and integer traps, the ZONE answer trap,
-the ZONE op's order, a 200,000-unit TZ value); corpus 2771 (the program sets its own zones). Broken once by
+the ZONE op's order, a 200,000-unit TZ value); `packages/compiler/test/wasm-island-engine.test.ts` (the
+embedded engine's Date under set zones, against this process's Date);
+`packages/compiler/test/wasm-top10-deepseek-tz-offset.test.ts` (`getTimezoneOffset` under zones the
+rows set, on both WasmGC lanes against Node); corpus 2771 (the program sets its own zones); for the
+wasm-native runner, `tests/harness/wasmnative-tzfile.test.ts` (its zone reader against glibc over every
+zone file on the machine, leap-second files against their plain twins or, with an empty footer, against
+glibc, malformed files refused where glibc refuses them; and the C library's state ICU reads, against
+glibc, for every zone name and the TZ values glibc reads as rules, half-parsed ones included),
+`wasmnative-tzhost.test.ts` (its tzCall over an unreadable zone file and over files cut inside their
+footer, against Node over the same bytes, NaN and out-of-range instants, every 3- and 4-letter id ICU
+knows, `TZ=Eire` over a main-format Dublin file, `/etc/localtime` a copy of Dublin's file under three
+TZ values, the names of every day 1970-2025 of Dublin, Windhoek, Casablanca, El Aaiun and Prague
+from main-format and rearguard files, each run of `wn_zone_dst.h` at its edges and on every day
+inside from files in both formats, and TZ rule strings with fields out of range, with and without
+`/etc/localtime`; its driver runs under ASan and UBSan) and `wasmnative-no-env-write.test.ts` (no runner source writes
+the environment), with the fetch case `tz-concurrent` (local time while a lookup thread runs). Broken once by
 hand: the max of the two offsets turned into a min (static rows red, wasm included), the engine hook
 rounded to minutes and the name table's daylight column ignored (engine rows red), the `posix/` strip
 dropped (the `posix/` and `right/` rows red).
@@ -9646,7 +9534,7 @@ npm build); the E2 rows of `packages/compiler/test/wasm-island-engine.test.ts`
 1120 on the c, llvm and wasm lanes against Node. (c)'s interleaving, (d)'s
 list and (e) were measured by hand, outside the suite.
 
-## S114 — The island's util.inspect is Node's own, ported; what parts from Node: an error prints the engine's stack frames, `%o`/showHidden lack V8's own `arguments`/`caller`/`stack` members, a null-prototype object V8 can still name after its class prints `Object` and a function's kind is read from its prototype, a Map or Set iterator and showHidden over a weak collection throw a named Error, the console never colors, and inspection gives up past 100 levels of nesting on every lane *(every lane: the c and llvm lanes' island and the wasm lane's engine)*
+## S114 — The island's util.inspect is Node's own, ported; what parts from Node: an error prints the engine's stack frames, `%o`/showHidden lack V8's own `arguments`/`caller`/`stack` members, a null-prototype object V8 can still name after its class prints `Object` and a function's kind is read from its prototype, a Map or Set iterator and showHidden over a weak collection throw a named Error, the console never colors, and inspection gives up past 100 levels of nesting on every lane *(every lane: the wasm lane's engine)*
 
 S108 (a)'s inspector is Node v24.18.1's `lib/internal/util/inspect.js`
 (and `cli_table.js` for `console.table`), ported function for function
@@ -9659,8 +9547,8 @@ tag, the boxed-primitive `valueOf`s, `Error.isError`) or from the host
 `classId` — the engine's class of an object, compared with the classes
 of a real Map iterator, Set iterator, arguments object and module
 namespace, so none of these can be faked by a prototype or a
-`Symbol.toStringTag`: `scr_web.c` and `wasm/isl_core.c`, the same host
-functions over the same engine API); a `Symbol.toStringTag` getter is
+`Symbol.toStringTag`: `wasm/isl_core.c`, host functions over the engine
+API); a `Symbol.toStringTag` getter is
 read once, guarded, as in Node. String widths — which decide how arrays group into columns and
 how `console.table` pads — are Node's ICU `GetStringWidth` (ambiguous
 as narrow, emoji sequences expanded) from a table generated out of
@@ -9686,9 +9574,8 @@ Everything else is Node's, except:
   the eval site), so Node's collapsing of frames shared with a cause
   (`... N lines matching cause stack trace ...`) and of repeated frames
   happens over different lines. A stack a program assigned prints as it
-  is, as in Node. The frames are the same on every lane: the wasm lane
-  evaluates `__island_eval` under the native lanes' file name with no
-  frame for `eval` (S103).
+  is, as in Node. The wasm lane evaluates `__island_eval` under the file
+  name `<island>` with no frame for `eval` (S103).
 - **(b) `%o` and showHidden see the engine's object shapes.** A sloppy
   function lacks V8's own `[arguments]: null` and `[caller]: null` (the
   engine's sit on `Function.prototype`), and an error lacks `[stack]:
@@ -9757,7 +9644,7 @@ removed): every group and the fence row went red.
 Board #301 modelled lastIndex (S003's regex amendment). What it leaves:
 
 (a) **Companions, and the every-match array.** A match result is the
-honest `string[]` row (S064 on c/llvm); its `.index`, `.input` and `.groups` live
+honest `string[]` row; its `.index`, `.input` and `.groups` live
 in hidden COMPANION locals of the binding it is assigned to
 (`frontend/lowering/lower-regex.ts`) — a binding every write of which is
 a direct `re.exec(s)` / `s.match(re)` call, or null, inside its declaring
@@ -9794,21 +9681,20 @@ wasm island fences member writes on its RegExp — unit F1's amendment).
 `util.inspect` print the row's elements only — `[ 'a', 'a', '' ]` — where
 Node prints the array's own `index`, `input` and `groups` properties too
 (`[ 'a', 'a', undefined, index: 1, input: 'xay', groups: undefined ]`;
-the c and llvm lanes print `''` there, S064; the WasmGC lanes print
-`undefined`). PRE-EXISTING (it predates board #301 on every lane)
+the WasmGC lanes print `undefined`). PRE-EXISTING (it predates board #301 on every lane)
 and SILENT: recorded here when this unit measured it, and reported for
 its own fix — the row has no slot for the properties, so the fix is a
 representation question (the companions are per binding, not per
 value).
 
 **Tested by:** (a) the companion reads are exercised by corpus 2795 and
-the regex state fuzz on all three lanes; the global-match throw and (b)'s
+the regex state fuzz; the global-match throw and (b)'s
 throw were measured by hand on wasm, c and llvm (the crossing:
 `const re = /a/g; re.lastIndex = 3; f(re)` with an untyped JS `f` —
 Node 3, every lane the named Error). (c) is measured, not pinned (a
 corpus program cannot pin a divergence it fails on by construction).
 
-## S110 — island values print; island-array edge cases *(llvm, c and wasm under `--dynamic`; (c) the llvm and c lanes; (e), (f) per lane)*
+## S110 — island values print; island-array edge cases *(wasm and wasm-native under `--dynamic`; (c) and (d) retired at N4)*
 
 `any[]` and the composites holding `any` ARE island values and never copy
 (S014's unit-H amendment). How TYPED composites (`string[]`, `number[]`,
@@ -9817,32 +9703,16 @@ island, and out of it only when fresh. (a) and (b) of this entry — the
 copy-observability analysis that refused observed copies and registered
 the rest — are retired with that model (follow-up unit H).
 
-- **(c) An island array's own errors on the llvm and c lanes.** The
-  island glue restores V8's texts for `reduce`/`reduceRight` of an empty
-  array, `with` out of range (`Invalid index : <argument>`) and a
-  non-function `sort`/`toSorted` comparator. Other Array.prototype
-  errors keep quickjs-ng's wording: a non-callable callback says `not a
-  function` (V8: `xs.push is not a function`, `number 3 is not a
-  function`). Code `__island_eval` runs on the wasm lane keeps
+- **(c)** *Retired at N4* (it described the c and llvm lanes' island
+  array errors). Code `__island_eval` runs on the wasm lane keeps
   quickjs-ng's texts throughout (S103).
-- **(d) A read the checker types as a primitive exits validated.** With
-  `xs: any[]` holding a non-array at run time (only a lying annotation or
-  cast can do that), `xs.length` and the like end the program at `expected
-  number, got undefined` where Node reads `undefined` (c and llvm lanes;
-  on the wasm and wasm-native lanes the slot holds it, S119, GH #86
+- **(d)** *Retired at N4* (it described the c and llvm lanes; on the wasm
+  and wasm-native lanes the slot holds `undefined`, S119, GH #86
   re-review).
 - **(e) Printing island values.** `console.log`, `util.format`'s
-  specifiers and `util.inspect` render plain data as Node does on every
-  lane — on wasm through the dyn walker (an island value IS a dyn value
-  there), on the native lanes through a read-only snapshot of the engine
-  value (dense Arrays with Array.prototype; objects with Object.prototype
-  or a null prototype holding only enumerable string-keyed data members;
-  primitives; a typed composite's VIEW, read through its compiled
-  accessors — S115). Any other engine shape — a function, a class
-  instance, an accessor, a hole, a symbol key, a cycle, a BigInt or
-  symbol value, any other Proxy — keeps the loud `util.inspect of a
-  composite 'any' value (typeof '<t>') is not supported yet` TypeError on
-  the native lanes, while wasm renders what its walker renders (a
+  specifiers and `util.inspect` render plain data as Node does
+  through the dyn walker (an island value IS a dyn value
+  there); wasm renders what its walker renders (a
   function prints `[Function (anonymous)]` where Node names it — the
   island crossing does not carry function names, a wasm-lane gap that
   predates this unit).
@@ -9861,15 +9731,13 @@ the rest — are retired with that model (follow-up unit H).
   receiver` TypeError. `keys`, `values`, `entries`, `toSpliced`,
   `copyWithin` and `toLocaleString` on an island array are named
   `'Array.prototype.<m>' on a dynamic value is not supported yet` Errors.
-  On the c and llvm lanes a comparator's CALL SEQUENCE (how many calls, which
-  pairs) over a typed array shared as `any` is their merge sort's, not V8's
-  (S024).
 
 **Tested by:** `packages/compiler/test/wasm-any-array-shared.test.ts` —
-H-B2, H-S2 and H-S2b ((f), wasm and c), the "delete through a view"
-stop in `wasm-dyn-array-holes-matrix.test.ts` ((f), wasm and wasm-native), H-S3, H-S110c (wasm and c),
+H-B2, H-S2 and H-S2b ((f), wasm), the "delete through a view"
+stop in `wasm-dyn-array-holes-matrix.test.ts` ((f), wasm and wasm-native), H-S3, H-S110c (wasm),
 H-INSPECT-01, H-VIEW-INSPECT ((e) for views); `tests/harness/dyncheck.test.ts`
-((e)); the `wasm-emitter.test.ts` jsExit pin ((d)). Measured against Node
+((e)); the `wasm-emitter.test.ts` jsExit pins (the wasm exits the U1a/U1b/U2
+amendments below build on). Measured against Node
 v24.18.1.
 
 **U3+U4 amendment (2026-11-12): `Error.captureStackTrace` in tsinter's
@@ -9910,7 +9778,7 @@ print, and a fence there would stop every such library at its first error.
 **Tested by:** `packages/compiler/test/wasm-u3u4-builtins.test.ts`
 U34B-ERR-01, -02, -04 and -05 (wasm and wasm-native, against Node).
 
-## S115 — a TYPED composite is SHARED with dynamic code (`any` and `unknown` alike) as a live view, whose writes must fit the declared types and shape; a dynamic value enters typed storage only when it is fresh or its own view — every other exit, typed callback parameters and package results included, is refused at compile time *(llvm, c and wasm under `--dynamic`; (c) per lane)*
+## S115 — a TYPED composite is SHARED with dynamic code (`any` and `unknown` alike) as a live view, whose writes must fit the declared types and shape; a dynamic value enters typed storage only when it is fresh or its own view — every other exit, typed callback parameters and package results included, is refused at compile time *(wasm under `--dynamic`)*
 
 *GH #86 review amendment (S122): a write through a view that does not fit
 (the wrong kind, a hole, a grown length, a tuple's length, a new member on
@@ -9920,11 +9788,7 @@ whatever it is given — so it now ENDS the program at its named fence
 (`tsinter: unsupported: … (SEMANTICS.md S115) [SC1090 …]`, exit 1) instead
 of throwing the catchable `TypeError`/`Error` the text below describes; the
 texts that interpolated the value's `typeof` now name the expected kind
-("Cannot store a value that is not a number into …"). On the c and llvm
-lanes the same holds for every refusal the compiled view accessors make;
-the native island's own Proxy traps (a non-index member on an array view,
-`defineProperty`, `delete`, freezing) still throw inside the engine —
-S122's c/llvm island residue.*
+("Cannot store a value that is not a number into …").*
 
 *S156 note (typed-freeze PR 3, wasm and wasm-native): a frozen, sealed or
 non-extensible typed composite seen through a view answers
@@ -10046,10 +9910,8 @@ leaving into typed storage follows (d)). So:
   ordinary array (`Array.isArray` true; arrays and tuples) or object
   (records) to everything the island does — Array methods, spread,
   `JSON.stringify`, printing, `Object.keys`. The accessors are compiled
-  per static type by the front end and are the same code on every lane:
-  on the llvm and c lanes the container is an engine Proxy over an
-  empty Array or object, cached per static value while it lives; on
-  wasm it is a dyn array/object box carrying the static value.
+  per static type by the front end; on
+  wasm the container is a dyn array/object box carrying the static value.
 - **(b) A write through a view must fit the static type; the shape is
   fixed.** Each refusal ends the program where Node succeeds (S122):
   - (`undefined` stores on the wasm and wasm-native lanes, S119, for a
@@ -10082,13 +9944,9 @@ leaving into typed storage follows (d)). So:
     slot of a type that cannot leave the island at all (a bytes-or-string
     union) throws `Cannot store into ... a '<T>' slot cannot be written
     from dynamic code yet`;
-  - in engine code on the llvm and c lanes (compiled code cannot spell
-    these on `any` — they refuse at compile time on every lane):
-    `Object.freeze` / `seal` / `preventExtensions`, `Object.defineProperty`
-    with anything but a plain writable value, deleting an element other
-    than the last (deleting the last truncates), deleting a record
-    member, and `Object.setPrototypeOf` throw named TypeErrors; the wasm
-    lane refuses `Object.defineProperties` onto a view outright.
+  - the wasm lane refuses `Object.defineProperties` onto a view outright
+    (the rest of this clause described engine code on the c and llvm
+    lanes, deleted at N4).
   A mutating Array method that throws part way (a wrong-typed element
   pushed by `splice`) leaves the elements before the failing one written.
 - **(c) Per lane.** On wasm, index reads and writes, `length`, `push`
@@ -10108,11 +9966,7 @@ leaving into typed storage follows (d)). So:
   throws `Error: a '<m>' callback changed ... while the method walked it,
   which the wasm lane does not support yet` afterwards. A view of a
   record that also holds functions calls them with `this` = a snapshot.
-  On the native lanes the Proxy is real: `unshift` and `splice` on an
-  array view run over a copy written back (so their own function
-  identities differ from `Array.prototype`'s), every other access goes
-  through the traps live. A cyclic typed structure seen through views
-  prints with the native fence (`util.inspect of a composite ...`) and
+  A cyclic typed structure seen through views
   overflows on wasm, where Node prints `[Circular *1]`. On wasm an error
   caught from dynamic code answers `e.constructor.name` (the error's own
   name); calling that constructor is a named Error.
@@ -10131,16 +9985,14 @@ leaving into typed storage follows (d)). So:
   function only when it is a function declaration or a `const` binding
   of a function literal (methods are overridable, `let`s reassignable),
   non-async, non-generator, every return fresh. The fresh forms:
-  `JSON.parse(text)`, `structuredClone(...)` (of a dynamic value the
-  engine's own clone on the native lanes), `await response.json()`
+  `JSON.parse(text)`, `structuredClone(...)`, `await response.json()`
   (the lib's Response/Request), array and object literals whose members
   are primitives or themselves fresh — `[...x]` and `{ ...x }` of a
   dynamic `x` included (the idiomatic copy-out: element/field-checked,
   when the elements/fields are not typed composites) — `Object.keys`,
   `Object.assign({}, ...)`, `Array.from` / `Object.values` /
-  `Object.entries` (on the native lanes `Array.from(x)` of a dynamic `x`
-  is the engine's own; the wasm lane refuses it by name — spell it
-  `[...x]`), the builtin array-building methods (`map`, `filter`,
+  `Object.entries` (`Array.from(x)` of a dynamic `x` the wasm lane
+  refuses by name — spell it `[...x]`), the builtin array-building methods (`map`, `filter`,
   `slice`, `concat`, `flat`, `flatMap`, `toSorted`, `toReversed`,
   `toSpliced`, `with`) and the in-place `sort`/`reverse`/`fill`/
   `copyWithin` of a fresh receiver when the elements are primitives (a
@@ -10309,21 +10161,22 @@ leaving into typed storage follows (d)). So:
   brand checks, their TypeErrors and their order).
 
 **Tested by:** `packages/compiler/test/wasm-any-array-shared.test.ts` —
-H-VIEW-01..09 ((a), wasm and c against Node), H-VERR-01..08 ((b), wasm and
-c), H-VWASM-01 ((c), every lane against Node), H-EXIT-01..20 ((d)
-refusals, wasm and c identical; H-EXIT-20 the callback parameter,
-H-EXIT-20c the explicit copy), H-FRESH-01..03 and
+H-VIEW-01..09 ((a), against Node), H-VERR-01..08 ((b)), H-VWASM-01
+((c), against Node), H-EXIT-01..20 ((d) refusals; H-EXIT-20 the callback
+parameter, H-EXIT-20c the explicit copy), H-FRESH-01..03 and
 H-UNVIEW-01 ((d) fresh exits and unwraps), H-UNK-01 (`unknown`),
 H-HOST-01 (host results), `wasm-view-scaling.test.ts` H-SCALE-01
 (linear view mutation on wasm), H-CORPUS-2787
 and H-CORPUS-2788; corpus `2787-any-array-shared.ts`,
 `2788-typed-views.ts`, `762-any-boundary.ts` (the unwrap),
 `766-any-union-boundary.ts` (union fields) and
-`2050-dynamic-import-own-module` (a namespace member's unwrap) on every
-lane; `tests/harness/npm.test.ts` ("a typed record callback parameter is
-refused at compile time, by name");
-`tests/harness/island.test.ts` ("a typed record crossing into an 'any'
-binding is a live view"). Measured against Node v24.18.1.
+`2050-dynamic-import-own-module` (a namespace member's unwrap) on both
+WasmGC lanes; `wasm-gh131-percent-keys.test.ts` (the SC1090 refusal of a
+crossing into an `any` slot) and `wasm-top10-rea-recursive-view.test.ts`
+(a recursive record's view); `tests/harness/npm.test.ts` ("a typed record
+callback parameter is refused at compile time, by name", built wasm-native).
+The c lane's rows and the C island's harness (`island.test.ts`) were deleted
+with those lanes at N4. Measured against Node v24.18.1.
 
 **Ambient-global note (unit IT4, wasm and wasm-native).** A use of an
 ambient global (`declare const pw: Api`, read off the global object:
@@ -10376,7 +10229,7 @@ changes for it. **Tested by:** corpus `3142-evolving-array-ts`,
 `packages/compiler/test/wasm-iterable-params.test.ts` (EVOLVE-01..16;
 EVOLVE-16 pins the fence).
 
-## S117 — The wasm-native lane runs the wasm module natively; it parts from Node where the native lanes do (argv, execPath, versions, a real clock), in its stack depth, its heap limit and the text of a trap, and where its own host answers for the event sources (its TLS engine and trust store, its fetch client) *(wasm-native lane)*
+## S117 — The wasm-native lane runs the wasm module natively; it parts from Node where a native process does (argv, execPath, versions, a real clock), in its stack depth, its heap limit and the text of a trap, and where its own host answers for the event sources (its TLS engine and trust store, its fetch client) *(wasm-native lane)*
 
 The wasm-native lane (`backend: "wasm-native"`, native-runner phase N0) is
 the wasm lane's own module translated to C (`backend/wasm2c.ts`, the
@@ -10393,12 +10246,11 @@ this entry lists what the runner itself decides:
 
 (a) **Process facts are a native process's**: `process.argv` is
 `["scriptc", <the invocation>, ...]` and `process.execPath` the
-executable's resolved path, as on the c and llvm lanes (S070, S071);
+executable's resolved path (S070, S071);
 `process.versions.node`/`.openssl` are the S072 constants. The clock is
-real (`now`, `wallClock`, timers wait with nanosleep), as on the native
-lanes — the wasm lane's differential host runs a virtual clock instead.
+real (`now`, `wallClock`, timers wait with nanosleep) — the wasm lane's differential host runs a virtual clock instead.
 Local time is the C library's, so S113's (a) (zone data) and (b) (the
-zone names table) apply to this lane exactly as to the c and llvm lanes.
+zone names table) apply to this lane.
 A signal the process sends itself (`process.kill(process.pid, "SIGSEGV")`)
 ends it as it ends Node, killed by that signal.
 
@@ -10677,7 +10529,7 @@ verdict and handshake failure — message and code — Node's; its O23 rows hold
 `packages/compiler/test/openssl-vendor.test.ts` (the vendored OpenSSL is
 Node's, and joining a multi-line macro call keeps every line's number);
 `tests/harness/event-loop.test.ts`, `console-io.test.ts` and
-`dgram.test.ts` (each case on the c and wasm-native lanes); and
+`dgram.test.ts` (each case on the wasm-native lane); and
 `packages/compiler/test/wasm2c-whole.test.ts` (the translation against
 Node's own WebAssembly: every numeric operator and conversion bit for bit,
 linear memory to its end, the GC instructions under a stressed
@@ -10733,7 +10585,7 @@ tables are generated from the same lists); `packages/compiler/test/wasm-native.t
 cross-target row (an aarch64-linux build carries the host build's module byte
 for byte; macOS and Windows targets refuse by name).
 
-## S119 — Typed slots hold `undefined` on the WasmGC lanes; the observers that tell a hole from `undefined` or need a member of it are loud *(wasm and wasm-native; the c and llvm lanes keep S003, S006 and S032)*
+## S119 — Typed slots hold `undefined` on the WasmGC lanes; the observers that tell a hole from `undefined` or need a member of it are loud *(wasm and wasm-native)*
 
 Joe's ruling (2026-10-28): a value TypeScript types as a plain `T` holds
 `undefined` wherever JavaScript produces it — an array read past the end
@@ -10975,7 +10827,7 @@ observers and their neighbours, every row on both lanes; (k) pinned by its
 fence text); the wasm and wasm-native censuses (every corpus program
 unchanged).
 
-## S120 — `localeCompare` collates by ICU's root collation whatever the host's locale; the c and llvm lanes collate ASCII only and stop by name on anything else *(wasm and wasm-native; (b) the c and llvm lanes, retiring with them at N4; (c) wasm and wasm-native)*
+## S120 — `localeCompare` collates by ICU's root collation whatever the host's locale *(wasm and wasm-native; (b) retired at N4; (c) wasm and wasm-native)*
 
 GH #87. `a.localeCompare(b)` answers what Node v24.18.1 answers with no
 locale under a default locale whose collation is the root one (the
@@ -11018,16 +10870,7 @@ for Node under a root-collating default locale. (The same reason the
 locale-less `Intl.NumberFormat()` refuses: the default locale is the
 host's.)
 
-(b) **The c and llvm lanes** carry only the table's ASCII slice
-(`scr_string.c`'s `scr_str_locale_compare`): two strings of ASCII
-characters compare exactly as Node does (`"a" < "B"`, `"a" < "A"`,
-punctuation and digits in root order, the controls other than TAB..CR
-ignorable); a string holding any other character stops the program with
-`scriptc: localeCompare: collating a string with a non-ASCII character is
-not supported on the c and llvm lanes (SEMANTICS.md S120)` (an abort, like
-every runtime trap there) where Node answers. Those lanes store strings as
-UTF-8 with lone surrogates already replaced (S002), so the full collation
-belongs to the WasmGC lanes only; this part retires with them at N4.
+(b) *Retired at N4* (it described the c and llvm lanes' ASCII-only collation).
 (c) **One ICU iterator corner stops by name.** The raw re-read above is
 modelled exactly for the shape measured against Node: a starter with
 contractions that matches nothing. Where ICU's answer depends on more of
@@ -11052,8 +10895,7 @@ bundled, no Latin-only subset. **Tested by:**
 every contraction and mark, and 400,000 mixed strings (through
 `test/collation-model.ts`, the routine in JavaScript); generated programs
 (23,000 comparisons over 3,300 strings and two sorts) against Node on the
-wasm and wasm-native lanes; the refusals; `scr_string.c`'s ASCII table
-against the model; the raw re-read swept over every nonspacing mark after
+wasm and wasm-native lanes; the refusals; the raw re-read swept over every nonspacing mark after
 five contraction starters and fuzzed over 400,000 starter-and-mark strings.
 `test/wasm-collation-tables-drift.test.ts` re-renders
 the table from the pinned inputs; `tests/diagnostics/locale-compare.ts`
@@ -11071,24 +10913,11 @@ refuses at build time. **Tested by:** SB-20 in
 `packages/compiler/test/wasm-stdlib-batch.test.ts` (wasm and wasm-native,
 against Node).
 
-## S121 — `process.stdin/stdout/stderr.isTTY` on a stream that is not a terminal reads `false`, where Node's stream has no such property (`undefined`) *(c and llvm lanes)*
+## S121 — `process.stdin/stdout/stderr.isTTY` on a stream that is not a terminal reads `false`, where Node's stream has no such property (`undefined`) *(c and llvm lanes — RETIRED at N4)*
 
-Node defines `isTTY` only on a `tty.ReadStream`/`tty.WriteStream`; a pipe
-or file stream has no such property, so `process.stdout.isTTY` reads
-`undefined` (`typeof` "undefined", printed `undefined`). On the c and llvm
-lanes the read is a C `bool` from `isatty(3)`, which has no `undefined`, so
-a non-terminal stream reads `false` (`typeof` "boolean", printed `false`).
-Truthiness, `!`, `?:` and `if` agree with Node; printing, `typeof`,
-`String()`, `=== undefined` and `=== false` do not. The WasmGC lanes (wasm,
-wasm-native) are exact since GH #88: a non-terminal stream answers the bool
-slot's `undefined` (S119), a terminal one `true`. **Rationale:** the c and
-llvm lanes are transitional (they retire at N4) and keep S003/S006/S032's
-no-`undefined` slots; giving them an `undefined` bool is not worth the work.
-**Tested by:** `packages/compiler/test/wasm-istty-undefined.test.ts` (the
-WasmGC lanes against Node, stdout and stderr piped); no corpus program,
-since the c and llvm lanes would differ.
+**Retired at N4.** A non-terminal stream's `isTTY` reading `false` was a c and llvm lane behavior, and those lanes were deleted at N4; the WasmGC lanes are exact since GH #88 (a non-terminal stream answers the bool slot's `undefined`, S119, a terminal one `true`; `packages/compiler/test/wasm-istty-undefined.test.ts`).
 
-## S122 — A run-time fence ends the program: a construct this build cannot run, reached, prints `tsinter: unsupported: <diagnostic>` on stderr and exits 1, and nothing in the program can catch it *(wasm and wasm-native; on the c and llvm lanes the deferred compile fences and the SC2020 ladder fences only)*
+## S122 — A run-time fence ends the program: a construct this build cannot run, reached, prints `tsinter: unsupported: <diagnostic>` on stderr and exits 1, and nothing in the program can catch it *(wasm and wasm-native)*
 
 A fence is the tier's refusal of something Node would run. Most refuse
 the build; some can only be decided at run time and are DEFERRED to the
@@ -11098,7 +10927,8 @@ SC2020 …, the code and the file and line in the text), the S119 hole and
 undefined fences, a runtime options record's unmodelled member (the
 SC2020 ladder fences), S102's out-of-tier `new RegExp`, S069's unmodelled
 date string, S023's unmodelled invoke pairs, S116's global-match
-`.index`/`.input` and global-or-sticky crossing, and every named "… is not
+`.index`/`.input` and global-or-sticky crossing, S003's global-or-sticky regex value in an
+`assert.throws` shape key, and every named "… is not
 supported yet" refusal of the dynamic-value, island, handle, stream, fetch,
 http, tls, dgram, diagnostics_channel, inspect and JSON surfaces.
 
@@ -11114,8 +10944,7 @@ promise reaction, `'uncaughtException'` or `'exit'` listener runs after it
 — on the WasmGC lanes the module traps (this tier emits no exception-
 handling opcodes, so a trap is uncatchable — abi.ts; the wasm-native
 runner then also prints its trap text, `RuntimeError: unreachable`, S117
-(d)), and on the c and llvm lanes `scr_fence_fatal` exits without
-unwinding. Where an entry here still describes one of these as throwing a
+(d)). Where an entry here still describes one of these as throwing a
 "named", "loud" or "catchable" `Error`, read "ends the program, as S122
 says".
 
@@ -11262,32 +11091,19 @@ SyntaxError texts) stay what they are.
 
 A fence that meets a point where Node itself throws is not a fence for those inputs: there the error is Node's own, catchable, class and message and code (the GH #86 review's ruling). So a checked-dynamic stream construction's invalid `highWaterMark` throws `ERR_INVALID_ARG_VALUE` and a readable's unknown encoding `ERR_UNKNOWN_ENCODING`; a socket write's unknown encoding `ERR_UNKNOWN_ENCODING` (S087 (f)); the dynamic `writeHead`'s invalid status code `ERR_HTTP_INVALID_STATUS_CODE` and a non-string header name `ERR_INVALID_HTTP_TOKEN` (S088 (f)); `Object.assign` over a plain island object's getter-only member V8's "Cannot set property g of #<Object> which has only a getter"; `structuredClone` of a URL held in a dynamic value its DataCloneError ("Cannot clone object of unsupported type."); a wrong-typed path or data argument at a typed builtin parameter (`path.*`, the sync `fs` calls, `new URL`) `ERR_INVALID_ARG_TYPE` or `ERR_INVALID_URL`; ReflectApply over a Uint8Array, a promise or an error (S092 (a)); `new Buffer(<plain object>, enc)` (S094 (c)); and destructuring undefined or null in a JavaScript source V8's "Cannot destructure property 'a' of 'o' as it is undefined." family (the source rendered as V8 renders an identifier, `this`, a property chain or a call; an array pattern over an identifier "o is not iterable"). `structuredClone` of a function throws Node's DataCloneError (`<source text> could not be cloned.`, code 25) where the value was boxed from a known function: the module stamps each function it boxes with its source span (only a module that calls structuredClone pays). In a TypeScript source the text is the source as written, types included, because Node has no text of its own there — what it quotes is its type-stripper's output. A dynamic value reaching a string parameter of `path.*` or the sync `fs` path and data parameters throws Node's ERR_INVALID_ARG_TYPE for that parameter (`dyn.argStr`, the check at the dyn-to-builtin boundary; a slot holding `undefined` too), `new URL` ToString's a dynamic input as Node does, and an uncaught DOMException reports as `DOMException [<name>]: <message>` after S007's prefix. A Buffer, typed array, URL or (where the member takes one) file descriptor held in a dynamic value at such a parameter is a named fence, as are `fs.existsSync` and `fs.realpathSync` over a non-string (Node: false with a deprecation warning; ENOENT on the coerced path), `path.parse`/`path.format` (no lowering at all), and a wrong-type status at the statically typed `res.writeHead`. `"prototype" in f` answers where the value's function is known at the boxing (a function, an arrow, an async function, directly or through a binding every write of which is that function); a function read out of a record or passed through a parameter is the S015 fence, and `in` on a statically typed function is the build's existing SC fence. These stay fences although Node throws, because Node's text cannot be produced here: `structuredClone` of a function that reached the clone without its text (one stored and re-boxed through a typed slot, which crosses anonymously) or of a socket, `new X509Certificate` over a PEM body whose outer header is sound but which OpenSSL rejects deeper in (S093 (d)), the null-prototype object converted to a primitive at a site that still converts through the total helper (Node: "Cannot convert object to primitive value"; since GH #134 `String(o)`, templates, `+`, `Number(o)`, joins, keys and a caught value's conversion throw it catchably — S015's GH #134 amendment), a DOMException member write and a write over an island getter (Node throws only in strict code; the source's strictness now reaches a dynamic write on a primitive, these two surfaces do not read it yet), a nullish spread into a call whose V8 rendering is unknown, a destructuring whose pattern or source V8 renders otherwise (an object-pattern parameter over `undefined` or `null` is V8's "of 'undefined'" / "of 'object null'" text; a member read with a string, number or identifier key renders as V8 does; a union-typed source keeps its fence), and fetch()'s input fences (Node rejects with undici's error and cause).
 
-**Residue on the c and llvm lanes** (transitional, they retire at N4): the
-deferred compile fences (and with them every frontend-built check above:
-S115's view writes, the narrowed-value re-checks, the empty-array reshape,
-the function-slot strand), the SC2020 ladder fences, dynCheck's failure
-(`scr_dyn_check_fail`), the catch-binding cast (`scr_caught_check_obj`), the
-island exits (`isl_exit_fail`) and the non-view island unview end the
-program as above. Still catchable there: the C runtime's other named "not
-supported yet" refusals (S023's invoke pairs, S102's `new RegExp` fence and
-the dyn/handle surfaces), S033's and S016's write refusals, and the native
-island's Proxy-trap refusals of S115 (a non-index member on an array view,
-`defineProperty`, `delete`, freezing — thrown inside QuickJS). The
-embedded island engine's own fences (S103, S108 — thrown inside QuickJS
-under `--dynamic`) stay catchable by island code on every lane.
+The embedded island engine's own fences (S103, S108 — thrown inside QuickJS
+under `--dynamic`) stay catchable by island code. (A residue paragraph for
+the c and llvm lanes was retired with them at N4.)
 
 **Rationale:** rule 1 — a refusal must be loud; a catchable fence let a
 program substitute its own error path for the construct it could not run,
 or for a check Node never makes.
 **Tested by:** `packages/compiler/test/wasm-fence-fatal.test.ts` (try/catch,
 finally, an async function's rejection handler, a timer callback and an
-`'exit'` listener around a fence, on the wasm and wasm-native lanes, and
-the deferred-fence rows on the c and llvm lanes); the rows that pinned the
+`'exit'` listener around a fence, on the wasm and wasm-native lanes); the rows that pinned the
 old catchable text (errors.test.ts and the wasm unit rows) now pin this
-line. The boundary checks: tests/harness/dyncheck.test.ts and island.test.ts
-(c lane), wasm-emitter.test.ts's S009/S033/S016/jsExit rows (wasm and, for
-the island exits, c), wasm-any-array-shared.test.ts's H-VERR rows (S115,
-wasm and c), wasm-adopt.test.ts's TY rows, wasm-fieldincdec.test.ts and
+line. The boundary checks: wasm-emitter.test.ts's S009/S033/S016/jsExit rows
+(wasm), wasm-any-array-shared.test.ts's H-VERR rows (S115, wasm), wasm-adopt.test.ts's TY rows, wasm-fieldincdec.test.ts and
 wasm-review-repros.test.ts's a1/a2 rows (the undefined these checks now
 let through, against Node). The class-union checks:
 `packages/compiler/test/wasm-gh171-class-unions.test.ts` and
@@ -11312,8 +11128,7 @@ rows avoid it.
 *Amendment (GH #132):* on the wasm and wasm-native lanes a spread whose
 result is a plain declared record with an optional field takes the
 contributors' keys in contribution order (S041's GH #132 amendment), so this
-entry holds there only for index-signature results and sources; the c and
-llvm lanes keep it whole.
+entry holds there only for index-signature results and sources.
 
 ## S124 — Code of an import cycle that reads a `var` binding, an enum or a JSON module's default before its module ran ends the program by name, where Node reads `undefined` *(every lane)*
 
@@ -13170,8 +12985,9 @@ program types against the declarations, so mangled internal names never
 reach it. JavaScript in such a package that does not compile is refused by
 name at build time (an `arguments` use) or becomes an S122 runtime fence at
 the construct (a module.exports method entry, a non-literal require), as in
-any opted-in package. Library mode and the legacy C/LLVM lanes keep the
-minified check and auto's direct-imports-only selection.
+any opted-in package. The WasmGC library mode follows the same rules (the
+C-archive library mode, which kept the minified check and auto's
+direct-imports-only selection, was deleted at N4).
 **Tested by:** `packages/compiler/test/npm-dts-chain.test.ts` (DCH-01..03).
 
 **Amendment (n) — a namespace import of a viewed package (2026-11-16).**
@@ -14446,8 +14262,6 @@ preventExtensions compiles to the same bytes as before: only types
 something freezes get an accessor, and only a dynamic query makes them
 carry one.
 
-The legacy C and LLVM lanes keep their fresh-literal `Object.freeze` and
-nothing else.
 **Tested by:** corpus `3025-typed-freeze-records.ts` (strict),
 `3026-typed-freeze-records-sloppy/main.ts` (sloppy: its package.json says
 "commonjs"), `3027-typed-freeze-classes.ts`,

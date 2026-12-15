@@ -67,8 +67,8 @@ export const libCallProcessPart = {
           e.fn === "process.threadCpuSystemDiff"
         ) {
           // IN-MODULE subtraction (design §3.2): only the raw counters
-          // cross the ABI; `fresh - prev` mirrors scr_lib.c's own
-          // scr_cpu_user_diff etc. exactly.
+          // cross the ABI; `fresh - prev` mirrors the deleted C
+          // runtime's cpu-usage diffs exactly.
           const kind =
             e.fn === "process.cpuUserDiff"
               ? HOST_NUM_KIND_CPU_USER
@@ -93,8 +93,8 @@ export const libCallProcessPart = {
         }
         if (e.fn === "process.cpuPrevValidate") {
           // Pure validation, VOID result (design §3.2): user checked
-          // BEFORE system (scr_cpu_prev_check_field's own two-call
-          // order, scr_lib.c:1184-1196), RangeError ERR_INVALID_ARG_VALUE
+          // BEFORE system (the deleted C runtime's own two-call
+          // order), RangeError ERR_INVALID_ARG_VALUE
           // "The property 'prevValue.<name>' is invalid. Received <n>"
           // for a non-finite or negative value (NaN/negative/+Infinity
           // all fail the SAME two-comparison test the C uses).
@@ -146,8 +146,8 @@ export const libCallProcessPart = {
           // Node groups BY KIND — every Timeout, then every Immediate,
           // regardless of arming order (rev-26 CP1 ruling (b),
           // rev-activeres-order.out f7036bd0 — measured, not guessed;
-          // matches scr_active_resources's own two-loop shape,
-          // scr_async.c:614-621).
+          // matches the deleted C runtime's own two-loop
+          // shape).
           code.block();
           code.loop();
           code.localGet(TIMEOUT_N);

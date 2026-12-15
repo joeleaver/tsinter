@@ -7,15 +7,15 @@
  * dyn, num, str, regexp. */
 
 export type IrLibFnMathNumStr =
-  /** `Math.max(...xs)` / `Math.min(...xs)` over one spread number[]
-   * (scr_number.c): the JS fold exactly — any NaN element poisons the
-   * result, ±0 order by the JS comparison (max prefers +0, min prefers
-   * -0), and the empty array yields -Infinity / +Infinity like the
-   * zero-argument calls. Borrows the array; never throws. */
+  /** `Math.max(...xs)` / `Math.min(...xs)` over one spread number[]:
+   * the JS fold exactly — any NaN element poisons the result, ±0 order by
+   * the JS comparison (max prefers +0, min prefers -0), and the empty
+   * array yields -Infinity / +Infinity like the zero-argument calls.
+   * Borrows the array; never throws. */
   | "math.maxArr"
   | "math.minArr"
   /** `fs.readdirSync(path, { withFileTypes: true })` — Dirent rows over
-   * one readdir pass (scr_lib.c's scandir snapshot; DT_UNKNOWN falls back
+   * one readdir pass (a scandir snapshot; DT_UNKNOWN falls back
    * to lstat, Node's getDirents rule). The result type is the call site's
    * interned Dirent record array (name, parentPath, hidden %dtype in
    * libuv's UV_DIRENT encoding) — verified by the frontend; the emitter
@@ -25,23 +25,21 @@ export type IrLibFnMathNumStr =
   /** `Math.floor(x)` — C floor() IS the JS operation (NaN/±0/±Infinity
    * pass through bit-exactly). Never throws. */
   | "math.floor"
-  /** `Math.min(a, b)` / `Math.max(a, b)` — the two-argument scalar forms
-   * (scr_lib.c), JS-exact like the Arr folds: NaN poisons, max prefers +0
-   * over -0 (min the reverse). C fmin/fmax are NOT these (they drop NaN).
+  /** `Math.min(a, b)` / `Math.max(a, b)` — the two-argument scalar forms,
+   * JS-exact like the Arr folds: NaN poisons, max prefers +0 over -0
+   * (min the reverse). C fmin/fmax are NOT these (they drop NaN).
    * Never throw. */
   | "math.min"
   | "math.max"
   /** `Math.random()` — a uniform double in [0,1) with the spec's 53-bit
-   * granularity. Same distribution on every lane, deliberately different
-   * SEQUENCES per lane (SEMANTICS.md S068) — the mechanism is PER-LANE,
-   * not this key's own: the native lanes draw from arc4random_buf per
-   * call, while the wasm lane seeds V8's xorshift128+ once from a host
-   * import and steps it in-module, so a wasm-lane sequence CAN be
-   * pinned against `node --random-seed=N` even though no lane's sequence
-   * matches another's. Never throws. */
+   * granularity, Node's distribution with a deliberately different
+   * SEQUENCE (SEMANTICS.md S068): the module seeds V8's xorshift128+ once
+   * from a host import and steps it in-module, so a sequence CAN be
+   * pinned against `node --random-seed=N`. (The c and llvm lanes, deleted
+   * at N4, drew from arc4random_buf per call.) Never throws. */
   | "math.random"
-  /** Math.abs (C fabs — IS the JS operation) and Math.round (scr_lib.c:
-   * ECMA half-toward-+Infinity via floor and a fraction comparison that is
+  /** Math.abs (C fabs — IS the JS operation) and Math.round
+   * (ECMA half-toward-+Infinity via floor and a fraction comparison that is
    * exact except on (-0.5, 0), where the rounded fraction stays at or above
    * 0.5 and so cannot cross the `< 0.5` branch — C round() is
    * half-away-from-zero and floor(x+0.5) drifts at the epsilon boundary).
@@ -81,7 +79,7 @@ export type IrLibFnMathNumStr =
    * "Cannot convert object to primitive value") -- and every other kind
    * converts its string form (S015). Borrows. */
   | "dyn.toNumber"
-  /** The static global parsers/tests (scr_string.c). num.parseInt is
+  /** The static global parsers/tests. num.parseInt is
    * ECMA-262 19.2.5 exactly — JS whitespace, sign, ToInt32 radix (the
    * frontend completes an omitted radix to 0 = the spec's "undefined":
    * base 10 with the 0x hex escape), longest digit prefix, and the exact
@@ -91,12 +89,12 @@ export type IrLibFnMathNumStr =
    * ToNumber coercion exists to model). Borrow; never throw. */
   | "num.parseInt"
   | "num.isNaN"
-  /** ES parseFloat (scr_string.c): the longest StrDecimalLiteral prefix
+  /** ES parseFloat: the longest StrDecimalLiteral prefix
    * of the trimmed input (no hex, "Infinity" exact-case), NaN when none —
    * ECMA-262 19.2.4 over a string argument (non-string arguments keep the
    * fence: Node would ToNumber-coerce). Borrows; never throws. */
   | "num.parseFloat"
-  /* ToNumber(string) — ECMA-262 7.1.4.1 StringToNumber (scr_string.c):
+  /* ToNumber(string) — ECMA-262 7.1.4.1 StringToNumber:
    * trim the JS StrWhiteSpace set, empty/whitespace-only → +0, then the
    * whole span must be one StrNumericLiteral — signed decimal (Infinity
    * included, strtod-over-validated-span correct rounding) or unsigned
@@ -105,7 +103,7 @@ export type IrLibFnMathNumStr =
    * strings, and util.format %d over strings lower here. Borrows; never
    * throws. */
   | "num.fromString"
-  /** The static URI component codecs (scr_string.c), ECMA-262 Encode/
+  /** The static URI component codecs, ECMA-262 Encode/
    * Decode with the component sets over the runtime's UTF-8 strings.
    * str.encodeUriComponent percent-encodes every byte outside the
    * unreserved component set (ALPHA/DIGIT/- _ . ! ~ * ' ( )) as uppercase
@@ -127,7 +125,7 @@ export type IrLibFnMathNumStr =
   /** encodeURI: the same Encode() keeping the reserved set and '#'
    * unescaped — total like the component encoder. Borrow; result +1. */
   | "str.encodeUri"
-  /** The WHATWG base64 globals (scr_string.c), Node-global since v16.
+  /** The WHATWG base64 globals, Node-global since v16.
    * Arguments are borrowed dyn values — WebIDL ToString runs in the
    * runtime over the dyn kind (String(null) is "null": the html spec's
    * coercion, which Node's atob(null) exercises). str.atob decodes
@@ -143,7 +141,7 @@ export type IrLibFnMathNumStr =
   | "str.atob"
   | "str.btoa"
   | "str.b64Missing"
-  /** Number.prototype formatters (scr_lib.c), JS-exact:
+  /** Number.prototype formatters, JS-exact:
    * num.toExponential is toExponential() with the spec's "as many digits
    * as necessary"; num.toFixed0 is the non-throwing omitted-argument
    * toFixed() fast path; num.toFixed implements an explicit fractionDigits
