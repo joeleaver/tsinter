@@ -27,6 +27,7 @@ import { declSymbolOf } from "../modules/file-init.js";
 import { ClassInfo } from "../classes/class-info.js";
 import { analyzeClassDecoration } from "../classes/decorators.js";
 import { lowerStaticMethod } from "../classes/members.js";
+import { protoMethodUnits } from "../proto-literal/methods.js";
 import { lowerEmitOverrideSpec } from "../events/emit-overrides.js";
 import { withCheckedNarrowings } from "../exprs/operands.js";
 import type { LowerResult } from "../lower-api.js";
@@ -303,6 +304,8 @@ export const lwProgramPart = {
         units.set(`%${cName}.static:${name}`, () => lowerStaticMethod(this, info, name));
       }
     }
+    // SEMANTICS.md S161: prototype literals' methods (proto-literal/).
+    protoMethodUnits(this, units);
 
     const reachable = new Set<string>();
     const queue: string[] = [];

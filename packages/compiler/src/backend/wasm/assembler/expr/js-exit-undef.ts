@@ -208,9 +208,10 @@ export const exprJsExitUndefPart = {
           sig,
           () => this.pushStrLit(e.label),
           // The accessors in their slots (VIEW_F0..F3), the integrity
-          // accessor, when the view has one, in the fifth (VIEW_F4).
-          [0, 1, 2, 3, 4].map((i) => {
-            const f = i < 4 ? e.fns[i] : e.integ;
+          // accessor, when the view has one, in the fifth (VIEW_F4), the
+          // inherited keys, when it has them, in the sixth (VIEW_F5).
+          [0, 1, 2, 3, 4, 5].map((i) => {
+            const f = i < 4 ? e.fns[i] : i === 4 ? e.integ : e.inherited;
             return f === undefined ? undefined : () => this.walkExpr(f);
           }),
         );

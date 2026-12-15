@@ -170,6 +170,14 @@ export function checkRecordDynUnionExprs(cx: CheckCx, e: IrExpr): void {
         if (e.word !== undefined && (!Number.isInteger(e.word) || e.word < 1)) err(`typedDefined word ${e.word}: a spill word is >= 1`, e.loc);
         break;
       }
+      case "recordProto": {
+        checkExpr(e.value);
+        if (!undefSlots) err("recordProto outside an undefSlots module (SEMANTICS.md S161)", e.loc);
+        if (e.value.type.kind !== "record") err(`recordProto on a ${e.value.type.kind} value: only a typed record has a prototype slot`, e.loc);
+        if (!Number.isInteger(e.proto) || e.proto < 1 || e.proto >= 2 ** 30) err(`recordProto id ${e.proto} out of range`, e.loc);
+        if (e.type.kind !== (e.set === true ? "void" : "bool")) err(`recordProto must be ${e.set === true ? "void" : "bool"}`, e.loc);
+        break;
+      }
       case "recordOvfKeys": {
         checkExpr(e.obj);
         const shape = records.get(e.shapeId);

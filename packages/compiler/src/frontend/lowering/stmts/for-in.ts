@@ -16,6 +16,7 @@ import { emptyArrayOf, undefElse } from "../exprs/undef-values.js";
 import { holeFencedArray } from "../exprs/holes.js";
 import { forOfVarTarget } from "./hoisting.js";
 import { arrayExtrasForIn } from "../array-extras/keys.js";
+import { fenceProtoForIn } from "../proto-literal/reads.js";
 
 /** for-in loops. The key set is Node's own-enumerable-keys walk, lowered
    * per receiver kind:
@@ -56,6 +57,8 @@ import { arrayExtrasForIn } from "../array-extras/keys.js";
   export function lowerForIn(L: Lowerer, stmt: ts.ForInStatement): IrStmt {
     const labels = L.takeLabels();
     const loc = locOf(stmt);
+    // SEMANTICS.md S161: P's enumerable methods would be listed too.
+    fenceProtoForIn(L, stmt);
     // (where globalThis is the object model's box, its for-in stops by
     // name in forInKeys: the box's keys are a stand-in)
     if (stdlibGlobalNameOf(L, stmt.expression) === "globalThis" && !isGlobalBox(L, stmt.expression)) {

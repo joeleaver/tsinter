@@ -369,6 +369,40 @@ export const omKeysPart = {
           c.call(this.d.objAppend());
         });
         c.end();
+        // SEMANTICS.md S161: a record view's prototype literal's methods,
+        // its enumerable inherited keys, come next (Node's walk of its
+        // prototype object, which the view's own prototype box is not).
+        if (this.d.viewInhLive) {
+          c.localGet(P);
+          c.call(this.d.viewInhKeys());
+          c.localTee(KEYS);
+          c.refIsNull();
+          c.i32Eqz();
+          c.ifVoid();
+          this.forI(c, I, (x) => this.d.arrLen(x, (y) => this.d.arrPayload(y, (z) => z.localGet(KEYS))), () => {
+            this.d.arrOwn(c, (x) => this.d.arrPayload(x, (y) => y.localGet(KEYS)), (x) => x.localGet(I), "keys");
+            c.localSet(KB);
+            c.localGet(SEEN);
+            c.localGet(KB);
+            c.structGet(dynT, DYN_REF);
+            emitFlatCast(c, this.k.deps.strType());
+            c.call(this.ownIdx());
+            c.i32Const(-1);
+            c.i32Eq();
+            c.ifVoid();
+            c.localGet(OUT);
+            c.localGet(KB);
+            c.call(this.k.deps.arrPush());
+            c.localGet(SEEN);
+            c.localGet(KB);
+            c.structGet(dynT, DYN_REF);
+            emitFlatCast(c, this.k.deps.strType());
+            c.globalGet(this.d.undefinedGlobal());
+            c.call(this.d.objAppend());
+            c.end();
+          });
+          c.end();
+        }
         c.localGet(P);
         c.call(this.protoBox());
         c.localSet(P);

@@ -195,6 +195,12 @@ export interface IrRecordShape {
    * fields carry that declaredOrder OMITS are internal '%'-fields (Dirent's
    * %dtype) — hidden from every key-order surface, JSON included. */
   declaredOrder?: string[];
+  /** The method names of the prototype literals whose records have this
+   * shape (SEMANTICS.md S161, frontend proto-literal/methods.ts) —
+   * metadata, NOT identity: a dynamic value checked into the shape that
+   * has one of them (own or inherited) stops by name, since the typed
+   * copy would lose it. */
+  protoMethods?: string[];
   /** A shape with accessor slots: every member's PROPERTY name (accessors
    * by their property, not their `%get:`/`%set:` slot) in declaration
    * order — metadata like declaredOrder, which leaves accessors out. */

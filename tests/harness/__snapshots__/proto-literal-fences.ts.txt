@@ -1,0 +1,90 @@
+proto-literal-fences.ts:28:11 - error SC1090: the prototype-literal method 'Thing.get' read as a value (method extraction or identity; call it directly) (SEMANTICS.md S161) is not supported yet
+
+  27 | 
+  28 | const f = t.get; // method extraction
+     |           ^~~~~
+  29 | console.log(t.add === t.add); // method identity
+
+proto-literal-fences.ts:29:13 - error SC1090: the prototype-literal method 'Thing.add' read as a value (method extraction or identity; call it directly) (SEMANTICS.md S161) is not supported yet
+
+  28 | const f = t.get; // method extraction
+  29 | console.log(t.add === t.add); // method identity
+     |             ^~~~~
+  30 | console.log(typeof t["get"]); // element read of a method
+
+proto-literal-fences.ts:30:20 - error SC1090: the prototype-literal method 'Thing.get' read as a value (method extraction or identity; call it directly) (SEMANTICS.md S161) is not supported yet
+
+  29 | console.log(t.add === t.add); // method identity
+  30 | console.log(typeof t["get"]); // element read of a method
+     |                    ^~~~~~~~
+  31 | console.log(Object.getPrototypeOf(t) !== null); // the prototype itself
+
+proto-literal-fences.ts:31:13 - error SC1090: Object.getPrototypeOf of a 'Thing', whose prototype is a prototype literal (SEMANTICS.md S161) is not supported yet
+
+  30 | console.log(typeof t["get"]); // element read of a method
+  31 | console.log(Object.getPrototypeOf(t) !== null); // the prototype itself
+     |             ^~~~~~~~~~~~~~~~~~~~~~~~
+  32 | console.log(t.add.call({ a: 5 } as Thing, 1)); // another `this`
+
+proto-literal-fences.ts:32:13 - error SC1090: 'call' on the prototype-literal method 'add' (SEMANTICS.md S161) is not supported yet
+
+  31 | console.log(Object.getPrototypeOf(t) !== null); // the prototype itself
+  32 | console.log(t.add.call({ a: 5 } as Thing, 1)); // another `this`
+     |             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  33 | const bound = t.get.bind(t);
+
+proto-literal-fences.ts:33:15 - error SC1090: 'bind' on the prototype-literal method 'get' (SEMANTICS.md S161) is not supported yet
+
+  32 | console.log(t.add.call({ a: 5 } as Thing, 1)); // another `this`
+  33 | const bound = t.get.bind(t);
+     |               ^~~~~~~~~~~~~
+  34 | for (const k in t) console.log(k); // for-in
+
+proto-literal-fences.ts:34:17 - error SC1090: a for-in loop over a 'Thing' (its prototype may be a prototype literal, whose methods are enumerable) (SEMANTICS.md S161) is not supported yet
+
+  33 | const bound = t.get.bind(t);
+  34 | for (const k in t) console.log(k); // for-in
+     |                 ^
+  35 | const key: string = process.argv.length > 99 ? "a" : "get";
+
+proto-literal-fences.ts:36:13 - error SC1090: an 'in' test with a run-time key on a 'Thing', whose prototype may be a prototype literal (SEMANTICS.md S161) is not supported yet
+
+  35 | const key: string = process.argv.length > 99 ? "a" : "get";
+  36 | console.log(key in t); // run-time key
+     |             ^~~~~~~~
+  37 | const maybe: Thing | undefined = process.argv.length > 99 ? undefined : t;
+
+proto-literal-fences.ts:38:13 - error SC1090: an optional call of the prototype-literal method 'get' (SEMANTICS.md S161) is not supported yet
+
+  37 | const maybe: Thing | undefined = process.argv.length > 99 ? undefined : t;
+  38 | console.log(maybe?.get()); // optional call
+     |             ^~~~~~~~~~~~
+  39 | const r = Object.setPrototypeOf({ a: 2 } as Data, THING); // result as a value
+
+proto-literal-fences.ts:39:11 - error SC1090: the result of Object.setPrototypeOf with a prototype literal (use it as a statement) (SEMANTICS.md S161) is not supported yet
+
+  38 | console.log(maybe?.get()); // optional call
+  39 | const r = Object.setPrototypeOf({ a: 2 } as Data, THING); // result as a value
+     |           ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  40 | console.log(f, bound, r);
+
+proto-literal-fences.ts:45:20 - error SC1090: the prototype-literal method 'Thing.add' read as a value (method extraction or identity; call it directly) (SEMANTICS.md S161) is not supported yet
+
+  44 | const k = "add";
+  45 | console.log(typeof t[k]); // a const key
+     |                    ^~~~
+  46 | const which: "a" | "get" = process.argv.length > 99 ? "a" : "get";
+
+proto-literal-fences.ts:47:13 - error SC1090: the prototype-literal method 'Thing.get' read as a value (method extraction or identity; call it directly) (SEMANTICS.md S161) is not supported yet
+
+  46 | const which: "a" | "get" = process.argv.length > 99 ? "a" : "get";
+  47 | console.log(t[which]); // a union key with a method arm
+     |             ^~~~~~~~
+  48 | interface Other {
+
+proto-literal-fences.ts:60:30 - error SC1090: the prototype-literal method 'Other.peek' read as a value (method extraction or identity; call it directly) (SEMANTICS.md S161) is not supported yet
+
+  59 | const o = e as Other;
+  60 | console.log(o.peek(), typeof o["peek"]); // the second literal's method
+     |                              ^~~~~~~~~
+  61 | 
