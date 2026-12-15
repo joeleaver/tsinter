@@ -29,6 +29,7 @@ import {
   workspacePackageOfPath,
 } from "../program.js";
 import { buildSoleClassIndex, type SoleClassIndex } from "../types/sole-class.js";
+import { buildProtoLiteralIndex, type ProtoLiteralIndex } from "../types/proto-literal.js";
 import { withMapperHook } from "../types/record-groups.js";
 import { type TypeMapperCtx } from "../types/mapper-ctx.js";
 import { buildDualMemberIndex, type DualMemberIndex } from "../types/dual-members.js";
@@ -224,6 +225,9 @@ export class Lowerer extends LowererTypeState {
     // that class. Built before anything maps a type, so no interface is
     // memoized in its record form first.
     (this.typeCtx as { soleClass?: SoleClassIndex }).soleClass = buildSoleClassIndex(this.checker, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
+    // SEMANTICS.md S161: prototype literals. Built before anything maps a
+    // type, so their interfaces map to their data records from the start.
+    (this.typeCtx as { protoLiterals?: ProtoLiteralIndex }).protoLiterals = buildProtoLiteralIndex(this.checker, this.isStdlibFile, this.isNpmFile, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
     // Dual members (types/dual-members.ts): data members a program literal
     // satisfies with an accessor. Built before anything maps a type.
     (this.typeCtx as { dualMembers?: DualMemberIndex }).dualMembers = buildDualMemberIndex(this.checker, this.isStdlibFile, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);

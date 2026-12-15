@@ -9,7 +9,8 @@
  * Frozen and never observed, a freeze is the identity; observed and never
  * frozen, the level reads as 0. Either way the representation's layout, and
  * so the module's bytes, are what they were before typed integrity
- * existed.
+ * existed. A record shape that carries a prototype literal's id
+ * (SEMANTICS.md S161, `recordProto`) is live too: the id rides its slot.
  *
  * A live class hierarchy also carries SPILL words, i32 slots past its
  * level slot, when the frontend gave it presence bits that do not fit
@@ -83,6 +84,10 @@ export function typedIntegrityLive(mod: WModule): IntegrityLive {
     return `a:${k}`;
   };
   let any = false;
+  // SEMANTICS.md S161: a shape some recordProto node names keeps its
+  // prototype-literal id in the level slot, so it is live whatever
+  // freezes or observes it.
+  const protoShapes = new Set<string>();
   const seen = new Set<object>();
   const scan = (node: unknown): void => {
     if (node === null || typeof node !== "object" || seen.has(node)) return;
@@ -103,6 +108,13 @@ export function typedIntegrityLive(mod: WModule): IntegrityLive {
       const word = rec["word"];
       if (key !== null && typeof word === "number") words.set(key, Math.max(words.get(key) ?? 0, word));
     }
+    if (kind === "recordProto") {
+      const t = (rec["value"] as { type: IrType }).type;
+      if (t.kind === "record") {
+        protoShapes.add(t.shapeId);
+        any = true;
+      }
+    }
     // A tagged template's strings array is created frozen (Node freezes
     // it): its type is frozen as an Object.freeze operand's is.
     if (kind === "templateStrings") {
@@ -117,7 +129,7 @@ export function typedIntegrityLive(mod: WModule): IntegrityLive {
   scan(mod.functions);
   scan(mod.globals);
   if (!any) return NO_INTEGRITY_LIVE;
-  const shapes = new Set<string>();
+  const shapes = new Set<string>(protoShapes);
   const roots = new Set<string>();
   const spill = new Map<string, number>();
   const arrays = new Map<string, IrType & { kind: "array" }>();

@@ -123,8 +123,19 @@ function v8CalleeSpelling(callee: ts.ElementAccessExpression): string {
   return v8SpreadSpelling(callee.getText()) || v8Render(callee, true) || callee.getText();
 }
 
+/** A method callee `recv.m` as V8 spells it in "<recv>.m is not a
+ * function": rendered from the AST with the wrappers Node's type stripping
+ * erases left out (`arr[0]!.m` reads `arr[0].m`); undefined for a shape not
+ * rendered (V8 prints `(c ? a : b).m` as "(intermediate value)…", which
+ * this does not model), never a guess. */
+export function v8MemberSpelling(access: ts.PropertyAccessExpression): string | undefined {
+  return v8Render(access, true) ?? undefined;
+}
+
 function v8Render(n: ts.Expression, top = false): string | null {
   if (ts.isParenthesizedExpression(n)) return v8Render(n.expression, top);
+  // Type stripping erases these: V8 never sees them.
+  if (ts.isNonNullExpression(n) || ts.isAsExpression(n) || ts.isSatisfiesExpression(n) || ts.isTypeAssertion(n)) return v8Render(n.expression, top);
   if (ts.isIdentifier(n)) return n.text;
   if (n.kind === ts.SyntaxKind.ThisKeyword || n.kind === ts.SyntaxKind.TrueKeyword ||
       n.kind === ts.SyntaxKind.FalseKeyword || n.kind === ts.SyntaxKind.NullKeyword) return n.getText();

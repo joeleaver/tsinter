@@ -6,6 +6,7 @@
 import type { IrExpr, IrType } from "../../ir/nodes.js";
 import { DYN_IDENTITY, DYN_MUTATING, DYN_READER, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, JS_SCALAR_METHODS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, isScalar, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, PURE_LIB, SPINE_READS, tkey, TRANSPARENT_HELPER } from "./width-copy-tables.js";
 import type { Binding, Use, WidthCx } from "./width-cx.js";
+import { PROTO_METHOD_FN } from "../types/proto-literal.js";
 
 /** A program function of any module: the entry's are bare names, every
  * other module's carry its file tag (`%m<i>.`, lowerer.ts fileTag) —
@@ -13,7 +14,9 @@ import type { Binding, Use, WidthCx } from "./width-cx.js";
  * live in tagged modules, where the bare-name test made every call into
  * another module "unknown code" whose arguments escape with writes.) */
 export function programFn(cx: WidthCx, name: string): boolean {
-  return !name.startsWith("%") || (/^%m\d+\.[^%]/.test(name) && cx.byName.has(name));
+  // (A prototype literal's method is a program function with its receiver
+  // as parameter 0: SEMANTICS.md S161.)
+  return !name.startsWith("%") || ((/^%m\d+\.[^%]/.test(name) || PROTO_METHOD_FN.test(name)) && cx.byName.has(name));
 }
 
 export function transparentCallee(cx: WidthCx, name: string): boolean {

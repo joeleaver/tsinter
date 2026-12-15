@@ -1131,6 +1131,9 @@ const CLAIM_FLOOR: string[] = [
   "3141-iterable-param-sources.ts",
   "3142-evolving-array-ts.ts",
   "3143-evolving-array-flows.ts",
+  // S161: prototype-literal methods.
+  "3150-proto-literal-methods.ts",
+  "3151-proto-literal-assign.ts",
   // Playweft's mesh.ts: `ArrayLike<T>` holds the caller's object, and the
   // typed-array constructors are values for a constructor-typed parameter.
   "3144-array-like-params.ts",

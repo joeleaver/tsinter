@@ -399,6 +399,13 @@ export function checkAsyncJsExprs(cx: CheckCx, e: IrExpr): void {
           checkExpr(e.integ);
           expectType(e.integ, JSVAL, "jsView integrity accessor");
         }
+        // A prototype literal's record view: its inherited keys inh()
+        // (proto-literal/views.ts, SEMANTICS.md S161).
+        if (e.inherited !== undefined) {
+          if (!e.record) err("jsView inherited keys on a view that is not a record view", e.loc);
+          checkExpr(e.inherited);
+          expectType(e.inherited, JSVAL, "jsView inherited keys accessor");
+        }
         break;
       }
       case "jsFits": {

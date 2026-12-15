@@ -23,6 +23,7 @@ import {
   type SrcLoc,
 } from "../../../ir/nodes.js";
 import { fmtS, num, str, ref, undef, throwStmt, fenceStmt, cat } from "./shared.js";
+import { protoInheritedKeysBody, protoMethodReadFences } from "../proto-literal/views.js";
 import { convertIn, liftOut, liftField } from "./slots.js";
 
 /** The interned VIEW factory for static type `t` (an array, a tuple or a
@@ -289,8 +290,14 @@ export function viewFactory(L: Lowerer, t: IrType, loc: SrcLoc, frozen = false):
         loc,
       });
     }
+    // SEMANTICS.md S161: a method of the record's prototype literal is not
+    // the view's to answer (its own keys are); reading it stops by name.
+    getBody.push(...protoMethodReadFences(L, shape.id, k, x(), loc));
     getBody.push({ kind: "return", value: undef(loc), loc });
     impls.push({ suffix: "get", params: [{ id: "k.0", type: STRING }], ret: JSVAL, locals: ovfLocals, body: getBody });
+    // SEMANTICS.md S161: the inherited keys `in` and for-in see (VIEW_F5).
+    const inh = protoInheritedKeysBody(L, shape.id, x(), loc);
+    if (inh !== null) impls.push({ suffix: "inh", params: [], ret: JSVAL, locals: [{ id: "o.0", type: JSVAL }], body: inh });
     const setBody: IrStmt[] = [];
     const setLocals: { id: string; type: IrType }[] = [];
     fields.forEach((f, j) => {
@@ -367,8 +374,10 @@ export function viewFactory(L: Lowerer, t: IrType, loc: SrcLoc, frozen = false):
       }
     }
   }
-  // The impl closures over the boxed capture, then the factory.
+  // The impl closures over the boxed capture, then the factory (the
+  // inherited keys ride their own slot, not the positional accessors).
   const fns: IrExpr[] = [];
+  let inherited: IrExpr | undefined;
   for (const impl of impls) {
     const fnName = `${name}.${impl.suffix}`;
     const params = impl.params.map((p) => ({ localId: p.id, name: p.id.split(".")[0]!, type: p.type }));
@@ -387,7 +396,9 @@ export function viewFactory(L: Lowerer, t: IrType, loc: SrcLoc, frozen = false):
     };
     L.liftedFns.push(fn);
     const fnT: IrType = { kind: "func", params: impl.params.map((p) => p.type), ret: impl.ret };
-    fns.push({ kind: "jsMarshal", value: { kind: "closure", fnName, captures: ["x.0"], type: fnT, loc }, type: JSVAL, loc });
+    const box: IrExpr = { kind: "jsMarshal", value: { kind: "closure", fnName, captures: ["x.0"], type: fnT, loc }, type: JSVAL, loc };
+    if (impl.suffix === "inh") inherited = box;
+    else fns.push(box);
   }
   L.liftedFns.push({
     name,
@@ -407,7 +418,7 @@ export function viewFactory(L: Lowerer, t: IrType, loc: SrcLoc, frozen = false):
       },
       {
         kind: "return",
-        value: { kind: "jsView", value: x(), typeKey: typeKey(t), record: !arrayLike, label: what, fns, type: JSVAL, loc },
+        value: { kind: "jsView", value: x(), typeKey: typeKey(t), record: !arrayLike, label: what, fns, ...(inherited ? { inherited } : {}), type: JSVAL, loc },
         loc,
       },
     ],

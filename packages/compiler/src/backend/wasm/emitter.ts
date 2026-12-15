@@ -720,6 +720,8 @@ export class Assembler {
   readonly viewsLive: boolean;
   /** SEMANTICS.md S156: some view carries an integrity accessor. */
   readonly viewIntegLive: boolean;
+  /** SEMANTICS.md S161: some record view carries inherited keys. */
+  readonly viewInhLive: boolean;
   /** Unit A2: the module defines an island getter (jsOp defineGetter). */
   readonly accessorsLive: boolean;
   /** Unit A2: the module calls the island's `Object.create`. */
@@ -1158,6 +1160,7 @@ export class Assembler {
     this.builtinObjLive = this.irNodeReachable(mod, (rec) => rec["kind"] === "dynObjLit" && rec["builtin"] !== undefined);
     this.viewsLive = this.irNodeReachable(mod, (rec) => rec["kind"] === "jsView");
     this.viewIntegLive = this.irNodeReachable(mod, (rec) => rec["kind"] === "jsView" && rec["integ"] !== undefined);
+    this.viewInhLive = this.irNodeReachable(mod, (rec) => rec["kind"] === "jsView" && rec["inherited"] !== undefined);
     // INC-26 P3 (brief-p3-v2.md §3D, rev-26 CP1 pre-read D-3/E-1): force
     // `this.nextTick` (the GETTER, interning the queue NOW) in any module
     // that reaches `process.emitWarning`, BEFORE any function body is
@@ -2212,6 +2215,9 @@ export class Assembler {
         return this.emitTypedLevel(e);
       case "typedDefined":
         return this.emitTypedDefined(e);
+      // SEMANTICS.md S161: a prototype literal's slot (same part).
+      case "recordProto":
+        return this.emitRecordProto(e);
       case "arrExtras":
         return this.emitArrExtras(e);
       case "dynInvoke":

@@ -254,6 +254,7 @@ export function validateFunction(
       case "typedLevel":
       case "arrExtras":
       case "typedDefined":
+      case "recordProto":
       case "recordOvfKeys":
       case "dynFrom":
       case "dynFromJsval":

@@ -13,8 +13,10 @@
  * 2 sealed, 3 frozen) and, below them, a class instance's PRESENCE word:
  * which of its hierarchy's public fields are properties so far, as a
  * count and a few bits whose layout the frontend chooses
- * (frontend/lowering/integrity-presence.ts; DEFINED_MASK; always 0 on a
- * record). "Not 0" is then one unsigned compare, as cheap as the plain
+ * (frontend/lowering/integrity-presence.ts; DEFINED_MASK). On a record
+ * those bits hold its prototype literal's id instead (SEMANTICS.md S161,
+ * frontend/types/proto-literal.ts): 0 until `Object.setPrototypeOf` gives
+ * it one. A raise keeps them, and the level reads never see them. "Not 0" is then one unsigned compare, as cheap as the plain
  * level's test, and the word costs no extra field. It only grows while
  * the level is 0 (an add or a define on a non-extensible object throws or
  * is skipped), so it is fixed by the time anything reads it. A hierarchy
@@ -25,9 +27,9 @@
  * A Map, Set or byte array keeps its level where typed-containers.ts
  * says; a byte array's holds 0/1 (a `bit` slot), set to 1 by any raise.
  *
- * Only three IR nodes touch the slot: `typedIntegrity` raises the level,
- * `typedLevel` reads the level or the word, and `typedDefined` stores
- * into the word. Everything Node does with them (refusing a write, composing
+ * Only four IR nodes touch the slot: `typedIntegrity` raises the level,
+ * `typedLevel` reads the level or the word, `typedDefined` stores into
+ * the word, and `recordProto` reads or stores a record's prototype id. Everything Node does with them (refusing a write, composing
  * an isFrozen answer, the messages) is IR the frontend built
  * (frontend/lowering/integrity-writes.ts, integrity-presence.ts and
  * lower-integrity.ts), so no other emitter path knows the slot exists.
@@ -307,6 +309,43 @@ export const typedIntegrityPart = {
     if (e.guarded === true) this.close();
     this.releaseScratch(t, v);
   },
+
+  /** SEMANTICS.md S161: a record's prototype literal. The id sits in the
+   * level slot's low bits (a record has no presence bits there). Reading
+   * answers whether it is `proto`; a shape whose slot nothing made live
+   * never had one, so it answers false. Setting keeps the level. */
+  emitRecordProto(e: WExpr & { kind: "recordProto" }): void {
+    const c = this.fn.code;
+    const slot = this.levelSlotOf(e.value);
+    if (e.set !== true) {
+      this.walkExpr(e.value);
+      if (slot === null) {
+        c.drop();
+        c.i32Const(0);
+        return;
+      }
+      c.structGet(slot.struct, slot.field);
+      c.i32Const(DEFINED_MASK);
+      c.i32And();
+      c.i32Const(e.proto);
+      c.i32Eq();
+      return;
+    }
+    if (slot === null) throw new Error("wasm emitter bug: recordProto set on a shape with no level slot");
+    const t = this.mapType(e.value.type, e.loc);
+    if (t === null) throw new Error("wasm emitter bug: recordProto on a record with no storage");
+    const v = this.acquireScratch(t);
+    this.walkExpr(e.value);
+    c.localTee(v);
+    c.localGet(v);
+    c.structGet(slot.struct, slot.field);
+    c.i32Const(~DEFINED_MASK);
+    c.i32And();
+    c.i32Const(e.proto);
+    c.i32Or();
+    c.structSet(slot.struct, slot.field);
+    this.releaseScratch(t, v);
+  },
 } satisfies ThisType<Assembler> & PartMethods;
 
 declare module "../../emitter.js" {
@@ -320,5 +359,6 @@ declare module "../../emitter.js" {
     emitTypedIntegrity: (typeof typedIntegrityPart)["emitTypedIntegrity"];
     emitTypedLevel: (typeof typedIntegrityPart)["emitTypedLevel"];
     emitTypedDefined: (typeof typedIntegrityPart)["emitTypedDefined"];
+    emitRecordProto: (typeof typedIntegrityPart)["emitRecordProto"];
   }
 }

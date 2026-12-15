@@ -44,6 +44,7 @@ import { lowerObjectStaticCall } from "./object-static.js";
 import { lowerNumberToStringCall, lowerUnionToStringCall, lowerDefaultToStringCall, lowerPrimitiveProtoCall } from "./proto-methods.js";
 import { lowerArrayIsArrayCall, lowerArrayBufferIsViewCall } from "./type-tests.js";
 import type { CallThroughMember } from "./call-callee.js";
+import { lowerProtoLiteralCall } from "../proto-literal/calls.js";
 
 /** `recv.m(...)`: the intrinsic chain (builtin namespaces, the stdlib and
  * runtime receivers, class and object methods), then the ambient-root throw,
@@ -56,6 +57,9 @@ export function lowerMemberMethodCall(L: Lowerer, expr: CallThroughMember): IrEx
     // as named builtin imports — before anything below tries to lower
     // the namespace object itself as a receiver.
     L.lowerNamespaceBuiltinCall(expr, expr.expression) ??
+    // SEMANTICS.md S161: prototype-literal methods and setPrototypeOf
+    // (proto-literal/calls.ts), before the Object statics claim theirs.
+    lowerProtoLiteralCall(L, expr) ??
     // The node:perf_hooks spoke: performance.now() and its
     // .bind(performance) function value over the runtime's
     // process-start-anchored monotonic clock.

@@ -62,6 +62,7 @@ import { caughtRead, caughtLocalOf, caughtToString } from "../exprs/caught.js";
 import { lowerInstanceOf } from "../exprs/instanceof.js";
 import { markBufferCall } from "../bytes-view-mark.js";
 import { tagLowererBug } from "../lower-errors.js";
+import { fenceProtoMethodRead } from "../proto-literal/reads.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -89,6 +90,8 @@ export const lwExpressionsPart = {
       if (perArm !== null) return perArm;
     }
     if (ts.isIdentifier(expr)) this.fenceComputedExportWholeUse(expr);
+    // SEMANTICS.md S161: a prototype literal's method is only called.
+    if (ts.isPropertyAccessExpression(expr) || ts.isElementAccessExpression(expr)) fenceProtoMethodRead(this, expr);
     const e = ts.isPropertyAccessExpression(expr)
       ? dtsPropertyRead(this, expr, this.computedExportExpando(expr) ?? lowerExpr(this, expr))
       : lowerExpr(this, expr);
