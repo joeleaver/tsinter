@@ -8204,7 +8204,7 @@
     },
     {
      "code": "SC1010",
-     "message": "the 'node:sqlite' module (it wraps the SQLite library bundled into the node executable, and scriptc binaries bundle no SQLite engine) is not supported yet",
+     "message": "the 'node:sqlite' module (it wraps the SQLite library bundled into the node executable, and tsinter binaries bundle no SQLite engine) is not supported yet",
      "loc": {
       "file": "<repo>/tests/diagnostics/module-out-of-scope.ts",
       "start": 425,
@@ -8215,7 +8215,7 @@
     },
     {
      "code": "SC1010",
-     "message": "the '_http_common' module (a Node-internal module: it exposes Node's own implementation objects, which the scriptc runtime does not replicate) is not supported yet",
+     "message": "the '_http_common' module (a Node-internal module: it exposes Node's own implementation objects, which the tsinter runtime does not replicate) is not supported yet",
      "loc": {
       "file": "<repo>/tests/diagnostics/module-out-of-scope.ts",
       "start": 469,
@@ -8990,7 +8990,7 @@
    "diags": [
     {
      "code": "SC0002",
-     "message": "this project's tsconfig disables strictNullChecks, which scriptc requires (null and undefined are modeled as distinct static types; without the knob every type silently includes them)",
+     "message": "this project's tsconfig disables strictNullChecks, which tsinter requires (null and undefined are modeled as distinct static types; without the knob every type silently includes them)",
      "loc": {
       "file": "<repo>/tests/fixtures/strictness/null-floor/tsconfig.json",
       "start": 0,

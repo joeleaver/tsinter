@@ -1,4 +1,4 @@
-sets.ts:8:16 - error SC2020: 'new Set(values)' is part of the standard library types but has no scriptc lowering yet
+sets.ts:8:16 - error SC2020: 'new Set(values)' is part of the standard library types but has no tsinter lowering yet
 
   7 | // against the lib but keeps the fence: never silently an empty set.
   8 | const seeded = new Set(new Map([["a", 1]]));

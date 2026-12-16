@@ -1,4 +1,4 @@
-promise-all-fences.ts:6:34 - error SC2020: 'Promise.all over this argument shape' is part of the standard library types but has no scriptc lowering yet
+promise-all-fences.ts:6:34 - error SC2020: 'Promise.all over this argument shape' is part of the standard library types but has no tsinter lowering yet
 
   5 | async function hetero(): Promise<void> {
   6 |   const pair = await Promise.all([

@@ -258,7 +258,7 @@ test("F17 FINALLY: B-i: continue crossing a finally", async () => {
 
 test("F18 FINALLY: B-i: typed two-argument then", async () => {
   const { diagnostics, survey } = await refuseRow("F18", "async function f(): Promise<number> {\n  try { throw new Error(\"boom\"); } finally { console.log(\"finally\"); return 3; }\n}\nf().then((v) => console.log(\"settled\", v), (e) => console.log(\"rejected\", String(e)));\nPromise.resolve().then(() => console.log(\"obs\"));\nconsole.log(\"sync\");", "ts");
-  expect(diagnostics).toEqual(["SC2020:'then with 2 arguments' is part of the standard library types but has no scriptc lowering yet"]);
+  expect(diagnostics).toEqual(["SC2020:'then with 2 arguments' is part of the standard library types but has no tsinter lowering yet"]);
 });
 
 // ============================================================

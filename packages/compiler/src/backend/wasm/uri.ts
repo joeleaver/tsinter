@@ -70,7 +70,7 @@ export interface UriDeps {
    * atob is entered" row cannot arise as a DYN argument on this tier at
    * all; it needs no special-casing here. (The SAME tier also refuses
    * an object-with-toString()/valueOf() argument at the FRONTEND,
-   * SC2020, "has no scriptc lowering yet" — measured directly,
+   * SC2020, "has no tsinter lowering yet" — measured directly,
    * CP2 findings §3 — so MEAS-11's toString-vs-valueOf row is likewise
    * unreachable, not merely untested.) The
    * doc-comment claim that dynToStr is "String(u)" (the NON-throwing

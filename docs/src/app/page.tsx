@@ -8,13 +8,13 @@ function fib(n: number): number {
 }
 console.log(fib(30));
 
-$ scriptc run fib.ts
+$ tsinter run fib.ts
 832040
 
-$ scriptc build fib.ts -o fib && ./fib
+$ tsinter build fib.ts -o fib && ./fib
 832040`;
 
-const COVERAGE_DEMO = `$ scriptc coverage cli.ts
+const COVERAGE_DEMO = `$ tsinter coverage cli.ts
 
   statements analyzed   4
   compile statically    3  (75%)
@@ -48,7 +48,7 @@ const points = [
   },
   {
     title: "Measured coverage",
-    body: "scriptc coverage tells you, statement by statement, what compiles statically, what needs the dynamic engine, and exactly what blocks the rest.",
+    body: "tsinter coverage tells you, statement by statement, what compiles statically, what needs the dynamic engine, and exactly what blocks the rest.",
   },
   {
     title: "Differentially tested",
@@ -107,7 +107,7 @@ export default function Home() {
           </div>
         </div>
         <div className="relative mx-auto mt-8 max-w-3xl px-6 pb-16 sm:mt-10 sm:pb-24">
-          <TerminalPane title="fib.ts — compiled with scriptc" code={HERO_DEMO} />
+          <TerminalPane title="fib.ts — compiled with tsinter" code={HERO_DEMO} />
         </div>
       </section>
 

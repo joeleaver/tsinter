@@ -122,7 +122,7 @@ show(Buffer.from("x"));`,
     src: `const b = Buffer.from("hi");
 console.log("before");
 console.log(b.constructor.name);`,
-    fence: { text: /'Buffer<ArrayBufferLike>\.constructor' is part of the standard library types but has no scriptc lowering yet/, stdout: "before\n" },
+    fence: { text: /'Buffer<ArrayBufferLike>\.constructor' is part of the standard library types but has no tsinter lowering yet/, stdout: "before\n" },
   },
 ];
 

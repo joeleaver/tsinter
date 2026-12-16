@@ -1,4 +1,4 @@
-scriptc coverage tests/diagnostics/npm-imports/main.ts
+tsinter coverage tests/diagnostics/npm-imports/main.ts
 
   statements analyzed   6
   compile statically    0  (0%)

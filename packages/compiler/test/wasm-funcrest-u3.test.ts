@@ -514,7 +514,7 @@ test("LOUD-4-symiter direct: arguments[Symbol.iterator] traps with a named diagn
   );
   expect(stdout).toBe("");
   // Symbol step A: the well-known symbol value itself is what stops first.
-  expect(stderr).toContain("'Symbol.iterator' is part of the standard library types but has no scriptc lowering yet");
+  expect(stderr).toContain("'Symbol.iterator' is part of the standard library types but has no tsinter lowering yet");
 });
 test("LOUD-4-symiter value: same, through setTimeout", async () => {
   const { stdout, stderr } = await runRowTrap(
@@ -523,7 +523,7 @@ test("LOUD-4-symiter value: same, through setTimeout", async () => {
   );
   expect(stdout).toBe("");
   // Symbol step A: the well-known symbol value itself is what stops first.
-  expect(stderr).toContain("'Symbol.iterator' is part of the standard library types but has no scriptc lowering yet");
+  expect(stderr).toContain("'Symbol.iterator' is part of the standard library types but has no tsinter lowering yet");
 });
 
 // ============================================================

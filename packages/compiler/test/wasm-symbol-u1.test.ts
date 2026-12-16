@@ -690,8 +690,8 @@ test("B-i gate 7 (Map<string, symbol>) — the fixed r7-a shape, full sorted fou
     expect(codes).toEqual([
       "SC1090:Map values of type 'symbol' (Map values must be number, string, boolean, records, class instances, arrays, promises, functions, Maps, Sets, or unions of those — not 'unknown' or 'any') is not supported yet",
       "SC2009:values of type 'Map<string, symbol>' cannot be compiled: the Map shape is supported, but 'symbol' values have no Map slot yet",
-      "SC2020:'Map<string, symbol>.set' is part of the standard library types but has no scriptc lowering yet",
-      "SC2020:'Map<string, symbol>.size' is part of the standard library types but has no scriptc lowering yet",
+      "SC2020:'Map<string, symbol>.set' is part of the standard library types but has no tsinter lowering yet",
+      "SC2020:'Map<string, symbol>.size' is part of the standard library types but has no tsinter lowering yet",
     ]);
     await compileOk(`bi-g7-num-${dynamic ? "dyn" : "plain"}`, num, dynamic);
   }
@@ -718,7 +718,7 @@ test("B-i gate 9 (Reflect.ownKeys over a symbol-computed key) — both modes nam
   expect(plain).toEqual(dyn);
   expect(dyn).toEqual([
     "SC1090:computed property keys (compile-time-known keys fold — a pure expression whose checker type is one string or number literal: consts, enum members, quoted keys, templates of those — `{ [MARKER]: v }`; runtime string keys write through an index-signature target; symbol keys stay out) are not supported yet",
-    "SC2020:'Reflect.ownKeys' is part of the standard library types but has no scriptc lowering yet",
+    "SC2020:'Reflect.ownKeys' is part of the standard library types but has no tsinter lowering yet",
   ]);
 });
 
@@ -747,17 +747,17 @@ const B_II_ROWS: { id: string; src: string; expected: string }[] = [
   {
     id: "row2",
     src: "const w = Symbol.iterator;\nconsole.log(typeof w);\n",
-    expected: "tsinter: unsupported: 'Symbol.iterator' is part of the standard library types but has no scriptc lowering yet [SC2020 at ",
+    expected: "tsinter: unsupported: 'Symbol.iterator' is part of the standard library types but has no tsinter lowering yet [SC2020 at ",
   },
   {
     id: "row3",
     src: "console.log(Symbol.for('Symbol.iterator') === Symbol.iterator);\n",
-    expected: "tsinter: unsupported: 'Symbol.iterator' is part of the standard library types but has no scriptc lowering yet [SC2020 at ",
+    expected: "tsinter: unsupported: 'Symbol.iterator' is part of the standard library types but has no tsinter lowering yet [SC2020 at ",
   },
   {
     id: "row4",
     src: "const x = Symbol.asyncIterator;\nconsole.log(typeof x);\n",
-    expected: "tsinter: unsupported: 'Symbol.asyncIterator' is part of the standard library types but has no scriptc lowering yet [SC2020 at ",
+    expected: "tsinter: unsupported: 'Symbol.asyncIterator' is part of the standard library types but has no tsinter lowering yet [SC2020 at ",
   },
   {
     id: "row5",

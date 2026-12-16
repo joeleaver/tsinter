@@ -1,4 +1,4 @@
-const REPO = "vercel-labs/scriptc";
+const REPO = "joeleaver/tsinter";
 const REVALIDATE = 86400;
 
 export async function getStarCount(): Promise<string> {
