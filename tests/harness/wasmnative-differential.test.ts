@@ -1144,6 +1144,10 @@ const CLAIM_FLOOR: string[] = [
   // Playweft's mesh.ts: an ambient function's result used directly as a
   // receiver lands in its declared type, as a binding of it does (S115).
   "3170-ambient-call-receiver.ts",
+  // Playweft's body.ts: indexOf/includes on union-element arrays (union
+  // ===), and filter with a written type predicate (S122 amendment).
+  "3187-union-index-of-includes.ts",
+  "3188-filter-written-predicate.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",
