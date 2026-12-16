@@ -3850,6 +3850,11 @@ const TIER_FLOOR: string[] = [
   "3175-symbol-key-held.ts",
   "3176-symbol-key-print-copy.ts",
   "3177-reflect-get.ts",
+  // Playweft's body.ts: built-in statics (Number.*, Math.*, parseInt,
+  // String/Number/Boolean) as array-method callbacks.
+  "3171-builtin-number-callbacks.ts",
+  "3172-builtin-math-callbacks.ts",
+  "3173-builtin-converter-callbacks.ts",
   // Playweft's body.ts: a class view's method takes, in a record or array
   // parameter, a value shared from that type by reference (S115).
   "3180-class-view-method-composite-param.ts",
