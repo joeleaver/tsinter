@@ -9372,12 +9372,6 @@
    ],
    "diags": []
   },
-  "<repo>/tests/corpus/3180-class-view-method-composite-param.ts": {
-   "order": [
-    "<repo>/tests/corpus/3180-class-view-method-composite-param.ts"
-   ],
-   "diags": []
-  },
   "<repo>/tests/corpus/3175-symbol-key-held.ts": {
    "order": [
     "<repo>/tests/corpus/3175-symbol-key-held.ts"
