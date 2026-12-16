@@ -11056,7 +11056,7 @@ own error path where Node runs on:
   Node-exact. A lying predicate is a bug in the program, and stopping by
   name is the honest result. Rows:
   `packages/compiler/test/wasm-lying-type-predicate.test.ts`; honest
-  predicates, corpus 3188;
+  predicates, corpus 3191;
 - a union of two or more classes (GH #171), in a program that uses a
   construct #171 added (below): a value the checker narrowed to one class
   while another function, a callback or a later turn replaced it, where the
@@ -14115,8 +14115,10 @@ order its `declare`d or JavaScript constructor-assigned fields are first
 written: a first write may be anywhere, a branch, a loop, a method or
 function the constructor calls, a method called after construction, and
 is always tracked)
-- freeze/seal/preventExtensions of a function, a class or a `.prototype`:
-  SC1090 at build time (GH #383);
+- any of the six on a function, a runtime class (`Error`), a class value
+  that could hold a subclass (a `let`, a parameter, a field), or the
+  `.prototype` of one: SC1090 at build time (GH #383). A program class
+  itself and its prototype compile: see the **classes amendment**;
 - any of the six on an array of dynamic elements (`any[]`, `unknown[]`:
   that vector is the dynamic array's own, GH #362, whose run-time fence
   applies), an `ArrayBuffer`, a value whose static type may hold a
@@ -14303,6 +14305,53 @@ preventExtensions compiles to the same bytes as before: only types
 something freezes get an accessor, and only a dynamic query makes them
 carry one.
 
+**Classes amendment (Playweft body.ts PR 4, 2026-12-16).** The six
+compile on a program class itself and on its prototype when the operand
+is exactly that class: its name, or a `const` holding the class
+expression or the class's name (`Object.freeze(C)`,
+`Object.seal(C.prototype)`). A class has two levels, its static side and
+its prototype side. They are stored only where the program both changes
+that side and queries it: each is an f64 module global, and a mutator
+raises it (levels only rise). With no query the mutator is its operand
+alone, which is exact, because nothing else the program can express
+reads a class's own attributes (adding a static, writing a method,
+`defineProperty` on a class and any crossing of a class into dynamic code
+already refuse). `Object.freeze(C)` answers the class; the value of a
+mutator on `C.prototype` stops by name, since a prototype has no value
+form here. The queries answer as Node does:
+- static side: `isExtensible` is level 0; `isSealed` is level 2 or more
+  (`length` and `name` stay configurable at level 1); `isFrozen` is level
+  3, or level 2 when the class has no writable data property, that is no
+  public static field (a `declare`d one is erased with the types) and no
+  public static method (accessors and #private members do not count);
+- prototype side: `isExtensible` is level 0; `isSealed` is level 2 or
+  more; `isFrozen` is level 3 only (`constructor` stays writable after a
+  seal);
+- a side nothing changes answers as a fresh class does (extensible, not
+  sealed, not frozen).
+
+A class that may be evaluated more than once (a class expression in a
+loop body) is a new class object each time in Node, with its own level,
+so where it would need a stored level (it is both changed and queried)
+the mutator and the query stop by name at build time.
+
+Two writes Node rejects meet a frozen class:
+- **A static write to a class the program freezes refuses at compile
+  time, by name** (Joe's ruling 3(i), 2026-12-15): `C.s = v` through the
+  class's name, or through a class value that can only be `C`, when some
+  `Object.freeze(C)` appears anywhere in the program, before or after the
+  write. Node's strict-mode TypeError for that write quotes the class's
+  source text with its types stripped ("Cannot assign to read only
+  property 's' of function 'class C { static s = 1; }'"), which a compiled
+  program does not carry. A loud refusal, not a divergence. A seal or a
+  preventExtensions lets the write through, as Node does.
+- **A mutator inside the class's own body, when the class has static
+  fields, refuses at compile time by name.** It may run from a static
+  initializer before the last static field is defined, where Node throws
+  "Cannot define property b, object is not extensible". Outside the class
+  body the class's binding is still in its TDZ while its statics are
+  defined, so no other code can reach it then.
+
 **Tested by:** corpus `3025-typed-freeze-records.ts` (strict),
 `3026-typed-freeze-records-sloppy/main.ts` (sloppy: its package.json says
 "commonjs"), `3027-typed-freeze-classes.ts`,
@@ -14342,7 +14391,16 @@ changing, the TypeErrors, empty arrays, a Buffer, a DataView, a subarray,
 an out-of-range write, both crossing directions), on both lanes against
 Node, and `packages/compiler/test/wasm-typed-integrity-containers.test.ts`
 (the stops, a sloppy script, unions and undefined slots, byte identity,
-and where the level lives).
+and where the level lives); for classes themselves, corpus
+`3186-freeze-class-queries.ts` (each query on both sides at each level,
+writable and non-writable statics, a class expression, a conditional
+freeze) and `3187-freeze-class-noop.ts` (the Playweft card shape: a frozen
+class and prototype nothing observes), on both lanes against Node,
+diagnostics `freeze-class.ts` (the static-write and own-body refusals, a
+prototype as a value, a class evaluated in a loop, GH #383's remaining
+stops), and
+`packages/compiler/test/wasm-typed-integrity.test.ts` (byte identity for
+a freeze of a class nothing queries).
 
 ## S157 — An interface implemented by one program class is that class; a JavaScript look-alike in its slot stops by name *(wasm and wasm-native)*
 

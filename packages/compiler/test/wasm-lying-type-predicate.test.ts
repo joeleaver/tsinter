@@ -2,7 +2,7 @@
  * `.filter` callback, or an `asserts x is T` function) that answers true for
  * a value of another union member ends the program by name, at the narrowed
  * read or at the filter's retention of that element, where Node carries on
- * with the value. An honest predicate is Node-exact (corpus 3188).
+ * with the value. An honest predicate is Node-exact (corpus 3191).
  *
  * Every row equals Node (spawned at test time), or stops at the named
  * fence after printing Node's prefix, on the wasm lane and, in the second

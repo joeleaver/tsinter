@@ -9288,15 +9288,33 @@
    ],
    "diags": []
   },
-  "<repo>/tests/corpus/3187-union-index-of-includes.ts": {
+  "<repo>/tests/corpus/3186-freeze-class-queries.ts": {
    "order": [
-    "<repo>/tests/corpus/3187-union-index-of-includes.ts"
+    "<repo>/tests/corpus/3186-freeze-class-queries.ts"
    ],
    "diags": []
   },
-  "<repo>/tests/corpus/3188-filter-written-predicate.ts": {
+  "<repo>/tests/corpus/3187-freeze-class-noop.ts": {
    "order": [
-    "<repo>/tests/corpus/3188-filter-written-predicate.ts"
+    "<repo>/tests/corpus/3187-freeze-class-noop.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3190-union-index-of-includes.ts": {
+   "order": [
+    "<repo>/tests/corpus/3190-union-index-of-includes.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3191-filter-written-predicate.ts": {
+   "order": [
+    "<repo>/tests/corpus/3191-filter-written-predicate.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/diagnostics/freeze-class.ts": {
+   "order": [
+    "<repo>/tests/diagnostics/freeze-class.ts"
    ],
    "diags": []
   }
