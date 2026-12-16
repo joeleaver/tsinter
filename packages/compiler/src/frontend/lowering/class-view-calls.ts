@@ -7,11 +7,7 @@
  * A `this` that is no instance of the method's declaring class still
  * runs the method when it is an instance of the ancestor a copy of the
  * body was lowered against (this-uses.ts, GH #300). Any other `this`
- * stops by name.
- *
- * A typed-composite parameter (a record, an array, a union carrying one)
- * takes only a value shared from that type, by reference; any other
- * dynamic value stops by name when the method is called (methodArg). */
+ * stops by name. */
 import type { Lowerer } from "./lowerer.js";
 import { PoisonError } from "./lower-errors.js";
 import * as ts from "../ts7/adapter.js";
@@ -22,9 +18,7 @@ import { type ClassInfo } from "./classes/class-info.js";
 import { implicitDefaultInstance } from "./calls/implicit-instances.js";
 import { type GenericInstance } from "./calls/generic-instances.js";
 import { sharedAncestorOf, thisAsOf, thisMembersOf } from "./this-uses.js";
-import { crossesAsOwnView, ownViewExit } from "./ambient-own-view.js";
-import { fmtS, isTypedComposite } from "./island-views/shared.js";
-import { BOOL, DYN, JSVAL, typeEquals, typeKey, type IrExpr, type IrFunction, type IrGlobal, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
+import { BOOL, DYN, JSVAL, typeEquals, type IrExpr, type IrFunction, type IrGlobal, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 
 /** An implicit-any method's all-dynamic instance (the one a function value
@@ -76,25 +70,6 @@ export function exitArg(L: Lowerer, v: IrExpr, t: IrType): IrExpr | null {
   }
   const out = L.coerceToExpected(v, t);
   return typeEquals(out.type, t) ? out : null;
-}
-
-/** A dynamic argument converted into a typed parameter of a method a
- * class view hands out (boundMethodFn), or null when no conversion
- * exists (the call then stops by name). A typed-composite parameter
- * never takes a copy, which the island-view pass would refuse at build
- * time for every viewed class with such a method, called or not
- * (SEMANTICS.md S115, the class-view method note): it takes the own-view
- * exit, so a value shared from exactly that type is the same value, and
- * any other value ends the program by name at the call. `param` names
- * the parameter in that stop. A composite union the own-view exit does
- * not serve has no conversion. */
-function methodArg(L: Lowerer, v: IrExpr, t: IrType, param: string): IrExpr | null {
-  if (!L.sharedDynamic || !isTypedComposite(L, t)) return exitArg(L, v, t);
-  if (t.kind === "array" || t.kind === "record") {
-    const what = `${param} (it takes only a value shared from a typed '${fmtS(L, t)}')`;
-    return { kind: "jsUnview", value: v, typeKey: typeKey(t), what, type: t, loc: v.loc };
-  }
-  return crossesAsOwnView(L, t) ? ownViewExit(L, v, t) : null;
 }
 
 /** The module global holding the one method function of (declarer,
@@ -155,13 +130,11 @@ export function boundMethodFn(L: Lowerer, factory: string, info: ClassInfo, name
   } else {
     // Each call site converts the arguments afresh (an IR node sits at one
     // place in the tree).
-    const owner = info.def.name.replace(/^%m\d+\./, "").replace(/^%/, "");
-    const param = (i: number): string => `the parameter ${i + 1} of the method '${name}' of a '${owner}' instance shared with dynamic code`;
-    const argsOf = (): IrExpr[] => fixed.map((p, i) => methodArg(L, { kind: "varRef", localId: `a.${i}`, type: JSVAL, loc }, p.type, param(i))!);
+    const argsOf = (): IrExpr[] => fixed.map((p, i) => exitArg(L, { kind: "varRef", localId: `a.${i}`, type: JSVAL, loc }, p.type)!);
     const args: IrExpr[] = [];
     let ok = true;
     for (let i = 0; i < fixed.length; i++) {
-      const a = methodArg(L, { kind: "varRef", localId: `a.${i}`, type: JSVAL, loc }, fixed[i]!.type, param(i));
+      const a = exitArg(L, { kind: "varRef", localId: `a.${i}`, type: JSVAL, loc }, fixed[i]!.type);
       if (a === null) {
         ok = false;
         body.push(fence(`calling the method '${name}' through a class instance shared with dynamic code: its parameter ${i + 1} ('${L.fmt(fixed[i]!.type)}') takes no dynamic value yet`, loc));
