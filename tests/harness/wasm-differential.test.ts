@@ -3889,6 +3889,9 @@ const TIER_FLOOR: string[] = [
   "3075-iterable-record-forof.ts",
   "3076-iterable-record-spread.ts",
   "3077-iterable-record-nested.ts",
+  // Narrowing unit N4b: `&&` of a union, writes and destructuring on a
+  // record union's shared member, JSON of `T | undefined`.
+  "3210-union-value-lowerings.ts",
 ];
 
 interface RunResult {
