@@ -35,6 +35,7 @@ import { locOf } from "../../program.js";
 import { undefFnArgGuard } from "../exprs/undef-guards.js";
 import { hofCallbackArg } from "./hof.js";
 import { tupleArrayParamReadOnly } from "./tuple-arr-param.js";
+import { checkFlatMapUnionReturn, flatMapTupleFields, flatMapTupleOutType, tupleAppend } from "./flat-map-reduce.js";
 
 type Field = IrRecordShape["fields"][number];
 
@@ -130,7 +131,16 @@ export function lowerTupleWalk(L: Lowerer, call: ts.CallExpression, access: ts.P
   // filter keeps the element type, as the array filter does (a type
   // predicate's narrowed result type is not trusted to hold every kept
   // value).
-  const outT: IrType = name === "filter" ? arrayOf(s.elemT) : name === "flatMap" && fnRet.kind === "array" ? fnRet : arrayOf(fnRet);
+  // A tuple-returning flatMap callback flattens its positions (a tuple is
+  // an array at run time — GH #553).
+  const tupleFields = name === "flatMap" ? flatMapTupleFields(L, argNode, fnRet) : null;
+  const tupleOutT = tupleFields === null ? null : flatMapTupleOutType(L, call, argNode);
+  const tupleAppender = tupleFields === null || tupleOutT === null ? null : tupleAppend(L, argNode, tupleFields, tupleOutT, loc);
+  const outT: IrType =
+    name === "filter" ? arrayOf(s.elemT)
+    : tupleOutT !== null ? tupleOutT
+    : name === "flatMap" && fnRet.kind === "array" ? fnRet
+    : arrayOf(fnRet);
   const out = bind("%tupleout", { kind: "arrayLit", elems: [], type: outT, loc });
   const push = (v: IrExpr, method: "push" | "pushSpread" = "push"): IrExpr => ({ kind: "arrIntrinsic", method, receiver: out, args: [v], type: F64, loc });
   for (const { f, k } of order) {
@@ -138,6 +148,8 @@ export function lowerTupleWalk(L: Lowerer, call: ts.CallExpression, access: ts.P
       // The value the callback saw is the one kept (read once, before it).
       const v = bind("%tuplev", read(f));
       stmts.push({ kind: "exprStmt", expr: { kind: "ternary", cond: truthy(callAt(k, v)), then: push(asElem(v)), else_: num(0, loc), type: F64, loc }, loc });
+    } else if (tupleAppender !== null) {
+      stmts.push(...tupleAppender.emit(out, bind("%tupler", callAt(k, read(f)))));
     } else {
       stmts.push({ kind: "exprStmt", expr: push(callAt(k, read(f)), name === "flatMap" && fnRet.kind === "array" ? "pushSpread" : "push"), loc });
     }
@@ -157,30 +169,12 @@ function checkCallbackReturn(L: Lowerer, call: ts.CallExpression, argNode: ts.Ex
     if (!truthyRet) L.badType(argNode, L.typeOf(argNode));
   } else if (accT !== null) {
     if (!typeEquals(fnRet, accT)) L.badType(argNode, L.typeOf(argNode));
-  } else if (name === "flatMap" && callbackReturnsTuple(L, argNode)) {
-    // A tuple value is an array at run time and flattens, but lowers to
-    // a fixed record here, which a push would keep whole.
-    L.unsupported("SC1090", argNode, "'.flatMap' callbacks returning a tuple (Node flattens it; return an array type instead)");
-  } else if (name === "flatMap" && fnRet.kind === "union" && (L.unions.get(fnRet.unionId)?.arms ?? []).some((a) => a.kind === "array")) {
-    L.unsupported(
-      "SC1090",
-      argNode,
-      "'.flatMap' callbacks returning a union with an array arm (whether one value flattens would be a per-element decision — return an array from every path instead)",
-    );
-  } else if ((name === "map" || name === "flatMap") && (fnRet.kind === "void" || fnRet.kind === "func")) {
+  } else if (name === "flatMap") {
+    checkFlatMapUnionReturn(L, argNode, fnRet);
+    if (fnRet.kind === "void" || fnRet.kind === "func") L.badType(call, L.typeOf(call));
+  } else if (name === "map" && (fnRet.kind === "void" || fnRet.kind === "func")) {
     L.badType(call, L.typeOf(call));
   }
-}
-
-/** Whether the callback's declared return type is, or has an arm that
- * is, a tuple. */
-function callbackReturnsTuple(L: Lowerer, argNode: ts.Expression): boolean {
-  const sigs = L.checker.getCallSignatures(L.typeOf(argNode));
-  return sigs.some((sig) => {
-    const ret = L.checker.getReturnTypeOfSignature(sig);
-    const parts: readonly ts.Type[] = ret.isUnionType() ? ret.getTypes() : [ret];
-    return parts.some((p) => L.checker.isTupleType(p));
-  });
 }
 
 /** every/some/find/findIndex/findLast/findLastIndex: one test per
