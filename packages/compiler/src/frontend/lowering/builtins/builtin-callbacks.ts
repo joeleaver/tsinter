@@ -158,9 +158,9 @@ function builtinCalleeOf(L: Lowerer, expr: ts.Expression): BuiltinCallee | null 
  * the wrapper's, not the slot's). Null anywhere else. */
 function callbackSlotOf(L: Lowerer, expr0: ts.Expression): { params: IrType[]; predicate: boolean } | null {
   // Parentheses and type assertions change nothing at run time: the
-  // argument is still the built-in (`xs.map(Math.max as (v: number,
-  // i: number, a: number[]) => number)`, the only spelling tsc accepts
-  // for the variadic members, whose rest parameter cannot take the array).
+  // argument is still the built-in. The variadic members need a double
+  // assertion (`xs.map(Math.max as unknown as Cb)`): tsc refuses a single
+  // `as`, since their rest parameter cannot take the array.
   let expr = expr0;
   while (expr.parent !== undefined && (ts.isParenthesizedExpression(expr.parent) || ts.isAsExpression(expr.parent) ||
     ts.isSatisfiesExpression(expr.parent))) expr = expr.parent;
