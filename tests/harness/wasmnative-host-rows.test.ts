@@ -380,11 +380,11 @@ describe("the fetch fixtures on the wasm-native lane", () => {
   test("wasm/fences.ts: the module's first fence (S098 (d)) ends the run, as on the wasm lane (GH #86, SEMANTICS.md S122)", async () => {
     const { node, native } = await both(subst(readFileSync(join(fixtures, "wasm", "fences.ts"), "utf8")), false);
     expect(node.stdout.toString("utf8")).toBe("body ok false\njson ok {}\ntypeof: object\n");
-    // the program's own catch never sees the fence: the fence line, then
-    // the runner's trap text (S117 (d)), exit 1
+    // the program's own catch never sees the fence: the fence line alone
+    // (no trap text after it, GH #585), exit 1
     expect(native.stdout.toString("utf8")).toBe("");
     expect(native.stderr.toString("utf8")).toBe(
-      "tsinter: unsupported: Response.body (a ReadableStream) is not supported yet [SC1090]\nRuntimeError: unreachable\n",
+      "tsinter: unsupported: Response.body (a ReadableStream) is not supported yet [SC1090]\n",
     );
     expect(native.code).toBe(1);
   }, 120_000);

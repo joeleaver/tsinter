@@ -159,8 +159,8 @@ for (const lane of ["wasm", "wasm-native"] as const) {
   describe(`ambient globals: a use with no checked crossing (${lane})`, () => {
     test.for(RUN_ROWS.map((r) => [r.id, r] as const))("%s", async ([id, row]) => {
       const file = writeRow(`${id}-${lane}`, row.src);
-      const want = lane === "wasm-native" && row.expect.exitCode === 1 ? { ...row.expect, stderr: row.expect.stderr + "RuntimeError: unreachable\n" } : row.expect;
-      expect(await runOn(lane, file, row.expect.exitCode === 1)).toEqual(want);
+      // a fence's line is its whole report on both lanes (GH #585)
+      expect(await runOn(lane, file, row.expect.exitCode === 1)).toEqual(row.expect);
     }, 600_000);
   });
 }

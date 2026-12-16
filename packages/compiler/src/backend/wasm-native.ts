@@ -53,7 +53,7 @@ import {
 } from "./wasm/abi.js";
 import { TLS_ROOTS_SHA256, tlsRootsBytes } from "./wasm/tls-roots.js";
 import { UNDICI_LLHTTP_SHA256, UNDICI_VERSION, undiciLlhttpWasm } from "./wasm/undici-llhttp.js";
-import { type HostImportSig, wasmModuleToC } from "./wasm2c.js";
+import { type HostImportSig, RUNNER_ENTRIES, wasmModuleToC } from "./wasm2c.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -360,7 +360,7 @@ const LLHTTP_CALLBACKS: [string, number][] = [
   ["wasm_on_message_complete", 1],
 ];
 const LLHTTP_EXPORTS = ["_initialize", "llhttp_alloc", "llhttp_free", "llhttp_execute", "llhttp_finish", "llhttp_get_error_reason", "llhttp_get_error_pos", "malloc", "free"];
-const RENAMED = ["w_types", "w_ntypes", "w_disp", "w_refoffs", "w_gc_roots", "w_gc_nroots", "w_init", "w_hostmem", "w_export_memory", ...["_start", "_tick", "_loop", "_status"].flatMap((e) => [`w_export_${e}`, `w_has_${e}`])];
+const RENAMED = ["w_types", "w_ntypes", "w_disp", "w_refoffs", "w_gc_roots", "w_gc_nroots", "w_init", "w_hostmem", "w_export_memory", ...RUNNER_ENTRIES.flatMap(([e]) => [`w_export_${e}`, `w_has_${e}`])];
 let llhttpCMemo: string | null = null;
 export function llhttpUnitC(): string {
   if (llhttpCMemo !== null) return llhttpCMemo;
