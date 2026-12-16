@@ -41,6 +41,7 @@ import { isRequireMainFilename, lowerReplacedExportsRead, lowerCjsExportTableThi
 import { chainTailClaimed } from "./optional-chain.js";
 import { lowerMatchGroupsRead } from "./regex-groups.js";
 import { argumentsCountIsStatic } from "./this-arguments.js";
+import { lowerBuiltinCallbackValue } from "../builtins/builtin-callbacks.js";
 
 /** `recv.name` forms claimed first: `import.meta`, `super.x`, enum members,
  * `require.main.filename`, optional chains, island receivers and match-result
@@ -470,6 +471,8 @@ export function lowerMemberModuleOrField(
     L.lowerJsonProperty(expr) ??
     lowerExecErrorMember(L, expr) ??
     L.lowerErrorCodeProperty(expr) ??
+    // Number./Math. statics as array-method callbacks (the wrapper).
+    lowerBuiltinCallbackValue(L, expr) ??
     L.lowerNumberStaticProperty(expr) ??
     L.lowerMathProperty(expr) ??
     // An array-extending interface's named member (array-extras/).

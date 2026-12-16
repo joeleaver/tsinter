@@ -7,13 +7,13 @@ import { bindOnce } from "../exprs/operands.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { undefinedAsText } from "../exprs/undef-values.js";
 import { probeLower } from "../exprs/probes.js";
-import { BOOL, DYN, F64, IrExpr, IrLibFn, JSVAL, STRING, canConvertToDyn } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, IrExpr, IrLibFn, JSVAL, STRING, SrcLoc, canConvertToDyn } from "../../../ir/nodes.js";
 
 /** The lowered Number statics, by member name. The predicate quartet has
  * static C implementations (JS-exact: the ES2015 statics never coerce, so
  * only f64-typed arguments route through — anything else fences honestly
  * instead of folding to false past possible side effects). */
-const NUMBER_STATIC_PREDICATES: Record<string, IrLibFn | undefined> = {
+export const NUMBER_STATIC_PREDICATES: Record<string, IrLibFn | undefined> = {
   isFinite: "number.isFinite",
   isNaN: "number.isNaN",
   isInteger: "number.isInteger",
@@ -51,51 +51,7 @@ const NUMBER_CONSTANTS: Record<string, number | undefined> = {
         L.noLowering(`Number.${member} with ${call.arguments.length} arguments`, call);
       }
       const argNode = call.arguments[0]!;
-      const arg0 = L.lowerExpr(argNode);
-      // One world without the engine (U1a, the Number(x) precedent): an
-      // island-typed value is the checked-dynamic value, so the dyn arm
-      // below answers it.
-      let arg = L.sharedDynamic && !L.engine ? asDynOperand(arg0) : arg0;
-      // A union with a number arm (paperclip's `Number.isInteger(entry.idx)`
-      // over `number | undefined`): the value boxed is the dyn arm's
-      // question — is it a number, and then the predicate.
-      if (arg.type.kind === "union" && L.sharedDynamic && !L.engine && canConvertToDyn(arg.type, (id) => L.shapes.get(id), (id) => L.unions.get(id))) {
-        const boxed = L.coerceToExpected(arg, DYN);
-        if (boxed.type.kind === "dyn") arg = boxed;
-      }
-      // An ISLAND ('any'-typed) argument evaluates the predicate in the
-      // engine — the statics never coerce, so the engine's answer over the
-      // real value is JS-exact where a static fence would refuse the
-      // editorconfig `(value) => Number.isSafeInteger(value)` shape; the
-      // boolean exits validated like every island boolean.
-      if (arg.type.kind === "jsval") {
-        L.requireDynamicApi(`'Number.${member}'`, call);
-        const numberGlobal: IrExpr = { kind: "jsOp", op: "globalGet", name: "Number", args: [], type: JSVAL, loc };
-        const raw: IrExpr = { kind: "jsOp", op: "callMethod", name: member, args: [numberGlobal, arg], type: JSVAL, loc };
-        return { kind: "jsExit", value: raw, type: BOOL, loc };
-      }
-      // A checked-dynamic ('unknown') argument — paperclip's
-      // `Number.isInteger(record.pid)` over a parsed JSON record: the
-      // statics never coerce, so the answer is "is it a number" and then
-      // the predicate over that number (JS-exact for every dyn kind).
-      if (arg.type.kind === "dyn") {
-        return bindOnce(L, arg, loc, (read) => ({
-          kind: "logical",
-          op: "&&",
-          left: { kind: "dynTest", test: "number", value: read, type: BOOL, loc },
-          right: { kind: "libCall", fn, args: [{ kind: "dynCheck", value: read, type: F64, loc }], type: BOOL, loc },
-          type: BOOL,
-          loc,
-        }));
-      }
-      if (arg.type.kind !== "f64") {
-        L.noLowering(
-          `Number.${member} of '${L.fmt(arg.type)}' values`,
-          argNode,
-          "the Number statics never coerce — a statically non-number argument is constantly false in JS (narrow unions first, or write the constant)",
-        );
-      }
-      return { kind: "libCall", fn, args: [arg], type: BOOL, loc };
+      return numberPredicateOf(L, member, fn, L.lowerExpr(argNode), argNode, call, loc);
     }
     if (member === "parseFloat" || member === "parseInt") {
       // Number.parseInt / Number.parseFloat ARE the global functions
@@ -296,4 +252,56 @@ const NUMBER_CONSTANTS: Record<string, number | undefined> = {
     const value = own(NUMBER_CONSTANTS, member);
     if (value === undefined) return null;
     return { kind: "numLit", value, type: F64, loc: locOf(expr) };
+  }
+
+/** `Number.<predicate>(arg0)` over an already-lowered argument: the call
+   * form above and the array-method callback wrapper (builtin-callbacks.ts)
+   * share it. `argNode` names the argument in refusals; `site` is the node
+   * the dynamic-API requirement reports. */
+  export function numberPredicateOf(L: Lowerer, member: string, fn: IrLibFn, arg0: IrExpr,
+    argNode: ts.Node, site: ts.Node, loc: SrcLoc): IrExpr {
+    // One world without the engine (U1a, the Number(x) precedent): an
+    // island-typed value is the checked-dynamic value, so the dyn arm
+    // below answers it.
+    let arg = L.sharedDynamic && !L.engine ? asDynOperand(arg0) : arg0;
+    // A union with a number arm (paperclip's `Number.isInteger(entry.idx)`
+    // over `number | undefined`): the value boxed is the dyn arm's
+    // question — is it a number, and then the predicate.
+    if (arg.type.kind === "union" && L.sharedDynamic && !L.engine && canConvertToDyn(arg.type, (id) => L.shapes.get(id), (id) => L.unions.get(id))) {
+      const boxed = L.coerceToExpected(arg, DYN);
+      if (boxed.type.kind === "dyn") arg = boxed;
+    }
+    // An ISLAND ('any'-typed) argument evaluates the predicate in the
+    // engine — the statics never coerce, so the engine's answer over the
+    // real value is JS-exact where a static fence would refuse the
+    // editorconfig `(value) => Number.isSafeInteger(value)` shape; the
+    // boolean exits validated like every island boolean.
+    if (arg.type.kind === "jsval") {
+      L.requireDynamicApi(`'Number.${member}'`, site);
+      const numberGlobal: IrExpr = { kind: "jsOp", op: "globalGet", name: "Number", args: [], type: JSVAL, loc };
+      const raw: IrExpr = { kind: "jsOp", op: "callMethod", name: member, args: [numberGlobal, arg], type: JSVAL, loc };
+      return { kind: "jsExit", value: raw, type: BOOL, loc };
+    }
+    // A checked-dynamic ('unknown') argument — paperclip's
+    // `Number.isInteger(record.pid)` over a parsed JSON record: the
+    // statics never coerce, so the answer is "is it a number" and then
+    // the predicate over that number (JS-exact for every dyn kind).
+    if (arg.type.kind === "dyn") {
+      return bindOnce(L, arg, loc, (read) => ({
+        kind: "logical",
+        op: "&&",
+        left: { kind: "dynTest", test: "number", value: read, type: BOOL, loc },
+        right: { kind: "libCall", fn, args: [{ kind: "dynCheck", value: read, type: F64, loc }], type: BOOL, loc },
+        type: BOOL,
+        loc,
+      }));
+    }
+    if (arg.type.kind !== "f64") {
+      L.noLowering(
+        `Number.${member} of '${L.fmt(arg.type)}' values`,
+        argNode,
+        "the Number statics never coerce — a statically non-number argument is constantly false in JS (narrow unions first, or write the constant)",
+      );
+    }
+    return { kind: "libCall", fn, args: [arg], type: BOOL, loc };
   }

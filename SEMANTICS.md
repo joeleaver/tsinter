@@ -11061,6 +11061,25 @@ own error path where Node runs on:
   SC1100, where Node reads on. An exhaustive `switch` over such a discriminant is no fence:
   the function completes with `undefined`, as Node's does (the slot's
   undefined, S119), in functions, methods and getters alike;
+- a user type predicate that lies (amendment, Playweft body.ts PR 2, Joe
+  2026-12-15): TypeScript trusts a written `x is T` (and an `asserts x is
+  T` function) without checking it. When one answers true for a value of
+  another union member, the value is narrowed to a member it does not
+  hold, and the program ends with the line above (`a value narrowed to one
+  member of a union holds another member`, whose text names a type
+  predicate), code SC1100, where Node carries on with the value. In an
+  `if (isStr(x))` or after `assertStr(x)` the stop comes at the narrowed
+  read that needs the member's representation, as for GH #126 (Node
+  prints `object null!` for `typeof x, x === null ? "null!" : x.length`).
+  In `xs.filter((x, i): x is string => …)` or `xs.filter(isStr)` it comes
+  when filter keeps that element, before the result exists, where Node
+  keeps the `null` in an array typed `string[]`. A predicate that answers
+  true for `undefined` is no stop: the element's slot holds undefined
+  (S119), and the result prints as Node's does. An honest predicate is
+  Node-exact. A lying predicate is a bug in the program, and stopping by
+  name is the honest result. Rows:
+  `packages/compiler/test/wasm-lying-type-predicate.test.ts`; honest
+  predicates, corpus 3191;
 - a union of two or more classes (GH #171), in a program that uses a
   construct #171 added (below): a value the checker narrowed to one class
   while another function, a callback or a later turn replaced it, where the

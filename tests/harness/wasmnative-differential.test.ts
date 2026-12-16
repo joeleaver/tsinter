@@ -1144,6 +1144,11 @@ const CLAIM_FLOOR: string[] = [
   // Playweft's mesh.ts: an ambient function's result used directly as a
   // receiver lands in its declared type, as a binding of it does (S115).
   "3170-ambient-call-receiver.ts",
+  // Playweft's body.ts: built-in statics (Number.*, Math.*, parseInt,
+  // String/Number/Boolean) as array-method callbacks.
+  "3171-builtin-number-callbacks.ts",
+  "3172-builtin-math-callbacks.ts",
+  "3173-builtin-converter-callbacks.ts",
   // Playweft's body.ts: a class view's method takes, in a record or array
   // parameter, a value shared from that type by reference (S115).
   "3180-class-view-method-composite-param.ts",
@@ -1153,6 +1158,10 @@ const CLAIM_FLOOR: string[] = [
   "3187-freeze-class-noop.ts",
   // GH #553: a flatMap callback returning a tuple flattens it.
   "3188-flatmap-tuple-returns.ts",
+  // Playweft's body.ts: indexOf/includes on union-element arrays (union
+  // ===), and filter with a written type predicate (S122 amendment).
+  "3190-union-index-of-includes.ts",
+  "3191-filter-written-predicate.ts",
   // GH #604: `delete o[k]` with a dynamic key (ToPropertyKey after the
   // receiver's ToObject; a symbol held in the key is its own key).
   "3200-delete-dyn-key.ts",

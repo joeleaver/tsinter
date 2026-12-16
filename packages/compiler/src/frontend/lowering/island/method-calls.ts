@@ -5,7 +5,7 @@ import { boolToNumber, toNumberCanon } from "../exprs/undef-values.js";
 import { undefCallSpreadGuard } from "../exprs/undef-guards.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, DYN, F64, IrExpr, JSVAL, STRING } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, IrExpr, IrLibFn, JSVAL, STRING, SrcLoc } from "../../../ir/nodes.js";
 import { ISLAND_SURFACE, IslandFnEntry } from "../surfaces/island.js";
 import { MATH_CONSTANTS, STATIC_MATH_FNS } from "../surfaces/math-number.js";
 import { locOf } from "../../program.js";
@@ -68,37 +68,8 @@ import { own } from "../own.js";
       call.arguments.every((a) => !ts.isSpreadElement(a)) &&
       (staticMath.variadic === true || call.arguments.length === staticMath.arity)
     ) {
-      // Math.max/Math.min at ANY plain arity — Node's are variadic. The
-      // spec's reduction is a left fold of the same NaN-poisoning
-      // ±0-ordered scalar compare the two-arg form lowers to, so n
-      // arguments nest n-1 scalar calls (arguments still evaluate left to
-      // right, before any compare that involves them). One argument is
-      // compared with the fold's seed, and zero arguments are the seed
-      // itself: -Infinity for max, +Infinity for min, exactly Node.
-      if (name === "max" || name === "min") {
-        if (call.arguments.length === 0) {
-          return { kind: "numLit", value: name === "max" ? -Infinity : Infinity, type: F64, loc };
-        }
-        const args = lowerMathArgs(L, name, call);
-        // One argument folds against the seed too (V8 does: a NaN answer is
-        // then the compare's NaN -- 0xfff8000000000000 on x86-64 -- not
-        // the argument's own bits).
-        let acc: IrExpr =
-          args.length === 1
-            ? {
-                kind: "libCall",
-                fn: staticMath.fn,
-                args: [{ kind: "numLit", value: name === "max" ? -Infinity : Infinity, type: F64, loc }, args[0]!],
-                type: F64,
-                loc,
-              }
-            : args[0]!;
-        for (let i = 1; i < args.length; i++) {
-          acc = { kind: "libCall", fn: staticMath.fn, args: [acc, args[i]!], type: F64, loc };
-        }
-        return acc;
-      }
-      return { kind: "libCall", fn: staticMath.fn, args: lowerMathArgs(L, name, call), type: F64, loc };
+      // (Math.max/Math.min fold at any plain arity: staticMathOf.)
+      return staticMathOf(L, name, staticMath.fn, lowerMathArgs(L, name, call), loc);
     }
     // `Math.max(...xs)` / `Math.min(...xs)` over a number[]: a STATIC
     // runtime fold (JS-exact: NaN poisons, ±0 order by the JS rules, the
@@ -180,42 +151,8 @@ import { own } from "../own.js";
    * the stores). */
   function lowerMathArgs(L: Lowerer, _name: string, call: ts.CallExpression): IrExpr[] {
     const isLiteral = (e: IrExpr): boolean => e.kind === "numLit" || e.kind === "strLit" || e.kind === "boolLit";
-    const raw = call.arguments.map((a, i): IrExpr => {
-      const e = L.lowerExpr(a);
-      switch (e.type.kind) {
-        case "f64": case "string": case "bool": case "dyn": case "jsval":
-          return e;
-        default:
-          if (e.kind === "unitLit") {
-            return { kind: "numLit", value: e.unit === "null" ? 0 : NaN, type: F64, loc: e.loc };
-          }
-          if (L.dynConvertible(e.type)) return { kind: "dynFrom", value: e, type: DYN, loc: e.loc };
-          return L.coerceInto(call.arguments[i]!, e, F64);
-      }
-    });
-    const convert = (e: IrExpr): IrExpr => {
-      const loc = e.loc;
-      switch (e.type.kind) {
-        case "string":
-          return { kind: "libCall", fn: "num.fromString", args: [e], type: F64, loc };
-        case "bool":
-          return boolToNumber(L, e, loc);
-        case "f64":
-          // Unit U (SEMANTICS.md S119): ToNumber of an undefined number.
-          return toNumberCanon(L, e);
-        case "dyn":
-          return { kind: "libCall", fn: "dyn.toNumber", args: [e], type: F64, loc };
-        case "jsval":
-          return {
-            kind: "jsExit",
-            value: { kind: "jsOp", op: "plus", args: [e], type: JSVAL, loc },
-            type: F64,
-            loc,
-          };
-        default:
-          return e;
-      }
-    };
+    const raw = call.arguments.map((a, i): IrExpr => mathOperand(L, L.lowerExpr(a), call.arguments[i]!));
+    const convert = (e: IrExpr): IrExpr => mathConvert(L, e);
     const firstDynamic = raw.findIndex((e) => e.type.kind === "dyn" || e.type.kind === "jsval");
     if (firstDynamic < 0 || !raw.some((e, j) => j > firstDynamic && !isLiteral(e))) return raw.map(convert);
     // Evaluate first, convert after: every non-literal argument into a hidden local.
@@ -245,4 +182,86 @@ import { own } from "../own.js";
     for (let i = 1; i < stores.length; i++) cond = { kind: "logical", op: "&&", left: cond, right: stores[i]!, type: BOOL, loc };
     out[0] = { kind: "ternary", cond, then: out[0]!, else_: { kind: "numLit", value: NaN, type: F64, loc }, type: F64, loc };
     return out;
+  }
+
+/** A Math argument's first step: the value as one of the kinds ToNumber
+   * converts (number, string, boolean, dyn, island) — a unit literal folds
+   * to its number, another JSON-safe type crosses into a dyn value, and
+   * anything else coerces to number. `node` names it in refusals. */
+  function mathOperand(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
+    switch (e.type.kind) {
+      case "f64": case "string": case "bool": case "dyn": case "jsval":
+        return e;
+      default:
+        if (e.kind === "unitLit") {
+          return { kind: "numLit", value: e.unit === "null" ? 0 : NaN, type: F64, loc: e.loc };
+        }
+        if (L.dynConvertible(e.type)) return { kind: "dynFrom", value: e, type: DYN, loc: e.loc };
+        return L.coerceInto(node, e, F64);
+    }
+  }
+
+/** ECMA-262 ToNumber of a mathOperand value. */
+  function mathConvert(L: Lowerer, e: IrExpr): IrExpr {
+    const loc = e.loc;
+    switch (e.type.kind) {
+      case "string":
+        return { kind: "libCall", fn: "num.fromString", args: [e], type: F64, loc };
+      case "bool":
+        return boolToNumber(L, e, loc);
+      case "f64":
+        // Unit U (SEMANTICS.md S119): ToNumber of an undefined number.
+        return toNumberCanon(L, e);
+      case "dyn":
+        return { kind: "libCall", fn: "dyn.toNumber", args: [e], type: F64, loc };
+      case "jsval":
+        return {
+          kind: "jsExit",
+          value: { kind: "jsOp", op: "plus", args: [e], type: JSVAL, loc },
+          type: F64,
+          loc,
+        };
+      default:
+        return e;
+    }
+  }
+
+/** ToNumber of one already-evaluated Math argument (the array-method
+   * callback wrapper's parameters, builtin-callbacks.ts: reads with no
+   * effects, so converting each in order is Node's order). */
+  export function mathToNumber(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
+    return mathConvert(L, mathOperand(L, e, node));
+  }
+
+/** A STATIC_MATH_FNS member over its converted arguments. Math.max/Math.min
+   * take ANY plain arity — Node's are variadic. The spec's reduction is a
+   * left fold of the same NaN-poisoning ±0-ordered scalar compare the
+   * two-arg form lowers to, so n arguments nest n-1 scalar calls (arguments
+   * still evaluate left to right, before any compare that involves them).
+   * One argument is compared with the fold's seed, and zero arguments are
+   * the seed itself: -Infinity for max, +Infinity for min, exactly Node. */
+  export function staticMathOf(L: Lowerer, name: string, fn: IrLibFn, args: IrExpr[], loc: SrcLoc): IrExpr {
+    if (name === "max" || name === "min") {
+      if (args.length === 0) {
+        return { kind: "numLit", value: name === "max" ? -Infinity : Infinity, type: F64, loc };
+      }
+      // One argument folds against the seed too (V8 does: a NaN answer is
+      // then the compare's NaN -- 0xfff8000000000000 on x86-64 -- not
+      // the argument's own bits).
+      let acc: IrExpr =
+        args.length === 1
+          ? {
+              kind: "libCall",
+              fn,
+              args: [{ kind: "numLit", value: name === "max" ? -Infinity : Infinity, type: F64, loc }, args[0]!],
+              type: F64,
+              loc,
+            }
+          : args[0]!;
+      for (let i = 1; i < args.length; i++) {
+        acc = { kind: "libCall", fn, args: [acc, args[i]!], type: F64, loc };
+      }
+      return acc;
+    }
+    return { kind: "libCall", fn, args, type: F64, loc };
   }

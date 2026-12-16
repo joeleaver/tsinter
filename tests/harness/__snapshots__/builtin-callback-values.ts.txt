@@ -1,0 +1,72 @@
+builtin-callback-values.ts:8:11 - error SC2020: 'Number.isFinite' is part of the standard library types but has no tsinter lowering yet
+
+  7 | // element refuses as its direct call does.
+  8 | const f = Number.isFinite;
+    |           ^~~~~~~~~~~~~~~
+  9 | console.log([1].every(f));
+
+  hint: the type checker sees the full standard library, but only the supported surface compiles (https://github.com/joeleaver/tsinter/blob/develop/docs/src/app/limitations/page.mdx)
+
+builtin-callback-values.ts:9:23 - error SC2011: values of type '(number: unknown) => boolean': dynamic ('any'/'unknown') values are compiled on this lane, and this construct has no compiled form for them yet
+
+   8 | const f = Number.isFinite;
+   9 | console.log([1].every(f));
+     |                       ^
+  10 | function apply(h: (x: number) => number): number {
+
+  hint: the construct runs only in the embedded dynamic engine (--dynamic); narrow or validate the value to a static type first ('typeof', 'Array.isArray', or a checked cast 'x as T')
+
+builtin-callback-values.ts:13:19 - error SC1090: Math methods as values (call 'abs' directly) are not supported yet
+
+  12 | }
+  13 | console.log(apply(Math.abs));
+     |                   ^~~~~~~~
+  14 | console.log(Number.isNaN === Number.isNaN);
+
+builtin-callback-values.ts:14:13 - error SC2020: 'Number.isNaN' is part of the standard library types but has no tsinter lowering yet
+
+  13 | console.log(apply(Math.abs));
+  14 | console.log(Number.isNaN === Number.isNaN);
+     |             ^~~~~~~~~~~~
+  15 | console.log([parseFloat].length);
+
+  hint: the type checker sees the full standard library, but only the supported surface compiles (https://github.com/joeleaver/tsinter/blob/develop/docs/src/app/limitations/page.mdx)
+
+builtin-callback-values.ts:15:14 - error SC1090: library functions as values (call 'parseFloat' directly) are not supported yet
+
+  14 | console.log(Number.isNaN === Number.isNaN);
+  15 | console.log([parseFloat].length);
+     |              ^~~~~~~~~~
+  16 | console.log([3, 1, 2].sort(Math.max as unknown as (a: number, b: number) => number));
+
+builtin-callback-values.ts:16:28 - error SC1090: Math methods as values (call 'max' directly) are not supported yet
+
+  15 | console.log([parseFloat].length);
+  16 | console.log([3, 1, 2].sort(Math.max as unknown as (a: number, b: number) => number));
+     |                            ^~~~~~~~
+  17 | new Map([[1, 2]]).forEach(Math.abs);
+
+builtin-callback-values.ts:17:27 - error SC1090: Math methods as values (call 'abs' directly) are not supported yet
+
+  16 | console.log([3, 1, 2].sort(Math.max as unknown as (a: number, b: number) => number));
+  17 | new Map([[1, 2]]).forEach(Math.abs);
+     |                           ^~~~~~~~
+  18 | console.log(["1"].map(parseInt, null));
+
+builtin-callback-values.ts:18:13 - error SC2020: '.map with 2 arguments' is part of the standard library types but has no tsinter lowering yet
+
+  17 | new Map([[1, 2]]).forEach(Math.abs);
+  18 | console.log(["1"].map(parseInt, null));
+     |             ^~~~~~~~~~~~~~~~~~~~~~~~~
+  19 | console.log([{ a: 1 }].map(Number.isFinite));
+
+  hint: the thisArg parameter has no lowering — use an arrow function
+
+builtin-callback-values.ts:19:28 - error SC2020: 'Number.isFinite of '{ a: number }' values' is part of the standard library types but has no tsinter lowering yet
+
+  18 | console.log(["1"].map(parseInt, null));
+  19 | console.log([{ a: 1 }].map(Number.isFinite));
+     |                            ^~~~~~~~~~~~~~~
+  20 | 
+
+  hint: the Number statics never coerce — a statically non-number argument is constantly false in JS (narrow unions first, or write the constant)
