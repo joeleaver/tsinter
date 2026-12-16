@@ -3859,6 +3859,10 @@ const TIER_FLOOR: string[] = [
   "3187-freeze-class-noop.ts",
   // GH #553: a flatMap callback returning a tuple flattens it.
   "3188-flatmap-tuple-returns.ts",
+  // Playweft's body.ts: indexOf/includes on union-element arrays (union
+  // ===), and filter with a written type predicate (S122 amendment).
+  "3190-union-index-of-includes.ts",
+  "3191-filter-written-predicate.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",

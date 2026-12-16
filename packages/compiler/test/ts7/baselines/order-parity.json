@@ -9330,6 +9330,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3190-union-index-of-includes.ts": {
+   "order": [
+    "<repo>/tests/corpus/3190-union-index-of-includes.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3191-filter-written-predicate.ts": {
+   "order": [
+    "<repo>/tests/corpus/3191-filter-written-predicate.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/diagnostics/freeze-class.ts": {
    "order": [
     "<repo>/tests/diagnostics/freeze-class.ts"

@@ -32,6 +32,7 @@ import { lowerArrayFlatMapCall, lowerArrayReduceCall } from "./flat-map-reduce.j
 import { lowerArrayHofCall } from "./hof.js";
 import { lowerArrayAtCall } from "./indexed-reads.js";
 import { lowerArraySortCall } from "./sort.js";
+import { lowerUnionSearch } from "./union-search.js";
 import { tupleArrayElem, tupleCopyUnobservable } from "./tuple-receivers.js";
 
   export function lowerArrayMethodCall(L: Lowerer, call: ts.CallExpression,
@@ -302,18 +303,10 @@ import { tupleArrayElem, tupleCopyUnobservable } from "./tuple-receivers.js";
       };
     }
     if (name === "indexOf" || name === "includes") {
-      // Union elements are fenced: the runtime compares ref elements by
-      // POINTER identity (JS-exact for records/objects/arrays), but a
-      // union BOX is a compiler artifact — two boxes of the same arm value
-      // are distinct pointers where JS would say ===. Honest answer: none.
-      if (elem.kind === "union") {
-        L.unsupported(
-          "SC1090",
-          call,
-          `'.${name}()' on union-element arrays (union values have no stable identity — ` +
-            "loop and compare the narrowed values instead)",
-        );
-      }
+      // Union elements: the runtime search compares ref elements by
+      // pointer, and two boxes of one arm value are distinct pointers, so
+      // a union search loops and compares by unionEq instead.
+      if (elem.kind === "union") return lowerUnionSearch(L, call, name, lowerMemberRecv(L, access), elem, locOf(call));
       const receiver = lowerMemberRecv(L, access);
       let needle = L.lowerExpr(call.arguments[0]!);
       // A derived CLASS VALUE against a base-classval element widens (the

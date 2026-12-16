@@ -346,14 +346,16 @@ export const exprUnionsPart = {
           // GH #126 (SEMANTICS.md S122): the box holds another arm — a
           // checked dynamic value whose discriminant or shape lied about
           // its type (`JSON.parse('{"kind":"c"}') as U`, then `u.kind ===
-          // "a"` narrowing the else branch to the other arm). Node reads on
-          // regardless; this tier stops by name, never a bare trap.
+          // "a"` narrowing the else branch to the other arm), or a user type
+          // predicate that answered true for another arm (`if (isStr(x))`,
+          // `.filter((x): x is string => …)`). Node reads on regardless;
+          // this tier stops by name, never a bare trap.
           const at = this.fenceSiteTag(e.loc);
           if (stop !== null) this.emitFenceFatal(code, (c) => this.pushStrLitInto(c, stop.message), `${stop.code}${at}`);
           else {
             this.emitFenceFatal(
               code,
-              (c) => this.pushStrLitInto(c, "a value narrowed to one member of a union holds another member (the member the type checker narrowed to is not the one the value holds: a dynamic value checked into the union carried a discriminant or shape its static type does not admit, or a write the checker did not track, such as one inside a called function, replaced it — SEMANTICS.md S122)"),
+              (c) => this.pushStrLitInto(c, "a value narrowed to one member of a union holds another member (the member the type checker narrowed to is not the one the value holds: a dynamic value checked into the union carried a discriminant or shape its static type does not admit, a type predicate ('x is T') answered true for a value of another member, or a write the checker did not track, such as one inside a called function, replaced it — SEMANTICS.md S122)"),
               `SC1100${at}`,
             );
           }
