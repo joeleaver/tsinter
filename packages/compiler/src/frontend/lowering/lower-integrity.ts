@@ -22,7 +22,9 @@
  * extensible); a union answers per arm. Maps, Sets and byte arrays have
  * their own rules (integrity-containers.ts).
  *
- * Out of tier, by name: functions and classes (GH #383), arrays of dynamic
+ * A program class itself, or its prototype, has its own rules
+ * (integrity-classes.ts). Out of tier, by name: functions, and class values
+ * that could hold a subclass (GH #383), arrays of dynamic
  * values (their vector is the dynamic array's own, GH #362), a value that
  * may be a DataView or a typed array, classes rooted in a runtime class,
  * and JavaScript classes with a property first assigned past the
@@ -35,6 +37,7 @@ import { levelOf, presenceHelper } from "./integrity-helpers.js";
 import { arrayPresenceHelper } from "./integrity-arrays.js";
 import { bytesElemsOf, containerQuery, containerRaise, isContainer, type BytesElems } from "./integrity-containers.js";
 import { mayHoldSlotUndef } from "./exprs/undef-values.js";
+import { lowerClassIntegrity } from "./integrity-classes.js";
 import { pureReemittable } from "./exprs/operands.js";
 import type { ClassInfo } from "./classes/class-info.js";
 import type { Lowerer } from "./lowerer.js";
@@ -107,8 +110,9 @@ function wholeHierarchy(info: ClassInfo): ClassInfo[] {
   return out;
 }
 
-/** The refusal for a function or class operand (their own integrity is
- * GH #383's), or nothing. */
+/** The refusal for a function, a class value that could hold a subclass,
+ * or a prototype other than an exact class's (their integrity is GH #383's),
+ * or nothing. */
 function refuseFunctionLike(L: Lowerer, arg: ts.Expression, member: string): void {
   let inner: ts.Expression = arg;
   while (ts.isParenthesizedExpression(inner) || ts.isAsExpression(inner) || ts.isSatisfiesExpression(inner) || ts.isNonNullExpression(inner)) inner = inner.expression;
@@ -116,7 +120,7 @@ function refuseFunctionLike(L: Lowerer, arg: ts.Expression, member: string): voi
   const callable = L.checker.getCallSignatures(t).length > 0 || L.checker.getConstructSignatures(t).length > 0;
   const proto = ts.isPropertyAccessExpression(inner) && inner.name.text === "prototype";
   if (callable || proto) {
-    L.unsupported("SC1090", arg, `Object.${member} of a function, a class or a prototype (GH #383)`);
+    L.unsupported("SC1090", arg, `Object.${member} of a function, a runtime class, or a class value that could hold a subclass, or its prototype (GH #383)`);
   }
 }
 
@@ -179,6 +183,8 @@ function lowerTyped(L: Lowerer, call: ts.CallExpression, member: string): IrExpr
     L.noLowering(`Object.${member} with ${call.arguments.length} arguments`, call);
   }
   const argNode = call.arguments[0]!;
+  const ofClass = lowerClassIntegrity(L, call, member, argNode);
+  if (ofClass !== null) return ofClass;
   refuseFunctionLike(L, argNode, member);
   const value = L.lowerExpr(argNode);
   const level = MUTATORS[member];

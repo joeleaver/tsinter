@@ -1,0 +1,78 @@
+freeze-class.ts:12:1 - error SC1090: assigning the static 'n' of 'Counter' (the program freezes 'Counter', and once it is frozen Node's TypeError for this write quotes the class's type-stripped source text, which a compiled program does not carry) is not supported yet
+
+  11 | class Counter { static n = 0; }
+  12 | Counter.n = 1;
+     | ^~~~~~~~~
+  13 | Object.freeze(Counter);
+
+freeze-class.ts:17:1 - error SC1090: assigning the static 't' of 'Leaf' (the program freezes 'Leaf', and once it is frozen Node's TypeError for this write quotes the class's type-stripped source text, which a compiled program does not carry) is not supported yet
+
+  16 | const leafValue: typeof Leaf = Leaf;
+  17 | leafValue.t = 2;
+     | ^~~~~~~~~~~
+  18 | Object.freeze(Leaf);
+
+freeze-class.ts:28:5 - error SC1090: Object.freeze of the class 'Early' inside its own body (it may run before the class's static fields are all defined, where Node throws) is not supported yet
+
+  27 |   static lock(): number {
+  28 |     Object.freeze(Early);
+     |     ^~~~~~~~~~~~~~~~~~~~
+  29 |     return 0;
+
+freeze-class.ts:34:7 - error SC2001: values of type 'Readonly<Shape>' cannot be compiled yet (supported: number, string, boolean, arrays, Maps, Sets, RegExp, functions, classes, records, unions of those, and 'unknown')
+
+  33 | class Shape {}
+  34 | const proto = Object.freeze(Shape.prototype);
+     |       ^~~~~
+  35 | 
+
+freeze-class.ts:34:15 - error SC1090: the value of Object.freeze(Shape.prototype) (a class's prototype has no value form) is not supported yet
+
+  33 | class Shape {}
+  34 | const proto = Object.freeze(Shape.prototype);
+     |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  35 | 
+
+freeze-class.ts:38:3 - error SC1090: Object.seal of the class 'Each', which may be evaluated more than once (each evaluation, as in a loop, is a new class with its own integrity level) is not supported yet
+
+  37 |   const Each = class { m(): number { return i; } };
+  38 |   Object.seal(Each.prototype);
+     |   ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+  39 |   console.log(Object.isSealed(Each.prototype), new Each().m());
+
+freeze-class.ts:39:15 - error SC1090: Object.isSealed of the class 'Each', which may be evaluated more than once (each evaluation, as in a loop, is a new class with its own integrity level) is not supported yet
+
+  38 |   Object.seal(Each.prototype);
+  39 |   console.log(Object.isSealed(Each.prototype), new Each().m());
+     |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  40 | }
+
+freeze-class.ts:45:15 - error SC1090: Object.freeze of a function, a runtime class, or a class value that could hold a subclass, or its prototype (GH #383) is not supported yet
+
+  44 | let either: typeof Base = Derived;
+  45 | Object.freeze(either);
+     |               ^~~~~~
+  46 | console.log(Object.isFrozen(either.prototype));
+
+freeze-class.ts:46:29 - error SC1090: Object.isFrozen of a function, a runtime class, or a class value that could hold a subclass, or its prototype (GH #383) is not supported yet
+
+  45 | Object.freeze(either);
+  46 | console.log(Object.isFrozen(either.prototype));
+     |                             ^~~~~~~~~~~~~~~~
+  47 | 
+
+freeze-class.ts:49:15 - error SC1090: Object.freeze of a function, a runtime class, or a class value that could hold a subclass, or its prototype (GH #383) is not supported yet
+
+  48 | function plain(): void {}
+  49 | Object.freeze(plain);
+     |               ^~~~~
+  50 | 
+
+freeze-class.ts:51:56 - error SC2004: uses of 'proto' inherit the blocker on its declaration
+
+  50 | 
+  51 | console.log(Counter.n, leafValue.t, Sealed.s, Early.b, proto);
+     |                                                        ^~~~~
+  52 | 
+
+  hint: the declaration of 'proto' did not compile — fix the diagnostic reported there and these sites clear with it

@@ -9288,6 +9288,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3186-freeze-class-queries.ts": {
+   "order": [
+    "<repo>/tests/corpus/3186-freeze-class-queries.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3187-freeze-class-noop.ts": {
+   "order": [
+    "<repo>/tests/corpus/3187-freeze-class-noop.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/diagnostics/freeze-class.ts": {
+   "order": [
+    "<repo>/tests/diagnostics/freeze-class.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/3180-class-view-method-composite-param.ts": {
    "order": [
     "<repo>/tests/corpus/3180-class-view-method-composite-param.ts"
