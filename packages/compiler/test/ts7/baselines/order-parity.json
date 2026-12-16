@@ -9324,9 +9324,21 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3188-flatmap-tuple-returns.ts": {
+   "order": [
+    "<repo>/tests/corpus/3188-flatmap-tuple-returns.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/diagnostics/freeze-class.ts": {
    "order": [
     "<repo>/tests/diagnostics/freeze-class.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3180-class-view-method-composite-param.ts": {
+   "order": [
+    "<repo>/tests/corpus/3180-class-view-method-composite-param.ts"
    ],
    "diags": []
   }

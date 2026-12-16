@@ -66,6 +66,14 @@ console.log(m.filter((x) => typeof x === "number"));
 `,
   ),
   row(
+    "PWT-06b flatMap flattens a tuple result per position, reading the receiver live (GH #553)",
+    `const t: [number, number] = [1, 2];
+console.log(t.flatMap((x, i): [number, number] => { if (i === 0) t[1] = 5; return [x, x * 10]; }));
+const m: [number, string] = [1, "a"];
+console.log(m.flatMap((x): readonly [string, number] => [String(x), 0]));
+`,
+  ),
+  row(
     "PWT-05 reduce and reduceRight, with and without an initial value, read live",
     `const t: [number, number, number] = [1, 2, 3];
 console.log(t.reduce((a, v) => a + v), t.reduce((a, v, i) => a + v * i, 100), t.reduceRight((a, v) => a + "," + v, "s"));
@@ -211,10 +219,10 @@ const REFUSALS: { row: Row; expected: string }[] = [
   },
   {
     row: row(
-      "PWT-R6 a flatMap callback returning a tuple stays refused (Node flattens it)",
-      `const t: [number, number] = [1, 2];\nconsole.log(t.flatMap((x): [number, number] => [x, x * 10]));\n`,
+      "PWT-R6 a flatMap callback returning a tuple with an optional position stays refused (GH #553: its length is a run-time fact)",
+      `const t: [number, number] = [1, 2];\nconsole.log(t.flatMap((x): [number, number?] => [x]));\n`,
     ),
-    expected: "SC1090 '.flatMap' callbacks returning a tuple",
+    expected: "SC1090 '.flatMap' callbacks returning a tuple with optional or rest positions",
   },
   {
     row: row(
