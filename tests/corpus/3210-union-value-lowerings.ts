@@ -11,7 +11,10 @@ type Err = { kind: "err"; count: number; label: string; reason: string };
 type Result = Ok | Err;
 
 class Node1 {
-  constructor(readonly id: number) {}
+  readonly id: number;
+  constructor(id: number) {
+    this.id = id;
+  }
 }
 
 const results: Result[] = [
