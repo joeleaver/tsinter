@@ -142,7 +142,7 @@ const REFUSALS: { id: string; src: string; message: RegExp }[] = [
   { id: "x6-wider-record-unshift", src: "const wide = { n: 1, extra: \"x\" };\nconst rs: { n: number }[] = [];\nrs.unshift(wide);\nwide.n = 2;\nconsole.log(rs[0]!.n);", message: /would hold a COPY where JavaScript shares the object.*SEMANTICS\.md S125/ },
 ];
 
-function expectRow(row: Row, got: Out, node: Out, trapText: string): void {
+function expectRow(row: Row, got: Out, node: Out): void {
   if (row.fence === undefined) {
     expect(node.exitCode).toBe(0);
     expect(got).toEqual(node);
@@ -151,7 +151,8 @@ function expectRow(row: Row, got: Out, node: Out, trapText: string): void {
   expect(node.exitCode).toBe(0);
   expect(got.stdout).toBe(row.fence.stdout);
   expect(got.exitCode).toBe(1);
-  const stderr = trapText !== "" && got.stderr.endsWith(trapText) ? got.stderr.slice(0, -trapText.length) : got.stderr;
+  // a fence's line is its whole report on both lanes (GH #585)
+  const stderr = got.stderr;
   expect(stderr).toMatch(row.fence.stderr);
 }
 
@@ -159,7 +160,7 @@ describe("Step 2B: stdlib members (wasm lane vs Node)", () => {
   test.for(ROWS.map((r) => [r.id, r] as const))("%s", async ([id, row]) => {
     const file = join(scratch, `${id}.ts`);
     writeFileSync(file, row.src + "\n");
-    expectRow(row, await wasmRun(id, file, row.fence !== undefined), nodeRun(file), "");
+    expectRow(row, await wasmRun(id, file, row.fence !== undefined), nodeRun(file));
   });
 });
 
@@ -167,7 +168,7 @@ describe("Step 2B: stdlib members (wasm-native lane vs Node)", () => {
   test.for(ROWS.map((r) => [r.id, r] as const))("%s", async ([id, row]) => {
     const file = join(scratch, `${id}-n.ts`);
     writeFileSync(file, row.src + "\n");
-    expectRow(row, await nativeRun(id, file), nodeRun(file), "RuntimeError: unreachable\n");
+    expectRow(row, await nativeRun(id, file), nodeRun(file));
   }, 600_000);
 });
 

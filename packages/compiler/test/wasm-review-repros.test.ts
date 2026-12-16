@@ -1691,7 +1691,7 @@ t(() => "a".repeat("x")); t(() => "a".repeat("2"));`,
   },
 ];
 
-function expectRow(row: Row, got: Out, node: Out, trapText: string): void {
+function expectRow(row: Row, got: Out, node: Out): void {
   if (row.fence === undefined) {
     if (row.fsHost === true) expect({ stdout: got.stdout, exitCode: got.exitCode }).toEqual({ stdout: node.stdout, exitCode: node.exitCode });
     else expect(got).toEqual(node);
@@ -1700,7 +1700,8 @@ function expectRow(row: Row, got: Out, node: Out, trapText: string): void {
   expect(node.exitCode).toBe(0);
   expect(got.stdout).toBe(row.fence.stdout);
   expect(got.exitCode).toBe(1);
-  const stderr = trapText !== "" && got.stderr.endsWith(trapText) ? got.stderr.slice(0, -trapText.length) : got.stderr;
+  // a fence's line is its whole report on both lanes (GH #585)
+  const stderr = got.stderr;
   if (typeof row.fence.stderr === "string") expect(stderr).toBe(row.fence.stderr);
   else expect(stderr).toMatch(row.fence.stderr);
 }
@@ -1709,7 +1710,7 @@ describe("the GH #86 review's repros (wasm lane)", () => {
   test.for(ROWS.filter((r) => r.fsHost !== true).map((r) => [r.id, r] as const))("%s", async ([id, row]) => {
     const file = join(scratch, `${id}.${row.ext}`);
     writeFileSync(file, row.src + "\n");
-    expectRow(row, await wasmRun(id, file, row.fence !== undefined, row.dynamic === true), nodeRun(file), "");
+    expectRow(row, await wasmRun(id, file, row.fence !== undefined, row.dynamic === true), nodeRun(file));
   });
 });
 
@@ -1717,7 +1718,7 @@ describe("the GH #86 review's repros (wasm-native lane)", () => {
   test.for(ROWS.map((r) => [r.id, r] as const))("%s", async ([id, row]) => {
     const file = join(scratch, `${id}-n.${row.ext}`);
     writeFileSync(file, row.src + "\n");
-    expectRow(row, await nativeRun(id, file, row.dynamic === true), nodeRun(file), "RuntimeError: unreachable\n");
+    expectRow(row, await nativeRun(id, file, row.dynamic === true), nodeRun(file));
   }, 600_000);
 });
 

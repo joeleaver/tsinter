@@ -12,7 +12,9 @@
  * classified: an access inside a linear memory's reservation is wasm's
  * "memory access out of bounds" trap; one in the stack's guard region is a
  * stack overflow; anything else is a runner bug and says so (exit 70).
- * A trap's text is V8's wording (SEMANTICS.md S117 (d)). */
+ * A trap's text is V8's wording (SEMANTICS.md S117 (d)), except after a
+ * run-time fence: its `tsinter: unsupported: …` line is the whole report
+ * (S122), so the trap that follows it prints nothing (`_fenced`, abi.ts). */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <math.h>
@@ -63,6 +65,8 @@ _Noreturn void w_trap(int kind) {
       [W_TRAP_OOM] = "RuntimeError: requested allocation is too large\n",
       [W_TRAP_STACK] = "RangeError: Maximum call stack size exceeded\n",
   };
+  /* a fence's helper sets `_fenced` after printing its line, then traps */
+  if (kind == W_TRAP_UNREACHABLE && w_has__fenced && w_export__fenced()) exit(1);
   if (kind >= 0 && kind < (int)(sizeof msg / sizeof msg[0]) && msg[kind] != NULL) say(msg[kind]);
   exit(1);
 }
