@@ -14555,8 +14555,12 @@ value`, in both printers, and an object spread copies it; `Object.keys`,
 `Object.values`/`entries`, `for…in` and `JSON.stringify` leave it out, and
 a non-enumerable one stays out of printing and spreads. The S159 stops
 above count enumerable symbol-keyed members as members, so a dynamic copy
-or a dynamic deep comparison of a value whose only members are
-symbol-keyed stops by name too, where it would otherwise drop them. A
+(a static `structuredClone` included, which goes through the same copy) or a
+dynamic deep comparison of a value whose only members are symbol-keyed
+stops by name too, where it would otherwise drop them. `structuredClone` of
+a dynamic value holding the view counts its string-keyed members only, as
+Node's clone drops symbol keys, so there a symbol-only value clones as
+Node's does. A
 `delete` through a dynamic view of a named member, symbol- or
 string-keyed, now deletes it from the table, or throws Node's "Cannot
 delete property 'k' of [object Array]" in strict code when it is not
@@ -14565,11 +14569,13 @@ true and left the member in place. Still refused by name: an optional-chain
 read of a symbol-keyed member (SC1090), and `HELD in v`, `Object.hasOwn`,
 `Object.getOwnPropertySymbols`, `Object.getOwnPropertyDescriptor`,
 `Reflect.ownKeys` and `propertyIsEnumerable` on a typed value (SC1090 or
-SC2020; through an `unknown` or `any` value, `in`,
-`getOwnPropertySymbols` and `delete` answer as Node). **Tested by:** corpus
+SC2020; through an `unknown` or `any` value, `in` and `delete` answer as
+Node, and so does `Object.getOwnPropertySymbols` while every symbol-keyed
+member is enumerable: one non-enumerable member stops it by name, as on a
+dynamic object, since its walk sees enumerable keys only). **Tested by:** corpus
 `3175`, `3176` against Node, and
-`packages/compiler/test/array-iface-symbol.test.ts` (AIS-R5, AIS-S1,
-AIS-S2).)*
+`packages/compiler/test/array-iface-symbol.test.ts` (AIS-R5,
+AIS-S1..S4).)*
 
 ## S160 — Object.defineProperty onto an index-signature record: a key naming a member with its own struct slot stops by name, and what the attributes cannot carry stops by name too *(wasm and wasm-native)*
 

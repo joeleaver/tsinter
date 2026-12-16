@@ -2,8 +2,8 @@
  * (frontend array-extras/define.ts, members.ts; Playweft's body.ts) and
  * two-argument Reflect.get (builtins/reflect-get.ts). The corpus programs
  * 3175-3177 run the whole surface against Node; these rows pin the
- * shapes that refuse by name at build time and the S159 stops a copy or
- * a comparison of a symbol-only table meets at run time. */
+ * shapes that refuse by name at build time and the S159 stops a copy, a
+ * comparison or a symbol walk of a table meets at run time. */
 import { describe, test } from "vitest";
 import { checkFenced, checkRefuses, type Row, scratchDir } from "./top10-paperclip-rows.js";
 
@@ -41,7 +41,7 @@ const REFUSALS: { row: Row; expected: string }[] = [
  * counts them, so a dynamic copy or a deep comparison stops by name where
  * it would otherwise drop them. */
 const symDef = `const H = Symbol("h");\nconst a: number[] = [1];\nObject.defineProperty(a, H, { value: 1, enumerable: true });\nconsole.log(a);\n`;
-const STOPS: { row: Row; fence: string }[] = [
+const STOPS: { row: Row; fence: string; out?: string }[] = [
   {
     row: row("AIS-S1 Object.assign({}, a) of a symbol-only table stops by name", `${symDef}console.log(Object.assign({}, a));\n`),
     fence: "a dynamic copy of an array with named members is not supported yet (SEMANTICS.md S159)",
@@ -49,6 +49,15 @@ const STOPS: { row: Row; fence: string }[] = [
   {
     row: row("AIS-S2 deep equality over a symbol-only table stops by name", `import assert from "node:assert";\n${symDef}const d: any = a;\nassert.deepStrictEqual(d, [1]);\nconsole.log("unreached");\n`),
     fence: "deep equality over an array with named members is not supported yet (SEMANTICS.md S159)",
+  },
+  {
+    row: row("AIS-S3 (review) Object.getOwnPropertySymbols through any over a non-enumerable symbol member stops by name", `const H = Symbol("h");\nconst a: number[] = [1];\nObject.defineProperty(a, H, { value: 1 });\nconsole.log(a);\nconst d: any = a;\nconsole.log(Object.getOwnPropertySymbols(d));\n`),
+    fence: "Object.getOwnPropertySymbols over an array with a non-enumerable symbol-keyed named member is not supported yet (SEMANTICS.md S159)",
+    out: "[ 1 ]\n",
+  },
+  {
+    row: row("AIS-S4 a static structuredClone of a symbol-only table stops by name", `${symDef}console.log(structuredClone(a));\n`),
+    fence: "a dynamic copy of an array with named members is not supported yet (SEMANTICS.md S159)",
   },
 ];
 
@@ -58,9 +67,9 @@ describe("array-extending interfaces: symbol-keyed members and Reflect.get", () 
       await checkRefuses(scratch, r, expected);
     });
   }
-  for (const { row: r, fence } of STOPS) {
+  for (const { row: r, fence, out } of STOPS) {
     test(r.id, async () => {
-      await checkFenced(scratch, r, "wasm-native", "[ 1, Symbol(h): 1 ]\n", fence);
+      await checkFenced(scratch, r, "wasm-native", out ?? "[ 1, Symbol(h): 1 ]\n", fence);
     });
   }
 });

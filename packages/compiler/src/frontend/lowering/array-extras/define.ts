@@ -9,8 +9,8 @@
  *
  * The key may be a symbol (Playweft's body.ts tags a layer-name list with
  * a hidden `HELD` member), kept under its reserved key like a dynamic
- * object's symbol key. The key may also be a run-time string (a parameter, as in Playweft's generic
- * `defineField` helper). A key that names an element or an inherited
+ * object's symbol key. The key may also be a run-time string (a
+ * parameter, as in Playweft's generic `defineField` helper). A key that names an element or an inherited
  * Array/Object member (an index, `length`, `map`, `__proto__`) is not a
  * named member: a literal one refuses at build time, a run-time one stops
  * by name when it turns out to be one (SEMANTICS.md S158). The descriptor

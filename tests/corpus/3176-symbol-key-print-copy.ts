@@ -23,6 +23,12 @@ const d: any = c;
 console.log(u, d, { list: c }, [c, [empty]]);
 console.log(Object.keys(c), JSON.stringify(c), [...c], c.slice());
 console.log({ ...c }, { ...d });
+// Node's structuredClone drops symbol keys: a value whose only member is
+// symbol-keyed clones to its elements
+const so: number[] = [7];
+Object.defineProperty(so, HELD, { value: 1, enumerable: true });
+const dso: any = so;
+console.log(structuredClone(dso));
 const quiet: string[] = ["q"];
 Object.defineProperty(quiet, HELD, { value: 5 });
 console.log(quiet, { ...quiet }, { quiet });

@@ -218,7 +218,8 @@ export const structuredClonePart = {
       c.i32Eqz();
       c.ifVoid();
       dyn.viewField(c, (x) => x.localGet(0), VIEW_TOKEN);
-      c.call(this.extrasCountHelper());
+      // Node's clone drops symbol keys: only string-keyed members count
+      c.call(this.extrasCountHelper(true));
       c.ifVoid();
       this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, "structuredClone of an array with named members is not supported yet (SEMANTICS.md S159)"), null);
       c.refNull(dynT);

@@ -100,7 +100,6 @@ export class TplFrozen {
     this.d.keyText(c);
   }
 
-
   /** %w.tpl.assignOnto(arr, src) → arr, or null with the error pending —
    * `Object.assign(arr, src)` onto either frozen array. A nullish source
    * is skipped and a source with no own enumerable key copies nothing
