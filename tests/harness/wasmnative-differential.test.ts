@@ -1144,6 +1144,11 @@ const CLAIM_FLOOR: string[] = [
   // Playweft's mesh.ts: an ambient function's result used directly as a
   // receiver lands in its declared type, as a binding of it does (S115).
   "3170-ambient-call-receiver.ts",
+  // Playweft's body.ts: built-in statics (Number.*, Math.*, parseInt,
+  // String/Number/Boolean) as array-method callbacks.
+  "3171-builtin-number-callbacks.ts",
+  "3172-builtin-math-callbacks.ts",
+  "3173-builtin-converter-callbacks.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",
