@@ -9048,7 +9048,7 @@ island value through the unary plus — on the wasm tier
 `%w.dyn.toNumber`, which `+v` and `-v` on an island value now use too (an own `valueOf` used to be
 ignored there: the unary half of board #251). The binary operators on island values (`+ - * / % **`
 and `< <= > >=`) now convert each operand the same way first, left operand then right, on the wasm tier
-through `%w.dyn.toPrimNum` (board #251's binary half: `o + 1` with an own `valueOf` answering 42 is
+through `%w.dyn.toPrimitive` (board #251's binary half: `o + 1` with an own `valueOf` answering 42 is
 43, as on the native lanes' engine; an own `toString` serves `+` when there is no own `valueOf`; a
 throw propagates before the right operand converts). An object runs
 OrdinaryToPrimitive with the number hint over its `valueOf` / `toString` (a call's throw

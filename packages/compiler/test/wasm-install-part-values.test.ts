@@ -44,7 +44,6 @@ import { dynEqualityPart } from "../src/backend/wasm/dynb/equality.js";
 import { dynDeepEqualPart } from "../src/backend/wasm/dynb/deep-equal.js";
 import { dynToStringPart } from "../src/backend/wasm/dynb/to-string.js";
 import { dynToStringUserPart } from "../src/backend/wasm/dynb/to-string-user.js";
-import { dynToPrimitivePart } from "../src/backend/wasm/dynb/to-primitive.js";
 import { dynErrorStringsPart } from "../src/backend/wasm/dynb/error-strings.js";
 import { dynErrorGuardsPart } from "../src/backend/wasm/dynb/error-guards.js";
 import { dynKeysOrderPart } from "../src/backend/wasm/dynb/keys-order.js";
@@ -162,7 +161,6 @@ describe("the DynBuilder's parts", () => {
     ["dynDeepEqualPart", dynDeepEqualPart],
     ["dynToStringPart", dynToStringPart],
     ["dynToStringUserPart", dynToStringUserPart],
-    ["dynToPrimitivePart", dynToPrimitivePart],
     ["dynErrorStringsPart", dynErrorStringsPart],
     ["dynErrorGuardsPart", dynErrorGuardsPart],
     ["dynKeysOrderPart", dynKeysOrderPart],

@@ -4,6 +4,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrType } from "../../../../../ir/nodes.js";
 import { BUF, LEN } from "../../../vec/layout.js";
+import { DK, DYN_KIND, DYN_REF } from "../../../dynb/layout.js";
 import { UNDEF_F64_BITS } from "../../../undef.js";
 import { Code } from "../../../code.js";
 import { F64, I32 } from "../../../module.js";
@@ -31,14 +32,32 @@ export const libCallMathStringPart = {
           this.emitMath(e.fn.slice("math.".length), e.args);
           return;
         }
-        if (e.fn === "dyn.toNumber" || e.fn === "dyn.numberCall") {
-          // ToNumber over a dyn value (board #263), or Number(value)'s
-          // ToNumeric with a BigInt answer converted (Number(5n) and
-          // Number({valueOf(){return 5n}}) are 5; only ToNumber itself,
-          // unary + and the like, throws on one): either may run an own
+        if (e.fn === "dyn.toNumber") {
+          // ToNumber over a dyn value (board #263): may run an own
           // valueOf/toString, whose throw propagates.
           this.walkExpr(e.args[0]!);
-          code.call(e.fn === "dyn.toNumber" ? this.dynToNumberFn() : this.dynNumberCallFn());
+          if (this.bigModule) {
+            // Number(5n) is 5 (the Number constructor converts a BigInt;
+            // only ToNumber itself — unary +, arithmetic — throws)
+            const d = this.acquireScratch(this.dyn.dynRef());
+            code.localTee(d);
+            code.structGet(this.dyn.dynT(), DYN_KIND);
+            code.i32Const(DK.BIGINT);
+            code.i32Eq();
+            this.openIfResult(F64);
+            code.localGet(d);
+            code.structGet(this.dyn.dynT(), DYN_REF);
+            code.refCast(this.big.bigType);
+            code.call(this.big.toF64());
+            code.else_();
+            code.localGet(d);
+            code.call(this.dynToNumberFn());
+            this.close();
+            this.releaseScratch(this.dyn.dynRef(), d);
+            this.emitPendingCheck();
+            return;
+          }
+          code.call(this.dynToNumberFn());
           this.emitPendingCheck();
           return;
         }

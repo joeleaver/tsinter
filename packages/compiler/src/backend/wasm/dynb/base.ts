@@ -42,7 +42,7 @@ export const dynBasePart = {
    * ToPropertyKey): a string as itself, a symbol as its reserved key
    * (symbols.ts keyStr, SEMANTICS.md S016's symbol-keys amendment); an
    * object or a function first through ToPrimitive with the string hint
-   * (to-primitive.ts), whose symbol answer is that symbol's key; anything else
+   * (toPrimStr), whose symbol answer is that symbol's key; anything else
    * through the catchable ToString — or null with that error pending. */
   toPropertyKey(): number {
     return this.cached("toPropertyKey", [this.dynRef()], [this.deps.strRef()], (idx) => {
@@ -63,7 +63,7 @@ export const dynBasePart = {
       });
       this.arm(c, K, [DK.OBJ, DK.FUNC], () => {
         c.localGet(0);
-        c.call(this.toPrimitive("string"));
+        c.call(this.toPrimStr());
         c.localTee(P);
         c.refIsNull();
         c.ifVoid();
