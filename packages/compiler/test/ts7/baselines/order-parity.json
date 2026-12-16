@@ -7455,6 +7455,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/diagnostics/builtin-callback-values.ts": {
+   "order": [
+    "<repo>/tests/diagnostics/builtin-callback-values.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/diagnostics/catch-bindings.ts": {
    "order": [
     "<repo>/tests/diagnostics/catch-bindings.ts"
@@ -9285,6 +9291,24 @@
   "<repo>/tests/corpus/3170-ambient-call-receiver.ts": {
    "order": [
     "<repo>/tests/corpus/3170-ambient-call-receiver.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3171-builtin-number-callbacks.ts": {
+   "order": [
+    "<repo>/tests/corpus/3171-builtin-number-callbacks.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3172-builtin-math-callbacks.ts": {
+   "order": [
+    "<repo>/tests/corpus/3172-builtin-math-callbacks.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3173-builtin-converter-callbacks.ts": {
+   "order": [
+    "<repo>/tests/corpus/3173-builtin-converter-callbacks.ts"
    ],
    "diags": []
   }
