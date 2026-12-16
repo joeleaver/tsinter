@@ -304,7 +304,10 @@ export const dynAssignPart = {
       // case needed here.)
       this.arm(c, K, [DK.ARR, DK.STR, DK.BYTES], () => {
         c.localGet(1);
-        c.i32Const(2); // ENTRIES
+        // ENTRIES, with the symbol-keyed ones after the string keys (an
+        // array's extras table may hold an enumerable symbol member, which
+        // the copy carries as Node's does)
+        c.i32Const(2 | (this.symLive ? 8 : 0));
         c.call(this.objWalk());
         c.localSet(PAIRS);
         this.arrLen(c, (x) => this.arrPayload(x, (y) => y.localGet(PAIRS)));

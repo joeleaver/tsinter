@@ -3,8 +3,9 @@
  * "... n more items"), as `key: value` entries of the same list, so the
  * one width and line-break rule lays out both. The printer of a core type
  * a pass found extras on (LowererMode.extrasLive) walks the table's own
- * keys into the frame after its elements; every other printer is as it
- * was. */
+ * keys into the frame after its elements (the enumerable string keys,
+ * then the enumerable symbol keys, printed `Symbol(desc): value`); every
+ * other printer is as it was. */
 import { BOOL, DYN, F64, STRING, typeKey, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import type { Lowerer } from "../lowerer.js";
 
@@ -33,6 +34,7 @@ export function extrasEntries(
     { id: "xks.0", name: "xks", type: DYN, mutable: false },
     { id: "xn.0", name: "xn", type: F64, mutable: true },
     { id: "xi.0", name: "xi", type: F64, mutable: true },
+    { id: "xp.0", name: "xp", type: DYN, mutable: false },
     { id: "xk.0", name: "xk", type: STRING, mutable: false },
   ];
   const xt = (): IrExpr => ref("xt.0", { kind: "jsval" });
@@ -40,6 +42,7 @@ export function extrasEntries(
   const xks = (): IrExpr => ref("xks.0", DYN);
   const xi = (): IrExpr => ref("xi.0", F64);
   const xk = (): IrExpr => ref("xk.0", STRING);
+  const xp = (): IrExpr => ref("xp.0", DYN);
   const keyGet = (key: IrExpr, from: IrExpr): IrExpr => ({ kind: "dynKeyGet", key, value: from, type: DYN, loc });
   const stmts: IrStmt[] = [
     { kind: "varDecl", localId: "xt.0", init: { kind: "arrExtras", value: v(), type: { kind: "jsval" }, loc }, loc },
@@ -49,7 +52,7 @@ export function extrasEntries(
       cond: { kind: "jsOp", op: "truthy", args: [xt()], type: BOOL, loc } as IrExpr,
       then: [
         { kind: "varDecl", localId: "xd.0", init: { kind: "dynFromJsval", value: xt(), type: DYN, loc }, loc },
-        { kind: "varDecl", localId: "xks.0", init: { kind: "libCall", fn: "dyn.objKeys", args: [xd()], type: DYN, loc }, loc },
+        { kind: "varDecl", localId: "xks.0", init: { kind: "libCall", fn: "dyn.objEntriesSym", args: [xd()], type: DYN, loc }, loc },
         { kind: "assign", localId: "xn.0", value: { kind: "dynCheck", value: keyGet(str("length"), xks()), type: F64, loc }, loc },
         {
           kind: "for",
@@ -57,14 +60,12 @@ export function extrasEntries(
           cond: { kind: "bin", op: "<", left: xi(), right: ref("xn.0", F64), type: BOOL, loc },
           update: { kind: "assign", localId: "xi.0", value: { kind: "bin", op: "+", left: xi(), right: num(1), type: F64, loc }, loc },
           body: [
-            {
-              kind: "varDecl",
-              localId: "xk.0",
-              init: { kind: "dynCheck", value: keyGet({ kind: "toString", operand: xi(), type: STRING, loc }, xks()), type: STRING, loc },
-              loc,
-            },
+            // the walk's [key, value] pair: a symbol's reserved key is
+            // printed (insp.key), never read back through a keyed read
+            { kind: "varDecl", localId: "xp.0", init: keyGet({ kind: "toString", operand: xi(), type: STRING, loc }, xks()), loc },
+            { kind: "varDecl", localId: "xk.0", init: { kind: "dynCheck", value: keyGet(str("0"), xp()), type: STRING, loc }, loc },
             entry(
-              cat(cat({ kind: "libCall", fn: "insp.key", args: [xk()], type: STRING, loc }, str(": ")), child(keyGet(xk(), xd()))),
+              cat(cat({ kind: "libCall", fn: "insp.key", args: [xk()], type: STRING, loc }, str(": ")), child(keyGet(str("1"), xp()))),
               { kind: "boolLit", value: false, type: BOOL, loc },
             ),
           ],
@@ -84,7 +85,7 @@ export function extrasEntries(
 export function noExtras(L: Lowerer, t: IrType, v: IrExpr, loc: SrcLoc): IrExpr | null {
   if (!L.extrasLive.has(typeKey(t))) return null;
   const tbl: IrExpr = { kind: "arrExtras", value: v, type: { kind: "jsval" }, loc };
-  const keys: IrExpr = { kind: "libCall", fn: "dyn.objKeys", args: [{ kind: "dynFromJsval", value: tbl, type: DYN, loc }], type: DYN, loc };
+  const keys: IrExpr = { kind: "libCall", fn: "dyn.objEntriesSym", args: [{ kind: "dynFromJsval", value: tbl, type: DYN, loc }], type: DYN, loc };
   const len: IrExpr = {
     kind: "dynCheck",
     value: { kind: "dynKeyGet", key: { kind: "strLit", value: "length", type: STRING, loc }, value: keys, type: DYN, loc },

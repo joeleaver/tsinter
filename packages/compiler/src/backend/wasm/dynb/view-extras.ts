@@ -89,6 +89,7 @@ export const dynViewExtrasPart = {
     this.om.reject(c, (x) => {
       this.deps.lit(x, "Cannot assign to read only property '");
       x.localGet(K);
+      this.keyText(x);
       x.call(concat);
       this.deps.lit(x, "' of object '[object Array]'");
       x.call(concat);

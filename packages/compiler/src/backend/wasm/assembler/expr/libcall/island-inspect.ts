@@ -143,8 +143,25 @@ export const libCallIslandInspectPart = {
           // formatProperty's key arm over a RUNTIME string — bare
           // identifier, `['__proto__']`, or the quoting ladder. Never
           // throws.
+          // A symbol's reserved key (an array's symbol-keyed member,
+          // array-extras/inspect.ts) prints as `Symbol(desc)`, Node 24's
+          // spelling.
           this.walkExpr(e.args[0]!);
-          code.call(this.insp.key());
+          if (this.dyn.symLive) {
+            const k = this.acquireScratch(this.strRef);
+            code.localTee(k);
+            code.call(this.dyn.reservedKey());
+            this.openIfResult(this.strRef);
+            code.localGet(k);
+            code.call(this.dyn.symKeyText());
+            code.else_();
+            code.localGet(k);
+            code.call(this.insp.key());
+            this.close();
+            this.releaseScratch(this.strRef, k);
+          } else {
+            code.call(this.insp.key());
+          }
           return;
         }
         if (e.fn === "insp.buffer") {

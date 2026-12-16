@@ -368,6 +368,23 @@ export const dynKeysOrderPart = {
         this.deps.fence(c, (x) => this.deps.lit(x, "Object.getOwnPropertySymbols over an object with a non-enumerable symbol-keyed property is not supported yet"));
         c.end();
       }
+      // The same for an array-extending interface's value seen through a
+      // view: its non-enumerable named members live in its extras table
+      // (view-extras.ts), which the walk below sees only the enumerable
+      // members of (SEMANTICS.md S159).
+      if (this.objModelLive && this.viewExtrasOn()) {
+        this.viewExtras(c, (x) => x.localGet(0));
+        c.localTee(8);
+        c.refIsNull();
+        c.i32Eqz();
+        c.ifVoid();
+        c.localGet(8);
+        c.call(this.om.hiddenHasSymKey());
+        c.ifVoid();
+        this.deps.fence(c, (x) => this.deps.lit(x, "Object.getOwnPropertySymbols over an array with a non-enumerable symbol-keyed named member is not supported yet (SEMANTICS.md S159)"));
+        c.end();
+        c.end();
+      }
       const KS = 1;
       const A = 2;
       const N = 3;
@@ -421,7 +438,7 @@ export const dynKeysOrderPart = {
       c.end();
       c.end();
       this.boxArr(c, (x) => x.localGet(OUT));
-      this.mb.setBody(idx, [this.dynRef(), this.arrRef(), I32, I32, this.deps.strRef(), { kind: "ref", nullable: true, typeIndex: this.deps.sym!.symType() }, this.arrRef()], c.bytes());
+      this.mb.setBody(idx, [this.dynRef(), this.arrRef(), I32, I32, this.deps.strRef(), { kind: "ref", nullable: true, typeIndex: this.deps.sym!.symType() }, this.arrRef(), this.dynRef()], c.bytes());
     });
   },
 

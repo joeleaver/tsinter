@@ -27,6 +27,7 @@ import { lowerEnumAccess } from "../lower-enums.js";
 import { expandoMemberRead } from "../lower-expando.js";
 import { lowerUnionKeyedRead } from "./field-read.js";
 import { symbolFieldTarget } from "./field-target.js";
+import { lowerArrayExtrasSymbolRead } from "../array-extras/members.js";
 import { checkedDynKeyGet, inheritedKeyReadHelper } from "./keyed-reads.js";
 import { armKeyedRead } from "../dyn-arm-keyed.js";
 import { bindOnce } from "./operands.js";
@@ -139,6 +140,10 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
     if (L.mapTypeOf(L.typeOf(expr.argumentExpression))?.kind === "symbol") {
       const target = symbolFieldTarget(L, expr);
       if (target) return L.maybeNarrow(L.fieldGetExpr(target, locOf(expr), expr), expr);
+      // A symbol-keyed named member of an array-extending interface (an
+      // array's extras table: array-extras/members.ts).
+      const extra = lowerArrayExtrasSymbolRead(L, expr);
+      if (extra) return L.maybeNarrow(extra, expr);
       // A dynamic receiver: the symbol's reserved key, through the keyed
       // read (objmodel/keys.ts symbolKeyOf; stream-chain's `o?.[sym]`).
       if (L.sharedDynamic && !L.engine) {

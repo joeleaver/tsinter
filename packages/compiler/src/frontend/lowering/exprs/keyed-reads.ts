@@ -227,11 +227,17 @@ export function checkedDynKeyGet(L: Lowerer, e0: IrExpr): IrExpr {
   // A program's runtime string key: the reserved symbol-key prefix stops
   // by name (objmodel/keys.ts guardDynKey; a symbol's own key passes).
   let e = e0;
-  if (e.kind === "dynKeyGet" && L.sharedDynamic && !(e.key.kind === "libCall" && e.key.fn === "sym.keyStr")) {
+  const symKey = e.kind === "dynKeyGet" && e.key.kind === "libCall" && e.key.fn === "sym.keyStr";
+  if (e.kind === "dynKeyGet" && L.sharedDynamic && !symKey) {
     const guarded = guardDynKeyLoc(L, e.key);
     if (guarded !== e.key) e = { ...e, key: guarded };
   }
   if (e.kind !== "dynKeyGet" || !L.sharedDynamic || e.optional) return e;
+  // A symbol value's own key (a user symbol: no well-known symbol is a
+  // value on this tier, symbols.ts) names no inherited member of any
+  // receiver, so the read is an own read (S015's user-symbol amendment):
+  // `(x as any)[sym]` on a plain array or a number is undefined, as in Node.
+  if (symKey) return e;
   // A JavaScript source keeps the JS lane's own-members answer (S015's
   // body; U1b parity): the fence is U1a's TypeScript amendment.
   if (isJsSourceFileName(e.loc.file)) return e;

@@ -213,6 +213,7 @@ export const omSetPart = {
         this.reject(c, (x) => {
           this.lit(x, "Cannot set property ");
           x.localGet(1);
+          this.d.keyText(x);
           this.concat(x);
           this.lit(x, " of ");
           this.concat(x);
@@ -233,6 +234,7 @@ export const omSetPart = {
         this.reject(c, (x) => {
           this.lit(x, "Cannot assign to read only property '");
           x.localGet(1);
+          this.d.keyText(x);
           this.concat(x);
           this.lit(x, "' of object '");
           this.concat(x);
@@ -279,6 +281,7 @@ export const omSetPart = {
         this.reject(c, (x) => {
           this.lit(x, "Cannot add property ");
           x.localGet(1);
+          this.d.keyText(x);
           this.concat(x);
           this.lit(x, ", object is not extensible");
           this.concat(x);
