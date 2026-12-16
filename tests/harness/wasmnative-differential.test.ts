@@ -1144,6 +1144,9 @@ const CLAIM_FLOOR: string[] = [
   // Playweft's mesh.ts: an ambient function's result used directly as a
   // receiver lands in its declared type, as a binding of it does (S115).
   "3170-ambient-call-receiver.ts",
+  // Playweft's body.ts: a class view's method takes, in a record or array
+  // parameter, a value shared from that type by reference (S115).
+  "3180-class-view-method-composite-param.ts",
   // S156 classes amendment: Playweft's body.ts / vehicle.ts freeze a class
   // and its prototype; the queries on both sides.
   "3186-freeze-class-queries.ts",
