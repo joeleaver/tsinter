@@ -58,17 +58,56 @@ export function lowerToIr(
   options: LowerOptions = {},
 ): LowerResult {
   // Narrowing after calls (narrowing-setup.ts): with the overlay on, every
-  // pass below lowers the overlay's program.
-  const narrowing = setUpNarrowing(program, options);
-  try {
-    const r = lowerSetUp(narrowing, entry, moduleOrder, options);
-    return narrowing.overlayStats === undefined ? r : { ...r, narrowingOverlay: narrowing.overlayStats };
-  } finally {
-    narrowing.dispose();
+  // pass below lowers the overlay's program. A lowering that refuses what
+  // the widened reads made of the code lowers again with the reads behind
+  // its refusals put back (unit N4, §5.2 of
+  // docs/design/narrowing-after-calls.md): each round puts back at least
+  // one read, so the rounds end, at the latest with every read put back.
+  let narrowing = setUpNarrowing(program, options);
+  // --dynamic: modules reachable only through dynamic import() of the
+  // program's own files join the compiled graph here, ONCE, before any
+  // pass constructs (nothing calls their %init at startup — the import()
+  // site's namespace builder does, on the engine microtask, Node's
+  // evaluation point for them). Inadmissible static cycles inside the
+  // added subgraph are minted here and handed to the EMIT pass: the
+  // discovery pass's diagnostics are discarded by design, and after this
+  // extension of the shared array no later pass re-walks the subgraph —
+  // nor does a later lowering round (the overlay's program shares the
+  // original's source files, so the subgraph is the same in every round),
+  // which gets these same diagnostics.
+  const dynamicCycleDiags: ScrDiagnostic[] = [];
+  if (options.dynamic ?? false) {
+    try {
+      appendDynamicImportModules(narrowing.program, moduleOrder, (cycle, reason) => {
+        dynamicCycleDiags.push(
+          unsupportedDiag("SC1016", { file: entry.fileName, start: 0, end: 0 }, `circular imports (${cycle}; ${reason})`),
+        );
+      });
+    } catch (e) {
+      narrowing.dispose();
+      throw e;
+    }
+  }
+  for (;;) {
+    let back: ts.Node[] = [];
+    try {
+      const r = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options);
+      if (r.module === null) back = narrowing.putBackFor(r.diagnostics);
+      if (back.length === 0) return narrowing.overlayStats === undefined ? r : { ...r, narrowingOverlay: narrowing.overlayStats };
+    } finally {
+      narrowing.dispose();
+    }
+    narrowing = narrowing.next(back);
   }
 }
 
-function lowerSetUp(narrowing: NarrowingSetup, entry: ts.SourceFile, moduleOrder: ts.SourceFile[], options: LowerOptions): LowerResult {
+function lowerSetUp(
+  narrowing: NarrowingSetup,
+  entry: ts.SourceFile,
+  moduleOrder: ts.SourceFile[],
+  dynamicCycleDiags: readonly ScrDiagnostic[],
+  options: LowerOptions,
+): LowerResult {
   const program = narrowing.program;
   const dynamic = options.dynamic ?? false;
   // The one dynamic world (units U1a/U1b): `any`, `unknown` and `object`
@@ -80,22 +119,6 @@ function lowerSetUp(narrowing: NarrowingSetup, entry: ts.SourceFile, moduleOrder
   // the one world.
   const sharedDynamic = !(dynamic && programHasJsSource(program, moduleOrder));
   const startupCrash = options.startupCrash ?? null;
-  // --dynamic: modules reachable only through dynamic import() of the
-  // program's own files join the compiled graph here, ONCE, before any
-  // pass constructs (nothing calls their %init at startup — the import()
-  // site's namespace builder does, on the engine microtask, Node's
-  // evaluation point for them). Inadmissible static cycles inside the
-  // added subgraph are minted here and handed to the EMIT pass: the
-  // discovery pass's diagnostics are discarded by design, and after this
-  // extension of the shared array no later pass re-walks the subgraph.
-  const dynamicCycleDiags: ScrDiagnostic[] = [];
-  if (dynamic) {
-    appendDynamicImportModules(program, moduleOrder, (cycle, reason) => {
-      dynamicCycleDiags.push(
-        unsupportedDiag("SC1016", { file: entry.fileName, start: 0, end: 0 }, `circular imports (${cycle}; ${reason})`),
-      );
-    });
-  }
   const narrowingFacts = narrowing.facts;
   const discovery = (): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
     sharedDynamic,

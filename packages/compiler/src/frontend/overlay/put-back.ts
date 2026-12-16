@@ -1,7 +1,9 @@
 /* What still needs its narrowing (docs/design/narrowing-after-calls.md
  * §5.2): an error the overlay has and the original does not, outside the
- * inserted text, is a widened read the code needed narrowed. The read
- * behind it is put back, in this order of preference:
+ * inserted text, is a widened read the code needed narrowed; so is a
+ * refusal of the lowering of the overlay's typing (unit N4,
+ * putBackForRefusals). The read behind it is put back, in this order of
+ * preference:
  *
  *   1. the widened reads in the failing expression (the smallest
  *      expression around the error, within its statement, that has some);
@@ -70,6 +72,28 @@ function codeFiles(program: ts.Program): ts.SourceFile[] {
     .getSourceFiles()
     .filter((sf) => !sf.isDeclarationFile)
     .sort((a, b) => (a.fileName < b.fileName ? -1 : a.fileName > b.fileName ? 1 : 0));
+}
+
+/** The widened reads to put back for the refusals of a lowering of the
+ * overlay's typing (unit N4): the same choice as for a checker error, at
+ * each refusal's place. The lowering walks the original program, so a
+ * refusal's place is the original's. Never empty while any read is
+ * widened and a refusal was made: a refusal the widening did not cause
+ * (the original's lowering refuses it too) ends in every read put back,
+ * which is the original's typing, refused the same. */
+export function putBackForRefusals(
+  refusals: readonly { readonly loc: { readonly file: string; readonly start: number } }[],
+  program: ts.Program,
+  widened: ReadonlySet<ts.Node>,
+  checker: ts.TypeChecker,
+): ts.Node[] {
+  const out = new Set<ts.Node>();
+  for (const d of refusals) {
+    const file = program.getSourceFile(d.loc.file);
+    const reads = file === undefined ? [...widened] : putBackFor({ file, pos: d.loc.start, code: 0 }, widened, checker);
+    for (const r of reads) out.add(r);
+  }
+  return [...out];
 }
 
 /** The widened reads to put back for one error (never empty while any

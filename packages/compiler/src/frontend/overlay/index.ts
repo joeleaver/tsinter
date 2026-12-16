@@ -7,7 +7,8 @@
  * rewrite.ts    which reads can be widened, the overlay text, positions
  * translate.ts  original node ↔ overlay node
  * checker.ts    the facade the lowering asks: original nodes, overlay answers
- * put-back.ts   the reads whose widening the checker rejects
+ * put-back.ts   the reads whose widening the checker, or the lowering,
+ *               rejects
  *
  * A program with no stale narrowed read gets no overlay at all: its build
  * is the same as without the flag, byte for byte. Otherwise the rounds run
@@ -30,6 +31,9 @@ export interface OverlayStats {
   widened: number;
   /** Put back by the checker's errors (keeping their narrowing). */
   putBack: number;
+  /** Put back because the lowering refused what their widening made of
+   * the code (lowerToIr's rounds; counted in `putBack` too). */
+  putBackByLowering: number;
   /** Not widenable in place (rewritableWhy), by reason. */
   kept: Record<string, number>;
   /** Overlay programs checked (0: no overlay). */
@@ -42,6 +46,9 @@ export interface Overlay {
   readonly program: ts.Program;
   /** Is this read widened in the overlay (no narrowing to check)? */
   isWidened(node: ts.Node): boolean;
+  /** The reads widened in the overlay, by position (put-back by the
+   * lowering's refusals picks from them). */
+  readonly widened: readonly ts.Node[];
   readonly stats: OverlayStats;
   /** Releases the overlay program and gives the original back its own
    * declared-surface bridge. */
@@ -49,8 +56,14 @@ export interface Overlay {
 }
 
 /** The overlay of `program` for the facts' stale narrowed reads, or null
- * when there are none to widen. */
-export function buildOverlay(program: ts.Program, facts: NarrowingFacts): { overlay: Overlay | null; stats: OverlayStats } {
+ * when there are none to widen. `kept` are reads an earlier build put back
+ * because the lowering refused their widening (lowerToIr): they keep
+ * their narrowing from the first round. */
+export function buildOverlay(
+  program: ts.Program,
+  facts: NarrowingFacts,
+  keptByLowering: ReadonlySet<ts.Node> = new Set(),
+): { overlay: Overlay | null; stats: OverlayStats } {
   const checker = program.getTypeChecker();
   const stale = facts.staleNarrowedReads();
   const kept: Record<string, number> = {};
@@ -74,7 +87,13 @@ export function buildOverlay(program: ts.Program, facts: NarrowingFacts): { over
     }
   }
   if (nested > 0) kept["inside a widened read"] = nested;
-  const stats: OverlayStats = { stale: stale.length, widened: 0, putBack: 0, kept, rounds: 0 };
+  const stats: OverlayStats = { stale: stale.length, widened: 0, putBack: 0, putBackByLowering: 0, kept, rounds: 0 };
+  for (const r of keptByLowering) {
+    if (outer.delete(r)) {
+      stats.putBack++;
+      stats.putBackByLowering++;
+    }
+  }
   if (outer.size === 0) return { overlay: null, stats };
 
   const widened = new Set(outer);
@@ -130,6 +149,7 @@ export function buildOverlay(program: ts.Program, facts: NarrowingFacts): { over
     overlay: {
       program: translated,
       isWidened: (n) => widened.has(n),
+      widened: [...widened],
       stats,
       dispose: () => {
         q.dispose();
