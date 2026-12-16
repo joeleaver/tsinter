@@ -40,5 +40,5 @@
  * pieces); whole-program (the entry point); body, control,
  * variables-memory, numeric and gc (the per-function translation). */
 export type { HostImportSig, WholeOptions } from "./wasm2c/whole-program.js";
-export { Wasm2cHostImportError, wasmModuleToC } from "./wasm2c/whole-program.js";
+export { RUNNER_ENTRIES, Wasm2cHostImportError, wasmModuleToC } from "./wasm2c/whole-program.js";
 export type { AbsHeap, HeapType, Storage, VT } from "./wasm-decode.js";

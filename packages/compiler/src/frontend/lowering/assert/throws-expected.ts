@@ -62,24 +62,37 @@ function regexFlagsGetterOrder(flags: string): string {
   return [..."dgimsuvy"].filter((f) => flags.includes(f)).join("");
 }
 
+/** Strip what does not change which value an expression is: parentheses,
+ * `as` and `<T>` assertions, `satisfies`, and a non-null `!`. */
+function skipValueWrappers(e: ts.Expression): ts.Expression {
+  while (
+    ts.isParenthesizedExpression(e) ||
+    ts.isAsExpression(e) ||
+    ts.isTypeAssertion(e) ||
+    ts.isSatisfiesExpression(e) ||
+    ts.isNonNullExpression(e)
+  ) {
+    e = e.expression;
+  }
+  return e;
+}
+
 /** The flags of a regex VALUE the frontend can see statically: an
  * identifier bound by a `const` declaration whose initializer is a regex
- * literal (through parentheses and type assertions, and through an
- * import's alias). null when the value is anything else — a parameter, a
+ * literal (through parentheses, type assertions, `satisfies` and `!`, and
+ * through an import's alias). null when the value is anything else — a parameter, a
  * property, a `let`, a computed value — whose flags only the run time
  * knows. A const binding always holds the object its literal made, and a
  * regex's flags never change, so the answer is exact. */
 function staticRegexFlagsOf(L: Lowerer, node: ts.Expression): string | null {
-  let e: ts.Expression = node;
-  while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isTypeAssertion(e)) e = e.expression;
+  const e = skipValueWrappers(node);
   if (!ts.isIdentifier(e)) return null;
   let sym = L.resolveValueSymbol(e);
   if (sym && sym.flags & ts.SymbolFlags.Alias) sym = L.checker.getAliasedSymbol(sym);
   const decl = sym ? L.checker.valueDeclarationOf(sym) : undefined;
   if (!decl || !ts.isVariableDeclaration(decl)) return null;
   if ((ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const) === 0) return null;
-  let init = decl.initializer;
-  while (init !== undefined && (ts.isParenthesizedExpression(init) || ts.isAsExpression(init) || ts.isTypeAssertion(init))) init = init.expression;
+  const init = decl.initializer === undefined ? undefined : skipValueWrappers(decl.initializer);
   if (init === undefined || !ts.isRegularExpressionLiteral(init)) return null;
   return init.text.slice(init.text.lastIndexOf("/") + 1);
 }
