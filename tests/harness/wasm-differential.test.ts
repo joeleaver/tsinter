@@ -3635,7 +3635,7 @@ const TIER_FLOOR: string[] = [
   "2758-math-static-raw.ts",
   // Unit G:the binary operators on island values run ToPrimitive over
   // valueOf/toString — own, through the prototype link, an accessor's, a
-  // function's (board #251, %w.dyn.toPrimitive), a promise .catch
+  // function's (board #251, %w.dyn.toPrimNum), a promise .catch
   // handler's `any` reason is the island value itself (board #260), and a
   // .js file under a "type": "module" scope is an ES module (board #281)
   // — new programs passing from their first run: 1085 -> 1089.
@@ -3880,6 +3880,12 @@ const TIER_FLOOR: string[] = [
   // An object key: ToPrimitive with the string hint, a symbol answer
   // its own key (delete, defineProperty, getOwnPropertyDescriptor).
   "3203-delete-dyn-key-toprimitive.ts",
+  // GH #600 / #616: one ToPrimitive for every conversion — String(sym)
+  // is its text, every other ToString of a symbol its TypeError; `+` and
+  // the number hint take a symbol or BigInt answer as a primitive.
+  "3204-symbol-string-call.ts",
+  "3205-dyn-add-toprimitive-symbol-bigint.ts",
+  "3206-dyn-number-hint-symbol-bigint.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",

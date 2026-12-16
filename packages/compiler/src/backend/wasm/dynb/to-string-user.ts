@@ -1,12 +1,12 @@
 /* DynBuilder part: the user-visible string forms: primitive members, the
- * join stack's cycle check, util.format's %s, and String(x) over a
+ * join stack's cycle check, util.format's %s, and ToString over a
  * value's own toString.
  *
  * Installed on DynBuilder.prototype by installPart (dyn.ts). */
 import { Code } from "../code.js";
 import { VEC_LEN, emitArrGetLive } from "../dyn-array.js";
 import { I32 } from "../module.js";
-import { DK, DYN_KIND, DYN_REF, OBJ_PROTO } from "./layout.js";
+import { DK, DYN_KIND, DYN_REF } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -17,8 +17,8 @@ export const dynToStringUserPart = {
    * answers): an object's own member, else its A2 prototype chain's, with
    * an accessor read through its getter (`this` = the object; a getter
    * throw returns `onPending`'s value from the enclosing function); a
-   * function's own property. The emitter's emitPrimMemberGet, here so
-   * toStrUser can share it. */
+   * function's own property. The one member lookup, shared by toStrMember and
+   * ToPrimitive (to-primitive.ts). */
   primMemberInto(c: Code, d: number, m: number, name: string, onPending: (c: Code) => void): void {
     const dynT = this.dynT();
     c.localGet(d);
@@ -282,153 +282,15 @@ export const dynToStringUserPart = {
     });
   },
 
-  /** %w.dyn.toPrimStr(d) → ToPrimitive(d, hint "string"), or null with
-   * the exception pending: an object or a function runs
-   * OrdinaryToPrimitive over its members, own or inherited through an A2
-   * prototype link — a callable `toString` is called with the value as
-   * `this`, then `valueOf`; the first primitive answer (a symbol or a
-   * BigInt included) is the result, a throw propagates, and neither
-   * answering a primitive is Node's "Cannot convert object to primitive
-   * value" TypeError. With no `toString` member to find, the inherited
-   * Object.prototype / Function.prototype member answers its text (toStr),
-   * boxed — except on a null-prototype object, which inherits nothing and
-   * goes on to valueOf. Every other kind comes back as is (an array's
-   * conversion is the caller's: toStrUser joins it). ToString (toStrUser)
-   * and ToPropertyKey (toPropertyKey) both convert through this, so a
-   * symbol answer is a TypeError to one and a symbol key to the other. */
-  toPrimStr(): number {
-    return this.cached("toPrimStr", [this.dynRef()], [this.dynRef()], (idx) => {
-      const dynT = this.dynT();
-      const vec = this.deps.arrVec();
-      const c = new Code();
-      const K = 1;
-      const M = 2;
-      const R = 3;
-      c.localGet(0);
-      c.structGet(dynT, DYN_KIND);
-      c.localTee(K);
-      c.i32Const(DK.OBJ);
-      c.i32Ne();
-      c.localGet(K);
-      c.i32Const(DK.FUNC);
-      c.i32Ne();
-      c.i32And();
-      c.ifVoid();
-      c.localGet(0);
-      c.return_();
-      c.end();
-      /** Calls the FUNC member in M with the value as `this` and no
-       * arguments: a throw returns null; a primitive answer is returned.
-       * An object answer falls through. */
-      const callM = (name: string): void => {
-        c.localGet(0);
-        c.call(this.thisPush());
-        c.localGet(M);
-        c.i32Const(0);
-        c.i32Const(0);
-        c.arrayNewDefault(vec.bufType);
-        c.structNew(vec.struct);
-        this.deps.lit(c, name);
-        c.call(this.callFn());
-        c.localSet(R);
-        c.call(this.thisPop());
-        c.localGet(R);
-        c.refIsNull();
-        c.ifVoid();
-        c.refNull(dynT);
-        c.return_();
-        c.end();
-        // NULL BOOL NUM STR, UNDEF, BIGINT SYMBOL: the primitive kinds.
-        c.localGet(R);
-        c.structGet(dynT, DYN_KIND);
-        c.localTee(K);
-        c.i32Const(DK.STR);
-        c.i32LeU();
-        c.localGet(K);
-        c.i32Const(DK.UNDEF);
-        c.i32Eq();
-        c.i32Or();
-        c.localGet(K);
-        c.i32Const(DK.BIGINT);
-        c.i32Eq();
-        c.i32Or();
-        c.localGet(K);
-        c.i32Const(DK.SYMBOL);
-        c.i32Eq();
-        c.i32Or();
-        c.ifVoid();
-        c.localGet(R);
-        c.return_();
-        c.end();
-      };
-      const mIsFunc = (): void => {
-        c.localGet(M);
-        c.structGet(dynT, DYN_KIND);
-        c.i32Const(DK.FUNC);
-        c.i32Eq();
-      };
-      /** The inherited toString's answer, which runs no user code. */
-      const inherited = (): void => {
-        this.boxStr(c, (x) => {
-          x.localGet(0);
-          x.call(this.toStr());
-        });
-        c.return_();
-      };
-      const onPending = (x: Code): void => x.refNull(dynT);
-      this.primMemberInto(c, 0, M, "toString", onPending);
-      c.localGet(M);
-      c.refIsNull();
-      c.ifVoid();
-      // No toString to find: the inherited one — except on a
-      // null-prototype object, which goes on to valueOf.
-      if (this.deps.nullProtoToStr !== undefined) {
-        c.localGet(K);
-        c.i32Const(DK.OBJ);
-        c.i32Eq();
-        c.ifResult(I32);
-        this.objPayload(c, (x) => x.localGet(0));
-        c.structGet(this.objT(), OBJ_PROTO);
-        this.protoIsNull(c);
-        c.else_();
-        c.i32Const(0);
-        c.end();
-        c.i32Eqz();
-        c.ifVoid();
-        inherited();
-        c.end();
-      } else {
-        inherited();
-      }
-      c.else_();
-      mIsFunc();
-      c.ifVoid();
-      callM("toString");
-      c.end();
-      c.end();
-      this.primMemberInto(c, 0, M, "valueOf", onPending);
-      c.localGet(M);
-      c.refIsNull();
-      c.i32Eqz();
-      c.ifVoid();
-      mIsFunc();
-      c.ifVoid();
-      callM("valueOf");
-      c.end();
-      c.end();
-      // The inherited valueOf answers the object itself.
-      this.deps.throwTypeError(c, (x) => this.deps.lit(x, "Cannot convert object to primitive value"));
-      c.refNull(dynT);
-      this.mb.setBody(idx, [I32, this.dynRef(), this.dynRef()], c.bytes());
-    });
-  },
-
   /** %w.dyn.toStrUser(d) → ToString(d), or null with the exception
-   * pending (GH #134). `String(u)`, `${u}`, a dynamic array's join and
-   * the concatenation operators convert through this: an object or a
-   * function converts its ToPrimitive with the STRING hint (toPrimStr) —
-   * a symbol answer is Node's "Cannot convert a Symbol value to a string"
-   * TypeError. An array is Array.prototype.toString — join(",") — over
+   * pending (GH #134). `${u}`, a dynamic array's join, parseInt's
+   * argument and the concatenation operators convert through this (and
+   * `String(u)`, through stringCall): a symbol — the value itself, or an
+   * object's ToPrimitive answer — is Node's "Cannot convert a Symbol value
+   * to a string" TypeError (GH #600). An object or a function converts its
+   * ToPrimitive with the STRING hint (to-primitive.ts), whose answer —
+   * the object itself when its inherited toString answers — renders
+   * through toStr. An array is Array.prototype.toString — join(",") — over
    * this same conversion of each element (a null or undefined element
    * renders empty). Every other kind runs no user code and is toStr. */
   toStrUser(): number {
@@ -447,13 +309,18 @@ export const dynToStringUserPart = {
       c.localGet(0);
       c.structGet(dynT, DYN_KIND);
       c.localSet(K);
+      const symThrows = (): void => {
+        this.deps.throwTypeError(c, (x) => this.deps.lit(x, "Cannot convert a Symbol value to a string"));
+        c.refNull(this.deps.strType());
+      };
+      this.symArm(c, K, symThrows);
       this.typedArm(c, 0, K, () => {
         c.localGet(0);
         c.call(this.toStr());
       });
       this.arm(c, K, [DK.OBJ, DK.FUNC], () => {
         c.localGet(0);
-        c.call(this.toPrimStr());
+        c.call(this.toPrimitive("string"));
         c.localTee(R);
         c.refIsNull();
         c.ifVoid();
@@ -466,8 +333,7 @@ export const dynToStringUserPart = {
           c.i32Const(DK.SYMBOL);
           c.i32Eq();
           c.ifVoid();
-          this.deps.throwTypeError(c, (x) => this.deps.lit(x, "Cannot convert a Symbol value to a string"));
-          c.refNull(this.deps.strType());
+          symThrows();
           c.return_();
           c.end();
         }
@@ -563,7 +429,6 @@ declare module "../dyn.js" {
     joinLeave: (typeof dynToStringUserPart)["joinLeave"];
     fmtSUser: (typeof dynToStringUserPart)["fmtSUser"];
     toStrMember: (typeof dynToStringUserPart)["toStrMember"];
-    toPrimStr: (typeof dynToStringUserPart)["toPrimStr"];
     toStrUser: (typeof dynToStringUserPart)["toStrUser"];
   }
 }

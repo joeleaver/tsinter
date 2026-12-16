@@ -1,9 +1,9 @@
 /* The dyn kinds whose ECMA-262 ToNumber throws (7.1.4: a Symbol or a BigInt
  * argument is a TypeError), with V8's messages. %w.dyn.toNumber — the
- * conversion unary `+`, ToLength and Number() of a non-BigInt ride —
- * raises each as a catchable TypeError before it converts anything. The
- * BigInt kind exists only in a module that holds bigints; there Number()'s
- * own BigInt conversion is taken before %w.dyn.toNumber is reached. */
+ * conversion unary `+` and ToLength ride — raises each as a catchable
+ * TypeError before it converts anything. The BigInt kind exists only in a
+ * module that holds bigints; there Number() (%w.dyn.numberCall) converts a
+ * BigInt to a double instead, and only a symbol throws. */
 import { DK } from "./dynb/layout.js";
 
 /** [dyn kind, TypeError message] for every kind ToNumber refuses. */

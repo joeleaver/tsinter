@@ -224,6 +224,7 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   "dyn.toStringCoerce",
   // ToNumber over a dyn object calls its own valueOf/toString (board #263).
   "dyn.toNumber",
+  "dyn.numberCall",
   "child.kill",
   // The caller's lookup runs synchronously inside the connect call — a
   // throw there propagates like Node's.
