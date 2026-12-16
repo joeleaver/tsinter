@@ -9287,6 +9287,24 @@
     "<repo>/tests/corpus/3170-ambient-call-receiver.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/3175-symbol-key-held.ts": {
+   "order": [
+    "<repo>/tests/corpus/3175-symbol-key-held.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3176-symbol-key-print-copy.ts": {
+   "order": [
+    "<repo>/tests/corpus/3176-symbol-key-print-copy.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3177-reflect-get.ts": {
+   "order": [
+    "<repo>/tests/corpus/3177-reflect-get.ts"
+   ],
+   "diags": []
   }
  }
 }

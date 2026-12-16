@@ -77,7 +77,7 @@ export class TplFrozen {
         x.i32Or();
         x.ifResult(this.strRef());
         deps.lit(x, "Cannot assign to read only property '");
-        x.localGet(1);
+        this.pushKeyText(x, 1);
         x.call(concat);
         deps.lit(x, "' of object '[object Array]'");
         x.call(concat);
@@ -96,19 +96,10 @@ export class TplFrozen {
   /** Push key local `k` as V8's error messages spell it: a symbol's
    * reserved key as `Symbol(desc)`, any other key as itself. */
   private pushKeyText(c: Code, k: number): void {
-    if (!this.d.symLive) {
-      c.localGet(k);
-      return;
-    }
     c.localGet(k);
-    c.call(this.d.reservedKey());
-    c.ifResult(this.strRef());
-    c.localGet(k);
-    c.call(this.d.symKeyText());
-    c.else_();
-    c.localGet(k);
-    c.end();
+    this.d.keyText(c);
   }
+
 
   /** %w.tpl.assignOnto(arr, src) → arr, or null with the error pending —
    * `Object.assign(arr, src)` onto either frozen array. A nullish source

@@ -255,8 +255,9 @@ export const extrasPart = {
     return idx;
   },
 
-  /** `%w.extrasCount(eqref) → i32`: how many named members the static
-   * value `eqref` is has (0 with no table). */
+  /** `%w.extrasCount(eqref) → i32`: how many enumerable named members,
+   * string- or symbol-keyed, the static value `eqref` has (0 with no
+   * table). */
   extrasCountHelper(): number {
     let h = helpers.get(this);
     if (h === undefined) helpers.set(this, (h = {}));
@@ -274,7 +275,9 @@ export const extrasPart = {
     c.i32Const(0);
     c.else_();
     c.localGet(1);
-    c.i32Const(2);
+    // an enumerable symbol-keyed member counts too (bit 8): Node copies,
+    // clones, compares and prints it like a string-keyed one
+    c.i32Const(dyn.symLive ? 2 | 8 : 2);
     c.call(dyn.objWalk());
     c.localSet(1);
     dyn.arrLen(c, (x) => {

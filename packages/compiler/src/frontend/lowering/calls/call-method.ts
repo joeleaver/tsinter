@@ -20,6 +20,7 @@ import { lowerChildStreamMethodCall, lowerProcStreamMethodCall } from "../builti
 import { lowerDirentMethodCall, lowerWatcherMethodCall } from "../builtins/fs-watch-dirent.js";
 import { lowerPerfHooksCall } from "../builtins/fn-values.js";
 import { lowerReflectApplyCall } from "../builtins/reflect-apply.js";
+import { lowerReflectGetCall } from "../builtins/reflect-get.js";
 import { lowerArrayCopyWithin, lowerArrayFill } from "../stdlib-members/array-length-fill.js";
 import { lowerArrayMemberExtra } from "../stdlib-members/arrays.js";
 import { lowerStringFromCodePoint, lowerStringMemberExtra } from "../stdlib-members/strings.js";
@@ -72,6 +73,8 @@ export function lowerMemberMethodCall(L: Lowerer, expr: CallThroughMember): IrEx
     // Reflect.apply of a builtin rest-parameter fn (fixtures.js's
     // fixturesPath idiom) — before the stdlib member fence claims it.
     lowerReflectApplyCall(L, expr, expr.expression) ??
+    // Reflect.get(target, key): the keyed read (builtins/reflect-get.ts).
+    lowerReflectGetCall(L, expr, expr.expression) ??
     L.lowerNumberStaticCall(expr, expr.expression) ??
     L.lowerDateCall(expr, expr.expression) ??
     L.lowerTextCodecCall(expr, expr.expression) ??

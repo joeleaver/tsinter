@@ -106,6 +106,10 @@ export type IrLibFnErrorObject =
    * spelled with a symbol's reserved prefix stops by name (dyn.ts
    * keyGuard); any other key passes through. */
   | "dyn.keyGuard"
+  /** A property key's text in Node's messages: a symbol's reserved string
+   * becomes `Symbol(desc)`, any other key passes through (dynb/kinds.ts
+   * keyText). Never throws. */
+  | "dyn.keyText"
   /** Object.getOwnPropertySymbols over a dynamic value: its symbol-keyed
    * own properties' symbols, in insertion order (dyn.ts ownSymbols). */
   | "dyn.ownSymbols"
@@ -122,6 +126,12 @@ export type IrLibFnErrorObject =
    * empty array; null/undefined throw Node's catchable TypeError
    * ("Cannot convert undefined or null to object"). */
   | "dyn.objKeys"
+  /** The own enumerable [key, value] pairs of a checked-dynamic object, as
+   * dyn.objEntries lists them, then its symbol-keyed ones (the key is the
+   * symbol's reserved key, symbols.ts keyStr) in insertion order: an
+   * array's extras table printed as Node's formatList does
+   * (array-extras/inspect.ts). */
+  | "dyn.objEntriesSym"
   | "dyn.hasOwn"
   | "dyn.assign"
   /** The object REST copy over a dynamic source (`const { a, ...rest } =

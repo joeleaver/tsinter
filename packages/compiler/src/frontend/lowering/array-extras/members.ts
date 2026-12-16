@@ -12,7 +12,9 @@
  *     other Object.assign form keeps its refusal. */
 import * as ts from "../../ts7/adapter.js";
 import type { IrExpr, IrStmt } from "../../../ir/nodes.js";
-import { JSVAL, typeKey } from "../../../ir/nodes.js";
+import { DYN, JSVAL, STRING, typeKey } from "../../../ir/nodes.js";
+import { checkedDynKeyGet } from "../exprs/keyed-reads.js";
+import { asDynOperand } from "../exprs/unary.js";
 import type { Lowerer } from "../lowerer.js";
 import { isStrictCodeAt } from "../calls/fn-decls.js";
 import { PROTO_NAMES, arrayIfaceOf, type ArrayIface } from "../../types/array-iface.js";
@@ -46,6 +48,55 @@ export function lowerArrayExtrasRead(L: Lowerer, expr: ts.PropertyAccessExpressi
   const [decl, v] = bindLocal(L, recv, "%xr");
   const read = extraGet(L, v(), expr.name.text, L.irTypeOf(expr), loc);
   return { kind: "seqExpr", stmts: [decl], result: read, type: read.type, loc };
+}
+
+/** The extra of `recv`'s array-extending interface type that the symbol
+ * key `key` names (a member declared `readonly [HELD]: number` read as
+ * `recv[HELD]`), matched by the key's checker symbol; else null. */
+function symbolExtraOf(L: Lowerer, recv: ts.Expression, key: ts.Expression): ts.Symbol | null {
+  if (!L.sharedDynamic || L.engine) return null;
+  const a = arrayIfaceOfType(L, L.typeOf(recv));
+  const keySym = a === null || !ts.isIdentifier(key) ? undefined : L.resolveValueSymbol(key);
+  if (a === null || keySym === undefined) return null;
+  for (const p of a.extras.values()) {
+    for (const d of L.checker.declarationsOf(p)) {
+      const n = (d as { name?: ts.Node }).name;
+      if (n === undefined || !ts.isComputedPropertyName(n) || !ts.isIdentifier(n.expression)) continue;
+      if (L.resolveValueSymbol(n.expression) === keySym) return p;
+    }
+  }
+  return null;
+}
+
+/** The symbol-keyed read hook (element access with a symbol key): the
+ * table's [[Get]] under the symbol's reserved key, converted to the
+ * member's declared type (S159), as `lowerArrayExtrasRead` reads a named
+ * member. Null when the key names no declared extra. */
+export function lowerArrayExtrasSymbolRead(L: Lowerer, expr: ts.ElementAccessExpression): IrExpr | null {
+  if (symbolExtraOf(L, expr.expression, expr.argumentExpression) === null) return null;
+  const loc = at(expr);
+  if (expr.questionDotToken !== undefined) {
+    L.unsupported("SC1090", expr, "an optional-chain read of a symbol-keyed named member of an array-extending interface");
+  }
+  const recv = L.lowerExpr(expr.expression);
+  const key = L.lowerExpr(expr.argumentExpression);
+  if (key.type.kind !== "symbol") {
+    L.unsupported("SC1090", expr.argumentExpression, `a symbol-keyed named member read with a key that lowers to '${L.fmt(key.type)}'`);
+  }
+  // A receiver that lowered dynamic (a parameter typed `unknown`, narrowed
+  // by a type guard) is the array's view, whose keyed read consults the
+  // table (dynb/view-extras.ts): the dynamic object's symbol-keyed read.
+  if (recv.type.kind === "dyn" || recv.type.kind === "jsval") {
+    const symKey: IrExpr = { kind: "libCall", fn: "sym.keyStr", args: [key], type: STRING, loc } as IrExpr;
+    return checkedDynKeyGet(L, { kind: "dynKeyGet", key: symKey, value: asDynOperand(recv), type: DYN, loc });
+  }
+  if (!coreValue(L, recv)) {
+    L.unsupported("SC1090", expr.expression, `a symbol-keyed named member read off a value that lowers to '${L.fmt(recv.type)}', not its array or tuple core`);
+  }
+  const [declR, v] = bindLocal(L, recv, "%xr");
+  const [declK, k] = bindLocal(L, key, "%xk");
+  const read = extraGet(L, v(), k(), L.irTypeOf(expr), loc);
+  return { kind: "seqExpr", stmts: [declR, declK], result: read, type: read.type, loc };
 }
 
 /** The write hook: `recv.name = value` as a statement. */

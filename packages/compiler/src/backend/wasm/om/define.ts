@@ -57,6 +57,7 @@ export const omDefinePart = {
           this.throwType(c, (x) => {
             this.lit(x, "Cannot redefine property: ");
             x.localGet(1);
+            this.d.keyText(x);
             this.concat(x);
           });
           void msgKey;
@@ -93,6 +94,7 @@ export const omDefinePart = {
         this.throwType(c, (x) => {
           this.lit(x, "Cannot define property ");
           x.localGet(1);
+          this.d.keyText(x);
           this.concat(x);
           this.lit(x, ", object is not extensible");
           this.concat(x);

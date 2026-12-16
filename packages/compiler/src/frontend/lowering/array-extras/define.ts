@@ -7,7 +7,9 @@
  * define property k, object is not extensible") come from the code that
  * already answers them for dynamic objects. The result is `t` itself.
  *
- * The key may be a run-time string (a parameter, as in Playweft's generic
+ * The key may be a symbol (Playweft's body.ts tags a layer-name list with
+ * a hidden `HELD` member), kept under its reserved key like a dynamic
+ * object's symbol key. The key may also be a run-time string (a parameter, as in Playweft's generic
  * `defineField` helper). A key that names an element or an inherited
  * Array/Object member (an index, `length`, `map`, `__proto__`) is not a
  * named member: a literal one refuses at build time, a run-time one stops
@@ -165,19 +167,28 @@ export function lowerArrayExtrasDefine(L: Lowerer, call: ts.CallExpression, memb
   }
   const [declT, t] = bindLocal(L, target, "%xd");
   noteExtrasCore(L, target.type);
+  // A symbol key is its reserved property key (sym.keyStr, as
+  // objmodel/keys.ts symbolKeyOf), the form the table's store keeps it in.
   const key0 = L.lowerExpr(keyNode);
-  if (key0.type.kind !== "string") {
-    L.unsupported("SC1090", keyNode, `${what} with a key of type '${L.fmt(key0.type)}' (only a string key is supported)`);
+  if (key0.type.kind !== "string" && key0.type.kind !== "symbol") {
+    L.unsupported("SC1090", keyNode, `${what} with a key of type '${L.fmt(key0.type)}' (only a string or symbol key is supported)`);
   }
-  const [declK, k] = bindLocal(L, key0, "%xk");
-  const stmts: IrStmt[] = [declT, declK];
+  const symKey = key0.type.kind === "symbol";
+  const [declS, s] = bindLocal(L, key0, "%xk");
+  const [declK, k] = symKey
+    ? bindLocal(L, { kind: "libCall", fn: "sym.keyStr", args: [s()], type: STRING, loc: key0.loc } as IrExpr, "%xks")
+    : [declS, s];
+  // The key as V8's messages spell it: `Symbol(desc)` for a symbol.
+  const keyText = (): IrExpr => (symKey ? { kind: "libCall", fn: "sym.toString", args: [s()], type: STRING, loc } as IrExpr : k());
+  const stmts: IrStmt[] = symKey ? [declT, declS, declK] : [declT, declK];
   const values: { key: string; v: () => IrExpr }[] = [];
   for (const m of members) {
     const [d, v] = bindLocal(L, L.jsvalIn(L.lowerExpr(m.value), m.value), "%xv");
     stmts.push(d);
     values.push({ key: m.key, v });
   }
-  if (lit === null) {
+  // A symbol is never an index or an inherited member's name (S158).
+  if (lit === null && !symKey) {
     const line = ts.getLineAndCharacterOfPosition(call.getSourceFile(), call.getStart()).line + 1;
     const message = `${what} with a key that is ${S158_WHAT} (SEMANTICS.md S158) is not supported yet [SC1090 at ${loc.file}:${line}]`;
     stmts.push({ kind: "exprStmt", expr: reservedKeyGuard(L, k(), message, loc), loc });
@@ -195,7 +206,7 @@ export function lowerArrayExtrasDefine(L: Lowerer, call: ts.CallExpression, memb
         {
           kind: "if",
           cond: cmp(">=", { kind: "typedLevel", value: t(), type: F64, loc } as IrExpr, num(1, loc), loc),
-          then: [throwType(defineMessage(k(), loc), loc)],
+          then: [throwType(defineMessage(keyText(), loc), loc)],
           else_: [
             { kind: "assign", localId: tbl.id, value: js("objLit", [], loc), loc },
             { kind: "exprStmt", expr: { kind: "arrExtras", value: t(), table: tb(), type: VOID, loc }, loc },

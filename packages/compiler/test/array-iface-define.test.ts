@@ -107,7 +107,7 @@ const REFUSALS: { row: Row; expected: string }[] = [
   },
   {
     row: row("AID-R5 a key that is not a string refuses by name", `const a: number[] = [1];\nconst k: number = 1.5;\nObject.defineProperty(a, k, { value: 0 });\nconsole.log(a);\n`),
-    expected: "Object.defineProperty onto an array or tuple with a key of type 'number' (only a string key is supported)",
+    expected: "Object.defineProperty onto an array or tuple with a key of type 'number' (only a string or symbol key is supported)",
   },
   {
     row: row("AID-R6 Object.values over a member whose declared type the result does not hold refuses by name", `interface L extends Array<number> { tag: string }\nconst l: L = Object.assign([1], { tag: "x" });\nconsole.log(Object.values<number>(l));\n`),

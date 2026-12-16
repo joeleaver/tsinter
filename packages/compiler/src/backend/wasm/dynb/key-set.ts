@@ -346,6 +346,7 @@ export const dynKeySetPart = {
       this.deps.lit(c, " (setting '");
       c.call(concat);
       c.localGet(1);
+      this.keyText(c);
       c.call(concat);
       this.deps.lit(c, "')");
       c.call(concat);
@@ -353,6 +354,7 @@ export const dynKeySetPart = {
       c.else_();
       this.deps.lit(c, "Cannot create property '");
       c.localGet(1);
+      this.keyText(c);
       c.call(concat);
       this.deps.lit(c, "' on ");
       c.call(concat);
@@ -427,6 +429,7 @@ export const dynKeySetPart = {
         c.ifVoid();
         this.deps.lit(c, "Cannot assign to read only property '");
         c.localGet(1);
+        this.keyText(c);
         c.call(concat);
         this.deps.lit(c, "' of string '");
         c.call(concat);

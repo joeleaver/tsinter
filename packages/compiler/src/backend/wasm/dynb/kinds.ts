@@ -73,6 +73,27 @@ export const dynKindsPart = {
     });
   },
 
+  /** The key on the stack as V8's error messages spell it: a symbol's
+   * reserved key as `Symbol(desc)`, any other key as itself. A module that
+   * holds no symbol has no reserved key, so the key stays as it is. */
+  keyText(c: Code): void {
+    if (!this.symLive) return;
+    c.call(
+      this.cached("keyText", [this.deps.strRef()], [this.deps.strRef()], (idx) => {
+        const c2 = new Code();
+        c2.localGet(0);
+        c2.call(this.reservedKey());
+        c2.ifResult(this.deps.strRef());
+        c2.localGet(0);
+        c2.call(this.symKeyText());
+        c2.else_();
+        c2.localGet(0);
+        c2.end();
+        this.mb.setBody(idx, [], c2.bytes());
+      }),
+    );
+  },
+
   /** Param `p`'s BIGINT payload, as the `$big` struct. */
   bigPayload(c: Code, p: number): void {
     c.localGet(p);
@@ -114,6 +135,7 @@ declare module "../dyn.js" {
     boxSym: (typeof dynKindsPart)["boxSym"];
     symToStr: (typeof dynKindsPart)["symToStr"];
     symKeyText: (typeof dynKindsPart)["symKeyText"];
+    keyText: (typeof dynKindsPart)["keyText"];
     bigPayload: (typeof dynKindsPart)["bigPayload"];
     bigFence: (typeof dynKindsPart)["bigFence"];
     boxBig: (typeof dynKindsPart)["boxBig"];
