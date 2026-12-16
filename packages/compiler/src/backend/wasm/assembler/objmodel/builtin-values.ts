@@ -4,7 +4,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { A_C, A_E, A_W, HAS_CONF, HAS_ENUM, HAS_GET, HAS_VALUE, HAS_WRITABLE } from "../../om/layout.js";
-import { DK, DYN_KIND, DYN_REF } from "../../dynb/layout.js";
+import { DK, DYN_KIND } from "../../dynb/layout.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
 import { F64, I32 } from "../../module.js";
@@ -466,25 +466,11 @@ export const objmodelBuiltinValuesPart = {
       pending();
       dyn.boxStr(c, (x) => x.localGet(S));
     } else if (name === "Number") {
-      if (this.bigModule) {
-        // Number(5n) is 5: the Number FUNCTION converts a BigInt (only
-        // ToNumber itself — unary +, arithmetic — throws).
-        c.localGet(A);
-        c.structGet(dynT, DYN_KIND);
-        c.i32Const(DK.BIGINT);
-        c.i32Eq();
-        c.ifVoid();
-        dyn.boxNum(c, (x) => {
-          x.localGet(A);
-          x.structGet(dynT, DYN_REF);
-          x.refCast(this.big.bigType);
-          x.call(this.big.toF64());
-        });
-        c.return_();
-        c.end();
-      }
+      // Number(5n) is 5: the Number FUNCTION converts a BigInt, its
+      // argument or its ToPrimitive answer (only ToNumber itself — unary
+      // +, arithmetic — throws).
       c.localGet(A);
-      c.call(this.dynToNumberFn());
+      c.call(this.dynNumberCallFn());
       c.localSet(N);
       pending();
       dyn.boxNum(c, (x) => x.localGet(N));

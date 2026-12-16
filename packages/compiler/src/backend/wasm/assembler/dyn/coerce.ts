@@ -92,10 +92,35 @@ export const dynCoercePart = {
    * (an object whose inherited toString answers renders through it). */
   dynToNumberFn(): number {
     if (this.dynToNumberIdx !== null) return this.dynToNumberIdx;
+    const idx = this.mb.declareFunc(this.mb.funcType([this.dyn.dynRef()], [F64]), "%w.dyn.toNumber");
+    this.dynToNumberIdx = idx;
+    this.emitDynNumberBody(idx, false);
+    return idx;
+  },
+
+  /** `%w.dyn.numberCall(d) -> f64` — `Number(d)` (ECMA-262 21.1.1.1):
+   * ToNumeric, then a BigInt answer is its nearest double. The same
+   * number-hint ToPrimitive as %w.dyn.toNumber, so Number(5n) and
+   * Number({ valueOf() { return 5n } }) are both 5; a symbol answer is
+   * still ToNumber's TypeError. In a module that holds no bigint it is
+   * %w.dyn.toNumber itself. */
+  dynNumberCallFn(): number {
+    if (!this.bigModule) return this.dynToNumberFn();
+    if (this.dynNumberCallIdx !== null) return this.dynNumberCallIdx;
+    const idx = this.mb.declareFunc(this.mb.funcType([this.dyn.dynRef()], [F64]), "%w.dyn.numberCall");
+    this.dynNumberCallIdx = idx;
+    this.emitDynNumberBody(idx, true);
+    return idx;
+  },
+
+  /** The body of %w.dyn.toNumber (`bigToNum` false) or %w.dyn.numberCall
+   * (true, in a module that holds bigints): ToPrimitive with the number
+   * hint, NaN with the exception pending when it threw; then a BigInt
+   * answer is its double (numberCall) and each kind ToNumber refuses
+   * throws; anything else is jsToNumber. */
+  emitDynNumberBody(idx: number, bigToNum: boolean): void {
     const dyn = this.dyn;
     const dynT = dyn.dynT();
-    const idx = this.mb.declareFunc(this.mb.funcType([dyn.dynRef()], [F64]), "%w.dyn.toNumber");
-    this.dynToNumberIdx = idx;
     const c = new Code();
     const P = 1;
     c.localGet(0);
@@ -106,6 +131,19 @@ export const dynCoercePart = {
     c.f64Const(CANONICAL_NAN);
     c.return_();
     c.end();
+    if (bigToNum) {
+      c.localGet(P);
+      c.structGet(dynT, DYN_KIND);
+      c.i32Const(DK.BIGINT);
+      c.i32Eq();
+      c.ifVoid();
+      c.localGet(P);
+      c.structGet(dynT, DYN_REF);
+      c.refCast(this.big.bigType);
+      c.call(this.big.toF64());
+      c.return_();
+      c.end();
+    }
     for (const [kind, message] of toNumberThrowingKinds(this.bigModule)) {
       c.localGet(P);
       c.structGet(dynT, DYN_KIND);
@@ -120,7 +158,6 @@ export const dynCoercePart = {
     c.localGet(P);
     c.call(this.jsToNumberHelper());
     this.mb.setBody(idx, [dyn.dynRef()], c.bytes());
-    return idx;
   },
 
   /** Replaces the dyn in local `l` with its ToPrimitive (number/default
@@ -161,6 +198,8 @@ declare module "../../emitter.js" {
   interface Assembler {
     dynArgStrHelper: (typeof dynCoercePart)["dynArgStrHelper"];
     dynToNumberFn: (typeof dynCoercePart)["dynToNumberFn"];
+    dynNumberCallFn: (typeof dynCoercePart)["dynNumberCallFn"];
+    emitDynNumberBody: (typeof dynCoercePart)["emitDynNumberBody"];
     emitDynToPrimInPlace: (typeof dynCoercePart)["emitDynToPrimInPlace"];
     emitDynNumericSymCheck: (typeof dynCoercePart)["emitDynNumericSymCheck"];
     emitDynToNumericInPlace: (typeof dynCoercePart)["emitDynToNumericInPlace"];

@@ -83,6 +83,7 @@ export class AssemblerDynamicState extends AssemblerHostState {
   idnaField: IdnaBuilder | null = null;
   qsField: QsBuilder | null = null;
   dynToNumberIdx: number | null = null;
+  dynNumberCallIdx: number | null = null;
   urlResolve1Idx: number | null = null;
   uriField: UriBuilder | null = null;
   dateField: DateBuilder | null = null;

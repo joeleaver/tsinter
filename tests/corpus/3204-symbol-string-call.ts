@@ -58,6 +58,20 @@ show("sort two", () => [b, anon].sort());
 const viaStr: any = { toString() { return b; } };
 const viaVal: any = { toString() { return {}; }, valueOf() { return anon; } };
 show("String(viaStr)", () => String(viaStr));
+
+// Symbol.prototype.toString is the descriptive string too, and
+// description is never a ToString; other receivers keep their own.
+show("sym.toString()", () => b.toString());
+show("anon.toString()", () => anon.toString());
+show("elem.toString()", () => xs[0].toString());
+show("sym.toString().length", () => b.toString().length);
+show("description", () => b.description);
+show("anon description", () => anon.description);
+const nAny: any = 255;
+const uAny: any = { toString() { return "U"; } };
+show("num.toString()", () => nAny.toString());
+show("user.toString()", () => uAny.toString());
+show("arr.toString()", () => dynXs.toString());
 show("template viaVal", () => `${viaVal}`);
 
 // A symbol index is a property key, never ToString's TypeError.

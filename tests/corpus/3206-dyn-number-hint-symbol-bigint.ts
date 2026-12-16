@@ -55,3 +55,13 @@ show("sym < big", () => sym < big);
 show("[3] * 2", () => ([3] as any) * 2);
 show("Math.abs(bigVo)", () => Math.abs(bigVo));
 show("Math.max(symVo)", () => Math.max(symVo));
+// Number(value) is ToNumeric, then a BigInt answer becomes a number;
+// a symbol answer is still ToNumber's TypeError.
+show("Number(bigVo)", () => Number(bigVo));
+show("Number(bigTs)", () => Number(bigTs));
+show("Number(big)", () => Number(big));
+show("Number(symVo)", () => Number(symVo));
+show("Number(sym)", () => Number(sym));
+show("map(Number)", () => [bigVo, big, "7"].map(Number));
+const NumCtor: any = (1 as any).constructor;
+show("ctor Number(bigVo)", () => NumCtor(bigVo));

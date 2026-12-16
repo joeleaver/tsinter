@@ -606,8 +606,11 @@ export const libCallDynPart = {
           code.else_();
           // An array's toString is its join, over each element's own
           // conversion (GH #134); no other kind left here runs user code.
+          // A symbol's is Symbol.prototype.toString, its descriptive
+          // string, which stringCall gives (ToString would throw); every
+          // other kind is stringCall's ToString (toStrUser).
           code.localGet(recv);
-          code.call(this.dyn.toStrUser());
+          code.call(this.dyn.stringCall());
           this.emitPendingCheck();
           this.close();
           this.close();

@@ -305,16 +305,18 @@ export function numberOfValue(L: Lowerer, arg: IrExpr, argNode: ts.Node, loc: Sr
   }
   // Step 2B: a checked-dynamic value (`unknown`), and a union of
   // primitive and unit arms (`string | undefined`), take the dyn
-  // tree's own ToNumber — undefined NaN, null 0, booleans 1/0, strings
-  // the StringNumericLiteral grammar, a symbol V8's TypeError.
+  // tree's own Number() — ToNumeric (undefined NaN, null 0, booleans
+  // 1/0, strings the StringNumericLiteral grammar, a symbol V8's
+  // TypeError), with a BigInt, the value's own or its ToPrimitive answer,
+  // converted to its nearest double.
   if (arg.type.kind === "dyn") {
-    return { kind: "libCall", fn: "dyn.toNumber", args: [arg], type: F64, loc };
+    return { kind: "libCall", fn: "dyn.numberCall", args: [arg], type: F64, loc };
   }
   if (arg.type.kind === "union") {
     const arms = L.unions.get(arg.type.unionId)?.arms ?? [];
     const primitive = arms.every((a) => a.kind === "f64" || a.kind === "string" || a.kind === "bool" || a.kind === "undefinedT" || a.kind === "nullT");
     if (primitive && arms.length > 0 && L.dynConvertible(arg.type)) {
-      return { kind: "libCall", fn: "dyn.toNumber", args: [{ kind: "dynFrom", value: arg, type: DYN, loc }], type: F64, loc };
+      return { kind: "libCall", fn: "dyn.numberCall", args: [{ kind: "dynFrom", value: arg, type: DYN, loc }], type: F64, loc };
     }
   }
   L.noLowering(
