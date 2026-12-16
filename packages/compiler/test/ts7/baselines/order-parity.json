@@ -9318,6 +9318,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3203-delete-dyn-key-toprimitive.ts": {
+   "order": [
+    "<repo>/tests/corpus/3203-delete-dyn-key-toprimitive.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/diagnostics/freeze-class.ts": {
    "order": [
     "<repo>/tests/diagnostics/freeze-class.ts"
