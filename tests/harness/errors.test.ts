@@ -430,7 +430,7 @@ process.on('__proto__', () => {});
     expect(r.exitCode).toBe(1);
     expect(r.stdout).toBe("");
     expect(r.stderr).toMatch(
-      /^tsinter: unsupported: 'process\.on\("__proto__", \.\.\.\)' is part of the standard library types but has no scriptc lowering yet \[SC2020 at .*process-on-proto\.cjs:2\]\n$/,
+      /^tsinter: unsupported: 'process\.on\("__proto__", \.\.\.\)' is part of the standard library types but has no tsinter lowering yet \[SC2020 at .*process-on-proto\.cjs:2\]\n$/,
     );
   });
 });

@@ -1,4 +1,4 @@
-scriptc coverage tests/coverage-fixtures/dynamic-mix.ts
+tsinter coverage tests/coverage-fixtures/dynamic-mix.ts
 
   statements analyzed   9
   compile statically    5  (55%)

@@ -105,7 +105,7 @@ function visiblySharedInt32Array(L: Lowerer, node: ts.Expression): boolean {
         `Atomics.${member}`,
         call,
         "Atomics.wait(int32Array, idx, expected, timeoutMs) is the supported Atomics surface " +
-          "(scriptc has no threads — wait is the synchronous-sleep idiom, and nothing else has anyone to race)",
+          "(tsinter has no threads — wait is the synchronous-sleep idiom, and nothing else has anyone to race)",
         L.checker.getSymbolAtLocation(access.name),
       );
     }
@@ -113,7 +113,7 @@ function visiblySharedInt32Array(L: Lowerer, node: ts.Expression): boolean {
       L.noLowering(
         `Atomics.wait with ${call.arguments.length} arguments`,
         call,
-        "the timeout is required: without it the wait blocks forever — scriptc has no threads, " +
+        "the timeout is required: without it the wait blocks forever — tsinter has no threads, " +
           "so no notify can ever arrive (Atomics.wait(arr, idx, expected, timeoutMs))",
       );
     }

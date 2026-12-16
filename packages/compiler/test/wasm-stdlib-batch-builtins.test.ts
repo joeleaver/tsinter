@@ -126,7 +126,7 @@ console.log("done");`,
     src: `import assert from "node:assert";
 type R = { a?: number; b: string };
 try { assert.deepEqual({ a: undefined, b: "s" } as R, { b: "s" } as R); console.log("equal"); } catch (e) { console.log("not equal", (e as Error).name); }`,
-    refusedMsg: "'assert.deepEqual' is typed by @types/node but has no scriptc lowering yet",
+    refusedMsg: "'assert.deepEqual' is typed by @types/node but has no tsinter lowering yet",
   },
   {
     id: "SB-42 a null WeakRef or register target throws Node's TypeError (an 'any' null, `null as any`, JSON's null); a dynamic object still registers",

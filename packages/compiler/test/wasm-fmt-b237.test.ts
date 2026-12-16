@@ -52,7 +52,7 @@ const J = 'function j(s: string): string { return [s].join(""); }';
 /** The fence line. The fence lives in a per-shape format helper shared by
  * every call site of that shape, so it names no single line (GH #86). */
 const fence = (what: string): string =>
-  `tsinter: unsupported: '${what}' is part of the standard library types but has no scriptc lowering yet [SC2020 at a util.format argument]\n`;
+  `tsinter: unsupported: '${what}' is part of the standard library types but has no tsinter lowering yet [SC2020 at a util.format argument]\n`;
 
 test("FMT-FENCE-01: %o over an array-carrying argument refuses by name when it meets it (GH #86: the fence ends the program)", async () => {
   const r = await runRowTrap("fence01", [

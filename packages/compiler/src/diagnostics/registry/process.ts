@@ -84,7 +84,7 @@ export function packageTypingDiag(lowered: ScrDiagnostic): ScrDiagnostic {
   return {
     code: "SC0006",
     message:
-      "this code type-checks under its own package's tsconfig, but scriptc lowers the whole " +
+      "this code type-checks under its own package's tsconfig, but tsinter lowers the whole " +
       `program under the entry's type-shaping options, where it does not: ${lowered.message}`,
     loc: lowered.loc,
     hint:
@@ -97,7 +97,7 @@ export function strictNullChecksFloorDiag(configFile: string): ScrDiagnostic {
   return {
     code: "SC0002",
     message:
-      "this project's tsconfig disables strictNullChecks, which scriptc requires " +
+      "this project's tsconfig disables strictNullChecks, which tsinter requires " +
       "(null and undefined are modeled as distinct static types; without the knob " +
       "every type silently includes them)",
     loc: { file: configFile, start: 0, end: 0 },

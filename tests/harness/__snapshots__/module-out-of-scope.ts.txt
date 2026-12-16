@@ -30,7 +30,7 @@ module-out-of-scope.ts:7:24 - error SC0001: Cannot find name 'domain'. Do you ne
     |                        ^~~~~~~~
   8 | import { DatabaseSync } from "node:sqlite";
 
-module-out-of-scope.ts:8:1 - error SC1010: the 'node:sqlite' module (it wraps the SQLite library bundled into the node executable, and scriptc binaries bundle no SQLite engine) is not supported yet
+module-out-of-scope.ts:8:1 - error SC1010: the 'node:sqlite' module (it wraps the SQLite library bundled into the node executable, and tsinter binaries bundle no SQLite engine) is not supported yet
 
   7 | import { create } from "domain";
   8 | import { DatabaseSync } from "node:sqlite";
@@ -46,7 +46,7 @@ module-out-of-scope.ts:8:30 - error SC0001: Cannot find name 'node:sqlite'. Do y
     |                              ^~~~~~~~~~~~~
   9 | import { HTTPParser } from "_http_common";
 
-module-out-of-scope.ts:9:1 - error SC1010: the '_http_common' module (a Node-internal module: it exposes Node's own implementation objects, which the scriptc runtime does not replicate) is not supported yet
+module-out-of-scope.ts:9:1 - error SC1010: the '_http_common' module (a Node-internal module: it exposes Node's own implementation objects, which the tsinter runtime does not replicate) is not supported yet
 
    8 | import { DatabaseSync } from "node:sqlite";
    9 | import { HTTPParser } from "_http_common";

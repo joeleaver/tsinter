@@ -121,7 +121,7 @@ describe("INC-28 U1 child_process — host-free rows", () => {
     return res.ok ? "ok" : res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ");
   }
   const fenceMsg = (name: string): string =>
-    `SC2020 '${name} without an encoding whose result is used (without an encoding, Node returns a Buffer)' is part of the standard library types but has no scriptc lowering yet`;
+    `SC2020 '${name} without an encoding whose result is used (without an encoding, Node returns a Buffer)' is part of the standard library types but has no tsinter lowering yet`;
   const fenceRows: [string, string, string, string][] = [
     ["N-FENCE-01", "an encoding-less execSync whose result is bound to a const refuses by name — SINGLE-EDIT: the fence removed", 'import { execSync } from "node:child_process";\nconst out = execSync("echo c");\nconsole.log(out.length);\n', fenceMsg("execSync")],
     ["N-FENCE-02", "an encoding-less execFileSync passed to console.log refuses by name — SINGLE-EDIT: the fence removed", 'import { execFileSync } from "node:child_process";\nconsole.log(execFileSync("/bin/echo", ["d"]));\n', fenceMsg("execFileSync")],

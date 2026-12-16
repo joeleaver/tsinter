@@ -23,7 +23,7 @@ regex.ts:11:17 - error SC1090: regex methods as values (call 'test' directly) ar
      |                 ^~~~~~~~
   12 | const maybe: RegExp | undefined = /a/;
 
-regex.ts:15:22 - error SC2020: 'RegExpExecArray.groups' is part of the standard library types but has no scriptc lowering yet
+regex.ts:15:22 - error SC2020: 'RegExpExecArray.groups' is part of the standard library types but has no tsinter lowering yet
 
   14 |   const m = re.exec("2024-07");
   15 |   if (m) console.log(m.groups);
@@ -32,7 +32,7 @@ regex.ts:15:22 - error SC2020: 'RegExpExecArray.groups' is part of the standard 
 
   hint: '.groups' lowers when the match's regex is STATICALLY known — a regex literal, or a const initialized with one (the group-name table is built at compile time) — and the result is a variable assigned only from direct exec/match calls over that one pattern, read in the function that assigns it; here the regex is not statically known (a parameter or a computed value), so its group names are not
 
-regex.ts:19:10 - error SC2020: 'RegExpExecArray.index' is part of the standard library types but has no scriptc lowering yet
+regex.ts:19:10 - error SC2020: 'RegExpExecArray.index' is part of the standard library types but has no tsinter lowering yet
 
   18 | function indexOf(m: RegExpExecArray): number {
   19 |   return m.index;
@@ -41,7 +41,7 @@ regex.ts:19:10 - error SC2020: 'RegExpExecArray.index' is part of the standard l
 
   hint: '.index' reads Node's value on a variable assigned ONLY from direct re.exec(s) / s.match(re) calls (or null) and read in the function that assigns it — while ((m = re.exec(s)) !== null) { ... m.index ... }, and on the const binding of a for-of over s.matchAll(re); here 'm' is a parameter — the exec/match call happened in another function
 
-regex.ts:24:24 - error SC2020: 'RegExpExecArray.input' is part of the standard library types but has no scriptc lowering yet
+regex.ts:24:24 - error SC2020: 'RegExpExecArray.input' is part of the standard library types but has no tsinter lowering yet
 
   23 | const alias = k;
   24 | if (alias) console.log(alias.input);

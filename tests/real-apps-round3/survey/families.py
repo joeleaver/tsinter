@@ -99,7 +99,7 @@ RULES = [
     ("stdlib:node", "Node API member with no lowering (path.parse, process.*, fs.*, stream.*)",
      lambda m, s, c: re.search(r"typed by @types/node", m)),
     ("stdlib:js", "ECMAScript stdlib member with no lowering (reverse, splice/3, substr, toString(radix), Object.assign, new Set(iter), ...)",
-     lambda m, s, c: re.search(r"part of the standard library types but has no scriptc lowering|runs in the embedded dynamic engine|'\.split\(\)' on a|replacement value of this type|Set elements of type|no lowering yet", m)),
+     lambda m, s, c: re.search(r"part of the standard library types but has no tsinter lowering|runs in the embedded dynamic engine|'\.split\(\)' on a|replacement value of this type|Set elements of type|no lowering yet", m)),
     ("closure:capture", "bindings captured through a plain nested function with no static storage",
      lambda m, s, c: re.search(r"captured through a plain nested function", m)),
     ("class:local", "classes declared inside functions, class expressions, mixins",

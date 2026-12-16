@@ -94,7 +94,7 @@ console.log(util.format(cfg.missing, 1));`,
 const cfg: any = JSON.parse("{\\"g\\":\\"%o\\"}");
 console.log("before");
 console.log(util.format(cfg.g, [1]));`,
-    fence: { text: /'util\.format %o over arrays' is part of the standard library types but has no scriptc lowering yet/, stdout: "before\n" },
+    fence: { text: /'util\.format %o over arrays' is part of the standard library types but has no tsinter lowering yet/, stdout: "before\n" },
   },
 ];
 

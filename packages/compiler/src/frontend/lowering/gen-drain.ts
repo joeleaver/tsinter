@@ -77,7 +77,7 @@ export function genDrainCall(L: Lowerer, gen: IrExpr & { type: GenType }, outEle
         { kind: "while", cond: { kind: "boolLit", value: true, type: BOOL, loc }, body: loop, loc },
         // Doneless iterators never leave the loop; satisfies the
         // all-paths-return rule (the retag-helper convention).
-        { kind: "throw", value: { kind: "strLit", value: "scriptc: internal error: generator drain fell through", type: STRING, loc }, loc },
+        { kind: "throw", value: { kind: "strLit", value: "tsinter: internal error: generator drain fell through", type: STRING, loc }, loc },
       ],
       loc,
     });
