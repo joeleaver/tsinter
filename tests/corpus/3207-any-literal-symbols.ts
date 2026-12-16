@@ -56,3 +56,28 @@ try {
 } catch (err: any) {
   console.log(err.name, err.message);
 }
+
+// A spread literal holding symbols is built in Node's own-key order: each
+// spread copies its source's keys in the source's order, an override keeps
+// the key where it was first created, integer keys come first.
+const rec = { s: e, n: 1 };
+const rec2 = { z: 2, q: Symbol("q") };
+const sp1: any = { ...rec };
+console.log(sp1, Object.keys(sp1).join());
+const sp2: any = { ...rec, ...rec2 };
+console.log(sp2, Object.keys(sp2).join());
+const sp3: any = { ...rec, c: 3 };
+console.log(sp3, Object.keys(sp3).join());
+const sp4: any = { ...rec, s: Symbol("over") };
+console.log(sp4, Object.keys(sp4).join(), sp4.s === e);
+const sp5: any = { ...rec2, ...rec, z: 9 };
+console.log(sp5, Object.keys(sp5).join());
+const sp6: any = { m: 1, v: e, w: "x", u: { ...rec2 } };
+console.log(sp6, Object.keys(sp6).join(), Object.keys(sp6.u).join());
+const inner = { ...rec, x: 1 };
+const sp7: any = { ...inner, y: 2 };
+console.log(sp7, Object.keys(sp7).join());
+const sp8: any = { o: { ...rec }, p: [{ ...rec2 }] };
+console.log(sp8, Object.keys(sp8.o).join(), Object.keys(sp8.p[0]).join());
+const sp9: any = { ...rec, 2: "two", 1: e };
+console.log(sp9, Object.keys(sp9).join());
