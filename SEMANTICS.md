@@ -10170,8 +10170,11 @@ leaving into typed storage follows (d)). So:
   another type) ends the program at the call by name — `Cannot store
   object into the parameter 1 of the method 'get' of a 'G' instance
   shared with dynamic code (it takes only a value shared from a typed
-  '{ … }')` — where Node runs the method with it; a parameter that is a
-  union of several composite arms stops at every call through the view
+  '{ … }')` — where Node runs the method with it (a `T | undefined` or
+  `T | null` parameter stops with the own-view exit's own `Cannot store
+  object into a '{ … }' slot` text); a parameter typed as any other union
+  with a composite arm (several composites, or a composite with a scalar
+  such as `Handle | string`) stops at every call through the view
   (`its parameter 1 (…) takes no dynamic value yet`). Before, such a
   parameter was the copy (d) refuses, so every class with such a method
   refused at compile time wherever its instance crossed into dynamic
