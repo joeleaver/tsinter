@@ -9,6 +9,7 @@ import {
   JSVAL,
   isNodeClassShape,
   isReservedField,
+  isUnitType,
   shapeHasReservedFields,
   typeKey,
   type IrExpr,
@@ -16,7 +17,7 @@ import {
   type SrcLoc,
 } from "../../../ir/nodes.js";
 import { s115Diag } from "./exits.js";
-import { str } from "./shared.js";
+import { isTypedComposite, str } from "./shared.js";
 import { liftField } from "./slots.js";
 import { viewFactory } from "./view-factory.js";
 
@@ -71,28 +72,22 @@ export function viewOf(L: Lowerer, e: IrExpr, loc: SrcLoc, frozen = false): IrEx
   // and anything else as its view.
   const isUndef = (x: IrExpr): boolean =>
     (x.kind === "unitLit" && x.unit === "undefined") || (x.kind === "unionWrap" && isUndef(x.value));
-  if (e.kind === "arrayLit" && !(e.spreads && e.spreads.length > 0)) {
-    return { kind: "jsOp", op: "arrLit", args: e.elems.map((x) => L.jsvalLiftExpr(x, loc)), type: JSVAL, loc };
+  const fresh = freshLiteralForm(L, e);
+  if (fresh === "array") {
+    return { kind: "jsOp", op: "arrLit", args: freshLiteralParts(e).map((x) => L.jsvalLiftExpr(freshPart(L, x), loc)), type: JSVAL, loc };
   }
-  const litShape = e.kind === "recordLit" && e.type.kind === "record" ? L.shapes.get(e.type.shapeId) : undefined;
-  if (e.kind === "recordLit" && e.type.kind === "record" && e.fields.every((f) => !f.overflow && !f.drop && !(litShape ? isReservedField(litShape, f.name) : f.name.startsWith("%")))) {
-    const shape = litShape;
-    if (shape?.tuple) {
-      return { kind: "jsOp", op: "arrLit", args: e.fields.map((f) => L.jsvalLiftExpr(f.value, loc)), type: JSVAL, loc };
+  if (fresh === "object" && e.kind === "recordLit") {
+    const args: IrExpr[] = [];
+    for (const f of e.fields) {
+      if (isUndef(f.value)) continue;
+      // GH #246: a member a spread copied out of a static record
+      // (`{ ...rec }`) is named as that record's view names it: by its
+      // key (S020's GH #140 amendment — exact for a method or an
+      // anonymous function defined there).
+      const spreadMember = f.value.kind === "recordGet" && (f.value as { spreadCopy?: boolean }).spreadCopy === true;
+      args.push({ kind: "jsMarshal", value: str(f.name, loc), type: JSVAL, loc }, spreadMember ? liftField(L, f.value, f.name, loc) : L.jsvalLiftExpr(freshPart(L, f.value), loc));
     }
-    if (shape && !shape.indexValue && !shapeHasReservedFields(shape)) {
-      const args: IrExpr[] = [];
-      for (const f of e.fields) {
-        if (isUndef(f.value)) continue;
-        // GH #246: a member a spread copied out of a static record
-        // (`{ ...rec }`) is named as that record's view names it: by its
-        // key (S020's GH #140 amendment — exact for a method or an
-        // anonymous function defined there).
-        const spreadMember = f.value.kind === "recordGet" && (f.value as { spreadCopy?: boolean }).spreadCopy === true;
-        args.push({ kind: "jsMarshal", value: str(f.name, loc), type: JSVAL, loc }, spreadMember ? liftField(L, f.value, f.name, loc) : L.jsvalLiftExpr(f.value, loc));
-      }
-      return { kind: "jsOp", op: "objLit", args, type: JSVAL, loc };
-    }
+    return { kind: "jsOp", op: "objLit", args, type: JSVAL, loc };
   }
   // A record with accessors — at the top or anywhere inside (a field, an
   // element, a union arm) — has no view. In a JavaScript source it crosses
@@ -106,4 +101,66 @@ export function viewOf(L: Lowerer, e: IrExpr, loc: SrcLoc, frozen = false): IrEx
     return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: e, loc }], result: { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc }, type: JSVAL, loc };
   }
   return { kind: "call", callee: viewFactory(L, e.type, loc), args: [e], type: JSVAL, loc };
+}
+
+/** How viewOf builds `e`: a fresh array or tuple literal as an island
+ * array ("array"), a fresh plain record literal as an island object
+ * ("object"), each part lifted one by one — or, for anything else, null:
+ * the value's view. */
+function freshLiteralForm(L: Lowerer, e: IrExpr): "array" | "object" | null {
+  if (e.kind === "arrayLit") return e.spreads && e.spreads.length > 0 ? null : "array";
+  if (e.kind !== "recordLit" || e.type.kind !== "record") return null;
+  const shape = L.shapes.get(e.type.shapeId);
+  if (!e.fields.every((f) => !f.overflow && !f.drop && !(shape ? isReservedField(shape, f.name) : f.name.startsWith("%")))) return null;
+  if (shape?.tuple) return "array";
+  return shape && !shape.indexValue && !shapeHasReservedFields(shape) ? "object" : null;
+}
+
+/** The parts of a fresh literal (freshLiteralForm non-null), in order. */
+function freshLiteralParts(e: IrExpr): IrExpr[] {
+  if (e.kind === "arrayLit") return e.elems;
+  return e.kind === "recordLit" ? e.fields.map((f) => f.value) : [];
+}
+
+/** A part of a fresh literal as it lifts. The union its siblings' types
+ * make wraps it (`[e, [1, [s]]]`'s parts), but its arm is known here: a
+ * nested fresh literal is that literal itself, built as Node builds it,
+ * never a view of the union's typed arm, and a scalar lifts as itself
+ * (the union's tag switch would only narrow it back). */
+function freshPart(L: Lowerer, x: IrExpr): IrExpr {
+  if (x.kind !== "unionWrap") return x;
+  const v = x.value;
+  if (freshLiteralForm(L, v) !== null) return v;
+  return isTypedComposite(L, v.type) || isUnitType(v.type) || v.type.kind === "union" ? x : v;
+}
+
+/** Does a value of type `t` hold a symbol anywhere a view would reach (the
+ * value itself, a field, an element, a union arm)? */
+function holdsSymbol(L: Lowerer, t: IrType, seen: Set<string>): boolean {
+  if (t.kind === "symbol") return true;
+  const k = typeKey(t);
+  if (seen.has(k)) return false;
+  seen.add(k);
+  if (t.kind === "record") {
+    const shape = L.shapes.get(t.shapeId);
+    if (!shape) return false;
+    return shape.fields.some((f) => holdsSymbol(L, f.type, seen)) || (shape.indexValue !== undefined && holdsSymbol(L, shape.indexValue, seen));
+  }
+  if (t.kind === "array") return holdsSymbol(L, t.elem, seen);
+  if (t.kind === "union") return (L.unions.get(t.unionId)?.arms ?? []).some((a) => holdsSymbol(L, a, seen));
+  return false;
+}
+
+/** Does lifting `e` into an `any` slot reach each symbol it holds BY VALUE
+ * — the value itself, a scalar union's arm, a part of a fresh literal
+ * (GH #627: `const x: any = [Symbol("e")]`) — and never as a slot of a
+ * view? A view's symbol slot would have no write from dynamic code (no
+ * `any` value exits to `symbol`), so typed storage holding symbols keeps
+ * the boundary's named refusal. Only the engine-free one-world lanes give
+ * a symbol a dynamic form (its DK.SYMBOL box); elsewhere none lifts. */
+export function symbolsLiftByValue(L: Lowerer, e: IrExpr): boolean {
+  if (!holdsSymbol(L, e.type, new Set())) return true;
+  if (!L.sharedDynamic || L.engine) return false;
+  if (freshLiteralForm(L, e) !== null) return freshLiteralParts(e).every((p) => symbolsLiftByValue(L, freshPart(L, p)));
+  return !isTypedComposite(L, e.type);
 }

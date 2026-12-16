@@ -3886,6 +3886,10 @@ const TIER_FLOOR: string[] = [
   "3204-symbol-string-call.ts",
   "3205-dyn-add-toprimitive-symbol-bigint.ts",
   "3206-dyn-number-hint-symbol-bigint.ts",
+  // GH #627: a fresh literal's symbols lift into an `any` slot by
+  // reference; GH #623: join's `any` separator is ToString'd at run time.
+  "3207-any-literal-symbols.ts",
+  "3208-join-dynamic-separator.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",
