@@ -1,4 +1,4 @@
-scriptc coverage tests/fixtures/node-types/import-fences.ts
+tsinter coverage tests/fixtures/node-types/import-fences.ts
 
   statements analyzed   4
   compile statically    3  (75%)

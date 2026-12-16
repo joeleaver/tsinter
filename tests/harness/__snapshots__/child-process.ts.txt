@@ -1,4 +1,4 @@
-child-process.ts:10:16 - error SC2020: 'spawn without { stdio: "ignore" }' is part of the standard library types but has no scriptc lowering yet
+child-process.ts:10:16 - error SC2020: 'spawn without { stdio: "ignore" }' is part of the standard library types but has no tsinter lowering yet
 
    9 | // options never silently loses the child's output.
   10 | const noOpts = spawn("/bin/echo");
@@ -7,7 +7,7 @@ child-process.ts:10:16 - error SC2020: 'spawn without { stdio: "ignore" }' is pa
 
   hint: Node's default stdio is "pipe" (streams, no lowering) — pass { stdio: "ignore" } or { stdio: "inherit" } explicitly, or capture with spawnSync
 
-child-process.ts:14:47 - error SC2020: 'spawn with stdio: "pipe"' is part of the standard library types but has no scriptc lowering yet
+child-process.ts:14:47 - error SC2020: 'spawn with stdio: "pipe"' is part of the standard library types but has no tsinter lowering yet
 
   13 | // lowering — each names its gap.
   14 | const piped = spawn("/bin/echo", [], { stdio: "pipe" });

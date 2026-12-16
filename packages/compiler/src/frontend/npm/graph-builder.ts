@@ -370,7 +370,7 @@ export class NpmGraphBuilder {
    * for a throwing module, so every retry throws again, like Node. */
   static nativeAddonStub(key: string): string {
     const msg =
-      `Cannot load native addon '${key}': scriptc binaries cannot load .node addons ` +
+      `Cannot load native addon '${key}': tsinter binaries cannot load .node addons ` +
       `(the island has no process.dlopen)`;
     return `throw Object.assign(new Error(${JSON.stringify(msg)}),{code:"ERR_DLOPEN_FAILED"});\n`;
   }

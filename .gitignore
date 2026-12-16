@@ -20,7 +20,7 @@ dist/
 !tests/fixtures/npm/cases/workspace-copied/members/*/dist/
 !tests/fixtures/npm/cases/workspace-copied/node_modules/*/dist/
 !tests/fixtures/provenance/node_modules/*/dist/
-.scriptc/
+.tsinter/
 *.log
 .DS_Store
 # lazily built engine archives for --dynamic (see packages/runtime/vendor/README.md)

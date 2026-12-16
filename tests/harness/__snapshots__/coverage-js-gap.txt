@@ -1,4 +1,4 @@
-scriptc coverage tests/coverage-fixtures/js-gap/gap.js
+tsinter coverage tests/coverage-fixtures/js-gap/gap.js
 
   statements analyzed   5
   compile statically    5  (100%)

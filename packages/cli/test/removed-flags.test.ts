@@ -31,11 +31,11 @@ function fixture(name: string, text: string): string {
 }
 
 test.each([
-  [["build", "x.ts", "--backend", "c"], "scriptc: --backend c was removed at N4 (native): the C backend is gone; the native build is wasm-native (the default), and --backend takes wasm or wasm-native\n"],
-  [["run", "x.ts", "--backend=llvm"], "scriptc: --backend llvm was removed at N4 (native): the LLVM backend is gone; the native build is wasm-native (the default), and --backend takes wasm or wasm-native\n"],
-  [["coverage", "x.ts", "--backend", "llvm"], "scriptc: --backend llvm was removed at N4 (native): the LLVM backend is gone; the native build is wasm-native (the default), and --backend takes wasm or wasm-native\n"],
-  [["build", "x.c", "--from-c"], "scriptc: --from-c was removed at N4 (native): it linked a C or .ll file against the C runtime, which is gone with the C and LLVM backends\n"],
-  [["build", "x.ts", "--ffi", "m.json"], "scriptc: --ffi was removed at N4 (native): outbound native FFI belonged to the C and LLVM backends; the WasmGC lanes have none\n"],
+  [["build", "x.ts", "--backend", "c"], "tsinter: --backend c was removed at N4 (native): the C backend is gone; the native build is wasm-native (the default), and --backend takes wasm or wasm-native\n"],
+  [["run", "x.ts", "--backend=llvm"], "tsinter: --backend llvm was removed at N4 (native): the LLVM backend is gone; the native build is wasm-native (the default), and --backend takes wasm or wasm-native\n"],
+  [["coverage", "x.ts", "--backend", "llvm"], "tsinter: --backend llvm was removed at N4 (native): the LLVM backend is gone; the native build is wasm-native (the default), and --backend takes wasm or wasm-native\n"],
+  [["build", "x.c", "--from-c"], "tsinter: --from-c was removed at N4 (native): it linked a C or .ll file against the C runtime, which is gone with the C and LLVM backends\n"],
+  [["build", "x.ts", "--ffi", "m.json"], "tsinter: --ffi was removed at N4 (native): outbound native FFI belonged to the C and LLVM backends; the WasmGC lanes have none\n"],
 ])("%j is refused by name", async (args, message) => {
   const r = await cli(args);
   expect(r).toEqual({ code: 1, stdout: "", stderr: message });
@@ -48,7 +48,7 @@ test("a format-1 --lib profile is refused by name, before the entry positional i
     code: 1,
     stdout: "",
     stderr:
-      "scriptc: a format-1 profile (the C static-archive library mode) was removed at N4 (native); --lib builds the WasmGC library mode (--backend wasm), whose profile is format 2 (docs/design/wasm-library-mode.md)\n",
+      "tsinter: a format-1 profile (the C static-archive library mode) was removed at N4 (native); --lib builds the WasmGC library mode (--backend wasm), whose profile is format 2 (docs/design/wasm-library-mode.md)\n",
   });
 });
 

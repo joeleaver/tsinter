@@ -1,11 +1,11 @@
 # Coverage Reports
 
-`scriptc coverage` answers "how much of my program compiles to native code?" It analyzes the program without building it and assigns every statement to a tier. No global scoreboard, no hand-waving: the numbers are for *your* program, and every non-static site is named with an error code.
+`tsinter coverage` answers "how much of my program compiles to native code?" It analyzes the program without building it and assigns every statement to a tier. No global scoreboard, no hand-waving: the numbers are for *your* program, and every non-static site is named with an error code.
 
 ## A fully static program
 
 ```console
-$ scriptc coverage app.ts
+$ tsinter coverage app.ts
 
   statements analyzed   10
   compile statically    10  (100%)
@@ -13,14 +13,14 @@ $ scriptc coverage app.ts
   fully static — this program has no dynamic remainder.
 ```
 
-This is the common case for typed application code: the whole program becomes native code, and a `scriptc build` binary carries no engine.
+This is the common case for typed application code: the whole program becomes native code, and a `tsinter build` binary carries no engine.
 
 ## A program with a dynamic remainder
 
 Import an npm package and the report changes shape:
 
 ```console
-$ scriptc coverage cli.ts
+$ tsinter coverage cli.ts
 
   statements analyzed   4
   compile statically    3  (75%)
@@ -61,10 +61,10 @@ Reading it line by line:
 
 ## The --dynamic view
 
-`scriptc coverage --dynamic` answers a different question: **what would a `--dynamic` build compile, and what still blocks it?**
+`tsinter coverage --dynamic` answers a different question: **what would a `--dynamic` build compile, and what still blocks it?**
 
 ```console
-$ scriptc coverage cli.ts --dynamic
+$ tsinter coverage cli.ts --dynamic
 
   statements analyzed   4
   compile statically    3  (75%)
@@ -80,7 +80,7 @@ The closing line is the actionable verdict: this program builds with `--dynamic`
 When embedded npm code imports Node builtin modules, the `--dynamic` report says so — each builtin the embedded dependency graph reaches, whether it's shimmed inside the engine, and which package wanted it:
 
 ```console
-$ scriptc coverage tool.ts --dynamic
+$ tsinter coverage tool.ts --dynamic
 
   statements analyzed   5
   compile statically    2  (40%)
@@ -101,9 +101,9 @@ The shims are reimplementations inside the engine, not Node itself — see [npm 
 
 ## What the fences mean
 
-Blocker lines carry `SC` codes — the same codes `scriptc build` errors with, so the coverage report and the compiler never disagree. A few common shapes:
+Blocker lines carry `SC` codes — the same codes `tsinter build` errors with, so the coverage report and the compiler never disagree. A few common shapes:
 
-- `'X' is part of the standard library types but has no scriptc lowering yet (SC2020)` — the type checker sees the full standard library, but only the supported surface compiles. The build error at that site includes the supported-alternatives hint.
+- `'X' is part of the standard library types but has no tsinter lowering yet (SC2020)` — the type checker sees the full standard library, but only the supported surface compiles. The build error at that site includes the supported-alternatives hint.
 - `importing 'pkg' requires the embedded dynamic engine (SC2013)` — npm package implementations run in the engine; add `--dynamic` or drop the dependency.
 - `'fetch' runs in the embedded dynamic engine (SC2012)` — island-backed ambient API: typed, callable from your code, executed by the engine.
 - `passing 'unknown' values where 'any' is expected (SC1100)` — the `any`/`unknown` boundary rules; narrow or cast first.
@@ -113,9 +113,9 @@ Blocker lines carry `SC` codes — the same codes `scriptc build` errors with, s
 Coverage only analyzes programs that typecheck. A program with TypeScript errors reports them instead of numbers:
 
 ```console
-$ scriptc coverage broken.ts
+$ tsinter coverage broken.ts
 
-  not analyzable: 1 TypeScript error — fix type errors first (scriptc only analyzes programs that typecheck)
+  not analyzable: 1 TypeScript error — fix type errors first (tsinter only analyzes programs that typecheck)
 ```
 
 This is deliberate: tier assignment is driven by types, so numbers computed over an ill-typed program would be fiction.

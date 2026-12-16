@@ -1,6 +1,6 @@
 # npm Dependencies
 
-npm packages are the dynamic frontier: their shipped JavaScript is untyped, minified, and written against V8. scriptc's answer is the **dynamic island** — an embedded JavaScript engine ([quickjs-ng](https://github.com/quickjs-ng/quickjs), ~620KB) that executes dependency code inside your binary, opted in with `--dynamic`, with every value validated as it crosses back into static code.
+npm packages are the dynamic frontier: their shipped JavaScript is untyped, minified, and written against V8. tsinter's answer is the **dynamic island** — an embedded JavaScript engine ([quickjs-ng](https://github.com/quickjs-ng/quickjs), ~620KB) that executes dependency code inside your binary, opted in with `--dynamic`, with every value validated as it crosses back into static code.
 
 ## The island story
 
@@ -23,7 +23,7 @@ program.parse();
 
 ```console
 $ npm install commander
-$ scriptc build tool.ts --dynamic -o greet
+$ tsinter build tool.ts --dynamic -o greet
 $ ./greet ada --upper
 HELLO, ADA
 ```
@@ -36,13 +36,13 @@ What happened, step by step:
 4. **Execution** — embedded code runs in the engine with full JavaScript semantics: the real `commander`, unmodified.
 5. **The boundary** — values cross by copy, never by reference. Your callback's typed parameters (`name: string`) are validated at call time: if the package passes something that isn't a string, that's a catchable `TypeError`, not memory corruption.
 
-Your own code — the `.action` callback body, the functions it calls — still compiles statically. The engine runs only what must be dynamic, and [`scriptc coverage --dynamic`](/coverage) shows the exact split, including which Node builtins the embedded packages import and whether each is shimmed.
+Your own code — the `.action` callback body, the functions it calls — still compiles statically. The engine runs only what must be dynamic, and [`tsinter coverage --dynamic`](/coverage) shows the exact split, including which Node builtins the embedded packages import and whether each is shimmed.
 
 ## What the island is
 
 - **It's quickjs-ng, not V8.** Embedded dependency code runs correctly but slower than under Node for CPU-bound work. The win is startup, size, memory, and deployment shape — not raw dependency throughput.
 - **Shims, not Node.** Embedded package code that requires builtins (`node:events`, `node:path`, `node:process`, ...) gets faithful in-island implementations, several of which bridge to the same native runtime functions static code uses. The coverage report names every builtin the embedded graph reaches; an unshimmed one is reported, never silently stubbed.
-- **The boundary copies.** A static value flowing into dependency code marshals by value; mutations made by dynamic code are invisible to the static original, and vice versa. Where JS would alias, scriptc copies — a documented [divergence](/limitations).
+- **The boundary copies.** A static value flowing into dependency code marshals by value; mutations made by dynamic code are invisible to the static original, and vice versa. Where JS would alias, tsinter copies — a documented [divergence](/limitations).
 - **`any`-typed code runs there too.** Under `--dynamic`, expressions the checker types as `any` execute in the engine with full JS semantics, and every `any` → static edge is a validated exit.
 - **One engine per process**, created lazily on first use. An island-free `--dynamic` build emits the same code as a static one.
 

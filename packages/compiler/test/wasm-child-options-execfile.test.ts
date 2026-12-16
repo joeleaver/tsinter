@@ -250,7 +250,7 @@ main();`,
       },
     },
     prefix: "ran\n",
-    fence: "'the promisified execFile option 'signal'' is typed by @types/node but has no scriptc lowering yet",
+    fence: "'the promisified execFile option 'signal'' is typed by @types/node but has no tsinter lowering yet",
   },
   {
     row: {
@@ -267,7 +267,7 @@ main();`,
       },
     },
     prefix: "before\n",
-    fence: "'the promisified execFile option 'uid'' is typed by @types/node but has no scriptc lowering yet",
+    fence: "'the promisified execFile option 'uid'' is typed by @types/node but has no tsinter lowering yet",
   },
   {
     row: {
@@ -404,7 +404,7 @@ main();`,
     },
   },
   prefix: '"a\\n"\n',
-  fence: "'the promisified execFile option 'uid'' is typed by @types/node but has no scriptc lowering yet [SC2020 at ",
+  fence: "'the promisified execFile option 'uid'' is typed by @types/node but has no tsinter lowering yet [SC2020 at ",
 });
 
 describe("child_process option records as values — the promisified execFile", () => {

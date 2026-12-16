@@ -160,7 +160,7 @@ describe(`typed-callback boundary (scriptc-only${sanitize ? ", sanitized" : ""})
       "caught:true:ERR_DLOPEN_FAILED\n" +
         "caught:true:ERR_DLOPEN_FAILED\n" +
         "caught:true:ERR_DLOPEN_FAILED\n" +
-        `Cannot load native addon '${addonKey}': scriptc binaries cannot load .node addons (the island has no process.dlopen)\n`,
+        `Cannot load native addon '${addonKey}': tsinter binaries cannot load .node addons (the island has no process.dlopen)\n`,
     );
     expect(res.exitCode).toBe(0);
   }, 120_000);

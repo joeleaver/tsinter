@@ -1,6 +1,6 @@
 # Limitations
 
-Honesty is the product. The static surface is large but not total, and a few behaviors diverge from Node **by design**. This page is the plain-language version; `scriptc coverage` on your program is the real answer for your code, and every blocker it reports is specific and coded. Nothing on this page is silent: everything here is either a compile error or a documented, numbered divergence.
+Honesty is the product. The static surface is large but not total, and a few behaviors diverge from Node **by design**. This page is the plain-language version; `tsinter coverage` on your program is the real answer for your code, and every blocker it reports is specific and coded. Nothing on this page is silent: everything here is either a compile error or a documented, numbered divergence.
 
 ## What doesn't compile (yet)
 
@@ -39,9 +39,9 @@ const results = await Promise.all(jobs); // number[] — compiles
 
 **Type surface**
 
-scriptc typechecks your program in its own type world: the standard `es2025` lib plus its own ambient declarations. In enumerated places those declarations are deliberately different from stock lib or `@types/node`, typed as what actually compiles — `JSON.parse` returns `unknown` (not `any`), `pop()` returns `T` (not `T | undefined`), the Promise executor's reject reason is pinned to `Error`. So "programs that typecheck" means scriptc's type world, and a program clean under its own `tsc` can still be redirected here — but never with a bare type error it can't reproduce: the tightened declarations get a second-chance preflight (a program clean in the project's own type world passes, and the affected sites meet per-site diagnostics with rewrite hints instead), and where the shipped fallback declarations lack a lowering for a stock member (`console.table`, `console.time`, ...), the member is declared anyway so the call lands on SC2020 naming the supported alternative. `console.log`/`info`/`debug`/`error`/`warn` themselves take `unknown` arguments and render with Node's console semantics — strings verbatim, everything else through the static `util.inspect`.
+tsinter typechecks your program in its own type world: the standard `es2025` lib plus its own ambient declarations. In enumerated places those declarations are deliberately different from stock lib or `@types/node`, typed as what actually compiles — `JSON.parse` returns `unknown` (not `any`), `pop()` returns `T` (not `T | undefined`), the Promise executor's reject reason is pinned to `Error`. So "programs that typecheck" means tsinter's type world, and a program clean under its own `tsc` can still be redirected here — but never with a bare type error it can't reproduce: the tightened declarations get a second-chance preflight (a program clean in the project's own type world passes, and the affected sites meet per-site diagnostics with rewrite hints instead), and where the shipped fallback declarations lack a lowering for a stock member (`console.table`, `console.time`, ...), the member is declared anyway so the call lands on SC2020 naming the supported alternative. `console.log`/`info`/`debug`/`error`/`warn` themselves take `unknown` arguments and render with Node's console semantics — strings verbatim, everything else through the static `util.inspect`.
 
-Run `scriptc build` on a file to get the full, current list for that program — the compiler is always more up to date than this page.
+Run `tsinter build` on a file to get the full, current list for that program — the compiler is always more up to date than this page.
 
 ## What diverges by design
 
@@ -75,7 +75,7 @@ A static-tier program otherwise produces byte-identical stdout and the same exit
 
 ## Tooling gaps
 
-- `scriptc run` does not forward extra CLI arguments to the program — `build` and invoke the binary directly.
-- There is no native FFI: `--ffi` was removed with the C and LLVM backends, and `scriptc build --ffi` fails with an error naming it.
+- `tsinter run` does not forward extra CLI arguments to the program — `build` and invoke the binary directly.
+- There is no native FFI: `--ffi` was removed with the C and LLVM backends, and `tsinter build --ffi` fails with an error naming it.
 - Numbers are JS-exact f64 everywhere. Integer inference and ownership analysis — the systems-language performance ceiling — are roadmap, not shipped.
 - Native builds run on Linux only; on macOS and Windows, `--backend wasm` builds a WebAssembly module — see [Platform Support](/platforms).

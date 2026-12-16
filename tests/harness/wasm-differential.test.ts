@@ -10224,7 +10224,7 @@ describe("Unit B diagnostics_channel and AsyncLocalStorage rows", () => {
   test("DCALS-F2 traceCallback over a traced function whose callback parameter declares fewer than two parameters refuses by name (Node: asyncStart 5, ctx.result 5 — the frontend would lower cb(null, 5) with the arguments dropped) — SINGLE-EDIT: lower-builtins.ts traceCallback's arity check", async () => {
     const r = await runDc("main.cjs", arityRefuseSrc);
     expect(r.stdout.toString("utf8")).toBe("");
-    expect(r.stderr.toString("utf8")).toContain("'traceCallback over a function whose callback parameter declares fewer than two parameters' is part of the standard library types but has no scriptc lowering yet");
+    expect(r.stderr.toString("utf8")).toContain("'traceCallback over a function whose callback parameter declares fewer than two parameters' is part of the standard library types but has no tsinter lowering yet");
     expect(r.exitCode).toBe(1);
   }, 60000);
   test("DCALS-R1 a module that uses AsyncLocalStorage and node:net refuses by name at the net call (its callbacks would not carry the frame) — SINGLE-EDIT: dc.ts alsBlockedFamily", async () => {

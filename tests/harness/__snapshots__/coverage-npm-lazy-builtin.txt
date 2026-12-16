@@ -1,4 +1,4 @@
-scriptc coverage tests/fixtures/npm/cases/esbuild-require/main.ts
+tsinter coverage tests/fixtures/npm/cases/esbuild-require/main.ts
 
   statements analyzed   2
   compile statically    1  (50%)

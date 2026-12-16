@@ -32,7 +32,7 @@
 ## expr: 111 root sites (111 reached, cascades included)
     65 es5:proto          e.g. F SC1090 node_modules/expr-eval/dist/bundle.js:26 Instruction.prototype.toString = function () { -- assignment to non-variables are not supported yet
     17 op:any             e.g. F SC1043 node_modules/expr-eval/dist/bundle.js:218 while (argCount-- > 0) { -- comparing non-number, non-string values are not supported yet
-     7 stdlib:js          e.g. F SC2020 node_modules/expr-eval/dist/bundle.js:245 Object.defineProperty(f, 'name', { -- 'Object.defineProperty' is part of the standard library types but has no scriptc lowering yet
+     7 stdlib:js          e.g. F SC2020 node_modules/expr-eval/dist/bundle.js:245 Object.defineProperty(f, 'name', { -- 'Object.defineProperty' is part of the standard library types but has no tsinter lowering yet
      5 dyn:receiver       e.g. F SC1090 node_modules/expr-eval/dist/bundle.js:77 } else if (type === IVAR && values.hasOwnProperty(item.value)) { -- method calls like 'values.hasOwnProperty' is not supported yet
      3 var:hoist          e.g. F SC1030 node_modules/expr-eval/dist/bundle.js:1508 x = GAMMA_P[0]; -- the reference to 'GAMMA_P' above its 'var' declaration (a read there would be 'undefined', which the binding's
      3 builtin:value      e.g. F SC1090 node_modules/expr-eval/dist/bundle.js:1676 sin: Math.sin, -- Math methods as values (call 'sin' directly) are not supported yet
@@ -72,11 +72,11 @@
      8 generic:class      e.g. D SC1090 src/diff/character.ts:4 class CharacterDiff extends Diff<string, string> {} -- extending the generic class 'Diff' without a compiled concrete instantiation (the type arguments must map — se
      7 types:shape        e.g. D SC2011 src/diff/base.ts:58 options: DiffCallbackNonabortable<ValueT> | AllDiffOptions & Partial<CallbackOpt -- values of type 'DiffCallbackNonabortable<ValueT> | (DiffArraysOptions<unknown> & DiffCharsOptions & DiffWordsO
      5 dyn:receiver       e.g. D SC1090 src/diff/character.ts:45 return characterDiff.diff(oldStr, newStr, options); -- method calls like 'characterDiff.diff' is not supported yet
-     2 stdlib:js          e.g. D SC2020 src/patch/parse.ts:418 data = diffstr[i].substring(3).trim().split('\t', 2), -- '.split with 2 arguments on strings' is part of the standard library types but has no scriptc lowering yet
+     2 stdlib:js          e.g. D SC2020 src/patch/parse.ts:418 data = diffstr[i].substring(3).trim().split('\t', 2), -- '.split with 2 arguments on strings' is part of the standard library types but has no tsinter lowering yet
      2 other              e.g. D SC1090 src/patch/parse.ts:524 return list as StructuredPatch[]; -- a '{ hunks: { lines: string[]; newLines: number; newStart: number; oldLines: number; oldStart: number }[] | un
      1 fn:value           e.g. D SC1090 src/patch/apply.ts:156 function applyHunk( -- functions with optional or defaulted parameters as values, except where the target type spells the completed s
      1 write:untyped      e.g. D SC1090 src/patch/create.ts:211 optionsObj.context = 4; -- assignment to non-variables are not supported yet
-     1 driver:stdlib:js   e.g. D SC2020 main.ts:68 if (op === 0) ls.splice(at, 0, mkLine()); -- '.splice with 3 arguments' is part of the standard library types but has no scriptc lowering yet
+     1 driver:stdlib:js   e.g. D SC2020 main.ts:68 if (op === 0) ls.splice(at, 0, mkLine()); -- '.splice with 3 arguments' is part of the standard library types but has no tsinter lowering yet
      1 driver:generic:fn  e.g. D SC1090 main.ts:82 const arr = diffArrays(a.split(""), b.split("")).length; -- calls selecting an overload signature of a generic function (only the implementation signature monomorphizes) 
 ## semver: 214 root sites (288 reached, cascades included)
     60 binding:blocked    e.g. F SC1090 lib/classes/range.js:8 options = parseOptions(options) -- the reference to 'parseOptions' (a binding form with no lowering) is not supported yet
@@ -88,7 +88,7 @@
     12 types:shape        e.g. F SC2011 lib/classes/range.js:42 .map(r => this.parseRange(r.trim())) -- values of type '(r: any) => any' have no static representation but run in the embedded dynamic engine, which t
      8 write:untyped      e.g. F SC1090 lib/classes/comparator.js:28 this.value = '' -- fields assigned outside the constructor's top level ('this.value' would be undefined until the first assignmen
      5 destructure        e.g. F SC1090 lib/internal/re.js:12 const re = exports.re = [] -- assignment to non-variables as an expression (only `x = e` over a variable yields a value; write property/dest
-     4 stdlib:js          e.g. F SC2020 lib/internal/lrucache.js:31 const firstKey = this.map.keys().next().value -- 'MapIterator<any>.next' is part of the standard library types but has no scriptc lowering yet
+     4 stdlib:js          e.g. F SC2020 lib/internal/lrucache.js:31 const firstKey = this.map.keys().next().value -- 'MapIterator<any>.next' is part of the standard library types but has no tsinter lowering yet
      2 fn:value           e.g. F SC1090 lib/functions/parse.js:4 const parse = (version, options, throwErrors = false) => { -- functions with optional or defaulted parameters as values, except where the target type spells the completed s
      1 error:shape        e.g. F SC1090 lib/classes/range.js:10 if (range instanceof Range) { -- 'instanceof m32.Range' on 'unknown' values (only the Error classes answer — test 'instanceof Error' and read '
      1 driver:op:any      e.g. F SC2011 main.cjs:48 let s = seed >>> 0; -- the '>>>' operator on 'any'-typed values runs in the embedded dynamic engine, which this build does not includ

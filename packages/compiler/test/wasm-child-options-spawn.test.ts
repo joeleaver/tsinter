@@ -92,7 +92,7 @@ c.on("exit", (code) => console.log("exit", code));`,
       },
     },
     prefix: "before\n",
-    fence: "'spawn option 'timeout'' is typed by @types/node but has no scriptc lowering yet",
+    fence: "'spawn option 'timeout'' is typed by @types/node but has no tsinter lowering yet",
   },
   {
     row: {
@@ -105,7 +105,7 @@ console.log(execFileSync("/bin/echo", ["x"], o));`,
       },
     },
     prefix: "before\n",
-    fence: "'execFileSync option 'uid'' is typed by @types/node but has no scriptc lowering yet",
+    fence: "'execFileSync option 'uid'' is typed by @types/node but has no tsinter lowering yet",
   },
 ];
 
