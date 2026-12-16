@@ -9287,6 +9287,18 @@
     "<repo>/tests/corpus/3170-ambient-call-receiver.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/3187-union-index-of-includes.ts": {
+   "order": [
+    "<repo>/tests/corpus/3187-union-index-of-includes.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3188-filter-written-predicate.ts": {
+   "order": [
+    "<repo>/tests/corpus/3188-filter-written-predicate.ts"
+   ],
+   "diags": []
   }
  }
 }

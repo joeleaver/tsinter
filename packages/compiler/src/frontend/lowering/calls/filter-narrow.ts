@@ -169,19 +169,18 @@ function classCarriesMethod(L: Lowerer, className: string, name: string, fn: IrT
         L.badType(argNode, L.typeOf(argNode));
       }
       const receiver = L.lowerExpr(access.expression);
+      // No hole fence: a hole reads as its slot's undefined, which is
+      // falsy and dropped, as Node's filter skips it.
       const helper = filterNarrowHelper(L, "truthy", elem, outElem ?? elem, tag, loc, 0);
-      return holeFencedCall(
-        L,
-        { kind: "call", callee: helper, args: [receiver], type: arrayOf(outElem ?? elem), loc },
-        "Array.prototype.filter",
-        loc,
-      );
+      return { kind: "call", callee: helper, args: [receiver], type: arrayOf(outElem ?? elem), loc };
     }
 
     // A type-predicate callback: inline, inferred or written, or a value
     // (`xs.filter(isStr)`). It declares any prefix of (value, index,
     // array), as the generic HOF path's callbacks do, and is called with
-    // exactly that many arguments.
+    // exactly that many arguments. Holes are fenced (S119): Node never
+    // calls the predicate for one, and a predicate may answer true for
+    // undefined or count its calls.
     // The receiver evaluates FIRST, in the enclosing function, like JS.
     const receiver = L.lowerExpr(access.expression);
     const fnArg = L.lowerExpr(argNode);

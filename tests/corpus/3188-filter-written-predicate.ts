@@ -38,3 +38,10 @@ console.log(kept, seen, shrink.length);
 // Node keeps it, and so does this tier.
 const loose = nums.filter((n): n is number => n !== 3);
 console.log(loose, loose.length);
+
+// filter(Boolean) over a holey array: the hole is skipped, as in Node.
+// (Last: once a hole exists, the predicate forms above would be fenced.)
+const holey: (string | null)[] = [];
+holey[3] = "x";
+const truthy = holey.filter(Boolean);
+console.log(truthy.join("|"), truthy.length);

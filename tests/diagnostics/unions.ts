@@ -41,7 +41,7 @@ switch (mk()) {
 // Field reads on a union receiver compile now even when the arm types
 // differ — the keyed-read JOIN (corpus 1541); mkAB().v is no longer a
 // fence. indexOf/includes on union-element arrays compare by union ===
-// (corpus 3180); a fromIndex is not lowered there.
+// (corpus 3187); a fromIndex is not lowered there.
 const items: (number | string)[] = [1, "two"];
 console.log(items.indexOf(1, 1));
 // Unions may contain function arms beside data arms now (typeof narrows,
