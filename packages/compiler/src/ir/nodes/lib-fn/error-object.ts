@@ -171,6 +171,7 @@ export type IrLibFnErrorObject =
   | "om.integrity"
   | "om.isIntegrity"
   | "om.delete"
+  | "om.deleteDyn"
   | "om.forInKeys"
   | "om.objectProto"
   | "om.codegenFn"

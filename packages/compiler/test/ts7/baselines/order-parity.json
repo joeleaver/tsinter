@@ -9300,6 +9300,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3200-delete-dyn-key.ts": {
+   "order": [
+    "<repo>/tests/corpus/3200-delete-dyn-key.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3201-delete-dyn-key-symbol.ts": {
+   "order": [
+    "<repo>/tests/corpus/3201-delete-dyn-key-symbol.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3202-delete-dyn-key-sloppy.cjs": {
+   "order": [
+    "<repo>/tests/corpus/3202-delete-dyn-key-sloppy.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/diagnostics/freeze-class.ts": {
    "order": [
     "<repo>/tests/diagnostics/freeze-class.ts"

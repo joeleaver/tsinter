@@ -58,13 +58,16 @@ export const objmodelLibCallPart = {
         break;
       }
       case "om.delete":
+      case "om.deleteDyn":
         walk();
-        this.guardDynKeyTop(e.args[1]!, code);
+        // om.deleteDyn's key is a dynamic value, checked where it is
+        // converted (om/delete.ts deleteDynKey)
+        if (e.fn === "om.delete") this.guardDynKeyTop(e.args[1]!, code);
         if ((e as { sloppy?: boolean }).sloppy === true) {
           code.i32Const(1);
           code.globalSet(om.sloppyGlobal());
         }
-        code.call(om.deleteKey());
+        code.call(e.fn === "om.delete" ? om.deleteKey() : om.deleteDynKey());
         code.i32Const(0);
         code.globalSet(om.sloppyGlobal());
         break;

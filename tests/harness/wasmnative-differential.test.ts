@@ -1148,6 +1148,11 @@ const CLAIM_FLOOR: string[] = [
   // and its prototype; the queries on both sides.
   "3186-freeze-class-queries.ts",
   "3187-freeze-class-noop.ts",
+  // GH #604: `delete o[k]` with a dynamic key (ToPropertyKey after the
+  // receiver's ToObject; a symbol held in the key is its own key).
+  "3200-delete-dyn-key.ts",
+  "3201-delete-dyn-key-symbol.ts",
+  "3202-delete-dyn-key-sloppy.cjs",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",

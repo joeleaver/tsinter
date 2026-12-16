@@ -22,6 +22,7 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   "om.integrity",
   "om.isIntegrity",
   "om.delete",
+  "om.deleteDyn",
   "om.forInKeys",
   "om.instanceOf",
   "om.bind",

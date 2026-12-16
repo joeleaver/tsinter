@@ -172,10 +172,45 @@ export const omDeletePart = {
       },
     );
   },
+
+  /** %w.om.deleteDyn(target, key box) → i32: `delete o[k]` with a dynamic
+   * key. Node's order: the receiver's ToObject (a nullish one throws before
+   * the key converts), then ToPropertyKey (a symbol as its reserved key, an
+   * object through its catchable toString: a throw stays pending and
+   * answers 0), then the delete itself. A converted key spelled with the
+   * reserved prefix must BE a key this build made (the store's identity
+   * check, dynb/keys-order.ts storeKeyGuard), so a program string never
+   * aliases a symbol's property. */
+  deleteDynKey(): number {
+    return this.fn("deleteDyn", [this.d.dynRef(), this.d.dynRef()], [I32], [I32, this.strRef()], (c) => {
+      const K = 2;
+      const KS = 3;
+      c.localGet(0);
+      c.structGet(this.d.dynT(), DYN_KIND);
+      c.localSet(K);
+      this.k.arm(c, K, [DK.UNDEF, DK.NULL], () => {
+        this.throwType(c, (x) => this.lit(x, "Cannot convert undefined or null to object"));
+        c.i32Const(0);
+      });
+      c.localGet(1);
+      c.call(this.d.toPropertyKey());
+      c.localTee(KS);
+      c.refIsNull();
+      c.ifVoid();
+      c.i32Const(0);
+      c.return_();
+      c.end();
+      this.d.storeKeyGuard(c, (x) => x.localGet(KS));
+      c.localGet(0);
+      c.localGet(KS);
+      c.call(this.deleteKey());
+    });
+  },
 } satisfies ThisType<ObjModel> & PartMethods;
 
 declare module "../objmodel.js" {
   interface ObjModel {
     deleteKey: (typeof omDeletePart)["deleteKey"];
+    deleteDynKey: (typeof omDeletePart)["deleteDynKey"];
   }
 }
