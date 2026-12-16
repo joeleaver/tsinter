@@ -395,6 +395,9 @@ export const REF_TRUTHY_KINDS: ReadonlySet<string> = new Set([
   "array", "map", "set", "regex", "url", "searchParams", "stats", "spawnRes", "child",
   "netServer", "netSocket", "http2Session", "http2Stream", "dgramSocket", "testCtx", "httpReq", "httpRes", "httpClientReq",
   "secureCtx", "fsWatcher", "fileHandle", "childStream", "procStream", "bytes", "func", "object", "record", "promise",
+  // An ArrayBuffer is a JS object, empty or not (a union's ArrayBuffer arm
+  // already answers true).
+  "arraybuffer",
   // A generator object is a JS object: always truthy.
   "generator",
   // A class object is a JS object (constructors are functions): always truthy.

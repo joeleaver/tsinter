@@ -9395,6 +9395,18 @@
     "<repo>/tests/corpus/3177-reflect-get.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/3192-filter-boolean-elems.ts": {
+   "order": [
+    "<repo>/tests/corpus/3192-filter-boolean-elems.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3193-arraybuffer-truthiness.ts": {
+   "order": [
+    "<repo>/tests/corpus/3193-arraybuffer-truthiness.ts"
+   ],
+   "diags": []
   }
  }
 }
