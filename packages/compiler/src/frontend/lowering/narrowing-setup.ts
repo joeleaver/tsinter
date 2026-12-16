@@ -13,10 +13,16 @@
  *   both            the overlay, with assert mode's marks on top.
  *
  * The overlay is released, and the original program's own declared-surface
- * bridge reinstalled, by dispose — after the last pass. */
+ * bridge reinstalled, by dispose — after the last pass.
+ *
+ * Put-back by the lowering (unit N4): when the lowering of the overlay's
+ * typing refuses, lowerToIr asks `putBackFor` which widened reads to put
+ * back, and sets up again with them kept narrowed (`next`), reusing the
+ * analysis' facts. */
 import type * as ts from "../ts7/adapter.js";
 import { analyzeNarrowing, type NarrowingFacts } from "../narrowing/index.js";
 import { buildOverlay, type OverlayStats } from "../overlay/index.js";
+import { putBackForRefusals } from "../overlay/put-back.js";
 
 export interface NarrowingSetup {
   /** The program every pass lowers: the overlay's translated one, or the
@@ -28,22 +34,40 @@ export interface NarrowingSetup {
   readonly marks: boolean;
   /** narrowingOverlay only: what the overlay did. */
   readonly overlayStats: OverlayStats | undefined;
+  /** The widened reads to put back for the lowering's `refusals` (empty
+   * when nothing is widened: the lowering's answer is final). */
+  putBackFor(refusals: readonly { readonly loc: { readonly file: string; readonly start: number } }[]): ts.Node[];
+  /** The set-up again, with `reads` (from putBackFor) put back as well;
+   * call after dispose. */
+  next(reads: readonly ts.Node[]): NarrowingSetup;
   dispose(): void;
 }
 
-export function setUpNarrowing(program: ts.Program, options: { narrowingAssert?: boolean; narrowingOverlay?: boolean }): NarrowingSetup {
+type Switches = { narrowingAssert?: boolean; narrowingOverlay?: boolean };
+
+export function setUpNarrowing(program: ts.Program, options: Switches): NarrowingSetup {
   const assert = options.narrowingAssert === true;
   const overlay = options.narrowingOverlay === true;
-  if (!assert && !overlay) return { program, facts: null, marks: false, overlayStats: undefined, dispose: () => {} };
+  const none = (): ts.Node[] => [];
+  if (!assert && !overlay) {
+    return { program, facts: null, marks: false, overlayStats: undefined, putBackFor: none, next: () => setUpNarrowing(program, options), dispose: () => {} };
+  }
   const facts = analyzeNarrowing(program.getTypeChecker(), program.getSourceFiles());
-  if (!overlay) return { program, facts, marks: true, overlayStats: undefined, dispose: () => {} };
-  const built = buildOverlay(program, facts);
+  if (!overlay) return { program, facts, marks: true, overlayStats: undefined, putBackFor: none, next: () => setUpNarrowing(program, options), dispose: () => {} };
+  return withOverlay(program, facts, assert, new Set());
+}
+
+function withOverlay(program: ts.Program, facts: NarrowingFacts, assert: boolean, kept: ReadonlySet<ts.Node>): NarrowingSetup {
+  const built = buildOverlay(program, facts, kept);
   const o = built.overlay;
   return {
     program: o === null ? program : o.program,
     facts,
     marks: assert,
     overlayStats: built.stats,
+    putBackFor: (refusals) =>
+      o === null || refusals.length === 0 ? [] : putBackForRefusals(refusals, program, new Set(o.widened), program.getTypeChecker()),
+    next: (reads) => withOverlay(program, facts, assert, new Set([...kept, ...reads])),
     dispose: () => o?.dispose(),
   };
 }

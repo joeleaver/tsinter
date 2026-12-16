@@ -35,7 +35,7 @@ export interface Row {
   /** Built with the narrowing overlay (CompileOptions.narrowingOverlay). */
   narrowingOverlay?: true;
   /** With narrowingOverlay: what the build's overlay stats must include. */
-  overlay?: { widened?: number; putBack?: number };
+  overlay?: { widened?: number; putBack?: number; putBackByLowering?: number };
 }
 
 function write(row: Row, backend: string): string {
