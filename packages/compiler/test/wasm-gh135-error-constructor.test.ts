@@ -151,7 +151,7 @@ try { nul.x; } catch (e) { console.log("before"); console.log(e.constructor === 
     id: "GH135-JS-10 Object.getPrototypeOf(e) === TypeError.prototype stops at its named fence (units U3 + U4 lower getPrototypeOf; the builtin's prototype stops)",
     entry: "main.js",
     src: `try { throw new TypeError("t"); } catch (e) { console.log("before"); console.log(Object.getPrototypeOf(e) === TypeError.prototype); }`,
-    fence: { text: /'TypeError.prototype' is part of the standard library types but has no scriptc lowering yet \[SC2020/, stdout: "before\n" },
+    fence: { text: /'TypeError.prototype' is part of the standard library types but has no tsinter lowering yet \[SC2020/, stdout: "before\n" },
   },
   {
     id: "GH135-JS-11 the issue's literal spelling (null.x) refuses by name",
@@ -311,7 +311,7 @@ try { nul.x; } catch (e: any) { console.log("before"); const x = e.constructor("
   {
     id: "GH135-TS-08 e.constructor === TypeError refuses by name",
     src: `try { throw new TypeError("t"); } catch (e: any) { console.log(e.constructor === TypeError); }`,
-    refused: { code: "SC2020", text: /'TypeError' is part of the standard library types but has no scriptc lowering yet/ },
+    refused: { code: "SC2020", text: /'TypeError' is part of the standard library types but has no tsinter lowering yet/ },
   },
   {
     id: "GH135-TS-09 a keyed constructor read stops at the S015 keyed fence",

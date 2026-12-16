@@ -35,7 +35,7 @@ describe("the backend option", () => {
   ] as const) {
     test(`compile refuses backend "${backend}" by name`, async () => {
       expect(await refusal(backend, backend)).toBe(
-        `scriptc: backend "${backend}" was removed at N4 (native): ${what} is gone; the native build is wasm-native (the default), and backend takes wasm or wasm-native (backend:removed)`,
+        `tsinter: backend "${backend}" was removed at N4 (native): ${what} is gone; the native build is wasm-native (the default), and backend takes wasm or wasm-native (backend:removed)`,
       );
     });
 
@@ -45,7 +45,7 @@ describe("the backend option", () => {
   }
 
   test("an unknown backend is refused", async () => {
-    expect(await refusal("js", "js")).toBe('scriptc: unknown backend "js" (supported: wasm-native, the default, and wasm) (backend:unknown)');
+    expect(await refusal("js", "js")).toBe('tsinter: unknown backend "js" (supported: wasm-native, the default, and wasm) (backend:unknown)');
   });
 
   test("a symbol or a bigint backend is named, not mangled or thrown on", async () => {

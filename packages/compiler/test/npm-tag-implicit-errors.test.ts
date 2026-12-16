@@ -302,9 +302,9 @@ describe("errors routed through dynamic values: the cases this build stops at by
 /** Compile-time refusals by name: the leads that stay out of tier. */
 const REFUSALS: [id: string, main: string, expected: string][] = [
   // Node: S 1
-  ["TAG-70 a typed read of a written stack", `const t = new TypeError("m"); t.stack = "S"; console.log(t.stack);`, "'TypeError.stack' is part of the standard library types but has no scriptc lowering yet"],
+  ["TAG-70 a typed read of a written stack", `const t = new TypeError("m"); t.stack = "S"; console.log(t.stack);`, "'TypeError.stack' is part of the standard library types but has no tsinter lowering yet"],
   // Node: 1
-  ["TAG-71 a typed read of a written cause", `const t = new Error("m"); t.cause = 1; console.log(t.cause);`, "'Error.cause' is part of the standard library types but has no scriptc lowering yet"],
+  ["TAG-71 a typed read of a written cause", `const t = new Error("m"); t.cause = 1; console.log(t.cause);`, "'Error.cause' is part of the standard library types but has no tsinter lowering yet"],
   // Node: 2 Error
   ["TAG-72 a `(() => TypeError)[]` aliased as `(() => Error)[]` and pushed to", `const a: (() => TypeError)[] = [() => new TypeError("b")]; const b: (() => Error)[] = a; b.push(() => new Error("e")); console.log(a.length, a[1]().name);`, "a '(() => TypeError)[]' value where '(() => Error)[]' is expected: the slot would hold a COPY where JavaScript shares the object"],
   // Node: 2

@@ -152,7 +152,7 @@ describe("what a dynamic process stream does not model stops by name", () => {
     await checkFenced(scratch, {
       id: "PS-R6",
       files: { "package.json": pj({ type: "module" }), "main.js": `const out = process.stdout;\nconsole.log("before");\nout.write("hi\\n");` },
-    }, "wasm-native", "before\n", "'WriteStream & { fd: 1; }.write' is typed by @types/node but has no scriptc lowering yet");
+    }, "wasm-native", "before\n", "'WriteStream & { fd: 1; }.write' is typed by @types/node but has no tsinter lowering yet");
   }, 600_000);
   test("PS-R7 a stream bound directly in TypeScript refuses at build time", async () => {
     await checkRefuses(scratch, {

@@ -55,7 +55,7 @@ export function requiresDynamicTypeDiag(typeText: string, loc: SrcLoc): ScrDiagn
     message: `values of type '${typeText}' have no static representation but run in the embedded dynamic engine, which this build does not include`,
     loc,
     milestone: "M4",
-    hint: "build with --dynamic to run these values in the embedded engine (adds ~620KB to the binary), or restate the type inside the static surface (https://scriptc.dev/limitations describes the boundary)",
+    hint: "build with --dynamic to run these values in the embedded engine (adds ~620KB to the binary), or restate the type inside the static surface (https://github.com/joeleaver/tsinter/blob/develop/docs/src/app/limitations/page.mdx describes the boundary)",
   };
 }
 
@@ -165,15 +165,15 @@ export function noLoweringDiag(
   return {
     code: "SC2020",
     message: viaNodeTypes
-      ? `'${surface}' is typed by @types/node but has no scriptc lowering yet`
-      : `'${surface}' is part of the standard library types but has no scriptc lowering yet`,
+      ? `'${surface}' is typed by @types/node but has no tsinter lowering yet`
+      : `'${surface}' is part of the standard library types but has no tsinter lowering yet`,
     loc,
     milestone: "later",
     hint:
       hint ??
       (viaNodeTypes
-        ? "the type checker sees everything @types/node declares, but only the supported surface compiles (https://scriptc.dev/limitations)"
-        : "the type checker sees the full standard library, but only the supported surface compiles (https://scriptc.dev/limitations)"),
+        ? "the type checker sees everything @types/node declares, but only the supported surface compiles (https://github.com/joeleaver/tsinter/blob/develop/docs/src/app/limitations/page.mdx)"
+        : "the type checker sees the full standard library, but only the supported surface compiles (https://github.com/joeleaver/tsinter/blob/develop/docs/src/app/limitations/page.mdx)"),
   };
 }
 

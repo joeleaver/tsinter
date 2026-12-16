@@ -7940,7 +7940,7 @@ test("genResume (A3): reentrancy throws Node's exact TypeError, all three modes"
   // itself, so the probe source is shaped to avoid it entirely. Same
   // reason for `instanceof TypeError` + `.name`/`.message` over
   // `.constructor.name`: `Function.name` (a caught error's own
-  // constructor) has no scriptc lowering yet — this file's established
+  // constructor) has no tsinter lowering yet — this file's established
   // idiom elsewhere (e.g. the S018 test above) for the identical reason.
   const res = await buildWasm(
     "gen-reentrancy.ts",
@@ -9728,7 +9728,7 @@ test("assert.match (INC-24 P6, error-arm reachability): a non-regex pattern refu
   if (res.ok) return;
   expect(res.diagnostics[0]?.code).toBe("SC2020");
   expect(res.diagnostics[0]?.message).toBe(
-    "'assert.match with a non-regex pattern' is part of the standard library types but has no scriptc lowering yet",
+    "'assert.match with a non-regex pattern' is part of the standard library types but has no tsinter lowering yet",
   );
 });
 

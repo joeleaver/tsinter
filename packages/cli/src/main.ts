@@ -7,14 +7,14 @@ import { parseArgs } from "node:util";
 import { analyze, compile, FORMAT1_PROFILE_REMOVED, renderAll, renderCoverage, resolveProvenanceSources, setProvenanceSources } from "@tsinter/compiler";
 import { defaultExecutableName } from "./paths.js";
 
-const USAGE = `scriptc — TypeScript/JavaScript to native executables (experimental)
+const USAGE = `tsinter — TypeScript/JavaScript to native executables (experimental)
 
 Usage:
-  scriptc build <file.ts|.js> [options]     compile to a native executable
-  scriptc run <file.ts|.js> [options]       compile and run
-  scriptc coverage <file.ts|.js>            how much compiles statically, and why not
-  scriptc coverage <file.ts|.js> --dynamic  what a --dynamic build compiles, and what still blocks it
-  scriptc build <entry.ts> --lib [--profile <p.json>]
+  tsinter build <file.ts|.js> [options]     compile to a native executable
+  tsinter run <file.ts|.js> [options]       compile and run
+  tsinter coverage <file.ts|.js>            how much compiles statically, and why not
+  tsinter coverage <file.ts|.js> --dynamic  what a --dynamic build compiles, and what still blocks it
+  tsinter build <entry.ts> --lib [--profile <p.json>]
                                             library mode: a WebAssembly module
                                             whose exports are the entry's
                                             export functions and whose imports
@@ -23,7 +23,7 @@ Usage:
                                             profile, if any, is format 2
 
 Options:
-  -o, --out <path>   output path (default: .scriptc/<name>)
+  -o, --out <path>   output path (default: .tsinter/<name>)
       --backend <b>  wasm-native (the default): the program compiles to a
                      WebAssembly module, translated to C and linked with
                      the native runner into an executable; Linux hosts and
@@ -64,7 +64,7 @@ const REMOVED_BACKENDS: Record<string, string> = {
   c: "the C backend",
   llvm: "the LLVM backend",
 };
-const removed = (what: string, why: string): string => `scriptc: ${what} was removed at N4 (native): ${why}`;
+const removed = (what: string, why: string): string => `tsinter: ${what} was removed at N4 (native): ${why}`;
 
 /** The version of the installed package. Read from the manifest rather than
  * baked in by the build, so a stamped release and a source checkout answer
@@ -107,7 +107,7 @@ function parseCli(): ReturnType<typeof parseArgs<{ options: typeof CLI_OPTIONS; 
     // what was wrong, and USAGE below already covers what was meant.
     const raw = err instanceof Error ? err.message : String(err);
     const msg = raw.split("\n")[0]!.split(". ")[0]!;
-    fail(`scriptc: ${msg}\n\n${USAGE}`);
+    fail(`tsinter: ${msg}\n\n${USAGE}`);
   }
 }
 
@@ -175,16 +175,16 @@ async function main(): Promise<number> {
     // A format-1 profile is refused first, by name, whatever else the
     // command line says: its mode took no entry positional, so the usual
     // "needs the entry module" would not name what is wrong.
-    if (values.profile !== undefined && profileFormat(resolve(values.profile)) === 1) fail(`scriptc: ${FORMAT1_PROFILE_REMOVED}`);
+    if (values.profile !== undefined && profileFormat(resolve(values.profile)) === 1) fail(`tsinter: ${FORMAT1_PROFILE_REMOVED}`);
     if (backend === "wasm-native") {
       fail("SC4026 library mode on --backend wasm-native is not available in library mode: library mode builds one WebAssembly module for --backend wasm; the same module runs on every host");
     }
-    if (command !== "build") fail(`--lib is a build mode (scriptc build <entry.ts> --lib [--profile <p.json>])\n\n${USAGE}`);
-    if (!inputArg) fail(`scriptc build --lib needs the entry module\n\n${USAGE}`);
-    if (values.dynamic) fail("scriptc build --lib takes no --dynamic: a library module is static code with a closed import world");
+    if (command !== "build") fail(`--lib is a build mode (tsinter build <entry.ts> --lib [--profile <p.json>])\n\n${USAGE}`);
+    if (!inputArg) fail(`tsinter build --lib needs the entry module\n\n${USAGE}`);
+    if (values.dynamic) fail("tsinter build --lib takes no --dynamic: a library module is static code with a closed import world");
     const input = resolve(inputArg);
     const stem = basename(input).replace(/\.(ts|js|mjs|cjs)$/, "");
-    const outPath = values.out ? resolve(values.out) : join(dirname(input), ".scriptc", `${stem}.wasm`);
+    const outPath = values.out ? resolve(values.out) : join(dirname(input), ".tsinter", `${stem}.wasm`);
     const result = await compile(input, {
       backend: "wasm",
       outPath,
@@ -249,7 +249,7 @@ async function main(): Promise<number> {
     return coverage.preflightFailed ? 1 : 0;
   }
 
-  const outDir = values.out ? dirname(resolve(values.out)) : join(dirname(input), ".scriptc");
+  const outDir = values.out ? dirname(resolve(values.out)) : join(dirname(input), ".tsinter");
   const stem = basename(input).replace(/\.(ts|js|mjs|cjs)$/, "");
   const outPath = values.out ? resolve(values.out) : join(outDir, defaultExecutableName(stem));
 
@@ -286,7 +286,7 @@ async function main(): Promise<number> {
       const child = spawn(binary, [], { stdio: "inherit" });
       child.on("exit", (code, signal) => {
         if (signal) {
-          process.stderr.write(`scriptc: program killed by ${signal}\n`);
+          process.stderr.write(`tsinter: program killed by ${signal}\n`);
           resolveExit(1);
         } else {
           resolveExit(code ?? 0);

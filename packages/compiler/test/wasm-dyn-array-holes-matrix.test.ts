@@ -172,7 +172,7 @@ const FENCES: Record<string, { src: string; text: string }> = {
   // A TypeScript `any` target of the n-ary form has no frontend lowering
   // (it was refused before H2 too); the runtime copy it would reach is
   // the JavaScript row "Object.assign onto an array from several sources"
-  "Object.assign from several sources": { src: `console.log(Object.assign(a, JSON.parse("{}"), JSON.parse("{}")));`, text: "'Object.assign' is part of the standard library types but has no scriptc lowering yet" },
+  "Object.assign from several sources": { src: `console.log(Object.assign(a, JSON.parse("{}"), JSON.parse("{}")));`, text: "'Object.assign' is part of the standard library types but has no tsinter lowering yet" },
 };
 
 const PRELUDE = `import * as assert from "node:assert";

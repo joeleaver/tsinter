@@ -1,4 +1,4 @@
-scriptc coverage tests/fixtures/npm/cases/lazy-traps/main.ts
+tsinter coverage tests/fixtures/npm/cases/lazy-traps/main.ts
 
   statements analyzed   23
   compile statically    12  (52%)

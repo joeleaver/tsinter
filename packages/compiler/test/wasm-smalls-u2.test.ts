@@ -612,8 +612,8 @@ test("row63 B-i: `.raw` — BOTH build modes", async () => {
   const src = 'function tag(strings: TemplateStringsArray, ...values: number[]){ return strings; } console.log(tag`a${1}b`.raw);';
   const plain = await runRowRefuse("row63plain", src, false);
   const dyn = await runRowRefuse("row63dyn", src, true);
-  expect(plain).toEqual(["SC2020:'TemplateStringsArray.raw' is part of the standard library types but has no scriptc lowering yet"]);
-  expect(dyn).toEqual(["SC2020:'TemplateStringsArray.raw' is part of the standard library types but has no scriptc lowering yet"]);
+  expect(plain).toEqual(["SC2020:'TemplateStringsArray.raw' is part of the standard library types but has no tsinter lowering yet"]);
+  expect(dyn).toEqual(["SC2020:'TemplateStringsArray.raw' is part of the standard library types but has no tsinter lowering yet"]);
 });
 
 test("row64 B-i [plain]: an invalid escape sequence in a TAGGED template (the span cooks to undefined)", async () => {
@@ -668,7 +668,7 @@ test("row65l [both modes]: sloppy writes on the strings array are skipped, mutat
 
 test("row65r B-i: a write to `strings.raw` refuses by name (`.raw` has no lowering, row63)", async () => {
   const src = 'export {}; function tag(strings: TemplateStringsArray, ...values: number[]){ return strings; } try { (tag`a${1}b`.raw as unknown as string[])[0] = "z"; } catch (e) { console.log(String(e)); }';
-  const raw = ["SC2020:'TemplateStringsArray.raw' is part of the standard library types but has no scriptc lowering yet"];
+  const raw = ["SC2020:'TemplateStringsArray.raw' is part of the standard library types but has no tsinter lowering yet"];
   expect(await runRowRefuse("row65r", src, false)).toEqual(raw);
   expect(await runRowRefuse("row65rdyn", src, true)).toEqual(raw);
 });
