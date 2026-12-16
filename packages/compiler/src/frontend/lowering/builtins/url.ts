@@ -30,6 +30,34 @@ import {
   typeKey,
 } from "../../../ir/nodes.js";
 
+/** Does a value of IR type `t` render a u8 view's text when ToString
+ * converts it? The view itself, an array's elements (join), or a union's
+ * arms. Other containers never print their contents (a record or a Map
+ * is "[object ...]", a function its source). */
+function holdsU8View(L: Lowerer, t: IrType, depth: number): boolean {
+  // Too deep to tell: answer yes, so the caller stops by name.
+  if (depth > 8) return true;
+  if (t.kind === "bytes") return t.elem === "u8";
+  if (t.kind === "array") return holdsU8View(L, t.elem, depth + 1);
+  if (t.kind === "union") return (L.unions.get(t.unionId)?.arms ?? []).some((a) => holdsU8View(L, a, depth + 1));
+  return false;
+}
+
+/** holdsU8View over the checker's type: a type that maps to a u8 view,
+ * or an array's, a tuple's or a union's member that does. The checker's
+ * type still shows what a JavaScript file's array literal holds after it
+ * lowers to a dynamic value (a JSDoc tuple, `[b]` with a `let` Buffer). */
+function checkerHoldsU8View(L: Lowerer, t: ts.Type, depth: number): boolean {
+  if (depth > 8) return true;
+  const m = L.mapTypeOf(t);
+  if (m?.kind === "bytes") return m.elem === "u8";
+  if (t.isUnionType()) return t.getTypes().some((a) => checkerHoldsU8View(L, a, depth + 1));
+  if (L.checker.isArrayType(t) || L.checker.isTupleType(t)) {
+    return L.checker.getTypeArguments(t as ts.TypeReference).some((a) => checkerHoldsU8View(L, a, depth + 1));
+  }
+  return false;
+}
+
 /** Method calls on URL-typed receivers: `u.toString()` is Node's href
    * serialization (the href getter's libCall). Everything else the lib
    * declares fences member-qualified. Null for non-URL receivers. */
@@ -309,7 +337,27 @@ import {
         v = lowerDynObjectLiteral(L, node);
       } else {
         const raw = L.lowerExpr(node);
-        if (raw.type.kind === "dyn") v = raw;
+        // bytes<u8> is one IR type for Buffer and Uint8Array, whose
+        // ToStrings differ (a UTF-8 decode vs a comma join of the element
+        // values). An expression that provably makes a Buffer crosses with
+        // the Buffer flag, so the conversion is Buffer's own. Any other u8
+        // view could be either (a `Uint8Array`-typed binding can hold a
+        // Buffer, a `Buffer`-typed one a Uint8Array that came through a
+        // cast), and one inside an array or a union crosses without the
+        // flag, so those stop by name rather than guess (S089 (b)). The
+        // checker's type is asked as well as the lowered one: in a
+        // JavaScript file an array literal lowers to a dynamic value whose
+        // IR type no longer shows the view inside it.
+        if (checkerHoldsU8View(L, L.typeOf(node), 0) || holdsU8View(L, raw.type, 0)) {
+          if (raw.type.kind !== "bytes" || !L.provablyBuffer(node, 0)) {
+            L.noLowering(
+              `URLSearchParams.${name} with a '${L.checker.typeToString(L.typeOf(node))}' argument that is not provably a Buffer`,
+              node,
+              "pass `buf.toString()` (a Buffer's text) or `Array.from(view).join()` (a plain view's), so the conversion is explicit",
+            );
+          }
+          v = { kind: "dynFrom", value: raw, isBuffer: true, type: DYN, loc: raw.loc };
+        } else if (raw.type.kind === "dyn") v = raw;
         // An 'any' value (the one dynamic world's jsval, paperclip's CLI
         // flags): the same box, coerced by the same runtime protocol.
         else if (raw.type.kind === "jsval" && L.sharedDynamic) v = asDynOperand(raw);

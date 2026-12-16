@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
-import { runWasm } from "./wasm-host.js";
+import { runWasm, runWasmToTrap } from "./wasm-host.js";
 
 let scratch: string;
 beforeAll(async () => {
@@ -479,6 +479,38 @@ describe("INC-29 U3 SEMANTICS.md S089 rows", () => {
     const r = await runWasm(res.binaryPath);
     expect({ stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode }).toEqual({ stdout: 'ret "n"\nret "n"\nret "x"\nafter\n', stderr: "", exitCode: 0 });
   }, 60000);
+
+  // bytes<u8> is one IR type for Buffer and Uint8Array, whose ToStrings
+  // differ: a provable Buffer converts as Buffer's own toString (UTF-8),
+  // and any other argument that is or holds a u8 view stops by name
+  // (S089 (b)). Each runs on both compile modes.
+  for (const dynamic of [false, true]) {
+    test(`URL-REG-03 S089 (b) [${dynamic ? "dyn" : "plain"}]: a provable Buffer as a URLSearchParams value converts as Buffer's text, from a const, a call and a subarray — Node: a=hi&b=yo&c=i`, async () => {
+      const file = join(scratch, `p${seq++}.cjs`);
+      await writeFile(file, "'use strict';\nconst b = Buffer.from('hi');\nconst p = new URLSearchParams();\np.append('a', b);\np.append('b', Buffer.from([0x79, 0x6f]));\np.set('c', b.subarray(1));\nconsole.log(p.toString());\n");
+      const res = await compile(file, { outPath: `${file}.wasm`, outDir: scratch, dynamic, backend: "wasm" });
+      if (!res.ok) throw new Error(`refused: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}`);
+      const r = await runWasm(res.binaryPath);
+      expect({ stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode }).toEqual({ stdout: "a=hi&b=yo&c=i\n", stderr: "", exitCode: 0 });
+    }, 60000);
+
+    for (const [id, arg, typeText] of [
+      ["04", "new Uint8Array([104, 105])", "Uint8Array<ArrayBuffer>"],
+      ["05", "Math.random() > 2 ? 'n' : Buffer.from('hi')", "\"n\" | Buffer<ArrayBufferLike>"],
+      ["06", "[lb]", "Buffer<ArrayBufferLike>[]"],
+      ["07", "/** @type {[Buffer, number]} */ ([Buffer.from('hi'), 1])", "[Buffer<ArrayBufferLike>, number]"],
+    ] as const) {
+      test(`URL-REG-${id} S089 (b) [${dynamic ? "dyn" : "plain"}]: a u8 view that is not provably a Buffer (${arg}) as a URLSearchParams value stops by name — Node would print a Buffer's text or a comma join, which the IR type cannot tell apart`, async () => {
+        const file = join(scratch, `p${seq++}.cjs`);
+        await writeFile(file, `'use strict';\nlet lb = Buffer.from('hi');\nconsole.log('before');\nconst p = new URLSearchParams();\np.append('a', ${arg});\nconsole.log(p.toString());\n`);
+        const res = await compile(file, { outPath: `${file}.wasm`, outDir: scratch, dynamic, backend: "wasm" });
+        if (!res.ok) throw new Error(`refused: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}`);
+        const r = await runWasmToTrap(res.binaryPath);
+        expect(r.stdout).toBe("before\n");
+        expect(r.stderr).toContain(`URLSearchParams.append with a '${typeText}' argument that is not provably a Buffer`);
+      }, 60000);
+    }
+  }
 });
 
 void readFile;
