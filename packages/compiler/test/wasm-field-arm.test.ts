@@ -130,7 +130,7 @@ all[0].addOnce({ name: "a" }, 1);`,
     refused: { code: "SC1090", text: /typed '\{ name: string \}' slot.*SEMANTICS\.md S115/ },
   },
   {
-    id: "FA-07 a class's method over a typed object, viewed by dynamic code, keeps its refusal (exits.ts: class views are not armed)",
+    id: "FA-07 a class's method over a typed object, its instance viewed by dynamic code but the method called only by typed code, builds and matches Node (S115: class-view method parameters are fenced at the call)",
     src: `interface PwField { readonly comp: number; readonly name: string }
 interface PwObj { readonly index: number; addOnce(f: PwField, n: number): void }
 class GObj implements PwObj { readonly index: number; constructor(i: number) { this.index = i; } addOnce(f: PwField, n: number): void { console.log(f.name + n + this.index); } }
@@ -139,7 +139,6 @@ const toObj = (i: number): PwObj => new GObj(i);
 const o = toObj(3);
 console.log(String(liveness(o)));
 o.addOnce({ comp: 1, name: "hp" }, 2);`,
-    refused: { code: "SC1090" },
   },
   {
     id: "FA-08 a field typed through a function-type alias is not reached by the arm and keeps its refusal",
