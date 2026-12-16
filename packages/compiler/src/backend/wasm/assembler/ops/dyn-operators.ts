@@ -22,21 +22,38 @@ export const opsDynOperatorsPart = {
       // right, before the string-or-number decision.
       this.emitDynToPrimInPlace(a);
       this.emitDynToPrimInPlace(b);
-      this.openBigDyn(a, b, this.dyn.dynRef(), () => code.call(this.bigDynArithFn("add")));
+      // Either answer a string: ToString both, left first — a BigInt is
+      // its decimal text, a symbol Node's "Cannot convert a Symbol value
+      // to a string" TypeError (GH #616).
       code.localGet(a);
       code.call(this.jsIsStrLikeHelper());
       code.localGet(b);
       code.call(this.jsIsStrLikeHelper());
       code.i32Or();
-      code.ifResult(this.dyn.dynRef());
+      this.openIfResult(this.dyn.dynRef());
+      const sa = this.acquireScratch(this.strRef);
+      const sb = this.acquireScratch(this.strRef);
+      code.localGet(a);
+      code.call(this.dyn.toStrUser());
+      code.localSet(sa);
+      this.emitPendingCheck();
+      code.localGet(b);
+      code.call(this.dyn.toStrUser());
+      code.localSet(sb);
+      this.emitPendingCheck();
       this.dyn.boxStr(code, (c) => {
-        c.localGet(a);
-        c.call(this.dyn.toStr());
-        c.localGet(b);
-        c.call(this.dyn.toStr());
+        c.localGet(sa);
+        c.localGet(sb);
         c.call(this.concatHelper());
       });
+      this.releaseScratch(this.strRef, sb);
+      this.releaseScratch(this.strRef, sa);
       code.else_();
+      // Otherwise ToNumeric both: a symbol throws, a BigInt goes to the
+      // BigInt arm (which mixed with a number is its TypeError).
+      this.emitDynNumericSymCheck(a);
+      this.emitDynNumericSymCheck(b);
+      this.openBigDyn(a, b, this.dyn.dynRef(), () => code.call(this.bigDynArithFn("add")));
       this.dyn.boxNum(code, (c) => {
         c.localGet(a);
         c.call(this.jsToNumberHelper());
@@ -44,15 +61,15 @@ export const opsDynOperatorsPart = {
         c.call(this.jsToNumberHelper());
         c.f64Add();
       });
-      code.end();
       this.closeBigDyn(true);
+      this.close();
       return;
     }
-    // Board #251: ToPrimitive with the object protocol, left then
-    // right (an own valueOf / toString is called, its throw
-    // propagates before the right operand converts).
-    this.emitDynToPrimInPlace(a);
-    this.emitDynToPrimInPlace(b);
+    // Board #251: ToNumeric with the object protocol, left fully before
+    // right (an own valueOf / toString is called, its throw propagates,
+    // a symbol answer throws, before the right operand converts).
+    this.emitDynToNumericInPlace(a);
+    this.emitDynToNumericInPlace(b);
     this.openBigDyn(a, b, this.dyn.dynRef(), () => code.call(this.bigDynArithFn(op)));
     this.dyn.boxNum(code, (c) => {
       c.localGet(a);
@@ -76,6 +93,10 @@ export const opsDynOperatorsPart = {
     // LeftFirst false still converts the source-left one first).
     this.emitDynToPrimInPlace(a);
     this.emitDynToPrimInPlace(b);
+    // ToNumeric's symbol step, left then right: a symbol is never a
+    // string, so the both-strings comparison below cannot take it.
+    this.emitDynNumericSymCheck(a);
+    this.emitDynNumericSymCheck(b);
     this.openBigDyn(a, b, I32, () => code.call(this.bigDynCmpFn(op)));
     // Abstract Relational Comparison (7.2.14): both operands are
     // strings (post-ToPrimitive) → code-UNIT order (strCmpU16,
@@ -143,9 +164,10 @@ export const opsDynOperatorsPart = {
   },
 
   /** `%w.big.dyn:<op>(a, b) -> dyn` — an arithmetic operator with a BIGINT
-   * operand: both BigInt computes; `+` beside a string concatenates;
-   * anything else is V8's "Cannot mix BigInt and other types" TypeError
-   * (pending, a null result). `neg` reads only `a`. */
+   * operand, both ToNumeric answers (a string operand of `+` concatenated
+   * before this is reached): both BigInt computes; anything else is V8's
+   * "Cannot mix BigInt and other types" TypeError (pending, a null
+   * result). `neg` reads only `a`. */
   bigDynArithFn(op: string): number {
     const hit = this.bigDynFns.get(op);
     if (hit !== undefined) return hit;
@@ -182,28 +204,6 @@ export const opsDynOperatorsPart = {
     });
     c.return_();
     c.end();
-    if (op === "add") {
-      // the operands are primitives (ToPrimitive ran): a string concatenates
-      c.localGet(0);
-      c.structGet(dynT, DYN_KIND);
-      c.i32Const(DK.STR);
-      c.i32Eq();
-      c.localGet(1);
-      c.structGet(dynT, DYN_KIND);
-      c.i32Const(DK.STR);
-      c.i32Eq();
-      c.i32Or();
-      c.ifVoid();
-      this.dyn.boxStr(c, (x) => {
-        x.localGet(0);
-        x.call(this.dyn.toStr());
-        x.localGet(1);
-        x.call(this.dyn.toStr());
-        x.call(this.concatHelper());
-      });
-      c.return_();
-      c.end();
-    }
     this.emitSetCellError(c, "%TypeError", "TypeError", (x) => this.pushStrLitInto(x, "Cannot mix BigInt and other types, use explicit conversions"), null);
     c.refNull(dynT);
     this.mb.setBody(idx, [], c.bytes());

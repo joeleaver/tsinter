@@ -1179,6 +1179,12 @@ const CLAIM_FLOOR: string[] = [
   // An object key: ToPrimitive with the string hint, a symbol answer
   // its own key (delete, defineProperty, getOwnPropertyDescriptor).
   "3203-delete-dyn-key-toprimitive.ts",
+  // GH #600 / #616: one ToPrimitive for every conversion — String(sym)
+  // is its text, every other ToString of a symbol its TypeError; `+` and
+  // the number hint take a symbol or BigInt answer as a primitive.
+  "3204-symbol-string-call.ts",
+  "3205-dyn-add-toprimitive-symbol-bigint.ts",
+  "3206-dyn-number-hint-symbol-bigint.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",

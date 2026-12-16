@@ -20,6 +20,7 @@ import { requiresDynamicDiag } from "../../../diagnostics/registry/dynamic.js";
 import { boolCanon, boolToNumber, toNumberCanon, undefinedAsText } from "../exprs/undef-values.js";
 import { undefFnParamGuard } from "../exprs/undef-guards.js";
 import { asDynOperand } from "../exprs/unary.js";
+import { ensureStringCall } from "../exprs/to-string.js";
 import { dynArrayTarget, isStdlibArrayCallee, lowerDynArrayNew } from "../dyn-array-make.js";
 import { lowerConsoleCall } from "../lower-console.js";
 import { adaptZeroArgTimerCallback, TIMER_MODULE_MEMBERS, lowerTimersMemberCall } from "./timers.js";
@@ -254,7 +255,8 @@ export function lowerConversionCall(L: Lowerer, expr: ts.CallExpression, loc: Sr
     // intercepted before lowerExpr (caughtRead would fence the raw read).
     if (name === "String") {
       const caught = L.caughtToString(argNode);
-      if (caught) return caught;
+      // String(e) itself: a thrown symbol is its descriptive text.
+      if (caught) return caught.kind === "toString" ? { ...caught, stringCall: true } : caught;
     }
     // Boolean(x) IS condition position: route through lowerCondition so
     // `&&`/`||` operands descend as ToBoolean'd conditions (JS-exact —
@@ -266,7 +268,7 @@ export function lowerConversionCall(L: Lowerer, expr: ts.CallExpression, loc: Sr
     const arg0 = L.lowerExpr(argNode);
     // One world (U1a): Number(x) of an island value is the dyn ToNumber.
     const arg = name === "Number" && L.sharedDynamic ? asDynOperand(arg0) : arg0;
-    if (name === "String") return undefinedAsText(L.ensureString(arg, argNode), loc);
+    if (name === "String") return undefinedAsText(ensureStringCall(L, arg, argNode), loc);
     return numberOfValue(L, arg, argNode, loc);
   }
 
@@ -303,16 +305,18 @@ export function numberOfValue(L: Lowerer, arg: IrExpr, argNode: ts.Node, loc: Sr
   }
   // Step 2B: a checked-dynamic value (`unknown`), and a union of
   // primitive and unit arms (`string | undefined`), take the dyn
-  // tree's own ToNumber — undefined NaN, null 0, booleans 1/0, strings
-  // the StringNumericLiteral grammar, a symbol V8's TypeError.
+  // tree's own Number() — ToNumeric (undefined NaN, null 0, booleans
+  // 1/0, strings the StringNumericLiteral grammar, a symbol V8's
+  // TypeError), with a BigInt, the value's own or its ToPrimitive answer,
+  // converted to its nearest double.
   if (arg.type.kind === "dyn") {
-    return { kind: "libCall", fn: "dyn.toNumber", args: [arg], type: F64, loc };
+    return { kind: "libCall", fn: "dyn.numberCall", args: [arg], type: F64, loc };
   }
   if (arg.type.kind === "union") {
     const arms = L.unions.get(arg.type.unionId)?.arms ?? [];
     const primitive = arms.every((a) => a.kind === "f64" || a.kind === "string" || a.kind === "bool" || a.kind === "undefinedT" || a.kind === "nullT");
     if (primitive && arms.length > 0 && L.dynConvertible(arg.type)) {
-      return { kind: "libCall", fn: "dyn.toNumber", args: [{ kind: "dynFrom", value: arg, type: DYN, loc }], type: F64, loc };
+      return { kind: "libCall", fn: "dyn.numberCall", args: [{ kind: "dynFrom", value: arg, type: DYN, loc }], type: F64, loc };
     }
   }
   L.noLowering(

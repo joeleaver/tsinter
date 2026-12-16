@@ -31,6 +31,15 @@ export function ensureConcatString(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr
   return ensureString(L, e, node);
 }
 
+/** `String(x)` (ECMA-262 22.1.1.1): ensureString, except that a dynamic
+ * operand's symbol is its descriptive text ("Symbol(desc)"), where every
+ * other ToString of a symbol is a TypeError (GH #600). */
+export function ensureStringCall(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
+  const d = e.type.kind === "jsval" && L.sharedDynamic ? asDynOperand(e) : e;
+  if (d.type.kind === "dyn") return { kind: "toString", operand: d, stringCall: true, type: STRING, loc: e.loc };
+  return ensureString(L, e, node);
+}
+
 export function ensureString(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
     const k = e.type.kind;
     // GH #101 (SEMANTICS.md S119): a record, array or class-instance slot
