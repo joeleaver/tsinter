@@ -9366,6 +9366,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3204-symbol-string-call.ts": {
+   "order": [
+    "<repo>/tests/corpus/3204-symbol-string-call.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3205-dyn-add-toprimitive-symbol-bigint.ts": {
+   "order": [
+    "<repo>/tests/corpus/3205-dyn-add-toprimitive-symbol-bigint.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3206-dyn-number-hint-symbol-bigint.ts": {
+   "order": [
+    "<repo>/tests/corpus/3206-dyn-number-hint-symbol-bigint.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/diagnostics/freeze-class.ts": {
    "order": [
     "<repo>/tests/diagnostics/freeze-class.ts"

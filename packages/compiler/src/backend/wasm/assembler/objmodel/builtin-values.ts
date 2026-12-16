@@ -459,8 +459,9 @@ export const objmodelBuiltinValuesPart = {
     dyn.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(0), "arg");
     c.localSet(A);
     if (name === "String") {
+      // String(v) itself: a symbol is its descriptive text (GH #600).
       c.localGet(A);
-      c.call(dyn.toStrUser());
+      c.call(dyn.stringCall());
       c.localSet(S);
       pending();
       dyn.boxStr(c, (x) => x.localGet(S));
