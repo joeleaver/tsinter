@@ -9353,6 +9353,18 @@
     "<repo>/tests/corpus/3180-class-view-method-composite-param.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/3192-filter-boolean-elems.ts": {
+   "order": [
+    "<repo>/tests/corpus/3192-filter-boolean-elems.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3193-arraybuffer-truthiness.ts": {
+   "order": [
+    "<repo>/tests/corpus/3193-arraybuffer-truthiness.ts"
+   ],
+   "diags": []
   }
  }
 }

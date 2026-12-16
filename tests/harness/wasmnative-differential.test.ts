@@ -1162,6 +1162,10 @@ const CLAIM_FLOOR: string[] = [
   // ===), and filter with a written type predicate (S122 amendment).
   "3190-union-index-of-includes.ts",
   "3191-filter-written-predicate.ts",
+  // GH #598/#599: filter(Boolean) on boolean elements (a bool is its own
+  // test); ArrayBuffer truthiness (an object, always true).
+  "3192-filter-boolean-elems.ts",
+  "3193-arraybuffer-truthiness.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",

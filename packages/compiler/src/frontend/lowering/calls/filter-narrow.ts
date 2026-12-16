@@ -10,6 +10,7 @@ import {
   IrParam,
   IrStmt,
   IrType,
+  REF_TRUTHY_KINDS,
   SrcLoc,
   arrayOf,
   funcOf,
@@ -168,10 +169,23 @@ function classCarriesMethod(L: Lowerer, className: string, name: string, fn: IrT
       if (elem.kind === "dyn" || elem.kind === "jsval" || elem.kind === "void" || isUnitType(elem)) {
         L.badType(argNode, L.typeOf(argNode));
       }
+      // The per-value ToBoolean kinds (ensureBool's): a bool is its own
+      // test, objects are always truthy. Any other kind (a caught value)
+      // refuses here by its element type.
+      const answerable = elem.kind === "bool" || elem.kind === "f64" || elem.kind === "string" ||
+        elem.kind === "bigint" || elem.kind === "union" || REF_TRUTHY_KINDS.has(elem.kind);
+      if (!answerable) {
+        L.unsupported(
+          "SC1090",
+          argNode,
+          `'.filter(Boolean)' on '${L.fmt(elem)}'-element arrays (no per-element ToBoolean for ` +
+            `'${L.fmt(elem)}' — test the elements in a loop)`,
+        );
+      }
       const receiver = L.lowerExpr(access.expression);
       // No hole fence: a hole reads as its slot's undefined, which is
       // falsy and dropped, as Node's filter skips it.
-      const helper = filterNarrowHelper(L, "truthy", elem, outElem ?? elem, tag, loc, 0);
+      const helper = filterNarrowHelper(L, "truthy", elem, outElem ?? elem, tag, loc, 0, argNode);
       return { kind: "call", callee: helper, args: [receiver], type: arrayOf(outElem ?? elem), loc };
     }
 
@@ -195,7 +209,7 @@ function classCarriesMethod(L: Lowerer, className: string, name: string, fn: IrT
     ) {
       L.badType(argNode, L.typeOf(argNode));
     }
-    const helper = filterNarrowHelper(L, "callback", elem, outElem!, tag, loc, fnT.params.length);
+    const helper = filterNarrowHelper(L, "callback", elem, outElem!, tag, loc, fnT.params.length, argNode);
     return holeFencedCall(
       L,
       { kind: "call", callee: helper, args: [receiver, fnArg], type: arrayOf(outElem!), loc },
@@ -214,7 +228,9 @@ function classCarriesMethod(L: Lowerer, className: string, name: string, fn: IrT
    *   return out;
    *
    * <test> is f(v, i, a) (its first `arity` arguments) for the predicate
-   * form and ToBoolean(v) for Boolean. `i < a.length` is the HOF loops'
+   * form and ToBoolean(v) for Boolean — ensureBool's, so a bool element
+   * is its own test (toBool takes no bool operand) and an element kind
+   * with no ToBoolean refuses at `node`, the `Boolean` argument. `i < a.length` is the HOF loops'
    * HasProperty test (presentAt): a callback that shrinks the array is not
    * called for the indices it removed. The re-tag is tag-checked: a
    * predicate that answered true for another arm stops by name (S122). */
@@ -223,17 +239,24 @@ function classCarriesMethod(L: Lowerer, className: string, name: string, fn: IrT
     outElem: IrType,
     tag: number | null,
     loc: SrcLoc,
-    arity: number,): string {
+    arity: number,
+    node: ts.Expression,): string {
     const key = `filterNarrow:${test}:${typeKey(elem)}:${typeKey(outElem)}:${arity}`;
     const existing = L.arrHofHelpers.get(key);
     if (existing) return existing;
-    const name = `%arr.filterNarrow.${L.arrHofHelpers.size}`;
-    L.arrHofHelpers.set(key, name);
 
     const arrT = arrayOf(elem);
     const outT = arrayOf(outElem);
     const fnT = funcOf([elem, F64, arrT].slice(0, arity), BOOL);
     const ref = (localId: string, type: IrType): IrExpr => ({ kind: "varRef", localId, type, loc });
+    const v = ref("v.0", elem);
+    // Built before the helper is interned: a refusal leaves no name behind.
+    const cond: IrExpr =
+      test === "callback"
+        ? { kind: "callValue", callee: ref("f.0", fnT), args: [v, ref("i.0", F64), ref("a.0", arrT)].slice(0, arity), type: BOOL, loc }
+        : L.ensureBool(v, node);
+    const name = `%arr.filterNarrow.${L.arrHofHelpers.size}`;
+    L.arrHofHelpers.set(key, name);
     const num = (value: number): IrExpr => ({ kind: "numLit", value, type: F64, loc });
     const locals: IrLocal[] = [
       { id: "a.0", name: "a", type: arrT, mutable: true },
@@ -247,11 +270,6 @@ function classCarriesMethod(L: Lowerer, className: string, name: string, fn: IrT
       { localId: "a.0", name: "a", type: arrT },
       ...(test === "callback" ? [{ localId: "f.0", name: "f", type: fnT }] : []),
     ];
-    const v = ref("v.0", elem);
-    const cond: IrExpr =
-      test === "callback"
-        ? { kind: "callValue", callee: ref("f.0", fnT), args: [v, ref("i.0", F64), ref("a.0", arrT)].slice(0, arity), type: BOOL, loc }
-        : { kind: "toBool", operand: v, type: BOOL, loc };
     const kept: IrExpr =
       tag !== null && elem.kind === "union"
         ? { kind: "unionNarrow", unionId: elem.unionId, tag, value: v, type: outElem, loc }
