@@ -102,17 +102,14 @@ export const exprUnionsPart = {
           this.walkExpr(e.operand);
           if (e.hint === "default") {
             // The `+` operator's operand: ToPrimitive with the default
-            // hint (the number order for every object a dyn value holds:
-            // valueOf first), then ToString — a symbol answer is its
-            // TypeError, a BigInt its decimal text (GH #616).
-            code.call(this.dyn.toPrimitive("number"));
+            // hint (valueOf first) — whose answer is a primitive, or an
+            // object with no toString member to call — then ToString.
+            code.call(this.dynToPrimNumFn());
             this.emitPendingCheck();
-            code.call(this.dyn.toStrUser());
-            this.emitPendingCheck();
+            code.call(this.dyn.toStr());
             return;
           }
-          // String(u) itself: a symbol is its descriptive text (GH #600).
-          code.call(e.stringCall === true ? this.dyn.stringCall() : this.dyn.toStrUser());
+          code.call(this.dyn.toStrUser());
           this.emitPendingCheck();
           return;
         }
@@ -216,9 +213,8 @@ export const exprUnionsPart = {
             code.structGet(exc.caughtT, 2);
             code.refCast(this.dyn.dynT());
             // GH #134: its own toString / valueOf member runs, and its
-            // throw propagates (the pending check below). A thrown symbol
-            // is String(e)'s descriptive text, `${e}`'s TypeError (GH #600).
-            code.call(e.stringCall === true ? this.dyn.stringCall() : this.dyn.toStrUser());
+            // throw propagates (the pending check below).
+            code.call(this.dyn.toStrUser());
             code.else_();
             this.pushStrLit("[object Object]");
             this.close();

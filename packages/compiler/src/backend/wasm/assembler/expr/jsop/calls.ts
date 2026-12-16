@@ -65,48 +65,37 @@ export const jsOpCallsPart = {
               // are both NaN, `parseInt("ff", "16")` is 255 — a bare
               // `refCast`/`DYN_NUM` read on a non-STR/non-NUM argument
               // would trap or read garbage instead of coercing).
-              // Both arguments evaluate, then ToString of the first (an
-              // object's own toString runs and may throw; a symbol is its
-              // TypeError, GH #600), then parseInt's ToNumber of the radix.
               this.walkExpr(e.args[1]!);
               const s = this.acquireScratch(this.dyn.dynRef());
               code.localSet(s);
-              const r = this.acquireScratch(this.dyn.dynRef());
-              const hasRadix = globalGetFnName === "parseInt" && e.args.length > 2;
-              if (hasRadix) {
-                this.walkExpr(e.args[2]!);
-                code.localSet(r);
-              }
-              const text = this.acquireScratch(this.strRef);
-              code.localGet(s);
-              code.call(this.dyn.toStrUser());
-              code.localSet(text);
-              this.emitPendingCheck();
               if (globalGetFnName === "parseFloat") {
                 this.dyn.boxNum(code, (c) => {
-                  c.localGet(text);
+                  c.localGet(s);
+                  c.call(this.dyn.toStr());
                   c.call(this.parseFloatHelper());
                 });
               } else {
                 const radix = this.acquireScratch(F64);
-                if (hasRadix) {
+                if (e.args.length > 2) {
+                  this.walkExpr(e.args[2]!);
+                  const r = this.acquireScratch(this.dyn.dynRef());
+                  code.localSet(r);
                   code.localGet(r);
-                  code.call(this.dynToNumberFn());
+                  code.call(this.jsToNumberHelper());
                   code.localSet(radix);
-                  this.emitPendingCheck();
+                  this.releaseScratch(this.dyn.dynRef(), r);
                 } else {
                   code.f64Const(CANONICAL_NAN); // absent radix reads as ToNumber(undefined) = NaN, the "auto" trigger
                   code.localSet(radix);
                 }
                 this.dyn.boxNum(code, (c) => {
-                  c.localGet(text);
+                  c.localGet(s);
+                  c.call(this.dyn.toStr());
                   c.localGet(radix);
                   c.call(this.parseIntHelper());
                 });
                 this.releaseScratch(F64, radix);
               }
-              this.releaseScratch(this.strRef, text);
-              this.releaseScratch(this.dyn.dynRef(), r);
               this.releaseScratch(this.dyn.dynRef(), s);
               return;
             }

@@ -32,7 +32,6 @@ import { NUMBER_STATIC_PREDICATES, numberPredicateOf } from "./number-date.js";
 import { numberOfValue } from "../calls/call-globals.js";
 import { boolCanon, undefinedAsText } from "../exprs/undef-values.js";
 import { asDynOperand } from "../exprs/unary.js";
-import { ensureStringCall } from "../exprs/to-string.js";
 
 /** The stdlib array methods whose first argument is an iteration callback. */
 const CALLBACK_METHODS = new Set([
@@ -140,7 +139,7 @@ function builtinCalleeOf(L: Lowerer, expr: ts.Expression): BuiltinCallee | null 
         }),
       };
     case "String":
-      return { surface: name, reads: 1, build: (L2, [v], node, loc) => undefinedAsText(ensureStringCall(L2, v!, node), loc) };
+      return { surface: name, reads: 1, build: (L2, [v], node, loc) => undefinedAsText(L2.ensureString(v!, node), loc) };
     case "Number":
       // One world (U1a), as the call form: an island value's ToNumber is the dyn one.
       return {

@@ -79,12 +79,6 @@ export type IrLibFnMathNumStr =
    * "Cannot convert object to primitive value") -- and every other kind
    * converts its string form (S015). Borrows. */
   | "dyn.toNumber"
-  /** `Number(value)` over a checked-dynamic value (ECMA-262 21.1.1.1):
-   * ToNumeric -- the number-hint ToPrimitive, so it MAY THROW like
-   * dyn.toNumber -- then a BigInt answer (the value itself or an object's
-   * valueOf/toString result) is its nearest double, where ToNumber throws.
-   * A symbol is ToNumber's TypeError. Borrows. */
-  | "dyn.numberCall"
   /** The static global parsers/tests. num.parseInt is
    * ECMA-262 19.2.5 exactly — JS whitespace, sign, ToInt32 radix (the
    * frontend completes an omitted radix to 0 = the spec's "undefined":

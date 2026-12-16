@@ -4,7 +4,7 @@
  * its throw propagates; a BigInt is V8's "Cannot convert a BigInt value to
  * a number" TypeError) and then checks for a pending exception.
  *
- * The `dyn.numberCall` libCall is NOT this conversion: it is the Number
+ * The `dyn.toNumber` libCall is NOT this conversion: it is the Number
  * constructor's, which takes a BigInt to its nearest double (Number(5n) is
  * 5). A spec step that says ToNumber (ToLength, a Date's time value) lowers
  * through here. */
