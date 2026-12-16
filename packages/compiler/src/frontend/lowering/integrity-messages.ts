@@ -23,27 +23,33 @@ export function concat(parts: (string | IrExpr)[], loc: SrcLoc): IrExpr {
   return exprs.reduce((left, right) => ({ kind: "strConcat", left, right, type: STRING, loc }));
 }
 
+/** A key as Node's messages name it: a run-time key that is a symbol's
+ * reserved string reads `Symbol(desc)` (`dyn.keyText`); a literal key is
+ * its own text. */
+const keyText = (key: IrExpr): IrExpr =>
+  key.kind === "strLit" ? key : ({ kind: "libCall", fn: "dyn.keyText", args: [key], type: STRING, loc: key.loc } as IrExpr);
+
 /** An existing data property of a frozen object. `recv` is the object's
  * name: `#<Object>`, `#<C>`, `[object Array]`. */
 export const readOnlyMessage = (key: IrExpr, recv: IrExpr, loc: SrcLoc): IrExpr =>
-  concat(["Cannot assign to read only property '", key, "' of object '", recv, "'"], loc);
+  concat(["Cannot assign to read only property '", keyText(key), "' of object '", recv, "'"], loc);
 
 /** A new key on a non-extensible object (the key unquoted). */
 export const addMessage = (key: IrExpr, loc: SrcLoc): IrExpr =>
-  concat(["Cannot add property ", key, ", object is not extensible"], loc);
+  concat(["Cannot add property ", keyText(key), ", object is not extensible"], loc);
 
 /** A present key of a sealed or frozen object. */
 export const deleteMessage = (key: IrExpr, recv: IrExpr, loc: SrcLoc): IrExpr =>
-  concat(["Cannot delete property '", key, "' of ", recv], loc);
+  concat(["Cannot delete property '", keyText(key), "' of ", recv], loc);
 
 /** A class field initializer defining a new field on a non-extensible
  * instance (a base constructor froze `this`). */
 export const defineMessage = (key: IrExpr, loc: SrcLoc): IrExpr =>
-  concat(["Cannot define property ", key, ", object is not extensible"], loc);
+  concat(["Cannot define property ", keyText(key), ", object is not extensible"], loc);
 
 /** A class field initializer redefining a field a base already defined, on
  * a sealed or frozen instance. */
-export const redefineMessage = (key: IrExpr, loc: SrcLoc): IrExpr => concat(["Cannot redefine property: ", key], loc);
+export const redefineMessage = (key: IrExpr, loc: SrcLoc): IrExpr => concat(["Cannot redefine property: ", keyText(key)], loc);
 
 /** The S091 stop: a non-extensible object's optional field holds
  * undefined, and this representation cannot tell an absent key from a

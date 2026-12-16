@@ -191,6 +191,7 @@ export const dynViewOpsPart = {
       this.deps.fence(c, (x) => {
         this.deps.lit(x, "Cannot add property '");
         x.localGet(1);
+        this.keyText(x);
         x.call(concat);
         this.deps.lit(x, "': ");
         x.call(concat);

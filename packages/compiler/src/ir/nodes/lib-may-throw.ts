@@ -281,6 +281,7 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   "dyn.cloneTransferFail",
   // the dyn Object walks throw on null/undefined receivers
   "dyn.objKeys",
+  "dyn.objEntriesSym",
   "dyn.hasOwn",
   "dyn.assign",
   "dyn.assignExcept",

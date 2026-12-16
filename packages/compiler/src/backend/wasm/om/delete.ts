@@ -19,7 +19,7 @@ export const omDeletePart = {
       "delete",
       [this.d.dynRef(), this.strRef()],
       [I32],
-      [I32, this.d.objRef(), I32, this.k.fnPropsRef(), I32, ...(this.d.viewIntegLive ? [this.d.dynRef()] : [])],
+      [I32, this.d.objRef(), I32, this.k.fnPropsRef(), I32, ...(this.d.viewIntegLive ? [this.d.dynRef()] : []), ...(this.d.viewExtrasOn() ? [this.d.dynRef()] : [])],
       (c) => {
         this.tplFence(c, "'delete'", (x) => x.i32Const(0));
       this.d.errMirrorGuard(c, (x) => x.localGet(0), (x) => x.localGet(1), "'delete' of a member");
@@ -29,6 +29,57 @@ export const omDeletePart = {
         const IDX = 4;
         const FP = 5;
         const IX = 6;
+        const delFrom = (pushOf: (x: typeof c) => void): void => {
+          c.localGet(O);
+          c.localGet(1);
+          c.call(this.ownIdx());
+          c.localTee(IDX);
+          c.i32Const(-1);
+          c.i32Ne();
+          c.ifVoid();
+          this.pushEntryAt(c, O, IDX);
+          this.entryFlags(c);
+          c.i32Const(F_NC);
+          c.i32And();
+          c.ifVoid();
+          this.reject(c, (x) => {
+            this.lit(x, "Cannot delete property '");
+            x.localGet(1);
+            this.d.keyText(x);
+            this.concat(x);
+            this.lit(x, "' of ");
+            this.concat(x);
+            pushOf(x);
+            this.concat(x);
+          });
+          c.i32Const(0);
+          c.return_();
+          c.end();
+          c.localGet(O);
+          c.localGet(IDX);
+          c.call(this.removeAt());
+          c.i32Const(1);
+          c.return_();
+          c.end();
+        };
+        // SEMANTICS.md S159: a named member of an array-extending interface's
+        // value lives in its extras table (dynb/view-extras.ts), so a delete
+        // through a view looks there first: the table's flags are the
+        // member's (its integrity level is the core's), and Node's receiver
+        // in the message is the array. A key the table lacks goes on to the
+        // view's integrity accessor and the arms below, as before.
+        if (this.d.viewExtrasOn()) {
+          const T = this.d.viewIntegLive ? 8 : 7;
+          this.d.viewExtras(c, (x) => x.localGet(0));
+          c.localTee(T);
+          c.refIsNull();
+          c.i32Eqz();
+          c.ifVoid();
+          this.d.objPayload(c, (x) => x.localGet(T));
+          c.localSet(O);
+          delFrom((x) => this.lit(x, "[object Array]"));
+          c.end();
+        }
         // SEMANTICS.md S156: a view's integrity accessor checks the delete
         // against its typed value's level (q 6 strict, 7 sloppy): 1 refused
         // (sloppy code's false; in strict code the accessor has already thrown
@@ -67,39 +118,6 @@ export const omDeletePart = {
         c.localGet(0);
         c.structGet(dynT, DYN_KIND);
         c.localSet(K);
-        const delFrom = (): void => {
-          c.localGet(O);
-          c.localGet(1);
-          c.call(this.ownIdx());
-          c.localTee(IDX);
-          c.i32Const(-1);
-          c.i32Ne();
-          c.ifVoid();
-          this.pushEntryAt(c, O, IDX);
-          this.entryFlags(c);
-          c.i32Const(F_NC);
-          c.i32And();
-          c.ifVoid();
-          this.reject(c, (x) => {
-            this.lit(x, "Cannot delete property '");
-            x.localGet(1);
-            this.concat(x);
-            this.lit(x, "' of ");
-            this.concat(x);
-            x.localGet(0);
-            x.call(this.ctorNameOf());
-            this.concat(x);
-          });
-          c.i32Const(0);
-          c.return_();
-          c.end();
-          c.localGet(O);
-          c.localGet(IDX);
-          c.call(this.removeAt());
-          c.i32Const(1);
-          c.return_();
-          c.end();
-        };
         this.k.arm(c, K, [DK.OBJ], () => {
           if (this.d.viewsLive) {
             this.d.isView(c, (x) => x.localGet(0));
@@ -111,7 +129,10 @@ export const omDeletePart = {
           }
           this.d.objPayload(c, (x) => x.localGet(0));
           c.localSet(O);
-          delFrom();
+          delFrom((x) => {
+            x.localGet(0);
+            x.call(this.ctorNameOf());
+          });
           c.i32Const(1);
         });
         this.k.arm(c, K, [DK.FUNC], () => {
@@ -125,7 +146,10 @@ export const omDeletePart = {
           for (const f of [1, 2]) {
             this.d.objPayload(c, (x) => { x.localGet(FP); x.structGet(this.k.fnPropsT(), f); });
             c.localSet(O);
-            delFrom();
+            delFrom((x) => {
+              x.localGet(0);
+              x.call(this.ctorNameOf());
+            });
           }
           c.end();
           for (const nm of ["name", "length", "prototype"]) {

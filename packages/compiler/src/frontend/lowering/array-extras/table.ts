@@ -79,14 +79,31 @@ export function extrasHasOwn(L: Lowerer, v: IrExpr, key: IrExpr, loc: SrcLoc): I
 }
 
 /** The named member `key` of the core value `v` (an expression without
- * effects: a local), converted to the static type `t`. */
-export function extraGet(L: Lowerer, v: IrExpr, key: string, t: IrType, loc: SrcLoc): IrExpr {
+ * effects: a local), converted to the static type `t`. A symbol key is
+ * the symbol value itself (an expression without effects: a local), read
+ * under its reserved key as a dynamic object's symbol key is. */
+export function extraGet(L: Lowerer, v: IrExpr, key: string | IrExpr, t: IrType, loc: SrcLoc): IrExpr {
   noteExtrasCore(L, v.type);
   const tbl = L.declareHiddenLocal("%xt", JSVAL);
+  const tb = (): IrExpr => ref(tbl.id, JSVAL, loc);
+  const get: IrExpr = typeof key === "string"
+    ? js("getProp", [tb()], loc, { name: key })
+    : {
+      kind: "jsMarshal",
+      value: {
+        kind: "dynKeyGet",
+        value: { kind: "dynFromJsval", value: tb(), type: DYN, loc },
+        key: { kind: "libCall", fn: "sym.keyStr", args: [key], type: STRING, loc } as IrExpr,
+        type: DYN,
+        loc,
+      },
+      type: JSVAL,
+      loc,
+    } as IrExpr;
   const raw: IrExpr = {
     kind: "ternary",
-    cond: truthy(ref(tbl.id, JSVAL, loc), loc),
-    then: js("getProp", [ref(tbl.id, JSVAL, loc)], loc, { name: key }),
+    cond: truthy(tb(), loc),
+    then: get,
     else_: js("undefLit", [], loc),
     type: JSVAL,
     loc,

@@ -1184,6 +1184,25 @@ promise still reads as above, and so does presence: `'then' in p` answers
 from the promise's own properties only (false). **Tested by:**
 `packages/compiler/test/wasm-commander-stops2.test.ts` (CMDR2-10, CMDR2-14, CMDR2-15).
 
+**Amendment (2026-12-16, Playweft body.ts, wasm and wasm-native): a
+user-symbol key, and `Reflect.get`.** A keyed read whose key is a symbol
+the program made (`const HELD = Symbol("held layers")`; `u[HELD]` on an
+`unknown` or `any` value) is an own read with no inherited-member fence:
+no Object, Array or String prototype member has a user symbol as its key,
+so the own answer is Node's. The well-known symbols (`Symbol.iterator`,
+…) cannot be values on this tier (SC2020), so no key of theirs reaches
+this read. Two-argument `Reflect.get(target, key)` reads like
+`target[key]`, this entry's answer included, on a dynamic target or a
+typed array or tuple (seen as its S115 view, named members included,
+S159); a target that is not an object or a function throws Node's
+`TypeError: Reflect.get called on non-object` after both arguments are
+evaluated. The receiver argument (the third), a spread argument, a target
+of any other static type (a record, a class instance) and a key that is not
+a string, a number or a symbol refuse at build time by name (SC1090).
+**Tested by:** corpus `3175` and `3177` (`symbol-key-held`, `reflect-get`)
+against Node, and `packages/compiler/test/array-iface-symbol.test.ts`
+(AIS-R1..R4).
+
 ## S016 — Keyed writes on `unknown`: what the dyn tree cannot store *(inherited)*
 
 The checked-dynamic tree stores objects as an own-entry table and arrays
@@ -14548,6 +14567,18 @@ on both lanes against Node, and
 message; strict and sloppy writes through a dynamic view to a read-only
 member; the hole stops of `Object.values`/`entries`/`keys`).
 
+*(Amended 2026-12-16, Playweft body.ts: the key may be a symbol, as in
+`Object.defineProperty(names, HELD, { value: layers })`. A symbol is never
+an array index, `length` or an inherited member's name, so a symbol key
+is defined without the run-time check above. Node's TypeErrors name it as
+Node does, `Symbol(desc)` ("Cannot redefine property: Symbol(held
+layers)", "Cannot define property Symbol(held layers), object is not
+extensible"), and so does every object-model message that names a key
+(read-only write, delete, add to a non-extensible object), on any receiver;
+before, those printed the tier's internal key text. A key whose static type
+is neither a string nor a symbol still refuses by name. **Tested by:**
+corpus `3175`, `3176`.)*
+
 ## S159 — A named member of an array-extending interface is checked against its declared type when static code reads it, not when dynamic code writes it *(wasm and wasm-native)*
 
 An interface that extends `Array<E>` or `ReadonlyArray<E>` and adds named
@@ -14612,6 +14643,39 @@ or variadic tuple core, a core over `any` or `unknown` elements, and a
 callable one. A compound assignment or an
 optional-chain read of a named member, and `Object.assign` onto an array or
 tuple from anything but an object literal, refuse with SC1090.
+
+*(Amended 2026-12-16, Playweft body.ts, wasm and wasm-native: a named
+member may be symbol-keyed. It is declared with a computed name
+(`readonly string[] & { readonly [HELD]: number }`) and defined by
+`Object.defineProperty` (S158). A static read `names[HELD]` reads the
+table; a read through an `unknown` or `any` value, or by `Reflect.get`, is
+an own read (S015's user-symbol amendment). As in Node, an enumerable
+symbol-keyed member prints after the string-keyed ones as `Symbol(desc):
+value`, in both printers, and an object spread copies it; `Object.keys`,
+`Object.values`/`entries`, `for…in` and `JSON.stringify` leave it out, and
+a non-enumerable one stays out of printing and spreads. The S159 stops
+above count enumerable symbol-keyed members as members, so a dynamic copy
+(a static `structuredClone` included, which goes through the same copy) or a
+dynamic deep comparison of a value whose only members are symbol-keyed
+stops by name too, where it would otherwise drop them. `structuredClone` of
+a dynamic value holding the view counts its string-keyed members only, as
+Node's clone drops symbol keys, so there a symbol-only value clones as
+Node's does. A
+`delete` through a dynamic view of a named member, symbol- or
+string-keyed, now deletes it from the table, or throws Node's "Cannot
+delete property 'k' of [object Array]" in strict code when it is not
+configurable (a frozen value's included). Before, such a delete answered
+true and left the member in place. Still refused by name: an optional-chain
+read of a symbol-keyed member (SC1090), and `HELD in v`, `Object.hasOwn`,
+`Object.getOwnPropertySymbols`, `Object.getOwnPropertyDescriptor`,
+`Reflect.ownKeys` and `propertyIsEnumerable` on a typed value (SC1090 or
+SC2020; through an `unknown` or `any` value, `in` and `delete` answer as
+Node, and so does `Object.getOwnPropertySymbols` while every symbol-keyed
+member is enumerable: one non-enumerable member stops it by name, as on a
+dynamic object, since its walk sees enumerable keys only). **Tested by:** corpus
+`3175`, `3176` against Node, and
+`packages/compiler/test/array-iface-symbol.test.ts` (AIS-R5,
+AIS-S1..S4).)*
 
 ## S160 — Object.defineProperty onto an index-signature record: a key naming a member with its own struct slot stops by name, and what the attributes cannot carry stops by name too *(wasm and wasm-native)*
 

@@ -56,7 +56,9 @@ export function emitExtrasEntries(ib: InspectBuilder, x: ExtrasWalkLocals): void
   c.i32Eqz();
   c.ifVoid();
   c.localGet(x.ENTS);
-  c.i32Const(2); // Object.entries mode: [key, value] pairs, own string keys
+  // Object.entries mode: [key, value] pairs of the own enumerable keys,
+  // the symbol-keyed ones after the string keys
+  c.i32Const(2 | (dyn.symLive ? 8 : 0));
   c.call(dyn.objWalk());
   c.localSet(x.ENTS);
   dyn.arrPayload(c, (y) => y.localGet(x.ENTS));
@@ -78,7 +80,21 @@ export function emitExtrasEntries(ib: InspectBuilder, x: ExtrasWalkLocals): void
   dyn.arrOwn(c, (y) => y.localGet(x.P), (y) => y.i32Const(0), "pair");
   c.structGet(dynT, DYN_REF);
   emitFlatCast(c, strT);
-  c.call(ib.key());
+  if (dyn.symLive) {
+    // a symbol's reserved key prints as `Symbol(desc)` (Node 24 puts no
+    // brackets around it in an array's list)
+    c.localTee(x.KS);
+    c.call(dyn.reservedKey());
+    c.ifResult(ib.deps.strRef());
+    c.localGet(x.KS);
+    c.call(dyn.symKeyText());
+    c.else_();
+    c.localGet(x.KS);
+    c.call(ib.key());
+    c.end();
+  } else {
+    c.call(ib.key());
+  }
   c.localSet(x.KS);
   dyn.arrOwn(c, (y) => y.localGet(x.P), (y) => y.i32Const(1), "pair");
   x.deeper();

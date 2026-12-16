@@ -25,7 +25,7 @@ import { LEVEL_SHIFT, plainVecKey } from "../integrity/typed-integrity.js";
 const vecKeys = new WeakMap<object, Set<string>>();
 
 /** Per Assembler: the `%w.extrasOf` / `%w.extrasCount` function indices. */
-const helpers = new WeakMap<object, { of?: number; count?: number; ensure?: number }>();
+const helpers = new WeakMap<object, { of?: number; count?: number; countStr?: number; ensure?: number }>();
 
 /** extrasEnsure's i32 local: the level less one. */
 const LV = 2;
@@ -255,15 +255,20 @@ export const extrasPart = {
     return idx;
   },
 
-  /** `%w.extrasCount(eqref) → i32`: how many named members the static
-   * value `eqref` is has (0 with no table). */
-  extrasCountHelper(): number {
+  /** `%w.extrasCount(eqref) → i32`: how many enumerable named members,
+   * string- or symbol-keyed, the static value `eqref` has (0 with no
+   * table): what Node's object spread, Object.assign, deep equality and
+   * printing see. With `stringsOnly` (`%w.extrasCountStr`), the
+   * string-keyed ones only: structuredClone's, which drops symbol keys. */
+  extrasCountHelper(stringsOnly = false): number {
     let h = helpers.get(this);
     if (h === undefined) helpers.set(this, (h = {}));
-    if (h.count !== undefined) return h.count;
+    const cached = stringsOnly ? h.countStr : h.count;
+    if (cached !== undefined) return cached;
     const eq = { kind: "ref" as const, nullable: true, typeIndex: EQ_HEAP };
-    const idx = this.mb.declareFunc(this.mb.funcType([eq], [I32]), "%w.extrasCount");
-    h.count = idx;
+    const idx = this.mb.declareFunc(this.mb.funcType([eq], [I32]), stringsOnly ? "%w.extrasCountStr" : "%w.extrasCount");
+    if (stringsOnly) h.countStr = idx;
+    else h.count = idx;
     const dyn = this.dyn;
     const c = new Code();
     c.localGet(0);
@@ -274,7 +279,8 @@ export const extrasPart = {
     c.i32Const(0);
     c.else_();
     c.localGet(1);
-    c.i32Const(2);
+    // bit 8 adds the enumerable symbol-keyed members
+    c.i32Const(dyn.symLive && !stringsOnly ? 2 | 8 : 2);
     c.call(dyn.objWalk());
     c.localSet(1);
     dyn.arrLen(c, (x) => {

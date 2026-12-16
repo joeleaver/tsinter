@@ -3845,6 +3845,11 @@ const TIER_FLOOR: string[] = [
   // Playweft's mesh.ts: an ambient function's result used directly as a
   // receiver lands in its declared type, as a binding of it does (S115).
   "3170-ambient-call-receiver.ts",
+  // Playweft's body.ts: a symbol-keyed member of an array-extending
+  // interface's value (S158/S159), and two-argument Reflect.get (S015).
+  "3175-symbol-key-held.ts",
+  "3176-symbol-key-print-copy.ts",
+  "3177-reflect-get.ts",
   // Playweft's body.ts: built-in statics (Number.*, Math.*, parseInt,
   // String/Number/Boolean) as array-method callbacks.
   "3171-builtin-number-callbacks.ts",

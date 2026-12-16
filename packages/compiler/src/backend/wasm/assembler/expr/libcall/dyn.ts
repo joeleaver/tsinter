@@ -144,6 +144,15 @@ export const libCallDynPart = {
           this.emitPendingCheck();
           return;
         }
+        if (e.fn === "dyn.objEntriesSym") {
+          // the entries walk with objWalk's symbol bit (a module holding
+          // no symbol has no symbol key: the plain entries walk)
+          this.walkExpr(e.args[0]!);
+          code.i32Const(this.dyn.symLive ? 2 | 8 : 2);
+          code.call(this.dyn.objWalkUser());
+          this.emitPendingCheck();
+          return;
+        }
         if (e.fn === "dyn.assign") {
           this.walkExpr(e.args[0]!);
           this.walkExpr(e.args[1]!);
@@ -272,6 +281,11 @@ export const libCallDynPart = {
         if (e.fn === "sym.keyStr") {
           this.walkExpr(e.args[0]!);
           code.call(this.syms.keyStr());
+          return;
+        }
+        if (e.fn === "dyn.keyText") {
+          this.walkExpr(e.args[0]!);
+          this.dyn.keyText(code);
           return;
         }
         if (e.fn === "dyn.keyGuard") {
