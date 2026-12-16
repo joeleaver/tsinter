@@ -10160,6 +10160,26 @@ leaving into typed storage follows (d)). So:
   narrowed reads, DCX-PRED-01..04 narrowings that stay dynamic, a
   reassignment after one included, DCX-PRV-01..08 the private-member
   brand checks, their TypeErrors and their order).
+  **Amendment (Playweft body.ts PR 5, wasm and wasm-native,
+  2026-12-16).** A method read through the view ((iv)) takes, in a
+  record or array parameter (or a record or array with `undefined`/`null`),
+  only (d)'s OWN-VIEW exit: a value typed code shared with dynamic code
+  as exactly that type is the same value, by reference, so the method
+  reads and writes the caller's record (`dyn.set(h, 7)` changes `h`), as
+  in Node. Any other value (an object dynamic code built, a view of
+  another type) ends the program at the call by name — `Cannot store
+  object into the parameter 1 of the method 'get' of a 'G' instance
+  shared with dynamic code (it takes only a value shared from a typed
+  '{ … }')` — where Node runs the method with it; a parameter that is a
+  union of several composite arms stops at every call through the view
+  (`its parameter 1 (…) takes no dynamic value yet`). Before, such a
+  parameter was the copy (d) refuses, so every class with such a method
+  refused at compile time wherever its instance crossed into dynamic
+  code, whether or not dynamic code ever called the method (a GameObject
+  passed into `o: unknown` only to brand-check it). No new divergence:
+  the stops are (d)'s and (vii)'s, now at the call. Tested by corpus
+  `3180-class-view-method-composite-param` and
+  `wasm-dyn-class-exits.test.ts` DCX-CVM-01..03.
 
 **Tested by:** `packages/compiler/test/wasm-any-array-shared.test.ts` —
 H-VIEW-01..09 ((a), against Node), H-VERR-01..08 ((b)), H-VWASM-01
