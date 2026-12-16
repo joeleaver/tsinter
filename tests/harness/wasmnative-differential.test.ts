@@ -1162,6 +1162,14 @@ const CLAIM_FLOOR: string[] = [
   // ===), and filter with a written type predicate (S122 amendment).
   "3190-union-index-of-includes.ts",
   "3191-filter-written-predicate.ts",
+  // GH #604: `delete o[k]` with a dynamic key (ToPropertyKey after the
+  // receiver's ToObject; a symbol held in the key is its own key).
+  "3200-delete-dyn-key.ts",
+  "3201-delete-dyn-key-symbol.ts",
+  "3202-delete-dyn-key-sloppy.cjs",
+  // An object key: ToPrimitive with the string hint, a symbol answer
+  // its own key (delete, defineProperty, getOwnPropertyDescriptor).
+  "3203-delete-dyn-key-toprimitive.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",
