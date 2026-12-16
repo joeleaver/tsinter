@@ -59,6 +59,11 @@ const STOPS: { row: Row; fence: string; out?: string }[] = [
     row: row("AIS-S4 a static structuredClone of a symbol-only table stops by name", `${symDef}console.log(structuredClone(a));\n`),
     fence: "a dynamic copy of an array with named members is not supported yet (SEMANTICS.md S159)",
   },
+  {
+    row: row("AIS-S5 (review) a symbol-keyed add to a frozen array's view stops naming Symbol(desc), not the internal key", `const H = Symbol("h");\nconst z: string[] = ["z"];\nObject.freeze(z);\nconsole.log(z);\nconst dz: any = z;\ndz[H] = 1;\n`),
+    fence: "Cannot add property 'Symbol(h)': a 'string[]' shared from typed code has a fixed shape (SEMANTICS.md S115)",
+    out: "[ 'z' ]\n",
+  },
 ];
 
 describe("array-extending interfaces: symbol-keyed members and Reflect.get", () => {
