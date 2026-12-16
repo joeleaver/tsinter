@@ -42,6 +42,7 @@ export const EXPORT_ENTRY = "_start";
 export const EXPORT_TICK = "_tick";
 export const EXPORT_LOOP = "_loop";
 export const EXPORT_STATUS = "_status";
+export const EXPORT_FENCED = "_fenced";
 export const EXPORT_MEMORY = "memory";
 
 export const FD_STDOUT = 1;

@@ -60,6 +60,19 @@ function cBytes(b: Uint8Array): string {
   return lines.join("\n");
 }
 
+/** The runner's entry points (abi.ts): each translation defines
+ * `w_export_<name>` and `w_has_<name>` for every one, a stub that traps
+ * when the module does not export it. [name, C result, C params, wasm
+ * signature]. A second translation linked into the same executable (the
+ * fetch parser, backend/wasm-native.ts) renames all of them. */
+export const RUNNER_ENTRIES: readonly (readonly [string, string, string, string])[] = [
+  ["_start", "void", "void", "->"],
+  ["_tick", "double", "double a0", "f64->f64"],
+  ["_loop", "double", "double a0", "f64->f64"],
+  ["_status", "int32_t", "void", "->i32"],
+  ["_fenced", "int32_t", "void", "->i32"],
+];
+
 /** Translates a whole program module (the WasmGC backend's artifact) to one
  * C file for the native runner. Throws on anything outside the
  * whole-program subset; throws Wasm2cHostImportError for an import the
@@ -283,12 +296,7 @@ export function wasmModuleToC(bytes: Uint8Array, opts: WholeOptions): string {
   out.push("");
 
   // ── exports: the runner's entry points (abi.ts) and the memory
-  const entry: [string, string, string, string][] = [
-    ["_start", "void", "void", "->"],
-    ["_tick", "double", "double a0", "f64->f64"],
-    ["_loop", "double", "double a0", "f64->f64"],
-    ["_status", "int32_t", "void", "->i32"],
-  ];
+  const entry = RUNNER_ENTRIES;
   const has = new Set<string>();
   for (const e of m.allExports) {
     if (e.kind === 0) {

@@ -428,11 +428,12 @@ extern uint8_t *w_hostmem;
 
 /* ── the module's entry points (the translation defines them) */
 void w_init(void);
-extern const int w_has__start, w_has__tick, w_has__loop, w_has__status;
+extern const int w_has__start, w_has__tick, w_has__loop, w_has__status, w_has__fenced;
 void w_export__start(void);
 double w_export__tick(double now);
 double w_export__loop(double now);
 int32_t w_export__status(void);
+int32_t w_export__fenced(void);
 uint8_t *w_export_memory(void);
 
 #endif /* WN_RT_H */

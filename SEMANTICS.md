@@ -7255,9 +7255,10 @@ unchanged — a global or sticky regex VALUE in an `assert.throws`/`assert.rejec
 spelled in the expected object is a fresh object and stays Node-exact) — but it now refuses by name, in
 one of two places:
 - **At build time, when the value is visibly global or sticky.** An identifier bound by a `const` whose
-  initializer is a regex literal with `g` or `y` (through parentheses, type assertions and an import's
-  alias) refuses the build: SC1090, `assert.throws with a shape key holding a global or sticky regex value
-  is not supported yet` (`assert.rejects …` for that surface), at the value
+  initializer is a regex literal with `g` or `y` (through parentheses, type assertions, `satisfies`, a
+  non-null `!` and an import's alias — GH #585) refuses the build: SC1090, `assert.throws with a shape
+  key holding a global or sticky regex value is not supported yet` (`assert.rejects …` for that surface),
+  at the value
   (`lowering/assert/throws-expected.ts`). The refusal does not depend on whether the callback throws, so
   a program Node runs to completion because its callback never throws, or because the one comparison
   passes, is refused too: the construct is out of the tier, not just its failing run.
@@ -7266,8 +7267,8 @@ one of two places:
   handed is global or sticky, before any match runs: stdout is settled, stderr gets `tsinter: unsupported:
   assert.throws/rejects with a shape key holding a global or sticky regex value is not supported yet
   (SEMANTICS.md S003) [SC1090]`, the process exits 1, and no `catch` or `finally` runs. The helper is shared
-  across call sites, so the line names the construct and no place. The wasm-native runner then prints its
-  trap text, `RuntimeError: unreachable` (S117 (d)), as for every S122 fence.
+  across call sites, so the line names the construct and no place. That line is the whole report on
+  wasm-native too: since GH #585 the runner prints no trap text after a fence (S122).
 
 Node runs both programs (statefully). **Tested by:** `tests/harness/regex.test.ts` (the build refusal's code,
 text and place on wasm and wasm-native; the fence's exact stdout and stderr on wasm and wasm-native, with a
@@ -10307,7 +10308,8 @@ out-of-memory error) keeps running here.
 (d) **Trap text.** Every trap prints V8's own RuntimeError text for it —
 the module's own `unreachable` included (`RuntimeError: unreachable`, after
 the uncaught-error report the module has already printed on that path —
-S007, S010), and the others (`divide by zero`,
+S007, S010; but not after a run-time fence's line, which is the whole
+report — S122, GH #585), and the others (`divide by zero`,
 `divide result unrepresentable`, `remainder by zero`, `float
 unrepresentable in integer range`, `memory access out of bounds`, `data
 segment out of bounds`, `requested new array is too large` past V8's own
@@ -10960,11 +10962,13 @@ any of them ENDS the program: stdout is settled, one line
 place), and the process exits with status 1. No `catch`, `finally`,
 promise reaction, `'uncaughtException'` or `'exit'` listener runs after it
 — on the WasmGC lanes the module traps (this tier emits no exception-
-handling opcodes, so a trap is uncatchable — abi.ts; the wasm-native
-runner then also prints its trap text, `RuntimeError: unreachable`, S117
-(d)). Where an entry here still describes one of these as throwing a
-"named", "loud" or "catchable" `Error`, read "ends the program, as S122
-says".
+handling opcodes, so a trap is uncatchable — abi.ts). The fence's line is
+the whole report: before trapping, the module sets its `_fenced` export
+(docs/design/host-abi.md), and the wasm-native runner, which prints V8's
+trap text for any other trap (S117 (d)), prints nothing after it (GH
+#585; until then it added `RuntimeError: unreachable`). Where an entry
+here still describes one of these as throwing a "named", "loud" or
+"catchable" `Error`, read "ends the program, as S122 says".
 
 **The ruling (GH #86 review, Joe as lead):** an error is catchable ONLY
 where Node also throws at that point — and then it is Node's error: the

@@ -15,7 +15,7 @@ const RUNS = {
   trap: 'console.error("RuntimeError: illegal cast"); process.exit(1);',
   uncaught: 'console.error("Uncaught TypeError: x"); console.error("RuntimeError: unreachable"); process.exit(1);',
   "throws-right": 'console.log("ok"); console.error("Uncaught TypeError: x"); console.error("RuntimeError: unreachable"); process.exit(1);',
-  "throws-stop": 'console.log("ok"); console.error("tsinter: unsupported: x [SC1100 at main.ts:2]"); console.error("RuntimeError: unreachable"); process.exit(1);',
+  "throws-stop": 'console.log("ok"); console.error("tsinter: unsupported: x [SC1100 at main.ts:2]"); process.exit(1);',
   "throws-trap": 'console.log("ok"); console.error("RuntimeError: illegal cast"); process.exit(1);',
   "throws-other-error": 'console.log("ok"); console.error("Uncaught RangeError: x"); console.error("RuntimeError: unreachable"); process.exit(1);',
   "throws-other-message": 'console.log("ok"); console.error("Uncaught TypeError: y"); console.error("RuntimeError: unreachable"); process.exit(1);',
