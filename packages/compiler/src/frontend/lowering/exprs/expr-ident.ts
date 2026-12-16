@@ -1,5 +1,6 @@
 /* Identifier reads: the program's bindings, then the globals and the
  * identifier fences (lowerExprInner, exprs/expr-inner.ts, dispatches here). */
+import { lowerBuiltinCallbackValue } from "../builtins/builtin-callbacks.js";
 import * as ts from "../../ts7/adapter.js";
 import { unsupportedDiag } from "../../../diagnostics/registry/unsupported.js";
 import { blockedBindingUseDiag } from "../../../diagnostics/registry/type-rules.js";
@@ -221,6 +222,12 @@ export function lowerIdentBindingRead(L: Lowerer, expr: ts.Identifier, loc: SrcL
  * and namespace names. Never falls through: a binding nothing lowers is
  * refused by name. */
 export function lowerIdentGlobalRead(L: Lowerer, expr: ts.Identifier, loc: SrcLoc): IrExpr {
+  // parseInt / parseFloat / isNaN / isFinite / String / Number / Boolean
+  // as an array-method callback: the generated wrapper.
+  {
+    const cb = lowerBuiltinCallbackValue(L, expr);
+    if (cb !== null) return cb;
+  }
   // A builtin namespace import used as a bare VALUE (`const f = fs`):
   // the namespace object has no representation — members lower at
   // their access sites only. The CommonJS namespace binding

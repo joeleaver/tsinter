@@ -267,34 +267,7 @@ export function lowerConversionCall(L: Lowerer, expr: ts.CallExpression, loc: Sr
     // One world (U1a): Number(x) of an island value is the dyn ToNumber.
     const arg = name === "Number" && L.sharedDynamic ? asDynOperand(arg0) : arg0;
     if (name === "String") return undefinedAsText(L.ensureString(arg, argNode), loc);
-    if (arg.type.kind === "f64") return toNumberCanon(L, arg);
-    if (arg.type.kind === "bool") return boolToNumber(L, arg, loc);
-    // Number(1n): the nearest double (ties to even)
-    if (arg.type.kind === "bigint") return { kind: "libCall", fn: "big.toNum", args: [arg], type: F64, loc };
-    if (arg.type.kind === "string") {
-      return { kind: "libCall", fn: "num.fromString", args: [arg], type: F64, loc };
-    }
-    // Step 2B: a checked-dynamic value (`unknown`), and a union of
-    // primitive and unit arms (`string | undefined`), take the dyn
-    // tree's own ToNumber — undefined NaN, null 0, booleans 1/0, strings
-    // the StringNumericLiteral grammar, a symbol V8's TypeError.
-    if (arg.type.kind === "dyn") {
-      return { kind: "libCall", fn: "dyn.toNumber", args: [arg], type: F64, loc };
-    }
-    if (arg.type.kind === "union") {
-      const arms = L.unions.get(arg.type.unionId)?.arms ?? [];
-      const primitive = arms.every((a) => a.kind === "f64" || a.kind === "string" || a.kind === "bool" || a.kind === "undefinedT" || a.kind === "nullT");
-      if (primitive && arms.length > 0 && L.dynConvertible(arg.type)) {
-        return { kind: "libCall", fn: "dyn.toNumber", args: [{ kind: "dynFrom", value: arg, type: DYN, loc }], type: F64, loc };
-      }
-    }
-    L.noLowering(
-      `Number of ${L.fmt(arg.type)} values`,
-      argNode,
-      arg.type.kind === "union"
-        ? "numbers, booleans, and strings lower (the full ToNumber string grammar included) — narrow the union first"
-        : undefined,
-    );
+    return numberOfValue(L, arg, argNode, loc);
   }
 
   // __island_eval: the internal island testing hook (eval in the embedded
@@ -314,4 +287,39 @@ export function lowerConversionCall(L: Lowerer, expr: ts.CallExpression, loc: Sr
     return { kind: "libCall", fn: "island.eval", args: [code], type: STRING, loc };
   }
   return undefined;
+}
+
+/** `Number(arg)` over an already-lowered argument — the ToNumber the call
+ * form lowers where it is exact (see lowerGlobalCall's comment above). The
+ * array-method callback wrapper (builtins/builtin-callbacks.ts) shares it.
+ * `argNode` names the argument in the refusal. */
+export function numberOfValue(L: Lowerer, arg: IrExpr, argNode: ts.Node, loc: SrcLoc): IrExpr {
+  if (arg.type.kind === "f64") return toNumberCanon(L, arg);
+  if (arg.type.kind === "bool") return boolToNumber(L, arg, loc);
+  // Number(1n): the nearest double (ties to even)
+  if (arg.type.kind === "bigint") return { kind: "libCall", fn: "big.toNum", args: [arg], type: F64, loc };
+  if (arg.type.kind === "string") {
+    return { kind: "libCall", fn: "num.fromString", args: [arg], type: F64, loc };
+  }
+  // Step 2B: a checked-dynamic value (`unknown`), and a union of
+  // primitive and unit arms (`string | undefined`), take the dyn
+  // tree's own ToNumber — undefined NaN, null 0, booleans 1/0, strings
+  // the StringNumericLiteral grammar, a symbol V8's TypeError.
+  if (arg.type.kind === "dyn") {
+    return { kind: "libCall", fn: "dyn.toNumber", args: [arg], type: F64, loc };
+  }
+  if (arg.type.kind === "union") {
+    const arms = L.unions.get(arg.type.unionId)?.arms ?? [];
+    const primitive = arms.every((a) => a.kind === "f64" || a.kind === "string" || a.kind === "bool" || a.kind === "undefinedT" || a.kind === "nullT");
+    if (primitive && arms.length > 0 && L.dynConvertible(arg.type)) {
+      return { kind: "libCall", fn: "dyn.toNumber", args: [{ kind: "dynFrom", value: arg, type: DYN, loc }], type: F64, loc };
+    }
+  }
+  L.noLowering(
+    `Number of ${L.fmt(arg.type)} values`,
+    argNode,
+    arg.type.kind === "union"
+      ? "numbers, booleans, and strings lower (the full ToNumber string grammar included) — narrow the union first"
+      : undefined,
+  );
 }
