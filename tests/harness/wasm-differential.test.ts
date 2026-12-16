@@ -3872,6 +3872,14 @@ const TIER_FLOOR: string[] = [
   // test); ArrayBuffer truthiness (an object, always true).
   "3192-filter-boolean-elems.ts",
   "3193-arraybuffer-truthiness.ts",
+  // GH #604: `delete o[k]` with a dynamic key (ToPropertyKey after the
+  // receiver's ToObject; a symbol held in the key is its own key).
+  "3200-delete-dyn-key.ts",
+  "3201-delete-dyn-key-symbol.ts",
+  "3202-delete-dyn-key-sloppy.cjs",
+  // An object key: ToPrimitive with the string hint, a symbol answer
+  // its own key (delete, defineProperty, getOwnPropertyDescriptor).
+  "3203-delete-dyn-key-toprimitive.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",

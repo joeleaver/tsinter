@@ -38,25 +38,51 @@ export const dynBasePart = {
     };
   },
 
-  /** %w.dyn.toPropertyKey(v) → the property key string (a string as
-   * itself, anything else through the catchable ToString), or null with
-   * the error pending. */
+  /** %w.dyn.toPropertyKey(v) → the property key string (ECMA-262
+   * ToPropertyKey): a string as itself, a symbol as its reserved key
+   * (symbols.ts keyStr, SEMANTICS.md S016's symbol-keys amendment); an
+   * object or a function first through ToPrimitive with the string hint
+   * (toPrimStr), whose symbol answer is that symbol's key; anything else
+   * through the catchable ToString — or null with that error pending. */
   toPropertyKey(): number {
     return this.cached("toPropertyKey", [this.dynRef()], [this.deps.strRef()], (idx) => {
       const c = new Code();
+      const K = 1;
+      const P = 2;
       c.localGet(0);
       c.structGet(this.dynT(), DYN_KIND);
-      c.i32Const(DK.STR);
-      c.i32Eq();
-      c.ifResult(this.deps.strRef());
-      c.localGet(0);
-      c.structGet(this.dynT(), DYN_REF);
-      emitFlatCast(c, this.deps.strType());
-      c.else_();
+      c.localSet(K);
+      this.arm(c, K, [DK.STR], () => {
+        c.localGet(0);
+        c.structGet(this.dynT(), DYN_REF);
+        emitFlatCast(c, this.deps.strType());
+      });
+      this.symArm(c, K, () => {
+        this.symPayload(c, 0);
+        c.call(this.deps.sym!.keyStr());
+      });
+      this.arm(c, K, [DK.OBJ, DK.FUNC], () => {
+        c.localGet(0);
+        c.call(this.toPrimStr());
+        c.localTee(P);
+        c.refIsNull();
+        c.ifVoid();
+        c.refNull(this.deps.strType());
+        c.return_();
+        c.end();
+        c.localGet(P);
+        c.structGet(this.dynT(), DYN_KIND);
+        c.localSet(K);
+        this.symArm(c, K, () => {
+          this.symPayload(c, P);
+          c.call(this.deps.sym!.keyStr());
+        });
+        c.localGet(P);
+        c.call(this.toStr());
+      });
       c.localGet(0);
       c.call(this.toStrUser());
-      c.end();
-      this.mb.setBody(idx, [], c.bytes());
+      this.mb.setBody(idx, [I32, this.dynRef()], c.bytes());
     });
   },
 

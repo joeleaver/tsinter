@@ -151,7 +151,7 @@ export const lwPresencePart = {
         return;
       }
       const rec = n as { kind?: unknown; fn?: unknown; op?: unknown; loc?: SrcLoc; sloppy?: boolean };
-      if (((rec.kind === "libCall" && (rec.fn === "dyn.keySet" || rec.fn === "om.delete")) || (rec.kind === "jsOp" && (rec.op === "setProp" || rec.op === "setIdx"))) && rec.loc !== undefined) {
+      if (((rec.kind === "libCall" && (rec.fn === "dyn.keySet" || rec.fn === "om.delete" || rec.fn === "om.deleteDyn")) || (rec.kind === "jsOp" && (rec.op === "setProp" || rec.op === "setIdx"))) && rec.loc !== undefined) {
         const info = infoOf(rec.loc.file);
         const at = rec.loc.start;
         if (info !== null && !info.strict && !info.ranges.some(([a, b]) => a <= at && at < b)) rec.sloppy = true;

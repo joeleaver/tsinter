@@ -28,11 +28,29 @@ export function lowerObjModelDelete(L: Lowerer, expr: ts.DeleteExpression): IrEx
     // a symbol key: its reserved string (stream-chain's `delete o[fListSymbol]`)
     const sym = symbolKeyOf(L, keyNode);
     if (sym !== null) return lib("om.delete", [recv, sym], loc, BOOL);
-    const key = L.lowerExpr(keyNode);
-    const keyStr: IrExpr = key.type.kind === "string" ? key : { kind: "toString", operand: key, type: STRING, loc: locOf(keyNode) } as IrExpr;
-    return lib("om.delete", [recv, guardDynKey(L, keyStr, keyNode)], loc, BOOL);
+    return lowerDeleteComputed(L, recv, keyNode, loc);
   }
   return null;
+}
+
+/** `delete o[k]` with a computed key that is not a symbol. A string key is
+ * itself and a number or boolean key's ToString cannot be observed, so
+ * those convert here (om.delete). Any other key (an `any`, a union, an
+ * object) is the dynamic value it is, converted by om.deleteDyn after the
+ * receiver's ToObject, the order of Node's delete: a nullish receiver
+ * throws before an object key's toString runs, and a symbol held in the
+ * key is its reserved key (SEMANTICS.md S016's symbol-keys amendment). */
+function lowerDeleteComputed(L: Lowerer, recv: IrExpr, keyNode: ts.Expression, loc: SrcLoc): IrExpr {
+  const key = L.lowerExpr(keyNode);
+  switch (key.type.kind) {
+    case "string":
+      return lib("om.delete", [recv, guardDynKey(L, key, keyNode)], loc, BOOL);
+    case "f64":
+    case "bool":
+      return lib("om.delete", [recv, { kind: "toString", operand: key, type: STRING, loc: locOf(keyNode) } as IrExpr], loc, BOOL);
+    default:
+      return lib("om.deleteDyn", [recv, key.type.kind === "jsval" ? key : L.jsvalIn(key, keyNode)], loc, BOOL);
+  }
 }
 
 let es5RefGuard: ts.Node | null = null;

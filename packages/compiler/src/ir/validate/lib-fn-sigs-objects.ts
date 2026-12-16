@@ -162,6 +162,7 @@ export const LIB_FN_SIGS_OBJECTS = {
   "om.integrity": { argTypes: [JSVAL, F64], result: JSVAL },
   "om.isIntegrity": { argTypes: [JSVAL, F64], result: BOOL },
   "om.delete": { argTypes: [JSVAL, STRING], result: BOOL },
+  "om.deleteDyn": { argTypes: [JSVAL, JSVAL], result: BOOL },
   "om.forInKeys": { argTypes: [JSVAL], result: JSVAL },
   "om.objectProto": { argTypes: [], result: JSVAL },
   "om.codegenFn": { argTypes: [], result: JSVAL },
