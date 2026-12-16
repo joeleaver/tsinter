@@ -3849,6 +3849,8 @@ const TIER_FLOOR: string[] = [
   // and its prototype; the queries on both sides.
   "3186-freeze-class-queries.ts",
   "3187-freeze-class-noop.ts",
+  // GH #553: a flatMap callback returning a tuple flattens it.
+  "3188-flatmap-tuple-returns.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",
