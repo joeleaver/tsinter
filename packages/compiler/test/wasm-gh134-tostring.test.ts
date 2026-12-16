@@ -353,12 +353,13 @@ console.log(o.toString("hex"));`,
     fence: { text: /calling an object's own toString member with an argument is not supported yet/, stdout: "before\n" },
   },
   {
-    id: "GH134-TS-12 a conversion site without the object protocol refuses an own toString by name",
+    // Until GH #600 / #616 (the one ToPrimitive) parseFloat converted
+    // through the total helper and stopped at its own-toString fence.
+    id: "GH134-TS-12 parseFloat, Number.parseFloat and encodeURIComponent convert through an own toString",
     src: `const o: any = JSON.parse("{}");
 o.toString = () => "1.5";
 console.log("before", String(o));
-console.log(parseFloat(o));`,
-    fence: { text: /converting an object with its own toString member to a string at this site is not supported yet/, stdout: "before 1.5\n" },
+console.log(parseFloat(o), Number.parseFloat(o), encodeURIComponent(o));`,
   },
   {
     id: "GH134-TS-13 util.format's %s String()s an object with its own toString, else inspects",

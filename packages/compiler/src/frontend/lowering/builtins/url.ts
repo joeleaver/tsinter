@@ -61,8 +61,8 @@ import {
    * variable that may be undefined at run time — a `string | undefined`
    * or `URL | undefined` union, or a dynamic (dyn or jsval) value -> a
    * run-time undefined test choosing between the two, the base then
-   * converted: a dyn with URLSearchParams' ToPrimitive converter
-   * (SEMANTICS.md S089 (b)), a jsval by the engine. Any other base type,
+   * converted: a dyn with ToString (dyn.toStringCoerce, the one
+   * ToPrimitive), a jsval by the engine. Any other base type,
    * such a base that is not a plain variable read (or whose input is not
    * a side-effect-free read), and a third argument are fenced by name. */
   export function lowerUrlBaseArgs(
@@ -114,9 +114,9 @@ import {
     let isUndef: IrExpr | null = null;
     let conv: IrExpr | null = null;
     if (read.type.kind === "dyn") {
-      // `${base}` over the checked-dynamic tree: ToPrimitive (string hint)
-      // with an own toString / valueOf called — URLSearchParams' converter
-      // (SEMANTICS.md S089 (b): the kinds it does not model throw by name).
+      // `${base}` over the checked-dynamic tree: ToString, ToPrimitive's
+      // string hint with a toString / valueOf member called
+      // (dyn.toStringCoerce, the one ToPrimitive in dynb/to-primitive.ts).
       isUndef = { kind: "dynTest", test: "undefined", value: read, type: BOOL, loc };
       conv = { kind: "libCall", fn: "dyn.toStringCoerce", args: [structuredClone(read)], type: STRING, loc };
     } else if (read.type.kind === "jsval") {

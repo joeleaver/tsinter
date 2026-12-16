@@ -5,8 +5,8 @@
  * JSON, for-in) skip it, while Object.assign, rest, spread,
  * Object.getOwnPropertySymbols and inspect show it after the string keys,
  * as Node orders them. A program string key spelled with the reserved
- * prefix stops by name. Converting a symbol to a string (String(sym),
- * sym.toString(), a template) stays a named stop. The shapes follow
+ * prefix stops by name. Converting a symbol to a string runs as in Node
+ * (GH #600 / #616; wasm-symbol-u1's B-ii row5). The shapes follow
  * stream-chain's defs.js. Every
  * row runs on the wasm and wasm-native lanes against Node. */
 import { defineRows } from "./u3u4-rows.js";

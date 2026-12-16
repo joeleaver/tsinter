@@ -778,12 +778,12 @@ const B_II_DYN_OVERRIDE: Record<string, string> = {
   row5: "tsinter: unsupported: passing a value of type 'symbol' into dynamically-executed ('any'-typed) code (only numbers, strings, booleans, typed arrays, URLs, undefined/null-armed unions, and JSON-safe records/arrays/unions can cross the boundary) is not supported yet [SC1090 at ",
 };
 
-// Symbol step A: the plain build boxes the symbol, so row 5's template
-// conversion stops at the dynamic symbol-to-string fence (Node throws a
-// catchable TypeError there; this tier ends the program by name).
-const B_II_PLAIN_OVERRIDE: Record<string, string> = {
-  row5: "tsinter: unsupported: converting to a string a Symbol held in a dynamic value is not supported yet [SC1090",
-};
+// Symbol step A: the plain build boxes the symbol, so rows 1 and 5 run
+// as in Node (compared with Node's own run): row 1's `typeof v`, and row
+// 5's template conversion throwing the catchable TypeError "Cannot convert
+// a Symbol value to a string" (GH #600 / #616's one ToPrimitive; before
+// it the template stopped at a dynamic symbol-to-string fence).
+const B_II_PLAIN_RUNS = new Set(["row1", "row5"]);
 
 for (const row of B_II_ROWS) {
   for (const dynamic of [false, true]) {
@@ -798,9 +798,7 @@ for (const row of B_II_ROWS) {
         dynamic,
       });
       if (!res.ok) throw new Error(`${row.id} [${tag}] refused at compile time: ${res.diagnostics[0]?.message}`);
-      if (!dynamic && row.id === "row1") {
-        // Symbol step A: the plain build boxes the symbol, so `typeof v`
-        // answers as Node does (compared with Node's own run).
+      if (!dynamic && B_II_PLAIN_RUNS.has(row.id)) {
         const node = spawnSync(process.execPath, [entry], { encoding: "utf8", input: "" });
         const { stdout, exitCode } = await runWasm(res.binaryPath);
         expect(stdout).toBe(node.stdout);
@@ -811,13 +809,12 @@ for (const row of B_II_ROWS) {
       expect(stdout).toBe("");
       // U1b: JS sources take the one world in both modes, so rows 1 and 5 name
       // the crossing-into-`any` text with or without --dynamic.
-      const expected = dynamic ? (B_II_DYN_OVERRIDE[row.id] ?? row.expected) : (B_II_PLAIN_OVERRIDE[row.id] ?? row.expected);
+      const expected = dynamic ? (B_II_DYN_OVERRIDE[row.id] ?? row.expected) : row.expected;
       expect(stderr.startsWith(expected)).toBe(true);
       // The suffix shape (":<line>]\n" at the very end) and exactly ONE
       // fence line in the whole message — tighter than the prefix
       // match alone.
-      // (the runtime symbol-to-string fence names no source line)
-      expect(stderr).toMatch(!dynamic && B_II_PLAIN_OVERRIDE[row.id] !== undefined ? /\[SC1090\]\n$/ : /:\d+\]\n$/);
+      expect(stderr).toMatch(/:\d+\]\n$/);
       expect(stderr.match(/tsinter: unsupported: /g)?.length).toBe(1);
     });
   }
