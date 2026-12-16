@@ -12,7 +12,10 @@
  *   - an explicit cast `v as C` and the store of a class instance under an
  *     `unknown`-valued index signature take S115's class amendment's
  *     exit and entrance (dyn-class-exit.ts) — a failing cast stops at the
- *     cast, by name.
+ *     cast, by name;
+ *   - a class view's method takes, in a record or array parameter, only a
+ *     value shared from that type (class-view-calls.ts methodArg): any
+ *     other value stops at the call, by name.
  *
  * An exact row equals Node (spawned at test time). A `fence` row compiles,
  * prints Node's stdout up to the stop, and ends at the named stop. Rows
@@ -376,6 +379,45 @@ console.log("before");
 const x = bag.exclude as G;
 console.log("after", x.index);`,
     fence: { text: /Cannot store object into a 'G' slot \(it holds only 'G' instances\)/, stdout: "before\n" },
+  },
+  {
+    id: "DCX-CVM-01 a class-view method's record parameter given an object dynamic code built stops at the call, by name (SEMANTICS.md S115)",
+    src: `interface Handle { comp: number; field: string }
+class Obj {
+  get(f: Handle): number { return f.comp; }
+}
+const dyn: any = new Obj();
+const h: Handle = { comp: 4, field: "pos" };
+console.log(dyn.get(h));
+const raw: any = JSON.parse('{"comp":1,"field":"a"}');
+console.log("before");
+console.log(dyn.get(raw));
+console.log("after");`,
+    fence: { text: /Cannot store object into the parameter 1 of the method 'get' of a 'Obj' instance shared with dynamic code \(it takes only a value shared from a typed '\{ comp: number; field: string \}'\)/, stdout: "4\nbefore\n" },
+  },
+  {
+    id: "DCX-CVM-02 a class-view method's array parameter given a view of a record stops at the call, by name",
+    src: `interface Handle { comp: number }
+class Obj {
+  sum(xs: number[]): number { return xs.length; }
+}
+const dyn: any = new Obj();
+const h: Handle = { comp: 4 };
+console.log(dyn.sum([1, 2].map((x) => x)));
+console.log("before");
+console.log(dyn.sum(h));`,
+    fence: { text: /Cannot store object into the parameter 1 of the method 'sum' of a 'Obj' instance shared with dynamic code \(it takes only a value shared from a typed 'number\[\]'\)/, stdout: "2\nbefore\n" },
+  },
+  {
+    id: "DCX-CVM-03 a class-view method's parameter of two composite arms takes no dynamic value: it stops at the call, by name",
+    src: `class Obj {
+  many(f: number[] | { comp: number }): number { return Array.isArray(f) ? f.length : f.comp; }
+  name(): string { return "obj"; }
+}
+const dyn: any = new Obj();
+console.log(dyn.name());
+console.log(dyn.many([1, 2]));`,
+    fence: { text: /calling the method 'many' through a class instance shared with dynamic code: its parameter 1 \('number\[\] \| \{ comp: number \}'\) takes no dynamic value yet/, stdout: "obj\n" },
   },
   {
     id: "DCX-ALL-01 the three mechanisms together: store, brand test, narrowed private call, cast, union text",

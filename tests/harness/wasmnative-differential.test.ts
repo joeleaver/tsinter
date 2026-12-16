@@ -1154,6 +1154,9 @@ const CLAIM_FLOOR: string[] = [
   "3175-symbol-key-held.ts",
   "3176-symbol-key-print-copy.ts",
   "3177-reflect-get.ts",
+  // Playweft's body.ts: a class view's method takes, in a record or array
+  // parameter, a value shared from that type by reference (S115).
+  "3180-class-view-method-composite-param.ts",
   // S156 classes amendment: Playweft's body.ts / vehicle.ts freeze a class
   // and its prototype; the queries on both sides.
   "3186-freeze-class-queries.ts",
