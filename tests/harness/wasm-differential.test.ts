@@ -3850,6 +3850,10 @@ const TIER_FLOOR: string[] = [
   "3175-symbol-key-held.ts",
   "3176-symbol-key-print-copy.ts",
   "3177-reflect-get.ts",
+  // S156 classes amendment: Playweft's body.ts / vehicle.ts freeze a class
+  // and its prototype; the queries on both sides.
+  "3186-freeze-class-queries.ts",
+  "3187-freeze-class-noop.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",

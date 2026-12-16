@@ -1,7 +1,7 @@
 /* SEMANTICS.md S156: integrity levels of typed records, tuples and class
  * instances (arrays: wasm-typed-integrity-arrays.test.ts; crossings into
  * dynamic code: wasm-typed-integrity-crossing.test.ts). The corpus
- * (3025-3028) pins what compiles against Node; these
+ * (3025-3028, 3186-3187) pins what compiles against Node; these
  * rows pin the rest: each stop by name, both modes of the forms the corpus
  * leaves out, that a level costs nothing where nothing can see it (the
  * same module bytes), where a class hierarchy keeps its level, and that
@@ -29,9 +29,14 @@ async function build(id: string, src: string): Promise<{ ok: true; bytes: Buffer
 }
 
 const REFUSALS: { id: string; src: string; message: RegExp }[] = [
-  { id: "r01-function", src: "export {};\nfunction f(): number { return 1; }\nObject.freeze(f);\nconsole.log(f());", message: /^SC1090 Object\.freeze of a function, a class or a prototype \(GH #383\) is not supported yet$/ },
-  { id: "r02-class", src: "export {};\nclass C { x = 1; }\nObject.seal(C);\nconsole.log(new C().x);", message: /^SC1090 Object\.seal of a function, a class or a prototype \(GH #383\)/ },
-  { id: "r03-prototype", src: "export {};\nclass C { x = 1; }\nObject.freeze(C.prototype);\nconsole.log(new C().x);", message: /^SC1090 Object\.freeze of a function, a class or a prototype \(GH #383\)/ },
+  { id: "r01-function", src: "export {};\nfunction f(): number { return 1; }\nObject.freeze(f);\nconsole.log(f());", message: /^SC1090 Object\.freeze of a function, a runtime class, or a class value that could hold a subclass, or its prototype \(GH #383\) is not supported yet$/ },
+  // A program class itself compiles only when the operand is exactly it
+  // (integrity-classes.ts): a `let` could hold a subclass.
+  { id: "r02-class-value", src: "export {};\nclass C { x = 1; }\nclass D extends C {}\nlet k: typeof C = D;\nObject.seal(k);\nconsole.log(new k().x);", message: /^SC1090 Object\.seal of a function, a runtime class, or a class value that could hold a subclass, or its prototype \(GH #383\)/ },
+  { id: "r03-class-value-prototype", src: "export {};\nclass C { x = 1; }\nclass D extends C {}\nlet k: typeof C = D;\nconsole.log(Object.isFrozen(k.prototype));", message: /^SC1090 Object\.isFrozen of a function, a runtime class, or a class value that could hold a subclass, or its prototype \(GH #383\)/ },
+  { id: "r05-frozen-static-write", src: "export {};\nclass C { static s = 1; }\nC.s = 2;\nObject.freeze(C);\nconsole.log(C.s);", message: /^SC1090 assigning the static 's' of 'C' \(the program freezes 'C', and once it is frozen Node's TypeError for this write quotes the class's type-stripped source text/ },
+  { id: "r06-own-body", src: "export {};\nclass C { static a = C.f(); static b = 1; static f(): number { Object.preventExtensions(C); return 0; } }\nconsole.log(C.b);", message: /^SC1090 Object\.preventExtensions of the class 'C' inside its own body/ },
+  { id: "r07-prototype-value", src: "export {};\nclass C { x = 1; }\nconst p = Object.seal(C.prototype);\nconsole.log(new C().x, p === null);", message: /the value of Object\.seal\(C\.prototype\) \(a class's prototype has no value form\) is not supported yet/ },
   { id: "r08-runtime-root", src: "export {};\nclass E extends Error { code = 1; }\nconst e = new E(\"m\");\nObject.freeze(e);\nconsole.log(e.code);", message: /^SC2020 'Object\.freeze of an instance of 'E' \(its hierarchy is rooted in the runtime class '%Error'\)'/ },
   // The checker types `Object.freeze(new V())` as Readonly<V>, a record:
   // binding the result takes S125's named copy refusal, never a copy.
@@ -449,6 +454,18 @@ describe("S156 costs nothing where nothing can see it", () => {
   test("a freeze nothing observes leaves the module as it was", async () => {
     const frozen = await build("bytes-frozen", "export {};\nconst p = { x: 1 };\nObject.freeze(p);\nconsole.log(p.x);");
     const plain = await build("bytes-plain", "export {};\nconst p = { x: 1 };\np;\nconsole.log(p.x);");
+    expect(frozen.ok && plain.ok).toBe(true);
+    if (frozen.ok && plain.ok) expect(frozen.bytes.equals(plain.bytes)).toBe(true);
+  }, 600_000);
+
+  test("a freeze of a class and its prototype nothing queries leaves the module as it was", async () => {
+    const body = "class C { #n = 1; static k = 2; get n(): number { return this.#n; } m(): number { return C.k; } }\n";
+    const use = "console.log(new C().n, new C().m(), C.k);";
+    const frozen = await build("bytes-class-frozen", `export {};\n${body}Object.freeze(C.prototype);\nObject.seal(C);\n${use}`);
+    // Each mutator lowers to an empty statement, as `{}` does (no level
+    // global, no raise), on the same lines (source positions ride in the
+    // module).
+    const plain = await build("bytes-class-plain", `export {};\n${body}{}\n{}\n${use}`);
     expect(frozen.ok && plain.ok).toBe(true);
     if (frozen.ok && plain.ok) expect(frozen.bytes.equals(plain.bytes)).toBe(true);
   }, 600_000);
