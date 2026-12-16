@@ -30,6 +30,8 @@ import { lowerDestructuringAssignParts } from "./destructuring-assign.js";
 import { lowerDeleteStatement, bindAssignTargetParts, lowerMemberNullishAssign, lowerCompoundToTarget, lowerIncDecToTarget, droppedPureStdlibStatement } from "./expr-statement-helpers.js";
 import { lowerJsvalDestructuringChain } from "./jsval-patterns.js";
 import { lowerDynPrivateAssign } from "../exprs/private-dyn.js";
+import { lowerStaticFieldWrite } from "./static-field-write.js";
+import { lowerClassIntegrityStatement } from "../integrity-classes.js";
 
 /** `c ? f() : g()` whose value nobody reads (a statement, a void
    * arrow's concise body — `(er, v) => er ? rej(er) : res(v)`), with a
@@ -359,70 +361,9 @@ import { lowerDynPrivateAssign } from "../exprs/private-dyn.js";
               return { kind: "assign", localId: nsT.id, value, loc: locOf(expr) };
             }
           }
-          // `C.x = v` — a static-field write through the DECLARING class's
-          // own name: the field's module global assigns. Writes through a
-          // SUBCLASS name (`D.x = v` creates an OWN property on D in JS —
-          // different storage) and through class VALUES (the same dynamic
-          // story) are named fences, never a silently-wrong global write.
-          if (!expr.left.questionDotToken && ts.isIdentifier(expr.left.expression)) {
-            // The receiver must BE the class exactly (its name, or a
-            // const binding holding a class expression) — a general class
-            // VALUE could hold a subclass, where JS creates an own
-            // property instead of writing this storage.
-            const classInfo = L.exactClassOfReceiver(expr.left.expression);
-            if (classInfo) {
-              const found = L.findStaticOn(classInfo, expr.left.name.text);
-              if (found?.field !== undefined) {
-                if (found.declarer !== classInfo) {
-                  L.unsupported(
-                    "SC1090",
-                    expr.left,
-                    `assigning the inherited static '${expr.left.name.text}' through a subclass name (JS creates an OWN property on the subclass — assign through '${found.declarer.def.jsName ?? found.declarer.def.name}' instead)`,
-                  );
-                }
-                if (found.field.readonly) {
-                  L.unsupported(
-                    "SC1090",
-                    expr.left,
-                    `assigning the readonly static '${expr.left.name.text}'`,
-                  );
-                }
-                const value = L.lowerExprExpecting(expr.right, found.field.type);
-                return { kind: "assign", localId: found.field.globalId, value, loc: locOf(expr) };
-              }
-            } else {
-              const recvT = L.mapTypeOf(L.typeOf(expr.left.expression));
-              if (recvT?.kind === "classval") {
-                // A static write through a class VALUE: sound exactly when
-                // the value can only BE the declaring class — a LEAF class
-                // (no strict descendants can flow into the slot, so JS's
-                // own-property creation lands on the declarer) whose OWN
-                // field it is. That is the decorator-mutates-statics shape
-                // (`t.count = 0` inside `@count`). Everything else keeps
-                // the pointed dynamic-story fences.
-                const vInfo = L.classes.get(recvT.className);
-                const vFound = vInfo ? L.findStaticOn(vInfo, expr.left.name.text) : null;
-                if (
-                  vInfo && vFound?.field !== undefined && vFound.declarer === vInfo &&
-                  vInfo.subclasses.length === 0 && !vFound.field.readonly
-                ) {
-                  const value = L.lowerExprExpecting(expr.right, vFound.field.type);
-                  return { kind: "assign", localId: vFound.field.globalId, value, loc: locOf(expr) };
-                }
-                if (vInfo && vFound?.field !== undefined && vFound.field.readonly) {
-                  L.unsupported(
-                    "SC1090",
-                    expr.left,
-                    `assigning the readonly static '${expr.left.name.text}'`,
-                  );
-                }
-                L.unsupported(
-                  "SC1090",
-                  expr.left,
-                  `assigning the static '${expr.left.name.text}' through a class value (JS creates an OWN property on the runtime class — assign through the declaring class's name${vInfo && vInfo.subclasses.length > 0 ? ", which subclasses here" : ""})`,
-                );
-              }
-            }
+          {
+            const staticWrite = lowerStaticFieldWrite(L, expr, expr.left);
+            if (staticWrite) return staticWrite;
           }
           // `h.onDone = cb` on a CHECKED-DYNAMIC receiver (a JS `let h =
           // {}` evolving object, an implicit-any param, a dyn member
@@ -692,6 +633,12 @@ import { lowerDynPrivateAssign } from "../exprs/private-dyn.js";
     // fence — only the discard makes these exact.
     if (droppedPureStdlibStatement(L, expr)) {
       return { kind: "block", body: [], loc: locOf(expr) };
+    }
+    // SEMANTICS.md S156: a freeze, seal or preventExtensions of a class
+    // or its prototype whose value is unused (integrity-classes.ts).
+    {
+      const classIntegrity = lowerClassIntegrityStatement(L, expr);
+      if (classIntegrity) return classIntegrity;
     }
     const value = L.lowerExpr(expr);
     // A bare unit-literal statement (`undefined;`): a pure no-op in JS,
