@@ -9,11 +9,10 @@ import { HeaderNav, HeaderMobileMenu } from "@/components/header-nav";
 import { DocsMobileNav } from "@/components/docs-mobile-nav";
 import { DocsNav } from "@/components/docs-nav";
 import { getStarCount } from "@/lib/github";
-import { siteName, siteUrl, tagline, description, githubUrl } from "@/lib/site";
+import { siteName, tagline, description, githubUrl } from "@/lib/site";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  metadataBase: new URL(siteUrl),
   title: {
     default: `${siteName} | ${tagline}`,
     template: `%s | ${siteName}`,
@@ -22,7 +21,6 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     locale: "en_US",
-    url: siteUrl,
     siteName,
     title: `${siteName} | ${tagline}`,
     description,

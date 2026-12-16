@@ -1,4 +1,4 @@
-scriptc coverage tests/coverage-fixtures/mixed.ts
+tsinter coverage tests/coverage-fixtures/mixed.ts
 
   statements analyzed   13
   compile statically    11  (84%)

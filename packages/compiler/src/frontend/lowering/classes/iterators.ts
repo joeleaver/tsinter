@@ -145,7 +145,7 @@ import { findMethodOn, accessorCall } from "./hierarchy.js";
           // all-paths-return rule (the retag-helper convention).
           {
             kind: "throw",
-            value: { kind: "strLit", value: "scriptc: internal error: iterator drain fell through", type: STRING, loc },
+            value: { kind: "strLit", value: "tsinter: internal error: iterator drain fell through", type: STRING, loc },
             loc,
           },
         ],
@@ -208,7 +208,7 @@ import { findMethodOn, accessorCall } from "./hierarchy.js";
           { kind: "while", cond: { kind: "boolLit", value: true, type: BOOL, loc }, body: loop, loc },
           {
             kind: "throw",
-            value: { kind: "strLit", value: "scriptc: internal error: iterator drain fell through", type: STRING, loc },
+            value: { kind: "strLit", value: "tsinter: internal error: iterator drain fell through", type: STRING, loc },
             loc,
           },
         ],

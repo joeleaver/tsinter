@@ -2163,7 +2163,7 @@ WHAT THE OTHER LANES DID with the same inputs (the c and llvm lanes,
 deleted at N4), all measured rather than assumed. On a CYCLIC dyn tree the
 C runtime had no guard of either kind:
 recursive descent exhausts the C stack and the process dies of SIGSEGV
-after ~3.5s (`scriptc: program killed by SIGSEGV`). On a deep ACYCLIC
+after ~3.5s (`tsinter: program killed by SIGSEGV`). On a deep ACYCLIC
 value of a recursive static type C is far more forgiving than either
 capped walker — 120000 levels serialize fine — but it has no guard there
 either, and somewhere between 120000 and 300000 it SIGSEGVs the same way.
@@ -6597,7 +6597,7 @@ enumerable walk, and listed by getOwnPropertyNames in creation order.
 
 `e.constructor.name` cannot be written at all on this tier —
 `Function.name` (reading `.name` off a function/constructor value) "has
-no scriptc lowering yet" (SC2020, identical refusal on every backend
+no tsinter lowering yet" (SC2020, identical refusal on every backend
 including native), so no corpus program can even ATTEMPT the literal
 construct this entry is about. The observable surface is narrower:
 Node's own `assert.throws(fn, ErrorClass)` mismatch text ("...Received
@@ -8619,7 +8619,7 @@ On the wasm lane the global `fetch(input, init?)`, `AbortSignal.timeout(delay)` 
 
 `console.log` / `info` / `debug` / `error` / `warn`, `util.format` and `util.formatWithOptions({}, ...)` with a first argument that is not a string literal and further arguments run Node's `formatWithOptions` scan at run time (board #237): which argument each `%s %d %i %f %j %o %O %c` consumes is decided by the string the program holds. Each argument converts under its specifier exactly as it would under a literal format string.
 
-- **(a) Statically typed arguments.** Any argument conversion a literal format string refuses at compile time — for example a union such as `string | number` under `%d`, an object or array under `%d` / `%i` / `%f`, `%o` over a type that holds arrays, `%s` of a class with its own `toString`, a typed array under `%s` / `%o` / `%O`, `%j` of a type that is not JSON-safe — and a function value under any specifier but `%c` (Node's `%s` prints the function's source text, which a binary does not carry) do not stop the build. The call throws a catchable `Error` whose message is that compile-time diagnostic's, e.g. `'util.format %o over arrays' is part of the standard library types but has no scriptc lowering yet [SC2020]`, and whose `code` is the diagnostic's code. It throws only when that specifier consumes that argument at run time, and before anything of the call is printed. The same argument as a rest argument, or under a specifier it converts under, prints Node's text.
+- **(a) Statically typed arguments.** Any argument conversion a literal format string refuses at compile time — for example a union such as `string | number` under `%d`, an object or array under `%d` / `%i` / `%f`, `%o` over a type that holds arrays, `%s` of a class with its own `toString`, a typed array under `%s` / `%o` / `%O`, `%j` of a type that is not JSON-safe — and a function value under any specifier but `%c` (Node's `%s` prints the function's source text, which a binary does not carry) do not stop the build. The call throws a catchable `Error` whose message is that compile-time diagnostic's, e.g. `'util.format %o over arrays' is part of the standard library types but has no tsinter lowering yet [SC2020]`, and whose `code` is the diagnostic's code. It throws only when that specifier consumes that argument at run time, and before anything of the call is printed. The same argument as a rest argument, or under a specifier it converts under, prints Node's text.
 - **(b) Checked-dynamic arguments** (an `any` binding, a JSON.parse result), under a runtime or a literal format string alike: `%d` takes Number(arg) and `%i` / `%f` ToString(arg) per the value's runtime kind, as Node does — numbers, strings, booleans, null, undefined, arrays through their join, and plain objects through their own `toString` or `[object Object]`. Three kinds refuse by name at run time the same way: an object with its own `valueOf` under `%d` (ToPrimitive would call it first), a Buffer, and, under `%i` / `%f`, a function or an Error value. A value whose ToString throws in the runtime (a symbol) throws a TypeError where Node prints `NaN`.
 
 **Scope:** every lane. Literal format strings keep their compile-time fences for statically typed arguments.

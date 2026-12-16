@@ -458,7 +458,7 @@ test("F.2 renderer: FUNC ANONYMOUS nested (same closure both sides, genuinely un
 
 test("F.2 renderer: key rendering forms — quoted-at-top-level, the reserved ['__proto__'] own-property form (JSON.parse's [[DefineOwnProperty]] semantics create a real own property, unlike a plain assignment through the accessor), a $-prefixed key (quoted: keyStrRegExp excludes '$' from its first-char class), and the empty-string key", async () => {
   // Object.defineProperty itself refuses today ('is part of the
-  // standard library types but has no scriptc lowering yet', own
+  // standard library types but has no tsinter lowering yet', own
   // probe) — JSON.parse is the one construct already proven (by the
   // corpus itself) to cross composite shapes into dyn, and it happens
   // to be the cleanest way to get a genuine '__proto__' OWN property.

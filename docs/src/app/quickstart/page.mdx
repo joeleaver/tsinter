@@ -11,10 +11,10 @@ Install the CLI from npm and compile your first binary in a couple of minutes.
 ## Install
 
 ```console
-$ npm install -g scriptc
+$ npm install -g tsinter
 ```
 
-To work from a clone instead (`pnpm install && pnpm build` in the repo, then `pnpm scriptc` from the repo directory), see the [repository](https://github.com/vercel-labs/scriptc).
+To work from a clone instead (`pnpm install && pnpm build` in the repo, then `pnpm tsinter` from the repo directory), see the [repository](https://github.com/joeleaver/tsinter).
 
 ## Your first binary
 
@@ -28,30 +28,30 @@ console.log(`hello, ${who}`);
 Compile and run in one step:
 
 ```console
-$ scriptc run hello.ts
+$ tsinter run hello.ts
 hello, world
 ```
 
 Or produce the executable:
 
 ```console
-$ scriptc build hello.ts -o hello
-$ ./hello scriptc
-hello, scriptc
+$ tsinter build hello.ts -o hello
+$ ./hello tsinter
+hello, tsinter
 $ ls -la hello
 -rwxrwxr-x 1 you you 182592 hello
 ```
 
 That is a self-contained native binary — no Node, no node_modules, no JavaScript engine. It starts in under a millisecond where Node takes about 28ms to print the same line (medians of 20 runs on Linux x86-64). The build also leaves the WebAssembly module (`hello.wasm`) and its C translation (`hello.c`) beside it; `--backend wasm` builds only the module.
 
-The few places where scriptc deliberately differs from Node are documented and numbered in [Limitations](/limitations); the compiler and runtime tell you rather than silently differing.
+The few places where tsinter deliberately differs from Node are documented and numbered in [Limitations](/limitations); the compiler and runtime tell you rather than silently differing.
 
 ## See what compiles
 
 Ask the compiler how static your program is — and what, precisely, isn't:
 
 ```console
-$ scriptc coverage hello.ts
+$ tsinter coverage hello.ts
 
   statements analyzed   2
   compile statically    2  (100%)
@@ -73,15 +73,15 @@ function banner(text: string): string {
 }
 
 const args = process.argv.slice(2);
-console.log(banner("scriptc demo"));
+console.log(banner("tsinter demo"));
 console.log(`args: ${args.length}`);
 ```
 
 ```console
 $ npm install picocolors
-$ scriptc build cli.ts --dynamic -o demo
+$ tsinter build cli.ts --dynamic -o demo
 $ ./demo one two
-scriptc demo
+tsinter demo
 args: 2
 ```
 

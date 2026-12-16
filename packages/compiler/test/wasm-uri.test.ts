@@ -389,6 +389,6 @@ test("atob — the DYN-arrival probes (MEAS-11: Node's caller is literally `_ato
   //   - an object with toString()/valueOf(): the frontend refuses this
   //     shape by name before any IR exists (SC2020, measured directly:
   //     "atob with a '{ toString: () => string }' argument... has no
-  //     scriptc lowering yet") — MEAS-11's toString-vs-valueOf
+  //     tsinter lowering yet") — MEAS-11's toString-vs-valueOf
   //     distinction is therefore also unreachable, not merely untested.
 });

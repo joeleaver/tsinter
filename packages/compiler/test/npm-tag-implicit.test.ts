@@ -605,7 +605,7 @@ describe("implicit-any JavaScript tags: the frozen arrays' unmodeled object-mode
     ["TAG-18 Object.defineProperty", "Object.defineProperty(strings, \"k\", { value: 1 }); return \"no\";", /Object\.defineProperty on a tagged template's frozen strings array is not supported yet/],
     ["TAG-20 a switch over an element (a switch on a JavaScript dynamic value)", "switch (strings[5]) { case undefined: return \"u\"; default: return \"x\"; }", /switch statements on 'unknown' values/],
     ["TAG-19 arithmetic over an element (a JavaScript dynamic operand of `+ 1` is checked to a number)", "return String(strings[1] + 1);", /expected number/],
-    ["TAG-34 Object.assign from a Map onto the array (a typed Map source has no Object.assign lowering)", "return String(Object.assign(strings, new Map([[\"k\", 1]])) === strings);", /'Object\.assign' is part of the standard library types but has no scriptc lowering yet/],
+    ["TAG-34 Object.assign from a Map onto the array (a typed Map source has no Object.assign lowering)", "return String(Object.assign(strings, new Map([[\"k\", 1]])) === strings);", /'Object\.assign' is part of the standard library types but has no tsinter lowering yet/],
   ] as const)("%s", async ([, body, re]) => {
     const dir = writeProject({
       ...TG,

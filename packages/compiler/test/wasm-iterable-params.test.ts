@@ -156,13 +156,13 @@ nested();` },
     refused: /SC2009 values of type '\(xs: Iterable<number>\) => number' cannot be compiled/ },
   { id: "ITER-08 a local typed Iterable keeps its refusal", entry: "main.ts",
     src: `const xs: Iterable<number> = [1, 2];\nfor (const x of xs) console.log(x);`,
-    refused: /SC2020 'Iterable<number>' is part of the standard library types but has no scriptc lowering yet/ },
+    refused: /SC2020 'Iterable<number>' is part of the standard library types but has no tsinter lowering yet/ },
   { id: "ITER-09 a spread argument refuses by name", entry: "main.ts",
     src: `${TOTAL}\nconst args: [number[]] = [[1, 2]];\nconsole.log(total(...args));`,
     refused: /SC1090 a spread argument into the 'Iterable' parameter 'xs'/ },
   { id: "ITER-11 a body asserting the parameter to a type gets no per-call instance and keeps its refusal", entry: "main.ts",
     src: `function len(xs: Iterable<number>): number { return (xs as number[]).length; }\nconsole.log(len([1, 2]), len(new Set([1])));`,
-    refused: /SC2020 'Iterable<number>' is part of the standard library types but has no scriptc lowering yet/ },
+    refused: /SC2020 'Iterable<number>' is part of the standard library types but has no tsinter lowering yet/ },
 ]);
 
 defineRows("TypeScript's evolving array", [
