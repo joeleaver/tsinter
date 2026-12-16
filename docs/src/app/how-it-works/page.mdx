@@ -17,8 +17,8 @@ TypeScript ──tsc: parse + typecheck──▶ lowering ──▶ typed IR ─
 Inspect any stage yourself:
 
 ```console
-$ scriptc build fib.ts --emit-ir
-$ ls .scriptc/
+$ tsinter build fib.ts --emit-ir
+$ ls .tsinter/
 fib
 fib.c
 fib.ir.json
@@ -37,9 +37,9 @@ The module carries its own runtime: strings, arrays, maps, number formatting, re
 
 ## The correctness story: differential testing
 
-scriptc's correctness claim is not "we implemented the spec" — it is "we ran your semantics against Node's and they matched." The differential corpus enforces it on every change: every corpus program runs under Node *and* through both lanes — as a WebAssembly module and as a native executable — and stdout, stderr, and exit codes must match **byte-for-byte**.
+tsinter's correctness claim is not "we implemented the spec" — it is "we ran your semantics against Node's and they matched." The differential corpus enforces it on every change: every corpus program runs under Node *and* through both lanes — as a WebAssembly module and as a native executable — and stdout, stderr, and exit codes must match **byte-for-byte**.
 
-`scriptc build --sanitize` links the native build with UndefinedBehaviorSanitizer, so undefined behavior in the runner or the translation stops the program with a report.
+`tsinter build --sanitize` links the native build with UndefinedBehaviorSanitizer, so undefined behavior in the runner or the translation stops the program with a report.
 
 Where matching Node byte-for-byte is impossible or deliberately not the goal (timing internals, error-object internals), the divergence is **documented and numbered** — see [Limitations](/limitations).
 
@@ -67,7 +67,7 @@ Where matching Node byte-for-byte is impossible or deliberately not the goal (ti
     </tr>
     <tr>
       <td><code>packages/cli</code></td>
-      <td><code>scriptc build | run | coverage</code>.</td>
+      <td><code>tsinter build | run | coverage</code>.</td>
     </tr>
   </tbody>
 </table>

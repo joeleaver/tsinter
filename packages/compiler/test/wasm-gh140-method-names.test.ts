@@ -104,7 +104,7 @@ show(o);`,
     src: `const p = { *gm() { yield 1; } };
 console.log("before");
 console.log(p.gm.name);`,
-    fence: { text: /'\(\) => Generator<number, void, unknown>\.name' is part of the standard library types but has no scriptc lowering yet/, stdout: "before\n" },
+    fence: { text: /'\(\) => Generator<number, void, unknown>\.name' is part of the standard library types but has no tsinter lowering yet/, stdout: "before\n" },
   },
 ];
 

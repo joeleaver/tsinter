@@ -28,12 +28,12 @@ export function backendOptionRefusal(backend: unknown): { message: string; kind:
   if (backend === undefined || backend === "wasm" || backend === "wasm-native") return null;
   if (typeof backend === "string" && Object.hasOwn(REMOVED_BACKENDS, backend)) {
     return {
-      message: `scriptc: backend "${backend}" was removed at N4 (native): ${REMOVED_BACKENDS[backend]} is gone; the native build is wasm-native (the default), and backend takes wasm or wasm-native`,
+      message: `tsinter: backend "${backend}" was removed at N4 (native): ${REMOVED_BACKENDS[backend]} is gone; the native build is wasm-native (the default), and backend takes wasm or wasm-native`,
       kind: "backend:removed",
     };
   }
   return {
-    message: `scriptc: unknown backend ${describeValue(backend)} (supported: wasm-native, the default, and wasm)`,
+    message: `tsinter: unknown backend ${describeValue(backend)} (supported: wasm-native, the default, and wasm)`,
     kind: "backend:unknown",
   };
 }

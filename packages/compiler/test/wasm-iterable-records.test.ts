@@ -50,7 +50,7 @@ const REFUSE_ROWS: RefuseRow[] = [
   {
     id: "deep-strict-equal",
     src: BAG + 'import assert from "node:assert";\nassert.deepStrictEqual(b, mk(2));\n',
-    first: `SC2020 'assert.deepStrictEqual of '${BAG_T}' values' is part of the standard library types but has no scriptc lowering yet`,
+    first: `SC2020 'assert.deepStrictEqual of '${BAG_T}' values' is part of the standard library types but has no tsinter lowering yet`,
   },
   {
     id: "width-copy-printed",

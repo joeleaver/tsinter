@@ -1,4 +1,4 @@
-scriptc coverage tests/coverage-fixtures/unreached.ts
+tsinter coverage tests/coverage-fixtures/unreached.ts
 
   statements analyzed   8
   compile statically    6  (75%)

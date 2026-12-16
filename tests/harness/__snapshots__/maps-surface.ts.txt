@@ -1,4 +1,4 @@
-maps-surface.ts:9:16 - error SC2020: 'new Map(entries)' is part of the standard library types but has no scriptc lowering yet
+maps-surface.ts:9:16 - error SC2020: 'new Map(entries)' is part of the standard library types but has no tsinter lowering yet
 
    8 | // other seeds (another Map, general iterables) stay fenced.
    9 | const seeded = new Map(m);
@@ -7,16 +7,16 @@ maps-surface.ts:9:16 - error SC2020: 'new Map(entries)' is part of the standard 
 
   hint: supported seeds: an array literal of [key, value] pair literals, or a [K, V][]-typed tuple-array value — construct the Map empty and set() each entry otherwise
 
-maps-surface.ts:13:7 - error SC2020: 'MapIterator<string>' is part of the standard library types but has no scriptc lowering yet
+maps-surface.ts:13:7 - error SC2020: 'MapIterator<string>' is part of the standard library types but has no tsinter lowering yet
 
   12 | // on the spot ([...m.keys()]); a stored iterator would need the protocol.
   13 | const ks = m.keys();
      |       ^~
   14 | const vs = m.values();
 
-  hint: the type checker sees the full standard library, but only the supported surface compiles (https://scriptc.dev/limitations)
+  hint: the type checker sees the full standard library, but only the supported surface compiles (https://github.com/joeleaver/tsinter/blob/develop/docs/src/app/limitations/page.mdx)
 
-maps-surface.ts:13:12 - error SC2020: '.keys() outside an immediate array spread' is part of the standard library types but has no scriptc lowering yet
+maps-surface.ts:13:12 - error SC2020: '.keys() outside an immediate array spread' is part of the standard library types but has no tsinter lowering yet
 
   12 | // on the spot ([...m.keys()]); a stored iterator would need the protocol.
   13 | const ks = m.keys();
@@ -25,16 +25,16 @@ maps-surface.ts:13:12 - error SC2020: '.keys() outside an immediate array spread
 
   hint: iterator objects have no lowering — drain it into an array where it is made: [...m.keys()]
 
-maps-surface.ts:14:7 - error SC2020: 'MapIterator<number>' is part of the standard library types but has no scriptc lowering yet
+maps-surface.ts:14:7 - error SC2020: 'MapIterator<number>' is part of the standard library types but has no tsinter lowering yet
 
   13 | const ks = m.keys();
   14 | const vs = m.values();
      |       ^~
   15 | const es = m.entries();
 
-  hint: the type checker sees the full standard library, but only the supported surface compiles (https://scriptc.dev/limitations)
+  hint: the type checker sees the full standard library, but only the supported surface compiles (https://github.com/joeleaver/tsinter/blob/develop/docs/src/app/limitations/page.mdx)
 
-maps-surface.ts:14:12 - error SC2020: '.values() outside an immediate array spread' is part of the standard library types but has no scriptc lowering yet
+maps-surface.ts:14:12 - error SC2020: '.values() outside an immediate array spread' is part of the standard library types but has no tsinter lowering yet
 
   13 | const ks = m.keys();
   14 | const vs = m.values();
@@ -43,16 +43,16 @@ maps-surface.ts:14:12 - error SC2020: '.values() outside an immediate array spre
 
   hint: iterator objects have no lowering — drain it into an array where it is made: [...m.values()]
 
-maps-surface.ts:15:7 - error SC2020: 'MapIterator<[string, number]>' is part of the standard library types but has no scriptc lowering yet
+maps-surface.ts:15:7 - error SC2020: 'MapIterator<[string, number]>' is part of the standard library types but has no tsinter lowering yet
 
   14 | const vs = m.values();
   15 | const es = m.entries();
      |       ^~
   16 | 
 
-  hint: the type checker sees the full standard library, but only the supported surface compiles (https://scriptc.dev/limitations)
+  hint: the type checker sees the full standard library, but only the supported surface compiles (https://github.com/joeleaver/tsinter/blob/develop/docs/src/app/limitations/page.mdx)
 
-maps-surface.ts:15:12 - error SC2020: '.entries() outside an immediate array spread' is part of the standard library types but has no scriptc lowering yet
+maps-surface.ts:15:12 - error SC2020: '.entries() outside an immediate array spread' is part of the standard library types but has no tsinter lowering yet
 
   14 | const vs = m.values();
   15 | const es = m.entries();
@@ -75,4 +75,4 @@ maps-surface.ts:23:11 - error SC2011: values of type '(v: number, k: string, the
      |           ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   24 | 
 
-  hint: build with --dynamic to run these values in the embedded engine (adds ~620KB to the binary), or restate the type inside the static surface (https://scriptc.dev/limitations describes the boundary)
+  hint: build with --dynamic to run these values in the embedded engine (adds ~620KB to the binary), or restate the type inside the static surface (https://github.com/joeleaver/tsinter/blob/develop/docs/src/app/limitations/page.mdx describes the boundary)

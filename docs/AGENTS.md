@@ -1,14 +1,14 @@
 # Docs Site Conventions
 
-This is the scriptc docs site: Next.js App Router + MDX, one topic per `src/app/<topic>/page.mdx`, standalone from the repo's pnpm workspace (it has its own lockfile; `pnpm install && pnpm check` runs entirely inside `docs/`).
+This is the tsinter docs site: Next.js App Router + MDX, one topic per `src/app/<topic>/page.mdx`, standalone from the repo's pnpm workspace (it has its own lockfile; `pnpm install && pnpm check` runs entirely inside `docs/`).
 
 ## Naming
 
-The project is **scriptc**, lowercase, everywhere — page titles, prose, code samples. All name-bearing strings (site name, tagline, GitHub URL, canonical origin `https://scriptc.dev`) live in `src/lib/site.ts`; copy elsewhere is written name-neutral and pulls from there.
+The project is **tsinter**, lowercase, everywhere — page titles, prose, code samples. All name-bearing strings (site name, tagline, GitHub URL; there is no canonical origin yet, so no sitemap or `metadataBase`) live in `src/lib/site.ts`; copy elsewhere is written name-neutral and pulls from there.
 
 ## Content rules
 
-- Coverage numbers on a page are only ever the output of `scriptc coverage` on a specific program shown in that same block — never aggregate statistics.
+- Coverage numbers on a page are only ever the output of `tsinter coverage` on a specific program shown in that same block — never aggregate statistics.
 - Every shell command shown in a fence must have been run successfully against the current build before it lands on a page. Output blocks are real output (trimmed is fine, invented is not).
 - Limitations are documented plainly on their own page, not scattered as fine print.
 

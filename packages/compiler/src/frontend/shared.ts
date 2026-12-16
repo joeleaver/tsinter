@@ -129,7 +129,7 @@ export const SUPPORTED_NODE_MODULES: readonly string[] = SUPPORTED_BUILTIN_MODUL
  * Node-internal objects — parsers, wrap handles, the Agent's socket
  * pools — that only exist inside Node's own stack. */
 const NODE_INTERNAL_REASON =
-  "a Node-internal module: it exposes Node's own implementation objects, which the scriptc runtime does not replicate";
+  "a Node-internal module: it exposes Node's own implementation objects, which the tsinter runtime does not replicate";
 
 const V8_REASON =
   "it observes V8 engine internals — heap statistics and snapshots, GC and CPU profiles, serialize/deserialize — and a compiled binary embeds no V8 engine to observe";
@@ -138,7 +138,7 @@ const OUT_OF_SCOPE_BUILTIN_REASONS: Record<string, string | undefined> = {
   v8: V8_REASON,
   inspector: "it drives the V8 inspector protocol — debugger, profiler, heap access — and a compiled binary embeds no V8 engine to inspect",
   "inspector/promises": "it drives the V8 inspector protocol — debugger, profiler, heap access — and a compiled binary embeds no V8 engine to inspect",
-  sqlite: "it wraps the SQLite library bundled into the node executable, and scriptc binaries bundle no SQLite engine",
+  sqlite: "it wraps the SQLite library bundled into the node executable, and tsinter binaries bundle no SQLite engine",
   domain: "deprecated in Node and slated for removal; its implicit error interception hooks every async callback at engine level, which is not modeled",
   _http_agent: NODE_INTERNAL_REASON,
   _http_client: NODE_INTERNAL_REASON,

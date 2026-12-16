@@ -93,7 +93,7 @@ interface Blocker {
 export function renderCoverage(input: CoverageInput, opts: { color?: boolean; sourceTexts?: Map<string, string> } = {}): string {
   const c = (code: string, s: string) => (opts.color ? code + s + RESET : s);
   const out: string[] = [];
-  out.push(`${c(BOLD, "scriptc coverage")} ${DIMPath(input.file, opts.color ?? false)}`);
+  out.push(`${c(BOLD, "tsinter coverage")} ${DIMPath(input.file, opts.color ?? false)}`);
   out.push("");
 
   if (input.preflightFailed) {
@@ -114,7 +114,7 @@ export function renderCoverage(input: CoverageInput, opts: { color?: boolean; so
     if (tsc.length > 0) {
       out.push(
         `  ${c(RED, "not analyzable")}: ${tsc.length} TypeScript error${tsc.length === 1 ? "" : "s"} — ` +
-          `fix type errors first (scriptc only analyzes programs that typecheck)`,
+          `fix type errors first (tsinter only analyzes programs that typecheck)`,
       );
       // The same rendered diagnostics a build prints: coverage is the
       // command people reach for first, so the verdict line alone would

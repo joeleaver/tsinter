@@ -12,7 +12,7 @@ ee-emit-override.ts:16:3 - error SC1090: overriding the EventEmitter member 'on'
      |   ^~
   17 |     return super.on(event, listener);
 
-ee-emit-override.ts:28:1 - error SC2020: ''on' on an emitter class family with dynamic event names while 'Fine' overrides emit' is part of the standard library types but has no scriptc lowering yet
+ee-emit-override.ts:28:1 - error SC2020: ''on' on an emitter class family with dynamic event names while 'Fine' overrides emit' is part of the standard library types but has no tsinter lowering yet
 
   27 | const f = new Fine();
   28 | f.on("newListener", (name: string) => console.log("meta", name));
@@ -21,7 +21,7 @@ ee-emit-override.ts:28:1 - error SC2020: ''on' on an emitter class family with d
 
   hint: emit overrides are lowered per literal event name only
 
-ee-emit-override.ts:29:1 - error SC2020: ''emit' on an emitter class family with dynamic event names while 'Fine' overrides emit' is part of the standard library types but has no scriptc lowering yet
+ee-emit-override.ts:29:1 - error SC2020: ''emit' on an emitter class family with dynamic event names while 'Fine' overrides emit' is part of the standard library types but has no tsinter lowering yet
 
   28 | f.on("newListener", (name: string) => console.log("meta", name));
   29 | f.emit("x");
