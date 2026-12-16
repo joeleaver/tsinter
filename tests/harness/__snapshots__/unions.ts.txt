@@ -14,7 +14,7 @@ unions.ts:36:9 - error SC1090: switch on union-typed values that aren't plain re
      |         ^~~~
   37 |   case 1:
 
-unions.ts:46:13 - error SC2020: '.indexOf with 2 arguments' is part of the standard library types but has no scriptc lowering yet
+unions.ts:46:13 - error SC2020: '.indexOf with 2 arguments' is part of the standard library types but has no tsinter lowering yet
 
   45 | const items: (number | string)[] = [1, "two"];
   46 | console.log(items.indexOf(1, 1));
