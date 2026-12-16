@@ -19,6 +19,8 @@ import {
 } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { typeKey } from "../../../ir/nodes.js";
+import { holeFencedCall } from "../exprs/holes.js";
+import { presentAt } from "../containers/loop-builders.js";
 
 /** Does a value of type `t` (a class instance or a plain record) carry
  * every field of record shape `shapeId`, each with exactly its type — and
@@ -86,17 +88,20 @@ function classCarriesMethod(L: Lowerer, className: string, name: string, fn: IrT
    *   xs.filter((x) => x !== undefined)   // TS-inferred type predicate
    *   xs.filter(Boolean)                  // BooleanConstructor overload
    *
-   * Trust discipline: only tests the RUNTIME actually performs may re-tag.
-   * An INFERRED predicate (inline arrow/function expression with no return
-   * annotation — TS 5.5 only infers `x is T` when the body proves it) and
-   * `Boolean` (retained elements are truthy, hence never the undefined/
-   * null arm) both qualify; a HAND-WRITTEN `x is T` annotation is an
-   * unchecked assertion (a lying one would corrupt the extraction) and
-   * stays fenced. The narrowed element must be a SINGLE arm of the
-   * receiver's union — retained elements re-tag through unionNarrow in the
-   * synthesized loop; a multi-arm target would need the union-to-union
-   * re-tag that doesn't exist (fenced with the annotate-the-callback
-   * escape). Null hands non-narrowing filters to the generic HOF path. */
+   *   xs.filter((x, i): x is T => …)      // hand-written type predicate
+   *
+   * The narrowed element must be a SINGLE arm of the receiver's union:
+   * each retained element re-tags through unionNarrow in the synthesized
+   * loop, which is tag-CHECKED (S122). An inferred predicate and `Boolean`
+   * (a truthy value is never the undefined/null arm) are proofs, so the
+   * check never fires for them. A hand-written `x is T` is an assertion
+   * TypeScript trusts unchecked: an honest one is Node-exact, and a lying
+   * one (true for a value of another arm) stops by name with SC1100 at
+   * that element's retention, where Node keeps the value in an array typed
+   * `T[]` (SEMANTICS.md S122). A multi-arm target would need the
+   * union-to-union re-tag that doesn't exist (fenced with the
+   * annotate-the-callback escape). Null hands non-narrowing filters to the
+   * generic HOF path. */
   export function lowerFilterNarrowCall(L: Lowerer, call: ts.CallExpression,
     access: ts.PropertyAccessExpression,): IrExpr | null {
     if (call.questionDotToken || access.questionDotToken) return null;
@@ -164,42 +169,40 @@ function classCarriesMethod(L: Lowerer, className: string, name: string, fn: IrT
         L.badType(argNode, L.typeOf(argNode));
       }
       const receiver = L.lowerExpr(access.expression);
-      const helper = filterNarrowHelper(L, "truthy", elem, outElem ?? elem, tag, loc);
-      return { kind: "call", callee: helper, args: [receiver], type: arrayOf(outElem ?? elem), loc };
+      const helper = filterNarrowHelper(L, "truthy", elem, outElem ?? elem, tag, loc, 0);
+      return holeFencedCall(
+        L,
+        { kind: "call", callee: helper, args: [receiver], type: arrayOf(outElem ?? elem), loc },
+        "Array.prototype.filter",
+        loc,
+      );
     }
 
-    // Inferred type predicate: inline function literal, NO return
-    // annotation (a written one is an unchecked assertion), and the
-    // checker reports a predicate over parameter 0.
-    if (!ts.isArrowFunction(argNode) && !ts.isFunctionExpression(argNode)) {
-      L.unsupported(
-        "SC1090",
-        argNode,
-        `narrowing '.filter' through a callback VALUE ` +
-          `(only an inline callback whose predicate the checker inferred can re-tag — ${annotateEscape})`,
-      );
-    }
-    if (argNode.type) {
-      L.unsupported(
-        "SC1090",
-        argNode,
-        `narrowing '.filter' with a hand-written type predicate ` +
-          `(a written 'x is T' is an unchecked assertion nothing validates at runtime — ${annotateEscape})`,
-      );
-    }
+    // A type-predicate callback: inline, inferred or written, or a value
+    // (`xs.filter(isStr)`). It declares any prefix of (value, index,
+    // array), as the generic HOF path's callbacks do, and is called with
+    // exactly that many arguments.
     // The receiver evaluates FIRST, in the enclosing function, like JS.
     const receiver = L.lowerExpr(access.expression);
     const fnArg = L.lowerExpr(argNode);
+    const arrT = arrayOf(elem);
+    const fnT = fnArg.type;
     if (
-      fnArg.type.kind !== "func" ||
-      fnArg.type.params.length !== 1 ||
-      !typeEquals(fnArg.type.params[0]!, elem) ||
-      fnArg.type.ret.kind !== "bool"
+      fnT.kind !== "func" ||
+      fnT.params.length < 1 ||
+      fnT.params.length > 3 ||
+      !fnT.params.every((p, i) => typeEquals(p, [elem, F64, arrT][i]!)) ||
+      fnT.ret.kind !== "bool"
     ) {
       L.badType(argNode, L.typeOf(argNode));
     }
-    const helper = filterNarrowHelper(L, "callback", elem, outElem!, tag, loc);
-    return { kind: "call", callee: helper, args: [receiver, fnArg], type: arrayOf(outElem!), loc };
+    const helper = filterNarrowHelper(L, "callback", elem, outElem!, tag, loc, fnT.params.length);
+    return holeFencedCall(
+      L,
+      { kind: "call", callee: helper, args: [receiver, fnArg], type: arrayOf(outElem!), loc },
+      "Array.prototype.filter",
+      loc,
+    );
   }
 
 /** Interned synthetic loop for one narrowing/truthy filter combo — the
@@ -207,19 +210,22 @@ function classCarriesMethod(L: Lowerer, className: string, name: string, fn: IrT
    * (unionNarrow) when the output arm is narrower than the element union:
    *
    *   out = []; n = a.length;
-   *   for (i = 0; i < n; i++) { v = a[i]; if (<test>) out.push(narrow(v)); }
+   *   for (i = 0; i < n; i++)
+   *     if (i < a.length) { v = a[i]; if (<test>) out.push(narrow(v)); }
    *   return out;
    *
-   * <test> is f(v) for the predicate form and ToBoolean(v) for Boolean.
-   * The re-tag is sound exactly because the test just PASSED for v: an
-   * inferred predicate proved the arm dynamically, and a truthy value is
-   * never the undefined/null arm. */
+   * <test> is f(v, i, a) (its first `arity` arguments) for the predicate
+   * form and ToBoolean(v) for Boolean. `i < a.length` is the HOF loops'
+   * HasProperty test (presentAt): a callback that shrinks the array is not
+   * called for the indices it removed. The re-tag is tag-checked: a
+   * predicate that answered true for another arm stops by name (S122). */
   function filterNarrowHelper(L: Lowerer, test: "callback" | "truthy",
     elem: IrType,
     outElem: IrType,
     tag: number | null,
-    loc: SrcLoc,): string {
-    const key = `filterNarrow:${test}:${typeKey(elem)}:${typeKey(outElem)}`;
+    loc: SrcLoc,
+    arity: number,): string {
+    const key = `filterNarrow:${test}:${typeKey(elem)}:${typeKey(outElem)}:${arity}`;
     const existing = L.arrHofHelpers.get(key);
     if (existing) return existing;
     const name = `%arr.filterNarrow.${L.arrHofHelpers.size}`;
@@ -227,7 +233,7 @@ function classCarriesMethod(L: Lowerer, className: string, name: string, fn: IrT
 
     const arrT = arrayOf(elem);
     const outT = arrayOf(outElem);
-    const fnT = funcOf([elem], BOOL);
+    const fnT = funcOf([elem, F64, arrT].slice(0, arity), BOOL);
     const ref = (localId: string, type: IrType): IrExpr => ({ kind: "varRef", localId, type, loc });
     const num = (value: number): IrExpr => ({ kind: "numLit", value, type: F64, loc });
     const locals: IrLocal[] = [
@@ -245,7 +251,7 @@ function classCarriesMethod(L: Lowerer, className: string, name: string, fn: IrT
     const v = ref("v.0", elem);
     const cond: IrExpr =
       test === "callback"
-        ? { kind: "callValue", callee: ref("f.0", fnT), args: [v], type: BOOL, loc }
+        ? { kind: "callValue", callee: ref("f.0", fnT), args: [v, ref("i.0", F64), ref("a.0", arrT)].slice(0, arity), type: BOOL, loc }
         : { kind: "toBool", operand: v, type: BOOL, loc };
     const kept: IrExpr =
       tag !== null && elem.kind === "union"
@@ -269,7 +275,7 @@ function classCarriesMethod(L: Lowerer, className: string, name: string, fn: IrT
           value: { kind: "bin", op: "+", left: ref("i.0", F64), right: num(1), type: F64, loc },
           loc,
         },
-        body: [
+        body: [presentAt(arrT, loc, ref("i.0", F64), [
           {
             kind: "varDecl",
             localId: "v.0",
@@ -296,7 +302,7 @@ function classCarriesMethod(L: Lowerer, className: string, name: string, fn: IrT
             else_: null,
             loc,
           },
-        ],
+        ])],
         loc,
       },
       { kind: "return", value: ref("out.0", outT), loc },

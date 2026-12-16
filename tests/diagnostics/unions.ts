@@ -40,12 +40,10 @@ switch (mk()) {
 
 // Field reads on a union receiver compile now even when the arm types
 // differ — the keyed-read JOIN (corpus 1541); mkAB().v is no longer a
-// fence. Union-element arrays exist, but indexOf/includes stay fenced: union
-// boxes are compiler artifacts, and pointer identity would misjudge the
-// JS === their arm values deserve.
+// fence. indexOf/includes on union-element arrays compare by union ===
+// (corpus 3180); a fromIndex is not lowered there.
 const items: (number | string)[] = [1, "two"];
-console.log(items.indexOf(1));
-console.log(items.includes("two"));
+console.log(items.indexOf(1, 1));
 // Unions may contain function arms beside data arms now (typeof narrows,
 // closure pointer identity per tag compares) — no pin here anymore.
 
