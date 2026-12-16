@@ -19,16 +19,26 @@ import { bindOnce, droppableStatic } from "../exprs/operands.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { undefFnArgGuard, lowerMemberRecv } from "../exprs/undef-guards.js";
 import { locOf } from "../../program.js";
-import { typeKey } from "../../../ir/nodes.js";
+import { typeKey, type IrRecordShape } from "../../../ir/nodes.js";
 import { hofCallbackArg, arrayHofHelper } from "./hof.js";
 import { readLenStmt, getElemExpr, presentAt, countedForLoop } from "./loop-builders.js";
 
+type Field = IrRecordShape["fields"][number];
+
+/** How the flatMap loop adds one callback result `r` to `out`, and the
+ * helper locals that takes. */
+export interface FlatMapAppend {
+  locals: IrLocal[];
+  emit: (out: IrExpr, r: IrExpr) => IrStmt[];
+}
+
 /** `a.flatMap(f)` — map plus a one-level flatten. A callback returning
    * `U[]` appends the returned array's elements per receiver element; a
-   * callback returning a non-array U doesn't flatten (JS pushes it as-is),
-   * which IS map — those calls share map's interned helper. A union return
-   * mixing array and non-array arms would need a per-value flatten decision
-   * — fenced. */
+   * callback returning a tuple appends its positions in order (a tuple is
+   * an array at run time, so Node flattens it too — GH #553); a callback
+   * returning anything else doesn't flatten (JS pushes it as-is), which IS
+   * map — those calls share map's interned helper. A union return with an
+   * array or tuple arm would need a per-value flatten decision — fenced. */
   export function lowerArrayFlatMapCall(L: Lowerer, call: ts.CallExpression,
     access: ts.PropertyAccessExpression,
     elem: IrType,): IrExpr {
@@ -39,16 +49,12 @@ import { readLenStmt, getElemExpr, presentAt, countedForLoop } from "./loop-buil
     if (!argNode) L.unsupported("SC1090", call, "this call form"); // tsc-guarded
     const { fnArg, arity } = hofCallbackArg(L, argNode, [elem], arrT);
     const fnRet = fnArg.type.ret;
-    if (fnRet.kind === "union") {
-      const def = L.unions.get(fnRet.unionId);
-      if (def?.arms.some((a) => a.kind === "array")) {
-        L.unsupported(
-          "SC1090",
-          argNode,
-          "'.flatMap' callbacks returning a union with an array arm (whether one value flattens " +
-            "would be a per-element decision — return an array from every path instead)",
-        );
-      }
+    checkFlatMapUnionReturn(L, argNode, fnRet);
+    const tupleFields = flatMapTupleFields(L, argNode, fnRet);
+    if (tupleFields !== null) {
+      const outT = flatMapTupleOutType(L, call, argNode);
+      const helper = flatMapHelper(L, elem, fnRet, outT, arity, loc, tupleAppend(L, argNode, tupleFields, outT, loc));
+      return { kind: "call", callee: helper, args: [receiver, fnArg], type: outT, loc };
     }
     if (fnRet.kind !== "array") {
       // No flatten happens: exactly map's loop, map's helper.
@@ -56,34 +62,99 @@ import { readLenStmt, getElemExpr, presentAt, countedForLoop } from "./loop-buil
       const helper = arrayHofHelper(L, "map", elem, fnRet, arity, loc);
       return { kind: "call", callee: helper, args: [receiver, fnArg], type: arrayOf(fnRet), loc };
     }
-    const helper = flatMapHelper(L, elem, fnRet, arity, loc);
+    const helper = flatMapHelper(L, elem, fnRet, fnRet, arity, loc, arrayAppend(fnRet, loc));
     return { kind: "call", callee: helper, args: [receiver, fnArg], type: fnRet, loc };
   }
 
-/** The flatMap loop (array-returning callback), from existing IR nodes:
-   *
-   *   out = []; n = a.length;
-   *   for (i = 0; i < n; i++) {
-   *     r = f(a[i]); m = r.length;
-   *     for (j = 0; j < m; j++) out.push(r[j]);
-   *   }
-   *   return out;
-   */
-  function flatMapHelper(L: Lowerer, elem: IrType,
-    fnRet: IrType & { kind: "array" },
-    arity: number,
-    loc: SrcLoc,): string {
-    const key = `flatMap:${typeKey(elem)}:${typeKey(fnRet)}:${arity}`;
-    const existing = L.arrHofHelpers.get(key);
-    if (existing) return existing;
-    const name = `%arr.flatMap.${L.arrHofHelpers.size}`;
-    L.arrHofHelpers.set(key, name);
-    const arrT = arrayOf(elem);
-    const inner = fnRet.elem;
-    const fnT = funcOf([elem, F64, arrT].slice(0, arity), fnRet);
-    const ref = (localId: string, type: IrType): IrExpr => ({ kind: "varRef", localId, type, loc });
-    const num = (value: number): IrExpr => ({ kind: "numLit", value, type: F64, loc });
-    const innerLoop: IrStmt = {
+/** Refuses a flatMap callback whose return is a union with an array or
+ * tuple arm: whether one value flattens would be a per-element decision. */
+export function checkFlatMapUnionReturn(L: Lowerer, argNode: ts.Expression, fnRet: IrType): void {
+  if (fnRet.kind !== "union") return;
+  const arms = L.unions.get(fnRet.unionId)?.arms ?? [];
+  if (arms.some((a) => a.kind === "array" || isTupleRecord(L, a))) {
+    L.unsupported(
+      "SC1090",
+      argNode,
+      "'.flatMap' callbacks returning a union with an array or tuple arm (whether one value flattens " +
+        "would be a per-element decision — return an array from every path instead)",
+    );
+  }
+}
+
+function isTupleRecord(L: Lowerer, t: IrType): boolean {
+  return t.kind === "record" && L.shapes.get(t.shapeId)?.tuple === true;
+}
+
+/** A flatMap callback's tuple return: its positions in index order, or
+ * null when the return is no tuple. A tuple type that does not lower to a
+ * fixed record (one with optional or rest positions lowers to a JS value)
+ * is refused by name: how many positions it flattens to is a run-time
+ * fact, and pushing the value whole would keep it nested where Node
+ * flattens it. */
+export function flatMapTupleFields(L: Lowerer, argNode: ts.Expression, fnRet: IrType): { shapeId: string; fields: Field[] } | null {
+  const shape = fnRet.kind === "record" ? L.shapes.get(fnRet.shapeId) : undefined;
+  if (fnRet.kind !== "record" || shape?.tuple !== true) {
+    if (fnRet.kind !== "array" && callbackReturnsTuple(L, argNode)) {
+      L.unsupported("SC1090", argNode, "'.flatMap' callbacks returning a tuple with optional or rest positions (how many values it flattens to is a run-time fact)");
+    }
+    return null;
+  }
+  if (shape.fields.length === 0 || shape.fields.some((f) => f.optional === true)) {
+    L.unsupported("SC1090", argNode, "'.flatMap' callbacks returning a tuple with optional or rest positions (how many values it flattens to is a run-time fact)");
+  }
+  const byIndex = [...shape.fields].sort((x, y) => Number(x.name) - Number(y.name));
+  if (byIndex.some((f, k) => f.name !== String(k))) {
+    L.unsupported("SC1090", argNode, "'.flatMap' callbacks returning this tuple shape");
+  }
+  return { shapeId: fnRet.shapeId, fields: byIndex };
+}
+
+/** Whether the callback's declared return type is, or has an arm that
+ * is, a tuple. */
+function callbackReturnsTuple(L: Lowerer, argNode: ts.Expression): boolean {
+  const sigs = L.checker.getCallSignatures(L.typeOf(argNode));
+  return sigs.some((sig) => {
+    const ret = L.checker.getReturnTypeOfSignature(sig);
+    const parts: readonly ts.Type[] = ret.isUnionType() ? ret.getTypes() : [ret];
+    return parts.some((p) => L.checker.isTupleType(p));
+  });
+}
+
+/** The array type a tuple-returning flatMap call produces: the call's own
+ * checked result (`U[]`, U the positions' types). */
+export function flatMapTupleOutType(L: Lowerer, call: ts.CallExpression, argNode: ts.Expression): IrType & { kind: "array" } {
+  const outT = L.irTypeOf(call);
+  if (outT.kind !== "array") L.badType(argNode, L.typeOf(call));
+  return outT;
+}
+
+/** Appends a tuple value's positions, in index order, each converted to
+ * the output's element type. */
+export function tupleAppend(L: Lowerer, argNode: ts.Expression, tuple: { shapeId: string; fields: Field[] },
+  outT: IrType & { kind: "array" }, loc: SrcLoc): FlatMapAppend {
+  return { locals: [], emit: (out, r) => tuple.fields.map((f): IrStmt => {
+    const v: IrExpr = { kind: "recordGet", obj: r, shapeId: tuple.shapeId, field: f.name, type: f.type, loc };
+    const value = typeEquals(f.type, outT.elem) ? v : L.coerceInto(argNode, v, outT.elem);
+    return { kind: "exprStmt", expr: { kind: "arrIntrinsic", method: "push", receiver: out, args: [value], type: F64, loc }, loc };
+  }) };
+}
+
+/** Appends an array value's elements: `m = r.length; for (j = 0; j < m; j++) out.push(r[j])`. */
+function arrayAppend(fnRet: IrType & { kind: "array" }, loc: SrcLoc): FlatMapAppend {
+  const ref = (localId: string, type: IrType): IrExpr => ({ kind: "varRef", localId, type, loc });
+  const num = (value: number): IrExpr => ({ kind: "numLit", value, type: F64, loc });
+  const locals: IrLocal[] = [
+    { id: "m.0", name: "m", type: F64, mutable: false },
+    { id: "j.0", name: "j", type: F64, mutable: true },
+  ];
+  return { locals, emit: (out, r) => [
+    {
+      kind: "varDecl",
+      localId: "m.0",
+      init: { kind: "arrIntrinsic", method: "length", receiver: r, args: [], type: F64, loc },
+      loc,
+    },
+    {
       kind: "for",
       init: { kind: "varDecl", localId: "j.0", init: num(0), loc },
       cond: { kind: "bin", op: "<", left: ref("j.0", F64), right: ref("m.0", F64), type: BOOL, loc },
@@ -99,8 +170,8 @@ import { readLenStmt, getElemExpr, presentAt, countedForLoop } from "./loop-buil
           expr: {
             kind: "arrIntrinsic",
             method: "push",
-            receiver: ref("out.0", fnRet),
-            args: [{ kind: "arrayGet", arr: ref("r.0", fnRet), index: ref("j.0", F64), type: inner, loc }],
+            receiver: out,
+            args: [{ kind: "arrayGet", arr: r, index: ref("j.0", F64), type: fnRet.elem, loc }],
             type: F64,
             loc,
           },
@@ -108,9 +179,33 @@ import { readLenStmt, getElemExpr, presentAt, countedForLoop } from "./loop-buil
         },
       ],
       loc,
-    };
+    },
+  ] };
+}
+
+/** The flatMap loop, from existing IR nodes; `append` adds one callback
+   * result's values to `out` (an array's elements, or a tuple's positions):
+   *
+   *   out = []; n = a.length;
+   *   for (i = 0; i < n; i++) { r = f(a[i]); append(out, r); }
+   *   return out;
+   */
+  function flatMapHelper(L: Lowerer, elem: IrType,
+    fnRet: IrType,
+    outT: IrType & { kind: "array" },
+    arity: number,
+    loc: SrcLoc,
+    append: FlatMapAppend,): string {
+    const key = `flatMap:${typeKey(elem)}:${typeKey(fnRet)}:${typeKey(outT)}:${arity}`;
+    const existing = L.arrHofHelpers.get(key);
+    if (existing) return existing;
+    const name = `%arr.flatMap.${L.arrHofHelpers.size}`;
+    L.arrHofHelpers.set(key, name);
+    const arrT = arrayOf(elem);
+    const fnT = funcOf([elem, F64, arrT].slice(0, arity), fnRet);
+    const ref = (localId: string, type: IrType): IrExpr => ({ kind: "varRef", localId, type, loc });
     const body: IrStmt[] = [
-      { kind: "varDecl", localId: "out.0", init: { kind: "arrayLit", elems: [], type: fnRet, loc }, loc },
+      { kind: "varDecl", localId: "out.0", init: { kind: "arrayLit", elems: [], type: outT, loc }, loc },
       readLenStmt(arrT, loc),
       countedForLoop(loc, [presentAt(arrT, loc, ref("i.0", F64), [
         {
@@ -125,15 +220,9 @@ import { readLenStmt, getElemExpr, presentAt, countedForLoop } from "./loop-buil
           },
           loc,
         },
-        {
-          kind: "varDecl",
-          localId: "m.0",
-          init: { kind: "arrIntrinsic", method: "length", receiver: ref("r.0", fnRet), args: [], type: F64, loc },
-          loc,
-        },
-        innerLoop,
+        ...append.emit(ref("out.0", outT), ref("r.0", fnRet)),
       ])]),
-      { kind: "return", value: ref("out.0", fnRet), loc },
+      { kind: "return", value: ref("out.0", outT), loc },
     ];
     L.liftedFns.push({
       name,
@@ -141,16 +230,15 @@ import { readLenStmt, getElemExpr, presentAt, countedForLoop } from "./loop-buil
         { localId: "a.0", name: "a", type: arrT },
         { localId: "f.0", name: "f", type: fnT },
       ],
-      returnType: fnRet,
+      returnType: outT,
       locals: [
         { id: "a.0", name: "a", type: arrT, mutable: true },
         { id: "f.0", name: "f", type: fnT, mutable: true },
         { id: "n.0", name: "n", type: F64, mutable: false },
         { id: "i.0", name: "i", type: F64, mutable: true },
-        { id: "out.0", name: "out", type: fnRet, mutable: false },
+        { id: "out.0", name: "out", type: outT, mutable: false },
         { id: "r.0", name: "r", type: fnRet, mutable: false },
-        { id: "m.0", name: "m", type: F64, mutable: false },
-        { id: "j.0", name: "j", type: F64, mutable: true },
+        ...append.locals,
       ],
       body,
       loc,
