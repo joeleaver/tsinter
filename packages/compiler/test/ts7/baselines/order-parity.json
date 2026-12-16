@@ -9300,6 +9300,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3188-flatmap-tuple-returns.ts": {
+   "order": [
+    "<repo>/tests/corpus/3188-flatmap-tuple-returns.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/3190-union-index-of-includes.ts": {
    "order": [
     "<repo>/tests/corpus/3190-union-index-of-includes.ts"

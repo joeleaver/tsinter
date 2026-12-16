@@ -1148,6 +1148,8 @@ const CLAIM_FLOOR: string[] = [
   // and its prototype; the queries on both sides.
   "3186-freeze-class-queries.ts",
   "3187-freeze-class-noop.ts",
+  // GH #553: a flatMap callback returning a tuple flattens it.
+  "3188-flatmap-tuple-returns.ts",
   // Playweft's body.ts: indexOf/includes on union-element arrays (union
   // ===), and filter with a written type predicate (S122 amendment).
   "3190-union-index-of-includes.ts",
