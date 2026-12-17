@@ -179,6 +179,8 @@ export class AssemblerDynamicState extends AssemblerHostState {
 
   readonly dynFnSigIds = new Map<string, number>();
   readonly dynFnThunks = new Map<string, number>();
+  /** GH #713: the view-request flag (dyn/view-request.ts). */
+  viewRequestG: number | null = null;
   readonly dynFnDirects = new Map<string, { type: number; thunk: number } | null>();
   readonly dynFnBoxes = new Map<string, number>();
   readonly dynFnAdapters = new Map<string, { fn: number; env: number }>();

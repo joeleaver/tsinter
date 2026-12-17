@@ -3929,6 +3929,9 @@ const TIER_FLOOR: string[] = [
   "3212-parse-int-any.ts",
   "3213-parse-int-any-bigint.ts",
   "3214-parse-int-js-conversions.js",
+  // GH #713: a compiled function stored on the global object hands its
+  // array or record result back through its declaration as the same object.
+  "3268-ambient-call-array-result.ts",
 ];
 
 interface RunResult {

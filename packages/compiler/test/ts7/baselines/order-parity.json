@@ -9462,6 +9462,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3268-ambient-call-array-result.ts": {
+   "order": [
+    "<repo>/tests/corpus/3268-ambient-call-array-result.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/diagnostics/freeze-class.ts": {
    "order": [
     "<repo>/tests/diagnostics/freeze-class.ts"

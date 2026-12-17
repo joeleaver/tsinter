@@ -58,8 +58,9 @@ export function reachableFunctionNames(mod: WModule): Set<string> {
   const roots = [mod.entry, ...((mod as { wasmLib?: { exports: { fnName: string }[] } }).wasmLib?.exports.map((e) => e.fnName) ?? [])];
   const reachable = new Set<string>(roots);
   const queue = [...roots];
-  // GH #191: the error-mirror helpers — the error encoding calls them.
-  for (const n of Object.values(mod.errViews ?? {})) {
+  // GH #191: the error-mirror helpers — the error encoding calls them;
+  // GH #713: the result lifts — the function thunks call them.
+  for (const n of [...Object.values(mod.errViews ?? {}), ...Object.values(mod.viewResults ?? {})]) {
     if (names.has(n) && !reachable.has(n)) {
       reachable.add(n);
       queue.push(n);

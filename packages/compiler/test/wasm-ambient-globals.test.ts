@@ -14,6 +14,10 @@
  *     SEMANTICS.md S122) instead of throwing what Node would not;
  *   - a whole value that would be a copy of a heap value the global
  *     object still holds (a record, S115) does the same;
+ *   - a call's array result that is no view of exactly the declared type
+ *     (a 'number[]' behind a tuple declaration, another element type, an
+ *     array dynamic code built) stops by name (GH #713; corpus 3268 pins
+ *     the results that come back as themselves);
  *   - the names the global object inherits from Object.prototype refuse
  *     at build time, on every path (a use with no checked crossing too:
  *     its defined-test sees own properties only);
@@ -152,6 +156,43 @@ fresh = 3;
 console.log(fresh, (globalThis as unknown as Record<string, unknown>).fresh);
 `,
     expect: { stdout: "undefined\n3 3\n", stderr: "", exitCode: 0 },
+  },
+  // GH #713: a call's array result comes back as the program's own array
+  // (corpus 3268); one that is not a view of exactly the declared type
+  // stops by name, never a copy.
+  {
+    // A 'number[]' array behind a tuple declaration: a tuple is another
+    // layout, so the array is no tuple's view (Playweft's pw_getVec3).
+    id: "tuple-declared-array-returned",
+    src: `declare function vec(): [number, number, number];
+(globalThis as any).vec = (): number[] => [1, 2, 3];
+console.log("before");
+const v = vec();
+console.log("after", v[0]);
+`,
+    expect: { stdout: "before\n", stderr: SHARED_FENCE("[number, number, number]"), exitCode: 1 },
+  },
+  {
+    // The wrong element type.
+    id: "wrong-element-type",
+    src: `declare function nums(): number[];
+(globalThis as any).nums = (): string[] => ["a"];
+console.log("before");
+const v = nums();
+console.log("after", v[0]);
+`,
+    expect: { stdout: "before\n", stderr: SHARED_FENCE("number[]"), exitCode: 1 },
+  },
+  {
+    // An array dynamic code built (an 'any' result) is no typed array.
+    id: "dynamic-array-returned",
+    src: `declare function nums(): number[];
+(globalThis as any).nums = (): any => [1, 2];
+console.log("before");
+const v = nums();
+console.log("after", v[0]);
+`,
+    expect: { stdout: "before\n", stderr: SHARED_FENCE("number[]"), exitCode: 1 },
   },
 ];
 

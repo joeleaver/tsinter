@@ -311,7 +311,7 @@ export const jsOpCallMethodPart = {
                 code.localGet(recv);
                 code.localGet(argsVec0);
                 this.pushStrLit(what);
-                code.call(this.dyn.invoke(name));
+                this.emitAskingView(code, e.viewResult, () => code.call(this.dyn.invoke(name)));
                 this.releaseScratch(this.dyn.arrRef(), argsVec0);
               }
               code.end();
@@ -478,7 +478,7 @@ export const jsOpCallMethodPart = {
                 code.localGet(recv);
                 code.localGet(argsVec0);
                 this.pushStrLit(what);
-                code.call(this.dyn.invoke(name));
+                this.emitAskingView(code, e.viewResult, () => code.call(this.dyn.invoke(name)));
                 this.releaseScratch(this.dyn.arrRef(), argsVec0);
               }
               code.end();
@@ -524,7 +524,7 @@ export const jsOpCallMethodPart = {
               code.localGet(argsVecR);
               this.pushStrLit(what);
               code.localGet(memberR);
-              code.call(this.callIc().invokeFound(name));
+              this.emitAskingView(code, e.viewResult, () => code.call(this.callIc().invokeFound(name)));
               code.end();
               this.emitPendingCheck();
               this.releaseScratch(this.dyn.arrRef(), argsVecR);
@@ -612,7 +612,7 @@ export const jsOpCallMethodPart = {
                 code.localGet(recv);
                 code.localGet(argsVecT);
                 this.pushStrLit(what);
-                code.call(this.dyn.invoke(name));
+                this.emitAskingView(code, e.viewResult, () => code.call(this.dyn.invoke(name)));
                 this.releaseScratch(this.dyn.arrRef(), argsVecT);
               }
               code.end();
@@ -622,7 +622,7 @@ export const jsOpCallMethodPart = {
             }
             // U8e: the call cache (ic-call.ts).
             if (callCacheableName(name)) {
-              this.emitCachedCall(e.args.slice(1), name, what, recv);
+              this.emitCachedCall(e.args.slice(1), name, what, recv, e.viewResult);
               this.emitPendingCheck();
               this.releaseScratch(this.dyn.dynRef(), recv);
               return;
@@ -638,7 +638,7 @@ export const jsOpCallMethodPart = {
             code.localGet(recv);
             code.localGet(argsVec);
             this.pushStrLit(what);
-            code.call(this.dyn.invoke(name));
+            this.emitAskingView(code, e.viewResult, () => code.call(this.dyn.invoke(name)));
             this.emitPendingCheck();
             this.releaseScratch(this.dyn.dynRef(), recv);
             this.releaseScratch(this.dyn.arrRef(), argsVec);

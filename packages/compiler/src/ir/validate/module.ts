@@ -16,6 +16,7 @@ import {
   isSupportedIndexValue,
   isUnitType,
   typeEquals,
+  typeKey,
   unionFuncSetArmsOk,
 } from "../nodes.js";
 import { validateFunction } from "./function.js";
@@ -341,6 +342,12 @@ export function validateModule(mod: IrModule): IrValidationError[] {
           loc: cls.loc,
         });
       }
+    }
+  }
+  for (const [key, name] of Object.entries(mod.viewResults ?? {})) {
+    const fn = functionsByName.get(name);
+    if (fn === undefined || fn.params.length !== 1 || typeKey(fn.params[0]!.type) !== key || fn.returnType.kind !== "jsval" || (fn.captures?.length ?? 0) > 0) {
+      errors.push({ message: `viewResults: "${name}" does not lift a ${key} to its view`, loc: fn?.loc ?? { file: mod.sourceFile, start: 0, end: 0 } });
     }
   }
   for (const fn of mod.functions) {

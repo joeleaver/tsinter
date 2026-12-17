@@ -110,9 +110,10 @@ export const dynPropIcPart = {
   /** U8e: `recv.name(...args)` through the call cache (`jsOp callMethod`,
    * `dynInvoke`), the receiver box in local `recv`: the lookup, then the
    * arguments into locals, then the member's direct entry, or an argument
-   * vector and invokeFound. Leaves the call's answer (the caller owns the
+   * vector and invokeFound (asking for a view of the result when
+   * `viewResult`). Leaves the call's answer (the caller owns the
    * pending check). */
-  emitCachedCall(args: IrExpr[], name: string, what: string, recv: number): void {
+  emitCachedCall(args: IrExpr[], name: string, what: string, recv: number, viewResult?: true): void {
     const code = this.fn.code;
     const dynRef = this.dyn.dynRef();
     const member = this.emitMethodLookup(name, recv, args.length <= DIRECT_MAX);
@@ -123,7 +124,7 @@ export const dynPropIcPart = {
       code.localSet(a);
       locals.push(a);
     }
-    this.callIc().emitCall(code, {
+    this.emitAskingView(code, viewResult, () => this.callIc().emitCall(code, {
       recv,
       member,
       args: locals,
@@ -144,7 +145,7 @@ export const dynPropIcPart = {
         c.call(this.callIc().invokeFound(name));
         this.releaseScratch(this.dyn.arrRef(), vec);
       },
-    });
+    }));
     for (let i = locals.length - 1; i >= 0; i--) this.releaseScratch(dynRef, locals[i]!);
     this.releaseScratch(dynRef, member);
   },
