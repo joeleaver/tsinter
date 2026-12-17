@@ -3,8 +3,8 @@
  * the result (LowerResult) with its statement statistics (LowerStats,
  * and stmtUsesIsland, which classifies a lowered statement for them). */
 import * as ts from "../ts7/adapter.js";
-import type { ClassQuestionTrace, ClassQuestions } from "./class-question-rounds.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
+import type { TestedInterfaces } from "../types/sole-class.js";
 import type { NarrowingAssertStats } from "./narrowing-assert.js";
 import type { NarrowingFacts } from "../narrowing/index.js";
 import type { OverlayStats } from "../overlay/index.js";
@@ -105,8 +105,10 @@ export interface LowerResult {
   narrowingAssert?: NarrowingAssertStats;
   /** LowerOptions.narrowingOverlay only: what the overlay widened. */
   narrowingOverlay?: OverlayStats;
-  /** The rounds this result took (class-question-rounds.ts). */
-  classQuestions?: ClassQuestionTrace;
+  /** The data interfaces asked `instanceof` that the first lowering stored
+   * as their class and a conflict kept as records, by name: the program was
+   * lowered again without them (types/sole-class.ts TestedInterfaces). */
+  recordsKept?: readonly string[];
 }
 
 export interface LowerOptions {
@@ -182,9 +184,14 @@ export interface LowererMode {
    * union construct: one main refused, whose class unions the emitter
    * checks. */
   classUnionChecks?: boolean;
-  /** This round's answers to class questions of records, interfaces and
-   * mixed unions (class-question-rounds.ts); left out, none is answered. */
-  classQuestions?: ClassQuestions;
+  /** SEMANTICS.md S122: every subclass downcast of a narrowing
+   * (exprs/narrowing.ts) is checked. lowerToIr sets it for a program that
+   * answered a class question of a record, a data interface or a mixed
+   * union (Lowerer.answeredClassQuestion): one develop refused. */
+  subclassChecks?: boolean;
+  /** The data interfaces stored as their class for a class question, and
+   * the conflicts seen (types/sole-class.ts); left out, a fresh one. */
+  testedInterfaces?: TestedInterfaces;
   /** The core types (typeKeys) a previous pass gave named members
    * (array-extras/live.ts): their printers and key lists read the table. */
   extrasLive?: ReadonlySet<string>;

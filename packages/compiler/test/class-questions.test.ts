@@ -1,14 +1,14 @@
-/* The class-question rounds (frontend/lowering/class-question-rounds.ts):
- * a program that builds with the questions unanswered is lowered once, as it
- * always was; one that does not reports the errors it has once they are
- * answered, and none that only the answers make. The programs themselves run
- * against Node in wasm-instanceof-records.test.ts. */
+/* Class questions of records, data interfaces and mixed unions
+ * (frontend/lowering/lower-class-unions.ts and its neighbours), and the data
+ * interface a question stores as its class (SEMANTICS.md S157,
+ * frontend/types/sole-class.ts): which errors a program reports, and when
+ * the lowering keeps such an interface as its record after all. The
+ * programs themselves run against Node in wasm-instanceof-records.test.ts. */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { runFrontend } from "../src/driver/frontend.js";
-import { type ClassQuestions, runClassQuestionRounds } from "../src/frontend/lowering/class-question-rounds.js";
 import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
 
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-class-questions-"));
@@ -71,39 +71,58 @@ function g(v: A | R): boolean { if (isB(v)) { const t: A | R = v; return t === q
 console.log(g(q), g(new B()));
 `;
 
-describe("a program that builds without the answers", () => {
+/** Asks an interface its class enters through calls (S125 (a)): it is
+ * stored as its class. */
+const ASKED = `export {};
+interface I { name: string }
+class C implements I { name = "c"; hidden = 2; }
+function t(v: I): string { return v instanceof C ? "C" + v.hidden : "r" + v.name; }
+console.log(t(new C()));
+`;
+/** ... and a record enters it too, through a Map whose conversion the
+ * source does not show: the lowering sees it, and keeps the record. */
+const KEPT = `${ASKED}const m = new Map<string, { name: string }>([["a", { name: "m" }]]); const r: Map<string, I> = m;
+console.log(t(r.get("a")!));
+`;
+/** design P2: the interface stored as its class, where the class refuses
+ * more than the record would. */
+const STORED_ERRORS = `${SOLE}function e(v: I): string { return Object.entries(v).map(([k, x]) => k + x).join(); }
+function k(v: I, key: keyof I): string { return v[key]; }
+function s(v: I): string { return JSON.stringify(v); }
+console.log(e(list[0]!), k(list[0]!, "name"), s(list[0]!));
+`;
+
+describe("a program with no question develop refused", () => {
   it.each([
-    ["no question", `console.log("a");\n`, false],
-    ["an interface tested past a guard", GUARD, true],
-    ["a union narrowed by a guard", LYING, true],
-  ])("is lowered once: %s", (_name, src, withheld) => {
+    ["no question", `console.log("a");\n`],
+    ["an interface tested past a guard", GUARD],
+    ["a union narrowed by a guard", LYING],
+  ])("builds: %s", (_name, src) => {
     const r = lower(src);
     expect(r.diagnostics).toEqual([]);
     expect(r.module).not.toBeNull();
-    expect(r.classQuestions).toEqual({ rounds: 1, answered: false, withheld });
+    expect(r.recordsKept).toBeUndefined();
   });
 });
 
-describe("a program refused without the answers", () => {
-  it.each([["a union", UNION, 2], ["an interface that is its class", SOLE, 3]])("builds with them: %s", (_name, src, rounds) => {
+describe("a program that asks one", () => {
+  it.each([["a union", UNION], ["an interface that is its class", SOLE]])("builds: %s", (_name, src) => {
     const r = lower(src);
     expect(errors(r, src)).toEqual([]);
-    expect(r.classQuestions).toEqual({ rounds, answered: true, withheld: true });
+    expect(r.recordsKept).toBeUndefined();
   });
 
-  it.each([["a union", UNION, 2], ["an interface that is its class", SOLE, 3]])("reports only its unrelated error once they are answered: %s", (_name, question, rounds) => {
+  it.each([["a union", UNION], ["an interface that is its class", SOLE]])("reports only its unrelated error: %s", (_name, question) => {
     const src = question + LOCAL;
     const r = lower(src);
     expect(r.module).toBeNull();
     expect(errors(r, src)).toEqual([localError(src)]);
-    expect(r.classQuestions).toEqual({ rounds, answered: true, withheld: true });
   });
 
-  it("reports the unrelated error the question's own statement hid", () => {
+  it("reports the unrelated error in the question's own statement", () => {
     const src = UNION.replace("return v instanceof A ? v.name : v.r;", "if (v instanceof A) { class Local { n = 1; } return v.name; } return v.r;");
     const r = lower(src);
     expect(errors(r, src)).toEqual([localError(src)]);
-    expect(r.classQuestions?.answered).toBe(true);
   });
 
   it("keeps a real error the question itself meets, beside the unrelated one", () => {
@@ -116,37 +135,35 @@ console.log(o(new A()));\n${LOCAL}`;
     expect(errors(r, src)).toEqual([odd, localError(src)]);
   });
 
-  it.each([["an interface tested past a guard", GUARD], ["a union narrowed by a guard", LYING]])("reports the first lowering where no question was refused: %s", (_name, question) => {
+  it.each([["an interface tested past a guard", GUARD], ["a union narrowed by a guard", LYING]])("reports only the unrelated error where no question was asked: %s", (_name, question) => {
     const src = question + LOCAL;
     const r = lower(src);
     expect(errors(r, src)).toEqual([localError(src)]);
-    expect(r.classQuestions).toMatchObject({ answered: false, withheld: true });
+  });
+
+  it("reports what the interface stored as its class refuses", () => {
+    const r = lower(STORED_ERRORS);
+    // `shown` (the first 13 characters an error points at) at its end of `text`.
+    const at = (text: string, code: string, shown: string): string => `${code} ${STORED_ERRORS.indexOf(text) + text.lastIndexOf(shown)}:${shown}`;
+    expect(errors(r, STORED_ERRORS)).toEqual([
+      at("Object.entries", "SC2020", "Object.entrie"),
+      at("v[key]", "SC1090", "v[key]"),
+      at("JSON.stringify(v)", "SC1090", "v"),
+    ]);
+    expect(r.recordsKept).toBeUndefined();
   });
 });
 
-describe("the report where no round builds", () => {
-  const result = (...starts: number[]): LowerResult => ({
-    module: null,
-    diagnostics: starts.map((start) => ({ code: "SC1090", message: `at ${start}`, loc: { file: "m.ts", start, end: start + 1 } })),
-    runtimeFences: [],
-    stats: { total: 0, failed: 0 } as unknown as LowerResult["stats"],
+describe("an interface stored as its class that another value enters", () => {
+  it("is stored as its class where nothing else does", () => {
+    const r = lower(ASKED);
+    expect(errors(r, ASKED)).toEqual([]);
+    expect(r.recordsKept).toBeUndefined();
   });
-  /** Runs the rounds over canned results: [first, answered, sole class]. */
-  const run = (first: LowerResult, ...later: LowerResult[]): number[] => {
-    const seen: ClassQuestions[] = [];
-    const r = runClassQuestionRounds((q) => {
-      seen.push(q);
-      if (seen.length === 1) expect(q.mayAnswer()).toBe(false);
-      else if (seen.length <= later.length) q.asked.add(`I${seen.length}`);
-      return seen.length === 1 ? first : later[seen.length - 2]!;
-    });
-    expect(r.classQuestions!.rounds).toBe(later.length + 1);
-    return r.diagnostics.map((d) => d.loc.start);
-  };
 
-  it("drops the question's refusal and keeps the rest", () => expect(run(result(5, 9), result(9))).toEqual([9]));
-  it("shows what the question's refusal hid", () => expect(run(result(5), result(6, 9))).toEqual([6, 9]));
-  it("shows none only the answers add", () => expect(run(result(9), result(3, 9))).toEqual([9]));
-  it("shows none only the sole class adds", () => expect(run(result(5, 9), result(9), result(2, 3, 9))).toEqual([9]));
-  it("takes the sole class where it leaves fewer", () => expect(run(result(5, 9), result(3, 9), result(9))).toEqual([9]));
+  it("is lowered again with it kept as its record", () => {
+    const r = lower(KEPT);
+    expect(errors(r, KEPT)).toEqual([]);
+    expect(r.recordsKept).toEqual(["I"]);
+  });
 });

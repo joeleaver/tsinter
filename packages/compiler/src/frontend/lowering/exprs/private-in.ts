@@ -183,7 +183,8 @@ function dynPrivateIn(L: Lowerer, pname: string, recv: IrExpr, info: ClassInfo, 
  * the primitives out by narrowing, which a write it does not track can
  * undo: those arms take Node's TypeError. Null where no arm test answers. */
 function mixedPrivateIn(L: Lowerer, pname: string, recv: IrExpr, info: ClassInfo, loc: SrcLoc): IrExpr | null {
-  if ((recv.type.kind !== "record" && recv.type.kind !== "union") || !L.classQuestions.mayAnswer()) return null;
+  if (recv.type.kind !== "record" && recv.type.kind !== "union") return null;
+  L.answeredClassQuestion = true;
   if (recv.type.kind === "record") return classUnionInstanceOf(L, recv, info, loc);
   const arms = L.unions.get(recv.type.unionId)?.arms ?? [];
   if (arms.some((a) => a.kind === "symbol")) return null;

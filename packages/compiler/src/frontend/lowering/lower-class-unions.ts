@@ -135,11 +135,10 @@ export function classUnionInstanceOf(L: Lowerer, left: IrExpr, target: ClassInfo
     }
   }
   // A union of two or more classes beside primitives and containers is the
-  // answer GH #171 always gave; every other one is this round's to give.
+  // answer GH #171 always gave; every other one is new (S157's amendment).
   const marked = left.type.kind === "union" && isClassUnion(arms);
-  if ((!marked || records.length > 0) && !L.classQuestions.mayAnswer()) return null;
+  if (!marked || records.length > 0) L.answeredClassQuestion = true;
   L.classObservedTypes.push(...records);
-  for (const r of records) if (r.kind === "record") L.typeCtx.soleClass?.noteAsked(r.shapeId);
   const no: IrExpr = { kind: "boolLit", value: false, type: BOOL, loc };
   if (left.type.kind !== "union") return overOnce(L, left, () => no);
   const unionId = left.type.unionId;

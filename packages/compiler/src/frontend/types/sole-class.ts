@@ -28,14 +28,14 @@
  *
  * A data interface is its sole class too where the program asks a value
  * of it `x instanceof C` (or a relative of C): a record cannot answer for
- * the instance it was copied from. Only in a program that does not build
- * without it, and only for an interface whose record was asked there
- * (lowering/class-question-rounds.ts): this file cannot see every way a
- * value enters an interface, so it never decides that for a program that
- * works. Among those, an object literal, a value of another type or a
- * dynamic one seen converting into the interface keeps the record, and the
- * class's conversions are then judged as copies whose class is asked
- * (S125).
+ * the instance it was copied from. Where an object literal, a value of
+ * another type or a dynamic one is seen converting into the interface, it
+ * keeps the record, and the class's conversions are then judged as copies
+ * whose class is asked (S125). Seen here means in the source, before
+ * lowering, and that cannot be every way a value enters an interface, so
+ * the lowering proves it (TestedInterfaces): a value of another type that
+ * converts into such an interface is a conflict, and the program is lowered
+ * once more with that interface kept as its record.
  *
  * The proof that every value in such a slot is a C instance is not this
  * file's: it is the single conversion check every typed slot goes through
@@ -46,7 +46,6 @@
 import * as ts from "../ts7/adapter.js";
 import type { IrType } from "../../ir/nodes.js";
 import { walkPreorder } from "../ts7/ast.js";
-import type { ClassQuestions } from "../lowering/class-question-rounds.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
 
 /** Expression kinds that can carry a class instance into a slot typed by
@@ -228,6 +227,30 @@ export interface IfaceImplementations {
   foreign: boolean;
 }
 
+/** The data interfaces stored as their one class because the program asks
+ * their values for it (classTested), for one lowering: every Lowerer of it
+ * shares this (LowererMode.testedInterfaces). Which interfaces those are is
+ * decided from the source before anything is lowered; the lowering then
+ * proves it. A value of another type converting into one of them, a record
+ * or another class statically (lowering/sole-class-diags.ts) or a dynamic
+ * value (lowering/class-views.ts classUnview), is a conflict
+ * (SoleClassIndex.conflicts), and lowerToIr lowers the program once more
+ * with those interfaces kept as records. The kept set only grows, so that
+ * ends. */
+export class TestedInterfaces {
+  /** ifaceKey → name: the conflicts of the lowering's emit pass, the one
+   * whose result it returns (lower-entry.ts lowerSetUp). Discovery and the
+   * passes before it lower without the arms later passes give values, so
+   * what they see converting is not what the program does. */
+  readonly conflicts = new Map<string, string>();
+
+  constructor(
+    /** The interfaces (ifaceKey) an earlier lowering's conflicts keep as
+     * records. */
+    readonly keptAsRecords: ReadonlySet<string> = new Set(),
+  ) {}
+}
+
 /** The whole-program index (Lowerer construction builds it). */
 export interface SoleClassIndex {
   /** Undefined for an interface no program class implements. */
@@ -241,16 +264,21 @@ export interface SoleClassIndex {
   /** Record shapeId → the interface whose record it is while a class also
    * implements it with methods or accessors (the mixed case). */
   readonly mixedShapes: Map<string, ts.Symbol>;
-  /** Is a data interface its sole class in this round? Otherwise its
-   * record `shapeId` is remembered as one that could ask for it. */
-  takesClass(iface: ts.Symbol, shapeId: () => string | null): boolean;
-  /** A data interface is asked for its one class. */
-  noteTested(): void;
-  /** The record `shapeId` was asked for a class. */
-  noteAsked(shapeId: string): void;
+  /** The interfaces represented as their class only because the program
+   * asks their values for it: what a conflict can still keep as records. */
+  readonly storedByTest: Set<ts.Symbol>;
+  /** May a data interface the program asks for its class be stored as it,
+   * or did a conflict keep it as its record? */
+  takesClass(iface: ts.Symbol): boolean;
+  /** A value of another type converts into these interfaces: those stored
+   * as their class only for the test are conflicts. */
+  noteConflict(ifaces: Iterable<ts.Symbol>): void;
+  /** ifaceKey → name: this Lowerer's conflicts (TestedInterfaces). */
+  readonly conflicts: Map<string, string>;
 }
 
-/** What names an interface in every round: where it is declared. */
+/** What names an interface in every lowering (each has its own checker):
+ * where it is declared. */
 function ifaceKey(checker: ts.TypeChecker, iface: ts.Symbol): string {
   const d = checker.rawDeclarationsOf(iface)[0]!;
   return `${d.getSourceFile().fileName}:${d.pos}`;
@@ -291,7 +319,7 @@ function baseClass(checker: ts.TypeChecker, decl: ts.ClassLikeDeclaration): ts.C
 }
 
 /** Builds the index over the program's source files. */
-export function buildSoleClassIndex(checker: ts.TypeChecker, files: readonly ts.SourceFile[], questions: ClassQuestions): SoleClassIndex {
+export function buildSoleClassIndex(checker: ts.TypeChecker, files: readonly ts.SourceFile[], tested: TestedInterfaces): SoleClassIndex {
   const implementers = new Map<ts.Symbol, ts.ClassLikeDeclaration[]>();
   const literals = new Map<ts.Symbol, ts.ObjectLiteralExpression[]>();
   const sources = files.filter((sf) => !sf.isDeclarationFile);
@@ -347,7 +375,8 @@ export function buildSoleClassIndex(checker: ts.TypeChecker, files: readonly ts.
     }
   }
   const memo = new Map<ts.Symbol, IfaceImplementations>();
-  const recordOf = new Map<string, Set<string>>();
+  const storedByTest = new Set<ts.Symbol>();
+  const conflicts = new Map<string, string>();
   return {
     of(iface) {
       const hit = memo.get(iface);
@@ -365,20 +394,14 @@ export function buildSoleClassIndex(checker: ts.TypeChecker, files: readonly ts.
     },
     represented: new Map(),
     mixedShapes: new Map(),
-    noteTested() {
-      if (!questions.answered) questions.withheld = true;
+    storedByTest,
+    takesClass(iface) {
+      return !tested.keptAsRecords.has(ifaceKey(checker, iface));
     },
-    takesClass(iface, shapeId) {
-      if (!questions.answered) return false;
-      const key = ifaceKey(checker, iface);
-      if (questions.soleClass.has(key)) return true;
-      const id = shapeId();
-      if (id !== null) recordOf.set(id, (recordOf.get(id) ?? new Set()).add(key));
-      return false;
+    noteConflict(ifaces) {
+      for (const iface of ifaces) if (storedByTest.has(iface)) conflicts.set(ifaceKey(checker, iface), iface.name);
     },
-    noteAsked(shapeId) {
-      for (const key of recordOf.get(shapeId) ?? []) questions.asked.add(key);
-    },
+    conflicts,
   };
 }
 
@@ -394,7 +417,7 @@ function carriesBehavior(checker: ts.TypeChecker, iface: ts.Type, classType: ts.
 /** Is a data interface its sole class because the program asks its values
  * `instanceof` of that class, a subclass or an ancestor (the file header)?
  * Any other class is no relative: its answer needs no instance. */
-function classTested(checker: ts.TypeChecker, impls: IfaceImplementations, index: SoleClassIndex): boolean {
+function classTested(checker: ts.TypeChecker, impls: IfaceImplementations): boolean {
   const [root] = impls.roots;
   if (root === undefined || impls.roots.length !== 1) return false;
   if (root.typeParameters !== undefined || root.getSourceFile().isDeclarationFile) return false;
@@ -402,9 +425,7 @@ function classTested(checker: ts.TypeChecker, impls: IfaceImplementations, index
     for (let k: ts.ClassLikeDeclaration | undefined = sub; k !== undefined; k = baseClass(checker, k)) if (k === sup) return true;
     return false;
   };
-  if (!impls.asked.some((c) => below(c, root) || below(root, c))) return false;
-  index.noteTested();
-  return impls.literals.length === 0 && !impls.foreign;
+  return impls.asked.some((c) => below(c, root) || below(root, c)) && impls.literals.length === 0 && !impls.foreign;
 }
 
 /** The interfaces this program types by a sole class: a program interface
@@ -445,10 +466,7 @@ export function soleClassInterfaceType(
     const s = c.name === undefined ? undefined : checker.getSymbolAtLocation(c.name);
     return s !== undefined && carriesBehavior(checker, widened, checker.getDeclaredTypeOfSymbol(s));
   });
-  const tested = classTested(checker, impls, index) && index.takesClass(iface, () => {
-    const rec = mapRecord(widened);
-    return rec?.kind === "record" ? rec.shapeId : null;
-  });
+  const tested = classTested(checker, impls) && index.takesClass(iface);
   if (behaving.length === 0 && !tested) return undefined;
   // No class instance ever enters the interface: where a record can hold
   // it, the interface stays the record it always was. (A test asks for
@@ -476,6 +494,8 @@ export function soleClassInterfaceType(
   const set = index.represented.get(mapped.className) ?? new Set();
   set.add(iface);
   index.represented.set(mapped.className, set);
+  // Without the test, the record would serve (the rule above).
+  if (tested && (behaving.length === 0 || (!impls.converted && mapRecord(widened) !== null))) index.storedByTest.add(iface);
   return mapped;
 }
 

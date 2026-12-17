@@ -77,11 +77,12 @@ function ownDeclarationGives(decl: ts.ClassLikeDeclaration, key: string): Gives 
   return own.length > 0 || assignsThisMemberConditionally(decl, key) ? "unknown" : "absent";
 }
 
-/** `classHasKey`'s answer, where this round may give it
- * (class-question-rounds.ts). */
+/** `classHasKey`'s answer, noted as a class question answered
+ * (Lowerer.answeredClassQuestion). */
 export function answerClassHasKey(L: Lowerer, className: string, key: string): boolean | null {
   const has = classHasKey(L, className, key);
-  return has !== null && L.classQuestions.mayAnswer() ? has : null;
+  if (has !== null) L.answeredClassQuestion = true;
+  return has;
 }
 
 /** Does every instance a `className` slot can hold (subclasses included)

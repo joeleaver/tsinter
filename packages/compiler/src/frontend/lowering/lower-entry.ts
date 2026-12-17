@@ -12,7 +12,7 @@ import { isJsSourceFile } from "../program.js";
 import { validateModule } from "../../ir/validate/module.js";
 import { appendDynamicImportModules } from "./modules/files.js";
 import { runArmRounds, type ArmPassFn } from "./arm-rounds.js";
-import { ClassQuestions, runClassQuestionRounds } from "./class-question-rounds.js";
+import { TestedInterfaces } from "../types/sole-class.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
 import type { LowerResult, LowerOptions } from "./lower-api.js";
@@ -59,10 +59,21 @@ export function lowerToIr(
   options: LowerOptions = {},
 ): LowerResult {
   // The inadmissible cycles of the modules only a dynamic import() reaches:
-  // the first round adds those modules to the shared moduleOrder, once, and
-  // every later one gets the same diagnostics.
+  // the first lowering adds those modules to the shared moduleOrder, once,
+  // and a second one gets the same diagnostics.
   const cycles: { diags: ScrDiagnostic[] | null } = { diags: null };
-  return runClassQuestionRounds((questions) => lowerNarrowed(program, entry, moduleOrder, options, cycles, questions));
+  // SEMANTICS.md S157: a data interface the program asks for its class is
+  // stored as that class where the source shows nothing else entering it
+  // (types/sole-class.ts). A lowering that meets another type's value
+  // entering one anyway lowers again with it kept as its record; the kept
+  // set only grows, so this ends.
+  const kept = new Map<string, string>();
+  for (;;) {
+    const tested = new TestedInterfaces(new Set(kept.keys()));
+    const r = lowerNarrowed(program, entry, moduleOrder, options, cycles, tested);
+    if (tested.conflicts.size === 0) return kept.size === 0 ? r : { ...r, recordsKept: [...kept.values()] };
+    for (const [key, name] of tested.conflicts) kept.set(key, name);
+  }
 }
 
 function lowerNarrowed(
@@ -71,7 +82,7 @@ function lowerNarrowed(
   moduleOrder: ts.SourceFile[],
   options: LowerOptions,
   cycles: { diags: ScrDiagnostic[] | null },
-  classQuestions: ClassQuestions,
+  tested: TestedInterfaces,
 ): LowerResult {
   // Narrowing after calls (narrowing-setup.ts): with the overlay on, every
   // pass below lowers the overlay's program. A lowering that refuses what
@@ -88,7 +99,7 @@ function lowerNarrowed(
   // added subgraph are minted here and handed to the EMIT pass: the
   // discovery pass's diagnostics are discarded by design, and after this
   // extension of the shared array no later pass re-walks the subgraph —
-  // nor does a later lowering round (the overlay's program shares the
+  // nor does a second lowering (lowerToIr; the overlay's program shares the
   // original's source files, so the subgraph is the same in every round),
   // which gets these same diagnostics.
   const extend = cycles.diags === null && (options.dynamic ?? false);
@@ -108,7 +119,7 @@ function lowerNarrowed(
   for (;;) {
     let back: ts.Node[] = [];
     try {
-      const r = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options, classQuestions);
+      const r = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options, tested);
       if (r.module === null) back = narrowing.putBackFor(r.diagnostics);
       if (back.length === 0) return narrowing.overlayStats === undefined ? r : { ...r, narrowingOverlay: narrowing.overlayStats };
     } finally {
@@ -118,13 +129,19 @@ function lowerNarrowed(
   }
 }
 
+/** Does the emitter check class unions in `m` (usesClassUnions, over every
+ * function, which holds the reachable ones it asks about)? */
+function checksClassUnions(m: NonNullable<LowerResult["module"]>): boolean {
+  return usesClassUnions(m, () => new Set(m.functions.map((f) => f.name)));
+}
+
 function lowerSetUp(
   narrowing: NarrowingSetup,
   entry: ts.SourceFile,
   moduleOrder: ts.SourceFile[],
   dynamicCycleDiags: readonly ScrDiagnostic[],
   options: LowerOptions,
-  classQuestions: ClassQuestions,
+  testedInterfaces: TestedInterfaces,
 ): LowerResult {
   const program = narrowing.program;
   const dynamic = options.dynamic ?? false;
@@ -140,7 +157,7 @@ function lowerSetUp(
   const narrowingFacts = narrowing.facts;
   const discovery = (): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
     sharedDynamic,
-    classQuestions,
+    testedInterfaces,
   });
   const reachRoots = [...(options.libRoots ?? [])];
   let reachable = discovery().discover(reachRoots);
@@ -153,6 +170,9 @@ function lowerSetUp(
     // the emitter checks class unions is known only from the lowered
     // program, and every fold already happened in it.
     let classUnionChecks = false;
+    // A program that answered a class question develop refused checks its
+    // subclass downcasts too (S122), from a lowering that marks them.
+    let subclassChecks = false;
     let extrasLive: ReadonlySet<string> = new Set();
     let keyedLive: ReadonlySet<string> = new Set();
     for (;;) {
@@ -169,7 +189,8 @@ function lowerSetUp(
         noSpec,
         exactSites,
         armFailures,
-        classQuestions,
+        subclassChecks,
+        testedInterfaces,
       });
       for (const d of dynamicCycleDiags) l.pushDiag(d);
       const r = l.run();
@@ -187,7 +208,14 @@ function lowerSetUp(
       // holds the reachable ones it asks about: a program it checks is
       // always one lowered for it.
       const lowered = r.module;
-      if (!classUnionChecks && lowered !== null && usesClassUnions(lowered, () => new Set(lowered.functions.map((f) => f.name)))) {
+      // The marks add class-union constructs, never take one away: a
+      // program checked already stays checked.
+      if (!subclassChecks && lowered !== null && l.answeredClassQuestion) {
+        subclassChecks = true;
+        classUnionChecks ||= checksClassUnions(lowered);
+        continue;
+      }
+      if (!classUnionChecks && lowered !== null && checksClassUnions(lowered)) {
         classUnionChecks = true;
         continue;
       }
@@ -215,6 +243,8 @@ function lowerSetUp(
     }
   };
   const { emit, result, dynArmSites, noSpec, exactSites } = runArmRounds(pass);
+  testedInterfaces.conflicts.clear();
+  for (const [key, name] of emit.typeCtx.soleClass?.conflicts ?? []) testedInterfaces.conflicts.set(key, name);
   if (options.coverage !== true) return result;
   const remainder = new Lowerer(program, entry, moduleOrder, dynamic, {
     reachable,
@@ -228,8 +258,8 @@ function lowerSetUp(
     noSpec,
     exactSites,
     armFailures,
-    // The unreached code reports what would refuse if something reached it.
-    classQuestions: new ClassQuestions(true, classQuestions.soleClass),
+    subclassChecks: emit.subclassChecks,
+    testedInterfaces,
   });
   const rem = remainder.run();
   const uncounted = FenceLedger.uncountedRejections(

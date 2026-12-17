@@ -30,9 +30,9 @@ function ask(p: Obj | null): string {
 }
 `;
 
-/** A guard whose operand stays dynamic where the class is asked: these
- * programs build without any answer over a record, so I keeps its record
- * however else its values come in (class-question-rounds.ts). */
+/** A guard whose operand stays dynamic where the class is asked: the guard
+ * takes another type for an I, so I keeps its record however else its
+ * values come in (types/sole-class.ts). */
 const GUARD = `export {};
 interface I { name: string }
 class C implements I { name = "c"; hidden = 2; }
@@ -48,6 +48,13 @@ interface I { name: string }
 class C implements I { name = "c"; hidden = 2; }
 function isI(x: unknown): x is I { return typeof x === "object" && x !== null && "name" in x; }
 const ask = (x: I): string => x instanceof C ? "C" + x.hidden : "r" + x.name;
+`;
+
+/** A data interface asked, stored as its class. */
+const STORED = `export {};
+interface I { name: string }
+class C implements I { name = "c"; hidden = 2; }
+function t(v: I): string { return v instanceof C ? "C" + v.hidden : "r" + v.name; }
 `;
 
 /** A union's one class, and two subclasses of one layout. */
@@ -115,6 +122,16 @@ const ROWS: Row[] = [
   { id: "b10-per-call", src: `${GUARD}const own = (x: I): string => x.name;\nfunction per(x: I): string { return x instanceof C ? "C" + x.hidden : x.name; }\nconst raw = { name: "r" }; const ps: { i: I } = { i: raw };\nconsole.log(per(new C()), own(ps.i)); last();` },
   // A predicate that lies: the narrowed name still reads the whole union.
   { id: "b11-lying-guard", src: `${STALE}function isB(v: A | R): v is B { return true; }\nconst q = new A();\nfunction g(v: A | R): boolean { if (isB(v)) { const t: A | R = v; return t === q; } return false; }\nconsole.log(g(q), g(new B()));` },
+  // ... and where a question elsewhere is answered: the use that takes the
+  // union (an assignment to it, a comparison) reads it unnarrowed, a member
+  // read checks it.
+  { id: "l01-lying-guard-asked", src: `${STALE}function isB(v: A | R): v is B { return true; }\nconst q = new A();\nfunction g(v: A | R): boolean { if (isB(v)) { const t: A | R = v; return t === q; } return false; }\nconsole.log(g(q), g(new B()));\nfunction u(v: A | R): string { return v instanceof A ? v.name : v.r; }\nconsole.log(u(new A()), u({ r: "r" }));` },
+  { id: "l02-lying-guard-compared", src: `${STALE}function isB(v: A | R): v is B { return true; }\nconst q = new A();\nfunction g(v: A | R): string { if (isB(v)) { return [v === q, v !== q, (v) === q, q === v].join(); } return "-"; }\nconsole.log(g(new B()), g(q));\nfunction u(v: A | R): string { return v instanceof A ? v.name : v.r; }\nconsole.log(u(new A()), u({ r: "r" }));` },
+  {
+    id: "l03-lying-guard-member",
+    src: `${STALE}function isB(v: A | R): v is B { return true; }\nconst q = new A();\nfunction g(v: A | R): string { if (isB(v)) { return [v === q, v.b].join(); } return "-"; }\nconsole.log(g(new B()));\nconsole.log(g(q));\nfunction u(v: A | R): string { return v instanceof A ? v.name : v.r; }\nconsole.log(u(new A()), u({ r: "r" }));`,
+    fence: { stdout: "false,7\n", text: CLASS_STOP },
+  },
   // Refused before and now: the copy out of the dynamic value is the blocker.
   { id: "b12-guard-pushed", src: `${GUARD}const items: I[] = [];\nfunction g(x: unknown): void { if (isI(x) && !(x instanceof C)) items.push(x); }\ng(new C()); g({ name: "q" }); console.log(items.length, items[0]!.name);`, refuses: /SC1090/ },
   // I's record is asked, and other values reach it the same ways: no C ever
@@ -122,6 +139,22 @@ const ROWS: Row[] = [
   { id: "a01-guard", src: `${ASKED}const f = (x: unknown): string => isI(x) ? ask(x) : "-";\nconsole.log(f({ name: "q" }), f(3));` },
   { id: "a02-routes", src: `${ASKED}const g: () => { name: string } = () => ({ name: "r" }); const h: () => I = g;\nconst src = { i: { name: "s" }, n: 1 }; const w: { i: I; n: number } = src;\nconst m = new Map<string, { name: string }>([["a", { name: "m" }]]); const r: Map<string, I> = m;\ninterface Doc { items: I[]; main: I }\nconst d = JSON.parse('{"items":[{"name":"j"}],"main":{"name":"mm"}}') as Doc;\nconsole.log(ask(h()), ask(w.i), ask(r.get("a")!), ask(d.main), d.items.map(ask));` },
   { id: "a03-function-result", src: `${ASKED}const g: () => { name: string } = () => ({ name: "r" }); const h: () => I = g;\nconsole.log(ask(h()));` },
+  // An interface stored as its class for the question, and what that class
+  // refuses where its record would not have.
+  { id: "c01-stored", src: `${STORED}const list: I[] = [new C()];\nfor (const v of list) console.log(t(v), v === list[0]);` },
+  {
+    id: "c02-stored-refusals",
+    src: `${STORED}const list: I[] = [new C()];\nfunction e(v: I): string { return Object.entries(v).map(([k, x]) => k + x).join(); }\nfunction k(v: I, key: keyof I): string { return v[key]; }\nfunction s(v: I): string { return JSON.stringify(v); }\nconsole.log(e(list[0]!), k(list[0]!, "name"), s(list[0]!));`,
+    refuses: /^SC2020 SC1090 SC1090$/,
+  },
+  // A record enters it by a way the source does not show: the lowering
+  // sees it and lowers again with the record kept, which answers as the
+  // class did (c03) for the instances each call compiles for (S125 (a)).
+  { id: "c03-asked", src: `${STORED}console.log(t(new C()));` },
+  { id: "c04-kept-map", src: `${STORED}console.log(t(new C()));\nconst m = new Map<string, { name: string }>([["a", { name: "m" }]]); const r: Map<string, I> = m;\nconsole.log(t(r.get("a")!), r.get("a"));` },
+  { id: "c06-kept-dynamic", src: `${STORED}console.log(t(new C()));\nfunction get<T>(x: unknown): T { return x as T; }\nconst g = get<I>({ name: "g" });\nconsole.log(t(g), g);` },
+  { id: "c07-kept-any", src: `${STORED}console.log(t(new C()));\nconst a: any = [[[[[{ name: "d" }]]]]]; const deep: I[][][][][] = a;\nconsole.log(t(deep[0]![0]![0]![0]![0]!));` },
+  { id: "c05-kept-deep", src: `${STORED}console.log(t(new C()));\nconst rr: { name: string }[][][][] = [[[[{ name: "d" }]]]]; const deep: I[][][][] = rr;\nconsole.log(t(deep[0]![0]![0]![0]!));` },
   // A value narrowed to a subclass, then replaced by a write the checker
   // does not track: S122's named stop, never a trap or the old class's
   // member (Node reads the new value).

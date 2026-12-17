@@ -37,6 +37,7 @@ import { EMITTER_API_MEMBERS } from "./classes/builtin-bases.js";
 import { type ClassInfo } from "./classes/class-info.js";
 import { boundMethodFn, exitArg, implicitMethodOf, liftOut, methodCall, methodFnGlobal } from "./class-view-calls.js";
 import { classFuncBox } from "./class-func-box.js";
+import { noteSoleClassConflict } from "./sole-class-diags.js";
 export { classFuncBox } from "./class-func-box.js";
 import { BOOL, DYN, JSVAL, STRING, VOID, typeKey, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 
@@ -78,8 +79,12 @@ export function classViewOf(L: Lowerer, e: IrExpr, loc: SrcLoc): IrExpr {
 export function classUnview(L: Lowerer, v: IrExpr, t: IrType & { kind: "object" }, loc: SrcLoc): IrExpr {
   const name = t.className.replace(/^%m\d+\./, "").replace(/^%/, "");
   // An interface represented as its one implementing class (SEMANTICS.md
-  // S157) names the interface: a JavaScript look-alike stops here.
-  const ifaces = [...(L.typeCtx.soleClass?.represented.get(t.className) ?? [])].map((s) => `'${s.name}'`);
+  // S157) names the interface: a JavaScript look-alike stops here. One so
+  // represented only for a class question keeps its record instead, which
+  // a look-alike can enter (sole-class-diags.ts).
+  const represented = L.typeCtx.soleClass?.represented.get(t.className) ?? new Set();
+  noteSoleClassConflict(L, represented);
+  const ifaces = [...represented].map((s) => `'${s.name}'`);
   const what = ifaces.length > 0
     ? `an interface ${ifaces.join(", ")} slot (it holds only '${name}' instances, the interface's one implementing class: SEMANTICS.md S157)`
     : `a '${name}' slot (it holds only '${name}' instances)`;
