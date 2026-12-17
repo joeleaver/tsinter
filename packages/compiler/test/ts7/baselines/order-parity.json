@@ -9390,6 +9390,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3214-flatmap-dynamic-result.ts": {
+   "order": [
+    "<repo>/tests/corpus/3214-flatmap-dynamic-result.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/diagnostics/freeze-class.ts": {
    "order": [
     "<repo>/tests/diagnostics/freeze-class.ts"

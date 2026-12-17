@@ -3888,6 +3888,9 @@ const TIER_FLOOR: string[] = [
   "3204-symbol-string-call.ts",
   "3205-dyn-add-toprimitive-symbol-bigint.ts",
   "3206-dyn-number-hint-symbol-bigint.ts",
+  // GH #613: a flatMap callback's any/unknown result flattens when the
+  // value is an array.
+  "3214-flatmap-dynamic-result.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",
