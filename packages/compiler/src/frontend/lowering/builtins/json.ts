@@ -140,12 +140,14 @@ import { BOOL, DYN, IrExpr, JSVAL, STRING, type SrcLoc } from "../../../ir/nodes
         if (viaUndef !== null) return viaUndef;
       }
       if (!L.jsonSafe(value.type) && value.type.kind !== "dyn") {
-        // Bare undefined-armed unions get their own wording: Node's
-        // stringify of bare undefined is not a string at all — per-type
-        // serialization cannot match that exactly, so the fence is
-        // deliberate, not a gap. (Undefined-armed RECORD FIELDS pass the
-        // fence: the field drops from the output, exactly Node.)
-        if (L.bareUndefinedArmedUnion(value.type)) {
+        // An undefined-armed union whose other arms are JSON-safe reaches
+        // here only when stringifyUndefinedArmed has no narrowing helper
+        // for them (the rest is a unit: `null | undefined`), so the
+        // undefined arm is what blocks it and the wording says so. Where
+        // another arm is not JSON-safe (`(() => number) | undefined`),
+        // narrowing past undefined would not help: the general wording
+        // below names the type instead.
+        if (L.bareUndefinedArmedUnion(value.type) && L.jsonSafe(L.stripUndefinedArm(value.type))) {
           L.unsupported(
             "SC1090",
             argNode,

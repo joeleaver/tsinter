@@ -40,15 +40,16 @@ class Holder {
 const anything: any = 5; // checker-`any` bindings ride the checked-dynamic tree now — no fence
 const dynArray: unknown[] = []; // unknown[] IS the dyn array now — no fence (corpus 2585)
 const parseRef = JSON.parse;
-// BARE undefined-armed unions are not JSON on the STRINGIFY side: Node
-// stringifies bare undefined to a non-string. (The cast direction
-// `u as string | undefined` compiles now — the checked-dynamic tree holds a first-class
-// undefined value for index-signature overflow reads, and the undefined
-// arm matches exactly it.)
-function mkMaybe(): string | undefined {
+// (Undefined-armed unions stringify in both directions now: the cast
+// `u as string | undefined` matches the checked-dynamic tree's first-class
+// undefined, and `JSON.stringify` of `string | undefined` answers the
+// undefined value for the undefined arm, S119 — wasm-union-value-gaps.test.ts.)
+// What stays fenced is an arm with no JSON form beside undefined: narrowing
+// past undefined would not help, so the wording names the type.
+function mkMaybeFn(): (() => number) | undefined {
   return undefined;
 }
-const stringifyUndef = JSON.stringify(mkMaybe());
+const stringifyFnOrUndef = JSON.stringify(mkMaybeFn());
 
 // Reached: unreached bodies never lower, so their rejections only exist
 // when something on the entry path uses them.

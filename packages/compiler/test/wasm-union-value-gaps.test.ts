@@ -13,8 +13,10 @@
  *                written, JS's evaluation order;
  *   destr-*      `const { n } = u` over a record union
  *                (stmts/binding-pattern-object.ts), defaults included;
+ *                arms typing the member differently keep SC1031;
  *   json-*       JSON.stringify of a union with an undefined arm
- *                (builtins/json.ts): undefined is the undefined value;
+ *                (builtins/json.ts): undefined is the undefined value; a
+ *                non-JSON-safe arm beside it keeps the general refusal;
  *   overlay-*    the same uses of a narrowed read a call replaced, built
  *                with the overlay: the read is typed as declared and
  *                lowers here, with nothing put back. */
@@ -105,6 +107,31 @@ console.log(a, b, typeof b, b === undefined);`,
     id: "json-union-undefined-indent",
     src: `function ps(i: number): number | string | undefined { return i > 1 ? 3 : i > 0 ? 's' : undefined; }
 console.log(JSON.stringify(ps(2)), JSON.stringify(ps(1)), JSON.stringify(ps(0)), JSON.stringify(ps(1), null, 2));`,
+  },
+  {
+    // The program the json-dyn and optional-fields diagnostics pinned as
+    // SC1090 before N4b, run: the undefined answer flows on as a value.
+    id: "json-string-undefined",
+    src: `function mkMaybe(i: number): string | undefined { return i > 0 ? 'a"b' : undefined; }
+const s = JSON.stringify(mkMaybe(0));
+const t = JSON.stringify(mkMaybe(1));
+console.log(s, typeof s, s === undefined, 'x' + s, t, t.length);
+try { console.log(s.length); } catch (e) { console.log((e as Error).name); }`,
+  },
+  {
+    // Narrowing past undefined leaves a function: not JSON-safe, so the
+    // general wording, not the undefined-arm one.
+    id: "json-undefined-fn-refuses",
+    src: `function p(i: number): (() => number) | undefined { return i ? () => 1 : undefined; }\nconsole.log(JSON.stringify(p(1)));`,
+    refuses: /^SC1090$/, // the wording is pinned by tests/diagnostics/json-dyn.ts
+  },
+  {
+    // The arms type the member differently: the union-source fence stays.
+    id: "destr-mixed-type-refuses",
+    src: `type A = { k: 'a'; b: string }; type B = { k: 'b'; b: number };
+function p(i: number): A | B { return i ? { k: 'a', b: 's' } : { k: 'b', b: 4 }; }
+const { b } = p(1); console.log(b);`,
+    refuses: /^SC1031$/, // the wording is pinned by tests/diagnostics/destructuring-fences.ts
   },
 ];
 

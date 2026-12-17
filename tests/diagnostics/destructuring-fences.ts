@@ -10,8 +10,9 @@
 // (a detached method loses its receiver), rest whose packed type is not
 // a plain record (a class of methods only packs '{}' — 'unknown'),
 // rest that would copy a NON-PUBLIC field (JS copies it; the rest type
-// cannot name it), setter-only properties, union sources (narrow
-// first), object patterns over arrays, index-signature rest packing,
+// cannot name it), setter-only properties, union sources whose arms
+// do not all hold the member as a plain field of one type (narrow first;
+// a record union that does lowers, corpus 3210), object patterns over arrays, index-signature rest packing,
 // defaults on NESTED assignment targets (no single binding type to
 // test against), and assignment targets with no static write form.
 
@@ -38,11 +39,11 @@ interface E1 {
 }
 interface E2 {
   kind: "two";
-  b: string;
+  b: number;
   label: string;
 }
-function fromUnion(u: E1 | E2): string {
-  const { b } = u; // union source: narrow first
+function fromUnion(u: E1 | E2): string | number {
+  const { b } = u; // union source whose arms type 'b' differently: narrow first
   return b;
 }
 console.log(fromUnion({ kind: "one", b: "s", count: 1 }));
