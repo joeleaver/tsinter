@@ -3,14 +3,16 @@
  * fresh, or the sole owner of its parts. */
 import type { IrExpr } from "../../ir/nodes.js";
 import { dynArmKey } from "./dyn-arm.js";
+import { orderNotedValue } from "./fresh-literal-keys.js";
 import { fresh } from "./width-copy-fresh.js";
-import { DYN_FRESH_LIB, isDynType, isIslandLit, PASS_THROUGH, tkey } from "./width-copy-tables.js";
+import { DYN_FRESH_LIB, isDynType, isIslandLit, ORDERED_LITERAL, PASS_THROUGH, tkey } from "./width-copy-tables.js";
 import type { DynJudgeCx } from "./width-cx.js";
 import { bkey, hasRef, programFn, refsOf } from "./width-uses.js";
 
 export function unwrap(cx: DynJudgeCx, e: IrExpr | undefined): IrExpr | undefined {
   // (jsMarshal of a dynamic value is the same value retyped — one world.)
-  while (e && ((e.kind === "call" && PASS_THROUGH.test(e.callee)) || e.kind === "upcast" || e.kind === "downcast" || e.kind === "dynDestrCheck" || e.kind === "dynFromJsval" ||
+  // (An order note answers the record it notes: GH #132, GH #633.)
+  while (e && ((e.kind === "call" && (PASS_THROUGH.test(e.callee) || orderNotedValue(e) !== null)) || e.kind === "upcast" || e.kind === "downcast" || e.kind === "dynDestrCheck" || e.kind === "dynFromJsval" ||
     (e.kind === "jsMarshal" && isDynType(e.value.type)))) {
     e = e.kind === "call" ? e.args[0] : e.value;
   }
@@ -47,7 +49,8 @@ export function dynDeepFresh(cx: DynJudgeCx, e: IrExpr | undefined, fn: string, 
   if (!hasRef(cx, e.type)) return true;
   switch (e.kind) {
     case "recordLit":
-      return e.fields.every((f) => dynDeepFresh(cx, f.value, fn, depth + 1));
+      // (a dropped entry is evaluated, and held by nothing)
+      return e.fields.every((f) => f.drop === true || dynDeepFresh(cx, f.value, fn, depth + 1));
     case "arrayLit":
       return e.elems.every((x) => x !== null && typeof x === "object" && "kind" in x && dynDeepFresh(cx, x as IrExpr, fn, depth + 1));
     case "unionWrap":
@@ -189,6 +192,7 @@ export function uniqueDyn(cx: DynJudgeCx, e: IrExpr | undefined, fn: string, dep
         if (a !== undefined && a.kind === "jsMarshal") return dynDeepFresh(cx, a.value, fn, depth + 1);
         return uniqueDyn(cx, e.args[0], fn, depth + 1);
       }
+      if (ORDERED_LITERAL.test(e.callee)) return e.args.slice(1).every((x) => uniqueDyn(cx, x, fn, depth + 1));
       return /^%view\.\d+$/.test(e.callee) && dynDeepFresh(cx, e.args[0], fn, depth + 1);
     case "varRef": {
       const b = cx.bindings.get(bkey(cx, fn, e.localId));
@@ -264,7 +268,7 @@ export function ownedTyped(cx: DynJudgeCx, e: IrExpr | undefined, fn: string, de
   e = unwrap(cx, e);
   if (!e || depth > 6) return false;
   if (!hasRef(cx, e.type) || dynDeepFresh(cx, e, fn)) return true;
-  if (e.kind === "recordLit") return e.fields.every((f) => ownedTyped(cx, f.value, fn, depth + 1));
+  if (e.kind === "recordLit") return e.fields.every((f) => f.drop === true || ownedTyped(cx, f.value, fn, depth + 1));
   if (e.kind === "arrayLit") return e.elems.every((x) => x !== null && typeof x === "object" && "kind" in x && ownedTyped(cx, x as IrExpr, fn, depth + 1));
   if (e.kind !== "varRef") return false;
   const key = bkey(cx, fn, e.localId);

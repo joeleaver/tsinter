@@ -3,7 +3,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { orderNotedValue } from "../fresh-literal-keys.js";
-import { BOOL, DYN, IrExpr, IrType, REF_TRUTHY_KINDS, isUnitType, typeEquals } from "../../../ir/nodes.js";
+import { BOOL, DYN, IrExpr, IrType, JSVAL, REF_TRUTHY_KINDS, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { decidedKeeping } from "../lower-class-unions.js";
@@ -247,12 +247,19 @@ import { aliasTypeofNarrows } from "./typeof.js";
           }
         }
       }
+      // An arm already built as a dynamic object (GH #633: `c ? { ...rec, k } :
+      // null` in an 'any' or 'unknown' slot) stays that object: checked into
+      // the ternary's own record type and shared again as its view, it would
+      // lose its key order and take no added key.
+      const dynamicSlot = ctxMapped?.kind === "jsval" || ctxMapped?.kind === "dyn";
+      const islandJoin = own !== null && dynamicSlot && L.sharedDynamic && !L.engine &&
+        (thenRaw.type.kind === "jsval" || elseRaw.type.kind === "jsval") ? JSVAL : null;
       const type =
         thenRaw.type.kind === "array" && typeEquals(thenRaw.type, elseRaw.type)
           ? thenRaw.type
           : dynJoin
             ? DYN
-            : (anyJoin ??
+            : (anyJoin ?? islandJoin ??
               (useCtx && ctxMapped
                 ? ctxMapped
                 : L.irTypeOf(expr)));

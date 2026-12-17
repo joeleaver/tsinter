@@ -13,11 +13,13 @@ import {
   shapeHasReservedFields,
   typeKey,
   type IrExpr,
+  type IrRecordShape,
   type IrStmt,
   type IrType,
   type SrcLoc,
 } from "../../../ir/nodes.js";
-import { notedFreshLiteral } from "../record-order/literals.js";
+import { freshObjectInOrder } from "../record-order/fresh-object.js";
+import { notedFreshLiteral, runTimeFreshLiteral } from "../record-order/literals.js";
 import { s115Diag } from "./exits.js";
 import { isTypedComposite, str } from "./shared.js";
 import { liftField } from "./slots.js";
@@ -60,6 +62,8 @@ function nestsNodeClassShape(L: Lowerer, t: IrType, seen: Set<string>): boolean 
 /** `e` (a typed array/tuple/record) as its island VIEW. */
 export function viewOf(L: Lowerer, value: IrExpr, loc: SrcLoc, frozen = false): IrExpr {
   const e = freshOrSelf(L, value);
+  const ordered = runTimeFresh(L, e);
+  if (ordered !== null) return freshInRunTimeOrder(L, ordered, loc);
   // A Node class instance's record (StringDecoder, TextEncoder,
   // TextDecoder) is not program data: a view would show its hidden slot.
   if (nestsNodeClassShape(L, e.type, new Set())) {
@@ -81,12 +85,7 @@ export function viewOf(L: Lowerer, value: IrExpr, loc: SrcLoc, frozen = false): 
     const members: { name: string; value: IrExpr }[] = [];
     for (const f of e.fields) {
       if (isUndefLit(f.value)) continue;
-      // GH #246: a member a spread copied out of a static record
-      // (`{ ...rec }`) is named as that record's view names it: by its
-      // key (S020's GH #140 amendment — exact for a method or an
-      // anonymous function defined there).
-      const spreadMember = f.value.kind === "recordGet" && f.value.spreadCopy === true;
-      members.push({ name: f.name, value: spreadMember ? liftField(L, f.value, f.name, loc) : L.jsvalLiftExpr(freshPart(L, f.value), loc) });
+      members.push({ name: f.name, value: liftMember(L, f, loc) });
     }
     return objLitInKeyOrder(L, members, e.spreadKeys ?? null, loc);
   }
@@ -102,6 +101,48 @@ export function viewOf(L: Lowerer, value: IrExpr, loc: SrcLoc, frozen = false): 
     return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: e, loc }], result: { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc }, type: JSVAL, loc };
   }
   return { kind: "call", callee: viewFactory(L, e.type, loc), args: [e], type: JSVAL, loc };
+}
+
+/** Member `f` of a fresh literal, as it lifts. GH #246: one a spread copied
+ * out of a static record (`{ ...rec }`) is named as that record's view names
+ * it: by its key (S020's GH #140 amendment — exact for a method or an
+ * anonymous function defined there). */
+function liftMember(L: Lowerer, f: { name: string; value: IrExpr }, loc: SrcLoc): IrExpr {
+  const spreadMember = f.value.kind === "recordGet" && f.value.spreadCopy === true;
+  return spreadMember ? liftField(L, f.value, f.name, loc) : L.jsvalLiftExpr(freshPart(L, f.value), loc);
+}
+
+type RunTimeFresh = NonNullable<ReturnType<typeof runTimeFreshLiteral>> & { shape: IrRecordShape };
+
+/** `e`, a spread literal under the note of its key order, when only the run
+ * knows that order (GH #633) and the literal builds here as a fresh object.
+ * (One whose order is known here is the plain literal: freshOrSelf.) */
+function runTimeFresh(L: Lowerer, e: IrExpr): RunTimeFresh | null {
+  const noted = runTimeFreshLiteral(L, e);
+  if (noted === null || noted.lit.type.kind !== "record") return null;
+  const shape = L.shapes.get(noted.lit.type.shapeId);
+  if (!shape || shape.tuple === true || shape.indexValue !== undefined || shapeHasReservedFields(shape)) return null;
+  return noted.lit.fields.every((f) => f.overflow !== true && (f.drop === true || !isReservedField(shape, f.name))) ? { ...noted, shape } : null;
+}
+
+/** The island object of such a literal: every member evaluates in its own
+ * order into a hidden local (an overwritten one for its effects only), then
+ * the keys the run finds are created in the order it finds. */
+function freshInRunTimeOrder(L: Lowerer, { lit, order, shape }: RunTimeFresh, loc: SrcLoc): IrExpr {
+  const stmts: IrStmt[] = [];
+  const held = new Map<string, IrExpr>();
+  for (const f of lit.fields) {
+    if (f.drop === true) stmts.push({ kind: "exprStmt", expr: f.value, loc });
+    else if (!isUndefLit(f.value)) held.set(f.name, holdMember(L, stmts, liftMember(L, f, loc), loc));
+  }
+  return { kind: "seqExpr", stmts, result: freshObjectInOrder(L, shape, order, held, loc), type: JSVAL, loc };
+}
+
+/** A lifted member evaluated here into a hidden local; answers its read. */
+function holdMember(L: Lowerer, stmts: IrStmt[], value: IrExpr, loc: SrcLoc): IrExpr {
+  const t = L.declareHiddenLocal("%litKey", JSVAL);
+  stmts.push({ kind: "varDecl", localId: t.id, init: value, loc });
+  return { kind: "varRef", localId: t.id, type: JSVAL, loc };
 }
 
 /** A fresh literal under the note of its key order (GH #633), as the
@@ -145,19 +186,16 @@ function objLitInKeyOrder(L: Lowerer, members: { name: string; value: IrExpr }[]
   if (order.every((m, i) => m === members[i])) return { kind: "jsOp", op: "objLit", args: members.flatMap(pair), type: JSVAL, loc };
   const stmts: IrStmt[] = [];
   const held = new Map<string, IrExpr>();
-  for (const m of members) {
-    const t = L.declareHiddenLocal("%litKey", JSVAL);
-    stmts.push({ kind: "varDecl", localId: t.id, init: m.value, loc });
-    held.set(m.name, { kind: "varRef", localId: t.id, type: JSVAL, loc });
-  }
+  for (const m of members) held.set(m.name, holdMember(L, stmts, m.value, loc));
   const args = order.flatMap((m) => pair({ name: m.name, value: held.get(m.name)! }));
   return { kind: "seqExpr", stmts, result: { kind: "jsOp", op: "objLit", args, type: JSVAL, loc }, type: JSVAL, loc };
 }
 
-/** The parts of a fresh literal (freshLiteralForm non-null), in order. */
+/** The parts of a fresh literal (freshLiteralForm or runTimeFresh non-null),
+ * in order. */
 function freshLiteralParts(e: IrExpr): IrExpr[] {
   if (e.kind === "arrayLit") return e.elems;
-  return e.kind === "recordLit" ? e.fields.map((f) => f.value) : [];
+  return e.kind === "recordLit" ? e.fields.filter((f) => f.drop !== true).map((f) => f.value) : [];
 }
 
 /** A part of a fresh literal as it lifts. The union its siblings' types
@@ -168,7 +206,7 @@ function freshLiteralParts(e: IrExpr): IrExpr[] {
 function freshPart(L: Lowerer, x: IrExpr): IrExpr {
   if (x.kind !== "unionWrap") return freshOrSelf(L, x);
   const v = freshOrSelf(L, x.value);
-  if (freshLiteralForm(L, v) !== null) return v;
+  if (freshLiteralForm(L, v) !== null || runTimeFresh(L, v) !== null) return v;
   return isTypedComposite(L, v.type) || isUnitType(v.type) || v.type.kind === "union" ? x : v;
 }
 
@@ -200,6 +238,7 @@ export function symbolsLiftByValue(L: Lowerer, value: IrExpr): boolean {
   const e = freshOrSelf(L, value);
   if (!holdsSymbol(L, e.type, new Set())) return true;
   if (!L.sharedDynamic || L.engine) return false;
-  if (freshLiteralForm(L, e) !== null) return freshLiteralParts(e).every((p) => symbolsLiftByValue(L, freshPart(L, p)));
+  const lit = freshLiteralForm(L, e) !== null ? e : runTimeFresh(L, e)?.lit;
+  if (lit !== undefined) return freshLiteralParts(lit).every((p) => symbolsLiftByValue(L, freshPart(L, p)));
   return !isTypedComposite(L, e.type);
 }

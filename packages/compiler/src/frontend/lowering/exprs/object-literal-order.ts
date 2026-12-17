@@ -8,7 +8,7 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { esOwnKeyOrder } from "../../types/type-queries.js";
 import { accessorMemberOrder } from "../accessor-members.js";
 import { spreadSnapshots } from "../record-order/copies.js";
-import { canKeepOrder, noteContestedOrder, noteNeedsOrder, noteOrderFlow, orderShapeKey } from "../record-order/live.js";
+import { canKeepOrder, noteContestedOrder, noteNeedsOrder, noteOrderFlow, noteSpreadRead, orderShapeKey } from "../record-order/live.js";
 import { orderNoteLiteral, orderNoteSpread, type SpreadPart, withoutSnapshots } from "../record-order/literals.js";
 import { orderFields, orderedShape } from "../record-order/shape.js";
 import { conditionalSpreadOf } from "./object-literal-members.js";
@@ -180,6 +180,26 @@ export function withLiteralOrder(L: Lowerer, expr: ts.ObjectLiteralExpression, l
     return { spread: c.snap, shapeId: c.source.id, snap: true };
   });
   return orderNoteSpread(L, lowered, shapeId, parts, lowered.loc);
+}
+
+/** `Object.assign(target, ...sources)` copied as dynamic objects: the result
+ * lists the target's keys, then each source's in its own order. Checked into
+ * the call's own record type it keeps that order in the order slot, which the
+ * type's shape gains here unless its one order is sure to be it. */
+export function noteAssignedOrder(L: Lowerer, call: ts.CallExpression): void {
+  let sure = true;
+  const contributors: Contributor[] = [];
+  for (const a of call.arguments) {
+    const t = ts.isSpreadElement(a) ? null : L.mapTypeOf(L.typeOf(a));
+    if (t !== null) noteSpreadRead(L, t);
+    const source = t?.kind === "record" ? L.shapes.get(t.shapeId) : undefined;
+    if (source === undefined || source.tuple === true || source.indexValue !== undefined || source.fields.some((f) => f.optional === true)) sure = false;
+    else contributors.push({ source, snap: null, maybe: false });
+  }
+  const t = L.mapTypeOf(L.typeOf(call));
+  const shape = t?.kind === "record" ? L.shapes.get(t.shapeId) : undefined;
+  if (shape === undefined || !canKeepOrder(shape)) return;
+  if (!sure || !inShapeOrder(L, contributors, orderFields(shape).map((f) => f.name))) noteNeedsOrder(L, shape);
 }
 
 /** The one property a conditional spread may bring, by name. */

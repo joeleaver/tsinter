@@ -98,10 +98,12 @@ export function fastPresent(f: Field, o: IrExpr, shapeId: string, loc: SrcLoc): 
   return not(undefTest(getF(o, shapeId, f, loc), loc), loc);
 }
 
-export function lift(L: Lowerer, key: string, params: { id: string; type: IrType }[], locals: { id: string; type: IrType }[], retT: IrType, loc: SrcLoc, build: () => IrStmt[]): string {
+/** The interned helper `key` names, built once: `%ord.<n>`, or
+ * `<family>.<n>` for one the copy judgements must tell from those. */
+export function lift(L: Lowerer, key: string, params: { id: string; type: IrType }[], locals: { id: string; type: IrType }[], retT: IrType, loc: SrcLoc, build: () => IrStmt[], family = "%ord"): string {
   const hit = L.retagHelpers.get(key);
   if (hit !== undefined) return hit;
-  const name = `%ord.${L.retagHelpers.size}`;
+  const name = `${family}.${L.retagHelpers.size}`;
   L.retagHelpers.set(key, name);
   L.liftedFns.push({
     name,

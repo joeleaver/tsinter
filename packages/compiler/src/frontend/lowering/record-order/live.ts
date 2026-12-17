@@ -13,7 +13,8 @@
  * Shapes are named by their fields' names and kinds, which are the same in
  * every pass (ids are not). Two shapes with one name share the decision,
  * which is only ever a choice of layout. */
-import { accessorSlotProp, type IrRecordShape } from "../../../ir/nodes.js";
+import { accessorSlotProp, type IrRecordShape, type IrType } from "../../../ir/nodes.js";
+import type { Lowerer } from "../lowerer.js";
 
 /** The pass-independent name of a shape with these fields. */
 export function orderShapeKey(fields: readonly { name: string; type: { kind: string } }[]): string {
@@ -36,6 +37,10 @@ interface Notes {
   contested: Set<string>;
   /** shapes a spread reads its keys from */
   spreadFrom: Set<string>;
+  /** shapes whose records dynamic code sees through a view */
+  viewed: Set<string>;
+  /** does a spread read a dynamic value (so, maybe, a view)? */
+  dynamicSpread: boolean;
   /** shape → the shapes that take its records' order (spreads, copies) */
   flows: Map<string, Set<string>>;
 }
@@ -44,7 +49,7 @@ const notes = new WeakMap<object, Notes>();
 
 function notesOf(L: object): Notes {
   let n = notes.get(L);
-  if (n === undefined) notes.set(L, (n = { needed: new Set(), contested: new Set(), spreadFrom: new Set(), flows: new Map() }));
+  if (n === undefined) notes.set(L, (n = { needed: new Set(), contested: new Set(), spreadFrom: new Set(), viewed: new Set(), dynamicSpread: false, flows: new Map() }));
   return n;
 }
 
@@ -71,6 +76,24 @@ export function noteOrderFlow(L: object, from: IrRecordShape, to: IrRecordShape,
   s.add(orderShapeKey(to.fields));
 }
 
+/** A spread whose literal builds no static record (an index-signature
+ * record, an `any` or `unknown` slot, a JavaScript dynamic object) reads the
+ * keys of a source of type `t`: a record, or a union's record arms. A
+ * dynamic source may be the view of any record that has one. */
+export function noteSpreadRead(L: Lowerer, t: IrType): void {
+  const n = notesOf(L);
+  if (t.kind === "dyn" || t.kind === "jsval") n.dynamicSpread = true;
+  for (const a of t.kind === "union" ? (L.unions.get(t.unionId)?.arms ?? []) : [t]) {
+    const shape = a.kind === "record" ? L.shapes.get(a.shapeId) : undefined;
+    if (shape !== undefined) n.spreadFrom.add(orderShapeKey(shape.fields));
+  }
+}
+
+/** Records of `shape` are seen by dynamic code, which may spread them. */
+export function noteViewed(L: object, shape: IrRecordShape): void {
+  notesOf(L).viewed.add(orderShapeKey(shape.fields));
+}
+
 /** The shapes the pass `L`, lowered with `live`, found to need the slot,
  * with every shape their records' order flows into: the set to lower again
  * with, or null when `live` answers them all. A found shape of `shapes` that
@@ -80,7 +103,7 @@ export function noteOrderFlow(L: object, from: IrRecordShape, to: IrRecordShape,
 export function grownOrderShapes(L: object, live: ReadonlySet<string>, shapes: readonly IrRecordShape[], hasSlot: (shape: IrRecordShape) => boolean): ReadonlySet<string> | null {
   const n = notes.get(L);
   if (n === undefined) return null;
-  const found = new Set([...live, ...n.needed, ...[...n.contested].filter((k) => n.spreadFrom.has(k))]);
+  const found = new Set([...live, ...n.needed, ...[...n.contested].filter((k) => n.spreadFrom.has(k) || (n.dynamicSpread && n.viewed.has(k)))]);
   for (const k of found) for (const to of n.flows.get(k) ?? []) found.add(to); // (a Set visits what it gains)
   let grew = false;
   for (const shape of shapes) {

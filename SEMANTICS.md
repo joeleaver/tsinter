@@ -3929,7 +3929,16 @@ declared), and a spread literal that its shape's one order cannot answer (two li
 two orders, a declared type in another order, a conditional spread, a source that may be null, a source
 whose records keep their own order) gives the shape the order slot above, with or without an optional
 field. The shapes such a record is spread or copied into get the slot too, and so does the shape of a
-record built in another order than its shape's when a spread reads it. On all of these a plain literal
+record built in another order than its shape's when a spread or an `Object.assign` reads it, whatever the
+copy lands in: a record, an index-signature record (`const r: Record<string, number> = { ...b }`), an
+`any` or `unknown` slot, a dynamic object. A spread of a dynamic value may read any record dynamic code
+sees through a view (S115), so in a program with one those shapes get the slot as well. Into an
+index-signature record a spread copies its source's keys and values where it stands (a later member that
+writes the source changes nothing), and a conditional spread's key is there exactly when its condition
+held, an undefined value included. A spread literal lifted into an `any` slot, at the top or nested in
+another literal, is the dynamic object Node builds (S115 (a)), its keys created in the order the run
+finds; it is never a fixed-shape view, so it takes added keys. `c ? { ...b } : null` in such a slot is
+the same. On all of these a plain literal
 answers its spelling, and a checked conversion (the `structuredClone` round trip, `JSON.parse(s) as T`)
 keeps the source's order. A spread literal whose shape can have no slot (a get/set accessor, an optional
 field that only ever holds undefined) and whose order is not the shape's refuses by name (SC1090). What
@@ -11224,22 +11233,14 @@ let through, against Node). The class-union checks:
 `packages/compiler/test/wasm-gh171-class-unions.test.ts` and
 `wasm-gh171-flows.test.ts`, corpus program 2965.
 
-## S123 — `Object.assign` over records answers its keys in the result type's order *(every lane)*
+## S123 — *(retired by GH #633)* An object spread's and an `Object.assign`'s keys took the shape's order
 
-`Object.assign({}, x, y)` over records copies each source's keys in Node's
-order and is then checked into its static result type, whose record takes the
-type's declared order (S041's checked-conversion rule). So with `x = { b: 1,
-c: "q" }` and `y = { c: "w", a: 3, b: 5 }` it prints `{ c: 'w', a: 3, b: 5 }`
-where Node prints `{ b: 5, c: 'w', a: 3 }`, and the same order reaches
-`Object.keys` and `JSON.stringify`. The values are exact. A result whose shape
-keeps each record's order by S041's amendments GH #235 or GH #633 answers
-Node's order. **Rationale:** found by the GH #86 sweep, older than it and
-silent. Registered so the divergence is honest until it is built; it has no
-test that pins it as desired. **Tested by:** nothing pins this order.
-
-*Narrowed (GH #132, GH #633):* this entry also covered object spreads. A
-spread literal now answers Node's order, or refuses by name (S041's
-amendments).
+A spread literal answers Node's order, or refuses by name (S041's amendments
+GH #132 and GH #633), an index-signature result and an `any` or `unknown` slot
+included. `Object.assign` over records lists the target's keys, then each
+source's in that source's own order, as Node does: the record its result is
+checked into keeps that order in S041's order slot, and so do the sources'
+records. **Tested by:** corpus 3237.
 
 ## S124 — Code of an import cycle that reads a `var` binding, an enum or a JSON module's default before its module ran ends the program by name, where Node reads `undefined` *(every lane)*
 

@@ -75,3 +75,41 @@ function g<T>(o: T): T[] { return [o]; }
   const any1: any = JSON.parse("{}"); const c: any = any1.k ? any1 : { ...b0, x: 7 }; console.log(c);
   const dy = (o: any): void => { o.z = 1; console.log(o); }; dy({ ...b0, x: 8 }); dy({ x: 1, t: [2], n: 3 });
 }
+{ // a record whose keys come in another order than its type's, spread or assigned wherever a copy can land
+  type Show = (n: string, v: unknown) => void;
+  const show: Show = (n, v) => console.log(n, Object.keys(v as object).join(), JSON.stringify(v), v);
+  interface Opts { port: number; host: string }
+  const o: Opts = { host: "h", port: 1 }, on = o.port === 1;
+  show("argument", { ...o, w: 1 });
+  const u: unknown = { ...o }; show("unknown", u);
+  const us: unknown[] = [{ ...o }, { ...o, k: 1 }]; show("element", us);
+  show("ternary", on ? { ...o, w: 1 } : null);
+  const t: any = on ? { ...o, w: 1 } : 5; t.add = 1; show("ternary any", t);
+  const ret = (): unknown => ({ ...o }); show("return", ret());
+  let later: unknown = null; later = { ...o, z: 0 }; show("assignment", later);
+  const n: any = { inner: { ...o }, list: [{ ...o }] }; n.inner.p = 1; n.list[0].q = 2; show("nested", n);
+  const un: string | Opts = on ? { ...o } : "s"; show("union", un);
+  const dyn: any = o; show("from any", { ...dyn, x: 1 });
+}
+{ // into an index signature
+  interface B { zb: number; za: number }
+  const b: B = { za: 2, zb: 1 }, b2: B = { zb: 1, za: 2 }, on = b.zb === 1;
+  const print = <T extends object>(r: T): void => console.log(Object.keys(r).join(), JSON.stringify(r), r);
+  const r1: Record<string, number> = { ...b }; print(r1);
+  const r2: Record<string, number> = { ...b2, q: 1 }; print(r2);
+  const r3: Record<string, number> = { q: 1, ...b, zb: 9 }; print(r3);
+  const take = (r: Record<string, number>): void => print(r); take({ ...b });
+  const r4: Record<string, number | undefined> = { ...(on ? {} : { k: 5 }), z: 1, k: 2 }; print(r4);
+  const r5: Record<string, number | undefined> = { a: 1, ...(on ? { a: undefined } : {}), b: 2 }; print(r5);
+  const m: Record<string, number> = { c: 1 };
+  const r6: Record<string, number> = { ...m, ...b, w: (m.c = 9), x: (m.d = 4), y: (b.za = 8) }; print(r6);
+  print(m);
+}
+{ // Object.assign: the target's keys, then each source's
+  interface S { sp: number; sh: string }
+  const s: S = { sh: "h", sp: 1 }, x = { b: 1, c: "q" }, y = { c: "w", a: 3, b: 5 };
+  const into = Object.assign({ ...s }, { c: 1 }); console.log(into, Object.keys(into).join()); into.sp = 4; console.log(into);
+  const merged = Object.assign({}, x, y); console.log(merged, JSON.stringify(merged), { ...merged, z: 1 });
+  const rec: Record<string, number | string> = { q: 1 }; Object.assign(rec, s); console.log(rec);
+  const any: any = { f: 1 }; Object.assign(any, s); console.log(any);
+}
