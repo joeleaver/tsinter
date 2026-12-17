@@ -176,7 +176,9 @@ export const libcallUrlPart = {
       case "sp.toString":
         return simple(() => W().spToStringFn(), false);
       case "dyn.toStringCoerce":
-        return simple(() => this.dynToStringCoerceFn(), true);
+        // ToString with the object protocol: the one ToPrimitive (dyn
+        // to-primitive.ts), through toStrUser.
+        return simple(() => this.dyn.toStrUser(), true);
       case "sp.keyAt":
       case "sp.valAt":
         this.walkExpr(e.args[0]!);

@@ -471,15 +471,62 @@ describe("INC-29 U3 SEMANTICS.md S089 rows", () => {
     const got = await run("'use strict';\ntry { new URL('nope'); } catch (e) { console.log(e.name, e.message, e.code, e.input); }\n", "cjs");
     expect(got).toEqual(["TypeError Invalid URL ERR_INVALID_URL undefined"]);
   }, 60000);
-  test("URL-REG-02 S089 (b): a dynamic array as a URLSearchParams name is a named fence that ends the program (GH #86, SEMANTICS.md S122) — Node: ret \"x\" (the array converts to \"1,2\"); a number and an object with its own toString convert as in Node — SINGLE-EDIT: the array kind admitted to dyn.toStringCoerce", async () => {
+  test("URL-REG-02 S089 (b) retired: a dynamic URLSearchParams name converts with ToString as in Node — a number, an object with its own toString answering a number, and an array (\"1,2\") — Node: ret \"n\" twice, ret \"x\", after", async () => {
     const file = join(scratch, `p${seq++}.cjs`);
     await writeFile(file, "'use strict';\nconst p = new URLSearchParams('1,2=x&7=n&[object Object]=o');\nconst show = (f) => { try { console.log('ret', JSON.stringify(f())); } catch (e) { console.log(e.name + '|' + e.message); } };\nshow(() => p.get(7));\nconst o = { toString() { return 7; } };\nshow(() => p.get(o));\nshow(() => p.get([1, 2]));\nconsole.log('after');\n");
     const res = await compile(file, { outPath: `${file}.wasm`, outDir: scratch, dynamic: true, backend: "wasm" });
     if (!res.ok) throw new Error(`refused: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}`);
-    const r = await runWasmToTrap(res.binaryPath);
-    expect(r.stdout).toBe('ret "n"\nret "n"\n');
-    expect(r.stderr).toBe("tsinter: unsupported: converting this dynamic value to a URLSearchParams string is not supported yet [SC1090]\n");
+    const r = await runWasm(res.binaryPath);
+    expect({ stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode }).toEqual({ stdout: 'ret "n"\nret "n"\nret "x"\nafter\n', stderr: "", exitCode: 0 });
   }, 60000);
+
+  // bytes<u8> is one IR type for Buffer and Uint8Array, whose ToStrings
+  // differ: a byte view whose kind is known — a provable Buffer (it
+  // crosses with the Buffer flag), a provable plain Uint8Array, an array
+  // literal of those — converts as Node's (URL-REG-03, -08); any other
+  // argument that is or holds a u8 view stops by name, on every route
+  // that converts through dyn.toStringCoerce (S089 (b), u8-view-text.ts).
+  // Each runs on both compile modes.
+  const showRefused = (res: { diagnostics: { code: string; message: string }[] }): string =>
+    `refused: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}`;
+  for (const dynamic of [false, true]) {
+    test(`URL-REG-03 S089 (b) [${dynamic ? "dyn" : "plain"}]: a provable Buffer as a URLSearchParams value converts as Buffer's text, from a const, a call and a subarray — Node: a=hi&b=yo&c=i`, async () => {
+      const file = join(scratch, `p${seq++}.cjs`);
+      await writeFile(file, "'use strict';\nconst b = Buffer.from('hi');\nconst p = new URLSearchParams();\np.append('a', b);\np.append('b', Buffer.from([0x79, 0x6f]));\np.set('c', b.subarray(1));\nconsole.log(p.toString());\n");
+      const res = await compile(file, { outPath: `${file}.wasm`, outDir: scratch, dynamic, backend: "wasm" });
+      if (!res.ok) throw new Error(`refused: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join("; ")}`);
+      const r = await runWasm(res.binaryPath);
+      expect({ stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode }).toEqual({ stdout: "a=hi&b=yo&c=i\n", stderr: "", exitCode: 0 });
+    }, 60000);
+
+    test(`URL-REG-08 S089 (b) [${dynamic ? "dyn" : "plain"}]: byte views of a known kind convert as in Node — an array literal of a const Buffer, a new Uint8Array and a nested literal mixing both as URLSearchParams values, and an array literal of a const Buffer as a URL input — Node: a=hi&b=104%2C105&c=hi%2C7%2Cyo / http://a.b/ true`, async () => {
+      const file = join(scratch, `p${seq++}.cjs`);
+      await writeFile(file, "'use strict';\nconst b = Buffer.from('hi');\nconst u = Buffer.from('http://a.b/');\nconst p = new URLSearchParams();\np.append('a', [b]);\np.append('b', new Uint8Array([104, 105]));\np.append('c', [b, new Uint8Array([7]), [Buffer.from('yo')]]);\nconsole.log(p.toString());\nconsole.log(new URL([u]).href, URL.canParse([u]));\n");
+      const res = await compile(file, { outPath: `${file}.wasm`, outDir: scratch, dynamic, backend: "wasm" });
+      if (!res.ok) throw new Error(showRefused(res));
+      const r = await runWasm(res.binaryPath);
+      expect({ stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode }).toEqual({ stdout: "a=hi&b=104%2C105&c=hi%2C7%2Cyo\nhttp://a.b/ true\n", stderr: "", exitCode: 0 });
+    }, 60000);
+
+    for (const [id, call, surface] of [
+      ["05", "new URLSearchParams().append('a', Math.random() > 2 ? 'n' : Buffer.from('hi'))", "URLSearchParams.append with a '\"n\" | Buffer<ArrayBufferLike>'"],
+      ["06", "new URLSearchParams().append('a', [lb])", "URLSearchParams.append with a 'Buffer<ArrayBufferLike>[]'"],
+      ["07", "new URLSearchParams().append('a', /** @type {[Buffer, number]} */ ([Buffer.from('hi'), 1]))", "URLSearchParams.append with a '[Buffer<ArrayBufferLike>, number]'"],
+      ["09", "new URL([lu]).href", "new URL input with a 'Buffer<ArrayBufferLike>[]'"],
+      ["10", "URL.canParse([lu])", "URL.canParse input with a 'Buffer<ArrayBufferLike>[]'"],
+      ["11", "URL.parse([lu])", "URL.parse input with a 'Buffer<ArrayBufferLike>[]'"],
+    ] as const) {
+      test(`URL-REG-${id} S089 (b) [${dynamic ? "dyn" : "plain"}]: a u8 view whose kind is not known (${call}) stops by name — Node would print a Buffer's text or a comma join, which the IR type cannot tell apart`, async () => {
+        const file = join(scratch, `p${seq++}.cjs`);
+        await writeFile(file, `'use strict';\nlet lb = Buffer.from('hi');\nlet lu = Buffer.from('http://a.b/');\nconsole.log('before');\nconsole.log(${call});\n`);
+        const res = await compile(file, { outPath: `${file}.wasm`, outDir: scratch, dynamic, backend: "wasm" });
+        if (!res.ok) throw new Error(showRefused(res));
+        const r = await runWasmToTrap(res.binaryPath);
+        expect(r.stdout).toBe("before\n");
+        expect(r.stderr).toContain(`${surface} argument that is not provably a Buffer`);
+      }, 60000);
+    }
+  }
 });
 
 void readFile;

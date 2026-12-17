@@ -31,6 +31,7 @@ import { lowerFspWriteFile, lowerFsWriteFileSyncBytes, lowerFsWriteFileSyncOptio
 import { lowerFsMkdirSync, lowerFspMkdir, lowerFspRm, lowerFsRmSync } from "./module-call-fs-dirs.js";
 import { lowerFsSymlinkSync, lowerFsModeLaneCall, lowerFsAccessSync } from "./module-call-fs-modes.js";
 import { checkZlibDataArg, lowerVariadicPackCall, lowerModuleTableCall } from "./module-call-table.js";
+import { fenceUnknownU8Text } from "../u8-view-text.js";
 
   export function lowerBuiltinModuleCall(L: Lowerer, expr: ts.CallExpression,
     bi: { module: string; member: string },
@@ -44,6 +45,7 @@ import { checkZlibDataArg, lowerVariadicPackCall, lowerModuleTableCall } from ".
     // realpathSync ToStrings its argument: `p += ""`, as Node's own does.
     if (bi.module === "fs" && bi.member === "realpathSync" && expr.arguments.length === 1) {
       const raw = lowerArgLoose(L, expr.arguments[0]!);
+      if (raw.type.kind === "dyn") fenceUnknownU8Text(L, expr.arguments[0]!, "fs.realpathSync", "strict", raw.type);
       if (raw.type.kind === "dyn") return { kind: "libCall", fn: fn.fn, args: [{ kind: "libCall", fn: "dyn.toStringCoerce", args: [raw], type: STRING, loc }], type: fn.result, loc };
       if (raw.type.kind === "string") return { kind: "libCall", fn: fn.fn, args: [undefinedAsText(raw, loc)], type: fn.result, loc };
     }

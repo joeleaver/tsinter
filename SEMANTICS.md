@@ -1047,8 +1047,9 @@ join-stack cycle guard: `c.push(c); c.join("-")` is `1-2-`), where this
 tier used to overflow the stack.
 **What still refuses, by name, at run time (SC1090):** a conversion site
 that converts through the runtime's total helper (`dyn.ts` toStr) —
-`parseFloat(o)`, the host-API ToString sites (header names, DOMException
-arguments and the like) and the island helpers that ToString an argument —
+the host-API ToString sites (header names, DOMException
+arguments and the like) and the island helpers that ToString an argument
+(`parseFloat(o)` was one until GH #600 / #616's one ToPrimitive) —
 meets an object with a `toString` member, own or inherited, at
 "converting an object with its own toString member to a string at this
 site is not supported yet" instead of answering "[object Object]"; the method call `o.toString(arg)` with an
@@ -1383,10 +1384,13 @@ internal named key). The check exists only in a program that uses symbols
 or holds a reserved key. A key that merely starts with a lone surrogate
 (`'\uD800abc'`) is an ordinary string key. Also still named stops, each
 pinned by a row: `Object.getOwnPropertySymbols` over an object with a
-non-enumerable symbol-keyed property; converting a symbol to a string
-(`String(sym)`, `sym.toString()`, a template); symbol reads off a copy the
+non-enumerable symbol-keyed property; symbol reads off a copy the
 checker types as a static record; an object rest over a dynamic source; a
-symbol inside a mixed array literal. **Tested by:**
+symbol inside a mixed array literal. Converting a symbol held in a dynamic
+value to a string was one of these stops until GH #600 / #616: `String(sym)`
+and `sym.toString()` now answer `Symbol(desc)` and a template or `+` throws
+Node's catchable `TypeError: Cannot convert a Symbol value to a string`
+(`wasm-symbol-u1.test.ts` B-ii row5, corpus 3204). **Tested by:**
 `packages/compiler/test/wasm-symbol-keys.test.ts` (SYMK-*, both lanes).
 
 ## S017 — `for...of` over a COMPUTED member names the value, not the source *(inherited)*
@@ -3289,8 +3293,13 @@ a composite that crosses (an array literal's element, an object literal's
 or record's field — `const o: any = { b }`, `[b]` into `any[]`), carries
 no flag and answers `Uint8Array` on every one of them — unless the value
 was MADE by a proving expression, which since the item-10 amendment below
-marks the value itself. A
-JavaScript source's static `b.constructor` refuses by name (SC2020 at run
+marks the value itself. A JavaScript source's array literal is the
+exception among composites: each element crosses through the same proof
+(`bytes-view-mark.ts`'s flagProvableBuffer, for the dynamic array and
+the island array alike), so `[b]` with a `const b = Buffer.from("x")`
+holds a flagged Buffer on every lane, the checked-dynamic `--dynamic`
+build of a JavaScript source included, which carries no marks (S089 (b)).
+A JavaScript source's static `b.constructor` refuses by name (SC2020 at run
 time), and `instanceof Buffer` / `Buffer.isBuffer` over `any` refuse at
 compile time, unchanged. **Tested by:** `packages/compiler/test/wasm-gh138-buffer-ctor.test.ts`
 (both lanes, against Node), and N1-REG-03
@@ -8406,12 +8415,12 @@ On the wasm lane node:http is built in the module (`packages/compiler/src/backen
 
 **Tested by:** N2-REG-01 (d, e, f) and N2-REG-03 (g) in `tests/harness/wasm-differential.test.ts`, with Node's answers in comments beside them; the corpus programs 1750, 1780, 1781, 1795, 1796, 1798, 2638, 2639, 2641, 2642, 2714, 2743 and 2744 (the modelled surface, Node-exact); (a), (b), (c), (j) and (k) are measured, not pinned by a row. Measured against Node v24.18.1.
 
-## S089 — the WHATWG URL on the wasm lane: errors carry name, message and code only, any dynamic value other than a primitive or a plain object is fenced by name as a URLSearchParams name or value, and (on every lane) a record argument converts through its toString member alone and a checked-dynamic non-string URL input throws *(wasm lane; (c) and (d) all lanes)*
+## S089 — the WHATWG URL on the wasm lane: errors carry name, message and code only, a byte view of unknown kind converted to a URL or URLSearchParams string (or by any other dynamic ToString that used to fence it) is fenced by name, and (on every lane) a record argument converts through its toString member alone and a checked-dynamic non-string URL input throws *(wasm lane; (c) and (d) all lanes)*
 
 On the wasm lane `URL`, `URLSearchParams`, `fileURLToPath`, `pathToFileURL` and the http client's URL argument are built in the module (`packages/compiler/src/backend/wasm/url-whatwg.ts`, `url-idna.ts`, `url-tables.ts`), transcribed from Node v24.18.1's vendored ada 3.4.4 (`deps/ada`: the parser, host parsing with IPv4 / IPv6 / opaque hosts, the percent-encode sets, path parsing, serialization, and its IDNA — UTS #46 mapping, NFC, punycode, the bidi and ContextJ checks — with ada's tables as data), `lib/internal/url.js` (the getters, URLSearchParams and its urlencoded parser and serializer, the live `searchParams` view, `fileURLToPath`), `src/node_url.cc` (`pathToFileURL`'s path encoding) and `lib/_http_client.js` (`urlToHttpOptions` and the protocol check). No host operation is added. Results, error classes, codes and messages are Node's, measured over the web-platform-tests URL and IDNA inputs. These differ:
 
 - **(a) An error carries name, message and code only.** `ERR_INVALID_URL` has no `input` (or `base`) property and `ERR_INVALID_FILE_URL_PATH` no `input`; inspecting one shows S021's encoding. The same shape as S087 (a) and S088 (a).
-- **(b) Some dynamic values are fenced as a URLSearchParams name or value.** A checked-dynamic argument converts with Node's ToPrimitive (string hint) when it is a primitive or a plain object: an own callable `toString` is called with the object as `this`, then an own `valueOf`, a throw propagates, and neither giving a primitive is Node's `TypeError: Cannot convert object to primitive value`; an object with no own `toString` answers `"[object Object]"`. Any other dynamic value — an array, a function, a Buffer, a handle, a promise, or any other non-plain kind the checked-dynamic tree carries — throws a catchable Error ("converting this dynamic value to a URLSearchParams string is not supported yet") where Node converts it.
+- **(b) A byte view whose kind is not known is fenced by name when converted to a string.** Until GH #600 / #616, a checked-dynamic URL input, URL base and URLSearchParams name or value (and `fs.realpathSync`'s path, an Error message and a RegExp source on the dynamic arm) converted only a primitive or a plain object and stopped every other kind at the named fence "converting this dynamic value to a URLSearchParams string is not supported yet". They now convert with ECMA-262 ToString as Node does, through the one ToPrimitive every dynamic conversion shares (`backend/wasm/dynb/to-primitive.ts`, S015's GH #134 amendment): an array is its join, a function its source text, a symbol Node's `TypeError: Cannot convert a Symbol value to a string`. A Buffer and a Uint8Array are one IR type (bytes<u8>) whose ToStrings differ: a Buffer's is a UTF-8 decode, a Uint8Array's a comma join of its element values; a dynamic value tells them apart only by the Buffer flag (S037). So every front-end route that hands a statically typed value to a dynamic ToString asks one gate first (`frontend/lowering/u8-view-text.ts`). A view whose kind is known converts as in Node: one whose own expression provably makes a Buffer (`Buffer.from`/`alloc`/`concat`/..., a `subarray` or `slice` of one, a `const` holding one; GH #138's provablyBuffer), which crosses with the flag; one that provably makes a plain Uint8Array (`new Uint8Array(...)`, `Uint8Array.from`/`of`, a `const` holding one); and an array literal all of whose elements are known — `new URL([b])` with a `const b = Buffer.from(...)`, `p.append("a", [b, new Uint8Array([7])])`, `String([b])` in a JavaScript source. On the routes above, any other argument that is or holds a u8 view by its checker or IR type (a `Buffer` parameter or `let`, a dynamic value typed as a Buffer, an array, tuple or union holding one, a JSDoc-cast tuple literal) stops with SC2020 "<route> with a '<type>' argument that is not provably a Buffer" (`URLSearchParams.append`, `new URL input`, `URL.canParse input`, `new URL base`, ...; in a JavaScript file at run time when reached), where Node prints one text or the other. `String()`, a template literal, string `+` and a computed key always converted a dynamic value; there the gate checks only an expression that builds the dynamic value itself (an array literal, a conditional, a logical or comma operator — `String([letB])` stops as "String() with a 'Buffer<ArrayBufferLike>[]' argument ..."), and a plain read of a dynamic value converts as its payload says. A Buffer that crossed into the checked-dynamic tree unflagged before reaching the conversion (`const bs = [letB]; String(bs)`, a Buffer typed `any`) is a `Uint8Array` there and converts as one (S037).
 - **(c) A statically typed record argument converts through its `toString` member alone (every lane).** The front end boxes only the record's `toString` member for the conversion, so a record whose `toString` returns an object and whose `valueOf` returns a primitive throws `TypeError: Cannot convert object to primitive value` where Node uses `valueOf`. The llvm and c lanes do the same (the IR carries no `valueOf`). Board #217.
 - **(d) A checked-dynamic URL input that is not a string throws (every lane).** `new URL(input, base?)`, `URL.parse` and `URL.canParse` take the one-argument constructor's input route: a checked-dynamic input is checked as a string, so a number or an object throws the checked conversion's `TypeError` ("expected string, got number") where Node converts it with `${input}` — `URL.canParse(5)` throws here, Node answers `false`. A base is converted as Node converts it (a checked-dynamic base with (b)'s converter).
 
@@ -8419,7 +8428,7 @@ Not divergences, recorded for the reader: `new URL(input, base)`, `URL.parse(inp
 
 **Scope:** (a) and (b) the wasm lane; (c) and (d) every lane.
 
-**Tested by:** `packages/compiler/test/wasm-url-u3.test.ts` (the parse, IDNA, URLSearchParams and file-URL matrices against Node in-process; URL-BASE-01..05 the web-platform-tests [input, base] pairs, a hand-written base matrix and the argument routes) and the "INC-29 U3 WHATWG URL rows" and "URL base rows" blocks of `tests/harness/wasm-differential.test.ts` (the twelve corpus programs and the http client's URL argument); URL-REG-01 (a) and URL-REG-02 (b) in `wasm-url-u3.test.ts` pin this tier's answers with Node's in their titles; (c) and (d) are measured, not pinned by a row. Measured against Node v24.18.1.
+**Tested by:** `packages/compiler/test/wasm-url-u3.test.ts` (the parse, IDNA, URLSearchParams and file-URL matrices against Node in-process; URL-BASE-01..05 the web-platform-tests [input, base] pairs, a hand-written base matrix and the argument routes) and the "INC-29 U3 WHATWG URL rows" and "URL base rows" blocks of `tests/harness/wasm-differential.test.ts` (the twelve corpus programs and the http client's URL argument); URL-REG-01 (a) in `wasm-url-u3.test.ts` pins this tier's answer with Node's in its title, URL-REG-02 (b)'s former fence as Node's output, URL-REG-03 and URL-REG-08 known views as Node's (a provable Buffer, a plain Uint8Array, array literals of those, as URLSearchParams values and as a URL input), URL-REG-05..07 and -09..11 (b)'s fence (a union holding a Buffer, an array literal of a `let` Buffer and a JSDoc tuple holding a Buffer as URLSearchParams values; an array literal of a `let` Buffer as a `new URL`, `URL.canParse` and `URL.parse` input), and GH138-JS-02 / -03 in `wasm-gh138-buffer-ctor.test.ts` `String()` of known views as Node's and of a `let` Buffer's array literal stopping by name (both lanes); (c) and (d) are measured, not pinned by a row. Measured against Node v24.18.1.
 
 ## S090 — node:tls, node:https and node:dgram on the wasm lane: errors carry name, message and code only, the TLS engine's own failures carry the host engine's text, a few PEM forms and certificate fields are fenced by name, the CA store's arrays are not frozen and its defaults are the host's, the handshake timeout is not armed, sessions are not resumed, a rejecting client's Finished reaches the server, a secured socket's plaintext is read ahead and a late TLS failure destroys it, a tls.Server has no separate raw socket, and the options this tier does not carry are fenced by name *(wasm lane only)*
 
@@ -9048,7 +9057,7 @@ island value through the unary plus — on the wasm tier
 `%w.dyn.toNumber`, which `+v` and `-v` on an island value now use too (an own `valueOf` used to be
 ignored there: the unary half of board #251). The binary operators on island values (`+ - * / % **`
 and `< <= > >=`) now convert each operand the same way first, left operand then right, on the wasm tier
-through `%w.dyn.toPrimitive` (board #251's binary half: `o + 1` with an own `valueOf` answering 42 is
+through `%w.dyn.toPrimNum` (board #251's binary half: `o + 1` with an own `valueOf` answering 42 is
 43, as on the native lanes' engine; an own `toString` serves `+` when there is no own `valueOf`; a
 throw propagates before the right operand converts). An object runs
 OrdinaryToPrimitive with the number hint over its `valueOf` / `toString` (a call's throw
