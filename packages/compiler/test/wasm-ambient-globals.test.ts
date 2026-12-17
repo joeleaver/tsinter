@@ -17,7 +17,9 @@
  *   - a call's array result that is no view of exactly the declared type
  *     (a 'number[]' behind a tuple declaration, another element type, an
  *     array dynamic code built) stops by name (GH #713; corpus 3268 pins
- *     the results that come back as themselves);
+ *     the results that come back as themselves), and only the call's own
+ *     callee hands its view: a builtin callee's compiled callbacks hand it
+ *     copies it may write anything into;
  *   - the names the global object inherits from Object.prototype refuse
  *     at build time, on every path (a use with no checked crossing too:
  *     its defined-test sees own properties only);
@@ -193,6 +195,71 @@ const v = nums();
 console.log("after", v[0]);
 `,
     expect: { stdout: "before\n", stderr: SHARED_FENCE("number[]"), exitCode: 1 },
+  },
+  // GH #713 review: the view goes only to the function the call targets.
+  // A builtin callee's compiled callbacks answer the builtin the copy any
+  // dynamic caller gets, which it may write anything into; the builtin's
+  // own array result is no view and stops at the fence, as on develop.
+  {
+    // The accumulator the builtin hands back is the callback's copy: a
+    // string pushed into it is a plain write, not S115's.
+    id: "builtin-callee-reduce",
+    src: `declare const arrObj: { reduce(f: (acc: any, x: number) => number[] | undefined, init: number): number[] | undefined };
+const cb = (acc: any, x: number): number[] | undefined => {
+  if (Array.isArray(acc)) acc.push("s");
+  return x === 1 ? [x] : undefined;
+};
+(globalThis as any).arrObj = JSON.parse("[1,2]");
+console.log("red", JSON.stringify(arrObj.reduce(cb, 0)));
+`,
+    expect: { stdout: "red undefined\n", stderr: "", exitCode: 0 },
+  },
+  {
+    id: "builtin-callee-reduce-right",
+    src: `declare const arrObj: { reduceRight(f: (acc: any, x: number) => number[], init: number): number[] };
+const cb = (acc: any, x: number): number[] => {
+  if (Array.isArray(acc)) acc.push("r");
+  console.log("acc", JSON.stringify(acc));
+  return [x];
+};
+(globalThis as any).arrObj = JSON.parse("[1,2]");
+console.log("right", JSON.stringify(arrObj.reduceRight(cb, 0)));
+`,
+    expect: { stdout: 'acc 0\nacc [2,"r"]\n', stderr: SHARED_FENCE("number[]"), exitCode: 1 },
+  },
+  {
+    // A '.map' callback, and a compiled function it calls through 'any'.
+    id: "builtin-callee-map",
+    src: `declare const arrObj: { map(f: (x: number) => number[]): number[][] };
+const G = globalThis as any;
+G.pair = (a: number): number[] => [a];
+G.arrObj = JSON.parse("[1,2]");
+const cb = (x: number): number[] => {
+  const p: any = G.pair(x);
+  p.push("m");
+  console.log("cb", JSON.stringify(p));
+  return [x];
+};
+console.log("after", arrObj.map(cb).length);
+`,
+    expect: { stdout: 'cb [1,"m"]\ncb [2,"m"]\n', stderr: SHARED_FENCE("number[][]"), exitCode: 1 },
+  },
+  {
+    // A sort comparator, and a compiled function it calls through 'any'.
+    id: "builtin-callee-sort-comparator",
+    src: `declare const sorter: { sort(f: (a: number, b: number) => number): number[] };
+const G = globalThis as any;
+G.pair = (a: number): number[] => [a];
+G.sorter = JSON.parse("[1,3]");
+const cmp = (a: number, b: number): number => {
+  const p: any = G.pair(a);
+  p.push("c");
+  console.log("cmp", JSON.stringify(p));
+  return b - a;
+};
+console.log("after", sorter.sort(cmp).length);
+`,
+    expect: { stdout: 'cmp [3,"c"]\n', stderr: SHARED_FENCE("number[]"), exitCode: 1 },
   },
 ];
 

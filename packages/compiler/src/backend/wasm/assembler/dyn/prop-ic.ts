@@ -124,7 +124,7 @@ export const dynPropIcPart = {
       code.localSet(a);
       locals.push(a);
     }
-    this.emitAskingView(code, viewResult, () => this.callIc().emitCall(code, {
+    this.emitAskingView(code, viewResult, member, () => this.callIc().emitCall(code, {
       recv,
       member,
       args: locals,

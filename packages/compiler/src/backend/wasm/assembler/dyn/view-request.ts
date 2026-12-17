@@ -5,61 +5,104 @@
  * only where no dynamic reader could tell it from the original. A call
  * marked `viewResult` (a use of an ambient global, ambient-globals.ts) takes
  * its result back into typed storage by reference, so it needs the result's
- * live view. The thunk is per signature and serves both kinds of caller;
- * the caller says which it is in one module flag:
+ * live view. The thunk is per signature and serves both kinds of caller, so
+ * the request names the one function it is for: a module global holds the
+ * closure of the call's callee (the identity of a JS function value, as
+ * dynb/equality.ts compares them), or null.
  *
- *   - the call site raises it after its arguments are evaluated, directly
- *     before the invocation, and lowers it directly after, so no other code
- *     of the caller runs under it;
- *   - every function thunk takes it (reads and lowers it) on entry, before
- *     its parameter checks and its body, so a call the function makes
- *     itself starts without it.
+ *   - The call site sets it after its callee is read and its arguments are
+ *     evaluated, directly before the invocation, and clears it directly
+ *     after, so no other code of the caller runs under it. A callee that is
+ *     no function box, or one read only inside the invocation (invoke's own
+ *     lookup), posts no request: its result comes back as the copy.
+ *   - Every function thunk takes the request on entry, before its
+ *     parameter checks and its body: it answers the view only when the
+ *     request names its own closure, and clears it either way.
  *
- * A callee that is no thunk (a builtin running a compiled callback) can
- * leave it for the callback's thunk: that answers the live view, the object
- * Node would hand over, where it would have copied.
+ * So the view goes only to the function the call targets, entered as that
+ * call. A callee that is a builtin or host function posts its own closure
+ * (or none), which no compiled callback it runs has: the first thunk it
+ * enters clears the request and answers its caller the copy, as to any
+ * dynamic caller (a builtin may store anything in a copy, where a write of
+ * another type into a view stops with S115). A call the callee makes
+ * itself, an ambient call included, starts after the take: it posts its
+ * own request or none. Errors are pending values, not unwinding, so the
+ * clear after the invocation always runs.
  *
  * Programs without IrModule.viewResults emit none of this.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { Code } from "../../code.js";
-import { I32 } from "../../module.js";
+import { I32, type ValType } from "../../module.js";
+import { DYN_REF, EQ_HEAP, FN_CLOS } from "../../dynb/layout.js";
 import type { WalkerCtx } from "../state.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
+const EQ_REF: ValType = { kind: "ref", nullable: true, typeIndex: EQ_HEAP };
+
 export const viewRequestPart = {
+  /** The request: the closure of the callee asked for its result's view,
+   * or null. */
   viewRequestGlobal(): number {
-    this.viewRequestG ??= this.mb.addGlobal(I32, true, (w) => {
-      w.u8(0x41);
-      w.sleb(0);
+    this.viewRequestG ??= this.mb.addGlobal(EQ_REF, true, (w) => {
+      w.u8(0xd0); // ref.null eq
+      w.sleb(EQ_HEAP);
     });
     return this.viewRequestG;
   },
 
   /** `invoke` emits one dynamic call whose operands are already in place
-   * (it runs no other program code); `asks` is the call's `viewResult`. */
-  emitAskingView(c: Code, asks: true | undefined, invoke: () => void): void {
-    if (asks !== true || this.mod.viewResults === undefined) {
+   * (it runs no other program code); `asks` is the call's `viewResult`,
+   * `callee` the local holding the callee box the call runs (null: the
+   * call reads its callee itself, and asks nothing). */
+  emitAskingView(c: Code, asks: true | undefined, callee: number | null, invoke: () => void): void {
+    if (asks !== true || callee === null || this.mod.viewResults === undefined) {
       invoke();
       return;
     }
-    c.i32Const(1);
+    const dyn = this.dyn;
+    // The callee's closure when it is a function box (only a FUNC box holds
+    // a $dynFn payload), else null.
+    c.localGet(callee);
+    c.refIsNull();
+    c.ifResult(EQ_REF);
+    c.refNull(EQ_HEAP);
+    c.else_();
+    c.localGet(callee);
+    c.structGet(dyn.dynT(), DYN_REF);
+    c.refTest(dyn.fnT());
+    c.ifResult(EQ_REF);
+    dyn.fnPayload(c, (x) => x.localGet(callee));
+    c.structGet(dyn.fnT(), FN_CLOS);
+    c.else_();
+    c.refNull(EQ_HEAP);
+    c.end();
+    c.end();
     c.globalSet(this.viewRequestGlobal());
     invoke();
-    c.i32Const(0);
+    c.refNull(EQ_HEAP);
     c.globalSet(this.viewRequestGlobal());
   },
 
-  /** A thunk's entry: takes the request into a local (its index), or
-   * answers -1 in a program where no call makes one. */
+  /** A thunk's entry (its closure in local 0): takes the request into a
+   * local (its index), 1 when it names this closure, or answers -1 in a
+   * program where no call makes one. */
   emitTakeViewRequest(w: WalkerCtx): number {
     if (this.mod.viewResults === undefined) return -1;
+    const c = w.c;
+    const g = this.viewRequestGlobal();
     const asked = this.wlocal(w, I32);
-    w.c.globalGet(this.viewRequestGlobal());
-    w.c.localSet(asked);
-    w.c.i32Const(0);
-    w.c.globalSet(this.viewRequestGlobal());
+    c.globalGet(g);
+    c.refIsNull();
+    c.i32Eqz();
+    c.globalGet(g);
+    c.localGet(0);
+    c.refEq();
+    c.i32And();
+    c.localSet(asked);
+    c.refNull(EQ_HEAP);
+    c.globalSet(g);
     return asked;
   },
 

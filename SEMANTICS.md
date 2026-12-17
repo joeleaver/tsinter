@@ -10270,6 +10270,16 @@ the result's own view, so the call's exit takes it by reference: the same
 object Node hands over, a fresh literal included, written on both sides
 and `===` to itself on a second call that returns it. The function answers
 every other dynamic caller as (a) says (a fresh result as a plain copy).
+The view goes only to the function the call itself targets, named by its
+identity: a builtin callee (`list.reduce(cb, 0)` on an array dynamic code
+built) hands its compiled callbacks' results the copy, which it may write
+any value into as Node's does, and a call the function makes from its own
+body gets what that call would get anywhere (a dynamic call the copy, an
+ambient call its own result by reference). A builtin's own array result is
+no view and ends at the fence, as does a result of a call whose callee only
+the dynamic dispatch reads (a receiver that is not a plain object or a
+function; a member named `constructor`, `__proto__` or by an index; a
+`toUpperCase`, `toLowerCase`, `split` or non-promise `then` member).
 Before, a fresh result reached the exit as that copy and ended the program
 at this note's fence. The result's view is of the function's own result
 type, so a result of another type still ends there: a `number[]` result

@@ -89,3 +89,62 @@ G.pick = (b: boolean): number[] => (b ? keep : [1]);
 const p1 = pick(true);
 p1.push(7);
 console.log(p1 === keep, keep.join(","), pick(false).join(","));
+
+// Only the call's own callee answers by reference. Inside it, a dynamic
+// call of another compiled function gets the copy (a string pushed into it
+// is a plain write), an ambient call gets its own result by reference, and
+// a recursive call through the declaration does too.
+declare function outer(i: number): number[];
+declare function inner(i: number): number[];
+declare function depth(n: number): number[];
+G.h = (i: number): number[] => [i];
+G.inner = (i: number): number[] => [i, i];
+G.outer = (i: number): number[] => {
+  const viaAny: any = G.h(9);
+  viaAny.push("s");
+  const got = inner(i);
+  got.push(1);
+  const again: any = G.inner(3);
+  again.push("t");
+  return [viaAny.length, got.length, again.length];
+};
+const o = outer(4);
+o.push(0);
+console.log(o.join(","));
+G.depth = (n: number): number[] => {
+  if (n === 0) return [0];
+  const d = depth(n - 1);
+  d.push(n);
+  return [d.length, d[d.length - 1]!, n];
+};
+const dd = depth(3);
+dd.push(9);
+console.log(dd.join(","));
+
+// One function reached directly and as a builtin's callback: the builtin
+// gets the copy, which it may write anything into.
+declare function step(acc: any, x: number): number[];
+declare const list: { reduce(f: (acc: any, x: number) => number[], init: number): number[] };
+G.step = (acc: any, x: number): number[] => {
+  if (Array.isArray(acc)) acc.push("s");
+  return [x];
+};
+const st = step(0, 5);
+st.push(6);
+G.list = JSON.parse("[1,2,3]");
+const viaList: any = G.list.reduce(G.step, 0);
+console.log(st.join(","), JSON.stringify(viaList));
+
+// A throw out of an ambient call leaves no request behind.
+declare function boom(): number[];
+G.boom = (): number[] => {
+  throw new Error("boom");
+};
+try {
+  boom();
+} catch (e) {
+  console.log((e as Error).message);
+}
+const later: any = G.h(1);
+later.push("w");
+console.log(JSON.stringify(later));
