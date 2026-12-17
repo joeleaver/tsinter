@@ -236,3 +236,12 @@ stdlib-fence.ts:75:10 - error SC2020: 'Object.is over these union operands' is p
   76 | }
 
   hint: union-typed comparisons need one comparable shape (narrow first: check a discriminant field, or compare with '!== undefined'/'!== null' for unit arms)
+
+stdlib-fence.ts:86:26 - error SC2020: 'Object.is over a void operand' is part of the standard library types but has no tsinter lowering yet
+
+  85 | const returnsFive: () => void = () => 5;
+  86 | const voidIs = Object.is(returnsFive(), undefined);
+     |                          ^~~~~~~~~~~~~
+  87 | 
+
+  hint: a function typed as returning void may still return a value, which is not kept (declare the return type undefined, or compare a value)
