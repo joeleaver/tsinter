@@ -34,8 +34,8 @@ export function finishLiveWalk(L: Lowerer, s: IrStmt): IrStmt {
   if (live === undefined) return s;
   const loc = s.loc;
   if (live.length === 0) return { kind: "block", body: [{ kind: "exprStmt", expr: live.source, loc }, s], loc };
-  const src = L.declareHiddenLocal("%tuple", live.source.type);
-  const i = L.declareHiddenLocal("%tupleidx", F64);
+  const src = L.declareHiddenLocal("%walk", live.source.type);
+  const i = L.declareHiddenLocal("%walkidx", F64);
   i.mutable = true;
   const iRef: IrExpr = { kind: "varRef", localId: i.id, type: F64, loc };
   const sRef: IrExpr = { kind: "varRef", localId: src.id, type: live.source.type, loc };

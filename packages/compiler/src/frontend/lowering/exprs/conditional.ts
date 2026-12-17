@@ -286,6 +286,7 @@ import { aliasTypeofNarrows } from "./typeof.js";
     if (e.kind === "boolLit") return true;
     if (e.kind === "toBool") return pureReemittable(e.operand);
     if (e.kind === "unionIsTag" || e.kind === "dynTest") return pureReemittable(e.value);
+    if (e.kind === "isUndef") return pureReemittable(e.operand);
     if (e.kind === "unary" && e.op === "!") return pureCondExpr(e.operand);
     if (e.kind === "logical") return pureCondExpr(e.left) && pureCondExpr(e.right);
     if (e.kind === "jsOp" && (e.op === "truthy" || e.op === "not")) return e.args.every(pureReemittable);

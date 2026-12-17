@@ -25,7 +25,7 @@ const ROWS: Row[] = [
   { id: "len-arms", src: `${NS}\nconsole.log(ns(1).length, ns(0).length);\nconst r: readonly number[] | readonly string[] = ns(0); console.log(r.length);\nlet e: number[] | string[] = ns(1); e = []; console.log(e.length);` },
   { id: "len-three-arms", src: `class C { c = 1; }\nfunction f(i: number): boolean[] | C[] | string[][] { if (i === 0) return [true]; if (i === 1) return [new C(), new C()]; return [['x'], [], ['y']]; }\nconsole.log(f(0).length, f(1).length, f(2).length, f(0)[0], f(1)[1], f(2)[2], f(2)[9]);` },
   { id: "get-values", src: `${NS}\nconst x = ns(1), y = ns(0);\nconsole.log(x[0], x[2], y[0], y[1]);\nconst v = x[1]; console.log(typeof v === 'number' ? v + 1 : v.toUpperCase());\nconst w = y[1]; console.log(typeof w === 'number' ? w + 1 : w.toUpperCase());` },
-  { id: "get-misses", src: `${NS}\nfor (const x of [ns(1), ns(0)]) for (const i of [3, 99, -1, 0.5, NaN, Infinity, -0, 1]) { const v = x[i]; console.log(i, x[i], v === undefined, typeof v); }` },
+  { id: "get-misses", src: `${NS}\nfor (const x of [ns(1), ns(0)]) for (const i of [3, 99, -1, 0.5, NaN, Infinity, -0, 1]) { const v = x[i]; console.log(i, x[i], v === undefined, typeof v, typeof v === 'undefined', typeof v !== 'undefined'); }` },
   { id: "get-holes", src: `const a: number[] = [1]; a[3] = 4;\nconst b: string[] = []; b[2] = 'z';\nconst f = (i: number): number[] | string[] => { if (i > 0) return a; return b; };\nconsole.log(f(1).length, f(1)[1], f(1)[3], f(0).length, f(0)[0], f(0)[2]);\nfor (const v of f(1)) console.log(v);\nfor (const v of f(0)) console.log(v === undefined, v);` },
   { id: "get-undefined-elements", src: `const f = (i: number): (number | undefined)[] | (string | null)[] => { if (i > 0) return [1, undefined]; return ['s', null]; };\nfor (const i of [0, 1]) { const x = f(i); console.log(x[0], x[1], x[2], x[1] === undefined, x[1] === null, x[1] ?? 'none'); for (const v of x) console.log(v); }` },
   { id: "get-identity", src: `${RQ}\nconst x = rq(1); const p = x[0]!; p.n = 77; console.log(x[0]!.n, rq(1)[0]!.n);\nfor (const v of x) v.n += 1;\nconsole.log(x[0]!.n, x[1]!.n, JSON.stringify(x[1]), JSON.stringify(x));` },
@@ -38,6 +38,24 @@ const ROWS: Row[] = [
   },
   { id: "get-getter-once", src: `${NS}\nlet reads = 0;\nclass H { get p(): number[] | string[] { reads++; return ns(reads % 2); } }\nconst h = new H(); console.log(h.p[0], h.p[0], h.p.length, reads);\nfor (const v of h.p) console.log(v, reads);` },
   { id: "get-narrowed-element", src: `${NS}\nconst x = ns(0);\nif (typeof x[0] === 'string') console.log(x[0].length, x[0].toUpperCase());\nconst k = x[1]!; switch (typeof k) { case 'string': console.log(k + '!'); break; default: console.log(k * 2); }` },
+  {
+    id: "get-default",
+    src: `${RQ}
+const ns2 = (i: number): number[] | string[] => { if (i > 0) { const a = [0, 2]; a[3] = 4; return a; } const b = ['', 'b']; b[3] = 'z'; return b; };
+for (const x of [ns2(1), ns2(0)]) for (const i of [0, 1, 2, 3, 9]) { console.log(x[i] ?? 'dflt', x[i] ?? 7, x[i] || 'or', x[i]! ?? 'd'); const v = x[i]; console.log(v ?? 'dflt', v || 'or'); }
+const d = rq(1)[0]!; for (const a of [rq(1), rq(0)]) for (const i of [0, 9]) console.log((a[i] ?? d).n, (a[i] || d).n);`,
+  },
+  {
+    id: "get-typeof-narrowed",
+    src: `${NS}
+for (const x of [ns(1), ns(0), [] as number[]]) {
+  if (typeof x[0] === 'string') console.log('s', x[0].length); else if (typeof x[0] === 'number') console.log('n', x[0] + 1); else console.log('u', x[0]);
+  if (typeof x[0] !== 'undefined') console.log('def', x[0]); if (x[0] !== undefined) console.log('def2', x[0]); if (typeof x[0] !== 'string') console.log('ns', x[0]);
+  console.log(typeof x[0] === 'string' && x[0].length, typeof x[0] === 'string' ? x[0] + '!' : x[0]! * 2, typeof x[5] === 'string' ? x[5].length : 'x');
+}
+for (const x of [ns(1), ns(0)]) for (const i of [0, 9]) { const j = i; if (typeof x[j] === 'number') { const z: number = x[j]; console.log(z + 1); } else if (typeof x[j] === 'string') console.log(x[j].length); else console.log('none'); }`,
+  },
+  { id: "get-length-key", src: `${NS}\nconst nn = (b: boolean): number[] | string[] | null => b ? null : ns(0);\nconsole.log(ns(1)['length'], nn(false)!['length']);\ntry { console.log(nn(true)!['length']); } catch (e) { console.log((e as Error).message); }` },
   { id: "get-nested", src: `${NS}\nconst m: (number[] | string[])[] = [ns(1), ns(0)];\nconsole.log(m[0]![1], m[1]![1], m[1]![m[1]!.length - 1], m.map((r) => r.length).join());\nconst f = (i: number): number[][] | string[][] => { if (i > 0) return [[1, 2]]; return [['s']]; };\nconsole.log(f(1)[0]![1], f(0)[0]![0], f(1)[0]!.length);\nfor (const row of f(1)) for (const c of row) console.log(c);` },
   { id: "get-generic", src: `function last<T>(x: T[] | string[]): T | string { return x[x.length - 1]!; }\nconsole.log(last<number>([1, 2]), last<number>(['q']), last<boolean>([true]));` },
   { id: "null-narrowed", src: `${NS}\nfunction f(x: number[] | string[] | null | undefined): string {\n  if (x === null) return 'null'; if (!x) return 'undef';\n  let s = ''; for (const v of x) s += v; return s + x.length + x[0];\n}\nconsole.log(f(null), f(undefined), f(ns(1)), f(ns(0)));` },
@@ -59,10 +77,10 @@ for (const i of [0, 1, 2]) {
   { id: "of-closures", src: `${NS}\nconst fs: (() => unknown)[] = [];\nfor (const v of ns(1)) fs.push(() => v);\nfor (let v of ns(0)) { fs.push(() => v); v = 'm' + v; }\nfor (var w of ns(1)) fs.push(() => w);\nconsole.log(fs.map((f) => String(f())).join(), w!);` },
   { id: "of-heads", src: `${NS}\n${RQ}\nlet v: number | string = 0; for (v of ns(0)) console.log(v); console.log(v);\nfor (const { n } of rq(1)) console.log(n);\nfor (const { n } of rq(0)) console.log(n);\nlet last = 0; for (const { n: m } of rq(1)) { last = m; } console.log(last);` },
   { id: "of-async", src: `${NS}\nasync function f(x: number[] | string[]): Promise<void> { for (const v of x) { await null; console.log(v); } }\nfunction* g(x: number[] | string[]): Generator<number | string> { for (const v of x) yield v; }\nvoid f(ns(1)).then(() => { for (const v of g(ns(0))) console.log(v); });` },
-  { id: "kept-write", src: `${NS}\nconst x = ns(1); x[0] = 1 as never; console.log(x.length);`, refuses: /SC/ },
-  { id: "kept-spread", src: `${NS}\nconsole.log([...ns(1)]);`, refuses: /SC/ },
-  { id: "kept-mixed-string", src: `const f = (i: number): number[] | string => { if (i > 0) return [1]; return 'ab'; };\nconsole.log(f(0).length);`, refuses: /SC/ },
-  { id: "kept-mixed-bytes", src: `const f = (i: number): string[] | Uint8Array => { if (i > 0) return ['x']; return new Uint8Array(2); };\nconsole.log(f(0)[0]);`, refuses: /SC/ },
+  { id: "kept-write", src: `${NS}\nconst x = ns(1); x[0] = 1 as never; console.log(x.length);`, refuses: /^SC1090$/ },
+  { id: "kept-spread", src: `${NS}\nconsole.log([...ns(1)]);`, refuses: /^SC1090$/ },
+  { id: "kept-mixed-string", src: `const f = (i: number): number[] | string => { if (i > 0) return [1]; return 'ab'; };\nconsole.log(f(0).length);`, refuses: /^SC1090$/ },
+  { id: "kept-mixed-bytes", src: `const f = (i: number): string[] | Uint8Array => { if (i > 0) return ['x']; return new Uint8Array(2); };\nconsole.log(f(0)[0]);`, refuses: /^SC1090$/ },
 ];
 
 const OVERLAY: Row[] = [

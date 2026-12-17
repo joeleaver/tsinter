@@ -10715,13 +10715,13 @@ iteration and printing show it).
 
 `Object.keys`/`values`/`entries`/`hasOwn` and an `Object.assign` target over a
 record or index-signature slot holding `undefined` throw Node's `TypeError:
-Cannot convert undefined or null to object`; `"k" in r` throws `Cannot use
-'in' operator to search for 'k' in undefined`; and `toString` / `hasOwnProperty`
+Cannot convert undefined or null to object`; `"k" in r` (a union-typed `r` too) throws
+`Cannot use 'in' operator to search for 'k' in undefined`; and `toString` / `hasOwnProperty`
 on such a slot throw Node's `Cannot read properties of undefined`, whatever
 produced it (`!`, `as`, a return, a binding).
 
 Since GH #101-#105 the remaining observers answer as Node does too. A
-record, array or class-instance slot holding `undefined` converts to the
+record, array, class-instance or union slot holding `undefined` converts to the
 text `undefined` (templates, `String`, concatenation, `+=`, `%s`), is no
 array to `Array.isArray` and no instance to `instanceof`, and for-in over
 it visits nothing. `JSON.stringify` of a slot holding it — any kind — is
@@ -10775,7 +10775,9 @@ r`, `({ x } = r)`, `.for` in a `for…of` head).
 (a) **Where Node's text names something this tier does not spell.** A
 member read, an index read (`a[i]` with a run-time index included, the
 index rendered as V8 renders it, after it evaluated) or a method call on a
-record, class-instance or array slot holding `undefined` throws Node's
+record, class-instance, array or union slot holding `undefined` (a missing
+element of an `(A | B)[]` or of an `A[] | B[]`, a discriminant's read
+included) throws Node's
 catchable `TypeError: Cannot read properties of undefined (reading '…')`
 (the lead's ruling, reversing an earlier fence) — tested on every receiver
 but `this`, a value built on the spot and a `const` local initialized from

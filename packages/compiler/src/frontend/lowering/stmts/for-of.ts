@@ -540,7 +540,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
         const tmp = L.declareHiddenLocal("%destr", elemType);
         const binds: IrStmt[] = [];
         // Unit U: V8 names a for-of's source '.for'
-        if (ts.isObjectBindingPattern(decl.name) && (elemType.kind === "record" || elemType.kind === "object")) {
+        if (ts.isObjectBindingPattern(decl.name) && (elemType.kind === "record" || elemType.kind === "object" || elemType.kind === "union")) {
           binds.push(undefDestrCheck({ kind: "varRef", localId: tmp.id, type: elemType, loc }, destructurePatternMessage(decl.name, ".for", "undefined"), loc));
         }
         L.lowerBindingPattern(

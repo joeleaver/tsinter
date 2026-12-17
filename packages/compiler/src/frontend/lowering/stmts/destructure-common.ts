@@ -130,7 +130,7 @@ export function paramPatternGuards(pattern: ts.ObjectBindingPattern, srcRef: () 
     out.push({ kind: "if", cond: { kind: "dynTest", test: "null", value: srcRef(), type: BOOL, loc }, then: thrower(n), else_: null, loc });
     return;
   }
-  if ((srcType.kind === "record" || srcType.kind === "object") && mayHoldSlotUndef(srcRef())) {
+  if ((srcType.kind === "record" || srcType.kind === "object" || srcType.kind === "union") && mayHoldSlotUndef(srcRef())) {
     const u = destructurePatternMessage(pattern, "undefined", "undefined");
     if (u !== null) out.push({ kind: "if", cond: { kind: "isUndef", operand: srcRef(), type: BOOL, loc }, then: thrower(u), else_: null, loc });
   }
