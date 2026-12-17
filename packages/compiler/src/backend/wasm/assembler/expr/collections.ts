@@ -4,7 +4,6 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { BUF, LEN } from "../../vec/layout.js";
 import { dynElemHooks, emitVecRead } from "../../dyn-array.js";
-import { UNDEF_UNION_TAG } from "../../undef.js";
 import { F64, I32, type ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import { inInt32 } from "../../i32.js";
@@ -213,19 +212,7 @@ export const exprCollectionsPart = {
             }
           }
           code.call(this.vecs.getOrUndefI32(info));
-          if (at.elem.kind === "union" && this.undefinedArmTag(at.elem.unionId) >= 0) {
-            const u = this.acquireScratch(this.unions.baseRef());
-            code.localTee(u);
-            code.structGet(this.unions.base(), 0);
-            code.i32Const(UNDEF_UNION_TAG);
-            code.i32Eq();
-            this.openIfResult(this.unions.baseRef());
-            this.emitSlotUndef(at.elem, e.loc);
-            code.else_();
-            code.localGet(u);
-            this.close();
-            this.releaseScratch(this.unions.baseRef(), u);
-          }
+          this.emitOwnUndefArm(at.elem, e.loc);
           return;
         }
         this.walkExpr(e.arr);
@@ -259,21 +246,7 @@ export const exprCollectionsPart = {
           // undefined. A union vector's absent slot (null) is mapped to
           // the union's own undefined instance here.
           code.call(this.vecs.getOrUndef(info));
-          if (at.elem.kind === "union" && this.undefinedArmTag(at.elem.unionId) >= 0) {
-            // the union's own undefined arm for a read past the end or a
-            // hole (the vector's reserved-tag instance)
-            const u = this.acquireScratch(this.unions.baseRef());
-            code.localTee(u);
-            code.structGet(this.unions.base(), 0);
-            code.i32Const(UNDEF_UNION_TAG);
-            code.i32Eq();
-            this.openIfResult(this.unions.baseRef());
-            this.emitSlotUndef(at.elem, e.loc);
-            code.else_();
-            code.localGet(u);
-            this.close();
-            this.releaseScratch(this.unions.baseRef(), u);
-          }
+          this.emitOwnUndefArm(at.elem, e.loc);
           return;
         }
         code.call(this.vecs.get(info));

@@ -5,8 +5,8 @@
  * property, on both WasmGC lanes:
  *
  *   stop        put back, then the replaced value stops by name (SC1100,
- *               S122), after Node's prefix: `.length` of `A[] | B[]` has
- *               no lowering, `.length` of `A[]` does;
+ *               S122), after Node's prefix: spreading `A[] | B[]` has no
+ *               lowering, spreading `A[]` does;
  *   right       put back, and the narrowing still holds at run time: the
  *               program equals Node;
  *   rounds      two such reads, each refused in its own lowering round,
@@ -37,23 +37,23 @@ let x: A[] | B[] = [new A()];`;
 const ROWS: Row[] = [
   {
     id: "stop",
-    src: `${ARRAYS}\nconst put = (): void => { x = [new B(), new B()]; };\nconsole.log('pre'); put(); console.log(x.length);`,
+    src: `${ARRAYS}\nconst put = (): void => { x = [new B(), new B()]; };\nconsole.log('pre'); put(); console.log([...x].length);`,
     overlay: { widened: 0, putBack: 1, putBackByLowering: 1 },
     fence: { text: stop("x", "A[]", 4), stdout: "pre\n" },
   },
   {
     id: "right",
-    src: `${ARRAYS}\nconst put = (): void => { x = [new A(), new A()]; };\nput(); console.log(x.length);`,
+    src: `${ARRAYS}\nconst put = (): void => { x = [new A(), new A()]; };\nput(); console.log([...x].length);`,
     overlay: { widened: 0, putBack: 1, putBackByLowering: 1 },
   },
   {
     id: "rounds",
-    src: `${ARRAYS}\nlet y: A[] | B[] = [new B()];\nconst put = (): void => { x = [new A(), new A()]; y = [new B(), new B(), new B()]; };\nput(); console.log(x.length); console.log(y.length);`,
+    src: `${ARRAYS}\nlet y: A[] | B[] = [new B()];\nconst put = (): void => { x = [new A(), new A()]; y = [new B(), new B(), new B()]; };\nput(); console.log([...x].length); console.log([...y].length);`,
     overlay: { widened: 0, putBack: 2, putBackByLowering: 2 },
   },
   {
     id: "kept",
-    src: `${ARRAYS}\nclass C { c = 3; } class D { d = 4; }\nlet z: C | D = new C();\nconst put = (): void => { x = [new A(), new A()]; z = new D(); };\nput(); console.log(x.length, z instanceof D);`,
+    src: `${ARRAYS}\nclass C { c = 3; } class D { d = 4; }\nlet z: C | D = new C();\nconst put = (): void => { x = [new A(), new A()]; z = new D(); };\nput(); console.log([...x].length, z instanceof D);`,
     overlay: { widened: 1, putBack: 1, putBackByLowering: 1 },
   },
   {
@@ -75,7 +75,7 @@ const DYN_FILES: Record<string, string> = {
   "main.ts": `class A { a = 1; } class B { b = 2; }
 let x: A[] | B[] = [new A()];
 const put = (): void => { x = [new A(), new A()]; };
-put(); console.log(x.length);
+put(); console.log([...x].length);
 async function main(): Promise<void> { const ns = await import("./a.ts"); console.log(ns.useB()); }
 main();`,
   "a.ts": `import { b } from "./b.ts";\nexport const a: string = "A";\nexport function useB(): string { return b; }`,

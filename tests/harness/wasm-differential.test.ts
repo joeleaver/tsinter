@@ -3911,6 +3911,8 @@ const TIER_FLOOR: string[] = [
   // and an array (or another union) on the other.
   "3226-union-null-arm-parsed.ts",
   "3227-union-arm-field-join.ts",
+  // Narrowing unit N4c: length, index reads and for…of on a union of arrays.
+  "3215-array-union-reads.ts",
 ];
 
 interface RunResult {

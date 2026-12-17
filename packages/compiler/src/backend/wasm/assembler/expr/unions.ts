@@ -460,9 +460,8 @@ export const exprUnionsPart = {
         code.localGet(u);
         code.structGet(this.unions.base(), 0);
         code.localSet(t);
-        // Nested if-chain over tags; the innermost else is the
-        // corrupted-tag trap (loud, like the C backend's default case). Over
-        // classes it is the slot's undefined (S119): Node's TypeError.
+        // Nested if-chain over tags; the innermost else is the slot's
+        // undefined (S119): Node's TypeError.
         for (const [i, p] of plan.entries()) {
           code.localGet(t);
           code.i32Const(i);
@@ -474,8 +473,7 @@ export const exprUnionsPart = {
           code.structGet(p.rec, p.field);
           code.else_();
         }
-        if (overClasses && !this.recvProven(e.value as WExpr)) this.emitUndefReadThrow(e.field);
-        else code.unreachable();
+        this.emitNoArmRead(e.value as WExpr, e.field);
         for (let i = 0; i < plan.length; i++) this.close();
         this.releaseScratch(I32, t);
         this.releaseScratch(this.unions.baseRef(), u);
@@ -565,10 +563,13 @@ export const exprUnionsPart = {
           }
           plan.push({ kind: "read", struct: st, rec: info.struct, field, wrap: { tag: wtag, struct: wstruct } });
         }
-        // The key evaluates ONCE, before the switch — its effects are
-        // owed even for a plan with no "keyed" entry. A "keyed" entry
-        // needs the VALUE too (recordKeyGetHelper's second parameter), so
-        // it survives in a scratch instead of dropping.
+        const u = this.acquireScratch(this.unions.baseRef());
+        this.walkExpr(e.value);
+        code.localSet(u);
+        // The key evaluates ONCE, after the receiver and before the switch:
+        // its effects are owed even for a plan with no "keyed" entry. A
+        // "keyed" entry needs the VALUE too (recordKeyGetHelper's second
+        // parameter), so it survives in a scratch instead of dropping.
         const needsKey = plan.some((p) => p.kind === "keyed");
         let keyLocal = -1;
         if (needsKey) {
@@ -579,9 +580,6 @@ export const exprUnionsPart = {
           this.walkExpr(e.key);
           code.drop();
         }
-        const u = this.acquireScratch(this.unions.baseRef());
-        this.walkExpr(e.value);
-        code.localSet(u);
         const t = this.acquireScratch(I32);
         code.localGet(u);
         code.structGet(this.unions.base(), 0);
@@ -609,7 +607,9 @@ export const exprUnionsPart = {
           }
           code.else_();
         }
-        code.unreachable();
+        // No arm: the slot's undefined (S119), Node's TypeError. A run-time
+        // key always has a "keyed" arm, so its value is in the scratch.
+        this.emitNoArmRead(e.value as WExpr, literal ?? { local: keyLocal });
         for (let i = 0; i < plan.length; i++) this.close();
         this.releaseScratch(I32, t);
         this.releaseScratch(this.unions.baseRef(), u);
