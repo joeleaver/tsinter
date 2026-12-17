@@ -11,7 +11,6 @@ import {
   typeKey,
 } from "../nodes.js";
 import { litHolesProblem } from "../lit-holes.js";
-import { memberTestError } from "../member-test.js";
 import type { CheckCx } from "./context.js";
 
 /** checkExpr's records, dynamic values, caught values, unions and
@@ -423,9 +422,6 @@ export function checkRecordDynUnionExprs(cx: CheckCx, e: IrExpr): void {
           // so the frontend never emits this (it leaves the union-typed
           // expression alone in unit-narrowed branches).
           err(`unionNarrow to unit arm ${e.tag} of ${e.unionId}`, e.loc);
-        } else if (e.checked?.test !== undefined) {
-          const wrong = memberTestError(e.checked.test, arm.kind === "record" ? records.get(arm.shapeId) : undefined);
-          if (wrong !== null) err(`unionNarrow: ${wrong}`, e.loc);
         }
         break;
       }

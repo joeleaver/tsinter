@@ -11,7 +11,6 @@
  * use needs; this module is the one answer both halves read for the stop.
  * Until N3 only narrowing assert mode builds a checked bridge (on the reads
  * the analysis calls stale), so its stop carries the mode's SC9004. */
-import type { MemberTest } from "./member-test.js";
 import type { IrExpr, NarrowingAssertMark } from "./nodes.js";
 
 /** What a checked bridge's stop names: the reference as written (`h`,
@@ -19,9 +18,17 @@ import type { IrExpr, NarrowingAssertMark } from "./nodes.js";
 export interface CheckedNarrowing {
   ref: string;
   assumed: string;
-  /** On a `unionNarrow`: what must hold besides the tag (ir/member-test.ts). */
-  test?: MemberTest;
 }
+
+/** The stop of a narrowed read that holds another member, where no checked
+ * bridge names the reference. */
+export const OTHER_MEMBER =
+  "a value narrowed to one member of a union holds another member (the member the type checker narrowed to is not the one the value holds: a dynamic value checked into the union carried a discriminant or shape its static type does not admit, a type predicate ('x is T') answered true for a value of another member, or a write the checker did not track, such as one inside a called function, replaced it — SEMANTICS.md S122)";
+
+/** The stop of a narrowed read that may have been replaced, where nothing at
+ * run time tells the narrowed member from one it leaves out. */
+export const undecidedMember = (ref: string, assumed: string): string =>
+  `'${ref}' was narrowed to '${assumed}', a write the checker did not track (such as one inside a called function) may have replaced it since, and no field tells '${assumed}' from the other members of its union at run time (SEMANTICS.md S122)`;
 
 type Bridge = Extract<IrExpr, { kind: "downcast" | "unionNarrow" }>;
 

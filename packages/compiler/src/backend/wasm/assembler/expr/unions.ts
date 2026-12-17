@@ -3,7 +3,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { isUnitType, typeEquals } from "../../../../ir/nodes.js";
-import { bridgeStop } from "../../../../ir/checked-narrowing.js";
+import { bridgeStop, OTHER_MEMBER } from "../../../../ir/checked-narrowing.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
 import { checksNarrowing, isClassUnion } from "../../../../ir/class-unions.js";
 import { UNDEF_BOOL } from "../../undef.js";
@@ -11,7 +11,6 @@ import { I32 } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import { EXC_F64, EXC_BOOL, EXC_STR, EXC_REF, EXC_OBJ } from "../consts/layout.js";
 import { mayBeSlotUndef } from "../ir-facts.js";
-import { emitMemberTest } from "../member-test.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -315,7 +314,6 @@ export const exprUnionsPart = {
           code.unreachable();
           return;
         }
-        const test = e.checked?.test?.fields.length ? e.checked.test : undefined;
         if (this.undefSlots && !isUnitType(e.type)) {
           // Unit U (SEMANTICS.md S119): the checker narrows by ASSIGNMENT
           // too (`const v: T | undefined = xs[i]` reads as T), so the box
@@ -337,16 +335,6 @@ export const exprUnionsPart = {
             code.structGet(this.unions.base(), 0);
             code.i32Const(e.tag);
             code.i32Eq();
-            if (test !== undefined) {
-              this.openIfResult(I32);
-              code.localGet(u);
-              code.refCast(st);
-              code.structGet(st, 1);
-              emitMemberTest(this, test, e.type, e.loc);
-              code.else_();
-              code.i32Const(0);
-              this.close();
-            }
           } else {
             code.refTest(st);
           }
@@ -371,7 +359,7 @@ export const exprUnionsPart = {
           else {
             this.emitFenceFatal(
               code,
-              (c) => this.pushStrLitInto(c, "a value narrowed to one member of a union holds another member (the member the type checker narrowed to is not the one the value holds: a dynamic value checked into the union carried a discriminant or shape its static type does not admit, a type predicate ('x is T') answered true for a value of another member, or a write the checker did not track, such as one inside a called function, replaced it — SEMANTICS.md S122)"),
+              (c) => this.pushStrLitInto(c, OTHER_MEMBER),
               `SC1100${at}`,
             );
           }
@@ -383,7 +371,6 @@ export const exprUnionsPart = {
         }
         this.walkExpr(e.value);
         const stop = bridgeStop(e, `member ${e.tag} of its union`);
-        if (test !== undefined) throw new Error("a member test needs undefined slots");
         if (stop !== null) {
           // Without undefined slots (no WasmGC build lowers so today), the
           // same exact tag test, with nothing to pass through.

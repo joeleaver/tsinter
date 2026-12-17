@@ -209,6 +209,14 @@ export class OverlayChecker extends CheckerFacade {
     return this.inner.isArrayLikeType(type);
   }
 
+  override isTypeAssignableTo(source: Type, target: Type): boolean {
+    return this.inner.isTypeAssignableTo(source, target);
+  }
+
+  override getNeverType(): Type {
+    return this.inner.getNeverType();
+  }
+
   override getUnknownType(): Type {
     return this.inner.getUnknownType();
   }
@@ -235,5 +243,5 @@ export const PASSED_METHODS: readonly string[] = [
   "getConstructSignatures", "getPropertyOfType", "getAnyType", "getStringType", "getNumberType", "getTypeOfSymbol",
   "getAliasedSymbol", "getDeclaredTypeOfSymbol", "getReturnTypeOfSignature", "getTypePredicateOfSignature",
   "getBaseTypeOfLiteralType", "getNonNullableType", "getPropertiesOfType", "getIndexInfosOfType", "getTypeArguments",
-  "isArrayType", "isTupleType", "isArrayLikeType", "getUnknownType", "getAwaitedType",
+  "isArrayType", "isTupleType", "isArrayLikeType", "isTypeAssignableTo", "getNeverType", "getUnknownType", "getAwaitedType",
 ];
