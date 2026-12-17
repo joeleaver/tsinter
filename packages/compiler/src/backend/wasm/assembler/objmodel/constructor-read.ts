@@ -3,6 +3,7 @@
  * and their `length`.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
+import { CONV_FNS } from "../../dynb/conv-fn-members.js";
 import { type SrcLoc, RUNTIME_ERROR_CLASSES } from "../../../../ir/nodes.js";
 import { CI_PRE } from "../../classes.js";
 import { DK, DYN_KIND } from "../../dynb/layout.js";
@@ -65,6 +66,25 @@ export const objmodelConstructorReadPart = {
       c.refNull(dynT);
       c.return_();
     };
+    if (this.dyn.errProtoLive) {
+      // GH #647: String.prototype.constructor and its two siblings.
+      CONV_FNS.forEach((name, i) => {
+        c.localGet(0);
+        c.refIsNull();
+        c.ifResult(I32);
+        c.i32Const(0);
+        c.else_();
+        c.localGet(0);
+        c.call(this.dyn.isErrProto());
+        c.i32Const(2 + i);
+        c.i32Eq();
+        c.end();
+        c.ifVoid();
+        c.call(this.primitiveCtorHelper(name));
+        c.return_();
+        c.end();
+      });
+    }
     c.localGet(0);
     this.pushStrLitInto(c, "constructor");
     c.i32Const(optional ? 1 : 0);

@@ -282,6 +282,7 @@ export const buildersDynPart = {
     }
     // GH #238: the Error-family prototype objects (identity only)
     if (this.objModelLive) this.dynField.errProtoLive = true;
+    if (this.fnAdaptersLive) this.dynField.fnIdentOf = () => this.universalUnwrapFn();
     // the object store's reserved-key check (dyn.storeKeyGuard)
     if (this.reservedKeysLive) this.dynField.storeGuardLive = true;
     return this.dynField;

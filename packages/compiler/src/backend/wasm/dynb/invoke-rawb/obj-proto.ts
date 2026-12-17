@@ -2,6 +2,7 @@
 import { I32 } from "../../module.js";
 import { DK, DYN_KIND } from "../layout.js";
 import { OBJPROTO_METHODS } from "../names.js";
+import { fnOwnEnumerable } from "../fn-set.js";
 import type { DynBuilder } from "../../dyn.js";
 import type { InvokeFrame, ObjProtoForms } from "./frame.js";
 
@@ -117,13 +118,26 @@ export function objProtoForms(this: DynBuilder, f: InvokeFrame): ObjProtoForms {
       c.return_();
       c.end();
     }
+    if (method === "propertyIsEnumerable") {
+      // A function: only what its own table holds as enumerable.
+      c.localGet(K);
+      c.i32Const(DK.FUNC);
+      c.i32Eq();
+      c.ifVoid();
+      this.boxBool(c, (x) => {
+        x.localGet(0);
+        x.localGet(S);
+        x.call(fnOwnEnumerable(this));
+      });
+      c.return_();
+      c.end();
+    }
     this.boxBool(c, (x) => {
       x.localGet(0);
       x.localGet(S);
       x.call(this.hasOwn());
       if (method === "propertyIsEnumerable") {
-        // hasOwn AND NOT (an array's or string's `length`, or a
-        // function's `name` / `length`).
+        // hasOwn AND NOT an array's or string's `length`.
         this.pushIsLength(x, (y) => y.localGet(S));
         x.localGet(K);
         x.i32Const(DK.ARR);
@@ -133,16 +147,6 @@ export function objProtoForms(this: DynBuilder, f: InvokeFrame): ObjProtoForms {
         x.i32Eq();
         x.i32Or();
         x.i32And();
-        x.localGet(K);
-        x.i32Const(DK.FUNC);
-        x.i32Eq();
-        this.pushIsLength(x, (y) => y.localGet(S));
-        x.localGet(S);
-        this.deps.lit(x, "name");
-        x.call(this.deps.strEq());
-        x.i32Or();
-        x.i32And();
-        x.i32Or();
         if (this.tplLive) {
           // S080 / unit A2: a tag call's strings array owns `raw`,
           // non-enumerable.

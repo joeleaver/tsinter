@@ -4,7 +4,8 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrType, type SrcLoc, typeKey } from "../../../../ir/nodes.js";
-import { DK, DYN_KIND, DYN_NUM } from "../../dynb/layout.js";
+import { CONV_FNS, type ConvFn } from "../../dynb/conv-fn-members.js";
+import { DK, DYN_KIND, DYN_NUM, EQ_HEAP } from "../../dynb/layout.js";
 import { DIRECT_MAX } from "../../ic-call.js";
 import { Code } from "../../code.js";
 import { F64, I32, type ValType } from "../../module.js";
@@ -15,8 +16,9 @@ import type { PartMethods } from "../../../../partial-class/install-part.js";
 /** A conversion function with its interned typed closure: the closure's
  * function, struct type and global. */
 interface PrimitiveCtor {
-  name: "String" | "Number" | "Boolean";
+  name: ConvFn;
   fnName: string;
+  ret: IrType;
   clos: number;
   global: number;
 }
@@ -264,17 +266,16 @@ export const dynFnBoundaryPart = {
    * dynamic world, each is the conversion function itself: the SAME value
    * `("").constructor` answers (primitiveCtorHelper), called with JS
    * argument count and the full conversion (`S(sym)` is "Symbol(desc)"),
-   * so identity holds across both worlds. The constructors whose typed
-   * closure has this box's signature, with their global. */
-  primitiveCtorsBoxedBy(t: IrType & { kind: "func" }): PrimitiveCtor[] {
-    if (t.params.length !== 1 || t.params[0]!.kind !== "string" || t.rest === true) return [];
+   * so identity holds across both worlds. The ones this module takes as
+   * values, with the global of each typed closure. */
+  primitiveCtorClosures(): PrimitiveCtor[] {
     const out: PrimitiveCtor[] = [];
-    for (const name of ["String", "Number", "Boolean"] as const) {
+    for (const name of CONV_FNS) {
       const fnName = `%builtin.${name}`;
       const fn = this.funcByName.get(fnName);
-      if (fn === undefined || typeKey(fn.returnType) !== typeKey(t.ret)) continue;
+      if (fn === undefined) continue;
       const clos = this.fnClosPair(fn).clos;
-      out.push({ name, fnName, clos, global: this.closInternGlobal(fnName, clos) });
+      out.push({ name, fnName, ret: fn.returnType, clos, global: this.closInternGlobal(fnName, clos) });
     }
     return out;
   },
@@ -283,7 +284,9 @@ export const dynFnBoundaryPart = {
    * function itself returns its typed closure, so `f === String` holds
    * after a round trip through `any`. Falls through for any other value. */
   emitPrimitiveCtorUnbox(c: Code, t: IrType & { kind: "func" }): void {
-    for (const ctor of this.primitiveCtorsBoxedBy(t)) {
+    if (t.params.length !== 1 || t.params[0]!.kind !== "string" || t.rest === true) return;
+    for (const ctor of this.primitiveCtorClosures()) {
+      if (typeKey(ctor.ret) !== typeKey(t.ret)) continue;
       const index = this.funcIndexByName.get(ctor.fnName);
       if (index === undefined) throw new Error(`no function index for "${ctor.fnName}"`);
       this.mb.declareFuncRef(index);
@@ -325,20 +328,29 @@ export const dynFnBoundaryPart = {
     const direct = this.dynFnDirect(t, loc);
     if (direct !== null) this.mb.declareFuncRef(direct.thunk);
     const c = new Code();
-    // GH #623: a conversion function's typed closure boxes as the
-    // conversion function (primitiveCtorsBoxedBy).
-    for (const ctor of this.primitiveCtorsBoxedBy(t)) {
+    // GH #623: a conversion function's typed closure boxes as the conversion
+    // function, whatever signature it reached: `[String, Number]` widens
+    // both to one union return, `(s: string) => any = Number` to another,
+    // each through an adapter closure (GH #647), so the comparison is of
+    // the function under the adapters (universalUnwrapFn).
+    const ctors = this.primitiveCtorClosures();
+    const ORIG = 5;
+    if (ctors.length > 0) {
       c.localGet(0);
+      c.call(this.universalUnwrapFn());
+      c.localTee(ORIG);
       c.refIsNull();
       c.i32Eqz();
       c.ifVoid();
-      c.localGet(0);
-      c.globalGet(ctor.global);
-      c.refEq();
-      c.ifVoid();
-      c.call(this.primitiveCtorHelper(ctor.name));
-      c.return_();
-      c.end();
+      for (const ctor of ctors) {
+        c.localGet(ORIG);
+        c.globalGet(ctor.global);
+        c.refEq();
+        c.ifVoid();
+        c.call(this.primitiveCtorHelper(ctor.name));
+        c.return_();
+        c.end();
+      }
       c.end();
     }
     this.dyn.boxFn(
@@ -356,7 +368,7 @@ export const dynFnBoundaryPart = {
       (x) => x.localGet(3),
       direct === null ? undefined : { type: direct.type, push: (x) => x.refFunc(direct.thunk) },
     );
-    this.mb.setBody(idx, [], c.bytes());
+    this.mb.setBody(idx, ctors.length > 0 ? [{ kind: "ref", nullable: true, typeIndex: EQ_HEAP }] : [], c.bytes());
     return idx;
   },
 
@@ -462,7 +474,7 @@ declare module "../../emitter.js" {
     emitDynFnThunkBody: (typeof dynFnBoundaryPart)["emitDynFnThunkBody"];
     declaredArity: (typeof dynFnBoundaryPart)["declaredArity"];
     closInternGlobal: (typeof dynFnBoundaryPart)["closInternGlobal"];
-    primitiveCtorsBoxedBy: (typeof dynFnBoundaryPart)["primitiveCtorsBoxedBy"];
+    primitiveCtorClosures: (typeof dynFnBoundaryPart)["primitiveCtorClosures"];
     emitPrimitiveCtorUnbox: (typeof dynFnBoundaryPart)["emitPrimitiveCtorUnbox"];
     dynFnBox: (typeof dynFnBoundaryPart)["dynFnBox"];
     dynFnAdapter: (typeof dynFnBoundaryPart)["dynFnAdapter"];

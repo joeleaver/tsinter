@@ -3,7 +3,7 @@ import { F64 } from "../../module.js";
 import { TYPED_CTOR_SIG } from "../../dyn-typed-ctor.js";
 import { FN_PROTO_GENERATOR } from "../../../../ir/nodes.js";
 import { DK, FN_CLOS, FN_SIG, FN_NAME, FN_ARITY, FN_PROTO, FN_PROTO_MEMBERS } from "../layout.js";
-import { pushConvFnLacksKey } from "../conv-fn-members.js";
+import { CONV_ABSENT, CONV_CONSTANT, pushConvFnConstant, pushConvFnKeyIs, pushKeyIn } from "../conv-fn-members.js";
 import type { DynBuilder } from "../../dyn.js";
 import type { KeyGetFrame } from "./frame.js";
 
@@ -211,7 +211,14 @@ export function emitFuncArm(this: DynBuilder, f: KeyGetFrame): void {
     c.i32Eq();
     c.i32Or();
     c.ifVoid();
-    pushConvFnLacksKey(this, c);
+    pushConvFnKeyIs(this, c, CONV_CONSTANT);
+    c.ifVoid();
+    pushConvFnConstant(this, c);
+    c.end();
+    pushConvFnKeyIs(this, c, CONV_ABSENT);
+    pushKeyIn(this, c, FN_PROTO_MEMBERS);
+    c.i32Eqz();
+    c.i32And();
     c.i32Eqz();
     c.ifVoid();
     this.deps.lit(c, "reading '");
@@ -231,12 +238,7 @@ export function emitFuncArm(this: DynBuilder, f: KeyGetFrame): void {
       // is modeled as an object here, so their members stop by name
       // rather than reading undefined. (Calls of call/apply/bind
       // keep their own lowering.)
-      FN_PROTO_MEMBERS.forEach((m, i) => {
-        c.localGet(1);
-        this.deps.lit(c, m);
-        c.call(this.deps.strEq());
-        if (i > 0) c.i32Or();
-      });
+      pushKeyIn(this, c, FN_PROTO_MEMBERS);
       c.ifVoid();
       this.deps.lit(c, "reading '");
       c.localGet(1);

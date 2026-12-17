@@ -9,7 +9,8 @@ import { emitArrPresent } from "../dyn-array.js";
 import { FN_PROTO_STUB } from "../../../ir/nodes.js";
 import { emitFlatCast } from "../stringsb/flat.js";
 import { I32 } from "../module.js";
-import { SYM_HAS_INSTANCE, F_RO, F_NC, F_HID, A_E } from "./layout.js";
+import { SYM_HAS_INSTANCE, F_RO, F_NC, F_HID, A_E, HAS_VALUE, HAS_GET, HAS_SET } from "./layout.js";
+import { fnSeed } from "./fn-own.js";
 import type { ObjModel } from "../objmodel.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -108,6 +109,14 @@ export const omDescriptorsPart = {
           c.call(this.fnPrototype());
           c.drop();
           c.end();
+          // A built-in own property (`name`, Number's constants, ...) enters
+          // the table first, so the definition meets its attributes.
+          c.localGet(0);
+          c.localGet(1);
+          c.localGet(5);
+          c.i32Const(HAS_VALUE | HAS_GET | HAS_SET);
+          c.i32And();
+          c.call(fnSeed(this));
           this.d.objPayload(c, (x) => {
             x.localGet(FP);
             x.structGet(this.k.fnPropsT(), 1);
@@ -342,6 +351,10 @@ export const omDescriptorsPart = {
           c.call(this.fnPrototype());
           c.drop();
           c.end();
+          c.localGet(0);
+          c.localGet(1);
+          c.i32Const(0);
+          c.call(fnSeed(this));
           this.d.fnPayload(c, (x) => x.localGet(0));
           c.structGet(this.d.fnT(), FN_CLOS);
           c.call(this.k.fnPropsFind());
@@ -352,31 +365,6 @@ export const omDescriptorsPart = {
           fromObj((x) => this.d.objPayload(x, (y) => { y.localGet(FP); y.structGet(this.k.fnPropsT(), 1); }), 0);
           fromObj((x) => this.d.objPayload(x, (y) => { y.localGet(FP); y.structGet(this.k.fnPropsT(), 2); }), F_HID);
           c.end();
-          // name and length: { value, writable: false, enumerable: false, configurable: true }
-          for (const nm of ["name", "length"]) {
-            c.localGet(1);
-            this.lit(c, nm);
-            c.call(this.k.deps.strEq());
-            c.ifVoid();
-            this.d.pushNewObj(c, false);
-            c.localSet(TMP);
-            c.localGet(TMP);
-            this.lit(c, "value");
-            c.localGet(0);
-            this.lit(c, nm);
-            c.i32Const(0);
-            c.call(this.d.keyGet());
-            c.call(this.d.objAppend());
-            for (const [k, v] of [["writable", false], ["enumerable", false], ["configurable", true]] as const) {
-              c.localGet(TMP);
-              this.lit(c, k);
-              c.globalGet(this.d.boolGlobal(v));
-              c.call(this.d.objAppend());
-            }
-            this.d.boxObj(c, (x) => x.localGet(TMP));
-            c.return_();
-            c.end();
-          }
           c.globalGet(this.d.undefinedGlobal());
         });
         this.k.arm(c, K, [DK.ARR], () => {

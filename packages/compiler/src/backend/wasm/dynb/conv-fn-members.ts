@@ -1,92 +1,232 @@
 /* The members of the conversion functions String, Number and Boolean held
  * as dynamic values (the constructor boxes ctorPlaceholderHelper makes,
  * FN_SIG -2). The box carries `name`, `length` and what the program writes
- * to it. A member Node's function has beyond those stops by name; a key
- * Node's function does not have reads undefined, so `then`, `displayName`
- * or `_name` probes answer as in Node. */
-import type { Code } from "../code.js";
+ * to it; what else Node's function owns is classified here, once, for every
+ * operation that asks (read, `in`, Object.hasOwn, write, delete,
+ * defineProperty, descriptors):
+ *
+ *  - `prototype` is its own read-only object (primitive-protos.ts);
+ *  - Number's constants are read-only numbers;
+ *  - the static methods are present and writable, but reading or calling
+ *    one the program has not replaced stops by name;
+ *  - any other key is absent, so `then`, `displayName` or `_name` probes
+ *    answer as in Node. */
+import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import type { DynBuilder } from "../dyn.js";
+import { SYM_HAS_INSTANCE } from "../om/layout.js";
 import { FN_NAME, FN_PROTO_MEMBERS, FN_SIG } from "./layout.js";
 
+export const CONV_FNS = ["String", "Number", "Boolean"] as const;
+export type ConvFn = (typeof CONV_FNS)[number];
+
+/** errorProto's first kind that is a primitive's prototype (String's, then
+ * Number's and Boolean's, as CONV_FNS orders them). */
+export const PRIM_PROTO = 4;
+
 /** Node 24's own static methods of each conversion function. */
-const STATIC_METHODS: Record<string, readonly string[]> = {
+const STATIC_METHODS: Record<ConvFn, readonly string[]> = {
   String: ["fromCharCode", "fromCodePoint", "raw"],
   Number: ["isFinite", "isInteger", "isNaN", "isSafeInteger", "parseFloat", "parseInt"],
   Boolean: [],
 };
 
-/** The other own members, beyond `name`, `length` and `prototype`. */
-const STATIC_VALUES: Record<string, readonly string[]> = {
-  String: [],
-  Number: [
-    "MAX_VALUE", "MIN_VALUE", "NaN", "NEGATIVE_INFINITY", "POSITIVE_INFINITY",
-    "MAX_SAFE_INTEGER", "MIN_SAFE_INTEGER", "EPSILON",
-  ],
-  Boolean: [],
-};
-
-/** Pushes whether the FUNC box in local 0 is the conversion function
- * `name`. */
-function pushIsConvFn(d: DynBuilder, c: Code, name: string): void {
-  d.fnPayload(c, (x) => x.localGet(0));
-  c.structGet(d.fnT(), FN_SIG);
-  c.i32Const(-2);
-  c.i32Eq();
-  c.ifResult(I32);
-  d.fnPayload(c, (x) => x.localGet(0));
-  c.structGet(d.fnT(), FN_NAME);
-  d.deps.lit(c, name);
-  c.call(d.deps.strEq());
-  c.else_();
-  c.i32Const(0);
-  c.end();
+/** A conversion function's own keys in Node's order. */
+export function convFnOwnNames(name: ConvFn): string[] {
+  return ["length", "name", "prototype", ...STATIC_METHODS[name], ...(name === "Number" ? NUMBER_CONSTANTS.map(([key]) => key) : [])];
 }
 
-/** keyGet, for a FUNC box in local 0 and the key in local 1: pushes whether
- * the box is a conversion function and the key is no member Node's has (a
- * well-known symbol's reserved key included: `instanceof` reads
- * Symbol.hasInstance and applies the default on undefined). */
-export function pushConvFnLacksKey(d: DynBuilder, c: Code): void {
-  const pushKeyIn = (keys: readonly string[]): void => {
-    c.i32Const(0);
-    for (const key of keys) {
+/** Number's constants: non-writable, non-enumerable, non-configurable. */
+const NUMBER_CONSTANTS: readonly (readonly [string, number])[] = [
+  ["MAX_VALUE", Number.MAX_VALUE],
+  ["MIN_VALUE", Number.MIN_VALUE],
+  ["NaN", NaN],
+  ["NEGATIVE_INFINITY", -Infinity],
+  ["POSITIVE_INFINITY", Infinity],
+  ["MAX_SAFE_INTEGER", Number.MAX_SAFE_INTEGER],
+  ["MIN_SAFE_INTEGER", Number.MIN_SAFE_INTEGER],
+  ["EPSILON", Number.EPSILON],
+];
+
+/** convFnKey's answers: the function is no conversion function, or what
+ * `key` is on it as Node creates it (before any write). */
+export const CONV_NOT = -1;
+export const CONV_ABSENT = 0;
+export const CONV_METHOD = 1;
+export const CONV_PROTOTYPE = 2;
+export const CONV_CONSTANT = 3;
+
+/** `%w.dyn.convFnOf(fn) → i32`: which conversion function a FUNC box is
+ * (an index into CONV_FNS), or -1. */
+export function convFnOf(d: DynBuilder): number {
+  return d.cached("convFnOf", [d.dynRef()], [I32], (idx) => {
+    const c = new Code();
+    d.fnPayload(c, (x) => x.localGet(0));
+    c.structGet(d.fnT(), FN_SIG);
+    c.i32Const(-2);
+    c.i32Eq();
+    c.ifVoid();
+    CONV_FNS.forEach((name, i) => {
+      d.fnPayload(c, (x) => x.localGet(0));
+      c.structGet(d.fnT(), FN_NAME);
+      d.deps.lit(c, name);
+      c.call(d.deps.strEq());
+      c.ifVoid();
+      c.i32Const(i);
+      c.return_();
+      c.end();
+    });
+    c.end();
+    c.i32Const(-1);
+    d.mb.setBody(idx, [], c.bytes());
+  });
+}
+
+/** `%w.dyn.convFnKey(fn, key) → i32`: CONV_NOT, or what `key` is on the
+ * conversion function (beyond `name` and `length`, which every function
+ * box answers itself). */
+export function convFnKey(d: DynBuilder): number {
+  return d.cached("convFnKey", [d.dynRef(), d.deps.strRef()], [I32], (idx) => {
+    const c = new Code();
+    const WHICH = 2;
+    const keyIs = (key: string): void => {
       c.localGet(1);
       d.deps.lit(c, key);
       c.call(d.deps.strEq());
-      c.i32Or();
-    }
-  };
-  // Every constructor box has these; the rest is per function.
-  pushKeyIn(["prototype", ...FN_PROTO_MEMBERS]);
-  c.ifResult(I32);
-  c.i32Const(0);
-  c.else_();
-  c.i32Const(0);
-  for (const name of ["String", "Number", "Boolean"]) {
-    pushIsConvFn(d, c, name);
-    c.ifResult(I32);
-    pushKeyIn([...STATIC_METHODS[name]!, ...STATIC_VALUES[name]!]);
-    c.i32Eqz();
-    c.else_();
-    c.i32Const(0);
+    };
+    const answerIf = (keys: readonly string[], answer: number): void => {
+      for (const key of keys) {
+        keyIs(key);
+        c.ifVoid();
+        c.i32Const(answer);
+        c.return_();
+        c.end();
+      }
+    };
+    c.localGet(0);
+    c.call(convFnOf(d));
+    c.localTee(WHICH);
+    c.i32Const(-1);
+    c.i32Eq();
+    c.ifVoid();
+    c.i32Const(CONV_NOT);
+    c.return_();
     c.end();
-    c.i32Or();
+    answerIf(["prototype"], CONV_PROTOTYPE);
+    CONV_FNS.forEach((name, i) => {
+      if (STATIC_METHODS[name].length === 0) return;
+      c.localGet(WHICH);
+      c.i32Const(i);
+      c.i32Eq();
+      c.ifVoid();
+      answerIf(STATIC_METHODS[name], CONV_METHOD);
+      if (name === "Number") answerIf(NUMBER_CONSTANTS.map(([key]) => key), CONV_CONSTANT);
+      c.end();
+    });
+    c.i32Const(CONV_ABSENT);
+    d.mb.setBody(idx, [I32], c.bytes());
+  });
+}
+
+/** Pushes whether convFnKey(local 0, local 1) is one of `answers`. */
+export function pushConvFnKeyIs(d: DynBuilder, c: Code, ...answers: number[]): void {
+  answers.forEach((a, i) => {
+    c.localGet(0);
+    c.localGet(1);
+    c.call(convFnKey(d));
+    c.i32Const(a);
+    c.i32Eq();
+    if (i > 0) c.i32Or();
+  });
+}
+
+/** For a FUNC box in local 0: returns the prototype object of String,
+ * Number or Boolean when it is one of them. Needs the object model. */
+export function emitConvFnPrototype(d: DynBuilder, c: Code): void {
+  CONV_FNS.forEach((_, i) => {
+    c.localGet(0);
+    c.call(convFnOf(d));
+    c.i32Const(i);
+    c.i32Eq();
+    c.ifVoid();
+    c.call(d.errorProto(PRIM_PROTO + i));
+    c.return_();
+    c.end();
+  });
+}
+
+/** Pushes whether the key in local 1 is one of `keys`. */
+export function pushKeyIn(d: DynBuilder, c: Code, keys: readonly string[]): void {
+  keys.forEach((key, i) => {
+    c.localGet(1);
+    d.deps.lit(c, key);
+    c.call(d.deps.strEq());
+    if (i > 0) c.i32Or();
+  });
+}
+
+/** Pushes the constant the key in local 1 names, as a dynamic value (the
+ * caller checked CONV_CONSTANT). */
+export function pushConvFnConstant(d: DynBuilder, c: Code): void {
+  for (const [key, value] of NUMBER_CONSTANTS) {
+    c.localGet(1);
+    d.deps.lit(c, key);
+    c.call(d.deps.strEq());
+    c.ifVoid();
+    d.boxNum(c, (x) => x.f64Const(value));
+    c.return_();
+    c.end();
   }
-  c.end();
+  c.unreachable();
+}
+
+/** `%w.dyn.fnInherits(key) → i32`: does Function.prototype or
+ * Object.prototype have `key` (what `in` answers for a key the function
+ * does not own)? Symbol.hasInstance included. */
+function fnInherits(d: DynBuilder): number {
+  return d.cached("fnInherits", [d.deps.strRef()], [I32], (idx) => {
+    const c = new Code();
+    [...new Set(["name", "length", ...FN_PROTO_MEMBERS, SYM_HAS_INSTANCE])].forEach((m, i) => {
+      c.localGet(0);
+      d.deps.lit(c, m);
+      c.call(d.deps.strEq());
+      if (i > 0) c.i32Or();
+    });
+    d.mb.setBody(idx, [], c.bytes());
+  });
+}
+
+/** `%w.dyn.fnHas(fn, key) → i32`: `key in fn` for a FUNC box. */
+export function fnHas(d: DynBuilder): number {
+  return d.cached("fnHas", [d.dynRef(), d.deps.strRef()], [I32], (idx) => {
+    const c = new Code();
+    c.localGet(1);
+    c.call(fnInherits(d));
+    c.ifVoid();
+    c.i32Const(1);
+    c.return_();
+    c.end();
+    c.localGet(0);
+    c.localGet(1);
+    c.call(d.hasOwn());
+    d.mb.setBody(idx, [], c.bytes());
+  });
 }
 
 /** A method call on the FUNC box in local 0, after its own members: a
  * static method of a conversion function stops by name, never Node's
  * "is not a function". Emits nothing for a method none of them has. */
 export function emitConvFnStaticCallFence(d: DynBuilder, c: Code, method: string): void {
-  for (const name of ["String", "Number", "Boolean"]) {
-    if (!STATIC_METHODS[name]!.includes(method)) continue;
-    pushIsConvFn(d, c, name);
+  CONV_FNS.forEach((name, i) => {
+    if (!STATIC_METHODS[name].includes(method)) return;
+    c.localGet(0);
+    c.call(convFnOf(d));
+    c.i32Const(i);
+    c.i32Eq();
     c.ifVoid();
     d.deps.fence(c, (x) => d.deps.lit(x, `calling '${name}.${method}' through a dynamic value that holds ${name} is not supported yet`));
     c.refNull(d.dynT());
     c.return_();
     c.end();
-  }
+  });
 }

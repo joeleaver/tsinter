@@ -48,6 +48,8 @@ import {
   irHasReservedKeyLit,
   moduleHasIdentityKeys,
   zoneFreeDateLiteral,
+  isConvFnClosure,
+  isDynPrototypeRead,
   isObjModelNode,
   isIslandObjectCreate,
 } from "./ir-facts.js";
@@ -106,7 +108,7 @@ export const ASSEMBLER_INIT_FIELDS = [
   "netCallFunc", "tlsModule", "caSetModule", "dgramModule", "tlsCallFunc", "randomFunc",
   "sleepFunc", "sigCallFunc", "watchCallFunc", "stdinCallFunc", "fetchCallFunc", "tzCallFunc",
   "needsExitDrain", "usesExitCode", "needsUnhandledRejectionDispatch",
-  "needsRejectionHandledDispatch", "needsListenerLoopTerm", "alsLive", "domexLive", "objModelLive",
+  "needsRejectionHandledDispatch", "needsListenerLoopTerm", "alsLive", "domexLive", "objModelLive", "fnAdaptersLive",
   "globalBoxLive", "objCreateLive", "nullProtoLive", "accessorsLive", "tplLive", "typedDynLive",
   "bytesMarkLive", "bytesCtorLive", "urlDynLive", "regexIslandLive", "inspHiddenLive",
   "dynValuesLive", "builtinObjLive", "viewsLive", "viewIntegLive", "viewInhLive", "cursorGlobal",
@@ -414,7 +416,11 @@ export function initAssembler(asm: AssemblerInit, mod: WModule): void {
   // Unit A2: the island's `Object.create(...)` (jsOp callMethod over
   // globalGet("Object")) can build a null-prototype object or a linked
   // one; both readers' refusals are installed only where it appears.
-  asm.objModelLive = (mod as { objModel?: true }).objModel === true || asm.irNodeReachable(mod, (rec) => isObjModelNode(rec));
+  // GH #647: so does String, Number or Boolean taken as a value where a
+  // dynamic `prototype` is read: each has its own prototype object.
+  asm.objModelLive = (mod as { objModel?: true }).objModel === true || asm.irNodeReachable(mod, (rec) => isObjModelNode(rec)) ||
+    (asm.irNodeReachable(mod, isConvFnClosure) && asm.irNodeReachable(mod, isDynPrototypeRead));
+  asm.fnAdaptersLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "closure" && rec["identityOriginal"] !== undefined);
   // Units U3 + U4 (review): globalThis taken as a dynamic value — every
   // reflection helper stops on its box (dyn.globalReflectGuard).
   asm.globalBoxLive = asm.objModelLive && asm.irNodeReachable(mod, (rec) => {

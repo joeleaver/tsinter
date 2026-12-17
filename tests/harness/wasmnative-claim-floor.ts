@@ -1329,4 +1329,7 @@ export const CLAIM_FLOOR: readonly string[] = [
   "3212-parse-int-any.ts",
   "3213-parse-int-any-bigint.ts",
   "3214-parse-int-js-conversions.js",
+  "3260-conversion-fn-own-properties.ts",
+  "3261-conversion-fn-prototype-object.ts",
+  "3262-conversion-fn-in-a-union-list.ts",
 ];

@@ -5,7 +5,9 @@
 import { Code } from "../code.js";
 import { emitFlatCast } from "../stringsb/flat.js";
 import { F64, I32 } from "../module.js";
-import { DK, DYN_KIND, DYN_REF, FN_CLOS, FN_PROTO } from "./layout.js";
+import { DK, DYN_KIND, DYN_REF, FN_CLOS, FN_PROTO, FN_SIG } from "./layout.js";
+import { fnSet } from "./fn-set.js";
+import { CONV_CONSTANT, CONV_METHOD, CONV_PROTOTYPE, convFnOf, fnHas, pushConvFnKeyIs } from "./conv-fn-members.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -25,10 +27,9 @@ export const dynHasKeyPart = {
    * which S015 names as the forms that work — answering false for them
    * would contradict the register's own stated boundary. That reads as an
    * omission rather than a stance, so this lane matches NODE (verified:
-   * Node answers true for `name` and `length` on a function, false for
-   * any other own key, and `"call" in f` stays false here because `call`
-   * is a PROTOTYPE member, which is S015's divergence and not this
-   * arm's). The C lane lacks both arms today; the convergence is
+   * Node answers true for `name` and `length` on a function; `call` is
+   * a PROTOTYPE member, which `in` finds through fnHas and this own-key
+   * test does not). The C lane lacks both arms today; the convergence is
    * task-tracked, and matching Node REMOVES a divergence rather than
    * adding one, so there is nothing to register here. */
   hasOwn(): number {
@@ -227,6 +228,36 @@ export const dynHasKeyPart = {
         c.i32Const(0);
         c.end();
         c.i32Or();
+        // GH #647: what String, Number and Boolean own (conv-fn-members.ts)
+        pushConvFnKeyIs(this, c, CONV_METHOD, CONV_PROTOTYPE, CONV_CONSTANT);
+        c.i32Or();
+        // Another built-in constructor read from a dynamic value
+        // (`[].constructor`): which statics it owns is not recorded, so a
+        // key the box lacks stops by name, as reading it does.
+        c.localTee(R);
+        c.i32Eqz();
+        this.fnPayload(c, (x) => x.localGet(0));
+        c.structGet(this.fnT(), FN_SIG);
+        c.i32Const(-2);
+        c.i32Eq();
+        c.i32And();
+        c.localGet(0);
+        c.call(convFnOf(this));
+        c.i32Const(-1);
+        c.i32Eq();
+        c.i32And();
+        c.ifVoid();
+        c.localGet(1);
+        this.deps.lit(c, "prototype");
+        c.call(this.deps.strEq());
+        c.ifVoid();
+        c.i32Const(1);
+        c.return_();
+        c.end();
+        this.deps.fence(c, (x) =>
+          this.deps.lit(x, "'in' or Object.hasOwn on a constructor read from a dynamic value (`x.constructor`) is not supported yet"));
+        c.end();
+        c.localGet(R);
         // GH #86 review: Node's ordinary functions OWN `prototype` and
         // arrows and methods do not. A box built from a function of known
         // kind answers (FN_PROTO); one that crossed anonymously fences
@@ -302,6 +333,16 @@ export const dynHasKeyPart = {
         c.ifVoid();
         c.return_();
         c.end();
+      }
+      if (!this.objModelLive) {
+        // (with the object model the flag below tells keySet's arm)
+        this.arm(c, K, [DK.FUNC], () => {
+          c.localGet(0);
+          c.localGet(1);
+          c.localGet(2);
+          c.i32Const(1);
+          c.call(fnSet(this));
+        });
       }
       if (this.objModelLive) {
         // Units U3 + U4: the write's rejections are silent (om.set reads
@@ -403,6 +444,13 @@ export const dynHasKeyPart = {
           x.call(this.deps.concat());
         });
         c.i32Const(0);
+      });
+      // GH #647: a function's own members, then Function.prototype's and
+      // Object.prototype's.
+      this.arm(c, K, [DK.FUNC], () => {
+        c.localGet(0);
+        c.localGet(1);
+        c.call(fnHas(this));
       });
       if (this.handleLive()) {
         this.arm(c, K, [DK.HANDLE], () => {

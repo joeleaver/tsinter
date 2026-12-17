@@ -5,6 +5,7 @@ import { DK, DYN_KIND, FN_CLOS } from "../dynb/layout.js";
 import { emitDeleteElement } from "../dyn-array.js";
 import { I32 } from "../module.js";
 import { F_NC } from "./layout.js";
+import { CONV_CONSTANT, CONV_METHOD, CONV_PROTOTYPE, pushConvFnKeyIs, pushKeyIn } from "../dynb/conv-fn-members.js";
 import type { ObjModel } from "../objmodel.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -136,6 +137,21 @@ export const omDeletePart = {
           c.i32Const(1);
         });
         this.k.arm(c, K, [DK.FUNC], () => {
+          // A function's `name` and `length`, and a static method of String,
+          // Number or Boolean, go for good in Node: the box would answer
+          // them again, so the delete stops by name, replaced or not.
+          pushKeyIn(this.d, c, ["name", "length"]);
+          pushConvFnKeyIs(this.d, c, CONV_METHOD);
+          c.i32Or();
+          c.ifVoid();
+          this.k.deps.fence(c, (x) => {
+            this.lit(x, "deleting a function's '");
+            x.localGet(1);
+            this.concat(x);
+            this.lit(x, "' is not supported yet");
+            this.concat(x);
+          });
+          c.end();
           this.d.fnPayload(c, (x) => x.localGet(0));
           c.structGet(this.d.fnT(), FN_CLOS);
           c.call(this.k.fnPropsFind());
@@ -148,18 +164,29 @@ export const omDeletePart = {
             c.localSet(O);
             delFrom((x) => {
               x.localGet(0);
-              x.call(this.ctorNameOf());
+              x.call(this.d.toStr());
             });
           }
           c.end();
-          for (const nm of ["name", "length", "prototype"]) {
-            c.localGet(1);
-            this.lit(c, nm);
-            c.call(this.k.deps.strEq());
-            c.ifVoid();
-            this.k.deps.fence(c, (x) => this.lit(x, `deleting a function's '${nm}' is not supported yet`));
-            c.end();
-          }
+          pushConvFnKeyIs(this.d, c, CONV_PROTOTYPE, CONV_CONSTANT);
+          c.ifVoid();
+          this.reject(c, (x) => {
+            this.lit(x, "Cannot delete property '");
+            x.localGet(1);
+            this.concat(x);
+            this.lit(x, "' of ");
+            this.concat(x);
+            x.localGet(0);
+            x.call(this.d.toStr());
+            this.concat(x);
+          });
+          c.i32Const(0);
+          c.return_();
+          c.end();
+          pushKeyIn(this.d, c, ["prototype"]);
+          c.ifVoid();
+          this.k.deps.fence(c, (x) => this.lit(x, "deleting a function's 'prototype' is not supported yet"));
+          c.end();
           c.i32Const(1);
         });
         this.k.arm(c, K, [DK.ARR], () => {

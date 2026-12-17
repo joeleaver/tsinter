@@ -120,6 +120,46 @@ console.log(h.e.constructor === JSON.parse("5").constructor, h.e.constructor.nam
     },
   },
   {
+    id: "CONV-12 a constant read, whole and destructured",
+    files: {
+      "main.ts": `const S: any = Number;
+console.log(S.MAX_SAFE_INTEGER, S["EPSILON"], S.NaN);
+const { MIN_SAFE_INTEGER } = S;
+console.log(MIN_SAFE_INTEGER);`
+    }
+  },
+  {
+    id: "CONV-14 the prototype read",
+    files: {
+      "main.ts": `const S: any = Number;
+console.log(typeof S.prototype, S.prototype === Number.prototype, S.prototype);`
+    }
+  },
+  {
+    // Sloppy code (a CommonJS file): a refused write or delete is silent.
+    id: "CONV-17 writes and deletes in a sloppy CommonJS file",
+    files: {
+      "main.js": `const N = JSON.parse("1").constructor;
+N.name = "x"; N.length = 7; N.prototype = 1; N.NaN = 1;
+console.log(N.name, N.length, typeof N.prototype, N.NaN);
+console.log(delete N.prototype, delete N.MAX_VALUE, delete N.absent, N.MAX_VALUE);
+N.isInteger = 5; N.extra = 1;
+console.log(N.isInteger, Object.keys(N), N);
+try { Object.assign(N, { name: "x" }); } catch (e) { console.log(e.message); }
+console.log("isNaN" in N, "call" in N, N.hasOwnProperty("isNaN"), N.hasOwnProperty("call"), N instanceof Function);`
+    }
+  },
+  {
+    id: "CONV-18 a program's own function: instanceof, in, writes",
+    files: {
+      "main.ts": `const f: any = function named(a: any) { return a; };
+const F: any = Function;
+console.log(f instanceof F, "call" in f, "name" in f, "nope" in f, Object.hasOwn(f, "call"));
+f.extra = 1; Object.assign(f, { more: 2 });
+console.log(Object.keys(f), f.propertyIsEnumerable("extra"), f.propertyIsEnumerable("name"), f);`
+    }
+  },
+  {
     id: "CONV-11 the same keys in a JavaScript source",
     files: {
       "main.js": `const h = JSON.parse("{}");
@@ -165,9 +205,16 @@ describe("conversion-function shapes that stop by name", () => {
     await checkFenced(scratch, row, "wasm-native", "before\n", "constructing a builtin read as a function value");
   }, 600_000);
   test.for([
-    ["CONV-12 a static value", "S.MAX_SAFE_INTEGER", "reading 'MAX_SAFE_INTEGER' of a constructor read from a dynamic value"],
     ["CONV-13 a static method called", "S.isInteger(5)", "calling 'Number.isInteger' through a dynamic value that holds Number"],
-    ["CONV-14 the prototype read", "typeof S.prototype", "reading 'prototype' of a constructor read from a dynamic value"],
+    ["CONV-21 a static method read", "S.isInteger", "reading 'isInteger' of a constructor read from a dynamic value"],
+    ["CONV-22 an inherited method read", "S.call", "'Function.prototype.call' on an island value"],
+    ["CONV-23 a method read off the prototype", "S.prototype.toFixed", "reading a member of String.prototype, Number.prototype or Boolean.prototype"],
+    ["CONV-24 `in` on the prototype", `"toFixed" in S.prototype`, "'in' on String.prototype, Number.prototype or Boolean.prototype"],
+    ["CONV-25 a member assigned on the prototype", "(S.prototype.extra = 1)", "assigning a member of String.prototype, Number.prototype or Boolean.prototype"],
+    ["CONV-26 the prototype to JSON", "JSON.stringify(S.prototype)", "reading a member of String.prototype, Number.prototype or Boolean.prototype"],
+    ["CONV-27 %s of the prototype", `"%s", S.prototype`, "util.format's %s over String.prototype, Number.prototype or Boolean.prototype"],
+    ["CONV-28 %o of the prototype", `"%o", S.prototype`, "util.format %o of String.prototype, Number.prototype or Boolean.prototype"],
+    ["CONV-29 a static of another built-in constructor", `"isArray" in JSON.parse("[]").constructor`, "'in' or Object.hasOwn on a constructor read from a dynamic value"],
   ] as const)("%s", async ([id, expr, fence]) => {
     const row: Row = { id, files: { "main.ts": `const S: any = Number;\nconsole.log("before");\nconsole.log(${expr});` } };
     await checkFenced(scratch, row, "wasm-native", "before\n", fence);

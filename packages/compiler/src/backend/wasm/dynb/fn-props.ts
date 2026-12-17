@@ -97,6 +97,11 @@ export const dynFnPropsPart = {
         const head = this.fnPropsHead();
         const c = new Code();
         const N = 1;
+        if (this.fnIdentOf !== null) {
+          c.localGet(0);
+          this.pushFnIdent(c);
+          c.localSet(0);
+        }
         c.globalGet(head);
         c.localSet(N);
         c.block();
@@ -154,6 +159,7 @@ export const dynFnPropsPart = {
         this.pushNewObj(c, false);
         c.localSet(HID_T);
         c.localGet(0);
+        this.pushFnIdent(c);
         this.boxObj(c, (x) => x.localGet(ENUM_T));
         this.boxObj(c, (x) => x.localGet(HID_T));
         c.globalGet(head);

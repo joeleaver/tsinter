@@ -136,6 +136,7 @@ import { TplFrozen } from "./tpl-frozen.js";
 import { ErrOwnKeys } from "./err-own.js";
 import { Shapes } from "./shapes.js";
 import { ProtoIc } from "./proto-ic.js";
+import type { Code } from "./code.js";
 import { ModuleBuilder } from "./module.js";
 import type { DynDeps } from "./dynb/deps.js";
 import { installPart } from "../../partial-class/install-part.js";
@@ -337,6 +338,18 @@ export class DynBuilder {
    * them (errProtoGuard). */
   errProtoLive = false;
   errProtoGl: (number | null)[] = [null, null, null, null];
+
+  /** Set by the emitter where a typed closure can be an adapter around the
+   * function the program wrote (a widened signature, GH #647): the
+   * `(eqref) → eqref` that answers the function under the adapters. A
+   * FUNC box keeps the adapter in FN_CLOS, the one its thunk calls, so
+   * every identity question asks through pushFnIdent. */
+  fnIdentOf: (() => number) | null = null;
+
+  /** FN_CLOS on the stack → the JS function's identity. */
+  pushFnIdent(c: Code): void {
+    if (this.fnIdentOf !== null) c.call(this.fnIdentOf());
+  }
 
   /** Units U3 + U4 (review): set by the emitter when the program takes
    * `globalThis` as a dynamic value (om.builtinValue), before any helper

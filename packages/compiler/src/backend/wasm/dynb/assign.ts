@@ -95,8 +95,9 @@ export const dynAssignPart = {
       if (!except) {
         // GH #214 H2: onto an array, member by member through keySet
         // (index keys write through, past the end leaving holes; any other
-        // key stops by name, S016).
-        this.arm(c, K, [DK.ARR], () => {
+        // key stops by name, S016). Onto a function the same way: its
+        // read-only `name` throws, any other key lands (fn-set.ts).
+        this.arm(c, K, [DK.ARR, DK.FUNC], () => {
           c.localGet(0);
           c.localGet(1);
           c.call(assignArr(this));
