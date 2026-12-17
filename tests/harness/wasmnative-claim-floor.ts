@@ -1317,4 +1317,7 @@ export const CLAIM_FLOOR: readonly string[] = [
   "996-fs-rc-stress.ts",
   "997-fs-modules/main.ts",
   "998-process-env.ts",
+  // Narrowing unit N4b: `&&` of a union, writes and destructuring on a
+  // record union's shared member, JSON of `T | undefined`.
+  "3210-union-value-lowerings.ts",
 ];
