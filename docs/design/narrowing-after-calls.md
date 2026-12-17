@@ -487,6 +487,21 @@ switch, so they are not LOST. Widening makes `c.n` a checker error on `unknown`;
 to `D1`; the D2 then stops. To make them right, a read would have to be put back only as far as the member's
 declaring class (`x as B`), which is a new mechanism and Joe's decision.
 
+**N4c, the plan (2026-12-17).** Six of the seven causes above, 40 of the 47 programs. The seventh (the 7 random
+programs that read a member only the narrowed arm has) and `x as B` put-back wait for Joe. Four PRs, independent of
+each other, each from `develop`:
+
+| PR | what | programs |
+|---|---|---|
+| **a** | the overlay widens two reads it kept checked: an optional chain's head (the copy takes the whole chain, `((x = x as any), x?.n)`) and a shorthand (`{ x }` is written `{ x: ((x = x as any), x) }`; a shorthand's default, `({ v = x } = q)`, is an ordinary read) | 12 + 7 |
+| **b** | #307: an object rest of a base-typed class instance keeps the keys a subclass adds, instead of S125's stop | 6 |
+| **c** | `===`/`!==` between two record-union values; and `x!` passed where the slot takes null, which is no conversion (`!` does nothing in JavaScript) | 12 + 1 |
+| **d** | `.length`, index reads and `for…of` on a union of arrays (`A[] \| B[]`) | 2 |
+
+What a widened read then asks of lowering (an optional chain over a union that cannot be null, for example) belongs
+to the PR that widens it. Each PR's rows compare with Node on both lanes, with the overlay on and off. The whole
+gate runs after the last one: the target is 7 LOST, 0 failures.
+
 **After #300 (2026-12-03).** The #300 fix tests class identity, not layout, so 16 programs of the replaced sweep
 that were right only because D1 and D2 share a layout now stop by name (S115). They are `unk-cls` and `any-cls`
 crossed with `copy-com|mod`, `copy-com|this`, `copy-noread|mod`, `copy-noread|this` and
