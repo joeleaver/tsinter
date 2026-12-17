@@ -14471,7 +14471,8 @@ interface, or an interface that extends it; the roots among them (no
 ancestor class implements it too) must be exactly one, a non-generic class.
 The rule applies only where the record copy cannot serve: C satisfies some
 member of the interface through a method or an accessor. A data-only
-interface over plain fields keeps its record. And where the interface has a
+interface over plain fields keeps its record, unless the program asks its
+values for their class (below). And where the interface has a
 record form, the rule applies only when the program converts an instance of
 C (or a subclass) into the interface somewhere: an argument, initializer,
 return, array element or assignment whose contextual type is the interface,
@@ -14483,6 +14484,21 @@ way (inferred through a generic call, a shorthand property `{ c }`, or an
 operand of `satisfies`) keeps the record too, and that conversion refuses
 as a copy, as before S157. A program interface declared
 in a `.d.ts` file is covered once that file is the program's own.
+
+A data-only interface is its sole class too where the program asks one of
+its values `x instanceof C`, with C that class, a subclass or an ancestor
+(amendment, Playweft's `parent instanceof Spawned`): a record copied from
+an instance cannot answer. This holds only while nothing else is seen to
+enter the interface. Where an object literal, a value of another type or a
+dynamic value converts into it, the interface keeps its record: `instanceof`
+on that record is `false`, exactly so for a value built as one, and a C
+instance converting to it is a copy whose class is asked, which refuses or
+stops by name (S125 (b), (c)), or is shared by a per-call instance (S125
+(a)). Every such program was refused before, at the `instanceof`. The same
+answer serves any record, alone or as an arm of a union beside classes,
+arrays and primitives, and `#x in v`, which asks for the declaring class.
+A class with its own static `Symbol.hasInstance`, or one descending from a
+builtin, is still refused there.
 
 The divergences, all stops by name where Node runs on:
 
@@ -14524,7 +14540,10 @@ on both lanes against Node, and
 `packages/compiler/test/wasm-sole-class-iface.test.ts` (each refusal and
 its message, the look-alike stop after a real instance crossed with its
 identity, on both lanes, the validator row, and a records-only program
-that keeps the record).
+that keeps the record); for `instanceof` on data interfaces and records,
+corpus `3220`–`3222` and
+`packages/compiler/test/wasm-instanceof-records.test.ts` (exact rows and
+every refused or stopped copy, on both lanes).
 
 ## S158 — Object.defineProperty onto an array or tuple with a run-time key that names an element or an inherited member stops by name *(wasm and wasm-native)*
 

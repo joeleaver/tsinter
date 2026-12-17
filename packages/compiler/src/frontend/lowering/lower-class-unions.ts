@@ -1,5 +1,6 @@
 /* Unions of two or more classes (GH #171): `instanceof` against a program
- * class, narrowing to a class the union does not list, and member reads,
+ * class (answered here for every union of program values, and for a plain
+ * record), narrowing to a class the union does not list, and member reads,
  * writes and calls through a union (or the part of one) tsc narrowed to.
  *
  * Every function here answers only where the lowering was about to refuse,
@@ -19,6 +20,7 @@ import * as ts from "../ts7/adapter.js";
 import { isClassUnion } from "../../ir/class-unions.js";
 import { BOOL, isUnitType, typeEquals, typeKey, unionFuncSetArmsOk, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
+import { isJsSourceFileName } from "../shared.js";
 import { pureReemittable } from "./exprs/operands.js";
 import type { ClassInfo } from "./classes/class-info.js";
 import type { Lowerer } from "./lowerer.js";
@@ -54,19 +56,19 @@ function overOnce(L: Lowerer, value: IrExpr, f: (read: IrExpr) => IrExpr | null)
  * in TypeScript, on a WasmGC lane (the legacy C and LLVM emitters box a
  * class arm as the static type names it). Null otherwise. */
 function classUnionArms(L: Lowerer, t: IrType | null, loc: SrcLoc): readonly IrType[] | null {
-  if (t?.kind !== "union" || /\.[cm]?jsx?$/.test(loc.file)) return null;
+  if (t?.kind !== "union" || isJsSourceFileName(loc.file)) return null;
   const arms = L.unions.get(t.unionId)?.arms;
   return arms !== undefined && isClassUnion(arms) ? arms : null;
 }
 
 /** `value`'s payload at arm `tag`. */
-function armOf(unionId: string, tag: number, value: IrExpr, type: IrType, loc: SrcLoc): IrExpr {
-  return { kind: "unionNarrow", unionId, tag, value, type, classUnion: true, loc };
+function armOf(unionId: string, tag: number, value: IrExpr, type: IrType, loc: SrcLoc, marked = true): IrExpr {
+  return { kind: "unionNarrow", unionId, tag, value, type, ...(marked ? { classUnion: true } : {}), loc };
 }
 
 /** Is `value` at arm `tag`? */
-function atArm(unionId: string, tag: number, value: IrExpr, loc: SrcLoc): IrExpr {
-  return { kind: "unionIsTag", unionId, tag, negated: false, value, type: BOOL, classUnion: true, loc };
+function atArm(unionId: string, tag: number, value: IrExpr, loc: SrcLoc, marked = true): IrExpr {
+  return { kind: "unionIsTag", unionId, tag, negated: false, value, type: BOOL, ...(marked ? { classUnion: true } : {}), loc };
 }
 
 export const isOrBelow = (L: Lowerer, sub: string, sup: string): boolean => sub === sup || L.isSubclassOf(sub, sup);
@@ -79,6 +81,15 @@ export function nearestClassArm(L: Lowerer, unionId: string, className: string):
     if (tag >= 0) return tag;
   }
   return -1;
+}
+
+/** The one class arm of a union that is no class union, where it holds
+ * `className`'s instances as an ancestor; null otherwise. */
+export function soleAncestorArm(L: Lowerer, unionId: string, className: string): { tag: number; type: IrType } | null {
+  const arms = L.unions.get(unionId)?.arms;
+  if (arms === undefined || isClassUnion(arms)) return null;
+  const tag = nearestClassArm(L, unionId, className);
+  return tag < 0 ? null : { tag, type: arms[tag]! };
 }
 
 /** A union value narrowed to a class that has no arm of its own (`x: Base
@@ -95,45 +106,58 @@ export function narrowToClassArm(L: Lowerer, value: IrExpr, className: string): 
   return typeEquals(arm, type) ? payload : { kind: "downcast", value: payload, classUnion: true, type, loc: value.loc };
 }
 
-/** `left instanceof target` over a union: per arm, the static class graph
- * answers (unrelated classes and primitives: false; the target or a
- * descendant: true) and only the nearest ancestor arm needs the run-time
- * test. Null when an arm's values cannot be judged this way (records,
- * dynamic values, builtin containers of a class that extends one) — the
- * caller keeps its refusal. */
+/** `left instanceof target` over a union or a record: per arm, the static
+ * class graph answers (unrelated classes, primitives and records: false;
+ * the target or a descendant: true) and only the nearest ancestor arm
+ * needs the run-time test. Null when an arm's values cannot be judged this
+ * way (dynamic values, builtin containers and records of a class that
+ * extends a builtin) — the caller keeps its refusal.
+ *
+ * A record arm's `false` is exact for every value built as that record. A
+ * class instance COPIED into it (S125) would answer wrongly, so the arm is
+ * noted as class-observed: the width judge refuses a typed copy
+ * (judge-width-sites.ts), and the dynamic one refuses or stops a crossing
+ * that would bring an instance in (judge-dyn-sites.ts). */
 export function classUnionInstanceOf(L: Lowerer, left: IrExpr, target: ClassInfo, loc: SrcLoc): IrExpr | null {
-  if (left.type.kind !== "union" || classUnionArms(L, left.type, loc) === null) return null;
-  const unionId = left.type.unionId;
-  const def = L.unions.get(unionId);
-  if (!def) return null;
+  if (isJsSourceFileName(loc.file)) return null;
+  const arms = left.type.kind === "union" ? L.unions.get(left.type.unionId)?.arms : left.type.kind === "record" ? [left.type] : undefined;
+  if (arms === undefined) return null;
   const name = target.def.name;
-  const near = nearestClassArm(L, unionId, name);
   const yes: number[] = [];
-  for (const [i, arm] of def.arms.entries()) {
+  const records: IrType[] = [];
+  for (const [i, arm] of arms.entries()) {
     if (arm.kind === "object") {
       if (isOrBelow(L, arm.className, name)) yes.push(i);
+    } else if (arm.kind === "record" && programRooted(target)) {
+      records.push(arm);
     } else if (!PRIMITIVE_ARMS.has(arm.kind) && !(BUILTIN_ARMS.has(arm.kind) && programRooted(target))) {
       return null;
     }
   }
+  L.classObservedTypes.push(...records);
+  const no: IrExpr = { kind: "boolLit", value: false, type: BOOL, loc };
+  if (left.type.kind !== "union") return overOnce(L, left, () => no);
+  const unionId = left.type.unionId;
+  const near = nearestClassArm(L, unionId, name);
+  const marked = isClassUnion(arms);
   return overOnce(L, left, (read): IrExpr => {
-    const tests: IrExpr[] = yes.map((tag) => atArm(unionId, tag, read, loc));
+    const tests: IrExpr[] = yes.map((tag) => atArm(unionId, tag, read, loc, marked));
     if (near >= 0 && !yes.includes(near)) {
-      const arm = def.arms[near]!;
+      const arm = arms[near]!;
       tests.push({
         kind: "logical",
         op: "&&",
-        left: atArm(unionId, near, read, loc),
-        right: { kind: "instanceOf", value: armOf(unionId, near, read, arm, loc), className: name, type: BOOL, loc },
+        left: atArm(unionId, near, read, loc, marked),
+        right: { kind: "instanceOf", value: armOf(unionId, near, read, arm, loc, marked), className: name, type: BOOL, loc },
         type: BOOL,
         loc,
       });
     }
-    const no: IrExpr = { kind: "boolLit", value: false, type: BOOL, loc };
     if (tests.length === 0) {
-      // Every arm answers false. The test stays, as the construct that turns
-      // the program's class-union checks on (`overOnce` runs the operand).
-      return { kind: "logical", op: "&&", left: atArm(unionId, 0, read, loc), right: no, type: BOOL, loc };
+      // Every arm answers false. Over a class union the test stays, as the
+      // construct that turns the program's class-union checks on
+      // (`overOnce` runs the operand).
+      return marked ? { kind: "logical", op: "&&", left: atArm(unionId, 0, read, loc), right: no, type: BOOL, loc } : no;
     }
     return tests.reduce((l, r): IrExpr => ({ kind: "logical", op: "||", left: l, right: r, type: BOOL, loc }));
   });

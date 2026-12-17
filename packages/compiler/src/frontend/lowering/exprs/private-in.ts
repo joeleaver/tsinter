@@ -1,8 +1,9 @@
 /* `#x in obj` (lowerPrivateIn). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, DYN, IrExpr, IrStmt, STRING, SrcLoc } from "../../../ir/nodes.js";
+import { BOOL, DYN, IrExpr, IrStmt, IrType, STRING, SrcLoc, isUnitType } from "../../../ir/nodes.js";
 import type { ClassInfo } from "../classes/class-info.js";
+import { PRIMITIVE_ARMS, classUnionInstanceOf } from "../lower-class-unions.js";
 import { dynInstanceOfProgramClass } from "./instanceof.js";
 import { asDynOperand } from "./unary.js";
 import { privateNameOwner } from "./private-guard.js";
@@ -132,11 +133,15 @@ import { privateNameOwner } from "./private-guard.js";
     // brand is the declaring class's run-time instance test.
     const dynBrand = dynPrivateIn(L, expr, pname, recv, info, loc);
     if (dynBrand !== null) return dynBrand;
+    // A mixed union (`#x in v`, v: C | Other | [number, number] | null) or a
+    // plain record: instanceof's answer for the declarer.
+    const mixed = mixedPrivateIn(L, pname, recv, info, loc);
+    if (mixed !== null) return mixed;
     if (recv.type.kind !== "object") {
       L.unsupported(
         "SC1090",
         expr,
-        `'${pname} in …' on '${L.fmt(recv.type)}' receivers (only class-instance receivers — and unions of classes below or beside the declarer — have a static brand answer; narrow first)`,
+        `'${pname} in …' on '${L.fmt(recv.type)}' receivers (only class instances, records and unions of those with arrays and primitives have a static brand answer; narrow first)`,
       );
     }
     const lhsName = recv.type.className;
@@ -173,6 +178,56 @@ function dynPrivateIn(L: Lowerer, expr: ts.BinaryExpression, pname: string, recv
   return dynInstanceOfProgramClass(L, guarded, info, loc);
 }
 
+/** `#x in v` over a union or a record: the brand is the declaring class's
+ * (lowerPrivateIn), so the arms answer as they do `instanceof` it
+ * (lower-class-unions.ts), a record built as one holding none. tsc keeps
+ * the primitives out by narrowing, which a write it does not track can
+ * undo: those arms take Node's TypeError. Null where no arm test answers. */
+function mixedPrivateIn(L: Lowerer, pname: string, recv: IrExpr, info: ClassInfo, loc: SrcLoc): IrExpr | null {
+  if (recv.type.kind === "record") return classUnionInstanceOf(L, recv, info, loc);
+  if (recv.type.kind !== "union") return null;
+  const arms = L.unions.get(recv.type.unionId)?.arms ?? [];
+  if (arms.some((a) => a.kind === "symbol")) return null;
+  const primitives = arms.flatMap((arm, tag) => (PRIMITIVE_ARMS.has(arm.kind) ? [{ arm, tag }] : []));
+  const operand: IrExpr = primitives.length === 0 ? recv
+    : { kind: "call", callee: unionInGuard(L, pname, recv.type, primitives, loc), args: [recv], type: recv.type, loc };
+  return classUnionInstanceOf(L, operand, info, loc);
+}
+
+/** `Cannot use 'in' operator to search for '#x' in <text>`, thrown. */
+function throwNoObject(pname: string, text: IrExpr, loc: SrcLoc): IrStmt {
+  const message: IrExpr = {
+    kind: "strConcat",
+    left: { kind: "strLit", value: `Cannot use 'in' operator to search for '${pname}' in `, type: STRING, loc },
+    right: text,
+    type: STRING,
+    loc,
+  };
+  return { kind: "throw", value: { kind: "libCall", fn: "error.new", args: [message], type: { kind: "object", className: "%TypeError" }, loc }, loc };
+}
+
+/** `%privin.guard.<n>(x: U): U` — `x`, or Node's TypeError at one of U's
+ * primitive arms. */
+function unionInGuard(L: Lowerer, pname: string, type: IrType & { kind: "union" }, primitives: readonly { arm: IrType; tag: number }[], loc: SrcLoc): string {
+  const key = `privin:${pname}:${type.unionId}`;
+  let name = L.retagHelpers.get(key);
+  if (name) return name;
+  name = `%privin.guard.${L.retagHelpers.size}`;
+  L.retagHelpers.set(key, name);
+  const { unionId } = type;
+  const x: IrExpr = { kind: "varRef", localId: "x.0", type, loc };
+  const body: IrStmt[] = primitives.map(({ arm, tag }): IrStmt => {
+    const payload: IrExpr = { kind: "unionNarrow", unionId, tag, value: x, type: arm, loc };
+    const text: IrExpr = isUnitType(arm) ? { kind: "strLit", value: arm.kind === "nullT" ? "null" : "undefined", type: STRING, loc }
+      : arm.kind === "string" ? payload
+      : { kind: "toString", operand: payload, type: STRING, loc };
+    return { kind: "if", cond: { kind: "unionIsTag", unionId, tag, negated: false, value: x, type: BOOL, loc }, then: [throwNoObject(pname, text, loc)], else_: null, loc };
+  });
+  body.push({ kind: "return", value: x, loc });
+  L.liftedFns.push({ name, params: [{ localId: "x.0", name: "x", type }], returnType: type, locals: [{ id: "x.0", name: "x", type, mutable: false }], body, loc });
+  return name;
+}
+
 /** `%privin.guard.<n>(x: dyn): dyn` — `x`, or Node's TypeError when it is
  * no object (or function) to search for `pname` in. */
 function inOperandGuard(L: Lowerer, pname: string, loc: SrcLoc): string {
@@ -198,18 +253,11 @@ function inOperandGuard(L: Lowerer, pname: string, loc: SrcLoc): string {
     type: BOOL,
     loc,
   };
-  const message: IrExpr = {
-    kind: "strConcat",
-    left: { kind: "strLit", value: `Cannot use 'in' operator to search for '${pname}' in `, type: STRING, loc },
-    right: { kind: "toString", operand: x, type: STRING, loc },
-    type: STRING,
-    loc,
-  };
   const body: IrStmt[] = [
     {
       kind: "if",
       cond: { kind: "unary", op: "!", operand: isObj, type: BOOL, loc } as IrExpr,
-      then: [{ kind: "throw", value: { kind: "libCall", fn: "error.new", args: [message], type: { kind: "object", className: "%TypeError" }, loc }, loc }],
+      then: [throwNoObject(pname, { kind: "toString", operand: x, type: STRING, loc }, loc)],
       else_: null,
       loc,
     },

@@ -3907,6 +3907,11 @@ const TIER_FLOOR: string[] = [
   // Narrowing unit N4b: `&&` of a union, writes and destructuring on a
   // record union's shared member, JSON of `T | undefined`.
   "3210-union-value-lowerings.ts",
+  // `instanceof` and `in` over interfaces, records and their unions with
+  // classes (the Playweft sweep, S157's data interfaces).
+  "3220-instanceof-interface-values.ts",
+  "3221-instanceof-class-record-union.ts",
+  "3222-in-class-record-union.ts",
 ];
 
 interface RunResult {
