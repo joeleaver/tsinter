@@ -206,6 +206,26 @@ export const undefSlotUndefPart = {
     code.refNull(vt.typeIndex);
   },
 
+  /** A vector element of type `elem` on the stack: the reserved-tag
+   * instance a hole or a read past the end leaves, as the union's own
+   * undefined arm where it has one (a tag test on that arm then finds it).
+   * Any other element stays as it is. */
+  emitOwnUndefArm(elem: IrType, loc: SrcLoc | undefined): void {
+    if (elem.kind !== "union" || this.undefinedArmTag(elem.unionId) < 0) return;
+    const code = this.fn.code;
+    const u = this.acquireScratch(this.unions.baseRef());
+    code.localTee(u);
+    code.structGet(this.unions.base(), 0);
+    code.i32Const(UNDEF_UNION_TAG);
+    code.i32Eq();
+    this.openIfResult(this.unions.baseRef());
+    this.emitSlotUndef(elem, loc);
+    code.else_();
+    code.localGet(u);
+    this.close();
+    this.releaseScratch(this.unions.baseRef(), u);
+  },
+
   /** The value of type `t` on the stack → i32: does it hold its slot
    * kind's undefined? */
   emitIsUndefOnStack(this: Assembler, t: IrType, code: Code = this.fn.code, tagScratch?: number): void {
@@ -273,6 +293,7 @@ declare module "../../emitter.js" {
     emitConcatOperandsNaNFenced: (typeof undefSlotUndefPart)["emitConcatOperandsNaNFenced"];
     emitStrUndefAsText: (typeof undefSlotUndefPart)["emitStrUndefAsText"];
     emitSlotUndef: (typeof undefSlotUndefPart)["emitSlotUndef"];
+    emitOwnUndefArm: (typeof undefSlotUndefPart)["emitOwnUndefArm"];
     emitIsUndefOnStack: (typeof undefSlotUndefPart)["emitIsUndefOnStack"];
     emitDynNullish: (typeof undefSlotUndefPart)["emitDynNullish"];
   }

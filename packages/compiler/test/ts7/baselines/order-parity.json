@@ -9330,6 +9330,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3215-array-union-reads.ts": {
+   "order": [
+    "<repo>/tests/corpus/3215-array-union-reads.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/3188-flatmap-tuple-returns.ts": {
    "order": [
     "<repo>/tests/corpus/3188-flatmap-tuple-returns.ts"

@@ -1,10 +1,10 @@
-/* for-of: the entry, the not-iterable check, live tuple reads, and the
+/* for-of: the entry, the not-iterable check, and the
  * main iterable dispatch (lowerForOfImpl0). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { lowerForOfGenerator } from "../lower-generators.js";
 import { classGenIteratorOf, classGenIteratorOpenCall, genIterableOpenCall, refuseLabeledExitFromClassIterable } from "../lower-iterables.js";
-import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, arrayOf, typeEquals } from "../../../ir/nodes.js";
+import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, typeEquals } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { lowerArraySource } from "../isarray-narrowing.js";
 import { ForOfIterProjection, lowerForOfArrayIter, lowerForOfSearchParams } from "../containers/for-of-iters.js";
@@ -18,7 +18,9 @@ import { lowerDestructuringAssign } from "./destructuring-assign.js";
 import { lowerForAwaitStdin, lowerForAwaitReadable } from "./for-await.js";
 import { lowerForOfDyn, lowerForOfIsland } from "./for-of-dynamic.js";
 import { lowerForOfStoredNumericIterator, directMatchAllCallOf, lowerForOfMatchAll, lowerForOfBytes, lowerForOfString, lowerForOfClassIterator } from "./for-of-iterators.js";
+import { arrayUnionIterable } from "./for-of-array-union.js";
 import { forOfVarTarget } from "./hoisting.js";
+import { finishLiveWalk, liveWalkPlaceholder } from "./live-walk.js";
 import { numericIteratorSourceOf } from "./var-statement.js";
 
 /** `for (const x of arr)` — arrays only. The lib types strings and Maps
@@ -63,6 +65,11 @@ import { numericIteratorSourceOf } from "./var-statement.js";
    * or its return value is not iterable" (an identifier-callee call), a
    * named fence otherwise. */
   export function notIterableCheck(x: IrExpr, src: ts.Expression, loc: SrcLoc): IrStmt {
+    return { kind: "if", cond: { kind: "isUndef", operand: x, type: BOOL, loc }, then: [notIterableThrow(src, loc)], else_: null, loc };
+  }
+
+  /** notIterableCheck's throw (or named fence) for the source `src`. */
+  export function notIterableThrow(src: ts.Expression, loc: SrcLoc): IrStmt {
     let n = src;
     while (ts.isParenthesizedExpression(n) || ts.isNonNullExpression(n) || ts.isAsExpression(n)) n = n.expression;
     const spelled = iterableSpelling(n);
@@ -72,26 +79,24 @@ import { numericIteratorSourceOf } from "./var-statement.js";
         : ts.isCallExpression(n) && ts.isIdentifier(n.expression)
           ? `${n.expression.text} is not a function or its return value is not iterable`
           : null;
-    const fail: IrStmt =
-      text !== null
-        ? {
-            kind: "throw",
-            value: {
-              kind: "libCall",
-              fn: "error.new",
-              args: [{ kind: "strLit", value: text, type: STRING, loc }],
-              type: { kind: "object", className: "%TypeError" },
-              loc,
-            },
+    return text !== null
+      ? {
+          kind: "throw",
+          value: {
+            kind: "libCall",
+            fn: "error.new",
+            args: [{ kind: "strLit", value: text, type: STRING, loc }],
+            type: { kind: "object", className: "%TypeError" },
             loc,
-          }
-        : {
-            kind: "runtimeFence",
-            code: "SC1090",
-            message: "for...of over a value holding undefined (Node throws a catchable TypeError: <the iterable> is not iterable — SEMANTICS.md S119 (a))",
-            loc,
-          };
-    return { kind: "if", cond: { kind: "isUndef", operand: x, type: BOOL, loc }, then: [fail], else_: null, loc };
+          },
+          loc,
+        }
+      : {
+          kind: "runtimeFence",
+          code: "SC1090",
+          message: "for...of over a value holding undefined (Node throws a catchable TypeError: <the iterable> is not iterable — SEMANTICS.md S119 (a))",
+          loc,
+        };
   }
 
   /** V8's spelling of a simple iterable in "<x> is not iterable" — an
@@ -115,38 +120,8 @@ import { numericIteratorSourceOf } from "./var-statement.js";
     return null;
   }
 
-  /** GH #119: for-of over a TUPLE reads each position live. The tuple
-   * branch below hands the generic array for-of an empty placeholder
-   * iterable (it carries the element type the loop variable binds at)
-   * registered here; the finished `forOf` over it becomes a counted loop
-   * over the positions whose body opens by reading position i of the
-   * tuple, evaluated once at loop entry — ArrayIterator's own walk (a
-   * tuple's length is fixed in this tier: push/pop/splice on one refuse
-   * by name). */
-  const liveTuples = new WeakMap<IrExpr, { tuple: IrExpr; n: number; readAt: (t: IrExpr, i: IrExpr) => IrExpr }>();
-
   function lowerForOfImpl(L: Lowerer, stmt: ts.ForOfStatement): IrStmt {
-    const s = lowerForOfImpl0(L, stmt);
-    if (s.kind !== "forOf") return s;
-    const live = liveTuples.get(s.iterable);
-    if (live === undefined) return s;
-    const loc = s.loc;
-    if (live.n === 0) return { kind: "block", body: [{ kind: "exprStmt", expr: live.tuple, loc }, s], loc };
-    const tup = L.declareHiddenLocal("%tuple", live.tuple.type);
-    const i = L.declareHiddenLocal("%tupleidx", F64);
-    i.mutable = true;
-    const iRef: IrExpr = { kind: "varRef", localId: i.id, type: F64, loc };
-    const tRef: IrExpr = { kind: "varRef", localId: tup.id, type: live.tuple.type, loc };
-    const loop: IrStmt = {
-      kind: "for",
-      init: { kind: "varDecl", localId: i.id, init: { kind: "numLit", value: 0, type: F64, loc }, loc },
-      cond: { kind: "bin", op: "<", left: iRef, right: { kind: "numLit", value: live.n, type: F64, loc }, type: BOOL, loc },
-      update: { kind: "assign", localId: i.id, value: { kind: "bin", op: "+", left: iRef, right: { kind: "numLit", value: 1, type: F64, loc }, type: F64, loc }, loc },
-      body: [{ kind: "varDecl", localId: s.localId, init: live.readAt(tRef, iRef), loc }, ...s.body],
-      ...(s.labels && { labels: s.labels }),
-      loc,
-    };
-    return { kind: "block", body: [{ kind: "varDecl", localId: tup.id, init: live.tuple, loc }, loop], loc };
+    return finishLiveWalk(L, lowerForOfImpl0(L, stmt));
   }
 
   function lowerForOfImpl0(L: Lowerer, stmt: ts.ForOfStatement): IrStmt {
@@ -397,6 +372,9 @@ import { numericIteratorSourceOf } from "./var-statement.js";
           );
         }
       }
+      if (iterable.type.kind === "union") {
+        iterable = arrayUnionIterable(L, stmt, iterable) ?? iterable;
+      }
       if (iterable.type.kind === "record") {
         // An iterable RECORD (`[Symbol.iterator]()` — types/iterator-slot.ts):
         // GetIterator calls its slot, then the generator protocol drives.
@@ -444,15 +422,14 @@ import { numericIteratorSourceOf } from "./var-statement.js";
           // `["a", "b"] as const` literal, a binding the body may
           // reassign), and each pass reads its position LIVE — a body
           // that writes a later position sees the write, as Node's
-          // ArrayIterator does (lowerForOfImpl builds the loop).
+          // ArrayIterator does (live-walk.ts builds the loop).
           const readPos = (t: IrExpr, f: (typeof byIndex)[number]): IrExpr => {
             const read: IrExpr = { kind: "recordGet", obj: t, shapeId, field: f.name, type: f.type, loc };
             return typeEquals(f.type, liveElem) ? read : L.coerceInto(stmt.expression, read, liveElem);
           };
-          const placeholder: IrExpr = { kind: "arrayLit", elems: [], type: arrayOf(liveElem), loc };
-          liveTuples.set(placeholder, {
-            tuple: iterable,
-            n: byIndex.length,
+          iterable = liveWalkPlaceholder({
+            source: iterable,
+            length: byIndex.length,
             readAt: (t, i) => {
               let acc = readPos(t, byIndex[byIndex.length - 1]!);
               for (let k = byIndex.length - 2; k >= 0; k--) {
@@ -467,8 +444,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
               }
               return acc;
             },
-          });
-          iterable = placeholder;
+          }, liveElem, loc);
         } else {
           L.noLowering("for-of over tuples", stmt.expression,
             "tuples with union-typed or unrepresentable positions are fixed-shape — read t[0], t[1], ... directly (plain-position tuples purely iterate)");
@@ -565,7 +541,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
         const tmp = L.declareHiddenLocal("%destr", elemType);
         const binds: IrStmt[] = [];
         // Unit U: V8 names a for-of's source '.for'
-        if (ts.isObjectBindingPattern(decl.name) && (elemType.kind === "record" || elemType.kind === "object")) {
+        if (ts.isObjectBindingPattern(decl.name) && (elemType.kind === "record" || elemType.kind === "object" || elemType.kind === "union")) {
           binds.push(undefDestrCheck({ kind: "varRef", localId: tmp.id, type: elemType, loc }, destructurePatternMessage(decl.name, ".for", "undefined"), loc));
         }
         L.lowerBindingPattern(

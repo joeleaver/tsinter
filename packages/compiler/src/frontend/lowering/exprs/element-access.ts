@@ -32,6 +32,7 @@ import { symbolFieldTarget } from "./field-target.js";
 import { lowerArrayExtrasSymbolRead } from "../array-extras/members.js";
 import { checkedDynKeyGet, inheritedKeyReadHelper } from "./keyed-reads.js";
 import { armKeyedRead } from "../dyn-arm-keyed.js";
+import { arrayUnionGet, arrayUnionLength, arrayUnionOf } from "./array-union.js";
 import { bindOnce } from "./operands.js";
 import { chainTailClaimed, chainGuardedByQuestionDot } from "./optional-chain.js";
 import { asDynOperand } from "./unary.js";
@@ -341,7 +342,16 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
     if (receiverIr?.kind === "union") {
       const value = L.lowerExpr(expr.expression);
       if (value.type.kind === "union") {
+        // A union of arrays: the arm the value holds answers. Under an
+        // earlier `?.` a unit arm is the chain's undefined, not Node's
+        // TypeError: the refusal below stands.
+        const au = chainGuardedByQuestionDot(expr.expression) ? null : arrayUnionOf(L, value.type);
         const key = L.lowerExpr(expr.argumentExpression);
+        if (au !== null) {
+          if (key.kind === "strLit" && key.value === "length") return arrayUnionLength(L, au, value, locOf(expr));
+          const index = wideIndex(L, key);
+          if (index.type.kind === "f64") return L.maybeNarrow(arrayUnionGet(L, au, value, index, locOf(expr)), expr);
+        }
         if (key.type.kind === "string") {
           const lit = ts.isStringLiteral(expr.argumentExpression)
             ? expr.argumentExpression.text
