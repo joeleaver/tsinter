@@ -24,18 +24,16 @@
  * records. The rest is still refused, because an object of another kind can
  * have two representations that nothing judges: a function adapted through
  * `any` (GH #649), a callable record (GH #698), a class value copied into a
- * record (GH #670). For records and instances the width-copy pass
- * (SEMANTICS.md S125) judges the copies: the `across` mark makes it take
- * every arm as compared by identity. It doesn't judge a record built of a
- * class value's statics, so a program that builds one anywhere, and compares
- * records across unions, refuses at the comparison (judgeAcrossStatics). */
+ * record (GH #670). The `across` mark makes the width-copy pass (SEMANTICS.md
+ * S125) take every arm as compared by identity, so it refuses the copies it
+ * knows; and for records, which other places build anew as well
+ * (`process.env`, GH #706), across-records.ts refuses the comparison unless
+ * every source of them in the program is known to keep the reference. */
 import * as ts from "../../ts7/adapter.js";
-import { unsupportedDiag } from "../../../diagnostics/registry/unsupported.js";
 import { BOOL, typeEquals, typeKey, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import { isOrBelow, PRIMITIVE_ARMS } from "../lower-class-unions.js";
 import type { Lowerer } from "../lowerer.js";
 import { unionOf } from "../stream/callbacks.js";
-import { NARROW_FIRST } from "../surfaces/syntax.js";
 
 type UnionType = IrType & { kind: "union" };
 
@@ -126,8 +124,6 @@ function acrossUnions(L: Lowerer, left: IrExpr, right: IrExpr, negated: boolean,
   const [la, ra] = [armsOf(L, left.type), armsOf(L, right.type)];
   if (![...la, ...ra].every((a) => comparesAcross(L, a))) return null;
   const all = unionOf(L, [...new Map([...la, ...ra].map((a) => [typeKey(a), a])).values()]) as UnionType;
-  const isRecord = (a: IrType): boolean => a.kind === "record";
-  if (la.some(isRecord) && ra.some(isRecord)) L.recordsAcrossUnions.push(loc);
   // Every arm is one of `all`'s own, so each operand only changes its tag.
   return compare(L, left, right, negated, loc, (l, r, not) => ({
     kind: "unionEq", unionId: all.unionId, negated: not, sameValue: false, across: true,
@@ -156,14 +152,4 @@ export function lowerUnionEquality(
     }
   }
   return sameUnionEquality(L, union, L.coerceInto(leftNode, left, union), L.coerceInto(rightNode, right, union), other.kind === "union" ? null : other, negated, loc);
-}
-
-/** Refuses the record comparisons across unions of a program that also
- * builds a record of a class value's statics: that record is a copy of the
- * one class object, and no pass follows where it goes (GH #670). */
-export function judgeAcrossStatics(L: Lowerer): void {
-  if (!L.staticsCopyNoted) return;
-  for (const loc of L.recordsAcrossUnions) {
-    L.pushDiag(unsupportedDiag("SC1090", loc, "comparisons of union-typed values in a program that puts a class value in a record slot (the slot holds a copy of its statics: SEMANTICS.md S125)", NARROW_FIRST));
-  }
 }

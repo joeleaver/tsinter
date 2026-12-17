@@ -304,6 +304,7 @@ export const typesMapTypePart = {
           (this.httpModule && (t.elem.kind === "httpReq" || t.elem.kind === "httpRes" || t.elem.kind === "httpClientReq")) || // INC-29 U2
           t.elem.kind === "url" || t.elem.kind === "searchParams" || // INC-29 U3: the same lockstep
           t.elem.kind === "bigint" ||
+          t.elem.kind === "classval" || // `(typeof C)[]`: mapType's arm never fails, the same lockstep
           t.elem.kind === "symbol" || // INC-27 U1: mapTypeSoft must admit symbol wherever mapType does, including as an array element, or the I32 placeholder is declared for a field that actually holds a $sym struct — the same lockstep-bug class this list's own header comment names
           (t.elem.kind === "object" && this.objectMappable(t.elem.className));
         if (!mappable) return I32;

@@ -9,7 +9,7 @@
  * values by kind, undefined in slots without an arm for it, evaluation order,
  * `case`, a class named only as a type, and the builds that must refuse: arms
  * that don't compare across unions, and copies that would answer false where
- * Node answers true.
+ * Node answers true (which records those are: wasm-records-across-unions).
  * ASSERTION rows: every slot whose type takes null, undefined passing, and
  * the uses that still stop by name on a null (SEMANTICS.md S122). */
 import { describe, test } from "vitest";
@@ -267,6 +267,24 @@ const xs: (typeof N)[] = []; const ys: (typeof N | null)[] = [null]; const at = 
 console.log(at(xs[0]), ys.indexOf(null), ys.includes(null), [ix].length, new Set<typeof N>().size); const m = new Map<typeof N | null, number>(); m.set(null, 1); console.log(m.get(null), m.size);`,
   },
   {
+    id: "type-only-class-arrays",
+    src: `class N { n = 1; }
+const xs: (typeof N)[] = []; class H { f: (typeof N)[] = xs; static s: (typeof N)[][] = [xs]; } const h = new H(); const o: { a: (typeof N)[]; b?: (typeof N)[] } = { a: xs };
+const len = (a: (typeof N)[]): number => a.length; const make = (): (typeof N)[] => []; console.log(len(xs), make().length, h.f === xs, H.s[0] === xs, o.a === xs, o.b === undefined, [len].length, [make].length);
+const m = new Map<string, (typeof N)[]>([["a", xs]]); m.set("b", make()); console.log(m.get("a") === xs, m.get("b")!.length, m.get("c") === undefined);
+const keys = new Map<typeof N, number>(); const set = new Set<typeof N>(); const ks = [...keys.keys()]; const ss = [...set]; console.log(ks.length, ss.length, [...ks, ...ss].length, new Set<(typeof N)[]>([xs]).has(xs));
+let last: (typeof N)[] | null = null; const keep = (): void => { last = ks; }; keep(); console.log(last === ks); for (const c of xs) console.log(new c().n);`,
+  },
+  {
+    id: "class-value-arrays",
+    src: `class N { n = 1; static s = "n"; } class M extends N { override n = 2; static t = 1; }
+const xs: (typeof N)[] = [N, M]; class H { f: (typeof N)[] = xs; static s: (typeof N)[][] = [xs]; } const h = new H(); const o: { a: (typeof N)[] } = { a: xs };
+const len = (a: (typeof N)[]): number => a.length; const make = (): (typeof N)[] => [M]; console.log(len(xs), make()[0] === M, h.f === xs, H.s[0]![1] === M, o.a[0] === N, [len].length);
+const m = new Map<string, (typeof N)[]>([["a", xs]]); m.set("b", make()); console.log(m.get("a") === xs, new (m.get("b")![0]!)().n);
+const keys = new Map<typeof N, number>([[N, 1], [M, 2]]); const set = new Set<typeof N>([M]); const ks = [...keys.keys()]; const ss = [...set]; console.log(ks.length, ks[0] === N, ks[1] === M, ss[0] === M, new ks[1]!().n);
+for (const c of xs) console.log(new c().n, c.s, xs.indexOf(c));`,
+  },
+  {
     // A class value beside its statics record: comparisons with a literal.
     id: "statics-copy-elsewhere",
     src: `class C { static x = 1; n = 1; } const cfg: { x: number } = C;
@@ -280,7 +298,7 @@ console.log(name(0), name(1), name(2), name(3), cfg.x);`,
 const f = (i: number): Q | null => (i === 0 ? w : null); const g = (i: number): Q | undefined => (i === 0 ? z : undefined);
 console.log(f(0) === g(0));`,
     refuses: /^SC1090( SC1090)*$/,
-    refusesText: /in a program that puts a class value in a record slot/,
+    refusesText: /the program has records of a compared type that may be copies/,
   },
   {
     id: "statics-records-one-slot",
@@ -288,7 +306,7 @@ console.log(f(0) === g(0));`,
 const f = (i: number): Q | null => (i === 0 ? w : null); const g = (i: number): Q | undefined => (i === 0 ? z : undefined);
 console.log(f(0) === g(0));`,
     refuses: /^SC1090( SC1090)*$/,
-    refusesText: /in a program that puts a class value in a record slot/,
+    refusesText: /the program has records of a compared type that may be copies/,
   },
   {
     id: "statics-records-field",
@@ -296,7 +314,7 @@ console.log(f(0) === g(0));`,
 const f = (i: number): Q | null => (i === 0 ? w : null); const g = (i: number): Q | undefined => (i === 0 ? z : undefined);
 console.log(f(0) === g(0));`,
     refuses: /^SC1090( SC1090)*$/,
-    refusesText: /in a program that puts a class value in a record slot/,
+    refusesText: /the program has records of a compared type that may be copies/,
   },
   {
     id: "statics-records-parameter",
@@ -304,7 +322,7 @@ console.log(f(0) === g(0));`,
 const f = (i: number): Q | null => (i === 0 ? w : null); const g = (i: number): Q | undefined => (i === 0 ? z : undefined);
 console.log(f(0) === g(0));`,
     refuses: /^SC1090( SC1090)*$/,
-    refusesText: /in a program that puts a class value in a record slot/,
+    refusesText: /the program has records of a compared type that may be copies/,
   },
   {
     id: "statics-records-subclass",
@@ -312,7 +330,7 @@ console.log(f(0) === g(0));`,
 const f = (i: number): Q | null => (i === 0 ? w : null); const g = (i: number): Q | undefined => (i === 0 ? z : undefined);
 console.log(f(0) === g(0));`,
     refuses: /^SC1090( SC1090)*$/,
-    refusesText: /in a program that puts a class value in a record slot/,
+    refusesText: /the program has records of a compared type that may be copies/,
   },
   {
     id: "instance-copy-unknown",

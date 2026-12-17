@@ -519,7 +519,6 @@ export const lwWidthHelpersPart = {
       const closure: IrExpr = { kind: "closure", fnName, captures: [], type: funcType, loc };
       fields.push({ name: tf.name, value: this.applyWidthLift(lift, closure, tf.type, loc) });
     }
-    this.staticsCopyNoted = true;
     return { kind: "recordLit", fields, type: { kind: "record", shapeId: toId }, loc };
   },
 } satisfies ThisType<Lowerer> & PartMethods;

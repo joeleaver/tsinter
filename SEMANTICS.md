@@ -11405,11 +11405,25 @@ pushes onto the array its function adapter copies on every call (a caller
 holding an earlier copy would not see the push; the refusal is pinned in the
 test file below).
 
-A class value in a record slot (`const r: { x: number } = C`) is a copy
-too, a record built of the class's statics, and this pass does not judge it
-(GH #670): `r === C` and a write to either side can give a wrong answer. One
-use refuses: `===` between two different union types that both list records,
-in a program that builds such a record anywhere.
+This pass judges the copies it makes. Other places build a record anew
+where JavaScript hands over an object it has, and nothing here judges
+them: a class value in a record slot (`const r: { x: number } = C`) is a
+record built of the class's statics (GH #670), so `r === C` and a write to
+either side can give a wrong answer; `process.env`, `match.groups` and an
+argument passed through an EventEmitter's `emit` come out as a new record
+each time (GH #706).
+
+So `===` between two different union types compares a record arm
+only when every source of that record type in the program is on a closed
+list of nodes known to hand over the reference
+(frontend/lowering/across-records.ts): reads and writes of locals, fields,
+array, Map and Set elements, calls of the program's own functions, the
+program's own object literals, and a few more. Anything else that could
+produce such a record (a node, method or statement not on the list, a
+record literal the compiler made, a dynamic value checked into a type that
+holds it, a function only the runtime can call with one) refuses that
+comparison by name (SC1090). The refusal for the three sources above goes
+away with GH #706.
 
 Spreads, `Object.assign` and `structuredClone` copy in JavaScript too and
 are not affected. **Rationale:** sharing needs one representation for both

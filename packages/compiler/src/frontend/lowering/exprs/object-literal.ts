@@ -349,5 +349,7 @@ function lowerObjectLiteralCore(L: Lowerer, expr: ts.ObjectLiteralExpression): I
       }
     }
     const spreads = expr.properties.some((p) => ts.isSpreadAssignment(p));
-    return { kind: "recordLit", fields, ...(spreads ? { spreadKeys: spreadLiteralKeyOrder(L, expr) } : {}), type, loc };
+    const written: IrExpr = { kind: "recordLit", fields, ...(spreads ? { spreadKeys: spreadLiteralKeyOrder(L, expr) } : {}), type, loc };
+    L.writtenRecords.add(written);
+    return written;
   }

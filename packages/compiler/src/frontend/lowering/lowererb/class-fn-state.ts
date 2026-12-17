@@ -7,7 +7,7 @@
  * inert (tools/split/lib/state-bases.mjs). */
 import * as ts from "../../ts7/adapter.js";
 import type { ThisAs } from "../this-uses.js";
-import type { IrExpr, IrFunction, IrLocal, IrStmt, IrType, SrcLoc } from "../../../ir/nodes.js";
+import type { IrExpr, IrFunction, IrLocal, IrStmt, IrType } from "../../../ir/nodes.js";
 import type { ClassRest } from "../class-rest.js";
 import type { SpecBinding } from "../dyn-arm-spec.js";
 import { ClassInfo, GenericClassInfo } from "../classes/class-info.js";
@@ -109,11 +109,10 @@ export class LowererClassFnState extends LowererModuleState {
    * → its source (class-rest.ts), and whether there is any. */
   readonly classRests = new WeakMap<object, ClassRest>();
   classRestNoted = false;
-  /** Whether a class value entered a record slot as a record of its statics
-   * (width-helpers.ts classStaticsProjection), and where records compare
-   * across two unions (exprs/union-equality.ts judgeAcrossStatics). */
-  staticsCopyNoted = false;
-  readonly recordsAcrossUnions: SrcLoc[] = [];
+  /** The record literals the program wrote (exprs/object-literal.ts): new
+   * objects in JavaScript too. A `recordLit` missing here is one the
+   * lowering made, perhaps a copy (across-records.ts). */
+  readonly writtenRecords = new WeakSet<IrExpr>();
   /** GH #307: an object rest of a RECORD whose IR shows no whole-value use of
    * its source (class-rest.ts noteRecordRest) → that record's type. */
   readonly recordRests = new WeakMap<object, IrType>();
