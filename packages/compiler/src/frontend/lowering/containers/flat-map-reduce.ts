@@ -3,12 +3,14 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import {
   BOOL,
+  DYN,
   F64,
   IrExpr,
   IrLocal,
   IrParam,
   IrStmt,
   IrType,
+  JSVAL,
   STRING,
   SrcLoc,
   arrayOf,
@@ -16,10 +18,12 @@ import {
   typeEquals,
 } from "../../../ir/nodes.js";
 import { bindOnce, droppableStatic } from "../exprs/operands.js";
+import { holeFencedCall } from "../exprs/holes.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { undefFnArgGuard, lowerMemberRecv } from "../exprs/undef-guards.js";
 import { locOf } from "../../program.js";
 import { typeKey, type IrRecordShape } from "../../../ir/nodes.js";
+import { dynFlatIntoStmt } from "../lower-dyn-walks.js";
 import { hofCallbackArg, arrayHofHelper } from "./hof.js";
 import { readLenStmt, getElemExpr, presentAt, countedForLoop } from "./loop-builders.js";
 
@@ -36,6 +40,8 @@ export interface FlatMapAppend {
    * `U[]` appends the returned array's elements per receiver element; a
    * callback returning a tuple appends its positions in order (a tuple is
    * an array at run time, so Node flattens it too — GH #553); a callback
+   * returning a dynamic value ('any', 'unknown') decides per value, and the
+   * call answers a dynamic array (GH #613, dynamicAppend); a callback
    * returning anything else doesn't flatten (JS pushes it as-is), which IS
    * map — those calls share map's interned helper. A union return with an
    * array or tuple arm would need a per-value flatten decision — fenced. */
@@ -50,6 +56,12 @@ export interface FlatMapAppend {
     const { fnArg, arity } = hofCallbackArg(L, argNode, [elem], arrT);
     const fnRet = fnArg.type.ret;
     checkFlatMapUnionReturn(L, argNode, fnRet);
+    if (isDynamicReturn(fnRet)) {
+      const helper = flatMapHelper(L, elem, fnRet, DYN, arity, loc, dynamicAppend(L, loc));
+      // Fenced here: the wrapped result hides the call from the caller's fence.
+      const out: IrExpr = { kind: "call", callee: helper, args: [receiver, fnArg], type: DYN, loc };
+      return dynamicResult(holeFencedCall(L, out, "Array.prototype.flatMap", loc), fnRet);
+    }
     const tupleFields = flatMapTupleFields(L, argNode, fnRet);
     if (tupleFields !== null) {
       const outT = flatMapTupleOutType(L, call, argNode);
@@ -65,6 +77,24 @@ export interface FlatMapAppend {
     const helper = flatMapHelper(L, elem, fnRet, fnRet, arity, loc, arrayAppend(fnRet, loc));
     return { kind: "call", callee: helper, args: [receiver, fnArg], type: fnRet, loc };
   }
+
+/** Whether a flatMap callback's result is a dynamic value, whose flattening
+ * only the value itself decides. */
+export function isDynamicReturn(fnRet: IrType): boolean {
+  return fnRet.kind === "jsval" || fnRet.kind === "dyn";
+}
+
+/** Appends a dynamic value to a dynamic array: its elements when it is an
+ * array, the value itself otherwise. */
+export function dynamicAppend(L: Lowerer, loc: SrcLoc): FlatMapAppend {
+  return { locals: [], emit: (out, r) => [dynFlatIntoStmt(L, out, r, loc)] };
+}
+
+/** The dynamic output array as the value an `any[]`/`unknown[]` is: an
+ * island value where the callback's result is one. */
+export function dynamicResult(out: IrExpr, fnRet: IrType): IrExpr {
+  return fnRet.kind === "jsval" ? { kind: "jsMarshal", value: out, type: JSVAL, loc: out.loc } : out;
+}
 
 /** Refuses a flatMap callback whose return is a union with an array or
  * tuple arm: whether one value flattens would be a per-element decision. */
@@ -86,21 +116,21 @@ function isTupleRecord(L: Lowerer, t: IrType): boolean {
 }
 
 /** A flatMap callback's tuple return: its positions in index order, or
- * null when the return is no tuple. A tuple type that does not lower to a
- * fixed record (one with optional or rest positions lowers to a JS value)
- * is refused by name: how many positions it flattens to is a run-time
- * fact, and pushing the value whole would keep it nested where Node
- * flattens it. */
+ * null when the return is no tuple. A tuple with optional or rest positions
+ * lowers to a dynamic value, which the caller flattens per value before
+ * asking here (isDynamicReturn); any other tuple type that is no fixed
+ * record is refused by name, since pushing it whole would keep it nested
+ * where Node flattens it. */
 export function flatMapTupleFields(L: Lowerer, argNode: ts.Expression, fnRet: IrType): { shapeId: string; fields: Field[] } | null {
   const shape = fnRet.kind === "record" ? L.shapes.get(fnRet.shapeId) : undefined;
   if (fnRet.kind !== "record" || shape?.tuple !== true) {
     if (fnRet.kind !== "array" && callbackReturnsTuple(L, argNode)) {
-      L.unsupported("SC1090", argNode, "'.flatMap' callbacks returning a tuple with optional or rest positions (how many values it flattens to is a run-time fact)");
+      L.unsupported("SC1090", argNode, "'.flatMap' callbacks returning this tuple type (it has no fixed form to flatten position by position)");
     }
     return null;
   }
   if (shape.fields.length === 0 || shape.fields.some((f) => f.optional === true)) {
-    L.unsupported("SC1090", argNode, "'.flatMap' callbacks returning a tuple with optional or rest positions (how many values it flattens to is a run-time fact)");
+    L.unsupported("SC1090", argNode, "'.flatMap' callbacks returning this tuple type (it has no fixed form to flatten position by position)");
   }
   const byIndex = [...shape.fields].sort((x, y) => Number(x.name) - Number(y.name));
   if (byIndex.some((f, k) => f.name !== String(k))) {
@@ -184,7 +214,8 @@ function arrayAppend(fnRet: IrType & { kind: "array" }, loc: SrcLoc): FlatMapApp
 }
 
 /** The flatMap loop, from existing IR nodes; `append` adds one callback
-   * result's values to `out` (an array's elements, or a tuple's positions):
+   * result's values to `out` (an array's elements, a tuple's positions, or
+   * whichever a dynamic value turns out to need):
    *
    *   out = []; n = a.length;
    *   for (i = 0; i < n; i++) { r = f(a[i]); append(out, r); }
@@ -192,7 +223,7 @@ function arrayAppend(fnRet: IrType & { kind: "array" }, loc: SrcLoc): FlatMapApp
    */
   function flatMapHelper(L: Lowerer, elem: IrType,
     fnRet: IrType,
-    outT: IrType & { kind: "array" },
+    outT: IrType,
     arity: number,
     loc: SrcLoc,
     append: FlatMapAppend,): string {
@@ -205,7 +236,7 @@ function arrayAppend(fnRet: IrType & { kind: "array" }, loc: SrcLoc): FlatMapApp
     const fnT = funcOf([elem, F64, arrT].slice(0, arity), fnRet);
     const ref = (localId: string, type: IrType): IrExpr => ({ kind: "varRef", localId, type, loc });
     const body: IrStmt[] = [
-      { kind: "varDecl", localId: "out.0", init: { kind: "arrayLit", elems: [], type: outT, loc }, loc },
+      { kind: "varDecl", localId: "out.0", init: { kind: outT.kind === "dyn" ? "dynArrLit" : "arrayLit", elems: [], type: outT, loc }, loc },
       readLenStmt(arrT, loc),
       countedForLoop(loc, [presentAt(arrT, loc, ref("i.0", F64), [
         {

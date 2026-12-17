@@ -9,7 +9,7 @@
  * so a hole, and an index the callback has shrunk the array past, are
  * skipped, as Node skips them. */
 import type { Lowerer } from "./lowerer.js";
-import { BOOL, DYN, F64, IrExpr, IrFunction, IrStmt, IrType, STRING, SrcLoc, arrayOf, funcOf } from "../../ir/nodes.js";
+import { BOOL, DYN, F64, IrExpr, IrFunction, IrStmt, IrType, STRING, SrcLoc, VOID, arrayOf, funcOf } from "../../ir/nodes.js";
 import { typeKey } from "../../ir/nodes.js";
 
 /** a + b (+ c...) over strConcat. */
@@ -71,6 +71,70 @@ export function dynRecvThrows(dRef: IrExpr, mRef: IrExpr, fullRef: IrExpr, loc: 
 function whenPresent(d: IrExpr, i: IrExpr, loc: SrcLoc, body: IrStmt[]): IrStmt[] {
   const key: IrExpr = { kind: "toString", operand: i, type: STRING, loc };
   return [{ kind: "if", cond: { kind: "libCall", fn: "dyn.hasOwn", args: [d, key], type: BOOL, loc }, then: body, else_: null, loc }];
+}
+
+/** `flatInto(out, r);` — FlattenIntoArray's step for one dynamic flatMap
+ * callback result `r` (depth 1), over the fresh dyn array `out`: Node asks
+ * IsArray of each value (GH #613), so an array's elements are appended, its
+ * holes skipped, and any other value (a string, a typed array, an
+ * array-like object) is appended whole. */
+export function dynFlatIntoStmt(L: Lowerer, out: IrExpr, r: IrExpr, loc: SrcLoc): IrStmt {
+  const key = "dynflatinto";
+  let name = L.arrHofHelpers.get(key);
+  if (name === undefined) {
+    name = `%dyn.flatinto.${L.arrHofHelpers.size}`;
+    L.arrHofHelpers.set(key, name);
+    L.liftedFns.push(buildDynFlatIntoFn(name, loc));
+  }
+  const value: IrExpr = r.type.kind === "jsval" ? { kind: "dynFromJsval", value: r, type: DYN, loc } : r;
+  return { kind: "exprStmt", expr: { kind: "call", callee: name, args: [out, value], type: VOID, loc }, loc };
+}
+
+/** if (Array.isArray(r)) { n = r.length; for (j..n) if (j in r) out.push(r[j]); }
+ * else out.push(r); */
+function buildDynFlatIntoFn(name: string, loc: SrcLoc): IrFunction {
+  const ref = (localId: string, type: IrType): IrExpr => ({ kind: "varRef", localId, type, loc });
+  const num = (value: number): IrExpr => ({ kind: "numLit", value, type: F64, loc });
+  const r = ref("r.0", DYN);
+  const j = ref("j.0", F64);
+  const push = (v: IrExpr): IrStmt => ({ kind: "exprStmt", expr: { kind: "libCall", fn: "dyn.packPush", args: [ref("out.0", DYN), v], type: VOID, loc }, loc });
+  const body: IrStmt[] = [
+    {
+      kind: "if",
+      cond: { kind: "dynTest", test: "array", value: r, type: BOOL, loc },
+      then: [
+        { kind: "varDecl", localId: "n.0", init: { kind: "libCall", fn: "dyn.arrLen", args: [r], type: F64, loc }, loc },
+        {
+          kind: "for",
+          init: { kind: "varDecl", localId: "j.0", init: num(0), loc },
+          cond: { kind: "bin", op: "<", left: j, right: ref("n.0", F64), type: BOOL, loc },
+          update: { kind: "assign", localId: "j.0", value: { kind: "bin", op: "+", left: j, right: num(1), type: F64, loc }, loc },
+          body: whenPresent(r, j, loc, [
+            push({ kind: "dynKeyGet", key: { kind: "toString", operand: j, type: STRING, loc }, value: r, type: DYN, loc }),
+          ]),
+          loc,
+        },
+      ],
+      else_: [push(r)],
+      loc,
+    },
+  ];
+  return {
+    name,
+    params: [
+      { localId: "out.0", name: "out", type: DYN },
+      { localId: "r.0", name: "r", type: DYN },
+    ],
+    returnType: VOID,
+    locals: [
+      { id: "out.0", name: "out", type: DYN, mutable: false },
+      { id: "r.0", name: "r", type: DYN, mutable: false },
+      { id: "n.0", name: "n", type: F64, mutable: false },
+      { id: "j.0", name: "j", type: F64, mutable: true },
+    ],
+    body,
+    loc,
+  };
 }
 
 /** Interned `%dyn.flatmap.<n>` — one per (element type, callback arity). */
