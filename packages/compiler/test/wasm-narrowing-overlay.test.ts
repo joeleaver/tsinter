@@ -207,6 +207,44 @@ f(() => { w = undefined; });
 f(() => {});`,
     overlay: { putBack: 0 },
   },
+  {
+    // The narrowing `x!.q = …` gives `x?.q` is hidden behind the chain's own
+    // undefined: the read counts as narrowed, and both are widened.
+    id: "chain-narrowed-behind-undefined",
+    src: `type X = { q?: string };
+let x: X | undefined;
+const put = (): void => { x = {}; };
+function go(): void { x!.q = "v"; put(); console.log(x?.q); const t = x!.q; console.log(t === undefined, typeof t); }
+x = {};
+go();`,
+    overlay: { widened: 2, putBack: 0 },
+  },
+  {
+    // The tail of a chain whose start was replaced by undefined answers
+    // undefined: the read per arm sits inside the chain's guard.
+    id: "chain-tail-per-arm",
+    src: `type S = { t: number };
+type R1 = { k: "a"; s: S; f(): S; a: number };
+type R2 = { k: "b"; s: S; f(): S; b: number };
+const r1 = (): R1 | R2 => ({ k: "a", s: { t: 5 }, f: () => ({ t: 50 }), a: 1 });
+const r2 = (): R1 | R2 => ({ k: "b", s: { t: 6 }, f: () => ({ t: 60 }), b: 1 });
+let o: { p?: R1 | R2 } | undefined;
+let m = 0;
+const put = (): void => {
+  if (m === 1 && o) o.p = r2();
+  if (m === 2 && o) o.p = undefined;
+  if (m === 3) o = undefined;
+};
+const run = (f: () => void): void => {
+  for (m = 0; m < 4; m++) {
+    o = { p: r1() };
+    try { f(); } catch (e) { console.log("threw", (e as Error).message); }
+  }
+};
+run(() => { if (o && o.p && o.p.k === "a") { put(); console.log(o?.p.s?.t); } });
+run(() => { if (o && o.p && o.p.k === "a") { put(); console.log(o?.p.s.t); } });
+run(() => { if (o && o.p && o.p.k === "a") { put(); const s = o?.p.s; console.log(s === undefined); } });`,
+  },
   { id: "shorthand-json", src: rec("const o = { x, n: 1, y: { x } }; console.log(o.y.x.k, JSON.stringify(o));"), overlay: { putBack: 0 } },
   { id: "shorthand-class", src: cls("const o = { x }; console.log(o.x instanceof D1, o.x.n); const p = { o: { x } }; console.log(p.o.x.m(4));"), overlay: { putBack: 0 } },
   {

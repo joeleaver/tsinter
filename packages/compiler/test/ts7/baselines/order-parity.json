@@ -9330,9 +9330,9 @@
    ],
    "diags": []
   },
-  "<repo>/tests/corpus/3214-optional-chain-union.ts": {
+  "<repo>/tests/corpus/3239-optional-chain-union.ts": {
    "order": [
-    "<repo>/tests/corpus/3214-optional-chain-union.ts"
+    "<repo>/tests/corpus/3239-optional-chain-union.ts"
    ],
    "diags": []
   },

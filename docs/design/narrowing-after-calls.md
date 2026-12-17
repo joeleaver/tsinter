@@ -289,8 +289,34 @@ Probed hazards, and what is done:
   Wider is sound. A new error at a read that was *not* rewritten puts back that variable's reads.
 - A `let` with no type (`let e; e = 1`) becomes `any` instead of `number` (t2.ts). Such variables are never
   rewritten: their type *is* their assignments. Stale reads of them are checked.
+- The inserted text can change how the code around it parses. See below.
 - Order of checker queries affects type ids. The overlay is checked in one fixed order, and only its program
   is asked, so builds stay deterministic (#223).
+
+**What the inserted text may not do.** The two trees pair node by node, so the second text must parse to the
+original's tree everywhere but inside a rewrite. A rewrite begins with a `(` where the original has a read's first
+token, and a `(` can mean more there. `overlay/place.ts` knows the three places where it does, and `rewriteFile`
+asks it for every edit, whatever its kind:
+
+| place | without care | what is done |
+|---|---|---|
+| a statement whose predecessor ends without `;` | `put()⏎x?.m()` becomes the call `put()((x = …))` | the predecessor gets its `;` |
+| after `a < b, c >` | `f(a < b, c > x)` becomes the generic call `a<b, c>(…)` | the copy takes the comparison: `((x = x as any), c > x)` |
+| in JavaScript, after a JSDoc comment | `/** @type {T} */ (…)` becomes a cast | an empty `/** */` goes in between |
+
+The `;` goes at the *end of the previous statement*, not before the read. That is the semicolon the parser itself
+supplied there (automatic semicolon insertion), so writing it out cannot change the tree: comments, line breaks
+and directives keep their places. A `;` before the read would be an empty statement of its own, and where a single
+statement is expected (`if (c)⏎x.m()`) it would be the body. Such a body has no statement before it in a list,
+so it gets nothing, and needs nothing: what precedes it is a `)`, `else`, `do` or a label's `:`. The rule is
+about the statement list, so it is the same in modules, blocks, functions, `switch` clauses, namespaces and static
+blocks. It adds no `;` after a statement that ends in its own block.
+
+The list of places is checked, not proved: `test/narrowing-overlay-places.test.ts` rewrites every possible read of
+the corpus and the fixtures, as written, without semicolons and behind comments, and compares the trees. If a place
+was missed all the same, the trees part and **the build is refused** (SC1090, at the statement). Putting the reads
+there back is not safe: one narrowed to a literal has no run-time check (N3's limits), so it would answer wrongly,
+and the part of the tree that differs can hold reads of other variables.
 
 ### 5.3 The checked residual
 
@@ -368,7 +394,10 @@ With the switch off nothing here runs, and the build is main's, byte for byte.
   Parentheses around a part of it would end the chain. A read that is itself a chain is assigned as it is,
   `((a?.b = a?.b as any), a?.b)`: error 2779, in inserted text, and TypeScript forgets the narrowing all the same
   (probed on 7.0.2). A chain whose type is the property's plus the `undefined` of its short circuit is not
-  narrowed (`isUnnarrowed`). `x?.n` on a union with no null or undefined arm lowers as `x.n`.
+  narrowed (`isUnnarrowed`). A member read `x?.n` on a union with no null or undefined arm lowers as
+  `x.n`. A method call on one (`x?.m()`) does not, and neither does a chain on a union of several arms and
+  null or undefined (`R1 | R2 | null`): such a read is put back, and stops if the variable was replaced.
+  Arms are counted as compiled, so record types of one shape are one arm and all of it works.
 - **Shorthands (N4c).** `{ x }` is written `{ x: ((x = x as any), x) }`, the one rewrite that changes a node's
   kind. The shorthand pairs with the property assignment and its name with the property's name, where the checker
   gives the same symbol, type and contextual type. The value's symbol is asked of the copy
@@ -382,12 +411,13 @@ With the switch off nothing here runs, and the build is main's, byte for byte.
 - **Not widened in place** (`rewritableWhy`, counted in the build's `kept`): a write or destructuring target
   (a shorthand's name in a pattern included); the head of a deleted optional chain (`delete x?.a`); a shorthand
   in a JavaScript file's `module.exports = { x }`, which TypeScript exports as an alias; a heritage clause; a JSX
-  tag name; anything inside a decorator; `arguments`; a variable typed by its assignments (§5.2). These stay
+  tag name; anything inside a decorator; `arguments`; a variable typed by its assignments (§5.2); an import
+  alias's target (`import A = x.y`); the target of a JavaScript assignment typed by its JSDoc comment. These stay
   checked. So does a read inside another widened read, which is copied with it.
 - **Node translation.** `NodeTranslation` pairs every node of a changed file with its counterpart by
   walking both trees; a widened read pairs with the copy of its chain, and the inserted prefix pairs with
   nothing (asking for it throws). An unchanged file pairs with itself, or, when the client serves it as
-  another object, by the same walk, done when first asked. A shape mismatch puts back the reads under it. `OverlayChecker` implements every public `CheckerFacade` method on translated nodes; the pins
+  another object, by the same walk, done when first asked. A shape mismatch refuses the build (§5.2). `OverlayChecker` implements every public `CheckerFacade` method on translated nodes; the pins
   classify the facade's methods so a new one fails until it is placed.
 - **Put-back** is by the checker's errors only (not by lowering's refusals): a new error, outside the
   ignored codes, maps to the original by position (the comma's error sits one past the inserted paren). It

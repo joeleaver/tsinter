@@ -20,6 +20,9 @@
  * back, and sets up again with them kept narrowed (`next`), reusing the
  * analysis' facts. */
 import type * as ts from "../ts7/adapter.js";
+import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
+import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
+import { locOf7 } from "../program/module-forms.js";
 import { analyzeNarrowing, type NarrowingFacts } from "../narrowing/index.js";
 import { buildOverlay, type OverlayStats } from "../overlay/index.js";
 import { putBackForRefusals } from "../overlay/put-back.js";
@@ -34,6 +37,9 @@ export interface NarrowingSetup {
   readonly marks: boolean;
   /** narrowingOverlay only: what the overlay did. */
   readonly overlayStats: OverlayStats | undefined;
+  /** narrowingOverlay only: the overlay could not be made, and the build is
+   * refused with this (nothing is to be lowered). */
+  readonly refusal?: ScrDiagnostic;
   /** The widened reads to put back for the lowering's `refusals` (empty
    * when nothing is widened: the lowering's answer is final). */
   putBackFor(refusals: readonly { readonly loc: { readonly file: string; readonly start: number } }[]): ts.Node[];
@@ -57,6 +63,11 @@ export function setUpNarrowing(program: ts.Program, options: Switches): Narrowin
   return withOverlay(program, facts, assert, new Set());
 }
 
+/** The refusal where the overlay's text does not parse as the original's. */
+function misplaced(at: ts.Node): ScrDiagnostic {
+  return unsupportedDiag("SC1090", locOf7(at), "checking a narrowed variable again, after a call that may have replaced it, in this statement", "read the variable into a new 'const' after the call, in a statement of its own");
+}
+
 function withOverlay(program: ts.Program, facts: NarrowingFacts, assert: boolean, kept: ReadonlySet<ts.Node>): NarrowingSetup {
   const built = buildOverlay(program, facts, kept);
   const o = built.overlay;
@@ -65,6 +76,7 @@ function withOverlay(program: ts.Program, facts: NarrowingFacts, assert: boolean
     facts,
     marks: assert,
     overlayStats: built.stats,
+    ...(built.misplaced === undefined ? {} : { refusal: misplaced(built.misplaced) }),
     putBackFor: (refusals) =>
       o === null || refusals.length === 0 ? [] : putBackForRefusals(refusals, program, new Set(o.widened), program.getTypeChecker()),
     next: (reads) => withOverlay(program, facts, assert, new Set([...kept, ...reads])),

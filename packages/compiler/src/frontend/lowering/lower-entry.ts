@@ -90,6 +90,11 @@ export function lowerToIr(
   }
   for (;;) {
     let back: ts.Node[] = [];
+    if (narrowing.refusal !== undefined) {
+      const stats = { statementsTotal: 0, statementsFailed: 0, statementsIsland: 0, functionsSkipped: 0 };
+      const overlay = narrowing.overlayStats === undefined ? {} : { narrowingOverlay: narrowing.overlayStats };
+      return { module: null, diagnostics: [narrowing.refusal], runtimeFences: [], stats, ...overlay };
+    }
     try {
       const r = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options);
       if (r.module === null) back = narrowing.putBackFor(r.diagnostics);
