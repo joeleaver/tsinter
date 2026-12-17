@@ -10,13 +10,16 @@ import { check, type Row } from "./two-lane-rows.js";
 const READ = `type R = { readonly rows: number[]; readonly on: boolean } | { readonly rows: null; readonly on: boolean };
 const read = (s: string): R => JSON.parse(s) as R;`;
 
+/** Prints what a read answers, or the error it throws. */
+const SAY = `const say = (f: () => unknown): void => { try { console.log("got", f()); } catch (e) { console.log(e instanceof TypeError, (e as Error).message); } };`;
+
 /* A receiver whose `!` or `as` hid null or undefined: the read throws
  * Node's TypeError. `R` reads through unionArmReads, `S` through the keyed
  * join. */
 const ASSERTED = `type R = { v: number[]; on: boolean } | { v: null; on: boolean };
 type S = { v: number } | { v: string };
 type A = { b?: R; s?: S };
-const say = (f: () => unknown): void => { try { console.log("got", f()); } catch (e) { console.log(e instanceof TypeError, (e as Error).message); } };`;
+${SAY}`;
 
 const ROWS: Row[] = [
   {
@@ -68,6 +71,29 @@ for (const a of [undefined, { b: { v: [1], on: true }, s: { v: 1 } }, { b: { v: 
   say(() => endedR(a)); say(() => endedS(a)); say(() => openR(a)); say(() => openS(a));
 }
 say(() => endedR({})); say(() => endedS({}));`,
+  },
+  {
+    // Only the link before the `?.` short-circuits: a missing member after
+    // it was asserted present, and its read throws.
+    id: "missing-member-asserted-in-an-open-chain",
+    src: `type R = { v: number[] } | { v: null };
+type A = { b?: R; c: R | null };
+${SAY}
+const b = (a?: A) => a?.b!.v;
+const k = (a?: A) => a?.b!["v"];
+const c = (a?: A) => a?.c!.v;
+for (const a of [undefined, { c: null }, { b: { v: [1] }, c: { v: [2] } }, { b: { v: null }, c: { v: null } }] as (A | undefined)[]) {
+  say(() => b(a)); say(() => k(a)); say(() => c(a));
+}`,
+  },
+  {
+    id: "satisfies-around-an-assertion",
+    src: `type R = { v: number[] } | { v: null };
+${SAY}
+const u = (x: R | undefined) => (x! satisfies R).v;
+const n = (x: R | null) => ((x as R) satisfies R).v;
+say(() => u(undefined)); say(() => u({ v: null })); say(() => u({ v: [1] }));
+say(() => n(null)); say(() => n({ v: null })); say(() => n({ v: [1] }));`,
   },
   {
     id: "element-past-the-end",
