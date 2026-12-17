@@ -1161,6 +1161,10 @@ export const CLAIM_FLOOR: readonly string[] = [
   // and class member names use the key the program really holds.
   "3243-literal-key-stale-reads.ts",
   "3244-literal-key-stale-writes.ts",
+  // GH #655: an instance of a class with [Symbol.iterator]() held in a
+  // dynamic value iterates wherever dynamic code walks it.
+  "3264-iterable-class-in-any.ts",
+  "3265-iterable-class-in-any-walks.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",

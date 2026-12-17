@@ -10087,7 +10087,12 @@ leaving into typed storage follows (d)). So:
   `in` finds its fields, methods and getters, `instanceof` the program's
   classes answers on it (and `#x in v` the brand of the class declaring
   `#x`, held by its instances and its subclasses' alone), `===` is the
-  instance's identity, and `String(o)`,
+  instance's identity, an instance of a class with `[Symbol.iterator]()`
+  iterates as in Node wherever dynamic code walks it (GH #655: `for-of`,
+  spread, array destructuring, `yield*`, `Promise.all`; closed on every
+  early end of the walk, a `yield*`'s consumer stopping included, so
+  neither S039 nor S040 applies to the walk; a form of the iterator it
+  cannot drive stops by name), and `String(o)`,
   a template, `+` and `join` convert it through its own `toString` /
   `valueOf` (Object.prototype's otherwise), `JSON.stringify` through its
   own `toJSON`. A user error class (a class over `Error`) keeps the error

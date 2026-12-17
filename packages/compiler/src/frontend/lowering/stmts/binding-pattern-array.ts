@@ -4,12 +4,14 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import type { ClassIteratorInfo } from "../classes/iterators.js";
-import { BOOL, DYN, F64, JSVAL, IrExpr, IrRecordShape, IrStmt, IrType, STRING, arrayOf } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, IrExpr, IrRecordShape, IrStmt, IrType, JSVAL, STRING, arrayOf } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { strCharsCall } from "../containers/array-from.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { tupleRestValue, applyBindingDefault, arrayPositionDefault } from "./binding-defaults.js";
 import { patternBindingType } from "./destructure-common.js";
+import { dynamicWalkMayClose } from "../class-view-iter.js";
+import { lowerPatternWalk } from "./dynamic-walk.js";
 
 /** One ARRAY pattern level: the not-iterable guard, then the arm for the
  * source's IR type. Each arm emits a declaration (or global assignment)
@@ -250,7 +252,9 @@ function lowerStringPositions(
  * then positions bind the pack's index keys as dyn values — reads
  * past the end bind undefined, exactly JS. Defaults fire on the checked-dynamic tree
  * undefined (JS's rule); a rest element binds the pack's tail (its
- * slice, a fresh array).
+ * slice, a fresh array). In a program with an iterable class the source
+ * may be an instance of one, and each position steps its iterator instead
+ * (lowerPatternWalk).
  */
 function lowerDynPositions(
   L: Lowerer,
@@ -261,6 +265,27 @@ function lowerDynPositions(
   dynSpell: string | undefined,
 ): void {
   const loc = locOf(pattern);
+  if (dynamicWalkMayClose(L)) {
+    const quiet = pattern.elements.every((el) => ts.isOmittedExpression(el) || el.name === undefined || (ts.isIdentifier(el.name) && el.initializer === undefined));
+    lowerPatternWalk(L, srcRef(), dynSpell ?? "", quiet, out, loc, (walk, into) => {
+      pattern.elements.forEach((el, i) => {
+        const elLoc = locOf(el);
+        if (!ts.isOmittedExpression(el) && el.dotDotDotToken) {
+          if (el.initializer) L.unsupported("SC1031", el, "defaults on rest elements"); // tsc rejects; defensive
+          L.bindPatternTarget(el.name!, walk.rest(i, into, elLoc), isLet, into);
+          return;
+        }
+        const read = walk.step(i, into, elLoc);
+        if (ts.isOmittedExpression(el) || el.name === undefined) return; // a hole takes its step
+        const value = el.initializer ? applyBindingDefault(L, el, read, into) : read;
+        // An object pattern in a TypeScript source reads the element as the
+        // island value (its checked-dynamic form has no lowering there).
+        const asIsland = ts.isObjectBindingPattern(el.name) && L.sharedDynamic && !isJsSourceFile(pattern.getSourceFile());
+        L.bindPatternTarget(el.name, asIsland ? { kind: "jsMarshal", value, type: JSVAL, loc: elLoc } : value, isLet, into);
+      });
+    });
+    return;
+  }
   const pack = L.declareHiddenLocal("%dpack", DYN);
   out.push({
     kind: "varDecl",
