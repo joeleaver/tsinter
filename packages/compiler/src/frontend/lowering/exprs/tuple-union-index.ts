@@ -2,13 +2,15 @@
  * `which: 0 | 1`. The checker types the read as the union of the named
  * elements, so the read is honest: one positional-field read per index,
  * chosen at run time (the receiver and the index evaluate once, in that
- * order). A write stores into the chosen element. Any other non-literal
+ * order); an index that is none of them goes the way of other-key.ts. A
+ * write stores into the chosen element. Any other non-literal
  * index keeps the SC1090 tuple fence. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
 import { BOOL, F64, type IrExpr, type IrRecordShape, type IrStmt, type SrcLoc } from "../../../ir/nodes.js";
-import { bindOnce } from "./operands.js";
+import { keyText, receiverThenKey } from "./literal-key.js";
+import { otherKeyRead, otherKeyWrite } from "./other-key.js";
 
 /** The element indices `node`'s type allows when it is a union of
  * integer literals naming fields of `shape` (sorted), else null. */
@@ -35,17 +37,17 @@ export function lowerTupleUnionRead(L: Lowerer, expr: ts.ElementAccessExpression
   const resultT = L.irTypeOf(expr);
   const index = L.lowerExpr(expr.argumentExpression);
   if (index.type.kind !== "f64") L.badType(expr.argumentExpression, L.typeOf(expr.argumentExpression));
-  return bindOnce(L, obj, loc, (o) => bindOnce(L, index, loc, (i) => {
+  return receiverThenKey(L, obj, index, loc, (o, i) => {
     const elem = (n: number): IrExpr => {
       const f = shape.fields.find((x) => x.name === String(n))!;
       return L.coerceInto(expr, { kind: "recordGet", obj: o, shapeId: shape.id, field: f.name, type: f.type, loc }, resultT);
     };
-    let chain = elem(indices[indices.length - 1]!);
-    for (let k = indices.length - 2; k >= 0; k--) {
+    let chain = otherKeyRead(L, o, shape, keyText(L, i, expr.argumentExpression, loc), resultT, loc);
+    for (let k = indices.length - 1; k >= 0; k--) {
       chain = { kind: "ternary", cond: isIndex(i, indices[k]!, loc), then: elem(indices[k]!), else_: chain, type: resultT, loc };
     }
     return chain;
-  }));
+  });
 }
 
 /** `t[which] = v`: the receiver, the index, then the value, evaluated
@@ -66,8 +68,9 @@ export function lowerTupleUnionWrite(L: Lowerer, expr: ts.BinaryExpression, targ
     const f = shape.fields.find((x) => x.name === String(n))!;
     return { kind: "recordSet", obj: oRef, shapeId: shape.id, field: f.name, value: L.coerceInto(expr.right, vRef, f.type), loc };
   };
-  let chain: IrStmt = store(indices[indices.length - 1]!);
-  for (let k = indices.length - 2; k >= 0; k--) {
+  let chain: IrStmt = otherKeyWrite(L, oRef, shape, keyText(L, iRef, target.argumentExpression, loc), vRef, indices.map(String), loc, (field, v2) =>
+    ({ kind: "recordSet", obj: oRef, shapeId: shape.id, field, value: v2, loc }));
+  for (let k = indices.length - 1; k >= 0; k--) {
     chain = { kind: "if", cond: isIndex(iRef, indices[k]!, loc), then: [store(indices[k]!)], else_: [chain], loc };
   }
   return {

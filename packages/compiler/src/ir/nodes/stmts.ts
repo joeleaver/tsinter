@@ -142,8 +142,10 @@ export type IrStmt =
    * delete with its GH #132 order note: that many leading operand
    * declarations, then the note and the write, which the integrity pass
    * (frontend/lowering/integrity-writes.ts) guards together so a refused
-   * write leaves the note unwritten too. */
-  | { kind: "block"; body: IrStmt[]; labels?: string[]; writePrefix?: number; loc: SrcLoc }
+   * write leaves the note unwritten too. `otherKeyWrite` (S162) marks the
+   * store of a key its type did not name, with the record shape stored
+   * into, until the frontend's settleOtherKeys decides whether it may run. */
+  | { kind: "block"; body: IrStmt[]; labels?: string[]; writePrefix?: number; otherKeyWrite?: string; loc: SrcLoc }
   /** `throw v`. Any non-void value type can be thrown; ownership of a
    * refcounted value MOVES into the runtime's exception cell. Terminates
    * the path like `return`: control unwinds to the innermost enclosing

@@ -1,0 +1,152 @@
+/* A literal TYPE is not a constant. TypeScript types `k` as 'a' from what
+ * it saw; by the time `m[k]` runs the value may be another one: a write
+ * through a looser alias, a variable a call replaced, a cast. So a key is
+ * the constant its type names only where the program text proves it
+ * (constantValueOf); everywhere else the key is evaluated, once and in
+ * Node's order, and compared with the constant. On a match the access is
+ * the direct one the constant gives; otherwise the real key decides
+ * (other-key.ts), or the program stops by name (SEMANTICS.md S162). */
+import * as ts from "../../ts7/adapter.js";
+import type { Lowerer } from "../lowerer.js";
+import { locOf } from "../../program.js";
+import { BOOL, F64, type IrExpr, type IrStmt, STRING, type SrcLoc } from "../../../ir/nodes.js";
+import { pureReemittable } from "./operands.js";
+import { undefinedAsText } from "./undef-values.js";
+
+/** The property-name spelling of a constant (ToPropertyKey). */
+const spell = (v: string | number): string => String(v);
+
+/** The value the program TEXT gives `node`, or null. Each case is proven
+ * without trusting a type:
+ *   - a literal, and a template or string concatenation of proven parts,
+ *     spells its own value;
+ *   - an enum member is fixed by its declaration (assigning to one is a
+ *     compile error, and the enum object has no looser alias here);
+ *   - a `const` with a proven initializer holds that value for ever (a
+ *     read before the initializer ran throws, and never answers another
+ *     value);
+ *   - a cast, `!`, `satisfies` and parentheses answer their operand, so
+ *     the operand's value counts and the type they claim does not.
+ * Not proven: a `let`, a parameter, a property (`as const` only makes it
+ * readonly, and a readonly property is assignable to a mutable one), a
+ * call, and a type parameter bound to a literal (the instance is shared by
+ * every argument of that type, stale ones too). */
+export function constantValueOf(L: Lowerer, node: ts.Expression, depth = 0): string | number | null {
+  if (depth > 32) return null;
+  const inner = (e: ts.Expression): string | number | null => constantValueOf(L, e, depth + 1);
+  if (ts.isParenthesizedExpression(node) || ts.isNonNullExpression(node) || ts.isSatisfiesExpression(node) ||
+    ts.isAsExpression(node) || ts.isTypeAssertion(node)) return inner(node.expression);
+  if (ts.isStringLiteralLike(node)) return node.text;
+  if (ts.isNumericLiteral(node)) return Number(node.text);
+  if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.MinusToken) {
+    const v = inner(node.operand);
+    return typeof v === "number" ? -v : null;
+  }
+  if (ts.isTemplateExpression(node)) {
+    let out = node.head.text;
+    for (const span of node.templateSpans) {
+      const v = inner(span.expression);
+      if (v === null) return null;
+      out += spell(v) + span.literal.text;
+    }
+    return out;
+  }
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    const l = inner(node.left);
+    const r = l === null ? null : inner(node.right);
+    if (l === null || r === null) return null;
+    return typeof l === "number" && typeof r === "number" ? l + r : spell(l) + spell(r);
+  }
+  if (!ts.isIdentifier(node) && !ts.isPropertyAccessExpression(node) && !ts.isElementAccessExpression(node)) return null;
+  let sym = L.checker.getSymbolAtLocation(ts.isPropertyAccessExpression(node) ? node.name : ts.isElementAccessExpression(node) ? node.argumentExpression : node);
+  if (sym && (sym.flags & ts.SymbolFlags.Alias) !== 0) sym = L.checker.getAliasedSymbol(sym);
+  if (!sym) return null;
+  if ((sym.flags & ts.SymbolFlags.EnumMember) !== 0) {
+    const t = L.typeOf(node);
+    return t.isStringLiteralType() || t.isNumberLiteralType() ? t.value : null;
+  }
+  const decls = L.checker.declarationsOf(sym);
+  const decl = decls.length === 1 ? decls[0]! : null;
+  if (decl === null || !ts.isVariableDeclaration(decl) || !ts.isIdentifier(decl.name) || !decl.initializer ||
+    !ts.isVariableDeclarationList(decl.parent) || (decl.parent.flags & ts.NodeFlags.Const) === 0) return null;
+  return inner(decl.initializer);
+}
+
+/** Is `node`'s value certainly the constant `name` spells? */
+export const provenKey = (L: Lowerer, node: ts.Expression, name: string): boolean => {
+  const v = constantValueOf(L, node);
+  return v !== null && spell(v) === name;
+};
+
+export const strIs = (key: IrExpr, name: string, loc: SrcLoc): IrExpr =>
+  ({ kind: "strEq", negated: false, left: key, right: { kind: "strLit", value: name, type: STRING, loc }, type: BOOL, loc });
+
+/** Is the run-time key `key` the constant `name` spells? A number key is
+ * compared as a number where the name is one's canonical spelling. */
+export function keyIs(key: IrExpr, name: string, loc: SrcLoc): IrExpr {
+  if (key.type.kind !== "f64") return strIs(key, name, loc);
+  const n = Number(name);
+  if (String(n) !== name) return { kind: "boolLit", value: false, type: BOOL, loc };
+  return { kind: "bin", op: "===", left: key, right: { kind: "numLit", value: n, type: F64, loc }, type: BOOL, loc };
+}
+
+/** The run-time key as the string property name JavaScript uses. */
+export function keyText(L: Lowerer, key: IrExpr, at: ts.Expression, loc: SrcLoc): IrExpr {
+  return key.type.kind === "string" ? undefinedAsText(key, loc) : L.ensureString(key, at);
+}
+
+/** An unproven key's value, lowered: a number or a string. */
+export function lowerKeyValue(L: Lowerer, node: ts.Expression): IrExpr {
+  const key = L.lowerExpr(node);
+  return key.type.kind === "f64" || key.type.kind === "string" ? key : L.ensureString(key, node);
+}
+
+/** `f` over the receiver and the key, each evaluated once, the receiver
+ * first: one the key's evaluation could change is read into a local. */
+export function receiverThenKey(L: Lowerer, obj: IrExpr, key: IrExpr, loc: SrcLoc, f: (o: IrExpr, k: IrExpr) => IrExpr): IrExpr {
+  const stmts: IrStmt[] = [];
+  const bind = (label: string, e: IrExpr): IrExpr => {
+    const t = L.declareHiddenLocal(label, e.type);
+    stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
+    return { kind: "varRef", localId: t.id, type: e.type, loc };
+  };
+  const pureKey = pureReemittable(key);
+  const o = pureKey && pureReemittable(obj) ? obj : bind("%rko", obj);
+  const k = pureKey ? key : bind("%rkk", key);
+  const result = f(o, k);
+  return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: result.type, loc };
+}
+
+export const literalKeyFence = (what: string, loc: SrcLoc): IrStmt => ({
+  kind: "runtimeFence",
+  code: "SC1090",
+  message: `${what} (the key's type names one value, but the program holds another — SEMANTICS.md S162)`,
+  loc,
+});
+
+/** `cond`, or the stop by name: a call of a function that only stops, for
+ * the places that take an expression. */
+export function elseStop(L: Lowerer, cond: IrExpr, what: string, loc: SrcLoc): IrExpr {
+  const key = `${what}\0${loc.file}\0${loc.start}`;
+  let callee = L.keyStops.get(key);
+  if (callee === undefined) {
+    callee = `%key.stop.${L.keyStops.size}`;
+    L.keyStops.set(key, callee);
+    L.liftedFns.push({ name: callee, params: [], returnType: BOOL, locals: [], body: [literalKeyFence(what, loc)], loc });
+  }
+  return { kind: "logical", op: "||", left: cond, right: { kind: "call", callee, args: [], type: BOOL, loc }, type: BOOL, loc };
+}
+
+/** The statements that stop the program unless `node` holds the constant
+ * its type names, for a place whose answer is built around that constant
+ * (a rest pattern, a class member's name). Empty where the value is
+ * proven. */
+export function constantGuard(L: Lowerer, node: ts.Expression, name: string, what: string): IrStmt[] {
+  if (provenKey(L, node, name)) return [];
+  const loc = locOf(node);
+  return [{ kind: "exprStmt", expr: elseStop(L, keyIs(lowerKeyValue(L, node), name, loc), `${what} whose value is not '${name}'`, loc), loc }];
+}
+
+/** Is `name` a computed property name whose value may not be `spelled`? */
+export const unprovenName = (L: Lowerer, name: ts.PropertyName | ts.BindingName, spelled: string): name is ts.ComputedPropertyName =>
+  ts.isComputedPropertyName(name) && !provenKey(L, name.expression, spelled);

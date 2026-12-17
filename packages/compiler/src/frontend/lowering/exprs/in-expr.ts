@@ -1,4 +1,6 @@
 /* The `in` operator: static keys, runtime keys and the undefined receiver. */
+import { elseStop, keyIs, keyText, lowerKeyValue, provenKey } from "./literal-key.js";
+import { otherKeyIn } from "./other-key.js";
 import * as ts from "../../ts7/adapter.js";
 import { symbolKeyOf } from "../objmodel/keys.js";
 import type { Lowerer } from "../lowerer.js";
@@ -81,7 +83,44 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
         }
       }
     }
-    const key = foldedStringKeyOf(L, expr.left);
+    const folded = foldedStringKeyOf(L, expr.left);
+    if (folded !== null && !provenKey(L, expr.left, folded)) return unprovenIn(L, expr, folded, loc);
+    return inWithKey(L, expr, folded, loc);
+  }
+
+  /** `k in r` whose key's type names `name`, which it may not hold
+   * (literal-key.ts): the key is evaluated first, once. A record answers
+   * for the key it really is, a dynamic value or an index signature takes
+   * the run-time test, and any other receiver stops by name. */
+  function unprovenIn(L: Lowerer, expr: ts.BinaryExpression, name: string, loc: SrcLoc): IrExpr {
+    const recvT = L.mapTypeOf(L.typeOf(expr.right));
+    const shape = recvT?.kind === "record" ? L.shapes.get(recvT.shapeId) : undefined;
+    if ((shape === undefined && probeLowerDyn(L, expr.right)?.type.kind === "dyn") || (shape?.indexValue && L.mapTypeOf(L.typeOf(expr.left))?.kind === "string")) return inWithKey(L, expr, null, loc);
+    const key = lowerKeyValue(L, expr.left);
+    return bindOnce(L, key, loc, (k) => {
+      const same = inWithKey(L, expr, name, loc);
+      const recv = shape !== undefined ? L.lowerExpr(expr.right) : null;
+      const other: IrExpr = shape !== undefined && !shape.tuple && recv?.type.kind === "record" && recv.type.shapeId === shape.id && pureReemittable(recv)
+        ? otherKeyIn(L, recv, shape, keyText(L, k, expr.left, loc), (read) => fieldPresent(L, read, loc), loc)
+        : elseStop(L, { kind: "boolLit", value: false, type: BOOL, loc }, "'in' with a key on this receiver", loc);
+      return { kind: "ternary", cond: keyIs(k, name, loc), then: same, else_: other, type: BOOL, loc };
+    });
+  }
+
+  /** Has the record the field `read` reads? (The answers inWithKey gives a
+   * literal key.) */
+  function fieldPresent(L: Lowerer, read: IrExpr, loc: SrcLoc): IrExpr {
+    if (read.kind !== "recordGet") return { kind: "boolLit", value: true, type: BOOL, loc };
+    const t = read.type;
+    const tag = t.kind === "union" ? L.armTag(t.unionId, UNDEFINED_T) : -1;
+    const has: IrExpr = t.kind === "union" && tag >= 0
+      ? L.markPresence({ kind: "unionIsTag", unionId: t.unionId, tag, negated: true, value: read, type: BOOL, loc }, read.shapeId, read.field)
+      : plainFieldPresent(read, loc) ?? { kind: "boolLit", value: true, type: BOOL, loc };
+    return orderedPresence(L, read.obj, read.shapeId, read.field, has, loc);
+  }
+
+  /** The test with its key's spelling, or null for a run-time key. */
+  function inWithKey(L: Lowerer, expr: ts.BinaryExpression, key: string | null, loc: SrcLoc): IrExpr {
     // `"unref" in timer` on a Timeout/Immediate handle (paperclip's
     // telemetry: `typeof timer === "object" && timer !== null && "unref"
     // in timer`): the handle's prototype methods answer true, exactly

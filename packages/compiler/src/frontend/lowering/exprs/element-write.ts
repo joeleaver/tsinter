@@ -6,6 +6,7 @@ import * as ts from "../../ts7/adapter.js";
 import { symbolKeyOf } from "../objmodel/keys.js";
 import type { Lowerer } from "../lowerer.js";
 import { orderNoteKeyedWrite, orderNoteWrite } from "../record-order/writes.js";
+import type { IrRecordShape, SrcLoc } from "../../../ir/nodes.js";
 import { orderedShape } from "../record-order/shape.js";
 import {
   DYN,
@@ -25,6 +26,8 @@ import { dynKeyWrite } from "../dyn-key-write.js";
 import { tupleLiteralIndex } from "./element-access.js";
 import { symbolFieldTarget } from "./field-target.js";
 import { recordKeyLiteralText, recordKeyTypeLiteralText } from "./keyed-reads.js";
+import { keyIs, keyText, lowerKeyValue, provenKey } from "./literal-key.js";
+import { otherKeyWrite } from "./other-key.js";
 import { pureReemittable } from "./operands.js";
 import { probeLower } from "./probes.js";
 import { asDynOperand } from "./unary.js";
@@ -258,8 +261,12 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
           const field = shape.fields.find((f) => f.name === litKey);
           if (field) {
             const obj = L.lowerExpr(target.expression);
-            const value = L.lowerExprExpecting(expr.right, field.type);
-            return orderedRecordWrite(L, { kind: "recordSet", obj, shapeId: receiverIr.shapeId, field: litKey, value, loc: locOf(expr) }, false);
+            const loc = locOf(expr);
+            const write = (o: IrExpr, name: string, value: IrExpr): IrStmt =>
+              orderedRecordWrite(L, { kind: "recordSet", obj: o, shapeId: receiverIr.shapeId, field: name, value, loc }, false);
+            if (provenKey(L, target.argumentExpression, litKey)) return write(obj, litKey, L.lowerExprExpecting(expr.right, field.type));
+            return unprovenKeyWrite(L, keySetReceiver(L, obj, receiverIr, target), shape, target.argumentExpression, litKey, loc,
+              () => L.lowerExprExpecting(expr.right, field.type), (o, v) => write(o, litKey, v), write);
           }
         }
         // A key whose TYPE is a union of literals naming declared fields
@@ -291,7 +298,7 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
           }
           const obj = keySetReceiver(L, L.lowerExpr(target.expression), receiverIr, target);
           let key: IrExpr =
-            litKey !== null
+            litKey !== null && provenKey(L, target.argumentExpression, litKey)
               ? { kind: "strLit", value: litKey, type: STRING, loc: locOf(target.argumentExpression) }
               : L.lowerExpr(target.argumentExpression);
           // Runtime number/boolean/dyn keys stringify — ToPropertyKey,
@@ -354,7 +361,15 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
         if (key.type.kind !== "string") {
           L.unsupported("SC1090", target.argumentExpression, "indexing records with non-string or non-number keys");
         }
-        const value = L.intoIndexValueSlot(L.lowerExpr(expr.right), shape.indexValue, expr.right);
+        const indexValue = shape.indexValue;
+        if (litKey !== null && !provenKey(L, target.argumentExpression, litKey)) {
+          const loc = locOf(expr);
+          return unprovenKeyWrite(L, obj, shape, target.argumentExpression, litKey, loc,
+            () => L.intoIndexValueSlot(L.lowerExpr(expr.right), indexValue, expr.right),
+            (o, v) => ({ kind: "recordKeySet", obj: o, shapeId: shape.id, key, value: v, overflowOnly: true, loc }),
+            (o, name, v) => orderedRecordWrite(L, { kind: "recordSet", obj: o, shapeId: shape.id, field: name, value: v, loc }, false));
+        }
+        const value = L.intoIndexValueSlot(L.lowerExpr(expr.right), indexValue, expr.right);
         return {
           kind: "recordKeySet",
           obj,
@@ -420,6 +435,28 @@ export function keySetReceiver(L: Lowerer, obj: IrExpr, receiverIr: IrType, at: 
     at,
     `a key added to a '${L.fmt(obj.type)}' through a cast to '${L.fmt(receiverIr)}' (the value keeps its own fixed fields, so the new key has nowhere to go — JavaScript adds the property)`,
   );
+}
+
+/** `r[k] = v` with `k` typed as the one literal `name`, which it may no
+ * longer hold (literal-key.ts): the receiver, the key and the value
+ * evaluate once each, in that order; `same` stores where the key is
+ * `name`, and `store` writes the field another key names. */
+function unprovenKeyWrite(
+  L: Lowerer, obj: IrExpr, shape: IrRecordShape, keyNode: ts.Expression, name: string, loc: SrcLoc,
+  lowerValue: () => IrExpr, same: (o: IrExpr, v: IrExpr) => IrStmt, store: (o: IrExpr, field: string, v: IrExpr) => IrStmt,
+): IrStmt {
+  const body: IrStmt[] = [];
+  const bind = (label: string, init: IrExpr): IrExpr => {
+    const t = L.declareHiddenLocal(label, init.type);
+    body.push({ kind: "varDecl", localId: t.id, init, loc });
+    return { kind: "varRef", localId: t.id, type: init.type, loc };
+  };
+  const o = bind("%rko", obj);
+  const k = bind("%rkk", lowerKeyValue(L, keyNode));
+  const v = bind("%rkv", lowerValue());
+  const other = otherKeyWrite(L, o, shape, keyText(L, k, keyNode, loc), v, [name], loc, (field, value) => store(o, field, value));
+  body.push({ kind: "if", cond: keyIs(k, name, loc), then: [same(o, v)], else_: [other], loc });
+  return { kind: "block", body, loc };
 }
 
 export function orderedRecordWrite(L: Lowerer, write: IrStmt & { kind: "recordSet" }, receiverGuard: boolean): IrStmt {

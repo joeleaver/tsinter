@@ -17,6 +17,8 @@ import {
 } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { isJsSourceFileName } from "../../shared.js";
+import { keyIs, keyText, lowerKeyValue, provenKey, receiverThenKey } from "./literal-key.js";
+import { otherKeyRead } from "./other-key.js";
 import { undefinedAsText } from "./undef-values.js";
 import { lowerRecordUnionRead, recordUnionKeys } from "./record-union-key.js";
 
@@ -41,11 +43,12 @@ import { lowerRecordUnionRead, recordUnionKeys } from "./record-union-key.js";
     // NUMERIC literals are their canonical string spelling — JS object keys
     // ARE strings (`r[1]` reads `r["1"]`), so `b[1]` hits a declared field
     // named "1" (a mapped type over a numeric enum) exactly like `b["1"]`.
-    // A key IDENTIFIER whose type proves one literal (a literal-typed
-    // const, a keyof-constrained type parameter bound to a literal inside
-    // a generic instance) is the same static read — identifier evaluation
-    // is pure, so skipping it matches JS exactly.
+    // A key IDENTIFIER whose TYPE names one literal (a literal-typed
+    // binding, a keyof-constrained type parameter bound to a literal inside
+    // a generic instance) is the same read while the key holds that value,
+    // which is tested unless it is proven (literal-key.ts).
     const litKey = recordKeyLiteralText(keyNode) ?? recordKeyTypeLiteralText(L, keyNode);
+    const proven = litKey !== null && provenKey(L, keyNode, litKey);
     // The receiver lowers FIRST (both branches below read it, and JS
     // evaluates the receiver before the key).
     const obj = L.lowerExpr(expr.expression);
@@ -56,8 +59,8 @@ import { lowerRecordUnionRead, recordUnionKeys } from "./record-union-key.js";
     // static type is required, the member-read discipline.
     if (obj.type.kind === "dyn") {
       let dk =
-        litKey !== null
-          ? ({ kind: "strLit", value: litKey, type: STRING, loc: locOf(keyNode) } satisfies IrExpr)
+        proven
+          ? ({ kind: "strLit", value: litKey!, type: STRING, loc: locOf(keyNode) } satisfies IrExpr)
           : L.lowerExpr(keyNode);
       // Number AND checked-dynamic keys ride the JS-exact formatter —
       // property keys ARE strings (o[k] is o[String(k)] in JS), and a dyn
@@ -69,36 +72,44 @@ import { lowerRecordUnionRead, recordUnionKeys } from "./record-union-key.js";
       return L.maybeNarrow(checkedDynKeyGet(L, { kind: "dynKeyGet", key: dk, value: obj, type: DYN, loc }), expr);
     }
     if (litKey !== null) {
-      const field = shape.fields.find((f) => f.name === litKey);
-      if (field) {
-        const get: IrExpr = {
-          kind: "recordGet",
-          obj,
-          shapeId,
-          field: field.name,
-          type: field.type,
-          loc,
-        };
-        return L.maybeNarrow(get, expr);
-      }
+      if (proven || obj.type.kind !== "record" || obj.type.shapeId !== shapeId) return L.maybeNarrow(literalKeyRead(L, expr, obj, shape, litKey), expr);
+      const read = receiverThenKey(L, obj, lowerKeyValue(L, keyNode), loc, (o, k): IrExpr => {
+        const then = literalKeyRead(L, expr, o, shape, litKey);
+        const else_ = otherKeyRead(L, o, shape, keyText(L, k, keyNode, loc), then.type, loc);
+        return { kind: "ternary", cond: keyIs(k, litKey, loc), then, else_, type: then.type, loc };
+      });
+      return L.maybeNarrow(read, expr);
     }
     // A key whose TYPE is a union of literals naming declared fields reads
     // the named field (record-union-key.ts), whatever the other fields'
     // types. (A record of another shape behind a cast has other fields:
     // it keeps the paths below.)
     const ownShape = obj.type.kind === "record" && obj.type.shapeId === shapeId;
-    const unionKeys = litKey === null && ownShape ? recordUnionKeys(L, keyNode, shape) : null;
+    const unionKeys = ownShape ? recordUnionKeys(L, keyNode, shape) : null;
     if (unionKeys !== null) return lowerRecordUnionRead(L, expr, obj, shape, unionKeys);
-    let key =
-      litKey !== null
-        ? ({ kind: "strLit", value: litKey, type: STRING, loc: locOf(keyNode) } satisfies IrExpr)
-        : L.lowerExpr(keyNode);
+    let key = L.lowerExpr(keyNode);
     // Runtime NUMBER keys ride the JS-exact formatter (o[n] is o[String(n)]
     // in JS — the number-keyed-signature access path).
     if (key.type.kind === "f64") key = L.ensureString(key, keyNode);
     if (key.type.kind !== "string") {
       L.unsupported("SC1090", keyNode, "indexing records with non-string or non-number keys");
     }
+    return L.maybeNarrow(runtimeKeyRead(L, expr, obj, shape, key, false), expr);
+  }
+
+  /** `r[k]` where `k` is the literal `name`: the declared field, or the
+   * run-time read of a name no field declares. */
+  function literalKeyRead(L: Lowerer, expr: ts.ElementAccessExpression, obj: IrExpr, shape: IrRecordShape, name: string): IrExpr {
+    const field = shape.fields.find((f) => f.name === name);
+    if (field) return { kind: "recordGet", obj, shapeId: shape.id, field: field.name, type: field.type, loc: locOf(expr) };
+    return runtimeKeyRead(L, expr, obj, shape, { kind: "strLit", value: name, type: STRING, loc: locOf(expr.argumentExpression) }, true);
+  }
+
+  /** The run-time keyed read (recordKeyGet); `undeclared`: the key is a
+   * literal naming no declared field. */
+  function runtimeKeyRead(L: Lowerer, expr: ts.ElementAccessExpression, obj: IrExpr, shape: IrRecordShape, key: IrExpr, undeclared: boolean): IrExpr {
+    const loc = locOf(expr);
+    const shapeId = shape.id;
     // The DECLARED result type of the access — the index signature's value
     // type (armed with undefined under noUncheckedIndexedAccess), or the
     // declared fields' one common type on signature-free shapes (tsc's
@@ -127,7 +138,7 @@ import { lowerRecordUnionRead, recordUnionKeys } from "./record-union-key.js";
     }
     // A LITERAL key naming no declared field can only hit the overflow:
     // the declared-field surfacing constraint doesn't apply.
-    const overflowOnly = litKey !== null && !!shape.indexValue;
+    const overflowOnly = undeclared && !!shape.indexValue;
     if (!recordKeyResultOk(L, overflowOnly ? { ...shape, fields: [] } : shape, declared)) {
       L.unsupported(
         "SC1090",
@@ -135,10 +146,7 @@ import { lowerRecordUnionRead, recordUnionKeys } from "./record-union-key.js";
         `dynamic keyed reads of '${L.fmt({ kind: "record", shapeId })}' as '${L.fmt(declared)}' (every declared field must be readable at that type)`,
       );
     }
-    return L.maybeNarrow(
-      { kind: "recordKeyGet", obj, shapeId, key: undefinedAsText(key, loc), ...(overflowOnly ? { overflowOnly: true as const } : {}), type: declared, loc },
-      expr,
-    );
+    return { kind: "recordKeyGet", obj, shapeId, key: undefinedAsText(key, loc), ...(overflowOnly ? { overflowOnly: true as const } : {}), type: declared, loc };
   }
 
   /** The compile-time string spelling of a record key literal: a string
@@ -153,16 +161,13 @@ import { lowerRecordUnionRead, recordUnionKeys } from "./record-union-key.js";
     return null;
   }
 
-  /** The compile-time key an IDENTIFIER's TYPE proves: a key variable whose
-   * (narrowed) type is one string/number literal — `const k: "a" = …; o[k]`,
+  /** The key an expression's TYPE names (it may hold another one by the
+   * time it is read: literal-key.ts): a key variable whose (narrowed) type is one string/number literal — `const k: "a" = …; o[k]`,
    * and the generic-body form where k's type is a keyof-constrained
    * parameter bound to a literal (`pick(o, "a")`'s instance reads `o[k]`
-   * with K = "a", resolved through typeParamTsBindings). Identifier reads
-   * are pure, so the static field read may skip evaluating the key exactly
-   * like a syntactic literal. Null anywhere the type keeps more than one
+   * with K = "a", resolved through typeParamTsBindings). Null anywhere the type keeps more than one
    * key. */
   export function recordKeyTypeLiteralText(L: Lowerer, node: ts.Expression): string | null {
-    if (!ts.isIdentifier(node)) return null;
     let t: ts.Type = L.typeOf(node);
     if (t.flags & ts.TypeFlags.TypeParameter) {
       const bound = L.typeParamTsResolver(t);

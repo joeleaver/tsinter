@@ -21,7 +21,7 @@ export function programFn(cx: WidthCx, name: string): boolean {
 
 export function transparentCallee(cx: WidthCx, name: string): boolean {
   if (programFn(cx, name)) return true;
-  if (isCopyHelper(name) || TRANSPARENT_HELPER.test(name) || PASS_THROUGH.test(name)) return true;
+  if (isCopyHelper(name) || TRANSPARENT_HELPER.test(name) || PASS_THROUGH.test(name) || cx.L.otherKeys.has(name)) return true;
   return cx.classPrefixes.some((p) => name.startsWith(p));
 }
 
@@ -130,6 +130,26 @@ export function rootOf(cx: WidthCx, c: string): string {
   return info?.def.name ?? c;
 }
 
+/** Does this parent read a part (a field, an element) out of its child
+ * under `key`? */
+export function readsPart(cx: WidthCx, parent: Record<string, unknown>, key: string): boolean {
+  switch (parent["kind"]) {
+    case "recordGet":
+      return key === "obj" && !parent["spreadCopy"];
+    case "recordKeyGet":
+    case "fieldGet":
+      return key === "obj";
+    case "arrayGet":
+      return key === "arr";
+    case "call":
+      // `%rec.other(r, k)`, the read of a key that is not the one its type
+      // named (exprs/other-key.ts): its other argument is a string.
+      return key === "args" && cx.L.otherKeys.has(parent["callee"] as string);
+    default:
+      return false;
+  }
+}
+
 /** The use a parent of kind `pk` makes of its child under `key`. */
 export function useOf(cx: WidthCx, parent: Record<string, unknown>, key: string): Use {
   const pk = parent["kind"] as string;
@@ -196,7 +216,7 @@ export function useOf(cx: WidthCx, parent: Record<string, unknown>, key: string)
       }
       if (PRINT_HELPER.test(callee)) return "print";
       if (KEYS_HELPER.test(callee)) return "keys";
-      if (ORDER_HELPER.test(callee)) return "read";
+      if (ORDER_HELPER.test(callee) || cx.L.otherKeys.has(callee)) return "read";
       return "other";
     }
     default:
@@ -331,7 +351,7 @@ export function typedOwnUseAt(cx: WidthCx, i: number, t: IrType): { ok: boolean;
   const [anc, key] = cx.stack[i]!;
   const ak = anc["kind"] as string;
   const elemFree = t.kind !== "array" || !hasRef(cx, t.elem);
-  if ((ak === "recordGet" && key === "obj" && !anc["spreadCopy"]) || (ak === "recordKeyGet" && key === "obj") || (ak === "fieldGet" && key === "obj") || (ak === "arrayGet" && key === "arr")) {
+  if (readsPart(cx, anc, key)) {
     return { ok: !hasRef(cx, anc["type"] as IrType) };
   }
   if ((ak === "recordSet" || ak === "fieldSet" || ak === "recordKeySet") && key === "obj") return { ok: true, stored: [anc["value"] as IrExpr] };
@@ -402,7 +422,7 @@ export function holderAt(cx: WidthCx, i: number): { key: string; list: unknown[]
   for (;;) {
     const [anc, key] = cx.stack[i]!;
     const ak = anc["kind"];
-    const read = (ak === "recordGet" && key === "obj" && !anc["spreadCopy"]) || (ak === "recordKeyGet" && key === "obj") || (ak === "fieldGet" && key === "obj") || (ak === "arrayGet" && key === "arr");
+    const read = readsPart(cx, anc, key);
     if (!read || i === 0) break;
     i = forwardFrom(cx, i - 1);
   }
@@ -445,7 +465,7 @@ export function consumedAt(cx: WidthCx, i: number, t: IrType): boolean {
   for (;;) {
     const [anc, key] = cx.stack[i]!;
     const ak = anc["kind"];
-    const read = (ak === "recordGet" && key === "obj" && !anc["spreadCopy"]) || (ak === "recordKeyGet" && key === "obj") || (ak === "fieldGet" && key === "obj") || (ak === "arrayGet" && key === "arr");
+    const read = readsPart(cx, anc, key);
     if (!read) break;
     part = anc["type"] as IrType;
     if (!hasRef(cx, part)) return true;

@@ -1,5 +1,6 @@
 /* Destructuring declarations: the entry (lowerDestructuringDecl) and the
  * stdlib-global token destructure. */
+import { guardPatternKey } from "./pattern-key.js";
 import * as ts from "../../ts7/adapter.js";
 import { type Lowerer } from "../lowerer.js";
 import { PoisonError } from "../lower-errors.js";
@@ -362,6 +363,7 @@ import { enginePatternSpec } from "./jsval-patterns.js";
       L.unsupported("SC1031", decl.name, `var-declared patterns over the builtin global '${globalName}'`);
     }
     const srcT = L.typeOf(decl.initializer);
+    const guards: IrStmt[] = [];
     const binds: { name: ts.Identifier; token: string; alias: string | null; g: IrGlobal | undefined }[] = [];
     for (const el of decl.name.elements) {
       if (el.name === undefined) continue;
@@ -381,6 +383,7 @@ import { enginePatternSpec } from "./jsval-patterns.js";
       if (propName === null) {
         L.unsupported("SC1031", el, "destructuring with computed keys that do not fold to one property name");
       }
+      guardPatternKey(L, prop, propName, guards);
       let token: string;
       let alias: string | null = null;
       if (globalName === "globalThis") {
@@ -437,7 +440,7 @@ import { enginePatternSpec } from "./jsval-patterns.js";
       }
       binds.push({ name: el.name, token, alias, g });
     }
-    const out: IrStmt[] = [];
+    const out: IrStmt[] = guards;
     for (const b of binds) {
       const loc = locOf(b.name);
       const token: IrExpr = { kind: "strLit", value: b.token, type: STRING, loc };
