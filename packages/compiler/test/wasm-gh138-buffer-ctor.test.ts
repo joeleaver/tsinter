@@ -124,6 +124,22 @@ console.log("before");
 console.log(b.constructor.name);`,
     fence: { text: /'Buffer<ArrayBufferLike>\.constructor' is part of the standard library types but has no tsinter lowering yet/, stdout: "before\n" },
   },
+  {
+    id: "GH138-JS-02 String() of an array literal of byte views whose kind is known (a const Buffer, a Buffer.from call, a new Uint8Array, nested) is Node's text (S089 (b))",
+    entry: "main.js",
+    dynamic: true,
+    src: `const b = Buffer.from("12");
+console.log(String([b]), String([[b], new Uint8Array([7])]), String([Buffer.from("hi"), 3]));`,
+  },
+  {
+    id: "GH138-JS-03 String() of an array literal holding a Buffer no expression proves (a let) stops by name (S089 (b))",
+    entry: "main.js",
+    dynamic: true,
+    src: `let b = Buffer.from("12");
+console.log("before");
+console.log(String([b]));`,
+    fence: { text: /String\(\) with a 'Buffer<ArrayBufferLike>\[\]' argument that is not provably a Buffer/, stdout: "before\n" },
+  },
 ];
 
 function write(row: Row, backend: string): string {

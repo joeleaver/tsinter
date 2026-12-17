@@ -36,3 +36,20 @@ export function markBufferCall(L: Lowerer, node: ts.Expression, e: IrExpr): IrEx
   if (!ts.isCallExpression(node) || !L.provablyBuffer(node, 0)) return e;
   return markBytesView(L, e, "Buffer");
 }
+
+/** GH #138: `e`, a crossing of `node`'s value into a dynamic position,
+ * with the BYTES payload's Buffer flag set when `node` provably makes a
+ * Buffer (provablyBuffer): `constructor`, util.inspect, String() and
+ * JSON.stringify then answer Buffer's. bytes<u8> is one IR type for
+ * Buffer and Uint8Array, and a static `Buffer` type is no proof (an
+ * `any` or a cast can carry a Uint8Array there), so every other crossing
+ * stays unflagged (SEMANTICS.md S037's GH #138 amendment). Every
+ * crossing that has the source expression at hand goes through here:
+ * the generic one (lowerExprExpecting) and a dynamic array literal's
+ * elements. */
+export function flagProvableBuffer(L: Lowerer, node: ts.Node, e: IrExpr): IrExpr {
+  if ((e.kind === "dynFrom" || e.kind === "jsMarshal") && e.value.type.kind === "bytes" && e.value.type.elem === "u8" && ts.isExpression(node) && L.provablyBuffer(node, 0)) {
+    return { ...e, isBuffer: true };
+  }
+  return e;
+}
