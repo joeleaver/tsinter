@@ -11425,8 +11425,10 @@ holds it, a function only the runtime can call with one) refuses that
 comparison by name (SC1090). The refusal for the three sources above goes
 away with GH #706.
 
-Spreads, `Object.assign` and `structuredClone` copy in JavaScript too and
-are not affected. **Rationale:** sharing needs one representation for both
+The width pass leaves spreads, `Object.assign` and `structuredClone`
+alone: they copy in JavaScript too. (A comparison across unions still
+refuses a `structuredClone`, or an `Object.assign` with a fresh target,
+as a source off the list.) **Rationale:** sharing needs one representation for both
 types; making every record field access dispatch over representations
 would slow every field read of the affected shapes, and the per-call-site
 instance covers the dominant spelling (an interface- or record-typed

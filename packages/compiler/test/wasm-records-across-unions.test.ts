@@ -97,6 +97,17 @@ const e = (i: number): Q | string => (i === 0 ? q : "s"); console.log(e(0) === q
     id: "object-assign",
     src: `${Q} const o = Object.assign(q, { x: 3 }); console.log(same(o, q), q.x);`,
   },
+  // One row for each entry of the list no other row is shown to reach.
+  { id: "field-get", src: `${Q} class N { constructor(readonly q: Q) {} } const nn = new N(q); console.log(same(nn.q, q), same(nn.q, p));` },
+  { id: "field-inc-dec", src: `${Q} class C { n = 0; constructor(public q: Q) {} } const c = new C(q); c.n++; console.log(c.n, c.n--, c.n, same(c.q, q));` },
+  {
+    id: "instance-of",
+    src: `${Q} class W { constructor(readonly q: Q) {} } class V extends W {} const ws: W[] = [new W(q), new V(p)]; for (const w of ws) console.log(w instanceof V, same(w.q, q));`,
+  },
+  {
+    id: "is-undefined",
+    src: `${Q} function at(x?: Q): string { return x === undefined ? "none" : same(x, q); } let u: Q | undefined; console.log(at(), at(q), at(p), u === undefined, typeof u === "undefined", same(q, u)); u = q; console.log(u === undefined, same(u, q));`,
+  },
   {
     // Other record types may come from anywhere.
     id: "unrelated-sources",
@@ -168,7 +179,7 @@ describe("the list of sources", () => {
   const fn = (name: string, body: unknown[], params: unknown[] = []): IrFunction =>
     ({ name, params, locals: [{ id: "l", name: "l", type: q }, { id: "n", name: "n", type: num }], body, returnType: num }) as unknown as IrFunction;
   const cls = { def: { name: "C" }, base: null, subclasses: [], fields: new Map([["f", q]]), methods: new Map(), ctorParams: [], staticFields: [] };
-  const L = { globalsList: [], writtenRecords: written, classes: new Map([["C", cls]]), shapes: new Map(), unions: new Map([["u", { arms: [q, num] }]]) } as unknown as Lowerer;
+  const L = { globalsList: [], writtenRecords: written, classes: new Map([["C", cls]]), shapes: new Map([["r", { fields: [{ name: "q", type: q }] }], ["s", { fields: [{ name: "n", type: num }] }]]), unions: new Map([["u", { arms: [q, num] }]]) } as unknown as Lowerer;
   const kept = (stmts: unknown[], ...more: IrFunction[]): boolean =>
     new RecordSources(L, [fn("main", stmts), fn("g", []), fn("%C.constructor", []), fn("%C.m", []), ...more]).keepReferences("q");
   const use = (e: object): unknown => ({ kind: "exprStmt", expr: { loc, ...e }, loc });
@@ -223,6 +234,25 @@ describe("the list of sources", () => {
     expect(kept([use({ kind: "arrIntrinsic", method: "brandNew", args: [], type: q })])).toBe(false);
     expect(kept([use({ kind: "call", callee: "elsewhere", args: [], type: q })])).toBe(false);
     expect(kept([use({ kind: "fieldGet", className: "%Runtime", field: "f", type: q })])).toBe(false);
+  });
+
+  test("the types that can hold the record", () => {
+    // Every kind of IrType, each built to hold "q" where it can hold anything.
+    const kinds = kindsIn(/export type IrType =([\s\S]*?);\n/.exec(source("types.ts"))![1]!);
+    const holds: Record<string, [object, boolean]> = {
+      record: [q, true], union: [{ kind: "union", unionId: "u" }, true], object: [{ kind: "object", className: "C" }, true],
+      classval: [{ kind: "classval", className: "C" }, true], func: [{ kind: "func", params: [num], ret: q }, true],
+      array: [{ kind: "array", elem: q }, true], set: [{ kind: "set", elem: q }, true], map: [{ kind: "map", key: num, value: q }, true],
+      promise: [{ kind: "promise", inner: q }, true], generator: [{ kind: "generator", yieldT: num, retT: num, nextT: q }, true],
+    };
+    for (const kind of kinds) holds[kind] ??= [{ kind, elem: "u8" }, false];
+    const answers = (type: object): boolean => !kept([use({ kind: "brandNew", type })]);
+    expect(Object.fromEntries(kinds.map((kind) => [kind, answers(holds[kind]![0])]))).toEqual(Object.fromEntries(kinds.map((kind) => [kind, holds[kind]![1]])));
+    expect(kinds.filter((kind) => holds[kind]![1]).sort().join(" ")).toBe("array classval func generator map object promise record set union");
+    expect(kinds.length).toBe(43);
+    // A record holds the record through its fields, and only then.
+    expect(answers({ kind: "record", shapeId: "r" })).toBe(true);
+    expect(answers({ kind: "record", shapeId: "s" })).toBe(false);
   });
 
   test("a literal the lowering made refuses", () => {
