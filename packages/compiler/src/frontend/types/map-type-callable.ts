@@ -73,10 +73,22 @@ export function mapCallableOrRecordType(
       }
     }
     const params: IrType[] = [];
-    for (const p of sig.getParameters()) {
+    let restAbi: "array" | "jsval" | undefined;
+    const sigParams = sig.getParameters();
+    for (const p of sigParams) {
       const decl = checker.valueDeclarationOf(p);
       if (decl && ts.isParameter(decl) && decl.dotDotDotToken) {
-        return null;
+        // GH #725: a TYPED rest (`...xs: T[]`, or a tuple) is the spelled
+        // rest ABI — the last parameter is the rest array itself, packed
+        // by every call through the value (restAbi "array", types.ts).
+        // An `unknown[]`/`any[]` rest is the dynamic value itself on the
+        // one-world lanes — the ISLAND rest (restAbi "jsval"), exactly the
+        // parameter shape a lambda spelling it takes (calls/params.ts).
+        const restMapped = typedRestParamType(checker.getTypeOfSymbol(p), ctx, decl);
+        if (restMapped === null || p !== sigParams[sigParams.length - 1]) return null;
+        params.push(restMapped.type);
+        restAbi = restMapped.abi;
+        continue;
       }
       const optional =
         decl !== undefined &&
@@ -121,7 +133,7 @@ export function mapCallableOrRecordType(
     const armDecl = ctx.dynArmResultType !== undefined ? checker.signatureDeclaration(sig) : undefined;
     const armRet = armDecl !== undefined && ret.kind !== "void" ? ctx.dynArmResultType!(armDecl) : null;
     if (armRet !== null) ret = armRet;
-    return funcOf(params, ret);
+    return restAbi !== undefined ? { kind: "func", params, ret, rest: true, restAbi } : funcOf(params, ret);
   }
   // Records: object types whose members are all data properties (shorthand
   // methods in type position count — they're func-typed fields) with
@@ -190,4 +202,25 @@ export function mapCallableOrRecordType(
     if (record) return record;
   }
   return undefined;
+}
+
+/** The ABI type of a rest parameter in a function type, and its spelled
+ * rest ABI (types.ts): a typed rest's array, or its tuple's record — what
+ * a direct call's completeArgs packs ("array") — or, on a dynamic world,
+ * the island rest's engine array for a rest whose whole type maps to the
+ * dynamic value (`unknown[]`, `any[]` — "jsval", the islandRest shape
+ * calls/params.ts gives a TS-source parameter). Null for any other
+ * mapping (an unmappable element, a JS-source dynamic rest): those keep
+ * the fence. */
+export function typedRestParamType(
+  t: ts.Type,
+  ctx: TypeMapperCtx,
+  decl: ts.ParameterDeclaration,
+): { type: IrType; abi: "array" | "jsval" } | null {
+  const mapped = mapType(t, ctx);
+  if (mapped === null) return null;
+  if (mapped.kind === "array") return { type: mapped, abi: "array" };
+  if (mapped.kind === "record" && ctx.checker.isTupleType(t)) return { type: mapped, abi: "array" };
+  if (mapped.kind === "jsval" && ctx.dynamic && !isJsSourceFile(decl.getSourceFile())) return { type: JSVAL, abi: "jsval" };
+  return null;
 }

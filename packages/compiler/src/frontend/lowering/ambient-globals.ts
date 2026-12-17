@@ -213,8 +213,16 @@ type Chain =
   | { kind: "get"; node: ts.PropertyAccessExpression; name: string; base: Chain }
   | { kind: "call"; node: ts.CallExpression; base: Chain };
 
+/** A call's arguments in the shape the live chain lowers: positional ones,
+ * then at most one spread, last (jsOp callSpread's modeled shape, as for
+ * any island callee — GH #725: `pw_log(...args)` on a rest global). */
+function chainArgsFit(call: ts.CallExpression): boolean {
+  const spreadAt = call.arguments.findIndex(ts.isSpreadElement);
+  return spreadAt < 0 || spreadAt === call.arguments.length - 1;
+}
+
 /** `e` as a chain over an ambient global: the name itself, `.name` member
- * reads and calls (no optional links, no spread arguments). */
+ * reads and calls (no optional links; a spread argument only last). */
 function chainOf(L: Lowerer, e: ts.Expression): Chain | null {
   const x = stripAssertions(e);
   if (ts.isIdentifier(x)) return ambientGlobalSymbolOf(L, x) !== null ? { kind: "root", id: x } : null;
@@ -225,7 +233,7 @@ function chainOf(L: Lowerer, e: ts.Expression): Chain | null {
     return base === null || endsAtResult(L, base) ? null : { kind: "get", node: x, name: x.name.text, base };
   }
   if (ts.isCallExpression(x)) {
-    if (x.questionDotToken !== undefined || x.arguments.some(ts.isSpreadElement)) return null;
+    if (x.questionDotToken !== undefined || !chainArgsFit(x)) return null;
     const base = chainOf(L, x.expression);
     return base === null || endsAtResult(L, base) ? null : { kind: "call", node: x, base };
   }
@@ -450,6 +458,8 @@ function lowerChain(L: Lowerer, c: Chain): IrExpr {
   if (c.kind === "get") return { kind: "jsOp", op: "getProp", name: c.name, args: [lowerChain(L, c.base)], type: JSVAL, loc: locOf(c.node) };
   const loc = locOf(c.node);
   const callee = stripAssertions(c.node.expression);
+  const last = c.node.arguments[c.node.arguments.length - 1];
+  if (last !== undefined && ts.isSpreadElement(last)) return lowerSpreadChainCall(L, c, callee, last, loc);
   if (c.base.kind === "get" && ts.isPropertyAccessExpression(callee)) {
     const recv = lowerChain(L, c.base.base);
     const args = c.node.arguments.map((a) => L.jsvalIn(L.lowerExpr(a), a));
@@ -460,6 +470,36 @@ function lowerChain(L: Lowerer, c: Chain): IrExpr {
   const args = c.node.arguments.map((a) => L.jsvalIn(L.lowerExpr(a), a));
   const spelling = v8CallSpelling(callee);
   return { kind: "jsOp", op: "callFn", ...(spelling !== undefined ? { spelling } : {}), args: [fn, ...args], type: JSVAL, loc };
+}
+
+/** A chain call whose last argument is a spread: jsOp callSpread, the
+ * engine's own `f(...pre, ...s)` (the iterator protocol and V8's
+ * not-iterable TypeError), in its method form when the callee is a member
+ * read (`this` bound to the receiver, read once). */
+function jsStr(value: string, loc: SrcLoc): IrExpr {
+  return { kind: "jsMarshal", value: strLit(value, loc), type: JSVAL, loc };
+}
+
+function lowerSpreadChainCall(L: Lowerer, c: Chain & { kind: "call" }, callee: ts.Expression, last: ts.SpreadElement, loc: SrcLoc): IrExpr {
+  const pre = (): IrExpr => ({
+    kind: "jsOp",
+    op: "arrLit",
+    args: c.node.arguments.slice(0, -1).map((a) => L.jsvalIn(L.lowerExpr(a), a)),
+    type: JSVAL,
+    loc,
+  });
+  const name = v8SpreadSpelling(last.expression.getText());
+  if (c.base.kind === "get" && ts.isPropertyAccessExpression(callee)) {
+    const recv = lowerChain(L, c.base.base);
+    const leading = pre();
+    const spread = L.jsvalIn(L.lowerExpr(last.expression), last.expression);
+    const calleeName = v8SpreadSpelling(callee.getText());
+    return { kind: "jsOp", op: "callSpread", name, args: [recv, leading, spread, jsStr(c.base.name, loc), jsStr(calleeName === "" ? "value" : calleeName, loc)], type: JSVAL, loc };
+  }
+  const fn = lowerChain(L, c.base);
+  const leading = pre();
+  const spread = L.jsvalIn(L.lowerExpr(last.expression), last.expression);
+  return { kind: "jsOp", op: "callSpread", name, args: [fn, leading, spread], type: JSVAL, loc };
 }
 
 /** `e` when it is a use of an ambient global this lane reads off the global

@@ -274,8 +274,18 @@ export type IrType =
    * thunk builds per call. `params` stays the DECLARED (non-rest) list
    * (fn.length semantics). Rest-marked values are only ever CALLED
    * through the dyn boundary (boxed thunks); direct static calls box
-   * first (lowering/calls/call-value.ts). */
-  | { kind: "func"; params: IrType[]; ret: IrType; rest?: true; restAbi?: "jsval" }
+   * first (lowering/calls/call-value.ts).
+   *
+   * `restAbi` names a SPELLED rest: the rest container is the LAST
+   * declared parameter, and every call packs the surplus arguments into
+   * it (no hidden slot). "jsval": the island's engine array (unit A1).
+   * "array": a typed rest parameter (`...xs: T[]`, or a tuple) — the last
+   * parameter is that array or tuple record, which a call through the
+   * value packs exactly as a direct call does (completeArgs), and the dyn
+   * call thunk packs from the surplus of a dynamic call (GH #725). The
+   * predicates spellsRest / hidesRest (type-rules.ts) tell the forms
+   * apart. */
+  | { kind: "func"; params: IrType[]; ret: IrType; rest?: true; restAbi?: "jsval" | "array" }
   | { kind: "object"; className: string } // heap, refcounted class instance
   /** The class STATIC side as a value — `typeof C`, the type of the class
    * name itself and of `new (…) => T` constructor-typed slots. Runtime

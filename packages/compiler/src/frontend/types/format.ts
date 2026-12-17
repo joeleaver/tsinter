@@ -70,7 +70,11 @@ function formatIrTypeInner(t: IrType, shapes: ShapeRegistry, unions: UnionRegist
     case "set":
       return `${t.weak === true ? "WeakSet" : "Set"}<${formatIrType(t.elem, shapes, unions, seen)}>`;
     case "func":
-      return `(${t.params.map((p) => formatIrType(p, shapes, unions, seen)).join(", ")}) => ${formatIrType(t.ret, shapes, unions, seen)}`;
+      // A typed rest (restAbi "array", GH #725) prints its last parameter
+      // as the rest it is.
+      return `(${t.params
+        .map((p, i) => (t.restAbi === "array" && i === t.params.length - 1 ? "..." : "") + formatIrType(p, shapes, unions, seen))
+        .join(", ")}) => ${formatIrType(t.ret, shapes, unions, seen)}`;
     case "object":
       // Runtime-provided error classes carry '%'-prefixed IR names
       // ("%Error") so user classes can never collide; diagnostics show the

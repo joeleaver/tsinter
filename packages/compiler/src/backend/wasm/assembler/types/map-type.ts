@@ -2,7 +2,7 @@
  * type, strict (mapType) and soft (mapTypeSoft).
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import type { SrcLoc } from "../../../../ir/nodes.js";
+import { type SrcLoc, hidesRest } from "../../../../ir/nodes.js";
 import { F64, I32, type ValType } from "../../module.js";
 import type { WType } from "../../smb/wir.js";
 import type { Assembler } from "../../emitter.js";
@@ -326,7 +326,7 @@ export const typesMapTypePart = {
         // restAbi "jsval" (unit A1): the declared list IS the signature
         // (closSigFor's jsvalRest arm) — the same pair, soft-mapped.
         const softParams = t.params.map((p) => this.mapTypeSoft(p));
-        if (t.rest === true && t.restAbi !== "jsval") softParams.push(this.restTrailingValType());
+        if (hidesRest(t)) softParams.push(this.restTrailingValType());
         const pair = this.closPairFor(
           softParams,
           t.ret.kind === "void" ? [] : [this.mapTypeSoft(t.ret)],

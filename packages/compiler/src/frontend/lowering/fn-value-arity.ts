@@ -18,8 +18,9 @@
  * `arguments.length`, cannot reach either path: a JS function that reads
  * `arguments` and declares parameters refuses by name at its own lowering
  * ("'arguments' in functions with declared parameters"), and one without
- * declared parameters has the rest ABI, which no padding touches. Rest
- * parameters keep their fence (a rest signature has no completed arity). */
+ * declared parameters has the rest ABI, which no padding touches. A typed
+ * rest parameter (GH #725) is its own value convention too: the value's
+ * last parameter is the rest array, which every call through it packs. */
 import { DYN, type IrExpr, type IrType, type SrcLoc, canBoxFuncIntoDyn, canMarshalTypedFuncIntoIsland, typeEquals } from "../../ir/nodes.js";
 import { isJsSourceFile } from "../program.js";
 import { npmStaticPackageOfPath } from "../npm-static.js";
@@ -103,7 +104,10 @@ export function admitFunctionValue(L: Lowerer, blame: ts.Node,
   shapes: readonly ParamShape[],
   funcType: IrType,): void {
   // dynRest params ride the boxed thunk (JS arity — no completed-ABI
-  // spelling exists or is needed); they don't gate the value form.
+  // spelling exists or is needed); they don't gate the value form. A
+  // typed rest doesn't either (GH #725): the value's type spells it
+  // (restAbi "array"), every call through the value packs it, and each
+  // slot the value enters coerces from that type or refuses by name.
   // Dynamic-tier omittable params (`{} = a` with `a: any` — jsval/dyn
   // slots) don't either: their ABI slot IS the declared param type (no
   // synthesized union), so every func-type spelling of the signature
@@ -115,13 +119,11 @@ export function admitFunctionValue(L: Lowerer, blame: ts.Node,
         s.mode === "required" ||
         s.mode === "dynRest" ||
         s.mode === "islandRest" ||
+        s.mode === "rest" ||
         (s.mode === "omittable" && (s.type.kind === "dyn" || s.type.kind === "jsval")),
     )
   ) {
     return;
-  }
-  if (shapes.some((s) => s.mode === "rest")) {
-    L.unsupported("SC1090", blame, "functions with rest parameters as values (call them directly)");
   }
   // No expression, no slot: a nested function declaration or an
   // object-literal method. The value types by its completed signature, and

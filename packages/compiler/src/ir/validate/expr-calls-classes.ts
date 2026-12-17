@@ -5,6 +5,7 @@ import {
   WASMLIB_MEMORY_FNS,
   wasmLibClassType,
   pureArityDrop,
+  hidesRest,
   typeEquals,
   VOID,
 } from "../nodes.js";
@@ -123,10 +124,10 @@ export function checkCallClassExprs(cx: CheckCx, e: IrExpr): void {
         // declared params plus that one must match.
         if (e.type.kind === "func") {
           const wantRet = callSiteReturnType(target);
-          // ISLAND-REST types (restAbi jsval) SPELL their trailing engine
-          // array param — the lifted signature matches directly, no
-          // hidden slot.
-          const hiddenRest = e.type.rest === true && e.type.restAbi !== "jsval";
+          // ISLAND-REST and TYPED-REST types (restAbi jsval / array) SPELL
+          // their trailing rest param — the lifted signature matches
+          // directly, no hidden slot.
+          const hiddenRest = hidesRest(e.type);
           const declared = hiddenRest ? target.params.slice(0, -1) : target.params;
           const restOk =
             !hiddenRest ||

@@ -4,6 +4,7 @@ import type { Lowerer } from "../lowerer.js";
 import { DYN, IrExpr, JSVAL, STRING, SrcLoc, UNDEFINED_T, VOID, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
+import { valueCallArgs } from "../calls/call-value.js";
 
 /** One optional-chain STEP: `a?.b`, `a?.m(...)`, `a?.[i]` (the token on
    * the member access) and `f?.()` (the token on the call). The receiver
@@ -353,8 +354,7 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
     // directly (no member dispatch exists to re-enter).
     if (dotNode === expr && ts.isCallExpression(expr)) {
       if (narrowed.kind !== "func") L.badType(recvNode, L.typeOf(recvNode));
-      const params = narrowed.params;
-      const args = expr.arguments.map((a, i) => L.lowerExprExpecting(a, params[i]));
+      const args = valueCallArgs(L, narrowed, expr.arguments, loc, expr);
       const body: IrExpr = { kind: "callValue", callee: recvRef, args, type: narrowed.ret, loc };
       return L.finishOptionalChain(expr, id, receiver, body, loc);
     }

@@ -9509,6 +9509,12 @@
     "<repo>/tests/corpus/3263-object-is-runtime-undefined.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/3269-rest-function-values.ts": {
+   "order": [
+    "<repo>/tests/corpus/3269-rest-function-values.ts"
+   ],
+   "diags": []
   }
  }
 }

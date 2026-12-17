@@ -22,7 +22,7 @@ import { scopeEntryFences, blockBodyOf } from "./fn-decls.js";
 import { bindDefaultTypeParams, unifySignatureBindings } from "./generic-bindings.js";
 import { type GenericFnInfo, type GenericInstance, internGenericInstance } from "./generic-instances.js";
 import { implicitDefaultInstance } from "./implicit-instances.js";
-import type { ParamShape } from "./params.js";
+import { funcTypeOfShapes, type ParamShape } from "./params.js";
 import { appendImplicitUndefinedReturn, fenceGenericSignatureResult } from "./signatures.js";
 
 /** Lowers ONE monomorphic instance of a generic function: the same body
@@ -310,12 +310,7 @@ import { appendImplicitUndefinedReturn, fenceGenericSignatureResult } from "./si
     // closure per function, so `f === f` holds like any declaration).
     if (info.implicitParams) {
       const inst = implicitDefaultInstance(L, ref, info);
-      const funcType: IrType = {
-        kind: "func",
-        params: inst.params.filter((p) => p.mode !== "dynRest").map((p) => p.type),
-        ret: inst.returnType,
-        ...(inst.params.some((p) => p.mode === "dynRest") ? { rest: true as const } : {}),
-      };
+      const funcType: IrType = funcTypeOfShapes(inst.params, inst.returnType);
       L.admitFunctionValue(ref, ref, inst.params, funcType);
       L.noteEdge(inst.name);
       return { kind: "closure", fnName: inst.name, captures: [], type: funcType, loc };
@@ -363,12 +358,7 @@ import { appendImplicitUndefinedReturn, fenceGenericSignatureResult } from "./si
     // The value's type is the completed ABI signature — exact-arity, the
     // declared-function value rule (dynRest slots stay out of the param
     // list; the rest marker carries the trailing dyn-array ABI).
-    const funcType: IrType = {
-      kind: "func",
-      params: inst.params.filter((p) => p.mode !== "dynRest").map((p) => p.type),
-      ret: inst.returnType,
-      ...(inst.params.some((p) => p.mode === "dynRest") ? { rest: true as const } : {}),
-    };
+    const funcType: IrType = funcTypeOfShapes(inst.params, inst.returnType);
     L.admitFunctionValue(ref, ref, inst.params, funcType);
     L.noteEdge(inst.name);
     return { kind: "closure", fnName: inst.name, captures: [], type: funcType, loc };

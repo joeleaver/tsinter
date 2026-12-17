@@ -347,6 +347,22 @@ export const lwBoundaryPart = {
     }
     const lit = fn && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn) || ts.isFunctionDeclaration(fn) || ts.isMethodDeclaration(fn)) ? fn : null;
     t.params.forEach((p, i) => {
+      // GH #725: a TYPED rest's array is built fresh by every call — as
+      // Node's rest array, nothing else holds it — so only its elements
+      // can be copies of the caller's objects.
+      if (t.restAbi === "array" && i === t.params.length - 1) {
+        const elems = p.kind === "array" ? [p.elem] : p.kind === "record" ? (this.shapes.get(p.shapeId)?.fields.map((f) => f.type) ?? [p]) : [p];
+        const composite = elems.find((e) => isTypedComposite(this, e));
+        if (composite === undefined) return;
+        const rn = lit?.parameters[i];
+        this.refuse115(
+          rn ?? node,
+          `a function called from dynamic code with a rest parameter${rn && ts.isIdentifier(rn.name) ? ` '${rn.name.text}'` : ""} of typed '${this.fmt(composite)}' elements: ` +
+            `each call would COPY the dynamic arguments into typed storage, where the caller's objects could change under them or carry more than the type declares (SEMANTICS.md S115) — ` +
+            `type the elements 'any' or 'unknown' so they share the caller's values`,
+        );
+        return;
+      }
       if (!isTypedComposite(this, p)) return;
       const pn = lit?.parameters[i];
       // Unit U2a (dyn-arm.ts): the next pass gives the parameter the
