@@ -112,9 +112,8 @@ describe("a program refused without the answers", () => {
 function o(v: A | R): boolean { return v instanceof Odd; }
 console.log(o(new A()));\n${LOCAL}`;
     const r = lower(src);
-    const got = errors(r, src);
-    expect(got).toContain(localError(src));
-    expect(got.filter((e) => e !== localError(src)).every((e) => Number(e.split(/[ :]/)[1]) >= src.indexOf("class Odd"))).toBe(true);
+    const odd = `SC1090 ${src.indexOf("v instanceof Odd")}:v instanceof `;
+    expect(errors(r, src)).toEqual([odd, localError(src)]);
   });
 
   it.each([["an interface tested past a guard", GUARD], ["a union narrowed by a guard", LYING]])("reports the first lowering where no question was refused: %s", (_name, question) => {
