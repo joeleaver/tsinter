@@ -1898,28 +1898,40 @@ emitter unit test's S021 row.
 
 A thrown value is the caught value, whatever reads it. The exception cell
 — and the rejection payload an async function's throw becomes — keeps a
-number, a string, a boolean and an Error by their own kinds (S021 says how
-an Error then reads) and everything else as a dynamic value: a typed
-record, array, tuple, function, RegExp, typed array or class instance is
-thrown as what it is in an `any` binding (S115's live view of the typed
+number, a string, a boolean, an Error (S021 says how an Error then reads)
+and a dynamic value by their own kinds, so `typeof e === "string"` holds
+for a thrown dynamic string. Any other typed value — a record, array,
+tuple, RegExp, typed array, class instance, `Map`, `Set` — is stored as
+it is, and its dynamic form is made only when something reads the caught
+value dynamically (an `any` / `unknown` alias, `String(e)`, printing,
+`JSON.stringify`, a rejection reason handed to dynamic code). That form is
+what an `any` binding of the value holds (S115's live view of the typed
 storage), so `e === o`, a write through either name, `Object.keys`,
 `JSON.stringify`, `String(e)`, printing, a rethrow and a class test on the
-binding answer as Node does. `throw` and a generator's `.throw(v)` convert
-the same way (`frontend/lowering/stmts/throw-value.ts`); a union throws the
-arm it holds (GH #127); and a dynamic value that is a number, a string, a
-boolean or an Error is thrown by that kind, so `typeof e === "string"`
-holds for it.
+binding answer as Node does. A thrown function is boxed at the throw, as
+an `any` binding of it is, so its name and length are Node's. A union
+throws the arm it holds (GH #127), a generator's `.throw(v)` likewise
+(`frontend/lowering/stmts/throw-value.ts`). A program that reads no caught
+value dynamically builds no dynamic form at all: its throws cost what they
+did before GH #683.
 
 What stays: a value with no dynamic form — a `Map`, a `Set`, an instance
-of a class S115 cannot view (an `EventEmitter`) — is thrown as a bare reference. Throwing,
-catching and rethrowing it run, `e instanceof C` and the scalar `typeof`
-tests answer, and a dynamic read of the binding or of the rejection reason
-(an `any` / `unknown` alias, `String(e)`, printing,
-`Promise.allSettled`'s `reason`) ends the program by name: "reading a
-caught value that has no dynamic form". A generator's `.throw()` of a union
-with such an arm is refused at compile time. And whatever stops for the
-same value in an `any` binding stops for a caught one: printing a class
-instance (S115), the source text of a compiled function (S019).
+of a class S115 cannot view (an `EventEmitter`), a record or array holding
+one — reads as an OPAQUE view. Throwing, catching and rethrowing it never
+stop; `typeof`, truthiness, `=== null` / `== null` / `=== "x"`, identity, a
+class test (`instanceof C`, `instanceof Error` in an `unknown` helper)
+answer as Node's. A read inside it ends the program by name: "reading a
+caught value that has no dynamic form (a thrown '<type>')". A thrown `Map`
+or `Set` also answers what Node's has no own property for: its keys are
+none (`Object.keys` is `[]`, `JSON.stringify` is `{}`), `k in e` answers
+from its prototype's member names, and a name no member has reads
+`undefined`; reading a member (`e.size`, `e.get`) or `String(e)` stops.
+Whatever stops for the same value in an `any` binding stops for a caught
+one: printing a class instance (S115), the source text of a compiled
+function (S019). And S125's guard on an object rest of a class instance
+counts a thrown rest as one the program could see when the program reads
+any caught value dynamically: the rest stops there, by name, when the
+instance is of a subclass with more fields.
 
 *History:* until GH #683 the cell type-erased every non-scalar, non-Error
 payload, and each read answered a fresh EMPTY object (`{}`, no keys,
@@ -1927,8 +1939,9 @@ payload, and each read answered a fresh EMPTY object (`{}`, no keys,
 
 **Tested by:** `3266-thrown-typed-value.ts`,
 `3267-thrown-typed-value-async.ts`, the GH683 rows of
-`packages/compiler/test/wasm-gh155-throw-unit.test.ts` (the stops, wasm and
-wasm-native), `wasm-gh127-union-throw.test.ts` (union arms) and
+`packages/compiler/test/wasm-gh155-throw-unit.test.ts` (Node-equal rows and
+the stops, wasm and wasm-native; the Map / Set member names checked against
+Node), `wasm-gh127-union-throw.test.ts` (union arms) and
 `wasm-top10-paperclip-all-settled.test.ts` (Error reasons).
 
 ## S023 — The dyn INVOKE surface fences unmodeled (kind, method) pairs at RUNTIME *(inherited)*

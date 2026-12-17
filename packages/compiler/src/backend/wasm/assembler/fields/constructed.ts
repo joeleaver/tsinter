@@ -216,8 +216,7 @@ export class AssemblerConstructed {
    * any http or https call counts. */
   readonly nullProtoLive!: boolean;
   /** Board #228: can a checked-dynamic value exist at all — does any
-   * reachable IR node have the dyn type, or the island's (one value on this
-   * tier)? Gates the caught-value ToString
+   * reachable IR node have the dyn type? Gates the caught-value ToString
    * arm's dyn routing, so a module with no dyn values never interns the
    * dyn types for it. */
   readonly dynValuesLive!: boolean;

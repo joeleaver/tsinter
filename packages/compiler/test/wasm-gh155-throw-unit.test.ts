@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
+import { MAP_MEMBERS, SET_MEMBERS } from "../src/frontend/lowering/stmts/throw-value.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
 
 const run = promisify(execFile);
@@ -114,12 +115,50 @@ console.log(f());`,
 throw { a: 1 };`,
     uncaught: { report: "Uncaught [object]" },
   },
+  {
+    id: "GH683-07 a thrown class instance with a Map field recovers, tests and calls as Node's",
+    src: `class B { id = 1; hi(): string { return "hi " + this.id; } }
+class D extends B { m = new Map<string, number>(); }
+class G extends B { m: Map<string, number>; constructor(m: Map<string, number>) { super(); this.m = m; } }
+try { throw new D(); } catch { console.log("recovered"); }
+try { throw new D(); } catch (e) { if (e instanceof D) console.log(e.hi(), e.m.size); }
+function base(): B { return new D(); }
+try { throw base(); } catch (e) { console.log(e instanceof B, e instanceof D); }
+try { throw new G(new Map([["a", 1]])); } catch (e) { if (e instanceof G) console.log(e.m.get("a")); }
+async function f(): Promise<void> { throw new D(); }
+f().catch(() => console.log("async recovered"));
+const keep: any = [1];
+console.log(keep.length);`,
+  },
+  {
+    id: "GH683-08 a thrown Map and a record holding one read as Node's where nothing inside is read",
+    src: `function isErr(u: unknown): boolean { return u instanceof Error; }
+const m = new Map<string, number>([["a", 1]]);
+function t(v: () => never): void {
+  try { v(); } catch (e) {
+    const u: unknown = e;
+    console.log(typeof e, e ? "truthy" : "falsy", e === null, e == null, e === "x", isErr(e), typeof u);
+  }
+}
+t(() => { throw m; });
+t(() => { throw { s: new Set<number>([1]), n: 2 }; });
+function keysOf(a: any): string[] { return Object.keys(a); }
+try { throw m; } catch (e) { const a: any = e; console.log(JSON.stringify(e), keysOf(a), a.zzz, "get" in a); }
+try { throw new Set([1]); } catch (e) { console.log(JSON.stringify(e)); }`,
+  },
+  {
+    id: "GH683-09 .throw() of a union holding an EventEmitter throws it",
+    src: `import { EventEmitter } from "node:events";
+function* g(): Generator<number, void, unknown> { yield 1; }
+const v: (string | EventEmitter)[] = ["s", new EventEmitter()];
+for (const x of v) try { g().throw(x); } catch (e) { console.log(typeof e === "string", typeof e); }`,
+  },
 ];
 
 /* GH #683: a typed value that is thrown keeps its contents
- * (tests/corpus/3266, 3267). What has no dynamic form, or no dynamic
- * printing, ends the program by name where the binding is read — it once
- * read as an empty object. */
+ * (tests/corpus/3266, 3267). A read inside what has no dynamic form, or no
+ * dynamic printing, ends the program by name where the binding is read —
+ * it once read as an empty object; throwing it never does. */
 const STOPS: { id: string; src: string; stdout: string; stop: string }[] = [
   {
     id: "GH683-01 a thrown Map is caught; a dynamic read of it stops",
@@ -152,6 +191,19 @@ try { f(new A()); } catch (e) { console.log(e); }
 try { f(new B()); } catch (e) { console.log(e); }`,
     stdout: "{ b: 2 }\n",
     stop: "an object rest of a 'A' that is a 'B' is not supported",
+  },
+  {
+    id: "GH683-10 String() of a thrown function stops: its source text is not kept",
+    src: `function h(): number { return 1; }
+try { throw h; } catch (e) { console.log(typeof e); console.log(String(e)); }`,
+    stdout: "function\n",
+    stop: "converting a compiled function to a string",
+  },
+  {
+    id: "GH683-11 a read inside a thrown record holding a Map stops",
+    src: `try { throw { m: new Map<string, number>(), n: 2 }; } catch (e) { const a: any = e; console.log(typeof a); console.log(a.n); }`,
+    stdout: "object\n",
+    stop: "reading a caught value that has no dynamic form (a thrown '{ m: Map<string, number>; n: number }')",
   },
 ];
 
@@ -232,10 +284,9 @@ for (const backend of ["wasm", "wasm-native"] as const) {
   });
 }
 
-test("GH #683: .throw() of a union with an arm that has no dynamic form stops at compile time", async () => {
-  const row = { id: "GH683-06", src: `import { EventEmitter } from "node:events";
-function* g(): Generator<number, void, unknown> { yield 1; }
-const v: (string | EventEmitter)[] = ["s", new EventEmitter()];
-for (const x of v) try { g().throw(x); } catch (e) { console.log(typeof e === "string"); }` };
-  await expect(ours(row, "wasm")).rejects.toThrow("one of its arms has no dynamic form");
+test("GH #683: an opaque Map / Set view knows every member name Node's prototype chain has", () => {
+  const names = (o: object): string[] => Object.getOwnPropertyNames(o);
+  for (const [proto, members] of [[Map.prototype, MAP_MEMBERS], [Set.prototype, SET_MEMBERS]] as const) {
+    for (const n of [...names(proto), ...names(Object.prototype)]) expect(members, n).toContain(n);
+  }
 });

@@ -179,8 +179,14 @@ export const promisePayloadPart = {
     c.structGet(this.proms.promT, PROM_REF);
     c.refCast(this.dyn.dynT());
     c.else_();
-    // A reason with no dynamic form: SEMANTICS.md S022.
-    this.emitErasedThrownFence(c);
+    // A thrown typed value: its dynamic form, made now (thrown-lift.ts).
+    this.emitThrownLift(c, (x) => x.localGet(k), (x) => {
+      x.localGet(p);
+      x.structGet(this.proms.promT, PROM_REF);
+    }, (x) => {
+      x.localGet(p);
+      x.structGet(this.proms.promT, PROM_PRE);
+    });
     c.end();
     c.end();
     c.end();

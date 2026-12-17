@@ -502,9 +502,7 @@ export function initAssembler(asm: AssemblerInit, mod: WModule): void {
   });
   asm.dynValuesLive = asm.irNodeReachable(mod, (rec) => {
     const t = rec["type"];
-    if (t === null || typeof t !== "object") return false;
-    const kind = (t as Record<string, unknown>)["kind"];
-    return kind === "dyn" || kind === "jsval";
+    return t !== null && typeof t === "object" && (t as Record<string, unknown>)["kind"] === "dyn";
   });
   asm.builtinObjLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "dynObjLit" && rec["builtin"] !== undefined);
   asm.viewsLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "jsView");

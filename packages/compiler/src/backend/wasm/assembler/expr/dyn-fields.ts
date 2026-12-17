@@ -107,8 +107,9 @@ export const exprDynFieldsPart = {
        * encoding through the identity cache, so one error crossing twice
        * is one JS value; a thrown DYN value passes back BY REFERENCE (the
        * traced-throw shape, and every thrown record, array, closure or
-       * class instance — identity with every other holder); and a payload
-       * with no dynamic form ends the program by name. Never throws. */
+       * class instance — identity with every other holder); and a thrown
+       * typed value is lifted to its dynamic form here, when it is read
+       * (errors/thrown-lift.ts). Never throws. */
       case "caughtToDyn": {
         const exc = this.exc();
         const dynRef = this.dyn.dynRef();
@@ -179,9 +180,15 @@ export const exprDynFieldsPart = {
         code.structGet(exc.caughtT, 2);
         code.refCast(this.dyn.dynT());
         code.else_();
-        // Every typed value with a dynamic form was thrown as that form;
-        // one without stops here, by name: SEMANTICS.md S022.
-        this.emitErasedThrownFence(code);
+        // A thrown typed value: its dynamic form, made now
+        // (errors/thrown-lift.ts).
+        this.emitThrownLift(code, (x) => x.localGet(k), (x) => {
+          x.localGet(c);
+          x.structGet(exc.caughtT, 2);
+        }, (x) => {
+          x.localGet(c);
+          x.structGet(exc.caughtT, 3);
+        });
         code.end();
         code.end();
         code.end();

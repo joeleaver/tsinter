@@ -8,7 +8,7 @@
  * types, presence tests and host marshals. Every initializer is inert
  * (tools/split/lib/state-bases.mjs). */
 import * as ts from "../../ts7/adapter.js";
-import type { IrExpr, IrType } from "../../../ir/nodes.js";
+import type { IrExpr, IrType, SrcLoc } from "../../../ir/nodes.js";
 import { ShapeRegistry, UnionRegistry } from "../../types/registries.js";
 import { GenericFnInfo } from "../calls/generic-instances.js";
 import type { ExecCompanionEntry } from "../regex/exec-companion.js";
@@ -96,6 +96,11 @@ export class LowererTypeState extends LowererClassFnState {
   /** Island-lift builder helpers (%jsin.rec.N / %jsin.arr.N /
    * %jsin.elems.N), interned per source type — see jsvalLiftExpr. */
   readonly jsinHelpers = new Map<string, string>();
+  /** GH #683: each thrown type's lifter (stmts/throw-value.ts) by name,
+   * built once the program is known to read caught values dynamically,
+   * and the throw nodes naming one. */
+  readonly thrownLifters = new Map<string, { t: IrType; loc: SrcLoc; built: boolean }>();
+  readonly thrownLiftUses: { kind: string; lift?: string }[] = [];
   /** Synthetic Map.forEach loop functions, interned per key/value type +
    * callback arity: key → fn name (see lowerMapForEachCall). */
   readonly mapHofHelpers = new Map<string, string>();

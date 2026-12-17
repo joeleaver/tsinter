@@ -181,8 +181,11 @@ export const promiseDynViewPart = {
     c.localGet(R);
     c.refCast(this.dyn.dynT());
     c.else_();
-    // A rejection whose reason has no dynamic form: SEMANTICS.md S022.
-    this.emitErasedThrownFence(c);
+    // A thrown typed value: its dynamic form, made now (thrown-lift.ts).
+    this.emitThrownLift(c, (x) => x.localGet(K), (x) => x.localGet(R), (x) => {
+      x.localGet(P);
+      x.structGet(promT, PROM_PRE);
+    });
     c.end();
     c.end();
     c.end();

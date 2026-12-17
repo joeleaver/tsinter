@@ -11,7 +11,7 @@ import type { Lowerer } from "./lowerer.js";
 import { BOOL, DYN, IrExpr, IrStmt, IrType, SrcLoc, UNDEFINED_T, VOID, isUnitType, typeEquals } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { genResultRecord } from "../types/generators.js";
-import { thrownArgument } from "./stmts/throw-value.js";
+import { noteThrownLift, thrownArgument } from "./stmts/throw-value.js";
 import { genIterableOpenCall, lowerYieldStarArray, lowerYieldStarDyn, protocolForOfHead } from "./lower-iterables.js";
 
 type GenType = IrType & { kind: "generator" };
@@ -157,8 +157,8 @@ export function lowerGenMethodCall(
       );
     }
     const thrown = thrownArgument(L, arg);
-    if (thrown === null) L.unsupported("SC1090", argNode, `.throw() of a '${L.fmt(arg.type)}' value (one of its arms has no dynamic form; narrow it first)`);
-    arg = thrown;
+    if (thrown.lift !== undefined) return noteThrownLift<IrExpr & { kind: "genResume" }>(L, { kind: "genResume", mode: name, gen, arg: thrown.arg, lift: thrown.lift, type: recT, loc });
+    arg = thrown.arg;
   }
   return { kind: "genResume", mode: name, gen, arg, type: recT, loc };
 }

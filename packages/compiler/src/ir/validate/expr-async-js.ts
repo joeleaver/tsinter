@@ -381,13 +381,16 @@ export function checkAsyncJsExprs(cx: CheckCx, e: IrExpr): void {
       }
       case "jsView": {
         checkExpr(e.value);
-        if (e.value.type.kind !== "array" && e.value.type.kind !== "record" && !(e.record && e.value.type.kind === "object")) {
+        // An opaque view (a thrown value with no dynamic form, GH #683)
+        // holds any reference.
+        if (e.opaque !== true && e.value.type.kind !== "array" && e.value.type.kind !== "record" && !(e.record && e.value.type.kind === "object")) {
           err(`jsView of a ${e.value.type.kind} (arrays, tuples, records and class instances only)`, e.loc);
         }
+        if (e.opaque === true && !e.record) err("an opaque jsView is a record view", e.loc);
         expectType(e, JSVAL, "jsView result");
         // A class instance's record view adds a fourth: has(k), its
-        // prototype's members (class-views.ts).
-        const recordFns = e.value.type.kind === "object" ? 4 : 3;
+        // prototype's members (class-views.ts); so does an opaque view.
+        const recordFns = e.value.type.kind === "object" || e.opaque === true ? 4 : 3;
         const ok = e.record ? e.fns.length === recordFns : e.fns.length === 4;
         if (!ok) err("jsView takes 4 array / 3 record / 4 class-instance functions", e.loc);
         for (const f of e.fns) {

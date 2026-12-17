@@ -221,20 +221,6 @@ export const errorsThrowPart = {
     return idx;
   },
 
-  /** Does the module throw a value the cell can hold only by a bare
-   * reference (emitThrowValue's default arm, or a class instance that is no
-   * Error)? */
-  erasedThrowsLive(): boolean {
-    return (this.erasedThrowsMemo ??= this.irNodeReachable(this.mod, (rec) => {
-      const thrown = rec["kind"] === "throw" ? rec["value"] : rec["kind"] === "genResume" && rec["mode"] === "throw" ? rec["arg"] : null;
-      if (thrown === null || typeof thrown !== "object") return false;
-      const t = (thrown as WExpr).type;
-      if (t.kind === "f64" || t.kind === "bool" || t.kind === "string" || t.kind === "dyn" || t.kind === "jsval") return false;
-      if (t.kind !== "object") return true;
-      return !this.isErrorClass(t.className);
-    }));
-  },
-
   /** Is the class %Error or below it? */
   isErrorClass(className: string): boolean {
     const root = this.classes.meta("%Error");
@@ -242,26 +228,11 @@ export const errorsThrowPart = {
     return root !== undefined && meta !== undefined && meta.pre >= root.pre && meta.pre <= root.post;
   },
 
-  /** A caught or rejected payload about to be read dynamically that has no
-   * dynamic form: the frontend throws every typed value that has one as
-   * that form (frontend/lowering/stmts/throw-value.ts), so what is left is
-   * a Map, a Set, an instance of a class with no view. SEMANTICS.md S022:
-   * the read ends the program by name. Leaves the stack polymorphic (the
-   * fence never returns). A module that throws no such value cannot arrive
-   * here and carries no text. */
-  emitErasedThrownFence(c: Code): void {
-    if (!this.erasedThrowsLive()) {
-      c.unreachable();
-      return;
-    }
-    this.emitFenceFatal(c, (x) => this.pushStrLitInto(x,
-      "reading a caught value that has no dynamic form (a thrown Map or Set, say) is not supported yet (SEMANTICS.md S022)"));
-  },
-
   /** Evaluate a thrown value and fill the cell from its STATIC type —
    * emit-stmts.ts's scr_throw_* dispatch, ported. The kind tag writes
-   * LAST (the commit). The caller emits the unwind. */
-  emitThrowValue(v: WExpr): void {
+   * LAST (the commit). The caller emits the unwind. `lift` names the
+   * value's lifter (errors/thrown-lift.ts), when its type has one. */
+  emitThrowValue(v: WExpr, lift?: string): void {
     const exc = this.exc();
     const code = this.fn.code;
     const t = v.type;
@@ -319,19 +290,16 @@ export const errorsThrowPart = {
         return;
       }
       default: {
-        // Any other representation rides the generic ref slot: a value
-        // with no dynamic form (emitErasedThrownFence says which). mapType
-        // refusing is the honest gate for out-of-tier value kinds.
+        // Any other representation rides the generic ref slot, beside its
+        // lifter (thrown-lift.ts). mapType refusing is the honest gate for
+        // out-of-tier value kinds.
         const soft = this.mapType(t, v.loc);
         if (soft === null || soft.kind !== "ref") {
           this.refuse(`throw:${t.kind}`, v.loc);
           code.unreachable();
           return;
         }
-        this.walkExpr(v);
-        code.globalSet(exc.refG);
-        code.i32Const(EXC_REF);
-        code.globalSet(exc.kindG);
+        this.emitThrownRef(v, lift);
         return;
       }
     }
@@ -388,8 +356,6 @@ declare module "../../emitter.js" {
   interface Assembler {
     errFromDynHelper: (typeof errorsThrowPart)["errFromDynHelper"];
     throwDynHelper: (typeof errorsThrowPart)["throwDynHelper"];
-    emitErasedThrownFence: (typeof errorsThrowPart)["emitErasedThrownFence"];
-    erasedThrowsLive: (typeof errorsThrowPart)["erasedThrowsLive"];
     isErrorClass: (typeof errorsThrowPart)["isErrorClass"];
     emitThrowValue: (typeof errorsThrowPart)["emitThrowValue"];
     emitX509Error: (typeof errorsThrowPart)["emitX509Error"];
