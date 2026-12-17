@@ -175,7 +175,7 @@ describe("a place for every read", () => {
     try {
       const sf = p.getSourceFile(path)!;
       const reads = textReads(p, sf);
-      const placing = new Placing(p, new Set());
+      const placing = new Placing(p);
       if (parts(p, [rewriteFile(sf, reads, placing.placesOf(reads))]).length > 0) placing.settle(sf, reads);
       expect(placing.without(reads).map((r) => r.getStart(sf))).toEqual([]);
       expect(parts(p, [rewriteFile(sf, reads, placing.placesOf(reads))])).toEqual([]);

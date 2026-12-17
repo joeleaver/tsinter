@@ -20,9 +20,10 @@
  * back keeps its narrowing and is checked at run time where a class or a
  * union's tag tells its types apart (§5.3): there a poor choice costs a
  * check, or a stop. One narrowed to a literal has no such check, so a poor
- * choice of it can answer wrongly if the value was replaced. Only a read
- * whose assignment is written before it, with code in between, is owed a check
- * of its whole type (lowering/narrowing-owed.ts), and only when that code is
+ * choice of it can answer wrongly if the value was replaced. A read is owed
+ * a check of its whole type (lowering/narrowing-owed.ts) only when the net
+ * left it no place at all (index.ts, placing.without), or when its
+ * assignment is written before it, with code in between, and that code is
  * or may be what needs the narrowing (placing.ts ownUse).
  *
  * Errors that mean only that fewer paths are impossible now (2366: not all
