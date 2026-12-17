@@ -136,6 +136,8 @@ export function useOf(cx: WidthCx, parent: Record<string, unknown>, key: string)
   switch (pk) {
     // GH #132: the own-key order slot is bookkeeping, not a field.
     case "recordOrder":
+    // S083: nor is the mark of a copy's lost `then`.
+    case "lostThen":
       return "read";
     case "recordGet":
       return key === "obj" && !parent["spreadCopy"] ? "read" : "other";

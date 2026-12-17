@@ -12,7 +12,7 @@ import { BOOL, DYN, type IrExpr, type IrStmt, type IrType, JSVAL, NULL_T, type S
 import { type ThenableSlot, thenableSlot, thenableSlotOf } from "../../types/thenable-slot.js";
 import { defineHelper, type HelperFn } from "./helper-fn.js";
 import { undefinedLit, whenArm, wrapArm } from "./settle.js";
-import { hiddenThens, storesThen, whenThen } from "./stored-then.js";
+import { hiddenThens, mayLoseThen, storesThen, whenThen } from "./stored-then.js";
 
 type FuncT = IrType & { kind: "func" };
 type UnionT = IrType & { kind: "union" };
@@ -36,7 +36,7 @@ export function mayBeThenable(L: Lowerer, t: IrType): boolean {
     case "jsval":
       return L.sharedDynamic;
     default:
-      return storesThen(L, t) || hiddenThens(L, t).length > 0;
+      return storesThen(L, t) || hiddenThens(L, t).length > 0 || mayLoseThen(L, t);
   }
 }
 
@@ -69,7 +69,7 @@ function armGives(L: Lowerer, fn: HelperFn, v: IrExpr, give: (v: IrExpr) => IrSt
   if (typeEquals(v.type, slot.record)) return [give(v)];
   const own = thenableSlotOf(L, v.type);
   if (own !== null) return [give(withoutValue(L, fn, slot, own, v))];
-  return whenThen(L, v, (type) => [give(refusing(L, fn, slot, type))]);
+  return whenThen(L, v, (type, lost) => [give(refusing(L, fn, slot, type, lost))]);
 }
 
 function recordOf(slot: ThenableSlot, then: IrExpr, loc: SrcLoc): IrExpr {
@@ -103,12 +103,13 @@ function callThen(then: IrExpr, own: ThenableSlot, done: IrExpr, failed: IrExpr)
   return { kind: "return", value: { kind: "callValue", callee: then, args: [done, failed], type: own.then.ret, loc }, loc };
 }
 
-function refusing(L: Lowerer, fn: HelperFn, slot: ThenableSlot, type: IrType): IrExpr {
+function refusing(L: Lowerer, fn: HelperFn, slot: ThenableSlot, type: IrType, lost: boolean): IrExpr {
   const { loc } = fn;
+  const shown = `a '${L.fmt(type)}' a callback returned`;
   return recordOf(slot, fn.closure([], slot.then, () => [{
     kind: "runtimeFence",
     code: "SC1090",
-    message: `resolving a promise with a '${L.fmt(type)}' a callback returned, an object with a 'then' method not typed PromiseLike, is not supported yet [SC1090 at a function returning it]`,
+    message: `resolving a promise with ${lost ? `a copy of an object with a 'then' method, ${shown},` : `${shown}, an object with a 'then' method not typed PromiseLike,`} is not supported yet [SC1090 at a function returning it]`,
     loc,
   }]), loc);
 }

@@ -8274,11 +8274,15 @@ with a non-promise thenable is not supported yet"). The same stop meets a hand-w
 once it is held in an `any` and awaited there; held in its typed slot it is adopted as Node does
 (corpus 3230-3234). An object with a `then` that is no `PromiseLike` slot is never taken for a plain value
 where `await`, an async `return`, a promise's `resolve` or a callback's result would call it: it is refused
-by name at compile time where its static type shows the `then`, and where its static type hides it, either
-at compile time (an object copied into a record slot without `then`, when a promise is resolved with values
-of that slot's type) or by a named stop at run time (an instance of a subclass with a `then`, held as its
-base class; an object returned through a `() => void`; a `then` that may hold a function, such as an index
-signature's, and does). A host handle held in an `any` (a net, http, tls,
+by name at compile time where its static type shows the `then`, and by a named stop at run time where its
+static type hides it: an instance of a subclass with a `then`, held as its base class; an object returned
+through a `() => void`; a `then` that may hold a function, such as an index signature's, and does; and an
+object held in a record or class slot without `then`, which is a copy here (S125). Such a copy carries a
+hidden mark that its original had a `then` to call, through further copies, nested fields and elements; an
+object of the same type that lost nothing settles as itself. The mark is one i32 in each object of a type
+some such copy has, only in programs where a promise is resolved with that type, and shows nowhere: what
+would list the copy's keys S125 refuses, except a rest pattern that takes every declared field, whose empty
+result has no mark (GH #312). A host handle held in an `any` (a net, http, tls,
 dgram or child-process object) is never a thenable — none of Node's has a `then` — and resolving a promise
 with one fulfils it with the handle, as in Node. A promise of a STATICALLY typed destination resolved
 with an `any`-held promise (`async function g(): Promise<number> { return x; }`, `new Promise<number>((r)
@@ -8293,8 +8297,7 @@ own return value, inside the handler, before the derived promise's resolve funct
 fulfils with the held value (a registered divergence of this entry, wasm lane). Rows TY01–TY19 in `wasm-adopt.test.ts` (TY19 pins the
 handler cell).
 
-**Scope:** wasm; a typed `.finally` callback's returned promise; `import()` on every lane as
-stated.
+**Scope:** wasm; `import()` on every lane as stated.
 
 **Tested by:** S07 and S15–S16 (the divergent cells, asserting this tier's order with Node's in a
 comment), S01–S06, S08 and S17–S29 (the retired adoption cells, now asserting Node's answers), S09–S12

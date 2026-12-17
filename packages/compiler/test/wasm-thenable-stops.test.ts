@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { compile } from "../src/index.js";
-import { runWasmToTrap } from "./wasm-host.js";
+import { runWasm, runWasmToTrap } from "./wasm-host.js";
 
 let scratch: string;
 beforeAll(async () => {
@@ -62,4 +62,82 @@ test("an instance of a class with a then, returned through a () => void", async 
 test("a then found under an index signature", async () => {
   const body = 'const run = async (m: Record<string, () => void>) => { await m; after(); }; void run({ then: () => { console.log("then"); } });';
   expect(await stops("indexed", body)).toContain("resolving a promise with a '{ [key: string]: () => void }', an object with a 'then' method not typed PromiseLike, is not supported yet");
+});
+
+/* A copy that lost its `then` (thenables/lost-thens.ts): `p` is the
+ * thenable itself in JavaScript. (It is a parameter: S125 refuses most
+ * copies a variable keeps.) */
+const COPY = `
+interface P { n: number }
+const o = { n: 1, m: 2, then(done: (x: number) => void): void { console.log("then"); done(5); } };
+const wait = async (x: P) => { await x; after(); };
+`;
+const LOST = "resolving a promise with a copy of an object with a 'then' method, held as '{ n: number }', is not supported yet";
+const LOST_GIVEN = "resolving a promise with a copy of an object with a 'then' method, a '{ n: number }' a callback returned, is not supported yet";
+
+test.each([
+  ["await", "void wait(p);", LOST],
+  ["async-return", "(async (): Promise<P> => p)().then(after);", LOST],
+  ["executor", "new Promise<P>((resolve) => { resolve(p); }).then(after);", LOST],
+  ["then-callback", "Promise.resolve(1).then(() => p).then(after);", LOST],
+  ["catch-callback", "(async (): Promise<P> => { throw new Error('x'); })().catch(() => p).then(after);", LOST],
+  ["promise-try", "Promise.try(() => p).then(after);", LOST],
+  ["finally-callback", "Promise.resolve(1).finally(() => p).then(after);", LOST_GIVEN],
+  ["void-callback", "const f: () => void = () => p; (async () => { await f(); after(); })();", LOST_GIVEN],
+  ["union-slot", "const maybe = (b: boolean): P | undefined => b ? o : undefined; (async () => { await maybe(true); after(); })();", "held as '{ n: number } | undefined'"],
+])("a copy that lost its then, resolved through: %s", async (id, body, message) => {
+  expect(await stops(`lost-${id}`, `${COPY}const use = (p: P): void => { ${body} }; use(o);`)).toContain(message);
+});
+
+test.each([
+  ["copy-of-copy", "const first = (x: { n: number; m: number }) => { void wait(x); }; first(o);"],
+  ["nested-field", "const box: { p: P } = { p: o }; const boxed = { p: o }; const b2: { p: P } = boxed; void wait(b2.p);"],
+  ["array-element", "const os = [o]; const ps: P[] = os; void wait(ps[0]);"],
+  ["closure", "const hold = (x: P) => () => x; const get = hold(o); void wait(get());"],
+  ["generic", "class Cell<T> { constructor(public value: T) {} } const use = (p: P) => { const cell = new Cell<P>(p); void wait(cell.value); }; use(o);"],
+  ["container", "const use = (p: P) => { const m = new Map<string, P>(); m.set('a', p); const got = m.get('a'); if (got) void wait(got); }; use(o);"],
+  ["class-instance", "class Task { n = 1; then(done: (x: number) => void): void { done(5); } } void wait(new Task());"],
+  ["optional-held", "const held = (f: boolean): { n: number; then?: () => void } => f ? { n: 1, then: () => {} } : { n: 1 }; void wait(held(true));"],
+  ["static-then", "class S { static n = 3; static then(done: (x: number) => void): void { done(5); } } const q: P = S; void wait(q);"],
+  ["cast-literal", "void wait({ n: 1, then(done: (x: number) => void): void { done(5); } } as P);"],
+])("a lost then is the object's, not its type's: %s", async (id, body) => {
+  expect(await stops(`mark-${id}`, COPY + body)).toContain(LOST);
+});
+
+test("a class instance copied from a thenable literal", async () => {
+  const body = "class Point { constructor(public n: number) {} } (async (x: Point) => { await x; after(); })(o);";
+  expect(await stops("lost-class", COPY + body)).toContain("a copy of an object with a 'then' method, held as 'Point'");
+});
+
+/* What could show the missing key, or the mark, refuses the copy at compile
+ * time; so do the two settlers whose argument S125 lets go. (A rest that takes
+ * every declared field is GH #312.) */
+test.each([
+  ["promise-resolve", "Promise.resolve(p).then(after);"],
+  ["with-resolvers", "const w = Promise.withResolvers<P>(); w.promise.then(after); w.resolve(p);"],
+  ["spread", "void wait({ ...p });"],
+  ["rest", "const at = (q: P & { m: number }) => { const { m, ...rest } = q; void wait(rest); }; at(o);"],
+  ["assign", "void wait(Object.assign({ n: 0 }, p));"],
+  ["print", "console.log(p); void wait(p);"],
+  ["json", "console.log(JSON.stringify(p)); void wait(p);"],
+  ["keys", "console.log(Object.keys(p).length); void wait(p);"],
+  ["in", "console.log('then' in p); void wait(p);"],
+  ["structured-clone", "void wait(structuredClone(p));"],
+  ["identity", "const q: object = p; console.log(q === o); void wait(p);"],
+  ["any", "const a: any = p; (async () => { await a; after(); })();"],
+  ["unknown", "const a: unknown = p; (async () => { await a; after(); })();"],
+])("a copy that lost its then is refused where it would show: %s", async (id, body) => {
+  await expect(stops(`shown-${id}`, `${COPY}const use = (p: P): void => { ${body} }; use(o);`)).rejects.toThrow("(SEMANTICS.md S125)");
+});
+
+test("an object of a copy's class that lost nothing settles as itself", async () => {
+  const entry = join(scratch, "point.ts");
+  await writeFile(entry, `const after = (): void => {};${COPY}class Point { constructor(public n: number) {} }
+const show = (x: Point) => { console.log("n" + x.n); }; show(o);
+(async (x: Point) => { const r = await x; console.log("r" + r.n); })(new Point(7));
+export {};
+`);
+  const res = await compile(entry, { outPath: join(scratch, "point.wasm"), outDir: scratch, backend: "wasm" });
+  if (!res.ok) throw new Error(res.diagnostics.map((d) => d.message).join(" | "));
+  expect((await runWasm(res.binaryPath)).stdout).toBe("n1\nr7\n");
 });

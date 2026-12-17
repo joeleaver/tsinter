@@ -88,3 +88,22 @@ async function unheld() {
   await Promise.resolve().then(next); await Promise.resolve(1).finally(() => steps[0]); log("steps");
 }
 setTimeout(() => { void unheld(); }, 60);
+
+// A copy without its `then` settles nothing here; objects of the same type
+// without one settle as themselves.
+interface Row { n: number }
+const query = { n: 1, then(done: (x: number) => void): void { log("query then"); done(5); } };
+const show = (r: Row): void => { log("row " + r.n); };
+const load = async (n: number): Promise<Row> => { const r: Row = { n }; return r; };
+const wait = async (r: Row): Promise<number> => (await r).n;
+async function copies() {
+  show(query); log("load " + (await load(2)).n);
+  const renew = async (r: Row): Promise<void> => { log("new " + (await wait({ n: r.n }))); }; await renew(query);
+  const { then, ...rest } = query; log("rest " + (await wait(rest)) + typeof then);
+  const labeled = { n: 3, then: "later" }; const count = { n: 4, then: 7 };
+  log("data " + (await wait(labeled)) + (await wait(count)));
+  const held: { n: number; then?: () => void } = { n: 5 }; log("unheld " + (await wait(held)));
+  const none: Record<string, () => void>[] = []; const rows: Row[] = [];
+  const gap = await none[2]; log("gap " + (gap === undefined)); const row = await rows[2]; log("gap " + (row === undefined));
+}
+setTimeout(() => { void copies(); }, 80);

@@ -13,15 +13,14 @@
  *   Promise.resolve(v)
  *
  * A class instance is asked its class at run time, and a field that may hold
- * a function what it holds; a `then` to call ends the program by name (`settlePointPass`). An object copied into a
- * record slot without `then` has lost it, so the copy is refused where its
- * type is one a promise is resolved with (`settledTypes`,
- * judge-width-sites.ts). */
+ * a function what it holds; a `then` to call ends the program by
+ * name (`settlePointPass`). An object copied into a slot without `then` is
+ * asked whether it lost one (lost-thens.ts). */
 import type { Lowerer } from "../lowerer.js";
 import { type IrExpr, type IrFunction, type IrStmt, type IrType, typeEquals, typeKey, VOID } from "../../../ir/nodes.js";
 import { defineHelper } from "./helper-fn.js";
 import { whenArm } from "./settle.js";
-import { hiddenThens, maybeThen, whenThen } from "./stored-then.js";
+import { hiddenThens, mayLoseThen, maybeThen, whenThen } from "./stored-then.js";
 
 type FuncT = IrType & { kind: "func" };
 export type Node = Record<string, unknown>;
@@ -65,17 +64,17 @@ function settledAt(n: Node, fn: IrFunction): { at: Node; key: string; value: IrE
 
 /** Whether a value stored as `t` is asked for its `then`: not one that
  * always has it, which only a slot or a refused program holds. */
-const asks = (L: Lowerer, t: IrType): boolean => armsOf(L, t).some((a) => maybeThen(L, a) !== null || hiddenThens(L, a).length > 0);
+const asks = (L: Lowerer, t: IrType): boolean => armsOf(L, t).some((a) => maybeThen(L, a) !== null || hiddenThens(L, a).length > 0 || mayLoseThen(L, a));
 
 /** `v`, or the end of the program where it has a `then` to call. */
 function plain(L: Lowerer, v: IrExpr): IrExpr {
   const { type, loc } = v;
   if (!asks(L, type)) return v;
   const callee = defineHelper(L, `thenable.plain:${typeKey(type)}`, loc, { params: [type], ret: type }, (_, held) => [
-    ...armsOf(L, type).filter((arm) => asks(L, arm)).flatMap((arm) => whenArm(L, held!, arm, (value) => whenThen(L, value, (own) => [{
+    ...armsOf(L, type).filter((arm) => asks(L, arm)).flatMap((arm) => whenArm(L, held!, arm, (value) => whenThen(L, value, (own, lost) => [{
       kind: "runtimeFence",
       code: "SC1090",
-      message: `resolving a promise with a '${L.fmt(own)}'${typeEquals(own, type) ? "" : ` held as '${L.fmt(type)}'`}, an object with a 'then' method not typed PromiseLike, is not supported yet [SC1090]`,
+      message: `resolving a promise with ${lost ? `a copy of an object with a 'then' method, held as '${L.fmt(type)}',` : `a '${L.fmt(own)}'${typeEquals(own, type) ? "" : ` held as '${L.fmt(type)}'`}, an object with a 'then' method not typed PromiseLike,`} is not supported yet [SC1090]`,
       loc,
     }]))),
     { kind: "return", value: held!, loc },
@@ -157,30 +156,4 @@ export function settlePointPass(L: Lowerer, functions: readonly IrFunction[]): v
     });
     for (const rewrite of points) rewrite();
   }
-}
-
-/** The types (by key) of the values promises are resolved with. */
-export function settledTypes(L: Lowerer, functions: readonly IrFunction[]): ReadonlySet<string> {
-  const out = new Set<string>();
-  const add = (t: IrType): void => {
-    for (const arm of armsOf(L, t)) out.add(typeKey(arm));
-  };
-  for (const fn of functions) {
-    eachNode(fn.body, (n) => {
-      const point = settledAt(n, fn);
-      // (A literal is no copy.)
-      if (point !== null && point.value.kind !== "recordLit" && point.value.kind !== "new") add(point.value.type);
-      const e = n as unknown as IrExpr;
-      if (e.kind === "newPromise" && e.type.kind === "promise") add(e.type.inner);
-      if (e.kind === "promiseWithResolvers" && e.type.kind === "record") {
-        const promise = L.shapes.get(e.type.shapeId)?.fields.find((f) => f.name === "promise")?.type;
-        if (promise?.kind === "promise") add(promise.inner);
-      }
-      // (What a `() => void` function gave a promise: given-value.ts.)
-      if (e.kind === "call" && e.callee.startsWith("%thenable.given.")) e.args.forEach((a) => add(a.type));
-      const s = n as unknown as IrStmt;
-      if (s.kind === "exprStmt" && s.gives) add(s.expr.type);
-    });
-  }
-  return out;
 }

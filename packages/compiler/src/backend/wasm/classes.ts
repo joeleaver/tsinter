@@ -124,6 +124,10 @@ export interface ClassInfo {
    * hierarchy whose presence bits do not all fit in it
    * (assembler/integrity/live.ts); undefined when none. */
   spill?: number;
+  /** SEMANTICS.md S083: the lost-`then` mark's index (i32, starts 0), past
+   * the level and its spill words, on a live hierarchy
+   * (assembler/record/lost-then.ts). */
+  lostThen?: number;
 }
 
 export interface ClassDeps {
@@ -172,6 +176,8 @@ export interface ClassDeps {
   levelRoots?: ReadonlySet<string>;
   /** S156: the spill words of each such root that has any. */
   levelSpill?: ReadonlyMap<string, number>;
+  /** S083: the hierarchy roots whose user-rooted classes carry the mark. */
+  lostThenRoots?: ReadonlySet<string>;
 }
 
 export class ClassBuilder {
@@ -598,7 +604,9 @@ export class ClassBuilder {
     const userIdh = this.deps.idSlot === true && kind === "user";
     const userLevel = kind === "user" && this.deps.levelRoots?.has(meta.root.def.name) === true;
     const spill = userLevel ? this.deps.levelSpill?.get(meta.root.def.name) ?? 0 : 0;
-    const prefixCount = (meta.hierarchy ? 1 : 0) + (userIdh ? 1 : 0) + (userLevel ? 1 + spill : 0) + (emitterRooted ? 2 : 0) + (streamRooted ? 1 : 0);
+    const userLostThen = kind === "user" && this.deps.lostThenRoots?.has(meta.root.def.name) === true;
+    const lostThenAt = (meta.hierarchy ? 1 : 0) + (userIdh ? 1 : 0) + (userLevel ? 1 + spill : 0);
+    const prefixCount = lostThenAt + (userLostThen ? 1 : 0) + (emitterRooted ? 2 : 0) + (streamRooted ? 1 : 0);
     const fieldBase = prefixCount;
     // An error-rooted class SUBTYPES errT, so its first three flattened
     // fields — %Error's name/message/%code — are errT's own declarations
@@ -616,6 +624,7 @@ export class ClassBuilder {
       ...(userIdh ? { idh: meta.hierarchy ? 1 : 0 } : {}),
       ...(userLevel ? { level: (meta.hierarchy ? 1 : 0) + (userIdh ? 1 : 0) } : {}),
       ...(spill > 0 ? { spill } : {}),
+      ...(userLostThen ? { lostThen: lostThenAt } : {}),
     };
     this.infos.set(name, info);
     const fields: FieldType[] = [];
@@ -623,6 +632,7 @@ export class ClassBuilder {
     if (userIdh) fields.push({ storage: I32, mutable: true });
     if (userLevel) fields.push({ storage: I32, mutable: true });
     for (let n = spill; n > 0; n--) fields.push({ storage: I32, mutable: true });
+    if (userLostThen) fields.push({ storage: I32, mutable: true });
     if (emitterRooted) {
       fields.push({ storage: this.deps.emitterRegRef(), mutable: true });
       fields.push({ storage: this.deps.softType(STRING), mutable: false });

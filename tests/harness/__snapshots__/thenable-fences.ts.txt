@@ -141,29 +141,20 @@ thenable-fences.ts:31:64 - error SC1090: resolving with 'PromiseLike<number> | u
   30 | // One that may be undefined, not tested first.
   31 | const maybeNumber = async (u?: PromiseLike<number>) => { await u; };
      |                                                                ^
-  32 | // An object copied into a slot that shows no 'then', where a promise is
+  32 | // A class instance, though it says what it is.
 
-thenable-fences.ts:35:15 - error SC1090: a '{ n: number; then: ((number) => void) => void }' value where '{ n: number }' is expected: the slot would hold a COPY where JavaScript shares the object, and a promise is resolved with a value of the slot's type, which would call the original's 'then' (SEMANTICS.md S125) is not supported yet
+thenable-fences.ts:34:41 - error SC1090: awaiting 'Ready', an instance of a class with a 'then' method (write the thenable as a literal: `const t: PromiseLike<T> = { then(done, failed) { … } }`) is not supported yet
 
-  34 | const waitsFor = async (x: { n: number }) => { await x; };
-  35 | void waitsFor(declared);
-     |               ^~~~~~~~
-  36 | // A class instance, though it says what it is.
-
-  hint: give the slot the value's own type ('{ n: number; then: ((number) => void) => void }'), or make the function generic over it (<T extends { n: number }>(x: T) keeps the object)
-
-thenable-fences.ts:38:41 - error SC1090: awaiting 'Ready', an instance of a class with a 'then' method (write the thenable as a literal: `const t: PromiseLike<T> = { then(done, failed) { … } }`) is not supported yet
-
-  37 | class Ready implements PromiseLike<void> { then<A = void, B = never>(done?: ((v: void) => A | PromiseLike<A>) | null, failed?: ((e: unknown) => B | PromiseLike<B>) | null): PromiseLike<A | B> { return Promise.resolve().then(done, failed); } }
-  38 | const awaitsReady = async () => { await new Ready(); };
+  33 | class Ready implements PromiseLike<void> { then<A = void, B = never>(done?: ((v: void) => A | PromiseLike<A>) | null, failed?: ((e: unknown) => B | PromiseLike<B>) | null): PromiseLike<A | B> { return Promise.resolve().then(done, failed); } }
+  34 | const awaitsReady = async () => { await new Ready(); };
      |                                         ^~~~~~~~~~~
-  39 | void maybeNumber; void awaitsReady;
+  35 | void maybeNumber; void awaitsReady;
 
-thenable-fences.ts:40:84 - error SC2004: uses of 'eitherWay' inherit the blocker on its declaration
+thenable-fences.ts:36:84 - error SC2004: uses of 'eitherWay' inherit the blocker on its declaration
 
-  39 | void maybeNumber; void awaitsReady;
-  40 | void awaits; void returnsInstance; void returnsObject; void typed; void both; void eitherWay;
+  35 | void maybeNumber; void awaitsReady;
+  36 | void awaits; void returnsInstance; void returnsObject; void typed; void both; void eitherWay;
      |                                                                                    ^~~~~~~~~
-  41 | 
+  37 | 
 
   hint: the declaration of 'eitherWay' did not compile — fix the diagnostic reported there and these sites clear with it

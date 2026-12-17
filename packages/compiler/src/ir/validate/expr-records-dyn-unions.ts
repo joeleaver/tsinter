@@ -170,6 +170,12 @@ export function checkRecordDynUnionExprs(cx: CheckCx, e: IrExpr): void {
         if (e.word !== undefined && (!Number.isInteger(e.word) || e.word < 1)) err(`typedDefined word ${e.word}: a spill word is >= 1`, e.loc);
         break;
       }
+      case "lostThen": {
+        checkExpr(e.value);
+        if (e.value.type.kind !== "record" && e.value.type.kind !== "object") err(`lostThen on a ${e.value.type.kind} value: only a record or a class instance is a copy (SEMANTICS.md S083)`, e.loc);
+        if (e.type.kind !== (e.set === true ? "void" : "bool")) err(`lostThen must be ${e.set === true ? "void" : "bool"}`, e.loc);
+        break;
+      }
       case "recordProto": {
         checkExpr(e.value);
         if (!undefSlots) err("recordProto outside an undefSlots module (SEMANTICS.md S161)", e.loc);

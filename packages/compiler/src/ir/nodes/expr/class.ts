@@ -157,6 +157,12 @@ export type IrExprClass =
    * `proto` (void). The id rides the record's S156 level slot, below the
    * level (backend/wasm/assembler/integrity/typed-integrity.ts). */
   | { kind: "recordProto"; value: IrExpr; proto: number; set?: true; type: IrType; loc: SrcLoc }
+  /** SEMANTICS.md S083: the hidden mark on a record or class instance that
+   * is a copy of an object whose `then` its type has no place for. Without
+   * `set`, the bool "`value` (borrowed) is marked"; with `set`, marks it
+   * (void). `value` is an object, never a slot's undefined. Not observable
+   * otherwise (backend/wasm/assembler/record/lost-then.ts). */
+  | { kind: "lostThen"; value: IrExpr; set?: true; type: IrType; loc: SrcLoc }
   | { kind: "typedDefined"; value: IrExpr; set: number; keep: number; word?: number; guarded?: true; type: IrType; loc: SrcLoc }
   /** Array-extending interfaces (frontend/lowering/array-extras/): the
    * EXTRAS TABLE of the array or tuple `value` (borrowed), the dynamic

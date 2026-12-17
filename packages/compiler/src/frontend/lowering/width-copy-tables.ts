@@ -17,7 +17,7 @@ export const isCopyHelper = (name: string): boolean => COPY_HELPER.test(name);
  * helpers (dual-pass.ts: their bodies are walked like any function, so a
  * write helper's field store is noted where it is made): their argument
  * positions are transparent. */
-export const TRANSPARENT_HELPER = /^%(dual|union\.(retag|narrow|strand|recv)|nullish\.retag|unit\.strand|deferred\.read|fn\d+|obj\.assign|arr\.(map|filter|forEach|reduce|reduceRight|find|findIndex|findLast|findLastIndex|some|every|flatMap|filterNarrow|concat)|object\.groupBy|map\.(groupBy|keys|values|entries)|obj\.fromEntries)(\.|_|$|\d)/;
+export const TRANSPARENT_HELPER = /^%(dual|union\.(retag|narrow|strand|recv)|nullish\.retag|unit\.strand|deferred\.read|thenable\.(plain|given)|fn\d+|obj\.assign|arr\.(map|filter|forEach|reduce|reduceRight|find|findIndex|findLast|findLastIndex|some|every|flatMap|filterNarrow|concat)|object\.groupBy|map\.(groupBy|keys|values|entries)|obj\.fromEntries)(\.|_|$|\d)/;
 
 /** The array HOF loops alone: they read the array's spine. */
 export const HOF_HELPER = /^%arr\.(map|filter|forEach|reduce|reduceRight|find|findIndex|findLast|findLastIndex|some|every|flatMap|filterNarrow)\./;
@@ -304,5 +304,4 @@ export const UNKNOWN = "\0unknown";
 export const WRITE_TO = "the program writes to values of the slot's type, and a write through the copy would not reach the original";
 export const WRITE_FROM = "the program writes to the original's fields, and the copy would not see the write";
 export const IDENTITY = "the program compares values of these types by identity, and the copy is a different object";
-export const THEN = "a promise is resolved with a value of the slot's type, which would call the original's 'then'";
 export const KEYS = "the program prints, serializes, lists the keys of or tests the class of the copy, which carries only the slot's own fields and class";

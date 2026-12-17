@@ -108,9 +108,10 @@ export const typedIntegrityPart = {
   },
 
   /** How many zero-started i32 slots end a record shape's struct: its
-   * identity-hash slot and its level slot, each where it exists. */
+   * identity-hash slot, its level slot and its lost-`then` mark
+   * (record/lost-then.ts), each where it exists. */
   recordTailN(shape: IrRecordShape): number {
-    return (this.recordIdhSlot(shape) !== null ? 1 : 0) + (this.recordLevelSlot(shape) !== null ? 1 : 0);
+    return (this.recordIdhSlot(shape) !== null ? 1 : 0) + (this.recordLevelSlot(shape) !== null ? 1 : 0) + (this.recordLostThenSlot(shape) !== null ? 1 : 0);
   },
 
   /** Appends a record struct's tail slots (recordTailN) to its fields. */

@@ -8,6 +8,7 @@ import { finishConstructorNames } from "../class-views.js";
 import { type IrFunction, type IrModule, type IrType, F64 } from "../../../ir/nodes.js";
 import { islandViewPass } from "../island-views/pass.js";
 import { dualMemberPass } from "../dual-pass.js";
+import { findLostThens, markLostThens } from "../thenables/lost-thens.js";
 import { settlePointPass } from "../thenables/settle-points.js";
 import { voidResultsPass } from "../thenables/void-results.js";
 import { widthCopyPass } from "../width-copies.js";
@@ -144,6 +145,7 @@ export const lwLowerProgramPart = {
     finishConstructorNames(this);
     // S083: what a `() => void` function really returned, where a promise
     // adopts it. (Before the view pass, which then sees its crossings.)
+    findLostThens(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     const dynamicGiven = voidResultsPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     settlePointPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     islandViewPass(this, [...functions, ...this.implicitFns]);
@@ -187,6 +189,9 @@ export const lwLowerProgramPart = {
       // (Its deferred fences in compiled npm JavaScript intern helpers.)
       functions.push(...this.liftedFns.slice(liftedBefore));
     }
+    // S083: a copy that lost a `then` carries its mark (after S125 judged
+    // the copies as they are made).
+    markLostThens(this, functions);
 
     if (this.remainder) {
       // Deferred collection diagnostics nothing flushed — declarations no
