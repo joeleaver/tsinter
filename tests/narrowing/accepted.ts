@@ -5,7 +5,8 @@
  *
  * An entry is for a stop at such a read only. Before adding one, build the program and look at the line it stops at: a
  * stop where the program only copies, passes, compares or tests the value again is a bug of the overlay, not this
- * case, and stays LOST. */
+ * case, and stays LOST. No test proves that for you: tests/harness/narrowing.test.ts checks only that the line names a
+ * member of `ref`, not that the replaced value lacks it (`v0.k`, which both arms have, would pass). */
 import type { Sweep } from "./sweeps.js";
 
 export interface AcceptedStop {
@@ -35,6 +36,10 @@ export function isAcceptedStop(entry: AcceptedStop, stop: string | undefined): b
     `replaced it with a value this use cannot read as '${assumed}' (SEMANTICS.md S122) [SC1100 at `;
   return stop !== undefined && stop.startsWith(message) && stop.endsWith(`/main.ts:${line}]`);
 }
+
+/** The entries whose sweep is none of `sweeps`: no sweep's run would ever look at them. */
+export const withoutSweep = (accepted: readonly AcceptedStop[], sweeps: readonly string[]): AcceptedStop[] =>
+  accepted.filter((a) => !sweeps.includes(a.sweep));
 
 /** The entries whose program the sweep's generator does not make. */
 export const withoutProgram = (accepted: readonly AcceptedStop[], programs: ReadonlyMap<string, unknown>): AcceptedStop[] =>

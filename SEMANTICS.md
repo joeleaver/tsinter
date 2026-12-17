@@ -11093,7 +11093,9 @@ own error path where Node runs on:
   x.a }`, with `x` now the `'b'` arm). Node gives `undefined`; the build
   stops at that read. When the new value is `null` or `undefined` the read
   throws Node's own catchable TypeError (`Cannot read properties of null
-  (reading 'a')`) instead. Rows:
+  (reading 'a')`) instead, except that a `B | null` narrowed by
+  `instanceof` to a subclass does not build at all (SC9001, GH #305).
+  Rows:
   `packages/compiler/test/wasm-narrowing-member-gone.test.ts`. An exhaustive `switch` over such a discriminant is no fence:
   the function completes with `undefined`, as Node's does (the slot's
   undefined, S119), in functions, methods and getters alike;

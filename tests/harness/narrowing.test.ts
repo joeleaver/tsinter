@@ -3,7 +3,7 @@
  * the runner reports every kind of failure. The whole sweep runs on demand: `pnpm narrowing check`. */
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { ACCEPTED, withoutProgram, type AcceptedStop } from "../narrowing/accepted.js";
+import { ACCEPTED, withoutProgram, withoutSweep, type AcceptedStop } from "../narrowing/accepted.js";
 import { classifyRefusal, classifyRun, uncaughtOfNode, type Verdict } from "../narrowing/classify.js";
 import type { Program } from "../narrowing/cross.js";
 import { judgeAll } from "../narrowing/pool.js";
@@ -262,8 +262,12 @@ describe("narrowing: the accepted list", () => {
     expect(gate({ class: "right", detail: "" }, [{ ...entry, name: "q" }])).toEqual([]);
     expect(withoutProgram([entry, { ...entry, name: "q" }], new Map([["p", p]])).map((a) => a.name)).toEqual(["q"]);
   });
+  test("an entry of no sweep is found", () => {
+    expect(withoutSweep([entry, { ...entry, sweep: "randon" as "random" }], SWEEP_NAMES).map((a) => a.sweep)).toEqual(["randon"]);
+  });
   test("the list names programs the generator makes, each once, and the line it names is in the program", () => {
     expect(new Set(ACCEPTED.map((a) => a.name)).size).toBe(ACCEPTED.length);
+    expect(withoutSweep(ACCEPTED, SWEEP_NAMES)).toEqual([]);
     for (const sweep of SWEEP_NAMES) {
       const programs = programsOf(sweep);
       const entries = ACCEPTED.filter((a) => a.sweep === sweep);

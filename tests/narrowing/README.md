@@ -48,7 +48,7 @@ them are lost, and the accepted.
 a member the replaced value lacks, where Node gives `undefined` (decided 2026-12-17: the design's §8, SEMANTICS.md
 S122). An entry is one program by exact name, with the variable, the type and the line its stop must name, and the
 reason. At that very stop it is printed as `ACCEPTED`. Anything else fails: another stop, a refusal, a wrong answer, a
-trap or a crash; being right, when the run included it (the entry is stale); and a name the generator does not make.
+trap or a crash; being right, when the run included it (the entry is stale); and a name or sweep the generator does not make.
 `check` and a gate without `--overlay` do not read the list. It is empty: the seven `random` programs the decision was
 asked about stop where they copy or test the value again, because put-back keeps too many reads narrowed. That is not
 this case, so they are LOST until put-back is fixed.

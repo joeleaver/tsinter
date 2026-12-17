@@ -102,7 +102,7 @@ function rowsOf(name: string, shape: Shape): Row[] {
     {
       id: `gone-${name}`,
       src: program(shape, `console.log("before", ${ref}.a);\n${on}other();\nconsole.log("between");\nconsole.log(${ref}.a);\nconsole.log("after");`),
-      fence: { text: stop(ref, assumed, 12), stdout: "before 11\nbetween\n" },
+      fence: { text: stop(ref, assumed, 12), stdout: "before 11\nbetween\n", node: "before 11\nbetween\nundefined\nafter\n" },
     },
     {
       id: `other-${name}`,
