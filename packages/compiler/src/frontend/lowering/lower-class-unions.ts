@@ -45,7 +45,7 @@ function programRooted(target: ClassInfo): boolean {
 export function overOnce(L: Lowerer, value: IrExpr, f: (read: IrExpr) => IrExpr | null): IrExpr | null {
   if (pureReemittable(value)) return f(value);
   const { loc } = value;
-  const t = L.declareHiddenLocal("%cls.u", value.type);
+  const t = L.declareHiddenLocal("%once", value.type);
   const result = f({ kind: "varRef", localId: t.id, type: value.type, loc });
   return result === null ? null : { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: t.id, init: value, loc }], result, type: result.type, loc };
 }
