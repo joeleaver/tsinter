@@ -446,47 +446,6 @@ are 38 right programs of the replaced sweep, and 116 of the natural one (where p
 on a record union's shared member, JSON of `number | undefined`. They are ordinary missing lowerings that
 written-out unions hit as well.
 
-**N4 as built (2026-12-16).** Split as above.
-- **N4a (#624)** puts back by lowering refusals. With the overlay on, a refused lowering (`module === null`) finds
-  the widened reads behind each refusal by put-back.ts's ladder (`putBackForRefusals`), puts them back, and lowers
-  again (`lowerToIr`'s rounds). A refusal no widened read causes still refuses, with its own code, once every read
-  is put back. `--dynamic`'s import() subgraph joins the module order once, before the rounds, and every round gets
-  its SC1016 cycle diagnostics. `OverlayStats.putBackByLowering` counts these reads.
-  - Run-time *fences* do not trigger put-back. A widened read whose use lowers to a fence still stops by name at
-    run time.
-- **N4b** builds the four gaps:
-  - `u && v` whose result leaves out u's always-truthy arms (exprs/logical-union.ts; `||` was already
-    covered by the retag of the left into the result);
-  - `=`, `op=`, `++`/`--` on a member every arm of a record union holds at one type (exprs/union-field-write.ts);
-  - `const { n } = u` over a record union (binding-pattern-object.ts);
-  - JSON.stringify of a union with an undefined arm (builtins/json.ts, S119's undefined value).
-
-  Pins: `wasm-narrowing-putback-lowering.test.ts` and `wasm-union-value-gaps.test.ts` (both lanes); corpus 3210.
-
-**Measured** (`pnpm narrowing gate --overlay`, all 26,980 programs, nico, against the recorded tables):
-- 0 failures (no right → wrong, trap or crash) both before and after.
-- **LOST** (right → a named stop or refusal): **168 on develop c229838b → 47** with N4a+N4b. No program is newly
-  LOST.
-- Right rises in every swept table: replaced 7,647 → 7,720, natural 4,123 → 4,229, slots 1,364 → 1,370,
-  writer-nodes 1,196 → 1,200. Writers stays at 2,900, and random at 873.
-
-Every one of the 47 is a named stop, and each belongs to something outside the gap list:
-
-| count | cause |
-|---|---|
-| 12 | `(x \|\| opt) === opt` and `(x ?? opt) === opt`: `===` between two record-union values has no lowering (SC1090 "comparisons of union-typed values"). The read is put back, and the replaced value stops. |
-| 12 | `x?.n`: an optional chain stays checked (N3's limit) |
-| 7 | a shorthand `{ x }` is residual (N3's limit; includes `M3-z5`) |
-| 7 | random sweep: a member only the narrowed arm has (`v0.a`), read after a replacement. Node reads `undefined`; the checked read stops by name (S122). |
-| 6 | an object rest of a base-typed class (#307) |
-| 2 | operations on a union of arrays (`.length` of `A[] \| B[]`, SC2011; M2-E1, M2-E11) |
-| 1 | `subnull-null\|nonnull\|asg`: null is not representable in the target union |
-
-The two `unk-cls|copy-com` programs (`mod`, `this`) of the note below still stop (S115), as they do without the
-switch, so they are not LOST. Widening makes `c.n` a checker error on `unknown`; the put-back keeps `x` narrowed
-to `D1`; the D2 then stops. To make them right, a read would have to be put back only as far as the member's
-declaring class (`x as B`), which is a new mechanism and Joe's decision.
-
 **After #300 (2026-12-03).** The #300 fix tests class identity, not layout, so 16 programs of the replaced sweep
 that were right only because D1 and D2 share a layout now stop by name (S115). They are `unk-cls` and `any-cls`
 crossed with `copy-com|mod`, `copy-com|this`, `copy-noread|mod`, `copy-noread|this` and
