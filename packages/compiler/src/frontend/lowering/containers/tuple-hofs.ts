@@ -20,6 +20,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import {
   BOOL,
+  DYN,
   F64,
   type IrExpr,
   type IrRecordShape,
@@ -35,7 +36,7 @@ import { locOf } from "../../program.js";
 import { undefFnArgGuard } from "../exprs/undef-guards.js";
 import { hofCallbackArg } from "./hof.js";
 import { tupleArrayParamReadOnly } from "./tuple-arr-param.js";
-import { checkFlatMapUnionReturn, flatMapTupleFields, flatMapTupleOutType, tupleAppend } from "./flat-map-reduce.js";
+import { checkFlatMapUnionReturn, dynamicAppend, dynamicResult, flatMapTupleFields, flatMapTupleOutType, isDynamicReturn, tupleAppend } from "./flat-map-reduce.js";
 
 type Field = IrRecordShape["fields"][number];
 
@@ -132,29 +133,35 @@ export function lowerTupleWalk(L: Lowerer, call: ts.CallExpression, access: ts.P
   // predicate's narrowed result type is not trusted to hold every kept
   // value).
   // A tuple-returning flatMap callback flattens its positions (a tuple is
-  // an array at run time — GH #553).
-  const tupleFields = name === "flatMap" ? flatMapTupleFields(L, argNode, fnRet) : null;
+  // an array at run time — GH #553); a dynamic result flattens when it is
+  // an array, into a dynamic output (GH #613).
+  const dynamicRet = name === "flatMap" && isDynamicReturn(fnRet);
+  const tupleFields = name === "flatMap" && !dynamicRet ? flatMapTupleFields(L, argNode, fnRet) : null;
   const tupleOutT = tupleFields === null ? null : flatMapTupleOutType(L, call, argNode);
-  const tupleAppender = tupleFields === null || tupleOutT === null ? null : tupleAppend(L, argNode, tupleFields, tupleOutT, loc);
+  const appender =
+    dynamicRet ? dynamicAppend(L, loc)
+    : tupleFields === null || tupleOutT === null ? null
+    : tupleAppend(L, argNode, tupleFields, tupleOutT, loc);
   const outT: IrType =
     name === "filter" ? arrayOf(s.elemT)
+    : dynamicRet ? DYN
     : tupleOutT !== null ? tupleOutT
     : name === "flatMap" && fnRet.kind === "array" ? fnRet
     : arrayOf(fnRet);
-  const out = bind("%tupleout", { kind: "arrayLit", elems: [], type: outT, loc });
+  const out = bind("%tupleout", { kind: dynamicRet ? "dynArrLit" : "arrayLit", elems: [], type: outT, loc });
   const push = (v: IrExpr, method: "push" | "pushSpread" = "push"): IrExpr => ({ kind: "arrIntrinsic", method, receiver: out, args: [v], type: F64, loc });
   for (const { f, k } of order) {
     if (name === "filter") {
       // The value the callback saw is the one kept (read once, before it).
       const v = bind("%tuplev", read(f));
       stmts.push({ kind: "exprStmt", expr: { kind: "ternary", cond: truthy(callAt(k, v)), then: push(asElem(v)), else_: num(0, loc), type: F64, loc }, loc });
-    } else if (tupleAppender !== null) {
-      stmts.push(...tupleAppender.emit(out, bind("%tupler", callAt(k, read(f)))));
+    } else if (appender !== null) {
+      stmts.push(...appender.emit(out, bind("%tupler", callAt(k, read(f)))));
     } else {
       stmts.push({ kind: "exprStmt", expr: push(callAt(k, read(f)), name === "flatMap" && fnRet.kind === "array" ? "pushSpread" : "push"), loc });
     }
   }
-  return seq(out);
+  return seq(dynamicRet ? dynamicResult(out, fnRet) : out);
 }
 
 /** The callback's return type each method can use: a predicate's needs a

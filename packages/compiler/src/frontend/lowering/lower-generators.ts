@@ -11,7 +11,7 @@ import type { Lowerer } from "./lowerer.js";
 import { BOOL, DYN, IrExpr, IrStmt, IrType, SrcLoc, UNDEFINED_T, VOID, isUnitType, typeEquals } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { genResultRecord } from "../types/generators.js";
-import { genIterableOpenCall, lowerYieldStarArray, protocolForOfHead } from "./lower-iterables.js";
+import { genIterableOpenCall, lowerYieldStarArray, lowerYieldStarDyn, protocolForOfHead } from "./lower-iterables.js";
 
 type GenType = IrType & { kind: "generator" };
 
@@ -341,7 +341,8 @@ export function lowerForOfGenerator(
  * the OUTER generator without forwarding to the delegate (SEMANTICS.md
  * S039). An ARRAY operand delegates to its ArrayIterator instead
  * (lowerYieldStarArray — exact, the iterator has no return()/throw() to
- * forward to). Null when this is not a yield* statement. */
+ * forward to), and a dynamic one to the same steps over the dynamic for-of
+ * walk (lowerYieldStarDyn). Null when this is not a yield* statement. */
 export function lowerYieldStarStatement(L: Lowerer, expr: ts.Expression): IrStmt | null {
   if (!ts.isYieldExpression(expr) || expr.asteriskToken === undefined) return null;
   const gen = L.ctx.generator;
@@ -356,10 +357,11 @@ export function lowerYieldStarStatement(L: Lowerer, expr: ts.Expression): IrStmt
   let delegate = ts.isArrayLiteralExpression(operand)
     ? L.lowerArrayLiteral(operand, { kind: "array", elem: gen.yieldT })
     : L.lowerExpr(expr.expression);
-  // An array delegates to its own iterator (lower-iterables); a class
+  // An array, or a dynamic value, delegates to its own iterator
+  // (lower-iterables); a class
   // whose [Symbol.iterator]() answers a generator delegates to that
   // generator — GetIterator is the method call.
-  const arrayDelegation = lowerYieldStarArray(L, expr, delegate);
+  const arrayDelegation = lowerYieldStarArray(L, expr, delegate) ?? lowerYieldStarDyn(L, expr, delegate);
   if (arrayDelegation) return arrayDelegation;
   const opened = genIterableOpenCall(L, delegate, loc);
   if (opened) delegate = opened;

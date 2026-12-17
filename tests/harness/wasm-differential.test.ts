@@ -3894,6 +3894,11 @@ const TIER_FLOOR: string[] = [
   "3208-join-dynamic-separator.ts",
   // GH #627: spread literals into `any` from every place a literal stands.
   "3238-spread-literal-any-places.ts",
+  // GH #613: a flatMap callback's any/unknown result flattens when the
+  // value is an array.
+  "3216-flatmap-dynamic-result.ts",
+  // GH #613: a statement yield* over a dynamic value walks it live.
+  "3235-yield-star-dynamic-array.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",
