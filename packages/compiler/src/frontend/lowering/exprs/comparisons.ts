@@ -103,7 +103,9 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
     if (droppableStatic(other)) return lit;
     let evalOnce: IrExpr | null = null;
     const k = other.type.kind;
-    if (k === "bool") evalOnce = other;
+    // A boolean slot's undefined (S119) is not a real boolean: `&&` would
+    // answer it, so the operand rides its undefined test instead.
+    if (k === "bool") evalOnce = mayHoldSlotUndef(other) ? isUndefExpr(other, false, loc) : other;
     else if (k === "f64" || k === "string" || REF_TRUTHY_KINDS.has(k)) evalOnce = { kind: "toBool", operand: other, type: BOOL, loc };
     else if (k === "dyn") evalOnce = { kind: "dynTest", test: "truthy", value: other, type: BOOL, loc };
     else if (k === "jsval") evalOnce = { kind: "jsOp", op: "truthy", args: [other], type: BOOL, loc };

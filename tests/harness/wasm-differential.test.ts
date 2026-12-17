@@ -3931,6 +3931,8 @@ const TIER_FLOOR: string[] = [
   "3214-parse-int-js-conversions.js",
   // Narrowing unit N4c: length, index reads and for…of on a union of arrays.
   "3215-array-union-reads.ts",
+  // GH #665: Object.is where an operand is undefined or null only at run time.
+  "3263-object-is-runtime-undefined.ts",
 ];
 
 interface RunResult {
