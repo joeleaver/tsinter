@@ -1,45 +1,54 @@
-isarray-narrowed.ts:7:10 - error SC1090: 'string' values where 'number' is expected is not supported yet
+isarray-narrowed.ts:4:30 - error SC1040: loose equality (== and !=) is not supported yet
 
-  6 |   if (!Array.isArray(p)) return;
-  7 |   p.push("x");
-    |          ^~~
-  8 |   p.fill("y");
+  3 | function loose(p: readonly number[]): boolean {
+  4 |   return Array.isArray(p) && p[0] == 1;
+    |                              ^~~~~~~~~
+  5 | }
 
-isarray-narrowed.ts:8:10 - error SC1090: 'string' values where 'number' is expected is not supported yet
+  hint: use === / !== ('x == null' / 'x != null' — the null-or-undefined test — is supported; other loose comparisons need dynamic coercion semantics)
 
-  7 |   p.push("x");
-  8 |   p.fill("y");
-    |          ^~~
-  9 |   p.splice(0, 1, "z");
+isarray-narrowed.ts:7:29 - error SC1090: operator '|' on 'any' values are not supported yet
 
-isarray-narrowed.ts:9:18 - error SC1090: 'string' values where 'number' is expected is not supported yet
+  6 | function bits(p: readonly number[]): number {
+  7 |   return Array.isArray(p) ? p[0] | 0 : 0;
+    |                             ^~~~~~~~
+  8 | }
 
-   8 |   p.fill("y");
-   9 |   p.splice(0, 1, "z");
-     |                  ^~~
-  10 | }
+isarray-narrowed.ts:11:11 - error SC1090: switch on non-primitive values are not supported yet
 
-isarray-narrowed.ts:16:19 - error SC2011: values of type 'any[]': dynamic ('any'/'unknown') values are compiled on this lane, and this construct has no compiled form for them yet
+  10 |   if (!Array.isArray(p)) return "no";
+  11 |   switch (p[0]) {
+     |           ^~~~
+  12 |     case 1:
 
-  15 |   let s = "";
-  16 |   for (const x of p) s += x;
-     |                   ^
-  17 |   return s;
+isarray-narrowed.ts:19:25 - error SC1090: increment/decrement of non-variables are not supported yet
 
-  hint: the construct runs only in the embedded dynamic engine (--dynamic); narrow or validate the value to a static type first ('typeof', 'Array.isArray', or a checked cast 'x as T')
+  18 | function bump(p: readonly number[]): void {
+  19 |   if (Array.isArray(p)) p[0]++;
+     |                         ^~~~
+  20 | }
 
-isarray-narrowed.ts:23:9 - error SC1031: array destructuring of non-array values (the source is union-typed) are not supported yet
+isarray-narrowed.ts:26:48 - error SC1043: comparing non-number, non-string values are not supported yet
 
-  22 |   if (!Array.isArray(p)) return "no";
-  23 |   const [first] = p;
-     |         ^~~~~~~
-  24 |   return `${first}`;
+  25 | function loop(p: readonly number[]): boolean {
+  26 |   if (Array.isArray(p)) for (const x of p) if (x === "1") return true;
+     |                                                ^~~~~~~~~
+  27 |   return false;
 
-isarray-narrowed.ts:24:13 - error SC2004: uses of 'first' inherit the blocker on its declaration
+isarray-narrowed.ts:32:17 - error SC2009: values of type 'Map<string, number> | readonly number[]' cannot be compiled: the union shape is supported, but 'Map<string, number>' arms have no home in a compiled union yet (no runtime narrowing test exists against sibling arms)
 
-  23 |   const [first] = p;
-  24 |   return `${first}`;
-     |             ^~~~~
-  25 | }
+  31 | // A union with an arm that has no dynamic form.
+  32 | function beside(p: readonly number[] | Map<string, number>): number {
+     |                 ^
+  33 |   return Array.isArray(p) ? p.length : 0;
 
-  hint: the declaration of 'first' did not compile — fix the diagnostic reported there and these sites clear with it
+  hint: the outer shape is supported — the named component is the blocker; restate it inside the compilable set (number, string, boolean, arrays, Maps, Sets, RegExp, functions, classes, records, unions of those, and 'unknown')
+
+isarray-narrowed.ts:35:13 - error SC2004: uses of 'beside' inherit the blocker on its declaration
+
+  34 | }
+  35 | console.log(beside([1]));
+     |             ^~~~~~
+  36 | 
+
+  hint: the declaration of 'beside' did not compile — fix the diagnostic reported there and these sites clear with it

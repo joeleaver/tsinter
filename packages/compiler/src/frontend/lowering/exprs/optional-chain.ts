@@ -1,16 +1,10 @@
 /* Optional chains (`a?.b`, `a?.[k]`, `a?.()`). */
 import * as ts from "../../ts7/adapter.js";
+import { lowerReceiver } from "../isarray-narrowing.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, IrExpr, JSVAL, STRING, SrcLoc, UNDEFINED_T, VOID, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
-import { predicateReadType } from "../isarray-narrowing.js";
-
-/** The type a chain's receiver has past its guard. */
-function guardedTypeOf(L: Lowerer, recv: ts.Node): ts.Type {
-  const t = L.checker.getTypeAtLocation(recv);
-  return L.checker.getNonNullableType(predicateReadType(L, recv, t) ?? t);
-}
 
 /** One optional-chain STEP: `a?.b`, `a?.m(...)`, `a?.[i]` (the token on
    * the member access) and `f?.()` (the token on the call). The receiver
@@ -166,7 +160,7 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
       dotNode = tail;
       recvNode = tail.expression;
     }
-    const receiver = L.lowerExpr(recvNode);
+    const receiver = lowerReceiver(L, recvNode);
     if (receiver.type.kind === "dyn") {
       // `pkg?.name` / `pkg?.scripts?.[k]` on a JSON.parse result: dyn
       // represents undefined directly, so the chain step IS the keyed
@@ -305,7 +299,7 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
       if (!hadNarrow) {
         L.chainNarrowedType.set(
           recvNode,
-          guardedTypeOf(L, recvNode),
+          L.checker.getNonNullableType(L.checker.getTypeAtLocation(recvNode)),
         );
       }
       // Unit U (SEMANTICS.md S119): a plain-typed receiver can still hold
@@ -334,7 +328,7 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
         }
         L.chainHandled.add(dotNode);
         if (!hadNarrow) {
-          L.chainNarrowedType.set(recvNode, guardedTypeOf(L, recvNode));
+          L.chainNarrowedType.set(recvNode, L.checker.getNonNullableType(L.checker.getTypeAtLocation(recvNode)));
         }
       }
       try {
@@ -368,7 +362,7 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
 
     // Member forms: re-dispatch the normal lowering with the receiver node
     // bound to the chain (reads as chainRecv, types as non-nullish).
-    const narrowedTs = guardedTypeOf(L, recvNode);
+    const narrowedTs = L.checker.getNonNullableType(L.checker.getTypeAtLocation(recvNode));
     L.chainRecvByNode.set(recvNode, recvRef);
     L.chainNarrowedType.set(recvNode, narrowedTs);
     L.chainHandled.add(dotNode);

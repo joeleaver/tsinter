@@ -15,7 +15,6 @@ import {
   typeEquals,
 } from "../../../ir/nodes.js";
 import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
-import { lowerArrayCallback } from "../isarray-narrowing.js";
 import { locOf } from "../../program.js";
 import { typeKey } from "../../../ir/nodes.js";
 import { adaptVariadicCallback } from "./hof.js";
@@ -56,7 +55,7 @@ function lowerWasmArraySortCall(
     const badGate = lowerBadSortComparator(L, argNode, access.expression, arrT, loc);
     if (badGate !== null) return badGate;
     const receiver = L.lowerExpr(access.expression);
-    const fnArg = adaptVariadicCallback(L, argNode, lowerArrayCallback(L, argNode, [elem, elem], arrT), [elem, elem]);
+    const fnArg = adaptVariadicCallback(L, argNode, L.lowerExpr(argNode), [elem, elem]);
     if (
       fnArg.type.kind !== "func" ||
       fnArg.type.params.length > 2 ||

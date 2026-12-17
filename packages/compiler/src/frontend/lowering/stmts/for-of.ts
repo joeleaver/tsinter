@@ -6,6 +6,7 @@ import { lowerForOfGenerator } from "../lower-generators.js";
 import { classGenIteratorOf, classGenIteratorOpenCall, genIterableOpenCall, refuseLabeledExitFromClassIterable } from "../lower-iterables.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, arrayOf, typeEquals } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
+import { lowerArraySource } from "../isarray-narrowing.js";
 import { ForOfIterProjection, lowerForOfArrayIter, lowerForOfSearchParams } from "../containers/for-of-iters.js";
 import { lowerForOfMap, lowerForOfSet } from "../containers/for-of-map-set.js";
 import { streamSidesOf } from "../stream/shared.js";
@@ -334,7 +335,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
       }
     }
     iterSrc ??= stmt.expression;
-    let iterable = L.lowerExpr(iterSrc);
+    let iterable = lowerArraySource(L, iterSrc);
     if (iterable.type.kind === "bytes") {
       return lowerForOfBytes(
         L,

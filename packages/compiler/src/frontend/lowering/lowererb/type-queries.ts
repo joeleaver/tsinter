@@ -9,7 +9,6 @@ import { thisAsTypeOf } from "../this-uses.js";
 import { builtinBoxPosition } from "../objmodel/builtin-box.js";
 import { es5TypeOf } from "../objmodel/es5-types.js";
 import { memberClassType } from "../narrowing-checked.js";
-import { predicateReadType } from "../isarray-narrowing.js";
 import {
   type IrType,
   canCrossIslandBoundary,
@@ -166,10 +165,6 @@ export const lwTypeQueriesPart = {
         return bound;
       }
     }
-    // `any[]` and `T & any[]`, what an array predicate leaves of a readonly
-    // array or tuple: a read through it reads the declared type.
-    const arr = predicateReadType(this, node, t);
-    if (arr !== null) return arr;
     if (this.bigWiden) {
       const wide = bigWidenTypeOf(this, node, t);
       if (wide !== null) return wide;

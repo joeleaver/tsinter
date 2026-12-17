@@ -1,6 +1,7 @@
 /* Method calls on a dynamic receiver: which methods dispatch at run time,
  * and their arguments. */
 import * as ts from "../../ts7/adapter.js";
+import { lowerReceiver } from "../isarray-narrowing.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, F64, IrExpr, IrStmt, JSVAL, STRING, SrcLoc, isUnitType } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
@@ -68,7 +69,7 @@ function freshDynLiteral(L: Lowerer, lit: ts.ObjectLiteralExpression): boolean {
         (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0;
     let recv: IrExpr;
     if (recvTs.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown) || anyArray) {
-      recv = L.lowerExpr(access.expression);
+      recv = lowerReceiver(L, access.expression);
       // A checker-`any` read that lowered to a typed union of a string and
       // units (a compiled package field its declarations type
       // `string | undefined`, SEMANTICS.md S133 (e)): its dynamic value —

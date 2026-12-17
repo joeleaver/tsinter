@@ -1,6 +1,7 @@
 /* Destructuring declarations: the entry (lowerDestructuringDecl) and the
  * stdlib-global token destructure. */
 import * as ts from "../../ts7/adapter.js";
+import { lowerArraySource } from "../isarray-narrowing.js";
 import { type Lowerer } from "../lowerer.js";
 import { PoisonError } from "../lower-errors.js";
 import { BOOL, DYN, IrExpr, IrGlobal, IrStmt, JSVAL, STRING, isUnitType } from "../../../ir/nodes.js";
@@ -43,7 +44,7 @@ import { enginePatternSpec } from "./jsval-patterns.js";
       const tokenBound = stdlibGlobalTokenDestructure(L, decl, isLet);
       if (tokenBound !== null) return tokenBound;
     }
-    let init = L.lowerExpr(decl.initializer);
+    let init = lowerArraySource(L, decl.initializer);
     // A TS `any`-origin source whose lowered value is NOT a destructurable
     // shape (`var { x } = <any>0` — the cast erases to the f64; a dyn
     // value — the checked-dynamic tree has no destructure): JS reads the properties off

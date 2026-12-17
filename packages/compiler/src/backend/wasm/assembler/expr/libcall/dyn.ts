@@ -538,6 +538,10 @@ export const libCallDynPart = {
           const recv = this.acquireScratch(recvT);
           this.walkExpr(e.args[0]!);
           code.localSet(recv);
+          // GH #285: undefined and null have no members at all.
+          code.localGet(recv);
+          code.call(this.dyn.nullishRecv("toString"));
+          this.emitPendingCheck();
           // GH #134: a `toString` member to find on an object or function
           // (own, or inherited through an A2 link) is the one called, with
           // `this` = the receiver (dyn.ts toStrMember). Its STRING answer

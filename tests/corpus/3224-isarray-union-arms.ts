@@ -65,3 +65,22 @@ function dynamic(v: unknown): string {
   return isList(v) ? `list ${v.length}` : "no";
 }
 console.log(dynamic([1, 2]), dynamic("ab"), dynamic(new Uint8Array(2)), dynamic(JSON.parse("[1,2,3]")));
+
+// Array.isArray over several arms: the elements are `any` to tsc, so a
+// missing one takes its default and a loop or pattern reads either arm.
+function walked(v: readonly number[] | readonly string[] | null): string {
+  if (!Array.isArray(v)) return "none";
+  let s = "";
+  for (const x of v) s += typeof x === "string" ? x.toUpperCase() : `n${x}`;
+  const [first = "none", ...rest] = v;
+  return `${s} ${first} ${rest.length} ${v[3] ?? "d"} ${v[0] || "e"} ${v[0] === "x"} ${v.join("+")}`;
+}
+console.log(walked([0, 2]), "/", walked(["x"]), "/", walked([]), "/", walked(null));
+function tupleArms(v: T3 | T4 | string): string {
+  if (!Array.isArray(v)) return "text";
+  let total = 0;
+  for (const x of v) total += x;
+  const [, second] = v;
+  return `${total} ${second} ${v[3] ?? "three"} ${v.map((x) => x * 2).join()}`;
+}
+console.log(tupleArms([1, 2, 3]), "/", tupleArms([1, 2, 3, 4]), "/", tupleArms("s"));

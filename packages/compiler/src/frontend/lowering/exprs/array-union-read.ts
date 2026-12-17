@@ -10,7 +10,7 @@ import * as ts from "../../ts7/adapter.js";
 import { BOOL, F64, isUnitType, typeEquals, type IrExpr, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { fencedValue } from "../class-views.js";
-import { admittedArrayArms } from "../isarray-narrowing.js";
+import { isArrayKind } from "../isarray-narrowing.js";
 import { joinOf } from "../lower-class-unions.js";
 import type { Lowerer } from "../lowerer.js";
 import { tupleLiteralIndex } from "./element-access.js";
@@ -21,6 +21,21 @@ import { undefIndexRecv, undefRecvGuardFor } from "./undef-guards.js";
 type UnionValue = IrExpr & { type: IrType & { kind: "union" } };
 
 const isUnionValue = (e: IrExpr): e is UnionValue => e.type.kind === "union";
+
+/** The arms of the union value `node` reads that the checker admits there,
+ * when every one of them is an array or a tuple: their tags. Null when
+ * another kind of value is admitted too. */
+function admittedArrayArms(L: Lowerer, node: ts.Expression, unionId: string): number[] | null {
+  const t = L.typeOf(node);
+  const tags = new Set<number>();
+  for (const part of t.isUnionType() ? t.getTypes() : [t]) {
+    const arm = L.checker.isArrayType(part) || L.checker.isTupleType(part) ? L.mapTypeOf(part) : null;
+    const tag = arm === null || !isArrayKind(L, arm) ? -1 : L.armTag(unionId, arm);
+    if (tag < 0) return null;
+    tags.add(tag);
+  }
+  return [...tags];
+}
 
 /** `read` at whichever of the arms `tags` the value `u` holds. */
 function perArm(L: Lowerer, u: UnionValue, tags: readonly number[], type: IrType, what: string, loc: SrcLoc, read: (tag: number) => IrExpr): IrExpr {

@@ -1,5 +1,6 @@
 /* Element reads (`a[i]`, `o[k]`), island element reads and tuple indexes. */
 import { lowerTupleUnionRead, tupleUnionIndices } from "./tuple-union-index.js";
+import { isArrayNarrowed, lowerReceiver } from "../isarray-narrowing.js";
 import { wideIndex } from "../big-widen.js";
 import * as ts from "../../ts7/adapter.js";
 import { isGlobalBox } from "../objmodel/builtin-box.js";
@@ -179,13 +180,13 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
     if (receiverIr !== null && armKeyedRead(L, expr)) {
       return islandElementRead(L, expr, L.jsvalIn(L.lowerExpr(expr.expression), expr.expression));
     }
-    if (receiverIr?.kind === "jsval") {
+    if (receiverIr?.kind === "jsval" || (L.sharedDynamic && isArrayNarrowed(L, expr.expression))) {
       // Dispatch follows the RUNTIME world (383(d)): a checker-'any'
       // receiver whose value LOWERED checked-dynamic (`bag.list[0]` where
       // bag.list is a routed keyed read off a wrapped island value) takes
       // the dyn keyed read below — the routed JSVAL arm reads the real
       // engine element; a jsval-lowered receiver keeps the island read.
-      const recv = L.lowerExpr(expr.expression);
+      const recv = lowerReceiver(L, expr.expression);
       if (recv.type.kind !== "dyn") return islandElementRead(L, expr, recv);
       // An `ArrayLike<T>` member's dyn slot (`parts.positions[i]`): the
       // value is the caller's array or typed array itself, read as the
