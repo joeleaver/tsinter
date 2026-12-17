@@ -37,9 +37,8 @@ export interface NarrowingSetup {
   readonly marks: boolean;
   /** narrowingOverlay only: what the overlay did. */
   readonly overlayStats: OverlayStats | undefined;
-  /** narrowingOverlay only: the overlay could not be made, and the build is
-   * refused with this (nothing is to be lowered). */
-  readonly refusal?: ScrDiagnostic;
+  /** The reads whose whole narrowed type is checked (narrowing-owed.ts). */
+  readonly owed: ReadonlySet<ts.Node>;
   /** The widened reads to put back for the lowering's `refusals` (empty
    * when nothing is widened: the lowering's answer is final). */
   putBackFor(refusals: readonly { readonly loc: { readonly file: string; readonly start: number } }[]): ts.Node[];
@@ -56,30 +55,31 @@ export function setUpNarrowing(program: ts.Program, options: Switches): Narrowin
   const overlay = options.narrowingOverlay === true;
   const none = (): ts.Node[] => [];
   if (!assert && !overlay) {
-    return { program, facts: null, marks: false, overlayStats: undefined, putBackFor: none, next: () => setUpNarrowing(program, options), dispose: () => {} };
+    return { program, facts: null, marks: false, overlayStats: undefined, owed: new Set(), putBackFor: none, next: () => setUpNarrowing(program, options), dispose: () => {} };
   }
   const facts = analyzeNarrowing(program.getTypeChecker(), program.getSourceFiles());
-  if (!overlay) return { program, facts, marks: true, overlayStats: undefined, putBackFor: none, next: () => setUpNarrowing(program, options), dispose: () => {} };
+  if (!overlay) return { program, facts, marks: true, overlayStats: undefined, owed: new Set(), putBackFor: none, next: () => setUpNarrowing(program, options), dispose: () => {} };
   return withOverlay(program, facts, assert, new Set());
 }
 
-/** The refusal where the overlay's text does not parse as the original's. */
-function misplaced(at: ts.Node): ScrDiagnostic {
+/** The refusal of a read whose narrowing has to be checked and cannot be
+ * (narrowing-owed.ts). */
+export function uncheckedRead(at: ts.Node): ScrDiagnostic {
   return unsupportedDiag("SC1090", locOf7(at), "checking a narrowed variable again, after a call that may have replaced it, in this statement", "read the variable into a new 'const' after the call, in a statement of its own");
 }
 
-function withOverlay(program: ts.Program, facts: NarrowingFacts, assert: boolean, kept: ReadonlySet<ts.Node>): NarrowingSetup {
-  const built = buildOverlay(program, facts, kept);
+function withOverlay(program: ts.Program, facts: NarrowingFacts, assert: boolean, kept: ReadonlySet<ts.Node>, wide: ReadonlySet<ts.Node> = new Set()): NarrowingSetup {
+  const built = buildOverlay(program, facts, kept, wide);
   const o = built.overlay;
   return {
     program: o === null ? program : o.program,
     facts,
     marks: assert,
     overlayStats: built.stats,
-    ...(built.misplaced === undefined ? {} : { refusal: misplaced(built.misplaced) }),
+    owed: built.owed,
     putBackFor: (refusals) =>
-      o === null || refusals.length === 0 ? [] : putBackForRefusals(refusals, program, new Set(o.widened), program.getTypeChecker()),
-    next: (reads) => withOverlay(program, facts, assert, new Set([...kept, ...reads])),
+      o === null || refusals.length === 0 ? [] : putBackForRefusals(refusals, program, new Set(o.widened), program.getTypeChecker(), o.wideningAt),
+    next: (reads) => withOverlay(program, facts, assert, new Set([...kept, ...reads]), built.wide),
     dispose: () => o?.dispose(),
   };
 }

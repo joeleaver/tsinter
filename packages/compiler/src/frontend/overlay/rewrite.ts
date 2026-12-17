@@ -36,8 +36,11 @@
  * a `const`, an import or a `readonly` member is not assignable, and is
  * widened all the same (probed: 2588, 2632, 2540).
  *
- * The text must parse as the original does around it: place.ts has the
- * places where a `(` would not, and what is written there.
+ * The text must parse as the original does around it. place.ts says where a
+ * read's assignment is written: in front of its copy as above, of a copy of
+ * more than its chain, or as a statement of its own, `x = x as any;`,
+ * before the one the read is in, whose text then stays as it is. placing.ts
+ * tries the others where the normal one changes the tree.
  *
  * A read is widened only where the rewrite keeps the tree's shape and the
  * assignment is one TypeScript reads as forgetting (rewritableWhy); every
@@ -45,14 +48,17 @@
  * checked residual, §5.3). */
 import * as ts from "../ts7/adapter.js";
 import { isWriteTarget, valueSymbolAt } from "../narrowing/syntax.js";
-import { castBefore, comparisonOver, startsTypedAssignment, unendedBefore } from "./place.js";
+import { chainEnd, inAssignmentPattern } from "./chain.js";
+import { castBefore, isJsFile, isWidenedShorthand, placeOf, unendedBefore, type Place } from "./place.js";
+
+export { copyTarget, readsOver } from "./chain.js";
 
 /** One widened read in a file. */
 export interface Edit {
   /** The read, in the original tree. */
   readonly read: ts.Node;
   /** The node the rewrite replaces: the read with its access chain
-   * (copyTarget), or a comparison it ends (comparisonOver). */
+   * (copyTarget), or an expression around it (place.ts). */
   readonly node: ts.Node;
   /** The node's text span in the original (from the first token, no
    * trivia). */
@@ -77,7 +83,11 @@ interface Verbatim {
 export interface FileOverlay {
   readonly file: ts.SourceFile;
   readonly text: string;
+  /** The reads written with a copy, outermost first at one start. Two can
+   * replace the same node: the second is then the first's copy. */
   readonly edits: readonly Edit[];
+  /** Where each inserted statement (`x = x as any;`) ends. */
+  readonly inserted: ReadonlySet<number>;
   /** The original's text in the overlay's, in order: together the whole
    * original, the last one (perhaps empty) ending both texts. */
   readonly verbatim: readonly Verbatim[];
@@ -98,7 +108,6 @@ export function rewritableWhy(read: ts.Node, checker: ts.TypeChecker): string | 
   if (ts.isImportEqualsDeclaration(p) || ts.isQualifiedName(p)) return "an import alias";
   if (ts.isExpressionWithTypeArguments(p) || ts.isHeritageClause(p)) return "a heritage clause";
   if (ts.isJsxOpeningElement(p) || ts.isJsxSelfClosingElement(p) || ts.isJsxClosingElement(p)) return "a JSX tag name";
-  if (startsTypedAssignment(read, read.getSourceFile())) return "an assignment typed by its JSDoc";
   for (let a: ts.Node | undefined = p; a !== undefined; a = a.parent) {
     if (ts.isDecorator(a)) return "a decorator";
     if (ts.isStatement(a) || ts.isFunctionLike(a)) break;
@@ -121,38 +130,6 @@ function isCommonJsExport(prop: ts.ShorthandPropertyAssignment): boolean {
   return ts.isBinaryExpression(b) && b.operatorToken.kind === ts.SyntaxKind.EqualsToken && b.right === n && /^(module\s*\.\s*)?exports$/.test(b.left.getText());
 }
 
-/** `[x] = …`, `({ a: x } = …)`, `({ x } = …)`, `for (x of …)`: an
- * assignment pattern's target. (A shorthand's default, `({ v = x } = …)`,
- * is an ordinary read.) */
-function inAssignmentPattern(n: ts.Node): boolean {
-  let child = n;
-  for (let p = n.parent; p !== undefined; child = p, p = p.parent) {
-    if (ts.isParenthesizedExpression(p) || ts.isArrayLiteralExpression(p) || ts.isObjectLiteralExpression(p) || ts.isSpreadElement(p) || ts.isSpreadAssignment(p)) continue;
-    if (ts.isPropertyAssignment(p)) {
-      if (p.initializer !== child) return false;
-      continue;
-    }
-    if (ts.isShorthandPropertyAssignment(p)) {
-      if (p.name !== child) return false;
-      continue;
-    }
-    if (ts.isBinaryExpression(p)) {
-      // A pattern's default (`[x = d] = …`) is the left of an `=`, too.
-      if (p.operatorToken.kind !== ts.SyntaxKind.EqualsToken || p.left !== child) return false;
-      return child !== n || isPatternOperand(p);
-    }
-    if (ts.isForOfStatement(p) || ts.isForInStatement(p)) return p.initializer === child && child !== n;
-    return false;
-  }
-  return false;
-}
-
-/** `[x = d] = …`: an `=` that is a pattern element's default. */
-function isPatternOperand(b: ts.BinaryExpression): boolean {
-  const p = b.parent;
-  return p !== undefined && (ts.isArrayLiteralExpression(p) || ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p));
-}
-
 /** `let e; e = 1` (no annotation, no initializer or `null`/`undefined`):
  * TypeScript types such a variable by its assignments, and an assignment
  * of `any` would make it `any` from there on, not its declared type. */
@@ -168,96 +145,51 @@ function evolvingVariable(id: ts.Identifier, checker: ts.TypeChecker): boolean {
   return false;
 }
 
-/** The outermost node of the optional chain `n` heads or is a link of, or
- * `n` when there is none. `a?.b!.c` is one chain: a `!` between links
- * belongs to it, one after the last does not. */
-function chainEnd(n: ts.Node): ts.Node {
-  let end = n;
-  for (let c = n, p = n.parent; p !== undefined && (p as { expression?: ts.Node }).expression === c; c = p, p = p.parent) {
-    if ((p.flags & ts.NodeFlags.OptionalChain) !== 0) end = p;
-    else if (!ts.isNonNullExpression(p)) break;
-  }
-  return end;
-}
-
-/** The node a widened read's rewrite replaces: the read, and the access
- * chain over it that TypeScript would still match as a reference outside
- * the rewrite — member and element accesses of it, `!`, parentheses, and
- * an optional chain whole, its calls included. The chain stops below a
- * write (`x.k = 1`, `delete x.k`, a destructuring target: none of them can
- * be a comma). */
-export function copyTarget(read: ts.Node): ts.Node {
-  let n = read;
-  for (let up = linkOver(n); up !== null; up = linkOver(n)) n = up;
-  return n;
-}
-
-/** The next node copyTarget takes over `n`, or null where it stops. */
-function linkOver(n: ts.Node): ts.Node | null {
-  const end = chainEnd(n);
-  if (end !== n) return isWriteTarget(end) ? null : end;
-  const p = n.parent;
-  if (p === undefined) return null;
-  const link =
-    ((ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p)) && p.expression === n) ||
-    ts.isNonNullExpression(p) ||
-    ts.isParenthesizedExpression(p);
-  return link && !isWriteTarget(p) && !inAssignmentPattern(p) ? p : null;
-}
-
-/** The nodes over `read` whose own narrowing widening `read` forgets.
- * Assigning `x` forgets `x.s.t`'s, but not past a `!` or parentheses
- * between two accesses: TypeScript does not see `x` in `x.s!.t` (probed on
- * 7.0.2; `x!.s` it sees). And an element access whose index is rewritten
- * (`a[x]`) is no reference, nor is anything over it. */
-export function readsOver(read: ts.Node): ts.Node[] {
-  const out: ts.Node[] = [];
-  let reference = true;
-  let accessed = false;
-  let wrapped = false;
-  let n = read;
-  for (;;) {
-    for (const top = copyTarget(n); n !== top; ) {
-      n = n.parent;
-      if (ts.isNonNullExpression(n) || ts.isParenthesizedExpression(n)) {
-        wrapped = accessed;
-        continue;
-      }
-      if (reference && wrapped) return out;
-      accessed = true;
-      out.push(n);
-    }
-    const p = n.parent;
-    if (p === undefined || !ts.isElementAccessExpression(p) || p.argumentExpression !== n) return out;
-    reference = false;
-    out.push((n = p));
-  }
-}
-
-/** The node a rewrite stands for, and is its copy: the read's chain, or the
- * comparison its `(` would break (comparisonOver). */
-function rewritten(read: ts.Node, file: ts.SourceFile): ts.Node {
-  const node = copyTarget(read);
-  return comparisonOver(node, file) ?? node;
-}
-
 /** The overlay text of `file` with `reads` (disjoint, none inside another)
- * widened. */
-export function rewriteFile(file: ts.SourceFile, reads: readonly ts.Node[]): FileOverlay {
+ * widened, each at its normal place (placeOf) unless `places` has another.
+ *
+ * What is written between two statements (a `;`, a read's statement) is
+ * collected by position first, so it is written once, outside every copy,
+ * however many edits start there and however they nest. */
+export function rewriteFile(file: ts.SourceFile, reads: readonly ts.Node[], places: ReadonlyMap<ts.Node, Place> = new Map()): FileOverlay {
   const js = isJsFile(file);
-  // An edit inside another's copy comes after it.
-  const todo = reads
-    .map((read) => {
-      const node = isWidenedShorthand(read) ? read : rewritten(read, file);
-      return { read, node, start: node.getStart(file), end: node.end };
-    })
-    .sort((a, b) => a.start - b.start || b.end - a.end);
   const text = file.text;
+  const inOrder = [...reads].sort((a, b) => a.getStart(file) - b.getStart(file));
+  inOrder.forEach((r, i) => {
+    if (i > 0 && r.getStart(file) < inOrder[i - 1]!.end) throw new Error(`narrowing overlay: overlapping widened reads in ${file.fileName} at ${r.getStart(file)}`);
+  });
+  const textOf = (read: ts.Node): string => text.slice(read.getStart(file), read.end);
+  const todo: { read: ts.Node; node: ts.Node; start: number; end: number }[] = [];
+  const between = new Map<number, { semicolon: boolean; statements: string[] }>();
+  const gap = (at: number): { semicolon: boolean; statements: string[] } => {
+    let g = between.get(at);
+    if (g === undefined) between.set(at, (g = { semicolon: false, statements: [] }));
+    return g;
+  };
+  for (const read of inOrder) {
+    const place = places.get(read) ?? placeOf(read, file);
+    if (place.kind === "before") {
+      const g = gap(place.at);
+      g.semicolon ||= place.semicolon;
+      const r = textOf(read);
+      g.statements.push(js ? `${r} = /** @type {any} */ (${r});` : `${r} = ${r} as any;`);
+      continue;
+    }
+    const start = place.node.getStart(file);
+    todo.push({ read, node: place.node, start, end: place.node.end });
+    const unended = unendedBefore(place.node, start, file);
+    if (unended !== null) gap(unended).semicolon = true;
+  }
+  // An edit inside another's copy comes after it.
+  todo.sort((a, b) => a.start - b.start || b.end - a.end);
+  const gaps = [...between].sort(([a], [b]) => a - b);
   const parts: string[] = [];
   const edits: Edit[] = [];
   const verbatim: Verbatim[] = [];
   const anchors = new Map<number, number>();
+  const inserted = new Set<number>();
   let next = 0;
+  let nextGap = 0;
   let out = 0;
   const insert = (s: string): void => {
     parts.push(s);
@@ -267,23 +199,32 @@ export function rewriteFile(file: ts.SourceFile, reads: readonly ts.Node[]): Fil
     verbatim.push({ original: from, overlay: out, length: to - from });
     insert(text.slice(from, to));
   };
-  /** Writes the original's [from, to) with the edits in it. */
+  /** Keeps the original's [from, to), with what is written between its
+   * statements before `to`, and at `to` when `at`. */
+  const keepGaps = (from: number, to: number, at: boolean): void => {
+    let done = from;
+    for (; nextGap < gaps.length; nextGap++) {
+      const [pos, { semicolon, statements }] = gaps[nextGap]!;
+      if (pos > to || (pos === to && !at)) break;
+      if (pos > done) keep(done, pos);
+      done = pos;
+      if (semicolon) insert(";");
+      for (const s of statements) {
+        insert(s);
+        inserted.add(out);
+      }
+    }
+    if (to > done) keep(done, to);
+  };
+  /** Writes the original's [from, to) with the edits in it. What goes
+   * exactly at its end is its surroundings' to write. */
   const write = (from: number, to: number): void => {
     let at = from;
     while (next < todo.length && todo[next]!.start < to) {
-      const { read, node, start, end } = todo[next]!;
-      const after = todo[++next];
-      if (start < at || end > to || (after !== undefined && after.end > read.getStart(file) && after.start < read.end)) {
-        throw new Error(`narrowing overlay: overlapping widened reads in ${file.fileName} at ${start}`);
-      }
-      const unended = unendedBefore(node, start, file);
-      if (unended !== null) {
-        keep(at, unended);
-        insert(";");
-        at = unended;
-      }
-      if (start > at) keep(at, start);
-      const r = text.slice(read.getStart(file), read.end);
+      const { read, node, start, end } = todo[next++]!;
+      if (start < at || end > to) throw new Error(`narrowing overlay: crossing rewrites in ${file.fileName} at ${start}`);
+      keepGaps(at, start, true);
+      const r = textOf(read);
       const shorthand = isWidenedShorthand(read);
       if (js && !shorthand && castBefore(node, start, file)) insert("/** */");
       const overlayStart = out;
@@ -302,19 +243,13 @@ export function rewriteFile(file: ts.SourceFile, reads: readonly ts.Node[]): Fil
       insert(")");
       at = end;
     }
-    if (to > at || to === text.length) keep(at, to);
+    keepGaps(at, to, to === text.length);
   };
   write(0, text.length);
-  return { file, text: parts.join(""), edits, verbatim, anchors };
-}
-
-/** Is `read` the name of a shorthand property? */
-function isWidenedShorthand(read: ts.Node): boolean {
-  return ts.isShorthandPropertyAssignment(read.parent) && read.parent.name === read;
-}
-
-export function isJsFile(file: ts.SourceFile): boolean {
-  return /\.(c|m)?jsx?$/.test(file.fileName);
+  // Positions at the very end have a run, too.
+  const last = verbatim[verbatim.length - 1];
+  if (last === undefined || last.original + last.length < text.length || last.overlay + last.length < out) keep(text.length, text.length);
+  return { file, text: parts.join(""), edits, inserted, verbatim, anchors };
 }
 
 /** The last run starting at or before `pos` in `side`'s text. */

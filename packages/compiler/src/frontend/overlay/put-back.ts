@@ -5,6 +5,8 @@
  * putBackForRefusals). The read behind it is put back, in this order of
  * preference:
  *
+ *   0. (the caller's) the reads whose assignment, written before them,
+ *      widens the place of the error (placing.ts wideningAt);
  *   1. the widened reads in the failing expression (the smallest
  *      expression around the error, within its statement, that has some);
  *   2. else those in the initializer of a binding the statement names;
@@ -14,9 +16,12 @@
  *      the program;
  *   4. else every widened read.
  *
- * Each round puts at least one read back, so the rounds end. Soundness
- * never rests on this choice: a read put back keeps its narrowing and is
- * checked at run time (§5.3). A poor choice costs a check, or a stop.
+ * Each round puts at least one read back, so the rounds end. A read put
+ * back keeps its narrowing and is checked at run time where a class or a
+ * union's tag tells its types apart (§5.3): there a poor choice costs a
+ * check, or a stop. One narrowed to a literal has no such check, so a poor
+ * choice of it can answer wrongly if the value was replaced. Only the reads
+ * of 0 are checked by value, too (lowering/narrowing-owed.ts).
  *
  * Errors that mean only that fewer paths are impossible now (2366: not all
  * paths return; 7027: unreachable code; 7030: not all paths return a
@@ -87,11 +92,13 @@ export function putBackForRefusals(
   program: ts.Program,
   widened: ReadonlySet<ts.Node>,
   checker: ts.TypeChecker,
+  wideningAt: (file: ts.SourceFile, pos: number) => readonly ts.Node[],
 ): ts.Node[] {
   const out = new Set<ts.Node>();
   for (const d of refusals) {
     const file = program.getSourceFile(d.loc.file);
-    const reads = file === undefined ? [...widened] : putBackFor({ file, pos: d.loc.start, code: 0 }, widened, checker);
+    const early = file === undefined ? [] : wideningAt(file, d.loc.start);
+    const reads = file === undefined ? [...widened] : early.length > 0 ? early : putBackFor({ file, pos: d.loc.start, code: 0 }, widened, checker);
     for (const r of reads) out.add(r);
   }
   return [...out];

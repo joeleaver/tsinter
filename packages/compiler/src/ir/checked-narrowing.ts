@@ -20,6 +20,11 @@ export interface CheckedNarrowing {
   assumed: string;
 }
 
+/** The text of the stop where the value `c` names was replaced. */
+export function replacedMessage({ ref, assumed }: CheckedNarrowing): string {
+  return `'${ref}' was narrowed to '${assumed}', and a write the checker did not track (such as one inside a called function) replaced it with a value this use cannot read as '${assumed}' (SEMANTICS.md S122)`;
+}
+
 type Bridge = Extract<IrExpr, { kind: "downcast" | "unionNarrow" }>;
 
 /** The stop a bridge the emitter checks makes, or null when nothing checks
@@ -29,13 +34,7 @@ export function bridgeStop(e: Bridge, what: string): { code: string; message: st
   const mark: NarrowingAssertMark | undefined = e.narrowingAssert;
   if (e.checked === undefined && mark === undefined) return null;
   const code = mark === "fresh" ? "SC9003" : mark === "stale" ? "SC9004" : "SC1100";
-  if (e.checked !== undefined) {
-    const { ref, assumed } = e.checked;
-    return {
-      code,
-      message: `'${ref}' was narrowed to '${assumed}', and a write the checker did not track (such as one inside a called function) replaced it with a value this use cannot read as '${assumed}' (SEMANTICS.md S122)`,
-    };
-  }
+  if (e.checked !== undefined) return { code, message: replacedMessage(e.checked) };
   return {
     code,
     message:

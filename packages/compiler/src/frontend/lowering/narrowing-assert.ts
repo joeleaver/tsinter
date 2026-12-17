@@ -20,6 +20,7 @@ import type * as ts from "../ts7/adapter.js";
 import type { IrExpr, NarrowingAssertMark } from "../../ir/nodes.js";
 import type { NarrowingFacts, Verdict } from "../narrowing/index.js";
 import type { CheckedReads } from "./narrowing-checked.js";
+import { OwedChecks } from "./narrowing-owed.js";
 
 /** What assert mode saw, counted by source read (a generic body lowered
  * per instance counts once). */
@@ -52,13 +53,22 @@ export class NarrowingAssert implements CheckedReads {
   private readonly verdicts = new Map<ts.Node, Verdict>();
   private readonly validated = new Set<ts.Node>();
   private readonly raw = new Set<ts.Node>();
+  /** The reads owed a check of their whole type (narrowing-owed.ts). */
+  readonly owed: OwedChecks;
 
   constructor(
     private readonly facts: NarrowingFacts,
     /** Mark each bridge with its verdict (assert mode); off, the bridge is
      * left as built and only the checked residual is checked. */
     private readonly marks = true,
-  ) {}
+    owed: ReadonlySet<ts.Node> = new Set(),
+  ) {
+    this.owed = new OwedChecks(owed);
+  }
+
+  owes(node: ts.Node): boolean {
+    return this.owed.owes(node);
+  }
 
   /** Assert mode's instance: its bridges carry the verdict. */
   get marksBridges(): boolean {

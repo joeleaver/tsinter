@@ -42,6 +42,9 @@ type Bridge = Extract<IrExpr, { kind: "downcast" | "unionNarrow" }>;
 export interface CheckedReads {
   /** Is the narrowed read at `node` checked? */
   isChecked(node: ts.Node): boolean;
+  /** Is it owed a check of its whole narrowed type (narrowing-owed.ts), and
+   * not only of what its use needs? */
+  owes(node: ts.Node): boolean;
   /** `e`, the bridge over the checked read at `node`, as the caller marks
    * it (assert mode adds its own mark and counts the read). */
   mark(node: ts.Node, e: Bridge): Bridge;
@@ -147,7 +150,7 @@ export function memberClassType(L: Lowerer, reads: CheckedReads, node: ts.Node):
   // Only a narrowing: a read the checker types as declared lowers as a
   // normal build lowers it (devirtualized at its own class).
   if (narrowed?.kind !== "object" || narrowed.className === declared.className || !L.isSubclassOf(narrowed.className, declared.className)) return null;
-  if (!reads.isChecked(node)) return null;
+  if (!reads.isChecked(node) || reads.owes(node)) return null;
   const info = L.classes.get(narrowed.className);
   if (info === undefined || !programClass(info)) return null;
   const need = memberClass(L, info, use.name);
@@ -209,7 +212,7 @@ export function perArmMember(L: Lowerer, reads: CheckedReads, expr: ts.Expressio
   const narrowedT = L.mapTypeOf(L.checker.getTypeAtLocation(node));
   if (narrowedT === null || narrowedT.kind === "union") return null;
   const tag = L.armTag(declared.unionId, narrowedT);
-  if (tag < 0 || !reads.isChecked(node)) return null;
+  if (tag < 0 || !reads.isChecked(node) || reads.owes(node)) return null;
   const name = access.name.text;
   const tags = sameMemberArms(L, declared.unionId, tag, name);
   if (tags.length < 2) return null;

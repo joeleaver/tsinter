@@ -169,7 +169,7 @@ export class Lowerer extends LowererTypeState {
     this.classUnionChecks = mode.classUnionChecks ?? false;
     this.extrasLive = mode.extrasLive ?? new Set();
     this.keyedLive = mode.keyedLive ?? new Set();
-    this.narrowingAssert = mode.narrowingFacts ? new NarrowingAssert(mode.narrowingFacts, mode.narrowingMarks ?? true) : null;
+    this.narrowingAssert = mode.narrowingFacts ? new NarrowingAssert(mode.narrowingFacts, mode.narrowingMarks ?? true, mode.narrowingOwed) : null;
     this.startupCrash = mode.startupCrash ?? null;
     this.dynArmSites = mode.dynArmSites ?? new Set();
     this.noSpec = mode.noSpec ?? new Set();

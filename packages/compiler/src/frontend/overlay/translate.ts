@@ -114,8 +114,7 @@ export class NodeTranslation {
     if (overlay.text !== want) throw new Error(`narrowing overlay: ${path} does not read as its overlay text`);
     const pp = { original, overlay };
     if (original !== overlay) {
-      const widened = new Set(fo?.edits.map((e) => e.node) ?? []);
-      pairTrees(original, overlay, widened, {
+      pairTrees(original, overlay, fo ?? null, {
         pair: (o, v) => {
           this.toOverlay.set(o, v);
           this.toOriginal.set(v, o);
@@ -169,9 +168,13 @@ export interface Pairing {
 }
 
 /** Walks `o` and `v` in step (iteratively: trees can be deep), telling
- * `to` each counterpart. `widened`: the original nodes the rewrite
- * replaced. */
-export function pairTrees(o: ts.Node, v: ts.Node, widened: ReadonlySet<ts.Node>, to: Pairing): void {
+ * `to` each counterpart. `fo`: what the rewrite did to `o`'s file (null:
+ * nothing). */
+export function pairTrees(o: ts.Node, v: ts.Node, fo: Pick<FileOverlay, "edits" | "inserted"> | null, to: Pairing): void {
+  // How many copies each rewritten node is in.
+  const widened = new Map<ts.Node, number>();
+  for (const e of fo?.edits ?? []) widened.set(e.node, (widened.get(e.node) ?? 0) + 1);
+  const inserted = (n: ts.Node): boolean => fo !== null && fo.inserted.size > 0 && fo.inserted.has(n.end) && ts.isStatement(n);
   const stack: [ts.Node, ts.Node][] = [[o, v]];
   while (stack.length > 0) {
     const [a, b] = stack.pop()!;
@@ -183,12 +186,12 @@ export function pairTrees(o: ts.Node, v: ts.Node, widened: ReadonlySet<ts.Node>,
     to.pair(a, b);
     pairDocs(a, b, stack);
     const ca = children(a);
-    const cb = children(b);
+    const cb = children(b).filter((c) => !inserted(c));
     if (ca.length !== cb.length) throw new ShapeMismatch(a, `${ca.length} children against ${cb.length}`);
     for (let i = 0; i < ca.length; i++) {
       const x = ca[i]!;
       let y = cb[i]!;
-      if (widened.has(x)) {
+      for (let copies = widened.get(x) ?? 0; copies > 0; copies--) {
         const copy = trailingCopy(y);
         if (copy === null) throw new ShapeMismatch(x, "a widened read without its rewrite");
         y = copy;

@@ -3,27 +3,22 @@
  *
  *   table    what is written at each place, and that the overlay's tree is
  *            the original's, node for node, and each position maps back;
- *   corpus   the same trees over every corpus program and fixture, with its
- *            semicolons, without them, and with a JSDoc comment in front of
+ *   corpus   the same trees over every corpus program, fixture and
+ *            refused program, with its semicolons, without them, and with a JSDoc comment in front of
  *            every read: no read of any of them may change the parse;
- *   refused  a place that does is refused by name, never put back: the
- *            reads put back might have nothing to check at run time. */
+ *
+ * What happens at a place place.ts does not know:
+ * wasm-narrowing-overlay-net.test.ts. */
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import * as ad from "../src/frontend/ts7/adapter.js";
 import { isReferenceRead } from "../src/frontend/narrowing/stale-reads.js";
-import { copyTarget, rewritableWhy, rewriteFile, toOriginalPos, toOverlayPos, type FileOverlay } from "../src/frontend/overlay/rewrite.js";
-import { NodeTranslation, ShapeMismatch } from "../src/frontend/overlay/translate.js";
-import { ambientDtsPath, fallbackDtsPath } from "../src/frontend/program.js";
-import { options7 } from "./ts7/harness.js";
+import { copyTarget, rewritableWhy, rewriteFile, toOriginalPos, toOverlayPos } from "../src/frontend/overlay/rewrite.js";
+import { JS_TEXTS, parts, programOf, TEXT_DECLS, textReads, TS_TEXTS } from "./overlay-place-texts.js";
 
 const dir = mkdtempSync(join(tmpdir(), "overlay-places-"));
-
-function programOf(paths: readonly string[]): ad.Ts7Program {
-  return ad.createProgram([...paths, ambientDtsPath(), fallbackDtsPath()], { ...options7(), allowJs: true });
-}
 
 /** Can `n` be a reference: a variable's or `this`'s members? */
 function rooted(n: ad.Node): boolean {
@@ -37,6 +32,8 @@ function widenable(sf: ad.SourceFile, checker: ad.TypeChecker, name?: string): a
   const out: ad.Node[] = [];
   ad.walkPreorder(sf, (n) => {
     if (n === sf || !isReferenceRead(n) || !rooted(n) || rewritableWhy(n, checker) !== null) return undefined;
+    // What the parser made of a comment is not in the text.
+    if ((n.flags & ad.NodeFlags.Reparsed) !== 0) return undefined;
     if (name !== undefined && !(ad.isIdentifier(n) && n.text === name)) return undefined;
     out.push(n);
     return "skip";
@@ -44,28 +41,10 @@ function widenable(sf: ad.SourceFile, checker: ad.TypeChecker, name?: string): a
   return out;
 }
 
-/** The trees of each rewritten file, paired: where they part, or null. */
-function parts(p: ad.Ts7Program, overlays: readonly FileOverlay[]): string[] {
-  const q = p.overlay(new Map(overlays.map((fo) => [fo.file.fileName, fo.text])));
-  try {
-    return overlays.flatMap((fo) => {
-      try {
-        new NodeTranslation([fo], (f) => p.getSourceFile(f), (f) => q.getSourceFile(f)).pairAll();
-        return [];
-      } catch (e) {
-        if (!(e instanceof ShapeMismatch)) throw e;
-        return [`${e.message} ${JSON.stringify(e.at.getText().slice(0, 80))}`];
-      }
-    });
-  } finally {
-    q.dispose();
-  }
-}
-
 /** The overlay text with each rewrite of `x` (whose copy is `C`) written
- * `<C>`. */
+ * `<C>`, and each statement that widens it `[x]`. */
 const brief = (text: string): string => {
-  let t = text;
+  let t = text.replaceAll("x = /** @type {any} */ (x);", "[x]").replaceAll("x = x as any;", "[x]");
   for (const head of ["((x = x as any), ", "((x = /** @type {any} */ (x)), "]) {
     for (let i = t.lastIndexOf(head); i >= 0; i = t.lastIndexOf(head)) {
       let end = i + head.length;
@@ -76,45 +55,15 @@ const brief = (text: string): string => {
   return t;
 };
 
-const TS: [name: string, src: string, want: string][] = [
-  ["a statement without its semicolon", "f()\nx?.m()\nx.n", "f();\n<x?.m()>;\n<x.n>"],
-  ["one with it", "f();\nx?.m() ;x.n", "f();\n<x?.m()> ;<x.n>"],
-  ["comments stay between the two", "f() // a;\n/* b */ x\n/** c */\nx.n", "f(); // a;\n/* b */ <x>;\n/** c */\n<x.n>"],
-  ["each kind of rewrite", "f()\nx.k = 1\nx.m`a`\nx`b`\n;(x).n\nx!.n\nx[x]\nx ? 1 : 2", "f();\n<x>.k = 1;\n<x.m>`a`;\n<x>`b`\n;<(x).n>;\n<x!.n>;\n<x[<x>]>;\n<x> ? 1 : 2"],
-  ["only what starts the statement", "f()\ng(x)\nx.n + x.n", "f()\ng(<x>);\n<x.n> + <x.n>"],
-  ["after a value that ends in a brace", "var a = {}\nx.n\nvar b = function () {}\nx.n\nvar c = () => {}\nx.n\nvar d = class {}\nx.n", "var a = {};\n<x.n>\nvar b = function () {};\n<x.n>\nvar c = () => {};\n<x.n>\nvar d = class {};\n<x.n>"],
-  ["not after a statement that ends in one", "{}\nx.n\nfunction a() {}\nx.n\nclass B {}\nx.n\nenum E {}\nx.n\ninterface I {}\nx.n\nnamespace N { f() }\nx.n\ntry {} finally {}\nx.n\nswitch (1) {}\nx.n", "{}\n<x.n>\nfunction a() {}\n<x.n>\nclass B {}\n<x.n>\nenum E {}\n<x.n>\ninterface I {}\n<x.n>\nnamespace N { f() }\n<x.n>\ntry {} finally {}\n<x.n>\nswitch (1) {}\n<x.n>"],
-  ["after a body", "if (1) f()\nx.n\nif (1) f(); else f()\nx.n\nif (1) f(); else {}\nx.n\nfor (;;) f()\nx.n\nfor (f of []) f()\nx.n\nfor (f in {}) {}\nx.n\nwhile (1) f()\nx.n\na: f()\nx.n\na: {}\nx.n", "if (1) f();\n<x.n>\nif (1) f(); else f();\n<x.n>\nif (1) f(); else {}\n<x.n>\nfor (;;) f();\n<x.n>\nfor (f of []) f();\n<x.n>\nfor (f in {}) {}\n<x.n>\nwhile (1) f();\n<x.n>\na: f();\n<x.n>\na: {}\n<x.n>"],
-  ["never a body", "if (1)\nx.n\nelse\nx.n\nwhile (1)\nx.n\nfor (;;)\nx.n\na:\nx.n\ndo\nx.n\nwhile (1)\nx.n\ndo x.n; while (1) x.n", "if (1)\n<x.n>\nelse\n<x.n>\nwhile (1)\n<x.n>\nfor (;;)\n<x.n>\na:\n<x.n>\ndo\n<x.n>\nwhile (1);\n<x.n>\ndo <x.n>; while (1); <x.n>"],
-  ["after a declaration with no body", "declare function a(): void\nx.n\ndeclare module 'm'\nx.n\ntype T = typeof f\nx.n\ndeclare let z: T\nx.n\nexport { f }\nx.n\nimport 'p'\nx.n", "declare function a(): void;\n<x.n>\ndeclare module 'm';\n<x.n>\ntype T = typeof f;\n<x.n>\ndeclare let z: T;\n<x.n>\nexport { f };\n<x.n>\nimport 'p';\n<x.n>"],
-  ["each list, its first statement aside", "{\nx.n\nx.n\n}\nswitch (1) {\ncase 1:\nx.n\nx.n\ndefault:\nx.n\nx.n\n}\nnamespace N {\nx.n\nx.n\n}\nclass C { static {\nx.n\nx.n\n} }\nfunction g() {\nx.n\nx.n\nreturn\nx.n\n}", "{\n<x.n>;\n<x.n>\n}\nswitch (1) {\ncase 1:\n<x.n>;\n<x.n>\ndefault:\n<x.n>;\n<x.n>\n}\nnamespace N {\n<x.n>;\n<x.n>\n}\nclass C { static {\n<x.n>;\n<x.n>\n} }\nfunction g() {\n<x.n>;\n<x.n>\nreturn;\n<x.n>\n}"],
-  ["after a directive", "function g() {\n'use strict'\nx.n\ndebugger\nx.n\n}", "function g() {\n'use strict';\n<x.n>\ndebugger;\n<x.n>\n}"],
-  ["inside another statement's copy", "f()\nx.m(() => {\nf()\nx.n\n})\nx.n", "f();\n<x.m>(() => {\nf();\n<x.n>\n});\n<x.n>"],
-  ["a comparison that closes an angle", "f(1 < 2, f > x.n)\nf < 2 > x\nf([f < 2, f > x.m()])\nf(1 < 2 | f > x)\nf(1 < 2, (f > x))\nf(1 < 2, () => { f > x })", "f(1 < 2, <f > x.n>);\n<f < 2 > x>\nf([f < 2, <f > x.m()>])\nf(1 < 2 | <f > x>)\nf(1 < 2, (<f > x>))\nf(1 < 2, () => { <f > x> })"],
-  ["no other comparison", "f(f > x)\nf(x < 2, f >= x)\nf(f > x, 1 < 2)", "f(f > <x>)\nf(<x> < 2, f >= <x>)\nf(f > <x>, 1 < 2)"],
-];
-const JS: [name: string, src: string, want: string][] = [
-  ["a cast", "f(/** @type {string} */ x)\n/** @type {string} */\nx?.m();\n/** @type {string} */ (x).n", "f(/** @type {string} */ /** */<x>);\n/** @type {string} */\n/** */<x?.m()>;\n/** @type {string} */ (<x>).n"],
-  ["no comment, or another", "f(x, /* a */ x)\nx.n", "f(<x>, /* a */ <x>);\n<x.n>"],
-  ["a typed assignment", "f()\n/** @type {string} */\nx.k = 'a'\n/** Doc. */\nx.k = 'b'", "f()\n/** @type {string} */\nx.k = 'a';\n/** Doc. */\n/** */<x>.k = 'b'"],
-];
-
 describe("the text at each place", () => {
-  const DECLS = "var x = /** @type {any} */ (f), f = /** @type {any} */ (null);\n";
-  test.each([...TS.map((r) => ["p.ts", ...r] as const), ...JS.map((r) => ["p.js", ...r] as const)])("%s: %s", (file, _name, src, want) => {
+  test.each([...TS_TEXTS.map((r) => ["p.ts", ...r] as const), ...JS_TEXTS.map((r) => ["p.js", ...r] as const)])("%s: %s", (file, _name, src, want) => {
     const path = join(mkdtempSync(join(dir, "t-")), file);
-    writeFileSync(path, DECLS + src);
+    writeFileSync(path, TEXT_DECLS + src);
     const p = programOf([path]);
     try {
       const sf = p.getSourceFile(path)!;
-      // `x[x]`: both are reads, one in the other's copy.
-      const reads: ad.Node[] = [];
-      ad.walkPreorder(sf, (n) => {
-        if (ad.isIdentifier(n) && n.text === "x" && n.pos >= DECLS.length - 1 && isReferenceRead(n) && rewritableWhy(n, p.getTypeChecker()) === null) reads.push(n);
-        return undefined;
-      });
-      const fo = rewriteFile(sf, reads);
-      expect(brief(fo.text.slice(DECLS.length))).toBe(want);
+      const fo = rewriteFile(sf, textReads(p, sf));
+      expect(brief(fo.text.slice(TEXT_DECLS.length))).toBe(want);
       expect(parts(p, [fo])).toEqual([]);
       for (let pos = 0; pos < sf.text.length; pos++) {
         const v = toOverlayPos(fo, pos);
@@ -167,10 +116,11 @@ function withComments(sf: ad.SourceFile, checker: ad.TypeChecker): string {
 }
 
 describe("every read of the corpus keeps the tree", () => {
-  const files = [...sources(join(ROOT, "tests/corpus")), ...sources(join(ROOT, "tests/fixtures"))];
+  const files = [...sources(join(ROOT, "tests/corpus")), ...sources(join(ROOT, "tests/fixtures")), ...sources(join(ROOT, "tests/diagnostics"))];
   test.each(["as written", "without semicolons", "after comments"] as const)("%s", (how) => {
     const bad: string[] = [];
     let edits = 0;
+    let syntaxErrors = 0;
     for (let i = 0; i < files.length; i += 200) {
       const out = mkdtempSync(join(dir, "c-"));
       const paths = files.slice(i, i + 200).map((f, k) => {
@@ -189,7 +139,10 @@ describe("every read of the corpus keeps the tree", () => {
           paths.forEach((f, k) => writeFileSync(f, texts[k]!));
           p = programOf(paths);
         }
-        const overlays = paths.map((f) => rewriteFile(p.getSourceFile(f)!, widenable(p.getSourceFile(f)!, p.getTypeChecker()))).filter((fo) => fo.edits.length > 0);
+        // (Not a file with a syntax error: SC0001 refuses it before any overlay.)
+        const parsed = paths.filter((f) => p.getSyntacticDiagnostics(p.getSourceFile(f)!).length === 0);
+        syntaxErrors += paths.length - parsed.length;
+        const overlays = parsed.map((f) => rewriteFile(p.getSourceFile(f)!, widenable(p.getSourceFile(f)!, p.getTypeChecker()))).filter((fo) => fo.edits.length > 0);
         edits += overlays.reduce((n, fo) => n + fo.edits.length, 0);
         bad.push(...parts(p, overlays));
       } finally {
@@ -198,34 +151,6 @@ describe("every read of the corpus keeps the tree", () => {
     }
     expect(bad).toEqual([]);
     expect(edits).toBeGreaterThan(60_000);
-  }, 120_000);
-});
-
-describe("a place place.ts does not know", () => {
-  test("is refused by name, and no read put back", async () => {
-    vi.resetModules();
-    vi.doMock("../src/frontend/overlay/place.js", async (original) => ({ ...(await original<object>()), unendedBefore: () => null }));
-    try {
-      const { compile } = await import("../src/index.js");
-      const d = mkdtempSync(join(dir, "r-"));
-      const entry = join(d, "main.ts");
-      writeFileSync(entry, `class B { n = 1; m(): void {} }
-let x: B | null = new B()
-let s: "a" | "b" = "a"
-const put = () => { x = new B(); s = "b" }
-if (x && s === "a") {
-  put()
-  x?.m()
-  console.log({ a: 1, b: 2 }[s])
-}
-`);
-      const r = await compile(entry, { outPath: join(d, "p.wasm"), outDir: d, backend: "wasm", narrowingOverlay: true });
-      expect(r.ok ? "built" : r.diagnostics.map((g) => `${g.code} ${g.message} at ${g.loc?.start}`)).toEqual([
-        `SC1090 checking a narrowed variable again, after a call that may have replaced it, in this statement is not supported yet at ${readFileSync(entry, "utf8").indexOf("{\n  put()")}`,
-      ]);
-    } finally {
-      vi.doUnmock("../src/frontend/overlay/place.js");
-      vi.resetModules();
-    }
+    expect(syntaxErrors).toBeLessThan(40);
   }, 120_000);
 });

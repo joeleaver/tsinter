@@ -7,7 +7,8 @@ import * as ts from "../ts7/adapter.js";
 import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { FenceLedger } from "./fence-accounting.js";
-import { setUpNarrowing, type NarrowingSetup } from "./narrowing-setup.js";
+import { setUpNarrowing, uncheckedRead, type NarrowingSetup } from "./narrowing-setup.js";
+import { uncheckedReads } from "./narrowing-owed.js";
 import { isJsSourceFile } from "../program.js";
 import { validateModule } from "../../ir/validate/module.js";
 import { appendDynamicImportModules } from "./modules/files.js";
@@ -90,14 +91,10 @@ export function lowerToIr(
   }
   for (;;) {
     let back: ts.Node[] = [];
-    if (narrowing.refusal !== undefined) {
-      const stats = { statementsTotal: 0, statementsFailed: 0, statementsIsland: 0, functionsSkipped: 0 };
-      const overlay = narrowing.overlayStats === undefined ? {} : { narrowingOverlay: narrowing.overlayStats };
-      return { module: null, diagnostics: [narrowing.refusal], runtimeFences: [], stats, ...overlay };
-    }
     try {
-      const r = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options);
-      if (r.module === null) back = narrowing.putBackFor(r.diagnostics);
+      const { result, unchecked } = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options);
+      const r = unchecked.length === 0 ? result : { ...result, module: null, diagnostics: unchecked.map(uncheckedRead) };
+      if (r.module === null && unchecked.length === 0) back = narrowing.putBackFor(r.diagnostics);
       if (back.length === 0) return narrowing.overlayStats === undefined ? r : { ...r, narrowingOverlay: narrowing.overlayStats };
     } finally {
       narrowing.dispose();
@@ -112,7 +109,7 @@ function lowerSetUp(
   moduleOrder: ts.SourceFile[],
   dynamicCycleDiags: readonly ScrDiagnostic[],
   options: LowerOptions,
-): LowerResult {
+): { result: LowerResult; unchecked: readonly ts.Node[] } {
   const program = narrowing.program;
   const dynamic = options.dynamic ?? false;
   // The one dynamic world (units U1a/U1b): `any`, `unknown` and `object`
@@ -149,6 +146,7 @@ function lowerSetUp(
         keyedLive,
         narrowingFacts,
         narrowingMarks: narrowing.marks,
+        narrowingOwed: narrowing.owed,
         sharedDynamic,
         startupCrash,
         dynArmSites,
@@ -200,7 +198,8 @@ function lowerSetUp(
     }
   };
   const { emit, result, dynArmSites, noSpec, exactSites } = runArmRounds(pass);
-  if (options.coverage !== true) return result;
+  const unchecked = result.module === null ? [] : uncheckedReads(emit, result.module);
+  if (options.coverage !== true) return { result, unchecked };
   const remainder = new Lowerer(program, entry, moduleOrder, dynamic, {
     reachable,
     remainder: true,
@@ -219,5 +218,5 @@ function lowerSetUp(
     [emit.runtimeFences, remainder.runtimeFences],
     [...result.diagnostics, ...rem.diagnostics],
   );
-  return { ...result, unreached: { diagnostics: [...rem.diagnostics, ...uncounted], uncounted, stats: rem.stats } };
+  return { unchecked, result: { ...result, unreached: { diagnostics: [...rem.diagnostics, ...uncounted], uncounted, stats: rem.stats } } };
 }
