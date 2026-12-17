@@ -19,13 +19,35 @@
  *    one is asked. The build that succeeds wins, this one first: its
  *    interfaces hold the instances themselves.
  *
- * Rounds 2 and 3 only ever decide how a program that did not build does. */
+ * Rounds 2 and 3 only ever decide how a program that did not build does.
+ *
+ * Where no round builds, the report is the one of the answering round with
+ * the fewest errors: what is left to fix once the questions are answered,
+ * the errors a question's own refusal hid included. If every error of round
+ * 1 is still among them, no question was what refused the program, and
+ * round 1's report stands: an error only the answers add is not the
+ * program's. */
 import type { LowerResult } from "./lower-api.js";
+
+/** How a program was lowered (LowerResult.classQuestions). */
+export interface ClassQuestionTrace {
+  /** Lowerings run. 1: the program was lowered as if there were none of the
+   * questions. */
+  rounds: number;
+  /** Is the result one with the questions answered? */
+  answered: boolean;
+  /** Did round 1 leave a question unanswered? */
+  withheld: boolean;
+}
 
 /** One round's answers (LowererMode.classQuestions). */
 export class ClassQuestions {
-  /** Round 1 met a question it left unanswered. */
+  /** Round 1 met a question, of a value, that it could have answered: what
+   * further rounds may change. */
   met = false;
+  /** ... or kept the record of a data interface the program asks for its one
+   * class. Alone this starts no round: nothing was refused for it. */
+  withheld = false;
   /** The data interfaces (sole-class.ts ifaceKey) whose record was asked for
    * their one class. */
   readonly asked = new Set<string>();
@@ -40,7 +62,7 @@ export class ClassQuestions {
   /** May a question the lowering can answer be answered in this round?
    * Asked only once there is an answer, so `met` means one was withheld. */
   mayAnswer(): boolean {
-    if (!this.answered) this.met = true;
+    if (!this.answered) this.met = this.withheld = true;
     return this.answered;
   }
 }
@@ -49,18 +71,30 @@ export class ClassQuestions {
 export function runClassQuestionRounds(lower: (questions: ClassQuestions) => LowerResult): LowerResult {
   const unanswered = new ClassQuestions(false);
   const first = lower(unanswered);
-  if (first.module !== null || !unanswered.met) return first;
+  let rounds = 1;
+  const traced = (r: LowerResult): LowerResult =>
+    ({ ...r, classQuestions: { rounds, answered: r !== first, withheld: unanswered.withheld } });
+  if (first.module !== null || !unanswered.met) return traced(first);
   let questions = new ClassQuestions(true);
-  // Fewer diagnostics, then the earlier round: what is left to fix. Round 1
-  // is out: an unanswered question hides what its statement holds.
   let best = lower(questions);
+  rounds++;
   const soleClass = new Set<string>();
   for (;;) {
     const before = soleClass.size;
     for (const key of questions.asked) soleClass.add(key);
-    if (soleClass.size === before) return best;
+    if (soleClass.size === before) break;
     questions = new ClassQuestions(true, new Set(soleClass));
     const next = lower(questions);
+    rounds++;
     if (next.module !== null || (best.module === null && next.diagnostics.length < best.diagnostics.length)) best = next;
   }
+  return traced(best.module === null && keepsAll(best, first) ? first : best);
+}
+
+/** Is every error of `first` still in `later`? By code and place: the text
+ * may name what the answers made of a type. */
+function keepsAll(later: LowerResult, first: LowerResult): boolean {
+  const at = (d: LowerResult["diagnostics"][number]): string => `${d.code} ${d.loc.file}:${d.loc.start}:${d.loc.end}`;
+  const left = new Set(later.diagnostics.map(at));
+  return first.diagnostics.every((d) => left.has(at(d)));
 }

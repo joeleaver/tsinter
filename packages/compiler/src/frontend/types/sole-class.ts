@@ -244,6 +244,8 @@ export interface SoleClassIndex {
   /** Is a data interface its sole class in this round? Otherwise its
    * record `shapeId` is remembered as one that could ask for it. */
   takesClass(iface: ts.Symbol, shapeId: () => string | null): boolean;
+  /** A data interface is asked for its one class. */
+  noteTested(): void;
   /** The record `shapeId` was asked for a class. */
   noteAsked(shapeId: string): void;
 }
@@ -363,6 +365,9 @@ export function buildSoleClassIndex(checker: ts.TypeChecker, files: readonly ts.
     },
     represented: new Map(),
     mixedShapes: new Map(),
+    noteTested() {
+      if (!questions.answered) questions.withheld = true;
+    },
     takesClass(iface, shapeId) {
       if (!questions.answered) return false;
       const key = ifaceKey(checker, iface);
@@ -389,15 +394,17 @@ function carriesBehavior(checker: ts.TypeChecker, iface: ts.Type, classType: ts.
 /** Is a data interface its sole class because the program asks its values
  * `instanceof` of that class, a subclass or an ancestor (the file header)?
  * Any other class is no relative: its answer needs no instance. */
-function classTested(checker: ts.TypeChecker, impls: IfaceImplementations): boolean {
+function classTested(checker: ts.TypeChecker, impls: IfaceImplementations, index: SoleClassIndex): boolean {
   const [root] = impls.roots;
-  if (root === undefined || impls.roots.length !== 1 || impls.literals.length > 0 || impls.foreign) return false;
+  if (root === undefined || impls.roots.length !== 1) return false;
   if (root.typeParameters !== undefined || root.getSourceFile().isDeclarationFile) return false;
   const below = (sub: ts.ClassLikeDeclaration, sup: ts.ClassLikeDeclaration): boolean => {
     for (let k: ts.ClassLikeDeclaration | undefined = sub; k !== undefined; k = baseClass(checker, k)) if (k === sup) return true;
     return false;
   };
-  return impls.asked.some((c) => below(c, root) || below(root, c));
+  if (!impls.asked.some((c) => below(c, root) || below(root, c))) return false;
+  index.noteTested();
+  return impls.literals.length === 0 && !impls.foreign;
 }
 
 /** The interfaces this program types by a sole class: a program interface
@@ -438,7 +445,7 @@ export function soleClassInterfaceType(
     const s = c.name === undefined ? undefined : checker.getSymbolAtLocation(c.name);
     return s !== undefined && carriesBehavior(checker, widened, checker.getDeclaredTypeOfSymbol(s));
   });
-  const tested = classTested(checker, impls) && index.takesClass(iface, () => {
+  const tested = classTested(checker, impls, index) && index.takesClass(iface, () => {
     const rec = mapRecord(widened);
     return rec?.kind === "record" ? rec.shapeId : null;
   });

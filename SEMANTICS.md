@@ -14562,7 +14562,9 @@ that keeps the record); for `instanceof` on data interfaces and records,
 corpus `3220`–`3222` and
 `packages/compiler/test/wasm-instanceof-records.test.ts` (exact rows and
 every refused or stopped copy, on both lanes; its `b` rows are programs
-that built before the amendment, one per way a value enters the interface).
+that built before the amendment, one per way a value enters the interface),
+and `packages/compiler/test/class-question-rounds.test.ts` (which programs
+are lowered once, and what is reported where none builds).
 
 ## S158 — Object.defineProperty onto an array or tuple with a run-time key that names an element or an inherited member stops by name *(wasm and wasm-native)*
 

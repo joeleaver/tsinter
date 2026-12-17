@@ -3,7 +3,7 @@
  * the result (LowerResult) with its statement statistics (LowerStats,
  * and stmtUsesIsland, which classifies a lowered statement for them). */
 import * as ts from "../ts7/adapter.js";
-import type { ClassQuestions } from "./class-question-rounds.js";
+import type { ClassQuestionTrace, ClassQuestions } from "./class-question-rounds.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import type { NarrowingAssertStats } from "./narrowing-assert.js";
 import type { NarrowingFacts } from "../narrowing/index.js";
@@ -105,6 +105,8 @@ export interface LowerResult {
   narrowingAssert?: NarrowingAssertStats;
   /** LowerOptions.narrowingOverlay only: what the overlay widened. */
   narrowingOverlay?: OverlayStats;
+  /** The rounds this result took (class-question-rounds.ts). */
+  classQuestions?: ClassQuestionTrace;
 }
 
 export interface LowerOptions {
