@@ -19,7 +19,9 @@ on:
     branches: [develop]
   pull_request:
     branches: [main]
-  # On demand, on any ref: e.g. to find which merge turned develop red.
+  # On demand, on any ref: a PR's one full run before it merges, or to find
+  # which merge turned develop red. Off `develop` its summary check is called
+  # "Full run", not "Landing tier" (see the landing job's name).
   workflow_dispatch:
 
 permissions:
@@ -78,7 +80,9 @@ jobs:
           pnpm exec vitest run "${files[@]}"
 
   landing:
-    name: Landing tier
+    # "Landing tier" is what lets a commit onto main, so a run started by hand
+    # on any other branch must not report it: that commit never landed.
+    name: ${{ (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/develop') && 'Landing tier' || 'Full run' }}
     needs: [suite]
     if: always()
     runs-on: ubuntu-latest
