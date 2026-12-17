@@ -26,8 +26,8 @@ export interface Row {
   src: string;
   entry?: string;
   /** Ends at a run-time fence whose message matches, after printing
-   * exactly `stdout` (a prefix of Node's). */
-  fence?: { text: RegExp; stdout: string };
+   * exactly `stdout` (a prefix of Node's). `node` is all that Node prints. */
+  fence?: { text: RegExp; stdout: string; node?: string };
   /** The build stops with a diagnostic matching this. */
   refuses?: RegExp;
   /** Built in narrowing assert mode (CompileOptions.narrowingAssert). */
@@ -89,6 +89,7 @@ export async function check(row: Row, backend: "wasm" | "wasm-native"): Promise<
     expect(got.exitCode).toBe(1);
     expect(got.stdout).toBe(row.fence.stdout);
     expect(node.stdout.startsWith(got.stdout)).toBe(true);
+    if (row.fence.node !== undefined) expect(node.stdout).toBe(row.fence.node);
     expect(got.stderr.split("\n")[0]).toMatch(/^tsinter: unsupported: /);
     expect(got.stderr.split("\n")[0]).toMatch(row.fence.text);
     return;

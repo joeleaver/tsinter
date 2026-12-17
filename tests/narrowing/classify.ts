@@ -23,6 +23,8 @@ export const UNRECORDABLE: ReadonlySet<Class> = new Set<Class>(["timeout", "orac
 export interface Verdict {
   class: Class;
   detail: string;
+  /** class `stop` only: the whole line it ended with (`tsinter: unsupported: … [SC####…]`) */
+  stop?: string;
   /** `pnpm narrowing assert` only: what narrowing assert mode checked (unit N1), when the program built. */
   assert?: AssertResult;
 }
@@ -131,8 +133,8 @@ export function classifyRun(node: Run, ours: Run): Verdict {
   const sameStderr = thrown === null ? ours.stderr === node.stderr : uncaughtOfOurs(thrown.before, thrown.error).includes(ours.stderr);
   if (ours.status === node.status && ours.stdout === node.stdout && sameStderr) return { class: "right", detail: "" };
   // A stop is named: the message and its SC code, after printing nothing Node does not print first.
-  const named = /^tsinter: unsupported: .*\[SC\d{4}\b/m.test(ours.stderr);
-  if (ours.status === 1 && named && node.stdout.startsWith(ours.stdout)) return { class: "stop", detail };
+  const stop = /^tsinter: unsupported: .*\[SC\d{4}\b.*/m.exec(ours.stderr)?.[0];
+  if (ours.status === 1 && stop !== undefined && node.stdout.startsWith(ours.stdout)) return { class: "stop", detail, stop };
   // An uncaught error is reported as `Uncaught …` before the module ends itself with `unreachable`: no trap of the
   // program's, but an error Node does not make there.
   const trapped = /^RuntimeError:/m.test(ours.stderr) && !/^Uncaught /m.test(ours.stderr);

@@ -11086,7 +11086,17 @@ own error path where Node runs on:
   checked: a replacement it cannot read stops with `'x' was narrowed to
   'D1', and a write the checker did not track (such as one inside a called
   function) replaced it with a value this use cannot read as 'D1'`, code
-  SC1100, where Node reads on. An exhaustive `switch` over such a discriminant is no fence:
+  SC1100, where Node reads on. One such stop is Joe's decision
+  (2026-12-17), in builds with that switch (internal until unit N5): a
+  variable or field narrowed to one arm or subclass, its value replaced,
+  then a read of a member the new value lacks (`if (x.k === 'a') { put();
+  x.a }`, with `x` now the `'b'` arm). Node gives `undefined`; the build
+  stops at that read. When the new value is `null` or `undefined` the read
+  throws Node's own catchable TypeError (`Cannot read properties of null
+  (reading 'a')`) instead, except that a `B | null` narrowed by
+  `instanceof` to a subclass does not build at all (SC9001, GH #305).
+  Rows:
+  `packages/compiler/test/wasm-narrowing-member-gone.test.ts`. An exhaustive `switch` over such a discriminant is no fence:
   the function completes with `undefined`, as Node's does (the slot's
   undefined, S119), in functions, methods and getters alike;
 - a user type predicate that lies (amendment, Playweft body.ts PR 2, Joe
