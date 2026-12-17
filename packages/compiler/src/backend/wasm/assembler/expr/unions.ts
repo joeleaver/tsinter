@@ -3,7 +3,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { isUnitType, typeEquals } from "../../../../ir/nodes.js";
-import { bridgeStop, OTHER_MEMBER } from "../../../../ir/checked-narrowing.js";
+import { bridgeStop } from "../../../../ir/checked-narrowing.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
 import { checksNarrowing, isClassUnion } from "../../../../ir/class-unions.js";
 import { UNDEF_BOOL } from "../../undef.js";
@@ -359,7 +359,7 @@ export const exprUnionsPart = {
           else {
             this.emitFenceFatal(
               code,
-              (c) => this.pushStrLitInto(c, OTHER_MEMBER),
+              (c) => this.pushStrLitInto(c, "a value narrowed to one member of a union holds another member (the member the type checker narrowed to is not the one the value holds: a dynamic value checked into the union carried a discriminant or shape its static type does not admit, a type predicate ('x is T') answered true for a value of another member, or a write the checker did not track, such as one inside a called function, replaced it — SEMANTICS.md S122)"),
               `SC1100${at}`,
             );
           }

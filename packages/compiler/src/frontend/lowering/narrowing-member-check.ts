@@ -5,7 +5,7 @@
  * one that no test can tell from another member's. */
 import * as ts from "../ts7/adapter.js";
 import { BOOL, isUnitType, type IrExpr } from "../../ir/nodes.js";
-import { bridgeStop, OTHER_MEMBER, undecidedMember } from "../../ir/checked-narrowing.js";
+import { replacedMember, undecidedMember, type CheckedNarrowing } from "../../ir/checked-narrowing.js";
 import { leaves, memberTest, memberTestExpr } from "./member-test.js";
 import type { MemberNarrowing } from "./narrowing-member.js";
 import type { Lowerer } from "./lowerer.js";
@@ -16,11 +16,16 @@ export function memberChecked(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
   const to = L.memberNarrowings.at(L, node);
   if (to === null) return e;
   const loc = e.loc;
+  const checked: CheckedNarrowing = { ref: node.getText(), assumed: L.checker.typeToString(to.narrowed) };
+  // The tag comes first, and exactly: the plain cast compares layouts, and
+  // two arms' records can have one layout under other names.
+  if (e.kind === "unionNarrow") e = { ...e, checked: e.checked ?? checked };
+  if (to.tagOnly) return e;
   const held = L.declareHiddenLocal("%member", e.type);
   const value: IrExpr = { kind: "varRef", localId: held.id, type: e.type, loc };
   const test = testOf(L, to, value);
   if (test === "holds") return e;
-  const stop = test === "undecided" ? undecidedMember(node.getText(), L.checker.typeToString(to.narrowed)) : e.kind === "unionNarrow" || e.kind === "downcast" ? bridgeStop(e, "the member it was narrowed to")?.message : undefined;
+  const stop = (test === "undecided" ? undecidedMember : replacedMember)(checked);
   const sf = node.getSourceFile();
   const line = ts.getLineAndCharacterOfPosition(sf, node.getStart(sf)).line + 1;
   // An expression holds no fence statement: the stop is a function of its own.
@@ -31,7 +36,7 @@ export function memberChecked(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
     returnType: e.type,
     locals: [],
     captures: [],
-    body: [{ kind: "runtimeFence", code: "SC1100", message: `${stop ?? OTHER_MEMBER} [SC1100 at ${loc.file}:${line}]`, loc }],
+    body: [{ kind: "runtimeFence", code: "SC1100", message: `${stop} [SC1100 at ${loc.file}:${line}]`, loc }],
     loc,
   });
   const stopped: IrExpr = { kind: "call", callee, args: [], type: e.type, loc };

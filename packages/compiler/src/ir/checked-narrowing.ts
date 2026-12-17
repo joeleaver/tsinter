@@ -20,14 +20,13 @@ export interface CheckedNarrowing {
   assumed: string;
 }
 
-/** The stop of a narrowed read that holds another member, where no checked
- * bridge names the reference. */
-export const OTHER_MEMBER =
-  "a value narrowed to one member of a union holds another member (the member the type checker narrowed to is not the one the value holds: a dynamic value checked into the union carried a discriminant or shape its static type does not admit, a type predicate ('x is T') answered true for a value of another member, or a write the checker did not track, such as one inside a called function, replaced it — SEMANTICS.md S122)";
+/** The stop of a narrowed read that holds a value of another member. */
+export const replacedMember = ({ ref, assumed }: CheckedNarrowing): string =>
+  `'${ref}' was narrowed to '${assumed}', and a write the checker did not track (such as one inside a called function) replaced it with a value this use cannot read as '${assumed}' (SEMANTICS.md S122)`;
 
 /** The stop of a narrowed read that may have been replaced, where nothing at
  * run time tells the narrowed member from one it leaves out. */
-export const undecidedMember = (ref: string, assumed: string): string =>
+export const undecidedMember = ({ ref, assumed }: CheckedNarrowing): string =>
   `'${ref}' was narrowed to '${assumed}', a write the checker did not track (such as one inside a called function) may have replaced it since, and no field tells '${assumed}' from the other members of its union at run time (SEMANTICS.md S122)`;
 
 type Bridge = Extract<IrExpr, { kind: "downcast" | "unionNarrow" }>;
@@ -39,13 +38,7 @@ export function bridgeStop(e: Bridge, what: string): { code: string; message: st
   const mark: NarrowingAssertMark | undefined = e.narrowingAssert;
   if (e.checked === undefined && mark === undefined) return null;
   const code = mark === "fresh" ? "SC9003" : mark === "stale" ? "SC9004" : "SC1100";
-  if (e.checked !== undefined) {
-    const { ref, assumed } = e.checked;
-    return {
-      code,
-      message: `'${ref}' was narrowed to '${assumed}', and a write the checker did not track (such as one inside a called function) replaced it with a value this use cannot read as '${assumed}' (SEMANTICS.md S122)`,
-    };
-  }
+  if (e.checked !== undefined) return { code, message: replacedMember(e.checked) };
   return {
     code,
     message:

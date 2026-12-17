@@ -59,6 +59,8 @@ export const LAYOUTS: Readonly<Record<string, Layout>> = {
     first: "{ k: 'a', n: 1, q: 1 }",
     second: "V",
   },
+  // The fields have one layout under other names: `n` is A's second and B's third.
+  names: { decl: "type A = { k: 'a'; n: number; q: number }; type B = { k: 'b'; m: number; n: number };", first: "{ k: 'a', n: 1, q: 1 }", second: "{ k: 'b', m: 3, n: 2 }" },
   // It lacks an optional field of its member.
   optional: {
     decl: "type A = { k: 'a'; n: number }; type B = { k: 'b'; n: number; m?: string }; const V: { k: 'b'; n: number } = { k: 'b', n: 2 };",
