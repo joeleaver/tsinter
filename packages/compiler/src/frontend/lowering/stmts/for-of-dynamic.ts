@@ -2,7 +2,7 @@
 import * as ts from "../../ts7/adapter.js";
 import { type Lowerer } from "../lowerer.js";
 import { dynUndefinedExpr } from "../binding-types.js";
-import { BOOL, DYN, F64, IrExpr, IrStmt, JSVAL, STRING, VOID } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, IrExpr, IrStmt, JSVAL, STRING, SrcLoc, VOID } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { lowerDestructuringAssign } from "./destructuring-assign.js";
 import { forOfVarTarget } from "./hoisting.js";
@@ -59,6 +59,61 @@ import { forOfVarTarget } from "./hoisting.js";
         : "";
   }
 
+  /** The live walk over a dynamic source (dyn.iterLive, dyn.delegateSrc):
+   *
+   *   pack = <source>;
+   *   for (idx = 0; idx < arrLen(pack); idx++) {
+   *     raw = arrAt(pack, idx);
+   *     if (!iterHole(raw)) { <body> }
+   *   }
+   *   iterDone(pack);
+   *
+   * `idx` is a mutable local; `body` reads the element from `raw`. */
+  export function dynWalk(
+    ids: { pack: string; idx: string; raw: string },
+    source: IrExpr,
+    body: IrStmt[],
+    loc: SrcLoc,
+    labels?: string[],
+  ): IrStmt[] {
+    const packRef = (): IrExpr => ({ kind: "varRef", localId: ids.pack, type: DYN, loc });
+    const iRef = (): IrExpr => ({ kind: "varRef", localId: ids.idx, type: F64, loc });
+    return [
+      { kind: "varDecl", localId: ids.pack, init: source, loc },
+      {
+        kind: "for",
+        init: { kind: "varDecl", localId: ids.idx, init: { kind: "numLit", value: 0, type: F64, loc }, loc },
+        cond: {
+          kind: "bin",
+          op: "<",
+          left: iRef(),
+          right: { kind: "libCall", fn: "dyn.arrLen", args: [packRef()], type: F64, loc },
+          type: BOOL,
+          loc,
+        },
+        update: {
+          kind: "assign",
+          localId: ids.idx,
+          value: { kind: "bin", op: "+", left: iRef(), right: { kind: "numLit", value: 1, type: F64, loc }, type: F64, loc },
+          loc,
+        },
+        body: [
+          { kind: "varDecl", localId: ids.raw, init: { kind: "libCall", fn: "dyn.arrAt", args: [packRef(), iRef()], type: DYN, loc }, loc },
+          {
+            kind: "if",
+            cond: { kind: "libCall", fn: "dyn.iterHole", args: [{ kind: "varRef", localId: ids.raw, type: DYN, loc }], type: BOOL, loc },
+            then: [],
+            else_: body,
+            loc,
+          },
+        ],
+        ...(labels && { labels }),
+        loc,
+      },
+      { kind: "exprStmt", expr: { kind: "libCall", fn: "dyn.iterDone", args: [packRef()], type: VOID, loc }, loc },
+    ];
+  }
+
   export function lowerForOfDyn(L: Lowerer, stmt: ts.ForOfStatement, iterable: IrExpr, labels?: string[], arrayEntries = false): IrStmt {
     const loc = locOf(stmt);
     const head = stmt.expression;
@@ -82,7 +137,6 @@ import { forOfVarTarget } from "./hoisting.js";
     const pack = L.declareHiddenLocal("%dofpack", DYN);
     const idx = L.declareHiddenLocal("%dofi", F64);
     idx.mutable = true;
-    const packRef = (): IrExpr => ({ kind: "varRef", localId: pack.id, type: DYN, loc });
     const iRef = (): IrExpr => ({ kind: "varRef", localId: idx.id, type: F64, loc });
     // GH #183/#185: an untyped Map is walked LIVE (dyn.iterLive answers the
     // Map itself; arrLen/arrAt read its table each step, a deleted slot
@@ -192,49 +246,13 @@ import { forOfVarTarget } from "./hoisting.js";
         kind: "block",
         body: [
           ...entriesGuard,
-          {
-            kind: "varDecl",
-            localId: pack.id,
-            init: {
-              kind: "libCall",
-              fn: "dyn.iterLive",
-              args: [iterable, { kind: "strLit", value: spell, type: STRING, loc }],
-              type: DYN,
-              loc,
-            },
+          ...dynWalk(
+            { pack: pack.id, idx: idx.id, raw: rawLocal.id },
+            { kind: "libCall", fn: "dyn.iterLive", args: [iterable, { kind: "strLit", value: spell, type: STRING, loc }], type: DYN, loc },
+            [...binds, ...body],
             loc,
-          },
-          {
-            kind: "for",
-            init: { kind: "varDecl", localId: idx.id, init: { kind: "numLit", value: 0, type: F64, loc }, loc },
-            cond: {
-              kind: "bin",
-              op: "<",
-              left: iRef(),
-              right: { kind: "libCall", fn: "dyn.arrLen", args: [packRef()], type: F64, loc },
-              type: BOOL,
-              loc,
-            },
-            update: {
-              kind: "assign",
-              localId: idx.id,
-              value: { kind: "bin", op: "+", left: iRef(), right: { kind: "numLit", value: 1, type: F64, loc }, type: F64, loc },
-              loc,
-            },
-            body: [
-              { kind: "varDecl", localId: rawLocal.id, init: { kind: "libCall", fn: "dyn.arrAt", args: [packRef(), iRef()], type: DYN, loc }, loc },
-              {
-                kind: "if",
-                cond: { kind: "libCall", fn: "dyn.iterHole", args: [rawRef()], type: BOOL, loc },
-                then: [],
-                else_: [...binds, ...body],
-                loc,
-              },
-            ],
-            ...(labels && { labels }),
-            loc,
-          },
-          { kind: "exprStmt", expr: { kind: "libCall", fn: "dyn.iterDone", args: [packRef()], type: VOID, loc }, loc },
+            labels,
+          ),
         ],
         loc,
       };

@@ -30,6 +30,7 @@ import { lowerVarStatement, lowerVarDeclList } from "../stmts/var-statement.js";
 import { lowerDestructuringDecl } from "../stmts/destructuring-decl.js";
 import { lowerDestructuringAssignParts } from "../stmts/destructuring-assign.js";
 import { lowerBindingPattern } from "../stmts/binding-pattern.js";
+import { lowerAnyPatternElements } from "../stmts/any-patterns.js";
 import { lowerJsvalBindingPattern, bindPatternTarget } from "../stmts/jsval-patterns.js";
 import { lowerVarDecl } from "../stmts/var-decl.js";
 import { isProtoLiteralDecl } from "../proto-literal/methods.js";
@@ -203,6 +204,7 @@ export const lwStatementsPart = {
           ts.isIdentifier(el.propertyName ?? el.name),
       );
     if (srcType.kind === "jsval" && !elementWise) {
+      if (lowerAnyPatternElements(this, pattern, srcRef, isLet, out, dynSpell)) return;
       // The one-world lanes: the synthesized pattern steps only arrays and
       // strings (dyn.iterN), and its own not-iterable text cannot spell
       // the source — V8's text (dynSpell) is thrown first, as the
