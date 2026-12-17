@@ -24,7 +24,11 @@ function d(x: any = { ...base, host: "def" }, y: unknown = { ...extra, host: "yy
 d(); d(1); d(1, 2);
 const arrow = (x: any = { ...base, port: 7 }) => x;
 console.log(arrow());
-class M { m(x: any = { ...base, host: "m" }): any { return x; } constructor(public q: any = { ...base, host: "ctor" }) {} }
+class M {
+  q: any;
+  constructor(q: any = { ...base, host: "ctor" }) { this.q = q; }
+  m(x: any = { ...base, host: "m" }): any { return x; }
+}
 console.log(new M().m(), new M().q);
 // generics, twice
 function g<T>(v: T): any { const o = { ...base, host: "g" }; console.log(o, { ...base, host: "g2" }); return v; }
