@@ -20,8 +20,14 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
    * short-circuit whole: the guarded member step is the chain's dot and
    * every later step lowers inside the guard, checker-narrowed non-nullish
    * (see chainTailDot); sub-union receivers are fenced with rewrite
-   * hints. */
-  /** The unhandled `?.`-carrying MEMBER step in this node's receiver
+   * hints.
+   *
+   * Lowering the tail inside the guard is also what keeps the chain's
+   * undefined apart from a link's own: the body never sees the first, so a
+   * null or undefined it meets is a value the program read, and reading a
+   * member of it throws as in Node. No lowering may read a member of a
+   * chain's finished value instead (chainPending). */
+  /** The unhandled `?.`-carrying step in this node's receiver
    * spine, when the node is the TAIL of an optional chain whose token sits
    * deeper — `x?.trim().toLowerCase()` reads nothing past the guard when x
    * is nullish, so the whole tail must lower inside it. Walks
@@ -29,13 +35,12 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
    * is `a?.b.c`); parens end the chain (`(a?.b).c` throws on undefined);
    * the node's OWN token — and a call's immediate callee token — are the
    * plain entries' cases, not tails, and handled markers make the chain
-   * lowering's re-dispatch walk past its own step. `f?.()` steps stay out
-   * (a call carrying the token has no member step to re-enter — the
-   * split-it fence keeps them). */
+   * lowering's re-dispatch walk past its own step. An optional call
+   * (`f?.().v`) is such a step too: its guarded receiver is the callee. */
   export function chainTailDot(
     L: Lowerer,
     expr: ts.Expression,
-  ): ts.PropertyAccessExpression | ts.ElementAccessExpression | null {
+  ): ts.PropertyAccessExpression | ts.ElementAccessExpression | ts.CallExpression | null {
     let cur: ts.Expression = expr;
     for (;;) {
       // An active chain's bound receiver read is a LEAF — its own token
@@ -46,9 +51,7 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
         continue;
       }
       if (ts.isCallExpression(cur)) {
-        // `f?.()` steps route through their own entry (or are being
-        // handled); a deeper token under one is that chain's business.
-        if (cur.questionDotToken) return null;
+        if (cur.questionDotToken && cur !== expr && !L.chainHandled.has(cur)) return cur;
         cur = cur.expression;
         continue;
       }
@@ -75,22 +78,16 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
   }
 
   /** True when `expr` is the tail of an optional chain the STATIC chain
-   * machinery should short-circuit whole: an unhandled deeper `?.` whose
-   * guarded receiver lowers as a unit-armed union. Dyn ('unknown') and
-   * island ('any') receivers answer their tails through their own
-   * undefined-propagating reads and stay out; never-nullish receivers fold
-   * at the token's own entry. */
+   * machinery short-circuits whole: an unhandled deeper `?.` whose guarded
+   * receiver has a static type. One that cannot be null or undefined folds
+   * at the token's own entry, its slot's undefined (SEMANTICS.md S119)
+   * aside. Dyn ('unknown') and island ('any') receivers answer their tails
+   * through their own undefined-propagating reads and stay out. */
   export function chainTailClaimed(L: Lowerer, expr: ts.Expression): boolean {
     const tail = chainTailDot(L, expr);
     if (!tail) return false;
     const recvT = L.mapTypeOf(L.typeOf(tail.expression));
-    // Unit U (SEMANTICS.md S119): a plain-typed receiver can hold its
-    // slot's undefined, and the whole tail short-circuits with it.
-    if (recvT !== null && recvT !== undefined &&
-        (recvT.kind === "string" || recvT.kind === "array" || recvT.kind === "record" || recvT.kind === "object" || recvT.kind === "f64" || recvT.kind === "bool")) return true;
-    if (recvT?.kind !== "union") return false;
-    const def = L.unions.get(recvT.unionId);
-    return !!def && def.arms.some(isUnitType);
+    return recvT !== null && recvT !== undefined && recvT.kind !== "dyn" && recvT.kind !== "jsval" && recvT.kind !== "void";
   }
 
   /** True when an EARLIER step of this access chain carries `?.` — JS
@@ -119,22 +116,42 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
     }
   }
 
-/** Is `expr` a step inside the guarded part of a chain being lowered: is the
- * nearest `?.` below it one lowerOptionalChain is re-dispatching? Its test
- * has passed there, so a nullish value is the step's own, not the chain's:
- * `a?.b!.c` throws when `a.b` is undefined, though not when `a` is. */
-export function insideHandledChain(L: Lowerer, expr: ts.Expression): boolean {
-  let cur: ts.Expression = expr;
+/** Would `recv`, lowered as the receiver of a member read, be the finished
+ * value of a chain (`a?.b`, whose `a` may be null or undefined)? Its
+ * undefined could then be the chain's, which the read answers, or the
+ * link's own, which throws, and nothing in the value tells them apart: the
+ * read must be lowered as the chain's tail (lowerOptionalChain). False
+ * inside the guard of a chain being lowered, whose test has passed. */
+export function chainPending(L: Lowerer, recv: ts.Expression): boolean {
+  let cur: ts.Expression = recv;
   for (;;) {
+    if (L.chainRecvByNode.has(cur)) return false;
     if (ts.isNonNullExpression(cur)) {
       cur = cur.expression;
     } else if (ts.isPropertyAccessExpression(cur) || ts.isElementAccessExpression(cur) || ts.isCallExpression(cur)) {
-      if (cur.questionDotToken) return L.chainHandled.has(cur);
+      if (cur.questionDotToken) return !L.chainHandled.has(cur);
       cur = cur.expression;
     } else {
       return false;
     }
   }
+}
+
+/** `f?.(args)` past its test: the call of the guarded callee, read as
+ * `callee`. No member dispatch exists to re-enter. */
+function guardedCall(L: Lowerer, expr: ts.CallExpression, callee: IrExpr, loc: SrcLoc): IrExpr {
+  if (callee.type.kind !== "func") L.badType(expr.expression, L.typeOf(expr.expression));
+  const { params, ret } = callee.type;
+  const args = expr.arguments.map((a, i) => L.lowerExprExpecting(a, params[i]));
+  return { kind: "callValue", callee, args, type: ret, loc };
+}
+
+/** The optional call `expr` as a step of the chain tail being lowered
+ * around it (`f?.().v`): null when it is no such step. */
+export function chainedCallStep(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc): IrExpr | null {
+  if (!expr.questionDotToken || !L.chainHandled.has(expr)) return null;
+  const callee = L.chainRecvByNode.get(expr.expression);
+  return callee?.kind === "chainRecv" && callee.type.kind === "func" ? guardedCall(L, expr, callee, loc) : null;
 }
 
 export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.PropertyAccessExpression | ts.ElementAccessExpression,): IrExpr {
@@ -166,8 +183,7 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
       // checker type narrowed non-nullish below (the tag test proved it).
       const tail = chainTailDot(L, expr);
       if (!tail) {
-        // A `f?.()` step under a member tail, or no token at all (a
-        // dispatch bug): short-circuiting those is not modeled.
+        // No token at all (a dispatch bug).
         L.unsupported(
           "SC1090",
           expr,
@@ -367,14 +383,9 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
     const id = `chain.${L.chainCounter++}`;
     const recvRef: IrExpr = { kind: "chainRecv", id, type: narrowed, loc: locOf(recvNode) };
 
-    // `f?.()`: the callee IS the guarded value — build the indirect call
-    // directly (no member dispatch exists to re-enter).
+    // `f?.()`: the callee IS the guarded value.
     if (dotNode === expr && ts.isCallExpression(expr)) {
-      if (narrowed.kind !== "func") L.badType(recvNode, L.typeOf(recvNode));
-      const params = narrowed.params;
-      const args = expr.arguments.map((a, i) => L.lowerExprExpecting(a, params[i]));
-      const body: IrExpr = { kind: "callValue", callee: recvRef, args, type: narrowed.ret, loc };
-      return L.finishOptionalChain(expr, id, receiver, body, loc);
+      return L.finishOptionalChain(expr, id, receiver, guardedCall(L, expr, recvRef, loc), loc);
     }
 
     // Member forms: re-dispatch the normal lowering with the receiver node
@@ -388,6 +399,8 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
     // undefined` even though inside the guard they are proven non-nullish
     // — narrow each so the downstream method/member dispatch rides the
     // real receiver kind. Only nodes this chain registers are cleaned up.
+    // A step under a `!` keeps its own type: its value may be undefined
+    // (`q?.get(k)!.v`), and the `!` is what the next step types it by.
     const tailSteps: ts.Expression[] = [];
     if (dotNode !== expr && !(ts.isCallExpression(expr) && expr.expression === dotNode)) {
       for (let cur: ts.Expression = expr; cur !== dotNode; ) {
@@ -395,7 +408,7 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
           ? cur.expression
           : (cur as ts.PropertyAccessExpression | ts.ElementAccessExpression).expression;
         if (next === dotNode) break;
-        if (!L.chainNarrowedType.has(next)) {
+        if (!ts.isNonNullExpression(next.parent) && !L.chainNarrowedType.has(next)) {
           L.chainNarrowedType.set(
             next,
             L.checker.getNonNullableType(L.checker.getTypeAtLocation(next)),
@@ -404,7 +417,7 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
         }
         cur = next;
       }
-      if (!L.chainNarrowedType.has(dotNode)) {
+      if (!ts.isNonNullExpression(dotNode.parent) && !L.chainNarrowedType.has(dotNode)) {
         L.chainNarrowedType.set(
           dotNode,
           L.checker.getNonNullableType(L.checker.getTypeAtLocation(dotNode)),

@@ -58,27 +58,31 @@ export const undefReceiverThrowsPart = {
   },
 
   /** Throws `Cannot read properties of undefined (reading '<member>')`. */
-  emitUndefReadThrow(member: string): void {
+  emitUndefReadThrow(member: string, what: "undefined" | "null" = "undefined"): void {
     const code = this.fn.code;
-    code.call(this.undefThunk(`Cannot read properties of undefined (reading '${member}')`, (c, text) =>
+    code.call(this.undefThunk(`Cannot read properties of ${what} (reading '${member}')`, (c, text) =>
       this.emitSetCellError(c, "%TypeError", "TypeError", (x) => this.pushStrLitInto(x, text), null),
     ));
     this.emitUnwind();
   },
 
   /** The cold end of a member read's tag chain over a union: the value is
-   * at no arm, so it is the slot's undefined (S119), and the read of `key`
-   * (a name, or the local holding a run-time one) throws Node's TypeError;
-   * a trap where the receiver is proven present (a corrupted tag). */
+   * at no arm with members, so it is the slot's undefined (S119), and the
+   * read of `key` throws Node's TypeError; a trap where the receiver is
+   * proven present (a corrupted tag). */
   emitNoArmRead(value: WExpr, key: string | { local: number }): void {
+    if (!this.undefSlots || this.recvProven(value)) this.fn.code.unreachable();
+    else this.emitNullishReadThrow(key, "undefined");
+  },
+
+  /** Node's TypeError for a read of `key` (a name, or the local holding a
+   * run-time one) on `what`. */
+  emitNullishReadThrow(key: string | { local: number }, what: "undefined" | "null"): void {
+    if (typeof key === "string") return this.emitUndefReadThrow(key, what);
     const code = this.fn.code;
-    if (!this.undefSlots || this.recvProven(value)) code.unreachable();
-    else if (typeof key === "string") this.emitUndefReadThrow(key);
-    else {
-      code.localGet(key.local);
-      code.call(this.undefKeyThrowHelper());
-      this.emitUnwind();
-    }
+    code.localGet(key.local);
+    code.call(this.undefKeyThrowHelper(what));
+    this.emitUnwind();
   },
 
   /** One `() → ()` helper per message: the undefined tests sit at every
@@ -115,14 +119,16 @@ export const undefReceiverThrowsPart = {
     return idx;
   },
 
-  /** %w.undef.key(k): the same for a read of the run-time key `k`. */
-  undefKeyThrowHelper(): number {
-    if (this.undefKeyThrowFunc !== null) return this.undefKeyThrowFunc;
-    const idx = this.mb.declareFunc(this.mb.funcType([this.strRef], []), "%w.undef.key");
-    this.undefKeyThrowFunc = idx;
+  /** %w.undef.key(k): the same for a read of the run-time key `k`
+   * (%w.null.key: of null). */
+  undefKeyThrowHelper(what: "undefined" | "null" = "undefined"): number {
+    const hit = this.undefKeyThrowFuncs.get(what);
+    if (hit !== undefined) return hit;
+    const idx = this.mb.declareFunc(this.mb.funcType([this.strRef], []), what === "null" ? "%w.null.key" : "%w.undef.key");
+    this.undefKeyThrowFuncs.set(what, idx);
     const c = new Code();
     this.emitSetCellError(c, "%TypeError", "TypeError", (x) => {
-      this.pushStrLitInto(x, "Cannot read properties of undefined (reading '");
+      this.pushStrLitInto(x, `Cannot read properties of ${what} (reading '`);
       x.localGet(0);
       x.call(this.concatHelper());
       this.pushStrLitInto(x, "')");
@@ -181,6 +187,7 @@ declare module "../../emitter.js" {
     emitMarkedRecvCheck: (typeof undefReceiverThrowsPart)["emitMarkedRecvCheck"];
     emitUndefReadThrow: (typeof undefReceiverThrowsPart)["emitUndefReadThrow"];
     emitNoArmRead: (typeof undefReceiverThrowsPart)["emitNoArmRead"];
+    emitNullishReadThrow: (typeof undefReceiverThrowsPart)["emitNullishReadThrow"];
     undefThunk: (typeof undefReceiverThrowsPart)["undefThunk"];
     undefIndexThrowHelper: (typeof undefReceiverThrowsPart)["undefIndexThrowHelper"];
     undefKeyThrowHelper: (typeof undefReceiverThrowsPart)["undefKeyThrowHelper"];

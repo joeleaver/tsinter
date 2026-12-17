@@ -28,8 +28,8 @@ import { objLitGenericFnInfoOf, objLitGenericFnNodeOf, requireObjLitGenericRecei
 import { isGenericCallableMemberType } from "../../types/record-type.js";
 import { recordKeyResultOk, checkedDynKeyGet } from "./keyed-reads.js";
 import { arrayUnionLength, arrayUnionOf } from "./array-union.js";
-import { chainGuardedByQuestionDot, insideHandledChain } from "./optional-chain.js";
-import { assertedRecvGuardFor, unitArmFence } from "./narrowing.js";
+import { chainPending } from "./optional-chain.js";
+import { assertedRecvGuardFor } from "./narrowing.js";
 
 /** `this.<m>` as the whole initializer of a field of a class in a compiled
  * npm package's JavaScript (drizzle's `$default = this.$defaultFn`). */
@@ -181,6 +181,9 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
     }
     const def = L.unions.get(value.type.unionId);
     if (!def) throw new Error(`lowerer bug: unknown union ${value.type.unionId}`);
+    // A chain's finished value (`a?.b` of `a?.b!.c`) has lost which step
+    // its undefined came from: the read is the chain's tail.
+    if (def.arms.some(isUnitType) && chainPending(L, expr.expression)) return L.lowerOptionalChain(expr);
     const field = expr.name.text;
     // `x.byteLength` over ArrayBuffer and typed-array arms (cosmokit's
     // `Source` shapes — docs/design/arraybuffer.md step 2), and the view
@@ -287,24 +290,19 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
     );
   }
 
-/** Is `e` a receiver whose `!` or `as` may have hidden null or undefined?
- * Not under an earlier `?.` (`a?.b!.c`): `!` does not end a chain, whose
- * undefined is the answer. Parentheses do (`(a?.b!).c`). */
-function assertedReceiver(e: ts.Expression): boolean {
-  const ended = ts.isParenthesizedExpression(e);
-  while (ts.isParenthesizedExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
-  return (ts.isNonNullExpression(e) || ts.isAsExpression(e) || ts.isTypeAssertion(e)) && (ended || !chainGuardedByQuestionDot(e));
-}
-
 /** The unionDisc generalization: a keyed read on a union receiver whose
    * arms answer DIFFERENT (but joinable) types. Each arm contributes its
    * declared answer — a declared field's type (literal keys), an
    * index-signature arm's value type (plus its declared fields' types for
-   * runtime keys, which reach them through the keyed-read helper), and
-   * UNDEFINED for unit arms (reachable only through optional-chain tails,
-   * where JS short-circuits to undefined; a unit arm the checker narrowed
-   * away is simply unreachable). The result type is the JOIN of those
-   * answers; every arm's answer is the join itself, one of its arms, or
+   * runtime keys, which reach them through the keyed-read helper). A unit
+   * arm has no answer: reading a member of null or undefined throws Node's
+   * TypeError, whatever the checker made of the receiver (it may have
+   * narrowed the arm away, and be wrong). The one undefined that does
+   * answer, a short-circuited chain's, never gets here: callers lower a
+   * read whose receiver is a chain's finished value as that chain's tail
+   * (chainPending). The result type is the JOIN of the arms' answers, with
+   * undefined beside a unit arm (a missing index-signature key reads as
+   * it); every arm's answer is the join itself, one of its arms, or
    * (a named field) a smaller union of them, which the read re-tags
    * (`rows: T[]` on one arm and `rows: null` on the other: a field typed
    * `null` alone is stored as the null/undefined union — unionArmReads).
@@ -416,36 +414,8 @@ function assertedReceiver(e: ts.Expression): boolean {
       const ovfShape = literalField !== null && shape.indexValue ? { ...shape, fields: [] } : shape;
       if (!recordKeyResultOk(L, ovfShape, type)) return null;
     }
-    // A unit arm answers undefined only where it cannot be reached (an
-    // optional-chain tail, a receiver the checker narrowed). Where the
-    // checker still types the receiver as possibly null/undefined, the
-    // read is one a suppressed (or JavaScript-relaxed) error let through,
-    // and Node throws there, as it does for one an assertion (`x!.k`, `(x
-    // as T).k`) let through, or for a step past a chain's `?.` that
-    // passed (`a?.b!.k`): the receiver passes the unit-arm guard
-    // (Node's "Cannot read properties of undefined (reading 'k')").
-    let recv = value;
-    if (def.arms.some(isUnitType) && (ts.isPropertyAccessExpression(expr) || ts.isElementAccessExpression(expr)) &&
-        expr.questionDotToken === undefined) {
-      const inChain = insideHandledChain(L, expr.expression);
-      const narrowed = !inChain && L.chainNarrowedType.has(expr.expression);
-      const rt = L.typeOf(expr.expression);
-      const parts = rt.isUnionType() ? rt.getTypes() : [rt];
-      if (inChain || (!narrowed && (assertedReceiver(expr.expression) ||
-          parts.some((p) => (p.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null | ts.TypeFlags.Void)) !== 0)))) {
-        const loc = locOf(expr);
-        if (literalField !== null) {
-          recv = assertedRecvGuardFor(L, value, literalField, loc);
-        } else {
-          // Node's message names the runtime key; the guard spells a
-          // static one, so a computed key on a unit arm stops by name
-          // (an interned helper: the check stays straight-line here).
-          recv = unitArmFence(L, value, loc);
-        }
-      }
-    }
-    if (retags && literalField !== null) return unionArmReads(L, unionId, recv, literalField, type, locOf(expr));
-    return { kind: "unionKeyGet", unionId, key, value: recv, type, loc: locOf(expr) };
+    if (retags && literalField !== null) return unionArmReads(L, unionId, value, literalField, type, locOf(expr));
+    return { kind: "unionKeyGet", unionId, key, value, type, loc: locOf(expr) };
   }
 
 /** Can the member `field` of the receiver of `expr` be undefined, as the
@@ -467,35 +437,31 @@ function memberMayBeUndefined(L: Lowerer, expr: ts.Expression, arms: readonly Ir
  * answer is a smaller union than the join `type`: the receiver evaluated
  * once, then each arm's own read, chosen by its tag and coerced into the
  * join. The re-tag hands the same payload on, so an array or record read
- * this way is the field's own. Unit arms answer undefined, as the keyed
- * read's do. */
+ * this way is the field's own. Null and undefined throw first, as in the
+ * keyed read. */
 function unionArmReads(L: Lowerer, unionId: string, value: IrExpr, field: string, type: IrType, loc: SrcLoc): IrExpr | null {
   const arms = L.unions.get(unionId)!.arms;
-  return overOnce(L, value, (u) => {
-    const answers: IrExpr[] = [];
-    for (const [tag, arm] of arms.entries()) {
-      let read: IrExpr;
-      if (arm.kind === "record") {
-        const shapeId = arm.shapeId;
-        const obj: IrExpr = { kind: "unionNarrow", unionId, tag, value: u, type: arm, loc };
-        const declared = L.shapes.get(shapeId)?.fields.find((f) => f.name === field)?.type;
-        read = declared
-          ? { kind: "recordGet", obj, shapeId, field, type: declared, loc }
-          : { kind: "recordKeyGet", obj, shapeId, key: { kind: "strLit", value: field, type: STRING, loc }, overflowOnly: true, type, loc };
-      } else {
-        read = { kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc };
-      }
+  return overOnce(L, assertedRecvGuardFor(L, value, field, loc), (u) => {
+    let result: IrExpr | null = null;
+    for (const [tag, arm] of [...arms.entries()].reverse()) {
+      if (arm.kind !== "record") continue;
+      const shapeId = arm.shapeId;
+      const obj: IrExpr = { kind: "unionNarrow", unionId, tag, value: u, type: arm, loc };
+      const declared = L.shapes.get(shapeId)?.fields.find((f) => f.name === field)?.type;
+      const read: IrExpr = declared
+        ? { kind: "recordGet", obj, shapeId, field, type: declared, loc }
+        : { kind: "recordKeyGet", obj, shapeId, key: { kind: "strLit", value: field, type: STRING, loc }, overflowOnly: true, type, loc };
       const answer = L.coerceToExpected(read, type);
       if (!typeEquals(answer.type, type)) return null;
-      answers.push(answer);
+      result = result === null ? answer : {
+        kind: "ternary",
+        cond: { kind: "unionIsTag", unionId, tag, negated: false, value: u, type: BOOL, loc },
+        then: answer,
+        else_: result,
+        type,
+        loc,
+      };
     }
-    return answers.reduceRight((rest, then, tag) => ({
-      kind: "ternary",
-      cond: { kind: "unionIsTag", unionId, tag, negated: false, value: u, type: BOOL, loc },
-      then,
-      else_: rest,
-      type,
-      loc,
-    }));
+    return result;
   });
 }

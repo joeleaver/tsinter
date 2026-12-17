@@ -11068,7 +11068,10 @@ own error path where Node runs on:
   representation, whether or not Node's answer would have needed it: Node
   prints the new value for that read, answers a field both members have,
   gives `undefined` for a field only the old one has, and throws a
-  catchable TypeError for a field of `null`, which this stop is not. It is
+  catchable TypeError for a field of `null`, which this stop is not.
+  (Where the checker left two or more records, `x.a` is chosen by the
+  value's tag, so a `null` or `undefined` that replaced them throws Node's
+  TypeError, with or without a narrowing.) It is
   not every replaced value that stops: two members of the same layout are
   read through each other (`x.a` prints `b`'s number where Node gives
   `undefined`), a test the checker decided is folded (`h === null` is

@@ -125,6 +125,7 @@ export function computeMayThrow(mod: IrModule): { fns: Set<string>; indirect: bo
       switch (rec["kind"]) {
         case "throw":
         case "rethrow":
+        case "unionKeyGet": // of its null or undefined arm
           f.throws = true;
           break;
         // A runtime fence ENDS the program (GH #86, SEMANTICS.md S122) —
