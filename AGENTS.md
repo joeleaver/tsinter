@@ -157,6 +157,20 @@ Work lands on `develop`; `main` only ever receives tested commits from it.
 - **A PR merges into `develop`** once it is reviewed and its `PR tier` check is
   green. `develop` requires that check, enforced for admins too, so nothing
   reaches `develop` without it. The author's CI job ends there.
+- **A compiler change gets one full run before it merges**, because the PR tier
+  skips most of `packages/compiler/test`. Once its review is clean, start the
+  landing workflow on the PR's branch, and merge when it has passed:
+
+  ```bash
+  gh workflow run ci-landing.yml --ref <branch>
+  ```
+
+  It takes about 40 minutes on GitHub's runners. It must cover the compiler
+  code being merged: run it again if that code changes afterwards, or if
+  merging `develop` in conflicts there, but not for a clean merge or a change
+  to docs. Its summary check is called `Full run`, not `Landing tier`, so it
+  doesn't let an unlanded commit onto `main`. (GitHub takes the workflow from
+  the branch: merge `develop` first into one older than December 18, 2026.)
 - **Every push to `develop` runs the landing tier**, the full Linux suite. A
   run that has started always finishes; pushes made meanwhile queue, and only
   the newest queued one runs next, so while merges come in quickly each run
@@ -192,14 +206,15 @@ Work lands on `develop`; `main` only ever receives tested commits from it.
 
 ### CI tiers
 
-Every check runs in some tier. A PR merges on the first alone, so it is
-kept to minutes; the slow checks run once per landing or per release, and
-nobody waits on them.
+Every check runs in some tier. The first is the only one `develop` requires,
+so it is kept to minutes. A compiler change also gets one full run before it
+merges (above); after that, the slow checks run once per landing or per
+release.
 
 | Tier | Runs on | Workflow → check | Checks |
 |---|---|---|---|
 | **PR** | every PR (into `develop` or `main`) | `ci-pr.yml` → `PR tier` | `pnpm lint`; `pnpm typecheck` (tsc `--noEmit`, compiler and CLI); the CI shard-list guard (`tests/harness/ci-shard-list.test.ts`); the order-parity baseline keys (`packages/compiler/test/ts7/order-parity-keys.test.ts`: every corpus program and fixture `order-parity.test.ts` knows has a recorded baseline); the wasm census (`wasm-differential.test.ts` with `SCRIPTC_WASM_REFUSALS=1`, split by case over 3 jobs), which also checks the wasm-native `CLAIM_FLOOR` (`tests/harness/wasmnative-claim-floor.ts`) by translating every module the wasm lane claims; every test file the PR adds or modifies, whole; the diagnostics corpus (`tests/harness/diagnostics.test.ts`, about 20 s: every `tests/diagnostics` program refuses with its snapshotted named diagnostics), on every PR; the part-registry tests (`packages/compiler/test/wasm-install-part*.test.ts`) when the PR touches `packages/compiler/src/backend/wasm/`, `packages/compiler/src/frontend/lowering/lowerer.ts` or `lowererb/`, or `packages/compiler/src/partial-class/` |
-| **Landing** | every push to `develop`; every PR into `main`; on demand | `ci-landing.yml` → `Landing tier` (required on `main`) | the full suite, `SCRIPTC_NO_CACHE=1 vitest run`, on Linux x64 with the toolchain of `scripts/cloud-setup.sh` (Node 24.18.1, clang 21.1.8, wasmtime 47), 3 shards |
+| **Landing** | every push to `develop`; every PR into `main`; on demand | `ci-landing.yml` → `Landing tier` (required on `main`); `Full run` when started by hand on a branch other than `develop` | the full suite, `SCRIPTC_NO_CACHE=1 vitest run`, on Linux x64 with the toolchain of `scripts/cloud-setup.sh` (Node 24.18.1, clang 21.1.8, wasmtime 47), 3 shards |
 | **Release** | every push to `main` (promotion); nightly on `develop`; on demand; PRs that edit `ci-release.yml` | `ci-release.yml` → `Release tier`; `release.yml` publishes only a `main` commit this passed on | the Windows CLI smoke (path regressions, the Sandbox path row, a `--backend wasm` build run under Node, and the flagless native build's named SC3001 `wasm-native:target` refusal). No macOS jobs: see below |
 
 "Tests of what changed" in the PR tier means the PR's own test files plus the
