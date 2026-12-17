@@ -25,6 +25,7 @@ import { fencedValue } from "../class-views.js";
 import { lowerStreamNew } from "../stream/construct.js";
 import { builtinStreamInfoOf } from "./builtin-bases.js";
 import type { NewOfIdentifier } from "./new-callee.js";
+import { fenceUnknownU8Text } from "../u8-view-text.js";
 
 // `new X(...)` of a runtime-provided or stdlib value class: the builtin
 // errors, EventEmitter, the stream classes, RegExp, URL, URLSearchParams,
@@ -128,6 +129,8 @@ export function lowerBuiltinNew(
       // .pattern)` over a parsed record): Node's ToString of it, undefined
       // the absent argument; a RegExp to copy stops by name (S151).
       if (L.sharedDynamic && !L.engine && (v0.type.kind === "jsval" || v0.type.kind === "dyn")) {
+        // A byte view's text depends on its kind (S089 (b), u8-view-text.ts).
+        fenceUnknownU8Text(L, a, "new RegExp", "strict", v0.type);
         const dv = v0.type.kind === "dyn" ? v0 : ({ kind: "dynFromJsval", value: v0, type: DYN, loc } as IrExpr);
         const tmp = L.declareHiddenLocal("%rxArg", DYN);
         const ref = (): IrExpr => ({ kind: "varRef", localId: tmp.id, type: DYN, loc });

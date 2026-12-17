@@ -8,6 +8,7 @@ import { undefinedAsAbsent } from "../exprs/undef-values.js";
 import { inheritsBuiltinStreamCtor } from "./builtin-bases.js";
 import type { ClassInfo } from "./class-info.js";
 import { fenceDecorationThrows } from "./decorators.js";
+import { fenceUnknownU8Text } from "../u8-view-text.js";
 
 /** `new C(args)` for a class declared in the program (imports resolve
    * through aliases, so cross-module classes construct too). */
@@ -30,6 +31,8 @@ import { fenceDecorationThrows } from "./decorators.js";
     // Unit U2 (SEMANTICS.md S128): a message on the dynamic arm is Node's
     // `message === undefined ? "" : String(message)`.
     if (L.dynArmActive && (value.type.kind === "jsval" || value.type.kind === "dyn")) {
+      // A byte view's text depends on its kind (S089 (b), u8-view-text.ts).
+      fenceUnknownU8Text(L, args[0]!, "an Error message", "strict", value.type);
       const tmp = L.declareHiddenLocal("%errmsg", DYN);
       const ref = (): IrExpr => ({ kind: "varRef", localId: tmp.id, type: DYN, loc });
       return {

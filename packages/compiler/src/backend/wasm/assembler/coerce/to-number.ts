@@ -446,13 +446,13 @@ export const toNumberPart = {
     return idx;
   },
 
-  /** %w.jsIsStrLike(d: dyn) → i32 — does ToPrimitive(d) (default OR
-   * number hint — both land the same place in this closed world, see
-   * jsToNumber's header) come out a String? True for STR itself and for
-   * every composite kind (which converts to string via toStr, the same
-   * argument); false for NUM/BOOL/UNDEF/NULL, which stay their own kind.
-   * Used by `add` (string-concat vs numeric-add) and the relational ops
-   * (string code-unit compare vs numeric compare). */
+  /** %w.jsIsStrLike(d: dyn) → i32 — over a ToPrimitive answer (dyn
+   * to-primitive.ts), is it a String? True for STR itself and for every
+   * kind still composite (an object whose inherited toString answers, a
+   * handle: each converts to string via toStr); false for the other
+   * primitives — NUM/BOOL/UNDEF/NULL, BIGINT and SYMBOL — which stay
+   * their own kind. Used by `add` (string-concat vs numeric-add) and the
+   * relational ops (string code-unit compare vs numeric compare). */
   jsIsStrLikeHelper(): number {
     if (this.jsIsStrLikeFunc !== null) return this.jsIsStrLikeFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([this.dyn.dynRef()], [I32]), "%w.jsIsStrLike");
@@ -476,6 +476,14 @@ export const toNumberPart = {
     c.i32Or();
     c.localGet(K);
     c.i32Const(DK.NULL);
+    c.i32Eq();
+    c.i32Or();
+    c.localGet(K);
+    c.i32Const(DK.BIGINT);
+    c.i32Eq();
+    c.i32Or();
+    c.localGet(K);
+    c.i32Const(DK.SYMBOL);
     c.i32Eq();
     c.i32Or();
     c.i32Eqz();

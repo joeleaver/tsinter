@@ -192,9 +192,11 @@ export const walkExprEntryPart = {
     code.structGet(dynT, DYN_REF);
     emitFlatCast(code, this.strType);
     code.else_();
-    // ToPropertyKey: an object key's own toString runs (GH #134).
+    // ToPropertyKey: an object key's own toString runs (GH #134); a
+    // symbol is its reserved key (SEMANTICS.md S016), never ToString's
+    // TypeError.
     code.localGet(d);
-    code.call(this.dyn.toStrUser());
+    code.call(this.dyn.toPropertyKey());
     this.close();
     this.releaseScratch(dynRef, d);
     this.emitPendingCheck();

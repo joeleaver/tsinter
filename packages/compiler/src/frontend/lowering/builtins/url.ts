@@ -9,6 +9,8 @@ import { asDynOperand } from "../exprs/unary.js";
 import { ensureString } from "../exprs/to-string.js";
 import { isUndefExpr, mayHoldSlotUndef, undefinedAsText } from "../exprs/undef-values.js";
 import { lowerDynObjectLiteral } from "../exprs/dyn-object-literal.js";
+import { fenceUnknownU8Text } from "../u8-view-text.js";
+import { flagProvableBuffer } from "../bytes-view-mark.js";
 import {
   BOOL,
   DYN,
@@ -61,8 +63,8 @@ import {
    * variable that may be undefined at run time — a `string | undefined`
    * or `URL | undefined` union, or a dynamic (dyn or jsval) value -> a
    * run-time undefined test choosing between the two, the base then
-   * converted: a dyn with URLSearchParams' ToPrimitive converter
-   * (SEMANTICS.md S089 (b)), a jsval by the engine. Any other base type,
+   * converted: a dyn with ToString (dyn.toStringCoerce, the one
+   * ToPrimitive), a jsval by the engine. Any other base type,
    * such a base that is not a plain variable read (or whose input is not
    * a side-effect-free read), and a third argument are fenced by name. */
   export function lowerUrlBaseArgs(
@@ -83,6 +85,8 @@ import {
     }
     // GH #86 review: Node ToString's the input (new URL(5) is ERR_INVALID_URL)
     const input0 = L.lowerExpr(args[0]!);
+    // A byte view's text depends on its kind (S089 (b), u8-view-text.ts).
+    if (input0.type.kind === "dyn") fenceUnknownU8Text(L, args[0]!, `${what} input`, "strict", input0.type);
     const input: IrExpr = input0.type.kind === "dyn"
       ? { kind: "libCall", fn: "dyn.toStringCoerce", args: [input0], type: STRING, loc }
       : undefinedAsText(L.lowerExprExpecting(args[0]!, STRING), loc);
@@ -114,14 +118,16 @@ import {
     let isUndef: IrExpr | null = null;
     let conv: IrExpr | null = null;
     if (read.type.kind === "dyn") {
-      // `${base}` over the checked-dynamic tree: ToPrimitive (string hint)
-      // with an own toString / valueOf called — URLSearchParams' converter
-      // (SEMANTICS.md S089 (b): the kinds it does not model throw by name).
+      // `${base}` over the checked-dynamic tree: ToString, ToPrimitive's
+      // string hint with a toString / valueOf member called
+      // (dyn.toStringCoerce, the one ToPrimitive in dynb/to-primitive.ts).
+      fenceUnknownU8Text(L, baseNode, `${what} base`, "strict", read.type);
       isUndef = { kind: "dynTest", test: "undefined", value: read, type: BOOL, loc };
       conv = { kind: "libCall", fn: "dyn.toStringCoerce", args: [structuredClone(read)], type: STRING, loc };
     } else if (read.type.kind === "jsval") {
       // The engine's own `=== undefined` (the default-parameter prologue's
       // test) and its own string conversion.
+      fenceUnknownU8Text(L, baseNode, `${what} base`, "strict", read.type);
       isUndef = { kind: "jsOp", op: "eq", args: [read, { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc }], type: BOOL, loc };
       conv = ensureString(L, structuredClone(read), baseNode);
     } else if (read.type.kind === "union") {
@@ -309,7 +315,13 @@ import {
         v = lowerDynObjectLiteral(L, node);
       } else {
         const raw = L.lowerExpr(node);
-        if (raw.type.kind === "dyn") v = raw;
+        // A byte view's text depends on its kind: one whose kind is not
+        // known stops by name (S089 (b), u8-view-text.ts); a provable
+        // Buffer crosses with the Buffer flag, as itself.
+        fenceUnknownU8Text(L, node, `URLSearchParams.${name}`, "strict", raw.type);
+        if (raw.type.kind === "bytes") {
+          v = flagProvableBuffer(L, node, { kind: "dynFrom", value: raw, type: DYN, loc: raw.loc });
+        } else if (raw.type.kind === "dyn") v = raw;
         // An 'any' value (the one dynamic world's jsval, paperclip's CLI
         // flags): the same box, coerced by the same runtime protocol.
         else if (raw.type.kind === "jsval" && L.sharedDynamic) v = asDynOperand(raw);

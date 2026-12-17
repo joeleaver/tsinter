@@ -253,7 +253,7 @@ export const jsOpValuesPart = {
           // island world has none, so the "default"/"number" ToPrimitive
           // hints land the SAME place, see jsToNumber's own header).
           // Board #251 changed the picture for the arithmetic and
-          // relational ops: each operand first runs %w.dyn.toPrimitive,
+          // relational ops: each operand first runs %w.dyn.toPrimNum,
           // which CALLS an object's own valueOf / toString and propagates
           // its throw (a pending check after each operand). The rest of
           // the conversion cannot throw (strToNum's own grammar failures
@@ -307,8 +307,8 @@ export const jsOpValuesPart = {
             this.walkExpr(e.args[1]!);
             const b = this.acquireScratch(this.dyn.dynRef());
             code.localSet(b);
-            this.emitDynToPrimInPlace(a);
-            this.emitDynToPrimInPlace(b);
+            this.emitDynToNumericInPlace(a);
+            this.emitDynToNumericInPlace(b);
             this.openBigDyn(a, b, this.dyn.dynRef(), () => code.call(this.bigDynArithFn("pow")));
             this.dyn.boxNum(code, (c) => {
               c.localGet(a);
@@ -322,22 +322,37 @@ export const jsOpValuesPart = {
             this.releaseScratch(this.dyn.dynRef(), b);
             return;
           }
-          case "neg": case "plus": {
+          case "plus": {
             // ToNumber with the object protocol (%w.dyn.toNumber: an own
-            // valueOf/toString is called, its throw propagates) -- the
-            // conversion a Math member's island argument rides too
-            // (lowering/island/method-calls.ts lowerMathArgs, board #263).
+            // valueOf/toString is called, its throw propagates; a Symbol
+            // or BigInt answer throws) -- the conversion a Math member's
+            // island argument rides too (lowering/island/method-calls.ts
+            // lowerMathArgs, board #263).
             this.walkExpr(e.args[0]!);
             const a = this.acquireScratch(this.dyn.dynRef());
             code.localSet(a);
-            if (op === "neg") this.openBigDyn(a, a, this.dyn.dynRef(), () => code.call(this.bigDynArithFn("neg")));
             this.dyn.boxNum(code, (c) => {
               c.localGet(a);
               c.call(this.dynToNumberFn());
-              if (op === "neg") c.f64Neg();
             });
-            if (op === "neg") this.closeBigDyn(false);
             this.emitPendingCheck();
+            this.releaseScratch(this.dyn.dynRef(), a);
+            return;
+          }
+          case "neg": {
+            // ToNumeric with the object protocol: a BigInt answer (the
+            // value's own, or its valueOf's) negates as a BigInt.
+            this.walkExpr(e.args[0]!);
+            const a = this.acquireScratch(this.dyn.dynRef());
+            code.localSet(a);
+            this.emitDynToNumericInPlace(a);
+            this.openBigDyn(a, a, this.dyn.dynRef(), () => code.call(this.bigDynArithFn("neg")));
+            this.dyn.boxNum(code, (c) => {
+              c.localGet(a);
+              c.call(this.jsToNumberHelper());
+              c.f64Neg();
+            });
+            this.closeBigDyn(false);
             this.releaseScratch(this.dyn.dynRef(), a);
             return;
           }
