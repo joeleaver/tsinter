@@ -9503,6 +9503,12 @@
     "<repo>/tests/corpus/3193-arraybuffer-truthiness.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/3263-object-is-runtime-undefined.ts": {
+   "order": [
+    "<repo>/tests/corpus/3263-object-is-runtime-undefined.ts"
+   ],
+   "diags": []
   }
  }
 }
