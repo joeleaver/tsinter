@@ -256,7 +256,7 @@ const STOPS: { id: string; src: string; stdout: string; what: RegExp }[] = [
   // a rest pattern built around the constant
   { id: "rest", src: `${STALE}\nconst m = { a: 1, b: 2 }; const k = stale('a'), q = stale('b'); { const { [k]: x, ...rest } = m; console.log(x, rest); } const { [q]: x, ...rest } = m; console.log(x, rest);`, stdout: "1 { b: 2 }\n", what: /a computed key of a destructuring pattern whose value is not 'a'/ },
   // a class built around the member's name
-  { id: "716-rest", src: `${STALE}\nclass B { n = 1; s = "bs"; t = "bt"; }\nclass D extends B { d = 2; }\nconst b: B = new D();\nconst { n, ...r } = b;\nconst j = (): string => "d";\nconst k = j() as "s";\nconsole.log(n);\nconsole.log(r[k]);`, stdout: "1\n", what: /a keyed read with a key this record may have lost in a copy/ },
+  { id: "716-rest", src: `${STALE}\nclass B { n = 1; s = "bs"; t = "bt"; }\nclass D extends B { d = 2; }\nconst b: B = new D();\nconst { n, ...r } = b;\nconst j = (): string => "d";\nconst k = j() as "s";\nconsole.log(n);\nconsole.log(r[k]);`, stdout: "1\n", what: /a keyed read with a key this record may have lost in a copy \(S125\)/ },
   { id: "class", src: `${STALE}\nconst q = stale('b'); class D { [q](): number { return 2; } } console.log(typeof new D());`, stdout: "", what: /a computed class member name whose value is not 'a'/ },
 ];
 
