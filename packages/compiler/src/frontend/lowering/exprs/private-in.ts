@@ -256,7 +256,8 @@ function inOperandGuard(L: Lowerer, pname: string, loc: SrcLoc): string {
     {
       kind: "if",
       cond: { kind: "unary", op: "!", operand: isObj, type: BOOL, loc } as IrExpr,
-      then: [throwNoObject(pname, { kind: "toString", operand: x, type: STRING, loc }, loc)],
+      // String(x), as Node words it: a symbol has a text there.
+      then: [throwNoObject(pname, { kind: "toString", operand: x, stringCall: true, type: STRING, loc }, loc)],
       else_: null,
       loc,
     },
