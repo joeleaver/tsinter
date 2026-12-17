@@ -5,6 +5,7 @@ import { isJsSourceFileName } from "../../shared.js";
 import { npmStaticPackageOfPath } from "../../npm-static.js";
 import { fencedValue } from "../class-views.js";
 import { DYN, JSVAL, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
+import { finishedFnCtx } from "../fn-ctx.js";
 import { s115Diag, exitRefusal } from "./exits.js";
 import { isTypedComposite, fmtS } from "./shared.js";
 import { viewOf } from "./view-of.js";
@@ -111,7 +112,14 @@ export function islandViewPass(L: Lowerer, functions: IrFunction[]): void {
       if (done.has(fn)) continue;
       done.add(fn);
       curFn = fn.name;
-      fn.body = fn.body.map((s) => rewrite(s as unknown as Record<string, unknown>) as unknown as IrStmt);
+      // A view may hold a part in a hidden local (view-of.ts
+      // objLitInKeyOrder), which must be one of this function's.
+      L.fnStack.push(finishedFnCtx(fn));
+      try {
+        fn.body = fn.body.map((s) => rewrite(s as unknown as Record<string, unknown>) as unknown as IrStmt);
+      } finally {
+        L.fnStack.pop();
+      }
     }
     if (L.liftedFns.length === before) break;
   }

@@ -109,6 +109,13 @@ console.log(n.join(), n.includes(2), n.indexOf(3), n.at(-1), n.concat([3]));
 `,
   ),
   row(
+    "PWT-08 a flatMap callback returning a tuple with an optional position flattens the positions it has (GH #613)",
+    `const t: [number, number] = [1, 2];
+console.log(t.flatMap((x): [number, number?] => [x]));
+console.log(t.flatMap((x): [number, number?] => (x > 1 ? [x, x] : [x])));
+`,
+  ),
+  row(
     "PWK-01 a literal-union key writes a mixed-field record (physics.ts:144)",
     `interface Q { solid: boolean; step: number; snap: number; slope: number; exclude?: number }
 const out: Q = { solid: false, step: 0, snap: 0, slope: 45 };
@@ -216,13 +223,6 @@ const REFUSALS: { row: Row; expected: string }[] = [
       `class C { constructor(public n: number) {} toString(): string { return "c"; } }\nconst t: [C, C] = [new C(1), new C(2)];\nconsole.log(t.join(","));\n`,
     ),
     expected: "'[C, C].join'",
-  },
-  {
-    row: row(
-      "PWT-R6 a flatMap callback returning a tuple with an optional position stays refused (GH #553: its length is a run-time fact)",
-      `const t: [number, number] = [1, 2];\nconsole.log(t.flatMap((x): [number, number?] => [x]));\n`,
-    ),
-    expected: "SC1090 '.flatMap' callbacks returning a tuple with optional or rest positions",
   },
   {
     row: row(
