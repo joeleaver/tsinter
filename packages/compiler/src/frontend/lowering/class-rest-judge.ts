@@ -5,6 +5,7 @@
  * instance that owns it stops by name at the rest. */
 import { BOOL, type IrExpr, type IrFunction, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import type { ClassRest, RestLit } from "./class-rest.js";
+import { builtField, isBeingBuilt, isBuiltAs } from "./class-construction.js";
 import { fencedValue } from "./class-views.js";
 import type { ClassInfo } from "./classes/class-info.js";
 import type { Lowerer } from "./lowerer.js";
@@ -76,7 +77,8 @@ function copiesOf(cx: WidthCx, t: IrType, key: string): IrType[] {
  * cannot tell. */
 function lacking(cx: WidthCx, t: IrType, loc: SrcLoc, dest: Site["dest"], f: AddedField): IrType[] {
   const byType = (x: IrType): boolean =>
-    cx.reachNoSpec.has(tkey(x)) || cx.recordRests.some((e) => tkey(e.from) === tkey(x) && seen(cx, e.dest));
+    cx.reachNoSpec.has(tkey(x)) ||
+    cx.L.assignFlows.some((e) => tkey(e.from) === tkey(x) && assignShows(cx, e.to, f.name)) || cx.recordRests.some((e) => tkey(e.from) === tkey(x) && seen(cx, e.dest));
   const db = destBinding(cx, { callee: "%class.rest", arg: undefined, loc, where: "", top: 0, dest });
   if (db !== null) {
     if (!cx.foldedKeys.has(tkey(t)) && db.uses.every((u) => u === "read")) return [];
@@ -93,6 +95,18 @@ function lacking(cx: WidthCx, t: IrType, loc: SrcLoc, dest: Site["dest"], f: Add
   return lack.length > 0 && (copies.some(shows) || lack.some(byType)) ? lack : [];
 }
 
+/** Could the program see that `Object.assign` did not write the key `key` to
+ * its target, of type `to`: one that has a place for the key keeps its old
+ * value, and one that has none is missing a key where a use shows its keys. */
+function assignShows(cx: WidthCx, to: IrType, key: string): boolean {
+  const fields = closedFields(cx.L, to);
+  if (fields === null || fields.has(key)) return true;
+  return copiesOf(cx, to, key).some((x) => {
+    const at = closedFields(cx.L, x);
+    return at === null || at.has(key) || cx.reachNoSpec.has(tkey(x));
+  });
+}
+
 /** Is the later rest that lands in `dest` used at all? */
 function seen(cx: WidthCx, dest: Site["dest"]): boolean {
   if (dest === null) return true;
@@ -102,9 +116,10 @@ function seen(cx: WidthCx, dest: Site["dest"]): boolean {
 
 /** The literal of the rest `lit` for the instance's own class: one for each
  * subclass whose added keys differ from its base class's and all have a slot
- * in the rest's shape, the most derived class tested first, else the static
- * class's. Rewrites `lit` in place to the choice, and answers the literals. */
-function widenRest(L: Lowerer, lit: RestLit, rest: ClassRest, subs: { info: ClassInfo; added: AddedField[] }[]): RestLit[] {
+ * in the rest's shape, the most derived class the instance is built as (the
+ * hidden field `built`) tested first, else the static class's. Rewrites `lit` in place to the choice, and answers the literals. */
+function widenRest(L: Lowerer, lit: RestLit, rest: ClassRest, built: string, subs: { info: ClassInfo; added: AddedField[] }[]): RestLit[] {
+  const cls = L.classes.get(rest.className)!;
   const shapeId = (lit.type as IrType & { kind: "record" }).shapeId;
   const { loc, type } = lit;
   // The fields in the key order Node gives them, one holding undefined
@@ -121,7 +136,7 @@ function widenRest(L: Lowerer, lit: RestLit, rest: ClassRest, subs: { info: Clas
       const names = added.map((f) => f.name);
       const leaf = rest.literalOf(info, names);
       lits.push(leaf);
-      const cond: IrExpr = { kind: "instanceOf", value: rest.src, className: info.def.name, type: BOOL, loc };
+      const cond = both({ kind: "instanceOf", value: rest.src, className: info.def.name, type: BOOL, loc }, isBuiltAs(cls, built, rest.src, info, loc));
       return { kind: "ternary", cond, then: ordered(leaf, [...rest.own, ...names]), else_, type, loc };
     }, ordered(base, rest.own));
   } catch (e) {
@@ -135,6 +150,8 @@ function widenRest(L: Lowerer, lit: RestLit, rest: ClassRest, subs: { info: Clas
   Object.assign(slot, choice);
   return lits;
 }
+
+const both = (left: IrExpr, right: IrExpr): IrExpr => ({ kind: "logical", op: "&&", left, right, type: BOOL, loc: left.loc });
 
 /** The subclasses that need a literal of their own, most derived first. */
 function keptSubclasses(L: Lowerer, lit: RestLit, subs: { info: ClassInfo; added: AddedField[] }[]): { info: ClassInfo; added: AddedField[] }[] {
@@ -161,16 +178,34 @@ export function judgeClassRests(cx: WidthCx): void {
       for (const m of missed) for (const t of m.in) if (closedFields(cx.L, t) !== null) noteRestKey(cx.L, t as IrType & { kind: "record" }, m.f, "rest");
       return missed.length > 0;
     });
-    const kept = keptSubclasses(cx.L, lit, all);
-    const lits = kept.length > 0 ? widenRest(cx.L, lit, rest, kept) : [lit];
-    if (subs.length === 0) continue;
     const base = cx.L.classes.get(rest.className)!;
+    const slotted = keptSubclasses(cx.L, lit, all);
+    const built = slotted.length > 0 ? builtField(cx.L, cx.functions, base) : null;
+    const kept = built === null ? [] : slotted;
+    // An instance whose class has every slot stops only without one.
+    if (slotted.length > 0 && built === null) subs.push(...slotted.filter((s) => !subs.includes(s)));
+    const lits = built !== null ? widenRest(cx.L, lit, rest, built, kept) : [lit];
+    if (subs.length === 0 && kept.length === 0) continue;
     const nameOf = (c: ClassInfo): string => c.def.jsName ?? c.def.name;
     // A class expression with no name (a mixin's result) is said by its base.
     const anInstanceOf = (c: ClassInfo): string => nameOf(c) !== ""
       ? `a '${nameOf(c)}'`
       : `an instance of an anonymous class extending '${c.base ? nameOf(c.base) : nameOf(base)}'`;
     const no: IrExpr = { kind: "boolLit", value: false, type: BOOL, loc };
+    // An instance still under construction as one of the kept classes: its
+    // fields are there in part.
+    const building = kept.reduceRight<IrExpr>((else_, { info, added }) => ({
+      kind: "ternary",
+      cond: both({ kind: "instanceOf", value: rest.src, className: info.def.name, type: BOOL, loc }, isBeingBuilt(base, built!, rest.src, info, loc)),
+      then: fencedValue(
+        cx.L, no, "SC1090",
+        `an object rest of a '${nameOf(base)}' whose construction as ${anInstanceOf(info)} has not finished is not supported: whether it has the field '${added.at(-1)!.name}', which Node then copies too, is not known here (SEMANTICS.md S125; take the rest once the constructor has returned) [SC1090 at an object rest of a class instance]`,
+        loc,
+      ),
+      else_,
+      type: BOOL,
+      loc,
+    }), no);
     const guard = subs.reduceRight<IrExpr>((else_, { info, added }) => ({
       kind: "ternary",
       cond: { kind: "instanceOf", value: rest.src, className: info.def.name, type: BOOL, loc },
@@ -182,7 +217,7 @@ export function judgeClassRests(cx: WidthCx): void {
       else_,
       type: BOOL,
       loc,
-    }), no);
+    }), building);
     for (const l of lits) l.fields.unshift({ name: "%restguard", value: guard, drop: true });
   }
 }

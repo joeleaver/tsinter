@@ -3,7 +3,11 @@
  * them missing; where they cannot be carried, such an instance stops by name
  * before the rest. Both wasm lanes, with the narrowing overlay and without;
  * Node the oracle. */
-import { describe, test } from "vitest";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, test } from "vitest";
+import { compile } from "../src/index.js";
 import { check, type Row } from "./two-lane-rows.js";
 
 const CLASSES = `class B { n = 1; s = "bs"; t = "ts"; }
@@ -27,9 +31,77 @@ const stops = (id: string, src: string, stdout = "", key = "d", sub = "D"): Row 
   src: `${src}\nexport {};`,
   fence: { text: new RegExp(`an object rest of a 'B' that is a '${sub}' is not supported: Node copies its field '${key}' too when the instance has it, which the rest's type '[^?]*' has no slot for, .* \\[SC1090 at an object rest of a class instance\\]`), stdout },
 });
+/** Stops by name at a rest of an instance whose constructor has not finished. */
+const unbuilt = (id: string, src: string, stdout: string, key: string): Row => ({
+  id,
+  src: `${src}\nexport {};`,
+  fence: { text: new RegExp(`an object rest of a 'B' whose construction as a 'D' has not finished is not supported: whether it has the field '${key}', .* \\[SC1090 at an object rest of a class instance\\]`), stdout },
+});
 /** Equals Node. */
 const runs = (id: string, src: string): Row => ({ id, src: `${src}\nexport {};` });
+const PLAIN = `${CLASSES.replace(' t = "ts";', "")}const f = (b: B) => { const { n, ...r } = b; return r; }; console.log(f(mk()));
+const l = { s: "l", d: 3 };
+`;
+const IX = `${PLAIN.split("console.log")[0]}const r0 = f(new B()), r = f(mk());
+`;
+const SEES = 'console.log(q, Object.keys(q), JSON.stringify(q), "d" in q);';
+const SHOW = "show() { const { n, ...r } = this as B; console.log(r); return 5; }";
+const UNDEF = `class B { n = 1; s = "bs"; }
+class D extends B { d: number | undefined = undefined; }
+const f = (b: B): { s: string; d?: number | undefined } => { const { n, ...r } = b; return r; };
+const r1 = f(new B()), r2 = f(new D());
+`;
 const ROWS: Row[] = [
+  // A plain record of the rest's shape: a key its own pattern takes is gone,
+  // though the shape has a slot for it.
+  runs("plain-decl", `${PLAIN}const { d, ...q } = l; ${SEES}`),
+  runs("plain-unwidened", `${CLASSES.replace(' t = "ts";', "")}const f = (b: B) => { const { n, ...r } = b; return r; }; console.log(f(new B()));\nconst l = { s: "l", d: 3 }; const { d, ...q } = l; ${SEES}`),
+  runs("plain-assign", `${PLAIN}let d: number, q: { s: string }; ({ d, ...q } = l); ${SEES}`),
+  runs("plain-assign-undefined", `${PLAIN}const o: { s: string; d?: number | undefined } = { s: "l", d: undefined }; let d: number | undefined, q: { s: string }; ({ d, ...q } = o); console.log(o); ${SEES}`),
+  runs("plain-param", `${PLAIN}const g = ({ d, ...q }: { s: string; d: number }) => { ${SEES} }; g(l);`),
+  runs("plain-for-of", `${PLAIN}for (const { d, ...q } of [l]) { ${SEES} }`),
+  runs("plain-nested", `${PLAIN}const { v: { d, ...q } } = { v: l }; ${SEES}`),
+  runs("plain-renamed", `${PLAIN}const { "d": k, ...q } = l; console.log(k); ${SEES}`),
+  runs("plain-chained", `${PLAIN}const m = { s: "l", d: 3, e: 4 }; const { e, ...p } = m; const { d, ...q } = p; console.log(p); ${SEES}`),
+  runs("plain-default", `${PLAIN}const o: { s: string; d?: number } = { s: "l" }; const { d = 7, ...q } = o; console.log(d); ${SEES}`),
+  runs("plain-undefined", `${PLAIN}const o: { s: string; d?: number | undefined } = { s: "l", d: undefined }; const { d, ...q } = o; console.log(o); ${SEES}`),
+  // An instance has a class's fields once its constructor has defined them.
+  runs("built-base-constructor", `class B { n = 1; s = "bs"; constructor() { const { n, ...r } = this as B; console.log(r); } }\nclass D extends B { d = 2; }\nnew B(); new D();`),
+  runs("built-reference", `class B { n = 1; s = "bs"; constructor() { this.show(); } ${SHOW} }\nclass D extends B { d = [1, 2]; }\nnew B(); new D().show();`),
+  runs("built-json", `class B { n = 1; s = "bs"; constructor() { const { n, ...r } = this as B; console.log(JSON.stringify(r), "d" in r); } }\nclass D extends B { d = [1]; }\nnew D();`),
+  runs("built-levels", `class B { n = 1; s = "bs"; constructor() { this.show(); } ${SHOW} }\nclass D extends B { d = 2; constructor() { super(); this.show(); } }\nclass E extends D { e = [7]; constructor() { super(); this.show(); } }\nnew E().show();`),
+  runs("built-leaked", `let last: B | null = null;\nclass B { n = 1; s = "bs"; constructor(t: boolean) { last = this; if (t) throw new Error("x"); } ${SHOW} }\nclass D extends B { d = [1]; }\ntry { new D(true); } catch { console.log("caught"); }\nlast!.show(); new D(false).show();`),
+  runs("built-parameter-property", `class B { n = 1; s = "bs"; ${SHOW} }\nclass D extends B { constructor(public d: number) { super(); this.show(); } }\nnew D(4).show();`),
+  runs("built-assigned", `class B { n = 1; s = "bs"; ${SHOW} }\nclass D extends B { d: number; constructor(x: number) { super(); this.d = x; if (x > 1) return; this.d = 0; } }\nnew D(1).show(); new D(2).show();`),
+  unbuilt("built-initializer", `class B { n = 1; s = "bs"; ${SHOW} }\nclass D extends B { d = 2; e = this.show(); f = "z"; }\nnew B().show(); new D();`, "{ s: 'bs' }\n", "f"),
+  unbuilt("built-base-initializer", `class B { n = 1; s = "bs"; t = this.show(); ${SHOW} }\nclass D extends B { d = 2; }\nnew D();`, "", "d"),
+  unbuilt("built-unassigned", `class B { n = 1; s = "bs"; ${SHOW} }\nclass D extends B { d: number; constructor() { super(); this.show(); this.d = 2; } }\nnew B().show(); new D();`, "{ s: 'bs' }\n", "d"),
+  unbuilt("built-leaked-initializer", `let last: B | null = null;\nclass B { n = 1; s = "bs"; constructor() { last = this; } ${SHOW} }\nconst boom = (): number => { throw new Error("no"); };\nclass D extends B { d = boom(); e = [1]; }\ntry { new D(); } catch { console.log("caught"); }\nlast!.show();`, "caught\n", "e"),
+  runs("built-hidden", `${REST}const c = new D(); console.log(r, c, [c]); const a: any = c; console.log(JSON.stringify(a)); console.log({ ...a });`),
+  // A dynamic view of a rest whose added field has no dynamic form.
+  ...(["new Error('x')", "new Map([[1, 2]])", "Promise.resolve(1)"] as const).flatMap((v, i) => {
+    const src = `class B { n = 1; s = "bs"; }\nclass D extends B { d = ${v}; }\nconst f = (b: B) => { const { n, ...r } = b; return r as any; };\nconsole.log(f(new B()));`;
+    return [runs(`view-${i}`, src), stops(`view-${i}-stop`, `${src} f(new D());`, "{ s: 'bs' }\n")];
+  }),
+  stops("view-function", `class B { n = 1; s = "bs"; }\nclass D extends B { d = () => 1; }\nconst f = (b: B) => { const { n, ...r } = b; return r as any; };\nconsole.log(f(new B())); console.log(f(new D()));`, "{ s: 'bs' }\n"),
+  // Copied into an index signature, the rest's keys keep their order, and
+  // the ones that are absent stay so.
+  runs("index-spread", `${IX}const h0: { [k: string]: string | number } = { ...r0 }, h: { [k: string]: string | number } = { ...r }; console.log(h0, h, Object.keys(h));`),
+  runs("index-spread-among", `${IX}const h: { [k: string]: string | number } = { a: 1, ...r, z: 2 }; const m: { [k: string]: string | number } = { ...h, ...r0 }; console.log(h, m); const k: { [k: string]: string | number } = { ...r, s: "q" }; console.log(k);`),
+  runs("index-spread-unknown", `${IX}const h: Record<string, unknown> = { ...r }; console.log(h, JSON.stringify(h));`),
+  runs("index-assign", `${IX}const h: { [k: string]: string | number } = { z: 1 }; Object.assign(h, r0); console.log(h); Object.assign(h, r); console.log(h, Object.keys(h));`),
+  runs("index-assign-read", `${IX}const h: { [k: string]: string | number } = {}; Object.assign(h, r0, r); console.log(h["d"]);`),
+  runs("index-undefined", `${UNDEF}const g = (b: B) => { const { n, ...r } = b; return r; }; const h: { [k: string]: string | number | undefined } = { ...g(new D()) }; console.log(h, { ...h }, g(new B()));`),
+  stops("index-undefined-stop", `${UNDEF.split("const f")[0]}const g = (b: B) => { const { n, ...r } = b; return r; }; const h: { [k: string]: string | number } = { ...g(new B()) }; console.log(h); const k: { [k: string]: string | number } = { ...g(new D()) }; console.log(k);`, "{ s: 'bs' }\n"),
+  stops("index-rest-stop", `${CLASSES.replace(' t = "ts";', "")}const f = (b: B) => { const { n, ...r } = b; return r; };\nlet h: { [k: string]: string | number } = {}, s = ""; const r0 = f(new B()); ({ s, ...h } = r0); console.log(s, h); const r = f(new D()); ({ s, ...h } = r); console.log(h);`, "bs {}\n"),
+  // Assigned onto a typed record.
+  runs("assign-optional", `${IX}const z: { s: string; d?: number } = { s: "q" }; Object.assign(z, r0); console.log(z); Object.assign(z, r); console.log(z.d, z);`),
+  ...([["lacks", "{ s: string; y: number }", "y: 1", "z"], ["requires", "{ s: string; d: number }", "d: 1", "z.d"]] as const).map(([id, t, init, see]) =>
+    stops(`assign-${id}-stop`, `${CLASSES.replace(' t = "ts";', "")}const f = (b: B) => { const { n, ...r } = b; return r; };\nconst z: ${t} = { s: "q", ${init} }; Object.assign(z, f(new B())); console.log(z.s); Object.assign(z, f(new D())); console.log(${see});`, "bs\n")),
+  // A key that holds undefined is a key.
+  runs("undefined-over", `${UNDEF}const base = { s: "0", d: 1 as number | undefined };\nconsole.log({ ...base, ...r1 }); console.log({ ...base, ...r2 });`),
+  runs("undefined-over-print", `${UNDEF}console.log(r1, r2, "d" in r1, "d" in r2, Object.keys(r2)); const { s, ...q } = r2; console.log(q);`),
+
   // The surfaces that list or print the rest's keys.
   runs("print", `${REST}console.log(n, r);`),
   runs("print-nested", `${REST}console.log([r]);`),
@@ -196,3 +268,31 @@ describe("wasm-native: object rest of a class instance (GH #307)", () => {
     await check(row, "wasm-native");
   }, 600_000);
 });
+
+// Read from the IR: the wasm backend cannot build a class that implements an
+// abstract accessor as a field yet (GH #676).
+test("a key the pattern takes through an accessor asks for no slot (GH #307)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "tsinter-gh307-"));
+  try {
+    const entry = join(dir, "main.ts");
+    writeFileSync(entry, `abstract class B { n = 1; s = "bs"; abstract get d(): number; }
+class C extends B { d = 2; }
+class E extends B { get d() { return 3; } e = 1; }
+const f = (b: B) => { const { n, d, ...r } = b; console.log(d, r); };
+f(new C()); f(new E());
+export {};`);
+    await compile(entry, { outPath: join(dir, "p.wasm"), outDir: dir, backend: "wasm", emitIr: true }).catch(() => undefined);
+    const ir = JSON.parse(readFileSync(join(dir, "main.ir.json"), "utf8")) as unknown;
+    const added: string[] = [];
+    const visit = (x: unknown): void => {
+      if (x === null || typeof x !== "object") return;
+      const f = x as { name?: string; added?: boolean };
+      if (f.added === true) added.push(f.name!);
+      Object.values(x).forEach(visit);
+    };
+    visit(ir);
+    expect([...new Set(added)]).toEqual(["e"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 120_000);

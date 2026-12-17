@@ -17,7 +17,8 @@
  * in hold), changed before anything lowers against them. A program whose
  * lowering with the slots does not build keeps the one without them, where
  * the rest stops by name (restKeyRound). */
-import { isUnitType, recordOrderFields, type IrExpr, type IrFunction, type IrRecordShape, type IrType, typeEquals, typeKey } from "../../ir/nodes.js";
+import { isUnitType, recordOrderFields, type IrExpr, type IrFunction, type IrRecordShape, type IrType, type SrcLoc, typeEquals, typeKey } from "../../ir/nodes.js";
+import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { validateModule } from "../../ir/validate/module.js";
 import * as ts from "../ts7/adapter.js";
 import { withUndefinedArm } from "../types/type-queries.js";
@@ -26,6 +27,7 @@ import { copiedByRest } from "./class-rest.js";
 import { orderedShape } from "./record-order/shape.js";
 import type { LowerResult } from "./lower-api.js";
 import type { Lowerer } from "./lowerer.js";
+import { PoisonError } from "./lower-errors.js";
 
 /** A subclass's field its instances have beyond the rest's static class. */
 export interface AddedField {
@@ -147,6 +149,22 @@ export function refuseAddedKeys(L: Lowerer, node: ts.Node, what: string): never 
   return L.unsupported("SC1090", node, `an object spread of a record with keys its type does not declare, ${what}`);
 }
 
+/** Refuses the dynamic view of an optional function field in a pass with
+ * added keys: the view of a union's function arm does not know its key, so
+ * it would print without the name Node gives it. Never reported, as
+ * refuseAddedKeys. */
+export function refuseOptionalFunctionView(L: Lowerer, t: IrType, loc: SrcLoc): void {
+  if (!L.restKeysOn || t.kind !== "union" || !armsOf(L, t).some((a) => a.kind === "func")) return;
+  L.pushDiag(unsupportedDiag("SC1090", loc, "a dynamic view of an optional function field of a record with keys its type does not declare"));
+  throw new PoisonError();
+}
+
+/** Refuses an object rest of a record beside a computed key, which may be one
+ * of the added keys. Never reported, as refuseAddedKeys. */
+export function refuseAddedKeyRest(L: Lowerer, node: ts.Node): never {
+  return L.unsupported("SC1090", node, "an object rest of a record with keys its type does not declare, beside a computed key");
+}
+
 /** The type of one slot for values of types `a` and `b`, or null when one
  * slot cannot hold both: a union of two composites tells its arms apart by
  * their types alone, which are not always enough, and a dynamic value is not
@@ -172,6 +190,7 @@ export function adoptRestKeys(L: Lowerer, keys: RestKeys): void {
     const shape = L.shapes.get(w.shapeId);
     const want = withUndefinedArm(w.type, L.unions);
     if (shape === undefined || want === null || shape.tuple === true || shape.indexValue !== undefined) continue;
+    if (armsOf(L, w.type).some((t) => t.kind === "undefinedT")) L.undefinedAddedKeys.add(`${w.shapeId}\0${w.name}`);
     const slot = shape.fields.find((f) => f.name === w.name);
     if (slot !== undefined) {
       const type = slot.added === true ? joined(L, slot.type, want) : null;
@@ -182,6 +201,19 @@ export function adoptRestKeys(L: Lowerer, keys: RestKeys): void {
     shape.fields.push({ name: w.name, type: want, optional: true, added: true });
     shape.fields.sort((x, y) => (x.name < y.name ? -1 : 1));
   }
+}
+
+/** The walk of a record's own keys for a copy into an index signature of
+ * `slot` values: "declared" when no field was added (the copy's plain walk
+ * stands), "ordered" when one was (the record's own order and presence
+ * decide), or null when an added key can hold undefined, which `slot` does
+ * not take. */
+export function addedKeyWalk(L: Lowerer, shapeId: string, slot: IrType): "declared" | "ordered" | null {
+  const added = L.shapes.get(shapeId)!.fields.filter((f) => f.added === true);
+  if (added.length === 0) return "declared";
+  const takesUndefined = armsOf(L, slot).some((t) => t.kind === "undefinedT" || t.kind === "dyn" || t.kind === "jsval");
+  if (!takesUndefined && added.some((f) => L.undefinedAddedKeys.has(`${shapeId}\0${f.name}`))) return null;
+  return orderedShape(L, shapeId) === null ? null : "ordered";
 }
 
 /** Gives the record literal the slots of the added keys it does not set. */

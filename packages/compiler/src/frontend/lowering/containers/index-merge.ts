@@ -20,6 +20,8 @@ import {
 } from "../../../ir/nodes.js";
 import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { orderedShape } from "../record-order/shape.js";
+import { addedKeyWalk } from "../rest-keys.js";
+import { recordOrderFields } from "../../../ir/nodes.js";
 import { WidthLift } from "../width-lift.js";
 
 /** One contributor of a pure-index-record MERGE literal: a full spread of
@@ -80,7 +82,7 @@ export type IndexMergeContributor =
       const from = L.shapes.get(c.shapeId);
       if (!from || from.tuple) return null;
       if (!from.indexValue) {
-        if (shapeHasReservedFields(from)) return null;
+        if (shapeHasReservedFields(from) || addedKeyWalk(L, c.shapeId, tIv) === null) return null;
         const fields = new Map<string, WidthLift | "dyn">();
         for (const ff of from.fields) {
           const lift = typeEquals(ff.type, tIv)
@@ -195,9 +197,13 @@ export type IndexMergeContributor =
       const sRef = ref(sid, fromT);
       // A FIXED-shape source: each declared field keyed-writes through its
       // own planned lift (absent optionals skip — the unset convention);
-      // no overflow exists to walk.
+      // no overflow exists to walk. One with keys its type does not declare
+      // (GH #307) writes the keys it has, in its own order.
       if (plan.fields !== null) {
-        for (const ff of from.fields) {
+        const ordered = addedKeyWalk(L, plan.shapeId, tIv) === "ordered";
+        const declared: IrStmt[] = [];
+        const each = new Map<string, IrStmt>();
+        for (const ff of ordered ? recordOrderFields(from) : from.fields) {
           const lift = plan.fields.get(ff.name)!;
           const raw: IrExpr = { kind: "recordGet", obj: sRef, shapeId: plan.shapeId, field: ff.name, type: ff.type, loc };
           const utag = ff.type.kind === "union" ? L.armTag(ff.type.unionId, UNDEFINED_T) : -1;
@@ -210,12 +216,22 @@ export type IndexMergeContributor =
             overflowOnly: true,
             loc,
           };
-          body.push(
+          each.set(ff.name, write);
+          declared.push(
             utag >= 0 && ff.type.kind === "union"
               ? { kind: "if", cond: { kind: "unionIsTag", unionId: ff.type.unionId, tag: utag, negated: true, value: raw, type: BOOL, loc }, then: [write], else_: null, loc }
               : write,
           );
         }
+        if (!ordered) {
+          body.push(...declared);
+          return;
+        }
+        body.push(...orderedFieldStmts(L, sRef, plan.shapeId, declared, (f) => [each.get(f.name)!], (lname, type) => {
+          const id = `${lname.slice(1)}.${ci}`;
+          locals.push({ id, name: `${lname.slice(1)}${ci}`, type, mutable: true });
+          return id;
+        }, loc));
         return;
       }
       const fIv = from.indexValue!;

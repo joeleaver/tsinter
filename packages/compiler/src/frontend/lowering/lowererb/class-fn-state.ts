@@ -10,6 +10,7 @@ import type { ThisAs } from "../this-uses.js";
 import type { IrExpr, IrFunction, IrLocal, IrStmt, IrType } from "../../../ir/nodes.js";
 import type { ClassRest } from "../class-rest.js";
 import type { RestKeyWant } from "../rest-keys.js";
+import type { CtorInits } from "../class-construction.js";
 import type { SpecBinding } from "../dyn-arm-spec.js";
 import { ClassInfo, GenericClassInfo } from "../classes/class-info.js";
 import { MixinFnShape } from "../lower-mixins.js";
@@ -120,6 +121,17 @@ export class LowererClassFnState extends LowererModuleState {
   readonly restKeyWants: RestKeyWant[] = [];
   readonly restKeyFlows: { from: IrType; to: IrType; keys: ReadonlySet<string> }[] = [];
   restKeysOn = false;
+  /** GH #307: the added slots (shape id, NUL, key) whose key can be there
+   * and hold undefined, and each `Object.assign` helper's source and target
+   * types (a key its source lacks never reaches the target). */
+  readonly undefinedAddedKeys = new Set<string>();
+  readonly assignFlows: { from: IrType; to: IrType }[] = [];
+  /** GH #307 (class-construction.ts): where each constructor gives the
+   * instance its class's own fields. */
+  readonly ctorInits = new Map<string, CtorInits>();
+  /** The static classes whose instances record how far they are built, and
+   * the hidden field that does (null: some constructor cannot). */
+  readonly builtFields = new Map<string, string | null>();
   /** A judged exit's IR node → the key of its contained slot. */
   readonly dynArmExitNodes = new WeakMap<object, string>();
   /** Bindings and parameters holding the dynamic arm. */

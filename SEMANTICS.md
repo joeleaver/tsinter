@@ -11572,11 +11572,24 @@ object with every own enumerable property the pattern does not take, and
 here a fresh record of the STATIC class's fields. An instance of a subclass
 that adds a field (`b: B` holding a `D extends B { d = 2 }`) has a key its
 static type does not name. Where the program could see that key missing, the
-record type gets a hidden slot for it, which every instance of a class that
-has the field fills, in Node's key order, and which is absent from the
-others. The slot goes with the value: the types the rest is width-copied,
-spread or rested into get it too. It is not part of the type (a declared
-conversion does not ask for it, and no diagnostic shows it).
+record type gets a hidden slot for it. The rest fills the slot, in Node's
+key order, when the instance has the field at that moment; everywhere else
+the slot is absent. Whether a record has the key is kept apart from the
+key's value, so a key that holds `undefined` is still a key to a print, a
+key list, `in`, a spread and a further rest, and a pattern that takes the
+key from a plain record of the same type leaves it out of its rest. The slot
+goes with the value: the types the rest is width-copied, spread or rested
+into get it too. It is not part of the type: a declared conversion does not
+ask for it, and a compile-time diagnostic does not spell it. A run-time stop
+of S115's views can name it, as an optional key of the record's type (`a
+'{ s: string; d?: number }' shared from typed code`).
+
+Being an instance of `D` does not give an object `D`'s fields: they exist
+once its constructor has defined them, after `super()` returned. In a program
+with such a rest the instances record how far they are built (only the
+classes such a rest can meet do), so a rest in a base constructor, in a
+method it calls, or of an instance that leaked from a constructor that threw
+has the keys Node's has.
 
 Where the key cannot be carried, such an instance stops at the rest
 instead, at run time and by name ("an object rest of a 'B' that is a 'D' is
@@ -11590,20 +11603,38 @@ every other instance still gets Node's answer. It is kept for:
   `any`) beside another, or two arrays, records, functions or other objects
   of different types (primitives, and one such type beside them, share a
   slot);
-- a copy that has no place for the key: a tuple or an index signature
-  (`Record<string, number>`), a type that declares the key at another type,
-  or a spread whose result declares every key itself and so keeps no order.
+- an instance whose class was still defining its fields, or had thrown
+  there: some of them exist, and which is not recorded. It stops with its
+  own text ("an object rest of a 'B' whose construction as a 'D' has not
+  finished is not supported: whether it has the field 'e', …"). A class with
+  a field its constructor assigns in its own body (`d: number;` and
+  `this.d = 2`) counts as finished when its constructor returns, since the
+  field holds `undefined` until then, which a `number` slot does not say;
+- `Object.assign` from the rest onto a typed record that has no such key
+  (`{ s: string; y: number }`) or requires it (`d: number`), where Node adds
+  the key or overwrites it;
+- a copy that has no place for the key: a tuple, a type that declares the key
+  at another type, a spread whose result declares every key itself and so
+  keeps no order, or an index signature the rest enters as it is
+  (`const h: Record<string, unknown> = r`), whose values' type does not take
+  the key's (`Record<string, string>` for a number; an added key that can
+  hold `undefined`, where the index signature's type has none), or that is
+  the target of a further rest in an assignment (`({ s, ...h } = r)`). A
+  SPREAD of the rest into an index signature, and `Object.assign` from it
+  onto one, copy the keys the rest has, in its order.
 
 These uses anywhere in a program that widened a record take the slots away
 from the whole program, so each of its rests stops as above: a read or
 write of such a record by a run-time key (`r[k]`); `structuredClone` of it,
-or `Object.assign` from it onto a target that is not a typed record;
+or `Object.assign` from it onto a dynamic target; an object rest of it that
+takes a computed key;
 `Object.values`/`Object.entries` where the key's type does not fit the
 result's; a spread of a record that may be `undefined` over one with the
 same added key; and any other construct that does not build with the key
-there but did without it (printing a key that holds a function). (Those
-keep neither the order nor the absence of an optional key, S091, or need
-the key's type.)
+there but did without it (printing a key that holds a function, or a view in
+`any` or `unknown` of a record whose added key holds a function, an Error, a
+Map or a promise). (Those keep neither the order nor the absence of an
+optional key, S091, or need the key's type or its function's name.)
 
 "Could see" is judged by the rest's binding first: one that only reads
 fields, or is unused, is exact as it is. Any other binding, and a rest with
@@ -11611,7 +11642,8 @@ none, is judged by its record TYPE and the types it is width-copied to, as
 GH #148's spreads of a dynamic value are: a printer, JSON, a key listing, a
 crossing into `any` or `unknown`, a used object rest or another whole-value
 use that reaches a value of one of them, or a copy whose type has a slot the
-rest lacks. Writes to the rest and its identity are exact (it is fresh in
+rest lacks, or an `Object.assign` from it onto a record that has a place for
+the key, or whose own keys a use shows. Writes to the rest and its identity are exact (it is fresh in
 Node too). The ways to keep the key past a stop: narrow the source first
 (`if (b instanceof D)`), or destructure it as `any`. Known cost: the
 judgement counts a use it cannot see through, so a key that cannot be

@@ -3,7 +3,7 @@
 import * as ts from "../../ts7/adapter.js";
 import { recordShapeMismatchDiag } from "../../../diagnostics/registry/type-rules.js";
 import type { Lowerer } from "../lowerer.js";
-import { spreadSnapshotEntry } from "../record-order/copies.js";
+import { hasOwnField, spreadSnapshotEntry } from "../record-order/copies.js";
 import {
   DYN,
   IrExpr,
@@ -229,7 +229,11 @@ export function lowerSpreadMember(L: Lowerer, cx: ObjectLiteralBuild, prop: ts.S
     }
     const at = fields.findIndex((x) => x.name === f.name);
     if (at >= 0) {
-      const present = rawRead.kind === "recordGet" ? spreadFieldPresent(L, rawRead, locOf(prop)) : null;
+      // (GH #307: with added keys about, an optional key may be there and
+      // hold undefined, which Node copies.)
+      const present = rawRead.kind !== "recordGet" ? null
+        : L.restKeysOn && f.optional === true ? hasOwnField(L, rawRead.obj, rawRead.shapeId, f.name, locOf(prop))
+        : spreadFieldPresent(L, rawRead, locOf(prop));
       const earlier = fields[at]!.value;
       if (present !== null) {
         const lit = earlier.kind === "numLit" || earlier.kind === "strLit" || earlier.kind === "boolLit" || earlier.kind === "ternary" || earlier.kind === "seqExpr";

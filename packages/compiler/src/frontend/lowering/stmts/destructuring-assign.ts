@@ -460,7 +460,7 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
           })),
           type: { kind: "record", shapeId: restShapeId },
           loc: locOf(prop),
-        }, restShapeId, { kind: "varRef", localId: tmp.id, type: srcType, loc: locOf(prop) }, srcType.shapeId, locOf(prop)); // GH #132
+        }, restShapeId, { kind: "varRef", localId: tmp.id, type: srcType, loc: locOf(prop) }, srcType.shapeId, locOf(prop), consumed); // GH #132
         if (!ts.isIdentifier(restTo)) {
           // `({ a, ...box.rest } = src)` — the rest packs identically and
           // lands through the property/element write machinery.

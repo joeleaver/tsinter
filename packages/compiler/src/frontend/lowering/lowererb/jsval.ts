@@ -29,7 +29,7 @@ import { dynboxClosure } from "../width-instances.js";
 import { jsvalIn } from "../island/marshal-in.js";
 import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { orderedShape } from "../record-order/shape.js";
-import { locText } from "../lower-errors.js";
+import { PoisonError } from "../lower-errors.js";
 import { fnProtoOfValueNode } from "../fn-box-facts.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -190,7 +190,10 @@ export const lwJsvalPart = {
       const info = this.classes.get(e.type.className);
       why = ` (class ${e.type.className}: ${!this.sharedDynamic ? "not the one-world lowering" : info === undefined ? "no class info" : info.decl === null ? "no declaration" : "a builtin-backed class"})`;
     }
-    throw new Error(`lowerer bug: jsvalLiftExpr of unliftable ${e.type.kind} '${this.fmt(e.type)}'${why} [at ${locText(this, loc)}]`);
+    // A value the crossing's own check did not look at: a field of a viewed
+    // record, at any depth.
+    this.pushDiag(unsupportedDiag("SC1090", loc, `a '${this.fmt(e.type)}' inside a value crossing into dynamic code has no dynamic form yet${why}`));
+    throw new PoisonError();
   },
 
   /** Interned `%jsin.union.<n>(u)` — the runtime tag switch marshaling a
