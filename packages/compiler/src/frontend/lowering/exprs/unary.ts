@@ -51,12 +51,10 @@ export function lowerPrefixUnary(L: Lowerer, expr: ts.PrefixUnaryExpression): Ir
         }
         if (operand.type.kind === "bigint") return lowerBigUnaryPlus(operand, loc);
         // A checked-dynamic operand (a JavaScript source's `any`, moment's
-        // `+posNegDuration > 0`): plain ToNumber — the dyn tree's own
-        // conversion (undefined NaN, null 0, booleans 1/0, strings by the
-        // StringNumericLiteral grammar). Not `Number(x)`'s lowering: that is
-        // `dyn.numberCall`, ToNumeric and then a BigInt to its Number, where
-        // `+` on a BigInt throws. Where the program can hold a bigint, the
-        // island's `+` (Node's TypeError on one).
+        // `+posNegDuration > 0`): ToNumber, as `Number(x)` lowers it — the
+        // dyn tree's own conversion (undefined NaN, null 0, booleans 1/0,
+        // strings by the StringNumericLiteral grammar). Where the program
+        // can hold a bigint, the island's `+` (Node's TypeError on one).
         if (operand.type.kind === "dyn") {
           if (L.sharedDynamic && L.bigWiden) {
             return { kind: "jsOp", op: "plus", args: [L.jsvalIn(operand, expr.operand)], type: JSVAL, loc };
