@@ -4,6 +4,7 @@
 import { extrasCoreKeys, extrasGrew, notedExtrasCores } from "./array-extras/live.js";
 import { orderedShape } from "./record-order/shape.js";
 import { notedKeyedIndex } from "./record-attrs/live.js";
+import { noteLiteralExits } from "./record-order/exits.js";
 import { grownOrderShapes } from "./record-order/live.js";
 import * as ts from "../ts7/adapter.js";
 import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
@@ -196,6 +197,7 @@ function lowerSetUp(
       // A spread literal whose key order its shape cannot answer
       // (record-order/live.ts): lower again with the order slot.
       // (the module's list copies the shapes of prototype literals)
+      if (l.sharedDynamic && !l.engine && lowered !== null) noteLiteralExits(l, lowered);
       const grown = grownOrderShapes(l, orderLive, [...l.shapes.shapes, ...(lowered?.records ?? [])], (s) => orderedShape(l, s.id) !== null);
       if (grown !== null) {
         orderLive = grown;

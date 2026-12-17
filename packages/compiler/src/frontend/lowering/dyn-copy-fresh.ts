@@ -170,7 +170,13 @@ export function uniqueDyn(cx: DynJudgeCx, e: IrExpr | undefined, fn: string, dep
       return uniqueDyn(cx, e.value, fn, depth + 1);
     case "seqExpr":
       return uniqueDyn(cx, e.result, fn, depth + 1);
+    case "ternary":
+      return uniqueDyn(cx, e.then, fn, depth + 1) && uniqueDyn(cx, e.else_, fn, depth + 1);
+    case "logical":
+    case "nullish":
+      return uniqueDyn(cx, e.left, fn, depth + 1) && uniqueDyn(cx, e.right, fn, depth + 1);
     case "jsOp":
+      if (e.op === "undefLit" || e.op === "nullLit") return true;
       // An island literal of such values (its marshaled keys are
       // strings), a member of one, or a spread completion onto one.
       if (e.op === "arrLit" || e.op === "objLit") return e.args.every((x) => uniqueDyn(cx, x, fn, depth + 1));

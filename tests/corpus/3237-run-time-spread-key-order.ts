@@ -113,3 +113,24 @@ function g<T>(o: T): T[] { return [o]; }
   const rec: Record<string, number | string> = { q: 1 }; Object.assign(rec, s); console.log(rec);
   const any: any = { f: 1 }; Object.assign(any, s); console.log(any);
 }
+{ // a literal handed on by an expression into an any or unknown slot, wherever the slot is
+  interface T { t1: number; t2: string }
+  const src: T = { t2: "b", t1: 1 }, keep: T = { t1: 7, t2: "k" }, on = src.t1 === 1, off = !on;
+  const none = (): T | null => (on ? null : keep), some = (): T | null => (on ? keep : null);
+  const show = (n: string, v: any): void => { v.add = 1; console.log(n, Object.keys(v).join(), JSON.stringify(v), v); };
+  const i: { w: any } = { w: on ? { ...src } : null }; show("property", i.w);
+  const u: { n: number; w: unknown } = { n: 1, w: on ? { ...src, k: 1 } : null }; show("unknown property", u.w);
+  const d: { n: number; d: { w: any } } = { n: 1, d: { w: off ? null : { k: 0, t: on ? [{ ...src }] : 5 } } };
+  show("nested", d.d.w); show("nested element", d.d.w.t[0]);
+  const l: { w: any }[] = [{ w: on ? { ...src } : "s" }]; show("element", l[0]!.w);
+  const f = (o: { w: any }): any => o.w; show("argument", f({ w: on ? (off ? 1 : { ...src }) : null }));
+  const r = (): { w: unknown } => ({ w: none() ?? { ...src } }); show("return", r().w);
+  const o: { w: any } = { w: none() || { ...src } }; show("or", o.w);
+  const a: { w: any } = { w: on && { ...src } }; show("and", a.w);
+  const c: { w: any } = { w: 0 }; c.w = (on ? { ...src } : null)!; show("assignment", c.w);
+  const t: [number, any] = [1, on ? { ...src } : null]; show("tuple", t[1]);
+  const two: { w: any } = { w: off ? { ...src, j: 1 } : { ...keep, k: 2 } }; show("two", two.w);
+  const k: { w: any } = { w: off ? { ...src } : keep }; k.w.t2 = "w"; console.log(k.w === keep, keep.t2, k);
+  const n: { w: any } = { w: some() ?? { ...src } }; keep.t1 = 8; console.log(n.w === keep, n);
+  console.log(src, i, u, l, i.w === src);
+}

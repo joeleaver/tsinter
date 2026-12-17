@@ -3937,9 +3937,11 @@ index-signature record a spread copies its source's keys and values where it sta
 writes the source changes nothing), and a conditional spread's key is there exactly when its condition
 held, an undefined value included. A spread literal lifted into an `any` slot, at the top or nested in
 another literal, is the dynamic object Node builds (S115 (a)), its keys created in the order the run
-finds; it is never a fixed-shape view, so it takes added keys. `c ? { ...b } : null` in such a slot is
-the same. On all of these a plain literal
-answers its spelling, and a checked conversion (the `structuredClone` round trip, `JSON.parse(s) as T`)
+finds; it is never a fixed-shape view, so it takes added keys. That holds through every expression that
+only hands a value on (`c ? { ...b } : null`, `x && { ...b }`, `x || { ...b }`, `x ?? { ...b }`, a comma's
+last operand, parentheses, a cast), in every such slot, also a property declared `any` or `unknown` of a
+typed record: the operand that is a literal is the dynamic object, and the operand that is a record
+bound elsewhere stays that record (S115). On all of these a plain literal answers its spelling, and a checked conversion (the `structuredClone` round trip, `JSON.parse(s) as T`)
 keeps the source's order. A spread literal whose shape can have no slot (a get/set accessor, an optional
 field that only ever holds undefined) and whose order is not the shape's refuses by name (SC1090). What
 stays of this entry: a literal WITHOUT spreads, of a shape with no slot that no spread reads, answers the
