@@ -15,7 +15,6 @@ import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { provablyPresentOperand } from "./comparisons.js";
 import { boolArmOnlyFalse } from "./conditional.js";
 import { bindOnce } from "./operands.js";
-import { andOfUnion } from "./logical-union.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 
 // `&&` / `||` in VALUE position: JS value semantics, the result an
@@ -137,16 +136,6 @@ export function lowerLogicalAndOr(
     // re-tagged union) stays fenced — in CONDITION position those
     // shapes lower through lowerCondition's bool descent instead.
     const target = L.mapTypeOf(L.typeOf(expr));
-    // `u && X` whose result leaves out u's always-truthy arms
-    // (logical-union.ts): the shared shape below would coerce them.
-    if (
-      op === ts.SyntaxKind.AmpersandAmpersandToken &&
-      left.type.kind === "union" &&
-      !(target?.kind === "union" && (typeEquals(left.type, target) || L.unionRetagMappable(left.type.unionId, target.unionId)))
-    ) {
-      const and = andOfUnion(L, expr, left, right, target, loc);
-      if (and !== null) return and;
-    }
     if (target?.kind === "union") {
       // `||` whose left does NOT fit the result union: the checker built
       // that result by DROPPING the left's falsy arms (`process.env.X ||

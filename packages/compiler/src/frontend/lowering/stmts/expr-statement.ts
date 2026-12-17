@@ -1,6 +1,5 @@
 /* Expression statements (lowerExprStatement) and the void-ternary
  * statement form. */
-import { lowerUnionFieldWrite } from "../exprs/union-field-write.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { lowerYieldStarStatement } from "../lower-generators.js";
@@ -435,12 +434,6 @@ import { lowerClassIntegrityStatement } from "../integrity-classes.js";
           if (target) {
             const value = L.lowerExprExpecting(expr.right, target.fieldType);
             return L.fieldSetStmt(target, value, locOf(expr), expr.left);
-          }
-          // A member every arm of a record union shares (union-field-write.ts).
-          {
-            const right = expr.right;
-            const viaUnion = lowerUnionFieldWrite(L, expr.left, (_cur, ft) => L.lowerExprExpecting(right, ft), locOf(expr));
-            if (viaUnion) return viaUnion;
           }
           // `e.code = v` on a typed error: an own property of its
           // encoding, as in Node (GH #193, typed-error-dyn.ts).

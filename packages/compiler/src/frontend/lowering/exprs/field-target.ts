@@ -13,7 +13,6 @@ import { probeLowerDyn } from "./probes.js";
 import { ensureConcatString } from "./to-string.js";
 import { asDynOperand } from "./unary.js";
 import { undefPlusGuard } from "./undef-values.js";
-import { lowerUnionFieldWrite } from "./union-field-write.js";
 import { fitsIndexValue, isDataProperty } from "../../types/keyed-index.js";
 
 /** An assignable `obj.field` target — a class field, a record field, or a
@@ -478,14 +477,7 @@ function isWriteTarget(access: ts.PropertyAccessExpression): boolean {
     const targetOf = (): FieldTarget | null =>
       ts.isPropertyAccessExpression(access) ? L.fieldTarget(access) : symbolFieldTarget(L, access);
     const target = targetOf();
-    if (!target) {
-      // A member every arm of a record union shares (union-field-write.ts).
-      const viaUnion = ts.isPropertyAccessExpression(access)
-        ? lowerUnionFieldWrite(L, access, (cur, ft) => compoundValue(L, access, op, rhsNode, ft, cur(), false, loc), loc)
-        : null;
-      if (viaUnion) return viaUnion;
-      L.unsupported("SC1090", access, "compound assignment to unsupported field targets");
-    }
+    if (!target) L.unsupported("SC1090", access, "compound assignment to unsupported field targets");
     // Through an accessor target this desugars to get, op, set — with the
     // receiver an identifier/this, the observable order matches JS exactly:
     // getter, rhs side effects, setter (verified against Node).
@@ -494,76 +486,57 @@ function isWriteTarget(access: ts.PropertyAccessExpression): boolean {
     // the same checked arm, and the result goes back as the island value.
     const islandField = L.sharedDynamic && target.fieldType.kind === "jsval";
     const read0 = L.fieldGetExpr(target, locOf(access), access);
-    const value = compoundValue(L, access, op, rhsNode, target.fieldType, read0, islandField, loc);
+    const read = islandField ? asDynOperand(read0) : read0;
+    const rhs0: IrExpr = rhsNode
+      ? L.lowerExpr(rhsNode)
+      : target.fieldType.kind === "bigint"
+        ? bigLitOf(1n, loc)
+        : { kind: "numLit", value: 1, type: F64, loc };
+    const rhs = islandField ? asDynOperand(rhs0) : rhs0;
+    const fieldKind = islandField ? "dyn" : target.fieldType.kind;
+    let value: IrExpr;
+    if (op === "+" && target.fieldType.kind === "string") {
+      value = undefPlusGuard(L, read, rhs, loc, (l, r) => ({ kind: "strConcat", left: l, right: ensureConcatString(L, r, rhsNode ?? access), type: STRING, loc }));
+    } else if (target.fieldType.kind === "f64" && rhs.type.kind === "f64") {
+      value = { kind: "bin", op, left: read, right: rhs, type: F64, loc };
+    } else if (target.fieldType.kind === "bigint" && rhs.type.kind === "bigint" && bigArith(op, read, rhs, loc) !== null) {
+      value = bigArith(op, read, rhs, loc)!;
+    } else if (
+      fieldKind === "dyn" &&
+      isJsSourceFile(access.getSourceFile()) &&
+      (op === "+" || op === "-" || op === "*" || op === "/" || op === "%" || op === "**")
+    ) {
+      // CHECKED-DYNAMIC fields (implicit-any ctor assignments —
+      // countdown.js's `this[kLimit]` shape with a plain name) follow the
+      // JS dyn-operand binary stance: arithmetic CHECKS the dyn side to
+      // number (dynCheck — the catchable TypeError, never a silent
+      // ToNumber; SEMANTICS.md) and computes natively; the result boxes
+      // back into the field's dyn slot. `+=` with a string RHS is the
+      // string-context read: check to string, concat, box back.
+      const checkNum = (e: IrExpr): IrExpr =>
+        e.type.kind === "dyn" ? { kind: "dynCheck", value: e, type: F64, loc: e.loc } : e;
+      if (op === "+" && rhs.type.kind === "string") {
+        const concat: IrExpr = {
+          kind: "strConcat",
+          // String-context read: JS's String(unknown) over the field —
+          // the JS-exact dyn walker, never a checked cast — with `+`'s
+          // DEFAULT hint (GH #134).
+          left: { kind: "toString", operand: read, hint: "default", type: STRING, loc },
+          right: rhs,
+          type: STRING,
+          loc,
+        };
+        value = { kind: "dynFrom", value: concat, type: DYN, loc };
+      } else if (rhs.type.kind === "f64" || rhs.type.kind === "dyn") {
+        const bin: IrExpr = { kind: "bin", op, left: checkNum(read), right: checkNum(rhs), type: F64, loc };
+        value = { kind: "dynFrom", value: bin, type: DYN, loc };
+      } else {
+        L.unsupported("SC1043", access);
+      }
+    } else {
+      L.unsupported("SC1043", access);
+    }
     // Second, independent evaluation of the (side-effect-free) receiver.
     const target2 = targetOf()!;
     return L.fieldSetStmt(target2, islandField ? L.jsvalIn(value, access) : value, loc, access);
   }
-
-/** The value `obj.f op= e` (`obj.f++` with `rhsNode` null ≡ 1) writes,
- * from `read0`, the member's current value of type `fieldType`
- * (`islandField`: an island-typed field, whose value goes back as the
- * island value). lowerFieldCompound's, and the record-union write's
- * (union-field-write.ts). */
-function compoundValue(
-  L: Lowerer,
-  access: ts.PropertyAccessExpression | ts.ElementAccessExpression,
-  op: CompoundOp,
-  rhsNode: ts.Expression | null,
-  fieldType: IrType,
-  read0: IrExpr,
-  islandField: boolean,
-  loc: SrcLoc,
-): IrExpr {
-  const read = islandField ? asDynOperand(read0) : read0;
-  const rhs0: IrExpr = rhsNode
-    ? L.lowerExpr(rhsNode)
-    : fieldType.kind === "bigint"
-      ? bigLitOf(1n, loc)
-      : { kind: "numLit", value: 1, type: F64, loc };
-  const rhs = islandField ? asDynOperand(rhs0) : rhs0;
-  const fieldKind = islandField ? "dyn" : fieldType.kind;
-  let value: IrExpr;
-  if (op === "+" && fieldType.kind === "string") {
-    value = undefPlusGuard(L, read, rhs, loc, (l, r) => ({ kind: "strConcat", left: l, right: ensureConcatString(L, r, rhsNode ?? access), type: STRING, loc }));
-  } else if (fieldType.kind === "f64" && rhs.type.kind === "f64") {
-    value = { kind: "bin", op, left: read, right: rhs, type: F64, loc };
-  } else if (fieldType.kind === "bigint" && rhs.type.kind === "bigint" && bigArith(op, read, rhs, loc) !== null) {
-    value = bigArith(op, read, rhs, loc)!;
-  } else if (
-    fieldKind === "dyn" &&
-    isJsSourceFile(access.getSourceFile()) &&
-    (op === "+" || op === "-" || op === "*" || op === "/" || op === "%" || op === "**")
-  ) {
-    // CHECKED-DYNAMIC fields (implicit-any ctor assignments —
-    // countdown.js's `this[kLimit]` shape with a plain name) follow the
-    // JS dyn-operand binary stance: arithmetic CHECKS the dyn side to
-    // number (dynCheck — the catchable TypeError, never a silent
-    // ToNumber; SEMANTICS.md) and computes natively; the result boxes
-    // back into the field's dyn slot. `+=` with a string RHS is the
-    // string-context read: check to string, concat, box back.
-    const checkNum = (e: IrExpr): IrExpr =>
-      e.type.kind === "dyn" ? { kind: "dynCheck", value: e, type: F64, loc: e.loc } : e;
-    if (op === "+" && rhs.type.kind === "string") {
-      const concat: IrExpr = {
-        kind: "strConcat",
-        // String-context read: JS's String(unknown) over the field —
-        // the JS-exact dyn walker, never a checked cast — with `+`'s
-        // DEFAULT hint (GH #134).
-        left: { kind: "toString", operand: read, hint: "default", type: STRING, loc },
-        right: rhs,
-        type: STRING,
-        loc,
-      };
-      value = { kind: "dynFrom", value: concat, type: DYN, loc };
-    } else if (rhs.type.kind === "f64" || rhs.type.kind === "dyn") {
-      const bin: IrExpr = { kind: "bin", op, left: checkNum(read), right: checkNum(rhs), type: F64, loc };
-      value = { kind: "dynFrom", value: bin, type: DYN, loc };
-    } else {
-      L.unsupported("SC1043", access);
-    }
-  } else {
-    L.unsupported("SC1043", access);
-  }
-  return value;
-}

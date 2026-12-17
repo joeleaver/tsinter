@@ -9324,12 +9324,6 @@
    ],
    "diags": []
   },
-  "<repo>/tests/corpus/3210-union-value-lowerings.ts": {
-   "order": [
-    "<repo>/tests/corpus/3210-union-value-lowerings.ts"
-   ],
-   "diags": []
-  },
   "<repo>/tests/corpus/3188-flatmap-tuple-returns.ts": {
    "order": [
     "<repo>/tests/corpus/3188-flatmap-tuple-returns.ts"
