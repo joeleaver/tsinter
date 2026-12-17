@@ -9330,6 +9330,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3214-optional-chain-union.ts": {
+   "order": [
+    "<repo>/tests/corpus/3214-optional-chain-union.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/3188-flatmap-tuple-returns.ts": {
    "order": [
     "<repo>/tests/corpus/3188-flatmap-tuple-returns.ts"
