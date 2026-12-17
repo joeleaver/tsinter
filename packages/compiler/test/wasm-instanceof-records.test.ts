@@ -30,6 +30,37 @@ function ask(p: Obj | null): string {
 }
 `;
 
+/** A guard whose operand stays dynamic where the class is asked: these
+ * programs build without any answer over a record, so I keeps its record
+ * however else its values come in (class-question-rounds.ts). */
+const GUARD = `export {};
+interface I { name: string }
+class C implements I { name = "c"; hidden = 2; }
+function isI(x: unknown): x is I { return typeof x === "object" && x !== null && "name" in x; }
+function show(p: I): string { return "show " + p.name; }
+function f(x: unknown): string { if (!isI(x)) return "-"; if (x instanceof C) return "C" + x.hidden; return x.name; }
+const last = (): void => { console.log(f(new C()), f({ name: "q" }), f(3)); };
+`;
+
+/** The same interface, its own record asked. */
+const ASKED = `export {};
+interface I { name: string }
+class C implements I { name = "c"; hidden = 2; }
+function isI(x: unknown): x is I { return typeof x === "object" && x !== null && "name" in x; }
+const ask = (x: I): string => x instanceof C ? "C" + x.hidden : "r" + x.name;
+`;
+
+/** A union's one class, and two subclasses of one layout. */
+const STALE = `export {};
+class A { name = "a"; m(): string { return "A"; } }
+class B extends A { b = 7; override m(): string { return "B"; } }
+class B2 extends A { c = 8; override m(): string { return "B2"; } }
+interface R { r: string }
+type V = A | R | string | null;
+`;
+const CLASS_STOP = /a value narrowed or asserted to class 'B' is an instance of another class.*S122/s;
+const ARM_STOP = /a value narrowed to one member of a union holds another member.*S122/s;
+
 const ROWS: Row[] = [
   // A typed copy whose class is asked (S125 (b)).
   { id: "t01-local", src: `${A}const r: R = new A(); const u: R | S = r;\nconsole.log(u instanceof A);`, refuses: /SC1090/ },
@@ -70,6 +101,36 @@ const ROWS: Row[] = [
     id: "s04-per-call",
     src: `${DATA}class H { name = "h"; }\nfunction is(p: Obj): string { return p instanceof G ? "g" : "other " + p.name; }\nconst d = JSON.parse('{"name":"j"}') as Obj;\nconsole.log(is(new G("a")), is(new H()), is({ name: "lit" }), is(d), d.name);`,
   },
+  // Programs that built before records could be asked: unchanged, by every
+  // way a value that is no C enters I.
+  { id: "b01-guard-argument", src: `${GUARD}function g(x: unknown): string { if (isI(x)) { if (x instanceof C) return "C" + x.hidden; return show(x); } return "-"; }\nconsole.log(g(new C()), g({ name: "q" }), g(3));` },
+  { id: "b02-guard-local", src: `${GUARD}function g(x: unknown): string { if (isI(x)) { if (x instanceof C) return "C" + x.hidden; const i: I = x; return i.name; } return "-"; }\nconsole.log(g(new C()), g({ name: "q" }), g(3));` },
+  { id: "b03-unreached", src: `${GUARD}function never(x: I): boolean { return x instanceof C; }\nconst raw = { name: "r" }; const mk = () => raw;\nconst g: () => I = mk; const ps: { i: I } = { i: raw };\nconsole.log(show(g()), show(ps.i));` },
+  { id: "b04-function-result", src: `${GUARD}const g: () => { name: string } = () => ({ name: "r" }); const h: () => I = g;\nconsole.log(show(h())); last();` },
+  { id: "b05-nested-field", src: `${GUARD}const src = { i: { name: "s" }, n: 1 }; const w: { i: I; n: number } = src;\nconsole.log(show(w.i)); last();` },
+  { id: "b06-map", src: `${GUARD}const m = new Map<string, { name: string }>([["a", { name: "m" }]]); const r: Map<string, I> = m;\nconsole.log(show(r.get("a")!)); last();` },
+  { id: "b07-json-nested", src: `${GUARD}interface Doc { items: I[]; main: I }\nconst d = JSON.parse('{"items":[{"name":"j"}],"main":{"name":"mm"}}') as Doc;\nconsole.log(show(d.main), d.items.map(show)); last();` },
+  { id: "b08-json-array", src: `${GUARD}const rows: I[] = JSON.parse('[{"name":"j"}]'); for (const r of rows) console.log(show(r), r);\nlast();` },
+  { id: "b09-async", src: `${GUARD}const name = "sh"; const i = { name }; const box: { i: I } = { i };\nasync function p(): Promise<I> { return { name: "pr" }; }\nconsole.log(show(box.i)); p().then((v) => console.log(show(v))); last();` },
+  { id: "b10-per-call", src: `${GUARD}const own = (x: I): string => x.name;\nfunction per(x: I): string { return x instanceof C ? "C" + x.hidden : x.name; }\nconst raw = { name: "r" }; const ps: { i: I } = { i: raw };\nconsole.log(per(new C()), own(ps.i)); last();` },
+  // A predicate that lies: the narrowed name still reads the whole union.
+  { id: "b11-lying-guard", src: `${STALE}function isB(v: A | R): v is B { return true; }\nconst q = new A();\nfunction g(v: A | R): boolean { if (isB(v)) { const t: A | R = v; return t === q; } return false; }\nconsole.log(g(q), g(new B()));` },
+  // Refused before and now: the copy out of the dynamic value is the blocker.
+  { id: "b12-guard-pushed", src: `${GUARD}const items: I[] = [];\nfunction g(x: unknown): void { if (isI(x) && !(x instanceof C)) items.push(x); }\ng(new C()); g({ name: "q" }); console.log(items.length, items[0]!.name);`, refuses: /SC1090/ },
+  // I's record is asked, and other values reach it the same ways: no C ever
+  // does, so the record answers.
+  { id: "a01-guard", src: `${ASKED}const f = (x: unknown): string => isI(x) ? ask(x) : "-";\nconsole.log(f({ name: "q" }), f(3));` },
+  { id: "a02-routes", src: `${ASKED}const g: () => { name: string } = () => ({ name: "r" }); const h: () => I = g;\nconst src = { i: { name: "s" }, n: 1 }; const w: { i: I; n: number } = src;\nconst m = new Map<string, { name: string }>([["a", { name: "m" }]]); const r: Map<string, I> = m;\ninterface Doc { items: I[]; main: I }\nconst d = JSON.parse('{"items":[{"name":"j"}],"main":{"name":"mm"}}') as Doc;\nconsole.log(ask(h()), ask(w.i), ask(r.get("a")!), ask(d.main), d.items.map(ask));` },
+  { id: "a03-function-result", src: `${ASKED}const g: () => { name: string } = () => ({ name: "r" }); const h: () => I = g;\nconsole.log(ask(h()));` },
+  // A value narrowed to a subclass, then replaced by a write the checker
+  // does not track: S122's named stop, never a trap or the old class's
+  // member (Node reads the new value).
+  { id: "n01-record", src: `${STALE}function f(v: V): string { let w = v; const put = (n: V): void => { w = n; }; if (w instanceof B) { put({ r: "x" }); return "b" + w.b; } return "-"; }\nconsole.log(f(new A()));\nconsole.log(f(new B()));`, fence: { stdout: "-\n", text: ARM_STOP } },
+  { id: "n02-base-instance", src: `${STALE}function f(v: V): string { let w = v; const put = (n: V): void => { w = n; }; if (w instanceof B) { put(new A()); return "b" + w.b; } return "-"; }\nconsole.log(f(new A()));\nconsole.log(f(new B()));`, fence: { stdout: "-\n", text: CLASS_STOP } },
+  { id: "n03-same-layout", src: `${STALE}function f(v: V): string { let w = v; const put = (n: V): void => { w = n; }; if (w instanceof B) { put(new B2()); return w.m() + w.b; } return "-"; }\nconsole.log(f(new B2()));\nconsole.log(f(new B()));`, fence: { stdout: "-\n", text: CLASS_STOP } },
+  { id: "n04-null-folded", src: `${STALE}function f(v: V): string { let w = v; const put = (n: V): void => { w = n; }; if (w instanceof B) { put(null); return w === null ? "null" : "b" + w.b; } return "-"; }\nconsole.log(f(null));\nconsole.log(f(new B()));`, fence: { stdout: "-\n", text: ARM_STOP } },
+  { id: "n05-data-interface", src: `${STALE}interface Part { readonly name: string }\nabstract class P implements Part { name = "p"; }\nclass B3 extends P { b = 1; }\nclass B4 extends P { c = 2; }\nfunction f(v: Part): string { let w = v; const put = (n: Part): void => { w = n; }; if (w instanceof B3) { put(new B4()); return "b" + w.b; } return "-"; }\nconsole.log(f(new B4()));\nconsole.log(f(new B3()));`, fence: { stdout: "-\n", text: /asserted to class 'B3'.*S122/s } },
+  { id: "n06-same-class", src: `${STALE}function f(v: V): string { let w = v; const put = (n: V): void => { w = n; }; if (w instanceof B) { const n = new B(); n.b = 9; put(n); return w.m() + w.b; } return "-"; }\nconsole.log(f(new A()), f(new B()));` },
   // Still refused: the class's own Symbol.hasInstance decides (GH #68,
   // #230), and a class that extends a builtin.
   { id: "h01-has-instance", src: `${A}class H { static [Symbol.hasInstance](v: unknown): boolean { return true; } h = 1; }\nfunction f(p: R | H | null): boolean { return p instanceof H; }\nconsole.log(f({ name: "lit" }), f(null));`, refuses: /SC1090/ },
@@ -77,6 +138,9 @@ const ROWS: Row[] = [
   // `#x in v` is the same question of a record arm.
   { id: "p01-private-in", src: `export {};\nclass A { #x = 1; tag = "a"; static has(v: { tag: string } | number): boolean { return typeof v === "object" && #x in v; } }\nconsole.log(A.has(new A()));`, refuses: /SC1090/ },
   { id: "p02-private-in-record", src: `export {};\nclass A { #x = 1; tag = "a"; static has(v: { tag: string }): boolean { return #x in v; } }\nconst r: { tag: string } = new A();\nconsole.log(A.has(r));`, refuses: /SC1090/ },
+  // ... and Node's TypeError over a primitive a cast let through.
+  { id: "p03-cast-primitive", src: `export {};\ninterface R { r: string }\ntype V = P | R | string | number | null | undefined | boolean;\nclass P { #x = 1; static a(v: any): boolean { return #x in v; } static b(v: unknown): boolean { return #x in (v as object); } static c(v: V): boolean { return #x in (v as P | R); } }\nconst vs: V[] = [new P(), { r: "" }, "s", "", 3.5, null, undefined, true];\nfor (const f of [(v: V) => P.a(v), (v: V) => P.b(v), (v: V) => P.c(v)]) for (const v of vs) try { console.log(f(v)); } catch (e) { console.log(String(e)); }` },
+  { id: "p04-object", src: `export {};\nclass P { #x = 1; static b(v: object): boolean { return #x in v; } }\nconst s: any = "s"; const n: any = null;\nfor (const v of [new P(), { r: "" }, s, n]) try { console.log(P.b(v)); } catch (e) { console.log(String(e)); }` },
   // `in` where the class's declaration does not decide the key.
   { id: "k01-subclass-key", src: `${A}class B extends A { w = 3; }\nconst vs: (A | S)[] = [new A(), new B(), { s: "" }];\nconsole.log(vs.map((v) => "w" in v));`, refuses: /SC1090/ },
   { id: "k02-declare-field", src: `${A}class D { declare z: number; x = 1; }\nconst d = new D(); d.z = 3;\nconst vs: (D | S)[] = [d, { s: "" }];\nconsole.log(vs.map((v) => "z" in v));`, refuses: /SC1090/ },

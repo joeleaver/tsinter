@@ -51,3 +51,21 @@ class C1 extends Base { c = 1; }
 class C2 extends Base { d = 2; }
 const kind = (p: Part): string => p instanceof C1 ? "c1:" + p.c : p instanceof C2 ? "c2:" + p.d : p instanceof Base ? "base" : "none";
 console.log(kind(new C1()), kind(new C2()));
+// Identity through Set and Map keys, before and after narrowing.
+{
+  const a = new Spawned("1", "a", 1), b = new Deep("2", "b", 2), twin = new Spawned("1", "a", 1);
+  const seen = new Set<Copy>([a, b, a]);
+  const ids = new Map<Copy, number>([[a, 10], [b, 20]]);
+  const look = (c: Copy): string => {
+    const has = seen.has(c), id = ids.get(c);
+    if (c instanceof Deep) return `deep ${has} ${id} ${c === b} ${seen.has(c)} ${ids.get(c)} ${c.twice()}`;
+    if (c instanceof Spawned) return `spawned ${has} ${id} ${c === a} ${seen.has(c)} ${ids.get(c)} ${Spawned.idOf(c)}`;
+    return "none";
+  };
+  console.log(seen.size, look(a), look(b), look(twin));
+  for (const c of seen) console.log(c instanceof Deep, c === a, c === b, ids.get(c));
+  for (const [k, v] of ids) console.log(k instanceof Deep ? k.twice() : "-", v, k === a);
+  const out = new Set<Spawned>();
+  for (const c of seen) if (c instanceof Spawned) out.add(c);
+  console.log(out.size, out.has(a), out.has(b), out.has(twin));
+}

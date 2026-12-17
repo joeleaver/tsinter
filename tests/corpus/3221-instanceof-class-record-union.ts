@@ -81,3 +81,28 @@ for (const v of vals) { try { console.log(thing.set(v)); } catch (e) { console.l
 for (const v of vals) console.log(Thing.stale(thing), Thing.stale2(thing, v));
 let asked = 0;
 console.log(Thing.rec({ tag: "q" }), Thing.once(() => { asked++; return thing; }), Thing.once(() => { asked++; return { tag: "" }; }), asked);
+// Identity of what the test leaves, through Set and Map keys.
+interface KeyRec { r: string }
+class KeyBase { name = "a"; }
+class KeySub extends KeyBase { b = 1; }
+type Key = KeyBase | KeyRec | string | null;
+{
+  const a = new KeyBase(), b = new KeySub(), r: KeyRec = { r: "r" }, r2: KeyRec = { r: "r" };
+  const us: Key[] = [a, b, r, r2, "s", null];
+  const set = new Set<Key>(us), map = new Map<Key, number>();
+  us.forEach((u, i) => { map.set(u, i); });
+  const as = new Set<KeyBase>([a, b]), bm = new Map<KeySub, string>([[b, "B"]]), rs = new Set<KeyRec>([r]);
+  for (const u of us) {
+    let s = `${set.has(u)} ${map.get(u)} `;
+    if (u instanceof KeySub) s += `B ${u === b} ${as.has(u)} ${bm.get(u)} ${set.has(u)} ${map.get(u)} ${us.indexOf(u)}`;
+    else if (u instanceof KeyBase) s += `A ${u === a} ${as.has(u)} ${us.includes(u)}`;
+    else if (u !== null && typeof u !== "string") s += `R ${u === r} ${rs.has(u)} ${map.get(u)}`;
+    else s += String(u);
+    console.log(s);
+  }
+  set.delete(b);
+  console.log(set.size, set.has(b), set.has(a));
+  const bs: KeySub[] = [];
+  for (const u of us) if (u instanceof KeySub) bs.push(u);
+  console.log(bs[0] === b, bs.length);
+}

@@ -28,10 +28,14 @@
  *
  * A data interface is its sole class too where the program asks a value
  * of it `x instanceof C` (or a relative of C): a record cannot answer for
- * the instance it was copied from. Only where nothing else enters the
- * interface, as far as the program shows: an object literal, a value of
- * another type or a dynamic one keeps the record, and the class's
- * conversions are then judged as copies whose class is asked (S125).
+ * the instance it was copied from. Only in a program that does not build
+ * without it, and only for an interface whose record was asked there
+ * (lowering/class-question-rounds.ts): this file cannot see every way a
+ * value enters an interface, so it never decides that for a program that
+ * works. Among those, an object literal, a value of another type or a
+ * dynamic one seen converting into the interface keeps the record, and the
+ * class's conversions are then judged as copies whose class is asked
+ * (S125).
  *
  * The proof that every value in such a slot is a C instance is not this
  * file's: it is the single conversion check every typed slot goes through
@@ -42,6 +46,7 @@
 import * as ts from "../ts7/adapter.js";
 import type { IrType } from "../../ir/nodes.js";
 import { walkPreorder } from "../ts7/ast.js";
+import type { ClassQuestions } from "../lowering/class-question-rounds.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
 
 /** Expression kinds that can carry a class instance into a slot typed by
@@ -61,15 +66,24 @@ const CONVERSION_SOURCES = new Set<ts.SyntaxKind>([
 ]);
 
 /** The symbols a type is built from: itself, its union arms, and the
- * elements of arrays and tuples (a few levels deep). */
-function typeSymbols(checker: ts.TypeChecker, t: ts.Type, depth: number, out: Set<ts.Symbol>): Set<ts.Symbol> {
+ * elements of arrays and tuples (a few levels deep). With `calls`, a
+ * function type is what its calls take and return. */
+function typeSymbols(checker: ts.TypeChecker, t: ts.Type, depth: number, out: Set<ts.Symbol>, calls = false): Set<ts.Symbol> {
   if (depth === 0) return out;
   if (t.isUnionType()) {
-    for (const a of t.getTypes()) typeSymbols(checker, a, depth - 1, out);
+    for (const a of t.getTypes()) typeSymbols(checker, a, depth - 1, out, calls);
     return out;
   }
   if (checker.isArrayType(t) || checker.isTupleType(t)) {
-    for (const a of checker.getTypeArguments(t as ts.TypeReference)) typeSymbols(checker, a, depth - 1, out);
+    for (const a of checker.getTypeArguments(t as ts.TypeReference)) typeSymbols(checker, a, depth - 1, out, calls);
+    return out;
+  }
+  const signatures = calls ? checker.getCallSignatures(t) : [];
+  if (signatures.length > 0) {
+    for (const sig of signatures) {
+      typeSymbols(checker, checker.getReturnTypeOfSignature(sig), depth - 1, out, calls);
+      for (const p of sig.getParameters()) typeSymbols(checker, checker.getTypeOfSymbol(p), depth - 1, out, calls);
+    }
     return out;
   }
   const s = t.getSymbol();
@@ -100,7 +114,7 @@ function noteClassTest(checker: ts.TypeChecker, implementers: Map<ts.Symbol, ts.
   }
 }
 
-/** Records the tested interfaces `n` converts something else into: a
+/** Records the tested interfaces `source` converts something else into: a
  * dynamic value, an object type, another interface or a class outside the
  * interface's implementations, that no other part of the contextual type
  * accounts for. */
@@ -121,7 +135,7 @@ function noteForeign(checker: ts.TypeChecker, implementers: Map<ts.Symbol, ts.Cl
   const belongs = (s: ts.Symbol): boolean => context.has(s) || [...context].some((t) => implementsOne(s, t) || sameClasses(s, t));
   const objectType = ts.SymbolFlags.Class | ts.SymbolFlags.Interface | ts.SymbolFlags.TypeLiteral | ts.SymbolFlags.ObjectLiteral;
   const outside = holdsDynamic(checker, source, 4) ||
-    [...typeSymbols(checker, source, 4, new Set())].some((s) => (s.flags & objectType) !== 0 && !belongs(s));
+    [...typeSymbols(checker, source, 4, new Set(), true)].some((s) => (s.flags & objectType) !== 0 && !belongs(s));
   if (outside) for (const t of targets) foreign.add(t);
 }
 
@@ -132,6 +146,15 @@ function holdsDynamic(checker: ts.TypeChecker, t: ts.Type, depth: number): boole
   if (t.isUnionType()) return t.getTypes().some((a) => holdsDynamic(checker, a, depth - 1));
   return (checker.isArrayType(t) || checker.isTupleType(t)) &&
     checker.getTypeArguments(t as ts.TypeReference).some((a) => holdsDynamic(checker, a, depth - 1));
+}
+
+/** A type guard `(x: T) => x is I` takes a T for an I. */
+function noteGuard(checker: ts.TypeChecker, implementers: Map<ts.Symbol, ts.ClassLikeDeclaration[]>, n: ts.TypePredicateNode, tests: ClassTests): void {
+  if (n.type === undefined || !ts.isIdentifier(n.parameterName)) return;
+  const context = typeSymbols(checker, checker.getTypeFromTypeNode(n.type), 4, new Set());
+  const tested = [...context].filter((s) => tests.asked.has(s));
+  const param = checker.getSymbolAtLocation(n.parameterName);
+  if (tested.length > 0 && param !== undefined) noteForeign(checker, implementers, context, tested, checker.getTypeOfSymbol(param), tests.foreign);
 }
 
 /** Records the interfaces `n` converts an implementing class's instance
@@ -155,8 +178,11 @@ function noteConversion(
   const ct = checker.getContextualType(n);
   if (ct === undefined) return;
   const context = typeSymbols(checker, ct, 4, new Set());
-  const tested = [...context].filter((s) => tests.asked.has(s) && !tests.foreign.has(s));
-  if (tested.length > 0) noteForeign(checker, implementers, context, tested, checker.getTypeAtLocation(n), tests.foreign);
+  if (tests.asked.size > 0) {
+    const reached = typeSymbols(checker, ct, 4, new Set(), true);
+    const tested = [...reached].filter((s) => tests.asked.has(s) && !tests.foreign.has(s));
+    if (tested.length > 0) noteForeign(checker, implementers, reached, tested, checker.getTypeAtLocation(n), tests.foreign);
+  }
   const targets = [...context].filter((s) => implementers.has(s) && !converted.has(s));
   if (targets.length === 0) return;
   const classes: ts.ClassLikeDeclaration[] = [];
@@ -215,6 +241,17 @@ export interface SoleClassIndex {
   /** Record shapeId → the interface whose record it is while a class also
    * implements it with methods or accessors (the mixed case). */
   readonly mixedShapes: Map<string, ts.Symbol>;
+  /** Is a data interface its sole class in this round? Otherwise its
+   * record `shapeId` is remembered as one that could ask for it. */
+  takesClass(iface: ts.Symbol, shapeId: () => string | null): boolean;
+  /** The record `shapeId` was asked for a class. */
+  noteAsked(shapeId: string): void;
+}
+
+/** What names an interface in every round: where it is declared. */
+function ifaceKey(checker: ts.TypeChecker, iface: ts.Symbol): string {
+  const d = checker.rawDeclarationsOf(iface)[0]!;
+  return `${d.getSourceFile().fileName}:${d.pos}`;
 }
 
 const aliased = (checker: ts.TypeChecker, s: ts.Symbol | undefined): ts.Symbol | undefined =>
@@ -252,7 +289,7 @@ function baseClass(checker: ts.TypeChecker, decl: ts.ClassLikeDeclaration): ts.C
 }
 
 /** Builds the index over the program's source files. */
-export function buildSoleClassIndex(checker: ts.TypeChecker, files: readonly ts.SourceFile[]): SoleClassIndex {
+export function buildSoleClassIndex(checker: ts.TypeChecker, files: readonly ts.SourceFile[], questions: ClassQuestions): SoleClassIndex {
   const implementers = new Map<ts.Symbol, ts.ClassLikeDeclaration[]>();
   const literals = new Map<ts.Symbol, ts.ObjectLiteralExpression[]>();
   const sources = files.filter((sf) => !sf.isDeclarationFile);
@@ -279,6 +316,7 @@ export function buildSoleClassIndex(checker: ts.TypeChecker, files: readonly ts.
     }
     for (const sf of sources) {
       walkPreorder(sf, (n) => {
+        if (ts.isTypePredicateNode(n)) noteGuard(checker, implementers, n, tests);
         if (CONVERSION_SOURCES.has(n.kind)) noteConversion(checker, implementers, n as ts.Expression, converted, edges, tests);
         if (!ts.isObjectLiteralExpression(n)) return;
         const ct = checker.getContextualType(n);
@@ -307,6 +345,7 @@ export function buildSoleClassIndex(checker: ts.TypeChecker, files: readonly ts.
     }
   }
   const memo = new Map<ts.Symbol, IfaceImplementations>();
+  const recordOf = new Map<string, Set<string>>();
   return {
     of(iface) {
       const hit = memo.get(iface);
@@ -324,6 +363,17 @@ export function buildSoleClassIndex(checker: ts.TypeChecker, files: readonly ts.
     },
     represented: new Map(),
     mixedShapes: new Map(),
+    takesClass(iface, shapeId) {
+      if (!questions.answered) return false;
+      const key = ifaceKey(checker, iface);
+      if (questions.soleClass.has(key)) return true;
+      const id = shapeId();
+      if (id !== null) recordOf.set(id, (recordOf.get(id) ?? new Set()).add(key));
+      return false;
+    },
+    noteAsked(shapeId) {
+      for (const key of recordOf.get(shapeId) ?? []) questions.asked.add(key);
+    },
   };
 }
 
@@ -388,7 +438,10 @@ export function soleClassInterfaceType(
     const s = c.name === undefined ? undefined : checker.getSymbolAtLocation(c.name);
     return s !== undefined && carriesBehavior(checker, widened, checker.getDeclaredTypeOfSymbol(s));
   });
-  const tested = classTested(checker, impls);
+  const tested = classTested(checker, impls) && index.takesClass(iface, () => {
+    const rec = mapRecord(widened);
+    return rec?.kind === "record" ? rec.shapeId : null;
+  });
   if (behaving.length === 0 && !tested) return undefined;
   // No class instance ever enters the interface: where a record can hold
   // it, the interface stays the record it always was. (A test asks for

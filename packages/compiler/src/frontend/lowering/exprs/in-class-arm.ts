@@ -77,11 +77,18 @@ function ownDeclarationGives(decl: ts.ClassLikeDeclaration, key: string): Gives 
   return own.length > 0 || assignsThisMemberConditionally(decl, key) ? "unknown" : "absent";
 }
 
+/** `classHasKey`'s answer, where this round may give it
+ * (class-question-rounds.ts). */
+export function answerClassHasKey(L: Lowerer, className: string, key: string): boolean | null {
+  const has = classHasKey(L, className, key);
+  return has !== null && L.classQuestions.mayAnswer() ? has : null;
+}
+
 /** Does every instance a `className` slot can hold (subclasses included)
  * have `key`, or none? Null when they differ, when a run decides, or when
  * the class descends from a builtin or is written in JavaScript.
  * Object.prototype's own names are the caller's question. */
-export function classHasKey(L: Lowerer, className: string, key: string): boolean | null {
+function classHasKey(L: Lowerer, className: string, key: string): boolean | null {
   const info = L.classes.get(className);
   if (info === undefined) return null;
   const chain: ts.ClassLikeDeclaration[] = [];

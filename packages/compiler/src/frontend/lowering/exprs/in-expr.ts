@@ -22,7 +22,7 @@ import { isTimerHandleTyped } from "../builtins/timers-console.js";
 import { assignsThisMemberConditionally, classInstanceMemberNames } from "../classes/shape.js";
 import { fenceNodeClassKeyWalk } from "../node-class-fence.js";
 import { holeFencedArray, plainFieldPresent } from "./holes.js";
-import { classHasKey } from "./in-class-arm.js";
+import { answerClassHasKey } from "./in-class-arm.js";
 import { OBJECT_PROTO_NAMES, protoMissCall, protoInFenceExpr, dynInRecvGuard } from "./in-proto.js";
 import { foldedStringKeyOf } from "./object-literal-keys.js";
 import { droppableStatic, bindOnce, pureReemittable } from "./operands.js";
@@ -291,7 +291,7 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
         const tag = L.armTag(unionId, arm);
         if (arm.kind === "object" && tag >= 0) {
           // A program class: its declaration and its subclasses' decide.
-          const has = classHasKey(L, arm.className, key);
+          const has = answerClassHasKey(L, arm.className, key);
           if (has === null) {
             staticAnswers = false;
             break;
@@ -366,7 +366,7 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
       }
     }
     if (recv.type.kind === "object") {
-      const has = classHasKey(L, recv.type.className, key);
+      const has = answerClassHasKey(L, recv.type.className, key);
       if (has !== null) {
         const operand = undefThrowGuard(L, recv, `Cannot use 'in' operator to search for '${key}' in undefined`, loc);
         // S015 (lead ruling): an Object.prototype name the class lacks.

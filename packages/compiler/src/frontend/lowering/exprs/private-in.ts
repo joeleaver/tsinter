@@ -20,8 +20,8 @@ import { privateNameOwner } from "./private-guard.js";
    * bridge through maybeNarrow's downcast exactly like instanceof). tsc
    * confines the spelling to the declaring class's body and rejects
    * primitive/unknown receivers; a dynamic receiver (`unknown` narrowed to
-   * object, or `any`) asks instanceof's run-time test (dynPrivateIn), and
-   * only an `any` receiver can reach Node's in-operator TypeError. Timing residue: JS installs
+   * object, or `any`) asks instanceof's run-time test (dynPrivateIn),
+   * after Node's in-operator TypeError for a primitive. Timing residue: JS installs
    * brands DURING construction, so a check reachable from a base
    * constructor can observe false mid-construction where this answers
    * true (SEMANTICS.md). */
@@ -131,7 +131,7 @@ import { privateNameOwner } from "./private-guard.js";
     }
     // A dynamic receiver (`o: unknown` narrowed to object, or `any`): the
     // brand is the declaring class's run-time instance test.
-    const dynBrand = dynPrivateIn(L, expr, pname, recv, info, loc);
+    const dynBrand = dynPrivateIn(L, pname, recv, info, loc);
     if (dynBrand !== null) return dynBrand;
     // A mixed union (`#x in v`, v: C | Other | [number, number] | null) or a
     // plain record: instanceof's answer for the declarer.
@@ -167,13 +167,12 @@ import { privateNameOwner } from "./private-guard.js";
  * lowerPrivateIn), so the test is instanceof's run-time test against the
  * declarer — a view of such an instance, or (an Error subclass) an error
  * of that class; a plain object, another class's instance answers false.
- * tsc admits a non-object right side only through `any`: there Node's
- * TypeError ("Cannot use 'in' operator to search for '#x' in 5") comes
- * first. Null where no run-time test answers. */
-function dynPrivateIn(L: Lowerer, expr: ts.BinaryExpression, pname: string, recv: IrExpr, info: ClassInfo, loc: SrcLoc): IrExpr | null {
+ * A primitive there takes Node's TypeError first ("Cannot use 'in' operator
+ * to search for '#x' in 5"), whatever the checker says: `any` admits one,
+ * and so do `v as object` and a write it does not track. Null where no
+ * run-time test answers. */
+function dynPrivateIn(L: Lowerer, pname: string, recv: IrExpr, info: ClassInfo, loc: SrcLoc): IrExpr | null {
   if (recv.type.kind !== "dyn" && recv.type.kind !== "jsval") return null;
-  const mayBePrimitive = (L.typeOf(expr.right).flags & ts.TypeFlags.Any) !== 0;
-  if (!mayBePrimitive) return dynInstanceOfProgramClass(L, recv, info, loc);
   const guarded: IrExpr = { kind: "call", callee: inOperandGuard(L, pname, loc), args: [asDynOperand(recv)], type: DYN, loc };
   return dynInstanceOfProgramClass(L, guarded, info, loc);
 }
@@ -184,8 +183,8 @@ function dynPrivateIn(L: Lowerer, expr: ts.BinaryExpression, pname: string, recv
  * the primitives out by narrowing, which a write it does not track can
  * undo: those arms take Node's TypeError. Null where no arm test answers. */
 function mixedPrivateIn(L: Lowerer, pname: string, recv: IrExpr, info: ClassInfo, loc: SrcLoc): IrExpr | null {
+  if ((recv.type.kind !== "record" && recv.type.kind !== "union") || !L.classQuestions.mayAnswer()) return null;
   if (recv.type.kind === "record") return classUnionInstanceOf(L, recv, info, loc);
-  if (recv.type.kind !== "union") return null;
   const arms = L.unions.get(recv.type.unionId)?.arms ?? [];
   if (arms.some((a) => a.kind === "symbol")) return null;
   const primitives = arms.flatMap((arm, tag) => (PRIMITIVE_ARMS.has(arm.kind) ? [{ arm, tag }] : []));
