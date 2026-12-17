@@ -5,6 +5,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, IrExpr, IrStmt, IrType, STRING, SrcLoc, typeKey } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
+import { asDynOperand } from "../exprs/unary.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 
 /** GH #86 review: V8's TypeError text for destructuring a nullish value
@@ -122,12 +123,12 @@ export function paramPatternGuards(pattern: ts.ObjectBindingPattern, srcRef: () 
     value: { kind: "libCall", fn: "error.new", args: [{ kind: "strLit", value: msg, type: STRING, loc }], type: { kind: "object", className: "%TypeError" }, loc },
     loc,
   }];
-  if (srcType.kind === "dyn") {
+  if (srcType.kind === "dyn" || srcType.kind === "jsval") {
     const u = destructurePatternMessage(pattern, "undefined", "undefined");
     const n = destructurePatternMessage(pattern, "object null", "null");
     if (u === null || n === null) return;
-    out.push({ kind: "if", cond: { kind: "dynTest", test: "undefined", value: srcRef(), type: BOOL, loc }, then: thrower(u), else_: null, loc });
-    out.push({ kind: "if", cond: { kind: "dynTest", test: "null", value: srcRef(), type: BOOL, loc }, then: thrower(n), else_: null, loc });
+    out.push({ kind: "if", cond: { kind: "dynTest", test: "undefined", value: asDynOperand(srcRef()), type: BOOL, loc }, then: thrower(u), else_: null, loc });
+    out.push({ kind: "if", cond: { kind: "dynTest", test: "null", value: asDynOperand(srcRef()), type: BOOL, loc }, then: thrower(n), else_: null, loc });
     return;
   }
   if ((srcType.kind === "record" || srcType.kind === "object") && mayHoldSlotUndef(srcRef())) {

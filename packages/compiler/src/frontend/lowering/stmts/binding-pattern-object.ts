@@ -5,7 +5,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import type { ClassInfo } from "../classes/class-info.js";
 import { classInstanceRestValue } from "../class-rest.js";
-import { BOOL, DYN, F64, IrExpr, IrStmt, IrType, STRING, isUnitType, typeEquals } from "../../../ir/nodes.js";
+import { DYN, F64, IrExpr, IrStmt, IrType, STRING, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { STR_METHODS } from "../surfaces/methods.js";
 import { applyBindingDefault, objectRestValue } from "./binding-defaults.js";
@@ -163,15 +163,7 @@ function lowerDynMembersInJs(
       // lazily (the ternary arm), like a defaulted dyn parameter.
       const readTmp = L.declareHiddenLocal("%destr", DYN);
       out.push({ kind: "varDecl", localId: readTmp.id, init: value, loc });
-      const readRef: IrExpr = { kind: "varRef", localId: readTmp.id, type: DYN, loc };
-      value = {
-        kind: "ternary",
-        cond: { kind: "dynTest", test: "undefined", value: readRef, type: BOOL, loc },
-        then: L.coerceInto(el.initializer, L.lowerExpr(el.initializer), DYN),
-        else_: readRef,
-        type: DYN,
-        loc,
-      };
+      value = applyBindingDefault(L, el, { kind: "varRef", localId: readTmp.id, type: DYN, loc });
     }
     L.bindPatternTarget(el.name, value, isLet, out);
   }

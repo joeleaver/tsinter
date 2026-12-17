@@ -176,7 +176,7 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
       }
       for (const prop of target.properties) {
         const piece = destructAssignPiece(L, prop, init.type.kind === "jsval");
-        const read: IrExpr =
+        let read: IrExpr =
           piece.keyExpr !== undefined
             ? { kind: "jsOp", op: "getIdx", args: [tmpRef(), L.jsvalIn(L.lowerExpr(piece.keyExpr), piece.keyExpr)], type: JSVAL, loc: locOf(prop) }
             : init.type.kind === "jsval"
@@ -188,6 +188,11 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
                   type: DYN,
                   loc: locOf(prop),
                 };
+        if (piece.dflt !== null) {
+          const got = L.declareHiddenLocal("%destrElem", read.type);
+          out.push({ kind: "varDecl", localId: got.id, init: read, loc: locOf(prop) });
+          read = undefArmDefault(L, prop, piece.dflt, { kind: "varRef", localId: got.id, type: read.type, loc: locOf(prop) }, read.type);
+        }
         out.push({
           kind: "assign",
           localId: piece.target.id,

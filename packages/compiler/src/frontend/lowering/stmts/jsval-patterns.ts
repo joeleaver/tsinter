@@ -200,6 +200,41 @@ import { hostIsVar, hoistVarBinding, varBindingType } from "./hoisting.js";
     return text === null ? null : { text, binds, extras };
   }
 
+/** Binds one declared name to an `any` value read by a pattern: a name
+   * whose declared type is a primitive exits to it, a module global or a
+   * hoisted `var` is assigned, and a block-scoped name declares its local. */
+  export function bindJsvalName(L: Lowerer, name: ts.Identifier, read: IrExpr, isLet: boolean, out: IrStmt[]): void {
+    const bindLoc = locOf(name);
+    // The island property-read stance: a name the checker declares as a
+    // primitive exits eagerly to the static type; everything else stays
+    // a handle.
+    const declared = L.mapTypeOf(L.typeOf(name));
+    const primitive =
+      declared &&
+      (declared.kind === "f64" || declared.kind === "bool" || declared.kind === "string");
+    const value: IrExpr = primitive
+      ? { kind: "jsExit", value: read, type: declared, loc: bindLoc }
+      : read;
+    const symbol = L.checker.getSymbolAtLocation(name);
+    const g = symbol ? L.globalsBySymbol.get(symbol) : undefined;
+    if (g) {
+      out.push({ kind: "assign", localId: g.id, value: L.coerceInto(name, value, g.type), loc: bindLoc });
+      return;
+    }
+    if (symbol && hostIsVar(name)) {
+      const hoisted = hoistVarBinding(L, symbol, name);
+      out.push({ kind: "assign", localId: hoisted.id, value: L.coerceInto(name, value, hoisted.type), loc: bindLoc });
+      return;
+    }
+    // A block-scoped name on the dynamic arm (bindArmName) is the handle;
+    // any other holds its declared type as the hoisted slot above does: a
+    // handle under a record type would reach typed reads.
+    if (bindArmName(L, name, value, isLet, out)) return;
+    const type = varBindingType(L, name) ?? L.badType(name, L.typeOf(name));
+    const local = L.declareLocal(name, name.text, type, isLet);
+    out.push({ kind: "varDecl", localId: local.id, init: L.coerceInto(name, value, type), loc: bindLoc });
+  }
+
 /** Declaration-position destructuring over an ISLAND source: the ENGINE
    * runs the real pattern — a synthesized strict-mode
    * `new Function("v", ...)` exactly like the assignment chain's
@@ -258,34 +293,7 @@ import { hostIsVar, hoistVarBinding, varBindingType } from "./hoisting.js";
         type: JSVAL,
         loc: bindLoc,
       };
-      // The island property-read stance: a name the checker declares as a
-      // primitive exits eagerly to the static type; everything else stays
-      // a handle.
-      const declared = L.mapTypeOf(L.typeOf(name));
-      const primitive =
-        declared &&
-        (declared.kind === "f64" || declared.kind === "bool" || declared.kind === "string");
-      const value: IrExpr = primitive
-        ? { kind: "jsExit", value: read, type: declared, loc: bindLoc }
-        : read;
-      const symbol = L.checker.getSymbolAtLocation(name);
-      const g = symbol ? L.globalsBySymbol.get(symbol) : undefined;
-      if (g) {
-        out.push({ kind: "assign", localId: g.id, value: L.coerceInto(name, value, g.type), loc: bindLoc });
-        return;
-      }
-      if (symbol && hostIsVar(name)) {
-        const hoisted = hoistVarBinding(L, symbol, name);
-        out.push({ kind: "assign", localId: hoisted.id, value: L.coerceInto(name, value, hoisted.type), loc: bindLoc });
-        return;
-      }
-      // A block-scoped name on the dynamic arm (bindArmName) is the handle;
-      // any other holds its declared type as the hoisted slot above does: a
-      // handle under a record type would reach typed reads.
-      if (bindArmName(L, name, value, isLet, out)) return;
-      const type = varBindingType(L, name) ?? L.badType(name, L.typeOf(name));
-      const local = L.declareLocal(name, name.text, type, isLet);
-      out.push({ kind: "varDecl", localId: local.id, init: L.coerceInto(name, value, type), loc: bindLoc });
+      bindJsvalName(L, name, read, isLet, out);
     });
     return true;
   }

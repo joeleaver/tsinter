@@ -3882,6 +3882,9 @@ const TIER_FLOOR: string[] = [
   // An object key: ToPrimitive with the string hint, a symbol answer
   // its own key (delete, defineProperty, getOwnPropertyDescriptor).
   "3203-delete-dyn-key-toprimitive.ts",
+  // GH #644: a destructuring default on an `unknown` or `any` slot.
+  "3217-destructuring-default-unknown.ts",
+  "3218-destructuring-default-any.ts",
   // GH #600 / #616: one ToPrimitive for every conversion — String(sym)
   // is its text, every other ToString of a symbol its TypeError; `+` and
   // the number hint take a symbol or BigInt answer as a primitive.

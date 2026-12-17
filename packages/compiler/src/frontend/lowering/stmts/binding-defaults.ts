@@ -4,46 +4,83 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { noteRecordRest } from "../class-rest.js";
 import { orderNoteCopy } from "../record-order/copies.js";
-import { BOOL, DYN, F64, IrExpr, IrStmt, IrType, UNDEFINED_T, accessorSlotProp, isUnitType, shapeFieldCopy, typeEquals } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, IrExpr, IrStmt, IrType, UNDEFINED_T, accessorSlotProp, shapeFieldCopy, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { mayHoldSlotUndef, undefinedAsAbsent } from "../exprs/undef-values.js";
+import { dynUndefinedExpr } from "../binding-types.js";
+import { bindOnce } from "../exprs/operands.js";
+import { asDynOperand } from "../exprs/unary.js";
+import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { patternBindingType } from "./destructure-common.js";
 
 /** `x = dflt` on a pattern position whose source value always EXISTS
    * (tuple positions, record fields): JS evaluates the default exactly
-   * when the value is undefined — the undefined-arm ternary, lazy, so
-   * earlier elements' bindings are referenceable and a default on a value
-   * with no undefined arm is dead code that never evaluates (both JS's
-   * rules; null never triggers a default). Returns the defaulted value at
-   * the binding's own type — identifier bindings and nested patterns
-   * alike (the caller's bindPatternTarget recurses through the latter). */
+   * when the value is undefined — lazily, so earlier elements' bindings
+   * are referenceable and a default on a value that can never be undefined
+   * is dead code that never evaluates (both JS's rules; null never
+   * triggers a default). The binding's own type receives the value —
+   * identifier bindings and nested patterns alike (the caller's
+   * bindPatternTarget recurses through the latter). */
   export function applyBindingDefault(L: Lowerer, el: ts.BindingElement, value: IrExpr): IrExpr {
     const name = el.name!; // callers skip nameless elisions
-    // Unit U (SEMANTICS.md S119): on the WasmGC lanes a plain-typed value
-    // (or a union with no undefined arm) can still hold undefined — the
-    // default fires then, lazily, as in JS.
-    const noArm = value.type.kind !== "union" || L.armTag(value.type.unionId, UNDEFINED_T) < 0;
-    if (noArm && mayHoldSlotUndef(value)) {
-      const t = value.type;
-      return undefinedAsAbsent(L, value, L.lowerExprExpecting(el.initializer!, t));
+    const how = undefinedIn(L, value);
+    if (how === "never") return value; // dead default
+    // A slot's value under a NESTED pattern keeps the slot's own type (the
+    // pattern's implied type is no storage for it); a dynamic value keeps
+    // its tier.
+    if (how === "dynamic" || (how === "slot" && !ts.isIdentifier(name))) {
+      return undefArmDefault(L, el, el.initializer!, value, value.type);
     }
-    if (value.type.kind !== "union") return value; // no undefined arm: dead default
-    if (L.armTag(value.type.unionId, UNDEFINED_T) < 0) return value;
     const bodyT = patternBindingType(L, name);
     if (!bodyT || bodyT.kind === "void") L.badType(name, L.typeOf(name));
     return undefArmDefault(L, el, el.initializer!, value, bodyT);
   }
 
-/** The undefined-arm default core: `value` (a union carrying an undefined
-   * arm) tests for that arm; the default expression fills it, a present
-   * value narrows/re-tags into `bodyT`. Shared by pattern elements,
-   * destructuring assignment, and the array-position bounds machinery. */
+/** How a value of this static type can be undefined at run time — the one
+   * question a default asks. "always": the undefined type itself; "arm": a
+   * union's undefined arm; "dynamic": an `unknown`/`any` slot, which holds
+   * its tier's undefined (GH #644 — it has no arm to look for, yet any read
+   * of it may answer undefined); "slot": a plain type on the WasmGC lanes
+   * whose slot may hold undefined (SEMANTICS.md S119); "never" otherwise. */
+  function undefinedIn(L: Lowerer, value: IrExpr): "always" | "arm" | "dynamic" | "slot" | "never" {
+    const t = value.type;
+    if (t.kind === "undefinedT") return "always";
+    if (t.kind === "dyn" || t.kind === "jsval") return "dynamic";
+    if (t.kind === "union" && L.armTag(t.unionId, UNDEFINED_T) >= 0) return "arm";
+    return mayHoldSlotUndef(value) ? "slot" : "never";
+  }
+
+/** The undefined test of a value on the dynamic tier (`unknown`, `any`). */
+  export function dynUndefinedTest(value: IrExpr): IrExpr {
+    return { kind: "dynTest", test: "undefined", value: asDynOperand(value), type: BOOL, loc: value.loc };
+  }
+
+/** The default core: `init` fills `value` where it holds undefined, a
+   * present value narrows, re-tags or converts into `bodyT` (a dynamic
+   * value stays on its tier: the caller's coercion takes it on). Shared by
+   * pattern elements, destructuring assignment, and the array-position
+   * bounds machinery. `value` is read twice, so a read with an effect
+   * reaches here through a temp. */
   export function undefArmDefault(L: Lowerer, blame: ts.Node, init: ts.Expression, value: IrExpr, bodyT: IrType): IrExpr {
     const fieldType = value.type;
-    if (fieldType.kind !== "union") return value; // no undefined arm: dead default
-    const undefTag = L.armTag(fieldType.unionId, UNDEFINED_T);
-    if (undefTag < 0) return value;
     const loc = value.loc;
+    const how = undefinedIn(L, value);
+    if (how === "never") return value; // dead default
+    if (how === "always") return L.lowerExprExpecting(init, bodyT);
+    if (how === "dynamic") {
+      const dflt = L.coerceInto(init, L.lowerExprExpecting(init, fieldType), fieldType);
+      return { kind: "ternary", cond: dynUndefinedTest(value), then: dflt, else_: value, type: fieldType, loc };
+    }
+    if (how === "slot") {
+      return bindOnce(L, value, loc, (read) => ({
+        kind: "ternary",
+        cond: isUndefExpr(read, false, loc),
+        then: L.coerceInto(init, L.lowerExprExpecting(init, bodyT), bodyT),
+        else_: L.coerceInto(blame, read, bodyT),
+        type: bodyT,
+        loc,
+      }));
+    }
+    if (fieldType.kind !== "union") throw new Error(`lowerer bug: an undefined arm on '${fieldType.kind}'`);
     // Unit U: isUndef also sees the reserved-tag undefined (an array hole).
     const isUndef: IrExpr = { kind: "isUndef", operand: value, type: BOOL, loc };
     if (typeEquals(bodyT, fieldType)) {
@@ -56,6 +93,9 @@ import { patternBindingType } from "./destructure-common.js";
     if (bodyT.kind === "union") {
       const retag = L.unionRetagHelper(fieldType.unionId, bodyT.unionId, loc);
       if (retag) present = { kind: "call", callee: retag, args: [value], type: bodyT, loc };
+    } else if (bodyT.kind === "dyn" || bodyT.kind === "jsval") {
+      // An `unknown`/`any` binding holds every arm.
+      present = L.coerceInto(blame, value, bodyT);
     } else {
       // Single-arm binding: sound only when the field is exactly
       // `bodyT | undefined` — a wider field keeps the fence (a narrow
@@ -73,7 +113,7 @@ import { patternBindingType } from "./destructure-common.js";
         `defaults binding '${L.fmt(fieldType)}' fields as '${L.fmt(bodyT)}'`,
       );
     }
-    const dflt = L.lowerExprExpecting(init, bodyT);
+    const dflt = L.coerceInto(init, L.lowerExprExpecting(init, bodyT), bodyT);
     return { kind: "ternary", cond: isUndef, then: dflt, else_: present, type: bodyT, loc };
   }
 
@@ -105,10 +145,10 @@ import { patternBindingType } from "./destructure-common.js";
     bodyT: IrType,
     out: IrStmt[],): IrExpr {
     const loc = read.loc;
-    // The unit-only element (a declared-empty-tuple source riding the
+    // The undefined-only element (a declared-empty-tuple source riding the
     // array representation): every read is undefined — the default IS the
     // binding.
-    if (isUnitType(elemT)) {
+    if (elemT.kind === "undefinedT") {
       return L.lowerExprExpecting(init, bodyT);
     }
     const source = srcRef();
@@ -148,6 +188,14 @@ import { patternBindingType } from "./destructure-common.js";
         init: { kind: "ternary", cond: inRange, then: read, else_: wrapped, type: elemT, loc },
         loc,
       });
+      return undefArmDefault(L, blame, init, { kind: "varRef", localId: tmp.id, type: elemT, loc }, bodyT);
+    }
+    // An `unknown`/`any` element: in bounds it may hold undefined, past the
+    // end it reads undefined, and the default fires for both (GH #644).
+    if (elemT.kind === "dyn" || elemT.kind === "jsval") {
+      const tmp = L.declareHiddenLocal("%delem", elemT);
+      const absent: IrExpr = elemT.kind === "dyn" ? dynUndefinedExpr(loc) : { kind: "jsOp", op: "undefLit", args: [], type: elemT, loc };
+      out.push({ kind: "varDecl", localId: tmp.id, init: { kind: "ternary", cond: inRange, then: read, else_: absent, type: elemT, loc }, loc });
       return undefArmDefault(L, blame, init, { kind: "varRef", localId: tmp.id, type: elemT, loc }, bodyT);
     }
     // Unit U (SEMANTICS.md S119): on the WasmGC lanes an in-bounds

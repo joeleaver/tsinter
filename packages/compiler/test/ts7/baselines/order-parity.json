@@ -9372,6 +9372,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3217-destructuring-default-unknown.ts": {
+   "order": [
+    "<repo>/tests/corpus/3217-destructuring-default-unknown.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3218-destructuring-default-any.ts": {
+   "order": [
+    "<repo>/tests/corpus/3218-destructuring-default-any.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/3204-symbol-string-call.ts": {
    "order": [
     "<repo>/tests/corpus/3204-symbol-string-call.ts"

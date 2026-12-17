@@ -143,6 +143,7 @@ export const lwScopingPart = {
             const pickedT = abi;
             srcType = pickedT;
             srcRef = () => ({ kind: "varRef", localId: src.id, type: pickedT, loc });
+            if (ts.isObjectBindingPattern(decl.name)) paramPatternGuards(decl.name, srcRef, srcType, prologue);
             this.lowerBindingPattern(decl.name, srcRef, srcType, true, prologue);
             return;
           }
