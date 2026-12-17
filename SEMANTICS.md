@@ -1147,9 +1147,8 @@ source (or a program that kept the checked-dynamic world) reading
 read whose key is computed (`e[k]` with `k = "constructor"`), and calling
 that read throws "e[k] is not a function" where Node calls the
 constructor. The TypeScript keyed forms take U1a's keyed fence. A thrown
-object, array or `null` LITERAL in a JavaScript source reaches the catch
-as S022's empty object, so its `constructor` reads `undefined` there too;
-that is S022's divergence, not this one. **Tested by:**
+object or array is a dynamic value at the catch (S022), so it reads here
+as any other receiver does. **Tested by:**
 `packages/compiler/test/wasm-gh135-error-constructor.test.ts` (wasm and
 wasm-native, JavaScript and TypeScript, against Node).
 
@@ -1895,75 +1894,42 @@ Three cases still part from Node:
 and wasm-native; TS-11 pins the constant-time writes) and the wasm
 emitter unit test's S021 row.
 
-## S022 — A non-Error exception payload crossing into `unknown` becomes an EMPTY object *(inherited)*
+## S022 — Reading a caught value that has no dynamic form stops by name *(narrowed, GH #683)*
 
-The exception cell type-erases everything that is not a scalar, an error
-or a dyn value: a record, an array, a closure, a union, a class instance
-rooted outside the error hierarchy all arrive as one untyped reference
-with no runtime shape to walk. `caughtToDyn` therefore answers a fresh
-EMPTY dyn object for them — truthy, `typeof "object"`, `String()`
-"[object Object]", `Object.keys` empty, every field unreadable. So
-`try { throw { a: 1 } } catch (e) { const u: unknown = e; }` reads
-`u.a` as `undefined` here and `1` in Node, and a thrown array answers
-`Array.isArray` false here and true there.
+A thrown value is the caught value, whatever reads it. The exception cell
+— and the rejection payload an async function's throw becomes — keeps a
+number, a string, a boolean and an Error by their own kinds (S021 says how
+an Error then reads) and everything else as a dynamic value: a typed
+record, array, tuple, function, RegExp, typed array or class instance is
+thrown as what it is in an `any` binding (S115's live view of the typed
+storage), so `e === o`, a write through either name, `Object.keys`,
+`JSON.stringify`, `String(e)`, printing, a rethrow and a class test on the
+binding answer as Node does. `throw` and a generator's `.throw(v)` convert
+the same way (`frontend/lowering/stmts/throw-value.ts`); a union throws the
+arm it holds (GH #127); and a dynamic value that is a number, a string, a
+boolean or an Error is thrown by that kind, so `typeof e === "string"`
+holds for it.
 
-*Amendment (GH #127):* a union-typed value no longer reaches the cell
-whole: `throw u` throws the arm it holds, with that arm's own static
-type, so a number, string, boolean, Error, undefined or null arm reads
-back exactly (the split is in the frontend, so every lane; tested on
-wasm and wasm-native by `wasm-gh127-union-throw.test.ts`). Only a
-record, array, closure or non-error class arm is still the empty object
-above.
+What stays: a value with no dynamic form — a `Map`, a `Set`, an instance
+of a class S115 cannot view (an `EventEmitter`) — is thrown as a bare reference. Throwing,
+catching and rethrowing it run, `e instanceof C` and the scalar `typeof`
+tests answer, and a dynamic read of the binding or of the rejection reason
+(an `any` / `unknown` alias, `String(e)`, printing,
+`Promise.allSettled`'s `reason`) ends the program by name: "reading a
+caught value that has no dynamic form". A generator's `.throw()` of a union
+with such an arm is refused at compile time. And whatever stops for the
+same value in an `any` binding stops for a caught one: printing a class
+instance (S115), the source text of a compiled function (S019).
 
-The neighbours are exact. Scalars convert to their own dyn kinds
-(`throw 42`, `throw "s"`, `throw false`), errors take S021's encoding,
-and a thrown DYN value passes back BY REFERENCE — `throw u` then
-catching into `unknown` yields the very same value, `===` to the
-original, with its members and `Array.isArray` intact, which is what
-keeps the traced-throw idiom honest.
+*History:* until GH #683 the cell type-erased every non-scalar, non-Error
+payload, and each read answered a fresh EMPTY object (`{}`, no keys,
+`String(e)` "[object Object]"), a divergence inherited from the C runtime.
 
-**Rationale:** inherited from the C runtime, whose `sc_cd` walker has
-the same three arms and the same fallthrough — and which cites the
-dangling "SEMANTICS.md 67" for this arm too (see S021's rationale). Converting the rest means
-the cell carrying a per-payload to-dyn walker beside the reference — a
-type tag the throw site would have to stamp and the catch site dispatch
-on, which is a representation change rather than a fix, and one no
-corpus program has ever wanted. **Tested by:** the wasm emitter unit
-test; `1554-caught-into-unknown.ts` exercised the agreeing arms
-differentially on the native lanes until N4 (its mode 7 `throw { a: 1 }` prints
-only "truthy other", which both worlds agree on). No corpus program can
-pin the divergence itself.
-
-**Amendment (direct `String(e)`, increment 21 rider):** the same
-erasure surfaces one step earlier than the crossing this entry names —
-`String(e)` / `` `${e}` `` DIRECTLY on the catch binding, without any
-`unknown` in between. The exception snapshot's own toString
-(`scr_caught_to_string`, now ported to the wasm tier's "caught"
-toString arm) renders every type-erased payload as `"[object Object]"`:
-a thrown array (Node: `"1,2,3"` via Array.prototype.toString), a thrown
-function (Node: its source text), a thrown object carrying a custom
-`toString` (Node: its result), and any class instance outside the
-%Error hierarchy. Scalars and %Error-rooted payloads are exact (the
-Error arm renders through the same helper as `e.toString()` on a
-statically-typed Error, brackets included). Same representation limit,
-same rationale, shared by every lane. **Tested by:** the wasm
-emitter unit test's `toString:caught` pins (the arr/fn rows pin the
-divergent texts beside a comment giving Node's answers);
-`1431-caught-tostring.ts` pins the AGREEING arms differentially —
-its thrown plain object and non-Error class instance print
-`"[object Object]"` in Node too, so no corpus program pins the
-divergence itself.
-
-**Amendment (Promise.allSettled, paperclip step 13):** a rejected
-entry's `reason` in `Promise.allSettled`'s `{ status: "rejected", reason }`
-record is the same crossing: the promise's rejection payload converts to
-the dynamic value by this walk (`boxPromiseReasonToDyn`). A rejection with
-an Error, a scalar or a dynamic value reads back exactly; a promise
-rejected with a plain object, an array, a closure or a non-error class
-instance yields the EMPTY object (`console.log(r.reason)` prints `{}`
-where Node prints the object). **Tested by:**
-`packages/compiler/test/wasm-top10-paperclip-all-settled.test.ts` (the
-Error reasons, wasm and wasm-native).
+**Tested by:** `3266-thrown-typed-value.ts`,
+`3267-thrown-typed-value-async.ts`, the GH683 rows of
+`packages/compiler/test/wasm-gh155-throw-unit.test.ts` (the stops, wasm and
+wasm-native), `wasm-gh127-union-throw.test.ts` (union arms) and
+`wasm-top10-paperclip-all-settled.test.ts` (Error reasons).
 
 ## S023 — The dyn INVOKE surface fences unmodeled (kind, method) pairs at RUNTIME *(inherited)*
 

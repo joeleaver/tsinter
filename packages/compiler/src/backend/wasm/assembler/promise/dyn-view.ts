@@ -181,9 +181,8 @@ export const promiseDynViewPart = {
     c.localGet(R);
     c.refCast(this.dyn.dynT());
     c.else_();
-    // A type-erased composite (a thrown record or class instance): the
-    // EMPTY object approximation, SEMANTICS.md S022.
-    this.dyn.boxObj(c, (x) => this.dyn.pushNewObj(x, false));
+    // A rejection whose reason has no dynamic form: SEMANTICS.md S022.
+    this.emitErasedThrownFence(c);
     c.end();
     c.end();
     c.end();

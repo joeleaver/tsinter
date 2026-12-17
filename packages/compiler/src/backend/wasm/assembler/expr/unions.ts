@@ -125,13 +125,11 @@ export const exprUnionsPart = {
           // -typed Error uses (errToStrHelper — the "error.toString"
           // libCall, scr_error_to_string ported once already, verified
           // against Node's own bracketed NodeError texts, e.g. Buffer.from
-          // (123)'s "TypeError [ERR_INVALID_ARG_TYPE]: ..."). Everything
-          // else — a thrown array/closure/record/union, or a class outside
-          // the %Error hierarchy (EXC_REF, and non-Error EXC_OBJ) — is the
-          // Object.prototype.toString default "[object Object]": the cell
-          // type-erases those payloads to one untyped ref with no shape to
-          // walk, the same representation limit S021/S022 document for the
-          // `unknown`-crossing sibling of this same snapshot.
+          // (123)'s "TypeError [ERR_INVALID_ARG_TYPE]: ..."). A thrown
+          // dynamic value (which every thrown array, closure, record and
+          // class instance is, GH #683) converts by its own protocol; a
+          // payload with no dynamic form ends the program by name
+          // (SEMANTICS.md S022).
           const exc = this.exc();
           const c = this.acquireScratch(this.caughtRef());
           this.walkExpr(e.operand);
@@ -196,10 +194,9 @@ export const exprUnionsPart = {
           // array, number and string texts, a null-prototype object's
           // named refusal, a container stand-in's class tag — in every
           // module (board #228: this was once gated on the module also
-          // building one of the latter two). Every other payload keeps the
-          // default text.
+          // building one of the latter two).
           if (!this.dynValuesLive) {
-            this.pushStrLit("[object Object]");
+            this.emitErasedThrownFence(code);
           } else {
             code.localGet(kind);
             code.i32Const(EXC_REF);
@@ -220,7 +217,7 @@ export const exprUnionsPart = {
             // is String(e)'s descriptive text, `${e}`'s TypeError (GH #600).
             code.call(e.stringCall === true ? this.dyn.stringCall() : this.dyn.toStrUser());
             code.else_();
-            this.pushStrLit("[object Object]");
+            this.emitErasedThrownFence(code);
             this.close();
           }
           this.close();

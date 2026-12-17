@@ -108,9 +108,54 @@ throw undefined;`,
 console.log(f());`,
     uncaught: { report: "Uncaught null" },
   },
+  {
+    id: "GH683-05 an uncaught typed record exits 1 (S007: its report names no contents)",
+    src: `console.log("a");
+throw { a: 1 };`,
+    uncaught: { report: "Uncaught [object]" },
+  },
 ];
 
-function write(row: Row, backend: string): string {
+/* GH #683: a typed value that is thrown keeps its contents
+ * (tests/corpus/3266, 3267). What has no dynamic form, or no dynamic
+ * printing, ends the program by name where the binding is read — it once
+ * read as an empty object. */
+const STOPS: { id: string; src: string; stdout: string; stop: string }[] = [
+  {
+    id: "GH683-01 a thrown Map is caught; a dynamic read of it stops",
+    src: `const m = new Map<string, number>([["a", 1]]);
+try { throw m; } catch { console.log("caught"); }
+try { throw m; } catch (e) { console.log(e instanceof Error, typeof e === "string"); }
+try { throw m; } catch (e) { const x: any = e; console.log(x.size); }`,
+    stdout: "caught\nfalse false\n",
+    stop: "reading a caught value that has no dynamic form",
+  },
+  {
+    id: "GH683-02 String() of a thrown Set stops",
+    src: `try { throw new Set([1]); } catch (e) { console.log(String(e)); }`,
+    stdout: "",
+    stop: "reading a caught value that has no dynamic form",
+  },
+  {
+    id: "GH683-03 printing a thrown class instance stops, as printing it from an any does",
+    src: `class P { x = 1; }
+try { throw new P(); } catch (e) { const a: any = e; console.log(a.x); console.log(e); }`,
+    stdout: "1\n",
+    stop: "printing a 'P' instance shared with dynamic code",
+  },
+  {
+    id: "GH683-04 (#308) a thrown object rest shows its keys, so a subclass's extra field stops",
+    src: `class A { a = 1; b = 2; }
+class B extends A { c = 3; }
+function f(x: A): never { const { a, ...r } = x; throw r; }
+try { f(new A()); } catch (e) { console.log(e); }
+try { f(new B()); } catch (e) { console.log(e); }`,
+    stdout: "{ b: 2 }\n",
+    stop: "an object rest of a 'A' that is a 'B' is not supported",
+  },
+];
+
+function write(row: Pick<Row, "id" | "src" | "entry">, backend: string): string {
   const dir = join(scratch, `${row.id.split(" ")[0]}-${backend}`);
   mkdirSync(dir, { recursive: true });
   const entry = join(dir, row.entry ?? "main.ts");
@@ -135,12 +180,11 @@ async function nativeRun(path: string): Promise<Out> {
   }
 }
 
-async function check(row: Row, backend: "wasm" | "wasm-native"): Promise<void> {
+async function ours(row: Pick<Row, "id" | "src" | "entry">, backend: "wasm" | "wasm-native"): Promise<{ entry: string; got: Out }> {
   const entry = write(row, backend);
   const dir = join(entry, "..");
   const res = await compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend });
   if (!res.ok) throw new Error(`${row.id} refused on ${backend}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
-  const node = nodeRun(entry);
   const got: Out = backend === "wasm"
     ? await runWasm(res.binaryPath!).then(
         (r) => ({ stdout: String(r.stdout), stderr: String(r.stderr), exitCode: r.exitCode }),
@@ -148,6 +192,12 @@ async function check(row: Row, backend: "wasm" | "wasm-native"): Promise<void> {
         () => runWasmToTrap(res.binaryPath!).then((r) => ({ stdout: String(r.stdout), stderr: String(r.stderr), exitCode: 1 })),
       )
     : await nativeRun(res.binaryPath!);
+  return { entry, got };
+}
+
+async function check(row: Row, backend: "wasm" | "wasm-native"): Promise<void> {
+  const { entry, got } = await ours(row, backend);
+  const node = nodeRun(entry);
   if (row.uncaught !== undefined) {
     expect(node.exitCode).toBe(1);
     expect(got.exitCode, row.id).toBe(1);
@@ -169,4 +219,23 @@ describe("GH #155: throw undefined / throw null (wasm-native lane vs Node)", () 
   test.for(ROWS.map((r) => [r.id, r] as const))("%s", async ([, row]) => {
     await check(row, "wasm-native");
   }, 600_000);
+});
+
+for (const backend of ["wasm", "wasm-native"] as const) {
+  describe(`GH #683: a thrown value with no dynamic form stops where it is read (${backend} lane)`, () => {
+    test.for(STOPS.map((r) => [r.id, r] as const))("%s", async ([, row]) => {
+      const { got } = await ours(row, backend);
+      expect(got.stdout, row.id).toBe(row.stdout);
+      expect(got.stderr, row.id).toContain(row.stop);
+      expect(got.exitCode, row.id).toBe(1);
+    }, 600_000);
+  });
+}
+
+test("GH #683: .throw() of a union with an arm that has no dynamic form stops at compile time", async () => {
+  const row = { id: "GH683-06", src: `import { EventEmitter } from "node:events";
+function* g(): Generator<number, void, unknown> { yield 1; }
+const v: (string | EventEmitter)[] = ["s", new EventEmitter()];
+for (const x of v) try { g().throw(x); } catch (e) { console.log(typeof e === "string"); }` };
+  await expect(ours(row, "wasm")).rejects.toThrow("one of its arms has no dynamic form");
 });

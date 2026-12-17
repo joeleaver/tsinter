@@ -7,7 +7,7 @@ import { PoisonError } from "../lower-errors.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { stmtUsesIsland } from "../lower-api.js";
 import { iteratorMethodReturn } from "../lower-iterables.js";
-import { BOOL, DYN, IrExpr, IrStmt, JSVAL, isUnitType } from "../../../ir/nodes.js";
+import { DYN, IrExpr, IrStmt, JSVAL } from "../../../ir/nodes.js";
 import { lowerSpecDecl, lowerSpecSplit } from "../dyn-arm-spec.js";
 import { isDynClassDecl, lowerDynClass } from "../objmodel/dyn-class.js";
 import { enforceLibBoundary } from "../lib-boundary.js";
@@ -16,7 +16,7 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { UNSUPPORTED_STMT } from "../surfaces/syntax.js";
 import { lowerImportEquals } from "../namespaces/references.js";
 import { lowerEnumDeclaration } from "../lower-enums.js";
-import { mayHoldSlotUndef } from "../exprs/undef-values.js";
+import { lowerThrow } from "./throw-value.js";
 import { aliasTypeofNarrows } from "../exprs/typeof.js";
 import { UNSUPPORTED } from "../../../diagnostics/registry/unsupported.js";
 import { checkerPanicDiag, isCheckerPanic } from "../../../diagnostics/registry/process.js";
@@ -328,107 +328,7 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
       // so the context is always valid here (the validator re-checks).
       return { kind: kw, loc: locOf(stmt) };
     }
-    if (ts.isThrowStatement(stmt)) {
-      // `throw e` of a catch binding is a RETHROW: the saved exception is
-      // re-raised exactly (kind and payload preserved), whatever the
-      // checker narrowed e to at this point (same value either way, and
-      // the snapshot keeps un-narrowed rethrows working).
-      const caughtLocal = L.caughtLocalOf(stmt.expression);
-      if (caughtLocal) {
-        return { kind: "rethrow", localId: caughtLocal.id, loc: locOf(stmt) };
-      }
-      // Any supported value type can be thrown; ownership moves into the
-      // runtime's exception cell. `throw f()` of a void call has no value —
-      // rejected via the type fence.
-      const value = L.lowerExpr(stmt.expression);
-      if (value.type.kind === "void") L.badType(stmt.expression, L.typeOf(stmt.expression));
-      // GH #155: `throw undefined` / `throw null` (and `throw void 0`, a
-      // value typed `undefined` / `null`, a call returning one) throws the
-      // dynamic undefined / null — the same cell #127's unit arm fills, so
-      // a catch binding reads back `e === undefined` / `e === null` and an
-      // uncaught one reports "Uncaught undefined" (SEMANTICS.md S007).
-      // A unit kind has no standalone runtime value, so a non-literal
-      // operand runs for its effects first.
-      if (isUnitType(value.type)) {
-        const loc = locOf(stmt);
-        const unit: IrExpr = { kind: "unitLit", unit: value.type.kind === "nullT" ? "null" : "undefined", type: value.type, loc };
-        const thrown: IrStmt = { kind: "throw", value: { kind: "dynFrom", value: unit, type: DYN, loc }, loc };
-        if (value.kind === "unitLit") return thrown;
-        return { kind: "block", body: [{ kind: "exprStmt", expr: value, loc }, thrown], loc };
-      }
-      // A dyn throw rides the REF cell arm (scr_throw_ref over the checked-dynamic tree
-      // node — identity preserved through catch bindings, caughtToDyn
-      // passes it back by reference). The JS-lane traced-call shape:
-      // `throw err` where err arrived as a dyn argument. instanceof
-      // narrowing over the payload stays false (the checked-dynamic tree's %error encoding
-      // is not a hierarchy object — SEMANTICS.md).
-      // GH #104 (SEMANTICS.md S119): a plain slot holding undefined throws
-      // undefined itself — the dynamic undefined, which a catch binding
-      // reads back as Node's.
-      if (value.type.kind !== "dyn" && value.type.kind !== "union" && mayHoldSlotUndef(value)) {
-        const loc = locOf(stmt);
-        const t = L.declareHiddenLocal("%thrown", value.type);
-        const read: IrExpr = { kind: "varRef", localId: t.id, type: value.type, loc };
-        return {
-          kind: "block",
-          body: [
-            { kind: "varDecl", localId: t.id, init: value, loc },
-            { kind: "if", cond: { kind: "isUndef", operand: read, type: BOOL, loc }, then: [{ kind: "throw", value: dynUndefinedExpr(loc), loc }], else_: [{ kind: "throw", value: read, loc }], loc },
-          ],
-          loc,
-        };
-      }
-      // GH #127: a union-typed value throws AS ITS ARM. The exception cell
-      // records the thrown value's kind from its static type, so a union
-      // thrown whole rode the generic ref arm and every catch read it back
-      // as an object. A switch on the tag throws each arm with the arm's
-      // own static type: a number, string or boolean arm fills the cell's
-      // scalar kinds, an Error arm its class kind, a unit arm the dynamic
-      // undefined / null — exactly what throwing that value directly does.
-      if (value.type.kind === "union") {
-        const def = L.unions.get(value.type.unionId);
-        if (def !== undefined) {
-          const loc = locOf(stmt);
-          const ut = value.type;
-          const t = L.declareHiddenLocal("%thrown", ut);
-          const read = (): IrExpr => ({ kind: "varRef", localId: t.id, type: ut, loc });
-          const throwArm = (tag: number): IrStmt => {
-            const arm = def.arms[tag]!;
-            if (isUnitType(arm)) {
-              return {
-                kind: "throw",
-                value: { kind: "dynFrom", value: { kind: "unitLit", unit: arm.kind === "nullT" ? "null" : "undefined", type: arm, loc }, type: DYN, loc },
-                loc,
-              };
-            }
-            return { kind: "throw", value: { kind: "unionNarrow", unionId: ut.unionId, tag, value: read(), type: arm, loc }, loc };
-          };
-          let chain: IrStmt = throwArm(def.arms.length - 1);
-          for (let tag = def.arms.length - 2; tag >= 0; tag--) {
-            chain = {
-              kind: "if",
-              cond: { kind: "unionIsTag", unionId: ut.unionId, tag, negated: false, value: read(), type: BOOL, loc },
-              then: [throwArm(tag)],
-              else_: [chain],
-              loc,
-            };
-          }
-          // Unit U (SEMANTICS.md S119): the union may hold its slot's
-          // undefined (an array hole, a fall-off return), which is none of
-          // its arms — it throws the dynamic undefined, as Node throws
-          // undefined.
-          chain = {
-            kind: "if",
-            cond: { kind: "isUndef", operand: read(), type: BOOL, loc },
-            then: [{ kind: "throw", value: dynUndefinedExpr(loc), loc }],
-            else_: [chain],
-            loc,
-          };
-          return { kind: "block", body: [{ kind: "varDecl", localId: t.id, init: value, loc }, chain], loc };
-        }
-      }
-      return { kind: "throw", value, loc: locOf(stmt) };
-    }
+    if (ts.isThrowStatement(stmt)) return lowerThrow(L, stmt);
     if (ts.isTryStatement(stmt)) return L.lowerTry(stmt);
     if (ts.isBlock(stmt)) {
       return { kind: "block", body: L.lowerScopedBlock(stmt), loc: locOf(stmt) };

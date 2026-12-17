@@ -106,9 +106,9 @@ export const exprDynFieldsPart = {
        * convert exactly; an Error-family payload becomes the `%error`
        * encoding through the identity cache, so one error crossing twice
        * is one JS value; a thrown DYN value passes back BY REFERENCE (the
-       * traced-throw shape — identity with every other holder); and every
-       * remaining payload becomes an EMPTY object, the documented
-       * approximation. Never throws. */
+       * traced-throw shape, and every thrown record, array, closure or
+       * class instance — identity with every other holder); and a payload
+       * with no dynamic form ends the program by name. Never throws. */
       case "caughtToDyn": {
         const exc = this.exc();
         const dynRef = this.dyn.dynRef();
@@ -179,10 +179,9 @@ export const exprDynFieldsPart = {
         code.structGet(exc.caughtT, 2);
         code.refCast(this.dyn.dynT());
         code.else_();
-        // Records, arrays, closures, unions and non-error classes are
-        // type-erased in the cell, so there is nothing to walk: the
-        // EMPTY object approximation, SEMANTICS.md S022.
-        this.dyn.boxObj(code, (x) => this.dyn.pushNewObj(x, false));
+        // Every typed value with a dynamic form was thrown as that form;
+        // one without stops here, by name: SEMANTICS.md S022.
+        this.emitErasedThrownFence(code);
         code.end();
         code.end();
         code.end();

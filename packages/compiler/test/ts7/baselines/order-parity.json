@@ -9450,6 +9450,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3266-thrown-typed-value.ts": {
+   "order": [
+    "<repo>/tests/corpus/3266-thrown-typed-value.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3267-thrown-typed-value-async.ts": {
+   "order": [
+    "<repo>/tests/corpus/3267-thrown-typed-value-async.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/3216-flatmap-dynamic-result.ts": {
    "order": [
     "<repo>/tests/corpus/3216-flatmap-dynamic-result.ts"
