@@ -33,6 +33,7 @@ import { checkedDynKeyGet, inheritedKeyReadHelper } from "./keyed-reads.js";
 import { armKeyedRead } from "../dyn-arm-keyed.js";
 import { arrayUnionAt, arrayUnionGet, arrayUnionLength } from "./array-union.js";
 import { bindOnce } from "./operands.js";
+import { dynChainPending, lowerDynChainTail } from "./dyn-chain.js";
 import { chainTailClaimed, chainGuardedByQuestionDot } from "./optional-chain.js";
 import { asDynOperand } from "./unary.js";
 import { undefIndexRecv } from "./undef-guards.js";
@@ -76,6 +77,8 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
     if (!expr.questionDotToken && chainTailClaimed(L, expr)) {
       return L.lowerOptionalChain(expr);
     }
+    const dynTail = lowerDynChainTail(L, expr);
+    if (dynTail !== null) return dynTail;
     // Enum accesses in element clothing — `E["A"]` forward reads and
     // `E[0]` reverse-mapping reads — fold to constants (lower-enums.ts),
     // claimed before any receiver-kind dispatch can see the enum object.
@@ -154,7 +157,7 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
           const recv = asDynOperand(L.lowerExpr(expr.expression));
           const key = recv.type.kind === "dyn" ? symbolKeyOf(L, expr.argumentExpression) : null;
           if (key !== null) {
-            const opt = chainGuardedByQuestionDot(expr.expression);
+            const opt = dynChainPending(L, expr.expression);
             return L.maybeNarrow(
               checkedDynKeyGet(L, { kind: "dynKeyGet", key, ...(opt ? { optional: true as const } : {}), value: recv, type: DYN, loc: locOf(expr) }),
               expr,
@@ -204,7 +207,7 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
             ? { kind: "toString", operand: rawKey, type: STRING, loc: rawKey.loc }
             : null;
       if (key) {
-        const opt = chainGuardedByQuestionDot(expr.expression);
+        const opt = dynChainPending(L, expr.expression);
         return L.maybeNarrow(
           checkedDynKeyGet(L, { kind: "dynKeyGet", key, ...(opt ? { optional: true as const } : {}), value: recv, type: DYN, loc: locOf(expr) }),
           expr,
@@ -314,7 +317,7 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
               ? { kind: "toString", operand: rawKey, type: STRING, loc: rawKey.loc }
               : null;
         if (key) {
-          const opt = chainGuardedByQuestionDot(expr.expression);
+          const opt = dynChainPending(L, expr.expression);
           return L.maybeNarrow(
             checkedDynKeyGet(L, { kind: "dynKeyGet", key, ...(opt ? { optional: true as const } : {}), value: obj, type: DYN, loc: locOf(expr) }),
             expr,

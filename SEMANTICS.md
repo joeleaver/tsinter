@@ -4286,7 +4286,10 @@ one trailing spread runs the island's spread call with `this` bound (it was
 fenced). The island's "<x> is not a function" text now spells the callee
 as V8 does (`o.zz`, `o.v` for `o["v"]`, `o[16]` for `o[0x10]`,
 `o.list[0]` for `o["list"][0]`), where the wasm tier named only the
-method; a callee V8's rendering does not cover keeps the method name.
+method; a callee V8's rendering does not cover keeps the method name. An
+optional chain is spelled link by link (`x?.a.m`, `x?.l.at(...).m`), and
+as "(intermediate value)" where it ended before the callee (`(x?.a).m`)
+or is a spread source.
 Two shapes still differ (a third, the c and llvm lanes' unbound `this`,
 went with those lanes at N4):
 - **A computed key** (`o[k](...)`, `fns[i](3)`, `table[k](1)`) — on the

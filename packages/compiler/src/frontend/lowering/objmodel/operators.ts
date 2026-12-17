@@ -7,6 +7,7 @@ import type { Lowerer } from "../lowerer.js";
 import { BOOL, JSVAL, STRING, type IrExpr, type IrStmt, type SrcLoc } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { v8CallSpelling } from "../calls/v8-spelling.js";
+import { lowerDynChainDelete } from "../exprs/dyn-chain.js";
 import { isJsSourceFileName } from "../../shared.js";
 import { typedErrorAsJsval } from "../typed-error-dyn.js";
 import { symbolKeyOf, guardDynKey } from "./keys.js";
@@ -16,21 +17,21 @@ import { omActive, strip, isDynNode, js, lib } from "./shared.js";
 export function lowerObjModelDelete(L: Lowerer, expr: ts.DeleteExpression): IrExpr | null {
   if (!omActive(L)) return null;
   const target = strip(expr.expression);
-  const loc = locOf(expr);
+  if (!ts.isPropertyAccessExpression(target) && !ts.isElementAccessExpression(target)) return null;
+  if (!isDynNode(L, target.expression)) return null;
+  return lowerDynChainDelete(L, target, () => deleteMember(L, target, locOf(expr)));
+}
+
+function deleteMember(L: Lowerer, target: ts.PropertyAccessExpression | ts.ElementAccessExpression, loc: SrcLoc): IrExpr {
   if (ts.isPropertyAccessExpression(target)) {
-    if (!isDynNode(L, target.expression)) return null;
     return lib("om.delete", [js(L, target.expression), { kind: "strLit", value: target.name.text, type: STRING, loc }], loc, BOOL);
   }
-  if (ts.isElementAccessExpression(target)) {
-    if (!isDynNode(L, target.expression)) return null;
-    const recv = js(L, target.expression);
-    const keyNode = target.argumentExpression;
-    // a symbol key: its reserved string (stream-chain's `delete o[fListSymbol]`)
-    const sym = symbolKeyOf(L, keyNode);
-    if (sym !== null) return lib("om.delete", [recv, sym], loc, BOOL);
-    return lowerDeleteComputed(L, recv, keyNode, loc);
-  }
-  return null;
+  const recv = js(L, target.expression);
+  const keyNode = target.argumentExpression;
+  // a symbol key: its reserved string (stream-chain's `delete o[fListSymbol]`)
+  const sym = symbolKeyOf(L, keyNode);
+  if (sym !== null) return lib("om.delete", [recv, sym], loc, BOOL);
+  return lowerDeleteComputed(L, recv, keyNode, loc);
 }
 
 /** `delete o[k]` with a computed key that is not a symbol. A string key is
