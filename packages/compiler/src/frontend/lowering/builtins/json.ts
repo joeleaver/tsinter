@@ -7,7 +7,7 @@ import { locOf } from "../../program.js";
 import { bindOnce } from "../exprs/operands.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { slotUndefOf, undefElse, undefinedAsText } from "../exprs/undef-values.js";
-import { BOOL, DYN, IrExpr, JSVAL, STRING, type SrcLoc } from "../../../ir/nodes.js";
+import { BOOL, DYN, IrExpr, JSVAL, STRING } from "../../../ir/nodes.js";
 
 /** `JSON.parse(text)` / `JSON.stringify(value)`.
    * - parse → a may-throw `libCall` producing a dyn value (the runtime JSON
@@ -129,15 +129,6 @@ import { BOOL, DYN, IrExpr, JSVAL, STRING, type SrcLoc } from "../../../ir/nodes
           type: STRING,
           loc,
         };
-      }
-      // A root union with an undefined arm (`number | undefined`): Node's
-      // stringify of undefined is the undefined VALUE, which a string slot
-      // holds on the WasmGC lanes (S119); every other arm stringifies as
-      // the union without it does (unit N4 of
-      // docs/design/narrowing-after-calls.md).
-      if (!L.jsonSafe(value.type)) {
-        const viaUndef = stringifyUndefinedArmed(L, value, indent, loc);
-        if (viaUndef !== null) return viaUndef;
       }
       if (!L.jsonSafe(value.type) && value.type.kind !== "dyn") {
         // Bare undefined-armed unions get their own wording: Node's
@@ -273,32 +264,3 @@ import { BOOL, DYN, IrExpr, JSVAL, STRING, type SrcLoc } from "../../../ir/nodes
     if (member === null) return null;
     L.unsupported("SC1090", expr, `JSON methods as values (call '${member}' directly)`);
   }
-
-/** `JSON.stringify(u)` for a union `u` with an undefined arm whose other
- * arms are JSON-safe: undefined answers the undefined value (S119's string
- * slot), anything else the stringify of `u` narrowed past that arm. Null
- * when `u` is no such union. */
-function stringifyUndefinedArmed(L: Lowerer, value: IrExpr, indent: string, loc: SrcLoc): IrExpr | null {
-  if (value.type.kind !== "union") return null;
-  const unionId = value.type.unionId;
-  const arms = L.unions.get(unionId)?.arms;
-  const undefTag = arms?.findIndex((a) => a.kind === "undefinedT") ?? -1;
-  if (arms === undefined || undefTag < 0 || arms.length < 2) return null;
-  const inner = L.stripUndefinedArm(value.type);
-  if (!L.jsonSafe(inner)) return null;
-  const helper = inner.kind === "union" ? L.unionRetagHelper(unionId, inner.unionId, loc) : L.narrowedArmHelper(unionId, inner, loc);
-  if (helper === null) return null;
-  return bindOnce(L, value, loc, (read) => {
-    const narrowed: IrExpr = { kind: "call", callee: helper, args: [read], type: inner, loc };
-    const json: IrExpr = { kind: "jsonStringify", value: narrowed, type: STRING, loc };
-    if (indent !== "") (json as { indent?: string }).indent = indent;
-    return {
-      kind: "ternary",
-      cond: { kind: "unionIsTag", unionId, tag: undefTag, negated: false, value: read, type: BOOL, loc },
-      then: { kind: "slotUndef", type: STRING, loc },
-      else_: json,
-      type: STRING,
-      loc,
-    };
-  });
-}

@@ -5,7 +5,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import type { ClassInfo } from "../classes/class-info.js";
 import { classInstanceRestValue } from "../class-rest.js";
-import { BOOL, DYN, F64, IrExpr, IrStmt, IrType, STRING, isUnitType, typeEquals } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, IrExpr, IrStmt, IrType, STRING, isUnitType } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { STR_METHODS } from "../surfaces/methods.js";
 import { applyBindingDefault, objectRestValue } from "./binding-defaults.js";
@@ -47,7 +47,6 @@ export function lowerObjectBindingPattern(
     lowerArrayMembers(L, pattern, srcRef, isLet, out);
     return;
   }
-  if (srcType.kind === "union" && lowerRecordUnionMembers(L, pattern, srcRef, srcType, isLet, out)) return;
   if (srcType.kind !== "record") {
     L.unsupported(
       "SC1031",
@@ -499,48 +498,4 @@ function lowerRecordMembers(
     if (el.initializer) value = applyBindingDefault(L, el, value);
     L.bindPatternTarget(el.name, value, isLet, out);
   }
-}
-
-/** A RECORD-UNION source (`const { n } = x` on `R1 | R2`): each element
- * reads a member every arm has as a plain field at one type, through the
- * union's discriminated read (unionDisc, field-read.ts's), in element
- * order, a default applying as a record field's does. False, with nothing
- * emitted, when the pattern holds anything else (a rest element, a
- * computed key, a member an arm lacks or types otherwise, an accessor):
- * the caller's refusal stands. Unit N4 of
- * docs/design/narrowing-after-calls.md: a narrowed read the overlay widens
- * back to its declared record union meets this. */
-function lowerRecordUnionMembers(
-  L: Lowerer,
-  pattern: ts.ObjectBindingPattern,
-  srcRef: () => IrExpr,
-  srcType: IrType & { kind: "union" },
-  isLet: boolean,
-  out: IrStmt[],
-): boolean {
-  const arms = L.unions.get(srcType.unionId)?.arms;
-  if (arms === undefined || arms.length < 2 || arms.some((a) => a.kind !== "record")) return false;
-  const reads: { el: ts.BindingElement; field: string; type: IrType }[] = [];
-  for (const el of pattern.elements) {
-    if (el.name === undefined) continue;
-    if (el.dotDotDotToken) return false;
-    const prop = el.propertyName ?? el.name;
-    if (!(ts.isIdentifier(prop) || ts.isStringLiteralLike(prop) || ts.isNumericLiteral(prop))) return false;
-    const field = patternKeyNameOf(L, prop as ts.PropertyName);
-    if (field === null) return false;
-    let common: IrType | null = null;
-    for (const arm of arms) {
-      const shape = arm.kind === "record" ? L.shapes.get(arm.shapeId) : undefined;
-      const f = shape?.fields.find((x) => x.name === field);
-      if (f === undefined || f.type.kind === "void" || (common !== null && !typeEquals(common, f.type))) return false;
-      common = f.type;
-    }
-    reads.push({ el, field, type: common! });
-  }
-  for (const { el, field, type } of reads) {
-    let value: IrExpr = { kind: "unionDisc", unionId: srcType.unionId, field, value: srcRef(), type, loc: locOf(el) };
-    if (el.initializer) value = applyBindingDefault(L, el, value);
-    L.bindPatternTarget(el.name!, value, isLet, out);
-  }
-  return true;
 }
