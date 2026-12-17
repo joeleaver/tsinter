@@ -46,6 +46,16 @@ export const classesLayoutPart = {
     return { info, objT, thunk };
   },
 
+  /** The slot type of a class value whose class has no representation (one
+   * named only as a type). No such value exists, but slots of the type do:
+   * a union's payload, an array's element, a parameter. It is a reference
+   * because every class value is: whatever compares, hashes or tests one for
+   * undefined takes a reference, and an i32 there was no valid module. */
+  noClassRef(): ValType {
+    this.noClassType ??= this.mb.openStructType("%noClass", []);
+    return { kind: "ref", nullable: true, typeIndex: this.noClassType };
+  },
+
   /** `%w.ctor.<C>` — allocate, run the constructor, hand the instance
    * back. The construct half of `new` behind the thunk ABI, so a class
    * VALUE builds exactly what `new C(...)` builds. No pending check: the
@@ -350,6 +360,7 @@ export const classesLayoutPart = {
 declare module "../../emitter.js" {
   interface Assembler {
     classValInfo: (typeof classesLayoutPart)["classValInfo"];
+    noClassRef: (typeof classesLayoutPart)["noClassRef"];
     ctorThunk: (typeof classesLayoutPart)["ctorThunk"];
     newValueMayThrow: (typeof classesLayoutPart)["newValueMayThrow"];
     emitClassObj: (typeof classesLayoutPart)["emitClassObj"];

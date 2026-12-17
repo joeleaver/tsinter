@@ -144,8 +144,7 @@ export function lowerStaticBinary(
       const unitTest = L.lowerUnitComparison(left, right, negated, loc);
       if (unitTest) return unitTest;
       if (left.type.kind === "union" || right.type.kind === "union") {
-        // JS strict equality of the ARM values: by tag where no value can
-        // sit under two arms, arm by arm where one can (union-equality.ts).
+        // JS strict equality of the ARM values (union-equality.ts).
         const equal = lowerUnionEquality(L, [expr.left, left], [expr.right, right], negated, loc);
         if (equal !== null) return equal;
         L.unsupported(

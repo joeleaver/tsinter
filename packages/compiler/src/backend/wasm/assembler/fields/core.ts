@@ -236,6 +236,9 @@ export class AssemblerCoreState extends AssemblerConstructed {
    * a module with no promise surface emits neither. */
 
   frameBaseField: number | null = null;
+  /** The empty struct standing in for a class value of a class named only as
+   * a type (classes/layout.ts noClassRef). */
+  noClassType: number | null = null;
   promsField: PromiseBuilder | null = null;
   gensField: GeneratorBuilder | null = null;
   /* ── the top-level-await root (abi.ts's `_status`, SEMANTICS.md S010) ──

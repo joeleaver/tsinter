@@ -38,7 +38,7 @@ import { classUnionInto } from "../lower-class-unions.js";
 import { captureAssignValue } from "../exprs/assign-capture.js";
 import { lowerDynObjectLiteral } from "../exprs/dyn-object-literal.js";
 import { maybeNarrow } from "../exprs/narrowing.js";
-import { unasserted } from "../exprs/non-null.js";
+import { intoNullSlot } from "../exprs/non-null.js";
 import { lowerUnitComparison } from "../exprs/comparisons.js";
 import { lowerNullishCoalesce } from "../exprs/nullish.js";
 import { lowerOptionalChain, finishOptionalChain } from "../exprs/optional-chain.js";
@@ -49,8 +49,8 @@ import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const lwExpectingPart = {
   coerceInto(this: Lowerer, node: ts.Node, expr: IrExpr, expected: IrType): IrExpr {
-    const raw = unasserted(this, expr, expected, (value) => this.coerceInto(node, value, expected));
-    if (raw !== null) return raw;
+    const asserted = intoNullSlot(this, expr, expected, (value) => this.coerceInto(node, value, expected));
+    if (asserted !== null) return asserted;
     let e = this.coerceToExpected(expr, expected);
     // Unit H (SEMANTICS.md S115): an island value leaving into typed
     // storage is a COPY — allowed only when the value is FRESH (built right
@@ -325,8 +325,6 @@ export const lwExpectingPart = {
    * arm values, exactness enforced). */
   intoIndexValueSlot(this: Lowerer, value: IrExpr, indexValue: IrType, node: ts.Node): IrExpr {
     if (indexValue.kind !== "dyn") return this.coerceInto(node, value, indexValue);
-    const raw = unasserted(this, value, DYN, (v) => this.intoIndexValueSlot(v, DYN, node));
-    if (raw !== null) return raw;
     if (value.type.kind === "dyn") return value;
     // Bare `undefined`/`null` literals store the dyn unit values (JS keeps
     // the key; JSON.stringify drops an undefined-valued one, like Node).

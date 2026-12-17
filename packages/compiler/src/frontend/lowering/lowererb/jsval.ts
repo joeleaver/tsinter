@@ -33,7 +33,6 @@ import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { orderedShape } from "../record-order/shape.js";
 import { locText } from "../lower-errors.js";
 import { fnProtoOfValueNode } from "../fn-box-facts.js";
-import { beforeAssertionBoxed, unasserted } from "../exprs/non-null.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 import { flagProvableBuffer } from "../bytes-view-mark.js";
@@ -141,8 +140,6 @@ export const lwJsvalPart = {
    * always evaluated exactly once (as the helper's argument). */
   jsvalLiftExpr(e: IrExpr, loc: SrcLoc): IrExpr {
     if (e.type.kind === "jsval") return e;
-    const raw = beforeAssertionBoxed(this, e);
-    if (raw !== e) return this.jsvalLiftExpr(raw, loc);
     // A RegExp shares by reference: the island box of the SAME value
     // (identity and lastIndex shared, SEMANTICS.md S043's unit F1
     // amendment, as amended for shared RegExps).
@@ -554,8 +551,6 @@ export const lwJsvalPart = {
   },
 
   jsvalIn(e0: IrExpr, node: ts.Node): IrExpr {
-    const raw = unasserted(this, e0, JSVAL, (value) => this.jsvalIn(value, node));
-    if (raw !== null) return raw;
     // S125 A4: a declared function boxed into dynamic code boxes its boxed
     // instance (dynboxClosure) where its parameters are dynamic-arm slots.
     const e = dynboxClosure(this, this.constLambdaClosure(e0, node) ?? e0);

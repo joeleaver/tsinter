@@ -3,7 +3,6 @@
  * program that could put its own console on globalThis gets the call that
  * chooses between the two at run time (console-swap.ts, SEMANTICS.md S155). */
 import * as ts from "../ts7/adapter.js";
-import { beforeAssertion, beforeAssertionBoxed, evaluateAssertedFirst } from "./exprs/non-null.js";
 import type { Lowerer } from "./lowerer.js";
 import { jsFuncNameOf } from "./fn-names.js";
 import { DYN, F64, STRING, VOID, canBoxFuncIntoDyn, type IrExpr, type SrcLoc } from "../../ir/nodes.js";
@@ -11,7 +10,7 @@ import { afterArgs, evaluateArgsFirst } from "./exprs/operands.js";
 import { mayHoldSlotUndef, undefinedAsText } from "./exprs/undef-values.js";
 import { lowerConsoleInspectArg } from "./inspect/console-value.js";
 import { lowerFormatCall } from "./inspect/format.js";
-import { lowerRuntimeFormat, runtimeFormatString, type RuntimeFormatArg } from "./inspect/runtime-format.js";
+import { lowerRuntimeFormat, type RuntimeFormatArg } from "./inspect/runtime-format.js";
 import { consoleMaySwap, lowerSwappableConsoleCall } from "./console-swap.js";
 
 export type ConsoleMember = "log" | "info" | "debug" | "error" | "warn";
@@ -63,14 +62,8 @@ export function lowerConsoleBuiltin(L: Lowerer, expr: ts.CallExpression, console
   // its printed text second — the two steps a runtime format string
   // splits (board #237).
   // GH #117: every argument evaluates before any formats.
-  const asserted = pre ?? expr.arguments.map((a) => L.lowerExpr(a));
-  // A value prints as it was before an assertion (`console.log(x!)`); one a
-  // runtime format string may convert (`%d`) keeps its asserted type, and
-  // the conversion asks for null apart.
-  const scanned = asserted.length > 1 && !ts.isStringLiteralLike(expr.arguments[0]!) && runtimeFormatString(L, asserted[0]!, loc) !== null;
-  const raw = scanned ? asserted : asserted.map((v) => beforeAssertionBoxed(L, v));
-  const first = expr.arguments.some(ts.isSpreadElement) ? { stmts: [], values: raw }
-    : scanned ? evaluateAssertedFirst(L, raw, loc) : evaluateArgsFirst(L, raw, loc);
+  const raw = pre ?? expr.arguments.map((a) => L.lowerExpr(a));
+  const first = expr.arguments.some(ts.isSpreadElement) ? { stmts: [], values: raw } : evaluateArgsFirst(L, raw, loc);
   const values: RuntimeFormatArg[] = expr.arguments.map((a, i) => {
     const lowered = first.values[i]!;
     if (lowered.type.kind === "jsval") {
@@ -105,7 +98,7 @@ export function lowerConsoleBuiltin(L: Lowerer, expr: ts.CallExpression, console
     // Unit U (SEMANTICS.md S119): a string slot holding undefined
     // prints `undefined` — and, as a first argument, is no format
     // string (the text has no '%', so the runtime scan splices nothing).
-    if (lowered.type.kind === "string" && mayHoldSlotUndef(lowered) && (!scanned || beforeAssertion(L, lowered) === lowered)) {
+    if (lowered.type.kind === "string" && mayHoldSlotUndef(lowered)) {
       return { node: a, value: undefinedAsText(lowered, loc) };
     }
     return { node: a, value: lowered };
@@ -125,8 +118,7 @@ export function lowerConsoleBuiltin(L: Lowerer, expr: ts.CallExpression, console
       }, loc);
     }
   }
-  const args = values.map(({ node: a, value }) => {
-    const lowered = beforeAssertionBoxed(L, value);
+  const args = values.map(({ node: a, value: lowered }) => {
     // Checked-dynamic values carry their own shape, so the runtime
     // renders them exactly like Node's console formatter renders a
     // non-format argument: strings VERBATIM, everything else through

@@ -28,14 +28,14 @@ import { isTypedComposite } from "../island-views/shared.js";
 import { dynboxClosure } from "../width-instances.js";
 import { islandRegexpOf } from "../island/marshal-in.js";
 import { bindOnce } from "../exprs/operands.js";
-import { unasserted } from "../exprs/non-null.js";
+import { intoNullSlot } from "../exprs/non-null.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const lwCoercePart = {
   coerceToExpected(expr0: IrExpr, expected: IrType): IrExpr {
-    const raw = unasserted(this, expr0, expected, (value) => this.coerceToExpected(value, expected));
-    if (raw !== null) return raw;
+    const asserted = intoNullSlot(this, expr0, expected, (value) => this.coerceToExpected(value, expected));
+    if (asserted !== null) return asserted;
     // S125 A4: a declared function crossing into a dynamic slot boxes its
     // boxed instance (dynboxClosure).
     const expr = (expected.kind === "dyn" || expected.kind === "jsval") && expr0.kind === "closure" ? dynboxClosure(this, expr0) : expr0;

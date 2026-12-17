@@ -15,7 +15,6 @@ import {
 } from "../../../ir/nodes.js";
 import { droppableStatic, bindOnce } from "./operands.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
-import { assertedOperand } from "./non-null.js";
 
 /** `a ?? b` — JS-exact nullish coalescing: ONLY null/undefined take the
    * default (0, "", and false do not), and the right side evaluates lazily.
@@ -30,7 +29,7 @@ import { assertedOperand } from "./non-null.js";
    * results (several non-unit arms) and defaults that change the result
    * type are fenced with narrow-first hints. */
   export function lowerNullishCoalesce(L: Lowerer, expr: ts.BinaryExpression, loc: SrcLoc): IrExpr {
-    const left = assertedOperand(L, L.lowerExpr(expr.left), expr);
+    const left = L.lowerExpr(expr.left);
     if (left.type.kind === "dyn") {
       // `a ?? b` on a CHECKED-DYNAMIC left: the deciding test is the
       // runtime kind (scr_dyn_is_nullish — UNDEF/NULL take the default;

@@ -64,16 +64,15 @@
  *                         dyn-copy-fresh.ts (ownership) and
  *                         dyn-copy-written.ts (writes and lifetimes).
  *   class-rest.ts         GH #307's judgement of the object rests over a
- *                         class instance a subclass may widen;
- *   statics-copies.ts     the records built of a class value's statics.
+ *                         class instance a subclass may widen.
  *
  * width-copy-tables.ts holds the fixed helper and node-kind tables. */
 import type { IrFunction } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
 import { hasWidenedRest, judgeClassRests } from "./class-rest.js";
+import { judgeAcrossStatics } from "./exprs/union-equality.js";
 import { judgeDynSites } from "./judge-dyn-sites.js";
 import { judgeWidthSites } from "./judge-width-sites.js";
-import { judgeStaticsCopies } from "./statics-copies.js";
 import { collectUses } from "./width-collect.js";
 import { hasDynCrossing, isCopyHelper } from "./width-copy-tables.js";
 import { newWidthCx } from "./width-cx.js";
@@ -84,10 +83,11 @@ export { isCopyHelper } from "./width-copy-tables.js";
 /** Finds every width copy and dynamic crossing in the finished function
  * list and refuses by name (SC1090) each one the program could observe. */
 export function widthCopyPass(L: Lowerer, functions: IrFunction[]): void {
+  judgeAcrossStatics(L);
   const byName = new Map<string, IrFunction>();
   for (const f of functions) byName.set(f.name, f);
   if (![...byName.keys()].some(isCopyHelper) && !functions.some((f) => hasDynCrossing(f.body)) &&
-    !hasWidenedRest(L, functions) && !L.staticsCopyNoted) return;
+    !hasWidenedRest(L, functions)) return;
 
   const cx = newWidthCx(L, functions, byName);
   collectUses(cx);
@@ -98,5 +98,4 @@ export function widthCopyPass(L: Lowerer, functions: IrFunction[]): void {
   judgeWidthSites(cx);
   judgeDynSites(cx);
   judgeClassRests(cx);
-  judgeStaticsCopies(cx);
 }

@@ -5,13 +5,11 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
-import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, arrayOf, isUnitType, typeEquals, typeKey } from "../../../ir/nodes.js";
+import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, arrayOf, isUnitType, typeKey } from "../../../ir/nodes.js";
 import { noLoweringDiag } from "../../../diagnostics/registry/type-rules.js";
 import { type ScrDiagnostic } from "../../../diagnostics/registry/diagnostic.js";
 import { PoisonError } from "../lower-errors.js";
-import { beforeAssertion, nullElse, reassert } from "../exprs/non-null.js";
 import { pureReemittable } from "../exprs/operands.js";
-import { undefinedAsText } from "../exprs/undef-values.js";
 import { lowerConsoleInspectArg } from "./console-value.js";
 import { formatSArg, FORMAT_SPECS, convertSpecArg } from "./format.js";
 import { ref, cmp, formatSpecsHelper, formatApplyHelper } from "./runtime-scan.js";
@@ -105,44 +103,12 @@ function formatArgHelper(L: Lowerer, arg: RuntimeFormatArg, surface: "console" |
   return name;
 }
 
-/** formatArgHelper for an argument that may be an assertion over a null
- * (`x!`, exprs/non-null.ts): its value comes in as it was before, and is
- * converted as the null it is or by its asserted type. */
-function assertedArgHelper(L: Lowerer, arg: RuntimeFormatArg, surface: "console" | "format", restOf: (node: ts.Expression, v: IrExpr) => IrExpr, loc: SrcLoc): string {
-  const { type } = beforeAssertion(L, arg.value);
-  if (typeEquals(type, arg.value.type)) return formatArgHelper(L, arg, surface, restOf, loc);
-  const sp = ref("sp.0", F64, loc);
-  const text = nullElse(L, reassert(arg.value, ref("v.0", type, loc)), loc, (value): IrExpr => {
-    const callee = formatArgHelper(L, { ...arg, value }, surface, restOf, loc);
-    return { kind: "call", callee, args: value.kind === "unitLit" ? [sp] : [sp, undefinedText(value, loc)], type: STRING, loc };
-  });
-  const key = `fmtarg:asserted:${formatArgHelper(L, arg, surface, restOf, loc)}:${typeKey(type)}`;
-  const existing = L.inspectHelpers.get(key);
-  if (existing) return existing;
-  const name = `%util.fmtarg.${L.inspectHelpers.size}`;
-  L.inspectHelpers.set(key, name);
-  const params = [{ localId: "sp.0", name: "sp", type: F64 }, { localId: "v.0", name: "v", type }];
-  L.liftedFns.push({
-    name,
-    params,
-    returnType: STRING,
-    locals: params.map((q) => ({ id: q.localId, name: q.name, type: q.type, mutable: false })),
-    body: [{ kind: "return", value: text, loc }],
-    loc,
-  });
-  return name;
-}
-
-/** An asserted argument's string slot holding undefined, as its text: what
- * the other arguments' already are (lower-console.ts). */
-const undefinedText = (v: IrExpr, loc: SrcLoc): IrExpr => (v.type.kind === "string" ? undefinedAsText(v, loc) : v);
-
 /** The format-string view of a runtime first argument: itself when
  * statically a string; for a checked-dynamic or string-armed union value,
  * the string when it holds one and "" otherwise (an empty format makes
  * Node's scan a no-op — exactly its non-string-first path). Null when the
  * type can never hold a string (no formatting is possible). */
-export function runtimeFormatString(L: Lowerer, v: IrExpr, loc: SrcLoc): IrExpr | null {
+function runtimeFormatString(L: Lowerer, v: IrExpr, loc: SrcLoc): IrExpr | null {
   const t = v.type;
   if (t.kind === "string") return v;
   if (t.kind === "dyn") {
@@ -203,29 +169,24 @@ export function lowerRuntimeFormat(
   if (args.some((a) => isUnitType(a.value.type) && a.value.kind !== "unitLit" && !pureReemittable(a.value))) return null;
   const restOf = (node: ts.Expression, v: IrExpr): IrExpr =>
     surface === "format" ? formatSArg(L, node, v, 2, loc) : consoleRestText(L, node, v, consoleSurface ?? "console.log", loc);
-  const argHelpers = args.slice(1).map((a) => assertedArgHelper(L, a, surface, restOf, loc));
-  const whole = args.map((a) => beforeAssertion(L, a.value));
-  const key = `fmtcall:${surface}:${typeKey(whole[0]!.type)}:${whole[0] === first.value ? "" : "asserted:"}${argHelpers.join(",")}`;
-  const passed = whole.filter((v) => !isUnitType(v.type));
+  const argHelpers = args.slice(1).map((a) => formatArgHelper(L, a, surface, restOf, loc));
+  const key = `fmtcall:${surface}:${typeKey(first.value.type)}:${argHelpers.join(",")}`;
+  const passed = args.filter((a) => !isUnitType(a.value.type)).map((a) => a.value);
   const existing = L.inspectHelpers.get(key);
   if (existing) return { kind: "call", callee: existing, args: passed, type: STRING, loc };
   const specsFn = formatSpecsHelper(L, loc);
   const applyFn = formatApplyHelper(L, loc);
   const params: { localId: string; name: string; type: IrType }[] = [];
-  const pref: (IrExpr | null)[] = whole.map(({ type }, k) => {
-    if (isUnitType(type)) return null;
-    params.push({ localId: `p${k}.0`, name: `p${k}`, type });
-    return ref(`p${k}.0`, type, loc);
+  const pref: (IrExpr | null)[] = args.map((a, k) => {
+    if (isUnitType(a.value.type)) return null;
+    params.push({ localId: `p${k}.0`, name: `p${k}`, type: a.value.type });
+    return ref(`p${k}.0`, a.value.type, loc);
   });
-  // Never a unit: a unit first argument is no format string. An asserted
-  // one is, unless it is null.
-  const p0 = whole[0] === first.value ? pref[0]! : reassert(first.value, pref[0]!);
-  const head = nullElse(L, p0, loc, (v) => restOf(first.node, p0 === pref[0] ? v : undefinedText(v, loc)));
-  const format = nullElse(L, p0, loc, (v) =>
-    v.kind === "unitLit" ? str("", loc) : runtimeFormatString(L, p0 === pref[0] ? v : undefinedText(v, loc), loc)!);
+  const p0 = pref[0]!; // never a unit: a unit first argument is no format string
+  const head = restOf(first.node, p0);
   const specsT = arrayOf(F64);
   const body: IrStmt[] = [
-    { kind: "varDecl", localId: "fs.0", init: format, loc },
+    { kind: "varDecl", localId: "fs.0", init: runtimeFormatString(L, p0, loc)!, loc },
     {
       kind: "varDecl",
       localId: "sp.0",

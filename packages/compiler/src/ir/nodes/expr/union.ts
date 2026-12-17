@@ -134,12 +134,15 @@ export type IrExprUnion =
    * bool. `negated` is the `!==` spelling. `sameValue` upgrades the f64
    * arm's compare from `===` to SameValue (NaN equals NaN, +0 differs
    * from -0) — the Object.is lowering; every other arm's compare is
-   * shared between the two semantics. */
+   * shared between the two semantics. `across`: the operands came from two
+   * different unions (lowering/exprs/union-equality.ts), and the width-copy
+   * pass takes every arm as compared by identity. */
   | {
       kind: "unionEq";
       unionId: string;
       negated: boolean;
       sameValue: boolean;
+      across?: true;
       left: IrExpr;
       right: IrExpr;
       type: IrType;
