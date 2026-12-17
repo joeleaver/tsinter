@@ -150,7 +150,7 @@ function unitOf(e: IrExpr): Unit | null {
 
 /** TypeScript's `void` says the value is not to be read, not that it is
  * undefined: `const f: () => void = () => 5` returns 5 in Node, and the
- * lowering has dropped it. Strict equality refuses a void operand too. */
+ * lowering has dropped it. Strict equality refuses a void call too. */
 function refuseVoidOperand(L: Lowerer, node: ts.Expression, e: IrExpr): void {
   const flags = L.typeOf(node).flags;
   const isUndefined = (flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Never)) !== 0;
@@ -167,7 +167,13 @@ function refuseVoidOperand(L: Lowerer, node: ts.Expression, e: IrExpr): void {
 function unitIs(L: Lowerer, left: IrExpr, lu: Unit | null, right: IrExpr, ru: Unit | null, loc: SrcLoc): IrExpr {
   const stmts: IrStmt[] = [];
   const run = (e: IrExpr): void => {
-    if (!droppableStatic(e)) stmts.push({ kind: "exprStmt", expr: e, loc });
+    // `(f(), undefined)`: a unit literal is no statement of its own.
+    if (e.kind === "seqExpr") {
+      stmts.push(...e.stmts);
+      run(e.result);
+    } else if (!droppableStatic(e)) {
+      stmts.push({ kind: "exprStmt", expr: e, loc });
+    }
   };
   if (lu !== null && ru !== null) {
     run(left);

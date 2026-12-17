@@ -63,3 +63,7 @@ function setSlot(): undefined { log += "s"; slot = 1; return undefined; }
 console.log(Object.is(slot, setSlot()), Object.is(setSlot(), slot), slot, log);
 log = "";
 console.log(Object.is(tick("c", ns[5]), tick("d", ss[0])), Object.is(tick("e", ns[0]), tick("f", ss[0])), log);
+
+// A comma's dropped operands run; its result is undefined or null.
+log = "";
+console.log(Object.is((undef(), undefined), undefined), Object.is(u, (tick("g", 1), undefined)), Object.is((tick("h", 1), null), u), log);
