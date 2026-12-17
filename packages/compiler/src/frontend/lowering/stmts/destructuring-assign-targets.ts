@@ -3,7 +3,7 @@
 import { wideIndex } from "../big-widen.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, DYN, F64, IrExpr, IrStmt, IrType, JSVAL, STRING, SrcLoc, arrayOf } from "../../../ir/nodes.js";
+import { DYN, F64, IrExpr, IrStmt, IrType, JSVAL, STRING, SrcLoc, arrayOf } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { strCharsCall } from "../containers/array-from.js";
 import { orderedRecordWrite } from "../exprs/element-write.js";
@@ -126,14 +126,13 @@ import { destructuringAssignInto } from "./destructuring-assign.js";
    * expression the engine indexes with) and the resolved writable target.
    * Shorthand (`{ a }`) and renamed (`{ a: x }`) identifier targets only —
    * the record path's rules, shared fences. */
-  export function destructAssignPiece(L: Lowerer, prop: ts.ObjectLiteralElementLike, islandSource: boolean,): { field: string; keyExpr?: ts.Expression; target: { id: string; type: IrType } } {
+  export function destructAssignPiece(L: Lowerer, prop: ts.ObjectLiteralElementLike, islandSource: boolean,): { field: string; keyExpr?: ts.Expression; dflt: ts.Expression | null; target: { id: string; type: IrType } } {
     let fieldName: string;
     let keyExpr: ts.Expression | undefined;
     let bindTo: ts.Expression;
+    let dflt: ts.Expression | null = null;
     if (ts.isShorthandPropertyAssignment(prop)) {
-      if (prop.objectAssignmentInitializer) {
-        L.unsupported("SC1031", prop, "destructuring assignment with defaults (assign, then apply the default)");
-      }
+      dflt = prop.objectAssignmentInitializer ?? null;
       fieldName = (prop.name as ts.Identifier).text;
       bindTo = prop.name as ts.Identifier;
     } else if (ts.isPropertyAssignment(prop)) {
@@ -153,6 +152,12 @@ import { destructuringAssignInto } from "./destructuring-assign.js";
       }
       fieldName = folded ?? "";
       bindTo = prop.initializer;
+      // `{ a: x = 1 }` parses as the assignment `x = 1` in the target slot.
+      if (ts.isBinaryExpression(bindTo) && bindTo.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+        dflt = bindTo.right;
+        bindTo = bindTo.left;
+      }
+      while (ts.isParenthesizedExpression(bindTo)) bindTo = bindTo.expression;
     } else {
       L.unsupported("SC1031", prop, "destructuring assignment with rest or spread properties");
     }
@@ -175,7 +180,7 @@ import { destructuringAssignInto } from "./destructuring-assign.js";
     if (!target) {
       L.rejectUnresolved(bindTo, `assignment to '${bindTo.text}' (not a writable local or module global)`);
     }
-    return { field: fieldName, ...(keyExpr !== undefined ? { keyExpr } : {}), target };
+    return { field: fieldName, ...(keyExpr !== undefined ? { keyExpr } : {}), dflt, target };
   }
 
 /** The ARRAY half of destructuring assignment: element assigns from a
@@ -366,26 +371,12 @@ import { destructuringAssignInto } from "./destructuring-assign.js";
           let read = elemRead(i, el);
           if (defaultNode !== null) {
             if (read.type.kind === "dyn" || read.type.kind === "jsval") {
-              const boundary = read.type;
-              const elemTmp = L.declareHiddenLocal("%destrElem", boundary);
+              const elemTmp = L.declareHiddenLocal("%destrElem", read.type);
               out.push({ kind: "varDecl", localId: elemTmp.id, init: read, loc: locOf(el) });
-              const elemVar = (): IrExpr => ({ kind: "varRef", localId: elemTmp.id, type: boundary, loc: locOf(el) });
-              const isUndef: IrExpr =
-                boundary.kind === "jsval"
-                  ? { kind: "jsOp", op: "eq", args: [elemVar(), { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc: locOf(el) }], type: BOOL, loc: locOf(el) }
-                  : { kind: "dynTest", test: "undefined", value: elemVar(), type: BOOL, loc: locOf(el) };
-              const dflt = L.lowerExpr(defaultNode);
-              read = {
-                kind: "ternary",
-                cond: isUndef,
-                then: boundary.kind === "jsval" ? L.jsvalIn(dflt, defaultNode) : L.coerceInto(defaultNode, dflt, DYN),
-                else_: elemVar(),
-                type: boundary,
-                loc: locOf(el),
-              };
+              read = undefArmDefault(L, el, defaultNode, { kind: "varRef", localId: elemTmp.id, type: read.type, loc: locOf(el) }, read.type, out);
             } else if (targetT !== null) {
               read = isTuple
-                ? undefArmDefault(L, el, defaultNode, read, targetT)
+                ? undefArmDefault(L, el, defaultNode, read, targetT, out)
                 : arrayPositionDefaultValue(
                     L,
                     el,

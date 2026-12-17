@@ -4,7 +4,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import type { ClassIteratorInfo } from "../classes/iterators.js";
-import { BOOL, DYN, F64, IrExpr, IrRecordShape, IrStmt, IrType, JSVAL, STRING, SrcLoc, arrayOf } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, IrExpr, IrRecordShape, IrStmt, IrType, JSVAL, STRING, arrayOf } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { strCharsCall } from "../containers/array-from.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
@@ -151,7 +151,7 @@ function lowerTuplePositions(
     // when the position holds the undefined arm (JS's rule — null
     // never triggers it); on positions with no undefined arm the
     // default is dead code and never evaluates, exactly JS.
-    if (el.initializer) value = applyBindingDefault(L, el, value);
+    if (el.initializer) value = applyBindingDefault(L, el, value, out);
     L.bindPatternTarget(el.name, value, isLet, out);
   });
 }
@@ -277,7 +277,7 @@ function lowerDynPositions(
         }
         const read = walk.step(i, into, elLoc);
         if (ts.isOmittedExpression(el) || el.name === undefined) return; // a hole takes its step
-        const value = el.initializer ? dynPositionDefault(L, el.initializer, () => read, elLoc) : read;
+        const value = el.initializer ? applyBindingDefault(L, el, read, into) : read;
         // An object pattern in a TypeScript source reads the element as the
         // island value (its checked-dynamic form has no lowering there).
         const asIsland = ts.isObjectBindingPattern(el.name) && L.sharedDynamic && !isJsSourceFile(pattern.getSourceFile());
@@ -330,31 +330,13 @@ function lowerDynPositions(
       // its value converting into the checked-dynamic tree like any dyn-slot value.
       const rl = L.declareHiddenLocal("%delem", DYN);
       out.push({ kind: "varDecl", localId: rl.id, init: value, loc: elLoc });
-      value = dynPositionDefault(L, el.initializer, () => ({ kind: "varRef", localId: rl.id, type: DYN, loc: elLoc }), elLoc);
+      value = applyBindingDefault(L, el, { kind: "varRef", localId: rl.id, type: DYN, loc: elLoc }, out);
     }
+    // In a TypeScript source an object pattern reads its members off the
+    // `any` value (the checked-dynamic arm is a JavaScript file's).
+    if (ts.isObjectBindingPattern(el.name) && !isJsSourceFile(pattern.getSourceFile())) value = L.coerceInto(el, value, JSVAL);
     L.bindPatternTarget(el.name, value, isLet, out);
   });
-}
-
-/** A dynamic position's value with its default: taken exactly when the
- * value is undefined. */
-function dynPositionDefault(L: Lowerer, initializer: ts.Expression, ref: () => IrExpr, loc: SrcLoc): IrExpr {
-  const dflt = L.coerceToExpected(L.lowerExpr(initializer), DYN);
-  if (dflt.type.kind !== "dyn") {
-    L.unsupported(
-      "SC1031",
-      initializer,
-      `defaults of '${L.fmt(dflt.type)}' type over checked-dynamic sources (the value cannot convert into the checked-dynamic tree)`,
-    );
-  }
-  return {
-    kind: "ternary",
-    cond: { kind: "dynTest", test: "undefined", value: ref(), type: BOOL, loc },
-    then: dflt,
-    else_: ref(),
-    type: DYN,
-    loc,
-  };
 }
 
 /**

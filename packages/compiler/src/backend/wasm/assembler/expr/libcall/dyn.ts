@@ -160,6 +160,12 @@ export const libCallDynPart = {
           this.emitPendingCheck();
           return;
         }
+        if (e.fn === "dyn.propKey") {
+          this.walkExpr(e.args[0]!);
+          code.call(this.dyn.propKey());
+          this.emitPendingCheck();
+          return;
+        }
         if (e.fn === "dyn.assignExcept") {
           this.walkExpr(e.args[0]!);
           this.walkExpr(e.args[1]!);
