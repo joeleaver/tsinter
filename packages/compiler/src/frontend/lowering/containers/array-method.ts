@@ -20,6 +20,9 @@ import {
 } from "../../../ir/nodes.js";
 import { ARRAY_METHODS } from "../surfaces/methods.js";
 import { mayHoldSlotUndef, undefinedAsAbsent } from "../exprs/undef-values.js";
+import { asDynOperand } from "../exprs/unary.js";
+import { bindOnce } from "../exprs/operands.js";
+import { ensureString } from "../exprs/to-string.js";
 import { undefCallSpreadGuard, lowerMemberRecv } from "../exprs/undef-guards.js";
 import { holeFencedCall } from "../exprs/holes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
@@ -467,7 +470,7 @@ import { tupleArrayElem, tupleCopyUnobservable } from "./tuple-receivers.js";
       // join() (Step 2B): an omitted separator is ","
       const sep = call.arguments.length === 0
         ? { kind: "strLit" as const, value: ",", type: STRING, loc }
-        : undefinedAsAbsent(L, L.lowerExpr(call.arguments[0]!), { kind: "strLit", value: ",", type: STRING, loc });
+        : joinSeparator(L, L.lowerExpr(call.arguments[0]!), call.arguments[0]!, loc);
       return { kind: "arrIntrinsic", method: "join", receiver, args: [sep], type: STRING, loc };
     }
     // Unit U (SEMANTICS.md S119): the callbacks that SKIP holes in Node
@@ -557,4 +560,25 @@ function indexOfHelper(L: Lowerer, elem: IrType, arrT: IrType, loc: SrcLoc): str
     loc,
   });
   return name;
+}
+
+/** Array.prototype.join's separator (ECMA-262 23.1.3.18 steps 3-4):
+ * undefined is ",", anything else is ToString(separator) — so a dynamic
+ * (`any`) separator converts at run time: a number or object to its text
+ * (an object's own toString first, ToPrimitive's string hint), a symbol to
+ * Node's "Cannot convert a Symbol value to a string" TypeError (GH #623).
+ * The receiver is already evaluated, and the static elements' own
+ * conversions have no effects, so converting here keeps Node's order. */
+function joinSeparator(L: Lowerer, e: IrExpr, node: ts.Node, loc: SrcLoc): IrExpr {
+  const comma: IrExpr = { kind: "strLit", value: ",", type: STRING, loc };
+  const d = asDynOperand(e);
+  if (d.type.kind !== "dyn") return undefinedAsAbsent(L, e, comma);
+  return bindOnce(L, d, loc, (read) => ({
+    kind: "ternary",
+    cond: { kind: "dynTest", test: "undefined", value: read, type: BOOL, loc },
+    then: comma,
+    else_: ensureString(L, read, node),
+    type: STRING,
+    loc,
+  }));
 }

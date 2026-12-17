@@ -9390,6 +9390,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3207-any-literal-symbols.ts": {
+   "order": [
+    "<repo>/tests/corpus/3207-any-literal-symbols.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3208-join-dynamic-separator.ts": {
+   "order": [
+    "<repo>/tests/corpus/3208-join-dynamic-separator.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/diagnostics/freeze-class.ts": {
    "order": [
     "<repo>/tests/diagnostics/freeze-class.ts"
