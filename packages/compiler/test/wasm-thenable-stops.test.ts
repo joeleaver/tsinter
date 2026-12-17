@@ -242,3 +242,43 @@ test.each<[string, string, string]>([
 test("a value passed to the resolve of a Promise<void> whose class hides its then", async () => {
   expect(await stops("resolve-hidden", "void new Promise<void>((r) => { [b].forEach(r as () => void); }).then(after);")).toContain("resolving a promise with a 'Query' passed to its 'resolve'");
 });
+
+/* What a `() => void` function returned is asked for a `then` when a
+ * promise adopts it, not when it returned (thenables/late-given.ts). `node`
+ * is what Node prints where no `then` is called; null where Node calls it,
+ * and this tier stops by name. */
+const GIVEN_LATE = `
+const log = (s: string): void => { console.log(s); };
+type Then = (done: (x: number) => void) => void;
+interface P { n: number; then?: Then }
+const t: Then = (done) => { log("then"); done(5); };
+const ticks = (): void => { void Promise.resolve().then(() => log("1")).then(() => log("2")).then(() => log("3")); };
+class B { n = 1; } class C extends B { then?: Then }
+const up = (x: B): B => x;
+`;
+test.each<[string, string, string | null]>([
+  ["assigned before the await", "const o: P = { n: 1 }; const f: () => void = () => o; void (async () => { const r = f(); o.then = t; await r; log('a'); })();", null],
+  ["never assigned", "const o: P = { n: 1 }; const f: () => void = () => o; void (async () => { const r = f(); await r; log('a'); })(); ticks();", "a\n1\n2\n3\n"],
+  ["deleted before the await", "const o: P = { n: 1, then: t }; const f: () => void = () => o; void (async () => { const r = f(); delete o.then; await r; log('a'); })(); ticks();", "a\n1\n2\n3\n"],
+  ["assigned on an instance", "class Q { n = 1; then?: Then } const o = new Q(); const f: () => void = () => o; void (async () => { const r = f(); o.then = t; await r; log('a'); })();", null],
+  ["assigned, a copy of the variable", "const o: P = { n: 1 }; const f: () => void = () => o; void (async () => { const r = f(); const q = r; o.then = t; await q; log('a'); })();", null],
+  ["assigned, returned from an async function", "const o: P = { n: 1 }; const f: () => void = () => o; void (async (): Promise<void> => { const r = f(); o.then = t; return r; })().then(() => log('a'));", null],
+  ["never assigned, returned from an async function", "const o: P = { n: 1 }; const f: () => void = () => o; void (async (): Promise<void> => { const r = f(); return r; })().then(() => log('a')); ticks();", "a\n1\n2\n3\n"],
+  ["assigned, a typed variable", "const o: P = { n: 1 }; const f: () => void = () => o; const r: void | PromiseLike<void> = f(); o.then = t; void (async () => { await r; log('a'); })();", null],
+  ["assigned, a typed parameter", "const o: P = { n: 1 }; const f: () => void = () => o; const h = async (x: void | PromiseLike<void>): Promise<void> => { o.then = t; await x; log('a'); }; void h(f());", null],
+  ["a getter, read at the await", "class G { n = 1; get then(): Then | undefined { log('get'); return undefined; } } const f: () => void = () => new G(); void (async () => { const r = f(); log('called'); await r; log('a'); })();", "called\nget\na\n"],
+  ["assigned on a dynamic object", "const o: any = { n: 1 }; const g: any = () => o; const f: () => void = g; void (async () => { const r = f(); o.then = t; await r; log('a'); })();", null],
+  ["a dynamic object and promise", "const o: any = { n: 1 }; const g: any = () => o; const f: () => void = g; void (async () => { await f(); log('a'); const p: any = Promise.reject(new Error('x')); const h: () => void = (() => p) as any; try { await h(); } catch (e) { log(String(e)); } })(); ticks();", "a\n1\nError: x\n2\n3\n"],
+  ["assigned while a promise of it is adopted", "const o = new C(); const p = (async (): Promise<B> => up(o))(); const f: () => void = () => p; void (async () => { await null; const q = Promise.resolve().then(f); q.then(() => log('a')); await null; o.then = t; })();", null],
+  ["assigned, a promise of it an async function returns", "const o = new C(); const p = (async (): Promise<B> => up(o))(); const f: () => void = () => p; void (async () => { const r = (async (): Promise<void> => { return f(); })(); o.then = t; await r; log('a'); })();", null],
+  ["a promise of an object without one", "const o = new C(); const p = (async (): Promise<B> => up(o))(); const f: () => void = () => p; const bad: () => void = () => Promise.reject<B>(new Error('x')); void (async () => { const r = f(); const s: void | Promise<void> = f(); const u: void | PromiseLike<void> = f(); await r; log('a'); await s; await u; log('b'); try { await bad(); } catch (e) { log(String(e)); } await Promise.resolve().then(f); log('c'); })();", "a\nb\nError: x\nc\n"],
+])("a then read when a void function's result is adopted: %s", async (id, body, node) => {
+  const entry = join(scratch, `given-${id.replaceAll(/\W+/g, "-")}.ts`);
+  await writeFile(entry, `${GIVEN_LATE}${body}\nexport {};\n`);
+  const res = await compile(entry, { outPath: entry.replace(".ts", ".wasm"), outDir: scratch, backend: "wasm" });
+  if (!res.ok) throw new Error(`${id} refused: ${res.diagnostics.map((d) => d.message).join(" | ")}`);
+  if (node !== null) return expect((await runWasm(res.binaryPath)).stdout).toBe(node);
+  const run = await runWasmToTrap(res.binaryPath);
+  expect(run.stdout).toBe("");
+  expect(run.stderr).toContain("an object with a 'then' method");
+});

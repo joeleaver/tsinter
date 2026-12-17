@@ -2,7 +2,7 @@
  * generic function used as a value. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import {
+import { type SrcLoc,
   DYN,
   IrExpr,
   IrFunction,
@@ -222,7 +222,7 @@ import { appendImplicitUndefinedReturn, fenceGenericSignatureResult } from "./si
     const mayFallThrough =
       !last || !(last.kind === "return" || last.kind === "throw" || last.kind === "rethrow" || last.kind === "runtimeFence");
     const valued = infer.entries.filter(
-      (e): e is { stmt: IrStmt & { kind: "return"; value: IrExpr }; node: ts.Expression | null } =>
+      (e): e is { stmt: { kind: "return"; value: IrExpr; loc: SrcLoc }; node: ts.Expression | null } =>
         e.stmt.kind === "return" && e.stmt.value !== null && e.stmt.value !== undefined,
     );
     const sawBare =

@@ -16,6 +16,8 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, CAUGHT, DYN, type IrExpr, type IrStmt, type IrType, JSVAL, type SrcLoc, STRING, typeEquals, typeKey, UNDEFINED_T, VOID } from "../../../ir/nodes.js";
+import { whereLate } from "./late-given.js";
+import { resolvedWith } from "./settle-points.js";
 import { alwaysThen, storesThen } from "./stored-then.js";
 import { type ThenableSlot, thenableSlotOf } from "../../types/thenable-slot.js";
 import { defineHelper, type HelperFn, type VarRef } from "./helper-fn.js";
@@ -73,10 +75,13 @@ function callbacks(L: Lowerer, fn: HelperFn, slot: ThenableSlot, resolve: VarRef
 }
 
 /** `p.then(resolve, reject)` for a real promise, called from the job: the
- * settlers run in p's own reaction. */
-function promiseReaction(L: Lowerer, slot: ThenableSlot, loc: SrcLoc): string {
-  const { inner, promise } = slot;
-  return defineHelper(L, `thenable.react:${typeKey(inner)}`, loc, { params: [promise, resolveT(inner), rejectT(slot)], ret: VOID, async: true }, (fn, p, resolve, reject) => {
+ * settlers run in p's own reaction. For a slot of nothing, `p` may be a
+ * promise of a value, which is asked for a `then` (late-given.ts). */
+function promiseReaction(L: Lowerer, slot: ThenableSlot, promise: IrType, loc: SrcLoc): string {
+  if (promise.kind !== "promise") throw new Error("thenable: a reaction of no promise");
+  const { inner } = promise;
+  const drops = slot.inner.kind === "void" && inner.kind !== "void";
+  return defineHelper(L, `thenable.react${drops ? "Asked" : ""}:${typeKey(inner)}`, loc, { params: [promise, resolveT(slot.inner), rejectT(slot)], ret: VOID, async: true }, (fn, p, resolve, reject) => {
     const e = fn.local("e", CAUGHT);
     const awaited: IrExpr = { kind: "awaitExpr", value: p!, type: inner, loc };
     const v = inner.kind === "void" ? null : fn.local("v", inner);
@@ -89,7 +94,8 @@ function promiseReaction(L: Lowerer, slot: ThenableSlot, loc: SrcLoc): string {
         finallyBody: null,
         loc,
       },
-      run(callValue(resolve!, v === null ? [] : [fn.ref(v)])),
+      ...(drops ? [run(resolvedWith(L, fn.ref(v!)))] : []),
+      run(callValue(resolve!, v === null || drops ? [] : [fn.ref(v)])),
       { kind: "return", value: null, loc },
     ];
   });
@@ -101,7 +107,17 @@ function promiseReaction(L: Lowerer, slot: ThenableSlot, loc: SrcLoc): string {
 function settleWith(L: Lowerer, slot: ThenableSlot, uT: IrType, loc: SrcLoc): string {
   const { inner } = slot;
   const done: IrStmt = { kind: "return", value: null, loc };
-  return defineHelper(L, `thenable.settle:${typeKey(uT)}`, loc, { params: [uT, resolveT(inner), rejectT(slot)], ret: VOID }, (fn, u, resolve, reject) => [
+  const adopt = (fn: HelperFn, p: IrExpr, resolve: VarRef, reject: VarRef): IrStmt[] => {
+    const held = fn.local("held", p.type);
+    return [
+      { kind: "varDecl", localId: held.id, init: p, loc },
+      queued(fn.closure([fn.ref(held), resolve, reject], JOB_T, (job) => [
+        run({ kind: "call", callee: promiseReaction(L, slot, p.type, loc), args: [job.ref(held), resolve, reject], type: { kind: "promise", inner: VOID }, loc }),
+      ])),
+      done,
+    ];
+  };
+  return defineHelper(L, `thenable.settle:${typeKey(uT)}`, loc, { params: [uT, resolveT(inner), rejectT(slot)], ret: VOID }, (fn, u, resolve, reject) => whereLate(L, { given: u!, none: [run(callValue(resolve!, [])), done], promise: (p) => adopt(fn, p, resolve!, reject!), stmts: [
     ...whenArm(L, u!, slot.record, (r) => {
       const then = fn.local("then", slot.then);
       return [
@@ -120,20 +136,11 @@ function settleWith(L: Lowerer, slot: ThenableSlot, uT: IrType, loc: SrcLoc): st
         done,
       ];
     }),
-    ...whenArm(L, u!, slot.promise, (p) => {
-      const held = fn.local("held", slot.promise);
-      return [
-        { kind: "varDecl", localId: held.id, init: p, loc },
-        queued(fn.closure([fn.ref(held), resolve!, reject!], JOB_T, (job) => [
-          run({ kind: "call", callee: promiseReaction(L, slot, loc), args: [job.ref(held), resolve!, reject!], type: { kind: "promise", inner: VOID }, loc }),
-        ])),
-        done,
-      ];
-    }),
+    ...whenArm(L, u!, slot.promise, (p) => adopt(fn, p, resolve!, reject!)),
     // Neither: undefined, as an arm or as what a typed slot read past its
     // end holds (SEMANTICS.md S119).
     run(callValue(resolve!, inner.kind === "void" ? [] : [{ kind: "slotUndef", type: inner, loc }])),
-  ]);
+  ] }));
 }
 
 /** The executor `(resolve, reject) => thenable.settle(u, resolve, reject)`.
@@ -193,10 +200,10 @@ export function promiseOfThenable(L: Lowerer, node: ts.Expression, u: IrExpr): (
 export function promiseOfGiven(L: Lowerer, u: IrExpr): IrExpr & { type: ThenableSlot["promise"] } {
   const slot = thenableSlotOf(L, u.type)!;
   const { loc } = u;
-  const name = defineHelper(L, `thenable.promise:${typeKey(u.type)}`, loc, { params: [u.type], ret: slot.promise }, (_, held) => [
+  const name = defineHelper(L, `thenable.promise:${typeKey(u.type)}`, loc, { params: [u.type], ret: slot.promise }, (_, held) => whereLate(L, { given: held!, promise: (p) => [{ kind: "return", value: L.coerceToExpected(p, slot.promise), loc }], stmts: [
     ...whenArm(L, held!, slot.promise, (p) => [{ kind: "return", value: p, loc }]),
     { kind: "return", value: { kind: "newPromise", executor: executorOver(L, slot, held!), type: slot.promise, loc }, loc },
-  ]);
+  ] }));
   return { kind: "call", callee: name, args: [u], type: slot.promise, loc };
 }
 

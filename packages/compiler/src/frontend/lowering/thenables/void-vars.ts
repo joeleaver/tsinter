@@ -16,15 +16,23 @@ export function voidVarType(L: Lowerer, name: ts.Node, type: IrType): IrType {
   return (own.flags & ts.TypeFlags.Void) !== 0 && ts.isIdentifier(name) && isAdopted(L, name) ? givenType(L) : unitOnlyUnion(L.unions);
 }
 
-function isAdopted(L: Lowerer, name: ts.Identifier): boolean {
+/** Whether a promise may adopt what `name` holds, or a variable it is
+ * copied to. */
+function isAdopted(L: Lowerer, name: ts.Identifier, seen = new Set<ts.Symbol>()): boolean {
   const sym = L.checker.getSymbolAtLocation(name);
-  if (sym === undefined) return false;
+  if (sym === undefined || seen.has(sym)) return false;
+  seen.add(sym);
+  const copiedOn = (p: ts.Node, at: ts.Node): boolean => {
+    const to = ts.isVariableDeclaration(p) && p.initializer === at ? p.name
+      : ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.EqualsToken && p.right === at ? p.left : undefined;
+    return to !== undefined && ts.isIdentifier(to) && isAdopted(L, to, seen);
+  };
   const visit = (n: ts.Node): boolean => {
     if (ts.isIdentifier(n) && n.text === name.text && n !== name) {
       let at: ts.Node = n;
       while (ts.isParenthesizedExpression(at.parent)) at = at.parent;
       const p = at.parent;
-      if ((ts.isAwaitExpression(p) || ts.isReturnStatement(p) || (ts.isArrowFunction(p) && p.body === at)) && L.checker.getSymbolAtLocation(n) === sym) return true;
+      if ((ts.isAwaitExpression(p) || ts.isReturnStatement(p) || (ts.isArrowFunction(p) && p.body === at) || copiedOn(p, at)) && L.checker.getSymbolAtLocation(n) === sym) return true;
     }
     return ts.forEachChild(n, (c) => visit(c) || undefined) === true;
   };

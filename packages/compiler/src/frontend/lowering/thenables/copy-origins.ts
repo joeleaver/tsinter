@@ -93,7 +93,7 @@ export function linkCopies(L: Lowerer, functions: readonly IrFunction[]): void {
   for (const c of copiesOf(functions)) {
     const n = loses(L, c) ? numberOf(c.to, c.from) : null;
     if (n === null) continue;
-    const returns: (IrStmt & { kind: "return"; value: IrExpr })[] = [];
+    const returns: { value: IrExpr }[] = [];
     eachNode(c.fn.body, (r) => { if (r["kind"] === "return" && r["value"] !== null) returns.push(r as never); });
     for (const r of returns) {
       const origin: IrExpr = { kind: "varRef", localId: c.fn.params[0]!.localId, type: c.from, loc: c.fn.loc };

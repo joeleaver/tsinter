@@ -10,6 +10,7 @@ import { islandViewPass } from "../island-views/pass.js";
 import { dualMemberPass } from "../dual-pass.js";
 import { findCopySources, linkCopies } from "../thenables/copy-origins.js";
 import { droppedArgumentsPass } from "../thenables/dropped-arguments.js";
+import { lateGivenPass } from "../thenables/late-given.js";
 import { noteSettledTypes, settlePointPass } from "../thenables/settle-points.js";
 import { voidResultsPass } from "../thenables/void-results.js";
 import { widthCopyPass } from "../width-copies.js";
@@ -149,6 +150,7 @@ export const lwLowerProgramPart = {
     findCopySources(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     const dynamicResolve = droppedArgumentsPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     const dynamicGiven = voidResultsPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
+    lateGivenPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     const settleChecks = settlePointPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     islandViewPass(this, [...functions, ...this.implicitFns]);
     functions.push(...this.liftedFns);
