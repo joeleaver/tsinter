@@ -11103,11 +11103,15 @@ own error path where Node runs on:
   when filter keeps that element, before the result exists, where Node
   keeps the `null` in an array typed `string[]`. A predicate that answers
   true for `undefined` is no stop: the element's slot holds undefined
-  (S119), and the result prints as Node's does. An honest predicate is
+  (S119), and the result prints as Node's does. A predicate over arrays
+  (`v is readonly unknown[]`) that answers true for another member of a
+  union with several array or tuple arms stops at the `.length` or element
+  read (`reading 'length' of a value narrowed to an array that holds
+  another member of its union`), same code. An honest predicate is
   Node-exact. A lying predicate is a bug in the program, and stopping by
   name is the honest result. Rows:
   `packages/compiler/test/wasm-lying-type-predicate.test.ts`; honest
-  predicates, corpus 3191;
+  predicates, corpus 3191 and 3224;
 - a union of two or more classes (GH #171), in a program that uses a
   construct #171 added (below): a value the checker narrowed to one class
   while another function, a callback or a later turn replaced it, where the

@@ -9431,6 +9431,30 @@
     "<repo>/tests/corpus/3193-arraybuffer-truthiness.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/3223-isarray-readonly-reads.ts": {
+   "order": [
+    "<repo>/tests/corpus/3223-isarray-readonly-reads.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3224-isarray-union-arms.ts": {
+   "order": [
+    "<repo>/tests/corpus/3224-isarray-union-arms.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3225-isarray-tuples-aliases.ts": {
+   "order": [
+    "<repo>/tests/corpus/3225-isarray-tuples-aliases.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/diagnostics/isarray-narrowed.ts": {
+   "order": [
+    "<repo>/tests/diagnostics/isarray-narrowed.ts"
+   ],
+   "diags": []
   }
  }
 }

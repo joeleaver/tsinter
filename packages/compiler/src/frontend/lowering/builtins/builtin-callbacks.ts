@@ -32,6 +32,7 @@ import { NUMBER_STATIC_PREDICATES, numberPredicateOf } from "./number-date.js";
 import { numberOfValue } from "../calls/call-globals.js";
 import { boolCanon, undefinedAsText } from "../exprs/undef-values.js";
 import { asDynOperand } from "../exprs/unary.js";
+import { isArrayNarrowed } from "../isarray-narrowing.js";
 import { ensureStringCall } from "../exprs/to-string.js";
 
 /** The stdlib array methods whose first argument is an iteration callback. */
@@ -176,10 +177,17 @@ function callbackSlotOf(L: Lowerer, expr0: ts.Expression): { params: IrType[]; p
   // An island array (an `any[]` receiver): the engine's own method runs
   // and hands the callback engine values, so every parameter is one (the
   // rule markIslandArrayCallbackParams applies to unannotated arrows).
-  const island = L.mapTypeOf(L.typeOf(callee.expression))?.kind === "jsval";
+  const recvT = L.mapTypeOf(L.typeOf(callee.expression));
+  const island = recvT?.kind === "jsval";
   const params: IrType[] = [];
-  for (const p of sigs[0]!.getParameters()) {
-    const t = island ? JSVAL : L.mapTypeOf(L.checker.getTypeOfSymbol(p));
+  const slots = sigs[0]!.getParameters();
+  // A receiver an array predicate narrowed (`Array.isArray(p) &&
+  // p.every(Number.isFinite)`, `p: readonly number[]`): the checker's
+  // signature says `any`, the loop passes the receiver's own elements.
+  const narrowed = recvT?.kind === "array" && isArrayNarrowed(L, callee.expression) ? recvT : null;
+  for (const [i, p] of slots.entries()) {
+    const own = narrowed === null ? null : i === slots.length - 1 ? narrowed : i === slots.length - 3 ? narrowed.elem : null;
+    const t = island ? JSVAL : own ?? L.mapTypeOf(L.checker.getTypeOfSymbol(p));
     if (t === null) return null;
     params.push(t);
   }

@@ -1,0 +1,67 @@
+// Array.isArray, and a user predicate over it, on a union with several
+// array and tuple arms: `.length` and element reads pick the arm at run time.
+type T3 = readonly [number, number, number];
+type T4 = readonly [number, number, number, number];
+type FieldWrite = number | boolean | string | T3 | T4 | null;
+
+const isList = (v: unknown): v is readonly unknown[] => Array.isArray(v);
+const setVec3 = (i: number, v: T3): string => `vec3 ${i} ${v[0]} ${v[1]} ${v[2]}`;
+
+function write(i: number, v: FieldWrite): string {
+  if (!isList(v) || v.length !== 3 || typeof v[0] !== "number" || typeof v[1] !== "number" || typeof v[2] !== "number") {
+    return `other ${i}`;
+  }
+  return setVec3(i, v);
+}
+const writes: FieldWrite[] = [[1, 2, 3], [1, 2, 3, 4], "abc", null, 3, true];
+console.log(writes.map((v, i) => write(i, v)).join("; "));
+
+function viaIsArray(v: FieldWrite): string {
+  return Array.isArray(v) ? `list ${v.length} ${v[0]} ${v[2]}` : `scalar ${typeof v}`;
+}
+for (const v of writes) console.log(viaIsArray(v));
+
+// An array arm beside a tuple arm, and arms of different elements.
+function mixed(v: readonly string[] | readonly [number, boolean] | undefined): string {
+  if (!Array.isArray(v)) return "none";
+  return `${v.length} ${v[0]} ${typeof v[0]} ${v[1]}`;
+}
+console.log(mixed(["a", "b", "c"]), "/", mixed([7, true]), "/", mixed([]), "/", mixed(undefined));
+
+function arrays(v: readonly number[] | readonly string[] | null): string {
+  if (!Array.isArray(v)) return "none";
+  return `${v.length} ${v[0]} ${typeof v[0]} ${v[9]}`;
+}
+console.log(arrays([1, 2]), "/", arrays(["x"]), "/", arrays([]), "/", arrays(null));
+
+function dynamicIndex(v: readonly number[] | readonly string[], i: number): string {
+  if (!isList(v)) return "none";
+  return `${v.length} ${v[i]}`;
+}
+console.log(dynamicIndex([1, 2], 1), "/", dynamicIndex(["x"], 0), "/", dynamicIndex(["x"], 4));
+
+// typeof of a union a call or an element read answers reads it once.
+let asked = 0;
+const ask = (): string | number | null => [5, "s", null][asked++ % 3] ?? null;
+console.log(typeof ask(), typeof ask(), typeof ask(), asked);
+
+// The receiver is evaluated once.
+let calls = 0;
+const next = (): T3 | T4 => (++calls % 2 === 1 ? [1, 2, 3] : [1, 2, 3, 4]);
+console.log(next().length, next().length, next()[1], calls);
+
+// A union of one array arm and other kinds; a typed array is no Array.
+function oneArm(v: string | readonly string[]): string {
+  return Array.isArray(v) ? `${v.length} ${v[0]} ${v.join("|")}` : `text ${v}`;
+}
+console.log(oneArm(["a", "b"]), "/", oneArm("q"));
+function bytes(v: Float32Array | readonly number[] | string): string {
+  return Array.isArray(v) ? `array ${v.length} ${v[0]} ${v.at(-1)}` : "not an array";
+}
+console.log(bytes([1, 2]), "/", bytes(new Float32Array(2)), "/", bytes("ab"));
+
+// A dynamic value.
+function dynamic(v: unknown): string {
+  return isList(v) ? `list ${v.length}` : "no";
+}
+console.log(dynamic([1, 2]), dynamic("ab"), dynamic(new Uint8Array(2)), dynamic(JSON.parse("[1,2,3]")));

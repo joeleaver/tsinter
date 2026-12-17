@@ -265,7 +265,7 @@ function arrayAppend(fnRet: IrType & { kind: "array" }, loc: SrcLoc): FlatMapApp
     if (accT.kind === "void" || accT.kind === "func") L.badType(call, L.typeOf(call));
     // The callable check runs after the initial value evaluated (V8's
     // reduce reads both arguments first).
-    const { fnArg, arity } = hofCallbackArg(L, argNode, [accT, elem], arrT, false);
+    const { fnArg, arity } = hofCallbackArg(L, argNode, [accT, elem], arrT, false, hasInit ? null : accT);
     if (!typeEquals(fnArg.type.ret, accT)) L.badType(argNode, L.typeOf(argNode));
     const helper = reduceHelper(L, method, elem, accT, arity, hasInit, loc);
     const init = hasInit ? L.lowerExprExpecting(call.arguments[1]!, accT) : null;

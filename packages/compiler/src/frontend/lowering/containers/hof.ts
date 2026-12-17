@@ -22,6 +22,7 @@ import {
 } from "../../../ir/nodes.js";
 import { undefFnArgGuard, lowerMemberRecv } from "../exprs/undef-guards.js";
 import { locOf } from "../../program.js";
+import { lowerArrayCallback } from "../isarray-narrowing.js";
 import { carriesFields } from "../calls/filter-narrow.js";
 import { castsParam, paramWrittenInBody } from "../calls/implicit-instances.js";
 import { typeKey } from "../../../ir/nodes.js";
@@ -151,8 +152,9 @@ import { presentAt } from "./loop-builders.js";
    * any PREFIX of [...lead, index, array] — ordinary TS — and the desugared
    * loop passes exactly what it declares (JS passes everything; a callback
    * only sees the parameters it names). Returns the lowered callback and
-   * its declared arity. */
-  export function hofCallbackArg(L: Lowerer, argNode: ts.Expression, lead: IrType[], arrT: IrType, guard = true):
+   * its declared arity. `ret` is the return type the method fixes, for a
+   * callback whose own the checker lost (isarray-narrowing.ts). */
+  export function hofCallbackArg(L: Lowerer, argNode: ts.Expression, lead: IrType[], arrT: IrType, guard = true, ret: IrType | null = null):
     { fnArg: IrExpr & { type: IrType & { kind: "func" } }; arity: number } {
     // A DYN-receiver HOF's callback (`parsed.flatMap((value) => ...)`):
     // the contextual signature types the unannotated param `any` (the
@@ -224,7 +226,7 @@ import { presentAt } from "./loop-builders.js";
     }
     let fnArg: IrExpr;
     try {
-      fnArg = L.lowerExpr(argNode);
+      fnArg = lowerArrayCallback(L, argNode, lead, arrT, ret);
     } finally {
       for (const n of overridden) L.chainNarrowedType.delete(n);
     }

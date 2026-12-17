@@ -1,0 +1,45 @@
+isarray-narrowed.ts:7:10 - error SC1090: 'string' values where 'number' is expected is not supported yet
+
+  6 |   if (!Array.isArray(p)) return;
+  7 |   p.push("x");
+    |          ^~~
+  8 |   p.fill("y");
+
+isarray-narrowed.ts:8:10 - error SC1090: 'string' values where 'number' is expected is not supported yet
+
+  7 |   p.push("x");
+  8 |   p.fill("y");
+    |          ^~~
+  9 |   p.splice(0, 1, "z");
+
+isarray-narrowed.ts:9:18 - error SC1090: 'string' values where 'number' is expected is not supported yet
+
+   8 |   p.fill("y");
+   9 |   p.splice(0, 1, "z");
+     |                  ^~~
+  10 | }
+
+isarray-narrowed.ts:16:19 - error SC2011: values of type 'any[]': dynamic ('any'/'unknown') values are compiled on this lane, and this construct has no compiled form for them yet
+
+  15 |   let s = "";
+  16 |   for (const x of p) s += x;
+     |                   ^
+  17 |   return s;
+
+  hint: the construct runs only in the embedded dynamic engine (--dynamic); narrow or validate the value to a static type first ('typeof', 'Array.isArray', or a checked cast 'x as T')
+
+isarray-narrowed.ts:23:9 - error SC1031: array destructuring of non-array values (the source is union-typed) are not supported yet
+
+  22 |   if (!Array.isArray(p)) return "no";
+  23 |   const [first] = p;
+     |         ^~~~~~~
+  24 |   return `${first}`;
+
+isarray-narrowed.ts:24:13 - error SC2004: uses of 'first' inherit the blocker on its declaration
+
+  23 |   const [first] = p;
+  24 |   return `${first}`;
+     |             ^~~~~
+  25 | }
+
+  hint: the declaration of 'first' did not compile — fix the diagnostic reported there and these sites clear with it

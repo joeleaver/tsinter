@@ -3,6 +3,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, IrExpr, IrStmt, STRING, SrcLoc, isUnitType } from "../../../ir/nodes.js";
+import { isArrayKind } from "../isarray-narrowing.js";
 import { checkedBridge } from "../narrowing-checked.js";
 import { asDynOperand } from "./unary.js";
 
@@ -99,7 +100,7 @@ import { asDynOperand } from "./unary.js";
     // but the tag test proved the union's one array arm, so the bridge is
     // the same trusted unionNarrow the mapped case below builds (the
     // certs configuredTlds shape).
-    if (!narrowed || (narrowed.kind === "array" && narrowed.elem.kind === "jsval")) {
+    if (!narrowed || narrowed.kind === "jsval" || (narrowed.kind === "array" && narrowed.elem.kind === "jsval")) {
       const t = L.typeOf(node);
       const anyElem =
         L.checker.isArrayType(t) &&
@@ -107,7 +108,7 @@ import { asDynOperand } from "./unary.js";
           (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0;
       if (anyElem) {
         const def = L.unions.get(expr.type.unionId);
-        const arrayTags = def ? def.arms.flatMap((a, i) => (a.kind === "array" ? [i] : [])) : [];
+        const arrayTags = def ? def.arms.flatMap((a, i) => (isArrayKind(L, a) ? [i] : [])) : [];
         if (arrayTags.length === 1) {
           const arm = def!.arms[arrayTags[0]!]!;
           return checkFresh(L, node, { kind: "unionNarrow", unionId: expr.type.unionId, tag: arrayTags[0]!, value: expr, type: arm, loc: expr.loc });

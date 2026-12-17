@@ -20,6 +20,7 @@ import { classViewOf, viewableClass } from "../class-views.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { classUnionMember } from "../lower-class-unions.js";
+import { lowerArrayUnionLength } from "./array-union-read.js";
 import { lowerTupleLength } from "../tuple-length.js";
 import { npmStaticPackageOfPath } from "../../npm-static.js";
 import { findGenericMethodOn } from "../classes/hierarchy.js";
@@ -220,6 +221,8 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
       }
       return { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: t.id, init: value, loc }], result, type: resultT, loc };
     }
+    const arrayLength = lowerArrayUnionLength(L, expr, value);
+    if (arrayLength !== null) return arrayLength;
     let common: IrType | null = null;
     for (const arm of def.arms) {
       let ft: IrType | undefined;

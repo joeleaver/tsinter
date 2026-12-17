@@ -2,7 +2,7 @@
  * `.filter` callback, or an `asserts x is T` function) that answers true for
  * a value of another union member ends the program by name, at the narrowed
  * read or at the filter's retention of that element, where Node carries on
- * with the value. An honest predicate is Node-exact (corpus 3191).
+ * with the value. An honest predicate is Node-exact (corpus 3191, 3224).
  *
  * Every row equals Node (spawned at test time), or stops at the named
  * fence after printing Node's prefix, on the wasm lane and, in the second
@@ -38,6 +38,10 @@ interface Row {
 
 const STOP = (line: number): RegExp =>
   new RegExp(`a value narrowed to one member of a union holds another member .*a type predicate \\('x is T'\\) answered true for a value of another member.*SEMANTICS\\.md S122\\) \\[SC1100 at .*main\\.ts:${line}\\]`);
+
+/** The stop of a read over a union's array arms (exprs/array-union-read.ts). */
+const ARRAY_STOP = (what: string, line: number): RegExp =>
+  new RegExp(`${what} of a value narrowed to an array that holds another member of its union .*a type predicate \\('x is T'\\) answered true.*SEMANTICS\\.md S122\\) \\[SC1100 at .*main\\.ts:${line}\\]`);
 
 const ROWS: Row[] = [
   {
@@ -82,6 +86,51 @@ console.log(x === null ? "null!" : x.length);`,
     src: `const a: (string | null)[] = ["a", null, "b", "c"];
 const q = a.filter((x, i): x is string => x !== null && i !== 2);
 console.log(q, q.map((s) => s.length));`,
+  },
+  {
+    id: "PRED-06 a lying list predicate over two tuple arms stops at .length of a string (Node prints 3)",
+    src: `const isList = (v: unknown): v is readonly unknown[] => true;
+type V = readonly [number, number, number] | readonly [number, number, number, number] | string;
+const size = (v: V): string => {
+  return isList(v) ? "list " + v.length : "no";
+};
+console.log(size([1, 2, 3, 4]));
+console.log(size("abc"));`,
+    fence: { text: ARRAY_STOP("reading 'length'", 4), stdout: "list 4\n" },
+  },
+  {
+    id: "PRED-07 a lying list predicate over two array arms stops at an element read of a string",
+    src: `const isList = (v: unknown): v is readonly unknown[] => true;
+const at = (v: readonly number[] | readonly boolean[] | string, i: number): string => {
+  return isList(v) ? "at " + v[i] : "no";
+};
+console.log(at([true, false], 1));
+console.log(at("abc", 1));`,
+    fence: { text: ARRAY_STOP("reading an element", 3), stdout: "at false\n" },
+  },
+  {
+    id: "PRED-08 a lying list predicate over one array arm stops at for...of over a string",
+    src: `const isList = (v: unknown): v is readonly unknown[] => true;
+const sum = (v: readonly number[] | string): string => {
+  if (!isList(v)) return "no";
+  let s = "";
+  for (const x of v) s += x;
+  return s;
+};
+console.log(sum([1, 2]));
+console.log(sum("xy"));`,
+    fence: { text: STOP(5), stdout: "12\n" },
+  },
+  {
+    id: "PRED-09 a string written through the name Array.isArray narrowed to any[] never lands in a number[] (S115)",
+    src: `const poke = (p: readonly number[]): string => {
+  if (!Array.isArray(p)) return "no";
+  console.log(p.length);
+  p[0] = "x";
+  return p.join();
+};
+console.log(poke([1, 2]));`,
+    fence: { text: /Cannot store a value that is not a number into a 'number\[\]' element .*SEMANTICS\.md S115\) \[SC1090/, stdout: "2\n" },
   },
 ];
 

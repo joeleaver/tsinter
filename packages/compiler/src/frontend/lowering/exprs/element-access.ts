@@ -25,6 +25,7 @@ import { lowerNpmStaticSafeIndexRead } from "../containers/indexed-reads.js";
 import { npmStaticPackageOfPath } from "../../npm-static.js";
 import { lowerEnumAccess } from "../lower-enums.js";
 import { expandoMemberRead } from "../lower-expando.js";
+import { lowerArrayUnionElement } from "./array-union-read.js";
 import { lowerUnionKeyedRead } from "./field-read.js";
 import { symbolFieldTarget } from "./field-target.js";
 import { lowerArrayExtrasSymbolRead } from "../array-extras/members.js";
@@ -375,6 +376,8 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
               );
             }
           }
+          const read = lowerArrayUnionElement(L, expr, value, key);
+          if (read !== null) return L.maybeNarrow(read, expr);
         }
       }
     }
