@@ -1,6 +1,7 @@
 /* The checked-in results: one row per program, `name<TAB>class<TAB>digest of the program's text`. */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { isAcceptedStop, type AcceptedStop } from "./accepted.js";
 import { CLASSES, UNRECORDABLE, type Class, type Verdict } from "./classify.js";
 import type { Program } from "./cross.js";
 import { digest, type Sweep } from "./sweeps.js";
@@ -42,47 +43,60 @@ export interface Difference {
   from: string;
   to: string;
   detail: string;
-  /** the gate fails on it: something right is no longer, or a new silent or unnamed failure */
-  regression: boolean;
-  /** something right now stops or refuses by name: under `loudLoss`, reported and not a regression */
-  lost: boolean;
+  kind: Kind;
 }
+
+/** What a difference is to the gate:
+ * - `regression`: something right became a silent or unnamed failure, anything became one, or a program, row or entry
+ *   of the accepted list is missing, new, stale or changed;
+ * - `lost`: something right now stops or refuses by name;
+ * - `accepted`: the same, at the stop the accepted list names for it (accepted.ts);
+ * - `changed`: anything else, an improvement for instance. */
+export type Kind = "regression" | "lost" | "accepted" | "changed";
+
+/** Whether `pnpm narrowing gate` fails on it. */
+export const failsGate = (d: Difference): boolean => d.kind === "regression" || d.kind === "lost";
 
 /** Results nothing may become: each is worse than any other class. */
 const BAD: ReadonlySet<Class> = new Set<Class>(["wrong", "trap", "crash", "no-oracle", "timeout", "oracle-timeout", "mute"]);
 
-/** What a right program may become under `loudLoss`: a named stop or refusal, never a silent or unnamed failure. */
+/** A named stop or refusal: what a right program is `lost` to. */
 const LOUD: ReadonlySet<Class> = new Set<Class>(["stop", "refused"]);
 
-/** How the verdicts differ from the table, over the programs given and the table's other rows (`whole`). With
- * `loudLoss` (the narrowing overlay's measure, unit N3: nothing right becomes wrong or a trap), a right program that
- * now stops or refuses by name is `lost`, not a regression. */
+/** How the verdicts differ from the table, over the programs given and the table's other rows (`whole`). `accepted`
+ * are the sweep's entries of the accepted list: one whose program ran and is right is stale, a regression. */
 export function compare(
   table: Table,
   programs: ReadonlyMap<string, Program>,
   verdicts: ReadonlyMap<string, Verdict>,
   whole: boolean,
-  loudLoss = false,
+  accepted: readonly AcceptedStop[] = [],
 ): Difference[] {
   const out: Difference[] = [];
+  const entries = new Map(accepted.map((a) => [a.name, a]));
   for (const [name, program] of programs) {
     const row = table.get(name);
     const verdict = verdicts.get(name);
-    const add = (from: string, to: string, regression: boolean, lost = false): void => {
-      out.push({ name, from, to, detail: verdict?.detail ?? "", regression, lost });
+    const entry = entries.get(name);
+    const add = (from: string, to: string, kind: Kind, detail = verdict?.detail ?? ""): void => {
+      out.push({ name, from, to, detail, kind });
     };
-    if (verdict === undefined) add(row?.class ?? "(no row)", "(not run)", true);
-    else if (row === undefined) add("(no row)", verdict.class, true);
-    else if (row.digest !== digest(program.source)) add(`${row.class} (other text)`, verdict.class, true);
-    else if (row.class !== verdict.class) {
-      const lost = row.class === "right" && LOUD.has(verdict.class);
-      add(row.class, verdict.class, (row.class === "right" && !(loudLoss && lost)) || BAD.has(verdict.class), lost);
-    }
-    else if (UNRECORDABLE.has(verdict.class)) add(row.class, verdict.class, true);
+    if (verdict === undefined) add(row?.class ?? "(no row)", "(not run)", "regression");
+    else if (row === undefined) add("(no row)", verdict.class, "regression");
+    else if (row.digest !== digest(program.source)) add(`${row.class} (other text)`, verdict.class, "regression");
+    else if (entry !== undefined && (row.class !== "right" || verdict.class === "right")) {
+      add(row.class, verdict.class, "regression", "the accepted list names it, and it is no right program that stops: remove the entry");
+    } else if (row.class !== verdict.class) {
+      if (BAD.has(verdict.class)) add(row.class, verdict.class, "regression");
+      else if (row.class !== "right") add(row.class, verdict.class, "changed");
+      else if (!LOUD.has(verdict.class)) add(row.class, verdict.class, "regression");
+      else if (entry !== undefined && verdict.class === "stop" && isAcceptedStop(entry, verdict.stop)) add(row.class, verdict.class, "accepted", entry.reason);
+      else add(row.class, verdict.class, "lost");
+    } else if (UNRECORDABLE.has(verdict.class)) add(row.class, verdict.class, "regression");
   }
   if (whole) {
     for (const [name, row] of table) {
-      if (!programs.has(name)) out.push({ name, from: row.class, to: "(no program)", detail: "", regression: true, lost: false });
+      if (!programs.has(name)) out.push({ name, from: row.class, to: "(no program)", detail: "", kind: "regression" });
     }
   }
   return out;

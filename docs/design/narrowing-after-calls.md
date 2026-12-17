@@ -477,7 +477,7 @@ Every one of the 47 is a named stop, and each belongs to something outside the g
 | 12 | `(x \|\| opt) === opt` and `(x ?? opt) === opt`: `===` between two record-union values has no lowering (SC1090 "comparisons of union-typed values"). The read is put back, and the replaced value stops. |
 | 12 | `x?.n`: an optional chain stays checked (N3's limit) |
 | 7 | a shorthand `{ x }` is residual (N3's limit; includes `M3-z5`) |
-| 7 | random sweep: a member only the narrowed arm has (`v0.a`), read after a replacement. Node reads `undefined`; the checked read stops by name (S122). |
+| 7 | random sweep: put-back too wide. A later `v0.a` needs the narrowing, but that read is after-stale, not widened, so put-back.ts's rule 1 finds nothing in its expression and rule 3 puts back every widened read of `v0` in the function. An earlier `const c = v0` or `v0 instanceof D` then stops on the replaced value. Node prints `undefined` in none of the 7 (corrected 2026-12-17: this row blamed the `v0.a` read itself). PR (f) of N4c narrows the put-back. |
 | 6 | an object rest of a base-typed class (#307) |
 | 2 | operations on a union of arrays (`.length` of `A[] \| B[]`, SC2011; M2-E1, M2-E11) |
 | 1 | `subnull-null\|nonnull\|asg`: null is not representable in the target union |
@@ -544,9 +544,15 @@ a program does, is built.
    read dynamic and give `undefined`. **Recommend: stop by name**, as S122 does for a lying cast, with
    Node's own catchable TypeError when the value is now `null` or `undefined`. It is a program bug in
    practice, and the stop names it. (Code that only passes `h` on, compares it or re-tests it is right.)
+   **Confirmed 2026-12-17 for N4c**: a read of a member the replaced value lacks stays a named stop, and is the one
+   accepted exception to decision 2. Registered in S122; pinned by `wasm-narrowing-member-gone.test.ts`.
 2. **Is it acceptable that a right program may ever become a stop?** A few programs are right today only
    because two classes have the same layout. **Recommend: no exceptions**: the gate is zero, paid for by
    the member-directed check and N4.
+   **Exception, 2026-12-17**: a program right today that makes the read of decision 1 may become that stop. `pnpm
+   narrowing gate --overlay` fails on every other LOST program, and allows such a one only by name, at the exact stop
+   (`tests/narrowing/accepted.ts`). The question was asked about 7 `random` programs, which turned out not to make such
+   a read (§6, "N4 as built"), so the list is empty and they must become right.
 3. **Builds of affected programs type-check twice.** 15 of 1,190 measured files. Everyone else pays the
    analysis only. **Recommend: yes.** The alternative is hand-written inference in our compiler.
 4. **Writes we cannot see precisely** (through `any`, computed keys, host callbacks) count as writing

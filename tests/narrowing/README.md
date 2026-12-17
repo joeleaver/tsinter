@@ -36,14 +36,22 @@ a later read the analysis rightly proves.
 
 `--overlay` builds every program with `CompileOptions.narrowingOverlay` (unit N3): the checker is asked again with
 every stale narrowed read widened, and the reads it needs narrowed are checked. `pnpm narrowing gate --overlay` is
-that unit's measure: against the tables (which are of builds without it), nothing right may become wrong, a trap, a
-crash or a timeout. A right program that now stops or refuses by name is `LOST`: printed and counted on the END
-line, not failed (what the overlay loses that way is N4's to win back). `check --overlay` fails on those too.
-`record` refuses the log of such a run.
+that unit's measure, against the tables (which are of builds without it). `record` refuses the log of such a run.
 
 `gate` fails on a row that was right and is not, on one that became wrong, a trap, a crash or a timeout, and on a
-program or row that is missing, new or of other text. A row that got better, or became a named stop from anything
-but right, is printed (`CHANGED`) and allowed; `check` fails on those too.
+program or row that is missing, new or of other text. A right program that now stops or refuses by name is printed
+as `LOST`, every other failure as `REGRESSION`. A row that got better, or became a named stop from anything but
+right, is printed (`CHANGED`) and allowed; `check` fails on those too. The END line counts the failures, how many of
+them are lost, and the accepted.
+
+**The accepted list** (`accepted.ts`) holds the right programs that `gate --overlay` allows to stop: those that read
+a member the replaced value lacks, where Node gives `undefined` (decided 2026-12-17: the design's §8, SEMANTICS.md
+S122). An entry is one program by exact name, with the variable, the type and the line its stop must name, and the
+reason. At that very stop it is printed as `ACCEPTED`. Anything else fails: another stop, a refusal, a wrong answer, a
+trap or a crash; being right, when the run included it (the entry is stale); and a name the generator does not make.
+`check` and a gate without `--overlay` do not read the list. It is empty: the seven `random` programs the decision was
+asked about stop where they copy or test the value again, because put-back keeps too many reads narrowed. That is not
+this case, so they are LOST until put-back is fixed.
 
 ## Where it runs, and how long
 

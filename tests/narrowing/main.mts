@@ -5,7 +5,8 @@ import { parseArgs } from "node:util";
 // Dynamic, so this module and the CommonJS-resolved .ts modules next to it load under tsx alike.
 const { BUILT_COMPILER, judgeAll } = (await import("./pool.js")) as typeof import("./pool.js");
 const { SWEEP_NAMES, digest, programsOf } = (await import("./sweeps.js")) as typeof import("./sweeps.js");
-const { compare, readTable, tally, writeTable } = (await import("./table.js")) as typeof import("./table.js");
+const { ACCEPTED, withoutProgram } = (await import("./accepted.js")) as typeof import("./accepted.js");
+const { compare, failsGate, readTable, tally, writeTable } = (await import("./table.js")) as typeof import("./table.js");
 const { CLASSES, UNRECORDABLE } = (await import("./classify.js")) as typeof import("./classify.js");
 const { sourceDigest, staleBuild } = (await import("./build.js")) as typeof import("./build.js");
 type Sweep = import("./sweeps.js").Sweep;
@@ -15,9 +16,10 @@ type Class = import("./classify.js").Class;
 const HELP = `pnpm narrowing <command> [--sweep name,…] [--filter regexp] [--compiler module] [--overlay]
   check         build and run the programs and compare with the tables: exit 1 on any difference
   gate          the same, but only a regression fails: something right became anything else, anything became wrong,
-                a trap, a crash or a timeout, or a program or row is missing, new or changed. With --overlay a right
-                program that now stops or refuses by name is LOST: printed and counted, not failed (unit N3's measure:
-                nothing right becomes wrong or a trap)
+                a trap, a crash or a timeout, or a program or row is missing, new or changed. A right program that
+                now stops or refuses by name is printed as LOST. With --overlay, one on the accepted list
+                (accepted.ts) that ends at the very stop listed there is ACCEPTED, which does not fail; any other
+                result of it does, right included (a stale entry), and so does a listed name with no program
   run           print the results, without comparing
   record <log>  write the tables from the output of a whole run or check
   assert        build in narrowing assert mode (unit N1) and run: exit 1 if any check fires (a read the analysis
@@ -55,10 +57,17 @@ async function sweep(compareTables: boolean, failOnAny: boolean): Promise<number
   const overlay = values.overlay === true;
   console.log(`COMPILER ${compiler === BUILT_COMPILER ? `built ${sourceDigest()}` : `other ${compiler}`}${overlay ? " overlay" : ""}`);
   let failures = 0;
-  let lost = 0;
+  const counts = { regression: 0, lost: 0, accepted: 0, changed: 0 };
   let total = 0;
+  // The accepted list is of the gate with the overlay: without it those programs are right, and `check` allows nothing.
+  const acceptedOf = (name: Sweep) => (overlay && compareTables && !failOnAny ? ACCEPTED.filter((a) => a.sweep === name) : []);
   for (const name of sweeps) {
     const all = programsOf(name);
+    const accepted = acceptedOf(name);
+    for (const a of withoutProgram(accepted, all)) {
+      console.log(`REGRESSION ${name} ${a.name}: the accepted list names it, and the generator makes no such program`);
+      failures++;
+    }
     const filter = values.filter === undefined ? null : new RegExp(values.filter);
     const programs = filter === null ? all : new Map([...all].filter(([n]) => filter.test(n)));
     if (programs.size === 0) continue;
@@ -74,15 +83,14 @@ async function sweep(compareTables: boolean, failOnAny: boolean): Promise<number
       failures += [...verdicts.values()].filter((v) => UNRECORDABLE.has(v.class)).length;
       continue;
     }
-    for (const d of compare(readTable(name), programs, verdicts, filter === null, overlay && !failOnAny)) {
-      const word = d.regression ? "REGRESSION" : d.lost ? "LOST" : "CHANGED";
-      console.log(`${word} ${name} ${d.name}: ${d.from} -> ${d.to} ${d.detail}`);
-      if (d.regression || failOnAny) failures++;
-      else if (d.lost) lost++;
+    for (const d of compare(readTable(name), programs, verdicts, filter === null, accepted)) {
+      console.log(`${d.kind.toUpperCase()} ${name} ${d.name}: ${d.from} -> ${d.to} ${d.detail}`);
+      counts[d.kind]++;
+      if (failOnAny || failsGate(d)) failures++;
     }
   }
   if (total === 0) fail("no program matches");
-  console.log(`END ${total} programs, ${failures} failures${overlay ? `, ${lost} lost` : ""}, ${Math.round((Date.now() - started) / 1000)} s`);
+  console.log(`END ${total} programs, ${failures} failures${compareTables ? ` (${counts.lost} lost), ${counts.accepted} accepted` : ""}, ${Math.round((Date.now() - started) / 1000)} s`);
   return failures === 0 ? 0 : 1;
 }
 

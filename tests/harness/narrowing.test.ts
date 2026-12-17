@@ -3,13 +3,14 @@
  * the runner reports every kind of failure. The whole sweep runs on demand: `pnpm narrowing check`. */
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { classifyRefusal, classifyRun, uncaughtOfNode } from "../narrowing/classify.js";
+import { ACCEPTED, withoutProgram, type AcceptedStop } from "../narrowing/accepted.js";
+import { classifyRefusal, classifyRun, uncaughtOfNode, type Verdict } from "../narrowing/classify.js";
 import type { Program } from "../narrowing/cross.js";
 import { judgeAll } from "../narrowing/pool.js";
 import { SLOT_USES, SLOTS_WITHOUT_USES } from "../narrowing/slots.js";
 import { SWEEP_NAMES, digest, programsOf } from "../narrowing/sweeps.js";
 import { kindsIn, slotsOfX, syntaxTables } from "../narrowing/syntax-tables.js";
-import { compare, parseTable, readTable, type Table } from "../narrowing/table.js";
+import { compare, failsGate, parseTable, readTable, type Table } from "../narrowing/table.js";
 import { HARMLESS_NODES, WRITER_NODES } from "../narrowing/writer-nodes.js";
 
 const WORKERS = Number(process.env["SCRIPTC_TEST_WORKERS"] ?? "") || 4;
@@ -191,38 +192,101 @@ describe("narrowing: the comparison can fail", () => {
   const programs = new Map([["p", p]]);
   const row = (cls: string, hash = digest(p.source)): Table => parseTable(`p\t${cls}\t${hash}\n`);
   const diff = (table: Table, cls: "right" | "wrong" | "stop" | "refused" | "timeout" | "crash", whole = true) =>
-    compare(table, programs, new Map([["p", { class: cls, detail: "" }]]), whole).map((d) => [d.from, d.to, d.regression]);
+    compare(table, programs, new Map([["p", { class: cls, detail: "" }]]), whole).map((d) => [d.from, d.to, d.kind, failsGate(d)]);
 
   test("the same result is no difference", () => {
     expect(diff(row("right"), "right")).toEqual([]);
     expect(diff(row("wrong"), "wrong")).toEqual([]);
   });
-  test("right becoming anything else is a regression", () => {
-    for (const cls of ["wrong", "stop", "refused", "crash", "timeout"] as const) {
-      expect(diff(row("right"), cls)).toEqual([["right", cls, true]]);
+  test("right becoming anything else fails: a named stop or refusal is lost, the rest are regressions", () => {
+    for (const cls of ["wrong", "crash", "timeout"] as const) {
+      expect(diff(row("right"), cls)).toEqual([["right", cls, "regression", true]]);
     }
-  });
-  test("under the overlay's measure (loudLoss), right becoming a named stop or refusal is lost, not a regression", () => {
-    const loud = (cls: "wrong" | "stop" | "refused" | "crash" | "timeout") =>
-      compare(row("right"), programs, new Map([["p", { class: cls, detail: "" }]]), true, true).map((d) => [d.to, d.regression, d.lost]);
-    expect(loud("stop")).toEqual([["stop", false, true]]);
-    expect(loud("refused")).toEqual([["refused", false, true]]);
-    for (const cls of ["wrong", "crash", "timeout"] as const) expect(loud(cls)).toEqual([[cls, true, false]]);
-    expect(diff(row("right"), "stop")).toEqual([["right", "stop", true]]);
+    for (const cls of ["stop", "refused"] as const) expect(diff(row("right"), cls)).toEqual([["right", cls, "lost", true]]);
   });
   test("anything becoming wrong is a regression; an improvement is a difference", () => {
-    expect(diff(row("stop"), "wrong")).toEqual([["stop", "wrong", true]]);
-    expect(diff(row("wrong"), "right")).toEqual([["wrong", "right", false]]);
-    expect(diff(row("stop"), "refused")).toEqual([["stop", "refused", false]]);
+    expect(diff(row("stop"), "wrong")).toEqual([["stop", "wrong", "regression", true]]);
+    expect(diff(row("wrong"), "right")).toEqual([["wrong", "right", "changed", false]]);
+    expect(diff(row("stop"), "refused")).toEqual([["stop", "refused", "changed", false]]);
   });
   test("a changed program, a missing row, a missing program and a missing result are regressions", () => {
-    expect(diff(row("right", "00000000"), "right")).toEqual([["right (other text)", "right", true]]);
-    expect(diff(new Map(), "right")).toEqual([["(no row)", "right", true]]);
-    expect(diff(parseTable(`p\tright\t${digest("1")}\nq\tright\t00000000\n`), "right")).toEqual([["right", "(no program)", true]]);
-    expect(compare(row("right"), programs, new Map(), true)).toMatchObject([{ to: "(not run)", regression: true }]);
+    expect(diff(row("right", "00000000"), "right")).toEqual([["right (other text)", "right", "regression", true]]);
+    expect(diff(new Map(), "right")).toEqual([["(no row)", "right", "regression", true]]);
+    expect(diff(parseTable(`p\tright\t${digest("1")}\nq\tright\t00000000\n`), "right")).toEqual([["right", "(no program)", "regression", true]]);
+    expect(compare(row("right"), programs, new Map(), true)).toMatchObject([{ to: "(not run)", kind: "regression" }]);
   });
   test("a table row that is no row, or twice there, is an error", () => {
     expect(() => parseTable("p\tfine\t00000000\n")).toThrow(/not a table row/);
     expect(() => parseTable("p\tright\t0\np\tright\t0\n")).toThrow(/two rows/);
+  });
+});
+
+describe("narrowing: the accepted list", () => {
+  const p: Program = { name: "p", source: "1" };
+  const entry: AcceptedStop = { sweep: "random", name: "p", ref: "v0", assumed: "R1", line: 7, reason: "v0.a" };
+  const stopOf = (ref = "v0", assumed = "R1", code = "SC1100", line = 7): string =>
+    `tsinter: unsupported: '${ref}' was narrowed to '${assumed}', and a write the checker did not track (such as one inside a called function) replaced it with a value this use cannot read as '${assumed}' (SEMANTICS.md S122) [${code} at /d/main.ts:${line}]`;
+  const gate = (verdict: Verdict, accepted = [entry], cls = "right") =>
+    compare(parseTable(`p\t${cls}\t${digest(p.source)}\n`), new Map([["p", p]]), new Map([["p", verdict]]), true, accepted).map((d) => [d.to, d.kind, failsGate(d)]);
+  const stopped = (stop?: string): Verdict => ({ class: "stop", detail: "", ...(stop === undefined ? {} : { stop }) });
+
+  test("a listed program that ends at the listed stop is accepted", () => {
+    expect(gate(stopped(stopOf()))).toEqual([["stop", "accepted", false]]);
+  });
+  test("the same stop of a program that is not listed is lost", () => {
+    expect(gate(stopped(stopOf()), [])).toEqual([["stop", "lost", true]]);
+    expect(gate(stopped(stopOf()), [{ ...entry, name: "P" }])).toEqual([["stop", "lost", true]]);
+  });
+  test.each([
+    ["another variable", stopOf("v1")],
+    ["another type", stopOf("v0", "R2")],
+    ["another code", stopOf("v0", "R1", "SC9004")],
+    ["another line", stopOf("v0", "R1", "SC1100", 17)],
+    ["another message", "tsinter: unsupported: x [SC1100 at /d/main.ts:7]"],
+    ["no text", undefined],
+  ])("a listed program that stops otherwise is lost: %s", (_, stop) => {
+    expect(gate(stopped(stop))).toEqual([["stop", "lost", true]]);
+  });
+  test("a listed program that is refused, wrong, trapped, crashed or unfinished fails", () => {
+    // Even saying the listed text: only a stop is accepted.
+    expect(gate({ class: "refused", detail: "", stop: stopOf() })).toEqual([["refused", "lost", true]]);
+    for (const cls of ["wrong", "trap", "crash", "timeout", "mute"] as const) {
+      expect(gate({ class: cls, detail: "", stop: stopOf() })).toEqual([[cls, "regression", true]]);
+    }
+  });
+  test("a stale entry fails: the program is right, or its row is not", () => {
+    expect(gate({ class: "right", detail: "" })).toEqual([["right", "regression", true]]);
+    expect(gate(stopped(stopOf()), [entry], "stop")).toEqual([["stop", "regression", true]]);
+  });
+  test("an entry the run did not include says nothing; one the generator does not make is found", () => {
+    expect(gate({ class: "right", detail: "" }, [{ ...entry, name: "q" }])).toEqual([]);
+    expect(withoutProgram([entry, { ...entry, name: "q" }], new Map([["p", p]])).map((a) => a.name)).toEqual(["q"]);
+  });
+  test("the list names programs the generator makes, each once, and the line it names is in the program", () => {
+    expect(new Set(ACCEPTED.map((a) => a.name)).size).toBe(ACCEPTED.length);
+    for (const sweep of SWEEP_NAMES) {
+      const programs = programsOf(sweep);
+      const entries = ACCEPTED.filter((a) => a.sweep === sweep);
+      expect(withoutProgram(entries, programs)).toEqual([]);
+      for (const a of entries) expect(programs.get(a.name)!.source.split("\n")[a.line - 1], a.name).toContain(`${a.ref}.`);
+    }
+  });
+
+  test("the text is the compiler's: a program of the decided case, built with the overlay, is accepted", async () => {
+    const source = [
+      "type R1 = { k: 'a'; n: number; a: number };",
+      "type R2 = { k: 'b'; n: number; b: number };",
+      "let x: R1 | R2 = { k: 'a', n: 1, a: 3 };",
+      "const put = (): void => { x = { k: 'b', n: 2, b: 4 }; };",
+      "if (x.k === 'a') {",
+      "put();",
+      "console.log(x.a); }",
+    ].join("\n");
+    const compiler = join(import.meta.dirname, "../../packages/compiler/src/index.ts");
+    const programs = new Map([["p", { name: "p", source }]]);
+    const verdicts = await judgeAll([...programs.values()], { compiler, workers: 1, overlay: true });
+    const table = parseTable(`p\tright\t${digest(source)}\n`);
+    expect(compare(table, programs, verdicts, true, [{ ...entry, ref: "x" }])).toMatchObject([{ to: "stop", kind: "accepted" }]);
+    expect(compare(table, programs, verdicts, true, [{ ...entry, ref: "x", line: 6 }])).toMatchObject([{ to: "stop", kind: "lost" }]);
   });
 });
