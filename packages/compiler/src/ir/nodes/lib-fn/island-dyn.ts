@@ -64,21 +64,33 @@ export type IrLibFnIslandDyn =
    * may-throw seed set. */
   | "dyn.iterPack"
   /** GH #119: the for-of-over-dyn source — a dyn ARRAY itself (the loop
-   * reads it live by index), any other kind dyn.iterPack's drain. Same
+   * reads it live by index), an untyped Map itself, an iterable class
+   * instance's cursor (GH #655: arrLen and arrAt step it), any other kind
+   * dyn.iterPack's drain. Same
    * arguments, refusals and may-throw status as dyn.iterPack. */
   | "dyn.iterLive"
   /** The source of a `yield*` over a dynamic value: dyn.iterLive's answer
-   * for an array, a string or an untyped Map, and its TypeError for a
-   * nullish value, number, boolean or function. Any other object stops by
-   * name: it may carry its own iterator (a class instance's
-   * `[Symbol.iterator]()`), which the dynamic value does not show. Same
-   * arguments and may-throw status as dyn.iterLive. */
+   * for an array, a string, an untyped Map or an instance of an iterable
+   * class, and its TypeError for a nullish value, number, boolean or
+   * function. Any other object stops by name: it may have an iterator the
+   * dynamic value does not show. Same arguments and may-throw status as
+   * dyn.iterLive. */
   | "dyn.delegateSrc"
+  /** The source of an array pattern stepped position by position: the
+   * cursor over an iterable class instance's iterator, any other value
+   * dyn.iterPack's drain. Same arguments, refusals and may-throw status. */
+  | "dyn.iterOpen"
+  /** GH #655: one of the closing operations (ITER_CURSOR: close,
+   * delegateReturn, delegateThrow, send) on a walk's pack, with its
+   * argument; void, and nothing at all unless the pack is a class
+   * instance's cursor. Runs the iterator's return(): may throw. */
+  | "dyn.iterClose"
   /** The for-of-over-dyn pack accessors — the emitted index loop drives
    * them over a dyn.iterPack result (ARR by construction). arrLen: the
    * ARR length as f64 (0 for non-ARR kinds; arg borrowed). arrAt: the
-   * element at index (+1; the undefined singleton past the end). Neither
-   * throws. */
+   * element at index (+1; the undefined singleton past the end). Over a
+   * class instance's cursor arrLen runs next(), so it may throw; arrAt
+   * never does. */
   | "dyn.arrLen"
   | "dyn.arrAt"
   /** GH #183/#185: a live untyped-Map walk's deleted-slot test (bool) and its

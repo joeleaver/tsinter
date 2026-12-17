@@ -6,6 +6,7 @@
 import { Code } from "../code.js";
 import { F64, I32, type ValType } from "../module.js";
 import { DK, DYN_KIND, OBJ_PROTO_MAP, OBJ_PROTO_WEAKMAP, OBJ_PROTO_WEAKSET } from "./layout.js";
+import { ITER_CURSOR } from "../../../ir/nodes.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -31,97 +32,147 @@ export const dynForOfMapsPart = {
     });
   },
 
-  /** %w.dyn.forOfLen(pack) → f64: the for-of walk's bound, re-read every
-   * step — an ARR's length, or an untyped Map's entry span (deleted
-   * slots included: the walk skips them). */
-  forOfLen(): number {
-    return this.cached("forOfLen", [this.dynRef()], [F64], (idx) => {
-      const c = new Code();
+  /** Emit the walk helper's arms over its pack in local 0: a cursor (GH
+   * #655), an untyped Map (GH #183/#185), then every other pack — an ARR
+   * by construction. Each arm leaves the helper's results. */
+  packArms(c: Code, arms: { cursor: () => void; map: () => void; arr: () => void }, result: ValType | null): void {
+    let open = 0;
+    const arm = (body: () => void): void => {
+      if (result === null) c.ifVoid();
+      else c.ifResult(result);
+      body();
+      c.else_();
+      open++;
+    };
+    if (this.iterCursorsLive) {
+      this.isCursor(c, 0);
+      arm(arms.cursor);
+    }
+    if (this.builtinTablesLive) {
       c.localGet(0);
       c.call(this.builtinOf());
       c.i32Const(OBJ_PROTO_MAP);
       c.i32Eq();
-      c.ifResult(F64);
-      this.builtinMapOf(c, 0);
-      c.call(this.deps.builtinTables!.mapFn("iterCount"));
-      c.else_();
-      this.arrLen(c, (x) => this.arrPayload(x, (y) => y.localGet(0)));
-      c.f64ConvertI32U();
-      c.end();
+      arm(arms.map);
+    }
+    arms.arr();
+    for (; open > 0; open--) c.end();
+  },
+
+  /** %w.dyn.forOfLen(pack) → f64: the for-of walk's bound, re-read every
+   * step — an ARR's length, or an untyped Map's entry span (deleted
+   * slots included: the walk skips them). A cursor advances here, and the
+   * bound is past any index while it has a value; it may throw. */
+  forOfLen(): number {
+    return this.cached("forOfLen", [this.dynRef()], [F64], (idx) => {
+      const c = new Code();
+      this.packArms(c, {
+        cursor: () => {
+          c.f64Const(Infinity);
+          c.f64Const(0);
+          c.localGet(0);
+          c.call(this.cursorStep());
+          c.select();
+        },
+        map: () => {
+          this.builtinMapOf(c, 0);
+          c.call(this.deps.builtinTables!.mapFn("iterCount"));
+        },
+        arr: () => {
+          this.arrLen(c, (x) => this.arrPayload(x, (y) => y.localGet(0)));
+          c.f64ConvertI32U();
+        },
+      }, F64);
       this.mb.setBody(idx, [], c.bytes());
     });
   },
 
   /** %w.dyn.forOfAt(pack, i) → the walk's element `i`: an ARR's element
-   * (undefined past the end), or an untyped Map's live entry as a fresh
-   * [key, value] pair, the hole box for a deleted slot. */
+   * (undefined past the end), an untyped Map's live entry as a fresh
+   * [key, value] pair (the hole box for a deleted slot), or the value a
+   * cursor last advanced to. */
   forOfAt(): number {
     return this.cached("forOfAt", [this.dynRef(), F64], [this.dynRef()], (idx) => {
-      const t = this.deps.builtinTables!;
       const c = new Code();
       const P = 2;
       const A = 3;
-      c.localGet(0);
-      c.call(this.builtinOf());
-      c.i32Const(OBJ_PROTO_MAP);
-      c.i32Eq();
-      c.ifResult(this.dynRef());
-      this.builtinMapOf(c, 0);
-      c.localGet(1);
-      c.call(t.mapFn("iterLive"));
-      c.ifResult(this.dynRef());
-      this.pushNewArr(c);
-      c.localSet(P);
-      c.localGet(P);
-      this.builtinMapOf(c, 0);
-      c.localGet(1);
-      c.call(t.mapFn("iterKey"));
-      c.call(this.arrPush());
-      c.localGet(P);
-      this.builtinMapOf(c, 0);
-      c.localGet(1);
-      c.call(t.mapFn("iterValue"));
-      c.call(this.arrPush());
-      this.boxArr(c, (x) => x.localGet(P));
-      c.else_();
-      c.call(this.iterHoleBox());
-      c.end();
-      c.else_();
-      this.arrPayload(c, (x) => x.localGet(0));
-      c.localSet(A);
-      c.localGet(1);
-      c.f64Const(0);
-      c.f64Ge();
-      c.localGet(1);
-      this.arrLen(c, (x) => x.localGet(A));
-      c.f64ConvertI32U();
-      c.f64Lt();
-      c.i32And();
-      c.ifResult(this.dynRef());
-      this.arrGet(c, (x) => x.localGet(A), (x) => {
-        x.localGet(1);
-        x.i32TruncF64S();
-      });
-      c.else_();
-      c.globalGet(this.undefinedGlobal());
-      c.end();
-      c.end();
+      this.packArms(c, {
+        cursor: () => this.cursorCall(c, (x) => x.localGet(0), (x) => x.f64Const(ITER_CURSOR.value)),
+        map: () => {
+          const t = this.deps.builtinTables!;
+          this.builtinMapOf(c, 0);
+          c.localGet(1);
+          c.call(t.mapFn("iterLive"));
+          c.ifResult(this.dynRef());
+          this.pushNewArr(c);
+          c.localSet(P);
+          c.localGet(P);
+          this.builtinMapOf(c, 0);
+          c.localGet(1);
+          c.call(t.mapFn("iterKey"));
+          c.call(this.arrPush());
+          c.localGet(P);
+          this.builtinMapOf(c, 0);
+          c.localGet(1);
+          c.call(t.mapFn("iterValue"));
+          c.call(this.arrPush());
+          this.boxArr(c, (x) => x.localGet(P));
+          c.else_();
+          c.call(this.iterHoleBox());
+          c.end();
+        },
+        arr: () => {
+          this.arrPayload(c, (x) => x.localGet(0));
+          c.localSet(A);
+          c.localGet(1);
+          c.f64Const(0);
+          c.f64Ge();
+          c.localGet(1);
+          this.arrLen(c, (x) => x.localGet(A));
+          c.f64ConvertI32U();
+          c.f64Lt();
+          c.i32And();
+          c.ifResult(this.dynRef());
+          this.arrGet(c, (x) => x.localGet(A), (x) => {
+            x.localGet(1);
+            x.i32TruncF64S();
+          });
+          c.else_();
+          c.globalGet(this.undefinedGlobal());
+          c.end();
+        },
+      }, this.dynRef());
       this.mb.setBody(idx, [this.arrRef(), this.arrRef()], c.bytes());
     });
   },
 
   /** %w.dyn.forOfDone(pack): the walk is over — an untyped Map's table
-   * may compact again. */
+   * may compact again. (A cursor closes through cursorCall instead:
+   * closing runs program code and depends on how the walk ended.) */
   forOfDone(): number {
     return this.cached("forOfDone", [this.dynRef()], [], (idx) => {
       const c = new Code();
-      c.localGet(0);
-      c.call(this.builtinOf());
-      c.i32Const(OBJ_PROTO_MAP);
-      c.i32Eq();
+      this.packArms(c, {
+        cursor: () => {},
+        map: () => {
+          this.builtinMapOf(c, 0);
+          c.call(this.deps.builtinTables!.mapFn("iterExit"));
+        },
+        arr: () => {},
+      }, null);
+      this.mb.setBody(idx, [], c.bytes());
+    });
+  },
+
+  /** %w.dyn.iterClose(pack, op, v): one of a cursor's closing operations
+   * (ITER_CURSOR); nothing for any other pack. */
+  iterClose(): number {
+    return this.cached("iterClose", [this.dynRef(), F64, this.dynRef()], [], (idx) => {
+      const c = new Code();
+      this.isCursor(c, 0);
       c.ifVoid();
-      this.builtinMapOf(c, 0);
-      c.call(this.deps.builtinTables!.mapFn("iterExit"));
+      this.cursorCall(c, (x) => x.localGet(0), (x) => x.localGet(1), (x) => x.localGet(2));
+      c.drop();
       c.end();
       this.mb.setBody(idx, [], c.bytes());
     });
@@ -385,6 +436,8 @@ export const dynForOfMapsPart = {
 declare module "../dyn.js" {
   interface DynBuilder {
     iterHoleBox: (typeof dynForOfMapsPart)["iterHoleBox"];
+    packArms: (typeof dynForOfMapsPart)["packArms"];
+    iterClose: (typeof dynForOfMapsPart)["iterClose"];
     forOfLen: (typeof dynForOfMapsPart)["forOfLen"];
     forOfAt: (typeof dynForOfMapsPart)["forOfAt"];
     forOfDone: (typeof dynForOfMapsPart)["forOfDone"];

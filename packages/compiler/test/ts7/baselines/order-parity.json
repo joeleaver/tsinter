@@ -9462,6 +9462,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3264-iterable-class-in-any.ts": {
+   "order": [
+    "<repo>/tests/corpus/3264-iterable-class-in-any.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3265-iterable-class-in-any-walks.ts": {
+   "order": [
+    "<repo>/tests/corpus/3265-iterable-class-in-any-walks.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/3268-ambient-call-array-result.ts": {
    "order": [
     "<repo>/tests/corpus/3268-ambient-call-array-result.ts"

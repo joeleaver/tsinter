@@ -300,6 +300,10 @@ export interface DynDeps {
    * proto-literal/views.ts), so the view struct grows its VIEW_F5 slot and
    * `in` and for-in their view arms nowhere else. */
   viewInh?: true;
+  /** GH #655: present ONLY where a reachable class answers the iterator
+   * probe (ITER_PROBE), so the walks of a dynamic value drive an
+   * instance's own iterator (iter-cursor.ts) nowhere else. */
+  iterCursors?: true;
   /** Unit A2: present ONLY in a module that defines an island GETTER
    * (jsOp defineGetter — the emitter's static prescan), so every OBJ
    * reader is byte-identical everywhere else. `refuse` is the named
