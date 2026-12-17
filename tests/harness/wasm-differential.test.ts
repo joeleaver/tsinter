@@ -3893,7 +3893,12 @@ const TIER_FLOOR: string[] = [
   "3207-any-literal-symbols.ts",
   "3208-join-dynamic-separator.ts",
   // GH #627: spread literals into `any` from every place a literal stands.
-  "3213-spread-literal-any-places.ts",
+  "3238-spread-literal-any-places.ts",
+  // GH #613: a flatMap callback's any/unknown result flattens when the
+  // value is an array.
+  "3216-flatmap-dynamic-result.ts",
+  // GH #613: a statement yield* over a dynamic value walks it live.
+  "3235-yield-star-dynamic-array.ts",
   "3236-typed-spread-key-order.ts",
   "3237-run-time-spread-key-order.ts",
   // S157: an interface implemented by one program class is that class.
@@ -3915,6 +3920,13 @@ const TIER_FLOOR: string[] = [
   // Narrowing unit N4b: `&&` of a union, writes and destructuring on a
   // record union's shared member, JSON of `T | undefined`.
   "3210-union-value-lowerings.ts",
+  // GH #623: String / Number / Boolean through an `any` are the conversion
+  // functions; parseInt converts a text or radix that is not statically a
+  // string or number as the global does.
+  "3211-conversion-fn-through-any.ts",
+  "3212-parse-int-any.ts",
+  "3213-parse-int-any-bigint.ts",
+  "3214-parse-int-js-conversions.js",
 ];
 
 interface RunResult {
