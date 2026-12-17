@@ -1,5 +1,5 @@
 /* GH #613: a statement `yield*` over a dynamic value. The values that
- * delegate exactly are in tests/corpus/3215-yield-star-dynamic-array.ts
+ * delegate exactly are in tests/corpus/3235-yield-star-dynamic-array.ts
  * (both lanes) and YSD-01 here (an untyped Map, JavaScript only); the rows
  * below them pin the run-time refusals: an object, which may carry an
  * iterator the dynamic value does not show, and the TypeError of an operand
