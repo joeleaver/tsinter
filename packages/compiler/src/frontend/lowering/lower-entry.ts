@@ -12,6 +12,7 @@ import { isJsSourceFile } from "../program.js";
 import { validateModule } from "../../ir/validate/module.js";
 import { appendDynamicImportModules } from "./modules/files.js";
 import { runArmRounds, type ArmPassFn } from "./arm-rounds.js";
+import { ClassQuestions, runClassQuestionRounds } from "./class-question-rounds.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
 import type { LowerResult, LowerOptions } from "./lower-api.js";
@@ -57,6 +58,21 @@ export function lowerToIr(
   moduleOrder: ts.SourceFile[],
   options: LowerOptions = {},
 ): LowerResult {
+  // The inadmissible cycles of the modules only a dynamic import() reaches:
+  // the first round adds those modules to the shared moduleOrder, once, and
+  // every later one gets the same diagnostics.
+  const cycles: { diags: ScrDiagnostic[] | null } = { diags: null };
+  return runClassQuestionRounds((questions) => lowerNarrowed(program, entry, moduleOrder, options, cycles, questions));
+}
+
+function lowerNarrowed(
+  program: ts.Program,
+  entry: ts.SourceFile,
+  moduleOrder: ts.SourceFile[],
+  options: LowerOptions,
+  cycles: { diags: ScrDiagnostic[] | null },
+  classQuestions: ClassQuestions,
+): LowerResult {
   // Narrowing after calls (narrowing-setup.ts): with the overlay on, every
   // pass below lowers the overlay's program. A lowering that refuses what
   // the widened reads made of the code lowers again with the reads behind
@@ -75,8 +91,9 @@ export function lowerToIr(
   // nor does a later lowering round (the overlay's program shares the
   // original's source files, so the subgraph is the same in every round),
   // which gets these same diagnostics.
-  const dynamicCycleDiags: ScrDiagnostic[] = [];
-  if (options.dynamic ?? false) {
+  const extend = cycles.diags === null && (options.dynamic ?? false);
+  const dynamicCycleDiags = (cycles.diags ??= []);
+  if (extend) {
     try {
       appendDynamicImportModules(narrowing.program, moduleOrder, (cycle, reason) => {
         dynamicCycleDiags.push(
@@ -91,7 +108,7 @@ export function lowerToIr(
   for (;;) {
     let back: ts.Node[] = [];
     try {
-      const r = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options);
+      const r = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options, classQuestions);
       if (r.module === null) back = narrowing.putBackFor(r.diagnostics);
       if (back.length === 0) return narrowing.overlayStats === undefined ? r : { ...r, narrowingOverlay: narrowing.overlayStats };
     } finally {
@@ -107,6 +124,7 @@ function lowerSetUp(
   moduleOrder: ts.SourceFile[],
   dynamicCycleDiags: readonly ScrDiagnostic[],
   options: LowerOptions,
+  classQuestions: ClassQuestions,
 ): LowerResult {
   const program = narrowing.program;
   const dynamic = options.dynamic ?? false;
@@ -122,6 +140,7 @@ function lowerSetUp(
   const narrowingFacts = narrowing.facts;
   const discovery = (): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
     sharedDynamic,
+    classQuestions,
   });
   const reachRoots = [...(options.libRoots ?? [])];
   let reachable = discovery().discover(reachRoots);
@@ -150,6 +169,7 @@ function lowerSetUp(
         noSpec,
         exactSites,
         armFailures,
+        classQuestions,
       });
       for (const d of dynamicCycleDiags) l.pushDiag(d);
       const r = l.run();
@@ -208,6 +228,8 @@ function lowerSetUp(
     noSpec,
     exactSites,
     armFailures,
+    // The unreached code reports what would refuse if something reached it.
+    classQuestions: new ClassQuestions(true, classQuestions.soleClass),
   });
   const rem = remainder.run();
   const uncounted = FenceLedger.uncountedRejections(

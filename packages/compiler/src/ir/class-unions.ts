@@ -12,7 +12,8 @@ export type Narrowing = Extract<IrExpr, { kind: "unionNarrow" | "downcast" }>;
 
 /** Does the emitter check this narrowing where it checks class unions
  * (SEMANTICS.md S122)? A narrowing of a class union to one of its arms
- * compares the box's tag, and a class union's arm taken as a descendant
+ * (or of another union, where marked `classUnion`) compares the box's tag,
+ * and a class instance taken as a descendant
  * (`downcast` marked `classUnion`) compares the run-time class; either
  * stops the program by name when a write the checker did not track
  * replaced the value. No other narrowing is checked: an ordinary union's
@@ -21,8 +22,7 @@ export type Narrowing = Extract<IrExpr, { kind: "unionNarrow" | "downcast" }>;
  * such a narrowing away, lowering/exprs/operands.ts pureReemittable), so the two agree.
  * `armsOf` gives a union's arms by id. */
 export function checksNarrowing(e: Narrowing, armsOf: (unionId: string) => readonly IrType[] | undefined): boolean {
-  if (e.kind === "downcast") return e.classUnion === true;
-  return isClassUnion(armsOf(e.unionId));
+  return e.classUnion === true || (e.kind === "unionNarrow" && isClassUnion(armsOf(e.unionId)));
 }
 
 interface Scanned {
@@ -31,7 +31,8 @@ interface Scanned {
 }
 
 /** Does reachable code use a construct only GH #171 accepts: a node the
- * frontend marked `classUnion` (lowering/lower-class-unions.ts), or a shared
+ * frontend marked `classUnion` (lowering/lower-class-unions.ts, and the
+ * narrowings lowering/exprs/narrowing.ts has checked), or a shared
  * field read over a class union? Before #171 such a program did not build.
  *
  * The answer gates every change to how a class union is represented or
@@ -40,7 +41,6 @@ interface Scanned {
  * a program without these constructs is emitted exactly as it was. */
 export function usesClassUnions(mod: Scanned, reachable: () => ReadonlySet<string>): boolean {
   const classUnions = new Set((mod.unions ?? []).filter((u) => isClassUnion(u.arms)).map((u) => u.id));
-  if (classUnions.size === 0) return false;
   const marked = (v: unknown): boolean => {
     if (v === null || typeof v !== "object") return false;
     if (Array.isArray(v)) return v.some(marked);

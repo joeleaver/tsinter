@@ -7993,6 +7993,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/diagnostics/instanceof-record-copies.ts": {
+   "order": [
+    "<repo>/tests/diagnostics/instanceof-record-copies.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/diagnostics/intersection-values.ts": {
    "order": [
     "<repo>/tests/diagnostics/intersection-values.ts"
@@ -9351,6 +9357,24 @@
   "<repo>/tests/corpus/3214-parse-int-js-conversions.js": {
    "order": [
     "<repo>/tests/corpus/3214-parse-int-js-conversions.js"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3220-instanceof-interface-values.ts": {
+   "order": [
+    "<repo>/tests/corpus/3220-instanceof-interface-values.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3221-instanceof-class-record-union.ts": {
+   "order": [
+    "<repo>/tests/corpus/3221-instanceof-class-record-union.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3222-in-class-record-union.ts": {
+   "order": [
+    "<repo>/tests/corpus/3222-in-class-record-union.ts"
    ],
    "diags": []
   },

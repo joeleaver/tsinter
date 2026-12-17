@@ -28,6 +28,7 @@ import {
   locOf,
   workspacePackageOfPath,
 } from "../program.js";
+import { ClassQuestions } from "./class-question-rounds.js";
 import { buildSoleClassIndex, type SoleClassIndex } from "../types/sole-class.js";
 import { buildProtoLiteralIndex, type ProtoLiteralIndex } from "../types/proto-literal.js";
 import { withMapperHook } from "../types/record-groups.js";
@@ -129,6 +130,8 @@ export class Lowerer extends LowererTypeState {
   /** LowererMode.classUnionChecks: class-union narrowings are checks,
    * never dropped. */
   readonly classUnionChecks: boolean;
+  /** LowererMode.classQuestions (class-question-rounds.ts). */
+  readonly classQuestions: ClassQuestions;
   /** LowererMode.extrasLive: the cores whose values may carry named members. */
   readonly extrasLive: ReadonlySet<string>;
   /** LowererMode.keyedLive: the index values whose shapes are keyed. */
@@ -167,6 +170,7 @@ export class Lowerer extends LowererTypeState {
     this.remainder = mode.remainder ?? false;
     this.alreadyFlushed = mode.alreadyFlushed ?? new Set();
     this.classUnionChecks = mode.classUnionChecks ?? false;
+    this.classQuestions = mode.classQuestions ?? new ClassQuestions(false);
     this.extrasLive = mode.extrasLive ?? new Set();
     this.keyedLive = mode.keyedLive ?? new Set();
     this.narrowingAssert = mode.narrowingFacts ? new NarrowingAssert(mode.narrowingFacts, mode.narrowingMarks ?? true) : null;
@@ -224,7 +228,7 @@ export class Lowerer extends LowererTypeState {
     // SEMANTICS.md S157: an interface implemented by one program class is
     // that class. Built before anything maps a type, so no interface is
     // memoized in its record form first.
-    (this.typeCtx as { soleClass?: SoleClassIndex }).soleClass = buildSoleClassIndex(this.checker, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
+    (this.typeCtx as { soleClass?: SoleClassIndex }).soleClass = buildSoleClassIndex(this.checker, this.moduleOrder.length > 0 ? this.moduleOrder : [entry], this.classQuestions);
     // SEMANTICS.md S161: prototype literals. Built before anything maps a
     // type, so their interfaces map to their data records from the start.
     (this.typeCtx as { protoLiterals?: ProtoLiteralIndex }).protoLiterals = buildProtoLiteralIndex(this.checker, this.isStdlibFile, this.isNpmFile, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);

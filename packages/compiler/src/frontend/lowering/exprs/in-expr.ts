@@ -22,6 +22,7 @@ import { isTimerHandleTyped } from "../builtins/timers-console.js";
 import { assignsThisMemberConditionally, classInstanceMemberNames } from "../classes/shape.js";
 import { fenceNodeClassKeyWalk } from "../node-class-fence.js";
 import { holeFencedArray, plainFieldPresent } from "./holes.js";
+import { answerClassHasKey } from "./in-class-arm.js";
 import { OBJECT_PROTO_NAMES, protoMissCall, protoInFenceExpr, dynInRecvGuard } from "./in-proto.js";
 import { foldedStringKeyOf } from "./object-literal-keys.js";
 import { droppableStatic, bindOnce, pureReemittable } from "./operands.js";
@@ -42,10 +43,11 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
    * the slot: present iff the arm is not undefined. That last case is the
    * representation's honest answer — a field explicitly assigned
    * `undefined` reads as absent (`"a" in {a: undefined}` is true in JS,
-   * false here; SEMANTICS.md 55). Union receivers (the `in`-narrowing
-   * idiom over multiple shapes), index-signature keys, class instances,
-   * and dyn/unknown stay fenced. Keys are literal strings — a computed key
-   * over a shape would need the runtime key table. */
+   * false here; SEMANTICS.md 55). A program class's instance answers from
+   * the class's declaration (in-class-arm.ts), and a union of fixed shapes
+   * and such classes by its tag; index-signature keys stay fenced.
+   * Keys are literal strings — a computed key over a shape would need the
+   * runtime key table. */
   export function lowerInExpression(L: Lowerer, expr: ts.BinaryExpression, loc: SrcLoc): IrExpr {
     // `#name in obj` — the ergonomic brand check (ES2022) — resolves
     // before any string-key machinery: the left operand is a private
@@ -273,8 +275,8 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
       if (!OBJECT_PROTO_NAMES.has(key)) return has;
       return { kind: "logical", op: "||", left: has, right: protoInFenceExpr(L, null, loc), type: BOOL, loc };
     }
-    // `"k" in u` over a UNION whose arms are FIXED record shapes: every
-    // arm answers membership STATICALLY (a declared non-optional field is
+    // `"k" in u` over a UNION whose arms are FIXED record shapes or
+    // program classes (in-class-arm.ts): every arm answers membership STATICALLY (a declared non-optional field is
     // always present, an undeclared name never is), so the whole test
     // collapses to runtime TAG tests — tsc's own narrowing then types the
     // branches (the discriminating-`in` idiom). Optional (undefined-armed)
@@ -287,6 +289,16 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
       let staticAnswers = arms.length > 0;
       for (const arm of arms) {
         const tag = L.armTag(unionId, arm);
+        if (arm.kind === "object" && tag >= 0) {
+          // A program class: its declaration and its subclasses' decide.
+          const has = answerClassHasKey(L, arm.className, key);
+          if (has === null) {
+            staticAnswers = false;
+            break;
+          }
+          answers.push({ tag, has });
+          continue;
+        }
         const shape = arm.kind === "record" ? L.shapes.get(arm.shapeId) : undefined;
         if (tag < 0 || !shape || shape.tuple || shape.indexValue) {
           staticAnswers = false;
@@ -353,11 +365,21 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
         L.unsupported("SC1090", expr, "statically-decided 'in' on computed receivers (bind the value to a variable first)");
       }
     }
+    if (recv.type.kind === "object") {
+      const has = answerClassHasKey(L, recv.type.className, key);
+      if (has !== null) {
+        const operand = undefThrowGuard(L, recv, `Cannot use 'in' operator to search for '${key}' in undefined`, loc);
+        // S015 (lead ruling): an Object.prototype name the class lacks.
+        if (!has && OBJECT_PROTO_NAMES.has(key)) return protoInFenceExpr(L, operand, loc);
+        const answer: IrExpr = { kind: "boolLit", value: has, type: BOOL, loc };
+        return operand === recv && droppableStatic(recv) ? answer : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: operand, loc }], result: answer, type: BOOL, loc };
+      }
+    }
     if (recv.type.kind !== "record") {
       L.unsupported(
         "SC1090",
         expr,
-        `'in' on '${L.fmt(recv.type)}' receivers (only process.env, Error instances, record-typed values, and unions of fixed record shapes answer; ${NARROW_FIRST})`,
+        `'in' on '${L.fmt(recv.type)}' receivers (only process.env, Error instances, record-typed values, program classes whose declaration decides the key, and unions of those answer; ${NARROW_FIRST})`,
       );
     }
     const shape = L.shapes.get(recv.type.shapeId);

@@ -4,6 +4,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, IrExpr, IrStmt, STRING, SrcLoc, isUnitType } from "../../../ir/nodes.js";
 import { checkedBridge } from "../narrowing-checked.js";
+import { soleAncestorArm } from "../lower-class-unions.js";
 import { asDynOperand } from "./unary.js";
 
 /** Checker-driven union narrowing. tsc's control-flow analysis narrows a
@@ -74,7 +75,9 @@ import { asDynOperand } from "./unary.js";
         narrowed.className !== expr.type.className &&
         L.isSubclassOf(narrowed.className, expr.type.className)
       ) {
-        return checkFresh(L, node, { kind: "downcast", value: expr, type: narrowed, loc: expr.loc });
+        // Checked (S122) in a program that asks class questions of more
+        // than class instances: only this build accepts it.
+        return checkFresh(L, node, { kind: "downcast", value: expr, type: narrowed, ...(L.classQuestions.answered ? { classUnion: true } : {}), loc: expr.loc });
       }
       return expr;
     }
@@ -123,7 +126,17 @@ import { asDynOperand } from "./unary.js";
       return expr;
     }
     const tag = L.armTag(expr.type.unionId, narrowed);
-    if (tag < 0) return expr;
+    if (tag < 0) {
+      // `x: Base | { … }` past `x instanceof Derived`: the one class arm's
+      // payload, then the class narrowing above, both checked (S122): a
+      // write the checker did not track may have put another arm's value or
+      // another class's instance there. (A union of two or more
+      // classes narrows where it is used: lower-class-unions.ts.)
+      const arm = narrowed.kind === "object" ? soleAncestorArm(L, expr.type.unionId, narrowed.className) : null;
+      if (arm === null || !L.classQuestions.mayAnswer()) return expr;
+      const payload = checkFresh(L, node, { kind: "unionNarrow", unionId: expr.type.unionId, tag: arm.tag, value: expr, type: arm.type, classUnion: true, loc: expr.loc });
+      return checkFresh(L, node, { kind: "downcast", value: payload, type: narrowed, classUnion: true, loc: expr.loc });
+    }
     return checkFresh(L, node, {
       kind: "unionNarrow",
       unionId: expr.type.unionId,

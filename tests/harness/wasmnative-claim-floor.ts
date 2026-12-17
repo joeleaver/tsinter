@@ -1338,4 +1338,9 @@ export const CLAIM_FLOOR: readonly string[] = [
   "3212-parse-int-any.ts",
   "3213-parse-int-any-bigint.ts",
   "3214-parse-int-js-conversions.js",
+  // `instanceof` and `in` over interfaces, records and their unions with
+  // classes (the Playweft sweep, S157's data interfaces).
+  "3220-instanceof-interface-values.ts",
+  "3221-instanceof-class-record-union.ts",
+  "3222-in-class-record-union.ts",
 ];
