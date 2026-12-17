@@ -12,6 +12,15 @@ import type { WalkerCtx } from "../state.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
+/** A conversion function with its interned typed closure: the closure's
+ * function, struct type and global. */
+interface PrimitiveCtor {
+  name: "String" | "Number" | "Boolean";
+  fnName: string;
+  clos: number;
+  global: number;
+}
+
 export const dynFnBoundaryPart = {
   /** The signature's interned id — dense, assigned on first sight. */
   dynFnSigId(key: string): number {
@@ -233,6 +242,68 @@ export const dynFnBoundaryPart = {
     return t.rest === true && t.restAbi === "jsval" ? t.params.length - 1 : t.params.length;
   },
 
+  /** The global that interns the zero-capture closure over `fnName` (null
+   * until the first closure expression over it runs): one closure per
+   * top-level function, so `f === f` holds for a function value. */
+  closInternGlobal(fnName: string, clos: number): number {
+    let g = this.closInternGlobals.get(fnName);
+    if (g === undefined) {
+      g = this.mb.addGlobal({ kind: "ref", nullable: true, typeIndex: clos }, true, (w) => {
+        w.u8(0xd0);
+        w.sleb(clos);
+      });
+      this.closInternGlobals.set(fnName, g);
+    }
+    return g;
+  },
+
+  /** GH #623: the conversion functions String, Number and Boolean, taken
+   * as values in a TypeScript source, are the interned typed closures
+   * `%builtin.<name>` (frontend exprs/dispatch.ts primitiveCtorClosure),
+   * whose one signature is `(value: string) => primitive`. Boxed into the
+   * dynamic world, each is the conversion function itself: the SAME value
+   * `("").constructor` answers (primitiveCtorHelper), called with JS
+   * argument count and the full conversion (`S(sym)` is "Symbol(desc)"),
+   * so identity holds across both worlds. The constructors whose typed
+   * closure has this box's signature, with their global. */
+  primitiveCtorsBoxedBy(t: IrType & { kind: "func" }): PrimitiveCtor[] {
+    if (t.params.length !== 1 || t.params[0]!.kind !== "string" || t.rest === true) return [];
+    const out: PrimitiveCtor[] = [];
+    for (const name of ["String", "Number", "Boolean"] as const) {
+      const fnName = `%builtin.${name}`;
+      const fn = this.funcByName.get(fnName);
+      if (fn === undefined || typeKey(fn.returnType) !== typeKey(t.ret)) continue;
+      const clos = this.fnClosPair(fn).clos;
+      out.push({ name, fnName, clos, global: this.closInternGlobal(fnName, clos) });
+    }
+    return out;
+  },
+
+  /** The way back (dynCheck to `t`, the dyn in local 0): the conversion
+   * function itself returns its typed closure, so `f === String` holds
+   * after a round trip through `any`. Falls through for any other value. */
+  emitPrimitiveCtorUnbox(c: Code, t: IrType & { kind: "func" }): void {
+    for (const ctor of this.primitiveCtorsBoxedBy(t)) {
+      const index = this.funcIndexByName.get(ctor.fnName);
+      if (index === undefined) throw new Error(`no function index for "${ctor.fnName}"`);
+      this.mb.declareFuncRef(index);
+      c.localGet(0);
+      c.call(this.primitiveCtorHelper(ctor.name));
+      c.refEq();
+      c.ifVoid();
+      c.globalGet(ctor.global);
+      c.refIsNull();
+      c.ifVoid();
+      c.refFunc(index);
+      c.structNew(ctor.clos);
+      c.globalSet(ctor.global);
+      c.end();
+      c.globalGet(ctor.global);
+      c.return_();
+      c.end();
+    }
+  },
+
   /** The per-signature box builder (C's sc_dfb_N): `(closure, name) →
    * the FUNC box`. The NAME parameter is null for an anonymous value —
    * never the empty string, which keyGet substitutes at read time. */
@@ -254,6 +325,22 @@ export const dynFnBoundaryPart = {
     const direct = this.dynFnDirect(t, loc);
     if (direct !== null) this.mb.declareFuncRef(direct.thunk);
     const c = new Code();
+    // GH #623: a conversion function's typed closure boxes as the
+    // conversion function (primitiveCtorsBoxedBy).
+    for (const ctor of this.primitiveCtorsBoxedBy(t)) {
+      c.localGet(0);
+      c.refIsNull();
+      c.i32Eqz();
+      c.ifVoid();
+      c.localGet(0);
+      c.globalGet(ctor.global);
+      c.refEq();
+      c.ifVoid();
+      c.call(this.primitiveCtorHelper(ctor.name));
+      c.return_();
+      c.end();
+      c.end();
+    }
     this.dyn.boxFn(
       c,
       (x) => x.localGet(0),
@@ -374,6 +461,9 @@ declare module "../../emitter.js" {
     dynFnDirect: (typeof dynFnBoundaryPart)["dynFnDirect"];
     emitDynFnThunkBody: (typeof dynFnBoundaryPart)["emitDynFnThunkBody"];
     declaredArity: (typeof dynFnBoundaryPart)["declaredArity"];
+    closInternGlobal: (typeof dynFnBoundaryPart)["closInternGlobal"];
+    primitiveCtorsBoxedBy: (typeof dynFnBoundaryPart)["primitiveCtorsBoxedBy"];
+    emitPrimitiveCtorUnbox: (typeof dynFnBoundaryPart)["emitPrimitiveCtorUnbox"];
     dynFnBox: (typeof dynFnBoundaryPart)["dynFnBox"];
     dynFnAdapter: (typeof dynFnBoundaryPart)["dynFnAdapter"];
     emitDynFnAdapterBody: (typeof dynFnBoundaryPart)["emitDynFnAdapterBody"];
