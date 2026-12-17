@@ -159,17 +159,18 @@ Work lands on `develop`; `main` only ever receives tested commits from it.
   reaches `develop` without it. The author's CI job ends there.
 - **A compiler change gets one full run before it merges**, because the PR tier
   skips most of `packages/compiler/test`. Once its review is clean, start the
-  landing workflow on the PR's branch, and merge when it has passed on the head
-  being merged:
+  landing workflow on the PR's branch, and merge when it has passed:
 
   ```bash
   gh workflow run ci-landing.yml --ref <branch>
   ```
 
-  It takes about 40 minutes on GitHub's runners. Run it again only if the
-  compiler code changes afterwards, or if merging `develop` in conflicts there.
-  Its summary check is called `Full run`, not `Landing tier`, so it never lets
-  an unlanded commit onto `main`.
+  It takes about 40 minutes on GitHub's runners. It must cover the compiler
+  code being merged: run it again if that code changes afterwards, or if
+  merging `develop` in conflicts there, but not for a clean merge or a change
+  to docs. Its summary check is called `Full run`, not `Landing tier`, so it
+  doesn't let an unlanded commit onto `main`. (GitHub takes the workflow from
+  the branch: merge `develop` first into one older than December 18, 2026.)
 - **Every push to `develop` runs the landing tier**, the full Linux suite. A
   run that has started always finishes; pushes made meanwhile queue, and only
   the newest queued one runs next, so while merges come in quickly each run
@@ -205,9 +206,10 @@ Work lands on `develop`; `main` only ever receives tested commits from it.
 
 ### CI tiers
 
-Every check runs in some tier. A PR merges on the first alone, so it is
-kept to minutes; the slow checks run once per landing or per release, and
-nobody waits on them.
+Every check runs in some tier. The first is the only one `develop` requires,
+so it is kept to minutes. A compiler change also gets one full run before it
+merges (above); after that, the slow checks run once per landing or per
+release.
 
 | Tier | Runs on | Workflow → check | Checks |
 |---|---|---|---|
