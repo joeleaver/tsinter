@@ -50,6 +50,12 @@ function mkMaybeFn(): (() => number) | undefined {
   return undefined;
 }
 const stringifyFnOrUndef = JSON.stringify(mkMaybeFn());
+// And a union whose only other arm is null: the undefined arm alone
+// blocks it (no narrowing helper to a unit arm), and the wording says so.
+function mkNullOrUndef(): null | undefined {
+  return undefined;
+}
+const stringifyNullOrUndef = JSON.stringify(mkNullOrUndef());
 
 // Reached: unreached bodies never lower, so their rejections only exist
 // when something on the entry path uses them.

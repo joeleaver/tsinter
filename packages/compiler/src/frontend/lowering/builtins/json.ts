@@ -153,7 +153,7 @@ import { BOOL, DYN, IrExpr, JSVAL, STRING, type SrcLoc } from "../../../ir/nodes
             argNode,
             `JSON.stringify of '${L.fmt(value.type)}' values ` +
               `(Node's stringify of bare undefined is not a string at all — ` +
-              `narrow with '!== undefined' first, model absence with a null arm, ` +
+              `narrow with '!== undefined' first, ` +
               `or use an optional record field ('{ a?: string }'), which drops ` +
               `from the output like Node's)`,
           );

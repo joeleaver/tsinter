@@ -11,10 +11,11 @@
 // a plain record (a class of methods only packs '{}' — 'unknown'),
 // rest that would copy a NON-PUBLIC field (JS copies it; the rest type
 // cannot name it), setter-only properties, union sources whose arms
-// do not all hold the member as a plain field of one type (narrow first;
-// a record union that does lowers, corpus 3210), object patterns over arrays, index-signature rest packing,
-// defaults on NESTED assignment targets (no single binding type to
-// test against), and assignment targets with no static write form.
+// do not all hold the member as a plain field of one type (narrow
+// first; a record union that does lowers, corpus 3210), object patterns
+// over arrays, index-signature rest packing, defaults on NESTED
+// assignment targets (no single binding type to test against), and
+// assignment targets with no static write form.
 
 class C {
   f = 1;

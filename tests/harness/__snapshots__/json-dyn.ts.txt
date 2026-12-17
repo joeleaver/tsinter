@@ -47,4 +47,11 @@ json-dyn.ts:52:43 - error SC1090: JSON.stringify of '() => number | undefined' v
   51 | }
   52 | const stringifyFnOrUndef = JSON.stringify(mkMaybeFn());
      |                                           ^~~~~~~~~~~
-  53 | 
+  53 | // And a union whose only other arm is null: the undefined arm alone
+
+json-dyn.ts:58:45 - error SC1090: JSON.stringify of 'null | undefined' values (Node's stringify of bare undefined is not a string at all — narrow with '!== undefined' first, or use an optional record field ('{ a?: string }'), which drops from the output like Node's) are not supported yet
+
+  57 | }
+  58 | const stringifyNullOrUndef = JSON.stringify(mkNullOrUndef());
+     |                                             ^~~~~~~~~~~~~~~
+  59 | 
