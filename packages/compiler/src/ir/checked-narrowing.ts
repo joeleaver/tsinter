@@ -11,6 +11,7 @@
  * use needs; this module is the one answer both halves read for the stop.
  * Until N3 only narrowing assert mode builds a checked bridge (on the reads
  * the analysis calls stale), so its stop carries the mode's SC9004. */
+import type { MemberTest } from "./member-test.js";
 import type { IrExpr, NarrowingAssertMark } from "./nodes.js";
 
 /** What a checked bridge's stop names: the reference as written (`h`,
@@ -18,6 +19,8 @@ import type { IrExpr, NarrowingAssertMark } from "./nodes.js";
 export interface CheckedNarrowing {
   ref: string;
   assumed: string;
+  /** On a `unionNarrow`: what must hold besides the tag (ir/member-test.ts). */
+  test?: MemberTest;
 }
 
 type Bridge = Extract<IrExpr, { kind: "downcast" | "unionNarrow" }>;
