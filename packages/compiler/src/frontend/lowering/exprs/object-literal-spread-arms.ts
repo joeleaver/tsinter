@@ -12,6 +12,7 @@ import {
   typeEquals,
 } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
+import { conditionalSpreadTest, spreadSnapshotEntry } from "../record-order/copies.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { PoisonError } from "../lower-errors.js";
 import { dynUndefinedExpr } from "../binding-types.js";
@@ -67,7 +68,7 @@ export function lowerConditionalSpreadMember(
       `conditional spread of '${name}' over an earlier '${name}' (the desugar keeps one entry per name — restructure so each name has one contributor)`,
     );
   }
-  const cond = L.lowerCondition(cs.cond);
+  const cond = conditionalSpreadTest(L, prop, L.lowerCondition(cs.cond), cs.whenTrue, shape.id, locOf(prop));
   const valueNode = ts.isPropertyAssignment(csProp) ? csProp.initializer : csProp;
   let v = ts.isPropertyAssignment(csProp)
     ? L.lowerExpr(csProp.initializer)
@@ -89,15 +90,14 @@ export function lowerConditionalSpreadMember(
 }
 
 // Whether a record spread after explicit properties builds exactly what JS
-// does (lowerSpreadMember's order fence): it overwrites none of them, and the
-// literal's JS key order is the target shape's.
+// does (lowerSpreadMember's order fence): it overwrites none of them. (The
+// keys' order is withLiteralOrder's, object-literal-order.ts.)
 export function spreadDisjointFromEarlier(
   L: Lowerer,
   cx: ObjectLiteralBuild,
   prop: ts.SpreadAssignment,
   earlierExplicit: Exclude<ts.ObjectLiteralElementLike, ts.SpreadAssignment>[],
 ): boolean {
-  const { expr, shape } = cx;
   if (earlierExplicit.length === 0) return true;
   const names = new Set<string>();
   for (const p of earlierExplicit) {
@@ -115,55 +115,7 @@ export function spreadDisjointFromEarlier(
   const srcShapeEarly = L.shapes.get(st.shapeId);
   if (!srcShapeEarly || srcShapeEarly.indexValue) return false;
   if (!srcShapeEarly.fields.every((f) => !names.has(f.name))) return false;
-  // The record prints, serializes and lists its keys in its TYPE's
-  // key order (declaredOrder), which is the checker's spread-type
-  // order, not necessarily JS's (an unannotated `{ kind, ...proof }`
-  // types its spread's keys FIRST). Only a literal whose JS key
-  // order equals the target shape's order is exact.
-  // A spread source's OPTIONAL key may be absent at runtime (or
-  // added after the source was built), so a later property writing
-  // it puts the key at THAT later position in JS. The literal's
-  // order is then a runtime fact; only a result type whose field is
-  // optional too tracks it (the per-record key-order slot), so any
-  // other such shape keeps the refusal.
-  const laterWrites = (from: number): Set<string> => {
-    const out = new Set<string>();
-    for (const q of expr.properties.slice(from + 1)) {
-      if (ts.isSpreadAssignment(q)) {
-        const qt = L.mapTypeOf(L.typeOf(q.expression));
-        const qs = qt?.kind === "record" ? L.shapes.get(qt.shapeId) : undefined;
-        for (const f of qs?.fields ?? []) out.add(f.name);
-      } else if (q.name && (ts.isIdentifier(q.name) || ts.isStringLiteral(q.name) || ts.isNumericLiteral(q.name))) {
-        out.add(propNameText(L, q.name));
-      }
-    }
-    return out;
-  };
-  const jsOrder: string[] = [];
-  for (const [pi, p] of expr.properties.entries()) {
-    if (ts.isSpreadAssignment(p)) {
-      const pt = L.mapTypeOf(L.typeOf(p.expression));
-      const ps = pt?.kind === "record" ? L.shapes.get(pt.shapeId) : undefined;
-      if (!ps || ps.indexValue) return false;
-      const later = laterWrites(pi);
-      for (const f of ps.fields) {
-        if (f.optional === true && later.has(f.name) && shape.fields.find((g) => g.name === f.name)?.optional !== true) return false;
-      }
-      for (const n of ps.declaredOrder ?? ps.fields.map((f) => f.name)) if (!jsOrder.includes(n)) jsOrder.push(n);
-      continue;
-    }
-    if (
-      !p.name ||
-      !(ts.isIdentifier(p.name) || ts.isStringLiteral(p.name) || ts.isNumericLiteral(p.name) ||
-        (ts.isComputedPropertyName(p.name) && literalComputedKey(L, p.name) !== null))
-    ) {
-      return false;
-    }
-    const n = propNameText(L, p.name);
-    if (!jsOrder.includes(n)) jsOrder.push(n);
-  }
-  const targetOrder = shape.declaredOrder ?? shape.fields.map((f) => f.name);
-  return jsOrder.length === targetOrder.length && jsOrder.every((n, i) => targetOrder[i] === n);
+  return true;
 }
 
 // A spread of a record-or-unit union source (`...options.installConfig`, a
@@ -243,6 +195,14 @@ export function lowerUnionSourceSpread(
     }
   }
   const srcRef = (): IrExpr => srcLowered ?? L.lowerExpr(srcNode);
+  // The source's own keys as they are here (none when it is absent): the
+  // plain-record spread's GH #132 snapshot, behind the record's tag.
+  {
+    const held: IrExpr = { kind: "unionNarrow", unionId: srcType.unionId, tag: recTag, value: srcRef(), type: recArm, loc: locOf(prop) };
+    const present: IrExpr = { kind: "unionIsTag", unionId: srcType.unionId, tag: recTag, negated: false, value: srcRef(), type: BOOL, loc: locOf(prop) };
+    const entry = spreadSnapshotEntry(L, prop, held, recArm.shapeId, shape.id, locOf(prop), present);
+    if (entry !== null) fields.push(entry);
+  }
   for (const f of srcShape.fields) {
     if (laterNames.has(f.name)) continue;
     const targetType = fieldTypes.get(f.name);

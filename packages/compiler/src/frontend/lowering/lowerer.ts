@@ -133,6 +133,8 @@ export class Lowerer extends LowererTypeState {
   readonly extrasLive: ReadonlySet<string>;
   /** LowererMode.keyedLive: the index values whose shapes are keyed. */
   readonly keyedLive: ReadonlySet<string>;
+  /** LowererMode.orderLive: the shapes whose records keep their own key order. */
+  readonly orderLive: ReadonlySet<string>;
   /** LowererMode.narrowingFacts: assert mode's marks and counts, or null. */
   readonly narrowingAssert: NarrowingAssert | null;
   /** LowererMode.sharedDynamic: one dynamic world (wasm lanes) — `any`,
@@ -169,6 +171,8 @@ export class Lowerer extends LowererTypeState {
     this.classUnionChecks = mode.classUnionChecks ?? false;
     this.extrasLive = mode.extrasLive ?? new Set();
     this.keyedLive = mode.keyedLive ?? new Set();
+    this.orderLive = mode.orderLive ?? new Set();
+    this.shapes.orderLive = this.orderLive;
     this.narrowingAssert = mode.narrowingFacts ? new NarrowingAssert(mode.narrowingFacts, mode.narrowingMarks ?? true) : null;
     this.startupCrash = mode.startupCrash ?? null;
     this.dynArmSites = mode.dynArmSites ?? new Set();

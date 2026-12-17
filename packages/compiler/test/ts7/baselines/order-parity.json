@@ -9521,6 +9521,18 @@
     "<repo>/tests/corpus/3263-object-is-runtime-undefined.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/3236-typed-spread-key-order.ts": {
+   "order": [
+    "<repo>/tests/corpus/3236-typed-spread-key-order.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3237-run-time-spread-key-order.ts": {
+   "order": [
+    "<repo>/tests/corpus/3237-run-time-spread-key-order.ts"
+   ],
+   "diags": []
   }
  }
 }

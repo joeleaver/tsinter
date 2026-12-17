@@ -1161,6 +1161,8 @@ export const CLAIM_FLOOR: readonly string[] = [
   // dynamic value iterates wherever dynamic code walks it.
   "3264-iterable-class-in-any.ts",
   "3265-iterable-class-in-any-walks.ts",
+  "3236-typed-spread-key-order.ts",
+  "3237-run-time-spread-key-order.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",

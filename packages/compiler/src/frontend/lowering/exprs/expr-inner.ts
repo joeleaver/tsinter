@@ -16,7 +16,7 @@ import { UNSUPPORTED_EXPR } from "../surfaces/syntax.js";
 import { lowerYield } from "../lower-generators.js";
 import { lowerBigIntLiteral } from "../lower-bigint.js";
 import { lowerTernary } from "./conditional.js";
-import { withLiteralOrder } from "./object-literal-members.js";
+import { withLiteralOrder } from "./object-literal-order.js";
 import { chainTailClaimed } from "./optional-chain.js";
 import { lowerIncDec } from "./unary.js";
 import { lowerAwaitExpr } from "./expr-await.js";

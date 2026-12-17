@@ -24,6 +24,7 @@ import {
 import { isJsSourceFile } from "../../program.js";
 import { soleClassCoerceCheck } from "../sole-class-diags.js";
 import { carriesAccessors, symbolsLiftByValue } from "../island-views/view-of.js";
+import { liftForwarded } from "../island-views/forwarded.js";
 import { isTypedComposite } from "../island-views/shared.js";
 import { dynboxClosure } from "../width-instances.js";
 import { islandRegexpOf } from "../island/marshal-in.js";
@@ -38,6 +39,12 @@ export const lwCoercePart = {
     const expr = (expected.kind === "dyn" || expected.kind === "jsval") && expr0.kind === "closure" ? dynboxClosure(this, expr0) : expr0;
     // SEMANTICS.md S157: another implementation of a class-represented interface refuses here, by name.
     soleClassCoerceCheck(this, expr.type, expected, expr.loc);
+    // A literal behind a ternary, `||` or the like enters a dynamic slot as
+    // the dynamic object it is there (GH #633).
+    if (expected.kind === "jsval" || expected.kind === "dyn") {
+      const forwarded = liftForwarded(this, expr, expr.loc);
+      if (forwarded !== null) return expected.kind === "jsval" ? forwarded : { kind: "dynFromJsval", value: forwarded, type: DYN, loc: expr.loc };
+    }
     // `await Promise.all([p, q])` / `await Promise.allSettled([p, q])` over
     // a uniform literal: the combinator builds a fresh ARRAY of the one
     // element type (lowerPromiseStaticCall), where the checker types the
