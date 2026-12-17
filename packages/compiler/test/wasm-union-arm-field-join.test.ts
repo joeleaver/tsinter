@@ -10,7 +10,75 @@ import { check, type Row } from "./two-lane-rows.js";
 const READ = `type R = { readonly rows: number[]; readonly on: boolean } | { readonly rows: null; readonly on: boolean };
 const read = (s: string): R => JSON.parse(s) as R;`;
 
+/* A receiver whose `!` or `as` hid null or undefined: the read throws
+ * Node's TypeError. `R` reads through unionArmReads, `S` through the keyed
+ * join. */
+const ASSERTED = `type R = { v: number[]; on: boolean } | { v: null; on: boolean };
+type S = { v: number } | { v: string };
+type A = { b?: R; s?: S };
+const say = (f: () => unknown): void => { try { console.log("got", f()); } catch (e) { console.log(e instanceof TypeError, (e as Error).message); } };`;
+
 const ROWS: Row[] = [
+  {
+    id: "asserted-map-miss",
+    src: `${ASSERTED}
+const m = new Map<string, R>([["a", { v: [1], on: true }]]);
+try { console.log(m.get("b")!.v === null ? "null" : "not null"); } catch { console.log("threw"); }
+const s = new Map<string, S>([["a", { v: 1 }]]);
+for (const k of ["a", "b"]) { say(() => m.get(k)!.v); say(() => s.get(k)!.v); }`,
+  },
+  {
+    id: "asserted-undefined",
+    src: `${ASSERTED}
+const r = (x: R | undefined) => x!.v;
+const k = (x: R | undefined) => x!["v"];
+const s = (x: S | undefined) => x!.v;
+for (const x of [undefined, { v: [1], on: true }, { v: null, on: false }] as (R | undefined)[]) { say(() => r(x)); say(() => k(x)); }
+for (const x of [undefined, { v: 1 }, { v: "s" }] as (S | undefined)[]) say(() => s(x));`,
+  },
+  {
+    id: "asserted-null",
+    src: `${ASSERTED}
+const r = (x: R | null) => x!.v;
+const s = (x: S | null) => x!.v;
+const both = (x: R | null | undefined) => x!.v;
+say(() => r(null)); say(() => r({ v: null, on: true }));
+say(() => s(null)); say(() => s({ v: "s" }));
+say(() => both(null)); say(() => both(undefined)); say(() => both({ v: [3], on: true }));`,
+  },
+  {
+    id: "cast-drops-the-unit-arm",
+    src: `${ASSERTED}
+const r = (x: R | undefined) => (x as R).v;
+const s = (x: S | null) => (x as S).v;
+const angle = (x: R | null) => (<R>x).v;
+say(() => r(undefined)); say(() => r({ v: null, on: true }));
+say(() => s(null)); say(() => s({ v: 1 }));
+say(() => angle(null)); say(() => angle({ v: [1], on: true }));`,
+  },
+  {
+    // `!` does not end an optional chain; parentheses do.
+    id: "asserted-in-a-chain",
+    src: `${ASSERTED}
+const endedR = (a?: A) => (a?.b!).v;
+const endedS = (a?: A) => (a?.s!).v;
+const openR = (a?: A) => a?.b!.v;
+const openS = (a?: A) => a?.s!.v;
+for (const a of [undefined, { b: { v: [1], on: true }, s: { v: 1 } }, { b: { v: null, on: true }, s: { v: "z" } }] as (A | undefined)[]) {
+  say(() => endedR(a)); say(() => endedS(a)); say(() => openR(a)); say(() => openS(a));
+}
+say(() => endedR({})); say(() => endedS({}));`,
+  },
+  {
+    id: "element-past-the-end",
+    src: `${ASSERTED}
+const rs: R[] = [{ v: [1], on: true }, { v: null, on: false }];
+const ss: S[] = [{ v: 1 }, { v: "a" }];
+const mixed: ({ v: number[] } | { v: string })[] = [{ v: [1] }, { v: "a" }];
+for (const i of [0, 1, 2]) {
+  say(() => rs[i].v); say(() => rs[i]!.v); say(() => ss[i].v); say(() => mixed[i].v);
+}`,
+  },
   {
     // Node prints the 5; the checked cast has no arm for it (S122).
     id: "parsed-fits-neither-arm",
