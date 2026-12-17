@@ -17,7 +17,6 @@ import {
   isUnitType,
 } from "../../../ir/nodes.js";
 import { boundaryIntoIslandMsg } from "../surfaces/island.js";
-import { symbolsLiftByValue } from "../island-views/view-of.js";
 import { classLiftIn, fencedValue, flushUnviewableClasses } from "../class-views.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { PoisonError } from "../lower-errors.js";
@@ -218,9 +217,7 @@ import { regexCrossingChecked } from "../regex/crossing.js";
       // One world: a typed record or array (functions inside included)
       // shares as its live view, or a fresh literal builds as the dynamic
       // object Node would build (unit H, SEMANTICS.md S115 (a)).
-      // A symbol it holds lifts only by value (GH #627): typed storage
-      // holding one keeps the refusal below.
-      if (L.sharedDynamic && !L.engine && (e.type.kind === "record" || e.type.kind === "array") && symbolsLiftByValue(L, e)) return L.jsvalLiftExpr(e, e.loc);
+      if (L.sharedDynamic && !L.engine && (e.type.kind === "record" || e.type.kind === "array")) return L.jsvalLiftExpr(e, e.loc);
       flushUnviewableClasses(L, e.type);
       L.unsupported("SC1090", node, boundaryIntoIslandMsg(L.fmt(e.type)));
     }
