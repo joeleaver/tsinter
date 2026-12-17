@@ -1340,4 +1340,6 @@ export const CLAIM_FLOOR: readonly string[] = [
   "3214-parse-int-js-conversions.js",
   // Narrowing unit N4c: `?.` on a record or class union with no null arm.
   "3239-optional-chain-union.ts",
+  // GH #665: Object.is where an operand is undefined or null only at run time.
+  "3263-object-is-runtime-undefined.ts",
 ];
