@@ -3,6 +3,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, IrExpr, JSVAL, STRING, SrcLoc, UNDEFINED_T, VOID, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
+import { v8CallSpelling } from "../calls/v8-spelling.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 
 /** One optional-chain STEP: `a?.b`, `a?.m(...)`, `a?.[i]` (the token on
@@ -81,8 +82,8 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
    * machinery short-circuits whole: an unhandled deeper `?.` whose guarded
    * receiver has a static type. One that cannot be null or undefined folds
    * at the token's own entry, its slot's undefined (SEMANTICS.md S119)
-   * aside. Dyn ('unknown') and island ('any') receivers answer their tails
-   * through their own undefined-propagating reads and stay out. */
+   * aside. The tail over a dynamic receiver ('unknown', 'any') is
+   * lowerDynChainTail's (dyn-chain.ts). */
   export function chainTailClaimed(L: Lowerer, expr: ts.Expression): boolean {
     const tail = chainTailDot(L, expr);
     if (!tail) return false;
@@ -120,8 +121,10 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
  * value of a chain (`a?.b`, whose `a` may be null or undefined)? Its
  * undefined could then be the chain's, which the read answers, or the
  * link's own, which throws, and nothing in the value tells them apart: the
- * read must be lowered as the chain's tail (lowerOptionalChain). False
- * inside the guard of a chain being lowered, whose test has passed. */
+ * read must be lowered as the chain's tail (lowerOptionalChain). A read of
+ * a dynamic value whose tail lowerDynChainTail does not take answers
+ * undefined for undefined instead. False inside the guard of a chain being
+ * lowered, whose test has passed. */
 export function chainPending(L: Lowerer, recv: ts.Expression): boolean {
   let cur: ts.Expression = recv;
   for (;;) {
@@ -138,8 +141,14 @@ export function chainPending(L: Lowerer, recv: ts.Expression): boolean {
 }
 
 /** `f?.(args)` past its test: the call of the guarded callee, read as
- * `callee`. No member dispatch exists to re-enter. */
+ * `callee`, a function or a dynamic value. No member dispatch exists to
+ * re-enter. */
 function guardedCall(L: Lowerer, expr: ts.CallExpression, callee: IrExpr, loc: SrcLoc): IrExpr {
+  if (callee.type.kind === "jsval") {
+    const args = expr.arguments.map((a) => L.jsvalIn(L.lowerExpr(a), a));
+    const spelling = v8CallSpelling(expr.expression);
+    return { kind: "jsOp", op: "callFn", ...(spelling !== undefined ? { spelling } : {}), args: [callee, ...args], type: JSVAL, loc };
+  }
   if (callee.type.kind !== "func") L.badType(expr.expression, L.typeOf(expr.expression));
   const { params, ret } = callee.type;
   const args = expr.arguments.map((a, i) => L.lowerExprExpecting(a, params[i]));
@@ -151,7 +160,7 @@ function guardedCall(L: Lowerer, expr: ts.CallExpression, callee: IrExpr, loc: S
 export function chainedCallStep(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc): IrExpr | null {
   if (!expr.questionDotToken || !L.chainHandled.has(expr)) return null;
   const callee = L.chainRecvByNode.get(expr.expression);
-  return callee?.kind === "chainRecv" && callee.type.kind === "func" ? guardedCall(L, expr, callee, loc) : null;
+  return callee?.kind === "chainRecv" && (callee.type.kind === "func" || callee.type.kind === "jsval") ? guardedCall(L, expr, callee, loc) : null;
 }
 
 export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.PropertyAccessExpression | ts.ElementAccessExpression,): IrExpr {
@@ -296,9 +305,7 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
             "optional calls of computed 'any' member values (a[k]?.() — bind the member to a const first)",
           );
         }
-        const args = expr.arguments.map((a) => L.jsvalIn(L.lowerExpr(a), a));
-        const body: IrExpr = { kind: "jsOp", op: "callFn", args: [recvRef, ...args], type: JSVAL, loc };
-        return { kind: "optChain", id, receiver, body, type: JSVAL, loc };
+        return { kind: "optChain", id, receiver, body: guardedCall(L, expr, recvRef, loc), type: JSVAL, loc };
       }
       // Member forms (`x?.y`, `x?.y(...)`, `x?.[i]`): re-dispatch the plain
       // island lowering with the receiver node bound to the chain.
