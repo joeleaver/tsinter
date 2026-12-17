@@ -27,8 +27,11 @@
  *
  * 3 to 5 also drop the assertions of the same reads, for good. Each round
  * puts a read back, asserts one, or drops an assertion, so the rounds end.
- * Soundness never rests on this choice: a read put back or asserted is
- * checked at run time (§5.3). A poor choice costs a check, or a stop.
+ * A read put back or asserted is checked at run time (§5.3), so a poor
+ * choice costs a check, or a stop. Except where the narrowing is to a value
+ * (`"a"`, `true`): put back, it has no check, and what is derived from it is
+ * wrong when it was replaced. Those are put back last, and only where the
+ * error needs them (checkedFirst, needed).
  *
  * Errors that mean only that fewer paths are impossible now (2366: not all
  * paths return; 7027: unreachable code; 7030: not all paths return a
@@ -125,9 +128,53 @@ export function putBackForRefusals(
   return together(
     refusals.map((d) => {
       const file = program.getSourceFile(d.loc.file);
-      return file === undefined ? everything(reads) : putBackFor({ file, pos: d.loc.start, code: 0 }, reads, checker);
+      return file === undefined ? everything(reads, checker) : putBackFor({ file, pos: d.loc.start, code: 0 }, reads, checker);
     }),
   );
+}
+
+/** Is `read` narrowed to values alone? Its representation is the declared
+ * type's, so nothing checks it at run time when it is put back. */
+function isUnchecked(read: ts.Node, checker: ts.TypeChecker): boolean {
+  const t = checker.getTypeAtLocation(read);
+  return (t.isUnionType() ? t.getTypes() : [t]).every((m) => (m.flags & ts.TypeFlags.Literal) !== 0);
+}
+
+/** `c` without the unchecked reads it puts back, if it changes anything
+ * else: an error that stays comes back for them in the next round. */
+function checkedFirst(c: Change, checker: ts.TypeChecker): Change {
+  const back = c.back.filter((r) => !isUnchecked(r, checker));
+  return back.length + c.assert.length + c.drop.length > 0 ? { ...c, back } : c;
+}
+
+/** The `changes` for the `errors` of a round as one, each with only those of
+ * its unchecked reads that the error needs: one by one, a read is left
+ * widened when its error is gone without it. `errorsWith` is asked for the
+ * errors that remain with some reads put back; the errors are tried
+ * together. */
+export function needed(
+  errors: readonly ErrorSite[],
+  changes: readonly Change[],
+  checker: ts.TypeChecker,
+  errorsWith: (back: ReadonlySet<ts.Node>) => readonly ErrorSite[],
+): Change {
+  const tried = errors.map((site, k) => {
+    const change = changes[k]!;
+    const unchecked = change.back.length > 1 && change.back.every((r) => isUnchecked(r, checker)) ? [...change.back] : [];
+    return { at: statementOf(site), change, unchecked, back: new Set(change.back) };
+  });
+  for (let i = 0; tried.some((t) => i < t.unchecked.length); i++) {
+    const without = tried.map((t) => new Set([...t.back].filter((r) => r !== t.unchecked[i])));
+    const left = new Set(errorsWith(new Set(without.flatMap((b) => [...b]))).map(statementOf));
+    tried.forEach((t, k) => {
+      if (i < t.unchecked.length && without[k]!.size > 0 && !left.has(t.at)) t.back = without[k]!;
+    });
+  }
+  return together(tried.map((t) => ({ ...t.change, back: [...t.back] })));
+}
+
+function statementOf(site: ErrorSite): ts.Node {
+  return enclosingStatement(deepestAt(site.file, site.pos)) ?? site.file;
 }
 
 /** Several errors' changes as one. A read one of them puts back or drops is
@@ -139,8 +186,8 @@ export function together(changes: readonly Change[]): Change {
   return { back: [...back], assert: [...assert], drop: [...drop] };
 }
 
-function everything(reads: RoundReads): Change {
-  return change({ back: [...reads.widened], drop: [...reads.asserted] });
+function everything(reads: RoundReads, checker: ts.TypeChecker): Change {
+  return checkedFirst(change({ back: [...reads.widened], drop: [...reads.asserted] }), checker);
 }
 
 /** The change for one error (never empty while any read is widened),
@@ -152,7 +199,7 @@ export function putBackFor(site: ErrorSite, reads: RoundReads, checker: ts.TypeC
   // 1. The failing expression.
   for (const a of around) {
     const inside = needing([a], reads, variables);
-    if (inside !== null) return inside;
+    if (inside !== null) return checkedFirst(inside, checker);
   }
   const seen = new Set<ts.Symbol>();
   for (const a of around) {
@@ -162,13 +209,13 @@ export function putBackFor(site: ErrorSite, reads: RoundReads, checker: ts.TypeC
       const values = named.flatMap((s) => checker.declarationsOf(s).flatMap(valuesOf));
       // 3. A variable's reads.
       const c = needing(values, reads, variables) ?? variables.of(new Set(named));
-      if (c !== null) return c;
+      if (c !== null) return checkedFirst(c, checker);
       // 4. The bindings the values name.
       named = [...new Set(values.flatMap((v) => namedSymbols(v, checker)))].filter((s) => !seen.has(s));
     }
   }
   // 5. Everything.
-  return everything(reads);
+  return everything(reads, checker);
 }
 
 /** `at` and the nodes around it, to its statement; those between a function

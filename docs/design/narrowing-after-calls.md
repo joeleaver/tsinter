@@ -359,6 +359,12 @@ put every read back (generated program 0169: `this.f1.a` put `v0` back). And eac
 of the one before it were put back, so the second of two errors at `x` found no read of `x` left and took every
 other variable's (0413: the errors at `v0.a` put `v2` back).
 
+**Values last.** A read narrowed to a literal or a boolean has no check when it is put back (§5.3, limits), so what is
+derived from it is wrong if it was replaced. `const q: B | number = c ? o[s] : z` fails for `z: B | null` alone; N3
+put `s` back with it, and `o[s]` answered for the old `s`. So of the reads a choice names, those with a check go back
+first, and the others only if the error stays. Among several of those, each is tried widened, and put back only if the
+error is there without it. A value the error does need (`f(s)` with `f(v: "a")`) is still put back with no check.
+
 Each round puts a read back, asserts one, or drops an assertion for good, so the rounds end. At the latest no read is
 widened; then there is no overlay and no assertion, and the typing is main's, with checks.
 

@@ -21,7 +21,7 @@ import { installDtsBridge } from "../dts-bridge.js";
 import type { NarrowingFacts } from "../narrowing/index.js";
 import { OverlayChecker } from "./checker.js";
 import { LostReads } from "./lost-reads.js";
-import { errorKeys, newErrors, putBackFor, together, type Change, type RoundReads } from "./put-back.js";
+import { errorKeys, needed, newErrors, putBackFor, type Change, type ErrorSite, type RoundReads } from "./put-back.js";
 import { readsOver, rewritableWhy, rewriteFile, type FileOverlay } from "./rewrite.js";
 import { NodeTranslation, ShapeMismatch } from "./translate.js";
 
@@ -122,12 +122,14 @@ export function buildOverlay(
     // A read left out for one put back has its turn now.
     widened = toWiden(remaining);
     if (widened.size === 0) break;
-    const overlays = rewriteAll(widened, new Map([...asserted].map((r) => [r, lost.assertedText(r)])));
+    const overlays = rewriteAll(widened, assertions());
     const q = program.overlay(new Map([...overlays].map(([path, fo]) => [path, fo.text])));
     stats.rounds++;
     // q is disposed on every way out of the round but the one that holds
     // it, a throw included (a tsgo panic in its diagnostics).
     let held = false;
+    let errors: ErrorSite[];
+    let changes: Change[];
     try {
       const nodes = new NodeTranslation([...overlays.values()], (p) => program.getSourceFile(p), (p) => q.getSourceFile(p));
       try {
@@ -148,16 +150,18 @@ export function buildOverlay(
         isLost: (n) => !now.widened.has(n) && !now.asserted.has(n) && lost.isLost(n, qc, nodes),
         mayAssert: (n) => !dropped.has(n) && lost.mayAssert(n),
       };
-      const errors = newErrors(program, q, overlays, baseline);
+      errors = newErrors(program, q, overlays, baseline);
       if (errors.length === 0) {
         current = { q, nodes, reads };
         held = true;
         break;
       }
-      apply(together(errors.map((site) => putBackFor(site, reads, checker))));
+      changes = errors.map((site) => putBackFor(site, reads, checker));
     } finally {
       if (!held) q.dispose();
     }
+    // With q gone: one overlay is alive at a time (Ts7Host).
+    apply(needed(errors, changes, checker, errorsWith));
   }
   stats.widened = widened.size;
   if (remaining.size > widened.size) kept["on a widened read's chain"] = remaining.size - widened.size;
@@ -195,6 +199,22 @@ export function buildOverlay(
       },
     },
   };
+
+  /** The errors of the overlay with `back` put back as well. */
+  function errorsWith(back: ReadonlySet<ts.Node>): ErrorSite[] {
+    const overlays = rewriteAll(toWiden(new Set([...remaining].filter((r) => !back.has(r)))), assertions());
+    const q = program.overlay(new Map([...overlays].map(([path, fo]) => [path, fo.text])));
+    stats.rounds++;
+    try {
+      return newErrors(program, q, overlays, baseline);
+    } finally {
+      q.dispose();
+    }
+  }
+
+  function assertions(): Map<ts.Node, string> {
+    return new Map([...asserted].map((r) => [r, lost.assertedText(r)]));
+  }
 
   function putBack(r: ts.Node): void {
     if (remaining.delete(r)) stats.putBack++;
