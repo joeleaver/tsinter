@@ -111,6 +111,15 @@ get().then((x: any) => console.log(typeof x, x === S));`,
     },
   },
   {
+    id: "CONV-15 a user error class of the same name is another constructor",
+    files: {
+      "main.js": `export class Number extends Error {}
+const h = JSON.parse("{}");
+h.e = new Number("x");
+console.log(h.e.constructor === JSON.parse("5").constructor, h.e.constructor.name, JSON.parse("5").constructor("7"));`,
+    },
+  },
+  {
     id: "CONV-11 the same keys in a JavaScript source",
     files: {
       "main.js": `const h = JSON.parse("{}");
@@ -162,5 +171,12 @@ describe("conversion-function shapes that stop by name", () => {
   ] as const)("%s", async ([id, expr, fence]) => {
     const row: Row = { id, files: { "main.ts": `const S: any = Number;\nconsole.log("before");\nconsole.log(${expr});` } };
     await checkFenced(scratch, row, "wasm-native", "before\n", fence);
+  }, 600_000);
+  test("CONV-16 a static of a user error class named Number", async () => {
+    const row: Row = {
+      id: "CONV-16",
+      files: { "main.js": `export class Number extends Error { static code = 7 }\nconst h = JSON.parse("{}");\nh.e = new Number("x");\nconsole.log("before");\nconsole.log(h.e.constructor.code);` },
+    };
+    await checkFenced(scratch, row, "wasm-native", "before\n", "reading 'code' of a constructor read from a dynamic value");
   }, 600_000);
 });

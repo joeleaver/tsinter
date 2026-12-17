@@ -262,7 +262,7 @@ export const dynFnBoundaryPart = {
    * `%builtin.<name>` (frontend exprs/dispatch.ts primitiveCtorClosure),
    * whose one signature is `(value: string) => primitive`. Boxed into the
    * dynamic world, each is the conversion function itself: the SAME value
-   * `("").constructor` answers (ctorPlaceholderHelper), called with JS
+   * `("").constructor` answers (primitiveCtorHelper), called with JS
    * argument count and the full conversion (`S(sym)` is "Symbol(desc)"),
    * so identity holds across both worlds. The constructors whose typed
    * closure has this box's signature, with their global. */
@@ -288,7 +288,7 @@ export const dynFnBoundaryPart = {
       if (index === undefined) throw new Error(`no function index for "${ctor.fnName}"`);
       this.mb.declareFuncRef(index);
       c.localGet(0);
-      c.call(this.ctorPlaceholderHelper(ctor.name, ctor.name, 1, false));
+      c.call(this.primitiveCtorHelper(ctor.name));
       c.refEq();
       c.ifVoid();
       c.globalGet(ctor.global);
@@ -336,7 +336,7 @@ export const dynFnBoundaryPart = {
       c.globalGet(ctor.global);
       c.refEq();
       c.ifVoid();
-      c.call(this.ctorPlaceholderHelper(ctor.name, ctor.name, 1, false));
+      c.call(this.primitiveCtorHelper(ctor.name));
       c.return_();
       c.end();
       c.end();

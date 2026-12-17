@@ -16,14 +16,14 @@ const STATIC_METHODS: Record<string, readonly string[]> = {
   Boolean: [],
 };
 
-/** The other own members, beyond `name` and `length`. */
+/** The other own members, beyond `name`, `length` and `prototype`. */
 const STATIC_VALUES: Record<string, readonly string[]> = {
-  String: ["prototype"],
+  String: [],
   Number: [
-    "prototype", "MAX_VALUE", "MIN_VALUE", "NaN", "NEGATIVE_INFINITY", "POSITIVE_INFINITY",
+    "MAX_VALUE", "MIN_VALUE", "NaN", "NEGATIVE_INFINITY", "POSITIVE_INFINITY",
     "MAX_SAFE_INTEGER", "MIN_SAFE_INTEGER", "EPSILON",
   ],
-  Boolean: ["prototype"],
+  Boolean: [],
 };
 
 /** Pushes whether the FUNC box in local 0 is the conversion function
@@ -48,23 +48,32 @@ function pushIsConvFn(d: DynBuilder, c: Code, name: string): void {
  * well-known symbol's reserved key included: `instanceof` reads
  * Symbol.hasInstance and applies the default on undefined). */
 export function pushConvFnLacksKey(d: DynBuilder, c: Code): void {
-  c.i32Const(0);
-  for (const name of ["String", "Number", "Boolean"]) {
-    pushIsConvFn(d, c, name);
-    c.ifResult(I32);
+  const pushKeyIn = (keys: readonly string[]): void => {
     c.i32Const(0);
-    for (const key of [...STATIC_METHODS[name]!, ...STATIC_VALUES[name]!, ...FN_PROTO_MEMBERS]) {
+    for (const key of keys) {
       c.localGet(1);
       d.deps.lit(c, key);
       c.call(d.deps.strEq());
       c.i32Or();
     }
+  };
+  // Every constructor box has these; the rest is per function.
+  pushKeyIn(["prototype", ...FN_PROTO_MEMBERS]);
+  c.ifResult(I32);
+  c.i32Const(0);
+  c.else_();
+  c.i32Const(0);
+  for (const name of ["String", "Number", "Boolean"]) {
+    pushIsConvFn(d, c, name);
+    c.ifResult(I32);
+    pushKeyIn([...STATIC_METHODS[name]!, ...STATIC_VALUES[name]!]);
     c.i32Eqz();
     c.else_();
     c.i32Const(0);
     c.end();
     c.i32Or();
   }
+  c.end();
 }
 
 /** A method call on the FUNC box in local 0, after its own members: a
