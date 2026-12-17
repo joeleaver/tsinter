@@ -25,7 +25,7 @@ const all: B[] = [new B(), new P(), new Q(), new R(), new S()];
 const stops = (id: string, src: string, stdout = "", key = "d", sub = "D"): Row => ({
   id,
   src: `${src}\nexport {};`,
-  fence: { text: new RegExp(`an object rest of a 'B' that is a '${sub}' is not supported: Node copies its field '${key}' too when the instance has it, .* \\[SC1090 at an object rest of a class instance\\]`), stdout },
+  fence: { text: new RegExp(`an object rest of a 'B' that is a '${sub}' is not supported: Node copies its field '${key}' too when the instance has it, which the rest's type '[^?]*' has no slot for, .* \\[SC1090 at an object rest of a class instance\\]`), stdout },
 });
 /** Equals Node. */
 const runs = (id: string, src: string): Row => ({ id, src: `${src}\nexport {};` });
@@ -108,6 +108,9 @@ const ROWS: Row[] = [
   runs("anonymous", `class B { n = 1; s = "bs"; } const A = class extends B { x = 5; }; const { n, ...r } = ((): B => new A())(); console.log(r);`),
   // Where the record goes: copies that could show a key carry it.
   runs("spreads", `${SIBLINGS}const z = { z: 1 }; for (const b of [new B(), new P(), new Q()] as B[]) for (const c of [new B(), new P()] as B[]) { const { n, ...r } = b; const { n: m, ...q } = c; console.log({ ...r, ...q }, { ...r, a: "mine" }, { ...q, i: m }, { ...r, m() { return 1; } }.m()); }`),
+  runs("spreads-beside-declared", `class B { n = 1; s = "bs"; } class P extends B { a = 11; b = "x"; } class Q extends B { b = "y"; a = 12; } const base: { a?: number; w: number } = { a: 5, w: 1 }; for (const b of [new B(), new P(), new Q()] as B[]) { const { n, ...r } = b; const over = { ...base, ...r }; const under = { ...r, ...base }; console.log(over, under, { ...base, ...r }); }`),
+  runs("holders", `${SIBLINGS}class H<T> { constructor(public v: T) {} } for (const b of all) { const { n, ...r } = b; const h = new H(r); const m = new Map([["k", r]]); const t: [{ s: string }, number] = [r, 1]; console.log(h, { ...h.v }, m, t, [r, r].filter((x) => x.s !== "")); }`),
+  runs("awaited", `${REST}(async () => { const v = await Promise.resolve(r); console.log(v, { ...v }); })();`),
   runs("spread-method-keys", `${REST}const o = { ...r, m() { return 1; } }; console.log(Object.keys(o));`),
   runs("spread-context", `${REST}const f = (x: { s: string; t: string; o?: boolean }) => { console.log(x); return { ...x, o: true }; }; console.log(f({ ...r, o: false }));`),
   runs("copies", `${REST}const w: { s: string; t: string; d?: number; k?: number } = r; const { d, ...q } = w; console.log(d, q, w); w.k = 4; console.log(Object.keys(w));`),
@@ -115,17 +118,21 @@ const ROWS: Row[] = [
   runs("union-records", `${REST}type U = { s: string; t: string } | { q: number }; const f = (x: U) => { if ("s" in x) console.log(x, "d" in x); else console.log(x.q); }; f(r); f({ q: 1 });`),
   runs("assign-onto", `${REST}const o: { s: string; t: string } = { s: "old", t: "old" }; Object.assign(o, r); console.log(o);`),
   runs("beside-literals", `${REST}const a = [r, { s: "x", t: "y" }]; console.log(a); const j = JSON.parse('{"s":"q","t":"u","d":"no"}') as typeof r; console.log(j.s); console.log([r].concat(a));`),
+  // The slot is no part of the type: a dynamic value is not checked against it.
+  runs("dynamic-values", `${REST}console.log(r); type T = { s: string; t: string }; const f = (x: T) => x.s; const g = (x: T | { k: number }) => ("k" in x ? x.k : x.s); const h = (x: (T | null)[]) => x[0]!.s; const text = '{"s":"q","t":"u","d":"no"}'; console.log(f(JSON.parse(text)), g(JSON.parse(text)), h(JSON.parse("[" + text + "]")));`),
   runs("writes", `${REST}r.s = "w"; const x: any = r; x.d = 9; console.log(r, r === x); Object.freeze(r); console.log(r);`),
   runs("evaluated-once", `${CLASSES}const log: string[] = []; class C { b = mk(); get v(): B { log.push("get"); return this.b; } m() { const { n, ...r } = this.v; return r; } } console.log(new C().m(), log);`),
   runs("for-of-assign", `${CLASSES}let n: number, r: { s: string; t: string }; for ({ n, ...r } of [new B(), mk()]) console.log(n, r);`),
   // Where a key has no slot that could hold it.
   stops("slot-dynamic", `class B { n = 1; s = "bs"; } class D extends B { a = 1; } class E extends B { a: unknown = 4; } for (const b of [new B(), new D(), new E()] as B[]) { const { n, ...r } = b; console.log(r); }`, "{ s: 'bs' }\n{ s: 'bs', a: 1 }\n", "a", "E"),
+  stops("slot-composites", `class B { n = 1; s = "bs"; } class D extends B { a = [1]; } class E extends B { a = { k: 1 }; } for (const b of [new B(), new D(), new E()] as B[]) { const { n, ...r } = b; console.log(r); }`, "{ s: 'bs' }\n{ s: 'bs', a: [ 1 ] }\n", "a", "E"),
   stops("declare-below", `${CLASSES}class E extends D { declare e: number; } const f = (b: B) => { const { n, ...r } = b; console.log(r); }; f(new E());`, "", "d", "E"),
   stops("index-signature", `${REST}const o: Record<string, string | number> = r; console.log(o);`),
   stops("assign-fresh", `${REST}console.log(Object.assign({}, r));`),
   stops("structured-clone", `${REST}console.log(structuredClone(r));`),
   stops("keyed", `${REST}for (const k in r) console.log(r[k as keyof typeof r]);`),
-  stops("spread-required", `${REST}const first = { d: "first" }; const o = { ...first, ...r }; console.log(o);`),
+  stops("spread-unordered", `${REST}const first = { d: 5, w: 1 }; const o = { ...first, ...r }; console.log(o);`),
+  stops("spread-other-type", `${REST}const first = { d: "first" }; const o = { ...first, ...r }; console.log(o);`),
   stops("spread-optional-record", `${CLASSES}const f = (u: { s: string; t: string } | undefined, b: B) => { const { n, ...q } = b; console.log({ ...q, ...u }); }; const { n, ...r } = mk(); f(r, new B());`),
   stops("copy-other-type", `${REST}const w: { s: string; d?: string } = r; console.log(w.d);`),
   // The guard runs first, and nothing after it: no catch sees it.
