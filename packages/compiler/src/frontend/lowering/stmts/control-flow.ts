@@ -20,7 +20,9 @@ import { locOf } from "../../program.js";
    * try/catch is transparent to jumps (it never appears in ctl). A LABELED
    * jump walks outward past every construct (labeled targets can be
    * arbitrarily far out) until the entry carrying its label, applying the
-   * same finally fences to everything crossed on the way. */
+   * same finally fences to everything crossed on the way. The "walk" of a
+   * guarded dynamic loop (dynamic-walk.ts) is crossed like any construct:
+   * jumpThroughWalk carries the jump past its finally. */
   export function rejectJumpCrossingFinally(L: Lowerer, kw: "break" | "continue" | "return", stmt: ts.Statement, label?: string): void {
     const ctl = L.ctx.ctl;
     for (let i = ctl.length - 1; i >= 0; i--) {
