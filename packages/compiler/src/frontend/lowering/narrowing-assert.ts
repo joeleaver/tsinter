@@ -72,14 +72,21 @@ export class NarrowingAssert implements CheckedReads {
     return this.marks;
   }
 
-  /** A read the overlay asserts (N4c), or one the analysis did not prove
-   * fresh: N2's checked residual. With
+  /** A read the analysis did not prove fresh: N2's checked residual. With
    * the overlay alone (no marks), only a reference read TypeScript narrows
-   * is one: a bridge of anything else (`a.value as number`) is main's. */
+   * is one: a bridge of anything else (`a.value as number`) is main's. A
+   * proven read the overlay asserts gets no check here, and so loses its
+   * assertion (narrowing-exact.ts). */
   isChecked(node: ts.Node): boolean {
-    if (this.exact.owed(node)) return true;
     if (this.facts.verdictOf(node) === "proven") return false;
     return this.marks || this.facts.isNarrowedRead(node);
+  }
+
+  /** Is the read at `node` known to have the type the checker gives it: not
+   * narrowed, proven fresh, or asserted and so checked exactly (dropped
+   * otherwise)? */
+  isExact(node: ts.Node): boolean {
+    return this.exact.owed(node) || this.facts.verdictOf(node) === "proven" || !this.facts.isNarrowedRead(node);
   }
 
   /** `f()`, lowering the read at `node` without its narrowing (maybeNarrow

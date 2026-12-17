@@ -13,8 +13,8 @@
  *           or is Node's TypeError at null;
  *   own     a replacement between an asserted read and the use of its value
  *           changes nothing; the next read has its own check;
- *   kept    a narrowing with no exact check (a literal, a boolean, records
- *           of one layout) is put back, and answers as Node does, or stops
+ *   kept    a narrowing with no exact check (a literal, a boolean, a union
+ *           of one layout, which has no tag) is put back, and answers as Node does, or stops
  *           at the copy.
  *
  * Without the overlay the copy itself stops, where its type has a check. */
@@ -79,7 +79,7 @@ const CASES: Case[] = [
   {
     id: "derived",
     src: go("toA(); if (x.sub.k === 'p') console.log(x.sub.q); else console.log(x.sub.w);\nconst t = x.a; if (t) console.log(t); const s = x.sub; if (s.k === 'p') console.log(s.q);"),
-    overlay: { widened: 1 },
+    overlay: { widened: 1, asserted: 7 },
     off: "",
   },
   {
@@ -93,6 +93,16 @@ const CASES: Case[] = [
     id: "write",
     src: go("toA(); x.a = 5; console.log(x.a); x.a++; console.log(x.a); x.a += 2; console.log(x.a); delete x.o; console.log(x.o);"),
     overlay: { widened: 1 },
+    off: "",
+  },
+  {
+    // Found by PR e: the error at `x.n`, possibly null, put the pass back too.
+    id: "nullable",
+    src: `${PRE}let y: T | null = r1(); const toY = (): void => { y = r2(); };
+const show = (v: T | null): void => console.log(v === null ? 'null' : v.k);
+if (y !== null && y.k === 'a') { toY(); show(y);\nconsole.log(y.n); }`,
+    overlay: { widened: 1, putBack: 0, asserted: 1 },
+    stops: { text: stop("y", "R1", LINES + 3), stdout: "b\n" },
     off: "",
   },
   ...(["x.a = 5;", "x.a++;", "delete x.o;"] as const).map(
@@ -198,8 +208,8 @@ if (s.k === 'a') { toB(); const c = s; console.log(c.k, c.n); take(s); }`,
     off: "",
   },
   {
-    // A tag two members share does not decide between them: no assertion, so
-    // the copy keeps its narrowing and stops.
+    // A tag two members share does not decide between them, their literal
+    // does: the copy runs, and the asserted read stops.
     id: "shared-tag",
     src: `type L1 = { k: 'a'; n: number }; type L2 = { k: 'b'; n: number };
 let s: L1 | L2 | string | null = { k: 'a', n: 1 } as L1 | L2 | string | null;
@@ -207,8 +217,8 @@ const toB = (): void => { s = { k: 'b', n: 2 }; }; const toS = (): void => { s =
 const take = (v: L1): void => { const t: 'a' = v.k; console.log(t, v.n); };
 if (s !== null && typeof s !== 'string' && s.k === 'a') { console.log('in'); toS();
 const c = s; console.log(typeof c); toB(); take(s); }`,
-    overlay: { asserted: 0 },
-    stops: { text: stop("s", "L1", 6), stdout: "in\n" },
+    overlay: { asserted: 1 },
+    stops: { text: stop("s", "L1", 6), stdout: "in\nstring\n" },
     off: "in\n",
   },
   {

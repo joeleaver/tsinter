@@ -4,7 +4,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, IrExpr, IrStmt, STRING, SrcLoc, isUnitType } from "../../../ir/nodes.js";
 import { checkedBridge } from "../narrowing-checked.js";
-import { decidesType } from "../narrowing-exact.js";
+import { exactTest } from "../narrowing-exact.js";
 import { asDynOperand } from "./unary.js";
 
 /** Checker-driven union narrowing. tsc's control-flow analysis narrows a
@@ -143,8 +143,10 @@ function checkFresh(L: Lowerer, node: ts.Node, e: Extract<IrExpr, { kind: "downc
   const na = L.narrowingAssert;
   if (na === null) return e;
   if (!na.isChecked(node)) return na.mark(node, e);
-  if (na.exact.owed(node)) na.exact.note(node, e.loc, decidesType(L, node, e));
-  return checkedBridge(L, na, node, e);
+  if (!na.exact.owed(node)) return checkedBridge(L, na, node, e);
+  const test = exactTest(L, na, node, e);
+  na.exact.note(node, e.loc, test !== null);
+  return checkedBridge(L, na, node, e, test ?? undefined);
 }
 
 /** GH #86 re-review (SEMANTICS.md S119): `e!.m`, `e![0]`, `(e as T).m` on a

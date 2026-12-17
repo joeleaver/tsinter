@@ -336,19 +336,34 @@ other variable's (0413: the errors at `v0.a` put `v2` back).
 Each round puts a read back, asserts one, or drops an assertion for good, so the rounds end. At the latest no read is
 widened; then there is no overlay and no assertion, and the typing is main's, with checks.
 
-**An asserted read is checked, exactly, whatever the analysis says of it.** It is lowered only as a bridge with the
+**An asserted read is checked, exactly.** It is lowered only as a bridge with the
 checked mark, whose test decides `N` and nothing less:
 
-- a class: `N` is a class of no type parameters, tested by its id interval;
-- one arm of a union: `N` is whole members of the declared union, and no member outside `N` has the same arm (the
-  same tag).
+- a class: `N` is a class of no type parameters, its own or an enclosing function's, tested by its id interval;
+- one arm of a union: the tag, and as many literal fields as it takes to tell `N` from the other members.
+
+**A tag says how to read a value, not which member it is.** It records the layout of the *static type* the value had
+when it was stored. Two members with one layout share a tag; `const v = { k: "b" as const, n: 2, q: 3 }` stored as
+`B = { k: "b"; n: number }` beside `A = { k: "a"; n: number; q: number }` has `A`'s; so has a `B` without its
+optional field; and `JSON.parse(…) as A | B` takes the first arm whose layout fits. So the tag alone decides `N` only
+where the arm can hold nothing else: a class, a whole primitive type (`string`, not `"a"`) or an array of one, or a
+record where every other member is a primitive, `null` or `undefined`. For the rest, each member of the declared
+union outside `N` must be ruled out by a field that has only literal types in it and in `N`, with no value in common;
+the bridge then tests those fields too (`checked.test`, `ir/member-test.ts`). It reads the record's own data slots:
+no getter runs, and the read is evaluated once. If a member is left that nothing rules out (it differs in a field's
+type, in an optional field, by a getter), nothing is asserted.
+
+The members are compared as types, by identity: two modules or two scopes can each have an `R`. And the declared type
+comes from the variable's or member's own declaration, in the overlay. At a shorthand (`{ s }`) that is the
+variable's symbol, not the property's, whose type is the assertion's already. For a member (`x.s`) every narrowed
+read in `x` must itself be proven or exactly checked, since a put-back one may hold another member (§5.3).
 
 The member-directed check (§5.3) is not used for it: an arm that has `k` at the same representation would answer
 `x.k` with `"b"`, where TypeScript derives from `"a"`. `null` and `undefined` where a member is read stay Node's
 `TypeError`. If the lowering of reachable code asked for the read's type and did not build that bridge for it, the
 assertion is dropped and the program lowered again, with the choice of 3. So these keep N3's put-back: a narrowing to
-a literal or a boolean, to part of a union (`R1 | R2` of `R1 | R2 | null`), to a record whose layout another member
-shares, of `unknown`, by a user's predicate to a type that is no arm, an element access (`a[0]`), and every use
+a literal or a boolean, to part of a union (`R1 | R2` of `R1 | R2 | null`), to records that share one layout where
+that is the whole union (it has no tag) or where no literal tells them apart, of `unknown`, by a user's predicate to a type that is no arm, an element access (`a[0]`), and every use
 whose lowering skips the read. And these are never asserted: a link inside an optional chain, what `rewritableWhy`
 leaves alone, and reads in JavaScript files.
 
@@ -356,6 +371,10 @@ A narrowed type without a name (`{ k: "a"; n: number }`) is not written out, as 
 inserted text. It is picked out of the variable's own: `(x as Extract<typeof x, { k: "a"; n: number }>)` is the
 declared arm itself. Under a base that is narrowed too, its declared type is taken from the base's: `N["s"]`, with
 `N` the type of `x`, for `x.s`. Where that is not `N` (or the program has another `Extract`), the assertion is dropped.
+
+Whether a read is lost, and whether the inserted text gives it the original's type, compares types of two programs, so
+by their printed text. That only chooses what to assert. `Extract` can pick another member, or more of them, than the
+original narrowed to; whatever type the read has in the overlay is the `N` its check must decide.
 
 **Why every read left widened is safe.** The overlay's types come from four places only: declared types; tests the
 program runs; reads that keep their own narrowing (put back, or proven); asserted reads.
@@ -369,9 +388,10 @@ program runs; reads that keep their own narrowing (put back, or proven); asserte
   `x.a; x.a; x.a + x.n` each read of `a` is asserted and checked, and in `if (x.sub.k === "p") x.sub.q` so is the
   second `x.sub`, whose narrowing came from a test made through `(x as R1)`. One that is no error is used at a wider
   type, which is true of its value.
-- A lost read can be proven: that second `x.sub` is, and so can a read in a closure be. The check does not depend on
-  it: an asserted read always carries the mark. Only the reads that are *not* asserted go by the analysis' verdict on
-  the original, which no part of the overlay changes.
+- A lost read comes after a replaced one without a test between them, so the analysis does not prove it, and it gets
+  the checked mark like any other read not proven. One that were proven would get no check, and its assertion would
+  be dropped. The reads that are *not* asserted go by the analysis' verdict on the original, which no part of the
+  overlay changes.
 - The check tests the value the read yields, when it yields it. A replacement between the read and the use of its
   value (`f(x.a, toB())`, `x.m(toB())`) changes nothing, as in Node; the next read has its own check. The receiver of
   a write (`x.a = 1`, `x.a++`, `delete x.o`) is a read, and is checked before the write.

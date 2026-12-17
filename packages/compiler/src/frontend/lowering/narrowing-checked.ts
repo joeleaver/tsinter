@@ -30,6 +30,7 @@
 import * as ts from "../ts7/adapter.js";
 import { BOOL, isUnitType, typeEquals, type IrExpr, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import type { CheckedNarrowing } from "../../ir/checked-narrowing.js";
+import type { MemberTest } from "../../ir/member-test.js";
 import { locOf } from "../program.js";
 import { isWriteTarget } from "../narrowing/syntax.js";
 import { assertedRecvGuardFor } from "./exprs/narrowing.js";
@@ -184,8 +185,9 @@ function sameMemberArms(L: Lowerer, unionId: string, tag: number, name: string):
 /** maybeNarrow's bridge `e` over the checked read at `node`: marked with
  * what its stop names, and for a member read or call through a union,
  * behind Node's TypeError on the union's unit arms. */
-export function checkedBridge(L: Lowerer, reads: CheckedReads, node: ts.Node, e: Bridge): Bridge {
+export function checkedBridge(L: Lowerer, reads: CheckedReads, node: ts.Node, e: Bridge, test?: MemberTest): Bridge {
   const checked: CheckedNarrowing = { ref: node.getText(), assumed: L.checker.typeToString(L.typeOf(node)) };
+  if (test !== undefined && test.fields.length > 0) checked.test = test;
   const use = memberUseOf(node);
   if (e.kind === "unionNarrow" && use !== null && !use.write) {
     return reads.mark(node, { ...e, value: assertedRecvGuardFor(L, e.value, use.name, e.loc), checked });

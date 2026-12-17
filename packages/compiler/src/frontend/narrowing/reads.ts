@@ -100,17 +100,10 @@ export function isUnnarrowed(cx: Cx, node: ts.Node): boolean {
   const n = skipParens(node);
   const checker = cx.checker;
   const at = checker.getTypeAtLocation(n);
-  let declared: ts.Type | undefined;
-  if (ts.isIdentifier(n)) {
-    const s = cx.symbolAt(n);
-    declared = s === undefined ? undefined : checker.getTypeOfSymbol(s);
-  } else if (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) {
-    const name = ts.isPropertyAccessExpression(n) ? n.name.text : literalKey(n.argumentExpression);
-    const inChain = (n.flags & ts.NodeFlags.OptionalChain) !== 0;
+  const declared = declaredTypeOf(checker, (x) => cx.symbolAt(x), n);
+  if ((n.flags & ts.NodeFlags.OptionalChain) !== 0 && (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n))) {
     const receiver = checker.getTypeAtLocation(n.expression);
-    const prop = name === null ? undefined : checker.getPropertyOfType(inChain ? checker.getNonNullableType(receiver) : receiver, name);
-    declared = prop === undefined ? undefined : checker.getTypeOfSymbol(prop);
-    if (inChain && declared !== undefined && checker.getNonNullableType(receiver) !== receiver) {
+    if (declared !== undefined && checker.getNonNullableType(receiver) !== receiver) {
       // The chain may have answered `undefined` itself. A property that can
       // be undefined, too, may have been narrowed behind it.
       return (
@@ -139,3 +132,19 @@ function skipNonNull(n: ts.Node): ts.Node {
   return ts.isNonNullExpression(n) ? n.expression : n;
 }
 
+/** The type the reference `n` was declared with: the variable's,
+ * parameter's or property's, the last without the `undefined` an optional
+ * chain adds. */
+export function declaredTypeOf(checker: ts.TypeChecker, symbolAt: (n: ts.Node) => ts.Symbol | undefined, n: ts.Node): ts.Type | undefined {
+  if (ts.isIdentifier(n)) {
+    const s = symbolAt(n);
+    return s === undefined ? undefined : checker.getTypeOfSymbol(s);
+  }
+  if (!ts.isPropertyAccessExpression(n) && !ts.isElementAccessExpression(n)) return undefined;
+  const name = ts.isPropertyAccessExpression(n) ? n.name.text : literalKey(n.argumentExpression);
+  if (name === null) return undefined;
+  const receiver = checker.getTypeAtLocation(n.expression);
+  const inChain = (n.flags & ts.NodeFlags.OptionalChain) !== 0;
+  const prop = checker.getPropertyOfType(inChain ? checker.getNonNullableType(receiver) : receiver, name);
+  return prop === undefined ? undefined : checker.getTypeOfSymbol(prop);
+}

@@ -2,17 +2,21 @@
  * §5.2, "Reads that lose their narrowing to a widened one"; unit N4c). The
  * overlay gives such a read its narrowed type again, and TypeScript derives
  * from all of that type: from a discriminant, a member's type, the class. So
- * the read, proven or not, is lowered only as a checked bridge
+ * the read is lowered only as a checked bridge
  * (narrowing-checked.ts) whose test decides the whole type, whatever member
  * its use asks for.
  *
- * Where the lowering built no such bridge (a literal or a boolean has no
- * test, part of a union no bridge, two members with one layout share a
- * tag, a path that answers the use without lowering the read), the
+ * Where the lowering built no such bridge (a read the analysis proves needs
+ * no check, a literal or a boolean has no
+ * test, part of a union no bridge, nothing tells two members with one layout
+ * apart, a path that answers the use without lowering the read), the
  * assertion is dropped and the program lowered again (lowerToIr). */
 import * as ts from "../ts7/adapter.js";
 import type { IrExpr, IrModule, SrcLoc } from "../../ir/nodes.js";
-import { skipParens } from "../narrowing/reads.js";
+import { declaredTypeOf, skipParens } from "../narrowing/reads.js";
+import { valueSymbolAt } from "../narrowing/syntax.js";
+import type { MemberTest } from "../../ir/member-test.js";
+import { isPlainClass, memberTest } from "./member-test.js";
 import type { NarrowingAssert } from "./narrowing-assert.js";
 import type { Lowerer } from "./lowerer.js";
 
@@ -85,35 +89,32 @@ function statementSpan(read: ts.Node): SrcLoc {
   return { file: file.fileName, start: at.getStart(file), end: at.end };
 }
 
-/** Does the run-time test of `e`, the bridge over the read at `node`,
- * decide the type the checker gives the read? A class test does for a class
- * without type parameters. A tag does when the type is whole members of the
- * declared union, and no other member has the tag. */
-export function decidesType(L: Lowerer, node: ts.Node, e: Bridge): boolean {
+/** The test besides the bridge's own (a class, a tag) that decides the type
+ * the checker gives the read at `node`; null when nothing decides it.
+ *
+ * The types come from the overlay's program, the one whose assertion the
+ * answer is for. The declared type is the variable's or member's own
+ * (valueSymbolAt: a shorthand's name is also the property it makes, whose
+ * type is the asserted one already). A member's is as good as its object's
+ * type, so every narrowed read on the way to it must be a proven one or
+ * exactly checked itself. */
+export function exactTest(L: Lowerer, reads: NarrowingAssert, node: ts.Node, e: Bridge): MemberTest | null {
   const narrowed = L.checker.getTypeAtLocation(node);
-  if (e.kind === "downcast") {
-    const s = narrowed.getSymbol();
-    return (
-      s !== undefined &&
-      (s.flags & ts.SymbolFlags.Class) !== 0 &&
-      L.checker.getDeclaredTypeOfSymbol(s) === narrowed &&
-      L.checker.declarationsOf(s).every((d) => !(ts.isClassDeclaration(d) || ts.isClassExpression(d) || ts.isInterfaceDeclaration(d)) || d.typeParameters === undefined)
-    );
-  }
+  if (e.kind === "downcast") return isPlainClass(L.checker, narrowed) ? { fields: [] } : null;
   const read = skipParens(node);
-  const at = ts.isPropertyAccessExpression(read) ? read.name : ts.isIdentifier(read) ? read : null;
-  const symbol = at === null ? undefined : L.checker.getSymbolAtLocation(at);
-  if (symbol === undefined) return false;
-  const text = (t: ts.Type): string => L.checker.typeToString(t, node, ts.NodeBuilderFlags.NoTruncation);
-  const members = (t: ts.Type): ts.Type[] => (t.isUnionType() ? [...t.getTypes()] : [t]);
-  const declared = members(L.checker.getTypeOfSymbol(symbol)).map((t) => ({ t, text: text(t) }));
-  const kept = new Set(members(narrowed).map(text));
-  if (![...kept].every((k) => declared.some((d) => d.text === k))) return false;
-  return declared.every((d) => {
-    if (kept.has(d.text)) return true;
-    const ir = L.mapTypeOf(d.t);
-    // A unit member (null, undefined) maps to no arm of its own here.
-    if (ir === null) return (d.t.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined)) !== 0;
-    return L.armTag(e.unionId, ir) !== e.tag;
+  if (ts.isPropertyAccessExpression(read) && !holdsItsType(L, reads, read.expression)) return null;
+  const declared = declaredTypeOf(L.checker, (n) => valueSymbolAt(L.checker, n), read);
+  return declared === undefined ? null : memberTest(L, declared, narrowed, e);
+}
+
+/** Does no read in `base` keep a narrowing that N2 checks only for the
+ * member asked of it (which another member of the union may answer)? */
+function holdsItsType(L: Lowerer, reads: NarrowingAssert, base: ts.Node): boolean {
+  const n = skipParens(base);
+  if (!reads.isExact(n) && declaredTypeOf(L.checker, (x) => valueSymbolAt(L.checker, x), n) !== L.checker.getTypeAtLocation(n)) return false;
+  let all = true;
+  n.forEachChild((c) => {
+    all &&= holdsItsType(L, reads, c);
   });
+  return all;
 }
