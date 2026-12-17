@@ -2,7 +2,7 @@
  * binding key for `this`, a function's lexical-receiver entry read, and
  * the identifiers a binding name binds. */
 import * as ts from "../ts7/adapter.js";
-import type { IrLocal, IrParam, IrStmt, IrType, SrcLoc } from "../../ir/nodes.js";
+import type { IrFunction, IrLocal, IrParam, IrStmt, IrType, SrcLoc } from "../../ir/nodes.js";
 
 /** Sentinel binding key for `this` (which has no ts.Symbol): a stable
  * object identity used in the same scope/capture maps as real symbols, so
@@ -104,6 +104,20 @@ export function newFnCtx(
     hoistedVars: new Map(),
     hoistedFnDecls: new Set(),
   };
+}
+
+/** The context of a function already lowered, for a pass over the finished
+ * function list that declares hidden locals in it: the locals land in the
+ * function's own list, under ids none of them has yet. It binds no symbol
+ * (the body's scopes are gone), so only hidden locals can be declared. */
+export function finishedFnCtx(fn: IrFunction): FnCtx {
+  const ctx = newFnCtx(false, null, null, fn.returnType);
+  ctx.locals = fn.locals;
+  for (const l of fn.locals) {
+    const m = /^(.*)\.(\d+)$/s.exec(l.id);
+    if (m) ctx.localCounters.set(m[1]!, Math.max(ctx.localCounters.get(m[1]!) ?? 0, Number(m[2]) + 1));
+  }
+  return ctx;
 }
 
 /** Every identifier a binding name binds: the identifier itself, or all

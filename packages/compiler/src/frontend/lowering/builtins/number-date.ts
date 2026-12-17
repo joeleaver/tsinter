@@ -7,6 +7,7 @@ import { bindOnce } from "../exprs/operands.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { undefinedAsText } from "../exprs/undef-values.js";
 import { probeLower } from "../exprs/probes.js";
+import { lowerParseIntCall } from "../calls/parse-int.js";
 import { BOOL, DYN, F64, IrExpr, IrLibFn, JSVAL, STRING, SrcLoc, canConvertToDyn } from "../../../ir/nodes.js";
 
 /** The lowered Number statics, by member name. The predicate quartet has
@@ -56,21 +57,12 @@ const NUMBER_CONSTANTS: Record<string, number | undefined> = {
     if (member === "parseFloat" || member === "parseInt") {
       // Number.parseInt / Number.parseFloat ARE the global functions
       // (`Number.parseInt === parseInt`, ES2015 20.1.2.12/13): the same
-      // static lowerings — num.parseInt with the omitted radix completed
-      // to 0 (the spec's undefined: base 10 with the 0x escape), and
-      // num.parseFloat over a string argument. Other argument types keep
+      // static lowerings — the global's own parseInt (calls/parse-int.ts),
+      // and num.parseFloat over a string argument. Other argument types keep
       // the island path below (or its fence).
       if (!call.arguments.some((a) => ts.isSpreadElement(a))) {
         if (member === "parseInt" && (call.arguments.length === 1 || call.arguments.length === 2)) {
-          // GH #104 (SEMANTICS.md S119): ToString of a slot holding
-          // undefined is the text "undefined" (NaN).
-          const s = undefinedAsText(L.lowerExprExpecting(call.arguments[0]!, STRING), loc);
-          const radix: IrExpr = call.arguments[1]
-            ? L.lowerExprExpecting(call.arguments[1], F64)
-            : { kind: "numLit", value: 0, type: F64, loc };
-          if (s.type.kind === "string" && radix.type.kind === "f64") {
-            return { kind: "libCall", fn: "num.parseInt", args: [s, radix], type: F64, loc };
-          }
+          return lowerParseIntCall(L, call, loc);
         }
         if (member === "parseFloat" && call.arguments.length === 1) {
           const probed = probeLower(L, call.arguments[0]!);
