@@ -1,4 +1,4 @@
-accessors.ts:7:12 - error SC1090: references to 'this' in object literal get/set accessors (the accessor lowers as a captured closure with no receiver — read a captured binding instead) are not supported yet
+Xaccessors.ts:7:12 - error SC1090: references to 'this' in object literal get/set accessors (the accessor lowers as a captured closure with no receiver — read a captured binding instead) are not supported yet
 
   6 |   get x(): number {
   7 |     return this._x;
