@@ -6,6 +6,7 @@
 import { Code } from "../code.js";
 import { emitFlatCast } from "../stringsb/flat.js";
 import { I32, type ValType } from "../module.js";
+import { ITER_CURSOR } from "../../../ir/nodes.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF, OBJ_PROTO, OBJ_PROTO_MAP } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -291,6 +292,24 @@ export const dynIterProtocolPart = {
       const K = 2;
       const OUT = 3;
       const L = this.iterLocals(4);
+      const CUR = 10;
+      this.cursorWalk(c, 0, CUR, () => {
+        // GH #655: an instance's own iterator: n steps, then
+        // IteratorClose (nothing once it is done).
+        this.pushNewArr(c);
+        c.localSet(OUT);
+        c.localGet(CUR);
+        c.localGet(OUT);
+        c.localGet(1);
+        c.call(this.cursorPush());
+        c.globalGet(this.deps.excKind());
+        c.i32Eqz();
+        c.ifVoid();
+        this.cursorCall(c, (x) => x.localGet(CUR), (x) => x.f64Const(ITER_CURSOR.close));
+        c.drop();
+        c.end();
+        this.orNullIfPending(c, () => this.boxArr(c, (x) => x.localGet(OUT)));
+      }, () => c.refNull(dynT));
       this.emitIterSrc(c, 0);
       c.localGet(0);
       c.structGet(dynT, DYN_KIND);
@@ -319,7 +338,7 @@ export const dynIterProtocolPart = {
       c.localSet(OUT);
       this.emitIterSteps(c, OUT, K, 1, L);
       this.boxArr(c, (x) => x.localGet(OUT));
-      this.mb.setBody(idx, [I32, this.arrRef(), ...this.iterLocalTypes()], c.bytes());
+      this.mb.setBody(idx, [I32, this.arrRef(), ...this.iterLocalTypes(), ...(this.iterCursorsLive ? [this.dynRef()] : [])], c.bytes());
     });
   },
 
@@ -336,6 +355,17 @@ export const dynIterProtocolPart = {
       const K = 2;
       const OUT = 3;
       const L = this.iterLocals(4);
+      const CUR = 10;
+      this.cursorWalk(c, 0, CUR, () => {
+        // GH #655: an instance's own iterator, run to its end.
+        this.pushNewArr(c);
+        c.localSet(OUT);
+        c.localGet(CUR);
+        c.localGet(OUT);
+        c.i32Const(-1);
+        c.call(this.cursorPush());
+        this.orNullIfPending(c, () => this.boxArr(c, (x) => x.localGet(OUT)));
+      }, () => c.refNull(dynT));
       this.emitIterSrc(c, 0);
       c.localGet(0);
       c.structGet(dynT, DYN_KIND);
@@ -377,20 +407,22 @@ export const dynIterProtocolPart = {
       c.localSet(OUT);
       this.emitIterSteps(c, OUT, K, null, L);
       this.boxArr(c, (x) => x.localGet(OUT));
-      this.mb.setBody(idx, [I32, this.arrRef(), ...this.iterLocalTypes()], c.bytes());
+      this.mb.setBody(idx, [I32, this.arrRef(), ...this.iterLocalTypes(), ...(this.iterCursorsLive ? [this.dynRef()] : [])], c.bytes());
     });
   },
 
   /** %w.dyn.iterLive(d, msg) → the for-of source (GH #119): a dyn ARRAY
    * is answered ITSELF, so the loop's index walk reads each element live
    * and re-reads the length every step — ArrayIterator's walk, which sees
-   * elements the body pushes and stops early when it pops. Every other
-   * kind drains through iterPack (strings are immutable; an engine
-   * value steps through its own iterator protocol there). */
+   * elements the body pushes and stops early when it pops. A class
+   * instance that iterates answers the cursor over its own iterator
+   * (GH #655, iter-cursor.ts), which the loop steps and closes. Every other
+   * kind drains through iterPack (strings are immutable). */
   iterLive(): number {
     return this.cached("iterLive", [this.dynRef(), this.deps.strRef()], [this.dynRef()], (idx) => {
       const c = new Code();
       const S = 2;
+      this.cursorWalk(c, 0, S, () => c.localGet(S), () => c.refNull(this.dynT()));
       if (this.builtinTablesLive) {
         // GH #183/#185: an untyped Map is walked itself, live (iterLen /
         // iterAt read its table each step; holes are skipped by the loop),
@@ -424,16 +456,35 @@ export const dynIterProtocolPart = {
     });
   },
 
+  /** %w.dyn.iterOpen(d, msg) → an array pattern's source, stepped by
+   * position: the cursor over a class instance's iterator (GH #655), every
+   * other value iterPack's drain. */
+  iterOpen(): number {
+    if (!this.iterCursorsLive) return this.iterPack();
+    return this.cached("iterOpen", [this.dynRef(), this.deps.strRef()], [this.dynRef()], (idx) => {
+      const c = new Code();
+      const CUR = 2;
+      this.cursorWalk(c, 0, CUR, () => c.localGet(CUR), () => c.refNull(this.dynT()));
+      c.localGet(0);
+      c.localGet(1);
+      c.call(this.iterPack());
+      this.mb.setBody(idx, [this.dynRef()], c.bytes());
+    });
+  },
+
   /** %w.dyn.delegateSrc(d, msg) → the source of a `yield*` over a dynamic
    * value: iterLive's, whose array, string and Map walks are exactly
    * Node's delegation (none of those iterators has a return() or throw()
-   * to forward to). Any other object stops by name: a class instance keeps
-   * its own `[Symbol.iterator]()` out of the dynamic value, so "not
-   * iterable" could be false here. */
+   * to forward to), and whose cursor over a class instance's iterator
+   * takes the delegation's own closes (ITER_CURSOR). Any other object stops
+   * by name: not every iterable object shows its iterator here, so "not
+   * iterable" could be false. */
   delegateSrc(): number {
     return this.cached("delegateSrc", [this.dynRef(), this.deps.strRef()], [this.dynRef()], (idx) => {
       const c = new Code();
       const K = 2;
+      const CUR = 3;
+      this.cursorWalk(c, 0, CUR, () => c.localGet(CUR), () => c.refNull(this.dynT()));
       c.localGet(0);
       c.structGet(this.dynT(), DYN_KIND);
       c.localSet(K);
@@ -450,13 +501,13 @@ export const dynIterProtocolPart = {
           c.return_();
           c.end();
         }
-        this.deps.fence(c, (x) => this.deps.lit(x, "'yield*' over an object held in a dynamic value is not supported yet (only arrays, strings and untyped Maps delegate)"));
+        this.deps.fence(c, (x) => this.deps.lit(x, "'yield*' over an object held in a dynamic value is not supported yet (only arrays, strings, untyped Maps and instances of iterable classes delegate)"));
         c.refNull(this.dynT());
       });
       c.localGet(0);
       c.localGet(1);
       c.call(this.iterLive());
-      this.mb.setBody(idx, [I32], c.bytes());
+      this.mb.setBody(idx, [I32, ...(this.iterCursorsLive ? [this.dynRef()] : [])], c.bytes());
     });
   },
 } satisfies ThisType<DynBuilder> & PartMethods;
@@ -472,6 +523,7 @@ declare module "../dyn.js" {
     iterN: (typeof dynIterProtocolPart)["iterN"];
     iterPack: (typeof dynIterProtocolPart)["iterPack"];
     iterLive: (typeof dynIterProtocolPart)["iterLive"];
+    iterOpen: (typeof dynIterProtocolPart)["iterOpen"];
     delegateSrc: (typeof dynIterProtocolPart)["delegateSrc"];
   }
 }

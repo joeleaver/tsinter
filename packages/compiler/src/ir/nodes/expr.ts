@@ -1,6 +1,6 @@
 /* Expressions: the IrExpr union, its operator and narrowing-mark types,
- * and the error-encoding keys declared beside them (ERRV_PROBE,
- * ERR_OWN_NAME, ERR_MSG_UNSURE). */
+ * and the reserved dynamic keys declared beside them (ERRV_PROBE,
+ * ITER_PROBE, ERR_OWN_NAME, ERR_MSG_UNSURE). */
 import type { IrExprLiteral } from "./expr/literal.js";
 import type { IrExprOperator } from "./expr/operator.js";
 import type { IrExprBuiltin } from "./expr/builtin.js";
@@ -19,6 +19,15 @@ import type { IrExprLibIsland } from "./expr/lib-island.js";
  * the mirror helpers cover — a lone surrogate first, which no listing
  * shows. */
 export const ERRV_PROBE = "\uD800%errv";
+
+/** GH #655: the key a class instance's dynamic view (or a user error's
+ * mirror) answers with a cursor over a fresh iterator when its class has
+ * `[Symbol.iterator]()`, and with undefined otherwise (frontend
+ * class-view-iter.ts; dynb/iter-cursor.ts asks it). */
+export const ITER_PROBE = "\uD800%iter";
+
+/** The operations of that cursor, its first argument. */
+export const ITER_CURSOR = { advance: 0, value: 1, close: 2, delegateReturn: 3, delegateThrow: 4, send: 5 } as const;
 
 /** GH #191: the encoding entry marking where an error's `name` became own
  * through a write from outside its class (err-own.ts nameWritten); the
