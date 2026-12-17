@@ -8264,7 +8264,10 @@ a promise resolved with an `any`-held promise is already resolved while the adop
 `x`'s value). What is NOT covered here, and is not a registered divergence: an `any` holding a NON-promise
 object-kind value — a plain object, a function, an array, an imported module's namespace — whose `then`
 is callable is not adopted; resolving a promise with one is a named run-time refusal ("resolving a promise
-with a non-promise thenable is not supported yet"). A host handle held in an `any` (a net, http, tls,
+with a non-promise thenable is not supported yet"). The same stop meets a hand-written `PromiseLike<void>`
+once it is held in an `any` and awaited there; held in its typed slot it is adopted as Node does
+(corpus 3230-3234), and an object with a `then` whose static type is not `PromiseLike` is refused by name
+at compile time where `await`, `return` or a promise's `resolve` would call it. A host handle held in an `any` (a net, http, tls,
 dgram or child-process object) is never a thenable — none of Node's has a `then` — and resolving a promise
 with one fulfils it with the handle, as in Node. A promise of a STATICALLY typed destination resolved
 with an `any`-held promise (`async function g(): Promise<number> { return x; }`, `new Promise<number>((r)

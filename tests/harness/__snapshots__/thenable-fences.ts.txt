@@ -1,0 +1,153 @@
+thenable-fences.ts:11:9 - error SC1090: awaiting 'Query', an object with a 'then' method not typed PromiseLike (annotate it: `const t: PromiseLike<T> = { then(done, failed) { … } }`; a class instance has no such slot) is not supported yet
+
+  10 | async function awaits(maybe: Query | undefined) {
+  11 |   await new Query();
+     |         ^~~~~~~~~~~
+  12 |   await inferred;
+
+thenable-fences.ts:12:9 - error SC1090: awaiting '{ then(done: () => void): void; }', an object with a 'then' method not typed PromiseLike (annotate it: `const t: PromiseLike<T> = { then(done, failed) { … } }`; a class instance has no such slot) is not supported yet
+
+  11 |   await new Query();
+  12 |   await inferred;
+     |         ^~~~~~~~
+  13 |   await declared;
+
+thenable-fences.ts:13:9 - error SC1090: awaiting 'HasThen', an object with a 'then' method not typed PromiseLike (annotate it: `const t: PromiseLike<T> = { then(done, failed) { … } }`; a class instance has no such slot) is not supported yet
+
+  12 |   await inferred;
+  13 |   await declared;
+     |         ^~~~~~~~
+  14 |   await maybe;
+
+thenable-fences.ts:14:9 - error SC1090: awaiting 'Query | undefined', an object with a 'then' method not typed PromiseLike (annotate it: `const t: PromiseLike<T> = { then(done, failed) { … } }`; a class instance has no such slot) is not supported yet
+
+  13 |   await declared;
+  14 |   await maybe;
+     |         ^~~~~
+  15 | }
+
+thenable-fences.ts:16:43 - error SC1090: an async function returning 'Query', an object with a 'then' method not typed PromiseLike (annotate it: `const t: PromiseLike<T> = { then(done, failed) { … } }`; a class instance has no such slot) is not supported yet
+
+  15 | }
+  16 | async function returnsInstance() { return new Query(); }
+     |                                           ^~~~~~~~~~~
+  17 | const returnsObject = async () => inferred;
+
+thenable-fences.ts:17:35 - error SC1090: an async function returning '{ then(done: () => void): void; }', an object with a 'then' method not typed PromiseLike (annotate it: `const t: PromiseLike<T> = { then(done, failed) { … } }`; a class instance has no such slot) is not supported yet
+
+  16 | async function returnsInstance() { return new Query(); }
+  17 | const returnsObject = async () => inferred;
+     |                                   ^~~~~~~~
+  18 | void Promise.resolve().then(() => inferred);
+
+thenable-fences.ts:18:29 - error SC1090: a then callback returning '{ then(done: () => void): void; }', an object with a 'then' method not typed PromiseLike (annotate it: `const t: PromiseLike<T> = { then(done, failed) { … } }`; a class instance has no such slot) is not supported yet
+
+  17 | const returnsObject = async () => inferred;
+  18 | void Promise.resolve().then(() => inferred);
+     |                             ^~~~~~~~~~~~~~
+  19 | async function throughFinally(): Promise<void> { try { return gate; } finally { console.log("f"); } }
+
+thenable-fences.ts:19:63 - error SC1090: returning a thenable out of a try with a finally (await it first: the finally then runs after it settles) is not supported yet
+
+  18 | void Promise.resolve().then(() => inferred);
+  19 | async function throughFinally(): Promise<void> { try { return gate; } finally { console.log("f"); } }
+     |                                                               ^~~~
+  20 | const typed = gate.then(() => 5);
+
+thenable-fences.ts:20:15 - error SC2020: 'then with two callbacks, or on a PromiseLike, whose result is not void' is part of the standard library types but has no tsinter lowering yet
+
+  19 | async function throughFinally(): Promise<void> { try { return gate; } finally { console.log("f"); } }
+  20 | const typed = gate.then(() => 5);
+     |               ^~~~~~~~~~~~~~~~~~
+  21 | const both = Promise.resolve(1).then((x) => x + 1, () => 0);
+
+  hint: await the value and use it, or chain .then(...) and .catch(...) on a Promise
+
+thenable-fences.ts:21:14 - error SC2020: 'then with two callbacks, or on a PromiseLike, whose result is not void' is part of the standard library types but has no tsinter lowering yet
+
+  20 | const typed = gate.then(() => 5);
+  21 | const both = Promise.resolve(1).then((x) => x + 1, () => 0);
+     |              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  22 | void new Promise<void>((resolve) => { resolve(gate); });
+
+  hint: await the value and use it, or chain .then(...) and .catch(...) on a Promise
+
+thenable-fences.ts:22:39 - error SC1090: calling a function value with 1 argument where its lowered signature takes 0 is not supported yet
+
+  21 | const both = Promise.resolve(1).then((x) => x + 1, () => 0);
+  22 | void new Promise<void>((resolve) => { resolve(gate); });
+     |                                       ^~~~~~~~~~~~~
+  23 | void Promise.resolve(gate);
+
+thenable-fences.ts:23:22 - error SC2020: 'Promise.resolve over a value that may already be a promise' is part of the standard library types but has no tsinter lowering yet
+
+  22 | void new Promise<void>((resolve) => { resolve(gate); });
+  23 | void Promise.resolve(gate);
+     |                      ^~~~
+  24 | void Promise.all([gate, gate]);
+
+  hint: narrow first: a plain value wraps, a promise passes through identically — the union hides which
+
+thenable-fences.ts:24:18 - error SC2020: 'Promise.all over this argument shape' is part of the standard library types but has no tsinter lowering yet
+
+  23 | void Promise.resolve(gate);
+  24 | void Promise.all([gate, gate]);
+     |                  ^~~~~~~~~~~~
+  25 | void new Promise<Query>((resolve) => { resolve(new Query()); });
+
+  hint: the entries must share ONE promise type — Promise.all([p, q]) lowers when p and q are the same Promise<T>
+
+thenable-fences.ts:25:6 - error SC1090: resolving a promise with 'Query', an object with a 'then' method (resolve with its settled value) is not supported yet
+
+  24 | void Promise.all([gate, gate]);
+  25 | void new Promise<Query>((resolve) => { resolve(new Query()); });
+     |      ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  26 | void Promise.withResolvers<typeof inferred>();
+
+thenable-fences.ts:26:6 - error SC1090: resolving a promise with '{ then: (() => void) => void }', an object with a 'then' method (resolve with its settled value) is not supported yet
+
+  25 | void new Promise<Query>((resolve) => { resolve(new Query()); });
+  26 | void Promise.withResolvers<typeof inferred>();
+     |      ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  27 | const generic = async <T,>(x: T): Promise<void> => { await x; };
+
+thenable-fences.ts:27:60 - error SC1090: awaiting 'T', an object with a 'then' method not typed PromiseLike (annotate it: `const t: PromiseLike<T> = { then(done, failed) { … } }`; a class instance has no such slot) is not supported yet (instantiating 'generic' with <{ then: (() => void) => void }>)
+
+  26 | void Promise.withResolvers<typeof inferred>();
+  27 | const generic = async <T,>(x: T): Promise<void> => { await x; };
+     |                                                            ^
+  28 | void generic(inferred);
+
+thenable-fences.ts:29:7 - error SC2009: values of type '(n: number) => number | PromiseLike<number>' cannot be compiled: the function shape is supported, but its return type 'number | PromiseLike<number>' does not compile
+
+  28 | void generic(inferred);
+  29 | const eitherWay = (n: number): number | PromiseLike<number> => n;
+     |       ^~~~~~~~~
+  30 | console.log(gate);
+
+  hint: the outer shape is supported — the named component is the blocker; restate it inside the compilable set (number, string, boolean, arrays, Maps, Sets, RegExp, functions, classes, records, unions of those, and 'unknown')
+
+thenable-fences.ts:29:19 - error SC2009: values of type 'number | PromiseLike<number>' cannot be compiled: the union shape is supported, but 'PromiseLike<number>' arms have no home in a compiled union yet (no runtime narrowing test exists against sibling arms)
+
+  28 | void generic(inferred);
+  29 | const eitherWay = (n: number): number | PromiseLike<number> => n;
+     |                   ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  30 | console.log(gate);
+
+  hint: the outer shape is supported — the named component is the blocker; restate it inside the compilable set (number, string, boolean, arrays, Maps, Sets, RegExp, functions, classes, records, unions of those, and 'unknown')
+
+thenable-fences.ts:30:13 - error SC1090: console.log of 'Promise<void> | { then: (() => Promise<void> | ... | undefined | null | undefined, (any) => Promise<void> | ... | undefined | null | undefined) => ... }' values ('Promise<void>' values have no inspect lowering) is not supported yet
+
+  29 | const eitherWay = (n: number): number | PromiseLike<number> => n;
+  30 | console.log(gate);
+     |             ^~~~
+  31 | void awaits; void returnsInstance; void returnsObject; void throughFinally; void typed; void both; void eitherWay;
+
+thenable-fences.ts:31:105 - error SC2004: uses of 'eitherWay' inherit the blocker on its declaration
+
+  30 | console.log(gate);
+  31 | void awaits; void returnsInstance; void returnsObject; void throughFinally; void typed; void both; void eitherWay;
+     |                                                                                                         ^~~~~~~~~
+  32 | 
+
+  hint: the declaration of 'eitherWay' did not compile — fix the diagnostic reported there and these sites clear with it
