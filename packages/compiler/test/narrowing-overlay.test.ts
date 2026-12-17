@@ -14,9 +14,6 @@
  *   derived      a type computed from a stale read is computed again from
  *                the declared type: an aliased tag, a destructured alias, a
  *                generic instantiation, a callback parameter, a closure. */
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 import * as ad from "../src/frontend/ts7/adapter.js";
 import { CheckerFacade } from "../src/frontend/ts7/checker.js";
@@ -27,43 +24,7 @@ import { buildOverlay } from "../src/frontend/overlay/index.js";
 import { OverlayChecker, PASSED_METHODS, TRANSLATED_METHODS } from "../src/frontend/overlay/checker.js";
 import { readsOver, rewritableWhy, rewriteFile, toOriginalPos, toOverlayPos, type FileOverlay } from "../src/frontend/overlay/rewrite.js";
 import { NodeTranslation } from "../src/frontend/overlay/translate.js";
-import { ambientDtsPath, fallbackDtsPath } from "../src/frontend/program.js";
-import { options7 } from "./ts7/harness.js";
-
-const programs: ad.Ts7Program[] = [];
-afterAll(() => {
-  for (const p of programs) p.dispose();
-});
-
-/** A program of `files` (name → text) in a fresh directory. */
-function load(files: Record<string, string>): { p: ad.Ts7Program; path: (name: string) => string } {
-  const dir = mkdtempSync(join(tmpdir(), "overlay-"));
-  const paths: string[] = [];
-  for (const [name, text] of Object.entries(files)) {
-    const f = join(dir, name);
-    writeFileSync(f, text);
-    paths.push(f);
-  }
-  const p = ad.createProgram([...paths, ambientDtsPath(), fallbackDtsPath()], options7());
-  programs.push(p);
-  return { p, path: (name) => join(dir, name) };
-}
-
-/** Every node under `n`, JSDoc included, in tree order. */
-function allNodes(n: ad.Node): ad.Node[] {
-  const out: ad.Node[] = [];
-  const stack = [n];
-  while (stack.length > 0) {
-    const m = stack.pop()!;
-    out.push(m);
-    const kids: ad.Node[] = [...((m as { jsDoc?: readonly ad.Node[] }).jsDoc ?? [])];
-    m.forEachChild((c) => {
-      kids.push(c);
-    });
-    for (let i = kids.length - 1; i >= 0; i--) stack.push(kids[i]!);
-  }
-  return out;
-}
+import { allNodes, CLASSES, load, overlayOf, RECORDS } from "./overlay-program.js";
 
 /** The outermost of `reads` (none inside another). */
 function outermost(reads: readonly ad.Node[]): ad.Node[] {
@@ -213,7 +174,7 @@ describe("node translation", () => {
   test("a widened shorthand: its name is the property's, its value the copy", () => {
     const names = overlays[0]!.edits.map((e) => e.node).filter((n) => ad.isShorthandPropertyAssignment(n.parent!) && n.parent.name === n);
     expect(names.map((n) => n.getText())).toEqual(["a", "b", "total"]);
-    const c = new OverlayChecker(q.getTypeChecker(), nodes);
+    const c = new OverlayChecker(q.getTypeChecker(), nodes, new Set());
     for (const name of names) {
       const prop = name.parent as ad.ShorthandPropertyAssignment;
       const v = nodes.overlayOf(prop as ad.Node) as ad.PropertyAssignment;
@@ -482,56 +443,6 @@ describe("the reads a widened one answers for", () => {
   });
 });
 
-const CLASSES = `class B { n = 1; }
-class D1 extends B { a = 11; }
-class D2 extends B { b = 22; }
-let x: B = new D1();
-const put = (): void => { x = new D2(); };
-`;
-
-const RECORDS = `type R1 = { k: "a"; n: number; a: number };
-type R2 = { k: "b"; n: number; b: number };
-let x: R1 | R2 = { k: "a", n: 1, a: 3 };
-const put = (): void => { x = { k: "b", n: 2, b: 4 }; };
-`;
-
-/** The overlay of `src`, with the type each named declaration (`const y`,
- * a parameter `v`, a function `g`'s return) has in the original and in the
- * overlay. */
-function overlayOf(src: string): {
-  stats: ReturnType<typeof buildOverlay>["stats"];
-  types: Record<string, [string, string]>;
-  widened: string[];
-} {
-  const { p, path } = load({ "main.ts": src });
-  const facts = analyzeNarrowing(p.getTypeChecker(), p.getSourceFiles());
-  const { overlay, stats } = buildOverlay(p, facts);
-  const sf = p.getSourceFile(path("main.ts"))!;
-  const types: Record<string, [string, string]> = {};
-  const widened: string[] = [];
-  try {
-    const c0 = p.getTypeChecker();
-    const c1 = (overlay?.program ?? p).getTypeChecker();
-    for (const n of allNodes(sf)) {
-      if (overlay?.isWidened(n) === true) widened.push(`${n.getText()}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}`);
-      const named = ad.isVariableDeclaration(n) || ad.isParameter(n) || ad.isBindingElement(n) ? n.name : null;
-      if (named !== null && ad.isIdentifier(named) && /^[a-z]$/.test(named.text) && named.text !== "x") {
-        types[named.text] = [c0.typeToString(c0.getTypeAtLocation(named)), c1.typeToString(c1.getTypeAtLocation(named))];
-      }
-      if (ad.isArrowFunction(n) && ad.isVariableDeclaration(n.parent!) && ad.isIdentifier(n.parent.name) && n.parent.name.text === "g") {
-        const ret = (c: ad.TypeChecker): string => {
-          const s = c.getSignatureFromDeclaration(n);
-          return s === undefined ? "?" : c.typeToString(c.getReturnTypeOfSignature(s));
-        };
-        types["g()"] = [ret(c0), ret(c1)];
-      }
-    }
-  } finally {
-    overlay?.dispose();
-  }
-  return { stats, types, widened };
-}
-
 describe("types derived from a stale read", () => {
   test("an aliased tag", () => {
     const r = overlayOf(`${RECORDS}function go(): void { if (x.k === "a") { put(); const t = x.k; console.log(t); } }`);
@@ -632,7 +543,8 @@ describe("put-back", () => {
 
   test("a closure's shorthand that loses its narrowing names its variable", () => {
     // As the arrow below, with `{ p }` the read that errs.
-    const r = overlayOf(`namespace N { export function f(): void {} }
+    // Asserted, and, where the lowering cannot check that, put back.
+    const src = `namespace N { export function f(): void {} }
 class B { n = 1; }
 class D1 extends B { a = 11; }
 let u: B | null = new D1();
@@ -646,17 +558,20 @@ function go(p: B): number {
   }
   return 0;
 }
-go(u);`);
+go(u);`;
+    const r = overlayOf(src);
+    expect([r.widened, r.asserted]).toEqual([["u:9", "p:11"], ["p:7"]]);
     // u's read stays widened: p's are the ones put back.
-    expect(r.widened).toEqual(["u:9"]);
+    expect(overlayOf(src, { assertions: false }).widened).toEqual(["u:9"]);
   });
 
   test("a read the callee needs narrowed keeps its narrowing", () => {
     const r = overlayOf(`${CLASSES}function need(d: D1): number { return d.a; }\nif (x instanceof D1) { put(); const y = x; console.log(need(x), y); }`);
-    // `need(x)` reads after `y = x`'s widening, so only putting that back
-    // keeps `x` a D1 there.
-    expect(r.stats).toMatchObject({ stale: 1, widened: 0, putBack: 1 });
-    expect(r.types["y"]).toEqual(["D1", "D1"]);
+    // `need(x)` reads after `y = x`'s widening, which ends its narrowing:
+    // it is asserted, and the copy stays widened (unit N4c).
+    expect(r.stats).toMatchObject({ stale: 1, widened: 1, putBack: 0, asserted: 1 });
+    expect(r.asserted).toEqual(["x:7"]);
+    expect(r.types["y"]).toEqual(["D1", "B"]);
   });
 
   test("a member only the narrowed type has keeps its narrowing; the rest widen", () => {
@@ -673,7 +588,7 @@ go(u);`);
     // TypeScript keeps `p`'s narrowing in the arrow (a parameter assigned
     // nowhere); the rewrite of `p.n` would assign `p` after the arrow and
     // end that, an error in the arrow, where no read is widened then.
-    const r = overlayOf(`namespace N { export function f(): void {} }
+    const src = `namespace N { export function f(): void {} }
 class B { n = 1; }
 class D1 extends B { a = 11; }
 function go(p: B): number {
@@ -683,7 +598,10 @@ function go(p: B): number {
     return p.n + g();
   }
   return 0;
-}`);
+}`;
+    const kept = overlayOf(src);
+    expect([kept.widened, kept.asserted]).toEqual([["p:8"], ["p:6"]]);
+    const r = overlayOf(src, { assertions: false });
     expect(r.widened).toEqual([]);
     expect(r.stats).toMatchObject({ widened: 0, putBack: 2 });
     expect(r.stats.rounds).toBeGreaterThanOrEqual(2);

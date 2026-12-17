@@ -5,9 +5,9 @@
  * overlay writes that read alone as an assertion of the type the original
  * gives it, `(x as N)`, and the earlier one stays widened.
  *
- * Only a read the analysis does not prove is ever asserted: the lowering
- * checks it at run time, exactly (lowering/narrowing-exact.ts), and where it
- * cannot, lowerToIr drops the assertion for good. */
+ * An asserted read is checked at run time, exactly, whatever the analysis
+ * proved of it (lowering/narrowing-exact.ts); where the lowering cannot,
+ * lowerToIr drops the assertion for good. */
 import * as ts from "../ts7/adapter.js";
 import type { NarrowingFacts } from "../narrowing/index.js";
 import { assertable } from "./rewrite.js";
@@ -38,19 +38,22 @@ export class LostReads {
     return typeText(this.checker, this.checker.getTypeAtLocation(read), read);
   }
 
-  /** May `n` be asserted, if it is lost: a read TypeScript narrows, not
-   * proven (so it is checked), and written where an assertion can be? */
+  /** Can an assertion be written at the read `n`? */
+  mayAssert(n: ts.Node): boolean {
+    return assertable(n, this.checker);
+  }
+
   private isCandidate(n: ts.Node): boolean {
     let is = this.candidates.get(n);
     if (is === undefined) {
-      is = this.facts.isNarrowedRead(n) && !ts.isParenthesizedExpression(n) && this.facts.verdictOf(n) !== "proven" && assertable(n, this.checker);
+      is = this.facts.isNarrowedRead(n) && !ts.isParenthesizedExpression(n);
       this.candidates.set(n, is);
     }
     return is;
   }
 
   /** Does the overlay `q` (a round's program, with no assertion at `n`)
-   * give `n` another type than the original? */
+   * give `n`, a read TypeScript narrows, another type than the original? */
   isLost(n: ts.Node, q: ts.TypeChecker, nodes: NodeTranslation): boolean {
     return this.isCandidate(n) && !this.agrees(n, nodes.overlayOf(n), q);
   }

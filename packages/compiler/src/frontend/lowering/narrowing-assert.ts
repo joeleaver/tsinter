@@ -72,10 +72,12 @@ export class NarrowingAssert implements CheckedReads {
     return this.marks;
   }
 
-  /** A read the analysis did not prove fresh: N2's checked residual. With
+  /** A read the overlay asserts (N4c), or one the analysis did not prove
+   * fresh: N2's checked residual. With
    * the overlay alone (no marks), only a reference read TypeScript narrows
    * is one: a bridge of anything else (`a.value as number`) is main's. */
   isChecked(node: ts.Node): boolean {
+    if (this.exact.owed(node)) return true;
     if (this.facts.verdictOf(node) === "proven") return false;
     return this.marks || this.facts.isNarrowedRead(node);
   }

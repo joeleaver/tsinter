@@ -145,7 +145,8 @@ export function buildOverlay(
       const now = { widened, asserted: new Set(asserted) };
       const reads: RoundReads = {
         ...now,
-        isLost: (n) => !now.widened.has(n) && !now.asserted.has(n) && !dropped.has(n) && lost.isLost(n, qc, nodes),
+        isLost: (n) => !now.widened.has(n) && !now.asserted.has(n) && lost.isLost(n, qc, nodes),
+        mayAssert: (n) => !dropped.has(n) && lost.mayAssert(n),
       };
       const errors = newErrors(program, q, overlays, baseline);
       if (errors.length === 0) {

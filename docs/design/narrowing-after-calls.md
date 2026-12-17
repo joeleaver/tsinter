@@ -310,21 +310,34 @@ the copy stays widened. The overlay writes it as an assertion of the type `N` th
 const c = ((x = x as any), x); … (x as R1).a
 ```
 
-**Which reads.** A read `r` is *lost* when all of this holds: TypeScript narrows it in the original; the analysis
-does not prove it; it is not widened; and the overlay gives it another type than the original does. For an error (or a
+**Which reads.** A read `r` is *lost* when all of this holds: TypeScript narrows it in the original; it is not
+widened; and the overlay gives it another type than the original does. For an error (or a
 lowering's refusal) the choice is, in this order:
 
 1. climbing from the error to its statement, at the smallest expression that has either: its widened reads are put
-   back; if it has none, its lost reads are asserted;
-2. the same two, in the initializers of the bindings the statement names;
-3. else as before: every widened read of the variables the statement names (in the outermost function, then
-   anywhere), else every widened read. The assertions of those variables (else all) are dropped for good.
+   back; if it has none, its lost reads are asserted; those that may not be (below) put back their own variable's
+   reads, as in 3;
+2. the same, in the initializers of the bindings the expression names (2 to 4 climb from the error, too: the smallest
+   expression's names come first, the statement's last);
+3. every widened read of the variables and `this.f` properties it names (in the outermost function, then anywhere),
+   and the assertions of the same reads are dropped for good;
+4. 2 and 3 again, for the bindings named where those bindings' values come from (an initializer, the value a pattern
+   takes apart or a `for` runs over, the body of a function without a return type), nearest first: the way the type
+   reached the error;
+5. else everything.
+
+All errors of a round are answered for the same reads, and their changes made together. An error at one variable so
+puts another variable's reads back only where its type came from them, or, at 5, where no such way is found. N3 fell
+to 5 in two other cases. A read of `this.f` starts at no variable, so 3 never found it, and an error at `this.f`
+put every read back (generated program 0169: `this.f1.a` put `v0` back). And each error was answered after the reads
+of the one before it were put back, so the second of two errors at `x` found no read of `x` left and took every
+other variable's (0413: the errors at `v0.a` put `v2` back).
 
 Each round puts a read back, asserts one, or drops an assertion for good, so the rounds end. At the latest no read is
 widened; then there is no overlay and no assertion, and the typing is main's, with checks.
 
-**An asserted read is checked, exactly.** It is lowered only as a bridge with the checked mark, whose test decides
-`N` and nothing less:
+**An asserted read is checked, exactly, whatever the analysis says of it.** It is lowered only as a bridge with the
+checked mark, whose test decides `N` and nothing less:
 
 - a class: `N` is a class of no type parameters, tested by its id interval;
 - one arm of a union: `N` is whole members of the declared union, and no member outside `N` has the same arm (the
@@ -347,15 +360,20 @@ program runs; reads that keep their own narrowing (put back, or proven); asserte
   overlay, before and after the change. Leaving it widened needs no check.
 - An asserted read has type `N`, and its value has passed a test that decides `N`: what is derived from it is true.
 - The assertion narrows that one read. TypeScript does not see `x` through `as`, so nothing later is narrowed by it,
-  nor by a test made on it: later reads of `x` stay declared, and one that needs more is an error of its own.
-- A proven read is never asserted, as it would be unchecked. "Proven" is the analysis' verdict on the original, and
-  no part of the overlay changes it. Every read after a stale one is after-stale until TypeScript reads the variable
-  without a narrowing, so the read in question does have the verdict that checks it.
+  nor by a test made on it: later reads of `x` stay declared, and one that needs more is an error of its own. So in
+  `x.a; x.a; x.a + x.n` each read of `a` is asserted and checked, and in `if (x.sub.k === "p") x.sub.q` so is the
+  second `x.sub`, whose narrowing came from a test made through `(x as R1)`. One that is no error is used at a wider
+  type, which is true of its value.
+- A lost read can be proven: that second `x.sub` is, and so can a read in a closure be. The check does not depend on
+  it: an asserted read always carries the mark. Only the reads that are *not* asserted go by the analysis' verdict on
+  the original, which no part of the overlay changes.
+- The check tests the value the read yields, when it yields it. A replacement between the read and the use of its
+  value (`f(x.a, toB())`, `x.m(toB())`) changes nothing, as in Node; the next read has its own check. The receiver of
+  a write (`x.a = 1`, `x.a++`, `delete x.o`) is a read, and is checked before the write.
 - The reads that keep their own narrowing are a subset of N3's, with N3's checks and limits.
 
 Putting back too little therefore costs a check or a stop at the read itself, never an unchecked type. The inserted
-assignment also reaches backwards through a loop and into closures. Those reads are lost in the same way, and asserted
-or, when proven, left to 3.
+assignment also reaches backwards through a loop and into closures. Those reads are lost in the same way, and asserted.
 
 ### 5.3 The checked residual
 

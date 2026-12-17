@@ -2,8 +2,9 @@
  * §5.2, "Reads that lose their narrowing to a widened one"; unit N4c). The
  * overlay gives such a read its narrowed type again, and TypeScript derives
  * from all of that type: from a discriminant, a member's type, the class. So
- * the read is lowered only as a checked bridge (narrowing-checked.ts) whose
- * test decides the whole type, whatever member its use asks for.
+ * the read, proven or not, is lowered only as a checked bridge
+ * (narrowing-checked.ts) whose test decides the whole type, whatever member
+ * its use asks for.
  *
  * Where the lowering built no such bridge (a literal or a boolean has no
  * test, part of a union no bridge, two members with one layout share a
@@ -48,27 +49,40 @@ export class ExactChecks {
   }
 }
 
-/** The reads of `asserted` whose type the lowering was told (`asked`) and
- * `module` does not check exactly. A read nothing asked about is in code
- * the module does not have. */
+/** The reads of `asserted` in the code of `module` that it does not check
+ * exactly. The module has a read's code when the lowering was told its type
+ * (`asked`), or when any of its statement is there: a path that lowers the
+ * read without asking for its type leaves it unchecked, too, and what
+ * TypeScript derived from that type is asked for elsewhere. */
 export function uncheckedAssertions(
   asserted: ReadonlySet<ts.Node>,
   asked: ReadonlySet<ts.Node>,
   checks: NarrowingAssert | null,
   module: IrModule,
 ): ts.Node[] {
-  const told = [...asserted].filter((r) => asked.has(r));
-  if (told.length === 0) return [];
+  if (asserted.size === 0) return [];
   const has = new Set<string>();
+  const unasked = [...asserted].filter((r) => !asked.has(r)).map((read) => ({ read, at: statementSpan(read) }));
+  const there = new Set<ts.Node>(asked);
   const visit = (v: unknown): void => {
     if (v === null || typeof v !== "object") return;
     if (Array.isArray(v)) return v.forEach(visit);
     const n = v as Partial<Bridge>;
+    const loc = n.loc;
+    if (loc !== undefined) for (const { read, at } of unasked) if (loc.file === at.file && loc.start >= at.start && loc.end <= at.end) there.add(read);
     if ((n.kind === "downcast" || n.kind === "unionNarrow") && n.checked !== undefined && n.loc !== undefined) has.add(keyOf(n.loc));
     Object.values(v).forEach(visit);
   };
   for (const f of module.functions) visit(f.body);
-  return told.filter((r) => checks === null || !checks.exact.checkedIn(r, has));
+  return [...asserted].filter((r) => there.has(r) && (checks === null || !checks.exact.checkedIn(r, has)));
+}
+
+/** The smallest statement (or property) around `read`. */
+function statementSpan(read: ts.Node): SrcLoc {
+  let at = read;
+  while (at.parent !== undefined && !ts.isStatement(at) && !ts.isPropertyDeclaration(at)) at = at.parent;
+  const file = read.getSourceFile();
+  return { file: file.fileName, start: at.getStart(file), end: at.end };
 }
 
 /** Does the run-time test of `e`, the bridge over the read at `node`,
