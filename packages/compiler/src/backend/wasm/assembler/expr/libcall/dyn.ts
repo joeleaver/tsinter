@@ -419,11 +419,12 @@ export const libCallDynPart = {
           this.emitPendingCheck();
           return;
         }
-        if (e.fn === "dyn.iterLive") {
+        if (e.fn === "dyn.iterLive" || e.fn === "dyn.delegateSrc") {
           // GH #119: the for-of source — a dyn array itself, read live.
+          // `yield*` takes the same source, objects fenced (GH #613).
           this.walkExpr(e.args[0]!);
           this.walkExpr(e.args[1]!);
-          code.call(this.dyn.iterLive());
+          code.call(e.fn === "dyn.iterLive" ? this.dyn.iterLive() : this.dyn.delegateSrc());
           this.emitPendingCheck();
           return;
         }

@@ -1145,6 +1145,8 @@ export const CLAIM_FLOOR: readonly string[] = [
   // GH #613: a flatMap callback's any/unknown result flattens when the
   // value is an array.
   "3214-flatmap-dynamic-result.ts",
+  // GH #613: a statement yield* over a dynamic value walks it live.
+  "3215-yield-star-dynamic-array.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",

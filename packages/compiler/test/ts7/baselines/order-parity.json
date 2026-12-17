@@ -9396,6 +9396,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3215-yield-star-dynamic-array.ts": {
+   "order": [
+    "<repo>/tests/corpus/3215-yield-star-dynamic-array.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/diagnostics/freeze-class.ts": {
    "order": [
     "<repo>/tests/diagnostics/freeze-class.ts"

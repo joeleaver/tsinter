@@ -10,7 +10,8 @@
  *   - `return this.list.values()` in such a method builds the array's
  *     iterator as a generator over the array (arrayValuesGenerator).
  *   - `yield* array` delegates to the array's iterator
- *     (lowerYieldStarArray).
+ *     (lowerYieldStarArray), and over a dynamic value to the live walk a
+ *     for-of takes (lowerYieldStarDyn).
  *   - protocolForOfHead binds a for-of head — identifier, destructuring
  *     pattern, var binding, or pre-declared target — from the value each
  *     protocol step produces.
@@ -30,12 +31,14 @@
 import * as ts from "../ts7/adapter.js";
 import type { FnCtx } from "./fn-ctx.js";
 import type { Lowerer } from "./lowerer.js";
-import { ITERATOR_SLOT, IrExpr, IrStmt, IrType, STRING, SrcLoc, VOID, iteratorSlotOf, typeEquals, typeKey } from "../../ir/nodes.js";
+import { BOOL, DYN, F64, ITERATOR_SLOT, IrExpr, IrStmt, IrType, STRING, SrcLoc, VOID, iteratorSlotOf, typeEquals, typeKey } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { accessorCall, findMethodOn } from "./classes/hierarchy.js";
 import { iteratorObjectReturn } from "./lower-iterator-objects.js";
 import { destructurePatternMessage, undefDestrCheck } from "./stmts/destructure-common.js";
 import { forOfVarTarget } from "./stmts/hoisting.js";
+import { dynWalk } from "./stmts/for-of-dynamic.js";
+import { asDynOperand } from "./exprs/unary.js";
 import { lowerDestructuringAssign } from "./stmts/destructuring-assign.js";
 
 type GenType = IrType & { kind: "generator" };
@@ -342,7 +345,35 @@ function yieldOf(nextT: IrType, value: IrExpr, loc: SrcLoc): IrExpr {
   return { kind: "yieldExpr", value, type: nextT.kind === "undefinedT" ? VOID : nextT, loc };
 }
 
-/* ── yield* over an array ─────────────────────────────────────────────── */
+/* ── yield* over an array or a dynamic value ──────────────────────────── */
+
+/** One delegated step: bind the value, then yield it. A consumer .throw()
+ * meets an iterator with no throw(): Node closes it (it has no return()
+ * either) and throws this TypeError. */
+function delegatedYield(nextT: IrType, valueId: string, yieldT: IrType, value: IrExpr, loc: SrcLoc): IrStmt[] {
+  const noThrow: IrStmt = {
+    kind: "throw",
+    value: {
+      kind: "libCall",
+      fn: "error.new",
+      args: [{ kind: "strLit", value: "The iterator does not provide a 'throw' method.", type: STRING, loc }],
+      type: { kind: "object", className: "%TypeError" },
+      loc,
+    },
+    loc,
+  };
+  return [
+    { kind: "varDecl", localId: valueId, init: value, loc },
+    {
+      kind: "tryCatch",
+      tryBody: [{ kind: "exprStmt", expr: yieldOf(nextT, { kind: "varRef", localId: valueId, type: yieldT, loc }, loc), loc }],
+      catchBody: [noThrow],
+      catchLocalId: null,
+      finallyBody: null,
+      loc,
+    },
+  ];
+}
 
 /** Statement-position `yield* <array>` in a generator body: delegation to
  * the array's iterator,
@@ -372,31 +403,86 @@ export function lowerYieldStarArray(L: Lowerer, expr: ts.YieldExpression, delega
     const v = L.declareHiddenLocal("%yval", gen.yieldT);
     const xRef: IrExpr = { kind: "varRef", localId: x.id, type: elemT, loc };
     const value = typeEquals(elemT, gen.yieldT) ? xRef : L.coerceInto(expr.expression!, xRef, gen.yieldT);
-    const noThrow: IrStmt = {
-      kind: "throw",
-      value: {
-        kind: "libCall",
-        fn: "error.new",
-        args: [{ kind: "strLit", value: "The iterator does not provide a 'throw' method.", type: STRING, loc }],
-        type: { kind: "object", className: "%TypeError" },
-        loc,
-      },
-      loc,
-    };
     return {
       kind: "forOf",
       localId: x.id,
       iterable: delegate,
-      body: [
-        { kind: "varDecl", localId: v.id, init: value, loc },
+      body: delegatedYield(gen.nextT, v.id, gen.yieldT, value, loc),
+      loc,
+    };
+  } finally {
+    L.scopes.pop();
+  }
+}
+
+/** V8's wording for a `yield*` operand that is not iterable, by the
+ * operand's form: "" for the value's own description ("number 5 is not
+ * iterable (cannot read property Symbol(Symbol.iterator))"), which a plain
+ * name or literal gets. A member read, call or `new` records its own source
+ * position, so V8 names the delegation instead. Null for the other forms,
+ * where V8's choice depends on the bytecode of the operand. */
+function delegateSpelling(operand: ts.Expression): string | null {
+  let e = operand;
+  while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
+  if (
+    ts.isIdentifier(e) || ts.isNumericLiteral(e) || e.kind === ts.SyntaxKind.ThisKeyword || e.kind === ts.SyntaxKind.NullKeyword ||
+    e.kind === ts.SyntaxKind.TrueKeyword || e.kind === ts.SyntaxKind.FalseKeyword
+  ) {
+    return "";
+  }
+  const positioned = ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e) || ts.isCallExpression(e) || ts.isNewExpression(e);
+  return positioned && (e.flags & ts.NodeFlags.OptionalChain) === 0 ? "yield* (intermediate value) is not iterable" : null;
+}
+
+/** Statement-position `yield* <dynamic value>` (GH #613): lowerYieldStarArray's
+ * delegation over the live walk a for-of over the same value takes
+ * (dynWalk). An array reads its length and elements live, a hole as
+ * undefined; a string steps by code point; an untyped Map answers its live
+ * entries. None of their iterators has a return() or throw(), so each step
+ * is the array's. A value that is not iterable throws V8's TypeError; any
+ * other object stops by name at run time (dyn.delegateSrc). */
+export function lowerYieldStarDyn(L: Lowerer, expr: ts.YieldExpression, delegate: IrExpr): IrStmt | null {
+  const gen = L.ctx.generator;
+  if (!gen || (delegate.type.kind !== "dyn" && delegate.type.kind !== "jsval")) return null;
+  const loc = locOf(expr);
+  const spelling = delegateSpelling(expr.expression!);
+  const line = ts.getLineAndCharacterOfPosition(expr.getSourceFile(), expr.getStart()).line + 1;
+  L.scopes.push(new Map());
+  try {
+    const src = L.declareHiddenLocal("%ydsrc", DYN);
+    const pack = L.declareHiddenLocal("%ydpack", DYN);
+    const idx = L.declareHiddenLocal("%ydi", F64);
+    idx.mutable = true;
+    const raw = L.declareHiddenLocal("%ydraw", DYN);
+    const v = L.declareHiddenLocal("%yval", gen.yieldT);
+    const srcRef: IrExpr = { kind: "varRef", localId: src.id, type: DYN, loc };
+    const rawRef: IrExpr = { kind: "varRef", localId: raw.id, type: DYN, loc };
+    const value = gen.yieldT.kind === "dyn" ? rawRef : L.coerceInto(expr.expression!, rawRef, gen.yieldT);
+    const unspelled: IrStmt[] = spelling !== null ? [] : (["nullish", "number", "boolean", "function"] as const).map((test) => ({
+      kind: "if",
+      cond: { kind: "dynTest", test, value: srcRef, type: BOOL, loc },
+      then: [
         {
-          kind: "tryCatch",
-          tryBody: [{ kind: "exprStmt", expr: yieldOf(gen.nextT, { kind: "varRef", localId: v.id, type: gen.yieldT, loc }, loc), loc }],
-          catchBody: [noThrow],
-          catchLocalId: null,
-          finallyBody: null,
+          kind: "runtimeFence",
+          code: "SC1071",
+          message: `the TypeError of a 'yield*' over this expression when its value is not iterable is not supported yet (bind the value to a const first) [SC1071 at ${loc.file}:${line}]`,
           loc,
         },
+      ],
+      else_: null,
+      loc,
+    }));
+    return {
+      kind: "block",
+      body: [
+        { kind: "varDecl", localId: src.id, init: asDynOperand(delegate), loc },
+        ...unspelled,
+        ...dynWalk(
+          { pack: pack.id, idx: idx.id, raw: raw.id },
+          { kind: "libCall", fn: "dyn.delegateSrc", args: [srcRef, { kind: "strLit", value: spelling ?? "", type: STRING, loc }], type: DYN, loc },
+          delegatedYield(gen.nextT, v.id, gen.yieldT, value, loc),
+          loc,
+        ),
       ],
       loc,
     };

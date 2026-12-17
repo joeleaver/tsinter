@@ -125,12 +125,12 @@ export function flatMapTupleFields(L: Lowerer, argNode: ts.Expression, fnRet: Ir
   const shape = fnRet.kind === "record" ? L.shapes.get(fnRet.shapeId) : undefined;
   if (fnRet.kind !== "record" || shape?.tuple !== true) {
     if (fnRet.kind !== "array" && callbackReturnsTuple(L, argNode)) {
-      L.unsupported("SC1090", argNode, "'.flatMap' callbacks returning a tuple with optional or rest positions (how many values it flattens to is a run-time fact)");
+      L.unsupported("SC1090", argNode, "'.flatMap' callbacks returning this tuple type (it has no fixed form to flatten position by position)");
     }
     return null;
   }
   if (shape.fields.length === 0 || shape.fields.some((f) => f.optional === true)) {
-    L.unsupported("SC1090", argNode, "'.flatMap' callbacks returning a tuple with optional or rest positions (how many values it flattens to is a run-time fact)");
+    L.unsupported("SC1090", argNode, "'.flatMap' callbacks returning this tuple type (it has no fixed form to flatten position by position)");
   }
   const byIndex = [...shape.fields].sort((x, y) => Number(x.name) - Number(y.name));
   if (byIndex.some((f, k) => f.name !== String(k))) {

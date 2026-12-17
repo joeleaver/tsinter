@@ -1,0 +1,76 @@
+/* GH #613: a statement `yield*` over a dynamic value. The values that
+ * delegate exactly are in tests/corpus/3215-yield-star-dynamic-array.ts
+ * (both lanes) and YSD-01 here (an untyped Map, JavaScript only); the rows
+ * below them pin the run-time refusals: an object, which may carry an
+ * iterator the dynamic value does not show, and the TypeError of an operand
+ * form whose V8 wording is not known. */
+import { describe, test } from "vitest";
+import { checkFenced, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
+
+const scratch = scratchDir("wasm-yield-star-dynamic");
+
+const MAP: Row = {
+  id: "YSD-01 an untyped Map delegates to its live entries",
+  files: {
+    "main.js": `const m = new Map();
+m.set("a", 1);
+m.set("b", 2);
+function* g(x) { yield* x; }
+const it = g(m);
+console.log(it.next());
+m.delete("b");
+m.set("c", 3);
+console.log(it.next(), it.next());
+const t = g(m);
+t.next();
+try { t.throw(new Error("q")); } catch (e) { console.log(e.name, e.message); }
+const r = g(m);
+r.next();
+console.log(r.return());
+`,
+  },
+};
+
+const OBJECT = "'yield*' over an object held in a dynamic value is not supported yet";
+const over = (decl: string, value: string): string => `${decl}
+function* g(v: any): Generator<any> { yield "before"; yield* v; }
+try { for (const v of g(${value})) console.log(v); } catch (e: any) { console.log(e.message); }
+`;
+
+const FENCED: { id: string; main: string; before: string; fence: string }[] = [
+  {
+    id: "YSD-R1 a class instance with its own [Symbol.iterator]() stops by name, never 'not iterable'",
+    main: over("class K { *[Symbol.iterator]() { yield 7; } }", "new K()"),
+    before: "before\n",
+    fence: OBJECT,
+  },
+  {
+    id: "YSD-R2 a plain object stops by name",
+    main: over("", "{ a: 1 }"),
+    before: "before\n",
+    fence: OBJECT,
+  },
+  {
+    id: "YSD-R3 a non-iterable value of a conditional operand stops by name; an array there delegates",
+    main: `const list: any = [1];
+const five: any = 5;
+function* g(c: boolean): Generator<any> { yield* (c ? list : five); }
+for (const v of g(true)) console.log(v);
+try { for (const v of g(false)) console.log(v); } catch (e: any) { console.log(e.message); }
+`,
+    before: "1\n",
+    fence: "the TypeError of a 'yield*' over this expression when its value is not iterable is not supported yet",
+  },
+];
+
+describe("yield* over a dynamic value (GH #613)", () => {
+  test(MAP.id, async () => {
+    await checkRow(scratch, MAP, "wasm");
+    await checkRow(scratch, MAP, "wasm-native");
+  });
+  for (const f of FENCED) {
+    test(f.id, async () => {
+      await checkFenced(scratch, { id: f.id, files: { "main.ts": f.main } }, "wasm-native", f.before, f.fence);
+    });
+  }
+});
