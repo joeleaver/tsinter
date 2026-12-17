@@ -269,12 +269,14 @@ Lowering still walks the **original** tree. `CheckerFacade` translates a node to
 shifted positions) and answers from the second program only, so no type is ever mixed between the two, and
 positions, stack traces, `fn.toString()` and names are the original's. JS files use `/** @type {any} */(x)`;
 a compound assignment's target (`x += 1`) is not rewritten, and is residual. (As built, the copy takes the
-read's whole access chain, `!` included, and a shorthand `{ x }` is residual: "N3 as built" in §5.3.)
+read's whole access chain, `!` and optional links included, and a shorthand `{ x }` is written out as a property:
+"N3 as built" in §5.3.)
 
 **What then needs the narrowing.** If the overlay has an error the original did not (outside the inserted
 text), or lowering refuses or fences something it did not before, the stale read behind it is **put back** to
 its narrowed form: the read in the failing expression; else the initializer of the binding that expression
-names; else every stale read of that variable in the function; else of the program. Repeat. Each round puts at
+names; else every stale read of that variable in the function; else of the program. (N4c refines the choice: "Reads that
+lose their narrowing to a widened one", below.) Repeat. Each round puts at
 least one read back, so it ends; if everything is put back, the result is main's typing with checks.
 **Soundness never depends on this step**: whatever is put back is checked. A bad choice of what to put back
 costs a stop, and the generator's gate (§7) finds it.
@@ -290,6 +292,93 @@ Probed hazards, and what is done:
   rewritten: their type *is* their assignments. Stale reads of them are checked.
 - Order of checker queries affects type ids. The overlay is checked in one fixed order, and only its program
   is asked, so builds stay deterministic (#223).
+
+#### Reads that lose their narrowing to a widened one (N4c)
+
+The inserted assignment forgets the narrowing for every read after it, which is right for those that work on the
+declared type. One that needs the narrowing is an error, and it is often not widened itself:
+
+```ts
+if (x.k === "a") { toB(); const c = x; console.log(c.k, c.n); toA(); console.log(x.a); }   // Node: b 2, 3
+```
+
+`x.a` is put back first, and is still an error: `const c = x`, widened, comes before it. N3 then put back every
+read of `x`, so the copy was checked against `R1` and stopped. Instead the read gets its own narrowing again and
+the copy stays widened. The overlay writes it as an assertion of the type `N` the original program gives it:
+
+```ts
+const c = ((x = x as any), x); … (x as R1).a
+```
+
+**Which reads.** A read `r` is *lost* when all of this holds: TypeScript narrows it in the original; it is not
+widened; and the overlay gives it another type than the original does. For an error (or a
+lowering's refusal) the choice is, in this order:
+
+1. climbing from the error to its statement, at the smallest expression that has either: its widened reads are put
+   back; if it has none, its lost reads are asserted; those that may not be (below) put back their own variable's
+   reads, as in 3;
+2. the same, in the initializers of the bindings the expression names (2 to 4 climb from the error, too: the smallest
+   expression's names come first, the statement's last);
+3. every widened read of the variables and `this.f` properties it names (in the outermost function, then anywhere),
+   and the assertions of the same reads are dropped for good;
+4. 2 and 3 again, for the bindings named where those bindings' values come from (an initializer, the value a pattern
+   takes apart or a `for` runs over, the body of a function without a return type), nearest first: the way the type
+   reached the error;
+5. else everything.
+
+All errors of a round are answered for the same reads, and their changes made together. An error at one variable so
+puts another variable's reads back only where its type came from them, or, at 5, where no such way is found. N3 fell
+to 5 in two other cases. A read of `this.f` starts at no variable, so 3 never found it, and an error at `this.f`
+put every read back (generated program 0169: `this.f1.a` put `v0` back). And each error was answered after the reads
+of the one before it were put back, so the second of two errors at `x` found no read of `x` left and took every
+other variable's (0413: the errors at `v0.a` put `v2` back).
+
+Each round puts a read back, asserts one, or drops an assertion for good, so the rounds end. At the latest no read is
+widened; then there is no overlay and no assertion, and the typing is main's, with checks.
+
+**An asserted read is checked, exactly, whatever the analysis says of it.** It is lowered only as a bridge with the
+checked mark, whose test decides `N` and nothing less:
+
+- a class: `N` is a class of no type parameters, tested by its id interval;
+- one arm of a union: `N` is whole members of the declared union, and no member outside `N` has the same arm (the
+  same tag).
+
+The member-directed check (§5.3) is not used for it: an arm that has `k` at the same representation would answer
+`x.k` with `"b"`, where TypeScript derives from `"a"`. `null` and `undefined` where a member is read stay Node's
+`TypeError`. If the lowering of reachable code asked for the read's type and did not build that bridge for it, the
+assertion is dropped and the program lowered again, with the choice of 3. So these keep N3's put-back: a narrowing to
+a literal or a boolean, to part of a union (`R1 | R2` of `R1 | R2 | null`), to a record whose layout another member
+shares, of `unknown`, by a user's predicate to a type that is no arm, an element access (`a[0]`), and every use
+whose lowering skips the read. And these are never asserted: a link inside an optional chain, what `rewritableWhy`
+leaves alone, and reads in JavaScript files.
+
+A narrowed type without a name (`{ k: "a"; n: number }`) is not written out, as that would declare a new type in the
+inserted text. It is picked out of the variable's own: `(x as Extract<typeof x, { k: "a"; n: number }>)` is the
+declared arm itself. Under a base that is narrowed too, its declared type is taken from the base's: `N["s"]`, with
+`N` the type of `x`, for `x.s`. Where that is not `N` (or the program has another `Extract`), the assertion is dropped.
+
+**Why every read left widened is safe.** The overlay's types come from four places only: declared types; tests the
+program runs; reads that keep their own narrowing (put back, or proven); asserted reads.
+
+- A widened read has its declared type, true of any value the variable can hold. Whatever TypeScript derives from it
+  (a copy, a comparison, an aliased condition, a discriminant, a generic, a closure) is derived from that in the
+  overlay, before and after the change. Leaving it widened needs no check.
+- An asserted read has type `N`, and its value has passed a test that decides `N`: what is derived from it is true.
+- The assertion narrows that one read. TypeScript does not see `x` through `as`, so nothing later is narrowed by it,
+  nor by a test made on it: later reads of `x` stay declared, and one that needs more is an error of its own. So in
+  `x.a; x.a; x.a + x.n` each read of `a` is asserted and checked, and in `if (x.sub.k === "p") x.sub.q` so is the
+  second `x.sub`, whose narrowing came from a test made through `(x as R1)`. One that is no error is used at a wider
+  type, which is true of its value.
+- A lost read can be proven: that second `x.sub` is, and so can a read in a closure be. The check does not depend on
+  it: an asserted read always carries the mark. Only the reads that are *not* asserted go by the analysis' verdict on
+  the original, which no part of the overlay changes.
+- The check tests the value the read yields, when it yields it. A replacement between the read and the use of its
+  value (`f(x.a, toB())`, `x.m(toB())`) changes nothing, as in Node; the next read has its own check. The receiver of
+  a write (`x.a = 1`, `x.a++`, `delete x.o`) is a read, and is checked before the write.
+- The reads that keep their own narrowing are a subset of N3's, with N3's checks and limits.
+
+Putting back too little therefore costs a check or a stop at the read itself, never an unchecked type. The inserted
+assignment also reaches backwards through a loop and into closures. Those reads are lost in the same way, and asserted.
 
 ### 5.3 The checked residual
 
@@ -344,7 +433,7 @@ a loop body is one check.
 #### N3 as built
 
 `CompileOptions.narrowingOverlay` (internal until N4; the WasmGC lanes only, SC3001 elsewhere) turns it on.
-The code is `frontend/overlay/` (rewrite, translate, checker, put-back) and `lowering/narrowing-setup.ts`.
+The code is `frontend/overlay/` (rewrite, translate, checker, put-back, lost-reads) and `lowering/narrowing-setup.ts`.
 With the switch off nothing here runs, and the build is main's, byte for byte.
 
 - **What is widened.** The analysis' *stale* reads only (`NarrowingFacts.staleNarrowedReads`). A read after
@@ -360,22 +449,43 @@ With the switch off nothing here runs, and the build is main's, byte for byte.
 - **The rewrite copies the access chain.** TypeScript matches a reference through parentheses and a
   comma's right operand, so `((x = x as any), x).k` is still the reference `x.k` and keeps the narrowing of
   `if (x.k === "a")`. The copy therefore takes the whole chain the read heads: `((x = x as any), x.k)`,
-  `((x = x as any), x!.s.t)`, `((x = x as any), x["k"])`. The chain stops at an optional link, a write
-  target, and another widened read. `!` is kept, inside the copy. JS files use `/** @type {any} */ (x)`.
-- **Not widened in place** (`rewritableWhy`, counted in the build's `kept`): an optional chain or a read
-  inside one; a write or destructuring target; a shorthand property; a heritage clause; a JSX tag name;
-  anything inside a decorator; `arguments`; a variable typed by its assignments (§5.2); a read inside
-  another widened read, which is copied with it. These stay checked.
+  `((x = x as any), x!.s.t)`, `((x = x as any), x["k"])`. The chain stops at a write target. `!` is kept,
+  inside the copy, and so is another widened read there (`((x = x as any), x[((y = y as any), y)])`). JS files
+  use `/** @type {any} */ (x)`.
+- **Optional chains (N4c).** The copy takes the whole chain, its calls included: `((x = x as any), x?.n.m())`.
+  Parentheses around a part of it would end the chain. A read that is itself a chain is assigned as it is,
+  `((a?.b = a?.b as any), a?.b)`: error 2779, in inserted text, and TypeScript forgets the narrowing all the same
+  (probed on 7.0.2). A chain whose type is the property's plus the `undefined` of its short circuit is not
+  narrowed (`isUnnarrowed`). `x?.n` on a union with no null or undefined arm lowers as `x.n`.
+- **Shorthands (N4c).** `{ x }` is written `{ x: ((x = x as any), x) }`, the one rewrite that changes a node's
+  kind. The shorthand pairs with the property assignment and its name with the property's name, where the checker
+  gives the same symbol, type and contextual type. The value's symbol is asked of the copy
+  (`NodeTranslation.shorthandValueOf`). An error at the property's name maps to the shorthand. A shorthand's
+  default in a pattern (`({ v = x } = q)`) is an ordinary read.
+- **Several stale reads on one chain (N4c).** The one nearest the root is widened (`x` of `x` and `x.s.t`):
+  assigning it forgets the narrowings under it, where widening `x.s.t` left `x` narrowed and checked. The same
+  goes for an index (`a[x]` and `x`). When the root's is put back, the next one has its turn. TypeScript does not
+  see `x` past a `!` or parentheses between two accesses (`x.s!.t`, probed). There the outer read is widened,
+  and `x` stays checked.
+- **Not widened in place** (`rewritableWhy`, counted in the build's `kept`): a write or destructuring target
+  (a shorthand's name in a pattern included); the head of a deleted optional chain (`delete x?.a`); a shorthand
+  in a JavaScript file's `module.exports = { x }`, which TypeScript exports as an alias; a heritage clause; a JSX
+  tag name; anything inside a decorator; `arguments`; a variable typed by its assignments (§5.2). These stay
+  checked. So does a read inside another widened read, which is copied with it.
 - **Node translation.** `NodeTranslation` pairs every node of a changed file with its counterpart by
   walking both trees; a widened read pairs with the copy of its chain, and the inserted prefix pairs with
   nothing (asking for it throws). An unchanged file pairs with itself, or, when the client serves it as
   another object, by the same walk, done when first asked. A shape mismatch puts back the reads under it. `OverlayChecker` implements every public `CheckerFacade` method on translated nodes; the pins
   classify the facade's methods so a new one fails until it is placed.
-- **Put-back** is by the checker's errors only (not by lowering's refusals): a new error, outside the
-  ignored codes, maps to the original by position (the comma's error sits one past the inserted paren). It
-  puts back the widened read inside the failing expression; else those in the initializers of the bindings
-  its statement declares; else that variable's widened reads in the outermost function; else anywhere; else
-  every read. A round then runs again. A round with no new error is kept.
+- **Lost reads (N4c).** The rule is §5.2's. `LostReads` compares the two programs' types of a read by their text,
+  a union's members in any order. `(x as N)` pairs with the read through `NodeTranslation.assertionOf`: the checker
+  facade answers the type from the assertion, the symbol from the `x` in it. An assertion whose `N` does not mean the
+  same type there is dropped in its round (`holds`). `lowering/narrowing-exact.ts` decides whether a bridge's test
+  proves `N`, and after each lowering lists the assertions the module has code for and does not check; those are
+  dropped and the program is lowered again. Code the module does not have is owed nothing.
+- **Put-back** is by the checker's errors, and since N4 by the lowering's refusals: a new error, outside the
+  ignored codes, maps to the original by position (the comma's error sits one past the inserted paren). Which reads
+  it puts back, or asserts, is the list in §5.2 (N4c). A round then runs again. A round with no new error is kept.
 - **tsgo.** A disposed newest snapshot makes the next `updateSnapshot` report no change, and the server keeps
   serving the old text; `Ts7Host` therefore holds the last overlay's snapshot until the next update.
 - **Determinism.** Files by path, reads by position, one fixed round order; pinned by a stale-read build in
@@ -486,6 +596,21 @@ The two `unk-cls|copy-com` programs (`mod`, `this`) of the note below still stop
 switch, so they are not LOST. Widening makes `c.n` a checker error on `unknown`; the put-back keeps `x` narrowed
 to `D1`; the D2 then stops. To make them right, a read would have to be put back only as far as the member's
 declaring class (`x as B`), which is a new mechanism and Joe's decision.
+
+**N4c, the plan (2026-12-17).** Six of the seven causes above, 40 of the 47 programs. The seventh (the 7 random
+programs that read a member only the narrowed arm has) and `x as B` put-back wait for Joe. Four PRs, independent of
+each other, each from `develop`:
+
+| PR | what | programs |
+|---|---|---|
+| **a** | the overlay widens two reads it kept checked: an optional chain's head (the copy takes the whole chain, `((x = x as any), x?.n)`) and a shorthand (`{ x }` is written `{ x: ((x = x as any), x) }`; a shorthand's default, `({ v = x } = q)`, is an ordinary read) | 12 + 7 |
+| **b** | #307: an object rest of a base-typed class instance keeps the keys a subclass adds, instead of S125's stop | 6 |
+| **c** | `===`/`!==` between two record-union values; and `x!` passed where the slot takes null, which is no conversion (`!` does nothing in JavaScript) | 12 + 1 |
+| **d** | `.length`, index reads and `for…of` on a union of arrays (`A[] \| B[]`) | 2 |
+
+What a widened read then asks of lowering (an optional chain over a union that cannot be null, for example) belongs
+to the PR that widens it. Each PR's rows compare with Node on both lanes, with the overlay on and off. The whole
+gate runs after the last one: the target is 7 LOST, 0 failures.
 
 **After #300 (2026-12-03).** The #300 fix tests class identity, not layout, so 16 programs of the replaced sweep
 that were right only because D1 and D2 share a layout now stop by name (S115). They are `unk-cls` and `any-cls`

@@ -4,7 +4,8 @@
  *
  *   translation  every original node of a syntax-rich file (JSDoc and a
  *                JavaScript file included) has one overlay counterpart of
- *                its kind, and back, with every rewritable read widened;
+ *                its kind, and back, with every rewritable read widened
+ *                (a widened shorthand's is a property assignment);
  *   facade       every public CheckerFacade method is classified as
  *                translated or passed, and overridden;
  *   positions    the two position maps invert each other;
@@ -13,9 +14,6 @@
  *   derived      a type computed from a stale read is computed again from
  *                the declared type: an aliased tag, a destructured alias, a
  *                generic instantiation, a callback parameter, a closure. */
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 import * as ad from "../src/frontend/ts7/adapter.js";
 import { CheckerFacade } from "../src/frontend/ts7/checker.js";
@@ -24,45 +22,9 @@ import { isReferenceRead } from "../src/frontend/narrowing/stale-reads.js";
 import { isDeclarationName } from "../src/frontend/narrowing/syntax.js";
 import { buildOverlay } from "../src/frontend/overlay/index.js";
 import { OverlayChecker, PASSED_METHODS, TRANSLATED_METHODS } from "../src/frontend/overlay/checker.js";
-import { rewritableWhy, rewriteFile, toOriginalPos, toOverlayPos, type FileOverlay } from "../src/frontend/overlay/rewrite.js";
+import { readsOver, rewritableWhy, rewriteFile, toOriginalPos, toOverlayPos, type FileOverlay } from "../src/frontend/overlay/rewrite.js";
 import { NodeTranslation } from "../src/frontend/overlay/translate.js";
-import { ambientDtsPath, fallbackDtsPath } from "../src/frontend/program.js";
-import { options7 } from "./ts7/harness.js";
-
-const programs: ad.Ts7Program[] = [];
-afterAll(() => {
-  for (const p of programs) p.dispose();
-});
-
-/** A program of `files` (name → text) in a fresh directory. */
-function load(files: Record<string, string>): { p: ad.Ts7Program; path: (name: string) => string } {
-  const dir = mkdtempSync(join(tmpdir(), "overlay-"));
-  const paths: string[] = [];
-  for (const [name, text] of Object.entries(files)) {
-    const f = join(dir, name);
-    writeFileSync(f, text);
-    paths.push(f);
-  }
-  const p = ad.createProgram([...paths, ambientDtsPath(), fallbackDtsPath()], options7());
-  programs.push(p);
-  return { p, path: (name) => join(dir, name) };
-}
-
-/** Every node under `n`, JSDoc included, in tree order. */
-function allNodes(n: ad.Node): ad.Node[] {
-  const out: ad.Node[] = [];
-  const stack = [n];
-  while (stack.length > 0) {
-    const m = stack.pop()!;
-    out.push(m);
-    const kids: ad.Node[] = [...((m as { jsDoc?: readonly ad.Node[] }).jsDoc ?? [])];
-    m.forEachChild((c) => {
-      kids.push(c);
-    });
-    for (let i = kids.length - 1; i >= 0; i--) stack.push(kids[i]!);
-  }
-  return out;
-}
+import { allNodes, CLASSES, load, overlayOf, RECORDS } from "./overlay-program.js";
 
 /** The outermost of `reads` (none inside another). */
 function outermost(reads: readonly ad.Node[]): ad.Node[] {
@@ -121,12 +83,17 @@ export function f(a: number, b = 2, { c, d: [e, ...g] }: { c: number; d: number[
   const big = 10n;
   const nn = obj.a!;
   const opt = obj?.a ?? 0;
+  const deep = obj?.q.toFixed(arr.length)!.length;
+  let dflt = 0;
+  ({ a: dflt, b: dflt = total } = { a: 1 } as { a: number; b?: number });
+  const back: { /** documented */ total?: number } = { /** documented */ total };
+  ({ total = dflt } = back);
   const sat = { n: 1 } satisfies { n: number };
   const u = typeof total === "number" ? void 0 : delete (obj as { z?: number }).z;
   total = total > 0 && total < 10 ? -total : +total;
   total++; --total;
   const shape: Shape = helper(Color.Red, Flag.A, NS.v);
-  void [t, tagged, re, big, nn, opt, sat, u, fe, shape, new Derived(1, "o")];
+  void [t, tagged, re, big, nn, opt, deep, sat, u, fe, shape, new Derived(1, "o")];
   return total;
 }
 export async function* gen(): AsyncGenerator<number> { yield 1; yield* [2]; await Promise.resolve(); }
@@ -192,14 +159,48 @@ describe("node translation", () => {
       const seen = new Set<ad.Node>();
       for (const n of allNodes(fo.file)) {
         const v = nodes.overlayOf(n);
-        expect(v.kind, `${ad.SyntaxKind[n.kind]} at ${n.pos}`).toBe(n.kind);
+        const shorthand = ad.isShorthandPropertyAssignment(n) && widened.has(n.name);
+        expect(v.kind, `${ad.SyntaxKind[n.kind]} at ${n.pos}`).toBe(shorthand ? ad.SyntaxKind.PropertyAssignment : n.kind);
         expect(seen.has(v)).toBe(false);
         seen.add(v);
         expect(nodes.originalOf(v)).toBe(n);
-        // A widened read's counterpart is its trailing copy: the same text.
-        if (widened.has(n)) expect(v.getText()).toBe(n.getText());
+        // A widened read's counterpart is its trailing copy: the same
+        // text, but for another widened read in it.
+        if (widened.has(n) && !fo.edits.some((e) => e.node !== n && e.start >= n.getStart() && e.end <= n.end)) expect(v.getText()).toBe(n.getText());
       }
     }
+  });
+
+  test("a widened shorthand: its name is the property's, its value the copy", () => {
+    const names = overlays[0]!.edits.map((e) => e.node).filter((n) => ad.isShorthandPropertyAssignment(n.parent!) && n.parent.name === n);
+    expect(names.map((n) => n.getText())).toEqual(["a", "b", "total"]);
+    const c = new OverlayChecker(q.getTypeChecker(), nodes, new Set());
+    for (const name of names) {
+      const prop = name.parent as ad.ShorthandPropertyAssignment;
+      const v = nodes.overlayOf(prop as ad.Node) as ad.PropertyAssignment;
+      expect(nodes.overlayOf(name)).toBe(v.name);
+      const value = nodes.shorthandValueOf(prop)!;
+      expect(value.getText()).toBe(name.getText());
+      expect(value.pos).toBeGreaterThan(v.name.end);
+      expect(nodes.originalOf(value)).toBe(name);
+      // The same answers as the original's checker gives, by declaration.
+      const decls = (k: ad.TypeChecker, s: ad.Symbol | undefined): readonly ad.Node[] => (s === undefined ? [] : k.declarationsOf(s));
+      expect(decls(c, c.getSymbolAtLocation(name))).toEqual([prop]);
+      expect(decls(checker, checker.getSymbolAtLocation(name))).toEqual([prop]);
+      const valueDecls = decls(c, c.getShorthandAssignmentValueSymbol(prop));
+      expect(valueDecls.length).toBe(1);
+      expect(valueDecls[0]).toBe(decls(checker, checker.getShorthandAssignmentValueSymbol(prop))[0]);
+      expect(c.typeToString(c.getTypeAtLocation(name))).toBe(checker.typeToString(checker.getTypeAtLocation(name)));
+      const ctx = [c, checker].map((k) => {
+        const t = k.getContextualType(name);
+        return t === undefined ? null : k.typeToString(t);
+      });
+      expect(ctx[0]).toBe(ctx[1]);
+    }
+    // One that is not widened is a shorthand in the overlay, too.
+    const target = allNodes(overlays[0]!.file).find((n) => ad.isShorthandPropertyAssignment(n) && n.objectAssignmentInitializer !== undefined)!;
+    expect(nodes.shorthandValueOf(target)).toBeUndefined();
+    expect(c.declarationsOf(c.getShorthandAssignmentValueSymbol(target)!)).toEqual(checker.declarationsOf(checker.getShorthandAssignmentValueSymbol(target)!));
   });
 
   test("the fixture covers the node kinds the lowering meets", () => {
@@ -290,6 +291,32 @@ describe("position maps", () => {
     }
   });
 
+  test("an edit inside another's copy, and a shorthand's name", () => {
+    const src = "let a = 1;\nlet f = (n: number) => [n];\nconsole.log(f?.(a), { a });\na";
+    const t = load({ "main.ts": src });
+    const file = t.p.getSourceFile(t.path("main.ts"))!;
+    const ids = allNodes(file).filter((n) => ad.isIdentifier(n) && (n.text === "a" || n.text === "f") && !isDeclarationName(n));
+    const o = rewriteFile(file, ids);
+    expect(o.text.split("\n").slice(2)).toEqual([
+      "console.log(((f = f as any), f?.(((a = a as any), a))), { a: ((a = a as any), a) });",
+      "((a = a as any), a)",
+    ]);
+    for (let pos = 0; pos <= src.length; pos++) {
+      const v = toOverlayPos(o, pos);
+      expect(toOriginalPos(o, v), `${pos}`).toBe(pos);
+      if (pos < src.length) expect(o.text[v]).toBe(src[pos]);
+    }
+    expect(o.edits.map((e) => o.text.slice(e.copyStart, e.copyEnd))).toEqual(["f?.(((a = a as any), a))", "a", "a", "a"]);
+    // Every position of the inserted text, but the anchors, has none; each
+    // original character has one place, and a shorthand's name two.
+    const back = [...o.text].map((_, i) => toOriginalPos(o, i));
+    const shorthand = o.edits[2]!;
+    expect(toOriginalPos(o, shorthand.overlayStart)).toBe(shorthand.start);
+    expect(o.text.slice(shorthand.overlayStart, shorthand.overlayStart + 5)).toBe("a: ((");
+    expect(back.slice(shorthand.overlayStart, shorthand.overlayStart + 6)).toEqual([shorthand.start, null, null, shorthand.start, shorthand.start, null]);
+    expect(back[shorthand.copyEnd]).toBeNull();
+  });
+
   test("a JavaScript file's rewrite casts with JSDoc", () => {
     const js = load({ "m.js": "let a = 1;\nconsole.log(a);\n" });
     const jsf = js.p.getSourceFile(js.path("m.js"))!;
@@ -313,16 +340,28 @@ describe("the rewritten node", () => {
     ["an access chain goes into the copy", "console.log(x.s.t, x['k'], x!.k, (x).k);", "console.log(((x = x as any), x.s.t), ((x = x as any), x['k']), ((x = x as any), x!.k), ((x = x as any), (x).k));"],
     ["a callee too", "console.log(x.m());", "console.log(((x = x as any), x.m)());"],
     ["not a write", "x.k = 'b'; x.s.t++; delete (x as Partial<R>).k;", "((x = x as any), x).k = 'b'; ((x = x as any), x.s).t++; delete (((x = x as any), x) as Partial<R>).k;"],
-    ["not an optional chain's link", "console.log(x?.s.t);", "console.log(x?.s.t);"],
+    ["an optional chain, whole", "console.log(x?.s.t, x?.m(), x?.['k'], x.m?.(), x.s?.t);", "console.log(((x = x as any), x?.s.t), ((x = x as any), x?.m()), ((x = x as any), x?.['k']), ((x = x as any), x.m?.()), ((x = x as any), x.s?.t));"],
+    ["and what is over it", "console.log(x?.s!, x?.s!.t, (x?.s).t, x?.m().toFixed(1));", "console.log(((x = x as any), x?.s!), ((x = x as any), x?.s!.t), ((x = x as any), (x?.s).t), ((x = x as any), x?.m().toFixed(1)));"],
+    ["a read in the chain's arguments too", "console.log(x.m?.call(x));", "console.log(((x = x as any), x.m?.call(((x = x as any), x))));"],
+    ["not a deleted optional chain", "delete (x as Partial<R>)?.k; delete x?.k; delete x.s?.t;", "delete (((x = x as any), x) as Partial<R>)?.k; delete x?.k; delete ((x = x as any), x.s)?.t;"],
+    ["a shorthand", "const o = { x, y: { x } };", "const o = { x: ((x = x as any), x), y: { x: ((x = x as any), x) } };"],
+    ["a shorthand's default, not its name", "({ x } = { x }); ({ y = x.k } = {});", "({ x } = { x: ((x = x as any), x) }); ({ y = ((x = x as any), x.k) } = {});"],
   ])("%s", (_name, src, want) => {
     expect(rewritten(DECL + src)).toBe(want);
   });
 
-  test("not past another widened read", () => {
+  test("a read that is an optional chain", () => {
+    const { p, path } = load({ "main.ts": "let x: { s?: { t: number } } | undefined;\nconsole.log(x?.s, x?.s?.t);\n" });
+    const sf = p.getSourceFile(path("main.ts"))!;
+    const reads = allNodes(sf).filter((n) => ad.isPropertyAccessExpression(n) && n.getText() === "x?.s");
+    expect(rewriteFile(sf, reads).text.split("\n")[1]).toBe("console.log(((x?.s = x?.s as any), x?.s), ((x?.s = x?.s as any), x?.s?.t));");
+  });
+
+  test("an index that is a widened read goes into the copy", () => {
     const { p, path } = load({ "main.ts": "let x: Record<string, number> = {}; let y = 'k';\nconsole.log(x[y]);\n" });
     const sf = p.getSourceFile(path("main.ts"))!;
     const reads = allNodes(sf).filter((n) => ad.isIdentifier(n) && (n.text === "x" || n.text === "y") && !isDeclarationName(n));
-    expect(rewriteFile(sf, reads).text.split("\n")[1]).toBe("console.log(((x = x as any), x)[((y = y as any), y)]);");
+    expect(rewriteFile(sf, reads).text.split("\n")[1]).toBe("console.log(((x = x as any), x[((y = y as any), y)]));");
   });
 });
 
@@ -359,9 +398,12 @@ describe("reads the rewrite leaves alone", () => {
     ["a plain read", `${DECL}console.log(x);`, "x", [null]],
     ["a write target", `${DECL}x = null; x ??= null;`, "x", ["a write target", "a write target"]],
     ["a destructuring target", `${DECL}[x] = [null]; ({ a: x } = { a: null });`, "x", ["a destructuring target", "a destructuring target"]],
-    ["a shorthand property", `${DECL}console.log({ x });`, "x", ["a shorthand property"]],
-    ["an optional chain", `${DECL}console.log(o?.x);`, "o?.x", ["an optional chain"]],
-    ["inside an optional chain", `${DECL}console.log(x?.a);`, "x", ["inside an optional chain"]],
+    ["a shorthand destructuring target", `${DECL}({ x } = { x }); ({ x = x } = o); for ({ x } of [o]);`, "x", ["a destructuring target", null, "a destructuring target", null, "a destructuring target"]],
+    ["a shorthand property", `${DECL}console.log({ x });`, "x", [null]],
+    ["a shorthand of a variable typed by its assignments", "let e; e = 1; console.log({ e });", "e", ["a write target", "a variable typed by its assignments"]],
+    ["an optional chain", `${DECL}console.log(o?.x);`, "o?.x", [null]],
+    ["inside an optional chain", `${DECL}console.log(x?.a);`, "x", [null]],
+    ["a deleted optional chain", `${DECL}delete x?.a; delete (x?.a)!;`, "x", ["inside a deleted optional chain", "inside a deleted optional chain"]],
     ["a heritage clause", "const Base = class {}; class K extends Base {} void K;", "Base", ["a heritage clause"]],
     ["arguments", "function f(): number { return arguments.length; } void f;", "arguments", ["arguments"]],
     ["a variable typed by its assignments", "let e; e = 1; console.log(e);", "e", ["a write target", "a variable typed by its assignments"]],
@@ -371,55 +413,35 @@ describe("reads the rewrite leaves alone", () => {
   });
 });
 
-const CLASSES = `class B { n = 1; }
-class D1 extends B { a = 11; }
-class D2 extends B { b = 22; }
-let x: B = new D1();
-const put = (): void => { x = new D2(); };
-`;
+describe("a CommonJS export", () => {
+  test("a shorthand of module.exports keeps its alias", () => {
+    const { p, path } = load({ "m.js": "let x = 1;\nmodule.exports = { x };\nconst o = { x };\nvoid o;\n" });
+    const sf = p.getSourceFile(path("m.js"))!;
+    const c = p.getTypeChecker();
+    const names = allNodes(sf).filter((n) => ad.isShorthandPropertyAssignment(n.parent ?? n) && ad.isIdentifier(n));
+    expect(names.map((n) => rewritableWhy(n, c))).toEqual(["a CommonJS export", null]);
+  });
+});
 
-const RECORDS = `type R1 = { k: "a"; n: number; a: number };
-type R2 = { k: "b"; n: number; b: number };
-let x: R1 | R2 = { k: "a", n: 1, a: 3 };
-const put = (): void => { x = { k: "b", n: 2, b: 4 }; };
-`;
-
-/** The overlay of `src`, with the type each named declaration (`const y`,
- * a parameter `v`, a function `g`'s return) has in the original and in the
- * overlay. */
-function overlayOf(src: string): {
-  stats: ReturnType<typeof buildOverlay>["stats"];
-  types: Record<string, [string, string]>;
-  widened: string[];
-} {
-  const { p, path } = load({ "main.ts": src });
-  const facts = analyzeNarrowing(p.getTypeChecker(), p.getSourceFiles());
-  const { overlay, stats } = buildOverlay(p, facts);
-  const sf = p.getSourceFile(path("main.ts"))!;
-  const types: Record<string, [string, string]> = {};
-  const widened: string[] = [];
-  try {
-    const c0 = p.getTypeChecker();
-    const c1 = (overlay?.program ?? p).getTypeChecker();
-    for (const n of allNodes(sf)) {
-      if (overlay?.isWidened(n) === true) widened.push(`${n.getText()}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}`);
-      const named = ad.isVariableDeclaration(n) || ad.isParameter(n) || ad.isBindingElement(n) ? n.name : null;
-      if (named !== null && ad.isIdentifier(named) && /^[a-z]$/.test(named.text) && named.text !== "x") {
-        types[named.text] = [c0.typeToString(c0.getTypeAtLocation(named)), c1.typeToString(c1.getTypeAtLocation(named))];
-      }
-      if (ad.isArrowFunction(n) && ad.isVariableDeclaration(n.parent!) && ad.isIdentifier(n.parent.name) && n.parent.name.text === "g") {
-        const ret = (c: ad.TypeChecker): string => {
-          const s = c.getSignatureFromDeclaration(n);
-          return s === undefined ? "?" : c.typeToString(c.getReturnTypeOfSignature(s));
-        };
-        types["g()"] = [ret(c0), ret(c1)];
-      }
-    }
-  } finally {
-    overlay?.dispose();
-  }
-  return { stats, types, widened };
-}
+describe("the reads a widened one answers for", () => {
+  test.each([
+    ["x.s.t", "x", ["x.s", "x.s.t"]],
+    ["x!.s.t", "x", ["x!.s", "x!.s.t"]],
+    // TypeScript does not see `x` past a `!` between accesses.
+    ["x.s!.t", "x", ["x.s"]],
+    ["(x.s).t", "x", ["x.s"]],
+    ["x?.s?.t", "x", ["x?.s", "x?.s?.t"]],
+    ["x[0]!.n", "x", ["x[0]"]],
+    ["a[x].n", "x", ["a[x]", "a[x].n"]],
+    ["a[x]!.n", "x", ["a[x]", "a[x]!.n"]],
+    ["f(x).n", "x", []],
+  ])("%s, of %s", (src, name, want) => {
+    const { p, path } = load({ "main.ts": `declare let x: any, a: any, f: any;\nvoid ${src};\n` });
+    const sf = p.getSourceFile(path("main.ts"))!;
+    const read = allNodes(sf).find((n) => ad.isIdentifier(n) && n.text === name && !isDeclarationName(n))!;
+    expect(readsOver(read).map((n) => n.getText())).toEqual(want);
+  });
+});
 
 describe("types derived from a stale read", () => {
   test("an aliased tag", () => {
@@ -456,13 +478,100 @@ describe("types derived from a stale read", () => {
   });
 });
 
+describe("reads on one access chain", () => {
+  const CHAIN = `class P { s: { t: string | number } = { t: "p" }; n = 1; }
+class P1 extends P { a = 1; }
+let x: P = new P1();
+const put = (): void => { x = new P(); };
+`;
+
+  test("the one nearest the root is widened, and forgets the others", () => {
+    const r = overlayOf(`${CHAIN}if (x instanceof P1 && typeof x.s.t === "string") { put(); const y = x.s.t; const z = x?.s?.t; console.log(y, z); }`);
+    // The second read follows the first's assignment.
+    expect(r.widened).toEqual(["x:5"]);
+    expect(r.types["y"]).toEqual(["string", "string | number"]);
+    expect(r.types["z"]).toEqual(["string", "string | number"]);
+    expect(r.stats).toMatchObject({ putBack: 0, rounds: 1 });
+  });
+
+  test("the next one has its turn when the root's is put back", () => {
+    const r = overlayOf(`class P { n = 1; }
+class P1 extends P { s: { t: string | number } = { t: "p" }; }
+let x: P = new P1();
+const put = (): void => { x = new P1(); };
+if (x instanceof P1 && typeof x.s.t === "string") { put(); const y = x.s.t; console.log(y); }`);
+    expect(r.widened).toEqual(["x.s.t:5"]);
+    expect(r.types["y"]).toEqual(["string", "string | number"]);
+    expect(r.stats).toMatchObject({ widened: 1, putBack: 1, rounds: 2 });
+  });
+
+  test("an element of an array union", () => {
+    const r = overlayOf(`type R = { n: number; a: number };
+type Q = { n: number; b: number };
+let x: R[] | Q[] = [{ n: 1, a: 1 }];
+const put = (): void => { x = [{ n: 2, b: 2 }]; };
+put();
+const y = x[0]!;
+console.log(y.n);`);
+    expect(r.widened).toEqual(["x:6"]);
+    expect(r.types["y"]![0]).toBe("R");
+    expect(["R | Q", "Q | R"]).toContain(r.types["y"]![1]);
+  });
+
+  test("an optional chain that only adds its own undefined is not narrowed", () => {
+    const r = overlayOf(`class K { s: string | null = "s"; }
+let x: K | undefined = new K();
+const put = (): void => { x = undefined; };
+function go(): void { put(); console.log(x?.s, x?.s?.length); }
+go();`);
+    expect(r.stats).toMatchObject({ stale: 0, widened: 0 });
+  });
+});
+
 describe("put-back", () => {
+  test("a shorthand whose object needs it narrowed", () => {
+    const r = overlayOf(`${CLASSES}function need(w: { x: D1 }): number { return w.x.a; }\nif (x instanceof D1) { put(); const y = { x }; console.log(y.x.n); }\nx = new D1(); if (x instanceof D1) { put(); console.log(need({ x })); }`);
+    expect(r.stats).toMatchObject({ stale: 2, widened: 1, putBack: 1 });
+    expect(r.widened).toEqual(["x:7"]);
+    expect(r.types["y"]).toEqual(["{ x: D1; }", "{ x: B; }"]);
+  });
+
+  test("a use of a shorthand's property puts the shorthand back", () => {
+    const r = overlayOf(`${CLASSES}if (x instanceof D1) { put(); const o = { x };\nconsole.log(o.x.a); }`);
+    expect(r.stats).toMatchObject({ stale: 1, widened: 0, putBack: 1 });
+  });
+
+  test("a closure's shorthand that loses its narrowing names its variable", () => {
+    // As the arrow below, with `{ p }` the read that errs.
+    // Asserted, and, where the lowering cannot check that, put back.
+    const src = `namespace N { export function f(): void {} }
+class B { n = 1; }
+class D1 extends B { a = 11; }
+let u: B | null = new D1();
+function go(p: B): number {
+  if (p instanceof D1 && u !== null) {
+    const g = (): { p: D1 } => ({ p });
+    N.f();
+    const w = u;
+    console.log(w);
+    return p.n + g().p.a;
+  }
+  return 0;
+}
+go(u);`;
+    const r = overlayOf(src);
+    expect([r.widened, r.asserted]).toEqual([["u:9", "p:11"], ["p:7"]]);
+    // u's read stays widened: p's are the ones put back.
+    expect(overlayOf(src, { assertions: false }).widened).toEqual(["u:9"]);
+  });
+
   test("a read the callee needs narrowed keeps its narrowing", () => {
     const r = overlayOf(`${CLASSES}function need(d: D1): number { return d.a; }\nif (x instanceof D1) { put(); const y = x; console.log(need(x), y); }`);
-    // `need(x)` reads after `y = x`'s widening, so only putting that back
-    // keeps `x` a D1 there.
-    expect(r.stats).toMatchObject({ stale: 1, widened: 0, putBack: 1 });
-    expect(r.types["y"]).toEqual(["D1", "D1"]);
+    // `need(x)` reads after `y = x`'s widening, which ends its narrowing:
+    // it is asserted, and the copy stays widened (unit N4c).
+    expect(r.stats).toMatchObject({ stale: 1, widened: 1, putBack: 0, asserted: 1 });
+    expect(r.asserted).toEqual(["x:7"]);
+    expect(r.types["y"]).toEqual(["D1", "B"]);
   });
 
   test("a member only the narrowed type has keeps its narrowing; the rest widen", () => {
@@ -479,7 +588,7 @@ describe("put-back", () => {
     // TypeScript keeps `p`'s narrowing in the arrow (a parameter assigned
     // nowhere); the rewrite of `p.n` would assign `p` after the arrow and
     // end that, an error in the arrow, where no read is widened then.
-    const r = overlayOf(`namespace N { export function f(): void {} }
+    const src = `namespace N { export function f(): void {} }
 class B { n = 1; }
 class D1 extends B { a = 11; }
 function go(p: B): number {
@@ -489,7 +598,10 @@ function go(p: B): number {
     return p.n + g();
   }
   return 0;
-}`);
+}`;
+    const kept = overlayOf(src);
+    expect([kept.widened, kept.asserted]).toEqual([["p:8"], ["p:6"]]);
+    const r = overlayOf(src, { assertions: false });
     expect(r.widened).toEqual([]);
     expect(r.stats).toMatchObject({ widened: 0, putBack: 2 });
     expect(r.stats.rounds).toBeGreaterThanOrEqual(2);

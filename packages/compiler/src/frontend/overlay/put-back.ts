@@ -2,30 +2,65 @@
  * §5.2): an error the overlay has and the original does not, outside the
  * inserted text, is a widened read the code needed narrowed; so is a
  * refusal of the lowering of the overlay's typing (unit N4,
- * putBackForRefusals). The read behind it is put back, in this order of
- * preference:
+ * putBackForRefusals). The read behind it is put back, or, where it is not
+ * widened itself and lost its narrowing to one before it (lost-reads.ts),
+ * asserted, in this order of preference:
  *
- *   1. the widened reads in the failing expression (the smallest
- *      expression around the error, within its statement, that has some);
- *   2. else those in the initializer of a binding the statement names;
- *   3. else every widened read of a variable the statement names, in the
+ *   1. the widened reads in the failing expression, else the lost ones
+ *      (the smallest expression around the error, within its statement,
+ *      that has some); a lost one that cannot be asserted puts back its
+ *      variable's, as in 3;
+ *   2. else those in the initializer of a binding the expression names
+ *      (2 to 4 from the smallest expression around the error out, to the
+ *      statement);
+ *   3. else every widened read of a variable the expression names, in the
  *      outermost function around the error (a closure that lost a
  *      narrowing to an assignment the rewrite inserted after it), then in
  *      the program;
- *   4. else every widened read.
+ *   4. else 2 and 3, for the bindings those bindings' values come from,
+ *      nearest first: the way the type reached the expression;
+ *   5. else every widened read.
  *
- * Each round puts at least one read back, so the rounds end. Soundness
- * never rests on this choice: a read put back keeps its narrowing and is
+ * Every error of a round is answered for the same reads. Answered one after
+ * another, a second error at a variable would find its reads gone, and take
+ * another variable's.
+ *
+ * 3 to 5 also drop the assertions of the same reads, for good. Each round
+ * puts a read back, asserts one, or drops an assertion, so the rounds end.
+ * Soundness never rests on this choice: a read put back or asserted is
  * checked at run time (§5.3). A poor choice costs a check, or a stop.
  *
  * Errors that mean only that fewer paths are impossible now (2366: not all
  * paths return; 7027: unreachable code; 7030: not all paths return a
  * value) are not the code needing a narrowing, and are ignored. */
 import * as ts from "../ts7/adapter.js";
+import { valueSymbolAt } from "../narrowing/syntax.js";
 import { toOriginalPos, type FileOverlay } from "./rewrite.js";
 
 const IGNORED = new Set([2366, 7027, 7030]);
 const ERROR = 1;
+
+/** What a round did with the reads, and which are lost. */
+export interface RoundReads {
+  readonly widened: ReadonlySet<ts.Node>;
+  readonly asserted: ReadonlySet<ts.Node>;
+  /** A read that lost its narrowing (LostReads.isLost; never one of
+   * `widened` or `asserted`). */
+  isLost(n: ts.Node): boolean;
+  /** May the lost read `n` be asserted: an assertion can be written there,
+   * and none was dropped? */
+  mayAssert(n: ts.Node): boolean;
+}
+
+/** What the next round changes: reads to put back, to assert, and to
+ * never assert again. */
+export interface Change {
+  readonly back: readonly ts.Node[];
+  readonly assert: readonly ts.Node[];
+  readonly drop: readonly ts.Node[];
+}
+
+const change = (c: Partial<Change>): Change => ({ back: [], assert: [], drop: [], ...c });
 
 /** An error's place in the original program. */
 export interface ErrorSite {
@@ -74,7 +109,7 @@ function codeFiles(program: ts.Program): ts.SourceFile[] {
     .sort((a, b) => (a.fileName < b.fileName ? -1 : a.fileName > b.fileName ? 1 : 0));
 }
 
-/** The widened reads to put back for the refusals of a lowering of the
+/** The changes for the refusals of a lowering of the
  * overlay's typing (unit N4): the same choice as for a checker error, at
  * each refusal's place. The lowering walks the original program, so a
  * refusal's place is the original's. Never empty while any read is
@@ -84,60 +119,142 @@ function codeFiles(program: ts.Program): ts.SourceFile[] {
 export function putBackForRefusals(
   refusals: readonly { readonly loc: { readonly file: string; readonly start: number } }[],
   program: ts.Program,
-  widened: ReadonlySet<ts.Node>,
+  reads: RoundReads,
   checker: ts.TypeChecker,
-): ts.Node[] {
-  const out = new Set<ts.Node>();
-  for (const d of refusals) {
-    const file = program.getSourceFile(d.loc.file);
-    const reads = file === undefined ? [...widened] : putBackFor({ file, pos: d.loc.start, code: 0 }, widened, checker);
-    for (const r of reads) out.add(r);
-  }
-  return [...out];
+): Change {
+  return together(
+    refusals.map((d) => {
+      const file = program.getSourceFile(d.loc.file);
+      return file === undefined ? everything(reads) : putBackFor({ file, pos: d.loc.start, code: 0 }, reads, checker);
+    }),
+  );
 }
 
-/** The widened reads to put back for one error (never empty while any
- * read is widened), asked of the original program's checker. */
-export function putBackFor(
-  site: ErrorSite,
-  widened: ReadonlySet<ts.Node>,
-  checker: ts.TypeChecker,
-): ts.Node[] {
+/** Several errors' changes as one. A read one of them puts back or drops is
+ * not asserted for another. */
+export function together(changes: readonly Change[]): Change {
+  const back = new Set(changes.flatMap((c) => c.back));
+  const drop = new Set(changes.flatMap((c) => c.drop));
+  const assert = new Set(changes.flatMap((c) => c.assert).filter((r) => !back.has(r) && !drop.has(r)));
+  return { back: [...back], assert: [...assert], drop: [...drop] };
+}
+
+function everything(reads: RoundReads): Change {
+  return change({ back: [...reads.widened], drop: [...reads.asserted] });
+}
+
+/** The change for one error (never empty while any read is widened),
+ * asked of the original program's checker. */
+export function putBackFor(site: ErrorSite, reads: RoundReads, checker: ts.TypeChecker): Change {
   const at = deepestAt(site.file, site.pos);
-  const stmt = enclosingStatement(at);
+  const variables = new VariableReads(reads, checker, outermostFunction(at));
+  const around = expressionsAround(at);
   // 1. The failing expression.
-  for (let a: ts.Node | undefined = at; a !== undefined; a = a.parent) {
-    const inside = widenedIn(a, widened);
-    if (inside.length > 0) return inside;
-    if (a === stmt || ts.isFunctionLike(a)) break;
+  for (const a of around) {
+    const inside = needing([a], reads, variables);
+    if (inside !== null) return inside;
   }
-  const named = stmt === null ? [] : namedSymbols(stmt, checker);
-  // 2. A binding's initializer.
-  const fromInit: ts.Node[] = [];
-  for (const s of named) {
-    for (const d of checker.declarationsOf(s)) {
-      if ((ts.isVariableDeclaration(d) || ts.isBindingElement(d) || ts.isPropertyDeclaration(d)) && d.initializer !== undefined) {
-        fromInit.push(...widenedIn(d.initializer, widened));
-      }
+  const seen = new Set<ts.Symbol>();
+  for (const a of around) {
+    for (let named = namedSymbols(a, checker).filter((s) => !seen.has(s)); named.length > 0; ) {
+      for (const s of named) seen.add(s);
+      // 2. A binding's value.
+      const values = named.flatMap((s) => checker.declarationsOf(s).flatMap(valuesOf));
+      // 3. A variable's reads.
+      const c = needing(values, reads, variables) ?? variables.of(new Set(named));
+      if (c !== null) return c;
+      // 4. The bindings the values name.
+      named = [...new Set(values.flatMap((v) => namedSymbols(v, checker)))].filter((s) => !seen.has(s));
     }
   }
-  if (fromInit.length > 0) return fromInit;
-  // 3. A variable's reads, in the outermost function, then anywhere.
-  const roots = new Set(named);
-  const ofRoots = (r: ts.Node): boolean => {
-    const id = rootIdentifier(r);
-    const s = id === null ? undefined : checker.getSymbolAtLocation(id);
-    return s !== undefined && roots.has(s);
-  };
-  const outer = outermostFunction(at);
-  if (outer !== null) {
-    const inFn = widenedIn(outer, widened).filter(ofRoots);
-    if (inFn.length > 0) return inFn;
+  // 5. Everything.
+  return everything(reads);
+}
+
+/** `at` and the nodes around it, to its statement; those between a function
+ * and the statement left out, as the function is a value there. */
+function expressionsAround(at: ts.Node): ts.Node[] {
+  const stmt = enclosingStatement(at);
+  const out: ts.Node[] = [];
+  for (let a: ts.Node | undefined = at; a !== undefined; a = a.parent) {
+    out.push(a);
+    if (a === stmt) return out;
+    if (ts.isFunctionLike(a)) break;
   }
-  const anywhere = [...widened].filter(ofRoots);
-  if (anywhere.length > 0) return anywhere;
-  // 4. Everything.
-  return [...widened];
+  return stmt === null ? out : [...out, stmt];
+}
+
+/** The change that puts back every read of some variables: the widened ones
+ * back, the assertions dropped. */
+class VariableReads {
+  constructor(
+    private readonly reads: RoundReads,
+    private readonly checker: ts.TypeChecker,
+    /** The outermost function around the error. */
+    private readonly outer: ts.Node | null,
+  ) {}
+
+  /** Of the variables (or properties of `this`) `roots`, in the outermost
+   * function, then anywhere; null when they have none. */
+  of(roots: ReadonlySet<ts.Symbol>): Change | null {
+    const of = (r: ts.Node): boolean => {
+      const s = this.root(r);
+      return s !== undefined && roots.has(s);
+    };
+    return (this.outer === null ? null : this.where((r) => of(r) && this.inOuter(r))) ?? this.where(of);
+  }
+
+  /** The symbol a reference starts at. */
+  root(r: ts.Node): ts.Symbol | undefined {
+    const name = rootName(r);
+    return name === null ? undefined : valueSymbolAt(this.checker, name);
+  }
+
+  private where(test: (r: ts.Node) => boolean): Change | null {
+    const c = change({ back: [...this.reads.widened].filter(test), drop: [...this.reads.asserted].filter(test) });
+    return c.back.length + c.drop.length > 0 ? c : null;
+  }
+
+  private inOuter(n: ts.Node): boolean {
+    for (let a: ts.Node | undefined = n; a !== undefined; a = a.parent) if (a === this.outer) return true;
+    return false;
+  }
+}
+
+/** Where the type of the binding `d` declares may come from: its
+ * initializer, the value it is taken out of, or a function's body. */
+function valuesOf(d: ts.Node): ts.Node[] {
+  if (ts.isBindingElement(d)) {
+    const of: ts.Node | undefined = d.parent.parent;
+    return [...(d.initializer === undefined ? [] : [d.initializer]), ...(of === undefined ? [] : valuesOf(of))];
+  }
+  if (ts.isVariableDeclaration(d)) {
+    if (d.initializer !== undefined) return [d.initializer];
+    const loop = d.parent.parent;
+    return loop !== undefined && (ts.isForOfStatement(loop) || ts.isForInStatement(loop)) ? [loop.expression] : [];
+  }
+  if (ts.isPropertyDeclaration(d) || ts.isPropertyAssignment(d) || ts.isParameter(d)) return d.initializer === undefined ? [] : [d.initializer];
+  // An annotated function's body is checked against its own type.
+  if (ts.isFunctionDeclaration(d) || ts.isMethodDeclaration(d) || ts.isGetAccessorDeclaration(d)) return d.body === undefined || d.type !== undefined ? [] : [d.body];
+  return [];
+}
+
+/** For the reads under `nodes`: the widened ones to put back, else the lost
+ * ones to assert, else, for the lost ones that may not be, their variables'
+ * reads; null when there is nothing to change. */
+function needing(nodes: readonly ts.Node[], reads: RoundReads, variables: VariableReads): Change | null {
+  const back = nodes.flatMap((n) => widenedIn(n, reads.widened));
+  if (back.length > 0) return change({ back });
+  const lost: ts.Node[] = [];
+  for (const n of nodes) {
+    ts.walkPreorder(n, (c) => {
+      if (reads.isLost(c)) lost.push(c);
+      return undefined;
+    });
+  }
+  const assert = lost.filter((r) => reads.mayAssert(r));
+  if (assert.length > 0) return change({ assert });
+  return variables.of(new Set(lost.map((r) => variables.root(r)).filter((s) => s !== undefined)));
 }
 
 /** The widened reads under `n`, `n` included. */
@@ -178,13 +295,13 @@ function outermostFunction(n: ts.Node): ts.Node | null {
   return out;
 }
 
-/** The value symbols the identifiers of `stmt` name, in source order. */
-function namedSymbols(stmt: ts.Node, checker: ts.TypeChecker): ts.Symbol[] {
+/** The value symbols the identifiers under `at` name, in source order. */
+function namedSymbols(at: ts.Node, checker: ts.TypeChecker): ts.Symbol[] {
   const out: ts.Symbol[] = [];
   const seen = new Set<ts.Symbol>();
-  ts.walkPreorder(stmt, (n) => {
+  ts.walkPreorder(at, (n) => {
     if (!ts.isIdentifier(n)) return undefined;
-    const s = checker.getSymbolAtLocation(n);
+    const s = valueSymbolAt(checker, n);
     if (s !== undefined && !seen.has(s)) {
       seen.add(s);
       out.push(s);
@@ -194,13 +311,20 @@ function namedSymbols(stmt: ts.Node, checker: ts.TypeChecker): ts.Symbol[] {
   return out;
 }
 
-/** `x` of `x.a.b`, `x[k]`, `x!.a`: the identifier a reference starts at. */
-function rootIdentifier(e: ts.Node): ts.Identifier | null {
+/** The name a reference starts at: `x` of `x.a.b`, `x[k]`, `x!.a`, and `f`
+ * of `this.f.a`, whose statement names the property, not `this`. */
+function rootName(e: ts.Node): ts.Node | null {
   let n = e;
+  let member: ts.Node | null = null;
   for (;;) {
     if (ts.isParenthesizedExpression(n) || ts.isNonNullExpression(n)) n = n.expression;
-    else if (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) n = n.expression;
-    else break;
+    else if (ts.isPropertyAccessExpression(n)) {
+      member = n.name;
+      n = n.expression;
+    } else if (ts.isElementAccessExpression(n)) {
+      member = null;
+      n = n.expression;
+    } else break;
   }
-  return ts.isIdentifier(n) ? n : null;
+  return ts.isIdentifier(n) ? n : member;
 }

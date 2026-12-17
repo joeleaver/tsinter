@@ -21,6 +21,9 @@
  *   pure (exprs/operands.ts pureReemittable), so a decided test keeps it in
  *   front of its constant.
  *
+ * A read the overlay asserts (N4c, narrowing-exact.ts) is always tested
+ * exactly: what TypeScript derived from its type must be true of the value.
+ *
  * Anything else stops the program by name. Which reads are checked is the
  * caller's (CheckedReads): until unit N3, only narrowing assert mode's
  * stale reads (narrowing-assert.ts), so no normal build reaches this file. */
@@ -30,6 +33,7 @@ import type { CheckedNarrowing } from "../../ir/checked-narrowing.js";
 import { locOf } from "../program.js";
 import { isWriteTarget } from "../narrowing/syntax.js";
 import { assertedRecvGuardFor } from "./exprs/narrowing.js";
+import type { ExactChecks } from "./narrowing-exact.js";
 import { memberRead } from "./lower-class-unions.js";
 import type { ClassInfo } from "./classes/class-info.js";
 import type { ParamShape } from "./calls/params.js";
@@ -41,6 +45,9 @@ type Bridge = Extract<IrExpr, { kind: "downcast" | "unionNarrow" }>;
 export interface CheckedReads {
   /** Is the narrowed read at `node` checked? */
   isChecked(node: ts.Node): boolean;
+  /** The reads whose check must decide their whole type (N4c): no use of
+   * one is directed by its member. */
+  readonly exact: ExactChecks;
   /** `e`, the bridge over the checked read at `node`, as the caller marks
    * it (assert mode adds its own mark and counts the read). */
   mark(node: ts.Node, e: Bridge): Bridge;
@@ -138,6 +145,7 @@ function memberClass(L: Lowerer, narrowed: ClassInfo, name: string): ClassInfo {
  * where the read's own type stands. */
 export function memberClassType(L: Lowerer, reads: CheckedReads, node: ts.Node): ts.Type | null {
   if (!ts.isIdentifier(node) && !ts.isPropertyAccessExpression(node)) return null;
+  if (reads.exact.owed(node)) return null;
   const use = memberUseOf(node);
   if (use === null || !ts.isPropertyAccessExpression(use.access)) return null;
   const declared = declaredIr(L, node);
@@ -200,6 +208,7 @@ export function perArmMember(L: Lowerer, reads: CheckedReads, expr: ts.Expressio
   if (call === null && ts.isCallExpression(access.parent) && access.parent.expression === access) return null;
   const node = access.expression;
   if (!ts.isIdentifier(node) && !ts.isPropertyAccessExpression(node)) return null;
+  if (reads.exact.owed(node)) return null;
   const declared = declaredIr(L, node);
   if (declared?.kind !== "union") return null;
   const narrowedT = L.mapTypeOf(L.checker.getTypeAtLocation(node));

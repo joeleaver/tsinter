@@ -12,16 +12,48 @@
  * overlay's own objects. */
 import type { Node, SourceFile } from "typescript/unstable/ast";
 import type { IndexInfo, Signature, Symbol as Ts7Symbol, Type, TypePredicate, TypeReference } from "typescript/unstable/sync";
+import { isPropertyAccessExpression, isStatement } from "../ts7/adapter.js";
 import { CheckerFacade } from "../ts7/checker.js";
 import type { NodeTranslation } from "./translate.js";
 
 export class OverlayChecker extends CheckerFacade {
+  /** The asserted reads (original nodes) whose asserted type some answer
+   * gave: the read's own, or that of an expression around it, in its
+   * statement. */
+  readonly askedAssertions = new Set<Node>();
+  /** Each asserted read and the nodes around it, with the asserted reads
+   * under them. */
+  private readonly over = new Map<Node, Node[]>();
+
   constructor(
     /** The overlay program's own facade: it answers everything. */
     private readonly inner: CheckerFacade,
     private readonly nodes: NodeTranslation,
+    /** The reads the overlay asserts (original nodes). */
+    asserted: ReadonlySet<Node>,
   ) {
     super(inner.raw);
+    for (const r of asserted) {
+      if (isPropertyAccessExpression(r)) this.over.set(r.name, [r]);
+      for (let a: Node | undefined = r; a !== undefined; a = a.parent) {
+        const under = this.over.get(a);
+        if (under === undefined) this.over.set(a, [r]);
+        else under.push(r);
+        if (isStatement(a)) break;
+      }
+    }
+  }
+
+  /** Notes the asserted reads an answer about `n` may come from. */
+  private asked(n: Node): void {
+    if (this.over.size === 0) return;
+    for (const r of this.over.get(n) ?? []) this.askedAssertions.add(r);
+  }
+
+  /** The counterpart whose type is `n`'s: an asserted read's assertion. */
+  private typed(n: Node): Node {
+    this.asked(n);
+    return this.nodes.assertionOf(n) ?? this.ov(n);
   }
 
   private ov<N extends Node>(n: N): N {
@@ -66,7 +98,7 @@ export class OverlayChecker extends CheckerFacade {
   }
 
   override getTypeAtLocation(node: Node): Type {
-    return this.inner.getTypeAtLocation(this.ov(node));
+    return this.inner.getTypeAtLocation(this.typed(node));
   }
 
   override getSymbolAtLocation(node: Node): Ts7Symbol | undefined {
@@ -74,7 +106,7 @@ export class OverlayChecker extends CheckerFacade {
   }
 
   override getContextualType(node: Node): Type | undefined {
-    return this.inner.getContextualType(this.ov(node));
+    return this.inner.getContextualType(this.typed(node));
   }
 
   override getTypeFromTypeNode(node: Node): Type {
@@ -82,10 +114,14 @@ export class OverlayChecker extends CheckerFacade {
   }
 
   override getShorthandAssignmentValueSymbol(node: Node): Ts7Symbol | undefined {
-    return this.inner.getShorthandAssignmentValueSymbol(this.ov(node));
+    // A widened shorthand is a property assignment in the overlay: the
+    // value's symbol is its copy's.
+    const value = this.nodes.shorthandValueOf(node);
+    return value === undefined ? this.inner.getShorthandAssignmentValueSymbol(this.ov(node)) : this.inner.getSymbolAtLocation(value);
   }
 
   override getResolvedSignature(node: Node): Signature | undefined {
+    this.asked(node);
     return this.inner.getResolvedSignature(this.ov(node));
   }
 
@@ -102,7 +138,11 @@ export class OverlayChecker extends CheckerFacade {
   }
 
   override getTypeOfSymbolAtLocation(symbol: Ts7Symbol, location: Node): Type {
-    return this.inner.getTypeOfSymbolAtLocation(symbol, this.ov(location));
+    this.asked(location);
+    const at = this.ov(location);
+    const assertion = this.nodes.assertionOf(location);
+    if (assertion !== undefined && this.inner.getSymbolAtLocation(at) === symbol) return this.inner.getTypeAtLocation(assertion);
+    return this.inner.getTypeOfSymbolAtLocation(symbol, at);
   }
 
   /* ── no node either way: the overlay's answer as it is ── */

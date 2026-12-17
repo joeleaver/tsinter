@@ -128,7 +128,8 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
    * and `switch (r.kind)` work without dedicated test nodes. Anything else
    * on a union receiver is rejected specifically (narrow first). */
   export function lowerUnionProperty(L: Lowerer, expr: ts.PropertyAccessExpression): IrExpr | null {
-    if (expr.questionDotToken) return null;
+    // A `?.` here is one the chain lowering handled (expr-member.ts sends it
+    // every other): a `.` over a union that has no null or undefined arm.
     const receiverIr = L.mapTypeOf(L.typeOf(expr.expression));
     if (receiverIr?.kind !== "union") return null;
     // Lower the receiver FIRST and read its actual IR union: a partially

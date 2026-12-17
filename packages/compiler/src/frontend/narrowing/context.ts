@@ -4,6 +4,7 @@
  * primitive, so converting it runs no user code?). docs/design/
  * narrowing-after-calls.md §5.1 is the design; index.ts the entry. */
 import * as ts from "../ts7/adapter.js";
+import { valueSymbolAt } from "./syntax.js";
 
 /** A function scope: what owns a variable, and what a call runs. */
 export type ScopeNode = ts.Node;
@@ -89,10 +90,7 @@ export class Cx {
 
   /** The value symbol a name stands for, through import aliases. */
   symbolAt(node: ts.Node): ts.Symbol | undefined {
-    let s =
-      node.parent !== undefined && ts.isShorthandPropertyAssignment(node.parent) && node.parent.name === node
-        ? this.checker.getShorthandAssignmentValueSymbol(node.parent)
-        : this.checker.getSymbolAtLocation(node);
+    let s = valueSymbolAt(this.checker, node);
     for (let hop = 0; s !== undefined && (s.flags & ts.SymbolFlags.Alias) !== 0 && hop < 16; hop++) {
       const t = this.checker.getAliasedSymbol(s);
       if (t === s) break;

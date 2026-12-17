@@ -18,6 +18,7 @@ compiler of the sources checked out.
     pnpm narrowing check --sweep repros
     pnpm narrowing check --filter 'class/.*\|getter'
     pnpm narrowing run > run.log     # results only, for a change that moves rows on purpose …
+    pnpm narrowing run --seeds 1000-5999 [--overlay]   # random programs past the sweep's 1,000, to compare two logs
     pnpm narrowing record run.log    # … whose tables are then written from that log, never by hand
     pnpm narrowing list              # the tables' counts
     pnpm narrowing show <name>       # one program's text

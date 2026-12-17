@@ -94,7 +94,8 @@ export class Reads {
 }
 
 /** Does TypeScript give this read (parentheses looked through) its
- * declared type: the variable's, parameter's or property's? */
+ * declared type: the variable's, parameter's or property's? In an optional
+ * chain, with the `undefined` of its short circuit. */
 export function isUnnarrowed(cx: Cx, node: ts.Node): boolean {
   const n = skipParens(node);
   const checker = cx.checker;
@@ -105,10 +106,28 @@ export function isUnnarrowed(cx: Cx, node: ts.Node): boolean {
     declared = s === undefined ? undefined : checker.getTypeOfSymbol(s);
   } else if (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) {
     const name = ts.isPropertyAccessExpression(n) ? n.name.text : literalKey(n.argumentExpression);
-    const prop = name === null ? undefined : checker.getPropertyOfType(checker.getTypeAtLocation(n.expression), name);
+    const inChain = (n.flags & ts.NodeFlags.OptionalChain) !== 0;
+    const receiver = checker.getTypeAtLocation(n.expression);
+    const prop = name === null ? undefined : checker.getPropertyOfType(inChain ? checker.getNonNullableType(receiver) : receiver, name);
     declared = prop === undefined ? undefined : checker.getTypeOfSymbol(prop);
+    if (inChain && declared !== undefined && checker.getNonNullableType(receiver) !== receiver) {
+      // The chain may have answered `undefined` itself. A property that can
+      // be undefined, too, may have been narrowed behind it.
+      return (
+        !hasArm(declared, ts.TypeFlags.Undefined) &&
+        hasArm(declared, ts.TypeFlags.Null) === hasArm(at, ts.TypeFlags.Null) &&
+        checker.getNonNullableType(declared) === checker.getNonNullableType(at)
+      );
+    }
   }
   return declared !== undefined && declared === at;
+}
+
+/** Is `t`, or a member of the union `t`, of kind `flag`? (`any` and
+ * `unknown` hold every value.) */
+function hasArm(t: ts.Type, flag: ts.TypeFlags): boolean {
+  const parts = t.isUnionType() ? t.getTypes() : [t];
+  return parts.some((p) => (p.flags & (flag | ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0);
 }
 
 export function skipParens(n: ts.Node): ts.Node {
