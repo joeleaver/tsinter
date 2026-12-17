@@ -13,6 +13,7 @@ import {
   SrcLoc,
 } from "../../../ir/nodes.js";
 import { pureReemittable } from "../exprs/operands.js";
+import { refuseThenableValue } from "../thenables/settle.js";
 import type { NewOfIdentifier } from "./new-callee.js";
 
 // `new AsyncLocalStorage()` and `new Promise(executor)`. Undefined when the
@@ -40,6 +41,7 @@ export function lowerAlsOrPromiseNew(
   if (symbol?.name === "Promise" && L.isStdlibSymbol(symbol)) {
     const type = L.irTypeOf(expr);
     if (type.kind !== "promise") L.badType(expr, L.typeOf(expr));
+    refuseThenableValue(L, expr, type.inner);
     const args = expr.arguments ?? [];
     if (args.length !== 1) {
       L.unsupported("SC1090", expr, "Promise construction without an executor");

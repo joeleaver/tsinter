@@ -70,6 +70,7 @@ export const exprDispatchPart = {
       case "%async.settled":
       case "%async.settledUnion":
       case "newPromise":
+      case "asyncDelegate":
       case "promiseWithResolvers":
       case "optChain":
       case "chainRecv":
@@ -246,6 +247,7 @@ export const exprDispatchPart = {
       case "jsFits":
       case "jsUnview":
       case "jsViewOfClass":
+      case "jsHoldsPromise":
       case "slotUndef":
       case "isUndef":
       case "arrHasUndef":

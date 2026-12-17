@@ -288,6 +288,7 @@ export function validateFunction(
       case "genResume":
       case "awaitUnionExpr":
       case "newPromise":
+      case "asyncDelegate":
       case "promiseWithResolvers":
       case "jsMarshal":
       case "jsOp":
@@ -296,6 +297,7 @@ export function validateFunction(
       case "jsFits":
       case "jsUnview":
       case "jsViewOfClass":
+      case "jsHoldsPromise":
       case "jsBridgePromise":
         checkAsyncJsExprs(cx, e);
         return;

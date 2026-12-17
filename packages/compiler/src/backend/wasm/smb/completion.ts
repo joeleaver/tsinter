@@ -28,6 +28,12 @@ export const smbCompletionPart = {
    * the completion OP itself differs, never the surrounding logic. */
   completion(value: IrExpr | null): WStmt[] {
     const out: WStmt[] = [];
+    if (value?.kind === "asyncDelegate") {
+      return [
+        { kind: "%async.delegate", promise: this.get(PROMISE_FIELD, this.promiseType), executor: widenExpr(value.executor), settles: value.type, loc: value.loc },
+        this.ret(),
+      ];
+    }
     const settle = (v: WExpr | null, loc: SrcLoc): WStmt =>
       this.genType !== null
         ? { kind: "%gen.complete", gen: this.genRef(), value: v, loc }
@@ -70,6 +76,9 @@ export const smbCompletionPart = {
   completeOrPark(state: number, value: IrExpr | null): WStmt[] {
     const entry = this.finallyOf[state] ?? -1;
     if (entry < 0) return this.completion(value);
+    // The finally would run before the thenable is called, and a parked
+    // return holds a value, not a delegation (the frontend refuses it).
+    if (value?.kind === "asyncDelegate") this.decline("fn:async:delegate-through-finally");
     this.pendingFields();
     const out: WStmt[] = [];
     if (this.fn.returnType.kind === "void") {

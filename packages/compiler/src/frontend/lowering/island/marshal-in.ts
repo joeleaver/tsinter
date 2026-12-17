@@ -23,6 +23,7 @@ import { PoisonError } from "../lower-errors.js";
 import { boxFactsOf, evaluatedOnce, fnDefinitionOf } from "../fn-box-facts.js";
 import { esFuncNameOf } from "../fn-names.js";
 import { regexCrossingChecked } from "../regex/crossing.js";
+import { crossesGivingThenable } from "../thenables/island.js";
 
 /** Marshal a static value into the island (--dynamic): primitives by
    * value, JSON-safe composites as a deep copy (the documented aliasing
@@ -160,7 +161,8 @@ import { regexCrossingChecked } from "../regex/crossing.js";
     // boundary recitation.
     if (
       e.type.kind === "func" &&
-      !canMarshalTypedFuncIntoIsland(e.type, (id) => L.shapes.get(id), (id) => L.unions.get(id))
+      !canMarshalTypedFuncIntoIsland(e.type, (id) => L.shapes.get(id), (id) => L.unions.get(id)) &&
+      !crossesGivingThenable(L, e.type)
     ) {
       const diagsBefore = L.diags.length;
       try {

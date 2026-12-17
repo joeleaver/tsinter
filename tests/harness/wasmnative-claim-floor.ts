@@ -1316,4 +1316,10 @@ export const CLAIM_FLOOR: readonly string[] = [
   // Narrowing unit N4b: `&&` of a union, writes and destructuring on a
   // record union's shared member, JSON of `T | undefined`.
   "3210-union-value-lowerings.ts",
+  // PromiseLike<T> and hand-written thenables (types/thenable-slot.ts).
+  "3230-thenable-await-return.ts",
+  "3231-promiselike-slots.ts",
+  "3232-promiselike-hooks.ts",
+  "3233-promiselike-global.ts",
+  "3234-thenable-task-wait.ts",
 ];

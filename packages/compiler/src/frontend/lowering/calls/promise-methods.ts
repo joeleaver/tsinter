@@ -23,6 +23,8 @@ import { jsFuncNameOf } from "../fn-names.js";
 import { isGlobalUndefined } from "../exprs/undef-values.js";
 import { undefFenceGuard } from "../exprs/undef-guards.js";
 import { markJsvalHandlerParams, PROMISE_HANDLER_UNDEF } from "./promise-handlers.js";
+import { canFulfilThenable, thenableSlotOf } from "../../types/thenable-slot.js";
+import { lowerPromiseThenBoth, lowerThenableThen, settleWithHandlerResult } from "../thenables/then-call.js";
 
 /** `p.then(f)` / `p.catch(handler)` / `p.finally(cb)` — fiber-level
    * DESUGARS. Each synthesizes a small async wrapper (lifted like a
@@ -85,6 +87,10 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
     // type is the receiver's truth. Direct `import("./m").then(...)`
     // spells the same promise with no binding at all.
     if (!recvT && L.dynamic) recvT = islandPromiseStorageTypeOf(L, access.expression);
+    if (recvT !== null && member === "then") {
+      const thenable = recvT.kind === "union" ? thenableSlotOf(L, recvT) : null;
+      if (thenable !== null) return lowerThenableThen(L, call, access, thenable);
+    }
     if (recvT?.kind !== "promise") return null;
     if (!L.isStdlibMember(access)) return null;
     const loc = locOf(call);
@@ -105,6 +111,9 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
     const passthrough =
       call.arguments.length === 0 ||
       (call.arguments.length === 1 && isAbsentHandler(call.arguments[0]));
+    if (member === "then" && call.arguments.length === 2 && canFulfilThenable(recvT.inner)) {
+      return lowerPromiseThenBoth(L, call, L.lowerExpr(access.expression));
+    }
     if (call.arguments.length !== 1 && !passthrough) {
       L.noLowering(
         `${member} with ${call.arguments.length} arguments`,
@@ -341,22 +350,7 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
           type: cb.type.ret,
           loc,
         };
-        // The handler's result: promise returns are ADOPTED exactly like
-        // `return p` in any async body (Lowerer.adoptPromise — the spec's
-        // thenable job, then the await, which re-throws rejections);
-        // everything else coerces into R.
-        if (R.kind === "void") {
-          if (handlerCall.type.kind === "promise") {
-            body.push({ kind: "exprStmt", expr: L.adoptPromise(handlerCall), loc });
-          } else {
-            body.push({ kind: "exprStmt", expr: handlerCall, loc });
-          }
-          body.push({ kind: "return", value: null, loc });
-        } else if (handlerCall.type.kind === "promise" && R.kind !== "promise") {
-          body.push({ kind: "return", value: L.coerceInto(call, L.adoptPromise(handlerCall), R), loc });
-        } else {
-          body.push({ kind: "return", value: L.coerceInto(call, handlerCall, R), loc });
-        }
+        body.push(...settleWithHandlerResult(L, call, handlerCall, R));
         const ctx = L.ctx;
         const lifted: IrFunction = {
           name: fnName,

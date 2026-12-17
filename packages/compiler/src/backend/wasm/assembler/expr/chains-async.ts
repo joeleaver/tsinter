@@ -223,6 +223,11 @@ export const exprChainsAsyncPart = {
         this.emitNewPromise(e);
         return;
 
+      /** Only a `return`'s value, which completion() turns into
+       * `%async.delegate` before any expression is walked. */
+      case "asyncDelegate":
+        throw new Error("asyncDelegate outside an async function's return");
+
       /** `Promise.withResolvers<T>()`: exactly newPromise's pieces without
        * an executor — one mint and the SAME interned settler closures,
        * assembled into the frontend's `{ promise, resolve, reject }`

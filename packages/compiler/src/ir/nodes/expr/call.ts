@@ -97,6 +97,14 @@ export type IrExprCall =
    * the executor synchronously with a resolve closure; an executor throw
    * rejects the promise (JS-exact). Result +1. */
   | { kind: "newPromise"; executor: IrExpr; type: IrType; loc: SrcLoc }
+  /** The value of a `return` in an async function whose own promise is
+   * RESOLVED WITH something only a `then` call can settle (a hand-written
+   * thenable): the executor gets the resolve and reject closures of the
+   * function's own promise, newPromise's contract over a promise that
+   * already exists, and the function ends without settling it. Only as a
+   * `return`'s whole value, outside any try that has a finally. `type` is
+   * the function's return type; no value is ever produced. */
+  | { kind: "asyncDelegate"; executor: IrExpr; type: IrType; loc: SrcLoc }
   /** `Promise.withResolvers<T>()`: a pending promise plus its runtime
    * resolve/reject closures (the newPromise pieces without an executor),
    * assembled into the record `{ promise, resolve, reject }` — `type` is

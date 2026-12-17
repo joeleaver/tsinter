@@ -13,6 +13,7 @@ import {
 } from "../../../ir/nodes.js";
 import { unitOnlyUnion } from "../../types/type-queries.js";
 import { dtsAwaitedResult } from "../lower-dts.js";
+import { promiseOfThenable, refuseOtherThenable } from "../thenables/settle.js";
 
 /** `await x`. Undefined for any other expression. */
 export function lowerAwaitExpr(L: Lowerer, expr: ts.Expression, loc: SrcLoc): IrExpr | undefined {
@@ -24,7 +25,9 @@ export function lowerAwaitExpr(L: Lowerer, expr: ts.Expression, loc: SrcLoc): Ir
       // boundary for malformed/upstream ASTs.
       L.unsupported("SC1090", expr, "top-level await (await outside async functions)");
     }
-    const value = L.lowerExpr(expr.expression);
+    let value = L.lowerExpr(expr.expression);
+    value = promiseOfThenable(L, expr, value) ?? value;
+    if (value.type.kind !== "promise") refuseOtherThenable(L, expr.expression, L.typeOf(expr.expression), value.type, "awaiting");
     // A promise-or-absent union (`Promise<T> | undefined` values, calls
     // of `(...) => Promise<void> | void` callbacks): the await handles
     // both arms — the promise arm parks like any await, a unit arm takes

@@ -15,6 +15,7 @@ import { onlyStubTouches } from "../stub-builtins.js";
 import { scopeEntryFences, blockBodyOf } from "./fn-decls.js";
 import type { ParamShape } from "./params.js";
 import { appendImplicitUndefinedReturn } from "./signatures.js";
+import { isThenableMethod } from "../thenables/literal.js";
 
 /** Signature checks + param shapes + IR func type for any lambda-like
    * node. The func type's params are the ABI types, so a lambda with
@@ -29,7 +30,7 @@ import { appendImplicitUndefinedReturn } from "./signatures.js";
     ) {
       L.unsupported("SC1071", node, "async generators (async function*)");
     }
-    if (node.typeParameters) {
+    if (node.typeParameters && !isThenableMethod(node)) {
       // Generic function-like forms monomorphize only where a static home
       // exists: top-level generic function declarations, generic methods
       // (class and object-literal), and module-scope never-reassigned
@@ -387,14 +388,16 @@ function lowerLambdaInner(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpres
             body = [voidTernary];
           } else {
             let value = L.lowerExpr(bodyExpr);
+            const delegated = L.resolvedByThenable(bodyExpr, value);
             // `async (): Promise<void> => p`: the function's promise is
             // RESOLVED with p, so it adopts p (Lowerer.adoptPromise) —
             // dropping the value would settle before p does.
             if (isAsync && value.type.kind === "promise") value = L.adoptPromise(value);
-            body = value.kind === "unitLit" ? [] : [{ kind: "exprStmt", expr: value, loc: locOf(node.body!) }];
+            body = delegated !== null ? [{ kind: "return", value: delegated, loc: locOf(node.body!) }] : value.kind === "unitLit" ? [] : [{ kind: "exprStmt", expr: value, loc: locOf(node.body!) }];
           }
         } else {
           let value = L.lowerExpr(bodyExpr);
+          const delegated = L.resolvedByThenable(bodyExpr, value);
           // An async concise body whose value is itself a promise
           // (`async () => p`): the async machinery RESOLVES the returned
           // thenable into the function's own promise — lowerReturnValue's
@@ -403,7 +406,9 @@ function lowerLambdaInner(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpres
             value = L.adoptPromise(value);
           }
           body =
-            value.type.kind === "void" && L.wrappedUndefined(bodyReturn, locOf(node.body!))
+            delegated !== null
+              ? [{ kind: "return", value: delegated, loc: locOf(node.body!) }]
+              : value.type.kind === "void" && L.wrappedUndefined(bodyReturn, locOf(node.body!))
               ? [{ kind: "exprStmt", expr: value, loc: locOf(node.body!) }]
               : [
                   {

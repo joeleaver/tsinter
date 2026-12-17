@@ -116,6 +116,15 @@ export const stmtSeamsPart = {
         code.call(this.proms.settle());
         return;
 
+      case "%async.delegate": {
+        const own = this.acquireScratch(this.proms.promRef());
+        this.walkExpr(s.promise);
+        code.localSet(own);
+        this.emitExecutorCall(own, s.executor, "expr:asyncDelegate", s.loc);
+        this.releaseScratch(this.proms.promRef(), own);
+        return;
+      }
+
       /** Reject my own promise with a caught snapshot: the three slots
        * move over unread — a rejection payload IS a thrown payload. */
       case "%async.reject": {

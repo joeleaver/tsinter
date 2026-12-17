@@ -162,6 +162,9 @@ export type IrExprLibIsland =
    * `className` (subclasses included)? `type` is bool; never throws. The
    * dynamic side of `v instanceof C` for a program class C (class-views.ts). */
   | { kind: "jsViewOfClass"; value: IrExpr; className: string; type: IrType; loc: SrcLoc }
+  /** Does the dynamic value hold a promise? `type` is bool; never throws. A
+   * jsUnview into a promise<void> then answers that promise itself. */
+  | { kind: "jsHoldsPromise"; value: IrExpr; type: IrType; loc: SrcLoc }
   /** Unit U2b (docs/design/dynamic-values.md §4.3 step 2): does the island
    * value `value` fit the typed composite `target` EXACTLY — every record
    * holding exactly its type's keys, in the order the typed record lists
