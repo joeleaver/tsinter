@@ -109,9 +109,26 @@ const OVERLAY: Row[] = [
   },
 ].map((r) => ({ ...r, narrowingOverlay: true as const }));
 
+/* `this.items = this.first` narrows the field, a call in the loop replaces it
+ * and tsc keeps the narrowing: without the overlay the read of it stops by
+ * name (S122); with it the read is Node's. */
+const STALE = `class Queue {
+  items: number[] | string[] = []; readonly first: number[] = [1, 2];
+  swap(): void { this.items = ['other']; }
+  run(): void {
+    this.items = this.first;
+    const seen: (() => number | string)[] = [];
+    for (const v of this.items as number[] | string[]) { seen.push(() => v); if (this.first.length < 4) this.first.push(this.first.length * 10); this.swap(); }
+    console.log(seen.map((f) => f()).join()); console.log(this.items.length);
+  }
+}
+new Queue().run();`;
+ROWS.push({ id: "stale-length", src: STALE, fence: { text: /^tsinter: unsupported: a value narrowed to one member of a union holds another member .*SC1100/, stdout: "1,2,20,30\n" } });
+OVERLAY.push({ id: "overlay-stale-length", src: STALE, narrowingOverlay: true as const });
+
 for (const backend of ["wasm", "wasm-native"] as const) {
   describe(`reads of a union of arrays (${backend})`, () => {
-    for (const row of [...ROWS, ...ROWS.filter((r) => r.refuses === undefined).map((r) => ({ ...r, id: `${r.id}-overlay`, narrowingOverlay: true as const })), ...OVERLAY]) {
+    for (const row of [...ROWS, ...ROWS.filter((r) => r.refuses === undefined && r.fence === undefined).map((r) => ({ ...r, id: `${r.id}-overlay`, narrowingOverlay: true as const })), ...OVERLAY]) {
       test(row.id, () => check(row, backend), 120_000);
     }
   });
