@@ -485,7 +485,8 @@ export const exprUnionsPart = {
         // The unionDisc generalization: per arm, a statically-resolved
         // answer at the JOIN type — a declared literal field reads its
         // slot (wrapping an arm-typed answer into the join), a unit arm
-        // answers the join's interned undefined arm, and anything else
+        // throws Node's TypeError (the checker took it for narrowed away,
+        // and the value came to hold it since), and anything else
         // (a runtime key, or a literal touching only an arm's overflow
         // map) rides the SAME %w.rkg helper a single-record keyed read
         // uses — recordKeyGetHelper already does declared-then-overflow-
@@ -501,18 +502,16 @@ export const exprUnionsPart = {
         const resultUnionId = e.type.kind === "union" ? e.type.unionId : null;
         const literal = e.key.kind === "strLit" ? e.key.value : null;
         type ArmPlan =
-          | { kind: "unit"; global: number }
+          | { kind: "null" }
           | { kind: "read"; struct: number; rec: number; field: number; wrap: { tag: number; struct: number } | null }
           | { kind: "keyed"; struct: number; helper: number };
-        const plan: ArmPlan[] = [];
+        const plan: ({ tag: number } & ArmPlan)[] = [];
         for (let i = 0; i < def.arms.length; i++) {
           const armT = def.arms[i]!;
           if (isUnitType(armT)) {
-            // The optional-chain tail's short-circuit: undefined.
-            if (resultUnionId === null) throw new Error("unionKeyGet unit arm without a union result");
-            const utag = this.undefinedArmTag(resultUnionId);
-            if (utag < 0) throw new Error("unionKeyGet unit arm without an undefined result arm");
-            plan.push({ kind: "unit", global: this.unions.undefGlobal() });
+            // Undefined is the chain's cold end, whatever the union's arms
+            // (unions.ts's header).
+            if (armT.kind === "nullT") plan.push({ tag: boxTag(def.arms, i), kind: "null" });
             continue;
           }
           if (armT.kind === "array") {
@@ -537,7 +536,7 @@ export const exprUnionsPart = {
               code.unreachable();
               return;
             }
-            plan.push({ kind: "keyed", struct: st2, helper });
+            plan.push({ tag: i, kind: "keyed", struct: st2, helper });
             continue;
           }
           const info = this.recordInfo(armT.shapeId, e.loc, false);
@@ -549,7 +548,7 @@ export const exprUnionsPart = {
           const field = info.fieldIndex.get(declared.name);
           if (field === undefined) throw new Error(`unionKeyGet field ${declared.name} not on shape ${armT.shapeId}`);
           if (typeEquals(declared.type, e.type)) {
-            plan.push({ kind: "read", struct: st, rec: info.struct, field, wrap: null });
+            plan.push({ tag: i, kind: "read", struct: st, rec: info.struct, field, wrap: null });
             continue;
           }
           if (resultUnionId === null || isUnitType(declared.type)) {
@@ -562,7 +561,7 @@ export const exprUnionsPart = {
             code.unreachable();
             return;
           }
-          plan.push({ kind: "read", struct: st, rec: info.struct, field, wrap: { tag: wtag, struct: wstruct } });
+          plan.push({ tag: i, kind: "read", struct: st, rec: info.struct, field, wrap: { tag: wtag, struct: wstruct } });
         }
         const u = this.acquireScratch(this.unions.baseRef());
         this.walkExpr(e.value);
@@ -585,13 +584,13 @@ export const exprUnionsPart = {
         code.localGet(u);
         code.structGet(this.unions.base(), 0);
         code.localSet(t);
-        for (const [i, p] of plan.entries()) {
+        for (const p of plan) {
           code.localGet(t);
-          code.i32Const(i);
+          code.i32Const(p.tag);
           code.i32Eq();
           this.openIfResult(rt);
-          if (p.kind === "unit") {
-            code.globalGet(p.global);
+          if (p.kind === "null") {
+            this.emitNullRead(literal ?? { local: keyLocal });
           } else if (p.kind === "read") {
             code.localGet(u);
             code.refCast(p.struct);
