@@ -1,50 +1,87 @@
-// GH #627: a spread literal crossing into an `any` slot holds its members
-// in hidden locals when its key order is not its evaluation order. Where
-// console.log takes the literal, the crossing is built by a pass over the
-// finished functions, so each place a literal can stand is tried here.
+// GH #627: `{ ...base }` lists its members in canonical order and Node in
+// base's own order, so a crossing into dynamic code holds them in hidden
+// locals. An array literal in an `unknown` slot, and a copy of a JSON value,
+// cross in a pass over the finished functions (islandViewPass), which must
+// declare those locals in whichever function holds the literal.
 const base = { port: 80, host: "x" };
-const extra = { zed: 1, host: "h", abc: [1, 2] };
-// top level
-console.log({ ...base, host: "t" });
-const top: any = { ...extra, host: "o", port: 3 };
-console.log(top, Object.keys(top));
-// class field initialisers, static fields, constructor-less subclass
-class A {
-  f: any = { ...base, host: "field" };
-  static s: any = { ...extra, zed: 9 };
-  #p: unknown = { ...base, port: 1 };
-  p(): unknown { return this.#p; }
+const over = { port: 2, host: "y" };
+type R = { port: number; host: string };
+const parsed = JSON.parse('{"host":"j"}') as R;
+function show(x: unknown, n: number = 0): number { console.log(x, n); return n; }
+{ // top level
+  show([{ ...base }]);
 }
-class B extends A { g: any = { ...extra, abc: [3] }; }
-console.log(new A().f, A.s, new A().p());
-const b = new B();
-console.log(b.f, b.g);
-// default parameters
-function d(x: any = { ...base, host: "def" }, y: unknown = { ...extra, host: "yy" }): void { console.log(x, y); }
-d(); d(1); d(1, 2);
-const arrow = (x: any = { ...base, port: 7 }) => x;
-console.log(arrow());
-class M {
-  q: any;
-  constructor(q: any = { ...base, host: "ctor" }) { this.q = q; }
-  m(x: any = { ...base, host: "m" }): any { return x; }
+{ // a copy of a JSON value
+  const c = { ...base, ...parsed }; console.log(c, c.port);
 }
-console.log(new M().m(), new M().q);
-// generics, twice
-function g<T>(v: T): any { const o = { ...base, host: "g" }; console.log(o, { ...base, host: "g2" }); return v; }
+// instance fields
+class A1 { f: any = [{ ...base }]; g: number = show([{ ...base }]); }
+show(new A1().f, new A1().g);
+// static field and block
+class A2 { static s: unknown = [{ ...base }]; static { const c = { ...base, ...parsed }; console.log(c, c.port); } }
+show(A2.s);
+// static field
+class A3 { static s: unknown = [{ ...base }]; }
+show(A3.s);
+// private field
+class A4 { #p: unknown = [{ ...base }]; p(): unknown { return this.#p; } }
+show(new A4().p());
+// subclass without a constructor
+class A5 { f: unknown = [{ ...base }]; }
+class B5 extends A5 { g: unknown = [{ ...over }]; }
+const b5 = new B5(); show(b5.f); show(b5.g);
+{ // default parameter
+  function d(x: unknown = [{ ...base }]): void { show(x); }
+  d(); d(1);
+}
+{ // arrow
+  const a = (x: unknown = [{ ...base }]): unknown => x;
+  show(a());
+}
+// constructor and method defaults
+class M6 { q: unknown; constructor(q: unknown = [{ ...base }]) { this.q = q; } m(x: unknown = [{ ...base }]): unknown { return x; } }
+show(new M6().q); show(new M6().m());
+// generic
+function g<T>(v: T): T { show([{ ...base }]); const c = { ...base, ...parsed }; console.log(c, c.port); return v; }
 g(1); g("a");
-// two in one function, nested, in a loop, a closure, a generator, async
-for (let i = 0; i < 2; i++) console.log({ ...base, host: "l" + i }, [{ ...base, host: "n" }], { k: { ...extra, zed: i } });
-async function as(): Promise<void> { const o: any = { ...base, port: await Promise.resolve(5) }; console.log(o, { ...extra, zed: await Promise.resolve(6) }); }
-// evaluation order and overrides
-function say(n: number): number { console.log("ev", n); return n; }
-const ev: any = { ...extra, zed: say(1), b: say(2), host: String(say(3)) };
-console.log(ev);
-switch (base.port) { case 80: console.log({ ...base, host: "sw" }); }
-as();
-const h = [1, 2].map((n) => { const o: any = { ...base, port: n }; console.log(o); return n; });
-function* gen(): Generator<number> { console.log({ ...base, host: "y" }); yield 1; console.log({ ...extra, abc: [0] }); yield 2; }
-for (const v of gen()) console.log(v, h.length);
-let tern: any;
-if (base.port > 1) tern = { ...base, host: "c" };
-console.log(tern);
+{ // loop
+  for (let i = 0; i < 2; i++) { show([{ ...base }], i); const c = { ...base, ...parsed }; console.log(c, c.port); }
+}
+{ // closure
+  const n = [1, 2].map((v) => { show([{ ...base }], v); const c = { ...base, ...parsed }; console.log(c, c.port); return v; }); console.log(n);
+}
+{ // generator
+  function* gen(): Generator<number> { show([{ ...base }]); yield 1; const c = { ...base, ...parsed }; console.log(c, c.port); }
+  for (const v of gen()) console.log(v);
+}
+{ // async
+  async function f(): Promise<void> { show([{ ...base }], await Promise.resolve(5)); const c = { ...base, ...parsed }; console.log(c, c.port); }
+  f();
+}
+{ // switch
+  switch (base.port) { case 80: show([{ ...base }]); }
+}
+{ // evaluation order
+  const say = (n: number): number => { console.log("ev", n); return n; };
+  show([{ ...base, b: say(1), a: say(2) }, { ...over, port: say(3) }]);
+}
+// getter
+class G7 { get v(): number { return show([{ ...base }]); } }
+console.log(new G7().v);
+{ // catch
+  try { throw new Error("e"); } catch { show([{ ...base }]); } finally { show([{ ...base }]); }
+}
+{ // object method
+  const o = { m(): void { show([{ ...base }]); } };
+  o.m();
+}
+{ // conditional
+  const t: unknown = base.port > 1 ? [{ ...base }] : 1; show(t);
+}
+{ // short circuit
+  const t = base.port > 1 && show([{ ...base }]); console.log(t);
+}
+{ // return
+  function r(): unknown { return [{ ...base }]; }
+  show(r());
+}
