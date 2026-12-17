@@ -3888,6 +3888,12 @@ const TIER_FLOOR: string[] = [
   "3204-symbol-string-call.ts",
   "3205-dyn-add-toprimitive-symbol-bigint.ts",
   "3206-dyn-number-hint-symbol-bigint.ts",
+  // GH #627: a fresh literal's symbols lift into an `any` slot by
+  // reference; GH #623: join's `any` separator is ToString'd at run time.
+  "3207-any-literal-symbols.ts",
+  "3208-join-dynamic-separator.ts",
+  // GH #627: spread literals into `any` from every place a literal stands.
+  "3213-spread-literal-any-places.ts",
   // GH #613: a flatMap callback's any/unknown result flattens when the
   // value is an array.
   "3214-flatmap-dynamic-result.ts",
