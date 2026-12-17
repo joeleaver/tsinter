@@ -15,6 +15,7 @@ import { locOf } from "../../program.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { PoisonError } from "../lower-errors.js";
 import { spreadFieldPresent } from "./holes.js";
+import { copyAddedKeys, refuseAddedKeys } from "../rest-keys.js";
 import { literalComputedKey, propNameText } from "./object-literal-keys.js";
 import { refuseSpreadDrop, fenceAccessorSpreadSource, conditionalSpreadOf } from "./object-literal-members.js";
 import { pureReemittable } from "./operands.js";
@@ -118,7 +119,10 @@ export function lowerSpreadMember(L: Lowerer, cx: ObjectLiteralBuild, prop: ts.S
         for (const lf of L.shapes.get(lt.shapeId)?.fields ?? []) {
           const tt = fieldTypes.get(lf.name);
           const sf = srcShape.fields.find((x) => x.name === lf.name);
-          if (tt !== undefined && sf !== undefined && !typeEquals(sf.type, tt) && L.widthLiftPlan(sf.type, tt) === null) laterNames.add(lf.name);
+          if (tt !== undefined && sf !== undefined && !typeEquals(sf.type, tt) && L.widthLiftPlan(sf.type, tt) === null) {
+            if (lf.added === true || sf.added === true) refuseAddedKeys(L, prop, "where a later spread has the same key at another type");
+            laterNames.add(lf.name);
+          }
         }
       }
       continue;
@@ -143,6 +147,7 @@ export function lowerSpreadMember(L: Lowerer, cx: ObjectLiteralBuild, prop: ts.S
       if (entry !== null) fields.push(entry);
     }
   }
+  if (type.kind === "record") copyAddedKeys(L, srcType, type, laterNames);
   for (const f of srcShape.fields) {
     if (laterNames.has(f.name)) continue;
     const targetType = fieldTypes.get(f.name);
@@ -151,6 +156,8 @@ export function lowerSpreadMember(L: Lowerer, cx: ObjectLiteralBuild, prop: ts.S
     // this is a shape that dropped a key its checker type keeps:
     // Node's object would have the key, and dropping it silently
     // would be a wrong answer (GH #148) — refused by name.
+    // (an added key asks for a slot instead: copyAddedKeys)
+    if (!targetType && f.added === true) continue;
     if (!targetType) refuseSpreadDrop(L, prop, f.name, type);
     const lift = typeEquals(f.type, targetType)
       ? null

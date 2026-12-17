@@ -2,6 +2,7 @@
  * switches (LowerOptions), one pass's configuration (LowererMode), and
  * the result (LowerResult) with its statement statistics (LowerStats,
  * and stmtUsesIsland, which classifies a lowered statement for them). */
+import type { RestKeys } from "./rest-keys.js";
 import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import type { NarrowingAssertStats } from "./narrowing-assert.js";
@@ -186,6 +187,9 @@ export interface LowererMode {
    * pass's Object.defineProperty onto an index-signature record named
    * (record-attrs/live.ts): their shapes take the keyed layout. */
   keyedLive?: ReadonlySet<string>;
+  /** GH #307 (rest-keys.ts): the pass whose object rests asked for slots
+   * for a subclass's keys, and the slots; this pass lowers with them. */
+  restKeys?: RestKeys | null;
   /** LowerOptions.narrowingAssert / narrowingOverlay: the analysis'
    * facts, for the emit passes only (discovery's IR is discarded). */
   narrowingFacts?: NarrowingFacts | null;

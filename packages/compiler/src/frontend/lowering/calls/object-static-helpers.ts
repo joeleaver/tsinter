@@ -1,5 +1,6 @@
 /* Helpers of the Object.* static calls (calls/object-static*.ts): keys over
  * records, Object.assign, Object.is over disjoint kinds. */
+import { refuseAddedKeysCopy } from "../rest-keys.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import {
@@ -317,6 +318,7 @@ import { accessorMemberOrder } from "../accessor-members.js";
  * nested composites by reference — where the checked-dynamic conversion
  * would deep-copy them. */
 export function assignSourceDyn(L: Lowerer, src: IrExpr, node: ts.Node): IrExpr {
+  refuseAddedKeysCopy(L, src.type, node);
   // (--dynamic: the source's view, as main built it; the one dynamic world
   // without the flag keeps main's checked-dynamic source conversion.)
   if (L.engine && isTypedComposite(L, src.type)) {

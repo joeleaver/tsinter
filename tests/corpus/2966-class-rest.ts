@@ -1,6 +1,5 @@
-// GH #307: an object rest of a class instance is the static class's fields.
-// An instance that owns no more is exact, and so is one of a wider subclass
-// whose rest only gives up the fields it has, or is taken at its own class.
+// GH #307: an object rest of a class instance is every field the pattern
+// leaves, the ones a subclass adds included, in the instance's key order.
 class Shape {
   id = 1;
   name = "shape";
@@ -42,3 +41,30 @@ for (const s of [new Shape(), new Plain(), new Sized()]) narrowed(s);
 const loose: any = new Sized();
 const { id, ...left } = loose;
 console.log(id, left);
+
+class Named extends Shape {
+  label = "L";
+  size = "big";
+  #secret = 1;
+  get secret(): number {
+    return this.#secret;
+  }
+}
+class Deep extends Sized {
+  constructor(public tags: string[]) {
+    super();
+  }
+}
+const all: Shape[] = [new Shape(), new Sized(), new Named(), new Deep(["t"])];
+all.forEach(show);
+
+const without = ({ id, ...rest }: Shape): { name: string } => rest;
+for (const s of all) {
+  const rest = without(s);
+  const copy = { ...rest, last: 0 };
+  const { name: n, ...others } = rest;
+  console.log(copy, n, others, "size" in copy);
+}
+let target: { id: number };
+let name: string;
+for ({ name, ...target } of all) console.log(name, target);

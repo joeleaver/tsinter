@@ -67,6 +67,7 @@ import { lwMembersPart } from "./lowererb/members.js";
 import { lwBuiltinNamespacesPart } from "./lowererb/builtin-namespaces.js";
 import { lwStdlibPart } from "./lowererb/stdlib.js";
 import { LowererTypeState } from "./lowererb/type-state.js";
+import { adoptRestKeys } from "./rest-keys.js";
 
 /* ── the island boundary, in one voice ────────────────────────────────
  * Whether a value can cross between the static world and the island is
@@ -176,6 +177,7 @@ export class Lowerer extends LowererTypeState {
     this.exactSites = mode.exactSites ?? new Set();
     this.armFailures = mode.armFailures ?? new Map();
     this.checker = program.getTypeChecker();
+    if (mode.restKeys) adoptRestKeys(this, mode.restKeys);
     this.typeCtx = {
       checker: this.checker,
       shapes: this.shapes,

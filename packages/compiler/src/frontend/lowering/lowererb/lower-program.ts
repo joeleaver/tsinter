@@ -19,6 +19,7 @@ import { recordAttrsPass } from "../record-attrs/writes.js";
 import { hybridWritePass } from "../record-order/hybrid-writes.js";
 import { ENTRY_NAME, type LowerResult } from "../lower-api.js";
 import { PoisonError } from "../lower-errors.js";
+import { completeAddedKeys } from "../rest-keys.js";
 import { lowerProtoMethods, stampProtoMethods } from "../proto-literal/methods.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -177,6 +178,7 @@ export const lwLowerProgramPart = {
     // from the shared object refuses by name.
     {
       const liftedBefore = this.liftedFns.length;
+      completeAddedKeys(this, functions);
       widthCopyPass(this, functions);
       // (Its deferred fences in compiled npm JavaScript intern helpers.)
       functions.push(...this.liftedFns.slice(liftedBefore));

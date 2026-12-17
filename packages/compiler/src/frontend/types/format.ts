@@ -90,7 +90,7 @@ function formatIrTypeInner(t: IrType, shapes: ShapeRegistry, unions: UnionRegist
           const byIndex = [...shape.fields].sort((a, b) => Number(a.name) - Number(b.name));
           return `[${byIndex.map((f) => formatIrType(f.type, shapes, unions, seen)).join(", ")}]`;
         }
-        const members = shape.fields.map((f) => {
+        const members = shape.fields.filter((f) => f.added !== true).map((f) => {
           // Accessor slots print in TS's accessor spelling, not the
           // reserved '%'-field encoding.
           const slot = accessorSlotProp(f.name);

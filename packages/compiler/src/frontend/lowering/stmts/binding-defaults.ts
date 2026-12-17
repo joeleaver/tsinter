@@ -3,8 +3,9 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { noteRecordRest } from "../class-rest.js";
+import { copyAddedKeys } from "../rest-keys.js";
 import { orderNoteCopy } from "../record-order/copies.js";
-import { BOOL, DYN, F64, IrExpr, IrStmt, IrType, UNDEFINED_T, accessorSlotProp, isUnitType, shapeFieldCopy, typeEquals } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, IrExpr, IrRecordShape, IrStmt, IrType, UNDEFINED_T, accessorSlotProp, isUnitType, shapeFieldCopy, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { mayHoldSlotUndef, undefinedAsAbsent } from "../exprs/undef-values.js";
 import { patternBindingType } from "./destructure-common.js";
@@ -259,7 +260,7 @@ import { patternBindingType } from "./destructure-common.js";
   export function objectRestValue(L: Lowerer, el: ts.BindingElement,
     srcRef: () => IrExpr,
     srcType: IrType & { kind: "record" },
-    shape: { fields: readonly { name: string; type: IrType; optional?: true }[]; indexValue?: IrType },): IrExpr {
+    shape: IrRecordShape,): IrExpr {
     const loc = locOf(el);
     const restT = patternBindingType(L, el.name!); // callers skip nameless elisions
     // A DYN rest type is the top-type spelling (`const { ...rest } = src`
@@ -291,15 +292,20 @@ import { patternBindingType } from "./destructure-common.js";
             : "rest bindings over index-signature or accessor shapes (the entries would need overflow packing)",
         );
       }
-      const packed: IrExpr = {
+      // (Added keys, GH #307, keep their source's order.)
+      const added = rem.some((f) => f.added === true);
+      const order = added ? shape.declaredOrder?.filter((n) => rem.some((f) => f.name === n)) : undefined;
+      const packedT: IrType & { kind: "record" } = { kind: "record", shapeId: L.shapes.intern(rem.map((f) => shapeFieldCopy(f)), false, undefined, order) };
+      const plain: IrExpr = {
         kind: "recordLit",
         fields: rem.map((f) => ({
           name: f.name,
           value: { kind: "recordGet", obj: srcRef(), shapeId: srcType.shapeId, field: f.name, spreadCopy: true, type: f.type, loc } as IrExpr,
         })),
-        type: { kind: "record", shapeId: L.shapes.intern(rem.map((f) => shapeFieldCopy(f))) },
+        type: packedT,
         loc,
       };
+      const packed = added ? orderNoteCopy(L, plain, packedT.shapeId, srcRef(), srcType.shapeId, loc) : plain;
       const rest = L.coerceInto(el, packed, DYN);
       return noteRecordRest(L, rest, srcType);
     }
@@ -317,7 +323,9 @@ import { patternBindingType } from "./destructure-common.js";
     if (restShape.indexValue || shape.indexValue) {
       L.unsupported("SC1031", el, "rest bindings over index-signature shapes (the undeclared entries would need overflow packing)");
     }
-    const fields = restShape.fields.map((f) => {
+    copyAddedKeys(L, srcType, restT);
+    // (an added key the source has none of is left out)
+    const fields = restShape.fields.filter((f) => f.added !== true || shape.fields.some((s) => s.name === f.name)).map((f) => {
       if (accessorSlotProp(f.name) !== null) return { name: f.name, value: { kind: "slotUndef", type: f.type, loc } satisfies IrExpr };
       const srcField = shape.fields.find((s) => s.name === f.name);
       if (!srcField) {

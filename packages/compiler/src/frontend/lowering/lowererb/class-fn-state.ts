@@ -9,6 +9,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { ThisAs } from "../this-uses.js";
 import type { IrExpr, IrFunction, IrLocal, IrStmt, IrType } from "../../../ir/nodes.js";
 import type { ClassRest } from "../class-rest.js";
+import type { RestKeyWant } from "../rest-keys.js";
 import type { SpecBinding } from "../dyn-arm-spec.js";
 import { ClassInfo, GenericClassInfo } from "../classes/class-info.js";
 import { MixinFnShape } from "../lower-mixins.js";
@@ -112,6 +113,13 @@ export class LowererClassFnState extends LowererModuleState {
   /** GH #307: an object rest of a RECORD whose IR shows no whole-value use of
    * its source (class-rest.ts noteRecordRest) → that record's type. */
   readonly recordRests = new WeakMap<object, IrType>();
+  /** GH #307 (rest-keys.ts): the slots for a rest's added keys this pass
+   * asks for, the copies of records with added keys it made (from the
+   * source's type to the fresh object's, and the keys copied), and whether it lowers with
+   * added slots at all. */
+  readonly restKeyWants: RestKeyWant[] = [];
+  readonly restKeyFlows: { from: IrType; to: IrType; keys: ReadonlySet<string> }[] = [];
+  restKeysOn = false;
   /** A judged exit's IR node → the key of its contained slot. */
   readonly dynArmExitNodes = new WeakMap<object, string>();
   /** Bindings and parameters holding the dynamic arm. */

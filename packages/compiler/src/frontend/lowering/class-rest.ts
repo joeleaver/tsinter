@@ -1,35 +1,36 @@
 /* Object rest over a class instance (`const { a, ...rest } = inst`).
  *
  * The rest is a fresh record of the static class's own fields. An instance
- * of a SUBCLASS can own more, which JavaScript copies too and the record has
- * no slot for (GH #307). Whether it does is a run-time fact, and whether the
- * program could tell is S125 (b)'s question, so the width-copy pass answers
- * it once the whole program is lowered: classInstanceRestValue notes each
- * rest, and judgeClassRests gives the ones whose missing keys the program
- * could see a guard that stops by name when the instance has such a key
- * (SEMANTICS.md S125's GH #307 amendment). Every other rest is left as it
- * was lowered. */
+ * of a SUBCLASS can own more, which JavaScript copies too (GH #307). The
+ * rest's type cannot name those keys, so where the program could see one the
+ * record's shape is given a slot for it and the program is lowered again
+ * (rest-keys.ts): the rest is then one literal per subclass, in Node's own
+ * key order, picked by the instance's class. Which rests need it is S125
+ * (b)'s question, answered once the whole program is lowered
+ * (class-rest-judge.ts); an instance whose keys still have no slot stops at
+ * the rest by name (SEMANTICS.md S125's GH #307 amendment). A rest whose
+ * missing keys nothing could see is left as it was lowered. */
 import type * as ts from "../ts7/adapter.js";
-import { BOOL, type IrExpr, type IrFunction, type IrType, type SrcLoc } from "../../ir/nodes.js";
-import { fencedValue } from "./class-views.js";
+import type { IrExpr, IrType } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import type { ClassInfo } from "./classes/class-info.js";
 import type { Lowerer } from "./lowerer.js";
-import { destBinding } from "./width-copy-fresh.js";
-import { tkey } from "./width-copy-tables.js";
-import type { Site, WidthCx } from "./width-cx.js";
-import { pairsOf } from "./width-reach.js";
 
 /** A rest's source, kept beside its record literal (`Lowerer.classRests`). */
 export interface ClassRest {
   className: string;
+  /** The keys the pattern's other elements take. */
+  consumed: ReadonlySet<string>;
   /** A read of the instance (pure: the pattern's own temporary). */
   src: IrExpr;
+  /** The fields the static class gives the rest, in key order. */
+  own: readonly string[];
+  /** The literal of the rest for an instance of `sub`, with its fields
+   * `added` too, each of which has a slot in the rest's shape. */
+  literalOf(sub: ClassInfo, added: readonly string[]): RestLit;
 }
 
-/** Is the own field one JavaScript's rest copies (the pattern's other
- * elements take only keys the static class has)? */
-const copied = (name: string): boolean => !name.startsWith("#") && !name.startsWith("%");
+export type RestLit = IrExpr & { kind: "recordLit" };
 
 /** The fresh record for `{ a, ...rest }` over a CLASS-INSTANCE source:
  * JS's CopyDataProperties copies the OWN ENUMERABLE properties — the
@@ -48,8 +49,8 @@ const copied = (name: string): boolean => !name.startsWith("#") && !name.startsW
  * reproduce — fenced. ES-#private fields are own but non-enumerable:
  * JS skips them and so does the packing.
  * The static class's fields are all the instance's unless it is of a
- * SUBCLASS that declares more: those keys the record cannot hold, so the
- * record is noted here and judgeClassRests (GH #307) guards it. */
+ * SUBCLASS that declares more: the rest is noted here for judgeClassRests,
+ * which rewrites it once every class of the program is known. */
 export function classInstanceRestValue(L: Lowerer, blame: ts.Node,
   srcRef: () => IrExpr,
   srcType: IrType & { kind: "object" },
@@ -80,9 +81,10 @@ export function classInstanceRestValue(L: Lowerer, blame: ts.Node,
   if (restShape.indexValue || restShape.tuple) {
     L.unsupported("SC1031", blame, "rest bindings over index-signature shapes (the undeclared entries would need overflow packing)");
   }
-  const remaining = info.def.fields.filter((f) => copied(f.name) && !consumed.has(f.name));
+  const remaining = info.def.fields.filter((f) => copiedByRest(f.name) && !consumed.has(f.name));
+  const declared = restShape.fields.filter((f) => f.added !== true);
   for (const f of remaining) {
-    if (!restShape.fields.some((rf) => rf.name === f.name)) {
+    if (!declared.some((rf) => rf.name === f.name)) {
       L.unsupported(
         "SC1031",
         blame,
@@ -90,7 +92,7 @@ export function classInstanceRestValue(L: Lowerer, blame: ts.Node,
       );
     }
   }
-  for (const rf of restShape.fields) {
+  for (const rf of declared) {
     if (!remaining.some((f) => f.name === rf.name)) {
       L.unsupported(
         "SC1031",
@@ -99,7 +101,7 @@ export function classInstanceRestValue(L: Lowerer, blame: ts.Node,
       );
     }
   }
-  const emitOrder = restShape.declaredOrder ?? restShape.fields.map((f) => f.name);
+  const emitOrder = (restShape.declaredOrder ?? restShape.fields.map((f) => f.name)).filter((n) => declared.some((f) => f.name === n));
   if (emitOrder.length !== remaining.length || emitOrder.some((n, i) => n !== remaining[i]!.name)) {
     L.unsupported(
       "SC1031",
@@ -107,26 +109,36 @@ export function classInstanceRestValue(L: Lowerer, blame: ts.Node,
       "rest bindings over class instances whose packed key order cannot match Node's (Object.keys/JSON.stringify would enumerate the copied fields in a different order)",
     );
   }
-  const fields = remaining.map((f) => {
-    const fieldType = info.fields.get(f.name) ?? f.type;
-    const read = L.fieldGetExpr(
-      { container: "class", obj: srcRef(), className: srcType.className, field: f.name, fieldType },
-      loc,
-      blame,
-    );
-    const restFT = restShape.fields.find((rf) => rf.name === f.name)!.type;
-    return { name: f.name, value: L.coerceInto(blame, read, restFT) };
+  const fieldsOf = (cls: ClassInfo, src: () => IrExpr, names: readonly string[]): { name: string; value: IrExpr }[] => names.map((name) => {
+    const fieldType = cls.fields.get(name) ?? cls.def.fields.find((f) => f.name === name)!.type;
+    const read = L.fieldGetExpr({ container: "class", obj: src(), className: cls.def.name, field: name, fieldType }, loc, blame);
+    return { name, value: L.coerceInto(blame, read, restShape.fields.find((rf) => rf.name === name)!.type) };
   });
-  const rest: IrExpr = { kind: "recordLit", fields, type: restT, loc };
-  // The guard reads the instance again, so it keeps a reference of its own.
+  const own = remaining.map((f) => f.name);
+  const lit = (fields: { name: string; value: IrExpr }[]): RestLit => ({ kind: "recordLit", fields, type: restT, loc });
+  const rest = lit(fieldsOf(info, srcRef, own));
   L.classRestNoted = true;
-  L.classRests.set(rest, { className: srcType.className, src: srcRef() });
+  L.classRests.set(rest, {
+    className: srcType.className,
+    consumed,
+    // The guard reads the instance again, so it keeps a reference of its own.
+    src: srcRef(),
+    own,
+    literalOf: (sub, added) => {
+      const src = (): IrExpr => ({ kind: "downcast", value: srcRef(), type: { kind: "object", className: sub.def.name }, loc });
+      return lit([...fieldsOf(info, srcRef, own), ...fieldsOf(sub, src, added)]);
+    },
+  });
   return rest;
 }
 
-/** Marks the value of an object rest of a RECORD whose IR may not show the
- * pass a whole-value use of its source (nothing is left to copy, or the
- * assignment form's plain field reads): it lists every key the source has.
+/** Is the own field one JavaScript's rest copies? */
+export const copiedByRest = (name: string): boolean => !name.startsWith("#") && !name.startsWith("%");
+
+/** Marks the value of an object rest (or a spread) of a RECORD whose IR may
+ * not show the pass a whole-value use of its source (nothing is left to
+ * copy, or plain field reads: the assignment form's, an optional record's
+ * spread's): it lists every key the source has.
  * A crossing into a dynamic slot may rebuild the literal, so there its field
  * reads (`lit`'s) carry the mark as well. Answers `rest`. */
 export function noteRecordRest(L: Lowerer, rest: IrExpr, from: IrType, lit?: IrExpr): IrExpr {
@@ -135,123 +147,4 @@ export function noteRecordRest(L: Lowerer, rest: IrExpr, from: IrType, lit?: IrE
     for (const f of lit.fields) L.recordRests.set(f.value, from);
   }
   return rest;
-}
-
-/** The subclasses of the rest's static class that have a key the rest would
- * copy, their own or inherited, with the first one: an instance has such a
- * key exactly when it is an instance of one of them. A `declare` field
- * counts too: the key exists once anything writes it, and a write through
- * dynamic code is not one this pass can rule out (S125's GH #307 amendment
- * lists the unassigned case as a cost). */
-function wideningSubclasses(L: Lowerer, rest: ClassRest): { info: ClassInfo; key: string }[] {
-  const base = L.classes.get(rest.className);
-  if (!base) return [];
-  const own = new Set(base.def.fields.map((f) => f.name));
-  const added = (c: ClassInfo): string | undefined => c.def.fields.find((f) => !own.has(f.name) && copied(f.name))?.name;
-  const out: { info: ClassInfo; key: string }[] = [];
-  for (const c of L.classes.values()) {
-    let up = c.base;
-    while (up && up !== base) up = up.base;
-    if (!up) continue;
-    const key = added(c);
-    if (key !== undefined) out.push({ info: c, key });
-  }
-  return out;
-}
-
-/** Does the program hold a rest of a class instance some subclass widens? */
-export function hasWidenedRest(L: Lowerer, functions: readonly IrFunction[]): boolean {
-  const scan = (n: unknown): boolean => {
-    if (n === null || typeof n !== "object") return false;
-    if (Array.isArray(n)) return n.some(scan);
-    const rest = L.classRests.get(n);
-    if (rest !== undefined && wideningSubclasses(L, rest).length > 0) return true;
-    for (const [k, v] of Object.entries(n)) {
-      if (k !== "type" && k !== "loc" && scan(v)) return true;
-    }
-    return false;
-  };
-  return L.classRestNoted && functions.some((f) => scan(f.body));
-}
-
-/** The fields of a closed record type, or null. */
-function closedFields(L: Lowerer, t: IrType): Set<string> | null {
-  if (t.kind !== "record") return null;
-  const shape = L.shapes.get(t.shapeId);
-  return !shape || shape.indexValue !== undefined || shape.tuple === true ? null : new Set(shape.fields.map((f) => f.name));
-}
-
-/** Every type a rest of type `t` can reach by further width copies, and
- * whether one of those copies could itself show a missing key (its type has
- * a slot the rest lacks: an optional field, an index signature). */
-function copiesOf(cx: WidthCx, t: IrType): { types: IrType[]; shows: boolean } {
-  const pairs = new Map<string, { from: IrType; to: IrType }>();
-  for (const s of cx.sites) pairsOf(cx, s.callee, pairs);
-  const own = closedFields(cx.L, t);
-  const types = new Map<string, IrType>([[tkey(t), t]]);
-  let shows = false;
-  for (const at of types.values()) {
-    for (const p of pairs.values()) {
-      if (tkey(p.from) !== tkey(at) || types.has(tkey(p.to))) continue;
-      types.set(tkey(p.to), p.to);
-      const to = closedFields(cx.L, p.to);
-      if (to === null || own === null || [...to].some((n) => !own.has(n))) shows = true;
-    }
-  }
-  return { types: [...types.values()], shows };
-}
-
-/** Could the program see a key the rest record of type `t` lacks? No, when
- * its own binding is only read; otherwise by any use reaching the type, as
- * GH #148's spreads are judged (every use outside a plain read, a store or
- * a pass to the program's own functions counts as one), or a later rest of
- * the record whose result is used at all. The rest record is fresh in
- * JavaScript too, so writes and identity cannot tell. */
-function observed(cx: WidthCx, t: IrType, loc: SrcLoc, dest: Site["dest"]): boolean {
-  const byType = (x: IrType): boolean =>
-    cx.reachNoSpec.has(tkey(x)) || cx.recordRests.some((e) => tkey(e.from) === tkey(x) && seen(cx, e.dest));
-  const db = destBinding(cx, { callee: "%class.rest", arg: undefined, loc, where: "", top: 0, dest });
-  if (db !== null) {
-    if (!cx.foldedKeys.has(tkey(t)) && db.uses.every((u) => u === "read")) return false;
-  }
-  const copies = copiesOf(cx, t);
-  return copies.shows || copies.types.some(byType);
-}
-
-/** Is the later rest that lands in `dest` used at all? */
-function seen(cx: WidthCx, dest: Site["dest"]): boolean {
-  if (dest === null) return true;
-  const b = cx.bindings.get(dest.key);
-  return b !== undefined && b.uses.length > 0;
-}
-
-/** GH #307: every rest of a class instance whose missing keys the program
- * could see stops by name when the instance is of a subclass that adds one:
- * the guard runs first, as an evaluated-and-dropped entry of the literal. */
-export function judgeClassRests(cx: WidthCx): void {
-  for (const { lit, dest } of cx.classRests) {
-    const rest = cx.L.classRests.get(lit)!;
-    const subs = wideningSubclasses(cx.L, rest);
-    if (subs.length === 0 || !observed(cx, lit.type, lit.loc, dest)) continue;
-    const base = cx.L.classes.get(rest.className)!;
-    const nameOf = (c: ClassInfo): string => c.def.jsName ?? c.def.name;
-    // A class expression with no name (a mixin's result) is said by its base.
-    const anInstanceOf = (c: ClassInfo): string => nameOf(c) !== ""
-      ? `a '${nameOf(c)}'`
-      : `an instance of an anonymous class extending '${c.base ? nameOf(c.base) : nameOf(base)}'`;
-    const no: IrExpr = { kind: "boolLit", value: false, type: BOOL, loc: lit.loc };
-    const guard = subs.reduceRight<IrExpr>((else_, { info, key }) => ({
-      kind: "ternary",
-      cond: { kind: "instanceOf", value: rest.src, className: info.def.name, type: BOOL, loc: lit.loc },
-      then: fencedValue(
-        cx.L, no, "SC1090",
-        `an object rest of a '${nameOf(base)}' that is ${anInstanceOf(info)} is not supported: Node copies its field '${key}' too when the instance has it, which the rest's type '${cx.L.fmt(lit.type)}' has no slot for, and the program could see it (SEMANTICS.md S125; narrow the source with instanceof, or destructure it as 'any') [SC1090 at an object rest of a class instance]`,
-        lit.loc,
-      ),
-      else_,
-      type: BOOL,
-      loc: lit.loc,
-    }), no);
-    lit.fields.unshift({ name: "%restguard", value: guard, drop: true });
-  }
 }

@@ -3,6 +3,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { classInstanceRestValue, noteRecordRest } from "../class-rest.js";
+import { copyAddedKeys } from "../rest-keys.js";
 import { orderNoteCopy } from "../record-order/copies.js";
 import { DYN, F64, IrExpr, IrStmt, IrType, JSVAL, STRING, SrcLoc, isUnitType, shapeFieldCopy } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
@@ -440,18 +441,22 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
             if (n !== null) consumed.add(n);
           }
         }
-        const remaining = shape.fields.filter((f) => !consumed.has(f.name));
+        const left = shape.fields.filter((f) => !consumed.has(f.name));
+        const declared = left.filter((f) => f.added !== true);
         const restShapeId = L.shapes.intern(
-          remaining.map((f) => shapeFieldCopy(f)),
+          declared.map((f) => shapeFieldCopy(f)),
           false,
           undefined,
-          shape.declaredOrder?.filter((n) => !consumed.has(n)),
+          shape.declaredOrder?.filter((n) => declared.some((f) => f.name === n) || (!consumed.has(n) && !left.some((f) => f.name === n))),
         );
+        copyAddedKeys(L, srcType, { kind: "record", shapeId: restShapeId });
+        const slots = L.shapes.get(restShapeId)!.fields;
+        const remaining = left.filter((f) => slots.some((s) => s.name === f.name));
         const packed: IrExpr = orderNoteCopy(L, {
           kind: "recordLit",
           fields: remaining.map((f) => ({
             name: f.name,
-            value: { kind: "recordGet", obj: { kind: "varRef", localId: tmp.id, type: srcType, loc: locOf(prop) }, shapeId: srcType.shapeId, field: f.name, type: f.type, loc: locOf(prop) },
+            value: L.coerceInto(prop, { kind: "recordGet", obj: { kind: "varRef", localId: tmp.id, type: srcType, loc: locOf(prop) }, shapeId: srcType.shapeId, field: f.name, type: f.type, loc: locOf(prop) }, slots.find((s) => s.name === f.name)!.type),
           })),
           type: { kind: "record", shapeId: restShapeId },
           loc: locOf(prop),

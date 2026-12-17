@@ -11570,36 +11570,59 @@ rest of a class instance (`const { n, ...r } = b`, in a declaration, a
 parameter, a `for…of`, a nested pattern or an assignment) is in Node a fresh
 object with every own enumerable property the pattern does not take, and
 here a fresh record of the STATIC class's fields. An instance of a subclass
-that adds a field (`b: B` holding a `D extends B { d = 2 }`) has a key with
-no slot in that record, and until #307 the rest DROPPED it silently. Now,
-where the program could see the missing key, such an instance stops at the
-rest, at run time and by name ("an object rest of a 'B' that is a 'D' is
-not supported: Node copies its field 'd' too when the instance has it,
-…"); the stop comes after
-the source is evaluated and cannot be caught. Every other instance gets
-Node's answer: one of `B` itself, of a subclass that only adds methods,
-accessors or `#private` fields, only redeclares fields, or adds none the
-pattern leaves. "Could see" is judged by the rest's binding first: one
-that only reads fields, or is unused, is exact. Any other binding, and a
-rest with none, is judged by its record TYPE and the types it is
-width-copied to, as GH #148's spreads of a dynamic value are: the instance
-stops if a printer, JSON, a key listing, a crossing into `any` or
-`unknown`, a used object rest or another whole-value use reaches a value
-of one of them, or if a copy's type has a slot the rest lacks. Writes to
-the rest and its identity are exact (it is fresh in Node too). The ways to
-keep the key: narrow the source first (`if (b instanceof D)`), or
-destructure it as `any`. Known cost: the judgement counts a use it cannot
-see through, so a widened instance stops although no run could tell where
-the rest goes into `[r].indexOf(r)` or `Promise.resolve(r)`, where it is
-spread and only another key of the result is read, where its own rest is
-assigned to an `any` that is never used, where the rest's binding is a
-`let` later reassigned before it is printed (`r = { s: "x" }`), where it
-leaves its function and some other value of its type is printed, and where
-the subclass's field is a `declare` one (`declare d: number`) that nothing
-assigns: Node then has no `d` key, but a write the compiler cannot see
-(through `any`, `Object.assign`) would add one, so the field counts as
-added. A mixin's anonymous class is named in the stop by its base ("…
-that is an instance of an anonymous class extending 'B' …").
+that adds a field (`b: B` holding a `D extends B { d = 2 }`) has a key its
+static type does not name. Where the program could see that key missing, the
+record type gets a hidden slot for it, which every instance of a class that
+has the field fills, in Node's key order, and which is absent from the
+others. The slot goes with the value: the types the rest is width-copied,
+spread or rested into get it too. It is not part of the type (a declared
+conversion does not ask for it, and no diagnostic shows it).
+
+Where the key cannot be carried, such an instance stops at the rest
+instead, at run time and by name ("an object rest of a 'B' that is a 'D' is
+not supported: Node copies its field 'd' too when the instance has it, …");
+the stop comes after the source is evaluated and cannot be caught, and
+every other instance still gets Node's answer. It is kept for:
+- a `declare` field, or another field the constructor does not always
+  define (`declare d: number`): whether an instance has the key is not
+  known here, so it counts as added, also where nothing assigns it;
+- a key two classes give types no one slot holds: a dynamic type (`unknown`,
+  `any`) beside another, or two arrays, records, functions or other objects
+  of different types (primitives, and one such type beside them, share a
+  slot);
+- a copy that has no place for the key: a tuple or an index signature
+  (`Record<string, number>`), a type that declares the key at another type,
+  or a spread whose result declares every key itself and so keeps no order.
+
+These uses anywhere in a program that widened a record take the slots away
+from the whole program, so each of its rests stops as above: a read or
+write of such a record by a run-time key (`r[k]`); `structuredClone` of it,
+or `Object.assign` from it onto a target that is not a typed record;
+`Object.values`/`Object.entries` where the key's type does not fit the
+result's; a spread of a record that may be `undefined` over one with the
+same added key; and any other construct that does not build with the key
+there but did without it (printing a key that holds a function). (Those
+keep neither the order nor the absence of an optional key, S091, or need
+the key's type.)
+
+"Could see" is judged by the rest's binding first: one that only reads
+fields, or is unused, is exact as it is. Any other binding, and a rest with
+none, is judged by its record TYPE and the types it is width-copied to, as
+GH #148's spreads of a dynamic value are: a printer, JSON, a key listing, a
+crossing into `any` or `unknown`, a used object rest or another whole-value
+use that reaches a value of one of them, or a copy whose type has a slot the
+rest lacks. Writes to the rest and its identity are exact (it is fresh in
+Node too). The ways to keep the key past a stop: narrow the source first
+(`if (b instanceof D)`), or destructure it as `any`. Known cost: the
+judgement counts a use it cannot see through, so a key that cannot be
+carried stops the program although no run could tell where the rest goes
+into `[r].indexOf(r)` or `Promise.resolve(r)`, where it is spread and only
+another key of the result is read, where its own rest is assigned to an
+`any` that is never used, where the rest's binding is a `let` later
+reassigned before it is printed (`r = { s: "x" }`), and where it leaves its
+function and some other value of its type is printed. A mixin's anonymous
+class is named in the stop by its base ("… that is an instance of an
+anonymous class extending 'B' …").
 **Tested by:** `packages/compiler/test/wasm-gh307-class-rest.test.ts` (both
 lanes); `tests/corpus/2966-class-rest.ts`.
 
