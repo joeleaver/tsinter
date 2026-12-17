@@ -7,6 +7,7 @@ import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { asDynOperand } from "./unary.js";
 import { undefElse, undefinedAsText } from "./undef-values.js";
 import { unionArmsToString } from "./union-to-string.js";
+import { fenceUnknownU8Text } from "../u8-view-text.js";
 
 export function templateRawTextOf(
   node: ts.NoSubstitutionTemplateLiteral | ts.TemplateHead | ts.TemplateMiddle | ts.TemplateTail,
@@ -20,6 +21,13 @@ export function templateRawTextOf(
   return sf.text.slice(start + 1, end - tailTrim);
 }
 
+/** A dynamic (dyn or jsval) value about to convert: a byte view the
+ * operand's own expression put in it must be of a known kind, Buffer or
+ * Uint8Array, or the conversion stops by name (u8-view-text.ts). */
+function fenceDynamicU8Text(L: Lowerer, e: IrExpr, node: ts.Node, what: string): void {
+  if (e.type.kind === "dyn" || e.type.kind === "jsval") fenceUnknownU8Text(L, node, what, "composite");
+}
+
 /** An operand of string `+` / `+=` as text: ensureString, except that a
  * dynamic operand converts with ToPrimitive's DEFAULT hint (GH #134 —
  * `o + ""` calls an own `valueOf` before `toString`, where `String(o)`
@@ -27,7 +35,10 @@ export function templateRawTextOf(
 export function ensureConcatString(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
   // One world (U1a/U1b): an island value is the same dynamic value.
   const d = e.type.kind === "jsval" && L.sharedDynamic ? asDynOperand(e) : e;
-  if (d.type.kind === "dyn") return { kind: "toString", operand: d, hint: "default", type: STRING, loc: e.loc };
+  fenceDynamicU8Text(L, e, node, "string concatenation");
+  if (d.type.kind === "dyn") {
+    return { kind: "toString", operand: d, hint: "default", type: STRING, loc: e.loc };
+  }
   return ensureString(L, e, node);
 }
 
@@ -36,11 +47,15 @@ export function ensureConcatString(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr
  * other ToString of a symbol is a TypeError (GH #600). */
 export function ensureStringCall(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
   const d = e.type.kind === "jsval" && L.sharedDynamic ? asDynOperand(e) : e;
-  if (d.type.kind === "dyn") return { kind: "toString", operand: d, stringCall: true, type: STRING, loc: e.loc };
+  fenceDynamicU8Text(L, e, node, "String()");
+  if (d.type.kind === "dyn") {
+    return { kind: "toString", operand: d, stringCall: true, type: STRING, loc: e.loc };
+  }
   return ensureString(L, e, node);
 }
 
 export function ensureString(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
+    fenceDynamicU8Text(L, e, node, "ToString");
     const k = e.type.kind;
     // GH #101 (SEMANTICS.md S119): a record, array or class-instance slot
     // holding undefined converts to the text "undefined" (the string,

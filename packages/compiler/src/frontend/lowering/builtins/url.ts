@@ -9,6 +9,8 @@ import { asDynOperand } from "../exprs/unary.js";
 import { ensureString } from "../exprs/to-string.js";
 import { isUndefExpr, mayHoldSlotUndef, undefinedAsText } from "../exprs/undef-values.js";
 import { lowerDynObjectLiteral } from "../exprs/dyn-object-literal.js";
+import { fenceUnknownU8Text } from "../u8-view-text.js";
+import { flagProvableBuffer } from "../bytes-view-mark.js";
 import {
   BOOL,
   DYN,
@@ -29,34 +31,6 @@ import {
   funcOf,
   typeKey,
 } from "../../../ir/nodes.js";
-
-/** Does a value of IR type `t` render a u8 view's text when ToString
- * converts it? The view itself, an array's elements (join), or a union's
- * arms. Other containers never print their contents (a record or a Map
- * is "[object ...]", a function its source). */
-function holdsU8View(L: Lowerer, t: IrType, depth: number): boolean {
-  // Too deep to tell: answer yes, so the caller stops by name.
-  if (depth > 8) return true;
-  if (t.kind === "bytes") return t.elem === "u8";
-  if (t.kind === "array") return holdsU8View(L, t.elem, depth + 1);
-  if (t.kind === "union") return (L.unions.get(t.unionId)?.arms ?? []).some((a) => holdsU8View(L, a, depth + 1));
-  return false;
-}
-
-/** holdsU8View over the checker's type: a type that maps to a u8 view,
- * or an array's, a tuple's or a union's member that does. The checker's
- * type still shows what a JavaScript file's array literal holds after it
- * lowers to a dynamic value (a JSDoc tuple, `[b]` with a `let` Buffer). */
-function checkerHoldsU8View(L: Lowerer, t: ts.Type, depth: number): boolean {
-  if (depth > 8) return true;
-  const m = L.mapTypeOf(t);
-  if (m?.kind === "bytes") return m.elem === "u8";
-  if (t.isUnionType()) return t.getTypes().some((a) => checkerHoldsU8View(L, a, depth + 1));
-  if (L.checker.isArrayType(t) || L.checker.isTupleType(t)) {
-    return L.checker.getTypeArguments(t as ts.TypeReference).some((a) => checkerHoldsU8View(L, a, depth + 1));
-  }
-  return false;
-}
 
 /** Method calls on URL-typed receivers: `u.toString()` is Node's href
    * serialization (the href getter's libCall). Everything else the lib
@@ -111,6 +85,8 @@ function checkerHoldsU8View(L: Lowerer, t: ts.Type, depth: number): boolean {
     }
     // GH #86 review: Node ToString's the input (new URL(5) is ERR_INVALID_URL)
     const input0 = L.lowerExpr(args[0]!);
+    // A byte view's text depends on its kind (S089 (b), u8-view-text.ts).
+    if (input0.type.kind === "dyn") fenceUnknownU8Text(L, args[0]!, `${what} input`, "strict", input0.type);
     const input: IrExpr = input0.type.kind === "dyn"
       ? { kind: "libCall", fn: "dyn.toStringCoerce", args: [input0], type: STRING, loc }
       : undefinedAsText(L.lowerExprExpecting(args[0]!, STRING), loc);
@@ -145,11 +121,13 @@ function checkerHoldsU8View(L: Lowerer, t: ts.Type, depth: number): boolean {
       // `${base}` over the checked-dynamic tree: ToString, ToPrimitive's
       // string hint with a toString / valueOf member called
       // (dyn.toStringCoerce, the one ToPrimitive in dynb/to-primitive.ts).
+      fenceUnknownU8Text(L, baseNode, `${what} base`, "strict", read.type);
       isUndef = { kind: "dynTest", test: "undefined", value: read, type: BOOL, loc };
       conv = { kind: "libCall", fn: "dyn.toStringCoerce", args: [structuredClone(read)], type: STRING, loc };
     } else if (read.type.kind === "jsval") {
       // The engine's own `=== undefined` (the default-parameter prologue's
       // test) and its own string conversion.
+      fenceUnknownU8Text(L, baseNode, `${what} base`, "strict", read.type);
       isUndef = { kind: "jsOp", op: "eq", args: [read, { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc }], type: BOOL, loc };
       conv = ensureString(L, structuredClone(read), baseNode);
     } else if (read.type.kind === "union") {
@@ -337,26 +315,12 @@ function checkerHoldsU8View(L: Lowerer, t: ts.Type, depth: number): boolean {
         v = lowerDynObjectLiteral(L, node);
       } else {
         const raw = L.lowerExpr(node);
-        // bytes<u8> is one IR type for Buffer and Uint8Array, whose
-        // ToStrings differ (a UTF-8 decode vs a comma join of the element
-        // values). An expression that provably makes a Buffer crosses with
-        // the Buffer flag, so the conversion is Buffer's own. Any other u8
-        // view could be either (a `Uint8Array`-typed binding can hold a
-        // Buffer, a `Buffer`-typed one a Uint8Array that came through a
-        // cast), and one inside an array or a union crosses without the
-        // flag, so those stop by name rather than guess (S089 (b)). The
-        // checker's type is asked as well as the lowered one: in a
-        // JavaScript file an array literal lowers to a dynamic value whose
-        // IR type no longer shows the view inside it.
-        if (checkerHoldsU8View(L, L.typeOf(node), 0) || holdsU8View(L, raw.type, 0)) {
-          if (raw.type.kind !== "bytes" || !L.provablyBuffer(node, 0)) {
-            L.noLowering(
-              `URLSearchParams.${name} with a '${L.checker.typeToString(L.typeOf(node))}' argument that is not provably a Buffer`,
-              node,
-              "pass `buf.toString()` (a Buffer's text) or `Array.from(view).join()` (a plain view's), so the conversion is explicit",
-            );
-          }
-          v = { kind: "dynFrom", value: raw, isBuffer: true, type: DYN, loc: raw.loc };
+        // A byte view's text depends on its kind: one whose kind is not
+        // known stops by name (S089 (b), u8-view-text.ts); a provable
+        // Buffer crosses with the Buffer flag, as itself.
+        fenceUnknownU8Text(L, node, `URLSearchParams.${name}`, "strict", raw.type);
+        if (raw.type.kind === "bytes") {
+          v = flagProvableBuffer(L, node, { kind: "dynFrom", value: raw, type: DYN, loc: raw.loc });
         } else if (raw.type.kind === "dyn") v = raw;
         // An 'any' value (the one dynamic world's jsval, paperclip's CLI
         // flags): the same box, coerced by the same runtime protocol.

@@ -42,6 +42,7 @@ import { lowerUnitComparison } from "../exprs/comparisons.js";
 import { lowerNullishCoalesce } from "../exprs/nullish.js";
 import { lowerOptionalChain, finishOptionalChain } from "../exprs/optional-chain.js";
 import { esFuncNameOf } from "../fn-names.js";
+import { flagProvableBuffer } from "../bytes-view-mark.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -122,15 +123,8 @@ export const lwExpectingPart = {
       if (name !== null) e = { ...e, fnName: name };
     }
     // GH #138: a value this crossing's own expression PROVES is a Buffer
-    // (provablyBuffer) enters a dynamic position as one (the BYTES payload's
-    // Buffer flag): `constructor`, util.inspect, String() and JSON.stringify
-    // answer Buffer's. bytes<u8> is one IR type for Buffer and Uint8Array,
-    // and a static `Buffer` type is no proof (an `any` or a cast can carry a
-    // Uint8Array there), so everything else keeps the unflagged crossing
-    // (SEMANTICS.md S037's GH #138 amendment).
-    if ((e.kind === "dynFrom" || e.kind === "jsMarshal") && e.value.type.kind === "bytes" && e.value.type.elem === "u8" && ts.isExpression(node) && this.provablyBuffer(node, 0)) {
-      e = { ...e, isBuffer: true };
-    }
+    // enters a dynamic position as one (bytes-view-mark.ts).
+    e = flagProvableBuffer(this, node, e);
     // A union the plain re-tag declined (stranded NON-unit arms): when the
     // node's CHECKER type proves those arms away, they trap instead — the
     // sub-union narrowing bridge (narrowedRetagHelper).
