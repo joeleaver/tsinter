@@ -230,7 +230,7 @@ function mayWriteBindings(e: ts.Node): boolean {
 
 /** A target part that re-reads the same value however the right-hand side
  * runs: `this`, a literal, a `const` binding (or a parameter-free import). */
-function stablePart(L: Lowerer, e: ts.Expression): boolean {
+export function stablePart(L: Lowerer, e: ts.Expression): boolean {
   while (ts.isParenthesizedExpression(e)) e = e.expression;
   if (e.kind === ts.SyntaxKind.ThisKeyword || ts.isStringLiteralLike(e) || ts.isNumericLiteral(e)) return true;
   if (!ts.isIdentifier(e)) return false;
