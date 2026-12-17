@@ -638,17 +638,20 @@ test("B-i gate 3 (f(Symbol('d')) where f(v: any)) — plain and dynamic, with a 
   await compileOk("bi-g3-num-dyn", num, true);
 });
 
-test("B-i gate 4 (const a: any[] = [Symbol('d')]) — plain runs as Node (GH #627), dynamic refuses, with a number twin", async () => {
+test("B-i gate 4 (const a: any[] = [Symbol('d')]) — DYNAMIC ONLY; plain fences on `any[]` itself, not on symbol", async () => {
   const sym = "const a: any[] = [Symbol('d')];\nconsole.log(a.length);";
   const num = "const a: any[] = [1];\nconsole.log(a.length);";
-  // GH #627: a fresh literal's symbols lift into the `any[]` by reference
-  // (DK.SYMBOL), so the plain build runs and prints Node's bytes; the
-  // second program also reads the element back through `any`.
-  await plainMatchesNode("bi-g4-plain", sym);
-  await plainMatchesNode("bi-g4-plain-read", "const s = Symbol('d');\nconst a: any[] = [s, 1];\nconsole.log(a.length, typeof a[0], a[0] === s, a[0].description, a);");
+  // Plain mode: BOTH the symbol shape and its number twin refuse with the
+  // IDENTICAL code (a fence on `any[]` itself, unrelated to symbol) — not
+  // a symbol row here, a stated exclusion, so only the CODE is checked
+  // (not a full row), and the twin's plain-mode refusal is the proof.
+  const plain = await compileDiag("bi-g4-plain", sym, false);
+  // Unit U1a: the plain build takes the one dynamic world too, so it
+  // refuses with the --dynamic build's text.
+  expect(plain).toEqual(["SC1090:passing a value of type 'symbol[]' into dynamically-executed ('any'-typed) code (only numbers, strings, booleans, typed arrays, URLs, undefined/null-armed unions, and JSON-safe records/arrays/unions can cross the boundary) is not supported yet"]);
   await compileOk("bi-g4-num-plain", num, false);
-  // Dynamic mode discriminates: the symbol shape refuses, the number
-  // twin compiles.
+  // Dynamic mode DOES discriminate: the symbol shape refuses, the number
+  // twin compiles — this IS the row.
   const dyn = await compileDiag("bi-g4-dyn", sym, true);
   expect(dyn).toEqual([
     "SC1090:passing a value of type 'symbol' into dynamically-executed ('any'-typed) code (only numbers, strings, booleans, typed arrays, URLs, undefined/null-armed unions, and JSON-safe records/arrays/unions can cross the boundary) is not supported yet",

@@ -23,7 +23,7 @@ import {
 } from "../../../ir/nodes.js";
 import { isJsSourceFile } from "../../program.js";
 import { soleClassCoerceCheck } from "../sole-class-diags.js";
-import { carriesAccessors, symbolsLiftByValue } from "../island-views/view-of.js";
+import { carriesAccessors } from "../island-views/view-of.js";
 import { isTypedComposite } from "../island-views/shared.js";
 import { dynboxClosure } from "../width-instances.js";
 import { islandRegexpOf } from "../island/marshal-in.js";
@@ -156,9 +156,8 @@ export const lwCoercePart = {
       // with accessors or reserved slots (a %call hybrid, %get:/%set:
       // closures, a codec instance's record) has no view and keeps the
       // boundary refusal below; so does a composite with a leaf that has
-      // no dynamic form (a Map), or a symbol a view would hold as a slot
-      // (a fresh literal's symbols lift by value, GH #627).
-      if (this.sharedDynamic && !this.engine && (expr.type.kind === "record" || expr.type.kind === "array" || (expr.type.kind === "union" && isTypedComposite(this, expr.type))) && !carriesAccessors(this, expr.type, new Set()) && this.viewLeavesLiftable(expr.type) && symbolsLiftByValue(this, expr)) {
+      // no dynamic form (a symbol).
+      if (this.sharedDynamic && !this.engine && (expr.type.kind === "record" || expr.type.kind === "array" || (expr.type.kind === "union" && isTypedComposite(this, expr.type))) && !carriesAccessors(this, expr.type, new Set()) && this.viewLeavesLiftable(expr.type)) {
         return this.jsvalLiftExpr(expr, expr.loc);
       }
       // A RegExp flowing into an 'any' slot: the fresh-engine-RegExp
