@@ -11599,7 +11599,15 @@ once its constructor has defined them, after `super()` returned. In a program
 with such a rest the instances record how far they are built (only the
 classes such a rest can meet do), so a rest in a base constructor, in a
 method it calls, or of an instance that leaked from a constructor that threw
-has the keys Node's has.
+has the keys Node's has, once the static class's own fields are known to be
+there (the exceptions are in the list below).
+
+Each rest is judged by itself. A slot belongs to the type, so a rest the
+program could not see a missing key of can have one too, because another
+rest of its type asked for it: that rest leaves the slot absent, never asks
+what the instance has, and so does not stop, whatever the list below says of
+the others. (A rest that is lowered several times, in a generic function,
+counts as one.)
 
 Where the key cannot be carried, such an instance stops at the rest
 instead, at run time and by name ("an object rest of a 'B' that is a 'D' is
@@ -11613,13 +11621,24 @@ every other instance still gets Node's answer. It is kept for:
   `any`) beside another, or two arrays, records, functions or other objects
   of different types (primitives, and one such type beside them, share a
   slot);
-- an instance whose class was still defining its fields, or had thrown
-  there: some of them exist, and which is not recorded. It stops with its
-  own text ("an object rest of a 'B' whose construction as a 'D' has not
-  finished is not supported: whether it has the field 'e', …"). A class with
-  a field its constructor assigns in its own body (`d: number;` and
-  `this.d = 2`) counts as finished when its constructor returns, since the
-  field holds `undefined` until then, which a `number` slot does not say;
+- a rest whose static class itself has a field an instance may lack
+  (`class B { declare d: number }`), whatever the added key: such a field
+  still prints as a key of an instance the program never gave it (GH #702);
+- an instance whose class, or the rest's static class, was still defining
+  its fields, or had thrown there: some of them exist, and which is not
+  recorded. It stops with its own text ("an object rest of a 'B' whose
+  construction as a 'D' has not finished is not supported: whether it has
+  the field 'e', which Node then copies too, is not known before the
+  constructor of each of its classes has given it that class's own fields
+  …"). A class with a field its constructor assigns in its own body
+  (`d: number;` and `this.d = 2`) counts as finished when its constructor
+  returns, since the field holds `undefined` until then, which a `number`
+  slot does not say. So where `B` assigns `this.s` in its constructor and
+  then calls a method that takes the rest, a `D` stops there, though Node's
+  rest has no key of `D`'s yet;
+- an instance whose constructor has no place to record how far it is built:
+  a class whose instances the program freezes or seals, whose field stores
+  are checked one by one;
 - `Object.assign` from the rest onto a typed record that has no such key
   (`{ s: string; y: number }`) or requires it (`d: number`), where Node adds
   the key or overwrites it;
@@ -11644,10 +11663,19 @@ same added key; and any other construct that does not build with the key
 there but did without it (printing a key that holds a function, or a view in
 `any` or `unknown` of a record whose added key holds a function, an Error, a
 Map or a promise). (Those keep neither the order nor the absence of an
-optional key, S091, or need the key's type or its function's name.)
+optional key, S091, or need the key's type or its function's name.) So does
+a chain of more than 12 spreads or rests, each of the one before
+(`const a = { ...r, x: 1 }, b = { ...a, y: 2 }, …`): each step takes another
+lowering of the program, and the compiler stops after 12.
+
+A write to an added key through `any` is checked against the slot's type:
+`(r as any).d = "x"` over a number stops by name ("expected number |
+undefined at $, got string"), where a rest with no slot stops with S115's
+text for a key the type does not declare.
 
 "Could see" is judged by the rest's binding first: one that only reads
-fields, or is unused, is exact as it is. Any other binding, and a rest with
+fields, or is unused, is exact as it is (unless the program asks `"d" in q`
+of some value of the rest's type, which counts for all of them). Any other binding, and a rest with
 none, is judged by its record TYPE and the types it is width-copied to, as
 GH #148's spreads of a dynamic value are: a printer, JSON, a key listing, a
 crossing into `any` or `unknown`, a used object rest or another whole-value

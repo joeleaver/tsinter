@@ -19,7 +19,6 @@
  * the rest stops by name (restKeyRound). */
 import { isUnitType, recordOrderFields, type IrExpr, type IrFunction, type IrRecordShape, type IrType, type SrcLoc, typeEquals, typeKey } from "../../ir/nodes.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
-import { validateModule } from "../../ir/validate/module.js";
 import * as ts from "../ts7/adapter.js";
 import { withUndefinedArm } from "../types/type-queries.js";
 import type { ClassInfo } from "./classes/class-info.js";
@@ -43,9 +42,6 @@ export interface RestKeyWant {
   shapeId: string;
   name: string;
   type: IrType;
-  /** "rest": without the slot the rest stops by name. "copy": a spread or
-   * rest of a record dropped the key, so the pass cannot be kept. */
-  by: "rest" | "copy";
 }
 
 /** LowererMode.restKeys: the pass to start from, and the slots to add. */
@@ -72,6 +68,7 @@ export function addedFields(sub: ClassInfo, base: ClassInfo, consumed: ReadonlyS
     .map((f) => ({ name: f.name, type: sub.fields.get(f.name) ?? f.type, maybeAbsent: maybeAbsent(sub, f.name) }));
 }
 
+/** May an instance of `c` lack its field `name`? */
 function maybeAbsent(c: ClassInfo, name: string): boolean {
   let first: ClassInfo | null = null;
   for (let at: ClassInfo | null = c; at; at = at.base) if (at.fieldOrder.some((f) => f.name === name)) first = at;
@@ -80,6 +77,13 @@ function maybeAbsent(c: ClassInfo, name: string): boolean {
   return (first.decl?.members ?? []).some((m) =>
     ts.isPropertyDeclaration(m) && (ts.isIdentifier(m.name) || ts.isStringLiteral(m.name) || ts.isNumericLiteral(m.name)) && m.name.text === name &&
     (ts.getModifiers(m) ?? []).some((k) => k.kind === ts.SyntaxKind.DeclareKeyword));
+}
+
+/** May an instance of `c` lack one of its own class's declared fields? Such
+ * a field is in the instance, and in a rest of it, whether the program gave
+ * it or not. */
+export function mayLackField(c: ClassInfo): boolean {
+  return c.def.fields.some((f) => copiedByRest(f.name) && maybeAbsent(c, f.name));
 }
 
 /** Does the record shape `shapeId` have a slot the key `f` fits as it is (a
@@ -98,9 +102,9 @@ const armsOf = (L: Lowerer, t: IrType): readonly IrType[] => (t.kind === "union"
 const wantKey = (w: RestKeyWant): string => `${w.shapeId} ${JSON.stringify(w.name)} ${typeKey(w.type)}`;
 
 /** Asks for a slot for `f` on the record type `t`, for a further pass. */
-export function noteRestKey(L: Lowerer, t: IrType & { kind: "record" }, f: { name: string; type: IrType; maybeAbsent?: boolean }, by: RestKeyWant["by"]): void {
+export function noteRestKey(L: Lowerer, t: IrType & { kind: "record" }, f: { name: string; type: IrType; maybeAbsent?: boolean }): void {
   if (f.maybeAbsent === true) return;
-  L.restKeyWants.push({ shapeId: t.shapeId, name: f.name, type: f.type, by });
+  L.restKeyWants.push({ shapeId: t.shapeId, name: f.name, type: f.type });
 }
 
 /** Notes a fresh object of type `to` made of a record of type `from` by a
@@ -112,7 +116,7 @@ export function copyAddedKeys(L: Lowerer, from: IrType & { kind: "record" }, to:
   if (added.length === 0) return;
   L.restKeyFlows.push({ from, to, keys: new Set(added.map((f) => f.name)) });
   const target = L.shapes.get(to.shapeId)!;
-  for (const f of added) if (!target.fields.some((x) => x.name === f.name)) noteRestKey(L, to, f, "copy");
+  for (const f of added) if (!target.fields.some((x) => x.name === f.name)) noteRestKey(L, to, f);
 }
 
 /** Refuses `r[k]` on a record with added keys unless `k` is spelled: the
@@ -186,6 +190,7 @@ export function adoptRestKeys(L: Lowerer, keys: RestKeys): void {
   L.shapes.adopt(keys.from.shapes);
   L.unions.adopt(keys.from.unions);
   L.restKeysOn = true;
+  L.restSeen = keys.from.restSeen;
   for (const w of keys.wants.values()) {
     const shape = L.shapes.get(w.shapeId);
     const want = withUndefinedArm(w.type, L.unions);
@@ -244,6 +249,25 @@ export function completeAddedKeys(L: Lowerer, functions: readonly IrFunction[]):
   for (const f of functions) visit(f.body);
 }
 
+const restSeenKey = (loc: SrcLoc, key: string): string => `${loc.file}\0${loc.start}\0${loc.end}\0${key}`;
+
+/** Notes whether the program could see the rest at `loc` without the key
+ * `key`. Only a pass with no added slots says so: a slot belongs to every
+ * record of its type, so with one a lowering no longer tells the rests that
+ * need the key from the others of the type. A rest lowered more than once
+ * (a generic function's instances) needs it if one of them does. */
+export function noteRestSeen(L: Lowerer, loc: SrcLoc, key: string, seen: boolean): void {
+  if (L.restKeysOn) return;
+  const k = restSeenKey(loc, key);
+  L.restSeen.set(k, seen || L.restSeen.get(k) === true);
+}
+
+/** Could the program see the rest at `loc` without the key `key`? (A rest or
+ * a key only a later pass has counts as one it could.) */
+export function restSeen(L: Lowerer, loc: SrcLoc, key: string): boolean {
+  return L.restSeen.get(restSeenKey(loc, key)) ?? true;
+}
+
 /** What lowerToIr does after a pass that is otherwise final. */
 export type RestKeyStep = { again: RestKeys } | { done: "this" | "base" };
 
@@ -256,11 +280,14 @@ const MAX_ROUNDS = 12;
  * some): lower again with the slots it asked for, keep it, or fall back to
  * `base`. */
 export function restKeyRound(L: Lowerer, r: LowerResult, keys: RestKeys | null, base: LowerResult | null, round: number): RestKeyStep {
-  if (keys !== null && (r.module === null || r.runtimeFences.length > base!.runtimeFences.length || validateModule(r.module).length > 0)) return { done: "base" };
+  if (keys !== null && (r.module === null || r.runtimeFences.length > base!.runtimeFences.length)) return { done: "base" };
   if (r.module === null || L.restKeyWants.length === 0) return { done: "this" };
   const wants = new Map(keys?.wants ?? []);
   for (const w of L.restKeyWants) wants.set(wantKey(w), w);
   if (wants.size > (keys?.wants.size ?? 0) && round < MAX_ROUNDS) return { again: { from: L, wants } };
-  // A copy that dropped a key no slot can hold.
-  return { done: keys !== null && (L.restKeyWants.some((w) => w.by === "copy") || wants.size > keys.wants.size) ? "base" : "this" };
+  // Nothing new asked for: what is left are rests whose key fits no slot,
+  // which stop by name. (A copy of a record with an added key is not left:
+  // it asks for the type of a slot that is there, so its target gets one.)
+  // At the cap, a copy may have dropped a key.
+  return { done: keys !== null && wants.size > keys.wants.size ? "base" : "this" };
 }

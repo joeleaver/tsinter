@@ -121,6 +121,10 @@ export class LowererClassFnState extends LowererModuleState {
   readonly restKeyWants: RestKeyWant[] = [];
   readonly restKeyFlows: { from: IrType; to: IrType; keys: ReadonlySet<string> }[] = [];
   restKeysOn = false;
+  /** GH #307: each key a subclass adds to a rest over a class instance
+   * (`restSeenKey`) → could the program see that rest without it? Decided by
+   * the pass that has no added slots, and kept for the passes after it. */
+  restSeen = new Map<string, boolean>();
   /** GH #307: the added slots (shape id, NUL, key) whose key can be there
    * and hold undefined, and each `Object.assign` helper's source and target
    * types (a key its source lacks never reaches the target). */

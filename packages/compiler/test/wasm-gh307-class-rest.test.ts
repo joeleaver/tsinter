@@ -35,7 +35,7 @@ const stops = (id: string, src: string, stdout = "", key = "d", sub = "D"): Row 
 const unbuilt = (id: string, src: string, stdout: string, key: string): Row => ({
   id,
   src: `${src}\nexport {};`,
-  fence: { text: new RegExp(`an object rest of a 'B' whose construction as a 'D' has not finished is not supported: whether it has the field '${key}', .* \\[SC1090 at an object rest of a class instance\\]`), stdout },
+  fence: { text: new RegExp(`an object rest of a 'B' whose construction as a 'D' has not finished is not supported: whether it has the field '${key}', which Node then copies too, is not known before the constructor of each of its classes has given it that class's own fields .* \\[SC1090 at an object rest of a class instance\\]`), stdout },
 });
 /** Equals Node. */
 const runs = (id: string, src: string): Row => ({ id, src: `${src}\nexport {};` });
@@ -51,7 +51,34 @@ class D extends B { d: number | undefined = undefined; }
 const f = (b: B): { s: string; d?: number | undefined } => { const { n, ...r } = b; return r; };
 const r1 = f(new B()), r2 = f(new D());
 `;
+/** A rest that is printed, in a program whose `log` takes another of the same type. */
+const GEN = "const gen = (b: B) => { const { n, ...r } = b; return r; };";
+const BODY = (see: string): string => `class B { n: number; s: string; constructor() { this.n = 1; this.s = "bs"; this.log(); } log() { const { n, ...r } = this as B; console.log("log", ${see}); } }`;
+const LOG = 'log() { const { n, ...r } = this as B; console.log("log", r.s); }';
 const ROWS: Row[] = [
+  // A rest no missing key could be seen in is exact as it is, whatever the
+  // other rests of its type need: nothing is asked about its instance.
+  runs("beside-read", `${BODY("r.s")}\nclass D extends B { d = 2; }\n${GEN} console.log(gen(new B())); console.log(new D().n); console.log(gen(new D()));`),
+  runs("beside-unused", `${BODY("n")}\nclass D extends B { d = 2; }\n${GEN} console.log(gen(new B())); console.log(new D().n); console.log(gen(new D()));`),
+  runs("beside-unassigned", `class B { n = 1; s = "bs"; ${LOG} }\nclass D extends B { d: number; constructor(d: number) { super(); this.log(); this.d = d; } }\n${GEN} console.log(gen(new B())); console.log(new D(3).n); console.log(gen(new D(4)));`),
+  runs("beside-leaked", `let last: B | null = null;\nclass B { n = 1; s = "bs"; constructor() { last = this; } ${LOG} }\nconst boom = (): number => { throw new Error("no"); };\nclass D extends B { d = boom(); }\n${GEN} console.log(gen(new B())); try { new D(); } catch { console.log("caught"); } last!.log();`),
+  runs("beside-base-only", `${BODY("r.s")}\nclass D extends B { d = 2; }\n${GEN} const mk = (t: boolean): B => (t ? new D() : new B()); console.log(gen(mk(false))); mk(false).log();`),
+  // (A frozen class's field stores are guarded: how far it is built is not recorded.)
+  runs("beside-frozen", `class B { n = 1; s = "bs"; ${LOG} }\nclass D extends B { d = 2; constructor() { super(); Object.freeze(this); } }\n${GEN} console.log(gen(new B())); new D().log();`),
+  stops("beside-frozen-stop", `class B { n = 1; s = "bs"; ${LOG} }\nclass D extends B { d = 2; constructor() { super(); Object.freeze(this); } }\n${GEN} console.log(gen(new B())); new D().log(); console.log(gen(new D()));`, "{ s: 'bs' }\nlog bs\n"),
+  // One key of the rest could be seen missing, and the other not.
+  runs("beside-other-key", `class B { n = 1; s = "bs"; show() { const { n, ...r } = this as B; const w: { s: string; d?: number } = r; console.log(w.d); return 5; } }\nclass D extends B { d = 2; }\nclass E extends D { e = this.show(); }\n${GEN.replace("n, ...r", "s, ...r")} new D().show(); new E().show(); console.log(gen(new E()));`),
+  // A pass with slots is dropped when a JavaScript statement of it would stop
+  // at run time that does not without them, or when the slots keep growing.
+  { id: "round-js-stop", entry: "main.js", src: `class B { constructor() { this.n = 1; this.s = "bs"; } }\nclass D extends B { constructor() { super(); this.d = 2; } }\n/** @param {B} b */\nfunction gen(b) { const { n, ...r } = b; return r; }\nconsole.log(gen(new B())); console.log(structuredClone(gen(new B())));\nexport {};` },
+  { id: "round-js", entry: "main.js", src: `class B { constructor() { this.n = 1; this.s = "bs"; } }\nclass D extends B { constructor() { super(); this.d = 2; } }\n/** @param {B} b */\nfunction gen(b) { const { n, ...r } = b; return r; }\nconsole.log(gen(new D()).d); console.log(gen(new B()));\nexport {};` },
+  stops("round-cap", `class B { n = 1; s = "bs"; }\nclass D extends B { d = 2; }\nconst f = (b: B) => { const { n, ...r } = b; const a0 = { ...r, k0: 0 };\n${Array.from({ length: 13 }, (_, i) => `const a${i + 1} = { ...a${i}, k${i + 1}: 0 };`).join("\n")}\nconsole.log(Object.keys(a13).length); };\nf(new B()); f(new D());`, "15\n"),
+  // A `declare` field of the static class prints though nothing gave it to
+  // the instance (an older bug): no rest of the class carries a key.
+  stops("static-declare", `class B { n = 1; s = "bs"; declare d: number; }\nclass D extends B { override d = 2; e = 3; }\nconst g = (b: B) => { const { n, ...r } = b; console.log(r); };\ng(new D()); g(new B());`, "", "e"),
+  stops("static-declare-taken", `class B { n = 1; s = "bs"; declare d: number; }\nclass D extends B { override d = 2; e = 3; }\nconst f = (b: B) => { const { n, d, ...r } = b; console.log(d, r); };\nf(new D()); f(new B());`, "", "e"),
+  // The same value, taken on to where the key shows, is copied whole.
+  runs("beside-passed-on", `${CLASSES}${GEN} console.log(gen(mk())); const { n, ...r } = mk(); const z = { ...r, d: 5 }; console.log(z); const w: { s: string; d?: number } = r; console.log(w.d); let s: string, t: string, q: {}; ({ s, t, ...q } = r); console.log(q);`),
   // A plain record of the rest's shape: a key its own pattern takes is gone,
   // though the shape has a slot for it.
   runs("plain-decl", `${PLAIN}const { d, ...q } = l; ${SEES}`),
@@ -76,6 +103,7 @@ const ROWS: Row[] = [
   unbuilt("built-initializer", `class B { n = 1; s = "bs"; ${SHOW} }\nclass D extends B { d = 2; e = this.show(); f = "z"; }\nnew B().show(); new D();`, "{ s: 'bs' }\n", "f"),
   unbuilt("built-base-initializer", `class B { n = 1; s = "bs"; t = this.show(); ${SHOW} }\nclass D extends B { d = 2; }\nnew D();`, "", "d"),
   unbuilt("built-unassigned", `class B { n = 1; s = "bs"; ${SHOW} }\nclass D extends B { d: number; constructor() { super(); this.show(); this.d = 2; } }\nnew B().show(); new D();`, "{ s: 'bs' }\n", "d"),
+  unbuilt("built-base-assigned", `class B { n: number; s: string; constructor() { this.n = 1; this.s = "bs"; this.show(); } ${SHOW} }\nclass D extends B { d = 2; }\nnew B(); new D();`, "{ s: 'bs' }\n", "d"),
   unbuilt("built-leaked-initializer", `let last: B | null = null;\nclass B { n = 1; s = "bs"; constructor() { last = this; } ${SHOW} }\nconst boom = (): number => { throw new Error("no"); };\nclass D extends B { d = boom(); e = [1]; }\ntry { new D(); } catch { console.log("caught"); }\nlast!.show();`, "caught\n", "e"),
   runs("built-hidden", `${REST}const c = new D(); console.log(r, c, [c]); const a: any = c; console.log(JSON.stringify(a)); console.log({ ...a });`),
   // A dynamic view of a rest whose added field has no dynamic form.

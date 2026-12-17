@@ -11,7 +11,7 @@ import type { ClassInfo } from "./classes/class-info.js";
 import type { Lowerer } from "./lowerer.js";
 import { PoisonError } from "./lower-errors.js";
 import { orderNoteLiteral } from "./record-order/literals.js";
-import { type AddedField, addedFields, completeLiteral, noteRestKey, slotTakes, subclassesOf } from "./rest-keys.js";
+import { type AddedField, addedFields, completeLiteral, mayLackField, noteRestKey, noteRestSeen, restSeen, slotTakes, subclassesOf } from "./rest-keys.js";
 import { destBinding } from "./width-copy-fresh.js";
 import { tkey } from "./width-copy-tables.js";
 import type { Site, WidthCx } from "./width-cx.js";
@@ -86,7 +86,7 @@ function lacking(cx: WidthCx, t: IrType, loc: SrcLoc, dest: Site["dest"], f: Add
   const own = closedFields(cx.L, t);
   const shows = (x: IrType): boolean => {
     const to = closedFields(cx.L, x);
-    return to === null || own === null || [...to].some((n) => !own.has(n));
+    return to === null || own === null || (to.has(f.name) && !own.has(f.name));
   };
   const keeps = (x: IrType): boolean => closedFields(cx.L, x) !== null && x.kind === "record" && slotTakes(cx.L, x.shapeId, f);
   const copies = copiesOf(cx, t, f.name);
@@ -167,19 +167,29 @@ function keptSubclasses(L: Lowerer, lit: RestLit, subs: { info: ClassInfo; added
  * own class its shape has slots for. Where the program could see a missing
  * one, the rest asks for its slot, in each type that could show it, and
  * stops by name when the instance is of a subclass that adds it: the guard
- * runs first, as an evaluated-and-dropped entry of the literal. */
+ * runs first, as an evaluated-and-dropped entry of the literal. A key the
+ * program could not see missing from THIS rest is left out of it, slot or
+ * no slot (another rest of the type may have asked for one): its slot stays
+ * absent, and whether the instance has the key is never asked. */
 export function judgeClassRests(cx: WidthCx): void {
   for (const { lit, dest } of cx.classRests) {
     const rest = cx.L.classRests.get(lit)!;
     const { loc, type } = lit;
-    const all = wideningSubclasses(cx.L, rest);
-    const subs = all.filter((s) => {
+    const widening = wideningSubclasses(cx.L, rest);
+    for (const s of widening) for (const f of s.added) noteRestSeen(cx.L, loc, f.name, lacking(cx, type, loc, dest, f).length > 0);
+    const all = widening
+      .map(({ info, added }) => ({ info, added: added.filter((f) => restSeen(cx.L, loc, f.name)) }))
+      .filter((s) => s.added.length > 0);
+    const base = cx.L.classes.get(rest.className)!;
+    // A `declare` field of the static class is there even when the program
+    // never gave the instance one: no rest of the class carries a key (S125).
+    const carries = !mayLackField(base);
+    const subs = !carries ? all : all.filter((s) => {
       const missed = s.added.map((f) => ({ f, in: lacking(cx, type, loc, dest, f) })).filter((m) => m.in.length > 0);
-      for (const m of missed) for (const t of m.in) if (closedFields(cx.L, t) !== null) noteRestKey(cx.L, t as IrType & { kind: "record" }, m.f, "rest");
+      for (const m of missed) for (const t of m.in) if (closedFields(cx.L, t) !== null) noteRestKey(cx.L, t as IrType & { kind: "record" }, m.f);
       return missed.length > 0;
     });
-    const base = cx.L.classes.get(rest.className)!;
-    const slotted = keptSubclasses(cx.L, lit, all);
+    const slotted = carries ? keptSubclasses(cx.L, lit, all) : [];
     const built = slotted.length > 0 ? builtField(cx.L, cx.functions, base) : null;
     const kept = built === null ? [] : slotted;
     // An instance whose class has every slot stops only without one.
@@ -199,7 +209,7 @@ export function judgeClassRests(cx: WidthCx): void {
       cond: both({ kind: "instanceOf", value: rest.src, className: info.def.name, type: BOOL, loc }, isBeingBuilt(base, built!, rest.src, info, loc)),
       then: fencedValue(
         cx.L, no, "SC1090",
-        `an object rest of a '${nameOf(base)}' whose construction as ${anInstanceOf(info)} has not finished is not supported: whether it has the field '${added.at(-1)!.name}', which Node then copies too, is not known here (SEMANTICS.md S125; take the rest once the constructor has returned) [SC1090 at an object rest of a class instance]`,
+        `an object rest of a '${nameOf(base)}' whose construction as ${anInstanceOf(info)} has not finished is not supported: whether it has the field '${added.at(-1)!.name}', which Node then copies too, is not known before the constructor of each of its classes has given it that class's own fields (SEMANTICS.md S125; take the rest once the constructor has returned) [SC1090 at an object rest of a class instance]`,
         loc,
       ),
       else_,
