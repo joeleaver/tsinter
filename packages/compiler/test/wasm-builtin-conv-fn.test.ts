@@ -238,6 +238,24 @@ const back: any = one;
 console.log(back === three, back.length, back.name, back(1, 2, 3), one("x"));`,
     },
   },
+  {
+    id: "CONV-34 an object rest over a function",
+    files: {
+      "main.ts": `const N: any = Number; const S: any = String; const s = Symbol("k");
+{ const { ...r } = N; const { name, ...q } = S; console.log(r, name, q); }
+N.extra = 1; N[s] = 2; N.also = { a: 1 };
+Object.defineProperty(N, "isNaN", { enumerable: true });
+Object.defineProperty(N, "hid", { value: 4 });
+Object.defineProperty(N, "got", { enumerable: true, get() { console.log("ran"); return 7; } });
+{ const { extra, ...r } = N; console.log(extra, r, r.isNaN === N.isNaN, "prototype" in r); }
+{ const { got, length, MAX_SAFE_INTEGER, ...r } = N; console.log(got, length, MAX_SAFE_INTEGER, Object.keys(r)); }
+Object.defineProperty(S, "name", { enumerable: true }); S.m = 1;
+{ const { ...r } = S; console.log(r); }
+const own: any = (a: string): any => a; own.x = 1; const w: (a: string) => any = own; const wa: any = w;
+{ const { x, ...r } = wa; console.log(x, r); } own.y = 2;
+{ const { x, ...r } = wa; console.log(x, r, { ...wa }); }`,
+    },
+  },
 ];
 
 describe("builtin conversion functions as values (wasm lane vs Node)", () => {
