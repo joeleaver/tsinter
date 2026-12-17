@@ -212,6 +212,89 @@ const c = s; console.log(typeof c); toB(); take(s); }`,
     off: "in\n",
   },
   {
+    // A type without a name is the declared arm, not one declared anew.
+    id: "inline-record",
+    src: `type U = { k: 'a'; n: number; a: { p: number } } | { k: 'b'; n: number; b: number } | null;
+let s: U = { k: 'a', n: 1, a: { p: 3 } } as U;
+const toB = (): void => { s = { k: 'b', n: 2, b: 4 }; }; const toA = (): void => { s = { k: 'a', n: 1, a: { p: 3 } }; };
+function go(): void { if (s !== null && s.k === 'a') { toB();
+const c = s; console.log(c === null); toA(); console.log(s.a.p, s.a); const { a, n } = s; console.log(a, n); toB();
+console.log(s.a); } }
+go();`,
+    overlay: {},
+    stops: { text: /^tsinter: unsupported: 's' was narrowed to '\{ k: "a"; .*main\.ts:6\]$/, stdout: "false\n3 { p: 3 }\n{ p: 3 } 1\n" },
+    off: "",
+  },
+  {
+    id: "inline-function",
+    src: `let s: ((v: number) => number) | null = ((v: number): number => v + 1) as ((v: number) => number) | null;
+const toN = (): void => { s = null; }; const toF = (): void => { s = (v) => v + 2; };
+function go(): void { if (s !== null) { console.log('in', s(1)); toN();
+const c = s; console.log(c === null); toF(); console.log(s(1)); } }
+go();`,
+    overlay: { widened: 1 },
+    off: "in 2\n",
+  },
+  {
+    // `s.t`'s own type is asked of the narrowed `s`, which is lost, too.
+    id: "inline-nested",
+    src: `class W { s: { k: 'q'; t: { u: string } | null } | string = { k: 'q', t: { u: 'z' } };
+B(): void { this.s = 'str'; } A(): void { this.s = { k: 'q', t: { u: 'y' } }; }
+go(): void { if (typeof this.s !== 'string') { this.B(); const d = this.s; console.log(typeof d); this.A();
+if (this.s.t !== null) console.log(this.s.t.u); } } }
+new W().go();`,
+    overlay: { widened: 1 },
+    off: "",
+  },
+  ...(
+    [
+      ["null", "type U = { a: number } | null;\nlet s: U = { a: 1 } as U;", "s = null;", "s = { a: 2 };", "s !== null", "c === null", "s.a, s"],
+      ["array", "type U = { a: number }[] | null;\nlet s: U = [{ a: 1 }] as U;", "s = null;", "s = [{ a: 2 }];", "s !== null", "c === null", "s.length, s[0]!.a, s.map((e) => e.a + 1)"],
+      ["generic", "class Box<T> { v: T; constructor(v: T) { this.v = v; } }\nlet s: Box<{ n: number }> | null = new Box({ n: 1 }) as Box<{ n: number }> | null;", "s = null;", "s = new Box({ n: 2 });", "s !== null", "c === null", "s.v.n, s.v"],
+      ["const", "const all = [{ k: 'a', n: 1 }, { k: 'b', m: 'z' }] as const;\nlet s: (typeof all)[number] = all[0] as (typeof all)[number];", "s = all[1];", "s = all[0];", "s.k === 'a'", "c.k", "s.n, s.k, s"],
+    ] as const
+  ).map(
+    ([id, decl, toB, toA, test, copy, use]): Case => ({
+      id: `inline-${id}`,
+      src: `${decl}
+const toB = (): void => { ${toB} }; const toA = (): void => { ${toA} };
+function go(): void { if (${test}) { console.log('in'); toB();
+const c = s; console.log(${copy}); toA(); console.log(${use}); } }
+go();`,
+      // An array's `length` is read at its declared type, too.
+      overlay: { widened: id === "array" ? 2 : 1 },
+      off: "in\n",
+    }),
+  ),
+  {
+    // `typeof h!.s` is no type: the read is not asserted.
+    id: "inline-bang",
+    src: `type U = { k: 'a'; n: number; a: { p: number } } | { k: 'b'; n: number; b: number };
+const h: { s: U } | null = { s: { k: 'a', n: 1, a: { p: 3 } } } as { s: U } | null;
+const toB = (): void => { h!.s = { k: 'b', n: 2, b: 4 }; }; const toA = (): void => { h!.s = { k: 'a', n: 1, a: { p: 3 } }; };
+let y: U = { k: 'a', n: 1, a: { p: 5 } } as U; const toY = (): void => { y = { k: 'b', n: 6, b: 7 }; };
+function go(): void { if (h!.s.k === 'a' && y.k === 'a') { console.log('in'); toY(); const d = y; console.log(d.k); toB();
+const c = h!.s; console.log(c.k); toA(); console.log(h!.s.a); } }
+go();`,
+    overlay: { widened: 1, asserted: 0 },
+    stops: { text: /^tsinter: unsupported: .* was narrowed to '\{ k: "a"; .*main\.ts:6\]$/, stdout: "in\nb\n" },
+    off: "in\n",
+  },
+  {
+    id: "own-extract",
+    src: `type Extract<T, U> = T | U | string;
+type U = { k: 'a'; n: number; a: number } | { k: 'b'; n: number; b: number };
+let s: U = { k: 'a', n: 1, a: 3 } as U; const e: Extract<number, boolean> = 1;
+const toB = (): void => { s = { k: 'b', n: 2, b: 4 }; }; const toA = (): void => { s = { k: 'a', n: 1, a: 3 }; };
+function go(): void { if (s.k === 'a') { console.log('in', e); toB();
+const c = s; console.log(c.k); toA(); console.log(s.a); } }
+go();
+export {};`,
+    overlay: { asserted: 0 },
+    stops: { text: /^tsinter: unsupported: 's' was narrowed to '\{ k: "a"; .*main\.ts:6\]$/, stdout: "in 1\n" },
+    off: null,
+  },
+  {
     // Generated program 0169: an error at `this.f` put `y` back.
     id: "other-variable",
     src: `${PRE}class W { f: string = 'a'; put(): void { this.f = 'b'; toB(); }

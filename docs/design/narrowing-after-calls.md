@@ -352,6 +352,11 @@ shares, of `unknown`, by a user's predicate to a type that is no arm, an element
 whose lowering skips the read. And these are never asserted: a link inside an optional chain, what `rewritableWhy`
 leaves alone, and reads in JavaScript files.
 
+A narrowed type without a name (`{ k: "a"; n: number }`) is not written out, as that would declare a new type in the
+inserted text. It is picked out of the variable's own: `(x as Extract<typeof x, { k: "a"; n: number }>)` is the
+declared arm itself. Under a base that is narrowed too, its declared type is taken from the base's: `N["s"]`, with
+`N` the type of `x`, for `x.s`. Where that is not `N` (or the program has another `Extract`), the assertion is dropped.
+
 **Why every read left widened is safe.** The overlay's types come from four places only: declared types; tests the
 program runs; reads that keep their own narrowing (put back, or proven); asserted reads.
 

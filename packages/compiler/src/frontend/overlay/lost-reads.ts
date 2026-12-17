@@ -25,6 +25,18 @@ function comparable(checker: ts.TypeChecker, t: ts.Type, at: ts.Node): string {
   return parts.map((p) => typeText(checker, p, at)).sort().join(" | ");
 }
 
+/** Text of a type with a part that has no name (a record, a function, a
+ * constructor, a mapped type, a tuple's named member), or that looks it. */
+const UNNAMED = /[{:]|=>/;
+
+/** Can `n` follow `typeof` in a type: names and dots, from a variable or
+ * `this`? */
+function isQueryable(n: ts.Node): boolean {
+  let e = n;
+  while (ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.name) && e.questionDotToken === undefined) e = e.expression;
+  return ts.isIdentifier(e) || e.kind === ts.SyntaxKind.ThisKeyword;
+}
+
 export class LostReads {
   private readonly candidates = new Map<ts.Node, boolean>();
 
@@ -33,14 +45,36 @@ export class LostReads {
     private readonly facts: NarrowingFacts,
   ) {}
 
-  /** The type the original gives `read`, as the assertion writes it. */
+  /** The type the original gives `read`, as the assertion writes it. A type
+   * without a name, written out, would be declared anew, in inserted text,
+   * which is no declaration of the original's: it is picked out of the
+   * type the read's variable or property is declared with. */
   assertedText(read: ts.Node): string {
-    return typeText(this.checker, this.checker.getTypeAtLocation(read), read);
+    const text = this.narrowedText(read);
+    return UNNAMED.test(text) ? `Extract<${this.declaredText(read)}, ${text}>` : text;
   }
 
   /** Can an assertion be written at the read `n`? */
   mayAssert(n: ts.Node): boolean {
-    return assertable(n, this.checker);
+    return assertable(n, this.checker) && (isQueryable(n) || !UNNAMED.test(this.narrowedText(n)));
+  }
+
+  /** The type of the reference `e` before it is narrowed: asked of the
+   * reference, whose narrowing is lost, or, under a base that is narrowed
+   * itself (and lost, too), of the base's narrowed type. */
+  private declaredText(e: ts.Node): string {
+    if (!ts.isPropertyAccessExpression(e) || !this.overNarrowed(e.expression)) return `typeof ${e.getText()}`;
+    const base = e.expression;
+    return `${this.facts.isNarrowedRead(base) ? `(${this.assertedText(base)})` : this.declaredText(base)}[${JSON.stringify(e.name.text)}]`;
+  }
+
+  /** Is `e`, or a part of the reference it ends, narrowed? */
+  private overNarrowed(e: ts.Node): boolean {
+    return this.facts.isNarrowedRead(e) || (ts.isPropertyAccessExpression(e) && this.overNarrowed(e.expression));
+  }
+
+  private narrowedText(read: ts.Node): string {
+    return typeText(this.checker, this.checker.getTypeAtLocation(read), read);
   }
 
   private isCandidate(n: ts.Node): boolean {
