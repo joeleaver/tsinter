@@ -395,20 +395,8 @@ export const dynFnBoundaryPart = {
     if (hit !== undefined) return hit;
     const pair = this.closSigFor(t, loc);
     if (pair === null) return null;
-    // The env is a width subtype of the target's closure struct — the
-    // same shape `envTypeFor` builds for a capturing function, with the
-    // dyn box standing in for the capture boxes. C's caps[0] obj-box.
-    const env = this.mb.subStructType(
-      `dynfnenv:${key}`,
-      [
-        { storage: { kind: "ref", nullable: false, typeIndex: pair.fn }, mutable: false },
-        { storage: this.dyn.dynRef(), mutable: false },
-      ],
-      pair.clos,
-    );
-    // Identity is the dynamic function's (GH #647): fnUnderFn sees through.
-    if (this.universalUnwrapFinalized) throw new Error(`emitter bug: an adapter for ${key} after the universal unwrap was built`);
-    this.universalUnwrapBases.push({ base: env, field: 1, unbox: null, dyn: true });
+    // An adapter (fnAdapterBase) around the dynamic function's box.
+    const env = this.fnAdapterBase(pair.clos, pair.fn);
     const idx = this.mb.declareFunc(pair.fn, `%w.dyn.fnAdapter:${key}`);
     const made = { fn: idx, env };
     this.dynFnAdapters.set(key, made);
@@ -438,6 +426,7 @@ export const dynFnBoundaryPart = {
     c.localGet(0);
     c.refCast(env);
     c.structGet(env, 1);
+    c.refCast(dyn.dynT());
     c.localSet(d);
     c.f64Const(0);
     c.call(this.vecs.newLen(this.dynVecInfo()));

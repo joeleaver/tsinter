@@ -212,6 +212,14 @@ export interface IrFunction {
    * variables received through the closure environment, in caps[] order.
    * Each is also listed in `locals` (with boxed: true); it is NOT a param. */
   captures?: IrParam[];
+  /** The function is the compiler's own adapter around another function
+   * value (a parameter or result conversion the program never wrote): the
+   * capture (a localId in `captures`, func-typed) holding the wrapped
+   * function. Every closure over it has that function's identity wherever
+   * functions are compared (===, Set and Map keys, includes, listener
+   * removal, a box in an `any`). Calls are unaffected. Never set on a
+   * function the program wrote, whatever it captures. */
+  adapterOf?: string;
   /** Async: the body runs on a fiber; `returnType` is the INNER type T (a
    * `return v` fulfills with v) while call sites receive Promise<T>. */
   async?: true;

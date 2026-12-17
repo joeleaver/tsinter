@@ -12,7 +12,7 @@
  * WasmGC closure struct/func-ref pairs are exact-arity-typed (no subtype
  * relation across arities), so a thin marker wrapper is unavoidable —
  * this generalizes board #75's listener-snapshot adapter
- *   family (listenerAdapterBase/listenerAdapterFn/universalUnwrapFn),
+ *   family (fnAdapterBase/listenerAdapterFn/universalUnwrapFn),
  *   making the wrapper fully identity-transparent at every site already
  *   consulting the universal unwrap (bin ===/!==, assert.refEqFn, and —
  *   via %assert.deq.N's own plain bin "===" — assert.deepStrictEqual over

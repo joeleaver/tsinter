@@ -101,6 +101,8 @@ export class ModuleBuilder {
   private memoryPages: number | null = null;
   /** Rec-group starts: type index → member count. */
   private readonly recStarts = new Map<number, number>();
+  /** Closure structs (markClosureStruct), which only fnAdapterType opens. */
+  private readonly closureStructs = new Set<number>();
   /** The open span's first index, or null outside `beginRecGroup`. */
   private recSpanStart: number | null = null;
   /** Reserved-but-undefined types, index → key — emit()'s placeholder
@@ -245,10 +247,30 @@ export class ModuleBuilder {
   subStructType(key: string, fields: FieldType[], superIdx: number, final = true): number {
     const existing = this.typeIndex.get(key);
     if (existing !== undefined) return existing;
+    if (!final && this.closureStructs.has(superIdx)) {
+      throw new Error(`subStructType("${key}"): only fnAdapterType declares an open struct under a closure struct`);
+    }
+    return this.pushSubStruct(key, fields, superIdx, final);
+  }
+
+  /** The one OPEN struct under a closure struct: the mark of a compiler
+   * adapter (closures/listener-identity.ts fnAdapterBase). Being the only
+   * one, no other type can be structurally equal to it. */
+  fnAdapterType(key: string, fields: FieldType[], clos: number): number {
+    return this.typeIndex.get(key) ?? this.pushSubStruct(key, fields, clos, false);
+  }
+
+  private pushSubStruct(key: string, fields: FieldType[], superIdx: number, final: boolean): number {
     const index = this.types.length;
     this.types.push({ kind: "struct", fields, sub: { supers: [superIdx], final } });
     this.typeIndex.set(key, index);
     return index;
+  }
+
+  /** Records a closure struct (closPairFor's), so subStructType can keep
+   * the adapters' mark theirs alone. */
+  markClosureStruct(index: number): void {
+    this.closureStructs.add(index);
   }
 
   /** A keyed OPEN struct — non-final with no supertype, the root other

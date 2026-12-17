@@ -6,10 +6,8 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { Code } from "../../code.js";
 import type { ValType } from "../../module.js";
-import type { WFunction } from "../../smb/wir.js";
 import { EQ_REF } from "../consts/layout.js";
 import { FN_CLOS } from "../../dynb/layout.js";
-import type { UnwrapBase } from "../fields/host.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -22,78 +20,34 @@ export const closuresListenerIdentityPart = {
     return this.listenerUnwrapSigField;
   },
 
-  /** The marker struct: a `sub` of `clos` (so a marker instance IS a
-   * valid element of the event's own array type, no cast needed to push
-   * it) adding one field — the funcref inherited exactly from `clos`'s
-   * own field 0, then the captured original as `eqref`. Keyed by `clos`
-   * alone (it 1:1-determines `fn`, `closPairFor`'s own invariant). Every
-   * NEW marker grows `universalUnwrapBases` — the one place the cascade
-   * list is populated. */
-  listenerAdapterBase(clos: number, fn: number): number {
-    const hit = this.listenerAdapterBases.get(clos);
-    if (hit !== undefined) return hit;
-    const made = this.mb.subStructType(
-      `eeAdapterBase:${clos}`,
-      [
-        { storage: { kind: "ref", nullable: false, typeIndex: fn }, mutable: false },
-        { storage: EQ_REF, mutable: false },
-      ],
-      clos,
-    );
-    this.listenerAdapterBases.set(clos, made);
-    this.universalUnwrapBases.push({ base: made, field: 1, unbox: null, dyn: false });
-    return made;
-  },
-
-  /** BOARD #89: registers an ORDINARY closure's env struct (built by the
-   * general "closure" case below, UNCHANGED — see the case's own
-   * comment for why nothing about construction or invocation moves)
-   * into the SAME cascade `listenerAdapterBase` feeds, so the closure's
-   * `identityOriginal` capture becomes what every func-identity site
-   * answers for it. `envTypeFor` is cached per function name (verified:
-   * called both here and at the callee's own captures prologue,
-   * `walkFunction` below, and #75/#85 are known-correct today — only
-   * possible if `mb.subStructType` dedupes by name), so this ALWAYS
-   * reaches the exact struct type construction already built, never a
-   * new one. Idempotent per (env, field) pair (`registeredIdentityBases`).
+  /** The ADAPTER struct of a closure struct: what every closure the
+   * compiler puts around another function value is an instance of, and
+   * nothing else. Field 1 holds the wrapped function: a typed closure, or
+   * the `$dyn` box of a dynamic one. Three producers build one:
+   *  - a closure over an `adapterOf` function (a converted parameter or
+   *    result; envTypeFor, a final subtype that adds the captures);
+   *  - listenerAdapterFn's (fewer parameters, the struct itself);
+   *  - dynFnAdapter's (a dynamic function at a typed signature, likewise).
    *
-   * FALSIFIED FIRST DESIGN, kept here because it is exactly why this
-   * function looks the way it does: the obvious approach is "build the
-   * closure literal as a #75-style marker (2-field: funcref + bare
-   * eqref) instead of an ordinary env struct." That fails — a marker's
-   * fields differ in BOTH count and TYPE from `envTypeFor`'s own shape
-   * (env fields are BOX refs, one per real capture; a marker's field 1
-   * is a bare eqref, no box). The callee (`impl`)'s own prologue
-   * INDEPENDENTLY `refCast`s its arg0 down to `envTypeFor(callee)` to
-   * unpack its captures (`walkFunction` below) — completely unaware of
-   * whatever struct type the CALLER used to construct the value. Swap
-   * only the construction site to a marker and that refCast traps: a
-   * marker and an env struct are SIBLING subtypes of `clos`, neither a
-   * subtype of the other, so `impl`'s own body can no longer read its
-   * own capture. This function's actual approach — leave construction
-   * AND invocation bytecode completely untouched, only REGISTER the
-   * already-correct env struct into the cascade with an extra "unbox"
-   * step — has zero risk to calling correctness by construction, which
-   * a struct-type swap could never claim. */
-  registerClosureIdentityOriginal(callee: WFunction, identityOriginal: string): void {
-    const env = this.envTypeFor(callee);
-    const captures = callee.captures ?? [];
-    const captureIndex = captures.findIndex((c) => c.localId === identityOriginal);
-    if (captureIndex < 0) {
-      throw new Error(`wasm emitter bug: identityOriginal "${identityOriginal}" is not a capture of ${callee.name}`);
-    }
-    const field = 1 + captureIndex;
-    const key = `${env}:${field}`;
-    if (this.registeredIdentityBases.has(key)) return;
-    this.registeredIdentityBases.add(key);
-    const capture = captures[captureIndex]!;
-    // Mirrors envTypeFor's OWN storage-type derivation exactly (the
-    // local's tdz-aware box if the capture has a LOCAL twin, else the
-    // capture's own declared type) — the field type I assume when
-    // UNBOXING at the cascade must be what construction actually wrote.
-    const local = callee.locals.find((l) => l.id === identityOriginal);
-    const unbox = local !== undefined ? this.boxTypeForLocal(local) : this.boxTypeFor(this.mapTypeSoft(capture.type));
-    this.universalUnwrapBases.push({ base: env, field, unbox, dyn: false });
+   * The mark is the declared supertype, never the field layout (GH #647).
+   * Wasm types are equal when their structure is, so a program's closure
+   * that captures one function has the layout an adapter would have, and a
+   * test of the layout alone called the function INSIDE a program's
+   * wrapper. Structural equality compares the supertype and finality too:
+   * this is the only OPEN struct declared directly under a closure struct
+   * (every other env is `final`, checked by subStructType), so no other
+   * type equals it, in an engine or in wasm2c's canonical type ids, and
+   * only types declared under it pass its `ref.test`. */
+  fnAdapterBase(clos: number, fn: number): number {
+    const hit = this.fnAdapterBases.get(clos);
+    if (hit !== undefined) return hit;
+    if (this.universalUnwrapFinalized) throw new Error("emitter bug: an adapter struct after the universal unwrap was built");
+    const made = this.mb.fnAdapterType(`fnAdapter:${clos}`, [
+      { storage: { kind: "ref", nullable: false, typeIndex: fn }, mutable: false },
+      { storage: EQ_REF, mutable: false },
+    ], clos);
+    this.fnAdapterBases.set(clos, made);
+    return made;
   },
 
   /** The per-k adapter FUNCTION: a closure of the FULL elemType
@@ -116,7 +70,7 @@ export const closuresListenerIdentityPart = {
     const key = `${clos}:${k}`;
     const hit = this.listenerAdapterFns.get(key);
     if (hit !== undefined) return hit;
-    const base = this.listenerAdapterBase(clos, fn);
+    const base = this.fnAdapterBase(clos, fn);
     const prefix = this.closPairFor(fullParams.slice(0, k), results);
     const idx = this.mb.declareFunc(fn, `%w.ee.adapter:${clos}:${k}`);
     this.listenerAdapterFns.set(key, idx);
@@ -172,7 +126,7 @@ export const closuresListenerIdentityPart = {
    *
    * TERMINATION (falsifiable — read this before trusting the loop
    * terminates): a marker's captured field is ALWAYS a value that
-   * EXISTED BEFORE the marker did — `listenerAdapterBase`/`arityWiden`'s
+   * EXISTED BEFORE the marker did — `fnAdapterBase`/`arityWiden`'s
    * own emission both capture an ALREADY-EVALUATED operand into a
    * FRESHLY `struct.new`'d marker; nothing in this module ever mutates
    * a marker's captured field after construction (it is declared
@@ -187,7 +141,7 @@ export const closuresListenerIdentityPart = {
    *
    * NESTED-TRAMPOLINE CORRECTNESS (why CALLING a chained marker already
    * worked before this fix, and why only THIS unwrap needed changing):
-   * `listenerAdapterBase(clos, fn)` declares the marker struct as a
+   * `fnAdapterBase(clos, fn)` declares the marker struct as a
    * `sub` of `clos` — the DESTINATION type of whichever widening minted
    * it. So a marker built for `mid` (`narrow` -> `mid`) is itself a
    * valid `mid`-typed value by ordinary WasmGC struct subtyping; a
@@ -208,7 +162,7 @@ export const closuresListenerIdentityPart = {
    * SC1090-unreachable today (rev-85 confirmed, base-identical) — no
    * corpus or hand-written program can currently construct that shape.
    * This loop is PROVENANCE-AGNOSTIC by construction (every `ref.test`
-   * below runs against `universalUnwrapBases`, one list shared by every
+   * below runs against `fnAdapterBases`, one list shared by every
    * marker-minting call site regardless of which board's code minted a
    * given base — see the DISJOINTNESS note), so it already covers the
    * composed shape correctly; if that SC1090 fence is ever lifted, this
@@ -232,8 +186,7 @@ export const closuresListenerIdentityPart = {
   finalizeListenerUnwrap(): void {
     if (this.universalUnwrapFinalized) return;
     this.universalUnwrapFinalized = true;
-    const bases = this.universalUnwrapBases;
-    const dynAdapters = bases.some((b) => b.dyn);
+    const dynAdapters = this.dynFnAdapters.size > 0;
     if (this.universalUnwrapFnField !== null) {
       const c = new Code();
       c.loop();
@@ -253,7 +206,7 @@ export const closuresListenerIdentityPart = {
         c.br(1); // the box's own closure can be an adapter
         c.end();
       } else {
-        this.emitUnwrapCascade(c, bases);
+        this.emitUnwrapCascade(c, dynAdapters);
       }
       c.end();
       for (const ctor of this.primitiveCtorClosures()) {
@@ -278,7 +231,7 @@ export const closuresListenerIdentityPart = {
     if (this.fnUnderFnField !== null) {
       const c = new Code();
       c.loop();
-      this.emitUnwrapCascade(c, bases);
+      this.emitUnwrapCascade(c, dynAdapters);
       c.end();
       c.localGet(0);
       this.mb.setBody(this.fnUnderFnField, [], c.bytes());
@@ -294,30 +247,29 @@ export const closuresListenerIdentityPart = {
     return this.fnUnderFnField;
   },
 
-  /** The marker cascade, directly inside a `loop`: a closure (local 0) that
-   * is an instance of one of `bases` is replaced by what it captured and
-   * the loop runs again; a captured dynamic function returns. Any other
-   * value falls through. A value matches at most one base (the DISJOINTNESS
-   * note), so their order does not matter. */
-  emitUnwrapCascade(c: Code, bases: readonly UnwrapBase[]): void {
-    for (const entry of bases) {
+  /** The cascade, directly inside a `loop`: a closure (local 0) that is an
+   * adapter is replaced by what it wraps and the loop runs again; with
+   * `dynBox`, a wrapped dynamic function's box returns. Any other value
+   * falls through. A value is an instance of at most one adapter struct
+   * (the DISJOINTNESS note), so their order does not matter. */
+  emitUnwrapCascade(c: Code, dynBox: boolean): void {
+    for (const base of this.fnAdapterBases.values()) {
       c.localGet(0);
-      c.refTest(entry.base);
+      c.refTest(base);
       c.ifVoid();
       c.localGet(0);
-      c.refCast(entry.base);
-      c.structGet(entry.base, entry.field);
-      if (entry.dyn) {
+      c.refCast(base);
+      c.structGet(base, 1);
+      c.localSet(0);
+      if (dynBox) {
+        c.localGet(0);
+        c.refTest(this.dyn.dynT());
+        c.ifVoid();
+        c.localGet(0);
         c.return_();
-      } else {
-        // BOARD #89: an env-struct base's field is a BOX ref (envTypeFor's
-        // own capture convention), not a bare eqref — one extra unbox read
-        // recovers the value, matching the box type construction actually
-        // wrote (registerClosureIdentityOriginal's own derivation).
-        if (entry.unbox !== null) c.structGet(entry.unbox, 0);
-        c.localSet(0);
-        c.br(1);
+        c.end();
       }
+      c.br(1);
       c.end();
     }
   },
@@ -326,8 +278,7 @@ export const closuresListenerIdentityPart = {
 declare module "../../emitter.js" {
   interface Assembler {
     listenerUnwrapSig: (typeof closuresListenerIdentityPart)["listenerUnwrapSig"];
-    listenerAdapterBase: (typeof closuresListenerIdentityPart)["listenerAdapterBase"];
-    registerClosureIdentityOriginal: (typeof closuresListenerIdentityPart)["registerClosureIdentityOriginal"];
+    fnAdapterBase: (typeof closuresListenerIdentityPart)["fnAdapterBase"];
     listenerAdapterFn: (typeof closuresListenerIdentityPart)["listenerAdapterFn"];
     universalUnwrapFn: (typeof closuresListenerIdentityPart)["universalUnwrapFn"];
     finalizeListenerUnwrap: (typeof closuresListenerIdentityPart)["finalizeListenerUnwrap"];

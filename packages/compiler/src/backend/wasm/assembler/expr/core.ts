@@ -126,13 +126,16 @@ export const exprCorePart = {
         // local of the creating function, whose slot IS the box ref.
         const env = this.envTypeFor(callee);
         code.refFunc(index);
+        if (callee.adapterOf !== undefined) {
+          // an adapter's field 1: the function it wraps, out of its box
+          const at = (callee.captures ?? []).findIndex((c) => c.localId === callee.adapterOf);
+          const wrapped = callee.locals.find((l) => l.id === callee.adapterOf);
+          if (at < 0 || wrapped === undefined) throw new Error(`emitter bug: adapterOf "${callee.adapterOf}" is not a capture of ${callee.name}`);
+          code.localGet(this.localIndex(e.captures[at]!));
+          code.structGet(this.boxTypeForLocal(wrapped), 0);
+        }
         for (const capturedId of e.captures) code.localGet(this.localIndex(capturedId));
         code.structNew(env);
-        // BOARD #89: construction above is COMPLETELY UNCHANGED — this
-        // registration is purely additive, teaching universalUnwrapFn's
-        // cascade about an env struct that already exists so identity
-        // sites answer THROUGH it; it emits no bytecode of its own here.
-        if (e.identityOriginal !== undefined) this.registerClosureIdentityOriginal(callee, e.identityOriginal);
         return;
       }
 
