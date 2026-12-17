@@ -6940,8 +6940,9 @@ const surveyKinds = new Map<string, number>();
 const nativeClaimed: string[] = [];
 
 /** Whether the wasm-native lane takes this module: wasm2c translates it.
- * driver/compile.ts turns exactly these throws into the lane's SC3001
- * (`host:<import>`, `wasm2c:<what>`); anything else is a crash. */
+ * driver/compile.ts turns any Error this throws into the lane's SC3001
+ * (`host:<import>`, `wasm2c:<what>`), so this counts any Error as a
+ * refusal too; only a thrown non-Error escapes, as it does there. */
 function nativeTranslates(bytes: Uint8Array): boolean {
   try {
     translateForNativeRunner(bytes);
@@ -6985,7 +6986,7 @@ describe(`wasm differential corpus (${files.length} programs${shardSuffix()})`, 
       // (driver/compile.ts): translating this one says whether that lane
       // claims the program, without linking or running it, for the
       // "wasm-native claim floor" check below.
-      if (nativeTranslates(readFileSync(res.binaryPath))) nativeClaimed.push(rel);
+      if (!narrowingAssert && nativeTranslates(readFileSync(res.binaryPath))) nativeClaimed.push(rel);
 
       // The claimed half of the contract: the module's output against the
       // Node oracle, byte for byte.
@@ -7036,7 +7037,11 @@ describe(`wasm differential corpus (${files.length} programs${shardSuffix()})`, 
     ).toEqual({ missingFromClaimed: [], missingFromFloor: [] });
   });
 
-  test("wasm-native claim floor: EXACTLY the programs wasm2c translates, both directions", () => {
+  // Not under SCRIPTC_NARROWING_ASSERT=1 (an on-demand mode, in no tier):
+  // there the census builds modules with narrowing assertions in them,
+  // which the wasm-native lane never builds, so their translation says
+  // nothing about that lane's claim.
+  test.skipIf(narrowingAssert)("wasm-native claim floor: EXACTLY the programs wasm2c translates, both directions", () => {
     // The wasm-native lane claims a program when the wasm lane emits its
     // module and wasm2c translates it; CLAIM_FLOOR pins that set exactly.
     // wasmnative-differential.test.ts checks the same floor while it runs
