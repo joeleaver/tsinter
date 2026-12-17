@@ -20,6 +20,7 @@ import type { Lowerer } from "../lowerer.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { BOOL, DYN, JSVAL, STRING, VOID, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc, isUnitType, typeKey } from "../../../ir/nodes.js";
 import { liftersLive } from "../../../ir/thrown-lift.js";
+import { unseenThrows } from "../../../ir/thrown-unseen.js";
 import { locOf } from "../../program.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 
@@ -68,16 +69,29 @@ function buildThrownLift(L: Lowerer, name: string): void {
 }
 
 /** Once every function is lowered: a program that can read a caught value
- * dynamically (ir/thrown-lift.ts) gets every lifter's body; any other
- * drops the throws' lifter names, as nothing can run one. */
+ * dynamically (ir/thrown-lift.ts) gets the lifter bodies its throws need;
+ * any other drops the throws' lifter names, as nothing can run one. A
+ * throw whose every catcher drops the value (ir/thrown-unseen.ts) drops
+ * its name either way, so what one throw costs and exposes (a lifter is
+ * its type's escape to the width-copy pass) is decided by its own
+ * catchers, not by a dynamic read of some other caught value. */
 export function finishThrownLifts(L: Lowerer, functions: readonly IrFunction[]): void {
   if (L.thrownLifters.size === 0) return;
-  if (!liftersLive([...functions, ...L.implicitFns, ...L.liftedFns])) {
-    for (const use of L.thrownLiftUses) if (use.lift !== undefined && !L.thrownLifters.get(use.lift)!.built) delete use.lift;
+  const all = [...functions, ...L.implicitFns, ...L.liftedFns];
+  const unbuilt = (use: { lift?: string }): boolean => use.lift !== undefined && !L.thrownLifters.get(use.lift)!.built;
+  if (!liftersLive(all)) {
+    for (const use of L.thrownLiftUses) if (unbuilt(use)) delete use.lift;
     return;
   }
+  // (A class's members are called by dispatch and by the runtime too.)
+  const members = [...L.classes.keys()].map((c) => `%${c}.`);
+  const unseen = unseenThrows(all, (name) => L.externalFns.has(name) || members.some((m) => name.startsWith(m)));
   const named = new Set<string>();
   for (const use of L.thrownLiftUses) {
+    if (unseen.has(use) && unbuilt(use)) {
+      delete use.lift;
+      continue;
+    }
     // A function's dynamic form carries its name and length, which only
     // the thrown expression shows (the box's facts, lowererb/presence.ts):
     // it is boxed at the throw, as an `any` binding of it would be.

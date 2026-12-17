@@ -150,6 +150,7 @@ function lowerSetUp(
         noSpec,
         exactSites,
         armFailures,
+        externalFns: options.libRoots ?? [],
       });
       for (const d of dynamicCycleDiags) l.pushDiag(d);
       const r = l.run();

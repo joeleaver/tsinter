@@ -152,6 +152,27 @@ try { throw new Set([1]); } catch (e) { console.log(JSON.stringify(e)); }`,
 function* g(): Generator<number, void, unknown> { yield 1; }
 const v: (string | EventEmitter)[] = ["s", new EventEmitter()];
 for (const x of v) try { g().throw(x); } catch (e) { console.log(typeof e === "string", typeof e); }`,
+  },  {
+    id: "GH683-12 a thrown subclass rest whose catch drops it runs, with no dynamic read anywhere",
+    src: `class RA { a = 1; b = 2; }
+class RB extends RA { c = 3; }
+function rest(x: RA): never { const { a, ...r } = x; throw r; }
+try { rest(new RB()); } catch { console.log("rest caught"); }
+try { rest(new RB()); } catch (e) { console.log(e instanceof Error); }`,
+  },
+  {
+    id: "GH683-13 a thrown subclass rest whose catches drop it runs while another catch reads its value dynamically",
+    src: `class RA { a = 1; b = 2; }
+class RB extends RA { c = 3; }
+function rest(x: RA): never { const { a, ...r } = x; throw r; }
+try { rest(new RB()); } catch { console.log("rest caught"); }
+try { rest(new RB()); } catch (e) { console.log(e instanceof Error); }
+try { rest(new RB()); } catch (e: unknown) { if (typeof e === "string") console.log("str"); console.log("unknown"); }
+try { rest(new RB()); } catch (e) { try { throw e; } catch { console.log("rethrown"); } }
+function outer(): void { function inner(x: RA): never { const { a, ...r } = x; throw r; } function mid(): void { inner(new RB()); } try { mid(); } catch { console.log("nested"); } }
+outer();
+const m = new Map<string, number>([["a", 1]]);
+try { throw m; } catch (e) { console.log(JSON.stringify(e)); }`,
   },
 ];
 
