@@ -40,19 +40,23 @@
  * is written with the type the original gives it, `(x as N)`, and a
  * shorthand of it `{ x: (x as N) }`.
  *
+ * The text must parse as the original does around it: place.ts has the
+ * places where a `(` would not, and what is written there.
+ *
  * A read is widened only where the rewrite keeps the tree's shape and the
  * assignment is one TypeScript reads as forgetting (rewritableWhy); every
  * other stale read keeps its narrowing and is checked at run time (the
  * checked residual, §5.3). */
 import * as ts from "../ts7/adapter.js";
 import { isWriteTarget, valueSymbolAt } from "../narrowing/syntax.js";
+import { castBefore, comparisonOver, startsTypedAssignment, unendedBefore } from "./place.js";
 
 /** One widened read in a file. */
 export interface Edit {
   /** The read, in the original tree. */
   readonly read: ts.Node;
   /** The node the rewrite replaces: the read with its access chain
-   * (copyTarget). */
+   * (copyTarget), or a comparison it ends (comparisonOver). */
   readonly node: ts.Node;
   /** The node's text span in the original (from the first token, no
    * trivia). */
@@ -97,8 +101,10 @@ export function rewritableWhy(read: ts.Node, checker: ts.TypeChecker): string | 
   if (isWriteTarget(chainEnd(read))) return "inside a deleted optional chain";
   if (inAssignmentPattern(read)) return "a destructuring target";
   if (ts.isShorthandPropertyAssignment(p) && p.name === read && isCommonJsExport(p)) return "a CommonJS export";
+  if (ts.isImportEqualsDeclaration(p) || ts.isQualifiedName(p)) return "an import alias";
   if (ts.isExpressionWithTypeArguments(p) || ts.isHeritageClause(p)) return "a heritage clause";
   if (ts.isJsxOpeningElement(p) || ts.isJsxSelfClosingElement(p) || ts.isJsxClosingElement(p)) return "a JSX tag name";
+  if (startsTypedAssignment(read, read.getSourceFile())) return "an assignment typed by its JSDoc";
   for (let a: ts.Node | undefined = p; a !== undefined; a = a.parent) {
     if (ts.isDecorator(a)) return "a decorator";
     if (ts.isStatement(a) || ts.isFunctionLike(a)) break;
@@ -169,10 +175,13 @@ function evolvingVariable(id: ts.Identifier, checker: ts.TypeChecker): boolean {
 }
 
 /** Can `read` be written `(x as N)` in place? Not where it cannot be
- * widened, not in a JavaScript file (no `as`), and not for a link inside an
- * optional chain, which the parentheses would end. */
+ * widened, not in a JavaScript file (no `as`), not for a link inside an
+ * optional chain, which the parentheses would end, and not where its `(`
+ * would make a comparison a generic call (there is no copy to take the
+ * comparison, and parentheses around it do not help: comparisonOver). */
 export function assertable(read: ts.Node, checker: ts.TypeChecker): boolean {
-  if (isJsFile(read.getSourceFile()) || rewritableWhy(read, checker) !== null) return false;
+  const file = read.getSourceFile();
+  if (isJsFile(file) || rewritableWhy(read, checker) !== null || (!isShorthandName(read) && comparisonOver(read, file) !== null)) return false;
   return (read.flags & ts.NodeFlags.OptionalChain) === 0 || chainEnd(read) === read;
 }
 
@@ -242,6 +251,13 @@ export function readsOver(read: ts.Node): ts.Node[] {
   }
 }
 
+/** The node a rewrite stands for, and is its copy: the read's chain, or the
+ * comparison its `(` would break (comparisonOver). */
+function rewritten(read: ts.Node, file: ts.SourceFile): ts.Node {
+  const node = copyTarget(read);
+  return comparisonOver(node, file) ?? node;
+}
+
 /** The overlay text of `file` with `reads` (disjoint, none inside another)
  * widened, and each read of `asserted` (none of them in `reads`) asserted
  * to the type of its text. */
@@ -250,7 +266,7 @@ export function rewriteFile(file: ts.SourceFile, reads: readonly ts.Node[], asse
   // An edit inside another's copy comes after it; an assertion of the very
   // node a copy takes is inside that copy.
   const todo = [
-    ...reads.map((read) => ({ read, node: copyTarget(read), as: null as string | null })),
+    ...reads.map((read) => ({ read, node: isShorthandName(read) ? read : rewritten(read, file), as: null as string | null })),
     ...[...asserted].map(([read, as]) => ({ read, node: read, as: as as string | null })),
   ]
     .map((e) => ({ ...e, start: e.node.getStart(file), end: e.node.end }))
@@ -262,6 +278,7 @@ export function rewriteFile(file: ts.SourceFile, reads: readonly ts.Node[], asse
   const anchors = new Map<number, number>();
   let next = 0;
   let out = 0;
+  let ended = -1;
   const insert = (s: string): void => {
     parts.push(s);
     out += s.length;
@@ -275,14 +292,26 @@ export function rewriteFile(file: ts.SourceFile, reads: readonly ts.Node[], asse
     let at = from;
     while (next < todo.length && todo[next]!.start < to) {
       const { read, node, as, start, end } = todo[next++]!;
-      const inside = (e: (typeof todo)[number]): boolean => e.as === null && e.start < read.end;
+      const readStart = read.getStart(file);
+      // Text the prefix repeats as it is: another widened read there would
+      // be widened in the copy alone.
+      const inside = (e: (typeof todo)[number]): boolean => e.as === null && e.end > readStart && e.start < read.end;
       if (start < at || end > to || (as === null && todo.slice(next).some(inside))) {
         throw new Error(`narrowing overlay: overlapping widened reads in ${file.fileName} at ${start}`);
       }
+      const unended = unendedBefore(node, start, file);
+      // Once: a copy and an assertion in it can start the same statement.
+      if (unended !== null && unended > ended) {
+        keep(at, unended);
+        insert(";");
+        at = ended = unended;
+      }
       if (start > at) keep(at, start);
+      const r = text.slice(readStart, read.end);
+      const shorthand = isShorthandName(read);
+      if (js && !shorthand && castBefore(node, start, file)) insert("/** */");
       const overlayStart = out;
-      const r = text.slice(read.getStart(file), read.end);
-      if (ts.isShorthandPropertyAssignment(read.parent) && read.parent.name === read) {
+      if (shorthand) {
         for (let i = 0; i < r.length; i++) anchors.set(out + i, start + i);
         insert(`${r}: `);
       }
@@ -308,6 +337,11 @@ export function rewriteFile(file: ts.SourceFile, reads: readonly ts.Node[], asse
   };
   write(0, text.length);
   return { file, text: parts.join(""), edits, asserted: new Set(asserted.keys()), verbatim, anchors };
+}
+
+/** Is `read` the name of a shorthand property? */
+function isShorthandName(read: ts.Node): boolean {
+  return ts.isShorthandPropertyAssignment(read.parent) && read.parent.name === read;
 }
 
 export function isJsFile(file: ts.SourceFile): boolean {

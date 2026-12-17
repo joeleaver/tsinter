@@ -5,8 +5,8 @@
  * overlay writes that read alone as an assertion of the type the original
  * gives it, `(x as N)`, and the earlier one stays widened.
  *
- * An asserted read is checked at run time, exactly, whatever the analysis
- * proved of it (lowering/narrowing-exact.ts); where the lowering cannot,
+ * An asserted read is checked at run time, exactly
+ * (lowering/narrowing-exact.ts); where the lowering cannot,
  * lowerToIr drops the assertion for good. */
 import * as ts from "../ts7/adapter.js";
 import type { NarrowingFacts } from "../narrowing/index.js";
@@ -28,6 +28,10 @@ function comparable(checker: ts.TypeChecker, t: ts.Type, at: ts.Node): string {
 /** Text of a type with a part that has no name (a record, a function, a
  * constructor, a mapped type, a tuple's named member), or that looks it. */
 const UNNAMED = /[{:]|=>/;
+
+/** How the checker prints an instance of a class without a name (a mixin's),
+ * which is no type's text: it would break the parse around it. */
+const ANONYMOUS_CLASS = "(Anonymous class)";
 
 /** Can `n` follow `typeof` in a type: names and dots, from a variable or
  * `this`? */
@@ -56,7 +60,8 @@ export class LostReads {
 
   /** Can an assertion be written at the read `n`? */
   mayAssert(n: ts.Node): boolean {
-    return assertable(n, this.checker) && (isQueryable(n) || !UNNAMED.test(this.narrowedText(n)));
+    if (!assertable(n, this.checker) || (!isQueryable(n) && UNNAMED.test(this.narrowedText(n)))) return false;
+    return !this.assertedText(n).includes(ANONYMOUS_CLASS);
   }
 
   /** The type of the reference `e` before it is narrowed: asked of the

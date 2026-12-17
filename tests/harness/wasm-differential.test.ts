@@ -3908,7 +3908,7 @@ const TIER_FLOOR: string[] = [
   // record union's shared member, JSON of `T | undefined`.
   "3210-union-value-lowerings.ts",
   // Narrowing unit N4c: `?.` on a record or class union with no null arm.
-  "3214-optional-chain-union.ts",
+  "3239-optional-chain-union.ts",
 ];
 
 interface RunResult {

@@ -58,7 +58,30 @@ interface Case {
 }
 
 const AT = LINES + 1;
+/** `go` without semicolons: each asserted read starts a statement, where its
+ * `(` must not continue the one before. */
+const bare = (body: string): string =>
+  `${PRE}class K { n = 1; hi(y = 0): void { console.log('hi', this.n, y) } }
+class K1 extends K { a = 1; only(): K1 { console.log('only', this.a); return this } }
+class K2 extends K { b = 2; n = 5 }
+let k: K = new K1()
+const to1 = (): void => { k = new K1() }, to2 = (): void => { k = new K2() }
+function go(): void {
+  if (k instanceof K1 && x.k === 'a') {
+    to2()
+    toB()
+    const c = k, d = x
+    c.hi(d.n)
+    ${body}
+  }
+}
+go()`;
+
 const CASES: Case[] = [
+  { id: "bare-call", src: bare("to1()\n    k.only()\n    k.only().only()\n    k.hi(k.a)"), overlay: { asserted: 3 }, off: "" },
+  { id: "bare-write", src: bare("toA()\n    x.a = 7\n    x.a++\n    const q = x\n    x.a += q.n\n    console.log(x.a)"), overlay: { asserted: 4 }, off: "" },
+  { id: "bare-bodies", src: bare("to1()\n    if (c.n > 9)\n      k.only()\n    else\n      k.only()\n    for (const i of [1, 2])\n      k.only()\n    const f = to1\n    k.only() // one\n    /* two */ k.only()"), overlay: { asserted: 5 }, off: "" },
+  { id: "bare-stop", src: bare("k.a = 4\n    c.hi()"), overlay: { asserted: 1 }, stops: { text: /^tsinter: unsupported: 'k' was narrowed to 'K1', /, stdout: "hi 5 2\n" }, off: "" },
   { id: "member", src: go("toA(); console.log(x.a);"), overlay: { widened: 1, asserted: 1 }, off: "" },
   {
     id: "several",

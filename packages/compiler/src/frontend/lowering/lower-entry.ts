@@ -92,6 +92,11 @@ export function lowerToIr(
     }
   }
   for (;;) {
+    if (narrowing.refusal !== undefined) {
+      const stats = { statementsTotal: 0, statementsFailed: 0, statementsIsland: 0, functionsSkipped: 0 };
+      const overlay = narrowing.overlayStats === undefined ? {} : { narrowingOverlay: narrowing.overlayStats };
+      return { module: null, diagnostics: [narrowing.refusal], runtimeFences: [], stats, ...overlay };
+    }
     let change: Change | null;
     try {
       const { result: r, unchecked } = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options);

@@ -22,6 +22,9 @@
  * no exact check for an asserted read (N4c, narrowing-exact.ts): that
  * assertion is dropped. */
 import type * as ts from "../ts7/adapter.js";
+import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
+import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
+import { locOf7 } from "../program/module-forms.js";
 import { analyzeNarrowing, type NarrowingFacts } from "../narrowing/index.js";
 import type { IrModule } from "../../ir/nodes.js";
 import { buildOverlay, type OverlayStats } from "../overlay/index.js";
@@ -39,6 +42,9 @@ export interface NarrowingSetup {
   readonly marks: boolean;
   /** narrowingOverlay only: what the overlay did. */
   readonly overlayStats: OverlayStats | undefined;
+  /** narrowingOverlay only: the overlay could not be made, and the build is
+   * refused with this (nothing is to be lowered). */
+  readonly refusal?: ScrDiagnostic;
   /** The reads the overlay asserts, each owed an exact check. */
   readonly asserted: ReadonlySet<ts.Node>;
   /** The asserted reads the passes so far asked about whose exact check
@@ -64,6 +70,11 @@ export function setUpNarrowing(program: ts.Program, options: Switches): Narrowin
   return withOverlay(program, facts, assert, { back: [], assert: [], drop: [] });
 }
 
+/** The refusal where the overlay's text does not parse as the original's. */
+function misplaced(at: ts.Node): ScrDiagnostic {
+  return unsupportedDiag("SC1090", locOf7(at), "checking a narrowed variable again, after a call that may have replaced it, in this statement", "read the variable into a new 'const' after the call, in a statement of its own");
+}
+
 function withOverlay(program: ts.Program, facts: NarrowingFacts, assert: boolean, made: Change): NarrowingSetup {
   const built = buildOverlay(program, facts, made);
   const o = built.overlay;
@@ -72,6 +83,7 @@ function withOverlay(program: ts.Program, facts: NarrowingFacts, assert: boolean
     facts,
     marks: assert,
     overlayStats: built.stats,
+    ...(built.misplaced === undefined ? {} : { refusal: misplaced(built.misplaced) }),
     asserted: o?.asserted ?? new Set(),
     unchecked: (module, checks) => (o === null ? [] : uncheckedAssertions(o.asserted, o.askedAssertions, checks, module)),
     changeFor: (refusals) => (o === null || refusals.length === 0 ? null : putBackForRefusals(refusals, program, o.reads, program.getTypeChecker())),

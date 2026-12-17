@@ -72,12 +72,18 @@ export interface Overlay {
 /** The overlay of `program` for the facts' stale narrowed reads, or null
  * when there are none to widen. `lowering` is what earlier lowerings of it
  * changed (lowerToIr): those reads are put back, asserted or never asserted
- * from the first round. */
+ * from the first round.
+ *
+ * `misplaced`: the text parses as another program at this node. place.ts
+ * knows every place where that was found to happen, so it is a defect, and
+ * the build must be refused: the reads under the node need not be the ones
+ * at fault, and one put back may have nothing to check (a string narrowed
+ * to `"a"` is a string still), which is a wrong answer, not a stop. */
 export function buildOverlay(
   program: ts.Program,
   facts: NarrowingFacts,
   lowering: Change = { back: [], assert: [], drop: [] },
-): { overlay: Overlay | null; stats: OverlayStats } {
+): { overlay: Overlay | null; stats: OverlayStats; misplaced?: ts.Node } {
   const checker = program.getTypeChecker();
   const stale = facts.staleNarrowedReads();
   const kept: Record<string, number> = {};
@@ -128,13 +134,7 @@ export function buildOverlay(
         nodes.pairAll();
       } catch (e) {
         if (!(e instanceof ShapeMismatch)) throw e;
-        const under = (of: ReadonlySet<ts.Node>): ts.Node[] => readsUnder(e.at, of);
-        const here = { back: under(widened), assert: [], drop: under(asserted) };
-        // A mismatch above every rewritten read of its file: none of them
-        // can be placed, so the file keeps all its narrowings.
-        const sf = e.at.getSourceFile();
-        apply(here.back.length + here.drop.length > 0 ? here : { ...here, back: readsInFile(sf, widened), drop: readsInFile(sf, asserted) });
-        continue;
+        return { overlay: null, stats, misplaced: e.at };
       }
       const qc = q.getTypeChecker();
       const wrong = [...asserted].filter((r) => !lost.holds(r, qc, nodes));
@@ -222,18 +222,7 @@ function rewriteAll(widened: ReadonlySet<ts.Node>, asserted: ReadonlyMap<ts.Node
   const files = new Set([...widened, ...asserted.keys()].map((r) => r.getSourceFile()));
   const out = new Map<string, FileOverlay>();
   for (const sf of [...files].sort((a, b) => (a.fileName < b.fileName ? -1 : 1))) {
-    out.set(sf.fileName, rewriteFile(sf, readsInFile(sf, widened), new Map([...asserted].filter(([r]) => r.getSourceFile() === sf))));
+    out.set(sf.fileName, rewriteFile(sf, [...widened].filter((r) => r.getSourceFile() === sf), new Map([...asserted].filter(([r]) => r.getSourceFile() === sf))));
   }
   return out;
-}
-
-function readsUnder(n: ts.Node, widened: ReadonlySet<ts.Node>): ts.Node[] {
-  return [...widened].filter((r) => {
-    for (let a: ts.Node | undefined = r; a !== undefined; a = a.parent) if (a === n) return true;
-    return false;
-  });
-}
-
-function readsInFile(sf: ts.SourceFile, widened: ReadonlySet<ts.Node>): ts.Node[] {
-  return [...widened].filter((r) => r.getSourceFile() === sf);
 }

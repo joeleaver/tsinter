@@ -20,10 +20,9 @@
  * both programs (the client's source-file cache shares unchanged content),
  * and its nodes are their own counterparts. Any other pair of files is
  * paired by walking both trees in step, JSDoc included, once, on its first
- * question. A shape
- * the walk does not expect is a ShapeMismatch naming the original node
- * where the two trees part, so the overlay can stop widening the reads
- * under it (index.ts) rather than translate a node to the wrong place. */
+ * question. A shape the walk does not expect is a ShapeMismatch naming the
+ * original node where the two trees part, and the build is refused there
+ * (index.ts) rather than a node translated to the wrong place. */
 import * as ts from "../ts7/adapter.js";
 import type { FileOverlay } from "./rewrite.js";
 
@@ -149,16 +148,25 @@ export class NodeTranslation {
   }
 }
 
-/** Every child of a node, JSDoc first (the client's forEachChild leaves
- * JSDoc out; its own order puts it before the node's other children). */
+/** Every child of a node but its JSDoc (the client's forEachChild leaves
+ * that out). */
 function children(n: ts.Node): ts.Node[] {
   const out: ts.Node[] = [];
-  const docs = (n as { jsDoc?: readonly ts.Node[] }).jsDoc;
-  if (docs !== undefined) out.push(...docs);
   n.forEachChild((c) => {
     out.push(c);
   });
   return out;
+}
+
+/** Puts the JSDoc of two counterparts on the stack. A comment right before
+ * a rewrite belongs to the rewrite's `(` in the overlay, whatever it
+ * belongs to in the original (the statement the read starts, its own
+ * parenthesis): those comments have no counterpart. Nothing asks the
+ * checker about a comment, and originalOf and overlayOf throw for one. */
+function pairDocs(a: ts.Node, b: ts.Node, stack: [ts.Node, ts.Node][]): void {
+  const da = (a as { jsDoc?: readonly ts.Node[] }).jsDoc ?? [];
+  const db = (b as { jsDoc?: readonly ts.Node[] }).jsDoc ?? [];
+  if (da.length === db.length) da.forEach((d, i) => stack.push([d, db[i]!]));
 }
 
 /** The trailing copy of a rewritten node's overlay text,
@@ -203,6 +211,7 @@ export function pairTrees(o: ts.Node, v: ts.Node, rewritten: Rewritten, to: Pair
     }
     if (a.kind !== b.kind) throw new ShapeMismatch(a, `${ts.SyntaxKind[a.kind]} against ${ts.SyntaxKind[b.kind]}`);
     to.pair(a, b);
+    pairDocs(a, b, stack);
     const ca = children(a);
     const cb = children(b);
     if (ca.length !== cb.length) throw new ShapeMismatch(a, `${ca.length} children against ${cb.length}`);
@@ -225,7 +234,7 @@ export function pairTrees(o: ts.Node, v: ts.Node, rewritten: Rewritten, to: Pair
   }
 }
 
-/** A widened or asserted shorthand and its rewrite: the same children (JSDoc, the
+/** A widened or asserted shorthand and its rewrite: the same children (the
  * name), then the rewrite's value. */
 function pairShorthand(a: ts.ShorthandPropertyAssignment, b: ts.Node, asserted: boolean, stack: [ts.Node, ts.Node][], to: Pairing): void {
   const ca = children(a);
@@ -235,6 +244,7 @@ function pairShorthand(a: ts.ShorthandPropertyAssignment, b: ts.Node, asserted: 
   if (copy === null || copy.kind !== a.name.kind || ca.length !== cb.length) throw new ShapeMismatch(a, "a rewritten shorthand without its rewrite");
   if (asserted) to.assertion(a.name, value!);
   to.pair(a, b);
+  pairDocs(a, b, stack);
   to.shorthandValue(a, copy);
   for (let i = 0; i < ca.length; i++) stack.push([ca[i]!, cb[i]!]);
 }

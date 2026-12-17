@@ -35,6 +35,7 @@ import { locOf } from "../program.js";
 import { isWriteTarget } from "../narrowing/syntax.js";
 import { assertedRecvGuardFor } from "./exprs/narrowing.js";
 import type { ExactChecks } from "./narrowing-exact.js";
+import { chainTailClaimed } from "./exprs/optional-chain.js";
 import { memberRead } from "./lower-class-unions.js";
 import type { ClassInfo } from "./classes/class-info.js";
 import type { ParamShape } from "./calls/params.js";
@@ -208,6 +209,9 @@ export function perArmMember(L: Lowerer, reads: CheckedReads, expr: ts.Expressio
   if (call !== null && call.questionDotToken !== undefined) return null;
   // A read used as a callee is the call's (`x.m()`), never a data read.
   if (call === null && ts.isCallExpression(access.parent) && access.parent.expression === access) return null;
+  // The tail of a chain (`o?.p.s`): the chain lowers first, and this again
+  // inside its guard. Read here, a nullish `o` would be `p`'s undefined.
+  if (chainTailClaimed(L, expr)) return null;
   const node = access.expression;
   if (!ts.isIdentifier(node) && !ts.isPropertyAccessExpression(node)) return null;
   if (reads.exact.owed(node)) return null;
