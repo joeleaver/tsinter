@@ -287,6 +287,8 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   "dyn.hasOwn",
   "dyn.assign",
   "dyn.assignExcept",
+  // a computed key's own toString
+  "dyn.propKey",
   // variadic Object.assign: spread flattening throws V8's spread-call
   // TypeErrors; the final copy throws ToObject on a nullish target
   "dyn.packPushSpread",
@@ -302,6 +304,7 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   // the destructuring pack throws V8's TypeError on non-iterable dyn kinds
   "dyn.iterPack",
   "dyn.iterLive",
+  "dyn.delegateSrc",
   "dyn.toString",
   "dyn.defineProps",
   "process.chdir",
