@@ -3907,6 +3907,10 @@ const TIER_FLOOR: string[] = [
   // Narrowing unit N4b: `&&` of a union, writes and destructuring on a
   // record union's shared member, JSON of `T | undefined`.
   "3210-union-value-lowerings.ts",
+  // Playweft sweep PR 3: a member that is null on one arm of a record union
+  // and an array (or another union) on the other.
+  "3226-union-null-arm-parsed.ts",
+  "3227-union-arm-field-join.ts",
 ];
 
 interface RunResult {

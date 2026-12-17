@@ -10,6 +10,7 @@ import {
   IrType,
   JSVAL,
   STRING,
+  SrcLoc,
   UNDEFINED_T,
   isUnitType,
   typeEquals,
@@ -19,7 +20,7 @@ import {
 import { classViewOf, viewableClass } from "../class-views.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
-import { classUnionMember } from "../lower-class-unions.js";
+import { classUnionMember, overOnce } from "../lower-class-unions.js";
 import { lowerTupleLength } from "../tuple-length.js";
 import { npmStaticPackageOfPath } from "../../npm-static.js";
 import { findGenericMethodOn } from "../classes/hierarchy.js";
@@ -288,8 +289,10 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
    * UNDEFINED for unit arms (reachable only through optional-chain tails,
    * where JS short-circuits to undefined; a unit arm the checker narrowed
    * away is simply unreachable). The result type is the JOIN of those
-   * answers; every arm's answer must be the join itself or one of its
-   * arms (sub-union RE-TAGGING between distinct unions stays fenced).
+   * answers; every arm's answer is the join itself, one of its arms, or
+   * (a named field) a smaller union of them, which the read re-tags
+   * (`rows: T[]` on one arm and `rows: null` on the other: a field typed
+   * `null` alone is stored as the null/undefined union — unionArmReads).
    * Returns null when any arm cannot answer — the caller owns the fence
    * message. The caller (the property/element dispatch) maybeNarrows. */
   export function lowerUnionKeyedRead(L: Lowerer, expr: ts.Expression,
@@ -346,6 +349,15 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
       if (!pushAnswer(shape.indexValue)) return null;
     }
     if (joinArms.length === 0) return null;
+    // A field typed `null` alone is stored as the null/undefined union
+    // (types/type-queries.ts unitOnlyUnion): the undefined arm it brings is
+    // the representation's, not the program's, and leaves the join where
+    // the checker types the member without it. (An undefined that a lying
+    // cast put there still reads as undefined: every union holds it, S119.)
+    const undefAt = joinArms.findIndex((a) => a.kind === "undefinedT");
+    if (undefAt >= 0 && joinArms.length > 2 && literalField !== null && !memberMayBeUndefined(L, expr, def.arms, literalField)) {
+      joinArms.splice(undefAt, 1);
+    }
     // The join must be a BUILDABLE union: arm kinds the union invariants
     // admit (no map/dyn/jsval/generator arms; func arms only beside
     // func/unit siblings — unionFuncSetArmsOk, the validator's rule). A
@@ -366,6 +378,9 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
     // shared with recordKeyGet, its missing-key policy included).
     const surfaces = (t: IrType): boolean =>
       typeEquals(t, type) || (type.kind === "union" && L.armTag(type.unionId, t) >= 0);
+    // A declared answer that is a smaller union than the join (whose arms
+    // hold all of its arms, by pass 1) needs a re-tag: unionArmReads.
+    let retags = false;
     for (const arm of def.arms) {
       if (isUnitType(arm)) {
         if (!(type.kind === "union" && L.armTag(type.unionId, UNDEFINED_T) >= 0)) return null;
@@ -377,7 +392,10 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
       const declared =
         literalField !== null ? shape.fields.find((f) => f.name === literalField)?.type : undefined;
       if (declared) {
-        if (!surfaces(declared)) return null;
+        if (!surfaces(declared)) {
+          if (declared.kind !== "union" || type.kind !== "union") return null;
+          retags = true;
+        }
         continue;
       }
       const ovfShape = literalField !== null && shape.indexValue ? { ...shape, fields: [] } : shape;
@@ -406,5 +424,58 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
         }
       }
     }
+    if (retags && literalField !== null) return unionArmReads(L, unionId, recv, literalField, type, locOf(expr));
     return { kind: "unionKeyGet", unionId, key, value: recv, type, loc: locOf(expr) };
   }
+
+/** Can the member `field` of the receiver of `expr` be undefined, as the
+ * checker types it? True too where that cannot be told: a receiver that may
+ * itself be null or undefined, an arm answering through its index
+ * signature, an access that is no member read. */
+function memberMayBeUndefined(L: Lowerer, expr: ts.Expression, arms: readonly IrType[], field: string): boolean {
+  if (!ts.isPropertyAccessExpression(expr) && !ts.isElementAccessExpression(expr)) return true;
+  const declared = (a: IrType): boolean => a.kind === "record" && (L.shapes.get(a.shapeId)?.fields.some((f) => f.name === field) ?? false);
+  if (!arms.every(declared)) return true;
+  const prop = L.checker.getPropertyOfType(L.typeOf(expr.expression), field);
+  if (!prop || (prop.flags & ts.SymbolFlags.Optional) !== 0) return true;
+  const t = L.checker.getTypeOfSymbol(prop);
+  const open = ts.TypeFlags.Undefined | ts.TypeFlags.Void | ts.TypeFlags.Any | ts.TypeFlags.Unknown;
+  return (t.isUnionType() ? t.getTypes() : [t]).some((p) => (p.flags & open) !== 0);
+}
+
+/** lowerUnionKeyedRead's read of the named field `field` where an arm's
+ * answer is a smaller union than the join `type`: the receiver evaluated
+ * once, then each arm's own read, chosen by its tag and coerced into the
+ * join. The re-tag hands the same payload on, so an array or record read
+ * this way is the field's own. Unit arms answer undefined, as the keyed
+ * read's do. */
+function unionArmReads(L: Lowerer, unionId: string, value: IrExpr, field: string, type: IrType, loc: SrcLoc): IrExpr | null {
+  const arms = L.unions.get(unionId)!.arms;
+  return overOnce(L, value, (u) => {
+    const answers: IrExpr[] = [];
+    for (const [tag, arm] of arms.entries()) {
+      let read: IrExpr;
+      if (arm.kind === "record") {
+        const shapeId = arm.shapeId;
+        const obj: IrExpr = { kind: "unionNarrow", unionId, tag, value: u, type: arm, loc };
+        const declared = L.shapes.get(shapeId)?.fields.find((f) => f.name === field)?.type;
+        read = declared
+          ? { kind: "recordGet", obj, shapeId, field, type: declared, loc }
+          : { kind: "recordKeyGet", obj, shapeId, key: { kind: "strLit", value: field, type: STRING, loc }, overflowOnly: true, type, loc };
+      } else {
+        read = { kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc };
+      }
+      const answer = L.coerceToExpected(read, type);
+      if (!typeEquals(answer.type, type)) return null;
+      answers.push(answer);
+    }
+    return answers.reduceRight((rest, then, tag) => ({
+      kind: "ternary",
+      cond: { kind: "unionIsTag", unionId, tag, negated: false, value: u, type: BOOL, loc },
+      then,
+      else_: rest,
+      type,
+      loc,
+    }));
+  });
+}
