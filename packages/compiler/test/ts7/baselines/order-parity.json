@@ -9396,6 +9396,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3217-destructuring-default-unknown.ts": {
+   "order": [
+    "<repo>/tests/corpus/3217-destructuring-default-unknown.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3218-destructuring-default-any.ts": {
+   "order": [
+    "<repo>/tests/corpus/3218-destructuring-default-any.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3219-destructuring-default-positions.ts": {
+   "order": [
+    "<repo>/tests/corpus/3219-destructuring-default-positions.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/3204-symbol-string-call.ts": {
    "order": [
     "<repo>/tests/corpus/3204-symbol-string-call.ts"
@@ -9429,6 +9447,18 @@
   "<repo>/tests/corpus/3238-spread-literal-any-places.ts": {
    "order": [
     "<repo>/tests/corpus/3238-spread-literal-any-places.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3216-flatmap-dynamic-result.ts": {
+   "order": [
+    "<repo>/tests/corpus/3216-flatmap-dynamic-result.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3235-yield-star-dynamic-array.ts": {
+   "order": [
+    "<repo>/tests/corpus/3235-yield-star-dynamic-array.ts"
    ],
    "diags": []
   },

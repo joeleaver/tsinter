@@ -3882,6 +3882,10 @@ const TIER_FLOOR: string[] = [
   // An object key: ToPrimitive with the string hint, a symbol answer
   // its own key (delete, defineProperty, getOwnPropertyDescriptor).
   "3203-delete-dyn-key-toprimitive.ts",
+  // GH #644: a destructuring default on an `unknown` or `any` slot.
+  "3217-destructuring-default-unknown.ts",
+  "3218-destructuring-default-any.ts",
+  "3219-destructuring-default-positions.ts",
   // GH #600 / #616: one ToPrimitive for every conversion — String(sym)
   // is its text, every other ToString of a symbol its TypeError; `+` and
   // the number hint take a symbol or BigInt answer as a primitive.
@@ -3894,6 +3898,11 @@ const TIER_FLOOR: string[] = [
   "3208-join-dynamic-separator.ts",
   // GH #627: spread literals into `any` from every place a literal stands.
   "3238-spread-literal-any-places.ts",
+  // GH #613: a flatMap callback's any/unknown result flattens when the
+  // value is an array.
+  "3216-flatmap-dynamic-result.ts",
+  // GH #613: a statement yield* over a dynamic value walks it live.
+  "3235-yield-star-dynamic-array.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",

@@ -12,7 +12,7 @@ import { streamSidesOf } from "../stream/shared.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { probeLower } from "../exprs/probes.js";
-import { undefDestrCheck, destructurePatternMessage } from "./destructure-common.js";
+import { undefDestrCheck, destructurePatternMessage } from "./destructure-nullish.js";
 import { lowerDestructuringAssign } from "./destructuring-assign.js";
 import { lowerForAwaitStdin, lowerForAwaitReadable } from "./for-await.js";
 import { lowerForOfDyn, lowerForOfIsland } from "./for-of-dynamic.js";
