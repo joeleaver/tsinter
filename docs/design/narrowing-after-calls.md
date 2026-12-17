@@ -269,7 +269,8 @@ Lowering still walks the **original** tree. `CheckerFacade` translates a node to
 shifted positions) and answers from the second program only, so no type is ever mixed between the two, and
 positions, stack traces, `fn.toString()` and names are the original's. JS files use `/** @type {any} */(x)`;
 a compound assignment's target (`x += 1`) is not rewritten, and is residual. (As built, the copy takes the
-read's whole access chain, `!` included, and a shorthand `{ x }` is residual: "N3 as built" in §5.3.)
+read's whole access chain, `!` and optional links included, and a shorthand `{ x }` is written out as a property:
+"N3 as built" in §5.3.)
 
 **What then needs the narrowing.** If the overlay has an error the original did not (outside the inserted
 text), or lowering refuses or fences something it did not before, the stale read behind it is **put back** to
@@ -360,12 +361,29 @@ With the switch off nothing here runs, and the build is main's, byte for byte.
 - **The rewrite copies the access chain.** TypeScript matches a reference through parentheses and a
   comma's right operand, so `((x = x as any), x).k` is still the reference `x.k` and keeps the narrowing of
   `if (x.k === "a")`. The copy therefore takes the whole chain the read heads: `((x = x as any), x.k)`,
-  `((x = x as any), x!.s.t)`, `((x = x as any), x["k"])`. The chain stops at an optional link, a write
-  target, and another widened read. `!` is kept, inside the copy. JS files use `/** @type {any} */ (x)`.
-- **Not widened in place** (`rewritableWhy`, counted in the build's `kept`): an optional chain or a read
-  inside one; a write or destructuring target; a shorthand property; a heritage clause; a JSX tag name;
-  anything inside a decorator; `arguments`; a variable typed by its assignments (§5.2); a read inside
-  another widened read, which is copied with it. These stay checked.
+  `((x = x as any), x!.s.t)`, `((x = x as any), x["k"])`. The chain stops at a write target. `!` is kept,
+  inside the copy, and so is another widened read there (`((x = x as any), x[((y = y as any), y)])`). JS files
+  use `/** @type {any} */ (x)`.
+- **Optional chains (N4c).** The copy takes the whole chain, its calls included: `((x = x as any), x?.n.m())`.
+  Parentheses around a part of it would end the chain. A read that is itself a chain is assigned as it is,
+  `((a?.b = a?.b as any), a?.b)`: error 2779, in inserted text, and TypeScript forgets the narrowing all the same
+  (probed on 7.0.2). A chain whose type is the property's plus the `undefined` of its short circuit is not
+  narrowed (`isUnnarrowed`). `x?.n` on a union with no null or undefined arm lowers as `x.n`.
+- **Shorthands (N4c).** `{ x }` is written `{ x: ((x = x as any), x) }`, the one rewrite that changes a node's
+  kind. The shorthand pairs with the property assignment and its name with the property's name, where the checker
+  gives the same symbol, type and contextual type. The value's symbol is asked of the copy
+  (`NodeTranslation.shorthandValueOf`). An error at the property's name maps to the shorthand. A shorthand's
+  default in a pattern (`({ v = x } = q)`) is an ordinary read.
+- **Several stale reads on one chain (N4c).** The one nearest the root is widened (`x` of `x` and `x.s.t`):
+  assigning it forgets the narrowings under it, where widening `x.s.t` left `x` narrowed and checked. The same
+  goes for an index (`a[x]` and `x`). When the root's is put back, the next one has its turn. TypeScript does not
+  see `x` past a `!` or parentheses between two accesses (`x.s!.t`, probed). There the outer read is widened,
+  and `x` stays checked.
+- **Not widened in place** (`rewritableWhy`, counted in the build's `kept`): a write or destructuring target
+  (a shorthand's name in a pattern included); the head of a deleted optional chain (`delete x?.a`); a shorthand
+  in a JavaScript file's `module.exports = { x }`, which TypeScript exports as an alias; a heritage clause; a JSX
+  tag name; anything inside a decorator; `arguments`; a variable typed by its assignments (§5.2). These stay
+  checked. So does a read inside another widened read, which is copied with it.
 - **Node translation.** `NodeTranslation` pairs every node of a changed file with its counterpart by
   walking both trees; a widened read pairs with the copy of its chain, and the inserted prefix pairs with
   nothing (asking for it throws). An unchanged file pairs with itself, or, when the client serves it as

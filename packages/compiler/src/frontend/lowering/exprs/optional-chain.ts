@@ -79,8 +79,8 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
    * guarded receiver lowers as a union, or as a plain value that can hold
    * its slot's undefined. Dyn ('unknown') and
    * island ('any') receivers answer their tails through their own
-   * undefined-propagating reads and stay out; never-nullish receivers fold
-   * at the token's own entry. */
+   * undefined-propagating reads and stay out; every other receiver folds at
+   * the token's own entry. */
   export function chainTailClaimed(L: Lowerer, expr: ts.Expression): boolean {
     const tail = chainTailDot(L, expr);
     if (!tail) return false;

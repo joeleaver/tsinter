@@ -34,7 +34,8 @@ export interface OverlayStats {
   /** Put back because the lowering refused what their widening made of
    * the code (lowerToIr's rounds; counted in `putBack` too). */
   putBackByLowering: number;
-  /** Not widenable in place (rewritableWhy), by reason. */
+  /** Left to their check, by reason: not widenable in place
+   * (rewritableWhy), or on the access chain of a read that is widened. */
   kept: Record<string, number>;
   /** Overlay programs checked (0: no overlay). */
   rounds: number;

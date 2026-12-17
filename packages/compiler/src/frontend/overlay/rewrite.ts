@@ -14,8 +14,8 @@
  *
  * An optional chain goes into the copy whole, `((x = x as any), x?.n.m())`:
  * parentheses around a part of it would end the chain there, and its tail
- * would no longer be skipped with the rest. Another widened read inside it
- * (an argument, an index) is rewritten within the copy. A read that is an
+ * would no longer be skipped with the rest. Another widened read inside any
+ * copy (an argument, an index) is rewritten within it. A read that is an
  * optional chain itself is written `((a?.b = a?.b as any), a?.b)`: no legal
  * assignment (2779), and TypeScript forgets the narrowing all the same
  * (probed).
