@@ -17,7 +17,7 @@ type GenType = IrType & { kind: "generator" };
 
 /** The interned IteratorResult record of a generator type (never null for
  * a MAPPED generator — mapType required it to intern). */
-function resultRecordOf(L: Lowerer, genT: GenType): IrType & { kind: "record" } {
+export function resultRecordOf(L: Lowerer, genT: GenType): IrType & { kind: "record" } {
   const rec = genResultRecord(genT.yieldT, genT.retT, L.shapes, L.unions);
   if (!rec) throw new Error("lowerer bug: mapped generator without a result record");
   return rec;
