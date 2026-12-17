@@ -51,8 +51,10 @@ class Named extends Shape {
   }
 }
 class Deep extends Sized {
-  constructor(public tags: string[]) {
+  tags: string[];
+  constructor(tags: string[]) {
     super();
+    this.tags = tags;
   }
 }
 const all: Shape[] = [new Shape(), new Sized(), new Named(), new Deep(["t"])];
