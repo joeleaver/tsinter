@@ -50,3 +50,41 @@ async function past() {
   try { g[3].then(() => {}); } catch (e) { log(String(e)); }
 }
 setTimeout(() => { void past(); }, 20);
+
+// An ordinary field named `then` makes no thenable of a literal.
+interface Step { then: string; a: number }
+interface Schema { if?: { min: number }; then?: { min: number } }
+const step = async (): Promise<Step> => { return { then: "x", a: 1 }; };
+const schema = async (): Promise<Schema> => { return { if: { min: 2 }, then: { min: 1 } }; };
+const counts = async (): Promise<Record<string, number>> => { return { then: 1, b: 2 }; };
+// An undefined the checker narrowed away.
+const some = (n: number): PromiseLike<number> | undefined => n > 0 ? num(n) : undefined;
+const orZero = async (u?: PromiseLike<number>): Promise<number> => { if (u === undefined) return 0; return u; };
+// A class whose subclass has a `then`: instances without one settle as
+// themselves.
+class Plain { n = 1; }
+class Query extends Plain { then(done: (v: Plain) => void): void { done(new Plain()); } }
+const pick = (query: boolean): Plain => query ? new Query() : new Plain();
+async function ordinary() {
+  const s = await step(); const sc = await schema(); const c = await counts();
+  log(s.then + sc.then?.min + c["then"]);
+  const r = await Promise.resolve().then((): Record<string, number> => ({ then: 4 })); log(String(r["then"]));
+  const u = some(3); if (u) log("v" + (await u)); if (some(0) === undefined) log("none");
+  log("z" + (await orZero()) + (await orZero(some(2))));
+  const b = pick(false); const same = async (): Promise<Plain> => b; const w = Promise.withResolvers<Plain>(); w.resolve(b);
+  log(String((await b).n + (await same()).n + (await Promise.resolve(b)).n + (await w.promise).n + (await new Promise<Plain>((r) => { r(b); })).n));
+  log("query " + (pick(true) instanceof Query));
+}
+setTimeout(() => { void ordinary(); }, 40);
+
+// A `then` that may hold a function and does not.
+const hooks = async (m: Record<string, () => void>): Promise<number> => Object.keys(await m).length;
+const loose = async (o: { n: number; then?: any }): Promise<number> => (await o).n;
+const either = async (o: { then: number | (() => void) }): Promise<string> => { const r = await o; return typeof r.then; };
+async function unheld() {
+  log("h" + (await hooks({ b: () => {} }))); log("l" + (await loose({ n: 1 })) + (await loose({ n: 2, then: "later" })));
+  log(await either({ then: 3 }));
+  const steps: { n: number; then?: () => void }[] = [{ n: 1 }]; const next: () => void = () => steps[0];
+  await Promise.resolve().then(next); await Promise.resolve(1).finally(() => steps[0]); log("steps");
+}
+setTimeout(() => { void unheld(); }, 60);

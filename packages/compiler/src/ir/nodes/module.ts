@@ -60,6 +60,10 @@ export interface IrModule {
   /** GH #191: the error-mirror helpers (class-views.ts buildErrorViews),
    * roots of reachability: the backend's error encoding calls them. */
   errViews?: { kind: string; get: string; set: string; keys: string };
+  /** The helper a typed `() => void` over a dynamic function calls with what
+   * that returned (thenables/void-results.ts), a root too. Absent where no
+   * promise can adopt it. */
+  dynamicGiven?: string;
   /** Library mode on the WasmGC lane (docs/design/wasm-library-mode.md):
    * the module's boundary. Absent on every executable build. */
   wasmLib?: IrWasmLib;

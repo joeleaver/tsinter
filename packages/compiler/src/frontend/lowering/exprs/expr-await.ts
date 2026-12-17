@@ -26,7 +26,7 @@ export function lowerAwaitExpr(L: Lowerer, expr: ts.Expression, loc: SrcLoc): Ir
       L.unsupported("SC1090", expr, "top-level await (await outside async functions)");
     }
     let value = L.lowerExpr(expr.expression);
-    value = promiseOfThenable(L, expr, value) ?? value;
+    value = promiseOfThenable(L, expr.expression, value) ?? value;
     if (value.type.kind !== "promise") refuseOtherThenable(L, expr.expression, L.typeOf(expr.expression), value.type, "awaiting");
     // A promise-or-absent union (`Promise<T> | undefined` values, calls
     // of `(...) => Promise<void> | void` callbacks): the await handles
@@ -120,6 +120,7 @@ export function lowerAwaitExpr(L: Lowerer, expr: ts.Expression, loc: SrcLoc): Ir
           kind: "seqExpr",
           stmts: [{ kind: "exprStmt", expr: value, loc }],
           result: { kind: "libCall", fn: "async.hop", args: [], type: VOID, loc },
+          awaitsGiven: true,
           type: VOID,
           loc,
         };

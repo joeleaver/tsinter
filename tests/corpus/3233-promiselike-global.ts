@@ -23,5 +23,18 @@ async function m() {
   y.then(() => { console.log("cb"); return undefined; }, null).then(() => { console.log("cb2"); throw new Error("z"); }).then(undefined, (e: any) => { console.log(String(e)); });
   y.then(undefined, 0 ? null : undefined);
 }
-void m();
+// Functions from dynamic code as `() => void`, and the other way around.
+const slow = async () => { await null; await null; console.log("slow"); };
+const dynSlow: any = slow; const dynFive: any = () => 5; const dynBad: any = async () => { throw new Error("B"); };
+const go: () => void = dynSlow; const five: () => void = dynFive; const bad: () => void = dynBad;
+const typed: () => void = slow; const back: () => unknown = typed;
+async function dynamic() {
+  ticks("d", 12);
+  await go(); console.log("go"); await five(); console.log("five");
+  try { await bad(); } catch (e) { console.log("b " + String(e)); }
+  ticks("e", 12);
+  await back(); console.log("back");
+  await Promise.resolve().then(go).finally(go); console.log("chain");
+}
+m().then(() => { setTimeout(() => { void dynamic(); }, 10); });
 declare function wait(n: number): PromiseLike<void>;

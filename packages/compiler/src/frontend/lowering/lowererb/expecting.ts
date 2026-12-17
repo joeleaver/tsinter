@@ -450,7 +450,7 @@ export const lwExpectingPart = {
       return {
         kind: "block",
         body: [
-          { kind: "exprStmt", expr: e, loc },
+          { kind: "exprStmt", expr: e, gives: true, loc },
           { kind: "return", value: null, loc },
         ],
         loc,

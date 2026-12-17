@@ -282,17 +282,17 @@ export const lwFnAdaptersPart = {
       };
       if (toT.ret.kind === "void") {
         body = [
-          { kind: "exprStmt", expr: call, loc },
+          { kind: "exprStmt", expr: call, gives: true, loc },
           { kind: "return", value: null, loc },
         ];
       } else if (voidRet === "dyn") {
         body = [
-          { kind: "exprStmt", expr: call, loc },
+          { kind: "exprStmt", expr: call, gives: true, loc },
           { kind: "return", value: dynUndefinedExpr(loc), loc },
         ];
       } else if (voidRet === "jsval") {
         body = [
-          { kind: "exprStmt", expr: call, loc },
+          { kind: "exprStmt", expr: call, gives: true, loc },
           { kind: "return", value: { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc }, loc },
         ];
       } else if (voidRet === "strand") {
@@ -389,7 +389,7 @@ export const lwFnAdaptersPart = {
     let body: IrStmt[];
     if (toT.ret.kind === "void") {
       body = [
-        { kind: "exprStmt", expr: call, loc },
+        { kind: "exprStmt", expr: call, gives: true, loc },
         { kind: "return", value: null, loc },
       ];
     } else {

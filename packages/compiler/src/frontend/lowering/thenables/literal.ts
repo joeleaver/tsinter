@@ -25,10 +25,18 @@ function namesThen(prop: ts.ObjectLiteralElementLike): boolean {
 
 /** The PromiseLike type a literal with a `then` is written against, where
  * the context is wider (`T | PromiseLike<T>`, what an async function or a
- * then callback returns). */
-export function thenableLiteralType(expr: ts.ObjectLiteralExpression, context: ts.Type): ts.Type | null {
+ * then callback returns): one whose `then` JavaScript would call. Any other
+ * `then` (`{ if: …, then: { min: 1 } }`) is a field of T. */
+export function thenableLiteralType(L: Lowerer, expr: ts.ObjectLiteralExpression, context: ts.Type): ts.Type | null {
   if (!context.isUnionType() || !expr.properties.some(namesThen)) return null;
-  return context.getTypes().find((t) => t.getSymbol()?.name === "PromiseLike") ?? null;
+  const arms = context.getTypes();
+  const like = arms.find((t) => t.getSymbol()?.name === "PromiseLike");
+  if (like === undefined) return null;
+  const own = L.checker.getPropertyOfType(L.typeOf(expr), "then");
+  if (own === undefined) return like;
+  const then = L.checker.getTypeOfSymbol(own);
+  if ((then.flags & ts.TypeFlags.Any) !== 0) return arms.some((t) => t !== like && L.checker.getPropertyOfType(t, "then") !== undefined) ? null : like;
+  return L.checker.getCallSignatures(L.checker.getNonNullableType(then)).length > 0 ? like : null;
 }
 
 /** The slot the literal fills through this member, or null: an ordinary

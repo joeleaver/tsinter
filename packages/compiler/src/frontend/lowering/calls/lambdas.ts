@@ -10,7 +10,8 @@ import { isIteratorLambda, markIteratorMethodCtx } from "../lower-iterables.js";
 import { dynArmResultType } from "../dyn-arm.js";
 import { enforceLibBoundary } from "../lib-boundary.js";
 import { isStreamUndefCallExpr } from "../server/http-req.js";
-import { lowerVoidTernaryStatement } from "../stmts/expr-statement.js";
+import { takesGiven } from "../thenables/given-value.js";
+import { lowerVoidTernaryStatement, returned } from "../stmts/expr-statement.js";
 import { onlyStubTouches } from "../stub-builtins.js";
 import { scopeEntryFences, blockBodyOf } from "./fn-decls.js";
 import type { ParamShape } from "./params.js";
@@ -385,7 +386,7 @@ function lowerLambdaInner(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpres
           if (ts.isVoidExpression(stripped)) {
             body = [L.lowerExprStatement(stripped)];
           } else if (voidTernary) {
-            body = [voidTernary];
+            body = [returned(voidTernary)];
           } else {
             let value = L.lowerExpr(bodyExpr);
             const delegated = L.resolvedByThenable(bodyExpr, value);
@@ -393,7 +394,7 @@ function lowerLambdaInner(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpres
             // RESOLVED with p, so it adopts p (Lowerer.adoptPromise) —
             // dropping the value would settle before p does.
             if (isAsync && value.type.kind === "promise") value = L.adoptPromise(value);
-            body = delegated !== null ? [{ kind: "return", value: delegated, loc: locOf(node.body!) }] : value.kind === "unitLit" ? [] : [{ kind: "exprStmt", expr: value, loc: locOf(node.body!) }];
+            body = delegated !== null ? [{ kind: "return", value: delegated, loc: locOf(node.body!) }] : value.kind === "unitLit" ? [] : [{ kind: "exprStmt", expr: value, gives: true, loc: locOf(node.body!) }];
           }
         } else {
           let value = L.lowerExpr(bodyExpr);
@@ -408,7 +409,7 @@ function lowerLambdaInner(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpres
           body =
             delegated !== null
               ? [{ kind: "return", value: delegated, loc: locOf(node.body!) }]
-              : value.type.kind === "void" && L.wrappedUndefined(bodyReturn, locOf(node.body!))
+              : value.type.kind === "void" && !takesGiven(L, bodyReturn) && L.wrappedUndefined(bodyReturn, locOf(node.body!))
               ? [{ kind: "exprStmt", expr: value, loc: locOf(node.body!) }]
               : [
                   {

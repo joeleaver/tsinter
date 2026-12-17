@@ -15,6 +15,8 @@ import {
   PENDING_RETURN,
   PENDING_THROW,
   PENDING_GENRET,
+  PENDING_DELEGATE,
+  PENDING_DELEGATE_FIELD,
 } from "./frame-names.js";
 import type { FunctionLowering } from "./function-lowering.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -76,11 +78,15 @@ export const smbCompletionPart = {
   completeOrPark(state: number, value: IrExpr | null): WStmt[] {
     const entry = this.finallyOf[state] ?? -1;
     if (entry < 0) return this.completion(value);
-    // The finally would run before the thenable is called, and a parked
-    // return holds a value, not a delegation (the frontend refuses it).
-    if (value?.kind === "asyncDelegate") this.decline("fn:async:delegate-through-finally");
     this.pendingFields();
     const out: WStmt[] = [];
+    if (value?.kind === "asyncDelegate") {
+      // The executor waits in the frame; the finally's own end calls it.
+      this.pendingDelegate(value.executor.type);
+      out.push(this.set(PENDING_DELEGATE_FIELD, widenExpr(value.executor)), this.set(PENDING_KIND_FIELD, this.num(PENDING_DELEGATE)));
+      out.push(...this.goto(entry));
+      return out;
+    }
     if (this.fn.returnType.kind === "void") {
       // Same "run it for the effect, the value itself has nothing to
       // park" rule completion()'s own void branch already applies.
@@ -376,6 +382,11 @@ export const smbCompletionPart = {
     ];
     if (this.genType !== null) {
       cases.push({ test: this.num(PENDING_GENRET), body: widenBody(this.genretRouting(state)) });
+    }
+    if (this.pendingDelegateType !== null) {
+      const executor = widenExpr(this.get(PENDING_DELEGATE_FIELD, this.pendingDelegateType));
+      const delegate: IrExpr = { kind: "asyncDelegate", executor, type: this.fn.returnType, loc: this.loc };
+      cases.push({ test: this.num(PENDING_DELEGATE), body: widenBody(this.completeOrPark(state, delegate)) });
     }
     // Unreachable: this pass is the only writer of %pending.kind.
     cases.push({ test: null, body: widenBody([this.ret()]) });

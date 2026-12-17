@@ -432,8 +432,8 @@ import {
           // complete — the async machinery fulfills the void promise.
           const effect: IrExpr =
             ret.kind === "promise" ? L.adoptPromise(callF, adoptLocal) : callF;
-          body.push({ kind: "exprStmt", expr: effect, loc });
-          body.push({ kind: "return", value: null, loc });
+          if (ret.kind === "void") body.push({ kind: "return", value: callF, loc });
+          else body.push({ kind: "exprStmt", expr: effect, loc }, { kind: "return", value: null, loc });
         } else {
           // lowerReturnValue's async rule, mirrored: a promise result is
           // adopted, a plain result returns directly.

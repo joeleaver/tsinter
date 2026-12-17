@@ -21,6 +21,7 @@ import { newFnCtx } from "../fn-ctx.js";
 import { dynUndefinedExpr, importCallHandleType } from "../binding-types.js";
 import { jsFuncNameOf } from "../fn-names.js";
 import { isGlobalUndefined } from "../exprs/undef-values.js";
+import { lowerPromiseFinally } from "../thenables/finally.js";
 import { undefFenceGuard } from "../exprs/undef-guards.js";
 import { markJsvalHandlerParams, PROMISE_HANDLER_UNDEF } from "./promise-handlers.js";
 import { canFulfilThenable, thenableSlotOf } from "../../types/thenable-slot.js";
@@ -375,77 +376,10 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
 
     if (member === "finally") {
       const cb = undefFenceGuard(L, L.lowerExpr(call.arguments[0]!), PROMISE_HANDLER_UNDEF, loc);
-      if (cb.type.kind !== "func" || cb.type.params.length !== 0 || cb.type.ret.kind !== "void") {
-        L.unsupported(
-          "SC1090",
-          call.arguments[0]!,
-          "finally callbacks with parameters or a return value (use () => { ... })",
-        );
+      if (cb.type.kind !== "func" || cb.type.params.length !== 0 || (!L.sharedDynamic && (cb.type.ret.kind === "dyn" || cb.type.ret.kind === "jsval"))) {
+        L.unsupported("SC1090", call.arguments[0]!, "finally callbacks with parameters or a dynamic return value (use () => { ... })");
       }
-      const fnName = `%fn${L.lambdaCounter++}_finally`;
-      const funcType: IrType & { kind: "func" } = { kind: "func", params: [promT, cb.type], ret: promT };
-      const fnCtx = newFnCtx(true, null, funcType, inner);
-      fnCtx.isAsync = true;
-      L.fnStack.push(fnCtx);
-      try {
-        const pLocal = L.declareHiddenLocal("p", promT);
-        const cbLocal = L.declareHiddenLocal("cb", cb.type);
-        const cbCall = (): IrStmt => ({
-          kind: "exprStmt",
-          expr: {
-            kind: "callValue",
-            callee: { kind: "varRef", localId: cbLocal.id, type: cb.type, loc },
-            args: [],
-            type: VOID,
-            loc,
-          },
-          loc,
-        });
-        const awaitE: IrExpr = {
-          kind: "awaitExpr",
-          value: { kind: "varRef", localId: pLocal.id, type: promT, loc },
-          type: inner,
-          loc,
-        };
-        const tryBody: IrStmt[] = [];
-        if (inner.kind === "void") {
-          tryBody.push({ kind: "exprStmt", expr: awaitE, loc });
-          tryBody.push(cbCall());
-          tryBody.push({ kind: "return", value: null, loc });
-        } else {
-          const vLocal = L.declareHiddenLocal("v", inner);
-          tryBody.push({ kind: "varDecl", localId: vLocal.id, init: awaitE, loc });
-          tryBody.push(cbCall());
-          tryBody.push({
-            kind: "return",
-            value: { kind: "varRef", localId: vLocal.id, type: inner, loc },
-            loc,
-          });
-        }
-        // catch (e) { cb(); throw e; } — a throwing callback replaces the
-        // in-flight rejection, exactly the spec's onFinally rule.
-        const eLocal = L.declareHiddenLocal("e", CAUGHT);
-        const catchBody: IrStmt[] = [cbCall(), { kind: "rethrow", localId: eLocal.id, loc }];
-        const ctx = L.ctx;
-        const lifted: IrFunction = {
-          name: fnName,
-          params: [
-            { localId: pLocal.id, name: pLocal.name, type: promT },
-            { localId: cbLocal.id, name: cbLocal.name, type: cb.type },
-          ],
-          returnType: inner,
-          locals: ctx.locals,
-          captures: ctx.captures!,
-          body: [{ kind: "tryCatch", tryBody, catchBody, catchLocalId: eLocal.id, finallyBody: null, loc }],
-          loc,
-          async: true,
-        };
-        L.liftedFns.push(lifted);
-        const closure: IrExpr = { kind: "closure", fnName, captures: ctx.captureSources, type: funcType, loc };
-        return { kind: "callValue", callee: closure, args: [receiver, cb], type: promT, loc };
-      } finally {
-        L.fnStack.pop();
-      }
+      return lowerPromiseFinally(L, receiver, cb, loc);
     }
 
     // .catch on a DYN-SETTLING promise (the tracePromise result's
@@ -625,7 +559,7 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
           // `() => undefined` over a void promise: nothing to evaluate
           catchBody = ts.isIdentifier(hb) && hb.text === "undefined" && isGlobalUndefined(L, hb)
             ? []
-            : [{ kind: "exprStmt", expr: L.lowerExpr(hb), loc: locOf(hb) }];
+            : [L.lowerReturnStmt(hb, locOf(hb))];
         } else {
           // Bare-expression handler: `(e) => v` (promise results flatten
           // through the async-return path, like any `return v`).

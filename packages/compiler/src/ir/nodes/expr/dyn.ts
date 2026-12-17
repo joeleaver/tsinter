@@ -191,8 +191,10 @@ export type IrExprDyn =
    * `type` IS result's type. Restricted on purpose: stmts must be
    * straight-line (varDecl/assign/exprStmt/field-and-record writes — no
    * control flow, no jumps; the validator enforces the subset), and any
-   * varDecl-introduced local is a function local like every hidden temp. */
-  | { kind: "seqExpr"; stmts: IrStmt[]; result: IrExpr; type: IrType; loc: SrcLoc }
+   * varDecl-introduced local is a function local like every hidden temp.
+   * `awaitsGiven`: `await f()` of a void call, the first statement, the hop
+   * the result, for the void-results pass (exprStmt's `gives`). */
+  | { kind: "seqExpr"; stmts: IrStmt[]; result: IrExpr; awaitsGiven?: true; type: IrType; loc: SrcLoc }
   /** RequireObjectCoercible with V8's destructuring TypeError: throws
    * "Cannot destructure 'SPELLING' as it is undefined." (or "…null.") on
    * a nullish value — the property form "Cannot destructure property

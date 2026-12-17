@@ -17,7 +17,7 @@ import { locOf } from "../../program.js";
 import { PoisonError } from "../lower-errors.js";
 import { newFnCtx } from "../fn-ctx.js";
 import { dynUndefinedExpr } from "../binding-types.js";
-import { lowerVoidTernaryStatement } from "../stmts/expr-statement.js";
+import { lowerVoidTernaryStatement, returned } from "../stmts/expr-statement.js";
 import { scopeEntryFences, blockBodyOf } from "./fn-decls.js";
 import { bindDefaultTypeParams, unifySignatureBindings } from "./generic-bindings.js";
 import { type GenericFnInfo, type GenericInstance, internGenericInstance } from "./generic-instances.js";
@@ -152,11 +152,11 @@ import { appendImplicitUndefinedReturn, fenceGenericSignatureResult } from "./si
           const voidTernary = isAsync ? null : lowerVoidTernaryStatement(L, decl.body, true);
           const value: IrExpr = voidTernary ? { kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc: locOf(decl.body) } : L.lowerExpr(decl.body);
           if (voidTernary) {
-            body.push(voidTernary);
+            body.push(returned(voidTernary));
             bodyReturn = resolveInferredReturn(L, inst, fnCtx.inferReturn, body, decl);
             appendImplicitUndefinedReturn(L, body, bodyReturn, locOf(decl));
           } else if (value.type.kind === "void") {
-            body.push({ kind: "exprStmt", expr: value, loc: locOf(decl.body) });
+            body.push({ kind: "exprStmt", expr: value, gives: true, loc: locOf(decl.body) });
             bodyReturn = resolveInferredReturn(L, inst, fnCtx.inferReturn, body, decl);
             appendImplicitUndefinedReturn(L, body, bodyReturn, locOf(decl));
           } else {
@@ -168,7 +168,7 @@ import { appendImplicitUndefinedReturn, fenceGenericSignatureResult } from "./si
         } else {
           const value = L.lowerExprExpecting(decl.body, bodyReturn);
           if (bodyReturn.kind === "void") {
-            body.push({ kind: "exprStmt", expr: value, loc: locOf(decl.body) });
+            body.push({ kind: "exprStmt", expr: value, gives: true, loc: locOf(decl.body) });
           } else {
             body.push({ kind: "return", value, loc: locOf(decl.body) });
           }

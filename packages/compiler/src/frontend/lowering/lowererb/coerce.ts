@@ -25,6 +25,7 @@ import { isJsSourceFile } from "../../program.js";
 import { soleClassCoerceCheck } from "../sole-class-diags.js";
 import { carriesAccessors } from "../island-views/view-of.js";
 import { thenableExit } from "../thenables/island.js";
+import { takesGiven } from "../thenables/given-value.js";
 import { isTypedComposite } from "../island-views/shared.js";
 import { dynboxClosure } from "../width-instances.js";
 import { islandRegexpOf } from "../island/marshal-in.js";
@@ -506,7 +507,7 @@ export const lwCoercePart = {
       // (the unionWrap void-payload rule).
       const undefTag = this.armTag(expected.unionId, UNDEFINED_T);
       if (undefTag >= 0) {
-        return { kind: "unionWrap", unionId: expected.unionId, tag: undefTag, value: expr, type: expected, loc: expr.loc };
+        return { kind: "unionWrap", unionId: expected.unionId, tag: undefTag, value: expr, ...(takesGiven(this, expected) ? { given: true as const } : {}), type: expected, loc: expr.loc };
       }
       return expr;
     }

@@ -151,6 +151,8 @@ export function settleWithHandlerResult(L: Lowerer, call: ts.CallExpression, giv
     refuseOtherThenable(L, handler, L.checker.getReturnTypeOfSignature(sig), given.type, "a then callback returning");
   }
   if (R.kind === "void") {
+    // (What a void callback really gave: void-results.ts.)
+    if (given.type.kind === "void") return [{ kind: "return", value: given, loc }];
     const adopted = given.type.kind === "promise" ? L.adoptPromise(given) : given;
     return [{ kind: "exprStmt", expr: adopted, loc }, { kind: "return", value: null, loc }];
   }

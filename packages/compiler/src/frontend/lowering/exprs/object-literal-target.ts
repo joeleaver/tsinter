@@ -52,7 +52,7 @@ export function resolveObjectLiteralTarget(
   // slot's field types (`lanIp: string | null`), which the literal's own
   // type narrows away (a field written as `lanIp: null` types as bare
   // `null`, which maps to nothing on its own).
-  const thenable = thenableLiteralType(expr, tsType);
+  const thenable = thenableLiteralType(L, expr, tsType);
   if (thenable !== null) tsType = thenable;
   else if (tsType.isUnionType() && tsType.getTypes().some((t) => t.getSymbol()?.name === "PromiseLike")) {
     tsType = L.checker.getAwaitedType(tsType) ?? tsType;

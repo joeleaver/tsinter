@@ -7,7 +7,9 @@ import { armFailureNote } from "./arm-failures.js";
 import { freshLiteralKeysDiffer } from "./fresh-literal-keys.js";
 import { readonlyCopyUnobserved } from "./readonly-copies.js";
 import { copiedFields, deepFresh, destBinding, fresh, isWritten, judgeValue, keysDiffer, printDiffer, retagArgsFresh, soleCopyUse, sourceIsSole } from "./width-copy-fresh.js";
-import { IDENTITY, isComposite, KEYS, tkey, UNKNOWN, WRITE_FROM, WRITE_TO } from "./width-copy-tables.js";
+import { IDENTITY, isComposite, KEYS, THEN, tkey, UNKNOWN, WRITE_FROM, WRITE_TO } from "./width-copy-tables.js";
+import { settledTypes } from "./thenables/settle-points.js";
+import { storesThen } from "./thenables/stored-then.js";
 import type { WidthCx } from "./width-cx.js";
 import { callReach, pairsOf } from "./width-reach.js";
 import { refsOf } from "./width-uses.js";
@@ -36,6 +38,10 @@ export function judgeWidthSites(cx: WidthCx): void {
       }
     }
   }
+  // (S083) The types a promise is resolved with: the copy has no `then`.
+  let settled: ReadonlySet<string> | null = null;
+  const losesThen = (p: { from: IrType; to: IrType }): boolean =>
+    storesThen(cx.L, p.from) && !storesThen(cx.L, p.to) && (settled ??= settledTypes(cx.L, cx.functions)).has(tkey(p.to));
   for (const s of cx.sites) {
     const pairs = [...(() => {
       const acc = new Map<string, { from: IrType; to: IrType }>();
@@ -46,7 +52,7 @@ export function judgeWidthSites(cx: WidthCx): void {
     if (!top) continue;
     // S125-J (M1): a read-only tuple into a read-only array slot that
     // nothing writes, lets go or compares by identity.
-    if (readonlyCopyUnobserved(cx, s, pairs)) continue;
+    if (readonlyCopyUnobserved(cx, s, pairs) && !pairs.some(losesThen)) continue;
     const sole = sourceIsSole(cx, s);
     // The copy is the ONLY reference left: the source is fresh, or a sole
     // binding this copy is the one use of. Writes and identity cannot
@@ -119,6 +125,7 @@ export function judgeWidthSites(cx: WidthCx): void {
       // (Comparing ORIGINALS involves no copy: a copy's static type is the
       // slot's, so a test that could meet one is on the slot's type.)
       if (!why && !(isTop && sole) && !allFresh && isWritten(cx, p.from, copiedFields(cx, p.from, p.to), s, (isTop ? transient : partsTransient) ? calleeReach!.fns : null)) why = WRITE_FROM;
+      if (!why && losesThen(p)) why = THEN;
       if (why) {
         reason = why;
         blame = p;

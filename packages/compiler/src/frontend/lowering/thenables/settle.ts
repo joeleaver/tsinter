@@ -16,6 +16,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, CAUGHT, DYN, type IrExpr, type IrStmt, type IrType, JSVAL, type SrcLoc, typeEquals, typeKey, UNDEFINED_T, VOID } from "../../../ir/nodes.js";
+import { alwaysThen, maybeThen } from "./stored-then.js";
 import { type ThenableSlot, thenableSlotOf } from "../../types/thenable-slot.js";
 import { defineHelper, type HelperFn, type VarRef } from "./helper-fn.js";
 
@@ -149,22 +150,31 @@ function executorOver(L: Lowerer, slot: ThenableSlot, u: IrExpr): IrExpr {
   return { kind: "call", callee: maker, args: [u], type, loc };
 }
 
-/** Whether a promise of T can be resolved with `u` here: a value of the
- * slot, or (T void) one that may be undefined too. */
-function settles(L: Lowerer, node: ts.Node, u: IrExpr): ThenableSlot | null {
+/** The value `u` of `node`, where a promise is resolved with it, and its
+ * slot: u itself, or (T void) one that may be undefined too. Of another T,
+ * one the checker narrowed (`if (u) await u`) loses its undefined arm.
+ * Null when `u` is no thenable slot. */
+function settles(L: Lowerer, node: ts.Expression, u: IrExpr): { slot: ThenableSlot; value: IrExpr } | null {
   const slot = thenableSlotOf(L, u.type);
   if (slot === null) return null;
-  if (slot.inner.kind !== "void" && u.type.kind === "union" && L.armTag(u.type.unionId, UNDEFINED_T) >= 0) {
-    L.unsupported("SC1090", node, `resolving with '${L.fmt(u.type)}', a thenable or undefined (test it for undefined first)`);
+  if (slot.inner.kind === "void" || u.type.kind !== "union" || L.armTag(u.type.unionId, UNDEFINED_T) < 0) return { slot, value: u };
+  const own = L.mapTypeOf(L.typeOf(node));
+  if (own === null || !typeEquals(own, slot.union)) {
+    L.unsupported("SC1090", node, `resolving with '${L.checker.typeToString(L.typeOf(node))}', a thenable or undefined (test it first: \`if (u !== undefined) …\`)`);
   }
-  return slot;
+  return { slot, value: L.coerceInto(node, u, slot.union) };
 }
 
 /** PromiseResolve(u), what `await u` awaits: a promise is itself, a thenable
  * a fresh promise resolved with it. Null when `u` is no thenable slot. */
-export function promiseOfThenable(L: Lowerer, node: ts.Node, u: IrExpr): (IrExpr & { type: ThenableSlot["promise"] }) | null {
-  const slot = settles(L, node, u);
-  if (slot === null) return null;
+export function promiseOfThenable(L: Lowerer, node: ts.Expression, u: IrExpr): (IrExpr & { type: ThenableSlot["promise"] }) | null {
+  const settled = settles(L, node, u);
+  return settled === null ? null : promiseOfGiven(L, settled.value);
+}
+
+/** The same, of a value known to be one. */
+export function promiseOfGiven(L: Lowerer, u: IrExpr): IrExpr & { type: ThenableSlot["promise"] } {
+  const slot = thenableSlotOf(L, u.type)!;
   const { loc } = u;
   const name = defineHelper(L, `thenable.promise:${typeKey(u.type)}`, loc, { params: [u.type], ret: slot.promise }, (_, held) => [
     ...whenArm(L, held!, slot.promise, (p) => [{ kind: "return", value: p, loc }]),
@@ -175,18 +185,16 @@ export function promiseOfThenable(L: Lowerer, node: ts.Node, u: IrExpr): (IrExpr
 
 /** `return u` in an async function: its own promise resolved with `u`. Null
  * when `u` is no thenable slot. */
-export function delegateTo(L: Lowerer, node: ts.Node, u: IrExpr): (IrExpr & { kind: "asyncDelegate" }) | null {
+export function delegateTo(L: Lowerer, node: ts.Expression, u: IrExpr): (IrExpr & { kind: "asyncDelegate" }) | null {
   if (!L.ctx.isAsync) return null;
-  const slot = settles(L, node, u);
-  if (slot === null) return null;
+  const settled = settles(L, node, u);
+  if (settled === null) return null;
+  const { slot, value } = settled;
   if (L.ctx.generator) L.unsupported("SC1090", node, "returning a thenable from an async generator");
-  if (L.ctx.ctl.some((c) => c.kind === "tryFinally")) {
-    L.unsupported("SC1090", node, "returning a thenable out of a try with a finally (await it first: the finally then runs after it settles)");
-  }
   if (!typeEquals(slot.inner, L.ctx.returnType)) {
     L.unsupported("SC1090", node, `returning a thenable of '${L.fmt(slot.inner)}' from an async function of '${L.fmt(L.ctx.returnType)}' (await it, then return its value)`);
   }
-  return delegateExpr(L, slot, u);
+  return delegateExpr(L, slot, value);
 }
 
 export function delegateExpr(L: Lowerer, slot: ThenableSlot, u: IrExpr): IrExpr & { kind: "asyncDelegate" } {
@@ -195,16 +203,17 @@ export function delegateExpr(L: Lowerer, slot: ThenableSlot, u: IrExpr): IrExpr 
 
 /** Refuses a value whose type has a callable `then` where JavaScript would
  * call it, but whose representation is no thenable slot: a class instance,
- * or an object whose own type was inferred or declared another way. */
+ * or an object whose own type was inferred or declared another way. (One
+ * that may hold no function is asked at run time: settle-points.ts.) */
 export function refuseOtherThenable(L: Lowerer, node: ts.Node, type: ts.Type, stored: IrType, where: string): void {
   const held = stored.kind === "union" ? (L.unions.get(stored.unionId)?.arms ?? []) : [stored];
   if (!held.some((t) => t.kind === "record" || t.kind === "object")) return;
-  if (!hasCallableThen(L, type) && !held.some((t) => storesThen(L, t))) return;
-  L.unsupported(
-    "SC1090",
-    node,
-    `${where} '${L.checker.typeToString(type)}', an object with a 'then' method not typed PromiseLike (annotate it: \`const t: PromiseLike<T> = { then(done, failed) { … } }\`; a class instance has no such slot)`,
-  );
+  if (!held.some((t) => alwaysThen(L, t)) && (!hasCallableThen(L, type) || held.some((t) => maybeThen(L, t) !== null))) return;
+  const shown = `${where} '${L.checker.typeToString(type)}'`;
+  const literal = "`const t: PromiseLike<T> = { then(done, failed) { … } }`";
+  L.unsupported("SC1090", node, held.some((t) => t.kind === "object")
+    ? `${shown}, an instance of a class with a 'then' method (write the thenable as a literal: ${literal})`
+    : `${shown}, an object with a 'then' method not typed PromiseLike (annotate it: ${literal})`);
 }
 
 /** Refuses a promise whose settler would take such an object as its value
@@ -212,19 +221,8 @@ export function refuseOtherThenable(L: Lowerer, node: ts.Node, type: ts.Type, st
  * calls the object's `then` in JavaScript, whoever holds the settler. */
 export function refuseThenableValue(L: Lowerer, node: ts.Node, inner: IrType): void {
   const held = inner.kind === "union" ? (L.unions.get(inner.unionId)?.arms ?? []) : [inner];
-  if (!held.some((t) => storesThen(L, t))) return;
+  if (!held.some((t) => alwaysThen(L, t))) return;
   L.unsupported("SC1090", node, `resolving a promise with '${L.fmt(inner)}', an object with a 'then' method (resolve with its settled value)`);
-}
-
-/** The stored type's own answer, for a generic body where the checker's type
- * is still the type parameter. */
-function storesThen(L: Lowerer, t: IrType): boolean {
-  if (t.kind === "record") {
-    const then = L.shapes.get(t.shapeId)?.fields.find((f) => f.name === "then")?.type;
-    return then?.kind === "func" || (then?.kind === "union" && (L.unions.get(then.unionId)?.arms.some((a) => a.kind === "func") ?? false));
-  }
-  if (t.kind !== "object") return false;
-  return L.findMethodOn(L.classes.get(t.className) ?? null, "then") !== null;
 }
 
 function hasCallableThen(L: Lowerer, type: ts.Type): boolean {

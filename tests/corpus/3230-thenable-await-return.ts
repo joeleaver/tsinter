@@ -84,4 +84,59 @@ async function t2() {
   log(typeof r + " " + (r === r));
   await r; log("end");
 }
-void main();
+
+// What a `() => void` function really returned: a promise or a thenable an
+// await, an async return or a then callback's result waits for.
+const slow = async () => { await null; await null; log("slow"); };
+const f: () => void = slow;
+const rej: () => void = async () => { await null; throw new Error("R"); };
+const t = (name: string, fails = false): PromiseLike<void> => ({
+  then(done, failed) {
+    log("T" + name);
+    return (fails ? Promise.reject<void>(new Error("bad")) : Promise.resolve()).then(done, failed);
+  },
+});
+const pl = (n: number): PromiseLike<number> => ({
+  then(done, failed) {
+    log("PL" + n);
+    if (n > 2) return Promise.reject(new Error("big")).then(undefined, failed);
+    return Promise.resolve(n).then(done, failed);
+  },
+});
+function declared(): void { return f(); }
+function inFinally(): void { try { return f(); } finally { rejected(); log("fin"); } }
+const rejected = (): void => { declared(); };
+class A { run(): void { return f(); } cb: () => void = f; go(): void { this.run(); } }
+class B extends A { run(): void { log("B"); return super.run(); } }
+const twice = (g: () => void): (() => void) => { let d = false; return () => { if (d) return; d = true; return g(); }; };
+async function generic<T>(g: () => T): Promise<T> { return g(); }
+const ticked = (): boolean => true;
+interface Service { start(): void; stop: () => void }
+// Each case runs beside its own counted ticks, after the one before it is done.
+const cases: [string, () => void][] = [
+  ["await", () => { const g: () => void = () => t("g"); const h: (() => void) | undefined = f; (async () => { await f(); log("1"); await g(); log("2"); await h?.(); log("3"); await declared(); log("4"); })(); }],
+  ["await rejects", () => { (async () => { try { await rej(); log("no"); } catch (e) { log("c " + String(e)); } })(); }],
+  ["plain callbacks", () => { (async () => { const g: () => void = () => { f(); }; await g(); log("g"); await [1].forEach(() => {}); log("h"); const v = () => void f(); await v(); log("v"); })(); }],
+  ["a promise's resolve", () => { let rs: () => void = () => {}; const p = new Promise<void>((r) => { rs = r; }); (async () => { f(); await rs(); log("rs"); })(); p.then(() => { log("p"); }); }],
+  ["return", () => { const a = async () => f(); const b = async (): Promise<void> => { return f(); }; a().then(() => { log("a"); }); b().then(() => { log("b"); }); (async () => t("r", true))().catch((e) => { log(String(e)); }); }],
+  ["return through finally", () => { const a = async (): Promise<void> => { try { return f(); } finally { log("fin"); } }; a().then(() => { log("a"); }); const b = async (): Promise<void> => { try { return rej(); } catch (e) { log("never"); } finally { log("fin2"); await null; log("fin2b"); } }; b().catch((e) => { log("b " + String(e)); }); }],
+  ["return a thenable through finally", () => { const a = async (): Promise<void> => { try { try { return t("x"); } finally { log("in"); } } finally { await null; log("out"); } }; a().then(() => { log("a"); }); const b = async (): Promise<void> => { try { return t("y", true); } finally { log("finb"); } }; b().catch((e) => { log("b " + String(e)); }); const c = async (): Promise<void> => { try { return t("lost"); } finally { if (ticked()) throw new Error("instead"); } }; c().catch((e) => { log("c " + String(e)); }); }],
+  ["one callback", () => { Promise.resolve().then(f).then(() => { log("b"); }); Promise.resolve().then(rej).catch((e) => { log("r " + String(e)); }); }],
+  ["two callbacks", () => { Promise.resolve().then(f, f).then(() => { log("b"); }); Promise.reject(new Error("q")).then(f, f).then(() => { log("c"); }); }],
+  ["passed along", () => { const run = (cb: () => void): void => { Promise.resolve().then(cb).then(() => { log("b"); }); Promise.resolve().then(() => cb()).then(() => { log("c"); }); Promise.resolve().then(() => { cb(); }).then(() => { log("d"); }); }; run(slow); run(() => t("x")); run(() => { log("v"); }); }],
+  ["methods", () => { const s: Service = { async start() { await slow(); log("started"); }, stop: () => slow() }; (async () => { const b: A = new B(); await b.run(); log("run"); await b.cb(); log("cb"); await b.go(); log("go"); await s.start(); log("1"); await s.stop(); log("2"); })(); }],
+  ["a sync finally", () => { (async () => { await inFinally(); log("g"); })(); }],
+  ["branches", () => { const c = (b: boolean): void => b ? f() : log("no"); (async () => { await c(true); log("T"); await c(false); log("F"); })(); const o: { cb?: () => void } = {}; (async () => { f(); await o.cb?.(); log("none"); })(); }],
+  ["variables", () => { (async () => { const r = f(); if (r === undefined) log("u"); await r; log("1"); })(); (async () => { let r = f(); r = rej(); try { await r; } catch (e) { log("c " + String(e)); } })(); }],
+  ["unions", () => { const g: () => Promise<void> | void = f; (async () => { await g(); log("g"); })(); const h: () => PromiseLike<void> | void = () => declared(); (async () => { await h(); log("h"); })(); }],
+  ["a value dropped", () => { const g: () => void = () => pl(1); (async () => { await g(); log("g"); })(); const g2: () => void = () => pl(3); (async () => { try { await g2(); } catch (e) { log("g2 " + String(e)); } })(); }],
+  ["higher order", () => { const o = twice(f); (async () => { await o(); log("o1"); await o(); log("o2"); for (const x of [f, () => {}, rej]) { try { await x(); log("x"); } catch (e) { log("x " + String(e)); } } })(); generic(f).then(() => { log("w"); }); Promise.try(f).then(() => { log("try"); }); }],
+];
+const next = (i: number): void => {
+  if (i === cases.length) return;
+  log("-- " + cases[i]![0]);
+  cases[i]![1]();
+  ticks("o", 14);
+  setTimeout(() => { next(i + 1); }, 5);
+};
+main().then(() => { setTimeout(() => { next(0); }, 5); });

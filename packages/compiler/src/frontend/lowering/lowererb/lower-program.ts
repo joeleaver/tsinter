@@ -8,6 +8,8 @@ import { finishConstructorNames } from "../class-views.js";
 import { type IrFunction, type IrModule, type IrType, F64 } from "../../../ir/nodes.js";
 import { islandViewPass } from "../island-views/pass.js";
 import { dualMemberPass } from "../dual-pass.js";
+import { settlePointPass } from "../thenables/settle-points.js";
+import { voidResultsPass } from "../thenables/void-results.js";
 import { widthCopyPass } from "../width-copies.js";
 import { declSymbolOf } from "../modules/file-init.js";
 import { analyzeClassDecoration } from "../classes/decorators.js";
@@ -140,6 +142,10 @@ export const lwLowerProgramPart = {
     // GH #191: the error-mirror helpers (class-views.ts).
     const errViews = buildErrorViews(this);
     finishConstructorNames(this);
+    // S083: what a `() => void` function really returned, where a promise
+    // adopts it. (Before the view pass, which then sees its crossings.)
+    const dynamicGiven = voidResultsPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
+    settlePointPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     islandViewPass(this, [...functions, ...this.implicitFns]);
     functions.push(...this.liftedFns);
     functions.push(...this.implicitFns);
@@ -305,6 +311,7 @@ export const lwLowerProgramPart = {
             ...(this.sharedDynamic ? { sharedDynamic: true as const } : {}),
             ...(this.es5 !== null && this.es5.tsCtors.size > 0 ? { objModel: true as const } : {}),
             ...(errViews !== null ? { errViews } : {}),
+            ...(dynamicGiven !== null ? { dynamicGiven } : {}),
           };
     return {
       module,

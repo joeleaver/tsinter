@@ -8203,15 +8203,21 @@ race, divergent cell + agreeing `.mjs` twin) in `packages/compiler/test/wasm-fun
 CommonJS-mode `.ts` cell is MEASURED, not pinned by a row. Measured
 against Node v24.18.1 and this tier's own wasm lane.
 
-## S083 — a typed `.finally` handler's returned promise is not waited for, and a dynamic `import()` evaluates its module at a different microtask position than Node *(wasm and wasm-native)*
+## S083 — a dynamic `import()` evaluates its module at a different microtask position than Node *(wasm and wasm-native)*
 
-A typed `.finally` handler that RETURNS a promise: Node waits for the returned promise (and then the
-adoption jobs) before settling the derived promise. Beside a chain of observers `o1 … o5` (`|` separates
-lines; Node v24.18.1 and this tier's wasm lane, which agree) Node prints
-`o1|o2|o3|finally-adopt 3|o4|o5`. This tier does not wait for the handler's promise at all. It settles the
-derived promise from the original value and prints `o1|finally-adopt 3|o2|o3|o4|o5`. The cause is the
-front end's lowering: a typed `.finally` callback is accepted only as `() => void`, and the returned
-promise is dropped as the void value before any adoption could see it.
+**A `.finally` handler's returned promise — RETIRED (GH #3).** This entry used to register that the promise
+a typed `.finally` handler returns was not waited for. It is: `promise.finally` (`thenables/finally.ts`)
+waits for a returned promise or `PromiseLike`, passes the original completion on one job after it settles,
+and takes its rejection instead. Beside `o1 … o5` the adoption cell prints Node's
+`o1|o2|o3|finally-adopt 3|o4|o5`.
+
+**What a `() => void` function returned — the same on every lane.** `const f: () => void = async () => { … }`
+type-checks, and Node waits for the promise wherever one adopts the call's result: `await f()`, `return f()`
+in an async function (through a `finally` too), a `then`, `catch` or `finally` callback, `Promise.try(f)`,
+and a variable that held it (`const r = f(); await r`). So does this tier: in a module where such a function
+can return something to adopt, the result travels beside the call (`thenables/void-results.ts`), whether the
+function is passed along, a method, or one from dynamic code. A void function that returned a promise
+nobody adopts is unaffected. (Corpus 3230-3233.)
 
 **A promise resolved WITH another promise — RETIRED (board #170; every lane).** This entry used to
 register the typed adoption cells. Node adopts a promise resolved with a promise through the spec's thenable
@@ -8266,8 +8272,13 @@ object-kind value — a plain object, a function, an array, an imported module's
 is callable is not adopted; resolving a promise with one is a named run-time refusal ("resolving a promise
 with a non-promise thenable is not supported yet"). The same stop meets a hand-written `PromiseLike<void>`
 once it is held in an `any` and awaited there; held in its typed slot it is adopted as Node does
-(corpus 3230-3234), and an object with a `then` whose static type is not `PromiseLike` is refused by name
-at compile time where `await`, `return` or a promise's `resolve` would call it. A host handle held in an `any` (a net, http, tls,
+(corpus 3230-3234). An object with a `then` that is no `PromiseLike` slot is never taken for a plain value
+where `await`, an async `return`, a promise's `resolve` or a callback's result would call it: it is refused
+by name at compile time where its static type shows the `then`, and where its static type hides it, either
+at compile time (an object copied into a record slot without `then`, when a promise is resolved with values
+of that slot's type) or by a named stop at run time (an instance of a subclass with a `then`, held as its
+base class; an object returned through a `() => void`; a `then` that may hold a function, such as an index
+signature's, and does). A host handle held in an `any` (a net, http, tls,
 dgram or child-process object) is never a thenable — none of Node's has a `then` — and resolving a promise
 with one fulfils it with the handle, as in Node. A promise of a STATICALLY typed destination resolved
 with an `any`-held promise (`async function g(): Promise<number> { return x; }`, `new Promise<number>((r)

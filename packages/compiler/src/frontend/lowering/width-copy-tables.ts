@@ -304,4 +304,5 @@ export const UNKNOWN = "\0unknown";
 export const WRITE_TO = "the program writes to values of the slot's type, and a write through the copy would not reach the original";
 export const WRITE_FROM = "the program writes to the original's fields, and the copy would not see the write";
 export const IDENTITY = "the program compares values of these types by identity, and the copy is a different object";
+export const THEN = "a promise is resolved with a value of the slot's type, which would call the original's 'then'";
 export const KEYS = "the program prints, serializes, lists the keys of or tests the class of the copy, which carries only the slot's own fields and class";
