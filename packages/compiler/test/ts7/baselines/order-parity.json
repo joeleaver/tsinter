@@ -9390,6 +9390,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3207-any-literal-symbols.ts": {
+   "order": [
+    "<repo>/tests/corpus/3207-any-literal-symbols.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3208-join-dynamic-separator.ts": {
+   "order": [
+    "<repo>/tests/corpus/3208-join-dynamic-separator.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3213-spread-literal-any-places.ts": {
+   "order": [
+    "<repo>/tests/corpus/3213-spread-literal-any-places.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/3214-flatmap-dynamic-result.ts": {
    "order": [
     "<repo>/tests/corpus/3214-flatmap-dynamic-result.ts"
