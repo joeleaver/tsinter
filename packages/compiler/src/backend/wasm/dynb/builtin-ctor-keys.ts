@@ -16,7 +16,7 @@
  * Only the constructors the module builds a box for can be asked about, so
  * the bodies here are built last (finishCtorFns) and hold no other table. */
 import { Code } from "../code.js";
-import { I32 } from "../module.js";
+import { I32, type ValType } from "../module.js";
 import type { DynBuilder } from "../dyn.js";
 import { SYM_KEY_PREFIX } from "../om/layout.js";
 import { convFnKey } from "./conv-fn-members.js";
@@ -70,12 +70,19 @@ const ERROR_SUBCLASSES: readonly string[] = ["TypeError", "RangeError", "SyntaxE
 
 /** A function whose body is built by finishCtorFns. `boxes`: the built-in
  * constructors the module has a box for, each with its box's helper. */
-function late(d: DynBuilder, key: string, params: "key" | "fn", results: boolean, build: (c: Code, boxes: ReadonlyMap<string, number>) => void): number {
+export function late(
+  d: DynBuilder,
+  key: string,
+  params: "key" | "fn",
+  results: boolean,
+  build: (c: Code, boxes: ReadonlyMap<string, number>) => void,
+  locals: ValType[] = [],
+): number {
   return d.cached(key, params === "key" ? [d.dynRef(), d.deps.strRef()] : [d.dynRef()], results ? [I32] : [], (idx) => {
     d.lateCtorFns.push((boxes) => {
       const c = new Code();
       build(c, boxes);
-      d.mb.setBody(idx, [], c.bytes());
+      d.mb.setBody(idx, locals, c.bytes());
     });
   });
 }
@@ -116,6 +123,10 @@ function answerIfKey(d: DynBuilder, c: Code, keys: readonly string[], answer: nu
 /** `%w.dyn.builtinKey(fn, key) → i32`: one of the KEY_ answers. */
 export function builtinKey(d: DynBuilder): number {
   return late(d, "builtinKey", "key", true, (c, boxes) => {
+    if (boxes.size === 0) {
+      c.i32Const(KEY_NOT);
+      return;
+    }
     pushSigIsBuiltin(d, c);
     c.i32Eqz();
     c.ifVoid();
@@ -240,7 +251,7 @@ export function forInGuard(d: DynBuilder): number {
     c.ifVoid();
     const error = boxes.get("Error");
     const stop = (): void =>
-      stop();
+      d.deps.fence(c, (x) => d.deps.lit(x, "for-in over an error constructor read from a dynamic value is not supported yet"));
     if (error !== undefined) {
       c.call(error);
       d.deps.lit(c, "stackTraceLimit");

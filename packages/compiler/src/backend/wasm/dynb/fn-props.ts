@@ -12,19 +12,20 @@ import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynFnPropsPart = {
   /** `$fnProps` — one cache entry: the function's closure identity, its
-   * two property tables, and the next link. Mirrors `$errDyn`'s own
-   * shape field-for-field, one field wider. */
+   * two property tables, the next link and, with the object model, the
+   * built-in keys deleted from it. */
   fnPropsT(): number {
     if (this.fnPropsType !== null) return this.fnPropsType;
     const closRef: ValType = { kind: "ref", nullable: true, typeIndex: EQ_HEAP };
     const dynRef = this.dynRef();
+    // the built-in own keys the program deleted (builtin-ctor-keys.ts)
+    const gone = this.objModelLive ? [{ storage: this.objRef(), mutable: true }] : [];
     this.fnPropsType = this.mb.selfStructType("dyn:fnProps", (self) => [
       { storage: closRef, mutable: false },
       { storage: dynRef, mutable: false },
       { storage: dynRef, mutable: false },
       { storage: { kind: "ref", nullable: true, typeIndex: self }, mutable: false },
-      // the built-in own keys the program deleted (builtin-ctor-keys.ts)
-      ...(this.objModelLive ? [{ storage: this.objRef(), mutable: true }] : []),
+      ...gone,
     ]);
     return this.fnPropsType;
   },

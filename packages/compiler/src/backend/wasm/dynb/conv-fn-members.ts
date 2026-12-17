@@ -1,20 +1,19 @@
 /* The members of the conversion functions String, Number and Boolean held
  * as dynamic values (the constructor boxes ctorPlaceholderHelper makes,
  * FN_SIG -2). The box carries `name`, `length` and what the program writes
- * to it; what else Node's function owns is classified here, once, for every
- * operation that asks (read, `in`, Object.hasOwn, write, delete,
- * defineProperty, descriptors):
+ * to it; what else Node creates on the function is listed here, for
+ * builtinKey (builtin-ctor-keys.ts), which every operation asks:
  *
  *  - `prototype` is its own read-only object (primitive-protos.ts);
  *  - Number's constants are read-only numbers;
- *  - the static methods are present and writable, but reading or calling
- *    one the program has not replaced stops by name;
+ *  - the static methods are present, writable and deletable, but reading
+ *    or calling one the program has not replaced stops by name;
  *  - any other key is absent, so `then`, `displayName` or `_name` probes
  *    answer as in Node. */
 import { Code } from "../code.js";
 import { emitFlatCast } from "../stringsb/flat.js";
 import { I32 } from "../module.js";
-import { KEY_ABSENT, KEY_CONSTANT, KEY_METHOD, KEY_NOT, KEY_PROTOTYPE, emitGoneIsAbsent, inheritsStatic } from "./builtin-ctor-keys.js";
+import { KEY_ABSENT, KEY_CONSTANT, KEY_METHOD, KEY_NOT, KEY_PROTOTYPE, emitGoneIsAbsent, inheritsStatic, late } from "./builtin-ctor-keys.js";
 import type { DynBuilder } from "../dyn.js";
 import { SYM_HAS_INSTANCE } from "../om/layout.js";
 import { FN_NAME, FN_PROTO_MEMBERS, FN_SIG } from "./layout.js";
@@ -53,14 +52,18 @@ const NUMBER_CONSTANTS: readonly (readonly [string, number])[] = [
 /** `%w.dyn.convFnOf(fn) → i32`: which conversion function a FUNC box is
  * (an index into CONV_FNS), or -1. */
 export function convFnOf(d: DynBuilder): number {
-  return d.cached("convFnOf", [d.dynRef()], [I32], (idx) => {
-    const c = new Code();
+  return late(d, "convFnOf", "fn", true, (c, boxes) => {
+    if (!CONV_FNS.some((name) => boxes.has(name))) {
+      c.i32Const(-1);
+      return;
+    }
     d.fnPayload(c, (x) => x.localGet(0));
     c.structGet(d.fnT(), FN_SIG);
     c.i32Const(-2);
     c.i32Eq();
     c.ifVoid();
     CONV_FNS.forEach((name, i) => {
+      if (!boxes.has(name)) return;
       d.fnPayload(c, (x) => x.localGet(0));
       c.structGet(d.fnT(), FN_NAME);
       d.deps.lit(c, name);
@@ -72,7 +75,6 @@ export function convFnOf(d: DynBuilder): number {
     });
     c.end();
     c.i32Const(-1);
-    d.mb.setBody(idx, [], c.bytes());
   });
 }
 
@@ -80,8 +82,11 @@ export function convFnOf(d: DynBuilder): number {
  * conversion function (builtinKey's answers for these three, which every
  * module can read members of). */
 export function convFnKey(d: DynBuilder): number {
-  return d.cached("convFnKey", [d.dynRef(), d.deps.strRef()], [I32], (idx) => {
-    const c = new Code();
+  return late(d, "convFnKey", "key", true, (c, boxes) => {
+    if (!CONV_FNS.some((name) => boxes.has(name))) {
+      c.i32Const(KEY_NOT);
+      return;
+    }
     const WHICH = 2;
     const keyIs = (key: string): void => {
       c.localGet(1);
@@ -109,7 +114,7 @@ export function convFnKey(d: DynBuilder): number {
     emitGoneIsAbsent(d, c);
     answerIf(["prototype"], KEY_PROTOTYPE);
     CONV_FNS.forEach((name, i) => {
-      if (STATIC_METHODS[name].length === 0) return;
+      if (!boxes.has(name) || STATIC_METHODS[name].length === 0) return;
       c.localGet(WHICH);
       c.i32Const(i);
       c.i32Eq();
@@ -119,8 +124,7 @@ export function convFnKey(d: DynBuilder): number {
       c.end();
     });
     c.i32Const(KEY_ABSENT);
-    d.mb.setBody(idx, [I32], c.bytes());
-  });
+  }, [I32]);
 }
 
 /** Pushes whether convFnKey(local 0, local 1) is one of `answers`. */
