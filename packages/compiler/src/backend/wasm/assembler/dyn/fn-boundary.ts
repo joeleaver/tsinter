@@ -42,7 +42,7 @@ export const dynFnBoundaryPart = {
    * signature with no rest list and at most DIRECT_MAX parameters; null
    * for any other. */
   dynFnDirect(t: IrType & { kind: "func" }, loc: SrcLoc | undefined): { type: number; thunk: number } | null {
-    if (t.rest === true || t.params.length > DIRECT_MAX) return null;
+    if (t.rest === true || t.params.length > DIRECT_MAX || this.resolvesWithArg(t) !== undefined) return null;
     const key = typeKey(t);
     const hit = this.dynFnDirects.get(key);
     if (hit !== undefined) return hit;
@@ -195,6 +195,21 @@ export const dynFnBoundaryPart = {
     c.localGet(0);
     c.refCast(pair.clos);
     c.localSet(cl);
+    const resolver = this.resolvesWithArg(t);
+    if (resolver !== undefined) {
+      // SEMANTICS.md S083: a promise's `resolve` takes the argument this
+      // signature has no parameter for.
+      c.localGet(n);
+      c.ifVoid();
+      c.refNull(this.fnClosPair(this.funcByName.get(resolver)!).clos);
+      c.localGet(cl);
+      dyn.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(0), "arg");
+      c.call(this.funcIndexByName.get(resolver)!);
+      this.emitWalkerPending(c, dynRef);
+      c.globalGet(dyn.undefinedGlobal());
+      c.return_();
+      c.end();
+    }
     c.localGet(cl); // arg0: the closure itself (selfRef, env)
     for (const slot of slots) c.localGet(slot);
     c.localGet(cl);
@@ -224,6 +239,12 @@ export const dynFnBoundaryPart = {
     c.localGet(r);
     c.call(from);
     return true;
+  },
+
+  /** The helper for a `() => void` called with an argument (IrModule.
+   * dynamicResolve), where `t` is that. */
+  resolvesWithArg(t: IrType & { kind: "func" }): string | undefined {
+    return t.params.length === 0 && t.rest !== true && t.ret.kind === "void" ? this.mod.dynamicResolve : undefined;
   },
 
   /** S020's approximation of `f.length` for a box with no known
@@ -380,6 +401,7 @@ declare module "../../emitter.js" {
   interface Assembler {
     dynFnSigId: (typeof dynFnBoundaryPart)["dynFnSigId"];
     dynFnThunk: (typeof dynFnBoundaryPart)["dynFnThunk"];
+    resolvesWithArg: (typeof dynFnBoundaryPart)["resolvesWithArg"];
     dynFnDirect: (typeof dynFnBoundaryPart)["dynFnDirect"];
     emitDynFnThunkBody: (typeof dynFnBoundaryPart)["emitDynFnThunkBody"];
     declaredArity: (typeof dynFnBoundaryPart)["declaredArity"];

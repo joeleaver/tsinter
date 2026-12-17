@@ -15,7 +15,7 @@
  * Awaiting `u` in place of delegating to it would settle a tick late. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, CAUGHT, DYN, type IrExpr, type IrStmt, type IrType, JSVAL, type SrcLoc, typeEquals, typeKey, UNDEFINED_T, VOID } from "../../../ir/nodes.js";
+import { BOOL, CAUGHT, DYN, type IrExpr, type IrStmt, type IrType, JSVAL, type SrcLoc, STRING, typeEquals, typeKey, UNDEFINED_T, VOID } from "../../../ir/nodes.js";
 import { alwaysThen, storesThen } from "./stored-then.js";
 import { type ThenableSlot, thenableSlotOf } from "../../types/thenable-slot.js";
 import { defineHelper, type HelperFn, type VarRef } from "./helper-fn.js";
@@ -136,18 +136,35 @@ function settleWith(L: Lowerer, slot: ThenableSlot, uT: IrType, loc: SrcLoc): st
   ]);
 }
 
-/** The executor `(resolve, reject) => thenable.settle(u, resolve, reject)`. */
-function executorOver(L: Lowerer, slot: ThenableSlot, u: IrExpr): IrExpr {
+/** The executor `(resolve, reject) => thenable.settle(u, resolve, reject)`.
+ * With `resolver`, the `resolve` of a Promise<void> (dropped-arguments.ts),
+ * one for its promise, which rejects when resolved with itself. */
+export function executorOver(L: Lowerer, slot: ThenableSlot, u: IrExpr, resolver?: IrExpr): IrExpr {
   const { loc } = u;
   const type = executorT(slot);
-  const maker = defineHelper(L, `thenable.executor:${typeKey(u.type)}`, loc, { params: [u.type], ret: type }, (fn, held) => [{
+  const params = resolver === undefined ? [u.type] : [u.type, resolver.type];
+  const maker = defineHelper(L, `thenable.executor${resolver === undefined ? "" : "Of"}:${typeKey(u.type)}`, loc, { params, ret: type }, (fn, held, own) => [{
     kind: "return",
-    value: fn.closure([held!], type, (_, resolve, reject) => [
+    value: fn.closure(own === undefined ? [held!] : [held!, own], type, (_, resolve, reject) => [
+      ...(own === undefined ? [] : whenArm(L, held!, slot.promise, (p) => [{
+        kind: "if",
+        cond: { kind: "bin", op: "===", left: p, right: { kind: "voidResolve", op: "promise", fn: own, type: slot.promise, loc }, type: BOOL, loc },
+        then: [run(callValue(reject!, [cycleError(L, slot, loc)])), { kind: "return", value: null, loc }],
+        else_: null,
+        loc,
+      }])),
       run({ kind: "call", callee: settleWith(L, slot, u.type, loc), args: [held!, resolve!, reject!], type: VOID, loc }),
     ]),
     loc,
   }]);
-  return { kind: "call", callee: maker, args: [u], type, loc };
+  return { kind: "call", callee: maker, args: resolver === undefined ? [u] : [u, resolver], type, loc };
+}
+
+function cycleError(L: Lowerer, slot: ThenableSlot, loc: SrcLoc): IrExpr {
+  const message: IrExpr = { kind: "strLit", value: "Chaining cycle detected for promise #<Promise>", type: STRING, loc };
+  const error: IrExpr = { kind: "libCall", fn: "error.new", args: [message], type: { kind: "object", className: "%TypeError" }, loc };
+  const value: IrExpr = { kind: "dynFrom", value: L.upcastTo(error, "%Error"), type: DYN, loc };
+  return slot.reason.kind === "jsval" ? { kind: "jsMarshal", value, type: JSVAL, loc } : value;
 }
 
 /** The value `u` of `node`, where a promise is resolved with it, and its

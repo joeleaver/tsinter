@@ -2,6 +2,7 @@
  * composite uses), and the map/filter/forEach helper functions. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
+import { noteDropped } from "../thenables/dropped-arguments.js";
 import {
   BOOL,
   DYN,
@@ -365,13 +366,13 @@ import { presentAt } from "./loop-builders.js";
       { localId: "a.0", name: "a", type: arrT },
       { localId: "f.0", name: "f", type: fnT },
     ];
-    const callF = (arg: IrExpr): IrExpr => ({
+    const callF = (arg: IrExpr): IrExpr => noteDropped({
       kind: "callValue",
       callee: ref("f.0", fnT),
       args: [arg, ref("i.0", F64), ref("a.0", arrT)].slice(0, arity),
       type: fnRet,
       loc,
-    });
+    }, arg);
     const getElem: IrExpr = {
       kind: "arrayGet",
       arr: ref("a.0", arrT),

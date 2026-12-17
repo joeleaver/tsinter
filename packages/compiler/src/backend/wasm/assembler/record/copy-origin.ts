@@ -105,8 +105,8 @@ export const copyOriginPart = {
     c.i32Const(e.n);
     c.structSet(slot.struct, slot.field);
     c.localGet(copy);
-    if (e.origin === null) c.refNull(EQ_HEAP);
-    else this.walkExpr(e.origin);
+    if (e.origin) this.walkExpr(e.origin);
+    else c.refNull(EQ_HEAP);
     c.structSet(slot.struct, slot.field + 1);
     this.releaseScratch(own, copy);
   },

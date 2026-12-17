@@ -166,8 +166,15 @@ export type IrExprClass =
    * the number says it all); void. `value` is an object, never a slot's
    * undefined, and every operand is borrowed. Not observable otherwise
    * (backend/wasm/assembler/record/copy-origin.ts). */
-  | { kind: "copyOrigin"; op: "is" | "get"; value: IrExpr; n: number; type: IrType; loc: SrcLoc }
-  | { kind: "copyOrigin"; op: "set"; value: IrExpr; n: number; origin: IrExpr | null; type: IrType; loc: SrcLoc }
+  | { kind: "copyOrigin"; op: "is" | "get" | "set"; value: IrExpr; n: number; origin?: IrExpr | null; type: IrType; loc: SrcLoc }
+  /** SEMANTICS.md S083: the `resolve` of a Promise<void>, a `() => void`, in
+   * the hands of a caller that has an argument for it. `is`: the bool "`fn`
+   * is one" (an adapter of one is). Where it holds: `promise` is its
+   * promise, and `with` resolves that with what `executor` (asyncDelegate's
+   * contract) settles it with, unless it was resolved before; the executor
+   * is then not evaluated. Void. (frontend/lowering/thenables/
+   * dropped-arguments.ts, backend/wasm/assembler/promise/void-resolve.ts) */
+  | { kind: "voidResolve"; op: "is" | "promise" | "with"; fn: IrExpr; executor?: IrExpr; type: IrType; loc: SrcLoc }
   | { kind: "typedDefined"; value: IrExpr; set: number; keep: number; word?: number; guarded?: true; type: IrType; loc: SrcLoc }
   /** Array-extending interfaces (frontend/lowering/array-extras/): the
    * EXTRAS TABLE of the array or tuple `value` (borrowed), the dynamic

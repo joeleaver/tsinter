@@ -64,6 +64,10 @@ export interface IrModule {
    * that returned (thenables/void-results.ts), a root too. Absent where no
    * promise can adopt it. */
   dynamicGiven?: string;
+  /** The helper that calls a `() => void` dynamic code passed an argument,
+   * which a promise's `resolve` settles it with (thenables/dropped-
+   * arguments.ts), a root too. Absent where the module has no such one. */
+  dynamicResolve?: string;
   /** SEMANTICS.md S083: by typeKey, the helper that asks a value of that
    * type for a `then` where a promise is resolved with it, and answers the
    * value; null for a type that can have none (thenables/settle-points.ts).

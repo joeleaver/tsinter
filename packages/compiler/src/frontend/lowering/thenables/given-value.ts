@@ -40,19 +40,23 @@ export function mayBeThenable(L: Lowerer, t: IrType): boolean {
   }
 }
 
-/** `value` as the given type. */
-export function asGiven(L: Lowerer, value: IrExpr): IrExpr {
+/** Where a given value came from, for the messages. */
+type From = "returned" | "passed";
+
+/** `value` as the given type: what a function returned, or (dropped-
+ * arguments.ts) what a Promise<void>'s `resolve` was passed. */
+export function asGiven(L: Lowerer, value: IrExpr, from: From = "returned"): IrExpr {
   const given = givenType(L);
   if (typeEquals(value.type, given)) return value;
   const { loc } = value;
   if (value.type.kind === "promise") return wrapArm(L, L.coerceToExpected(value, VOID_PROMISE), given);
   if (value.type.kind === "dyn") value = { kind: "jsMarshal", value, type: JSVAL, loc };
-  const name = defineHelper(L, `thenable.given:${typeKey(value.type)}`, loc, { params: [value.type], ret: given }, (fn, held) => {
+  const name = defineHelper(L, `thenable.given${from === "passed" ? "Arg" : ""}:${typeKey(value.type)}`, loc, { params: [value.type], ret: given }, (fn, held) => {
     const give = (v: IrExpr): IrStmt => ({ kind: "return", value: wrapArm(L, v, given), loc });
     const { type } = held!;
     const arms = type.kind === "union" ? L.unions.get(type.unionId)!.arms : [type];
     return [
-      ...arms.filter((a) => mayBeThenable(L, a)).flatMap((arm) => whenArm(L, held!, arm, (v) => armGives(L, fn, v, give))),
+      ...arms.filter((a) => mayBeThenable(L, a)).flatMap((arm) => whenArm(L, held!, arm, (v) => armGives(L, fn, v, give, from))),
       give(undefinedLit(loc)),
     ];
   });
@@ -60,16 +64,16 @@ export function asGiven(L: Lowerer, value: IrExpr): IrExpr {
 }
 
 /** One arm's value, given; falls through where it is none to adopt. */
-function armGives(L: Lowerer, fn: HelperFn, v: IrExpr, give: (v: IrExpr) => IrStmt): IrStmt[] {
+function armGives(L: Lowerer, fn: HelperFn, v: IrExpr, give: (v: IrExpr) => IrStmt, from: From): IrStmt[] {
   const { loc } = v;
   const slot = thenableSlot(L, VOID);
   if (v.type.kind === "promise") return [give(L.coerceToExpected(v, VOID_PROMISE))];
-  if (v.type.kind === "dyn") return dynamicGives(L, { kind: "jsMarshal", value: v, type: JSVAL, loc }, slot, give);
-  if (v.type.kind === "jsval") return dynamicGives(L, v, slot, give);
+  if (v.type.kind === "dyn") return dynamicGives(L, { kind: "jsMarshal", value: v, type: JSVAL, loc }, slot, give, from);
+  if (v.type.kind === "jsval") return dynamicGives(L, v, slot, give, from);
   if (typeEquals(v.type, slot.record)) return [give(v)];
   const own = thenableSlotOf(L, v.type);
   if (own !== null) return [give(withoutValue(L, fn, slot, own, v))];
-  return whenThen(L, v, (type, lost) => [give(refusing(L, fn, slot, type, lost))]);
+  return whenThen(L, v, (type, lost) => [give(refusing(L, fn, slot, type, lost, from))]);
 }
 
 function recordOf(slot: ThenableSlot, then: IrExpr, loc: SrcLoc): IrExpr {
@@ -104,21 +108,22 @@ function callThen(then: IrExpr, own: ThenableSlot, done: IrExpr, failed: IrExpr)
   return { kind: "return", value: { kind: "callValue", callee: then, args: [done, failed], type: own.then.ret, loc }, loc };
 }
 
-function refusing(L: Lowerer, fn: HelperFn, slot: ThenableSlot, type: IrType, lost: boolean): IrExpr {
+function refusing(L: Lowerer, fn: HelperFn, slot: ThenableSlot, type: IrType, lost: boolean, from: From): IrExpr {
   const { loc } = fn;
-  const shown = `a '${L.fmt(type)}' a callback returned`;
+  const shown = `a '${L.fmt(type)}' ${from === "returned" ? "a callback returned" : "passed to its 'resolve'"}`;
   return recordOf(slot, fn.closure([], slot.then, () => [{
     kind: "runtimeFence",
     code: "SC1090",
-    message: `resolving a promise with ${lost ? `a copy of an object with a 'then' method, ${shown},` : `${shown}, an object with a 'then' method not typed PromiseLike,`} is not supported yet [SC1090 at a function returning it]`,
+    message: `resolving a promise with ${lost ? `a copy of an object with a 'then' method, ${shown},` : `${shown}, an object with a 'then' method not typed PromiseLike,`} is not supported yet [SC1090 at a ${from === "returned" ? "function returning it" : "call of 'resolve'"}]`,
     loc,
   }]), loc);
 }
 
 /** A dynamic value: the promise it is, or the typed thenable it shows. */
-function dynamicGives(L: Lowerer, v: IrExpr, slot: ThenableSlot, give: (v: IrExpr) => IrStmt): IrStmt[] {
+function dynamicGives(L: Lowerer, v: IrExpr, slot: ThenableSlot, give: (v: IrExpr) => IrStmt, from: From): IrStmt[] {
   const { loc } = v;
-  const unview = (type: IrType): IrExpr => ({ kind: "jsUnview", value: v, typeKey: typeKey(type), what: "a '() => void' function's result that a promise adopts (it takes only a promise, or a thenable shared from a typed 'PromiseLike<void>')", type, loc });
+  const what = `${from === "returned" ? "a '() => void' function's result" : "what a 'resolve' was passed,"} that a promise adopts (it takes only a promise, or a thenable shared from a typed 'PromiseLike<void>')`;
+  const unview = (type: IrType): IrExpr => ({ kind: "jsUnview", value: v, typeKey: typeKey(type), what, type, loc });
   const typeofIs = (x: IrExpr, name: string): IrExpr => ({ kind: "strEq", negated: false, left: { kind: "jsOp", op: "typeof", args: [x], type: STRING, loc }, right: { kind: "strLit", value: name, type: STRING, loc }, type: BOOL, loc });
   const when = (cond: IrExpr, then: IrStmt[]): IrStmt => ({ kind: "if", cond, then, else_: null, loc });
   const isNull: IrExpr = { kind: "jsOp", op: "eq", args: [v, { kind: "jsOp", op: "nullLit", args: [], type: JSVAL, loc }], type: BOOL, loc };

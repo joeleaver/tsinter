@@ -7,6 +7,7 @@ import type { IrExpr, IrType, SrcLoc } from "../../../../ir/nodes.js";
 import { CI_PRE, CLASS_VT } from "../../classes.js";
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
+import { PROM_KIND, PROM_STATE } from "../../promisesb/fields.js";
 import { valKey } from "../code-helpers.js";
 import type { WExpr } from "../../smb/wir.js";
 import { EXC_F64, EXC_BOOL, EXC_STR, EXC_REF, EXC_OBJ, ANY_HEAP, ANY_REF } from "../consts/layout.js";
@@ -32,8 +33,10 @@ export const promiseConstructorPart = {
   },
 
   /** The settler for one payload shape: `(v: T) => void` fulfilling (or
-   * `(e) => void` rejecting) the promise in its environment. */
-  settlerFor(param: IrType | null, state: 1 | 2, loc: SrcLoc | undefined): number | null {
+   * `(e) => void` rejecting) the promise in its environment. One that
+   * `lifts` belongs to what the promise was resolved with (void-resolve.ts):
+   * it takes the ADOPTING mark off first. */
+  settlerFor(param: IrType | null, state: 1 | 2, loc: SrcLoc | undefined, lifts = false): number | null {
     const val = param === null ? null : this.mapType(param, loc);
     if (param !== null && val === null) return null;
     // `new Promise((r) => r(x))` with a dyn `x`: settle's prologue adopts.
@@ -42,15 +45,28 @@ export const promiseConstructorPart = {
     // Types of one representation share a settler, but not one that asks
     // its value for a `then` (promise/settle-check.ts).
     const check = state === 1 && param !== null ? this.settleCheckOf(param, loc) : null;
-    const key = check === null ? shape : `${shape}:${check}`;
+    const key = `${shape}${check === null ? "" : `:${check}`}${lifts ? ":lifts" : ""}`;
     const cached = this.settlerFns.get(key);
     if (cached !== undefined) return cached;
     const idx = this.mb.declareFunc(pair.fn, `%w.async.${state === 1 ? "resolve" : "reject"}.${this.settlerFns.size}`);
     this.settlerFns.set(key, idx);
     const c = new Code();
-    c.localGet(0);
-    c.refCast(env);
-    c.structGet(env, 1);
+    const pushPromise = (): void => {
+      c.localGet(0);
+      c.refCast(env);
+      c.structGet(env, 1);
+    };
+    if (lifts) {
+      pushPromise();
+      c.structGet(this.proms.promT, PROM_STATE);
+      c.i32Eqz();
+      c.ifVoid();
+      pushPromise();
+      c.i32Const(0);
+      c.structSet(this.proms.promT, PROM_KIND);
+      c.end();
+    }
+    pushPromise();
     const locals: ValType[] = [];
     if (check !== null) {
       this.pushSettled(c, param!, () => c.localGet(1), loc);
@@ -162,8 +178,8 @@ export const promiseConstructorPart = {
 
   /** Calls `executor` with the settlers of the promise in local `pr`; its
    * throw rejects that promise. False (code unreachable) when a shape
-   * refused, under `what`'s name. */
-  emitExecutorCall(pr: number, executor: WExpr, what: string, loc: SrcLoc): boolean {
+   * refused, under `what`'s name. `lifts`: settlerFor's. */
+  emitExecutorCall(pr: number, executor: WExpr, what: string, loc: SrcLoc, lifts = false): boolean {
     const code = this.fn.code;
     const ex = executor.type;
     if (ex.kind !== "func") throw new Error(`${what}: the executor is not a function`);
@@ -188,7 +204,7 @@ export const promiseConstructorPart = {
       }
       const state = i === 0 ? 1 : 2;
       const param = p.params[0] ?? null;
-      const fn = this.settlerFor(param, state, loc);
+      const fn = this.settlerFor(param, state, loc, lifts);
       if (fn === null) {
         // The settler's payload representation refused by name already.
         code.unreachable();

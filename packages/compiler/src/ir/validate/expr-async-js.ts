@@ -25,7 +25,7 @@ import type { CheckCx } from "./context.js";
 
 /** The executor of a newPromise or an asyncDelegate settling with `inner`:
  * (resolve?, reject?) => void over closures of the settled type. */
-function checkExecutor(cx: CheckCx, exec: IrType, inner: IrType, what: "newPromise" | "asyncDelegate", loc: SrcLoc): void {
+function checkExecutor(cx: CheckCx, exec: IrType, inner: IrType, what: "newPromise" | "asyncDelegate" | "voidResolve", loc: SrcLoc): void {
   const { err } = cx;
   if (exec.kind !== "func" || exec.params.length > 2) {
     err(`${what} executor must be (resolve?, reject?) => void`, loc);
@@ -241,6 +241,17 @@ export function checkAsyncJsExprs(cx: CheckCx, e: IrExpr): void {
         checkExpr(e.executor);
         checkExecutor(cx, e.executor.type, e.type, e.kind, e.loc);
         break;
+      case "voidResolve": {
+        checkExpr(e.fn);
+        if (e.fn.type.kind !== "func" || e.fn.type.params.length !== 0 || e.fn.type.ret.kind !== "void") err(`voidResolve of a ${e.fn.type.kind}, not a () => void`, e.loc);
+        const type = e.op === "is" ? "bool" : e.op === "promise" ? "promise" : "void";
+        if (e.type.kind !== type) err(`voidResolve ${e.op} of type ${e.type.kind}`, e.loc);
+        if ((e.op === "with") !== (e.executor !== undefined)) err(`voidResolve ${e.op}: only \`with\` has an executor`, e.loc);
+        if (e.executor === undefined) break;
+        checkExpr(e.executor);
+        checkExecutor(cx, e.executor.type, e.type, e.kind, e.loc);
+        break;
+      }
       case "promiseWithResolvers": {
         // The record shape: promise: Promise<T>, resolve: (T) => void
         // (() => void when T is void), reject: (%Error) => void.

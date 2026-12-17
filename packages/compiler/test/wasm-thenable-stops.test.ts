@@ -202,3 +202,43 @@ test("an element past the end of an array of a class that can hide a then", asyn
   const body = "const bs: Base[] = [new Base(), b]; void (async () => { await bs[9]; await bs[0]; await bs[1]; after(); })();";
   expect(await stops("past-the-end", body)).toContain(HIDDEN);
 });
+
+/* `resolve` of a `Promise<void>` has no parameter here, and takes the
+ * argument a wider type lets through (thenables/dropped-arguments.ts). The
+ * expected lines are Node's. */
+const RESOLVE = `
+import { EventEmitter } from "node:events";
+const log = (s: string): void => { console.log(s); };
+const bad: PromiseLike<void> = { then(done, failed) { log("then"); return Promise.reject<void>(new Error("bad")).then(done, failed); } };
+const slow = async (n: number): Promise<any> => { await null; await null; await null; log("slow"); return n; };
+const told = (p: Promise<void>): void => { p.then(() => { log("ok"); }, (e) => { log("rej " + String(e)); }); };
+const plain = (): void => { log("plain"); };
+type Go = (v: void | PromiseLike<void>) => void;
+`;
+test.each<[string, string, string]>([
+  ["a variable of a wider type", "let go: Go = () => {}; told(new Promise<void>((r) => { go = r; })); go(bad);", "then\nrej Error: bad\n"],
+  ["a parameter of a wider type", "const settle = (go: (v: PromiseLike<void>) => void): void => { go(bad); }; told(new Promise<void>((r) => { settle(r); }));", "then\nrej Error: bad\n"],
+  ["withResolvers", "const w = Promise.withResolvers<void>(); told(w.promise); const go: Go = w.resolve; go(bad); log(String(go === w.resolve));", "true\nthen\nrej Error: bad\n"],
+  ["a promise", "let go: (v: Promise<void>) => void = () => {}; told(new Promise<void>((r) => { go = r; })); go(slow(1));", "slow\nok\n"],
+  ["Array.forEach", "told(new Promise<void>((r) => { [bad].forEach(r); }));", "then\nrej Error: bad\n"],
+  ["Map.forEach", "told(new Promise<void>((r) => { new Map([[1, bad]]).forEach(r); }));", "then\nrej Error: bad\n"],
+  ["Set.forEach", "told(new Promise<void>((r) => { new Set([bad]).forEach(r); }));", "then\nrej Error: bad\n"],
+  ["a call in dynamic code", "told(new Promise<void>((r) => { const go: any = r; log(String(go === (r as any))); go(slow(1)); }));", "true\nslow\nok\n"],
+  ["a field read in dynamic code", "told(new Promise<void>((r) => { const h: any = { r: r as () => void }; h.r(slow(1)); }));", "slow\nok\n"],
+  ["an event's listener", "const e = new EventEmitter(); told(new Promise<void>((r) => { e.once('x', r); })); e.emit('x', slow(1));", "slow\nok\n"],
+  ["a listener taken off", "const e = new EventEmitter(); told(new Promise<void>((r) => { e.on('x', r); e.off('x', r); })); e.on('x', plain); log(String(e.listeners('x')[0] === plain)); e.emit('x', slow(1));", "true\nplain\nslow\n"],
+  ["a second call", "let go: Go = () => {}; told(new Promise<void>((r) => { go = r; })); go(); go(bad);", "ok\n"],
+  ["a second call while the first is waited for", "let go: Go = () => {}; let late: (e: Error) => void = () => {}; told(new Promise<void>((r, no) => { go = r; late = no; })); go((async () => { await slow(1); })()); late(new Error('late')); go(bad);", "slow\nok\n"],
+  ["the promise itself", "let go: (v: Promise<void>) => void = () => {}; const p = new Promise<void>((r) => { go = r; }); go(p); told(p);", "rej TypeError: Chaining cycle detected for promise #<Promise>\n"],
+  ["an ordinary function", "const go: Go = plain; go(bad); [bad, bad].forEach(plain); const any: any = plain; any(slow(1)); log(String(go === plain)); told(new Promise<void>((r) => { r(); }));", "plain\nplain\nplain\nplain\ntrue\nok\nslow\n"],
+])("a value passed to the resolve of a Promise<void>: %s", async (id, body, node) => {
+  const entry = join(scratch, `resolve-${id.replaceAll(/\W+/g, "-")}.ts`);
+  await writeFile(entry, `${RESOLVE}${body}\nexport {};\n`);
+  const res = await compile(entry, { outPath: entry.replace(".ts", ".wasm"), outDir: scratch, backend: "wasm" });
+  if (!res.ok) throw new Error(`${id} refused: ${res.diagnostics.map((d) => d.message).join(" | ")}`);
+  expect((await runWasm(res.binaryPath)).stdout).toBe(node);
+});
+
+test("a value passed to the resolve of a Promise<void> whose class hides its then", async () => {
+  expect(await stops("resolve-hidden", "void new Promise<void>((r) => { [b].forEach(r as () => void); }).then(after);")).toContain("resolving a promise with a 'Query' passed to its 'resolve'");
+});

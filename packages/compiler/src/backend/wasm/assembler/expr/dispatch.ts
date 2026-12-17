@@ -132,6 +132,9 @@ export const exprDispatchPart = {
       // SEMANTICS.md S083: a copy's original (assembler/record/copy-origin.ts).
       case "copyOrigin":
         return this.emitCopyOrigin(e);
+      // SEMANTICS.md S083: `resolve` called with an argument (promise/void-resolve.ts).
+      case "voidResolve":
+        return this.emitVoidResolve(e);
       case "arrExtras":
         return this.emitArrExtras(e);
       case "dynInvoke":

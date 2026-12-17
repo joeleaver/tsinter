@@ -1,6 +1,7 @@
 /* Iterator helpers: a chain of stages and its terminal, built as one function. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
+import { noteDropped } from "../thenables/dropped-arguments.js";
 import {
   BOOL,
   F64,
@@ -340,7 +341,7 @@ const ITER_TERMINALS = new Set(["toArray", "forEach", "reduce", "some", "every",
       const args: IrExpr[] = [];
       if (fnT.params.length >= 1) args.push(value);
       if (cntId !== undefined && fnT.params.length >= 2) args.push(ref(cntId, F64));
-      return { kind: "callValue", callee: ref(fnId, fnT), args, type: fnT.ret, loc };
+      return noteDropped({ kind: "callValue", callee: ref(fnId, fnT), args, type: fnT.ret, loc }, value);
     };
     // Terminal state.
     const preLoop: IrStmt[] = [];

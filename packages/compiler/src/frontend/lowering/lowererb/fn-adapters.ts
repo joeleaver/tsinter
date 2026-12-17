@@ -23,6 +23,7 @@ import {
 import { absentArg, cleanFuncAdaptable, surplusParamsAbsent } from "../fn-value-arity.js";
 import { dynUndefinedExpr, isPrimitiveArgType } from "../binding-types.js";
 import type { Lowerer } from "../lowerer.js";
+import { noteDropped } from "../thenables/dropped-arguments.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const lwFnAdaptersPart = {
@@ -272,14 +273,14 @@ export const lwFnAdaptersPart = {
       // A transparent adapter: the wrapped function runs with the
       // adapter's own receiver (a dynamic method call through the box binds
       // it), never the plain-call bracket's undefined.
-      const call: IrExpr = {
+      const call = noteDropped({
         kind: "callValue",
         callee: { kind: "varRef", localId: "f.0", type: fromT, loc },
         args,
         type: fromT.ret,
         keepThis: true,
         loc,
-      };
+      }, toT.params.length === 0 ? undefined : { kind: "varRef", localId: "a.0", type: toT.params[0]!, loc });
       if (toT.ret.kind === "void") {
         body = [
           { kind: "exprStmt", expr: call, gives: true, loc },

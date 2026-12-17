@@ -294,6 +294,7 @@ export function validateFunction(
       case "awaitUnionExpr":
       case "newPromise":
       case "asyncDelegate":
+      case "voidResolve":
       case "promiseWithResolvers":
       case "jsMarshal":
       case "jsOp":

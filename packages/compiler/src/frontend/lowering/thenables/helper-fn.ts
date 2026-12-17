@@ -27,8 +27,9 @@ export class HelperFn {
   }
 
   /** A closure over `captured` locals of this function (which the body
-   * reads under the same ids). */
-  closure(captured: readonly VarRef[], type: FuncT, body: (fn: HelperFn, ...params: VarRef[]) => IrStmt[]): IrExpr {
+   * reads under the same ids). One that only adapts `original`, a captured
+   * function, is that function to `===`. */
+  closure(captured: readonly VarRef[], type: FuncT, body: (fn: HelperFn, ...params: VarRef[]) => IrStmt[], original?: VarRef): IrExpr {
     const fnName = `${this.name}.${this.count.closures++}`;
     const inner = new HelperFn(this.L, this.name, this.count, this.loc);
     const ids = captured.map((c) => c.localId);
@@ -50,7 +51,7 @@ export class HelperFn {
       body: stmts,
       loc: this.loc,
     });
-    return { kind: "closure", fnName, captures: ids, type, loc: this.loc };
+    return { kind: "closure", fnName, captures: ids, ...(original === undefined ? {} : { identityOriginal: original.localId }), type, loc: this.loc };
   }
 }
 

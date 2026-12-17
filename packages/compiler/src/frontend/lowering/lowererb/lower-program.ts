@@ -9,6 +9,7 @@ import { type IrFunction, type IrModule, type IrType, F64 } from "../../../ir/no
 import { islandViewPass } from "../island-views/pass.js";
 import { dualMemberPass } from "../dual-pass.js";
 import { findCopySources, linkCopies } from "../thenables/copy-origins.js";
+import { droppedArgumentsPass } from "../thenables/dropped-arguments.js";
 import { noteSettledTypes, settlePointPass } from "../thenables/settle-points.js";
 import { voidResultsPass } from "../thenables/void-results.js";
 import { widthCopyPass } from "../width-copies.js";
@@ -146,6 +147,7 @@ export const lwLowerProgramPart = {
     // S083: what a `() => void` function really returned, where a promise
     // adopts it. (Before the view pass, which then sees its crossings.)
     findCopySources(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
+    const dynamicResolve = droppedArgumentsPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     const dynamicGiven = voidResultsPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     const settleChecks = settlePointPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     islandViewPass(this, [...functions, ...this.implicitFns]);
@@ -322,6 +324,7 @@ export const lwLowerProgramPart = {
             ...(this.es5 !== null && this.es5.tsCtors.size > 0 ? { objModel: true as const } : {}),
             ...(errViews !== null ? { errViews } : {}),
             ...(dynamicGiven !== null ? { dynamicGiven } : {}),
+            ...(dynamicResolve !== null ? { dynamicResolve } : {}),
             ...(settleChecks !== null ? { settleChecks } : {}),
           };
     return {
