@@ -11,7 +11,8 @@ import { STR_METHODS } from "../surfaces/methods.js";
 import { stdlibGlobalNameOf } from "../surfaces/provenance.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { undefArmDefault } from "./binding-defaults.js";
-import { checkerStringSource, renderDestrSource, undefDestrGuard, patternKeyNameOf } from "./destructure-common.js";
+import { checkerStringSource, patternKeyNameOf } from "./destructure-common.js";
+import { destructurePatternMessage, nullishPatternText, renderDestrSource, undefDestrGuard } from "./destructure-nullish.js";
 import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from "./destructuring-assign-targets.js";
 
 /** `({ a, b: x } = e);`, `[a, b = 0, ...rest] = xs;` — destructuring
@@ -28,17 +29,6 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
     loc: SrcLoc,): IrStmt {
     const parts = destructuringAssignInto(L, target, init, null, blame, loc);
     return { kind: "block", body: parts.stmts, loc };
-  }
-
-/** V8's spelling of a destructuring RHS in its TypeError message
-   * ("Cannot destructure 'a' as it is undefined.") — plain identifiers
-   * spell their name (parens unwrap); everything else is V8's
-   * CallPrinter reconstruction, which is not reproduced — null keeps a
-   * fence at the caller. */
-  function destrSpellingOf(rhs: ts.Expression): string | null {
-    let e = rhs;
-    while (ts.isParenthesizedExpression(e)) e = e.expression;
-    return ts.isIdentifier(e) ? e.text : null;
   }
 
 /** Destructuring ASSIGNMENT (existing bindings — the declaration twin is
@@ -115,14 +105,7 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
     // Unit U (SEMANTICS.md S119): `({ x } = r)` over a record or class slot
     // holding undefined: V8's text, or a named fence.
     if (ts.isObjectLiteralExpression(target) && (init.type.kind === "record" || init.type.kind === "object") && mayHoldSlotUndef(init)) {
-      const first = target.properties[0];
-      const src = rhs !== null ? renderDestrSource(rhs) : null;
-      let msg: string | null = null;
-      if (src !== null) {
-        if (first === undefined || ts.isSpreadAssignment(first)) msg = `Cannot destructure '${src}' as it is undefined.`;
-        else if (ts.isShorthandPropertyAssignment(first)) msg = first.objectAssignmentInitializer !== undefined ? `Cannot read properties of undefined (reading '${(first.name as ts.Identifier).text}')` : `Cannot destructure property '${(first.name as ts.Identifier).text}' of '${src}' as it is undefined.`;
-        else if (ts.isPropertyAssignment(first) && ts.isIdentifier(first.name)) msg = ts.isBinaryExpression(first.initializer) ? `Cannot read properties of undefined (reading '${first.name.text}')` : `Cannot destructure property '${first.name.text}' of '${src}' as it is undefined.`;
-      }
+      const msg = destructurePatternMessage(target, rhs !== null ? renderDestrSource(rhs) : null, "undefined");
       init = undefDestrGuard(L, init, msg, loc);
     }
     const tmp = L.declareHiddenLocal("%destr", init.type);
@@ -135,8 +118,8 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
     }
     if (init.type.kind === "dyn" || init.type.kind === "jsval") {
       // Checked-dynamic and island sources: RequireObjectCoercible with
-      // V8's exact destructuring TypeError (it names the SOURCE and, for
-      // non-empty patterns, the first property), then keyed reads — GetV
+      // V8's exact destructuring TypeError (destructure-nullish.ts), then
+      // keyed reads — GetV
       // answers undefined for absent members and primitive receivers
       // alike (the engine's own property semantics on the island side).
       // An RHS that is ITSELF a destructuring assignment (`({} = {x} = a)`)
@@ -151,33 +134,19 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
         rhsInner.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
         (ts.isObjectLiteralExpression(rhsInner.left) || ts.isArrayLiteralExpression(rhsInner.left));
       if (!checkedByInner) {
-        const spelling = rhs === null ? null : destrSpellingOf(rhs);
-        if (spelling === null) {
+        const text = nullishPatternText(target, rhs === null ? null : renderDestrSource(rhs));
+        if (text === null) {
           L.unsupported(
             "SC1031",
             blame,
-            "destructuring assignment from a checked-dynamic source that is not a plain variable (V8's TypeError spells the source expression — assign it to a variable first)",
+            "destructuring assignment from a checked-dynamic source whose spelling in V8's TypeError is not reproduced here (assign it to a variable first)",
           );
         }
-        let firstProp: string | undefined;
-        const p0 = target.properties[0];
-        if (p0 !== undefined) {
-          if (ts.isShorthandPropertyAssignment(p0)) firstProp = (p0.name as ts.Identifier).text;
-          else if (ts.isPropertyAssignment(p0)) {
-            const n = p0.name;
-            if (ts.isIdentifier(n)) firstProp = n.text;
-            // computed first keys take V8's bare (source-only) message form
-          }
-        }
-        out.push({
-          kind: "exprStmt",
-          expr: { kind: "dynDestrCheck", value: tmpRef(), spelling, ...(firstProp !== undefined ? { firstProp } : {}), type: init.type, loc },
-          loc,
-        });
+        out.push({ kind: "exprStmt", expr: { kind: "dynDestrCheck", value: tmpRef(), ...text, type: init.type, loc }, loc });
       }
       for (const prop of target.properties) {
         const piece = destructAssignPiece(L, prop, init.type.kind === "jsval");
-        const read: IrExpr =
+        let read: IrExpr =
           piece.keyExpr !== undefined
             ? { kind: "jsOp", op: "getIdx", args: [tmpRef(), L.jsvalIn(L.lowerExpr(piece.keyExpr), piece.keyExpr)], type: JSVAL, loc: locOf(prop) }
             : init.type.kind === "jsval"
@@ -189,6 +158,11 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
                   type: DYN,
                   loc: locOf(prop),
                 };
+        if (piece.dflt !== null) {
+          const got = L.declareHiddenLocal("%destrElem", read.type);
+          out.push({ kind: "varDecl", localId: got.id, init: read, loc: locOf(prop) });
+          read = undefArmDefault(L, prop, piece.dflt, { kind: "varRef", localId: got.id, type: read.type, loc: locOf(prop) }, read.type, out);
+        }
         out.push({
           kind: "assign",
           localId: piece.target.id,
@@ -299,7 +273,7 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
                   : `destructuring the property '${fieldName}' the class '${info.def.jsName ?? info.def.name}' does not declare`,
               );
             }
-            if (dflt && targetT) v = undefArmDefault(L, prop, dflt, v, targetT);
+            if (dflt && targetT) v = undefArmDefault(L, prop, dflt, v, targetT, out);
             return v;
           };
           while (ts.isParenthesizedExpression(bindTo)) bindTo = bindTo.expression;
@@ -525,7 +499,7 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
             type: fieldT,
             loc: locOf(prop),
           };
-          if (dflt && targetT) v = undefArmDefault(L, prop, dflt, v, targetT);
+          if (dflt && targetT) v = undefArmDefault(L, prop, dflt, v, targetT, out);
           return v;
         });
         continue;
@@ -572,7 +546,7 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
       };
       // `{ x = 1 }`: the default fires exactly when the field holds the
       // undefined arm (JS's rule), against the TARGET binding's own type.
-      if (dfltInit) value = undefArmDefault(L, prop, dfltInit, value, targetBinding.type);
+      if (dfltInit) value = undefArmDefault(L, prop, dfltInit, value, targetBinding.type, out);
       out.push({
         kind: "assign",
         localId: targetBinding.id,

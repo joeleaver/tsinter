@@ -63,17 +63,15 @@ console.log(c[s], c[t], Object.keys(c));
 console.log(o);`,
   },
   {
-    // An object rest over a dynamic source copies its string-keyed members;
-    // a symbol-keyed member (Node copies those after the string keys) is
-    // not modeled yet: pinned at its named stop.
-    id: "SYMK-02c an object rest over the same dynamic object stops by name",
+    // An object rest over a dynamic source copies its symbol-keyed members
+    // after the string-keyed ones.
+    id: "SYMK-02c an object rest over the same dynamic object copies its symbol-keyed member",
     src: `const s = Symbol.for('k');
 /** @type {any} */
 const o = {[s]: 1, a: 2, b: 4};
 console.log(o[s]);
 const { a, ...rest } = o;
 console.log(a, rest[s], Object.keys(rest));`,
-    fence: { text: /an object rest element over a dynamic value with symbol-keyed members is not supported yet/, stdout: "1\n" },
   },
   {
     // The same program as real code writes it (no JSDoc `any` on the
