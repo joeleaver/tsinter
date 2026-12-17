@@ -11654,7 +11654,8 @@ every other instance still gets Node's answer. It is kept for:
 
 These uses anywhere in a program that widened a record take the slots away
 from the whole program, so each of its rests stops as above: a read or
-write of such a record by a run-time key (`r[k]`); `structuredClone` of it,
+write of such a record by a run-time key (`r[k]`; but a read whose key a cast
+gave the type of a declared key reads that field, GH #716); `structuredClone` of it,
 or `Object.assign` from it onto a dynamic target; an object rest of it that
 takes a computed key;
 `Object.values`/`Object.entries` where the key's type does not fit the
