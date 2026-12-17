@@ -212,7 +212,7 @@ export function lowerMemberNullishAssign(L: Lowerer, expr: ts.BinaryExpression):
 /** Can evaluating `e` run code that writes a binding (a call, `new`, an
  * assignment, `++`/`--`, `delete`, `await`, `yield`, a tagged template)?
  * Nested function bodies do not run here. */
-function mayWriteBindings(e: ts.Node): boolean {
+export function mayWriteBindings(e: ts.Node): boolean {
   if (ts.isArrowFunction(e) || ts.isFunctionExpression(e) || ts.isClassExpression(e)) return false;
   if (
     ts.isCallExpression(e) || ts.isNewExpression(e) || ts.isTaggedTemplateExpression(e) ||

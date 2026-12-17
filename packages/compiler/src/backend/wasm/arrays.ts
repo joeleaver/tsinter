@@ -72,6 +72,10 @@ export interface VecDeps {
     pushMessage: (c: Code) => void,
     codeLit: string | null,
   ) => void;
+  /** End the program at a named run-time fence (SEMANTICS.md S122): the
+   * message `pushMessage` leaves on the stack, then the trap. Absent, the
+   * fence is a bare trap. */
+  fence?: (c: Code, pushMessage: (c: Code) => void) => void;
   /** Unit U (SEMANTICS.md S119): elements can hold their kind's undefined
    * — a read past the end answers it, a write past the end grows the
    * array with holes, and an absent ref slot reads as undefined. */

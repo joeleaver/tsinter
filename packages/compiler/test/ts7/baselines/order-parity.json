@@ -9509,6 +9509,18 @@
     "<repo>/tests/corpus/3263-object-is-runtime-undefined.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/3270-compound-element-assign.ts": {
+   "order": [
+    "<repo>/tests/corpus/3270-compound-element-assign.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3271-element-update-any-logical.ts": {
+   "order": [
+    "<repo>/tests/corpus/3271-element-update-any-logical.ts"
+   ],
+   "diags": []
   }
  }
 }

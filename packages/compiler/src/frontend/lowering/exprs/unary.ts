@@ -5,7 +5,8 @@ import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, F64, IrExpr, IrStmt, IrType, JSVAL, RUNTIME_ERROR_CLASSES } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { bigLitOf, lowerBigIncDec, lowerBigUnary, lowerBigUnaryPlus } from "../lower-bigint.js";
-import { symbolFieldTarget } from "./field-target.js";
+import { elementUpdateTarget, lowerElementUpdateValue } from "./element-update.js";
+import { symbolFieldInfo, symbolFieldTarget } from "./field-target.js";
 import { undefRecvGuard } from "./undef-guards.js";
 import { toNumberCanon } from "./undef-values.js";
 
@@ -145,9 +146,13 @@ export function lowerPrefixUnary(L: Lowerer, expr: ts.PrefixUnaryExpression): Ir
           };
         }
       }
-      // Other field/element receivers need a read-modify-write over a
-      // computed receiver — statement position has that desugar; value
-      // position does not yet. The message names the working forms.
+      // GH #726: an element (`a[i]++`, `--xs[k]`) — the update lowering
+      // (element-update.ts). Record fields and symbol-keyed fields the
+      // form above does not take keep the refusal: statement position has
+      // their desugar; value position does not yet.
+      if (ts.isElementAccessExpression(expr.operand) && !symbolFieldInfo(L, expr.operand) && elementUpdateTarget(expr) !== null) {
+        return lowerElementUpdateValue(L, expr);
+      }
       L.unsupported(
         "SC1045",
         expr,

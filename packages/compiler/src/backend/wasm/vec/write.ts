@@ -93,6 +93,44 @@ export const vecWritePart = {
     });
   },
 
+  /** The index check of an element write (unit U): X (f64) must be an
+   * integer in [0, 2^31 - 2]; it lands in I as an i32. Anything else is a
+   * key Node stores as a named property (`a[-1] = v`, `a[1.5] = v`, NaN),
+   * which the vector cannot hold: the program ends at a named run-time
+   * fence (SEMANTICS.md S122) instead of a bare trap. One test on the
+   * valid path, as before; the fence is out of line. */
+  emitWriteIndexCheck(c: Code, X: number, I: number): void {
+    c.localGet(X);
+    c.f64Trunc();
+    c.localGet(X);
+    c.f64Ne();
+    c.localGet(X);
+    c.f64Const(0);
+    c.f64Lt();
+    c.i32Or();
+    c.localGet(X);
+    c.f64Const(2147483646);
+    c.f64Gt();
+    c.i32Or();
+    c.ifVoid();
+    if (this.deps.fence !== undefined) {
+      this.deps.fence(c, (m) => {
+        this.deps.lit(m, "an array element write at index ");
+        m.localGet(X);
+        m.call(this.deps.f64ToStr());
+        m.call(this.deps.concat());
+        this.deps.lit(m, " (Node stores it as a named property, which this array's typed storage cannot hold — SEMANTICS.md S122)");
+        m.call(this.deps.concat());
+      });
+    } else {
+      c.unreachable();
+    }
+    c.end();
+    c.localGet(X);
+    c.i32TruncF64S();
+    c.localSet(I);
+  },
+
   /** %w.vec.set — (vec, f64, elem) → (); [0, len] with i == len append. */
   set(v: VecInfo): number {
     return this.cached(`${v.key}:set`, () => {
@@ -110,10 +148,10 @@ export const vecWritePart = {
         // Unit U (SEMANTICS.md S119): any integer index up to 2^31 - 2 is
         // writable — a write at or past the end goes out of line
         // (setGrow: the append, or the growth past the end that leaves
-        // holes), so the in-range write stays the one store. A negative or
-        // fractional index (an ordinary property in JS, not an element)
-        // still traps.
-        this.emitIndexCheck(c, X, I, () => c.f64Const(2147483646));
+        // holes), so the in-range write stays the one store. A negative,
+        // fractional or larger index (an ordinary property in JS, not an
+        // element this vector can hold) ends the program by name.
+        this.emitWriteIndexCheck(c, X, I);
         c.localGet(I);
         c.localGet(V);
         c.structGet(v.struct, LEN);
@@ -388,6 +426,7 @@ declare module "../arrays.js" {
     nullableBuf: (typeof vecWritePart)["nullableBuf"];
     newLen: (typeof vecWritePart)["newLen"];
     set: (typeof vecWritePart)["set"];
+    emitWriteIndexCheck: (typeof vecWritePart)["emitWriteIndexCheck"];
     setGrow: (typeof vecWritePart)["setGrow"];
     growGap: (typeof vecWritePart)["growGap"];
     pushOne: (typeof vecWritePart)["pushOne"];

@@ -3931,6 +3931,9 @@ const TIER_FLOOR: string[] = [
   "3214-parse-int-js-conversions.js",
   // GH #665: Object.is where an operand is undefined or null only at run time.
   "3263-object-is-runtime-undefined.ts",
+  // GH #726: compound assignment, logical assignment and ++/-- on an element.
+  "3270-compound-element-assign.ts",
+  "3271-element-update-any-logical.ts",
 ];
 
 interface RunResult {
