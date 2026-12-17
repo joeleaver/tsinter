@@ -3934,6 +3934,8 @@ const TIER_FLOOR: string[] = [
   "3220-instanceof-interface-values.ts",
   "3221-instanceof-class-record-union.ts",
   "3222-in-class-record-union.ts",
+  // GH #665: Object.is where an operand is undefined or null only at run time.
+  "3263-object-is-runtime-undefined.ts",
 ];
 
 interface RunResult {

@@ -80,3 +80,7 @@ const picked = pick(1, 2);
 // declaration is a value Node builds and drops — it compiles to nothing).
 const big = 10n;
 console.log(big);
+
+// A void operand: the function may return a value the lowering drops.
+const returnsFive: () => void = () => 5;
+const voidIs = Object.is(returnsFive(), undefined);

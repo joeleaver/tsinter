@@ -12272,8 +12272,8 @@ observable.) The parts from Node:
 - **(a3) Where the arm does not build.** A contained slot whose copy
   S125 (c) accepted takes the arm too, unless the program then fails to
   compile (a construct the dynamic operations do not have yet: for-in over
-  the value, `new Map(Object.entries(...))`, `Object.is` over it, a
-  number's `toString(radix)`); then the slot keeps the judged copy, but a
+  the value, `new Map(Object.entries(...))`, `Object.is` over it and
+  another value than `undefined` or `null`, a number's `toString(radix)`); then the slot keeps the judged copy, but a
   copy of (a2)'s fitting shape only: any other value ends the program by
   name (SC1100, "... in a slot whose uses this build cannot compile on the
   dynamic arm yet") instead of becoming S009's width-tolerant copy.
