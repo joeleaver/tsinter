@@ -21,6 +21,16 @@ import { StreamBuilder } from "../../stream.js";
 import type { RecordInfo } from "../state.js";
 import { AssemblerCoreState } from "./core.js";
 
+/** One adapter struct type the universal unwrap sees through: field `field`
+ * holds what the adapter wraps, in a capture box of type `unbox` where that
+ * is non-null. `dyn`: it is the `$dyn` box of a dynamic function. */
+export interface UnwrapBase {
+  base: number;
+  field: number;
+  unbox: number | null;
+  dyn: boolean;
+}
+
 export class AssemblerHostState extends AssemblerCoreState {
   /* ── board #75: listeners()/rawListeners() narrower-arity adapters ────
    *
@@ -105,12 +115,11 @@ export class AssemblerHostState extends AssemblerCoreState {
    *
    * DEFERRED FINALIZATION: `universalUnwrapFn` may be REFERENCED (its
    * function index handed to a `call`) by any identity site in any
-   * order, but its BODY is not known until every `.listeners()`/
-   * `.rawListeners()` call site has run (each may grow the cascade). Its
-   * `setBody` therefore happens ONCE, in `finalizeListenerUnwrap`,
-   * called from `Assembler.run()` immediately after the main per-
-   * function walk loop — by construction every reachable function has
-   * been walked by then, so the accumulated base list is complete. A
+   * order, but its BODY is not known until every site that mints an
+   * adapter has run (each may grow the cascade). Its `setBody` therefore
+   * happens ONCE, in `finalizeListenerUnwrap`, called at the end of the
+   * module run after the late builds, when every body that could mint one
+   * is built. A
    * module that references the unwrap (an `.off()`/`.listenerCount(fn)`
    * call site exists) but never calls `.listeners()`/`.rawListeners()`
    * at all still finalizes correctly, as a pure identity function (the
@@ -133,12 +142,13 @@ export class AssemblerHostState extends AssemblerCoreState {
    * marker (their only capture), `1 + captureIndex` for a board-#89
    * env struct (identityOriginal's own position among that closure's
    * OTHER captures, today always 0 since funcCoerceAdapter's wrapper
-   * captures nothing else, but the general form costs nothing).
+   * captures nothing else, but the general form costs nothing), and by
+   * `dynFnAdapter` (GH #647 — `dyn`, field 1 the dynamic function's box).
    * Consumed once by `finalizeListenerUnwrap`. Order is provably
    * irrelevant (see this section's own DISJOINTNESS note); kept as
    * first-encountered purely so the generated cascade is deterministic
    * across otherwise-identical compiles. */
-  readonly universalUnwrapBases: { base: number; field: number; unbox: number | null }[] = [];
+  readonly universalUnwrapBases: UnwrapBase[] = [];
   /** `(env, field)` pairs already registered into `universalUnwrapBases`
    * — `registerClosureIdentityOriginal` is idempotent per pair (many
    * closure-literal call sites can share one interned `impl`/env, board
@@ -159,6 +169,7 @@ export class AssemblerHostState extends AssemblerCoreState {
    * construct yet, not a measured regression. */
   readonly registeredIdentityBases = new Set<string>();
   universalUnwrapFnField: number | null = null;
+  fnUnderFnField: number | null = null;
   universalUnwrapFinalized = false;
   listenerUnwrapSigField: number | null = null;
   /* ── the island engine (phase 2 E0/E1; engine.ts, isl_core.c) ─────────

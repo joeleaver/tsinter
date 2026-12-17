@@ -12,7 +12,9 @@
  *  - any other key is absent, so `then`, `displayName` or `_name` probes
  *    answer as in Node. */
 import { Code } from "../code.js";
+import { emitFlatCast } from "../stringsb/flat.js";
 import { I32 } from "../module.js";
+import { CTOR_KEY_INHERITED, builtinCtorKey } from "./builtin-ctor-keys.js";
 import type { DynBuilder } from "../dyn.js";
 import { SYM_HAS_INSTANCE } from "../om/layout.js";
 import { FN_NAME, FN_PROTO_MEMBERS, FN_SIG } from "./layout.js";
@@ -209,6 +211,68 @@ export function fnHas(d: DynBuilder): number {
     c.localGet(0);
     c.localGet(1);
     c.call(d.hasOwn());
+    // TypeError and its siblings inherit Error's statics.
+    c.localGet(0);
+    c.localGet(1);
+    c.call(builtinCtorKey(d));
+    c.i32Const(CTOR_KEY_INHERITED);
+    c.i32Eq();
+    c.i32Or();
+    d.mb.setBody(idx, [], c.bytes());
+  });
+}
+
+/** `%w.dyn.convStaticFn(fn, key) → $dyn`: the static method `key` of the
+ * conversion function `fn` (the caller checked CONV_METHOD) as a function
+ * value with Node's name, length and native-code text; calling it stops by
+ * name. A new box each time: the caller stores it as the property. */
+export function convStaticFn(d: DynBuilder): number {
+  return d.cached("convStaticFn", [d.dynRef(), d.deps.strRef()], [d.dynRef()], (idx) => {
+    const thunk = d.mb.declareFunc(d.thunkSig(), "%w.dyn.convStaticThunk");
+    d.mb.declareFuncRef(thunk);
+    const t = new Code();
+    d.deps.fence(t, (x) => {
+      // FN_CLOS is the method's own "Number.isNaN" string (below).
+      d.deps.lit(x, "calling '");
+      x.localGet(0);
+      emitFlatCast(x, d.deps.strType());
+      x.call(d.deps.concat());
+      d.deps.lit(x, "' through a dynamic value is not supported yet");
+      x.call(d.deps.concat());
+    });
+    t.refNull(d.dynT());
+    d.mb.setBody(thunk, [], t.bytes());
+    const c = new Code();
+    d.boxFn(
+      c,
+      (x) => {
+        d.fnPayload(x, (y) => y.localGet(0));
+        x.structGet(d.fnT(), FN_NAME);
+        d.deps.lit(x, ".");
+        x.call(d.deps.concat());
+        x.localGet(1);
+        x.call(d.deps.concat());
+      },
+      (x) => x.refFunc(thunk),
+      -1,
+      (x) => x.localGet(1),
+      (x) => {
+        // parseInt(string, radix); every other one takes one argument.
+        x.i32Const(1);
+        x.localGet(1);
+        d.deps.lit(x, "parseInt");
+        x.call(d.deps.strEq());
+        x.i32Add();
+      },
+      (x) => {
+        d.deps.lit(x, "function ");
+        x.localGet(1);
+        x.call(d.deps.concat());
+        d.deps.lit(x, "() { [native code] }");
+        x.call(d.deps.concat());
+      },
+      (x) => x.i32Const(2), // no `prototype`, and no constructor
+    );
     d.mb.setBody(idx, [], c.bytes());
   });
 }

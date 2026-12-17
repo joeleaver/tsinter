@@ -34,3 +34,56 @@ function coerce(types: any, value: any): any {
   return types.includes(String) ? String(value) : value;
 }
 console.log(coerce(option.type, "12"), coerce(option.type, "ab"), coerce(option.other, "true"));
+
+// One taken from an `any` into some other function type and back is still
+// the same function: a parameter, a record or class field, an array, a
+// union, a return value, a collection key. So is the program's own.
+const schema: any = { type: Number, s: String };
+function check(cb: (s: string) => any): void {
+  const z: any = cb;
+  console.log(z === Number, z.name, z.length, "isInteger" in z, cb === Number, z === schema.type);
+}
+check(Number);
+check(schema.type);
+const opt: { type: (s: string) => unknown } = { type: schema.type };
+const optAny: any = opt;
+console.log(optAny.type === Number, optAny);
+const ownAny: any = own;
+const w1: (s: string) => any = ownAny;
+const w2: (s: string) => unknown = ownAny;
+const z1: any = w1;
+const z2: any = w2;
+console.log(z1 === own, z1 === z2, z1 === ownAny, w1 === own, w2 === own, z1.name, z1("abc"), w1("abcd"), w2("ab"));
+z1.seen = 3;
+console.log(ownAny.seen, z2.seen, Object.keys(z2), z1);
+const fns: ((s: string) => any)[] = [ownAny, schema.type, schema.s];
+const fnsAny: any = fns;
+console.log(fns.includes(w1), fns.indexOf(w1), fnsAny.includes(Number), fnsAny.indexOf(String), fnsAny);
+function pick(): (s: string) => any { return schema.type; }
+console.log((pick() as any) === Number, pick() === Number, pick() === pick(), pick()("5") + 1);
+class Holder { f: (s: string) => any; constructor(f: any) { this.f = f; } }
+const holder: any = new Holder(schema.type);
+console.log(holder.f === Number, holder.f("7"));
+const set = new Set<(s: string) => any>([own, schema.type]);
+set.add(ownAny);
+set.add(Number);
+console.log(set.size, set.has(own), set.has(schema.type));
+const map = new Map<any, number>();
+map.set(w1, 1);
+map.set(own, 2);
+map.set(Number, 3);
+map.set(pick(), 4);
+console.log(map.size, map.get(ownAny), map.get(schema.type));
+type StringOrFn = string | ((s: string) => any);
+const u1: StringOrFn = map.size > 5 ? "" : w1;
+const w3: (s: string) => any = ownAny;
+const u2: StringOrFn = map.size > 5 ? "" : w3;
+const us: StringOrFn[] = [u1, "q"];
+console.log(u1 === u2, us.includes(u2), us.indexOf(u2));
+const longer: (s: string, k: number) => any = w1;
+const longerAny: any = longer;
+console.log(longerAny === own, longer === own, longerAny("xyz"));
+const num: (s: string) => number = schema.type;
+console.log(num("9") + 1, (num as any) === Number, (num as any)("a"), (num as any)());
+z1.me = z2;
+console.log(ownAny);

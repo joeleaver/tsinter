@@ -200,18 +200,14 @@ export const omEntriesPart = {
   },
 
   /** Appends a hidden entry with `flags` to the linked object in local
-   * `t`, after its main entries so far (its place in creation order). */
+   * `t`, for a property that existed before the program ran: its place in
+   * creation order (the flags' mark, 0) is before every main entry. */
   pushHidden(c: Code, t: number, pushKey: (c: Code) => void, pushValue: (c: Code) => void, flags: number): void {
     c.localGet(t);
     c.refCast(this.d.objLinkedT());
     pushKey(c);
     pushValue(c);
     c.i32Const(flags);
-    c.localGet(t);
-    c.structGet(this.d.objT(), OBJ_LEN);
-    c.i32Const(MARK_SHIFT);
-    c.i32Shl();
-    c.i32Or();
     c.structNew(this.entryAT());
     c.call(this.hiddenPush());
   },

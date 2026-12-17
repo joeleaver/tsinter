@@ -101,7 +101,8 @@ export const unionsArmsPart = {
       // eq: ref-arm pointer identity needs the payload representation.
       const struct = this.unionArmStruct(unionId, i, loc);
       if (struct === null) return null;
-      reps.push({ kind: "ref", struct });
+      if (arm.kind === "func") reps.push({ kind: "ref", struct, fnIdent: this.universalUnwrapFn() });
+      else reps.push({ kind: "ref", struct });
     }
     return reps;
   },

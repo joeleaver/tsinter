@@ -168,6 +168,76 @@ console.log(h.s.displayName, h.s.parse === undefined, JSON.parse("5").constructo
 Promise.resolve(h.s).then((x) => console.log(typeof x, x(1)));`,
     },
   },
+  {
+    id: "CONV-29 the keys of the other built-in constructors (PR #688 review)",
+    files: {
+      "main.js": `const h = JSON.parse("{}");
+h.a = [];
+h.b = new Error("b");
+h.t = new TypeError("t");
+h.d = new DOMException("d");
+const keys = ["isArray", "fromAsync", "captureStackTrace", "stackTraceLimit", "ABORT_ERR", "m", "zip", "call", "prototype", "name", "length"];
+for (const v of [h.a, h.b, h.t, h.d]) {
+  const C = v.constructor;
+  console.log(C.name, keys.filter((k) => k in C), keys.filter((k) => Object.hasOwn(C, k)), keys.filter((k) => C.hasOwnProperty(k)));
+}
+h.a.constructor.zip = 1;
+console.log(Object.hasOwn(h.a.constructor, "zip"), "zip" in h.a.constructor);`,
+    },
+  },
+  {
+    id: "CONV-30 a static method's attributes redefined (PR #688 review)",
+    files: {
+      "main.ts": `const N: any = Number;
+const S: any = String;
+N.extra = 1;
+Object.defineProperty(N, "isNaN", { enumerable: true });
+console.log(Object.keys(N), "isNaN" in N, N.propertyIsEnumerable("isNaN"), N);
+console.log(N.isNaN === N.isNaN, N.isNaN.name, N.isNaN.length, typeof N.isNaN, String(N.isNaN), "prototype" in N.isNaN);
+console.log(Object.getOwnPropertyDescriptor(S, "raw"), (Object.getOwnPropertyDescriptor(N, "parseInt") as any).value.length);
+Object.defineProperty(S, "raw", { writable: false });
+try { S.raw = 1; } catch (e: any) { console.log(e.message); }
+Object.defineProperty(S, "raw", { value: 5, enumerable: true });
+console.log(S.raw, Object.keys(S));
+Object.defineProperty(N, "isInteger", { get: () => 9 });
+Object.defineProperty(N, "fresh", { value: 1 });
+console.log(N.isInteger, Object.getOwnPropertyNames(N).slice(-3));`,
+    },
+  },
+  {
+    id: "CONV-31 listeners and bound functions through an any",
+    files: {
+      "main.ts": `import { EventEmitter } from "node:events";
+const e = new EventEmitter();
+const f: any = (x: string): void => { console.log("got", x); };
+const g: (x: string) => void = f;
+const g2: (x: string) => unknown = f;
+e.on("a", g);
+console.log(e.listenerCount("a", g));
+e.off("a", g2);
+console.log(e.listenerCount("a"));
+e.on("a", g2);
+console.log(e.emit("a", "1"));
+e.removeListener("a", g);
+console.log(e.emit("a", "2"));
+const own = function (a: string): any { return a + "!"; };
+const bound: any = (own as any).bind(null, "B");
+const typed: (a: string) => any = bound;
+console.log((typed as any) === bound, (typed as any) === own, typed("c"));
+let n: any = own;
+for (let i = 0; i < 100000; i++) { const t: (s: string) => any = n; n = t; }
+console.log(n === own, n("four"));`,
+    },
+  },
+  {
+    id: "CONV-32 a function of any arity, cast out and back",
+    files: {
+      "main.ts": `const three: any = (a: any, b: any, c: any) => [a, b, c];
+const one: (a: string) => any = three;
+const back: any = one;
+console.log(back === three, back.length, back.name, back(1, 2, 3), one("x"));`,
+    },
+  },
 ];
 
 describe("builtin conversion functions as values (wasm lane vs Node)", () => {
@@ -214,7 +284,7 @@ describe("conversion-function shapes that stop by name", () => {
     ["CONV-26 the prototype to JSON", "JSON.stringify(S.prototype)", "reading a member of String.prototype, Number.prototype or Boolean.prototype"],
     ["CONV-27 %s of the prototype", `"%s", S.prototype`, "util.format's %s over String.prototype, Number.prototype or Boolean.prototype"],
     ["CONV-28 %o of the prototype", `"%o", S.prototype`, "util.format %o of String.prototype, Number.prototype or Boolean.prototype"],
-    ["CONV-29 a static of another built-in constructor", `"isArray" in JSON.parse("[]").constructor`, "'in' or Object.hasOwn on a constructor read from a dynamic value"],
+    ["CONV-33 a static method off its descriptor called", "(Object.getOwnPropertyDescriptor(S, \"isNaN\") as any).value(5)", "calling 'Number.isNaN' through a dynamic value"],
   ] as const)("%s", async ([id, expr, fence]) => {
     const row: Row = { id, files: { "main.ts": `const S: any = Number;\nconsole.log("before");\nconsole.log(${expr});` } };
     await checkFenced(scratch, row, "wasm-native", "before\n", fence);

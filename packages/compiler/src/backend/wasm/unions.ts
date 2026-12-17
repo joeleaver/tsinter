@@ -38,6 +38,9 @@ import { F64, I32, type FieldType, ModuleBuilder, type ValType } from "./module.
 export interface UnionArmRep {
   kind: "undefined" | "null" | "f64" | "bool" | "string" | "bytes" | "bigint" | "ref";
   struct: number | null;
+  /** eq, a function arm: the `(eqref) → eqref` that answers the function
+   * under an adapter (universalUnwrapFn). */
+  fnIdent?: number;
 }
 
 export interface UnionDeps {
@@ -244,7 +247,7 @@ export class UnionBuilder {
    * equality of the ARM values: differing tags never equal, unit arms of
    * one tag equal, f64 by `==` (SameValue: NaN equals NaN, +0 differs
    * from -0), strings by content, bools by value, ref arms by POINTER
-   * identity. `negated` stays at the call site. */
+   * identity (a function arm: of the function under its adapters). `negated` stays at the call site. */
   eq(unionId: string, arms: UnionArmRep[], sameValue: boolean): number {
     return this.cached(`${sameValue ? "eqsv" : "eq"}:${unionId}`, () => {
       const idx = this.mb.declareFunc(
@@ -331,7 +334,9 @@ export class UnionBuilder {
             break;
           case "ref":
             this.payload(c, rep, 0);
+            if (rep.fnIdent !== undefined) c.call(rep.fnIdent);
             this.payload(c, rep, 1);
+            if (rep.fnIdent !== undefined) c.call(rep.fnIdent);
             c.refEq();
             break;
         }

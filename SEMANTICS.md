@@ -1193,7 +1193,16 @@ constructor, the same one `String.prototype` read as a value and
 in Node, and every other use of it (a method read, `in`, a write, listing
 its keys, converting it, `%s`, `%o`, linking an object to it) stops by name.
 A list such as `[String, Number]`, or `const f: (s: string) => any =
-Number`, holds these same functions once it is an `any`.
+Number`, holds these same functions once it is an `any`. A function value
+taken from an `any` into any function type, and from there into an `any`
+again, is the same function (`===`, `includes`, a Map or Set key, its name
+and its properties): one of these three or the program's own. A call through
+the typed value still checks its arguments and result against that type. A
+static method's property descriptor holds a function with Node's name,
+length and text, and so does the property once `Object.defineProperty` has
+changed its attributes; a call to that function stops by name.
+`in`, `Object.hasOwn` and `hasOwnProperty` also know every key of Array, the
+native errors and DOMException read from a dynamic value.
 **Tested by:** `packages/compiler/test/wasm-builtin-conv-fn.test.ts`,
 corpus 3260, 3261 and 3262.
 

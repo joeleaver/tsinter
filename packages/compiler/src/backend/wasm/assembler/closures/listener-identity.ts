@@ -1,12 +1,15 @@
 /* Assembler part: listener closure identity. The marker base and per-k
  * adapter functions, the original closure's registration (board #89),
- * and the universal unwrap with its cascade.
+ * and the universal unwrap with its cascade, which also sees through the
+ * adapters around dynamic functions (GH #647).
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { Code } from "../../code.js";
 import type { ValType } from "../../module.js";
 import type { WFunction } from "../../smb/wir.js";
 import { EQ_REF } from "../consts/layout.js";
+import { FN_CLOS } from "../../dynb/layout.js";
+import type { UnwrapBase } from "../fields/host.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -38,7 +41,7 @@ export const closuresListenerIdentityPart = {
       clos,
     );
     this.listenerAdapterBases.set(clos, made);
-    this.universalUnwrapBases.push({ base: made, field: 1, unbox: null });
+    this.universalUnwrapBases.push({ base: made, field: 1, unbox: null, dyn: false });
     return made;
   },
 
@@ -90,7 +93,7 @@ export const closuresListenerIdentityPart = {
     // UNBOXING at the cascade must be what construction actually wrote.
     const local = callee.locals.find((l) => l.id === identityOriginal);
     const unbox = local !== undefined ? this.boxTypeForLocal(local) : this.boxTypeFor(this.mapTypeSoft(capture.type));
-    this.universalUnwrapBases.push({ base: env, field, unbox });
+    this.universalUnwrapBases.push({ base: env, field, unbox, dyn: false });
   },
 
   /** The per-k adapter FUNCTION: a closure of the FULL elemType
@@ -213,82 +216,110 @@ export const closuresListenerIdentityPart = {
    * confirm it with a real pin at that time, not just infer it from
    * this note.
    *
-   * Called exactly once, from `Assembler.run()` right after the main
-   * per-function walk loop — see this section's own DEFERRED
-   * FINALIZATION note for why that point, and why finalization is
-   * unconditional (once referenced) even with zero accumulated bases. A
-   * no-op if `universalUnwrapFn` was never called by anything (no
-   * identity site anywhere in the module needed it) — nothing to
-   * finalize, and declaring the type/function eagerly for a module that
-   * never uses it would be pure waste. */
+   * GH #647: an adapter made from a dynamic function (`dynFnAdapter`: a
+   * closure of some other signature around a FUNC box) is a marker too. What
+   * it captured is the box, so the cascade (`fnUnderFn`) answers the box,
+   * and the function's identity is the closure the box carries. A box
+   * existed before the adapter around it, so termination holds as above.
+   * String, Number and Boolean have two closures, the typed one a
+   * TypeScript source takes as a value and the dynamic function's own; the
+   * dynamic one stands for both.
+   *
+   * Called once, at the end of the module run (`run` and `runLibrary`),
+   * when no more bodies are built: a late body can still mint an adapter.
+   * A no-op if `universalUnwrapFn` was never called by anything (no
+   * identity site anywhere in the module needed it). */
   finalizeListenerUnwrap(): void {
-    if (this.universalUnwrapFnField === null || this.universalUnwrapFinalized) return;
+    if (this.universalUnwrapFinalized) return;
     this.universalUnwrapFinalized = true;
-    const c = new Code();
-    c.loop();
-    this.emitUniversalUnwrapCascade(c, this.universalUnwrapBases, 0);
-    c.end(); // closes the loop — no-match falls through to here, exiting it
-    c.localGet(0); // the fixpoint: local 0 has been overwritten on every
-    // match, so this is either the original param (zero matches ever, incl.
-    // the zero-bases edge) or the last extracted, now-non-marker value.
-    this.mb.setBody(this.universalUnwrapFnField, [], c.bytes());
+    const bases = this.universalUnwrapBases;
+    const dynAdapters = bases.some((b) => b.dyn);
+    if (this.universalUnwrapFnField !== null) {
+      const c = new Code();
+      c.loop();
+      if (dynAdapters) {
+        const { dyn } = this;
+        c.localGet(0);
+        c.call(this.fnUnderFn());
+        c.localTee(0);
+        c.refTest(dyn.dynT());
+        c.ifVoid();
+        dyn.fnPayload(c, (x) => {
+          x.localGet(0);
+          x.refCast(dyn.dynT());
+        });
+        c.structGet(dyn.fnT(), FN_CLOS);
+        c.localSet(0);
+        c.br(1); // the box's own closure can be an adapter
+        c.end();
+      } else {
+        this.emitUnwrapCascade(c, bases);
+      }
+      c.end();
+      for (const ctor of this.primitiveCtorClosures()) {
+        if (!this.primitiveCtorBuilt(ctor.name)) continue;
+        c.globalGet(ctor.global);
+        c.refIsNull();
+        c.i32Eqz();
+        c.ifVoid();
+        c.localGet(0);
+        c.globalGet(ctor.global);
+        c.refEq();
+        c.ifVoid();
+        this.dyn.fnPayload(c, (x) => x.call(this.primitiveCtorHelper(ctor.name)));
+        c.structGet(this.dyn.fnT(), FN_CLOS);
+        c.return_();
+        c.end();
+        c.end();
+      }
+      c.localGet(0);
+      this.mb.setBody(this.universalUnwrapFnField, [], c.bytes());
+    }
+    if (this.fnUnderFnField !== null) {
+      const c = new Code();
+      c.loop();
+      this.emitUnwrapCascade(c, bases);
+      c.end();
+      c.localGet(0);
+      this.mb.setBody(this.fnUnderFnField, [], c.bytes());
+    }
   },
 
-  /** `bases[i..]` tried in order (irrelevant which, per this section's
-   * own DISJOINTNESS note) — the LAST arm (`i >= bases.length`) is the
-   * cascade's own base case: NO match at this iteration, so the whole
-   * nested void-`if`/`else` structure falls through with no instruction
-   * emitted, which falls through the enclosing `loop` (a `loop` never
-   * repeats on natural fallthrough — only an explicit `br` back to it
-   * does, which is exactly what the MATCH arm below performs, and
-   * exactly what the no-match arm does NOT), exiting to
-   * `finalizeListenerUnwrap`'s trailing `local.get 0`. Reached always
-   * when `bases` is empty (the zero-adapters-anywhere-in-the-module
-   * edge the gate required pinned by execution, not just validation) —
-   * an empty `loop` body still executes its zero iterations cleanly and
-   * falls through immediately, so this edge needs no special case.
-   *
-   * The MATCH arm (bases[i] matched) OVERWRITES local 0 with the
-   * captured field and `br`s back to the enclosing `loop` instead of
-   * producing a stack value — depth `i + 1` because the branch sits
-   * inside exactly `i + 1` nested `if` blocks (this level's own, plus
-   * one per base already tried and not matched) with the `loop`
-   * immediately outside all of them; re-entering the loop re-runs this
-   * SAME cascade against the newly-extracted (possibly-still-a-marker)
-   * value, which is the iterate-to-fixpoint step (see
-   * `finalizeListenerUnwrap`'s own TERMINATION note for why this always
-   * ends). Standalone helper body (own `Code`, hand-counted depths,
-   * `this.fn` untouched — `equalsHelper`/`entryIdentity`/
-   * `dynFnAdapter`'s own convention); VOID-typed throughout now (no
-   * `ifResult`/stack-threaded value anywhere) since the loop
-   * communicates purely through local 0 across iterations. */
-  emitUniversalUnwrapCascade(
-    c: Code,
-    bases: readonly { base: number; field: number; unbox: number | null }[],
-    i: number,
-  ): void {
-    if (i >= bases.length) {
-      return;
+  /** `%w.fn.under(fn) → eqref`: what is under the adapters around a typed
+   * closure: the closure the program wrote, or, when an adapter was made
+   * from a dynamic function, that function's `$dyn` box. Its body is built
+   * with the universal unwrap's. */
+  fnUnderFn(): number {
+    this.fnUnderFnField ??= this.mb.declareFunc(this.listenerUnwrapSig(), "%w.fn.under");
+    return this.fnUnderFnField;
+  },
+
+  /** The marker cascade, directly inside a `loop`: a closure (local 0) that
+   * is an instance of one of `bases` is replaced by what it captured and
+   * the loop runs again; a captured dynamic function returns. Any other
+   * value falls through. A value matches at most one base (the DISJOINTNESS
+   * note), so their order does not matter. */
+  emitUnwrapCascade(c: Code, bases: readonly UnwrapBase[]): void {
+    for (const entry of bases) {
+      c.localGet(0);
+      c.refTest(entry.base);
+      c.ifVoid();
+      c.localGet(0);
+      c.refCast(entry.base);
+      c.structGet(entry.base, entry.field);
+      if (entry.dyn) {
+        c.return_();
+      } else {
+        // BOARD #89: an env-struct base's field is a BOX ref (envTypeFor's
+        // own capture convention), not a bare eqref — one extra unbox read
+        // recovers the value, matching the box type construction actually
+        // wrote (registerClosureIdentityOriginal's own derivation).
+        if (entry.unbox !== null) c.structGet(entry.unbox, 0);
+        c.localSet(0);
+        c.br(1);
+      }
+      c.end();
     }
-    const entry = bases[i]!;
-    c.localGet(0);
-    c.refTest(entry.base);
-    c.ifVoid();
-    c.localGet(0);
-    c.refCast(entry.base);
-    c.structGet(entry.base, entry.field);
-    // BOARD #89: an env-struct base's field is a BOX ref (envTypeFor's
-    // own capture convention), not a bare eqref — one extra unbox read
-    // recovers the value, matching the box type construction actually
-    // wrote (registerClosureIdentityOriginal's own derivation). `null`
-    // (every board-#75/#85 marker) skips this — their field is already
-    // the bare captured value.
-    if (entry.unbox !== null) c.structGet(entry.unbox, 0);
-    c.localSet(0);
-    c.br(i + 1); // escapes this if + i enclosing ifs, reaching the loop
-    c.else_();
-    this.emitUniversalUnwrapCascade(c, bases, i + 1);
-    c.end();
   },
 } satisfies ThisType<Assembler> & PartMethods;
 
@@ -300,6 +331,7 @@ declare module "../../emitter.js" {
     listenerAdapterFn: (typeof closuresListenerIdentityPart)["listenerAdapterFn"];
     universalUnwrapFn: (typeof closuresListenerIdentityPart)["universalUnwrapFn"];
     finalizeListenerUnwrap: (typeof closuresListenerIdentityPart)["finalizeListenerUnwrap"];
-    emitUniversalUnwrapCascade: (typeof closuresListenerIdentityPart)["emitUniversalUnwrapCascade"];
+    fnUnderFn: (typeof closuresListenerIdentityPart)["fnUnderFn"];
+    emitUnwrapCascade: (typeof closuresListenerIdentityPart)["emitUnwrapCascade"];
   }
 }

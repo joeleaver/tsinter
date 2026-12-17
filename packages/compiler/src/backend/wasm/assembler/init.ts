@@ -420,7 +420,7 @@ export function initAssembler(asm: AssemblerInit, mod: WModule): void {
   // dynamic `prototype` is read: each has its own prototype object.
   asm.objModelLive = (mod as { objModel?: true }).objModel === true || asm.irNodeReachable(mod, (rec) => isObjModelNode(rec)) ||
     (asm.irNodeReachable(mod, isConvFnClosure) && asm.irNodeReachable(mod, isDynPrototypeRead));
-  asm.fnAdaptersLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "closure" && rec["identityOriginal"] !== undefined);
+  asm.fnAdaptersLive = asm.irNodeReachable(mod, (rec) => (rec["kind"] === "closure" && rec["identityOriginal"] !== undefined) || rec["kind"] === "arityWiden");
   // Units U3 + U4 (review): globalThis taken as a dynamic value — every
   // reflection helper stops on its box (dyn.globalReflectGuard).
   asm.globalBoxLive = asm.objModelLive && asm.irNodeReachable(mod, (rec) => {

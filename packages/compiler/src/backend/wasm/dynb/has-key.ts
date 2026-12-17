@@ -8,6 +8,7 @@ import { F64, I32 } from "../module.js";
 import { DK, DYN_KIND, DYN_REF, FN_CLOS, FN_PROTO, FN_SIG } from "./layout.js";
 import { fnSet } from "./fn-set.js";
 import { CONV_CONSTANT, CONV_METHOD, CONV_PROTOTYPE, convFnOf, fnHas, pushConvFnKeyIs } from "./conv-fn-members.js";
+import { CTOR_KEY_OWN, CTOR_KEY_UNKNOWN, builtinCtorKey } from "./builtin-ctor-keys.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -232,8 +233,7 @@ export const dynHasKeyPart = {
         pushConvFnKeyIs(this, c, CONV_METHOD, CONV_PROTOTYPE, CONV_CONSTANT);
         c.i32Or();
         // Another built-in constructor read from a dynamic value
-        // (`[].constructor`): which statics it owns is not recorded, so a
-        // key the box lacks stops by name, as reading it does.
+        // (`[].constructor`): Node's own keys (builtin-ctor-keys.ts).
         c.localTee(R);
         c.i32Eqz();
         this.fnPayload(c, (x) => x.localGet(0));
@@ -247,15 +247,20 @@ export const dynHasKeyPart = {
         c.i32Eq();
         c.i32And();
         c.ifVoid();
+        c.localGet(0);
         c.localGet(1);
-        this.deps.lit(c, "prototype");
-        c.call(this.deps.strEq());
+        c.call(builtinCtorKey(this));
+        c.localTee(R);
+        c.i32Const(CTOR_KEY_UNKNOWN);
+        c.i32Eq();
         c.ifVoid();
-        c.i32Const(1);
-        c.return_();
-        c.end();
         this.deps.fence(c, (x) =>
           this.deps.lit(x, "'in' or Object.hasOwn on a constructor read from a dynamic value (`x.constructor`) is not supported yet"));
+        c.end();
+        c.localGet(R);
+        c.i32Const(CTOR_KEY_OWN);
+        c.i32Eq();
+        c.return_();
         c.end();
         c.localGet(R);
         // GH #86 review: Node's ordinary functions OWN `prototype` and

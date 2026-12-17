@@ -328,17 +328,28 @@ export const dynFnBoundaryPart = {
     const direct = this.dynFnDirect(t, loc);
     if (direct !== null) this.mb.declareFuncRef(direct.thunk);
     const c = new Code();
+    // GH #647: a dynamic function converted to a typed signature is that
+    // function under an adapter (dynFnAdapter), whatever other adapters it
+    // went through since. Back in a dynamic value it is its own box again:
+    // its identity, name and members, called without the adapter's checks.
+    const ORIG = 5;
+    c.localGet(0);
+    c.call(this.fnUnderFn());
+    c.localTee(ORIG);
+    c.refTest(this.dyn.dynT());
+    c.ifVoid();
+    c.localGet(ORIG);
+    c.refCast(this.dyn.dynT());
+    c.return_();
+    c.end();
     // GH #623: a conversion function's typed closure boxes as the conversion
     // function, whatever signature it reached: `[String, Number]` widens
     // both to one union return, `(s: string) => any = Number` to another,
-    // each through an adapter closure (GH #647), so the comparison is of
-    // the function under the adapters (universalUnwrapFn).
+    // each through an adapter closure, so the comparison is of the function
+    // under the adapters.
     const ctors = this.primitiveCtorClosures();
-    const ORIG = 5;
     if (ctors.length > 0) {
-      c.localGet(0);
-      c.call(this.universalUnwrapFn());
-      c.localTee(ORIG);
+      c.localGet(ORIG);
       c.refIsNull();
       c.i32Eqz();
       c.ifVoid();
@@ -368,7 +379,7 @@ export const dynFnBoundaryPart = {
       (x) => x.localGet(3),
       direct === null ? undefined : { type: direct.type, push: (x) => x.refFunc(direct.thunk) },
     );
-    this.mb.setBody(idx, ctors.length > 0 ? [{ kind: "ref", nullable: true, typeIndex: EQ_HEAP }] : [], c.bytes());
+    this.mb.setBody(idx, [{ kind: "ref", nullable: true, typeIndex: EQ_HEAP }], c.bytes());
     return idx;
   },
 
@@ -395,6 +406,9 @@ export const dynFnBoundaryPart = {
       ],
       pair.clos,
     );
+    // Identity is the dynamic function's (GH #647): fnUnderFn sees through.
+    if (this.universalUnwrapFinalized) throw new Error(`emitter bug: an adapter for ${key} after the universal unwrap was built`);
+    this.universalUnwrapBases.push({ base: env, field: 1, unbox: null, dyn: true });
     const idx = this.mb.declareFunc(pair.fn, `%w.dyn.fnAdapter:${key}`);
     const made = { fn: idx, env };
     this.dynFnAdapters.set(key, made);

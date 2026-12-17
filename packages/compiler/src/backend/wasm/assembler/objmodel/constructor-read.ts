@@ -217,6 +217,11 @@ export const objmodelConstructorReadPart = {
     return this.ctorPlaceholderHelper(`${PRIMITIVE_CTOR}${name}`, name, 1, false);
   },
 
+  /** Whether the module so far builds that constructor's value. */
+  primitiveCtorBuilt(name: "Number" | "String" | "Boolean" | "Array"): boolean {
+    return this.ctorPlaceholderFns.has(`${PRIMITIVE_CTOR}${name}`);
+  },
+
   /** The interned function value `ctorGetHelper` answers for one class:
    * built once (a global), its own name string as FN_CLOS (a primitive's
    * constructor: its key) so strictEq's FN_CLOS identity tells two classes
@@ -304,6 +309,7 @@ declare module "../../emitter.js" {
     ctorGetHelper: (typeof objmodelConstructorReadPart)["ctorGetHelper"];
     ctorLength: (typeof objmodelConstructorReadPart)["ctorLength"];
     primitiveCtorHelper: (typeof objmodelConstructorReadPart)["primitiveCtorHelper"];
+    primitiveCtorBuilt: (typeof objmodelConstructorReadPart)["primitiveCtorBuilt"];
     ctorPlaceholderHelper: (typeof objmodelConstructorReadPart)["ctorPlaceholderHelper"];
     nativeMethodPlaceholderHelper: (typeof objmodelConstructorReadPart)["nativeMethodPlaceholderHelper"];
   }

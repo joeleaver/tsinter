@@ -4,29 +4,28 @@
  * and, for String, Number and Boolean, `prototype` and Number's constants
  * itself until one of them asks. */
 import { DK, DYN_KIND, FN_CLOS } from "../dynb/layout.js";
-import { CONV_CONSTANT, CONV_METHOD, CONV_PROTOTYPE, pushConvFnKeyIs } from "../dynb/conv-fn-members.js";
-import { I32 } from "../module.js";
+import { CONV_CONSTANT, CONV_METHOD, CONV_PROTOTYPE, convStaticFn, pushConvFnKeyIs } from "../dynb/conv-fn-members.js";
 import type { ObjModel } from "../objmodel.js";
 import { F_HID, F_NC, F_RO } from "./layout.js";
 
-/** `%w.om.fnSeed(fn, key, replaced)`: puts the built-in own property `key`
- * of a FUNC box into its table with Node's attributes, unless the table
- * has it. A static method's value has no model here: where the operation
- * does not replace it (`replaced` 0), it stops by name. */
+/** `%w.om.fnSeed(fn, key)`: puts the built-in own property `key` of a FUNC
+ * box into its table with Node's attributes, unless the table has it. A
+ * static method's value is a function whose call stops by name
+ * (convStaticFn). */
 export function fnSeed(om: ObjModel): number {
   const d = om.d;
-  return om.fn("fnSeed", [d.dynRef(), om.strRef(), I32], [], [d.objRef()], (c) => {
-    const T = 3;
+  return om.fn("fnSeed", [d.dynRef(), om.strRef()], [], [d.objRef()], (c) => {
+    const T = 2;
     const pushRead = (): void => {
       c.localGet(0);
       c.localGet(1);
       c.i32Const(0);
       c.call(d.keyGet());
     };
-    const seedIf = (pushTest: () => void, flags: number): void => {
+    const seedIf = (pushTest: () => void, flags: number, pushValue: () => void = pushRead): void => {
       pushTest();
       c.ifVoid();
-      om.pushHidden(c, T, (x) => x.localGet(1), pushRead, flags);
+      om.pushHidden(c, T, (x) => x.localGet(1), pushValue, flags);
       c.return_();
       c.end();
     };
@@ -60,20 +59,10 @@ export function fnSeed(om: ObjModel): number {
       });
     }, F_HID | F_RO);
     seedIf(() => pushConvFnKeyIs(d, c, CONV_PROTOTYPE, CONV_CONSTANT), F_HID | F_RO | F_NC);
-    pushConvFnKeyIs(d, c, CONV_METHOD);
-    c.ifVoid();
-    c.localGet(2);
-    c.i32Eqz();
-    c.ifVoid();
-    om.k.deps.fence(c, (x) => {
-      om.lit(x, "the property descriptor of '");
-      x.localGet(1);
-      om.concat(x);
-      om.lit(x, "' of a constructor held as a dynamic value is not supported yet");
-      om.concat(x);
+    seedIf(() => pushConvFnKeyIs(d, c, CONV_METHOD), F_HID, () => {
+      c.localGet(0);
+      c.localGet(1);
+      c.call(convStaticFn(d));
     });
-    c.end();
-    om.pushHidden(c, T, (x) => x.localGet(1), (x) => x.globalGet(d.undefinedGlobal()), F_HID);
-    c.end();
   });
 }
