@@ -179,6 +179,20 @@ const ROWS: Row[] = [
       ].join("\n"),
     },
   },
+  {
+    id: "JCF-04 a rest over a dynamic source copies its symbol-keyed members",
+    files: {
+      "package.json": pj({ type: "module" }),
+      "main.js": `const sy = Symbol("k");\nfunction f({ mask: t, ...s }) { return s; }\nconst r = f({ a: 1, mask: 2, [sy]: 3 });\nconsole.log(Object.getOwnPropertySymbols(r).length, r[sy], r.a);`,
+    },
+  },
+  {
+    id: "JCF-05 a rest over a dynamic array copies its elements by index",
+    files: {
+      "package.json": pj({ type: "module" }),
+      "main.js": `function f({ length: n, ...r }) { return r; }\nconst v = JSON.parse("[1,2]");\nconsole.log(JSON.stringify(f(v)));`,
+    },
+  },
 ];
 
 describe("JavaScript classes with dynamic fields, comma super, rest over dynamic (wasm lane vs Node)", () => {
@@ -207,23 +221,5 @@ describe("the fences that stay", () => {
       id: "JCF-R2",
       files: { "package.json": pj({ type: "module" }), "main.js": `function f({ ...r }) { return r; }\nconsole.log("before");\nconsole.log(JSON.stringify(f({ a: 1 })));` },
     }, "wasm-native", "before\n", "object patterns holding only a rest element over checked-dynamic sources");
-  }, 600_000);
-  test("JCF-R4 a rest over a dynamic source with a symbol-keyed member stops by name where it runs", async () => {
-    await checkFenced(scratch, {
-      id: "JCF-R4",
-      files: {
-        "package.json": pj({ type: "module" }),
-        "main.js": `const sy = Symbol("k");\nfunction f({ mask: t, ...s }) { return s; }\nconsole.log("before");\nconst r = f({ a: 1, mask: 2, [sy]: 3 });\nconsole.log(Object.getOwnPropertySymbols(r).length, r[sy], r.a);`,
-      },
-    }, "wasm-native", "before\n", "an object rest element over a dynamic value with symbol-keyed members is not supported yet");
-  }, 600_000);
-  test("JCF-R3 a rest over a dynamic array stops by name where it runs", async () => {
-    await checkFenced(scratch, {
-      id: "JCF-R3",
-      files: {
-        "package.json": pj({ type: "module" }),
-        "main.js": `function f({ length: n, ...r }) { return r; }\nconsole.log("before");\nconst v = JSON.parse("[1,2]");\nconsole.log(JSON.stringify(f(v)));`,
-      },
-    }, "wasm-native", "before\n", "an object rest element over a dynamic value that is not a plain object is not supported yet");
   }, 600_000);
 });

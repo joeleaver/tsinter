@@ -79,12 +79,6 @@ export const dynFrontsPart = {
     });
   },
 
-  /** The object rest copy onto a fresh plain target (assignRaw's
-   * `except` form — the target is never a view). */
-  assignExcept(): number {
-    return this.assignRaw(true);
-  },
-
   /** Object.assign onto a view: member by member through keySet (the
    * accessors' checks), the source's own enumerable entries in order. */
   assign(): number {
@@ -559,7 +553,6 @@ declare module "../dyn.js" {
     keyGet: (typeof dynFrontsPart)["keyGet"];
     keySet: (typeof dynFrontsPart)["keySet"];
     strictEq: (typeof dynFrontsPart)["strictEq"];
-    assignExcept: (typeof dynFrontsPart)["assignExcept"];
     assign: (typeof dynFrontsPart)["assign"];
     defineProps: (typeof dynFrontsPart)["defineProps"];
     invoke: (typeof dynFrontsPart)["invoke"];

@@ -193,15 +193,13 @@ export type IrExprDyn =
    * control flow, no jumps; the validator enforces the subset), and any
    * varDecl-introduced local is a function local like every hidden temp. */
   | { kind: "seqExpr"; stmts: IrStmt[]; result: IrExpr; type: IrType; loc: SrcLoc }
-  /** RequireObjectCoercible with V8's destructuring TypeError: throws
-   * "Cannot destructure 'SPELLING' as it is undefined." (or "…null.") on
-   * a nullish value — the property form "Cannot destructure property
-   * 'FIRSTPROP' of 'SPELLING' …" when `firstProp` is set (V8 names the
-   * pattern's first property) — and yields the value unchanged otherwise.
-   * `spelling` is the RHS's compile-time source spelling. Value and type
+  /** RequireObjectCoercible with V8's destructuring TypeError: a nullish
+   * value throws `head` + "undefined" or "null" + `tail` (the pattern's and
+   * the source's compile-time text, frontend destructure-nullish.ts); any
+   * other passes through unchanged. Value and type
    * are dyn (the dyn helper) or jsval (the island's prelude guard —
    * engine-thrown, catchable like every boundary throw). */
-  | { kind: "dynDestrCheck"; value: IrExpr; spelling: string; firstProp?: string; type: IrType; loc: SrcLoc }
+  | { kind: "dynDestrCheck"; value: IrExpr; head: string; tail: string; type: IrType; loc: SrcLoc }
   /** GetIterator + the first `count` steps, as array destructuring sees
    * it. Over a dyn value: arrays step by index, strings by code point,
    * Buffers by byte; everything else throws V8's exact "<desc> is not
