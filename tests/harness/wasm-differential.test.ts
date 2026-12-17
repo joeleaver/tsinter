@@ -3892,6 +3892,8 @@ const TIER_FLOOR: string[] = [
   // reference; GH #623: join's `any` separator is ToString'd at run time.
   "3207-any-literal-symbols.ts",
   "3208-join-dynamic-separator.ts",
+  // GH #627: spread literals into `any` from every place a literal stands.
+  "3213-spread-literal-any-places.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",

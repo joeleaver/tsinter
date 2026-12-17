@@ -9402,6 +9402,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3213-spread-literal-any-places.ts": {
+   "order": [
+    "<repo>/tests/corpus/3213-spread-literal-any-places.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/diagnostics/freeze-class.ts": {
    "order": [
     "<repo>/tests/diagnostics/freeze-class.ts"
