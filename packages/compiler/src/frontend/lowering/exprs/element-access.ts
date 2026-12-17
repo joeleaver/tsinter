@@ -26,13 +26,12 @@ import { lowerNpmStaticSafeIndexRead } from "../containers/indexed-reads.js";
 import { npmStaticPackageOfPath } from "../../npm-static.js";
 import { lowerEnumAccess } from "../lower-enums.js";
 import { expandoMemberRead } from "../lower-expando.js";
-import { lowerArrayUnionElement } from "./array-union-read.js";
 import { lowerUnionKeyedRead } from "./field-read.js";
 import { symbolFieldTarget } from "./field-target.js";
 import { lowerArrayExtrasSymbolRead } from "../array-extras/members.js";
 import { checkedDynKeyGet, inheritedKeyReadHelper } from "./keyed-reads.js";
 import { armKeyedRead } from "../dyn-arm-keyed.js";
-import { arrayUnionGet, arrayUnionLength, arrayUnionOf } from "./array-union.js";
+import { arrayUnionAt, arrayUnionGet, arrayUnionLength } from "./array-union.js";
 import { bindOnce } from "./operands.js";
 import { chainTailClaimed, chainGuardedByQuestionDot } from "./optional-chain.js";
 import { asDynOperand } from "./unary.js";
@@ -345,10 +344,11 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
         // A union of arrays: the arm the value holds answers. Under an
         // earlier `?.` a unit arm is the chain's undefined, not Node's
         // TypeError: the refusal below stands.
-        const au = chainGuardedByQuestionDot(expr.expression) ? null : arrayUnionOf(L, value.type);
         const key = L.lowerExpr(expr.argumentExpression);
+        const read = key.kind === "strLit" && key.value === "length" ? "length" : tupleLiteralIndex(expr.argumentExpression);
+        const au = chainGuardedByQuestionDot(expr.expression) ? null : arrayUnionAt(L, expr.expression, value.type, read);
         if (au !== null) {
-          if (key.kind === "strLit" && key.value === "length") return arrayUnionLength(L, au, value, locOf(expr));
+          if (read === "length") return arrayUnionLength(L, au, value, locOf(expr));
           const index = wideIndex(L, key);
           if (index.type.kind === "f64") return L.maybeNarrow(arrayUnionGet(L, au, value, index, locOf(expr)), expr);
         }
@@ -387,8 +387,6 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
               );
             }
           }
-          const read = lowerArrayUnionElement(L, expr, value, key);
-          if (read !== null) return L.maybeNarrow(read, expr);
         }
       }
     }

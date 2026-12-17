@@ -9968,6 +9968,13 @@ leaving into typed storage follows (d)). So:
     name, S110 (f));
   - a tuple's length is fixed: any write changing it throws `Error: a
     '[...]' shared from typed code is a tuple: its length is fixed`;
+  - on a readonly array or tuple that an array predicate (`Array.isArray`)
+    narrowed to `any[]`, whose typed storage the compiler knows, a method
+    call no value could make fit is refused when the program is built
+    (SC1090) instead of stopping: `push` or `unshift` of a value whose type
+    no element holds, `push`, `unshift`, `pop` and `shift` on a tuple, and
+    the methods (a) lists as unsupported on a dynamic value (`entries`,
+    `keys`, `values`, `copyWithin`, `toSpliced`, `toLocaleString`);
   - a slot of a union type takes what the validated exit takes, and
     anything else throws its `expected <T> at $, got <kind>` TypeError; a
     slot of a type that cannot leave the island at all (a bytes-or-string

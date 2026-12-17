@@ -39,7 +39,7 @@ interface Row {
 const STOP = (line: number): RegExp =>
   new RegExp(`a value narrowed to one member of a union holds another member .*a type predicate \\('x is T'\\) answered true for a value of another member.*SEMANTICS\\.md S122\\) \\[SC1100 at .*main\\.ts:${line}\\]`);
 
-/** The stop of a read over a union's array arms (exprs/array-union-read.ts). */
+/** The stop of a read over a union's array arms (exprs/array-union.ts). */
 const ARRAY_STOP = (what: string, line: number): RegExp =>
   new RegExp(`${what} of a value narrowed to an array that holds another member of its union .*a type predicate \\('x is T'\\) answered true.*SEMANTICS\\.md S122\\) \\[SC1100 at .*main\\.ts:${line}\\]`);
 

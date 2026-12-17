@@ -20,6 +20,7 @@
 import * as ts from "../ts7/adapter.js";
 import { JSVAL, type IrExpr, type IrType } from "../../ir/nodes.js";
 import { isJsSourceFile } from "../program.js";
+import { refuseStoppingCall } from "./isarray-stops.js";
 import type { Lowerer } from "./lowerer.js";
 
 /** Is `t` the representation of a JavaScript array: an array, or a tuple
@@ -53,7 +54,12 @@ export function isArrayNarrowed(L: Lowerer, node: ts.Node): boolean {
  * array's view, anything else as it lowers. */
 export function lowerReceiver(L: Lowerer, node: ts.Expression): IrExpr {
   const e = L.lowerExpr(node);
-  return L.sharedDynamic && isArrayNarrowed(L, node) ? L.coerceInto(node, e, JSVAL) : e;
+  if (!L.sharedDynamic || !isArrayNarrowed(L, node)) return e;
+  const read = node.parent;
+  if (ts.isPropertyAccessExpression(read) && ts.isCallExpression(read.parent) && read.parent.expression === read) {
+    refuseStoppingCall(L, read.parent, read.name.text, e.type);
+  }
+  return L.coerceInto(node, e, JSVAL);
 }
 
 /** Array methods that answer a primitive of one type whatever the array

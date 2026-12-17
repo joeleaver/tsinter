@@ -33,3 +33,20 @@ function beside(p: readonly number[] | Map<string, number>): number {
   return Array.isArray(p) ? p.length : 0;
 }
 console.log(beside([1]));
+
+// Calls that could only stop the program: a method a dynamic array does not
+// have, a value no element holds, and a change of a tuple's length.
+function stops(p: readonly number[]): void {
+  if (!Array.isArray(p)) return;
+  for (const [i, x] of p.entries()) console.log(i, x);
+  console.log([...p.keys()].length);
+  p.push(1, "x");
+  p.unshift(null);
+}
+function fixed(p: readonly [number, number]): void {
+  if (!Array.isArray(p)) return;
+  p.pop();
+  p.push(3);
+}
+stops([1]);
+fixed([1, 2]);

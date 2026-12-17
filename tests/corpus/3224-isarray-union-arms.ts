@@ -84,3 +84,27 @@ function tupleArms(v: T3 | T4 | string): string {
   return `${total} ${second} ${v[3] ?? "three"} ${v.map((x) => x * 2).join()}`;
 }
 console.log(tupleArms([1, 2, 3]), "/", tupleArms([1, 2, 3, 4]), "/", tupleArms("s"));
+
+// A missing element: undefined to typeof, and a TypeError on a member read.
+type A = { kind: "a"; n: number };
+type B = { kind: "b"; n: number; b: string };
+const thrown = (f: () => unknown): string => {
+  try {
+    return String(f());
+  } catch (e) {
+    return `${e instanceof TypeError} ${(e as Error).message}`;
+  }
+};
+function missing(v: readonly (number | string)[] | null, w: readonly (A | B)[] | string, i: number): string {
+  if (!isList(v) || !Array.isArray(w)) return "none";
+  const x = v[i];
+  const r = w[i];
+  return `${typeof x === "undefined"} ${typeof r === "undefined"} ${thrown(() => w[i]!.n)}`;
+}
+console.log(missing([1, "s"], [{ kind: "a", n: 4 }], 0), "/", missing([1, "s"], [{ kind: "b", n: 4, b: "q" }], 9));
+const plain: (number | string)[] = [1, "s"];
+const records: (A | B)[] = [{ kind: "a", n: 4 }, { kind: "b", n: 5, b: "q" }];
+for (const i of [1, 9]) {
+  const x = plain[i];
+  console.log(typeof x === "undefined", typeof x, thrown(() => records[i]!.n));
+}

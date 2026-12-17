@@ -52,3 +52,45 @@ isarray-narrowed.ts:35:13 - error SC2004: uses of 'beside' inherit the blocker o
   36 | 
 
   hint: the declaration of 'beside' did not compile — fix the diagnostic reported there and these sites clear with it
+
+isarray-narrowed.ts:41:24 - error SC1090: 'entries()' on a readonly array that an array predicate narrowed to 'any[]' is not supported yet
+
+  40 |   if (!Array.isArray(p)) return;
+  41 |   for (const [i, x] of p.entries()) console.log(i, x);
+     |                        ^~~~~~~~~~~
+  42 |   console.log([...p.keys()].length);
+
+isarray-narrowed.ts:42:19 - error SC1090: 'keys()' on a readonly array that an array predicate narrowed to 'any[]' is not supported yet
+
+  41 |   for (const [i, x] of p.entries()) console.log(i, x);
+  42 |   console.log([...p.keys()].length);
+     |                   ^~~~~~~~
+  43 |   p.push(1, "x");
+
+isarray-narrowed.ts:43:13 - error SC1090: storing 'string' values in a typed slot that cannot hold them (SEMANTICS.md S115) is not supported yet
+
+  42 |   console.log([...p.keys()].length);
+  43 |   p.push(1, "x");
+     |             ^~~
+  44 |   p.unshift(null);
+
+isarray-narrowed.ts:44:13 - error SC1090: storing 'null' values in a typed slot that cannot hold them (SEMANTICS.md S115) is not supported yet
+
+  43 |   p.push(1, "x");
+  44 |   p.unshift(null);
+     |             ^~~~
+  45 | }
+
+isarray-narrowed.ts:48:3 - error SC1090: 'pop()' on a tuple, whose length is fixed (SEMANTICS.md S115), is not supported yet
+
+  47 |   if (!Array.isArray(p)) return;
+  48 |   p.pop();
+     |   ^~~~~~~
+  49 |   p.push(3);
+
+isarray-narrowed.ts:49:3 - error SC1090: 'push()' on a tuple, whose length is fixed (SEMANTICS.md S115), is not supported yet
+
+  48 |   p.pop();
+  49 |   p.push(3);
+     |   ^~~~~~~~~
+  50 | }
