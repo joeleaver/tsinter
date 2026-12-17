@@ -71,8 +71,12 @@ jobs:
   # also runs every wasm-install-part*.test.ts. Those check that each builder's
   # parts are installed on its prototype, so a PR that adds a part without
   # registering it breaks them without editing them (#452 reached develop so).
+  # Plus, on every PR, the diagnostics corpus (tests/harness/diagnostics.test.ts,
+  # about 20 s): every tests/diagnostics program must refuse with its
+  # snapshotted named diagnostics, and almost any compiler change can move one
+  # without touching the test file (#628 broke three rows on develop so).
   changed:
-    name: the PR's own test files
+    name: the PR's own test files + diagnostics corpus
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -96,7 +100,13 @@ jobs:
               exit 1
             fi
           fi
-          sort -u "$RUNNER_TEMP/own-tests.txt" "$RUNNER_TEMP/registry-tests.txt" > "$RUNNER_TEMP/changed-tests.txt"
+          # Always run, whatever the PR changes (see the job's comment).
+          echo tests/harness/diagnostics.test.ts > "$RUNNER_TEMP/always-tests.txt"
+          if [ ! -f tests/harness/diagnostics.test.ts ]; then
+            echo "tests/harness/diagnostics.test.ts is gone: update this job to name the diagnostics corpus test." >&2
+            exit 1
+          fi
+          sort -u "$RUNNER_TEMP/own-tests.txt" "$RUNNER_TEMP/registry-tests.txt" "$RUNNER_TEMP/always-tests.txt" > "$RUNNER_TEMP/changed-tests.txt"
           echo "Test files this PR adds or modifies (the census job runs wasm-differential):"
           cat "$RUNNER_TEMP/own-tests.txt"
           if [ -s "$RUNNER_TEMP/registry-tests.txt" ]; then
@@ -105,16 +115,12 @@ jobs:
           else
             echo "No part-registry tests: the PR touches none of packages/compiler/src/backend/wasm/, the lowerer, partial-class/."
           fi
+          echo "Run on every PR: the diagnostics corpus, tests/harness/diagnostics.test.ts."
       - uses: ./.github/actions/linux-toolchain
         with:
           openssl: "true"
       - name: Run them
-        run: |
-          if [ ! -s "$RUNNER_TEMP/changed-tests.txt" ]; then
-            echo "This PR changes no test file."
-            exit 0
-          fi
-          xargs -a "$RUNNER_TEMP/changed-tests.txt" pnpm exec vitest run
+        run: xargs -a "$RUNNER_TEMP/changed-tests.txt" pnpm exec vitest run
 
   # The one check a PR needs green to merge into develop.
   pr:
