@@ -1,0 +1,77 @@
+// GH #633: spread literals whose key order only the run knows. An optional
+// key may be absent or come late, a conditional spread or a null source brings
+// nothing, and a Record's keys are its own.
+{ // optional keys of the source
+  type R = { a?: number; b: number };
+  const r: R = { b: 1 };
+  const o = { ...r, a: 2 };
+  console.log(Object.keys(o).join());
+  function f(c: boolean, u: { x: number; y: number } | undefined) {
+    const k = { ...(c ? { z: 1 } : {}), b: 2 };
+    console.log(Object.keys(k).join());
+    const m = { ...u, a: 3 };
+    console.log(Object.keys(m).join());
+  }
+  f(true, { x: 1, y: 2 }); f(false, undefined);
+}
+{ // conditional and absent sources
+  type U = { a?: number; b?: number; c?: number };
+  function f(c: boolean, u: { b?: number; a?: number } | undefined): void {
+    const k: U = { ...(c ? { c: 1 } : {}), a: 2 };
+    console.log(Object.keys(k).join());
+    const m: U = { ...u, c: 3 };
+    console.log(Object.keys(m).join());
+  }
+  f(true, { b: 1, a: 2 }); f(false, undefined);
+}
+{ // late keys, explicit undefined, defaults
+  // the run decides
+  type O = { a?: number; b: number; u?: number | undefined };
+  function go(o: O, c: boolean, n: { y: number; x: number } | null): void {
+    console.log({ ...o, a: 2 }, { ...o, a: "s", q: 1 });
+    const r = { w: 0, ...o, u: 1 }; console.log(r, Object.keys(r).join());
+    console.log({ ...(c ? { z: 1 } : {}), b: 2 }, { b: 2, ...(c ? {} : { z: 1 }), a: 1 });
+    console.log({ ...n, a: 1 });
+    const d = { x: 5, y: 6 }; console.log({ ...d, ...n }, { ...n, ...d });
+    const z = { ...(c ? { z: undefined } : {}), b: 2 }; console.log(z, Object.keys(z).join());
+  }
+  const late: O = { b: 1 }; late.a = 9;
+  go(late, true, { y: 1, x: 2 }); go({ a: 1, b: 2, u: undefined }, false, null); go({ b: 3 }, true, null);
+}
+{ // Record sources spread into a declared type
+  type Cfg = { a?: number; b?: number; c?: number };
+  const e1: Record<string, number | undefined> = { c: 1, a: 2 };
+  const e2: Record<string, number | undefined> = { b: 3, a: 4 };
+  const cfg: Cfg = { ...e1, ...e2 };
+  console.log(cfg, Object.keys(cfg).join(), JSON.stringify(cfg));
+  const un: Record<string, number | undefined> = { c: undefined, b: 1 };
+  const c2: Cfg = { ...un };
+  console.log(c2, Object.keys(c2).join());
+}
+{ // a JSON value's order, and a clone's
+  // optional shape from JSON, then spread
+  type J = { n?: number; s: string };
+  const parsed = JSON.parse('{"s":"v","n":2}') as J;
+  const o = { ...parsed, z: 1 };
+  console.log(Object.keys(o).join(), o);
+  const c = structuredClone({ ...parsed, n: 3 }); console.log(c);
+  const src: J = { s: "k", n: 1 };
+  const d = { ...src, z: 1 }; console.log(d, structuredClone(d));
+}
+{ // an optional key the override fills
+  type R = { b: number; a?: number };
+  const r: R = { b: 1 }; r.a = 5;
+  const s: { a?: number; b: number } = { b: 1, a: 7 };
+  const o = { ...s, a: 2 };
+  console.log(Object.keys(o).join());
+  const p = { ...s, b: 9, c: 1 };
+  console.log(Object.keys(p).join(), JSON.stringify(p), p);
+}
+function g<T>(o: T): T[] { return [o]; }
+{ // fresh literals into generics and into any
+  const a0 = { n: 1, t: [1, 2] }, b0 = { t: [3], n: 2 };
+  const p = { ...a0, x: 1 }, q = { ...b0, x: 2 }; console.log(p, q);
+  console.log(g({ ...b0, x: 5 }), g<{ x: number; n: number; t: number[] }>({ ...b0, x: 6 }));
+  const any1: any = JSON.parse("{}"); const c: any = any1.k ? any1 : { ...b0, x: 7 }; console.log(c);
+  const dy = (o: any): void => { o.z = 1; console.log(o); }; dy({ ...b0, x: 8 }); dy({ x: 1, t: [2], n: 3 });
+}

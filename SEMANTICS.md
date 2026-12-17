@@ -3888,10 +3888,8 @@ is then Node's.
   order, as they stand at the spread's position (a later property that deletes, adds or clears a source
   key does not change the result) — for every record-typed source the spread accepts: a binding, a
   property chain such as `{ ...holder.r }` or `{ ...this.r }`, and one under a cast, `!` or parentheses.
-  What keeps S123's shape order is a spread whose RESULT keeps no order (a shape with no optional field,
-  or an index-signature record), or whose source is an index-signature record. A computed source (`{
-  ...f() }`, `{ ...arr[0] }`) and a conditional spread are refused by the spread itself (SC1090), so they
-  cannot answer wrongly.
+  A literal whose result's shape had no slot is GH #633's amendment below. A computed source (`{ ...f()
+  }`, `{ ...arr[0] }`) is refused by the spread itself (SC1090), so it cannot answer wrongly.
 
 **Cost:** two slots per record of such a shape (a nullable number[] and an f64 high-water mark); a write
 that fills an optional field calls one helper per SHAPE (it compares the field's number with the
@@ -3914,6 +3912,21 @@ added later: a shape first interned from an interface or literal type of the sam
 shape order, and the checked conversions above (a `structuredClone` of one included) still take the
 declared order. **Tested by:**
 `packages/compiler/test/wasm-gh235-literal-key-order.test.ts` (wasm and wasm-native).
+
+**Amendment (GH #633): an object literal with spreads answers Node's order whatever its type.** The type
+of a spread literal lists its keys as Node creates them (the checker lists them by where each was
+declared), and a spread literal that its shape's one order cannot answer (two literals of one shape in
+two orders, a declared type in another order, a conditional spread, a source that may be null, a source
+whose records keep their own order) gives the shape the order slot above, with or without an optional
+field. The shapes such a record is spread or copied into get the slot too, and so does the shape of a
+record built in another order than its shape's when a spread reads it. On all of these a plain literal
+answers its spelling, and a checked conversion (the `structuredClone` round trip, `JSON.parse(s) as T`)
+keeps the source's order. A spread literal whose shape can have no slot (a get/set accessor, an optional
+field that only ever holds undefined) and whose order is not the shape's refuses by name (SC1090). What
+stays of this entry: a literal WITHOUT spreads, of a shape with no slot that no spread reads, answers the
+shape's order, and a checked conversion into a shape this amendment did not mark takes the declared
+order, also when a spread reads the converted record. **Tested by:** corpus 3236 and 3237,
+`packages/compiler/test/wasm-top10-rea-spread-after-props.test.ts`.
 
 **Amendment (Playweft getters, PR 1; wasm and wasm-native): accessor entries take the same one order.**
 A record carrying get/set accessors (an object literal spelling them, or a record of an interface whose
@@ -11201,26 +11214,22 @@ let through, against Node). The class-union checks:
 `packages/compiler/test/wasm-gh171-class-unions.test.ts` and
 `wasm-gh171-flows.test.ts`, corpus program 2965.
 
-## S123 — An object spread's keys take the shape's order, not the first contributor's *(every lane)*
+## S123 — `Object.assign` over records answers its keys in the result type's order *(every lane)*
 
-`{ ...over, ...base }`, with sources that list the same keys in different
-orders or overlap partly (`const d = { note: "d" }; { ...d, b: 2 }`-shaped
-sources), is a static record whose keys follow the checker's merged type,
-where Node keeps the order each key was first contributed in. So
-`{ ...over, ...base }` over `{ host, port }` and `{ port, host }` prints
-`{ port: 80, host: 'x' }` where Node prints `{ host: 'x', port: 80 }`, and the
-same order reaches `Object.keys`, `JSON.stringify` and printing. `Object.assign`
-over records takes the same order. The values are exact. **Rationale:** found
-by the GH #86 sweep, older than it and silent: a record's field order is part
-of its shape, so the merged order would need a reshape at the literal.
-Registered so the divergence is honest until that is built; it has no test
-that pins it as desired. **Tested by:** nothing pins this order; the review
-rows avoid it.
+`Object.assign({}, x, y)` over records copies each source's keys in Node's
+order and is then checked into its static result type, whose record takes the
+type's declared order (S041's checked-conversion rule). So with `x = { b: 1,
+c: "q" }` and `y = { c: "w", a: 3, b: 5 }` it prints `{ c: 'w', a: 3, b: 5 }`
+where Node prints `{ b: 5, c: 'w', a: 3 }`, and the same order reaches
+`Object.keys` and `JSON.stringify`. The values are exact. A result whose shape
+keeps each record's order by S041's amendments GH #235 or GH #633 answers
+Node's order. **Rationale:** found by the GH #86 sweep, older than it and
+silent. Registered so the divergence is honest until it is built; it has no
+test that pins it as desired. **Tested by:** nothing pins this order.
 
-*Amendment (GH #132):* on the wasm and wasm-native lanes a spread whose
-result is a plain declared record with an optional field takes the
-contributors' keys in contribution order (S041's GH #132 amendment), so this
-entry holds there only for index-signature results and sources.
+*Narrowed (GH #132, GH #633):* this entry also covered object spreads. A
+spread literal now answers Node's order, or refuses by name (S041's
+amendments).
 
 ## S124 — Code of an import cycle that reads a `var` binding, an enum or a JSON module's default before its module ran ends the program by name, where Node reads `undefined` *(every lane)*
 

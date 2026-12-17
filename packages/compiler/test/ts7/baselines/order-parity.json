@@ -9408,6 +9408,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3236-typed-spread-key-order.ts": {
+   "order": [
+    "<repo>/tests/corpus/3236-typed-spread-key-order.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3237-run-time-spread-key-order.ts": {
+   "order": [
+    "<repo>/tests/corpus/3237-run-time-spread-key-order.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/diagnostics/freeze-class.ts": {
    "order": [
     "<repo>/tests/diagnostics/freeze-class.ts"

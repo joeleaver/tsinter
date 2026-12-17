@@ -2,7 +2,7 @@
  * order, and the order a literal with spreads takes from its
  * contributors. */
 import type { Lowerer } from "../lowerer.js";
-import { F64, isArrayIndexKey, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
+import { BOOL, F64, isArrayIndexKey, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import {
   NUMS,
   type Field,
@@ -106,14 +106,35 @@ export function orderNoteLiteral(L: Lowerer, lit: IrExpr, shapeId: string, names
   return { kind: "call", callee: helper, args: [lit], type: recT, loc };
 }
 
+/** A record literal without the spreads' key snapshots (copies.ts
+ * spreadSnapshotEntry: pure reads), for one that stores no order. */
+export function withoutSnapshots<T extends IrExpr>(e: T): T {
+  return e.kind === "recordLit" ? { ...e, fields: e.fields.filter((f) => !f.name.startsWith("%ordsnap.")) } : e;
+}
+
+/** The record literal inside an order note (`%ord.<n>(lit, …)`, of a
+ * literal this file or a spread noted), free of the spreads' key snapshots,
+ * when its own fields say its whole order: a spelling, or a spread literal
+ * whose `spreadKeys` are known, of a shape with no optional field (where an
+ * undefined value may or may not be a key). A caller that builds the fresh
+ * object itself, in that order, needs no stored one. Else null. */
+export function notedFreshLiteral(L: Lowerer, e: IrExpr): (IrExpr & { kind: "recordLit" }) | null {
+  if (e.kind !== "call" || !/^%ord\.\d+$/.test(e.callee) || e.type.kind !== "record") return null;
+  const lit = e.args[0];
+  if (lit?.kind !== "recordLit" || lit.type.kind !== "record" || lit.type.shapeId !== e.type.shapeId || lit.spreadKeys === null) return null;
+  if (L.shapes.get(e.type.shapeId)?.fields.some((f) => f.optional === true) !== false) return null;
+  return withoutSnapshots(lit);
+}
+
 /** An object literal with spreads (`{ ...o, k: v }`) of an ordered shape:
  * Node's result has the contributors' keys in contribution order — each
  * spread source's own keys in ITS order, each property's name — a key
  * keeping its first position, an undefined value included. The result
  * always takes that order (a spread copies anyway). Spread sources are
  * records (`shapeId`, a pure read); a source key the result shape lacks
- * drops, the spread's width rule. */
-export type SpreadPart = { name: string } | { spread: IrExpr; shapeId: string; snap?: true };
+ * drops, the spread's width rule. A name with `when` (a conditional
+ * spread's) enters only where that boolean, a pure read, holds. */
+export type SpreadPart = { name: string; when?: IrExpr } | { spread: IrExpr; shapeId: string; snap?: true };
 
 export function orderNoteSpread(L: Lowerer, lit: IrExpr, shapeId: string, parts: SpreadPart[], loc: SrcLoc, fastSkip = false, risky: string[] = []): IrExpr {
   const shape = orderedShape(L, shapeId);
@@ -123,7 +144,9 @@ export function orderNoteSpread(L: Lowerer, lit: IrExpr, shapeId: string, parts:
   const recT: IrType = { kind: "record", shapeId };
   const spreads = parts.filter((x): x is { spread: IrExpr; shapeId: string; snap?: true } => "spread" in x);
   const params = [{ id: "t.0", type: recT }, ...spreads.map((x, k) => ({ id: `s${k}.0`, type: x.snap === true ? NUMS : { kind: "record", shapeId: x.shapeId } as IrType }))];
-  const key = `ord.spr:${shapeId}:${parts.map((x) => ("name" in x ? x.name : `...${x.snap === true ? "#" : ""}${x.shapeId}`)).join(",")}${fastSkip ? `:skip:${risky.join(",")}` : ""}`;
+  const whens = parts.flatMap((x) => ("name" in x && x.when !== undefined ? [x.when] : []));
+  params.push(...whens.map((_, k) => ({ id: `w${k}.0`, type: BOOL })));
+  const key = `ord.spr:${shapeId}:${parts.map((x) => ("name" in x ? `${x.when !== undefined ? "?" : ""}${JSON.stringify(x.name)}` : `...${x.snap === true ? "#" : ""}${x.shapeId}`)).join(",")}${fastSkip ? `:skip:${risky.join(",")}` : ""}`;
   const helper = lift(L, key, params,
     [{ id: "a.0", type: NUMS }, { id: "ks.0", type: NUMS }, { id: "k.0", type: F64 }, { id: "v.0", type: F64 }, { id: "c.0", type: F64 }, { id: "j.0", type: F64 }], recT, loc, () => {
       const t = ref("t.0", recT, loc);
@@ -152,10 +175,12 @@ export function orderNoteSpread(L: Lowerer, lit: IrExpr, shapeId: string, parts:
       }
       body.push(decl("a.0", emptyOrder(n, loc), loc));
       let sj = 0;
+      let wj = 0;
       for (const part of parts) {
         if ("name" in part) {
           const i = fields.findIndex((f) => f.name === part.name);
-          if (i >= 0) body.push(...add(i));
+          const cond = part.when === undefined ? null : ref(`w${wj++}.0`, BOOL, loc);
+          if (i >= 0) body.push(...(cond === null ? add(i) : [ifThen(cond, add(i), loc)]));
           continue;
         }
         const srcShape = L.shapes.get(part.shapeId)!;
@@ -196,5 +221,5 @@ export function orderNoteSpread(L: Lowerer, lit: IrExpr, shapeId: string, parts:
       body.push(setOrd(t, shapeId, a, loc), ret(t, loc));
       return body;
     });
-  return { kind: "call", callee: helper, args: [lit, ...spreads.map((x) => x.spread)], type: recT, loc };
+  return { kind: "call", callee: helper, args: [lit, ...spreads.map((x) => x.spread), ...whens], type: recT, loc };
 }

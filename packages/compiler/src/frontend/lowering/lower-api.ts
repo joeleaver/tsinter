@@ -186,6 +186,9 @@ export interface LowererMode {
    * pass's Object.defineProperty onto an index-signature record named
    * (record-attrs/live.ts): their shapes take the keyed layout. */
   keyedLive?: ReadonlySet<string>;
+  /** The record shapes (record-order/live.ts orderShapeKey) a previous
+   * pass found to need each record's own key order. */
+  orderLive?: ReadonlySet<string>;
   /** LowerOptions.narrowingAssert / narrowingOverlay: the analysis'
    * facts, for the emit passes only (discovery's IR is discarded). */
   narrowingFacts?: NarrowingFacts | null;

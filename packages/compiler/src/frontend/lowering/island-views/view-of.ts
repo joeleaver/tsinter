@@ -17,6 +17,7 @@ import {
   type IrType,
   type SrcLoc,
 } from "../../../ir/nodes.js";
+import { notedFreshLiteral } from "../record-order/literals.js";
 import { s115Diag } from "./exits.js";
 import { isTypedComposite, str } from "./shared.js";
 import { liftField } from "./slots.js";
@@ -57,7 +58,8 @@ function nestsNodeClassShape(L: Lowerer, t: IrType, seen: Set<string>): boolean 
 }
 
 /** `e` (a typed array/tuple/record) as its island VIEW. */
-export function viewOf(L: Lowerer, e: IrExpr, loc: SrcLoc, frozen = false): IrExpr {
+export function viewOf(L: Lowerer, value: IrExpr, loc: SrcLoc, frozen = false): IrExpr {
+  const e = freshOrSelf(L, value);
   // A Node class instance's record (StringDecoder, TextEncoder,
   // TextDecoder) is not program data: a view would show its hidden slot.
   if (nestsNodeClassShape(L, e.type, new Set())) {
@@ -100,6 +102,13 @@ export function viewOf(L: Lowerer, e: IrExpr, loc: SrcLoc, frozen = false): IrEx
     return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: e, loc }], result: { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc }, type: JSVAL, loc };
   }
   return { kind: "call", callee: viewFactory(L, e.type, loc), args: [e], type: JSVAL, loc };
+}
+
+/** A fresh literal under the note of its key order (GH #633), as the
+ * literal: built here member by member, it takes that order itself. */
+function freshOrSelf(L: Lowerer, e: IrExpr): IrExpr {
+  const lit = notedFreshLiteral(L, e);
+  return lit !== null && freshLiteralForm(L, lit) !== null ? lit : e;
 }
 
 /** How viewOf builds `e`: a fresh array or tuple literal as an island
@@ -157,8 +166,8 @@ function freshLiteralParts(e: IrExpr): IrExpr[] {
  * never a view of the union's typed arm, and a scalar lifts as itself
  * (the union's tag switch would only narrow it back). */
 function freshPart(L: Lowerer, x: IrExpr): IrExpr {
-  if (x.kind !== "unionWrap") return x;
-  const v = x.value;
+  if (x.kind !== "unionWrap") return freshOrSelf(L, x);
+  const v = freshOrSelf(L, x.value);
   if (freshLiteralForm(L, v) !== null) return v;
   return isTypedComposite(L, v.type) || isUnitType(v.type) || v.type.kind === "union" ? x : v;
 }
@@ -187,7 +196,8 @@ function holdsSymbol(L: Lowerer, t: IrType, seen: Set<string>): boolean {
  * `any` value exits to `symbol`), so typed storage holding symbols keeps
  * the boundary's named refusal. Only the engine-free one-world lanes give
  * a symbol a dynamic form (its DK.SYMBOL box); elsewhere none lifts. */
-export function symbolsLiftByValue(L: Lowerer, e: IrExpr): boolean {
+export function symbolsLiftByValue(L: Lowerer, value: IrExpr): boolean {
+  const e = freshOrSelf(L, value);
   if (!holdsSymbol(L, e.type, new Set())) return true;
   if (!L.sharedDynamic || L.engine) return false;
   if (freshLiteralForm(L, e) !== null) return freshLiteralParts(e).every((p) => symbolsLiftByValue(L, freshPart(L, p)));
