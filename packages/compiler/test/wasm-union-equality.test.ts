@@ -199,7 +199,7 @@ console.log(u(0) === v(0));`,
 const u = (i: number): P | string => (i === 0 ? p : "s"); const v = (i: number): { p: number } | undefined => (i === 0 ? p : undefined);
 console.log(u(0) === v(0));`,
     refuses: /^SC1090( SC1090)*$/,
-    refusesText: /a 'P' value where '\{ p: number \}' is expected: the slot would hold a COPY/,
+    refusesText: /a 'P' value where .* compares values of these types by identity/,
   },
   {
     id: "generic-instances",
@@ -209,12 +209,48 @@ const u = (i: number): G<string> | string => (i === 0 ? s : "s"); const v = (i: 
 console.log((u(0) as unknown as G<number> | string) === (v(0) as G<number> | undefined), (u(0) as G<string> | G<number>) === (v(0) as G<number> | undefined));`,
   },
   {
+    // A class value beside a record it was never copied into: the statics
+    // could fill the first record and not the second.
+    id: "statics-and-records",
+    src: `class Comp { name = "c"; } type Opts = { title?: string; size?: number }; const o: Opts = { title: "t" };
+let cur: typeof Comp | Opts | null = null;
+const set = (n: typeof Comp | Opts | null): boolean => { if (n === cur) return false; cur = n; return true; };
+console.log(set(Comp), set(Comp), set(o), set(o), set(null));
+class C { static x = 1; n = 1; } class D extends C { static y = 2; } class Z { static z = "s"; } const z: { z: string } = Z; const p = { x: 1 };
+const f = (a: typeof C | { x: number } | string, b: typeof C | { x: number } | null): boolean => a === b;
+console.log(f(C, C), f(D, D), f(C, D), f(C, p), f(p, p), f(p, { x: 1 }), z.z);`,
+  },
+  {
+    id: "callable-records",
+    src: `type F = ((n: number) => number) & { tag: string }; const f: F = Object.assign((n: number): number => n, { tag: "t" }); const g = (n: number): number => n + 1;
+const u = (i: number): F | ((n: number) => number) | null => (i === 0 ? f : i === 1 ? g : null);
+console.log(u(0) === u(0), u(0) === u(1), u(1) === u(1), u(1) === u(0), u(0) === f, u(0) === g, u(2) === u(0), u(1) !== u(0));
+const a = u(0); const b = u(1); const c = (x: F | ((n: number) => number) | null): void => { switch (x) { case a: console.log("f"); break; case b: console.log("g"); break; default: console.log("none"); } }; c(f); c(g); c(null);
+const plain: (n: number) => number = f; const w = (i: number): ((n: number) => number) | F | string => (i === 0 ? plain : i === 1 ? f : "s"); console.log(w(0) === u(0), w(1) === u(0), w(0) === u(1), w(2) === u(0));`,
+  },
+  {
+    id: "statics-record-subclass",
+    src: `class C { static x = 1; n = 1; } class D extends C { m = 1; } const r: { x: number } = D;
+const u = (i: number): typeof C | { x: number } | null => (i === 0 ? D : i === 1 ? r : null);
+console.log(u(0) === u(1));`,
+    refuses: /^SC1090$/,
+    refusesText: /^a 'typeof D' value where '\{ x: number \}' is expected: .* compares values of these types by identity/,
+  },
+  {
+    id: "statics-record-onward",
+    src: `class C { static x = 1; static y = 2; n = 1; } const r: { x: number; y: number } = C; const q: { x: number } = r;
+const u = (i: number): typeof C | { x: number } | null => (i === 0 ? C : i === 1 ? q : null);
+console.log(u(0) === u(1));`,
+    refuses: /^SC1090( SC1090)*$/,
+    refusesText: /a 'typeof C' value where '\{ x: number; y: number \}' is expected: .* compares values of these types by identity/,
+  },
+  {
     id: "statics-record-two-unions",
     src: `class C { static x = 1; n = 1; } const r: { x: number } = C;
 const u = (i: number): typeof C | string => (i === 0 ? C : "s"); const v = (i: number): { x: number } | null => (i === 0 ? r : null);
 console.log(u(0) === v(0));`,
     refuses: /^SC1090$/,
-    refusesText: /^comparisons of union-typed values \(narrow first/,
+    refusesText: /^a 'typeof C' value where '\{ x: number \}' is expected: .* compares values of these types by identity/,
   },
   {
     id: "statics-record",
@@ -222,7 +258,7 @@ console.log(u(0) === v(0));`,
 const u = (i: number): typeof C | { x: number } | null => (i === 0 ? C : i === 1 ? r : null);
 console.log(u(0) === u(1));`,
     refuses: /^SC1090$/,
-    refusesText: /^comparisons of union-typed values \(narrow first/,
+    refusesText: /^a 'typeof C' value where '\{ x: number \}' is expected: .* compares values of these types by identity/,
   },
   {
     id: "statics-record-case",
@@ -230,7 +266,7 @@ console.log(u(0) === u(1));`,
 const u = (i: number): typeof C | { x: number } | null => (i === 0 ? C : i === 1 ? r : null);
 const a = u(0); const b = u(1); switch (a) { case b: console.log("same"); break; default: console.log("no"); }`,
     refuses: /^SC1090$/,
-    refusesText: /^comparisons of union-typed values \(narrow first/,
+    refusesText: /^a 'typeof C' value where '\{ x: number \}' is expected: .* compares values of these types by identity/,
   },
 ];
 
@@ -326,9 +362,26 @@ const bf = (i: number): Buffer | null => (i === 0 ? Buffer.from("ab") : null); c
     fence: { text: /narrowed to one member of a union holds another member/, stdout: "7\n" },
   },
   {
-    id: "format-argument-stops",
-    src: `${NULLS}\nconsole.log("%d", num(0)!); console.log("%d", num(1)!);`,
-    fence: { text: /null is not representable/, stdout: "7\n" },
+    id: "format-arguments",
+    src: `import { format } from "node:util";
+${NULLS}
+const st = (i: number): string | null | undefined => (i === 0 ? "a%sb" : i === 1 ? null : undefined); const rec = (i: number): { a: number } | null => (i === 0 ? { a: 1 } : null);
+const both = (f: string, i: number): void => { console.log(f, num(i)!, st(i)!, rec(i)!, num(i)!); console.log(format(f, num(i)!, st(i)!, rec(i)!, num(i)!)); };
+for (let i = 0; i < 3; i++) {
+  console.log("%d", 1, num(i)!); console.log("%d %i %f %s %j %o %O", num(i)!, num(i)!, num(i)!, num(i)!, num(i)!, num(i)!, num(i)!); console.log("%d %s|", st(i)!, st(i)!, st(i)!); console.log(format("%j %O", rec(i)!, rec(i)!, rec(i)!));
+  both("%d %s %j", i); both("%i %s %O %f", i); both("plain", i); both("%c %i", i); both("%%", i);
+  console.log(st(i)!, num(i)!); console.log(format(st(i)!, num(i)!)); console.log(format(num(i)!, st(i)!));
+}
+const k = "v"; console.log(k, num(1)!, st(1)!);
+let order = ""; const o = (s: string, i: number): string | null => { order += s; return i === 0 ? order : null; }; const f: string = ["%s %s"][0]!; console.log(f, o("a", 0)!, o("b", 1)!, o("c", 0)!); console.log("%s", o("a", 0)!, o("b", 1)!, o("c", 0)!);
+const xs = [1]; const grow = (): number[] | null => { xs.push(2); return xs; }; console.log("%j", grow()!, grow()!); console.log(["%j"][0]!, grow()!, grow()!);`,
+  },
+  {
+    // Kinds a union holding them would not stringify.
+    id: "stringify-kinds",
+    src: `const ab = (i: number): ArrayBuffer | null => (i === 0 ? new ArrayBuffer(2) : null); console.log(JSON.stringify(ab(0)!), JSON.stringify(ab(1)!), JSON.stringify(ab(1)!, null, 2));
+const bg = (i: number): bigint | null => (i === 0 ? 5n : null); console.log(JSON.stringify(bg(1)!)); try { JSON.stringify(bg(0)!); } catch (e) { console.log(String(e)); }
+let n = 0; const xs = (i: number): number[] | null => { n++; return i === 0 ? [1, 2] : null; }; console.log(JSON.stringify(xs(0)!, null, 1), JSON.stringify(xs(1)!), n);`,
   },
   {
     id: "plain-slot-stops",

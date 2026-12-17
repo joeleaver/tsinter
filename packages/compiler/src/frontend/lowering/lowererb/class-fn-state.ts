@@ -109,6 +109,11 @@ export class LowererClassFnState extends LowererModuleState {
    * → its source (class-rest.ts), and whether there is any. */
   readonly classRests = new WeakMap<object, ClassRest>();
   classRestNoted = false;
+  /** The record literals built of a class's statics (a class value in a
+   * record slot) → that class (statics-copies.ts), and whether there is
+   * any. */
+  readonly staticsCopies = new WeakMap<object, string>();
+  staticsCopyNoted = false;
   /** GH #307: an object rest of a RECORD whose IR shows no whole-value use of
    * its source (class-rest.ts noteRecordRest) → that record's type. */
   readonly recordRests = new WeakMap<object, IrType>();

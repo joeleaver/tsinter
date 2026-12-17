@@ -11049,12 +11049,12 @@ own error path where Node runs on:
   a lying cast's value has no arm; `!` and `as` let undefined through on
   the wasm and wasm-native lanes, S119; `x!` lets null through too into a
   slot that takes it — a union with a null member, a dynamic value, an
-  argument `console` prints — and where an operator only looks at the value:
+  argument `console` or `util.format` prints or a format string
+  converts — and where an operator only looks at the value:
   `===`, `!==`, `!`, a condition, `JSON.stringify`, and the left of `??` and
   `||` where the whole expression has the asserted type. It still stops in a
-  plain slot, under any other operator, as a function or bytes argument of
-  `console`, and as an argument a format string converts, literal or not:
-  `console.log("%d", x!)`. A read the checker narrowed by the store stops too,
+  plain slot, under any other operator, and as a function or bytes argument of
+  `console` with no format string to convert it. A read the checker narrowed by the store stops too,
   as a narrowed value holding another member, below: `y = x!; console.log(y)`.
   `e!.m` / `e![0]` throw Node's
   `Cannot read properties of null (reading 'm')` themselves), an
@@ -11396,6 +11396,11 @@ corpus case changed with this entry: 1576-width-coercions.ts no longer
 pushes onto the array its function adapter copies on every call (a caller
 holding an earlier copy would not see the push; the refusal is pinned in the
 test file below).
+
+A class value in a record slot (`const r: { x: number } = C`) is a copy
+too: a record built of the class's statics. It refuses where a comparison of
+unions (`===`, `case`) could meet the record and the class value; its other
+observers are not judged yet (GH #670).
 
 Spreads, `Object.assign` and `structuredClone` copy in JavaScript too and
 are not affected. **Rationale:** sharing needs one representation for both

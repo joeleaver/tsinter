@@ -8,7 +8,7 @@ import { bindOnce } from "../exprs/operands.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { slotUndefOf, undefElse, undefinedAsText } from "../exprs/undef-values.js";
 import { BOOL, DYN, IrExpr, JSVAL, STRING, type SrcLoc } from "../../../ir/nodes.js";
-import { beforeAssertionBoxed } from "../exprs/non-null.js";
+import { nullElse } from "../exprs/non-null.js";
 
 /** `JSON.parse(text)` / `JSON.stringify(value)`.
    * - parse → a may-throw `libCall` producing a dyn value (the runtime JSON
@@ -71,136 +71,143 @@ import { beforeAssertionBoxed } from "../exprs/non-null.js";
       }
       const indent = stringifySpaceIndent(L, call);
       const argNode = call.arguments[0]!;
-      const value0 = beforeAssertionBoxed(L, L.lowerExpr(argNode));
-      // One world (U1a): an island value is the \$dyn value the dyn ROOT
-      // arm below serializes — with S119's undefined result for a dropped
-      // root (GH #102), where the engine arm answers the text.
-      // A record carrying get/set accessors reads into a plain record first
-      // (accessor-json.ts).
-      const value = accessorJsonValue(L, L.sharedDynamic ? asDynOperand(value0) : value0, loc);
-      // An ISLAND value (`JSON.stringify(err)` on a package handle — the
-      // island error-inspection idiom): the ENGINE's own JSON.stringify
-      // runs, so key order, nesting, toJSON, and getters match Node by
-      // construction, and the result converts to a static string through
-      // the engine's own ToString — a root the stringify DROPS (undefined,
-      // a bare function, a symbol) produces the TEXT "undefined" where
-      // Node produces the undefined VALUE, exactly the dyn-root rule
-      // (SEMANTICS.md 285: tsc's own lib types the return `string`, so no
-      // statically-typed consumer can distinguish them). The compile-time-
-      // resolved indent rides as the engine's own space argument.
-      if (value.type.kind === "jsval") {
-        const json: IrExpr = { kind: "jsOp", op: "globalGet", name: "JSON", args: [], type: JSVAL, loc };
-        const args: IrExpr[] = [json, value];
-        if (indent !== "") {
-          args.push(
-            { kind: "jsOp", op: "nullLit", args: [], type: JSVAL, loc },
-            { kind: "jsMarshal", value: { kind: "strLit", value: indent, type: STRING, loc }, type: JSVAL, loc },
-          );
-        }
-        const raw: IrExpr = { kind: "jsOp", op: "callMethod", name: "stringify", args, type: JSVAL, loc };
-        return { kind: "jsOp", op: "toStr", args: [raw], type: STRING, loc };
-      }
-      // A dyn ROOT (`JSON.stringify(u)` over unknown / `{}` / `Object` /
-      // `object` slots, the JSON.parse round-trip) serializes with the
-      // runtime's dyn walker instead of a type-directed serializer — the
-      // dyn is JSON-representable by construction (non-JSON values fenced
-      // at their conversion INTO the slot). Two edges, both documented:
-      // a root the stringify drops (runtime undefined) produces the TEXT
-      // "undefined" where Node produces the undefined VALUE (tsc's own lib
-      // types the return `string`, so no static consumer can tell), and a
-      // runtime handle inside the tree throws (Node would walk its own
-      // enumerable props, which the handle does not model).
-      // An ArrayBuffer root has no own enumerable properties and no
-      // toJSON: Node's "{}", after the argument evaluates.
-      if (value.type.kind === "arraybuffer") {
-        return {
-          kind: "seqExpr",
-          stmts: [{ kind: "exprStmt", expr: value, loc }],
-          result: { kind: "strLit", value: "{}", type: STRING, loc },
-          type: STRING,
-          loc,
-        };
-      }
-      // A bigint root: Node's TypeError, after the argument evaluates.
-      if (value.type.kind === "bigint") {
-        return {
-          kind: "seqExpr",
-          stmts: [{ kind: "exprStmt", expr: value, loc }],
-          result: nodeThrowExpr(1, "", "Do not know how to serialize a BigInt", STRING, loc),
-          type: STRING,
-          loc,
-        };
-      }
-      // A root union with an undefined arm (`number | undefined`): Node's
-      // stringify of undefined is the undefined VALUE, which a string slot
-      // holds on the WasmGC lanes (S119); every other arm stringifies as
-      // the union without it does (unit N4 of
-      // docs/design/narrowing-after-calls.md).
-      if (!L.jsonSafe(value.type)) {
-        const viaUndef = stringifyUndefinedArmed(L, value, indent, loc);
-        if (viaUndef !== null) return viaUndef;
-      }
-      if (!L.jsonSafe(value.type) && value.type.kind !== "dyn") {
-        // An undefined-armed union whose other arms are JSON-safe reaches
-        // here only when stringifyUndefinedArmed has no narrowing helper
-        // for them (the rest is a unit: `null | undefined`), so the
-        // undefined arm is what blocks it and the wording says so. Where
-        // another arm is not JSON-safe (`(() => number) | undefined`),
-        // narrowing past undefined would not help: the general wording
-        // below names the type instead.
-        if (L.bareUndefinedArmedUnion(value.type) && L.jsonSafe(L.stripUndefinedArm(value.type))) {
-          L.unsupported(
-            "SC1090",
-            argNode,
-            `JSON.stringify of '${L.fmt(value.type)}' values ` +
-              `(Node's stringify of bare undefined is not a string at all — ` +
-              `narrow with '!== undefined' first, ` +
-              `or use an optional record field ('{ a?: string }'), which drops ` +
-              `from the output like Node's)`,
-          );
-        }
-        L.unsupported(
-          "SC1090",
-          argNode,
-          `JSON.stringify of '${L.fmt(value.type)}' values ` +
-            `(only number, string, boolean, records, arrays, unions of those, and 'unknown' stringify)`,
-        );
-      }
-      // GH #102 (SEMANTICS.md S119): on the WasmGC lanes a string slot
-      // holds undefined, so a dyn root the stringify drops (undefined, a
-      // function) answers the undefined VALUE, as in Node, not its text.
-      if (value.type.kind === "dyn") {
-        return bindOnce(L, value, loc, (read) => ({
-          kind: "ternary",
-          cond: {
-            kind: "logical",
-            op: "||",
-            left: { kind: "dynTest", test: "undefined", value: read, type: BOOL, loc },
-            right: { kind: "dynTest", test: "function", value: read, type: BOOL, loc },
-            type: BOOL,
-            loc,
-          },
-          then: { kind: "slotUndef", type: STRING, loc },
-          else_: indent !== "" ? Object.assign({ kind: "jsonStringify", value: read, type: STRING, loc } as IrExpr, { indent }) : { kind: "jsonStringify", value: read, type: STRING, loc },
-          type: STRING,
-          loc,
-        }));
-      }
-      // GH #101/#102 (SEMANTICS.md S119): a root holding its slot's
-      // undefined stringifies to the undefined VALUE, not "null".
-      return undefElse(L, value, loc, slotUndefOf(loc), (read) => {
-        const node: IrExpr = { kind: "jsonStringify", value: read, type: STRING, loc };
-        if (indent !== "") {
-          // The compile-time-resolved indent rides as an extra property (the
-          // node shape in ir/nodes.ts is unchanged); the backend re-indents
-          // the compact serializer output with Node's gap algorithm.
-          (node as { indent?: string }).indent = indent;
-        }
-        return node;
-      });
+      // `JSON.stringify(x!)` of a null is "null" (exprs/non-null.ts).
+      return nullElse(L, L.lowerExpr(argNode), loc, (value) =>
+        value.kind === "unitLit" ? { kind: "strLit", value: "null", type: STRING, loc } : stringifyRoot(L, argNode, value, indent, loc));
     }
     return null; // unknown members are tsc errors before lowering
   }
+
+/** `JSON.stringify(value0)`, `value0` the lowered root argument and
+ * `indent` the compile-time indent. */
+function stringifyRoot(L: Lowerer, argNode: ts.Expression, value0: IrExpr, indent: string, loc: SrcLoc): IrExpr {
+  // One world (U1a): an island value is the \$dyn value the dyn ROOT
+  // arm below serializes — with S119's undefined result for a dropped
+  // root (GH #102), where the engine arm answers the text.
+  // A record carrying get/set accessors reads into a plain record first
+  // (accessor-json.ts).
+  const value = accessorJsonValue(L, L.sharedDynamic ? asDynOperand(value0) : value0, loc);
+  // An ISLAND value (`JSON.stringify(err)` on a package handle — the
+  // island error-inspection idiom): the ENGINE's own JSON.stringify
+  // runs, so key order, nesting, toJSON, and getters match Node by
+  // construction, and the result converts to a static string through
+  // the engine's own ToString — a root the stringify DROPS (undefined,
+  // a bare function, a symbol) produces the TEXT "undefined" where
+  // Node produces the undefined VALUE, exactly the dyn-root rule
+  // (SEMANTICS.md 285: tsc's own lib types the return `string`, so no
+  // statically-typed consumer can distinguish them). The compile-time-
+  // resolved indent rides as the engine's own space argument.
+  if (value.type.kind === "jsval") {
+    const json: IrExpr = { kind: "jsOp", op: "globalGet", name: "JSON", args: [], type: JSVAL, loc };
+    const args: IrExpr[] = [json, value];
+    if (indent !== "") {
+      args.push(
+        { kind: "jsOp", op: "nullLit", args: [], type: JSVAL, loc },
+        { kind: "jsMarshal", value: { kind: "strLit", value: indent, type: STRING, loc }, type: JSVAL, loc },
+      );
+    }
+    const raw: IrExpr = { kind: "jsOp", op: "callMethod", name: "stringify", args, type: JSVAL, loc };
+    return { kind: "jsOp", op: "toStr", args: [raw], type: STRING, loc };
+  }
+  // A dyn ROOT (`JSON.stringify(u)` over unknown / `{}` / `Object` /
+  // `object` slots, the JSON.parse round-trip) serializes with the
+  // runtime's dyn walker instead of a type-directed serializer — the
+  // dyn is JSON-representable by construction (non-JSON values fenced
+  // at their conversion INTO the slot). Two edges, both documented:
+  // a root the stringify drops (runtime undefined) produces the TEXT
+  // "undefined" where Node produces the undefined VALUE (tsc's own lib
+  // types the return `string`, so no static consumer can tell), and a
+  // runtime handle inside the tree throws (Node would walk its own
+  // enumerable props, which the handle does not model).
+  // An ArrayBuffer root has no own enumerable properties and no
+  // toJSON: Node's "{}", after the argument evaluates.
+  if (value.type.kind === "arraybuffer") {
+    return {
+      kind: "seqExpr",
+      stmts: [{ kind: "exprStmt", expr: value, loc }],
+      result: { kind: "strLit", value: "{}", type: STRING, loc },
+      type: STRING,
+      loc,
+    };
+  }
+  // A bigint root: Node's TypeError, after the argument evaluates.
+  if (value.type.kind === "bigint") {
+    return {
+      kind: "seqExpr",
+      stmts: [{ kind: "exprStmt", expr: value, loc }],
+      result: nodeThrowExpr(1, "", "Do not know how to serialize a BigInt", STRING, loc),
+      type: STRING,
+      loc,
+    };
+  }
+  // A root union with an undefined arm (`number | undefined`): Node's
+  // stringify of undefined is the undefined VALUE, which a string slot
+  // holds on the WasmGC lanes (S119); every other arm stringifies as
+  // the union without it does (unit N4 of
+  // docs/design/narrowing-after-calls.md).
+  if (!L.jsonSafe(value.type)) {
+    const viaUndef = stringifyUndefinedArmed(L, value, indent, loc);
+    if (viaUndef !== null) return viaUndef;
+  }
+  if (!L.jsonSafe(value.type) && value.type.kind !== "dyn") {
+    // An undefined-armed union whose other arms are JSON-safe reaches
+    // here only when stringifyUndefinedArmed has no narrowing helper
+    // for them (the rest is a unit: `null | undefined`), so the
+    // undefined arm is what blocks it and the wording says so. Where
+    // another arm is not JSON-safe (`(() => number) | undefined`),
+    // narrowing past undefined would not help: the general wording
+    // below names the type instead.
+    if (L.bareUndefinedArmedUnion(value.type) && L.jsonSafe(L.stripUndefinedArm(value.type))) {
+      L.unsupported(
+        "SC1090",
+        argNode,
+        `JSON.stringify of '${L.fmt(value.type)}' values ` +
+          `(Node's stringify of bare undefined is not a string at all — ` +
+          `narrow with '!== undefined' first, ` +
+          `or use an optional record field ('{ a?: string }'), which drops ` +
+          `from the output like Node's)`,
+      );
+    }
+    L.unsupported(
+      "SC1090",
+      argNode,
+      `JSON.stringify of '${L.fmt(value.type)}' values ` +
+        `(only number, string, boolean, records, arrays, unions of those, and 'unknown' stringify)`,
+    );
+  }
+  // GH #102 (SEMANTICS.md S119): on the WasmGC lanes a string slot
+  // holds undefined, so a dyn root the stringify drops (undefined, a
+  // function) answers the undefined VALUE, as in Node, not its text.
+  if (value.type.kind === "dyn") {
+    return bindOnce(L, value, loc, (read) => ({
+      kind: "ternary",
+      cond: {
+        kind: "logical",
+        op: "||",
+        left: { kind: "dynTest", test: "undefined", value: read, type: BOOL, loc },
+        right: { kind: "dynTest", test: "function", value: read, type: BOOL, loc },
+        type: BOOL,
+        loc,
+      },
+      then: { kind: "slotUndef", type: STRING, loc },
+      else_: indent !== "" ? Object.assign({ kind: "jsonStringify", value: read, type: STRING, loc } as IrExpr, { indent }) : { kind: "jsonStringify", value: read, type: STRING, loc },
+      type: STRING,
+      loc,
+    }));
+  }
+  // GH #101/#102 (SEMANTICS.md S119): a root holding its slot's
+  // undefined stringifies to the undefined VALUE, not "null".
+  return undefElse(L, value, loc, slotUndefOf(loc), (read) => {
+    const node: IrExpr = { kind: "jsonStringify", value: read, type: STRING, loc };
+    if (indent !== "") {
+      // The compile-time-resolved indent rides as an extra property (the
+      // node shape in ir/nodes.ts is unchanged); the backend re-indents
+      // the compact serializer output with Node's gap algorithm.
+      (node as { indent?: string }).indent = indent;
+    }
+    return node;
+  });
+}
 
 /** The compile-time indent of a `JSON.stringify(v[, replacer[, space]])`
    * call, with Node's space rules applied: a number clamps to 0–10 spaces

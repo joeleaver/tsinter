@@ -20,33 +20,30 @@
  *   two other classes, two instantiations no           refused; through `any`, stopped
  *     of one generic class included
  *   two class values (`typeof A`)         YES          an upcast
- *   two function types                    YES          an arity drop or an adapter, both with
- *                                                      the function's own identity
+ *   two function types                    YES          an arity drop keeps the closure; an
+ *                                                      adapter through `any` does not (GH #649)
  *   two promise types                     YES          `Promise<void>` takes any promise
  *   two records, a record and an array    no (copy)    width and tuple copies
- *   two arrays                            no (copy)    width copies; see `any[]` below
+ *   two arrays                            no (copy)    width copies (an `any[]` is dynamic)
  *   a record and a class instance         no (copy)    either way round
  *   two Maps, two Sets, two typed arrays  no           refused
  *   an error beside another class         as classes   the builtin errors are classes here
  *   any other two kinds (handles, URL,    no           refused
  *     RegExp, ArrayBuffer, ... included)
- *   a class value and a record its        UNKNOWN      a projection of the statics, which
- *     statics could fill                               no pass judges
- *   a function and a callable record      UNKNOWN      the record holds the function
- *   an `any[]` beside another array       UNKNOWN      it shares with the dynamic world
+ *   a class value and a record            no (copy)    the record is built of the statics
+ *   a function and a callable record      YES          the record's `%call` is the function
  *   `any`, `unknown` beside anything      UNKNOWN      could hold (a view of) either
  *
  * "no (copy)": JavaScript has one object there and this build two. The
  * width-copy pass (SEMANTICS.md S125) reads the helper's name and takes
  * every arm of both operands as compared by identity, as it does for
  * `unionEq`, so a program that makes such a copy refuses to build rather
- * than answering false. UNKNOWN refuses the comparison itself (SC1090). */
+ * than answering false; statics-copies.ts does so for a record built of a
+ * class value's statics. UNKNOWN refuses the comparison itself (SC1090). */
 import type { Lowerer } from "../lowerer.js";
-import type { ClassInfo } from "../classes/class-info.js";
 import { BOOL, DYN_HANDLE_KINDS, isUnitType, typeEquals, typeKey, VOID, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import { isOrBelow } from "../lower-class-unions.js";
 import type * as ts from "../../ts7/adapter.js";
-import { findStaticOn } from "../classes/hierarchy.js";
 import { isUndefExpr } from "./undef-values.js";
 
 /** Can values at two arms be one JavaScript value? "same": compare the
@@ -60,17 +57,9 @@ const DYNAMIC = new Set<IrType["kind"]>(["dyn", "jsval", "caught", "void"]);
  * types: the rest go through `unionEq`. */
 const BIN_KINDS = new Set<IrType["kind"]>(["f64", "bool", "array", "map", "set", "record", "symbol", "bytes", "arraybuffer", "regex", "promise"]);
 
-/** Could the static side of `className`, or of a class below it, become a
- * record of this shape (lowererb/width-helpers.ts classStaticsProjection)? */
-function staticsCouldFill(L: Lowerer, className: string, shapeId: string): boolean {
-  const shape = L.shapes.get(shapeId);
-  const top = L.classes.get(className);
-  if (!shape || !top) return true;
-  if (shape.indexValue || shape.tuple) return false;
-  const fills = (info: ClassInfo): boolean =>
-    shape.fields.every((f) => f.type.kind === "union" || findStaticOn(L, info, f.name) !== null) || info.subclasses.some(fills);
-  return fills(top);
-}
+/** Does a record of this type carry a callable (`F & { tag: string }`)? */
+const isCallable = (L: Lowerer, t: IrType & { kind: "record" }): boolean =>
+  L.shapes.get(t.shapeId)?.fields.some((f) => f.name === "%call" && f.internal === true) ?? false;
 
 /** The module's table, for two arms neither of which is a unit. */
 function armPair(L: Lowerer, a: IrType, b: IrType): Pair {
@@ -79,13 +68,9 @@ function armPair(L: Lowerer, a: IrType, b: IrType): Pair {
   if (a.kind === "object" && b.kind === "object") {
     return isOrBelow(L, a.className, b.className) || isOrBelow(L, b.className, a.className) ? "same" : "never";
   }
-  if (a.kind === "array" && b.kind === "array") return DYNAMIC.has(a.elem.kind) || DYNAMIC.has(b.elem.kind) ? "unknown" : "never";
   if (a.kind === b.kind) return a.kind === "func" || a.kind === "classval" || a.kind === "promise" ? "same" : "never";
   const [record, other] = a.kind === "record" ? [a, b] : [b, a];
-  if (record.kind !== "record") return "never";
-  if (other.kind === "classval") return staticsCouldFill(L, other.className, record.shapeId) ? "unknown" : "never";
-  if (other.kind === "func") return L.shapes.get(record.shapeId)?.fields.some((f) => f.name === "%call") ? "unknown" : "never";
-  return "never";
+  return record.kind === "record" && other.kind === "func" && isCallable(L, record) ? "same" : "never";
 }
 
 /** An operand as the arms it may hold: a plain value is its one arm. */
@@ -97,6 +82,9 @@ function armsOf(L: Lowerer, t: IrType): readonly IrType[] {
  * in the static type alone. */
 function samePayload(L: Lowerer, left: IrExpr, right: IrExpr, union: IrType & { kind: "union" }, loc: SrcLoc): IrExpr {
   const t = left.type;
+  if ((t.kind === "func") !== (right.type.kind === "func")) {
+    return { kind: "bin", op: "===", left: L.hybridCallUnwrap(left), right: L.hybridCallUnwrap(right), type: BOOL, loc };
+  }
   if (t.kind === "string") return { kind: "strEq", negated: false, left, right, type: BOOL, loc };
   if (t.kind === "object" && right.type.kind === "object") {
     const up = isOrBelow(L, t.className, right.type.className) ? right.type.className : t.className;

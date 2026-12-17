@@ -7,7 +7,8 @@ import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, F64, JSVAL, IrExpr, IrStmt, IrType, STRING, SrcLoc } from "../../../ir/nodes.js";
 import { noLoweringDiag } from "../../../diagnostics/registry/type-rules.js";
 import type { ClassInfo } from "../classes/class-info.js";
-import { afterArgs, evaluateArgsFirst, pureReemittable } from "../exprs/operands.js";
+import { evaluateAssertedFirst, nullElse } from "../exprs/non-null.js";
+import { afterArgs, pureReemittable } from "../exprs/operands.js";
 import { mayHoldSlotUndef, undefElse } from "../exprs/undef-values.js";
 import { formatValueExpr } from "./console-value.js";
 import { inspectExpr } from "./render-expr.js";
@@ -420,7 +421,7 @@ export function lowerFormatCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc
   const firstIsLiteral = ts.isStringLiteral(first) || ts.isNoSubstitutionTemplateLiteral(first);
   // GH #117: every argument evaluates, in order, before any formats — a
   // `%c` argument included (consumed and never printed, but evaluated).
-  const bound = evaluateArgsFirst(
+  const bound = evaluateAssertedFirst(
     L,
     argNodes.map((n, i) => lowered?.[i] ?? L.lowerExpr(n)),
     loc,
@@ -430,7 +431,8 @@ export function lowerFormatCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc
 
   /** The rest-args tail: ` ` + (strings verbatim, everything else
    * inspected at the default depth). */
-  const restArg = (node: ts.Expression): IrExpr => formatSArg(L, node, valueOf.get(node)!, 2, loc);
+  const restArg = (node: ts.Expression): IrExpr =>
+    nullElse(L, valueOf.get(node)!, loc, (v) => formatSArg(L, node, v, 2, loc));
 
   if (!firstIsLiteral) {
     const lowered = argNodes.map((n) => ({ node: n, value: valueOf.get(n)! }));
@@ -451,7 +453,7 @@ export function lowerFormatCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc
     const parts: IrExpr[] = [];
     for (let i = 0; i < lowered.length; i++) {
       if (i > 0) parts.push(str(" ", loc));
-      parts.push(formatSArg(L, lowered[i]!.node, lowered[i]!.value, 2, loc));
+      parts.push(restArg(lowered[i]!.node));
     }
     return afterArgs(bound.stmts, concatAll(parts, loc), loc);
   }
@@ -479,7 +481,7 @@ export function lowerFormatCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc
           case 102: { // f
             const node = args[++a]!;
             if (lastPos !== i - 1) parts.push(str(fmt.slice(lastPos, i - 1), loc));
-            parts.push(convertSpecArg(L, nextChar, node, valueOf.get(node)!, loc));
+            parts.push(nullElse(L, valueOf.get(node)!, loc, (v) => convertSpecArg(L, nextChar, node, v, loc)));
             lastPos = i + 1;
             continue;
           }

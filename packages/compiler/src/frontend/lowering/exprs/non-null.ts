@@ -5,15 +5,17 @@
  * un-asserted value beside the narrowed one, and the ways into a slot ask
  * for it: the coercions (coerceInto, coerceToExpected, intoIndexValueSlot,
  * jsvalIn) through `unasserted`, and the places that take any value whole
- * (jsvalLiftExpr, console's arguments, JSON.stringify) through
- * `beforeAssertionBoxed`. `===`, `!` and a condition only look at the value
- * (`beforeAssertion`), and `??` and `||` look at their left operand before
- * it lands anywhere (`assertedOperand`). */
+ * (jsvalLiftExpr, console's arguments) through `beforeAssertionBoxed`.
+ * `===`, `!` and a condition only look at the value (`beforeAssertion`),
+ * and `??` and `||` look at their left operand before it lands anywhere
+ * (`assertedOperand`). JSON.stringify and the format specifiers convert by
+ * the asserted type, which may convert where a union holding it would not:
+ * they ask for null apart (`nullElse`). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { NULL_T, typeEquals, type IrExpr, type IrType, type SrcLoc, BOOL } from "../../../ir/nodes.js";
+import { NULL_T, typeEquals, type IrExpr, type IrStmt, type IrType, type SrcLoc, BOOL } from "../../../ir/nodes.js";
 import { assertedRecvGuard } from "./narrowing.js";
-import { bindOnce } from "./operands.js";
+import { bindOnce, evaluateArgsFirst } from "./operands.js";
 
 /** A narrowed assertion's un-asserted value. */
 const assertedFrom = new WeakMap<IrExpr, IrExpr>();
@@ -55,6 +57,42 @@ export function beforeAssertionBoxed(L: Lowerer, e: IrExpr): IrExpr {
   return e.type.kind === "func" || e.type.kind === "bytes" ? e : beforeAssertion(L, e);
 }
 
+/** Is `read` (a value of the union `unionId`) null? */
+function isNullArm(L: Lowerer, unionId: string, read: IrExpr, loc: SrcLoc): IrExpr {
+  return { kind: "unionIsTag", unionId, tag: L.armTag(unionId, NULL_T), negated: false, value: read, type: BOOL, loc };
+}
+
+/** The assertion `e` over `value`, another read of what `e` asserts. */
+export function reassert(e: IrExpr, value: IrExpr): IrExpr {
+  if (e.kind !== "call") throw new Error("reassert of a value lowerNonNull did not narrow");
+  const again: IrExpr = { ...e, args: [value] };
+  assertedFrom.set(again, value);
+  return again;
+}
+
+/** A conversion of `e` by its asserted type, where the assertion may have
+ * stripped a null: `convert` of null there, and of the asserted value
+ * elsewhere, `e` evaluated once. Otherwise `convert(e)`. Both conversions
+ * have one type. */
+export function nullElse(L: Lowerer, e: IrExpr, loc: SrcLoc, convert: (value: IrExpr) => IrExpr): IrExpr {
+  const inner = strippedOfNull(L, e);
+  if (inner === null || inner.type.kind !== "union" || e.kind !== "call") return convert(e);
+  const { unionId } = inner.type;
+  return bindOnce(L, inner, loc, (read) => {
+    const else_ = convert({ ...e, args: [read] });
+    const then = convert({ kind: "unitLit", unit: "null", type: NULL_T, loc });
+    return { kind: "ternary", cond: isNullArm(L, unionId, read, loc), then, else_, type: else_.type, loc };
+  });
+}
+
+/** evaluateArgsFirst for arguments `nullElse` converts: each is evaluated
+ * as it was before its assertion, and comes back asserted. */
+export function evaluateAssertedFirst(L: Lowerer, values: IrExpr[], loc: SrcLoc, force = false): { stmts: IrStmt[]; values: IrExpr[] } {
+  const raw = values.map((v) => beforeAssertion(L, v));
+  const bound = evaluateArgsFirst(L, raw, loc, force);
+  return { stmts: bound.stmts, values: bound.values.map((v, i) => (v === raw[i] ? values[i]! : raw[i] === values[i] ? v : reassert(values[i]!, v))) };
+}
+
 /** `left`, the left operand of `??` or `||`, as it was before its assertion
  * (`x! ?? d` is d for a null x), where the whole expression has the asserted
  * type: `d` then lands in that type's slot. */
@@ -92,8 +130,7 @@ export function unasserted(L: Lowerer, e: IrExpr, expected: IrType, into: (value
     const then = into({ kind: "unitLit", unit: "null", type: NULL_T, loc });
     const else_ = into({ ...e, args: [read] });
     converted = typeEquals(then.type, expected) && typeEquals(else_.type, expected);
-    const cond: IrExpr = { kind: "unionIsTag", unionId, tag: L.armTag(unionId, NULL_T), negated: false, value: read, type: BOOL, loc };
-    return { kind: "ternary", cond, then, else_, type: expected, loc };
+    return { kind: "ternary", cond: isNullArm(L, unionId, read, loc), then, else_, type: expected, loc };
   });
   return converted ? out : null;
 }
