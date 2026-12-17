@@ -95,6 +95,30 @@ const user: any = (s: string): string => s + "!";
 console.log(user("x"), user === String);`,
     },
   },
+  {
+    id: "CONV-10 a key the function does not have: absent members, a promise's then, instanceof",
+    files: {
+      "main.ts": `const S: any = String;
+const opt: any = { type: Number, flag: Boolean };
+console.log(S.displayName || S.name, opt.type._name === undefined, opt.flag.isInteger, S.MAX_VALUE);
+const v: any = {};
+console.log(v instanceof S, v instanceof opt.type, v instanceof opt.flag, opt.type("5") instanceof opt.type);
+S.parse = (x: string): string => "parsed " + x;
+console.log(S.parse("p"), S.parse === undefined);
+async function get(): Promise<any> { return S; }
+Promise.resolve(S).then((x: any) => console.log(typeof x, x(1)));
+get().then((x: any) => console.log(typeof x, x === S));`,
+    },
+  },
+  {
+    id: "CONV-11 the same keys in a JavaScript source",
+    files: {
+      "main.js": `const h = JSON.parse("{}");
+h.s = String;
+console.log(h.s.displayName, h.s.parse === undefined, JSON.parse("5").constructor._name);
+Promise.resolve(h.s).then((x) => console.log(typeof x, x(1)));`,
+    },
+  },
 ];
 
 describe("builtin conversion functions as values (wasm lane vs Node)", () => {
@@ -130,5 +154,13 @@ describe("conversion-function shapes that stop by name", () => {
       files: { "main.ts": `const S: any = String;\nconsole.log("before");\nconsole.log(typeof new S("x"));` },
     };
     await checkFenced(scratch, row, "wasm-native", "before\n", "constructing a builtin read as a function value");
+  }, 600_000);
+  test.for([
+    ["CONV-12 a static value", "S.MAX_SAFE_INTEGER", "reading 'MAX_SAFE_INTEGER' of a constructor read from a dynamic value"],
+    ["CONV-13 a static method called", "S.isInteger(5)", "calling 'Number.isInteger' through a dynamic value that holds Number"],
+    ["CONV-14 the prototype read", "typeof S.prototype", "reading 'prototype' of a constructor read from a dynamic value"],
+  ] as const)("%s", async ([id, expr, fence]) => {
+    const row: Row = { id, files: { "main.ts": `const S: any = Number;\nconsole.log("before");\nconsole.log(${expr});` } };
+    await checkFenced(scratch, row, "wasm-native", "before\n", fence);
   }, 600_000);
 });

@@ -1174,6 +1174,11 @@ That closure boxed into an `any` (a TypeScript source's `const S: any =
 String`, GH #623) is the one conversion function too, and cast back to its
 own signature it is the closure again, so identity holds in both
 directions; `new S(x)` stops at the fence above.
+Held either way, a key Node's function does not have reads undefined
+(`S.displayName`, a promise's `then` probe, `instanceof`'s
+Symbol.hasInstance); a member it has beyond `name` and `length` (a static
+such as `Number.MAX_SAFE_INTEGER`, `prototype`, an inherited method) stops
+by name, read or called.
 **Tested by:** `packages/compiler/test/wasm-builtin-conv-fn.test.ts`.
 
 **Amendment (commander batch 1, wasm and wasm-native): a promise's
