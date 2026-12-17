@@ -98,8 +98,16 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
     if ((shape === undefined && probeLowerDyn(L, expr.right)?.type.kind === "dyn") || (shape?.indexValue && L.mapTypeOf(L.typeOf(expr.left))?.kind === "string")) return inWithKey(L, expr, null, loc);
     const key = lowerKeyValue(L, expr.left);
     return bindOnce(L, key, loc, (k) => {
-      const same = inWithKey(L, expr, name, loc);
       const recv = shape !== undefined ? L.lowerExpr(expr.right) : null;
+      if (shape !== undefined && !shape.tuple && recv?.type.kind === "record" && recv.type.shapeId === shape.id && !pureReemittable(recv)) {
+        // A receiver read once, after the key (`k in { a: 1 }`): the
+        // helper answers for every key, the one the type names too.
+        const r = L.declareHiddenLocal("%rko", recv.type);
+        const at: IrExpr = { kind: "varRef", localId: r.id, type: recv.type, loc };
+        const has = otherKeyIn(L, at, shape, keyText(L, k, expr.left, loc), (read) => fieldPresent(L, read, loc), loc);
+        return { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: r.id, init: recv, loc }], result: has, type: BOOL, loc };
+      }
+      const same = inWithKey(L, expr, name, loc);
       const other: IrExpr = shape !== undefined && !shape.tuple && recv?.type.kind === "record" && recv.type.shapeId === shape.id && pureReemittable(recv)
         ? otherKeyIn(L, recv, shape, keyText(L, k, expr.left, loc), (read) => fieldPresent(L, read, loc), loc)
         : elseStop(L, { kind: "boolLit", value: false, type: BOOL, loc }, "'in' with a key on this receiver", loc);

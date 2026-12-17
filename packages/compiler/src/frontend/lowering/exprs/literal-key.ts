@@ -58,19 +58,103 @@ export function constantValueOf(L: Lowerer, node: ts.Expression, depth = 0): str
     if (l === null || r === null) return null;
     return typeof l === "number" && typeof r === "number" ? l + r : spell(l) + spell(r);
   }
-  if (!ts.isIdentifier(node) && !ts.isPropertyAccessExpression(node) && !ts.isElementAccessExpression(node)) return null;
-  let sym = L.checker.getSymbolAtLocation(ts.isPropertyAccessExpression(node) ? node.name : ts.isElementAccessExpression(node) ? node.argumentExpression : node);
-  if (sym && (sym.flags & ts.SymbolFlags.Alias) !== 0) sym = L.checker.getAliasedSymbol(sym);
+  if (ts.isPropertyAccessExpression(node)) return memberOfFixedLiteral(L, node, depth);
+  if (!ts.isIdentifier(node)) return null;
+  const sym = symbolOf(L, node);
   if (!sym) return null;
   if ((sym.flags & ts.SymbolFlags.EnumMember) !== 0) {
     const t = L.typeOf(node);
     return t.isStringLiteralType() || t.isNumberLiteralType() ? t.value : null;
   }
+  const decl = constDecl(L, sym);
+  return decl === null ? null : inner(decl.initializer!);
+}
+
+function symbolOf(L: Lowerer, node: ts.Node): ts.Symbol | undefined {
+  const sym = L.checker.getSymbolAtLocation(node);
+  return sym && (sym.flags & ts.SymbolFlags.Alias) !== 0 ? L.checker.getAliasedSymbol(sym) : sym;
+}
+
+/** The one declaration of `sym`, where it is a `const` with an initializer. */
+function constDecl(L: Lowerer, sym: ts.Symbol): ts.VariableDeclaration | null {
   const decls = L.checker.declarationsOf(sym);
   const decl = decls.length === 1 ? decls[0]! : null;
   if (decl === null || !ts.isVariableDeclaration(decl) || !ts.isIdentifier(decl.name) || !decl.initializer ||
     !ts.isVariableDeclarationList(decl.parent) || (decl.parent.flags & ts.NodeFlags.Const) === 0) return null;
-  return inner(decl.initializer);
+  return decl;
+}
+
+/** `K.A` (an enum member, or a member of an object literal no one can
+ * change): `K` a module's own `const` bound to an object literal (through
+ * `as const` and parentheses), whose `A` is a plain property with a proven
+ * value, and every use of `K` in its file the receiver of a member read.
+ * Nothing else holds the object, so nothing writes the member. Any other
+ * property or element access is not proven, whatever its type says. */
+function memberOfFixedLiteral(L: Lowerer, node: ts.PropertyAccessExpression, depth: number): string | number | null {
+  const own = symbolOf(L, node.name);
+  if (own && (own.flags & ts.SymbolFlags.EnumMember) !== 0) {
+    const t = L.typeOf(node);
+    return t.isStringLiteralType() || t.isNumberLiteralType() ? t.value : null;
+  }
+  if (!ts.isIdentifier(node.expression)) return null;
+  const sym = symbolOf(L, node.expression);
+  const decl = sym ? constDecl(L, sym) : null;
+  if (!sym || decl === null || exported(decl)) return null;
+  let lit: ts.Expression = decl.initializer!;
+  while (ts.isParenthesizedExpression(lit) || ts.isAsExpression(lit) || ts.isSatisfiesExpression(lit)) {
+    if (ts.isAsExpression(lit) && !(ts.isTypeReferenceNode(lit.type) && lit.type.getText() === "const")) return null;
+    lit = lit.expression;
+  }
+  if (!ts.isObjectLiteralExpression(lit)) return null;
+  const name = node.name.text;
+  let value: ts.Expression | null = null;
+  for (const p of lit.properties) {
+    if (!ts.isPropertyAssignment(p) || ts.isComputedPropertyName(p.name)) return null; // spreads, accessors, methods
+    if (!ts.isIdentifier(p.name) && !ts.isStringLiteral(p.name)) return null;
+    if (p.name.text === name) value = value === null ? p.initializer : null;
+  }
+  if (value === null || !onlyMemberReads(L, sym, decl)) return null;
+  return constantValueOf(L, value, depth + 1);
+}
+
+const exported = (decl: ts.VariableDeclaration): boolean => {
+  const stmt = decl.parent.parent;
+  return ts.isVariableStatement(stmt) && (stmt.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) ?? false);
+};
+
+/** Is every use of `sym` in its file (but its declaration and type
+ * queries) the receiver of a member read that nothing writes? */
+function onlyMemberReads(L: Lowerer, sym: ts.Symbol, decl: ts.VariableDeclaration): boolean {
+  const cached = fixedLiterals.get(sym);
+  if (cached !== undefined) return cached;
+  let ok = true;
+  const visit = (n: ts.Node): void => {
+    if (!ok) return;
+    if (ts.isTypeQueryNode(n)) return;
+    if (ts.isIdentifier(n) && n !== decl.name && n.text === sym.name && symbolOf(L, n) === sym) {
+      const p = n.parent;
+      if (ts.isShorthandPropertyAssignment(p) || !ts.isPropertyAccessExpression(p) || p.expression !== n || written(p)) ok = false;
+      return;
+    }
+    n.forEachChild(visit);
+  };
+  visit(decl.getSourceFile());
+  fixedLiterals.set(sym, ok);
+  return ok;
+}
+const fixedLiterals = new WeakMap<ts.Symbol, boolean>();
+
+/** Is the member access `p` written (assigned, updated, deleted)? */
+function written(p: ts.Expression): boolean {
+  let e: ts.Node = p;
+  while (ts.isParenthesizedExpression(e.parent) || ts.isNonNullExpression(e.parent)) e = e.parent;
+  const up = e.parent;
+  if (ts.isBinaryExpression(up) && up.left === e &&
+    up.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && up.operatorToken.kind <= ts.SyntaxKind.LastAssignment) return true;
+  if ((ts.isPrefixUnaryExpression(up) || ts.isPostfixUnaryExpression(up)) &&
+    (up.operator === ts.SyntaxKind.PlusPlusToken || up.operator === ts.SyntaxKind.MinusMinusToken)) return true;
+  return ts.isDeleteExpression(up) || ts.isArrayLiteralExpression(up) || ts.isObjectLiteralExpression(up) ||
+    ts.isPropertyAssignment(up) || ts.isSpreadElement(up) || ts.isForInStatement(up) || ts.isForOfStatement(up);
 }
 
 /** Is `node`'s value certainly the constant `name` spells? */
@@ -146,9 +230,9 @@ export const literalKeyFence = (what: string, loc: SrcLoc): IrStmt => ({
   loc,
 });
 
-/** `cond`, or the stop by name: a call of a function that only stops, for
- * the places that take an expression. */
-export function elseStop(L: Lowerer, cond: IrExpr, what: string, loc: SrcLoc): IrExpr {
+/** The stop by name as a call of a function that only stops, for the
+ * places that take an expression or a straight-line statement. */
+function stopCall(L: Lowerer, what: string, loc: SrcLoc): IrExpr {
   const key = `${what}\0${loc.file}\0${loc.start}`;
   let callee = L.keyStops.get(key);
   if (callee === undefined) {
@@ -156,8 +240,15 @@ export function elseStop(L: Lowerer, cond: IrExpr, what: string, loc: SrcLoc): I
     L.keyStops.set(key, callee);
     L.liftedFns.push({ name: callee, params: [], returnType: BOOL, locals: [], body: [literalKeyFence(what, loc)], loc });
   }
-  return { kind: "logical", op: "||", left: cond, right: { kind: "call", callee, args: [], type: BOOL, loc }, type: BOOL, loc };
+  return { kind: "call", callee, args: [], type: BOOL, loc };
 }
+
+/** `cond`, or the stop by name. */
+export const elseStop = (L: Lowerer, cond: IrExpr, what: string, loc: SrcLoc): IrExpr =>
+  ({ kind: "logical", op: "||", left: cond, right: stopCall(L, what, loc), type: BOOL, loc });
+
+/** The stop by name as a statement a write used as a value can hold. */
+export const stopStmt = (L: Lowerer, what: string, loc: SrcLoc): IrStmt => ({ kind: "exprStmt", expr: stopCall(L, what, loc), loc });
 
 /** The statements that stop the program unless `node` holds the constant
  * its type names, for a place whose answer is built around that constant

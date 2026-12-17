@@ -14853,11 +14853,15 @@ printed a wrong answer silently (GH #694, #695).
 A key is taken as its literal only where the program **text** proves it
 (`constantValueOf` in `exprs/literal-key.ts`): a literal, a template or
 `+` of proven parts, an enum member, a `const` whose initializer is proven,
-and those through parentheses, `!`, `as` and `satisfies` (the operand's
-value counts, never the type a cast claims). These compile to the same code
-and bytes as before. Not proven: a `let`, a parameter (a type parameter
-bound to a literal included: one instance serves every argument of that
-type), a property, an array element and a call.
+a member `K.A` of a module's own `const K` bound to an object literal
+(`as const` or not) whose `A` is a plain property with a proven value,
+where every use of `K` in its file reads a member and none writes one, and
+those through parentheses, `!`, `as` and `satisfies` (the operand's value
+counts, never the type a cast claims). These compile to the same code and
+bytes as before. Not proven: a `let`, a parameter (a type parameter bound
+to a literal included: one instance serves every argument of that type),
+any other property or element access (`rec[a]` with `const a = 'a'` reads
+whatever `rec.a` holds), and a call.
 
 Every other such key is evaluated once, in Node's order (the receiver, then
 the key, then a written value), and compared with the literal. On a match
@@ -14879,14 +14883,24 @@ decides, as in Node:
 - dynamic values (patterns over `any`, `in` on `unknown`) use the key as
   it is.
 
+Each answer is converted to the read's result type by a conversion that
+keeps the value: an arm of a union (with or without an undefined arm), the
+entrance into `unknown` or `any` (the same value: a scalar, a view, a box),
+or a plain slot's undefined (S119). A checked extraction is no such
+conversion (a field read as `unknown` is not checked into `number`), and
+neither is a function's or a copied value's entrance into a dynamic type.
+
 The program stops by name instead (SC1090, "… (the key's type names one
 value, but the program holds another — SEMANTICS.md S162) [SC1090 at
-<file>:<line>]", exit 1) only where the key really differs from the literal
-and the tier cannot give Node's answer:
+<file>:<line>]", exit 1, naming the read that stopped) only where the key
+really differs from the literal and the tier cannot give Node's answer:
 
 1. a read whose key names a field whose type does not fit the read's type
-   (`m[k]` typed `number` where `k` names a `string` field), or an accessor
-   slot;
+   (`m[k]` typed `number` where `k` names a `string` field), an accessor
+   slot, or a key the record does not have where the read's type has no
+   place for undefined. The helper checks every answer it returns against
+   the read's type where it is built; an answer with no conversion stops
+   here too, by name, and never reaches the IR validator;
 2. a read or `in` whose key names an `Object.prototype` member the record
    does not own (S015);
 3. a read or `in` of a key the record may have lost in a copy (S125): a
@@ -14896,7 +14910,11 @@ and the tier cannot give Node's answer:
    that had already lost keys, a rest or copy of a class instance that may
    be a subclass's (the subclasses' own fields are lost), records the
    runtime or a dynamic value makes, prototype literals and literals that
-   left a member out; where the lost names are not known, any other key stops;
+   left a member out; where the lost names are not known, any other key
+   stops. A key no copy into the shape left behind reads Node's answer
+   (`undefined` for one the record never had). A typed exit of a dynamic
+   value that first tested to hold exactly the type's keys (the speculative
+   exit of `const j: M = JSON.parse(text)`) leaves none behind;
 4. a write whose key names no field the value fits, or a write to another
    field of a record that takes part in such a copy (the copy would not see
    it);
@@ -14912,12 +14930,18 @@ and the tier cannot give Node's answer:
    plain record, an index-signature record or a dynamic value.
 
 Before this entry each of these printed an answer computed for the
-literal's field. A key that holds its literal never stops.
+literal's field. A key that holds its literal never stops. A keyed write
+used as a value (`x = (m[k] = 5)`) compiles as the statement does.
 
 **Tested by:** corpus `3243` (reads) and `3244` (writes, computed names,
 class member names) on both lanes against Node, and
 `packages/compiler/test/wasm-s162-literal-keys.test.ts` (GH #694, #695, #716, the
-review's group 2 and #660 programs, the programs develop already got right,
+review's group 2 and #660 programs, every answer at every result type
+(`unknown`, `any`, unions, optional fields, generics, records, arrays,
+class instances, index signatures, writes and `in`; corpus 3145's
+missing key read as `unknown`), keys read from element and property
+accesses, exact speculative exits, keyed writes used as values, a unit
+test of the helper's answer check, the programs develop already got right,
 evaluation order and single evaluation, each stop above, and proven keys
 compiling to the plain field read's bytes), on both lanes with the
 narrowing overlay off and on.

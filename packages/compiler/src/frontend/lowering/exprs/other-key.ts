@@ -5,8 +5,8 @@
  * where the record has no such key, and a stop by name (SEMANTICS.md S162)
  * where Node's answer cannot be given: the field's type does not fit, the
  * name is an Object.prototype member's, or the record may be a copy that
- * left the key behind (S125). Cold code, shared by every access of one
- * record shape and result type. The S125 pass reads a call of it as the
+ * left the key behind (S125). Cold code, one helper per read site, so
+ * that a stop names the read that stopped. The S125 pass reads a call of it as the
  * plain field read it is (width-uses.ts readsPart), never as a listing of
  * the record's keys: that would refuse programs whose key never changed.
  *
@@ -16,43 +16,31 @@
 import { protoIndex, protoRecordType } from "../proto-literal/methods.js";
 import type { Lowerer } from "../lowerer.js";
 import {
-  BOOL, DYN, type IrExpr, type IrFunction, type IrRecordShape, type IrStmt, type IrType, STRING, type SrcLoc, UNDEFINED_T,
+  BOOL, type IrExpr, type IrFunction, type IrRecordShape, type IrStmt, type IrType, STRING, type SrcLoc, UNDEFINED_T,
   accessorSlotProp, isInternalField, isUnitType, typeEquals, typeKey,
 } from "../../../ir/nodes.js";
-import { dynUndefinedExpr } from "../binding-types.js";
 import { OBJECT_PROTO_NAMES } from "./in-proto.js";
-import { literalKeyFence, strIs } from "./literal-key.js";
+import { literalKeyFence, stopStmt, strIs } from "./literal-key.js";
 import { isUndefExpr } from "./undef-values.js";
+import { checkAnswers, convertAnswer, unitIn } from "./other-key-answer.js";
 
 const ret = (value: IrExpr, loc: SrcLoc): IrStmt => ({ kind: "return", value, loc });
 const when = (cond: IrExpr, then: IrStmt[], loc: SrcLoc): IrStmt => ({ kind: "if", cond, then, else_: null, loc });
 const anyOf = (k: IrExpr, names: Iterable<string>, loc: SrcLoc): IrExpr =>
   [...names].map((n) => strIs(k, n, loc)).reduce((left, right) => ({ kind: "logical", op: "||", left, right, type: BOOL, loc }));
 
-/** JavaScript's undefined in a slot of type `t` (S119). */
+/** JavaScript's undefined in a slot of type `t` (S119), for a type that
+ * has a place for it. */
 export function undefinedIn(L: Lowerer, t: IrType, loc: SrcLoc): IrExpr {
-  if (t.kind === "dyn") return dynUndefinedExpr(loc);
-  if (t.kind === "jsval") return { kind: "jsMarshal", value: { kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc }, type: t, loc };
-  if (t.kind === "undefinedT") return { kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc };
-  if (t.kind === "union") {
-    const tag = L.armTag(t.unionId, UNDEFINED_T);
-    if (tag >= 0) return { kind: "unionWrap", unionId: t.unionId, tag, value: { kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc }, type: t, loc };
-  }
-  return { kind: "slotUndef", type: t, loc };
+  return unitIn(L, UNDEFINED_T, t, loc) ?? { kind: "slotUndef", type: t, loc };
 }
 
 /** Statements ending in `done(v)` with the value of `e` (a read that may
- * be repeated) at type `t`, or in `unfit` where it has no place there. */
+ * be repeated) at type `t` (other-key-answer.ts), or in `unfit` where it
+ * has no place there. A union's arms are tested one by one. */
 function surfaced(L: Lowerer, e: IrExpr, t: IrType, loc: SrcLoc, done: (v: IrExpr) => IrStmt[], unfit: IrStmt): IrStmt[] {
-  if (typeEquals(e.type, t)) return done(e);
-  if (e.type.kind === "undefinedT") return done(undefinedIn(L, t, loc));
-  if (t.kind === "union") {
-    const tag = L.armTag(t.unionId, e.type);
-    if (tag >= 0) return done({ kind: "unionWrap", unionId: t.unionId, tag, value: e, type: t, loc });
-  }
-  if (t.kind === "dyn" && (e.type.kind === "f64" || e.type.kind === "string" || e.type.kind === "bool" || e.type.kind === "nullT")) {
-    return done({ kind: "dynFrom", value: e, type: DYN, loc });
-  }
+  const whole = e.type.kind === "union" && !typeEquals(e.type, t) && t.kind !== "dyn" && t.kind !== "jsval" ? null : convertAnswer(L, e, t, loc);
+  if (whole !== null) return done(whole);
   if (e.type.kind !== "union") return [unfit];
   const unionId = e.type.unionId;
   let chain: IrStmt[] = [unfit];
@@ -68,8 +56,10 @@ function surfaced(L: Lowerer, e: IrExpr, t: IrType, loc: SrcLoc, done: (v: IrExp
   return chain;
 }
 
-function internOther(L: Lowerer, key: string, shape: IrRecordShape, first: string, type: IrType, loc: SrcLoc,
-  fieldAnswer: (read: IrExpr) => IrStmt[], accessorAnswer: (slot: string) => IrStmt[], miss: IrExpr, what: string): string {
+function internOther(L: Lowerer, key0: string, shape: IrRecordShape, first: string, type: IrType, loc: SrcLoc,
+  fieldAnswer: (read: IrExpr) => IrStmt[], accessorAnswer: (slot: string) => IrStmt[], miss: IrExpr | null, what: string): string {
+  // One helper per read site, so that each stop names its own read.
+  const key = `${key0}@${loc.file}:${loc.start}`;
   const hit = L.otherKeyHelpers.get(key);
   if (hit !== undefined) return hit;
   const name = `%rec.other.${L.otherKeyHelpers.size}`;
@@ -98,7 +88,9 @@ function internOther(L: Lowerer, key: string, shape: IrRecordShape, first: strin
     );
   }
   body.push(when(anyOf(k, OBJECT_PROTO_NAMES, loc), [literalKeyFence(`${what} a key naming an Object.prototype member the record does not own`, loc)], loc));
-  body.push(ret(miss, loc)); // settleOtherKeys puts the lost keys' stop before it
+  // settleOtherKeys puts the lost keys' stop before the last statement.
+  body.push(miss !== null ? ret(miss, loc) : literalKeyFence(`${what} a key the record does not have, whose undefined does not fit the type of the read`, loc));
+  checkAnswers(body, type, loc, what);
   L.liftedFns.push({
     name,
     params: [{ localId: "r.0", name: "r", type: recT }, { localId: "k.0", name: "k", type: STRING }],
@@ -132,7 +124,7 @@ export function otherKeyRead(L: Lowerer, obj: IrExpr, shape: IrRecordShape, key:
   const callee = internOther(L, `get:${shape.id}:${first}:${typeKey(t)}`, shape, first, t, loc,
     (read) => surfaced(L, read, t, loc, (v) => [ret(v, loc)], unfit(read.kind === "recordGet" ? read.field : "of the index signature")),
     (slot) => [unfit(slot)],
-    undefinedIn(L, t, loc), what);
+    unitIn(L, UNDEFINED_T, t, loc), what);
   return { kind: "call", callee, args: [obj, key], type: t, loc };
 }
 
@@ -151,7 +143,8 @@ export function otherKeyIn(L: Lowerer, obj: IrExpr, shape: IrRecordShape, key: I
  * or beside the fields of an index-signature record; a new key has no
  * place in any other. */
 export function otherKeyWrite(L: Lowerer, obj: IrExpr, shape: IrRecordShape, key: IrExpr, value: IrExpr, not: readonly string[], loc: SrcLoc, store: (field: string, v: IrExpr) => IrStmt): IrStmt {
-  const none = literalKeyFence("a keyed write with a key that names no field of the record the value fits", loc);
+  // (stops are calls, so that a write used as a value stays straight-line)
+  const none = stopStmt(L, "a keyed write with a key that names no field of the record the value fits", loc);
   let chain: IrStmt[] = !shape.indexValue ? [none] : surfaced(L, value, shape.indexValue, loc,
     (v) => [{ kind: "recordKeySet", obj, shapeId: shape.id, key, value: v, overflowOnly: true, loc }], none);
   for (const f of [...shape.fields].reverse()) {
@@ -199,11 +192,31 @@ export function settleOtherKeys(L: Lowerer, functions: readonly IrFunction[]): v
     else fn.body.splice(-1, 0, when(anyOf(k, names, fn.loc), [stop], fn.loc));
   }
   for (const b of stores) {
-    if (copied.has(b.otherKeyWrite!)) b.body = [literalKeyFence("a keyed write to another field of a record the program copies (S125)", b.loc)];
+    if (copied.has(b.otherKeyWrite!)) b.body = [stopStmt(L, "a keyed write to another field of a record the program copies (S125)", b.loc)];
   }
 }
 
 type Names = Set<string> | "any";
+
+/** The locals a function tests with an exact jsFits, by local and target
+ * type. A local also tested with `width` (keys left out) is not one. */
+function exactFits(body: readonly IrStmt[]): Set<string> {
+  const exact = new Set<string>();
+  const wide = new Set<string>();
+  const visit = (n: unknown): void => {
+    if (n === null || typeof n !== "object") return;
+    if (Array.isArray(n)) return n.forEach(visit);
+    const r = n as Record<string, unknown>;
+    const v = r["value"] as IrExpr | undefined;
+    if (r["kind"] === "jsFits" && v?.kind === "varRef") {
+      (r["width"] === true ? wide : exact).add(`${v.localId}\0${typeKey(r["target"] as IrType)}`);
+    }
+    for (const key of Object.keys(r)) if (key !== "type" && key !== "loc") visit(r[key]);
+  };
+  visit(body);
+  for (const k of wide) exact.delete(k);
+  return exact;
+}
 
 /** Per record shape, the keys a value of it may have had in Node besides
  * its own ("any" where they are not known by name): every copy into the
@@ -295,6 +308,14 @@ function keysLeftBehind(L: Lowerer, functions: readonly IrFunction[]): {
     lost.set(to, new Set([...(have ?? []), ...names]));
   };
   let params: IrType[] | null = null; // of the lowering helper being walked
+  let fits = new Set<string>(); // of the function being walked (exactFits)
+  /** A typed copy of a dynamic value the function first tested to hold
+   * exactly the type's keys (jsFits without `width`: the speculative exit
+   * of `const j: M = JSON.parse(text)`) has every key the value had. */
+  const exactExit = (r: Record<string, unknown>): boolean => {
+    const v = r["value"] as IrExpr | undefined;
+    return r["kind"] === "jsExit" && v?.kind === "varRef" && fits.has(`${v.localId}\0${typeKey(r["type"] as IrType)}`);
+  };
   const built = (to: string): void => {
     if (params === null) return;
     for (const p of params) {
@@ -328,12 +349,13 @@ function keysLeftBehind(L: Lowerer, functions: readonly IrFunction[]): {
       }
     } else if (kind === "recordSet") built(r["shapeId"] as string);
     const type = r["type"] as IrType | undefined;
-    if (type !== undefined && typeof kind === "string" && r["loc"] !== undefined && !KEEPS_KEYS.has(kind)) unknown(type);
+    if (type !== undefined && typeof kind === "string" && r["loc"] !== undefined && !KEEPS_KEYS.has(kind) && !exactExit(r)) unknown(type);
     for (const key of Object.keys(r)) if (key !== "type" && key !== "loc") walk(r[key]);
   };
   for (const fn of functions) {
     if (L.otherKeys.has(fn.name)) continue;
     params = HELPER.test(fn.name) ? fn.params.map((p) => p.type) : null;
+    fits = exactFits(fn.body);
     walk(fn.body);
   }
   // A copy of a copy left behind what the first one did.

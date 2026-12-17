@@ -15,12 +15,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
+import { checkAnswers } from "../src/frontend/lowering/exprs/other-key-answer.js";
+import type { IrExpr, IrStmt, IrType } from "../src/ir/nodes.js";
 import { check, type Row } from "./two-lane-rows.js";
 
 /** `stale(v)` answers v while its type says 'a': a write through a looser
  * alias of the array the value comes from. */
 const STALE = `const set = <T>(o: T[], v: T): void => { o[0] = v; }; const sl: 'a'[] = ['a'];
 const stale = (v: string): 'a' => { set<string>(sl, v); return sl[0]!; };`;
+
+/** `as<'c'>(v)` answers v while its type says 'c': a cast the type checker takes on trust. */
+const AS = "const as = <K extends string>(v: string): K => v as K;";
 
 const RIGHT: { id: string; src: string; overlayOnly?: true }[] = [
   // #694: a stale array element used as a key (`m[t]`, t read from `o.l[0]` after a call rewrote it)
@@ -237,6 +242,90 @@ const m = { a: 1, b: 2 }; const j: unknown = m; const k = stale('b'); m[k] = 5; 
   // a write to the field the key names, seen through dynamic aliases
   { id: "dynlit", src: `${STALE}
 const m = { a: 1, b: 2 }; const j: unknown = m; const u: any = m; const k = stale('a'); m[k] = 5; console.log(m, j, u.b, JSON.stringify(m)); const arr: unknown[] = [m]; console.log(arr);` },
+  // Every answer of the slow path at every result type a keyed read can have (fix 1 of PR h): the rows above read
+  // only number and string fields. A key the type names as one field reads another field, an index entry, a
+  // missing key or a dynamic value, each at the read's type.
+  // the Playweft mesh helper (corpus 3145): a missing key read as `unknown`, a union-typed key over a parameter
+  { id: "ans-unknown-miss", src: `type K = 'p' | 't' | 'n' | 'u';
+const get = <A,>(parts: Partial<Record<K, unknown>>, key: K, mk: (v: unknown) => A): A => { const list = parts[key]; return mk(list); };
+const m: Partial<Record<K, unknown>> = { p: [1, 2], t: 'x' };
+for (const k of ['p', 't', 'n', 'u'] as K[]) console.log(get(m, k, (v) => [typeof v, v]));` },
+  // the same as `any`
+  { id: "ans-any-miss", src: `type K = 'p' | 't' | 'n';
+const m: Partial<Record<K, any>> = { p: 1, t: 'x' };
+const get = (parts: Partial<Record<K, any>>, key: K): any => parts[key];
+for (const k of ['p', 't', 'n'] as K[]) console.log(get(m, k), typeof get(m, k));` },
+  // another field's value and a missing key, read as `unknown` and `any`
+  { id: "ans-dynamic", src: `${AS}
+const m: { c?: unknown; d?: any; n: number; s: string; b: boolean; z: null; a: number[]; r: { x: number } } =
+  { n: 1, s: 'x', b: true, z: null, a: [1], r: { x: 2 } };
+for (const name of ['n', 's', 'b', 'z', 'a', 'r', 'zz', 'c', 'd']) {
+  const u = m[as<'c'>(name)], y = m[as<'d'>(name)];
+  console.log(name, typeof u, u, typeof y, y);
+}
+const a = m[as<'c'>('a')] as number[]; a.push(3); const r = m[as<'d'>('r')]; r.x = 9;
+console.log(m.a, m.r, a === m.a, r === m.r);` },
+  // a class instance read as `unknown`: the same instance
+  { id: "ans-class", src: `${AS}
+class C { v = 1; }
+const m: { c?: unknown; i: C } = { i: new C() };
+const i = m[as<'c'>('i')] as C; i.v = 7; console.log(m.i.v, i === m.i, typeof m[as<'c'>('i')], m[as<'c'>('zz')]);` },
+  // a dynamic value read at another dynamic type, and a typed field's value into an `any` one
+  { id: "ans-dyn-dyn", src: `${AS}
+const m: { c?: unknown; d?: any } = { c: { q: [1] }, d: { q: 'w' } };
+const u = m[as<'c'>('d')], y = m[as<'d'>('c')]; console.log(u, y, u === m.d, y === m.c);` },
+  // unions with and without an undefined arm, optional fields, records, arrays and class instances
+  { id: "ans-unions", src: `${AS}
+class C { v = 1; }
+const m: { u: string | number; n: number; s?: string; t: string; o?: { x: number }; p: { x: number }; l?: number[]; q: number[];
+  c?: C; d: C } = { u: 'u', n: 2, t: 't', p: { x: 1 }, q: [1], d: new C() };
+const z: { z: null; y: null } = { z: null, y: null }; console.log(z[as<'z'>('z')], z[as<'z'>('y')]);
+console.log(m[as<'u'>('n')], m[as<'u'>('zz')], m[as<'s'>('t')], m[as<'s'>('zz')], m[as<'t'>('s')]);
+console.log(m[as<'o'>('p')], m[as<'o'>('zz')], m[as<'l'>('q')], m[as<'l'>('zz')], m[as<'c'>('d')], m[as<'d'>('c')]);
+const o = m[as<'o'>('p')]; if (o) o.x = 5; const l = m[as<'l'>('q')]; l?.push(2); console.log(m.p, m.q, o === m.p, l === m.q);` },
+  // a generic record's fields, at T, T | undefined and T as an unknown
+  { id: "ans-generic", src: `${AS}
+const get = <T,>(m: { a?: T; b: T }, k: 'a'): T | undefined => m[k];
+const at = <T,>(m: { a: T; b: T }, k: 'a'): T => m[k];
+console.log(get({ b: 1 }, as<'a'>('b')), get({ b: 's' }, as<'a'>('zz')), at({ a: 1, b: 2 }, as<'a'>('b')));` },
+  // an index signature's entries read as `unknown`, a declared field's value, and a missing key
+  { id: "ans-index", src: `${AS}
+interface I { a?: unknown; n: number; [k: string]: unknown }
+const m: I = { n: 1, e: 'entry', f: [1] }; console.log(m[as<'a'>('e')], m[as<'a'>('f')], m[as<'a'>('n')], m[as<'a'>('zz')]);` },
+  // writes of every kind of value into dynamic fields, and `in` on them
+  { id: "ans-write", src: `${AS}
+const m: { c?: unknown; d?: any; n: number; s: string } = { n: 1, s: 'x' };
+m[as<'n'>('c')] = 5; m[as<'s'>('d')] = 'w'; m[as<'s'>('c')] = 'v'; console.log(m);
+const y: unknown = [1]; const z: any = { q: 1 }; m[as<'c'>('d')] = y; m[as<'d'>('c')] = z; console.log(m, m.d === y, m.c === z);
+console.log(as<'a'>('c') in m, as<'a'>('n') in m, as<'a'>('zz') in m);` },
+  // Review of PR h, round 1. An element or property access is no proven key, whatever it names (blocker 1)
+  { id: "rv-elem", src: `const a = "a";
+const rec: { a: "a" } = { a: "a" }; const loose: { a: string } = rec; loose.a = "b";
+const m = { a: 1, b: 2 }; console.log(m[rec[a]]);
+const i = 0; const ks: "a"[] = ["a"]; (ks as string[])[0] = "b"; console.log(m[ks[i]!]);
+const ka = "a"; const o2 = { ka } as { ka: "a" }; (o2 as { ka: string }).ka = "b"; console.log(m[o2.ka]);
+const K = { A: "a" } as const; const L2: { A: string } = K; L2.A = "b"; console.log(m[K.A]);` },
+  // a member of a const object literal nothing else holds is proven, and right
+  { id: "rv-const-member", src: `const K = { A: "a", B: "b" } as const; const m = { a: 1, b: 2 }; console.log(m[K.A], m[K.B], typeof K);` },
+  // an exact speculative exit keeps every key (JSON.parse into a type), and a key no copy dropped reads undefined (blocker 2)
+  { id: "rv-exit", src: `${AS}
+type M = { a: number };
+const j: M = JSON.parse('{"a":1,"b":2}'); const e: M = JSON.parse('{"a":3}');
+console.log(j[as<'a'>('b')], j[as<'a'>('zz')], e[as<'a'>('zz')], e[as<'a'>('a')]);
+const full = { a: 1, b: 2 }; const m1: M = full; console.log(m1[as<'a'>('zz')], m1[as<'a'>('a')]);` },
+  // a keyed write with an unproven key used as a value (blocker 3)
+  { id: "rv-assign-value", src: `const m = { a: 1, b: 2, c: 3 };
+const kv: { k: "a" } = { k: "a" }; const lk: { k: string } = kv; lk.k = "c";
+console.log(m[kv.k] = 42, m.a, m.c);
+function f(k: "a") { const x = (m[k] = 5); return x; } console.log(f("a"), m.a, f(kv.k), m.c);` },
+  // the key is evaluated once where the receiver takes the direct path (blocker 4)
+  { id: "rv-key-once", src: `const m = { a: 1, b: 2 }; let n = 0;
+function key(): "a" { n++; return "b" as "a"; }
+console.log(m[key()], n); console.log(m[key()] + m[key()], n);` },
+  // `in` on a receiver that is no variable, read once after the key
+  { id: "rv-in-literal", src: `${AS}
+let n = 0; const r = (): { a: number } => { n++; return { a: 1 }; };
+const kb = as<'a'>('b'), ka = as<'a'>('a'); console.log(kb in { a: 1 }, kb in { a: 1, b: 2 }, ka in { a: 1 }, kb in r(), n);` },
 ];
 
 const stop = (what: RegExp): RegExp => new RegExp(`^tsinter: unsupported: ${what.source} \\(the key's type names one value, but the program holds another — SEMANTICS\\.md S162\\) \\[SC1090 at .*main\\.ts:\\d+\\]$`);
@@ -284,10 +373,11 @@ async function binary(id: string, src: string, backend: "wasm" | "wasm-native"):
 }
 
 /** Keys the text proves, beside the same program reading the field. */
-const DECLS = "const m = { a: 1, b: 2 }; enum E { A = 'a' } const k = 'a'; const kk = k; const t = `${k}`; let w: 'a' = 'a'; w = 'a';";
+const DECLS = "const m = { a: 1, b: 2 }; enum E { A = 'a' } const k = 'a'; const kk = k; const t = `${k}`; let w: 'a' = 'a'; w = 'a'; const K = { A: 'a' } as const;";
 const PROVEN = [
   ["a literal, a const, a const of a const, an enum member, a template of a const", "m['a'], m[k], m[kk], m[E.A], m[t], m[`a`]", "m.a, m.a, m.a, m.a, m.a, m.a"],
   ["a cast and parentheses answer their operand", "m[(k as 'a')], m[k!]", "m.a, m.a"],
+  ["a member of a const object literal only read through members", "m[K.A]", "m.a"],
 ] as const;
 
 for (const backend of ["wasm", "wasm-native"] as const) {
@@ -306,3 +396,29 @@ for (const backend of ["wasm", "wasm-native"] as const) {
     }, 120_000);
   });
 }
+
+// The slow path checks each answer against the read's type where the helper is made: one with no conversion
+// (the 3145 crash was jsval's undefined built as a marshal of a bare unit) stops by name, never reaches the validator.
+describe("S162 the helper checks its answers", () => {
+  const loc = { file: "main.ts", start: 0, end: 1 };
+  const U: IrType = { kind: "undefinedT" };
+  const J: IrType = { kind: "jsval" };
+  const D: IrType = { kind: "dyn" };
+  const ret = (value: IrExpr): IrStmt => ({ kind: "return", value, loc });
+  const unit: IrExpr = { kind: "unitLit", unit: "undefined", type: U, loc };
+  const fence = expect.objectContaining({ kind: "runtimeFence", code: "SC1090", message: expect.stringMatching(/a keyed read with a key whose answer has no conversion to the type of the read .*S162/) });
+  test("answers that do not fit stop by name, at any depth", () => {
+    const body: IrStmt[] = [
+      ret({ kind: "jsMarshal", value: unit, type: J, loc }),
+      { kind: "if", cond: { kind: "boolLit", value: true, type: { kind: "bool" }, loc }, then: [ret(unit)], else_: [ret({ kind: "numLit", value: 1, type: { kind: "f64" }, loc })], loc },
+      { kind: "block", body: [ret({ kind: "dynFrom", value: unit, type: D, loc })], loc },
+      ret({ kind: "jsOp", op: "undefLit", args: [], type: J, loc }),
+    ];
+    checkAnswers(body, J, loc, "a keyed read with");
+    expect(body[0]).toEqual(fence);
+    expect((body[1] as IrStmt & { kind: "if" }).then[0]).toEqual(fence);
+    expect((body[1] as IrStmt & { kind: "if" }).else_![0]).toEqual(fence);
+    expect((body[2] as IrStmt & { kind: "block" }).body[0]).toEqual(fence);
+    expect(body[3]).toEqual(ret({ kind: "jsOp", op: "undefLit", args: [], type: J, loc }));
+  });
+});
