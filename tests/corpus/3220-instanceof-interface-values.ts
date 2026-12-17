@@ -38,7 +38,7 @@ console.log(hits, n);
 
 // A recursive data interface, its class tested at every level.
 interface Tree { readonly id: number; readonly kids: readonly Tree[] }
-class El implements Tree { readonly kids: El[] = []; constructor(readonly id: number) {} }
+class El implements Tree { readonly id: number; readonly kids: El[] = []; constructor(id: number) { this.id = id; } }
 function count(t: Tree): number { let c = t instanceof El ? 1 : 0; for (const k of t.kids) c += count(k); return c; }
 const root = new El(1);
 root.kids.push(new El(2), new El(3));
