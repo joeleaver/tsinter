@@ -259,7 +259,7 @@ export function validateFunction(
       case "arrExtras":
       case "typedDefined":
       case "recordProto":
-      case "lostThen":
+      case "copyOrigin":
       case "recordOvfKeys":
       case "dynFrom":
       case "dynFromJsval":

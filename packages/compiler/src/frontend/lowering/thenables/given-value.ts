@@ -12,7 +12,7 @@ import { BOOL, DYN, type IrExpr, type IrStmt, type IrType, JSVAL, NULL_T, type S
 import { type ThenableSlot, thenableSlot, thenableSlotOf } from "../../types/thenable-slot.js";
 import { defineHelper, type HelperFn } from "./helper-fn.js";
 import { undefinedLit, whenArm, wrapArm } from "./settle.js";
-import { hiddenThens, mayLoseThen, storesThen, whenThen } from "./stored-then.js";
+import { mayHaveThen, whenThen } from "./stored-then.js";
 
 type FuncT = IrType & { kind: "func" };
 type UnionT = IrType & { kind: "union" };
@@ -36,7 +36,7 @@ export function mayBeThenable(L: Lowerer, t: IrType): boolean {
     case "jsval":
       return L.sharedDynamic;
     default:
-      return storesThen(L, t) || hiddenThens(L, t).length > 0 || mayLoseThen(L, t);
+      return mayHaveThen(L, t);
   }
 }
 
@@ -77,7 +77,7 @@ function recordOf(slot: ThenableSlot, then: IrExpr, loc: SrcLoc): IrExpr {
 }
 
 /** A PromiseLike<T> as a void thenable: its `then` gets a reaction that
- * drops the value. */
+ * drops the value, which the promise is resolved with all the same. */
 function withoutValue(L: Lowerer, fn: HelperFn, slot: ThenableSlot, own: ThenableSlot, v: IrExpr): IrExpr {
   const { loc } = v;
   const then = fn.local("then", own.then);
@@ -88,7 +88,8 @@ function withoutValue(L: Lowerer, fn: HelperFn, slot: ThenableSlot, own: Thenabl
       const cb = inner.local("cb", f.type);
       return [
         { kind: "varDecl", localId: cb.id, init: f, loc },
-        callThen(inner.ref(then), own, wrapArm(L, inner.closure([inner.ref(cb)], reaction, (job) => [
+        callThen(inner.ref(then), own, wrapArm(L, inner.closure([inner.ref(cb)], reaction, (job, value) => [
+          ...(value === undefined ? [] : [{ kind: "exprStmt", expr: value, resolves: true, loc } as const]),
           { kind: "return", value: { kind: "callValue", callee: job.ref(cb), args: [], type: reaction.ret, loc }, loc },
         ]), own.done), failed!),
       ];

@@ -17,7 +17,7 @@ export const isCopyHelper = (name: string): boolean => COPY_HELPER.test(name);
  * helpers (dual-pass.ts: their bodies are walked like any function, so a
  * write helper's field store is noted where it is made): their argument
  * positions are transparent. */
-export const TRANSPARENT_HELPER = /^%(dual|union\.(retag|narrow|strand|recv)|nullish\.retag|unit\.strand|deferred\.read|thenable\.(plain|given)|fn\d+|obj\.assign|arr\.(map|filter|forEach|reduce|reduceRight|find|findIndex|findLast|findLastIndex|some|every|flatMap|filterNarrow|concat)|object\.groupBy|map\.(groupBy|keys|values|entries)|obj\.fromEntries)(\.|_|$|\d)/;
+export const TRANSPARENT_HELPER = /^%(dual|union\.(retag|narrow|strand|recv)|nullish\.retag|unit\.strand|deferred\.read|thenable\.(plain|given|asks|getter)|fn\d+|obj\.assign|arr\.(map|filter|forEach|reduce|reduceRight|find|findIndex|findLast|findLastIndex|some|every|flatMap|filterNarrow|concat)|object\.groupBy|map\.(groupBy|keys|values|entries)|obj\.fromEntries)(\.|_|$|\d)/;
 
 /** The array HOF loops alone: they read the array's spine. */
 export const HOF_HELPER = /^%arr\.(map|filter|forEach|reduce|reduceRight|find|findIndex|findLast|findLastIndex|some|every|flatMap|filterNarrow)\./;

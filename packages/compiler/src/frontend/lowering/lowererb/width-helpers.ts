@@ -488,7 +488,7 @@ export const lwWidthHelpersPart = {
     if (!info || !to || to.indexValue || to.tuple) return null;
     if (to.fields.some((f) => f.name.startsWith("%"))) return null;
     if (info.generic || !info.decl) return null;
-    const fields: { name: string; value: IrExpr; drop?: true }[] = [];
+    const fields: (IrExpr & { kind: "recordLit" })["fields"] = [];
     for (const tf of to.fields) {
       if (findGenericStaticOn(this, info, tf.name)) return null;
       const found = findStaticOn(this, info, tf.name);
@@ -520,10 +520,10 @@ export const lwWidthHelpersPart = {
       fields.push({ name: tf.name, value: this.applyWidthLift(lift, closure, tf.type, loc) });
     }
     // A static `then` the record has no field for is dropped, as an excess
-    // field of a literal is (thenables/lost-thens.ts marks the record).
+    // field of a literal is (thenables/copy-origins.ts).
     const then = to.fields.some((f) => f.name === "then") ? null : findStaticOn(this, info, "then");
     if (then?.field !== undefined) {
-      fields.push({ name: "then", drop: true, value: { kind: "varRef", localId: then.field.globalId, type: then.field.type, loc } });
+      fields.push({ name: "then", drop: true, live: true, value: { kind: "varRef", localId: then.field.globalId, type: then.field.type, loc } });
     } else if (then) {
       const fnName = `%${then.declarer.def.name}.static:then`;
       this.noteEdge(fnName);

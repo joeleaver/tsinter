@@ -170,10 +170,16 @@ export function checkRecordDynUnionExprs(cx: CheckCx, e: IrExpr): void {
         if (e.word !== undefined && (!Number.isInteger(e.word) || e.word < 1)) err(`typedDefined word ${e.word}: a spill word is >= 1`, e.loc);
         break;
       }
-      case "lostThen": {
+      case "copyOrigin": {
         checkExpr(e.value);
-        if (e.value.type.kind !== "record" && e.value.type.kind !== "object") err(`lostThen on a ${e.value.type.kind} value: only a record or a class instance is a copy (SEMANTICS.md S083)`, e.loc);
-        if (e.type.kind !== (e.set === true ? "void" : "bool")) err(`lostThen must be ${e.set === true ? "void" : "bool"}`, e.loc);
+        const isObject = (t: IrType): boolean => t.kind === "record" || t.kind === "object";
+        if (!isObject(e.value.type)) err(`copyOrigin on a ${e.value.type.kind} value: only a record or a class instance is a copy (SEMANTICS.md S083)`, e.loc);
+        if (!Number.isInteger(e.n) || e.n < 1) err(`copyOrigin source ${e.n}: sources count from 1`, e.loc);
+        if (e.op === "set" && e.origin !== null) {
+          checkExpr(e.origin);
+          if (!isObject(e.origin.type)) err(`copyOrigin of a ${e.origin.type.kind} original`, e.loc);
+        }
+        if (e.op === "get" ? !isObject(e.type) : e.type.kind !== (e.op === "set" ? "void" : "bool")) err(`copyOrigin ${e.op} of type ${e.type.kind}`, e.loc);
         break;
       }
       case "recordProto": {

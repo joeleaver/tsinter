@@ -154,7 +154,7 @@ export function settleWithHandlerResult(L: Lowerer, call: ts.CallExpression, giv
     // (What a void callback really gave: void-results.ts.)
     if (given.type.kind === "void") return [{ kind: "return", value: given, loc }];
     const adopted = given.type.kind === "promise" ? L.adoptPromise(given) : given;
-    return [{ kind: "exprStmt", expr: adopted, loc }, { kind: "return", value: null, loc }];
+    return [{ kind: "exprStmt", expr: adopted, resolves: true, loc }, { kind: "return", value: null, loc }];
   }
   const value = given.type.kind === "promise" && R.kind !== "promise" ? L.adoptPromise(given) : given;
   return [{ kind: "return", value: L.coerceInto(call, value, R), loc }];

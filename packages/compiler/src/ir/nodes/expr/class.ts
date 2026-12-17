@@ -157,12 +157,17 @@ export type IrExprClass =
    * `proto` (void). The id rides the record's S156 level slot, below the
    * level (backend/wasm/assembler/integrity/typed-integrity.ts). */
   | { kind: "recordProto"; value: IrExpr; proto: number; set?: true; type: IrType; loc: SrcLoc }
-  /** SEMANTICS.md S083: the hidden mark on a record or class instance that
-   * is a copy of an object whose `then` its type has no place for. Without
-   * `set`, the bool "`value` (borrowed) is marked"; with `set`, marks it
-   * (void). `value` is an object, never a slot's undefined. Not observable
-   * otherwise (backend/wasm/assembler/record/lost-then.ts). */
-  | { kind: "lostThen"; value: IrExpr; set?: true; type: IrType; loc: SrcLoc }
+  /** SEMANTICS.md S083: the two hidden slots of a record or class instance
+   * that is a copy of an object whose `then` its type has no place for: the
+   * original, and a number `n` (from 1) that says which of the copy type's
+   * sources it is (frontend/lowering/thenables/copy-origins.ts). `is`: the
+   * bool "`value` was made from source `n`". `get`: the original, of the
+   * node's type, where `is` holds. `set`: links `value` to `origin` (null:
+   * the number says it all); void. `value` is an object, never a slot's
+   * undefined, and every operand is borrowed. Not observable otherwise
+   * (backend/wasm/assembler/record/copy-origin.ts). */
+  | { kind: "copyOrigin"; op: "is" | "get"; value: IrExpr; n: number; type: IrType; loc: SrcLoc }
+  | { kind: "copyOrigin"; op: "set"; value: IrExpr; n: number; origin: IrExpr | null; type: IrType; loc: SrcLoc }
   | { kind: "typedDefined"; value: IrExpr; set: number; keep: number; word?: number; guarded?: true; type: IrType; loc: SrcLoc }
   /** Array-extending interfaces (frontend/lowering/array-extras/): the
    * EXTRAS TABLE of the array or tuple `value` (borrowed), the dynamic
@@ -193,8 +198,10 @@ export type IrExprClass =
    * mapper in `{ status: "fulfilled", value: await fn(...) }` must run and
    * may throw), but nothing is stored — the emitter releases the result
    * with the statement frame. Any value type is legal here, void included
-   * (an awaited Promise<void>). */
-  | { kind: "recordLit"; fields: { name: string; value: IrExpr; overflow?: true; drop?: true }[]; type: IrType; loc: SrcLoc }
+   * (an awaited Promise<void>). `live`, on a dropped variable read: the
+   * literal stands for the object the variable is a property of (a class's
+   * statics), so that a later write to it counts too. */
+  | { kind: "recordLit"; fields: { name: string; value: IrExpr; overflow?: true; drop?: true; live?: true }[]; type: IrType; loc: SrcLoc }
   /** Record field read `r.f` — mirrors `fieldGet`: refcounted fields come
    * out retained (+1). */
   | { kind: "recordGet"; obj: IrExpr; shapeId: string; field: string; spreadCopy?: true; type: IrType; loc: SrcLoc }

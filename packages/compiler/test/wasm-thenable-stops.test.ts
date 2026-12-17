@@ -64,7 +64,7 @@ test("a then found under an index signature", async () => {
   expect(await stops("indexed", body)).toContain("resolving a promise with a '{ [key: string]: () => void }', an object with a 'then' method not typed PromiseLike, is not supported yet");
 });
 
-/* A copy that lost its `then` (thenables/lost-thens.ts): `p` is the
+/* A copy that lost its `then` (thenables/copy-origins.ts): `p` is the
  * thenable itself in JavaScript. (It is a parameter: S125 refuses most
  * copies a variable keeps.) */
 const COPY = `
@@ -79,6 +79,7 @@ test.each([
   ["await", "void wait(p);", LOST],
   ["async-return", "(async (): Promise<P> => p)().then(after);", LOST],
   ["executor", "new Promise<P>((resolve) => { resolve(p); }).then(after);", LOST],
+  ["with-resolvers", "const w = Promise.withResolvers<P>(); w.promise.then(after); w.resolve(p);", LOST],
   ["then-callback", "Promise.resolve(1).then(() => p).then(after);", LOST],
   ["catch-callback", "(async (): Promise<P> => { throw new Error('x'); })().catch(() => p).then(after);", LOST],
   ["promise-try", "Promise.try(() => p).then(after);", LOST],
@@ -110,11 +111,10 @@ test("a class instance copied from a thenable literal", async () => {
 });
 
 /* What could show the missing key, or the mark, refuses the copy at compile
- * time; so do the two settlers whose argument S125 lets go. (A rest that takes
+ * time; so does a `Promise.resolve`, whose argument S125 lets go. (A rest that takes
  * every declared field is GH #312.) */
 test.each([
   ["promise-resolve", "Promise.resolve(p).then(after);"],
-  ["with-resolvers", "const w = Promise.withResolvers<P>(); w.promise.then(after); w.resolve(p);"],
   ["spread", "void wait({ ...p });"],
   ["rest", "const at = (q: P & { m: number }) => { const { m, ...rest } = q; void wait(rest); }; at(o);"],
   ["assign", "void wait(Object.assign({ n: 0 }, p));"],
@@ -140,4 +140,65 @@ export {};
   const res = await compile(entry, { outPath: join(scratch, "point.wasm"), outDir: scratch, backend: "wasm" });
   if (!res.ok) throw new Error(res.diagnostics.map((d) => d.message).join(" | "));
   expect((await runWasm(res.binaryPath)).stdout).toBe("n1\nr7\n");
+});
+
+/* The original is asked when the promise is resolved, not when the copy is
+ * made. `arm` runs in between. `node` is what Node prints where no `then` is
+ * called; null where Node calls it, and this tier stops by name. */
+const LATE = `
+const log = (s: string): void => { console.log(s); };
+type Then = (done: (x: number) => void) => void;
+interface A { n: number; m: number; then?: Then }
+interface P { n: number }
+const t: Then = (done) => { log("then"); done(5); };
+const w = async (x: P, arm: () => void): Promise<void> => { arm(); const r = await x; log("got " + typeof r); };
+`;
+test.each<[string, string, string | null]>([
+  ["assigned", "const o: A = { n: 1, m: 2 }; void w(o, () => { o.then = t; });", null],
+  ["never assigned", "const o: A = { n: 1, m: 2 }; void w(o, () => {});", "got object\n"],
+  ["deleted", "const o: A = { n: 1, m: 2, then: t }; void w(o, () => { delete o.then; });", "got object\n"],
+  ["set to undefined", "const o: A = { n: 1, m: 2, then: t }; void w(o, () => { o.then = undefined; });", "got object\n"],
+  ["replaced", "const o: A = { n: 1, m: 2, then: t }; void w(o, () => { o.then = (done) => { done(6); }; });", null],
+  ["assigned, a copy of a copy", "const mid = (x: { n: number; m: number }, arm: () => void) => { void w(x, arm); }; const o: A = { n: 1, m: 2 }; mid(o, () => { o.then = t; });", null],
+  ["undefined, a copy of a copy", "const mid = (x: { n: number; m: number }, arm: () => void) => { void w(x, arm); }; const o: A = { n: 1, m: 2, then: t }; mid(o, () => { o.then = undefined; });", "got object\n"],
+  ["assigned to an instance", "class C { n = 1; m = 2; then?: Then; } const o = new C(); void w(o, () => { o.then = t; });", null],
+  ["never assigned to an instance", "class C { n = 1; m = 2; then?: Then; } const o = new C(); void w(o, () => {});", "got object\n"],
+  ["assigned, a copy in a class field", "class H { constructor(public p: P) {} } const o: A = { n: 1, m: 2 }; void (async (h: H) => { o.then = t; await h.p; log('got'); })(new H(o));", null],
+  ["assigned, a copy in an array", "const o: A = { n: 1, m: 2 }; void (async (ps: P[]) => { o.then = t; await ps[0]; log('got'); })([o]);", null],
+  ["a getter that gives a function", "class G { n = 1; m = 2; on = false; get then(): Then | undefined { return this.on ? t : undefined; } } const o = new G(); void w(o, () => { o.on = true; });", null],
+  ["a getter that gives none", "class G { n = 1; m = 2; get then(): Then | undefined { log('get'); return undefined; } } void w(new G(), () => {});", "get\ngot object\n"],
+  ["a getter of a number", "class G { n = 1; get then(): number { log('get'); return 3; } } void (async (g: G) => { const r = await g; log('got ' + r.n); })(new G());", "get\ngot 1\n"],
+  ["a subclass's getter of a number", "class B { n = 1; } class G extends B { get then(): number { log('get'); return 3; } } void (async (b: B) => { const r = await b; log('got ' + r.n); })(new G());", "get\ngot 1\n"],
+  ["assigned before a race takes the value", "class B { n = 1; } class D extends B { then?: Then; } const d = new D(); const up = (b: B): B => b; const p = (async (): Promise<B> => up(d))(); Promise.race([p]).then((r) => { log('got ' + r.n); }); d.then = t;", null],
+  ["none when a race takes the value", "class B { n = 1; } class D extends B { then?: Then; } const d = new D(); const up = (b: B): B => b; const p = (async (): Promise<B> => up(d))(); Promise.race([p]).then((r) => { log('got ' + r.n); });", "got 1\n"],
+])("a then read when the promise is resolved: %s", async (id, body, node) => {
+  const entry = join(scratch, `late-${id.replaceAll(/\W+/g, "-")}.ts`);
+  await writeFile(entry, `${LATE}${body}\nexport {};\n`);
+  const res = await compile(entry, { outPath: entry.replace(".ts", ".wasm"), outDir: scratch, backend: "wasm" });
+  if (!res.ok) throw new Error(`${id} refused: ${res.diagnostics.map((d) => d.message).join(" | ")}`);
+  if (node !== null) return expect((await runWasm(res.binaryPath)).stdout).toBe(node);
+  const run = await runWasmToTrap(res.binaryPath);
+  expect(run.stdout).toBe("");
+  expect(run.stderr).toContain("an object with a 'then' method");
+});
+
+/* What a hand-written thenable settles its promise with is asked too. */
+const HANDS = `
+class B { constructor(public n: number) {} }
+class D extends B { then(done: (x: number) => void): void { console.log("then"); done(5); } }
+const hands = (b: B): PromiseLike<B> => ({ then(done, failed) { if (done) done(b); return new Promise<B>(() => {}).then(done, failed); } });
+const d: B = new D(1);
+`;
+test.each([
+  ["await", "void (async () => { await hands(d); after(); })();"],
+  ["async-return", "void (async (): Promise<B> => hands(d))().then(after);"],
+  ["then-callback", "void Promise.resolve(1).then(() => hands(d)).then(after);"],
+  ["finally-callback", "void Promise.resolve(1).finally(() => hands(d)).then(after);"],
+])("a thenable that settles with an object that has a then: %s", async (id, body) => {
+  expect(await stops(`hands-${id}`, HANDS + body)).toContain("resolving a promise with a 'D' held as 'B', an object with a 'then' method");
+});
+
+test("an element past the end of an array of a class that can hide a then", async () => {
+  const body = "const bs: Base[] = [new Base(), b]; void (async () => { await bs[9]; await bs[0]; await bs[1]; after(); })();";
+  expect(await stops("past-the-end", body)).toContain(HIDDEN);
 });

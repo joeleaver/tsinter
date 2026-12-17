@@ -129,9 +129,9 @@ export const exprDispatchPart = {
       // SEMANTICS.md S161: a prototype literal's slot (same part).
       case "recordProto":
         return this.emitRecordProto(e);
-      // SEMANTICS.md S083: a copy's lost `then` (assembler/record/lost-then.ts).
-      case "lostThen":
-        return this.emitLostThen(e);
+      // SEMANTICS.md S083: a copy's original (assembler/record/copy-origin.ts).
+      case "copyOrigin":
+        return this.emitCopyOrigin(e);
       case "arrExtras":
         return this.emitArrExtras(e);
       case "dynInvoke":

@@ -8,8 +8,8 @@ import { finishConstructorNames } from "../class-views.js";
 import { type IrFunction, type IrModule, type IrType, F64 } from "../../../ir/nodes.js";
 import { islandViewPass } from "../island-views/pass.js";
 import { dualMemberPass } from "../dual-pass.js";
-import { findLostThens, markLostThens } from "../thenables/lost-thens.js";
-import { settlePointPass } from "../thenables/settle-points.js";
+import { findCopySources, linkCopies } from "../thenables/copy-origins.js";
+import { noteSettledTypes, settlePointPass } from "../thenables/settle-points.js";
 import { voidResultsPass } from "../thenables/void-results.js";
 import { widthCopyPass } from "../width-copies.js";
 import { declSymbolOf } from "../modules/file-init.js";
@@ -145,9 +145,9 @@ export const lwLowerProgramPart = {
     finishConstructorNames(this);
     // S083: what a `() => void` function really returned, where a promise
     // adopts it. (Before the view pass, which then sees its crossings.)
-    findLostThens(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
+    findCopySources(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     const dynamicGiven = voidResultsPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
-    settlePointPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
+    const settleChecks = settlePointPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     islandViewPass(this, [...functions, ...this.implicitFns]);
     functions.push(...this.liftedFns);
     functions.push(...this.implicitFns);
@@ -189,9 +189,14 @@ export const lwLowerProgramPart = {
       // (Its deferred fences in compiled npm JavaScript intern helpers.)
       functions.push(...this.liftedFns.slice(liftedBefore));
     }
-    // S083: a copy that lost a `then` carries its mark (after S125 judged
-    // the copies as they are made).
-    markLostThens(this, functions);
+    // S083: a copy a promise may have to ask points at its original (after
+    // S125 judged the copies as they are made).
+    if (settleChecks !== null) {
+      const liftedBefore = this.liftedFns.length;
+      noteSettledTypes(this, functions, settleChecks);
+      functions.push(...this.liftedFns.slice(liftedBefore));
+    }
+    linkCopies(this, functions);
 
     if (this.remainder) {
       // Deferred collection diagnostics nothing flushed — declarations no
@@ -317,6 +322,7 @@ export const lwLowerProgramPart = {
             ...(this.es5 !== null && this.es5.tsCtors.size > 0 ? { objModel: true as const } : {}),
             ...(errViews !== null ? { errViews } : {}),
             ...(dynamicGiven !== null ? { dynamicGiven } : {}),
+            ...(settleChecks !== null ? { settleChecks } : {}),
           };
     return {
       module,

@@ -59,8 +59,8 @@ export function reachableFunctionNames(mod: WModule): Set<string> {
   const reachable = new Set<string>(roots);
   const queue = [...roots];
   // GH #191: the error-mirror helpers — the error encoding calls them.
-  for (const n of [...Object.values(mod.errViews ?? {}), ...(mod.dynamicGiven !== undefined ? [mod.dynamicGiven] : [])]) {
-    if (names.has(n) && !reachable.has(n)) {
+  for (const n of [...Object.values(mod.errViews ?? {}), ...(mod.dynamicGiven !== undefined ? [mod.dynamicGiven] : []), ...Object.values(mod.settleChecks ?? {})]) {
+    if (n !== null && names.has(n) && !reachable.has(n)) {
       reachable.add(n);
       queue.push(n);
     }

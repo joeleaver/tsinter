@@ -38,7 +38,11 @@ export const promiseConstructorPart = {
     if (param !== null && val === null) return null;
     // `new Promise((r) => r(x))` with a dyn `x`: settle's prologue adopts.
     if (state === 1 && param !== null && (param.kind === "jsval" || param.kind === "dyn")) this.needSettleAdopt();
-    const { key, env, pair } = this.settlerEnvFor(val, state);
+    const { key: shape, env, pair } = this.settlerEnvFor(val, state);
+    // Types of one representation share a settler, but not one that asks
+    // its value for a `then` (promise/settle-check.ts).
+    const check = state === 1 && param !== null ? this.settleCheckOf(param, loc) : null;
+    const key = check === null ? shape : `${shape}:${check}`;
     const cached = this.settlerFns.get(key);
     if (cached !== undefined) return cached;
     const idx = this.mb.declareFunc(pair.fn, `%w.async.${state === 1 ? "resolve" : "reject"}.${this.settlerFns.size}`);
@@ -48,6 +52,10 @@ export const promiseConstructorPart = {
     c.refCast(env);
     c.structGet(env, 1);
     const locals: ValType[] = [];
+    if (check !== null) {
+      this.pushSettled(c, param!, () => c.localGet(1), loc);
+      c.localSet(1);
+    }
     // The payload triple, from the settler's PARAM type — the same static
     // dispatch emitPayload does, over an argument instead of an expression.
     if (param === null || param.kind === "void") {

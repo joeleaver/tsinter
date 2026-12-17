@@ -16,7 +16,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, CAUGHT, DYN, type IrExpr, type IrStmt, type IrType, JSVAL, type SrcLoc, typeEquals, typeKey, UNDEFINED_T, VOID } from "../../../ir/nodes.js";
-import { alwaysThen, maybeThen } from "./stored-then.js";
+import { alwaysThen, storesThen } from "./stored-then.js";
 import { type ThenableSlot, thenableSlotOf } from "../../types/thenable-slot.js";
 import { defineHelper, type HelperFn, type VarRef } from "./helper-fn.js";
 
@@ -208,7 +208,7 @@ export function delegateExpr(L: Lowerer, slot: ThenableSlot, u: IrExpr): IrExpr 
 export function refuseOtherThenable(L: Lowerer, node: ts.Node, type: ts.Type, stored: IrType, where: string): void {
   const held = stored.kind === "union" ? (L.unions.get(stored.unionId)?.arms ?? []) : [stored];
   if (!held.some((t) => t.kind === "record" || t.kind === "object")) return;
-  if (!held.some((t) => alwaysThen(L, t)) && (!hasCallableThen(L, type) || held.some((t) => maybeThen(L, t) !== null))) return;
+  if (!held.some((t) => alwaysThen(L, t)) && (!hasCallableThen(L, type) || held.some((t) => storesThen(L, t)))) return;
   const shown = `${where} '${L.checker.typeToString(type)}'`;
   const literal = "`const t: PromiseLike<T> = { then(done, failed) { … } }`";
   L.unsupported("SC1090", node, held.some((t) => t.kind === "object")

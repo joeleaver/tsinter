@@ -64,6 +64,11 @@ export interface IrModule {
    * that returned (thenables/void-results.ts), a root too. Absent where no
    * promise can adopt it. */
   dynamicGiven?: string;
+  /** SEMANTICS.md S083: by typeKey, the helper that asks a value of that
+   * type for a `then` where a promise is resolved with it, and answers the
+   * value; null for a type that can have none (thenables/settle-points.ts).
+   * Roots too. Absent where no type of the module can hide a `then`. */
+  settleChecks?: Record<string, string | null>;
   /** Library mode on the WasmGC lane (docs/design/wasm-library-mode.md):
    * the module's boundary. Absent on every executable build. */
   wasmLib?: IrWasmLib;

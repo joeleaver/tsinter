@@ -438,7 +438,7 @@ export const exprChainsAsyncPart = {
             code.call(this.proms.mint());
             code.localSet(p);
             code.localGet(p);
-            this.emitPayload(e.args[0] ?? null, e.name, e.loc);
+            this.emitPayload(rejecting ? arg0 ?? null : this.settled(arg0 ?? null, e.loc), e.name, e.loc);
             code.i32Const(rejecting ? 2 : 1);
             code.call(this.proms.settle());
             code.localGet(p);

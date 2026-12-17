@@ -8,7 +8,7 @@ import type { IrWasmLib } from "../../../../ir/nodes.js";
 import { Ropes } from "../../ropes.js";
 import type { IntegrityLive } from "../integrity/live.js";
 import type { ExtrasLive } from "../extras/live.js";
-import type { LostThenLive } from "../record/lost-then.js";
+import type { CopyOriginLive } from "../record/copy-origin.js";
 
 export class AssemblerConstructed {
   readonly strType!: number;
@@ -35,7 +35,7 @@ export class AssemblerConstructed {
   readonly extrasLive!: ExtrasLive;
   /** SEMANTICS.md S083: the representations whose copies carry a lost
    * `then`'s mark (assembler/record/lost-then.ts). */
-  readonly lostThenLive!: LostThenLive;
+  readonly copyOriginLive!: CopyOriginLive;
   /** S119 (i): a value here can reach typed storage from dynamic code, so
    * a record may lack a key. A wholly typed module pays nothing. */
   readonly undefMarksLive!: boolean;
